@@ -62,8 +62,17 @@ final class Adjoin {
     public static int afOofBottom() {
         return 17;
     }
+    public static int afWidth(Port.Cells facts) {
+        if ((Port.cellsLen(facts) % 2) == 1) {
+            return 4;
+        }
+        return afStride();
+    }
+    public static int afFlag(int word, int field) {
+        return ((int) (((long) word) >>> (field * 2))) & 3;
+    }
     public static int afCount(Port.Cells facts) {
-        return Port.cellsLen(facts) / afStride();
+        return Port.cellsLen(facts) / afWidth(facts);
     }
     public static int afSet(Port.Cells facts, int box, int field, int v) {
         // Correct one fact after it was pushed -- which layout needs when
@@ -77,7 +86,18 @@ final class Adjoin {
         if (box >= afCount(facts)) {
             return 0;
         }
-        Port.cellsSet(facts, (box * afStride()) + field, v);
+        if (afWidth(facts) == 4) {
+            int at = box * 4;
+            if (field < afOof()) {
+                int word = Port.cellsAt(facts, at);
+                int delta = v - afFlag(word, field);
+                Port.cellsSet(facts, at, word + (delta * ((int) (((long) 1) << (field * 2)))));
+            } else {
+                Port.cellsSet(facts, at + (field - 14), v);
+            }
+        } else {
+            Port.cellsSet(facts, (box * afStride()) + field, v);
+        }
         return 0;
     }
     public static int afAt(Port.Cells facts, int box, int field) {
@@ -91,7 +111,66 @@ final class Adjoin {
         if (box >= afCount(facts)) {
             return 0;
         }
+        if (afWidth(facts) == 4) {
+            int at = box * 4;
+            if (field < afOof()) {
+                return afFlag(Port.cellsAt(facts, at), field);
+            }
+            return Port.cellsAt(facts, at + (field - 14));
+        }
         return Port.cellsAt(facts, (box * afStride()) + field);
+    }
+    public static int afFold(Port.Cells facts, int poison) {
+        int n = afCount(facts);
+        int b = 0;
+        int dst = 0;
+        if (n == 0) {
+            return 0;
+        }
+        if ((n * afStride()) != Port.cellsLen(facts)) {
+            return 0;
+        }
+        while (b < n) {
+            int k = 0;
+            while (k < afOof()) {
+                int v = Port.cellsAt(facts, (b * afStride()) + k);
+                if ((v & 3) != v) {
+                    return 0;
+                }
+                k += 1;
+            }
+            b += 1;
+        }
+        b = 0;
+        while (b < n) {
+            int src = b * afStride();
+            int f = 14;
+            int flags = 0;
+            while (f >= 0) {
+                flags = (flags * 4) + Port.cellsAt(facts, src + f);
+                f -= 1;
+            }
+            Port.cellsSet(facts, dst, flags);
+            dst += 1;
+            f = afOof();
+            while (f < afStride()) {
+                int value = Port.cellsAt(facts, src + f);
+                Port.cellsSet(facts, dst, value);
+                dst += 1;
+                f += 1;
+            }
+            b += 1;
+        }
+        if (poison != 0) {
+            int i = dst;
+            while (i < Port.cellsLen(facts)) {
+                Port.cellsSet(facts, i, poison);
+                i += 1;
+            }
+        }
+        Port.cellsDrop(facts, dst);
+        Port.cellsPush(facts, n);
+        return n;
     }
     public static int afPush(Port.Cells facts, int flow, int block, int bfc, int topEdge, int bottomEdge, int heightAuto, int heightZero, int minHeightZero, int clearance, int lineBox, int root, int clear) {
         // One box's facts, appended. Answers its row, which is the box

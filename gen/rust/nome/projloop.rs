@@ -2433,6 +2433,26 @@ pub(crate) fn pj_batches(boxes: &mut crate::port::Cells, kids: &mut crate::port:
     }
     return pw_directory_close(index, xy);
 }
+pub(crate) fn pj_fold_facts(mut facts: &mut crate::port::Cells) -> i32 {
+    let dense: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut poison: i32 = 0;
+    if rn_bg_oracle() == 1 {
+        poison = pw_poison_cell();
+        crate::port::cells_append(dense, facts, 0, crate::port::cells_len(facts));
+    }
+    let n: i32 = af_fold(facts, poison);
+    let mut i: i32 = 0;
+    if n > 0 {
+        crate::port::cells_trim(facts);
+        while i < crate::port::cells_len(dense) {
+            if af_at(facts, i / af_stride(), i % af_stride()) != crate::port::cells_at(dense, i) {
+                panic!("{}", "D1809: folded fact differs from layout fill");
+            }
+            i += 1;
+        }
+    }
+    return 0;
+}
 pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, share: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, mut inline: i32, mut first_room: i32, mut next_room: i32, mode: i32, dir: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells, carry: i32, owned: i32) -> i32 {
     // SPEC 2.2's loop over a document already cascaded and boxed:
     // the text, the shrink passes, then rounds until `nome.settle`
@@ -2743,10 +2763,22 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             pj_clear_text(lines, heights, texts, runs, uni, atomics);
             // D1743: the prelude's last pass, foreseen, keeps no record.
             if (pass == 0) && (pj_text_final_ok(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary) == 1) {
-                tp_text_pass_final(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root);
+                let stream_out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                tp_text_pass_final(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, owned, stream_out);
+                if crate::port::cells_len(stream_out) > 0 {
+                    crate::port::cells_swap(runs, stream_out);
+                    crate::port::cells_release(stream_out);
+                    crate::port::cells_trim(runs);
+                    encoded = 1;
+                    if rn_bg_oracle() == 1 {
+                        pw_restore(texts, runs);
+                        encoded = 0;
+                    }
+                }
                 text_final = 1;
             } else {
                 if text_final == 1 {
+                    encoded = 0;
                     final_missed += 1;
                 }
                 tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
@@ -2762,6 +2794,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // -- one more pass of the loop's body -- only when one moved.
         if rd_settle_shrunk(model, boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, inline, dir) > 0 {
             if text_final == 1 {
+                encoded = 0;
                 final_missed += 1;
             }
             pj_clear_text(lines, heights, texts, runs, uni, atomics);
@@ -2789,6 +2822,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     rd_stretch_atomic(model, boxes, satomic);
     if (rd_stretch_pcts(model, facts, boxes, kids, brk, lines, intr, heights, broot, inline, mode, dir) > 0) && (rd_stretch_written(model, auto, satomic) > 0) {
         if text_final == 1 {
+            encoded = 0;
             final_missed += 1;
         }
         pj_clear_text(lines, heights, texts, runs, uni, atomics);
@@ -2824,7 +2858,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     // The one-layout prediction excludes footnotes. Only a note
     // binding reads runs during the flow. Give back the pass's
     // dense glyphs now, even though page membership is not known.
-    if ((owned == 1) && (rn_bg_oracle() == 0)) && (((text_final == 1) && (cache_early == 1)) && ((crate::port::cells_len(runs) > 1048576) && (pw_simple_text(texts) == 1))) {
+    if (((owned == 1) && (encoded == 0)) && (rn_bg_oracle() == 0)) && (((text_final == 1) && (cache_early == 1)) && ((crate::port::cells_len(runs) > 1048576) && (pw_simple_text(texts) == 1))) {
         let stream: &mut crate::port::Cells = &mut crate::port::Cells::new();
         pw_encode(texts, runs, stream);
         crate::port::cells_swap(runs, stream);
@@ -2854,7 +2888,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         rd_placements_in(frags, links, pagefrags, psizes, model, facts, inline, next_room, rplaced);
         if flow == 1 {
             let band_prog: i32 = rd_projection_progression(brk, broot, mode, dir);
-            fg_bands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, track_intr, gridcols, tracks, tables, pinsets, band_prog, broot, inline, mode, dir, hkeys, hvals, rounds + 1, rwindows, origins, bands);
+            fg_bands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, track_intr, gridcols, tracks, tables, pinsets, band_prog, broot, inline, mode, dir, hkeys, hvals, rounds + 1, cache_early, rwindows, origins, bands);
         } else {
             rd_line_windows(frags, rplaced, lines, heights, model, brk, rnext, rwindows);
             rd_para_bands_x(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, shcache, bands);
@@ -2944,6 +2978,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
                     cache_missed += 1;
                 }
                 if text_final == 1 {
+                    encoded = 0;
                     final_missed += 1;
                 }
                 crate::port::cells_drop(tbands, 0);
@@ -3050,7 +3085,6 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     // over, cut to their lengths.
     crate::port::cells_release(history);
     crate::port::cells_release(state);
-    crate::port::cells_release(pages);
     crate::port::cells_release(bands);
     crate::port::cells_release(tbands);
     crate::port::cells_release(tread);
@@ -3087,7 +3121,6 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     crate::port::cells_trim(texts);
     crate::port::cells_trim(runs);
     crate::port::cells_trim(uni);
-    crate::port::cells_trim(frags);
     // WHERE EVERY FRAGMENT LANDED (D832), which lines each placement
     // of a paragraph holds (D987), the column rules (D1012), every
     // atomic inline (D927) and inline-block (D944) inside it.
@@ -3098,24 +3131,37 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let batch_why: i32 = pj_batch_reason(owned, crate::port::cells_len(pagefrags), text_final, layouts, cache_early, boxes, kids, nodes, attrs, text, t, rows, lens, imgs, cimg, model, rplaced, texts, atomics, tstat, tlinks, pframes, pinsets, prog_out, mode, hkeys);
     if batch_why == 0 {
         let original: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let old_links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let old_roots: &mut crate::port::Cells = &mut crate::port::Cells::new();
         if rn_bg_oracle() == 1 {
-            crate::port::cells_append(original, frags, 0, crate::port::cells_len(frags));
+            pj_cells_copy(original, frags);
+            pj_cells_copy(old_links, links);
+            pj_cells_copy(old_roots, pagefrags);
         }
         bm_complete_fragment_edges(model, facts, frags, mode);
         ir_block_strips(boxes, kids, model, brk, t, rows, frags, rplaced);
         crate::port::cells_release(rplaced);
         sliced = fr_sliced_count(frags);
+        pw_prune(frags, links, pagefrags, pages, rn_bg_oracle());
+        crate::port::cells_release(pages);
+        crate::port::cells_trim(frags);
         pj_batches(boxes, kids, facts, praw, model, pframes, lines, heights, brk, track_intr, gridcols, tracks, tables, pinsets, prog_out, broot, inline, next_room, mode, dir, hkeys, hvals, frags, links, pagefrags, psizes, occurrences, directory, shapes_out, bands_out);
         batch = 1;
         if rn_bg_oracle() == 1 {
             pw_scrub(frags);
             crate::port::cells_swap(frags, original);
+            crate::port::cells_swap(links, old_links);
+            crate::port::cells_swap(pagefrags, old_roots);
         } else {
             crate::port::cells_swap(placed, directory);
             crate::port::cells_swap(frags, shapes_out);
             crate::port::cells_release(shapes_out);
             crate::port::cells_swap(windows, bands_out);
         }
+    }
+    crate::port::cells_release(pages);
+    if batch == 0 {
+        crate::port::cells_trim(frags);
     }
     crate::port::cells_release(rplaced);
     if (encoded == 1) && (batch == 0) {
@@ -3564,7 +3610,6 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     crate::port::cells_trim(out);
     crate::port::cells_trim(geo);
     crate::port::cells_trim(uni);
-    crate::port::cells_trim(frags);
     return crate::port::cells_len(pagefrags);
 }
 pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32, share: &mut crate::port::Cells, vw: i32, vh: i32, mut vp: &mut crate::port::Cells, cimg: &mut crate::port::Cells, skeys: &mut crate::port::Cells, spics: &[&[u8]], owned: i32) -> i32 {
@@ -3608,6 +3653,9 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
         let h: i32 = vp_height(vp, vh);
         let shapes: &mut crate::port::Cells = &mut crate::port::Cells::new();
         pj_float_shapes(boxes, nodes, t, rows, sizes, lens, model, style, sindex, cnames, ctext, cdt, cdx, cdb, root, w, h, skeys, spics, shapes);
+        if owned == 1 {
+            pj_fold_facts(facts);
+        }
         got = pj_run(boxes, kids, nodes, attrs, text, t, rows, share, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, first_room, next_room, mode, dir, root, w, h, cimg, carry, owned);
         if got < 0 {
             carry = crate::port::cells_at(info, 0);

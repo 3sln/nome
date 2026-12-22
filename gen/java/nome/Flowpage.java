@@ -2194,11 +2194,54 @@ final class Flowpage {
         fgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows, 0, Port.cellsLen(frames) / Footpayload.fpdFrameStride());
         return 0;
     }
-    public static int fgBands(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells model, Port.Cells frames, Port.Cells budget, Port.Cells placed, Port.Cells frags, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells shapes, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int width, int mode, int dir, Port.Cells hkeys, Port.Cells hvals, int ordinal, Port.Cells windows, Port.Cells origins, Port.Cells bands) {
+    public static int fgSameWidths(Port.Cells lines, Port.Cells widths, Port.Cells keys, Port.Cells vals) {
+        int n = Port.cellsLen(widths);
+        int count = Port.cellsLen(keys) / 3;
+        int g = 0;
+        if (Port.cellsLen(vals) != (count * (n * 3))) {
+            return 0;
+        }
+        while (g < count) {
+            int b = 0;
+            int base = g * (n * 3);
+            while (b < n) {
+                if (Blocklayout.blLineCount(lines, b) > 0) {
+                    if (Port.cellsAt(widths, b) != Port.cellsAt(vals, base + ((b * 3) + 2))) {
+                        return 0;
+                    }
+                }
+                b += 1;
+            }
+            g += 1;
+        }
+        return 1;
+    }
+    public static int fgBands(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells model, Port.Cells frames, Port.Cells budget, Port.Cells placed, Port.Cells frags, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells shapes, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int width, int mode, int dir, Port.Cells hkeys, Port.Cells hvals, int ordinal, int floatFree, Port.Cells windows, Port.Cells origins, Port.Cells bands) {
         Port.Cells widths = Port.newCells();
+        int emptyFeedback = 0;
         fgContent(model, boxes, kids, root, width, dir, widths);
+        if ((floatFree == 1) && (fgAllHanded(frames, insets, prog, mode, hkeys, Port.cellsLen(budget)) == 1)) {
+            if (fgSameWidths(lines, widths, hkeys, hvals) == 1) {
+                Port.cellsDrop(bands, 0);
+                emptyFeedback = 1;
+                if (Running.rnBgOracle() == 0) {
+                    return 0;
+                }
+            }
+        }
         Round.rdLineWindows(frags, placed, lines, heights, model, brk, Port.newCells(), windows);
         fgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows, 0, Port.cellsLen(frames) / Footpayload.fpdFrameStride());
-        return Round.rdFrameBands(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands);
+        int total = Round.rdFrameBands(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands);
+        if (emptyFeedback == 1) {
+            if (Port.cellsLen(bands) > 0) {
+                throw new IllegalArgumentException("D1809: unexpected frame feedback");
+            }
+            int i = 0;
+            while (i < Port.cellsLen(windows)) {
+                Port.cellsSet(windows, i, -1809001);
+                i += 1;
+            }
+        }
+        return total;
     }
 }

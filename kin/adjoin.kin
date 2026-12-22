@@ -21,13 +21,13 @@
 ;; cascade and from float resolution, and a module that computed them would
 ;; need the cascade and the floats. This reads them and is about 8.3.1.
 (ns nome.adjoin
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 Cells i32 i64 shl64 shr64]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
             [nome.boxtree :refer [bx-at bx-kid bf-count]]
             [nome.wm :refer [wm-ltr]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              + - * < > <= >= == != quot and]]))
+                              + - * < > <= >= == != quot and rem bit-and]]))
 
 ;; --------------------------------------------------------------- the facts
 
@@ -127,8 +127,19 @@
 (defn ^:pub ^I32 af-oof-top [] (return 16))
 (defn ^:pub ^I32 af-oof-bottom [] (return 17))
 
+;; D1809. The fill and its parallel jobs append dense rows. After fill
+;; an owned projection may fold the first fifteen flags (two bits each)
+;; and keep the three full-width positioning fields. A trailing cell
+;; makes the length odd, including when the facts are copied or lent.
+(defn ^:pub ^I32 af-width [^Cells facts]
+  (if (== (rem (cells-len facts) 2) 1) (return 4))
+  (return (af-stride)))
+
+(defn ^I32 af-flag [^I32 word ^I32 field]
+  (return (bit-and (i32 (shr64 (i64 word) (* field 2))) 3)))
+
 (defn ^:pub ^I32 af-count [^Cells facts]
-  (return (quot (cells-len facts) (af-stride))))
+  (return (quot (cells-len facts) (af-width facts))))
 
 (defn ^:pub ^I32 af-set [^:mut ^Cells facts ^I32 box ^I32 field ^I32 v]
   (comment "Correct one fact after it was pushed -- which layout needs when")
@@ -140,7 +151,13 @@
     (return 0))
   (if (>= box (af-count facts))
     (return 0))
-  (cells-set facts (+ (* box (af-stride)) field) v)
+  (if (== (af-width facts) 4)
+    (let [^I32 at (* box 4)]
+      (if (< field (af-oof))
+        (let [^I32 word (cells-at facts at) ^I32 delta (- v (af-flag word field))]
+          (cells-set facts at (+ word (* delta (i32 (shl64 (i64 1) (* field 2)))))))
+        (cells-set facts (+ at (- field 14)) v)))
+    (cells-set facts (+ (* box (af-stride)) field) v))
   (return 0))
 
 (defn ^:pub ^I32 af-at [^Cells facts ^I32 box ^I32 field]
@@ -152,7 +169,46 @@
     (return 0))
   (if (>= box (af-count facts))
     (return 0))
+  (if (== (af-width facts) 4)
+    (let [^I32 at (* box 4)]
+      (if (< field (af-oof)) (return (af-flag (cells-at facts at) field)))
+      (return (cells-at facts (+ at (- field 14))))))
   (return (cells-at facts (+ (* box (af-stride)) field))))
+
+;; Check the domain before overwriting anything. Out-of-domain inputs
+;; keep the dense representation. No further af-push until reset.
+(defn ^:pub ^I32 af-fold [^:mut ^Cells facts ^I32 poison]
+  (let [^I32 n (af-count facts) ^:mut ^I32 b 0 ^:mut ^I32 dst 0]
+    (if (== n 0) (return 0))
+    (if (!= (* n (af-stride)) (cells-len facts)) (return 0))
+    (while (< b n)
+      (let [^:mut ^I32 k 0]
+        (while (< k (af-oof))
+          (let [^I32 v (cells-at facts (+ (* b (af-stride)) k))]
+            (if (!= (bit-and v 3) v) (return 0))
+            (set k (+ k 1))))
+        (set b (+ b 1))))
+    (set b 0)
+    (while (< b n)
+      (let [^I32 src (* b (af-stride)) ^:mut ^I32 f 14 ^:mut ^I32 flags 0]
+        (while (>= f 0)
+          (do (set flags (+ (* flags 4) (cells-at facts (+ src f))))
+              (set f (- f 1))))
+        (cells-set facts dst flags)
+        (set dst (+ dst 1))
+        (set f (af-oof))
+        (while (< f (af-stride))
+          (let [^I32 value (cells-at facts (+ src f))]
+            (cells-set facts dst value)
+            (set dst (+ dst 1)) (set f (+ f 1))))
+        (set b (+ b 1))))
+    (if (!= poison 0)
+      (let [^:mut ^I32 i dst]
+        (while (< i (cells-len facts))
+          (do (cells-set facts i poison) (set i (+ i 1))))))
+    (cells-drop facts dst)
+    (cells-push facts n)
+    (return n)))
 
 (defn ^:pub ^I32 af-push [^:mut ^Cells facts ^I32 flow ^I32 block ^I32 bfc
                           ^I32 top-edge ^I32 bottom-edge ^I32 height-auto

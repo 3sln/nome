@@ -85,9 +85,21 @@ func AfOofBottom() int32 {
 	return 17
 }
 
+func AfWidth(facts *port.Cells) int32 {
+	factsV := facts.V
+	if (int32(len(factsV)) % 2) == 1 {
+		return 4
+	}
+	return AfStride()
+}
+
+func afFlag(word int32, field int32) int32 {
+	return int32(int64(uint64(int64(word))>>uint(field*2))) & 3
+}
+
 func AfCount(facts *port.Cells) int32 {
 	factsV := facts.V
-	return int32(len(factsV)) / AfStride()
+	return int32(len(factsV)) / AfWidth(facts)
 }
 
 func AfSet(facts *port.Cells, box int32, field int32, v int32) int32 {
@@ -103,7 +115,18 @@ func AfSet(facts *port.Cells, box int32, field int32, v int32) int32 {
 	if box >= AfCount(facts) {
 		return 0
 	}
-	factsV[(box*AfStride())+field] = v
+	if AfWidth(facts) == 4 {
+		var at int32 = box * 4
+		if field < AfOof() {
+			var word int32 = factsV[at]
+			var delta int32 = v - afFlag(word, field)
+			factsV[at] = (word + (delta * int32(int64(uint64(int64(1))<<uint(field*2)))))
+		} else {
+			factsV[at+(field-14)] = v
+		}
+	} else {
+		factsV[(box*AfStride())+field] = v
+	}
 	return 0
 }
 
@@ -119,7 +142,67 @@ func AfAt(facts *port.Cells, box int32, field int32) int32 {
 	if box >= AfCount(facts) {
 		return 0
 	}
+	if AfWidth(facts) == 4 {
+		var at int32 = box * 4
+		if field < AfOof() {
+			return afFlag(factsV[at], field)
+		}
+		return factsV[at+(field-14)]
+	}
 	return factsV[(box*AfStride())+field]
+}
+
+func AfFold(facts *port.Cells, poison int32) int32 {
+	var n int32 = AfCount(facts)
+	var b int32 = 0
+	var dst int32 = 0
+	if n == 0 {
+		return 0
+	}
+	if (n * AfStride()) != port.CellsLen(facts) {
+		return 0
+	}
+	for b < n {
+		var k int32 = 0
+		for k < AfOof() {
+			var v int32 = port.CellsAt(facts, (b*AfStride())+k)
+			if (v & 3) != v {
+				return 0
+			}
+			k += 1
+		}
+		b += 1
+	}
+	b = 0
+	for b < n {
+		var src int32 = b * AfStride()
+		var f int32 = 14
+		var flags int32 = 0
+		for f >= 0 {
+			flags = (flags * 4) + port.CellsAt(facts, src+f)
+			f -= 1
+		}
+		port.CellsSet(facts, dst, flags)
+		dst += 1
+		f = AfOof()
+		for f < AfStride() {
+			var value int32 = port.CellsAt(facts, src+f)
+			port.CellsSet(facts, dst, value)
+			dst += 1
+			f += 1
+		}
+		b += 1
+	}
+	if poison != 0 {
+		var i int32 = dst
+		for i < port.CellsLen(facts) {
+			port.CellsSet(facts, i, poison)
+			i += 1
+		}
+	}
+	port.CellsDrop(facts, dst)
+	port.CellsPush(facts, n)
+	return n
 }
 
 func AfPush(facts *port.Cells, flow int32, block int32, bfc int32, topEdge int32, bottomEdge int32, heightAuto int32, heightZero int32, minHeightZero int32, clearance int32, lineBox int32, root int32, clear int32) int32 {

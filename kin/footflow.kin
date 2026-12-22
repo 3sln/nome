@@ -22,7 +22,7 @@
             [nome.margin :refer [mg-context]]
             [nome.footpara :refer [fp-layout fp-costs fp-prepare fp-update]]
             [nome.display :refer [ot-block it-grid it-flex]]
-            [nome.adjoin :refer [af-set af-at af-flow af-bfc af-height-auto af-stride]]
+            [nome.adjoin :refer [af-set af-at af-flow af-bfc af-height-auto af-width]]
             [nome.pjwindow :refer [pw-pages pw-count pw-released pw-poison-cell]]
             [nome.tabledata :refer [td-cold td-cold-count td-cold-at td-cold-get td-cold-put]]
             [nome.blocklayout :refer [bm-at bm-count bm-stride bm-inline-size bm-inline-pct
@@ -787,7 +787,7 @@
 (defn ^:pub ^I32 fl-poison-window [^Cells plan ^I32 page ^:mut ^Cells model ^:mut ^Cells facts
                                    ^:mut ^Cells lines ^:mut ^Cells heights
                                    ^:mut ^Cells texts ^:mut ^Cells intr]
-  (let [^I32 n (pw-count plan 3) ^I32 s (bm-stride) ^I32 fs (af-stride)
+  (let [^I32 n (pw-count plan 3) ^I32 s (bm-stride) ^I32 fs (af-width facts)
         ^I32 ls (bl-lines-stride) ^I32 xs (tx-stride) ^I32 is (bl-in-stride)
         ^:mut ^I32 b 0 ^:mut ^I32 poisoned 0]
     (while (< b n)

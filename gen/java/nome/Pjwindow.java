@@ -550,77 +550,87 @@ final class Pjwindow {
         }
         return 1;
     }
+    public static int pwSimpleRow(Port.Cells texts, int r) {
+        if ((Port.cellsAt(texts, r + 2) == -1157) || ((Port.cellsAt(texts, r + 8) > 0) || ((Port.cellsAt(texts, r + 9) > 0) || (Port.cellsAt(texts, r + 11) > 0)))) {
+            return 0;
+        }
+        return 1;
+    }
     public static int pwSimpleText(Port.Cells texts) {
         if ((Port.cellsLen(texts) % Dlbuild.txStride()) != 0) {
             return 0;
         }
         int r = 0;
         while (r < Port.cellsLen(texts)) {
-            if ((Port.cellsAt(texts, r + 2) == -1157) || ((Port.cellsAt(texts, r + 8) > 0) || ((Port.cellsAt(texts, r + 9) > 0) || (Port.cellsAt(texts, r + 11) > 0)))) {
+            if (pwSimpleRow(texts, r) == 0) {
                 return 0;
             }
             r += Dlbuild.txStride();
         }
         return 1;
     }
-    public static int pwEncode(Port.Cells texts, Port.Cells runs, Port.Cells packed) {
-        int r = 0;
-        Port.cellsReserveTo(packed, (Port.cellsLen(runs) / 2) + (Port.cellsLen(runs) / 16));
-        while (r < Port.cellsLen(texts)) {
-            int at = Port.cellsAt(texts, r);
-            int lines = Port.cellsAt(texts, r + 1);
-            int meta = Port.cellsAt(texts, r + 10) - 1;
-            int glyphs = 0;
-            if (lines > 0) {
-                Port.cellsSet(texts, r, Port.cellsLen(packed));
-            }
-            while (lines > 0) {
-                int count = Port.cellsAt(runs, at);
-                glyphs += count;
-                Port.cellsPush(packed, count);
-                at += 1;
-                while (count > 0) {
-                    int x = Port.cellsAt(runs, at + 1);
-                    int y = Port.cellsAt(runs, at + 2);
-                    Port.cellsPush(packed, Port.cellsAt(runs, at));
-                    if (((x >= 0) && (x < 65536)) && ((y >= 0) && (y < 32768))) {
-                        Port.cellsPush(packed, x + (y * 65536));
-                    } else {
-                        Port.cellsPush(packed, -1);
-                        Port.cellsPush(packed, x);
-                        Port.cellsPush(packed, y);
-                    }
-                    at += 3;
-                    count -= 1;
+    public static int pwEncodeRow(Port.Cells texts, Port.Cells runs, Port.Cells packed, int r) {
+        int at = Port.cellsAt(texts, r);
+        int lines = Port.cellsAt(texts, r + 1);
+        int meta = Port.cellsAt(texts, r + 10) - 1;
+        int glyphs = 0;
+        if (lines > 0) {
+            Port.cellsSet(texts, r, Port.cellsLen(packed));
+        }
+        while (lines > 0) {
+            int count = Port.cellsAt(runs, at);
+            glyphs += count;
+            Port.cellsPush(packed, count);
+            at += 1;
+            while (count > 0) {
+                int x = Port.cellsAt(runs, at + 1);
+                int y = Port.cellsAt(runs, at + 2);
+                Port.cellsPush(packed, Port.cellsAt(runs, at));
+                if (((x >= 0) && (x < 65536)) && ((y >= 0) && (y < 32768))) {
+                    Port.cellsPush(packed, x + (y * 65536));
+                } else {
+                    Port.cellsPush(packed, -1);
+                    Port.cellsPush(packed, x);
+                    Port.cellsPush(packed, y);
                 }
-                lines -= 1;
+                at += 3;
+                count -= 1;
             }
-            if (meta >= 0) {
-                int ptr = Port.cellsLen(packed) + 1;
-                Port.cellsSet(texts, r + 10, ptr);
-                while (glyphs > 0) {
-                    int code = Port.cellsAt(runs, meta);
-                    int chars = Port.cellsAt(runs, meta + 1);
-                    int many = 2 + chars;
-                    if (chars < 0) {
-                        many = 3;
-                    }
-                    if ((chars == 1) && ((code >= -1) && (code <= 0))) {
-                        int cp = Port.cellsAt(runs, meta + 2);
-                        if ((cp >= 0) && (cp <= 1114111)) {
-                            Port.cellsPush(packed, (cp * 2) - code);
-                        } else {
-                            Port.cellsPush(packed, 0 - many);
-                            Port.cellsAppend(packed, runs, meta, many);
-                        }
+            lines -= 1;
+        }
+        if (meta >= 0) {
+            int ptr = Port.cellsLen(packed) + 1;
+            Port.cellsSet(texts, r + 10, ptr);
+            while (glyphs > 0) {
+                int code = Port.cellsAt(runs, meta);
+                int chars = Port.cellsAt(runs, meta + 1);
+                int many = 2 + chars;
+                if (chars < 0) {
+                    many = 3;
+                }
+                if ((chars == 1) && ((code >= -1) && (code <= 0))) {
+                    int cp = Port.cellsAt(runs, meta + 2);
+                    if ((cp >= 0) && (cp <= 1114111)) {
+                        Port.cellsPush(packed, (cp * 2) - code);
                     } else {
                         Port.cellsPush(packed, 0 - many);
                         Port.cellsAppend(packed, runs, meta, many);
                     }
-                    meta += many;
-                    glyphs -= 1;
+                } else {
+                    Port.cellsPush(packed, 0 - many);
+                    Port.cellsAppend(packed, runs, meta, many);
                 }
+                meta += many;
+                glyphs -= 1;
             }
+        }
+        return 0;
+    }
+    public static int pwEncode(Port.Cells texts, Port.Cells runs, Port.Cells packed) {
+        int r = 0;
+        Port.cellsReserveTo(packed, (Port.cellsLen(runs) / 2) + (Port.cellsLen(runs) / 16));
+        while (r < Port.cellsLen(texts)) {
+            pwEncodeRow(texts, runs, packed, r);
             r += Dlbuild.txStride();
         }
         return Port.cellsLen(packed);
@@ -687,6 +697,65 @@ final class Pjwindow {
         }
         return i;
     }
+    public static int pwAssertSame(Port.Cells a, Port.Cells b) {
+        if (Port.cellsLen(a) != Port.cellsLen(b)) {
+            throw new IllegalArgumentException("D1809: final text window size");
+        }
+        int i = 0;
+        while (i < Port.cellsLen(a)) {
+            if (Port.cellsAt(a, i) != Port.cellsAt(b, i)) {
+                throw new IllegalArgumentException("D1809: final text window content");
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int pwFlushText(Port.Cells active, Port.Cells retired, Port.Cells texts, Port.Cells runs, Port.Cells packed, int check) {
+        int i = 0;
+        int visits = 0;
+        Port.Cells expected = Port.newCells();
+        while (i < Port.cellsLen(active)) {
+            int r = Port.cellsAt(active, i) * Dlbuild.txStride();
+            visits += 1;
+            if (pwSimpleRow(texts, r) == 0) {
+                Port.Cells prior = Port.newCells();
+                int j = 0;
+                pwDecode(retired, texts, packed, prior, runs);
+                while (j < Port.cellsLen(retired)) {
+                    int dst = Port.cellsAt(retired, j) * Dlbuild.txStride();
+                    int src = j * Dlbuild.txStride();
+                    Port.cellsSet(texts, dst, Port.cellsAt(prior, src));
+                    Port.cellsSet(texts, dst + 10, Port.cellsAt(prior, src + 10));
+                    j += 1;
+                }
+                Port.cellsRelease(packed);
+                return -1;
+            }
+            if (check == 1) {
+                Port.cellsAppend(expected, texts, r, Dlbuild.txStride());
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < Port.cellsLen(active)) {
+            pwEncodeRow(texts, runs, packed, Port.cellsAt(active, i) * Dlbuild.txStride());
+            visits += 1;
+            i += 1;
+        }
+        if (check == 1) {
+            Port.Cells dense = Port.newCells();
+            Port.Cells rows = Port.newCells();
+            Port.Cells raw = Port.newCells();
+            Port.cellsAppend(dense, runs, 0, Port.cellsLen(runs));
+            pwScrub(runs);
+            pwDecode(active, texts, packed, rows, raw);
+            pwAssertSame(dense, raw);
+            pwAssertSame(expected, rows);
+        }
+        Port.cellsDrop(runs, 0);
+        Port.cellsAppend(retired, active, 0, Port.cellsLen(active));
+        return visits;
+    }
     public static int pwRestore(Port.Cells texts, Port.Cells runs) {
         Port.Cells ids = Port.newCells();
         Port.Cells rows = Port.newCells();
@@ -742,5 +811,50 @@ final class Pjwindow {
             i -= 1;
         }
         return 0;
+    }
+    public static int pwForward(Port.Cells refs, int first, int stride, Port.Cells pages) {
+        int i = first;
+        while (i < Port.cellsLen(refs)) {
+            int f = Port.cellsAt(refs, i);
+            if ((f >= 0) && (f < Port.cellsLen(pages))) {
+                Port.cellsSet(refs, i, Port.cellsAt(pages, f));
+            }
+            i += stride;
+        }
+        return 0;
+    }
+    public static int pwPrune(Port.Cells frags, Port.Cells links, Port.Cells roots, Port.Cells pages, int check) {
+        int n = Fragment.frCount(frags);
+        int stride = Fragment.frStride();
+        int i = 0;
+        int kept = 0;
+        if (n != Port.cellsLen(pages)) {
+            return 0;
+        }
+        while (i < n) {
+            if (Port.cellsAt(pages, i) >= 0) {
+                int k = 0;
+                Port.cellsSet(pages, i, kept);
+                if (kept < i) {
+                    while (k < stride) {
+                        int v = Fragment.frAt(frags, i, k);
+                        Port.cellsSet(frags, (kept * stride) + k, v);
+                        k += 1;
+                    }
+                }
+                kept += 1;
+            }
+            i += 1;
+        }
+        if (kept == n) {
+            return 0;
+        }
+        pwForward(roots, 0, 1, pages);
+        pwForward(links, Fragment.flFrag(), Fragment.flStride(), pages);
+        if (check == 1) {
+            pwOverwrite(frags, kept * stride, Port.cellsLen(frags));
+        }
+        Port.cellsDrop(frags, kept * stride);
+        return n - kept;
     }
 }

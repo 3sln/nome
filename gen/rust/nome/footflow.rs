@@ -851,7 +851,7 @@ pub fn fl_fixed_ink(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
 pub fn fl_poison_window(plan: &mut crate::port::Cells, page: i32, mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut lines: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut intr: &mut crate::port::Cells) -> i32 {
     let n: i32 = pw_count(plan, 3);
     let s: i32 = bm_stride();
-    let fs: i32 = af_stride();
+    let fs: i32 = af_width(facts);
     let ls: i32 = bl_lines_stride();
     let xs: i32 = tx_stride();
     let is: i32 = bl_in_stride();

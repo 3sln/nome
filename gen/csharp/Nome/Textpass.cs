@@ -4387,7 +4387,7 @@ internal static class Textpass {
         int i = 0;
         int seen = 0;
         int ms = Blocklayout.BmStride();
-        int fs = Adjoin.AfStride();
+        int fs = Adjoin.AfWidth(facts);
         while (i < fs) {
             if (Port.CellsAt(facts, fat + i) != Port.CellsAt(snap, fbase + (fat + i))) {
                 return 0;
@@ -4424,7 +4424,7 @@ internal static class Textpass {
         int na = Port.CellsLen(auto);
         int n = Port.CellsLen(up);
         int ms = Blocklayout.BmStride();
-        int fs = Adjoin.AfStride();
+        int fs = Adjoin.AfWidth(facts);
         int fbase = nm + 3;
         int abase = (nm + nf) + 3;
         Port.Cells down = Port.NewCells();
@@ -4551,7 +4551,7 @@ internal static class Textpass {
         // Box `x`'s model row (border-box's bit 2 cleared) and facts row,
         // two cells a word, hashed into out's cells at..at+3.
         int ms = Blocklayout.BmStride();
-        int fs = Adjoin.AfStride();
+        int fs = Adjoin.AfWidth(facts);
         int m0 = x * ms;
         int f0 = x * fs;
         int bb = m0 + Blocklayout.BmBorderBox();
@@ -4653,7 +4653,7 @@ internal static class Textpass {
         int na = Port.CellsLen(auto);
         int n = Port.CellsLen(up);
         int ms = Blocklayout.BmStride();
-        int fs = Adjoin.AfStride();
+        int fs = Adjoin.AfWidth(facts);
         int sw = TcSnStride();
         int x = 0;
         Port.CellsDrop(tsnap, 0);
@@ -4691,7 +4691,7 @@ internal static class Textpass {
         int na = Port.CellsLen(auto);
         int n = Port.CellsLen(up);
         int ms = Blocklayout.BmStride();
-        int fs = Adjoin.AfStride();
+        int fs = Adjoin.AfWidth(facts);
         int sw = TcSnStride();
         int abase = TcSnHead();
         int @base = TcSnHead() + na;
@@ -5657,7 +5657,7 @@ internal static class Textpass {
         }
         return units;
     }
-    public static int TpTextPassLift(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells heights, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells atomics, Port.Cells intr, Port.Cells bands, Port.Cells auto, Port.Cells links, Port.Cells tc, Port.Cells tdata, Port.Cells tdirty, Port.Cells tsnap, Port.Cells tstat, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells lmemo, Port.Cells pd, Port.Cells wc, int broot, int inline, int dir, int root, int reuse, Port.Cells changes, Port.Cells kept, Port.Cells lmpost, Port.Cells lbpost, int lift, int deferCells, int record, Port.Cells consumed, Port.Cells trace, Port.Cells rects, Port.Cells counts) {
+    public static int TpTextPassLift(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells heights, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells atomics, Port.Cells intr, Port.Cells bands, Port.Cells auto, Port.Cells links, Port.Cells tc, Port.Cells tdata, Port.Cells tdirty, Port.Cells tsnap, Port.Cells tstat, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells lmemo, Port.Cells pd, Port.Cells wc, int broot, int inline, int dir, int root, int reuse, Port.Cells changes, Port.Cells kept, Port.Cells lmpost, Port.Cells lbpost, int lift, int deferCells, int record, int stream, Port.Cells packed, Port.Cells consumed, Port.Cells trace, Port.Cells rects, Port.Cells counts) {
         // SPEC 2.2.1's text stage over the whole box tree -- every host's
         // `TextPass`. Answers how many paragraphs it measured.
         // `defer-cells` 1 (D1643, `tp-text-pass-defer`): a paragraph in a table
@@ -5691,6 +5691,9 @@ internal static class Textpass {
         Port.Cells wrote = Port.NewCells();
         Port.Cells bix = Port.NewCells();
         Port.Cells blist = Port.NewCells();
+        Port.Cells active = Port.NewCells();
+        Port.Cells retired = Port.NewCells();
+        int streaming = 0;
         Port.Cells boxOrder = Port.NewCells();
         int cursor = -2;
         int previous = -1;
@@ -5775,6 +5778,10 @@ internal static class Textpass {
                         Port.CellsPush(tdirty, 0);
                     }
                 }
+            }
+            // D1809. The last pass has consumed the snapshot and will never refresh it.
+            if (record == 0) {
+                Port.CellsRelease(tsnap);
             }
             TcBandIndex(bands, n, bix, blist);
             if ((faces).Length > 0) {
@@ -5884,9 +5891,17 @@ internal static class Textpass {
                 }
             }
         }
+        // D1809. Clamp passes may rewrite earlier rows. Math has a tail
+        // and parallel jobs already own another copy of their output.
+        if (((stream == 1) && (keep == 1)) && (((clamps == 0) && (hasMath == 0)) && (Port.CellsLen(lout) == 0))) {
+            streaming = 1;
+        }
         cursor = b;
         while (cursor >= -1) {
             b = cursor;
+            if (streaming == 1) {
+                Port.CellsDrop(wrote, 0);
+            }
             // D1667: the cursor is a RANK, the walk's order whatever the boxes' numbers.
             if (cursor >= 0) {
                 b = Boxtree.BxRanked(boxes, cursor);
@@ -5923,6 +5938,14 @@ internal static class Textpass {
                             measured += TcReuseGeometry(tc, tdata, tstat, b, intr, lastBase, uni);
                         } else {
                             measured += TcReplay(tc, tdata, tstat, b, heights, runs, uni, atomics, links, texts, lns, intr, lastBase, rects);
+                            if (streaming == 1) {
+                                int tat = TcAt(tc, b, TcTextsAt());
+                                int q = 0;
+                                while (q < TcAt(tc, b, TcTextsCount())) {
+                                    Port.CellsPush(wrote, Port.CellsAt(tdata, tat + (q * (Dlbuild.TxStride() + 1))));
+                                    q += 1;
+                                }
+                            }
                         }
                     } else {
                         if (reuse >= 2) {
@@ -5932,6 +5955,15 @@ internal static class Textpass {
                         }
                         measured += TpParagraphKept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root, pd, wc, consumed, trace, rects, counts, -1, 0, 1, lout, lat, record);
                     }
+                }
+            }
+            if (streaming == 1) {
+                Port.CellsAppend(active, wrote, 0, Port.CellsLen(wrote));
+                if ((cursor < 0) || ((Port.CellsLen(runs) >= 65536) || (Port.CellsLen(active) >= 1024))) {
+                    if (Pjwindow.PwFlushText(active, retired, texts, runs, packed, Running.RnBgOracle()) < 0) {
+                        streaming = 0;
+                    }
+                    Port.CellsDrop(active, 0);
                 }
             }
             previous = b;
@@ -5985,7 +6017,7 @@ internal static class Textpass {
     public static int TpTextPassIncChanges(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells heights, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells atomics, Port.Cells intr, Port.Cells bands, Port.Cells auto, Port.Cells links, Port.Cells tc, Port.Cells tdata, Port.Cells tdirty, Port.Cells tsnap, Port.Cells tstat, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells lmemo, Port.Cells pd, Port.Cells wc, int broot, int inline, int dir, int root, int reuse, Port.Cells changes, Port.Cells kept, Port.Cells lmpost, Port.Cells lbpost) {
         // `tp-text-pass-lift` with the host's paragraph jobs, where it has
         // them (PP4).
-        return TpTextPassLift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, changes, kept, lmpost, lbpost, 1, 0, 1, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
+        return TpTextPassLift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, changes, kept, lmpost, lbpost, 1, 0, 1, 0, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
     public static int TpBandIndexSorted(Port.Cells boxes, Port.Cells bands, int n, Port.Cells ix, Port.Cells rowlist) {
         // BA10c' (D1471): `tc-band-index` for rows already in paragraph
@@ -6256,10 +6288,10 @@ internal static class Textpass {
         // only and left tainted, with no record, for the next pass -- for a
         // caller that runs one after the tables are solved. Answers how
         // many paragraphs it left.
-        return TpTextPassLift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, 1, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), 1, 1, 1, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
+        return TpTextPassLift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, 1, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), 1, 1, 1, 0, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
-    public static int TpTextPassFinal(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells heights, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells atomics, Port.Cells intr, Port.Cells bands, Port.Cells auto, Port.Cells links, Port.Cells tc, Port.Cells tdata, Port.Cells tdirty, Port.Cells tsnap, Port.Cells tstat, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells lmemo, Port.Cells pd, Port.Cells wc, int broot, int inline, int dir, int root) {
-        return TpTextPassLift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, 1, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), 1, 0, 0, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
+    public static int TpTextPassFinal(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells heights, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells atomics, Port.Cells intr, Port.Cells bands, Port.Cells auto, Port.Cells links, Port.Cells tc, Port.Cells tdata, Port.Cells tdirty, Port.Cells tsnap, Port.Cells tstat, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells lmemo, Port.Cells pd, Port.Cells wc, int broot, int inline, int dir, int root, int stream, Port.Cells packed) {
+        return TpTextPassLift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, 1, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), 1, 0, 0, stream, packed, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
     public static int TpPackText(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells imgs, Port.Cells model, byte[][] faces, Port.Cells tc, Port.Cells tdata, Port.Cells tstat, Port.Cells lns, Port.Cells heights, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells atomics, Port.Cells links) {
         // The settled round's cached paint rows in their usual text-pass
@@ -6321,7 +6353,7 @@ internal static class Textpass {
     public static int TpTextPassCursor(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells heights, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells atomics, Port.Cells intr, Port.Cells bands, Port.Cells auto, Port.Cells links, Port.Cells tc, Port.Cells tdata, Port.Cells tdirty, Port.Cells tsnap, Port.Cells tstat, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells lmemo, Port.Cells pd, Port.Cells wc, int broot, int inline, int dir, int root, int reuse, Port.Cells consumed, Port.Cells trace, Port.Cells rects, Port.Cells counts) {
         Port.CellsDrop(trace, 0);
         Port.CellsDrop(rects, 0);
-        return TpTextPassLift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), 0, 0, 1, consumed, trace, rects, counts);
+        return TpTextPassLift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), 0, 0, 1, 0, Port.NewCells(), consumed, trace, rects, counts);
     }
     public static int TpPlainIndex(Port.Cells uni, Port.Cells keys, Port.Cells vals) {
         // Build once after margin layout. A window marks its own runs.

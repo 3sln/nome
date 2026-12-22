@@ -262,4 +262,91 @@ public static class Emitlooptest {
         Port.AssertThat(large > 0, "large page and box order");
         Port.AssertThat(large < (8 * small), "only occurrences in the current range are visited");
     }
+    internal static int EgTextVisits(int n) {
+        Port.Cells texts = Port.NewCells();
+        Port.Cells runs = Port.NewCells();
+        Port.Cells packed = Port.NewCells();
+        Port.Cells retired = Port.NewCells();
+        Port.Cells rows = Port.NewCells();
+        Port.Cells decoded = Port.NewCells();
+        Port.Cells source = Port.NewCells();
+        int i = 0;
+        int work = 0;
+        Port.CellsFill(texts, n * Dlbuild.TxStride(), 0);
+        while (i < n) {
+            Port.Cells active = Port.NewCells();
+            int stop = i + 64;
+            while (i < stop) {
+                int b = (n - 1) - i;
+                int r = b * Dlbuild.TxStride();
+                Port.CellsPush(active, b);
+                Port.CellsPush(source, i);
+                Port.CellsSet(texts, r, Port.CellsLen(runs));
+                Port.CellsSet(texts, r + 1, 1);
+                Port.CellsPush(runs, 1);
+                Port.CellsPush(runs, b);
+                Port.CellsPush(runs, 0 - i);
+                Port.CellsPush(runs, 5);
+                i += 1;
+            }
+            work += Pjwindow.PwFlushText(active, retired, texts, runs, packed, 0);
+        }
+        Pjwindow.PwDecode(source, texts, packed, rows, decoded);
+        i = 0;
+        while (i < n) {
+            int at = Port.CellsAt(rows, i * Dlbuild.TxStride());
+            if (Port.CellsAt(decoded, at + 1) != i) {
+                return -1;
+            }
+            if (Port.CellsAt(decoded, at + 2) != (i - (n - 1))) {
+                return -1;
+            }
+            i += 1;
+        }
+        return work;
+    }
+    [Xunit.Fact]
+    public static void TestFinalPassVisitsOnlyNewText() {
+        int small = EgTextVisits(4096);
+        int large = EgTextVisits(16384);
+        Port.AssertThat(small > 0, "small postorder round trip");
+        Port.AssertThat(large > 0, "large postorder round trip");
+        Port.AssertThat(large < (8 * small), "no per-window walk over prior rows");
+    }
+    [Xunit.Fact]
+    public static void TestLateDecorationRecoversEarlierRuns() {
+        Port.Cells texts = Port.NewCells();
+        Port.Cells runs = Port.NewCells();
+        Port.Cells packed = Port.NewCells();
+        Port.Cells retired = Port.NewCells();
+        Port.Cells firstRow = Port.NewCells();
+        Port.Cells lastRow = Port.NewCells();
+        int r = Dlbuild.TxStride();
+        Port.CellsFill(texts, 2 * r, 0);
+        Port.CellsSet(texts, r + 1, 1);
+        Port.CellsSet(texts, r + 10, 5);
+        Port.CellsPush(firstRow, 1);
+        Port.CellsPush(runs, 1);
+        Port.CellsPush(runs, 42);
+        Port.CellsPush(runs, 10);
+        Port.CellsPush(runs, 20);
+        Port.CellsPush(runs, 0);
+        Port.CellsPush(runs, 1);
+        Port.CellsPush(runs, 65);
+        Pjwindow.PwFlushText(firstRow, retired, texts, runs, packed, 1);
+        Port.CellsPush(lastRow, 0);
+        Port.CellsSet(texts, 1, 1);
+        Port.CellsSet(texts, 7, 4);
+        Port.CellsSet(texts, 8, 1);
+        Port.CellsPush(runs, 1);
+        Port.CellsPush(runs, 77);
+        Port.CellsPush(runs, 1);
+        Port.CellsPush(runs, 2);
+        Port.CellsPush(runs, 999);
+        Port.AssertThat(Pjwindow.PwFlushText(lastRow, retired, texts, runs, packed, 1) < 0, "the decorated row needs dense text");
+        Port.AssertEq(Port.CellsAt(runs, Port.CellsAt(texts, r) + 1), 42, "earlier glyph relocated");
+        Port.AssertEq(Port.CellsAt(runs, Port.CellsAt(texts, r + 10) + 1), 65, "earlier source relocated");
+        Port.AssertEq(Port.CellsAt(runs, Port.CellsAt(texts, 0) + 1), 77, "last glyph preserved");
+        Port.AssertEq(Port.CellsAt(runs, Port.CellsAt(texts, 7)), 999, "last decoration preserved");
+    }
 }

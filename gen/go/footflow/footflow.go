@@ -938,7 +938,7 @@ func FlPoisonWindow(plan *port.Cells, page int32, model *port.Cells, facts *port
 	intrV := intr.V
 	var n int32 = pjwindow.PwCount(plan, 3)
 	var s int32 = blocklayout.BmStride()
-	var fs int32 = adjoin.AfStride()
+	var fs int32 = adjoin.AfWidth(facts)
 	var ls int32 = blocklayout.BlLinesStride()
 	var xs int32 = dlbuild.TxStride()
 	var is int32 = blocklayout.BlInStride()

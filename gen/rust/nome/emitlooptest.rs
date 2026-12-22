@@ -3,6 +3,7 @@
 
 use crate::nome::boxtree::*;
 use crate::nome::deflate::*;
+use crate::nome::dlbuild::*;
 use crate::nome::emitloop::*;
 use crate::nome::fragment::*;
 use crate::nome::pagectx::*;
@@ -266,4 +267,91 @@ fn test_projection_expansion_visits_only_the_window() {
     crate::port::assert_that(small > 0, "small page and box order");
     crate::port::assert_that(large > 0, "large page and box order");
     crate::port::assert_that(large < (8 * small), "only occurrences in the current range are visited");
+}
+pub(crate) fn eg_text_visits(n: i32) -> i32 {
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let packed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let retired: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let decoded: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let source: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let mut work: i32 = 0;
+    crate::port::cells_fill(texts, n * tx_stride(), 0);
+    while i < n {
+        let active: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let stop: i32 = i + 64;
+        while i < stop {
+            let b: i32 = (n - 1) - i;
+            let r: i32 = b * tx_stride();
+            crate::port::cells_push(active, b);
+            crate::port::cells_push(source, i);
+            crate::port::cells_set(texts, r, crate::port::cells_len(runs));
+            crate::port::cells_set(texts, r + 1, 1);
+            crate::port::cells_push(runs, 1);
+            crate::port::cells_push(runs, b);
+            crate::port::cells_push(runs, 0 - i);
+            crate::port::cells_push(runs, 5);
+            i += 1;
+        }
+        work += pw_flush_text(active, retired, texts, runs, packed, 0);
+    }
+    pw_decode(source, texts, packed, rows, decoded);
+    i = 0;
+    while i < n {
+        let at: i32 = crate::port::cells_at(rows, i * tx_stride());
+        if crate::port::cells_at(decoded, at + 1) != i {
+            return -1;
+        }
+        if crate::port::cells_at(decoded, at + 2) != (i - (n - 1)) {
+            return -1;
+        }
+        i += 1;
+    }
+    return work;
+}
+#[test]
+fn test_final_pass_visits_only_new_text() {
+    let small: i32 = eg_text_visits(4096);
+    let large: i32 = eg_text_visits(16384);
+    crate::port::assert_that(small > 0, "small postorder round trip");
+    crate::port::assert_that(large > 0, "large postorder round trip");
+    crate::port::assert_that(large < (8 * small), "no per-window walk over prior rows");
+}
+#[test]
+fn test_late_decoration_recovers_earlier_runs() {
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let packed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let retired: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let first_row: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let last_row: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let r: i32 = tx_stride();
+    crate::port::cells_fill(texts, 2 * r, 0);
+    crate::port::cells_set(texts, r + 1, 1);
+    crate::port::cells_set(texts, r + 10, 5);
+    crate::port::cells_push(first_row, 1);
+    crate::port::cells_push(runs, 1);
+    crate::port::cells_push(runs, 42);
+    crate::port::cells_push(runs, 10);
+    crate::port::cells_push(runs, 20);
+    crate::port::cells_push(runs, 0);
+    crate::port::cells_push(runs, 1);
+    crate::port::cells_push(runs, 65);
+    pw_flush_text(first_row, retired, texts, runs, packed, 1);
+    crate::port::cells_push(last_row, 0);
+    crate::port::cells_set(texts, 1, 1);
+    crate::port::cells_set(texts, 7, 4);
+    crate::port::cells_set(texts, 8, 1);
+    crate::port::cells_push(runs, 1);
+    crate::port::cells_push(runs, 77);
+    crate::port::cells_push(runs, 1);
+    crate::port::cells_push(runs, 2);
+    crate::port::cells_push(runs, 999);
+    crate::port::assert_that(pw_flush_text(last_row, retired, texts, runs, packed, 1) < 0, "the decorated row needs dense text");
+    crate::port::assert_eq(crate::port::cells_at(runs, crate::port::cells_at(texts, r) + 1), 42, "earlier glyph relocated");
+    crate::port::assert_eq(crate::port::cells_at(runs, crate::port::cells_at(texts, r + 10) + 1), 65, "earlier source relocated");
+    crate::port::assert_eq(crate::port::cells_at(runs, crate::port::cells_at(texts, 0) + 1), 77, "last glyph preserved");
+    crate::port::assert_eq(crate::port::cells_at(runs, crate::port::cells_at(texts, 7)), 999, "last decoration preserved");
 }

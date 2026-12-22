@@ -2392,11 +2392,59 @@ func FgWindows(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port
 	return 0
 }
 
-func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, budget *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, shapes *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, insets *port.Cells, prog int32, root int32, width int32, mode int32, dir int32, hkeys *port.Cells, hvals *port.Cells, ordinal int32, windows *port.Cells, origins *port.Cells, bands *port.Cells) int32 {
+func fgSameWidths(lines *port.Cells, widths *port.Cells, keys *port.Cells, vals *port.Cells) int32 {
+	widthsV := widths.V
+	keysV := keys.V
+	valsV := vals.V
+	var n int32 = int32(len(widthsV))
+	var count int32 = int32(len(keysV)) / 3
+	var g int32 = 0
+	if int32(len(valsV)) != (count * (n * 3)) {
+		return 0
+	}
+	for g < count {
+		var b int32 = 0
+		var base int32 = g * (n * 3)
+		for b < n {
+			if blocklayout.BlLineCount(lines, b) > 0 {
+				if widthsV[b] != valsV[base+((b*3)+2)] {
+					return 0
+				}
+			}
+			b += 1
+		}
+		g += 1
+	}
+	return 1
+}
+
+func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, budget *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, shapes *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, insets *port.Cells, prog int32, root int32, width int32, mode int32, dir int32, hkeys *port.Cells, hvals *port.Cells, ordinal int32, floatFree int32, windows *port.Cells, origins *port.Cells, bands *port.Cells) int32 {
 	framesV := frames.V
+	budgetV := budget.V
 	var widths *port.Cells = port.NewCells()
+	var emptyFeedback int32 = 0
 	FgContent(model, boxes, kids, root, width, dir, widths)
+	if (floatFree == 1) && (FgAllHanded(frames, insets, prog, mode, hkeys, int32(len(budgetV))) == 1) {
+		if fgSameWidths(lines, widths, hkeys, hvals) == 1 {
+			port.CellsDrop(bands, 0)
+			emptyFeedback = 1
+			if running.RnBgOracle() == 0 {
+				return 0
+			}
+		}
+	}
 	round.RdLineWindows(frags, placed, lines, heights, model, brk, port.NewCells(), windows)
 	FgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows, 0, int32(len(framesV))/footpayload.FpdFrameStride())
-	return round.RdFrameBands(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands)
+	var total int32 = round.RdFrameBands(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands)
+	if emptyFeedback == 1 {
+		if port.CellsLen(bands) > 0 {
+			panic("D1809: unexpected frame feedback")
+		}
+		var i int32 = 0
+		for i < port.CellsLen(windows) {
+			port.CellsSet(windows, i, -1809001)
+			i += 1
+		}
+	}
+	return total
 }

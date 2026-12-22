@@ -4251,6 +4251,32 @@ The BG build compares the directory to the ordinary projection and
 checks tapes with expired occurrences, shapes, line windows and glyph
 segments poisoned.
 
+*Projection prelude and round storage (D1809).* Once the viewport has
+settled, a render may compact the layout facts. Preserve all fifteen
+two-bit values and three full-width positioning fields. Values outside
+that domain keep dense rows. Snapshot comparison, mutation, frame loans
+and released-box poisoning must use the actual row width.
+
+For a predicted final serial text pass without math or line clamping,
+keep the same paragraph walk and glyph assignment order. Encode the
+text boxes each batch wrote, including replayed paragraphs, and reuse
+the dense run buffer. Close a batch at a paragraph boundary after
+65,536 run cells or 1,024 text rows, or at the end. An individual
+paragraph can exceed either threshold. Keep the per-box text index,
+line geometry and intrinsic sizes for layout. A complex record must
+recover the earlier runs without moving the current batch's offsets.
+Parallel job output, math and clamp retries keep the ordinary pass.
+The page batches used for paint are independent of this traversal.
+
+A float-free single layout needs no band feedback if every page has a
+cached frame and every cached width for each paragraph with lines
+matches its nominal width. Otherwise compute all bands. Preserve trial
+fragments through state, break and strip calculations. On the batch
+path, after counting slices, discard fragments unreachable from page
+roots and relocate the roots and child links together. The BG build
+checks the folded facts, dense run reconstruction, full band result
+and the unpruned projection after poisoning discarded storage.
+
 **Counters, list numbering and quote depth follow the FLAT tree** (D1641).
 css-lists-3 4.4 resolves counters over the element tree in tree order (an
 element's counters from its parent and preceding sibling, their values from the

@@ -2221,10 +2221,53 @@ pub fn fg_windows(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     fg_adjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows, 0, crate::port::cells_len(frames) / fpd_frame_stride());
     return 0;
 }
-pub fn fg_bands(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, raw: &mut crate::port::Cells, mut model: &mut crate::port::Cells, frames: &mut crate::port::Cells, budget: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, prog: i32, root: i32, width: i32, mode: i32, dir: i32, hkeys: &mut crate::port::Cells, hvals: &mut crate::port::Cells, ordinal: i32, mut windows: &mut crate::port::Cells, mut origins: &mut crate::port::Cells, mut bands: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fg_same_widths(lines: &mut crate::port::Cells, widths: &mut crate::port::Cells, keys: &mut crate::port::Cells, vals: &mut crate::port::Cells) -> i32 {
+    let n: i32 = crate::port::cells_len(widths);
+    let count: i32 = crate::port::cells_len(keys) / 3;
+    let mut g: i32 = 0;
+    if crate::port::cells_len(vals) != (count * (n * 3)) {
+        return 0;
+    }
+    while g < count {
+        let mut b: i32 = 0;
+        let base: i32 = g * (n * 3);
+        while b < n {
+            if bl_line_count(lines, b) > 0 {
+                if crate::port::cells_at(widths, b) != crate::port::cells_at(vals, base + ((b * 3) + 2)) {
+                    return 0;
+                }
+            }
+            b += 1;
+        }
+        g += 1;
+    }
+    return 1;
+}
+pub fn fg_bands(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, raw: &mut crate::port::Cells, mut model: &mut crate::port::Cells, frames: &mut crate::port::Cells, budget: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, prog: i32, root: i32, width: i32, mode: i32, dir: i32, hkeys: &mut crate::port::Cells, hvals: &mut crate::port::Cells, ordinal: i32, float_free: i32, mut windows: &mut crate::port::Cells, mut origins: &mut crate::port::Cells, mut bands: &mut crate::port::Cells) -> i32 {
     let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut empty_feedback: i32 = 0;
     fg_content(model, boxes, kids, root, width, dir, widths);
+    if (float_free == 1) && (fg_all_handed(frames, insets, prog, mode, hkeys, crate::port::cells_len(budget)) == 1) {
+        if fg_same_widths(lines, widths, hkeys, hvals) == 1 {
+            crate::port::cells_drop(bands, 0);
+            empty_feedback = 1;
+            if rn_bg_oracle() == 0 {
+                return 0;
+            }
+        }
+    }
     rd_line_windows(frags, placed, lines, heights, model, brk, &mut crate::port::Cells::new(), windows);
     fg_adjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows, 0, crate::port::cells_len(frames) / fpd_frame_stride());
-    return rd_frame_bands(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands);
+    let total: i32 = rd_frame_bands(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands);
+    if empty_feedback == 1 {
+        if crate::port::cells_len(bands) > 0 {
+            panic!("{}", "D1809: unexpected frame feedback");
+        }
+        let mut i: i32 = 0;
+        while i < crate::port::cells_len(windows) {
+            crate::port::cells_set(windows, i, -1809001);
+            i += 1;
+        }
+    }
+    return total;
 }

@@ -1869,15 +1869,43 @@
     (fg-adjust boxes kids facts raw model frames placed lines brk intr gridcols tracks tables insets prog root width mode dir hkeys hvals windows 0 (quot (cells-len frames) (fpd-frame-stride))))
   (return 0))
 
+;; No floats on a predicted single layout. A frame band can arise
+;; only if fg-adjust encodes a different paragraph width. Inspect the
+;; bounded geometry cache once, never all paragraphs for each page.
+(defn ^I32 fg-same-widths [^Cells lines ^Cells widths ^Cells keys ^Cells vals]
+  (let [^I32 n (cells-len widths) ^I32 count (quot (cells-len keys) 3)
+        ^:mut ^I32 g 0]
+    (if (!= (cells-len vals) (* count (* n 3))) (return 0))
+    (while (< g count)
+      (let [^:mut ^I32 b 0 ^I32 base (* g (* n 3))]
+        (while (< b n)
+          (do (if (> (bl-line-count lines b) 0)
+                (if (!= (cells-at widths b) (cells-at vals (+ base (+ (* b 3) 2))))
+                  (return 0)))
+              (set b (+ b 1))))
+        (set g (+ g 1))))
+    (return 1)))
+
 (defn ^:pub ^I32 fg-bands [^Cells boxes ^Cells kids ^Cells facts ^Cells raw ^:mut ^Cells model ^Cells frames ^Cells budget
                             ^Cells placed ^Cells frags ^Cells lines ^Cells heights ^Cells brk ^Cells shapes
                             ^Cells intr ^Cells gridcols ^I32 tracks ^I32 tables ^Cells insets ^I32 prog
                             ^I32 root ^I32 width ^I32 mode ^I32 dir
                             ^Cells hkeys ^Cells hvals
-                            ^I32 ordinal ^:mut ^Cells windows ^:mut ^Cells origins ^:mut ^Cells bands]
-  (let [^Cells widths (new-cells)]
+                            ^I32 ordinal ^I32 float-free ^:mut ^Cells windows ^:mut ^Cells origins ^:mut ^Cells bands]
+  (let [^Cells widths (new-cells) ^:mut ^I32 empty-feedback 0]
     (fg-content model boxes kids root width dir widths)
+    (if (and (== float-free 1)
+             (== (fg-all-handed frames insets prog mode hkeys (cells-len budget)) 1))
+      (if (== (fg-same-widths lines widths hkeys hvals) 1)
+        (do (cells-drop bands 0) (set empty-feedback 1)
+            (if (== (rn-bg-oracle) 0) (return 0)))))
     (rd-line-windows frags placed lines heights model brk (new-cells) windows)
     (fg-adjust boxes kids facts raw model frames placed lines brk intr gridcols tracks tables insets prog root width mode dir hkeys hvals windows 0 (quot (cells-len frames) (fpd-frame-stride)))
-    (return (rd-frame-bands frags placed boxes kids facts model lines heights windows
-                            shapes widths budget ordinal origins bands))))
+    (let [^I32 total (rd-frame-bands frags placed boxes kids facts model lines heights windows
+                                     shapes widths budget ordinal origins bands)]
+      (if (== empty-feedback 1)
+        (do (if (> (cells-len bands) 0) (panic "D1809: unexpected frame feedback"))
+            (let [^:mut ^I32 i 0]
+              (while (< i (cells-len windows))
+                (do (cells-set windows i -1809001) (set i (+ i 1)))))))
+      (return total))))

@@ -61,8 +61,17 @@ pub fn af_oof_top() -> i32 {
 pub fn af_oof_bottom() -> i32 {
     return 17;
 }
+pub fn af_width(facts: &mut crate::port::Cells) -> i32 {
+    if (crate::port::cells_len(facts) % 2) == 1 {
+        return 4;
+    }
+    return af_stride();
+}
+pub(crate) fn af_flag(word: i32, field: i32) -> i32 {
+    return (((((word as i64) as u64) >> (field * 2)) as i64) as i32) & 3;
+}
 pub fn af_count(facts: &mut crate::port::Cells) -> i32 {
-    return crate::port::cells_len(facts) / af_stride();
+    return crate::port::cells_len(facts) / af_width(facts);
 }
 pub fn af_set(mut facts: &mut crate::port::Cells, r#box: i32, field: i32, v: i32) -> i32 {
     // Correct one fact after it was pushed -- which layout needs when
@@ -76,7 +85,18 @@ pub fn af_set(mut facts: &mut crate::port::Cells, r#box: i32, field: i32, v: i32
     if r#box >= af_count(facts) {
         return 0;
     }
-    crate::port::cells_set(facts, (r#box * af_stride()) + field, v);
+    if af_width(facts) == 4 {
+        let at: i32 = r#box * 4;
+        if field < af_oof() {
+            let word: i32 = crate::port::cells_at(facts, at);
+            let delta: i32 = v - af_flag(word, field);
+            crate::port::cells_set(facts, at, word + (delta * ((((1 as i64) as u64) << (field * 2)) as i64 as i32)));
+        } else {
+            crate::port::cells_set(facts, at + (field - 14), v);
+        }
+    } else {
+        crate::port::cells_set(facts, (r#box * af_stride()) + field, v);
+    }
     return 0;
 }
 pub fn af_at(facts: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
@@ -90,7 +110,66 @@ pub fn af_at(facts: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
     if r#box >= af_count(facts) {
         return 0;
     }
+    if af_width(facts) == 4 {
+        let at: i32 = r#box * 4;
+        if field < af_oof() {
+            return af_flag(crate::port::cells_at(facts, at), field);
+        }
+        return crate::port::cells_at(facts, at + (field - 14));
+    }
     return crate::port::cells_at(facts, (r#box * af_stride()) + field);
+}
+pub fn af_fold(mut facts: &mut crate::port::Cells, poison: i32) -> i32 {
+    let n: i32 = af_count(facts);
+    let mut b: i32 = 0;
+    let mut dst: i32 = 0;
+    if n == 0 {
+        return 0;
+    }
+    if (n * af_stride()) != crate::port::cells_len(facts) {
+        return 0;
+    }
+    while b < n {
+        let mut k: i32 = 0;
+        while k < af_oof() {
+            let v: i32 = crate::port::cells_at(facts, (b * af_stride()) + k);
+            if (v & 3) != v {
+                return 0;
+            }
+            k += 1;
+        }
+        b += 1;
+    }
+    b = 0;
+    while b < n {
+        let src: i32 = b * af_stride();
+        let mut f: i32 = 14;
+        let mut flags: i32 = 0;
+        while f >= 0 {
+            flags = (flags * 4) + crate::port::cells_at(facts, src + f);
+            f -= 1;
+        }
+        crate::port::cells_set(facts, dst, flags);
+        dst += 1;
+        f = af_oof();
+        while f < af_stride() {
+            let value: i32 = crate::port::cells_at(facts, src + f);
+            crate::port::cells_set(facts, dst, value);
+            dst += 1;
+            f += 1;
+        }
+        b += 1;
+    }
+    if poison != 0 {
+        let mut i: i32 = dst;
+        while i < crate::port::cells_len(facts) {
+            crate::port::cells_set(facts, i, poison);
+            i += 1;
+        }
+    }
+    crate::port::cells_drop(facts, dst);
+    crate::port::cells_push(facts, n);
+    return n;
 }
 pub fn af_push(mut facts: &mut crate::port::Cells, flow: i32, block: i32, bfc: i32, top_edge: i32, bottom_edge: i32, height_auto: i32, height_zero: i32, min_height_zero: i32, clearance: i32, line_box: i32, root: i32, clear: i32) -> i32 {
     // One box's facts, appended. Answers its row, which is the box

@@ -828,7 +828,7 @@ final class Footflow {
     public static int flPoisonWindow(Port.Cells plan, int page, Port.Cells model, Port.Cells facts, Port.Cells lines, Port.Cells heights, Port.Cells texts, Port.Cells intr) {
         int n = Pjwindow.pwCount(plan, 3);
         int s = Blocklayout.bmStride();
-        int fs = Adjoin.afStride();
+        int fs = Adjoin.afWidth(facts);
         int ls = Blocklayout.blLinesStride();
         int xs = Dlbuild.txStride();
         int is = Blocklayout.blInStride();

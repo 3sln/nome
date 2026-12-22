@@ -828,7 +828,7 @@ internal static class Footflow {
     public static int FlPoisonWindow(Port.Cells plan, int page, Port.Cells model, Port.Cells facts, Port.Cells lines, Port.Cells heights, Port.Cells texts, Port.Cells intr) {
         int n = Pjwindow.PwCount(plan, 3);
         int s = Blocklayout.BmStride();
-        int fs = Adjoin.AfStride();
+        int fs = Adjoin.AfWidth(facts);
         int ls = Blocklayout.BlLinesStride();
         int xs = Dlbuild.TxStride();
         int @is = Blocklayout.BlInStride();

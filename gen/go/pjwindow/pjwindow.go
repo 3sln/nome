@@ -606,6 +606,14 @@ func PwCheck(placed *port.Cells, frags *port.Cells, windows *port.Cells, index *
 	return 1
 }
 
+func pwSimpleRow(texts *port.Cells, r int32) int32 {
+	textsV := texts.V
+	if (textsV[r+2] == -1157) || ((textsV[r+8] > 0) || ((textsV[r+9] > 0) || (textsV[r+11] > 0))) {
+		return 0
+	}
+	return 1
+}
+
 func PwSimpleText(texts *port.Cells) int32 {
 	textsV := texts.V
 	if (int32(len(textsV)) % dlbuild.TxStride()) != 0 {
@@ -613,7 +621,7 @@ func PwSimpleText(texts *port.Cells) int32 {
 	}
 	var r int32 = 0
 	for r < int32(len(textsV)) {
-		if (textsV[r+2] == -1157) || ((textsV[r+8] > 0) || ((textsV[r+9] > 0) || (textsV[r+11] > 0))) {
+		if pwSimpleRow(texts, r) == 0 {
 			return 0
 		}
 		r += dlbuild.TxStride()
@@ -621,65 +629,71 @@ func PwSimpleText(texts *port.Cells) int32 {
 	return 1
 }
 
+func pwEncodeRow(texts *port.Cells, runs *port.Cells, packed *port.Cells, r int32) int32 {
+	textsV := texts.V
+	var at int32 = textsV[r]
+	var lines int32 = textsV[r+1]
+	var meta int32 = textsV[r+10] - 1
+	var glyphs int32 = 0
+	if lines > 0 {
+		textsV[r] = port.CellsLen(packed)
+	}
+	for lines > 0 {
+		var count int32 = port.CellsAt(runs, at)
+		glyphs += count
+		port.CellsPush(packed, count)
+		at += 1
+		for count > 0 {
+			var x int32 = port.CellsAt(runs, at+1)
+			var y int32 = port.CellsAt(runs, at+2)
+			port.CellsPush(packed, port.CellsAt(runs, at))
+			if ((x >= 0) && (x < 65536)) && ((y >= 0) && (y < 32768)) {
+				port.CellsPush(packed, x+(y*65536))
+			} else {
+				port.CellsPush(packed, -1)
+				port.CellsPush(packed, x)
+				port.CellsPush(packed, y)
+			}
+			at += 3
+			count -= 1
+		}
+		lines -= 1
+	}
+	if meta >= 0 {
+		var ptr int32 = port.CellsLen(packed) + 1
+		textsV[r+10] = ptr
+		for glyphs > 0 {
+			var code int32 = port.CellsAt(runs, meta)
+			var chars int32 = port.CellsAt(runs, meta+1)
+			var many int32 = 2 + chars
+			if chars < 0 {
+				many = 3
+			}
+			if (chars == 1) && ((code >= -1) && (code <= 0)) {
+				var cp int32 = port.CellsAt(runs, meta+2)
+				if (cp >= 0) && (cp <= 1114111) {
+					port.CellsPush(packed, (cp*2)-code)
+				} else {
+					port.CellsPush(packed, 0-many)
+					port.CellsAppend(packed, runs, meta, many)
+				}
+			} else {
+				port.CellsPush(packed, 0-many)
+				port.CellsAppend(packed, runs, meta, many)
+			}
+			meta += many
+			glyphs -= 1
+		}
+	}
+	return 0
+}
+
 func PwEncode(texts *port.Cells, runs *port.Cells, packed *port.Cells) int32 {
 	textsV := texts.V
 	var r int32 = 0
 	port.CellsReserve(packed, (port.CellsLen(runs)/2)+(port.CellsLen(runs)/16))
 	for r < int32(len(textsV)) {
-		var at int32 = textsV[r]
-		var lines int32 = textsV[r+1]
-		var meta int32 = textsV[r+10] - 1
-		var glyphs int32 = 0
-		if lines > 0 {
-			textsV[r] = port.CellsLen(packed)
-		}
-		for lines > 0 {
-			var count int32 = port.CellsAt(runs, at)
-			glyphs += count
-			port.CellsPush(packed, count)
-			at += 1
-			for count > 0 {
-				var x int32 = port.CellsAt(runs, at+1)
-				var y int32 = port.CellsAt(runs, at+2)
-				port.CellsPush(packed, port.CellsAt(runs, at))
-				if ((x >= 0) && (x < 65536)) && ((y >= 0) && (y < 32768)) {
-					port.CellsPush(packed, x+(y*65536))
-				} else {
-					port.CellsPush(packed, -1)
-					port.CellsPush(packed, x)
-					port.CellsPush(packed, y)
-				}
-				at += 3
-				count -= 1
-			}
-			lines -= 1
-		}
-		if meta >= 0 {
-			var ptr int32 = port.CellsLen(packed) + 1
-			textsV[r+10] = ptr
-			for glyphs > 0 {
-				var code int32 = port.CellsAt(runs, meta)
-				var chars int32 = port.CellsAt(runs, meta+1)
-				var many int32 = 2 + chars
-				if chars < 0 {
-					many = 3
-				}
-				if (chars == 1) && ((code >= -1) && (code <= 0)) {
-					var cp int32 = port.CellsAt(runs, meta+2)
-					if (cp >= 0) && (cp <= 1114111) {
-						port.CellsPush(packed, (cp*2)-code)
-					} else {
-						port.CellsPush(packed, 0-many)
-						port.CellsAppend(packed, runs, meta, many)
-					}
-				} else {
-					port.CellsPush(packed, 0-many)
-					port.CellsAppend(packed, runs, meta, many)
-				}
-				meta += many
-				glyphs -= 1
-			}
-		}
+		pwEncodeRow(texts, runs, packed, r)
 		r += dlbuild.TxStride()
 	}
 	return port.CellsLen(packed)
@@ -751,6 +765,69 @@ func PwScrub(arena *port.Cells) int32 {
 	return i
 }
 
+func pwAssertSame(a *port.Cells, b *port.Cells) int32 {
+	aV := a.V
+	bV := b.V
+	if int32(len(aV)) != int32(len(bV)) {
+		panic("D1809: final text window size")
+	}
+	var i int32 = 0
+	for i < int32(len(aV)) {
+		if aV[i] != bV[i] {
+			panic("D1809: final text window content")
+		}
+		i += 1
+	}
+	return 0
+}
+
+func PwFlushText(active *port.Cells, retired *port.Cells, texts *port.Cells, runs *port.Cells, packed *port.Cells, check int32) int32 {
+	var i int32 = 0
+	var visits int32 = 0
+	var expected *port.Cells = port.NewCells()
+	for i < port.CellsLen(active) {
+		var r int32 = port.CellsAt(active, i) * dlbuild.TxStride()
+		visits += 1
+		if pwSimpleRow(texts, r) == 0 {
+			var prior *port.Cells = port.NewCells()
+			var j int32 = 0
+			PwDecode(retired, texts, packed, prior, runs)
+			for j < port.CellsLen(retired) {
+				var dst int32 = port.CellsAt(retired, j) * dlbuild.TxStride()
+				var src int32 = j * dlbuild.TxStride()
+				port.CellsSet(texts, dst, port.CellsAt(prior, src))
+				port.CellsSet(texts, dst+10, port.CellsAt(prior, src+10))
+				j += 1
+			}
+			port.CellsRelease(packed)
+			return -1
+		}
+		if check == 1 {
+			port.CellsAppend(expected, texts, r, dlbuild.TxStride())
+		}
+		i += 1
+	}
+	i = 0
+	for i < port.CellsLen(active) {
+		pwEncodeRow(texts, runs, packed, port.CellsAt(active, i)*dlbuild.TxStride())
+		visits += 1
+		i += 1
+	}
+	if check == 1 {
+		var dense *port.Cells = port.NewCells()
+		var rows *port.Cells = port.NewCells()
+		var raw *port.Cells = port.NewCells()
+		port.CellsAppend(dense, runs, 0, port.CellsLen(runs))
+		PwScrub(runs)
+		PwDecode(active, texts, packed, rows, raw)
+		pwAssertSame(dense, raw)
+		pwAssertSame(expected, rows)
+	}
+	port.CellsDrop(runs, 0)
+	port.CellsAppend(retired, active, 0, port.CellsLen(active))
+	return visits
+}
+
 func PwRestore(texts *port.Cells, runs *port.Cells) int32 {
 	var ids *port.Cells = port.NewCells()
 	var rows *port.Cells = port.NewCells()
@@ -811,4 +888,54 @@ func PwRetire(plan *port.Cells, page int32, first int32, index *port.Cells, shap
 		i -= 1
 	}
 	return 0
+}
+
+func pwForward(refs *port.Cells, first int32, stride int32, pages *port.Cells) int32 {
+	refsV := refs.V
+	pagesV := pages.V
+	var i int32 = first
+	for i < int32(len(refsV)) {
+		var f int32 = refsV[i]
+		if (f >= 0) && (f < int32(len(pagesV))) {
+			refsV[i] = pagesV[f]
+		}
+		i += stride
+	}
+	return 0
+}
+
+func PwPrune(frags *port.Cells, links *port.Cells, roots *port.Cells, pages *port.Cells, check int32) int32 {
+	pagesV := pages.V
+	var n int32 = fragment.FrCount(frags)
+	var stride int32 = fragment.FrStride()
+	var i int32 = 0
+	var kept int32 = 0
+	if n != int32(len(pagesV)) {
+		return 0
+	}
+	for i < n {
+		if pagesV[i] >= 0 {
+			var k int32 = 0
+			pagesV[i] = kept
+			if kept < i {
+				for k < stride {
+					var v int32 = fragment.FrAt(frags, i, k)
+					port.CellsSet(frags, (kept*stride)+k, v)
+					k += 1
+				}
+			}
+			kept += 1
+		}
+		i += 1
+	}
+	if kept == n {
+		return 0
+	}
+	pwForward(roots, 0, 1, pages)
+	pwForward(links, fragment.FlFrag(), fragment.FlStride(), pages)
+	if check == 1 {
+		pwOverwrite(frags, kept*stride, port.CellsLen(frags))
+	}
+	port.CellsDrop(frags, kept*stride)
+	return n - kept
 }

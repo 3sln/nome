@@ -62,8 +62,17 @@ internal static class Adjoin {
     public static int AfOofBottom() {
         return 17;
     }
+    public static int AfWidth(Port.Cells facts) {
+        if ((Port.CellsLen(facts) % 2) == 1) {
+            return 4;
+        }
+        return AfStride();
+    }
+    internal static int AfFlag(int word, int field) {
+        return ((int) ((long)((ulong)((long) word) >> (field * 2)))) & 3;
+    }
     public static int AfCount(Port.Cells facts) {
-        return Port.CellsLen(facts) / AfStride();
+        return Port.CellsLen(facts) / AfWidth(facts);
     }
     public static int AfSet(Port.Cells facts, int box, int field, int v) {
         // Correct one fact after it was pushed -- which layout needs when
@@ -77,7 +86,18 @@ internal static class Adjoin {
         if (box >= AfCount(facts)) {
             return 0;
         }
-        Port.CellsSet(facts, (box * AfStride()) + field, v);
+        if (AfWidth(facts) == 4) {
+            int at = box * 4;
+            if (field < AfOof()) {
+                int word = Port.CellsAt(facts, at);
+                int delta = v - AfFlag(word, field);
+                Port.CellsSet(facts, at, word + (delta * ((int) unchecked((long)((ulong)((long) 1) << (field * 2))))));
+            } else {
+                Port.CellsSet(facts, at + (field - 14), v);
+            }
+        } else {
+            Port.CellsSet(facts, (box * AfStride()) + field, v);
+        }
         return 0;
     }
     public static int AfAt(Port.Cells facts, int box, int field) {
@@ -91,7 +111,66 @@ internal static class Adjoin {
         if (box >= AfCount(facts)) {
             return 0;
         }
+        if (AfWidth(facts) == 4) {
+            int at = box * 4;
+            if (field < AfOof()) {
+                return AfFlag(Port.CellsAt(facts, at), field);
+            }
+            return Port.CellsAt(facts, at + (field - 14));
+        }
         return Port.CellsAt(facts, (box * AfStride()) + field);
+    }
+    public static int AfFold(Port.Cells facts, int poison) {
+        int n = AfCount(facts);
+        int b = 0;
+        int dst = 0;
+        if (n == 0) {
+            return 0;
+        }
+        if ((n * AfStride()) != Port.CellsLen(facts)) {
+            return 0;
+        }
+        while (b < n) {
+            int k = 0;
+            while (k < AfOof()) {
+                int v = Port.CellsAt(facts, (b * AfStride()) + k);
+                if ((v & 3) != v) {
+                    return 0;
+                }
+                k += 1;
+            }
+            b += 1;
+        }
+        b = 0;
+        while (b < n) {
+            int src = b * AfStride();
+            int f = 14;
+            int flags = 0;
+            while (f >= 0) {
+                flags = (flags * 4) + Port.CellsAt(facts, src + f);
+                f -= 1;
+            }
+            Port.CellsSet(facts, dst, flags);
+            dst += 1;
+            f = AfOof();
+            while (f < AfStride()) {
+                int value = Port.CellsAt(facts, src + f);
+                Port.CellsSet(facts, dst, value);
+                dst += 1;
+                f += 1;
+            }
+            b += 1;
+        }
+        if (poison != 0) {
+            int i = dst;
+            while (i < Port.CellsLen(facts)) {
+                Port.CellsSet(facts, i, poison);
+                i += 1;
+            }
+        }
+        Port.CellsDrop(facts, dst);
+        Port.CellsPush(facts, n);
+        return n;
     }
     public static int AfPush(Port.Cells facts, int flow, int block, int bfc, int topEdge, int bottomEdge, int heightAuto, int heightZero, int minHeightZero, int clearance, int lineBox, int root, int clear) {
         // One box's facts, appended. Answers its row, which is the box

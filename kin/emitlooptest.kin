@@ -6,7 +6,8 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq assert-that new-cells]]
             [nome.port :refer [cells-push cells-len cells-at cells-fill cells-set]]
-            [nome.pjwindow :refer [pw-directory-open pw-record pw-directory-close pw-expand pw-plan pw-buckets pw-select]]
+            [nome.dlbuild :refer [tx-stride]]
+            [nome.pjwindow :refer [pw-flush-text pw-decode pw-directory-open pw-record pw-directory-close pw-expand pw-plan pw-buckets pw-select]]
             [nome.fragment :refer [fr-stride]]
             [nome.boxtree :refer [box-stride bx-count]]
             [nome.round :refer [rd-fp-at rd-lw-stride rd-fp-box rd-fp-page rd-fp-stride]]
@@ -215,3 +216,59 @@
     (assert-that (> small 0) "small page and box order")
     (assert-that (> large 0) "large page and box order")
     (assert-that (< large (* 8 small)) "only occurrences in the current range are visited")))
+
+;; D1809. Postorder writes text boxes in reverse source order. Every
+;; window gets its own dense run offsets, starting at zero. Read back
+;; the whole stream by source id so lost windows and stale offsets fail
+;; independently of the count.
+(defn ^I32 eg-text-visits [^I32 n]
+  (let [^Cells texts (new-cells) ^Cells runs (new-cells) ^Cells packed (new-cells)
+        ^Cells retired (new-cells) ^Cells rows (new-cells) ^Cells decoded (new-cells)
+        ^Cells source (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 work 0]
+    (cells-fill texts (* n (tx-stride)) 0)
+    (while (< i n)
+      (let [^Cells active (new-cells) ^I32 stop (+ i 64)]
+        (while (< i stop)
+          (let [^I32 b (- (- n 1) i) ^I32 r (* b (tx-stride))]
+            (cells-push active b) (cells-push source i)
+            (cells-set texts r (cells-len runs)) (cells-set texts (+ r 1) 1)
+            (cells-push runs 1) (cells-push runs b)
+            (cells-push runs (- 0 i)) (cells-push runs 5)
+            (set i (+ i 1))))
+        (set work (+ work (pw-flush-text active retired texts runs packed 0)))))
+    (pw-decode source texts packed rows decoded)
+    (set i 0)
+    (while (< i n)
+      (let [^I32 at (cells-at rows (* i (tx-stride)))]
+        (if (!= (cells-at decoded (+ at 1)) i) (return -1))
+        (if (!= (cells-at decoded (+ at 2)) (- i (- n 1))) (return -1))
+        (set i (+ i 1))))
+    (return work)))
+
+(deftest test-final-pass-visits-only-new-text
+  (let [^I32 small (eg-text-visits 4096) ^I32 large (eg-text-visits 16384)]
+    (assert-that (> small 0) "small postorder round trip")
+    (assert-that (> large 0) "large postorder round trip")
+    (assert-that (< large (* 8 small)) "no per-window walk over prior rows")))
+
+(deftest test-late-decoration-recovers-earlier-runs
+  (let [^Cells texts (new-cells) ^Cells runs (new-cells) ^Cells packed (new-cells)
+        ^Cells retired (new-cells) ^Cells first-row (new-cells) ^Cells last-row (new-cells)
+        ^I32 r (tx-stride)]
+    (cells-fill texts (* 2 r) 0)
+    (cells-set texts (+ r 1) 1)
+    (cells-set texts (+ r 10) 5)
+    (cells-push first-row 1)
+    (cells-push runs 1) (cells-push runs 42) (cells-push runs 10) (cells-push runs 20)
+    (cells-push runs 0) (cells-push runs 1) (cells-push runs 65)
+    (pw-flush-text first-row retired texts runs packed 1)
+    (cells-push last-row 0)
+    (cells-set texts 1 1) (cells-set texts 7 4) (cells-set texts 8 1)
+    (cells-push runs 1) (cells-push runs 77) (cells-push runs 1) (cells-push runs 2)
+    (cells-push runs 999)
+    (assert-that (< (pw-flush-text last-row retired texts runs packed 1) 0)
+                 "the decorated row needs dense text")
+    (assert-eq (cells-at runs (+ (cells-at texts r) 1)) 42 "earlier glyph relocated")
+    (assert-eq (cells-at runs (+ (cells-at texts (+ r 10)) 1)) 65 "earlier source relocated")
+    (assert-eq (cells-at runs (+ (cells-at texts 0) 1)) 77 "last glyph preserved")
+    (assert-eq (cells-at runs (cells-at texts 7)) 999 "last decoration preserved")))

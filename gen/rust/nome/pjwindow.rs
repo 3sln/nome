@@ -553,77 +553,87 @@ pub fn pw_check(placed: &mut crate::port::Cells, frags: &mut crate::port::Cells,
     }
     return 1;
 }
+pub(crate) fn pw_simple_row(texts: &mut crate::port::Cells, r: i32) -> i32 {
+    if (crate::port::cells_at(texts, r + 2) == -1157) || ((crate::port::cells_at(texts, r + 8) > 0) || ((crate::port::cells_at(texts, r + 9) > 0) || (crate::port::cells_at(texts, r + 11) > 0))) {
+        return 0;
+    }
+    return 1;
+}
 pub fn pw_simple_text(texts: &mut crate::port::Cells) -> i32 {
     if (crate::port::cells_len(texts) % tx_stride()) != 0 {
         return 0;
     }
     let mut r: i32 = 0;
     while r < crate::port::cells_len(texts) {
-        if (crate::port::cells_at(texts, r + 2) == -1157) || ((crate::port::cells_at(texts, r + 8) > 0) || ((crate::port::cells_at(texts, r + 9) > 0) || (crate::port::cells_at(texts, r + 11) > 0))) {
+        if pw_simple_row(texts, r) == 0 {
             return 0;
         }
         r += tx_stride();
     }
     return 1;
 }
-pub fn pw_encode(mut texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mut packed: &mut crate::port::Cells) -> i32 {
-    let mut r: i32 = 0;
-    { let __want: i32 = ((crate::port::cells_len(runs) / 2) + (crate::port::cells_len(runs) / 16)); crate::port::cells_reserve(packed, __want); };
-    while r < crate::port::cells_len(texts) {
-        let mut at: i32 = crate::port::cells_at(texts, r);
-        let mut lines: i32 = crate::port::cells_at(texts, r + 1);
-        let mut meta: i32 = crate::port::cells_at(texts, r + 10) - 1;
-        let mut glyphs: i32 = 0;
-        if lines > 0 {
-            crate::port::cells_set(texts, r, crate::port::cells_len(packed));
-        }
-        while lines > 0 {
-            let mut count: i32 = crate::port::cells_at(runs, at);
-            glyphs += count;
-            crate::port::cells_push(packed, count);
-            at += 1;
-            while count > 0 {
-                let x: i32 = crate::port::cells_at(runs, at + 1);
-                let y: i32 = crate::port::cells_at(runs, at + 2);
-                crate::port::cells_push(packed, crate::port::cells_at(runs, at));
-                if ((x >= 0) && (x < 65536)) && ((y >= 0) && (y < 32768)) {
-                    crate::port::cells_push(packed, x + (y * 65536));
-                } else {
-                    crate::port::cells_push(packed, -1);
-                    crate::port::cells_push(packed, x);
-                    crate::port::cells_push(packed, y);
-                }
-                at += 3;
-                count -= 1;
+pub(crate) fn pw_encode_row(mut texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mut packed: &mut crate::port::Cells, r: i32) -> i32 {
+    let mut at: i32 = crate::port::cells_at(texts, r);
+    let mut lines: i32 = crate::port::cells_at(texts, r + 1);
+    let mut meta: i32 = crate::port::cells_at(texts, r + 10) - 1;
+    let mut glyphs: i32 = 0;
+    if lines > 0 {
+        crate::port::cells_set(texts, r, crate::port::cells_len(packed));
+    }
+    while lines > 0 {
+        let mut count: i32 = crate::port::cells_at(runs, at);
+        glyphs += count;
+        crate::port::cells_push(packed, count);
+        at += 1;
+        while count > 0 {
+            let x: i32 = crate::port::cells_at(runs, at + 1);
+            let y: i32 = crate::port::cells_at(runs, at + 2);
+            crate::port::cells_push(packed, crate::port::cells_at(runs, at));
+            if ((x >= 0) && (x < 65536)) && ((y >= 0) && (y < 32768)) {
+                crate::port::cells_push(packed, x + (y * 65536));
+            } else {
+                crate::port::cells_push(packed, -1);
+                crate::port::cells_push(packed, x);
+                crate::port::cells_push(packed, y);
             }
-            lines -= 1;
+            at += 3;
+            count -= 1;
         }
-        if meta >= 0 {
-            let ptr: i32 = crate::port::cells_len(packed) + 1;
-            crate::port::cells_set(texts, r + 10, ptr);
-            while glyphs > 0 {
-                let code: i32 = crate::port::cells_at(runs, meta);
-                let chars: i32 = crate::port::cells_at(runs, meta + 1);
-                let mut many: i32 = 2 + chars;
-                if chars < 0 {
-                    many = 3;
-                }
-                if (chars == 1) && ((code >= -1) && (code <= 0)) {
-                    let cp: i32 = crate::port::cells_at(runs, meta + 2);
-                    if (cp >= 0) && (cp <= 1114111) {
-                        crate::port::cells_push(packed, (cp * 2) - code);
-                    } else {
-                        crate::port::cells_push(packed, 0 - many);
-                        crate::port::cells_append(packed, runs, meta, many);
-                    }
+        lines -= 1;
+    }
+    if meta >= 0 {
+        let ptr: i32 = crate::port::cells_len(packed) + 1;
+        crate::port::cells_set(texts, r + 10, ptr);
+        while glyphs > 0 {
+            let code: i32 = crate::port::cells_at(runs, meta);
+            let chars: i32 = crate::port::cells_at(runs, meta + 1);
+            let mut many: i32 = 2 + chars;
+            if chars < 0 {
+                many = 3;
+            }
+            if (chars == 1) && ((code >= -1) && (code <= 0)) {
+                let cp: i32 = crate::port::cells_at(runs, meta + 2);
+                if (cp >= 0) && (cp <= 1114111) {
+                    crate::port::cells_push(packed, (cp * 2) - code);
                 } else {
                     crate::port::cells_push(packed, 0 - many);
                     crate::port::cells_append(packed, runs, meta, many);
                 }
-                meta += many;
-                glyphs -= 1;
+            } else {
+                crate::port::cells_push(packed, 0 - many);
+                crate::port::cells_append(packed, runs, meta, many);
             }
+            meta += many;
+            glyphs -= 1;
         }
+    }
+    return 0;
+}
+pub fn pw_encode(mut texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mut packed: &mut crate::port::Cells) -> i32 {
+    let mut r: i32 = 0;
+    { let __want: i32 = ((crate::port::cells_len(runs) / 2) + (crate::port::cells_len(runs) / 16)); crate::port::cells_reserve(packed, __want); };
+    while r < crate::port::cells_len(texts) {
+        pw_encode_row(texts, runs, packed, r);
         r += tx_stride();
     }
     return crate::port::cells_len(packed);
@@ -690,6 +700,65 @@ pub fn pw_scrub(mut arena: &mut crate::port::Cells) -> i32 {
     }
     return i;
 }
+pub(crate) fn pw_assert_same(a: &mut crate::port::Cells, b: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(a) != crate::port::cells_len(b) {
+        panic!("{}", "D1809: final text window size");
+    }
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(a) {
+        if crate::port::cells_at(a, i) != crate::port::cells_at(b, i) {
+            panic!("{}", "D1809: final text window content");
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub fn pw_flush_text(active: &mut crate::port::Cells, mut retired: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut packed: &mut crate::port::Cells, check: i32) -> i32 {
+    let mut i: i32 = 0;
+    let mut visits: i32 = 0;
+    let expected: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    while i < crate::port::cells_len(active) {
+        let r: i32 = crate::port::cells_at(active, i) * tx_stride();
+        visits += 1;
+        if pw_simple_row(texts, r) == 0 {
+            let prior: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut j: i32 = 0;
+            pw_decode(retired, texts, packed, prior, runs);
+            while j < crate::port::cells_len(retired) {
+                let dst: i32 = crate::port::cells_at(retired, j) * tx_stride();
+                let src: i32 = j * tx_stride();
+                crate::port::cells_set(texts, dst, crate::port::cells_at(prior, src));
+                crate::port::cells_set(texts, dst + 10, crate::port::cells_at(prior, src + 10));
+                j += 1;
+            }
+            crate::port::cells_release(packed);
+            return -1;
+        }
+        if check == 1 {
+            crate::port::cells_append(expected, texts, r, tx_stride());
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < crate::port::cells_len(active) {
+        pw_encode_row(texts, runs, packed, crate::port::cells_at(active, i) * tx_stride());
+        visits += 1;
+        i += 1;
+    }
+    if check == 1 {
+        let dense: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        crate::port::cells_append(dense, runs, 0, crate::port::cells_len(runs));
+        pw_scrub(runs);
+        pw_decode(active, texts, packed, rows, raw);
+        pw_assert_same(dense, raw);
+        pw_assert_same(expected, rows);
+    }
+    crate::port::cells_drop(runs, 0);
+    crate::port::cells_append(retired, active, 0, crate::port::cells_len(active));
+    return visits;
+}
 pub fn pw_restore(mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells) -> i32 {
     let ids: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -745,4 +814,49 @@ pub fn pw_retire(plan: &mut crate::port::Cells, page: i32, first: i32, mut index
         i -= 1;
     }
     return 0;
+}
+pub(crate) fn pw_forward(mut refs: &mut crate::port::Cells, first: i32, stride: i32, pages: &mut crate::port::Cells) -> i32 {
+    let mut i: i32 = first;
+    while i < crate::port::cells_len(refs) {
+        let f: i32 = crate::port::cells_at(refs, i);
+        if (f >= 0) && (f < crate::port::cells_len(pages)) {
+            crate::port::cells_set(refs, i, crate::port::cells_at(pages, f));
+        }
+        i += stride;
+    }
+    return 0;
+}
+pub fn pw_prune(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut roots: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, check: i32) -> i32 {
+    let n: i32 = fr_count(frags);
+    let stride: i32 = fr_stride();
+    let mut i: i32 = 0;
+    let mut kept: i32 = 0;
+    if n != crate::port::cells_len(pages) {
+        return 0;
+    }
+    while i < n {
+        if crate::port::cells_at(pages, i) >= 0 {
+            let mut k: i32 = 0;
+            crate::port::cells_set(pages, i, kept);
+            if kept < i {
+                while k < stride {
+                    let v: i32 = fr_at(frags, i, k);
+                    crate::port::cells_set(frags, (kept * stride) + k, v);
+                    k += 1;
+                }
+            }
+            kept += 1;
+        }
+        i += 1;
+    }
+    if kept == n {
+        return 0;
+    }
+    pw_forward(roots, 0, 1, pages);
+    pw_forward(links, fl_frag(), fl_stride(), pages);
+    if check == 1 {
+        pw_overwrite(frags, kept * stride, crate::port::cells_len(frags));
+    }
+    crate::port::cells_drop(frags, kept * stride);
+    return n - kept;
 }

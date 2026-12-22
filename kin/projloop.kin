@@ -36,7 +36,7 @@
             [nome.emitloop :refer [ep-window-reason]]
             [nome.kwtable :refer [kwt-positioned]]
             [nome.multicol :refer [mu-is-multicol]]
-            [nome.pjwindow :refer [pw-scrub pw-directory-open pw-directory-close pw-record pw-check pw-simple-text pw-restore pw-encode pw-plan pw-pages pw-reasons pw-count]]
+            [nome.pjwindow :refer [pw-prune pw-poison-cell pw-scrub pw-directory-open pw-directory-close pw-record pw-check pw-simple-text pw-restore pw-encode pw-plan pw-pages pw-reasons pw-count]]
             [nome.lang :refer [I32 I64 i64 Blob Blobs Bytes Cells new-cells cells-trim new-bytes bytes-blob
                                bytes-len bytes-at bytes-push blobs-at blobs-len]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill cells-append cells-swap cells-release blob-u8 limit-of limit-breach]]
@@ -63,7 +63,7 @@
                                     ex-push-image]]
             [nome.unitfaces :refer [uf-viewport-fill]]
             [nome.blocklayout :refer [bm-mc-width bm-mc-count bm-at bm-count bm-float bm-block-pct bm-block-bound-pct]]
-            [nome.adjoin :refer [af-at af-flow]]
+            [nome.adjoin :refer [af-at af-flow af-fold af-stride]]
             [nome.sizing :refer [sz-auto]]
             [nome.boxtree :refer [bx-count bx-at bf-el bf-outer bf-inner bx-rank bx-ranked]]
             [nome.display :refer [ot-inline it-flow]]
@@ -2042,6 +2042,19 @@
         (cells-release local) (cells-release windows)))
     (return (pw-directory-close index xy))))
 
+(defn ^I32 pj-fold-facts [^:mut ^Cells facts]
+  (let [^Cells dense (new-cells) ^:mut ^I32 poison 0]
+    (if (== (rn-bg-oracle) 1)
+      (do (set poison (pw-poison-cell)) (cells-append dense facts 0 (cells-len facts))))
+    (let [^I32 n (af-fold facts poison) ^:mut ^I32 i 0]
+      (if (> n 0)
+        (do (cells-trim facts)
+            (while (< i (cells-len dense))
+              (do (if (!= (af-at facts (quot i (af-stride)) (rem i (af-stride))) (cells-at dense i))
+                    (panic "D1809: folded fact differs from layout fill"))
+                  (set i (+ i 1))))))))
+  (return 0))
+
 (defn ^I32 pj-run [^Cells boxes ^Cells kids ^:mut ^Cells nodes
                              ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows ^Cells share
                              ^Cells sizes ^Cells lens ^Cells wmd ^Cells imgs
@@ -2331,14 +2344,20 @@
               (comment "D1743: the prelude's last pass, foreseen, keeps no record.")
               (if (and (== pass 0)
                        (== (pj-text-final-ok boxes model rows shapes xsave notes pabs pfixed flow pvary) 1))
-                (do (tp-text-pass-final boxes kids nodes attrs text t rows sizes lens
+                (let [^Cells stream-out (new-cells)]
+                    (tp-text-pass-final boxes kids nodes attrs text t rows sizes lens
                                         wmd imgs faces fdesc fspan facts model lines
                                         heights texts runs uni atomics intr tbands auto
                                         tlinks tc tdata tdirty tsnap tstat tff tfnm
                                         tftx tcover tranges tmemo tlmemo tpd twc broot inline
-                                        dir root)
+                                        dir root owned stream-out)
+                    (if (> (cells-len stream-out) 0)
+                      (do (cells-swap runs stream-out) (cells-release stream-out)
+                          (cells-trim runs) (set encoded 1)
+                          (if (== (rn-bg-oracle) 1)
+                            (do (pw-restore texts runs) (set encoded 0)))))
                     (set text-final 1))
-                (do (if (== text-final 1) (set final-missed (+ final-missed 1)))
+                (do (if (== text-final 1) (do (set encoded 0) (set final-missed (+ final-missed 1))))
                     (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens
                                       wmd imgs faces fdesc fspan facts model lines
                                       heights texts runs uni atomics intr tbands auto
@@ -2356,7 +2375,7 @@
         (comment "CD25): settled once the widths are, and the text measured again")
         (comment "-- one more pass of the loop's body -- only when one moved.")
         (if (> (rd-settle-shrunk model boxes kids (new-cells) (new-cells) broot inline dir) 0)
-          (do (if (== text-final 1) (set final-missed (+ final-missed 1)))
+          (do (if (== text-final 1) (do (set encoded 0) (set final-missed (+ final-missed 1))))
               (pj-clear-text lines heights texts runs uni atomics)
               (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens
                                 wmd imgs faces fdesc fspan facts model lines
@@ -2386,7 +2405,7 @@
       (rd-stretch-atomic model boxes satomic)
       (if (and (> (rd-stretch-pcts model facts boxes kids brk lines intr heights broot inline mode dir) 0)
                (> (rd-stretch-written model auto satomic) 0))
-        (do (if (== text-final 1) (set final-missed (+ final-missed 1)))
+        (do (if (== text-final 1) (do (set encoded 0) (set final-missed (+ final-missed 1))))
             (pj-clear-text lines heights texts runs uni atomics)
             (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens
                               wmd imgs faces fdesc fspan facts model lines
@@ -2417,7 +2436,7 @@
     (comment "The one-layout prediction excludes footnotes. Only a note")
     (comment "binding reads runs during the flow. Give back the pass's")
     (comment "dense glyphs now, even though page membership is not known.")
-    (if (and (and (== owned 1) (== (rn-bg-oracle) 0))
+    (if (and (and (and (== owned 1) (== encoded 0)) (== (rn-bg-oracle) 0))
              (and (and (== text-final 1) (== cache-early 1))
                   (and (> (cells-len runs) 1048576) (== (pw-simple-text texts) 1))))
       (let [^Cells stream (new-cells)]
@@ -2463,7 +2482,7 @@
             (let [^I32 band-prog (rd-projection-progression brk broot mode dir)]
               (fg-bands boxes kids facts praw model pframes pbudget rplaced frags lines heights brk shapes
                         track-intr gridcols tracks tables pinsets band-prog
-                        broot inline mode dir hkeys hvals (+ rounds 1) rwindows origins bands))
+                        broot inline mode dir hkeys hvals (+ rounds 1) cache-early rwindows origins bands))
             (do (rd-line-windows frags rplaced lines heights model brk rnext rwindows)
                 (rd-para-bands-x frags rplaced boxes kids facts model lines rwindows shapes shcache bands)))
           (comment "THE BANDS THE NEXT ROUND READS (D1069), with every pin;")
@@ -2539,7 +2558,7 @@
               (let [^I32 nb (cells-len next)
                     ^:mut ^I32 i 0]
                 (if (== cache-early 1) (set cache-missed (+ cache-missed 1)))
-                (if (== text-final 1) (set final-missed (+ final-missed 1)))
+                (if (== text-final 1) (do (set encoded 0) (set final-missed (+ final-missed 1))))
                 (cells-drop tbands 0)
                 (cells-drop tread 0)
                 (while (< i nb)
@@ -2630,7 +2649,7 @@
     (comment "projection's end, they sat under the passes after the loop, the run's")
     (comment "highest point (D1751). And the text pass's outputs, whose growth is")
     (comment "over, cut to their lengths.")
-    (cells-release history) (cells-release state) (cells-release pages)
+    (cells-release history) (cells-release state)
     (cells-release bands) (cells-release tbands) (cells-release tread) (cells-release next)
     (cells-release hist) (cells-release hix) (cells-release shcache)
     (cells-release round-intr) (cells-release intr-parents) (cells-release intr-dirty)
@@ -2643,7 +2662,7 @@
     (cells-release prior-results) (cells-release prior-roots)
     (cells-release section-path) (cells-release section-starts) (cells-release section-owner)
     (cells-release section-dirty) (cells-release section-records)
-    (cells-trim texts) (cells-trim runs) (cells-trim uni) (cells-trim frags)
+    (cells-trim texts) (cells-trim runs) (cells-trim uni)
     (comment "WHERE EVERY FRAGMENT LANDED (D832), which lines each placement")
     (comment "of a paragraph holds (D987), the column rules (D1012), every")
     (comment "atomic inline (D927) and inline-block (D944) inside it.")
@@ -2655,20 +2674,27 @@
                             boxes kids nodes attrs text t rows lens imgs cimg model rplaced texts atomics
                             tstat tlinks pframes pinsets prog-out mode hkeys)]
       (if (== batch-why 0)
-        (let [^Cells original (new-cells)]
-          (if (== (rn-bg-oracle) 1) (cells-append original frags 0 (cells-len frags)))
+        (let [^Cells original (new-cells) ^Cells old-links (new-cells) ^Cells old-roots (new-cells)]
+          (if (== (rn-bg-oracle) 1)
+            (do (pj-cells-copy original frags) (pj-cells-copy old-links links)
+                (pj-cells-copy old-roots pagefrags)))
           (bm-complete-fragment-edges model facts frags mode)
           (ir-block-strips boxes kids model brk t rows frags rplaced)
           (cells-release rplaced)
           (set sliced (fr-sliced-count frags))
+          (pw-prune frags links pagefrags pages (rn-bg-oracle))
+          (cells-release pages) (cells-trim frags)
           (pj-batches boxes kids facts praw model pframes lines heights brk track-intr gridcols
                       tracks tables pinsets prog-out broot inline next-room mode dir hkeys hvals
                       frags links pagefrags psizes occurrences directory shapes-out bands-out)
           (set batch 1)
           (if (== (rn-bg-oracle) 1)
-            (do (pw-scrub frags) (cells-swap frags original))
+            (do (pw-scrub frags) (cells-swap frags original)
+                (cells-swap links old-links) (cells-swap pagefrags old-roots))
             (do (cells-swap placed directory) (cells-swap frags shapes-out)
                 (cells-release shapes-out) (cells-swap windows bands-out))))))
+    (cells-release pages)
+    (if (== batch 0) (cells-trim frags))
     (cells-release rplaced)
     (if (and (== encoded 1) (== batch 0)) (pw-restore texts runs))
     (if (or (== batch 0) (== (rn-bg-oracle) 1))
@@ -3028,7 +3054,7 @@
       (panic "D1743 oracle: a text pass ran after the one foreseen as the prelude's last"))
     (comment "D1758: and what the projection hands emission, cut to its length.")
     (cells-trim placed) (cells-trim windows) (cells-trim out) (cells-trim geo)
-    (cells-trim uni) (cells-trim frags)
+    (cells-trim uni)
     (return (cells-len pagefrags))))
 
 (defn ^:pub ^I32 pj-project [^Cells boxes ^Cells kids ^:mut ^Cells nodes
@@ -3086,6 +3112,7 @@
                 ^Cells shapes (new-cells)]
             (pj-float-shapes boxes nodes t rows sizes lens model style sindex cnames
                              ctext cdt cdx cdb root w h skeys spics shapes)
+            (if (== owned 1) (pj-fold-facts facts))
             (set got (pj-run boxes kids nodes attrs text t rows share sizes lens wmd imgs faces
                              fdesc fspan facts model brk shapes gnames gtext auto tlinks
                              frags placed windows texts runs uni out info cpg cdt cdx cdb

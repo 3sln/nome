@@ -6,6 +6,7 @@ package emitlooptest
 import (
 	"nome/boxtree"
 	"nome/deflate"
+	"nome/dlbuild"
 	"nome/emitloop"
 	"nome/fragment"
 	"nome/pagectx"
@@ -275,4 +276,92 @@ func TestProjectionExpansionVisitsOnlyTheWindow(t *testing.T) {
 	port.AssertThat(t, small > 0, "small page and box order")
 	port.AssertThat(t, large > 0, "large page and box order")
 	port.AssertThat(t, large < (8*small), "only occurrences in the current range are visited")
+}
+
+func egTextVisits(n int32) int32 {
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var packed *port.Cells = port.NewCells()
+	var retired *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var decoded *port.Cells = port.NewCells()
+	var source *port.Cells = port.NewCells()
+	var i int32 = 0
+	var work int32 = 0
+	port.CellsFill(texts, n*dlbuild.TxStride(), 0)
+	for i < n {
+		var active *port.Cells = port.NewCells()
+		var stop int32 = i + 64
+		for i < stop {
+			var b int32 = (n - 1) - i
+			var r int32 = b * dlbuild.TxStride()
+			port.CellsPush(active, b)
+			port.CellsPush(source, i)
+			port.CellsSet(texts, r, port.CellsLen(runs))
+			port.CellsSet(texts, r+1, 1)
+			port.CellsPush(runs, 1)
+			port.CellsPush(runs, b)
+			port.CellsPush(runs, 0-i)
+			port.CellsPush(runs, 5)
+			i += 1
+		}
+		work += pjwindow.PwFlushText(active, retired, texts, runs, packed, 0)
+	}
+	pjwindow.PwDecode(source, texts, packed, rows, decoded)
+	i = 0
+	for i < n {
+		var at int32 = port.CellsAt(rows, i*dlbuild.TxStride())
+		if port.CellsAt(decoded, at+1) != i {
+			return -1
+		}
+		if port.CellsAt(decoded, at+2) != (i - (n - 1)) {
+			return -1
+		}
+		i += 1
+	}
+	return work
+}
+
+func TestFinalPassVisitsOnlyNewText(t *testing.T) {
+	var small int32 = egTextVisits(4096)
+	var large int32 = egTextVisits(16384)
+	port.AssertThat(t, small > 0, "small postorder round trip")
+	port.AssertThat(t, large > 0, "large postorder round trip")
+	port.AssertThat(t, large < (8*small), "no per-window walk over prior rows")
+}
+
+func TestLateDecorationRecoversEarlierRuns(t *testing.T) {
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var packed *port.Cells = port.NewCells()
+	var retired *port.Cells = port.NewCells()
+	var firstRow *port.Cells = port.NewCells()
+	var lastRow *port.Cells = port.NewCells()
+	var r int32 = dlbuild.TxStride()
+	port.CellsFill(texts, 2*r, 0)
+	port.CellsSet(texts, r+1, 1)
+	port.CellsSet(texts, r+10, 5)
+	port.CellsPush(firstRow, 1)
+	port.CellsPush(runs, 1)
+	port.CellsPush(runs, 42)
+	port.CellsPush(runs, 10)
+	port.CellsPush(runs, 20)
+	port.CellsPush(runs, 0)
+	port.CellsPush(runs, 1)
+	port.CellsPush(runs, 65)
+	pjwindow.PwFlushText(firstRow, retired, texts, runs, packed, 1)
+	port.CellsPush(lastRow, 0)
+	port.CellsSet(texts, 1, 1)
+	port.CellsSet(texts, 7, 4)
+	port.CellsSet(texts, 8, 1)
+	port.CellsPush(runs, 1)
+	port.CellsPush(runs, 77)
+	port.CellsPush(runs, 1)
+	port.CellsPush(runs, 2)
+	port.CellsPush(runs, 999)
+	port.AssertThat(t, pjwindow.PwFlushText(lastRow, retired, texts, runs, packed, 1) < 0, "the decorated row needs dense text")
+	port.AssertEq(t, port.CellsAt(runs, port.CellsAt(texts, r)+1), 42, "earlier glyph relocated")
+	port.AssertEq(t, port.CellsAt(runs, port.CellsAt(texts, r+10)+1), 65, "earlier source relocated")
+	port.AssertEq(t, port.CellsAt(runs, port.CellsAt(texts, 0)+1), 77, "last glyph preserved")
+	port.AssertEq(t, port.CellsAt(runs, port.CellsAt(texts, 7)), 999, "last decoration preserved")
 }
