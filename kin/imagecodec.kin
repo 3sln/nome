@@ -25,36 +25,36 @@
 ;; -- when a pixel is transparent -- an 8-bit alpha plane as its `/SMask`.
 (defn
  ^I32 ic-gif-row
- [^Blob b ^:mut ^Cells data ^:mut ^Cells row]
+ [^Blob b ^:mut ^Cells data ^:mut ^Cells row
+        ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst ^:mut ^Cells zhead
+        ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks]
  (let
   [^Cells index (new-cells) ^Cells alpha (new-cells) ^Cells out (new-cells)
    ^Cells raw (new-cells) ^Cells dict (new-cells) ^Cells stack (new-cells)
-   ^Cells palette (new-cells) ^Cells z (new-cells) ^Cells az (new-cells)
-   ^Cells tmp (new-cells) ^Cells state (new-cells) ^Cells head (new-cells)
-   ^Cells prev (new-cells) ^Cells best (new-cells) ^Cells tokens (new-cells)
+   ^Cells palette (new-cells)
    ^I32 status (gf-first-frame b index alpha out raw dict stack)]
   (if (and (!= status (gf-ok)) (!= status -1)) (return 0))
   (gf-palette b index palette)
-  (dz-zlib index z tmp state head prev best tokens)
+  (dz-zlib index zout ztmp zst zhead zprev zbest ztoks)
   (cells-set row 0 (cells-len data))
-  (cells-set row 1 (cells-len z))
+  (cells-set row 1 (cells-len zout))
   (cells-set row 2 (gf-canvas-width b))
   (cells-set row 3 (gf-canvas-height b))
   (cells-set row 4 1)
   (cells-set row 6 (pd-kind-decoded))
   (cells-set row 7 8)
-  (sa-copy z 0 (cells-len z) data)
+  (sa-copy zout 0 (cells-len zout) data)
   (cells-set row 8 (cells-len data))
   (cells-set row 9 (cells-len palette))
   (sa-copy palette 0 (cells-len palette) data)
   (if
    (== status (gf-ok))
    (do
-    (dz-zlib alpha az tmp state head prev best tokens)
+    (dz-zlib alpha zout ztmp zst zhead zprev zbest ztoks)
     (cells-set row 10 (cells-len data))
-    (cells-set row 11 (cells-len az))
+    (cells-set row 11 (cells-len zout))
     (cells-set row 12 8)
-    (sa-copy az 0 (cells-len az) data)))
+    (sa-copy zout 0 (cells-len zout) data)))
   (return 1)))
 ;; B6: a JPEG 2000 file passes through WHOLE as `JPXDecode` (SPEC 2.3; ISO
 ;; 32000-1 7.4.9: "the JPXDecode filter shall expect to read a full JPX file
@@ -78,7 +78,9 @@
  (return 1))
 (defn
  ^I32 ic-image-row-stored
- [^Blob kind ^Blob b ^Blob vector ^:mut ^Cells data ^:mut ^Cells row]
+ [^Blob kind ^Blob b ^Blob vector ^:mut ^Cells data ^:mut ^Cells row
+        ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst ^:mut ^Cells zhead
+        ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks]
  (cells-drop row 0)
  (let [^:mut ^I32 i 0] (while (< i (pd-image-stride)) (do (cells-push row 0) (set i (+ i 1)))))
  (if
@@ -102,22 +104,6 @@
     (new-cells)
     ^Cells alpha
     (new-cells)
-    ^Cells rgbz
-    (new-cells)
-    ^Cells alphaz
-    (new-cells)
-    ^Cells tmp
-    (new-cells)
-    ^Cells state
-    (new-cells)
-    ^Cells head
-    (new-cells)
-    ^Cells prev
-    (new-cells)
-    ^Cells best
-    (new-cells)
-    ^Cells tokens
-    (new-cells)
     ^:mut ^I32 i-1
     0
     ^:mut ^I32 hasalpha
@@ -132,27 +118,27 @@
      (cells-push alpha (cells-at rgba (+ i-1 3)))
      (if (!= (cells-at rgba (+ i-1 3)) 255) (set hasalpha 1))
      (set i-1 (+ i-1 4))))
-   (dz-zlib rgb rgbz tmp state head prev best tokens)
+   (dz-zlib rgb zout ztmp zst zhead zprev zbest ztoks)
    (cells-set row 0 (cells-len data))
-   (cells-set row 1 (cells-len rgbz))
+   (cells-set row 1 (cells-len zout))
    (cells-set row 2 (cells-at imageinfo 0))
    (cells-set row 3 (cells-at imageinfo 1))
    (cells-set row 4 3)
    (cells-set row 6 (pd-kind-decoded))
    (cells-set row 7 8)
-   (sa-copy rgbz 0 (cells-len rgbz) data)
+   (sa-copy zout 0 (cells-len zout) data)
    (if
     (== hasalpha 1)
     (do
-     (dz-zlib alpha alphaz tmp state head prev best tokens)
+     (dz-zlib alpha zout ztmp zst zhead zprev zbest ztoks)
      (cells-set row 10 (cells-len data))
-     (cells-set row 11 (cells-len alphaz))
+     (cells-set row 11 (cells-len zout))
      (cells-set row 12 8)
-     (sa-copy alphaz 0 (cells-len alphaz) data)))
+     (sa-copy zout 0 (cells-len zout) data)))
    (return 1)))
  (let
   [^I32 k (kw-index kind 0 (blob-len kind) (kwt-image-kind))]
-  (if (== k 2) (return (ic-gif-row b data row)))
+  (if (== k 2) (return (ic-gif-row b data row zout ztmp zst zhead zprev zbest ztoks)))
   (if (== k 3) (return (ic-jp2-row b data row)))
   (if
    (== k 0)
@@ -173,33 +159,18 @@
   (if
    (== k 1)
    (let
-    [^Cells z
-     (new-cells)
-     ^Cells mask
-     (new-cells)
-     ^I32 decoded
-     (pd-png-decode
-      b
-      (new-cells)
-      (new-cells)
-      (new-cells)
-      (new-cells)
-      (new-cells)
-      (new-cells)
-      (new-cells)
-      (new-cells)
-      (new-cells)
-      z
-      mask)]
+    [^Cells mask (new-cells)
+     ^I32 decoded (pd-png-decode b (new-cells) ztmp zst zhead zprev zbest ztoks
+                                 (new-cells) (new-cells) zout mask)]
     (if (< decoded 0) (return 0))
     (cells-set row 0 (cells-len data))
-    (cells-set row 1 (cells-len z))
+    (cells-set row 1 (cells-len zout))
     (cells-set row 2 (pr-width b))
     (cells-set row 3 (pr-height b))
     (cells-set row 4 (pr-colour-channels b))
     (cells-set row 6 decoded)
     (cells-set row 7 (pr-depth b))
-    (sa-copy z 0 (cells-len z) data)
+    (sa-copy zout 0 (cells-len zout) data)
     (if
      (> (cells-len mask) 0)
      (do
@@ -228,16 +199,16 @@
 ;; when any pixel is not opaque, and PDF, PNG and SVG output need nothing
 ;; more. A picture too large for `fr-decode` keeps its stored orientation.
 
-(defn ^I32 ic-orient-samples [^Cells src ^Cells sdata ^I32 o ^:mut ^Cells data ^:mut ^Cells row]
+(defn ^I32 ic-orient-samples [^Cells src ^Cells sdata ^I32 o ^:mut ^Cells data ^:mut ^Cells row
+        ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst ^:mut ^Cells zhead
+        ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks]
   (comment "Re-encode the decoded row `src` (its streams in `sdata`) turned")
   (comment "by orientation `o` into `row`, its streams appended to `data`.")
   (comment "Answers 0, or -1 when the samples could not be decoded.")
   (let [^Cells raw (new-cells) ^Cells alpha (new-cells) ^Cells info (new-cells)
         ^I32 sw (cells-at src 2) ^I32 sh (cells-at src 3)
         ^:mut ^I32 w sw ^:mut ^I32 h sh
-        ^Cells rgb (new-cells) ^Cells opacity (new-cells) ^Cells rgbz (new-cells) ^Cells alphaz (new-cells)
-        ^Cells tmp (new-cells) ^Cells state (new-cells) ^Cells head (new-cells) ^Cells prev (new-cells)
-        ^Cells best (new-cells) ^Cells tokens (new-cells)
+        ^Cells rgb (new-cells) ^Cells opacity (new-cells)
         ^:mut ^I32 hasalpha 0 ^:mut ^I32 y 0]
     (if (< (fr-decode 0 sdata src raw alpha info) 0) (return -1))
     (if (== (ex-turned o) 1) (do (set w sh) (set h sw)))
@@ -252,45 +223,47 @@
             (if (!= a 255) (set hasalpha 1))
             (set x (+ x 1))))
         (set y (+ y 1))))
-    (dz-zlib rgb rgbz tmp state head prev best tokens)
+    (dz-zlib rgb zout ztmp zst zhead zprev zbest ztoks)
     (cells-drop row 0)
     (let [^:mut ^I32 i 0] (while (< i (pd-image-stride)) (do (cells-push row 0) (set i (+ i 1)))))
     (cells-set row 0 (cells-len data))
-    (cells-set row 1 (cells-len rgbz))
+    (cells-set row 1 (cells-len zout))
     (cells-set row 2 w)
     (cells-set row 3 h)
     (cells-set row 4 3)
     (cells-set row 6 (pd-kind-decoded))
     (cells-set row 7 8)
-    (sa-copy rgbz 0 (cells-len rgbz) data)
+    (sa-copy zout 0 (cells-len zout) data)
     (if (== hasalpha 1)
-      (do (dz-zlib opacity alphaz tmp state head prev best tokens)
+      (do (dz-zlib opacity zout ztmp zst zhead zprev zbest ztoks)
           (cells-set row 10 (cells-len data))
-          (cells-set row 11 (cells-len alphaz))
+          (cells-set row 11 (cells-len zout))
           (cells-set row 12 8)
-          (sa-copy alphaz 0 (cells-len alphaz) data)))
+          (sa-copy zout 0 (cells-len zout) data)))
     (return 0)))
 
-(defn ^:pub ^I32 ic-image-row-plain [^Blob kind ^Blob b ^Blob vector ^I32 plain ^:mut ^Cells data ^:mut ^Cells row]
+(defn ^:pub ^I32 ic-image-row-plain [^Blob kind ^Blob b ^Blob vector ^I32 plain ^:mut ^Cells data ^:mut ^Cells row
+        ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst ^:mut ^Cells zhead
+        ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks]
   (comment "`ic-image-row` for an element whose `image-orientation` is `none`")
   (comment "when `plain` is 1 (B23): the picture as encoded.")
-  (if (> (blob-len vector) 0) (return (ic-image-row-stored kind b vector data row)))
+  (if (> (blob-len vector) 0) (return (ic-image-row-stored kind b vector data row zout ztmp zst zhead zprev zbest ztoks)))
   (let [^I32 o (ex-orientation b)]
-    (if (== o 1) (return (ic-image-row-stored kind b vector data row)))
+    (if (== o 1) (return (ic-image-row-stored kind b vector data row zout ztmp zst zhead zprev zbest ztoks)))
     (if (== (kw-index kind 0 (blob-len kind) (kwt-image-kind)) 0)
-      (let [^I32 got (ic-image-row-stored kind b vector data row)]
+      (let [^I32 got (ic-image-row-stored kind b vector data row zout ztmp zst zhead zprev zbest ztoks)]
         (if (== plain 1) (cells-set row 12 0))
         (return got)))
-    (if (== plain 1) (return (ic-image-row-stored kind b vector data row)))
+    (if (== plain 1) (return (ic-image-row-stored kind b vector data row zout ztmp zst zhead zprev zbest ztoks)))
     (let [^Cells sdata (new-cells) ^Cells src (new-cells)
-          ^I32 stored (ic-image-row-stored kind b vector sdata src)]
+          ^I32 stored (ic-image-row-stored kind b vector sdata src zout ztmp zst zhead zprev zbest ztoks)]
       (if (or (<= (cells-at src 1) 0) (and (!= (cells-at src 6) (pd-kind-decoded)) (!= (cells-at src 6) 1)))
-        (return (ic-image-row-stored kind b vector data row)))
-      (if (< (ic-orient-samples src sdata o data row) 0)
-        (return (ic-image-row-stored kind b vector data row)))
+        (return (ic-image-row-stored kind b vector data row zout ztmp zst zhead zprev zbest ztoks)))
+      (if (< (ic-orient-samples src sdata o data row zout ztmp zst zhead zprev zbest ztoks) 0)
+        (return (ic-image-row-stored kind b vector data row zout ztmp zst zhead zprev zbest ztoks)))
       (return stored))))
 
 (defn ^:pub ^I32 ic-image-row [^Blob kind ^Blob b ^Blob vector ^:mut ^Cells data ^:mut ^Cells row]
   (comment "The PDF image row of a picture, its streams appended to `data`,")
   (comment "turned by its EXIF orientation (`from-image`, the initial value).")
-  (return (ic-image-row-plain kind b vector 0 data row)))
+  (return (ic-image-row-plain kind b vector 0 data row (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))

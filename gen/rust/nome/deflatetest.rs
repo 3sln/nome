@@ -201,3 +201,45 @@ fn test_a_held_stored_block_keeps_its_start() {
     dz_hold(src, held, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), dz_held_unwind());
     crate::port::assert_eq(crate::port::cells_at(held, 12), crate::port::cells_at(held, 2), "unwound: nothing raw before the cut");
 }
+pub(crate) fn reuse_mismatch(src: &mut crate::port::Cells, got: &mut crate::port::Cells) -> i32 {
+    let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut j: i32 = 0;
+    dz_zlib(src, fresh, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    if crate::port::cells_len(fresh) != crate::port::cells_len(got) {
+        return 1;
+    }
+    while j < crate::port::cells_len(fresh) {
+        if crate::port::cells_at(fresh, j) != crate::port::cells_at(got, j) {
+            return 1;
+        }
+        j += 1;
+    }
+    return 0;
+}
+#[test]
+fn test_reused_deflater_is_fresh_for_every_stream() {
+    let src: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let head: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prev: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let best: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut seed: i32 = 173;
+    let mut i: i32 = 0;
+    while i < 64 {
+        let mut n: i32 = seed;
+        if (i % 7) == 0 {
+            n = 65536 + seed;
+        }
+        if (i % 7) == 1 {
+            n = i % 3;
+        }
+        seed = ((seed * 75) + 74) % 65537;
+        dz_held_fill(src, 4 + (seed % 4), n, seed);
+        dz_zlib(src, out, tmp, st, head, prev, best, toks);
+        crate::port::assert_eq(reuse_mismatch(src, out), 0, "reused stream equals fresh bytes");
+        i += 1;
+    }
+}

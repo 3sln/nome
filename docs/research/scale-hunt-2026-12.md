@@ -1693,3 +1693,99 @@ measured the collector, 14-22x), fixed 7.5-7.7x, the search (M3) 62x, bound
 RED when a key is never marked seen (M5: 6,255 noted, 3,255 distinct). M4,
 `st-by-id` asking the index with the `#`, turns 23 of D1711's `svg b28`
 textPath rows red (the glyphs on a path are not drawn).
+
+## 21. ST40 (e) and R4. Deflate scratch and filter surfaces (D1793, D1794)
+
+**D1793.** Section 20's 800 filtered pages allocated 1,538 MB in Go
+emission. Sharing the compressor alone brought that to 1,105 MB. With
+the filter changes below it takes about 491 MB.
+
+The PDF emission owns seven arenas. Input pictures, shadows, nested
+filter scopes, the serial page and font loops and the file writer
+(including forms) can all use them in turn. A plane goes into the image
+data before the next plane takes the output buffer. PNG decoding already
+shares its inflater's scratch with the compressor. When both PNG streams
+must be live, the mask keeps a separate output. Parallel font jobs borrow
+the same worker scratch as page jobs through the existing four executor
+ports. Each job still owns its result record. The held-page oracle has
+independent storage for its comparison.
+
+Every zlib call truncates the outputs, starts a new bit accumulator,
+clears the hash heads and match result, and computes Adler-32 from the
+current input. Each block starts with an empty token list. A previous
+link is readable only through a head, and insertion writes that link
+before the head. The ring slot cannot be overwritten until the old
+position is out of range for the next search. Thus a full-sized ring
+needs no fill. The 64-stream kin law compares all output bytes against
+fresh arenas, mixing seeded random streams, repeated windows, multi-block
+inputs and lengths 0–2. Retaining one previous output byte on short
+streams failed nine comparisons in the Go suite.
+
+**Port compatibility.** The four font-job callbacks now accept the
+worker's output, temporary bytes, bit state, heads, links, best match and
+tokens after the result record. The Go port ships under `internal`, Java's
+is package-private and C#'s is internal. Rust exposes a doc-hidden
+`port::FontJobFn`. Code using that type directly must accept the seven
+additional mutable arenas. The documented engine and executor APIs
+are unchanged. The declaration change is recorded in `api/surface.json`
+for a minor release.
+
+**The next constant.** Go allocation profiles after scratch reuse
+(`pprof -alloc_space`, 32 KiB sample rate, cumulative MiB) showed
+677 MiB in `fq-run` and 296 MiB in `fc-rgba-image` across the filtered
+pages. On the masks `si-page-effects-budget` used 14 MiB, on the book
+`ep-page-window` used 61 MiB, and on the small documents
+`pd-font-prepare` used 110 MiB including 70 MiB in subsetting.
+
+`fq-input` now reads SourceGraphic after the surface's two-cell header
+and constructs SourceAlpha in the destination only when requested.
+`fq-primitive` uses the same input count as the raster route. The last
+primitive has no consumer in the graph, so its masked result can be
+converted to sRGB directly, saving a trip through the results arena and
+a copy out again. Earlier results keep their original indices and colour
+spaces. The image builder reserves three colour cells and one alpha
+cell per pixel. The two profile entries fell to 304 and 80 MiB.
+
+**D1794.** The engine row measures incremental Go allocation in Emit
+from 32 to 128 filtered pages (three runs, minimum). It checks the page
+counts and 128 soft masks. The 2 px boxes keep the pixel work small.
+Two planes times two 32,768-cell int32 tables cost 512 KiB per page if
+allocated afresh. The measured slope was 62,676 bytes per page, against
+a limit of 160 KiB. Restoring fresh scratch at `sr-zlib-scratch` gave
+588,142 bytes per page and failed the row.
+
+**Measurement.** Baseline 84bd9e377 and the change on the same Mac,
+five alternating before/after pairs per workload and host. The table
+gives independent minima in CPU seconds (user + system) and allocated
+MB (decimal). Whole-process CPU uses child resource usage. Emit uses
+process CPU around the API call. Go counts TotalAlloc and Rust counts
+requested allocation sizes including the new size on reallocation.
+These totals measure allocation over time. Rust uses the driver's
+release flags. Raw samples and the first pair's PDF hashes are in
+`data/d1793/perf.txt`. All four hashes match on each workload.
+
+The inputs are `data/d1766/mkdocs.py`'s filt1-800 and
+`data/d1748/mkdocs.py`'s masks-800 at 200 × 300 px (800 filtered pages,
+801 pages including the leading SVG for masks), `benchbook.py 24`
+(192 pages), the one-process arm of `bench/path10x/smalldocs.sh`
+(seeds 0–99, 104 pages), and `financial.py --variant single --pages 2000`
+(1,977 pages). The last three use the small-doc harness medium and
+resource resolver.
+
+| Input | Host | Whole CPU s | Whole MB | Emit CPU s | Emit MB |
+|---|---|---:|---:|---:|---:|
+| Filtered | Go | 0.923 → 0.814 | 1,735.7 → 688.6 | 0.658 → 0.551 | 1,537.8 → 490.8 |
+| Filtered | Rust | 0.506 → 0.489 | 1,513.2 → 531.9 | 0.371 → 0.352 | 1,413.7 → 432.4 |
+| Masked | Go | 0.414 → 0.388 | 346.1 → 345.8 | 0.134 → 0.113 | 120.9 → 120.6 |
+| Masked | Rust | 0.199 → 0.195 | 163.8 → 163.6 | 0.054 → 0.050 | 54.9 → 54.6 |
+| Book | Go | 1.046 → 1.054 | 762.3 → 758.2 | 0.283 → 0.286 | 257.2 → 253.0 |
+| Book | Rust | 0.560 → 0.561 | 504.2 → 501.3 | 0.163 → 0.164 | 176.4 → 173.5 |
+| Small | Go | 0.898 → 0.923 | 1,435.8 → 1,301.1 | 0.306 → 0.299 | 835.5 → 700.8 |
+| Small | Rust | 0.501 → 0.493 | 1,204.9 → 1,093.9 | 0.191 → 0.184 | 738.3 → 626.4 |
+| Financial | Go | 43.922 → 43.861 | 27,367.1 → 27,362.1 | 10.633 → 10.522 | 7,599.1 → 7,594.1 |
+| Financial | Rust | 22.914 → 22.911 | 21,378.3 → 21,376.1 | 6.007 → 5.997 | 6,518.2 → 6,516.0 |
+
+The largest change is filtered emission, down 68% in Go and 69% in
+Rust by allocation. The small documents save 16% and 15% in emission.
+Go's small-document minimum rose 2.8% for the whole process even as
+Emit fell 2.2%. Book and financial whole-process CPU moved under 1%.

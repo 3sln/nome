@@ -209,3 +209,47 @@ func TestAHeldStoredBlockKeepsItsStart(t *testing.T) {
 	deflate.DzHold(src, held, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), deflate.DzHeldUnwind())
 	port.AssertEq(t, port.CellsAt(held, 12), port.CellsAt(held, 2), "unwound: nothing raw before the cut")
 }
+
+func reuseMismatch(src *port.Cells, got *port.Cells) int32 {
+	gotV := got.V
+	var fresh *port.Cells = port.NewCells()
+	var j int32 = 0
+	deflate.DzZlib(src, fresh, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	if port.CellsLen(fresh) != int32(len(gotV)) {
+		return 1
+	}
+	for j < port.CellsLen(fresh) {
+		if port.CellsAt(fresh, j) != gotV[j] {
+			return 1
+		}
+		j += 1
+	}
+	return 0
+}
+
+func TestReusedDeflaterIsFreshForEveryStream(t *testing.T) {
+	var src *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var tmp *port.Cells = port.NewCells()
+	var st *port.Cells = port.NewCells()
+	var head *port.Cells = port.NewCells()
+	var prev *port.Cells = port.NewCells()
+	var best *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	var seed int32 = 173
+	var i int32 = 0
+	for i < 64 {
+		var n int32 = seed
+		if (i % 7) == 0 {
+			n = 65536 + seed
+		}
+		if (i % 7) == 1 {
+			n = i % 3
+		}
+		seed = ((seed * 75) + 74) % 65537
+		deflate.DzHeldFill(src, 4+(seed%4), n, seed)
+		deflate.DzZlib(src, out, tmp, st, head, prev, best, toks)
+		port.AssertEq(t, reuseMismatch(src, out), 0, "reused stream equals fresh bytes")
+		i += 1
+	}
+}

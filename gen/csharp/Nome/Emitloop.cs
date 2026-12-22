@@ -1085,7 +1085,7 @@ internal static class Emitloop {
     public static int EpPagesBudget(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget) {
         return EpPagesFields(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, Port.NewCells());
     }
-    public static int EpLowerPage(Port.Cells tape, Port.Cells radii, Port.Cells images, Port.Cells geo, int prog, int pg, int pidbase, int bgbase, byte[][] faces, Port.Cells svgprepared, int hadSvg, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells limitBudget, int islandDpi, Port.Cells vidx, Port.Cells pidx) {
+    public static int EpLowerPage(Port.Cells tape, Port.Cells radii, Port.Cells images, Port.Cells geo, int prog, int pg, int pidbase, int bgbase, byte[][] faces, Port.Cells svgprepared, int hadSvg, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells limitBudget, int islandDpi, Port.Cells vidx, Port.Cells pidx, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         // D1671: `vidx` and `pidx` are the page loop's picture indexes, empty
         // before its first page (`si-variants-index`).
         int svg = hadSvg;
@@ -1094,7 +1094,7 @@ internal static class Emitloop {
         // picture's variants (`si-variants-budget`) append rows (B6).
         EpPageBgImages(geo, pg, tape, pidbase);
         if (Shadowvalue.SvStart(radii) < Port.CellsLen(radii)) {
-            Shadowraster.SrExpandBudget(tape, faces, imgbytes, imgrows, limitBudget);
+            Shadowraster.SrExpandScratch(tape, faces, imgbytes, imgrows, limitBudget, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         }
         if ((Clipeffect.HcStart(images) >= 0) || (Maskeffect.HmStart(images) >= 0)) {
             int lowered = Svgimage.SiPageEffectsBudget(tape, faces, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), svgprepared, bgbase, imgbytes, imgrows, limitBudget);
@@ -1118,7 +1118,7 @@ internal static class Emitloop {
             }
         }
         if ((svg == 1) || (Filtervalue.FvPrograms(radii) == 1)) {
-            if (Filterpaint.FcResolveBudget(tape, faces, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), bgbase, imgbytes, imgrows, limitBudget, islandDpi) < 0) {
+            if (Filterpaint.FcResolveBudget(tape, faces, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), bgbase, imgbytes, imgrows, limitBudget, islandDpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks) < 0) {
                 throw new System.ArgumentException("CSS filter lowering requires an admitted source composite");
             }
         }
@@ -1462,14 +1462,14 @@ internal static class Emitloop {
         }
         return 0;
     }
-    public static int EpLowerPageParts(Port.Cells tape, int mlen, Port.Cells radii, Port.Cells images, Port.Cells geo, int prog, int pg, int pidbase, int bgbase, byte[][] faces, Port.Cells svgprepared, int hadSvg, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells limitBudget, int islandDpi, Port.Cells vidx, Port.Cells pidx) {
+    public static int EpLowerPageParts(Port.Cells tape, int mlen, Port.Cells radii, Port.Cells images, Port.Cells geo, int prog, int pg, int pidbase, int bgbase, byte[][] faces, Port.Cells svgprepared, int hadSvg, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells limitBudget, int islandDpi, Port.Cells vidx, Port.Cells pidx, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         // `ep-lower-page` (SVG islands, masks, filters, image rendering), and
         // in the BG oracle build (D1768) the proof that where it leaves the
         // page's margin boxes as they were, its body lowered ALONE -- before
         // the margin boxes exist -- is the body part of the page lowered at
         // once, with the same pictures, budget and indexes after it.
         if (Running.RnBgOracle() == 0) {
-            return EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, hadSvg, imgrows, imgbytes, limitBudget, islandDpi, vidx, pidx);
+            return EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, hadSvg, imgrows, imgbytes, limitBudget, islandDpi, vidx, pidx, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         }
         Port.Cells t0 = Port.NewCells();
         Port.Cells r0 = Port.NewCells();
@@ -1484,7 +1484,7 @@ internal static class Emitloop {
         EpCopy(limitBudget, k0);
         EpCopy(vidx, v0);
         EpCopy(pidx, p0);
-        svg = EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, hadSvg, imgrows, imgbytes, limitBudget, islandDpi, vidx, pidx);
+        svg = EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, hadSvg, imgrows, imgbytes, limitBudget, islandDpi, vidx, pidx, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         int n0 = Port.CellsLen(t0);
         if (mlen <= n0) {
             if (EpCellsSame(t0, tape) == 0) {
@@ -1496,7 +1496,7 @@ internal static class Emitloop {
                     Port.Cells lowered = Port.NewCells();
                     Port.CellsAppend(body, t0, 0, n0 - mlen);
                     Port.CellsAppend(lowered, tape, 0, b);
-                    int bsvg = EpLowerPage(body, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, hadSvg, r0, b0, k0, islandDpi, v0, p0);
+                    int bsvg = EpLowerPage(body, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, hadSvg, r0, b0, k0, islandDpi, v0, p0, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
                     if (bsvg != svg) {
                         throw new System.ArgumentException("D1768 oracle: a page's body lowered alone answers another SVG state");
                     }
@@ -1518,9 +1518,9 @@ internal static class Emitloop {
         return EpPagesColour(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, Port.NewCells(), Port.NewCells(), EpOneUp());
     }
     public static int EpPagesColour(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget, Port.Cells fields, Port.Cells xform, Port.Cells psheet, int wrap) {
-        return EpPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, Port.NewCells(), Port.NewCells(), 0, Port.NewCells(), Port.NewCells());
+        return EpPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, Port.NewCells(), Port.NewCells(), 0, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
-    public static int EpPagesFile(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget, Port.Cells fields, Port.Cells xform, Port.Cells psheet, int wrap, Port.Cells @out, Port.Cells xref, int flush, Port.Cells pics, Port.Cells plan) {
+    public static int EpPagesFile(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget, Port.Cells fields, Port.Cells xform, Port.Cells psheet, int wrap, Port.Cells @out, Port.Cells xref, int flush, Port.Cells pics, Port.Cells plan, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         // `ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each
         // window's content streams written into it as the window flushes.
         // Every page's display list as a content stream: the area moved
@@ -1547,13 +1547,6 @@ internal static class Emitloop {
         int nfaces = (faces).Length;
         int svg = Svgimage.SiNeeded(imgrows);
         Port.Cells whole = Port.NewCells();
-        Port.Cells zout = Port.NewCells();
-        Port.Cells ztmp = Port.NewCells();
-        Port.Cells zst = Port.NewCells();
-        Port.Cells zhead = Port.NewCells();
-        Port.Cells zprev = Port.NewCells();
-        Port.Cells zbest = Port.NewCells();
-        Port.Cells ztoks = Port.NewCells();
         Port.Cells win = Port.NewCells();
         Port.Cells wspans = Port.NewCells();
         Port.Cells tapes = Port.NewCells();
@@ -1627,7 +1620,7 @@ internal static class Emitloop {
             if (mlen <= Port.CellsLen(tape)) {
                 Port.CellsAppend(msuf, tape, Port.CellsLen(tape) - mlen, mlen);
             }
-            svg = EpLowerPageParts(tape, mlen, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, pageBudget, Settings.SkOf(Settings.SkFilterDpi()), vidx, pidx);
+            svg = EpLowerPageParts(tape, mlen, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, pageBudget, Settings.SkOf(Settings.SkFilterDpi()), vidx, pidx, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             int b0 = EpMarginSplit(tape, mlen, msuf);
             if (b0 >= 0) {
                 Svgimage.SiPictureRefs(tape, 0, b0, bgbase, live);
@@ -1786,12 +1779,12 @@ internal static class Emitloop {
         Para.PaUniFace(uni, f, funi);
         return n;
     }
-    public static int EpFontJob(byte[][] faces, Port.Cells keeps, Port.Cells kspan, Port.Cells uni, int flate, int f, Port.Cells rec) {
+    public static int EpFontJob(byte[][] faces, Port.Cells keeps, Port.Cells kspan, Port.Cells uni, int flate, int f, Port.Cells rec, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         // PP3 (D1481): face `f`'s `pd-font-prepare` record -- its checks,
         // subset and compressed streams -- AS AN INDEPENDENT JOB: it reads
         // the face table and the glyph lists and writes only `rec`, so any
         // thread may run it. A face no page drew gets an empty record.
-        // Its scratch is its own, a job's arenas are never shared.
+        // D1793: its worker lends the same exclusive scratch as for a page.
         Port.CellsDrop(rec, 0);
         if (EpKeepCount(kspan, f) == 0) {
             return 0;
@@ -1805,17 +1798,10 @@ internal static class Emitloop {
         Port.Cells fbytes = Port.NewCells();
         Port.Cells lo = Port.NewCells();
         Port.Cells dir = Port.NewCells();
-        Port.Cells zout = Port.NewCells();
-        Port.Cells ztmp = Port.NewCells();
-        Port.Cells zst = Port.NewCells();
-        Port.Cells zhead = Port.NewCells();
-        Port.Cells zprev = Port.NewCells();
-        Port.Cells zbest = Port.NewCells();
-        Port.Cells ztoks = Port.NewCells();
         EpFontInputs(face, keeps, kspan, uni, f, keep, sub, name, funi);
         return Pdfdl.PdFontPrepare(face, keep, funi, flate, rec, sub, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
     }
-    public static int EpFontRecords(byte[][] faces, Port.Cells keeps, Port.Cells kspan, Port.Cells uni, int flate, Port.Cells recs, Port.Cells rspans, Port.Cells rec) {
+    public static int EpFontRecords(byte[][] faces, Port.Cells keeps, Port.Cells kspan, Port.Cells uni, int flate, Port.Cells recs, Port.Cells rspans, Port.Cells rec, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         // PP3 (D1481): every face's `ep-font-job` record, into `recs` in FACE
         // ORDER with each one's (start, length) in `rspans`. The jobs run
         // through the host's executor (`font-each`, PP0): the partition is
@@ -1829,7 +1815,7 @@ internal static class Emitloop {
         if (Port.FontEach(faces, keeps, kspan, uni, flate, recs, rspans) == 0) {
             int f = 0;
             while (f < (faces).Length) {
-                EpFontJob(faces, keeps, kspan, uni, flate, f, rec);
+                EpFontJob(faces, keeps, kspan, uni, flate, f, rec, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
                 Port.CellsPush(rspans, Port.CellsLen(recs));
                 Port.CellsPush(rspans, Port.CellsLen(rec));
                 Port.CellsAppend(recs, rec, 0, Port.CellsLen(rec));

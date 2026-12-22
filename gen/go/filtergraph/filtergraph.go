@@ -263,7 +263,7 @@ func fqFlood(out *port.Cells, n int32, color int32, opacity int32, space int32, 
 	return 0
 }
 
-func fqInput(code int32, space int32, results *port.Cells, spaces *port.Cells, sg *port.Cells, sa *port.Cells, fill int32, stroke int32, paints *port.Cells, w int32, h int32, tolin *port.Cells, fromlin *port.Cells, out *port.Cells) int32 {
+func fqInput(code int32, space int32, results *port.Cells, spaces *port.Cells, surface *port.Cells, fill int32, stroke int32, paints *port.Cells, w int32, h int32, tolin *port.Cells, fromlin *port.Cells, out *port.Cells) int32 {
 	spacesV := spaces.V
 	var n int32 = (w * h) * 4
 	// D1401: a paint server's FillPaint/StrokePaint, rendered in sRGB.
@@ -283,12 +283,19 @@ func fqInput(code int32, space int32, results *port.Cells, spaces *port.Cells, s
 		return 0
 	}
 	if code == -1 {
-		fqCopy(sg, 0, n, out)
+		fqCopy(surface, 2, n, out)
 		fqSpace(out, 0, space, tolin, fromlin)
 		return 0
 	}
+	// D1793: read SourceGraphic after the surface header. Only a
+	// SourceAlpha input needs a plane of black with its alpha.
 	if code == -2 {
-		fqCopy(sa, 0, n, out)
+		var k int32 = 0
+		fqZero(out, n)
+		for k < n {
+			port.CellsSet(out, k+3, port.CellsAt(surface, k+5))
+			k += 4
+		}
 		return 0
 	}
 	// D1409: BackgroundImage and BackgroundAlpha follow the paints, in
@@ -1570,7 +1577,7 @@ func fqFilterBudget(kind int32, g *port.Cells, p int32, w int32, h int32, dpi in
 	return 0
 }
 
-func fqPrimitive(g *port.Cells, at int32, w int32, h int32, dpi int32, left int32, top int32, x0 int32, y0 int32, x1 int32, y1 int32, results *port.Cells, spaces *port.Cells, rects *port.Cells, sg *port.Cells, sa *port.Cells, fill int32, stroke int32, paints *port.Cells, tolin *port.Cells, fromlin *port.Cells, out *port.Cells, budget *port.Cells) int32 {
+func fqPrimitive(g *port.Cells, at int32, w int32, h int32, dpi int32, left int32, top int32, x0 int32, y0 int32, x1 int32, y1 int32, results *port.Cells, spaces *port.Cells, rects *port.Cells, surface *port.Cells, fill int32, stroke int32, paints *port.Cells, tolin *port.Cells, fromlin *port.Cells, out *port.Cells, budget *port.Cells) int32 {
 	spacesV := spaces.V
 	var kind int32 = port.CellsAt(g, at)
 	var in1 int32 = port.CellsAt(g, at+1)
@@ -1582,17 +1589,23 @@ func fqPrimitive(g *port.Cells, at int32, w int32, h int32, dpi int32, left int3
 	var b *port.Cells = port.NewCells()
 	var index int32 = int32(len(spacesV))
 	limits.LkChargePixels(budget, w, h)
-	if (in1 >= -6) && (in1 < index) {
-		fqInput(in1, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, a)
+	// The local and routed implementations consume the same inputs.
+	var inputs int32 = fqFilterInputs(kind)
+	if inputs >= 1 {
+		if (in1 >= -6) && (in1 < index) {
+			fqInput(in1, space, results, spaces, surface, fill, stroke, paints, w, h, tolin, fromlin, a)
+		}
+		if port.CellsLen(a) < n {
+			fqZero(a, n)
+		}
 	}
-	if (in2 >= -6) && (in2 < index) {
-		fqInput(in2, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, b)
-	}
-	if port.CellsLen(a) < n {
-		fqZero(a, n)
-	}
-	if port.CellsLen(b) < n {
-		fqZero(b, n)
+	if inputs == 2 {
+		if (in2 >= -6) && (in2 < index) {
+			fqInput(in2, space, results, spaces, surface, fill, stroke, paints, w, h, tolin, fromlin, b)
+		}
+		if port.CellsLen(b) < n {
+			fqZero(b, n)
+		}
 	}
 	if kind == 5 {
 		var routed int32 = rasterroute.RrFilterRoute(kind, w, h, space)
@@ -1603,7 +1616,7 @@ func fqPrimitive(g *port.Cells, at int32, w int32, h int32, dpi int32, left int3
 		for k < port.CellsAt(g, p) {
 			var code int32 = port.CellsAt(g, p+1+k)
 			if (code >= -6) && (code < index) {
-				fqInput(code, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, layer)
+				fqInput(code, space, results, spaces, surface, fill, stroke, paints, w, h, tolin, fromlin, layer)
 				if routed == 1 {
 					port.CellsAppend(samples, layer, 0, n)
 				} else {
@@ -1903,8 +1916,6 @@ func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *po
 	var h int32 = bottom - top
 	var n int32 = (w * h) * 4
 	var surface *port.Cells = port.NewCells()
-	var sg *port.Cells = port.NewCells()
-	var sa *port.Cells = port.NewCells()
 	var tolin *port.Cells = port.NewCells()
 	var fromlin *port.Cells = port.NewCells()
 	var results *port.Cells = port.NewCells()
@@ -1922,8 +1933,6 @@ func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *po
 	if rasterroute.RrRender(source, faces, data, rows, bgbase, dpi, w, h, left, top, surface, budget, rasterroute.RrSvgFilterIsland(), -1) < 0 {
 		return -1
 	}
-	fqCopy(surface, 2, n, sg)
-	fqAlphaOf(sg, sa)
 	FqLuts(tolin, fromlin)
 	// D1401: a paint server's FillPaint and StrokePaint tapes follow the
 	// primitives; each is rendered once, transparent if refused.
@@ -2020,28 +2029,31 @@ func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *po
 				fqSpace(out, 0, port.CellsAt(g, q+7), tolin, fromlin)
 			}
 		} else {
-			fqPrimitive(g, q, w, h, dpi, left, top, cx0, cy0, cx1, cy1, results, spaces, rects, sg, sa, fill, stroke, paints, tolin, fromlin, out, budget)
+			fqPrimitive(g, q, w, h, dpi, left, top, cx0, cy0, cx1, cy1, results, spaces, rects, surface, fill, stroke, paints, tolin, fromlin, out, budget)
 		}
 		if port.CellsLen(out) < n {
 			fqZero(out, n)
 		}
 		fqMask(out, w, h, cx0, cy0, cx1, cy1)
-		port.CellsAppend(results, out, 0, n)
-		port.CellsPush(spaces, port.CellsAt(g, q+7))
-		port.CellsPush(rects, cx0)
-		port.CellsPush(rects, cy0)
-		port.CellsPush(rects, cx1)
-		port.CellsPush(rects, cy1)
+		// Only earlier primitives need an address in results.
+		if (i + 1) == count {
+			port.CellsDrop(out, n)
+			fqSpace(out, port.CellsAt(g, q+7), 0, tolin, fromlin)
+			port.CellsDrop(pixels, 0)
+			port.CellsPush(pixels, w)
+			port.CellsPush(pixels, h)
+			port.CellsAppend(pixels, out, 0, n)
+		} else {
+			port.CellsAppend(results, out, 0, n)
+			port.CellsPush(spaces, port.CellsAt(g, q+7))
+			port.CellsPush(rects, cx0)
+			port.CellsPush(rects, cy0)
+			port.CellsPush(rects, cx1)
+			port.CellsPush(rects, cy1)
+		}
 		q += svgfilter.SfPrimSize(g, q)
 		i += 1
 	}
-	var last *port.Cells = port.NewCells()
-	fqCopy(results, (count-1)*n, n, last)
-	fqSpace(last, port.CellsAt(spaces, count-1), 0, tolin, fromlin)
-	port.CellsDrop(pixels, 0)
-	port.CellsPush(pixels, w)
-	port.CellsPush(pixels, h)
-	port.CellsAppend(pixels, last, 0, n)
 	// Pixel units: the caller places the island under a scale of 96/dpi,
 	// so its corners land on whole device pixels rather than rounded LU.
 	port.CellsDrop(geometry, 0)

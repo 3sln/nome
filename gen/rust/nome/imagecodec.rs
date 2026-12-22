@@ -16,7 +16,7 @@ use crate::nome::shadowvalue::*;
 use crate::nome::svgasset::*;
 use crate::nome::webp::*;
 
-pub(crate) fn ic_gif_row(b: &[u8], mut data: &mut crate::port::Cells, mut row: &mut crate::port::Cells) -> i32 {
+pub(crate) fn ic_gif_row(b: &[u8], mut data: &mut crate::port::Cells, mut row: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
     let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let alpha: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -24,37 +24,29 @@ pub(crate) fn ic_gif_row(b: &[u8], mut data: &mut crate::port::Cells, mut row: &
     let dict: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let palette: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let z: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let az: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let head: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let prev: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let best: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let status: i32 = gf_first_frame(b, index, alpha, out, raw, dict, stack);
     if (status != gf_ok()) && (status != -1) {
         return 0;
     }
     gf_palette(b, index, palette);
-    dz_zlib(index, z, tmp, state, head, prev, best, tokens);
+    dz_zlib(index, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
     crate::port::cells_set(row, 0, crate::port::cells_len(data));
-    crate::port::cells_set(row, 1, crate::port::cells_len(z));
+    crate::port::cells_set(row, 1, crate::port::cells_len(zout));
     crate::port::cells_set(row, 2, gf_canvas_width(b));
     crate::port::cells_set(row, 3, gf_canvas_height(b));
     crate::port::cells_set(row, 4, 1);
     crate::port::cells_set(row, 6, pd_kind_decoded());
     crate::port::cells_set(row, 7, 8);
-    sa_copy(z, 0, crate::port::cells_len(z), data);
+    sa_copy(zout, 0, crate::port::cells_len(zout), data);
     crate::port::cells_set(row, 8, crate::port::cells_len(data));
     crate::port::cells_set(row, 9, crate::port::cells_len(palette));
     sa_copy(palette, 0, crate::port::cells_len(palette), data);
     if status == gf_ok() {
-        dz_zlib(alpha, az, tmp, state, head, prev, best, tokens);
+        dz_zlib(alpha, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         crate::port::cells_set(row, 10, crate::port::cells_len(data));
-        crate::port::cells_set(row, 11, crate::port::cells_len(az));
+        crate::port::cells_set(row, 11, crate::port::cells_len(zout));
         crate::port::cells_set(row, 12, 8);
-        sa_copy(az, 0, crate::port::cells_len(az), data);
+        sa_copy(zout, 0, crate::port::cells_len(zout), data);
     }
     return 1;
 }
@@ -77,7 +69,7 @@ pub(crate) fn ic_jp2_row(b: &[u8], mut data: &mut crate::port::Cells, mut row: &
     }
     return 1;
 }
-pub(crate) fn ic_image_row_stored(kind: &[u8], b: &[u8], vector: &[u8], mut data: &mut crate::port::Cells, mut row: &mut crate::port::Cells) -> i32 {
+pub(crate) fn ic_image_row_stored(kind: &[u8], b: &[u8], vector: &[u8], mut data: &mut crate::port::Cells, mut row: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(row, 0);
     let mut i: i32 = 0;
     while i < pd_image_stride() {
@@ -100,14 +92,6 @@ pub(crate) fn ic_image_row_stored(kind: &[u8], b: &[u8], vector: &[u8], mut data
         let imageinfo: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let rgb: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let alpha: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let rgbz: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let alphaz: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let head: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let prev: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let best: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut i_1: i32 = 0;
         let mut hasalpha: i32 = 0;
         if wp_decode(b, rgba, imageinfo) != 0 {
@@ -123,27 +107,27 @@ pub(crate) fn ic_image_row_stored(kind: &[u8], b: &[u8], vector: &[u8], mut data
             }
             i_1 += 4;
         }
-        dz_zlib(rgb, rgbz, tmp, state, head, prev, best, tokens);
+        dz_zlib(rgb, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         crate::port::cells_set(row, 0, crate::port::cells_len(data));
-        crate::port::cells_set(row, 1, crate::port::cells_len(rgbz));
+        crate::port::cells_set(row, 1, crate::port::cells_len(zout));
         crate::port::cells_set(row, 2, crate::port::cells_at(imageinfo, 0));
         crate::port::cells_set(row, 3, crate::port::cells_at(imageinfo, 1));
         crate::port::cells_set(row, 4, 3);
         crate::port::cells_set(row, 6, pd_kind_decoded());
         crate::port::cells_set(row, 7, 8);
-        sa_copy(rgbz, 0, crate::port::cells_len(rgbz), data);
+        sa_copy(zout, 0, crate::port::cells_len(zout), data);
         if hasalpha == 1 {
-            dz_zlib(alpha, alphaz, tmp, state, head, prev, best, tokens);
+            dz_zlib(alpha, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             crate::port::cells_set(row, 10, crate::port::cells_len(data));
-            crate::port::cells_set(row, 11, crate::port::cells_len(alphaz));
+            crate::port::cells_set(row, 11, crate::port::cells_len(zout));
             crate::port::cells_set(row, 12, 8);
-            sa_copy(alphaz, 0, crate::port::cells_len(alphaz), data);
+            sa_copy(zout, 0, crate::port::cells_len(zout), data);
         }
         return 1;
     }
     let k: i32 = kw_index(kind, 0, crate::port::blob_len(kind), kwt_image_kind());
     if k == 2 {
-        return ic_gif_row(b, data, row);
+        return ic_gif_row(b, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
     }
     if k == 3 {
         return ic_jp2_row(b, data, row);
@@ -166,20 +150,19 @@ pub(crate) fn ic_image_row_stored(kind: &[u8], b: &[u8], vector: &[u8], mut data
         }
     }
     if k == 1 {
-        let z: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mask: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let decoded: i32 = pd_png_decode(b, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), z, mask);
+        let decoded: i32 = pd_png_decode(b, &mut crate::port::Cells::new(), ztmp, zst, zhead, zprev, zbest, ztoks, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), zout, mask);
         if decoded < 0 {
             return 0;
         }
         crate::port::cells_set(row, 0, crate::port::cells_len(data));
-        crate::port::cells_set(row, 1, crate::port::cells_len(z));
+        crate::port::cells_set(row, 1, crate::port::cells_len(zout));
         crate::port::cells_set(row, 2, pr_width(b));
         crate::port::cells_set(row, 3, pr_height(b));
         crate::port::cells_set(row, 4, pr_colour_channels(b));
         crate::port::cells_set(row, 6, decoded);
         crate::port::cells_set(row, 7, pr_depth(b));
-        sa_copy(z, 0, crate::port::cells_len(z), data);
+        sa_copy(zout, 0, crate::port::cells_len(zout), data);
         if crate::port::cells_len(mask) > 0 {
             crate::port::cells_set(row, 10, crate::port::cells_len(data));
             crate::port::cells_set(row, 11, crate::port::cells_len(mask));
@@ -200,7 +183,7 @@ pub(crate) fn ic_image_row_stored(kind: &[u8], b: &[u8], vector: &[u8], mut data
     }
     return 0;
 }
-pub(crate) fn ic_orient_samples(src: &mut crate::port::Cells, sdata: &mut crate::port::Cells, o: i32, mut data: &mut crate::port::Cells, mut row: &mut crate::port::Cells) -> i32 {
+pub(crate) fn ic_orient_samples(src: &mut crate::port::Cells, sdata: &mut crate::port::Cells, o: i32, mut data: &mut crate::port::Cells, mut row: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
     // Re-encode the decoded row `src` (its streams in `sdata`) turned
     // by orientation `o` into `row`, its streams appended to `data`.
     // Answers 0, or -1 when the samples could not be decoded.
@@ -213,14 +196,6 @@ pub(crate) fn ic_orient_samples(src: &mut crate::port::Cells, sdata: &mut crate:
     let mut h: i32 = sh;
     let rgb: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let opacity: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let rgbz: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let alphaz: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let head: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let prev: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let best: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut hasalpha: i32 = 0;
     let mut y: i32 = 0;
     if fr_decode(0, sdata, src, raw, alpha, info) < 0 {
@@ -246,7 +221,7 @@ pub(crate) fn ic_orient_samples(src: &mut crate::port::Cells, sdata: &mut crate:
         }
         y += 1;
     }
-    dz_zlib(rgb, rgbz, tmp, state, head, prev, best, tokens);
+    dz_zlib(rgb, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
     crate::port::cells_drop(row, 0);
     let mut i: i32 = 0;
     while i < pd_image_stride() {
@@ -254,55 +229,55 @@ pub(crate) fn ic_orient_samples(src: &mut crate::port::Cells, sdata: &mut crate:
         i += 1;
     }
     crate::port::cells_set(row, 0, crate::port::cells_len(data));
-    crate::port::cells_set(row, 1, crate::port::cells_len(rgbz));
+    crate::port::cells_set(row, 1, crate::port::cells_len(zout));
     crate::port::cells_set(row, 2, w);
     crate::port::cells_set(row, 3, h);
     crate::port::cells_set(row, 4, 3);
     crate::port::cells_set(row, 6, pd_kind_decoded());
     crate::port::cells_set(row, 7, 8);
-    sa_copy(rgbz, 0, crate::port::cells_len(rgbz), data);
+    sa_copy(zout, 0, crate::port::cells_len(zout), data);
     if hasalpha == 1 {
-        dz_zlib(opacity, alphaz, tmp, state, head, prev, best, tokens);
+        dz_zlib(opacity, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         crate::port::cells_set(row, 10, crate::port::cells_len(data));
-        crate::port::cells_set(row, 11, crate::port::cells_len(alphaz));
+        crate::port::cells_set(row, 11, crate::port::cells_len(zout));
         crate::port::cells_set(row, 12, 8);
-        sa_copy(alphaz, 0, crate::port::cells_len(alphaz), data);
+        sa_copy(zout, 0, crate::port::cells_len(zout), data);
     }
     return 0;
 }
-pub fn ic_image_row_plain(kind: &[u8], b: &[u8], vector: &[u8], plain: i32, mut data: &mut crate::port::Cells, mut row: &mut crate::port::Cells) -> i32 {
+pub fn ic_image_row_plain(kind: &[u8], b: &[u8], vector: &[u8], plain: i32, mut data: &mut crate::port::Cells, mut row: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
     // `ic-image-row` for an element whose `image-orientation` is `none`
     // when `plain` is 1 (B23): the picture as encoded.
     if crate::port::blob_len(vector) > 0 {
-        return ic_image_row_stored(kind, b, vector, data, row);
+        return ic_image_row_stored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
     }
     let o: i32 = ex_orientation(b);
     if o == 1 {
-        return ic_image_row_stored(kind, b, vector, data, row);
+        return ic_image_row_stored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
     }
     if kw_index(kind, 0, crate::port::blob_len(kind), kwt_image_kind()) == 0 {
-        let got: i32 = ic_image_row_stored(kind, b, vector, data, row);
+        let got: i32 = ic_image_row_stored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         if plain == 1 {
             crate::port::cells_set(row, 12, 0);
         }
         return got;
     }
     if plain == 1 {
-        return ic_image_row_stored(kind, b, vector, data, row);
+        return ic_image_row_stored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
     }
     let sdata: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let src: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let stored: i32 = ic_image_row_stored(kind, b, vector, sdata, src);
+    let stored: i32 = ic_image_row_stored(kind, b, vector, sdata, src, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
     if (crate::port::cells_at(src, 1) <= 0) || ((crate::port::cells_at(src, 6) != pd_kind_decoded()) && (crate::port::cells_at(src, 6) != 1)) {
-        return ic_image_row_stored(kind, b, vector, data, row);
+        return ic_image_row_stored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
     }
-    if ic_orient_samples(src, sdata, o, data, row) < 0 {
-        return ic_image_row_stored(kind, b, vector, data, row);
+    if ic_orient_samples(src, sdata, o, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks) < 0 {
+        return ic_image_row_stored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
     }
     return stored;
 }
 pub fn ic_image_row(kind: &[u8], b: &[u8], vector: &[u8], mut data: &mut crate::port::Cells, mut row: &mut crate::port::Cells) -> i32 {
     // The PDF image row of a picture, its streams appended to `data`,
     // turned by its EXIF orientation (`from-image`, the initial value).
-    return ic_image_row_plain(kind, b, vector, 0, data, row);
+    return ic_image_row_plain(kind, b, vector, 0, data, row, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
 }

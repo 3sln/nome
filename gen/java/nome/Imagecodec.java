@@ -5,7 +5,7 @@ package com._3sln.nome;
 
 
 final class Imagecodec {
-    public static int icGifRow(byte[] b, Port.Cells data, Port.Cells row) {
+    public static int icGifRow(byte[] b, Port.Cells data, Port.Cells row, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         Port.Cells index = Port.newCells();
         Port.Cells alpha = Port.newCells();
         Port.Cells out = Port.newCells();
@@ -13,37 +13,29 @@ final class Imagecodec {
         Port.Cells dict = Port.newCells();
         Port.Cells stack = Port.newCells();
         Port.Cells palette = Port.newCells();
-        Port.Cells z = Port.newCells();
-        Port.Cells az = Port.newCells();
-        Port.Cells tmp = Port.newCells();
-        Port.Cells state = Port.newCells();
-        Port.Cells head = Port.newCells();
-        Port.Cells prev = Port.newCells();
-        Port.Cells best = Port.newCells();
-        Port.Cells tokens = Port.newCells();
         int status = Gif.gfFirstFrame(b, index, alpha, out, raw, dict, stack);
         if ((status != Gif.gfOk()) && (status != -1)) {
             return 0;
         }
         Gif.gfPalette(b, index, palette);
-        Deflate.dzZlib(index, z, tmp, state, head, prev, best, tokens);
+        Deflate.dzZlib(index, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         Port.cellsSet(row, 0, Port.cellsLen(data));
-        Port.cellsSet(row, 1, Port.cellsLen(z));
+        Port.cellsSet(row, 1, Port.cellsLen(zout));
         Port.cellsSet(row, 2, Gif.gfCanvasWidth(b));
         Port.cellsSet(row, 3, Gif.gfCanvasHeight(b));
         Port.cellsSet(row, 4, 1);
         Port.cellsSet(row, 6, Pdfdl.pdKindDecoded());
         Port.cellsSet(row, 7, 8);
-        Svgasset.saCopy(z, 0, Port.cellsLen(z), data);
+        Svgasset.saCopy(zout, 0, Port.cellsLen(zout), data);
         Port.cellsSet(row, 8, Port.cellsLen(data));
         Port.cellsSet(row, 9, Port.cellsLen(palette));
         Svgasset.saCopy(palette, 0, Port.cellsLen(palette), data);
         if (status == Gif.gfOk()) {
-            Deflate.dzZlib(alpha, az, tmp, state, head, prev, best, tokens);
+            Deflate.dzZlib(alpha, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             Port.cellsSet(row, 10, Port.cellsLen(data));
-            Port.cellsSet(row, 11, Port.cellsLen(az));
+            Port.cellsSet(row, 11, Port.cellsLen(zout));
             Port.cellsSet(row, 12, 8);
-            Svgasset.saCopy(az, 0, Port.cellsLen(az), data);
+            Svgasset.saCopy(zout, 0, Port.cellsLen(zout), data);
         }
         return 1;
     }
@@ -66,7 +58,7 @@ final class Imagecodec {
         }
         return 1;
     }
-    public static int icImageRowStored(byte[] kind, byte[] b, byte[] vector, Port.Cells data, Port.Cells row) {
+    public static int icImageRowStored(byte[] kind, byte[] b, byte[] vector, Port.Cells data, Port.Cells row, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         Port.cellsDrop(row, 0);
         int i = 0;
         while (i < Pdfdl.pdImageStride()) {
@@ -89,14 +81,6 @@ final class Imagecodec {
             Port.Cells imageinfo = Port.newCells();
             Port.Cells rgb = Port.newCells();
             Port.Cells alpha = Port.newCells();
-            Port.Cells rgbz = Port.newCells();
-            Port.Cells alphaz = Port.newCells();
-            Port.Cells tmp = Port.newCells();
-            Port.Cells state = Port.newCells();
-            Port.Cells head = Port.newCells();
-            Port.Cells prev = Port.newCells();
-            Port.Cells best = Port.newCells();
-            Port.Cells tokens = Port.newCells();
             int i1 = 0;
             int hasalpha = 0;
             if (Webp.wpDecode(b, rgba, imageinfo) != 0) {
@@ -112,27 +96,27 @@ final class Imagecodec {
                 }
                 i1 += 4;
             }
-            Deflate.dzZlib(rgb, rgbz, tmp, state, head, prev, best, tokens);
+            Deflate.dzZlib(rgb, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             Port.cellsSet(row, 0, Port.cellsLen(data));
-            Port.cellsSet(row, 1, Port.cellsLen(rgbz));
+            Port.cellsSet(row, 1, Port.cellsLen(zout));
             Port.cellsSet(row, 2, Port.cellsAt(imageinfo, 0));
             Port.cellsSet(row, 3, Port.cellsAt(imageinfo, 1));
             Port.cellsSet(row, 4, 3);
             Port.cellsSet(row, 6, Pdfdl.pdKindDecoded());
             Port.cellsSet(row, 7, 8);
-            Svgasset.saCopy(rgbz, 0, Port.cellsLen(rgbz), data);
+            Svgasset.saCopy(zout, 0, Port.cellsLen(zout), data);
             if (hasalpha == 1) {
-                Deflate.dzZlib(alpha, alphaz, tmp, state, head, prev, best, tokens);
+                Deflate.dzZlib(alpha, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
                 Port.cellsSet(row, 10, Port.cellsLen(data));
-                Port.cellsSet(row, 11, Port.cellsLen(alphaz));
+                Port.cellsSet(row, 11, Port.cellsLen(zout));
                 Port.cellsSet(row, 12, 8);
-                Svgasset.saCopy(alphaz, 0, Port.cellsLen(alphaz), data);
+                Svgasset.saCopy(zout, 0, Port.cellsLen(zout), data);
             }
             return 1;
         }
         int k = Kwtable.kwIndex(kind, 0, Port.blobLen(kind), Kwtable.kwtImageKind());
         if (k == 2) {
-            return icGifRow(b, data, row);
+            return icGifRow(b, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         }
         if (k == 3) {
             return icJp2Row(b, data, row);
@@ -155,20 +139,19 @@ final class Imagecodec {
             }
         }
         if (k == 1) {
-            Port.Cells z = Port.newCells();
             Port.Cells mask = Port.newCells();
-            int decoded = Pdfdl.pdPngDecode(b, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), z, mask);
+            int decoded = Pdfdl.pdPngDecode(b, Port.newCells(), ztmp, zst, zhead, zprev, zbest, ztoks, Port.newCells(), Port.newCells(), zout, mask);
             if (decoded < 0) {
                 return 0;
             }
             Port.cellsSet(row, 0, Port.cellsLen(data));
-            Port.cellsSet(row, 1, Port.cellsLen(z));
+            Port.cellsSet(row, 1, Port.cellsLen(zout));
             Port.cellsSet(row, 2, Pngread.prWidth(b));
             Port.cellsSet(row, 3, Pngread.prHeight(b));
             Port.cellsSet(row, 4, Pngread.prColourChannels(b));
             Port.cellsSet(row, 6, decoded);
             Port.cellsSet(row, 7, Pngread.prDepth(b));
-            Svgasset.saCopy(z, 0, Port.cellsLen(z), data);
+            Svgasset.saCopy(zout, 0, Port.cellsLen(zout), data);
             if (Port.cellsLen(mask) > 0) {
                 Port.cellsSet(row, 10, Port.cellsLen(data));
                 Port.cellsSet(row, 11, Port.cellsLen(mask));
@@ -189,7 +172,7 @@ final class Imagecodec {
         }
         return 0;
     }
-    public static int icOrientSamples(Port.Cells src, Port.Cells sdata, int o, Port.Cells data, Port.Cells row) {
+    public static int icOrientSamples(Port.Cells src, Port.Cells sdata, int o, Port.Cells data, Port.Cells row, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         // Re-encode the decoded row `src` (its streams in `sdata`) turned
         // by orientation `o` into `row`, its streams appended to `data`.
         // Answers 0, or -1 when the samples could not be decoded.
@@ -202,14 +185,6 @@ final class Imagecodec {
         int h = sh;
         Port.Cells rgb = Port.newCells();
         Port.Cells opacity = Port.newCells();
-        Port.Cells rgbz = Port.newCells();
-        Port.Cells alphaz = Port.newCells();
-        Port.Cells tmp = Port.newCells();
-        Port.Cells state = Port.newCells();
-        Port.Cells head = Port.newCells();
-        Port.Cells prev = Port.newCells();
-        Port.Cells best = Port.newCells();
-        Port.Cells tokens = Port.newCells();
         int hasalpha = 0;
         int y = 0;
         if (Filterraster.frDecode(0, sdata, src, raw, alpha, info) < 0) {
@@ -235,7 +210,7 @@ final class Imagecodec {
             }
             y += 1;
         }
-        Deflate.dzZlib(rgb, rgbz, tmp, state, head, prev, best, tokens);
+        Deflate.dzZlib(rgb, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         Port.cellsDrop(row, 0);
         int i = 0;
         while (i < Pdfdl.pdImageStride()) {
@@ -243,56 +218,56 @@ final class Imagecodec {
             i += 1;
         }
         Port.cellsSet(row, 0, Port.cellsLen(data));
-        Port.cellsSet(row, 1, Port.cellsLen(rgbz));
+        Port.cellsSet(row, 1, Port.cellsLen(zout));
         Port.cellsSet(row, 2, w);
         Port.cellsSet(row, 3, h);
         Port.cellsSet(row, 4, 3);
         Port.cellsSet(row, 6, Pdfdl.pdKindDecoded());
         Port.cellsSet(row, 7, 8);
-        Svgasset.saCopy(rgbz, 0, Port.cellsLen(rgbz), data);
+        Svgasset.saCopy(zout, 0, Port.cellsLen(zout), data);
         if (hasalpha == 1) {
-            Deflate.dzZlib(opacity, alphaz, tmp, state, head, prev, best, tokens);
+            Deflate.dzZlib(opacity, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             Port.cellsSet(row, 10, Port.cellsLen(data));
-            Port.cellsSet(row, 11, Port.cellsLen(alphaz));
+            Port.cellsSet(row, 11, Port.cellsLen(zout));
             Port.cellsSet(row, 12, 8);
-            Svgasset.saCopy(alphaz, 0, Port.cellsLen(alphaz), data);
+            Svgasset.saCopy(zout, 0, Port.cellsLen(zout), data);
         }
         return 0;
     }
-    public static int icImageRowPlain(byte[] kind, byte[] b, byte[] vector, int plain, Port.Cells data, Port.Cells row) {
+    public static int icImageRowPlain(byte[] kind, byte[] b, byte[] vector, int plain, Port.Cells data, Port.Cells row, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         // `ic-image-row` for an element whose `image-orientation` is `none`
         // when `plain` is 1 (B23): the picture as encoded.
         if (Port.blobLen(vector) > 0) {
-            return icImageRowStored(kind, b, vector, data, row);
+            return icImageRowStored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         }
         int o = Exif.exOrientation(b);
         if (o == 1) {
-            return icImageRowStored(kind, b, vector, data, row);
+            return icImageRowStored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         }
         if (Kwtable.kwIndex(kind, 0, Port.blobLen(kind), Kwtable.kwtImageKind()) == 0) {
-            int got = icImageRowStored(kind, b, vector, data, row);
+            int got = icImageRowStored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             if (plain == 1) {
                 Port.cellsSet(row, 12, 0);
             }
             return got;
         }
         if (plain == 1) {
-            return icImageRowStored(kind, b, vector, data, row);
+            return icImageRowStored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         }
         Port.Cells sdata = Port.newCells();
         Port.Cells src = Port.newCells();
-        int stored = icImageRowStored(kind, b, vector, sdata, src);
+        int stored = icImageRowStored(kind, b, vector, sdata, src, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         if ((Port.cellsAt(src, 1) <= 0) || ((Port.cellsAt(src, 6) != Pdfdl.pdKindDecoded()) && (Port.cellsAt(src, 6) != 1))) {
-            return icImageRowStored(kind, b, vector, data, row);
+            return icImageRowStored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         }
-        if (icOrientSamples(src, sdata, o, data, row) < 0) {
-            return icImageRowStored(kind, b, vector, data, row);
+        if (icOrientSamples(src, sdata, o, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks) < 0) {
+            return icImageRowStored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         }
         return stored;
     }
     public static int icImageRow(byte[] kind, byte[] b, byte[] vector, Port.Cells data, Port.Cells row) {
         // The PDF image row of a picture, its streams appended to `data`,
         // turned by its EXIF orientation (`from-image`, the initial value).
-        return icImageRowPlain(kind, b, vector, 0, data, row);
+        return icImageRowPlain(kind, b, vector, 0, data, row, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells());
     }
 }

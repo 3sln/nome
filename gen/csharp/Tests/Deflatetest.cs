@@ -203,4 +203,46 @@ public static class Deflatetest {
         Deflate.DzHold(src, held, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Deflate.DzHeldUnwind());
         Port.AssertEq(Port.CellsAt(held, 12), Port.CellsAt(held, 2), "unwound: nothing raw before the cut");
     }
+    internal static int ReuseMismatch(Port.Cells src, Port.Cells got) {
+        Port.Cells fresh = Port.NewCells();
+        int j = 0;
+        Deflate.DzZlib(src, fresh, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
+        if (Port.CellsLen(fresh) != Port.CellsLen(got)) {
+            return 1;
+        }
+        while (j < Port.CellsLen(fresh)) {
+            if (Port.CellsAt(fresh, j) != Port.CellsAt(got, j)) {
+                return 1;
+            }
+            j += 1;
+        }
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestReusedDeflaterIsFreshForEveryStream() {
+        Port.Cells src = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        Port.Cells tmp = Port.NewCells();
+        Port.Cells st = Port.NewCells();
+        Port.Cells head = Port.NewCells();
+        Port.Cells prev = Port.NewCells();
+        Port.Cells best = Port.NewCells();
+        Port.Cells toks = Port.NewCells();
+        int seed = 173;
+        int i = 0;
+        while (i < 64) {
+            int n = seed;
+            if ((i % 7) == 0) {
+                n = 65536 + seed;
+            }
+            if ((i % 7) == 1) {
+                n = i % 3;
+            }
+            seed = ((seed * 75) + 74) % 65537;
+            Deflate.DzHeldFill(src, 4 + (seed % 4), n, seed);
+            Deflate.DzZlib(src, @out, tmp, st, head, prev, best, toks);
+            Port.AssertEq(ReuseMismatch(src, @out), 0, "reused stream equals fresh bytes");
+            i += 1;
+        }
+    }
 }

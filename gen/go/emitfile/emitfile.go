@@ -207,7 +207,7 @@ func efBlobEq(a []byte, b []byte) int32 {
 	return 1
 }
 
-func EfImageRows(pictures [][]byte, plain *port.Cells, data *port.Cells, rows *port.Cells) int32 {
+func EfImageRows(pictures [][]byte, plain *port.Cells, data *port.Cells, rows *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
 	// A hash table of first rows, collision-checked against both blobs.
 	// Thus aliases share one encoded stream without quadratic scans.
 	// B23: `plain` (`ef-plain-pictures`) is part of a picture's identity:
@@ -250,7 +250,7 @@ func EfImageRows(pictures [][]byte, plain *port.Cells, data *port.Cells, rows *p
 			}
 		}
 		if match < 0 {
-			imagecodec.IcImageRowPlain(kind, b, vector, flat, data, row)
+			imagecodec.IcImageRowPlain(kind, b, vector, flat, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 			emitloop.EpCopy(row, rows)
 		} else {
 			var j int32 = 0
@@ -927,22 +927,15 @@ func EfFileJob(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.C
 
 func EfFileSheeted(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, streams *port.Cells, index *port.Cells, sizes *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, placed *port.Cells, windows *port.Cells, links *port.Cells, geo *port.Cells, prog int32, tags *port.Cells, out *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, psheet *port.Cells, svgprepared *port.Cells, frags *port.Cells, paintimages *port.Cells, borders *port.Cells) int32 {
 	// `ef-file-job` with P6.6's sheeting rows (`ip-sheet-stride` a page).
-	return EfFileEarly(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, port.NewCells(), port.NewCells())
+	return EfFileEarly(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 }
 
-func EfFileEarly(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, streams *port.Cells, index *port.Cells, sizes *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, placed *port.Cells, windows *port.Cells, links *port.Cells, geo *port.Cells, prog int32, tags *port.Cells, out *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, psheet *port.Cells, svgprepared *port.Cells, frags *port.Cells, paintimages *port.Cells, borders *port.Cells, xref *port.Cells, pics *port.Cells) int32 {
+func EfFileEarly(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, streams *port.Cells, index *port.Cells, sizes *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, placed *port.Cells, windows *port.Cells, links *port.Cells, geo *port.Cells, prog int32, tags *port.Cells, out *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, psheet *port.Cells, svgprepared *port.Cells, frags *port.Cells, paintimages *port.Cells, borders *port.Cells, xref *port.Cells, pics *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
 	// `ef-file-sheeted` into a file `ep-pages-file` may have begun (D1630:
 	// `xref` holds the header's object zero and the content streams).
 	if pdfdl.PdPages(index) <= 0 {
 		return -1
 	}
-	var zout *port.Cells = port.NewCells()
-	var ztmp *port.Cells = port.NewCells()
-	var zst *port.Cells = port.NewCells()
-	var zhead *port.Cells = port.NewCells()
-	var zprev *port.Cells = port.NewCells()
-	var zbest *port.Cells = port.NewCells()
-	var ztoks *port.Cells = port.NewCells()
 	var fonts *port.Cells = port.NewCells()
 	var annots *port.Cells = port.NewCells()
 	var abytes *port.Cells = port.NewCells()
@@ -964,7 +957,7 @@ func EfFileEarly(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port
 	// (`pw-reserve`), which pages, forms and widgets name, and a row of
 	// `fdefer` with its name, its glyph-to-character pairs and its record.
 	// A face's recorded refusal is raised here, in face order, as before.
-	emitloop.EpFontRecords(faces, keeps, kspan, uni, 1, recs, rspans, rec)
+	emitloop.EpFontRecords(faces, keeps, kspan, uni, 1, recs, rspans, rec, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 	for f < int32(len(faces)) {
 		if emitloop.EpKeepCount(kspan, f) == 0 {
 			port.CellsPush(fonts, -1)
@@ -1171,6 +1164,13 @@ func efRasterPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	var plain *port.Cells = port.NewCells()
 	var vidx *port.Cells = port.NewCells()
 	var pidx *port.Cells = port.NewCells()
+	var zout *port.Cells = port.NewCells()
+	var ztmp *port.Cells = port.NewCells()
+	var zst *port.Cells = port.NewCells()
+	var zhead *port.Cells = port.NewCells()
+	var zprev *port.Cells = port.NewCells()
+	var zbest *port.Cells = port.NewCells()
+	var ztoks *port.Cells = port.NewCells()
 	var tapes *port.Cells = port.NewCells()
 	var spans *port.Cells = port.NewCells()
 	var outs *port.Cells = port.NewCells()
@@ -1182,7 +1182,7 @@ func efRasterPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	svgalternative.SlApply(svgprepared, paintimages, tags)
 	EfPlainPictures(boxes, t, styles, paintimages, lattice, bgbase, int32(len(pictures))/3, plain)
 	rastertape.RtProfileData(profiles, data)
-	EfImageRows(pictures, plain, data, rows)
+	EfImageRows(pictures, plain, data, rows, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 	svg = svgimage.SiNeeded(rows)
 	var pidbase int32 = (port.CellsLen(rows) / pdfdl.PdImageStride()) - bgbase - pagePictures
 	for page < pages {
@@ -1205,7 +1205,7 @@ func efRasterPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 			var h int32 = efRasterDimension(emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoBoxHeight()), dpi)
 			limits.LkBudgetCopy(limitBudget, pageBudget)
 			emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, port.NewCells(), port.NewCells(), tape, paintindex, geo, tags)
-			svg = emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, pageBudget, dpi, vidx, pidx)
+			svg = emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, pageBudget, dpi, vidx, pidx, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 			port.CellsPush(matrix, 65536)
 			port.CellsPush(matrix, 0)
 			port.CellsPush(matrix, 0)
@@ -1251,13 +1251,20 @@ func efSvgPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 	var unimap *port.Cells = port.NewCells()
 	var vidx *port.Cells = port.NewCells()
 	var pidx *port.Cells = port.NewCells()
+	var zout *port.Cells = port.NewCells()
+	var ztmp *port.Cells = port.NewCells()
+	var zst *port.Cells = port.NewCells()
+	var zhead *port.Cells = port.NewCells()
+	var zprev *port.Cells = port.NewCells()
+	var zbest *port.Cells = port.NewCells()
+	var ztoks *port.Cells = port.NewCells()
 	var pagePictures int32 = emitloop.EpPageBgKeys(geo, keys)
 	var page int32 = 0
 	var svg int32 = 0
 	svgalternative.SlApply(svgprepared, paintimages, tags)
 	EfPlainPictures(boxes, t, styles, paintimages, lattice, bgbase, int32(len(pictures))/3, plain)
 	rastertape.RtProfileData(profiles, data)
-	EfImageRows(pictures, plain, data, rows)
+	EfImageRows(pictures, plain, data, rows, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 	svg = svgimage.SiNeeded(rows)
 	EfLinks(boxes, nodes, attrs, text, baseurl, frags, placed, windows, links, geo, prog, svgprepared, annots, linkdata, port.NewCells(), paintimages, borders, 0)
 	svgout.SoUnimap(uni, unimap)
@@ -1274,7 +1281,7 @@ func efSvgPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 		// D1714: a page's islands charge a budget of the page's own.
 		limits.LkBudgetCopy(limitBudget, pageBudget)
 		emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, port.NewCells(), port.NewCells(), tape, paintindex, geo, tags)
-		svg = emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, pageBudget, settings.SkOf(settings.SkFilterDpi()), vidx, pidx)
+		svg = emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, pageBudget, settings.SkOf(settings.SkFilterDpi()), vidx, pidx, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 		port.CellsPush(matrix, 65536)
 		port.CellsPush(matrix, 0)
 		port.CellsPush(matrix, 0)
@@ -1357,6 +1364,15 @@ func efEmitHeld(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 	var kspan *port.Cells = port.NewCells()
 	var fields *port.Cells = port.NewCells()
 	var psheet *port.Cells = port.NewCells()
+	var zout *port.Cells = port.NewCells()
+	var ztmp *port.Cells = port.NewCells()
+	var zst *port.Cells = port.NewCells()
+	var zhead *port.Cells = port.NewCells()
+	var zprev *port.Cells = port.NewCells()
+	var zbest *port.Cells = port.NewCells()
+	var ztoks *port.Cells = port.NewCells()
+	// D1793: one deflater for the serial work, from input pictures through
+	// page effects and PDF objects. Parallel jobs use their worker’s arenas.
 	// FILLABLE FORMS (`nome.acroform`): the table first, so each page's
 	// widgets can take their paint as the page is emitted. Two
 	// combinations refuse by name rather than writing a file that
@@ -1377,7 +1393,7 @@ func efEmitHeld(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 	var plain *port.Cells = port.NewCells()
 	EfPlainPictures(boxes, t, rows, paintimages, lattice, bgbase, int32(len(pictures))/3, plain)
 	rastertape.RtProfileData(profiles, imgbytes)
-	EfImageRows(pictures, plain, imgbytes, images)
+	EfImageRows(pictures, plain, imgbytes, images, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 	// D1630: THE FILE IS BEGUN BEFORE THE PAGES ARE PAINTED (but for an
 	// imposed job, `pd-early-file`), so each window's content streams are
 	// the file's first objects, written -- and handed to the host's sink --
@@ -1397,8 +1413,8 @@ func efEmitHeld(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 	if running.RnBgOracle() == 1 {
 		pjwindow.PwPlan(boxes, kids, placed, pages, pjwindow.PwPages(), plan)
 	}
-	emitloop.EpPagesFile(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, efWrapOneUp(job), out, fxref, pdfdl.PdStreamsFile(job), pics, plan)
-	return EfFileEarly(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, fxref, pics)
+	emitloop.EpPagesFile(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, efWrapOneUp(job), out, fxref, pdfdl.PdStreamsFile(job), pics, plan, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	return EfFileEarly(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, fxref, pics, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 }
 
 func EfEmit(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells) int32 {

@@ -1196,7 +1196,7 @@ func EpPagesBudget(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	return EpPagesFields(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, port.NewCells())
 }
 
-func EpLowerPage(tape *port.Cells, radii *port.Cells, images *port.Cells, geo *port.Cells, prog int32, pg int32, pidbase int32, bgbase int32, faces [][]byte, svgprepared *port.Cells, hadSvg int32, imgrows *port.Cells, imgbytes *port.Cells, limitBudget *port.Cells, islandDpi int32, vidx *port.Cells, pidx *port.Cells) int32 {
+func EpLowerPage(tape *port.Cells, radii *port.Cells, images *port.Cells, geo *port.Cells, prog int32, pg int32, pidbase int32, bgbase int32, faces [][]byte, svgprepared *port.Cells, hadSvg int32, imgrows *port.Cells, imgbytes *port.Cells, limitBudget *port.Cells, islandDpi int32, vidx *port.Cells, pidx *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
 	radiiV := radii.V
 	// D1671: `vidx` and `pidx` are the page loop's picture indexes, empty
 	// before its first page (`si-variants-index`).
@@ -1206,7 +1206,7 @@ func EpLowerPage(tape *port.Cells, radii *port.Cells, images *port.Cells, geo *p
 	// picture's variants (`si-variants-budget`) append rows (B6).
 	EpPageBgImages(geo, pg, tape, pidbase)
 	if shadowvalue.SvStart(radii) < int32(len(radiiV)) {
-		shadowraster.SrExpandBudget(tape, faces, imgbytes, imgrows, limitBudget)
+		shadowraster.SrExpandScratch(tape, faces, imgbytes, imgrows, limitBudget, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 	}
 	if (clipeffect.HcStart(images) >= 0) || (maskeffect.HmStart(images) >= 0) {
 		var lowered int32 = svgimage.SiPageEffectsBudget(tape, faces, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), svgprepared, bgbase, imgbytes, imgrows, limitBudget)
@@ -1230,7 +1230,7 @@ func EpLowerPage(tape *port.Cells, radii *port.Cells, images *port.Cells, geo *p
 		}
 	}
 	if (svg == 1) || (filtervalue.FvPrograms(radii) == 1) {
-		if filterpaint.FcResolveBudget(tape, faces, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), bgbase, imgbytes, imgrows, limitBudget, islandDpi) < 0 {
+		if filterpaint.FcResolveBudget(tape, faces, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), bgbase, imgbytes, imgrows, limitBudget, islandDpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks) < 0 {
 			panic("CSS filter lowering requires an admitted source composite")
 		}
 	}
@@ -1592,14 +1592,14 @@ func EpSplitOracle(tape *port.Cells, split int32, head *port.Cells, height int32
 	return 0
 }
 
-func EpLowerPageParts(tape *port.Cells, mlen int32, radii *port.Cells, images *port.Cells, geo *port.Cells, prog int32, pg int32, pidbase int32, bgbase int32, faces [][]byte, svgprepared *port.Cells, hadSvg int32, imgrows *port.Cells, imgbytes *port.Cells, limitBudget *port.Cells, islandDpi int32, vidx *port.Cells, pidx *port.Cells) int32 {
+func EpLowerPageParts(tape *port.Cells, mlen int32, radii *port.Cells, images *port.Cells, geo *port.Cells, prog int32, pg int32, pidbase int32, bgbase int32, faces [][]byte, svgprepared *port.Cells, hadSvg int32, imgrows *port.Cells, imgbytes *port.Cells, limitBudget *port.Cells, islandDpi int32, vidx *port.Cells, pidx *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
 	// `ep-lower-page` (SVG islands, masks, filters, image rendering), and
 	// in the BG oracle build (D1768) the proof that where it leaves the
 	// page's margin boxes as they were, its body lowered ALONE -- before
 	// the margin boxes exist -- is the body part of the page lowered at
 	// once, with the same pictures, budget and indexes after it.
 	if running.RnBgOracle() == 0 {
-		return EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, hadSvg, imgrows, imgbytes, limitBudget, islandDpi, vidx, pidx)
+		return EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, hadSvg, imgrows, imgbytes, limitBudget, islandDpi, vidx, pidx, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 	}
 	var t0 *port.Cells = port.NewCells()
 	var r0 *port.Cells = port.NewCells()
@@ -1614,7 +1614,7 @@ func EpLowerPageParts(tape *port.Cells, mlen int32, radii *port.Cells, images *p
 	EpCopy(limitBudget, k0)
 	EpCopy(vidx, v0)
 	EpCopy(pidx, p0)
-	svg = EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, hadSvg, imgrows, imgbytes, limitBudget, islandDpi, vidx, pidx)
+	svg = EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, hadSvg, imgrows, imgbytes, limitBudget, islandDpi, vidx, pidx, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 	var n0 int32 = port.CellsLen(t0)
 	if mlen <= n0 {
 		if epCellsSame(t0, tape) == 0 {
@@ -1626,7 +1626,7 @@ func EpLowerPageParts(tape *port.Cells, mlen int32, radii *port.Cells, images *p
 				var lowered *port.Cells = port.NewCells()
 				port.CellsAppend(body, t0, 0, n0-mlen)
 				port.CellsAppend(lowered, tape, 0, b)
-				var bsvg int32 = EpLowerPage(body, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, hadSvg, r0, b0, k0, islandDpi, v0, p0)
+				var bsvg int32 = EpLowerPage(body, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, hadSvg, r0, b0, k0, islandDpi, v0, p0, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 				if bsvg != svg {
 					panic("D1768 oracle: a page's body lowered alone answers another SVG state")
 				}
@@ -1650,10 +1650,10 @@ func EpPagesFields(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 }
 
 func EpPagesColour(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells, xform *port.Cells, psheet *port.Cells, wrap int32) int32 {
-	return EpPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells())
+	return EpPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 }
 
-func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells, xform *port.Cells, psheet *port.Cells, wrap int32, out *port.Cells, xref *port.Cells, flush int32, pics *port.Cells, plan *port.Cells) int32 {
+func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells, xform *port.Cells, psheet *port.Cells, wrap int32, out *port.Cells, xref *port.Cells, flush int32, pics *port.Cells, plan *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
 	planV := plan.V
 	// `ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each
 	// window's content streams written into it as the window flushes.
@@ -1681,13 +1681,6 @@ func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 	var nfaces int32 = int32(len(faces))
 	var svg int32 = svgimage.SiNeeded(imgrows)
 	var whole *port.Cells = port.NewCells()
-	var zout *port.Cells = port.NewCells()
-	var ztmp *port.Cells = port.NewCells()
-	var zst *port.Cells = port.NewCells()
-	var zhead *port.Cells = port.NewCells()
-	var zprev *port.Cells = port.NewCells()
-	var zbest *port.Cells = port.NewCells()
-	var ztoks *port.Cells = port.NewCells()
 	var win *port.Cells = port.NewCells()
 	var wspans *port.Cells = port.NewCells()
 	var tapes *port.Cells = port.NewCells()
@@ -1761,7 +1754,7 @@ func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 		if mlen <= port.CellsLen(tape) {
 			port.CellsAppend(msuf, tape, port.CellsLen(tape)-mlen, mlen)
 		}
-		svg = EpLowerPageParts(tape, mlen, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, pageBudget, settings.SkOf(settings.SkFilterDpi()), vidx, pidx)
+		svg = EpLowerPageParts(tape, mlen, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, pageBudget, settings.SkOf(settings.SkFilterDpi()), vidx, pidx, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 		var b0 int32 = EpMarginSplit(tape, mlen, msuf)
 		if b0 >= 0 {
 			svgimage.SiPictureRefs(tape, 0, b0, bgbase, live)
@@ -1924,12 +1917,12 @@ func EpFontInputs(face []byte, keeps *port.Cells, kspan *port.Cells, uni *port.C
 	return n
 }
 
-func EpFontJob(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, flate int32, f int32, rec *port.Cells) int32 {
+func EpFontJob(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, flate int32, f int32, rec *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
 	// PP3 (D1481): face `f`'s `pd-font-prepare` record -- its checks,
 	// subset and compressed streams -- AS AN INDEPENDENT JOB: it reads
 	// the face table and the glyph lists and writes only `rec`, so any
 	// thread may run it. A face no page drew gets an empty record.
-	// Its scratch is its own, a job's arenas are never shared.
+	// D1793: its worker lends the same exclusive scratch as for a page.
 	port.CellsDrop(rec, 0)
 	if EpKeepCount(kspan, f) == 0 {
 		return 0
@@ -1943,18 +1936,11 @@ func EpFontJob(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.C
 	var fbytes *port.Cells = port.NewCells()
 	var lo *port.Cells = port.NewCells()
 	var dir *port.Cells = port.NewCells()
-	var zout *port.Cells = port.NewCells()
-	var ztmp *port.Cells = port.NewCells()
-	var zst *port.Cells = port.NewCells()
-	var zhead *port.Cells = port.NewCells()
-	var zprev *port.Cells = port.NewCells()
-	var zbest *port.Cells = port.NewCells()
-	var ztoks *port.Cells = port.NewCells()
 	EpFontInputs(face, keeps, kspan, uni, f, keep, sub, name, funi)
 	return pdfdl.PdFontPrepare(face, keep, funi, flate, rec, sub, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 }
 
-func EpFontRecords(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, flate int32, recs *port.Cells, rspans *port.Cells, rec *port.Cells) int32 {
+func EpFontRecords(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, flate int32, recs *port.Cells, rspans *port.Cells, rec *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
 	// PP3 (D1481): every face's `ep-font-job` record, into `recs` in FACE
 	// ORDER with each one's (start, length) in `rspans`. The jobs run
 	// through the host's executor (`font-each`, PP0): the partition is
@@ -1968,7 +1954,7 @@ func EpFontRecords(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *po
 	if port.FontEach(faces, keeps, kspan, uni, flate, recs, rspans) == 0 {
 		var f int32 = 0
 		for f < int32(len(faces)) {
-			EpFontJob(faces, keeps, kspan, uni, flate, f, rec)
+			EpFontJob(faces, keeps, kspan, uni, flate, f, rec, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 			port.CellsPush(rspans, port.CellsLen(recs))
 			port.CellsPush(rspans, port.CellsLen(rec))
 			port.CellsAppend(recs, rec, 0, port.CellsLen(rec))

@@ -769,7 +769,8 @@ final class Port {
     /** `nome.emitloop`'s `ep-font-job` (PP3, D1481), registered by the engine layer. */
     @FunctionalInterface
     public interface FontJob {
-        int run(byte[][] faces, Cells keeps, Cells kspan, Cells uni, int flate, int f, Cells rec);
+        int run(byte[][] faces, Cells keeps, Cells kspan, Cells uni, int flate, int f, Cells rec,
+            Cells zout, Cells tmp, Cells st, Cells head, Cells prev, Cells best, Cells toks);
     }
 
     /** The registered font job; null leaves fontEach answering 0. */
@@ -790,7 +791,8 @@ final class Port {
         int[][] outs = new int[n][];
         parFor(n, i -> {
             Cells rec = new Cells();
-            j.run(faces, keeps, kspan, uni, flate, i, rec);
+            Cells[] s = zlibScratch.get();
+            j.run(faces, keeps, kspan, uni, flate, i, rec, s[1], s[2], s[3], s[4], s[5], s[6], s[7]);
             outs[i] = java.util.Arrays.copyOf(rec.v, rec.n);
         });
         for (int[] o : outs) {

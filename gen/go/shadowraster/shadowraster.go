@@ -41,14 +41,17 @@ func srCopy(src *port.Cells, start int32, end int32, dst *port.Cells) int32 {
 	return 0
 }
 
-func SrZlib(src *port.Cells, data *port.Cells) int32 {
-	var z *port.Cells = port.NewCells()
-	deflate.DzZlib(src, z, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
-	srCopy(z, 0, port.CellsLen(z), data)
-	return port.CellsLen(z)
+func SrZlibScratch(src *port.Cells, data *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+	deflate.DzZlib(src, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	port.CellsAppend(data, zout, 0, port.CellsLen(zout))
+	return port.CellsLen(zout)
 }
 
-func SrImage(pixels *port.Cells, color int32, w int32, h int32, data *port.Cells, rows *port.Cells) int32 {
+func SrZlib(src *port.Cells, data *port.Cells) int32 {
+	return SrZlibScratch(src, data, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+}
+
+func SrImage(pixels *port.Cells, color int32, w int32, h int32, data *port.Cells, rows *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
 	var rgb *port.Cells = port.NewCells()
 	var alpha *port.Cells = port.NewCells()
 	var y int32 = 0
@@ -70,9 +73,9 @@ func SrImage(pixels *port.Cells, color int32, w int32, h int32, data *port.Cells
 		y += 1
 	}
 	var rgbStart int32 = port.CellsLen(data)
-	var rgbSize int32 = SrZlib(rgb, data)
+	var rgbSize int32 = SrZlibScratch(rgb, data, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 	var alphaStart int32 = port.CellsLen(data)
-	var alphaSize int32 = SrZlib(alpha, data)
+	var alphaSize int32 = SrZlibScratch(alpha, data, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 	port.CellsPush(rows, rgbStart)
 	port.CellsPush(rows, rgbSize)
 	port.CellsPush(rows, w)
@@ -386,7 +389,7 @@ func srNativeText(tape *port.Cells, from int32, end int32, out *port.Cells) int3
 	return 1
 }
 
-func SrExpandBudget(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, limitBudget *port.Cells) int32 {
+func SrExpandScratch(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, limitBudget *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
 	var at int32 = 0
 	var present int32 = 0
 	for at < port.CellsLen(tape) {
@@ -434,7 +437,7 @@ func SrExpandBudget(tape *port.Cells, faces [][]byte, data *port.Cells, rows *po
 				var h int32 = (bh + (pitch - 1)) / pitch
 				SrSurfaceBudget(tape, from, end, faces, x, y, pitch, w, h, src, limitBudget)
 				blur.BuBlur(dst, src, port.NewCells(), int32((int64(radius)*int64(32))/int64(pitch)))
-				var image int32 = SrImage(dst, color, w, h, data, rows)
+				var image int32 = SrImage(dst, color, w, h, data, rows, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 				displaylist.DlPutOwner(out, -1)
 				displaylist.DlPutImage(out, image, x, y, w*pitch, h*pitch)
 				srNativeText(tape, from, end, out)
@@ -453,6 +456,10 @@ func SrExpandBudget(tape *port.Cells, faces [][]byte, data *port.Cells, rows *po
 	port.CellsDrop(tape, 0)
 	srCopy(out, 0, port.CellsLen(out), tape)
 	return 1
+}
+
+func SrExpandBudget(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, limitBudget *port.Cells) int32 {
+	return SrExpandScratch(tape, faces, data, rows, limitBudget, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 }
 
 func SrExpand(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells) int32 {

@@ -199,7 +199,7 @@
           (set y (+ y 1))))))
   (return 0))
 
-(defn ^I32 fq-input [^I32 code ^I32 space ^Cells results ^Cells spaces ^Cells sg ^Cells sa ^I32 fill ^I32 stroke
+(defn ^I32 fq-input [^I32 code ^I32 space ^Cells results ^Cells spaces ^Cells surface ^I32 fill ^I32 stroke
                      ^Cells paints ^I32 w ^I32 h ^Cells tolin ^Cells fromlin ^:mut ^Cells out]
   (let [^I32 n (* (* w h) 4)]
     (comment "D1401: a paint server's FillPaint/StrokePaint, rendered in sRGB.")
@@ -207,8 +207,16 @@
     (if (and (== code -6) (== stroke 1)) (do (fq-copy paints n n out) (fq-space out 0 space tolin fromlin) (return 0)))
     (if (>= code 0)
       (do (fq-copy results (* code n) n out) (fq-space out (cells-at spaces code) space tolin fromlin) (return 0)))
-    (if (== code -1) (do (fq-copy sg 0 n out) (fq-space out 0 space tolin fromlin) (return 0)))
-    (if (== code -2) (do (fq-copy sa 0 n out) (return 0)))
+    (if (== code -1) (do (fq-copy surface 2 n out) (fq-space out 0 space tolin fromlin) (return 0)))
+    (comment "D1793: read SourceGraphic after the surface header. Only a")
+    (comment "SourceAlpha input needs a plane of black with its alpha.")
+    (if (== code -2)
+      (let [^:mut ^I32 k 0]
+        (fq-zero out n)
+        (while (< k n)
+          (do (cells-set out (+ k 3) (cells-at surface (+ k 5)))
+              (set k (+ k 4))))
+        (return 0)))
     (comment "D1409: BackgroundImage and BackgroundAlpha follow the paints, in")
     (comment "sRGB; without a captured backdrop they are transparent black.")
     (if (and (== code -3) (>= (cells-len paints) (* n 4)))
@@ -932,16 +940,20 @@
 
 (defn ^I32 fq-primitive [^Cells g ^I32 at ^I32 w ^I32 h ^I32 dpi ^I32 left ^I32 top ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1
                          ^Cells results ^Cells spaces ^Cells rects
-                         ^Cells sg ^Cells sa ^I32 fill ^I32 stroke ^Cells paints ^Cells tolin ^Cells fromlin
+                         ^Cells surface ^I32 fill ^I32 stroke ^Cells paints ^Cells tolin ^Cells fromlin
                          ^:mut ^Cells out ^:mut ^Cells budget]
   (let [^I32 kind (cells-at g at) ^I32 in1 (cells-at g (+ at 1)) ^I32 in2 (cells-at g (+ at 2))
         ^I32 space (cells-at g (+ at 7)) ^I32 p (+ at (sf-fixed)) ^I32 n (* (* w h) 4)
         ^Cells a (new-cells) ^Cells b (new-cells) ^I32 index (cells-len spaces)]
     (lk-charge-pixels budget w h)
-    (if (and (>= in1 -6) (< in1 index)) (fq-input in1 space results spaces sg sa fill stroke paints w h tolin fromlin a))
-    (if (and (>= in2 -6) (< in2 index)) (fq-input in2 space results spaces sg sa fill stroke paints w h tolin fromlin b))
-    (if (< (cells-len a) n) (fq-zero a n))
-    (if (< (cells-len b) n) (fq-zero b n))
+    (comment "The local and routed implementations consume the same inputs.")
+    (let [^I32 inputs (fq-filter-inputs kind)]
+      (if (>= inputs 1)
+        (do (if (and (>= in1 -6) (< in1 index)) (fq-input in1 space results spaces surface fill stroke paints w h tolin fromlin a))
+            (if (< (cells-len a) n) (fq-zero a n))))
+      (if (== inputs 2)
+        (do (if (and (>= in2 -6) (< in2 index)) (fq-input in2 space results spaces surface fill stroke paints w h tolin fromlin b))
+            (if (< (cells-len b) n) (fq-zero b n)))))
     (if (== kind 5)
       (let [^I32 routed (rr-filter-route kind w h space) ^:mut ^I32 k 0
             ^Cells layer (new-cells) ^Cells samples (new-cells)]
@@ -949,7 +961,7 @@
         (while (< k (cells-at g p))
           (let [^I32 code (cells-at g (+ p 1 k))]
             (if (and (>= code -6) (< code index))
-              (do (fq-input code space results spaces sg sa fill stroke paints w h tolin fromlin layer)
+              (do (fq-input code space results spaces surface fill stroke paints w h tolin fromlin layer)
                   (if (== routed 1) (cells-append samples layer 0 n) (fq-over out layer))))
             (set k (+ k 1))))
         (if (== routed 1)
@@ -1081,14 +1093,14 @@
             (set fits 1)
             (set dpi (quot (* dpi 9) 10)))))
     (let [^I32 w (- right left) ^I32 h (- bottom top) ^I32 n (* (* w h) 4)
-          ^Cells surface (new-cells) ^Cells sg (new-cells) ^Cells sa (new-cells)
+          ^Cells surface (new-cells)
           ^Cells tolin (new-cells) ^Cells fromlin (new-cells)
           ^Cells results (new-cells) ^Cells spaces (new-cells) ^Cells rects (new-cells) ^Cells paints (new-cells)
           ^:mut ^I32 q (+ at (sf-head)) ^:mut ^I32 i 0]
       (if (or (<= w 0) (<= h 0)) (return 0))
       (if (> (* (i64 w) (i64 h)) (i64 (fq-max-pixels))) (return -1))
       (if (< (rr-render source faces data rows bgbase dpi w h left top surface budget (rr-svg-filter-island) -1) 0) (return -1))
-      (fq-copy surface 2 n sg) (fq-alpha-of sg sa) (fq-luts tolin fromlin)
+      (fq-luts tolin fromlin)
       (comment "D1401: a paint server's FillPaint and StrokePaint tapes follow the")
       (comment "primitives; each is rendered once, transparent if refused.")
       (let [^Cells offsets (new-cells) ^:mut ^I32 pk 0 ^:mut ^I32 pt 0]
@@ -1133,18 +1145,19 @@
                   (fq-copy g (+ p 2) (cells-at g (+ p 1)) body)
                   (if (>= (rr-render body faces data rows bgbase dpi w h left top image budget (rr-svg-filter-island) -1) 0)
                     (do (fq-copy image 2 n out) (fq-space out 0 (cells-at g (+ q 7)) tolin fromlin))))
-                (fq-primitive g q w h dpi left top cx0 cy0 cx1 cy1 results spaces rects sg sa fill stroke paints tolin fromlin out budget))
+                (fq-primitive g q w h dpi left top cx0 cy0 cx1 cy1 results spaces rects surface fill stroke paints tolin fromlin out budget))
               (if (< (cells-len out) n) (fq-zero out n))
               (fq-mask out w h cx0 cy0 cx1 cy1)
-              (cells-append results out 0 n)
-              (cells-push spaces (cells-at g (+ q 7)))
-              (cells-push rects cx0) (cells-push rects cy0) (cells-push rects cx1) (cells-push rects cy1)
+              (comment "Only earlier primitives need an address in results.")
+              (if (== (+ i 1) count)
+                (do (cells-drop out n)
+                    (fq-space out (cells-at g (+ q 7)) 0 tolin fromlin)
+                    (cells-drop pixels 0) (cells-push pixels w) (cells-push pixels h)
+                    (cells-append pixels out 0 n))
+                (do (cells-append results out 0 n)
+                    (cells-push spaces (cells-at g (+ q 7)))
+                    (cells-push rects cx0) (cells-push rects cy0) (cells-push rects cx1) (cells-push rects cy1)))
               (set q (+ q (sf-prim-size g q))) (set i (+ i 1)))))
-      (let [^Cells last (new-cells)]
-        (fq-copy results (* (- count 1) n) n last)
-        (fq-space last (cells-at spaces (- count 1)) 0 tolin fromlin)
-        (cells-drop pixels 0) (cells-push pixels w) (cells-push pixels h)
-        (cells-append pixels last 0 n))
       (comment "Pixel units: the caller places the island under a scale of 96/dpi,")
       (comment "so its corners land on whole device pixels rather than rounded LU.")
       (cells-drop geometry 0)

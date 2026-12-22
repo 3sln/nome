@@ -686,8 +686,13 @@ internal static class Deflate {
         // the search rejects anyway.
         Port.CellsDrop(head, 0);
         Port.CellsFill(head, 32768, -1);
-        Port.CellsDrop(prev, 0);
-        Port.CellsFill(prev, DzWindow(), -1);
+        // D1793: no old link is reachable from the cleared heads.
+        // dz-insert writes prev before publishing a position. Its ring
+        // slot cannot wrap again while that position is in range.
+        if (Port.CellsLen(prev) != DzWindow()) {
+            Port.CellsDrop(prev, 0);
+            Port.CellsFill(prev, DzWindow(), -1);
+        }
         Port.CellsDrop(best, 0);
         Port.CellsPush(best, 0);
         Port.CellsPush(best, 0);

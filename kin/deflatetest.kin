@@ -5,7 +5,7 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq new-cells]]
             [nome.port :refer [cells-push cells-drop cells-len cells-at]]
-            [nome.deflate :refer [dz-pow2 dz-pow2-check dz-codes-check
+            [nome.deflate :refer [dz-zlib dz-pow2 dz-pow2-check dz-codes-check
                                   dz-bits-check dz-adler-check
                                   dz-length-code dz-dist-code
                                   dz-reversed-check dz-roll-check
@@ -207,3 +207,29 @@
              (new-cells) (new-cells) (new-cells) (new-cells) (dz-held-unwind))
     (assert-eq (cells-at held 12) (cells-at held 2)
                "unwound: nothing raw before the cut")))
+
+;; D1793. The two encoders see the same sequence. Only one keeps its
+;; arenas, including the output, from one invocation to the next.
+(defn ^I32 reuse-mismatch [^Cells src ^Cells got]
+  (let [^Cells fresh (new-cells) ^:mut ^I32 j 0]
+    (dz-zlib src fresh (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))
+    (if (!= (cells-len fresh) (cells-len got)) (return 1))
+    (while (< j (cells-len fresh))
+      (do (if (!= (cells-at fresh j) (cells-at got j)) (return 1))
+          (set j (+ j 1))))
+    (return 0)))
+
+(deftest test-reused-deflater-is-fresh-for-every-stream
+  (let [^Cells src (new-cells) ^Cells out (new-cells) ^Cells tmp (new-cells)
+        ^Cells st (new-cells) ^Cells head (new-cells) ^Cells prev (new-cells)
+        ^Cells best (new-cells) ^Cells toks (new-cells)
+        ^:mut ^I32 seed 173 ^:mut ^I32 i 0]
+    (while (< i 64)
+      (let [^:mut ^I32 n seed]
+        (if (== (rem i 7) 0) (set n (+ 65536 seed)))
+        (if (== (rem i 7) 1) (set n (rem i 3)))
+        (set seed (rem (+ (* seed 75) 74) 65537))
+        (dz-held-fill src (+ 4 (rem seed 4)) n seed)
+        (dz-zlib src out tmp st head prev best toks)
+        (assert-eq (reuse-mismatch src out) 0 "reused stream equals fresh bytes")
+        (set i (+ i 1))))))

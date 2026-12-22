@@ -5,7 +5,7 @@ namespace Nome;
 
 
 internal static class Imagecodec {
-    internal static int IcGifRow(byte[] b, Port.Cells data, Port.Cells row) {
+    internal static int IcGifRow(byte[] b, Port.Cells data, Port.Cells row, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         Port.Cells index = Port.NewCells();
         Port.Cells alpha = Port.NewCells();
         Port.Cells @out = Port.NewCells();
@@ -13,37 +13,29 @@ internal static class Imagecodec {
         Port.Cells dict = Port.NewCells();
         Port.Cells stack = Port.NewCells();
         Port.Cells palette = Port.NewCells();
-        Port.Cells z = Port.NewCells();
-        Port.Cells az = Port.NewCells();
-        Port.Cells tmp = Port.NewCells();
-        Port.Cells state = Port.NewCells();
-        Port.Cells head = Port.NewCells();
-        Port.Cells prev = Port.NewCells();
-        Port.Cells best = Port.NewCells();
-        Port.Cells tokens = Port.NewCells();
         int status = Gif.GfFirstFrame(b, index, alpha, @out, raw, dict, stack);
         if ((status != Gif.GfOk()) && (status != -1)) {
             return 0;
         }
         Gif.GfPalette(b, index, palette);
-        Deflate.DzZlib(index, z, tmp, state, head, prev, best, tokens);
+        Deflate.DzZlib(index, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         Port.CellsSet(row, 0, Port.CellsLen(data));
-        Port.CellsSet(row, 1, Port.CellsLen(z));
+        Port.CellsSet(row, 1, Port.CellsLen(zout));
         Port.CellsSet(row, 2, Gif.GfCanvasWidth(b));
         Port.CellsSet(row, 3, Gif.GfCanvasHeight(b));
         Port.CellsSet(row, 4, 1);
         Port.CellsSet(row, 6, Pdfdl.PdKindDecoded());
         Port.CellsSet(row, 7, 8);
-        Svgasset.SaCopy(z, 0, Port.CellsLen(z), data);
+        Svgasset.SaCopy(zout, 0, Port.CellsLen(zout), data);
         Port.CellsSet(row, 8, Port.CellsLen(data));
         Port.CellsSet(row, 9, Port.CellsLen(palette));
         Svgasset.SaCopy(palette, 0, Port.CellsLen(palette), data);
         if (status == Gif.GfOk()) {
-            Deflate.DzZlib(alpha, az, tmp, state, head, prev, best, tokens);
+            Deflate.DzZlib(alpha, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             Port.CellsSet(row, 10, Port.CellsLen(data));
-            Port.CellsSet(row, 11, Port.CellsLen(az));
+            Port.CellsSet(row, 11, Port.CellsLen(zout));
             Port.CellsSet(row, 12, 8);
-            Svgasset.SaCopy(az, 0, Port.CellsLen(az), data);
+            Svgasset.SaCopy(zout, 0, Port.CellsLen(zout), data);
         }
         return 1;
     }
@@ -66,7 +58,7 @@ internal static class Imagecodec {
         }
         return 1;
     }
-    internal static int IcImageRowStored(byte[] kind, byte[] b, byte[] vector, Port.Cells data, Port.Cells row) {
+    internal static int IcImageRowStored(byte[] kind, byte[] b, byte[] vector, Port.Cells data, Port.Cells row, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         Port.CellsDrop(row, 0);
         int i = 0;
         while (i < Pdfdl.PdImageStride()) {
@@ -89,14 +81,6 @@ internal static class Imagecodec {
             Port.Cells imageinfo = Port.NewCells();
             Port.Cells rgb = Port.NewCells();
             Port.Cells alpha = Port.NewCells();
-            Port.Cells rgbz = Port.NewCells();
-            Port.Cells alphaz = Port.NewCells();
-            Port.Cells tmp = Port.NewCells();
-            Port.Cells state = Port.NewCells();
-            Port.Cells head = Port.NewCells();
-            Port.Cells prev = Port.NewCells();
-            Port.Cells best = Port.NewCells();
-            Port.Cells tokens = Port.NewCells();
             int i1 = 0;
             int hasalpha = 0;
             if (Webp.WpDecode(b, rgba, imageinfo) != 0) {
@@ -112,27 +96,27 @@ internal static class Imagecodec {
                 }
                 i1 += 4;
             }
-            Deflate.DzZlib(rgb, rgbz, tmp, state, head, prev, best, tokens);
+            Deflate.DzZlib(rgb, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             Port.CellsSet(row, 0, Port.CellsLen(data));
-            Port.CellsSet(row, 1, Port.CellsLen(rgbz));
+            Port.CellsSet(row, 1, Port.CellsLen(zout));
             Port.CellsSet(row, 2, Port.CellsAt(imageinfo, 0));
             Port.CellsSet(row, 3, Port.CellsAt(imageinfo, 1));
             Port.CellsSet(row, 4, 3);
             Port.CellsSet(row, 6, Pdfdl.PdKindDecoded());
             Port.CellsSet(row, 7, 8);
-            Svgasset.SaCopy(rgbz, 0, Port.CellsLen(rgbz), data);
+            Svgasset.SaCopy(zout, 0, Port.CellsLen(zout), data);
             if (hasalpha == 1) {
-                Deflate.DzZlib(alpha, alphaz, tmp, state, head, prev, best, tokens);
+                Deflate.DzZlib(alpha, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
                 Port.CellsSet(row, 10, Port.CellsLen(data));
-                Port.CellsSet(row, 11, Port.CellsLen(alphaz));
+                Port.CellsSet(row, 11, Port.CellsLen(zout));
                 Port.CellsSet(row, 12, 8);
-                Svgasset.SaCopy(alphaz, 0, Port.CellsLen(alphaz), data);
+                Svgasset.SaCopy(zout, 0, Port.CellsLen(zout), data);
             }
             return 1;
         }
         int k = Kwtable.KwIndex(kind, 0, Port.BlobLen(kind), Kwtable.KwtImageKind());
         if (k == 2) {
-            return IcGifRow(b, data, row);
+            return IcGifRow(b, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         }
         if (k == 3) {
             return IcJp2Row(b, data, row);
@@ -155,20 +139,19 @@ internal static class Imagecodec {
             }
         }
         if (k == 1) {
-            Port.Cells z = Port.NewCells();
             Port.Cells mask = Port.NewCells();
-            int decoded = Pdfdl.PdPngDecode(b, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), z, mask);
+            int decoded = Pdfdl.PdPngDecode(b, Port.NewCells(), ztmp, zst, zhead, zprev, zbest, ztoks, Port.NewCells(), Port.NewCells(), zout, mask);
             if (decoded < 0) {
                 return 0;
             }
             Port.CellsSet(row, 0, Port.CellsLen(data));
-            Port.CellsSet(row, 1, Port.CellsLen(z));
+            Port.CellsSet(row, 1, Port.CellsLen(zout));
             Port.CellsSet(row, 2, Pngread.PrWidth(b));
             Port.CellsSet(row, 3, Pngread.PrHeight(b));
             Port.CellsSet(row, 4, Pngread.PrColourChannels(b));
             Port.CellsSet(row, 6, decoded);
             Port.CellsSet(row, 7, Pngread.PrDepth(b));
-            Svgasset.SaCopy(z, 0, Port.CellsLen(z), data);
+            Svgasset.SaCopy(zout, 0, Port.CellsLen(zout), data);
             if (Port.CellsLen(mask) > 0) {
                 Port.CellsSet(row, 10, Port.CellsLen(data));
                 Port.CellsSet(row, 11, Port.CellsLen(mask));
@@ -189,7 +172,7 @@ internal static class Imagecodec {
         }
         return 0;
     }
-    internal static int IcOrientSamples(Port.Cells src, Port.Cells sdata, int o, Port.Cells data, Port.Cells row) {
+    internal static int IcOrientSamples(Port.Cells src, Port.Cells sdata, int o, Port.Cells data, Port.Cells row, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         // Re-encode the decoded row `src` (its streams in `sdata`) turned
         // by orientation `o` into `row`, its streams appended to `data`.
         // Answers 0, or -1 when the samples could not be decoded.
@@ -202,14 +185,6 @@ internal static class Imagecodec {
         int h = sh;
         Port.Cells rgb = Port.NewCells();
         Port.Cells opacity = Port.NewCells();
-        Port.Cells rgbz = Port.NewCells();
-        Port.Cells alphaz = Port.NewCells();
-        Port.Cells tmp = Port.NewCells();
-        Port.Cells state = Port.NewCells();
-        Port.Cells head = Port.NewCells();
-        Port.Cells prev = Port.NewCells();
-        Port.Cells best = Port.NewCells();
-        Port.Cells tokens = Port.NewCells();
         int hasalpha = 0;
         int y = 0;
         if (Filterraster.FrDecode(0, sdata, src, raw, alpha, info) < 0) {
@@ -235,7 +210,7 @@ internal static class Imagecodec {
             }
             y += 1;
         }
-        Deflate.DzZlib(rgb, rgbz, tmp, state, head, prev, best, tokens);
+        Deflate.DzZlib(rgb, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         Port.CellsDrop(row, 0);
         int i = 0;
         while (i < Pdfdl.PdImageStride()) {
@@ -243,56 +218,56 @@ internal static class Imagecodec {
             i += 1;
         }
         Port.CellsSet(row, 0, Port.CellsLen(data));
-        Port.CellsSet(row, 1, Port.CellsLen(rgbz));
+        Port.CellsSet(row, 1, Port.CellsLen(zout));
         Port.CellsSet(row, 2, w);
         Port.CellsSet(row, 3, h);
         Port.CellsSet(row, 4, 3);
         Port.CellsSet(row, 6, Pdfdl.PdKindDecoded());
         Port.CellsSet(row, 7, 8);
-        Svgasset.SaCopy(rgbz, 0, Port.CellsLen(rgbz), data);
+        Svgasset.SaCopy(zout, 0, Port.CellsLen(zout), data);
         if (hasalpha == 1) {
-            Deflate.DzZlib(opacity, alphaz, tmp, state, head, prev, best, tokens);
+            Deflate.DzZlib(opacity, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             Port.CellsSet(row, 10, Port.CellsLen(data));
-            Port.CellsSet(row, 11, Port.CellsLen(alphaz));
+            Port.CellsSet(row, 11, Port.CellsLen(zout));
             Port.CellsSet(row, 12, 8);
-            Svgasset.SaCopy(alphaz, 0, Port.CellsLen(alphaz), data);
+            Svgasset.SaCopy(zout, 0, Port.CellsLen(zout), data);
         }
         return 0;
     }
-    public static int IcImageRowPlain(byte[] kind, byte[] b, byte[] vector, int plain, Port.Cells data, Port.Cells row) {
+    public static int IcImageRowPlain(byte[] kind, byte[] b, byte[] vector, int plain, Port.Cells data, Port.Cells row, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         // `ic-image-row` for an element whose `image-orientation` is `none`
         // when `plain` is 1 (B23): the picture as encoded.
         if (Port.BlobLen(vector) > 0) {
-            return IcImageRowStored(kind, b, vector, data, row);
+            return IcImageRowStored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         }
         int o = Exif.ExOrientation(b);
         if (o == 1) {
-            return IcImageRowStored(kind, b, vector, data, row);
+            return IcImageRowStored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         }
         if (Kwtable.KwIndex(kind, 0, Port.BlobLen(kind), Kwtable.KwtImageKind()) == 0) {
-            int got = IcImageRowStored(kind, b, vector, data, row);
+            int got = IcImageRowStored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             if (plain == 1) {
                 Port.CellsSet(row, 12, 0);
             }
             return got;
         }
         if (plain == 1) {
-            return IcImageRowStored(kind, b, vector, data, row);
+            return IcImageRowStored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         }
         Port.Cells sdata = Port.NewCells();
         Port.Cells src = Port.NewCells();
-        int stored = IcImageRowStored(kind, b, vector, sdata, src);
+        int stored = IcImageRowStored(kind, b, vector, sdata, src, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         if ((Port.CellsAt(src, 1) <= 0) || ((Port.CellsAt(src, 6) != Pdfdl.PdKindDecoded()) && (Port.CellsAt(src, 6) != 1))) {
-            return IcImageRowStored(kind, b, vector, data, row);
+            return IcImageRowStored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         }
-        if (IcOrientSamples(src, sdata, o, data, row) < 0) {
-            return IcImageRowStored(kind, b, vector, data, row);
+        if (IcOrientSamples(src, sdata, o, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks) < 0) {
+            return IcImageRowStored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         }
         return stored;
     }
     public static int IcImageRow(byte[] kind, byte[] b, byte[] vector, Port.Cells data, Port.Cells row) {
         // The PDF image row of a picture, its streams appended to `data`,
         // turned by its EXIF orientation (`from-image`, the initial value).
-        return IcImageRowPlain(kind, b, vector, 0, data, row);
+        return IcImageRowPlain(kind, b, vector, 0, data, row, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
 }

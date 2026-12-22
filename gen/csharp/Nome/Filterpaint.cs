@@ -52,7 +52,7 @@ internal static class Filterpaint {
         Port.CellsPush(matrix, 0);
         return 0;
     }
-    internal static int FcPictureOuter(int id, Port.Cells program, int depth, int bgbase, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells limitBudget, Port.Cells ctm, Port.Cells outer, int dpi) {
+    internal static int FcPictureOuter(int id, Port.Cells program, int depth, int bgbase, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells limitBudget, Port.Cells ctm, Port.Cells outer, int dpi, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         if ((id < 0) || (((id * 13) + 12) >= Port.CellsLen(rows))) {
             return id;
         }
@@ -71,9 +71,9 @@ internal static class Filterpaint {
             int changed = 0;
             FcCopy(data, Port.CellsAt(rows, @base), Port.CellsAt(rows, @base) + Port.CellsAt(rows, @base + 1), child);
             if (Port.CellsLen(program) == 0) {
-                changed = FcTapeOuter(child, faces, w, h, depth, bgbase, ctm, outer, data, rows, output, limitBudget, dpi);
+                changed = FcTapeOuter(child, faces, w, h, depth, bgbase, ctm, outer, data, rows, output, limitBudget, dpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             } else {
-                changed = FcMapBudget(child, program, depth, bgbase, faces, data, rows, output, limitBudget, dpi);
+                changed = FcMapBudget(child, program, depth, bgbase, faces, data, rows, output, limitBudget, dpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             }
             if (changed < 0) {
                 return -1;
@@ -94,8 +94,8 @@ internal static class Filterpaint {
         }
         return id;
     }
-    internal static int FcPictureBudget(int id, Port.Cells program, int depth, int bgbase, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells limitBudget, Port.Cells ctm, int dpi) {
-        return FcPictureOuter(id, program, depth, bgbase, faces, data, rows, limitBudget, ctm, Port.NewCells(), dpi);
+    internal static int FcPictureBudget(int id, Port.Cells program, int depth, int bgbase, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells limitBudget, Port.Cells ctm, int dpi, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
+        return FcPictureOuter(id, program, depth, bgbase, faces, data, rows, limitBudget, ctm, Port.NewCells(), dpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
     }
     internal static int FcScopeReads(Port.Cells source, int p) {
         // 1 when the filter scope at `p` has a url() graph reading the backdrop.
@@ -183,9 +183,9 @@ internal static class Filterpaint {
         return 1;
     }
     internal static int FcPicture(int id, Port.Cells program, int depth, int bgbase, byte[][] faces, Port.Cells data, Port.Cells rows) {
-        return FcPictureBudget(id, program, depth, bgbase, faces, data, rows, Port.NewCells(), Port.NewCells(), 96);
+        return FcPictureBudget(id, program, depth, bgbase, faces, data, rows, Port.NewCells(), Port.NewCells(), 96, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
-    internal static int FcMapBudget(Port.Cells source, Port.Cells program, int depth, int bgbase, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells limitBudget, int dpi) {
+    internal static int FcMapBudget(Port.Cells source, Port.Cells program, int depth, int bgbase, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells limitBudget, int dpi, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         if (depth > 64) {
             return -1;
         }
@@ -217,7 +217,7 @@ internal static class Filterpaint {
                     if ((id >= 0) && ((op == 6) || (op == 32))) {
                         id += bgbase;
                     }
-                    int variant = FcPictureBudget(id, program, depth + 1, bgbase, faces, data, rows, limitBudget, Port.NewCells(), dpi);
+                    int variant = FcPictureBudget(id, program, depth + 1, bgbase, faces, data, rows, limitBudget, Port.NewCells(), dpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
                     if (variant < 0) {
                         if (id >= 0) {
                             return -1;
@@ -230,7 +230,7 @@ internal static class Filterpaint {
                 }
                 if (op == 31) {
                     int field = 2 + 12 + Displaylist.DlArg(source, p, 1);
-                    int variant = FcPictureBudget(Port.CellsAt(source, p + field), program, depth + 1, bgbase, faces, data, rows, limitBudget, Port.NewCells(), dpi);
+                    int variant = FcPictureBudget(Port.CellsAt(source, p + field), program, depth + 1, bgbase, faces, data, rows, limitBudget, Port.NewCells(), dpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
                     if (variant < 0) {
                         return -1;
                     }
@@ -242,7 +242,7 @@ internal static class Filterpaint {
         return 1;
     }
     internal static int FcMap(Port.Cells source, Port.Cells program, int depth, int bgbase, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells @out) {
-        return FcMapBudget(source, program, depth, bgbase, faces, data, rows, @out, Port.NewCells(), 96);
+        return FcMapBudget(source, program, depth, bgbase, faces, data, rows, @out, Port.NewCells(), 96, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
     internal static int FcPlaced(Port.Cells source, int p, int id, Port.Cells rows, Port.Cells ctm, Port.Cells @out) {
         // B19: the CTM a picture placed by `dl-image` is drawn under, so a url()
@@ -267,7 +267,7 @@ internal static class Filterpaint {
         }
         return 0;
     }
-    internal static int FcReferencesBudget(Port.Cells source, int p, int at, int depth, int bgbase, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells limitBudget, Port.Cells ctm, Port.Cells outer, int dpi) {
+    internal static int FcReferencesBudget(Port.Cells source, int p, int at, int depth, int bgbase, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells limitBudget, Port.Cells ctm, Port.Cells outer, int dpi, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         int op = Displaylist.DlOp(source, p);
         if ((op == 3) || ((op == 6) || ((op == 21) || (op == 32)))) {
             int id = Displaylist.DlArg(source, p, 0);
@@ -283,7 +283,7 @@ internal static class Filterpaint {
             if (((op == 3) || (op == 21)) && (FcOwnBackdrop(data, rows, id, 0) == 1)) {
                 FcOwnOuter(source, p, id, rows, outer, @out, at, own);
             }
-            variant = FcPictureOuter(id, Port.NewCells(), depth + 1, bgbase, faces, data, rows, limitBudget, placed, own, dpi);
+            variant = FcPictureOuter(id, Port.NewCells(), depth + 1, bgbase, faces, data, rows, limitBudget, placed, own, dpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             if ((variant < 0) && (id >= 0)) {
                 return -1;
             }
@@ -304,7 +304,7 @@ internal static class Filterpaint {
                 mode = Displaylist.DlArg(source, p, 1);
             }
             int id = Displaylist.DlArg(source, p, field);
-            int variant = FcPictureBudget(id, Port.NewCells(), depth + 1, bgbase, faces, data, rows, limitBudget, Port.NewCells(), dpi);
+            int variant = FcPictureBudget(id, Port.NewCells(), depth + 1, bgbase, faces, data, rows, limitBudget, Port.NewCells(), dpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             if ((variant < 0) && (id >= 0)) {
                 return -1;
             }
@@ -315,7 +315,7 @@ internal static class Filterpaint {
         }
         if (op == 31) {
             int field = 2 + 12 + Displaylist.DlArg(source, p, 1);
-            int variant = FcPictureBudget(Port.CellsAt(source, p + field), Port.NewCells(), depth + 1, bgbase, faces, data, rows, limitBudget, Port.NewCells(), dpi);
+            int variant = FcPictureBudget(Port.CellsAt(source, p + field), Port.NewCells(), depth + 1, bgbase, faces, data, rows, limitBudget, Port.NewCells(), dpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             if (variant < 0) {
                 return -1;
             }
@@ -324,14 +324,16 @@ internal static class Filterpaint {
         return 0;
     }
     internal static int FcReferences(Port.Cells source, int p, int at, int depth, int bgbase, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells @out) {
-        return FcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, @out, Port.NewCells(), Port.NewCells(), Port.NewCells(), 96);
+        return FcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, @out, Port.NewCells(), Port.NewCells(), Port.NewCells(), 96, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
-    internal static int FcRgbaImage(Port.Cells pixels, Port.Cells data, Port.Cells rows) {
+    internal static int FcRgbaImage(Port.Cells pixels, Port.Cells data, Port.Cells rows, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         Port.Cells rgb = Port.NewCells();
         Port.Cells alpha = Port.NewCells();
         int w = Surface.SuWidth(pixels);
         int h = Surface.SuHeight(pixels);
         int y = 0;
+        Port.CellsReserveTo(rgb, (w * h) * 3);
+        Port.CellsReserveTo(alpha, w * h);
         while (y < h) {
             int x = 0;
             while (x < w) {
@@ -345,9 +347,9 @@ internal static class Filterpaint {
             y += 1;
         }
         int start = Port.CellsLen(data);
-        int size = Shadowraster.SrZlib(rgb, data);
+        int size = Shadowraster.SrZlibScratch(rgb, data, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         int aStart = Port.CellsLen(data);
-        int aSize = Shadowraster.SrZlib(alpha, data);
+        int aSize = Shadowraster.SrZlibScratch(alpha, data, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         int id = Port.CellsLen(rows) / 13;
         Port.CellsPush(rows, start);
         Port.CellsPush(rows, size);
@@ -493,8 +495,8 @@ internal static class Filterpaint {
     internal static int FcPixels(Port.Cells source, byte[][] faces, int cw, int ch, int bgbase, int radius, int alphaOnly, Port.Cells data, Port.Cells rows, Port.Cells geometry, Port.Cells pixels) {
         return FcPixelsBudget(source, faces, cw, ch, bgbase, radius, alphaOnly, data, rows, geometry, pixels, Port.NewCells());
     }
-    internal static int FcEmitSurface(Port.Cells pixels, Port.Cells geometry, Port.Cells source, int owner, Port.Cells data, Port.Cells rows, Port.Cells @out) {
-        int id = FcRgbaImage(pixels, data, rows);
+    internal static int FcEmitSurface(Port.Cells pixels, Port.Cells geometry, Port.Cells source, int owner, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
+        int id = FcRgbaImage(pixels, data, rows, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         Displaylist.DlPutOwner(@out, -1);
         Displaylist.DlPutImage(@out, id, Port.CellsAt(geometry, 0), Port.CellsAt(geometry, 1), Port.CellsAt(geometry, 2), Port.CellsAt(geometry, 3));
         Displaylist.DlPutOwner(@out, owner);
@@ -513,7 +515,7 @@ internal static class Filterpaint {
         }
         return dpi;
     }
-    internal static int FcCompositeBudget(Port.Cells source, Port.Cells program, byte[][] faces, int w, int h, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells limitBudget) {
+    internal static int FcCompositeBudget(Port.Cells source, Port.Cells program, byte[][] faces, int w, int h, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells limitBudget, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         Port.Cells geometry = Port.NewCells();
         Port.Cells pixels = Port.NewCells();
         if (FcPixelsBudget(source, faces, w, h, bgbase, 0, 0, data, rows, geometry, pixels, limitBudget) < 0) {
@@ -521,12 +523,12 @@ internal static class Filterpaint {
         }
         int pitch = Port.CellsAt(geometry, 4);
         Filtergraph.FqCssColour(program, FcPitchDpi(pitch), Port.CellsAt(geometry, 0) / pitch, Port.CellsAt(geometry, 1) / pitch, pixels);
-        return FcEmitSurface(pixels, geometry, source, owner, data, rows, @out);
+        return FcEmitSurface(pixels, geometry, source, owner, data, rows, @out, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
     }
     internal static int FcComposite(Port.Cells source, Port.Cells program, byte[][] faces, int w, int h, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells @out) {
-        return FcCompositeBudget(source, program, faces, w, h, bgbase, owner, data, rows, @out, Port.NewCells());
+        return FcCompositeBudget(source, program, faces, w, h, bgbase, owner, data, rows, @out, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
-    internal static int FcShadowBudget(Port.Cells source, int radius, int dx, int dy, int color, byte[][] faces, int w, int h, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells limitBudget) {
+    internal static int FcShadowBudget(Port.Cells source, int radius, int dx, int dy, int color, byte[][] faces, int w, int h, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells limitBudget, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         if (Shadowvalue.SvAlpha(color) == 0) {
             FcCopy(source, 0, Port.CellsLen(source), @out);
             return 1;
@@ -543,7 +545,7 @@ internal static class Filterpaint {
             Rasterroute.RrBlurSurface(pixels, sigma, FcPitchDpi(pitch), Port.CellsAt(geometry, 0) / pitch, Port.CellsAt(geometry, 1) / pitch, blurred);
             int bw = Surface.SuWidth(blurred);
             int bh = Surface.SuHeight(blurred);
-            int id = Shadowraster.SrImage(blurred, color, bw, bh, data, rows);
+            int id = Shadowraster.SrImage(blurred, color, bw, bh, data, rows, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             Displaylist.DlPutOwner(@out, -1);
             Displaylist.DlPutImage(@out, id, Lu.LuAdd(Port.CellsAt(geometry, 0), dx), Lu.LuAdd(Port.CellsAt(geometry, 1), dy), Port.CellsAt(geometry, 2), Port.CellsAt(geometry, 3));
         } else {
@@ -605,7 +607,7 @@ internal static class Filterpaint {
         return 1;
     }
     internal static int FcShadow(Port.Cells source, int radius, int dx, int dy, int color, byte[][] faces, int w, int h, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells @out) {
-        return FcShadowBudget(source, radius, dx, dy, color, faces, w, h, bgbase, owner, data, rows, @out, Port.NewCells());
+        return FcShadowBudget(source, radius, dx, dy, color, faces, w, h, bgbase, owner, data, rows, @out, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
     internal static int FcFind(Port.Cells source, int from, int end, int begin, int finish) {
         int p = from;
@@ -674,7 +676,7 @@ internal static class Filterpaint {
         }
         return 1;
     }
-    internal static int FcRgbStepBudget(Port.Cells source, Port.Cells program, byte[][] faces, int w, int h, int depth, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells limitBudget, int dpi) {
+    internal static int FcRgbStepBudget(Port.Cells source, Port.Cells program, byte[][] faces, int w, int h, int depth, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells limitBudget, int dpi, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         if (Filterresource.FiNoop(program) == 1) {
             FcCopy(source, 0, Port.CellsLen(source), @out);
             return 1;
@@ -684,12 +686,12 @@ internal static class Filterpaint {
             return -1;
         }
         if (raster == 1) {
-            return FcCompositeBudget(source, program, faces, w, h, bgbase, owner, data, rows, @out, limitBudget);
+            return FcCompositeBudget(source, program, faces, w, h, bgbase, owner, data, rows, @out, limitBudget, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         }
-        return FcMapBudget(source, program, depth, bgbase, faces, data, rows, @out, limitBudget, dpi);
+        return FcMapBudget(source, program, depth, bgbase, faces, data, rows, @out, limitBudget, dpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
     }
     internal static int FcRgbStep(Port.Cells source, Port.Cells program, byte[][] faces, int w, int h, int depth, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells @out) {
-        return FcRgbStepBudget(source, program, faces, w, h, depth, bgbase, owner, data, rows, @out, Port.NewCells(), 96);
+        return FcRgbStepBudget(source, program, faces, w, h, depth, bgbase, owner, data, rows, @out, Port.NewCells(), 96, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
     internal static int FcPxFloor(int lu, int dpi) {
         // A layout-unit coordinate to the island pixel at or below it.
@@ -731,7 +733,7 @@ internal static class Filterpaint {
         Displaylist.DlPutUntransform(@out);
         return 0;
     }
-    internal static int FcBlurBudget(Port.Cells source, int sigma, byte[][] faces, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells limitBudget, int target) {
+    internal static int FcBlurBudget(Port.Cells source, int sigma, byte[][] faces, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells limitBudget, int target, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         if (sigma == 0) {
             FcCopy(source, 0, Port.CellsLen(source), @out);
             return 1;
@@ -773,7 +775,7 @@ internal static class Filterpaint {
         Limits.LkChargePixels(limitBudget, pw, ph);
         Limits.LkChargePixels(limitBudget, pw, ph);
         Rasterroute.RrBlurSurface(pixels, FcPxScale(sigma, dpi), dpi, x, y, blurred);
-        int id = FcRgbaImage(blurred, data, rows);
+        int id = FcRgbaImage(blurred, data, rows, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         Displaylist.DlPutOwner(@out, -1);
         FcIslandImage(id, x, y, pw, ph, dpi, @out);
         Displaylist.DlPutOwner(@out, owner);
@@ -785,7 +787,7 @@ internal static class Filterpaint {
         Displaylist.DlPutOwner(@out, FcOwner(source, owner));
         return 1;
     }
-    internal static int FcStepBudget(Port.Cells source, Port.Cells program, int at, byte[][] faces, int w, int h, int depth, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells limitBudget, int dpi) {
+    internal static int FcStepBudget(Port.Cells source, Port.Cells program, int at, byte[][] faces, int w, int h, int depth, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells limitBudget, int dpi, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         int kind = Port.CellsAt(program, at);
         int amount = Port.CellsAt(program, at + 1);
         if (kind == 7) {
@@ -795,20 +797,20 @@ internal static class Filterpaint {
             return 1;
         }
         if (kind == 8) {
-            return FcShadowBudget(source, amount, Port.CellsAt(program, at + 2), Port.CellsAt(program, at + 3), Port.CellsAt(program, at + 4), faces, w, h, bgbase, owner, data, rows, @out, limitBudget);
+            return FcShadowBudget(source, amount, Port.CellsAt(program, at + 2), Port.CellsAt(program, at + 3), Port.CellsAt(program, at + 4), faces, w, h, bgbase, owner, data, rows, @out, limitBudget, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         }
         if (kind == 9) {
-            return FcBlurBudget(source, amount, faces, bgbase, owner, data, rows, @out, limitBudget, dpi);
+            return FcBlurBudget(source, amount, faces, bgbase, owner, data, rows, @out, limitBudget, dpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         }
         if ((kind < 0) || (kind > 6)) {
             return -1;
         }
         Port.Cells single = Port.NewCells();
         FcCopy(program, at, at + 5, single);
-        return FcRgbStepBudget(source, single, faces, w, h, depth, bgbase, owner, data, rows, @out, limitBudget, dpi);
+        return FcRgbStepBudget(source, single, faces, w, h, depth, bgbase, owner, data, rows, @out, limitBudget, dpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
     }
     internal static int FcStep(Port.Cells source, Port.Cells program, int at, byte[][] faces, int w, int h, int depth, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells @out) {
-        return FcStepBudget(source, program, at, faces, w, h, depth, bgbase, owner, data, rows, @out, Port.NewCells(), 96);
+        return FcStepBudget(source, program, at, faces, w, h, depth, bgbase, owner, data, rows, @out, Port.NewCells(), 96, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
     internal static int FcCanvas(Port.Cells ctm, int w, int h, Port.Cells @out) {
         // B19: the page or picture box (w h layout units) in the user space
@@ -843,7 +845,7 @@ internal static class Filterpaint {
         }
         return 1;
     }
-    internal static int FcGraphBudget(Port.Cells source, Port.Cells tail, int at, int size, byte[][] faces, int bgbase, int owner, Port.Cells ctm, int w, int h, int export, Port.Cells prefix, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells limitBudget, int dpi) {
+    internal static int FcGraphBudget(Port.Cells source, Port.Cells tail, int at, int size, byte[][] faces, int bgbase, int owner, Port.Cells ctm, int w, int h, int export, Port.Cells prefix, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells limitBudget, int dpi, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         // B19: one url() filter. A graph of size 0 is a filter that disables
         // rendering (Filter Effects 1 §8, §9.3); a source the raster island
         // refuses keeps its unfiltered paint.
@@ -875,7 +877,7 @@ internal static class Filterpaint {
             FcCopy(tail, at, at + size, @out);
             FcCopy(source, 0, Port.CellsLen(source), @out);
         }
-        int id = FcRgbaImage(pixels, data, rows);
+        int id = FcRgbaImage(pixels, data, rows, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         Port.Cells scale = Port.NewCells();
         int linear = (int) ((((long) 96) * ((long) 65536)) / ((long) Port.CellsAt(geometry, 4)));
         Port.CellsPush(scale, linear);
@@ -904,22 +906,22 @@ internal static class Filterpaint {
         }
         return 1;
     }
-    internal static int FcBackdropStep(Port.Cells pixels, Port.Cells program, int at, int end, byte[][] faces, int bgbase, int x, int y, int w, int h, int dpi, Port.Cells data, Port.Cells rows, Port.Cells next, Port.Cells budget) {
+    internal static int FcBackdropStep(Port.Cells pixels, Port.Cells program, int at, int end, byte[][] faces, int bgbase, int x, int y, int w, int h, int dpi, Port.Cells data, Port.Cells rows, Port.Cells next, Port.Cells budget, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         int kind = Port.CellsAt(program, at);
         if (kind == 9) {
             return Backdropblur.BbBlurAt(pixels, Port.CellsAt(program, at + 1), dpi, x, y, next, budget);
         }
         Port.Cells input = Port.NewCells();
         Port.Cells output = Port.NewCells();
-        int id = FcRgbaImage(pixels, data, rows);
+        int id = FcRgbaImage(pixels, data, rows, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         Displaylist.DlPutImage(input, id, x * 64, y * 64, w * 64, h * 64);
         if ((kind >= 0) && (kind <= 6)) {
             Port.Cells run = Port.NewCells();
             FcCopy(program, at, end, run);
-            if (FcRgbStepBudget(input, run, faces, w * 64, h * 64, 0, bgbase, -1, data, rows, output, budget, 96) < 0) {
+            if (FcRgbStepBudget(input, run, faces, w * 64, h * 64, 0, bgbase, -1, data, rows, output, budget, 96, zout, ztmp, zst, zhead, zprev, zbest, ztoks) < 0) {
                 return -1;
             }
-        } else if (FcStepBudget(input, program, at, faces, w * 64, h * 64, 0, bgbase, -1, data, rows, output, budget, 96) < 0) {
+        } else if (FcStepBudget(input, program, at, faces, w * 64, h * 64, 0, bgbase, -1, data, rows, output, budget, 96, zout, ztmp, zst, zhead, zprev, zbest, ztoks) < 0) {
             return -1;
         }
         return Rasterdl.RdlRender(output, faces, data, rows, bgbase, 96, w, h, x, y, next, budget);
@@ -945,7 +947,7 @@ internal static class Filterpaint {
         }
         return 0;
     }
-    internal static int FcBackdropBudget(Port.Cells source, int at, int next, byte[][] faces, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells budget, int target) {
+    internal static int FcBackdropBudget(Port.Cells source, int at, int next, byte[][] faces, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells budget, int target, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         int x = Displaylist.DlArg(source, at, 0);
         int y = Displaylist.DlArg(source, at, 1);
         int w = Displaylist.DlArg(source, at, 2);
@@ -1025,17 +1027,17 @@ internal static class Filterpaint {
                 Port.CellsPush(ctm, linear);
                 Port.CellsPush(ctm, 0);
                 Port.CellsPush(ctm, 0);
-                FcIslandImage(FcRgbaImage(pixels, data, rows), left, top, pw, ph, dpi, input);
+                FcIslandImage(FcRgbaImage(pixels, data, rows, zout, ztmp, zst, zhead, zprev, zbest, ztoks), left, top, pw, ph, dpi, input);
                 if (size == 0) {
                     FcCopy(input, 0, Port.CellsLen(input), output);
-                } else if (FcGraphBudget(input, tail, graph, size, faces, bgbase, -1, ctm, 0, 0, 0, Port.NewCells(), data, rows, output, budget, 96) < 0) {
+                } else if (FcGraphBudget(input, tail, graph, size, faces, bgbase, -1, ctm, 0, 0, 0, Port.NewCells(), data, rows, output, budget, 96, zout, ztmp, zst, zhead, zprev, zbest, ztoks) < 0) {
                     return -1;
                 }
                 if (Rasterdl.RdlRender(output, faces, data, rows, bgbase, dpi, pw, ph, left, top, filtered, budget) < 0) {
                     return -1;
                 }
                 graph += size;
-            } else if (FcBackdropStep(pixels, program, i * 5, end * 5, faces, bgbase, left, top, pw, ph, dpi, data, rows, filtered, budget) < 0) {
+            } else if (FcBackdropStep(pixels, program, i * 5, end * 5, faces, bgbase, left, top, pw, ph, dpi, data, rows, filtered, budget, zout, ztmp, zst, zhead, zprev, zbest, ztoks) < 0) {
                 return -1;
             }
             Port.CellsDrop(pixels, 0);
@@ -1043,7 +1045,7 @@ internal static class Filterpaint {
             i = end;
         }
         FcCopy(source, at + 7 + (count * 5) + graphs, next, path);
-        int id = FcRgbaImage(pixels, data, rows);
+        int id = FcRgbaImage(pixels, data, rows, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         Displaylist.DlPutOwner(@out, -1);
         Displaylist.DlPutClip(@out, 0, path);
         FcIslandImage(id, left, top, pw, ph, dpi, @out);
@@ -1120,10 +1122,10 @@ internal static class Filterpaint {
         }
         return 1;
     }
-    internal static int FcTapeBudget(Port.Cells source, byte[][] faces, int w, int h, int depth, int bgbase, Port.Cells @base, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells limitBudget, int dpi) {
-        return FcTapeOuter(source, faces, w, h, depth, bgbase, @base, Port.NewCells(), data, rows, @out, limitBudget, dpi);
+    internal static int FcTapeBudget(Port.Cells source, byte[][] faces, int w, int h, int depth, int bgbase, Port.Cells @base, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells limitBudget, int dpi, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
+        return FcTapeOuter(source, faces, w, h, depth, bgbase, @base, Port.NewCells(), data, rows, @out, limitBudget, dpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
     }
-    internal static int FcTapeOuter(Port.Cells source, byte[][] faces, int w, int h, int depth, int bgbase, Port.Cells @base, Port.Cells outer, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells limitBudget, int dpi) {
+    internal static int FcTapeOuter(Port.Cells source, byte[][] faces, int w, int h, int depth, int bgbase, Port.Cells @base, Port.Cells outer, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells limitBudget, int dpi, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         // D1432: `outer` is the paint before this tape when it is an element's
         // own group (`fc-own-backdrop`), else empty.
         if (depth > 64) {
@@ -1160,7 +1162,7 @@ internal static class Filterpaint {
                 Port.CellsDrop(mats, Port.CellsLen(mats) - 6);
             }
             if (op == Displaylist.DlBackdrop()) {
-                if (FcBackdropBudget(source, p, next, faces, bgbase, owner, data, rows, @out, limitBudget, dpi) < 0) {
+                if (FcBackdropBudget(source, p, next, faces, bgbase, owner, data, rows, @out, limitBudget, dpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks) < 0) {
                     return -1;
                 }
             }
@@ -1196,7 +1198,7 @@ internal static class Filterpaint {
                     Port.Cells one = Port.NewCells();
                     Port.Cells low = Port.NewCells();
                     FcCopy(tapes, t + 1, t + 1 + Port.CellsAt(tapes, t), one);
-                    if (FcTapeBudget(one, faces, w, h, depth + 1, bgbase, here, data, rows, low, limitBudget, dpi) < 0) {
+                    if (FcTapeBudget(one, faces, w, h, depth + 1, bgbase, here, data, rows, low, limitBudget, dpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks) < 0) {
                         return -1;
                     }
                     Port.CellsPush(lowered, Port.CellsLen(low));
@@ -1206,7 +1208,7 @@ internal static class Filterpaint {
                 if (FcGraphRebuild(graphs, program, count, lowered, tail) < 0) {
                     return -1;
                 }
-                if (FcTapeBudget(child, faces, w, h, depth + 1, bgbase, here, data, rows, current, limitBudget, dpi) < 0) {
+                if (FcTapeBudget(child, faces, w, h, depth + 1, bgbase, here, data, rows, current, limitBudget, dpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks) < 0) {
                     return -1;
                 }
                 while (filter < count) {
@@ -1218,14 +1220,14 @@ internal static class Filterpaint {
                             return -1;
                         }
                         if (Port.CellsLen(outer) == 0) {
-                            if (FcGraphBudget(current, tail, graph, size, faces, bgbase, owner, here, w, h, 1, @out, data, rows, result, limitBudget, dpi) < 0) {
+                            if (FcGraphBudget(current, tail, graph, size, faces, bgbase, owner, here, w, h, 1, @out, data, rows, result, limitBudget, dpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks) < 0) {
                                 return -1;
                             }
                         } else {
                             Port.Cells before = Port.NewCells();
                             FcCopy(outer, 0, Port.CellsLen(outer), before);
                             FcCopy(@out, 0, Port.CellsLen(@out), before);
-                            if (FcGraphBudget(current, tail, graph, size, faces, bgbase, owner, here, w, h, 1, before, data, rows, result, limitBudget, dpi) < 0) {
+                            if (FcGraphBudget(current, tail, graph, size, faces, bgbase, owner, here, w, h, 1, before, data, rows, result, limitBudget, dpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks) < 0) {
                                 return -1;
                             }
                         }
@@ -1244,12 +1246,12 @@ internal static class Filterpaint {
                             }
                         }
                         FcCopy(program, filter * 5, runEnd * 5, run);
-                        if (FcRgbStepBudget(current, run, faces, w, h, depth, bgbase, owner, data, rows, result, limitBudget, dpi) < 0) {
+                        if (FcRgbStepBudget(current, run, faces, w, h, depth, bgbase, owner, data, rows, result, limitBudget, dpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks) < 0) {
                             return -1;
                         }
                         filter = runEnd;
                     } else {
-                        if (FcStepBudget(current, program, filter * 5, faces, w, h, depth, bgbase, owner, data, rows, result, limitBudget, dpi) < 0) {
+                        if (FcStepBudget(current, program, filter * 5, faces, w, h, depth, bgbase, owner, data, rows, result, limitBudget, dpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks) < 0) {
                             return -1;
                         }
                         filter += 1;
@@ -1265,7 +1267,7 @@ internal static class Filterpaint {
                 Port.Cells top = Port.NewCells();
                 FcCopy(source, p, next, @out);
                 FcCopy(mats, Port.CellsLen(mats) - 6, Port.CellsLen(mats), top);
-                if (FcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, @out, limitBudget, top, outer, dpi) < 0) {
+                if (FcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, @out, limitBudget, top, outer, dpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks) < 0) {
                     return -1;
                 }
             }
@@ -1274,11 +1276,11 @@ internal static class Filterpaint {
         return 1;
     }
     internal static int FcTape(Port.Cells source, byte[][] faces, int w, int h, int depth, int bgbase, Port.Cells data, Port.Cells rows, Port.Cells @out) {
-        return FcTapeBudget(source, faces, w, h, depth, bgbase, Port.NewCells(), data, rows, @out, Port.NewCells(), 96);
+        return FcTapeBudget(source, faces, w, h, depth, bgbase, Port.NewCells(), data, rows, @out, Port.NewCells(), 96, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
-    public static int FcResolveBudget(Port.Cells tape, byte[][] faces, int w, int h, int bgbase, Port.Cells data, Port.Cells rows, Port.Cells limitBudget, int dpi) {
+    public static int FcResolveBudget(Port.Cells tape, byte[][] faces, int w, int h, int bgbase, Port.Cells data, Port.Cells rows, Port.Cells limitBudget, int dpi, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         Port.Cells @out = Port.NewCells();
-        if (FcTapeBudget(tape, faces, w, h, 0, bgbase, Port.NewCells(), data, rows, @out, limitBudget, dpi) < 0) {
+        if (FcTapeBudget(tape, faces, w, h, 0, bgbase, Port.NewCells(), data, rows, @out, limitBudget, dpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks) < 0) {
             return -1;
         }
         if (FcSame(tape, @out) == 1) {
@@ -1289,6 +1291,6 @@ internal static class Filterpaint {
         return 1;
     }
     public static int FcResolve(Port.Cells tape, byte[][] faces, int w, int h, int bgbase, Port.Cells data, Port.Cells rows) {
-        return FcResolveBudget(tape, faces, w, h, bgbase, data, rows, Port.NewCells(), 96);
+        return FcResolveBudget(tape, faces, w, h, bgbase, data, rows, Port.NewCells(), 96, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
 }

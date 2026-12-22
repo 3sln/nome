@@ -2,7 +2,7 @@
 ;; Only the scope's alpha becomes a bounded image; all other paint stays native.
 (ns nome.shadowraster
  (:require [nome.lang :refer [I32 I64 Blob Cells Blobs blobs-len blobs-at new-cells i64 i32]]
-           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-append]]
            [nome.displaylist :refer [dl-put-text-mode dl-put-untext-mode dl-glyphs dl-glyph-font dl-glyph-size dl-glyph-count dl-glyph-id dl-glyph-x dl-glyph-y dl-clip-push dl-clip-pop dl-clip-path-at dl-clip-path-len dl-clip-rule dl-blur dl-unblur dl-op dl-next dl-arg dl-edges dl-fill dl-fill-rule dl-fill-path-at dl-fill-path-len dl-put-image dl-owner dl-put-owner]]
            [nome.raster :refer [ra-row-swept ra-sweep-clear]]
            [nome.metrics :refer [units-per-em]]
@@ -23,11 +23,18 @@
    (if (> bounded 16) (return bounded)))) (return 16))
 (defn ^I32 sr-copy [^Cells src ^I32 start ^I32 end ^:mut ^Cells dst]
  (let [^:mut ^I32 i start] (while (< i end) (do (cells-push dst (cells-at src i)) (set i (+ i 1))))) (return 0))
+(defn ^:pub ^I32 sr-zlib-scratch [^Cells src ^:mut ^Cells data
+        ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst ^:mut ^Cells zhead
+        ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks]
+  ;; Only the appended bytes survive the next plane. dz-zlib resets all state.
+  (dz-zlib src zout ztmp zst zhead zprev zbest ztoks)
+  (cells-append data zout 0 (cells-len zout))
+  (return (cells-len zout)))
 (defn ^:pub ^I32 sr-zlib [^Cells src ^:mut ^Cells data]
- (let [^Cells z (new-cells)]
-  (dz-zlib src z (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))
-  (sr-copy z 0 (cells-len z) data) (return (cells-len z))))
-(defn ^:pub ^I32 sr-image [^Cells pixels ^I32 color ^I32 w ^I32 h ^:mut ^Cells data ^:mut ^Cells rows]
+  (return (sr-zlib-scratch src data (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
+(defn ^:pub ^I32 sr-image [^Cells pixels ^I32 color ^I32 w ^I32 h ^:mut ^Cells data ^:mut ^Cells rows
+        ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst ^:mut ^Cells zhead
+        ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks]
  (let [^Cells rgb (new-cells) ^Cells alpha (new-cells) ^:mut ^I32 y 0
        ^I32 a (sv-alpha color) ^I32 id (quot (cells-len rows) 13)
        ^:mut ^I32 positive (rem color 16777216)]
@@ -39,8 +46,8 @@
           (cells-push rgb (rem (quot positive 256) 256)) (cells-push rgb (rem positive 256))
           (cells-push alpha (quot (+ (* a (su-get pixels x y 3)) 127) 255))
           (set x (+ x 1))))) (set y (+ y 1))))
-  (let [^I32 rgb-start (cells-len data) ^I32 rgb-size (sr-zlib rgb data)
-        ^I32 alpha-start (cells-len data) ^I32 alpha-size (sr-zlib alpha data)]
+  (let [^I32 rgb-start (cells-len data) ^I32 rgb-size (sr-zlib-scratch rgb data zout ztmp zst zhead zprev zbest ztoks)
+        ^I32 alpha-start (cells-len data) ^I32 alpha-size (sr-zlib-scratch alpha data zout ztmp zst zhead zprev zbest ztoks)]
    (cells-push rows rgb-start) (cells-push rows rgb-size) (cells-push rows w) (cells-push rows h)
    (cells-push rows 3) (cells-push rows 1) (cells-push rows 2) (cells-push rows 8)
    (cells-push rows 0) (cells-push rows 0) (cells-push rows alpha-start) (cells-push rows alpha-size) (cells-push rows 8))
@@ -171,7 +178,9 @@
       (sr-copy tape at next out))
     (set at next)))
   (dl-put-untext-mode out)) (return 1))
-(defn ^:pub ^I32 sr-expand-budget [^:mut ^Cells tape ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells limit-budget]
+(defn ^:pub ^I32 sr-expand-scratch [^:mut ^Cells tape ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells limit-budget
+        ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst ^:mut ^Cells zhead
+        ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks]
  (let [^:mut ^I32 at 0 ^:mut ^I32 present 0]
   (while (< at (cells-len tape)) (do (if (== (dl-op tape at) (dl-blur)) (set present 1)) (set at (dl-next tape at))))
   (if (== present 0) (return 0))
@@ -196,12 +205,14 @@
         (let [^I32 pitch (sr-pitch bw bh) ^I32 w (quot (+ bw (- pitch 1)) pitch) ^I32 h (quot (+ bh (- pitch 1)) pitch)]
          (sr-surface-budget tape from end faces x y pitch w h src limit-budget)
          (bu-blur dst src (new-cells) (i32 (quot (* (i64 radius) (i64 32)) (i64 pitch))))
-         (let [^I32 image (sr-image dst color w h data rows)]
+         (let [^I32 image (sr-image dst color w h data rows zout ztmp zst zhead zprev zbest ztoks)]
           (dl-put-owner out -1) (dl-put-image out image x y (* w pitch) (* h pitch))
           (sr-native-text tape from end out) (dl-put-owner out owner))))
        (set at end) (if (< at (cells-len tape)) (set at (dl-next tape at))))
       (let [^I32 next (dl-next tape at)] (sr-copy tape at next out) (set at next)))))
    (cells-drop tape 0) (sr-copy out 0 (cells-len out) tape))) (return 1))
 
+(defn ^:pub ^I32 sr-expand-budget [^:mut ^Cells tape ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells limit-budget]
+  (return (sr-expand-scratch tape faces data rows limit-budget (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
 (defn ^:pub ^I32 sr-expand [^:mut ^Cells tape ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows]
   (return (sr-expand-budget tape faces data rows (new-cells))))

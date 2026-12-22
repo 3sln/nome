@@ -752,8 +752,13 @@ func dzReset(head *port.Cells, prev *port.Cells, best *port.Cells) int32 {
 	// the search rejects anyway.
 	port.CellsDrop(head, 0)
 	port.CellsFill(head, 32768, -1)
-	port.CellsDrop(prev, 0)
-	port.CellsFill(prev, DzWindow(), -1)
+	// D1793: no old link is reachable from the cleared heads.
+	// dz-insert writes prev before publishing a position. Its ring
+	// slot cannot wrap again while that position is in range.
+	if port.CellsLen(prev) != DzWindow() {
+		port.CellsDrop(prev, 0)
+		port.CellsFill(prev, DzWindow(), -1)
+	}
 	port.CellsDrop(best, 0)
 	port.CellsPush(best, 0)
 	port.CellsPush(best, 0)

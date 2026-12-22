@@ -220,7 +220,7 @@ final class Filtergraph {
         }
         return 0;
     }
-    public static int fqInput(int code, int space, Port.Cells results, Port.Cells spaces, Port.Cells sg, Port.Cells sa, int fill, int stroke, Port.Cells paints, int w, int h, Port.Cells tolin, Port.Cells fromlin, Port.Cells out) {
+    public static int fqInput(int code, int space, Port.Cells results, Port.Cells spaces, Port.Cells surface, int fill, int stroke, Port.Cells paints, int w, int h, Port.Cells tolin, Port.Cells fromlin, Port.Cells out) {
         int n = (w * h) * 4;
         // D1401: a paint server's FillPaint/StrokePaint, rendered in sRGB.
         if ((code == -5) && (fill == 1)) {
@@ -239,12 +239,19 @@ final class Filtergraph {
             return 0;
         }
         if (code == -1) {
-            fqCopy(sg, 0, n, out);
+            fqCopy(surface, 2, n, out);
             fqSpace(out, 0, space, tolin, fromlin);
             return 0;
         }
+        // D1793: read SourceGraphic after the surface header. Only a
+        // SourceAlpha input needs a plane of black with its alpha.
         if (code == -2) {
-            fqCopy(sa, 0, n, out);
+            int k = 0;
+            fqZero(out, n);
+            while (k < n) {
+                Port.cellsSet(out, k + 3, Port.cellsAt(surface, k + 5));
+                k += 4;
+            }
             return 0;
         }
         // D1409: BackgroundImage and BackgroundAlpha follow the paints, in
@@ -1457,7 +1464,7 @@ final class Filtergraph {
         }
         return 0;
     }
-    public static int fqPrimitive(Port.Cells g, int at, int w, int h, int dpi, int left, int top, int x0, int y0, int x1, int y1, Port.Cells results, Port.Cells spaces, Port.Cells rects, Port.Cells sg, Port.Cells sa, int fill, int stroke, Port.Cells paints, Port.Cells tolin, Port.Cells fromlin, Port.Cells out, Port.Cells budget) {
+    public static int fqPrimitive(Port.Cells g, int at, int w, int h, int dpi, int left, int top, int x0, int y0, int x1, int y1, Port.Cells results, Port.Cells spaces, Port.Cells rects, Port.Cells surface, int fill, int stroke, Port.Cells paints, Port.Cells tolin, Port.Cells fromlin, Port.Cells out, Port.Cells budget) {
         int kind = Port.cellsAt(g, at);
         int in1 = Port.cellsAt(g, at + 1);
         int in2 = Port.cellsAt(g, at + 2);
@@ -1468,17 +1475,23 @@ final class Filtergraph {
         Port.Cells b = Port.newCells();
         int index = Port.cellsLen(spaces);
         Limits.lkChargePixels(budget, w, h);
-        if ((in1 >= -6) && (in1 < index)) {
-            fqInput(in1, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, a);
+        // The local and routed implementations consume the same inputs.
+        int inputs = fqFilterInputs(kind);
+        if (inputs >= 1) {
+            if ((in1 >= -6) && (in1 < index)) {
+                fqInput(in1, space, results, spaces, surface, fill, stroke, paints, w, h, tolin, fromlin, a);
+            }
+            if (Port.cellsLen(a) < n) {
+                fqZero(a, n);
+            }
         }
-        if ((in2 >= -6) && (in2 < index)) {
-            fqInput(in2, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, b);
-        }
-        if (Port.cellsLen(a) < n) {
-            fqZero(a, n);
-        }
-        if (Port.cellsLen(b) < n) {
-            fqZero(b, n);
+        if (inputs == 2) {
+            if ((in2 >= -6) && (in2 < index)) {
+                fqInput(in2, space, results, spaces, surface, fill, stroke, paints, w, h, tolin, fromlin, b);
+            }
+            if (Port.cellsLen(b) < n) {
+                fqZero(b, n);
+            }
         }
         if (kind == 5) {
             int routed = Rasterroute.rrFilterRoute(kind, w, h, space);
@@ -1489,7 +1502,7 @@ final class Filtergraph {
             while (k < Port.cellsAt(g, p)) {
                 int code = Port.cellsAt(g, p + 1 + k);
                 if ((code >= -6) && (code < index)) {
-                    fqInput(code, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, layer);
+                    fqInput(code, space, results, spaces, surface, fill, stroke, paints, w, h, tolin, fromlin, layer);
                     if (routed == 1) {
                         Port.cellsAppend(samples, layer, 0, n);
                     } else {
@@ -1781,8 +1794,6 @@ final class Filtergraph {
         int h = bottom - top;
         int n = (w * h) * 4;
         Port.Cells surface = Port.newCells();
-        Port.Cells sg = Port.newCells();
-        Port.Cells sa = Port.newCells();
         Port.Cells tolin = Port.newCells();
         Port.Cells fromlin = Port.newCells();
         Port.Cells results = Port.newCells();
@@ -1800,8 +1811,6 @@ final class Filtergraph {
         if (Rasterroute.rrRender(source, faces, data, rows, bgbase, dpi, w, h, left, top, surface, budget, Rasterroute.rrSvgFilterIsland(), -1) < 0) {
             return -1;
         }
-        fqCopy(surface, 2, n, sg);
-        fqAlphaOf(sg, sa);
         fqLuts(tolin, fromlin);
         // D1401: a paint server's FillPaint and StrokePaint tapes follow the
         // primitives; each is rendered once, transparent if refused.
@@ -1898,28 +1907,31 @@ final class Filtergraph {
                     fqSpace(out, 0, Port.cellsAt(g, q + 7), tolin, fromlin);
                 }
             } else {
-                fqPrimitive(g, q, w, h, dpi, left, top, cx0, cy0, cx1, cy1, results, spaces, rects, sg, sa, fill, stroke, paints, tolin, fromlin, out, budget);
+                fqPrimitive(g, q, w, h, dpi, left, top, cx0, cy0, cx1, cy1, results, spaces, rects, surface, fill, stroke, paints, tolin, fromlin, out, budget);
             }
             if (Port.cellsLen(out) < n) {
                 fqZero(out, n);
             }
             fqMask(out, w, h, cx0, cy0, cx1, cy1);
-            Port.cellsAppend(results, out, 0, n);
-            Port.cellsPush(spaces, Port.cellsAt(g, q + 7));
-            Port.cellsPush(rects, cx0);
-            Port.cellsPush(rects, cy0);
-            Port.cellsPush(rects, cx1);
-            Port.cellsPush(rects, cy1);
+            // Only earlier primitives need an address in results.
+            if ((i + 1) == count) {
+                Port.cellsDrop(out, n);
+                fqSpace(out, Port.cellsAt(g, q + 7), 0, tolin, fromlin);
+                Port.cellsDrop(pixels, 0);
+                Port.cellsPush(pixels, w);
+                Port.cellsPush(pixels, h);
+                Port.cellsAppend(pixels, out, 0, n);
+            } else {
+                Port.cellsAppend(results, out, 0, n);
+                Port.cellsPush(spaces, Port.cellsAt(g, q + 7));
+                Port.cellsPush(rects, cx0);
+                Port.cellsPush(rects, cy0);
+                Port.cellsPush(rects, cx1);
+                Port.cellsPush(rects, cy1);
+            }
             q += Svgfilter.sfPrimSize(g, q);
             i += 1;
         }
-        Port.Cells last = Port.newCells();
-        fqCopy(results, (count - 1) * n, n, last);
-        fqSpace(last, Port.cellsAt(spaces, count - 1), 0, tolin, fromlin);
-        Port.cellsDrop(pixels, 0);
-        Port.cellsPush(pixels, w);
-        Port.cellsPush(pixels, h);
-        Port.cellsAppend(pixels, last, 0, n);
         // Pixel units: the caller places the island under a scale of 96/dpi,
         // so its corners land on whole device pixels rather than rounded LU.
         Port.cellsDrop(geometry, 0);

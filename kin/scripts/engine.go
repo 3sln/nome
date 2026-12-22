@@ -890,6 +890,30 @@ func main() {
 		check("D1757 a resource is found by its id: the index answers the walk's", lawIds(), "the walk's")
 	}
 
+	// D1794. Count the bytes allocated by emission alone. Each extra page
+	// rasterizes one small filter into two streams. One fresh pair of
+	// 32K int32 tables per plane alone would cost 512 KiB per page.
+	if filter == "" || strings.Contains("D1794 deflate scratch across filtered pages", filter) {
+		filtered := func(n int) staged {
+			src := `<style>body{margin:0}div{break-before:page;width:2px;height:2px;background:blue;filter:url(#f)}</style>` +
+				strings.Repeat(`<div></div>`, n) +
+				`<svg width="0" height="0"><filter id="f"><feColorMatrix type="saturate" values="0.5"/></filter></svg>`
+			return stageCPU(src, nomeapi.Medium{Inline: 12800, FirstRoom: 19200, NextRoom: 19200}, 3, 3)
+		}
+		small, large := filtered(32), filtered(128)
+		check("D1794 deflate scratch across filtered pages: one image and mask per page",
+			fmt.Sprint(small.pages, large.pages, bytes.Count(large.pdf, []byte("/SMask"))), "32 128 128")
+		perPage := (large.alloc - small.alloc) / 96
+		got := "bounded"
+		if verbose == "-v" {
+			fmt.Printf("  D1794 %.0f bytes/page\n", perPage)
+		}
+		if perPage <= 0 || perPage > 160*1024 {
+			got = fmt.Sprintf("%.0f bytes/page", perPage)
+		}
+		check("D1794 deflate scratch across filtered pages: incremental emission under 160 KiB/page", got, "bounded")
+	}
+
 	// D1766, D1767 (B21 ST40 (e)): THE LAST WALKS A FILTERED OR SVG-PAINTED
 	// BOX MADE. A CSS filter's `url(#f)` (`fv-target`) and an SVG asset's own
 	// references -- its paint servers, markers, masks, clip paths, filters,

@@ -683,8 +683,13 @@ pub(crate) fn dz_reset(mut head: &mut crate::port::Cells, mut prev: &mut crate::
     // the search rejects anyway.
     crate::port::cells_drop(head, 0);
     crate::port::cells_fill(head, 32768, -1);
-    crate::port::cells_drop(prev, 0);
-    crate::port::cells_fill(prev, dz_window(), -1);
+    // D1793: no old link is reachable from the cleared heads.
+    // dz-insert writes prev before publishing a position. Its ring
+    // slot cannot wrap again while that position is in range.
+    if crate::port::cells_len(prev) != dz_window() {
+        crate::port::cells_drop(prev, 0);
+        crate::port::cells_fill(prev, dz_window(), -1);
+    }
     crate::port::cells_drop(best, 0);
     crate::port::cells_push(best, 0);
     crate::port::cells_push(best, 0);

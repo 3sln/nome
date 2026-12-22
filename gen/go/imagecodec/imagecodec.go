@@ -21,7 +21,7 @@ import (
 	"nome/webp"
 )
 
-func icGifRow(b []byte, data *port.Cells, row *port.Cells) int32 {
+func icGifRow(b []byte, data *port.Cells, row *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
 	rowV := row.V
 	var index *port.Cells = port.NewCells()
 	var alpha *port.Cells = port.NewCells()
@@ -30,37 +30,29 @@ func icGifRow(b []byte, data *port.Cells, row *port.Cells) int32 {
 	var dict *port.Cells = port.NewCells()
 	var stack *port.Cells = port.NewCells()
 	var palette *port.Cells = port.NewCells()
-	var z *port.Cells = port.NewCells()
-	var az *port.Cells = port.NewCells()
-	var tmp *port.Cells = port.NewCells()
-	var state *port.Cells = port.NewCells()
-	var head *port.Cells = port.NewCells()
-	var prev *port.Cells = port.NewCells()
-	var best *port.Cells = port.NewCells()
-	var tokens *port.Cells = port.NewCells()
 	var status int32 = gif.GfFirstFrame(b, index, alpha, out, raw, dict, stack)
 	if (status != gif.GfOk()) && (status != -1) {
 		return 0
 	}
 	gif.GfPalette(b, index, palette)
-	deflate.DzZlib(index, z, tmp, state, head, prev, best, tokens)
+	deflate.DzZlib(index, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 	rowV[0] = port.CellsLen(data)
-	rowV[1] = port.CellsLen(z)
+	rowV[1] = port.CellsLen(zout)
 	rowV[2] = gif.GfCanvasWidth(b)
 	rowV[3] = gif.GfCanvasHeight(b)
 	rowV[4] = 1
 	rowV[6] = pdfdl.PdKindDecoded()
 	rowV[7] = 8
-	svgasset.SaCopy(z, 0, port.CellsLen(z), data)
+	svgasset.SaCopy(zout, 0, port.CellsLen(zout), data)
 	rowV[8] = port.CellsLen(data)
 	rowV[9] = port.CellsLen(palette)
 	svgasset.SaCopy(palette, 0, port.CellsLen(palette), data)
 	if status == gif.GfOk() {
-		deflate.DzZlib(alpha, az, tmp, state, head, prev, best, tokens)
+		deflate.DzZlib(alpha, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 		rowV[10] = port.CellsLen(data)
-		rowV[11] = port.CellsLen(az)
+		rowV[11] = port.CellsLen(zout)
 		rowV[12] = 8
-		svgasset.SaCopy(az, 0, port.CellsLen(az), data)
+		svgasset.SaCopy(zout, 0, port.CellsLen(zout), data)
 	}
 	return 1
 }
@@ -86,7 +78,7 @@ func icJp2Row(b []byte, data *port.Cells, row *port.Cells) int32 {
 	return 1
 }
 
-func icImageRowStored(kind []byte, b []byte, vector []byte, data *port.Cells, row *port.Cells) int32 {
+func icImageRowStored(kind []byte, b []byte, vector []byte, data *port.Cells, row *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
 	port.CellsDrop(row, 0)
 	var i int32 = 0
 	for i < pdfdl.PdImageStride() {
@@ -109,14 +101,6 @@ func icImageRowStored(kind []byte, b []byte, vector []byte, data *port.Cells, ro
 		var imageinfo *port.Cells = port.NewCells()
 		var rgb *port.Cells = port.NewCells()
 		var alpha *port.Cells = port.NewCells()
-		var rgbz *port.Cells = port.NewCells()
-		var alphaz *port.Cells = port.NewCells()
-		var tmp *port.Cells = port.NewCells()
-		var state *port.Cells = port.NewCells()
-		var head *port.Cells = port.NewCells()
-		var prev *port.Cells = port.NewCells()
-		var best *port.Cells = port.NewCells()
-		var tokens *port.Cells = port.NewCells()
 		var i1 int32 = 0
 		var hasalpha int32 = 0
 		if webp.WpDecode(b, rgba, imageinfo) != 0 {
@@ -132,27 +116,27 @@ func icImageRowStored(kind []byte, b []byte, vector []byte, data *port.Cells, ro
 			}
 			i1 += 4
 		}
-		deflate.DzZlib(rgb, rgbz, tmp, state, head, prev, best, tokens)
+		deflate.DzZlib(rgb, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 		port.CellsSet(row, 0, port.CellsLen(data))
-		port.CellsSet(row, 1, port.CellsLen(rgbz))
+		port.CellsSet(row, 1, port.CellsLen(zout))
 		port.CellsSet(row, 2, port.CellsAt(imageinfo, 0))
 		port.CellsSet(row, 3, port.CellsAt(imageinfo, 1))
 		port.CellsSet(row, 4, 3)
 		port.CellsSet(row, 6, pdfdl.PdKindDecoded())
 		port.CellsSet(row, 7, 8)
-		svgasset.SaCopy(rgbz, 0, port.CellsLen(rgbz), data)
+		svgasset.SaCopy(zout, 0, port.CellsLen(zout), data)
 		if hasalpha == 1 {
-			deflate.DzZlib(alpha, alphaz, tmp, state, head, prev, best, tokens)
+			deflate.DzZlib(alpha, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 			port.CellsSet(row, 10, port.CellsLen(data))
-			port.CellsSet(row, 11, port.CellsLen(alphaz))
+			port.CellsSet(row, 11, port.CellsLen(zout))
 			port.CellsSet(row, 12, 8)
-			svgasset.SaCopy(alphaz, 0, port.CellsLen(alphaz), data)
+			svgasset.SaCopy(zout, 0, port.CellsLen(zout), data)
 		}
 		return 1
 	}
 	var k int32 = kwtable.KwIndex(kind, 0, port.BlobLen(kind), kwtable.KwtImageKind())
 	if k == 2 {
-		return icGifRow(b, data, row)
+		return icGifRow(b, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 	}
 	if k == 3 {
 		return icJp2Row(b, data, row)
@@ -175,20 +159,19 @@ func icImageRowStored(kind []byte, b []byte, vector []byte, data *port.Cells, ro
 		}
 	}
 	if k == 1 {
-		var z *port.Cells = port.NewCells()
 		var mask *port.Cells = port.NewCells()
-		var decoded int32 = pdfdl.PdPngDecode(b, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), z, mask)
+		var decoded int32 = pdfdl.PdPngDecode(b, port.NewCells(), ztmp, zst, zhead, zprev, zbest, ztoks, port.NewCells(), port.NewCells(), zout, mask)
 		if decoded < 0 {
 			return 0
 		}
 		port.CellsSet(row, 0, port.CellsLen(data))
-		port.CellsSet(row, 1, port.CellsLen(z))
+		port.CellsSet(row, 1, port.CellsLen(zout))
 		port.CellsSet(row, 2, pngread.PrWidth(b))
 		port.CellsSet(row, 3, pngread.PrHeight(b))
 		port.CellsSet(row, 4, pngread.PrColourChannels(b))
 		port.CellsSet(row, 6, decoded)
 		port.CellsSet(row, 7, pngread.PrDepth(b))
-		svgasset.SaCopy(z, 0, port.CellsLen(z), data)
+		svgasset.SaCopy(zout, 0, port.CellsLen(zout), data)
 		if port.CellsLen(mask) > 0 {
 			port.CellsSet(row, 10, port.CellsLen(data))
 			port.CellsSet(row, 11, port.CellsLen(mask))
@@ -210,7 +193,7 @@ func icImageRowStored(kind []byte, b []byte, vector []byte, data *port.Cells, ro
 	return 0
 }
 
-func icOrientSamples(src *port.Cells, sdata *port.Cells, o int32, data *port.Cells, row *port.Cells) int32 {
+func icOrientSamples(src *port.Cells, sdata *port.Cells, o int32, data *port.Cells, row *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
 	srcV := src.V
 	// Re-encode the decoded row `src` (its streams in `sdata`) turned
 	// by orientation `o` into `row`, its streams appended to `data`.
@@ -224,14 +207,6 @@ func icOrientSamples(src *port.Cells, sdata *port.Cells, o int32, data *port.Cel
 	var h int32 = sh
 	var rgb *port.Cells = port.NewCells()
 	var opacity *port.Cells = port.NewCells()
-	var rgbz *port.Cells = port.NewCells()
-	var alphaz *port.Cells = port.NewCells()
-	var tmp *port.Cells = port.NewCells()
-	var state *port.Cells = port.NewCells()
-	var head *port.Cells = port.NewCells()
-	var prev *port.Cells = port.NewCells()
-	var best *port.Cells = port.NewCells()
-	var tokens *port.Cells = port.NewCells()
 	var hasalpha int32 = 0
 	var y int32 = 0
 	if filterraster.FrDecode(0, sdata, src, raw, alpha, info) < 0 {
@@ -257,7 +232,7 @@ func icOrientSamples(src *port.Cells, sdata *port.Cells, o int32, data *port.Cel
 		}
 		y += 1
 	}
-	deflate.DzZlib(rgb, rgbz, tmp, state, head, prev, best, tokens)
+	deflate.DzZlib(rgb, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 	port.CellsDrop(row, 0)
 	var i int32 = 0
 	for i < pdfdl.PdImageStride() {
@@ -265,51 +240,51 @@ func icOrientSamples(src *port.Cells, sdata *port.Cells, o int32, data *port.Cel
 		i += 1
 	}
 	port.CellsSet(row, 0, port.CellsLen(data))
-	port.CellsSet(row, 1, port.CellsLen(rgbz))
+	port.CellsSet(row, 1, port.CellsLen(zout))
 	port.CellsSet(row, 2, w)
 	port.CellsSet(row, 3, h)
 	port.CellsSet(row, 4, 3)
 	port.CellsSet(row, 6, pdfdl.PdKindDecoded())
 	port.CellsSet(row, 7, 8)
-	svgasset.SaCopy(rgbz, 0, port.CellsLen(rgbz), data)
+	svgasset.SaCopy(zout, 0, port.CellsLen(zout), data)
 	if hasalpha == 1 {
-		deflate.DzZlib(opacity, alphaz, tmp, state, head, prev, best, tokens)
+		deflate.DzZlib(opacity, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 		port.CellsSet(row, 10, port.CellsLen(data))
-		port.CellsSet(row, 11, port.CellsLen(alphaz))
+		port.CellsSet(row, 11, port.CellsLen(zout))
 		port.CellsSet(row, 12, 8)
-		svgasset.SaCopy(alphaz, 0, port.CellsLen(alphaz), data)
+		svgasset.SaCopy(zout, 0, port.CellsLen(zout), data)
 	}
 	return 0
 }
 
-func IcImageRowPlain(kind []byte, b []byte, vector []byte, plain int32, data *port.Cells, row *port.Cells) int32 {
+func IcImageRowPlain(kind []byte, b []byte, vector []byte, plain int32, data *port.Cells, row *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
 	// `ic-image-row` for an element whose `image-orientation` is `none`
 	// when `plain` is 1 (B23): the picture as encoded.
 	if port.BlobLen(vector) > 0 {
-		return icImageRowStored(kind, b, vector, data, row)
+		return icImageRowStored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 	}
 	var o int32 = exif.ExOrientation(b)
 	if o == 1 {
-		return icImageRowStored(kind, b, vector, data, row)
+		return icImageRowStored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 	}
 	if kwtable.KwIndex(kind, 0, port.BlobLen(kind), kwtable.KwtImageKind()) == 0 {
-		var got int32 = icImageRowStored(kind, b, vector, data, row)
+		var got int32 = icImageRowStored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 		if plain == 1 {
 			port.CellsSet(row, 12, 0)
 		}
 		return got
 	}
 	if plain == 1 {
-		return icImageRowStored(kind, b, vector, data, row)
+		return icImageRowStored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 	}
 	var sdata *port.Cells = port.NewCells()
 	var src *port.Cells = port.NewCells()
-	var stored int32 = icImageRowStored(kind, b, vector, sdata, src)
+	var stored int32 = icImageRowStored(kind, b, vector, sdata, src, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 	if (port.CellsAt(src, 1) <= 0) || ((port.CellsAt(src, 6) != pdfdl.PdKindDecoded()) && (port.CellsAt(src, 6) != 1)) {
-		return icImageRowStored(kind, b, vector, data, row)
+		return icImageRowStored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 	}
-	if icOrientSamples(src, sdata, o, data, row) < 0 {
-		return icImageRowStored(kind, b, vector, data, row)
+	if icOrientSamples(src, sdata, o, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks) < 0 {
+		return icImageRowStored(kind, b, vector, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 	}
 	return stored
 }
@@ -317,5 +292,5 @@ func IcImageRowPlain(kind []byte, b []byte, vector []byte, plain int32, data *po
 func IcImageRow(kind []byte, b []byte, vector []byte, data *port.Cells, row *port.Cells) int32 {
 	// The PDF image row of a picture, its streams appended to `data`,
 	// turned by its EXIF orientation (`from-image`, the initial value).
-	return IcImageRowPlain(kind, b, vector, 0, data, row)
+	return IcImageRowPlain(kind, b, vector, 0, data, row, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 }

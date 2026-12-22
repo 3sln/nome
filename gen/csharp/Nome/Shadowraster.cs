@@ -24,13 +24,15 @@ internal static class Shadowraster {
         }
         return 0;
     }
-    public static int SrZlib(Port.Cells src, Port.Cells data) {
-        Port.Cells z = Port.NewCells();
-        Deflate.DzZlib(src, z, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
-        SrCopy(z, 0, Port.CellsLen(z), data);
-        return Port.CellsLen(z);
+    public static int SrZlibScratch(Port.Cells src, Port.Cells data, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
+        Deflate.DzZlib(src, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        Port.CellsAppend(data, zout, 0, Port.CellsLen(zout));
+        return Port.CellsLen(zout);
     }
-    public static int SrImage(Port.Cells pixels, int color, int w, int h, Port.Cells data, Port.Cells rows) {
+    public static int SrZlib(Port.Cells src, Port.Cells data) {
+        return SrZlibScratch(src, data, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
+    }
+    public static int SrImage(Port.Cells pixels, int color, int w, int h, Port.Cells data, Port.Cells rows, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         Port.Cells rgb = Port.NewCells();
         Port.Cells alpha = Port.NewCells();
         int y = 0;
@@ -52,9 +54,9 @@ internal static class Shadowraster {
             y += 1;
         }
         int rgbStart = Port.CellsLen(data);
-        int rgbSize = SrZlib(rgb, data);
+        int rgbSize = SrZlibScratch(rgb, data, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         int alphaStart = Port.CellsLen(data);
-        int alphaSize = SrZlib(alpha, data);
+        int alphaSize = SrZlibScratch(alpha, data, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         Port.CellsPush(rows, rgbStart);
         Port.CellsPush(rows, rgbSize);
         Port.CellsPush(rows, w);
@@ -357,7 +359,7 @@ internal static class Shadowraster {
         Displaylist.DlPutUntextMode(@out);
         return 1;
     }
-    public static int SrExpandBudget(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells limitBudget) {
+    public static int SrExpandScratch(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells limitBudget, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         int at = 0;
         int present = 0;
         while (at < Port.CellsLen(tape)) {
@@ -405,7 +407,7 @@ internal static class Shadowraster {
                     int h = (bh + (pitch - 1)) / pitch;
                     SrSurfaceBudget(tape, from, end, faces, x, y, pitch, w, h, src, limitBudget);
                     Blur.BuBlur(dst, src, Port.NewCells(), (int) ((((long) radius) * ((long) 32)) / ((long) pitch)));
-                    int image = SrImage(dst, color, w, h, data, rows);
+                    int image = SrImage(dst, color, w, h, data, rows, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
                     Displaylist.DlPutOwner(@out, -1);
                     Displaylist.DlPutImage(@out, image, x, y, w * pitch, h * pitch);
                     SrNativeText(tape, from, end, @out);
@@ -424,6 +426,9 @@ internal static class Shadowraster {
         Port.CellsDrop(tape, 0);
         SrCopy(@out, 0, Port.CellsLen(@out), tape);
         return 1;
+    }
+    public static int SrExpandBudget(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells limitBudget) {
+        return SrExpandScratch(tape, faces, data, rows, limitBudget, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
     public static int SrExpand(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows) {
         return SrExpandBudget(tape, faces, data, rows, Port.NewCells());

@@ -134,7 +134,7 @@ internal static class Emitfile {
         }
         return 1;
     }
-    public static int EfImageRows(byte[][] pictures, Port.Cells plain, Port.Cells data, Port.Cells rows) {
+    public static int EfImageRows(byte[][] pictures, Port.Cells plain, Port.Cells data, Port.Cells rows, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         // A hash table of first rows, collision-checked against both blobs.
         // Thus aliases share one encoded stream without quadratic scans.
         // B23: `plain` (`ef-plain-pictures`) is part of a picture's identity:
@@ -177,7 +177,7 @@ internal static class Emitfile {
                 }
             }
             if (match < 0) {
-                Imagecodec.IcImageRowPlain(kind, b, vector, flat, data, row);
+                Imagecodec.IcImageRowPlain(kind, b, vector, flat, data, row, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
                 Emitloop.EpCopy(row, rows);
             } else {
                 int j = 0;
@@ -827,21 +827,14 @@ internal static class Emitfile {
     }
     public static int EfFileSheeted(byte[][] faces, Port.Cells keeps, Port.Cells kspan, Port.Cells uni, Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells placed, Port.Cells windows, Port.Cells links, Port.Cells geo, int prog, Port.Cells tags, Port.Cells @out, Port.Cells preferences, Port.Cells fields, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells psheet, Port.Cells svgprepared, Port.Cells frags, Port.Cells paintimages, Port.Cells borders) {
         // `ef-file-job` with P6.6's sheeting rows (`ip-sheet-stride` a page).
-        return EfFileEarly(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, @out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, Port.NewCells(), Port.NewCells());
+        return EfFileEarly(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, @out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
-    public static int EfFileEarly(byte[][] faces, Port.Cells keeps, Port.Cells kspan, Port.Cells uni, Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells placed, Port.Cells windows, Port.Cells links, Port.Cells geo, int prog, Port.Cells tags, Port.Cells @out, Port.Cells preferences, Port.Cells fields, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells psheet, Port.Cells svgprepared, Port.Cells frags, Port.Cells paintimages, Port.Cells borders, Port.Cells xref, Port.Cells pics) {
+    public static int EfFileEarly(byte[][] faces, Port.Cells keeps, Port.Cells kspan, Port.Cells uni, Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells placed, Port.Cells windows, Port.Cells links, Port.Cells geo, int prog, Port.Cells tags, Port.Cells @out, Port.Cells preferences, Port.Cells fields, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells psheet, Port.Cells svgprepared, Port.Cells frags, Port.Cells paintimages, Port.Cells borders, Port.Cells xref, Port.Cells pics, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         // `ef-file-sheeted` into a file `ep-pages-file` may have begun (D1630:
         // `xref` holds the header's object zero and the content streams).
         if (Pdfdl.PdPages(index) <= 0) {
             return -1;
         }
-        Port.Cells zout = Port.NewCells();
-        Port.Cells ztmp = Port.NewCells();
-        Port.Cells zst = Port.NewCells();
-        Port.Cells zhead = Port.NewCells();
-        Port.Cells zprev = Port.NewCells();
-        Port.Cells zbest = Port.NewCells();
-        Port.Cells ztoks = Port.NewCells();
         Port.Cells fonts = Port.NewCells();
         Port.Cells annots = Port.NewCells();
         Port.Cells abytes = Port.NewCells();
@@ -863,7 +856,7 @@ internal static class Emitfile {
         // (`pw-reserve`), which pages, forms and widgets name, and a row of
         // `fdefer` with its name, its glyph-to-character pairs and its record.
         // A face's recorded refusal is raised here, in face order, as before.
-        Emitloop.EpFontRecords(faces, keeps, kspan, uni, 1, recs, rspans, rec);
+        Emitloop.EpFontRecords(faces, keeps, kspan, uni, 1, recs, rspans, rec, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         while (f < (faces).Length) {
             if (Emitloop.EpKeepCount(kspan, f) == 0) {
                 Port.CellsPush(fonts, -1);
@@ -1061,6 +1054,13 @@ internal static class Emitfile {
         Port.Cells plain = Port.NewCells();
         Port.Cells vidx = Port.NewCells();
         Port.Cells pidx = Port.NewCells();
+        Port.Cells zout = Port.NewCells();
+        Port.Cells ztmp = Port.NewCells();
+        Port.Cells zst = Port.NewCells();
+        Port.Cells zhead = Port.NewCells();
+        Port.Cells zprev = Port.NewCells();
+        Port.Cells zbest = Port.NewCells();
+        Port.Cells ztoks = Port.NewCells();
         Port.Cells tapes = Port.NewCells();
         Port.Cells spans = Port.NewCells();
         Port.Cells outs = Port.NewCells();
@@ -1072,7 +1072,7 @@ internal static class Emitfile {
         Svgalternative.SlApply(svgprepared, paintimages, tags);
         EfPlainPictures(boxes, t, styles, paintimages, lattice, bgbase, (pictures).Length / 3, plain);
         Rastertape.RtProfileData(profiles, data);
-        EfImageRows(pictures, plain, data, rows);
+        EfImageRows(pictures, plain, data, rows, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         svg = Svgimage.SiNeeded(rows);
         int pidbase = (Port.CellsLen(rows) / Pdfdl.PdImageStride()) - bgbase - pagePictures;
         while (page < pages) {
@@ -1095,7 +1095,7 @@ internal static class Emitfile {
                 int h = EfRasterDimension(Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoBoxHeight()), dpi);
                 Limits.LkBudgetCopy(limitBudget, pageBudget);
                 Emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, Port.NewCells(), Port.NewCells(), tape, paintindex, geo, tags);
-                svg = Emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, pageBudget, dpi, vidx, pidx);
+                svg = Emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, pageBudget, dpi, vidx, pidx, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
                 Port.CellsPush(matrix, 65536);
                 Port.CellsPush(matrix, 0);
                 Port.CellsPush(matrix, 0);
@@ -1140,13 +1140,20 @@ internal static class Emitfile {
         Port.Cells unimap = Port.NewCells();
         Port.Cells vidx = Port.NewCells();
         Port.Cells pidx = Port.NewCells();
+        Port.Cells zout = Port.NewCells();
+        Port.Cells ztmp = Port.NewCells();
+        Port.Cells zst = Port.NewCells();
+        Port.Cells zhead = Port.NewCells();
+        Port.Cells zprev = Port.NewCells();
+        Port.Cells zbest = Port.NewCells();
+        Port.Cells ztoks = Port.NewCells();
         int pagePictures = Emitloop.EpPageBgKeys(geo, keys);
         int page = 0;
         int svg = 0;
         Svgalternative.SlApply(svgprepared, paintimages, tags);
         EfPlainPictures(boxes, t, styles, paintimages, lattice, bgbase, (pictures).Length / 3, plain);
         Rastertape.RtProfileData(profiles, data);
-        EfImageRows(pictures, plain, data, rows);
+        EfImageRows(pictures, plain, data, rows, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         svg = Svgimage.SiNeeded(rows);
         EfLinks(boxes, nodes, attrs, text, baseurl, frags, placed, windows, links, geo, prog, svgprepared, annots, linkdata, Port.NewCells(), paintimages, borders, 0);
         Svgout.SoUnimap(uni, unimap);
@@ -1163,7 +1170,7 @@ internal static class Emitfile {
             // D1714: a page's islands charge a budget of the page's own.
             Limits.LkBudgetCopy(limitBudget, pageBudget);
             Emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, Port.NewCells(), Port.NewCells(), tape, paintindex, geo, tags);
-            svg = Emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, pageBudget, Settings.SkOf(Settings.SkFilterDpi()), vidx, pidx);
+            svg = Emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, pageBudget, Settings.SkOf(Settings.SkFilterDpi()), vidx, pidx, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             Port.CellsPush(matrix, 65536);
             Port.CellsPush(matrix, 0);
             Port.CellsPush(matrix, 0);
@@ -1240,6 +1247,15 @@ internal static class Emitfile {
         Port.Cells kspan = Port.NewCells();
         Port.Cells fields = Port.NewCells();
         Port.Cells psheet = Port.NewCells();
+        Port.Cells zout = Port.NewCells();
+        Port.Cells ztmp = Port.NewCells();
+        Port.Cells zst = Port.NewCells();
+        Port.Cells zhead = Port.NewCells();
+        Port.Cells zprev = Port.NewCells();
+        Port.Cells zbest = Port.NewCells();
+        Port.Cells ztoks = Port.NewCells();
+        // D1793: one deflater for the serial work, from input pictures through
+        // page effects and PDF objects. Parallel jobs use their worker’s arenas.
         // FILLABLE FORMS (`nome.acroform`): the table first, so each page's
         // widgets can take their paint as the page is emitted. Two
         // combinations refuse by name rather than writing a file that
@@ -1260,7 +1276,7 @@ internal static class Emitfile {
         Port.Cells plain = Port.NewCells();
         EfPlainPictures(boxes, t, rows, paintimages, lattice, bgbase, (pictures).Length / 3, plain);
         Rastertape.RtProfileData(profiles, imgbytes);
-        EfImageRows(pictures, plain, imgbytes, images);
+        EfImageRows(pictures, plain, imgbytes, images, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         // D1630: THE FILE IS BEGUN BEFORE THE PAGES ARE PAINTED (but for an
         // imposed job, `pd-early-file`), so each window's content streams are
         // the file's first objects, written -- and handed to the host's sink --
@@ -1280,8 +1296,8 @@ internal static class Emitfile {
         if (Running.RnBgOracle() == 1) {
             Pjwindow.PwPlan(boxes, kids, placed, pages, Pjwindow.PwPages(), plan);
         }
-        Emitloop.EpPagesFile(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, EfWrapOneUp(job), @out, fxref, Pdfdl.PdStreamsFile(job), pics, plan);
-        return EfFileEarly(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, @out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, fxref, pics);
+        Emitloop.EpPagesFile(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, EfWrapOneUp(job), @out, fxref, Pdfdl.PdStreamsFile(job), pics, plan, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        return EfFileEarly(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, @out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, fxref, pics, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
     }
     public static int EfEmit(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells @out) {
         return EfEmitBudget(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, @out, Port.NewCells(), Port.NewCells());

@@ -686,8 +686,13 @@ final class Deflate {
         // the search rejects anyway.
         Port.cellsDrop(head, 0);
         Port.cellsFill(head, 32768, -1);
-        Port.cellsDrop(prev, 0);
-        Port.cellsFill(prev, dzWindow(), -1);
+        // D1793: no old link is reachable from the cleared heads.
+        // dz-insert writes prev before publishing a position. Its ring
+        // slot cannot wrap again while that position is in range.
+        if (Port.cellsLen(prev) != dzWindow()) {
+            Port.cellsDrop(prev, 0);
+            Port.cellsFill(prev, dzWindow(), -1);
+        }
         Port.cellsDrop(best, 0);
         Port.cellsPush(best, 0);
         Port.cellsPush(best, 0);

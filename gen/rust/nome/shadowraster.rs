@@ -33,13 +33,15 @@ pub(crate) fn sr_copy(src: &mut crate::port::Cells, start: i32, end: i32, mut ds
     }
     return 0;
 }
-pub fn sr_zlib(src: &mut crate::port::Cells, mut data: &mut crate::port::Cells) -> i32 {
-    let z: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    dz_zlib(src, z, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
-    sr_copy(z, 0, crate::port::cells_len(z), data);
-    return crate::port::cells_len(z);
+pub fn sr_zlib_scratch(src: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
+    dz_zlib(src, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+    crate::port::cells_append(data, zout, 0, crate::port::cells_len(zout));
+    return crate::port::cells_len(zout);
 }
-pub fn sr_image(pixels: &mut crate::port::Cells, color: i32, w: i32, h: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
+pub fn sr_zlib(src: &mut crate::port::Cells, mut data: &mut crate::port::Cells) -> i32 {
+    return sr_zlib_scratch(src, data, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+}
+pub fn sr_image(pixels: &mut crate::port::Cells, color: i32, w: i32, h: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
     let rgb: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let alpha: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut y: i32 = 0;
@@ -61,9 +63,9 @@ pub fn sr_image(pixels: &mut crate::port::Cells, color: i32, w: i32, h: i32, mut
         y += 1;
     }
     let rgb_start: i32 = crate::port::cells_len(data);
-    let rgb_size: i32 = sr_zlib(rgb, data);
+    let rgb_size: i32 = sr_zlib_scratch(rgb, data, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
     let alpha_start: i32 = crate::port::cells_len(data);
-    let alpha_size: i32 = sr_zlib(alpha, data);
+    let alpha_size: i32 = sr_zlib_scratch(alpha, data, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
     crate::port::cells_push(rows, rgb_start);
     crate::port::cells_push(rows, rgb_size);
     crate::port::cells_push(rows, w);
@@ -366,7 +368,7 @@ pub(crate) fn sr_native_text(tape: &mut crate::port::Cells, from: i32, end: i32,
     dl_put_untext_mode(out);
     return 1;
 }
-pub fn sr_expand_budget(mut tape: &mut crate::port::Cells, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
+pub fn sr_expand_scratch(mut tape: &mut crate::port::Cells, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
     let mut at: i32 = 0;
     let mut present: i32 = 0;
     while at < crate::port::cells_len(tape) {
@@ -414,7 +416,7 @@ pub fn sr_expand_budget(mut tape: &mut crate::port::Cells, faces: &[&[u8]], mut 
                 let h: i32 = (bh + (pitch - 1)) / pitch;
                 sr_surface_budget(tape, from, end, faces, x, y, pitch, w, h, src, limit_budget);
                 bu_blur(dst, src, &mut crate::port::Cells::new(), (((radius as i64) * (32 as i64)) / (pitch as i64)) as i32);
-                let image: i32 = sr_image(dst, color, w, h, data, rows);
+                let image: i32 = sr_image(dst, color, w, h, data, rows, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
                 dl_put_owner(out, -1);
                 dl_put_image(out, image, x, y, w * pitch, h * pitch);
                 sr_native_text(tape, from, end, out);
@@ -433,6 +435,9 @@ pub fn sr_expand_budget(mut tape: &mut crate::port::Cells, faces: &[&[u8]], mut 
     crate::port::cells_drop(tape, 0);
     sr_copy(out, 0, crate::port::cells_len(out), tape);
     return 1;
+}
+pub fn sr_expand_budget(mut tape: &mut crate::port::Cells, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
+    return sr_expand_scratch(tape, faces, data, rows, limit_budget, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
 }
 pub fn sr_expand(mut tape: &mut crate::port::Cells, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
     return sr_expand_budget(tape, faces, data, rows, &mut crate::port::Cells::new());

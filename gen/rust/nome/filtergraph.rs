@@ -233,7 +233,7 @@ pub(crate) fn fq_flood(mut out: &mut crate::port::Cells, n: i32, color: i32, opa
     }
     return 0;
 }
-pub(crate) fn fq_input(code: i32, space: i32, results: &mut crate::port::Cells, spaces: &mut crate::port::Cells, sg: &mut crate::port::Cells, sa: &mut crate::port::Cells, fill: i32, stroke: i32, paints: &mut crate::port::Cells, w: i32, h: i32, tolin: &mut crate::port::Cells, fromlin: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fq_input(code: i32, space: i32, results: &mut crate::port::Cells, spaces: &mut crate::port::Cells, surface: &mut crate::port::Cells, fill: i32, stroke: i32, paints: &mut crate::port::Cells, w: i32, h: i32, tolin: &mut crate::port::Cells, fromlin: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     let n: i32 = (w * h) * 4;
     // D1401: a paint server's FillPaint/StrokePaint, rendered in sRGB.
     if (code == -5) && (fill == 1) {
@@ -252,12 +252,19 @@ pub(crate) fn fq_input(code: i32, space: i32, results: &mut crate::port::Cells, 
         return 0;
     }
     if code == -1 {
-        fq_copy(sg, 0, n, out);
+        fq_copy(surface, 2, n, out);
         fq_space(out, 0, space, tolin, fromlin);
         return 0;
     }
+    // D1793: read SourceGraphic after the surface header. Only a
+    // SourceAlpha input needs a plane of black with its alpha.
     if code == -2 {
-        fq_copy(sa, 0, n, out);
+        let mut k: i32 = 0;
+        fq_zero(out, n);
+        while k < n {
+            crate::port::cells_set(out, k + 3, crate::port::cells_at(surface, k + 5));
+            k += 4;
+        }
         return 0;
     }
     // D1409: BackgroundImage and BackgroundAlpha follow the paints, in
@@ -1470,7 +1477,7 @@ pub(crate) fn fq_filter_budget(kind: i32, g: &mut crate::port::Cells, p: i32, w:
     }
     return 0;
 }
-pub(crate) fn fq_primitive(g: &mut crate::port::Cells, at: i32, w: i32, h: i32, dpi: i32, left: i32, top: i32, x0: i32, y0: i32, x1: i32, y1: i32, results: &mut crate::port::Cells, spaces: &mut crate::port::Cells, rects: &mut crate::port::Cells, sg: &mut crate::port::Cells, sa: &mut crate::port::Cells, fill: i32, stroke: i32, paints: &mut crate::port::Cells, tolin: &mut crate::port::Cells, fromlin: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fq_primitive(g: &mut crate::port::Cells, at: i32, w: i32, h: i32, dpi: i32, left: i32, top: i32, x0: i32, y0: i32, x1: i32, y1: i32, results: &mut crate::port::Cells, spaces: &mut crate::port::Cells, rects: &mut crate::port::Cells, surface: &mut crate::port::Cells, fill: i32, stroke: i32, paints: &mut crate::port::Cells, tolin: &mut crate::port::Cells, fromlin: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
     let kind: i32 = crate::port::cells_at(g, at);
     let in1: i32 = crate::port::cells_at(g, at + 1);
     let in2: i32 = crate::port::cells_at(g, at + 2);
@@ -1481,17 +1488,23 @@ pub(crate) fn fq_primitive(g: &mut crate::port::Cells, at: i32, w: i32, h: i32, 
     let b: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let index: i32 = crate::port::cells_len(spaces);
     lk_charge_pixels(budget, w, h);
-    if (in1 >= -6) && (in1 < index) {
-        fq_input(in1, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, a);
+    // The local and routed implementations consume the same inputs.
+    let inputs: i32 = fq_filter_inputs(kind);
+    if inputs >= 1 {
+        if (in1 >= -6) && (in1 < index) {
+            fq_input(in1, space, results, spaces, surface, fill, stroke, paints, w, h, tolin, fromlin, a);
+        }
+        if crate::port::cells_len(a) < n {
+            fq_zero(a, n);
+        }
     }
-    if (in2 >= -6) && (in2 < index) {
-        fq_input(in2, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, b);
-    }
-    if crate::port::cells_len(a) < n {
-        fq_zero(a, n);
-    }
-    if crate::port::cells_len(b) < n {
-        fq_zero(b, n);
+    if inputs == 2 {
+        if (in2 >= -6) && (in2 < index) {
+            fq_input(in2, space, results, spaces, surface, fill, stroke, paints, w, h, tolin, fromlin, b);
+        }
+        if crate::port::cells_len(b) < n {
+            fq_zero(b, n);
+        }
     }
     if kind == 5 {
         let routed: i32 = rr_filter_route(kind, w, h, space);
@@ -1502,7 +1515,7 @@ pub(crate) fn fq_primitive(g: &mut crate::port::Cells, at: i32, w: i32, h: i32, 
         while k < crate::port::cells_at(g, p) {
             let code: i32 = crate::port::cells_at(g, p + 1 + k);
             if (code >= -6) && (code < index) {
-                fq_input(code, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, layer);
+                fq_input(code, space, results, spaces, surface, fill, stroke, paints, w, h, tolin, fromlin, layer);
                 if routed == 1 {
                     crate::port::cells_append(samples, layer, 0, n);
                 } else {
@@ -1794,8 +1807,6 @@ pub fn fq_run(source: &mut crate::port::Cells, g: &mut crate::port::Cells, at: i
     let h: i32 = bottom - top;
     let n: i32 = (w * h) * 4;
     let surface: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let sg: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let sa: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tolin: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let fromlin: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1813,8 +1824,6 @@ pub fn fq_run(source: &mut crate::port::Cells, g: &mut crate::port::Cells, at: i
     if rr_render(source, faces, data, rows, bgbase, dpi, w, h, left, top, surface, budget, rr_svg_filter_island(), -1) < 0 {
         return -1;
     }
-    fq_copy(surface, 2, n, sg);
-    fq_alpha_of(sg, sa);
     fq_luts(tolin, fromlin);
     // D1401: a paint server's FillPaint and StrokePaint tapes follow the
     // primitives; each is rendered once, transparent if refused.
@@ -1911,28 +1920,31 @@ pub fn fq_run(source: &mut crate::port::Cells, g: &mut crate::port::Cells, at: i
                 fq_space(out, 0, crate::port::cells_at(g, q + 7), tolin, fromlin);
             }
         } else {
-            fq_primitive(g, q, w, h, dpi, left, top, cx0, cy0, cx1, cy1, results, spaces, rects, sg, sa, fill, stroke, paints, tolin, fromlin, out, budget);
+            fq_primitive(g, q, w, h, dpi, left, top, cx0, cy0, cx1, cy1, results, spaces, rects, surface, fill, stroke, paints, tolin, fromlin, out, budget);
         }
         if crate::port::cells_len(out) < n {
             fq_zero(out, n);
         }
         fq_mask(out, w, h, cx0, cy0, cx1, cy1);
-        crate::port::cells_append(results, out, 0, n);
-        crate::port::cells_push(spaces, crate::port::cells_at(g, q + 7));
-        crate::port::cells_push(rects, cx0);
-        crate::port::cells_push(rects, cy0);
-        crate::port::cells_push(rects, cx1);
-        crate::port::cells_push(rects, cy1);
+        // Only earlier primitives need an address in results.
+        if (i + 1) == count {
+            crate::port::cells_drop(out, n);
+            fq_space(out, crate::port::cells_at(g, q + 7), 0, tolin, fromlin);
+            crate::port::cells_drop(pixels, 0);
+            crate::port::cells_push(pixels, w);
+            crate::port::cells_push(pixels, h);
+            crate::port::cells_append(pixels, out, 0, n);
+        } else {
+            crate::port::cells_append(results, out, 0, n);
+            crate::port::cells_push(spaces, crate::port::cells_at(g, q + 7));
+            crate::port::cells_push(rects, cx0);
+            crate::port::cells_push(rects, cy0);
+            crate::port::cells_push(rects, cx1);
+            crate::port::cells_push(rects, cy1);
+        }
         q += sf_prim_size(g, q);
         i += 1;
     }
-    let last: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    fq_copy(results, (count - 1) * n, n, last);
-    fq_space(last, crate::port::cells_at(spaces, count - 1), 0, tolin, fromlin);
-    crate::port::cells_drop(pixels, 0);
-    crate::port::cells_push(pixels, w);
-    crate::port::cells_push(pixels, h);
-    crate::port::cells_append(pixels, last, 0, n);
     // Pixel units: the caller places the island under a scale of 96/dpi,
     // so its corners land on whole device pixels rather than rounded LU.
     crate::port::cells_drop(geometry, 0);

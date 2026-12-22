@@ -607,7 +607,7 @@ func TapeEach(lattice *Cells, first, end, mode int32, index, geo, tags, tapes, s
 
 // FontJob is `nome.emitloop`'s `ep-font-job`, set by the engine layer (PP3,
 // D1481). Nil leaves `FontEach` answering 0, and kin prepares the faces.
-var FontJob func(faces [][]byte, keeps, kspan, uni *Cells, flate, f int32, rec *Cells) int32
+var FontJob func(faces [][]byte, keeps, kspan, uni *Cells, flate, f int32, rec, out, tmp, st, head, prev, best, toks *Cells) int32
 
 // @kin:link:form:font-each: {:template "port.FontEach({0}, {1}, {2}, {3}, {4}, {5}, {6})" :import "nome/port" :arity 7}
 //
@@ -625,7 +625,9 @@ func FontEach(faces [][]byte, keeps, kspan, uni *Cells, flate int32, recs, rspan
 	outs := make([][]int32, n)
 	ParallelFor(n, func(i int) {
 		rec := NewCells()
-		FontJob(faces, keeps, kspan, uni, flate, int32(i), rec)
+		s := zlibScratchPool.Get().(*zlibScratch)
+		defer zlibScratchPool.Put(s)
+		FontJob(faces, keeps, kspan, uni, flate, int32(i), rec, s.out, s.tmp, s.st, s.head, s.prev, s.best, s.toks)
 		outs[i] = rec.V
 	})
 	for _, o := range outs {

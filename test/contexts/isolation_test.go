@@ -429,8 +429,8 @@ func TestFontJobsGiveKinsBytes(t *testing.T) {
 	port.FontJob = nil
 	want := sha256.Sum256(mustNome(mustNome(nome.New(scopeConfig("1", "off", "simplex", 20000))).Render(src, medium)))
 	var jobs atomic.Int64
-	port.FontJob = func(faces [][]byte, keeps, kspan, uni *port.Cells, flate, f int32, rec *port.Cells) int32 {
-		r := saved(faces, keeps, kspan, uni, flate, f, rec)
+	port.FontJob = func(faces [][]byte, keeps, kspan, uni *port.Cells, flate, f int32, rec, out, tmp, st, head, prev, best, toks *port.Cells) int32 {
+		r := saved(faces, keeps, kspan, uni, flate, f, rec, out, tmp, st, head, prev, best, toks)
 		if len(rec.V) > 0 {
 			jobs.Add(1)
 		}

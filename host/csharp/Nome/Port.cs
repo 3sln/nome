@@ -717,7 +717,8 @@ internal static class Port {
     }
 
     /// `nome.emitloop`'s `ep-font-job` (PP3, D1481), registered by the engine layer.
-    public delegate int FontJobFn(byte[][] faces, Cells keeps, Cells kspan, Cells uni, int flate, int f, Cells rec);
+    public delegate int FontJobFn(byte[][] faces, Cells keeps, Cells kspan, Cells uni, int flate, int f, Cells rec,
+            Cells zout, Cells tmp, Cells st, Cells head, Cells prev, Cells best, Cells toks);
 
     /// The registered font job; null leaves FontEach answering 0.
     public static volatile FontJobFn FontJob;
@@ -735,7 +736,8 @@ internal static class Port {
         var outs = new int[n][];
         ParFor(n, i => {
             var rec = new Cells();
-            j(faces, keeps, kspan, uni, flate, i, rec);
+            var s = zlibScratch.Value;
+            j(faces, keeps, kspan, uni, flate, i, rec, s[1], s[2], s[3], s[4], s[5], s[6], s[7]);
             outs[i] = new int[rec.N];
             System.Array.Copy(rec.V, outs[i], rec.N);
         });

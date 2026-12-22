@@ -1085,7 +1085,7 @@ final class Emitloop {
     public static int epPagesBudget(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget) {
         return epPagesFields(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, Port.newCells());
     }
-    public static int epLowerPage(Port.Cells tape, Port.Cells radii, Port.Cells images, Port.Cells geo, int prog, int pg, int pidbase, int bgbase, byte[][] faces, Port.Cells svgprepared, int hadSvg, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells limitBudget, int islandDpi, Port.Cells vidx, Port.Cells pidx) {
+    public static int epLowerPage(Port.Cells tape, Port.Cells radii, Port.Cells images, Port.Cells geo, int prog, int pg, int pidbase, int bgbase, byte[][] faces, Port.Cells svgprepared, int hadSvg, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells limitBudget, int islandDpi, Port.Cells vidx, Port.Cells pidx, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         // D1671: `vidx` and `pidx` are the page loop's picture indexes, empty
         // before its first page (`si-variants-index`).
         int svg = hadSvg;
@@ -1094,7 +1094,7 @@ final class Emitloop {
         // picture's variants (`si-variants-budget`) append rows (B6).
         epPageBgImages(geo, pg, tape, pidbase);
         if (Shadowvalue.svStart(radii) < Port.cellsLen(radii)) {
-            Shadowraster.srExpandBudget(tape, faces, imgbytes, imgrows, limitBudget);
+            Shadowraster.srExpandScratch(tape, faces, imgbytes, imgrows, limitBudget, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         }
         if ((Clipeffect.hcStart(images) >= 0) || (Maskeffect.hmStart(images) >= 0)) {
             int lowered = Svgimage.siPageEffectsBudget(tape, faces, epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxWidth()), epFlip(geo, prog, pg), svgprepared, bgbase, imgbytes, imgrows, limitBudget);
@@ -1118,7 +1118,7 @@ final class Emitloop {
             }
         }
         if ((svg == 1) || (Filtervalue.fvPrograms(radii) == 1)) {
-            if (Filterpaint.fcResolveBudget(tape, faces, epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxWidth()), epFlip(geo, prog, pg), bgbase, imgbytes, imgrows, limitBudget, islandDpi) < 0) {
+            if (Filterpaint.fcResolveBudget(tape, faces, epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxWidth()), epFlip(geo, prog, pg), bgbase, imgbytes, imgrows, limitBudget, islandDpi, zout, ztmp, zst, zhead, zprev, zbest, ztoks) < 0) {
                 throw new IllegalArgumentException("CSS filter lowering requires an admitted source composite");
             }
         }
@@ -1462,14 +1462,14 @@ final class Emitloop {
         }
         return 0;
     }
-    public static int epLowerPageParts(Port.Cells tape, int mlen, Port.Cells radii, Port.Cells images, Port.Cells geo, int prog, int pg, int pidbase, int bgbase, byte[][] faces, Port.Cells svgprepared, int hadSvg, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells limitBudget, int islandDpi, Port.Cells vidx, Port.Cells pidx) {
+    public static int epLowerPageParts(Port.Cells tape, int mlen, Port.Cells radii, Port.Cells images, Port.Cells geo, int prog, int pg, int pidbase, int bgbase, byte[][] faces, Port.Cells svgprepared, int hadSvg, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells limitBudget, int islandDpi, Port.Cells vidx, Port.Cells pidx, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         // `ep-lower-page` (SVG islands, masks, filters, image rendering), and
         // in the BG oracle build (D1768) the proof that where it leaves the
         // page's margin boxes as they were, its body lowered ALONE -- before
         // the margin boxes exist -- is the body part of the page lowered at
         // once, with the same pictures, budget and indexes after it.
         if (Running.rnBgOracle() == 0) {
-            return epLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, hadSvg, imgrows, imgbytes, limitBudget, islandDpi, vidx, pidx);
+            return epLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, hadSvg, imgrows, imgbytes, limitBudget, islandDpi, vidx, pidx, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         }
         Port.Cells t0 = Port.newCells();
         Port.Cells r0 = Port.newCells();
@@ -1484,7 +1484,7 @@ final class Emitloop {
         epCopy(limitBudget, k0);
         epCopy(vidx, v0);
         epCopy(pidx, p0);
-        svg = epLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, hadSvg, imgrows, imgbytes, limitBudget, islandDpi, vidx, pidx);
+        svg = epLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, hadSvg, imgrows, imgbytes, limitBudget, islandDpi, vidx, pidx, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         int n0 = Port.cellsLen(t0);
         if (mlen <= n0) {
             if (epCellsSame(t0, tape) == 0) {
@@ -1496,7 +1496,7 @@ final class Emitloop {
                     Port.Cells lowered = Port.newCells();
                     Port.cellsAppend(body, t0, 0, n0 - mlen);
                     Port.cellsAppend(lowered, tape, 0, b);
-                    int bsvg = epLowerPage(body, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, hadSvg, r0, b0, k0, islandDpi, v0, p0);
+                    int bsvg = epLowerPage(body, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, hadSvg, r0, b0, k0, islandDpi, v0, p0, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
                     if (bsvg != svg) {
                         throw new IllegalArgumentException("D1768 oracle: a page's body lowered alone answers another SVG state");
                     }
@@ -1518,9 +1518,9 @@ final class Emitloop {
         return epPagesColour(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, Port.newCells(), Port.newCells(), epOneUp());
     }
     public static int epPagesColour(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget, Port.Cells fields, Port.Cells xform, Port.Cells psheet, int wrap) {
-        return epPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, Port.newCells(), Port.newCells(), 0, Port.newCells(), Port.newCells());
+        return epPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, Port.newCells(), Port.newCells(), 0, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells());
     }
-    public static int epPagesFile(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget, Port.Cells fields, Port.Cells xform, Port.Cells psheet, int wrap, Port.Cells out, Port.Cells xref, int flush, Port.Cells pics, Port.Cells plan) {
+    public static int epPagesFile(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget, Port.Cells fields, Port.Cells xform, Port.Cells psheet, int wrap, Port.Cells out, Port.Cells xref, int flush, Port.Cells pics, Port.Cells plan, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         // `ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each
         // window's content streams written into it as the window flushes.
         // Every page's display list as a content stream: the area moved
@@ -1547,13 +1547,6 @@ final class Emitloop {
         int nfaces = (faces).length;
         int svg = Svgimage.siNeeded(imgrows);
         Port.Cells whole = Port.newCells();
-        Port.Cells zout = Port.newCells();
-        Port.Cells ztmp = Port.newCells();
-        Port.Cells zst = Port.newCells();
-        Port.Cells zhead = Port.newCells();
-        Port.Cells zprev = Port.newCells();
-        Port.Cells zbest = Port.newCells();
-        Port.Cells ztoks = Port.newCells();
         Port.Cells win = Port.newCells();
         Port.Cells wspans = Port.newCells();
         Port.Cells tapes = Port.newCells();
@@ -1627,7 +1620,7 @@ final class Emitloop {
             if (mlen <= Port.cellsLen(tape)) {
                 Port.cellsAppend(msuf, tape, Port.cellsLen(tape) - mlen, mlen);
             }
-            svg = epLowerPageParts(tape, mlen, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, pageBudget, Settings.skOf(Settings.skFilterDpi()), vidx, pidx);
+            svg = epLowerPageParts(tape, mlen, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, pageBudget, Settings.skOf(Settings.skFilterDpi()), vidx, pidx, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             int b0 = epMarginSplit(tape, mlen, msuf);
             if (b0 >= 0) {
                 Svgimage.siPictureRefs(tape, 0, b0, bgbase, live);
@@ -1786,12 +1779,12 @@ final class Emitloop {
         Para.paUniFace(uni, f, funi);
         return n;
     }
-    public static int epFontJob(byte[][] faces, Port.Cells keeps, Port.Cells kspan, Port.Cells uni, int flate, int f, Port.Cells rec) {
+    public static int epFontJob(byte[][] faces, Port.Cells keeps, Port.Cells kspan, Port.Cells uni, int flate, int f, Port.Cells rec, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         // PP3 (D1481): face `f`'s `pd-font-prepare` record -- its checks,
         // subset and compressed streams -- AS AN INDEPENDENT JOB: it reads
         // the face table and the glyph lists and writes only `rec`, so any
         // thread may run it. A face no page drew gets an empty record.
-        // Its scratch is its own, a job's arenas are never shared.
+        // D1793: its worker lends the same exclusive scratch as for a page.
         Port.cellsDrop(rec, 0);
         if (epKeepCount(kspan, f) == 0) {
             return 0;
@@ -1805,17 +1798,10 @@ final class Emitloop {
         Port.Cells fbytes = Port.newCells();
         Port.Cells lo = Port.newCells();
         Port.Cells dir = Port.newCells();
-        Port.Cells zout = Port.newCells();
-        Port.Cells ztmp = Port.newCells();
-        Port.Cells zst = Port.newCells();
-        Port.Cells zhead = Port.newCells();
-        Port.Cells zprev = Port.newCells();
-        Port.Cells zbest = Port.newCells();
-        Port.Cells ztoks = Port.newCells();
         epFontInputs(face, keeps, kspan, uni, f, keep, sub, name, funi);
         return Pdfdl.pdFontPrepare(face, keep, funi, flate, rec, sub, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
     }
-    public static int epFontRecords(byte[][] faces, Port.Cells keeps, Port.Cells kspan, Port.Cells uni, int flate, Port.Cells recs, Port.Cells rspans, Port.Cells rec) {
+    public static int epFontRecords(byte[][] faces, Port.Cells keeps, Port.Cells kspan, Port.Cells uni, int flate, Port.Cells recs, Port.Cells rspans, Port.Cells rec, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         // PP3 (D1481): every face's `ep-font-job` record, into `recs` in FACE
         // ORDER with each one's (start, length) in `rspans`. The jobs run
         // through the host's executor (`font-each`, PP0): the partition is
@@ -1829,7 +1815,7 @@ final class Emitloop {
         if (Port.fontEach(faces, keeps, kspan, uni, flate, recs, rspans) == 0) {
             int f = 0;
             while (f < (faces).length) {
-                epFontJob(faces, keeps, kspan, uni, flate, f, rec);
+                epFontJob(faces, keeps, kspan, uni, flate, f, rec, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
                 Port.cellsPush(rspans, Port.cellsLen(recs));
                 Port.cellsPush(rspans, Port.cellsLen(rec));
                 Port.cellsAppend(recs, rec, 0, Port.cellsLen(rec));

@@ -35,7 +35,7 @@
             [nome.clipeffect :refer [hc-start]]
             [nome.htmlclip :refer [hc-build]]
             [nome.usedtext :refer [ut-from ut-to us-image-rendering ut-blend-mode ut-isolation ut-any-blend ut-mask-active ut-any-mask ut-clip-active]]
-            [nome.shadowraster :refer [sr-expand sr-expand-budget]]
+            [nome.shadowraster :refer [sr-expand sr-expand-scratch]]
             [nome.shadowvalue :refer [sv-build sv-enabled sv-start sv-has]]
             [nome.transformpaint :refer [hp-build]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-count bf-el]]
@@ -958,7 +958,9 @@
 (defn ^:pub ^I32 ep-lower-page [^:mut ^Cells tape ^Cells radii ^Cells images ^Cells geo
                              ^I32 prog ^I32 pg ^I32 pidbase ^I32 bgbase ^Blobs faces
                              ^Cells svgprepared ^I32 had-svg ^:mut ^Cells imgrows ^:mut ^Cells imgbytes
-                             ^:mut ^Cells limit-budget ^I32 island-dpi ^:mut ^Cells vidx ^:mut ^Cells pidx]
+                             ^:mut ^Cells limit-budget ^I32 island-dpi ^:mut ^Cells vidx ^:mut ^Cells pidx
+        ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst ^:mut ^Cells zhead
+        ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks]
   (comment "D1671: `vidx` and `pidx` are the page loop's picture indexes, empty")
   (comment "before its first page (`si-variants-index`).")
   (let [^:mut ^I32 svg had-svg]
@@ -966,7 +968,7 @@
     (comment "of the pictures -- counted BEFORE the first page, since a vector")
     (comment "picture's variants (`si-variants-budget`) append rows (B6).")
     (ep-page-bg-images geo pg tape pidbase)
-    (if (< (sv-start radii) (cells-len radii)) (sr-expand-budget tape faces imgbytes imgrows limit-budget))
+    (if (< (sv-start radii) (cells-len radii)) (sr-expand-scratch tape faces imgbytes imgrows limit-budget zout ztmp zst zhead zprev zbest ztoks))
     (if (or (>= (hc-start images) 0) (>= (hm-start images) 0))
       (let [^I32 lowered (si-page-effects-budget tape faces (ep-page-geo geo prog pg (pcx-geo-box-width))
                                                   (ep-flip geo prog pg) svgprepared bgbase imgbytes imgrows limit-budget)]
@@ -981,7 +983,7 @@
         (panic "HTML filter image lowering failed")))
     (if (or (== svg 1) (== (fv-programs radii) 1))
       (if (< (fc-resolve-budget tape faces (ep-page-geo geo prog pg (pcx-geo-box-width))
-                               (ep-flip geo prog pg) bgbase imgbytes imgrows limit-budget island-dpi) 0)
+                               (ep-flip geo prog pg) bgbase imgbytes imgrows limit-budget island-dpi zout ztmp zst zhead zprev zbest ztoks) 0)
         (panic "CSS filter lowering requires an admitted source composite")))
     (return svg)))
 
@@ -1246,7 +1248,9 @@
 (defn ^:pub ^I32 ep-lower-page-parts [^:mut ^Cells tape ^I32 mlen ^Cells radii ^Cells images ^Cells geo
                                       ^I32 prog ^I32 pg ^I32 pidbase ^I32 bgbase ^Blobs faces
                                       ^Cells svgprepared ^I32 had-svg ^:mut ^Cells imgrows ^:mut ^Cells imgbytes
-                                      ^:mut ^Cells limit-budget ^I32 island-dpi ^:mut ^Cells vidx ^:mut ^Cells pidx]
+                                      ^:mut ^Cells limit-budget ^I32 island-dpi ^:mut ^Cells vidx ^:mut ^Cells pidx
+        ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst ^:mut ^Cells zhead
+        ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks]
   (comment "`ep-lower-page` (SVG islands, masks, filters, image rendering), and")
   (comment "in the BG oracle build (D1768) the proof that where it leaves the")
   (comment "page's margin boxes as they were, its body lowered ALONE -- before")
@@ -1254,14 +1258,14 @@
   (comment "once, with the same pictures, budget and indexes after it.")
   (if (== (rn-bg-oracle) 0)
     (return (ep-lower-page tape radii images geo prog pg pidbase bgbase faces svgprepared had-svg
-                           imgrows imgbytes limit-budget island-dpi vidx pidx)))
+                           imgrows imgbytes limit-budget island-dpi vidx pidx zout ztmp zst zhead zprev zbest ztoks)))
   (let [^Cells t0 (new-cells) ^Cells r0 (new-cells) ^Cells b0 (new-cells)
         ^Cells k0 (new-cells) ^Cells v0 (new-cells) ^Cells p0 (new-cells)
         ^:mut ^I32 svg 0]
     (ep-copy tape t0) (ep-copy imgrows r0) (ep-copy imgbytes b0)
     (ep-copy limit-budget k0) (ep-copy vidx v0) (ep-copy pidx p0)
     (set svg (ep-lower-page tape radii images geo prog pg pidbase bgbase faces svgprepared had-svg
-                            imgrows imgbytes limit-budget island-dpi vidx pidx))
+                            imgrows imgbytes limit-budget island-dpi vidx pidx zout ztmp zst zhead zprev zbest ztoks))
     (let [^I32 n0 (cells-len t0)]
       (if (<= mlen n0)
         (if (== (ep-cells-same t0 tape) 0)
@@ -1273,7 +1277,7 @@
                   (cells-append body t0 0 (- n0 mlen))
                   (cells-append lowered tape 0 b)
                   (let [^I32 bsvg (ep-lower-page body radii images geo prog pg pidbase bgbase faces svgprepared
-                                                 had-svg r0 b0 k0 island-dpi v0 p0)]
+                                                 had-svg r0 b0 k0 island-dpi v0 p0 zout ztmp zst zhead zprev zbest ztoks)]
                     (if (!= bsvg svg)
                       (panic "D1768 oracle: a page's body lowered alone answers another SVG state"))
                     (if (== (ep-cells-same body lowered) 0)
@@ -1316,7 +1320,7 @@
   (return (ep-pages-file steps colours borders radii images lattice index placed windows
                          frags texts runs mode geo prog pages imgrows imgbytes svgprepared bgbase faces
                          streams pindex psizes patterns gforms gbytes alphas keeps kspan tags
-                         limit-budget fields xform psheet wrap (new-cells) (new-cells) 0 (new-cells) (new-cells))))
+                         limit-budget fields xform psheet wrap (new-cells) (new-cells) 0 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 ep-pages-file [^Cells steps ^Cells colours ^Cells borders
                            ^Cells radii ^Cells images ^Cells lattice
@@ -1331,7 +1335,9 @@
                            ^:mut ^Cells kspan ^:mut ^Cells tags ^:mut ^Cells limit-budget ^:mut ^Cells fields
                            ^:mut ^Cells xform ^:mut ^Cells psheet ^I32 wrap
                            ^:mut ^Cells out ^:mut ^Cells xref ^I32 flush ^:mut ^Cells pics
-                           ^Cells plan]
+                           ^Cells plan
+        ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst ^:mut ^Cells zhead
+        ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks]
   (comment "`ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each")
   (comment "window's content streams written into it as the window flushes.")
   (comment "Every page's display list as a content stream: the area moved")
@@ -1356,9 +1362,7 @@
   (comment "the same window's tapes are built first as jobs (PP2/D1480,")
   (comment "`ep-tape-window`).")
   (let [^I32 nfaces (blobs-len faces) ^:mut ^I32 svg (si-needed imgrows)
-        ^Cells whole (new-cells) ^Cells zout (new-cells) ^Cells ztmp (new-cells)
-        ^Cells zst (new-cells) ^Cells zhead (new-cells) ^Cells zprev (new-cells)
-        ^Cells zbest (new-cells) ^Cells ztoks (new-cells)
+        ^Cells whole (new-cells)
         ^Cells win (new-cells) ^Cells wspans (new-cells)
         ^Cells tapes (new-cells) ^Cells tspans (new-cells)
         ^Cells ops (new-cells)
@@ -1417,7 +1421,7 @@
           (cells-drop msuf 0)
           (if (<= mlen (cells-len tape)) (cells-append msuf tape (- (cells-len tape) mlen) mlen))
           (set svg (ep-lower-page-parts tape mlen radii images geo prog pg pidbase bgbase faces
-                                        svgprepared svg imgrows imgbytes page-budget (sk-of (sk-filter-dpi)) vidx pidx))
+                                        svgprepared svg imgrows imgbytes page-budget (sk-of (sk-filter-dpi)) vidx pidx zout ztmp zst zhead zprev zbest ztoks))
           (let [^I32 b0 (ep-margin-split tape mlen msuf)]
             (if (>= b0 0)
               (do (si-picture-refs tape 0 b0 bgbase live)
@@ -1546,27 +1550,28 @@
     (return n)))
 
 (defn ^:pub ^I32 ep-font-job [^Blobs faces ^Cells keeps ^Cells kspan ^Cells uni
-                               ^I32 flate ^I32 f ^:mut ^Cells rec]
+                               ^I32 flate ^I32 f ^:mut ^Cells rec
+        ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst ^:mut ^Cells zhead
+        ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks]
   (comment "PP3 (D1481): face `f`'s `pd-font-prepare` record -- its checks,")
   (comment "subset and compressed streams -- AS AN INDEPENDENT JOB: it reads")
   (comment "the face table and the glyph lists and writes only `rec`, so any")
   (comment "thread may run it. A face no page drew gets an empty record.")
-  (comment "Its scratch is its own, a job's arenas are never shared.")
+  (comment "D1793: its worker lends the same exclusive scratch as for a page.")
   (cells-drop rec 0)
   (if (== (ep-keep-count kspan f) 0) (return 0))
   (let [^Blob face (blobs-at faces f) ^Cells keep (new-cells) ^Cells sub (new-cells)
         ^Cells name (new-cells) ^Cells funi (new-cells) ^Cells flags (new-cells)
-        ^Cells fbytes (new-cells) ^Cells lo (new-cells) ^Cells dir (new-cells)
-        ^Cells zout (new-cells) ^Cells ztmp (new-cells) ^Cells zst (new-cells)
-        ^Cells zhead (new-cells) ^Cells zprev (new-cells) ^Cells zbest (new-cells)
-        ^Cells ztoks (new-cells)]
+        ^Cells fbytes (new-cells) ^Cells lo (new-cells) ^Cells dir (new-cells)]
     (ep-font-inputs face keeps kspan uni f keep sub name funi)
     (return (pd-font-prepare face keep funi flate rec sub flags fbytes lo dir zout ztmp
                              zst zhead zprev zbest ztoks))))
 
 (defn ^:pub ^I32 ep-font-records [^Blobs faces ^Cells keeps ^Cells kspan ^Cells uni
                                    ^I32 flate ^:mut ^Cells recs ^:mut ^Cells rspans
-                                   ^:mut ^Cells rec]
+                                   ^:mut ^Cells rec
+        ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst ^:mut ^Cells zhead
+        ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks]
   (comment "PP3 (D1481): every face's `ep-font-job` record, into `recs` in FACE")
   (comment "ORDER with each one's (start, length) in `rspans`. The jobs run")
   (comment "through the host's executor (`font-each`, PP0): the partition is")
@@ -1580,7 +1585,7 @@
   (if (== (font-each faces keeps kspan uni flate recs rspans) 0)
     (let [^:mut ^I32 f 0]
       (while (< f (blobs-len faces))
-        (do (ep-font-job faces keeps kspan uni flate f rec)
+        (do (ep-font-job faces keeps kspan uni flate f rec zout ztmp zst zhead zprev zbest ztoks)
             (cells-push rspans (cells-len recs))
             (cells-push rspans (cells-len rec))
             (cells-append recs rec 0 (cells-len rec))

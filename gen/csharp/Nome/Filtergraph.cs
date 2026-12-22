@@ -220,7 +220,7 @@ internal static class Filtergraph {
         }
         return 0;
     }
-    internal static int FqInput(int code, int space, Port.Cells results, Port.Cells spaces, Port.Cells sg, Port.Cells sa, int fill, int stroke, Port.Cells paints, int w, int h, Port.Cells tolin, Port.Cells fromlin, Port.Cells @out) {
+    internal static int FqInput(int code, int space, Port.Cells results, Port.Cells spaces, Port.Cells surface, int fill, int stroke, Port.Cells paints, int w, int h, Port.Cells tolin, Port.Cells fromlin, Port.Cells @out) {
         int n = (w * h) * 4;
         // D1401: a paint server's FillPaint/StrokePaint, rendered in sRGB.
         if ((code == -5) && (fill == 1)) {
@@ -239,12 +239,19 @@ internal static class Filtergraph {
             return 0;
         }
         if (code == -1) {
-            FqCopy(sg, 0, n, @out);
+            FqCopy(surface, 2, n, @out);
             FqSpace(@out, 0, space, tolin, fromlin);
             return 0;
         }
+        // D1793: read SourceGraphic after the surface header. Only a
+        // SourceAlpha input needs a plane of black with its alpha.
         if (code == -2) {
-            FqCopy(sa, 0, n, @out);
+            int k = 0;
+            FqZero(@out, n);
+            while (k < n) {
+                Port.CellsSet(@out, k + 3, Port.CellsAt(surface, k + 5));
+                k += 4;
+            }
             return 0;
         }
         // D1409: BackgroundImage and BackgroundAlpha follow the paints, in
@@ -1457,7 +1464,7 @@ internal static class Filtergraph {
         }
         return 0;
     }
-    internal static int FqPrimitive(Port.Cells g, int at, int w, int h, int dpi, int left, int top, int x0, int y0, int x1, int y1, Port.Cells results, Port.Cells spaces, Port.Cells rects, Port.Cells sg, Port.Cells sa, int fill, int stroke, Port.Cells paints, Port.Cells tolin, Port.Cells fromlin, Port.Cells @out, Port.Cells budget) {
+    internal static int FqPrimitive(Port.Cells g, int at, int w, int h, int dpi, int left, int top, int x0, int y0, int x1, int y1, Port.Cells results, Port.Cells spaces, Port.Cells rects, Port.Cells surface, int fill, int stroke, Port.Cells paints, Port.Cells tolin, Port.Cells fromlin, Port.Cells @out, Port.Cells budget) {
         int kind = Port.CellsAt(g, at);
         int in1 = Port.CellsAt(g, at + 1);
         int in2 = Port.CellsAt(g, at + 2);
@@ -1468,17 +1475,23 @@ internal static class Filtergraph {
         Port.Cells b = Port.NewCells();
         int index = Port.CellsLen(spaces);
         Limits.LkChargePixels(budget, w, h);
-        if ((in1 >= -6) && (in1 < index)) {
-            FqInput(in1, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, a);
+        // The local and routed implementations consume the same inputs.
+        int inputs = FqFilterInputs(kind);
+        if (inputs >= 1) {
+            if ((in1 >= -6) && (in1 < index)) {
+                FqInput(in1, space, results, spaces, surface, fill, stroke, paints, w, h, tolin, fromlin, a);
+            }
+            if (Port.CellsLen(a) < n) {
+                FqZero(a, n);
+            }
         }
-        if ((in2 >= -6) && (in2 < index)) {
-            FqInput(in2, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, b);
-        }
-        if (Port.CellsLen(a) < n) {
-            FqZero(a, n);
-        }
-        if (Port.CellsLen(b) < n) {
-            FqZero(b, n);
+        if (inputs == 2) {
+            if ((in2 >= -6) && (in2 < index)) {
+                FqInput(in2, space, results, spaces, surface, fill, stroke, paints, w, h, tolin, fromlin, b);
+            }
+            if (Port.CellsLen(b) < n) {
+                FqZero(b, n);
+            }
         }
         if (kind == 5) {
             int routed = Rasterroute.RrFilterRoute(kind, w, h, space);
@@ -1489,7 +1502,7 @@ internal static class Filtergraph {
             while (k < Port.CellsAt(g, p)) {
                 int code = Port.CellsAt(g, p + 1 + k);
                 if ((code >= -6) && (code < index)) {
-                    FqInput(code, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, layer);
+                    FqInput(code, space, results, spaces, surface, fill, stroke, paints, w, h, tolin, fromlin, layer);
                     if (routed == 1) {
                         Port.CellsAppend(samples, layer, 0, n);
                     } else {
@@ -1781,8 +1794,6 @@ internal static class Filtergraph {
         int h = bottom - top;
         int n = (w * h) * 4;
         Port.Cells surface = Port.NewCells();
-        Port.Cells sg = Port.NewCells();
-        Port.Cells sa = Port.NewCells();
         Port.Cells tolin = Port.NewCells();
         Port.Cells fromlin = Port.NewCells();
         Port.Cells results = Port.NewCells();
@@ -1800,8 +1811,6 @@ internal static class Filtergraph {
         if (Rasterroute.RrRender(source, faces, data, rows, bgbase, dpi, w, h, left, top, surface, budget, Rasterroute.RrSvgFilterIsland(), -1) < 0) {
             return -1;
         }
-        FqCopy(surface, 2, n, sg);
-        FqAlphaOf(sg, sa);
         FqLuts(tolin, fromlin);
         // D1401: a paint server's FillPaint and StrokePaint tapes follow the
         // primitives; each is rendered once, transparent if refused.
@@ -1898,28 +1907,31 @@ internal static class Filtergraph {
                     FqSpace(@out, 0, Port.CellsAt(g, q + 7), tolin, fromlin);
                 }
             } else {
-                FqPrimitive(g, q, w, h, dpi, left, top, cx0, cy0, cx1, cy1, results, spaces, rects, sg, sa, fill, stroke, paints, tolin, fromlin, @out, budget);
+                FqPrimitive(g, q, w, h, dpi, left, top, cx0, cy0, cx1, cy1, results, spaces, rects, surface, fill, stroke, paints, tolin, fromlin, @out, budget);
             }
             if (Port.CellsLen(@out) < n) {
                 FqZero(@out, n);
             }
             FqMask(@out, w, h, cx0, cy0, cx1, cy1);
-            Port.CellsAppend(results, @out, 0, n);
-            Port.CellsPush(spaces, Port.CellsAt(g, q + 7));
-            Port.CellsPush(rects, cx0);
-            Port.CellsPush(rects, cy0);
-            Port.CellsPush(rects, cx1);
-            Port.CellsPush(rects, cy1);
+            // Only earlier primitives need an address in results.
+            if ((i + 1) == count) {
+                Port.CellsDrop(@out, n);
+                FqSpace(@out, Port.CellsAt(g, q + 7), 0, tolin, fromlin);
+                Port.CellsDrop(pixels, 0);
+                Port.CellsPush(pixels, w);
+                Port.CellsPush(pixels, h);
+                Port.CellsAppend(pixels, @out, 0, n);
+            } else {
+                Port.CellsAppend(results, @out, 0, n);
+                Port.CellsPush(spaces, Port.CellsAt(g, q + 7));
+                Port.CellsPush(rects, cx0);
+                Port.CellsPush(rects, cy0);
+                Port.CellsPush(rects, cx1);
+                Port.CellsPush(rects, cy1);
+            }
             q += Svgfilter.SfPrimSize(g, q);
             i += 1;
         }
-        Port.Cells last = Port.NewCells();
-        FqCopy(results, (count - 1) * n, n, last);
-        FqSpace(last, Port.CellsAt(spaces, count - 1), 0, tolin, fromlin);
-        Port.CellsDrop(pixels, 0);
-        Port.CellsPush(pixels, w);
-        Port.CellsPush(pixels, h);
-        Port.CellsAppend(pixels, last, 0, n);
         // Pixel units: the caller places the island under a scale of 96/dpi,
         // so its corners land on whole device pixels rather than rounded LU.
         Port.CellsDrop(geometry, 0);

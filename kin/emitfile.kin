@@ -173,7 +173,9 @@
           (set i (+ i 1)))))
   (return 1))
 
-(defn ^:pub ^I32 ef-image-rows [^Blobs pictures ^Cells plain ^:mut ^Cells data ^:mut ^Cells rows]
+(defn ^:pub ^I32 ef-image-rows [^Blobs pictures ^Cells plain ^:mut ^Cells data ^:mut ^Cells rows
+        ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst ^:mut ^Cells zhead
+        ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks]
   (comment "A hash table of first rows, collision-checked against both blobs.")
   (comment "Thus aliases share one encoded stream without quadratic scans.")
   (comment "B23: `plain` (`ef-plain-pictures`) is part of a picture's identity:")
@@ -203,7 +205,7 @@
                   (do (set match had) (set searching 0))
                   (set slot (rem (+ slot 1) slots)))))))
         (if (< match 0)
-          (do (ic-image-row-plain kind b vector flat data row) (ep-copy row rows))
+          (do (ic-image-row-plain kind b vector flat data row zout ztmp zst zhead zprev zbest ztoks) (ep-copy row rows))
           (let [^:mut ^I32 j 0]
             (while (< j (pd-image-stride))
               (do (cells-push rows (cells-at rows (+ (* match (pd-image-stride)) j)))
@@ -732,7 +734,7 @@
   (comment "`ef-file-job` with P6.6's sheeting rows (`ip-sheet-stride` a page).")
   (return (ef-file-early faces keeps kspan uni streams index sizes alphas imgbytes images patterns gforms gbytes
                          boxes nodes attrs text t rows baseurl placed windows links geo prog tags out preferences
-                         fields job kids pgen gcx state psheet svgprepared frags paintimages borders (new-cells) (new-cells))))
+                         fields job kids pgen gcx state psheet svgprepared frags paintimages borders (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 ef-file-early [^Blobs faces ^Cells keeps ^Cells kspan ^Cells uni
                           ^Cells streams ^Cells index ^Cells sizes ^Cells alphas
@@ -741,13 +743,13 @@
                           ^Blob baseurl ^Cells placed ^Cells windows ^Cells links ^Cells geo ^I32 prog
                           ^:mut ^Cells tags ^:mut ^Cells out ^Cells preferences ^:mut ^Cells fields
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state ^Cells psheet ^Cells svgprepared
-                          ^Cells frags ^Cells paintimages ^Cells borders ^:mut ^Cells xref ^Cells pics]
+                          ^Cells frags ^Cells paintimages ^Cells borders ^:mut ^Cells xref ^Cells pics
+        ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst ^:mut ^Cells zhead
+        ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks]
   (comment "`ef-file-sheeted` into a file `ep-pages-file` may have begun (D1630:")
   (comment "`xref` holds the header's object zero and the content streams).")
   (if (<= (pd-pages index) 0) (return -1))
-  (let [^Cells zout (new-cells) ^Cells ztmp (new-cells)
-        ^Cells zst (new-cells) ^Cells zhead (new-cells) ^Cells zprev (new-cells)
-        ^Cells zbest (new-cells) ^Cells ztoks (new-cells) ^Cells fonts (new-cells)
+  (let [^Cells fonts (new-cells)
         ^Cells annots (new-cells) ^Cells abytes (new-cells)
         ^Cells marks (new-cells) ^Cells mbytes (new-cells) ^:mut ^I32 f 0
         ^Cells recs (new-cells) ^Cells rspans (new-cells) ^Cells rec (new-cells)
@@ -760,7 +762,7 @@
     (comment "(`pw-reserve`), which pages, forms and widgets name, and a row of")
     (comment "`fdefer` with its name, its glyph-to-character pairs and its record.")
     (comment "A face's recorded refusal is raised here, in face order, as before.")
-    (ep-font-records faces keeps kspan uni 1 recs rspans rec)
+    (ep-font-records faces keeps kspan uni 1 recs rspans rec zout ztmp zst zhead zprev zbest ztoks)
     (while (< f (blobs-len faces))
       (do (if (== (ep-keep-count kspan f) 0)
             (cells-push fonts -1)
@@ -902,6 +904,8 @@
   (cells-drop out 0)
   (let [^Cells data (new-cells) ^Cells rows (new-cells) ^Cells keys (new-cells) ^Cells plain (new-cells)
         ^Cells vidx (new-cells) ^Cells pidx (new-cells)
+        ^Cells zout (new-cells) ^Cells ztmp (new-cells) ^Cells zst (new-cells)
+        ^Cells zhead (new-cells) ^Cells zprev (new-cells) ^Cells zbest (new-cells) ^Cells ztoks (new-cells)
         ^Cells tapes (new-cells) ^Cells spans (new-cells) ^Cells outs (new-cells) ^Cells ospans (new-cells)
         ^Cells one (new-cells)
         ^I32 page-pictures (ep-page-bg-keys geo keys)
@@ -909,7 +913,7 @@
     (sl-apply svgprepared paintimages tags)
     (ef-plain-pictures boxes t styles paintimages lattice bgbase (quot (blobs-len pictures) 3) plain)
     (rt-profile-data profiles data)
-    (ef-image-rows pictures plain data rows)
+    (ef-image-rows pictures plain data rows zout ztmp zst zhead zprev zbest ztoks)
     (set svg (si-needed rows))
     (let [^I32 pidbase (- (quot (cells-len rows) (pd-image-stride)) bgbase page-pictures)]
       (while (< page pages)
@@ -927,7 +931,7 @@
               (ep-tagged-page-tape steps placed windows frags colours borders radii texts runs paintimages
                                    lattice page mode (new-cells) (new-cells) tape paintindex geo tags)
               (set svg (ep-lower-page tape radii paintimages geo prog page pidbase bgbase faces
-                                      svgprepared svg rows data page-budget dpi vidx pidx))
+                                      svgprepared svg rows data page-budget dpi vidx pidx zout ztmp zst zhead zprev zbest ztoks))
               (cells-push matrix 65536) (cells-push matrix 0) (cells-push matrix 0)
               (cells-push matrix 65536) (cells-push matrix (* left 16)) (cells-push matrix (* top 16))
               (dl-put-transform shifted matrix) (ep-copy tape shifted) (dl-put-untransform shifted)
@@ -963,12 +967,14 @@
   (let [^Cells data (new-cells) ^Cells rows (new-cells) ^Cells keys (new-cells) ^Cells plain (new-cells)
         ^Cells annots (new-cells) ^Cells linkdata (new-cells) ^Cells unimap (new-cells)
         ^Cells vidx (new-cells) ^Cells pidx (new-cells)
+        ^Cells zout (new-cells) ^Cells ztmp (new-cells) ^Cells zst (new-cells)
+        ^Cells zhead (new-cells) ^Cells zprev (new-cells) ^Cells zbest (new-cells) ^Cells ztoks (new-cells)
         ^I32 page-pictures (ep-page-bg-keys geo keys)
         ^:mut ^I32 page 0 ^:mut ^I32 svg 0]
     (sl-apply svgprepared paintimages tags)
     (ef-plain-pictures boxes t styles paintimages lattice bgbase (quot (blobs-len pictures) 3) plain)
     (rt-profile-data profiles data)
-    (ef-image-rows pictures plain data rows)
+    (ef-image-rows pictures plain data rows zout ztmp zst zhead zprev zbest ztoks)
     (set svg (si-needed rows))
     (ef-links boxes nodes attrs text baseurl frags placed windows links geo prog svgprepared annots linkdata (new-cells)
               paintimages borders 0)
@@ -986,7 +992,7 @@
           (ep-tagged-page-tape steps placed windows frags colours borders radii texts runs paintimages
                                lattice page mode (new-cells) (new-cells) tape paintindex geo tags)
           (set svg (ep-lower-page tape radii paintimages geo prog page pidbase bgbase faces
-                                  svgprepared svg rows data page-budget (sk-of (sk-filter-dpi)) vidx pidx))
+                                  svgprepared svg rows data page-budget (sk-of (sk-filter-dpi)) vidx pidx zout ztmp zst zhead zprev zbest ztoks))
           (cells-push matrix 65536) (cells-push matrix 0) (cells-push matrix 0)
           (cells-push matrix 65536) (cells-push matrix (* left 16)) (cells-push matrix (* top 16))
           (dl-put-transform shifted matrix) (ep-copy tape shifted) (dl-put-untransform shifted)
@@ -1072,7 +1078,11 @@
         ^Cells streams (new-cells) ^Cells index (new-cells) ^Cells sizes (new-cells)
         ^Cells patterns (new-cells) ^Cells gforms (new-cells) ^Cells gbytes (new-cells)
         ^Cells alphas (new-cells) ^Cells keeps (new-cells) ^Cells kspan (new-cells)
-        ^Cells fields (new-cells) ^Cells psheet (new-cells)]
+        ^Cells fields (new-cells) ^Cells psheet (new-cells)
+        ^Cells zout (new-cells) ^Cells ztmp (new-cells) ^Cells zst (new-cells)
+        ^Cells zhead (new-cells) ^Cells zprev (new-cells) ^Cells zbest (new-cells) ^Cells ztoks (new-cells)]
+    (comment "D1793: one deflater for the serial work, from input pictures through")
+    (comment "page effects and PDF objects. Parallel jobs use their worker’s arenas.")
     (comment "FILLABLE FORMS (`nome.acroform`): the table first, so each page's")
     (comment "widgets can take their paint as the page is emitted. Two")
     (comment "combinations refuse by name rather than writing a file that")
@@ -1087,7 +1097,7 @@
     (let [^Cells plain (new-cells)]
       (ef-plain-pictures boxes t rows paintimages lattice bgbase (quot (blobs-len pictures) 3) plain)
       (rt-profile-data profiles imgbytes)
-      (ef-image-rows pictures plain imgbytes images))
+      (ef-image-rows pictures plain imgbytes images zout ztmp zst zhead zprev zbest ztoks))
     (comment "D1630: THE FILE IS BEGUN BEFORE THE PAGES ARE PAINTED (but for an")
     (comment "imposed job, `pd-early-file`), so each window's content streams are")
     (comment "the file's first objects, written -- and handed to the host's sink --")
@@ -1104,11 +1114,11 @@
         (ep-pages-file steps colours borders radii paintimages lattice paintindex placed windows
                   frags texts runs mode geo prog pages images imgbytes svgprepared bgbase faces streams index sizes
                   patterns gforms gbytes alphas keeps kspan tags limit-budget fields xform psheet
-                  (ef-wrap-one-up job) out fxref (pd-streams-file job) pics plan))
+                  (ef-wrap-one-up job) out fxref (pd-streams-file job) pics plan zout ztmp zst zhead zprev zbest ztoks))
       (return (ef-file-early faces keeps kspan uni streams index sizes alphas imgbytes images patterns
                       gforms gbytes boxes nodes attrs text t rows baseurl placed windows links
                       geo prog tags out preferences fields job kids pgen gcx state psheet svgprepared frags
-                      paintimages borders fxref pics)))))
+                      paintimages borders fxref pics zout ztmp zst zhead zprev zbest ztoks)))))
 
 (defn ^:pub ^I32 ef-emit [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                           ^Cells paintimages ^Cells lattice ^Cells paintindex

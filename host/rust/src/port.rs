@@ -1082,7 +1082,8 @@ pub fn tape_each(lattice: &Cells, first: i32, end: i32, mode: i32, index: &Cells
 
 /// `nome.emitloop`'s `ep-font-job` (PP3, D1481), registered by the engine
 /// layer. Unset, `font_each` answers 0 and kin prepares the faces.
-pub type FontJobFn = fn(&[&[u8]], &mut Cells, &mut Cells, &mut Cells, i32, i32, &mut Cells) -> i32;
+pub type FontJobFn = fn(&[&[u8]], &mut Cells, &mut Cells, &mut Cells, i32, i32, &mut Cells,
+                        &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells) -> i32;
 static FONT_JOB: std::sync::OnceLock<FontJobFn> = std::sync::OnceLock::new();
 
 pub fn set_font_job(f: FontJobFn) {
@@ -1106,7 +1107,12 @@ pub fn font_each(faces: &[&[u8]], keeps: &Cells, kspan: &Cells, uni: &Cells, fla
     par_for(n, &|i| {
         let (mut ke, mut ks, mut un) = (shared_view(keeps), shared_view(kspan), shared_view(uni));
         let mut rec = Cells::new();
-        job(faces, &mut ke, &mut ks, &mut un, flate, i as i32, &mut rec);
+        ZLIB_SCRATCH.with(|s| {
+            let mut s = s.borrow_mut();
+            let [_, out, tmp, st, head, prev, best, toks] = &mut s[..] else { unreachable!() };
+            job(faces, &mut ke, &mut ks, &mut un, flate, i as i32, &mut rec,
+                out, tmp, st, head, prev, best, toks);
+        });
         *outs[i].lock().unwrap_or_else(|p| p.into_inner()) = std::mem::take(&mut rec.v);
     });
     // D1758: `recs` held at every unit's rows summed, at once, not grown a
