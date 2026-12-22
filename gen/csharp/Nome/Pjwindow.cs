@@ -340,4 +340,60 @@ internal static class Pjwindow {
         }
         return poisoned;
     }
+    public static int PwBuckets(Port.Cells plan, Port.Cells boxes, Port.Cells buckets) {
+        Port.Cells keys = Port.NewCells();
+        int rank = 0;
+        while (rank < Boxtree.BxCount(boxes)) {
+            int f = PwFirst(plan, Boxtree.BxRanked(boxes, rank));
+            if (f < 0) {
+                Port.CellsPush(keys, -1);
+            } else {
+                Port.CellsPush(keys, f / Port.CellsAt(plan, 2));
+            }
+            rank += 1;
+        }
+        Tableindex.TiIndex(keys, Port.CellsAt(plan, 4), buckets);
+        return rank;
+    }
+    public static int PwSelect(Port.Cells plan, Port.Cells boxes, Port.Cells buckets, int page, Port.Cells active, Port.Cells local, Port.Cells ix, int @base) {
+        // ix[base + box] is its slot or -1. Reset only last window's
+        // slots. Count inspected candidates, including expired boxes.
+        int w = page / Port.CellsAt(plan, 2);
+        int at = Tableindex.TiLo(buckets, w);
+        int stop = Tableindex.TiHi(buckets, w);
+        Port.Cells chosen = Port.NewCells();
+        int i = 0;
+        int work = 0;
+        Port.CellsDrop(local, 0);
+        while (i < Port.CellsLen(active)) {
+            Port.CellsSet(ix, @base + Port.CellsAt(active, i), -1);
+            i += 1;
+        }
+        i = 0;
+        while ((at < stop) || (i < Port.CellsLen(active))) {
+            int b = -1;
+            int rank = 2147483647;
+            if (at < stop) {
+                rank = Port.CellsAt(buckets, at);
+            }
+            if ((i < Port.CellsLen(active)) && (Boxtree.BxRank(boxes, Port.CellsAt(active, i)) < rank)) {
+                b = Port.CellsAt(active, i);
+                i += 1;
+            } else {
+                b = Boxtree.BxRanked(boxes, rank);
+                at += 1;
+            }
+            work += 1;
+            if (PwLast(plan, b) >= page) {
+                int start = Port.CellsLen(local);
+                Port.CellsSet(ix, @base + b, Port.CellsLen(chosen));
+                Port.CellsPush(chosen, b);
+                Port.CellsAppend(local, boxes, b * Boxtree.BoxStride(), Boxtree.BoxStride());
+                Port.CellsSet(local, start + Boxtree.BfRank(), 0);
+                Port.CellsSet(local, start + Boxtree.BfOrder(), 0);
+            }
+        }
+        Port.CellsSwap(active, chosen);
+        return work;
+    }
 }

@@ -3780,6 +3780,41 @@ internal static class Dlbuild {
         }
         return 1;
     }
+    public static int DbSlotMarker() {
+        return -1789001;
+    }
+    public static int DbSlot(Port.Cells ix, int box) {
+        // The optional final directory maps source ids to paint slots.
+        int n = Port.CellsLen(ix);
+        if ((n >= 2) && (Port.CellsAt(ix, n - 1) == DbSlotMarker())) {
+            return Port.CellsAt(ix, Port.CellsAt(ix, n - 2) + box);
+        }
+        return box;
+    }
+    public static int DbWindowPadding(Port.Cells placed, Port.Cells frags, Port.Cells byPage, Port.Cells ix, int first, int stop, Port.Cells colours) {
+        int page = first;
+        while (page < stop) {
+            int at = Tableindex.TiLo(byPage, page);
+            int end = Tableindex.TiHi(byPage, page);
+            while (at < end) {
+                int p = Port.CellsAt(byPage, at);
+                int f = Round.RdFpAt(placed, p, Round.RdFpFrag());
+                int slot = DbSlot(ix, Round.RdFpAt(placed, p, Round.RdFpBox()));
+                int side = 0;
+                while (side < 4) {
+                    int padding = Fragment.FrAt(frags, f, Fragment.FfPadding() + side);
+                    if ((padding >= 0) && (padding != BgPad(colours, slot, side))) {
+                        Port.CellsPush(colours, DbResolvedMarker());
+                        return 1;
+                    }
+                    side += 1;
+                }
+                at += 1;
+            }
+            page += 1;
+        }
+        return 0;
+    }
     internal static int DbPageDraw(Port.Cells order, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells texts, Port.Cells runs, Port.Cells images, Port.Cells lattice, int page, int mode, Port.Cells path, Port.Cells quad, Port.Cells tape, Port.Cells ix, int resolved, int aw, int ah, int owners) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
@@ -3830,10 +3865,11 @@ internal static class Dlbuild {
         }
         while (si < shi) {
             int i = DbIxStep(ix, si);
-            int box = Paint.PaBoxAt(order, i);
+            int source = Paint.PaBoxAt(order, i);
+            int box = DbSlot(ix, source);
             int phase = Paint.PaPhaseAt(order, i);
             if (((DbAnswers(phase) == 1) && ((phase != Paint.PaOutline()) || (Shadowvalue.SvHas(radii, box, 3) == 1))) && ((phase != Paint.PaCanvasBgImage()) || ((aw > 0) && (BiId(lattice, box) >= 0)))) {
-                int target = DbTarget(texts, box, phase);
+                int target = DbTarget(texts, source, phase);
                 int p = DbIxNext(ix, placed, page, target, -1);
                 while (p >= 0) {
                     int f = Round.RdFpAt(placed, p, Round.RdFpFrag());
@@ -3907,14 +3943,14 @@ internal static class Dlbuild {
                             }
                         }
                     }
-                    if ((resolved == 1) && (target == box)) {
+                    if ((resolved == 1) && (target == source)) {
                         DbFragmentPadding(frags, f, box, colours);
                     }
                     if (tagged == 1) {
                         if (Round.RdLwRepeated(windows, p) == 1) {
                             Displaylist.DlPutOwner(tape, -1);
                         } else {
-                            Displaylist.DlPutOwner(tape, box);
+                            Displaylist.DlPutOwner(tape, source);
                         }
                     }
                     if ((phase == Paint.PaBgColor()) && (filterPrograms == 1) && (Shadowvalue.SvHas(radii, box, Filtervalue.FvBackdropRecord()) == 1)) {
@@ -4056,24 +4092,24 @@ internal static class Dlbuild {
                         int pic = DbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape);
                         wrote += pic;
                         if (pic == 0) {
-                            if (((shadowStart < Port.CellsLen(radii)) && (Shadowvalue.SvHas(radii, box, 2) == 1)) || ((filterPrograms == 1) && (TxSpace(texts, box) == BgNone()))) {
+                            if (((shadowStart < Port.CellsLen(radii)) && (Shadowvalue.SvHas(radii, box, 2) == 1)) || ((filterPrograms == 1) && (TxSpace(texts, source) == BgNone()))) {
                                 if (tagged == 1) {
                                     Displaylist.DlPutOwner(tape, -1);
                                 }
-                                wrote += DbTextShadows(radii, texts, runs, windows, p, box, x, y, w, h, tmode, quad, tape);
+                                wrote += DbTextShadows(radii, texts, runs, windows, p, source, x, y, w, h, tmode, quad, tape);
                                 if (tagged == 1) {
                                     if (Round.RdLwRepeated(windows, p) == 1) {
                                         Displaylist.DlPutOwner(tape, -1);
                                     } else {
-                                        Displaylist.DlPutOwner(tape, box);
+                                        Displaylist.DlPutOwner(tape, source);
                                     }
                                 }
-                                if (TxSpace(texts, box) == BgNone()) {
-                                    wrote += DbTransparentForeground(texts, runs, windows, p, box, x, y, w, h, tmode, quad, tape);
+                                if (TxSpace(texts, source) == BgNone()) {
+                                    wrote += DbTransparentForeground(texts, runs, windows, p, source, x, y, w, h, tmode, quad, tape);
                                 }
                             }
-                            int towner = DbStepOwner(windows, p, box, tagged);
-                            int g = DbGlyphsIn(texts, runs, windows, p, box, x, y, w, h, tmode, towner, quad, tape);
+                            int towner = DbStepOwner(windows, p, source, tagged);
+                            int g = DbGlyphsIn(texts, runs, windows, p, source, x, y, w, h, tmode, towner, quad, tape);
                             wrote += g;
                         }
                         if (clip >= 0) {

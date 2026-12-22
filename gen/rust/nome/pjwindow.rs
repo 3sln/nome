@@ -4,6 +4,7 @@
 use crate::nome::boxtree::*;
 use crate::nome::display::*;
 use crate::nome::round::*;
+use crate::nome::tableindex::*;
 
 pub fn pw_magic() -> i32 {
     return -1715001;
@@ -339,4 +340,60 @@ pub fn pw_poison(plan: &mut crate::port::Cells, from: &mut crate::port::Cells, s
         i += 1;
     }
     return poisoned;
+}
+pub fn pw_buckets(plan: &mut crate::port::Cells, boxes: &mut crate::port::Cells, mut buckets: &mut crate::port::Cells) -> i32 {
+    let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut rank: i32 = 0;
+    while rank < bx_count(boxes) {
+        let f: i32 = pw_first(plan, bx_ranked(boxes, rank));
+        if f < 0 {
+            crate::port::cells_push(keys, -1);
+        } else {
+            crate::port::cells_push(keys, f / crate::port::cells_at(plan, 2));
+        }
+        rank += 1;
+    }
+    ti_index(keys, crate::port::cells_at(plan, 4), buckets);
+    return rank;
+}
+pub fn pw_select(plan: &mut crate::port::Cells, boxes: &mut crate::port::Cells, buckets: &mut crate::port::Cells, page: i32, mut active: &mut crate::port::Cells, mut local: &mut crate::port::Cells, mut ix: &mut crate::port::Cells, base: i32) -> i32 {
+    // ix[base + box] is its slot or -1. Reset only last window's
+    // slots. Count inspected candidates, including expired boxes.
+    let w: i32 = page / crate::port::cells_at(plan, 2);
+    let mut at: i32 = ti_lo(buckets, w);
+    let stop: i32 = ti_hi(buckets, w);
+    let chosen: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let mut work: i32 = 0;
+    crate::port::cells_drop(local, 0);
+    while i < crate::port::cells_len(active) {
+        crate::port::cells_set(ix, base + crate::port::cells_at(active, i), -1);
+        i += 1;
+    }
+    i = 0;
+    while (at < stop) || (i < crate::port::cells_len(active)) {
+        let mut b: i32 = -1;
+        let mut rank: i32 = 2147483647;
+        if at < stop {
+            rank = crate::port::cells_at(buckets, at);
+        }
+        if (i < crate::port::cells_len(active)) && (bx_rank(boxes, crate::port::cells_at(active, i)) < rank) {
+            b = crate::port::cells_at(active, i);
+            i += 1;
+        } else {
+            b = bx_ranked(boxes, rank);
+            at += 1;
+        }
+        work += 1;
+        if pw_last(plan, b) >= page {
+            let start: i32 = crate::port::cells_len(local);
+            crate::port::cells_set(ix, base + b, crate::port::cells_len(chosen));
+            crate::port::cells_push(chosen, b);
+            crate::port::cells_append(local, boxes, b * box_stride(), box_stride());
+            crate::port::cells_set(local, start + bf_rank(), 0);
+            crate::port::cells_set(local, start + bf_order(), 0);
+        }
+    }
+    crate::port::cells_swap(active, chosen);
+    return work;
 }

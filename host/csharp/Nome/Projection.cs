@@ -138,7 +138,7 @@ public sealed class Projection {
     /// holds, and images need the resource ids.
     internal int DisplayList(Nome.Engine e, Nome.Document d, int page,
                            Nome.Port.Cells tape) {
-        return DisplayListWith(PaintInputsOf(e, d), page, tape);
+        return DisplayListWith(PaintInputsOf(e, d, 0), page, tape);
     }
 
     /// What every page's display list reads and no page changes: the paint
@@ -147,20 +147,20 @@ public sealed class Projection {
     /// building them once a page made emission O(pages x boxes) -- `Emit`
     /// builds them once and hands them to every page.
     internal sealed class PaintInputs {
-        internal Nome.Port.Cells Steps, Colours, Borders, Radii, Images, Lattice, Index, Tags;
+        internal Nome.Port.Cells Steps, Colours, Borders, Radii, Images, Lattice, Index, Tags, Plan;
         /// <summary>How many background pictures the document's boxes have (B23).</summary>
         internal int BgCount;
     }
 
-    internal PaintInputs PaintInputsOf(Nome.Engine e, Nome.Document d) {
+    internal PaintInputs PaintInputsOf(Nome.Engine e, Nome.Document d, int filePages) {
         var pin = new PaintInputs {
             Steps = Nome.Port.NewCells(), Colours = Nome.Port.NewCells(),
             Borders = Nome.Port.NewCells(), Radii = Nome.Port.NewCells(),
             Images = Nome.Port.NewCells(), Lattice = Nome.Port.NewCells(),
-            Index = Nome.Port.NewCells(), Tags = Nome.Port.NewCells(),
+            Index = Nome.Port.NewCells(), Tags = Nome.Port.NewCells(), Plan = Nome.Port.NewCells(),
         };
         pin.BgCount = d.PaintInputs(e, frags, placed, texts, pin.Steps, pin.Colours, pin.Borders,
-            pin.Radii, pin.Images, pin.Lattice, pin.Index, pin.Tags, geo, mode, Medium);
+            pin.Radii, pin.Images, pin.Lattice, pin.Index, pin.Tags, geo, mode, Medium, filePages, pin.Plan);
         return pin;
     }
 
@@ -169,16 +169,16 @@ public sealed class Projection {
     internal int EmitFile(PaintInputs pin, byte[][] pictures, int bgBase, byte[][] faces,
             Nome.Port.Cells boxes, Nome.Port.Cells nodes, Nome.Port.Cells attrs, Nome.Port.Cells text,
             byte[] t, Nome.Port.Cells rows, byte[] baseurl, Nome.Port.Cells links, Nome.Port.Cells output, Nome.Port.Cells sourceBudget, Nome.Port.Cells preferences, Nome.Port.Cells job,
-            Nome.Port.Cells kids, Nome.Port.Cells pgen, Nome.Port.Cells gcx) {
+            Nome.Port.Cells kids, Nome.Port.Cells pgen, Nome.Port.Cells gcx, Nome.Port.Cells sizes, Nome.Port.Cells lens) {
         Nome.Port.Cells rasterBudget=Nome.Port.NewCells();Nome.Limits.LkBudgetCopy(sourceBudget,rasterBudget);
         return Nome.Emitfile.EfEmitJob(pin.Steps, pin.Colours, pin.Borders, pin.Radii,
             pin.Images, pin.Lattice, pin.Index, placed, windows, frags, texts, runs,
             mode, geo, prog, pages, pictures, svg, bgBase, faces, uni, boxes, nodes, attrs, text,
-            t, rows, baseurl, links, pin.Tags, output, rasterBudget, preferences, job, kids, pgen, gcx, state);
+            t, rows, baseurl, links, pin.Tags, output, rasterBudget, preferences, job, kids, pgen, gcx, state, pin.Plan, sizes, lens);
     }
 
     internal void PrepareSVG(Nome.Engine e,Nome.Document d) {
-        var paint=PaintInputsOf(e,d); var keys=Nome.Port.NewCells(); var pictures=d.EmissionPictures(e,keys,geo); var fspan=Nome.Port.NewCells(); var fdesc=d.FaceTable(fspan);
+        var paint=PaintInputsOf(e,d,0); var keys=Nome.Port.NewCells(); var pictures=d.EmissionPictures(e,keys,geo); var fspan=Nome.Port.NewCells(); var fdesc=d.FaceTable(fspan);
         Nome.Emitfile.EfSvgProject(paint.Steps,paint.Colours,paint.Borders,paint.Radii,
             paint.Images,paint.Lattice,paint.Index,placed,windows,frags,texts,runs,mode,geo,pages,pictures,Nome.Emitfile.EfBgBase(keys),paint.Tags,d.FaceBlobs(),fdesc,fspan,uni,d.ProfileTable(),svg);
     }

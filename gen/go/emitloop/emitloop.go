@@ -12,8 +12,10 @@ import (
 	"nome/clipeffect"
 	"nome/cssvalues"
 	"nome/deflate"
+	"nome/display"
 	"nome/displaylist"
 	"nome/dlbuild"
+	"nome/dom"
 	"nome/ellipsis"
 	"nome/filterpaint"
 	"nome/filtervalue"
@@ -24,6 +26,7 @@ import (
 	"nome/htmlmask"
 	"nome/imagerender"
 	"nome/impose"
+	"nome/kwtable"
 	"nome/layoutfill"
 	"nome/limits"
 	"nome/maskeffect"
@@ -47,7 +50,9 @@ import (
 	"nome/svgimage"
 	"nome/tablepaint"
 	"nome/tagged"
+	"nome/tags"
 	"nome/transformpaint"
+	"nome/usedlen"
 	"nome/usedtext"
 	"nome/wm"
 )
@@ -288,10 +293,128 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 	return port.CellsLen(steps)
 }
 
-func EpTablePaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, bgx *port.Cells, bgl *port.Cells, placed *port.Cells, texts *port.Cells, steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, root int32, cvw int32, cvh int32, vp *port.Cells, attrs *port.Cells, text *port.Cells, tags *port.Cells, frags *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, assets [][]byte) int32 {
+func epWhyDirect() int32 {
+	return 1
+}
+
+func epWhySingle() int32 {
+	return 2
+}
+
+func epWhyEffects() int32 {
+	return 3
+}
+
+func epWhyPictures() int32 {
+	return 4
+}
+
+func epWhyStructure() int32 {
+	return 5
+}
+
+func epWhyClip() int32 {
+	return 6
+}
+
+func epWhyInterleavedGrids() int32 {
+	return 7
+}
+
+func epWhyCarry() int32 {
+	return 8
+}
+
+func epWhyPlacement() int32 {
+	return 9
+}
+
+func epWhyColumnRules() int32 {
+	return 10
+}
+
+func epWindowReason(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, imgs *port.Cells, bgx *port.Cells, placed *port.Cells, pages int32, plan *port.Cells) int32 {
+	// Check before committing to the PDF path. The direct display list,
+	// prepared SVG and other formats still consume global box ids.
+	if (pages <= 0) || (settings.SkOf(settings.SkOutputFormat()) != 0) {
+		return epWhyDirect()
+	}
+	if (pages <= pjwindow.PwPages()) && (running.RnBgOracle() == 0) {
+		return epWhySingle()
+	}
+	if (tagged.StEnabled() == 1) || (settings.SkFormsOn() == 1) {
+		return epWhyStructure()
+	}
+	if (shadowvalue.SvEnabled(rows) == 1) || ((filtervalue.FvEnabled(rows) == 1) || (usedtext.UtAnyBlend(t, rows) == 1)) {
+		return epWhyEffects()
+	}
+	if overflowpaint.OvBuild(boxes, kids, nodes, t, rows, placed, port.NewCells(), port.NewCells()) == 1 {
+		return epWhyClip()
+	}
+	if formpaint.FpBuild(boxes, kids, nodes, attrs, text, t, rows, port.NewCells()) > 0 {
+		return epWhyStructure()
+	}
+	var p int32 = 0
+	var rank int32 = 0
+	var previous int32 = -1
+	for p < round.RdFpCount(placed) {
+		var pg int32 = round.RdFpAt(placed, p, round.RdFpPage())
+		if (pg < 0) || (pg >= pages) {
+			return epWhyPlacement()
+		}
+		p += 1
+	}
+	pjwindow.PwPlan(boxes, kids, placed, pages, pjwindow.PwPages(), plan)
+	if port.CellsAt(plan, 5) > pjwindow.PwCarriedMost() {
+		return epWhyCarry()
+	}
+	for rank < boxtree.BxCount(boxes) {
+		var b int32 = boxtree.BxRanked(boxes, rank)
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		if usedtext.UtWord(t, rows, el, usedtext.UsVisibility(), kwtable.KwtVisibility()) == 1 {
+			return epWhyClip()
+		}
+		// Canvas propagation needs the same root and body in every window.
+		if (rank == 0) || ((el >= 0) && ((dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagBody()))) {
+			if ((pjwindow.PwFirst(plan, b) < 0) || (pjwindow.PwFirst(plan, b) >= pjwindow.PwPages())) || (pjwindow.PwLast(plan, b) < ((port.CellsAt(plan, 4) - 1) * pjwindow.PwPages())) {
+				return epWhyPlacement()
+			}
+		}
+		if (paintfill.PfImageWidth(imgs, el) >= 0) || ((paintfill.PfLayerCount(bgx, el) > 0) || (paintfill.PfFrame(nodes, imgs, el) == 1)) {
+			return epWhyPictures()
+		}
+		if (usedlen.UlAlpha(lens, nodes, el) < 255) || (imagerender.IrMode(t, usedtext.UtFrom(t, rows, el, usedtext.UsImageRendering()), usedtext.UtTo(t, rows, el, usedtext.UsImageRendering())) > 0) {
+			return epWhyEffects()
+		}
+		if usedtext.UtBorderStyle(t, rows, el, usedtext.UsColumnRuleStyle()) != border.BdNone() {
+			return epWhyColumnRules()
+		}
+		if (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTable()) && (pjwindow.PwFirst(plan, b) >= 0) {
+			if (pjwindow.PwFirst(plan, b) / pjwindow.PwPages()) < previous {
+				return epWhyInterleavedGrids()
+			}
+			previous = pjwindow.PwLast(plan, b) / pjwindow.PwPages()
+		}
+		rank += 1
+	}
+	return 0
+}
+
+func EpTablePaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, bgx *port.Cells, bgl *port.Cells, placed *port.Cells, texts *port.Cells, steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, root int32, cvw int32, cvh int32, vp *port.Cells, attrs *port.Cells, text *port.Cells, tags *port.Cells, frags *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, assets [][]byte, filePages int32, plan *port.Cells) int32 {
 	// Viewport units against `vp`'s viewport, else the config's (D1226).
 	var vw int32 = cssvalues.VpWidth(vp, cvw)
 	var vh int32 = cssvalues.VpHeight(vp, cvh)
+	port.CellsDrop(plan, 0)
+	if epWindowReason(boxes, kids, nodes, attrs, text, t, rows, lens, imgs, bgx, placed, filePages, plan) == 0 {
+		port.CellsPush(plan, root)
+		port.CellsPush(plan, vw)
+		port.CellsPush(plan, vh)
+		if running.RnBgOracle() == 0 {
+			return 0
+		}
+	} else {
+		port.CellsRelease(plan)
+	}
 	EpTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, attrs, text, tags, faces, fdesc, fspan, assets)
 	var clipped *port.Cells = port.NewCells()
 	if tablepaint.TpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags, lattice, clipped) > 0 {
@@ -433,7 +556,7 @@ func epAreaOf(geo *port.Cells, page int32, field int32) int32 {
 	return epCanvasGeo(geo, page, field)
 }
 
-func EpCanvas(steps *port.Cells, colours *port.Cells, geo *port.Cells, page int32, tape *port.Cells) int32 {
+func epCanvasIn(index *port.Cells, steps *port.Cells, colours *port.Cells, geo *port.Cells, page int32, tape *port.Cells) int32 {
 	geoV := geo.V
 	// Prepends the page's canvas fill to `tape`; answers 1 if it did.
 	if int32(len(geoV)) < (2 * pagectx.PcxGeoStride()) {
@@ -444,7 +567,7 @@ func EpCanvas(steps *port.Cells, colours *port.Cells, geo *port.Cells, page int3
 	var n int32 = paint.PaSteps(steps)
 	for (i < n) && (root < 0) {
 		if paint.PaPhaseAt(steps, i) == paint.PaCanvasBgColor() {
-			root = paint.PaBoxAt(steps, i)
+			root = dlbuild.DbSlot(index, paint.PaBoxAt(steps, i))
 		}
 		i += 1
 	}
@@ -500,6 +623,10 @@ func EpCanvas(steps *port.Cells, colours *port.Cells, geo *port.Cells, page int3
 		k += 1
 	}
 	return 1
+}
+
+func EpCanvas(steps *port.Cells, colours *port.Cells, geo *port.Cells, page int32, tape *port.Cells) int32 {
+	return epCanvasIn(port.NewCells(), steps, colours, geo, page, tape)
 }
 
 func EpPageBorder(geo *port.Cells, page int32, tape *port.Cells) int32 {
@@ -741,7 +868,7 @@ func EpTaggedPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells
 		wrote += margin
 	}
 	EpPageBorder(geo, page, tape)
-	EpCanvas(steps, colours, geo, page, tape)
+	epCanvasIn(index, steps, colours, geo, page, tape)
 	EpPageBackground(geo, page, tape)
 	if int32(len(tagsV)) > 0 {
 		EpStructureOwners(tags, tape)
@@ -882,7 +1009,7 @@ func EpWindowPages() int32 {
 	// CONSTANT, never the thread count, so the partition is the
 	// document's (SPEC 6). 64 pages of a book's operators is about 25 MB
 	// of raw cells (D1465 H8), which keeps D1230's memory bound.
-	return 64
+	return pjwindow.PwPages()
 }
 
 func EpPageWindow(shift *port.Cells, ops *port.Cells, win *port.Cells, wspans *port.Cells) int32 {
@@ -1650,11 +1777,12 @@ func EpPagesFields(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 }
 
 func EpPagesColour(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells, xform *port.Cells, psheet *port.Cells, wrap int32) int32 {
-	return EpPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	return EpPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.BytesBlob(port.NewBytes()), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 }
 
-func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells, xform *port.Cells, psheet *port.Cells, wrap int32, out *port.Cells, xref *port.Cells, flush int32, pics *port.Cells, plan *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells, xform *port.Cells, psheet *port.Cells, wrap int32, out *port.Cells, xref *port.Cells, flush int32, pics *port.Cells, plan *port.Cells, recipe *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, fontSizes *port.Cells, lens *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
 	planV := plan.V
+	recipeV := recipe.V
 	// `ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each
 	// window's content streams written into it as the window flushes.
 	// Every page's display list as a content stream: the area moved
@@ -1709,19 +1837,81 @@ func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 	var head *port.Cells = port.NewCells()
 	var held *port.Cells = port.NewCells()
 	var osplits *port.Cells = port.NewCells()
+	var local *port.Cells = port.NewCells()
+	var active *port.Cells = port.NewCells()
+	var buckets *port.Cells = port.NewCells()
+	var wsteps *port.Cells = port.NewCells()
+	var wix *port.Cells = port.NewCells()
+	var wcol *port.Cells = port.NewCells()
+	var wbor *port.Cells = port.NewCells()
+	var wrad *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var members *port.Cells = port.NewCells()
+	var byBox *port.Cells = port.NewCells()
+	var byGrid *port.Cells = port.NewCells()
+	var byPage *port.Cells = port.NewCells()
+	var cursor *port.Cells = port.NewCells()
+	var objects *port.Cells = port.NewCells()
+	var rbx *port.Cells = port.NewCells()
+	var statics *port.Cells = port.NewCells()
+	var groups *port.Cells = port.NewCells()
+	var gcount *port.Cells = port.NewCells()
+	var rowmap *port.Cells = port.NewCells()
+	var dirty *port.Cells = port.NewCells()
+	var prev *port.Cells = port.NewCells()
+	var pb *port.Cells = port.NewCells()
+	var origins *port.Cells = port.NewCells()
+	var xc *port.Cells = port.NewCells()
+	var gridEdges *port.Cells = port.NewCells()
+	var orig *port.Cells = port.NewCells()
+	var resume *port.Cells = port.NewCells()
+	var dims int32 = int32(len(recipeV)) - 3
+	var base int32 = 0
 	var pg int32 = 0
 	// Both tables cleared in one growth each (`cells-fill`): `kseen` is
 	// a face's whole glyph span, ~1M cells for fourteen faces, and a
 	// push a cell was the largest allocation a small document made.
 	port.CellsFill(aseen, 256, 0)
 	port.CellsFill(kseen, nfaces*gspan, 0)
+	if dims >= 0 {
+		var order *port.Cells = port.NewCells()
+		var ranks *port.Cells = port.NewCells()
+		pjwindow.PwBuckets(recipe, boxes, buckets)
+		paintfill.PfPaintBoxes(boxes, kids, nodes, t, rows, lens, port.NewCells(), order)
+		layoutfill.LoOrderRanks(boxes, kids, t, rows, ranks)
+		paint.PaOrderRanked(order, ranks, wsteps)
+		port.CellsRelease(order)
+		port.CellsRelease(ranks)
+		epEllipsisSteps(boxes, kids, texts, wsteps)
+		EpOutlineSteps(wrad, wsteps)
+		tablepaint.TpWindowBegin(boxes, kids, nodes, attrs, text, t, rows, fontSizes, placed, recipeV[dims], recipeV[dims+1], recipeV[dims+2], wsteps, model, members, byBox, byGrid, byPage, cursor)
+		dlbuild.DbIndex(wsteps, placed, texts, wix)
+		base = port.CellsLen(wix)
+		port.CellsFill(wix, boxtree.BxCount(boxes), -1)
+		port.CellsPush(wix, base)
+		port.CellsPush(wix, dlbuild.DbSlotMarker())
+	}
 	for pg < pages {
 		if (pg % EpWindowPages()) == 0 {
 			var wend int32 = pg + EpWindowPages()
 			if wend > pages {
 				wend = pages
 			}
-			EpTapeWindow(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, wend, mode, index, geo, tags, tapes, tspans, path, quad, tape)
+			if dims >= 0 {
+				pjwindow.PwSelect(recipe, boxes, buckets, pg, active, local, wix, base)
+				paintfill.PfBoxRows(local, nodes, t, rows, fontSizes, lens, recipeV[dims], recipeV[dims+1], recipeV[dims+2], wcol, wbor, wrad)
+				tablepaint.TpWindow(boxes, kids, nodes, text, t, rows, lens, placed, frags, active, wix, wend, members, byBox, byGrid, byPage, model, cursor, wcol, wbor, objects, rbx, statics, groups, gcount, rowmap, dirty, prev, pb, origins, xc, gridEdges, orig, resume)
+				dlbuild.DbWindowPadding(placed, frags, byPage, wix, pg, wend, wcol)
+				// With no pictures the canonical absent lattice and
+				// image ids are -1, including for an empty arena.
+				EpTapeWindow(wsteps, placed, windows, frags, wcol, wbor, wrad, texts, runs, port.NewCells(), port.NewCells(), pg, wend, mode, wix, geo, tags, tapes, tspans, path, quad, tape)
+				port.CellsRelease(local)
+				port.CellsRelease(wcol)
+				port.CellsRelease(wbor)
+				port.CellsRelease(wrad)
+			} else {
+				EpTapeWindow(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, wend, mode, index, geo, tags, tapes, tspans, path, quad, tape)
+			}
 			// BG2b-4b (D1715): THE WINDOW ORACLE. With a plan (the BG gate's
 			// oracle build), the window's tapes again from paint rows whose
 			// released boxes are poisoned (`pw-poison`): equal, or a page
@@ -1732,6 +1922,12 @@ func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 				var pbor *port.Cells = port.NewCells()
 				var ptapes *port.Cells = port.NewCells()
 				var pspans *port.Cells = port.NewCells()
+				if dims >= 0 {
+					EpTapeWindow(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, wend, mode, index, geo, tags, ptapes, pspans, path, quad, tape)
+					if (epCellsSame(tapes, ptapes) == 0) || (epCellsSame(tspans, pspans) == 0) {
+						panic("BG2b-4b oracle: window paint differs from whole-document tape")
+					}
+				}
 				pjwindow.PwPoison(plan, colours, dlbuild.BgStride(), pg, pcol)
 				pjwindow.PwPoison(plan, borders, dlbuild.BsStride(), pg, pbor)
 				EpTapeWindow(steps, placed, windows, frags, pcol, pbor, radii, texts, runs, images, lattice, pg, wend, mode, index, geo, tags, ptapes, pspans, path, quad, tape)

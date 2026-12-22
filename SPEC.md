@@ -4193,6 +4193,32 @@ the margin boxes (kept in the BG gate build, whose window-plan oracle lays the
 flow out again from them). No cell of any arena changes, so the output is the
 same bytes; what is left of each peak is in the research note's section 23.
 
+*Windowed paint inputs (D1789).* PDF emission can use the settled
+placements to build paint rows in 64-page windows. The projection remains
+reusable. A source id still identifies the text, owner, placement and
+paint step. Only the paint rows use the active window's slots. Bucket a
+box once by the first window of its D1715 interval. Merge each bucket
+with the previous window's survivors in rank order. Clear expired slots
+before filling the next window. Canvas propagation sees the original
+root and body. Keep the font sizes through the last row fill, including
+for a lazy host whose other dead inputs were released.
+
+A table keeps its grid, column lines, cut winners and page-model cursor
+across windows. Resolve a winning side outside the window from its source
+style. Build only the current placement interval's donor clips and edge
+segments. A window without pictures uses the empty image and lattice
+arenas, whose absent ids mean no picture. Once the window's tapes have
+consumed the rows, its box subset, backgrounds, borders and radii may be
+released. Later PDF lowering on this path needs no effect records.
+
+Use the whole-document painter for direct display lists, SVG preparation,
+non-PDF output, single-window jobs outside the oracle, effects and groups,
+pictures, tags and controls, overflow and collapsed track clips, column
+rules, grids out of window order, excessive carry or incompatible
+placements. The BG oracle also tests eligible single-window jobs. For
+each window it compares every tape and span with the whole painter and
+with the whole painter after poisoning released colour and border rows.
+
 **Counters, list numbering and quote depth follow the FLAT tree** (D1641).
 css-lists-3 4.4 resolves counters over the element tree in tree order (an
 element's counters from its parent and preceding sibling, their values from the

@@ -1055,11 +1055,11 @@ public final class Document {
             // is the last: no face is pending, or nothing emission draws can
             // ask for one (an SVG picture's text).
             Lazyorder.lzCutDead(blockMarks, style, styleIndex, disp == null ? Port.newCells() : disp,
-                cw[6], slotOf, utSizes);
+                cw[6], slotOf, Port.cellsLen(paint.plan) > 0 ? Port.newCells() : utSizes);
         }
         return p.emitFile(paint, pictures, bgBase, faceBlobs(), boxes, nodes, attrs, text, utText, utRows,
             baseURL().getBytes(java.nio.charset.StandardCharsets.UTF_8), linkRows, out, limitCounters, cw[8], job,
-            boxKids, pgen, gcx);
+            boxKids, pgen, gcx, utSizes, utLens);
     }
 
     /** The paint inputs every page reads, {@code epPaintInputs} (HK.4): the
@@ -1070,7 +1070,7 @@ public final class Document {
     int paintInputs(Engine e, Port.Cells frags, Port.Cells placed, Port.Cells texts,
             Port.Cells steps, Port.Cells colours, Port.Cells borders,
             Port.Cells radii, Port.Cells images, Port.Cells lattice,
-            Port.Cells index, Port.Cells tags, Port.Cells geo, int mode, Medium m) {
+            Port.Cells index, Port.Cells tags, Port.Cells geo, int mode, Medium m, int filePages, Port.Cells plan) {
         media(e, m);
         Projloop.pjUseViewport(vp, geo, mode);
         boxTree(e);
@@ -1081,7 +1081,7 @@ public final class Document {
             utLens, imageTable(), lt[0], lt[1], placed, texts, steps, colours,
             borders, radii, images, lattice, index, cfg.rootFontSize,
             cfg.viewportWidth, cfg.viewportHeight, vp, attrs, text, tags, frags,
-            faceBlobs(), faceTable(fspan), fspan, filterAssets());
+            faceBlobs(), faceTable(fspan), fspan, filterAssets(), filePages, plan);
         return Paintfill.pfBgPictures(boxes, lt[0], lt[2], Port.newCells());
     }
 

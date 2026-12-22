@@ -3299,3 +3299,181 @@ model. The D1759 projection through its two largest points remains the
 reference for 50,000 pages (about 19,300 MiB live and 18,400 MiB footprint
 for eager and lazy alike). The 50,000-page inputs exceed the local run
 budget on that projection.
+
+## 27. Window-local paint inputs from settled placements (D1789, D1790)
+
+### 27.1 Ownership and work
+
+The first production cut is between page tapes. The round still finishes
+before emission starts. A PDF with more than 64 pages can now give back
+its paint rows after each batch of tape jobs. Operator generation for
+the eligible path reads those tapes. No job can still be reading a freed
+row. Text, fragments, step ownership and the table grid keep their source
+ids. The display-list index has a directory at its tail mapping those ids
+to the active paint slots. The existing whole-document painter needs no
+directory.
+
+D1715's first and last page give the lifetime of each box. Bucket it
+once by first window in paint input rank order. Merge that list with
+the previous list, dropping expired entries and clearing their slots.
+This keeps root and body propagation in rank order even if fragments
+arrive in another order. A box with a gap between uses stays carried.
+More than 4,096 carried boxes takes the fallback. Work is linear in
+boxes, placements and carried appearances. The oracle's whole-row
+poison pass is confined to test builds.
+
+For tables, index placements once by page, by box in stable page order
+and by grid in original order. The last order is needed for column
+positions. Keep the page model, original grid records, cut winners and
+cursor of a spanning collapsed grid across the boundary. Build its
+segments and donor clips only through this window's last page. A border
+winner outside the active slots needs one side resolved from its source
+style. Per-grid page origins start at the first relevant page, avoiding
+a zero-filled prefix for every later table. Runs, fragments, grid
+records, paint order and the indexes themselves still span the document.
+
+The fast path builds box copies, backgrounds, radii and borders for
+active slots. Without pictures the empty image and lattice arenas give
+the same absent ids as the old dense rows. Pictures, layers and frames
+still use the original painter. Other named exits cover direct display
+lists, SVG preparation and other formats, a single window, tags and
+controls, effects and groups, clip data (including masks, transforms
+and collapsed tracks), column rules, interleaved grids, excessive carry
+and incompatible placement or canvas lifetimes. The BG oracle admits
+one-window PDFs too. Every tape cell and page span must agree with the
+whole painter and with its released colour and border rows poisoned.
+
+The work law places boxes in reverse order and carries another from the
+first to the last page. It checks page lookup and expiry against those
+placements. At 4,096 and 16,384 pages the index and merge inspect
+12,289 and 49,345 candidates (4.02×, bound 8×). Reintroducing a full box
+scan per window gives 274,497 and 4,243,905 (15.46×). Expiring boxes on
+their last page also fails the law. Disabling suppression of the ordinary
+borders in a collapsed grid breaks the tape comparison. All three
+mutants compiled and reached the Go output.
+
+### 27.2 Measuring the cut
+
+The paired drivers compare the paint change to 11fe4dc6a, including
+D1793 deflater reuse and D1795 table storage. Rust uses the D1750 counting
+allocator and phase marks with D1758's arena inventory. The file mark
+uses the extra seven deflater arguments at the same call site. Go uses the
+[D1789 sampler](data/d1789/gomarks.sh) over D1715's marks. Its peaks
+include garbage awaiting collection. It samples heap object bytes every
+5 ms and at phase boundaries. The last collection's live bytes and the
+heap goal are separate counters. Neither series measures resident pages.
+Peak process footprint comes from macOS time -l.
+
+One large render ran at a time. Inputs came from financial.py with the
+indicated page targets, split tables of 60 body rows or --shadow dsd.
+The 30,312-page input uses --pages 20000. The lazy driver switch
+NOME_RENDER_LAZY=1 uses the engine render entry point for both eager
+HTML and declarative shadow DOM. This DSD case differs from the CSV
+cursor in D1786. The engine still needs the complete layout. The driver
+stream was hashed and discarded. CPU is user plus system seconds.
+Large pairs are single observations, interleaved across hosts and cases.
+Books and 40 smalldoc.py inputs use three interleaved comparisons of
+the per-process arm. Small changes in individual large runs are noisy.
+
+Each pair below is before / after. Peak and MiB/page are live Rust
+allocations or sampled Go heap objects. Footprint is the OS peak in MiB.
+For 40 separate small jobs, peak is the largest individual peak and
+MiB/page divides the sum of individual peaks by total pages over three
+runs. Their footprint was not collected. Book memory is the last pair.
+The main comparison uses GOGC=20 on both Go arms with a 12,500 MiB soft
+target and a 3,600 s stage limit. Two Go baselines in the earlier series
+exhausted the default 300 s timer before repeating. All completed
+before/after streams agreed across Rust and Go for each input.
+
+| Input and target | Host | Actual pages | Peak MiB | MiB/page | Footprint MiB | CPU s |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Single 2000 | Rust | 1977 | 1426.1 / 1224.0 | 0.721 / 0.619 | 1066.0 / 945.8 | 24.18 / 24.21 |
+| Single 2000 | Go | 1977 | 1713.9 / 1558.6 | 0.867 / 0.788 | 2014.4 / 1748.3 | 47.16 / 46.15 |
+| Single 5000 | Rust | 4639 | 3232.8 / 2752.2 | 0.697 / 0.593 | 2792.0 / 2262.6 | 59.12 / 57.13 |
+| Single 5000 | Go | 4639 | 4021.8 / 3764.6 | 0.867 / 0.812 | 4597.8 / 4136.5 | 109.41 / 105.09 |
+| Single 10000 | Rust | 10724 | 6387.7 / 5417.3 | 0.596 / 0.505 | 5130.2 / 5119.5 | 119.84 / 119.89 |
+| Single 10000 | Go | 10724 | 8140.0 / 7477.3 | 0.759 / 0.697 | 9804.9 / 8287.8 | 224.3 / 219.08 |
+| Single 20000 | Rust | 30312 | 12825.4 / 10895.7 | 0.423 / 0.359 | 11439.1 / 10285.2 | 275.66 / 265.76 |
+| Single 20000 | Go | 30312 | 13704.7 / 13023.2 | 0.452 / 0.43 | 14227.2 / 13345.1 | 553.62 / 528.07 |
+| Split 2000 | Rust | 1996 | 2133.2 / 1926.6 | 1.069 / 0.965 | 1647.6 / 1534.7 | 38.53 / 37.32 |
+| Split 2000 | Go | 1996 | 2620.1 / 2619.3 | 1.313 / 1.312 | 2892.8 / 2898.5 | 74.53 / 71.81 |
+| Split 5000 | Rust | 4986 | 5322.3 / 4802.5 | 1.067 / 0.963 | 4474.9 / 4172.1 | 101.71 / 100.2 |
+| Split 5000 | Go | 4986 | 6720.4 / 6213.0 | 1.348 / 1.246 | 7551.1 / 7141.8 | 178.66 / 181.95 |
+| Split 10000 | Rust | 9971 | 10623.3 / 9570.9 | 1.065 / 0.96 | 9939.0 / 9011.4 | 214.96 / 211.43 |
+| Split 10000 | Go | 9971 | 12533.6 / 11876.2 | 1.257 / 1.191 | 12945.0 / 12503.9 | 411.65 / 395.04 |
+| DSD 5000 | Rust | 4639 | 3233.5 / 2752.2 | 0.697 / 0.593 | 2426.2 / 2237.9 | 57.11 / 57.35 |
+| DSD 5000 | Go | 4639 | 4006.8 / 3764.3 | 0.864 / 0.811 | 4628.8 / 4137.2 | 106.93 / 106.43 |
+| DSD 10000 | Rust | 10724 | 6389.3 / 5419.1 | 0.596 / 0.505 | 6283.1 / 4549.6 | 125.76 / 118.27 |
+| DSD 10000 | Go | 10724 | 8140.7 / 7477.4 | 0.759 / 0.697 | 9673.6 / 8256.2 | 224.83 / 222.61 |
+| Book 24 | Rust | 170 | 65.2 / 65.2 | 0.384 / 0.384 | 63.6 / 59.7 | 0.66 / 0.66 |
+| Book 24 | Go | 170 | 86.2 / 86.2 | 0.507 / 0.507 | 96.8 / 96.6 | 1.21 / 1.2 |
+| Book 96 | Rust | 675 | 248.7 / 248.7 | 0.368 / 0.368 | 196.4 / 196.9 | 2.59 / 2.55 |
+| Book 96 | Go | 675 | 337.6 / 339.6 | 0.5 / 0.503 | 355.2 / 358.5 | 4.54 / 4.51 |
+| Small × 40 | Rust | 42 | 5.8 / 5.8 | 4.836 / 4.855 | - / - | 0.71 / 0.7 |
+| Small × 40 | Go | 42 | 10.4 / 8.8 | 6.481 / 6.437 | - / - | 1.36 / 1.4 |
+
+[Measurements and per-phase maxima](data/d1789/measurements.txt) include
+the SHA-1 of each driver's integer stream. The phase columns run from
+input through prelude, rounds, post-round projection, paint preparation,
+table painting, file setup, pages and return. Rust includes file setup
+in the preceding phase. A dash in the table phase means the window
+painter runs inside the pages phase. Go counts common setup separately
+under file. The execution path matters when comparing these columns.
+
+The 1,977-page Rust peak moves from 1,426.1 MiB in the table painter to
+1,224.0 in the prelude. The pages phase, including window painting,
+takes 1,120.9. At 10,724 pages post-round work overtakes the prelude
+by 1.5 MiB. At 30,312 pages the Rust run again peaks **after the
+rounds**, between the image and fragment-edge marks, at 10,895.7 MiB.
+The prelude is close at 10,745.1. The end-of-loop inventory includes
+1,422.5 MiB of model, 1,201.7 of runs, 835.5 of fragments and 740.9 of
+facts by capacity. Go peaks in the prelude at 13,023.2 MiB. All page
+work fits under the projection peak. The 30,312-page CPU observations
+are 3.6% lower for Rust and 4.6% lower for Go. The earlier series had
+higher Rust CPU at this size, so these timings support no general
+speedup claim.
+
+### 27.3 Go heap and the 50,000-page estimate
+
+In the earlier series against e88ea396e, the default Go collector allowed the heap to approach twice the previous
+collection's live bytes. With the old painter at 1,977 pages, the largest
+live reading was 1,450.3 MiB, the largest goal 2,900.9 and the sampled
+peak 2,891.6. At GOGC=20 the same code reached 1,438.9 live, 1,728.8 goal
+and 1,728.4 sampled, costing 45.33 s against 44.92 s. The large excess
+here is GC headroom. A second copy of every live arena would have shown
+up in the live reading.
+
+D1786 used staged Expand, Resolve, Project and EmitTo, GOGC=50 and a
+12 GiB soft target. It also extrapolated Go from a shorter, steeper
+interval because the large Go jobs hit its guard. For a separate check,
+the financial Go command ran against the before/after sources on
+334b33223 with that same soft target. At 1,977 pages the original
+painter took 2,731.3 MiB footprint and 47.33 s at 50. The new painter
+took 2,611.1 MiB and 49.34 s at 50, then 2,174.3 MiB and 51.81 s with
+GOGC unset and the command's new default of 20. The original painter
+at 20 took 2,328.4 MiB and 50.97 s. At 10,724 pages the new command at
+20 reached 9,132.7 MiB and 229.79 s. The PDFs matched D1786's SHA-256
+digests. This setting belongs to the standalone financial command.
+An explicit GOGC wins and the library leaves the process policy alone.
+
+Use the two largest completed eager points, 10,724 and 30,312 actual
+pages. Add 19,688 times their per-page slope to the last point. For
+lazy DSD carry over its measured difference at 10,724 pages. These are
+extrapolations of the render drivers. The staged command and the CSV
+cursor have different retention. GC soft limits, allocator size classes,
+row density and a change of peak phase can all move the answer.
+
+| Host | Marginal heap / footprint MiB per page | Eager heap / footprint MiB | DSD heap / footprint MiB | Eager / DSD CPU s |
+| --- | ---: | ---: | ---: | ---: |
+| Rust | 0.280 / 0.264 | 16,402 / 15,477 | 16,404 / 14,907 | 412 / 411 |
+| Go | 0.283 / 0.258 | 18,597 / 18,428 | 18,598 / 18,397 | 839 / 842 |
+
+That is about 16.2 / 15.6 decimal GB of footprint for Rust and
+19.3 / 19.3 GB for Go. The difference between Rust footprints reflects
+noise in the OS peak at 10,724 pages. The live projections differ by
+less than 2 MiB. At 30,312 pages Go's soft target already constrains
+collection. Its estimated slope is especially uncertain. Both projected
+heaps exceed this run's budget. ST7 remains open. The next cut needs
+the round's placements, runs and fragment state to become window-owned
+too, so the tape producer can operate inside the round without retaining
+the whole projection alongside it.

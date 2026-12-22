@@ -37,8 +37,9 @@
 ;; projection writes it to `info` (`pj-window-reasons`).
 (ns nome.pjwindow
   (:require [nome.lang :refer [I32 Cells new-cells]]
-            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-fill]]
-            [nome.boxtree :refer [bx-count bx-at bx-kid bx-rank bx-marker bf-count bf-inner bf-outer bf-el]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-fill cells-append cells-swap]]
+            [nome.boxtree :refer [bx-count bx-at bx-kid bx-rank bx-ranked box-stride bf-rank bf-order bx-marker bf-count bf-inner bf-outer bf-el]]
+            [nome.tableindex :refer [ti-index ti-lo ti-hi]]
             [nome.display :refer [it-table it-flex it-grid ot-inline]]
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box]]
             [kin.lang :refer [defn return let set while if do comment rem quot
@@ -282,3 +283,45 @@
               (cells-push out (cells-at from i))))
           (set i (+ i 1))))
     (return poisoned)))
+
+
+;; D1789. Bucket each rank just once, by its first window. Merge the
+;; survivors with that bucket in rank order (canvas propagation needs the
+;; first html and body). No expansion of long-lived ranges in the index.
+(defn ^:pub ^I32 pw-buckets [^Cells plan ^Cells boxes ^:mut ^Cells buckets]
+  (let [^Cells keys (new-cells) ^:mut ^I32 rank 0]
+    (while (< rank (bx-count boxes))
+      (let [^I32 f (pw-first plan (bx-ranked boxes rank))]
+        (if (< f 0) (cells-push keys -1) (cells-push keys (quot f (cells-at plan 2))))
+        (set rank (+ rank 1))))
+    (ti-index keys (cells-at plan 4) buckets)
+    (return rank)))
+
+(defn ^:pub ^I32 pw-select [^Cells plan ^Cells boxes ^Cells buckets ^I32 page
+                            ^:mut ^Cells active ^:mut ^Cells local
+                            ^:mut ^Cells ix ^I32 base]
+  (comment "ix[base + box] is its slot or -1. Reset only last window's")
+  (comment "slots. Count inspected candidates, including expired boxes.")
+  (let [^I32 w (quot page (cells-at plan 2))
+        ^:mut ^I32 at (ti-lo buckets w) ^I32 stop (ti-hi buckets w)
+        ^Cells chosen (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 work 0]
+    (cells-drop local 0)
+    (while (< i (cells-len active))
+      (do (cells-set ix (+ base (cells-at active i)) -1) (set i (+ i 1))))
+    (set i 0)
+    (while (or (< at stop) (< i (cells-len active)))
+      (let [^:mut ^I32 b -1 ^:mut ^I32 rank 2147483647]
+        (if (< at stop) (set rank (cells-at buckets at)))
+        (if (and (< i (cells-len active)) (< (bx-rank boxes (cells-at active i)) rank))
+          (do (set b (cells-at active i)) (set i (+ i 1)))
+          (do (set b (bx-ranked boxes rank)) (set at (+ at 1))))
+        (set work (+ work 1))
+        (if (>= (pw-last plan b) page)
+          (let [^I32 start (cells-len local)]
+            (cells-set ix (+ base b) (cells-len chosen))
+            (cells-push chosen b)
+            (cells-append local boxes (* b (box-stride)) (box-stride))
+            (cells-set local (+ start (bf-rank)) 0)
+            (cells-set local (+ start (bf-order)) 0)))))
+    (cells-swap active chosen)
+    (return work)))

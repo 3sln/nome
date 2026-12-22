@@ -29,7 +29,8 @@
            [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box rd-fp-frag
                                rd-fp-inline rd-fp-block]]
            [nome.paint :refer [pa-steps pa-box-at pa-phase-at pa-bg-color pa-bg-image pa-border]]
-           [nome.dlbuild :refer [db-pages-seal bs-stride bs-side-stride bs-rule
+           [nome.paintfill :refer [pf-borders-range]]
+           [nome.dlbuild :refer [db-slot db-pages-seal bs-stride bs-side-stride bs-rule
                                  bg-stride bg-none]]
            [nome.tableborder :refer [bc-half-start]]
            [kin.lang :refer [defn return let set while if do comment
@@ -137,16 +138,24 @@
   (if (== field 3) (return is))
   (if (== (tp-rl mode) 1) (return (- 0 (+ b bs))))
   (return b))
-(defn ^I32 tp-covers [^Cells boxes ^Cells model ^I32 donor ^I32 cell]
+(defn ^:pub ^I32 tp-orig-at [^Cells model ^Cells orig ^I32 p0 ^I32 b ^I32 f]
+  (comment "Field `f` of `b`'s record as the source has it: the saved cell")
+  (comment "where the table's region holds the record, else the model's.")
+  (let [^I32 base (td-base model b)]
+    (if (< base 0) (return 0))
+    (let [^I32 at (- (+ base f) p0)]
+      (if (and (>= at 0) (< at (cells-len orig))) (return (cells-at orig at)))
+      (return (cells-at model (+ base f))))))
+(defn ^I32 tp-covers [^Cells boxes ^Cells model ^Cells orig ^I32 p0 ^I32 donor ^I32 cell]
   (let [^I32 kind (bx-at boxes donor (bf-inner))
-        ^I32 row (td-at model cell (td-row)) ^I32 col (td-at model cell (td-col))
-        ^I32 first-row (td-at model donor (td-row))
-        ^I32 first-col (td-at model donor (td-col))]
+        ^I32 row (tp-orig-at model orig p0 cell (td-row)) ^I32 col (tp-orig-at model orig p0 cell (td-col))
+        ^I32 first-row (tp-orig-at model orig p0 donor (td-row))
+        ^I32 first-col (tp-orig-at model orig p0 donor (td-col))]
     (if (or (== kind (it-table-row)) (== (tg-group kind) 1))
-      (if (and (>= row first-row) (< row (+ first-row (td-at model donor (td-rs)))))
+      (if (and (>= row first-row) (< row (+ first-row (tp-orig-at model orig p0 donor (td-rs)))))
         (return 1)))
     (if (or (== kind (it-table-column)) (== kind (it-table-column-group)))
-      (if (and (>= col first-col) (< col (+ first-col (td-at model donor (td-cs)))))
+      (if (and (>= col first-col) (< col (+ first-col (tp-orig-at model orig p0 donor (td-cs)))))
         (return 1))))
   (return 0))
 (defn ^:pub ^I32 tp-placement-index [^Cells model ^Cells placed ^I32 n
@@ -176,11 +185,12 @@
     (ti-index pages top out))
   (return 0))
 (defn ^I32 tp-clips [^Cells boxes ^Cells kids ^Cells nodes ^Cells text ^Cells imgs
-                       ^Cells placed ^Cells frags ^Cells model ^Cells by-box ^Cells by-page ^I32 donor ^:mut ^Cells colours]
-  (let [^I32 ref (cells-len colours) ^I32 end (ti-hi by-box donor) ^:mut ^I32 member (ti-lo by-box donor) ^:mut ^I32 p 0
-        ^:mut ^I32 count 0 ^I32 grid (td-at model donor (td-grid))]
+                       ^Cells placed ^Cells frags ^Cells model ^Cells by-box ^Cells by-page ^I32 donor
+                       ^Cells orig ^I32 p0 ^I32 slot ^I32 begin ^I32 stop ^:mut ^Cells colours]
+  (let [^I32 ref (cells-len colours) ^:mut ^I32 member begin ^:mut ^I32 p 0
+        ^:mut ^I32 count 0 ^I32 grid (tp-orig-at model orig p0 donor (td-grid))]
     (cells-push colours 0)
-    (while (< member end)
+    (while (< member stop)
       (do (set p (cells-at by-box member))
         (if (== (rd-fp-at placed p (rd-fp-box)) donor)
           (let [^I32 page (rd-fp-at placed p (rd-fp-page)) ^:mut ^I32 q 0
@@ -192,11 +202,11 @@
               (do (set q (cells-at by-page inner))
                 (let [^I32 cell (rd-fp-at placed q (rd-fp-box)) ^:mut ^I32 take 0]
                   (if (and (>= (td-base model cell) 0) (== (rd-fp-at placed q (rd-fp-page)) page))
-                    (if (and (== (td-at model cell (td-grid)) grid)
+                    (if (and (== (tp-orig-at model orig p0 cell (td-grid)) grid)
                              (== (bx-at boxes cell (bf-inner)) (it-table-cell)))
-                      (set take (tp-covers boxes model donor cell))))
+                      (set take (tp-covers boxes model orig p0 donor cell))))
                   (if (== take 1)
-                    (if (and (== (td-at model grid (td-collapse)) 0) (== (td-at model cell (td-hide)) 1))
+                    (if (and (== (tp-orig-at model orig p0 grid (td-collapse)) 0) (== (tp-orig-at model orig p0 cell (td-hide)) 1))
                       (if (== (tp-empty boxes kids nodes text imgs cell) 1) (set take 0))))
                   (if (== take 1)
                     (let [^I32 left (rd-fp-at placed q (rd-fp-inline))
@@ -211,7 +221,7 @@
     (comment "D1722: sealed in page order, for each page's walk.")
     (let [^I32 seal (db-pages-seal colours (+ ref 1) 5 count)]
       (cells-set colours ref seal))
-    (cells-set colours (+ (* donor (bg-stride)) 3) (- -1 ref)))
+    (cells-set colours (+ (* slot (bg-stride)) 3) (- -1 ref)))
   (return 0))
 ;; D1612 (ST16): the cross-page column lines are the same for every page of
 ;; a table up to that page's origin; they were rebuilt from every placement of
@@ -223,18 +233,27 @@
   (let [^I32 np (ti-hi by-grid grid) ^I32 nc (td-at model grid (td-ncols))
         ^:mut ^I32 p 0 ^:mut ^I32 member (ti-lo by-grid grid) ^:mut ^I32 i 0]
     (cells-drop origins 0) (cells-drop xc 0)
+    (comment "Keep only the grid's page span. Zero to the last page for")
+    (comment "every small table was quadratic on the split report.")
+    (let [^:mut ^I32 first 2147483647]
+      (while (< member np)
+        (let [^I32 pg (rd-fp-at placed (cells-at by-grid member) (rd-fp-page))]
+          (if (< pg first) (set first pg))
+          (set member (+ member 1))))
+      (cells-push origins first))
+    (set member (ti-lo by-grid grid))
     (while (<= i nc)
       (do (cells-push xc 0) (cells-push xc 0) (cells-push xc 0) (set i (+ i 1))))
     (while (< member np)
       (do (set p (cells-at by-grid member)) (if (== (rd-fp-at placed p (rd-fp-box)) grid)
-            (let [^I32 pg (rd-fp-at placed p (rd-fp-page))]
+            (let [^I32 pg (+ 1 (- (rd-fp-at placed p (rd-fp-page)) (cells-at origins 0)))]
               (while (<= (cells-len origins) pg) (cells-push origins -2147483647))
               (cells-set origins pg (tp-log placed frags p mode 0))))
           (set member (+ member 1))))
     (set member (ti-lo by-grid grid))
     (while (< member np)
       (do (set p (cells-at by-grid member))
-        (let [^I32 b (rd-fp-at placed p (rd-fp-box)) ^I32 pg (rd-fp-at placed p (rd-fp-page))]
+        (let [^I32 b (rd-fp-at placed p (rd-fp-box)) ^I32 pg (+ 1 (- (rd-fp-at placed p (rd-fp-page)) (cells-at origins 0)))]
           (if (>= (td-base model b) 0)
             (if (and (== (td-at model b (td-grid)) grid) (< pg (cells-len origins)))
               (let [^I32 kind (bx-at boxes b (bf-inner))]
@@ -254,9 +273,9 @@
   (return 0))
 (defn ^I32 tp-x-lines [^Cells model ^Cells origins ^Cells xc
                          ^I32 grid ^I32 page ^:mut ^Cells xs]
-  (let [^I32 nc (td-at model grid (td-ncols))]
-    (if (>= page (cells-len origins)) (return 0))
-    (let [^I32 origin (cells-at origins page) ^:mut ^I32 line 0]
+  (let [^I32 nc (td-at model grid (td-ncols)) ^I32 at (+ 1 (- page (cells-at origins 0)))]
+    (if (or (< at 1) (>= at (cells-len origins))) (return 0))
+    (let [^I32 origin (cells-at origins at) ^:mut ^I32 line 0]
       (while (<= line nc)
         (do (let [^I32 l3 (* line 3)]
               (if (== (cells-at xc (+ l3 2)) 1)
@@ -341,14 +360,6 @@
 ;; (`mlen`, where the copy put them, so every pointer is the same), and the
 ;; table's end puts the saved cells back (`tp-page-end`). The pages read the
 ;; same cells as before at the same addresses (tableindextest).
-(defn ^:pub ^I32 tp-orig-at [^Cells model ^Cells orig ^I32 p0 ^I32 b ^I32 f]
-  (comment "Field `f` of `b`'s record as the source has it: the saved cell")
-  (comment "where the table's region holds the record, else the model's.")
-  (let [^I32 base (td-base model b)]
-    (if (< base 0) (return 0))
-    (let [^I32 at (- (+ base f) p0)]
-      (if (and (>= at 0) (< at (cells-len orig))) (return (cells-at orig at)))
-      (return (cells-at model (+ base f))))))
 (defn ^:pub ^I32 tp-save-region [^Cells model ^Cells objects ^I32 grid ^:mut ^Cells orig]
   (comment "The cells from the first record of `grid` and `objects` to past")
   (comment "the last, saved into `orig`. Answers where they start (`p0`).")
@@ -605,7 +616,8 @@
     (return (cells-at borders at))))
 
 (defn ^I32 tp-page-edges [^Cells model ^Cells xs ^Cells ys ^I32 grid ^I32 page ^I32 mode
-                            ^Cells original ^I32 olen ^:mut ^Cells out ^I32 topcut ^I32 botcut
+                            ^Cells original ^I32 olen ^Cells ix ^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells lens
+                            ^:mut ^Cells out ^I32 topcut ^I32 botcut
                             ^I32 wnc ^I32 wnr ^Cells whole ^I32 toprow ^I32 botrow]
   (let [^I32 start (td-at model grid (td-edges)) ^I32 end (+ start (td-at model grid (td-nedges)))
         ^I32 pnr (td-at model grid (td-nrows))
@@ -670,8 +682,19 @@
               (cells-push out (tp-phys mode x y (- xend x) (- yend y) 2))
               (cells-push out (tp-phys mode x y (- xend x) (- yend y) 3))
               (cells-push out paintside) (cells-push out style)
-              (cells-push out (tp-orig-side original olen winner side 2 (bg-none)))
-              (cells-push out (tp-orig-side original olen winner side 3 0))
+              (comment "A whole-grid winner on the other side of a cut need")
+              (comment "not have a fragment here. Resolve just that source side")
+              (comment "from style, never a previous window's row.")
+              (let [^:mut ^I32 slot -1]
+                (if (>= winner 0) (set slot (db-slot ix winner)))
+                (if (and (>= winner 0) (< slot 0))
+                  (let [^Cells edge (new-cells)]
+                    (pf-borders-range boxes nodes t rows lens winner (+ winner 1)
+                                      (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) edge)
+                    (cells-push out (tp-orig-side edge (bs-stride) 0 side 2 (bg-none)))
+                    (cells-push out (tp-orig-side edge (bs-stride) 0 side 3 0)))
+                  (do (cells-push out (tp-orig-side original olen slot side 2 (bg-none)))
+                      (cells-push out (tp-orig-side original olen slot side 3 0)))))
               (set count (+ count 1)))))
         (set at (+ at 7))))
     (return count)))
@@ -696,6 +719,104 @@
             (set r (+ r 1))))
       (if (and (== hidden 1) (== shown 1)) (return 1))
       (return 0))))
+;; A grid can span many windows. Preserve its page-model cursor, column
+;; lines and cut winners until its final placement. The ordinary painter
+;; supplies the entire interval and an empty cursor.
+(defn ^I32 tp-grid-range [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells lens
+    ^Cells members ^Cells placed ^Cells frags ^Cells by-box ^Cells by-grid ^Cells by-page
+    ^I32 b ^I32 begin ^I32 stop ^Cells ix ^I32 slot ^I32 olen
+    ^:mut ^Cells model ^:mut ^Cells borders
+    ^:mut ^Cells objects ^:mut ^Cells rbx ^:mut ^Cells statics ^:mut ^Cells groups
+    ^:mut ^Cells gcount ^:mut ^Cells rowmap ^:mut ^Cells dirty ^:mut ^Cells prev
+    ^:mut ^Cells pb ^:mut ^Cells origins ^:mut ^Cells xc ^:mut ^Cells whole
+    ^:mut ^Cells orig ^:mut ^Cells resume]
+  (let [^I32 el (bx-at boxes b (bf-el)) ^:mut ^I32 ltr 1 ^:mut ^I32 mode -1
+        ^Cells segments (new-cells) ^Cells pobjs (new-cells)
+        ^:mut ^I32 placement begin ^I32 pn (ti-hi by-box b)
+        ^:mut ^I32 mlen 0 ^:mut ^I32 p0 0 ^:mut ^I32 count 0 ^:mut ^I32 p 0]
+    (if (== (cells-len resume) 0)
+      (do (cells-drop whole 0)
+        (if (== (ut-word t rows el (us-direction) (kwt-direction)) 1) (set ltr 0))
+        (comment "D1434: the USED direction, `ltr` under vertical `upright`.")
+        (if (>= el 0)
+          (if (and (== (wm-vertical (ut-writing-mode t rows el)) 1)
+                   (== (ut-text-orientation t rows el) (wm-upright)))
+            (set ltr 1)))
+        (te-object-list members b objects)
+        (comment "The table's mode is the one its grid was laid out in, read")
+        (comment "off its first placement, and its column lines from the")
+        (comment "source records before any page changes them (D1716).")
+        (let [^:mut ^I32 first placement]
+          (while (and (< first pn) (< mode 0))
+            (do (let [^I32 fp (cells-at by-box first)]
+                  (if (== (rd-fp-at placed fp (rd-fp-box)) b)
+                    (set mode (fr-at frags (rd-fp-at placed fp (rd-fp-frag)) (ff-flow)))))
+                (set first (+ first 1)))))
+        (if (>= mode 0) (tp-x-begin boxes model placed frags by-grid b ltr mode origins xc))
+        (set mlen (cells-len model))
+        (set p0 (tp-save-region model objects b orig))
+        (tp-page-begin boxes model orig p0 mlen objects b rbx statics groups gcount
+                       rowmap dirty prev)
+        (tp-prev-begin placed frags by-box b pb)
+        (cells-push resume p0) (cells-push resume mlen)
+        (cells-push resume ltr) (cells-push resume mode))
+      (do (set p0 (cells-at resume 0)) (set mlen (cells-at resume 1))
+          (set ltr (cells-at resume 2)) (set mode (cells-at resume 3))))
+    (let [^I32 wnc (tp-orig-at model orig p0 b (td-ncols))
+          ^I32 wnr (tp-orig-at model orig p0 b (td-nrows))]
+      (while (< placement stop)
+        (do (set p (cells-at by-box placement))
+          (if (== (rd-fp-at placed p (rd-fp-box)) b)
+            (let [^I32 page (rd-fp-at placed p (rd-fp-page))
+                  ^Cells xs (new-cells) ^Cells ys (new-cells)]
+              (tp-page-model boxes model orig p0 mlen objects placed by-page b page
+                             rbx statics groups gcount rowmap dirty prev pobjs)
+              (te-build-objects boxes pobjs t rows lens b ltr mode model)
+              (tp-lines boxes model placed frags by-page origins xc
+                        b page ltr mode xs ys)
+              (let [^I32 tbrk (fr-at frags (rd-fp-at placed p (rd-fp-frag)) (ff-break))
+                    ^I32 pbrk (tp-prev-break pb page)
+                    ^I32 topcut (tp-cut-kind boxes model b pbrk 0)
+                    ^I32 botcut (tp-cut-kind boxes model b tbrk 1)
+                    ^I32 pnr (td-at model b (td-nrows))
+                    ^I32 prows (td-at model b (td-rows))
+                    ^:mut ^I32 toprow -1 ^:mut ^I32 botrow -1]
+                (comment "D1591: a cut between rows is drawn from the whole")
+                (comment "grid's edge there (built once, on the first cut).")
+                (comment "D1716: `whole` is the grid's edge records alone, made")
+                (comment "from `model` (which `te-edge-records` only reads) once a")
+                (comment "table; it was a copy of `model` with them appended.")
+                (comment "D1657: `whole` is `model` copied once a document,")
+                (comment "then the previous table's edges dropped and its")
+                (comment "grid row restored -- the only cells")
+                (comment "`te-build-objects` writes -- so it is `model` again")
+                (comment "and this table's edges go on it: a copy a table")
+                (comment "was tables x boxes (3,200 tables, 92x a table).")
+                (if (and (> pnr 0) (or (== topcut 1) (== botcut 1)))
+                  (do (if (== (cells-len whole) 0)
+                        (do (comment "From the source records: swapped in for the")
+                            (comment "read, the page's back after it.")
+                            (cells-drop whole 0)
+                            (tp-swap-region model orig p0)
+                            (te-edge-records boxes objects t rows lens b ltr mode model whole)
+                            (tp-swap-region model orig p0)))
+                      (let [^I32 toprb (cells-at model prows)
+                            ^I32 botrb (cells-at model (+ prows (- pnr 1)))]
+                        (set toprow (tp-orig-at model orig p0 toprb (td-row)))
+                        (set botrow (+ (tp-orig-at model orig p0 botrb (td-row)) 1)))))
+                (set count (+ count (tp-page-edges model xs ys b page mode borders olen ix boxes nodes t rows lens
+                                                   segments topcut botcut wnc wnr whole toprow botrow))))))
+          (set placement (+ placement 1))))
+      (if (== stop pn)
+        (do (tp-page-end model orig p0 mlen) (cells-drop resume 0) (cells-drop orig 0))))
+    (let [^I32 ref (cells-len borders)]
+      (cells-push borders count)
+      (cells-append borders segments 0 (cells-len segments))
+      (let [^I32 seal (db-pages-seal borders (+ ref 1) 9 count)]
+        (cells-set borders ref seal))
+      (cells-set borders (+ (* slot (bs-stride)) (* (bs-rule) (bs-side-stride))) (- -1 ref))))
+  (return 0))
+
 (defn ^:pub ^I32 tp-paint-inputs [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs
                                    ^Cells text ^Blob t ^Cells rows ^Cells sizes ^Cells lens
                                    ^Cells placed ^Cells frags ^Cells imgs ^I32 root ^I32 vw ^I32 vh
@@ -714,7 +835,7 @@
           ^Cells by-page (new-cells) ^I32 olen (cells-len borders)
           ;; D1657 (B21 ST30): the whole grid's edges for a cut between rows,
           ;; one copy of `model` for the document, not one a table.
-          ^Cells whole (new-cells) ^:mut ^I32 wfor -1]
+          ^Cells whole (new-cells)]
       (comment "D1724: a cell a box, not a zero row a box (`td-new-slotted`);")
       (comment "`zero` is the row every box had, which `tg-object` reads.")
       (let [^Cells zero (new-cells)]
@@ -732,7 +853,7 @@
         (do
           (if (>= (td-base model b) 0)
             (let [^I32 grid (td-at model b (td-grid)) ^I32 kind (bx-at boxes b (bf-inner))
-                  ^I32 collapse (td-at model grid (td-collapse))]
+                  ^I32 collapse (td-at model grid (td-collapse)) ^I32 lo (ti-lo by-box b) ^I32 hi (ti-hi by-box b)]
               (let [^I32 image (be-find lattice b)]
                 (if (>= image 0)
                   (if (or (== collapse 1)
@@ -757,95 +878,12 @@
                             (set scope 2)))))
                   (st-table-span tags cel (td-at model b (td-rs)) (td-at model b (td-cs)) scope)))
               (if (and (== kind (it-table)) (== collapse 1))
-                (let [^I32 el (bx-at boxes b (bf-el)) ^:mut ^I32 ltr 1 ^:mut ^I32 mode -1
-                      ^Cells segments (new-cells) ^Cells objects (new-cells)
-                      ^I32 pn (ti-hi by-box b) ^:mut ^I32 placement (ti-lo by-box b)
-                      ^Cells rbx (new-cells) ^Cells statics (new-cells) ^Cells groups (new-cells)
-                      ^Cells gcount (new-cells) ^Cells rowmap (new-cells) ^Cells dirty (new-cells)
-                      ^Cells prev (new-cells) ^Cells pobjs (new-cells) ^Cells pb (new-cells)
-                      ^Cells origins (new-cells) ^Cells xc (new-cells)
-                      ^:mut ^I32 wnc 0 ^:mut ^I32 wnr 0 ^:mut ^I32 mlen 0 ^:mut ^I32 p0 0
-                      ^:mut ^I32 p 0 ^:mut ^I32 count 0]
-                  (if (== (ut-word t rows el (us-direction) (kwt-direction)) 1) (set ltr 0))
-                  (comment "D1434: the USED direction, `ltr` under vertical `upright`.")
-                  (if (>= el 0)
-                    (if (and (== (wm-vertical (ut-writing-mode t rows el)) 1)
-                             (== (ut-text-orientation t rows el) (wm-upright)))
-                      (set ltr 1)))
-                  (te-object-list members b objects)
-                  (comment "The table's mode is the one its grid was laid out in, read")
-                  (comment "off its first placement, and its column lines from the")
-                  (comment "source records before any page changes them (D1716).")
-                  (let [^:mut ^I32 first placement]
-                    (while (and (< first pn) (< mode 0))
-                      (do (let [^I32 fp (cells-at by-box first)]
-                            (if (== (rd-fp-at placed fp (rd-fp-box)) b)
-                              (set mode (fr-at frags (rd-fp-at placed fp (rd-fp-frag)) (ff-flow)))))
-                          (set first (+ first 1)))))
-                  (if (>= mode 0) (tp-x-begin boxes model placed frags by-grid b ltr mode origins xc))
-                  (set wnc (td-at model b (td-ncols)))
-                  (set wnr (td-at model b (td-nrows)))
-                  (set mlen (cells-len model))
-                  (set p0 (tp-save-region model objects b orig))
-                  (tp-page-begin boxes model orig p0 mlen objects b rbx statics groups gcount
-                                 rowmap dirty prev)
-                  (tp-prev-begin placed frags by-box b pb)
-                  (while (< placement pn)
-                    (do (set p (cells-at by-box placement))
-                      (if (== (rd-fp-at placed p (rd-fp-box)) b)
-                        (let [^I32 page (rd-fp-at placed p (rd-fp-page))
-                              ^Cells xs (new-cells) ^Cells ys (new-cells)]
-                          (tp-page-model boxes model orig p0 mlen objects placed by-page b page
-                                         rbx statics groups gcount rowmap dirty prev pobjs)
-                          (te-build-objects boxes pobjs t rows lens b ltr mode model)
-                          (tp-lines boxes model placed frags by-page origins xc
-                                    b page ltr mode xs ys)
-                          (let [^I32 tbrk (fr-at frags (rd-fp-at placed p (rd-fp-frag)) (ff-break))
-                                ^I32 pbrk (tp-prev-break pb page)
-                                ^I32 topcut (tp-cut-kind boxes model b pbrk 0)
-                                ^I32 botcut (tp-cut-kind boxes model b tbrk 1)
-                                ^I32 pnr (td-at model b (td-nrows))
-                                ^I32 prows (td-at model b (td-rows))
-                                ^:mut ^I32 toprow -1 ^:mut ^I32 botrow -1]
-                            (comment "D1591: a cut between rows is drawn from the whole")
-                            (comment "grid's edge there (built once, on the first cut).")
-                            (comment "D1716: `whole` is the grid's edge records alone, made")
-                            (comment "from `model` (which `te-edge-records` only reads) once a")
-                            (comment "table; it was a copy of `model` with them appended.")
-                            (comment "D1657: `whole` is `model` copied once a document,")
-                            (comment "then the previous table's edges dropped and its")
-                            (comment "grid row restored -- the only cells")
-                            (comment "`te-build-objects` writes -- so it is `model` again")
-                            (comment "and this table's edges go on it: a copy a table")
-                            (comment "was tables x boxes (3,200 tables, 92x a table).")
-                            (if (and (> pnr 0) (or (== topcut 1) (== botcut 1)))
-                              (do (if (!= wfor b)
-                                    (do (comment "From the source records: swapped in for the")
-                                        (comment "read, the page's back after it.")
-                                        (cells-drop whole 0)
-                                        (tp-swap-region model orig p0)
-                                        (te-edge-records boxes objects t rows lens b ltr mode model whole)
-                                        (tp-swap-region model orig p0)
-                                        (set wfor b)))
-                                  (let [^I32 toprb (cells-at model prows)
-                                        ^I32 botrb (cells-at model (+ prows (- pnr 1)))]
-                                    (set toprow (tp-orig-at model orig p0 toprb (td-row)))
-                                    (set botrow (+ (tp-orig-at model orig p0 botrb (td-row)) 1)))))
-                            (set count (+ count (tp-page-edges model xs ys b page mode borders olen
-                                                               segments topcut botcut wnc wnr whole toprow botrow))))))
-                      (set placement (+ placement 1))))
-                  (tp-page-end model orig p0 mlen)
-                  (let [^I32 ref (cells-len borders) ^:mut ^I32 j 0]
-                    (cells-push borders count)
-                    (while (< j (cells-len segments))
-                      (do (cells-push borders (cells-at segments j)) (set j (+ j 1))))
-                    (comment "D1722: sealed in page order, for each page's walk.")
-                    (comment "Rust E0499: the seal read before the write.")
-                    (let [^I32 seal (db-pages-seal borders (+ ref 1) 9 count)]
-                      (cells-set borders ref seal))
-                    (cells-set borders (+ (* b (bs-stride)) (* (bs-rule) (bs-side-stride))) (- -1 ref)))))
+                (tp-grid-range boxes nodes t rows lens members placed frags by-box by-grid by-page
+                               b lo hi (new-cells) b olen model borders
+                               (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) whole orig (new-cells)))
               (if (and (!= kind (it-table)) (!= kind (it-table-cell)))
-                (tp-clips boxes kids nodes text imgs placed frags model by-box by-page b colours))
+                (tp-clips boxes kids nodes text imgs placed frags model by-box by-page b (new-cells) 0 b
+                          lo hi colours))
               (let [^:mut ^I32 silence collapse]
                 (if (and (!= kind (it-table)) (!= kind (it-table-cell))) (set silence 1))
                 (if (and (== kind (it-table-cell)) (and (== collapse 0) (== (td-at model b (td-hide)) 1)))
@@ -861,3 +899,75 @@
                           (set side (+ side 1)))))))))
           (set b (+ b 1)))))
     (return 1)))
+
+
+;; Stable by page within box. Repeated header placements can arrive
+;; after the body. Keep by-grid in the original order for column lines.
+(defn ^:pub ^I32 tp-window-begin [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs ^Cells text
+    ^Blob t ^Cells rows ^Cells sizes ^Cells placed ^I32 root ^I32 vw ^I32 vh
+    ^:mut ^Cells steps ^:mut ^Cells model ^:mut ^Cells members ^:mut ^Cells by-box
+    ^:mut ^Cells by-grid ^:mut ^Cells by-page ^:mut ^Cells cursor]
+  (let [^I32 n (bx-count boxes) ^Cells zero (new-cells) ^Cells keys (new-cells)
+        ^Cells grids (new-cells) ^:mut ^I32 p 0 ^:mut ^I32 b 0]
+    (bm-push zero 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
+    (td-new-slotted model n zero)
+    (tg-build boxes kids nodes attrs text t rows sizes root vw vh model)
+    (te-grid-index boxes model members)
+    (tp-order boxes model members steps)
+    (tp-page-index placed by-page)
+    (let [^I32 first (+ 2 (cells-at by-page 0))]
+      (while (< p (rd-fp-count placed))
+        (let [^I32 box (rd-fp-at placed p (rd-fp-box))]
+          (if (>= (td-base model box) 0)
+            (cells-push grids (td-at model box (td-grid))) (cells-push grids -1))
+          (cells-push keys (rd-fp-at placed (cells-at by-page (+ first p)) (rd-fp-box)))
+          (set p (+ p 1))))
+      (ti-index grids n by-grid)
+      (ti-index keys n by-box)
+      (set p (+ n 2))
+      (while (< p (cells-len by-box))
+        (do (cells-set by-box p (cells-at by-page (+ first (cells-at by-box p))))
+            (set p (+ p 1)))))
+    (while (< b n)
+      (do (cells-push cursor (ti-lo by-box b)) (set b (+ b 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 tp-window [^Cells boxes ^Cells kids ^Cells nodes ^Cells text
+    ^Blob t ^Cells rows ^Cells lens ^Cells placed ^Cells frags ^Cells active ^Cells ix ^I32 end
+    ^Cells members ^Cells by-box ^Cells by-grid ^Cells by-page ^:mut ^Cells model
+    ^:mut ^Cells cursor ^:mut ^Cells colours ^:mut ^Cells borders
+    ^:mut ^Cells objects ^:mut ^Cells rbx ^:mut ^Cells statics ^:mut ^Cells groups
+    ^:mut ^Cells gcount ^:mut ^Cells rowmap ^:mut ^Cells dirty ^:mut ^Cells prev
+    ^:mut ^Cells pb ^:mut ^Cells origins ^:mut ^Cells xc ^:mut ^Cells whole
+    ^:mut ^Cells orig ^:mut ^Cells resume]
+  (let [^I32 olen (cells-len borders) ^:mut ^I32 s 0 ^Cells empty (new-cells)]
+    (while (< s (cells-len active))
+      (let [^I32 b (cells-at active s)]
+        (if (>= (td-base model b) 0)
+          (let [^:mut ^I32 p0 0 ^I32 kind (bx-at boxes b (bf-inner))
+                ^I32 begin (cells-at cursor b) ^:mut ^I32 stop begin ^I32 limit (ti-hi by-box b)]
+            (if (> (cells-len resume) 0) (set p0 (cells-at resume 0)))
+            (while (and (< stop limit) (< (rd-fp-at placed (cells-at by-box stop) (rd-fp-page)) end))
+              (set stop (+ stop 1)))
+            (cells-set cursor b stop)
+            (let [^I32 grid (tp-orig-at model orig p0 b (td-grid))
+                  ^I32 collapse (td-at model grid (td-collapse)) ^:mut ^I32 silent collapse]
+              (if (and (!= kind (it-table)) (!= kind (it-table-cell)))
+                (do (set silent 1)
+                    (tp-clips boxes kids nodes text empty placed frags model by-box by-page b orig p0 s begin stop colours)))
+              (if (and (== kind (it-table-cell)) (and (== collapse 0) (== (td-at model b (td-hide)) 1)))
+                (if (== (tp-empty boxes kids nodes text empty b) 1)
+                  (let [^I32 ref (cells-len colours)]
+                    (set silent 1) (cells-push colours 0)
+                    (cells-set colours (+ (* s (bg-stride)) 3) (- -1 ref)))))
+              (if (== silent 1)
+                (let [^:mut ^I32 side 0]
+                  (while (< side 4)
+                    (do (cells-set borders (+ (* s (bs-stride)) (* side (bs-side-stride))) 0)
+                        (set side (+ side 1))))))
+              (if (and (== kind (it-table)) (and (== collapse 1) (> stop begin)))
+                (tp-grid-range boxes nodes t rows lens members placed frags by-box by-grid by-page
+                               b begin stop ix s olen model borders
+                               objects rbx statics groups gcount rowmap dirty prev pb origins xc whole orig resume)))))
+        (set s (+ s 1)))))
+  (return 0))

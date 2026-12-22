@@ -136,7 +136,7 @@ public final class Projection {
      */
     int displayList(Engine e, Document d, int page,
                            Port.Cells tape) {
-        return displayListWith(paintInputs(e, d), page, tape);
+        return displayListWith(paintInputs(e, d, 0), page, tape);
     }
 
     /**
@@ -147,19 +147,19 @@ public final class Projection {
      * them once and hands them to every page.
      */
     static final class PaintInputs {
-        Port.Cells steps, colours, borders, radii, images, lattice, index, tags;
+        Port.Cells steps, colours, borders, radii, images, lattice, index, tags, plan;
         /** How many background pictures the document's boxes have (B23). */
         int bgCount;
     }
 
-    PaintInputs paintInputs(Engine e, Document d) {
+    PaintInputs paintInputs(Engine e, Document d, int filePages) {
         PaintInputs in = new PaintInputs();
         in.steps = Port.newCells(); in.colours = Port.newCells();
         in.borders = Port.newCells(); in.radii = Port.newCells();
         in.images = Port.newCells(); in.lattice = Port.newCells();
-        in.index = Port.newCells(); in.tags = Port.newCells();
+        in.index = Port.newCells(); in.tags = Port.newCells(); in.plan = Port.newCells();
         in.bgCount = d.paintInputs(e, frags, placed, texts, in.steps, in.colours, in.borders, in.radii,
-            in.images, in.lattice, in.index, in.tags, geo, mode, medium);
+            in.images, in.lattice, in.index, in.tags, geo, mode, medium, filePages, in.plan);
         return in;
     }
 
@@ -168,16 +168,16 @@ public final class Projection {
     int emitFile(PaintInputs in, byte[][] pictures, int bgBase, byte[][] faces,
             Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text,
             byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells out, Port.Cells sourceBudget, Port.Cells preferences, Port.Cells job,
-            Port.Cells kids, Port.Cells pgen, Port.Cells gcx) {
+            Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells sizes, Port.Cells lens) {
         Port.Cells rasterBudget=Port.newCells();Limits.lkBudgetCopy(sourceBudget,rasterBudget);
         return Emitfile.efEmitJob(in.steps, in.colours, in.borders, in.radii,
             in.images, in.lattice, in.index, placed, windows, frags, texts, runs,
             mode, geo, prog, pages, pictures, svg, bgBase, faces, uni, boxes, nodes, attrs, text,
-            t, rows, baseurl, links, in.tags, out, rasterBudget, preferences, job, kids, pgen, gcx, state);
+            t, rows, baseurl, links, in.tags, out, rasterBudget, preferences, job, kids, pgen, gcx, state, in.plan, sizes, lens);
     }
 
     void prepareSVG(Engine e,Document d) {
-        PaintInputs paint=paintInputs(e,d); Port.Cells keys=Port.newCells(); byte[][] pictures=d.emissionPictures(e,keys,geo); Port.Cells fspan=Port.newCells(); byte[] fdesc=d.faceTable(fspan);
+        PaintInputs paint=paintInputs(e,d,0); Port.Cells keys=Port.newCells(); byte[][] pictures=d.emissionPictures(e,keys,geo); Port.Cells fspan=Port.newCells(); byte[] fdesc=d.faceTable(fspan);
         Emitfile.efSvgProject(paint.steps,paint.colours,paint.borders,paint.radii,
             paint.images,paint.lattice,paint.index,placed,windows,frags,texts,runs,mode,geo,pages,pictures,Emitfile.efBgBase(keys),paint.tags,d.faceBlobs(),fdesc,fspan,uni,d.profileTable(),svg);
     }

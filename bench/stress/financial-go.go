@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"strings"
 
 	nome "github.com/3sln/nome/go"
@@ -126,6 +127,11 @@ func run(input, output, fixture string) error {
 }
 
 func main() {
+	// This process owns one large ledger. Bound the collector's headroom
+	// here so embedding applications retain control of their own GC.
+	if _, configured := os.LookupEnv("GOGC"); !configured {
+		debug.SetGCPercent(20)
+	}
 	log.SetFlags(0)
 	if len(os.Args) < 3 || len(os.Args) > 4 {
 		log.Fatal("usage: financial-go INPUT OUTPUT [GENERATOR_DIR]")

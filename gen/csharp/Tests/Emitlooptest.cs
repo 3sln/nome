@@ -155,4 +155,60 @@ public static class Emitlooptest {
         }
         Port.AssertThat(Emitloop.EpWindowPages() > 1, "a window holds more than one page");
     }
+    internal static int EgWindowWork(int n) {
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells placed = Port.NewCells();
+        Port.Cells plan = Port.NewCells();
+        Port.Cells buckets = Port.NewCells();
+        Port.Cells active = Port.NewCells();
+        Port.Cells local = Port.NewCells();
+        Port.Cells ix = Port.NewCells();
+        int i = 0;
+        int work = 0;
+        Port.CellsFill(boxes, (n + 1) * Boxtree.BoxStride(), 0);
+        Port.CellsFill(ix, n + 1, -1);
+        while (i < n) {
+            int at = Port.CellsLen(placed);
+            Port.CellsFill(placed, Round.RdFpStride(), 0);
+            Port.CellsSet(placed, at + Round.RdFpBox(), n - i);
+            Port.CellsSet(placed, at + Round.RdFpPage(), i);
+            i += 1;
+        }
+        int last = Port.CellsLen(placed) + Round.RdFpStride();
+        Port.CellsFill(placed, 2 * Round.RdFpStride(), 0);
+        Port.CellsSet(placed, last + Round.RdFpPage(), n - 1);
+        Pjwindow.PwPlan(boxes, Port.NewCells(), placed, n, Emitloop.EpWindowPages(), plan);
+        work = Pjwindow.PwBuckets(plan, boxes, buckets);
+        i = 0;
+        while (i < n) {
+            int inspected = Pjwindow.PwSelect(plan, boxes, buckets, i, active, local, ix, 0);
+            int current = n - i;
+            if (Boxtree.BxCount(local) != (1 + Emitloop.EpWindowPages())) {
+                return -1;
+            }
+            if (Port.CellsAt(active, Port.CellsAt(ix, current)) != current) {
+                return -1;
+            }
+            if (Port.CellsAt(active, Port.CellsAt(ix, 0)) != 0) {
+                return -1;
+            }
+            if (i > 0) {
+                if (Port.CellsAt(ix, current + 1) != -1) {
+                    return -1;
+                }
+            }
+            work += inspected;
+            i += Emitloop.EpWindowPages();
+        }
+        return work;
+    }
+    [Xunit.Fact]
+    public static void TestPaintWindowWorkTracksPlacements() {
+        int n = 64 * Emitloop.EpWindowPages();
+        int small = EgWindowWork(n);
+        int large = EgWindowWork(4 * n);
+        Port.AssertThat(small > 0, "each page finds its row and the carried row");
+        Port.AssertThat(large > 0, "expired rows no longer have slots");
+        Port.AssertThat(large < (8 * small), "four times the placements and windows stays linear");
+    }
 }

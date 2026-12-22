@@ -5,7 +5,10 @@
 (ns nome.emitlooptest
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq assert-that new-cells]]
-            [nome.port :refer [cells-push cells-len cells-at]]
+            [nome.port :refer [cells-push cells-len cells-at cells-fill cells-set]]
+            [nome.pjwindow :refer [pw-plan pw-buckets pw-select]]
+            [nome.boxtree :refer [box-stride bx-count]]
+            [nome.round :refer [rd-fp-box rd-fp-page rd-fp-stride]]
             [nome.emitloop :refer [ep-group-keeps ep-keep-face ep-keep-count
                                    ep-note-alpha ep-page-geo ep-page-stream
                                    ep-page-window ep-flush-window ep-window-pages]]
@@ -13,7 +16,7 @@
             [nome.pdfdl :refer [pd-index-zlib pd-index-zlib-len]]
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-box-width]]
             [kin.lang :refer [defn return let set while if do comment + - *
-                              < > rem]]))
+                              < > != rem]]))
 
 (defn ^I32 eg-pair [^:mut ^Cells pairs ^I32 face ^I32 id]
   (cells-push pairs face)
@@ -137,3 +140,41 @@
       (do (assert-eq (cells-at wstreams i) (cells-at streams i) "the streams, byte for byte")
           (set i (+ i 1))))
     (assert-that (> (ep-window-pages) 1) "a window holds more than one page")))
+
+;; A box per page, in reverse page order, and one carried across every
+;; window. Check the directory against the placements, including expiry.
+(defn ^I32 eg-window-work [^I32 n]
+  (let [^Cells boxes (new-cells) ^Cells placed (new-cells) ^Cells plan (new-cells)
+        ^Cells buckets (new-cells) ^Cells active (new-cells) ^Cells local (new-cells)
+        ^Cells ix (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 work 0]
+    (cells-fill boxes (* (+ n 1) (box-stride)) 0)
+    (cells-fill ix (+ n 1) -1)
+    (while (< i n)
+      (let [^I32 at (cells-len placed)]
+        (cells-fill placed (rd-fp-stride) 0)
+        (cells-set placed (+ at (rd-fp-box)) (- n i))
+        (cells-set placed (+ at (rd-fp-page)) i)
+        (set i (+ i 1))))
+    (let [^I32 last (+ (cells-len placed) (rd-fp-stride))]
+      (cells-fill placed (* 2 (rd-fp-stride)) 0)
+      (cells-set placed (+ last (rd-fp-page)) (- n 1)))
+    (pw-plan boxes (new-cells) placed n (ep-window-pages) plan)
+    (set work (pw-buckets plan boxes buckets))
+    (set i 0)
+    (while (< i n)
+      (let [^I32 inspected (pw-select plan boxes buckets i active local ix 0)
+            ^I32 current (- n i)]
+        (if (!= (bx-count local) (+ 1 (ep-window-pages))) (return -1))
+        (if (!= (cells-at active (cells-at ix current)) current) (return -1))
+        (if (!= (cells-at active (cells-at ix 0)) 0) (return -1))
+        (if (> i 0) (if (!= (cells-at ix (+ current 1)) -1) (return -1)))
+        (set work (+ work inspected))
+        (set i (+ i (ep-window-pages)))))
+    (return work)))
+
+(deftest test-paint-window-work-tracks-placements
+  (let [^I32 n (* 64 (ep-window-pages))
+        ^I32 small (eg-window-work n) ^I32 large (eg-window-work (* 4 n))]
+    (assert-that (> small 0) "each page finds its row and the carried row")
+    (assert-that (> large 0) "expired rows no longer have slots")
+    (assert-that (< large (* 8 small)) "four times the placements and windows stays linear")))

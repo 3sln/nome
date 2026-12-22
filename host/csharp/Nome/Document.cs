@@ -1146,11 +1146,11 @@ public sealed class Document {
             // is the last: no face is pending, or nothing emission draws can
             // ask for one (an SVG picture's text).
             Nome.Lazyorder.LzCutDead(BlockMarks, Style, StyleIndex, disp ?? Nome.Port.NewCells(),
-                cw[6], SlotOf, utSizes);
+                cw[6], SlotOf, Nome.Port.CellsLen(paint.Plan) > 0 ? Nome.Port.NewCells() : utSizes);
         }
         return p.EmitFile(paint, pictures, bgBase, FaceBlobs(), boxes, Nodes, Attrs, Text, utText, utRows,
             System.Text.Encoding.UTF8.GetBytes(BaseURL()), LinkRows, output, LimitCounters, cw[8], job,
-            boxKids, pgen, gcx);
+            boxKids, pgen, gcx, utSizes, utLens);
     }
 
     /// <summary>The paint inputs every page reads, `EpPaintInputs` (HK.4):
@@ -1162,7 +1162,7 @@ public sealed class Document {
             Nome.Port.Cells texts, Nome.Port.Cells steps, Nome.Port.Cells colours,
             Nome.Port.Cells borders, Nome.Port.Cells radii, Nome.Port.Cells images,
             Nome.Port.Cells lattice, Nome.Port.Cells index, Nome.Port.Cells tags,
-            Nome.Port.Cells geo, int mode, Nome.Medium m) {
+            Nome.Port.Cells geo, int mode, Nome.Medium m, int filePages, Nome.Port.Cells plan) {
         Media(e, m);
         Nome.Projloop.PjUseViewport(vp, geo, mode);
         BoxTree(e);
@@ -1174,7 +1174,7 @@ public sealed class Document {
             utLens, ImageTable(), lt[0], lt[1], placed, texts, steps, colours,
             borders, radii, images, lattice, index, Cfg.RootFontSize,
             Cfg.ViewportWidth, Cfg.ViewportHeight, vp, Attrs, Text, tags, frags,
-            FaceBlobs(), fdesc, fspan, FilterAssets());
+            FaceBlobs(), fdesc, fspan, FilterAssets(), filePages, plan);
         return Nome.Paintfill.PfBgPictures(boxes, lt[0], lt[2], Nome.Port.NewCells());
     }
 

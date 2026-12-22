@@ -14,6 +14,7 @@ import (
 	"nome/geom"
 	"nome/kwtable"
 	"nome/paint"
+	"nome/paintfill"
 	"nome/port"
 	"nome/round"
 	"nome/sizing"
@@ -214,19 +215,35 @@ func tpPhys(mode int32, i int32, b int32, is int32, bs int32, field int32) int32
 	return b
 }
 
-func tpCovers(boxes *port.Cells, model *port.Cells, donor int32, cell int32) int32 {
+func TpOrigAt(model *port.Cells, orig *port.Cells, p0 int32, b int32, f int32) int32 {
+	modelV := model.V
+	origV := orig.V
+	// Field `f` of `b`'s record as the source has it: the saved cell
+	// where the table's region holds the record, else the model's.
+	var base int32 = tabledata.TdBase(model, b)
+	if base < 0 {
+		return 0
+	}
+	var at int32 = (base + f) - p0
+	if (at >= 0) && (at < int32(len(origV))) {
+		return origV[at]
+	}
+	return modelV[base+f]
+}
+
+func tpCovers(boxes *port.Cells, model *port.Cells, orig *port.Cells, p0 int32, donor int32, cell int32) int32 {
 	var kind int32 = boxtree.BxAt(boxes, donor, boxtree.BfInner())
-	var row int32 = tabledata.TdAt(model, cell, tabledata.TdRow())
-	var col int32 = tabledata.TdAt(model, cell, tabledata.TdCol())
-	var firstRow int32 = tabledata.TdAt(model, donor, tabledata.TdRow())
-	var firstCol int32 = tabledata.TdAt(model, donor, tabledata.TdCol())
+	var row int32 = TpOrigAt(model, orig, p0, cell, tabledata.TdRow())
+	var col int32 = TpOrigAt(model, orig, p0, cell, tabledata.TdCol())
+	var firstRow int32 = TpOrigAt(model, orig, p0, donor, tabledata.TdRow())
+	var firstCol int32 = TpOrigAt(model, orig, p0, donor, tabledata.TdCol())
 	if (kind == display.ItTableRow()) || (tablegrid.TgGroup(kind) == 1) {
-		if (row >= firstRow) && (row < (firstRow + tabledata.TdAt(model, donor, tabledata.TdRs()))) {
+		if (row >= firstRow) && (row < (firstRow + TpOrigAt(model, orig, p0, donor, tabledata.TdRs()))) {
 			return 1
 		}
 	}
 	if (kind == display.ItTableColumn()) || (kind == display.ItTableColumnGroup()) {
-		if (col >= firstCol) && (col < (firstCol + tabledata.TdAt(model, donor, tabledata.TdCs()))) {
+		if (col >= firstCol) && (col < (firstCol + TpOrigAt(model, orig, p0, donor, tabledata.TdCs()))) {
 			return 1
 		}
 	}
@@ -270,17 +287,16 @@ func TpPageIndex(placed *port.Cells, out *port.Cells) int32 {
 	return 0
 }
 
-func tpClips(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, imgs *port.Cells, placed *port.Cells, frags *port.Cells, model *port.Cells, byBox *port.Cells, byPage *port.Cells, donor int32, colours *port.Cells) int32 {
+func tpClips(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, imgs *port.Cells, placed *port.Cells, frags *port.Cells, model *port.Cells, byBox *port.Cells, byPage *port.Cells, donor int32, orig *port.Cells, p0 int32, slot int32, begin int32, stop int32, colours *port.Cells) int32 {
 	byBoxV := byBox.V
 	byPageV := byPage.V
 	var ref int32 = port.CellsLen(colours)
-	var end int32 = tableindex.TiHi(byBox, donor)
-	var member int32 = tableindex.TiLo(byBox, donor)
+	var member int32 = begin
 	var p int32 = 0
 	var count int32 = 0
-	var grid int32 = tabledata.TdAt(model, donor, tabledata.TdGrid())
+	var grid int32 = TpOrigAt(model, orig, p0, donor, tabledata.TdGrid())
 	port.CellsPush(colours, 0)
-	for member < end {
+	for member < stop {
 		p = byBoxV[member]
 		if round.RdFpAt(placed, p, round.RdFpBox()) == donor {
 			var page int32 = round.RdFpAt(placed, p, round.RdFpPage())
@@ -297,12 +313,12 @@ func tpClips(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.
 				var cell int32 = round.RdFpAt(placed, q, round.RdFpBox())
 				var take int32 = 0
 				if (tabledata.TdBase(model, cell) >= 0) && (round.RdFpAt(placed, q, round.RdFpPage()) == page) {
-					if (tabledata.TdAt(model, cell, tabledata.TdGrid()) == grid) && (boxtree.BxAt(boxes, cell, boxtree.BfInner()) == display.ItTableCell()) {
-						take = tpCovers(boxes, model, donor, cell)
+					if (TpOrigAt(model, orig, p0, cell, tabledata.TdGrid()) == grid) && (boxtree.BxAt(boxes, cell, boxtree.BfInner()) == display.ItTableCell()) {
+						take = tpCovers(boxes, model, orig, p0, donor, cell)
 					}
 				}
 				if take == 1 {
-					if (tabledata.TdAt(model, grid, tabledata.TdCollapse()) == 0) && (tabledata.TdAt(model, cell, tabledata.TdHide()) == 1) {
+					if (TpOrigAt(model, orig, p0, grid, tabledata.TdCollapse()) == 0) && (TpOrigAt(model, orig, p0, cell, tabledata.TdHide()) == 1) {
 						if tpEmpty(boxes, kids, nodes, text, imgs, cell) == 1 {
 							take = 0
 						}
@@ -328,7 +344,7 @@ func tpClips(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.
 	// D1722: sealed in page order, for each page's walk.
 	var seal int32 = dlbuild.DbPagesSeal(colours, ref+1, 5, count)
 	port.CellsSet(colours, ref, seal)
-	port.CellsSet(colours, (donor*dlbuild.BgStride())+3, -1-ref)
+	port.CellsSet(colours, (slot*dlbuild.BgStride())+3, -1-ref)
 	return 0
 }
 
@@ -341,6 +357,18 @@ func tpXBegin(boxes *port.Cells, model *port.Cells, placed *port.Cells, frags *p
 	var i int32 = 0
 	port.CellsDrop(origins, 0)
 	port.CellsDrop(xc, 0)
+	// Keep only the grid's page span. Zero to the last page for
+	// every small table was quadratic on the split report.
+	var first int32 = 2147483647
+	for member < np {
+		var pg int32 = round.RdFpAt(placed, byGridV[member], round.RdFpPage())
+		if pg < first {
+			first = pg
+		}
+		member += 1
+	}
+	port.CellsPush(origins, first)
+	member = tableindex.TiLo(byGrid, grid)
 	for i <= nc {
 		port.CellsPush(xc, 0)
 		port.CellsPush(xc, 0)
@@ -350,7 +378,7 @@ func tpXBegin(boxes *port.Cells, model *port.Cells, placed *port.Cells, frags *p
 	for member < np {
 		p = byGridV[member]
 		if round.RdFpAt(placed, p, round.RdFpBox()) == grid {
-			var pg int32 = round.RdFpAt(placed, p, round.RdFpPage())
+			var pg int32 = 1 + (round.RdFpAt(placed, p, round.RdFpPage()) - port.CellsAt(origins, 0))
 			for port.CellsLen(origins) <= pg {
 				port.CellsPush(origins, -2147483647)
 			}
@@ -362,7 +390,7 @@ func tpXBegin(boxes *port.Cells, model *port.Cells, placed *port.Cells, frags *p
 	for member < np {
 		p = byGridV[member]
 		var b int32 = round.RdFpAt(placed, p, round.RdFpBox())
-		var pg int32 = round.RdFpAt(placed, p, round.RdFpPage())
+		var pg int32 = 1 + (round.RdFpAt(placed, p, round.RdFpPage()) - port.CellsAt(origins, 0))
 		if tabledata.TdBase(model, b) >= 0 {
 			if (tabledata.TdAt(model, b, tabledata.TdGrid()) == grid) && (pg < port.CellsLen(origins)) {
 				var kind int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
@@ -398,10 +426,11 @@ func tpXLines(model *port.Cells, origins *port.Cells, xc *port.Cells, grid int32
 	xcV := xc.V
 	xsV := xs.V
 	var nc int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
-	if page >= int32(len(originsV)) {
+	var at int32 = 1 + (page - originsV[0])
+	if (at < 1) || (at >= int32(len(originsV))) {
 		return 0
 	}
-	var origin int32 = originsV[page]
+	var origin int32 = originsV[at]
 	var line int32 = 0
 	for line <= nc {
 		var l3 int32 = line * 3
@@ -497,22 +526,6 @@ func tpLines(boxes *port.Cells, model *port.Cells, placed *port.Cells, frags *po
 	// D1716: the page model is the model, the columns its own.
 	tpXLines(model, origins, xc, grid, page, xs)
 	return 0
-}
-
-func TpOrigAt(model *port.Cells, orig *port.Cells, p0 int32, b int32, f int32) int32 {
-	modelV := model.V
-	origV := orig.V
-	// Field `f` of `b`'s record as the source has it: the saved cell
-	// where the table's region holds the record, else the model's.
-	var base int32 = tabledata.TdBase(model, b)
-	if base < 0 {
-		return 0
-	}
-	var at int32 = (base + f) - p0
-	if (at >= 0) && (at < int32(len(origV))) {
-		return origV[at]
-	}
-	return modelV[base+f]
 }
 
 func TpSaveRegion(model *port.Cells, objects *port.Cells, grid int32, orig *port.Cells) int32 {
@@ -956,7 +969,7 @@ func tpOrigSide(borders *port.Cells, olen int32, box int32, side int32, field in
 	return bordersV[at]
 }
 
-func tpPageEdges(model *port.Cells, xs *port.Cells, ys *port.Cells, grid int32, page int32, mode int32, original *port.Cells, olen int32, out *port.Cells, topcut int32, botcut int32, wnc int32, wnr int32, whole *port.Cells, toprow int32, botrow int32) int32 {
+func tpPageEdges(model *port.Cells, xs *port.Cells, ys *port.Cells, grid int32, page int32, mode int32, original *port.Cells, olen int32, ix *port.Cells, boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, out *port.Cells, topcut int32, botcut int32, wnc int32, wnr int32, whole *port.Cells, toprow int32, botrow int32) int32 {
 	modelV := model.V
 	xsV := xs.V
 	ysV := ys.V
@@ -1066,8 +1079,22 @@ func tpPageEdges(model *port.Cells, xs *port.Cells, ys *port.Cells, grid int32, 
 			port.CellsPush(out, tpPhys(mode, x, y, xend-x, yend-y, 3))
 			port.CellsPush(out, paintside)
 			port.CellsPush(out, style)
-			port.CellsPush(out, tpOrigSide(original, olen, winner, side, 2, dlbuild.BgNone()))
-			port.CellsPush(out, tpOrigSide(original, olen, winner, side, 3, 0))
+			// A whole-grid winner on the other side of a cut need
+			// not have a fragment here. Resolve just that source side
+			// from style, never a previous window's row.
+			var slot int32 = -1
+			if winner >= 0 {
+				slot = dlbuild.DbSlot(ix, winner)
+			}
+			if (winner >= 0) && (slot < 0) {
+				var edge *port.Cells = port.NewCells()
+				paintfill.PfBordersRange(boxes, nodes, t, rows, lens, winner, winner+1, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), edge)
+				port.CellsPush(out, tpOrigSide(edge, dlbuild.BsStride(), 0, side, 2, dlbuild.BgNone()))
+				port.CellsPush(out, tpOrigSide(edge, dlbuild.BsStride(), 0, side, 3, 0))
+			} else {
+				port.CellsPush(out, tpOrigSide(original, olen, slot, side, 2, dlbuild.BgNone()))
+				port.CellsPush(out, tpOrigSide(original, olen, slot, side, 3, 0))
+			}
 			count += 1
 		}
 		at += 7
@@ -1112,6 +1139,121 @@ func tpRowClip(boxes *port.Cells, t []byte, rows *port.Cells, model *port.Cells,
 	return 0
 }
 
+func tpGridRange(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, members *port.Cells, placed *port.Cells, frags *port.Cells, byBox *port.Cells, byGrid *port.Cells, byPage *port.Cells, b int32, begin int32, stop int32, ix *port.Cells, slot int32, olen int32, model *port.Cells, borders *port.Cells, objects *port.Cells, rbx *port.Cells, statics *port.Cells, groups *port.Cells, gcount *port.Cells, rowmap *port.Cells, dirty *port.Cells, prev *port.Cells, pb *port.Cells, origins *port.Cells, xc *port.Cells, whole *port.Cells, orig *port.Cells, resume *port.Cells) int32 {
+	byBoxV := byBox.V
+	var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+	var ltr int32 = 1
+	var mode int32 = -1
+	var segments *port.Cells = port.NewCells()
+	var pobjs *port.Cells = port.NewCells()
+	var placement int32 = begin
+	var pn int32 = tableindex.TiHi(byBox, b)
+	var mlen int32 = 0
+	var p0 int32 = 0
+	var count int32 = 0
+	var p int32 = 0
+	if port.CellsLen(resume) == 0 {
+		port.CellsDrop(whole, 0)
+		if usedtext.UtWord(t, rows, el, usedtext.UsDirection(), kwtable.KwtDirection()) == 1 {
+			ltr = 0
+		}
+		// D1434: the USED direction, `ltr` under vertical `upright`.
+		if el >= 0 {
+			if (wm.WmVertical(usedtext.UtWritingMode(t, rows, el)) == 1) && (usedtext.UtTextOrientation(t, rows, el) == wm.WmUpright()) {
+				ltr = 1
+			}
+		}
+		tableedges.TeObjectList(members, b, objects)
+		// The table's mode is the one its grid was laid out in, read
+		// off its first placement, and its column lines from the
+		// source records before any page changes them (D1716).
+		var first int32 = placement
+		for (first < pn) && (mode < 0) {
+			var fp int32 = byBoxV[first]
+			if round.RdFpAt(placed, fp, round.RdFpBox()) == b {
+				mode = fragment.FrAt(frags, round.RdFpAt(placed, fp, round.RdFpFrag()), fragment.FfFlow())
+			}
+			first += 1
+		}
+		if mode >= 0 {
+			tpXBegin(boxes, model, placed, frags, byGrid, b, ltr, mode, origins, xc)
+		}
+		mlen = port.CellsLen(model)
+		p0 = TpSaveRegion(model, objects, b, orig)
+		TpPageBegin(boxes, model, orig, p0, mlen, objects, b, rbx, statics, groups, gcount, rowmap, dirty, prev)
+		tpPrevBegin(placed, frags, byBox, b, pb)
+		port.CellsPush(resume, p0)
+		port.CellsPush(resume, mlen)
+		port.CellsPush(resume, ltr)
+		port.CellsPush(resume, mode)
+	} else {
+		p0 = port.CellsAt(resume, 0)
+		mlen = port.CellsAt(resume, 1)
+		ltr = port.CellsAt(resume, 2)
+		mode = port.CellsAt(resume, 3)
+	}
+	var wnc int32 = TpOrigAt(model, orig, p0, b, tabledata.TdNcols())
+	var wnr int32 = TpOrigAt(model, orig, p0, b, tabledata.TdNrows())
+	for placement < stop {
+		p = byBoxV[placement]
+		if round.RdFpAt(placed, p, round.RdFpBox()) == b {
+			var page int32 = round.RdFpAt(placed, p, round.RdFpPage())
+			var xs *port.Cells = port.NewCells()
+			var ys *port.Cells = port.NewCells()
+			TpPageModel(boxes, model, orig, p0, mlen, objects, placed, byPage, b, page, rbx, statics, groups, gcount, rowmap, dirty, prev, pobjs)
+			tableedges.TeBuildObjects(boxes, pobjs, t, rows, lens, b, ltr, mode, model)
+			tpLines(boxes, model, placed, frags, byPage, origins, xc, b, page, ltr, mode, xs, ys)
+			var tbrk int32 = fragment.FrAt(frags, round.RdFpAt(placed, p, round.RdFpFrag()), fragment.FfBreak())
+			var pbrk int32 = tpPrevBreak(pb, page)
+			var topcut int32 = tpCutKind(boxes, model, b, pbrk, 0)
+			var botcut int32 = tpCutKind(boxes, model, b, tbrk, 1)
+			var pnr int32 = tabledata.TdAt(model, b, tabledata.TdNrows())
+			var prows int32 = tabledata.TdAt(model, b, tabledata.TdRows())
+			var toprow int32 = -1
+			var botrow int32 = -1
+			// D1591: a cut between rows is drawn from the whole
+			// grid's edge there (built once, on the first cut).
+			// D1716: `whole` is the grid's edge records alone, made
+			// from `model` (which `te-edge-records` only reads) once a
+			// table; it was a copy of `model` with them appended.
+			// D1657: `whole` is `model` copied once a document,
+			// then the previous table's edges dropped and its
+			// grid row restored -- the only cells
+			// `te-build-objects` writes -- so it is `model` again
+			// and this table's edges go on it: a copy a table
+			// was tables x boxes (3,200 tables, 92x a table).
+			if (pnr > 0) && ((topcut == 1) || (botcut == 1)) {
+				if port.CellsLen(whole) == 0 {
+					// From the source records: swapped in for the
+					// read, the page's back after it.
+					port.CellsDrop(whole, 0)
+					tpSwapRegion(model, orig, p0)
+					tableedges.TeEdgeRecords(boxes, objects, t, rows, lens, b, ltr, mode, model, whole)
+					tpSwapRegion(model, orig, p0)
+				}
+				var toprb int32 = port.CellsAt(model, prows)
+				var botrb int32 = port.CellsAt(model, prows+(pnr-1))
+				toprow = TpOrigAt(model, orig, p0, toprb, tabledata.TdRow())
+				botrow = TpOrigAt(model, orig, p0, botrb, tabledata.TdRow()) + 1
+			}
+			count += tpPageEdges(model, xs, ys, b, page, mode, borders, olen, ix, boxes, nodes, t, rows, lens, segments, topcut, botcut, wnc, wnr, whole, toprow, botrow)
+		}
+		placement += 1
+	}
+	if stop == pn {
+		TpPageEnd(model, orig, p0, mlen)
+		port.CellsDrop(resume, 0)
+		port.CellsDrop(orig, 0)
+	}
+	var ref int32 = port.CellsLen(borders)
+	port.CellsPush(borders, count)
+	port.CellsAppend(borders, segments, 0, port.CellsLen(segments))
+	var seal int32 = dlbuild.DbPagesSeal(borders, ref+1, 9, count)
+	port.CellsSet(borders, ref, seal)
+	port.CellsSet(borders, (slot*dlbuild.BsStride())+(dlbuild.BsRule()*dlbuild.BsSideStride()), -1-ref)
+	return 0
+}
+
 func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, placed *port.Cells, frags *port.Cells, imgs *port.Cells, root int32, vw int32, vh int32, steps *port.Cells, colours *port.Cells, borders *port.Cells, tags *port.Cells, lattice *port.Cells, clipped *port.Cells) int32 {
 	latticeV := lattice.V
 	// D1438: `clipped` gets each cell that spans a collapsed column and
@@ -1138,7 +1280,6 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 	var byPage *port.Cells = port.NewCells()
 	var olen int32 = port.CellsLen(borders)
 	var whole *port.Cells = port.NewCells()
-	var wfor int32 = -1
 	// D1724: a cell a box, not a zero row a box (`td-new-slotted`);
 	// `zero` is the row every box had, which `tg-object` reads.
 	var zero *port.Cells = port.NewCells()
@@ -1157,6 +1298,8 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 			var grid int32 = tabledata.TdAt(model, b, tabledata.TdGrid())
 			var kind int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
 			var collapse int32 = tabledata.TdAt(model, grid, tabledata.TdCollapse())
+			var lo int32 = tableindex.TiLo(byBox, b)
+			var hi int32 = tableindex.TiHi(byBox, b)
 			var image int32 = borderimage.BeFind(lattice, b)
 			if image >= 0 {
 				if (collapse == 1) || ((kind == display.ItTableCell()) && ((tabledata.TdAt(model, b, tabledata.TdHide()) == 1) && (tpEmpty(boxes, kids, nodes, text, imgs, b) == 1))) {
@@ -1189,123 +1332,10 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 				tagged.StTableSpan(tags, cel, tabledata.TdAt(model, b, tabledata.TdRs()), tabledata.TdAt(model, b, tabledata.TdCs()), scope)
 			}
 			if (kind == display.ItTable()) && (collapse == 1) {
-				var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
-				var ltr int32 = 1
-				var mode int32 = -1
-				var segments *port.Cells = port.NewCells()
-				var objects *port.Cells = port.NewCells()
-				var pn int32 = tableindex.TiHi(byBox, b)
-				var placement int32 = tableindex.TiLo(byBox, b)
-				var rbx *port.Cells = port.NewCells()
-				var statics *port.Cells = port.NewCells()
-				var groups *port.Cells = port.NewCells()
-				var gcount *port.Cells = port.NewCells()
-				var rowmap *port.Cells = port.NewCells()
-				var dirty *port.Cells = port.NewCells()
-				var prev *port.Cells = port.NewCells()
-				var pobjs *port.Cells = port.NewCells()
-				var pb *port.Cells = port.NewCells()
-				var origins *port.Cells = port.NewCells()
-				var xc *port.Cells = port.NewCells()
-				var wnc int32 = 0
-				var wnr int32 = 0
-				var mlen int32 = 0
-				var p0 int32 = 0
-				var p int32 = 0
-				var count int32 = 0
-				if usedtext.UtWord(t, rows, el, usedtext.UsDirection(), kwtable.KwtDirection()) == 1 {
-					ltr = 0
-				}
-				// D1434: the USED direction, `ltr` under vertical `upright`.
-				if el >= 0 {
-					if (wm.WmVertical(usedtext.UtWritingMode(t, rows, el)) == 1) && (usedtext.UtTextOrientation(t, rows, el) == wm.WmUpright()) {
-						ltr = 1
-					}
-				}
-				tableedges.TeObjectList(members, b, objects)
-				// The table's mode is the one its grid was laid out in, read
-				// off its first placement, and its column lines from the
-				// source records before any page changes them (D1716).
-				var first int32 = placement
-				for (first < pn) && (mode < 0) {
-					var fp int32 = port.CellsAt(byBox, first)
-					if round.RdFpAt(placed, fp, round.RdFpBox()) == b {
-						mode = fragment.FrAt(frags, round.RdFpAt(placed, fp, round.RdFpFrag()), fragment.FfFlow())
-					}
-					first += 1
-				}
-				if mode >= 0 {
-					tpXBegin(boxes, model, placed, frags, byGrid, b, ltr, mode, origins, xc)
-				}
-				wnc = tabledata.TdAt(model, b, tabledata.TdNcols())
-				wnr = tabledata.TdAt(model, b, tabledata.TdNrows())
-				mlen = port.CellsLen(model)
-				p0 = TpSaveRegion(model, objects, b, orig)
-				TpPageBegin(boxes, model, orig, p0, mlen, objects, b, rbx, statics, groups, gcount, rowmap, dirty, prev)
-				tpPrevBegin(placed, frags, byBox, b, pb)
-				for placement < pn {
-					p = port.CellsAt(byBox, placement)
-					if round.RdFpAt(placed, p, round.RdFpBox()) == b {
-						var page int32 = round.RdFpAt(placed, p, round.RdFpPage())
-						var xs *port.Cells = port.NewCells()
-						var ys *port.Cells = port.NewCells()
-						TpPageModel(boxes, model, orig, p0, mlen, objects, placed, byPage, b, page, rbx, statics, groups, gcount, rowmap, dirty, prev, pobjs)
-						tableedges.TeBuildObjects(boxes, pobjs, t, rows, lens, b, ltr, mode, model)
-						tpLines(boxes, model, placed, frags, byPage, origins, xc, b, page, ltr, mode, xs, ys)
-						var tbrk int32 = fragment.FrAt(frags, round.RdFpAt(placed, p, round.RdFpFrag()), fragment.FfBreak())
-						var pbrk int32 = tpPrevBreak(pb, page)
-						var topcut int32 = tpCutKind(boxes, model, b, pbrk, 0)
-						var botcut int32 = tpCutKind(boxes, model, b, tbrk, 1)
-						var pnr int32 = tabledata.TdAt(model, b, tabledata.TdNrows())
-						var prows int32 = tabledata.TdAt(model, b, tabledata.TdRows())
-						var toprow int32 = -1
-						var botrow int32 = -1
-						// D1591: a cut between rows is drawn from the whole
-						// grid's edge there (built once, on the first cut).
-						// D1716: `whole` is the grid's edge records alone, made
-						// from `model` (which `te-edge-records` only reads) once a
-						// table; it was a copy of `model` with them appended.
-						// D1657: `whole` is `model` copied once a document,
-						// then the previous table's edges dropped and its
-						// grid row restored -- the only cells
-						// `te-build-objects` writes -- so it is `model` again
-						// and this table's edges go on it: a copy a table
-						// was tables x boxes (3,200 tables, 92x a table).
-						if (pnr > 0) && ((topcut == 1) || (botcut == 1)) {
-							if wfor != b {
-								// From the source records: swapped in for the
-								// read, the page's back after it.
-								port.CellsDrop(whole, 0)
-								tpSwapRegion(model, orig, p0)
-								tableedges.TeEdgeRecords(boxes, objects, t, rows, lens, b, ltr, mode, model, whole)
-								tpSwapRegion(model, orig, p0)
-								wfor = b
-							}
-							var toprb int32 = port.CellsAt(model, prows)
-							var botrb int32 = port.CellsAt(model, prows+(pnr-1))
-							toprow = TpOrigAt(model, orig, p0, toprb, tabledata.TdRow())
-							botrow = TpOrigAt(model, orig, p0, botrb, tabledata.TdRow()) + 1
-						}
-						count += tpPageEdges(model, xs, ys, b, page, mode, borders, olen, segments, topcut, botcut, wnc, wnr, whole, toprow, botrow)
-					}
-					placement += 1
-				}
-				TpPageEnd(model, orig, p0, mlen)
-				var ref int32 = port.CellsLen(borders)
-				var j int32 = 0
-				port.CellsPush(borders, count)
-				for j < port.CellsLen(segments) {
-					port.CellsPush(borders, port.CellsAt(segments, j))
-					j += 1
-				}
-				// D1722: sealed in page order, for each page's walk.
-				// Rust E0499: the seal read before the write.
-				var seal int32 = dlbuild.DbPagesSeal(borders, ref+1, 9, count)
-				port.CellsSet(borders, ref, seal)
-				port.CellsSet(borders, (b*dlbuild.BsStride())+(dlbuild.BsRule()*dlbuild.BsSideStride()), -1-ref)
+				tpGridRange(boxes, nodes, t, rows, lens, members, placed, frags, byBox, byGrid, byPage, b, lo, hi, port.NewCells(), b, olen, model, borders, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), whole, orig, port.NewCells())
 			}
 			if (kind != display.ItTable()) && (kind != display.ItTableCell()) {
-				tpClips(boxes, kids, nodes, text, imgs, placed, frags, model, byBox, byPage, b, colours)
+				tpClips(boxes, kids, nodes, text, imgs, placed, frags, model, byBox, byPage, b, port.NewCells(), 0, b, lo, hi, colours)
 			}
 			var silence int32 = collapse
 			if (kind != display.ItTable()) && (kind != display.ItTableCell()) {
@@ -1330,4 +1360,95 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 		b += 1
 	}
 	return 1
+}
+
+func TpWindowBegin(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, placed *port.Cells, root int32, vw int32, vh int32, steps *port.Cells, model *port.Cells, members *port.Cells, byBox *port.Cells, byGrid *port.Cells, byPage *port.Cells, cursor *port.Cells) int32 {
+	var n int32 = boxtree.BxCount(boxes)
+	var zero *port.Cells = port.NewCells()
+	var keys *port.Cells = port.NewCells()
+	var grids *port.Cells = port.NewCells()
+	var p int32 = 0
+	var b int32 = 0
+	blocklayout.BmPush(zero, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
+	tabledata.TdNewSlotted(model, n, zero)
+	tablegrid.TgBuild(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model)
+	tableedges.TeGridIndex(boxes, model, members)
+	tpOrder(boxes, model, members, steps)
+	TpPageIndex(placed, byPage)
+	var first int32 = 2 + port.CellsAt(byPage, 0)
+	for p < round.RdFpCount(placed) {
+		var box int32 = round.RdFpAt(placed, p, round.RdFpBox())
+		if tabledata.TdBase(model, box) >= 0 {
+			port.CellsPush(grids, tabledata.TdAt(model, box, tabledata.TdGrid()))
+		} else {
+			port.CellsPush(grids, -1)
+		}
+		port.CellsPush(keys, round.RdFpAt(placed, port.CellsAt(byPage, first+p), round.RdFpBox()))
+		p += 1
+	}
+	tableindex.TiIndex(grids, n, byGrid)
+	tableindex.TiIndex(keys, n, byBox)
+	p = n + 2
+	for p < port.CellsLen(byBox) {
+		port.CellsSet(byBox, p, port.CellsAt(byPage, first+port.CellsAt(byBox, p)))
+		p += 1
+	}
+	for b < n {
+		port.CellsPush(cursor, tableindex.TiLo(byBox, b))
+		b += 1
+	}
+	return 0
+}
+
+func TpWindow(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, placed *port.Cells, frags *port.Cells, active *port.Cells, ix *port.Cells, end int32, members *port.Cells, byBox *port.Cells, byGrid *port.Cells, byPage *port.Cells, model *port.Cells, cursor *port.Cells, colours *port.Cells, borders *port.Cells, objects *port.Cells, rbx *port.Cells, statics *port.Cells, groups *port.Cells, gcount *port.Cells, rowmap *port.Cells, dirty *port.Cells, prev *port.Cells, pb *port.Cells, origins *port.Cells, xc *port.Cells, whole *port.Cells, orig *port.Cells, resume *port.Cells) int32 {
+	activeV := active.V
+	byBoxV := byBox.V
+	cursorV := cursor.V
+	var olen int32 = port.CellsLen(borders)
+	var s int32 = 0
+	var empty *port.Cells = port.NewCells()
+	for s < int32(len(activeV)) {
+		var b int32 = activeV[s]
+		if tabledata.TdBase(model, b) >= 0 {
+			var p0 int32 = 0
+			var kind int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
+			var begin int32 = cursorV[b]
+			var stop int32 = begin
+			var limit int32 = tableindex.TiHi(byBox, b)
+			if port.CellsLen(resume) > 0 {
+				p0 = port.CellsAt(resume, 0)
+			}
+			for (stop < limit) && (round.RdFpAt(placed, byBoxV[stop], round.RdFpPage()) < end) {
+				stop += 1
+			}
+			cursorV[b] = stop
+			var grid int32 = TpOrigAt(model, orig, p0, b, tabledata.TdGrid())
+			var collapse int32 = tabledata.TdAt(model, grid, tabledata.TdCollapse())
+			var silent int32 = collapse
+			if (kind != display.ItTable()) && (kind != display.ItTableCell()) {
+				silent = 1
+				tpClips(boxes, kids, nodes, text, empty, placed, frags, model, byBox, byPage, b, orig, p0, s, begin, stop, colours)
+			}
+			if (kind == display.ItTableCell()) && ((collapse == 0) && (tabledata.TdAt(model, b, tabledata.TdHide()) == 1)) {
+				if tpEmpty(boxes, kids, nodes, text, empty, b) == 1 {
+					var ref int32 = port.CellsLen(colours)
+					silent = 1
+					port.CellsPush(colours, 0)
+					port.CellsSet(colours, (s*dlbuild.BgStride())+3, -1-ref)
+				}
+			}
+			if silent == 1 {
+				var side int32 = 0
+				for side < 4 {
+					port.CellsSet(borders, (s*dlbuild.BsStride())+(side*dlbuild.BsSideStride()), 0)
+					side += 1
+				}
+			}
+			if (kind == display.ItTable()) && ((collapse == 1) && (stop > begin)) {
+				tpGridRange(boxes, nodes, t, rows, lens, members, placed, frags, byBox, byGrid, byPage, b, begin, stop, ix, s, olen, model, borders, objects, rbx, statics, groups, gcount, rowmap, dirty, prev, pb, origins, xc, whole, orig, resume)
+			}
+		}
+		s += 1
+	}
+	return 0
 }

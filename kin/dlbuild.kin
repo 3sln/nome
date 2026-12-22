@@ -21,7 +21,8 @@
 ;; division the box model and the adjoining facts already use: the host reads the
 ;; declarations, kin does the arithmetic.
 (ns nome.dlbuild
-  (:require [nome.formpaint :refer [fp-paint fp-fieldset fp-fields]]
+  (:require [nome.tableindex :refer [ti-lo ti-hi]]
+            [nome.formpaint :refer [fp-paint fp-fieldset fp-fields]]
             [nome.filtervalue :refer [fv-push-box fv-pop fv-programs fv-put-backdrop fv-backdrop-record]]
             [nome.imagerender :refer [ir-push ir-pop]]
             [nome.maskeffect :refer [hm-start hm-wrap]]
@@ -3076,6 +3077,32 @@
   (if (== fmode (wm-horizontal-tb)) (return 0))
   (return 1))
 
+(defn ^:pub ^I32 db-slot-marker [] (return -1789001))
+
+(defn ^:pub ^I32 db-slot [^Cells ix ^I32 box]
+  (comment "The optional final directory maps source ids to paint slots.")
+  (let [^I32 n (cells-len ix)]
+    (if (and (>= n 2) (== (cells-at ix (- n 1)) (db-slot-marker)))
+      (return (cells-at ix (+ (cells-at ix (- n 2)) box)))))
+  (return box))
+
+(defn ^:pub ^I32 db-window-padding [^Cells placed ^Cells frags ^Cells by-page ^Cells ix
+                                    ^I32 first ^I32 stop ^:mut ^Cells colours]
+  (let [^:mut ^I32 page first]
+    (while (< page stop)
+      (let [^:mut ^I32 at (ti-lo by-page page) ^I32 end (ti-hi by-page page)]
+        (while (< at end)
+          (let [^I32 p (cells-at by-page at) ^I32 f (rd-fp-at placed p (rd-fp-frag))
+                ^I32 slot (db-slot ix (rd-fp-at placed p (rd-fp-box))) ^:mut ^I32 side 0]
+            (while (< side 4)
+              (let [^I32 padding (fr-at frags f (+ (ff-padding) side))]
+                (if (and (>= padding 0) (!= padding (bg-pad colours slot side)))
+                  (do (cells-push colours (db-resolved-marker)) (return 1)))
+                (set side (+ side 1))))
+            (set at (+ at 1))))
+        (set page (+ page 1)))))
+  (return 0))
+
 (defn ^I32 db-page-draw [^Cells order ^Cells placed ^Cells windows
                              ^Cells frags
                              ^:mut ^Cells colours ^Cells borders ^Cells radii
@@ -3124,11 +3151,12 @@
     (if (== (fp-fields radii) 1) (set tagged 1))
     (while (< si shi)
       (do (let [^I32 i (db-ix-step ix si)
-                ^I32 box (pa-box-at order i)
+                ^I32 source (pa-box-at order i)
+                ^I32 box (db-slot ix source)
                 ^I32 phase (pa-phase-at order i)]
             (if (and (and (== (db-answers phase) 1) (or (!= phase (pa-outline)) (== (sv-has radii box 3) 1)))
                      (or (!= phase (pa-canvas-bg-image)) (and (> aw 0) (>= (bi-id lattice box) 0))))
-              (let [^I32 target (db-target texts box phase)
+              (let [^I32 target (db-target texts source phase)
                     ^:mut ^I32 p (db-ix-next ix placed page target -1)]
                 (while (>= p 0)
                   (do (let [^I32 f (rd-fp-at placed p (rd-fp-frag))
@@ -3181,12 +3209,12 @@
                         (if (== saxis 0)
                           (do (set x (- x offset)) (set w strip))
                           (do (set y (- y offset)) (set h strip)))))
-                    (if (and (== resolved 1) (== target box))
+                    (if (and (== resolved 1) (== target source))
                       (db-fragment-padding frags f box colours))
                     (if (== tagged 1)
                       (if (== (rd-lw-repeated windows p) 1)
                         (dl-put-owner tape -1)
-                        (dl-put-owner tape box)))
+                        (dl-put-owner tape source)))
                     (if (and (== phase (pa-bg-color)) (== filter-programs 1) (== (sv-has radii box (fv-backdrop-record)) 1))
                       (do (db-outline radii colours borders box (cp-border) x y w h path quad)
                           (set wrote (+ wrote (fv-put-backdrop radii box x y w h path tape)))))
@@ -3283,15 +3311,15 @@
                                                      quad tape)]
                             (set wrote (+ wrote pic))
                             (if (== pic 0)
-                              (do (if (or (and (< shadow-start (cells-len radii)) (== (sv-has radii box 2) 1)) (and (== filter-programs 1) (== (tx-space texts box) (bg-none))))
+                              (do (if (or (and (< shadow-start (cells-len radii)) (== (sv-has radii box 2) 1)) (and (== filter-programs 1) (== (tx-space texts source) (bg-none))))
                                     (do (if (== tagged 1) (dl-put-owner tape -1))
-                                        (set wrote (+ wrote (db-text-shadows radii texts runs windows p box x y w h tmode quad tape)))
+                                        (set wrote (+ wrote (db-text-shadows radii texts runs windows p source x y w h tmode quad tape)))
                                         (if (== tagged 1)
-                                          (if (== (rd-lw-repeated windows p) 1) (dl-put-owner tape -1) (dl-put-owner tape box)))
-                                        (if (== (tx-space texts box) (bg-none))
-                                          (set wrote (+ wrote (db-transparent-foreground texts runs windows p box x y w h tmode quad tape))))))
-                                  (let [^I32 towner (db-step-owner windows p box tagged)
-                                        ^I32 g (db-glyphs-in texts runs windows p box x y w h tmode towner quad tape)]
+                                          (if (== (rd-lw-repeated windows p) 1) (dl-put-owner tape -1) (dl-put-owner tape source)))
+                                        (if (== (tx-space texts source) (bg-none))
+                                          (set wrote (+ wrote (db-transparent-foreground texts runs windows p source x y w h tmode quad tape))))))
+                                  (let [^I32 towner (db-step-owner windows p source tagged)
+                                        ^I32 g (db-glyphs-in texts runs windows p source x y w h tmode towner quad tape)]
                                     (set wrote (+ wrote g)))))
                             (if (>= clip 0) (dl-put-unclip tape))
                             (if (== tagged 1) (dl-put-owner tape -1))))))

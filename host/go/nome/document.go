@@ -3315,7 +3315,7 @@ func (p *Projection) DisplayList(e *Engine, d *Document, page int32,
 	tape *port.Cells) int32 {
 	leave := e.cfg.execution.Enter()
 	defer leave()
-	return p.displayListWith(p.paintInputs(e, d), page, tape)
+	return p.displayListWith(p.paintInputs(e, d, 0), page, tape)
 }
 
 // paintInputs is what every page's display list reads and no page changes:
@@ -3324,13 +3324,13 @@ func (p *Projection) DisplayList(e *Engine, d *Document, page int32,
 // building them once a page made emission O(pages x boxes) -- `Emit` builds
 // them once and hands them to every page.
 type paintInputs struct {
-	steps, colours, borders, radii, images, lattice, index, tags *port.Cells
+	steps, colours, borders, radii, images, lattice, index, tags, plan *port.Cells
 	// bgCount is how many background pictures the document's boxes have
 	// (`pf-bg-pictures`): the page images' ids follow them (B23).
 	bgCount int32
 }
 
-func (p *Projection) paintInputs(e *Engine, d *Document) *paintInputs {
+func (p *Projection) paintInputs(e *Engine, d *Document, filePages int32) *paintInputs {
 	e.media(d, p.medium)
 	projloop.PjUseViewport(d.vp, p.geo, p.mode)
 	d.BoxTree(e)
@@ -3339,12 +3339,12 @@ func (p *Projection) paintInputs(e *Engine, d *Document) *paintInputs {
 	faces, fdesc, fspan := d.faceTable()
 	in := &paintInputs{port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-		paintfill.PfBgPictures(d.boxes, bgx, bgn, port.NewCells())}
+		port.NewCells(), paintfill.PfBgPictures(d.boxes, bgx, bgn, port.NewCells())}
 	emitloop.EpTablePaintInputs(d.boxes, d.boxKids, d.Nodes, t, r, sz, l,
 		d.imageTable(), bgx, bgl, p.placed, p.texts, in.steps, in.colours,
 		in.borders, in.radii, in.images, in.lattice, in.index,
 		d.cfg.RootFontSize, d.cfg.ViewportWidth, d.cfg.ViewportHeight, d.vp,
-		d.Attrs, d.Text, in.tags, p.frags, faces, fdesc, fspan, d.filterAssets())
+		d.Attrs, d.Text, in.tags, p.frags, faces, fdesc, fspan, d.filterAssets(), filePages, in.plan)
 	return in
 }
 
@@ -3493,7 +3493,7 @@ func (e *Engine) emit(p *Projection, d *Document) []byte {
 // emitStage runs kin's emission with `sink` installed and answers kin's
 // answer: the file is in the sink, never left in `out`.
 func (e *Engine) emitStage(p *Projection, d *Document, sink *streamSink) int32 {
-	paint := p.paintInputs(e, d)
+	paint := p.paintInputs(e, d, p.Pages())
 	t, r := d.used()
 	d.requireResolved()
 	pictures, bgBase := d.emissionPictures(e, p.geo)
@@ -3523,8 +3523,12 @@ func (e *Engine) emitStage(p *Projection, d *Document, sink *streamSink) int32 {
 		// the arenas emission does not read. Only when this attempt is the
 		// last: no face is pending, or nothing emission draws can ask for one
 		// (an SVG picture's text is the one place it lays text out).
+		sizes := d.utSizes
+		if port.CellsLen(paint.plan) > 0 {
+			sizes = port.NewCells() // Window rows still read the font sizes.
+		}
 		freed := lazyorder.LzCutDead(d.blockMarks, d.style, d.styleIndex,
-			d.disp, d.cw[6], d.SlotOf, d.utSizes)
+			d.disp, d.cw[6], d.SlotOf, sizes)
 		if cutProbe != nil {
 			cutProbe(d, freed)
 		}
@@ -3533,7 +3537,7 @@ func (e *Engine) emitStage(p *Projection, d *Document, sink *streamSink) int32 {
 		paint.images, paint.lattice, paint.index, p.placed, p.windows, p.frags,
 		p.texts, p.runs, p.mode, p.geo, p.prog, p.Pages(), pictures, p.svg, bgBase, faces,
 		p.uni, d.boxes, d.Nodes, d.Attrs, d.Text, t, r, []byte(d.baseURL()), d.linkRows, paint.tags, out, rasterBudget, d.cw[8], job,
-		d.boxKids, d.pgen, d.gcx, p.state)
+		d.boxKids, d.pgen, d.gcx, p.state, paint.plan, d.utSizes, d.utLens)
 	// With no execution frame the port installed nothing and the file is
 	// still in `out`.
 	if n := port.CellsLen(out); n > 0 {
@@ -3777,7 +3781,7 @@ func (e *Engine) projectOnce(d *Document, m Medium) *Projection {
 }
 
 func (p *Projection) prepareSVG(e *Engine, d *Document, faces [][]byte, fdesc []byte, fspan *port.Cells) {
-	paint := p.paintInputs(e, d)
+	paint := p.paintInputs(e, d, 0)
 	pictures, bgbase := d.emissionPictures(e, p.geo)
 	emitfile.EfSvgProject(paint.steps, paint.colours, paint.borders, paint.radii,
 		paint.images, paint.lattice, paint.index, p.placed, p.windows, p.frags,

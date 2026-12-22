@@ -229,10 +229,117 @@ final class Emitloop {
         Dlbuild.dbIndex(steps, placed, texts, index);
         return Port.cellsLen(steps);
     }
-    public static int epTablePaintInputs(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells imgs, Port.Cells bgx, Port.Cells bgl, Port.Cells placed, Port.Cells texts, Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, int root, int cvw, int cvh, Port.Cells vp, Port.Cells attrs, Port.Cells text, Port.Cells tags, Port.Cells frags, byte[][] faces, byte[] fdesc, Port.Cells fspan, byte[][] assets) {
+    public static int epWhyDirect() {
+        return 1;
+    }
+    public static int epWhySingle() {
+        return 2;
+    }
+    public static int epWhyEffects() {
+        return 3;
+    }
+    public static int epWhyPictures() {
+        return 4;
+    }
+    public static int epWhyStructure() {
+        return 5;
+    }
+    public static int epWhyClip() {
+        return 6;
+    }
+    public static int epWhyInterleavedGrids() {
+        return 7;
+    }
+    public static int epWhyCarry() {
+        return 8;
+    }
+    public static int epWhyPlacement() {
+        return 9;
+    }
+    public static int epWhyColumnRules() {
+        return 10;
+    }
+    public static int epWindowReason(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells imgs, Port.Cells bgx, Port.Cells placed, int pages, Port.Cells plan) {
+        // Check before committing to the PDF path. The direct display list,
+        // prepared SVG and other formats still consume global box ids.
+        if ((pages <= 0) || (Settings.skOf(Settings.skOutputFormat()) != 0)) {
+            return epWhyDirect();
+        }
+        if ((pages <= Pjwindow.pwPages()) && (Running.rnBgOracle() == 0)) {
+            return epWhySingle();
+        }
+        if ((Tagged.stEnabled() == 1) || (Settings.skFormsOn() == 1)) {
+            return epWhyStructure();
+        }
+        if ((Shadowvalue.svEnabled(rows) == 1) || ((Filtervalue.fvEnabled(rows) == 1) || (Usedtext.utAnyBlend(t, rows) == 1))) {
+            return epWhyEffects();
+        }
+        if (Overflowpaint.ovBuild(boxes, kids, nodes, t, rows, placed, Port.newCells(), Port.newCells()) == 1) {
+            return epWhyClip();
+        }
+        if (Formpaint.fpBuild(boxes, kids, nodes, attrs, text, t, rows, Port.newCells()) > 0) {
+            return epWhyStructure();
+        }
+        int p = 0;
+        int rank = 0;
+        int previous = -1;
+        while (p < Round.rdFpCount(placed)) {
+            int pg = Round.rdFpAt(placed, p, Round.rdFpPage());
+            if ((pg < 0) || (pg >= pages)) {
+                return epWhyPlacement();
+            }
+            p += 1;
+        }
+        Pjwindow.pwPlan(boxes, kids, placed, pages, Pjwindow.pwPages(), plan);
+        if (Port.cellsAt(plan, 5) > Pjwindow.pwCarriedMost()) {
+            return epWhyCarry();
+        }
+        while (rank < Boxtree.bxCount(boxes)) {
+            int b = Boxtree.bxRanked(boxes, rank);
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            if (Usedtext.utWord(t, rows, el, Usedtext.usVisibility(), Kwtable.kwtVisibility()) == 1) {
+                return epWhyClip();
+            }
+            // Canvas propagation needs the same root and body in every window.
+            if ((rank == 0) || ((el >= 0) && ((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagBody())))) {
+                if (((Pjwindow.pwFirst(plan, b) < 0) || (Pjwindow.pwFirst(plan, b) >= Pjwindow.pwPages())) || (Pjwindow.pwLast(plan, b) < ((Port.cellsAt(plan, 4) - 1) * Pjwindow.pwPages()))) {
+                    return epWhyPlacement();
+                }
+            }
+            if ((Paintfill.pfImageWidth(imgs, el) >= 0) || ((Paintfill.pfLayerCount(bgx, el) > 0) || (Paintfill.pfFrame(nodes, imgs, el) == 1))) {
+                return epWhyPictures();
+            }
+            if ((Usedlen.ulAlpha(lens, nodes, el) < 255) || (Imagerender.irMode(t, Usedtext.utFrom(t, rows, el, Usedtext.usImageRendering()), Usedtext.utTo(t, rows, el, Usedtext.usImageRendering())) > 0)) {
+                return epWhyEffects();
+            }
+            if (Usedtext.utBorderStyle(t, rows, el, Usedtext.usColumnRuleStyle()) != Border.bdNone()) {
+                return epWhyColumnRules();
+            }
+            if ((Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTable()) && (Pjwindow.pwFirst(plan, b) >= 0)) {
+                if ((Pjwindow.pwFirst(plan, b) / Pjwindow.pwPages()) < previous) {
+                    return epWhyInterleavedGrids();
+                }
+                previous = Pjwindow.pwLast(plan, b) / Pjwindow.pwPages();
+            }
+            rank += 1;
+        }
+        return 0;
+    }
+    public static int epTablePaintInputs(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells imgs, Port.Cells bgx, Port.Cells bgl, Port.Cells placed, Port.Cells texts, Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, int root, int cvw, int cvh, Port.Cells vp, Port.Cells attrs, Port.Cells text, Port.Cells tags, Port.Cells frags, byte[][] faces, byte[] fdesc, Port.Cells fspan, byte[][] assets, int filePages, Port.Cells plan) {
         // Viewport units against `vp`'s viewport, else the config's (D1226).
         int vw = Cssvalues.vpWidth(vp, cvw);
         int vh = Cssvalues.vpHeight(vp, cvh);
+        Port.cellsDrop(plan, 0);
+        if (epWindowReason(boxes, kids, nodes, attrs, text, t, rows, lens, imgs, bgx, placed, filePages, plan) == 0) {
+            Port.cellsPush(plan, root);
+            Port.cellsPush(plan, vw);
+            Port.cellsPush(plan, vh);
+            if (Running.rnBgOracle() == 0) {
+                return 0;
+            }
+        } else {
+            Port.cellsRelease(plan);
+        }
         epTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, attrs, text, tags, faces, fdesc, fspan, assets);
         Port.Cells clipped = Port.newCells();
         if (Tablepaint.tpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags, lattice, clipped) > 0) {
@@ -360,7 +467,7 @@ final class Emitloop {
         }
         return epCanvasGeo(geo, page, field);
     }
-    public static int epCanvas(Port.Cells steps, Port.Cells colours, Port.Cells geo, int page, Port.Cells tape) {
+    public static int epCanvasIn(Port.Cells index, Port.Cells steps, Port.Cells colours, Port.Cells geo, int page, Port.Cells tape) {
         // Prepends the page's canvas fill to `tape`; answers 1 if it did.
         if (Port.cellsLen(geo) < (2 * Pagectx.pcxGeoStride())) {
             return 0;
@@ -370,7 +477,7 @@ final class Emitloop {
         int n = Paint.paSteps(steps);
         while ((i < n) && (root < 0)) {
             if (Paint.paPhaseAt(steps, i) == Paint.paCanvasBgColor()) {
-                root = Paint.paBoxAt(steps, i);
+                root = Dlbuild.dbSlot(index, Paint.paBoxAt(steps, i));
             }
             i += 1;
         }
@@ -426,6 +533,9 @@ final class Emitloop {
             k += 1;
         }
         return 1;
+    }
+    public static int epCanvas(Port.Cells steps, Port.Cells colours, Port.Cells geo, int page, Port.Cells tape) {
+        return epCanvasIn(Port.newCells(), steps, colours, geo, page, tape);
     }
     public static int epPageBorder(Port.Cells geo, int page, Port.Cells tape) {
         // B23, css-page-3 3.1: prepends the page box's border bands to
@@ -657,7 +767,7 @@ final class Emitloop {
             wrote += margin;
         }
         epPageBorder(geo, page, tape);
-        epCanvas(steps, colours, geo, page, tape);
+        epCanvasIn(index, steps, colours, geo, page, tape);
         epPageBackground(geo, page, tape);
         if (Port.cellsLen(tags) > 0) {
             epStructureOwners(tags, tape);
@@ -786,7 +896,7 @@ final class Emitloop {
         // CONSTANT, never the thread count, so the partition is the
         // document's (SPEC 6). 64 pages of a book's operators is about 25 MB
         // of raw cells (D1465 H8), which keeps D1230's memory bound.
-        return 64;
+        return Pjwindow.pwPages();
     }
     public static int epPageWindow(Port.Cells shift, Port.Cells ops, Port.Cells win, Port.Cells wspans) {
         // One finished page's raw stream -- `shift` then the operators, the
@@ -1518,9 +1628,9 @@ final class Emitloop {
         return epPagesColour(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, Port.newCells(), Port.newCells(), epOneUp());
     }
     public static int epPagesColour(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget, Port.Cells fields, Port.Cells xform, Port.Cells psheet, int wrap) {
-        return epPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, Port.newCells(), Port.newCells(), 0, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells());
+        return epPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, Port.newCells(), Port.newCells(), 0, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.bytesBlob(Port.newBytes()), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells());
     }
-    public static int epPagesFile(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget, Port.Cells fields, Port.Cells xform, Port.Cells psheet, int wrap, Port.Cells out, Port.Cells xref, int flush, Port.Cells pics, Port.Cells plan, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
+    public static int epPagesFile(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget, Port.Cells fields, Port.Cells xform, Port.Cells psheet, int wrap, Port.Cells out, Port.Cells xref, int flush, Port.Cells pics, Port.Cells plan, Port.Cells recipe, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells fontSizes, Port.Cells lens, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         // `ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each
         // window's content streams written into it as the window flushes.
         // Every page's display list as a content stream: the area moved
@@ -1575,19 +1685,81 @@ final class Emitloop {
         Port.Cells head = Port.newCells();
         Port.Cells held = Port.newCells();
         Port.Cells osplits = Port.newCells();
+        Port.Cells local = Port.newCells();
+        Port.Cells active = Port.newCells();
+        Port.Cells buckets = Port.newCells();
+        Port.Cells wsteps = Port.newCells();
+        Port.Cells wix = Port.newCells();
+        Port.Cells wcol = Port.newCells();
+        Port.Cells wbor = Port.newCells();
+        Port.Cells wrad = Port.newCells();
+        Port.Cells model = Port.newCells();
+        Port.Cells members = Port.newCells();
+        Port.Cells byBox = Port.newCells();
+        Port.Cells byGrid = Port.newCells();
+        Port.Cells byPage = Port.newCells();
+        Port.Cells cursor = Port.newCells();
+        Port.Cells objects = Port.newCells();
+        Port.Cells rbx = Port.newCells();
+        Port.Cells statics = Port.newCells();
+        Port.Cells groups = Port.newCells();
+        Port.Cells gcount = Port.newCells();
+        Port.Cells rowmap = Port.newCells();
+        Port.Cells dirty = Port.newCells();
+        Port.Cells prev = Port.newCells();
+        Port.Cells pb = Port.newCells();
+        Port.Cells origins = Port.newCells();
+        Port.Cells xc = Port.newCells();
+        Port.Cells gridEdges = Port.newCells();
+        Port.Cells orig = Port.newCells();
+        Port.Cells resume = Port.newCells();
+        int dims = Port.cellsLen(recipe) - 3;
+        int base = 0;
         int pg = 0;
         // Both tables cleared in one growth each (`cells-fill`): `kseen` is
         // a face's whole glyph span, ~1M cells for fourteen faces, and a
         // push a cell was the largest allocation a small document made.
         Port.cellsFill(aseen, 256, 0);
         Port.cellsFill(kseen, nfaces * gspan, 0);
+        if (dims >= 0) {
+            Port.Cells order = Port.newCells();
+            Port.Cells ranks = Port.newCells();
+            Pjwindow.pwBuckets(recipe, boxes, buckets);
+            Paintfill.pfPaintBoxes(boxes, kids, nodes, t, rows, lens, Port.newCells(), order);
+            Layoutfill.loOrderRanks(boxes, kids, t, rows, ranks);
+            Paint.paOrderRanked(order, ranks, wsteps);
+            Port.cellsRelease(order);
+            Port.cellsRelease(ranks);
+            epEllipsisSteps(boxes, kids, texts, wsteps);
+            epOutlineSteps(wrad, wsteps);
+            Tablepaint.tpWindowBegin(boxes, kids, nodes, attrs, text, t, rows, fontSizes, placed, Port.cellsAt(recipe, dims), Port.cellsAt(recipe, dims + 1), Port.cellsAt(recipe, dims + 2), wsteps, model, members, byBox, byGrid, byPage, cursor);
+            Dlbuild.dbIndex(wsteps, placed, texts, wix);
+            base = Port.cellsLen(wix);
+            Port.cellsFill(wix, Boxtree.bxCount(boxes), -1);
+            Port.cellsPush(wix, base);
+            Port.cellsPush(wix, Dlbuild.dbSlotMarker());
+        }
         while (pg < pages) {
             if ((pg % epWindowPages()) == 0) {
                 int wend = pg + epWindowPages();
                 if (wend > pages) {
                     wend = pages;
                 }
-                epTapeWindow(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, wend, mode, index, geo, tags, tapes, tspans, path, quad, tape);
+                if (dims >= 0) {
+                    Pjwindow.pwSelect(recipe, boxes, buckets, pg, active, local, wix, base);
+                    Paintfill.pfBoxRows(local, nodes, t, rows, fontSizes, lens, Port.cellsAt(recipe, dims), Port.cellsAt(recipe, dims + 1), Port.cellsAt(recipe, dims + 2), wcol, wbor, wrad);
+                    Tablepaint.tpWindow(boxes, kids, nodes, text, t, rows, lens, placed, frags, active, wix, wend, members, byBox, byGrid, byPage, model, cursor, wcol, wbor, objects, rbx, statics, groups, gcount, rowmap, dirty, prev, pb, origins, xc, gridEdges, orig, resume);
+                    Dlbuild.dbWindowPadding(placed, frags, byPage, wix, pg, wend, wcol);
+                    // With no pictures the canonical absent lattice and
+                    // image ids are -1, including for an empty arena.
+                    epTapeWindow(wsteps, placed, windows, frags, wcol, wbor, wrad, texts, runs, Port.newCells(), Port.newCells(), pg, wend, mode, wix, geo, tags, tapes, tspans, path, quad, tape);
+                    Port.cellsRelease(local);
+                    Port.cellsRelease(wcol);
+                    Port.cellsRelease(wbor);
+                    Port.cellsRelease(wrad);
+                } else {
+                    epTapeWindow(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, wend, mode, index, geo, tags, tapes, tspans, path, quad, tape);
+                }
                 // BG2b-4b (D1715): THE WINDOW ORACLE. With a plan (the BG gate's
                 // oracle build), the window's tapes again from paint rows whose
                 // released boxes are poisoned (`pw-poison`): equal, or a page
@@ -1598,6 +1770,12 @@ final class Emitloop {
                     Port.Cells pbor = Port.newCells();
                     Port.Cells ptapes = Port.newCells();
                     Port.Cells pspans = Port.newCells();
+                    if (dims >= 0) {
+                        epTapeWindow(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, wend, mode, index, geo, tags, ptapes, pspans, path, quad, tape);
+                        if ((epCellsSame(tapes, ptapes) == 0) || (epCellsSame(tspans, pspans) == 0)) {
+                            throw new IllegalArgumentException("BG2b-4b oracle: window paint differs from whole-document tape");
+                        }
+                    }
                     Pjwindow.pwPoison(plan, colours, Dlbuild.bgStride(), pg, pcol);
                     Pjwindow.pwPoison(plan, borders, Dlbuild.bsStride(), pg, pbor);
                     epTapeWindow(steps, placed, windows, frags, pcol, pbor, radii, texts, runs, images, lattice, pg, wend, mode, index, geo, tags, ptapes, pspans, path, quad, tape);

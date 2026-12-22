@@ -340,4 +340,60 @@ final class Pjwindow {
         }
         return poisoned;
     }
+    public static int pwBuckets(Port.Cells plan, Port.Cells boxes, Port.Cells buckets) {
+        Port.Cells keys = Port.newCells();
+        int rank = 0;
+        while (rank < Boxtree.bxCount(boxes)) {
+            int f = pwFirst(plan, Boxtree.bxRanked(boxes, rank));
+            if (f < 0) {
+                Port.cellsPush(keys, -1);
+            } else {
+                Port.cellsPush(keys, f / Port.cellsAt(plan, 2));
+            }
+            rank += 1;
+        }
+        Tableindex.tiIndex(keys, Port.cellsAt(plan, 4), buckets);
+        return rank;
+    }
+    public static int pwSelect(Port.Cells plan, Port.Cells boxes, Port.Cells buckets, int page, Port.Cells active, Port.Cells local, Port.Cells ix, int base) {
+        // ix[base + box] is its slot or -1. Reset only last window's
+        // slots. Count inspected candidates, including expired boxes.
+        int w = page / Port.cellsAt(plan, 2);
+        int at = Tableindex.tiLo(buckets, w);
+        int stop = Tableindex.tiHi(buckets, w);
+        Port.Cells chosen = Port.newCells();
+        int i = 0;
+        int work = 0;
+        Port.cellsDrop(local, 0);
+        while (i < Port.cellsLen(active)) {
+            Port.cellsSet(ix, base + Port.cellsAt(active, i), -1);
+            i += 1;
+        }
+        i = 0;
+        while ((at < stop) || (i < Port.cellsLen(active))) {
+            int b = -1;
+            int rank = 2147483647;
+            if (at < stop) {
+                rank = Port.cellsAt(buckets, at);
+            }
+            if ((i < Port.cellsLen(active)) && (Boxtree.bxRank(boxes, Port.cellsAt(active, i)) < rank)) {
+                b = Port.cellsAt(active, i);
+                i += 1;
+            } else {
+                b = Boxtree.bxRanked(boxes, rank);
+                at += 1;
+            }
+            work += 1;
+            if (pwLast(plan, b) >= page) {
+                int start = Port.cellsLen(local);
+                Port.cellsSet(ix, base + b, Port.cellsLen(chosen));
+                Port.cellsPush(chosen, b);
+                Port.cellsAppend(local, boxes, b * Boxtree.boxStride(), Boxtree.boxStride());
+                Port.cellsSet(local, start + Boxtree.bfRank(), 0);
+                Port.cellsSet(local, start + Boxtree.bfOrder(), 0);
+            }
+        }
+        Port.cellsSwap(active, chosen);
+        return work;
+    }
 }

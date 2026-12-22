@@ -30,6 +30,7 @@ import (
 	"nome/shadow"
 	"nome/shadowvalue"
 	"nome/shape"
+	"nome/tableindex"
 	"nome/tagged"
 	"nome/transformpaint"
 	"nome/trig"
@@ -4023,6 +4024,46 @@ func dbStripAxis(fmode int32, along int32) int32 {
 	return 1
 }
 
+func DbSlotMarker() int32 {
+	return -1789001
+}
+
+func DbSlot(ix *port.Cells, box int32) int32 {
+	ixV := ix.V
+	// The optional final directory maps source ids to paint slots.
+	var n int32 = int32(len(ixV))
+	if (n >= 2) && (ixV[n-1] == DbSlotMarker()) {
+		return ixV[ixV[n-2]+box]
+	}
+	return box
+}
+
+func DbWindowPadding(placed *port.Cells, frags *port.Cells, byPage *port.Cells, ix *port.Cells, first int32, stop int32, colours *port.Cells) int32 {
+	byPageV := byPage.V
+	var page int32 = first
+	for page < stop {
+		var at int32 = tableindex.TiLo(byPage, page)
+		var end int32 = tableindex.TiHi(byPage, page)
+		for at < end {
+			var p int32 = byPageV[at]
+			var f int32 = round.RdFpAt(placed, p, round.RdFpFrag())
+			var slot int32 = DbSlot(ix, round.RdFpAt(placed, p, round.RdFpBox()))
+			var side int32 = 0
+			for side < 4 {
+				var padding int32 = fragment.FrAt(frags, f, fragment.FfPadding()+side)
+				if (padding >= 0) && (padding != BgPad(colours, slot, side)) {
+					port.CellsPush(colours, DbResolvedMarker())
+					return 1
+				}
+				side += 1
+			}
+			at += 1
+		}
+		page += 1
+	}
+	return 0
+}
+
 func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, ix *port.Cells, resolved int32, aw int32, ah int32, owners int32) int32 {
 	imagesV := images.V
 	ixV := ix.V
@@ -4075,10 +4116,11 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 	}
 	for si < shi {
 		var i int32 = DbIxStep(ix, si)
-		var box int32 = paint.PaBoxAt(order, i)
+		var source int32 = paint.PaBoxAt(order, i)
+		var box int32 = DbSlot(ix, source)
 		var phase int32 = paint.PaPhaseAt(order, i)
 		if ((DbAnswers(phase) == 1) && ((phase != paint.PaOutline()) || (shadowvalue.SvHas(radii, box, 3) == 1))) && ((phase != paint.PaCanvasBgImage()) || ((aw > 0) && (BiId(lattice, box) >= 0))) {
-			var target int32 = DbTarget(texts, box, phase)
+			var target int32 = DbTarget(texts, source, phase)
 			var p int32 = DbIxNext(ix, placed, page, target, -1)
 			for p >= 0 {
 				var f int32 = round.RdFpAt(placed, p, round.RdFpFrag())
@@ -4152,14 +4194,14 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 						}
 					}
 				}
-				if (resolved == 1) && (target == box) {
+				if (resolved == 1) && (target == source) {
 					dbFragmentPadding(frags, f, box, colours)
 				}
 				if tagged == 1 {
 					if round.RdLwRepeated(windows, p) == 1 {
 						displaylist.DlPutOwner(tape, -1)
 					} else {
-						displaylist.DlPutOwner(tape, box)
+						displaylist.DlPutOwner(tape, source)
 					}
 				}
 				if (phase == paint.PaBgColor()) && (filterPrograms == 1) && (shadowvalue.SvHas(radii, box, filtervalue.FvBackdropRecord()) == 1) {
@@ -4301,24 +4343,24 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 					var pic int32 = dbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape)
 					wrote += pic
 					if pic == 0 {
-						if ((shadowStart < port.CellsLen(radii)) && (shadowvalue.SvHas(radii, box, 2) == 1)) || ((filterPrograms == 1) && (TxSpace(texts, box) == BgNone())) {
+						if ((shadowStart < port.CellsLen(radii)) && (shadowvalue.SvHas(radii, box, 2) == 1)) || ((filterPrograms == 1) && (TxSpace(texts, source) == BgNone())) {
 							if tagged == 1 {
 								displaylist.DlPutOwner(tape, -1)
 							}
-							wrote += dbTextShadows(radii, texts, runs, windows, p, box, x, y, w, h, tmode, quad, tape)
+							wrote += dbTextShadows(radii, texts, runs, windows, p, source, x, y, w, h, tmode, quad, tape)
 							if tagged == 1 {
 								if round.RdLwRepeated(windows, p) == 1 {
 									displaylist.DlPutOwner(tape, -1)
 								} else {
-									displaylist.DlPutOwner(tape, box)
+									displaylist.DlPutOwner(tape, source)
 								}
 							}
-							if TxSpace(texts, box) == BgNone() {
-								wrote += dbTransparentForeground(texts, runs, windows, p, box, x, y, w, h, tmode, quad, tape)
+							if TxSpace(texts, source) == BgNone() {
+								wrote += dbTransparentForeground(texts, runs, windows, p, source, x, y, w, h, tmode, quad, tape)
 							}
 						}
-						var towner int32 = dbStepOwner(windows, p, box, tagged)
-						var g int32 = dbGlyphsIn(texts, runs, windows, p, box, x, y, w, h, tmode, towner, quad, tape)
+						var towner int32 = dbStepOwner(windows, p, source, tagged)
+						var g int32 = dbGlyphsIn(texts, runs, windows, p, source, x, y, w, h, tmode, towner, quad, tape)
 						wrote += g
 					}
 					if clip >= 0 {

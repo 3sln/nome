@@ -4,11 +4,14 @@
 package emitlooptest
 
 import (
+	"nome/boxtree"
 	"nome/deflate"
 	"nome/emitloop"
 	"nome/pagectx"
 	"nome/pdfdl"
+	"nome/pjwindow"
 	"nome/port"
+	"nome/round"
 	"testing"
 )
 
@@ -162,4 +165,61 @@ func TestAWindowOfPagesIsThePagesDeflatedOneByOne(t *testing.T) {
 		i += 1
 	}
 	port.AssertThat(t, emitloop.EpWindowPages() > 1, "a window holds more than one page")
+}
+
+func egWindowWork(n int32) int32 {
+	var boxes *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var plan *port.Cells = port.NewCells()
+	var buckets *port.Cells = port.NewCells()
+	var active *port.Cells = port.NewCells()
+	var local *port.Cells = port.NewCells()
+	var ix *port.Cells = port.NewCells()
+	var i int32 = 0
+	var work int32 = 0
+	port.CellsFill(boxes, (n+1)*boxtree.BoxStride(), 0)
+	port.CellsFill(ix, n+1, -1)
+	for i < n {
+		var at int32 = port.CellsLen(placed)
+		port.CellsFill(placed, round.RdFpStride(), 0)
+		port.CellsSet(placed, at+round.RdFpBox(), n-i)
+		port.CellsSet(placed, at+round.RdFpPage(), i)
+		i += 1
+	}
+	var last int32 = port.CellsLen(placed) + round.RdFpStride()
+	port.CellsFill(placed, 2*round.RdFpStride(), 0)
+	port.CellsSet(placed, last+round.RdFpPage(), n-1)
+	pjwindow.PwPlan(boxes, port.NewCells(), placed, n, emitloop.EpWindowPages(), plan)
+	work = pjwindow.PwBuckets(plan, boxes, buckets)
+	i = 0
+	for i < n {
+		var inspected int32 = pjwindow.PwSelect(plan, boxes, buckets, i, active, local, ix, 0)
+		var current int32 = n - i
+		if boxtree.BxCount(local) != (1 + emitloop.EpWindowPages()) {
+			return -1
+		}
+		if port.CellsAt(active, port.CellsAt(ix, current)) != current {
+			return -1
+		}
+		if port.CellsAt(active, port.CellsAt(ix, 0)) != 0 {
+			return -1
+		}
+		if i > 0 {
+			if port.CellsAt(ix, current+1) != -1 {
+				return -1
+			}
+		}
+		work += inspected
+		i += emitloop.EpWindowPages()
+	}
+	return work
+}
+
+func TestPaintWindowWorkTracksPlacements(t *testing.T) {
+	var n int32 = 64 * emitloop.EpWindowPages()
+	var small int32 = egWindowWork(n)
+	var large int32 = egWindowWork(4 * n)
+	port.AssertThat(t, small > 0, "each page finds its row and the carried row")
+	port.AssertThat(t, large > 0, "expired rows no longer have slots")
+	port.AssertThat(t, large < (8*small), "four times the placements and windows stays linear")
 }

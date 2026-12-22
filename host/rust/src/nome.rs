@@ -1949,6 +1949,7 @@ pub struct Medium {
 
 /// The paint inputs `emit` builds once for every page (D1060).
 struct PaintInputs {
+    plan: port::Cells,
     steps: port::Cells,
     colours: port::Cells,
     borders: port::Cells,
@@ -1996,7 +1997,7 @@ pub struct Projection {
 
 impl Projection {
     fn prepare_svg(&mut self,e:&Engine,d:&mut Document) {
-        let mut paint=self.paint_inputs(e,d);
+        let mut paint=self.paint_inputs(e,d,0);
         let (pictures,bgbase)=d.emission_pictures(e,&mut self.geo);
         let pb:Vec<&[u8]>=pictures.iter().flat_map(|(kind,bytes,vector)|[kind.as_slice(),bytes.as_slice(),vector.as_slice()]).collect();
         let pages=self.pages; let (fdesc,mut fspan)=d.face_table(); let fb:Vec<&[u8]>=d.faces.iter().chain(d.derived.iter()).map(|f|&f.sfnt[..]).collect();
@@ -2098,7 +2099,7 @@ impl Projection {
     pub fn display_list(&mut self, e: &Engine, d: &mut Document, page: i32,
                         tape: &mut port::Cells) -> i32 {
         let _scope=e.scope();
-        let mut paint = self.paint_inputs(e, d);
+        let mut paint = self.paint_inputs(e, d, 0);
         self.display_list_with(&mut paint, page, tape)
     }
 
@@ -2107,7 +2108,7 @@ impl Projection {
     /// `db_index`'s lists over them (D1060). They are the WHOLE DOCUMENT's, so
     /// building them once a page made emission O(pages x boxes) -- `emit`
     /// builds them once and hands them to every page.
-    fn paint_inputs(&mut self, e: &Engine, d: &mut Document) -> PaintInputs {
+    fn paint_inputs(&mut self, e: &Engine, d: &mut Document, file_pages: i32) -> PaintInputs {
         // `ep_paint_inputs` (HK.4): the order, its opacity groups and the paint
         // arenas, over the document's tables, at this projection's viewport.
         e.media(d, self.medium);
@@ -2119,6 +2120,7 @@ impl Projection {
         let (mut boxes, mut kids, root) = d.boxes.take().unwrap();
         let bg_count = paintfill::pf_bg_pictures(&mut boxes, &mut bgx, &mut bgn, &mut port::Cells::new());
         let mut paint = PaintInputs {
+            plan: port::Cells::new(),
             steps: port::Cells::new(), colours: port::Cells::new(),
             borders: port::Cells::new(), radii: port::Cells::new(),
             images: port::Cells::new(), lattice: port::Cells::new(),
@@ -2135,7 +2137,7 @@ impl Projection {
             &mut paint.images, &mut paint.lattice, &mut paint.index,
             d.cfg.root_font_size, d.cfg.viewport_width, d.cfg.viewport_height,
             &mut d.vp, &mut d.attrs, &mut d.text, &mut paint.tags, &mut self.frags,
-            &fb, &fdesc, &mut fspan, &ab);
+            &fb, &fdesc, &mut fspan, &ab, file_pages, &mut paint.plan);
         d.boxes = Some((boxes, kids, root));
         paint
     }
@@ -2893,7 +2895,7 @@ impl Engine {
 
     fn emit_stage(&self, p: &mut Projection, d: &mut Document, sink: &mut StreamSink) -> i32 {
         let baseurl=d.base_url();
-        let mut paint = p.paint_inputs(self, d);
+        let mut paint = p.paint_inputs(self, d, p.pages());
         d.require_resolved();
         let (pictures,bg_base)=d.emission_pictures(self,&mut p.geo);
         let pb:Vec<&[u8]>=pictures.iter().flat_map(|(kind,bytes,vector)|[kind.as_slice(),bytes.as_slice(),vector.as_slice()]).collect();
@@ -2909,8 +2911,10 @@ impl Engine {
             // ask for one (an SVG picture's text).
             let [_, _, _, _, _, _, cwm, _, _, _, _] = &mut d.cw;
             let mut disp = d.disp.take().unwrap_or_else(port::Cells::new);
+            let mut unused = port::Cells::new();
+            let sizes = if port::cells_len(&mut paint.plan) > 0 { &mut unused } else { &mut d.ut_sizes };
             lazyorder::lz_cut_dead(&mut d.block_marks, &mut d.style, &mut d.style_index,
-                &mut disp, cwm, &mut d.slot_of, &mut d.ut_sizes);
+                &mut disp, cwm, &mut d.slot_of, sizes);
             d.disp = Some(disp);
         }
         let (mut boxes,mut kids,root)=d.boxes.take().unwrap();
@@ -2937,7 +2941,8 @@ impl Engine {
             p.mode, &mut p.geo, p.prog, pages, &pb, &mut p.svg, bg_base, &fb, &mut p.uni,
             &mut boxes, &mut d.nodes, &mut d.attrs, &mut d.text, &d.ut_text, &mut d.ut_rows,
             baseurl.as_bytes(), &mut d.link_rows, &mut paint.tags, &mut out, &mut raster_budget, &mut d.cw[8],
-            &mut job, &mut kids, d.pgen.as_mut().unwrap(), &mut d.gcx, &mut p.state);
+            &mut job, &mut kids, d.pgen.as_mut().unwrap(), &mut d.gcx, &mut p.state,
+            &mut paint.plan, &mut d.ut_sizes, &mut d.ut_lens);
         drop(scope);
         d.boxes = Some((boxes, kids, root));
         // Anything the port left in `out` (none while an emission is installed).

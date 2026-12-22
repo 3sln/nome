@@ -1224,7 +1224,7 @@ public final class Engine {
     }
 
     private int emitStage(Projection p, Document d, java.io.OutputStream sink) {
-        Projection.PaintInputs paint = p.paintInputs(this, d);
+        Projection.PaintInputs paint = p.paintInputs(this, d, p.pages());
         Port.Cells keys = Port.newCells(), out = Port.newCells();
         d.requireResolved();
         byte[][] pictures = d.emissionPictures(this, keys, p.geoCells());

@@ -1324,7 +1324,7 @@ public sealed class Engine {
     }
 
     private int EmitStage(Nome.Projection p, Nome.Document d, System.IO.Stream sink) {
-        Nome.Projection.PaintInputs paint = p.PaintInputsOf(this, d);
+        Nome.Projection.PaintInputs paint = p.PaintInputsOf(this, d, p.Pages());
         Nome.Port.Cells keys = Nome.Port.NewCells(), output = Nome.Port.NewCells();
         d.RequireResolved();
         byte[][] pictures = d.EmissionPictures(this, keys, p.GeoCells());

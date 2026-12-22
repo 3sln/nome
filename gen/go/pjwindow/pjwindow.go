@@ -8,6 +8,7 @@ import (
 	"nome/display"
 	"nome/port"
 	"nome/round"
+	"nome/tableindex"
 )
 
 func PwMagic() int32 {
@@ -378,4 +379,66 @@ func PwPoison(plan *port.Cells, from *port.Cells, stride int32, page int32, out 
 		i += 1
 	}
 	return poisoned
+}
+
+func PwBuckets(plan *port.Cells, boxes *port.Cells, buckets *port.Cells) int32 {
+	planV := plan.V
+	var keys *port.Cells = port.NewCells()
+	var rank int32 = 0
+	for rank < boxtree.BxCount(boxes) {
+		var f int32 = PwFirst(plan, boxtree.BxRanked(boxes, rank))
+		if f < 0 {
+			port.CellsPush(keys, -1)
+		} else {
+			port.CellsPush(keys, f/planV[2])
+		}
+		rank += 1
+	}
+	tableindex.TiIndex(keys, planV[4], buckets)
+	return rank
+}
+
+func PwSelect(plan *port.Cells, boxes *port.Cells, buckets *port.Cells, page int32, active *port.Cells, local *port.Cells, ix *port.Cells, base int32) int32 {
+	planV := plan.V
+	bucketsV := buckets.V
+	ixV := ix.V
+	// ix[base + box] is its slot or -1. Reset only last window's
+	// slots. Count inspected candidates, including expired boxes.
+	var w int32 = page / planV[2]
+	var at int32 = tableindex.TiLo(buckets, w)
+	var stop int32 = tableindex.TiHi(buckets, w)
+	var chosen *port.Cells = port.NewCells()
+	var i int32 = 0
+	var work int32 = 0
+	port.CellsDrop(local, 0)
+	for i < port.CellsLen(active) {
+		ixV[base+port.CellsAt(active, i)] = -1
+		i += 1
+	}
+	i = 0
+	for (at < stop) || (i < port.CellsLen(active)) {
+		var b int32 = -1
+		var rank int32 = 2147483647
+		if at < stop {
+			rank = bucketsV[at]
+		}
+		if (i < port.CellsLen(active)) && (boxtree.BxRank(boxes, port.CellsAt(active, i)) < rank) {
+			b = port.CellsAt(active, i)
+			i += 1
+		} else {
+			b = boxtree.BxRanked(boxes, rank)
+			at += 1
+		}
+		work += 1
+		if PwLast(plan, b) >= page {
+			var start int32 = port.CellsLen(local)
+			ixV[base+b] = port.CellsLen(chosen)
+			port.CellsPush(chosen, b)
+			port.CellsAppend(local, boxes, b*boxtree.BoxStride(), boxtree.BoxStride())
+			port.CellsSet(local, start+boxtree.BfRank(), 0)
+			port.CellsSet(local, start+boxtree.BfOrder(), 0)
+		}
+	}
+	port.CellsSwap(active, chosen)
+	return work
 }

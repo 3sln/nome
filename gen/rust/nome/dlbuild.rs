@@ -26,6 +26,7 @@ use crate::nome::round::*;
 use crate::nome::shadow::*;
 use crate::nome::shadowvalue::*;
 use crate::nome::shape::*;
+use crate::nome::tableindex::*;
 use crate::nome::tagged::*;
 use crate::nome::transformpaint::*;
 use crate::nome::trig::*;
@@ -3807,6 +3808,41 @@ pub(crate) fn db_strip_axis(fmode: i32, along: i32) -> i32 {
     }
     return 1;
 }
+pub fn db_slot_marker() -> i32 {
+    return -1789001;
+}
+pub fn db_slot(ix: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // The optional final directory maps source ids to paint slots.
+    let n: i32 = crate::port::cells_len(ix);
+    if (n >= 2) && (crate::port::cells_at(ix, n - 1) == db_slot_marker()) {
+        return crate::port::cells_at(ix, crate::port::cells_at(ix, n - 2) + r#box);
+    }
+    return r#box;
+}
+pub fn db_window_padding(placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, by_page: &mut crate::port::Cells, ix: &mut crate::port::Cells, first: i32, stop: i32, mut colours: &mut crate::port::Cells) -> i32 {
+    let mut page: i32 = first;
+    while page < stop {
+        let mut at: i32 = ti_lo(by_page, page);
+        let end: i32 = ti_hi(by_page, page);
+        while at < end {
+            let p: i32 = crate::port::cells_at(by_page, at);
+            let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
+            let slot: i32 = db_slot(ix, rd_fp_at(placed, p, rd_fp_box()));
+            let mut side: i32 = 0;
+            while side < 4 {
+                let padding: i32 = fr_at(frags, f, ff_padding() + side);
+                if (padding >= 0) && (padding != bg_pad(colours, slot, side)) {
+                    crate::port::cells_push(colours, db_resolved_marker());
+                    return 1;
+                }
+                side += 1;
+            }
+            at += 1;
+        }
+        page += 1;
+    }
+    return 0;
+}
 pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, ix: &mut crate::port::Cells, resolved: i32, aw: i32, ah: i32, owners: i32) -> i32 {
     // One page's display list, in PAINT ORDER. Answers how many
     // commands it wrote.
@@ -3857,10 +3893,11 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
     }
     while si < shi {
         let i: i32 = db_ix_step(ix, si);
-        let r#box: i32 = pa_box_at(order, i);
+        let source: i32 = pa_box_at(order, i);
+        let r#box: i32 = db_slot(ix, source);
         let phase: i32 = pa_phase_at(order, i);
         if ((db_answers(phase) == 1) && ((phase != pa_outline()) || (sv_has(radii, r#box, 3) == 1))) && ((phase != pa_canvas_bg_image()) || ((aw > 0) && (bi_id(lattice, r#box) >= 0))) {
-            let target: i32 = db_target(texts, r#box, phase);
+            let target: i32 = db_target(texts, source, phase);
             let mut p: i32 = db_ix_next(ix, placed, page, target, -1);
             while p >= 0 {
                 let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
@@ -3934,14 +3971,14 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                         }
                     }
                 }
-                if (resolved == 1) && (target == r#box) {
+                if (resolved == 1) && (target == source) {
                     db_fragment_padding(frags, f, r#box, colours);
                 }
                 if tagged == 1 {
                     if rd_lw_repeated(windows, p) == 1 {
                         dl_put_owner(tape, -1);
                     } else {
-                        dl_put_owner(tape, r#box);
+                        dl_put_owner(tape, source);
                     }
                 }
                 if (phase == pa_bg_color()) && (filter_programs == 1) && (sv_has(radii, r#box, fv_backdrop_record()) == 1) {
@@ -4083,24 +4120,24 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                     let pic: i32 = db_picture(images, colours, borders, radii, r#box, x, y, w, h, path, quad, tape);
                     wrote += pic;
                     if pic == 0 {
-                        if ((shadow_start < crate::port::cells_len(radii)) && (sv_has(radii, r#box, 2) == 1)) || ((filter_programs == 1) && (tx_space(texts, r#box) == bg_none())) {
+                        if ((shadow_start < crate::port::cells_len(radii)) && (sv_has(radii, r#box, 2) == 1)) || ((filter_programs == 1) && (tx_space(texts, source) == bg_none())) {
                             if tagged == 1 {
                                 dl_put_owner(tape, -1);
                             }
-                            wrote += db_text_shadows(radii, texts, runs, windows, p, r#box, x, y, w, h, tmode, quad, tape);
+                            wrote += db_text_shadows(radii, texts, runs, windows, p, source, x, y, w, h, tmode, quad, tape);
                             if tagged == 1 {
                                 if rd_lw_repeated(windows, p) == 1 {
                                     dl_put_owner(tape, -1);
                                 } else {
-                                    dl_put_owner(tape, r#box);
+                                    dl_put_owner(tape, source);
                                 }
                             }
-                            if tx_space(texts, r#box) == bg_none() {
-                                wrote += db_transparent_foreground(texts, runs, windows, p, r#box, x, y, w, h, tmode, quad, tape);
+                            if tx_space(texts, source) == bg_none() {
+                                wrote += db_transparent_foreground(texts, runs, windows, p, source, x, y, w, h, tmode, quad, tape);
                             }
                         }
-                        let towner: i32 = db_step_owner(windows, p, r#box, tagged);
-                        let g: i32 = db_glyphs_in(texts, runs, windows, p, r#box, x, y, w, h, tmode, towner, quad, tape);
+                        let towner: i32 = db_step_owner(windows, p, source, tagged);
+                        let g: i32 = db_glyphs_in(texts, runs, windows, p, source, x, y, w, h, tmode, towner, quad, tape);
                         wrote += g;
                     }
                     if clip >= 0 {

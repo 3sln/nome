@@ -3780,6 +3780,41 @@ final class Dlbuild {
         }
         return 1;
     }
+    public static int dbSlotMarker() {
+        return -1789001;
+    }
+    public static int dbSlot(Port.Cells ix, int box) {
+        // The optional final directory maps source ids to paint slots.
+        int n = Port.cellsLen(ix);
+        if ((n >= 2) && (Port.cellsAt(ix, n - 1) == dbSlotMarker())) {
+            return Port.cellsAt(ix, Port.cellsAt(ix, n - 2) + box);
+        }
+        return box;
+    }
+    public static int dbWindowPadding(Port.Cells placed, Port.Cells frags, Port.Cells byPage, Port.Cells ix, int first, int stop, Port.Cells colours) {
+        int page = first;
+        while (page < stop) {
+            int at = Tableindex.tiLo(byPage, page);
+            int end = Tableindex.tiHi(byPage, page);
+            while (at < end) {
+                int p = Port.cellsAt(byPage, at);
+                int f = Round.rdFpAt(placed, p, Round.rdFpFrag());
+                int slot = dbSlot(ix, Round.rdFpAt(placed, p, Round.rdFpBox()));
+                int side = 0;
+                while (side < 4) {
+                    int padding = Fragment.frAt(frags, f, Fragment.ffPadding() + side);
+                    if ((padding >= 0) && (padding != bgPad(colours, slot, side))) {
+                        Port.cellsPush(colours, dbResolvedMarker());
+                        return 1;
+                    }
+                    side += 1;
+                }
+                at += 1;
+            }
+            page += 1;
+        }
+        return 0;
+    }
     public static int dbPageDraw(Port.Cells order, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells texts, Port.Cells runs, Port.Cells images, Port.Cells lattice, int page, int mode, Port.Cells path, Port.Cells quad, Port.Cells tape, Port.Cells ix, int resolved, int aw, int ah, int owners) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
@@ -3830,10 +3865,11 @@ final class Dlbuild {
         }
         while (si < shi) {
             int i = dbIxStep(ix, si);
-            int box = Paint.paBoxAt(order, i);
+            int source = Paint.paBoxAt(order, i);
+            int box = dbSlot(ix, source);
             int phase = Paint.paPhaseAt(order, i);
             if (((dbAnswers(phase) == 1) && ((phase != Paint.paOutline()) || (Shadowvalue.svHas(radii, box, 3) == 1))) && ((phase != Paint.paCanvasBgImage()) || ((aw > 0) && (biId(lattice, box) >= 0)))) {
-                int target = dbTarget(texts, box, phase);
+                int target = dbTarget(texts, source, phase);
                 int p = dbIxNext(ix, placed, page, target, -1);
                 while (p >= 0) {
                     int f = Round.rdFpAt(placed, p, Round.rdFpFrag());
@@ -3907,14 +3943,14 @@ final class Dlbuild {
                             }
                         }
                     }
-                    if ((resolved == 1) && (target == box)) {
+                    if ((resolved == 1) && (target == source)) {
                         dbFragmentPadding(frags, f, box, colours);
                     }
                     if (tagged == 1) {
                         if (Round.rdLwRepeated(windows, p) == 1) {
                             Displaylist.dlPutOwner(tape, -1);
                         } else {
-                            Displaylist.dlPutOwner(tape, box);
+                            Displaylist.dlPutOwner(tape, source);
                         }
                     }
                     if ((phase == Paint.paBgColor()) && (filterPrograms == 1) && (Shadowvalue.svHas(radii, box, Filtervalue.fvBackdropRecord()) == 1)) {
@@ -4056,24 +4092,24 @@ final class Dlbuild {
                         int pic = dbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape);
                         wrote += pic;
                         if (pic == 0) {
-                            if (((shadowStart < Port.cellsLen(radii)) && (Shadowvalue.svHas(radii, box, 2) == 1)) || ((filterPrograms == 1) && (txSpace(texts, box) == bgNone()))) {
+                            if (((shadowStart < Port.cellsLen(radii)) && (Shadowvalue.svHas(radii, box, 2) == 1)) || ((filterPrograms == 1) && (txSpace(texts, source) == bgNone()))) {
                                 if (tagged == 1) {
                                     Displaylist.dlPutOwner(tape, -1);
                                 }
-                                wrote += dbTextShadows(radii, texts, runs, windows, p, box, x, y, w, h, tmode, quad, tape);
+                                wrote += dbTextShadows(radii, texts, runs, windows, p, source, x, y, w, h, tmode, quad, tape);
                                 if (tagged == 1) {
                                     if (Round.rdLwRepeated(windows, p) == 1) {
                                         Displaylist.dlPutOwner(tape, -1);
                                     } else {
-                                        Displaylist.dlPutOwner(tape, box);
+                                        Displaylist.dlPutOwner(tape, source);
                                     }
                                 }
-                                if (txSpace(texts, box) == bgNone()) {
-                                    wrote += dbTransparentForeground(texts, runs, windows, p, box, x, y, w, h, tmode, quad, tape);
+                                if (txSpace(texts, source) == bgNone()) {
+                                    wrote += dbTransparentForeground(texts, runs, windows, p, source, x, y, w, h, tmode, quad, tape);
                                 }
                             }
-                            int towner = dbStepOwner(windows, p, box, tagged);
-                            int g = dbGlyphsIn(texts, runs, windows, p, box, x, y, w, h, tmode, towner, quad, tape);
+                            int towner = dbStepOwner(windows, p, source, tagged);
+                            int g = dbGlyphsIn(texts, runs, windows, p, source, x, y, w, h, tmode, towner, quad, tape);
                             wrote += g;
                         }
                         if (clip >= 0) {

@@ -11,6 +11,7 @@ use crate::nome::fragment::*;
 use crate::nome::geom::*;
 use crate::nome::kwtable::*;
 use crate::nome::paint::*;
+use crate::nome::paintfill::*;
 use crate::nome::round::*;
 use crate::nome::sizing::*;
 use crate::nome::tableborder::*;
@@ -200,19 +201,32 @@ pub(crate) fn tp_phys(mode: i32, i: i32, b: i32, is: i32, bs: i32, field: i32) -
     }
     return b;
 }
-pub(crate) fn tp_covers(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, donor: i32, cell: i32) -> i32 {
+pub fn tp_orig_at(model: &mut crate::port::Cells, orig: &mut crate::port::Cells, p0: i32, b: i32, f: i32) -> i32 {
+    // Field `f` of `b`'s record as the source has it: the saved cell
+    // where the table's region holds the record, else the model's.
+    let base: i32 = td_base(model, b);
+    if base < 0 {
+        return 0;
+    }
+    let at: i32 = (base + f) - p0;
+    if (at >= 0) && (at < crate::port::cells_len(orig)) {
+        return crate::port::cells_at(orig, at);
+    }
+    return crate::port::cells_at(model, base + f);
+}
+pub(crate) fn tp_covers(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, orig: &mut crate::port::Cells, p0: i32, donor: i32, cell: i32) -> i32 {
     let kind: i32 = bx_at(boxes, donor, bf_inner());
-    let row: i32 = td_at(model, cell, td_row());
-    let col: i32 = td_at(model, cell, td_col());
-    let first_row: i32 = td_at(model, donor, td_row());
-    let first_col: i32 = td_at(model, donor, td_col());
+    let row: i32 = tp_orig_at(model, orig, p0, cell, td_row());
+    let col: i32 = tp_orig_at(model, orig, p0, cell, td_col());
+    let first_row: i32 = tp_orig_at(model, orig, p0, donor, td_row());
+    let first_col: i32 = tp_orig_at(model, orig, p0, donor, td_col());
     if (kind == it_table_row()) || (tg_group(kind) == 1) {
-        if (row >= first_row) && (row < (first_row + td_at(model, donor, td_rs()))) {
+        if (row >= first_row) && (row < (first_row + tp_orig_at(model, orig, p0, donor, td_rs()))) {
             return 1;
         }
     }
     if (kind == it_table_column()) || (kind == it_table_column_group()) {
-        if (col >= first_col) && (col < (first_col + td_at(model, donor, td_cs()))) {
+        if (col >= first_col) && (col < (first_col + tp_orig_at(model, orig, p0, donor, td_cs()))) {
             return 1;
         }
     }
@@ -253,15 +267,14 @@ pub fn tp_page_index(placed: &mut crate::port::Cells, mut out: &mut crate::port:
     ti_index(pages, top, out);
     return 0;
 }
-pub(crate) fn tp_clips(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, imgs: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, model: &mut crate::port::Cells, by_box: &mut crate::port::Cells, by_page: &mut crate::port::Cells, donor: i32, mut colours: &mut crate::port::Cells) -> i32 {
+pub(crate) fn tp_clips(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, imgs: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, model: &mut crate::port::Cells, by_box: &mut crate::port::Cells, by_page: &mut crate::port::Cells, donor: i32, orig: &mut crate::port::Cells, p0: i32, slot: i32, begin: i32, stop: i32, mut colours: &mut crate::port::Cells) -> i32 {
     let r#ref: i32 = crate::port::cells_len(colours);
-    let end: i32 = ti_hi(by_box, donor);
-    let mut member: i32 = ti_lo(by_box, donor);
+    let mut member: i32 = begin;
     let mut p: i32 = 0;
     let mut count: i32 = 0;
-    let grid: i32 = td_at(model, donor, td_grid());
+    let grid: i32 = tp_orig_at(model, orig, p0, donor, td_grid());
     crate::port::cells_push(colours, 0);
-    while member < end {
+    while member < stop {
         p = crate::port::cells_at(by_box, member);
         if rd_fp_at(placed, p, rd_fp_box()) == donor {
             let page: i32 = rd_fp_at(placed, p, rd_fp_page());
@@ -278,12 +291,12 @@ pub(crate) fn tp_clips(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                 let cell: i32 = rd_fp_at(placed, q, rd_fp_box());
                 let mut take: i32 = 0;
                 if (td_base(model, cell) >= 0) && (rd_fp_at(placed, q, rd_fp_page()) == page) {
-                    if (td_at(model, cell, td_grid()) == grid) && (bx_at(boxes, cell, bf_inner()) == it_table_cell()) {
-                        take = tp_covers(boxes, model, donor, cell);
+                    if (tp_orig_at(model, orig, p0, cell, td_grid()) == grid) && (bx_at(boxes, cell, bf_inner()) == it_table_cell()) {
+                        take = tp_covers(boxes, model, orig, p0, donor, cell);
                     }
                 }
                 if take == 1 {
-                    if (td_at(model, grid, td_collapse()) == 0) && (td_at(model, cell, td_hide()) == 1) {
+                    if (tp_orig_at(model, orig, p0, grid, td_collapse()) == 0) && (tp_orig_at(model, orig, p0, cell, td_hide()) == 1) {
                         if tp_empty(boxes, kids, nodes, text, imgs, cell) == 1 {
                             take = 0;
                         }
@@ -309,7 +322,7 @@ pub(crate) fn tp_clips(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     // D1722: sealed in page order, for each page's walk.
     let seal: i32 = db_pages_seal(colours, r#ref + 1, 5, count);
     crate::port::cells_set(colours, r#ref, seal);
-    crate::port::cells_set(colours, (donor * bg_stride()) + 3, -1 - r#ref);
+    crate::port::cells_set(colours, (slot * bg_stride()) + 3, -1 - r#ref);
     return 0;
 }
 pub(crate) fn tp_x_begin(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, by_grid: &mut crate::port::Cells, grid: i32, ltr: i32, mode: i32, mut origins: &mut crate::port::Cells, mut xc: &mut crate::port::Cells) -> i32 {
@@ -320,6 +333,18 @@ pub(crate) fn tp_x_begin(boxes: &mut crate::port::Cells, model: &mut crate::port
     let mut i: i32 = 0;
     crate::port::cells_drop(origins, 0);
     crate::port::cells_drop(xc, 0);
+    // Keep only the grid's page span. Zero to the last page for
+    // every small table was quadratic on the split report.
+    let mut first: i32 = 2147483647;
+    while member < np {
+        let pg: i32 = rd_fp_at(placed, crate::port::cells_at(by_grid, member), rd_fp_page());
+        if pg < first {
+            first = pg;
+        }
+        member += 1;
+    }
+    crate::port::cells_push(origins, first);
+    member = ti_lo(by_grid, grid);
     while i <= nc {
         crate::port::cells_push(xc, 0);
         crate::port::cells_push(xc, 0);
@@ -329,7 +354,7 @@ pub(crate) fn tp_x_begin(boxes: &mut crate::port::Cells, model: &mut crate::port
     while member < np {
         p = crate::port::cells_at(by_grid, member);
         if rd_fp_at(placed, p, rd_fp_box()) == grid {
-            let pg: i32 = rd_fp_at(placed, p, rd_fp_page());
+            let pg: i32 = 1 + (rd_fp_at(placed, p, rd_fp_page()) - crate::port::cells_at(origins, 0));
             while crate::port::cells_len(origins) <= pg {
                 crate::port::cells_push(origins, -2147483647);
             }
@@ -341,7 +366,7 @@ pub(crate) fn tp_x_begin(boxes: &mut crate::port::Cells, model: &mut crate::port
     while member < np {
         p = crate::port::cells_at(by_grid, member);
         let b: i32 = rd_fp_at(placed, p, rd_fp_box());
-        let pg: i32 = rd_fp_at(placed, p, rd_fp_page());
+        let pg: i32 = 1 + (rd_fp_at(placed, p, rd_fp_page()) - crate::port::cells_at(origins, 0));
         if td_base(model, b) >= 0 {
             if (td_at(model, b, td_grid()) == grid) && (pg < crate::port::cells_len(origins)) {
                 let kind: i32 = bx_at(boxes, b, bf_inner());
@@ -373,10 +398,11 @@ pub(crate) fn tp_x_begin(boxes: &mut crate::port::Cells, model: &mut crate::port
 }
 pub(crate) fn tp_x_lines(model: &mut crate::port::Cells, origins: &mut crate::port::Cells, xc: &mut crate::port::Cells, grid: i32, page: i32, mut xs: &mut crate::port::Cells) -> i32 {
     let nc: i32 = td_at(model, grid, td_ncols());
-    if page >= crate::port::cells_len(origins) {
+    let at: i32 = 1 + (page - crate::port::cells_at(origins, 0));
+    if (at < 1) || (at >= crate::port::cells_len(origins)) {
         return 0;
     }
-    let origin: i32 = crate::port::cells_at(origins, page);
+    let origin: i32 = crate::port::cells_at(origins, at);
     let mut line: i32 = 0;
     while line <= nc {
         let l3: i32 = line * 3;
@@ -470,19 +496,6 @@ pub(crate) fn tp_lines(boxes: &mut crate::port::Cells, model: &mut crate::port::
     // D1716: the page model is the model, the columns its own.
     tp_x_lines(model, origins, xc, grid, page, xs);
     return 0;
-}
-pub fn tp_orig_at(model: &mut crate::port::Cells, orig: &mut crate::port::Cells, p0: i32, b: i32, f: i32) -> i32 {
-    // Field `f` of `b`'s record as the source has it: the saved cell
-    // where the table's region holds the record, else the model's.
-    let base: i32 = td_base(model, b);
-    if base < 0 {
-        return 0;
-    }
-    let at: i32 = (base + f) - p0;
-    if (at >= 0) && (at < crate::port::cells_len(orig)) {
-        return crate::port::cells_at(orig, at);
-    }
-    return crate::port::cells_at(model, base + f);
 }
 pub fn tp_save_region(model: &mut crate::port::Cells, objects: &mut crate::port::Cells, grid: i32, mut orig: &mut crate::port::Cells) -> i32 {
     // The cells from the first record of `grid` and `objects` to past
@@ -890,7 +903,7 @@ pub(crate) fn tp_orig_side(borders: &mut crate::port::Cells, olen: i32, r#box: i
     }
     return crate::port::cells_at(borders, at);
 }
-pub(crate) fn tp_page_edges(model: &mut crate::port::Cells, xs: &mut crate::port::Cells, ys: &mut crate::port::Cells, grid: i32, page: i32, mode: i32, original: &mut crate::port::Cells, olen: i32, mut out: &mut crate::port::Cells, topcut: i32, botcut: i32, wnc: i32, wnr: i32, whole: &mut crate::port::Cells, toprow: i32, botrow: i32) -> i32 {
+pub(crate) fn tp_page_edges(model: &mut crate::port::Cells, xs: &mut crate::port::Cells, ys: &mut crate::port::Cells, grid: i32, page: i32, mode: i32, original: &mut crate::port::Cells, olen: i32, ix: &mut crate::port::Cells, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, mut out: &mut crate::port::Cells, topcut: i32, botcut: i32, wnc: i32, wnr: i32, whole: &mut crate::port::Cells, toprow: i32, botrow: i32) -> i32 {
     let start: i32 = td_at(model, grid, td_edges());
     let end: i32 = start + td_at(model, grid, td_nedges());
     let pnr: i32 = td_at(model, grid, td_nrows());
@@ -996,8 +1009,22 @@ pub(crate) fn tp_page_edges(model: &mut crate::port::Cells, xs: &mut crate::port
             crate::port::cells_push(out, tp_phys(mode, x, y, xend - x, yend - y, 3));
             crate::port::cells_push(out, paintside);
             crate::port::cells_push(out, style);
-            crate::port::cells_push(out, tp_orig_side(original, olen, winner, side, 2, bg_none()));
-            crate::port::cells_push(out, tp_orig_side(original, olen, winner, side, 3, 0));
+            // A whole-grid winner on the other side of a cut need
+            // not have a fragment here. Resolve just that source side
+            // from style, never a previous window's row.
+            let mut slot: i32 = -1;
+            if winner >= 0 {
+                slot = db_slot(ix, winner);
+            }
+            if (winner >= 0) && (slot < 0) {
+                let edge: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                pf_borders_range(boxes, nodes, t, rows, lens, winner, winner + 1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), edge);
+                crate::port::cells_push(out, tp_orig_side(edge, bs_stride(), 0, side, 2, bg_none()));
+                crate::port::cells_push(out, tp_orig_side(edge, bs_stride(), 0, side, 3, 0));
+            } else {
+                crate::port::cells_push(out, tp_orig_side(original, olen, slot, side, 2, bg_none()));
+                crate::port::cells_push(out, tp_orig_side(original, olen, slot, side, 3, 0));
+            }
             count += 1;
         }
         at += 7;
@@ -1039,6 +1066,119 @@ pub(crate) fn tp_row_clip(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut c
     }
     return 0;
 }
+pub(crate) fn tp_grid_range(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, members: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, by_box: &mut crate::port::Cells, by_grid: &mut crate::port::Cells, by_page: &mut crate::port::Cells, b: i32, begin: i32, stop: i32, ix: &mut crate::port::Cells, slot: i32, olen: i32, mut model: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut objects: &mut crate::port::Cells, mut rbx: &mut crate::port::Cells, mut statics: &mut crate::port::Cells, mut groups: &mut crate::port::Cells, mut gcount: &mut crate::port::Cells, mut rowmap: &mut crate::port::Cells, mut dirty: &mut crate::port::Cells, mut prev: &mut crate::port::Cells, mut pb: &mut crate::port::Cells, mut origins: &mut crate::port::Cells, mut xc: &mut crate::port::Cells, mut whole: &mut crate::port::Cells, mut orig: &mut crate::port::Cells, mut resume: &mut crate::port::Cells) -> i32 {
+    let el: i32 = bx_at(boxes, b, bf_el());
+    let mut ltr: i32 = 1;
+    let mut mode: i32 = -1;
+    let segments: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pobjs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut placement: i32 = begin;
+    let pn: i32 = ti_hi(by_box, b);
+    let mut mlen: i32 = 0;
+    let mut p0: i32 = 0;
+    let mut count: i32 = 0;
+    let mut p: i32 = 0;
+    if crate::port::cells_len(resume) == 0 {
+        crate::port::cells_drop(whole, 0);
+        if ut_word(t, rows, el, us_direction(), kwt_direction()) == 1 {
+            ltr = 0;
+        }
+        // D1434: the USED direction, `ltr` under vertical `upright`.
+        if el >= 0 {
+            if (wm_vertical(ut_writing_mode(t, rows, el)) == 1) && (ut_text_orientation(t, rows, el) == wm_upright()) {
+                ltr = 1;
+            }
+        }
+        te_object_list(members, b, objects);
+        // The table's mode is the one its grid was laid out in, read
+        // off its first placement, and its column lines from the
+        // source records before any page changes them (D1716).
+        let mut first: i32 = placement;
+        while (first < pn) && (mode < 0) {
+            let fp: i32 = crate::port::cells_at(by_box, first);
+            if rd_fp_at(placed, fp, rd_fp_box()) == b {
+                mode = fr_at(frags, rd_fp_at(placed, fp, rd_fp_frag()), ff_flow());
+            }
+            first += 1;
+        }
+        if mode >= 0 {
+            tp_x_begin(boxes, model, placed, frags, by_grid, b, ltr, mode, origins, xc);
+        }
+        mlen = crate::port::cells_len(model);
+        p0 = tp_save_region(model, objects, b, orig);
+        tp_page_begin(boxes, model, orig, p0, mlen, objects, b, rbx, statics, groups, gcount, rowmap, dirty, prev);
+        tp_prev_begin(placed, frags, by_box, b, pb);
+        crate::port::cells_push(resume, p0);
+        crate::port::cells_push(resume, mlen);
+        crate::port::cells_push(resume, ltr);
+        crate::port::cells_push(resume, mode);
+    } else {
+        p0 = crate::port::cells_at(resume, 0);
+        mlen = crate::port::cells_at(resume, 1);
+        ltr = crate::port::cells_at(resume, 2);
+        mode = crate::port::cells_at(resume, 3);
+    }
+    let wnc: i32 = tp_orig_at(model, orig, p0, b, td_ncols());
+    let wnr: i32 = tp_orig_at(model, orig, p0, b, td_nrows());
+    while placement < stop {
+        p = crate::port::cells_at(by_box, placement);
+        if rd_fp_at(placed, p, rd_fp_box()) == b {
+            let page: i32 = rd_fp_at(placed, p, rd_fp_page());
+            let xs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let ys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            tp_page_model(boxes, model, orig, p0, mlen, objects, placed, by_page, b, page, rbx, statics, groups, gcount, rowmap, dirty, prev, pobjs);
+            te_build_objects(boxes, pobjs, t, rows, lens, b, ltr, mode, model);
+            tp_lines(boxes, model, placed, frags, by_page, origins, xc, b, page, ltr, mode, xs, ys);
+            let tbrk: i32 = fr_at(frags, rd_fp_at(placed, p, rd_fp_frag()), ff_break());
+            let pbrk: i32 = tp_prev_break(pb, page);
+            let topcut: i32 = tp_cut_kind(boxes, model, b, pbrk, 0);
+            let botcut: i32 = tp_cut_kind(boxes, model, b, tbrk, 1);
+            let pnr: i32 = td_at(model, b, td_nrows());
+            let prows: i32 = td_at(model, b, td_rows());
+            let mut toprow: i32 = -1;
+            let mut botrow: i32 = -1;
+            // D1591: a cut between rows is drawn from the whole
+            // grid's edge there (built once, on the first cut).
+            // D1716: `whole` is the grid's edge records alone, made
+            // from `model` (which `te-edge-records` only reads) once a
+            // table; it was a copy of `model` with them appended.
+            // D1657: `whole` is `model` copied once a document,
+            // then the previous table's edges dropped and its
+            // grid row restored -- the only cells
+            // `te-build-objects` writes -- so it is `model` again
+            // and this table's edges go on it: a copy a table
+            // was tables x boxes (3,200 tables, 92x a table).
+            if (pnr > 0) && ((topcut == 1) || (botcut == 1)) {
+                if crate::port::cells_len(whole) == 0 {
+                    // From the source records: swapped in for the
+                    // read, the page's back after it.
+                    crate::port::cells_drop(whole, 0);
+                    tp_swap_region(model, orig, p0);
+                    te_edge_records(boxes, objects, t, rows, lens, b, ltr, mode, model, whole);
+                    tp_swap_region(model, orig, p0);
+                }
+                let toprb: i32 = crate::port::cells_at(model, prows);
+                let botrb: i32 = crate::port::cells_at(model, prows + (pnr - 1));
+                toprow = tp_orig_at(model, orig, p0, toprb, td_row());
+                botrow = tp_orig_at(model, orig, p0, botrb, td_row()) + 1;
+            }
+            count += tp_page_edges(model, xs, ys, b, page, mode, borders, olen, ix, boxes, nodes, t, rows, lens, segments, topcut, botcut, wnc, wnr, whole, toprow, botrow);
+        }
+        placement += 1;
+    }
+    if stop == pn {
+        tp_page_end(model, orig, p0, mlen);
+        crate::port::cells_drop(resume, 0);
+        crate::port::cells_drop(orig, 0);
+    }
+    let r#ref: i32 = crate::port::cells_len(borders);
+    crate::port::cells_push(borders, count);
+    crate::port::cells_append(borders, segments, 0, crate::port::cells_len(segments));
+    let seal: i32 = db_pages_seal(borders, r#ref + 1, 9, count);
+    crate::port::cells_set(borders, r#ref, seal);
+    crate::port::cells_set(borders, (slot * bs_stride()) + (bs_rule() * bs_side_stride()), -1 - r#ref);
+    return 0;
+}
 pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, imgs: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut steps: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut lattice: &mut crate::port::Cells, mut clipped: &mut crate::port::Cells) -> i32 {
     // D1438: `clipped` gets each cell that spans a collapsed column and
     // a visible one (css-tables-3 5.4.1), whose content `ov-build` clips;
@@ -1064,7 +1204,6 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     let by_page: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let olen: i32 = crate::port::cells_len(borders);
     let whole: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut wfor: i32 = -1;
     // D1724: a cell a box, not a zero row a box (`td-new-slotted`);
     // `zero` is the row every box had, which `tg-object` reads.
     let zero: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1083,6 +1222,8 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
             let grid: i32 = td_at(model, b, td_grid());
             let kind: i32 = bx_at(boxes, b, bf_inner());
             let collapse: i32 = td_at(model, grid, td_collapse());
+            let lo: i32 = ti_lo(by_box, b);
+            let hi: i32 = ti_hi(by_box, b);
             let image: i32 = be_find(lattice, b);
             if image >= 0 {
                 if (collapse == 1) || ((kind == it_table_cell()) && ((td_at(model, b, td_hide()) == 1) && (tp_empty(boxes, kids, nodes, text, imgs, b) == 1))) {
@@ -1115,123 +1256,10 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                 st_table_span(tags, cel, td_at(model, b, td_rs()), td_at(model, b, td_cs()), scope);
             }
             if (kind == it_table()) && (collapse == 1) {
-                let el: i32 = bx_at(boxes, b, bf_el());
-                let mut ltr: i32 = 1;
-                let mut mode: i32 = -1;
-                let segments: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                let objects: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                let pn: i32 = ti_hi(by_box, b);
-                let mut placement: i32 = ti_lo(by_box, b);
-                let rbx: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                let statics: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                let groups: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                let gcount: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                let rowmap: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                let dirty: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                let prev: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                let pobjs: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                let pb: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                let origins: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                let xc: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                let mut wnc: i32 = 0;
-                let mut wnr: i32 = 0;
-                let mut mlen: i32 = 0;
-                let mut p0: i32 = 0;
-                let mut p: i32 = 0;
-                let mut count: i32 = 0;
-                if ut_word(t, rows, el, us_direction(), kwt_direction()) == 1 {
-                    ltr = 0;
-                }
-                // D1434: the USED direction, `ltr` under vertical `upright`.
-                if el >= 0 {
-                    if (wm_vertical(ut_writing_mode(t, rows, el)) == 1) && (ut_text_orientation(t, rows, el) == wm_upright()) {
-                        ltr = 1;
-                    }
-                }
-                te_object_list(members, b, objects);
-                // The table's mode is the one its grid was laid out in, read
-                // off its first placement, and its column lines from the
-                // source records before any page changes them (D1716).
-                let mut first: i32 = placement;
-                while (first < pn) && (mode < 0) {
-                    let fp: i32 = crate::port::cells_at(by_box, first);
-                    if rd_fp_at(placed, fp, rd_fp_box()) == b {
-                        mode = fr_at(frags, rd_fp_at(placed, fp, rd_fp_frag()), ff_flow());
-                    }
-                    first += 1;
-                }
-                if mode >= 0 {
-                    tp_x_begin(boxes, model, placed, frags, by_grid, b, ltr, mode, origins, xc);
-                }
-                wnc = td_at(model, b, td_ncols());
-                wnr = td_at(model, b, td_nrows());
-                mlen = crate::port::cells_len(model);
-                p0 = tp_save_region(model, objects, b, orig);
-                tp_page_begin(boxes, model, orig, p0, mlen, objects, b, rbx, statics, groups, gcount, rowmap, dirty, prev);
-                tp_prev_begin(placed, frags, by_box, b, pb);
-                while placement < pn {
-                    p = crate::port::cells_at(by_box, placement);
-                    if rd_fp_at(placed, p, rd_fp_box()) == b {
-                        let page: i32 = rd_fp_at(placed, p, rd_fp_page());
-                        let xs: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                        let ys: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                        tp_page_model(boxes, model, orig, p0, mlen, objects, placed, by_page, b, page, rbx, statics, groups, gcount, rowmap, dirty, prev, pobjs);
-                        te_build_objects(boxes, pobjs, t, rows, lens, b, ltr, mode, model);
-                        tp_lines(boxes, model, placed, frags, by_page, origins, xc, b, page, ltr, mode, xs, ys);
-                        let tbrk: i32 = fr_at(frags, rd_fp_at(placed, p, rd_fp_frag()), ff_break());
-                        let pbrk: i32 = tp_prev_break(pb, page);
-                        let topcut: i32 = tp_cut_kind(boxes, model, b, pbrk, 0);
-                        let botcut: i32 = tp_cut_kind(boxes, model, b, tbrk, 1);
-                        let pnr: i32 = td_at(model, b, td_nrows());
-                        let prows: i32 = td_at(model, b, td_rows());
-                        let mut toprow: i32 = -1;
-                        let mut botrow: i32 = -1;
-                        // D1591: a cut between rows is drawn from the whole
-                        // grid's edge there (built once, on the first cut).
-                        // D1716: `whole` is the grid's edge records alone, made
-                        // from `model` (which `te-edge-records` only reads) once a
-                        // table; it was a copy of `model` with them appended.
-                        // D1657: `whole` is `model` copied once a document,
-                        // then the previous table's edges dropped and its
-                        // grid row restored -- the only cells
-                        // `te-build-objects` writes -- so it is `model` again
-                        // and this table's edges go on it: a copy a table
-                        // was tables x boxes (3,200 tables, 92x a table).
-                        if (pnr > 0) && ((topcut == 1) || (botcut == 1)) {
-                            if wfor != b {
-                                // From the source records: swapped in for the
-                                // read, the page's back after it.
-                                crate::port::cells_drop(whole, 0);
-                                tp_swap_region(model, orig, p0);
-                                te_edge_records(boxes, objects, t, rows, lens, b, ltr, mode, model, whole);
-                                tp_swap_region(model, orig, p0);
-                                wfor = b;
-                            }
-                            let toprb: i32 = crate::port::cells_at(model, prows);
-                            let botrb: i32 = crate::port::cells_at(model, prows + (pnr - 1));
-                            toprow = tp_orig_at(model, orig, p0, toprb, td_row());
-                            botrow = tp_orig_at(model, orig, p0, botrb, td_row()) + 1;
-                        }
-                        count += tp_page_edges(model, xs, ys, b, page, mode, borders, olen, segments, topcut, botcut, wnc, wnr, whole, toprow, botrow);
-                    }
-                    placement += 1;
-                }
-                tp_page_end(model, orig, p0, mlen);
-                let r#ref: i32 = crate::port::cells_len(borders);
-                let mut j: i32 = 0;
-                crate::port::cells_push(borders, count);
-                while j < crate::port::cells_len(segments) {
-                    crate::port::cells_push(borders, crate::port::cells_at(segments, j));
-                    j += 1;
-                }
-                // D1722: sealed in page order, for each page's walk.
-                // Rust E0499: the seal read before the write.
-                let seal: i32 = db_pages_seal(borders, r#ref + 1, 9, count);
-                crate::port::cells_set(borders, r#ref, seal);
-                crate::port::cells_set(borders, (b * bs_stride()) + (bs_rule() * bs_side_stride()), -1 - r#ref);
+                tp_grid_range(boxes, nodes, t, rows, lens, members, placed, frags, by_box, by_grid, by_page, b, lo, hi, &mut crate::port::Cells::new(), b, olen, model, borders, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), whole, orig, &mut crate::port::Cells::new());
             }
             if (kind != it_table()) && (kind != it_table_cell()) {
-                tp_clips(boxes, kids, nodes, text, imgs, placed, frags, model, by_box, by_page, b, colours);
+                tp_clips(boxes, kids, nodes, text, imgs, placed, frags, model, by_box, by_page, b, &mut crate::port::Cells::new(), 0, b, lo, hi, colours);
             }
             let mut silence: i32 = collapse;
             if (kind != it_table()) && (kind != it_table_cell()) {
@@ -1256,4 +1284,90 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
         b += 1;
     }
     return 1;
+}
+pub fn tp_window_begin(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, placed: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut steps: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut members: &mut crate::port::Cells, mut by_box: &mut crate::port::Cells, mut by_grid: &mut crate::port::Cells, mut by_page: &mut crate::port::Cells, mut cursor: &mut crate::port::Cells) -> i32 {
+    let n: i32 = bx_count(boxes);
+    let zero: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let grids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut p: i32 = 0;
+    let mut b: i32 = 0;
+    bm_push(zero, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
+    td_new_slotted(model, n, zero);
+    tg_build(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model);
+    te_grid_index(boxes, model, members);
+    tp_order(boxes, model, members, steps);
+    tp_page_index(placed, by_page);
+    let first: i32 = 2 + crate::port::cells_at(by_page, 0);
+    while p < rd_fp_count(placed) {
+        let r#box: i32 = rd_fp_at(placed, p, rd_fp_box());
+        if td_base(model, r#box) >= 0 {
+            crate::port::cells_push(grids, td_at(model, r#box, td_grid()));
+        } else {
+            crate::port::cells_push(grids, -1);
+        }
+        crate::port::cells_push(keys, rd_fp_at(placed, crate::port::cells_at(by_page, first + p), rd_fp_box()));
+        p += 1;
+    }
+    ti_index(grids, n, by_grid);
+    ti_index(keys, n, by_box);
+    p = n + 2;
+    while p < crate::port::cells_len(by_box) {
+        crate::port::cells_set(by_box, p, crate::port::cells_at(by_page, first + crate::port::cells_at(by_box, p)));
+        p += 1;
+    }
+    while b < n {
+        crate::port::cells_push(cursor, ti_lo(by_box, b));
+        b += 1;
+    }
+    return 0;
+}
+pub fn tp_window(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, active: &mut crate::port::Cells, ix: &mut crate::port::Cells, end: i32, members: &mut crate::port::Cells, by_box: &mut crate::port::Cells, by_grid: &mut crate::port::Cells, by_page: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut cursor: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut objects: &mut crate::port::Cells, mut rbx: &mut crate::port::Cells, mut statics: &mut crate::port::Cells, mut groups: &mut crate::port::Cells, mut gcount: &mut crate::port::Cells, mut rowmap: &mut crate::port::Cells, mut dirty: &mut crate::port::Cells, mut prev: &mut crate::port::Cells, mut pb: &mut crate::port::Cells, mut origins: &mut crate::port::Cells, mut xc: &mut crate::port::Cells, mut whole: &mut crate::port::Cells, mut orig: &mut crate::port::Cells, mut resume: &mut crate::port::Cells) -> i32 {
+    let olen: i32 = crate::port::cells_len(borders);
+    let mut s: i32 = 0;
+    let empty: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    while s < crate::port::cells_len(active) {
+        let b: i32 = crate::port::cells_at(active, s);
+        if td_base(model, b) >= 0 {
+            let mut p0: i32 = 0;
+            let kind: i32 = bx_at(boxes, b, bf_inner());
+            let begin: i32 = crate::port::cells_at(cursor, b);
+            let mut stop: i32 = begin;
+            let limit: i32 = ti_hi(by_box, b);
+            if crate::port::cells_len(resume) > 0 {
+                p0 = crate::port::cells_at(resume, 0);
+            }
+            while (stop < limit) && (rd_fp_at(placed, crate::port::cells_at(by_box, stop), rd_fp_page()) < end) {
+                stop += 1;
+            }
+            crate::port::cells_set(cursor, b, stop);
+            let grid: i32 = tp_orig_at(model, orig, p0, b, td_grid());
+            let collapse: i32 = td_at(model, grid, td_collapse());
+            let mut silent: i32 = collapse;
+            if (kind != it_table()) && (kind != it_table_cell()) {
+                silent = 1;
+                tp_clips(boxes, kids, nodes, text, empty, placed, frags, model, by_box, by_page, b, orig, p0, s, begin, stop, colours);
+            }
+            if (kind == it_table_cell()) && ((collapse == 0) && (td_at(model, b, td_hide()) == 1)) {
+                if tp_empty(boxes, kids, nodes, text, empty, b) == 1 {
+                    let r#ref: i32 = crate::port::cells_len(colours);
+                    silent = 1;
+                    crate::port::cells_push(colours, 0);
+                    crate::port::cells_set(colours, (s * bg_stride()) + 3, -1 - r#ref);
+                }
+            }
+            if silent == 1 {
+                let mut side: i32 = 0;
+                while side < 4 {
+                    crate::port::cells_set(borders, (s * bs_stride()) + (side * bs_side_stride()), 0);
+                    side += 1;
+                }
+            }
+            if (kind == it_table()) && ((collapse == 1) && (stop > begin)) {
+                tp_grid_range(boxes, nodes, t, rows, lens, members, placed, frags, by_box, by_grid, by_page, b, begin, stop, ix, s, olen, model, borders, objects, rbx, statics, groups, gcount, rowmap, dirty, prev, pb, origins, xc, whole, orig, resume);
+            }
+        }
+        s += 1;
+    }
+    return 0;
 }
