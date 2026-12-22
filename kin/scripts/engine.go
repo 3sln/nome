@@ -1667,6 +1667,17 @@ func main() {
 			notes, 1000, 8, pageMedium, 1, 15.4)
 	}
 
+	// D1792. Two sections from bg-stream's measure-flexgrid. The heading
+	// after the full-width grid must clear all its fragments in the fit.
+	// Reading just the first placement also took three rounds, with a pin.
+	if filter == "" || strings.Contains("D1792 post-order float rounds", filter) {
+		src := mustNome(os.ReadFile(filepath.Join(os.Args[1], "../../docs/research/data/d1752/secmin.html")))
+		e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+		d := mustNome(e.Expand(string(src)))
+		mustNome(d.Resolve(e))
+		pr := mustNome(e.Project(d, nomeapi.Medium{Inline: 420 * 64, FirstRoom: 560 * 64, NextRoom: 560 * 64}))
+		check("D1792 post-order float rounds", fmt.Sprint(pr.Settled(), pr.Rounds() <= 3, pr.BandPins()), "true true 0")
+	}
 	// D1676 (B21 ST37; SPEC 2.2.1): A FLOAT DOCUMENT'S BAND ROUNDS DO NOT GROW
 	// WITH IT, AND THE CYCLE-BREAKER PINS ALMOST NOTHING. The page-local fit
 	// refitted every changed paragraph of a page at once, each against rows the
@@ -5099,6 +5110,18 @@ func main() {
         // the next page, its overflow going on to the third: a block's.
         tall78:=func(open,close,item string) string {return shots("",`<div style="height:70px"></div>`+open+`<div class=b style="height:200px;`+item+`"><div class=r style="height:400px;width:100px"></div></div>`+close)}
         check("D1778 a column item whose box crosses the room carries it, as a block's",tall78(`<div style="display:flex;flex-direction:column">`,`</div>`,`flex:none;width:200px`),tall78("","",`width:200px`))
+        // D1791 (css-break-3 2.1). The item has 70px left on page two,
+        // the child 270px. Its last 70px needs a third page, as in block flow.
+        for _, layout := range []string{"flex","grid;grid-template-columns:200px"} {
+            check("D1791 resumed overflow in "+layout,tall78(`<div style="display:`+layout+`">`,`</div>`,`width:200px`),tall78("","",`width:200px`))
+        }
+        // Each spent fragment has no content height but retains both cloned
+        // edges (css-break-3 5.4). Test the border box through its background.
+        for _, layout := range []string{"block","flow-root","flex;flex-direction:column"} {
+            child:=`<div style="height:350px;width:200px"></div>`
+            if strings.HasPrefix(layout,"flex"){child=`<div style="height:50px;flex:none">`+child+`</div>`}
+            check("D1791 spent clone in "+layout,shots("",`<div class=b style="display:`+layout+`;height:100px;border:5px solid black;box-decoration-break:clone">`+child+`</div>`),"2 p0 [B0,0,25600,7040] p1 [B0,0,25600,640]")
+        }
         // D1532 (B25 leftovers (3)): A FLEX OR GRID ITEM PAINTS AS AN INLINE-BLOCK
         // (css-flexbox-1 5.4, css-grid-2 9.5; CSS 2.1 Appendix E step 7), after
         // every in-flow block's background: the red paragraph after a cut grid
@@ -7276,9 +7299,26 @@ func main() {
         check("D1753 a float a fresh page holds breaks: (control) break-inside: avoid moves it whole",orth(sp52+`<div style="float:left;width:10px;height:80px;background:blue;break-inside:avoid"></div>`),"p0 [] p1 [0,0,640,5120]")
         check("D1753 a float a fresh page holds breaks: (control) orphans move it whole",orth(sp52+`<div style="float:left;width:40px;line-height:40px;background:blue">X<br>X</div>`),"p0 [] p1 [0,0,2560,5120]")
         check("D1753 a float a fresh page holds breaks: (control) a clipping one moves whole",orth(sp52+`<div style="float:left;width:10px;height:80px;background:blue;overflow:hidden"></div>`),"p0 [] p1 [0,0,640,5120]")
-        // And a flex float (not a block container), whole as at main: B25
-        // leftovers (83) (e).
-        check("D1753 a float a fresh page holds breaks: (control) a flex one moves whole",orth(sp52+`<div style="float:left;display:flex;width:10px;height:80px;background:blue"></div>`),"p0 [] p1 [0,0,640,5120]")
+        // D1792. Same remaining room and wrapping as the block float
+        // above. The fourth line must see the float's last 20px on page two.
+        for _, layout := range []string{"flex","grid","table"} {
+            fl:=`<div style="float:left;width:100px;background:blue;display:`+layout+`"><div style="height:80px;width:100px"></div></div>`
+            if layout=="table" {fl=`<table style="float:left;width:100px;border-spacing:0"><tr><td style="padding:0;height:80px;background:blue"></td></tr></table>`}
+            check("D1792 whole "+layout+" float",orth(fl),"p0 [0,0,6400,5120]")
+            check("D1792 breaks inside a "+layout+" float",orth(sp52+fl),"p0 [0,21760,6400,3840] p1 [0,0,6400,1280]")
+            wrap:=`<div style="orphans:1;widows:1">`+strings.Repeat(ln52,5)+`</div>`
+            check("D1792 lines beside a "+layout+" float",orth(sp52+strings.Replace(fl,"background:blue","",1)+wrap),orth(sp52+`<div style="float:left;width:100px;height:80px"></div>`+wrap))
+        }
+        // A definite float can break in its own slack, even with no
+        // item. The 80px item also has a legal cut in its own slack.
+        for _,layout:= range []string{"flex","grid","flex;flex-direction:column"} {
+            for _,height:=range []int{0,20,80} {
+                child:=""
+                if height>0 {child=fmt.Sprintf(`<div style="flex:none;height:%dpx"></div>`,height)}
+                check(fmt.Sprint("D1792 definite ",layout," float, item ",height),orth(sp52+`<div style="float:left;width:100px;height:80px;background:blue;display:`+layout+`">`+child+`</div>`),"p0 [0,21760,6400,3840] p1 [0,0,6400,1280]")
+            }
+        }
+        check("D1792 flex float with avoid moves whole",orth(sp52+`<div style="float:left;display:flex;width:10px;height:80px;background:blue;break-inside:avoid"></div>`),"p0 [] p1 [0,0,640,5120]")
         // D1764 (B25 leftovers (83) (c), css-break-3 4.4): A PARAGRAPH WHOSE
         // WIDOWS NO CONSISTENT BREAK MEETS DROPS RULE 3, where it was pinned
         // to a union of rows. Seventeen 20px words (40px with the space)

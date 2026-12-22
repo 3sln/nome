@@ -260,6 +260,14 @@ final class Tablelayout {
                     Adjoin.afSet(facts, b, Adjoin.afBfc(), 1);
                 }
                 tlPartWs(model, edges, boxes, b, ws);
+                // D1792: tl-part moves float to the wrapper (CSS 2.1
+                // 17.4). Move the flow flags with it or the wrapper
+                // stays in flow and its grid disappears from layout.
+                int wrap = Port.cellsAt(ws, 1);
+                if ((wrap >= 0) && (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) != 0)) {
+                    Adjoin.afSet(facts, wrap, Adjoin.afFlow(), 0);
+                    Adjoin.afSet(facts, b, Adjoin.afFlow(), 1);
+                }
                 tlPartFrom(model, b, ws);
                 if (Port.cellsLen(raw) > 0) {
                     tlPartFrom(raw, b, ws);

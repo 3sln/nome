@@ -195,6 +195,24 @@
    "reason": "a monolithic or fixed-size box taller than the column or anonymous box holding it, overflowing it (css-break-3 4.4, CSS 2.1 11.1)."
   }
  },
+ "test/wpt/css/css-writing-modes/table-progression-002-ref.html": {
+  "outside-parent": {
+   "count": 5,
+   "reason": "D1792. Each of the five tables floats its wrapper (CSS 2.2 §17.4). The body ends at the in-flow paragraph because its auto height excludes floats (CSS 2.2 §10.6.3). All five wrappers lie below it and inside the page."
+  }
+ },
+ "test/wpt/css/css-writing-modes/table-progression-vlr-002.html": {
+  "outside-parent": {
+   "count": 5,
+   "reason": "D1792. Each of the five tables floats its wrapper (CSS 2.2 §17.4). The body ends at the in-flow paragraph because its auto height excludes floats (CSS 2.2 §10.6.3). All five wrappers lie below it and inside the page."
+  }
+ },
+ "test/wpt/css/css-writing-modes/table-progression-vrl-002.html": {
+  "outside-parent": {
+   "count": 5,
+   "reason": "D1792. Each of the five tables floats its wrapper (CSS 2.2 §17.4). The body ends at the in-flow paragraph because its auto height excludes floats (CSS 2.2 §10.6.3). All five wrappers lie below it and inside the page."
+  }
+ },
  "test/wspace/css-text-3.html": {
   "outside-parent": {
    "count": 4,

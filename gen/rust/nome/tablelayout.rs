@@ -271,6 +271,14 @@ pub fn tl_prepare(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
                 af_set(facts, b, af_bfc(), 1);
             }
             tl_part_ws(model, edges, boxes, b, ws);
+            // D1792: tl-part moves float to the wrapper (CSS 2.1
+            // 17.4). Move the flow flags with it or the wrapper
+            // stays in flow and its grid disappears from layout.
+            let wrap: i32 = crate::port::cells_at(ws, 1);
+            if (wrap >= 0) && (bm_at(model, b, bm_float()) != 0) {
+                af_set(facts, wrap, af_flow(), 0);
+                af_set(facts, b, af_flow(), 1);
+            }
             tl_part_from(model, b, ws);
             if crate::port::cells_len(raw) > 0 {
                 tl_part_from(raw, b, ws);

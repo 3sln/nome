@@ -1635,6 +1635,14 @@ func blFloatCarries(boxes *port.Cells, facts *port.Cells, model *port.Cells, box
 	if boxtree.BxAt(boxes, box, boxtree.BfEl()) < 0 {
 		return 0
 	}
+	// D1792: a flex or grid float also carries its size. With
+	// no items the block walk breaks the empty space directly.
+	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlex() {
+		return 1
+	}
+	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItGrid() {
+		return 1
+	}
 	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlow() {
 		return 1
 	}
@@ -1654,6 +1662,9 @@ func blFlexFlows(boxes *port.Cells, facts *port.Cells, model *port.Cells, box in
 	if BmAt(model, box, BmFlexWrap()) != 0 {
 		return 0
 	}
+	if blFloatCarries(boxes, facts, model, box) == 1 {
+		return 1
+	}
 	return BlFlowsCtx(boxes, facts, model, box)
 }
 
@@ -1671,6 +1682,9 @@ func blGridFlows(boxes *port.Cells, facts *port.Cells, model *port.Cells, box in
 	// a grid item's contents are a parallel flow) -- `bl-grid-run`.
 	if boxtree.BxAt(boxes, box, boxtree.BfInner()) != display.ItGrid() {
 		return 0
+	}
+	if blFloatCarries(boxes, facts, model, box) == 1 {
+		return 1
 	}
 	return BlFlowsCtx(boxes, facts, model, box)
 }
@@ -4996,11 +5010,18 @@ func blMinPendConsumed(facts *port.Cells, model *port.Cells, brk *port.Cells, bo
 	return carried + took
 }
 
+func blSpentEdges(model *port.Cells, brk *port.Cells, box int32) int32 {
+	// D1791 (css-break-3 5.4): a spent continuation wraps zero
+	// content in both cloned edges. A slice spent both earlier.
+	var start int32 = BlEdgeStart(model, brk, box, 1)
+	return start + BlEdgeEnd(model, brk, box, 0)
+}
+
 func blOverflowSize(model *port.Cells, brk *port.Cells, box int32, spent int32, ends int32, bsize int32, top int32, carried int32) int32 {
-	// A spent box's fragment is nought; one that ends here is what
-	// was left of its size with its whole end edge.
+	// A spent box keeps only cloned edges. One that ends here
+	// keeps what was left of its size and its whole end edge.
 	if spent == 1 {
-		return 0
+		return blSpentEdges(model, brk, box)
 	}
 	if ends == 0 {
 		return bsize
@@ -5236,7 +5257,7 @@ func blFloatAt(frags *port.Cells, kidbuf *port.Cells, facts *port.Cells, model *
 	return f
 }
 
-func blFloatSplits(flts *port.Cells, tokens *port.Cells, brk *port.Cells, boxes *port.Cells, box int32, kid int32, side int32, w int32, h int32, at int32, avail int32, split int32, pageroom int32, kind int32) int32 {
+func blFloatSplits(flts *port.Cells, tokens *port.Cells, brk *port.Cells, box int32, kid int32, side int32, w int32, h int32, at int32, avail int32, split int32, pageroom int32, kind int32) int32 {
 	// B2 (D1298): whether a float FRAGMENTS here (CSS 2.1 9.5,
 	// css-break-3 4.4) -- laid out again against `split`, the room a
 	// break inside it may use, where its margin box would pass that
@@ -5248,11 +5269,8 @@ func blFloatSplits(flts *port.Cells, tokens *port.Cells, brk *port.Cells, boxes 
 	// float whose `break-inside`, or its parent box's (a break inside
 	// the float is one inside that box), avoids the break still moves
 	// whole (`bl-float-defers`), as does one that finds no legal break
-	// inside (`bl-float-whole`). And only a BLOCK CONTAINER float (a
-	// flow or flow-root box): a flex, grid or table float a fresh page
-	// holds still moves whole -- breaking one against the room left
-	// kept a measure-flexgrid document's rounds from settling (B25
-	// leftovers (83) (e)).
+	// inside (`bl-float-whole`). D1792: this includes flex, grid and
+	// table floats, now banded at every placement.
 	if split == lu.LuNone() {
 		return 0
 	}
@@ -5260,9 +5278,6 @@ func blFloatSplits(flts *port.Cells, tokens *port.Cells, brk *port.Cells, boxes 
 		return 0
 	}
 	if (h <= pageroom) && (BlTokenAt(tokens, kid) < 0) {
-		if (boxtree.BxAt(boxes, kid, boxtree.BfInner()) != display.ItFlow()) && (boxtree.BxAt(boxes, kid, boxtree.BfInner()) != display.ItFlowRoot()) {
-			return 0
-		}
 		if breaks.BkAvoids(BlBreakAt(brk, kid, BlInside()), kind) == 1 {
 			return 0
 		}
@@ -5299,8 +5314,11 @@ func blFloatWhole(frags *port.Cells, boxes *port.Cells, brk *port.Cells, lines *
 	if blIllegalWithin(frags, brk, lines, tokens, from, g, kind) == 1 {
 		return 1
 	}
+	// D1792: token zero also resumes INSIDE the first child,
+	// e.g. the grid of a floated table. Only a break before it
+	// leaves the float with no child fragment.
 	if (fragment.FrAt(frags, g, fragment.FfBreak()) == 0) && (boxtree.BxAt(boxes, kid, boxtree.BfCount()) > 0) {
-		if BlLineCount(lines, kid) == 0 {
+		if (BlLineCount(lines, kid) == 0) && (fragment.FrAt(frags, g, fragment.FfCount()) == 0) {
 			return 1
 		}
 	}
@@ -5329,7 +5347,7 @@ func blFloatKid(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	if fcw > 0 {
 		fat = floats.FlClear(flts, fcw-1, top)
 	}
-	if blFloatSplits(flts, tokens, brk, boxes, box, kid, fside, fw, fh, fat, avail, split, pageroom, kind) == 1 {
+	if blFloatSplits(flts, tokens, brk, box, kid, fside, fw, fh, fat, avail, split, pageroom, kind) == 1 {
 		var sat int32 = floats.FlPlaceBlock(flts, fside, fw, fh, fat, avail)
 		var left int32 = split - lu.LuAdd(sat, fmbs)
 		if left > 0 {
@@ -6377,7 +6395,10 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			rspent = blFlexFlows(boxes, facts, model, box)
 		}
 	}
-	if (single == 1) && ((own == flexcross.CaNone()) && (finside == 0)) {
+	// D1791: on resumption too. The remaining box can fit while
+	// its child goes on. Report that reach to the parent's whole
+	// trial (bl-spills), then cut the overflow with the room known.
+	if (single == 1) && ((own == flexcross.CaNone()) && (rspent == 0)) {
 		if blAutoCut(boxes, facts, model, box) == 1 {
 			rreach = blColReach(frags, links, results, boxes, facts, model, kidbuf, kmark, count)
 			if room != lu.LuNone() {
@@ -9379,9 +9400,9 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	var creach int32 = 0
 	var ocut int32 = 0
 	var ecroom int32 = blCloneRoom(model, brk, box, room)
-	// D1523: a spent continuation has no extent of its own.
+	// D1791: only content is spent. Both cloned edges remain.
 	if cspent == 1 {
-		total = 0
+		total = blSpentEdges(model, brk, box)
 	}
 	// D1523: how far a definite (or spent) column's items reach,
 	// where its overflow flows on (`bl-col-flows`).
@@ -11199,6 +11220,15 @@ func blGridPlain(facts *port.Cells, model *port.Cells, box int32) int32 {
 	return 1
 }
 
+func blGridRowSlack(boxes *port.Cells, facts *port.Cells, model *port.Cells, box int32) int32 {
+	// D1792: the float carries a definite grid's rest too, so its
+	// row can take the same break in an item's slack as an auto grid.
+	if blFloatCarries(boxes, facts, model, box) == 1 {
+		return 1
+	}
+	return blGridPlain(facts, model, box)
+}
+
 func blGridFresh(facts *port.Cells, model *port.Cells, brk *port.Cells, box int32, need int32, room int32, pageroom int32, frame int32, already int32) int32 {
 	// D1574: whether a grid row `need` tall that nothing else splits
 	// (`already`) is tried as a row a fresh page holds that passes the
@@ -12845,7 +12875,7 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			}
 			if blGridSingle(kidbuf, kmark, count, frags, model, box, r0) == 1 {
 				var gw0 int32 = BlSplitWants(port.CellsAt(cands, r0), room, pageroom, gframe)
-				var gplain int32 = blGridPlain(facts, model, box)
+				var gplain int32 = blGridRowSlack(boxes, facts, model, box)
 				var gfresh int32 = blGridFresh(facts, model, brk, box, port.CellsAt(cands, r0), room, pageroom, gframe, ginside+gw0)
 				if ((ginside + gw0) + gfresh) >= 1 {
 					if (growroom == lu.LuNone()) || (growroom > 0) {
@@ -13031,7 +13061,7 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 								// D1574: and one a fresh page holds whose items
 								// break inside the room left below its top.
 								var gw2 int32 = BlSplitWants(port.CellsAt(cands, stop), room, pageroom, room-rowroom)
-								var gplain2 int32 = blGridPlain(facts, model, box)
+								var gplain2 int32 = blGridRowSlack(boxes, facts, model, box)
 								var gforced2 int32 = blGridRowForced(model, brk, frags, kidbuf, kmark, count, box, stop)
 								var gfresh2 int32 = blGridFresh(facts, model, brk, box, port.CellsAt(cands, stop), room-goff, pageroom, room-rowroom, gw2+gforced2)
 								if ((gw2 + gfresh2) >= 1) && ((rowroom - goff) > 0) {
@@ -13462,6 +13492,14 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		}
 	}
 	port.CellsDrop(kidbuf, ibase+(linked*3))
+	// D1791: a resumed grid's whole trial must report overflow
+	// even if the rows themselves now fit. Read the actual window
+	// offsets after shifting and truncating the first margin.
+	if (ginside == 1) && (room == lu.LuNone()) {
+		if blAutoCut(boxes, facts, model, box) == 1 {
+			greach = blColReach(frags, links, results, boxes, facts, model, kidbuf, ibase, linked)
+		}
+	}
 	// The content starts with the window's rows and their gaps.
 	var content int32 = 0
 	var rr int32 = r0
@@ -18614,17 +18652,21 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 			return blTable(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, kind, mode, dir, 0)
 		}
 	}
-	// A FLEX ROW IS ITS OWN ALGORITHM (D946).
-	// AND A GRID IS ITS OWN ALGORITHM TOO (D951).
-	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItGrid() {
-		return blGridAt(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir)
-	}
-	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlex() {
-		var fdir int32 = BmAt(model, box, BmFlexDir())
-		if fdir < 2 {
-			return blFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, fdir, lu.LuNone())
-		} else {
-			return blFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, kind, mode, dir, fdir-2, lu.LuNone())
+	// D1792: no items to lay out in an empty, sized float. Its
+	// class C break and consumption are the block walk's.
+	var innerKind int32 = boxtree.BxAt(boxes, box, boxtree.BfInner())
+	if (innerKind == display.ItGrid()) || (innerKind == display.ItFlex()) {
+		if (boxtree.BxAt(boxes, box, boxtree.BfCount()) > 0) || ((blFloatCarries(boxes, facts, model, box) == 0) || (sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 1)) {
+			if innerKind == display.ItGrid() {
+				return blGridAt(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir)
+			} else {
+				var fdir int32 = BmAt(model, box, BmFlexDir())
+				if fdir < 2 {
+					return blFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, fdir, lu.LuNone())
+				} else {
+					return blFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, kind, mode, dir, fdir-2, lu.LuNone())
+				}
+			}
 		}
 	}
 	// AND A MULTICOL CONTAINER (P4.9 S2), a block container whose

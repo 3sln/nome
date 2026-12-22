@@ -6396,29 +6396,15 @@ func rdBixFloatsRanked(boxes *port.Cells, placed *port.Cells, ix *port.Cells) in
 	return 0
 }
 
-func rdBixFloatListed(boxes *port.Cells, facts *port.Cells, model *port.Cells, placed *port.Cells, ix *port.Cells, i int32, lo int32, hi int32) int32 {
-	ixV := ix.V
-	// Whether placement `i` goes in its page's float list: a box from
-	// `lo` to `hi` that floats, at EVERY placement where it is a block
-	// container (a flow or flow-root box, the floats D1753 breaks), at
-	// its first only otherwise -- a flex, grid or table float that
-	// crosses pages is read where it starts, as before D1752 (read at
-	// each placement, a measure-flexgrid document's grid floats taller
-	// than a page kept its rounds from settling; B25 leftovers (83) (e)).
+func rdBixFloatListed(facts *port.Cells, model *port.Cells, placed *port.Cells, i int32, lo int32, hi int32) int32 {
+	// D1792: every fragment excludes lines on its own page, including
+	// a flex, grid or table float. The page-local and full walks
+	// read the same placements, each within its own range.
 	var b int32 = RdFpAt(placed, i, RdFpBox())
 	if (b < lo) || (b > hi) {
 		return 0
 	}
-	if RdIsFloat(facts, model, b) == 0 {
-		return 0
-	}
-	if (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlow()) || (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlowRoot()) {
-		return 1
-	}
-	if ixV[ixV[3]+b] == i {
-		return 1
-	}
-	return 0
+	return RdIsFloat(facts, model, b)
 }
 
 func rdBixFloatsBuild(boxes *port.Cells, facts *port.Cells, model *port.Cells, placed *port.Cells, ix *port.Cells, np int32, lo int32, hi int32) int32 {
@@ -6436,7 +6422,7 @@ func rdBixFloatsBuild(boxes *port.Cells, facts *port.Cells, model *port.Cells, p
 	var nf int32 = 0
 	var i int32 = 0
 	for i < m {
-		if rdBixFloatListed(boxes, facts, model, placed, ix, i, lo, hi) == 1 {
+		if rdBixFloatListed(facts, model, placed, i, lo, hi) == 1 {
 			rdBixBump(ix, (foff+RdFpAt(placed, i, RdFpPage()))+1)
 			nf += 1
 		}
@@ -6455,7 +6441,7 @@ func rdBixFloatsBuild(boxes *port.Cells, facts *port.Cells, model *port.Cells, p
 	}
 	i = 0
 	for i < m {
-		if rdBixFloatListed(boxes, facts, model, placed, ix, i, lo, hi) == 1 {
+		if rdBixFloatListed(facts, model, placed, i, lo, hi) == 1 {
 			var pg int32 = RdFpAt(placed, i, RdFpPage())
 			var at2 int32 = port.CellsAt(ix, fcur+pg)
 			port.CellsSet(ix, fmem+at2, i)
@@ -7091,6 +7077,95 @@ func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kid
 	return 0
 }
 
+func RdBlockingFloat(frags *port.Cells, placed *port.Cells, boxes *port.Cells, facts *port.Cells, model *port.Cells, windows *port.Cells, shapes *port.Cells, shix *port.Cells, ix *port.Cells, nb *port.Cells, page int32, room int32) int32 {
+	nbV := nb.V
+	var at int32 = int32(len(nbV)) - RdBandsStride()
+	if at < 2 {
+		return -1
+	}
+	if nbV[at+2] > 0 {
+		return -1
+	}
+	if nbV[6] > 0 {
+		return -1
+	}
+	var para int32 = nbV[0]
+	var last int32 = RdBixPlacedHi(ix, para) - 1
+	var pp int32 = RdBixPlaced(ix, last)
+	var pf int32 = RdFpAt(placed, pp, RdFpFrag())
+	var x int32 = RdFpAt(placed, pp, RdFpInline()) + blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineStart())
+	var y int32 = RdFpAt(placed, pp, RdFpBlock()) + blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockStart())
+	var w int32 = fragment.FrAt(frags, pf, fragment.FfInlineSize()) - (blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineEnd()))
+	var hi int32 = RdBixFloatsHi(ix, page)
+	var m int32 = RdBixFloatsLo(ix, page)
+	if RdFpAt(placed, pp, RdFpPage()) != page {
+		return -1
+	}
+	if RdLwAt(windows, pp, RdLwShift()) != 0 {
+		return -1
+	}
+	if RdLwInline(windows, pp) != 0 {
+		return -1
+	}
+	if nbV[at+3] < w {
+		return -1
+	}
+	if (y + nbV[at+5]) != room {
+		return -1
+	}
+	if adjoin.AfAt(facts, para, adjoin.AfBfc()) == 1 {
+		return -1
+	}
+	for m < hi {
+		var fp int32 = RdBixFloat(ix, m)
+		var b int32 = RdFpAt(placed, fp, RdFpBox())
+		var f int32 = RdFpAt(placed, fp, RdFpFrag())
+		var fx int32 = RdFpAt(placed, fp, RdFpInline())
+		var fy int32 = RdFpAt(placed, fp, RdFpBlock())
+		if (fragment.FrIsComplete(frags, f) == 0) && (((fy + fragment.FrAt(frags, f, fragment.FfBlockSize())) == room) && (((fx - x) == nbV[at+2]) && ((((fx - x) + fragment.FrAt(frags, f, fragment.FfInlineSize())) == nbV[at+3]) && (((fy - y) == nbV[at+4]) && ((rdPrecedes(boxes, ix, b, para) == 1) && ((rdBfcOf(ix, facts, b) == rdBfcOf(ix, facts, para)) && ((rdFloatSide(boxes, ix, facts, model, b) == nbV[at+1]) && (exclusion.ExRecFindIx(shapes, shix, b) < 0)))))))) {
+			return fp
+		}
+		m += 1
+	}
+	return -1
+}
+
+func RdFollowFloat(frags *port.Cells, placed *port.Cells, fp int32, later *port.Cells, room int32, nb *port.Cells) int32 {
+	// Append the next actual placement as if the paragraph continued
+	// beside it. Stop at any change of geometry, or the last part.
+	var b int32 = RdFpAt(placed, fp, RdFpBox())
+	var w int32 = fragment.FrAt(frags, RdFpAt(placed, fp, RdFpFrag()), fragment.FfInlineSize())
+	var i int32 = 0
+	for i < RdFpCount(later) {
+		if RdFpAt(later, i, RdFpBox()) == b {
+			var f int32 = RdFpAt(later, i, RdFpFrag())
+			var h int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
+			var at int32 = port.CellsLen(nb) - RdBandsStride()
+			var start int32 = port.CellsAt(nb, at+5)
+			var end int32 = lu.LuAdd(start, h)
+			var j int32 = 0
+			if (RdFpAt(later, i, RdFpBlock()) != 0) || ((RdFpAt(later, i, RdFpInline()) != RdFpAt(placed, fp, RdFpInline())) || ((fragment.FrAt(frags, f, fragment.FfInlineSize()) != w) || ((end <= start) || (h > room)))) {
+				return 0
+			}
+			for j < 4 {
+				var v int32 = port.CellsAt(nb, at+j)
+				port.CellsPush(nb, v)
+				j += 1
+			}
+			port.CellsPush(nb, start)
+			port.CellsPush(nb, end)
+			var size int32 = port.CellsLen(nb) - 2
+			port.CellsSet(nb, 1, size)
+			if h < room {
+				return 0
+			}
+			return 1 - fragment.FrIsComplete(frags, f)
+		}
+		i += 1
+	}
+	return 0
+}
+
 func rdParaBandsOne(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, windows *port.Cells, shapes *port.Cells, shix *port.Cells, para int32, ix *port.Cells, out *port.Cells) int32 {
 	// One paragraph's rows, appended to `out` -- see `rd-para-bands`
 	// for the arena `out` ends up holding.
@@ -7119,6 +7194,8 @@ func rdParaBandsOne(frags *port.Cells, placed *port.Cells, boxes *port.Cells, ki
 	// EVERY PLACEMENT WITH A WINDOW, and the first one always: a
 	// paragraph that did not break has one placement and no window, and
 	// a later placement with none is one no window arena describes.
+	// D1792: except a slice containing every line's middle. It has
+	// no filter (rd-band-lines) but still has its own float band.
 	var phi int32 = RdBixPlacedHi(ix, para)
 	var pbfc int32 = para
 	var seen int32 = 0
@@ -7131,7 +7208,7 @@ func rdParaBandsOne(frags *port.Cells, placed *port.Cells, boxes *port.Cells, ki
 		var pp int32 = RdBixPlaced(ix, pm)
 		if seen == 0 {
 			rdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, pbfc, ix, out)
-		} else if RdLwAt(windows, pp, RdLwTo()) >= 0 {
+		} else if (RdLwAt(windows, pp, RdLwTo()) >= 0) || (fragment.FrAt(frags, RdFpAt(placed, pp, RdFpFrag()), fragment.FfBandSize()) >= 0) {
 			rdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, pbfc, ix, out)
 		}
 		seen = 1

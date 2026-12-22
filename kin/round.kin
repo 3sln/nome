@@ -5990,27 +5990,17 @@
         (set pg (+ pg 1)))))
   (return 0))
 
-(defn ^I32 rd-bix-float-listed [^Cells boxes ^Cells facts ^Cells model
-                                ^Cells placed ^Cells ix ^I32 i ^I32 lo ^I32 hi]
-  (comment "Whether placement `i` goes in its page's float list: a box from")
-  (comment "`lo` to `hi` that floats, at EVERY placement where it is a block")
-  (comment "container (a flow or flow-root box, the floats D1753 breaks), at")
-  (comment "its first only otherwise -- a flex, grid or table float that")
-  (comment "crosses pages is read where it starts, as before D1752 (read at")
-  (comment "each placement, a measure-flexgrid document's grid floats taller")
-  (comment "than a page kept its rounds from settling; B25 leftovers (83) (e)).")
+(defn ^I32 rd-bix-float-listed [^Cells facts ^Cells model ^Cells placed
+                                ^I32 i ^I32 lo ^I32 hi]
+  (comment "D1792: every fragment excludes lines on its own page, including")
+  (comment "a flex, grid or table float. The page-local and full walks")
+  (comment "read the same placements, each within its own range.")
   (let [^I32 b (rd-fp-at placed i (rd-fp-box))]
     (if (or (< b lo) (> b hi)) (return 0))
-    (if (== (rd-is-float facts model b) 0) (return 0))
-    (if (or (== (bx-at boxes b (bf-inner)) (it-flow))
-            (== (bx-at boxes b (bf-inner)) (it-flow-root)))
-      (return 1))
-    (if (== (cells-at ix (+ (cells-at ix 3) b)) i) (return 1))
-    (return 0)))
+    (return (rd-is-float facts model b))))
 
-(defn ^I32 rd-bix-floats-build [^Cells boxes ^Cells facts ^Cells model
-                                ^Cells placed ^:mut ^Cells ix ^I32 np ^I32 lo
-                                ^I32 hi]
+(defn ^I32 rd-bix-floats-build [^Cells boxes ^Cells facts ^Cells model ^Cells placed
+                                ^:mut ^Cells ix ^I32 np ^I32 lo ^I32 hi]
   (comment "Sections 6 and 7 (D1752): each page's floats, as the PLACEMENTS")
   (comment "of the boxes `lo` to `hi` that `rd-is-float` says float, on that")
   (comment "page, in rank order (`rd-bix-float-listed`). A float that broke")
@@ -6025,7 +6015,7 @@
         ^:mut ^I32 nf 0
         ^:mut ^I32 i 0]
     (while (< i m)
-      (do (if (== (rd-bix-float-listed boxes facts model placed ix i lo hi) 1)
+      (do (if (== (rd-bix-float-listed facts model placed i lo hi) 1)
             (do (rd-bix-bump ix (+ (+ foff (rd-fp-at placed i (rd-fp-page))) 1))
                 (set nf (+ nf 1))))
           (set i (+ i 1))))
@@ -6041,7 +6031,7 @@
             (set i (+ i 1))))
       (set i 0)
       (while (< i m)
-        (do (if (== (rd-bix-float-listed boxes facts model placed ix i lo hi) 1)
+        (do (if (== (rd-bix-float-listed facts model placed i lo hi) 1)
               (let [^I32 pg (rd-fp-at placed i (rd-fp-page))
                     ^I32 at2 (cells-at ix (+ fcur pg))]
                 (cells-set ix (+ fmem at2) i)
@@ -6554,6 +6544,84 @@
           (set fm (+ fm 1))))
     (return 0)))
 
+;; D1792. A full-width float that breaks at the foot can push the
+;; paragraph's first line through many pages. Find the float responsible
+;; for the last band of the selected paragraph on this page. Only follow
+;; a plain rectangle blocking the whole measure from the line's start.
+(defn ^:pub ^I32 rd-blocking-float [^Cells frags ^Cells placed ^Cells boxes
+                                    ^Cells facts ^Cells model ^Cells windows
+                                    ^Cells shapes ^:mut ^Cells shix ^Cells ix
+                                    ^Cells nb ^I32 page ^I32 room]
+  (let [^I32 at (- (cells-len nb) (rd-bands-stride))]
+    (if (< at 2) (return -1))
+    (if (> (cells-at nb (+ at 2)) 0) (return -1))
+    (if (> (cells-at nb 6) 0) (return -1))
+    (let [^I32 para (cells-at nb 0)
+          ^I32 last (- (rd-bix-placed-hi ix para) 1)
+          ^I32 pp (rd-bix-placed ix last)
+          ^I32 pf (rd-fp-at placed pp (rd-fp-frag))
+          ^I32 x (+ (rd-fp-at placed pp (rd-fp-inline)) (bm-at model para (bm-edges-inline-start)))
+          ^I32 y (+ (rd-fp-at placed pp (rd-fp-block)) (bm-at model para (bm-edges-block-start)))
+          ^I32 w (- (fr-at frags pf (ff-inline-size))
+                    (+ (bm-at model para (bm-edges-inline-start)) (bm-at model para (bm-edges-inline-end))))
+          ^I32 hi (rd-bix-floats-hi ix page)
+          ^:mut ^I32 m (rd-bix-floats-lo ix page)]
+      (if (!= (rd-fp-at placed pp (rd-fp-page)) page) (return -1))
+      (if (!= (rd-lw-at windows pp (rd-lw-shift)) 0) (return -1))
+      (if (!= (rd-lw-inline windows pp) 0) (return -1))
+      (if (< (cells-at nb (+ at 3)) w) (return -1))
+      (if (!= (+ y (cells-at nb (+ at 5))) room) (return -1))
+      (if (== (af-at facts para (af-bfc)) 1) (return -1))
+      (while (< m hi)
+        (let [^I32 fp (rd-bix-float ix m)
+              ^I32 b (rd-fp-at placed fp (rd-fp-box))
+              ^I32 f (rd-fp-at placed fp (rd-fp-frag))
+              ^I32 fx (rd-fp-at placed fp (rd-fp-inline))
+              ^I32 fy (rd-fp-at placed fp (rd-fp-block))]
+          (if (and (== (fr-is-complete frags f) 0)
+               (and (== (+ fy (fr-at frags f (ff-block-size))) room)
+               (and (== (- fx x) (cells-at nb (+ at 2)))
+               (and (== (+ (- fx x) (fr-at frags f (ff-inline-size))) (cells-at nb (+ at 3)))
+               (and (== (- fy y) (cells-at nb (+ at 4)))
+               (and (== (rd-precedes boxes ix b para) 1)
+               (and (== (rd-bfc-of ix facts b) (rd-bfc-of ix facts para))
+               (and (== (rd-float-side boxes ix facts model b) (cells-at nb (+ at 1)))
+               (< (ex-rec-find-ix shapes shix b) 0)))))))))
+            (return fp))
+          (set m (+ m 1))))))
+  (return -1))
+
+(defn ^:pub ^I32 rd-follow-float [^Cells frags ^Cells placed ^I32 fp
+                                  ^Cells later ^I32 room ^:mut ^Cells nb]
+  (comment "Append the next actual placement as if the paragraph continued")
+  (comment "beside it. Stop at any change of geometry, or the last part.")
+  (let [^I32 b (rd-fp-at placed fp (rd-fp-box))
+        ^I32 w (fr-at frags (rd-fp-at placed fp (rd-fp-frag)) (ff-inline-size))
+        ^:mut ^I32 i 0]
+    (while (< i (rd-fp-count later))
+      (do (if (== (rd-fp-at later i (rd-fp-box)) b)
+            (let [^I32 f (rd-fp-at later i (rd-fp-frag))
+                  ^I32 h (fr-at frags f (ff-block-size))
+                  ^I32 at (- (cells-len nb) (rd-bands-stride))
+                  ^I32 start (cells-at nb (+ at 5))
+                  ^I32 end (lu-add start h)
+                  ^:mut ^I32 j 0]
+              (if (or (!= (rd-fp-at later i (rd-fp-block)) 0)
+                    (or (!= (rd-fp-at later i (rd-fp-inline)) (rd-fp-at placed fp (rd-fp-inline)))
+                    (or (!= (fr-at frags f (ff-inline-size)) w)
+                    (or (<= end start) (> h room)))))
+                (return 0))
+              (while (< j 4)
+                (do (let [^I32 v (cells-at nb (+ at j))] (cells-push nb v))
+                    (set j (+ j 1))))
+              (cells-push nb start)
+              (cells-push nb end)
+              (let [^I32 size (- (cells-len nb) 2)] (cells-set nb 1 size))
+              (if (< h room) (return 0))
+              (return (- 1 (fr-is-complete frags f)))))
+          (set i (+ i 1)))))
+  (return 0))
+
 (defn ^I32 rd-para-bands-one [^Cells frags ^Cells placed ^Cells boxes
                              ^Cells kids ^Cells facts ^Cells model
                              ^Cells windows ^Cells shapes ^:mut ^Cells shix ^I32 para
@@ -6585,6 +6653,8 @@
   (comment "EVERY PLACEMENT WITH A WINDOW, and the first one always: a")
   (comment "paragraph that did not break has one placement and no window, and")
   (comment "a later placement with none is one no window arena describes.")
+  (comment "D1792: except a slice containing every line's middle. It has")
+  (comment "no filter (rd-band-lines) but still has its own float band.")
   (let [^I32 phi (rd-bix-placed-hi ix para)
         ^:mut ^I32 pbfc para
         ^:mut ^I32 seen 0
@@ -6597,7 +6667,8 @@
             (do (if (== seen 0)
                   (rd-para-bands-at frags placed boxes kids facts model windows
                                     shapes shix para pp pbfc ix out)
-                  (if (>= (rd-lw-at windows pp (rd-lw-to)) 0)
+                  (if (or (>= (rd-lw-at windows pp (rd-lw-to)) 0)
+                          (>= (fr-at frags (rd-fp-at placed pp (rd-fp-frag)) (ff-band-size)) 0))
                     (rd-para-bands-at frags placed boxes kids facts model
                                       windows shapes shix para pp pbfc ix out)))
                 (set seen 1)))

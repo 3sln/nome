@@ -5983,28 +5983,15 @@ internal static class Round {
         }
         return 0;
     }
-    internal static int RdBixFloatListed(Port.Cells boxes, Port.Cells facts, Port.Cells model, Port.Cells placed, Port.Cells ix, int i, int lo, int hi) {
-        // Whether placement `i` goes in its page's float list: a box from
-        // `lo` to `hi` that floats, at EVERY placement where it is a block
-        // container (a flow or flow-root box, the floats D1753 breaks), at
-        // its first only otherwise -- a flex, grid or table float that
-        // crosses pages is read where it starts, as before D1752 (read at
-        // each placement, a measure-flexgrid document's grid floats taller
-        // than a page kept its rounds from settling; B25 leftovers (83) (e)).
+    internal static int RdBixFloatListed(Port.Cells facts, Port.Cells model, Port.Cells placed, int i, int lo, int hi) {
+        // D1792: every fragment excludes lines on its own page, including
+        // a flex, grid or table float. The page-local and full walks
+        // read the same placements, each within its own range.
         int b = RdFpAt(placed, i, RdFpBox());
         if ((b < lo) || (b > hi)) {
             return 0;
         }
-        if (RdIsFloat(facts, model, b) == 0) {
-            return 0;
-        }
-        if ((Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItFlow()) || (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItFlowRoot())) {
-            return 1;
-        }
-        if (Port.CellsAt(ix, Port.CellsAt(ix, 3) + b) == i) {
-            return 1;
-        }
-        return 0;
+        return RdIsFloat(facts, model, b);
     }
     internal static int RdBixFloatsBuild(Port.Cells boxes, Port.Cells facts, Port.Cells model, Port.Cells placed, Port.Cells ix, int np, int lo, int hi) {
         // Sections 6 and 7 (D1752): each page's floats, as the PLACEMENTS
@@ -6021,7 +6008,7 @@ internal static class Round {
         int nf = 0;
         int i = 0;
         while (i < m) {
-            if (RdBixFloatListed(boxes, facts, model, placed, ix, i, lo, hi) == 1) {
+            if (RdBixFloatListed(facts, model, placed, i, lo, hi) == 1) {
                 RdBixBump(ix, (foff + RdFpAt(placed, i, RdFpPage())) + 1);
                 nf += 1;
             }
@@ -6040,7 +6027,7 @@ internal static class Round {
         }
         i = 0;
         while (i < m) {
-            if (RdBixFloatListed(boxes, facts, model, placed, ix, i, lo, hi) == 1) {
+            if (RdBixFloatListed(facts, model, placed, i, lo, hi) == 1) {
                 int pg = RdFpAt(placed, i, RdFpPage());
                 int at2 = Port.CellsAt(ix, fcur + pg);
                 Port.CellsSet(ix, fmem + at2, i);
@@ -6650,6 +6637,92 @@ internal static class Round {
         }
         return 0;
     }
+    public static int RdBlockingFloat(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells facts, Port.Cells model, Port.Cells windows, Port.Cells shapes, Port.Cells shix, Port.Cells ix, Port.Cells nb, int page, int room) {
+        int at = Port.CellsLen(nb) - RdBandsStride();
+        if (at < 2) {
+            return -1;
+        }
+        if (Port.CellsAt(nb, at + 2) > 0) {
+            return -1;
+        }
+        if (Port.CellsAt(nb, 6) > 0) {
+            return -1;
+        }
+        int para = Port.CellsAt(nb, 0);
+        int last = RdBixPlacedHi(ix, para) - 1;
+        int pp = RdBixPlaced(ix, last);
+        int pf = RdFpAt(placed, pp, RdFpFrag());
+        int x = RdFpAt(placed, pp, RdFpInline()) + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineStart());
+        int y = RdFpAt(placed, pp, RdFpBlock()) + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesBlockStart());
+        int w = Fragment.FrAt(frags, pf, Fragment.FfInlineSize()) - (Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineEnd()));
+        int hi = RdBixFloatsHi(ix, page);
+        int m = RdBixFloatsLo(ix, page);
+        if (RdFpAt(placed, pp, RdFpPage()) != page) {
+            return -1;
+        }
+        if (RdLwAt(windows, pp, RdLwShift()) != 0) {
+            return -1;
+        }
+        if (RdLwInline(windows, pp) != 0) {
+            return -1;
+        }
+        if (Port.CellsAt(nb, at + 3) < w) {
+            return -1;
+        }
+        if ((y + Port.CellsAt(nb, at + 5)) != room) {
+            return -1;
+        }
+        if (Adjoin.AfAt(facts, para, Adjoin.AfBfc()) == 1) {
+            return -1;
+        }
+        while (m < hi) {
+            int fp = RdBixFloat(ix, m);
+            int b = RdFpAt(placed, fp, RdFpBox());
+            int f = RdFpAt(placed, fp, RdFpFrag());
+            int fx = RdFpAt(placed, fp, RdFpInline());
+            int fy = RdFpAt(placed, fp, RdFpBlock());
+            if ((Fragment.FrIsComplete(frags, f) == 0) && (((fy + Fragment.FrAt(frags, f, Fragment.FfBlockSize())) == room) && (((fx - x) == Port.CellsAt(nb, at + 2)) && ((((fx - x) + Fragment.FrAt(frags, f, Fragment.FfInlineSize())) == Port.CellsAt(nb, at + 3)) && (((fy - y) == Port.CellsAt(nb, at + 4)) && ((RdPrecedes(boxes, ix, b, para) == 1) && ((RdBfcOf(ix, facts, b) == RdBfcOf(ix, facts, para)) && ((RdFloatSide(boxes, ix, facts, model, b) == Port.CellsAt(nb, at + 1)) && (Exclusion.ExRecFindIx(shapes, shix, b) < 0))))))))) {
+                return fp;
+            }
+            m += 1;
+        }
+        return -1;
+    }
+    public static int RdFollowFloat(Port.Cells frags, Port.Cells placed, int fp, Port.Cells later, int room, Port.Cells nb) {
+        // Append the next actual placement as if the paragraph continued
+        // beside it. Stop at any change of geometry, or the last part.
+        int b = RdFpAt(placed, fp, RdFpBox());
+        int w = Fragment.FrAt(frags, RdFpAt(placed, fp, RdFpFrag()), Fragment.FfInlineSize());
+        int i = 0;
+        while (i < RdFpCount(later)) {
+            if (RdFpAt(later, i, RdFpBox()) == b) {
+                int f = RdFpAt(later, i, RdFpFrag());
+                int h = Fragment.FrAt(frags, f, Fragment.FfBlockSize());
+                int at = Port.CellsLen(nb) - RdBandsStride();
+                int start = Port.CellsAt(nb, at + 5);
+                int end = Lu.LuAdd(start, h);
+                int j = 0;
+                if ((RdFpAt(later, i, RdFpBlock()) != 0) || ((RdFpAt(later, i, RdFpInline()) != RdFpAt(placed, fp, RdFpInline())) || ((Fragment.FrAt(frags, f, Fragment.FfInlineSize()) != w) || ((end <= start) || (h > room))))) {
+                    return 0;
+                }
+                while (j < 4) {
+                    int v = Port.CellsAt(nb, at + j);
+                    Port.CellsPush(nb, v);
+                    j += 1;
+                }
+                Port.CellsPush(nb, start);
+                Port.CellsPush(nb, end);
+                int size = Port.CellsLen(nb) - 2;
+                Port.CellsSet(nb, 1, size);
+                if (h < room) {
+                    return 0;
+                }
+                return 1 - Fragment.FrIsComplete(frags, f);
+            }
+            i += 1;
+        }
+        return 0;
+    }
     internal static int RdParaBandsOne(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells windows, Port.Cells shapes, Port.Cells shix, int para, Port.Cells ix, Port.Cells @out) {
         // One paragraph's rows, appended to `out` -- see `rd-para-bands`
         // for the arena `out` ends up holding.
@@ -6678,6 +6751,8 @@ internal static class Round {
         // EVERY PLACEMENT WITH A WINDOW, and the first one always: a
         // paragraph that did not break has one placement and no window, and
         // a later placement with none is one no window arena describes.
+        // D1792: except a slice containing every line's middle. It has
+        // no filter (rd-band-lines) but still has its own float band.
         int phi = RdBixPlacedHi(ix, para);
         int pbfc = para;
         int seen = 0;
@@ -6690,7 +6765,7 @@ internal static class Round {
             int pp = RdBixPlaced(ix, pm);
             if (seen == 0) {
                 RdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, pbfc, ix, @out);
-            } else if (RdLwAt(windows, pp, RdLwTo()) >= 0) {
+            } else if ((RdLwAt(windows, pp, RdLwTo()) >= 0) || (Fragment.FrAt(frags, RdFpAt(placed, pp, RdFpFrag()), Fragment.FfBandSize()) >= 0)) {
                 RdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, pbfc, ix, @out);
             }
             seen = 1;

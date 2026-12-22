@@ -1841,7 +1841,7 @@ pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut 
                 let ob: i32 = crate::port::cells_at(pall, q2 + 1);
                 let ofr: i32 = crate::port::cells_at(pall, q2 + 2);
                 if (ob >= 0) && (ob < nbx) {
-                    if (bl_line_count(lines, ob) > 0) && (fr_is_complete(frags, ofr) == 0) {
+                    if (bl_line_count(lines, ob) > 0) && ((fr_is_complete(frags, ofr) == 0) || (fr_band_out(frags, ofr) > 0)) {
                         if (crate::port::cells_at(first, ob) >= 0) && (crate::port::cells_at(first, ob) < low) {
                             low = crate::port::cells_at(first, ob);
                         }
@@ -1927,7 +1927,7 @@ pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut 
                         floats = 1;
                     }
                     if (live == 1) && ((crate::port::cells_at(tick, r#box) != stamp) && (crate::port::cells_at(fits, r#box) < 4)) {
-                        if (bl_line_count(lines, r#box) > 0) && (fr_is_complete(frags, frag) == 1) {
+                        if (bl_line_count(lines, r#box) > 0) && ((fr_is_complete(frags, frag) == 1) && (fr_band_out(frags, frag) == 0)) {
                             crate::port::cells_set(tick, r#box, stamp);
                             crate::port::cells_push(plist, r#box);
                             if crate::port::cells_at(first, r#box) < fmin {
@@ -1994,6 +1994,29 @@ pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut 
                     crate::port::cells_drop(pb, 0);
                 }
                 if pj_page_cands_x(boxes, plist, pb, tbands, picked, rnd, pins, hent, hrows, pcand, nb, rw_bix, rw_blist, tmode, pins_ix, pins_list, pmode, brk, fits, relaxed) > 0 {
+                    // D1792: a full-width float may push this first line
+                    // through many pages. Read its actual continuations in
+                    // one trial before refitting, then rewind as usual.
+                    // Only the proposed text bands change. The next layout
+                    // checks them against the paragraph's real slices,
+                    // once the last slice is in, within the same fit cap.
+                    if (going == 1) && (floats == 1) {
+                        let fp: i32 = rd_blocking_float(frags, sub, boxes, facts, model, pw, shapes, shix, pix, nb, p, rd_page_room(psizes, p, room));
+                        if fp >= 0 {
+                            let later: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                            let mut follow: i32 = 1;
+                            while follow == 1 {
+                                let q: i32 = crate::port::cells_len(pagefrags);
+                                let more: i32 = rd_pages_step(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, room, mode, dir, 1, -1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), prec, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), work, pst);
+                                follow = 0;
+                                if crate::port::cells_len(pagefrags) > q {
+                                    crate::port::cells_drop(later, 0);
+                                    rd_place_page_in(frags, links, psizes, model, facts, crate::port::cells_at(pagefrags, q), q, inline, room, 0, later);
+                                    follow = more * rd_follow_float(frags, sub, fp, later, rd_page_room(psizes, q, room), nb);
+                                }
+                            }
+                        }
+                    }
                     if tmode == 1 {
                         if pj_xt_put_nb(tbands, nb, rowsof, nbx, rw_bix, rw_blist) == 0 {
                             pj_xt_close(boxes, tbands, rw_bix, rw_blist, nbx);

@@ -1072,6 +1072,10 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
   crossing a column foot continued in the next column or on the next
   page (D1797), and nested absolute boxes on vertical pages placed
   from their containing block's logical origin (D1798).
+  lines beside its rest banded by it (D1752, D1753). D1791 carries a
+  resumed flex row or grid item's overflow past its size and keeps both
+  cloned edges on spent fragments. D1792 breaks flex, grid and table
+  floats and fits lines beside every fragment in post-order documents too.
   Left (parking lot "B25 leftovers", one list since D1529/D1530, and slices 1
   and 2's lots): multicol baseline, scroll containers and min-content width,
   `wrap-flow` (`float-offset` done in D1419), wrapping orthogonal multicol, a split wrapping column's
@@ -18090,6 +18094,9 @@ issues if nome ever needs them.
   its continuation's overflow); 21 items left after D1778. D1797 did
   (13)'s column walk for a whole containing block and D1798 closed (20);
   20 items left after D1798).
+  its continuation's overflow); 21 items left after D1778. D1791
+  finished (84) and (85) and dropped both. D1792 did (83) (e), keeping
+  (83) for (a), (b) and (d). 19 items left after D1792).
   Slices 1
   and 2's lots above stay as they were. Roughly most valuable first for
   print.
@@ -18654,8 +18661,8 @@ issues if nome ever needs them.
     main.
 
   - FOUND IN D1753 (data/d1752).
-    (83) {IMPACT B, unranked: a float a fresh page holds that is inline, or shaped, or in a column, or not a block container; rare} Five
-    rests of (79), (c) DONE in D1764. (a) An INLINE float (anchored on a paragraph's line,
+    (83) {IMPACT B, unranked: a float a fresh page holds that is inline, shaped or in a column; rare} Three
+    rests of (79), (c) DONE in D1764 and (e) in D1792. (a) An INLINE float (anchored on a paragraph's line,
     `bl-inline-floats-in`) a fresh page holds still moves whole (the engine
     rows "and so does an inline float" keep it); the block float's path
     (`bl-float-kid`'s split and `bl-float-whole`) is the model. Small. (b) A
@@ -18675,50 +18682,15 @@ issues if nome ever needs them.
     float a fresh multicol COLUMN holds still moves whole to the next column
     (the engine's B8 column-float rows): laid out against the column's room
     it comes back unbroken, so `bl-float-whole` defers it; why the column
-    pass does not fragment it is not yet read. Small-medium. (e) A FLEX,
-    GRID OR TABLE float a fresh page holds still moves whole, and one that
-    crosses pages (taller than a page) is still read at its first placement
-    only (`rd-bix-float-listed`): read at every placement, bg-stream's
-    measure-flexgrid document (grid and flex floats taller than its 520px
-    page area) went from 3 rounds to past the limit (23 with 40 allowed;
-    data/d1752/secmin.html, two of its 20 sections). READ IN D1765: not the
-    grid float's fragmentation. The document cannot take the page-local fit
-    (its grids' `order` asks the text pass's post-order walk, so
-    `tp-refit-ok` answers 0), and in the round-at-a-time loop the `h3`
-    after a grid float wider than the page and taller than it is pushed
-    past the fragment its page shows, lands on the next page beside the
-    float's next fragment, and is pushed again a round later: one page a
-    round (with every placement read, 12 rounds with D1764; D1069's pin
-    grows by a page's row each round, 4 -> 11 rows). The same holds for a
-    block float under that walk; with the page-local fit a full-width
-    3,000px block float is pinned (1 at main, every row a real fragment, so
-    the output is right). A fix reads a float's LATER fragments into a
-    paragraph whose band reaches its page's end -- as if the paragraph went
-    on -- which the page-local fit cannot see before it lays those pages
-    out, so the two forms must agree first (the same constraint as (b)), or
-    the post-order walk must learn to refit. Medium-large.
+    pass does not fragment it is not yet read. Small-medium. (e) DONE in
+    D1792. Flex, grid and table floats break and band lines on each page.
+    The post-order refit follows a blocking float through its later pages
+    (data/d1752/secmin.html, three rounds and no pin).
 
-  - FOUND IN D1777 (data/d1777/chrome.txt).
-    (84) {IMPACT A, unranked: content lost past a page's foot; rare} D1778 did
-    the item's own box (b4, b5, b8-b10, b12: a flex row, grid or column
-    item whose definite size ends inside the room ends there, its overflow
-    going on; it filled the room and painted its background round the whole
-    overflow, `bl-item-box-ends`, `bl-item-spent`). LEFT: A FLEX ROW OR GRID
-    ITEM RESUMED ON A CONTINUATION WHOSE REST OF ITS SIZE FITS THE ROOM BUT
-    WHOSE CONTENT DOES NOT is laid out whole there, its overflow drawn past
-    the page's foot and lost (b7, b11: a `height: 150px` item at 70px
-    holding 300px, its 210px rest drawn from page two's top, 30px lost and
-    no third page; Chrome 160px and 50px; the column, b12, and a block, b13,
-    right since D1778). An `auto`-height row's or grid's continuation does
-    not ask its items' reach (`bl-col-reach`'s row and grid forms, D1528's
-    `bl-auto-cut`), so nothing breaks the resumed item's content. Small-medium.
-    (85) {IMPACT C, unranked: a cloned edge 5px into the page margin; rare} A
-    `box-decoration-break: clone` box with a definite height whose overflow
-    goes on (block, `flow-root` or flex column; cl1-cl3) draws its spent
-    continuation -- its cloned top and bottom edges and no content -- one
-    start edge too high: a 5px border's 10px box at 15px of a page area
-    starting at 20px, half in the margin. The overflow itself starts below
-    the cloned edge, as it should. Not read yet; small.
+  - FOUND IN D1777, DONE and dropped (data/d1791/chrome.txt).
+    (84) D1778 fixed the item's own size. D1791 carries its overflow
+    through a resumed row or grid (b7, b11).
+    (85) D1791 keeps both cloned edges on the page (cl1-cl3).
 
 - **What B23 (D1392, D1397) leaves.** (a) DONE in D1405: `@color-profile` with `color(--name
   ...)` (css-color-5): designed in docs/research/color-profile.md -- a sheet
@@ -21003,3 +20975,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1796 | ST40 — REPROBE THREE NODE CEILINGS AND SIZE THE GAP TO 100 MILLION | The D1691 Go driver probe with exact peak lengths gives effective arena projections of 29.83M → 62.14M for the owner's single table, 10.96M → 76.70M for the inline note and 29.83M → 53.69M for a CSS mask referencing SVG. The remaining budget is 21.47 cells/node or 599 cells per table row per arena. Remote inventory run 51007012777 against 6a5c13e81, 1,834 byte-identical inputs, zero changes, four hosts agree (data/d1795/inventory-summary.json). All ten gates in that run and 93 local gates passed including engine with required tools (7,241 rows), both driverdocs forms, acceptance, docs and package checks. No new kin problems. See data/d1795/gates.txt, ST40 (a) and scale-hunt §22. |
 | [x] | D1797 | AN ABSOLUTE BOX CONTINUES IN THE NEXT COLUMN AND ON THE NEXT PAGE | B25 (13), css-position-3 §4.4. For an unclipped box with a whole in-flow containing block in horizontal multicol, `bl-multicol` saves the accepted column height below the grid and repeat encodings. `rd-abs-columns` walks the multicol's flow placements from the containing column in pitch order, leftward for RTL. Each copy shows its own band. The old D1731 rows pinned the unfragmented placement at y=300 instead of 135 in column two and a single fill across the 70px cut instead of 10px then 20px. New engine rows red on 11fe4dc6a cover a start on the cut, padded columns with gaps both ways and mc20's missing box on page two. Wrong RTL translation and subtracting pitch instead of height both went red. See docs/research/data/d1797 for both decisions. All 19 local headless Chrome comparisons agree on page count, colour bounds and pixel counts (15 differed before). Run 51024268261, all 1,834 inventory PDFs byte-identical on four hosts, WPT unchanged at 269/321 with two skips, reftest unchanged at 21/21. |
 | [x] | D1798 | A NESTED ABSOLUTE BOX ON A VERTICAL PAGE USES ITS PARENT'S LOGICAL ORIGIN | B25 (20), css-position-3 §2.1. Invert the parent's physical placement in the frame that placed it before adding the border and solving the child. The page walk turns the result in the destination width. Engine vertical-rl and vertical-lr cases include a child lost past the first page, a cut through it and a narrower second page. Swapping x and y in the inverse went red on all six. For D1797 and D1798, Go one-process user + system seconds (six interleaved pairs, min/median before → after) on 100 smalldocs.sh inputs 0.880/0.903 → 0.879/0.897 and a 24-chapter, 192-page bench book 1.054/1.071 → 1.047/1.058. Both decisions passed the engine (7,251/7,251 with tools required), unit (1,829 laws), the usual and reachable sets including the host gates and both driverdocs forms, acceptance (72/72), conformsweep and packaging. The CLI gate skipped optional catalogue regeneration without a cached catalogue. No kin problems. 20 B25 items remain. |
+| [x] | D1791 | B25 LEFTOVERS (84) AND (85) COMPLETE | A resumed auto-height flex row or grid whose items fit could finish a whole trial without reporting their overflowing children. The parent then skipped the finite layout. Read the reach on resumption too, using the grid's final shifted placements (css-break-3 §§2.1, 4.4 and 5.3, css-flexbox-1 fragmentation, css-grid-2 §13). On b7 and b11 the 150px item takes 90 + 60px and the 300px child takes 90 + 160 + 50px. Previously the last 210px ran off page two and 30px disappeared. Chrome 159 agrees, as on the column and block controls b12 and b13. A spent block, flow-root or column used zero for the entire fragment. Keep both cloned edges around zero content (css-break-3 §5.4), placing the 10px border box at y=20 instead of y=15 and its overflow at y=25. Chrome omits those clones (cl1-cl3, s11). See docs/research/data/d1791/chrome.txt. Both resumed cases and all three clone rows failed on main. Engine mutants removing grid reach and zeroing spent edges failed one and three rows respectively. SPEC §2.2.1 and joint checks in D1792. |
+| [x] | D1792 | B25 LEFTOVER (83) (e) COMPLETE, FLEX, GRID AND TABLE FLOATS BREAK AND EXCLUDE LINES ON EVERY PAGE | Post-order text walks now keep their order and inverse so the page-local fit can visit just the changed boxes and ancestors in that order. That alone still advanced a heading by one page per refit. When a rectangular float blocks the entire measure to the page foot, follow its real continuations in a trial before rebreaking the paragraph. Rewind and check the resulting placements within the existing four-fit limit. A paragraph is open until its last slice and a slice owning every line midpoint still reads its bands. Every float placement now contributes. In data/d1752/secmin.html and the full 20-section measure-flexgrid document the result is three rounds with no pin, 29 and 139 pages. Allow these floats the block float's break trial, including definite flex and grid slack. Resuming inside the first child can leave a legal fragment even at child index zero. A table's wrapper takes the out-of-flow flag with the float so the grid inside it stays in flow (CSS 2.1 §17.4). Local Chrome 159 agrees on 60 + 20px and the five lines beside each float (data/d1791). The avoid control still moves whole. B25 keeps (83) (a), (b), (d), 19 items overall. Disabling the trial alone exceeded three rounds on secmin (engine RED). All three mutants were emitted and checked in generated Go and failed behaviorally. Work probe on block, grid and flex floats spanning 8 and 32 whole pages plus 40px counted 27 and 99 page steps (3.67x, bound 8x). Go user + sys, seven alternating pairs on 11fe4dc6a and this tree, min/median seconds for 200 small documents 1.7902/1.8335 to 1.8322/1.8370 (+0.2% median), book24 1.0657/1.0801 to 1.0629/1.0791. Four-host inventory against 11fe4dc6a ran locally because remote-gates pushes a temporary branch. Reused the matching Kin and input hashes of run 51007012777 for the baseline, rendered all 1,834 inputs on four hosts locally (7,336 renders) and re-rendered the changed baseline PDFs with Go. The four hosts agree on every PDF. The strict identity check failed on three intentional fixes (1,831 unchanged). In css-writing-modes/table-progression-vlr-002.html, table-progression-vrl-002.html and table-progression-002-ref.html five floated tables were absent, including in the reference. All five now paint in each. The three full-page rasters agree at 96 dpi before and after, previously on instructions alone. The five table wrappers in each lie below the in-flow paragraph and outside the auto-height body (CSS 2.2 §§10.6.3, 17.4), recorded by hand in fragassert. See data/d1791/inventory-summary.json. SPEC §2.2.1 updated. After mutation and rebase on 11fe4dc6a the required-tools engine passed 7,265 checks and unit passed 1,829 laws in each of Go, Rust and C#. No Kin problems. |

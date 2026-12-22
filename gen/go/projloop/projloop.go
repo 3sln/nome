@@ -1975,7 +1975,7 @@ func pjPageLocal(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 				var ob int32 = port.CellsAt(pall, q2+1)
 				var ofr int32 = port.CellsAt(pall, q2+2)
 				if (ob >= 0) && (ob < nbx) {
-					if (blocklayout.BlLineCount(lines, ob) > 0) && (fragment.FrIsComplete(frags, ofr) == 0) {
+					if (blocklayout.BlLineCount(lines, ob) > 0) && ((fragment.FrIsComplete(frags, ofr) == 0) || (fragment.FrBandOut(frags, ofr) > 0)) {
 						if (port.CellsAt(first, ob) >= 0) && (port.CellsAt(first, ob) < low) {
 							low = port.CellsAt(first, ob)
 						}
@@ -2061,7 +2061,7 @@ func pjPageLocal(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 						floats = 1
 					}
 					if (live == 1) && ((port.CellsAt(tick, box) != stamp) && (port.CellsAt(fits, box) < 4)) {
-						if (blocklayout.BlLineCount(lines, box) > 0) && (fragment.FrIsComplete(frags, frag) == 1) {
+						if (blocklayout.BlLineCount(lines, box) > 0) && ((fragment.FrIsComplete(frags, frag) == 1) && (fragment.FrBandOut(frags, frag) == 0)) {
 							port.CellsSet(tick, box, stamp)
 							port.CellsPush(plist, box)
 							if port.CellsAt(first, box) < fmin {
@@ -2128,6 +2128,29 @@ func pjPageLocal(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 					port.CellsDrop(pb, 0)
 				}
 				if PjPageCandsX(boxes, plist, pb, tbands, picked, rnd, pins, hent, hrows, pcand, nb, rwBix, rwBlist, tmode, pinsIx, pinsList, pmode, brk, fits, relaxed) > 0 {
+					// D1792: a full-width float may push this first line
+					// through many pages. Read its actual continuations in
+					// one trial before refitting, then rewind as usual.
+					// Only the proposed text bands change. The next layout
+					// checks them against the paragraph's real slices,
+					// once the last slice is in, within the same fit cap.
+					if (going == 1) && (floats == 1) {
+						var fp int32 = round.RdBlockingFloat(frags, sub, boxes, facts, model, pw, shapes, shix, pix, nb, p, round.RdPageRoom(psizes, p, room))
+						if fp >= 0 {
+							var later *port.Cells = port.NewCells()
+							var follow int32 = 1
+							for follow == 1 {
+								var q int32 = port.CellsLen(pagefrags)
+								var more int32 = round.RdPagesStep(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, room, mode, dir, 1, -1, port.NewCells(), port.NewCells(), port.NewCells(), prec, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), work, pst)
+								follow = 0
+								if port.CellsLen(pagefrags) > q {
+									port.CellsDrop(later, 0)
+									round.RdPlacePageIn(frags, links, psizes, model, facts, port.CellsAt(pagefrags, q), q, inline, room, 0, later)
+									follow = more * round.RdFollowFloat(frags, sub, fp, later, round.RdPageRoom(psizes, q, room), nb)
+								}
+							}
+						}
+					}
 					if tmode == 1 {
 						if PjXtPutNb(tbands, nb, rowsof, nbx, rwBix, rwBlist) == 0 {
 							PjXtClose(boxes, tbands, rwBix, rwBlist, nbx)

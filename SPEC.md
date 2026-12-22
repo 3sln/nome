@@ -2895,7 +2895,7 @@ first round lays out unbanded lines and the next one corrects them.
 
 **On the page path a round fits its paragraphs page by page** (BA10c′,
 D1471, D1475). From round 1 on, where the text stage's re-fit can serve
-(`tp-refit-can`: no line-clamp run, cursor, math or post-order walk), the
+(`tp-refit-can` excludes a line-clamp run, the cursor and math), the
 layout and text stages of a round interleave at page granularity
 (`pj-page-local`): each page is laid out; the paragraphs whole by its end are
 banded by the floats of the pages they are on, in the form the round carries
@@ -2945,6 +2945,15 @@ rounds the fixpoint the round-at-a-time loop reached in up to eight (the
 four-host inventory is byte-identical, D1471). The frame path (named pages,
 footnotes, margin boxes) still corrects a paragraph's lines a whole round
 later.
+
+D1792 preserves a post-order text walk and its inverse in the kept pass so
+each refit measures changed boxes and their ancestors in that same order.
+A sliced paragraph stays open until its final slice. When a rectangular float
+blocks the whole first line through the page end, the fit follows the float
+through actual later page layouts while it still fills the same measure from
+the top. It includes those fragments in the proposed bands, rewinds, and
+checks the proposal against the paragraph's new placements. A slice holding
+every line's midpoint contributes bands even when it needs no line filter.
 
 **A float inside inline content adds nothing to what is carried** (P3.13 inline
 floats, D985), nor to its line's height: its placeholder's line metrics are
@@ -3116,19 +3125,20 @@ than a page that does not clip (`overflow: visible`, a block container) carries
 its definite size on as a block does, its rest at the next fragmentainer's top
 (D1298's split, which an empty sized float did not take: laid out whole, its
 rest was lost), and a formatting context's root holding a float that broke ends
-past its end, its end edge after the float's rest. **A block-container float a
-fresh page holds breaks too** (D1753): where its margin box passes the page's end it is laid out
+past its end, its end edge after the float's rest. **A float a fresh page holds breaks
+too** (D1753, D1792): where its margin box passes the page's end it is laid out
 against the room left and its rest goes on at the next page's top. It still
 moves whole where its own or its parent box's `break-inside` avoids the break,
 where it comes back unbroken (monolithic: a clipping or replaced float) and
 where its only break is one its orphans or widows refuse or one before its
 first child (the break before the float is the better one, D1017's rule for a
-block). A block-container float's band rows are read at its placement on each
+block). A float's band rows are read at its placement on each
 page (D1752): a paragraph's lines beside the float's rest on the next page are
-banded by the rest, as those beside its first part are by that part. A flex,
-grid or table float, and an inline float (anchored in a paragraph's line),
-still moves whole, and a flex, grid or table float that crosses pages bands
-from its first placement only.
+banded by the rest, as those beside its first part are by that part. This
+includes flex, grid and table floats (D1792). For a table the wrapper floats
+and its grid stays in flow inside it (CSS 2.1 §17.4). A break inside the
+first child leaves a child fragment and may resume that same child. An
+inline float anchored in a paragraph's line still moves whole.
 **A sliced line's inline-block is drawn on every page** (D1747, css-break-3 §4.1,
 §4.4). A paragraph whose line no page holds is sliced (B1); each page's
 placement lays the line's inline-blocks out again and places them through its
@@ -3312,10 +3322,16 @@ broke moved whole), a grid's row on the continuation sized by that rest.
 Since D1778 one whose size (or what is left of it) ENDS inside the room while
 its content breaks past it ends there, at that size and its whole end edge
 (`bl-item-box-ends`, as a block's `bl-size-ends`), consuming it, and a
-continuation with it all consumed is nought tall (`bl-item-spent`): its
+continuation with it all consumed has zero content height (`bl-item-spent`): its
 content past its box is a parallel flow (css-break-3 2.1), where it filled the
 room (`bl-break-fill`) and was laid out content-sized again on every later
 page -- a `height: 20px` item's background round its child's three pages.
+D1791 applies this on resumption even when the remaining height fits.
+The whole trial of an auto-height flex row or grid reports the reach of
+its items' overflow so the parent can break that overflow at the page end.
+A spent fragment with `box-decoration-break: clone` retains both cloned
+edges around its zero content height (css-break-3 §5.4). Its block-start
+edge starts at the fragment's origin and the child follows that edge.
 Since D1696 one whose LINES break there is sized by its box model on that
 first fragment too (`bl-item-broke-whole`), so it fills the room rather than
 its lines' height (40px of a 50px room, its continuation 160px; a block's and

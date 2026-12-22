@@ -1430,6 +1430,14 @@ internal static class Blocklayout {
         if (Boxtree.BxAt(boxes, box, Boxtree.BfEl()) < 0) {
             return 0;
         }
+        // D1792: a flex or grid float also carries its size. With
+        // no items the block walk breaks the empty space directly.
+        if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItFlex()) {
+            return 1;
+        }
+        if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItGrid()) {
+            return 1;
+        }
         if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItFlow()) {
             return 1;
         }
@@ -1448,6 +1456,9 @@ internal static class Blocklayout {
         if (BmAt(model, box, BmFlexWrap()) != 0) {
             return 0;
         }
+        if (BlFloatCarries(boxes, facts, model, box) == 1) {
+            return 1;
+        }
         return BlFlowsCtx(boxes, facts, model, box);
     }
     internal static int BlColFlows(Port.Cells boxes, Port.Cells facts, Port.Cells model, int box) {
@@ -1463,6 +1474,9 @@ internal static class Blocklayout {
         // a grid item's contents are a parallel flow) -- `bl-grid-run`.
         if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) != Display.ItGrid()) {
             return 0;
+        }
+        if (BlFloatCarries(boxes, facts, model, box) == 1) {
+            return 1;
         }
         return BlFlowsCtx(boxes, facts, model, box);
     }
@@ -4594,11 +4608,17 @@ internal static class Blocklayout {
         }
         return carried + took;
     }
+    internal static int BlSpentEdges(Port.Cells model, Port.Cells brk, int box) {
+        // D1791 (css-break-3 5.4): a spent continuation wraps zero
+        // content in both cloned edges. A slice spent both earlier.
+        int start = BlEdgeStart(model, brk, box, 1);
+        return start + BlEdgeEnd(model, brk, box, 0);
+    }
     internal static int BlOverflowSize(Port.Cells model, Port.Cells brk, int box, int spent, int ends, int bsize, int top, int carried) {
-        // A spent box's fragment is nought; one that ends here is what
-        // was left of its size with its whole end edge.
+        // A spent box keeps only cloned edges. One that ends here
+        // keeps what was left of its size and its whole end edge.
         if (spent == 1) {
-            return 0;
+            return BlSpentEdges(model, brk, box);
         }
         if (ends == 0) {
             return bsize;
@@ -4823,7 +4843,7 @@ internal static class Blocklayout {
         BlBuffer(kidbuf, f, Lu.LuAdd(Lu.LuAdd(Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())), fi), mis), Lu.LuAdd(fb, mbs));
         return f;
     }
-    internal static int BlFloatSplits(Port.Cells flts, Port.Cells tokens, Port.Cells brk, Port.Cells boxes, int box, int kid, int side, int w, int h, int at, int avail, int split, int pageroom, int kind) {
+    internal static int BlFloatSplits(Port.Cells flts, Port.Cells tokens, Port.Cells brk, int box, int kid, int side, int w, int h, int at, int avail, int split, int pageroom, int kind) {
         // B2 (D1298): whether a float FRAGMENTS here (CSS 2.1 9.5,
         // css-break-3 4.4) -- laid out again against `split`, the room a
         // break inside it may use, where its margin box would pass that
@@ -4835,11 +4855,8 @@ internal static class Blocklayout {
         // float whose `break-inside`, or its parent box's (a break inside
         // the float is one inside that box), avoids the break still moves
         // whole (`bl-float-defers`), as does one that finds no legal break
-        // inside (`bl-float-whole`). And only a BLOCK CONTAINER float (a
-        // flow or flow-root box): a flex, grid or table float a fresh page
-        // holds still moves whole -- breaking one against the room left
-        // kept a measure-flexgrid document's rounds from settling (B25
-        // leftovers (83) (e)).
+        // inside (`bl-float-whole`). D1792: this includes flex, grid and
+        // table floats, now banded at every placement.
         if (split == Lu.LuNone()) {
             return 0;
         }
@@ -4847,9 +4864,6 @@ internal static class Blocklayout {
             return 0;
         }
         if ((h <= pageroom) && (BlTokenAt(tokens, kid) < 0)) {
-            if ((Boxtree.BxAt(boxes, kid, Boxtree.BfInner()) != Display.ItFlow()) && (Boxtree.BxAt(boxes, kid, Boxtree.BfInner()) != Display.ItFlowRoot())) {
-                return 0;
-            }
             if (Breaks.BkAvoids(BlBreakAt(brk, kid, BlInside()), kind) == 1) {
                 return 0;
             }
@@ -4885,8 +4899,11 @@ internal static class Blocklayout {
         if (BlIllegalWithin(frags, brk, lines, tokens, from, g, kind) == 1) {
             return 1;
         }
+        // D1792: token zero also resumes INSIDE the first child,
+        // e.g. the grid of a floated table. Only a break before it
+        // leaves the float with no child fragment.
         if ((Fragment.FrAt(frags, g, Fragment.FfBreak()) == 0) && (Boxtree.BxAt(boxes, kid, Boxtree.BfCount()) > 0)) {
-            if (BlLineCount(lines, kid) == 0) {
+            if ((BlLineCount(lines, kid) == 0) && (Fragment.FrAt(frags, g, Fragment.FfCount()) == 0)) {
                 return 1;
             }
         }
@@ -4914,7 +4931,7 @@ internal static class Blocklayout {
         if (fcw > 0) {
             fat = Floats.FlClear(flts, fcw - 1, top);
         }
-        if (BlFloatSplits(flts, tokens, brk, boxes, box, kid, fside, fw, fh, fat, avail, split, pageroom, kind) == 1) {
+        if (BlFloatSplits(flts, tokens, brk, box, kid, fside, fw, fh, fat, avail, split, pageroom, kind) == 1) {
             int sat = Floats.FlPlaceBlock(flts, fside, fw, fh, fat, avail);
             int left = split - Lu.LuAdd(sat, fmbs);
             if (left > 0) {
@@ -5932,7 +5949,10 @@ internal static class Blocklayout {
                 rspent = BlFlexFlows(boxes, facts, model, box);
             }
         }
-        if ((single == 1) && ((own == Flexcross.CaNone()) && (finside == 0))) {
+        // D1791: on resumption too. The remaining box can fit while
+        // its child goes on. Report that reach to the parent's whole
+        // trial (bl-spills), then cut the overflow with the room known.
+        if ((single == 1) && ((own == Flexcross.CaNone()) && (rspent == 0))) {
             if (BlAutoCut(boxes, facts, model, box) == 1) {
                 rreach = BlColReach(frags, links, results, boxes, facts, model, kidbuf, kmark, count);
                 if (room != Lu.LuNone()) {
@@ -8845,9 +8865,9 @@ internal static class Blocklayout {
         int creach = 0;
         int ocut = 0;
         int ecroom = BlCloneRoom(model, brk, box, room);
-        // D1523: a spent continuation has no extent of its own.
+        // D1791: only content is spent. Both cloned edges remain.
         if (cspent == 1) {
-            total = 0;
+            total = BlSpentEdges(model, brk, box);
         }
         // D1523: how far a definite (or spent) column's items reach,
         // where its overflow flows on (`bl-col-flows`).
@@ -10566,6 +10586,14 @@ internal static class Blocklayout {
         }
         return 1;
     }
+    internal static int BlGridRowSlack(Port.Cells boxes, Port.Cells facts, Port.Cells model, int box) {
+        // D1792: the float carries a definite grid's rest too, so its
+        // row can take the same break in an item's slack as an auto grid.
+        if (BlFloatCarries(boxes, facts, model, box) == 1) {
+            return 1;
+        }
+        return BlGridPlain(facts, model, box);
+    }
     internal static int BlGridFresh(Port.Cells facts, Port.Cells model, Port.Cells brk, int box, int need, int room, int pageroom, int frame, int already) {
         // D1574: whether a grid row `need` tall that nothing else splits
         // (`already`) is tried as a row a fresh page holds that passes the
@@ -12148,7 +12176,7 @@ internal static class Blocklayout {
                 }
                 if (BlGridSingle(kidbuf, kmark, count, frags, model, box, r0) == 1) {
                     int gw0 = BlSplitWants(Port.CellsAt(cands, r0), room, pageroom, gframe);
-                    int gplain = BlGridPlain(facts, model, box);
+                    int gplain = BlGridRowSlack(boxes, facts, model, box);
                     int gfresh = BlGridFresh(facts, model, brk, box, Port.CellsAt(cands, r0), room, pageroom, gframe, ginside + gw0);
                     if (((ginside + gw0) + gfresh) >= 1) {
                         if ((growroom == Lu.LuNone()) || (growroom > 0)) {
@@ -12334,7 +12362,7 @@ internal static class Blocklayout {
                                     // D1574: and one a fresh page holds whose items
                                     // break inside the room left below its top.
                                     int gw2 = BlSplitWants(Port.CellsAt(cands, stop), room, pageroom, room - rowroom);
-                                    int gplain2 = BlGridPlain(facts, model, box);
+                                    int gplain2 = BlGridRowSlack(boxes, facts, model, box);
                                     int gforced2 = BlGridRowForced(model, brk, frags, kidbuf, kmark, count, box, stop);
                                     int gfresh2 = BlGridFresh(facts, model, brk, box, Port.CellsAt(cands, stop), room - goff, pageroom, room - rowroom, gw2 + gforced2);
                                     if (((gw2 + gfresh2) >= 1) && ((rowroom - goff) > 0)) {
@@ -12765,6 +12793,14 @@ internal static class Blocklayout {
             }
         }
         Port.CellsDrop(kidbuf, ibase + (linked * 3));
+        // D1791: a resumed grid's whole trial must report overflow
+        // even if the rows themselves now fit. Read the actual window
+        // offsets after shifting and truncating the first margin.
+        if ((ginside == 1) && (room == Lu.LuNone())) {
+            if (BlAutoCut(boxes, facts, model, box) == 1) {
+                greach = BlColReach(frags, links, results, boxes, facts, model, kidbuf, ibase, linked);
+            }
+        }
         // The content starts with the window's rows and their gaps.
         int content = 0;
         int rr = r0;
@@ -17716,17 +17752,21 @@ internal static class Blocklayout {
                 return BlTable(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, kind, mode, dir, 0);
             }
         }
-        // A FLEX ROW IS ITS OWN ALGORITHM (D946).
-        // AND A GRID IS ITS OWN ALGORITHM TOO (D951).
-        if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItGrid()) {
-            return BlGridAt(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir);
-        }
-        if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItFlex()) {
-            int fdir = BmAt(model, box, BmFlexDir());
-            if (fdir < 2) {
-                return BlFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, fdir, Lu.LuNone());
-            } else {
-                return BlFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, kind, mode, dir, fdir - 2, Lu.LuNone());
+        // D1792: no items to lay out in an empty, sized float. Its
+        // class C break and consumption are the block walk's.
+        int innerKind = Boxtree.BxAt(boxes, box, Boxtree.BfInner());
+        if ((innerKind == Display.ItGrid()) || (innerKind == Display.ItFlex())) {
+            if ((Boxtree.BxAt(boxes, box, Boxtree.BfCount()) > 0) || ((BlFloatCarries(boxes, facts, model, box) == 0) || (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 1))) {
+                if (innerKind == Display.ItGrid()) {
+                    return BlGridAt(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir);
+                } else {
+                    int fdir = BmAt(model, box, BmFlexDir());
+                    if (fdir < 2) {
+                        return BlFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, fdir, Lu.LuNone());
+                    } else {
+                        return BlFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, kind, mode, dir, fdir - 2, Lu.LuNone());
+                    }
+                }
             }
         }
         // AND A MULTICOL CONTAINER (P4.9 S2), a block container whose

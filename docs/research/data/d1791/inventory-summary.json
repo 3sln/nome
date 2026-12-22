@@ -1,0 +1,59 @@
+{
+ "baseline": "11fe4dc6a922532060881dba347e9fcbfaf3114e",
+ "before": "11fe4dc6a922532060881dba347e9fcbfaf3114e",
+ "after": "D1791-D1792",
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ],
+ "shards": {
+  "0": {
+   "file": "inventory-0.json",
+   "inputs": 459,
+   "identical": 458
+  },
+  "1": {
+   "file": "inventory-1.json",
+   "inputs": 459,
+   "identical": 458
+  },
+  "2": {
+   "file": "inventory-2.json",
+   "inputs": 458,
+   "identical": 457
+  },
+  "3": {
+   "file": "inventory-3.json",
+   "inputs": 458,
+   "identical": 458
+  }
+ },
+ "inputs": 1834,
+ "renders": 7336,
+ "identical": 1831,
+ "hosts_agree": true,
+ "changed": {
+  "test/wpt/css/css-writing-modes/table-progression-002-ref.html": {
+   "before": "c72522b3d84dac62d39d55b92462ab4497ad772542e27c526087298d7464a96c",
+   "after": "084b2e10ede03305fde42dfce57171dc01cfc7a55809868e05a08011fcb39612",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/table-progression-vlr-002.html": {
+   "before": "c72522b3d84dac62d39d55b92462ab4497ad772542e27c526087298d7464a96c",
+   "after": "cfd92181ce59a908ce240efd69b30bd7117421d0eef0bee439833d8aa7712b25",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/table-progression-vrl-002.html": {
+   "before": "c72522b3d84dac62d39d55b92462ab4497ad772542e27c526087298d7464a96c",
+   "after": "cfd92181ce59a908ce240efd69b30bd7117421d0eef0bee439833d8aa7712b25",
+   "hosts_agree": true
+  }
+ },
+ "disagree": {},
+ "expect_after_identical": false,
+ "unbalanced": {},
+ "verdict": "PASS",
+ "reasons": []
+}

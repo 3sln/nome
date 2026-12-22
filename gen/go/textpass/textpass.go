@@ -5642,7 +5642,7 @@ func tpUniSlot(keys *port.Cells, key int32) int32 {
 }
 
 func TpKeptHeader() int32 {
-	return 9
+	return 10
 }
 
 func TpKeptReady(kept *port.Cells, n int32, reuse int32, nfaces int32) int32 {
@@ -5714,6 +5714,7 @@ func TpKeptStore(kept *port.Cells, n int32, nfaces int32, widths *port.Cells, lm
 	port.CellsPush(kept, port.CellsLen(up))
 	port.CellsPush(kept, port.CellsLen(bparents))
 	port.CellsPush(kept, 0)
+	port.CellsPush(kept, 0)
 	port.CellsAppend(kept, widths, 0, port.CellsLen(widths))
 	port.CellsAppend(kept, lmetrics, 0, port.CellsLen(lmetrics))
 	port.CellsAppend(kept, ubidi, 0, port.CellsLen(ubidi))
@@ -5722,7 +5723,34 @@ func TpKeptStore(kept *port.Cells, n int32, nfaces int32, widths *port.Cells, lm
 	return port.CellsLen(kept)
 }
 
-func TpRefitOk(clamps int32, cursor int32, image int32, math int32, order int32) int32 {
+func tpKeepOrder(kept *port.Cells, order *port.Cells, n int32) int32 {
+	if (n == 0) || (port.CellsLen(order) != n) {
+		return 0
+	}
+	if port.CellsAt(kept, 9) > 0 {
+		return 0
+	}
+	var base int32 = port.CellsLen(kept)
+	var i int32 = 0
+	port.CellsSet(kept, 9, base)
+	port.CellsAppend(kept, order, 0, n)
+	port.CellsAppend(kept, order, 0, n)
+	for i < n {
+		port.CellsSet(kept, (base+n)+port.CellsAt(order, i), i)
+		i += 1
+	}
+	return 0
+}
+
+func tpRefitRank(boxes *port.Cells, kept *port.Cells, b int32) int32 {
+	keptV := kept.V
+	if keptV[9] == 0 {
+		return boxtree.BxRank(boxes, b)
+	}
+	return keptV[(keptV[9]+boxtree.BxCount(boxes))+b]
+}
+
+func TpRefitOk(clamps int32, cursor int32, image int32, math int32) int32 {
 	// Whether a round may re-fit only its changed paragraphs (D1470):
 	// 0 not, 1 yes, 2 yes with the inline rectangles kept (R2).
 	if clamps > 0 {
@@ -5732,9 +5760,6 @@ func TpRefitOk(clamps int32, cursor int32, image int32, math int32, order int32)
 		return 0
 	}
 	if math != 0 {
-		return 0
-	}
-	if order > 0 {
 		return 0
 	}
 	if image != 0 {
@@ -6394,14 +6419,17 @@ func TpTextPassLift(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attr
 	// BA10a' (D1470): A ROUND'S PASS LEAVES what `tp-refit` starts the
 	// next round from -- the line metrics with every inline-block's
 	// taken, every box's last baseline -- and whether it may: none of
-	// the walks it does not do (a line-clamp run, the cursor, painted
-	// inline boxes, math, the post-order walk) is in the document.
+	// the walks it does not do (a line-clamp run, the cursor, math)
+	// is in the document. D1792: keep the post-order walk too.
 	if ((reuse >= 3) || (kwant == 1)) && (TpKeptReady(kept, n, 3, int32(len(faces))) == 1) {
 		port.CellsDrop(lmpost, 0)
 		port.CellsAppend(lmpost, lmetrics, 0, port.CellsLen(lmetrics))
 		port.CellsDrop(lbpost, 0)
 		port.CellsAppend(lbpost, lastBase, 0, port.CellsLen(lastBase))
-		port.CellsSet(kept, 8, TpRefitOk(clamps, cursorActive, imageInline, hasMath, port.CellsLen(boxOrder)))
+		port.CellsSet(kept, 8, TpRefitOk(clamps, cursorActive, imageInline, hasMath))
+		if port.CellsAt(kept, 8) > 0 {
+			tpKeepOrder(kept, boxOrder, n)
+		}
 	}
 	if deferCells == 1 {
 		return deferred
@@ -6646,7 +6674,7 @@ func TpRefitIn(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		for si < port.CellsLen(order) {
 			var sv int32 = port.CellsAt(order, si)
 			var sj int32 = si - 1
-			for (sj >= 0) && (boxtree.BxRank(boxes, port.CellsAt(order, sj)) < boxtree.BxRank(boxes, sv)) {
+			for (sj >= 0) && (tpRefitRank(boxes, kept, port.CellsAt(order, sj)) < tpRefitRank(boxes, kept, sv)) {
 				port.CellsSet(order, sj+1, port.CellsAt(order, sj))
 				sj -= 1
 			}
@@ -6656,9 +6684,12 @@ func TpRefitIn(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		total = port.CellsLen(order)
 	}
 	for step < total {
-		b = boxtree.BxRanked(boxes, (n-1)-step)
 		if int32(len(onlyV)) > 0 {
 			b = port.CellsAt(order, step)
+		} else if port.CellsAt(kept, 9) > 0 {
+			b = port.CellsAt(kept, port.CellsAt(kept, 9)+((n-1)-step))
+		} else {
+			b = boxtree.BxRanked(boxes, (n-1)-step)
 		}
 		if TpContextKept(boxes, kids, facts, ctxs, b) == 1 {
 			if (TcAt(tc, b, TcValid()) == 1) && (port.CellsAt(tdirty, b) == 0) && (TcBandsSame(tc, tdata, b, bands, bix, blist) == 1) && (TcAt(tc, b, TcRectsOn()) == rmode) {

@@ -260,6 +260,14 @@ internal static class Tablelayout {
                     Adjoin.AfSet(facts, b, Adjoin.AfBfc(), 1);
                 }
                 TlPartWs(model, edges, boxes, b, ws);
+                // D1792: tl-part moves float to the wrapper (CSS 2.1
+                // 17.4). Move the flow flags with it or the wrapper
+                // stays in flow and its grid disappears from layout.
+                int wrap = Port.CellsAt(ws, 1);
+                if ((wrap >= 0) && (Blocklayout.BmAt(model, b, Blocklayout.BmFloat()) != 0)) {
+                    Adjoin.AfSet(facts, wrap, Adjoin.AfFlow(), 0);
+                    Adjoin.AfSet(facts, b, Adjoin.AfFlow(), 1);
+                }
                 TlPartFrom(model, b, ws);
                 if (Port.CellsLen(raw) > 0) {
                     TlPartFrom(raw, b, ws);

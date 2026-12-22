@@ -6015,28 +6015,15 @@ pub(crate) fn rd_bix_floats_ranked(boxes: &mut crate::port::Cells, placed: &mut 
     }
     return 0;
 }
-pub(crate) fn rd_bix_float_listed(boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, placed: &mut crate::port::Cells, ix: &mut crate::port::Cells, i: i32, lo: i32, hi: i32) -> i32 {
-    // Whether placement `i` goes in its page's float list: a box from
-    // `lo` to `hi` that floats, at EVERY placement where it is a block
-    // container (a flow or flow-root box, the floats D1753 breaks), at
-    // its first only otherwise -- a flex, grid or table float that
-    // crosses pages is read where it starts, as before D1752 (read at
-    // each placement, a measure-flexgrid document's grid floats taller
-    // than a page kept its rounds from settling; B25 leftovers (83) (e)).
+pub(crate) fn rd_bix_float_listed(facts: &mut crate::port::Cells, model: &mut crate::port::Cells, placed: &mut crate::port::Cells, i: i32, lo: i32, hi: i32) -> i32 {
+    // D1792: every fragment excludes lines on its own page, including
+    // a flex, grid or table float. The page-local and full walks
+    // read the same placements, each within its own range.
     let b: i32 = rd_fp_at(placed, i, rd_fp_box());
     if (b < lo) || (b > hi) {
         return 0;
     }
-    if rd_is_float(facts, model, b) == 0 {
-        return 0;
-    }
-    if (bx_at(boxes, b, bf_inner()) == it_flow()) || (bx_at(boxes, b, bf_inner()) == it_flow_root()) {
-        return 1;
-    }
-    if crate::port::cells_at(ix, crate::port::cells_at(ix, 3) + b) == i {
-        return 1;
-    }
-    return 0;
+    return rd_is_float(facts, model, b);
 }
 pub(crate) fn rd_bix_floats_build(boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut ix: &mut crate::port::Cells, np: i32, lo: i32, hi: i32) -> i32 {
     // Sections 6 and 7 (D1752): each page's floats, as the PLACEMENTS
@@ -6053,7 +6040,7 @@ pub(crate) fn rd_bix_floats_build(boxes: &mut crate::port::Cells, facts: &mut cr
     let mut nf: i32 = 0;
     let mut i: i32 = 0;
     while i < m {
-        if rd_bix_float_listed(boxes, facts, model, placed, ix, i, lo, hi) == 1 {
+        if rd_bix_float_listed(facts, model, placed, i, lo, hi) == 1 {
             rd_bix_bump(ix, (foff + rd_fp_at(placed, i, rd_fp_page())) + 1);
             nf += 1;
         }
@@ -6072,7 +6059,7 @@ pub(crate) fn rd_bix_floats_build(boxes: &mut crate::port::Cells, facts: &mut cr
     }
     i = 0;
     while i < m {
-        if rd_bix_float_listed(boxes, facts, model, placed, ix, i, lo, hi) == 1 {
+        if rd_bix_float_listed(facts, model, placed, i, lo, hi) == 1 {
             let pg: i32 = rd_fp_at(placed, i, rd_fp_page());
             let at2: i32 = crate::port::cells_at(ix, fcur + pg);
             crate::port::cells_set(ix, fmem + at2, i);
@@ -6682,6 +6669,92 @@ pub(crate) fn rd_para_bands_at(frags: &mut crate::port::Cells, placed: &mut crat
     }
     return 0;
 }
+pub fn rd_blocking_float(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, windows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut shix: &mut crate::port::Cells, ix: &mut crate::port::Cells, nb: &mut crate::port::Cells, page: i32, room: i32) -> i32 {
+    let at: i32 = crate::port::cells_len(nb) - rd_bands_stride();
+    if at < 2 {
+        return -1;
+    }
+    if crate::port::cells_at(nb, at + 2) > 0 {
+        return -1;
+    }
+    if crate::port::cells_at(nb, 6) > 0 {
+        return -1;
+    }
+    let para: i32 = crate::port::cells_at(nb, 0);
+    let last: i32 = rd_bix_placed_hi(ix, para) - 1;
+    let pp: i32 = rd_bix_placed(ix, last);
+    let pf: i32 = rd_fp_at(placed, pp, rd_fp_frag());
+    let x: i32 = rd_fp_at(placed, pp, rd_fp_inline()) + bm_at(model, para, bm_edges_inline_start());
+    let y: i32 = rd_fp_at(placed, pp, rd_fp_block()) + bm_at(model, para, bm_edges_block_start());
+    let w: i32 = fr_at(frags, pf, ff_inline_size()) - (bm_at(model, para, bm_edges_inline_start()) + bm_at(model, para, bm_edges_inline_end()));
+    let hi: i32 = rd_bix_floats_hi(ix, page);
+    let mut m: i32 = rd_bix_floats_lo(ix, page);
+    if rd_fp_at(placed, pp, rd_fp_page()) != page {
+        return -1;
+    }
+    if rd_lw_at(windows, pp, rd_lw_shift()) != 0 {
+        return -1;
+    }
+    if rd_lw_inline(windows, pp) != 0 {
+        return -1;
+    }
+    if crate::port::cells_at(nb, at + 3) < w {
+        return -1;
+    }
+    if (y + crate::port::cells_at(nb, at + 5)) != room {
+        return -1;
+    }
+    if af_at(facts, para, af_bfc()) == 1 {
+        return -1;
+    }
+    while m < hi {
+        let fp: i32 = rd_bix_float(ix, m);
+        let b: i32 = rd_fp_at(placed, fp, rd_fp_box());
+        let f: i32 = rd_fp_at(placed, fp, rd_fp_frag());
+        let fx: i32 = rd_fp_at(placed, fp, rd_fp_inline());
+        let fy: i32 = rd_fp_at(placed, fp, rd_fp_block());
+        if (fr_is_complete(frags, f) == 0) && (((fy + fr_at(frags, f, ff_block_size())) == room) && (((fx - x) == crate::port::cells_at(nb, at + 2)) && ((((fx - x) + fr_at(frags, f, ff_inline_size())) == crate::port::cells_at(nb, at + 3)) && (((fy - y) == crate::port::cells_at(nb, at + 4)) && ((rd_precedes(boxes, ix, b, para) == 1) && ((rd_bfc_of(ix, facts, b) == rd_bfc_of(ix, facts, para)) && ((rd_float_side(boxes, ix, facts, model, b) == crate::port::cells_at(nb, at + 1)) && (ex_rec_find_ix(shapes, shix, b) < 0)))))))) {
+            return fp;
+        }
+        m += 1;
+    }
+    return -1;
+}
+pub fn rd_follow_float(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, fp: i32, later: &mut crate::port::Cells, room: i32, mut nb: &mut crate::port::Cells) -> i32 {
+    // Append the next actual placement as if the paragraph continued
+    // beside it. Stop at any change of geometry, or the last part.
+    let b: i32 = rd_fp_at(placed, fp, rd_fp_box());
+    let w: i32 = fr_at(frags, rd_fp_at(placed, fp, rd_fp_frag()), ff_inline_size());
+    let mut i: i32 = 0;
+    while i < rd_fp_count(later) {
+        if rd_fp_at(later, i, rd_fp_box()) == b {
+            let f: i32 = rd_fp_at(later, i, rd_fp_frag());
+            let h: i32 = fr_at(frags, f, ff_block_size());
+            let at: i32 = crate::port::cells_len(nb) - rd_bands_stride();
+            let start: i32 = crate::port::cells_at(nb, at + 5);
+            let end: i32 = lu_add(start, h);
+            let mut j: i32 = 0;
+            if (rd_fp_at(later, i, rd_fp_block()) != 0) || ((rd_fp_at(later, i, rd_fp_inline()) != rd_fp_at(placed, fp, rd_fp_inline())) || ((fr_at(frags, f, ff_inline_size()) != w) || ((end <= start) || (h > room)))) {
+                return 0;
+            }
+            while j < 4 {
+                let v: i32 = crate::port::cells_at(nb, at + j);
+                crate::port::cells_push(nb, v);
+                j += 1;
+            }
+            crate::port::cells_push(nb, start);
+            crate::port::cells_push(nb, end);
+            let size: i32 = crate::port::cells_len(nb) - 2;
+            crate::port::cells_set(nb, 1, size);
+            if h < room {
+                return 0;
+            }
+            return 1 - fr_is_complete(frags, f);
+        }
+        i += 1;
+    }
+    return 0;
+}
 pub(crate) fn rd_para_bands_one(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, windows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut shix: &mut crate::port::Cells, para: i32, ix: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // One paragraph's rows, appended to `out` -- see `rd-para-bands`
     // for the arena `out` ends up holding.
@@ -6710,6 +6783,8 @@ pub(crate) fn rd_para_bands_one(frags: &mut crate::port::Cells, placed: &mut cra
     // EVERY PLACEMENT WITH A WINDOW, and the first one always: a
     // paragraph that did not break has one placement and no window, and
     // a later placement with none is one no window arena describes.
+    // D1792: except a slice containing every line's middle. It has
+    // no filter (rd-band-lines) but still has its own float band.
     let phi: i32 = rd_bix_placed_hi(ix, para);
     let mut pbfc: i32 = para;
     let mut seen: i32 = 0;
@@ -6722,7 +6797,7 @@ pub(crate) fn rd_para_bands_one(frags: &mut crate::port::Cells, placed: &mut cra
         let pp: i32 = rd_bix_placed(ix, pm);
         if seen == 0 {
             rd_para_bands_at(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, pbfc, ix, out);
-        } else if rd_lw_at(windows, pp, rd_lw_to()) >= 0 {
+        } else if (rd_lw_at(windows, pp, rd_lw_to()) >= 0) || (fr_at(frags, rd_fp_at(placed, pp, rd_fp_frag()), ff_band_size()) >= 0) {
             rd_para_bands_at(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, pbfc, ix, out);
         }
         seen = 1;

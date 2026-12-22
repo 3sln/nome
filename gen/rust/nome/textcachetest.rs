@@ -731,15 +731,14 @@ fn test_a_paragraph_s_own_glyph_table_is_cut_to_the_glyphs_nothing_before_named(
 fn test_a_round_re_fits_alone_only_where_no_walk_of_its_own_is_needed() {
     // BA10a' (D1470): `tp-refit` breaks paragraphs in the walk's order
     // one at a time; a line-clamp run (tree order, shared lines), the
-    // cursor, math and the post-order walk need the full pass. Painted
+    // cursor and math need the full pass. D1792 keeps post-order. Painted
     // inline boxes are kept with their records (R2), so they may.
-    crate::port::assert_eq(tp_refit_ok(0, 0, 0, 0, 0), 1, "a plain document");
-    crate::port::assert_eq(tp_refit_ok(0, 0, 1, 0, 0), 2, "with its inline rectangles kept");
-    crate::port::assert_eq(tp_refit_ok(1, 0, 0, 0, 0), 0, "a line-clamp container");
-    crate::port::assert_eq(tp_refit_ok(0, 1, 0, 0, 0), 0, "the cursor");
-    crate::port::assert_eq(tp_refit_ok(0, 0, 0, 1, 0), 0, "math");
-    crate::port::assert_eq(tp_refit_ok(0, 0, 0, 0, 7), 0, "the post-order walk");
-    crate::port::assert_eq(tp_refit_ok(0, 0, 1, 1, 0), 0, "math, whatever else");
+    crate::port::assert_eq(tp_refit_ok(0, 0, 0, 0), 1, "a plain document");
+    crate::port::assert_eq(tp_refit_ok(0, 0, 1, 0), 2, "with its inline rectangles kept");
+    crate::port::assert_eq(tp_refit_ok(1, 0, 0, 0), 0, "a line-clamp container");
+    crate::port::assert_eq(tp_refit_ok(0, 1, 0, 0), 0, "the cursor");
+    crate::port::assert_eq(tp_refit_ok(0, 0, 0, 1), 0, "math");
+    crate::port::assert_eq(tp_refit_ok(0, 0, 1, 1), 0, "math, whatever else");
 }
 #[test]
 fn test_a_record_keeps_the_runs_its_pass_cut_first_then_the_rest() {

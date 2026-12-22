@@ -5278,7 +5278,7 @@ pub(crate) fn tp_uni_slot(keys: &mut crate::port::Cells, key: i32) -> i32 {
     return -1;
 }
 pub fn tp_kept_header() -> i32 {
-    return 9;
+    return 10;
 }
 pub fn tp_kept_ready(kept: &mut crate::port::Cells, n: i32, reuse: i32, nfaces: i32) -> i32 {
     // 1 when a pass may take its per-box rows from `kept`: a round's
@@ -5342,6 +5342,7 @@ pub fn tp_kept_store(mut kept: &mut crate::port::Cells, n: i32, nfaces: i32, wid
     crate::port::cells_push(kept, crate::port::cells_len(up));
     crate::port::cells_push(kept, crate::port::cells_len(bparents));
     crate::port::cells_push(kept, 0);
+    crate::port::cells_push(kept, 0);
     crate::port::cells_append(kept, widths, 0, crate::port::cells_len(widths));
     crate::port::cells_append(kept, lmetrics, 0, crate::port::cells_len(lmetrics));
     crate::port::cells_append(kept, ubidi, 0, crate::port::cells_len(ubidi));
@@ -5349,7 +5350,31 @@ pub fn tp_kept_store(mut kept: &mut crate::port::Cells, n: i32, nfaces: i32, wid
     crate::port::cells_append(kept, bparents, 0, crate::port::cells_len(bparents));
     return crate::port::cells_len(kept);
 }
-pub fn tp_refit_ok(clamps: i32, cursor: i32, image: i32, math: i32, order: i32) -> i32 {
+pub(crate) fn tp_keep_order(mut kept: &mut crate::port::Cells, order: &mut crate::port::Cells, n: i32) -> i32 {
+    if (n == 0) || (crate::port::cells_len(order) != n) {
+        return 0;
+    }
+    if crate::port::cells_at(kept, 9) > 0 {
+        return 0;
+    }
+    let base: i32 = crate::port::cells_len(kept);
+    let mut i: i32 = 0;
+    crate::port::cells_set(kept, 9, base);
+    crate::port::cells_append(kept, order, 0, n);
+    crate::port::cells_append(kept, order, 0, n);
+    while i < n {
+        crate::port::cells_set(kept, (base + n) + crate::port::cells_at(order, i), i);
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn tp_refit_rank(boxes: &mut crate::port::Cells, kept: &mut crate::port::Cells, b: i32) -> i32 {
+    if crate::port::cells_at(kept, 9) == 0 {
+        return bx_rank(boxes, b);
+    }
+    return crate::port::cells_at(kept, (crate::port::cells_at(kept, 9) + bx_count(boxes)) + b);
+}
+pub fn tp_refit_ok(clamps: i32, cursor: i32, image: i32, math: i32) -> i32 {
     // Whether a round may re-fit only its changed paragraphs (D1470):
     // 0 not, 1 yes, 2 yes with the inline rectangles kept (R2).
     if clamps > 0 {
@@ -5359,9 +5384,6 @@ pub fn tp_refit_ok(clamps: i32, cursor: i32, image: i32, math: i32, order: i32) 
         return 0;
     }
     if math != 0 {
-        return 0;
-    }
-    if order > 0 {
         return 0;
     }
     if image != 0 {
@@ -6001,14 +6023,17 @@ pub fn tp_text_pass_lift(boxes: &mut crate::port::Cells, kids: &mut crate::port:
     // BA10a' (D1470): A ROUND'S PASS LEAVES what `tp-refit` starts the
     // next round from -- the line metrics with every inline-block's
     // taken, every box's last baseline -- and whether it may: none of
-    // the walks it does not do (a line-clamp run, the cursor, painted
-    // inline boxes, math, the post-order walk) is in the document.
+    // the walks it does not do (a line-clamp run, the cursor, math)
+    // is in the document. D1792: keep the post-order walk too.
     if ((reuse >= 3) || (kwant == 1)) && (tp_kept_ready(kept, n, 3, (faces).len() as i32) == 1) {
         crate::port::cells_drop(lmpost, 0);
         crate::port::cells_append(lmpost, lmetrics, 0, crate::port::cells_len(lmetrics));
         crate::port::cells_drop(lbpost, 0);
         crate::port::cells_append(lbpost, last_base, 0, crate::port::cells_len(last_base));
-        crate::port::cells_set(kept, 8, tp_refit_ok(clamps, cursor_active, image_inline, has_math, crate::port::cells_len(box_order)));
+        crate::port::cells_set(kept, 8, tp_refit_ok(clamps, cursor_active, image_inline, has_math));
+        if crate::port::cells_at(kept, 8) > 0 {
+            tp_keep_order(kept, box_order, n);
+        }
     }
     if defer_cells == 1 {
         return deferred;
@@ -6233,7 +6258,7 @@ pub fn tp_refit_in(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells
         while si < crate::port::cells_len(order) {
             let sv: i32 = crate::port::cells_at(order, si);
             let mut sj: i32 = si - 1;
-            while (sj >= 0) && (bx_rank(boxes, crate::port::cells_at(order, sj)) < bx_rank(boxes, sv)) {
+            while (sj >= 0) && (tp_refit_rank(boxes, kept, crate::port::cells_at(order, sj)) < tp_refit_rank(boxes, kept, sv)) {
                 crate::port::cells_set(order, sj + 1, crate::port::cells_at(order, sj));
                 sj -= 1;
             }
@@ -6243,9 +6268,12 @@ pub fn tp_refit_in(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells
         total = crate::port::cells_len(order);
     }
     while step < total {
-        b = bx_ranked(boxes, (n - 1) - step);
         if crate::port::cells_len(only) > 0 {
             b = crate::port::cells_at(order, step);
+        } else if crate::port::cells_at(kept, 9) > 0 {
+            b = crate::port::cells_at(kept, crate::port::cells_at(kept, 9) + ((n - 1) - step));
+        } else {
+            b = bx_ranked(boxes, (n - 1) - step);
         }
         if tp_context_kept(boxes, kids, facts, ctxs, b) == 1 {
             if (tc_at(tc, b, tc_valid()) == 1) && (crate::port::cells_at(tdirty, b) == 0) && (tc_bands_same(tc, tdata, b, bands, bix, blist) == 1) && (tc_at(tc, b, tc_rects_on()) == rmode) {

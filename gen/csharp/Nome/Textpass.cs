@@ -5220,7 +5220,7 @@ internal static class Textpass {
         return -1;
     }
     public static int TpKeptHeader() {
-        return 9;
+        return 10;
     }
     public static int TpKeptReady(Port.Cells kept, int n, int reuse, int nfaces) {
         // 1 when a pass may take its per-box rows from `kept`: a round's
@@ -5284,6 +5284,7 @@ internal static class Textpass {
         Port.CellsPush(kept, Port.CellsLen(up));
         Port.CellsPush(kept, Port.CellsLen(bparents));
         Port.CellsPush(kept, 0);
+        Port.CellsPush(kept, 0);
         Port.CellsAppend(kept, widths, 0, Port.CellsLen(widths));
         Port.CellsAppend(kept, lmetrics, 0, Port.CellsLen(lmetrics));
         Port.CellsAppend(kept, ubidi, 0, Port.CellsLen(ubidi));
@@ -5291,7 +5292,31 @@ internal static class Textpass {
         Port.CellsAppend(kept, bparents, 0, Port.CellsLen(bparents));
         return Port.CellsLen(kept);
     }
-    public static int TpRefitOk(int clamps, int cursor, int image, int math, int order) {
+    internal static int TpKeepOrder(Port.Cells kept, Port.Cells order, int n) {
+        if ((n == 0) || (Port.CellsLen(order) != n)) {
+            return 0;
+        }
+        if (Port.CellsAt(kept, 9) > 0) {
+            return 0;
+        }
+        int @base = Port.CellsLen(kept);
+        int i = 0;
+        Port.CellsSet(kept, 9, @base);
+        Port.CellsAppend(kept, order, 0, n);
+        Port.CellsAppend(kept, order, 0, n);
+        while (i < n) {
+            Port.CellsSet(kept, (@base + n) + Port.CellsAt(order, i), i);
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int TpRefitRank(Port.Cells boxes, Port.Cells kept, int b) {
+        if (Port.CellsAt(kept, 9) == 0) {
+            return Boxtree.BxRank(boxes, b);
+        }
+        return Port.CellsAt(kept, (Port.CellsAt(kept, 9) + Boxtree.BxCount(boxes)) + b);
+    }
+    public static int TpRefitOk(int clamps, int cursor, int image, int math) {
         // Whether a round may re-fit only its changed paragraphs (D1470):
         // 0 not, 1 yes, 2 yes with the inline rectangles kept (R2).
         if (clamps > 0) {
@@ -5301,9 +5326,6 @@ internal static class Textpass {
             return 0;
         }
         if (math != 0) {
-            return 0;
-        }
-        if (order > 0) {
             return 0;
         }
         if (image != 0) {
@@ -5943,14 +5965,17 @@ internal static class Textpass {
         // BA10a' (D1470): A ROUND'S PASS LEAVES what `tp-refit` starts the
         // next round from -- the line metrics with every inline-block's
         // taken, every box's last baseline -- and whether it may: none of
-        // the walks it does not do (a line-clamp run, the cursor, painted
-        // inline boxes, math, the post-order walk) is in the document.
+        // the walks it does not do (a line-clamp run, the cursor, math)
+        // is in the document. D1792: keep the post-order walk too.
         if (((reuse >= 3) || (kwant == 1)) && (TpKeptReady(kept, n, 3, (faces).Length) == 1)) {
             Port.CellsDrop(lmpost, 0);
             Port.CellsAppend(lmpost, lmetrics, 0, Port.CellsLen(lmetrics));
             Port.CellsDrop(lbpost, 0);
             Port.CellsAppend(lbpost, lastBase, 0, Port.CellsLen(lastBase));
-            Port.CellsSet(kept, 8, TpRefitOk(clamps, cursorActive, imageInline, hasMath, Port.CellsLen(boxOrder)));
+            Port.CellsSet(kept, 8, TpRefitOk(clamps, cursorActive, imageInline, hasMath));
+            if (Port.CellsAt(kept, 8) > 0) {
+                TpKeepOrder(kept, boxOrder, n);
+            }
         }
         if (deferCells == 1) {
             return deferred;
@@ -6175,7 +6200,7 @@ internal static class Textpass {
             while (si < Port.CellsLen(order)) {
                 int sv = Port.CellsAt(order, si);
                 int sj = si - 1;
-                while ((sj >= 0) && (Boxtree.BxRank(boxes, Port.CellsAt(order, sj)) < Boxtree.BxRank(boxes, sv))) {
+                while ((sj >= 0) && (TpRefitRank(boxes, kept, Port.CellsAt(order, sj)) < TpRefitRank(boxes, kept, sv))) {
                     Port.CellsSet(order, sj + 1, Port.CellsAt(order, sj));
                     sj -= 1;
                 }
@@ -6185,9 +6210,12 @@ internal static class Textpass {
             total = Port.CellsLen(order);
         }
         while (step < total) {
-            b = Boxtree.BxRanked(boxes, (n - 1) - step);
             if (Port.CellsLen(only) > 0) {
                 b = Port.CellsAt(order, step);
+            } else if (Port.CellsAt(kept, 9) > 0) {
+                b = Port.CellsAt(kept, Port.CellsAt(kept, 9) + ((n - 1) - step));
+            } else {
+                b = Boxtree.BxRanked(boxes, (n - 1) - step);
             }
             if (TpContextKept(boxes, kids, facts, ctxs, b) == 1) {
                 if ((TcAt(tc, b, TcValid()) == 1) && (Port.CellsAt(tdirty, b) == 0) && (TcBandsSame(tc, tdata, b, bands, bix, blist) == 1) && (TcAt(tc, b, TcRectsOn()) == rmode)) {

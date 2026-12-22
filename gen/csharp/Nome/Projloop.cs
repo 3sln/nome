@@ -1792,7 +1792,7 @@ internal static class Projloop {
                     int ob = Port.CellsAt(pall, q2 + 1);
                     int ofr = Port.CellsAt(pall, q2 + 2);
                     if ((ob >= 0) && (ob < nbx)) {
-                        if ((Blocklayout.BlLineCount(lines, ob) > 0) && (Fragment.FrIsComplete(frags, ofr) == 0)) {
+                        if ((Blocklayout.BlLineCount(lines, ob) > 0) && ((Fragment.FrIsComplete(frags, ofr) == 0) || (Fragment.FrBandOut(frags, ofr) > 0))) {
                             if ((Port.CellsAt(first, ob) >= 0) && (Port.CellsAt(first, ob) < low)) {
                                 low = Port.CellsAt(first, ob);
                             }
@@ -1878,7 +1878,7 @@ internal static class Projloop {
                             floats = 1;
                         }
                         if ((live == 1) && ((Port.CellsAt(tick, box) != stamp) && (Port.CellsAt(fits, box) < 4))) {
-                            if ((Blocklayout.BlLineCount(lines, box) > 0) && (Fragment.FrIsComplete(frags, frag) == 1)) {
+                            if ((Blocklayout.BlLineCount(lines, box) > 0) && ((Fragment.FrIsComplete(frags, frag) == 1) && (Fragment.FrBandOut(frags, frag) == 0))) {
                                 Port.CellsSet(tick, box, stamp);
                                 Port.CellsPush(plist, box);
                                 if (Port.CellsAt(first, box) < fmin) {
@@ -1945,6 +1945,29 @@ internal static class Projloop {
                         Port.CellsDrop(pb, 0);
                     }
                     if (PjPageCandsX(boxes, plist, pb, tbands, picked, rnd, pins, hent, hrows, pcand, nb, rwBix, rwBlist, tmode, pinsIx, pinsList, pmode, brk, fits, relaxed) > 0) {
+                        // D1792: a full-width float may push this first line
+                        // through many pages. Read its actual continuations in
+                        // one trial before refitting, then rewind as usual.
+                        // Only the proposed text bands change. The next layout
+                        // checks them against the paragraph's real slices,
+                        // once the last slice is in, within the same fit cap.
+                        if ((going == 1) && (floats == 1)) {
+                            int fp = Round.RdBlockingFloat(frags, sub, boxes, facts, model, pw, shapes, shix, pix, nb, p, Round.RdPageRoom(psizes, p, room));
+                            if (fp >= 0) {
+                                Port.Cells later = Port.NewCells();
+                                int follow = 1;
+                                while (follow == 1) {
+                                    int q = Port.CellsLen(pagefrags);
+                                    int more = Round.RdPagesStep(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, room, mode, dir, 1, -1, Port.NewCells(), Port.NewCells(), Port.NewCells(), prec, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), work, pst);
+                                    follow = 0;
+                                    if (Port.CellsLen(pagefrags) > q) {
+                                        Port.CellsDrop(later, 0);
+                                        Round.RdPlacePageIn(frags, links, psizes, model, facts, Port.CellsAt(pagefrags, q), q, inline, room, 0, later);
+                                        follow = more * Round.RdFollowFloat(frags, sub, fp, later, Round.RdPageRoom(psizes, q, room), nb);
+                                    }
+                                }
+                            }
+                        }
                         if (tmode == 1) {
                             if (PjXtPutNb(tbands, nb, rowsof, nbx, rwBix, rwBlist) == 0) {
                                 PjXtClose(boxes, tbands, rwBix, rwBlist, nbx);

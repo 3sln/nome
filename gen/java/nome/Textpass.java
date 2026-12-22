@@ -5220,7 +5220,7 @@ final class Textpass {
         return -1;
     }
     public static int tpKeptHeader() {
-        return 9;
+        return 10;
     }
     public static int tpKeptReady(Port.Cells kept, int n, int reuse, int nfaces) {
         // 1 when a pass may take its per-box rows from `kept`: a round's
@@ -5284,6 +5284,7 @@ final class Textpass {
         Port.cellsPush(kept, Port.cellsLen(up));
         Port.cellsPush(kept, Port.cellsLen(bparents));
         Port.cellsPush(kept, 0);
+        Port.cellsPush(kept, 0);
         Port.cellsAppend(kept, widths, 0, Port.cellsLen(widths));
         Port.cellsAppend(kept, lmetrics, 0, Port.cellsLen(lmetrics));
         Port.cellsAppend(kept, ubidi, 0, Port.cellsLen(ubidi));
@@ -5291,7 +5292,31 @@ final class Textpass {
         Port.cellsAppend(kept, bparents, 0, Port.cellsLen(bparents));
         return Port.cellsLen(kept);
     }
-    public static int tpRefitOk(int clamps, int cursor, int image, int math, int order) {
+    public static int tpKeepOrder(Port.Cells kept, Port.Cells order, int n) {
+        if ((n == 0) || (Port.cellsLen(order) != n)) {
+            return 0;
+        }
+        if (Port.cellsAt(kept, 9) > 0) {
+            return 0;
+        }
+        int base = Port.cellsLen(kept);
+        int i = 0;
+        Port.cellsSet(kept, 9, base);
+        Port.cellsAppend(kept, order, 0, n);
+        Port.cellsAppend(kept, order, 0, n);
+        while (i < n) {
+            Port.cellsSet(kept, (base + n) + Port.cellsAt(order, i), i);
+            i += 1;
+        }
+        return 0;
+    }
+    public static int tpRefitRank(Port.Cells boxes, Port.Cells kept, int b) {
+        if (Port.cellsAt(kept, 9) == 0) {
+            return Boxtree.bxRank(boxes, b);
+        }
+        return Port.cellsAt(kept, (Port.cellsAt(kept, 9) + Boxtree.bxCount(boxes)) + b);
+    }
+    public static int tpRefitOk(int clamps, int cursor, int image, int math) {
         // Whether a round may re-fit only its changed paragraphs (D1470):
         // 0 not, 1 yes, 2 yes with the inline rectangles kept (R2).
         if (clamps > 0) {
@@ -5301,9 +5326,6 @@ final class Textpass {
             return 0;
         }
         if (math != 0) {
-            return 0;
-        }
-        if (order > 0) {
             return 0;
         }
         if (image != 0) {
@@ -5943,14 +5965,17 @@ final class Textpass {
         // BA10a' (D1470): A ROUND'S PASS LEAVES what `tp-refit` starts the
         // next round from -- the line metrics with every inline-block's
         // taken, every box's last baseline -- and whether it may: none of
-        // the walks it does not do (a line-clamp run, the cursor, painted
-        // inline boxes, math, the post-order walk) is in the document.
+        // the walks it does not do (a line-clamp run, the cursor, math)
+        // is in the document. D1792: keep the post-order walk too.
         if (((reuse >= 3) || (kwant == 1)) && (tpKeptReady(kept, n, 3, (faces).length) == 1)) {
             Port.cellsDrop(lmpost, 0);
             Port.cellsAppend(lmpost, lmetrics, 0, Port.cellsLen(lmetrics));
             Port.cellsDrop(lbpost, 0);
             Port.cellsAppend(lbpost, lastBase, 0, Port.cellsLen(lastBase));
-            Port.cellsSet(kept, 8, tpRefitOk(clamps, cursorActive, imageInline, hasMath, Port.cellsLen(boxOrder)));
+            Port.cellsSet(kept, 8, tpRefitOk(clamps, cursorActive, imageInline, hasMath));
+            if (Port.cellsAt(kept, 8) > 0) {
+                tpKeepOrder(kept, boxOrder, n);
+            }
         }
         if (deferCells == 1) {
             return deferred;
@@ -6175,7 +6200,7 @@ final class Textpass {
             while (si < Port.cellsLen(order)) {
                 int sv = Port.cellsAt(order, si);
                 int sj = si - 1;
-                while ((sj >= 0) && (Boxtree.bxRank(boxes, Port.cellsAt(order, sj)) < Boxtree.bxRank(boxes, sv))) {
+                while ((sj >= 0) && (tpRefitRank(boxes, kept, Port.cellsAt(order, sj)) < tpRefitRank(boxes, kept, sv))) {
                     Port.cellsSet(order, sj + 1, Port.cellsAt(order, sj));
                     sj -= 1;
                 }
@@ -6185,9 +6210,12 @@ final class Textpass {
             total = Port.cellsLen(order);
         }
         while (step < total) {
-            b = Boxtree.bxRanked(boxes, (n - 1) - step);
             if (Port.cellsLen(only) > 0) {
                 b = Port.cellsAt(order, step);
+            } else if (Port.cellsAt(kept, 9) > 0) {
+                b = Port.cellsAt(kept, Port.cellsAt(kept, 9) + ((n - 1) - step));
+            } else {
+                b = Boxtree.bxRanked(boxes, (n - 1) - step);
             }
             if (tpContextKept(boxes, kids, facts, ctxs, b) == 1) {
                 if ((tcAt(tc, b, tcValid()) == 1) && (Port.cellsAt(tdirty, b) == 0) && (tcBandsSame(tc, tdata, b, bands, bix, blist) == 1) && (tcAt(tc, b, tcRectsOn()) == rmode)) {

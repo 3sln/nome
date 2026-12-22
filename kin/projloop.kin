@@ -24,7 +24,7 @@
 ;; candidates and kept texts, appended to the page geometry rows `geo`.
 (ns nome.projloop
   (:require [nome.formlayout :refer [fl-resolve]]
-            [nome.fragment :refer [fr-sliced-count fr-box-state fr-is-complete]]
+            [nome.fragment :refer [fr-sliced-count fr-box-state fr-is-complete fr-band-out]]
             [nome.stickyposition :refer [sp-resolve]]
             [nome.modelmeta :refer [mm-row-count]]
             [nome.blocklayout :refer [bl-content-inline bl-break-at bl-stride bl-before bl-after bl-line-count
@@ -82,7 +82,7 @@
             [nome.limits :refer [lk-rounds]]
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-rounds se-winner se-holds se-cycle-length]]
-            [nome.round :refer [rd-block-flow-chain rd-bands-merge rd-bix-parents rd-para-bands-of rd-para-bands-of-x rd-para-bands-x rd-place-page-in rd-is-float rd-pages-open rd-pages-step rd-pages-close rd-page-mark rd-page-unwind rd-pst-log rd-bands-stride rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-stretch-tables rd-stretch-atomic rd-stretch-written rd-unwritten-hide rd-unwritten-show rd-abs-widths rd-printed-break rd-printed-frags-reusing rd-line-windows-x
+            [nome.round :refer [rd-blocking-float rd-follow-float rd-page-room rd-block-flow-chain rd-bands-merge rd-bix-parents rd-para-bands-of rd-para-bands-of-x rd-para-bands-x rd-place-page-in rd-is-float rd-pages-open rd-pages-step rd-pages-close rd-page-mark rd-page-unwind rd-pst-log rd-bands-stride rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-stretch-tables rd-stretch-atomic rd-stretch-written rd-unwritten-hide rd-unwritten-show rd-abs-widths rd-printed-break rd-printed-frags-reusing rd-line-windows-x
                                 rd-segment-plan rd-token-pages rd-placements rd-placements-in rd-line-windows
                                 rd-para-bands rd-bands-begin rd-bands-step
                                 rd-bands-same rd-push-band-digests
@@ -1556,7 +1556,7 @@
               (while (< q2 qe)
                 (do (let [^I32 ob (cells-at pall (+ q2 1)) ^I32 ofr (cells-at pall (+ q2 2))]
                       (if (and (>= ob 0) (< ob nbx))
-                        (if (and (> (bl-line-count lines ob) 0) (== (fr-is-complete frags ofr) 0))
+                        (if (and (> (bl-line-count lines ob) 0) (or (== (fr-is-complete frags ofr) 0) (> (fr-band-out frags ofr) 0)))
                           (if (and (>= (cells-at first ob) 0) (< (cells-at first ob) low))
                             (set low (cells-at first ob))))))
                     (set q2 (+ q2 5))))
@@ -1615,7 +1615,7 @@
                           (do (cells-set first box p) (cells-push flog box) (cells-push flog p)))
                         (if (== (rd-is-float facts model box) 1) (set floats 1))
                         (if (and (== live 1) (and (!= (cells-at tick box) stamp) (< (cells-at fits box) 4)))
-                          (if (and (> (bl-line-count lines box) 0) (== (fr-is-complete frags frag) 1))
+                          (if (and (> (bl-line-count lines box) 0) (and (== (fr-is-complete frags frag) 1) (== (fr-band-out frags frag) 0)))
                             (do (cells-set tick box stamp)
                                 (cells-push plist box)
                                 (if (< (cells-at first box) fmin) (set fmin (cells-at first box))))))))
@@ -1660,7 +1660,33 @@
                       (cells-drop pb 0))
                     (if (> (pj-page-cands-x boxes plist pb tbands picked rnd pins hent hrows pcand nb
                                             rw-bix rw-blist tmode pins-ix pins-list pmode brk fits relaxed) 0)
-                      (do (if (== tmode 1)
+                      (do (comment "D1792: a full-width float may push this first line")
+                          (comment "through many pages. Read its actual continuations in")
+                          (comment "one trial before refitting, then rewind as usual.")
+                          (comment "Only the proposed text bands change. The next layout")
+                          (comment "checks them against the paragraph's real slices,")
+                          (comment "once the last slice is in, within the same fit cap.")
+                          (if (and (== going 1) (== floats 1))
+                            (let [^I32 fp (rd-blocking-float frags sub boxes facts model pw shapes shix pix
+                                                            nb p (rd-page-room psizes p room))]
+                              (if (>= fp 0)
+                                (let [^Cells later (new-cells) ^:mut ^I32 follow 1]
+                                  (while (== follow 1)
+                                    (let [^I32 q (cells-len pagefrags)
+                                          ^I32 more (rd-pages-step frags links results struts kidbuf pagefrags
+                                                                  cands tokens intr heights boxes kids facts model
+                                                                  flts brk lines psizes broot inline room mode dir
+                                                                  1 -1 (new-cells) (new-cells) (new-cells) prec
+                                                                  (new-cells) (new-cells) (new-cells) (new-cells)
+                                                                  (new-cells) work pst)]
+                                      (set follow 0)
+                                      (if (> (cells-len pagefrags) q)
+                                        (do (cells-drop later 0)
+                                            (rd-place-page-in frags links psizes model facts (cells-at pagefrags q)
+                                                              q inline room 0 later)
+                                            (set follow (* more (rd-follow-float frags sub fp later
+                                                                                 (rd-page-room psizes q room) nb)))))))))))
+                          (if (== tmode 1)
                             (if (== (pj-xt-put-nb tbands nb rowsof nbx rw-bix rw-blist) 0)
                               (do (pj-xt-close boxes tbands rw-bix rw-blist nbx)
                                   (set tmode 0)

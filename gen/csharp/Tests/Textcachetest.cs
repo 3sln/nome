@@ -727,15 +727,14 @@ public static class Textcachetest {
     public static void TestARoundReFitsAloneOnlyWhereNoWalkOfItsOwnIsNeeded() {
         // BA10a' (D1470): `tp-refit` breaks paragraphs in the walk's order
         // one at a time; a line-clamp run (tree order, shared lines), the
-        // cursor, math and the post-order walk need the full pass. Painted
+        // cursor and math need the full pass. D1792 keeps post-order. Painted
         // inline boxes are kept with their records (R2), so they may.
-        Port.AssertEq(Textpass.TpRefitOk(0, 0, 0, 0, 0), 1, "a plain document");
-        Port.AssertEq(Textpass.TpRefitOk(0, 0, 1, 0, 0), 2, "with its inline rectangles kept");
-        Port.AssertEq(Textpass.TpRefitOk(1, 0, 0, 0, 0), 0, "a line-clamp container");
-        Port.AssertEq(Textpass.TpRefitOk(0, 1, 0, 0, 0), 0, "the cursor");
-        Port.AssertEq(Textpass.TpRefitOk(0, 0, 0, 1, 0), 0, "math");
-        Port.AssertEq(Textpass.TpRefitOk(0, 0, 0, 0, 7), 0, "the post-order walk");
-        Port.AssertEq(Textpass.TpRefitOk(0, 0, 1, 1, 0), 0, "math, whatever else");
+        Port.AssertEq(Textpass.TpRefitOk(0, 0, 0, 0), 1, "a plain document");
+        Port.AssertEq(Textpass.TpRefitOk(0, 0, 1, 0), 2, "with its inline rectangles kept");
+        Port.AssertEq(Textpass.TpRefitOk(1, 0, 0, 0), 0, "a line-clamp container");
+        Port.AssertEq(Textpass.TpRefitOk(0, 1, 0, 0), 0, "the cursor");
+        Port.AssertEq(Textpass.TpRefitOk(0, 0, 0, 1), 0, "math");
+        Port.AssertEq(Textpass.TpRefitOk(0, 0, 1, 1), 0, "math, whatever else");
     }
     [Xunit.Fact]
     public static void TestARecordKeepsTheRunsItsPassCutFirstThenTheRest() {

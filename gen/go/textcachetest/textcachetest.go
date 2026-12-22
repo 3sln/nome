@@ -742,15 +742,14 @@ func TestAParagraphSOwnGlyphTableIsCutToTheGlyphsNothingBeforeNamed(t *testing.T
 func TestARoundReFitsAloneOnlyWhereNoWalkOfItsOwnIsNeeded(t *testing.T) {
 	// BA10a' (D1470): `tp-refit` breaks paragraphs in the walk's order
 	// one at a time; a line-clamp run (tree order, shared lines), the
-	// cursor, math and the post-order walk need the full pass. Painted
+	// cursor and math need the full pass. D1792 keeps post-order. Painted
 	// inline boxes are kept with their records (R2), so they may.
-	port.AssertEq(t, textpass.TpRefitOk(0, 0, 0, 0, 0), 1, "a plain document")
-	port.AssertEq(t, textpass.TpRefitOk(0, 0, 1, 0, 0), 2, "with its inline rectangles kept")
-	port.AssertEq(t, textpass.TpRefitOk(1, 0, 0, 0, 0), 0, "a line-clamp container")
-	port.AssertEq(t, textpass.TpRefitOk(0, 1, 0, 0, 0), 0, "the cursor")
-	port.AssertEq(t, textpass.TpRefitOk(0, 0, 0, 1, 0), 0, "math")
-	port.AssertEq(t, textpass.TpRefitOk(0, 0, 0, 0, 7), 0, "the post-order walk")
-	port.AssertEq(t, textpass.TpRefitOk(0, 0, 1, 1, 0), 0, "math, whatever else")
+	port.AssertEq(t, textpass.TpRefitOk(0, 0, 0, 0), 1, "a plain document")
+	port.AssertEq(t, textpass.TpRefitOk(0, 0, 1, 0), 2, "with its inline rectangles kept")
+	port.AssertEq(t, textpass.TpRefitOk(1, 0, 0, 0), 0, "a line-clamp container")
+	port.AssertEq(t, textpass.TpRefitOk(0, 1, 0, 0), 0, "the cursor")
+	port.AssertEq(t, textpass.TpRefitOk(0, 0, 0, 1), 0, "math")
+	port.AssertEq(t, textpass.TpRefitOk(0, 0, 1, 1), 0, "math, whatever else")
 }
 
 func TestARecordKeepsTheRunsItsPassCutFirstThenTheRest(t *testing.T) {

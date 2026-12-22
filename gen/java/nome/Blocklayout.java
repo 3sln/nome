@@ -1430,6 +1430,14 @@ final class Blocklayout {
         if (Boxtree.bxAt(boxes, box, Boxtree.bfEl()) < 0) {
             return 0;
         }
+        // D1792: a flex or grid float also carries its size. With
+        // no items the block walk breaks the empty space directly.
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itFlex()) {
+            return 1;
+        }
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itGrid()) {
+            return 1;
+        }
         if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itFlow()) {
             return 1;
         }
@@ -1448,6 +1456,9 @@ final class Blocklayout {
         if (bmAt(model, box, bmFlexWrap()) != 0) {
             return 0;
         }
+        if (blFloatCarries(boxes, facts, model, box) == 1) {
+            return 1;
+        }
         return blFlowsCtx(boxes, facts, model, box);
     }
     public static int blColFlows(Port.Cells boxes, Port.Cells facts, Port.Cells model, int box) {
@@ -1463,6 +1474,9 @@ final class Blocklayout {
         // a grid item's contents are a parallel flow) -- `bl-grid-run`.
         if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) != Display.itGrid()) {
             return 0;
+        }
+        if (blFloatCarries(boxes, facts, model, box) == 1) {
+            return 1;
         }
         return blFlowsCtx(boxes, facts, model, box);
     }
@@ -4594,11 +4608,17 @@ final class Blocklayout {
         }
         return carried + took;
     }
+    public static int blSpentEdges(Port.Cells model, Port.Cells brk, int box) {
+        // D1791 (css-break-3 5.4): a spent continuation wraps zero
+        // content in both cloned edges. A slice spent both earlier.
+        int start = blEdgeStart(model, brk, box, 1);
+        return start + blEdgeEnd(model, brk, box, 0);
+    }
     public static int blOverflowSize(Port.Cells model, Port.Cells brk, int box, int spent, int ends, int bsize, int top, int carried) {
-        // A spent box's fragment is nought; one that ends here is what
-        // was left of its size with its whole end edge.
+        // A spent box keeps only cloned edges. One that ends here
+        // keeps what was left of its size and its whole end edge.
         if (spent == 1) {
-            return 0;
+            return blSpentEdges(model, brk, box);
         }
         if (ends == 0) {
             return bsize;
@@ -4823,7 +4843,7 @@ final class Blocklayout {
         blBuffer(kidbuf, f, Lu.luAdd(Lu.luAdd(Lu.luClamp(bmAt(model, box, bmEdgesInlineStart())), fi), mis), Lu.luAdd(fb, mbs));
         return f;
     }
-    public static int blFloatSplits(Port.Cells flts, Port.Cells tokens, Port.Cells brk, Port.Cells boxes, int box, int kid, int side, int w, int h, int at, int avail, int split, int pageroom, int kind) {
+    public static int blFloatSplits(Port.Cells flts, Port.Cells tokens, Port.Cells brk, int box, int kid, int side, int w, int h, int at, int avail, int split, int pageroom, int kind) {
         // B2 (D1298): whether a float FRAGMENTS here (CSS 2.1 9.5,
         // css-break-3 4.4) -- laid out again against `split`, the room a
         // break inside it may use, where its margin box would pass that
@@ -4835,11 +4855,8 @@ final class Blocklayout {
         // float whose `break-inside`, or its parent box's (a break inside
         // the float is one inside that box), avoids the break still moves
         // whole (`bl-float-defers`), as does one that finds no legal break
-        // inside (`bl-float-whole`). And only a BLOCK CONTAINER float (a
-        // flow or flow-root box): a flex, grid or table float a fresh page
-        // holds still moves whole -- breaking one against the room left
-        // kept a measure-flexgrid document's rounds from settling (B25
-        // leftovers (83) (e)).
+        // inside (`bl-float-whole`). D1792: this includes flex, grid and
+        // table floats, now banded at every placement.
         if (split == Lu.luNone()) {
             return 0;
         }
@@ -4847,9 +4864,6 @@ final class Blocklayout {
             return 0;
         }
         if ((h <= pageroom) && (blTokenAt(tokens, kid) < 0)) {
-            if ((Boxtree.bxAt(boxes, kid, Boxtree.bfInner()) != Display.itFlow()) && (Boxtree.bxAt(boxes, kid, Boxtree.bfInner()) != Display.itFlowRoot())) {
-                return 0;
-            }
             if (Breaks.bkAvoids(blBreakAt(brk, kid, blInside()), kind) == 1) {
                 return 0;
             }
@@ -4885,8 +4899,11 @@ final class Blocklayout {
         if (blIllegalWithin(frags, brk, lines, tokens, from, g, kind) == 1) {
             return 1;
         }
+        // D1792: token zero also resumes INSIDE the first child,
+        // e.g. the grid of a floated table. Only a break before it
+        // leaves the float with no child fragment.
         if ((Fragment.frAt(frags, g, Fragment.ffBreak()) == 0) && (Boxtree.bxAt(boxes, kid, Boxtree.bfCount()) > 0)) {
-            if (blLineCount(lines, kid) == 0) {
+            if ((blLineCount(lines, kid) == 0) && (Fragment.frAt(frags, g, Fragment.ffCount()) == 0)) {
                 return 1;
             }
         }
@@ -4914,7 +4931,7 @@ final class Blocklayout {
         if (fcw > 0) {
             fat = Floats.flClear(flts, fcw - 1, top);
         }
-        if (blFloatSplits(flts, tokens, brk, boxes, box, kid, fside, fw, fh, fat, avail, split, pageroom, kind) == 1) {
+        if (blFloatSplits(flts, tokens, brk, box, kid, fside, fw, fh, fat, avail, split, pageroom, kind) == 1) {
             int sat = Floats.flPlaceBlock(flts, fside, fw, fh, fat, avail);
             int left = split - Lu.luAdd(sat, fmbs);
             if (left > 0) {
@@ -5932,7 +5949,10 @@ final class Blocklayout {
                 rspent = blFlexFlows(boxes, facts, model, box);
             }
         }
-        if ((single == 1) && ((own == Flexcross.caNone()) && (finside == 0))) {
+        // D1791: on resumption too. The remaining box can fit while
+        // its child goes on. Report that reach to the parent's whole
+        // trial (bl-spills), then cut the overflow with the room known.
+        if ((single == 1) && ((own == Flexcross.caNone()) && (rspent == 0))) {
             if (blAutoCut(boxes, facts, model, box) == 1) {
                 rreach = blColReach(frags, links, results, boxes, facts, model, kidbuf, kmark, count);
                 if (room != Lu.luNone()) {
@@ -8845,9 +8865,9 @@ final class Blocklayout {
         int creach = 0;
         int ocut = 0;
         int ecroom = blCloneRoom(model, brk, box, room);
-        // D1523: a spent continuation has no extent of its own.
+        // D1791: only content is spent. Both cloned edges remain.
         if (cspent == 1) {
-            total = 0;
+            total = blSpentEdges(model, brk, box);
         }
         // D1523: how far a definite (or spent) column's items reach,
         // where its overflow flows on (`bl-col-flows`).
@@ -10566,6 +10586,14 @@ final class Blocklayout {
         }
         return 1;
     }
+    public static int blGridRowSlack(Port.Cells boxes, Port.Cells facts, Port.Cells model, int box) {
+        // D1792: the float carries a definite grid's rest too, so its
+        // row can take the same break in an item's slack as an auto grid.
+        if (blFloatCarries(boxes, facts, model, box) == 1) {
+            return 1;
+        }
+        return blGridPlain(facts, model, box);
+    }
     public static int blGridFresh(Port.Cells facts, Port.Cells model, Port.Cells brk, int box, int need, int room, int pageroom, int frame, int already) {
         // D1574: whether a grid row `need` tall that nothing else splits
         // (`already`) is tried as a row a fresh page holds that passes the
@@ -12148,7 +12176,7 @@ final class Blocklayout {
                 }
                 if (blGridSingle(kidbuf, kmark, count, frags, model, box, r0) == 1) {
                     int gw0 = blSplitWants(Port.cellsAt(cands, r0), room, pageroom, gframe);
-                    int gplain = blGridPlain(facts, model, box);
+                    int gplain = blGridRowSlack(boxes, facts, model, box);
                     int gfresh = blGridFresh(facts, model, brk, box, Port.cellsAt(cands, r0), room, pageroom, gframe, ginside + gw0);
                     if (((ginside + gw0) + gfresh) >= 1) {
                         if ((growroom == Lu.luNone()) || (growroom > 0)) {
@@ -12334,7 +12362,7 @@ final class Blocklayout {
                                     // D1574: and one a fresh page holds whose items
                                     // break inside the room left below its top.
                                     int gw2 = blSplitWants(Port.cellsAt(cands, stop), room, pageroom, room - rowroom);
-                                    int gplain2 = blGridPlain(facts, model, box);
+                                    int gplain2 = blGridRowSlack(boxes, facts, model, box);
                                     int gforced2 = blGridRowForced(model, brk, frags, kidbuf, kmark, count, box, stop);
                                     int gfresh2 = blGridFresh(facts, model, brk, box, Port.cellsAt(cands, stop), room - goff, pageroom, room - rowroom, gw2 + gforced2);
                                     if (((gw2 + gfresh2) >= 1) && ((rowroom - goff) > 0)) {
@@ -12765,6 +12793,14 @@ final class Blocklayout {
             }
         }
         Port.cellsDrop(kidbuf, ibase + (linked * 3));
+        // D1791: a resumed grid's whole trial must report overflow
+        // even if the rows themselves now fit. Read the actual window
+        // offsets after shifting and truncating the first margin.
+        if ((ginside == 1) && (room == Lu.luNone())) {
+            if (blAutoCut(boxes, facts, model, box) == 1) {
+                greach = blColReach(frags, links, results, boxes, facts, model, kidbuf, ibase, linked);
+            }
+        }
         // The content starts with the window's rows and their gaps.
         int content = 0;
         int rr = r0;
@@ -17716,17 +17752,21 @@ final class Blocklayout {
                 return blTable(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, kind, mode, dir, 0);
             }
         }
-        // A FLEX ROW IS ITS OWN ALGORITHM (D946).
-        // AND A GRID IS ITS OWN ALGORITHM TOO (D951).
-        if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itGrid()) {
-            return blGridAt(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir);
-        }
-        if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itFlex()) {
-            int fdir = bmAt(model, box, bmFlexDir());
-            if (fdir < 2) {
-                return blFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, fdir, Lu.luNone());
-            } else {
-                return blFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, kind, mode, dir, fdir - 2, Lu.luNone());
+        // D1792: no items to lay out in an empty, sized float. Its
+        // class C break and consumption are the block walk's.
+        int innerKind = Boxtree.bxAt(boxes, box, Boxtree.bfInner());
+        if ((innerKind == Display.itGrid()) || (innerKind == Display.itFlex())) {
+            if ((Boxtree.bxAt(boxes, box, Boxtree.bfCount()) > 0) || ((blFloatCarries(boxes, facts, model, box) == 0) || (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 1))) {
+                if (innerKind == Display.itGrid()) {
+                    return blGridAt(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir);
+                } else {
+                    int fdir = bmAt(model, box, bmFlexDir());
+                    if (fdir < 2) {
+                        return blFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, fdir, Lu.luNone());
+                    } else {
+                        return blFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, kind, mode, dir, fdir - 2, Lu.luNone());
+                    }
+                }
             }
         }
         // AND A MULTICOL CONTAINER (P4.9 S2), a block container whose

@@ -1455,6 +1455,10 @@
   (if (!= (af-at facts box (af-overflow)) 0) (return 0))
   (if (== (af-at facts box (af-root)) 1) (return 0))
   (if (< (bx-at boxes box (bf-el)) 0) (return 0))
+  (comment "D1792: a flex or grid float also carries its size. With")
+  (comment "no items the block walk breaks the empty space directly.")
+  (if (== (bx-at boxes box (bf-inner)) (it-flex)) (return 1))
+  (if (== (bx-at boxes box (bf-inner)) (it-grid)) (return 1))
   (if (== (bx-at boxes box (bf-inner)) (it-flow)) (return 1))
   (if (== (bx-at boxes box (bf-inner)) (it-flow-root)) (return 1))
   (return 0))
@@ -1465,6 +1469,7 @@
   (comment "(`bl-flex-col`, `bl-flex-row`).")
   (if (!= (bx-at boxes box (bf-inner)) (it-flex)) (return 0))
   (if (!= (bm-at model box (bm-flex-wrap)) 0) (return 0))
+  (if (== (bl-float-carries boxes facts model box) 1) (return 1))
   (return (bl-flows-ctx boxes facts model box)))
 
 (defn ^I32 bl-col-flows [^Cells boxes ^Cells facts ^Cells model ^I32 box]
@@ -1477,6 +1482,7 @@
   (comment "past its definite height flows on (css-grid-2 12, css-break-3 2.1:")
   (comment "a grid item's contents are a parallel flow) -- `bl-grid-run`.")
   (if (!= (bx-at boxes box (bf-inner)) (it-grid)) (return 0))
+  (if (== (bl-float-carries boxes facts model box) 1) (return 1))
   (return (bl-flows-ctx boxes facts model box)))
 
 (declarefn bl-resumed)
@@ -4620,11 +4626,17 @@
     (if (<= took 0) (return 0))
     (return (+ carried took))))
 
+(defn ^I32 bl-spent-edges [^Cells model ^Cells brk ^I32 box]
+  (comment "D1791 (css-break-3 5.4): a spent continuation wraps zero")
+  (comment "content in both cloned edges. A slice spent both earlier.")
+  (let [^I32 start (bl-edge-start model brk box 1)]
+    (return (+ start (bl-edge-end model brk box 0)))))
+
 (defn ^I32 bl-overflow-size [^Cells model ^Cells brk ^I32 box ^I32 spent
                              ^I32 ends ^I32 bsize ^I32 top ^I32 carried]
-  (comment "A spent box's fragment is nought; one that ends here is what")
-  (comment "was left of its size with its whole end edge.")
-  (if (== spent 1) (return 0))
+  (comment "A spent box keeps only cloned edges. One that ends here")
+  (comment "keeps what was left of its size and its whole end edge.")
+  (if (== spent 1) (return (bl-spent-edges model brk box)))
   (if (== ends 0) (return bsize))
   (return (+ (+ top (- (lu-clamp (bm-at model box (bm-block-size))) carried))
              (bl-edge-end model brk box (fr-complete)))))
@@ -4842,7 +4854,7 @@
                  (lu-add fb mbs)))
     (return f)))
 
-(defn ^I32 bl-float-splits [^Cells flts ^Cells tokens ^Cells brk ^Cells boxes
+(defn ^I32 bl-float-splits [^Cells flts ^Cells tokens ^Cells brk
                             ^I32 box ^I32 kid ^I32 side ^I32 w ^I32 h ^I32 at ^I32 avail
                             ^I32 split ^I32 pageroom ^I32 kind]
   (comment "B2 (D1298): whether a float FRAGMENTS here (CSS 2.1 9.5,")
@@ -4856,20 +4868,14 @@
   (comment "float whose `break-inside`, or its parent box's (a break inside")
   (comment "the float is one inside that box), avoids the break still moves")
   (comment "whole (`bl-float-defers`), as does one that finds no legal break")
-  (comment "inside (`bl-float-whole`). And only a BLOCK CONTAINER float (a")
-  (comment "flow or flow-root box): a flex, grid or table float a fresh page")
-  (comment "holds still moves whole -- breaking one against the room left")
-  (comment "kept a measure-flexgrid document's rounds from settling (B25")
-  (comment "leftovers (83) (e)).")
+  (comment "inside (`bl-float-whole`). D1792: this includes flex, grid and")
+  (comment "table floats, now banded at every placement.")
   (if (== split (lu-none))
     (return 0))
   (if (== pageroom (lu-none))
     (return 0))
   (if (and (<= h pageroom) (< (bl-token-at tokens kid) 0))
-    (do (if (and (!= (bx-at boxes kid (bf-inner)) (it-flow))
-                 (!= (bx-at boxes kid (bf-inner)) (it-flow-root)))
-          (return 0))
-        (if (== (bk-avoids (bl-break-at brk kid (bl-inside)) kind) 1)
+    (do (if (== (bk-avoids (bl-break-at brk kid (bl-inside)) kind) 1)
           (return 0))
         (if (== (bk-avoids (bl-break-at brk box (bl-inside)) kind) 1)
           (return 0))))
@@ -4894,8 +4900,11 @@
   (if (>= (bl-token-at tokens kid) 0) (return 0))
   (if (== (fr-at frags g (ff-break)) (fr-complete)) (return 1))
   (if (== (bl-illegal-within frags brk lines tokens from g kind) 1) (return 1))
+  (comment "D1792: token zero also resumes INSIDE the first child,")
+  (comment "e.g. the grid of a floated table. Only a break before it")
+  (comment "leaves the float with no child fragment.")
   (if (and (== (fr-at frags g (ff-break)) 0) (> (bx-at boxes kid (bf-count)) 0))
-    (if (== (bl-line-count lines kid) 0)
+    (if (and (== (bl-line-count lines kid) 0) (== (fr-at frags g (ff-count)) 0))
       (return 1)))
   (return 0))
 
@@ -4933,7 +4942,7 @@
         ^:mut ^I32 fat top]
     (if (> fcw 0)
       (set fat (fl-clear flts (- fcw 1) top)))
-    (if (== (bl-float-splits flts tokens brk boxes box kid fside fw fh fat avail split
+    (if (== (bl-float-splits flts tokens brk box kid fside fw fh fat avail split
                              pageroom kind)
             1)
       (let [^I32 sat (fl-place-block flts fside fw fh fat avail)
@@ -5991,7 +6000,10 @@
             (set rspent (bl-auto-spent boxes facts model tokens box))
             (if (!= own (ca-none))
               (set rspent (bl-flex-flows boxes facts model box)))))
-        (if (and (== single 1) (and (== own (ca-none)) (== finside 0)))
+        (comment "D1791: on resumption too. The remaining box can fit while")
+        (comment "its child goes on. Report that reach to the parent's whole")
+        (comment "trial (bl-spills), then cut the overflow with the room known.")
+        (if (and (== single 1) (and (== own (ca-none)) (== rspent 0)))
           (if (== (bl-auto-cut boxes facts model box) 1)
             (do (set rreach (bl-col-reach frags links results boxes facts model
                                           kidbuf kmark count))
@@ -8858,9 +8870,9 @@
             ^:mut ^I32 ocut 0
             ;; D1545: the room a cloned column's content has (`bl-col-end`).
             ^I32 ecroom (bl-clone-room model brk box room)]
-        (comment "D1523: a spent continuation has no extent of its own.")
+        (comment "D1791: only content is spent. Both cloned edges remain.")
         (if (== cspent 1)
-          (set total 0))
+          (set total (bl-spent-edges model brk box)))
         (comment "D1523: how far a definite (or spent) column's items reach,")
         (comment "where its overflow flows on (`bl-col-flows`).")
         (comment "D1528: and an `auto`-height one's (`bl-auto-cut`).")
@@ -10475,6 +10487,12 @@
       (if (!= gmax (sz-no-max)) (return 0))))
   (return 1))
 
+(defn ^I32 bl-grid-row-slack [^Cells boxes ^Cells facts ^Cells model ^I32 box]
+  (comment "D1792: the float carries a definite grid's rest too, so its")
+  (comment "row can take the same break in an item's slack as an auto grid.")
+  (if (== (bl-float-carries boxes facts model box) 1) (return 1))
+  (return (bl-grid-plain facts model box)))
+
 (defn ^I32 bl-grid-fresh [^Cells facts ^Cells model ^Cells brk ^I32 box ^I32 need
                           ^I32 room ^I32 pageroom ^I32 frame ^I32 already]
   (comment "D1574: whether a grid row `need` tall that nothing else splits")
@@ -12006,7 +12024,7 @@
             (cells-set cands r0 (lu-max 0 (- (cells-at cands r0) greach0))))
           (if (== (bl-grid-single kidbuf kmark count frags model box r0) 1)
             (let [^I32 gw0 (bl-split-wants (cells-at cands r0) room pageroom gframe)
-                  ^I32 gplain (bl-grid-plain facts model box)
+                  ^I32 gplain (bl-grid-row-slack boxes facts model box)
                   ^I32 gfresh (bl-grid-fresh facts model brk box (cells-at cands r0) room pageroom
                                              gframe (+ ginside gw0))]
             (if (>= (+ (+ ginside gw0) gfresh) 1)
@@ -12198,7 +12216,7 @@
                           (comment "break inside the room left below its top.")
                           (let [^I32 gw2 (bl-split-wants (cells-at cands stop) room pageroom
                                                          (- room rowroom))
-                                ^I32 gplain2 (bl-grid-plain facts model box)
+                                ^I32 gplain2 (bl-grid-row-slack boxes facts model box)
                                 ^I32 gforced2 (bl-grid-row-forced model brk frags kidbuf kmark
                                                                   count box stop)
                                 ^I32 gfresh2 (bl-grid-fresh facts model brk box (cells-at cands stop)
@@ -12614,6 +12632,13 @@
                                   sk sf srow srows))))
               (set sq (+ sq 1))))))
     (cells-drop kidbuf (+ ibase (* linked 3)))
+    (comment "D1791: a resumed grid's whole trial must report overflow")
+    (comment "even if the rows themselves now fit. Read the actual window")
+    (comment "offsets after shifting and truncating the first margin.")
+    (if (and (== ginside 1) (== room (lu-none)))
+      (if (== (bl-auto-cut boxes facts model box) 1)
+        (set greach (bl-col-reach frags links results boxes facts model
+                                  kidbuf ibase linked))))
     (comment "The content starts with the window's rows and their gaps.")
     (let [^:mut ^I32 content 0
           ^:mut ^I32 rr r0
@@ -17265,21 +17290,25 @@
       (return (bl-table frags links results struts kidbuf boxes kids facts cands
                          model flts brk lines tokens intr heights box avail room upto kind
                          mode dir 0))))
-  (comment "A FLEX ROW IS ITS OWN ALGORITHM (D946).")
-  (comment "AND A GRID IS ITS OWN ALGORITHM TOO (D951).")
-  (if (== (bx-at boxes box (bf-inner)) (it-grid))
-    (return (bl-grid-at frags links results struts kidbuf boxes kids facts cands
-                        model flts brk lines tokens intr heights box avail room
-                        upto mode dir)))
-  (if (== (bx-at boxes box (bf-inner)) (it-flex))
-    (let [^I32 fdir (bm-at model box (bm-flex-dir))]
-      (if (< fdir 2)
-        (return (bl-flex-row frags links results struts kidbuf boxes kids facts
-                             cands model flts brk lines tokens intr heights box
-                             avail room mode dir fdir (lu-none)))
-        (return (bl-flex-col frags links results struts kidbuf boxes kids facts
-                             cands model flts brk lines tokens intr heights box
-                             avail room upto kind mode dir (- fdir 2) (lu-none))))))
+  (comment "D1792: no items to lay out in an empty, sized float. Its")
+  (comment "class C break and consumption are the block walk's.")
+  (let [^I32 inner-kind (bx-at boxes box (bf-inner))]
+    (if (or (== inner-kind (it-grid)) (== inner-kind (it-flex)))
+      (if (or (> (bx-at boxes box (bf-count)) 0)
+              (or (== (bl-float-carries boxes facts model box) 0)
+                  (== (sz-is-auto (bm-at model box (bm-block-size))) 1)))
+        (if (== inner-kind (it-grid))
+          (return (bl-grid-at frags links results struts kidbuf boxes kids facts cands
+                              model flts brk lines tokens intr heights box avail room
+                              upto mode dir))
+          (let [^I32 fdir (bm-at model box (bm-flex-dir))]
+            (if (< fdir 2)
+              (return (bl-flex-row frags links results struts kidbuf boxes kids facts
+                                   cands model flts brk lines tokens intr heights box
+                                   avail room mode dir fdir (lu-none)))
+              (return (bl-flex-col frags links results struts kidbuf boxes kids facts
+                                   cands model flts brk lines tokens intr heights box
+                                   avail room upto kind mode dir (- fdir 2) (lu-none)))))))))
   (comment "AND A MULTICOL CONTAINER (P4.9 S2), a block container whose")
   (comment "children are poured into columns. A box holding LINES directly")
   (comment "is not taken: its own lines are not broken at the column width.")

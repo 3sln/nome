@@ -287,6 +287,14 @@ func TlPrepare(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 				adjoin.AfSet(facts, b, adjoin.AfBfc(), 1)
 			}
 			tlPartWs(model, edges, boxes, b, ws)
+			// D1792: tl-part moves float to the wrapper (CSS 2.1
+			// 17.4). Move the flow flags with it or the wrapper
+			// stays in flow and its grid disappears from layout.
+			var wrap int32 = port.CellsAt(ws, 1)
+			if (wrap >= 0) && (blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0) {
+				adjoin.AfSet(facts, wrap, adjoin.AfFlow(), 0)
+				adjoin.AfSet(facts, b, adjoin.AfFlow(), 1)
+			}
 			tlPartFrom(model, b, ws)
 			if port.CellsLen(raw) > 0 {
 				tlPartFrom(raw, b, ws)

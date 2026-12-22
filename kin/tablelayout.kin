@@ -19,7 +19,7 @@
            [nome.tablefix :refer [tf-layout]]
            [nome.tablemeasure :refer [tm-want tm-cell-edges tm-measure tm-hints tm-resolve]]
            [nome.running :refer [rn-bg-oracle]]
-           [nome.adjoin :refer [af-at af-set af-bfc af-block af-height-auto af-dir]]
+           [nome.adjoin :refer [af-at af-set af-flow af-bfc af-block af-height-auto af-dir]]
            [nome.blocklayout :refer [bm-at bm-put bm-stride bm-inline-size bm-inline-pct bm-block-size
                                      bm-margin-inline-start bm-margin-inline-end
                                      bm-edges-inline-start bm-edges-inline-end bm-grid-x bm-grid-w
@@ -190,7 +190,15 @@
       (do (if (>= (td-base model b) 0)
             (do (if (!= (bx-at boxes b (bf-inner)) (it-table))
                   (af-set facts b (af-bfc) 1))
-                (tl-part-ws model edges boxes b ws) (tl-part-from model b ws)
+                (tl-part-ws model edges boxes b ws)
+                (comment "D1792: tl-part moves float to the wrapper (CSS 2.1")
+                (comment "17.4). Move the flow flags with it or the wrapper")
+                (comment "stays in flow and its grid disappears from layout.")
+                (let [^I32 wrap (cells-at ws 1)]
+                  (if (and (>= wrap 0) (!= (bm-at model b (bm-float)) 0))
+                    (do (af-set facts wrap (af-flow) 0)
+                        (af-set facts b (af-flow) 1))))
+                (tl-part-from model b ws)
                 (if (> (cells-len raw) 0) (tl-part-from raw b ws))))
           (set b (+ b 1))))
     (if (> (cells-len edges) 0)

@@ -4866,7 +4866,7 @@
           (set steps (+ steps 1))))
     (return -1)))
 
-(defn ^:pub ^I32 tp-kept-header [] (return 9))
+(defn ^:pub ^I32 tp-kept-header [] (return 10))
 
 (defn ^:pub ^I32 tp-kept-ready [^Cells kept ^I32 n ^I32 reuse ^I32 nfaces]
   (comment "1 when a pass may take its per-box rows from `kept`: a round's")
@@ -4916,6 +4916,7 @@
   (cells-push kept (cells-len up))
   (cells-push kept (cells-len bparents))
   (cells-push kept 0)
+  (cells-push kept 0)
   (cells-append kept widths 0 (cells-len widths))
   (cells-append kept lmetrics 0 (cells-len lmetrics))
   (cells-append kept ubidi 0 (cells-len ubidi))
@@ -4923,13 +4924,31 @@
   (cells-append kept bparents 0 (cells-len bparents))
   (return (cells-len kept)))
 
-(defn ^:pub ^I32 tp-refit-ok [^I32 clamps ^I32 cursor ^I32 image ^I32 math ^I32 order]
+;; D1792. Save the full pass's walk and its inverse once. A page-local
+;; refit can then order just the changed paragraphs and their ancestors,
+;; even where a wrapper was numbered after an atomic inline it contains.
+(defn ^I32 tp-keep-order [^:mut ^Cells kept ^Cells order ^I32 n]
+  (if (or (== n 0) (!= (cells-len order) n)) (return 0))
+  (if (> (cells-at kept 9) 0) (return 0))
+  (let [^I32 base (cells-len kept) ^:mut ^I32 i 0]
+    (cells-set kept 9 base)
+    (cells-append kept order 0 n)
+    (cells-append kept order 0 n)
+    (while (< i n)
+      (do (cells-set kept (+ (+ base n) (cells-at order i)) i)
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 tp-refit-rank [^Cells boxes ^Cells kept ^I32 b]
+  (if (== (cells-at kept 9) 0) (return (bx-rank boxes b)))
+  (return (cells-at kept (+ (+ (cells-at kept 9) (bx-count boxes)) b))))
+
+(defn ^:pub ^I32 tp-refit-ok [^I32 clamps ^I32 cursor ^I32 image ^I32 math]
   (comment "Whether a round may re-fit only its changed paragraphs (D1470):")
   (comment "0 not, 1 yes, 2 yes with the inline rectangles kept (R2).")
   (if (> clamps 0) (return 0))
   (if (!= cursor 0) (return 0))
   (if (!= math 0) (return 0))
-  (if (> order 0) (return 0))
   (if (!= image 0) (return 2))
   (return 1))
 
@@ -5522,13 +5541,14 @@
     (comment "BA10a' (D1470): A ROUND'S PASS LEAVES what `tp-refit` starts the")
     (comment "next round from -- the line metrics with every inline-block's")
     (comment "taken, every box's last baseline -- and whether it may: none of")
-    (comment "the walks it does not do (a line-clamp run, the cursor, painted")
-    (comment "inline boxes, math, the post-order walk) is in the document.")
+    (comment "the walks it does not do (a line-clamp run, the cursor, math)")
+    (comment "is in the document. D1792: keep the post-order walk too.")
     (if (and (or (>= reuse 3) (== kwant 1)) (== (tp-kept-ready kept n 3 (blobs-len faces)) 1))
       (do (cells-drop lmpost 0) (cells-append lmpost lmetrics 0 (cells-len lmetrics))
           (cells-drop lbpost 0) (cells-append lbpost last-base 0 (cells-len last-base))
-          (cells-set kept 8 (tp-refit-ok clamps cursor-active image-inline has-math
-                                         (cells-len box-order)))))
+          (cells-set kept 8 (tp-refit-ok clamps cursor-active image-inline has-math))
+          (if (> (cells-at kept 8) 0)
+            (tp-keep-order kept box-order n))))
     (if (== defer-cells 1) (return deferred))
     (return measured)))
 
@@ -5760,15 +5780,19 @@
         (let [^:mut ^I32 si 1]
           (while (< si (cells-len order))
             (let [^I32 sv (cells-at order si) ^:mut ^I32 sj (- si 1)]
-              (while (and (>= sj 0) (< (bx-rank boxes (cells-at order sj)) (bx-rank boxes sv)))
+              (while (and (>= sj 0) (< (tp-refit-rank boxes kept (cells-at order sj))
+                                       (tp-refit-rank boxes kept sv)))
                 (do (cells-set order (+ sj 1) (cells-at order sj))
                     (set sj (- sj 1))))
               (cells-set order (+ sj 1) sv)
               (set si (+ si 1)))))
         (set total (cells-len order))))
     (while (< step total)
-      (do (set b (bx-ranked boxes (- (- n 1) step)))
-          (if (> (cells-len only) 0) (set b (cells-at order step)))
+      (do (if (> (cells-len only) 0)
+            (set b (cells-at order step))
+            (if (> (cells-at kept 9) 0)
+              (set b (cells-at kept (+ (cells-at kept 9) (- (- n 1) step))))
+              (set b (bx-ranked boxes (- (- n 1) step)))))
           (if (== (tp-context-kept boxes kids facts ctxs b) 1)
             (if (and (== (tc-at tc b (tc-valid)) 1)
                      (== (cells-at tdirty b) 0)
