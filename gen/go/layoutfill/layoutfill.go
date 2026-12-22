@@ -1749,6 +1749,41 @@ func loOrthogonal(boxes *port.Cells, nodes *port.Cells, imgs *port.Cells, t []by
 	return got
 }
 
+func loOofPath(t []byte, rows *port.Cells, wmd *port.Cells, boxes *port.Cells, parents *port.Cells, facts *port.Cells, parent int32) int32 {
+	parentsV := parents.V
+	var up int32 = parent
+	for up >= 0 {
+		var el int32 = boxtree.BxAt(boxes, up, boxtree.BfEl())
+		var flags int32 = adjoin.AfAt(facts, up, adjoin.AfOof())
+		if (flags & 16) == 16 {
+			return 0
+		}
+		if el >= 0 {
+			if wm.WmVertical(LoMode(wmd, el)) != 0 {
+				return 0
+			}
+			if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) >= 0 {
+				if boxtree.BxAt(boxes, up, boxtree.BfOuter()) != display.OtBlock() {
+					return 0
+				}
+				adjoin.AfSet(facts, up, adjoin.AfOof(), flags|4)
+				for up >= 0 {
+					var ubits int32 = adjoin.AfAt(facts, up, adjoin.AfOof())
+					if (ubits & 8) == 8 {
+						return 0
+					}
+					adjoin.AfSet(facts, up, adjoin.AfOof(), ubits|8)
+					up = parentsV[up]
+				}
+				return 0
+			}
+		}
+		adjoin.AfSet(facts, up, adjoin.AfOof(), flags|16)
+		up = parentsV[up]
+	}
+	return 0
+}
+
 func loOofFacts(t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, boxes *port.Cells, parents *port.Cells, facts *port.Cells) int32 {
 	parentsV := parents.V
 	var n int32 = boxtree.BxCount(boxes)
@@ -1758,7 +1793,6 @@ func loOofFacts(t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, b
 		var p int32 = parentsV[b]
 		if (el >= 0) && (p >= 0) {
 			if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) == 1 {
-				var pel int32 = boxtree.BxAt(boxes, p, boxtree.BfEl())
 				var top int32 = loInset(t, rows, lens, el, wm.PxTop())
 				var bottom int32 = loInset(t, rows, lens, el, wm.PxBottom())
 				var bits int32 = 0
@@ -1768,22 +1802,11 @@ func loOofFacts(t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, b
 				if sizing.SzIsAuto(bottom) == 0 {
 					bits |= 2
 				}
-				if (bits > 0) && ((pel >= 0) && ((boxtree.BxAt(boxes, p, boxtree.BfOuter()) == display.OtBlock()) && ((usedtext.UtWord(t, rows, pel, usedtext.UsPosition(), kwtable.KwtPositioned()) >= 0) && ((wm.WmVertical(LoMode(wmd, el)) == 0) && (wm.WmVertical(LoMode(wmd, pel)) == 0))))) {
+				if (bits > 0) && (wm.WmVertical(LoMode(wmd, el)) == 0) {
 					adjoin.AfSet(facts, b, adjoin.AfOof(), bits)
 					adjoin.AfSet(facts, b, adjoin.AfOofTop(), top)
 					adjoin.AfSet(facts, b, adjoin.AfOofBottom(), bottom)
-					var pbits int32 = adjoin.AfAt(facts, p, adjoin.AfOof()) | 4
-					var up int32 = p
-					adjoin.AfSet(facts, p, adjoin.AfOof(), pbits)
-					for up >= 0 {
-						var ubits int32 = adjoin.AfAt(facts, up, adjoin.AfOof())
-						if (ubits & 8) == 8 {
-							up = -1
-						} else {
-							adjoin.AfSet(facts, up, adjoin.AfOof(), ubits|8)
-							up = parentsV[up]
-						}
-					}
+					loOofPath(t, rows, wmd, boxes, parents, facts, p)
 				}
 			}
 		}

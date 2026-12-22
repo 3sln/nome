@@ -2230,7 +2230,7 @@ pub(crate) fn pj_abs_oracle(frags: &mut crate::port::Cells, links: &mut crate::p
     pj_cells_copy(b2, pob);
     pj_cells_copy(fl2, flts);
     rd_absolute(f1, l1, r1, s1, k1, o1, t1, c1, i1, b1, &mut crate::port::Cells::new(), boxes, kids, facts, model, fl1, brk, lines, intr, heights, abs, posn, state, flow, icb, inline, room, mode, dir);
-    rd_absolute_paged(f2, l2, r2, s2, k2, o2, t2, c2, i2, b2, &mut crate::port::Cells::new(), boxes, kids, facts, model, fl2, brk, lines, intr, heights, abs, posn, state, flow, icb, inline, room, mode, dir, used, &mut crate::port::Cells::new());
+    rd_absolute_paged(f2, l2, r2, s2, k2, o2, t2, c2, i2, b2, &mut crate::port::Cells::new(), boxes, kids, facts, model, fl2, brk, lines, intr, heights, abs, posn, state, flow, icb, inline, room, mode, dir, used, &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     if (pj_cells_same(o1, o2) == 0) || ((pj_cells_same(f1, f2) == 0) || (pj_cells_same(l1, l2) == 0)) {
         panic!("{}", "BG1b oracle: the page-incremental absolute boxes differ");
     }
@@ -3024,6 +3024,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         let used: i32 = crate::port::cells_len(pagefrags);
         let oof_start: i32 = rd_fp_count(placed);
         let depof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let abs_origins: &mut crate::port::Cells = &mut crate::port::Cells::new();
         rd_statics(frags, links, boxes, kids, model, posn, lines, heights, facts, &mut crate::port::Cells::new(), fixed, 0, mode);
         rd_fixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, inline, next_room, mode, dir);
         rd_place_out(frags, links, oof, placed);
@@ -3042,7 +3043,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         if rn_bg_oracle() == 1 {
             pj_abs_oracle(frags, links, results, struts, kidbuf, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, first_room, mode, dir, used);
         }
-        rd_absolute_paged(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, first_room, mode, dir, used, depof);
+        rd_absolute_paged(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, first_room, mode, dir, used, depof, abs_origins);
         // B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL
         // CONTAINING BLOCK REACHES, made blank after the flow's, with the
         // fixed boxes on them. D1430: on the named-page and footnote path
@@ -3052,7 +3053,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         let mut reach: i32 = 0;
         let oclip: &mut crate::port::Cells = &mut crate::port::Cells::new();
         lo_overflow_clips(boxes, nodes, t, rows, oclip);
-        reach = rd_abs_pages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, oclip, psizes, out, placed, inline, first_room, next_room, mode, dir);
+        reach = rd_abs_pages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, oclip, psizes, abs_origins, out, placed, inline, first_room, next_room, mode, dir);
         // BG1b (D1637): how far back the out-of-flow boxes paint.
         pj_lag_max(bglag, rd_abs_lag(oof, depof));
         pj_lag_max(bglag, rd_fixed_lag(boxes, out, fixed, used));

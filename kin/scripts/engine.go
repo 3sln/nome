@@ -7211,6 +7211,27 @@ func main() {
         // 80px left on page one. After 100px, top:60px lands at
         // 160px, the start of page two's first column.
         check("D1797 columns: into the next page",orth(`<div style="height:320px"></div>`+mc31+`">`+cb31+`"><div style="position:absolute;width:50px;background:blue;top:60px;height:30px"></div></div><div style="height:200px"></div></div>`),"p0 [] p1 [0,0,3200,1920]")
+        // D1799. CSS Position 3 §4.4. A 200px containing block splits at
+        // 100. Show the 30px fill from 90..100 and again from 0..20.
+        split99:=func(cols,style,tall,top string)string{return `<div style="columns:`+cols+`;column-gap:20px;`+style+`"><div style="position:relative;height:`+tall+`px"><div style="position:absolute;top:`+top+`px;width:50px;height:30px;background:blue"></div></div></div>`}
+        check("D1799 split containing block, first cut",orth(split99("2","","200","90")),"p0 [0,5760,3200,1920 13440,-640,3200,1920]")
+        check("D1799 split containing block, rtl",orth(split99("2","direction:rtl","200","90")),"p0 [22400,5760,3200,1920 8960,-640,3200,1920]")
+        check("D1799 split containing block, padding",orth(split99("2","padding:10px","200","90")),"p0 [640,6400,3200,1920 13440,0,3200,1920]")
+        // Three 120px columns at 140px pitch. The start has already
+        // moved to column two. Carry only the remaining 20px to three.
+        check("D1799 split containing block, second cut",orth(split99("3","","300","190")),"p0 [8960,5760,3200,1920 17920,-640,3200,1920]")
+        check("D1799 split containing block, second cut rtl",orth(split99("3","direction:rtl","300","190")),"p0 [13440,5760,3200,1920 4480,-640,3200,1920]")
+        check("D1799 split containing block, inside third",orth(split99("3","","300","210")),"p0 [17920,640,3200,1920]")
+        check("D1799 split containing block, cut at page",orth(`<div style="height:300px"></div>`+split99("2","","400","190")),"p0 [13440,24960,3200,1920] p1 [0,-640,3200,1920]")
+        check("D1799 split containing block, cut on next page",orth(`<div style="height:300px"></div>`+split99("2","","400","290")),"p0 [] p1 [0,5760,3200,1920 13440,-640,3200,1920]")
+        // D1800. CSS Multicol 1 §2. Static intermediaries do not change
+        // the containing block. (100+60+30)/2 = 95, so y = 160-95.
+        wrap00:=func(open,st,closeTags string)string{return mc31+`">`+cb31+`">`+open+`<div style="position:absolute;width:50px;height:30px;background:blue;`+st+`"></div>`+closeTags+`</div></div>`}
+        check("D1800 balanced through a static parent",orth(wrap00(`<div>`,"top:60px",`</div>`)),"p0 [12800,4160,3200,1920]")
+        check("D1800 bottom from the positioned ancestor",orth(wrap00(`<div><div>`,"bottom:-50px",`</div></div>`)),"p0 [12800,4160,3200,1920]")
+        check("D1800 ignore intervening padding",orth(wrap00(`<div style="padding-top:10px"><div><div>`,"top:60px",`</div></div></div>`)),"p0 [12800,4160,3200,1920]")
+        check("D1800 nearest positioned block adds 10px, balances to 100",orth(wrap00(`<div style="padding-top:10px"><div style="position:relative">`,"top:60px",`</div></div>`)),"p0 [12800,4480,3200,1920]")
+        check("D1800 farthest reach through a shared wrapper",orth(wrap00(`<div><div style="position:absolute;top:40px;height:20px;width:10px"></div>`,"top:60px",`</div>`)),"p0 [12800,4160,3200,1920]")
         // D1798. Position 3 §2.1 resolves insets from the padding box.
         // Its origin is 30px from block-start and 20px from inline-start.
         // The child is another 15px and 12px in, respectively.

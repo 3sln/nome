@@ -1863,7 +1863,7 @@
                  lines intr heights abs posn state flow icb inline room mode dir)
     (rd-absolute-paged f2 l2 r2 s2 k2 o2 t2 c2 i2 b2 (new-cells) boxes kids facts model fl2 brk
                        lines intr heights abs posn state flow icb inline room mode dir
-                       used (new-cells))
+                       used (new-cells) (new-cells))
     (if (or (== (pj-cells-same o1 o2) 0) (or (== (pj-cells-same f1 f2) 0) (== (pj-cells-same l1 l2) 0)))
       (panic "BG1b oracle: the page-incremental absolute boxes differ")))
   (return 0))
@@ -2609,7 +2609,7 @@
               ^Cells poi (new-cells)
               ^Cells pob (new-cells)
               ^I32 used (cells-len pagefrags) ^I32 oof-start (rd-fp-count placed)
-              ^Cells depof (new-cells)]
+              ^Cells depof (new-cells) ^Cells abs-origins (new-cells)]
           (rd-statics frags links boxes kids model posn lines heights facts
                       (new-cells) fixed 0 mode)
           (rd-fixed frags links results struts kidbuf oof oftok cands poi pob
@@ -2637,7 +2637,7 @@
             (rd-absolute-paged frags links results struts kidbuf oof oftok cands poi
                                pob (new-cells) boxes kids facts model flts brk lines
                                intr heights abs posn out placed icb inline first-room mode dir
-                               used depof))
+                               used depof abs-origins))
           (comment "B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL")
           (comment "CONTAINING BLOCK REACHES, made blank after the flow's, with the")
           (comment "fixed boxes on them. D1430: on the named-page and footnote path")
@@ -2650,7 +2650,7 @@
             (set reach (rd-abs-pages frags links results struts kidbuf oof oftok
                                      cands poi pob (new-cells) boxes kids facts
                                      model flts brk lines intr heights abs posn
-                                     oclip psizes out placed inline first-room next-room
+                                     oclip psizes abs-origins out placed inline first-room next-room
                                      mode dir))
             (comment "BG1b (D1637): how far back the out-of-flow boxes paint.")
             (pj-lag-max bglag (rd-abs-lag oof depof))

@@ -1482,13 +1482,33 @@
 ;; D1731 (B25 leftovers (13)): THE ABSOLUTELY POSITIONED BOXES A MULTICOL
 ;; COLUMN'S BALANCING COUNTS (css-multicol-1 2: out-of-flow descendants
 ;; "do affect column balancing, and the block-size of the multi-column
-;; container"). An `absolute` box whose PARENT BOX is a positioned block --
-;; its containing block (CSS 2.1 10.1) -- with a `top` or `bottom` that is a
-;; length is marked with that inset (`af-oof`, `af-oof-top`,
-;; `af-oof-bottom`), its parent as the containing block of one, and every
-;; ancestor as holding one, so `bl-mc-oof-reach` walks only those. Both in
-;; `horizontal-tb`; a percentage or `calc()` inset, and any other containing
-;; block, are not marked (the general form, parked).
+;; container"). Mark the inset on the absolute box and the path through
+;; static wrappers to its containing block (CSS Position 3 §2.1). A marked
+;; wrapper already leads to the same containing block, so stop there too.
+;; Bit 16 follows the box tree, even through an empty wrapper without a
+;; fragment. Bit 8 follows the fragment tree down to a containing block.
+(defn ^I32 lo-oof-path [^Blob t ^Cells rows ^Cells wmd ^Cells boxes
+                       ^Cells parents ^:mut ^Cells facts ^I32 parent]
+  (let [^:mut ^I32 up parent]
+    (while (>= up 0)
+      (let [^I32 el (bx-at boxes up (bf-el))
+            ^I32 flags (af-at facts up (af-oof))]
+        (if (== (bit-and flags 16) 16) (return 0))
+        (if (>= el 0)
+          (do (if (!= (wm-vertical (lo-mode wmd el)) 0) (return 0))
+              (if (>= (ut-word t rows el (us-position) (kwt-positioned)) 0)
+                (do (if (!= (bx-at boxes up (bf-outer)) (ot-block)) (return 0))
+                    (af-set facts up (af-oof) (bit-or flags 4))
+                    (while (>= up 0)
+                      (let [^I32 ubits (af-at facts up (af-oof))]
+                        (if (== (bit-and ubits 8) 8) (return 0))
+                        (af-set facts up (af-oof) (bit-or ubits 8))
+                        (set up (cells-at parents up))))
+                    (return 0)))))
+        (af-set facts up (af-oof) (bit-or flags 16))
+        (set up (cells-at parents up)))))
+  (return 0))
+
 (defn ^I32 lo-oof-facts [^Blob t ^Cells rows ^Cells lens ^Cells wmd ^Cells boxes
                          ^Cells parents ^:mut ^Cells facts]
   (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0]
@@ -1496,32 +1516,16 @@
       (do (let [^I32 el (bx-at boxes b (bf-el)) ^I32 p (cells-at parents b)]
             (if (and (>= el 0) (>= p 0))
               (if (== (ut-word t rows el (us-position) (kwt-positioned)) 1)
-                (let [^I32 pel (bx-at boxes p (bf-el))
-                      ^I32 top (lo-inset t rows lens el (px-top))
+                (let [^I32 top (lo-inset t rows lens el (px-top))
                       ^I32 bottom (lo-inset t rows lens el (px-bottom))
                       ^:mut ^I32 bits 0]
                   (if (== (sz-is-auto top) 0) (set bits 1))
                   (if (== (sz-is-auto bottom) 0) (set bits (bit-or bits 2)))
-                  (if (and (> bits 0)
-                           (and (>= pel 0)
-                                (and (== (bx-at boxes p (bf-outer)) (ot-block))
-                                     (and (>= (ut-word t rows pel (us-position) (kwt-positioned)) 0)
-                                          (and (== (wm-vertical (lo-mode wmd el)) 0)
-                                               (== (wm-vertical (lo-mode wmd pel)) 0))))))
+                  (if (and (> bits 0) (== (wm-vertical (lo-mode wmd el)) 0))
                     (do (af-set facts b (af-oof) bits)
                         (af-set facts b (af-oof-top) top)
                         (af-set facts b (af-oof-bottom) bottom)
-                        ;; Bound to locals: Rust refuses `facts` borrowed for
-                        ;; the write and the read in one call (E0499).
-                        (let [^I32 pbits (bit-or (af-at facts p (af-oof)) 4)
-                              ^:mut ^I32 up p]
-                          (af-set facts p (af-oof) pbits)
-                          (while (>= up 0)
-                            (let [^I32 ubits (af-at facts up (af-oof))]
-                              (if (== (bit-and ubits 8) 8)
-                                (set up -1)
-                                (do (af-set facts up (af-oof) (bit-or ubits 8))
-                                    (set up (cells-at parents up)))))))))))))
+                        (lo-oof-path t rows wmd boxes parents facts p)))))))
           (set b (+ b 1)))))
   (return 0))
 

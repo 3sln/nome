@@ -2181,7 +2181,7 @@ final class Projloop {
         pjCellsCopy(b2, pob);
         pjCellsCopy(fl2, flts);
         Round.rdAbsolute(f1, l1, r1, s1, k1, o1, t1, c1, i1, b1, Port.newCells(), boxes, kids, facts, model, fl1, brk, lines, intr, heights, abs, posn, state, flow, icb, inline, room, mode, dir);
-        Round.rdAbsolutePaged(f2, l2, r2, s2, k2, o2, t2, c2, i2, b2, Port.newCells(), boxes, kids, facts, model, fl2, brk, lines, intr, heights, abs, posn, state, flow, icb, inline, room, mode, dir, used, Port.newCells());
+        Round.rdAbsolutePaged(f2, l2, r2, s2, k2, o2, t2, c2, i2, b2, Port.newCells(), boxes, kids, facts, model, fl2, brk, lines, intr, heights, abs, posn, state, flow, icb, inline, room, mode, dir, used, Port.newCells(), Port.newCells());
         if ((pjCellsSame(o1, o2) == 0) || ((pjCellsSame(f1, f2) == 0) || (pjCellsSame(l1, l2) == 0))) {
             throw new IllegalArgumentException("BG1b oracle: the page-incremental absolute boxes differ");
         }
@@ -2975,6 +2975,7 @@ final class Projloop {
             int used = Port.cellsLen(pagefrags);
             int oofStart = Round.rdFpCount(placed);
             Port.Cells depof = Port.newCells();
+            Port.Cells absOrigins = Port.newCells();
             Round.rdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, Port.newCells(), fixed, 0, mode);
             Round.rdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, inline, nextRoom, mode, dir);
             Round.rdPlaceOut(frags, links, oof, placed);
@@ -2993,7 +2994,7 @@ final class Projloop {
             if (Running.rnBgOracle() == 1) {
                 pjAbsOracle(frags, links, results, struts, kidbuf, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, firstRoom, mode, dir, used);
             }
-            Round.rdAbsolutePaged(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, Port.newCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, firstRoom, mode, dir, used, depof);
+            Round.rdAbsolutePaged(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, Port.newCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, firstRoom, mode, dir, used, depof, absOrigins);
             // B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL
             // CONTAINING BLOCK REACHES, made blank after the flow's, with the
             // fixed boxes on them. D1430: on the named-page and footnote path
@@ -3003,7 +3004,7 @@ final class Projloop {
             int reach = 0;
             Port.Cells oclip = Port.newCells();
             Layoutfill.loOverflowClips(boxes, nodes, t, rows, oclip);
-            reach = Round.rdAbsPages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, Port.newCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, oclip, psizes, out, placed, inline, firstRoom, nextRoom, mode, dir);
+            reach = Round.rdAbsPages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, Port.newCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, oclip, psizes, absOrigins, out, placed, inline, firstRoom, nextRoom, mode, dir);
             // BG1b (D1637): how far back the out-of-flow boxes paint.
             pjLagMax(bglag, Round.rdAbsLag(oof, depof));
             pjLagMax(bglag, Round.rdFixedLag(boxes, out, fixed, used));

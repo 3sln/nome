@@ -8902,7 +8902,8 @@
   (comment "falls in: the offset from the first fragment's padding top is")
   (comment "walked down the fragments' content extents, in flow order, and")
   (comment "the box lands on that fragment's page at the remainder. Answers")
-  (comment "1 when it moved.")
+  (comment "the selected flow row, or -1 if there was none. The column")
+  (comment "walk starts from that same fragment after the move (D1799).")
   (comment "D1430: IN EVERY WRITING MODE. The offset is the placement's")
   (comment "logical block one (`rd-pl-block`, `pw` the page area's width), so")
   (comment "a `vertical-rl` page's boxes past their containing block's first")
@@ -8915,11 +8916,11 @@
   (comment "(css-break-3 2.1); fragments one above another on successive")
   (comment "pages are nought apart.")
   (if (< cb 0)
-    (return 0))
+    (return -1))
   (let [^I32 off (- (rd-pl-block frags placed row mode pw) ob)
         ^:mut ^I32 c 0
         ^:mut ^I32 seen 0
-        ^:mut ^I32 lpage -1
+        ^:mut ^I32 last-row -1
         ^:mut ^I32 lorigin 0
         ^:mut ^I32 lc 0
         ^:mut ^I32 x0 0
@@ -8939,13 +8940,13 @@
                 (set origin (rd-carry-ix frags links pix f -1 1)))
               (if (< off (+ c ext))
                 (do (if (== seen 0)
-                      (return 0))
+                      (return i))
                     (cells-set placed (+ (* row (rd-fp-stride)) (rd-fp-page))
                                (rd-fp-at flow i (rd-fp-page)))
                     (rd-pl-set-block frags placed row mode pw (+ origin (- off c)))
                     (rd-pl-shift-inline placed row mode (- fx x0))
-                    (return 1)))
-              (set lpage (rd-fp-at flow i (rd-fp-page)))
+                    (return i)))
+              (set last-row i)
               (set lorigin origin)
               (set lc c)
               (set lx fx)
@@ -8953,11 +8954,11 @@
               (set c (+ c ext))))
           (set i (rd-fch-next fch i))))
     (if (< seen 2)
-      (return 0))
-    (cells-set placed (+ (* row (rd-fp-stride)) (rd-fp-page)) lpage)
+      (return last-row))
+    (cells-set placed (+ (* row (rd-fp-stride)) (rd-fp-page)) (rd-fp-at flow last-row (rd-fp-page)))
     (rd-pl-set-block frags placed row mode pw (+ lorigin (- off lc)))
     (rd-pl-shift-inline placed row mode (- lx x0))
-    (return 1)))
+    (return last-row)))
 
 (defn ^I32 rd-icb-row [^Cells boxes ^Cells icb ^I32 cb]
   (comment "D1447: where containing block `cb`'s row in `icb` (`ir-cb-rects`,")
@@ -8982,7 +8983,8 @@
                               ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
                               ^Cells intr ^Cells heights ^Cells abs
                               ^Cells posn ^Cells state ^Cells flow ^Cells icb
-                              ^I32 avail ^I32 room ^I32 mode ^I32 dir ^I32 from ^I32 upto]
+                              ^I32 avail ^I32 room ^I32 mode ^I32 dir ^I32 from ^I32 upto
+                              ^:mut ^Cells origins]
   (comment "`rd-absolute`'s rows `from` to `upto`, appended to `placed` in")
   (comment "row order (BG1b, D1637); `parents` is `po-parents`' index, `pix`")
   (comment "the fragments' parent index (`rd-pix-ensure`, D1655), `fch` the")
@@ -9053,9 +9055,11 @@
                          cands poi pob boxes kids facts model flts brk lines
                          intr heights abs page i wide tall mode dir oi ob avail
                          room)
-              (let [^I32 last (- (rd-fp-count placed) 1)]
-                (rd-abs-move frags links pix model flow fch placed last cb ob mode
-                             (gm-width avail room mode)))))))
+              (comment "One origin per actual placement. Clamped boxes have neither.")
+              (let [^I32 last (- (rd-fp-count placed) 1)
+                    ^I32 src (rd-abs-move frags links pix model flow fch placed last cb ob mode
+                                         (gm-width avail room mode))]
+                (cells-push origins src))))))
           (set i (+ i 1))))
     (return (rd-fp-count placed))))
 
@@ -9084,7 +9088,7 @@
     (return (rd-absolute-range frags links results struts kidbuf placed abstokens
                                cands poi pob parents (new-cells) (new-cells) fch boxes kids facts model flts brk
                                lines intr heights abs posn state flow icb avail room
-                               mode dir 0 n))))
+                               mode dir 0 n (new-cells)))))
 
 ;; ------------------------------------ out-of-flow boxes, a page at a time
 ;;
@@ -9189,11 +9193,12 @@
                                     ^Cells intr ^Cells heights ^Cells abs
                                     ^Cells posn ^Cells state ^Cells flow ^Cells icb
                                     ^I32 avail ^I32 room ^I32 mode ^I32 dir ^I32 pages
-                                    ^:mut ^Cells depof]
+                                    ^:mut ^Cells depof ^:mut ^Cells origins]
   (comment "`rd-absolute` a flow page at a time (BG1b, D1637): at page r the")
   (comment "rows whose running dependency is r. `depof` comes back with each")
   (comment "box's dependency page, for the lag.")
   (cells-drop placed 0)
+  (cells-drop origins 0)
   (po-parents boxes kids parents)
   (let [^Cells deps (new-cells)
         ^Cells pix (new-cells) ^Cells fix (new-cells) ^Cells fch (new-cells)
@@ -9214,7 +9219,7 @@
           (rd-absolute-range frags links results struts kidbuf placed abstokens
                              cands poi pob parents pix fix fch boxes kids facts model flts brk
                              lines intr heights abs posn state flow icb avail room
-                             mode dir at upto))
+                             mode dir at upto origins))
         (set at upto)
         (set r (+ r 1)))))
   (return (rd-fp-count placed)))
@@ -9441,15 +9446,13 @@
 ;; x,y place the whole box. The band clips its descendants too (bl-band).
 (defn ^I32 rd-abs-columns [^Cells frags ^Cells links ^:mut ^Cells pix
                            ^Cells model ^Cells facts ^Cells brk ^Cells flow ^Cells fch
-                           ^Cells placed ^I32 row ^I32 cb ^I32 mc ^:mut ^Cells bands]
-  (let [^I32 first (rd-fch-head fch cb)
-        ^I32 start (rd-fch-head fch mc)
+                           ^Cells placed ^I32 row ^I32 first ^I32 mc ^:mut ^Cells bands]
+  (let [^I32 start (rd-fch-head fch mc)
         ^:mut ^I32 r start
         ^:mut ^I32 rtl 0]
     (if (or (< first 0) (< start 0)) (return 0))
-    (comment "rd-abs-move already shifted a split containing block by its")
-    (comment "fragment offsets. Do not carry it a second time.")
-    (if (>= (rd-fch-next fch first) 0) (return 0))
+    (comment "D1799: first is the row selected by rd-abs-move. In particular")
+    (comment "its column and page offsets have already been applied to row.")
     (if (!= (af-at facts mc (af-dir)) (wm-ltr)) (set rtl 1))
     (let [^:mut ^I32 child (rd-fp-at flow first (rd-fp-frag))
           ^:mut ^I32 parent (rd-parent-ix frags links pix child)]
@@ -9521,7 +9524,7 @@
                                ^Cells boxes ^Cells kids ^Cells facts
                                ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
                                ^Cells intr ^Cells heights ^Cells abs
-                               ^Cells posn ^Cells oclip ^Cells sizes
+                               ^Cells posn ^Cells oclip ^Cells sizes ^Cells origins
                                ^Cells state ^Cells flow
                                ^I32 avail ^I32 room ^I32 next ^I32 mode ^I32 dir]
   (comment "B2 (D1298): AN ABSOLUTE BOX OF THE INITIAL CONTAINING BLOCK BELOW")
@@ -9625,7 +9628,7 @@
                      (and (== lim -1) (and (>= row 0) (< row rows))))
               (let [^Cells bands (new-cells) ^:mut ^I32 k 0]
                 (if (== (rd-abs-columns frags links pix model facts brk flow fch
-                                       placed row cb (- nested 2) bands) 1)
+                                       placed row (cells-at origins row) (- nested 2) bands) 1)
                   (while (< k (cells-len bands))
                     (let [^I32 pg (cells-at bands k)
                           ^:mut ^I32 dest row

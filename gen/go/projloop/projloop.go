@@ -2380,7 +2380,7 @@ func pjAbsOracle(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 	pjCellsCopy(b2, pob)
 	pjCellsCopy(fl2, flts)
 	round.RdAbsolute(f1, l1, r1, s1, k1, o1, t1, c1, i1, b1, port.NewCells(), boxes, kids, facts, model, fl1, brk, lines, intr, heights, abs, posn, state, flow, icb, inline, room, mode, dir)
-	round.RdAbsolutePaged(f2, l2, r2, s2, k2, o2, t2, c2, i2, b2, port.NewCells(), boxes, kids, facts, model, fl2, brk, lines, intr, heights, abs, posn, state, flow, icb, inline, room, mode, dir, used, port.NewCells())
+	round.RdAbsolutePaged(f2, l2, r2, s2, k2, o2, t2, c2, i2, b2, port.NewCells(), boxes, kids, facts, model, fl2, brk, lines, intr, heights, abs, posn, state, flow, icb, inline, room, mode, dir, used, port.NewCells(), port.NewCells())
 	if (pjCellsSame(o1, o2) == 0) || ((pjCellsSame(f1, f2) == 0) || (pjCellsSame(l1, l2) == 0)) {
 		panic("BG1b oracle: the page-incremental absolute boxes differ")
 	}
@@ -3185,6 +3185,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		var used int32 = port.CellsLen(pagefrags)
 		var oofStart int32 = round.RdFpCount(placed)
 		var depof *port.Cells = port.NewCells()
+		var absOrigins *port.Cells = port.NewCells()
 		round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, port.NewCells(), fixed, 0, mode)
 		round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, inline, nextRoom, mode, dir)
 		round.RdPlaceOut(frags, links, oof, placed)
@@ -3203,7 +3204,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		if running.RnBgOracle() == 1 {
 			pjAbsOracle(frags, links, results, struts, kidbuf, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, firstRoom, mode, dir, used)
 		}
-		round.RdAbsolutePaged(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, firstRoom, mode, dir, used, depof)
+		round.RdAbsolutePaged(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, firstRoom, mode, dir, used, depof, absOrigins)
 		// B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL
 		// CONTAINING BLOCK REACHES, made blank after the flow's, with the
 		// fixed boxes on them. D1430: on the named-page and footnote path
@@ -3213,7 +3214,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		var reach int32 = 0
 		var oclip *port.Cells = port.NewCells()
 		layoutfill.LoOverflowClips(boxes, nodes, t, rows, oclip)
-		reach = round.RdAbsPages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, oclip, psizes, out, placed, inline, firstRoom, nextRoom, mode, dir)
+		reach = round.RdAbsPages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, oclip, psizes, absOrigins, out, placed, inline, firstRoom, nextRoom, mode, dir)
 		// BG1b (D1637): how far back the out-of-flow boxes paint.
 		pjLagMax(bglag, round.RdAbsLag(oof, depof))
 		pjLagMax(bglag, round.RdFixedLag(boxes, out, fixed, used))

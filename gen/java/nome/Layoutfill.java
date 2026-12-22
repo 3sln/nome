@@ -1661,6 +1661,39 @@ final class Layoutfill {
         }
         return got;
     }
+    public static int loOofPath(byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells boxes, Port.Cells parents, Port.Cells facts, int parent) {
+        int up = parent;
+        while (up >= 0) {
+            int el = Boxtree.bxAt(boxes, up, Boxtree.bfEl());
+            int flags = Adjoin.afAt(facts, up, Adjoin.afOof());
+            if ((flags & 16) == 16) {
+                return 0;
+            }
+            if (el >= 0) {
+                if (Wm.wmVertical(loMode(wmd, el)) != 0) {
+                    return 0;
+                }
+                if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned()) >= 0) {
+                    if (Boxtree.bxAt(boxes, up, Boxtree.bfOuter()) != Display.otBlock()) {
+                        return 0;
+                    }
+                    Adjoin.afSet(facts, up, Adjoin.afOof(), flags | 4);
+                    while (up >= 0) {
+                        int ubits = Adjoin.afAt(facts, up, Adjoin.afOof());
+                        if ((ubits & 8) == 8) {
+                            return 0;
+                        }
+                        Adjoin.afSet(facts, up, Adjoin.afOof(), ubits | 8);
+                        up = Port.cellsAt(parents, up);
+                    }
+                    return 0;
+                }
+            }
+            Adjoin.afSet(facts, up, Adjoin.afOof(), flags | 16);
+            up = Port.cellsAt(parents, up);
+        }
+        return 0;
+    }
     public static int loOofFacts(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, Port.Cells boxes, Port.Cells parents, Port.Cells facts) {
         int n = Boxtree.bxCount(boxes);
         int b = 0;
@@ -1669,7 +1702,6 @@ final class Layoutfill {
             int p = Port.cellsAt(parents, b);
             if ((el >= 0) && (p >= 0)) {
                 if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned()) == 1) {
-                    int pel = Boxtree.bxAt(boxes, p, Boxtree.bfEl());
                     int top = loInset(t, rows, lens, el, Wm.pxTop());
                     int bottom = loInset(t, rows, lens, el, Wm.pxBottom());
                     int bits = 0;
@@ -1679,22 +1711,11 @@ final class Layoutfill {
                     if (Sizing.szIsAuto(bottom) == 0) {
                         bits |= 2;
                     }
-                    if ((bits > 0) && ((pel >= 0) && ((Boxtree.bxAt(boxes, p, Boxtree.bfOuter()) == Display.otBlock()) && ((Usedtext.utWord(t, rows, pel, Usedtext.usPosition(), Kwtable.kwtPositioned()) >= 0) && ((Wm.wmVertical(loMode(wmd, el)) == 0) && (Wm.wmVertical(loMode(wmd, pel)) == 0)))))) {
+                    if ((bits > 0) && (Wm.wmVertical(loMode(wmd, el)) == 0)) {
                         Adjoin.afSet(facts, b, Adjoin.afOof(), bits);
                         Adjoin.afSet(facts, b, Adjoin.afOofTop(), top);
                         Adjoin.afSet(facts, b, Adjoin.afOofBottom(), bottom);
-                        int pbits = Adjoin.afAt(facts, p, Adjoin.afOof()) | 4;
-                        int up = p;
-                        Adjoin.afSet(facts, p, Adjoin.afOof(), pbits);
-                        while (up >= 0) {
-                            int ubits = Adjoin.afAt(facts, up, Adjoin.afOof());
-                            if ((ubits & 8) == 8) {
-                                up = -1;
-                            } else {
-                                Adjoin.afSet(facts, up, Adjoin.afOof(), ubits | 8);
-                                up = Port.cellsAt(parents, up);
-                            }
-                        }
+                        loOofPath(t, rows, wmd, boxes, parents, facts, p);
                     }
                 }
             }

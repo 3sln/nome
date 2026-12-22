@@ -9515,7 +9515,8 @@ func rdAbsMove(frags *port.Cells, links *port.Cells, pix *port.Cells, model *por
 	// falls in: the offset from the first fragment's padding top is
 	// walked down the fragments' content extents, in flow order, and
 	// the box lands on that fragment's page at the remainder. Answers
-	// 1 when it moved.
+	// the selected flow row, or -1 if there was none. The column
+	// walk starts from that same fragment after the move (D1799).
 	// D1430: IN EVERY WRITING MODE. The offset is the placement's
 	// logical block one (`rd-pl-block`, `pw` the page area's width), so
 	// a `vertical-rl` page's boxes past their containing block's first
@@ -9528,12 +9529,12 @@ func rdAbsMove(frags *port.Cells, links *port.Cells, pix *port.Cells, model *por
 	// (css-break-3 2.1); fragments one above another on successive
 	// pages are nought apart.
 	if cb < 0 {
-		return 0
+		return -1
 	}
 	var off int32 = rdPlBlock(frags, placed, row, mode, pw) - ob
 	var c int32 = 0
 	var seen int32 = 0
-	var lpage int32 = -1
+	var lastRow int32 = -1
 	var lorigin int32 = 0
 	var lc int32 = 0
 	var x0 int32 = 0
@@ -9554,14 +9555,14 @@ func rdAbsMove(frags *port.Cells, links *port.Cells, pix *port.Cells, model *por
 			}
 			if off < (c + ext) {
 				if seen == 0 {
-					return 0
+					return i
 				}
 				placedV[(row*RdFpStride())+RdFpPage()] = RdFpAt(flow, i, RdFpPage())
 				rdPlSetBlock(frags, placed, row, mode, pw, origin+(off-c))
 				rdPlShiftInline(placed, row, mode, fx-x0)
-				return 1
+				return i
 			}
-			lpage = RdFpAt(flow, i, RdFpPage())
+			lastRow = i
 			lorigin = origin
 			lc = c
 			lx = fx
@@ -9571,12 +9572,12 @@ func rdAbsMove(frags *port.Cells, links *port.Cells, pix *port.Cells, model *por
 		i = RdFchNext(fch, i)
 	}
 	if seen < 2 {
-		return 0
+		return lastRow
 	}
-	placedV[(row*RdFpStride())+RdFpPage()] = lpage
+	placedV[(row*RdFpStride())+RdFpPage()] = RdFpAt(flow, lastRow, RdFpPage())
 	rdPlSetBlock(frags, placed, row, mode, pw, lorigin+(off-lc))
 	rdPlShiftInline(placed, row, mode, lx-x0)
-	return 1
+	return lastRow
 }
 
 func rdIcbRow(boxes *port.Cells, icb *port.Cells, cb int32) int32 {
@@ -9601,7 +9602,7 @@ func rdIcbRow(boxes *port.Cells, icb *port.Cells, cb int32) int32 {
 	return -1
 }
 
-func RdAbsoluteRange(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, abstokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, parents *port.Cells, pix *port.Cells, fix *port.Cells, fch *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, abs *port.Cells, posn *port.Cells, state *port.Cells, flow *port.Cells, icb *port.Cells, avail int32, room int32, mode int32, dir int32, from int32, upto int32) int32 {
+func RdAbsoluteRange(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, abstokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, parents *port.Cells, pix *port.Cells, fix *port.Cells, fch *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, abs *port.Cells, posn *port.Cells, state *port.Cells, flow *port.Cells, icb *port.Cells, avail int32, room int32, mode int32, dir int32, from int32, upto int32, origins *port.Cells) int32 {
 	icbV := icb.V
 	// `rd-absolute`'s rows `from` to `upto`, appended to `placed` in
 	// row order (BG1b, D1637); `parents` is `po-parents`' index, `pix`
@@ -9679,8 +9680,10 @@ func RdAbsoluteRange(frags *port.Cells, links *port.Cells, results *port.Cells, 
 				}
 			}
 			rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir, oi, ob, avail, room)
+			// One origin per actual placement. Clamped boxes have neither.
 			var last int32 = RdFpCount(placed) - 1
-			rdAbsMove(frags, links, pix, model, flow, fch, placed, last, cb, ob, mode, geom.GmWidth(avail, room, mode))
+			var src int32 = rdAbsMove(frags, links, pix, model, flow, fch, placed, last, cb, ob, mode, geom.GmWidth(avail, room, mode))
+			port.CellsPush(origins, src)
 		}
 		i += 1
 	}
@@ -9700,7 +9703,7 @@ func RdAbsolute(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	var n int32 = RdFxCount(abs)
 	var fch *port.Cells = port.NewCells()
 	RdFlowChain(flow, fch)
-	return RdAbsoluteRange(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, port.NewCells(), port.NewCells(), fch, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, 0, n)
+	return RdAbsoluteRange(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, port.NewCells(), port.NewCells(), fch, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, 0, n, port.NewCells())
 }
 
 func RdOofSource(boxes *port.Cells, state *port.Cells, nbx int32, pages int32, src *port.Cells) int32 {
@@ -9811,11 +9814,12 @@ func RdAbsDeps(boxes *port.Cells, state *port.Cells, flow *port.Cells, abs *port
 	return worst
 }
 
-func RdAbsolutePaged(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, abstokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, parents *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, abs *port.Cells, posn *port.Cells, state *port.Cells, flow *port.Cells, icb *port.Cells, avail int32, room int32, mode int32, dir int32, pages int32, depof *port.Cells) int32 {
+func RdAbsolutePaged(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, abstokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, parents *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, abs *port.Cells, posn *port.Cells, state *port.Cells, flow *port.Cells, icb *port.Cells, avail int32, room int32, mode int32, dir int32, pages int32, depof *port.Cells, origins *port.Cells) int32 {
 	// `rd-absolute` a flow page at a time (BG1b, D1637): at page r the
 	// rows whose running dependency is r. `depof` comes back with each
 	// box's dependency page, for the lag.
 	port.CellsDrop(placed, 0)
+	port.CellsDrop(origins, 0)
 	positioned.PoParents(boxes, kids, parents)
 	var deps *port.Cells = port.NewCells()
 	var pix *port.Cells = port.NewCells()
@@ -9842,7 +9846,7 @@ func RdAbsolutePaged(frags *port.Cells, links *port.Cells, results *port.Cells, 
 			upto += 1
 		}
 		if upto > at {
-			RdAbsoluteRange(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, pix, fix, fch, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, at, upto)
+			RdAbsoluteRange(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, pix, fix, fch, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, at, upto, origins)
 		}
 		at = upto
 		r += 1
@@ -10132,19 +10136,15 @@ func rdSlColumn(frags *port.Cells, links *port.Cells, model *port.Cells, fp int3
 	return (kx / pitch) * pitch
 }
 
-func rdAbsColumns(frags *port.Cells, links *port.Cells, pix *port.Cells, model *port.Cells, facts *port.Cells, brk *port.Cells, flow *port.Cells, fch *port.Cells, placed *port.Cells, row int32, cb int32, mc int32, bands *port.Cells) int32 {
-	var first int32 = RdFchHead(fch, cb)
+func rdAbsColumns(frags *port.Cells, links *port.Cells, pix *port.Cells, model *port.Cells, facts *port.Cells, brk *port.Cells, flow *port.Cells, fch *port.Cells, placed *port.Cells, row int32, first int32, mc int32, bands *port.Cells) int32 {
 	var start int32 = RdFchHead(fch, mc)
 	var r int32 = start
 	var rtl int32 = 0
 	if (first < 0) || (start < 0) {
 		return 0
 	}
-	// rd-abs-move already shifted a split containing block by its
-	// fragment offsets. Do not carry it a second time.
-	if RdFchNext(fch, first) >= 0 {
-		return 0
-	}
+	// D1799: first is the row selected by rd-abs-move. In particular
+	// its column and page offsets have already been applied to row.
 	if adjoin.AfAt(facts, mc, adjoin.AfDir()) != wm.WmLtr() {
 		rtl = 1
 	}
@@ -10230,7 +10230,8 @@ func rdAbsColumns(frags *port.Cells, links *port.Cells, pix *port.Cells, model *
 	return 0
 }
 
-func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, abstokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, parents *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, abs *port.Cells, posn *port.Cells, oclip *port.Cells, sizes *port.Cells, state *port.Cells, flow *port.Cells, avail int32, room int32, next int32, mode int32, dir int32) int32 {
+func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, abstokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, parents *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, abs *port.Cells, posn *port.Cells, oclip *port.Cells, sizes *port.Cells, origins *port.Cells, state *port.Cells, flow *port.Cells, avail int32, room int32, next int32, mode int32, dir int32) int32 {
+	originsV := origins.V
 	// B2 (D1298): AN ABSOLUTE BOX OF THE INITIAL CONTAINING BLOCK BELOW
 	// THE FIRST PAGE IS ON THE PAGE IT REACHES, and one taller than its
 	// page continues on the next. css-position-3, absolute positioning
@@ -10335,7 +10336,7 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 		if ((nested >= 2) && (mode == wm.WmHorizontalTb())) && ((lim == -1) && ((row >= 0) && (row < rows))) {
 			var bands *port.Cells = port.NewCells()
 			var k int32 = 0
-			if rdAbsColumns(frags, links, pix, model, facts, brk, flow, fch, placed, row, cb, nested-2, bands) == 1 {
+			if rdAbsColumns(frags, links, pix, model, facts, brk, flow, fch, placed, row, originsV[row], nested-2, bands) == 1 {
 				for k < port.CellsLen(bands) {
 					var pg int32 = port.CellsAt(bands, k)
 					var dest int32 = row

@@ -14852,7 +14852,7 @@ func blCnPlace(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 
 func blMcCbReach(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, cb int32, pbtop int32, pbend int32) int32 {
 	// The farthest block end of the marked absolutely positioned
-	// children of `cb`, whose padding box starts `pbtop` down the
+	// descendants of `cb`, whose padding box starts `pbtop` down the
 	// column (as if the flow were continuous) and ends `pbend` down it,
 	// or `lu-none` where its end is not in this column; nought for none.
 	var n int32 = boxtree.BxAt(boxes, cb, boxtree.BfCount())
@@ -14867,6 +14867,12 @@ func blMcCbReach(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 			end = (pbtop + adjoin.AfAt(facts, kid, adjoin.AfOofTop())) + (BlMargin(BmAt(model, kid, BmMarginBlockStart())) + (lu.LuClamp(BmAt(model, kid, BmEdgesBlockStart())) + (h + lu.LuClamp(BmAt(model, kid, BmEdgesBlockEnd())))))
 		} else if ((bits & 2) == 2) && (pbend != lu.LuNone()) {
 			end = (pbend - adjoin.AfAt(facts, kid, adjoin.AfOofBottom())) - BlMargin(BmAt(model, kid, BmMarginBlockEnd()))
+		}
+		// D1800: static wrappers establish no containing block.
+		// Pass both padding edges unchanged, even across padding
+		// on the wrapper. A positioned descendant has its own walk.
+		if (bits & 16) == 16 {
+			end = blMcCbReach(boxes, kids, facts, model, kid, pbtop, pbend)
 		}
 		if end > reach {
 			reach = end

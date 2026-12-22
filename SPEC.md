@@ -8384,16 +8384,21 @@ Carried into `ROADMAP.md` rather than guessed at here.
    what the columns from its own on hold -- placed against its containing
    block as if the flow were continuous, css-position-3 §4.4 -- does not
    qualify, and an unbounded measure is at least as tall as its reach. Only
-   the definite form is counted (`bl-mc-oof-reach`): a box whose containing
-   block is its parent box, a positioned block laid out whole in one column,
-   with a `top` that is a length and a definite `height`, or a `bottom` that
-   is a length, all `horizontal-tb`. A box whose containing block breaks
-   across columns, one of an `auto` height with only `top`, and a percentage
-   inset or height remain outside this guarantee (B25 leftovers (13)).
-   **Placement follows the columns** (D1797, css-position-3 §4.4).
-   For an unclipped absolute box with an in-flow containing block wholly
-   in one horizontal column, carry its solved offset through successive
-   columns. Use the accepted column height, which may differ from the
+   the definite form is counted (`bl-mc-oof-reach`). The containing block
+   is a positioned block in the columns. Use its padding edges through
+   intervening static boxes, even empty ones, stopping at a nearer positioned
+   ancestor (D1800, css-position-3 §2.1). Count a length `top` with definite
+   `height`, or a length `bottom`, all in `horizontal-tb`. On resumption the
+   top needs the block's recorded consumed size. An `auto` height with
+   only `top`, a resumed auto-height containing block and percentage insets
+   or heights remain outside this guarantee (B25 leftovers (13)).
+   **Placement follows the columns** (D1797, D1799, css-position-3 §4.4).
+   For an unclipped absolute box with an in-flow containing block in
+   horizontal columns, carry its solved offset through successive columns.
+   If the containing block splits, first locate the fragment containing the
+   start on the stitched block axis. Begin the column walk in that fragment's
+   column on its page, with the offset remaining after earlier fragments.
+   Use the accepted column height, which may differ from the
    container's height. A start at the cut belongs to the next column.
    Each column shows its band of the box, advancing by the column width
    plus gap (leftward in RTL). After the last column on a page, continue

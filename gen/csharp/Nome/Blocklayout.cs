@@ -14091,7 +14091,7 @@ internal static class Blocklayout {
     }
     internal static int BlMcCbReach(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int cb, int pbtop, int pbend) {
         // The farthest block end of the marked absolutely positioned
-        // children of `cb`, whose padding box starts `pbtop` down the
+        // descendants of `cb`, whose padding box starts `pbtop` down the
         // column (as if the flow were continuous) and ends `pbend` down it,
         // or `lu-none` where its end is not in this column; nought for none.
         int n = Boxtree.BxAt(boxes, cb, Boxtree.BfCount());
@@ -14106,6 +14106,12 @@ internal static class Blocklayout {
                 end = (pbtop + Adjoin.AfAt(facts, kid, Adjoin.AfOofTop())) + (BlMargin(BmAt(model, kid, BmMarginBlockStart())) + (Lu.LuClamp(BmAt(model, kid, BmEdgesBlockStart())) + (h + Lu.LuClamp(BmAt(model, kid, BmEdgesBlockEnd())))));
             } else if (((bits & 2) == 2) && (pbend != Lu.LuNone())) {
                 end = (pbend - Adjoin.AfAt(facts, kid, Adjoin.AfOofBottom())) - BlMargin(BmAt(model, kid, BmMarginBlockEnd()));
+            }
+            // D1800: static wrappers establish no containing block.
+            // Pass both padding edges unchanged, even across padding
+            // on the wrapper. A positioned descendant has its own walk.
+            if ((bits & 16) == 16) {
+                end = BlMcCbReach(boxes, kids, facts, model, kid, pbtop, pbend);
             }
             if (end > reach) {
                 reach = end;

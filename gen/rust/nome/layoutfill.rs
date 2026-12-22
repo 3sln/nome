@@ -1696,6 +1696,39 @@ pub(crate) fn lo_orthogonal(boxes: &mut crate::port::Cells, nodes: &mut crate::p
     }
     return got;
 }
+pub(crate) fn lo_oof_path(t: &[u8], rows: &mut crate::port::Cells, wmd: &mut crate::port::Cells, boxes: &mut crate::port::Cells, parents: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, parent: i32) -> i32 {
+    let mut up: i32 = parent;
+    while up >= 0 {
+        let el: i32 = bx_at(boxes, up, bf_el());
+        let flags: i32 = af_at(facts, up, af_oof());
+        if (flags & 16) == 16 {
+            return 0;
+        }
+        if el >= 0 {
+            if wm_vertical(lo_mode(wmd, el)) != 0 {
+                return 0;
+            }
+            if ut_word(t, rows, el, us_position(), kwt_positioned()) >= 0 {
+                if bx_at(boxes, up, bf_outer()) != ot_block() {
+                    return 0;
+                }
+                af_set(facts, up, af_oof(), flags | 4);
+                while up >= 0 {
+                    let ubits: i32 = af_at(facts, up, af_oof());
+                    if (ubits & 8) == 8 {
+                        return 0;
+                    }
+                    af_set(facts, up, af_oof(), ubits | 8);
+                    up = crate::port::cells_at(parents, up);
+                }
+                return 0;
+            }
+        }
+        af_set(facts, up, af_oof(), flags | 16);
+        up = crate::port::cells_at(parents, up);
+    }
+    return 0;
+}
 pub(crate) fn lo_oof_facts(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, boxes: &mut crate::port::Cells, parents: &mut crate::port::Cells, mut facts: &mut crate::port::Cells) -> i32 {
     let n: i32 = bx_count(boxes);
     let mut b: i32 = 0;
@@ -1704,7 +1737,6 @@ pub(crate) fn lo_oof_facts(t: &[u8], rows: &mut crate::port::Cells, lens: &mut c
         let p: i32 = crate::port::cells_at(parents, b);
         if (el >= 0) && (p >= 0) {
             if ut_word(t, rows, el, us_position(), kwt_positioned()) == 1 {
-                let pel: i32 = bx_at(boxes, p, bf_el());
                 let top: i32 = lo_inset(t, rows, lens, el, px_top());
                 let bottom: i32 = lo_inset(t, rows, lens, el, px_bottom());
                 let mut bits: i32 = 0;
@@ -1714,22 +1746,11 @@ pub(crate) fn lo_oof_facts(t: &[u8], rows: &mut crate::port::Cells, lens: &mut c
                 if sz_is_auto(bottom) == 0 {
                     bits |= 2;
                 }
-                if (bits > 0) && ((pel >= 0) && ((bx_at(boxes, p, bf_outer()) == ot_block()) && ((ut_word(t, rows, pel, us_position(), kwt_positioned()) >= 0) && ((wm_vertical(lo_mode(wmd, el)) == 0) && (wm_vertical(lo_mode(wmd, pel)) == 0))))) {
+                if (bits > 0) && (wm_vertical(lo_mode(wmd, el)) == 0) {
                     af_set(facts, b, af_oof(), bits);
                     af_set(facts, b, af_oof_top(), top);
                     af_set(facts, b, af_oof_bottom(), bottom);
-                    let pbits: i32 = af_at(facts, p, af_oof()) | 4;
-                    let mut up: i32 = p;
-                    af_set(facts, p, af_oof(), pbits);
-                    while up >= 0 {
-                        let ubits: i32 = af_at(facts, up, af_oof());
-                        if (ubits & 8) == 8 {
-                            up = -1;
-                        } else {
-                            af_set(facts, up, af_oof(), ubits | 8);
-                            up = crate::port::cells_at(parents, up);
-                        }
-                    }
+                    lo_oof_path(t, rows, wmd, boxes, parents, facts, p);
                 }
             }
         }

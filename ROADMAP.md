@@ -1071,11 +1071,13 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
   lines beside its rest banded by it (D1752, D1753), an absolute box
   crossing a column foot continued in the next column or on the next
   page (D1797), and nested absolute boxes on vertical pages placed
-  from their containing block's logical origin (D1798).
-  lines beside its rest banded by it (D1752, D1753). D1791 carries a
+  from their containing block's logical origin (D1798). D1791 carries a
   resumed flex row or grid item's overflow past its size and keeps both
   cloned edges on spent fragments. D1792 breaks flex, grid and table
   floats and fits lines beside every fragment in post-order documents too.
+  An absolute box in a split containing block continues across column cuts
+  (D1799), and a static wrapper preserves its contribution to balancing
+  (D1800).
   Left (parking lot "B25 leftovers", one list since D1529/D1530, and slices 1
   and 2's lots): multicol baseline, scroll containers and min-content width,
   `wrap-flow` (`float-offset` done in D1419), wrapping orthogonal multicol, a split wrapping column's
@@ -18093,10 +18095,10 @@ issues if nome ever needs them.
   dropped it, logging (84) and (85); D1778 did (84)'s item box (kept for
   its continuation's overflow); 21 items left after D1778. D1797 did
   (13)'s column walk for a whole containing block and D1798 closed (20);
-  20 items left after D1798).
-  its continuation's overflow); 21 items left after D1778. D1791
-  finished (84) and (85) and dropped both. D1792 did (83) (e), keeping
-  (83) for (a), (b) and (d). 19 items left after D1792).
+  20 items left after D1798. D1791 finished (84) and (85) and dropped
+  both. D1792 did (83) (e), keeping (83) for (a), (b) and (d). D1799 and
+  D1800 did two more parts of (13), retained for the remaining cases.
+  18 items left after D1800).
   Slices 1
   and 2's lots above stay as they were. Roughly most valuable first for
   print.
@@ -18214,11 +18216,15 @@ issues if nome ever needs them.
     for an unclipped box with an in-flow containing block wholly in one
     horizontal column (css-position-3 §4.4). mc8 and mc18 split, mc16 and
     mc19 move, mc20 reaches the next page (data/d1797/chrome.txt).
+    D1799 starts the walk in the fragment selected on the stitched
+    axis of a split containing block (second, secondrtl, page, pgstart).
+    D1800 balances through static wrappers to the nearest positioned block
+    (top, bottom, deep, many, inner, data/d1799/chrome.txt).
     LEFT (medium each): balancing an auto height (mc9 needs the box's own
-    layout), looking past the parent to the containing block and tracking
-    a resumed auto height. Drawing past a split containing block or through
-    a clip needs the originating fragment from `rd-abs-move` and per-column
-    clip geometry. Large: creating additional fragmentainers for overflow
+    layout), recording a resumed auto-height containing block's consumed
+    size, resolving percentage insets and heights during balance. A clipped
+    box needs per-column clip geometry and a check for missing fragments
+    along the walk. Large: creating additional fragmentainers for overflow
     beyond the existing columns, nested absolute continuations and vertical
     columns (carry their own fragmentainer chain through placement).
     (14) {IMPACT A, rank 8: misplaced by an edge in `clone` and foot-exact cases; rare} [D1491 (b), D1493 (c)] A `clone` containing block's repeated top edge
@@ -20977,3 +20983,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1798 | A NESTED ABSOLUTE BOX ON A VERTICAL PAGE USES ITS PARENT'S LOGICAL ORIGIN | B25 (20), css-position-3 §2.1. Invert the parent's physical placement in the frame that placed it before adding the border and solving the child. The page walk turns the result in the destination width. Engine vertical-rl and vertical-lr cases include a child lost past the first page, a cut through it and a narrower second page. Swapping x and y in the inverse went red on all six. For D1797 and D1798, Go one-process user + system seconds (six interleaved pairs, min/median before → after) on 100 smalldocs.sh inputs 0.880/0.903 → 0.879/0.897 and a 24-chapter, 192-page bench book 1.054/1.071 → 1.047/1.058. Both decisions passed the engine (7,251/7,251 with tools required), unit (1,829 laws), the usual and reachable sets including the host gates and both driverdocs forms, acceptance (72/72), conformsweep and packaging. The CLI gate skipped optional catalogue regeneration without a cached catalogue. No kin problems. 20 B25 items remain. |
 | [x] | D1791 | B25 LEFTOVERS (84) AND (85) COMPLETE | A resumed auto-height flex row or grid whose items fit could finish a whole trial without reporting their overflowing children. The parent then skipped the finite layout. Read the reach on resumption too, using the grid's final shifted placements (css-break-3 §§2.1, 4.4 and 5.3, css-flexbox-1 fragmentation, css-grid-2 §13). On b7 and b11 the 150px item takes 90 + 60px and the 300px child takes 90 + 160 + 50px. Previously the last 210px ran off page two and 30px disappeared. Chrome 159 agrees, as on the column and block controls b12 and b13. A spent block, flow-root or column used zero for the entire fragment. Keep both cloned edges around zero content (css-break-3 §5.4), placing the 10px border box at y=20 instead of y=15 and its overflow at y=25. Chrome omits those clones (cl1-cl3, s11). See docs/research/data/d1791/chrome.txt. Both resumed cases and all three clone rows failed on main. Engine mutants removing grid reach and zeroing spent edges failed one and three rows respectively. SPEC §2.2.1 and joint checks in D1792. |
 | [x] | D1792 | B25 LEFTOVER (83) (e) COMPLETE, FLEX, GRID AND TABLE FLOATS BREAK AND EXCLUDE LINES ON EVERY PAGE | Post-order text walks now keep their order and inverse so the page-local fit can visit just the changed boxes and ancestors in that order. That alone still advanced a heading by one page per refit. When a rectangular float blocks the entire measure to the page foot, follow its real continuations in a trial before rebreaking the paragraph. Rewind and check the resulting placements within the existing four-fit limit. A paragraph is open until its last slice and a slice owning every line midpoint still reads its bands. Every float placement now contributes. In data/d1752/secmin.html and the full 20-section measure-flexgrid document the result is three rounds with no pin, 29 and 139 pages. Allow these floats the block float's break trial, including definite flex and grid slack. Resuming inside the first child can leave a legal fragment even at child index zero. A table's wrapper takes the out-of-flow flag with the float so the grid inside it stays in flow (CSS 2.1 §17.4). Local Chrome 159 agrees on 60 + 20px and the five lines beside each float (data/d1791). The avoid control still moves whole. B25 keeps (83) (a), (b), (d), 19 items overall. Disabling the trial alone exceeded three rounds on secmin (engine RED). All three mutants were emitted and checked in generated Go and failed behaviorally. Work probe on block, grid and flex floats spanning 8 and 32 whole pages plus 40px counted 27 and 99 page steps (3.67x, bound 8x). Go user + sys, seven alternating pairs on 11fe4dc6a and this tree, min/median seconds for 200 small documents 1.7902/1.8335 to 1.8322/1.8370 (+0.2% median), book24 1.0657/1.0801 to 1.0629/1.0791. Four-host inventory against 11fe4dc6a ran locally because remote-gates pushes a temporary branch. Reused the matching Kin and input hashes of run 51007012777 for the baseline, rendered all 1,834 inputs on four hosts locally (7,336 renders) and re-rendered the changed baseline PDFs with Go. The four hosts agree on every PDF. The strict identity check failed on three intentional fixes (1,831 unchanged). In css-writing-modes/table-progression-vlr-002.html, table-progression-vrl-002.html and table-progression-002-ref.html five floated tables were absent, including in the reference. All five now paint in each. The three full-page rasters agree at 96 dpi before and after, previously on instructions alone. The five table wrappers in each lie below the in-flow paragraph and outside the auto-height body (CSS 2.2 §§10.6.3, 17.4), recorded by hand in fragassert. See data/d1791/inventory-summary.json. SPEC §2.2.1 updated. After mutation and rebase on 11fe4dc6a the required-tools engine passed 7,265 checks and unit passed 1,829 laws in each of Go, Rust and C#. No Kin problems. |
+| [x] | D1799 | AN ABSOLUTE BOX IN A SPLIT CONTAINING BLOCK CONTINUES FROM THE COLUMN IT REACHED | B25 (13), css-position-3 §4.4. `rd-abs-move` returns the flow row for the solved start. The column walk uses that fragment's column, page and remaining offset. The page fixture regains the bottom 20px of a 30px box on page two. Seven engine rows red on eba62f849 cover the first and second cuts in both directions, padding and two page cases. Starting at the first fragment instead failed both page cases. See docs/research/data/d1799 for both decisions. Local headless Chrome matched all 14 page counts, colour bounds and pixel counts after the fixes, with 11 differing before on both eba62f849 and 1c85d2919. |
+| [x] | D1800 | BALANCE AN ABSOLUTE DESCENDANT THROUGH STATIC WRAPPERS | B25 (13), css-multicol-1 §2 and css-position-3 §2.1. `lo-oof-path` marks the path to the nearest positioned block, stopping at an already marked path. `bl-mc-cb-reach` carries its padding edges through static wrappers. A 100px sibling followed by a box reaching 60 + 30px balances to 95px and places the box at 65px. Four engine rows red on eba62f849, with a nearer positioned block as control. Substituting the bottom edge for the top and dropping the wrapper mark failed three and four rows respectively. For D1799 and D1800, 12 interleaved Go pairs against 1c85d2919, user + system seconds min/median on 100 smalldocs.sh documents 0.876/0.882 → 0.869/0.883 and a 24-chapter 192-page book 1.050/1.057 → 1.046/1.055. Run 51051958449, all 1,834 inventory PDFs byte-identical on four hosts, WPT unchanged at 269/321 with two skips, reftest unchanged at 21/21. Engine 7,288/7,288 with tools required, unit 1,829 laws, acceptance 72/72, conformsweep 350 files balanced. Renamed the placement array to `abs-origins` to avoid Java and C# local shadowing. 18 B25 entries remain, including (13)'s larger cases. |

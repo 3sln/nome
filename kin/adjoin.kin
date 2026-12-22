@@ -117,8 +117,10 @@
 ;; the block-size of the multi-column container"). Bits of `af-oof`: 1 an
 ;; absolutely positioned box whose `top` is a length (`af-oof-top`), 2 one
 ;; whose `bottom` is (`af-oof-bottom`), 4 a positioned box that is the
-;; containing block of such a child, 8 a box with a 4 at or below it, so a
-;; column walk descends only where one is. Horizontal-tb boxes only; nought
+;; containing block of such a descendant, 8 a box with a 4 at or below it,
+;; 16 a static intermediary on the path up from an absolute box (D1800).
+;; The column walk follows 8 to the containing block and 16 from there
+;; to its absolute descendants. Horizontal-tb boxes only; nought
 ;; everywhere else. `af-push` writes nought; `nome.layoutfill` corrects it.
 (defn ^:pub ^I32 af-oof [] (return 15))
 (defn ^:pub ^I32 af-oof-top [] (return 16))

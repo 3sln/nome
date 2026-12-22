@@ -8951,7 +8951,8 @@ final class Round {
         // falls in: the offset from the first fragment's padding top is
         // walked down the fragments' content extents, in flow order, and
         // the box lands on that fragment's page at the remainder. Answers
-        // 1 when it moved.
+        // the selected flow row, or -1 if there was none. The column
+        // walk starts from that same fragment after the move (D1799).
         // D1430: IN EVERY WRITING MODE. The offset is the placement's
         // logical block one (`rd-pl-block`, `pw` the page area's width), so
         // a `vertical-rl` page's boxes past their containing block's first
@@ -8964,12 +8965,12 @@ final class Round {
         // (css-break-3 2.1); fragments one above another on successive
         // pages are nought apart.
         if (cb < 0) {
-            return 0;
+            return -1;
         }
         int off = rdPlBlock(frags, placed, row, mode, pw) - ob;
         int c = 0;
         int seen = 0;
-        int lpage = -1;
+        int lastRow = -1;
         int lorigin = 0;
         int lc = 0;
         int x0 = 0;
@@ -8990,14 +8991,14 @@ final class Round {
                 }
                 if (off < (c + ext)) {
                     if (seen == 0) {
-                        return 0;
+                        return i;
                     }
                     Port.cellsSet(placed, (row * rdFpStride()) + rdFpPage(), rdFpAt(flow, i, rdFpPage()));
                     rdPlSetBlock(frags, placed, row, mode, pw, origin + (off - c));
                     rdPlShiftInline(placed, row, mode, fx - x0);
-                    return 1;
+                    return i;
                 }
-                lpage = rdFpAt(flow, i, rdFpPage());
+                lastRow = i;
                 lorigin = origin;
                 lc = c;
                 lx = fx;
@@ -9007,12 +9008,12 @@ final class Round {
             i = rdFchNext(fch, i);
         }
         if (seen < 2) {
-            return 0;
+            return lastRow;
         }
-        Port.cellsSet(placed, (row * rdFpStride()) + rdFpPage(), lpage);
+        Port.cellsSet(placed, (row * rdFpStride()) + rdFpPage(), rdFpAt(flow, lastRow, rdFpPage()));
         rdPlSetBlock(frags, placed, row, mode, pw, lorigin + (off - lc));
         rdPlShiftInline(placed, row, mode, lx - x0);
-        return 1;
+        return lastRow;
     }
     public static int rdIcbRow(Port.Cells boxes, Port.Cells icb, int cb) {
         // D1447: where containing block `cb`'s row in `icb` (`ir-cb-rects`,
@@ -9034,7 +9035,7 @@ final class Round {
         }
         return -1;
     }
-    public static int rdAbsoluteRange(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells abstokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells parents, Port.Cells pix, Port.Cells fix, Port.Cells fch, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells abs, Port.Cells posn, Port.Cells state, Port.Cells flow, Port.Cells icb, int avail, int room, int mode, int dir, int from, int upto) {
+    public static int rdAbsoluteRange(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells abstokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells parents, Port.Cells pix, Port.Cells fix, Port.Cells fch, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells abs, Port.Cells posn, Port.Cells state, Port.Cells flow, Port.Cells icb, int avail, int room, int mode, int dir, int from, int upto, Port.Cells origins) {
         // `rd-absolute`'s rows `from` to `upto`, appended to `placed` in
         // row order (BG1b, D1637); `parents` is `po-parents`' index, `pix`
         // the fragments' parent index (`rd-pix-ensure`, D1655), `fch` the
@@ -9111,8 +9112,10 @@ final class Round {
                     }
                 }
                 rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir, oi, ob, avail, room);
+                // One origin per actual placement. Clamped boxes have neither.
                 int last = rdFpCount(placed) - 1;
-                rdAbsMove(frags, links, pix, model, flow, fch, placed, last, cb, ob, mode, Geom.gmWidth(avail, room, mode));
+                int src = rdAbsMove(frags, links, pix, model, flow, fch, placed, last, cb, ob, mode, Geom.gmWidth(avail, room, mode));
+                Port.cellsPush(origins, src);
             }
             i += 1;
         }
@@ -9131,7 +9134,7 @@ final class Round {
         int n = rdFxCount(abs);
         Port.Cells fch = Port.newCells();
         rdFlowChain(flow, fch);
-        return rdAbsoluteRange(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, Port.newCells(), Port.newCells(), fch, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, 0, n);
+        return rdAbsoluteRange(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, Port.newCells(), Port.newCells(), fch, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, 0, n, Port.newCells());
     }
     public static int rdOofSource(Port.Cells boxes, Port.Cells state, int nbx, int pages, Port.Cells src) {
         // Per box, the flow page by which layout has reached it in tree
@@ -9238,11 +9241,12 @@ final class Round {
         }
         return worst;
     }
-    public static int rdAbsolutePaged(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells abstokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells parents, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells abs, Port.Cells posn, Port.Cells state, Port.Cells flow, Port.Cells icb, int avail, int room, int mode, int dir, int pages, Port.Cells depof) {
+    public static int rdAbsolutePaged(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells abstokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells parents, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells abs, Port.Cells posn, Port.Cells state, Port.Cells flow, Port.Cells icb, int avail, int room, int mode, int dir, int pages, Port.Cells depof, Port.Cells origins) {
         // `rd-absolute` a flow page at a time (BG1b, D1637): at page r the
         // rows whose running dependency is r. `depof` comes back with each
         // box's dependency page, for the lag.
         Port.cellsDrop(placed, 0);
+        Port.cellsDrop(origins, 0);
         Positioned.poParents(boxes, kids, parents);
         Port.Cells deps = Port.newCells();
         Port.Cells pix = Port.newCells();
@@ -9269,7 +9273,7 @@ final class Round {
                 upto += 1;
             }
             if (upto > at) {
-                rdAbsoluteRange(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, pix, fix, fch, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, at, upto);
+                rdAbsoluteRange(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, pix, fix, fch, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, at, upto, origins);
             }
             at = upto;
             r += 1;
@@ -9537,19 +9541,15 @@ final class Round {
         }
         return (kx / pitch) * pitch;
     }
-    public static int rdAbsColumns(Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells model, Port.Cells facts, Port.Cells brk, Port.Cells flow, Port.Cells fch, Port.Cells placed, int row, int cb, int mc, Port.Cells bands) {
-        int first = rdFchHead(fch, cb);
+    public static int rdAbsColumns(Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells model, Port.Cells facts, Port.Cells brk, Port.Cells flow, Port.Cells fch, Port.Cells placed, int row, int first, int mc, Port.Cells bands) {
         int start = rdFchHead(fch, mc);
         int r = start;
         int rtl = 0;
         if ((first < 0) || (start < 0)) {
             return 0;
         }
-        // rd-abs-move already shifted a split containing block by its
-        // fragment offsets. Do not carry it a second time.
-        if (rdFchNext(fch, first) >= 0) {
-            return 0;
-        }
+        // D1799: first is the row selected by rd-abs-move. In particular
+        // its column and page offsets have already been applied to row.
         if (Adjoin.afAt(facts, mc, Adjoin.afDir()) != Wm.wmLtr()) {
             rtl = 1;
         }
@@ -9634,7 +9634,7 @@ final class Round {
         }
         return 0;
     }
-    public static int rdAbsPages(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells abstokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells parents, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells abs, Port.Cells posn, Port.Cells oclip, Port.Cells sizes, Port.Cells state, Port.Cells flow, int avail, int room, int next, int mode, int dir) {
+    public static int rdAbsPages(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells abstokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells parents, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells abs, Port.Cells posn, Port.Cells oclip, Port.Cells sizes, Port.Cells origins, Port.Cells state, Port.Cells flow, int avail, int room, int next, int mode, int dir) {
         // B2 (D1298): AN ABSOLUTE BOX OF THE INITIAL CONTAINING BLOCK BELOW
         // THE FIRST PAGE IS ON THE PAGE IT REACHES, and one taller than its
         // page continues on the next. css-position-3, absolute positioning
@@ -9739,7 +9739,7 @@ final class Round {
             if (((nested >= 2) && (mode == Wm.wmHorizontalTb())) && ((lim == -1) && ((row >= 0) && (row < rows)))) {
                 Port.Cells bands = Port.newCells();
                 int k = 0;
-                if (rdAbsColumns(frags, links, pix, model, facts, brk, flow, fch, placed, row, cb, nested - 2, bands) == 1) {
+                if (rdAbsColumns(frags, links, pix, model, facts, brk, flow, fch, placed, row, Port.cellsAt(origins, row), nested - 2, bands) == 1) {
                     while (k < Port.cellsLen(bands)) {
                         int pg = Port.cellsAt(bands, k);
                         int dest = row;

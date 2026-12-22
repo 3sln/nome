@@ -14022,7 +14022,7 @@
 ;; no column's reach passes it as well as no content.
 ;;
 ;; THE DEFINITE FORM ONLY, which needs no layout of the box: one whose
-;; containing block is its parent box, a positioned block, with a `top` that
+;; containing block is a positioned block, with a `top` that
 ;; is a length and a definite `height` (its border box from its containing
 ;; block's padding box top, past its block-start margin, the top found as if
 ;; the flow were continuous where the containing block resumed here with a
@@ -14030,13 +14030,12 @@
 ;; `bottom` above the padding box's foot, in the column holding that foot);
 ;; both `horizontal-tb` (`nome.layoutfill`'s `lo-oof-facts` marks them). A
 ;; box of an `auto` height with only `top`, a `calc()` inset, an `auto`
-;; containing block resumed from an earlier column, and a containing block
-;; further up are not counted (the general form, parked).
+;; containing block resumed from an earlier column are not counted.
 
 (defn ^I32 bl-mc-cb-reach [^Cells boxes ^Cells kids ^Cells facts ^Cells model
                            ^I32 cb ^I32 pbtop ^I32 pbend]
   (comment "The farthest block end of the marked absolutely positioned")
-  (comment "children of `cb`, whose padding box starts `pbtop` down the")
+  (comment "descendants of `cb`, whose padding box starts `pbtop` down the")
   (comment "column (as if the flow were continuous) and ends `pbend` down it,")
   (comment "or `lu-none` where its end is not in this column; nought for none.")
   (let [^I32 n (bx-at boxes cb (bf-count))
@@ -14056,6 +14055,11 @@
               (if (and (== (bit-and bits 2) 2) (!= pbend (lu-none)))
                 (set end (- (- pbend (af-at facts kid (af-oof-bottom)))
                             (bl-margin (bm-at model kid (bm-margin-block-end)))))))
+            (comment "D1800: static wrappers establish no containing block.")
+            (comment "Pass both padding edges unchanged, even across padding")
+            (comment "on the wrapper. A positioned descendant has its own walk.")
+            (if (== (bit-and bits 16) 16)
+              (set end (bl-mc-cb-reach boxes kids facts model kid pbtop pbend)))
             (if (> end reach) (set reach end)))
           (set k (+ k 1))))
     (return reach)))

@@ -14114,7 +14114,7 @@ pub(crate) fn bl_cn_place(mut frags: &mut crate::port::Cells, mut links: &mut cr
 }
 pub(crate) fn bl_mc_cb_reach(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, cb: i32, pbtop: i32, pbend: i32) -> i32 {
     // The farthest block end of the marked absolutely positioned
-    // children of `cb`, whose padding box starts `pbtop` down the
+    // descendants of `cb`, whose padding box starts `pbtop` down the
     // column (as if the flow were continuous) and ends `pbend` down it,
     // or `lu-none` where its end is not in this column; nought for none.
     let n: i32 = bx_at(boxes, cb, bf_count());
@@ -14129,6 +14129,12 @@ pub(crate) fn bl_mc_cb_reach(boxes: &mut crate::port::Cells, kids: &mut crate::p
             end = (pbtop + af_at(facts, kid, af_oof_top())) + (bl_margin(bm_at(model, kid, bm_margin_block_start())) + (lu_clamp(bm_at(model, kid, bm_edges_block_start())) + (h + lu_clamp(bm_at(model, kid, bm_edges_block_end())))));
         } else if ((bits & 2) == 2) && (pbend != lu_none()) {
             end = (pbend - af_at(facts, kid, af_oof_bottom())) - bl_margin(bm_at(model, kid, bm_margin_block_end()));
+        }
+        // D1800: static wrappers establish no containing block.
+        // Pass both padding edges unchanged, even across padding
+        // on the wrapper. A positioned descendant has its own walk.
+        if (bits & 16) == 16 {
+            end = bl_mc_cb_reach(boxes, kids, facts, model, kid, pbtop, pbend);
         }
         if end > reach {
             reach = end;
