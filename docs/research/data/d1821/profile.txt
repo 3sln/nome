@@ -1,0 +1,36 @@
+ledger96 B
+Go rdlVector=52.80 FrDeviceEdges=10.13 rdlText=- rdlShape=42.67 raRowIn=34.13 raEntering=9.87 raBand=8.80 rdlPut=6.93 PnEncode=28.80 PnRaw=21.87 DzZlib=5.07 rdlPicture=- FrPixel=-
+Rust 1907 samples ra_row_in=689 pn_cost=349 ef_raster_job=185 ra_bottoms=108 rdl_shape=101 sr_glyph_edges=99 su_over=76 ra_fx=59 pn_chunk=45 ra_consider=38 rdl_put=34 rdl_vector=30
+ledger96 F
+Go rdlVector=63.59 FrDeviceEdges=- rdlText=11.41 rdlShape=52.17 raRowIn=45.11 raEntering=9.24 raBand=10.87 rdlPut=3.26 PnEncode=25.00 PnRaw=10.87 DzZlib=11.41 rdlPicture=- FrPixel=-
+Rust 1459 samples ra_row_in=562 ef_raster_job=286 ra_fx=155 ra_pair_sort=127 ra_bottoms=60 rdl_bounds=58 ra_consider=52 ra_boundary=47 rdl_vector=47 pn_chunk=23 rdl_shape=21 su_over=8
+ledger150 B
+Go rdlVector=37.43 FrDeviceEdges=10.70 rdlText=- rdlShape=26.74 raRowIn=13.90 raEntering=2.67 raBand=4.81 rdlPut=11.76 PnEncode=51.87 PnRaw=41.71 DzZlib=8.02 rdlPicture=- FrPixel=-
+Rust 2269 samples ef_raster_job=675 pn_cost=538 ra_row_in=533 rdl_shape=74 sr_glyph_edges=69 rdl_vector=52 ra_consider=47 su_over=39 ra_fx=38 ra_bottoms=36 sr_edges=25 pn_chunk=23
+ledger150 F
+Go rdlVector=38.46 FrDeviceEdges=- rdlText=5.13 rdlShape=33.33 raRowIn=24.36 raEntering=3.85 raBand=2.56 rdlPut=3.85 PnEncode=48.72 PnRaw=21.79 DzZlib=21.79 rdlPicture=- FrPixel=-
+Rust 1504 samples ef_raster_job=598 ra_row_in=331 ra_consider=94 ra_fx=86 ra_pair_sort=78 pn_chunk=62 rdl_vector=61 ra_boundary=44 ra_bottoms=40 rdl_bounds=29 rdl_shape=20 su_over=15
+ledger300 B
+Go rdlVector=16.47 FrDeviceEdges=4.26 rdlText=- rdlShape=12.21 raRowIn=4.26 raEntering=- raBand=1.16 rdlPut=7.95 PnEncode=72.87 PnRaw=60.08 DzZlib=10.66 rdlPicture=- FrPixel=-
+Rust 2251 samples pn_cost=938 ef_raster_job=652 ra_row_in=203 rdl_shape=106 pn_chunk=72 su_over=71 ra_fx=38 rdl_put=36 ra_consider=27 rdl_vector=22 rdl_bounds=16 sr_glyph_edges=14
+ledger300 F
+Go rdlVector=12.43 FrDeviceEdges=- rdlText=2.26 rdlShape=10.17 raRowIn=6.78 raEntering=1.69 raBand=- rdlPut=1.13 PnEncode=70.62 PnRaw=37.85 DzZlib=25.42 rdlPicture=- FrPixel=-
+Rust 2306 samples ef_raster_job=1632 ra_row_in=178 ra_fx=49 ra_boundary=48 rdl_shape=37 ra_consider=29 ra_pair_sort=26 rdl_vector=26 pn_chunk=24 su_over=20 rdl_put=15 rdl_bounds=8
+b2496 B
+Go rdlVector=54.48 FrDeviceEdges=11.19 rdlText=- rdlShape=43.28 raRowIn=40.30 raEntering=12.69 raBand=5.22 rdlPut=2.99 PnEncode=29.85 PnRaw=19.40 DzZlib=8.21 rdlPicture=- FrPixel=-
+Rust 2017 samples ra_row_in=751 ef_raster_job=380 pn_cost=357 sr_glyph_edges=89 ra_fx=71 ra_consider=67 rdl_vector=48 ra_bottoms=46 pn_chunk=33 sr_edges=23 rdl_bounds=20 rdl_shape=10
+b2496 F
+Go rdlVector=59.85 FrDeviceEdges=- rdlText=3.79 rdlShape=56.06 raRowIn=46.97 raEntering=6.82 raBand=6.82 rdlPut=9.09 PnEncode=28.79 PnRaw=6.82 DzZlib=16.67 rdlPicture=- FrPixel=-
+Rust 2298 samples ef_raster_job=707 ra_row_in=663 ra_boundary=159 ra_fx=135 ra_consider=134 pn_chunk=107 ra_pair_sort=79 rdl_vector=79 rdl_bounds=77 ra_bottoms=47 rdl_shape=34 su_over=15
+b9696 B
+Go rdlVector=53.46 FrDeviceEdges=9.62 rdlText=- rdlShape=43.85 raRowIn=37.31 raEntering=9.62 raBand=8.46 rdlPut=5.38 PnEncode=29.23 PnRaw=20.00 DzZlib=7.31 rdlPicture=- FrPixel=-
+Rust 2205 samples ra_row_in=801 ef_raster_job=367 pn_cost=359 sr_glyph_edges=108 rdl_vector=68 ra_bottoms=64 ra_consider=62 ra_fx=59 pn_chunk=36 rdl_shape=34 rdl_bounds=30 u32=23
+b9696 F
+Go rdlVector=56.15 FrDeviceEdges=- rdlText=5.38 rdlShape=50.77 raRowIn=36.15 raEntering=9.23 raBand=6.15 rdlPut=10.77 PnEncode=30.00 PnRaw=6.15 DzZlib=18.46 rdlPicture=- FrPixel=-
+Rust 2300 samples ra_row_in=684 ef_raster_job=648 ra_fx=156 pn_chunk=127 ra_pair_sort=111 ra_consider=108 ra_bottoms=105 rdl_vector=85 ra_boundary=78 rdl_shape=74 rdl_bounds=34 su_over=32
+cards.html96 B
+Go rdlVector=14.80 FrDeviceEdges=- rdlText=- rdlShape=13.90 raRowIn=5.96 raEntering=- raBand=- rdlPut=5.60 PnEncode=21.12 PnRaw=16.06 DzZlib=3.97 rdlPicture=49.10 FrPixel=21.66
+Rust 2307 samples fr_pixel=303 pn_cost=250 fr_inflate=246 pr_sample_at=176 iz_codes=165 rdl_picture=147 rdl_shape=133 su_composite=116 su_over=109 ra_row_in=100 rdl_join_within=92 ef_raster_job=87
+cards.html96 F
+Go rdlVector=12.90 FrDeviceEdges=- rdlText=- rdlShape=12.21 raRowIn=4.15 raEntering=- raBand=- rdlPut=7.14 PnEncode=10.83 PnRaw=4.61 DzZlib=4.84 rdlPicture=62.90 FrPixel=31.57
+Rust 2300 samples fr_pixel=415 rdl_picture=326 pr_sample_at=257 ef_raster_job=246 rdl_put=172 fr_inflate=135 su_composite=108 ra_row_in=82 ra_bottoms=73 rdl_shape=71 su_over=71 rdl_join_within=51

@@ -139,6 +139,12 @@ pub(crate) fn ra_fx(edges: &mut crate::port::Cells, i: i32, y: i32, left: i32) -
         }
         return ra_fine_x(xt, left);
     }
+    if y == yt {
+        return ra_fine_x(xt, left);
+    }
+    if y == yb {
+        return ra_fine_x(xb, left);
+    }
     let base: i64 = ((xt as i64) - ((left as i64) * (256 as i64))) * (4 as i64);
     let run: i64 = (((y - yt) as i64) * ((xb as i64) - (xt as i64))) * (4 as i64);
     let v: i64 = base + ra_round(run, (yb - yt) as i64);
@@ -336,8 +342,6 @@ pub(crate) fn ra_sweep_prepare(edges: &mut crate::port::Cells, mut sweep: &mut c
     let mut i: i32 = 0;
     while i < n {
         let r: i32 = ra_row_of(ra_upper_y(edges, i));
-        crate::port::cells_push(sweep, ra_upper_y(edges, i));
-        crate::port::cells_push(sweep, i);
         if r < lo {
             lo = r;
         }
@@ -348,15 +352,11 @@ pub(crate) fn ra_sweep_prepare(edges: &mut crate::port::Cells, mut sweep: &mut c
     }
     if (n > 0) && (((hi as i64) - (lo as i64)) <= (((n as i64) * (4 as i64)) + (4096 as i64))) {
         let span: i32 = (hi - lo) + 1;
-        let counts: i32 = crate::port::cells_len(sweep);
-        let mut c: i32 = 0;
-        while c < span {
-            crate::port::cells_push(sweep, 0);
-            c += 1;
-        }
+        let counts: i32 = 4 + (n * 2);
+        crate::port::cells_fill(sweep, (n * 2) + span, 0);
         let mut t: i32 = 0;
         while t < n {
-            let slot: i32 = counts + (ra_row_of(crate::port::cells_at(sweep, 4 + (t * 2))) - lo);
+            let slot: i32 = counts + (ra_row_of(ra_upper_y(edges, t)) - lo);
             let had: i32 = crate::port::cells_at(sweep, slot);
             crate::port::cells_set(sweep, slot, had + 1);
             t += 1;
@@ -369,32 +369,26 @@ pub(crate) fn ra_sweep_prepare(edges: &mut crate::port::Cells, mut sweep: &mut c
             run += m;
             q += 1;
         }
-        // Placed into a copy after the counts, then moved back over
-        // the unsorted pairs, so the layout is the heap sort's.
-        let out: i32 = crate::port::cells_len(sweep);
-        let mut z: i32 = 0;
-        while z < (n * 2) {
-            crate::port::cells_push(sweep, 0);
-            z += 1;
-        }
+        // Read the endpoints again while scattering directly to
+        // their final slots, avoiding two copies of the edge index.
         let mut e: i32 = 0;
         while e < n {
-            let yv: i32 = crate::port::cells_at(sweep, 4 + (e * 2));
+            let yv: i32 = ra_upper_y(edges, e);
             let slot: i32 = counts + (ra_row_of(yv) - lo);
             let place: i32 = crate::port::cells_at(sweep, slot);
             crate::port::cells_set(sweep, slot, place + 1);
-            crate::port::cells_set(sweep, out + (place * 2), yv);
-            crate::port::cells_set(sweep, out + ((place * 2) + 1), e);
+            crate::port::cells_set(sweep, 4 + (place * 2), yv);
+            crate::port::cells_set(sweep, 5 + (place * 2), e);
             e += 1;
         }
-        let mut g: i32 = 0;
-        while g < (n * 2) {
-            let v: i32 = crate::port::cells_at(sweep, out + g);
-            crate::port::cells_set(sweep, 4 + g, v);
-            g += 1;
-        }
-        crate::port::cells_drop(sweep, 4 + (n * 2));
+        crate::port::cells_drop(sweep, counts);
     } else {
+        let mut a: i32 = 0;
+        while a < n {
+            crate::port::cells_push(sweep, ra_upper_y(edges, a));
+            crate::port::cells_push(sweep, a);
+            a += 1;
+        }
         let mut r: i32 = (n / 2) - 1;
         while r >= 0 {
             ra_sweep_sift(sweep, r, n);
@@ -459,11 +453,7 @@ pub(crate) fn ra_index(mut hits: &mut crate::port::Cells, base: i32, count: i32,
     // drew them in. Returns where the sorted copy begins.
     let counts: i32 = crate::port::cells_len(hits);
     let slots: i32 = width + 3;
-    let mut c: i32 = 0;
-    while c < slots {
-        crate::port::cells_push(hits, 0);
-        c += 1;
-    }
+    crate::port::cells_fill(hits, slots, 0);
     let mut k: i32 = 0;
     while k < count {
         let slot: i32 = counts + (crate::port::cells_at(hits, base + (k * 3)) + 1);
@@ -481,11 +471,7 @@ pub(crate) fn ra_index(mut hits: &mut crate::port::Cells, base: i32, count: i32,
         q += 1;
     }
     let out: i32 = crate::port::cells_len(hits);
-    let mut z: i32 = 0;
-    while z < (count * 3) {
-        crate::port::cells_push(hits, 0);
-        z += 1;
-    }
+    crate::port::cells_fill(hits, count * 3, 0);
     let mut e: i32 = 0;
     while e < count {
         let from_at: i32 = base + (e * 3);
@@ -559,17 +545,25 @@ pub(crate) fn ra_pair_sift(mut hits: &mut crate::port::Cells, base: i32, root: i
 }
 pub(crate) fn ra_pair_sort(mut hits: &mut crate::port::Cells, base: i32, n: i32) -> i32 {
     // Pairs of cells in order, by the first and then the second: an
-    // insertion sort for a handful, a heap sort past sixteen -- the
+    // insertion sort for a handful, a heap sort past 48 -- the
     // answer is the one total order either way.
-    if n <= 16 {
-        let mut j: i32 = 1;
-        while j < n {
+    if n <= 48 {
+        let mut j: i32 = base + 2;
+        let end: i32 = base + (n * 2);
+        while j < end {
             let mut i: i32 = j;
-            while (i > 0) && (ra_pair_after(hits, base, i - 1, i) == 1) {
-                ra_pair_swap(hits, base, i - 1, i);
-                i -= 1;
+            let key: i32 = crate::port::cells_at(hits, j);
+            let id: i32 = crate::port::cells_at(hits, j + 1);
+            while (i > base) && ((crate::port::cells_at(hits, i - 2) > key) || ((crate::port::cells_at(hits, i - 2) == key) && (crate::port::cells_at(hits, i - 1) > id))) {
+                let ky: i32 = crate::port::cells_at(hits, i - 2);
+                let en: i32 = crate::port::cells_at(hits, i - 1);
+                crate::port::cells_set(hits, i, ky);
+                crate::port::cells_set(hits, i + 1, en);
+                i -= 2;
             }
-            j += 1;
+            crate::port::cells_set(hits, i, key);
+            crate::port::cells_set(hits, i + 1, id);
+            j += 2;
         }
     } else {
         let mut r: i32 = (n / 2) - 1;
@@ -584,6 +578,60 @@ pub(crate) fn ra_pair_sort(mut hits: &mut crate::port::Cells, base: i32, n: i32)
             end -= 1;
         }
     }
+    return 0;
+}
+pub(crate) fn ra_order(mut hits: &mut crate::port::Cells, base: i32, n: i32, y_top: i32) -> i32 {
+    // Dense curves have many vertices in just one pixel row. Distribute
+    // by the high five bits of the within-row y, then order each small
+    // bucket exactly, including edge-number ties. Even the temporary
+    // copy fits in the space the live records can take.
+    if (n < 40) || (n > 4096) {
+        return ra_pair_sort(hits, base, n);
+    }
+    let counts: i32 = crate::port::cells_len(hits);
+    let tmp: i32 = counts + 32;
+    let mut i: i32 = base;
+    let mut k: i32 = counts;
+    let mut run: i32 = base;
+    crate::port::cells_fill(hits, 32 + (2 * n), 0);
+    while i < counts {
+        let slot: i32 = counts + ((crate::port::cells_at(hits, i) - y_top) / 8);
+        let had: i32 = crate::port::cells_at(hits, slot);
+        let y: i32 = crate::port::cells_at(hits, i);
+        let en: i32 = crate::port::cells_at(hits, i + 1);
+        crate::port::cells_set(hits, slot, had + 2);
+        crate::port::cells_set(hits, tmp + (i - base), y);
+        crate::port::cells_set(hits, tmp + 1 + (i - base), en);
+        i += 2;
+    }
+    while k < tmp {
+        let len2: i32 = crate::port::cells_at(hits, k);
+        crate::port::cells_set(hits, k, run);
+        run += len2;
+        k += 1;
+    }
+    i = tmp;
+    while i < crate::port::cells_len(hits) {
+        let y: i32 = crate::port::cells_at(hits, i);
+        let en: i32 = crate::port::cells_at(hits, i + 1);
+        let slot: i32 = counts + ((y - y_top) / 8);
+        let dest: i32 = crate::port::cells_at(hits, slot);
+        crate::port::cells_set(hits, slot, dest + 2);
+        crate::port::cells_set(hits, dest, y);
+        crate::port::cells_set(hits, dest + 1, en);
+        i += 2;
+    }
+    k = counts;
+    run = base;
+    while k < tmp {
+        let end: i32 = crate::port::cells_at(hits, k);
+        if (end - run) > 2 {
+            ra_pair_sort(hits, run, (end - run) / 2);
+        }
+        run = end;
+        k += 1;
+    }
+    crate::port::cells_drop(hits, counts);
     return 0;
 }
 pub(crate) fn ra_entering(edges: &mut crate::port::Cells, mut hits: &mut crate::port::Cells, ix: i32, from: i32, to: i32, y_top: i32) -> i32 {
@@ -612,7 +660,7 @@ pub(crate) fn ra_entering(edges: &mut crate::port::Cells, mut hits: &mut crate::
         }
         q += 1;
     }
-    ra_pair_sort(hits, s0, (crate::port::cells_len(hits) - s0) / 2);
+    ra_order(hits, s0, (crate::port::cells_len(hits) - s0) / 2, y_top);
     return (crate::port::cells_len(hits) - e0) / 2;
 }
 pub(crate) fn ra_live(edges: &mut crate::port::Cells, mut hits: &mut crate::port::Cells, live: i32, e1: i32, ne: i32, next: i32, y: i32, left: i32) -> i32 {
@@ -821,6 +869,20 @@ pub(crate) fn ra_boundary(mut acc: &mut crate::port::Cells, mut hits: &mut crate
         lo = b;
         hi = a;
     }
+    // Both ends in one visible column: the trapezoid and its
+    // carry, with ra-right-of's same half-up rounding.
+    if (lo >= 0) && (hi < (width * fine)) && ((lo / fine) == (hi / fine)) {
+        let col: i32 = hi / fine;
+        let edge: i32 = (col + 1) * fine;
+        let area: i32 = ((h * ((edge - lo) + (edge - hi))) + 1) / 2;
+        let old: i32 = crate::port::cells_at(acc, col);
+        crate::port::cells_set(acc, col, old + (sign * area));
+        if (col + 1) < width {
+            let carry: i32 = crate::port::cells_at(hits, col + 3);
+            crate::port::cells_set(hits, col + 3, carry + whole);
+        }
+        return 0;
+    }
     if hi < 0 {
         crate::port::cells_set(hits, 2, crate::port::cells_at(hits, 2) + whole);
         return 0;
@@ -852,6 +914,21 @@ pub(crate) fn ra_boundary(mut acc: &mut crate::port::Cells, mut hits: &mut crate
 pub(crate) fn ra_band(edges: &mut crate::port::Cells, mut hits: &mut crate::port::Cells, live: i32, rule: i32, ya: i32, y_end: i32, left: i32, width: i32, mut acc: &mut crate::port::Cells) -> i32 {
     // One band of one cluster from `ya`, as far down as `y-end` or to
     // the first crossing before it; returns where it stopped.
+    // Two opposite crossings starting outside: if their endpoints
+    // stay ordered there is no cut and their signed areas suffice.
+    if (crate::port::cells_len(hits) == (live + 10)) && (crate::port::cells_at(hits, 0) == 0) && (rule == 0) && ((crate::port::cells_at(hits, live + 2) + crate::port::cells_at(hits, live + 7)) == 0) {
+        let a0: i32 = crate::port::cells_at(hits, live);
+        let b0: i32 = crate::port::cells_at(hits, live + 5);
+        let a1: i32 = ra_fx(edges, crate::port::cells_at(hits, live + 3), y_end, left);
+        let b1: i32 = ra_fx(edges, crate::port::cells_at(hits, live + 8), y_end, left);
+        if (a0 <= b0) && (a1 <= b1) {
+            crate::port::cells_set(hits, live + 1, a1);
+            crate::port::cells_set(hits, live + 6, b1);
+            ra_boundary(acc, hits, width, y_end - ya, a0, a1, 1);
+            ra_boundary(acc, hits, width, y_end - ya, b0, b1, -1);
+            return y_end;
+        }
+    }
     let mut yb: i32 = y_end;
     let mut m: i32 = ra_bottoms(edges, hits, live, yb, left);
     let mut cut: i32 = ra_crossing(hits, live, m, ya, yb);
@@ -910,15 +987,35 @@ pub(crate) fn ra_cluster(edges: &mut crate::port::Cells, mut hits: &mut crate::p
         // A band ends where the next edge joins or the first live
         // one ends, whichever comes first.
         while y < y_bottom {
-            next = ra_live(edges, hits, live, e1, ne, next, y, left);
-            let mut ny: i32 = ra_live_end(hits, live, y_bottom);
-            if next < ne {
-                if crate::port::cells_at(hits, e1 + (next * 2)) < ny {
-                    ny = crate::port::cells_at(hits, e1 + (next * 2));
-                }
+            // A lone segment spans a band of its own when the previous
+            // live set has expired and no other edge enters before its
+            // end. No records, interpolation at intervening cuts or sort.
+            if ((live + 5) == crate::port::cells_len(hits)) && (crate::port::cells_at(hits, live + 4) <= y) {
+                crate::port::cells_drop(hits, live);
             }
-            let got: i32 = ra_band(edges, hits, live, rule, y, ny, left, width, acc);
-            y = got;
+            if (live == crate::port::cells_len(hits)) && (next < ne) && (crate::port::cells_at(hits, e1 + (next * 2)) <= y) && (((next + 1) == ne) || (ra_lower_y(edges, crate::port::cells_at(hits, e1 + 1 + (next * 2))) <= crate::port::cells_at(hits, e1 + 2 + (next * 2)))) {
+                let en: i32 = crate::port::cells_at(hits, e1 + 1 + (next * 2));
+                let mut stop: i32 = ra_lower_y(edges, en);
+                let inside: i32 = ra_inside(rule, crate::port::cells_at(hits, 0) + ra_turn(edges, en), crate::port::cells_at(hits, 1) + 1);
+                if stop > y_bottom {
+                    stop = y_bottom;
+                }
+                if inside != rule_before {
+                    ra_boundary(acc, hits, width, stop - y, ra_fx(edges, en, y, left), ra_fx(edges, en, stop, left), inside - rule_before);
+                }
+                next += 1;
+                y = stop;
+            } else {
+                next = ra_live(edges, hits, live, e1, ne, next, y, left);
+                let mut ny: i32 = ra_live_end(hits, live, y_bottom);
+                if next < ne {
+                    if crate::port::cells_at(hits, e1 + (next * 2)) < ny {
+                        ny = crate::port::cells_at(hits, e1 + (next * 2));
+                    }
+                }
+                let got: i32 = ra_band(edges, hits, live, rule, y, ny, left, width, acc);
+                y = got;
+            }
         }
         crate::port::cells_drop(hits, r0);
     }
@@ -928,17 +1025,9 @@ pub(crate) fn ra_cluster(edges: &mut crate::port::Cells, mut hits: &mut crate::p
 }
 pub(crate) fn ra_row_in(edges: &mut crate::port::Cells, mut sweep: &mut crate::port::Cells, swept: i32, rule: i32, py: i32, left: i32, width: i32, mut acc: &mut crate::port::Cells, mut hits: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(acc, 0);
-    let mut i: i32 = 0;
-    while i < width {
-        crate::port::cells_push(acc, 0);
-        i += 1;
-    }
+    crate::port::cells_fill(acc, width, 0);
     crate::port::cells_drop(hits, 0);
-    let mut z: i32 = 0;
-    while z < (width + 3) {
-        crate::port::cells_push(hits, 0);
-        z += 1;
-    }
+    crate::port::cells_fill(hits, width + 3, 0);
     let y_top: i32 = py * ra_sub();
     let y_bottom: i32 = y_top + ra_sub();
     let ix: i32 = width + 3;

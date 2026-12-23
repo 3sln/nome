@@ -90,7 +90,7 @@ pub fn sr_clip_point(value: i64) -> i32 {
     }
     return value as i32;
 }
-pub(crate) fn sr_glyph_edges(font: &[u8], gid: i32, size: i32, pitch: i32, ox: i32, oy: i32, mut edges: &mut crate::port::Cells) -> i32 {
+pub fn sr_glyph_edges(font: &[u8], gid: i32, size: i32, pitch: i32, ox: i32, oy: i32, mut edges: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(edges, 0);
     let upem: i32 = units_per_em(font);
     let pts: &mut crate::port::Cells = &mut crate::port::Cells::new();

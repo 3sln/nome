@@ -167,6 +167,12 @@ func raFx(edges *port.Cells, i int32, y int32, left int32) int32 {
 		}
 		return raFineX(xt, left)
 	}
+	if y == yt {
+		return raFineX(xt, left)
+	}
+	if y == yb {
+		return raFineX(xb, left)
+	}
 	var base int64 = (int64(xt) - (int64(left) * int64(256))) * int64(4)
 	var run int64 = (int64(y-yt) * (int64(xb) - int64(xt))) * int64(4)
 	var v int64 = base + raRound(run, int64(yb-yt))
@@ -375,8 +381,6 @@ func raSweepPrepare(edges *port.Cells, sweep *port.Cells) int32 {
 	var i int32 = 0
 	for i < n {
 		var r int32 = raRowOf(raUpperY(edges, i))
-		port.CellsPush(sweep, raUpperY(edges, i))
-		port.CellsPush(sweep, i)
 		if r < lo {
 			lo = r
 		}
@@ -387,15 +391,11 @@ func raSweepPrepare(edges *port.Cells, sweep *port.Cells) int32 {
 	}
 	if (n > 0) && ((int64(hi) - int64(lo)) <= ((int64(n) * int64(4)) + int64(4096))) {
 		var span int32 = (hi - lo) + 1
-		var counts int32 = port.CellsLen(sweep)
-		var c int32 = 0
-		for c < span {
-			port.CellsPush(sweep, 0)
-			c += 1
-		}
+		var counts int32 = 4 + (n * 2)
+		port.CellsFill(sweep, (n*2)+span, 0)
 		var t int32 = 0
 		for t < n {
-			var slot int32 = counts + (raRowOf(port.CellsAt(sweep, 4+(t*2))) - lo)
+			var slot int32 = counts + (raRowOf(raUpperY(edges, t)) - lo)
 			var had int32 = port.CellsAt(sweep, slot)
 			port.CellsSet(sweep, slot, had+1)
 			t += 1
@@ -408,32 +408,26 @@ func raSweepPrepare(edges *port.Cells, sweep *port.Cells) int32 {
 			run += m
 			q += 1
 		}
-		// Placed into a copy after the counts, then moved back over
-		// the unsorted pairs, so the layout is the heap sort's.
-		var out int32 = port.CellsLen(sweep)
-		var z int32 = 0
-		for z < (n * 2) {
-			port.CellsPush(sweep, 0)
-			z += 1
-		}
+		// Read the endpoints again while scattering directly to
+		// their final slots, avoiding two copies of the edge index.
 		var e int32 = 0
 		for e < n {
-			var yv int32 = port.CellsAt(sweep, 4+(e*2))
+			var yv int32 = raUpperY(edges, e)
 			var slot int32 = counts + (raRowOf(yv) - lo)
 			var place int32 = port.CellsAt(sweep, slot)
 			port.CellsSet(sweep, slot, place+1)
-			port.CellsSet(sweep, out+(place*2), yv)
-			port.CellsSet(sweep, out+((place*2)+1), e)
+			port.CellsSet(sweep, 4+(place*2), yv)
+			port.CellsSet(sweep, 5+(place*2), e)
 			e += 1
 		}
-		var g int32 = 0
-		for g < (n * 2) {
-			var v int32 = port.CellsAt(sweep, out+g)
-			port.CellsSet(sweep, 4+g, v)
-			g += 1
-		}
-		port.CellsDrop(sweep, 4+(n*2))
+		port.CellsDrop(sweep, counts)
 	} else {
+		var a int32 = 0
+		for a < n {
+			port.CellsPush(sweep, raUpperY(edges, a))
+			port.CellsPush(sweep, a)
+			a += 1
+		}
 		var r int32 = (n / 2) - 1
 		for r >= 0 {
 			raSweepSift(sweep, r, n)
@@ -500,11 +494,7 @@ func raIndex(hits *port.Cells, base int32, count int32, width int32) int32 {
 	// drew them in. Returns where the sorted copy begins.
 	var counts int32 = port.CellsLen(hits)
 	var slots int32 = width + 3
-	var c int32 = 0
-	for c < slots {
-		port.CellsPush(hits, 0)
-		c += 1
-	}
+	port.CellsFill(hits, slots, 0)
 	var k int32 = 0
 	for k < count {
 		var slot int32 = counts + (port.CellsAt(hits, base+(k*3)) + 1)
@@ -522,11 +512,7 @@ func raIndex(hits *port.Cells, base int32, count int32, width int32) int32 {
 		q += 1
 	}
 	var out int32 = port.CellsLen(hits)
-	var z int32 = 0
-	for z < (count * 3) {
-		port.CellsPush(hits, 0)
-		z += 1
-	}
+	port.CellsFill(hits, count*3, 0)
 	var e int32 = 0
 	for e < count {
 		var fromAt int32 = base + (e * 3)
@@ -605,18 +591,27 @@ func raPairSift(hits *port.Cells, base int32, root int32, count int32) int32 {
 }
 
 func raPairSort(hits *port.Cells, base int32, n int32) int32 {
+	hitsV := hits.V
 	// Pairs of cells in order, by the first and then the second: an
-	// insertion sort for a handful, a heap sort past sixteen -- the
+	// insertion sort for a handful, a heap sort past 48 -- the
 	// answer is the one total order either way.
-	if n <= 16 {
-		var j int32 = 1
-		for j < n {
+	if n <= 48 {
+		var j int32 = base + 2
+		var end int32 = base + (n * 2)
+		for j < end {
 			var i int32 = j
-			for (i > 0) && (raPairAfter(hits, base, i-1, i) == 1) {
-				raPairSwap(hits, base, i-1, i)
-				i -= 1
+			var key int32 = hitsV[j]
+			var id int32 = hitsV[j+1]
+			for (i > base) && ((hitsV[i-2] > key) || ((hitsV[i-2] == key) && (hitsV[i-1] > id))) {
+				var ky int32 = hitsV[i-2]
+				var en int32 = hitsV[i-1]
+				hitsV[i] = ky
+				hitsV[i+1] = en
+				i -= 2
 			}
-			j += 1
+			hitsV[i] = key
+			hitsV[i+1] = id
+			j += 2
 		}
 	} else {
 		var r int32 = (n / 2) - 1
@@ -631,6 +626,61 @@ func raPairSort(hits *port.Cells, base int32, n int32) int32 {
 			end -= 1
 		}
 	}
+	return 0
+}
+
+func raOrder(hits *port.Cells, base int32, n int32, yTop int32) int32 {
+	// Dense curves have many vertices in just one pixel row. Distribute
+	// by the high five bits of the within-row y, then order each small
+	// bucket exactly, including edge-number ties. Even the temporary
+	// copy fits in the space the live records can take.
+	if (n < 40) || (n > 4096) {
+		return raPairSort(hits, base, n)
+	}
+	var counts int32 = port.CellsLen(hits)
+	var tmp int32 = counts + 32
+	var i int32 = base
+	var k int32 = counts
+	var run int32 = base
+	port.CellsFill(hits, 32+(2*n), 0)
+	for i < counts {
+		var slot int32 = counts + ((port.CellsAt(hits, i) - yTop) / 8)
+		var had int32 = port.CellsAt(hits, slot)
+		var y int32 = port.CellsAt(hits, i)
+		var en int32 = port.CellsAt(hits, i+1)
+		port.CellsSet(hits, slot, had+2)
+		port.CellsSet(hits, tmp+(i-base), y)
+		port.CellsSet(hits, tmp+1+(i-base), en)
+		i += 2
+	}
+	for k < tmp {
+		var len2 int32 = port.CellsAt(hits, k)
+		port.CellsSet(hits, k, run)
+		run += len2
+		k += 1
+	}
+	i = tmp
+	for i < port.CellsLen(hits) {
+		var y int32 = port.CellsAt(hits, i)
+		var en int32 = port.CellsAt(hits, i+1)
+		var slot int32 = counts + ((y - yTop) / 8)
+		var dest int32 = port.CellsAt(hits, slot)
+		port.CellsSet(hits, slot, dest+2)
+		port.CellsSet(hits, dest, y)
+		port.CellsSet(hits, dest+1, en)
+		i += 2
+	}
+	k = counts
+	run = base
+	for k < tmp {
+		var end int32 = port.CellsAt(hits, k)
+		if (end - run) > 2 {
+			raPairSort(hits, run, (end-run)/2)
+		}
+		run = end
+		k += 1
+	}
+	port.CellsDrop(hits, counts)
 	return 0
 }
 
@@ -660,7 +710,7 @@ func raEntering(edges *port.Cells, hits *port.Cells, ix int32, from int32, to in
 		}
 		q += 1
 	}
-	raPairSort(hits, s0, (port.CellsLen(hits)-s0)/2)
+	raOrder(hits, s0, (port.CellsLen(hits)-s0)/2, yTop)
 	return (port.CellsLen(hits) - e0) / 2
 }
 
@@ -880,6 +930,20 @@ func raBoundary(acc *port.Cells, hits *port.Cells, width int32, h int32, a int32
 		lo = b
 		hi = a
 	}
+	// Both ends in one visible column: the trapezoid and its
+	// carry, with ra-right-of's same half-up rounding.
+	if (lo >= 0) && (hi < (width * fine)) && ((lo / fine) == (hi / fine)) {
+		var col int32 = hi / fine
+		var edge int32 = (col + 1) * fine
+		var area int32 = ((h * ((edge - lo) + (edge - hi))) + 1) / 2
+		var old int32 = accV[col]
+		accV[col] = (old + (sign * area))
+		if (col + 1) < width {
+			var carry int32 = hitsV[col+3]
+			hitsV[col+3] = (carry + whole)
+		}
+		return 0
+	}
 	if hi < 0 {
 		hitsV[2] = (hitsV[2] + whole)
 		return 0
@@ -913,6 +977,21 @@ func raBand(edges *port.Cells, hits *port.Cells, live int32, rule int32, ya int3
 	hitsV := hits.V
 	// One band of one cluster from `ya`, as far down as `y-end` or to
 	// the first crossing before it; returns where it stopped.
+	// Two opposite crossings starting outside: if their endpoints
+	// stay ordered there is no cut and their signed areas suffice.
+	if (int32(len(hitsV)) == (live + 10)) && (hitsV[0] == 0) && (rule == 0) && ((hitsV[live+2] + hitsV[live+7]) == 0) {
+		var a0 int32 = hitsV[live]
+		var b0 int32 = hitsV[live+5]
+		var a1 int32 = raFx(edges, hitsV[live+3], yEnd, left)
+		var b1 int32 = raFx(edges, hitsV[live+8], yEnd, left)
+		if (a0 <= b0) && (a1 <= b1) {
+			hitsV[live+1] = a1
+			hitsV[live+6] = b1
+			raBoundary(acc, hits, width, yEnd-ya, a0, a1, 1)
+			raBoundary(acc, hits, width, yEnd-ya, b0, b1, -1)
+			return yEnd
+		}
+	}
 	var yb int32 = yEnd
 	var m int32 = raBottoms(edges, hits, live, yb, left)
 	var cut int32 = raCrossing(hits, live, m, ya, yb)
@@ -972,15 +1051,35 @@ func raCluster(edges *port.Cells, hits *port.Cells, ix int32, from int32, to int
 		// A band ends where the next edge joins or the first live
 		// one ends, whichever comes first.
 		for y < yBottom {
-			next = raLive(edges, hits, live, e1, ne, next, y, left)
-			var ny int32 = raLiveEnd(hits, live, yBottom)
-			if next < ne {
-				if port.CellsAt(hits, e1+(next*2)) < ny {
-					ny = port.CellsAt(hits, e1+(next*2))
-				}
+			// A lone segment spans a band of its own when the previous
+			// live set has expired and no other edge enters before its
+			// end. No records, interpolation at intervening cuts or sort.
+			if ((live + 5) == port.CellsLen(hits)) && (port.CellsAt(hits, live+4) <= y) {
+				port.CellsDrop(hits, live)
 			}
-			var got int32 = raBand(edges, hits, live, rule, y, ny, left, width, acc)
-			y = got
+			if (live == port.CellsLen(hits)) && (next < ne) && (port.CellsAt(hits, e1+(next*2)) <= y) && (((next + 1) == ne) || (raLowerY(edges, port.CellsAt(hits, e1+1+(next*2))) <= port.CellsAt(hits, e1+2+(next*2)))) {
+				var en int32 = port.CellsAt(hits, e1+1+(next*2))
+				var stop int32 = raLowerY(edges, en)
+				var inside int32 = raInside(rule, port.CellsAt(hits, 0)+raTurn(edges, en), port.CellsAt(hits, 1)+1)
+				if stop > yBottom {
+					stop = yBottom
+				}
+				if inside != ruleBefore {
+					raBoundary(acc, hits, width, stop-y, raFx(edges, en, y, left), raFx(edges, en, stop, left), inside-ruleBefore)
+				}
+				next += 1
+				y = stop
+			} else {
+				next = raLive(edges, hits, live, e1, ne, next, y, left)
+				var ny int32 = raLiveEnd(hits, live, yBottom)
+				if next < ne {
+					if port.CellsAt(hits, e1+(next*2)) < ny {
+						ny = port.CellsAt(hits, e1+(next*2))
+					}
+				}
+				var got int32 = raBand(edges, hits, live, rule, y, ny, left, width, acc)
+				y = got
+			}
 		}
 		port.CellsDrop(hits, r0)
 	}
@@ -991,17 +1090,9 @@ func raCluster(edges *port.Cells, hits *port.Cells, ix int32, from int32, to int
 
 func raRowIn(edges *port.Cells, sweep *port.Cells, swept int32, rule int32, py int32, left int32, width int32, acc *port.Cells, hits *port.Cells) int32 {
 	port.CellsDrop(acc, 0)
-	var i int32 = 0
-	for i < width {
-		port.CellsPush(acc, 0)
-		i += 1
-	}
+	port.CellsFill(acc, width, 0)
 	port.CellsDrop(hits, 0)
-	var z int32 = 0
-	for z < (width + 3) {
-		port.CellsPush(hits, 0)
-		z += 1
-	}
+	port.CellsFill(hits, width+3, 0)
 	var yTop int32 = py * RaSub()
 	var yBottom int32 = yTop + RaSub()
 	var ix int32 = width + 3

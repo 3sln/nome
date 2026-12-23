@@ -102,7 +102,7 @@ func SrClipPoint(value int64) int32 {
 	return int32(value)
 }
 
-func srGlyphEdges(font []byte, gid int32, size int32, pitch int32, ox int32, oy int32, edges *port.Cells) int32 {
+func SrGlyphEdges(font []byte, gid int32, size int32, pitch int32, ox int32, oy int32, edges *port.Cells) int32 {
 	port.CellsDrop(edges, 0)
 	var upem int32 = metrics.UnitsPerEm(font)
 	var pts *port.Cells = port.NewCells()
@@ -184,7 +184,7 @@ func SrEdges(tape *port.Cells, at int32, faces [][]byte, x int32, y int32, pitch
 			var font []byte = (faces)[face]
 			var gid int32 = displaylist.DlGlyphId(tape, at, g)
 			var size int32 = displaylist.DlGlyphSize(tape, at)
-			srGlyphEdges(font, gid, size, pitch, ox, oy, one)
+			SrGlyphEdges(font, gid, size, pitch, ox, oy, one)
 			srCopy(one, 0, port.CellsLen(one), edges)
 			g += 1
 		}

@@ -186,16 +186,44 @@ internal static class Png {
         // lower-numbered type. The comparison below is `<` and not `<=`
         // for exactly that reason: the first type to reach the smallest
         // sum keeps it.
+        // D1821: read a neighbourhood once for all five scores. When all
+        // four samples agree only None can have a nonzero residual.
+        int n = Port.CellsLen(cur);
+        int i = 0;
+        int low = 0;
+        int sub = 0;
+        int up = 0;
+        int avg = 0;
+        int paeth = 0;
         int best = 0;
-        int low = PnCost(cur, prev, 0);
-        int t = 1;
-        while (t <= 4) {
-            int c = PnCost(cur, prev, t);
-            if (c < low) {
-                low = c;
-                best = t;
+        while (i < n) {
+            int x = Port.CellsAt(cur, i);
+            int a = PnAt(cur, i - 4);
+            int b = PnAt(prev, i);
+            int c = PnAt(prev, i - 4);
+            low += PnSigned(x);
+            if ((x != a) || (x != b) || (x != c)) {
+                sub += PnSigned((x - a) & 255);
+                up += PnSigned((x - b) & 255);
+                avg += PnSigned((x - ((a + b) / 2)) & 255);
+                paeth += PnSigned((x - PnPaeth(a, b, c)) & 255);
             }
-            t += 1;
+            i += 1;
+        }
+        if (sub < low) {
+            best = 1;
+            low = sub;
+        }
+        if (up < low) {
+            best = 2;
+            low = up;
+        }
+        if (avg < low) {
+            best = 3;
+            low = avg;
+        }
+        if (paeth < low) {
+            best = 4;
         }
         return best;
     }
@@ -206,18 +234,28 @@ internal static class Png {
         // the alpha value assigned to the pixel`.
         Port.CellsDrop(cur, 0);
         int w = Surface.SuWidth(buf);
-        int x = 0;
-        while (x < w) {
-            int a = Surface.SuGet(buf, x, y, 3);
-            int r = Surface.SuUnpremul(Surface.SuGet(buf, x, y, 0), a);
-            int g = Surface.SuUnpremul(Surface.SuGet(buf, x, y, 1), a);
-            int b = Surface.SuUnpremul(Surface.SuGet(buf, x, y, 2), a);
-            Port.CellsPush(cur, r);
-            Port.CellsPush(cur, g);
-            Port.CellsPush(cur, b);
-            Port.CellsPush(cur, a);
-            x += 1;
+        int start = Surface.SuHead() + (y * w * 4);
+        int end = start + (w * 4);
+        int i = start;
+        int run = start;
+        if ((y < 0) || (y >= Surface.SuHeight(buf))) {
+            Port.CellsFill(cur, w * 4, 0);
+            return 0;
         }
+        while (i < end) {
+            int a = Port.CellsAt(buf, i + 3);
+            // Transparent black and opaque pixels are already straight.
+            if ((a > 0) && (a < 255)) {
+                Port.CellsAppend(cur, buf, run, i - run);
+                Port.CellsPush(cur, Surface.SuUnpremul(Port.CellsAt(buf, i), a));
+                Port.CellsPush(cur, Surface.SuUnpremul(Port.CellsAt(buf, i + 1), a));
+                Port.CellsPush(cur, Surface.SuUnpremul(Port.CellsAt(buf, i + 2), a));
+                Port.CellsPush(cur, a);
+                run = i + 4;
+            }
+            i += 4;
+        }
+        Port.CellsAppend(cur, buf, run, end - run);
         return 0;
     }
     public static int PnRow(Port.Cells cur, Port.Cells prev, Port.Cells raw) {
@@ -227,20 +265,20 @@ internal static class Png {
         int n = Port.CellsLen(cur);
         int i = 0;
         Port.CellsPush(raw, t);
+        if (t == 0) {
+            Port.CellsAppend(raw, cur, 0, n);
+            return 0;
+        }
+        if (t == 2) {
+            while (i < n) {
+                Port.CellsPush(raw, (Port.CellsAt(cur, i) - PnAt(prev, i)) & 255);
+                i += 1;
+            }
+            return 0;
+        }
         while (i < n) {
             int v = PnFilt(t, PnAt(cur, i), PnAt(cur, i - PnBpp()), PnAt(prev, i), PnAt(prev, i - PnBpp()));
             Port.CellsPush(raw, v);
-            i += 1;
-        }
-        return 0;
-    }
-    internal static int PnCopy(Port.Cells src, Port.Cells dst) {
-        Port.CellsDrop(dst, 0);
-        int n = Port.CellsLen(src);
-        int i = 0;
-        while (i < n) {
-            int v = Port.CellsAt(src, i);
-            Port.CellsPush(dst, v);
             i += 1;
         }
         return 0;
@@ -256,13 +294,14 @@ internal static class Png {
         // previous scanline` -- the ORIGINAL byte, which the decoder gets
         // back by reconstructing that row first.
         Port.CellsDrop(raw, 0);
+        Port.CellsReserveTo(raw, Surface.SuHeight(buf) * (1 + (4 * Surface.SuWidth(buf))));
         Port.CellsDrop(prev, 0);
         int h = Surface.SuHeight(buf);
         int y = 0;
         while (y < h) {
             PnScanline(buf, y, cur);
             PnRow(cur, prev, raw);
-            PnCopy(cur, prev);
+            Port.CellsSwap(cur, prev);
             y += 1;
         }
         return 0;
@@ -437,7 +476,7 @@ internal static class Png {
             Port.CellsDrop(cur, 0);
             Port.CellsAppend(cur, rgba, (y * w) * 4, w * 4);
             PnRow(cur, prev, raw);
-            PnCopy(cur, prev);
+            Port.CellsSwap(cur, prev);
             y += 1;
         }
         Deflate.DzZlib(raw, zout, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());

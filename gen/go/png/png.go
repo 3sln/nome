@@ -204,20 +204,49 @@ func PnCost(cur *port.Cells, prev *port.Cells, t int32) int32 {
 }
 
 func PnChoose(cur *port.Cells, prev *port.Cells) int32 {
+	curV := cur.V
 	// §12.7's heuristic, and the tie broken toward the
 	// lower-numbered type. The comparison below is `<` and not `<=`
 	// for exactly that reason: the first type to reach the smallest
 	// sum keeps it.
+	// D1821: read a neighbourhood once for all five scores. When all
+	// four samples agree only None can have a nonzero residual.
+	var n int32 = int32(len(curV))
+	var i int32 = 0
+	var low int32 = 0
+	var sub int32 = 0
+	var up int32 = 0
+	var avg int32 = 0
+	var paeth int32 = 0
 	var best int32 = 0
-	var low int32 = PnCost(cur, prev, 0)
-	var t int32 = 1
-	for t <= 4 {
-		var c int32 = PnCost(cur, prev, t)
-		if c < low {
-			low = c
-			best = t
+	for i < n {
+		var x int32 = curV[i]
+		var a int32 = pnAt(cur, i-4)
+		var b int32 = pnAt(prev, i)
+		var c int32 = pnAt(prev, i-4)
+		low += PnSigned(x)
+		if (x != a) || (x != b) || (x != c) {
+			sub += PnSigned((x - a) & 255)
+			up += PnSigned((x - b) & 255)
+			avg += PnSigned((x - ((a + b) / 2)) & 255)
+			paeth += PnSigned((x - PnPaeth(a, b, c)) & 255)
 		}
-		t += 1
+		i += 1
+	}
+	if sub < low {
+		best = 1
+		low = sub
+	}
+	if up < low {
+		best = 2
+		low = up
+	}
+	if avg < low {
+		best = 3
+		low = avg
+	}
+	if paeth < low {
+		best = 4
 	}
 	return best
 }
@@ -229,45 +258,52 @@ func PnScanline(buf *port.Cells, y int32, cur *port.Cells) int32 {
 	// the alpha value assigned to the pixel`.
 	port.CellsDrop(cur, 0)
 	var w int32 = surface.SuWidth(buf)
-	var x int32 = 0
-	for x < w {
-		var a int32 = surface.SuGet(buf, x, y, 3)
-		var r int32 = surface.SuUnpremul(surface.SuGet(buf, x, y, 0), a)
-		var g int32 = surface.SuUnpremul(surface.SuGet(buf, x, y, 1), a)
-		var b int32 = surface.SuUnpremul(surface.SuGet(buf, x, y, 2), a)
-		port.CellsPush(cur, r)
-		port.CellsPush(cur, g)
-		port.CellsPush(cur, b)
-		port.CellsPush(cur, a)
-		x += 1
+	var start int32 = surface.SuHead() + (y * w * 4)
+	var end int32 = start + (w * 4)
+	var i int32 = start
+	var run int32 = start
+	if (y < 0) || (y >= surface.SuHeight(buf)) {
+		port.CellsFill(cur, w*4, 0)
+		return 0
 	}
+	for i < end {
+		var a int32 = port.CellsAt(buf, i+3)
+		// Transparent black and opaque pixels are already straight.
+		if (a > 0) && (a < 255) {
+			port.CellsAppend(cur, buf, run, i-run)
+			port.CellsPush(cur, surface.SuUnpremul(port.CellsAt(buf, i), a))
+			port.CellsPush(cur, surface.SuUnpremul(port.CellsAt(buf, i+1), a))
+			port.CellsPush(cur, surface.SuUnpremul(port.CellsAt(buf, i+2), a))
+			port.CellsPush(cur, a)
+			run = i + 4
+		}
+		i += 4
+	}
+	port.CellsAppend(cur, buf, run, end-run)
 	return 0
 }
 
 func PnRow(cur *port.Cells, prev *port.Cells, raw *port.Cells) int32 {
-	curV := cur.V
 	// §7.3: the scanline `transformed into an equal length sequence
 	// of bytes preceded by a filter type byte`.
 	var t int32 = PnChoose(cur, prev)
-	var n int32 = int32(len(curV))
+	var n int32 = port.CellsLen(cur)
 	var i int32 = 0
 	port.CellsPush(raw, t)
+	if t == 0 {
+		port.CellsAppend(raw, cur, 0, n)
+		return 0
+	}
+	if t == 2 {
+		for i < n {
+			port.CellsPush(raw, (port.CellsAt(cur, i)-pnAt(prev, i))&255)
+			i += 1
+		}
+		return 0
+	}
 	for i < n {
 		var v int32 = PnFilt(t, pnAt(cur, i), pnAt(cur, i-PnBpp()), pnAt(prev, i), pnAt(prev, i-PnBpp()))
 		port.CellsPush(raw, v)
-		i += 1
-	}
-	return 0
-}
-
-func pnCopy(src *port.Cells, dst *port.Cells) int32 {
-	srcV := src.V
-	port.CellsDrop(dst, 0)
-	var n int32 = int32(len(srcV))
-	var i int32 = 0
-	for i < n {
-		var v int32 = srcV[i]
-		port.CellsPush(dst, v)
 		i += 1
 	}
 	return 0
@@ -284,13 +320,14 @@ func PnRaw(buf *port.Cells, raw *port.Cells, cur *port.Cells, prev *port.Cells) 
 	// previous scanline` -- the ORIGINAL byte, which the decoder gets
 	// back by reconstructing that row first.
 	port.CellsDrop(raw, 0)
+	port.CellsReserve(raw, surface.SuHeight(buf)*(1+(4*surface.SuWidth(buf))))
 	port.CellsDrop(prev, 0)
 	var h int32 = surface.SuHeight(buf)
 	var y int32 = 0
 	for y < h {
 		PnScanline(buf, y, cur)
 		PnRow(cur, prev, raw)
-		pnCopy(cur, prev)
+		port.CellsSwap(cur, prev)
 		y += 1
 	}
 	return 0
@@ -474,7 +511,7 @@ func PnEncodeRgba(rgba *port.Cells, w int32, h int32, out *port.Cells) int32 {
 		port.CellsDrop(cur, 0)
 		port.CellsAppend(cur, rgba, (y*w)*4, w*4)
 		PnRow(cur, prev, raw)
-		pnCopy(cur, prev)
+		port.CellsSwap(cur, prev)
 		y += 1
 	}
 	deflate.DzZlib(raw, zout, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())

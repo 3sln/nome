@@ -142,6 +142,12 @@ internal static class Raster {
             }
             return RaFineX(xt, left);
         }
+        if (y == yt) {
+            return RaFineX(xt, left);
+        }
+        if (y == yb) {
+            return RaFineX(xb, left);
+        }
         long @base = (((long) xt) - (((long) left) * ((long) 256))) * ((long) 4);
         long run = (((long) (y - yt)) * (((long) xb) - ((long) xt))) * ((long) 4);
         long v = @base + RaRound(run, (long) (yb - yt));
@@ -339,8 +345,6 @@ internal static class Raster {
         int i = 0;
         while (i < n) {
             int r = RaRowOf(RaUpperY(edges, i));
-            Port.CellsPush(sweep, RaUpperY(edges, i));
-            Port.CellsPush(sweep, i);
             if (r < lo) {
                 lo = r;
             }
@@ -351,15 +355,11 @@ internal static class Raster {
         }
         if ((n > 0) && ((((long) hi) - ((long) lo)) <= ((((long) n) * ((long) 4)) + ((long) 4096)))) {
             int span = (hi - lo) + 1;
-            int counts = Port.CellsLen(sweep);
-            int c = 0;
-            while (c < span) {
-                Port.CellsPush(sweep, 0);
-                c += 1;
-            }
+            int counts = 4 + (n * 2);
+            Port.CellsFill(sweep, (n * 2) + span, 0);
             int t = 0;
             while (t < n) {
-                int slot = counts + (RaRowOf(Port.CellsAt(sweep, 4 + (t * 2))) - lo);
+                int slot = counts + (RaRowOf(RaUpperY(edges, t)) - lo);
                 int had = Port.CellsAt(sweep, slot);
                 Port.CellsSet(sweep, slot, had + 1);
                 t += 1;
@@ -372,32 +372,26 @@ internal static class Raster {
                 run += m;
                 q += 1;
             }
-            // Placed into a copy after the counts, then moved back over
-            // the unsorted pairs, so the layout is the heap sort's.
-            int @out = Port.CellsLen(sweep);
-            int z = 0;
-            while (z < (n * 2)) {
-                Port.CellsPush(sweep, 0);
-                z += 1;
-            }
+            // Read the endpoints again while scattering directly to
+            // their final slots, avoiding two copies of the edge index.
             int e = 0;
             while (e < n) {
-                int yv = Port.CellsAt(sweep, 4 + (e * 2));
+                int yv = RaUpperY(edges, e);
                 int slot = counts + (RaRowOf(yv) - lo);
                 int place = Port.CellsAt(sweep, slot);
                 Port.CellsSet(sweep, slot, place + 1);
-                Port.CellsSet(sweep, @out + (place * 2), yv);
-                Port.CellsSet(sweep, @out + ((place * 2) + 1), e);
+                Port.CellsSet(sweep, 4 + (place * 2), yv);
+                Port.CellsSet(sweep, 5 + (place * 2), e);
                 e += 1;
             }
-            int g = 0;
-            while (g < (n * 2)) {
-                int v = Port.CellsAt(sweep, @out + g);
-                Port.CellsSet(sweep, 4 + g, v);
-                g += 1;
-            }
-            Port.CellsDrop(sweep, 4 + (n * 2));
+            Port.CellsDrop(sweep, counts);
         } else {
+            int a = 0;
+            while (a < n) {
+                Port.CellsPush(sweep, RaUpperY(edges, a));
+                Port.CellsPush(sweep, a);
+                a += 1;
+            }
             int r = (n / 2) - 1;
             while (r >= 0) {
                 RaSweepSift(sweep, r, n);
@@ -462,11 +456,7 @@ internal static class Raster {
         // drew them in. Returns where the sorted copy begins.
         int counts = Port.CellsLen(hits);
         int slots = width + 3;
-        int c = 0;
-        while (c < slots) {
-            Port.CellsPush(hits, 0);
-            c += 1;
-        }
+        Port.CellsFill(hits, slots, 0);
         int k = 0;
         while (k < count) {
             int slot = counts + (Port.CellsAt(hits, @base + (k * 3)) + 1);
@@ -484,11 +474,7 @@ internal static class Raster {
             q += 1;
         }
         int @out = Port.CellsLen(hits);
-        int z = 0;
-        while (z < (count * 3)) {
-            Port.CellsPush(hits, 0);
-            z += 1;
-        }
+        Port.CellsFill(hits, count * 3, 0);
         int e = 0;
         while (e < count) {
             int fromAt = @base + (e * 3);
@@ -562,17 +548,25 @@ internal static class Raster {
     }
     internal static int RaPairSort(Port.Cells hits, int @base, int n) {
         // Pairs of cells in order, by the first and then the second: an
-        // insertion sort for a handful, a heap sort past sixteen -- the
+        // insertion sort for a handful, a heap sort past 48 -- the
         // answer is the one total order either way.
-        if (n <= 16) {
-            int j = 1;
-            while (j < n) {
+        if (n <= 48) {
+            int j = @base + 2;
+            int end = @base + (n * 2);
+            while (j < end) {
                 int i = j;
-                while ((i > 0) && (RaPairAfter(hits, @base, i - 1, i) == 1)) {
-                    RaPairSwap(hits, @base, i - 1, i);
-                    i -= 1;
+                int key = Port.CellsAt(hits, j);
+                int id = Port.CellsAt(hits, j + 1);
+                while ((i > @base) && ((Port.CellsAt(hits, i - 2) > key) || ((Port.CellsAt(hits, i - 2) == key) && (Port.CellsAt(hits, i - 1) > id)))) {
+                    int ky = Port.CellsAt(hits, i - 2);
+                    int en = Port.CellsAt(hits, i - 1);
+                    Port.CellsSet(hits, i, ky);
+                    Port.CellsSet(hits, i + 1, en);
+                    i -= 2;
                 }
-                j += 1;
+                Port.CellsSet(hits, i, key);
+                Port.CellsSet(hits, i + 1, id);
+                j += 2;
             }
         } else {
             int r = (n / 2) - 1;
@@ -587,6 +581,60 @@ internal static class Raster {
                 end -= 1;
             }
         }
+        return 0;
+    }
+    internal static int RaOrder(Port.Cells hits, int @base, int n, int yTop) {
+        // Dense curves have many vertices in just one pixel row. Distribute
+        // by the high five bits of the within-row y, then order each small
+        // bucket exactly, including edge-number ties. Even the temporary
+        // copy fits in the space the live records can take.
+        if ((n < 40) || (n > 4096)) {
+            return RaPairSort(hits, @base, n);
+        }
+        int counts = Port.CellsLen(hits);
+        int tmp = counts + 32;
+        int i = @base;
+        int k = counts;
+        int run = @base;
+        Port.CellsFill(hits, 32 + (2 * n), 0);
+        while (i < counts) {
+            int slot = counts + ((Port.CellsAt(hits, i) - yTop) / 8);
+            int had = Port.CellsAt(hits, slot);
+            int y = Port.CellsAt(hits, i);
+            int en = Port.CellsAt(hits, i + 1);
+            Port.CellsSet(hits, slot, had + 2);
+            Port.CellsSet(hits, tmp + (i - @base), y);
+            Port.CellsSet(hits, tmp + 1 + (i - @base), en);
+            i += 2;
+        }
+        while (k < tmp) {
+            int len2 = Port.CellsAt(hits, k);
+            Port.CellsSet(hits, k, run);
+            run += len2;
+            k += 1;
+        }
+        i = tmp;
+        while (i < Port.CellsLen(hits)) {
+            int y = Port.CellsAt(hits, i);
+            int en = Port.CellsAt(hits, i + 1);
+            int slot = counts + ((y - yTop) / 8);
+            int dest = Port.CellsAt(hits, slot);
+            Port.CellsSet(hits, slot, dest + 2);
+            Port.CellsSet(hits, dest, y);
+            Port.CellsSet(hits, dest + 1, en);
+            i += 2;
+        }
+        k = counts;
+        run = @base;
+        while (k < tmp) {
+            int end = Port.CellsAt(hits, k);
+            if ((end - run) > 2) {
+                RaPairSort(hits, run, (end - run) / 2);
+            }
+            run = end;
+            k += 1;
+        }
+        Port.CellsDrop(hits, counts);
         return 0;
     }
     internal static int RaEntering(Port.Cells edges, Port.Cells hits, int ix, int from, int to, int yTop) {
@@ -615,7 +663,7 @@ internal static class Raster {
             }
             q += 1;
         }
-        RaPairSort(hits, s0, (Port.CellsLen(hits) - s0) / 2);
+        RaOrder(hits, s0, (Port.CellsLen(hits) - s0) / 2, yTop);
         return (Port.CellsLen(hits) - e0) / 2;
     }
     internal static int RaLive(Port.Cells edges, Port.Cells hits, int live, int e1, int ne, int next, int y, int left) {
@@ -824,6 +872,20 @@ internal static class Raster {
             lo = b;
             hi = a;
         }
+        // Both ends in one visible column: the trapezoid and its
+        // carry, with ra-right-of's same half-up rounding.
+        if ((lo >= 0) && (hi < (width * fine)) && ((lo / fine) == (hi / fine))) {
+            int col = hi / fine;
+            int edge = (col + 1) * fine;
+            int area = ((h * ((edge - lo) + (edge - hi))) + 1) / 2;
+            int old = Port.CellsAt(acc, col);
+            Port.CellsSet(acc, col, old + (sign * area));
+            if ((col + 1) < width) {
+                int carry = Port.CellsAt(hits, col + 3);
+                Port.CellsSet(hits, col + 3, carry + whole);
+            }
+            return 0;
+        }
         if (hi < 0) {
             Port.CellsSet(hits, 2, Port.CellsAt(hits, 2) + whole);
             return 0;
@@ -855,6 +917,21 @@ internal static class Raster {
     internal static int RaBand(Port.Cells edges, Port.Cells hits, int live, int rule, int ya, int yEnd, int left, int width, Port.Cells acc) {
         // One band of one cluster from `ya`, as far down as `y-end` or to
         // the first crossing before it; returns where it stopped.
+        // Two opposite crossings starting outside: if their endpoints
+        // stay ordered there is no cut and their signed areas suffice.
+        if ((Port.CellsLen(hits) == (live + 10)) && (Port.CellsAt(hits, 0) == 0) && (rule == 0) && ((Port.CellsAt(hits, live + 2) + Port.CellsAt(hits, live + 7)) == 0)) {
+            int a0 = Port.CellsAt(hits, live);
+            int b0 = Port.CellsAt(hits, live + 5);
+            int a1 = RaFx(edges, Port.CellsAt(hits, live + 3), yEnd, left);
+            int b1 = RaFx(edges, Port.CellsAt(hits, live + 8), yEnd, left);
+            if ((a0 <= b0) && (a1 <= b1)) {
+                Port.CellsSet(hits, live + 1, a1);
+                Port.CellsSet(hits, live + 6, b1);
+                RaBoundary(acc, hits, width, yEnd - ya, a0, a1, 1);
+                RaBoundary(acc, hits, width, yEnd - ya, b0, b1, -1);
+                return yEnd;
+            }
+        }
         int yb = yEnd;
         int m = RaBottoms(edges, hits, live, yb, left);
         int cut = RaCrossing(hits, live, m, ya, yb);
@@ -913,15 +990,35 @@ internal static class Raster {
             // A band ends where the next edge joins or the first live
             // one ends, whichever comes first.
             while (y < yBottom) {
-                next = RaLive(edges, hits, live, e1, ne, next, y, left);
-                int ny = RaLiveEnd(hits, live, yBottom);
-                if (next < ne) {
-                    if (Port.CellsAt(hits, e1 + (next * 2)) < ny) {
-                        ny = Port.CellsAt(hits, e1 + (next * 2));
-                    }
+                // A lone segment spans a band of its own when the previous
+                // live set has expired and no other edge enters before its
+                // end. No records, interpolation at intervening cuts or sort.
+                if (((live + 5) == Port.CellsLen(hits)) && (Port.CellsAt(hits, live + 4) <= y)) {
+                    Port.CellsDrop(hits, live);
                 }
-                int got = RaBand(edges, hits, live, rule, y, ny, left, width, acc);
-                y = got;
+                if ((live == Port.CellsLen(hits)) && (next < ne) && (Port.CellsAt(hits, e1 + (next * 2)) <= y) && (((next + 1) == ne) || (RaLowerY(edges, Port.CellsAt(hits, e1 + 1 + (next * 2))) <= Port.CellsAt(hits, e1 + 2 + (next * 2))))) {
+                    int en = Port.CellsAt(hits, e1 + 1 + (next * 2));
+                    int stop = RaLowerY(edges, en);
+                    int inside = RaInside(rule, Port.CellsAt(hits, 0) + RaTurn(edges, en), Port.CellsAt(hits, 1) + 1);
+                    if (stop > yBottom) {
+                        stop = yBottom;
+                    }
+                    if (inside != ruleBefore) {
+                        RaBoundary(acc, hits, width, stop - y, RaFx(edges, en, y, left), RaFx(edges, en, stop, left), inside - ruleBefore);
+                    }
+                    next += 1;
+                    y = stop;
+                } else {
+                    next = RaLive(edges, hits, live, e1, ne, next, y, left);
+                    int ny = RaLiveEnd(hits, live, yBottom);
+                    if (next < ne) {
+                        if (Port.CellsAt(hits, e1 + (next * 2)) < ny) {
+                            ny = Port.CellsAt(hits, e1 + (next * 2));
+                        }
+                    }
+                    int got = RaBand(edges, hits, live, rule, y, ny, left, width, acc);
+                    y = got;
+                }
             }
             Port.CellsDrop(hits, r0);
         }
@@ -931,17 +1028,9 @@ internal static class Raster {
     }
     internal static int RaRowIn(Port.Cells edges, Port.Cells sweep, int swept, int rule, int py, int left, int width, Port.Cells acc, Port.Cells hits) {
         Port.CellsDrop(acc, 0);
-        int i = 0;
-        while (i < width) {
-            Port.CellsPush(acc, 0);
-            i += 1;
-        }
+        Port.CellsFill(acc, width, 0);
         Port.CellsDrop(hits, 0);
-        int z = 0;
-        while (z < (width + 3)) {
-            Port.CellsPush(hits, 0);
-            z += 1;
-        }
+        Port.CellsFill(hits, width + 3, 0);
         int yTop = py * RaSub();
         int yBottom = yTop + RaSub();
         int ix = width + 3;

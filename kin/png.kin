@@ -38,9 +38,9 @@
 ;; the conversion is lossy, which is a fact about eight-bit alpha and not
 ;; about either module.
 (ns nome.png
-  (:require [nome.lang :refer [I32 I64 Cells i64 i32 new-cells]]
-            [nome.port :refer [cells-len cells-at cells-push cells-drop cells-append]]
-            [nome.surface :refer [su-width su-height su-get su-unpremul su-new
+  (:require [nome.lang :refer [I32 I64 Cells i64 i32 new-cells cells-reserve]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop cells-append cells-fill cells-swap]]
+            [nome.surface :refer [su-width su-height su-get su-head su-unpremul su-new
                                   su-set]]
             [nome.deflate :refer [dz-zlib]]
             [kin.lang :refer [defn return let set while if comment do and
@@ -222,15 +222,25 @@
   (comment "lower-numbered type. The comparison below is `<` and not `<=`")
   (comment "for exactly that reason: the first type to reach the smallest")
   (comment "sum keeps it.")
-  (let [^:mut ^I32 best 0
-        ^:mut ^I32 low (pn-cost cur prev 0)
-        ^:mut ^I32 t 1]
-    (while (<= t 4)
-      (do (let [^I32 c (pn-cost cur prev t)]
-            (if (< c low)
-              (do (set low c)
-                  (set best t))))
-          (set t (+ t 1))))
+  (comment "D1821: read a neighbourhood once for all five scores. When all")
+  (comment "four samples agree only None can have a nonzero residual.")
+  (let [^I32 n (cells-len cur) ^:mut ^I32 i 0
+        ^:mut ^I32 low 0 ^:mut ^I32 sub 0 ^:mut ^I32 up 0
+        ^:mut ^I32 avg 0 ^:mut ^I32 paeth 0 ^:mut ^I32 best 0]
+    (while (< i n)
+      (let [^I32 x (cells-at cur i) ^I32 a (pn-at cur (- i 4))
+            ^I32 b (pn-at prev i) ^I32 c (pn-at prev (- i 4))]
+        (set low (+ low (pn-signed x)))
+        (if (or (!= x a) (!= x b) (!= x c))
+          (do (set sub (+ sub (pn-signed (bit-and (- x a) 255))))
+              (set up (+ up (pn-signed (bit-and (- x b) 255))))
+              (set avg (+ avg (pn-signed (bit-and (- x (quot (+ a b) 2)) 255))))
+              (set paeth (+ paeth (pn-signed (bit-and (- x (pn-paeth a b c)) 255))))))
+        (set i (+ i 1))))
+    (if (< sub low) (do (set best 1) (set low sub)))
+    (if (< up low) (do (set best 2) (set low up)))
+    (if (< avg low) (do (set best 3) (set low avg)))
+    (if (< paeth low) (set best 4))
     (return best)))
 
 ;; --------------------------------------------------------- the scanlines
@@ -241,18 +251,22 @@
   (comment "§6.2's `the color values in a pixel are not premultiplied by")
   (comment "the alpha value assigned to the pixel`.")
   (cells-drop cur 0)
-  (let [^I32 w (su-width buf)
-        ^:mut ^I32 x 0]
-    (while (< x w)
-      (do (let [^I32 a (su-get buf x y 3)]
-            (let [^I32 r (su-unpremul (su-get buf x y 0) a)
-                  ^I32 g (su-unpremul (su-get buf x y 1) a)
-                  ^I32 b (su-unpremul (su-get buf x y 2) a)]
-              (cells-push cur r)
-              (cells-push cur g)
-              (cells-push cur b)
-              (cells-push cur a)))
-          (set x (+ x 1)))))
+  (let [^I32 w (su-width buf) ^I32 start (+ (su-head) (* y w 4))
+        ^I32 end (+ start (* w 4)) ^:mut ^I32 i start ^:mut ^I32 run start]
+    (if (or (< y 0) (>= y (su-height buf)))
+      (do (cells-fill cur (* w 4) 0) (return 0)))
+    (while (< i end)
+      (let [^I32 a (cells-at buf (+ i 3))]
+        (comment "Transparent black and opaque pixels are already straight.")
+        (if (and (> a 0) (< a 255))
+          (do (cells-append cur buf run (- i run))
+              (cells-push cur (su-unpremul (cells-at buf i) a))
+              (cells-push cur (su-unpremul (cells-at buf (+ i 1)) a))
+              (cells-push cur (su-unpremul (cells-at buf (+ i 2)) a))
+              (cells-push cur a)
+              (set run (+ i 4))))
+        (set i (+ i 4))))
+    (cells-append cur buf run (- end run)))
   (return 0))
 
 (defn ^:pub ^I32 pn-row [^Cells cur ^Cells prev ^:mut ^Cells raw]
@@ -262,22 +276,18 @@
         ^I32 n (cells-len cur)
         ^:mut ^I32 i 0]
     (cells-push raw t)
+    (if (== t 0) (do (cells-append raw cur 0 n) (return 0)))
+    (if (== t 2)
+      (do (while (< i n)
+            (do (cells-push raw (bit-and (- (cells-at cur i) (pn-at prev i)) 255))
+                (set i (+ i 1))))
+          (return 0)))
     (while (< i n)
       (do (let [^I32 v (pn-filt t (pn-at cur i)
                                 (pn-at cur (- i (pn-bpp)))
                                 (pn-at prev i)
                                 (pn-at prev (- i (pn-bpp))))]
             (cells-push raw v))
-          (set i (+ i 1)))))
-  (return 0))
-
-(defn ^I32 pn-copy [^Cells src ^:mut ^Cells dst]
-  (cells-drop dst 0)
-  (let [^I32 n (cells-len src)
-        ^:mut ^I32 i 0]
-    (while (< i n)
-      (do (let [^I32 v (cells-at src i)]
-            (cells-push dst v))
           (set i (+ i 1)))))
   (return 0))
 
@@ -293,13 +303,14 @@
   (comment "previous scanline` -- the ORIGINAL byte, which the decoder gets")
   (comment "back by reconstructing that row first.")
   (cells-drop raw 0)
+  (cells-reserve raw (* (su-height buf) (+ 1 (* 4 (su-width buf)))))
   (cells-drop prev 0)
   (let [^I32 h (su-height buf)
         ^:mut ^I32 y 0]
     (while (< y h)
       (do (pn-scanline buf y cur)
           (pn-row cur prev raw)
-          (pn-copy cur prev)
+          (cells-swap cur prev)
           (set y (+ y 1)))))
   (return 0))
 
@@ -496,7 +507,7 @@
       (do (cells-drop cur 0)
           (cells-append cur rgba (* (* y w) 4) (* w 4))
           (pn-row cur prev raw)
-          (pn-copy cur prev)
+          (cells-swap cur prev)
           (set y (+ y 1))))
     (dz-zlib raw zout (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))
     (pn-chunk out 73 68 65 84 zout)

@@ -185,16 +185,44 @@ pub fn pn_choose(cur: &mut crate::port::Cells, prev: &mut crate::port::Cells) ->
     // lower-numbered type. The comparison below is `<` and not `<=`
     // for exactly that reason: the first type to reach the smallest
     // sum keeps it.
+    // D1821: read a neighbourhood once for all five scores. When all
+    // four samples agree only None can have a nonzero residual.
+    let n: i32 = crate::port::cells_len(cur);
+    let mut i: i32 = 0;
+    let mut low: i32 = 0;
+    let mut sub: i32 = 0;
+    let mut up: i32 = 0;
+    let mut avg: i32 = 0;
+    let mut paeth: i32 = 0;
     let mut best: i32 = 0;
-    let mut low: i32 = pn_cost(cur, prev, 0);
-    let mut t: i32 = 1;
-    while t <= 4 {
-        let c: i32 = pn_cost(cur, prev, t);
-        if c < low {
-            low = c;
-            best = t;
+    while i < n {
+        let x: i32 = crate::port::cells_at(cur, i);
+        let a: i32 = pn_at(cur, i - 4);
+        let b: i32 = pn_at(prev, i);
+        let c: i32 = pn_at(prev, i - 4);
+        low += pn_signed(x);
+        if (x != a) || (x != b) || (x != c) {
+            sub += pn_signed((x - a) & 255);
+            up += pn_signed((x - b) & 255);
+            avg += pn_signed((x - ((a + b) / 2)) & 255);
+            paeth += pn_signed((x - pn_paeth(a, b, c)) & 255);
         }
-        t += 1;
+        i += 1;
+    }
+    if sub < low {
+        best = 1;
+        low = sub;
+    }
+    if up < low {
+        best = 2;
+        low = up;
+    }
+    if avg < low {
+        best = 3;
+        low = avg;
+    }
+    if paeth < low {
+        best = 4;
     }
     return best;
 }
@@ -205,18 +233,28 @@ pub fn pn_scanline(buf: &mut crate::port::Cells, y: i32, mut cur: &mut crate::po
     // the alpha value assigned to the pixel`.
     crate::port::cells_drop(cur, 0);
     let w: i32 = su_width(buf);
-    let mut x: i32 = 0;
-    while x < w {
-        let a: i32 = su_get(buf, x, y, 3);
-        let r: i32 = su_unpremul(su_get(buf, x, y, 0), a);
-        let g: i32 = su_unpremul(su_get(buf, x, y, 1), a);
-        let b: i32 = su_unpremul(su_get(buf, x, y, 2), a);
-        crate::port::cells_push(cur, r);
-        crate::port::cells_push(cur, g);
-        crate::port::cells_push(cur, b);
-        crate::port::cells_push(cur, a);
-        x += 1;
+    let start: i32 = su_head() + (y * w * 4);
+    let end: i32 = start + (w * 4);
+    let mut i: i32 = start;
+    let mut run: i32 = start;
+    if (y < 0) || (y >= su_height(buf)) {
+        crate::port::cells_fill(cur, w * 4, 0);
+        return 0;
     }
+    while i < end {
+        let a: i32 = crate::port::cells_at(buf, i + 3);
+        // Transparent black and opaque pixels are already straight.
+        if (a > 0) && (a < 255) {
+            crate::port::cells_append(cur, buf, run, i - run);
+            crate::port::cells_push(cur, su_unpremul(crate::port::cells_at(buf, i), a));
+            crate::port::cells_push(cur, su_unpremul(crate::port::cells_at(buf, i + 1), a));
+            crate::port::cells_push(cur, su_unpremul(crate::port::cells_at(buf, i + 2), a));
+            crate::port::cells_push(cur, a);
+            run = i + 4;
+        }
+        i += 4;
+    }
+    crate::port::cells_append(cur, buf, run, end - run);
     return 0;
 }
 pub fn pn_row(cur: &mut crate::port::Cells, prev: &mut crate::port::Cells, mut raw: &mut crate::port::Cells) -> i32 {
@@ -226,20 +264,20 @@ pub fn pn_row(cur: &mut crate::port::Cells, prev: &mut crate::port::Cells, mut r
     let n: i32 = crate::port::cells_len(cur);
     let mut i: i32 = 0;
     crate::port::cells_push(raw, t);
+    if t == 0 {
+        crate::port::cells_append(raw, cur, 0, n);
+        return 0;
+    }
+    if t == 2 {
+        while i < n {
+            crate::port::cells_push(raw, (crate::port::cells_at(cur, i) - pn_at(prev, i)) & 255);
+            i += 1;
+        }
+        return 0;
+    }
     while i < n {
         let v: i32 = pn_filt(t, pn_at(cur, i), pn_at(cur, i - pn_bpp()), pn_at(prev, i), pn_at(prev, i - pn_bpp()));
         crate::port::cells_push(raw, v);
-        i += 1;
-    }
-    return 0;
-}
-pub(crate) fn pn_copy(src: &mut crate::port::Cells, mut dst: &mut crate::port::Cells) -> i32 {
-    crate::port::cells_drop(dst, 0);
-    let n: i32 = crate::port::cells_len(src);
-    let mut i: i32 = 0;
-    while i < n {
-        let v: i32 = crate::port::cells_at(src, i);
-        crate::port::cells_push(dst, v);
         i += 1;
     }
     return 0;
@@ -255,13 +293,14 @@ pub fn pn_raw(buf: &mut crate::port::Cells, mut raw: &mut crate::port::Cells, mu
     // previous scanline` -- the ORIGINAL byte, which the decoder gets
     // back by reconstructing that row first.
     crate::port::cells_drop(raw, 0);
+    { let __want: i32 = (su_height(buf) * (1 + (4 * su_width(buf)))); crate::port::cells_reserve(raw, __want); };
     crate::port::cells_drop(prev, 0);
     let h: i32 = su_height(buf);
     let mut y: i32 = 0;
     while y < h {
         pn_scanline(buf, y, cur);
         pn_row(cur, prev, raw);
-        pn_copy(cur, prev);
+        crate::port::cells_swap(cur, prev);
         y += 1;
     }
     return 0;
@@ -436,7 +475,7 @@ pub fn pn_encode_rgba(rgba: &mut crate::port::Cells, w: i32, h: i32, mut out: &m
         crate::port::cells_drop(cur, 0);
         crate::port::cells_append(cur, rgba, (y * w) * 4, w * 4);
         pn_row(cur, prev, raw);
-        pn_copy(cur, prev);
+        crate::port::cells_swap(cur, prev);
         y += 1;
     }
     dz_zlib(raw, zout, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());

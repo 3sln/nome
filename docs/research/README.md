@@ -53,6 +53,7 @@ notes and evidence directories.
 - [locale-determinism.md](locale-determinism.md) — UTF-8 boundaries, invariant culture and the cross-host locale matrix (D1189).
 - [modern-colors.md](modern-colors.md) — Fixed-point sRGB paint conversion, local-MINDE gamut mapping and numeric references (D1168).
 - [page-index-spike-2026-12.md](page-index-spike-2026-12.md) — Random-access display lists, resource sharing, measured storage and page replay costs, and the B36b host plan (D1820).
+- [png-replay-2026-12.md](png-replay-2026-12.md) — PNG page profiles, outline reuse, exact coverage and filtering optimizations, and the repeated-text work bound (D1821–22).
 - [paged-viewport.md](paged-viewport.md) — Viewport units resolve against the first page's page area, and media queries against the default page; Chrome print evidence (D1225, D1227).
 - [parallel-pages.md](parallel-pages.md) — Per-page and per-unit parallelism: phase profile, Amdahl, the host executor seam, Wasm threads, hazards and slices PP0–PP6 (D1465).
 - [path-to-10x.md](path-to-10x.md) — Workload positioning, codegen experiments and the staged throughput plan (D1088 onward).

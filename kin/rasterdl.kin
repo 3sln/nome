@@ -1,13 +1,15 @@
 ;; Display-list consumer. Coverage and image sampling use a fixed pixel grid.
 ;; The destination is a premultiplied sRGB surface with a transparent canvas.
 (ns nome.rasterdl
-  (:require [nome.lang :refer [I32 I64 Cells Blobs i32 i64 new-cells new-blobs]]
+  (:require [nome.lang :refer [I32 I64 Cells Blobs i32 i64 new-cells new-blobs blobs-len blobs-at]]
             [nome.port :refer [cells-len cells-at cells-set cells-fill cells-push cells-drop cells-append]]
             [nome.displaylist :refer [dl-walkable dl-op dl-arg dl-len dl-next dl-fill-colour dl-glyph-colour
+                                      dl-glyph-id dl-glyph-font dl-glyph-size dl-glyph-count dl-glyph-x dl-glyph-y
                                       dl-floor-div dl-put-image dl-put-curve-clip dl-put-curve dl-put-group
                                       dl-put-ungroup dl-put-unclip]]
             [nome.filterraster :refer [fr-device-point fr-device-path fr-device-edges fr-match fr-inverse fr-decode fr-pixel]]
             [nome.filtermath :refer [fm-component fm-pack]]
+            [nome.shadowraster :refer [sr-glyph-edges]]
             [nome.shadowvalue :refer [sv-alpha]]
             [nome.vectorpath :refer [vp-compose vp-div vp-move vp-line vp-close]]
             [nome.rasterstroke :refer [rs-outline]]
@@ -16,7 +18,7 @@
             [nome.surface :refer [su-new-budget su-width su-height su-get su-mul su-head su-channels
                                   su-group-within su-through-within su-mask-at su-unpremul su-over su-blend]]
             [nome.limits :refer [lk-charge-pixels]]
-            [kin.lang :refer [defn declarefn return let set while if do comment + - * quot rem
+            [kin.lang :refer [defn declarefn return let set while if do comment + - * quot rem bit-and
                               < > <= >= == != and or]]))
 
 (defn ^I32 rdl-matrix [^:mut ^Cells matrix ^I32 a ^I32 d ^I32 x ^I32 y]
@@ -384,12 +386,12 @@
 (defn ^I32 rdl-shape [^Cells edges ^I32 rule ^I32 word ^I32 blend ^I32 alpha
                       ^Cells tape ^I32 gradient ^Cells matrix ^I64 determinant
                       ^:mut ^Cells clips ^:mut ^Cells crows ^I32 prior ^I32 store
-                      ^:mut ^Cells pixels ^:mut ^Cells dirty]
+                      ^:mut ^Cells pixels ^:mut ^Cells dirty ^:mut ^Cells sweep ^:mut ^Cells hits]
   (comment "Draws the path, or with `store` >= 0 (the arena's end) pushes it as")
   (comment "a clip record inside `prior`. Only the path's box cut to the clip's")
   (comment "is visited; outside it the clip is 0 and nothing was ever drawn.")
   (let [^I32 w (su-width pixels) ^I32 h (su-height pixels) ^Cells bounds (new-cells) ^Cells window (new-cells)
-        ^Cells rect (new-cells) ^Cells coverage (new-cells) ^Cells hits (new-cells) ^Cells sweep (new-cells)
+        ^Cells rect (new-cells) ^Cells coverage (new-cells)
         ^Cells crow (new-cells)]
     (rdl-bounds edges w h bounds)
     (rdl-cut bounds clips prior window)
@@ -417,6 +419,22 @@
                     (cells-set clips (+ store (rdl-clip-head) (cells-len edges) (- y y0)) at))
                   (set y (+ y 1))))
             (return 0)))
+      (comment "The covered interior of an opaque normal rectangle replaces")
+      (comment "the backdrop. Keep the exact product for its partial border.")
+      (if (and (== isrect 1) (< prior 0) (< gradient 0) (== blend 0)
+               (== alpha 255) (== (sv-alpha word) 255))
+        (let [^I32 red (fm-component word 0) ^I32 green (fm-component word 1) ^I32 blue (fm-component word 2)
+              ^I32 ax (quot (+ (cells-at rect 0) 255) 256) ^I32 bx (quot (cells-at rect 2) 256)
+              ^I32 ay (quot (+ (cells-at rect 1) 255) 256) ^I32 by (quot (cells-at rect 3) 256)]
+          (while (< y y1)
+            (let [^:mut ^I32 col x0 ^:mut ^I32 dst (+ (su-head) (* 4 (+ (* w y) x0)))]
+              (while (< col x1)
+                (do (if (and (>= col ax) (< col bx) (>= y ay) (< y by))
+                      (do (cells-set pixels dst red) (cells-set pixels (+ dst 1) green)
+                          (cells-set pixels (+ dst 2) blue) (cells-set pixels (+ dst 3) 255))
+                      (rdl-put pixels col y word (rdl-rect-cover rect 0 col y) blend alpha))
+                    (set dst (+ dst 4)) (set col (+ col 1))))
+              (set y (+ y 1))))))
       (while (< y y1)
         (do (if (== isrect 0) (ra-row-swept edges sweep rule y left (- right left) coverage hits))
             (rdl-clip-row clips crows prior y x0 x1 crow)
@@ -446,10 +464,54 @@
         (set i (+ i 2)))))
   (return 0))
 
+;; D1821. Reuse the outline BEFORE the glyph origin and the device transform.
+;; A word can have nearly as many (glyph,x-phase,y-phase) triples as letters.
+;; This also keeps a whole run one nonzero path, including overlapping ink.
+;; Each walk frame has a direct-mapped table of offsets (one-based, 0 empty)
+;; into [face size gid length edges...] records. Collisions evict, and once
+;; 256 Ki cells are full new misses go straight to the run.
+(defn ^I32 rdl-text [^Cells tape ^I32 at ^Blobs faces ^Cells matrix
+                     ^:mut ^Cells slots ^:mut ^Cells outlines ^:mut ^Cells edges]
+  (let [^I32 face (dl-glyph-font tape at) ^I32 size (dl-glyph-size tape at)
+        ^I32 n (dl-glyph-count tape at) ^Cells one (new-cells)
+        ^:mut ^I32 g 0]
+    (if (or (< face 0) (>= face (blobs-len faces))) (return 0))
+    (if (== (cells-len slots) 0) (cells-fill slots 1024 0))
+    (while (< g n)
+      (let [^I32 gid (dl-glyph-id tape at g)
+            ^I32 slot (bit-and (+ (bit-and gid 1023) (* 31 (bit-and face 1023)) (* 73 (bit-and size 1023))) 1023)
+            ^:mut ^I32 rec (- (cells-at slots slot) 1)
+            ^I32 ox (* (dl-glyph-x tape at g) 16) ^I32 oy (* (dl-glyph-y tape at g) 16)
+            ^:mut ^I32 e (cells-len edges)]
+        (if (or (< rec 0) (!= (cells-at outlines rec) face) (!= (cells-at outlines (+ rec 1)) size)
+                (!= (cells-at outlines (+ rec 2)) gid))
+          (do (sr-glyph-edges (blobs-at faces face) gid size 16 0 0 one)
+              (set rec (cells-len outlines))
+              (if (<= (cells-len one) (- 262140 rec))
+                (do (cells-set slots slot (+ rec 1))
+                    (cells-push outlines face) (cells-push outlines size)
+                    (cells-push outlines gid) (cells-push outlines (cells-len one))
+                    (cells-append outlines one 0 (cells-len one)))
+                (set rec -1))))
+        (if (< rec 0)
+          (cells-append edges one 0 (cells-len one))
+          (cells-append edges outlines (+ rec 4) (cells-at outlines (+ rec 3))))
+        (let [^I32 end (cells-len edges)]
+          (while (< e end)
+            (let [^I32 x (+ ox (cells-at edges e)) ^I32 y (+ oy (cells-at edges (+ e 1)))]
+              (cells-set edges e (fr-device-point matrix x y 0 64 0 1))
+              (cells-set edges (+ e 1) (fr-device-point matrix x y 0 64 1 1))
+              (set e (+ e 2)))))
+        (set g (+ g 1)))))
+  (return 0))
+
 (defn ^I32 rdl-vector [^Cells tape ^I32 at ^I32 next ^I32 op ^Blobs faces ^Cells matrix
                        ^I32 blend ^I32 alpha ^:mut ^Cells clips ^:mut ^Cells crows ^I32 clip ^I32 store
-                       ^:mut ^Cells pixels ^:mut ^Cells dirty]
-  (let [^Cells edges (new-cells) ^Cells transform (new-cells) ^:mut ^I64 determinant 0
+                       ^:mut ^Cells pixels ^:mut ^Cells dirty ^:mut ^Cells slots ^:mut ^Cells outlines
+                       ^:mut ^Cells edges ^:mut ^Cells sweep ^:mut ^Cells hits]
+  (cells-drop edges 0)
+  (cells-drop sweep 0)
+  (let [^Cells transform (new-cells) ^:mut ^I64 determinant 0
         ^:mut ^I32 rule 0 ^:mut ^I32 word 0 ^:mut ^I32 gradient -1]
     (if (== op 17)
       (let [^I32 from (+ at 4) ^I32 end (+ from (dl-arg tape at 1)) ^Cells local (new-cells)
@@ -484,11 +546,13 @@
                         (cells-set edges (+ e 1) (fr-device-point matrix ex ey 0 64 1 1))
                         (set e (+ e 2)))))
                   (set rule (dl-arg tape at 0)) (set word (dl-arg tape at 1)))
-              (set rule (fr-device-edges tape at faces matrix 0 0 64 1 edges)))
+              (if (or (== op 2) (== op 29))
+                (rdl-text tape at faces matrix slots outlines edges)
+                (set rule (fr-device-edges tape at faces matrix 0 0 64 1 edges))))
             (if (< rule 0) (return -1))
             (if (or (== op 1) (== op 10)) (set word (dl-fill-colour tape at)))
             (if (or (== op 2) (== op 29)) (set word (dl-glyph-colour tape at))))))
-    (return (rdl-shape edges rule word blend alpha tape gradient transform determinant clips crows clip store pixels dirty))))
+    (return (rdl-shape edges rule word blend alpha tape gradient transform determinant clips crows clip store pixels dirty sweep hits))))
 
 (defn ^I32 rdl-tile-position [^I32 x ^I32 origin ^I32 step]
   (if (<= step 0) (return (- x origin)))
@@ -693,7 +757,7 @@
                       (set i (+ i 1))))
                 (set j (+ j 1)))))
           (cells-push paint 14) (cells-push paint 0)
-          (rdl-shape edges fill-rule 0 0 255 tape -1 matrix (i64 0) clips crows clip store pixels dirty)
+          (rdl-shape edges fill-rule 0 0 255 tape -1 matrix (i64 0) clips crows clip store pixels dirty (new-cells) (new-cells))
           (if (< (rdl-walk paint 0 (cells-len paint) faces data rows bgbase matrix w h (+ depth 1) group gdirty budget) 0)
             (do (rdl-clip-pop clips crows store budget (* w h)) (return -1)))
           (rdl-join pixels group gdirty clips crows store alpha blend dirty)
@@ -786,7 +850,7 @@
         (return -1)))
     (let [^I32 mask-at (cells-len clips) ^I32 next (dl-next tape common)
           ^I32 op (dl-op tape common)]
-      (if (< (rdl-vector tape common next op faces matrix 0 255 clips crows clip mask-at pixels dirty) 0)
+      (if (< (rdl-vector tape common next op faces matrix 0 255 clips crows clip mask-at pixels dirty (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)) 0)
         (return -1))
       (if (== (cells-len clips) mask-at) (rdl-clip-none clips crows clip))
       (rdl-join pixels child cdirty clips crows mask-at alpha blend dirty)
@@ -800,7 +864,9 @@
   (rdl-surface pixels w h budget dirty)
   (comment "D1713: this frame's group and mask surfaces, made on first use and")
   (comment "then reused op after op with only their dirty boxes cleared.")
-  (let [^Cells clips (new-cells) ^Cells crows (new-cells) ^Cells matrices (new-cells) ^Cells blends (new-cells)
+  (let [^Cells slots (new-cells) ^Cells outlines (new-cells) ^Cells vector-edges (new-cells)
+        ^Cells vector-sweep (new-cells) ^Cells vector-hits (new-cells)
+        ^Cells clips (new-cells) ^Cells crows (new-cells) ^Cells matrices (new-cells) ^Cells blends (new-cells)
         ^Cells alphas (new-cells) ^Cells text-modes (new-cells) ^Cells samplings (new-cells)
         ^Cells child (new-cells) ^Cells cdirty (new-cells) ^Cells image (new-cells) ^Cells idirty (new-cells)
         ^Cells mask (new-cells) ^Cells mdirty (new-cells)
@@ -854,7 +920,7 @@
         (if (or (== op 4) (== op 12))
           (let [^I32 store (cells-len clips)]
             (if (>= levels 16) (return -1))
-            (if (< (rdl-vector tape at next op faces matrix 0 255 clips crows clip store pixels dirty) 0) (return -1))
+            (if (< (rdl-vector tape at next op faces matrix 0 255 clips crows clip store pixels dirty slots outlines vector-edges vector-sweep vector-hits) 0) (return -1))
             (if (== (cells-len clips) store) (rdl-clip-none clips crows clip))
             (set top store) (set levels (+ levels 1))))
         (if (== op 5)
@@ -863,7 +929,7 @@
               (rdl-clip-pop clips crows clip budget (* w h))))
         (if (or (== op 1) (== op 10) (== op 11) (== op 17) (== op 64)
                 (and (!= text-mode 3) (or (== op 2) (== op 29))))
-          (if (< (rdl-vector tape at next op faces matrix blend alpha clips crows clip -1 pixels dirty) 0) (return -1)))
+          (if (< (rdl-vector tape at next op faces matrix blend alpha clips crows clip -1 pixels dirty slots outlines vector-edges vector-sweep vector-hits) 0) (return -1)))
         (if (or (== op 3) (== op 6) (== op 32))
           (let [^:mut ^I32 id (dl-arg tape at 0)]
             (if (!= op 3) (set id (+ id bgbase)))

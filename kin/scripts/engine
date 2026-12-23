@@ -43,7 +43,7 @@ mkdir -p "$work/fuzzharness"
 cp test/fuzz/shared/fuzzlib.go "$work/fuzzharness/"
 cp kin/scripts/engine.go "$work/main.go"
 cd "$work"
-if [ "${1:-}" != "D1780" ] && [ "${1:-}" != "D1795" ]; then
+if [ "${1:-}" != "D1780" ] && [ "${1:-}" != "D1795" ] && [ "${1:-}" != "D1822" ]; then
   "$nome_cap" 3600 go run . "$repo/test/engine" "$1" "$2"
 fi
 case "D1780 footnote-area work D1795" in
@@ -51,5 +51,16 @@ case "D1780 footnote-area work D1795" in
     python3 "$repo/kin/scripts/footnote-work-count.py" "$work"
     cp "$repo/kin/scripts/footnote-work.go" "$work/main.go"
     "$nome_cap" 3600 go run . "${1:-}"
+    ;;
+esac
+
+# D1822. Count conversions only in this serial probe, after other engine jobs.
+case "D1822 glyph outline conversions" in
+  *"${1:-}"*)
+    awk '{print} /^func GyTruetype\(/ {print "Conversions++"} END {print "var Conversions int"}' \
+      glyphpath/glyphpath.go > counted.go
+    mv counted.go glyphpath/glyphpath.go
+    cp "$repo/kin/scripts/raster-work.go" "$work/main.go"
+    "$nome_cap" 3600 go run .
     ;;
 esac

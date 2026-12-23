@@ -507,7 +507,7 @@ internal static class Rasterdl {
         }
         return (whole * ((long) 2097152)) + ((n * ((long) 2097152)) / d);
     }
-    internal static int RdlShape(Port.Cells edges, int rule, int word, int blend, int alpha, Port.Cells tape, int gradient, Port.Cells matrix, long determinant, Port.Cells clips, Port.Cells crows, int prior, int store, Port.Cells pixels, Port.Cells dirty) {
+    internal static int RdlShape(Port.Cells edges, int rule, int word, int blend, int alpha, Port.Cells tape, int gradient, Port.Cells matrix, long determinant, Port.Cells clips, Port.Cells crows, int prior, int store, Port.Cells pixels, Port.Cells dirty, Port.Cells sweep, Port.Cells hits) {
         // Draws the path, or with `store` >= 0 (the arena's end) pushes it as
         // a clip record inside `prior`. Only the path's box cut to the clip's
         // is visited; outside it the clip is 0 and nothing was ever drawn.
@@ -517,8 +517,6 @@ internal static class Rasterdl {
         Port.Cells window = Port.NewCells();
         Port.Cells rect = Port.NewCells();
         Port.Cells coverage = Port.NewCells();
-        Port.Cells hits = Port.NewCells();
-        Port.Cells sweep = Port.NewCells();
         Port.Cells crow = Port.NewCells();
         RdlBounds(edges, w, h, bounds);
         RdlCut(bounds, clips, prior, window);
@@ -556,6 +554,34 @@ internal static class Rasterdl {
                 y += 1;
             }
             return 0;
+        }
+        // The covered interior of an opaque normal rectangle replaces
+        // the backdrop. Keep the exact product for its partial border.
+        if ((isrect == 1) && (prior < 0) && (gradient < 0) && (blend == 0) && (alpha == 255) && (Shadowvalue.SvAlpha(word) == 255)) {
+            int red = Filtermath.FmComponent(word, 0);
+            int green = Filtermath.FmComponent(word, 1);
+            int blue = Filtermath.FmComponent(word, 2);
+            int ax = (Port.CellsAt(rect, 0) + 255) / 256;
+            int bx = Port.CellsAt(rect, 2) / 256;
+            int ay = (Port.CellsAt(rect, 1) + 255) / 256;
+            int by = Port.CellsAt(rect, 3) / 256;
+            while (y < y1) {
+                int col = x0;
+                int dst = Surface.SuHead() + (4 * ((w * y) + x0));
+                while (col < x1) {
+                    if ((col >= ax) && (col < bx) && (y >= ay) && (y < by)) {
+                        Port.CellsSet(pixels, dst, red);
+                        Port.CellsSet(pixels, dst + 1, green);
+                        Port.CellsSet(pixels, dst + 2, blue);
+                        Port.CellsSet(pixels, dst + 3, 255);
+                    } else {
+                        RdlPut(pixels, col, y, word, RdlRectCover(rect, 0, col, y), blend, alpha);
+                    }
+                    dst += 4;
+                    col += 1;
+                }
+                y += 1;
+            }
         }
         while (y < y1) {
             if (isrect == 0) {
@@ -595,8 +621,59 @@ internal static class Rasterdl {
         }
         return 0;
     }
-    internal static int RdlVector(Port.Cells tape, int at, int next, int op, byte[][] faces, Port.Cells matrix, int blend, int alpha, Port.Cells clips, Port.Cells crows, int clip, int store, Port.Cells pixels, Port.Cells dirty) {
-        Port.Cells edges = Port.NewCells();
+    internal static int RdlText(Port.Cells tape, int at, byte[][] faces, Port.Cells matrix, Port.Cells slots, Port.Cells outlines, Port.Cells edges) {
+        int face = Displaylist.DlGlyphFont(tape, at);
+        int size = Displaylist.DlGlyphSize(tape, at);
+        int n = Displaylist.DlGlyphCount(tape, at);
+        Port.Cells one = Port.NewCells();
+        int g = 0;
+        if ((face < 0) || (face >= (faces).Length)) {
+            return 0;
+        }
+        if (Port.CellsLen(slots) == 0) {
+            Port.CellsFill(slots, 1024, 0);
+        }
+        while (g < n) {
+            int gid = Displaylist.DlGlyphId(tape, at, g);
+            int slot = ((gid & 1023) + (31 * (face & 1023)) + (73 * (size & 1023))) & 1023;
+            int rec = Port.CellsAt(slots, slot) - 1;
+            int ox = Displaylist.DlGlyphX(tape, at, g) * 16;
+            int oy = Displaylist.DlGlyphY(tape, at, g) * 16;
+            int e = Port.CellsLen(edges);
+            if ((rec < 0) || (Port.CellsAt(outlines, rec) != face) || (Port.CellsAt(outlines, rec + 1) != size) || (Port.CellsAt(outlines, rec + 2) != gid)) {
+                Shadowraster.SrGlyphEdges((faces)[face], gid, size, 16, 0, 0, one);
+                rec = Port.CellsLen(outlines);
+                if (Port.CellsLen(one) <= (262140 - rec)) {
+                    Port.CellsSet(slots, slot, rec + 1);
+                    Port.CellsPush(outlines, face);
+                    Port.CellsPush(outlines, size);
+                    Port.CellsPush(outlines, gid);
+                    Port.CellsPush(outlines, Port.CellsLen(one));
+                    Port.CellsAppend(outlines, one, 0, Port.CellsLen(one));
+                } else {
+                    rec = -1;
+                }
+            }
+            if (rec < 0) {
+                Port.CellsAppend(edges, one, 0, Port.CellsLen(one));
+            } else {
+                Port.CellsAppend(edges, outlines, rec + 4, Port.CellsAt(outlines, rec + 3));
+            }
+            int end = Port.CellsLen(edges);
+            while (e < end) {
+                int x = ox + Port.CellsAt(edges, e);
+                int y = oy + Port.CellsAt(edges, e + 1);
+                Port.CellsSet(edges, e, Filterraster.FrDevicePoint(matrix, x, y, 0, 64, 0, 1));
+                Port.CellsSet(edges, e + 1, Filterraster.FrDevicePoint(matrix, x, y, 0, 64, 1, 1));
+                e += 2;
+            }
+            g += 1;
+        }
+        return 0;
+    }
+    internal static int RdlVector(Port.Cells tape, int at, int next, int op, byte[][] faces, Port.Cells matrix, int blend, int alpha, Port.Cells clips, Port.Cells crows, int clip, int store, Port.Cells pixels, Port.Cells dirty, Port.Cells slots, Port.Cells outlines, Port.Cells edges, Port.Cells sweep, Port.Cells hits) {
+        Port.CellsDrop(edges, 0);
+        Port.CellsDrop(sweep, 0);
         Port.Cells transform = Port.NewCells();
         long determinant = 0;
         int rule = 0;
@@ -654,6 +731,8 @@ internal static class Rasterdl {
                 }
                 rule = Displaylist.DlArg(tape, at, 0);
                 word = Displaylist.DlArg(tape, at, 1);
+            } else if ((op == 2) || (op == 29)) {
+                RdlText(tape, at, faces, matrix, slots, outlines, edges);
             } else {
                 rule = Filterraster.FrDeviceEdges(tape, at, faces, matrix, 0, 0, 64, 1, edges);
             }
@@ -667,7 +746,7 @@ internal static class Rasterdl {
                 word = Displaylist.DlGlyphColour(tape, at);
             }
         }
-        return RdlShape(edges, rule, word, blend, alpha, tape, gradient, transform, determinant, clips, crows, clip, store, pixels, dirty);
+        return RdlShape(edges, rule, word, blend, alpha, tape, gradient, transform, determinant, clips, crows, clip, store, pixels, dirty, sweep, hits);
     }
     internal static int RdlTilePosition(int x, int origin, int step) {
         if (step <= 0) {
@@ -1015,7 +1094,7 @@ internal static class Rasterdl {
         }
         Port.CellsPush(paint, 14);
         Port.CellsPush(paint, 0);
-        RdlShape(edges, fillRule, 0, 0, 255, tape, -1, matrix, (long) 0, clips, crows, clip, store, pixels, dirty);
+        RdlShape(edges, fillRule, 0, 0, 255, tape, -1, matrix, (long) 0, clips, crows, clip, store, pixels, dirty, Port.NewCells(), Port.NewCells());
         if (RdlWalk(paint, 0, Port.CellsLen(paint), faces, data, rows, bgbase, matrix, w, h, depth + 1, group, gdirty, budget) < 0) {
             RdlClipPop(clips, crows, store, budget, w * h);
             return -1;
@@ -1139,7 +1218,7 @@ internal static class Rasterdl {
         int maskAt = Port.CellsLen(clips);
         int next = Displaylist.DlNext(tape, common);
         int op = Displaylist.DlOp(tape, common);
-        if (RdlVector(tape, common, next, op, faces, matrix, 0, 255, clips, crows, clip, maskAt, pixels, dirty) < 0) {
+        if (RdlVector(tape, common, next, op, faces, matrix, 0, 255, clips, crows, clip, maskAt, pixels, dirty, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells()) < 0) {
             return -1;
         }
         if (Port.CellsLen(clips) == maskAt) {
@@ -1156,6 +1235,11 @@ internal static class Rasterdl {
         RdlSurface(pixels, w, h, budget, dirty);
         // D1713: this frame's group and mask surfaces, made on first use and
         // then reused op after op with only their dirty boxes cleared.
+        Port.Cells slots = Port.NewCells();
+        Port.Cells outlines = Port.NewCells();
+        Port.Cells vectorEdges = Port.NewCells();
+        Port.Cells vectorSweep = Port.NewCells();
+        Port.Cells vectorHits = Port.NewCells();
         Port.Cells clips = Port.NewCells();
         Port.Cells crows = Port.NewCells();
         Port.Cells matrices = Port.NewCells();
@@ -1263,7 +1347,7 @@ internal static class Rasterdl {
                 if (levels >= 16) {
                     return -1;
                 }
-                if (RdlVector(tape, at, next, op, faces, matrix, 0, 255, clips, crows, clip, store, pixels, dirty) < 0) {
+                if (RdlVector(tape, at, next, op, faces, matrix, 0, 255, clips, crows, clip, store, pixels, dirty, slots, outlines, vectorEdges, vectorSweep, vectorHits) < 0) {
                     return -1;
                 }
                 if (Port.CellsLen(clips) == store) {
@@ -1281,7 +1365,7 @@ internal static class Rasterdl {
                 RdlClipPop(clips, crows, clip, budget, w * h);
             }
             if ((op == 1) || (op == 10) || (op == 11) || (op == 17) || (op == 64) || ((textMode != 3) && ((op == 2) || (op == 29)))) {
-                if (RdlVector(tape, at, next, op, faces, matrix, blend, alpha, clips, crows, clip, -1, pixels, dirty) < 0) {
+                if (RdlVector(tape, at, next, op, faces, matrix, blend, alpha, clips, crows, clip, -1, pixels, dirty, slots, outlines, vectorEdges, vectorSweep, vectorHits) < 0) {
                     return -1;
                 }
             }

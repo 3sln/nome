@@ -507,7 +507,7 @@ final class Rasterdl {
         }
         return (whole * ((long) 2097152)) + ((n * ((long) 2097152)) / d);
     }
-    public static int rdlShape(Port.Cells edges, int rule, int word, int blend, int alpha, Port.Cells tape, int gradient, Port.Cells matrix, long determinant, Port.Cells clips, Port.Cells crows, int prior, int store, Port.Cells pixels, Port.Cells dirty) {
+    public static int rdlShape(Port.Cells edges, int rule, int word, int blend, int alpha, Port.Cells tape, int gradient, Port.Cells matrix, long determinant, Port.Cells clips, Port.Cells crows, int prior, int store, Port.Cells pixels, Port.Cells dirty, Port.Cells sweep, Port.Cells hits) {
         // Draws the path, or with `store` >= 0 (the arena's end) pushes it as
         // a clip record inside `prior`. Only the path's box cut to the clip's
         // is visited; outside it the clip is 0 and nothing was ever drawn.
@@ -517,8 +517,6 @@ final class Rasterdl {
         Port.Cells window = Port.newCells();
         Port.Cells rect = Port.newCells();
         Port.Cells coverage = Port.newCells();
-        Port.Cells hits = Port.newCells();
-        Port.Cells sweep = Port.newCells();
         Port.Cells crow = Port.newCells();
         rdlBounds(edges, w, h, bounds);
         rdlCut(bounds, clips, prior, window);
@@ -556,6 +554,34 @@ final class Rasterdl {
                 y += 1;
             }
             return 0;
+        }
+        // The covered interior of an opaque normal rectangle replaces
+        // the backdrop. Keep the exact product for its partial border.
+        if ((isrect == 1) && (prior < 0) && (gradient < 0) && (blend == 0) && (alpha == 255) && (Shadowvalue.svAlpha(word) == 255)) {
+            int red = Filtermath.fmComponent(word, 0);
+            int green = Filtermath.fmComponent(word, 1);
+            int blue = Filtermath.fmComponent(word, 2);
+            int ax = (Port.cellsAt(rect, 0) + 255) / 256;
+            int bx = Port.cellsAt(rect, 2) / 256;
+            int ay = (Port.cellsAt(rect, 1) + 255) / 256;
+            int by = Port.cellsAt(rect, 3) / 256;
+            while (y < y1) {
+                int col = x0;
+                int dst = Surface.suHead() + (4 * ((w * y) + x0));
+                while (col < x1) {
+                    if ((col >= ax) && (col < bx) && (y >= ay) && (y < by)) {
+                        Port.cellsSet(pixels, dst, red);
+                        Port.cellsSet(pixels, dst + 1, green);
+                        Port.cellsSet(pixels, dst + 2, blue);
+                        Port.cellsSet(pixels, dst + 3, 255);
+                    } else {
+                        rdlPut(pixels, col, y, word, rdlRectCover(rect, 0, col, y), blend, alpha);
+                    }
+                    dst += 4;
+                    col += 1;
+                }
+                y += 1;
+            }
         }
         while (y < y1) {
             if (isrect == 0) {
@@ -595,8 +621,59 @@ final class Rasterdl {
         }
         return 0;
     }
-    public static int rdlVector(Port.Cells tape, int at, int next, int op, byte[][] faces, Port.Cells matrix, int blend, int alpha, Port.Cells clips, Port.Cells crows, int clip, int store, Port.Cells pixels, Port.Cells dirty) {
-        Port.Cells edges = Port.newCells();
+    public static int rdlText(Port.Cells tape, int at, byte[][] faces, Port.Cells matrix, Port.Cells slots, Port.Cells outlines, Port.Cells edges) {
+        int face = Displaylist.dlGlyphFont(tape, at);
+        int size = Displaylist.dlGlyphSize(tape, at);
+        int n = Displaylist.dlGlyphCount(tape, at);
+        Port.Cells one = Port.newCells();
+        int g = 0;
+        if ((face < 0) || (face >= (faces).length)) {
+            return 0;
+        }
+        if (Port.cellsLen(slots) == 0) {
+            Port.cellsFill(slots, 1024, 0);
+        }
+        while (g < n) {
+            int gid = Displaylist.dlGlyphId(tape, at, g);
+            int slot = ((gid & 1023) + (31 * (face & 1023)) + (73 * (size & 1023))) & 1023;
+            int rec = Port.cellsAt(slots, slot) - 1;
+            int ox = Displaylist.dlGlyphX(tape, at, g) * 16;
+            int oy = Displaylist.dlGlyphY(tape, at, g) * 16;
+            int e = Port.cellsLen(edges);
+            if ((rec < 0) || (Port.cellsAt(outlines, rec) != face) || (Port.cellsAt(outlines, rec + 1) != size) || (Port.cellsAt(outlines, rec + 2) != gid)) {
+                Shadowraster.srGlyphEdges((faces)[face], gid, size, 16, 0, 0, one);
+                rec = Port.cellsLen(outlines);
+                if (Port.cellsLen(one) <= (262140 - rec)) {
+                    Port.cellsSet(slots, slot, rec + 1);
+                    Port.cellsPush(outlines, face);
+                    Port.cellsPush(outlines, size);
+                    Port.cellsPush(outlines, gid);
+                    Port.cellsPush(outlines, Port.cellsLen(one));
+                    Port.cellsAppend(outlines, one, 0, Port.cellsLen(one));
+                } else {
+                    rec = -1;
+                }
+            }
+            if (rec < 0) {
+                Port.cellsAppend(edges, one, 0, Port.cellsLen(one));
+            } else {
+                Port.cellsAppend(edges, outlines, rec + 4, Port.cellsAt(outlines, rec + 3));
+            }
+            int end = Port.cellsLen(edges);
+            while (e < end) {
+                int x = ox + Port.cellsAt(edges, e);
+                int y = oy + Port.cellsAt(edges, e + 1);
+                Port.cellsSet(edges, e, Filterraster.frDevicePoint(matrix, x, y, 0, 64, 0, 1));
+                Port.cellsSet(edges, e + 1, Filterraster.frDevicePoint(matrix, x, y, 0, 64, 1, 1));
+                e += 2;
+            }
+            g += 1;
+        }
+        return 0;
+    }
+    public static int rdlVector(Port.Cells tape, int at, int next, int op, byte[][] faces, Port.Cells matrix, int blend, int alpha, Port.Cells clips, Port.Cells crows, int clip, int store, Port.Cells pixels, Port.Cells dirty, Port.Cells slots, Port.Cells outlines, Port.Cells edges, Port.Cells sweep, Port.Cells hits) {
+        Port.cellsDrop(edges, 0);
+        Port.cellsDrop(sweep, 0);
         Port.Cells transform = Port.newCells();
         long determinant = 0;
         int rule = 0;
@@ -654,6 +731,8 @@ final class Rasterdl {
                 }
                 rule = Displaylist.dlArg(tape, at, 0);
                 word = Displaylist.dlArg(tape, at, 1);
+            } else if ((op == 2) || (op == 29)) {
+                rdlText(tape, at, faces, matrix, slots, outlines, edges);
             } else {
                 rule = Filterraster.frDeviceEdges(tape, at, faces, matrix, 0, 0, 64, 1, edges);
             }
@@ -667,7 +746,7 @@ final class Rasterdl {
                 word = Displaylist.dlGlyphColour(tape, at);
             }
         }
-        return rdlShape(edges, rule, word, blend, alpha, tape, gradient, transform, determinant, clips, crows, clip, store, pixels, dirty);
+        return rdlShape(edges, rule, word, blend, alpha, tape, gradient, transform, determinant, clips, crows, clip, store, pixels, dirty, sweep, hits);
     }
     public static int rdlTilePosition(int x, int origin, int step) {
         if (step <= 0) {
@@ -1015,7 +1094,7 @@ final class Rasterdl {
         }
         Port.cellsPush(paint, 14);
         Port.cellsPush(paint, 0);
-        rdlShape(edges, fillRule, 0, 0, 255, tape, -1, matrix, (long) 0, clips, crows, clip, store, pixels, dirty);
+        rdlShape(edges, fillRule, 0, 0, 255, tape, -1, matrix, (long) 0, clips, crows, clip, store, pixels, dirty, Port.newCells(), Port.newCells());
         if (rdlWalk(paint, 0, Port.cellsLen(paint), faces, data, rows, bgbase, matrix, w, h, depth + 1, group, gdirty, budget) < 0) {
             rdlClipPop(clips, crows, store, budget, w * h);
             return -1;
@@ -1139,7 +1218,7 @@ final class Rasterdl {
         int maskAt = Port.cellsLen(clips);
         int next = Displaylist.dlNext(tape, common);
         int op = Displaylist.dlOp(tape, common);
-        if (rdlVector(tape, common, next, op, faces, matrix, 0, 255, clips, crows, clip, maskAt, pixels, dirty) < 0) {
+        if (rdlVector(tape, common, next, op, faces, matrix, 0, 255, clips, crows, clip, maskAt, pixels, dirty, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells()) < 0) {
             return -1;
         }
         if (Port.cellsLen(clips) == maskAt) {
@@ -1156,6 +1235,11 @@ final class Rasterdl {
         rdlSurface(pixels, w, h, budget, dirty);
         // D1713: this frame's group and mask surfaces, made on first use and
         // then reused op after op with only their dirty boxes cleared.
+        Port.Cells slots = Port.newCells();
+        Port.Cells outlines = Port.newCells();
+        Port.Cells vectorEdges = Port.newCells();
+        Port.Cells vectorSweep = Port.newCells();
+        Port.Cells vectorHits = Port.newCells();
         Port.Cells clips = Port.newCells();
         Port.Cells crows = Port.newCells();
         Port.Cells matrices = Port.newCells();
@@ -1263,7 +1347,7 @@ final class Rasterdl {
                 if (levels >= 16) {
                     return -1;
                 }
-                if (rdlVector(tape, at, next, op, faces, matrix, 0, 255, clips, crows, clip, store, pixels, dirty) < 0) {
+                if (rdlVector(tape, at, next, op, faces, matrix, 0, 255, clips, crows, clip, store, pixels, dirty, slots, outlines, vectorEdges, vectorSweep, vectorHits) < 0) {
                     return -1;
                 }
                 if (Port.cellsLen(clips) == store) {
@@ -1281,7 +1365,7 @@ final class Rasterdl {
                 rdlClipPop(clips, crows, clip, budget, w * h);
             }
             if ((op == 1) || (op == 10) || (op == 11) || (op == 17) || (op == 64) || ((textMode != 3) && ((op == 2) || (op == 29)))) {
-                if (rdlVector(tape, at, next, op, faces, matrix, blend, alpha, clips, crows, clip, -1, pixels, dirty) < 0) {
+                if (rdlVector(tape, at, next, op, faces, matrix, blend, alpha, clips, crows, clip, -1, pixels, dirty, slots, outlines, vectorEdges, vectorSweep, vectorHits) < 0) {
                     return -1;
                 }
             }

@@ -186,16 +186,44 @@ final class Png {
         // lower-numbered type. The comparison below is `<` and not `<=`
         // for exactly that reason: the first type to reach the smallest
         // sum keeps it.
+        // D1821: read a neighbourhood once for all five scores. When all
+        // four samples agree only None can have a nonzero residual.
+        int n = Port.cellsLen(cur);
+        int i = 0;
+        int low = 0;
+        int sub = 0;
+        int up = 0;
+        int avg = 0;
+        int paeth = 0;
         int best = 0;
-        int low = pnCost(cur, prev, 0);
-        int t = 1;
-        while (t <= 4) {
-            int c = pnCost(cur, prev, t);
-            if (c < low) {
-                low = c;
-                best = t;
+        while (i < n) {
+            int x = Port.cellsAt(cur, i);
+            int a = pnAt(cur, i - 4);
+            int b = pnAt(prev, i);
+            int c = pnAt(prev, i - 4);
+            low += pnSigned(x);
+            if ((x != a) || (x != b) || (x != c)) {
+                sub += pnSigned((x - a) & 255);
+                up += pnSigned((x - b) & 255);
+                avg += pnSigned((x - ((a + b) / 2)) & 255);
+                paeth += pnSigned((x - pnPaeth(a, b, c)) & 255);
             }
-            t += 1;
+            i += 1;
+        }
+        if (sub < low) {
+            best = 1;
+            low = sub;
+        }
+        if (up < low) {
+            best = 2;
+            low = up;
+        }
+        if (avg < low) {
+            best = 3;
+            low = avg;
+        }
+        if (paeth < low) {
+            best = 4;
         }
         return best;
     }
@@ -206,18 +234,28 @@ final class Png {
         // the alpha value assigned to the pixel`.
         Port.cellsDrop(cur, 0);
         int w = Surface.suWidth(buf);
-        int x = 0;
-        while (x < w) {
-            int a = Surface.suGet(buf, x, y, 3);
-            int r = Surface.suUnpremul(Surface.suGet(buf, x, y, 0), a);
-            int g = Surface.suUnpremul(Surface.suGet(buf, x, y, 1), a);
-            int b = Surface.suUnpremul(Surface.suGet(buf, x, y, 2), a);
-            Port.cellsPush(cur, r);
-            Port.cellsPush(cur, g);
-            Port.cellsPush(cur, b);
-            Port.cellsPush(cur, a);
-            x += 1;
+        int start = Surface.suHead() + (y * w * 4);
+        int end = start + (w * 4);
+        int i = start;
+        int run = start;
+        if ((y < 0) || (y >= Surface.suHeight(buf))) {
+            Port.cellsFill(cur, w * 4, 0);
+            return 0;
         }
+        while (i < end) {
+            int a = Port.cellsAt(buf, i + 3);
+            // Transparent black and opaque pixels are already straight.
+            if ((a > 0) && (a < 255)) {
+                Port.cellsAppend(cur, buf, run, i - run);
+                Port.cellsPush(cur, Surface.suUnpremul(Port.cellsAt(buf, i), a));
+                Port.cellsPush(cur, Surface.suUnpremul(Port.cellsAt(buf, i + 1), a));
+                Port.cellsPush(cur, Surface.suUnpremul(Port.cellsAt(buf, i + 2), a));
+                Port.cellsPush(cur, a);
+                run = i + 4;
+            }
+            i += 4;
+        }
+        Port.cellsAppend(cur, buf, run, end - run);
         return 0;
     }
     public static int pnRow(Port.Cells cur, Port.Cells prev, Port.Cells raw) {
@@ -227,20 +265,20 @@ final class Png {
         int n = Port.cellsLen(cur);
         int i = 0;
         Port.cellsPush(raw, t);
+        if (t == 0) {
+            Port.cellsAppend(raw, cur, 0, n);
+            return 0;
+        }
+        if (t == 2) {
+            while (i < n) {
+                Port.cellsPush(raw, (Port.cellsAt(cur, i) - pnAt(prev, i)) & 255);
+                i += 1;
+            }
+            return 0;
+        }
         while (i < n) {
             int v = pnFilt(t, pnAt(cur, i), pnAt(cur, i - pnBpp()), pnAt(prev, i), pnAt(prev, i - pnBpp()));
             Port.cellsPush(raw, v);
-            i += 1;
-        }
-        return 0;
-    }
-    public static int pnCopy(Port.Cells src, Port.Cells dst) {
-        Port.cellsDrop(dst, 0);
-        int n = Port.cellsLen(src);
-        int i = 0;
-        while (i < n) {
-            int v = Port.cellsAt(src, i);
-            Port.cellsPush(dst, v);
             i += 1;
         }
         return 0;
@@ -256,13 +294,14 @@ final class Png {
         // previous scanline` -- the ORIGINAL byte, which the decoder gets
         // back by reconstructing that row first.
         Port.cellsDrop(raw, 0);
+        Port.cellsReserveTo(raw, Surface.suHeight(buf) * (1 + (4 * Surface.suWidth(buf))));
         Port.cellsDrop(prev, 0);
         int h = Surface.suHeight(buf);
         int y = 0;
         while (y < h) {
             pnScanline(buf, y, cur);
             pnRow(cur, prev, raw);
-            pnCopy(cur, prev);
+            Port.cellsSwap(cur, prev);
             y += 1;
         }
         return 0;
@@ -437,7 +476,7 @@ final class Png {
             Port.cellsDrop(cur, 0);
             Port.cellsAppend(cur, rgba, (y * w) * 4, w * 4);
             pnRow(cur, prev, raw);
-            pnCopy(cur, prev);
+            Port.cellsSwap(cur, prev);
             y += 1;
         }
         Deflate.dzZlib(raw, zout, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells());

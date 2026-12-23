@@ -81,7 +81,7 @@ internal static class Shadowraster {
         }
         return (int) value;
     }
-    internal static int SrGlyphEdges(byte[] font, int gid, int size, int pitch, int ox, int oy, Port.Cells edges) {
+    public static int SrGlyphEdges(byte[] font, int gid, int size, int pitch, int ox, int oy, Port.Cells edges) {
         Port.CellsDrop(edges, 0);
         int upem = Metrics.UnitsPerEm(font);
         Port.Cells pts = Port.NewCells();

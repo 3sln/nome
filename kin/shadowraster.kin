@@ -59,7 +59,7 @@
  (if (< value (i64 -268435455)) (return -268435455)) (return (i32 value)))
 ;; Decode at font-unit scale, then use I64 for the single conversion into
 ;; raster subpixels. The real foreground continues to use native PDF glyphs.
-(defn ^I32 sr-glyph-edges [^Blob font ^I32 gid ^I32 size ^I32 pitch ^I32 ox ^I32 oy ^:mut ^Cells edges]
+(defn ^:pub ^I32 sr-glyph-edges [^Blob font ^I32 gid ^I32 size ^I32 pitch ^I32 ox ^I32 oy ^:mut ^Cells edges]
  (cells-drop edges 0)
  (let [^I32 upem (units-per-em font) ^Cells pts (new-cells) ^Cells ends (new-cells) ^Cells segs (new-cells) ^Cells state (new-cells)]
   (if (<= upem 0) (return 0))

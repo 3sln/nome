@@ -12,6 +12,7 @@ import (
 	"nome/raster"
 	"nome/rastergradient"
 	"nome/rasterstroke"
+	"nome/shadowraster"
 	"nome/shadowvalue"
 	"nome/surface"
 	"nome/vectorpath"
@@ -557,7 +558,8 @@ func rdlGradientPoint(matrix *port.Cells, determinant int64, x int32, y int32, a
 	return (whole * int64(2097152)) + ((n * int64(2097152)) / d)
 }
 
-func rdlShape(edges *port.Cells, rule int32, word int32, blend int32, alpha int32, tape *port.Cells, gradient int32, matrix *port.Cells, determinant int64, clips *port.Cells, crows *port.Cells, prior int32, store int32, pixels *port.Cells, dirty *port.Cells) int32 {
+func rdlShape(edges *port.Cells, rule int32, word int32, blend int32, alpha int32, tape *port.Cells, gradient int32, matrix *port.Cells, determinant int64, clips *port.Cells, crows *port.Cells, prior int32, store int32, pixels *port.Cells, dirty *port.Cells, sweep *port.Cells, hits *port.Cells) int32 {
+	pixelsV := pixels.V
 	// Draws the path, or with `store` >= 0 (the arena's end) pushes it as
 	// a clip record inside `prior`. Only the path's box cut to the clip's
 	// is visited; outside it the clip is 0 and nothing was ever drawn.
@@ -567,8 +569,6 @@ func rdlShape(edges *port.Cells, rule int32, word int32, blend int32, alpha int3
 	var window *port.Cells = port.NewCells()
 	var rect *port.Cells = port.NewCells()
 	var coverage *port.Cells = port.NewCells()
-	var hits *port.Cells = port.NewCells()
-	var sweep *port.Cells = port.NewCells()
 	var crow *port.Cells = port.NewCells()
 	rdlBounds(edges, w, h, bounds)
 	rdlCut(bounds, clips, prior, window)
@@ -606,6 +606,34 @@ func rdlShape(edges *port.Cells, rule int32, word int32, blend int32, alpha int3
 			y += 1
 		}
 		return 0
+	}
+	// The covered interior of an opaque normal rectangle replaces
+	// the backdrop. Keep the exact product for its partial border.
+	if (isrect == 1) && (prior < 0) && (gradient < 0) && (blend == 0) && (alpha == 255) && (shadowvalue.SvAlpha(word) == 255) {
+		var red int32 = filtermath.FmComponent(word, 0)
+		var green int32 = filtermath.FmComponent(word, 1)
+		var blue int32 = filtermath.FmComponent(word, 2)
+		var ax int32 = (port.CellsAt(rect, 0) + 255) / 256
+		var bx int32 = port.CellsAt(rect, 2) / 256
+		var ay int32 = (port.CellsAt(rect, 1) + 255) / 256
+		var by int32 = port.CellsAt(rect, 3) / 256
+		for y < y1 {
+			var col int32 = x0
+			var dst int32 = surface.SuHead() + (4 * ((w * y) + x0))
+			for col < x1 {
+				if (col >= ax) && (col < bx) && (y >= ay) && (y < by) {
+					pixelsV[dst] = red
+					pixelsV[dst+1] = green
+					pixelsV[dst+2] = blue
+					pixelsV[dst+3] = 255
+				} else {
+					rdlPut(pixels, col, y, word, RdlRectCover(rect, 0, col, y), blend, alpha)
+				}
+				dst += 4
+				col += 1
+			}
+			y += 1
+		}
 	}
 	for y < y1 {
 		if isrect == 0 {
@@ -647,8 +675,60 @@ func rdlStroke(tape *port.Cells, from int32, end int32, style *port.Cells, matri
 	return 0
 }
 
-func rdlVector(tape *port.Cells, at int32, next int32, op int32, faces [][]byte, matrix *port.Cells, blend int32, alpha int32, clips *port.Cells, crows *port.Cells, clip int32, store int32, pixels *port.Cells, dirty *port.Cells) int32 {
-	var edges *port.Cells = port.NewCells()
+func rdlText(tape *port.Cells, at int32, faces [][]byte, matrix *port.Cells, slots *port.Cells, outlines *port.Cells, edges *port.Cells) int32 {
+	var face int32 = displaylist.DlGlyphFont(tape, at)
+	var size int32 = displaylist.DlGlyphSize(tape, at)
+	var n int32 = displaylist.DlGlyphCount(tape, at)
+	var one *port.Cells = port.NewCells()
+	var g int32 = 0
+	if (face < 0) || (face >= int32(len(faces))) {
+		return 0
+	}
+	if port.CellsLen(slots) == 0 {
+		port.CellsFill(slots, 1024, 0)
+	}
+	for g < n {
+		var gid int32 = displaylist.DlGlyphId(tape, at, g)
+		var slot int32 = ((gid & 1023) + (31 * (face & 1023)) + (73 * (size & 1023))) & 1023
+		var rec int32 = port.CellsAt(slots, slot) - 1
+		var ox int32 = displaylist.DlGlyphX(tape, at, g) * 16
+		var oy int32 = displaylist.DlGlyphY(tape, at, g) * 16
+		var e int32 = port.CellsLen(edges)
+		if (rec < 0) || (port.CellsAt(outlines, rec) != face) || (port.CellsAt(outlines, rec+1) != size) || (port.CellsAt(outlines, rec+2) != gid) {
+			shadowraster.SrGlyphEdges((faces)[face], gid, size, 16, 0, 0, one)
+			rec = port.CellsLen(outlines)
+			if port.CellsLen(one) <= (262140 - rec) {
+				port.CellsSet(slots, slot, rec+1)
+				port.CellsPush(outlines, face)
+				port.CellsPush(outlines, size)
+				port.CellsPush(outlines, gid)
+				port.CellsPush(outlines, port.CellsLen(one))
+				port.CellsAppend(outlines, one, 0, port.CellsLen(one))
+			} else {
+				rec = -1
+			}
+		}
+		if rec < 0 {
+			port.CellsAppend(edges, one, 0, port.CellsLen(one))
+		} else {
+			port.CellsAppend(edges, outlines, rec+4, port.CellsAt(outlines, rec+3))
+		}
+		var end int32 = port.CellsLen(edges)
+		for e < end {
+			var x int32 = ox + port.CellsAt(edges, e)
+			var y int32 = oy + port.CellsAt(edges, e+1)
+			port.CellsSet(edges, e, filterraster.FrDevicePoint(matrix, x, y, 0, 64, 0, 1))
+			port.CellsSet(edges, e+1, filterraster.FrDevicePoint(matrix, x, y, 0, 64, 1, 1))
+			e += 2
+		}
+		g += 1
+	}
+	return 0
+}
+
+func rdlVector(tape *port.Cells, at int32, next int32, op int32, faces [][]byte, matrix *port.Cells, blend int32, alpha int32, clips *port.Cells, crows *port.Cells, clip int32, store int32, pixels *port.Cells, dirty *port.Cells, slots *port.Cells, outlines *port.Cells, edges *port.Cells, sweep *port.Cells, hits *port.Cells) int32 {
+	port.CellsDrop(edges, 0)
+	port.CellsDrop(sweep, 0)
 	var transform *port.Cells = port.NewCells()
 	var determinant int64 = 0
 	var rule int32 = 0
@@ -706,6 +786,8 @@ func rdlVector(tape *port.Cells, at int32, next int32, op int32, faces [][]byte,
 			}
 			rule = displaylist.DlArg(tape, at, 0)
 			word = displaylist.DlArg(tape, at, 1)
+		} else if (op == 2) || (op == 29) {
+			rdlText(tape, at, faces, matrix, slots, outlines, edges)
 		} else {
 			rule = filterraster.FrDeviceEdges(tape, at, faces, matrix, 0, 0, 64, 1, edges)
 		}
@@ -719,7 +801,7 @@ func rdlVector(tape *port.Cells, at int32, next int32, op int32, faces [][]byte,
 			word = displaylist.DlGlyphColour(tape, at)
 		}
 	}
-	return rdlShape(edges, rule, word, blend, alpha, tape, gradient, transform, determinant, clips, crows, clip, store, pixels, dirty)
+	return rdlShape(edges, rule, word, blend, alpha, tape, gradient, transform, determinant, clips, crows, clip, store, pixels, dirty, sweep, hits)
 }
 
 func rdlTilePosition(x int32, origin int32, step int32) int32 {
@@ -1074,7 +1156,7 @@ func rdlPatternForm(tape *port.Cells, at int32, next int32, faces [][]byte, data
 	}
 	port.CellsPush(paint, 14)
 	port.CellsPush(paint, 0)
-	rdlShape(edges, fillRule, 0, 0, 255, tape, -1, matrix, int64(0), clips, crows, clip, store, pixels, dirty)
+	rdlShape(edges, fillRule, 0, 0, 255, tape, -1, matrix, int64(0), clips, crows, clip, store, pixels, dirty, port.NewCells(), port.NewCells())
 	if rdlWalk(paint, 0, port.CellsLen(paint), faces, data, rows, bgbase, matrix, w, h, depth+1, group, gdirty, budget) < 0 {
 		rdlClipPop(clips, crows, store, budget, w*h)
 		return -1
@@ -1203,7 +1285,7 @@ func rdlRenderGroup(tape *port.Cells, from int32, end int32, faces [][]byte, dat
 	var maskAt int32 = port.CellsLen(clips)
 	var next int32 = displaylist.DlNext(tape, common)
 	var op int32 = displaylist.DlOp(tape, common)
-	if rdlVector(tape, common, next, op, faces, matrix, 0, 255, clips, crows, clip, maskAt, pixels, dirty) < 0 {
+	if rdlVector(tape, common, next, op, faces, matrix, 0, 255, clips, crows, clip, maskAt, pixels, dirty, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()) < 0 {
 		return -1
 	}
 	if port.CellsLen(clips) == maskAt {
@@ -1221,6 +1303,11 @@ func rdlWalk(tape *port.Cells, start int32, end int32, faces [][]byte, data *por
 	rdlSurface(pixels, w, h, budget, dirty)
 	// D1713: this frame's group and mask surfaces, made on first use and
 	// then reused op after op with only their dirty boxes cleared.
+	var slots *port.Cells = port.NewCells()
+	var outlines *port.Cells = port.NewCells()
+	var vectorEdges *port.Cells = port.NewCells()
+	var vectorSweep *port.Cells = port.NewCells()
+	var vectorHits *port.Cells = port.NewCells()
 	var clips *port.Cells = port.NewCells()
 	var crows *port.Cells = port.NewCells()
 	var matrices *port.Cells = port.NewCells()
@@ -1328,7 +1415,7 @@ func rdlWalk(tape *port.Cells, start int32, end int32, faces [][]byte, data *por
 			if levels >= 16 {
 				return -1
 			}
-			if rdlVector(tape, at, next, op, faces, matrix, 0, 255, clips, crows, clip, store, pixels, dirty) < 0 {
+			if rdlVector(tape, at, next, op, faces, matrix, 0, 255, clips, crows, clip, store, pixels, dirty, slots, outlines, vectorEdges, vectorSweep, vectorHits) < 0 {
 				return -1
 			}
 			if port.CellsLen(clips) == store {
@@ -1346,7 +1433,7 @@ func rdlWalk(tape *port.Cells, start int32, end int32, faces [][]byte, data *por
 			rdlClipPop(clips, crows, clip, budget, w*h)
 		}
 		if (op == 1) || (op == 10) || (op == 11) || (op == 17) || (op == 64) || ((textMode != 3) && ((op == 2) || (op == 29))) {
-			if rdlVector(tape, at, next, op, faces, matrix, blend, alpha, clips, crows, clip, -1, pixels, dirty) < 0 {
+			if rdlVector(tape, at, next, op, faces, matrix, blend, alpha, clips, crows, clip, -1, pixels, dirty, slots, outlines, vectorEdges, vectorSweep, vectorHits) < 0 {
 				return -1
 			}
 		}
