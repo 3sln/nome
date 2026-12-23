@@ -1,0 +1,28 @@
+  FAIL D1830 absolute box under a clipping parent goes on in its next column
+      want "1 p0 [B0,12160,1920,640 B12800,0,1920,1920]"
+      got  "1 p0 [B0,12160,1920,640]"
+  FAIL D1830 absolute box in an absolute box goes on in its next column
+      want "1 p0 [B0,12160,1920,640 B12800,0,1920,1920]"
+      got  "1 p0 [B0,12160,1920,640]"
+  FAIL D1830 absolute box past the last column goes on in an overflow column
+      want "1 p0 [B6400,12160,1920,640 B12800,0,1920,640]"
+      got  "1 p0 [B6400,12160,1920,640]"
+  FAIL D1830 and from a containing block that fills the columns
+      want "1 p0 [B6400,12160,1920,640 B12800,0,1920,640]"
+      got  "1 p0 [B6400,12160,1920,640]"
+  FAIL D1831 vertical-rl absolute box goes on in its next column
+      want "1 p0 [B0,0,640,1280 B23680,6400,1920,1280]"
+      got  "1 p0 [B0,0,640,1280]"
+  FAIL D1831 vertical-lr absolute box goes on in its next column
+      want "1 p0 [B24960,0,640,1280 B0,6400,1920,1280]"
+      got  "1 p0 [B24960,0,640,1280]"
+  FAIL D1831 vertical-rl under a clipping parent
+      want "1 p0 [B0,0,640,1280 B23680,6400,1920,1280]"
+      got  "1 p0 [B0,0,640,1280]"
+  FAIL D1831 vertical-rl box in its containing block's second fragment
+      want "1 p0 [B19840,6400,2560,1280]"
+      got  "1 p0 [B19840,0,2560,1280]"
+  engine: 2 of 10 (20.0%)
+exit status 1
+Error while executing task: engine
+exit 1

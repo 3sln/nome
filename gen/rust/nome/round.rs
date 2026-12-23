@@ -9102,13 +9102,29 @@ pub(crate) fn rd_pl_set_block(frags: &mut crate::port::Cells, mut placed: &mut c
 }
 pub(crate) fn rd_pl_shift_inline(mut placed: &mut crate::port::Cells, row: i32, mode: i32, dx: i32) -> i32 {
     // D1491: placement `row` moved `dx` along a horizontal page's
-    // inline axis; a vertical page's is left alone.
-    if (dx == 0) || (wm_vertical(mode) != 0) {
+    // inline axis. D1831: and down a vertical page's (its y), where
+    // a multicol's later columns are (fragment links are line-left).
+    if dx == 0 {
         return 0;
     }
-    let at: i32 = (row * rd_fp_stride()) + rd_fp_inline();
+    let mut at: i32 = (row * rd_fp_stride()) + rd_fp_inline();
+    if wm_vertical(mode) != 0 {
+        at = (row * rd_fp_stride()) + rd_fp_block();
+    }
     crate::port::cells_set(placed, at, crate::port::cells_at(placed, at) + dx);
     return 0;
+}
+pub(crate) fn rd_pl_inline(placed: &mut crate::port::Cells, row: i32, mode: i32) -> i32 {
+    if wm_vertical(mode) == 0 {
+        return rd_fp_at(placed, row, rd_fp_inline());
+    }
+    return rd_fp_at(placed, row, rd_fp_block());
+}
+pub(crate) fn rd_pl_x(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, row: i32, mode: i32, pw: i32, lb: i32) -> i32 {
+    if wm_physical(lg_block_start(), mode, wm_ltr()) == px_right() {
+        return (pw - lb) - rd_pl_cw(frags, placed, row);
+    }
+    return lb;
 }
 pub(crate) fn rd_abs_move(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, mut pix: &mut crate::port::Cells, model: &mut crate::port::Cells, flow: &mut crate::port::Cells, fch: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, row: i32, cb: i32, ob: i32, mode: i32, pw: i32) -> i32 {
     // Move placement `row` to the fragment of `cb` its block offset
@@ -9705,7 +9721,7 @@ pub(crate) fn rd_sl_column(frags: &mut crate::port::Cells, links: &mut crate::po
     }
     return (kx / pitch) * pitch;
 }
-pub(crate) fn rd_abs_columns(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, mut pix: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, brk: &mut crate::port::Cells, flow: &mut crate::port::Cells, fch: &mut crate::port::Cells, results: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, placed: &mut crate::port::Cells, row: i32, first: i32, mc: i32, mut bands: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rd_abs_columns(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, mut pix: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, brk: &mut crate::port::Cells, flow: &mut crate::port::Cells, fch: &mut crate::port::Cells, results: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, placed: &mut crate::port::Cells, row: i32, first: i32, mc: i32, mode: i32, pw: i32, mut bands: &mut crate::port::Cells) -> i32 {
     let start: i32 = rd_fch_head(fch, mc);
     let mut r: i32 = start;
     let mut rtl: i32 = 0;
@@ -9736,10 +9752,18 @@ pub(crate) fn rd_abs_columns(frags: &mut crate::port::Cells, links: &mut crate::
     let off: i32 = rd_sl_column(frags, links, model, parent, slot, rtl);
     let f: i32 = rd_fp_at(placed, row, rd_fp_frag());
     let height: i32 = bl_mc_abs_reach(frags, links, results, facts, model, lines, heights, f);
-    let mut dx: i32 = rd_fp_at(placed, row, rd_fp_inline()) - rd_fp_at(flow, r, rd_fp_inline());
-    let mut dy: i32 = rd_fp_at(placed, row, rd_fp_block());
+    let vertical: i32 = wm_vertical(mode);
+    let mut dx: i32 = rd_pl_inline(placed, row, mode) - rd_pl_inline(flow, r, mode);
+    let mut dy: i32 = rd_pl_block(frags, placed, row, mode, pw);
     let mut initial: i32 = 1;
     let mut steps: i32 = 0;
+    // D1831: ON A VERTICAL PAGE TOO. The walk is in the page's
+    // logical frame: the columns go down the page (rd-pl-inline
+    // y), the blocks across it (rd-pl-block). A multicol in
+    // another mode than its page is left alone, as before.
+    if (vertical == 1) && (fr_at(frags, parent, ff_mode()) != mode) {
+        return 0;
+    }
     if rtl == 1 {
         dx += off;
     } else {
@@ -9753,19 +9777,31 @@ pub(crate) fn rd_abs_columns(frags: &mut crate::port::Cells, links: &mut crate::
         let count: i32 = bl_mc_columns(model, mc, inner);
         let mut resumed: i32 = 0;
         let mut col: i32 = 0;
+        let mut last: i32 = 0;
         if (room <= 0) || (pitch <= 0) {
             return 0;
+        }
+        // D1830: css-multicol-1 8.2. A box begun in a column goes on
+        // past the last fragment's columns in overflow columns in the
+        // inline direction, as the flow's own content does (bl-multicol,
+        // B8). One starting past every column stays where it was solved
+        // (D1493, D1731 rows; local Chrome the same), recorded in B25 (13).
+        if rd_fch_next(fch, r) < 0 {
+            last = 1;
         }
         if r != start {
             resumed = 1;
         }
-        let top: i32 = rd_fp_at(flow, r, rd_fp_block()) + bl_edge_start(model, brk, mc, resumed);
+        let top: i32 = rd_pl_block(frags, flow, r, mode, pw) + bl_edge_start(model, brk, mc, resumed);
         if initial == 1 {
             dy -= top;
             col = off / pitch;
             initial = 0;
         }
-        while (col < count) && (steps < rd_abs_cap()) {
+        while ((col < count) || ((last == 1) && (crate::port::cells_len(bands) > 0))) && (steps < rd_abs_cap()) {
+            // D1830: under a clipping ancestor paint clips each band
+            // to that ancestor's fragment in the band's column
+            // (ov-pick), and to nothing on a page it is not on.
             if dy < room {
                 let mut shift: i32 = col * pitch;
                 let mut lo: i32 = 0;
@@ -9776,8 +9812,13 @@ pub(crate) fn rd_abs_columns(frags: &mut crate::port::Cells, links: &mut crate::
                     lo = 0 - dy;
                 }
                 crate::port::cells_push(bands, rd_fp_at(flow, r, rd_fp_page()));
-                crate::port::cells_push(bands, (rd_fp_at(flow, r, rd_fp_inline()) + dx) + shift);
-                crate::port::cells_push(bands, top + dy);
+                if vertical == 0 {
+                    crate::port::cells_push(bands, (rd_pl_inline(flow, r, mode) + dx) + shift);
+                    crate::port::cells_push(bands, top + dy);
+                } else {
+                    crate::port::cells_push(bands, rd_pl_x(frags, placed, row, mode, pw, top + dy));
+                    crate::port::cells_push(bands, (rd_pl_inline(flow, r, mode) + dx) + shift);
+                }
                 crate::port::cells_push(bands, lo);
                 crate::port::cells_push(bands, room - dy);
                 if (dy + height) <= room {
@@ -9867,8 +9908,14 @@ pub fn rd_abs_pages(mut frags: &mut crate::port::Cells, mut links: &mut crate::p
         if jcb >= 0 {
             let crow: i32 = rd_first_row_ix(placed, plx, jcb);
             let cf: i32 = rd_first_ix(frags, fix, jcb);
-            if (((crow >= 0) && (crow < rows)) && (cf >= 0)) && (rd_abs_unclipped(parents, posn, abs, oclip, nest, jbox, jcb) == 1) {
-                jnest = 1;
+            let mut unclipped: i32 = 0;
+            // D1830: and 2 plus the multicol where that block walks
+            // columns itself: the box walks the same ones.
+            if ((crow >= 0) && (crow < rows)) && (cf >= 0) {
+                unclipped = rd_abs_unclipped(parents, posn, abs, oclip, nest, jbox, jcb);
+            }
+            if unclipped >= 1 {
+                jnest = unclipped;
                 jlim = rd_abs_cb_lim(abs, lims, jcb);
                 joi = rd_cb_origin(frags, links, pix, fix, model, facts, placed, jcb, 0, mode, avail, room);
                 jw = po_cb_inline(frags, model, cf);
@@ -9900,10 +9947,21 @@ pub fn rd_abs_pages(mut frags: &mut crate::port::Cells, mut links: &mut crate::p
         let cw: i32 = crate::port::cells_at(nest, (i * 4) + 2);
         let ch: i32 = crate::port::cells_at(nest, (i * 4) + 3);
         let lim: i32 = crate::port::cells_at(lims, i);
-        if ((nested >= 2) && (mode == wm_horizontal_tb())) && ((lim == -1) && ((row >= 0) && (row < rows))) {
+        if (nested >= 2) && ((row >= 0) && (row < rows)) {
             let bands: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let mut k: i32 = 0;
-            if rd_abs_columns(frags, links, pix, model, facts, brk, flow, fch, results, lines, heights, placed, row, crate::port::cells_at(origins, row), nested - 2, bands) == 1 {
+            let mut origin: i32 = crate::port::cells_at(origins, row);
+            // D1830: a box whose containing block is an absolute box
+            // walking the same columns has no flow row of its own.
+            // Its placement is in that block's unbroken column frame,
+            // so it walks from the block's flow row.
+            if (origin < 0) && (cb >= 0) {
+                let crow: i32 = rd_first_row_ix(placed, plx, cb);
+                if (crow >= 0) && (crow < rows) {
+                    origin = crate::port::cells_at(origins, crow);
+                }
+            }
+            if rd_abs_columns(frags, links, pix, model, facts, brk, flow, fch, results, lines, heights, placed, row, origin, nested - 2, mode, gm_width(avail, room, mode), bands) == 1 {
                 while k < crate::port::cells_len(bands) {
                     let pg: i32 = crate::port::cells_at(bands, k);
                     let mut dest: i32 = row;

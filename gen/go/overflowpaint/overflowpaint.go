@@ -90,6 +90,10 @@ func OvPick(images *port.Cells, start int32, placed *port.Cells, frags *port.Cel
 	var py int32 = round.RdFpAt(placed, p, round.RdFpBlock())
 	var q int32 = OvCell(images, start, box, 3)
 	var best int32 = -1
+	var across int32 = -1
+	// D1830: a column band of an absolute box starts above its
+	// column (rd-abs-columns). Take the fragment of the same column,
+	// the one whose inline extent holds the origin, before the first.
 	for q >= 0 {
 		if round.RdFpAt(placed, q, round.RdFpPage()) == page {
 			var f int32 = round.RdFpAt(placed, q, round.RdFpFrag())
@@ -97,14 +101,34 @@ func OvPick(images *port.Cells, start int32, placed *port.Cells, frags *port.Cel
 			var y int32 = round.RdFpAt(placed, q, round.RdFpBlock())
 			var w int32 = geom.GmWidth(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), fragment.FrAt(frags, f, fragment.FfMode()))
 			var h int32 = geom.GmHeight(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), fragment.FrAt(frags, f, fragment.FfMode()))
+			var inx int32 = 0
+			var iny int32 = 0
+			if (px >= x) && (px < (x + w)) {
+				inx = 1
+			}
+			if (py >= y) && (py < (y + h)) {
+				iny = 1
+			}
 			if best < 0 {
 				best = q
 			}
-			if ((px >= x) && (px < (x + w))) && ((py >= y) && (py < (y + h))) {
+			if (inx == 1) && (iny == 1) {
 				return q
+			}
+			if across < 0 {
+				if wm.WmVertical(fragment.FrAt(frags, f, fragment.FfMode())) == 0 {
+					if inx == 1 {
+						across = q
+					}
+				} else if iny == 1 {
+					across = q
+				}
 			}
 		}
 		q = OvNext(images, start, q)
+	}
+	if across >= 0 {
+		return across
 	}
 	return best
 }

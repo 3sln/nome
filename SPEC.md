@@ -8619,9 +8619,15 @@ Carried into `ROADMAP.md` rather than guessed at here.
    Thus `top: 100%; height: 40px` on a 200px auto-height parent needs
    two 120px columns or three 80px columns. Visible overflow beyond the
    absolute box's own height remains open (B25 (13)).
-   **Placement follows the columns** (D1797, D1799, css-position-3 §4.4).
-   For an unclipped absolute box with an in-flow containing block in
-   horizontal columns, carry its solved offset through successive columns.
+   **Placement follows the columns** (D1797, D1799, D1830, D1831,
+   css-position-3 §4.4). For an absolute box with an in-flow containing
+   block in columns, or whose containing block is such an absolute box
+   walking the same columns (D1830), carry its solved offset through
+   successive columns. On a vertical page the walk runs in the page's
+   logical frame, columns down the page and blocks across it; a
+   multicol in another mode than its page is not walked (D1831). An
+   overflow-clipping ancestor no longer stops the walk: paint clips each
+   band to that ancestor's fragment in the band's own column (D1830).
    If the containing block splits, first locate the fragment containing the
    start on the stitched block axis. Begin the column walk in that fragment's
    column on its page, with the offset remaining after earlier fragments.
@@ -8630,7 +8636,10 @@ Carried into `ROADMAP.md` rather than guessed at here.
    Each column shows its band of the box, advancing by the column width
    plus gap (leftward in RTL). After the last column on a page, continue
    in the first column of the next multicol fragment if there is one.
-   This walk uses existing fragmentainers only. Only
+   Past the last fragment's columns the box goes on in overflow columns
+   in the inline direction, as the flow's own content does (D1830,
+   css-multicol-1 §8.2); on a page no wider than the container those
+   lie off the page, as they do for the flow. Only
    the container's **last fragment** is balanced — every earlier one fills its
    page; `column-fill: auto` fills each column in turn up to a definite block
    size, or on a page to the page's height -- what a page holds of it, its

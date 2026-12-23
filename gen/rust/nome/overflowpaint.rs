@@ -76,6 +76,10 @@ pub fn ov_pick(images: &mut crate::port::Cells, start: i32, placed: &mut crate::
     let py: i32 = rd_fp_at(placed, p, rd_fp_block());
     let mut q: i32 = ov_cell(images, start, r#box, 3);
     let mut best: i32 = -1;
+    let mut across: i32 = -1;
+    // D1830: a column band of an absolute box starts above its
+    // column (rd-abs-columns). Take the fragment of the same column,
+    // the one whose inline extent holds the origin, before the first.
     while q >= 0 {
         if rd_fp_at(placed, q, rd_fp_page()) == page {
             let f: i32 = rd_fp_at(placed, q, rd_fp_frag());
@@ -83,14 +87,34 @@ pub fn ov_pick(images: &mut crate::port::Cells, start: i32, placed: &mut crate::
             let y: i32 = rd_fp_at(placed, q, rd_fp_block());
             let w: i32 = gm_width(fr_at(frags, f, ff_inline_size()), fr_at(frags, f, ff_block_size()), fr_at(frags, f, ff_mode()));
             let h: i32 = gm_height(fr_at(frags, f, ff_inline_size()), fr_at(frags, f, ff_block_size()), fr_at(frags, f, ff_mode()));
+            let mut inx: i32 = 0;
+            let mut iny: i32 = 0;
+            if (px >= x) && (px < (x + w)) {
+                inx = 1;
+            }
+            if (py >= y) && (py < (y + h)) {
+                iny = 1;
+            }
             if best < 0 {
                 best = q;
             }
-            if ((px >= x) && (px < (x + w))) && ((py >= y) && (py < (y + h))) {
+            if (inx == 1) && (iny == 1) {
                 return q;
+            }
+            if across < 0 {
+                if wm_vertical(fr_at(frags, f, ff_mode())) == 0 {
+                    if inx == 1 {
+                        across = q;
+                    }
+                } else if iny == 1 {
+                    across = q;
+                }
             }
         }
         q = ov_next(images, start, q);
+    }
+    if across >= 0 {
+        return across;
     }
     return best;
 }

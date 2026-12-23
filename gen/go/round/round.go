@@ -9638,13 +9638,31 @@ func rdPlSetBlock(frags *port.Cells, placed *port.Cells, row int32, mode int32, 
 func rdPlShiftInline(placed *port.Cells, row int32, mode int32, dx int32) int32 {
 	placedV := placed.V
 	// D1491: placement `row` moved `dx` along a horizontal page's
-	// inline axis; a vertical page's is left alone.
-	if (dx == 0) || (wm.WmVertical(mode) != 0) {
+	// inline axis. D1831: and down a vertical page's (its y), where
+	// a multicol's later columns are (fragment links are line-left).
+	if dx == 0 {
 		return 0
 	}
 	var at int32 = (row * RdFpStride()) + RdFpInline()
+	if wm.WmVertical(mode) != 0 {
+		at = (row * RdFpStride()) + RdFpBlock()
+	}
 	placedV[at] = (placedV[at] + dx)
 	return 0
+}
+
+func rdPlInline(placed *port.Cells, row int32, mode int32) int32 {
+	if wm.WmVertical(mode) == 0 {
+		return RdFpAt(placed, row, RdFpInline())
+	}
+	return RdFpAt(placed, row, RdFpBlock())
+}
+
+func rdPlX(frags *port.Cells, placed *port.Cells, row int32, mode int32, pw int32, lb int32) int32 {
+	if wm.WmPhysical(wm.LgBlockStart(), mode, wm.WmLtr()) == wm.PxRight() {
+		return (pw - lb) - rdPlCw(frags, placed, row)
+	}
+	return lb
 }
 
 func rdAbsMove(frags *port.Cells, links *port.Cells, pix *port.Cells, model *port.Cells, flow *port.Cells, fch *port.Cells, placed *port.Cells, row int32, cb int32, ob int32, mode int32, pw int32) int32 {
@@ -10274,7 +10292,7 @@ func rdSlColumn(frags *port.Cells, links *port.Cells, model *port.Cells, fp int3
 	return (kx / pitch) * pitch
 }
 
-func rdAbsColumns(frags *port.Cells, links *port.Cells, pix *port.Cells, model *port.Cells, facts *port.Cells, brk *port.Cells, flow *port.Cells, fch *port.Cells, results *port.Cells, lines *port.Cells, heights *port.Cells, placed *port.Cells, row int32, first int32, mc int32, bands *port.Cells) int32 {
+func rdAbsColumns(frags *port.Cells, links *port.Cells, pix *port.Cells, model *port.Cells, facts *port.Cells, brk *port.Cells, flow *port.Cells, fch *port.Cells, results *port.Cells, lines *port.Cells, heights *port.Cells, placed *port.Cells, row int32, first int32, mc int32, mode int32, pw int32, bands *port.Cells) int32 {
 	var start int32 = RdFchHead(fch, mc)
 	var r int32 = start
 	var rtl int32 = 0
@@ -10305,10 +10323,18 @@ func rdAbsColumns(frags *port.Cells, links *port.Cells, pix *port.Cells, model *
 	var off int32 = rdSlColumn(frags, links, model, parent, slot, rtl)
 	var f int32 = RdFpAt(placed, row, RdFpFrag())
 	var height int32 = blocklayout.BlMcAbsReach(frags, links, results, facts, model, lines, heights, f)
-	var dx int32 = RdFpAt(placed, row, RdFpInline()) - RdFpAt(flow, r, RdFpInline())
-	var dy int32 = RdFpAt(placed, row, RdFpBlock())
+	var vertical int32 = wm.WmVertical(mode)
+	var dx int32 = rdPlInline(placed, row, mode) - rdPlInline(flow, r, mode)
+	var dy int32 = rdPlBlock(frags, placed, row, mode, pw)
 	var initial int32 = 1
 	var steps int32 = 0
+	// D1831: ON A VERTICAL PAGE TOO. The walk is in the page's
+	// logical frame: the columns go down the page (rd-pl-inline
+	// y), the blocks across it (rd-pl-block). A multicol in
+	// another mode than its page is left alone, as before.
+	if (vertical == 1) && (fragment.FrAt(frags, parent, fragment.FfMode()) != mode) {
+		return 0
+	}
 	if rtl == 1 {
 		dx += off
 	} else {
@@ -10322,19 +10348,31 @@ func rdAbsColumns(frags *port.Cells, links *port.Cells, pix *port.Cells, model *
 		var count int32 = blocklayout.BlMcColumns(model, mc, inner)
 		var resumed int32 = 0
 		var col int32 = 0
+		var last int32 = 0
 		if (room <= 0) || (pitch <= 0) {
 			return 0
+		}
+		// D1830: css-multicol-1 8.2. A box begun in a column goes on
+		// past the last fragment's columns in overflow columns in the
+		// inline direction, as the flow's own content does (bl-multicol,
+		// B8). One starting past every column stays where it was solved
+		// (D1493, D1731 rows; local Chrome the same), recorded in B25 (13).
+		if RdFchNext(fch, r) < 0 {
+			last = 1
 		}
 		if r != start {
 			resumed = 1
 		}
-		var top int32 = RdFpAt(flow, r, RdFpBlock()) + blocklayout.BlEdgeStart(model, brk, mc, resumed)
+		var top int32 = rdPlBlock(frags, flow, r, mode, pw) + blocklayout.BlEdgeStart(model, brk, mc, resumed)
 		if initial == 1 {
 			dy -= top
 			col = off / pitch
 			initial = 0
 		}
-		for (col < count) && (steps < rdAbsCap()) {
+		for ((col < count) || ((last == 1) && (port.CellsLen(bands) > 0))) && (steps < rdAbsCap()) {
+			// D1830: under a clipping ancestor paint clips each band
+			// to that ancestor's fragment in the band's column
+			// (ov-pick), and to nothing on a page it is not on.
 			if dy < room {
 				var shift int32 = col * pitch
 				var lo int32 = 0
@@ -10345,8 +10383,13 @@ func rdAbsColumns(frags *port.Cells, links *port.Cells, pix *port.Cells, model *
 					lo = 0 - dy
 				}
 				port.CellsPush(bands, RdFpAt(flow, r, RdFpPage()))
-				port.CellsPush(bands, (RdFpAt(flow, r, RdFpInline())+dx)+shift)
-				port.CellsPush(bands, top+dy)
+				if vertical == 0 {
+					port.CellsPush(bands, (rdPlInline(flow, r, mode)+dx)+shift)
+					port.CellsPush(bands, top+dy)
+				} else {
+					port.CellsPush(bands, rdPlX(frags, placed, row, mode, pw, top+dy))
+					port.CellsPush(bands, (rdPlInline(flow, r, mode)+dx)+shift)
+				}
 				port.CellsPush(bands, lo)
 				port.CellsPush(bands, room-dy)
 				if (dy + height) <= room {
@@ -10438,8 +10481,14 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 		if jcb >= 0 {
 			var crow int32 = RdFirstRowIx(placed, plx, jcb)
 			var cf int32 = RdFirstIx(frags, fix, jcb)
-			if (((crow >= 0) && (crow < rows)) && (cf >= 0)) && (rdAbsUnclipped(parents, posn, abs, oclip, nest, jbox, jcb) == 1) {
-				jnest = 1
+			var unclipped int32 = 0
+			// D1830: and 2 plus the multicol where that block walks
+			// columns itself: the box walks the same ones.
+			if ((crow >= 0) && (crow < rows)) && (cf >= 0) {
+				unclipped = rdAbsUnclipped(parents, posn, abs, oclip, nest, jbox, jcb)
+			}
+			if unclipped >= 1 {
+				jnest = unclipped
 				jlim = rdAbsCbLim(abs, lims, jcb)
 				joi = rdCbOrigin(frags, links, pix, fix, model, facts, placed, jcb, 0, mode, avail, room)
 				jw = positioned.PoCbInline(frags, model, cf)
@@ -10471,10 +10520,21 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 		var cw int32 = port.CellsAt(nest, (i*4)+2)
 		var ch int32 = port.CellsAt(nest, (i*4)+3)
 		var lim int32 = port.CellsAt(lims, i)
-		if ((nested >= 2) && (mode == wm.WmHorizontalTb())) && ((lim == -1) && ((row >= 0) && (row < rows))) {
+		if (nested >= 2) && ((row >= 0) && (row < rows)) {
 			var bands *port.Cells = port.NewCells()
 			var k int32 = 0
-			if rdAbsColumns(frags, links, pix, model, facts, brk, flow, fch, results, lines, heights, placed, row, originsV[row], nested-2, bands) == 1 {
+			var origin int32 = originsV[row]
+			// D1830: a box whose containing block is an absolute box
+			// walking the same columns has no flow row of its own.
+			// Its placement is in that block's unbroken column frame,
+			// so it walks from the block's flow row.
+			if (origin < 0) && (cb >= 0) {
+				var crow int32 = RdFirstRowIx(placed, plx, cb)
+				if (crow >= 0) && (crow < rows) {
+					origin = originsV[crow]
+				}
+			}
+			if rdAbsColumns(frags, links, pix, model, facts, brk, flow, fch, results, lines, heights, placed, row, origin, nested-2, mode, geom.GmWidth(avail, room, mode), bands) == 1 {
 				for k < port.CellsLen(bands) {
 					var pg int32 = port.CellsAt(bands, k)
 					var dest int32 = row

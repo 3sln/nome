@@ -5308,6 +5308,31 @@ func main() {
         // With a clip only 100 + 60 + 30 counts, so blue starts
         // 160 - 95 = 65px down the second column and stops at its foot.
         check("D1824 hidden beyond maximum",spill24("max-height:30px;overflow:hidden",tail24),"1 p0 [B12800,4160,3200,1920]")
+        // D1830. B25 (13). css-break-3 2.1, css-multicol-1 8.2. A 40px
+        // box 190px down two 200px columns: 10px at the foot of column
+        // one, 30px at the top of column two (local Chrome the same).
+        mc30:=`<div style="columns:2;column-gap:0;height:200px;column-fill:auto">`
+        check("D1830 absolute box under a clipping parent goes on in its next column",vis(hz,"",mc30+`<div style="position:relative;overflow:hidden"><div style="height:300px"></div><div style="position:absolute;width:30px;background:blue;top:190px;height:40px"></div></div></div>`,false),"1 p0 [B0,12160,1920,640 B12800,0,1920,1920]")
+        check("D1830 absolute box in an absolute box goes on in its next column",vis(hz,"",mc30+`<div style="position:relative;height:100px"><div style="position:absolute;width:30px;top:140px;height:60px"><div style="position:absolute;width:30px;background:blue;top:50px;height:40px"></div></div></div><div style="height:240px"></div></div>`,false),"1 p0 [B0,12160,1920,640 B12800,0,1920,1920]")
+        // A 200px wide container: 20px at 390px is 10px in column two and
+        // 10px in an overflow column at x=200 (8.2, its own height binds).
+        mcw30:=`<div style="columns:2;column-gap:0;height:200px;width:200px;column-fill:auto">`
+        ovf30:="1 p0 [B6400,12160,1920,640 B12800,0,1920,640]"
+        check("D1830 absolute box past the last column goes on in an overflow column",vis(hz,"",mcw30+`<div style="position:relative;height:40px"><div style="position:absolute;width:30px;height:20px;background:blue;top:390px"></div></div></div>`,false),ovf30)
+        check("D1830 and from a containing block that fills the columns",vis(hz,"",mcw30+`<div style="position:relative;height:500px"><div style="position:absolute;width:30px;height:20px;background:blue;top:390px"></div></div></div>`,false),ovf30)
+        check("D1830 (control) the flow's own overflow column",vis(hz,"",mcw30+`<div style="height:390px"></div><div style="width:30px;height:20px;background:blue"></div></div>`,false),ovf30)
+        check("D1830 (control) a box in its containing block's second fragment",vis(hz,"",mc30+`<div style="position:relative;height:300px"><div style="position:absolute;width:30px;height:40px;background:blue;top:250px"></div></div></div>`,false),"1 p0 [B12800,3200,1920,2560]")
+        // D1831. The same walk on vertical pages: 400px wide columns, two
+        // down a 200px page. 40px at block offset 390px is 10px at the
+        // block end of column one and 30px at the block start of column two.
+        vmc31:=`<div style="columns:2;column-gap:0;width:400px;column-fill:auto">`
+        vrl31:="1 p0 [B0,0,640,1280 B23680,6400,1920,1280]"
+        check("D1831 vertical-rl absolute box goes on in its next column",vis(vrl,"html{writing-mode:vertical-rl}",vmc31+`<div style="position:relative;width:600px"><div style="position:absolute;height:20px;background:blue;right:390px;width:40px"></div></div></div>`,false),vrl31)
+        check("D1831 vertical-lr absolute box goes on in its next column",vis(vlr,"html{writing-mode:vertical-lr}",vmc31+`<div style="position:relative;width:600px"><div style="position:absolute;height:20px;background:blue;left:390px;width:40px"></div></div></div>`,false),"1 p0 [B24960,0,640,1280 B0,6400,1920,1280]")
+        check("D1831 vertical-rl under a clipping parent",vis(vrl,"html{writing-mode:vertical-rl}",vmc31+`<div style="position:relative;overflow:hidden"><div style="width:600px"></div><div style="position:absolute;height:20px;background:blue;right:390px;width:40px"></div></div></div>`,false),vrl31)
+        // 450px is 50px into the containing block's second fragment, at
+        // the top of column two: x = 400 - 50 - 40 = 310, y = 100.
+        check("D1831 vertical-rl box in its containing block's second fragment",vis(vrl,"html{writing-mode:vertical-rl}",vmc31+`<div style="position:relative;width:600px"><div style="position:absolute;height:20px;background:blue;right:450px;width:40px"></div></div></div>`,false),"1 p0 [B19840,6400,2560,1280]")
         bx:=`.x{border-top:10px solid black;border-bottom:10px solid red}`
         k3:=`<div style="height:100px"></div><div style="height:100px"></div><div style="height:100px"></div>`
         ln:=strings.Repeat(`x<br>`,8)+`x`

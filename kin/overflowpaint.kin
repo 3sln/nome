@@ -48,16 +48,28 @@
 (defn ^:pub ^I32 ov-pick [^Cells images ^I32 start ^Cells placed ^Cells frags ^I32 box ^I32 p]
   (let [^I32 page (rd-fp-at placed p (rd-fp-page))
         ^I32 px (rd-fp-at placed p (rd-fp-inline)) ^I32 py (rd-fp-at placed p (rd-fp-block))
-        ^:mut ^I32 q (ov-cell images start box 3) ^:mut ^I32 best -1]
+        ^:mut ^I32 q (ov-cell images start box 3) ^:mut ^I32 best -1
+        ^:mut ^I32 across -1]
+    (comment "D1830: a column band of an absolute box starts above its")
+    (comment "column (rd-abs-columns). Take the fragment of the same column,")
+    (comment "the one whose inline extent holds the origin, before the first.")
     (while (>= q 0)
       (do (if (== (rd-fp-at placed q (rd-fp-page)) page)
             (let [^I32 f (rd-fp-at placed q (rd-fp-frag))
                   ^I32 x (rd-fp-at placed q (rd-fp-inline)) ^I32 y (rd-fp-at placed q (rd-fp-block))
                   ^I32 w (gm-width (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size)) (fr-at frags f (ff-mode)))
-                  ^I32 h (gm-height (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size)) (fr-at frags f (ff-mode)))]
+                  ^I32 h (gm-height (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size)) (fr-at frags f (ff-mode)))
+                  ^:mut ^I32 inx 0 ^:mut ^I32 iny 0]
+              (if (and (>= px x) (< px (+ x w))) (set inx 1))
+              (if (and (>= py y) (< py (+ y h))) (set iny 1))
               (if (< best 0) (set best q))
-              (if (and (and (>= px x) (< px (+ x w))) (and (>= py y) (< py (+ y h)))) (return q))))
+              (if (and (== inx 1) (== iny 1)) (return q))
+              (if (< across 0)
+                (if (== (wm-vertical (fr-at frags f (ff-mode))) 0)
+                  (if (== inx 1) (set across q))
+                  (if (== iny 1) (set across q))))))
           (set q (ov-next images start q))))
+    (if (>= across 0) (return across))
     (return best)))
 (defn ^I32 ov-propagated [^Cells nodes ^Blob t ^Cells rows ^I32 el]
   (if (== (node-at nodes el (nf-tag)) (tag-html)) (return 1))

@@ -67,6 +67,10 @@ internal static class Overflowpaint {
         int py = Round.RdFpAt(placed, p, Round.RdFpBlock());
         int q = OvCell(images, start, box, 3);
         int best = -1;
+        int across = -1;
+        // D1830: a column band of an absolute box starts above its
+        // column (rd-abs-columns). Take the fragment of the same column,
+        // the one whose inline extent holds the origin, before the first.
         while (q >= 0) {
             if (Round.RdFpAt(placed, q, Round.RdFpPage()) == page) {
                 int f = Round.RdFpAt(placed, q, Round.RdFpFrag());
@@ -74,14 +78,34 @@ internal static class Overflowpaint {
                 int y = Round.RdFpAt(placed, q, Round.RdFpBlock());
                 int w = Geom.GmWidth(Fragment.FrAt(frags, f, Fragment.FfInlineSize()), Fragment.FrAt(frags, f, Fragment.FfBlockSize()), Fragment.FrAt(frags, f, Fragment.FfMode()));
                 int h = Geom.GmHeight(Fragment.FrAt(frags, f, Fragment.FfInlineSize()), Fragment.FrAt(frags, f, Fragment.FfBlockSize()), Fragment.FrAt(frags, f, Fragment.FfMode()));
+                int inx = 0;
+                int iny = 0;
+                if ((px >= x) && (px < (x + w))) {
+                    inx = 1;
+                }
+                if ((py >= y) && (py < (y + h))) {
+                    iny = 1;
+                }
                 if (best < 0) {
                     best = q;
                 }
-                if (((px >= x) && (px < (x + w))) && ((py >= y) && (py < (y + h)))) {
+                if ((inx == 1) && (iny == 1)) {
                     return q;
+                }
+                if (across < 0) {
+                    if (Wm.WmVertical(Fragment.FrAt(frags, f, Fragment.FfMode())) == 0) {
+                        if (inx == 1) {
+                            across = q;
+                        }
+                    } else if (iny == 1) {
+                        across = q;
+                    }
                 }
             }
             q = OvNext(images, start, q);
+        }
+        if (across >= 0) {
+            return across;
         }
         return best;
     }

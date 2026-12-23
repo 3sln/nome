@@ -8988,12 +8988,29 @@
 
 (defn ^I32 rd-pl-shift-inline [^:mut ^Cells placed ^I32 row ^I32 mode ^I32 dx]
   (comment "D1491: placement `row` moved `dx` along a horizontal page's")
-  (comment "inline axis; a vertical page's is left alone.")
-  (if (or (== dx 0) (!= (wm-vertical mode) 0))
+  (comment "inline axis. D1831: and down a vertical page's (its y), where")
+  (comment "a multicol's later columns are (fragment links are line-left).")
+  (if (== dx 0)
     (return 0))
-  (let [^I32 at (+ (* row (rd-fp-stride)) (rd-fp-inline))]
+  (let [^:mut ^I32 at (+ (* row (rd-fp-stride)) (rd-fp-inline))]
+    (if (!= (wm-vertical mode) 0)
+      (set at (+ (* row (rd-fp-stride)) (rd-fp-block))))
     (cells-set placed at (+ (cells-at placed at) dx))
     (return 0)))
+
+;; D1831. Placement `row`'s physical coordinate along the page's inline
+;; axis: x on a horizontal page, y on a vertical one.
+(defn ^I32 rd-pl-inline [^Cells placed ^I32 row ^I32 mode]
+  (if (== (wm-vertical mode) 0)
+    (return (rd-fp-at placed row (rd-fp-inline))))
+  (return (rd-fp-at placed row (rd-fp-block))))
+
+;; D1831. The x that puts placement `row`'s box at logical block offset
+;; `lb` on a vertical page `pw` wide (rd-pl-set-block's arithmetic).
+(defn ^I32 rd-pl-x [^Cells frags ^Cells placed ^I32 row ^I32 mode ^I32 pw ^I32 lb]
+  (if (== (wm-physical (lg-block-start) mode (wm-ltr)) (px-right))
+    (return (- (- pw lb) (rd-pl-cw frags placed row))))
+  (return lb))
 
 (defn ^I32 rd-abs-move [^Cells frags ^Cells links ^:mut ^Cells pix ^Cells model ^Cells flow ^Cells fch
                         ^:mut ^Cells placed ^I32 row ^I32 cb ^I32 ob
@@ -9547,7 +9564,8 @@
 (defn ^I32 rd-abs-columns [^Cells frags ^Cells links ^:mut ^Cells pix
                            ^Cells model ^Cells facts ^Cells brk ^Cells flow ^Cells fch
                            ^Cells results ^Cells lines ^Cells heights
-                           ^Cells placed ^I32 row ^I32 first ^I32 mc ^:mut ^Cells bands]
+                           ^Cells placed ^I32 row ^I32 first ^I32 mc
+                           ^I32 mode ^I32 pw ^:mut ^Cells bands]
   (let [^I32 start (rd-fch-head fch mc)
         ^:mut ^I32 r start
         ^:mut ^I32 rtl 0]
@@ -9568,11 +9586,17 @@
             ^I32 off (rd-sl-column frags links model parent slot rtl)
             ^I32 f (rd-fp-at placed row (rd-fp-frag))
             ^I32 height (bl-mc-abs-reach frags links results facts model lines heights f)
-            ^:mut ^I32 dx (- (rd-fp-at placed row (rd-fp-inline))
-                              (rd-fp-at flow r (rd-fp-inline)))
-            ^:mut ^I32 dy (rd-fp-at placed row (rd-fp-block))
+            ^I32 vertical (wm-vertical mode)
+            ^:mut ^I32 dx (- (rd-pl-inline placed row mode)
+                              (rd-pl-inline flow r mode))
+            ^:mut ^I32 dy (rd-pl-block frags placed row mode pw)
             ^:mut ^I32 initial 1
             ^:mut ^I32 steps 0]
+        (comment "D1831: ON A VERTICAL PAGE TOO. The walk is in the page's")
+        (comment "logical frame: the columns go down the page (rd-pl-inline")
+        (comment "y), the blocks across it (rd-pl-block). A multicol in")
+        (comment "another mode than its page is left alone, as before.")
+        (if (and (== vertical 1) (!= (fr-at frags parent (ff-mode)) mode)) (return 0))
         (if (== rtl 1) (set dx (+ dx off)) (set dx (- dx off)))
         (while (and (>= r 0) (< steps (rd-abs-cap)))
           (let [^I32 g (rd-fp-at flow r (rd-fp-frag))
@@ -9584,24 +9608,38 @@
                               (lu-clamp (bm-at model mc (bm-mc-gap))))
                 ^I32 count (bl-mc-columns model mc inner)
                 ^:mut ^I32 resumed 0
-                ^:mut ^I32 col 0]
+                ^:mut ^I32 col 0
+                ^:mut ^I32 last 0]
             (if (or (<= room 0) (<= pitch 0)) (return 0))
+            (comment "D1830: css-multicol-1 8.2. A box begun in a column goes on")
+            (comment "past the last fragment's columns in overflow columns in the")
+            (comment "inline direction, as the flow's own content does (bl-multicol,")
+            (comment "B8). One starting past every column stays where it was solved")
+            (comment "(D1493, D1731 rows; local Chrome the same), recorded in B25 (13).")
+            (if (< (rd-fch-next fch r) 0) (set last 1))
             (if (!= r start) (set resumed 1))
-            (let [^I32 top (+ (rd-fp-at flow r (rd-fp-block))
+            (let [^I32 top (+ (rd-pl-block frags flow r mode pw)
                               (bl-edge-start model brk mc resumed))]
               (if (== initial 1)
                 (do (set dy (- dy top))
                     (set col (quot off pitch))
                     (set initial 0)))
-              (while (and (< col count) (< steps (rd-abs-cap)))
-                (do (if (< dy room)
+              (while (and (or (< col count) (and (== last 1) (> (cells-len bands) 0)))
+                          (< steps (rd-abs-cap)))
+                (do (comment "D1830: under a clipping ancestor paint clips each band")
+                    (comment "to that ancestor's fragment in the band's column")
+                    (comment "(ov-pick), and to nothing on a page it is not on.")
+                    (if (< dy room)
                       (let [^:mut ^I32 shift (* col pitch)
                             ^:mut ^I32 lo 0]
                         (if (== rtl 1) (set shift (- 0 shift)))
                         (if (> (cells-len bands) 0) (set lo (- 0 dy)))
                         (cells-push bands (rd-fp-at flow r (rd-fp-page)))
-                        (cells-push bands (+ (+ (rd-fp-at flow r (rd-fp-inline)) dx) shift))
-                        (cells-push bands (+ top dy))
+                        (if (== vertical 0)
+                          (do (cells-push bands (+ (+ (rd-pl-inline flow r mode) dx) shift))
+                              (cells-push bands (+ top dy)))
+                          (do (cells-push bands (rd-pl-x frags placed row mode pw (+ top dy)))
+                              (cells-push bands (+ (+ (rd-pl-inline flow r mode) dx) shift))))
                         (cells-push bands lo)
                         (cells-push bands (- room dy))
                         (if (<= (+ dy height) room) (return 1))))
@@ -9692,10 +9730,14 @@
                 ^:mut ^I32 jlim -1]
             (if (>= jcb 0)
               (let [^I32 crow (rd-first-row-ix placed plx jcb)
-                    ^I32 cf (rd-first-ix frags fix jcb)]
-                (if (and (and (and (>= crow 0) (< crow rows)) (>= cf 0))
-                         (== (rd-abs-unclipped parents posn abs oclip nest jbox jcb) 1))
-                  (do (set jnest 1)
+                    ^I32 cf (rd-first-ix frags fix jcb)
+                    ^:mut ^I32 unclipped 0]
+                (comment "D1830: and 2 plus the multicol where that block walks")
+                (comment "columns itself: the box walks the same ones.")
+                (if (and (and (>= crow 0) (< crow rows)) (>= cf 0))
+                  (set unclipped (rd-abs-unclipped parents posn abs oclip nest jbox jcb)))
+                (if (>= unclipped 1)
+                  (do (set jnest unclipped)
                       (set jlim (rd-abs-cb-lim abs lims jcb))
                       (set joi (rd-cb-origin frags links pix fix model facts placed jcb 0 mode avail room))
                       (set jw (po-cb-inline frags model cf))
@@ -9725,11 +9767,20 @@
                 ^I32 cw (cells-at nest (+ (* i 4) 2))
                 ^I32 ch (cells-at nest (+ (* i 4) 3))
                 ^I32 lim (cells-at lims i)]
-            (if (and (and (>= nested 2) (== mode (wm-horizontal-tb)))
-                     (and (== lim -1) (and (>= row 0) (< row rows))))
-              (let [^Cells bands (new-cells) ^:mut ^I32 k 0]
+            (if (and (>= nested 2) (and (>= row 0) (< row rows)))
+              (let [^Cells bands (new-cells) ^:mut ^I32 k 0
+                    ^:mut ^I32 origin (cells-at origins row)]
+                (comment "D1830: a box whose containing block is an absolute box")
+                (comment "walking the same columns has no flow row of its own.")
+                (comment "Its placement is in that block's unbroken column frame,")
+                (comment "so it walks from the block's flow row.")
+                (if (and (< origin 0) (>= cb 0))
+                  (let [^I32 crow (rd-first-row-ix placed plx cb)]
+                    (if (and (>= crow 0) (< crow rows))
+                      (set origin (cells-at origins crow)))))
                 (if (== (rd-abs-columns frags links pix model facts brk flow fch
-                                       results lines heights placed row (cells-at origins row) (- nested 2) bands) 1)
+                                       results lines heights placed row origin (- nested 2)
+                                       mode (gm-width avail room mode) bands) 1)
                   (while (< k (cells-len bands))
                     (let [^I32 pg (cells-at bands k)
                           ^:mut ^I32 dest row
