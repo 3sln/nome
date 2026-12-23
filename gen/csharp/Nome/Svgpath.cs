@@ -393,6 +393,10 @@ internal static class Svgpath {
         }
         return 1;
     }
+    public static int SpPrefixAt(byte[] b, Port.Cells p, int tolerance, int unit) {
+        Port.CellsDrop(p, 0);
+        return SpCore(b, p, tolerance, Port.NewCells(), unit);
+    }
     public static int SpMarkerPath(byte[] b, Port.Cells p, int tolerance, Port.Cells ends) {
         Port.CellsDrop(p, 0);
         Port.CellsDrop(ends, 0);

@@ -15,13 +15,13 @@ internal static class Svgparse {
         }
         return i;
     }
-    public static int SvLength(byte[] b, int basis, int fallback) {
+    public static int SvLengthAt(byte[] b, int basis, int fallback, int unit) {
         if (Port.BlobLen(b) == 0) {
             return fallback;
         }
         Port.Cells cursor = Port.NewCells();
         Port.CellsPush(cursor, 0);
-        int v = Svgpath.SpNumber(b, cursor, 1024, 0);
+        int v = Svgpath.SpNumber(b, cursor, unit, 0);
         if (v == Vectorpath.VpError()) {
             return fallback;
         }
@@ -61,6 +61,9 @@ internal static class Svgparse {
             return Vectorpath.VpMul(v, 120, 127);
         }
         return fallback;
+    }
+    public static int SvLength(byte[] b, int basis, int fallback) {
+        return SvLengthAt(b, basis, fallback, 1024);
     }
     public static int SvAttrLength(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int word, int basis, int fallback) {
         Port.Bytes value = Port.NewBytes();

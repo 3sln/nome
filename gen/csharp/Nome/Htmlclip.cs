@@ -485,7 +485,276 @@ internal static class Htmlclip {
         HcFarOps(src, 1, 16, (long) 0, (long) 0, path);
         return 1;
     }
-    public static int HcShape(byte[] t, int from, int to, Port.Cells ctx0, int x, int y, int w, int h, Port.Cells edges, Port.Cells boxRadii, Port.Cells path) {
+    internal static int HcTransformPath(Port.Cells matrix, Port.Cells path) {
+        int p = 0;
+        while (p < Port.CellsLen(path)) {
+            int n = Port.CellsAt(path, p + 1);
+            int k = 0;
+            while (k < n) {
+                int x = Port.CellsAt(path, p + 2 + k);
+                int y = Port.CellsAt(path, p + 3 + k);
+                int tx = Vectorpath.VpTransform(matrix, 0, x, y, 0);
+                int ty = Vectorpath.VpTransform(matrix, 0, x, y, 1);
+                Port.CellsSet(path, p + 2 + k, tx);
+                Port.CellsSet(path, p + 3 + k, ty);
+                k += 2;
+            }
+            p = p + 2 + n;
+        }
+        return 0;
+    }
+    internal static long HcFarMul(int a, long x) {
+        // a (Q16) times x, over 65,536, in halves so that no product
+        // passes 2^56 while |x| < 2^40.
+        long hi = x / ((long) 65536);
+        long lo = x - (hi * ((long) 65536));
+        return (((long) a) * hi) + ((((long) a) * lo) / ((long) 65536));
+    }
+    internal static long HcFarWalk(Port.Cells stack, Port.Cells path, int first, int count, int pm, int pox, int poy, int div, Port.Cells src) {
+        // The ops of `path` (cells first..first+count, each value v the
+        // path units v * pm from pox, poy) through
+        // `stack`'s matrices, the last innermost: the largest |coordinate| in
+        // path units, or -1 past 2^40 (1,073,741,824px) on the way. A `div`
+        // above 0 also writes the ops to `src` in path units / div.
+        int at = first;
+        int end = first + count;
+        long reach = (long) 0;
+        long bound = (long) 1099511627776;
+        while (at < end) {
+            int n = Port.CellsAt(path, at + 1);
+            int k = 0;
+            if (div > 0) {
+                Port.CellsPush(src, Port.CellsAt(path, at));
+                Port.CellsPush(src, n);
+            }
+            while (k < n) {
+                long x = (((long) Port.CellsAt(path, at + 2 + k)) * ((long) pm)) + ((long) pox);
+                long y = (((long) Port.CellsAt(path, at + 3 + k)) * ((long) pm)) + ((long) poy);
+                int m = (Port.CellsLen(stack) / 6) - 1;
+                while (m >= 0) {
+                    int o = m * 6;
+                    long tx = (HcFarMul(Port.CellsAt(stack, o), x) + HcFarMul(Port.CellsAt(stack, o + 2), y)) + ((long) Port.CellsAt(stack, o + 4));
+                    long ty = (HcFarMul(Port.CellsAt(stack, o + 1), x) + HcFarMul(Port.CellsAt(stack, o + 3), y)) + ((long) Port.CellsAt(stack, o + 5));
+                    if (((tx > bound) || (tx < (((long) 0) - bound))) || ((ty > bound) || (ty < (((long) 0) - bound)))) {
+                        return (long) -1;
+                    }
+                    x = tx;
+                    y = ty;
+                    m -= 1;
+                }
+                if (x > reach) {
+                    reach = x;
+                }
+                if ((((long) 0) - x) > reach) {
+                    reach = ((long) 0) - x;
+                }
+                if (y > reach) {
+                    reach = y;
+                }
+                if ((((long) 0) - y) > reach) {
+                    reach = ((long) 0) - y;
+                }
+                if (div > 0) {
+                    Port.CellsPush(src, (int) (x / ((long) div)));
+                    Port.CellsPush(src, (int) (y / ((long) div)));
+                }
+                k += 2;
+            }
+            at = (at + 2) + n;
+        }
+        return reach;
+    }
+    internal static int HcFarInto(Port.Cells stack, Port.Cells path, int first, int count, int pm, int pox, int poy, long reach, Port.Cells @out) {
+        // `out` is the path (hc-far-walk's cells and units) through `stack`
+        // cut to the far square, its image's `reach` known: 1, or 0 past
+        // 2^40 path units.
+        Port.CellsDrop(@out, 0);
+        if (reach < ((long) 0)) {
+            return 0;
+        }
+        Port.Cells src = Port.NewCells();
+        int div = 16;
+        int mul = 1;
+        if (reach >= (((long) 16) * ((long) 2147483647))) {
+            div = 1024;
+            mul = 64;
+        }
+        HcFarWalk(stack, path, first, count, pm, pox, poy, div, src);
+        HcFarOps(src, mul, 1, (long) 0, (long) 0, @out);
+        return 1;
+    }
+    internal static int HcFarFrame(Port.Cells stack, Port.Cells path, int first, int count, Port.Cells @out) {
+        // `out` is the path (cells first..first+count, path units) through
+        // `stack`, cut to the far square, when its image passes vp-limit: 1;
+        // else 0.
+        Port.CellsDrop(@out, 0);
+        if (Vectorpath.VpValid(path, first, count) == 0) {
+            return 0;
+        }
+        long reach = HcFarWalk(stack, path, first, count, 1, 0, 0, 0, Port.NewCells());
+        if (reach <= ((long) Vectorpath.VpLimit())) {
+            return 0;
+        }
+        return HcFarInto(stack, path, first, count, 1, 0, 0, reach, @out);
+    }
+    public static int HcFarPlace(Port.Cells matrix, Port.Cells path) {
+        // A CSS clip path into the page through its box's `matrix`: cut
+        // there when its image passes vp-limit, else transformed as before.
+        Port.Cells cut = Port.NewCells();
+        if (HcFarFrame(matrix, path, 0, Port.CellsLen(path), cut) == 1) {
+            Port.CellsDrop(path, 0);
+            Svgasset.SaCopy(cut, 0, Port.CellsLen(cut), path);
+            return 1;
+        }
+        HcTransformPath(matrix, path);
+        return 0;
+    }
+    internal static int HcFarShift(Port.Cells @base) {
+        // 1 when every matrix of `base` only translates (its sum is then
+        // the frame's offset), else 0.
+        int k = 0;
+        while (k < Port.CellsLen(@base)) {
+            if (((Port.CellsAt(@base, k) != 65536) || (Port.CellsAt(@base, k + 1) != 0)) || ((Port.CellsAt(@base, k + 2) != 0) || (Port.CellsAt(@base, k + 3) != 65536))) {
+                return 0;
+            }
+            k += 6;
+        }
+        return 1;
+    }
+    internal static int HcFarScope(Port.Cells mask, Port.Cells @base, int depth, Port.Cells @out) {
+        // An SVG clip mask (curves under op 13/14 transforms) in the frame
+        // `base` (matrices it cannot pop, the last innermost) puts it in
+        // the page, written to `out`: each curve whose image passes vp-limit
+        // is written cut in the page -- in this tape's own frame when `base`
+        // does more than translate -- its transforms popped round it and
+        // pushed again, and a transform then left round nothing dropped, as a
+        // composition nothing needs may itself pass the limit. The cuts made;
+        // a nested mask (op 20, a clipPath's own clip-path) is gone into.
+        Port.CellsDrop(@out, 0);
+        if (depth > 16) {
+            Svgasset.SaCopy(mask, 0, Port.CellsLen(mask), @out);
+            return 0;
+        }
+        Port.Cells stack = Port.NewCells();
+        Port.Cells frame = Port.NewCells();
+        int at = 0;
+        int cuts = 0;
+        int shift = HcFarShift(@base);
+        int dx = 0;
+        int dy = 0;
+        int b = 0;
+        while (b < Port.CellsLen(@base)) {
+            dx += Port.CellsAt(@base, b + 4);
+            dy += Port.CellsAt(@base, b + 5);
+            b += 6;
+        }
+        while (at < Port.CellsLen(mask)) {
+            int op = Displaylist.DlOp(mask, at);
+            int next = Displaylist.DlNext(mask, at);
+            int size = Displaylist.DlLen(mask, at);
+            Port.Cells path = Port.NewCells();
+            int taken = 0;
+            if (op == 13) {
+                Svgasset.SaCopy(mask, at + 2, 6, stack);
+            }
+            if ((op == 14) && (Port.CellsLen(stack) >= 6)) {
+                Port.CellsDrop(stack, Port.CellsLen(stack) - 6);
+            }
+            Port.CellsDrop(frame, 0);
+            if (shift == 1) {
+                Svgasset.SaCopy(@base, 0, Port.CellsLen(@base), frame);
+            }
+            Svgasset.SaCopy(stack, 0, Port.CellsLen(stack), frame);
+            if (op == 10) {
+                if (HcFarFrame(frame, mask, at + 5, size - 3, path) == 1) {
+                    int pops = Port.CellsLen(stack) / 6;
+                    int k = 0;
+                    if (shift == 1) {
+                        HcOffset(path, 0 - dx, 0 - dy);
+                    }
+                    while (k < pops) {
+                        Port.CellsPush(@out, 14);
+                        Port.CellsPush(@out, 0);
+                        k += 1;
+                    }
+                    Displaylist.DlPutCurve(@out, Displaylist.DlArg(mask, at, 0), Displaylist.DlArg(mask, at, 1), Displaylist.DlArg(mask, at, 2), path);
+                    k = 0;
+                    while (k < pops) {
+                        Port.CellsPush(@out, 13);
+                        Port.CellsPush(@out, 6);
+                        Svgasset.SaCopy(stack, k * 6, 6, @out);
+                        k += 1;
+                    }
+                    cuts += 1;
+                    taken = 1;
+                }
+            }
+            if ((op == 20) && (size >= 3)) {
+                int count = Displaylist.DlArg(mask, at, 2);
+                Port.Cells inner = Port.NewCells();
+                Port.Cells rest = Port.NewCells();
+                Port.Cells innerOut = Port.NewCells();
+                Port.Cells restOut = Port.NewCells();
+                Port.Cells outer = Port.NewCells();
+                if ((count >= 0) && (count <= (size - 3))) {
+                    Svgasset.SaCopy(@base, 0, Port.CellsLen(@base), outer);
+                    Svgasset.SaCopy(stack, 0, Port.CellsLen(stack), outer);
+                    Svgasset.SaCopy(mask, at + 5, count, inner);
+                    Svgasset.SaCopy(mask, (at + 5) + count, (size - 3) - count, rest);
+                    int c1 = HcFarScope(inner, outer, depth + 1, innerOut);
+                    int c2 = HcFarScope(rest, outer, depth + 1, restOut);
+                    if ((c1 + c2) > 0) {
+                        Port.CellsPush(@out, 20);
+                        Port.CellsPush(@out, (3 + Port.CellsLen(innerOut)) + Port.CellsLen(restOut));
+                        Port.CellsPush(@out, Displaylist.DlArg(mask, at, 0));
+                        Port.CellsPush(@out, Displaylist.DlArg(mask, at, 1));
+                        Port.CellsPush(@out, Port.CellsLen(innerOut));
+                        Svgasset.SaCopy(innerOut, 0, Port.CellsLen(innerOut), @out);
+                        Svgasset.SaCopy(restOut, 0, Port.CellsLen(restOut), @out);
+                        cuts = (cuts + c1) + c2;
+                        taken = 1;
+                    }
+                }
+            }
+            if (taken == 0) {
+                Svgasset.SaCopy(mask, at, next - at, @out);
+            }
+            at = next;
+        }
+        if (cuts == 0) {
+            return 0;
+        }
+        int dropped = 1;
+        while (dropped == 1) {
+            Port.Cells kept = Port.NewCells();
+            int i = 0;
+            dropped = 0;
+            while (i < Port.CellsLen(@out)) {
+                int after = Displaylist.DlNext(@out, i);
+                if ((Displaylist.DlOp(@out, i) == 13) && ((after < Port.CellsLen(@out)) && (Displaylist.DlOp(@out, after) == 14))) {
+                    dropped = 1;
+                    i = Displaylist.DlNext(@out, after);
+                } else {
+                    Svgasset.SaCopy(@out, i, after - i, kept);
+                    i = after;
+                }
+            }
+            Port.CellsDrop(@out, 0);
+            Svgasset.SaCopy(kept, 0, Port.CellsLen(kept), @out);
+        }
+        return cuts;
+    }
+    public static int HcFarMask(Port.Cells mask) {
+        // An SVG clip mask, from the page (hc-far-scope); others kept.
+        Port.Cells @out = Port.NewCells();
+        int cuts = HcFarScope(mask, Port.NewCells(), 0, @out);
+        if (cuts > 0) {
+            Port.CellsDrop(mask, 0);
+            Svgasset.SaCopy(@out, 0, Port.CellsLen(@out), mask);
+        }
+        return cuts;
+    }
+    internal static int HcShapeIn(byte[] t, int from, int to, Port.Cells ctx0, int x, int y, int w, int h, Port.Cells edges, Port.Cells boxRadii, Port.Cells matrix, Port.Cells placed, Port.Cells path) {
         Port.CellsDrop(path, 0);
         Port.Cells toks = Port.NewCells();
         Port.Cells fnToks = Port.NewCells();
@@ -613,7 +882,11 @@ internal static class Htmlclip {
                     mul = 64;
                 }
                 Port.CellsDrop(path, 0);
-                HcFarOps(lu, mul, 1, (long) (bx / 16), (long) (by / 16), path);
+                long reach = HcFarWalk(matrix, lu, 0, Port.CellsLen(lu), mul * 16, bx, by, 0, Port.NewCells());
+                if (HcFarInto(matrix, lu, 0, Port.CellsLen(lu), mul * 16, bx, by, reach, path) == 0) {
+                    return -1;
+                }
+                Port.CellsPush(placed, 1);
                 return rule;
             }
             HcOffset(path, bx, by);
@@ -791,6 +1064,11 @@ internal static class Htmlclip {
         }
         return rule;
     }
+    public static int HcShape(byte[] t, int from, int to, Port.Cells ctx0, int x, int y, int w, int h, Port.Cells edges, Port.Cells boxRadii, Port.Cells path) {
+        Port.Cells identity = Port.NewCells();
+        Svgparse.SvMatrix(identity, 65536, 0, 0, 65536, 0, 0);
+        return HcShapeIn(t, from, to, ctx0, x, y, w, h, edges, boxRadii, identity, Port.NewCells(), path);
+    }
     public static int HcMatrix(Port.Cells images, int start, Port.Cells placed, Port.Cells frags, int box, int p, Port.Cells total) {
         Port.Cells chain = Port.NewCells();
         Port.Cells local = Port.NewCells();
@@ -826,24 +1104,6 @@ internal static class Htmlclip {
                 }
             }
             c -= 1;
-        }
-        return 0;
-    }
-    internal static int HcTransformPath(Port.Cells matrix, Port.Cells path) {
-        int p = 0;
-        while (p < Port.CellsLen(path)) {
-            int n = Port.CellsAt(path, p + 1);
-            int k = 0;
-            while (k < n) {
-                int x = Port.CellsAt(path, p + 2 + k);
-                int y = Port.CellsAt(path, p + 3 + k);
-                int tx = Vectorpath.VpTransform(matrix, 0, x, y, 0);
-                int ty = Vectorpath.VpTransform(matrix, 0, x, y, 1);
-                Port.CellsSet(path, p + 2 + k, tx);
-                Port.CellsSet(path, p + 3 + k, ty);
-                k += 2;
-            }
-            p = p + 2 + n;
         }
         return 0;
     }
@@ -917,7 +1177,8 @@ internal static class Htmlclip {
                     k += 1;
                 }
                 HcMatrix(images, os, placed, frags, box, p, matrix);
-                int rule = HcShape(t, from, to, ctx, x, y, w, h, edges, radii, path);
+                Port.Cells inPage = Port.NewCells();
+                int rule = HcShapeIn(t, from, to, ctx, x, y, w, h, edges, radii, matrix, inPage, path);
                 if ((rule >= 0) && (Port.CellsLen(path) == 0)) {
                     Vectorpath.VpMove(path, x * 16, y * 16);
                     Vectorpath.VpLine(path, x * 16, y * 16);
@@ -927,7 +1188,9 @@ internal static class Htmlclip {
                     HcFarFit(path);
                 }
                 if (rule >= 0) {
-                    HcTransformPath(matrix, path);
+                    if (Port.CellsLen(inPage) == 0) {
+                        HcFarPlace(matrix, path);
+                    }
                     Port.CellsSet(offsets, p, Port.CellsLen(records));
                     Port.CellsPush(records, 1);
                     Port.CellsPush(records, rule);
@@ -955,6 +1218,7 @@ internal static class Htmlclip {
                         Displaylist.DlPutTransform(mask, total);
                         Svgasset.SaCopy(svg, 5, count, mask);
                         Displaylist.DlPutUntransform(mask);
+                        HcFarMask(mask);
                         Port.CellsSet(offsets, p, Port.CellsLen(records));
                         Port.CellsPush(records, 2);
                         Port.CellsPush(records, 0);

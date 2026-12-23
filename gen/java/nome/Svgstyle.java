@@ -1194,7 +1194,8 @@ final class Svgstyle {
         ssDecode(Port.bytesBlob(raw), 8, -1, dash);
         return 0;
     }
-    public static int ssLength(Port.Cells styles, Port.Cells values, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int word, int basis, int fallback) {
+    public static int ssLengthAt(Port.Cells styles, Port.Cells values, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int word, int basis, int fallback, int unit) {
+        // D1836: `ss-length` in `unit` parts of a user unit (sv-length-at).
         int p = 13;
         Port.Bytes raw = Port.newBytes();
         while (p < ssStride()) {
@@ -1208,13 +1209,16 @@ final class Svgstyle {
                         Port.bytesPush(raw, Port.cellsAt(values, from + j));
                         j += 1;
                     }
-                    return Svgparse.svLength(Port.bytesBlob(raw), basis, fallback);
+                    return Svgparse.svLengthAt(Port.bytesBlob(raw), basis, fallback, unit);
                 }
             }
             p += 1;
         }
         Svgdata.sdAttr(nodes, attrs, text, el, word, 0, raw);
-        return Svgparse.svLength(Port.bytesBlob(raw), basis, fallback);
+        return Svgparse.svLengthAt(Port.bytesBlob(raw), basis, fallback, unit);
+    }
+    public static int ssLength(Port.Cells styles, Port.Cells values, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int word, int basis, int fallback) {
+        return ssLengthAt(styles, values, nodes, attrs, text, el, word, basis, fallback, 1024);
     }
     public static int ssSourceCompute(Port.Cells nodes, Port.Cells styles, Port.Cells values, int el, Port.Cells out) {
         Port.Cells chain = Port.newCells();

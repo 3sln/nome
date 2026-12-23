@@ -619,18 +619,32 @@
       (if (== op 33) (do (set header 4) (set mode (dl-arg source at 2)) (set count (dl-arg source at 3))))
       (if (or (< count 0) (> count (- total header))) (return -1))
       (sa-copy source (+ at 2 header) count raw-mask)
-      (if (== (pe-resolve raw-mask w h matrix 0 mask) 0) (return -1))
       (sa-copy source (+ at 2 header count) (- total header count) child)
-      (if (< (si-mask-images-budget mask mode prepared bgbase data rows limit-budget) 0) (return -1))
-      (if (== (si-expand-budget mask w h 0 prepared bgbase data rows resolved limit-budget) 0) (return -1))
-      (if (== (sb-paint-bounds resolved w h bounds) 0) (return -1))
-      (let [^I32 id (si-group resolved w h bounds data rows)]
-       (if (< id 0) (return -1))
-       (cells-set rows (+ (* id (pd-image-stride)) 7) -3)
-       (cells-push out (dl-mask-push)) (cells-push out 2) (cells-push out id) (cells-push out mode))
-      (sr-expand-budget child faces data rows limit-budget) (si-variants-budget child data rows prepared bgbase limit-budget)
-      (if (< (si-page-scope-budget child faces w h (+ depth 1) matrix prepared bgbase data rows out limit-budget) 0) (return -1))
-      (cells-push out (dl-mask-pop)) (cells-push out 0))
+      ;; D1835: A MASK WHOSE GEOMETRY THE PAGE CANNOT HOLD HIDES ITS
+      ;; CONTENT; IT IS NOT A RENDER ERROR. A clip or mask that does not
+      ;; resolve into the page (`pe-resolve`: a coordinate past the limit, a
+      ;; transform that does not compose) or whose paint has no bounds there
+      ;; failed the whole render with "HTML mask lowering failed". CSS
+      ;; Masking 1 counts a mask image that cannot be displayed as a
+      ;; transparent black layer (§7.1), and a clip path child that cannot be
+      ;; rendered adds nothing to the clip (§5.1, SVG 2's clipPath): either
+      ;; way the content is not shown. It is drawn under an empty clip (a
+      ;; point, D1531's), so its own scopes, links and tags are still lowered.
+      ;; An image the mask cannot convert still refuses the output (D1166).
+      (let [^:mut ^I32 id -1]
+       (if (!= (pe-resolve raw-mask w h matrix 0 mask) 0)
+        (do (if (< (si-mask-images-budget mask mode prepared bgbase data rows limit-budget) 0) (return -1))
+            (if (== (si-expand-budget mask w h 0 prepared bgbase data rows resolved limit-budget) 0) (return -1))
+            (if (!= (sb-paint-bounds resolved w h bounds) 0)
+             (do (set id (si-group resolved w h bounds data rows)) (if (< id 0) (return -1))))))
+       (if (>= id 0)
+        (do (cells-set rows (+ (* id (pd-image-stride)) 7) -3)
+            (cells-push out (dl-mask-push)) (cells-push out 2) (cells-push out id) (cells-push out mode))
+        (let [^Cells none (new-cells)]
+         (vp-move none 0 0) (vp-line none 0 0) (vp-close none) (dl-put-curve-clip out 0 none)))
+       (sr-expand-budget child faces data rows limit-budget) (si-variants-budget child data rows prepared bgbase limit-budget)
+       (if (< (si-page-scope-budget child faces w h (+ depth 1) matrix prepared bgbase data rows out limit-budget) 0) (return -1))
+       (if (>= id 0) (do (cells-push out (dl-mask-pop)) (cells-push out 0)) (dl-put-unclip out))))
      (sa-copy source at (- next at) out))
     (set at next)))) (return 1))
 

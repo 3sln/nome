@@ -485,7 +485,276 @@ final class Htmlclip {
         hcFarOps(src, 1, 16, (long) 0, (long) 0, path);
         return 1;
     }
-    public static int hcShape(byte[] t, int from, int to, Port.Cells ctx0, int x, int y, int w, int h, Port.Cells edges, Port.Cells boxRadii, Port.Cells path) {
+    public static int hcTransformPath(Port.Cells matrix, Port.Cells path) {
+        int p = 0;
+        while (p < Port.cellsLen(path)) {
+            int n = Port.cellsAt(path, p + 1);
+            int k = 0;
+            while (k < n) {
+                int x = Port.cellsAt(path, p + 2 + k);
+                int y = Port.cellsAt(path, p + 3 + k);
+                int tx = Vectorpath.vpTransform(matrix, 0, x, y, 0);
+                int ty = Vectorpath.vpTransform(matrix, 0, x, y, 1);
+                Port.cellsSet(path, p + 2 + k, tx);
+                Port.cellsSet(path, p + 3 + k, ty);
+                k += 2;
+            }
+            p = p + 2 + n;
+        }
+        return 0;
+    }
+    public static long hcFarMul(int a, long x) {
+        // a (Q16) times x, over 65,536, in halves so that no product
+        // passes 2^56 while |x| < 2^40.
+        long hi = x / ((long) 65536);
+        long lo = x - (hi * ((long) 65536));
+        return (((long) a) * hi) + ((((long) a) * lo) / ((long) 65536));
+    }
+    public static long hcFarWalk(Port.Cells stack, Port.Cells path, int first, int count, int pm, int pox, int poy, int div, Port.Cells src) {
+        // The ops of `path` (cells first..first+count, each value v the
+        // path units v * pm from pox, poy) through
+        // `stack`'s matrices, the last innermost: the largest |coordinate| in
+        // path units, or -1 past 2^40 (1,073,741,824px) on the way. A `div`
+        // above 0 also writes the ops to `src` in path units / div.
+        int at = first;
+        int end = first + count;
+        long reach = (long) 0;
+        long bound = (long) 1099511627776L;
+        while (at < end) {
+            int n = Port.cellsAt(path, at + 1);
+            int k = 0;
+            if (div > 0) {
+                Port.cellsPush(src, Port.cellsAt(path, at));
+                Port.cellsPush(src, n);
+            }
+            while (k < n) {
+                long x = (((long) Port.cellsAt(path, at + 2 + k)) * ((long) pm)) + ((long) pox);
+                long y = (((long) Port.cellsAt(path, at + 3 + k)) * ((long) pm)) + ((long) poy);
+                int m = (Port.cellsLen(stack) / 6) - 1;
+                while (m >= 0) {
+                    int o = m * 6;
+                    long tx = (hcFarMul(Port.cellsAt(stack, o), x) + hcFarMul(Port.cellsAt(stack, o + 2), y)) + ((long) Port.cellsAt(stack, o + 4));
+                    long ty = (hcFarMul(Port.cellsAt(stack, o + 1), x) + hcFarMul(Port.cellsAt(stack, o + 3), y)) + ((long) Port.cellsAt(stack, o + 5));
+                    if (((tx > bound) || (tx < (((long) 0) - bound))) || ((ty > bound) || (ty < (((long) 0) - bound)))) {
+                        return (long) -1;
+                    }
+                    x = tx;
+                    y = ty;
+                    m -= 1;
+                }
+                if (x > reach) {
+                    reach = x;
+                }
+                if ((((long) 0) - x) > reach) {
+                    reach = ((long) 0) - x;
+                }
+                if (y > reach) {
+                    reach = y;
+                }
+                if ((((long) 0) - y) > reach) {
+                    reach = ((long) 0) - y;
+                }
+                if (div > 0) {
+                    Port.cellsPush(src, (int) (x / ((long) div)));
+                    Port.cellsPush(src, (int) (y / ((long) div)));
+                }
+                k += 2;
+            }
+            at = (at + 2) + n;
+        }
+        return reach;
+    }
+    public static int hcFarInto(Port.Cells stack, Port.Cells path, int first, int count, int pm, int pox, int poy, long reach, Port.Cells out) {
+        // `out` is the path (hc-far-walk's cells and units) through `stack`
+        // cut to the far square, its image's `reach` known: 1, or 0 past
+        // 2^40 path units.
+        Port.cellsDrop(out, 0);
+        if (reach < ((long) 0)) {
+            return 0;
+        }
+        Port.Cells src = Port.newCells();
+        int div = 16;
+        int mul = 1;
+        if (reach >= (((long) 16) * ((long) 2147483647))) {
+            div = 1024;
+            mul = 64;
+        }
+        hcFarWalk(stack, path, first, count, pm, pox, poy, div, src);
+        hcFarOps(src, mul, 1, (long) 0, (long) 0, out);
+        return 1;
+    }
+    public static int hcFarFrame(Port.Cells stack, Port.Cells path, int first, int count, Port.Cells out) {
+        // `out` is the path (cells first..first+count, path units) through
+        // `stack`, cut to the far square, when its image passes vp-limit: 1;
+        // else 0.
+        Port.cellsDrop(out, 0);
+        if (Vectorpath.vpValid(path, first, count) == 0) {
+            return 0;
+        }
+        long reach = hcFarWalk(stack, path, first, count, 1, 0, 0, 0, Port.newCells());
+        if (reach <= ((long) Vectorpath.vpLimit())) {
+            return 0;
+        }
+        return hcFarInto(stack, path, first, count, 1, 0, 0, reach, out);
+    }
+    public static int hcFarPlace(Port.Cells matrix, Port.Cells path) {
+        // A CSS clip path into the page through its box's `matrix`: cut
+        // there when its image passes vp-limit, else transformed as before.
+        Port.Cells cut = Port.newCells();
+        if (hcFarFrame(matrix, path, 0, Port.cellsLen(path), cut) == 1) {
+            Port.cellsDrop(path, 0);
+            Svgasset.saCopy(cut, 0, Port.cellsLen(cut), path);
+            return 1;
+        }
+        hcTransformPath(matrix, path);
+        return 0;
+    }
+    public static int hcFarShift(Port.Cells base) {
+        // 1 when every matrix of `base` only translates (its sum is then
+        // the frame's offset), else 0.
+        int k = 0;
+        while (k < Port.cellsLen(base)) {
+            if (((Port.cellsAt(base, k) != 65536) || (Port.cellsAt(base, k + 1) != 0)) || ((Port.cellsAt(base, k + 2) != 0) || (Port.cellsAt(base, k + 3) != 65536))) {
+                return 0;
+            }
+            k += 6;
+        }
+        return 1;
+    }
+    public static int hcFarScope(Port.Cells mask, Port.Cells base, int depth, Port.Cells out) {
+        // An SVG clip mask (curves under op 13/14 transforms) in the frame
+        // `base` (matrices it cannot pop, the last innermost) puts it in
+        // the page, written to `out`: each curve whose image passes vp-limit
+        // is written cut in the page -- in this tape's own frame when `base`
+        // does more than translate -- its transforms popped round it and
+        // pushed again, and a transform then left round nothing dropped, as a
+        // composition nothing needs may itself pass the limit. The cuts made;
+        // a nested mask (op 20, a clipPath's own clip-path) is gone into.
+        Port.cellsDrop(out, 0);
+        if (depth > 16) {
+            Svgasset.saCopy(mask, 0, Port.cellsLen(mask), out);
+            return 0;
+        }
+        Port.Cells stack = Port.newCells();
+        Port.Cells frame = Port.newCells();
+        int at = 0;
+        int cuts = 0;
+        int shift = hcFarShift(base);
+        int dx = 0;
+        int dy = 0;
+        int b = 0;
+        while (b < Port.cellsLen(base)) {
+            dx += Port.cellsAt(base, b + 4);
+            dy += Port.cellsAt(base, b + 5);
+            b += 6;
+        }
+        while (at < Port.cellsLen(mask)) {
+            int op = Displaylist.dlOp(mask, at);
+            int next = Displaylist.dlNext(mask, at);
+            int size = Displaylist.dlLen(mask, at);
+            Port.Cells path = Port.newCells();
+            int taken = 0;
+            if (op == 13) {
+                Svgasset.saCopy(mask, at + 2, 6, stack);
+            }
+            if ((op == 14) && (Port.cellsLen(stack) >= 6)) {
+                Port.cellsDrop(stack, Port.cellsLen(stack) - 6);
+            }
+            Port.cellsDrop(frame, 0);
+            if (shift == 1) {
+                Svgasset.saCopy(base, 0, Port.cellsLen(base), frame);
+            }
+            Svgasset.saCopy(stack, 0, Port.cellsLen(stack), frame);
+            if (op == 10) {
+                if (hcFarFrame(frame, mask, at + 5, size - 3, path) == 1) {
+                    int pops = Port.cellsLen(stack) / 6;
+                    int k = 0;
+                    if (shift == 1) {
+                        hcOffset(path, 0 - dx, 0 - dy);
+                    }
+                    while (k < pops) {
+                        Port.cellsPush(out, 14);
+                        Port.cellsPush(out, 0);
+                        k += 1;
+                    }
+                    Displaylist.dlPutCurve(out, Displaylist.dlArg(mask, at, 0), Displaylist.dlArg(mask, at, 1), Displaylist.dlArg(mask, at, 2), path);
+                    k = 0;
+                    while (k < pops) {
+                        Port.cellsPush(out, 13);
+                        Port.cellsPush(out, 6);
+                        Svgasset.saCopy(stack, k * 6, 6, out);
+                        k += 1;
+                    }
+                    cuts += 1;
+                    taken = 1;
+                }
+            }
+            if ((op == 20) && (size >= 3)) {
+                int count = Displaylist.dlArg(mask, at, 2);
+                Port.Cells inner = Port.newCells();
+                Port.Cells rest = Port.newCells();
+                Port.Cells innerOut = Port.newCells();
+                Port.Cells restOut = Port.newCells();
+                Port.Cells outer = Port.newCells();
+                if ((count >= 0) && (count <= (size - 3))) {
+                    Svgasset.saCopy(base, 0, Port.cellsLen(base), outer);
+                    Svgasset.saCopy(stack, 0, Port.cellsLen(stack), outer);
+                    Svgasset.saCopy(mask, at + 5, count, inner);
+                    Svgasset.saCopy(mask, (at + 5) + count, (size - 3) - count, rest);
+                    int c1 = hcFarScope(inner, outer, depth + 1, innerOut);
+                    int c2 = hcFarScope(rest, outer, depth + 1, restOut);
+                    if ((c1 + c2) > 0) {
+                        Port.cellsPush(out, 20);
+                        Port.cellsPush(out, (3 + Port.cellsLen(innerOut)) + Port.cellsLen(restOut));
+                        Port.cellsPush(out, Displaylist.dlArg(mask, at, 0));
+                        Port.cellsPush(out, Displaylist.dlArg(mask, at, 1));
+                        Port.cellsPush(out, Port.cellsLen(innerOut));
+                        Svgasset.saCopy(innerOut, 0, Port.cellsLen(innerOut), out);
+                        Svgasset.saCopy(restOut, 0, Port.cellsLen(restOut), out);
+                        cuts = (cuts + c1) + c2;
+                        taken = 1;
+                    }
+                }
+            }
+            if (taken == 0) {
+                Svgasset.saCopy(mask, at, next - at, out);
+            }
+            at = next;
+        }
+        if (cuts == 0) {
+            return 0;
+        }
+        int dropped = 1;
+        while (dropped == 1) {
+            Port.Cells kept = Port.newCells();
+            int i = 0;
+            dropped = 0;
+            while (i < Port.cellsLen(out)) {
+                int after = Displaylist.dlNext(out, i);
+                if ((Displaylist.dlOp(out, i) == 13) && ((after < Port.cellsLen(out)) && (Displaylist.dlOp(out, after) == 14))) {
+                    dropped = 1;
+                    i = Displaylist.dlNext(out, after);
+                } else {
+                    Svgasset.saCopy(out, i, after - i, kept);
+                    i = after;
+                }
+            }
+            Port.cellsDrop(out, 0);
+            Svgasset.saCopy(kept, 0, Port.cellsLen(kept), out);
+        }
+        return cuts;
+    }
+    public static int hcFarMask(Port.Cells mask) {
+        // An SVG clip mask, from the page (hc-far-scope); others kept.
+        Port.Cells out = Port.newCells();
+        int cuts = hcFarScope(mask, Port.newCells(), 0, out);
+        if (cuts > 0) {
+            Port.cellsDrop(mask, 0);
+            Svgasset.saCopy(out, 0, Port.cellsLen(out), mask);
+        }
+        return cuts;
+    }
+    public static int hcShapeIn(byte[] t, int from, int to, Port.Cells ctx0, int x, int y, int w, int h, Port.Cells edges, Port.Cells boxRadii, Port.Cells matrix, Port.Cells placed, Port.Cells path) {
         Port.cellsDrop(path, 0);
         Port.Cells toks = Port.newCells();
         Port.Cells fnToks = Port.newCells();
@@ -613,7 +882,11 @@ final class Htmlclip {
                     mul = 64;
                 }
                 Port.cellsDrop(path, 0);
-                hcFarOps(lu, mul, 1, (long) (bx / 16), (long) (by / 16), path);
+                long reach = hcFarWalk(matrix, lu, 0, Port.cellsLen(lu), mul * 16, bx, by, 0, Port.newCells());
+                if (hcFarInto(matrix, lu, 0, Port.cellsLen(lu), mul * 16, bx, by, reach, path) == 0) {
+                    return -1;
+                }
+                Port.cellsPush(placed, 1);
                 return rule;
             }
             hcOffset(path, bx, by);
@@ -791,6 +1064,11 @@ final class Htmlclip {
         }
         return rule;
     }
+    public static int hcShape(byte[] t, int from, int to, Port.Cells ctx0, int x, int y, int w, int h, Port.Cells edges, Port.Cells boxRadii, Port.Cells path) {
+        Port.Cells identity = Port.newCells();
+        Svgparse.svMatrix(identity, 65536, 0, 0, 65536, 0, 0);
+        return hcShapeIn(t, from, to, ctx0, x, y, w, h, edges, boxRadii, identity, Port.newCells(), path);
+    }
     public static int hcMatrix(Port.Cells images, int start, Port.Cells placed, Port.Cells frags, int box, int p, Port.Cells total) {
         Port.Cells chain = Port.newCells();
         Port.Cells local = Port.newCells();
@@ -826,24 +1104,6 @@ final class Htmlclip {
                 }
             }
             c -= 1;
-        }
-        return 0;
-    }
-    public static int hcTransformPath(Port.Cells matrix, Port.Cells path) {
-        int p = 0;
-        while (p < Port.cellsLen(path)) {
-            int n = Port.cellsAt(path, p + 1);
-            int k = 0;
-            while (k < n) {
-                int x = Port.cellsAt(path, p + 2 + k);
-                int y = Port.cellsAt(path, p + 3 + k);
-                int tx = Vectorpath.vpTransform(matrix, 0, x, y, 0);
-                int ty = Vectorpath.vpTransform(matrix, 0, x, y, 1);
-                Port.cellsSet(path, p + 2 + k, tx);
-                Port.cellsSet(path, p + 3 + k, ty);
-                k += 2;
-            }
-            p = p + 2 + n;
         }
         return 0;
     }
@@ -917,7 +1177,8 @@ final class Htmlclip {
                     k += 1;
                 }
                 hcMatrix(images, os, placed, frags, box, p, matrix);
-                int rule = hcShape(t, from, to, ctx, x, y, w, h, edges, radii, path);
+                Port.Cells inPage = Port.newCells();
+                int rule = hcShapeIn(t, from, to, ctx, x, y, w, h, edges, radii, matrix, inPage, path);
                 if ((rule >= 0) && (Port.cellsLen(path) == 0)) {
                     Vectorpath.vpMove(path, x * 16, y * 16);
                     Vectorpath.vpLine(path, x * 16, y * 16);
@@ -927,7 +1188,9 @@ final class Htmlclip {
                     hcFarFit(path);
                 }
                 if (rule >= 0) {
-                    hcTransformPath(matrix, path);
+                    if (Port.cellsLen(inPage) == 0) {
+                        hcFarPlace(matrix, path);
+                    }
                     Port.cellsSet(offsets, p, Port.cellsLen(records));
                     Port.cellsPush(records, 1);
                     Port.cellsPush(records, rule);
@@ -955,6 +1218,7 @@ final class Htmlclip {
                         Displaylist.dlPutTransform(mask, total);
                         Svgasset.saCopy(svg, 5, count, mask);
                         Displaylist.dlPutUntransform(mask);
+                        hcFarMask(mask);
                         Port.cellsSet(offsets, p, Port.cellsLen(records));
                         Port.cellsPush(records, 2);
                         Port.cellsPush(records, 0);

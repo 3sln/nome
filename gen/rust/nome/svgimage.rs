@@ -1212,35 +1212,46 @@ pub(crate) fn si_page_scope_budget(source: &mut crate::port::Cells, faces: &[&[u
                 return -1;
             }
             sa_copy(source, at + 2 + header, count, raw_mask);
-            if pe_resolve(raw_mask, w, h, matrix, 0, mask) == 0 {
-                return -1;
-            }
             sa_copy(source, at + 2 + header + count, total - header - count, child);
-            if si_mask_images_budget(mask, mode, prepared, bgbase, data, rows, limit_budget) < 0 {
-                return -1;
+            let mut id: i32 = -1;
+            if pe_resolve(raw_mask, w, h, matrix, 0, mask) != 0 {
+                if si_mask_images_budget(mask, mode, prepared, bgbase, data, rows, limit_budget) < 0 {
+                    return -1;
+                }
+                if si_expand_budget(mask, w, h, 0, prepared, bgbase, data, rows, resolved, limit_budget) == 0 {
+                    return -1;
+                }
+                if sb_paint_bounds(resolved, w, h, bounds) != 0 {
+                    id = si_group(resolved, w, h, bounds, data, rows);
+                    if id < 0 {
+                        return -1;
+                    }
+                }
             }
-            if si_expand_budget(mask, w, h, 0, prepared, bgbase, data, rows, resolved, limit_budget) == 0 {
-                return -1;
+            if id >= 0 {
+                crate::port::cells_set(rows, (id * pd_image_stride()) + 7, -3);
+                crate::port::cells_push(out, dl_mask_push());
+                crate::port::cells_push(out, 2);
+                crate::port::cells_push(out, id);
+                crate::port::cells_push(out, mode);
+            } else {
+                let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                vp_move(none, 0, 0);
+                vp_line(none, 0, 0);
+                vp_close(none);
+                dl_put_curve_clip(out, 0, none);
             }
-            if sb_paint_bounds(resolved, w, h, bounds) == 0 {
-                return -1;
-            }
-            let id: i32 = si_group(resolved, w, h, bounds, data, rows);
-            if id < 0 {
-                return -1;
-            }
-            crate::port::cells_set(rows, (id * pd_image_stride()) + 7, -3);
-            crate::port::cells_push(out, dl_mask_push());
-            crate::port::cells_push(out, 2);
-            crate::port::cells_push(out, id);
-            crate::port::cells_push(out, mode);
             sr_expand_budget(child, faces, data, rows, limit_budget);
             si_variants_budget(child, data, rows, prepared, bgbase, limit_budget);
             if si_page_scope_budget(child, faces, w, h, depth + 1, matrix, prepared, bgbase, data, rows, out, limit_budget) < 0 {
                 return -1;
             }
-            crate::port::cells_push(out, dl_mask_pop());
-            crate::port::cells_push(out, 0);
+            if id >= 0 {
+                crate::port::cells_push(out, dl_mask_pop());
+                crate::port::cells_push(out, 0);
+            } else {
+                dl_put_unclip(out);
+            }
         } else {
             sa_copy(source, at, next - at, out);
         }

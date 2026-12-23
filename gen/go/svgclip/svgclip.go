@@ -227,7 +227,43 @@ func ScBounds(tape *port.Cells, bounds *port.Cells) int32 {
 	return scTapeBounds(tape, identity, 0, bounds)
 }
 
-func scNode(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, el int32, parent *port.Cells, vw int32, vh int32, tolerance int32, depth int32, out *port.Cells) int32 {
+func scFarUnit(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, vw int32, vh int32, far int32) int32 {
+	// 1024 for a child within vp-limit at 1024 a unit (or `far` 0),
+	// else the finest unit, 64 or 1, its coordinates fit in.
+	if far == 0 {
+		return 1024
+	}
+	var whole *port.Cells = port.NewCells()
+	var at int32 = 0
+	var reach int32 = 0
+	if svgshape.ShShapeAt(styles, values, nodes, attrs, text, el, vw, vh, 1, 1, whole) == 0 {
+		return 1024
+	}
+	for at < port.CellsLen(whole) {
+		var n int32 = port.CellsAt(whole, at+1)
+		var k int32 = 0
+		for k < n {
+			var v int32 = port.CellsAt(whole, at+2+k)
+			if v < 0 {
+				v = 0 - v
+			}
+			if v > reach {
+				reach = v
+			}
+			k += 1
+		}
+		at = at + 2 + n
+	}
+	if reach <= (vectorpath.VpLimit() / 1024) {
+		return 1024
+	}
+	if reach < (vectorpath.VpLimit() / 64) {
+		return 64
+	}
+	return 1
+}
+
+func scNode(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, el int32, parent *port.Cells, vw int32, vh int32, tolerance int32, depth int32, far int32, out *port.Cells) int32 {
 	if (depth > 64) || (port.CellsLen(out) > 1048576) {
 		return 0
 	}
@@ -276,12 +312,12 @@ func scNode(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 						return 0
 					}
 					displaylist.DlPutTransform(body, viewport)
-					if scNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, rs, rv, ids, target, computed, port.CellsAt(bases, 0), port.CellsAt(bases, 1), vectorpath.VpLocalTolerance(viewport, localTolerance), depth+1, body) == 0 {
+					if scNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, rs, rv, ids, target, computed, port.CellsAt(bases, 0), port.CellsAt(bases, 1), vectorpath.VpLocalTolerance(viewport, localTolerance), depth+1, far, body) == 0 {
 						return 0
 					}
 					displaylist.DlPutUntransform(body)
 				}
-			} else if scNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, rs, rv, ids, target, computed, vw, vh, localTolerance, depth+1, body) == 0 {
+			} else if scNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, rs, rv, ids, target, computed, vw, vh, localTolerance, depth+1, far, body) == 0 {
 				return 0
 			}
 			displaylist.DlPutUntransform(body)
@@ -295,23 +331,41 @@ func scNode(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 			return 0
 		}
 	} else {
-		if svgshape.ShShape(styles, values, nodes, attrs, text, el, vw, vh, localTolerance, path) == 0 {
-			if svgshape.ShResourceEllipse(styles, values, nodes, attrs, text, el, vw, vh, localTolerance, path) == 0 {
+		var unit int32 = scFarUnit(styles, values, nodes, attrs, text, el, vw, vh, far)
+		if unit == 1024 {
+			if svgshape.ShShape(styles, values, nodes, attrs, text, el, vw, vh, localTolerance, path) == 0 {
+				if svgshape.ShResourceEllipse(styles, values, nodes, attrs, text, el, vw, vh, localTolerance, path) == 0 {
+					return 0
+				}
+			}
+			if (port.CellsAt(computed, 11) == 0) && (port.CellsLen(path) > 0) {
+				displaylist.DlPutCurve(body, port.CellsAt(computed, 28), 0, -1, path)
+			}
+		} else {
+			var scale *port.Cells = port.NewCells()
+			var coarse int32 = (localTolerance * unit) / 1024
+			if coarse < 1 {
+				coarse = 1
+			}
+			if svgshape.ShShapeAt(styles, values, nodes, attrs, text, el, vw, vh, coarse, unit, path) == 0 {
 				return 0
 			}
-		}
-		if (port.CellsAt(computed, 11) == 0) && (port.CellsLen(path) > 0) {
-			displaylist.DlPutCurve(body, port.CellsAt(computed, 28), 0, -1, path)
+			svgparse.SvMatrix(scale, (1024/unit)*65536, 0, 0, (1024/unit)*65536, 0, 0)
+			if (port.CellsAt(computed, 11) == 0) && (port.CellsLen(path) > 0) {
+				displaylist.DlPutTransform(body, scale)
+				displaylist.DlPutCurve(body, port.CellsAt(computed, 28), 0, -1, path)
+				displaylist.DlPutUntransform(body)
+			}
 		}
 		var child int32 = dom.NodeAt(nodes, el, dom.NfFirst())
 		for child >= 0 {
-			if scNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, child, computed, vw, vh, localTolerance, depth+1, body) == 0 {
+			if scNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, child, computed, vw, vh, localTolerance, depth+1, far, body) == 0 {
 				return 0
 			}
 			child = dom.NodeAt(nodes, child, dom.NfNext())
 		}
 	}
-	if ScWrapText(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, localTolerance, depth+1, body, effect) == 0 {
+	if scWrapAt(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, localTolerance, depth+1, far, body, effect) == 0 {
 		return 0
 	}
 	displaylist.DlPutTransform(out, local)
@@ -320,7 +374,7 @@ func scNode(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 	return 1
 }
 
-func scResource(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, el int32, computed *port.Cells, vw int32, vh int32, tolerance int32, depth int32, content *port.Cells, referenceBox *port.Cells, out *port.Cells) int32 {
+func scResource(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, el int32, computed *port.Cells, vw int32, vh int32, tolerance int32, depth int32, far int32, content *port.Cells, referenceBox *port.Cells, out *port.Cells) int32 {
 	computedV := computed.V
 	contentV := content.V
 	if (depth > 64) || (int32(len(contentV)) > 1048576) {
@@ -389,7 +443,7 @@ func scResource(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.
 	svgstyle.SsSourceCompute(nodes, styles, values, clip, paint)
 	child = dom.NodeAt(nodes, clip, dom.NfFirst())
 	for child >= 0 {
-		if scNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, child, paint, cw, ch, clipTolerance, depth+1, clipContent) == 0 {
+		if scNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, child, paint, cw, ch, clipTolerance, depth+1, far, clipContent) == 0 {
 			return 0
 		}
 		child = dom.NodeAt(nodes, child, dom.NfNext())
@@ -402,7 +456,7 @@ func scResource(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.
 	svgasset.SaCopy(clipContent, 0, port.CellsLen(clipContent), mask)
 	displaylist.DlPutUntransform(mask)
 	displaylist.DlPutUntransform(mask)
-	if scResource(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, clip, paint, cw, ch, tolerance, depth+1, mask, referenceBox, clipEffects) == 0 {
+	if scResource(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, clip, paint, cw, ch, tolerance, depth+1, far, mask, referenceBox, clipEffects) == 0 {
 		return 0
 	}
 	if (port.CellsLen(out) + port.CellsLen(clipEffects) + int32(len(contentV))) > 1048576 {
@@ -418,7 +472,7 @@ func scResource(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.
 	return 1
 }
 
-func ScWrapText(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, el int32, computed *port.Cells, vw int32, vh int32, tolerance int32, depth int32, content *port.Cells, out *port.Cells) int32 {
+func scWrapAt(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, el int32, computed *port.Cells, vw int32, vh int32, tolerance int32, depth int32, far int32, content *port.Cells, out *port.Cells) int32 {
 	computedV := computed.V
 	contentV := content.V
 	if computedV[27] <= 0 {
@@ -433,7 +487,11 @@ func ScWrapText(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.
 	} else {
 		ScBounds(content, box)
 	}
-	return scResource(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, tolerance, depth, content, box, out)
+	return scResource(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, tolerance, depth, far, content, box, out)
+}
+
+func ScWrapText(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, el int32, computed *port.Cells, vw int32, vh int32, tolerance int32, depth int32, content *port.Cells, out *port.Cells) int32 {
+	return scWrapAt(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, tolerance, depth, 0, content, out)
 }
 
 func ScWrap(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, computed *port.Cells, vw int32, vh int32, tolerance int32, depth int32, content *port.Cells, out *port.Cells) int32 {
@@ -469,7 +527,7 @@ func ScCssClip(nodes *port.Cells, attrs *port.Cells, text *port.Cells, reference
 		port.CellsPush(values, port.BlobU8(reference, k))
 		k += 1
 	}
-	var drawn int32 = scResource([][]byte{}, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), nodes, attrs, text, styles, values, ids, 0, computed, vw, vh, 64, 0, port.NewCells(), box, out)
+	var drawn int32 = scResource([][]byte{}, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), nodes, attrs, text, styles, values, ids, 0, computed, vw, vh, 64, 0, 1, port.NewCells(), box, out)
 	port.CellsDrop(styles, builtStyles)
 	port.CellsDrop(values, builtValues)
 	return drawn

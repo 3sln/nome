@@ -15,7 +15,7 @@
             [nome.dom :refer [node-at node-put node-count attr-at nf-start nf-span nf-kind nk-element nf-first nf-last nf-next nf-parent nf-prev nf-ns nf-attrs af-name af-name-span af-value af-value-span af-next af-ns]]
             [nome.cmyk :refer [cy-of-cells]]
             [nome.svgdata :refer [sn-baseline-shift sn-sub sn-super sn-baseline sn-flood-color sn-flood-opacity sn-lighting-color sn-color-interpolation-filters sn-paint-order sn-vector-effect sn-transform-origin sn-markers sn-normal sn-non-scaling-stroke sn-filter sn-image-rendering sn-mix-blend-mode sn-isolation sd-row sd-byte sd-is sd-blob-is sd-fold-is sd-text sd-attr sd-white sn-style sn-white-space sn-auto sn-inherit sn-initial sn-unset sn-none sn-current-color sn-nonzero sn-evenodd sn-butt sn-round sn-square sn-miter sn-bevel sn-hidden sn-collapse sn-visible sn-color sn-fill sn-stroke sn-stroke-width sn-fill-rule sn-stroke-linecap sn-stroke-linejoin sn-stroke-miterlimit sn-stroke-dasharray sn-stroke-dashoffset sn-display sn-visibility sn-overflow sn-x sn-y sn-width sn-height sn-cx sn-cy sn-r sn-rx sn-ry sn-stop-color sn-stop-opacity sn-fill-opacity sn-stroke-opacity sn-opacity sn-clip-reference sn-clip-rule sn-marker sn-marker-start sn-marker-mid sn-marker-end sn-context-fill sn-context-stroke sn-mask sn-mask-image sn-mask-type sn-mask-mode sn-alpha sn-luminance sn-match-source sn-color-interpolation sn-s-rgb sn-linear-rgb]]
-            [nome.svgparse :refer [sv-length sv-numbers sv-gap]]
+            [nome.svgparse :refer [sv-length sv-length-at sv-numbers sv-gap]]
             [nome.svgpath :refer [sp-number]]
             [nome.vectorpath :refer [vp-error vp-div]]
             [nome.csstokens :refer [css-tokenize ct-whitespace ct-comment ct-ident]]
@@ -537,7 +537,8 @@
     (while (< i n) (do (bytes-push raw (cells-at values (+ start i))) (set i (+ i 1))))
     (ss-decode (bytes-blob raw) 8 -1 dash)) (return 0))
 
-(defn ^:pub ^I32 ss-length [^Cells styles ^Cells values ^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 word ^I32 basis ^I32 fallback]
+(defn ^:pub ^I32 ss-length-at [^Cells styles ^Cells values ^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 word ^I32 basis ^I32 fallback ^I32 unit]
+  (comment "D1836: `ss-length` in `unit` parts of a user unit (sv-length-at).")
   (let [^:mut ^I32 p 13 ^Bytes raw (new-bytes)]
     (while (< p (ss-stride))
       (do (if (== (ss-prop p) word)
@@ -545,8 +546,10 @@
               (if (== (cells-at styles (+ at 5)) 1)
                 (let [^:mut ^I32 j 0 ^I32 n (cells-at styles (+ at 1)) ^I32 from (cells-at styles at)]
                   (while (< j n) (do (bytes-push raw (cells-at values (+ from j))) (set j (+ j 1))))
-                  (return (sv-length (bytes-blob raw) basis fallback)))))) (set p (+ p 1))))
-    (sd-attr nodes attrs text el word 0 raw) (return (sv-length (bytes-blob raw) basis fallback))))
+                  (return (sv-length-at (bytes-blob raw) basis fallback unit)))))) (set p (+ p 1))))
+    (sd-attr nodes attrs text el word 0 raw) (return (sv-length-at (bytes-blob raw) basis fallback unit))))
+(defn ^:pub ^I32 ss-length [^Cells styles ^Cells values ^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 word ^I32 basis ^I32 fallback]
+  (return (ss-length-at styles values nodes attrs text el word basis fallback 1024)))
 
 (defn ^:pub ^I32 ss-source-compute [^Cells nodes ^Cells styles ^Cells values ^I32 el ^:mut ^Cells out]
  (let [^Cells chain (new-cells) ^:mut ^I32 node el ^:mut ^I32 depth 0]

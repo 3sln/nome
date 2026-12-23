@@ -541,7 +541,291 @@ func HcFarFit(path *port.Cells) int32 {
 	return 1
 }
 
-func HcShape(t []byte, from int32, to int32, ctx0 *port.Cells, x int32, y int32, w int32, h int32, edges *port.Cells, boxRadii *port.Cells, path *port.Cells) int32 {
+func hcTransformPath(matrix *port.Cells, path *port.Cells) int32 {
+	pathV := path.V
+	var p int32 = 0
+	for p < int32(len(pathV)) {
+		var n int32 = pathV[p+1]
+		var k int32 = 0
+		for k < n {
+			var x int32 = pathV[p+2+k]
+			var y int32 = pathV[p+3+k]
+			var tx int32 = vectorpath.VpTransform(matrix, 0, x, y, 0)
+			var ty int32 = vectorpath.VpTransform(matrix, 0, x, y, 1)
+			pathV[p+2+k] = tx
+			pathV[p+3+k] = ty
+			k += 2
+		}
+		p = p + 2 + n
+	}
+	return 0
+}
+
+func hcFarMul(a int32, x int64) int64 {
+	// a (Q16) times x, over 65,536, in halves so that no product
+	// passes 2^56 while |x| < 2^40.
+	var hi int64 = x / int64(65536)
+	var lo int64 = x - (hi * int64(65536))
+	return (int64(a) * hi) + ((int64(a) * lo) / int64(65536))
+}
+
+func hcFarWalk(stack *port.Cells, path *port.Cells, first int32, count int32, pm int32, pox int32, poy int32, div int32, src *port.Cells) int64 {
+	stackV := stack.V
+	pathV := path.V
+	// The ops of `path` (cells first..first+count, each value v the
+	// path units v * pm from pox, poy) through
+	// `stack`'s matrices, the last innermost: the largest |coordinate| in
+	// path units, or -1 past 2^40 (1,073,741,824px) on the way. A `div`
+	// above 0 also writes the ops to `src` in path units / div.
+	var at int32 = first
+	var end int32 = first + count
+	var reach int64 = int64(0)
+	var bound int64 = int64(1099511627776)
+	for at < end {
+		var n int32 = pathV[at+1]
+		var k int32 = 0
+		if div > 0 {
+			port.CellsPush(src, pathV[at])
+			port.CellsPush(src, n)
+		}
+		for k < n {
+			var x int64 = (int64(pathV[at+2+k]) * int64(pm)) + int64(pox)
+			var y int64 = (int64(pathV[at+3+k]) * int64(pm)) + int64(poy)
+			var m int32 = (int32(len(stackV)) / 6) - 1
+			for m >= 0 {
+				var o int32 = m * 6
+				var tx int64 = (hcFarMul(stackV[o], x) + hcFarMul(stackV[o+2], y)) + int64(stackV[o+4])
+				var ty int64 = (hcFarMul(stackV[o+1], x) + hcFarMul(stackV[o+3], y)) + int64(stackV[o+5])
+				if ((tx > bound) || (tx < (int64(0) - bound))) || ((ty > bound) || (ty < (int64(0) - bound))) {
+					return int64(-1)
+				}
+				x = tx
+				y = ty
+				m -= 1
+			}
+			if x > reach {
+				reach = x
+			}
+			if (int64(0) - x) > reach {
+				reach = int64(0) - x
+			}
+			if y > reach {
+				reach = y
+			}
+			if (int64(0) - y) > reach {
+				reach = int64(0) - y
+			}
+			if div > 0 {
+				port.CellsPush(src, int32(x/int64(div)))
+				port.CellsPush(src, int32(y/int64(div)))
+			}
+			k += 2
+		}
+		at = (at + 2) + n
+	}
+	return reach
+}
+
+func hcFarInto(stack *port.Cells, path *port.Cells, first int32, count int32, pm int32, pox int32, poy int32, reach int64, out *port.Cells) int32 {
+	// `out` is the path (hc-far-walk's cells and units) through `stack`
+	// cut to the far square, its image's `reach` known: 1, or 0 past
+	// 2^40 path units.
+	port.CellsDrop(out, 0)
+	if reach < int64(0) {
+		return 0
+	}
+	var src *port.Cells = port.NewCells()
+	var div int32 = 16
+	var mul int32 = 1
+	if reach >= (int64(16) * int64(2147483647)) {
+		div = 1024
+		mul = 64
+	}
+	hcFarWalk(stack, path, first, count, pm, pox, poy, div, src)
+	hcFarOps(src, mul, 1, int64(0), int64(0), out)
+	return 1
+}
+
+func hcFarFrame(stack *port.Cells, path *port.Cells, first int32, count int32, out *port.Cells) int32 {
+	// `out` is the path (cells first..first+count, path units) through
+	// `stack`, cut to the far square, when its image passes vp-limit: 1;
+	// else 0.
+	port.CellsDrop(out, 0)
+	if vectorpath.VpValid(path, first, count) == 0 {
+		return 0
+	}
+	var reach int64 = hcFarWalk(stack, path, first, count, 1, 0, 0, 0, port.NewCells())
+	if reach <= int64(vectorpath.VpLimit()) {
+		return 0
+	}
+	return hcFarInto(stack, path, first, count, 1, 0, 0, reach, out)
+}
+
+func HcFarPlace(matrix *port.Cells, path *port.Cells) int32 {
+	// A CSS clip path into the page through its box's `matrix`: cut
+	// there when its image passes vp-limit, else transformed as before.
+	var cut *port.Cells = port.NewCells()
+	if hcFarFrame(matrix, path, 0, port.CellsLen(path), cut) == 1 {
+		port.CellsDrop(path, 0)
+		svgasset.SaCopy(cut, 0, port.CellsLen(cut), path)
+		return 1
+	}
+	hcTransformPath(matrix, path)
+	return 0
+}
+
+func hcFarShift(base *port.Cells) int32 {
+	baseV := base.V
+	// 1 when every matrix of `base` only translates (its sum is then
+	// the frame's offset), else 0.
+	var k int32 = 0
+	for k < int32(len(baseV)) {
+		if ((baseV[k] != 65536) || (baseV[k+1] != 0)) || ((baseV[k+2] != 0) || (baseV[k+3] != 65536)) {
+			return 0
+		}
+		k += 6
+	}
+	return 1
+}
+
+func hcFarScope(mask *port.Cells, base *port.Cells, depth int32, out *port.Cells) int32 {
+	maskV := mask.V
+	baseV := base.V
+	// An SVG clip mask (curves under op 13/14 transforms) in the frame
+	// `base` (matrices it cannot pop, the last innermost) puts it in
+	// the page, written to `out`: each curve whose image passes vp-limit
+	// is written cut in the page -- in this tape's own frame when `base`
+	// does more than translate -- its transforms popped round it and
+	// pushed again, and a transform then left round nothing dropped, as a
+	// composition nothing needs may itself pass the limit. The cuts made;
+	// a nested mask (op 20, a clipPath's own clip-path) is gone into.
+	port.CellsDrop(out, 0)
+	if depth > 16 {
+		svgasset.SaCopy(mask, 0, int32(len(maskV)), out)
+		return 0
+	}
+	var stack *port.Cells = port.NewCells()
+	var frame *port.Cells = port.NewCells()
+	var at int32 = 0
+	var cuts int32 = 0
+	var shift int32 = hcFarShift(base)
+	var dx int32 = 0
+	var dy int32 = 0
+	var b int32 = 0
+	for b < int32(len(baseV)) {
+		dx += baseV[b+4]
+		dy += baseV[b+5]
+		b += 6
+	}
+	for at < int32(len(maskV)) {
+		var op int32 = displaylist.DlOp(mask, at)
+		var next int32 = displaylist.DlNext(mask, at)
+		var size int32 = displaylist.DlLen(mask, at)
+		var path *port.Cells = port.NewCells()
+		var taken int32 = 0
+		if op == 13 {
+			svgasset.SaCopy(mask, at+2, 6, stack)
+		}
+		if (op == 14) && (port.CellsLen(stack) >= 6) {
+			port.CellsDrop(stack, port.CellsLen(stack)-6)
+		}
+		port.CellsDrop(frame, 0)
+		if shift == 1 {
+			svgasset.SaCopy(base, 0, int32(len(baseV)), frame)
+		}
+		svgasset.SaCopy(stack, 0, port.CellsLen(stack), frame)
+		if op == 10 {
+			if hcFarFrame(frame, mask, at+5, size-3, path) == 1 {
+				var pops int32 = port.CellsLen(stack) / 6
+				var k int32 = 0
+				if shift == 1 {
+					hcOffset(path, 0-dx, 0-dy)
+				}
+				for k < pops {
+					port.CellsPush(out, 14)
+					port.CellsPush(out, 0)
+					k += 1
+				}
+				displaylist.DlPutCurve(out, displaylist.DlArg(mask, at, 0), displaylist.DlArg(mask, at, 1), displaylist.DlArg(mask, at, 2), path)
+				k = 0
+				for k < pops {
+					port.CellsPush(out, 13)
+					port.CellsPush(out, 6)
+					svgasset.SaCopy(stack, k*6, 6, out)
+					k += 1
+				}
+				cuts += 1
+				taken = 1
+			}
+		}
+		if (op == 20) && (size >= 3) {
+			var count int32 = displaylist.DlArg(mask, at, 2)
+			var inner *port.Cells = port.NewCells()
+			var rest *port.Cells = port.NewCells()
+			var innerOut *port.Cells = port.NewCells()
+			var restOut *port.Cells = port.NewCells()
+			var outer *port.Cells = port.NewCells()
+			if (count >= 0) && (count <= (size - 3)) {
+				svgasset.SaCopy(base, 0, int32(len(baseV)), outer)
+				svgasset.SaCopy(stack, 0, port.CellsLen(stack), outer)
+				svgasset.SaCopy(mask, at+5, count, inner)
+				svgasset.SaCopy(mask, (at+5)+count, (size-3)-count, rest)
+				var c1 int32 = hcFarScope(inner, outer, depth+1, innerOut)
+				var c2 int32 = hcFarScope(rest, outer, depth+1, restOut)
+				if (c1 + c2) > 0 {
+					port.CellsPush(out, 20)
+					port.CellsPush(out, (3+port.CellsLen(innerOut))+port.CellsLen(restOut))
+					port.CellsPush(out, displaylist.DlArg(mask, at, 0))
+					port.CellsPush(out, displaylist.DlArg(mask, at, 1))
+					port.CellsPush(out, port.CellsLen(innerOut))
+					svgasset.SaCopy(innerOut, 0, port.CellsLen(innerOut), out)
+					svgasset.SaCopy(restOut, 0, port.CellsLen(restOut), out)
+					cuts = (cuts + c1) + c2
+					taken = 1
+				}
+			}
+		}
+		if taken == 0 {
+			svgasset.SaCopy(mask, at, next-at, out)
+		}
+		at = next
+	}
+	if cuts == 0 {
+		return 0
+	}
+	var dropped int32 = 1
+	for dropped == 1 {
+		var kept *port.Cells = port.NewCells()
+		var i int32 = 0
+		dropped = 0
+		for i < port.CellsLen(out) {
+			var after int32 = displaylist.DlNext(out, i)
+			if (displaylist.DlOp(out, i) == 13) && ((after < port.CellsLen(out)) && (displaylist.DlOp(out, after) == 14)) {
+				dropped = 1
+				i = displaylist.DlNext(out, after)
+			} else {
+				svgasset.SaCopy(out, i, after-i, kept)
+				i = after
+			}
+		}
+		port.CellsDrop(out, 0)
+		svgasset.SaCopy(kept, 0, port.CellsLen(kept), out)
+	}
+	return cuts
+}
+
+func HcFarMask(mask *port.Cells) int32 {
+	// An SVG clip mask, from the page (hc-far-scope); others kept.
+	var out *port.Cells = port.NewCells()
+	var cuts int32 = hcFarScope(mask, port.NewCells(), 0, out)
+	if cuts > 0 {
+		port.CellsDrop(mask, 0)
+		svgasset.SaCopy(out, 0, port.CellsLen(out), mask)
+	}
+	return cuts
+}
+
+func hcShapeIn(t []byte, from int32, to int32, ctx0 *port.Cells, x int32, y int32, w int32, h int32, edges *port.Cells, boxRadii *port.Cells, matrix *port.Cells, placed *port.Cells, path *port.Cells) int32 {
 	ctx0V := ctx0.V
 	boxRadiiV := boxRadii.V
 	port.CellsDrop(path, 0)
@@ -671,7 +955,11 @@ func HcShape(t []byte, from int32, to int32, ctx0 *port.Cells, x int32, y int32,
 				mul = 64
 			}
 			port.CellsDrop(path, 0)
-			hcFarOps(lu, mul, 1, int64(bx/16), int64(by/16), path)
+			var reach int64 = hcFarWalk(matrix, lu, 0, port.CellsLen(lu), mul*16, bx, by, 0, port.NewCells())
+			if hcFarInto(matrix, lu, 0, port.CellsLen(lu), mul*16, bx, by, reach, path) == 0 {
+				return -1
+			}
+			port.CellsPush(placed, 1)
 			return rule
 		}
 		hcOffset(path, bx, by)
@@ -850,6 +1138,12 @@ func HcShape(t []byte, from int32, to int32, ctx0 *port.Cells, x int32, y int32,
 	return rule
 }
 
+func HcShape(t []byte, from int32, to int32, ctx0 *port.Cells, x int32, y int32, w int32, h int32, edges *port.Cells, boxRadii *port.Cells, path *port.Cells) int32 {
+	var identity *port.Cells = port.NewCells()
+	svgparse.SvMatrix(identity, 65536, 0, 0, 65536, 0, 0)
+	return hcShapeIn(t, from, to, ctx0, x, y, w, h, edges, boxRadii, identity, port.NewCells(), path)
+}
+
 func HcMatrix(images *port.Cells, start int32, placed *port.Cells, frags *port.Cells, box int32, p int32, total *port.Cells) int32 {
 	imagesV := images.V
 	var chain *port.Cells = port.NewCells()
@@ -886,26 +1180,6 @@ func HcMatrix(images *port.Cells, start int32, placed *port.Cells, frags *port.C
 			}
 		}
 		c -= 1
-	}
-	return 0
-}
-
-func hcTransformPath(matrix *port.Cells, path *port.Cells) int32 {
-	pathV := path.V
-	var p int32 = 0
-	for p < int32(len(pathV)) {
-		var n int32 = pathV[p+1]
-		var k int32 = 0
-		for k < n {
-			var x int32 = pathV[p+2+k]
-			var y int32 = pathV[p+3+k]
-			var tx int32 = vectorpath.VpTransform(matrix, 0, x, y, 0)
-			var ty int32 = vectorpath.VpTransform(matrix, 0, x, y, 1)
-			pathV[p+2+k] = tx
-			pathV[p+3+k] = ty
-			k += 2
-		}
-		p = p + 2 + n
 	}
 	return 0
 }
@@ -981,7 +1255,8 @@ func HcBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 				k += 1
 			}
 			HcMatrix(images, os, placed, frags, box, p, matrix)
-			var rule int32 = HcShape(t, from, to, ctx, x, y, w, h, edges, radii, path)
+			var inPage *port.Cells = port.NewCells()
+			var rule int32 = hcShapeIn(t, from, to, ctx, x, y, w, h, edges, radii, matrix, inPage, path)
 			if (rule >= 0) && (port.CellsLen(path) == 0) {
 				vectorpath.VpMove(path, x*16, y*16)
 				vectorpath.VpLine(path, x*16, y*16)
@@ -991,7 +1266,9 @@ func HcBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 				HcFarFit(path)
 			}
 			if rule >= 0 {
-				hcTransformPath(matrix, path)
+				if port.CellsLen(inPage) == 0 {
+					HcFarPlace(matrix, path)
+				}
 				port.CellsSet(offsets, p, port.CellsLen(records))
 				port.CellsPush(records, 1)
 				port.CellsPush(records, rule)
@@ -1019,6 +1296,7 @@ func HcBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 					displaylist.DlPutTransform(mask, total)
 					svgasset.SaCopy(svg, 5, count, mask)
 					displaylist.DlPutUntransform(mask)
+					HcFarMask(mask)
 					port.CellsSet(offsets, p, port.CellsLen(records))
 					port.CellsPush(records, 2)
 					port.CellsPush(records, 0)

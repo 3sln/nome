@@ -29101,6 +29101,85 @@ func main() {
         d:=mustNome(eng.Expand(`<style>body{margin:0}#probe{position:absolute;left:20px;top:20px;width:80px;height:40px;background:red;clip-path:path('M40 0H300000V40H40Z')}</style><div id=probe></div>`));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64}))
         check("D1834 far path() clips in the PDF",fmt.Sprint(bytes.Contains(readable(mustNome(eng.Emit(pr,d))),[]byte("\n49152 135 l"))),"true")
       }
+      // D1836 (B25 (11)). A CSS clip path's frame can take a cut path past
+      // the limit again: the box's `transform: scale(3)` (origin 0 0) puts
+      // the path's x 40px at 20 + 3 * 40 = 140px (8960 LU) and its foot at
+      // 20 + 3 * 40 = 140px; the cut is now made in the page, at 4194304.
+      check("D1836 far path() under scale(3) is cut in the page",clipPts("transform:scale(3);transform-origin:0 0;clip-path:path('M40 0H300000V40H40Z')"),
+        "1:8960,1280; 2:4194304,1280; 2:4194304,8960; 2:8960,8960; 4: /0")
+      check("D1836 far inset() under scale(3) is cut in the page",ext34("transform:scale(3);transform-origin:0 0;clip-path:inset(0 -300000px 0 40px)"),"8960,1280,4194304,8960")
+      // And a transform that shrinks: scale(.001), 65 in Q16, puts x
+      // 40000px at 20 + 40000 * 65 / 65536 = 59.67px (3819 LU) and the foot
+      // 40000px there too; cut before the transform (D1834), the far
+      // square's edge, 65,536px, landed at 20 + 65px on the page and took
+      // the rest of the clip away.
+      check("D1836 far path() under scale(.001) keeps the page",clipPts("transform:scale(.001);transform-origin:0 0;clip-path:path('M40000 0H100000000V40000H40000Z')"),
+        "1:3819,1280; 2:4194304,1280; 2:4194304,3819; 2:3819,3819; 4: /0")
+      // SVG <clipPath> children (CSS Masking 1 §5.1) past the limit: the
+      // first curve of the first mask (op 20) written in the page (no
+      // transform round it), op:x,y in page LU; "none" when every curve is
+      // still under its frame's transforms.
+      svgPts:=func(defs,css string)string{
+        d:=mustNome(eng.Expand(`<style>body{margin:0}#probe{position:absolute;left:20px;top:20px;width:80px;height:40px;background:red;`+css+`}</style><svg width="0" height="0" style="position:absolute"><defs>`+defs+`</defs></svg><div id=probe></div>`));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64}));t:=port.NewCells();pr.DisplayList(eng,d,0,t)
+        var first func(from,end int32)string
+        first=func(from,end int32)string{depth:=0
+          for a:=from;a<end;a=displaylist.DlNext(t,a){op:=displaylist.DlOp(t,a)
+            if op==13{depth++};if op==14{depth--}
+            if op==20{count:=displaylist.DlArg(t,a,2);if r:=first(a+5,a+5+count);r!="none"{return r};if r:=first(a+5+count,displaylist.DlNext(t,a));r!="none"{return r}}
+            if op==10&&depth==0{at:=a+5;stop:=a+2+displaylist.DlLen(t,a);var out []string
+              for at<stop{c:=port.CellsAt(t,at);n:=port.CellsAt(t,at+1);var pts []string;for j:=int32(0);j<n;j+=2{pts=append(pts,fmt.Sprintf("%d,%d",port.CellsAt(t,at+2+j)/16,port.CellsAt(t,at+3+j)/16))};out=append(out,fmt.Sprint(c,":",strings.Join(pts," ")));at+=2+n}
+              return strings.Join(out,"; ")}}
+          return "none"}
+        for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a){if displaylist.DlOp(t,a)==20{count:=displaylist.DlArg(t,a,2);return first(a+5,a+5+count)}}
+        return "none"}
+      svgExt:=func(defs,css string)string{
+        lx,ly,hx,hy:=1<<30,1<<30,-(1<<30),-(1<<30)
+        for _,cmd:=range strings.Split(svgPts(defs,css),"; "){
+          parts:=strings.SplitN(cmd,":",2);if len(parts)<2 {continue}
+          for _,pt:=range strings.Fields(parts[1]){var x,y int;if n,_:=fmt.Sscanf(pt,"%d,%d",&x,&y);n==2{if x<lx{lx=x};if y<ly{ly=y};if x>hx{hx=x};if y>hy{hy=y}}}
+        }
+        if lx>hx{return "none"}
+        return fmt.Sprint(lx,",",ly,",",hx,",",hy)
+      }
+      // x 20px from the probe's left edge is 40px on the page (2560 LU),
+      // its top 1280 and foot 3840; it was read as width 0, an empty clip.
+      cut36:="1:2560,1280; 2:4194304,1280; 2:4194304,3840; 2:2560,3840; 2:2560,1280; 4:"
+      check("D1836 far SVG clip rect is cut in the page",svgPts(`<clipPath id="c"><rect x="20" width="300000" height="40"/></clipPath>`,"clip-path:url(#c)"),cut36)
+      check("D1836 far SVG clip rect past 2,097,152 units too",svgPts(`<clipPath id="c"><rect x="20" width="3000000" height="40"/></clipPath>`,"clip-path:url(#c)"),cut36)
+      check("D1836 far SVG clip path",svgExt(`<clipPath id="c"><path d="M20 0H300000V40H20Z"/></clipPath>`,"clip-path:url(#c)"),"2560,1280,4194304,3840")
+      check("D1836 far SVG clip polygon",svgExt(`<clipPath id="c"><polygon points="20,0 300000,0 300000,40 20,40"/></clipPath>`,"clip-path:url(#c)"),"2560,1280,4194304,3840")
+      // A circle of radius 150000 centred 150020 units right: its left
+      // point is the probe's x 20 (2560), and the square cuts its top and
+      // foot at the page square's -65,536 and 65,536px.
+      check("D1836 far SVG clip circle",svgExt(`<clipPath id="c"><circle cx="150020" cy="20" r="150000"/></clipPath>`,"clip-path:url(#c)"),"2560,-4194304,4194304,4194304")
+      // The child's own transform: scale(2) of x 10, width 150000.
+      check("D1836 far SVG clip child under its transform",svgPts(`<clipPath id="c"><rect x="10" width="150000" height="20" transform="scale(2)"/></clipPath>`,"clip-path:url(#c)"),cut36)
+      // The box's: scale(3) about its corner puts x 20 at 20 + 60px = 80px
+      // (5120) and the foot 40 at 140px (8960).
+      check("D1836 far SVG clip under the box's scale(3)",svgExt(`<clipPath id="c"><rect x="20" width="300000" height="40"/></clipPath>`,"transform:scale(3);transform-origin:0 0;clip-path:url(#c)"),"5120,1280,4194304,8960")
+      // A clipPath's own clip-path (op 20 within the mask) is cut too, in
+      // the frame the box's offset puts it in (D1514's square is in the
+      // page: its edge is 65,536 - 20px = 4193024 LU into the box), its
+      // foot 30px (1920).
+      check("D1836 far SVG clip within a clipped clipPath",svgExt(`<clipPath id="o"><rect width="300000" height="30"/></clipPath><clipPath id="c" clip-path="url(#o)"><rect x="20" width="300000" height="40"/></clipPath>`,"clip-path:url(#c)"),"0,0,4193024,1920")
+      check("D1836 near SVG clip stays under its transforms",svgPts(`<clipPath id="c"><rect x="20" width="200" height="40"/></clipPath>`,"clip-path:url(#c)"),"none")
+      // D1835. objectBoundingBox: x .25 of the 80px box is 40px on the page
+      // and width 2000 of it 160,000px: past the limit once composed, which
+      // FAILED THE RENDER ("HTML mask lowering failed").
+      obb35:=`<clipPath id="c" clipPathUnits="objectBoundingBox"><rect x=".25" width="2000" height="1"/></clipPath>`
+      check("D1835 far objectBoundingBox clip is cut in the page",svgPts(obb35,"clip-path:url(#c)"),cut36)
+      emit35:=func(defs string)(string,[]byte){
+        d:=mustNome(eng.Expand(`<style>body{margin:0}#probe{position:absolute;left:20px;top:20px;width:80px;height:40px;background:red;clip-path:url(#c)}</style><svg width="0" height="0" style="position:absolute"><defs>`+defs+`</defs></svg><div id=probe></div>`));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64}))
+        pdf,err:=eng.Emit(pr,d);if err!=nil{return err.Error(),nil};return "ok",readable(pdf)}
+      {got,pdf:=emit35(obb35);check("D1835 far objectBoundingBox clip renders",got,"ok");check("D1835 far objectBoundingBox clip is a soft mask",fmt.Sprint(bytes.Contains(pdf,[]byte("/SMask"))),"true")}
+      // A mask the page cannot hold (here a child scaled 2000 times in an
+      // objectBoundingBox clip: 80,000,000,000px, past the 2^40 path units
+      // a cut is taken through) is not a render error either: CSS Masking
+      // 1 adds nothing for a child that cannot be drawn, so the content is
+      // drawn under an empty clip (a point, D1531's) and not seen.
+      {got,pdf:=emit35(`<clipPath id="c" clipPathUnits="objectBoundingBox"><rect width="100000" height="1" transform="scale(2000)"/></clipPath>`)
+        check("D1835 a clip mask that cannot be lowered renders",got,"ok")
+        check("D1835 a clip mask that cannot be lowered hides its content",fmt.Sprint(bytes.Contains(pdf,[]byte("0 0 0 0 re\nW\nn\n")),bytes.Contains(pdf,[]byte("/SMask"))),"true false")}
       // css-shapes-1 §3: `all the lengths expressed in percentages are resolved
       // from the used dimensions of THE REFERENCE BOX` -- `round 10%` on the 80
       // by 40px border box is 8px across (512) and 4px down, not 10% of the 50px

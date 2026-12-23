@@ -209,7 +209,42 @@ pub fn sc_bounds(tape: &mut crate::port::Cells, mut bounds: &mut crate::port::Ce
     sv_matrix(identity, 65536, 0, 0, 65536, 0, 0);
     return sc_tape_bounds(tape, identity, 0, bounds);
 }
-pub(crate) fn sc_node(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, ids: &mut crate::port::Cells, el: i32, parent: &mut crate::port::Cells, vw: i32, vh: i32, tolerance: i32, depth: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn sc_far_unit(styles: &mut crate::port::Cells, values: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, vw: i32, vh: i32, far: i32) -> i32 {
+    // 1024 for a child within vp-limit at 1024 a unit (or `far` 0),
+    // else the finest unit, 64 or 1, its coordinates fit in.
+    if far == 0 {
+        return 1024;
+    }
+    let whole: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut at: i32 = 0;
+    let mut reach: i32 = 0;
+    if sh_shape_at(styles, values, nodes, attrs, text, el, vw, vh, 1, 1, whole) == 0 {
+        return 1024;
+    }
+    while at < crate::port::cells_len(whole) {
+        let n: i32 = crate::port::cells_at(whole, at + 1);
+        let mut k: i32 = 0;
+        while k < n {
+            let mut v: i32 = crate::port::cells_at(whole, at + 2 + k);
+            if v < 0 {
+                v = 0 - v;
+            }
+            if v > reach {
+                reach = v;
+            }
+            k += 1;
+        }
+        at = at + 2 + n;
+    }
+    if reach <= (vp_limit() / 1024) {
+        return 1024;
+    }
+    if reach < (vp_limit() / 64) {
+        return 64;
+    }
+    return 1;
+}
+pub(crate) fn sc_node(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, ids: &mut crate::port::Cells, el: i32, parent: &mut crate::port::Cells, vw: i32, vh: i32, tolerance: i32, depth: i32, far: i32, mut out: &mut crate::port::Cells) -> i32 {
     if (depth > 64) || (crate::port::cells_len(out) > 1048576) {
         return 0;
     }
@@ -258,12 +293,12 @@ pub(crate) fn sc_node(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut un
                         return 0;
                     }
                     dl_put_transform(body, viewport);
-                    if sc_node(faces, fontdata, uni, wc, pd, nodes, attrs, text, rs, rv, ids, target, computed, crate::port::cells_at(bases, 0), crate::port::cells_at(bases, 1), vp_local_tolerance(viewport, local_tolerance), depth + 1, body) == 0 {
+                    if sc_node(faces, fontdata, uni, wc, pd, nodes, attrs, text, rs, rv, ids, target, computed, crate::port::cells_at(bases, 0), crate::port::cells_at(bases, 1), vp_local_tolerance(viewport, local_tolerance), depth + 1, far, body) == 0 {
                         return 0;
                     }
                     dl_put_untransform(body);
                 }
-            } else if sc_node(faces, fontdata, uni, wc, pd, nodes, attrs, text, rs, rv, ids, target, computed, vw, vh, local_tolerance, depth + 1, body) == 0 {
+            } else if sc_node(faces, fontdata, uni, wc, pd, nodes, attrs, text, rs, rv, ids, target, computed, vw, vh, local_tolerance, depth + 1, far, body) == 0 {
                 return 0;
             }
             dl_put_untransform(body);
@@ -277,23 +312,41 @@ pub(crate) fn sc_node(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut un
             return 0;
         }
     } else {
-        if sh_shape(styles, values, nodes, attrs, text, el, vw, vh, local_tolerance, path) == 0 {
-            if sh_resource_ellipse(styles, values, nodes, attrs, text, el, vw, vh, local_tolerance, path) == 0 {
+        let unit: i32 = sc_far_unit(styles, values, nodes, attrs, text, el, vw, vh, far);
+        if unit == 1024 {
+            if sh_shape(styles, values, nodes, attrs, text, el, vw, vh, local_tolerance, path) == 0 {
+                if sh_resource_ellipse(styles, values, nodes, attrs, text, el, vw, vh, local_tolerance, path) == 0 {
+                    return 0;
+                }
+            }
+            if (crate::port::cells_at(computed, 11) == 0) && (crate::port::cells_len(path) > 0) {
+                dl_put_curve(body, crate::port::cells_at(computed, 28), 0, -1, path);
+            }
+        } else {
+            let scale: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut coarse: i32 = (local_tolerance * unit) / 1024;
+            if coarse < 1 {
+                coarse = 1;
+            }
+            if sh_shape_at(styles, values, nodes, attrs, text, el, vw, vh, coarse, unit, path) == 0 {
                 return 0;
             }
-        }
-        if (crate::port::cells_at(computed, 11) == 0) && (crate::port::cells_len(path) > 0) {
-            dl_put_curve(body, crate::port::cells_at(computed, 28), 0, -1, path);
+            sv_matrix(scale, (1024 / unit) * 65536, 0, 0, (1024 / unit) * 65536, 0, 0);
+            if (crate::port::cells_at(computed, 11) == 0) && (crate::port::cells_len(path) > 0) {
+                dl_put_transform(body, scale);
+                dl_put_curve(body, crate::port::cells_at(computed, 28), 0, -1, path);
+                dl_put_untransform(body);
+            }
         }
         let mut child: i32 = node_at(nodes, el, nf_first());
         while child >= 0 {
-            if sc_node(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, child, computed, vw, vh, local_tolerance, depth + 1, body) == 0 {
+            if sc_node(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, child, computed, vw, vh, local_tolerance, depth + 1, far, body) == 0 {
                 return 0;
             }
             child = node_at(nodes, child, nf_next());
         }
     }
-    if sc_wrap_text(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, local_tolerance, depth + 1, body, effect) == 0 {
+    if sc_wrap_at(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, local_tolerance, depth + 1, far, body, effect) == 0 {
         return 0;
     }
     dl_put_transform(out, local);
@@ -301,7 +354,7 @@ pub(crate) fn sc_node(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut un
     dl_put_untransform(out);
     return 1;
 }
-pub(crate) fn sc_resource(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, ids: &mut crate::port::Cells, el: i32, computed: &mut crate::port::Cells, vw: i32, vh: i32, tolerance: i32, depth: i32, content: &mut crate::port::Cells, reference_box: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn sc_resource(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, ids: &mut crate::port::Cells, el: i32, computed: &mut crate::port::Cells, vw: i32, vh: i32, tolerance: i32, depth: i32, far: i32, content: &mut crate::port::Cells, reference_box: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     if (depth > 64) || (crate::port::cells_len(content) > 1048576) {
         return 0;
     }
@@ -368,7 +421,7 @@ pub(crate) fn sc_resource(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mu
     ss_source_compute(nodes, styles, values, clip, paint);
     child = node_at(nodes, clip, nf_first());
     while child >= 0 {
-        if sc_node(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, child, paint, cw, ch, clip_tolerance, depth + 1, clip_content) == 0 {
+        if sc_node(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, child, paint, cw, ch, clip_tolerance, depth + 1, far, clip_content) == 0 {
             return 0;
         }
         child = node_at(nodes, child, nf_next());
@@ -381,7 +434,7 @@ pub(crate) fn sc_resource(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mu
     sa_copy(clip_content, 0, crate::port::cells_len(clip_content), mask);
     dl_put_untransform(mask);
     dl_put_untransform(mask);
-    if sc_resource(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, clip, paint, cw, ch, tolerance, depth + 1, mask, reference_box, clip_effects) == 0 {
+    if sc_resource(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, clip, paint, cw, ch, tolerance, depth + 1, far, mask, reference_box, clip_effects) == 0 {
         return 0;
     }
     if (crate::port::cells_len(out) + crate::port::cells_len(clip_effects) + crate::port::cells_len(content)) > 1048576 {
@@ -396,7 +449,7 @@ pub(crate) fn sc_resource(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mu
     sa_copy(content, 0, crate::port::cells_len(content), out);
     return 1;
 }
-pub fn sc_wrap_text(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, ids: &mut crate::port::Cells, el: i32, computed: &mut crate::port::Cells, vw: i32, vh: i32, tolerance: i32, depth: i32, content: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn sc_wrap_at(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, ids: &mut crate::port::Cells, el: i32, computed: &mut crate::port::Cells, vw: i32, vh: i32, tolerance: i32, depth: i32, far: i32, content: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     if crate::port::cells_at(computed, 27) <= 0 {
         sa_copy(content, 0, crate::port::cells_len(content), out);
         return 1;
@@ -409,7 +462,10 @@ pub fn sc_wrap_text(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni:
     } else {
         sc_bounds(content, r#box);
     }
-    return sc_resource(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, tolerance, depth, content, r#box, out);
+    return sc_resource(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, tolerance, depth, far, content, r#box, out);
+}
+pub fn sc_wrap_text(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, ids: &mut crate::port::Cells, el: i32, computed: &mut crate::port::Cells, vw: i32, vh: i32, tolerance: i32, depth: i32, content: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    return sc_wrap_at(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, tolerance, depth, 0, content, out);
 }
 pub fn sc_wrap(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, el: i32, computed: &mut crate::port::Cells, vw: i32, vh: i32, tolerance: i32, depth: i32, content: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     let faces: &[&[u8]] = &[];
@@ -443,7 +499,7 @@ pub fn sc_css_clip(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cell
         crate::port::cells_push(values, crate::port::blob_u8(reference, k));
         k += 1;
     }
-    let drawn: i32 = sc_resource(&[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), nodes, attrs, text, styles, values, ids, 0, computed, vw, vh, 64, 0, &mut crate::port::Cells::new(), r#box, out);
+    let drawn: i32 = sc_resource(&[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), nodes, attrs, text, styles, values, ids, 0, computed, vw, vh, 64, 0, 1, &mut crate::port::Cells::new(), r#box, out);
     crate::port::cells_drop(styles, built_styles);
     crate::port::cells_drop(values, built_values);
     return drawn;

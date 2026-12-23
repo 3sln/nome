@@ -1261,9 +1261,10 @@ func SsDashes(styles *port.Cells, values *port.Cells, key int32, dash *port.Cell
 	return 0
 }
 
-func SsLength(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, word int32, basis int32, fallback int32) int32 {
+func SsLengthAt(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, word int32, basis int32, fallback int32, unit int32) int32 {
 	stylesV := styles.V
 	valuesV := values.V
+	// D1836: `ss-length` in `unit` parts of a user unit (sv-length-at).
 	var p int32 = 13
 	var raw *port.Bytes = port.NewBytes()
 	for p < SsStride() {
@@ -1277,13 +1278,17 @@ func SsLength(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *
 					port.BytesPush(raw, valuesV[from+j])
 					j += 1
 				}
-				return svgparse.SvLength(port.BytesBlob(raw), basis, fallback)
+				return svgparse.SvLengthAt(port.BytesBlob(raw), basis, fallback, unit)
 			}
 		}
 		p += 1
 	}
 	svgdata.SdAttr(nodes, attrs, text, el, word, 0, raw)
-	return svgparse.SvLength(port.BytesBlob(raw), basis, fallback)
+	return svgparse.SvLengthAt(port.BytesBlob(raw), basis, fallback, unit)
+}
+
+func SsLength(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, word int32, basis int32, fallback int32) int32 {
+	return SsLengthAt(styles, values, nodes, attrs, text, el, word, basis, fallback, 1024)
 }
 
 func SsSourceCompute(nodes *port.Cells, styles *port.Cells, values *port.Cells, el int32, out *port.Cells) int32 {

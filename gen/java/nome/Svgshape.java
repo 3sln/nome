@@ -40,21 +40,21 @@ final class Svgshape {
         Vectorpath.vpClose(path);
         return 1;
     }
-    public static int shShape(Port.Cells styles, Port.Cells values, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int vw, int vh, int tolerance, Port.Cells path) {
+    public static int shShapeAt(Port.Cells styles, Port.Cells values, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int vw, int vh, int tolerance, int unit, Port.Cells path) {
         Port.cellsDrop(path, 0);
         if (sgName(nodes, text, el, Svgdata.snPath()) == 1) {
             Port.Bytes d = Port.newBytes();
             Svgdata.sdAttr(nodes, attrs, text, el, Svgdata.snD(), 0, d);
-            Svgpath.spPrefix(Port.bytesBlob(d), path, tolerance);
+            Svgpath.spPrefixAt(Port.bytesBlob(d), path, tolerance, unit);
             return 1;
         }
         if (sgName(nodes, text, el, Svgdata.snRect()) == 1) {
-            int x = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snX(), vw, 0);
-            int y = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snY(), vh, 0);
-            int w = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snWidth(), vw, 0);
-            int h = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snHeight(), vh, 0);
-            int rx = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snRx(), vw, -1);
-            int ry = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snRy(), vh, -1);
+            int x = Svgstyle.ssLengthAt(styles, values, nodes, attrs, text, el, Svgdata.snX(), vw, 0, unit);
+            int y = Svgstyle.ssLengthAt(styles, values, nodes, attrs, text, el, Svgdata.snY(), vh, 0, unit);
+            int w = Svgstyle.ssLengthAt(styles, values, nodes, attrs, text, el, Svgdata.snWidth(), vw, 0, unit);
+            int h = Svgstyle.ssLengthAt(styles, values, nodes, attrs, text, el, Svgdata.snHeight(), vh, 0, unit);
+            int rx = Svgstyle.ssLengthAt(styles, values, nodes, attrs, text, el, Svgdata.snRx(), vw, -1, unit);
+            int ry = Svgstyle.ssLengthAt(styles, values, nodes, attrs, text, el, Svgdata.snRy(), vh, -1, unit);
             if (rx < 0) {
                 rx = ry;
             }
@@ -80,12 +80,12 @@ final class Svgshape {
             return sgRect(path, x, y, w, h, rx, ry, tolerance);
         }
         if ((sgName(nodes, text, el, Svgdata.snCircle()) == 1) || (sgName(nodes, text, el, Svgdata.snEllipse()) == 1)) {
-            int cx = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snCx(), vw, 0);
-            int cy = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snCy(), vh, 0);
-            int rx = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snRx(), vw, 0);
-            int ry = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snRy(), vh, 0);
+            int cx = Svgstyle.ssLengthAt(styles, values, nodes, attrs, text, el, Svgdata.snCx(), vw, 0, unit);
+            int cy = Svgstyle.ssLengthAt(styles, values, nodes, attrs, text, el, Svgdata.snCy(), vh, 0, unit);
+            int rx = Svgstyle.ssLengthAt(styles, values, nodes, attrs, text, el, Svgdata.snRx(), vw, 0, unit);
+            int ry = Svgstyle.ssLengthAt(styles, values, nodes, attrs, text, el, Svgdata.snRy(), vh, 0, unit);
             if (sgName(nodes, text, el, Svgdata.snCircle()) == 1) {
-                rx = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snR(), Svgparse.svDiagonal(vw, vh), 0);
+                rx = Svgstyle.ssLengthAt(styles, values, nodes, attrs, text, el, Svgdata.snR(), Svgparse.svDiagonal(vw, vh), 0, unit);
                 ry = rx;
             }
             if ((rx <= 0) || (ry <= 0)) {
@@ -102,8 +102,8 @@ final class Svgshape {
             return 1;
         }
         if (sgName(nodes, text, el, Svgdata.snLine()) == 1) {
-            Vectorpath.vpMove(path, Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snX1(), vw, 0), Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snY1(), vh, 0));
-            Vectorpath.vpLine(path, Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snX2(), vw, 0), Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snY2(), vh, 0));
+            Vectorpath.vpMove(path, Svgstyle.ssLengthAt(styles, values, nodes, attrs, text, el, Svgdata.snX1(), vw, 0, unit), Svgstyle.ssLengthAt(styles, values, nodes, attrs, text, el, Svgdata.snY1(), vh, 0, unit));
+            Vectorpath.vpLine(path, Svgstyle.ssLengthAt(styles, values, nodes, attrs, text, el, Svgdata.snX2(), vw, 0, unit), Svgstyle.ssLengthAt(styles, values, nodes, attrs, text, el, Svgdata.snY2(), vh, 0, unit));
             return 1;
         }
         if ((sgName(nodes, text, el, Svgdata.snPolyline()) == 1) || (sgName(nodes, text, el, Svgdata.snPolygon()) == 1)) {
@@ -111,7 +111,7 @@ final class Svgshape {
             Port.Cells pairs = Port.newCells();
             int i = 2;
             Svgdata.sdAttr(nodes, attrs, text, el, Svgdata.snPoints(), 0, points);
-            if (Svgparse.svNumbers(Port.bytesBlob(points), 1024, 16384, pairs) == 0) {
+            if (Svgparse.svNumbers(Port.bytesBlob(points), unit, 16384, pairs) == 0) {
                 return 0;
             }
             if (Port.cellsLen(pairs) < 2) {
@@ -128,6 +128,9 @@ final class Svgshape {
             return 1;
         }
         return 1;
+    }
+    public static int shShape(Port.Cells styles, Port.Cells values, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int vw, int vh, int tolerance, Port.Cells path) {
+        return shShapeAt(styles, values, nodes, attrs, text, el, vw, vh, tolerance, 1024, path);
     }
     public static int shGeometry(Port.Cells styles, Port.Cells values, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int vw, int vh, int tolerance, Port.Cells path) {
         return shShape(styles, values, nodes, attrs, text, el, vw, vh, tolerance, path);

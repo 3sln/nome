@@ -505,7 +505,276 @@ pub fn hc_far_fit(mut path: &mut crate::port::Cells) -> i32 {
     hc_far_ops(src, 1, 16, 0 as i64, 0 as i64, path);
     return 1;
 }
-pub fn hc_shape(t: &[u8], from: i32, to: i32, ctx0: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32, edges: &mut crate::port::Cells, box_radii: &mut crate::port::Cells, mut path: &mut crate::port::Cells) -> i32 {
+pub(crate) fn hc_transform_path(matrix: &mut crate::port::Cells, mut path: &mut crate::port::Cells) -> i32 {
+    let mut p: i32 = 0;
+    while p < crate::port::cells_len(path) {
+        let n: i32 = crate::port::cells_at(path, p + 1);
+        let mut k: i32 = 0;
+        while k < n {
+            let x: i32 = crate::port::cells_at(path, p + 2 + k);
+            let y: i32 = crate::port::cells_at(path, p + 3 + k);
+            let tx: i32 = vp_transform(matrix, 0, x, y, 0);
+            let ty: i32 = vp_transform(matrix, 0, x, y, 1);
+            crate::port::cells_set(path, p + 2 + k, tx);
+            crate::port::cells_set(path, p + 3 + k, ty);
+            k += 2;
+        }
+        p = p + 2 + n;
+    }
+    return 0;
+}
+pub(crate) fn hc_far_mul(a: i32, x: i64) -> i64 {
+    // a (Q16) times x, over 65,536, in halves so that no product
+    // passes 2^56 while |x| < 2^40.
+    let hi: i64 = x / (65536 as i64);
+    let lo: i64 = x - (hi * (65536 as i64));
+    return ((a as i64) * hi) + (((a as i64) * lo) / (65536 as i64));
+}
+pub(crate) fn hc_far_walk(stack: &mut crate::port::Cells, path: &mut crate::port::Cells, first: i32, count: i32, pm: i32, pox: i32, poy: i32, div: i32, mut src: &mut crate::port::Cells) -> i64 {
+    // The ops of `path` (cells first..first+count, each value v the
+    // path units v * pm from pox, poy) through
+    // `stack`'s matrices, the last innermost: the largest |coordinate| in
+    // path units, or -1 past 2^40 (1,073,741,824px) on the way. A `div`
+    // above 0 also writes the ops to `src` in path units / div.
+    let mut at: i32 = first;
+    let end: i32 = first + count;
+    let mut reach: i64 = 0 as i64;
+    let bound: i64 = 1099511627776 as i64;
+    while at < end {
+        let n: i32 = crate::port::cells_at(path, at + 1);
+        let mut k: i32 = 0;
+        if div > 0 {
+            crate::port::cells_push(src, crate::port::cells_at(path, at));
+            crate::port::cells_push(src, n);
+        }
+        while k < n {
+            let mut x: i64 = ((crate::port::cells_at(path, at + 2 + k) as i64) * (pm as i64)) + (pox as i64);
+            let mut y: i64 = ((crate::port::cells_at(path, at + 3 + k) as i64) * (pm as i64)) + (poy as i64);
+            let mut m: i32 = (crate::port::cells_len(stack) / 6) - 1;
+            while m >= 0 {
+                let o: i32 = m * 6;
+                let tx: i64 = (hc_far_mul(crate::port::cells_at(stack, o), x) + hc_far_mul(crate::port::cells_at(stack, o + 2), y)) + (crate::port::cells_at(stack, o + 4) as i64);
+                let ty: i64 = (hc_far_mul(crate::port::cells_at(stack, o + 1), x) + hc_far_mul(crate::port::cells_at(stack, o + 3), y)) + (crate::port::cells_at(stack, o + 5) as i64);
+                if ((tx > bound) || (tx < ((0 as i64) - bound))) || ((ty > bound) || (ty < ((0 as i64) - bound))) {
+                    return -1 as i64;
+                }
+                x = tx;
+                y = ty;
+                m -= 1;
+            }
+            if x > reach {
+                reach = x;
+            }
+            if ((0 as i64) - x) > reach {
+                reach = (0 as i64) - x;
+            }
+            if y > reach {
+                reach = y;
+            }
+            if ((0 as i64) - y) > reach {
+                reach = (0 as i64) - y;
+            }
+            if div > 0 {
+                crate::port::cells_push(src, (x / (div as i64)) as i32);
+                crate::port::cells_push(src, (y / (div as i64)) as i32);
+            }
+            k += 2;
+        }
+        at = (at + 2) + n;
+    }
+    return reach;
+}
+pub(crate) fn hc_far_into(stack: &mut crate::port::Cells, path: &mut crate::port::Cells, first: i32, count: i32, pm: i32, pox: i32, poy: i32, reach: i64, mut out: &mut crate::port::Cells) -> i32 {
+    // `out` is the path (hc-far-walk's cells and units) through `stack`
+    // cut to the far square, its image's `reach` known: 1, or 0 past
+    // 2^40 path units.
+    crate::port::cells_drop(out, 0);
+    if reach < (0 as i64) {
+        return 0;
+    }
+    let src: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut div: i32 = 16;
+    let mut mul: i32 = 1;
+    if reach >= ((16 as i64) * (2147483647 as i64)) {
+        div = 1024;
+        mul = 64;
+    }
+    hc_far_walk(stack, path, first, count, pm, pox, poy, div, src);
+    hc_far_ops(src, mul, 1, 0 as i64, 0 as i64, out);
+    return 1;
+}
+pub(crate) fn hc_far_frame(stack: &mut crate::port::Cells, path: &mut crate::port::Cells, first: i32, count: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `out` is the path (cells first..first+count, path units) through
+    // `stack`, cut to the far square, when its image passes vp-limit: 1;
+    // else 0.
+    crate::port::cells_drop(out, 0);
+    if vp_valid(path, first, count) == 0 {
+        return 0;
+    }
+    let reach: i64 = hc_far_walk(stack, path, first, count, 1, 0, 0, 0, &mut crate::port::Cells::new());
+    if reach <= (vp_limit() as i64) {
+        return 0;
+    }
+    return hc_far_into(stack, path, first, count, 1, 0, 0, reach, out);
+}
+pub fn hc_far_place(matrix: &mut crate::port::Cells, mut path: &mut crate::port::Cells) -> i32 {
+    // A CSS clip path into the page through its box's `matrix`: cut
+    // there when its image passes vp-limit, else transformed as before.
+    let cut: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if hc_far_frame(matrix, path, 0, crate::port::cells_len(path), cut) == 1 {
+        crate::port::cells_drop(path, 0);
+        sa_copy(cut, 0, crate::port::cells_len(cut), path);
+        return 1;
+    }
+    hc_transform_path(matrix, path);
+    return 0;
+}
+pub(crate) fn hc_far_shift(base: &mut crate::port::Cells) -> i32 {
+    // 1 when every matrix of `base` only translates (its sum is then
+    // the frame's offset), else 0.
+    let mut k: i32 = 0;
+    while k < crate::port::cells_len(base) {
+        if ((crate::port::cells_at(base, k) != 65536) || (crate::port::cells_at(base, k + 1) != 0)) || ((crate::port::cells_at(base, k + 2) != 0) || (crate::port::cells_at(base, k + 3) != 65536)) {
+            return 0;
+        }
+        k += 6;
+    }
+    return 1;
+}
+pub(crate) fn hc_far_scope(mask: &mut crate::port::Cells, base: &mut crate::port::Cells, depth: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // An SVG clip mask (curves under op 13/14 transforms) in the frame
+    // `base` (matrices it cannot pop, the last innermost) puts it in
+    // the page, written to `out`: each curve whose image passes vp-limit
+    // is written cut in the page -- in this tape's own frame when `base`
+    // does more than translate -- its transforms popped round it and
+    // pushed again, and a transform then left round nothing dropped, as a
+    // composition nothing needs may itself pass the limit. The cuts made;
+    // a nested mask (op 20, a clipPath's own clip-path) is gone into.
+    crate::port::cells_drop(out, 0);
+    if depth > 16 {
+        sa_copy(mask, 0, crate::port::cells_len(mask), out);
+        return 0;
+    }
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frame: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut at: i32 = 0;
+    let mut cuts: i32 = 0;
+    let shift: i32 = hc_far_shift(base);
+    let mut dx: i32 = 0;
+    let mut dy: i32 = 0;
+    let mut b: i32 = 0;
+    while b < crate::port::cells_len(base) {
+        dx += crate::port::cells_at(base, b + 4);
+        dy += crate::port::cells_at(base, b + 5);
+        b += 6;
+    }
+    while at < crate::port::cells_len(mask) {
+        let op: i32 = dl_op(mask, at);
+        let next: i32 = dl_next(mask, at);
+        let size: i32 = dl_len(mask, at);
+        let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut taken: i32 = 0;
+        if op == 13 {
+            sa_copy(mask, at + 2, 6, stack);
+        }
+        if (op == 14) && (crate::port::cells_len(stack) >= 6) {
+            crate::port::cells_drop(stack, crate::port::cells_len(stack) - 6);
+        }
+        crate::port::cells_drop(frame, 0);
+        if shift == 1 {
+            sa_copy(base, 0, crate::port::cells_len(base), frame);
+        }
+        sa_copy(stack, 0, crate::port::cells_len(stack), frame);
+        if op == 10 {
+            if hc_far_frame(frame, mask, at + 5, size - 3, path) == 1 {
+                let pops: i32 = crate::port::cells_len(stack) / 6;
+                let mut k: i32 = 0;
+                if shift == 1 {
+                    hc_offset(path, 0 - dx, 0 - dy);
+                }
+                while k < pops {
+                    crate::port::cells_push(out, 14);
+                    crate::port::cells_push(out, 0);
+                    k += 1;
+                }
+                dl_put_curve(out, dl_arg(mask, at, 0), dl_arg(mask, at, 1), dl_arg(mask, at, 2), path);
+                k = 0;
+                while k < pops {
+                    crate::port::cells_push(out, 13);
+                    crate::port::cells_push(out, 6);
+                    sa_copy(stack, k * 6, 6, out);
+                    k += 1;
+                }
+                cuts += 1;
+                taken = 1;
+            }
+        }
+        if (op == 20) && (size >= 3) {
+            let count: i32 = dl_arg(mask, at, 2);
+            let inner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let rest: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let inner_out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let rest_out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let outer: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            if (count >= 0) && (count <= (size - 3)) {
+                sa_copy(base, 0, crate::port::cells_len(base), outer);
+                sa_copy(stack, 0, crate::port::cells_len(stack), outer);
+                sa_copy(mask, at + 5, count, inner);
+                sa_copy(mask, (at + 5) + count, (size - 3) - count, rest);
+                let c1: i32 = hc_far_scope(inner, outer, depth + 1, inner_out);
+                let c2: i32 = hc_far_scope(rest, outer, depth + 1, rest_out);
+                if (c1 + c2) > 0 {
+                    crate::port::cells_push(out, 20);
+                    crate::port::cells_push(out, (3 + crate::port::cells_len(inner_out)) + crate::port::cells_len(rest_out));
+                    crate::port::cells_push(out, dl_arg(mask, at, 0));
+                    crate::port::cells_push(out, dl_arg(mask, at, 1));
+                    crate::port::cells_push(out, crate::port::cells_len(inner_out));
+                    sa_copy(inner_out, 0, crate::port::cells_len(inner_out), out);
+                    sa_copy(rest_out, 0, crate::port::cells_len(rest_out), out);
+                    cuts = (cuts + c1) + c2;
+                    taken = 1;
+                }
+            }
+        }
+        if taken == 0 {
+            sa_copy(mask, at, next - at, out);
+        }
+        at = next;
+    }
+    if cuts == 0 {
+        return 0;
+    }
+    let mut dropped: i32 = 1;
+    while dropped == 1 {
+        let kept: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut i: i32 = 0;
+        dropped = 0;
+        while i < crate::port::cells_len(out) {
+            let after: i32 = dl_next(out, i);
+            if (dl_op(out, i) == 13) && ((after < crate::port::cells_len(out)) && (dl_op(out, after) == 14)) {
+                dropped = 1;
+                i = dl_next(out, after);
+            } else {
+                sa_copy(out, i, after - i, kept);
+                i = after;
+            }
+        }
+        crate::port::cells_drop(out, 0);
+        sa_copy(kept, 0, crate::port::cells_len(kept), out);
+    }
+    return cuts;
+}
+pub fn hc_far_mask(mut mask: &mut crate::port::Cells) -> i32 {
+    // An SVG clip mask, from the page (hc-far-scope); others kept.
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cuts: i32 = hc_far_scope(mask, &mut crate::port::Cells::new(), 0, out);
+    if cuts > 0 {
+        crate::port::cells_drop(mask, 0);
+        sa_copy(out, 0, crate::port::cells_len(out), mask);
+    }
+    return cuts;
+}
+pub(crate) fn hc_shape_in(t: &[u8], from: i32, to: i32, ctx0: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32, edges: &mut crate::port::Cells, box_radii: &mut crate::port::Cells, matrix: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut path: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(path, 0);
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let fn_toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -633,7 +902,11 @@ pub fn hc_shape(t: &[u8], from: i32, to: i32, ctx0: &mut crate::port::Cells, x: 
                 mul = 64;
             }
             crate::port::cells_drop(path, 0);
-            hc_far_ops(lu, mul, 1, (bx / 16) as i64, (by / 16) as i64, path);
+            let reach: i64 = hc_far_walk(matrix, lu, 0, crate::port::cells_len(lu), mul * 16, bx, by, 0, &mut crate::port::Cells::new());
+            if hc_far_into(matrix, lu, 0, crate::port::cells_len(lu), mul * 16, bx, by, reach, path) == 0 {
+                return -1;
+            }
+            crate::port::cells_push(placed, 1);
             return rule;
         }
         hc_offset(path, bx, by);
@@ -811,6 +1084,11 @@ pub fn hc_shape(t: &[u8], from: i32, to: i32, ctx0: &mut crate::port::Cells, x: 
     }
     return rule;
 }
+pub fn hc_shape(t: &[u8], from: i32, to: i32, ctx0: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32, edges: &mut crate::port::Cells, box_radii: &mut crate::port::Cells, mut path: &mut crate::port::Cells) -> i32 {
+    let identity: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    sv_matrix(identity, 65536, 0, 0, 65536, 0, 0);
+    return hc_shape_in(t, from, to, ctx0, x, y, w, h, edges, box_radii, identity, &mut crate::port::Cells::new(), path);
+}
 pub fn hc_matrix(images: &mut crate::port::Cells, start: i32, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, r#box: i32, p: i32, mut total: &mut crate::port::Cells) -> i32 {
     let chain: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let local: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -846,24 +1124,6 @@ pub fn hc_matrix(images: &mut crate::port::Cells, start: i32, placed: &mut crate
             }
         }
         c -= 1;
-    }
-    return 0;
-}
-pub(crate) fn hc_transform_path(matrix: &mut crate::port::Cells, mut path: &mut crate::port::Cells) -> i32 {
-    let mut p: i32 = 0;
-    while p < crate::port::cells_len(path) {
-        let n: i32 = crate::port::cells_at(path, p + 1);
-        let mut k: i32 = 0;
-        while k < n {
-            let x: i32 = crate::port::cells_at(path, p + 2 + k);
-            let y: i32 = crate::port::cells_at(path, p + 3 + k);
-            let tx: i32 = vp_transform(matrix, 0, x, y, 0);
-            let ty: i32 = vp_transform(matrix, 0, x, y, 1);
-            crate::port::cells_set(path, p + 2 + k, tx);
-            crate::port::cells_set(path, p + 3 + k, ty);
-            k += 2;
-        }
-        p = p + 2 + n;
     }
     return 0;
 }
@@ -937,7 +1197,8 @@ pub fn hc_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
                 k += 1;
             }
             hc_matrix(images, os, placed, frags, r#box, p, matrix);
-            let rule: i32 = hc_shape(t, from, to, ctx, x, y, w, h, edges, radii, path);
+            let in_page: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let rule: i32 = hc_shape_in(t, from, to, ctx, x, y, w, h, edges, radii, matrix, in_page, path);
             if (rule >= 0) && (crate::port::cells_len(path) == 0) {
                 vp_move(path, x * 16, y * 16);
                 vp_line(path, x * 16, y * 16);
@@ -947,7 +1208,9 @@ pub fn hc_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
                 hc_far_fit(path);
             }
             if rule >= 0 {
-                hc_transform_path(matrix, path);
+                if crate::port::cells_len(in_page) == 0 {
+                    hc_far_place(matrix, path);
+                }
                 crate::port::cells_set(offsets, p, crate::port::cells_len(records));
                 crate::port::cells_push(records, 1);
                 crate::port::cells_push(records, rule);
@@ -975,6 +1238,7 @@ pub fn hc_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
                     dl_put_transform(mask, total);
                     sa_copy(svg, 5, count, mask);
                     dl_put_untransform(mask);
+                    hc_far_mask(mask);
                     crate::port::cells_set(offsets, p, crate::port::cells_len(records));
                     crate::port::cells_push(records, 2);
                     crate::port::cells_push(records, 0);

@@ -20,14 +20,14 @@
            [nome.svgasset :refer [sa-copy]]
            [nome.vectorpath :refer [vp-move vp-line vp-close vp-transform vp-compose vp-limit vp-valid vp-error]]
            [nome.lu :refer [lu-scale]]
-           [nome.displaylist :refer [dl-put-curve-clip dl-put-unclip dl-put-transform dl-put-untransform dl-op dl-arg]]
+           [nome.displaylist :refer [dl-put-curve-clip dl-put-unclip dl-put-transform dl-put-untransform dl-put-curve dl-op dl-arg dl-len dl-next]]
            [nome.boxtree :refer [bx-at bf-el]]
            [nome.overflowpaint :refer [ov-start ov-magic ov-cell ov-pick]]
            [nome.transformpaint :refer [hp-at]]
            [nome.round :refer [rd-fp-count rd-fp-at rd-fp-box rd-fp-page rd-fp-frag rd-fp-inline rd-fp-block]]
            [nome.fragment :refer [fr-at ff-mode ff-inline-size ff-block-size ff-padding ff-border]]
            [nome.geom :refer [gm-width gm-height]]
-           [kin.lang :refer [defn defdata return let set while if do comment + - * quot rem < > <= >= == != and or]]))
+           [kin.lang :refer [defn declarefn defdata return let set while if do comment + - * quot rem < > <= >= == != and or]]))
 (defdata hc-words :emitter kin.lang/flat-array :data [110 111 110 101 99 111 110 116 101 110 116 45 98 111 120 112 97 100 100 105 110 103 45 98 111 120 98 111 114 100 101 114 45 98 111 120 109 97 114 103 105 110 45 98 111 120 102 105 108 108 45 98 111 120 115 116 114 111 107 101 45 98 111 120 118 105 101 119 45 98 111 120 112 97 116 104 101 118 101 110 111 100 100 114 111 117 110 100 97 116 115 104 97 112 101] :accessors {^I32 hc-byte [^I32 ignored ^I32 at]})
 (defdata hc-rows :emitter kin.lang/flat-array :data [0 4 4 11 15 11 26 10 36 10 46 8 54 10 64 8 72 4 76 7 83 5 88 2 90 5] :accessors {^I32 hc-row [^I32 ignored ^I32 at]})
 (defn ^:pub ^I32 hc-is [^Blob t ^I32 from ^I32 to ^I32 word]
@@ -307,7 +307,170 @@
     (hc-far-ops src 1 16 (i64 0) (i64 0) path)
     (return 1)))
 
-(defn ^:pub ^I32 hc-shape [^Blob t ^I32 from ^I32 to ^Cells ctx0 ^I32 x ^I32 y ^I32 w ^I32 h ^Cells edges ^Cells box-radii ^:mut ^Cells path]
+(defn ^I32 hc-transform-path [^Cells matrix ^:mut ^Cells path]
+ (let [^:mut ^I32 p 0]
+  (while (< p (cells-len path))
+   (let [^I32 n (cells-at path (+ p 1)) ^:mut ^I32 k 0]
+    (while (< k n)
+     (let [^I32 x (cells-at path (+ p 2 k)) ^I32 y (cells-at path (+ p 3 k))
+           ^I32 tx (vp-transform matrix 0 x y 0) ^I32 ty (vp-transform matrix 0 x y 1)]
+      (cells-set path (+ p 2 k) tx) (cells-set path (+ p 3 k) ty) (set k (+ k 2))))
+    (set p (+ p 2 n))))) (return 0))
+;; D1836. A CLIP PATH WHOSE FRAME TAKES IT PAST THE LIMIT IS CUT IN THE
+;; PAGE. An SVG `<clipPath>` child is written in its own user space, under
+;; the clipPath's transform, its `objectBoundingBox` scale, its own transform
+;; and the box's (`clipPathUnits=objectBoundingBox` with a `width=1000` rect
+;; is 400,000px on a 400px box): its points passed vp-limit only once
+;; composed, `si-page-scope-budget` answered -1 and the RENDER FAILED with
+;; "HTML mask lowering failed". And D1834's cut, made before the box's own
+;; transform, went past the limit again under a transform scaling it more
+;; than twice (`scale(3)`), so the backends refused the clip and drew the
+;; content unclipped. Such a path is taken through its frame in 64 bits and
+;; cut to the far square in the page (hc-far-ops): exact for a translation
+;; or a scale, within a path unit a matrix.
+(defn ^I64 hc-far-mul [^I32 a ^I64 x]
+  (comment "a (Q16) times x, over 65,536, in halves so that no product")
+  (comment "passes 2^56 while |x| < 2^40.")
+  (let [^I64 hi (quot x (i64 65536)) ^I64 lo (- x (* hi (i64 65536)))]
+    (return (+ (* (i64 a) hi) (quot (* (i64 a) lo) (i64 65536))))))
+
+(defn ^I64 hc-far-walk [^Cells stack ^Cells path ^I32 first ^I32 count ^I32 pm ^I32 pox ^I32 poy ^I32 div ^:mut ^Cells src]
+  (comment "The ops of `path` (cells first..first+count, each value v the")
+  (comment "path units v * pm from pox, poy) through")
+  (comment "`stack`'s matrices, the last innermost: the largest |coordinate| in")
+  (comment "path units, or -1 past 2^40 (1,073,741,824px) on the way. A `div`")
+  (comment "above 0 also writes the ops to `src` in path units / div.")
+  (let [^:mut ^I32 at first ^I32 end (+ first count) ^:mut ^I64 reach (i64 0) ^I64 bound (i64 1099511627776)]
+    (while (< at end)
+      (let [^I32 n (cells-at path (+ at 1)) ^:mut ^I32 k 0]
+        (if (> div 0) (do (cells-push src (cells-at path at)) (cells-push src n)))
+        (while (< k n)
+          (let [^:mut ^I64 x (+ (* (i64 (cells-at path (+ at 2 k))) (i64 pm)) (i64 pox))
+                ^:mut ^I64 y (+ (* (i64 (cells-at path (+ at 3 k))) (i64 pm)) (i64 poy))
+                ^:mut ^I32 m (- (quot (cells-len stack) 6) 1)]
+            (while (>= m 0)
+              (let [^I32 o (* m 6)
+                    ^I64 tx (+ (+ (hc-far-mul (cells-at stack o) x) (hc-far-mul (cells-at stack (+ o 2)) y)) (i64 (cells-at stack (+ o 4))))
+                    ^I64 ty (+ (+ (hc-far-mul (cells-at stack (+ o 1)) x) (hc-far-mul (cells-at stack (+ o 3)) y)) (i64 (cells-at stack (+ o 5))))]
+                (if (or (or (> tx bound) (< tx (- (i64 0) bound))) (or (> ty bound) (< ty (- (i64 0) bound)))) (return (i64 -1)))
+                (set x tx) (set y ty) (set m (- m 1))))
+            (if (> x reach) (set reach x)) (if (> (- (i64 0) x) reach) (set reach (- (i64 0) x)))
+            (if (> y reach) (set reach y)) (if (> (- (i64 0) y) reach) (set reach (- (i64 0) y)))
+            (if (> div 0) (do (cells-push src (i32 (quot x (i64 div)))) (cells-push src (i32 (quot y (i64 div))))))
+            (set k (+ k 2))))
+        (set at (+ (+ at 2) n))))
+    (return reach)))
+
+(defn ^I32 hc-far-into [^Cells stack ^Cells path ^I32 first ^I32 count ^I32 pm ^I32 pox ^I32 poy ^I64 reach ^:mut ^Cells out]
+  (comment "`out` is the path (hc-far-walk's cells and units) through `stack`")
+  (comment "cut to the far square, its image's `reach` known: 1, or 0 past")
+  (comment "2^40 path units.")
+  (cells-drop out 0)
+  (if (< reach (i64 0)) (return 0))
+  (let [^Cells src (new-cells) ^:mut ^I32 div 16 ^:mut ^I32 mul 1]
+    (if (>= reach (* (i64 16) (i64 2147483647))) (do (set div 1024) (set mul 64)))
+    (hc-far-walk stack path first count pm pox poy div src)
+    (hc-far-ops src mul 1 (i64 0) (i64 0) out)
+    (return 1)))
+
+(defn ^I32 hc-far-frame [^Cells stack ^Cells path ^I32 first ^I32 count ^:mut ^Cells out]
+  (comment "`out` is the path (cells first..first+count, path units) through")
+  (comment "`stack`, cut to the far square, when its image passes vp-limit: 1;")
+  (comment "else 0.")
+  (cells-drop out 0)
+  (if (== (vp-valid path first count) 0) (return 0))
+  (let [^I64 reach (hc-far-walk stack path first count 1 0 0 0 (new-cells))]
+    (if (<= reach (i64 (vp-limit))) (return 0))
+    (return (hc-far-into stack path first count 1 0 0 reach out))))
+
+(defn ^:pub ^I32 hc-far-place [^Cells matrix ^:mut ^Cells path]
+  (comment "A CSS clip path into the page through its box's `matrix`: cut")
+  (comment "there when its image passes vp-limit, else transformed as before.")
+  (let [^Cells cut (new-cells)]
+    (if (== (hc-far-frame matrix path 0 (cells-len path) cut) 1)
+      (do (cells-drop path 0) (sa-copy cut 0 (cells-len cut) path) (return 1))))
+  (hc-transform-path matrix path) (return 0))
+
+(defn ^I32 hc-far-shift [^Cells base]
+  (comment "1 when every matrix of `base` only translates (its sum is then")
+  (comment "the frame's offset), else 0.")
+  (let [^:mut ^I32 k 0]
+    (while (< k (cells-len base))
+      (do (if (or (or (!= (cells-at base k) 65536) (!= (cells-at base (+ k 1)) 0))
+                  (or (!= (cells-at base (+ k 2)) 0) (!= (cells-at base (+ k 3)) 65536))) (return 0))
+          (set k (+ k 6)))))
+  (return 1))
+
+(declarefn hc-far-scope)
+(defn ^I32 hc-far-scope [^Cells mask ^Cells base ^I32 depth ^:mut ^Cells out]
+  (comment "An SVG clip mask (curves under op 13/14 transforms) in the frame")
+  (comment "`base` (matrices it cannot pop, the last innermost) puts it in")
+  (comment "the page, written to `out`: each curve whose image passes vp-limit")
+  (comment "is written cut in the page -- in this tape's own frame when `base`")
+  (comment "does more than translate -- its transforms popped round it and")
+  (comment "pushed again, and a transform then left round nothing dropped, as a")
+  (comment "composition nothing needs may itself pass the limit. The cuts made;")
+  (comment "a nested mask (op 20, a clipPath's own clip-path) is gone into.")
+  (cells-drop out 0)
+  (if (> depth 16) (do (sa-copy mask 0 (cells-len mask) out) (return 0)))
+  (let [^Cells stack (new-cells) ^Cells frame (new-cells) ^:mut ^I32 at 0 ^:mut ^I32 cuts 0
+        ^I32 shift (hc-far-shift base) ^:mut ^I32 dx 0 ^:mut ^I32 dy 0 ^:mut ^I32 b 0]
+    (while (< b (cells-len base))
+      (do (set dx (+ dx (cells-at base (+ b 4)))) (set dy (+ dy (cells-at base (+ b 5)))) (set b (+ b 6))))
+    (while (< at (cells-len mask))
+      (let [^I32 op (dl-op mask at) ^I32 next (dl-next mask at) ^I32 size (dl-len mask at) ^Cells path (new-cells) ^:mut ^I32 taken 0]
+        (if (== op 13) (sa-copy mask (+ at 2) 6 stack))
+        (if (and (== op 14) (>= (cells-len stack) 6)) (cells-drop stack (- (cells-len stack) 6)))
+        (cells-drop frame 0)
+        (if (== shift 1) (sa-copy base 0 (cells-len base) frame))
+        (sa-copy stack 0 (cells-len stack) frame)
+        (if (== op 10)
+          (if (== (hc-far-frame frame mask (+ at 5) (- size 3) path) 1)
+            (let [^I32 pops (quot (cells-len stack) 6) ^:mut ^I32 k 0]
+              (if (== shift 1) (hc-offset path (- 0 dx) (- 0 dy)))
+              (while (< k pops) (do (cells-push out 14) (cells-push out 0) (set k (+ k 1))))
+              (dl-put-curve out (dl-arg mask at 0) (dl-arg mask at 1) (dl-arg mask at 2) path)
+              (set k 0)
+              (while (< k pops) (do (cells-push out 13) (cells-push out 6) (sa-copy stack (* k 6) 6 out) (set k (+ k 1))))
+              (set cuts (+ cuts 1)) (set taken 1))))
+        (if (and (== op 20) (>= size 3))
+          (let [^I32 count (dl-arg mask at 2) ^Cells inner (new-cells) ^Cells rest (new-cells)
+                ^Cells inner-out (new-cells) ^Cells rest-out (new-cells) ^Cells outer (new-cells)]
+            (if (and (>= count 0) (<= count (- size 3)))
+              (do (sa-copy base 0 (cells-len base) outer) (sa-copy stack 0 (cells-len stack) outer)
+                  (sa-copy mask (+ at 5) count inner) (sa-copy mask (+ (+ at 5) count) (- (- size 3) count) rest)
+                  (let [^I32 c1 (hc-far-scope inner outer (+ depth 1) inner-out) ^I32 c2 (hc-far-scope rest outer (+ depth 1) rest-out)]
+                    (if (> (+ c1 c2) 0)
+                      (do (cells-push out 20) (cells-push out (+ (+ 3 (cells-len inner-out)) (cells-len rest-out)))
+                          (cells-push out (dl-arg mask at 0)) (cells-push out (dl-arg mask at 1)) (cells-push out (cells-len inner-out))
+                          (sa-copy inner-out 0 (cells-len inner-out) out) (sa-copy rest-out 0 (cells-len rest-out) out)
+                          (set cuts (+ (+ cuts c1) c2)) (set taken 1))))))))
+        (if (== taken 0) (sa-copy mask at (- next at) out))
+        (set at next)))
+    (if (== cuts 0) (return 0))
+    (let [^:mut ^I32 dropped 1]
+      (while (== dropped 1)
+        (let [^Cells kept (new-cells) ^:mut ^I32 i 0]
+          (set dropped 0)
+          (while (< i (cells-len out))
+            (let [^I32 after (dl-next out i)]
+              (if (and (== (dl-op out i) 13) (and (< after (cells-len out)) (== (dl-op out after) 14)))
+                (do (set dropped 1) (set i (dl-next out after)))
+                (do (sa-copy out i (- after i) kept) (set i after)))))
+          (cells-drop out 0) (sa-copy kept 0 (cells-len kept) out))))
+    (return cuts)))
+
+(defn ^:pub ^I32 hc-far-mask [^:mut ^Cells mask]
+  (comment "An SVG clip mask, from the page (hc-far-scope); others kept.")
+  (let [^Cells out (new-cells) ^I32 cuts (hc-far-scope mask (new-cells) 0 out)]
+    (if (> cuts 0) (do (cells-drop mask 0) (sa-copy out 0 (cells-len out) mask)))
+    (return cuts)))
+
+;; D1836: `hc-shape-in` is given the box's `matrix`, and a far path() is cut
+;; in the page through it (`placed` takes a 1): cut before it, as D1834 did,
+;; a transform that shrinks (`scale(.001)`) drew the far square's edge on the
+;; page, and one that grows took the cut past the limit again.
+(defn ^I32 hc-shape-in [^Blob t ^I32 from ^I32 to ^Cells ctx0 ^I32 x ^I32 y ^I32 w ^I32 h ^Cells edges ^Cells box-radii ^Cells matrix ^:mut ^Cells placed ^:mut ^Cells path]
  (cells-drop path 0)
  (let [^Cells toks (new-cells) ^Cells fn-toks (new-cells) ^Cells shape (new-cells) ^Cells ctx (new-cells)
        ^Cells prog (new-cells) ^Cells ops (new-cells) ^Cells stack (new-cells) ^Cells position (new-cells) ^Cells parse-toks (new-cells) ^Cells box (new-cells) ^Cells geo (new-cells) ^Cells work (new-cells) ^Cells radii (new-cells)
@@ -353,7 +516,10 @@
       (let [^Cells lu (new-cells) ^:mut ^I32 mul 1]
        (if (== (sp-parse-at (bytes-blob raw) lu 4 64) 0)
         (do (if (== (sp-parse-at (bytes-blob raw) lu 1 1) 0) (return -1)) (set mul 64)))
-       (cells-drop path 0) (hc-far-ops lu mul 1 (i64 (quot bx 16)) (i64 (quot by 16)) path) (return rule)))
+       (cells-drop path 0)
+       (let [^I64 reach (hc-far-walk matrix lu 0 (cells-len lu) (* mul 16) bx by 0 (new-cells))]
+        (if (== (hc-far-into matrix lu 0 (cells-len lu) (* mul 16) bx by reach path) 0) (return -1)))
+       (cells-push placed 1) (return rule)))
      (hc-offset path bx by) (return rule)))
    ;; D1413: shape(), through the reader shape-outside shares -- its tape,
    ;; then the ops against the reference box, then into the page.
@@ -432,6 +598,10 @@
        (do (cells-drop path 0) (ex-round-polygon-ops pts 0 64 path)))))
     (return rule)))))
 
+(defn ^:pub ^I32 hc-shape [^Blob t ^I32 from ^I32 to ^Cells ctx0 ^I32 x ^I32 y ^I32 w ^I32 h ^Cells edges ^Cells box-radii ^:mut ^Cells path]
+  (let [^Cells identity (new-cells)]
+    (sv-matrix identity 65536 0 0 65536 0 0)
+    (return (hc-shape-in t from to ctx0 x y w h edges box-radii identity (new-cells) path))))
 (defn ^:pub ^I32 hc-matrix [^Cells images ^I32 start ^Cells placed ^Cells frags ^I32 box ^I32 p ^:mut ^Cells total]
  (let [^Cells chain (new-cells) ^Cells local (new-cells) ^Cells product (new-cells) ^:mut ^I32 b box ^:mut ^I32 depth 0]
   (sv-matrix total 65536 0 0 65536 0 0)
@@ -448,15 +618,6 @@
                             (if (>= k 4) (set v (* v 16))) (cells-push local v)) (set k (+ k 1))))
         (vp-compose total local product) (cells-drop total 0) (sa-copy product 0 6 total))))
      (set c (- c 1)))))) (return 0))
-(defn ^I32 hc-transform-path [^Cells matrix ^:mut ^Cells path]
- (let [^:mut ^I32 p 0]
-  (while (< p (cells-len path))
-   (let [^I32 n (cells-at path (+ p 1)) ^:mut ^I32 k 0]
-    (while (< k n)
-     (let [^I32 x (cells-at path (+ p 2 k)) ^I32 y (cells-at path (+ p 3 k))
-           ^I32 tx (vp-transform matrix 0 x y 0) ^I32 ty (vp-transform matrix 0 x y 1)]
-      (cells-set path (+ p 2 k) tx) (cells-set path (+ p 3 k) ty) (set k (+ k 2))))
-    (set p (+ p 2 n))))) (return 0))
 (defn ^:pub ^I32 hc-build [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows ^Cells sizes ^Cells lens
                            ^Cells placed ^Cells frags ^Cells box-radii ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells images]
  (if (== (ut-any-clip t rows) 0) (return 0))
@@ -487,7 +648,7 @@
       (rd-used radii radius-in w h) (set k 0)
       (while (< k 8) (do (cells-set radii k (* (cells-at radii k) 16)) (set k (+ k 1))))
       (hc-matrix images os placed frags box p matrix)
-      (let [^I32 rule (hc-shape t from to ctx x y w h edges radii path)]
+      (let [^Cells in-page (new-cells) ^I32 rule (hc-shape-in t from to ctx x y w h edges radii matrix in-page path)]
        ;; D1531: a basic shape with no area -- `inset()` whose opposing
        ;; insets reach past the box (css-shapes-1 3.1 reduces them to an
        ;; empty rectangle), `circle(0)`, a zero `xywh()` -- leaves no path,
@@ -498,7 +659,7 @@
         (do (vp-move path (* x 16) (* y 16)) (vp-line path (* x 16) (* y 16)) (vp-close path)))
        (if (>= rule 0) (hc-far-fit path))
        (if (>= rule 0)
-        (do (hc-transform-path matrix path) (cells-set offsets p (cells-len records))
+        (do (if (== (cells-len in-page) 0) (hc-far-place matrix path)) (cells-set offsets p (cells-len records))
          (cells-push records 1) (cells-push records rule) (cells-push records (cells-len path)) (sa-copy path 0 (cells-len path) records))
         (let [^Bytes reference (new-bytes) ^:mut ^I32 j from]
          (while (< j to) (do (bytes-push reference (blob-u8 t j)) (set j (+ j 1))))
@@ -507,7 +668,7 @@
          (if (and (> (cells-len svg) 5) (== (dl-op svg 0) 20))
           (let [^Cells mask (new-cells) ^Cells translate (new-cells) ^Cells total (new-cells) ^I32 count (dl-arg svg 0 2)]
            (sv-matrix translate 65536 0 0 65536 (* x 16) (* y 16)) (vp-compose matrix translate total)
-           (dl-put-transform mask total) (sa-copy svg 5 count mask) (dl-put-untransform mask)
+           (dl-put-transform mask total) (sa-copy svg 5 count mask) (dl-put-untransform mask) (hc-far-mask mask)
            (cells-set offsets p (cells-len records)) (cells-push records 2) (cells-push records 0)
            (cells-push records (cells-len mask)) (sa-copy mask 0 (cells-len mask) records))))))))
     (set p (+ p 1))))

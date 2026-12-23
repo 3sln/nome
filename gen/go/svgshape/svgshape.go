@@ -51,21 +51,21 @@ func SgRect(path *port.Cells, x int32, y int32, w int32, h int32, rx int32, ry i
 	return 1
 }
 
-func ShShape(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, vw int32, vh int32, tolerance int32, path *port.Cells) int32 {
+func ShShapeAt(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, vw int32, vh int32, tolerance int32, unit int32, path *port.Cells) int32 {
 	port.CellsDrop(path, 0)
 	if SgName(nodes, text, el, svgdata.SnPath()) == 1 {
 		var d *port.Bytes = port.NewBytes()
 		svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnD(), 0, d)
-		svgpath.SpPrefix(port.BytesBlob(d), path, tolerance)
+		svgpath.SpPrefixAt(port.BytesBlob(d), path, tolerance, unit)
 		return 1
 	}
 	if SgName(nodes, text, el, svgdata.SnRect()) == 1 {
-		var x int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnX(), vw, 0)
-		var y int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnY(), vh, 0)
-		var w int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnWidth(), vw, 0)
-		var h int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnHeight(), vh, 0)
-		var rx int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnRx(), vw, -1)
-		var ry int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnRy(), vh, -1)
+		var x int32 = svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, svgdata.SnX(), vw, 0, unit)
+		var y int32 = svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, svgdata.SnY(), vh, 0, unit)
+		var w int32 = svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, svgdata.SnWidth(), vw, 0, unit)
+		var h int32 = svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, svgdata.SnHeight(), vh, 0, unit)
+		var rx int32 = svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, svgdata.SnRx(), vw, -1, unit)
+		var ry int32 = svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, svgdata.SnRy(), vh, -1, unit)
 		if rx < 0 {
 			rx = ry
 		}
@@ -91,12 +91,12 @@ func ShShape(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *p
 		return SgRect(path, x, y, w, h, rx, ry, tolerance)
 	}
 	if (SgName(nodes, text, el, svgdata.SnCircle()) == 1) || (SgName(nodes, text, el, svgdata.SnEllipse()) == 1) {
-		var cx int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnCx(), vw, 0)
-		var cy int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnCy(), vh, 0)
-		var rx int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnRx(), vw, 0)
-		var ry int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnRy(), vh, 0)
+		var cx int32 = svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, svgdata.SnCx(), vw, 0, unit)
+		var cy int32 = svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, svgdata.SnCy(), vh, 0, unit)
+		var rx int32 = svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, svgdata.SnRx(), vw, 0, unit)
+		var ry int32 = svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, svgdata.SnRy(), vh, 0, unit)
 		if SgName(nodes, text, el, svgdata.SnCircle()) == 1 {
-			rx = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnR(), svgparse.SvDiagonal(vw, vh), 0)
+			rx = svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, svgdata.SnR(), svgparse.SvDiagonal(vw, vh), 0, unit)
 			ry = rx
 		}
 		if (rx <= 0) || (ry <= 0) {
@@ -113,8 +113,8 @@ func ShShape(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *p
 		return 1
 	}
 	if SgName(nodes, text, el, svgdata.SnLine()) == 1 {
-		vectorpath.VpMove(path, svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnX1(), vw, 0), svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnY1(), vh, 0))
-		vectorpath.VpLine(path, svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnX2(), vw, 0), svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnY2(), vh, 0))
+		vectorpath.VpMove(path, svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, svgdata.SnX1(), vw, 0, unit), svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, svgdata.SnY1(), vh, 0, unit))
+		vectorpath.VpLine(path, svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, svgdata.SnX2(), vw, 0, unit), svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, svgdata.SnY2(), vh, 0, unit))
 		return 1
 	}
 	if (SgName(nodes, text, el, svgdata.SnPolyline()) == 1) || (SgName(nodes, text, el, svgdata.SnPolygon()) == 1) {
@@ -122,7 +122,7 @@ func ShShape(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *p
 		var pairs *port.Cells = port.NewCells()
 		var i int32 = 2
 		svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnPoints(), 0, points)
-		if svgparse.SvNumbers(port.BytesBlob(points), 1024, 16384, pairs) == 0 {
+		if svgparse.SvNumbers(port.BytesBlob(points), unit, 16384, pairs) == 0 {
 			return 0
 		}
 		if port.CellsLen(pairs) < 2 {
@@ -139,6 +139,10 @@ func ShShape(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *p
 		return 1
 	}
 	return 1
+}
+
+func ShShape(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, vw int32, vh int32, tolerance int32, path *port.Cells) int32 {
+	return ShShapeAt(styles, values, nodes, attrs, text, el, vw, vh, tolerance, 1024, path)
 }
 
 func ShGeometry(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, vw int32, vh int32, tolerance int32, path *port.Cells) int32 {

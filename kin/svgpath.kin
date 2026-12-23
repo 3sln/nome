@@ -201,5 +201,10 @@
   (if (== (sp-core b p tolerance (new-cells) unit) 0) (do (cells-drop p 0) (return 0)))
   (return 1))
 
+;; D1836. sp-prefix's element policy (the valid prefix) in `unit` parts of
+;; a user unit, for an SVG clip child past the limit at 1024.
+(defn ^:pub ^I32 sp-prefix-at [^Blob b ^:mut ^Cells p ^I32 tolerance ^I32 unit]
+  (cells-drop p 0) (return (sp-core b p tolerance (new-cells) unit)))
+
 (defn ^:pub ^I32 sp-marker-path [^Blob b ^:mut ^Cells p ^I32 tolerance ^:mut ^Cells ends]
   (cells-drop p 0) (cells-drop ends 0) (return (sp-core b p tolerance ends 1024)))

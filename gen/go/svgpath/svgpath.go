@@ -413,6 +413,11 @@ func SpParseAt(b []byte, p *port.Cells, tolerance int32, unit int32) int32 {
 	return 1
 }
 
+func SpPrefixAt(b []byte, p *port.Cells, tolerance int32, unit int32) int32 {
+	port.CellsDrop(p, 0)
+	return spCore(b, p, tolerance, port.NewCells(), unit)
+}
+
 func SpMarkerPath(b []byte, p *port.Cells, tolerance int32, ends *port.Cells) int32 {
 	port.CellsDrop(p, 0)
 	port.CellsDrop(ends, 0)

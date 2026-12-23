@@ -1,0 +1,19 @@
+D1835/D1836 mutants: each applied to kin, .emit-stamp deleted, emitted (gen/go changed in every case), then kin/scripts/engine D183 (local); every one RED. degrade-fails was rerun on the narrowed degrade (D1166's conversion refusal kept).
+no-far-unit: emit 0 gen-changed True engine-rc 1 fails 8: ['FAIL D1836 far SVG clip rect is cut in the page', 'FAIL D1836 far SVG clip rect past 2,097,152 units too', 'FAIL D1836 far SVG clip path', 'FAIL D1836 far SVG clip polygon']
+no-far-mask: emit 0 gen-changed True engine-rc 1 fails 10: ['FAIL D1836 far SVG clip rect is cut in the page', 'FAIL D1836 far SVG clip rect past 2,097,152 units too', 'FAIL D1836 far SVG clip path', 'FAIL D1836 far SVG clip polygon']
+cut-before-transform: emit 0 gen-changed True engine-rc 1 fails 1: ['FAIL D1836 far inset() under scale(3) is cut in the page']
+path-cut-before-box: emit 0 gen-changed True engine-rc 1 fails 1: ['FAIL D1836 far path() under scale(.001) keeps the page']
+no-nested: emit 0 gen-changed True engine-rc 1 fails 1: ['FAIL D1836 far SVG clip within a clipped clipPath']
+no-shift: emit 0 gen-changed True engine-rc 1 fails 1: ['FAIL D1836 far SVG clip within a clipped clipPath']
+degrade-fails: emit 0 gen-changed True engine-rc 1 fails 2: ['FAIL D1835 a clip mask that cannot be lowered renders', 'FAIL D1835 a clip mask that cannot be lowered hides its content']
+
+The edits (file: before -> after):
+no-far-unit kin/svgclip.kin: (if (== far 0) (return 1024)) -> (if (>= far 0) (return 1024))
+no-far-mask kin/htmlclip.kin: (dl-put-untransform mask) (hc-far-mask mask) -> (dl-put-untransform mask) (cells-len mask)
+degrade-fails kin/svgimage.kin: (vp-move none 0 0) (vp-line none 0 0) (vp-close none) (dl-put-curve-clip out 0 none))) -> (vp-move none 0 0) (vp-line none 0 0) (vp-close none) (return -1)))
+cut-before-transform kin/htmlclip.kin: (do (if (== (cells-len in-page) 0) (hc-far-place matrix path)) -> (do (if (== (cells-len in-page) 0) (hc-transform-path matrix path))
+path-cut-before-box kin/htmlclip.kin: (hc-far-walk matrix lu 0 (cells-len lu) (* mul 16) bx by 0 (new-cells)) -> (hc-far-walk (new-cells) lu 0 (cells-len lu) (* mul 16) bx by 0 (new-cells))
+path-cut-before-box kin/htmlclip.kin: (hc-far-into matrix lu 0 (cells-len lu) (* mul 16) bx by reach path) -> (hc-far-into (new-cells) lu 0 (cells-len lu) (* mul 16) bx by reach path)
+path-cut-before-box kin/htmlclip.kin: (cells-push placed 1) (return rule))) -> (return rule)))
+no-nested kin/htmlclip.kin: (if (and (== op 20) (>= size 3)) -> (if (and (== op 21) (>= size 3))
+no-shift kin/htmlclip.kin: (if (== shift 1) (hc-offset path (- 0 dx) (- 0 dy))) -> (if (== shift 2) (hc-offset path (- 0 dx) (- 0 dy)))

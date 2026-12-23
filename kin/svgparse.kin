@@ -16,11 +16,14 @@
 (defn ^:pub ^I32 sv-gap [^Blob b ^I32 from]
   (let [^:mut ^I32 i from] (while (< i (blob-len b))
     (do (if (== (sd-white (blob-u8 b i)) 0) (return i)) (set i (+ i 1)))) (return i)))
-(defn ^:pub ^I32 sv-length [^Blob b ^I32 basis ^I32 fallback]
+;; D1836. `sv-length-at` reads the length in `unit` parts of a user unit
+;; (1024, or 64 or 1 for geometry past vp-limit at 1024); a percentage's
+;; basis stays at 1024 a unit, so its answer is in `unit` too.
+(defn ^:pub ^I32 sv-length-at [^Blob b ^I32 basis ^I32 fallback ^I32 unit]
   (if (== (blob-len b) 0) (return fallback))
   (let [^Cells cursor (new-cells)]
     (cells-push cursor 0)
-    (let [^I32 v (sp-number b cursor 1024 0)]
+    (let [^I32 v (sp-number b cursor unit 0)]
       (if (== v (vp-error)) (return fallback))
       (let [^I32 at (cells-at cursor 0) ^:mut ^I32 end (blob-len b)]
         (while (and (> end at) (== (sd-white (blob-u8 b (- end 1))) 1)) (set end (- end 1)))
@@ -35,6 +38,8 @@
         (if (== (sd-blob-is b at (- end at) (sn-mm)) 1) (return (vp-mul v 480 127)))
         (if (== (sd-blob-is b at (- end at) (sn-q)) 1) (return (vp-mul v 120 127))))))
   (return fallback))
+(defn ^:pub ^I32 sv-length [^Blob b ^I32 basis ^I32 fallback]
+  (return (sv-length-at b basis fallback 1024)))
 (defn ^:pub ^I32 sv-attr-length [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 word ^I32 basis ^I32 fallback]
   (let [^Bytes value (new-bytes)] (sd-attr nodes attrs text el word 0 value) (return (sv-length (bytes-blob value) basis fallback))))
 (defn ^:pub ^I32 sv-numbers [^Blob b ^I32 scale ^I32 max ^:mut ^Cells out]

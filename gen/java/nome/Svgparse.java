@@ -15,13 +15,13 @@ final class Svgparse {
         }
         return i;
     }
-    public static int svLength(byte[] b, int basis, int fallback) {
+    public static int svLengthAt(byte[] b, int basis, int fallback, int unit) {
         if (Port.blobLen(b) == 0) {
             return fallback;
         }
         Port.Cells cursor = Port.newCells();
         Port.cellsPush(cursor, 0);
-        int v = Svgpath.spNumber(b, cursor, 1024, 0);
+        int v = Svgpath.spNumber(b, cursor, unit, 0);
         if (v == Vectorpath.vpError()) {
             return fallback;
         }
@@ -61,6 +61,9 @@ final class Svgparse {
             return Vectorpath.vpMul(v, 120, 127);
         }
         return fallback;
+    }
+    public static int svLength(byte[] b, int basis, int fallback) {
+        return svLengthAt(b, basis, fallback, 1024);
     }
     public static int svAttrLength(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int word, int basis, int fallback) {
         Port.Bytes value = Port.newBytes();

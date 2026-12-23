@@ -1198,35 +1198,46 @@ internal static class Svgimage {
                     return -1;
                 }
                 Svgasset.SaCopy(source, at + 2 + header, count, rawMask);
-                if (Pageeffect.PeResolve(rawMask, w, h, matrix, 0, mask) == 0) {
-                    return -1;
-                }
                 Svgasset.SaCopy(source, at + 2 + header + count, total - header - count, child);
-                if (SiMaskImagesBudget(mask, mode, prepared, bgbase, data, rows, limitBudget) < 0) {
-                    return -1;
+                int id = -1;
+                if (Pageeffect.PeResolve(rawMask, w, h, matrix, 0, mask) != 0) {
+                    if (SiMaskImagesBudget(mask, mode, prepared, bgbase, data, rows, limitBudget) < 0) {
+                        return -1;
+                    }
+                    if (SiExpandBudget(mask, w, h, 0, prepared, bgbase, data, rows, resolved, limitBudget) == 0) {
+                        return -1;
+                    }
+                    if (Svgpaintbounds.SbPaintBounds(resolved, w, h, bounds) != 0) {
+                        id = SiGroup(resolved, w, h, bounds, data, rows);
+                        if (id < 0) {
+                            return -1;
+                        }
+                    }
                 }
-                if (SiExpandBudget(mask, w, h, 0, prepared, bgbase, data, rows, resolved, limitBudget) == 0) {
-                    return -1;
+                if (id >= 0) {
+                    Port.CellsSet(rows, (id * Pdfdl.PdImageStride()) + 7, -3);
+                    Port.CellsPush(@out, Displaylist.DlMaskPush());
+                    Port.CellsPush(@out, 2);
+                    Port.CellsPush(@out, id);
+                    Port.CellsPush(@out, mode);
+                } else {
+                    Port.Cells none = Port.NewCells();
+                    Vectorpath.VpMove(none, 0, 0);
+                    Vectorpath.VpLine(none, 0, 0);
+                    Vectorpath.VpClose(none);
+                    Displaylist.DlPutCurveClip(@out, 0, none);
                 }
-                if (Svgpaintbounds.SbPaintBounds(resolved, w, h, bounds) == 0) {
-                    return -1;
-                }
-                int id = SiGroup(resolved, w, h, bounds, data, rows);
-                if (id < 0) {
-                    return -1;
-                }
-                Port.CellsSet(rows, (id * Pdfdl.PdImageStride()) + 7, -3);
-                Port.CellsPush(@out, Displaylist.DlMaskPush());
-                Port.CellsPush(@out, 2);
-                Port.CellsPush(@out, id);
-                Port.CellsPush(@out, mode);
                 Shadowraster.SrExpandBudget(child, faces, data, rows, limitBudget);
                 SiVariantsBudget(child, data, rows, prepared, bgbase, limitBudget);
                 if (SiPageScopeBudget(child, faces, w, h, depth + 1, matrix, prepared, bgbase, data, rows, @out, limitBudget) < 0) {
                     return -1;
                 }
-                Port.CellsPush(@out, Displaylist.DlMaskPop());
-                Port.CellsPush(@out, 0);
+                if (id >= 0) {
+                    Port.CellsPush(@out, Displaylist.DlMaskPop());
+                    Port.CellsPush(@out, 0);
+                } else {
+                    Displaylist.DlPutUnclip(@out);
+                }
             } else {
                 Svgasset.SaCopy(source, at, next - at, @out);
             }

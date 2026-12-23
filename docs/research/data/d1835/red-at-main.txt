@@ -1,0 +1,51 @@
+  FAIL D1836 far path() under scale(3) is cut in the page
+      want "1:8960,1280; 2:4194304,1280; 2:4194304,8960; 2:8960,8960; 4: /0"
+      got  "1:8960,1280; 2:134217727,1280; 2:134217727,8960; 2:8960,8960; 4: /0"
+  FAIL D1836 far inset() under scale(3) is cut in the page
+      want "8960,1280,4194304,8960"
+      got  "8960,1280,134217727,8960"
+  FAIL D1836 far path() under scale(.001) keeps the page
+      want "1:3819,1280; 2:4194304,1280; 2:4194304,3819; 2:3819,3819; 4: /0"
+      got  "1:3819,1280; 2:5439,1280; 2:5439,3819; 2:3819,3819; 4: /0"
+  FAIL D1836 far SVG clip rect is cut in the page
+      want "1:2560,1280; 2:4194304,1280; 2:4194304,3840; 2:2560,3840; 2:2560,1280; 4:"
+      got  "none"
+  FAIL D1836 far SVG clip rect past 2,097,152 units too
+      want "1:2560,1280; 2:4194304,1280; 2:4194304,3840; 2:2560,3840; 2:2560,1280; 4:"
+      got  "none"
+  FAIL D1836 far SVG clip path
+      want "2560,1280,4194304,3840"
+      got  "none"
+  FAIL D1836 far SVG clip polygon
+      want "2560,1280,4194304,3840"
+      got  "none"
+  FAIL D1836 far SVG clip circle
+      want "2560,-4194304,4194304,4194304"
+      got  "none"
+  FAIL D1836 far SVG clip child under its transform
+      want "1:2560,1280; 2:4194304,1280; 2:4194304,3840; 2:2560,3840; 2:2560,1280; 4:"
+      got  "none"
+  FAIL D1836 far SVG clip under the box's scale(3)
+      want "5120,1280,4194304,8960"
+      got  "none"
+  FAIL D1836 far SVG clip within a clipped clipPath
+      want "0,0,4193024,1920"
+      got  "none"
+  FAIL D1835 far objectBoundingBox clip is cut in the page
+      want "1:2560,1280; 2:4194304,1280; 2:4194304,3840; 2:2560,3840; 2:2560,1280; 4:"
+      got  "none"
+  FAIL D1835 far objectBoundingBox clip renders
+      want "ok"
+      got  "HTML mask lowering failed"
+  FAIL D1835 far objectBoundingBox clip is a soft mask
+      want "true"
+      got  "false"
+  FAIL D1835 a clip mask that cannot be lowered renders
+      want "ok"
+      got  "HTML mask lowering failed"
+  FAIL D1835 a clip mask that cannot be lowered hides its content
+      want "true false"
+      got  "false false"
+  engine: 23 of 39 (59.0%)
+exit status 1
+done 1

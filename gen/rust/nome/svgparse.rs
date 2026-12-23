@@ -17,13 +17,13 @@ pub fn sv_gap(b: &[u8], from: i32) -> i32 {
     }
     return i;
 }
-pub fn sv_length(b: &[u8], basis: i32, fallback: i32) -> i32 {
+pub fn sv_length_at(b: &[u8], basis: i32, fallback: i32, unit: i32) -> i32 {
     if crate::port::blob_len(b) == 0 {
         return fallback;
     }
     let cursor: &mut crate::port::Cells = &mut crate::port::Cells::new();
     crate::port::cells_push(cursor, 0);
-    let v: i32 = sp_number(b, cursor, 1024, 0);
+    let v: i32 = sp_number(b, cursor, unit, 0);
     if v == vp_error() {
         return fallback;
     }
@@ -63,6 +63,9 @@ pub fn sv_length(b: &[u8], basis: i32, fallback: i32) -> i32 {
         return vp_mul(v, 120, 127);
     }
     return fallback;
+}
+pub fn sv_length(b: &[u8], basis: i32, fallback: i32) -> i32 {
+    return sv_length_at(b, basis, fallback, 1024);
 }
 pub fn sv_attr_length(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, word: i32, basis: i32, fallback: i32) -> i32 {
     let value: &mut Vec<u8> = &mut Vec::<u8>::new();

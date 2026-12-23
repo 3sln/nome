@@ -1,0 +1,81 @@
+D1835/D1836 probes, 400x200px page. Local headless Chrome 159 (--print-to-pdf), nome's Go embedder API (Expand, Resolve, Project, Emit) at main (359c35542) and fixed; pdftoppm -r 96, blue (B) pixels x,y,w,h#count. Chrome antialiases a 3x-scaled edge at 119/116 where nome's edge pixel falls at 120/117. pathdown is a 390000x30000px box under scale(.001): Chrome produced no PDF for it (expected B100,0,287,30 from the geometry). degrade and obbhuge pass 2^40 path units on the way to the page: nome draws them under the empty clip (nothing), Chrome draws the clip. maskfar is a CSS mask-image far size: a separate render failure left in B25 (11).
+degrade.html
+  chrome B0,0,400,30#12000
+  base render error: HTML mask lowering failed
+  fix none
+insetscale3.html
+  chrome B119,0,271,30#8130
+  base B0,0,390,30#11700
+  fix B120,0,270,30#8100
+maskfar.html
+  chrome B100,0,300,30#9000
+  base render error: runtime error: index out of range [-7]
+  fix render error: runtime error: index out of range [-7]
+nestedobbscale3.html
+  chrome B119,0,271,21#5691
+  base B120,0,270,21#5670
+  fix B120,0,270,21#5670
+nestedscale3.html
+  chrome B119,0,271,21#5691
+  base none
+  fix B120,0,270,21#5670
+obbhuge.html
+  chrome B100,0,300,30#9000
+  base none
+  fix none
+pathdown.html
+  chrome no PDF
+  base none
+  fix B99,0,288,30#8640
+pathscale3.html
+  chrome B119,0,271,30#8130
+  base B0,0,390,30#11700
+  fix B120,0,270,30#8100
+svgclip.html
+  chrome B100,0,300,30#9000
+  base none
+  fix B100,0,300,30#9000
+svgclipchild.html
+  chrome B100,0,300,30#9000
+  base none
+  fix B100,0,300,30#9000
+svgclipcircle.html
+  chrome B100,0,300,30#9000
+  base none
+  fix B100,0,300,30#9000
+svgclipellipse.html
+  chrome none
+  base none
+  fix none
+svgclipfar2.html
+  chrome B100,0,300,30#9000
+  base none
+  fix B100,0,300,30#9000
+svgclipnear.html
+  chrome B100,0,200,30#6000
+  base B100,0,200,30#6000
+  fix B100,0,200,30#6000
+svgclipnested.html
+  chrome B100,0,300,20#6000
+  base none
+  fix B100,0,300,20#6000
+svgclipobb.html
+  chrome B100,0,300,30#9000
+  base render error: HTML mask lowering failed
+  fix B100,0,300,30#9000
+svgclipobbscale3.html
+  chrome B116,0,274,30#8220
+  base render error: HTML mask lowering failed
+  fix B117,0,273,30#8190
+svgclippath.html
+  chrome B100,0,300,30#9000
+  base none
+  fix B100,0,300,30#9000
+svgclippoly.html
+  chrome B100,0,300,30#9000
+  base B0,0,400,30#12000
+  fix B100,0,300,30#9000
+svgclipscale3.html
+  chrome B119,0,271,30#8130
+  base none
+  fix B120,0,270,30#8100

@@ -8,12 +8,12 @@
            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 blob-len]]
            [nome.dom :refer [node-at nf-first nf-next nf-parent nf-kind nk-element nf-start nf-span]]
            [nome.svgdata :refer [sd-attr sd-is sd-blob-is sn-text sn-clip-path sn-clip-path-units sn-object-bounding-box sn-transform sn-use sn-href sn-x sn-y sn-svg sn-symbol sn-width sn-height]]
-           [nome.svgshape :refer [sh-shape sh-resource-ellipse]]
+           [nome.svgshape :refer [sh-shape sh-shape-at sh-resource-ellipse]]
            [nome.svgstyle :refer [ss-build ss-compute ss-source-compute ss-shadow]]
            [nome.svggradient :refer [gr-find-in gr-index]]
            [nome.svgparse :refer [sv-transform sv-matrix sv-attr-length sv-viewport]]
            [nome.svgasset :refer [sa-copy]]
-           [nome.vectorpath :refer [vp-bounds vp-div vp-transform vp-compose vp-error vp-local-tolerance]]
+           [nome.vectorpath :refer [vp-bounds vp-div vp-transform vp-compose vp-error vp-limit vp-local-tolerance]]
            [nome.displaylist :refer [dl-op dl-next dl-arg dl-len dl-put-transform dl-put-untransform dl-put-curve]]
            [kin.lang :refer [defn declarefn comment return let set while if do + - * quot rem < > <= >= == != and or]]))
 ;; B17: a clip-path that names the clipPath its element sits inside is a
@@ -97,9 +97,35 @@
  (cells-push bounds -134217728) (cells-push bounds -134217728)
  (let [^Cells identity (new-cells)] (sv-matrix identity 65536 0 0 65536 0 0) (return (sc-tape-bounds tape identity 0 bounds))))
 (declarefn sc-resource)
-(declarefn sc-wrap-text)
+;; D1836. AN SVG CLIP CHILD PAST THE PATH LIMIT KEEPS ITS GEOMETRY. A
+;; `<clipPath>` child of a CSS `clip-path: url()` whose lengths pass vp-limit
+;; (131,072 user units at 1,024 a unit: `<rect x=100 width=300000>`) read as
+;; the fallback 0 and the child drew nothing, so the clip took ALL the
+;; content away where Chrome keeps x 100..400. Such a child (`far` set, only
+;; for a CSS clip) is read in LayoutUnits (64 a unit, to 2,097,152 units),
+;; or past that in whole units, under a transform that scales it back to
+;; 1,024 a unit; htmlclip's `hc-far-mask` cuts it to the far square once its
+;; frame is known (D1834's cut, in the page).
+(defn ^I32 sc-far-unit [^Cells styles ^Cells values ^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 vw ^I32 vh ^I32 far]
+  (comment "1024 for a child within vp-limit at 1024 a unit (or `far` 0),")
+  (comment "else the finest unit, 64 or 1, its coordinates fit in.")
+  (if (== far 0) (return 1024))
+  (let [^Cells whole (new-cells) ^:mut ^I32 at 0 ^:mut ^I32 reach 0]
+    (if (== (sh-shape-at styles values nodes attrs text el vw vh 1 1 whole) 0) (return 1024))
+    (while (< at (cells-len whole))
+      (let [^I32 n (cells-at whole (+ at 1)) ^:mut ^I32 k 0]
+        (while (< k n)
+          (let [^:mut ^I32 v (cells-at whole (+ at 2 k))]
+            (if (< v 0) (set v (- 0 v)))
+            (if (> v reach) (set reach v))
+            (set k (+ k 1))))
+        (set at (+ at 2 n))))
+    (if (<= reach (quot (vp-limit) 1024)) (return 1024))
+    (if (< reach (quot (vp-limit) 64)) (return 64))
+    (return 1)))
+(declarefn sc-wrap-at)
 (declarefn sc-node)
-(defn ^I32 sc-node [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 el ^Cells parent ^I32 vw ^I32 vh ^I32 tolerance ^I32 depth ^:mut ^Cells out]
+(defn ^I32 sc-node [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 el ^Cells parent ^I32 vw ^I32 vh ^I32 tolerance ^I32 depth ^I32 far ^:mut ^Cells out]
  (if (or (> depth 64) (> (cells-len out) 1048576)) (return 0))
  (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 1))
  (let [^Cells computed (new-cells) ^Cells local (new-cells) ^Cells body (new-cells) ^Cells effect (new-cells)
@@ -127,23 +153,31 @@
                 (do (if (== (sv-viewport nodes attrs text target width height viewport bases) 0) (return 0))
                     (dl-put-transform body viewport)
                     (if (== (sc-node faces fontdata uni wc pd nodes attrs text rs rv ids target computed (cells-at bases 0) (cells-at bases 1)
-                                     (vp-local-tolerance viewport local-tolerance) (+ depth 1) body) 0) (return 0))
+                                     (vp-local-tolerance viewport local-tolerance) (+ depth 1) far body) 0) (return 0))
                     (dl-put-untransform body))))
-            (if (== (sc-node faces fontdata uni wc pd nodes attrs text rs rv ids target computed vw vh local-tolerance (+ depth 1) body) 0) (return 0)))
+            (if (== (sc-node faces fontdata uni wc pd nodes attrs text rs rv ids target computed vw vh local-tolerance (+ depth 1) far body) 0) (return 0)))
           (dl-put-untransform body)))))
    (if (== (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-text)) 1)
     (do (cells-set computed 1 -1) (cells-set computed 2 0) (cells-set computed 24 65536) (cells-set computed 29 65536)
         (if (== (st-layout-mode nodes attrs text styles values ids el computed vw vh faces fontdata uni wc pd 1 body) 0) (return 0)))
-   (do (if (== (sh-shape styles values nodes attrs text el vw vh local-tolerance path) 0)
-         (if (== (sh-resource-ellipse styles values nodes attrs text el vw vh local-tolerance path) 0) (return 0)))
-       (if (and (== (cells-at computed 11) 0) (> (cells-len path) 0)) (dl-put-curve body (cells-at computed 28) 0 -1 path))
+   (do (let [^I32 unit (sc-far-unit styles values nodes attrs text el vw vh far)]
+     (if (== unit 1024)
+       (do (if (== (sh-shape styles values nodes attrs text el vw vh local-tolerance path) 0)
+             (if (== (sh-resource-ellipse styles values nodes attrs text el vw vh local-tolerance path) 0) (return 0)))
+           (if (and (== (cells-at computed 11) 0) (> (cells-len path) 0)) (dl-put-curve body (cells-at computed 28) 0 -1 path)))
+       (let [^Cells scale (new-cells) ^:mut ^I32 coarse (quot (* local-tolerance unit) 1024)]
+         (if (< coarse 1) (set coarse 1))
+         (if (== (sh-shape-at styles values nodes attrs text el vw vh coarse unit path) 0) (return 0))
+         (sv-matrix scale (* (quot 1024 unit) 65536) 0 0 (* (quot 1024 unit) 65536) 0 0)
+         (if (and (== (cells-at computed 11) 0) (> (cells-len path) 0))
+           (do (dl-put-transform body scale) (dl-put-curve body (cells-at computed 28) 0 -1 path) (dl-put-untransform body))))))
        (let [^:mut ^I32 child (node-at nodes el (nf-first))]
         (while (>= child 0)
-         (do (if (== (sc-node faces fontdata uni wc pd nodes attrs text styles values ids child computed vw vh local-tolerance (+ depth 1) body) 0) (return 0))
+         (do (if (== (sc-node faces fontdata uni wc pd nodes attrs text styles values ids child computed vw vh local-tolerance (+ depth 1) far body) 0) (return 0))
              (set child (node-at nodes child (nf-next)))))))))
-  (if (== (sc-wrap-text faces fontdata uni wc pd nodes attrs text styles values ids el computed vw vh local-tolerance (+ depth 1) body effect) 0) (return 0))
+  (if (== (sc-wrap-at faces fontdata uni wc pd nodes attrs text styles values ids el computed vw vh local-tolerance (+ depth 1) far body effect) 0) (return 0))
   (dl-put-transform out local) (sa-copy effect 0 (cells-len effect) out) (dl-put-untransform out)) (return 1))
-(defn ^I32 sc-resource [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 el ^Cells computed ^I32 vw ^I32 vh ^I32 tolerance ^I32 depth ^Cells content ^Cells reference-box ^:mut ^Cells out]
+(defn ^I32 sc-resource [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 el ^Cells computed ^I32 vw ^I32 vh ^I32 tolerance ^I32 depth ^I32 far ^Cells content ^Cells reference-box ^:mut ^Cells out]
  (if (or (> depth 64) (> (cells-len content) 1048576)) (return 0))
  (if (<= (cells-at computed 27) 0) (do (sa-copy content 0 (cells-len content) out) (return 1)))
  (let [^Bytes reference (new-bytes) ^Bytes units (new-bytes) ^Bytes transform (new-bytes)
@@ -171,7 +205,7 @@
    (ss-source-compute nodes styles values clip paint)
    (set child (node-at nodes clip (nf-first)))
    (while (>= child 0)
-    (do (if (== (sc-node faces fontdata uni wc pd nodes attrs text styles values ids child paint cw ch clip-tolerance (+ depth 1) clip-content) 0) (return 0))
+    (do (if (== (sc-node faces fontdata uni wc pd nodes attrs text styles values ids child paint cw ch clip-tolerance (+ depth 1) far clip-content) 0) (return 0))
         (set child (node-at nodes child (nf-next)))))
    (if (> (cells-len clip-content) 1048576) (return 0))
    ;; clipPath transform is in target user space, outside the OBB mapping.
@@ -179,13 +213,13 @@
    (sa-copy clip-content 0 (cells-len clip-content) mask)
    (dl-put-untransform mask) (dl-put-untransform mask)
    ;; The clipPath's own clip intersects in the original target frame.
-   (if (== (sc-resource faces fontdata uni wc pd nodes attrs text styles values ids clip paint cw ch tolerance (+ depth 1) mask reference-box clip-effects) 0) (return 0))
+   (if (== (sc-resource faces fontdata uni wc pd nodes attrs text styles values ids clip paint cw ch tolerance (+ depth 1) far mask reference-box clip-effects) 0) (return 0))
    (if (> (+ (cells-len out) (cells-len clip-effects) (cells-len content)) 1048576) (return 0))
    (cells-push out 20) (cells-push out (+ 3 (cells-len clip-effects) (cells-len content)))
    (cells-push out (vp-div (i64 vw) (i64 16))) (cells-push out (vp-div (i64 vh) (i64 16))) (cells-push out (cells-len clip-effects))
    (sa-copy clip-effects 0 (cells-len clip-effects) out) (sa-copy content 0 (cells-len content) out))) (return 1))
 
-(defn ^:pub ^I32 sc-wrap-text [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 el ^Cells computed ^I32 vw ^I32 vh ^I32 tolerance ^I32 depth ^Cells content ^:mut ^Cells out]
+(defn ^I32 sc-wrap-at [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 el ^Cells computed ^I32 vw ^I32 vh ^I32 tolerance ^I32 depth ^I32 far ^Cells content ^:mut ^Cells out]
  (if (<= (cells-at computed 27) 0) (do (sa-copy content 0 (cells-len content) out) (return 1)))
  (let [^Cells geometry (new-cells) ^Cells box (new-cells)]
   (sh-shape styles values nodes attrs text el vw vh tolerance geometry)
@@ -193,7 +227,9 @@
   ;; A units transform does not establish an SVG viewport. Percentage lengths
   ;; in clip content still use vw/vh (SVG2 8.11), not a synthetic 1x1 viewport.
   ;; A clipPath's own nested clip retains the original target reference box.
-  (return (sc-resource faces fontdata uni wc pd nodes attrs text styles values ids el computed vw vh tolerance depth content box out))))
+  (return (sc-resource faces fontdata uni wc pd nodes attrs text styles values ids el computed vw vh tolerance depth far content box out))))
+(defn ^:pub ^I32 sc-wrap-text [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 el ^Cells computed ^I32 vw ^I32 vh ^I32 tolerance ^I32 depth ^Cells content ^:mut ^Cells out]
+  (return (sc-wrap-at faces fontdata uni wc pd nodes attrs text styles values ids el computed vw vh tolerance depth 0 content out)))
 
 (defn ^:pub ^I32 sc-wrap [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^Cells computed ^I32 vw ^I32 vh ^I32 tolerance ^I32 depth ^Cells content ^:mut ^Cells out]
  (let [^Blobs faces (new-blobs) ^Cells fontdata (new-cells) ^Cells uni (new-cells) ^Cells wc (new-cells) ^Cells pd (new-cells)]
@@ -216,6 +252,6 @@
     (cells-push styles (cells-len values)) (cells-push styles (blob-len reference)) (set k 0)
     (while (< k (blob-len reference)) (do (cells-push values (blob-u8 reference k)) (set k (+ k 1))))
     (let [^I32 drawn (sc-resource (new-blobs) (new-cells) (new-cells) (new-cells) (new-cells)
-                       nodes attrs text styles values ids 0 computed vw vh 64 0 (new-cells) box out)]
+                       nodes attrs text styles values ids 0 computed vw vh 64 0 1 (new-cells) box out)]
       (cells-drop styles built-styles) (cells-drop values built-values)
       (return drawn))))

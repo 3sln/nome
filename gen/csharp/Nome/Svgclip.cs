@@ -201,7 +201,42 @@ internal static class Svgclip {
         Svgparse.SvMatrix(identity, 65536, 0, 0, 65536, 0, 0);
         return ScTapeBounds(tape, identity, 0, bounds);
     }
-    internal static int ScNode(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int el, Port.Cells parent, int vw, int vh, int tolerance, int depth, Port.Cells @out) {
+    internal static int ScFarUnit(Port.Cells styles, Port.Cells values, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int vw, int vh, int far) {
+        // 1024 for a child within vp-limit at 1024 a unit (or `far` 0),
+        // else the finest unit, 64 or 1, its coordinates fit in.
+        if (far == 0) {
+            return 1024;
+        }
+        Port.Cells whole = Port.NewCells();
+        int at = 0;
+        int reach = 0;
+        if (Svgshape.ShShapeAt(styles, values, nodes, attrs, text, el, vw, vh, 1, 1, whole) == 0) {
+            return 1024;
+        }
+        while (at < Port.CellsLen(whole)) {
+            int n = Port.CellsAt(whole, at + 1);
+            int k = 0;
+            while (k < n) {
+                int v = Port.CellsAt(whole, at + 2 + k);
+                if (v < 0) {
+                    v = 0 - v;
+                }
+                if (v > reach) {
+                    reach = v;
+                }
+                k += 1;
+            }
+            at = at + 2 + n;
+        }
+        if (reach <= (Vectorpath.VpLimit() / 1024)) {
+            return 1024;
+        }
+        if (reach < (Vectorpath.VpLimit() / 64)) {
+            return 64;
+        }
+        return 1;
+    }
+    internal static int ScNode(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int el, Port.Cells parent, int vw, int vh, int tolerance, int depth, int far, Port.Cells @out) {
         if ((depth > 64) || (Port.CellsLen(@out) > 1048576)) {
             return 0;
         }
@@ -250,12 +285,12 @@ internal static class Svgclip {
                             return 0;
                         }
                         Displaylist.DlPutTransform(body, viewport);
-                        if (ScNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, rs, rv, ids, target, computed, Port.CellsAt(bases, 0), Port.CellsAt(bases, 1), Vectorpath.VpLocalTolerance(viewport, localTolerance), depth + 1, body) == 0) {
+                        if (ScNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, rs, rv, ids, target, computed, Port.CellsAt(bases, 0), Port.CellsAt(bases, 1), Vectorpath.VpLocalTolerance(viewport, localTolerance), depth + 1, far, body) == 0) {
                             return 0;
                         }
                         Displaylist.DlPutUntransform(body);
                     }
-                } else if (ScNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, rs, rv, ids, target, computed, vw, vh, localTolerance, depth + 1, body) == 0) {
+                } else if (ScNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, rs, rv, ids, target, computed, vw, vh, localTolerance, depth + 1, far, body) == 0) {
                     return 0;
                 }
                 Displaylist.DlPutUntransform(body);
@@ -269,23 +304,41 @@ internal static class Svgclip {
                 return 0;
             }
         } else {
-            if (Svgshape.ShShape(styles, values, nodes, attrs, text, el, vw, vh, localTolerance, path) == 0) {
-                if (Svgshape.ShResourceEllipse(styles, values, nodes, attrs, text, el, vw, vh, localTolerance, path) == 0) {
+            int unit = ScFarUnit(styles, values, nodes, attrs, text, el, vw, vh, far);
+            if (unit == 1024) {
+                if (Svgshape.ShShape(styles, values, nodes, attrs, text, el, vw, vh, localTolerance, path) == 0) {
+                    if (Svgshape.ShResourceEllipse(styles, values, nodes, attrs, text, el, vw, vh, localTolerance, path) == 0) {
+                        return 0;
+                    }
+                }
+                if ((Port.CellsAt(computed, 11) == 0) && (Port.CellsLen(path) > 0)) {
+                    Displaylist.DlPutCurve(body, Port.CellsAt(computed, 28), 0, -1, path);
+                }
+            } else {
+                Port.Cells scale = Port.NewCells();
+                int coarse = (localTolerance * unit) / 1024;
+                if (coarse < 1) {
+                    coarse = 1;
+                }
+                if (Svgshape.ShShapeAt(styles, values, nodes, attrs, text, el, vw, vh, coarse, unit, path) == 0) {
                     return 0;
                 }
-            }
-            if ((Port.CellsAt(computed, 11) == 0) && (Port.CellsLen(path) > 0)) {
-                Displaylist.DlPutCurve(body, Port.CellsAt(computed, 28), 0, -1, path);
+                Svgparse.SvMatrix(scale, (1024 / unit) * 65536, 0, 0, (1024 / unit) * 65536, 0, 0);
+                if ((Port.CellsAt(computed, 11) == 0) && (Port.CellsLen(path) > 0)) {
+                    Displaylist.DlPutTransform(body, scale);
+                    Displaylist.DlPutCurve(body, Port.CellsAt(computed, 28), 0, -1, path);
+                    Displaylist.DlPutUntransform(body);
+                }
             }
             int child = Dom.NodeAt(nodes, el, Dom.NfFirst());
             while (child >= 0) {
-                if (ScNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, child, computed, vw, vh, localTolerance, depth + 1, body) == 0) {
+                if (ScNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, child, computed, vw, vh, localTolerance, depth + 1, far, body) == 0) {
                     return 0;
                 }
                 child = Dom.NodeAt(nodes, child, Dom.NfNext());
             }
         }
-        if (ScWrapText(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, localTolerance, depth + 1, body, effect) == 0) {
+        if (ScWrapAt(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, localTolerance, depth + 1, far, body, effect) == 0) {
             return 0;
         }
         Displaylist.DlPutTransform(@out, local);
@@ -293,7 +346,7 @@ internal static class Svgclip {
         Displaylist.DlPutUntransform(@out);
         return 1;
     }
-    internal static int ScResource(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int el, Port.Cells computed, int vw, int vh, int tolerance, int depth, Port.Cells content, Port.Cells referenceBox, Port.Cells @out) {
+    internal static int ScResource(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int el, Port.Cells computed, int vw, int vh, int tolerance, int depth, int far, Port.Cells content, Port.Cells referenceBox, Port.Cells @out) {
         if ((depth > 64) || (Port.CellsLen(content) > 1048576)) {
             return 0;
         }
@@ -360,7 +413,7 @@ internal static class Svgclip {
         Svgstyle.SsSourceCompute(nodes, styles, values, clip, paint);
         child = Dom.NodeAt(nodes, clip, Dom.NfFirst());
         while (child >= 0) {
-            if (ScNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, child, paint, cw, ch, clipTolerance, depth + 1, clipContent) == 0) {
+            if (ScNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, child, paint, cw, ch, clipTolerance, depth + 1, far, clipContent) == 0) {
                 return 0;
             }
             child = Dom.NodeAt(nodes, child, Dom.NfNext());
@@ -373,7 +426,7 @@ internal static class Svgclip {
         Svgasset.SaCopy(clipContent, 0, Port.CellsLen(clipContent), mask);
         Displaylist.DlPutUntransform(mask);
         Displaylist.DlPutUntransform(mask);
-        if (ScResource(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, clip, paint, cw, ch, tolerance, depth + 1, mask, referenceBox, clipEffects) == 0) {
+        if (ScResource(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, clip, paint, cw, ch, tolerance, depth + 1, far, mask, referenceBox, clipEffects) == 0) {
             return 0;
         }
         if ((Port.CellsLen(@out) + Port.CellsLen(clipEffects) + Port.CellsLen(content)) > 1048576) {
@@ -388,7 +441,7 @@ internal static class Svgclip {
         Svgasset.SaCopy(content, 0, Port.CellsLen(content), @out);
         return 1;
     }
-    public static int ScWrapText(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int el, Port.Cells computed, int vw, int vh, int tolerance, int depth, Port.Cells content, Port.Cells @out) {
+    internal static int ScWrapAt(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int el, Port.Cells computed, int vw, int vh, int tolerance, int depth, int far, Port.Cells content, Port.Cells @out) {
         if (Port.CellsAt(computed, 27) <= 0) {
             Svgasset.SaCopy(content, 0, Port.CellsLen(content), @out);
             return 1;
@@ -401,7 +454,10 @@ internal static class Svgclip {
         } else {
             ScBounds(content, box);
         }
-        return ScResource(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, tolerance, depth, content, box, @out);
+        return ScResource(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, tolerance, depth, far, content, box, @out);
+    }
+    public static int ScWrapText(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int el, Port.Cells computed, int vw, int vh, int tolerance, int depth, Port.Cells content, Port.Cells @out) {
+        return ScWrapAt(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, tolerance, depth, 0, content, @out);
     }
     public static int ScWrap(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, int el, Port.Cells computed, int vw, int vh, int tolerance, int depth, Port.Cells content, Port.Cells @out) {
         byte[][] faces = new byte[0][];
@@ -435,7 +491,7 @@ internal static class Svgclip {
             Port.CellsPush(values, Port.BlobU8(reference, k));
             k += 1;
         }
-        int drawn = ScResource(new byte[0][], Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), nodes, attrs, text, styles, values, ids, 0, computed, vw, vh, 64, 0, Port.NewCells(), box, @out);
+        int drawn = ScResource(new byte[0][], Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), nodes, attrs, text, styles, values, ids, 0, computed, vw, vh, 64, 0, 1, Port.NewCells(), box, @out);
         Port.CellsDrop(styles, builtStyles);
         Port.CellsDrop(values, builtValues);
         return drawn;

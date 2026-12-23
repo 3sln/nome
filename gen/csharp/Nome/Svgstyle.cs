@@ -1194,7 +1194,8 @@ internal static class Svgstyle {
         SsDecode(Port.BytesBlob(raw), 8, -1, dash);
         return 0;
     }
-    public static int SsLength(Port.Cells styles, Port.Cells values, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int word, int basis, int fallback) {
+    public static int SsLengthAt(Port.Cells styles, Port.Cells values, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int word, int basis, int fallback, int unit) {
+        // D1836: `ss-length` in `unit` parts of a user unit (sv-length-at).
         int p = 13;
         Port.Bytes raw = Port.NewBytes();
         while (p < SsStride()) {
@@ -1208,13 +1209,16 @@ internal static class Svgstyle {
                         Port.BytesPush(raw, Port.CellsAt(values, from + j));
                         j += 1;
                     }
-                    return Svgparse.SvLength(Port.BytesBlob(raw), basis, fallback);
+                    return Svgparse.SvLengthAt(Port.BytesBlob(raw), basis, fallback, unit);
                 }
             }
             p += 1;
         }
         Svgdata.SdAttr(nodes, attrs, text, el, word, 0, raw);
-        return Svgparse.SvLength(Port.BytesBlob(raw), basis, fallback);
+        return Svgparse.SvLengthAt(Port.BytesBlob(raw), basis, fallback, unit);
+    }
+    public static int SsLength(Port.Cells styles, Port.Cells values, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int word, int basis, int fallback) {
+        return SsLengthAt(styles, values, nodes, attrs, text, el, word, basis, fallback, 1024);
     }
     public static int SsSourceCompute(Port.Cells nodes, Port.Cells styles, Port.Cells values, int el, Port.Cells @out) {
         Port.Cells chain = Port.NewCells();

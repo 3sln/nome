@@ -1198,35 +1198,46 @@ final class Svgimage {
                     return -1;
                 }
                 Svgasset.saCopy(source, at + 2 + header, count, rawMask);
-                if (Pageeffect.peResolve(rawMask, w, h, matrix, 0, mask) == 0) {
-                    return -1;
-                }
                 Svgasset.saCopy(source, at + 2 + header + count, total - header - count, child);
-                if (siMaskImagesBudget(mask, mode, prepared, bgbase, data, rows, limitBudget) < 0) {
-                    return -1;
+                int id = -1;
+                if (Pageeffect.peResolve(rawMask, w, h, matrix, 0, mask) != 0) {
+                    if (siMaskImagesBudget(mask, mode, prepared, bgbase, data, rows, limitBudget) < 0) {
+                        return -1;
+                    }
+                    if (siExpandBudget(mask, w, h, 0, prepared, bgbase, data, rows, resolved, limitBudget) == 0) {
+                        return -1;
+                    }
+                    if (Svgpaintbounds.sbPaintBounds(resolved, w, h, bounds) != 0) {
+                        id = siGroup(resolved, w, h, bounds, data, rows);
+                        if (id < 0) {
+                            return -1;
+                        }
+                    }
                 }
-                if (siExpandBudget(mask, w, h, 0, prepared, bgbase, data, rows, resolved, limitBudget) == 0) {
-                    return -1;
+                if (id >= 0) {
+                    Port.cellsSet(rows, (id * Pdfdl.pdImageStride()) + 7, -3);
+                    Port.cellsPush(out, Displaylist.dlMaskPush());
+                    Port.cellsPush(out, 2);
+                    Port.cellsPush(out, id);
+                    Port.cellsPush(out, mode);
+                } else {
+                    Port.Cells none = Port.newCells();
+                    Vectorpath.vpMove(none, 0, 0);
+                    Vectorpath.vpLine(none, 0, 0);
+                    Vectorpath.vpClose(none);
+                    Displaylist.dlPutCurveClip(out, 0, none);
                 }
-                if (Svgpaintbounds.sbPaintBounds(resolved, w, h, bounds) == 0) {
-                    return -1;
-                }
-                int id = siGroup(resolved, w, h, bounds, data, rows);
-                if (id < 0) {
-                    return -1;
-                }
-                Port.cellsSet(rows, (id * Pdfdl.pdImageStride()) + 7, -3);
-                Port.cellsPush(out, Displaylist.dlMaskPush());
-                Port.cellsPush(out, 2);
-                Port.cellsPush(out, id);
-                Port.cellsPush(out, mode);
                 Shadowraster.srExpandBudget(child, faces, data, rows, limitBudget);
                 siVariantsBudget(child, data, rows, prepared, bgbase, limitBudget);
                 if (siPageScopeBudget(child, faces, w, h, depth + 1, matrix, prepared, bgbase, data, rows, out, limitBudget) < 0) {
                     return -1;
                 }
-                Port.cellsPush(out, Displaylist.dlMaskPop());
-                Port.cellsPush(out, 0);
+                if (id >= 0) {
+                    Port.cellsPush(out, Displaylist.dlMaskPop());
+                    Port.cellsPush(out, 0);
+                } else {
+                    Displaylist.dlPutUnclip(out);
+                }
             } else {
                 Svgasset.saCopy(source, at, next - at, out);
             }

@@ -1208,7 +1208,8 @@ pub fn ss_dashes(styles: &mut crate::port::Cells, values: &mut crate::port::Cell
     ss_decode(&(raw)[..], 8, -1, dash);
     return 0;
 }
-pub fn ss_length(styles: &mut crate::port::Cells, values: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, word: i32, basis: i32, fallback: i32) -> i32 {
+pub fn ss_length_at(styles: &mut crate::port::Cells, values: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, word: i32, basis: i32, fallback: i32, unit: i32) -> i32 {
+    // D1836: `ss-length` in `unit` parts of a user unit (sv-length-at).
     let mut p: i32 = 13;
     let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
     while p < ss_stride() {
@@ -1222,13 +1223,16 @@ pub fn ss_length(styles: &mut crate::port::Cells, values: &mut crate::port::Cell
                     crate::port::bytes_push(raw, crate::port::cells_at(values, from + j));
                     j += 1;
                 }
-                return sv_length(&(raw)[..], basis, fallback);
+                return sv_length_at(&(raw)[..], basis, fallback, unit);
             }
         }
         p += 1;
     }
     sd_attr(nodes, attrs, text, el, word, 0, raw);
-    return sv_length(&(raw)[..], basis, fallback);
+    return sv_length_at(&(raw)[..], basis, fallback, unit);
+}
+pub fn ss_length(styles: &mut crate::port::Cells, values: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, word: i32, basis: i32, fallback: i32) -> i32 {
+    return ss_length_at(styles, values, nodes, attrs, text, el, word, basis, fallback, 1024);
 }
 pub fn ss_source_compute(nodes: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
     let chain: &mut crate::port::Cells = &mut crate::port::Cells::new();

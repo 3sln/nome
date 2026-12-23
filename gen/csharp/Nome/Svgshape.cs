@@ -40,21 +40,21 @@ internal static class Svgshape {
         Vectorpath.VpClose(path);
         return 1;
     }
-    public static int ShShape(Port.Cells styles, Port.Cells values, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int vw, int vh, int tolerance, Port.Cells path) {
+    public static int ShShapeAt(Port.Cells styles, Port.Cells values, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int vw, int vh, int tolerance, int unit, Port.Cells path) {
         Port.CellsDrop(path, 0);
         if (SgName(nodes, text, el, Svgdata.SnPath()) == 1) {
             Port.Bytes d = Port.NewBytes();
             Svgdata.SdAttr(nodes, attrs, text, el, Svgdata.SnD(), 0, d);
-            Svgpath.SpPrefix(Port.BytesBlob(d), path, tolerance);
+            Svgpath.SpPrefixAt(Port.BytesBlob(d), path, tolerance, unit);
             return 1;
         }
         if (SgName(nodes, text, el, Svgdata.SnRect()) == 1) {
-            int x = Svgstyle.SsLength(styles, values, nodes, attrs, text, el, Svgdata.SnX(), vw, 0);
-            int y = Svgstyle.SsLength(styles, values, nodes, attrs, text, el, Svgdata.SnY(), vh, 0);
-            int w = Svgstyle.SsLength(styles, values, nodes, attrs, text, el, Svgdata.SnWidth(), vw, 0);
-            int h = Svgstyle.SsLength(styles, values, nodes, attrs, text, el, Svgdata.SnHeight(), vh, 0);
-            int rx = Svgstyle.SsLength(styles, values, nodes, attrs, text, el, Svgdata.SnRx(), vw, -1);
-            int ry = Svgstyle.SsLength(styles, values, nodes, attrs, text, el, Svgdata.SnRy(), vh, -1);
+            int x = Svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, Svgdata.SnX(), vw, 0, unit);
+            int y = Svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, Svgdata.SnY(), vh, 0, unit);
+            int w = Svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, Svgdata.SnWidth(), vw, 0, unit);
+            int h = Svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, Svgdata.SnHeight(), vh, 0, unit);
+            int rx = Svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, Svgdata.SnRx(), vw, -1, unit);
+            int ry = Svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, Svgdata.SnRy(), vh, -1, unit);
             if (rx < 0) {
                 rx = ry;
             }
@@ -80,12 +80,12 @@ internal static class Svgshape {
             return SgRect(path, x, y, w, h, rx, ry, tolerance);
         }
         if ((SgName(nodes, text, el, Svgdata.SnCircle()) == 1) || (SgName(nodes, text, el, Svgdata.SnEllipse()) == 1)) {
-            int cx = Svgstyle.SsLength(styles, values, nodes, attrs, text, el, Svgdata.SnCx(), vw, 0);
-            int cy = Svgstyle.SsLength(styles, values, nodes, attrs, text, el, Svgdata.SnCy(), vh, 0);
-            int rx = Svgstyle.SsLength(styles, values, nodes, attrs, text, el, Svgdata.SnRx(), vw, 0);
-            int ry = Svgstyle.SsLength(styles, values, nodes, attrs, text, el, Svgdata.SnRy(), vh, 0);
+            int cx = Svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, Svgdata.SnCx(), vw, 0, unit);
+            int cy = Svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, Svgdata.SnCy(), vh, 0, unit);
+            int rx = Svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, Svgdata.SnRx(), vw, 0, unit);
+            int ry = Svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, Svgdata.SnRy(), vh, 0, unit);
             if (SgName(nodes, text, el, Svgdata.SnCircle()) == 1) {
-                rx = Svgstyle.SsLength(styles, values, nodes, attrs, text, el, Svgdata.SnR(), Svgparse.SvDiagonal(vw, vh), 0);
+                rx = Svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, Svgdata.SnR(), Svgparse.SvDiagonal(vw, vh), 0, unit);
                 ry = rx;
             }
             if ((rx <= 0) || (ry <= 0)) {
@@ -102,8 +102,8 @@ internal static class Svgshape {
             return 1;
         }
         if (SgName(nodes, text, el, Svgdata.SnLine()) == 1) {
-            Vectorpath.VpMove(path, Svgstyle.SsLength(styles, values, nodes, attrs, text, el, Svgdata.SnX1(), vw, 0), Svgstyle.SsLength(styles, values, nodes, attrs, text, el, Svgdata.SnY1(), vh, 0));
-            Vectorpath.VpLine(path, Svgstyle.SsLength(styles, values, nodes, attrs, text, el, Svgdata.SnX2(), vw, 0), Svgstyle.SsLength(styles, values, nodes, attrs, text, el, Svgdata.SnY2(), vh, 0));
+            Vectorpath.VpMove(path, Svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, Svgdata.SnX1(), vw, 0, unit), Svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, Svgdata.SnY1(), vh, 0, unit));
+            Vectorpath.VpLine(path, Svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, Svgdata.SnX2(), vw, 0, unit), Svgstyle.SsLengthAt(styles, values, nodes, attrs, text, el, Svgdata.SnY2(), vh, 0, unit));
             return 1;
         }
         if ((SgName(nodes, text, el, Svgdata.SnPolyline()) == 1) || (SgName(nodes, text, el, Svgdata.SnPolygon()) == 1)) {
@@ -111,7 +111,7 @@ internal static class Svgshape {
             Port.Cells pairs = Port.NewCells();
             int i = 2;
             Svgdata.SdAttr(nodes, attrs, text, el, Svgdata.SnPoints(), 0, points);
-            if (Svgparse.SvNumbers(Port.BytesBlob(points), 1024, 16384, pairs) == 0) {
+            if (Svgparse.SvNumbers(Port.BytesBlob(points), unit, 16384, pairs) == 0) {
                 return 0;
             }
             if (Port.CellsLen(pairs) < 2) {
@@ -128,6 +128,9 @@ internal static class Svgshape {
             return 1;
         }
         return 1;
+    }
+    public static int ShShape(Port.Cells styles, Port.Cells values, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int vw, int vh, int tolerance, Port.Cells path) {
+        return ShShapeAt(styles, values, nodes, attrs, text, el, vw, vh, tolerance, 1024, path);
     }
     public static int ShGeometry(Port.Cells styles, Port.Cells values, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int vw, int vh, int tolerance, Port.Cells path) {
         return ShShape(styles, values, nodes, attrs, text, el, vw, vh, tolerance, path);

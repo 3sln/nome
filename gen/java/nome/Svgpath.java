@@ -393,6 +393,10 @@ final class Svgpath {
         }
         return 1;
     }
+    public static int spPrefixAt(byte[] b, Port.Cells p, int tolerance, int unit) {
+        Port.cellsDrop(p, 0);
+        return spCore(b, p, tolerance, Port.newCells(), unit);
+    }
     public static int spMarkerPath(byte[] b, Port.Cells p, int tolerance, Port.Cells ends) {
         Port.cellsDrop(p, 0);
         Port.cellsDrop(ends, 0);

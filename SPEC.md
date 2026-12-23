@@ -4550,7 +4550,28 @@ are additions rather than rewrites.
   `inset()`, `xywh()`, `rect()`) has its cubics flattened and each subpath
   cut to that square; a `path()` whose numbers pass the limit at 1,024
   units a pixel is read again in LayoutUnits, past 2,097,152px in whole
-  pixels (D1834). A path holding `vp-error` is still refused.
+  pixels (D1834). A path holding `vp-error` is still refused. A clip path
+  whose image through the box's transform passes the limit (a cut path
+  under `scale(3)`) is taken through it in 64 bits and cut in the page,
+  and a far `path()` is cut there rather than before it, so a transform
+  that shrinks (`scale(.001)`) no longer draws the square's edge on the
+  page (D1836). An SVG `<clipPath>` named by `clip-path: url()` is cut the
+  same way: a child whose lengths pass the limit at 1,024 a user unit is
+  read in LayoutUnits (or whole units past 2,097,152) under a transform
+  scaling it back, and each child curve whose image in the page (through
+  its own, the clipPath's, `objectBoundingBox` and the box's transforms)
+  passes the limit is written cut in the page, the transforms round it
+  popped and pushed again; one inside the clipPath's own clip-path is cut
+  in that mask's frame, offset back when the frames between only
+  translate (D1836). A point past 2^40 path units (1,073,741,824px) on
+  the way is not cut. A clip or mask whose geometry the page still cannot
+  hold (it does not resolve into the page, or its paint has no bounds
+  there) is drawn under the empty clip, so its content is not shown --
+  CSS Masking §5.1 (a child that cannot be rendered adds nothing) and
+  §7.1 (a mask image that cannot be displayed is transparent black) --
+  and is not a render error (D1835; until then "HTML mask lowering
+  failed"); an image a mask cannot convert still refuses the output
+  (D1166).
   `kin/scripts/qbalance.py`
   checks it in `bb conformsweep` and on every after-arm PDF of the
   inventory; `bb engine`'s D1508 rows on the shapes that broke it.

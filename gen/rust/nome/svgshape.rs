@@ -44,21 +44,21 @@ pub fn sg_rect(mut path: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32
     vp_close(path);
     return 1;
 }
-pub fn sh_shape(styles: &mut crate::port::Cells, values: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, vw: i32, vh: i32, tolerance: i32, mut path: &mut crate::port::Cells) -> i32 {
+pub fn sh_shape_at(styles: &mut crate::port::Cells, values: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, vw: i32, vh: i32, tolerance: i32, unit: i32, mut path: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(path, 0);
     if sg_name(nodes, text, el, sn_path()) == 1 {
         let d: &mut Vec<u8> = &mut Vec::<u8>::new();
         sd_attr(nodes, attrs, text, el, sn_d(), 0, d);
-        sp_prefix(&(d)[..], path, tolerance);
+        sp_prefix_at(&(d)[..], path, tolerance, unit);
         return 1;
     }
     if sg_name(nodes, text, el, sn_rect()) == 1 {
-        let x: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_x(), vw, 0);
-        let y: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_y(), vh, 0);
-        let w: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_width(), vw, 0);
-        let h: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_height(), vh, 0);
-        let mut rx: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_rx(), vw, -1);
-        let mut ry: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_ry(), vh, -1);
+        let x: i32 = ss_length_at(styles, values, nodes, attrs, text, el, sn_x(), vw, 0, unit);
+        let y: i32 = ss_length_at(styles, values, nodes, attrs, text, el, sn_y(), vh, 0, unit);
+        let w: i32 = ss_length_at(styles, values, nodes, attrs, text, el, sn_width(), vw, 0, unit);
+        let h: i32 = ss_length_at(styles, values, nodes, attrs, text, el, sn_height(), vh, 0, unit);
+        let mut rx: i32 = ss_length_at(styles, values, nodes, attrs, text, el, sn_rx(), vw, -1, unit);
+        let mut ry: i32 = ss_length_at(styles, values, nodes, attrs, text, el, sn_ry(), vh, -1, unit);
         if rx < 0 {
             rx = ry;
         }
@@ -84,12 +84,12 @@ pub fn sh_shape(styles: &mut crate::port::Cells, values: &mut crate::port::Cells
         return sg_rect(path, x, y, w, h, rx, ry, tolerance);
     }
     if (sg_name(nodes, text, el, sn_circle()) == 1) || (sg_name(nodes, text, el, sn_ellipse()) == 1) {
-        let cx: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_cx(), vw, 0);
-        let cy: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_cy(), vh, 0);
-        let mut rx: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_rx(), vw, 0);
-        let mut ry: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_ry(), vh, 0);
+        let cx: i32 = ss_length_at(styles, values, nodes, attrs, text, el, sn_cx(), vw, 0, unit);
+        let cy: i32 = ss_length_at(styles, values, nodes, attrs, text, el, sn_cy(), vh, 0, unit);
+        let mut rx: i32 = ss_length_at(styles, values, nodes, attrs, text, el, sn_rx(), vw, 0, unit);
+        let mut ry: i32 = ss_length_at(styles, values, nodes, attrs, text, el, sn_ry(), vh, 0, unit);
         if sg_name(nodes, text, el, sn_circle()) == 1 {
-            rx = ss_length(styles, values, nodes, attrs, text, el, sn_r(), sv_diagonal(vw, vh), 0);
+            rx = ss_length_at(styles, values, nodes, attrs, text, el, sn_r(), sv_diagonal(vw, vh), 0, unit);
             ry = rx;
         }
         if (rx <= 0) || (ry <= 0) {
@@ -106,8 +106,8 @@ pub fn sh_shape(styles: &mut crate::port::Cells, values: &mut crate::port::Cells
         return 1;
     }
     if sg_name(nodes, text, el, sn_line()) == 1 {
-        vp_move(path, ss_length(styles, values, nodes, attrs, text, el, sn_x1(), vw, 0), ss_length(styles, values, nodes, attrs, text, el, sn_y1(), vh, 0));
-        vp_line(path, ss_length(styles, values, nodes, attrs, text, el, sn_x2(), vw, 0), ss_length(styles, values, nodes, attrs, text, el, sn_y2(), vh, 0));
+        vp_move(path, ss_length_at(styles, values, nodes, attrs, text, el, sn_x1(), vw, 0, unit), ss_length_at(styles, values, nodes, attrs, text, el, sn_y1(), vh, 0, unit));
+        vp_line(path, ss_length_at(styles, values, nodes, attrs, text, el, sn_x2(), vw, 0, unit), ss_length_at(styles, values, nodes, attrs, text, el, sn_y2(), vh, 0, unit));
         return 1;
     }
     if (sg_name(nodes, text, el, sn_polyline()) == 1) || (sg_name(nodes, text, el, sn_polygon()) == 1) {
@@ -115,7 +115,7 @@ pub fn sh_shape(styles: &mut crate::port::Cells, values: &mut crate::port::Cells
         let pairs: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut i: i32 = 2;
         sd_attr(nodes, attrs, text, el, sn_points(), 0, points);
-        if sv_numbers(&(points)[..], 1024, 16384, pairs) == 0 {
+        if sv_numbers(&(points)[..], unit, 16384, pairs) == 0 {
             return 0;
         }
         if crate::port::cells_len(pairs) < 2 {
@@ -132,6 +132,9 @@ pub fn sh_shape(styles: &mut crate::port::Cells, values: &mut crate::port::Cells
         return 1;
     }
     return 1;
+}
+pub fn sh_shape(styles: &mut crate::port::Cells, values: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, vw: i32, vh: i32, tolerance: i32, mut path: &mut crate::port::Cells) -> i32 {
+    return sh_shape_at(styles, values, nodes, attrs, text, el, vw, vh, tolerance, 1024, path);
 }
 pub fn sh_geometry(styles: &mut crate::port::Cells, values: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, vw: i32, vh: i32, tolerance: i32, mut path: &mut crate::port::Cells) -> i32 {
     return sh_shape(styles, values, nodes, attrs, text, el, vw, vh, tolerance, path);

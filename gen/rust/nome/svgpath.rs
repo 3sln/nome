@@ -392,6 +392,10 @@ pub fn sp_parse_at(b: &[u8], mut p: &mut crate::port::Cells, tolerance: i32, uni
     }
     return 1;
 }
+pub fn sp_prefix_at(b: &[u8], mut p: &mut crate::port::Cells, tolerance: i32, unit: i32) -> i32 {
+    crate::port::cells_drop(p, 0);
+    return sp_core(b, p, tolerance, &mut crate::port::Cells::new(), unit);
+}
 pub fn sp_marker_path(b: &[u8], mut p: &mut crate::port::Cells, tolerance: i32, mut ends: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(p, 0);
     crate::port::cells_drop(ends, 0);

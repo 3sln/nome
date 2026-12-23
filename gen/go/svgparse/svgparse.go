@@ -23,13 +23,13 @@ func SvGap(b []byte, from int32) int32 {
 	return i
 }
 
-func SvLength(b []byte, basis int32, fallback int32) int32 {
+func SvLengthAt(b []byte, basis int32, fallback int32, unit int32) int32 {
 	if port.BlobLen(b) == 0 {
 		return fallback
 	}
 	var cursor *port.Cells = port.NewCells()
 	port.CellsPush(cursor, 0)
-	var v int32 = svgpath.SpNumber(b, cursor, 1024, 0)
+	var v int32 = svgpath.SpNumber(b, cursor, unit, 0)
 	if v == vectorpath.VpError() {
 		return fallback
 	}
@@ -69,6 +69,10 @@ func SvLength(b []byte, basis int32, fallback int32) int32 {
 		return vectorpath.VpMul(v, 120, 127)
 	}
 	return fallback
+}
+
+func SvLength(b []byte, basis int32, fallback int32) int32 {
+	return SvLengthAt(b, basis, fallback, 1024)
 }
 
 func SvAttrLength(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, word int32, basis int32, fallback int32) int32 {

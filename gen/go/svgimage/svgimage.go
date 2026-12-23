@@ -1277,35 +1277,46 @@ func siPageScopeBudget(source *port.Cells, faces [][]byte, w int32, h int32, dep
 				return -1
 			}
 			svgasset.SaCopy(source, at+2+header, count, rawMask)
-			if pageeffect.PeResolve(rawMask, w, h, matrix, 0, mask) == 0 {
-				return -1
-			}
 			svgasset.SaCopy(source, at+2+header+count, total-header-count, child)
-			if SiMaskImagesBudget(mask, mode, prepared, bgbase, data, rows, limitBudget) < 0 {
-				return -1
+			var id int32 = -1
+			if pageeffect.PeResolve(rawMask, w, h, matrix, 0, mask) != 0 {
+				if SiMaskImagesBudget(mask, mode, prepared, bgbase, data, rows, limitBudget) < 0 {
+					return -1
+				}
+				if siExpandBudget(mask, w, h, 0, prepared, bgbase, data, rows, resolved, limitBudget) == 0 {
+					return -1
+				}
+				if svgpaintbounds.SbPaintBounds(resolved, w, h, bounds) != 0 {
+					id = SiGroup(resolved, w, h, bounds, data, rows)
+					if id < 0 {
+						return -1
+					}
+				}
 			}
-			if siExpandBudget(mask, w, h, 0, prepared, bgbase, data, rows, resolved, limitBudget) == 0 {
-				return -1
+			if id >= 0 {
+				port.CellsSet(rows, (id*pdfdl.PdImageStride())+7, -3)
+				port.CellsPush(out, displaylist.DlMaskPush())
+				port.CellsPush(out, 2)
+				port.CellsPush(out, id)
+				port.CellsPush(out, mode)
+			} else {
+				var none *port.Cells = port.NewCells()
+				vectorpath.VpMove(none, 0, 0)
+				vectorpath.VpLine(none, 0, 0)
+				vectorpath.VpClose(none)
+				displaylist.DlPutCurveClip(out, 0, none)
 			}
-			if svgpaintbounds.SbPaintBounds(resolved, w, h, bounds) == 0 {
-				return -1
-			}
-			var id int32 = SiGroup(resolved, w, h, bounds, data, rows)
-			if id < 0 {
-				return -1
-			}
-			port.CellsSet(rows, (id*pdfdl.PdImageStride())+7, -3)
-			port.CellsPush(out, displaylist.DlMaskPush())
-			port.CellsPush(out, 2)
-			port.CellsPush(out, id)
-			port.CellsPush(out, mode)
 			shadowraster.SrExpandBudget(child, faces, data, rows, limitBudget)
 			SiVariantsBudget(child, data, rows, prepared, bgbase, limitBudget)
 			if siPageScopeBudget(child, faces, w, h, depth+1, matrix, prepared, bgbase, data, rows, out, limitBudget) < 0 {
 				return -1
 			}
-			port.CellsPush(out, displaylist.DlMaskPop())
-			port.CellsPush(out, 0)
+			if id >= 0 {
+				port.CellsPush(out, displaylist.DlMaskPop())
+				port.CellsPush(out, 0)
+			} else {
+				displaylist.DlPutUnclip(out)
+			}
 		} else {
 			svgasset.SaCopy(source, at, next-at, out)
 		}
