@@ -30,3 +30,14 @@ FAIL D1824 vertical cut line has one structure owner got 14 marked 0 artifact wa
 ok D1824 far circle
 ok D1824 far ellipse
 exit status 1
+
+mutant 4 blocklayout (bl-mc-oof-end; finishing pass) +			if (spill > h+1000000000) && (adjoin.AfAt(facts, kid, adjoin.AfOverflow()) == 0) {
+FAIL D1824 visible beyond maximum got 1 p0 [B12800,4160,3200,8640]
+FAIL D1824 visible beyond definite size got 1 p0 [B12800,4160,3200,8640]
+FAIL D1824 overflow alone crosses cut got 1 p0 [B12800,4800,3200,8000]
+FAIL D1824 nested visible overflow got 1 p0 [B12800,4800,3200,8000]
+ok D1824 hidden beyond maximum
+ok D1824 vertical cut line has one structure owner
+ok D1824 far circle
+ok D1824 far ellipse
+exit status 1

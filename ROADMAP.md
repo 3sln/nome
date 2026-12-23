@@ -18120,7 +18120,10 @@ issues if nome ever needs them.
   for the cases below. D1807 and D1808 did content heights and resumed
   auto-height parents in (13). D1811 and D1812 closed (36) (c) and (a).
   D1815 and D1816 did (36) (d) for flex and grid items and (e) for a
-  single-line column with its own size. 17 items left after D1816).
+  single-line column with its own size. 17 items left after D1816.
+  D1823 triaged all 17 and closed seven as not reproducible and (17) as
+  a recorded difference. D1824 did (9) and parts of (13) and (11).
+  8 items left after D1824).
   Slices 1 and 2 keep their own lists. D1823 rechecked the 17 entries at
   c6e1a7e70. The numbers identify the original reports. Order below is
   by impact. Fixtures and measurements are under
