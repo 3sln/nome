@@ -201,6 +201,8 @@ func main() {
 		msg = rasterScenario()
 	case "generators":
 		msg = generatorsScenario(os.Args[2])
+	case "replay":
+		msg = replayScenario()
 	case "generated-bytes":
 		msg = generatedBytesScenario()
 	default:
@@ -775,6 +777,110 @@ func generatorsScenario(root string) string {
 	} else {
 		out = append(out, "not-reused")
 	}
+	return strings.Join(out, " ")
+}
+
+// ---------------------------------------------------------- D1827 (B37)
+//
+// A REPLAYABLE SOURCE THAT CHANGES ON REOPEN. A windowed render (D1818) opens
+// a replayable ledger three times: measure, count, write. Rows that differ on
+// the count pass decline before the first byte and fall back; rows that differ
+// on the write pass, once a window is the embedder's, are `generator-failed`
+// naming the change, never a second file after the first's prefix. Render's
+// bytes are its own buffer, so it falls back either way. Every host prints the
+// same words (`kin/scripts/limits`).
+
+const replaySrc = `<!doctype html><style>@page{size:440px 450px;margin:30px;@bottom-right{content:counter(page) "/" counter(pages)}}body{page:ledger;margin:0}x-rows{display:block}</style><x-rows></x-rows>`
+const replayHead = `<style>table{width:100%;border-collapse:collapse;font:12px sans-serif}td{border-bottom:1px solid #888}</style><table><thead><tr><th>ID</th><th>Name</th></tr></thead><tfoot><tr><td>Total</td><td>All</td></tr></tfoot><tbody>`
+const replayRows = 2600
+
+// replayRow is row i on open `open`; open `change` alters row 2500, as plain
+// text ("text") or as a cell the window grammar refuses ("decline").
+func replayRow(i, open, change int, how string) string {
+	cell := "<td>"
+	name := fmt.Sprintf("Entry %d", i)
+	if open == change && i == 2500 {
+		if how == "decline" {
+			cell = `<td data-a="1">`
+		} else {
+			name = strings.Repeat("Changed ", 200)
+		}
+	}
+	return fmt.Sprintf("<tr><td>%d</td>%s%s</td></tr>\n", i, cell, name)
+}
+
+type replayLedger struct {
+	at, open, change int
+	how              string
+	log              *genLog
+}
+
+func (r *replayLedger) Next(want int) (string, bool, error) {
+	r.log.nexts++
+	if r.at >= replayRows {
+		return "", false, nil
+	}
+	var b strings.Builder
+	for k := 0; k < min(want, 37) && r.at < replayRows; k++ {
+		b.WriteString(replayRow(r.at, r.open, r.change, r.how))
+		r.at++
+	}
+	return b.String(), true, nil
+}
+
+func (r *replayLedger) Close() error { r.log.closes++; return nil }
+
+func replayScenario() string {
+	m := nome.Medium{Inline: 440 * 64, FirstRoom: 450 * 64, NextRoom: 450 * 64}
+	var rows strings.Builder
+	for i := 0; i < replayRows; i++ {
+		rows.WriteString(replayRow(i, 0, -1, ""))
+	}
+	literal := strings.Replace(replaySrc, "</x-rows>", `<template shadowrootmode="open">`+replayHead+rows.String()+`</tbody></table></template></x-rows>`, 1)
+	want := mustNome(mustNome(nome.New(nome.NewConfig())).Render(literal, m))
+	var out []string
+	run := func(label string, change int, how string, streamed bool) {
+		l := &genLog{}
+		e := mustNome(nome.New(nome.NewConfig().Generator("x-rows", func(*nome.Context) (nome.Frame, nome.Generator, error) {
+			l.opens++
+			return nome.Frame{Head: replayHead, Tail: "</tbody></table>"}, &replayLedger{open: l.opens, change: change, how: how, log: l}, nil
+		}, nome.GenOptions{Replayable: true})))
+		var got []byte
+		var err error
+		if streamed {
+			var sink bytes.Buffer
+			err = e.RenderTo(&sink, replaySrc, m)
+			got = sink.Bytes()
+		} else {
+			got, err = e.Render(replaySrc, m)
+		}
+		w := label + ":"
+		var ne *nome.Error
+		switch {
+		case err == nil && bytes.Equal(got, want):
+			w += "same"
+		case err == nil:
+			w += fmt.Sprintf("differs(%d)", bytes.Count(got, []byte("%PDF-")))
+		case errors.As(err, &ne):
+			w += string(ne.Kind) + ":" + ne.Name
+			if strings.Contains(ne.Message, "the generator for <x-rows> failed at chunk ") && strings.HasSuffix(ne.Message, ": generator content changed on replay") {
+				w += ":changed"
+			}
+			w += fmt.Sprintf(":files=%d", bytes.Count(got, []byte("%PDF-")))
+		default:
+			w += fmt.Sprintf("error(%v)", err)
+		}
+		w += fmt.Sprintf(":opens=%d", l.opens)
+		if l.closes != l.opens {
+			w += fmt.Sprintf("(closes=%d)", l.closes)
+		}
+		out = append(out, w)
+	}
+	run("stable", -1, "", true)
+	run("count", 2, "text", true)
+	run("write", 3, "text", true)
+	run("late", 3, "decline", true)
+	run("bytes", 3, "decline", false)
 	return strings.Join(out, " ")
 }
 

@@ -15,6 +15,7 @@ package nome
 // the embedder's object, its strings and the memo, which kin cannot hold.
 
 import (
+	"errors"
 	"io"
 	"strings"
 
@@ -237,7 +238,10 @@ type genWindow struct {
 	index       int32
 	invalid     bool
 	once        bool
-	fields      [][]byte
+	// streamed: the write pass goes straight to the embedder's writer, so a
+	// decline after its first window cannot fall back (B37).
+	streamed bool
+	fields   [][]byte
 }
 
 func (w *genWindow) close(tag string, report bool) {
@@ -264,6 +268,13 @@ func replayFields(data []byte) string {
 // A late decline on a one-shot source must resume the open cursor.
 // Convert field data to the old memo only on this fallback.
 func (w *genWindow) decline(tag string, memo *genMemo, rejected ...string) bool {
+	if w.streamed && pull.PlWritten(&w.st) != 0 {
+		// Part of the file is already the embedder's. A fallback would
+		// append a second file to it, so refuse by name instead.
+		cause := port.NewBytes()
+		bulkgen.GrChanged(cause)
+		panic(genFailure(tag, w.index, errors.New(string(port.BytesBlob(cause)))))
+	}
 	if w.once && w.account != nil {
 		take := &genTake{tag: tag, frame: w.frame, done: true}
 		for _, fields := range w.fields {
@@ -287,7 +298,9 @@ func (w *genWindow) decline(tag string, memo *genMemo, rejected ...string) bool 
 	return false
 }
 
-func (e *Engine) renderWindows(writer io.Writer, source string, m Medium, memo *genMemo) bool {
+// streamed: writer is the embedder's (RenderTo), not a buffer the caller
+// can discard on a decline (Render).
+func (e *Engine) renderWindows(writer io.Writer, streamed bool, source string, m Medium, memo *genMemo) bool {
 	if len(e.gens) != 1 || len(e.cfg.expanders) != 1 || e.cfg.answer != nil || len(e.cfg.settings) > 0 || len(e.cfg.sheets) > 1 {
 		return false
 	}
@@ -296,7 +309,7 @@ func (e *Engine) renderWindows(writer io.Writer, source string, m Medium, memo *
 	if len(memo.takes) != 0 || strings.Count(source, "<"+tag) != 1 || !strings.Contains(source, "<"+tag+"></"+tag+">") || pull.PlSource([]byte(strings.ToLower(source))) == 0 {
 		return false
 	}
-	w := &genWindow{once: !reg.gen.replayable}
+	w := &genWindow{once: !reg.gen.replayable, streamed: streamed}
 	defer w.close(tag, false)
 	pull.PlOpen(&w.st)
 	for pull.PlPhase(&w.st) < 3 {
@@ -313,7 +326,9 @@ func (e *Engine) renderWindows(writer io.Writer, source string, m Medium, memo *
 				var chunk string
 				if w.replaying() {
 					if int(w.index) == len(w.fields) {
-						pull.PlEnd(&w.st)
+						if pull.PlEnd(&w.st) != 0 {
+							return w.decline(tag, memo)
+						}
 						break
 					}
 					chunk = replayFields(w.fields[w.index])
@@ -323,7 +338,11 @@ func (e *Engine) renderWindows(writer io.Writer, source string, m Medium, memo *
 						panic(genFailure(tag, w.index, err))
 					}
 					if !ok {
-						pull.PlEnd(&w.st)
+						// A replayable source read other rows than
+						// the measure pass did.
+						if pull.PlEnd(&w.st) != 0 {
+							return w.decline(tag, memo)
+						}
 						break
 					}
 					chunk = value

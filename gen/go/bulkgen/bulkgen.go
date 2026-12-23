@@ -71,13 +71,15 @@ func GrCharge(st *port.Cells, n int32, chunk int32) int32 {
 	return GrChargeAt(st, n, chunk, limits.LkBound(limits.LkGeneratedBytes()), limits.LkBound(limits.LkWork()))
 }
 
-var grPhrases [84]int32 = [84]int32{
-	6, 13, 37, 50, 9, 59, 7, 66, 9, 75, 7, 82, 2, 103, 101, 110,
-	101, 114, 97, 116, 111, 114, 45, 102, 97, 105, 108, 101, 100, 58, 32, 116,
-	104, 101, 32, 103, 101, 110, 101, 114, 97, 116, 111, 114, 32, 102, 111, 114,
-	32, 60, 62, 32, 102, 97, 105, 108, 101, 100, 32, 111, 112, 101, 110, 105,
-	110, 103, 97, 116, 32, 99, 104, 117, 110, 107, 32, 99, 108, 111, 115, 105,
-	110, 103, 58, 32,
+var grPhrases [121]int32 = [121]int32{
+	7, 15, 37, 52, 9, 61, 7, 68, 9, 77, 7, 84, 2, 86, 35, 103,
+	101, 110, 101, 114, 97, 116, 111, 114, 45, 102, 97, 105, 108, 101, 100, 58,
+	32, 116, 104, 101, 32, 103, 101, 110, 101, 114, 97, 116, 111, 114, 32, 102,
+	111, 114, 32, 60, 62, 32, 102, 97, 105, 108, 101, 100, 32, 111, 112, 101,
+	110, 105, 110, 103, 97, 116, 32, 99, 104, 117, 110, 107, 32, 99, 108, 111,
+	115, 105, 110, 103, 58, 32, 103, 101, 110, 101, 114, 97, 116, 111, 114, 32,
+	99, 111, 110, 116, 101, 110, 116, 32, 99, 104, 97, 110, 103, 101, 100, 32,
+	111, 110, 32, 114, 101, 112, 108, 97, 121,
 }
 
 func GrAtOpen() int32 {
@@ -104,6 +106,14 @@ func grSayInt(out *port.Bytes, v int32) int32 {
 		grSayInt(out, v/10)
 	}
 	port.BytesPush(out, 48+(v%10))
+	return 0
+}
+
+func GrChanged(out *port.Bytes) int32 {
+	// The cause a `generator-failed` names when a replayable source
+	// answered other rows on reopen after a windowed render's first
+	// bytes reached the embedder's writer (B37).
+	grSay(out, 6)
 	return 0
 }
 

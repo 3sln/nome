@@ -235,6 +235,8 @@ fn main() {
         "sink" => sink_scenario(),
         "raster" => raster_scenario(),
         "generators" => generators_scenario(&std::env::args().nth(2).unwrap()),
+        "replay" => replay_scenario(false),
+        "replay-cli" => replay_scenario(true),
         "generated-bytes" => generated_bytes_scenario(),
         _ => caught(|| {
           let root=std::env::args().nth(2).unwrap();let which=std::env::args().nth(1).unwrap();
@@ -682,6 +684,92 @@ fn generators_scenario(root: &str) -> String {
         Ok(again) if again == want => out.push("reused".to_string()),
         _ => out.push("not-reused".to_string()),
     }
+    out.join(" ")
+}
+
+// D1827 (B37): a replayable source that changes on reopen; see limits.go.
+const REPLAY_SRC: &str = "<!doctype html><style>@page{size:440px 450px;margin:30px;@bottom-right{content:counter(page) \"/\" counter(pages)}}body{page:ledger;margin:0}x-rows{display:block}</style><x-rows></x-rows>";
+const REPLAY_HEAD: &str = "<style>table{width:100%;border-collapse:collapse;font:12px sans-serif}td{border-bottom:1px solid #888}</style><table><thead><tr><th>ID</th><th>Name</th></tr></thead><tfoot><tr><td>Total</td><td>All</td></tr></tfoot><tbody>";
+const REPLAY_ROWS: usize = 2600;
+
+fn replay_row(i: usize, open: i64, change: i64, how: &str) -> String {
+    let mut cell = "<td>";
+    let mut name = format!("Entry {}", i);
+    if open == change && i == 2500 {
+        if how == "decline" { cell = "<td data-a=\"1\">"; } else { name = "Changed ".repeat(200); }
+    }
+    format!("<tr><td>{}</td>{}{}</td></tr>\n", i, cell, name)
+}
+
+struct ReplayLedger { at: usize, open: i64, change: i64, how: &'static str, log: std::rc::Rc<std::cell::RefCell<GenLog>> }
+
+impl nome_api::Generator for ReplayLedger {
+    fn next(&mut self, want: usize) -> Result<Option<String>, nome_api::GenError> {
+        self.log.borrow_mut().nexts += 1;
+        if self.at >= REPLAY_ROWS { return Ok(None); }
+        let mut b = String::new();
+        let mut k = 0;
+        while k < want.min(37) && self.at < REPLAY_ROWS { b.push_str(&replay_row(self.at, self.open, self.change, self.how)); self.at += 1; k += 1; }
+        Ok(Some(b))
+    }
+    fn close(&mut self) -> Result<(), nome_api::GenError> { self.log.borrow_mut().closes += 1; Ok(()) }
+}
+
+fn pdf_count(b: &[u8]) -> usize { b.windows(5).filter(|w| *w == b"%PDF-").count() }
+
+// `cli`: the staged CLI's entry point (`try_render_windows`), whose writer is
+// a part file it deletes on a miss, so a late decline is a miss, not an error.
+fn replay_scenario(cli: bool) -> String {
+    use nome_api::{Config, Engine, Medium};
+    use std::rc::Rc;
+    use std::cell::RefCell;
+    let m = || Medium { inline: 440 * 64, first_room: 450 * 64, next_room: 450 * 64, mode: 0, dir: 0 };
+    let rows: String = (0..REPLAY_ROWS).map(|i| replay_row(i, 0, -1, "")).collect();
+    let literal = REPLAY_SRC.replacen("</x-rows>", &format!("<template shadowrootmode=\"open\">{}{}</tbody></table></template></x-rows>", REPLAY_HEAD, rows), 1);
+    let want = Engine::new(&Config::new()).render(&literal, m()).unwrap();
+    let mut out: Vec<String> = Vec::new();
+    let mut run = |label: &str, change: i64, how: &'static str, streamed: bool| {
+        let l = Rc::new(RefCell::new(GenLog::default()));
+        let mut c = Config::new();
+        let log = l.clone();
+        c.generator("x-rows", move |_ctx: &mut nome_api::Context| {
+            log.borrow_mut().opens += 1;
+            let open = log.borrow().opens as i64;
+            Ok((nome_api::Frame { head: REPLAY_HEAD.to_string(), tail: "</tbody></table>".to_string(), state: String::new() },
+                Box::new(ReplayLedger { at: 0, open, change, how, log: log.clone() }) as Box<dyn nome_api::Generator>))
+        }, nome_api::GenOptions { token: None, replayable: true });
+        let e = Engine::new(&c);
+        let mut got: Vec<u8> = Vec::new();
+        let mut w = format!("{}:", label);
+        let r = if cli {
+            match e.try_render_windows(&mut got, REPLAY_SRC, m()) {
+                Ok(true) => Ok(()),
+                Ok(false) => { w.push_str("miss:"); got = e.render(REPLAY_SRC, m()).unwrap_or_default(); Ok(()) }
+                Err(x) => Err(x),
+            }
+        } else if streamed {
+            e.render_to(&mut got, REPLAY_SRC, m())
+        } else {
+            e.render(REPLAY_SRC, m()).map(|b| { got = b; })
+        };
+        match r {
+            Ok(()) if got == want => w.push_str("same"),
+            Ok(()) => w.push_str(&format!("differs({})", pdf_count(&got))),
+            Err(x) => {
+                w.push_str(&format!("{}:{}", x.kind().as_str(), x.name()));
+                if x.message().contains("the generator for <x-rows> failed at chunk ") && x.message().ends_with(": generator content changed on replay") { w.push_str(":changed"); }
+                w.push_str(&format!(":files={}", pdf_count(&got)));
+            }
+        }
+        w.push_str(&format!(":opens={}", l.borrow().opens));
+        if l.borrow().closes != l.borrow().opens { w.push_str(&format!("(closes={})", l.borrow().closes)); }
+        out.push(w);
+    };
+    run("stable", -1, "", true);
+    run("count", 2, "text", true);
+    run("write", 3, "text", true);
+    run("late", 3, "decline", true);
+    run("bytes", 3, "decline", false);
     out.join(" ")
 }
 

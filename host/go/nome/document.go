@@ -3584,7 +3584,7 @@ func (e *Engine) renderWith(source string, m Medium, memo *genMemo) []byte {
 	leave := e.cfg.execution.Enter()
 	defer leave()
 	var buf bytes.Buffer
-	if e.renderWindows(&buf, source, m, memo) {
+	if e.renderWindows(&buf, false, source, m, memo) {
 		return buf.Bytes()
 	}
 	d := e.expandAs(source, true, memo)
@@ -3870,7 +3870,7 @@ func (e *Engine) RenderTo(w io.Writer, source string, m Medium) (err error) {
 func (e *Engine) renderTo(w io.Writer, source string, m Medium, memo *genMemo) {
 	leave := e.cfg.execution.Enter()
 	defer leave()
-	if e.renderWindows(w, source, m, memo) {
+	if e.renderWindows(w, true, source, m, memo) {
 		return
 	}
 	d := e.expandAs(source, true, memo)

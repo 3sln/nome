@@ -139,7 +139,7 @@ internal static class Pull {
         return PlSafe(lower);
     }
     internal static int PlHead() {
-        return 16;
+        return 20;
     }
     public static int PlOpen(Port.Cells st) {
         Port.CellsDrop(st, 0);
@@ -184,11 +184,45 @@ internal static class Pull {
         return Bulkgen.GrWant(Port.CellsAt(st, 9));
     }
     public static int PlEnd(Port.Cells st) {
+        // The stream ended. Answer 1 when a later pass read other bytes
+        // than the measure pass: a replayable source changed on reopen.
         Port.CellsSet(st, 1, 1);
-        return PlResident(st);
+        if (PlPhase(st) == 0) {
+            int h = Port.CellsAt(st, 16);
+            int n = Port.CellsAt(st, 17);
+            Port.CellsSet(st, 18, h);
+            Port.CellsSet(st, 19, n);
+            return 0;
+        }
+        if ((Port.CellsAt(st, 16) != Port.CellsAt(st, 18)) || (Port.CellsAt(st, 17) != Port.CellsAt(st, 19))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int PlWritten(Port.Cells st) {
+        // Has the write pass committed a window? Its bytes may then be
+        // with the embedder, so a decline can no longer fall back.
+        if ((PlPhase(st) == 2) && (Port.CellsAt(st, 2) > 0)) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int PlFold(Port.Cells st, byte[] chunk) {
+        int h = Port.CellsAt(st, 16);
+        int i = 0;
+        int n = Port.BlobLen(chunk);
+        while (i < n) {
+            h = ((h * 31) + Port.BlobU8(chunk, i)) % 16777213;
+            i += 1;
+        }
+        Port.CellsSet(st, 16, h);
+        int total = Port.CellsAt(st, 17) + n;
+        Port.CellsSet(st, 17, total);
+        return 0;
     }
     public static int PlChunk(Port.Cells st, byte[] chunk, int @base) {
         // Plain text cells. The frame leaves exactly one open tbody.
+        PlFold(st, chunk);
         int i = 0;
         int n = Port.BlobLen(chunk);
         int level = 0;
@@ -421,6 +455,8 @@ internal static class Pull {
             Port.CellsSet(st, 6, 0);
             Port.CellsSet(st, 9, 0);
             Port.CellsSet(st, 12, Pjwindow.PwPages() * Bulkgen.GrRowsGuess());
+            Port.CellsSet(st, 16, 0);
+            Port.CellsSet(st, 17, 0);
             Port.CellsDrop(st, PlHead());
             return -1;
         }

@@ -128,3 +128,38 @@ const reference = await fresh.config().build().render(source.replace("</x-ledger
   `<template shadowrootmode="open">${frame}${allRows}${TAIL}</template></x-ledger>`), paper);
 if (opens !== closes || hints.size < 2 || !same(reference, pulled))
   throw Error(`windowed async ledger: ${opens} opens, ${closes} closes, hints ${[...hints]}, bytes ${pulled.length}/${reference.length}`);
+
+// D1827 (B37): the same source answering other rows on its third open (the
+// write pass). The module holds the windowed file until the SDK takes it, so
+// the change it detects at the end of the stream declines and the SDK drains
+// a fourth open: the literal rows' bytes, through render and renderTo alike,
+// never the changed rows mixed into the counted pages.
+for (const entry of ["render", "renderTo"]) {
+  let changedOpens = 0, changedCloses = 0;
+  const changing = (await sdk.loadFrom(wasm)).config().generator("x-ledger", async () => {
+    const open = ++changedOpens;
+    let at = 0;
+    return { head: frame, tail: TAIL, rows: {
+      async next(want) {
+        if (at === 2300) return { done: true };
+        let value = "";
+        for (let i = 0; i < want && at < 2300; i++, at++)
+          value += open === 3 && at === 2200 ? row(at).replace("Account", "Changed") : row(at);
+        return { value };
+      },
+      async close() { changedCloses++; }
+    } };
+  }, { replayable: true }).build();
+  let got;
+  if (entry === "render") got = await changing.render(source, paper);
+  else {
+    const parts = [];
+    await changing.renderTo(source, paper, (b) => { parts.push(b.slice()); });
+    got = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let o = 0;
+    for (const p of parts) { got.set(p, o); o += p.length; }
+  }
+  if (changedOpens !== 4 || changedCloses !== 4 || !same(reference, got))
+    throw Error(`changed-on-replay ${entry}: ${changedOpens} opens, ${changedCloses} closes, bytes ${got.length}/${reference.length}`);
+}
+console.log("a replayable source that changes on its write pass falls back to its rows (render and renderTo), never a mixed file");

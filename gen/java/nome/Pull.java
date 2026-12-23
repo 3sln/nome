@@ -139,7 +139,7 @@ final class Pull {
         return plSafe(lower);
     }
     public static int plHead() {
-        return 16;
+        return 20;
     }
     public static int plOpen(Port.Cells st) {
         Port.cellsDrop(st, 0);
@@ -184,11 +184,45 @@ final class Pull {
         return Bulkgen.grWant(Port.cellsAt(st, 9));
     }
     public static int plEnd(Port.Cells st) {
+        // The stream ended. Answer 1 when a later pass read other bytes
+        // than the measure pass: a replayable source changed on reopen.
         Port.cellsSet(st, 1, 1);
-        return plResident(st);
+        if (plPhase(st) == 0) {
+            int h = Port.cellsAt(st, 16);
+            int n = Port.cellsAt(st, 17);
+            Port.cellsSet(st, 18, h);
+            Port.cellsSet(st, 19, n);
+            return 0;
+        }
+        if ((Port.cellsAt(st, 16) != Port.cellsAt(st, 18)) || (Port.cellsAt(st, 17) != Port.cellsAt(st, 19))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int plWritten(Port.Cells st) {
+        // Has the write pass committed a window? Its bytes may then be
+        // with the embedder, so a decline can no longer fall back.
+        if ((plPhase(st) == 2) && (Port.cellsAt(st, 2) > 0)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int plFold(Port.Cells st, byte[] chunk) {
+        int h = Port.cellsAt(st, 16);
+        int i = 0;
+        int n = Port.blobLen(chunk);
+        while (i < n) {
+            h = ((h * 31) + Port.blobU8(chunk, i)) % 16777213;
+            i += 1;
+        }
+        Port.cellsSet(st, 16, h);
+        int total = Port.cellsAt(st, 17) + n;
+        Port.cellsSet(st, 17, total);
+        return 0;
     }
     public static int plChunk(Port.Cells st, byte[] chunk, int base) {
         // Plain text cells. The frame leaves exactly one open tbody.
+        plFold(st, chunk);
         int i = 0;
         int n = Port.blobLen(chunk);
         int level = 0;
@@ -421,6 +455,8 @@ final class Pull {
             Port.cellsSet(st, 6, 0);
             Port.cellsSet(st, 9, 0);
             Port.cellsSet(st, 12, Pjwindow.pwPages() * Bulkgen.grRowsGuess());
+            Port.cellsSet(st, 16, 0);
+            Port.cellsSet(st, 17, 0);
             Port.cellsDrop(st, plHead());
             return -1;
         }

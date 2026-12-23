@@ -1662,6 +1662,11 @@ struct GenWindow {
     once: bool,
     fields: Vec<Vec<u8>>,
     client: bool,
+    // The write pass goes straight to the embedder's writer (`render_to`),
+    // so a decline after its first window cannot fall back (B37).
+    streamed: bool,
+    // The chunk of this pass a decline names.
+    at: i32,
 }
 
 impl GenWindow {
@@ -1679,6 +1684,13 @@ impl GenWindow {
     // then drains the remainder of the same open source.
     fn decline(&mut self, tag: &str, memo: &mut GenMemo, rejected: Option<String>) -> bool {
         use crate::nome::bulkgen as gr;
+        if self.streamed && pull::pl_written(&mut self.st) != 0 {
+            // Part of the file is already the embedder's. A fallback would
+            // append a second file to it, so refuse by name instead.
+            let mut cause = Vec::new();
+            gr::gr_changed(&mut cause);
+            std::panic::panic_any(gen_failure(tag, self.at, String::from_utf8_lossy(&cause).into_owned().into()));
+        }
         if self.once && (self.closer.rows.is_some() || self.replaying()) {
             let mut chunks: Vec<_> = self.fields.iter().map(|data| Self::replay(data)).collect();
             chunks.extend(rejected);
@@ -1771,7 +1783,7 @@ impl Document {
                 crate::nome::bulkgen::gr_charge(&mut win.account, size32(c.len()), 1);
                 if pull::pl_chunk(&mut win.st, c.as_bytes(), size32(win.buf.len())) != 0 { return -1; }
                 win.buf.push_str(&c);
-            } else { pull::pl_end(&mut win.st); }
+            } else if pull::pl_end(&mut win.st) != 0 { return -1; }
         }
         let result = loop {
             let want = pull::pl_want(&mut win.st);
@@ -2956,9 +2968,10 @@ impl Engine {
     }
 
     /// The staged CLI can still inspect the ordinary projection on a miss.
+    /// The CLI discards `w` on a miss, so a late decline falls back.
     #[doc(hidden)]
     pub fn try_render_windows(&self, w: &mut dyn std::io::Write, source: &str, m: Medium) -> std::result::Result<bool, Error> {
-        guarded(|| { let _scope = self.scope(); self.gens.values().all(|g| g.replayable) && self.render_windows(w, source, m, &mut GenMemo::default()) })
+        guarded(|| { let _scope = self.scope(); self.gens.values().all(|g| g.replayable) && self.render_windows(w, false, source, m, &mut GenMemo::default()) })
     }
 
     fn window_source(&self, source: &str, tag: &str) -> bool {
@@ -3005,13 +3018,16 @@ impl Engine {
         1
     }
 
-    fn render_windows(&self, w: &mut dyn std::io::Write, source: &str, m: Medium, memo: &mut GenMemo) -> bool {
+    // streamed: `w` is the embedder's writer, not a buffer the caller can
+    // discard on a decline.
+    fn render_windows(&self, w: &mut dyn std::io::Write, streamed: bool, source: &str, m: Medium, memo: &mut GenMemo) -> bool {
         use crate::nome::bulkgen as gr;
         if self.gens.len() != 1 || !memo.takes.is_empty() { return false; }
         let tag = self.gens.keys().next().unwrap();
         if !self.window_source(source, tag) { return false; }
         let mut win = Box::<GenWindow>::default();
         win.once = !self.gens[tag].replayable;
+        win.streamed = streamed;
         pull::pl_open(&mut win.st);
         while pull::pl_phase(&mut win.st) < 3 {
             // Open through expansion so the provider receives its normal context.
@@ -3019,18 +3035,23 @@ impl Engine {
             win = placeholder.gens.window.take().unwrap();
             drop(placeholder);
             if win.invalid || (win.closer.rows.is_none() && !win.replaying()) { return win.decline(tag, memo, None); }
-            let mut index = 0;
+            win.at = 0;
             loop {
                 loop {
                     let want = pull::pl_want(&mut win.st);
                     if want == 0 { break; }
                     let chunk = if win.replaying() {
-                        win.fields.get(index as usize).map(|data| GenWindow::replay(data))
+                        win.fields.get(win.at as usize).map(|data| GenWindow::replay(data))
                     } else {
+                        let at = win.at;
                         win.closer.rows.as_mut().unwrap().next(want as usize)
-                            .unwrap_or_else(|err| std::panic::panic_any(gen_failure(tag, index, err)))
+                            .unwrap_or_else(|err| std::panic::panic_any(gen_failure(tag, at, err)))
                     };
-                    let Some(chunk) = chunk else { pull::pl_end(&mut win.st); break };
+                    let Some(chunk) = chunk else {
+                        // A replayable source read other rows than the measure pass.
+                        if pull::pl_end(&mut win.st) != 0 { return win.decline(tag, memo, None); }
+                        break
+                    };
                     if !win.replaying() {
                         gr::gr_charge(&mut win.account, size32(chunk.len()), 1);
                     }
@@ -3044,7 +3065,7 @@ impl Engine {
                         }
                         win.fields.push(data);
                     }
-                    index += 1;
+                    win.at += 1;
                     win.buf.push_str(&chunk);
                 }
                 match self.window_step(w, source, m, &mut win) {
@@ -3065,7 +3086,7 @@ impl Engine {
     /// `Packs` answer runs again shares it.
     fn render_to_with(&self, w: &mut dyn std::io::Write, source: &str, m: Medium, mut memo: GenMemo) {
         let _scope=self.scope();
-        if self.render_windows(w, source, m, &mut memo) { return; }
+        if self.render_windows(w, true, source, m, &mut memo) { return; }
         let mut d = self.expand_with(source, true, memo);
         d.render_owned = true;
         d.resolve_unguarded(self);
@@ -3200,7 +3221,7 @@ impl Engine {
     fn render_with(&self, source: &str, m: Medium, mut memo: GenMemo) -> Vec<u8> {
         let _scope=self.scope();
         let mut file = Vec::new();
-        if self.render_windows(&mut file, source, m, &mut memo) { return file; }
+        if self.render_windows(&mut file, false, source, m, &mut memo) { return file; }
         let mut d = self.expand_with(source, true, memo);
         d.render_owned = true;
         d.resolve_unguarded(self);

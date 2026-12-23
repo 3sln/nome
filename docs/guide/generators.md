@@ -69,6 +69,15 @@ ordinary stages. Use `render_to` in applications to let the engine
 handle the fallback. A writer can receive a prefix before a later
 failure, so publish its output only after success.
 
+Nome checks the replay promise. Each pass's rows are compared with the
+first pass's (a digest and length). If the rows change before the
+write pass has sent anything, the render falls back to the ordinary
+stages and you get a consistent file. If they change after part of the
+file has gone to your writer, `RenderTo` fails with `generator-failed`
+and the cause `generator content changed on replay`. Discard the
+writer's prefix. `Render`, which keeps the bytes until it returns,
+falls back instead.
+
 The current fast path needs one empty host, a single automatic table,
 one repeated header row and footer row, and rectangular text rows.
 A window aims for 64 pages. Nome retries the unfinished page with more

@@ -364,6 +364,9 @@ switch (which) {
     case "generators":
         msg = Generators(System.Environment.GetCommandLineArgs()[2]);
         break;
+    case "replay":
+        msg = Replay();
+        break;
     case "generated-bytes":
         msg = Caught(() => new Nome.Engine(GenConfig(new GenLog(), 3, -1, false, false, false, false)).Render(GenDoc("<x-ledger></x-ledger>"), new Nome.Medium(19200, 12800, 16000, 0, 0)));
         break;
@@ -393,6 +396,49 @@ static Nome.Engine.Config GenConfig(GenLog log, int n, int failAt, bool endless,
 static string GenWord(System.Action f) {
     try { f(); return "no-error"; }
     catch (Nome.NomeException x) { return x.Kind + ":" + x.Name; }
+}
+
+// ---------------------------------------------------------- D1827 (B37)
+// A REPLAYABLE SOURCE THAT CHANGES ON REOPEN, as the Go arm's
+// `replayScenario` (same words).
+
+static int PdfCount(byte[] b) {
+    int n = 0;
+    for (int i = 0; i + 5 <= b.Length; i++) if (b[i] == '%' && b[i + 1] == 'P' && b[i + 2] == 'D' && b[i + 3] == 'F' && b[i + 4] == '-') n++;
+    return n;
+}
+
+static string Replay() {
+    var m = new Nome.Medium(440 * 64, 450 * 64, 450 * 64, 0, 0);
+    var rows = new System.Text.StringBuilder();
+    for (int i = 0; i < ReplayLedger.Rows; i++) rows.Append(ReplayLedger.Row(i, 0, -1, ""));
+    string literal = ReplayLedger.Src.Replace("</x-rows>", "<template shadowrootmode=\"open\">" + ReplayLedger.Head + rows + "</tbody></table></template></x-rows>");
+    byte[] want = new Nome.Engine(Nome.Engine.NewConfig()).Render(literal, m);
+    var output = new System.Collections.Generic.List<string>();
+    var runs = new (string label, int change, string how, bool streamed)[] { ("stable", -1, "", true), ("count", 2, "text", true), ("write", 3, "text", true), ("late", 3, "decline", true), ("bytes", 3, "decline", false) };
+    foreach (var r in runs) {
+        var l = new GenLog();
+        var e = new Nome.Engine(Nome.Engine.NewConfig().Generator("x-rows", ctx => {
+            l.Opens++;
+            return new Nome.Frame(ReplayLedger.Head, "</tbody></table>", new ReplayLedger(l.Opens, r.change, r.how, l));
+        }, new Nome.GenOptions { Replayable = true }));
+        string w = r.label + ":";
+        var sink = new System.IO.MemoryStream();
+        try {
+            byte[] got;
+            if (r.streamed) { e.RenderTo(ReplayLedger.Src, m, sink); got = sink.ToArray(); }
+            else got = e.Render(ReplayLedger.Src, m);
+            w += System.Linq.Enumerable.SequenceEqual(got, want) ? "same" : "differs(" + PdfCount(got) + ")";
+        } catch (Nome.NomeException x) {
+            w += x.Kind + ":" + x.Name;
+            if (x.Message.Contains("the generator for <x-rows> failed at chunk ") && x.Message.EndsWith(": generator content changed on replay")) w += ":changed";
+            w += ":files=" + PdfCount(sink.ToArray());
+        }
+        w += ":opens=" + l.Opens;
+        if (l.Closes != l.Opens) w += "(closes=" + l.Closes + ")";
+        output.Add(w);
+    }
+    return string.Join(" ", output);
 }
 
 static string Generators(string root) {
@@ -524,6 +570,29 @@ sealed class Ledger : Nome.IGenerator {
         log.Closes++;
         if (failClose) throw new GenFailure("close refused");
     }
+}
+
+sealed class ReplayLedger : Nome.IGenerator {
+    public const string Src = "<!doctype html><style>@page{size:440px 450px;margin:30px;@bottom-right{content:counter(page) \"/\" counter(pages)}}body{page:ledger;margin:0}x-rows{display:block}</style><x-rows></x-rows>";
+    public const string Head = "<style>table{width:100%;border-collapse:collapse;font:12px sans-serif}td{border-bottom:1px solid #888}</style><table><thead><tr><th>ID</th><th>Name</th></tr></thead><tfoot><tr><td>Total</td><td>All</td></tr></tfoot><tbody>";
+    public const int Rows = 2600;
+    readonly int open, change; readonly string how; readonly GenLog log; int at;
+    public ReplayLedger(int open, int change, string how, GenLog log) { this.open = open; this.change = change; this.how = how; this.log = log; }
+    public static string Row(int i, int open, int change, string how) {
+        string cell = "<td>", name = "Entry " + i;
+        if (open == change && i == 2500) {
+            if (how == "decline") cell = "<td data-a=\"1\">"; else name = string.Concat(System.Linq.Enumerable.Repeat("Changed ", 200));
+        }
+        return "<tr><td>" + i + "</td>" + cell + name + "</td></tr>\n";
+    }
+    public string Next(int want) {
+        log.Nexts++;
+        if (at >= Rows) return null;
+        var b = new System.Text.StringBuilder();
+        for (int k = 0; k < System.Math.Min(want, 37) && at < Rows; k++) b.Append(Row(at++, open, change, how));
+        return b.ToString();
+    }
+    public void Dispose() { log.Closes++; }
 }
 
 sealed class FakeRaster : Nome.IRasterBackend {

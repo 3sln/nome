@@ -774,6 +774,20 @@ its open function is called with the element's context (§2.0.2) and answers a
   (`pl-values`). Count and write reconstruct only the current window.
   A late decline reconstitutes the prefix for the ordinary memo and
   finishes draining the same cursor.
+* **A source that changes on replay (D1827).** `nome.pull` folds every
+  pass's row bytes into a digest and length (`pl-chunk`); at the end of
+  the stream `pl-end` compares the count and write passes with the
+  measure pass. A difference, or any other decline, while no window of
+  the write pass has been committed (`pl-written`) returns to ordinary
+  expansion as above, so the output is the fallback's. Once a write
+  window has gone to an embedder's writer (`RenderTo`/`render_to`, the C
+  `nome_render_to`), a fallback would put a second file after that
+  prefix, so the render instead stops with `generator-failed`, cause
+  `generator content changed on replay` (`gr-changed`), at the chunk of
+  the pass that showed it. The writer then holds a prefix of one file,
+  never a spliced one. A render to bytes, the CLI's part file
+  (`try_render_windows`) and the JS and pod clients hold the file until
+  the end, so they fall back instead.
 * **Client steps.** The JS SDK drives a replayable iterator between steps.
   A pod client with a stable snapshot can call `generator-window-open`
   with engine, document, pending element, medium, source, head, tail and

@@ -59,13 +59,15 @@ pub fn gr_charge(mut st: &mut crate::port::Cells, n: i32, chunk: i32) -> i32 {
     // `gr-charge-at` against the bounds in force.
     return gr_charge_at(st, n, chunk, lk_bound(lk_generated_bytes()), lk_bound(lk_work()));
 }
-pub(crate) static GR_PHRASES: [i32; 84] = [
-    6, 13, 37, 50, 9, 59, 7, 66, 9, 75, 7, 82, 2, 103, 101, 110,
-    101, 114, 97, 116, 111, 114, 45, 102, 97, 105, 108, 101, 100, 58, 32, 116,
-    104, 101, 32, 103, 101, 110, 101, 114, 97, 116, 111, 114, 32, 102, 111, 114,
-    32, 60, 62, 32, 102, 97, 105, 108, 101, 100, 32, 111, 112, 101, 110, 105,
-    110, 103, 97, 116, 32, 99, 104, 117, 110, 107, 32, 99, 108, 111, 115, 105,
-    110, 103, 58, 32
+pub(crate) static GR_PHRASES: [i32; 121] = [
+    7, 15, 37, 52, 9, 61, 7, 68, 9, 77, 7, 84, 2, 86, 35, 103,
+    101, 110, 101, 114, 97, 116, 111, 114, 45, 102, 97, 105, 108, 101, 100, 58,
+    32, 116, 104, 101, 32, 103, 101, 110, 101, 114, 97, 116, 111, 114, 32, 102,
+    111, 114, 32, 60, 62, 32, 102, 97, 105, 108, 101, 100, 32, 111, 112, 101,
+    110, 105, 110, 103, 97, 116, 32, 99, 104, 117, 110, 107, 32, 99, 108, 111,
+    115, 105, 110, 103, 58, 32, 103, 101, 110, 101, 114, 97, 116, 111, 114, 32,
+    99, 111, 110, 116, 101, 110, 116, 32, 99, 104, 97, 110, 103, 101, 100, 32,
+    111, 110, 32, 114, 101, 112, 108, 97, 121
 ];
 pub fn gr_at_open() -> i32 {
     return -1;
@@ -88,6 +90,13 @@ pub(crate) fn gr_say_int(mut out: &mut Vec<u8>, v: i32) -> i32 {
         gr_say_int(out, v / 10);
     }
     crate::port::bytes_push(out, 48 + (v % 10));
+    return 0;
+}
+pub fn gr_changed(mut out: &mut Vec<u8>) -> i32 {
+    // The cause a `generator-failed` names when a replayable source
+    // answered other rows on reopen after a windowed render's first
+    // bytes reached the embedder's writer (B37).
+    gr_say(out, 6);
     return 0;
 }
 pub fn gr_failed(tag: &[u8], at: i32, mut out: &mut Vec<u8>) -> i32 {

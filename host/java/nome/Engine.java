@@ -793,7 +793,21 @@ public final class Engine {
         }
     }
 
-    private boolean renderWindows(String source, Medium medium, java.io.OutputStream file, GenMemo fallback) {
+    /// A decline. Once the write pass has handed a window to an embedder's
+    /// stream ({@code streamed}), a fallback would write a second file after
+    /// that prefix, so it is {@code generator-failed} instead (B37).
+    private static void decline(GenWindow w, boolean once, boolean streamed, GenMemo fallback, String tag, String rejected, int at) {
+        if (streamed && Pull.plWritten(w.st) != 0) {
+            var cause = Port.newBytes();
+            Bulkgen.grChanged(cause);
+            throw genFailure(tag, at, new IllegalStateException(new String(Port.bytesBlob(cause), java.nio.charset.StandardCharsets.UTF_8)));
+        }
+        if (once) declineWindow(w, fallback, tag, rejected);
+    }
+
+    /// {@code streamed}: {@code file} is the embedder's stream (renderTo), not
+    /// a buffer the caller discards on a decline (render).
+    private boolean renderWindows(String source, Medium medium, java.io.OutputStream file, boolean streamed, GenMemo fallback) {
         if (cfg.expanderName.size() != 1 || cfg.packsAnswer != null || cfg.settings.size() != 0 || cfg.sheetSrc.size() > 1) return false;
         var g = cfg.expanderGen.get(0);
         String tag = cfg.expanderName.get(0);
@@ -811,7 +825,7 @@ public final class Engine {
             try {
                 expandLazily(source, memo);
                 if (w.invalid || w.frame == null || (w.frame.rows == null && !replay)) {
-                    if (once) declineWindow(w, fallback, tag, null);
+                    decline(w, once, streamed, fallback, tag, null, 0);
                     finished = true;
                     return false;
                 }
@@ -825,12 +839,19 @@ public final class Engine {
                             try { chunk = w.frame.rows.next(want); }
                             catch (Exception x) { throw genFailure(tag, chunkIndex, x); }
                         }
-                        if (chunk == null) { Pull.plEnd(w.st); break; }
+                        if (chunk == null) {
+                            // A replayable source read other rows than the measure pass.
+                            if (Pull.plEnd(w.st) != 0) {
+                                decline(w, once, streamed, fallback, tag, null, chunkIndex);
+                                finished = true; return false;
+                            }
+                            break;
+                        }
                         byte[] data = utf8(chunk);
                         if (!replay) Bulkgen.grCharge(w.account, data.length, 1);
                         chunkIndex++;
                         if (Pull.plChunk(w.st, data, w.bytes) != 0) {
-                            if (once) declineWindow(w, fallback, tag, chunk);
+                            decline(w, once, streamed, fallback, tag, chunk, chunkIndex - 1);
                             finished = true; return false;
                         }
                         if (once && !replay) {
@@ -850,19 +871,19 @@ public final class Engine {
                         doc.resolve(this);
                         doc.fillFaces();
                         if (w.invalid || doc.containerRules()) {
-                            if (once) declineWindow(w, fallback, tag, null);
+                            decline(w, once, streamed, fallback, tag, null, chunkIndex);
                             finished = true;
                             return false;
                         }
                         var page = project(doc, medium);
                         if (Port.cellsLen(doc.blockMarks) == 0 || Pull.plReason(w.st) != 0) {
-                            if (once) declineWindow(w, fallback, tag, null);
+                            decline(w, once, streamed, fallback, tag, null, chunkIndex);
                             finished = true;
                             return false;
                         }
                         if (page != null) emitTo(page, doc, file);
                     } else if (Port.cellsLen(w.summary) == 0) {
-                        if (once) declineWindow(w, fallback, tag, null);
+                        decline(w, once, streamed, fallback, tag, null, chunkIndex);
                         finished = true;
                         return false;
                     }
@@ -1282,7 +1303,7 @@ public final class Engine {
     /// With the render's generator memo (BG3a): the render a {@code Packs}
     /// answer runs again shares it.
     private void renderToStage(String source, Medium m, java.io.OutputStream out, GenMemo memo) {
-        if (renderWindows(source, m, out, memo)) return;
+        if (renderWindows(source, m, out, true, memo)) return;
         Document d = expandLazily(source, memo);
         d.renderOwned = true;
         d.resolve(this);
@@ -1421,7 +1442,7 @@ public final class Engine {
     /// answer runs again shares it, so a memoised generator is read once.
     private byte[] renderStage(String source, Medium m, GenMemo memo) {
         var buffer = new java.io.ByteArrayOutputStream();
-        if (renderWindows(source, m, buffer, memo)) return buffer.toByteArray();
+        if (renderWindows(source, m, buffer, false, memo)) return buffer.toByteArray();
         Document d = expandLazily(source, memo);
         d.renderOwned = true;
         d.resolve(this);

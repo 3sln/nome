@@ -82,7 +82,8 @@
 (defdata gr-phrases
   :emitter nome.lang/phrases
   :data ["generator-failed: the generator for <" "> failed "
-         "opening" "at chunk " "closing" ": "]
+         "opening" "at chunk " "closing" ": "
+         "generator content changed on replay"]
   :accessors {^I32 gr-phrase-at [^I32 ignored ^I32 i]})
 
 ;; Where a generator failed, as `gr-failed` takes it: a chunk index (>= 0),
@@ -102,6 +103,13 @@
 (defn ^I32 gr-say-int [^:mut ^Bytes out ^I32 v]
   (if (>= v 10) (gr-say-int out (quot v 10)))
   (bytes-push out (+ 48 (rem v 10)))
+  (return 0))
+
+(defn ^:pub ^I32 gr-changed [^:mut ^Bytes out]
+  (comment "The cause a `generator-failed` names when a replayable source")
+  (comment "answered other rows on reopen after a windowed render's first")
+  (comment "bytes reached the embedder's writer (B37).")
+  (gr-say out 6)
   (return 0))
 
 (defn ^:pub ^I32 gr-failed [^Blob tag ^I32 at ^:mut ^Bytes out]

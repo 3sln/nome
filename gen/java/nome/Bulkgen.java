@@ -62,12 +62,14 @@ final class Bulkgen {
         return grChargeAt(st, n, chunk, Limits.lkBound(Limits.lkGeneratedBytes()), Limits.lkBound(Limits.lkWork()));
     }
     public static final int[] GR_PHRASES = {
-        6, 13, 37, 50, 9, 59, 7, 66, 9, 75, 7, 82, 2, 103, 101, 110,
-        101, 114, 97, 116, 111, 114, 45, 102, 97, 105, 108, 101, 100, 58, 32, 116,
-        104, 101, 32, 103, 101, 110, 101, 114, 97, 116, 111, 114, 32, 102, 111, 114,
-        32, 60, 62, 32, 102, 97, 105, 108, 101, 100, 32, 111, 112, 101, 110, 105,
-        110, 103, 97, 116, 32, 99, 104, 117, 110, 107, 32, 99, 108, 111, 115, 105,
-        110, 103, 58, 32
+        7, 15, 37, 52, 9, 61, 7, 68, 9, 77, 7, 84, 2, 86, 35, 103,
+        101, 110, 101, 114, 97, 116, 111, 114, 45, 102, 97, 105, 108, 101, 100, 58,
+        32, 116, 104, 101, 32, 103, 101, 110, 101, 114, 97, 116, 111, 114, 32, 102,
+        111, 114, 32, 60, 62, 32, 102, 97, 105, 108, 101, 100, 32, 111, 112, 101,
+        110, 105, 110, 103, 97, 116, 32, 99, 104, 117, 110, 107, 32, 99, 108, 111,
+        115, 105, 110, 103, 58, 32, 103, 101, 110, 101, 114, 97, 116, 111, 114, 32,
+        99, 111, 110, 116, 101, 110, 116, 32, 99, 104, 97, 110, 103, 101, 100, 32,
+        111, 110, 32, 114, 101, 112, 108, 97, 121
     };
     public static int grAtOpen() {
         return -1;
@@ -90,6 +92,13 @@ final class Bulkgen {
             grSayInt(out, v / 10);
         }
         Port.bytesPush(out, 48 + (v % 10));
+        return 0;
+    }
+    public static int grChanged(Port.Bytes out) {
+        // The cause a `generator-failed` names when a replayable source
+        // answered other rows on reopen after a windowed render's first
+        // bytes reached the embedder's writer (B37).
+        grSay(out, 6);
         return 0;
     }
     public static int grFailed(byte[] tag, int at, Port.Bytes out) {

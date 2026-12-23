@@ -1028,7 +1028,21 @@ public sealed class Engine {
         }
     }
 
-    private bool renderWindows(string source, Nome.Medium medium, System.IO.Stream file, GenMemo fallback) {
+    // A decline. Once the write pass has handed a window to an embedder's
+    // stream (`streamed`), a fallback would write a second file after that
+    // prefix, so it is `generator-failed` instead (B37).
+    private static void decline(GenWindow w, bool once, bool streamed, GenMemo fallback, string tag, string rejected, int at) {
+        if (streamed && Nome.Pull.PlWritten(w.st) != 0) {
+            var cause = Nome.Port.NewBytes();
+            Nome.Bulkgen.GrChanged(cause);
+            throw GenFailure(tag, at, new System.InvalidOperationException(System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(cause))));
+        }
+        if (once) declineWindow(w, fallback, tag, rejected);
+    }
+
+    // streamed: `file` is the embedder's stream (RenderTo), not a buffer the
+    // caller discards on a decline (Render).
+    private bool renderWindows(string source, Nome.Medium medium, System.IO.Stream file, bool streamed, GenMemo fallback) {
         if (cfg.ExpanderName.Count != 1 || cfg.PacksAnswer != null || cfg.Settings.Count != 0 || cfg.SheetSrc.Count > 1) return false;
         var g = cfg.ExpanderGen[0];
         string tag = cfg.ExpanderName[0];
@@ -1046,7 +1060,7 @@ public sealed class Engine {
             try {
                 ExpandLazily(source, memo);
                 if (w.invalid || w.frame == null || (w.frame.Rows == null && !replay)) {
-                    if (once) declineWindow(w, fallback, tag, null);
+                    decline(w, once, streamed, fallback, tag, null, 0);
                     finished = true;
                     return false;
                 }
@@ -1060,12 +1074,19 @@ public sealed class Engine {
                             try { chunk = w.frame.Rows.Next(want); }
                             catch (System.Exception x) { throw GenFailure(tag, chunkIndex, x); }
                         }
-                        if (chunk == null) { Nome.Pull.PlEnd(w.st); break; }
+                        if (chunk == null) {
+                            // A replayable source read other rows than the measure pass.
+                            if (Nome.Pull.PlEnd(w.st) != 0) {
+                                decline(w, once, streamed, fallback, tag, null, chunkIndex);
+                                finished = true; return false;
+                            }
+                            break;
+                        }
                         byte[] data = Utf8(chunk);
                         if (!replay) Nome.Bulkgen.GrCharge(w.account, data.Length, 1);
                         chunkIndex++;
                         if (Nome.Pull.PlChunk(w.st, data, w.bytes) != 0) {
-                            if (once) declineWindow(w, fallback, tag, chunk);
+                            decline(w, once, streamed, fallback, tag, chunk, chunkIndex - 1);
                             finished = true; return false;
                         }
                         if (once && !replay) {
@@ -1085,19 +1106,19 @@ public sealed class Engine {
                         doc.Resolve(this);
                         doc.FillFaces();
                         if (w.invalid || doc.ContainerRules()) {
-                            if (once) declineWindow(w, fallback, tag, null);
+                            decline(w, once, streamed, fallback, tag, null, chunkIndex);
                             finished = true;
                             return false;
                         }
                         var page = Project(doc, medium);
                         if (Nome.Port.CellsLen(doc.BlockMarks) == 0 || Nome.Pull.PlReason(w.st) != 0) {
-                            if (once) declineWindow(w, fallback, tag, null);
+                            decline(w, once, streamed, fallback, tag, null, chunkIndex);
                             finished = true;
                             return false;
                         }
                         if (page != null) EmitTo(page, doc, file);
                     } else if (Nome.Port.CellsLen(w.summary) == 0) {
-                        if (once) declineWindow(w, fallback, tag, null);
+                        decline(w, once, streamed, fallback, tag, null, chunkIndex);
                         finished = true;
                         return false;
                     }
@@ -1376,7 +1397,7 @@ public sealed class Engine {
     // With the render's generator memo (BG3a): the render a Packs answer runs
     // again shares it.
     private void RenderToStage(string source, Nome.Medium m, System.IO.Stream output, GenMemo memo) {
-        if (renderWindows(source, m, output, memo)) return;
+        if (renderWindows(source, m, output, true, memo)) return;
         Nome.Document d = ExpandLazily(source, memo);
         d.RenderOwned = true;
         d.Resolve(this);
@@ -1512,7 +1533,7 @@ public sealed class Engine {
     // again shares it, so a memoised generator is read once.
     private byte[] RenderStage(string source, Nome.Medium m, GenMemo memo) {
         var buffer = new System.IO.MemoryStream();
-        if (renderWindows(source, m, buffer, memo)) return buffer.ToArray();
+        if (renderWindows(source, m, buffer, false, memo)) return buffer.ToArray();
         Nome.Document d = ExpandLazily(source, memo);
         d.RenderOwned = true;
         d.Resolve(this);

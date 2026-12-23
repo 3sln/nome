@@ -146,7 +146,7 @@ pub fn pl_frame(lower: &[u8], tail: &[u8]) -> i32 {
     return pl_safe(lower);
 }
 pub(crate) fn pl_head() -> i32 {
-    return 16;
+    return 20;
 }
 pub fn pl_open(mut st: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(st, 0);
@@ -191,11 +191,45 @@ pub fn pl_want(st: &mut crate::port::Cells) -> i32 {
     return gr_want(crate::port::cells_at(st, 9));
 }
 pub fn pl_end(mut st: &mut crate::port::Cells) -> i32 {
+    // The stream ended. Answer 1 when a later pass read other bytes
+    // than the measure pass: a replayable source changed on reopen.
     crate::port::cells_set(st, 1, 1);
-    return pl_resident(st);
+    if pl_phase(st) == 0 {
+        let h: i32 = crate::port::cells_at(st, 16);
+        let n: i32 = crate::port::cells_at(st, 17);
+        crate::port::cells_set(st, 18, h);
+        crate::port::cells_set(st, 19, n);
+        return 0;
+    }
+    if (crate::port::cells_at(st, 16) != crate::port::cells_at(st, 18)) || (crate::port::cells_at(st, 17) != crate::port::cells_at(st, 19)) {
+        return 1;
+    }
+    return 0;
+}
+pub fn pl_written(st: &mut crate::port::Cells) -> i32 {
+    // Has the write pass committed a window? Its bytes may then be
+    // with the embedder, so a decline can no longer fall back.
+    if (pl_phase(st) == 2) && (crate::port::cells_at(st, 2) > 0) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn pl_fold(mut st: &mut crate::port::Cells, chunk: &[u8]) -> i32 {
+    let mut h: i32 = crate::port::cells_at(st, 16);
+    let mut i: i32 = 0;
+    let n: i32 = crate::port::blob_len(chunk);
+    while i < n {
+        h = ((h * 31) + crate::port::blob_u8(chunk, i)) % 16777213;
+        i += 1;
+    }
+    crate::port::cells_set(st, 16, h);
+    let total: i32 = crate::port::cells_at(st, 17) + n;
+    crate::port::cells_set(st, 17, total);
+    return 0;
 }
 pub fn pl_chunk(mut st: &mut crate::port::Cells, chunk: &[u8], base: i32) -> i32 {
     // Plain text cells. The frame leaves exactly one open tbody.
+    pl_fold(st, chunk);
     let mut i: i32 = 0;
     let n: i32 = crate::port::blob_len(chunk);
     let mut level: i32 = 0;
@@ -428,6 +462,8 @@ pub fn pl_advance(mut st: &mut crate::port::Cells) -> i32 {
         crate::port::cells_set(st, 6, 0);
         crate::port::cells_set(st, 9, 0);
         crate::port::cells_set(st, 12, pw_pages() * gr_rows_guess());
+        crate::port::cells_set(st, 16, 0);
+        crate::port::cells_set(st, 17, 0);
         crate::port::cells_drop(st, pl_head());
         return -1;
     }

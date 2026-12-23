@@ -84,8 +84,9 @@
 
 ;; phase, eof, accepted pages, total, prefix rows, skip pages, stop page,
 ;; consumed rows, reason, rows/page, peak rows, underflows, next target,
-;; first body row box, end of row glyphs, end of document glyphs
-(defn ^I32 pl-head [] (return 16))
+;; first body row box, end of row glyphs, end of document glyphs, then
+;; this pass's stream digest and length and the measure pass's (B37).
+(defn ^I32 pl-head [] (return 20))
 (defn ^:pub ^I32 pl-open [^:mut ^Cells st]
   (cells-drop st 0)
   (cells-fill st (pl-head) 0)
@@ -106,11 +107,33 @@
   (return (gr-want (cells-at st 9))))
 
 (defn ^:pub ^I32 pl-end [^:mut ^Cells st]
+  (comment "The stream ended. Answer 1 when a later pass read other bytes")
+  (comment "than the measure pass: a replayable source changed on reopen.")
   (cells-set st 1 1)
-  (return (pl-resident st)))
+  (if (== (pl-phase st) 0)
+    (let [^I32 h (cells-at st 16) ^I32 n (cells-at st 17)]
+      (cells-set st 18 h) (cells-set st 19 n) (return 0)))
+  (if (or (!= (cells-at st 16) (cells-at st 18)) (!= (cells-at st 17) (cells-at st 19))) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 pl-written [^Cells st]
+  (comment "Has the write pass committed a window? Its bytes may then be")
+  (comment "with the embedder, so a decline can no longer fall back.")
+  (if (and (== (pl-phase st) 2) (> (cells-at st 2) 0)) (return 1))
+  (return 0))
+
+(defn ^I32 pl-fold [^:mut ^Cells st ^Blob chunk]
+  (let [^:mut ^I32 h (cells-at st 16) ^:mut ^I32 i 0 ^I32 n (blob-len chunk)]
+    (while (< i n)
+      (do (set h (rem (+ (* h 31) (blob-u8 chunk i)) 16777213))
+          (set i (+ i 1))))
+    (cells-set st 16 h)
+    (let [^I32 total (+ (cells-at st 17) n)] (cells-set st 17 total)))
+  (return 0))
 
 (defn ^:pub ^I32 pl-chunk [^:mut ^Cells st ^Blob chunk ^I32 base]
   (comment "Plain text cells. The frame leaves exactly one open tbody.")
+  (pl-fold st chunk)
   (let [^:mut ^I32 i 0 ^I32 n (blob-len chunk) ^:mut ^I32 level 0]
     (while (< i n)
       (let [^I32 ch (blob-u8 chunk i)]
@@ -242,6 +265,7 @@
           (cells-set st 1 0) (cells-set st 2 0) (cells-set st 4 0)
           (cells-set st 5 0) (cells-set st 6 0) (cells-set st 9 0)
           (cells-set st 12 (* (pw-pages) (gr-rows-guess)))
+          (cells-set st 16 0) (cells-set st 17 0)
           (cells-drop st (pl-head))
           (return -1)))
     (if (> phase 0)

@@ -157,7 +157,7 @@ func PlFrame(lower []byte, tail []byte) int32 {
 }
 
 func plHead() int32 {
-	return 16
+	return 20
 }
 
 func PlOpen(st *port.Cells) int32 {
@@ -227,12 +227,50 @@ func PlWant(st *port.Cells) int32 {
 
 func PlEnd(st *port.Cells) int32 {
 	stV := st.V
+	// The stream ended. Answer 1 when a later pass read other bytes
+	// than the measure pass: a replayable source changed on reopen.
 	stV[1] = 1
-	return PlResident(st)
+	if PlPhase(st) == 0 {
+		var h int32 = stV[16]
+		var n int32 = stV[17]
+		stV[18] = h
+		stV[19] = n
+		return 0
+	}
+	if (stV[16] != stV[18]) || (stV[17] != stV[19]) {
+		return 1
+	}
+	return 0
+}
+
+func PlWritten(st *port.Cells) int32 {
+	stV := st.V
+	// Has the write pass committed a window? Its bytes may then be
+	// with the embedder, so a decline can no longer fall back.
+	if (PlPhase(st) == 2) && (stV[2] > 0) {
+		return 1
+	}
+	return 0
+}
+
+func plFold(st *port.Cells, chunk []byte) int32 {
+	stV := st.V
+	var h int32 = stV[16]
+	var i int32 = 0
+	var n int32 = port.BlobLen(chunk)
+	for i < n {
+		h = ((h * 31) + port.BlobU8(chunk, i)) % 16777213
+		i += 1
+	}
+	stV[16] = h
+	var total int32 = stV[17] + n
+	stV[17] = total
+	return 0
 }
 
 func PlChunk(st *port.Cells, chunk []byte, base int32) int32 {
 	// Plain text cells. The frame leaves exactly one open tbody.
+	plFold(st, chunk)
 	var i int32 = 0
 	var n int32 = port.BlobLen(chunk)
 	var level int32 = 0
@@ -484,6 +522,8 @@ func PlAdvance(st *port.Cells) int32 {
 		port.CellsSet(st, 6, 0)
 		port.CellsSet(st, 9, 0)
 		port.CellsSet(st, 12, pjwindow.PwPages()*bulkgen.GrRowsGuess())
+		port.CellsSet(st, 16, 0)
+		port.CellsSet(st, 17, 0)
 		port.CellsDrop(st, plHead())
 		return -1
 	}

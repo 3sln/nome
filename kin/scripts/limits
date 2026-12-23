@@ -268,6 +268,29 @@ if [ -z "$selection" ] || [ "$selection" = generators ]; then
     "same(nexts=16) next:refused:generator-failed:named:cause:closes=1 open:refused:generator-failed:named:cause:closes=0 close:refused:generator-failed:named:cause:closes=1 memo:opens=1:nexts=4:closes=1 replay:opens=2:nexts=8:closes=2 equal bytes:limit:generated-bytes:closes=1 gas:limit:work:closes=1 endless:limit:work:closes=1 endless-nexts=32769 reused"
   [ "$fails" -eq 0 ] || exit 1
 fi
+# D1827 (B37): A REPLAYABLE SOURCE THAT CHANGES ON REOPEN. A windowed render
+# (D1818) opens a replayable ledger of 2,600 rows three times (measure, count,
+# write; two write windows). In every host: unchanged, RenderTo is the literal
+# document's bytes; rows that change on the count pass (a tall row, so the
+# page total would move) fall back before the first byte, the literal bytes;
+# rows that change on the write pass -- as text, or as a cell the window
+# grammar declines -- are `generator-failed` naming "generator content changed
+# on replay", the writer holding one file's prefix and never a second file;
+# Render, whose buffer is its own, falls back (a fourth open). Rust's staged
+# CLI entry (`try_render_windows`, whose part file the CLI deletes) answers a
+# miss instead of the error.
+if [ -z "$selection" ] || [ "$selection" = replay ]; then
+  run_all replay
+  agree "a replayable source that changes on reopen falls back before the first byte, and is generator-failed after it" \
+    "stable:same:opens=3 count:same:opens=3 write:refused:generator-failed:changed:files=1:opens=3 late:refused:generator-failed:changed:files=1:opens=3 bytes:same:opens=4"
+  cli=$(cd "$work/rust" && "$nome_cap" 300 ./prog replay-cli "$work/cases")
+  case "$cli" in
+    "stable:same:opens=3 count:miss:same:opens=5 write:miss:same:opens=6 late:miss:same:opens=6 bytes:miss:same:opens=6")
+      echo "  ok   the CLI's windowed entry answers a miss for a changed source -- $cli" ;;
+    *) echo "  FAIL replay-cli: $cli"; fails=$((fails + 1)) ;;
+  esac
+  [ "$fails" -eq 0 ] || exit 1
+fi
 # D1495: AN ENGINE'S LIMITS AND SETTINGS ARE ITS OWN CALLS, not its thread's.
 # A tight `nodes` limit, then a default engine on the same thread (created after
 # it and before it), a recovered breach, and a `pdf-ua` engine beside one that

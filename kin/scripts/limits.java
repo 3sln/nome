@@ -462,6 +462,9 @@ public class Main {
             case "generators":
                 try { msg = generators(args[1]); } catch (Exception x) { msg = "error(" + x + ")"; }
                 break;
+            case "replay":
+                msg = replay();
+                break;
             case "generated-bytes":
                 msg = generatedBytes();
                 break;
@@ -520,6 +523,76 @@ public class Main {
         try { c.run(); return "no-error"; }
         catch (NomeException x) { return x.kind() + ":" + x.name(); }
         catch (Exception x) { return "other(" + x + ")"; }
+    }
+
+    // ------------------------------------------------------ D1827 (B37)
+    // A REPLAYABLE SOURCE THAT CHANGES ON REOPEN, as the Go arm's
+    // `replayScenario` (same words).
+
+    static final String REPLAY_SRC = "<!doctype html><style>@page{size:440px 450px;margin:30px;@bottom-right{content:counter(page) \"/\" counter(pages)}}body{page:ledger;margin:0}x-rows{display:block}</style><x-rows></x-rows>";
+    static final String REPLAY_HEAD = "<style>table{width:100%;border-collapse:collapse;font:12px sans-serif}td{border-bottom:1px solid #888}</style><table><thead><tr><th>ID</th><th>Name</th></tr></thead><tfoot><tr><td>Total</td><td>All</td></tr></tfoot><tbody>";
+    static final int REPLAY_ROWS = 2600;
+
+    static String replayRow(int i, int open, int change, String how) {
+        String cell = "<td>", name = "Entry " + i;
+        if (open == change && i == 2500) {
+            if (how.equals("decline")) cell = "<td data-a=\"1\">"; else name = "Changed ".repeat(200);
+        }
+        return "<tr><td>" + i + "</td>" + cell + name + "</td></tr>\n";
+    }
+
+    static final class ReplayLedger implements Generator {
+        final int open, change; final String how; final GenLog log; int at;
+        ReplayLedger(int open, int change, String how, GenLog log) { this.open = open; this.change = change; this.how = how; this.log = log; }
+        @Override public String next(int want) {
+            log.nexts++;
+            if (at >= REPLAY_ROWS) return null;
+            StringBuilder b = new StringBuilder();
+            for (int k = 0; k < Math.min(want, 37) && at < REPLAY_ROWS; k++) b.append(replayRow(at++, open, change, how));
+            return b.toString();
+        }
+        @Override public void close() { log.closes++; }
+    }
+
+    static int pdfCount(byte[] b) {
+        int n = 0;
+        for (int i = 0; i + 5 <= b.length; i++) if (b[i] == '%' && b[i + 1] == 'P' && b[i + 2] == 'D' && b[i + 3] == 'F' && b[i + 4] == '-') n++;
+        return n;
+    }
+
+    static String replay() {
+        Medium m = new Medium(440 * 64, 450 * 64, 450 * 64, 0, 0);
+        StringBuilder rows = new StringBuilder();
+        for (int i = 0; i < REPLAY_ROWS; i++) rows.append(replayRow(i, 0, -1, ""));
+        String literal = REPLAY_SRC.replace("</x-rows>", "<template shadowrootmode=\"open\">" + REPLAY_HEAD + rows + "</tbody></table></template></x-rows>");
+        byte[] want = new Engine(Engine.newConfig()).render(literal, m);
+        java.util.List<String> out = new java.util.ArrayList<>();
+        Object[][] runs = {{"stable", -1, "", true}, {"count", 2, "text", true}, {"write", 3, "text", true}, {"late", 3, "decline", true}, {"bytes", 3, "decline", false}};
+        for (Object[] r : runs) {
+            int change = (Integer) r[1];
+            String how = (String) r[2];
+            GenLog l = new GenLog();
+            Engine e = new Engine(Engine.newConfig().generator("x-rows", GenOptions.of().replayable(true), ctx -> {
+                l.opens++;
+                return new Frame(REPLAY_HEAD, "</tbody></table>", new ReplayLedger(l.opens, change, how, l));
+            }));
+            String w = r[0] + ":";
+            byte[] got = new byte[0];
+            java.io.ByteArrayOutputStream sink = new java.io.ByteArrayOutputStream();
+            try {
+                if ((Boolean) r[3]) { e.renderTo(REPLAY_SRC, m, sink); got = sink.toByteArray(); }
+                else got = e.render(REPLAY_SRC, m);
+                w += java.util.Arrays.equals(got, want) ? "same" : "differs(" + pdfCount(got) + ")";
+            } catch (NomeException x) {
+                w += x.kind() + ":" + x.name();
+                if (x.getMessage().contains("the generator for <x-rows> failed at chunk ") && x.getMessage().endsWith(": generator content changed on replay")) w += ":changed";
+                w += ":files=" + pdfCount(sink.toByteArray());
+            }
+            w += ":opens=" + l.opens;
+            if (l.closes != l.opens) w += "(closes=" + l.closes + ")";
+            out.add(w);
+        }
+        return String.join(" ", out);
     }
 
     static String generators(String root) throws Exception {

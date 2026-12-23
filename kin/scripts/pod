@@ -737,7 +737,7 @@ cat >> "$work/gen.clj" <<'CLJGEN'
 (def m (nome/medium 19200 12800 16000 0 0))
 (def log (atom {}))
 ;; A row source: next answers `want` rows a chunk, nil at the end.
-(defn open-rows [{:keys [n fail-at endless fail-close fail-open]}]
+(defn open-rows [{:keys [n fail-at endless fail-close fail-open changed]}]
   (swap! log update :opens (fnil inc 0))
   (when fail-open (throw (ex-info "no connection" {})))
   (let [at (atom 0) calls (atom 0)]
@@ -748,7 +748,9 @@ cat >> "$work/gen.clj" <<'CLJGEN'
                (cond (= call fail-at) (throw (ex-info "cursor lost" {}))
                      endless ""
                      (>= @at n) nil
-                     :else (let [end (min n (+ @at want)) s (apply str (map row (range @at end)))] (reset! at end) s))))
+                     :else (let [end (min n (+ @at want))
+                                 s (apply str (map #(if (and changed (= % 2200)) (str/replace (row %) "Account" "Changed") (row %)) (range @at end)))]
+                             (reset! at end) s))))
      :close (fn [] (swap! log update :closes (fnil inc 0)) (when fail-close (throw (ex-info "close refused" {}))))}))
 ;; One generator element through the pod: open, chunks, close, apply -- and
 ;; close on every path, its own error dropped when another is in flight.
@@ -809,6 +811,30 @@ cat >> "$work/gen.clj" <<'CLJGEN'
       reference (nome/render (nome/engine (nome/config)) literal paper)]
   (when-not (and (= pulled reference) (seq pulled) (> (count @hints) 1))
     (throw (ex-info "windowed pod ledger differs" {:hints @hints}))))
+;; D1827 (B37): the same cursor answering other rows on its third open (the
+;; write pass). The pod holds the windowed file until the client takes it, so
+;; the change it detects at the end of the stream answers -1 (drain), never a
+;; file mixing the changed rows into the counted pages.
+(let [cfg (nome/config)
+      _ (nome/config-generator cfg "x-ledger" "ledger@1")
+      eng (nome/engine cfg)
+      src "<!doctype html><style>@page{size:440px 450px;margin:30px;@bottom-right{content:counter(page) '/' counter(pages)}}body{page:ledger;margin:0}x-ledger{display:block}</style><x-ledger></x-ledger>"
+      paper (nome/medium 28160 28800 28800 0 0)
+      frame (str/replace (str/replace head "text-align:right" "text-align: right") "<tbody>" "<tfoot><tr><td>Total</td><td>All</td></tr></tfoot><tbody>")
+      doc (nome/parse eng src) dr (nome/driver eng doc)
+      el (nome/driver-next dr doc)
+      answer (try
+               (loop [pass 0]
+                 (when (> pass 3) (throw (ex-info "unexpected reopen" {})))
+                 (let [cursor (open-rows {:n 2300 :changed (= pass 2)})
+                       status (try
+                                (loop [want (nome/generator-window-open eng doc el paper src frame tail "")]
+                                  (if (pos? want) (recur (nome/generator-window-feed eng doc ((:next cursor) want))) want))
+                                (finally ((:close cursor))))]
+                   (if (zero? status) (recur (inc pass)) [pass status])))
+               (finally (nome/driver-drop dr)))]
+  (when-not (= answer [2 -1])
+    (throw (ex-info "a pod cursor that changed on its write pass was not declined" {:answer answer}))))
 (defn word [label place plan want-closes & [limit]]
   (reset! log {})
   (let [msg (try (render-gen plan limit) "no-error" (catch Exception e (ex-message e)))
