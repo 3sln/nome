@@ -373,6 +373,42 @@ func hcLuClamp(v int64) int32 {
 	return int32(u)
 }
 
+func hcFarEllipse(path *port.Cells, cx int32, cy int32, rx int32, ry int32) int32 {
+	var pts *port.Cells = port.NewCells()
+	var n int32 = 1
+	var q int32 = 0
+	var radius int32 = rx
+	if ry > radius {
+		radius = ry
+	}
+	for (radius / 96) > (n * n) {
+		n *= 2
+	}
+	for q < 4 {
+		var j int32 = 0
+		for j < n {
+			var a int32 = (n * n) - (j * j)
+			var b int32 = 2 * (n * j)
+			var den int64 = int64((n * n) + (j * j))
+			var u int32 = a
+			var v int32 = b
+			if (q % 2) == 1 {
+				u = 0 - b
+				v = a
+			}
+			if q >= 2 {
+				u = 0 - u
+				v = 0 - v
+			}
+			port.CellsPush(pts, hcLuClamp(int64(cx)+((int64(rx)*int64(u))/den)))
+			port.CellsPush(pts, hcLuClamp(int64(cy)+((int64(ry)*int64(v))/den)))
+			j += 1
+		}
+		q += 1
+	}
+	return hcFarPolygon(pts, path)
+}
+
 func HcShape(t []byte, from int32, to int32, ctx0 *port.Cells, x int32, y int32, w int32, h int32, edges *port.Cells, boxRadii *port.Cells, path *port.Cells) int32 {
 	ctx0V := ctx0.V
 	boxRadiiV := boxRadii.V
@@ -599,7 +635,9 @@ func HcShape(t []byte, from int32, to int32, ctx0 *port.Cells, x int32, y int32,
 			ry = port.CellsAt(geo, 3)
 		}
 		if (rx > 0) && (ry > 0) {
-			svggeom.VgEllipse(path, cx, cy, rx, ry, 64)
+			if svggeom.VgEllipse(path, cx, cy, rx, ry, 64) == 0 {
+				hcFarEllipse(path, cx, cy, rx, ry)
+			}
 		}
 	}
 	if which == 4 {

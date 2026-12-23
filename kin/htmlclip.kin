@@ -192,6 +192,31 @@
     (if (< u (i64 -2147483647)) (return -2147483647))
     (return (i32 u))))
 
+;; D1824. A nonempty ellipse can exceed vg-ellipse's precision or
+;; coordinate limit while still cutting the page. Sample its quadrants
+;; before clipping to the same far square as polygons. The rational
+;; unit circle ((1-t²), 2t)/(1+t²) turns at most 2/n radians per step.
+;; Chord error <= max(rx,ry)/(2 n²), then < 1 LU rounding per axis.
+;; At most 8192 steps per quadrant for signed 32-bit path coordinates.
+(defn ^I32 hc-far-ellipse [^:mut ^Cells path ^I32 cx ^I32 cy ^I32 rx ^I32 ry]
+  (let [^Cells pts (new-cells) ^:mut ^I32 n 1 ^:mut ^I32 q 0
+        ^:mut ^I32 radius rx]
+    (if (> ry radius) (set radius ry))
+    (while (> (quot radius 96) (* n n)) (set n (* n 2)))
+    (while (< q 4)
+      (let [^:mut ^I32 j 0]
+        (while (< j n)
+          (let [^I32 a (- (* n n) (* j j)) ^I32 b (* 2 (* n j))
+                ^I64 den (i64 (+ (* n n) (* j j)))
+                ^:mut ^I32 u a ^:mut ^I32 v b]
+            (if (== (rem q 2) 1) (do (set u (- 0 b)) (set v a)))
+            (if (>= q 2) (do (set u (- 0 u)) (set v (- 0 v))))
+            (cells-push pts (hc-lu-clamp (+ (i64 cx) (quot (* (i64 rx) (i64 u)) den))))
+            (cells-push pts (hc-lu-clamp (+ (i64 cy) (quot (* (i64 ry) (i64 v)) den))))
+            (set j (+ j 1))))
+        (set q (+ q 1))))
+    (return (hc-far-polygon pts path))))
+
 (defn ^:pub ^I32 hc-shape [^Blob t ^I32 from ^I32 to ^Cells ctx0 ^I32 x ^I32 y ^I32 w ^I32 h ^Cells edges ^Cells box-radii ^:mut ^Cells path]
  (cells-drop path 0)
  (let [^Cells toks (new-cells) ^Cells fn-toks (new-cells) ^Cells shape (new-cells) ^Cells ctx (new-cells)
@@ -281,7 +306,8 @@
          (cp-ellipse geo bx by bw bh my (hc-pair shape 6 bw) (hc-pair shape 9 bh) (- cx bx) (- cy by))
          (set ry (cells-at geo 3)))))
       (if (and (> rx 0) (> ry 0))
-       (vg-ellipse path cx cy rx ry 64))))
+       (if (== (vg-ellipse path cx cy rx ry 64) 0)
+        (hc-far-ellipse path cx cy rx ry)))))
     (if (== which 4)
      (let [^:mut ^I32 j 5 ^:mut ^I32 first 1 ^:mut ^I32 k 0]
       (while (< k (cells-len fn-toks))

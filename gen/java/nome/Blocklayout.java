@@ -14157,6 +14157,19 @@ final class Blocklayout {
         }
         return at;
     }
+    public static int blMcAbsReach(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells facts, Port.Cells model, Port.Cells lines, Port.Cells heights, int f) {
+        int box = Fragment.frAt(frags, f, Fragment.ffBox());
+        int size = Fragment.frAt(frags, f, Fragment.ffBlockSize());
+        if (Adjoin.afAt(facts, box, Adjoin.afOverflow()) != 0) {
+            return size;
+        }
+        int n = blLineCount(lines, box);
+        int reach = blItemReach(frags, links, results, model, f);
+        if (n > 0) {
+            return Lu.luMax(reach, Lu.luClamp(bmAt(model, box, bmEdgesBlockStart())) + blLinesSpan(heights, blLineFirst(lines, box), 0, n));
+        }
+        return reach;
+    }
     public static int blMcOofContent(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, int mode, int dir, int kid, int wide, int edges) {
         Port.Cells f = Port.newCells();
         Port.Cells l = Port.newCells();
@@ -14167,7 +14180,7 @@ final class Blocklayout {
         Port.Cells iso = Port.newCells();
         Port.Cells clean = Port.newCells();
         int m = blLayout(f, l, res, st, scratch, boxes, kids, facts, cand, model, iso, brk, lines, clean, intr, heights, kid, wide, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
-        return Lu.luMax(0, Fragment.frAt(f, m, Fragment.ffBlockSize()) - edges);
+        return Lu.luMax(0, blMcAbsReach(f, l, res, facts, model, lines, heights, m) - edges);
     }
     public static int blMcOofEnd(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, int mode, int dir, int kid, int bits, int wide, int pbtop, int pbend) {
         int top = Adjoin.afAt(facts, kid, Adjoin.afOofTop());
@@ -14186,12 +14199,17 @@ final class Blocklayout {
             int h = Layoutplans.mpTrialSize(model, kid, 8, basis, edges, sizeNow);
             int hi = Layoutplans.mpTrialSize(model, kid, 29, basis, edges, maxNow);
             int lo = Layoutplans.mpTrialSize(model, kid, 28, basis, edges, minNow);
-            if ((h == Sizing.szAuto()) && ((bits & 2) == 0)) {
-                if ((Layoutplans.mpHas(model, kid, 8) == 0) && ((bits & 8) == 0)) {
-                    h = blMcOofContent(boxes, kids, facts, model, brk, lines, intr, heights, mode, dir, kid, wide, edges);
-                } else if (lo > 0) {
-                    h = lo;
+            int spill = 0;
+            if ((bits & 8) == 0) {
+                if (((h == Sizing.szAuto()) && (((bits & 2) == 0) && (Layoutplans.mpHas(model, kid, 8) == 0))) || ((h >= 0) && ((Adjoin.afAt(facts, kid, Adjoin.afOverflow()) == 0) && ((Boxtree.bxAt(boxes, kid, Boxtree.bfCount()) > 0) || (blLineCount(lines, kid) > 0))))) {
+                    spill = blMcOofContent(boxes, kids, facts, model, brk, lines, intr, heights, mode, dir, kid, wide, edges);
+                    if (h == Sizing.szAuto()) {
+                        h = spill;
+                    }
                 }
+            }
+            if ((h == Sizing.szAuto()) && (((bits & 2) == 0) && (lo > 0))) {
+                h = lo;
             }
             if (h >= 0) {
                 if ((hi != Sizing.szAuto()) && (h > hi)) {
@@ -14199,6 +14217,9 @@ final class Blocklayout {
                 }
                 if (h < lo) {
                     h = lo;
+                }
+                if ((spill > h) && (Adjoin.afAt(facts, kid, Adjoin.afOverflow()) == 0)) {
+                    h = spill;
                 }
                 return (pbtop + top) + (blMargin(bmAt(model, kid, bmMarginBlockStart())) + (h + edges));
             }

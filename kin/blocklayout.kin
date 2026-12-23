@@ -14097,6 +14097,22 @@
 ;; span. A trial must not write its sizes back into the shared model.
 ;; An earlier fragment can still count a length top and length height.
 
+;; D1824. The absolute box itself does not participate in block-flow
+;; breaking. Its visible overflow still participates in the columns
+;; (css-break-3 §2.1). Read the same extent in the balance trial and
+;; on the placed fragment. Keep the border box intact for painting.
+(defn ^:pub ^I32 bl-mc-abs-reach [^Cells frags ^Cells links ^Cells results ^Cells facts
+                                  ^Cells model ^Cells lines ^Cells heights ^I32 f]
+  (let [^I32 box (fr-at frags f (ff-box))
+        ^I32 size (fr-at frags f (ff-block-size))]
+    (if (!= (af-at facts box (af-overflow)) 0) (return size))
+    (let [^I32 n (bl-line-count lines box)
+          ^I32 reach (bl-item-reach frags links results model f)]
+      (if (> n 0)
+        (return (lu-max reach (+ (lu-clamp (bm-at model box (bm-edges-block-start)))
+                                 (bl-lines-span heights (bl-line-first lines box) 0 n)))))
+      (return reach))))
+
 ;; D1807. CSS 2 §10.6.4 rule 3, §10.6.7. Measure an auto height with
 ;; top alone in a fresh formatting context. Like bl-cn-sizes, do not
 ;; resume the column or append the probe's fragments to its overlay.
@@ -14108,7 +14124,7 @@
         ^Cells iso (new-cells) ^Cells clean (new-cells)
         ^I32 m (bl-layout f l res st scratch boxes kids facts cand model iso brk
                           lines clean intr heights kid wide (lu-none) -1 (bk-type-page) mode dir)]
-    (return (lu-max 0 (- (fr-at f m (ff-block-size)) edges)))))
+    (return (lu-max 0 (- (bl-mc-abs-reach f l res facts model lines heights m) edges)))))
 
 (defn ^I32 bl-mc-oof-end [^Cells boxes ^Cells kids ^Cells facts ^Cells model
                           ^Cells brk ^Cells lines ^Cells intr ^Cells heights
@@ -14135,17 +14151,24 @@
         ;; insets and auto height the bottom determines the end. Leave
         ;; nested positioned subtrees (bit 8) at their minimum for now.
         ;; Recursively balancing them here would multiply trial counts.
-        (if (and (== h (sz-auto)) (== (bit-and bits 2) 0))
-          (if (and (== (mp-has model kid 8) 0) (== (bit-and bits 8) 0))
-            (set h (bl-mc-oof-content boxes kids facts model brk lines intr heights
-                                      mode dir kid wide edges))
-            (if (> lo 0) (set h lo))))
-        (if (>= h 0)
-          (do (if (and (!= hi (sz-auto)) (> h hi)) (set h hi))
-              (if (< h lo) (set h lo))
+        (let [^:mut ^I32 spill 0]
+          (if (== (bit-and bits 8) 0)
+            (if (or (and (== h (sz-auto))
+                         (and (== (bit-and bits 2) 0) (== (mp-has model kid 8) 0)))
+                    (and (>= h 0) (and (== (af-at facts kid (af-overflow)) 0)
+                                       (or (> (bx-at boxes kid (bf-count)) 0)
+                                           (> (bl-line-count lines kid) 0)))))
+              (do (set spill (bl-mc-oof-content boxes kids facts model brk lines intr heights
+                                                mode dir kid wide edges))
+                  (if (== h (sz-auto)) (set h spill)))))
+          (if (and (== h (sz-auto)) (and (== (bit-and bits 2) 0) (> lo 0))) (set h lo))
+          (if (>= h 0)
+            (do (if (and (!= hi (sz-auto)) (> h hi)) (set h hi))
+                (if (< h lo) (set h lo))
+                (if (and (> spill h) (== (af-at facts kid (af-overflow)) 0)) (set h spill))
               (return (+ (+ pbtop top)
                          (+ (bl-margin (bm-at model kid (bm-margin-block-start)))
-                            (+ h edges))))))))
+                            (+ h edges)))))))))
     (if (and (== (bit-and bits 2) 2) (!= pbend (lu-none)))
       (return (- (- pbend bottom) (bl-margin (bm-at model kid (bm-margin-block-end)))))))
   (return 0))

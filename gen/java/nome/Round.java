@@ -9673,7 +9673,7 @@ final class Round {
         }
         return (kx / pitch) * pitch;
     }
-    public static int rdAbsColumns(Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells model, Port.Cells facts, Port.Cells brk, Port.Cells flow, Port.Cells fch, Port.Cells placed, int row, int first, int mc, Port.Cells bands) {
+    public static int rdAbsColumns(Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells model, Port.Cells facts, Port.Cells brk, Port.Cells flow, Port.Cells fch, Port.Cells results, Port.Cells lines, Port.Cells heights, Port.Cells placed, int row, int first, int mc, Port.Cells bands) {
         int start = rdFchHead(fch, mc);
         int r = start;
         int rtl = 0;
@@ -9703,7 +9703,7 @@ final class Round {
         int slot = rdSlotOf(frags, links, parent, child);
         int off = rdSlColumn(frags, links, model, parent, slot, rtl);
         int f = rdFpAt(placed, row, rdFpFrag());
-        int height = Fragment.frAt(frags, f, Fragment.ffBlockSize());
+        int height = Blocklayout.blMcAbsReach(frags, links, results, facts, model, lines, heights, f);
         int dx = rdFpAt(placed, row, rdFpInline()) - rdFpAt(flow, r, rdFpInline());
         int dy = rdFpAt(placed, row, rdFpBlock());
         int initial = 1;
@@ -9871,7 +9871,7 @@ final class Round {
             if (((nested >= 2) && (mode == Wm.wmHorizontalTb())) && ((lim == -1) && ((row >= 0) && (row < rows)))) {
                 Port.Cells bands = Port.newCells();
                 int k = 0;
-                if (rdAbsColumns(frags, links, pix, model, facts, brk, flow, fch, placed, row, Port.cellsAt(origins, row), nested - 2, bands) == 1) {
+                if (rdAbsColumns(frags, links, pix, model, facts, brk, flow, fch, results, lines, heights, placed, row, Port.cellsAt(origins, row), nested - 2, bands) == 1) {
                     while (k < Port.cellsLen(bands)) {
                         int pg = Port.cellsAt(bands, k);
                         int dest = row;

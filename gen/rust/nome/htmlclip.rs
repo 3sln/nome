@@ -345,6 +345,41 @@ pub(crate) fn hc_lu_clamp(v: i64) -> i32 {
     }
     return u as i32;
 }
+pub(crate) fn hc_far_ellipse(mut path: &mut crate::port::Cells, cx: i32, cy: i32, rx: i32, ry: i32) -> i32 {
+    let pts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut n: i32 = 1;
+    let mut q: i32 = 0;
+    let mut radius: i32 = rx;
+    if ry > radius {
+        radius = ry;
+    }
+    while (radius / 96) > (n * n) {
+        n *= 2;
+    }
+    while q < 4 {
+        let mut j: i32 = 0;
+        while j < n {
+            let a: i32 = (n * n) - (j * j);
+            let b: i32 = 2 * (n * j);
+            let den: i64 = ((n * n) + (j * j)) as i64;
+            let mut u: i32 = a;
+            let mut v: i32 = b;
+            if (q % 2) == 1 {
+                u = 0 - b;
+                v = a;
+            }
+            if q >= 2 {
+                u = 0 - u;
+                v = 0 - v;
+            }
+            crate::port::cells_push(pts, hc_lu_clamp((cx as i64) + (((rx as i64) * (u as i64)) / den)));
+            crate::port::cells_push(pts, hc_lu_clamp((cy as i64) + (((ry as i64) * (v as i64)) / den)));
+            j += 1;
+        }
+        q += 1;
+    }
+    return hc_far_polygon(pts, path);
+}
 pub fn hc_shape(t: &[u8], from: i32, to: i32, ctx0: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32, edges: &mut crate::port::Cells, box_radii: &mut crate::port::Cells, mut path: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(path, 0);
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -569,7 +604,9 @@ pub fn hc_shape(t: &[u8], from: i32, to: i32, ctx0: &mut crate::port::Cells, x: 
             ry = crate::port::cells_at(geo, 3);
         }
         if (rx > 0) && (ry > 0) {
-            vg_ellipse(path, cx, cy, rx, ry, 64);
+            if vg_ellipse(path, cx, cy, rx, ry, 64) == 0 {
+                hc_far_ellipse(path, cx, cy, rx, ry);
+            }
         }
     }
     if which == 4 {

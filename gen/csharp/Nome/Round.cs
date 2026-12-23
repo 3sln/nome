@@ -9673,7 +9673,7 @@ internal static class Round {
         }
         return (kx / pitch) * pitch;
     }
-    internal static int RdAbsColumns(Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells model, Port.Cells facts, Port.Cells brk, Port.Cells flow, Port.Cells fch, Port.Cells placed, int row, int first, int mc, Port.Cells bands) {
+    internal static int RdAbsColumns(Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells model, Port.Cells facts, Port.Cells brk, Port.Cells flow, Port.Cells fch, Port.Cells results, Port.Cells lines, Port.Cells heights, Port.Cells placed, int row, int first, int mc, Port.Cells bands) {
         int start = RdFchHead(fch, mc);
         int r = start;
         int rtl = 0;
@@ -9703,7 +9703,7 @@ internal static class Round {
         int slot = RdSlotOf(frags, links, parent, child);
         int off = RdSlColumn(frags, links, model, parent, slot, rtl);
         int f = RdFpAt(placed, row, RdFpFrag());
-        int height = Fragment.FrAt(frags, f, Fragment.FfBlockSize());
+        int height = Blocklayout.BlMcAbsReach(frags, links, results, facts, model, lines, heights, f);
         int dx = RdFpAt(placed, row, RdFpInline()) - RdFpAt(flow, r, RdFpInline());
         int dy = RdFpAt(placed, row, RdFpBlock());
         int initial = 1;
@@ -9871,7 +9871,7 @@ internal static class Round {
             if (((nested >= 2) && (mode == Wm.WmHorizontalTb())) && ((lim == -1) && ((row >= 0) && (row < rows)))) {
                 Port.Cells bands = Port.NewCells();
                 int k = 0;
-                if (RdAbsColumns(frags, links, pix, model, facts, brk, flow, fch, placed, row, Port.CellsAt(origins, row), nested - 2, bands) == 1) {
+                if (RdAbsColumns(frags, links, pix, model, facts, brk, flow, fch, results, lines, heights, placed, row, Port.CellsAt(origins, row), nested - 2, bands) == 1) {
                     while (k < Port.CellsLen(bands)) {
                         int pg = Port.CellsAt(bands, k);
                         int dest = row;

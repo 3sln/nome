@@ -325,6 +325,41 @@ internal static class Htmlclip {
         }
         return (int) u;
     }
+    internal static int HcFarEllipse(Port.Cells path, int cx, int cy, int rx, int ry) {
+        Port.Cells pts = Port.NewCells();
+        int n = 1;
+        int q = 0;
+        int radius = rx;
+        if (ry > radius) {
+            radius = ry;
+        }
+        while ((radius / 96) > (n * n)) {
+            n *= 2;
+        }
+        while (q < 4) {
+            int j = 0;
+            while (j < n) {
+                int a = (n * n) - (j * j);
+                int b = 2 * (n * j);
+                long den = (long) ((n * n) + (j * j));
+                int u = a;
+                int v = b;
+                if ((q % 2) == 1) {
+                    u = 0 - b;
+                    v = a;
+                }
+                if (q >= 2) {
+                    u = 0 - u;
+                    v = 0 - v;
+                }
+                Port.CellsPush(pts, HcLuClamp(((long) cx) + ((((long) rx) * ((long) u)) / den)));
+                Port.CellsPush(pts, HcLuClamp(((long) cy) + ((((long) ry) * ((long) v)) / den)));
+                j += 1;
+            }
+            q += 1;
+        }
+        return HcFarPolygon(pts, path);
+    }
     public static int HcShape(byte[] t, int from, int to, Port.Cells ctx0, int x, int y, int w, int h, Port.Cells edges, Port.Cells boxRadii, Port.Cells path) {
         Port.CellsDrop(path, 0);
         Port.Cells toks = Port.NewCells();
@@ -549,7 +584,9 @@ internal static class Htmlclip {
                 ry = Port.CellsAt(geo, 3);
             }
             if ((rx > 0) && (ry > 0)) {
-                Svggeom.VgEllipse(path, cx, cy, rx, ry, 64);
+                if (Svggeom.VgEllipse(path, cx, cy, rx, ry, 64) == 0) {
+                    HcFarEllipse(path, cx, cy, rx, ry);
+                }
             }
         }
         if (which == 4) {

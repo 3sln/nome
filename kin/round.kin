@@ -61,7 +61,7 @@
             [nome.tablepage :refer [tp-repeated]]
             [nome.ortho :refer [or-fit or-fallback or-column-width or-used-inline]]
             [nome.intrinsic :refer [in-turn]]
-            [nome.blocklayout :refer [bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
+            [nome.blocklayout :refer [bl-mc-abs-reach bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
                                       bl-token-at bl-split-base bl-fragment-room
                                       bl-pend-clear bl-pend-clear-tag bl-pend-unknown-tag
                                       bl-pend-at bl-pend-tagged bl-pend-end bl-pend-open bl-grid-reach-cell bl-float-cell
@@ -9546,6 +9546,7 @@
 ;; x,y place the whole box. The band clips its descendants too (bl-band).
 (defn ^I32 rd-abs-columns [^Cells frags ^Cells links ^:mut ^Cells pix
                            ^Cells model ^Cells facts ^Cells brk ^Cells flow ^Cells fch
+                           ^Cells results ^Cells lines ^Cells heights
                            ^Cells placed ^I32 row ^I32 first ^I32 mc ^:mut ^Cells bands]
   (let [^I32 start (rd-fch-head fch mc)
         ^:mut ^I32 r start
@@ -9566,7 +9567,7 @@
       (let [^I32 slot (rd-slot-of frags links parent child)
             ^I32 off (rd-sl-column frags links model parent slot rtl)
             ^I32 f (rd-fp-at placed row (rd-fp-frag))
-            ^I32 height (fr-at frags f (ff-block-size))
+            ^I32 height (bl-mc-abs-reach frags links results facts model lines heights f)
             ^:mut ^I32 dx (- (rd-fp-at placed row (rd-fp-inline))
                               (rd-fp-at flow r (rd-fp-inline)))
             ^:mut ^I32 dy (rd-fp-at placed row (rd-fp-block))
@@ -9728,7 +9729,7 @@
                      (and (== lim -1) (and (>= row 0) (< row rows))))
               (let [^Cells bands (new-cells) ^:mut ^I32 k 0]
                 (if (== (rd-abs-columns frags links pix model facts brk flow fch
-                                       placed row (cells-at origins row) (- nested 2) bands) 1)
+                                       results lines heights placed row (cells-at origins row) (- nested 2) bands) 1)
                   (while (< k (cells-len bands))
                     (let [^I32 pg (cells-at bands k)
                           ^:mut ^I32 dest row

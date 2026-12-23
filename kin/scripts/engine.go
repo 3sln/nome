@@ -4902,6 +4902,9 @@ func main() {
             if err!=nil {return "error: "+err.Error()}
             return fmt.Sprint(strings.Count(string(inflated(pdf)),"/Span <</MCID")," marked ",strings.Count(string(inflated(pdf)),"/Artifact BMC")," artifact")
         }
+        // D1824. Turn the 13 lines and the slice together. The cut
+        // passes through line seven, whose two pieces share one owner.
+        check("D1824 vertical cut line has one structure owner",marks(`<style>@page{size:200px 400px}html{writing-mode:vertical-rl}</style>`+lines(13,"30px","width:400px;height:400px")),"13 marked 1 artifact")
         check("D1519 tagged: the cut line is structure on one page, an artifact on the other",marks(lines(13,"30px","height:400px")),"13 marked 1 artifact")
     }
 
@@ -5290,6 +5293,21 @@ func main() {
             }
             return strings.Join(all," ")
         }
+        // D1824. Multicol §2, Break §2.1. 100 + 60 + 180 + 20
+        // balances at 180. Slice the blue child after 20px and put the
+        // red tail at 160 in column two, even past the parent's height.
+        spill24:=func(style,content string)string{
+            return vis(hz,"",`<div style="columns:2;column-gap:0"><div style="height:100px"></div><div style="position:relative;height:40px"><div style="position:absolute;width:50px;top:60px;`+style+`">`+content+`</div></div></div>`,false)
+        }
+        tail24:=`<div style="height:180px;background:blue"></div><div style="height:20px;background:red"></div>`
+        both24:="1 p0 [B0,10240,3200,1280 B12800,0,3200,10240 R12800,10240,3200,1280]"
+        check("D1824 visible beyond maximum",spill24("max-height:30px",tail24),both24)
+        check("D1824 visible beyond definite size",spill24("height:30px",tail24),both24)
+        check("D1824 overflow alone crosses cut",spill24("height:10px",tail24),both24)
+        check("D1824 nested visible overflow",spill24("height:10px",`<div style="height:5px">`+tail24+`</div>`),both24)
+        // With a clip only 100 + 60 + 30 counts, so blue starts
+        // 160 - 95 = 65px down the second column and stops at its foot.
+        check("D1824 hidden beyond maximum",spill24("max-height:30px;overflow:hidden",tail24),"1 p0 [B12800,4160,3200,1920]")
         bx:=`.x{border-top:10px solid black;border-bottom:10px solid red}`
         k3:=`<div style="height:100px"></div><div style="height:100px"></div><div style="height:100px"></div>`
         ln:=strings.Repeat(`x<br>`,8)+`x`
@@ -29004,6 +29022,18 @@ func main() {
           for first<end{op:=port.CellsAt(t,first);n:=port.CellsAt(t,first+1);var pts []string;for j:=int32(0);j<n;j+=2{pts=append(pts,fmt.Sprintf("%d,%d",port.CellsAt(t,first+2+j)/16,port.CellsAt(t,first+3+j)/16))};out=append(out,fmt.Sprint(op,":",strings.Join(pts," ")));first+=2+n}
           return strings.Join(out,"; ")+fmt.Sprintf(" /%d",port.CellsAt(t,a+2))}
         return "none"}
+      // D1824. A remote centre still cuts through the probe. Take
+      // the leftmost x on the actual clip, in LU (20 + 40) * 64.
+      left24:=func(shape string)int{
+        left:=1<<30
+        for _,cmd:=range strings.Split(clipPts("clip-path:"+shape),"; "){
+          var op,x,y int
+          if n,_:=fmt.Sscanf(cmd,"%d:%d,%d",&op,&x,&y);n==3 && x<left{left=x}
+        }
+        return left
+      }
+      check("D1824 far circle",fmt.Sprint(left24("circle(150000px at 150040px 0)")),"3840")
+      check("D1824 far ellipse",fmt.Sprint(left24("ellipse(150000px 80000px at 150040px 0)")),"3840")
       // css-shapes-1 §3: `all the lengths expressed in percentages are resolved
       // from the used dimensions of THE REFERENCE BOX` -- `round 10%` on the 80
       // by 40px border box is 8px across (512) and 4px down, not 10% of the 50px

@@ -1108,7 +1108,7 @@ func dbStrokesLr(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int
 	return wrote
 }
 
-func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, w int32, h int32, mode int32, quad *port.Cells, tape *port.Cells) int32 {
+func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, w int32, h int32, mode int32, owner int32, quad *port.Cells, tape *port.Cells) int32 {
 	runsV := runs.V
 	// B9: one box's text in a vertical writing mode, its lines laid
 	// out in their own frame (inline x, block y, as horizontal lines
@@ -1150,6 +1150,7 @@ func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p 
 	var li int32 = 0
 	var wrote int32 = 0
 	var vrecord int32 = txCell(texts, box, 9, 0) - 1
+	var aside int32 = 0
 	var vclip int32 = 0
 	if at < 0 {
 		return 0
@@ -1205,6 +1206,9 @@ func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p 
 			if (li < from) || (li >= to) {
 				shown = 0
 			}
+		}
+		if shown == 1 {
+			aside = dbLineOwner(windows, p, li, owner, aside, tape)
 		}
 		if lr == 1 {
 			px = dbLinePivot(runs, bands, li, x, shift)
@@ -1316,6 +1320,9 @@ func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p 
 		}
 		at = (at + 1) + (count * 3)
 		li += 1
+	}
+	if aside == 1 {
+		displaylist.DlPutOwner(tape, owner)
 	}
 	if TxDecos(texts, box) > 0 {
 		if lr == 1 {
@@ -1516,7 +1523,7 @@ func dbGlyphsIn(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int3
 	// frame.
 	if ((mode == wm.WmVerticalRl()) || (mode == wm.WmSidewaysRl())) || (((mode == wm.WmVerticalLr()) || (mode == wm.WmSidewaysLr())) && (TxVflags(texts, box) >= 0)) {
 		if (TxFont(texts, box) != -1157) && (TxSpace(texts, box) != BgNone()) {
-			return dbVerticalText(texts, runs, windows, p, box, x, y, w, h, mode, quad, tape)
+			return dbVerticalText(texts, runs, windows, p, box, x, y, w, h, mode, owner, quad, tape)
 		}
 	}
 	return dbGlyphs(texts, runs, windows, p, box, x, y, owner, quad, tape)

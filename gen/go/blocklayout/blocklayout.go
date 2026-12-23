@@ -14923,6 +14923,20 @@ func blCnPlace(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	return at
 }
 
+func BlMcAbsReach(frags *port.Cells, links *port.Cells, results *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, f int32) int32 {
+	var box int32 = fragment.FrAt(frags, f, fragment.FfBox())
+	var size int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
+	if adjoin.AfAt(facts, box, adjoin.AfOverflow()) != 0 {
+		return size
+	}
+	var n int32 = BlLineCount(lines, box)
+	var reach int32 = BlItemReach(frags, links, results, model, f)
+	if n > 0 {
+		return lu.LuMax(reach, lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()))+BlLinesSpan(heights, BlLineFirst(lines, box), 0, n))
+	}
+	return reach
+}
+
 func blMcOofContent(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, mode int32, dir int32, kid int32, wide int32, edges int32) int32 {
 	var f *port.Cells = port.NewCells()
 	var l *port.Cells = port.NewCells()
@@ -14933,7 +14947,7 @@ func blMcOofContent(boxes *port.Cells, kids *port.Cells, facts *port.Cells, mode
 	var iso *port.Cells = port.NewCells()
 	var clean *port.Cells = port.NewCells()
 	var m int32 = BlLayout(f, l, res, st, scratch, boxes, kids, facts, cand, model, iso, brk, lines, clean, intr, heights, kid, wide, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
-	return lu.LuMax(0, fragment.FrAt(f, m, fragment.FfBlockSize())-edges)
+	return lu.LuMax(0, BlMcAbsReach(f, l, res, facts, model, lines, heights, m)-edges)
 }
 
 func blMcOofEnd(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, mode int32, dir int32, kid int32, bits int32, wide int32, pbtop int32, pbend int32) int32 {
@@ -14953,12 +14967,17 @@ func blMcOofEnd(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *p
 		var h int32 = layoutplans.MpTrialSize(model, kid, 8, basis, edges, sizeNow)
 		var hi int32 = layoutplans.MpTrialSize(model, kid, 29, basis, edges, maxNow)
 		var lo int32 = layoutplans.MpTrialSize(model, kid, 28, basis, edges, minNow)
-		if (h == sizing.SzAuto()) && ((bits & 2) == 0) {
-			if (layoutplans.MpHas(model, kid, 8) == 0) && ((bits & 8) == 0) {
-				h = blMcOofContent(boxes, kids, facts, model, brk, lines, intr, heights, mode, dir, kid, wide, edges)
-			} else if lo > 0 {
-				h = lo
+		var spill int32 = 0
+		if (bits & 8) == 0 {
+			if ((h == sizing.SzAuto()) && (((bits & 2) == 0) && (layoutplans.MpHas(model, kid, 8) == 0))) || ((h >= 0) && ((adjoin.AfAt(facts, kid, adjoin.AfOverflow()) == 0) && ((boxtree.BxAt(boxes, kid, boxtree.BfCount()) > 0) || (BlLineCount(lines, kid) > 0)))) {
+				spill = blMcOofContent(boxes, kids, facts, model, brk, lines, intr, heights, mode, dir, kid, wide, edges)
+				if h == sizing.SzAuto() {
+					h = spill
+				}
 			}
+		}
+		if (h == sizing.SzAuto()) && (((bits & 2) == 0) && (lo > 0)) {
+			h = lo
 		}
 		if h >= 0 {
 			if (hi != sizing.SzAuto()) && (h > hi) {
@@ -14966,6 +14985,9 @@ func blMcOofEnd(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *p
 			}
 			if h < lo {
 				h = lo
+			}
+			if (spill > h) && (adjoin.AfAt(facts, kid, adjoin.AfOverflow()) == 0) {
+				h = spill
 			}
 			return (pbtop + top) + (BlMargin(BmAt(model, kid, BmMarginBlockStart())) + (h + edges))
 		}

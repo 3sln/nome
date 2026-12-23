@@ -14180,6 +14180,19 @@ pub(crate) fn bl_cn_place(mut frags: &mut crate::port::Cells, mut links: &mut cr
     }
     return at;
 }
+pub fn bl_mc_abs_reach(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, results: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, f: i32) -> i32 {
+    let r#box: i32 = fr_at(frags, f, ff_box());
+    let size: i32 = fr_at(frags, f, ff_block_size());
+    if af_at(facts, r#box, af_overflow()) != 0 {
+        return size;
+    }
+    let n: i32 = bl_line_count(lines, r#box);
+    let reach: i32 = bl_item_reach(frags, links, results, model, f);
+    if n > 0 {
+        return lu_max(reach, lu_clamp(bm_at(model, r#box, bm_edges_block_start())) + bl_lines_span(heights, bl_line_first(lines, r#box), 0, n));
+    }
+    return reach;
+}
 pub(crate) fn bl_mc_oof_content(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mode: i32, dir: i32, kid: i32, wide: i32, edges: i32) -> i32 {
     let f: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let l: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -14190,7 +14203,7 @@ pub(crate) fn bl_mc_oof_content(boxes: &mut crate::port::Cells, kids: &mut crate
     let iso: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let clean: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let m: i32 = bl_layout(f, l, res, st, scratch, boxes, kids, facts, cand, model, iso, brk, lines, clean, intr, heights, kid, wide, lu_none(), -1, bk_type_page(), mode, dir);
-    return lu_max(0, fr_at(f, m, ff_block_size()) - edges);
+    return lu_max(0, bl_mc_abs_reach(f, l, res, facts, model, lines, heights, m) - edges);
 }
 pub(crate) fn bl_mc_oof_end(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mode: i32, dir: i32, kid: i32, bits: i32, wide: i32, pbtop: i32, pbend: i32) -> i32 {
     let mut top: i32 = af_at(facts, kid, af_oof_top());
@@ -14209,12 +14222,17 @@ pub(crate) fn bl_mc_oof_end(boxes: &mut crate::port::Cells, kids: &mut crate::po
         let mut h: i32 = mp_trial_size(model, kid, 8, basis, edges, size_now);
         let hi: i32 = mp_trial_size(model, kid, 29, basis, edges, max_now);
         let lo: i32 = mp_trial_size(model, kid, 28, basis, edges, min_now);
-        if (h == sz_auto()) && ((bits & 2) == 0) {
-            if (mp_has(model, kid, 8) == 0) && ((bits & 8) == 0) {
-                h = bl_mc_oof_content(boxes, kids, facts, model, brk, lines, intr, heights, mode, dir, kid, wide, edges);
-            } else if lo > 0 {
-                h = lo;
+        let mut spill: i32 = 0;
+        if (bits & 8) == 0 {
+            if ((h == sz_auto()) && (((bits & 2) == 0) && (mp_has(model, kid, 8) == 0))) || ((h >= 0) && ((af_at(facts, kid, af_overflow()) == 0) && ((bx_at(boxes, kid, bf_count()) > 0) || (bl_line_count(lines, kid) > 0)))) {
+                spill = bl_mc_oof_content(boxes, kids, facts, model, brk, lines, intr, heights, mode, dir, kid, wide, edges);
+                if h == sz_auto() {
+                    h = spill;
+                }
             }
+        }
+        if (h == sz_auto()) && (((bits & 2) == 0) && (lo > 0)) {
+            h = lo;
         }
         if h >= 0 {
             if (hi != sz_auto()) && (h > hi) {
@@ -14222,6 +14240,9 @@ pub(crate) fn bl_mc_oof_end(boxes: &mut crate::port::Cells, kids: &mut crate::po
             }
             if h < lo {
                 h = lo;
+            }
+            if (spill > h) && (af_at(facts, kid, af_overflow()) == 0) {
+                h = spill;
             }
             return (pbtop + top) + (bl_margin(bm_at(model, kid, bm_margin_block_start())) + (h + edges));
         }

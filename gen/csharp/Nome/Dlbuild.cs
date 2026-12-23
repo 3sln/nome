@@ -979,7 +979,7 @@ internal static class Dlbuild {
         }
         return wrote;
     }
-    internal static int DbVerticalText(Port.Cells texts, Port.Cells runs, Port.Cells windows, int p, int box, int x, int y, int w, int h, int mode, Port.Cells quad, Port.Cells tape) {
+    internal static int DbVerticalText(Port.Cells texts, Port.Cells runs, Port.Cells windows, int p, int box, int x, int y, int w, int h, int mode, int owner, Port.Cells quad, Port.Cells tape) {
         // B9: one box's text in a vertical writing mode, its lines laid
         // out in their own frame (inline x, block y, as horizontal lines
         // are) and turned onto the page. `vertical-rl` and `sideways-rl`
@@ -1020,6 +1020,7 @@ internal static class Dlbuild {
         int li = 0;
         int wrote = 0;
         int vrecord = TxCell(texts, box, 9, 0) - 1;
+        int aside = 0;
         int vclip = 0;
         if (at < 0) {
             return 0;
@@ -1075,6 +1076,9 @@ internal static class Dlbuild {
                 if ((li < from) || (li >= to)) {
                     shown = 0;
                 }
+            }
+            if (shown == 1) {
+                aside = DbLineOwner(windows, p, li, owner, aside, tape);
             }
             if (lr == 1) {
                 px = DbLinePivot(runs, bands, li, x, shift);
@@ -1186,6 +1190,9 @@ internal static class Dlbuild {
             }
             at = (at + 1) + (count * 3);
             li += 1;
+        }
+        if (aside == 1) {
+            Displaylist.DlPutOwner(tape, owner);
         }
         if (TxDecos(texts, box) > 0) {
             if (lr == 1) {
@@ -1383,7 +1390,7 @@ internal static class Dlbuild {
         // frame.
         if (((mode == Wm.WmVerticalRl()) || (mode == Wm.WmSidewaysRl())) || (((mode == Wm.WmVerticalLr()) || (mode == Wm.WmSidewaysLr())) && (TxVflags(texts, box) >= 0))) {
             if ((TxFont(texts, box) != -1157) && (TxSpace(texts, box) != BgNone())) {
-                return DbVerticalText(texts, runs, windows, p, box, x, y, w, h, mode, quad, tape);
+                return DbVerticalText(texts, runs, windows, p, box, x, y, w, h, mode, owner, quad, tape);
             }
         }
         return DbGlyphs(texts, runs, windows, p, box, x, y, owner, quad, tape);

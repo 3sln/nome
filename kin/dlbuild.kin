@@ -992,7 +992,7 @@
     (return wrote)))
 
 (defn ^I32 db-vertical-text [^Cells texts ^Cells runs ^Cells windows ^I32 p
-                             ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h ^I32 mode
+                             ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h ^I32 mode ^I32 owner
                              ^:mut ^Cells quad ^:mut ^Cells tape]
   (comment "B9: one box's text in a vertical writing mode, its lines laid")
   (comment "out in their own frame (inline x, block y, as horizontal lines")
@@ -1033,6 +1033,7 @@
         ^:mut ^I32 li 0
         ^:mut ^I32 wrote 0
         ^I32 vrecord (- (tx-cell texts box 9 0) 1)
+        ^:mut ^I32 aside 0
         ^:mut ^I32 vclip 0]
     (if (< at 0) (return 0))
     (if (>= vf 0) (set vbands bands))
@@ -1061,6 +1062,7 @@
     (while (< li lines)
       (let [^I32 count (cells-at runs at) ^:mut ^I32 g 0 ^:mut ^I32 shown 1]
         (if (>= to 0) (if (or (< li from) (>= li to)) (set shown 0)))
+        (if (== shown 1) (set aside (db-line-owner windows p li owner aside tape)))
         (if (== lr 1)
           (do (set px (db-line-pivot runs bands li x shift))
               (set fx (+ px (rd-lw-inline windows p)))))
@@ -1126,6 +1128,7 @@
             (set g e)))
         (set at (+ (+ at 1) (* count 3)))
         (set li (+ li 1))))
+    (if (== aside 1) (dl-put-owner tape owner))
     (if (> (tx-decos texts box) 0)
       (if (== lr 1)
         (set wrote (+ wrote (db-strokes-lr texts runs windows p box bands lines x py (dk-through) quad tape)))
@@ -1293,7 +1296,7 @@
           (and (or (== mode (wm-vertical-lr)) (== mode (wm-sideways-lr)))
                (>= (tx-vflags texts box) 0)))
     (if (and (!= (tx-font texts box) -1157) (!= (tx-space texts box) (bg-none)))
-      (return (db-vertical-text texts runs windows p box x y w h mode quad tape))))
+      (return (db-vertical-text texts runs windows p box x y w h mode owner quad tape))))
   (return (db-glyphs texts runs windows p box x y owner quad tape)))
 
 ;; Native glyph copies retain the original logical text, as Chrome prints

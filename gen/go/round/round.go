@@ -10274,7 +10274,7 @@ func rdSlColumn(frags *port.Cells, links *port.Cells, model *port.Cells, fp int3
 	return (kx / pitch) * pitch
 }
 
-func rdAbsColumns(frags *port.Cells, links *port.Cells, pix *port.Cells, model *port.Cells, facts *port.Cells, brk *port.Cells, flow *port.Cells, fch *port.Cells, placed *port.Cells, row int32, first int32, mc int32, bands *port.Cells) int32 {
+func rdAbsColumns(frags *port.Cells, links *port.Cells, pix *port.Cells, model *port.Cells, facts *port.Cells, brk *port.Cells, flow *port.Cells, fch *port.Cells, results *port.Cells, lines *port.Cells, heights *port.Cells, placed *port.Cells, row int32, first int32, mc int32, bands *port.Cells) int32 {
 	var start int32 = RdFchHead(fch, mc)
 	var r int32 = start
 	var rtl int32 = 0
@@ -10304,7 +10304,7 @@ func rdAbsColumns(frags *port.Cells, links *port.Cells, pix *port.Cells, model *
 	var slot int32 = rdSlotOf(frags, links, parent, child)
 	var off int32 = rdSlColumn(frags, links, model, parent, slot, rtl)
 	var f int32 = RdFpAt(placed, row, RdFpFrag())
-	var height int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
+	var height int32 = blocklayout.BlMcAbsReach(frags, links, results, facts, model, lines, heights, f)
 	var dx int32 = RdFpAt(placed, row, RdFpInline()) - RdFpAt(flow, r, RdFpInline())
 	var dy int32 = RdFpAt(placed, row, RdFpBlock())
 	var initial int32 = 1
@@ -10474,7 +10474,7 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 		if ((nested >= 2) && (mode == wm.WmHorizontalTb())) && ((lim == -1) && ((row >= 0) && (row < rows))) {
 			var bands *port.Cells = port.NewCells()
 			var k int32 = 0
-			if rdAbsColumns(frags, links, pix, model, facts, brk, flow, fch, placed, row, originsV[row], nested-2, bands) == 1 {
+			if rdAbsColumns(frags, links, pix, model, facts, brk, flow, fch, results, lines, heights, placed, row, originsV[row], nested-2, bands) == 1 {
 				for k < port.CellsLen(bands) {
 					var pg int32 = port.CellsAt(bands, k)
 					var dest int32 = row

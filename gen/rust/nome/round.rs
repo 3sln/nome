@@ -9705,7 +9705,7 @@ pub(crate) fn rd_sl_column(frags: &mut crate::port::Cells, links: &mut crate::po
     }
     return (kx / pitch) * pitch;
 }
-pub(crate) fn rd_abs_columns(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, mut pix: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, brk: &mut crate::port::Cells, flow: &mut crate::port::Cells, fch: &mut crate::port::Cells, placed: &mut crate::port::Cells, row: i32, first: i32, mc: i32, mut bands: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rd_abs_columns(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, mut pix: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, brk: &mut crate::port::Cells, flow: &mut crate::port::Cells, fch: &mut crate::port::Cells, results: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, placed: &mut crate::port::Cells, row: i32, first: i32, mc: i32, mut bands: &mut crate::port::Cells) -> i32 {
     let start: i32 = rd_fch_head(fch, mc);
     let mut r: i32 = start;
     let mut rtl: i32 = 0;
@@ -9735,7 +9735,7 @@ pub(crate) fn rd_abs_columns(frags: &mut crate::port::Cells, links: &mut crate::
     let slot: i32 = rd_slot_of(frags, links, parent, child);
     let off: i32 = rd_sl_column(frags, links, model, parent, slot, rtl);
     let f: i32 = rd_fp_at(placed, row, rd_fp_frag());
-    let height: i32 = fr_at(frags, f, ff_block_size());
+    let height: i32 = bl_mc_abs_reach(frags, links, results, facts, model, lines, heights, f);
     let mut dx: i32 = rd_fp_at(placed, row, rd_fp_inline()) - rd_fp_at(flow, r, rd_fp_inline());
     let mut dy: i32 = rd_fp_at(placed, row, rd_fp_block());
     let mut initial: i32 = 1;
@@ -9903,7 +9903,7 @@ pub fn rd_abs_pages(mut frags: &mut crate::port::Cells, mut links: &mut crate::p
         if ((nested >= 2) && (mode == wm_horizontal_tb())) && ((lim == -1) && ((row >= 0) && (row < rows))) {
             let bands: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let mut k: i32 = 0;
-            if rd_abs_columns(frags, links, pix, model, facts, brk, flow, fch, placed, row, crate::port::cells_at(origins, row), nested - 2, bands) == 1 {
+            if rd_abs_columns(frags, links, pix, model, facts, brk, flow, fch, results, lines, heights, placed, row, crate::port::cells_at(origins, row), nested - 2, bands) == 1 {
                 while k < crate::port::cells_len(bands) {
                     let pg: i32 = crate::port::cells_at(bands, k);
                     let mut dest: i32 = row;

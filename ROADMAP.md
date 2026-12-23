@@ -18121,20 +18121,100 @@ issues if nome ever needs them.
   auto-height parents in (13). D1811 and D1812 closed (36) (c) and (a).
   D1815 and D1816 did (36) (d) for flex and grid items and (e) for a
   single-line column with its own size. 17 items left after D1816).
-  Slices 1
-  and 2's lots above stay as they were. Roughly most valuable first for
-  print.
-  TRIAGE (D1568, against local headless Chrome on main 72889596,
-  data/d1567/chrome.txt): each item's `{IMPACT ...}` tag gives its tier, its
-  rank (1 most valuable) and a 0.1.0 suggestion. Tiers: A content lost,
-  duplicated, misplaced or extra pages (13 items: (1), (4) (DONE in D1709), (6), (8)'s rest (DONE in D1639),
-  (13), (14), (17)-(20), (22), (33), (36)); B visible paint (5: (2), (5),
-  (9), (15), (25)); C rare or cosmetic (6: (3), (10), (11), (21), (23),
-  (24)); D no document impact (3: (16), (26), (27)). Suggested for 0.1.0:
-  (33) (DONE in D1574 on the owner's decision of 2026-12-09) and (36) with (1) (one piece of work: a definite
-  column's continuation laid out from its items' unfragmented sizes; DONE
-  for a definite single-line column in D1569, the rests not for 0.1.0);
-  optional (6) (DONE in D1584) and (18).
+  Slices 1 and 2 keep their own lists. D1823 rechecked the 17 entries at
+  c6e1a7e70. The numbers identify the original reports. Order below is
+  by impact. Fixtures and measurements are under
+  [docs/research/data/d1823](docs/research/data/d1823/chrome.txt).
+  Sizes estimate the remaining work. A control that agrees does not
+  settle other variants.
+
+  **Open after D1824, in priority order (8)**
+  - (13) **Content loss, L**. [13.html](docs/research/data/d1823/13.html)
+    and 13fixed lose the final 65px including red. Balance and the
+    column walk both stop at the absolute border box. D1824 covers
+    visible block overflow past a maximum or definite size. 13clip and
+    13control agree. 13end runs off the last existing column in both
+    engines. 13hidden, 13nested and 13vert each
+    lose 30px of a 40px child. The walk skips clipped parents, absolute
+    parents and vertical columns. Carry the fragment chain and per-column
+    clips. 13width agrees. No claim about arbitrary cross-page parents.
+  - (11) **Geometry, M after D1824**. [11clip.html](docs/research/data/d1823/11clip.html)
+    and 11ellipse lose all 300×30 visible pixels. The ellipse builder
+    refuses distant coordinates, leaving an empty clip. D1824 covers
+    circles and ellipses. D1514 already handles scaleX(3000) (11.html)
+    and far polygons. 11path still paints the
+    first 100px outside a path extending to x=300000. Clip arbitrary
+    paths before vector conversion. Transforms after that cut remain
+    untested.
+  - (36) **Geometry, L**. [36.html](docs/research/data/d1823/36.html)
+    loses the first 40px of nested flex space and shifts black down
+    40px. 36table ends the wrapper 120px early. In 36row the stretched
+    row moves whole and centres at 40 instead of 15px. Carry the resolved
+    size into nested, wrapper and stretch trials and subtract consumed
+    space on resumption (Flexbox §§9.7, 10, 12, D1811–D1816).
+  - (5) **Geometry, M**. [05.html](docs/research/data/d1823/05.html)
+    and 05gap put three items across the first page. Chrome wraps after
+    two, with red at x=350. The column appears to collect lines against
+    the page remainder and skip cross-axis distribution (Flexbox §§9.3,
+    9.4, 12).
+  - (25) **Geometry, M**. [25text.html](docs/research/data/d1823/25text.html)
+    loses the inserted page's lime style for fixed text off-page.
+    25abstext keeps lime under visible absolute text. The blank test
+    precedes placement (Page §§3.2, 4.2.3). Chrome ignores parity here.
+    See 25control, 25fixedtext and background-only controls. B2's naming
+    convention is separate (D1430).
+  - (2) **Geometry, S**. [02min.html](docs/research/data/d1823/02min.html)
+    starts red at 35 instead of 40px. A dependent percentage appears
+    definite for the minimum contribution even with min-height:0.
+    The unconstrained control 02 agrees (Grid §12.5). Keep D1540's
+    fixed-maximum clamp (§6.6). The earlier span-group ordering concern
+    has no isolated failure here.
+  - (3) **Geometry, S**. [03.html](docs/research/data/d1823/03.html)
+    keeps blue first. Chrome honours group 2 after default group 1.
+    Legacy box ordering lacks the ordinal-group key (CSS Flexible Box
+    Layout WD 2009 §5, compatibility scope only).
+  - (23) **Geometry, M**. [23.html](docs/research/data/d1823/23.html)
+    clips ink to 30px, yet the PDF link reaches 78.69pt instead of
+    22.5pt. The link walk lacks the referenced SVG clip bounds (Masking
+    §5, D1529). Rotated bounds, foreignObject and footnotes need distinct
+    tests.
+
+  **Done or decided in D1823 and D1824**
+  - (9) **Duplicate structure, S**. [09vertical.html](docs/research/data/d1823/09vertical.html)
+    tags 14 spans for 13 lines. The turned glyph path bypasses D1519's
+    middle-of-line owner. D1824 applies it. 09's transparent text has
+    no marked glyphs here. Paint outside the line box is a separate
+    question.
+  - (10) [10.html](docs/research/data/d1823/10.html) places the static
+    child of nested slices once at 10 + 250 − 200 = 60px on page two
+    in both engines (D1513, D1514, Position §4.4).
+  - (14) [14.html](docs/research/data/d1823/14.html) and 14foot agree
+    at 60 and 0px on page two (D1491, D1493, rechecked in D1649,
+    Position §4.4 and Break §5.4).
+  - (15) [15tall.html](docs/research/data/d1823/15tall.html) and 15
+    leave the inserted page clean and clip blue on the next content
+    page (D1503, D1799). Chrome has the same content on consecutive
+    pages. No skipped-page leak in this probe (Break §4.3).
+  - (16) [16.html](docs/research/data/d1823/16.html) positions against the
+    multicol itself at (20,120) in both (D1491, Position §2.1).
+    overflowing-block-print no longer repeats orange after page one
+    (D1541, D1639 overflow work). Keep the residual WPT comparison
+    separate from absolute placement.
+  - (17) [17.html](docs/research/data/d1823/17.html) keeps the fixed
+    offset 300px outside each 200px page. Chrome paints once. Keep the
+    page-area rule (SPEC, Position §2.1). 17rtl agrees (D1493).
+  - (22) [22.html](docs/research/data/d1823/22.html) starts below both
+    paddings and splits 180/200/120. 22col fits all 150px of ink into
+    two short columns in both (D1457, D1720, Break §4.4).
+  - (26) [26.html](docs/research/data/d1823/26.html) has the same 200px
+    middle track as Chrome (D1540, Grid §12.8). The actual WPT pair
+    also fits one page. Track residual raster differences in WPT.
+  - (27) [27.html](docs/research/data/d1823/27.html) matches at x=10,
+    width 390. Both PDFs balance. D1508's single stream treatment for a
+    Contents array follows ISO 32000-1 §§7.7.3.3, 8.4.2. Missing Type 3
+    or appearance examples concern checker coverage, not a layout bug.
+
+  **Earlier completed work**
   - FLEX AND GRID FRAGMENTATION.
     (1) DONE in D1777 and dropped (data/d1777/chrome.txt): a column cut
     inside its items' overflow lays its continuation out as block flow's
@@ -18151,35 +18231,6 @@ issues if nome ever needs them.
     item after it at its box's end as for a `height: 10px` item and in block
     flow (c4: Chrome grows the item to its broken content; c4b, c4c Chrome
     the same as nome).
-    (2) {IMPACT B, rank 14: a grid row a few px off in rare spans; not for 0.1.0} [found in D1531; D1537 and D1538 did the item a page holds and the
-    distribution; D1539 the band continuation, D1540 the row sizing gaps]
-    What is left of grid rows: D1431's g16 -- Chrome draws row three at 195px
-    on page two and row four at 150px on page three, growing rows by what it
-    fragmented; nome keeps the unfragmented rows (150, 170, 80), which
-    css-grid-2 13 (`do not re-layout the other items`) supports -- not a
-    defect; and a carried item that broke short of the room overflows its
-    band's rows on the continuation, as Chrome's does (D1539). 12.5 step 4 is
-    taken in the crossing item's own span group rather than after every group
-    (a longer non-flexible span grown later is not seen by it); a percentage
-    `height` counts as definite for an item's minimum contribution (12.3 says
-    one that depends on its containing block behaves as `auto`); an `auto`
-    item's automatic minimum in a `minmax(auto, L)` row is clamped to L (6.6)
-    where Chrome takes its content (spec followed, D1540's control). A
-    `fit-content()` row as an `auto` one for spanning items is not observable
-    in the block axis (an item's min-content and max-content heights are the
-    same), so not done; its stretch (not `auto`, 12.8) is D1540's. Small each.
-    (3) {IMPACT C, rank 24: a legacy `-webkit-box` reorder only; not for 0.1.0} [DONE in D1555 and D1556; the absolutely positioned child's static
-    position DONE in D1557, `order` in an inline footnote's and a running
-    element's tree in D1558 (a block footnote body's found working)] Left:
-    `-webkit-box-ordinal-group` is not read (a legacy box ignores `order`,
-    as Chrome). Small but low value: a LEGACY property in
-    `kin/scripts/nomevocab.py` (initial 1, a positive `<integer>`; it moves
-    `prop-legacy-start` and the two legacy ids after it), a sparse
-    computed-text field as `order`'s (D1555) and `lo-order-key` reading it
-    for a legacy box -- whose `-webkit-box-orient`, `-pack`, `-align` and
-    `-flex` nome does not read either (B24), so a reorder alone is rarely
-    what such a document needs. (The zero-area paint found in D1557 by WPT
-    `flexbox-abspos-child-002` DONE in D1559.)
     (4) DONE and dropped (slice 3 (a); D1549-D1554, D1640, D1674, D1686,
     D1696, D1697, D1705 and D1708): forced breaks and page names through
     flex and grid containers and table rows, on pages and in multicol
@@ -18207,10 +18258,6 @@ issues if nome ever needs them.
     first row with `break-before: page` at the document's start leaves page
     one empty). `column-reverse` and `wrap-reverse` rows stay exempt from
     propagation and cuts.
-    (5) {IMPACT B, rank 15: a split wrapping column's lines spaced as unsplit; rare} [slice 6 (c), D1457 (a)] A split wrapping column's `align-content`
-    (medium, not looked at again in D1558). [slice 3 (e)] FOUND WORKING in D1558: a wrapping column's
-    lines stretch with `align-content: normal` (css-flexbox-1 9.4 step 15),
-    as local headless Chrome's do (two control rows).
   - SLICES AND MONOLITHIC BOXES.
     (8) DONE and dropped: the clipping form in D1567, a `visible` box's
     size across a break (mhv) in D1632, and its content past the page or a
@@ -18218,67 +18265,6 @@ issues if nome ever needs them.
     as tall as it, its overflow a parallel flow as a definite size's,
     D1218: m3, m7, m10, m11 equal local headless Chrome; data/d1631/fx.sh,
     data/d1639/chrome.txt).
-    (9) {IMPACT B, rank 18: a stray line part at a slice edge; rare} [D1519 (e)] A line on a page its band does not hold the middle of is
-    an artifact only on the horizontal glyph paths: a vertical slice's cut
-    line (`db-vertical-text`) and `color: transparent` text are structure on
-    both pages; an image or inline-block wholly outside the band is still
-    drawn (clipped); glyph ink past the line box is not shown across a band
-    edge the line box does not meet.
-    (10) {IMPACT C, rank 21: nested slices; very rare} [D1513 (e)] A static position in a slice is read in the first copy;
-    a slice inside a broken box inside a slice is not special-cased.
-    (11) {IMPACT C, rank 22: geometry past 2048x or 131,072px; very rare} [D1513 (d), D1508 (d)] A clip path other than `polygon()` past
-    `vp-limit` (a `path()`, `shape()`, a circle or ellipse past 131,072px)
-    is an error path and its content drawn unclipped; the far square is cut
-    before the box's transforms; a CSS transform with an entry past 2048
-    paints at scale 1 (small: widen `pd-vector-transform`'s bound).
-  - ABSOLUTE BOXES ACROSS PAGES.
-    (13) {IMPACT A, rank 7: misplaced -- an absolute box in a multicol column past its foot (the definite form DONE in D1731); LEFT the general form; rare; not for 0.1.0} [D1493 (a), D1503 (b)] An absolute box whose containing block is
-    inside a multicol column. D1731 counts definite reach in balancing
-    (css-multicol-1 §2, data/d1730/chrome.txt). D1797 follows the columns
-    for an unclipped box with an in-flow containing block wholly in one
-    horizontal column (css-position-3 §4.4). mc8 and mc18 split, mc16 and
-    mc19 move, mc20 reaches the next page (data/d1797/chrome.txt).
-    D1799 starts the walk in the fragment selected on the stitched
-    axis of a split containing block (second, secondrtl, page, pgstart).
-    D1800 balances through static wrappers to the nearest positioned block
-    (top, bottom, deep, many, inner, data/d1799/chrome.txt).
-    D1803 and D1804 count percentage insets, heights and their bounds
-    during balance (data/d1803/chrome.txt). A percentage height through
-    a static wrapper or in an auto-height parent no longer collapses to zero.
-    D1807 measures the contents of an absolute box with only `top` (mc9,
-    auto.html). D1808 carries a split auto-height parent's padding span in
-    the column overlay (resumed, three, data/d1807/chrome.txt).
-    LEFT (medium each). A box with visible overflow past its maximum
-    contributes only its border box. Track the overflowing descendants
-    through the cut (capped vs clipped). For a shrink-to-fit width that
-    changes at placement, repeat line fitting at the solved width. A split
-    auto parent crossing a page needs the overlay distance in its page
-    token. A clipped box needs per-column clip geometry and a check for gaps
-    along the walk. Large: creating additional fragmentainers for overflow
-    beyond the existing columns, nested absolute continuations and vertical
-    columns (carry their own fragmentainer chain through placement).
-    A nested positioned subtree also needs a shared measurement across
-    trials to avoid multiplying the searches (currently minimum only).
-    (14) {IMPACT A, rank 8: misplaced by an edge in `clone` and foot-exact cases; rare} [D1491 (b), D1493 (c)] A `clone` containing block's repeated top edge
-    is not added on the stitched axis a broken containing block's box is
-    walked on; a static position after a sibling ending exactly at a page's
-    or column's foot stays at that foot. PROBED IN D1649 (data/d1648 s1-s5,
-    k1-k4: a static position after a 200px sibling on a 200px page, in a
-    positioned parent, last, in a column, in a wrapper; a `clone` parent's
-    repeated 10px border with a static position or a `top` on a later page):
-    all equal local headless Chrome at main; unsized.
-    (15) {IMPACT B, rank 16: an absolute box shown on a page its clipping ancestor skips; rare} [D1503 (d)] A clipping ancestor's limit is its LAST page; one that
-    skips a page between its fragments is not considered.
-    (16) {IMPACT D, rank 25: test-side (nome as Chrome); no document impact} [D1491 (c), (e)] An absolute box whose containing block is the
-    multicol container is placed against the container (as Chrome's);
-    overflowing-block-print fails on the test's side.
-    (17) {IMPACT A, rank 9: misplaced `rtl` multicol and fixed static positions; rare} [D1493 (e), (f)] The `rtl` static position's column move is by whole
-    pitches; a fixed box's static position is the page's. PROBED IN D1649
-    (data/d1648 t1-t4): `rtl` multicols of 10px and 17px gaps equal local
-    headless Chrome at main; a fixed box whose static position is 300px down
-    a 200px page is on no page (on every page, at 300px: the page area is its
-    containing block, css-position-3 2.1), Chrome draws it once at its flow
-    position on page two -- kept as logged.
   - ORTHOGONAL FLOWS AND VERTICAL PAGES.
     (19) DONE in D1615 (its common form) and D1719 and dropped
     (data/d1719/chrome.txt o1-o13): the static position of a box whose
@@ -18293,36 +18279,6 @@ issues if nome ever needs them.
     of an absolute containing block is read back in logical coordinates.
     A vertical-rl child 45px from block-start on a narrower second page
     is turned in that page's width (mixed, x = 300 - 45 - 20 = 235px).
-  - BREAK AVOIDANCE.
-    (22) {IMPACT A, rank 6: blank space -- an empty fragment at a page top under an `avoid`; rare; not for 0.1.0} [D1457 (c), slice 3 (d)] A box that stops before its `avoid` first
-    child is moved whole only where something precedes it; at a page top
-    under an edge no ancestor names it keeps one empty fragment and the avoid
-    is relaxed on the next page; the relaxation in an author-shortened column
-    is not asked. PROBED IN D1632 (data/d1631 g1-g7): a 500px `avoid` first
-    child at a page top below its parent's padding, border or margin, two
-    nested parents' paddings, after a forced break or a 100px sibling, all
-    equal local headless Chrome at main; the logged form (an edge no
-    ancestor names) not reproduced, so it is unsized.
-  - LINKS (D1529's own).
-    (23) {IMPACT C, rank 19: link rectangles only (not drawn); not for 0.1.0} [D1529, transforms DONE in D1532] A rotated link is its
-    axis-aligned bounds (no /QuadPoints; Chrome writes none either); in a
-    document with an inline SVG `<foreignObject>` the walk still stops at a
-    transformed box (the emitter maps those links itself, `fo-link-rect`); a
-    `clip-path` naming an SVG `<clipPath>` does not cut a link (its bounds are
-    not known at emission); a link in a footnote area (`nome.footpara`) is not
-    cut by clips.
-  - PAGES.
-    (25) {IMPACT B, rank 17: a wrong page style or `:blank` on rare named-page paths} [slice 5 (d), (e)] A B2 page on the named-page path takes the
-    previous page's name and opens no page group; `:blank`'s fixed-box test
-    does not ask whether the box falls in the page area, and an ICB absolute
-    box landing on an inserted page does not unblank it.
-  - TESTS AND TOOLS.
-    (26) {IMPACT D, rank 26: reference-file noise; no document impact} [slice 3 (f)] auto-margins-001's reference wraps into a taller
-    middle row (dimensions-001's one antialiased pixel was an Ahem glyph's
-    edge; it matches since D1576 drew it in the default font).
-    (27) {IMPACT D, rank 27: tool coverage; no document impact} [D1508 (e)] `qbalance.py` reads a file through `qpdf --json`; Type 3
-    glyphs and annotation appearances are checked but no corpus input has a
-    `q` in either; a `q`/`Q` split across `/Contents` parts counts as one.
   - FOUND IN D1559 (local headless Chrome beside each, data/d1559/chrome.txt).
     (32) DONE in D1561 (a replaced element is monolithic: `af-replaced`;
     the multicol, row and table forms with it) and dropped. Kept there: a
@@ -18363,60 +18319,6 @@ issues if nome ever needs them.
     fixture; veraPDF passes it); a document never resolved panics for its
     `img`, `svg` and `object` elements only (`requireResolved`, each host),
     so one with only a `video` poster or an `embed` emits without them.
-    (36) {IMPACT A, rank 12: the definite form DONE in D1569; LEFT rarer forms -- a nested flexed column item moved (n1), a table item losing its flexed height; not for 0.1.0} DONE in
-    D1564 for a continuation whose rest its page holds, and in D1569 for every
-    continuation of a single-line, unreversed column with a definite `height`
-    on pages: it is laid out once unfragmented (`bl-col-whole`, a fresh token
-    arena, as D1539's grid band) and each continuation shows that layout from
-    what the earlier pages consumed (`bl-col-whole-apply`): its items keep
-    their sizes and places, an item crossing the room breaks in its slack
-    (D1562's rule), a resumed block item whose content finished goes on past
-    its end (`bl-col-past`, D1214's token), and a height outlasting its items
-    goes on after them (g3, g5p, g3top, g6, g8, gbig: Chrome's colour runs;
-    data/d1569/chrome.txt). D1811 and D1812 also close two of D1570's
-    cases (data/d1811/chrome.txt).
-    (c) a reversed column keeps the flexed sizes in visual order (rv),
-    and (a) a minimum or maximum applied to an automatic main size
-    survives each break (g7, mx). LEFT (b) A NESTED FLEXED COLUMN ITEM (n1:
-    an `auto`-height column that is a `flex: 1` item of a definite one) is
-    moved and then sliced where Chrome breaks it in its own slack -- its
-    trial against the room is laid out content-sized, not at its flexed
-    size; medium (`bl-flex-again` with a room).
-    (d) D1815 did resumed flex and grid items (fr3, long, col, grid,
-    data/d1815/chrome.txt). LEFT a table item (table). Its yellow background
-    ends 120px early, with the following red item on page three instead of
-    four. Medium. Carry the wrapper's resolved flex size into table row
-    height distribution and its continuations. The table uses the same
-    token value as a flex or grid end for its oversized frame fallback.
-    (e) D1816 did leading alignment space on a single-line column (jf,
-    center, exact, far, reverse). LEFT a flex container STRETCHED in a
-    split row whose justified content passes the room (cd11, cd11c, cd11e): it
-    keeps its content-sized layout there (and a wrapping line moves whole) --
-    breaking it before its content with its unfragmented offsets on the next
-    page is this item. SIZED IN D1608 (cd11: Chrome's first fragment is the
-    item empty to the room, its content on the next page at its stretched
-    offset less the room it took -- 40px down at 25px of room shows it 15px
-    down; cd11c 0px, cd11e 5px): MEDIUM-LARGE, three parts. (i) The first
-    fragment: `bl-row-item-at` laying the item out at its stretched size
-    against the room (`bl-flex-again` with a room) where its first content
-    starts at or past it, stopped before that content with what it took
-    consumed. (ii) The continuation laid out at the SAME stretched size from
-    its unfragmented layout less what was consumed -- D1569's `bl-col-whole`
-    and `bl-col-whole-apply`, which `bl-col-ufc` refuses for a `forced` size
-    and which read the box's own `height` (`bl-size-carried` against
-    `bm-block-size`); the continuation's windows (the one-line split, the
-    wrapping window, `bl-grid-run`'s) would pass the stretched size down as
-    they do on a first fragment (`bl-flex-redo-size`, `gorig`). (iii) The
-    wrapping-line guard (D1591, `bl-row-breaks`' `tbroke`) then let the line
-    split. A row flex container stretched (its content centred by
-    `align-items`) is the same shape through `bl-flex-row`. Not tractable in
-    part: (i) without (ii) draws the content at the continuation's top
-    (Chrome 15px down for cd11), which is no better than today's. (f) A clipping or `break-inside: avoid` item moved by
-    the break keeps its unfragmented size and the column its height, so its
-    rest overflows the column's last fragment (ov, av; Chrome the same for
-    av, and paints a following block under the flex items as nome does --
-    av is the same colour runs; ov's moved clipping box is D1296's kept
-    difference).
     (39) and (40) DONE in D1565, (38) in D1566, and dropped (a split row's cell
     slicing what cannot break at its top; an image `input`'s picture; an
     `iframe`'s and a poster-less `video`'s 300x150 and their attributes).
@@ -21017,3 +20919,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1819 | ST7 — MEASURE THE WINDOWED LEDGER | Bulk-generators-spike-2026-12 §31 and data/d1818/measurements.txt. At 1,977, 10,724 and 30,312 actual pages all six outputs agree with the unmodified Rust drain and a forced fallback at each size. The largest case peaks during the first PDF write window at 0.0034 MB/page Rust and 0.0041 Go (GOGC=20), versus eager / DSD 0.315 / 0.315 Rust and 0.386 / 0.386 Go. CPU s generator / eager / DSD, Rust 711 / 360 / 359 and Go 1,697 / 671 / 715. The 50,000-page heap estimate uses the largest observed generator peak and two-point slopes for the controls. It does not bound index growth. The middle Go eager run needed a longer stage limit. |
 | [x] | D1825 | B27 — BUCKET DENSE ROWS AND KEEP SIMPLE BANDS IN LOCALS | [Second-pass profiles and paired runs](docs/research/png-replay-2026-12.md#second-pass-on-png-replay-d1825-and-d1826). Kin only. Stably scatter starts by column at the row top and by subpixel y below it. Carry up to two live edges until a crossing or a third edge, preserving whole-run winding and band rounding. Specialize translated unit-scale text, solid paths without clips and nearest RGB8 images. Write PNG residuals by index and compute long CRCs with a table derived from the byte walk. Deflate unchanged. CPU ms per sampled page (Go / Rust) at 96 dpi fell 366 → 284 / 226 → 199 on ledger page 989, 249 → 203 / 154 → 124 on book 24, 239 → 183 / 142 → 123 on book 96 and 845 → 626 / 581 → 441 on cards. Ledger at 150 dpi fell 457 → 376 / 284 → 251 and at 300 dpi 998 → 854 / 648 → 617. The 3× target remains open. |
 | [x] | D1826 | B27 — BOUND GENERAL LIVE LIST WORK ON SEGMENTED STEMS | `bb engine D1826` compares coverage to analytic union widths and counts updates in its private Go build. Scaling 16 → 144 stems beside a fixed overlap costs 32 → 32 updates. Routing every pair through the general sweep gives 544 → 4,640 (8.53× against 3×). Moving the Sub predictor one byte fails 16 PNG checks. No kin workaround. Go SHA-256 stream comparison across all 1,527 tracked HTML inputs at 96 dpi matches 46c8cabb4 (4,034 pages and eight matching errors). [Run 51299834292](https://github.com/3sln/nome/actions/runs/51299834292) passed the [inventory](docs/research/data/d1825/inventory-summary.json) with all 1,834 PDFs identical on four hosts, plus unit, limits, identity, driver, check, harnesses, wpt, reftest (default and kin), fuzz-replay, raster-plugin --identity (3,054 comparisons), fragassert, fuzz, repeat and bg-stream. Local settings and fonts hit 900s and passed on [retry 51316731763](https://github.com/3sln/nome/actions/runs/51316731763). Local passes include engine with tools required (7,352 checks and work probes), api-diff, seams, release-check, docs --lint, gen kin/hello.kin, tables, research-index, rasteraa (315/315), raster, paint, png, surface, clip, filter, blur, mask, softmask, glyphpath, pngread, bglazy, pdfimage, shape, cli, resvg (190/202), svgout, svgmask, acceptance --verify (72/72), boxtree, capi, driverdocs cascade and computed, driverua, go-context, pod, ua, wasm, package-check and dart. Local docs --check hit 900s and passed with a 3,600s cap. |
+| [x] | D1823 | RECHECK THE SEVENTEEN B25 REPORTS | At c6e1a7e70, nine reproducible defects or compatibility gaps, seven reports without a remaining layout failure in their probes and one deliberate fixed-position difference (17). See the ranked list and docs/research/data/d1823/chrome.txt for the reductions, actual WPT pairs, local Chrome and PDF checks. No change to WPT expectations. |
+| [x] | D1824 | PRESERVE VISIBLE OVERFLOW IN COLUMNS, LARGE ELLIPTICAL CLIPS AND THE OWNER OF A CUT VERTICAL LINE | B25 (13), (11), (9). Use in-flow reach for balance and placement without stretching the painted box. Clip an otherwise unrepresentable CSS ellipse to the far square after sampling its quadrants. Use the line midpoint for vertical structure ownership. Seven new engine rows red on c6e1a7e70 and one clipping control. Eight B25 reports remain, including the other forms of (13) and (11). |

@@ -1,0 +1,5 @@
+Go smalldocsgo.go, 50 smalldoc.py invoices and letters (52 pages), then benchbook.py 6 (48 pages). Six interleaved pairs per workload, alternating first arm. User + system CPU seconds from RUSAGE_CHILDREN. Main c6e1a7e70 and D1824.
+small base [0.7526, 0.7235, 0.7115, 0.6668, 0.6793, 0.6812] min 0.6668 median 0.69635
+small fixed [0.7207, 0.7247, 0.6784, 0.7029, 0.7395, 0.7192] min 0.6784 median 0.71995
+book base [0.4659, 0.4657, 0.4732, 0.4629, 0.4776, 0.4361] min 0.4361 median 0.4658
+book fixed [0.4625, 0.4638, 0.4705, 0.4833, 0.4707, 0.4768] min 0.4625 median 0.4706

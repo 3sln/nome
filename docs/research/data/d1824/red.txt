@@ -1,0 +1,24 @@
+  FAIL D1824 vertical cut line has one structure owner
+      want "13 marked 1 artifact"
+      got  "14 marked 0 artifact"
+  FAIL D1824 visible beyond maximum
+      want "1 p0 [B0,10240,3200,1280 B12800,0,3200,10240 R12800,10240,3200,1280]"
+      got  "1 p0 [B12800,4160,3200,8640]"
+  FAIL D1824 visible beyond definite size
+      want "1 p0 [B0,10240,3200,1280 B12800,0,3200,10240 R12800,10240,3200,1280]"
+      got  "1 p0 [B12800,4160,3200,8640]"
+  FAIL D1824 overflow alone crosses cut
+      want "1 p0 [B0,10240,3200,1280 B12800,0,3200,10240 R12800,10240,3200,1280]"
+      got  "1 p0 [B12800,4800,3200,8000]"
+  FAIL D1824 nested visible overflow
+      want "1 p0 [B0,10240,3200,1280 B12800,0,3200,10240 R12800,10240,3200,1280]"
+      got  "1 p0 [B12800,4800,3200,8000]"
+  FAIL D1824 far circle
+      want "3840"
+      got  "1280"
+  FAIL D1824 far ellipse
+      want "3840"
+      got  "1280"
+  engine: 1 of 8 (12.5%)
+exit status 1
+Error while executing task: engine

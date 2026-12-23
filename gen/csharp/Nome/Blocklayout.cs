@@ -14157,6 +14157,19 @@ internal static class Blocklayout {
         }
         return at;
     }
+    public static int BlMcAbsReach(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells facts, Port.Cells model, Port.Cells lines, Port.Cells heights, int f) {
+        int box = Fragment.FrAt(frags, f, Fragment.FfBox());
+        int size = Fragment.FrAt(frags, f, Fragment.FfBlockSize());
+        if (Adjoin.AfAt(facts, box, Adjoin.AfOverflow()) != 0) {
+            return size;
+        }
+        int n = BlLineCount(lines, box);
+        int reach = BlItemReach(frags, links, results, model, f);
+        if (n > 0) {
+            return Lu.LuMax(reach, Lu.LuClamp(BmAt(model, box, BmEdgesBlockStart())) + BlLinesSpan(heights, BlLineFirst(lines, box), 0, n));
+        }
+        return reach;
+    }
     internal static int BlMcOofContent(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, int mode, int dir, int kid, int wide, int edges) {
         Port.Cells f = Port.NewCells();
         Port.Cells l = Port.NewCells();
@@ -14167,7 +14180,7 @@ internal static class Blocklayout {
         Port.Cells iso = Port.NewCells();
         Port.Cells clean = Port.NewCells();
         int m = BlLayout(f, l, res, st, scratch, boxes, kids, facts, cand, model, iso, brk, lines, clean, intr, heights, kid, wide, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
-        return Lu.LuMax(0, Fragment.FrAt(f, m, Fragment.FfBlockSize()) - edges);
+        return Lu.LuMax(0, BlMcAbsReach(f, l, res, facts, model, lines, heights, m) - edges);
     }
     internal static int BlMcOofEnd(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, int mode, int dir, int kid, int bits, int wide, int pbtop, int pbend) {
         int top = Adjoin.AfAt(facts, kid, Adjoin.AfOofTop());
@@ -14186,12 +14199,17 @@ internal static class Blocklayout {
             int h = Layoutplans.MpTrialSize(model, kid, 8, basis, edges, sizeNow);
             int hi = Layoutplans.MpTrialSize(model, kid, 29, basis, edges, maxNow);
             int lo = Layoutplans.MpTrialSize(model, kid, 28, basis, edges, minNow);
-            if ((h == Sizing.SzAuto()) && ((bits & 2) == 0)) {
-                if ((Layoutplans.MpHas(model, kid, 8) == 0) && ((bits & 8) == 0)) {
-                    h = BlMcOofContent(boxes, kids, facts, model, brk, lines, intr, heights, mode, dir, kid, wide, edges);
-                } else if (lo > 0) {
-                    h = lo;
+            int spill = 0;
+            if ((bits & 8) == 0) {
+                if (((h == Sizing.SzAuto()) && (((bits & 2) == 0) && (Layoutplans.MpHas(model, kid, 8) == 0))) || ((h >= 0) && ((Adjoin.AfAt(facts, kid, Adjoin.AfOverflow()) == 0) && ((Boxtree.BxAt(boxes, kid, Boxtree.BfCount()) > 0) || (BlLineCount(lines, kid) > 0))))) {
+                    spill = BlMcOofContent(boxes, kids, facts, model, brk, lines, intr, heights, mode, dir, kid, wide, edges);
+                    if (h == Sizing.SzAuto()) {
+                        h = spill;
+                    }
                 }
+            }
+            if ((h == Sizing.SzAuto()) && (((bits & 2) == 0) && (lo > 0))) {
+                h = lo;
             }
             if (h >= 0) {
                 if ((hi != Sizing.SzAuto()) && (h > hi)) {
@@ -14199,6 +14217,9 @@ internal static class Blocklayout {
                 }
                 if (h < lo) {
                     h = lo;
+                }
+                if ((spill > h) && (Adjoin.AfAt(facts, kid, Adjoin.AfOverflow()) == 0)) {
+                    h = spill;
                 }
                 return (pbtop + top) + (BlMargin(BmAt(model, kid, BmMarginBlockStart())) + (h + edges));
             }

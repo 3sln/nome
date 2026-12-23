@@ -979,7 +979,7 @@ final class Dlbuild {
         }
         return wrote;
     }
-    public static int dbVerticalText(Port.Cells texts, Port.Cells runs, Port.Cells windows, int p, int box, int x, int y, int w, int h, int mode, Port.Cells quad, Port.Cells tape) {
+    public static int dbVerticalText(Port.Cells texts, Port.Cells runs, Port.Cells windows, int p, int box, int x, int y, int w, int h, int mode, int owner, Port.Cells quad, Port.Cells tape) {
         // B9: one box's text in a vertical writing mode, its lines laid
         // out in their own frame (inline x, block y, as horizontal lines
         // are) and turned onto the page. `vertical-rl` and `sideways-rl`
@@ -1020,6 +1020,7 @@ final class Dlbuild {
         int li = 0;
         int wrote = 0;
         int vrecord = txCell(texts, box, 9, 0) - 1;
+        int aside = 0;
         int vclip = 0;
         if (at < 0) {
             return 0;
@@ -1075,6 +1076,9 @@ final class Dlbuild {
                 if ((li < from) || (li >= to)) {
                     shown = 0;
                 }
+            }
+            if (shown == 1) {
+                aside = dbLineOwner(windows, p, li, owner, aside, tape);
             }
             if (lr == 1) {
                 px = dbLinePivot(runs, bands, li, x, shift);
@@ -1186,6 +1190,9 @@ final class Dlbuild {
             }
             at = (at + 1) + (count * 3);
             li += 1;
+        }
+        if (aside == 1) {
+            Displaylist.dlPutOwner(tape, owner);
         }
         if (txDecos(texts, box) > 0) {
             if (lr == 1) {
@@ -1383,7 +1390,7 @@ final class Dlbuild {
         // frame.
         if (((mode == Wm.wmVerticalRl()) || (mode == Wm.wmSidewaysRl())) || (((mode == Wm.wmVerticalLr()) || (mode == Wm.wmSidewaysLr())) && (txVflags(texts, box) >= 0))) {
             if ((txFont(texts, box) != -1157) && (txSpace(texts, box) != bgNone())) {
-                return dbVerticalText(texts, runs, windows, p, box, x, y, w, h, mode, quad, tape);
+                return dbVerticalText(texts, runs, windows, p, box, x, y, w, h, mode, owner, quad, tape);
             }
         }
         return dbGlyphs(texts, runs, windows, p, box, x, y, owner, quad, tape);

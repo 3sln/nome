@@ -1007,7 +1007,7 @@ pub(crate) fn db_strokes_lr(texts: &mut crate::port::Cells, runs: &mut crate::po
     }
     return wrote;
 }
-pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y: i32, w: i32, h: i32, mode: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y: i32, w: i32, h: i32, mode: i32, owner: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // B9: one box's text in a vertical writing mode, its lines laid
     // out in their own frame (inline x, block y, as horizontal lines
     // are) and turned onto the page. `vertical-rl` and `sideways-rl`
@@ -1048,6 +1048,7 @@ pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate:
     let mut li: i32 = 0;
     let mut wrote: i32 = 0;
     let vrecord: i32 = tx_cell(texts, r#box, 9, 0) - 1;
+    let mut aside: i32 = 0;
     let mut vclip: i32 = 0;
     if at < 0 {
         return 0;
@@ -1103,6 +1104,9 @@ pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate:
             if (li < from) || (li >= to) {
                 shown = 0;
             }
+        }
+        if shown == 1 {
+            aside = db_line_owner(windows, p, li, owner, aside, tape);
         }
         if lr == 1 {
             px = db_line_pivot(runs, bands, li, x, shift);
@@ -1214,6 +1218,9 @@ pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate:
         }
         at = (at + 1) + (count * 3);
         li += 1;
+    }
+    if aside == 1 {
+        dl_put_owner(tape, owner);
     }
     if tx_decos(texts, r#box) > 0 {
         if lr == 1 {
@@ -1411,7 +1418,7 @@ pub(crate) fn db_glyphs_in(texts: &mut crate::port::Cells, runs: &mut crate::por
     // frame.
     if ((mode == wm_vertical_rl()) || (mode == wm_sideways_rl())) || (((mode == wm_vertical_lr()) || (mode == wm_sideways_lr())) && (tx_vflags(texts, r#box) >= 0)) {
         if (tx_font(texts, r#box) != -1157) && (tx_space(texts, r#box) != bg_none()) {
-            return db_vertical_text(texts, runs, windows, p, r#box, x, y, w, h, mode, quad, tape);
+            return db_vertical_text(texts, runs, windows, p, r#box, x, y, w, h, mode, owner, quad, tape);
         }
     }
     return db_glyphs(texts, runs, windows, p, r#box, x, y, owner, quad, tape);

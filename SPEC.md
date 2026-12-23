@@ -3313,7 +3313,8 @@ Only on a page (a column's overflow is css-multicol's), and every page takes a
 band, so it ends. A sliced paragraph's placement draws only the lines whose
 line box meets its band (D1519, `rd-band-lines`): one the band's edge cuts on
 both pages, structure on the page whose band holds its middle and an artifact
-on the other (`rd-lw-home`, `db-line-owner`), so clipped text is in no
+on the other (`rd-lw-home`, `db-line-owner`), including turned and upright
+glyphs in vertical writing modes (D1824), so clipped text is in no
 content stream and a tagged reader meets each line once. The projection reports how many fragments show a slice
 (`pj-info-sliced`, Go `Projection.Sliced`). `bb textcomplete` asserts that
 every source word reaches the PDF over the inventory.
@@ -4508,7 +4509,10 @@ are additions rather than rewrites.
   then an entry past 2048 drew the box at scale 1); a `clip-path: polygon()`
   vertex past `vp-limit` cuts the polygon to the square 65,536px either side
   of the origin (exact for straight edges, either fill rule) rather than
-  making the whole path an error and the content unclipped. `kin/scripts/qbalance.py`
+  making the whole path an error and the content unclipped. If the usual
+  ellipse builder cannot represent a positive-radius CSS circle or ellipse,
+  sample its quadrants in wide arithmetic and cut the resulting polygon to
+  the same square (D1824, CSS Masking §5). `kin/scripts/qbalance.py`
   checks it in `bb conformsweep` and on every after-arm PDF of the
   inventory; `bb engine`'s D1508 rows on the shapes that broke it.
   A COMMAND THAT DRAWS NOTHING IS NOT WRITTEN (D1559): a fill or curve fill
@@ -8110,7 +8114,10 @@ side the next page is not on. Other pages with no flow content are not blank:
 the empty first pages a root-level spread break makes are suppressed (§3.3) and
 never printed; a page that a root's block-start margin takes whole (D1385) or
 that holds only out-of-flow content was not made by a spread break, and
-out-of-flow content is printable content anyway. For the same reason
+out-of-flow content is printable content anyway. A fixed box uses each page area as its containing block
+(css-position-3 §2.1, D1823). Keep its static offset on every page.
+For example, a 300px offset on 200px pages is outside every page.
+Chrome shows this box once at 100px on page two. For the same reason
 (D1430) no page is blank in a document with a `position: fixed` box that
 holds printable content -- a text box with a character that is not white
 space, generated content included, or a replaced image -- since CSS 2.1
@@ -8575,6 +8582,12 @@ Carried into `ROADMAP.md` rather than guessed at here.
    floats and break tokens. A box that itself contains marked positioned
    descendants still contributes only its minimum to avoid recursive
    balance trials.
+   **Visible overflow** (D1824, css-break-3 §2.1). For an absolute
+   box with a top inset, include the reach of its visible in-flow children
+   and lines in both balancing and the horizontal column walk. For example,
+   200px of content at 160px needs two 180px columns even under a 30px
+   maximum. Only the first 30px receives the box background. An overflow
+   clip limits the contribution to the box.
    **Percentage insets and heights** (D1803, D1804). The fragment holding
    the containing block's end knows the distance between its padding edges.
    On resumption the start uses the block's recorded consumed size.
