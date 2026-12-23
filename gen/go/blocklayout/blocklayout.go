@@ -7725,7 +7725,8 @@ func blSlackItem(boxes *port.Cells, lines *port.Cells, heights *port.Cells, fact
 	// content (css-break-3 4.1's class C point, D1216's block rule):
 	// not replaced (`af-replaced`, monolithic), `overflow` `visible`, no
 	// lines of its own, not a table, `break-inside` letting a page break
-	// through, and every in-flow child's fragment ending inside `left`.
+	// through, and every in-flow child's fragment ending inside `left`
+	// (D1837: or breaking in its own slack there, or starting past it).
 	if left <= 0 {
 		return 0
 	}
@@ -7755,8 +7756,15 @@ func blSlackItem(boxes *port.Cells, lines *port.Cells, heights *port.Cells, fact
 	var j int32 = first
 	for j < end {
 		var cf int32 = fragment.FlAt(links, j, fragment.FlFrag())
-		if (fragment.FlAt(links, j, fragment.FlBlockOffset()) + fragment.FrAt(frags, cf, fragment.FfBlockSize())) > left {
-			return 0
+		var off int32 = fragment.FlAt(links, j, fragment.FlBlockOffset())
+		var cb int32 = fragment.FrAt(frags, cf, fragment.FfBox())
+		// `cb` bound first: Rust lends `frags` once a call.
+		if (off + fragment.FrAt(frags, cf, fragment.FfBlockSize())) > left {
+			if off < left {
+				if blSlackItem(boxes, lines, heights, facts, brk, model, frags, links, cb, cf, left-off) == 0 {
+					return 0
+				}
+			}
 		}
 		j += 1
 	}

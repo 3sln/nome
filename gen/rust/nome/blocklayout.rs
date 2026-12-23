@@ -7265,7 +7265,8 @@ pub(crate) fn bl_slack_item(boxes: &mut crate::port::Cells, lines: &mut crate::p
     // content (css-break-3 4.1's class C point, D1216's block rule):
     // not replaced (`af-replaced`, monolithic), `overflow` `visible`, no
     // lines of its own, not a table, `break-inside` letting a page break
-    // through, and every in-flow child's fragment ending inside `left`.
+    // through, and every in-flow child's fragment ending inside `left`
+    // (D1837: or breaking in its own slack there, or starting past it).
     if left <= 0 {
         return 0;
     }
@@ -7295,8 +7296,15 @@ pub(crate) fn bl_slack_item(boxes: &mut crate::port::Cells, lines: &mut crate::p
     let mut j: i32 = first;
     while j < end {
         let cf: i32 = fl_at(links, j, fl_frag());
-        if (fl_at(links, j, fl_block_offset()) + fr_at(frags, cf, ff_block_size())) > left {
-            return 0;
+        let off: i32 = fl_at(links, j, fl_block_offset());
+        let cb: i32 = fr_at(frags, cf, ff_box());
+        // `cb` bound first: Rust lends `frags` once a call.
+        if (off + fr_at(frags, cf, ff_block_size())) > left {
+            if off < left {
+                if bl_slack_item(boxes, lines, heights, facts, brk, model, frags, links, cb, cf, left - off) == 0 {
+                    return 0;
+                }
+            }
         }
         j += 1;
     }

@@ -6243,7 +6243,7 @@ func main() {
         check("D1569 as an item of an auto column",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column;"><div class=r style="height:10px"></div><div style="display:flex;flex-direction:column;height:300px"><div class=y style="flex:1"></div><div class=k style="height:10px"></div></div><div class=g style="height:10px"></div></div>`,false),"3 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,2560] p1 [Y0,0,25600,12800] p2 [Y0,0,25600,3200 K0,3200,25600,640 Gr0,3840,25600,640]")
         check("D1569 at a page's top",vis(hz,oc,`<div style="display:flex;flex-direction:column;height:300px"><div class=r style="height:10px"></div><div class=y style="flex:1"></div><div class=g style="height:10px"></div></div><div class=k style="height:30px"></div>`,false),"2 p0 [R0,0,25600,640 Y0,640,25600,12160] p1 [K0,6400,25600,1920 Y0,0,25600,5760 Gr0,5760,25600,640]")
         check("D1569 (control) a break-inside:avoid item moves, then shows from the unfragmented layout",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column;height:300px"><div class=r style="height:10px"></div><div class=y style="flex:1;break-inside:avoid"></div><div class=g style="height:10px"></div></div>`,false),"3 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,12800] p2 [Y0,0,25600,5120 Gr0,5120,25600,640]")
-        check("D1569 (control) a flexed column item of a definite column is moved and sliced (Chrome breaks it in its own slack: B25 leftovers (36)'s rest)",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column;height:300px"><div class=r style="height:10px"></div><div style="display:flex;flex-direction:column;flex:1"><div class=y style="flex:1"></div><div class=k style="height:10px"></div></div><div class=g style="height:10px"></div></div>`,false),"3 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,12800] p2 [Y0,0,25600,4480 K0,4480,25600,640 Gr0,5120,25600,640]")
+        check("D1569 a flexed column item of a definite column breaks in its own flex:1 item's slack (D1837; it was moved, then sliced, its first 40px lost)",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column;height:300px"><div class=r style="height:10px"></div><div style="display:flex;flex-direction:column;flex:1"><div class=y style="flex:1"></div><div class=k style="height:10px"></div></div><div class=g style="height:10px"></div></div>`,false),"3 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,2560] p1 [Y0,0,25600,12800] p2 [Y0,0,25600,1920 K0,1920,25600,640 Gr0,2560,25600,640]")
         // D1815. The 480px flex item (500 - 10 - 10) spans 40 + 200 +
         // 200 + 40. Its three 120px descendants end on page three.
         rest15:=func(h,display string)string{
@@ -6268,6 +6268,36 @@ func main() {
         check("D1816 exactly at the cut",lead16("160","flex-end"),"2"+first16+" p1 [Gr0,7040,25600,1280 R0,0,25600,640 Y0,640,25600,6400]")
         check("D1816 leading space across three cuts",lead16("700","flex-end"),"5"+first16+" p1 [] p2 [] p3 [R0,8960,25600,640 Y0,9600,25600,3200] p4"+last16)
         check("D1816 reverse",lead16("300","flex-start;flex-direction:column-reverse"),"3"+first16+" p1 [Y0,8960,25600,3840] p2 [Gr0,3200,25600,1280 R0,2560,25600,640 Y0,0,25600,2560]")
+
+        // D1837 (B25 (36)). A flexed item is laid out content-sized in the
+        // column's trial, so it comes back complete; whether it breaks in its
+        // slack asks its flexed children. One crossing the room that itself
+        // breaks in its slack, or one starting at or below the room, leaves
+        // it breakable there (css-break-3 4.1 class C, 4.4). Each was moved
+        // whole to page two first. 300 - 20 = 280px: 40 + 200 + 40, its
+        // flex:1 child 270px. Local headless Chrome the same colour runs.
+        col37:=func(item string)string{
+            return vis(hz,oc,p150+`<div style="display:flex;flex-direction:column;height:300px"><div class=r style="height:10px"></div><div style="display:flex;flex-direction:column;flex:1`+item+`</div><div class=g style="height:10px"></div></div>`,false)
+        }
+        check("D1837 a flexed column two levels down breaks in its innermost item's slack",col37(`"><div style="display:flex;flex-direction:column;flex:1"><div class=y style="flex:1"></div></div><div class=k style="height:10px"></div>`),"3 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,2560] p1 [Y0,0,25600,12800] p2 [Y0,0,25600,1920 K0,1920,25600,640 Gr0,2560,25600,640]")
+        check("D1837 one whose content starts below the room breaks before it",col37(`;justify-content:flex-end"><div class=k style="height:10px"></div>`),"3 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [] p2 [K0,1920,25600,640 Gr0,2560,25600,640]")
+        check("D1837 a sized child above the crossing one",col37(`"><div class=y style="height:20px"></div><div class=b style="flex:1"></div><div class=k style="height:10px"></div>`),"3 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,1280 B0,11520,25600,1280] p1 [B0,0,25600,12800] p2 [B0,0,25600,1920 K0,1920,25600,640 Gr0,2560,25600,640]")
+        check("D1837 one a fresh page holds breaks too (180px column)",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column;height:180px"><div class=r style="height:10px"></div><div style="display:flex;flex-direction:column;flex:1"><div class=y style="flex:1"></div><div class=k style="height:10px"></div></div><div class=g style="height:10px"></div></div>`,false),"2 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,2560] p1 [Y0,0,25600,7040 K0,7040,25600,640 Gr0,7680,25600,640]")
+        check("D1837 (control) a break-inside:avoid crossing child moves it whole",col37(`"><div class=y style="flex:1;break-inside:avoid"></div><div class=k style="height:10px"></div>`),"3 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,12800] p2 [Y0,0,25600,4480 K0,4480,25600,640 Gr0,5120,25600,640]")
+        check("D1837 (control) a clipping crossing child moves it whole (D1561's choice; Chrome slices it)",col37(`"><div class=y style="flex:1;overflow:hidden"></div><div class=k style="height:10px"></div>`),"3 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,12800] p2 [Y0,0,25600,4480 K0,4480,25600,640 Gr0,5120,25600,640]")
+
+        // D1838 (B25 (36)). css-flexbox-1 4: the flex longhands of a
+        // display:table item apply to its table, its wrapper the item. The
+        // anonymous wrapper kept flex: 0 1 auto, so a flex:1 table stayed
+        // its rows' 360px of 480 and the column's last item moved 120px up.
+        // Local headless Chrome the same colour runs on every row.
+        check("D1838 a flex:1 table keeps its flexed rest over four pages",rest15("500","table"),"4"+start15+" p3"+end15)
+        tab38:=func(a,b string)string{
+            return vis(hz,oc,`<div style="display:flex;flex-direction:column;height:`+a+`"><div class=y style="display:table;`+b+`</div></div>`,false)
+        }
+        check("D1838 flex-grow shares the free space 1:2",tab38("180px",`flex:1"><div class=k style="width:10px;height:10px"></div></div><div class=b style="display:table;flex:2"><div class=k style="width:10px;height:10px"></div>`),"1 p0 [Y0,0,25600,3840 K0,0,640,640 B0,3840,25600,7680 K0,3840,640,640]")
+        check("D1838 flex-basis sizes it",tab38("180px",`flex:0 0 120px"><div class=k style="width:10px;height:10px"></div></div><div class=r style="height:10px">`),"1 p0 [Y0,0,25600,7680 K0,0,640,640 R0,7680,25600,640]")
+        check("D1838 flex-shrink shares the overflow",tab38("100px",`flex:0 1 150px"><div class=k style="width:10px;height:10px"></div></div><div class=b style="display:table;flex:0 1 150px"><div class=k style="width:10px;height:10px"></div>`),"1 p0 [Y0,0,25600,3200 K0,0,640,640 B0,3200,25600,3200 K0,3200,640,640]")
 
         // CSS Flexbox 12, Break 4.4. On 200px pages the 150px lead leaves
         // 50px. The outer 10px items bracket 280px = 40 + 200 + 40.

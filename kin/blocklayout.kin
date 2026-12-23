@@ -7271,6 +7271,8 @@
           (set j (+ j 1)))))
   (return 0))
 
+(declarefn bl-slack-item)
+
 (defn ^I32 bl-slack-item [^Cells boxes ^Cells lines ^Cells heights ^Cells facts ^Cells brk
                           ^Cells model ^Cells frags ^Cells links ^I32 kb ^I32 f
                           ^I32 left]
@@ -7280,7 +7282,8 @@
   (comment "content (css-break-3 4.1's class C point, D1216's block rule):")
   (comment "not replaced (`af-replaced`, monolithic), `overflow` `visible`, no")
   (comment "lines of its own, not a table, `break-inside` letting a page break")
-  (comment "through, and every in-flow child's fragment ending inside `left`.")
+  (comment "through, and every in-flow child's fragment ending inside `left`")
+  (comment "(D1837: or breaking in its own slack there, or starting past it).")
   (if (<= left 0) (return 0))
   (if (<= (fr-at frags f (ff-block-size)) left) (return 0))
   (if (== (af-at facts kb (af-replaced)) 1) (return 0))
@@ -7290,14 +7293,25 @@
     (if (== (bl-item-para boxes lines heights facts model kb left) 0) (return 0)))
   (if (== (bx-at boxes kb (bf-inner)) (it-table)) (return 0))
   (if (== (bl-inside-ok brk kb left left (bk-type-page)) 0) (return 0))
+  ;; D1837. A child crossing `left` that itself breaks in its own slack,
+  ;; and a child starting at or below `left`, leave the item breakable
+  ;; there too: the slice falls in that child's slack or before the
+  ;; child (css-break-3 4.1 class C, 4.4). A nested flexed column's
+  ;; `flex: 1` item moved the whole outer item to the next page.
   (let [^I32 first (fr-at frags f (ff-first))
         ^I32 end (+ first (fr-at frags f (ff-count)))
         ^:mut ^I32 j first]
     (while (< j end)
-      (do (let [^I32 cf (fl-at links j (fl-frag))]
-            (if (> (+ (fl-at links j (fl-block-offset)) (fr-at frags cf (ff-block-size)))
-                   left)
-              (return 0)))
+      (do (let [^I32 cf (fl-at links j (fl-frag))
+                ^I32 off (fl-at links j (fl-block-offset))
+                ^I32 cb (fr-at frags cf (ff-box))]
+            (comment "`cb` bound first: Rust lends `frags` once a call.")
+            (if (> (+ off (fr-at frags cf (ff-block-size))) left)
+              (if (< off left)
+                (if (== (bl-slack-item boxes lines heights facts brk model frags links
+                                       cb cf (- left off))
+                        0)
+                  (return 0)))))
           (set j (+ j 1)))))
   (return 1))
 

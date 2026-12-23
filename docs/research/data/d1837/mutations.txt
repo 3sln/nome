@@ -1,0 +1,19 @@
+D1837, D1838 mutants, each baked into kin, .emit-stamp deleted, emitted
+(mutant confirmed in gen/go by grep), then a Go probe rendering the
+engine rows' documents (kin/scripts/engine.go's `vis`, the same HTML) and
+compared with the fixed tree's answers. Rows: n1 = D1569's former control,
+n2 two levels, n3 break-inside:avoid control, n4 content below the room,
+n5 a column a fresh page holds, n6 clipping control, n7 a sized child
+above the crossing one, t1 = D1838's rest15("500","table"), tg/tb/ts the
+flex-grow/basis/shrink rows. gen/ restored with `git checkout -- gen`.
+
+M1 bl-slack-item: a crossing child that breaks in its own slack refused
+   (the recursive test answers "cannot" always)          RED n1 n2 n5 n7
+M2 bl-slack-item: a child starting at or below the room recursed into
+   (negative room, so refused) instead of accepted       RED n1 n2 n4 n5 n7
+M3 bl-slack-item: the recursive answer ignored (any crossing child
+   accepted)                                             RED n3 n6
+M4 lo-facts-box: the wrapper's flex longhands read only under a grid
+   parent                                                RED t1 tg tb ts
+M5 lo-facts-box: the flex longhands read from the flex container's
+   element instead of the table's                        RED t1 tg tb ts

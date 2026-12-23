@@ -1487,7 +1487,10 @@ This stage owns:
   percentages `auto`, so what they add overflows the item. A document with
   no such percentage is not laid out the extra time. **A `display: table`
   item is stretched (D1627, css-flexbox-1 4):** its wrapper is the item and
-  takes the table's `align-self`; where a wrapper of an `auto`-height table
+  takes the table's `align-self` and, in a flex container, its `flex-grow`,
+  `flex-shrink` and `flex-basis` (D1838: `the flex longhands apply to the
+  table box`; the anonymous wrapper's initial `flex: 0 1 auto` left a
+  `flex: 1` table at its rows' height); where a wrapper of an `auto`-height table
   is a flex or grid item, the document is laid out once, unpaginated, and a
   wrapper fragment taller than its captions and table gives the table that
   much more `height` (clamped by its `max-height`), which its rows share
@@ -3580,9 +3583,17 @@ the flexed size does, a resumed block item continues past its last
 child or line (D1214). A resumed flex or grid item uses the end-only
 token to create an empty fragment. The outer column supplies the
 remaining size, so the completed lines or tracks never repeat (D1815).
-A table still uses its content size in this case. When the column's
+A table item's flexed size is its table's own `height` (D1838, above), so
+its rows share it and break in their slack as any table's do. When the column's
 own height outlasts all its items, it breaks after the last item
 and resumes without laying out any item again.
+
+An item the column's content-sized trial lays out whole breaks in its
+slack where every in-flow child of its flexed layout ends inside the
+room, starts at or below it, or crosses it and itself breaks in its own
+slack, asked the same way one level down (D1837, css-break-3 §§4.1, 4.4):
+a flexed column whose `flex: 1` item crosses the room is sliced there, as
+its innermost item would be, instead of moving whole to the next page.
 
 Leading alignment space can itself span pages (D1816, css-flexbox-1
 §10 and css-break-3 §4.1, class C). If that space fills the room,

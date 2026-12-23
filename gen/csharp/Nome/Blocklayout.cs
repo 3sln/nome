@@ -7242,7 +7242,8 @@ internal static class Blocklayout {
         // content (css-break-3 4.1's class C point, D1216's block rule):
         // not replaced (`af-replaced`, monolithic), `overflow` `visible`, no
         // lines of its own, not a table, `break-inside` letting a page break
-        // through, and every in-flow child's fragment ending inside `left`.
+        // through, and every in-flow child's fragment ending inside `left`
+        // (D1837: or breaking in its own slack there, or starting past it).
         if (left <= 0) {
             return 0;
         }
@@ -7272,8 +7273,15 @@ internal static class Blocklayout {
         int j = first;
         while (j < end) {
             int cf = Fragment.FlAt(links, j, Fragment.FlFrag());
-            if ((Fragment.FlAt(links, j, Fragment.FlBlockOffset()) + Fragment.FrAt(frags, cf, Fragment.FfBlockSize())) > left) {
-                return 0;
+            int off = Fragment.FlAt(links, j, Fragment.FlBlockOffset());
+            int cb = Fragment.FrAt(frags, cf, Fragment.FfBox());
+            // `cb` bound first: Rust lends `frags` once a call.
+            if ((off + Fragment.FrAt(frags, cf, Fragment.FfBlockSize())) > left) {
+                if (off < left) {
+                    if (BlSlackItem(boxes, lines, heights, facts, brk, model, frags, links, cb, cf, left - off) == 0) {
+                        return 0;
+                    }
+                }
             }
             j += 1;
         }

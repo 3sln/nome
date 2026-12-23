@@ -170,17 +170,12 @@
   (if (== w 7) (return (ca-space-evenly)))
   (return (ca-stretch)))
 
-(defn ^:pub ^I32 lo-flex-cells [^Blob t ^Cells rows ^Cells lens ^Cells nodes
-                                ^I32 el ^I32 row ^:mut ^Cells model]
-  (comment "One box's flex cells (D946): as an ITEM, `flex-grow`,")
+(defn ^I32 lo-flex-item-cells [^Blob t ^Cells rows ^Cells lens ^Cells nodes
+                               ^I32 el ^I32 row ^:mut ^Cells model]
+  (comment "`lo-flex-cells`' ITEM half: element `el`'s `flex-grow`,")
   (comment "`flex-shrink`, `flex-basis` (a percentage is the container's and")
   (comment "layout resolves it, D962; `auto` and `content` are `sz-auto`) and")
-  (comment "`align-self`; as a CONTAINER, `flex-direction`,")
-  (comment "`justify-content`, the main axis's gap (`column-gap` along a row,")
-  (comment "D948), `flex-wrap` with the cross axis's gap (D949), and")
-  (comment "`align-content` (D960). `ul-length` is nought for anything that")
-  (comment "is not a length -- `normal`, a percentage gap -- as every host's")
-  (comment "guard was.")
+  (comment "`align-self`, on model row `row`.")
   (let [^:mut ^I32 basis (sz-auto)
         ^I32 bw (lo-word t rows el (us-flex-basis))]
     (if (== (ut-blank t rows el (us-flex-basis)) 0)
@@ -197,6 +192,18 @@
       (bm-set-flex-item model row (lo-number t rows el (us-flex-grow) 0)
                         (lo-number t rows el (us-flex-shrink) 1000) basis
                         (ut-flex-align t rows nodes el))))
+  (return row))
+
+(defn ^:pub ^I32 lo-flex-cells [^Blob t ^Cells rows ^Cells lens ^Cells nodes
+                                ^I32 el ^I32 row ^:mut ^Cells model]
+  (comment "One box's flex cells (D946): as an ITEM, `lo-flex-item-cells`;")
+  (comment "as a CONTAINER, `flex-direction`,")
+  (comment "`justify-content`, the main axis's gap (`column-gap` along a row,")
+  (comment "D948), `flex-wrap` with the cross axis's gap (D949), and")
+  (comment "`align-content` (D960). `ul-length` is nought for anything that")
+  (comment "is not a length -- `normal`, a percentage gap -- as every host's")
+  (comment "guard was.")
+  (lo-flex-item-cells t rows lens nodes el row model)
   (let [^:mut ^I32 dir (ut-word t rows el (us-flex-direction)
                                 (kwt-flex-direction))
         ^:mut ^I32 wrap (ut-word t rows el (us-flex-wrap) (kwt-flex-wrap))
@@ -1640,13 +1647,21 @@
           (comment "(css-flexbox-1 4: the wrapper `becomes the flex item, and the")
           (comment "order and align-self properties apply to it`), not the")
           (comment "container's `align-items` an anonymous item's would be.")
+          (comment "D1838: AND ITS `flex` LONGHANDS (4: `like width and height,")
+          (comment "the flex longhands apply to the table box as follows: the flex")
+          (comment "item's final size is calculated ... as if ... the table box")
+          (comment "were the flex item`). The wrapper's initial `flex: 0 1 auto`")
+          (comment "left a `flex: 1` table at its rows' height, and what followed")
+          (comment "it up by the free space (local headless Chrome grows it).")
           (let [^I32 tg (bx-wrapper-grid boxes kids b) ^I32 tup (cells-at parents b)]
             (if (and (>= tg 0) (>= tup 0))
               (if (and (>= (bx-at boxes tup (bf-inner)) (it-flex))
                        (<= (bx-at boxes tup (bf-inner)) (it-grid)))
                 (let [^I32 tel (bx-at boxes tg (bf-el))]
                   (if (>= tel 0)
-                    (td-cold-put model (* (- b first) (bm-stride)) (bm-align-self) (ut-flex-align t rows nodes tel))))))))
+                    (do (if (== (bx-at boxes tup (bf-inner)) (it-flex))
+                          (lo-flex-item-cells t rows lens nodes tel (- b first) model))
+                        (td-cold-put model (* (- b first) (bm-stride)) (bm-align-self) (ut-flex-align t rows nodes tel)))))))))
       (lo-facts-row boxes nodes source present t rows sizes lens imgs wmd names text
                     toks b el isroot root facts model)))
   (return b))

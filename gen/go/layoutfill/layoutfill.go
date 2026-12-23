@@ -122,16 +122,11 @@ func LoAlignContent(w int32) int32 {
 	return flexcross.CaStretch()
 }
 
-func LoFlexCells(t []byte, rows *port.Cells, lens *port.Cells, nodes *port.Cells, el int32, row int32, model *port.Cells) int32 {
-	// One box's flex cells (D946): as an ITEM, `flex-grow`,
+func loFlexItemCells(t []byte, rows *port.Cells, lens *port.Cells, nodes *port.Cells, el int32, row int32, model *port.Cells) int32 {
+	// `lo-flex-cells`' ITEM half: element `el`'s `flex-grow`,
 	// `flex-shrink`, `flex-basis` (a percentage is the container's and
 	// layout resolves it, D962; `auto` and `content` are `sz-auto`) and
-	// `align-self`; as a CONTAINER, `flex-direction`,
-	// `justify-content`, the main axis's gap (`column-gap` along a row,
-	// D948), `flex-wrap` with the cross axis's gap (D949), and
-	// `align-content` (D960). `ul-length` is nought for anything that
-	// is not a length -- `normal`, a percentage gap -- as every host's
-	// guard was.
+	// `align-self`, on model row `row`.
 	var basis int32 = sizing.SzAuto()
 	var bw int32 = loWord(t, rows, el, usedtext.UsFlexBasis())
 	if usedtext.UtBlank(t, rows, el, usedtext.UsFlexBasis()) == 0 {
@@ -153,6 +148,18 @@ func LoFlexCells(t []byte, rows *port.Cells, lens *port.Cells, nodes *port.Cells
 	} else {
 		blocklayout.BmSetFlexItem(model, row, LoNumber(t, rows, el, usedtext.UsFlexGrow(), 0), LoNumber(t, rows, el, usedtext.UsFlexShrink(), 1000), basis, usedtext.UtFlexAlign(t, rows, nodes, el))
 	}
+	return row
+}
+
+func LoFlexCells(t []byte, rows *port.Cells, lens *port.Cells, nodes *port.Cells, el int32, row int32, model *port.Cells) int32 {
+	// One box's flex cells (D946): as an ITEM, `lo-flex-item-cells`;
+	// as a CONTAINER, `flex-direction`,
+	// `justify-content`, the main axis's gap (`column-gap` along a row,
+	// D948), `flex-wrap` with the cross axis's gap (D949), and
+	// `align-content` (D960). `ul-length` is nought for anything that
+	// is not a length -- `normal`, a percentage gap -- as every host's
+	// guard was.
+	loFlexItemCells(t, rows, lens, nodes, el, row, model)
 	var dir int32 = usedtext.UtWord(t, rows, el, usedtext.UsFlexDirection(), kwtable.KwtFlexDirection())
 	var wrap int32 = usedtext.UtWord(t, rows, el, usedtext.UsFlexWrap(), kwtable.KwtFlexWrap())
 	var main int32 = usedlen.UlColumnGap()
@@ -1923,12 +1930,21 @@ func LoFactsBox(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *
 		// (css-flexbox-1 4: the wrapper `becomes the flex item, and the
 		// order and align-self properties apply to it`), not the
 		// container's `align-items` an anonymous item's would be.
+		// D1838: AND ITS `flex` LONGHANDS (4: `like width and height,
+		// the flex longhands apply to the table box as follows: the flex
+		// item's final size is calculated ... as if ... the table box
+		// were the flex item`). The wrapper's initial `flex: 0 1 auto`
+		// left a `flex: 1` table at its rows' height, and what followed
+		// it up by the free space (local headless Chrome grows it).
 		var tg int32 = boxtree.BxWrapperGrid(boxes, kids, b)
 		var tup int32 = parentsV[b]
 		if (tg >= 0) && (tup >= 0) {
 			if (boxtree.BxAt(boxes, tup, boxtree.BfInner()) >= display.ItFlex()) && (boxtree.BxAt(boxes, tup, boxtree.BfInner()) <= display.ItGrid()) {
 				var tel int32 = boxtree.BxAt(boxes, tg, boxtree.BfEl())
 				if tel >= 0 {
+					if boxtree.BxAt(boxes, tup, boxtree.BfInner()) == display.ItFlex() {
+						loFlexItemCells(t, rows, lens, nodes, tel, b-first, model)
+					}
 					tabledata.TdColdPut(model, (b-first)*blocklayout.BmStride(), blocklayout.BmAlignSelf(), usedtext.UtFlexAlign(t, rows, nodes, tel))
 				}
 			}

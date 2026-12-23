@@ -77,16 +77,11 @@ final class Layoutfill {
         }
         return Flexcross.caStretch();
     }
-    public static int loFlexCells(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells nodes, int el, int row, Port.Cells model) {
-        // One box's flex cells (D946): as an ITEM, `flex-grow`,
+    public static int loFlexItemCells(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells nodes, int el, int row, Port.Cells model) {
+        // `lo-flex-cells`' ITEM half: element `el`'s `flex-grow`,
         // `flex-shrink`, `flex-basis` (a percentage is the container's and
         // layout resolves it, D962; `auto` and `content` are `sz-auto`) and
-        // `align-self`; as a CONTAINER, `flex-direction`,
-        // `justify-content`, the main axis's gap (`column-gap` along a row,
-        // D948), `flex-wrap` with the cross axis's gap (D949), and
-        // `align-content` (D960). `ul-length` is nought for anything that
-        // is not a length -- `normal`, a percentage gap -- as every host's
-        // guard was.
+        // `align-self`, on model row `row`.
         int basis = Sizing.szAuto();
         int bw = loWord(t, rows, el, Usedtext.usFlexBasis());
         if (Usedtext.utBlank(t, rows, el, Usedtext.usFlexBasis()) == 0) {
@@ -108,6 +103,17 @@ final class Layoutfill {
         } else {
             Blocklayout.bmSetFlexItem(model, row, loNumber(t, rows, el, Usedtext.usFlexGrow(), 0), loNumber(t, rows, el, Usedtext.usFlexShrink(), 1000), basis, Usedtext.utFlexAlign(t, rows, nodes, el));
         }
+        return row;
+    }
+    public static int loFlexCells(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells nodes, int el, int row, Port.Cells model) {
+        // One box's flex cells (D946): as an ITEM, `lo-flex-item-cells`;
+        // as a CONTAINER, `flex-direction`,
+        // `justify-content`, the main axis's gap (`column-gap` along a row,
+        // D948), `flex-wrap` with the cross axis's gap (D949), and
+        // `align-content` (D960). `ul-length` is nought for anything that
+        // is not a length -- `normal`, a percentage gap -- as every host's
+        // guard was.
+        loFlexItemCells(t, rows, lens, nodes, el, row, model);
         int dir = Usedtext.utWord(t, rows, el, Usedtext.usFlexDirection(), Kwtable.kwtFlexDirection());
         int wrap = Usedtext.utWord(t, rows, el, Usedtext.usFlexWrap(), Kwtable.kwtFlexWrap());
         int main = Usedlen.ulColumnGap();
@@ -1823,12 +1829,21 @@ final class Layoutfill {
             // (css-flexbox-1 4: the wrapper `becomes the flex item, and the
             // order and align-self properties apply to it`), not the
             // container's `align-items` an anonymous item's would be.
+            // D1838: AND ITS `flex` LONGHANDS (4: `like width and height,
+            // the flex longhands apply to the table box as follows: the flex
+            // item's final size is calculated ... as if ... the table box
+            // were the flex item`). The wrapper's initial `flex: 0 1 auto`
+            // left a `flex: 1` table at its rows' height, and what followed
+            // it up by the free space (local headless Chrome grows it).
             int tg = Boxtree.bxWrapperGrid(boxes, kids, b);
             int tup = Port.cellsAt(parents, b);
             if ((tg >= 0) && (tup >= 0)) {
                 if ((Boxtree.bxAt(boxes, tup, Boxtree.bfInner()) >= Display.itFlex()) && (Boxtree.bxAt(boxes, tup, Boxtree.bfInner()) <= Display.itGrid())) {
                     int tel = Boxtree.bxAt(boxes, tg, Boxtree.bfEl());
                     if (tel >= 0) {
+                        if (Boxtree.bxAt(boxes, tup, Boxtree.bfInner()) == Display.itFlex()) {
+                            loFlexItemCells(t, rows, lens, nodes, tel, b - first, model);
+                        }
                         Tabledata.tdColdPut(model, (b - first) * Blocklayout.bmStride(), Blocklayout.bmAlignSelf(), Usedtext.utFlexAlign(t, rows, nodes, tel));
                     }
                 }

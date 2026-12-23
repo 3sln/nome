@@ -77,16 +77,11 @@ internal static class Layoutfill {
         }
         return Flexcross.CaStretch();
     }
-    public static int LoFlexCells(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells nodes, int el, int row, Port.Cells model) {
-        // One box's flex cells (D946): as an ITEM, `flex-grow`,
+    internal static int LoFlexItemCells(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells nodes, int el, int row, Port.Cells model) {
+        // `lo-flex-cells`' ITEM half: element `el`'s `flex-grow`,
         // `flex-shrink`, `flex-basis` (a percentage is the container's and
         // layout resolves it, D962; `auto` and `content` are `sz-auto`) and
-        // `align-self`; as a CONTAINER, `flex-direction`,
-        // `justify-content`, the main axis's gap (`column-gap` along a row,
-        // D948), `flex-wrap` with the cross axis's gap (D949), and
-        // `align-content` (D960). `ul-length` is nought for anything that
-        // is not a length -- `normal`, a percentage gap -- as every host's
-        // guard was.
+        // `align-self`, on model row `row`.
         int basis = Sizing.SzAuto();
         int bw = LoWord(t, rows, el, Usedtext.UsFlexBasis());
         if (Usedtext.UtBlank(t, rows, el, Usedtext.UsFlexBasis()) == 0) {
@@ -108,6 +103,17 @@ internal static class Layoutfill {
         } else {
             Blocklayout.BmSetFlexItem(model, row, LoNumber(t, rows, el, Usedtext.UsFlexGrow(), 0), LoNumber(t, rows, el, Usedtext.UsFlexShrink(), 1000), basis, Usedtext.UtFlexAlign(t, rows, nodes, el));
         }
+        return row;
+    }
+    public static int LoFlexCells(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells nodes, int el, int row, Port.Cells model) {
+        // One box's flex cells (D946): as an ITEM, `lo-flex-item-cells`;
+        // as a CONTAINER, `flex-direction`,
+        // `justify-content`, the main axis's gap (`column-gap` along a row,
+        // D948), `flex-wrap` with the cross axis's gap (D949), and
+        // `align-content` (D960). `ul-length` is nought for anything that
+        // is not a length -- `normal`, a percentage gap -- as every host's
+        // guard was.
+        LoFlexItemCells(t, rows, lens, nodes, el, row, model);
         int dir = Usedtext.UtWord(t, rows, el, Usedtext.UsFlexDirection(), Kwtable.KwtFlexDirection());
         int wrap = Usedtext.UtWord(t, rows, el, Usedtext.UsFlexWrap(), Kwtable.KwtFlexWrap());
         int main = Usedlen.UlColumnGap();
@@ -1823,12 +1829,21 @@ internal static class Layoutfill {
             // (css-flexbox-1 4: the wrapper `becomes the flex item, and the
             // order and align-self properties apply to it`), not the
             // container's `align-items` an anonymous item's would be.
+            // D1838: AND ITS `flex` LONGHANDS (4: `like width and height,
+            // the flex longhands apply to the table box as follows: the flex
+            // item's final size is calculated ... as if ... the table box
+            // were the flex item`). The wrapper's initial `flex: 0 1 auto`
+            // left a `flex: 1` table at its rows' height, and what followed
+            // it up by the free space (local headless Chrome grows it).
             int tg = Boxtree.BxWrapperGrid(boxes, kids, b);
             int tup = Port.CellsAt(parents, b);
             if ((tg >= 0) && (tup >= 0)) {
                 if ((Boxtree.BxAt(boxes, tup, Boxtree.BfInner()) >= Display.ItFlex()) && (Boxtree.BxAt(boxes, tup, Boxtree.BfInner()) <= Display.ItGrid())) {
                     int tel = Boxtree.BxAt(boxes, tg, Boxtree.BfEl());
                     if (tel >= 0) {
+                        if (Boxtree.BxAt(boxes, tup, Boxtree.BfInner()) == Display.ItFlex()) {
+                            LoFlexItemCells(t, rows, lens, nodes, tel, b - first, model);
+                        }
                         Tabledata.TdColdPut(model, (b - first) * Blocklayout.BmStride(), Blocklayout.BmAlignSelf(), Usedtext.UtFlexAlign(t, rows, nodes, tel));
                     }
                 }

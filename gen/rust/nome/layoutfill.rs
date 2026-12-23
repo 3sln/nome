@@ -113,16 +113,11 @@ pub fn lo_align_content(w: i32) -> i32 {
     }
     return ca_stretch();
 }
-pub fn lo_flex_cells(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32, row: i32, mut model: &mut crate::port::Cells) -> i32 {
-    // One box's flex cells (D946): as an ITEM, `flex-grow`,
+pub(crate) fn lo_flex_item_cells(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32, row: i32, mut model: &mut crate::port::Cells) -> i32 {
+    // `lo-flex-cells`' ITEM half: element `el`'s `flex-grow`,
     // `flex-shrink`, `flex-basis` (a percentage is the container's and
     // layout resolves it, D962; `auto` and `content` are `sz-auto`) and
-    // `align-self`; as a CONTAINER, `flex-direction`,
-    // `justify-content`, the main axis's gap (`column-gap` along a row,
-    // D948), `flex-wrap` with the cross axis's gap (D949), and
-    // `align-content` (D960). `ul-length` is nought for anything that
-    // is not a length -- `normal`, a percentage gap -- as every host's
-    // guard was.
+    // `align-self`, on model row `row`.
     let mut basis: i32 = sz_auto();
     let bw: i32 = lo_word(t, rows, el, us_flex_basis());
     if ut_blank(t, rows, el, us_flex_basis()) == 0 {
@@ -144,6 +139,17 @@ pub fn lo_flex_cells(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::
     } else {
         bm_set_flex_item(model, row, lo_number(t, rows, el, us_flex_grow(), 0), lo_number(t, rows, el, us_flex_shrink(), 1000), basis, ut_flex_align(t, rows, nodes, el));
     }
+    return row;
+}
+pub fn lo_flex_cells(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32, row: i32, mut model: &mut crate::port::Cells) -> i32 {
+    // One box's flex cells (D946): as an ITEM, `lo-flex-item-cells`;
+    // as a CONTAINER, `flex-direction`,
+    // `justify-content`, the main axis's gap (`column-gap` along a row,
+    // D948), `flex-wrap` with the cross axis's gap (D949), and
+    // `align-content` (D960). `ul-length` is nought for anything that
+    // is not a length -- `normal`, a percentage gap -- as every host's
+    // guard was.
+    lo_flex_item_cells(t, rows, lens, nodes, el, row, model);
     let mut dir: i32 = ut_word(t, rows, el, us_flex_direction(), kwt_flex_direction());
     let mut wrap: i32 = ut_word(t, rows, el, us_flex_wrap(), kwt_flex_wrap());
     let mut main: i32 = ul_column_gap();
@@ -1859,12 +1865,21 @@ pub fn lo_facts_box(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
         // (css-flexbox-1 4: the wrapper `becomes the flex item, and the
         // order and align-self properties apply to it`), not the
         // container's `align-items` an anonymous item's would be.
+        // D1838: AND ITS `flex` LONGHANDS (4: `like width and height,
+        // the flex longhands apply to the table box as follows: the flex
+        // item's final size is calculated ... as if ... the table box
+        // were the flex item`). The wrapper's initial `flex: 0 1 auto`
+        // left a `flex: 1` table at its rows' height, and what followed
+        // it up by the free space (local headless Chrome grows it).
         let tg: i32 = bx_wrapper_grid(boxes, kids, b);
         let tup: i32 = crate::port::cells_at(parents, b);
         if (tg >= 0) && (tup >= 0) {
             if (bx_at(boxes, tup, bf_inner()) >= it_flex()) && (bx_at(boxes, tup, bf_inner()) <= it_grid()) {
                 let tel: i32 = bx_at(boxes, tg, bf_el());
                 if tel >= 0 {
+                    if bx_at(boxes, tup, bf_inner()) == it_flex() {
+                        lo_flex_item_cells(t, rows, lens, nodes, tel, b - first, model);
+                    }
                     td_cold_put(model, (b - first) * bm_stride(), bm_align_self(), ut_flex_align(t, rows, nodes, tel));
                 }
             }
