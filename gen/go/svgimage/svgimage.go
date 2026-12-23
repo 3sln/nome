@@ -19,6 +19,7 @@ import (
 	"nome/svgmask"
 	"nome/svgpaint"
 	"nome/svgpaintbounds"
+	"nome/svgparse"
 	"nome/svgref"
 	"nome/svgstyle"
 	"nome/vectorpath"
@@ -233,6 +234,129 @@ func SiProfileColours(profiles *port.Cells, asset *port.Cells) int32 {
 	return svgasset.SaContextSet(asset, mode, port.BytesBlob(base), catalog, edges, variants)
 }
 
+func SiFarScale(w int32, h int32) int32 {
+	if (w <= 8388608) && (h <= 8388608) {
+		return 1
+	}
+	if (w <= 134217728) && (h <= 134217728) {
+		return 16
+	}
+	return 1024
+}
+
+func siFarSize(v int32, far int32) int32 {
+	if far <= 1 {
+		return v
+	}
+	if (v % far) == 0 {
+		return v / far
+	}
+	return (v / far) + 1
+}
+
+func siFarComposes(tape *port.Cells) int32 {
+	tapeV := tape.V
+	// 1 when the transforms of `tape` compose (`pp-objects`' walk: the
+	// writer refuses the file when they do not).
+	var stack *port.Cells = port.NewCells()
+	var at int32 = 0
+	port.CellsPush(stack, 65536)
+	port.CellsPush(stack, 0)
+	port.CellsPush(stack, 0)
+	port.CellsPush(stack, 65536)
+	port.CellsPush(stack, 0)
+	port.CellsPush(stack, 0)
+	for at < int32(len(tapeV)) {
+		var op int32 = displaylist.DlOp(tape, at)
+		var matrix *port.Cells = port.NewCells()
+		svgasset.SaCopy(stack, port.CellsLen(stack)-6, 6, matrix)
+		if op == 13 {
+			var local *port.Cells = port.NewCells()
+			var total *port.Cells = port.NewCells()
+			svgasset.SaCopy(tape, at+2, 6, local)
+			if vectorpath.VpCompose(matrix, local, total) == 0 {
+				return 0
+			}
+			svgasset.SaCopy(total, 0, 6, stack)
+		}
+		if op == 14 {
+			if port.CellsLen(stack) <= 6 {
+				return 0
+			}
+			port.CellsDrop(stack, port.CellsLen(stack)-6)
+		}
+		at = displaylist.DlNext(tape, at)
+	}
+	return 1
+}
+
+func siFarWrap(commands *port.Cells, bounds *port.Cells, far int32) int32 {
+	boundsV := bounds.V
+	// `commands` under scale(`far`), and `bounds` scaled; 0 when a
+	// scaled bound leaves 32 bits or the scale does not compose with the
+	// picture's own transforms (an SVG drawn more than 2,048 times its
+	// size, D1514's bound): such a picture is not prepared.
+	if far <= 1 {
+		return 1
+	}
+	var out *port.Cells = port.NewCells()
+	var k int32 = 0
+	for k < 4 {
+		var v int64 = int64(boundsV[k]) * int64(far)
+		if (v > int64(2147483647)) || (v < int64(-2147483647)) {
+			return 0
+		}
+		boundsV[k] = int32(v)
+		k += 1
+	}
+	port.CellsPush(out, 13)
+	port.CellsPush(out, 6)
+	port.CellsPush(out, far*65536)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, far*65536)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	svgasset.SaCopy(commands, 0, port.CellsLen(commands), out)
+	port.CellsPush(out, 14)
+	port.CellsPush(out, 0)
+	if siFarComposes(out) == 0 {
+		return 0
+	}
+	port.CellsDrop(commands, 0)
+	svgasset.SaCopy(out, 0, port.CellsLen(out), commands)
+	return 1
+}
+
+func siFarScales(asset *port.Cells, gray int32) int32 {
+	assetV := asset.V
+	// D1842: 1 when the picture drawn in a smaller box is the same
+	// picture scaled: a gradient, an SVG with a viewBox, or a mask image
+	// whose intrinsic size `sg-paint-css-image` stretches onto the box. An
+	// SVG with neither keeps its user units at any box: it is drawn
+	// unscaled in a box cut to the limit.
+	if cssgradient.CgAsset(asset) == 1 {
+		return 1
+	}
+	var nodes *port.Cells = port.NewCells()
+	var attrs *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var styles *port.Cells = port.NewCells()
+	var values *port.Cells = port.NewCells()
+	var viewbox *port.Cells = port.NewCells()
+	var root int32 = svgasset.SaUnpack(asset, nodes, attrs, text, styles, values)
+	if root < 0 {
+		return 1
+	}
+	if svgparse.SvViewbox(nodes, attrs, text, root, viewbox) != 0 {
+		return 1
+	}
+	if (gray >= 2) && ((assetV[2] > 0) && (assetV[3] > 0)) {
+		return 1
+	}
+	return 0
+}
+
 func siProjectScope(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, tape *port.Cells, from int32, end int32, gray int32, depth int32, pictures [][]byte, bgbase int32, profiles *port.Cells, prepared *port.Cells, pidx *port.Cells) int32 {
 	if depth > 64 {
 		return 0
@@ -280,19 +404,33 @@ func siProjectScope(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *p
 				var bounds *port.Cells = port.NewCells()
 				var painted int32 = 0
 				var valid int32 = 1
+				var far int32 = SiFarScale(w, h)
+				var pw int32 = siFarSize(w, SiFarScale(w, h))
+				var ph int32 = siFarSize(h, SiFarScale(w, h))
 				if (gray % 2) == 1 {
 					key = -2 - id
 				}
 				if SiPxFind(pidx, prepared, key, w, h) < 0 {
 					if port.BlobLen(encoded) > 0 {
 						if svgasset.SaDecode(encoded, asset) == 1 {
+							if (far > 1) && (siFarScales(asset, gray) == 0) {
+								far = 1
+								pw = w
+								ph = h
+								if pw > 8388608 {
+									pw = 8388608
+								}
+								if ph > 8388608 {
+									ph = 8388608
+								}
+							}
 							if cssgradient.CgAsset(asset) == 1 {
-								painted = cssgradient.CgPaint(asset, w, h, resolved)
+								painted = cssgradient.CgPaintAt(asset, w, h, far, resolved)
 							} else if SiProfileColours(profiles, asset) >= 0 {
 								if gray >= 2 {
-									painted = svgpaint.SgPaintCssImage(faces, fontdata, uni, wc, pd, asset, w, h, resolved)
+									painted = svgpaint.SgPaintCssImage(faces, fontdata, uni, wc, pd, asset, pw, ph, resolved)
 								} else {
-									painted = svgpaint.SgPaintText(faces, fontdata, uni, wc, pd, asset, w, h, resolved)
+									painted = svgpaint.SgPaintText(faces, fontdata, uni, wc, pd, asset, pw, ph, resolved)
 								}
 							}
 						}
@@ -300,8 +438,8 @@ func siProjectScope(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *p
 						var i int32 = 0
 						port.CellsPush(resolved, 16)
 						port.CellsPush(resolved, 3+port.BlobLen(raster))
-						port.CellsPush(resolved, w)
-						port.CellsPush(resolved, h)
+						port.CellsPush(resolved, pw)
+						port.CellsPush(resolved, ph)
 						port.CellsPush(resolved, -10)
 						for i < port.BlobLen(raster) {
 							port.CellsPush(resolved, port.BlobU8(raster, i))
@@ -316,14 +454,17 @@ func siProjectScope(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *p
 						}
 						port.CellsPush(bounds, 0)
 						port.CellsPush(bounds, 0)
-						port.CellsPush(bounds, w)
-						port.CellsPush(bounds, h)
+						port.CellsPush(bounds, pw)
+						port.CellsPush(bounds, ph)
 						if port.CellsLen(resolved) > 0 {
 							if displaylist.DlOp(resolved, 0) != displaylist.DlCurveClip() {
-								if svgpaintbounds.SbPaintBounds(resolved, w, h, bounds) == 0 {
+								if svgpaintbounds.SbPaintBounds(resolved, pw, ph, bounds) == 0 {
 									valid = 0
 								}
 							}
+						}
+						if valid == 1 {
+							valid = siFarWrap(resolved, bounds, far)
 						}
 						if valid == 1 {
 							port.CellsPush(prepared, key)
@@ -994,6 +1135,19 @@ func SiVxParent(vidx *port.Cells, commands *port.Cells, w int32, h int32, source
 	return siParentNew(commands, w, h, source, count, kind, bounds, data, rows)
 }
 
+func SiRowOk(rows *port.Cells, id int32) int32 {
+	rowsV := rows.V
+	// D1842: 1 when `id` names an image row, else 0 (a picture that was
+	// never prepared keeps a negative id).
+	if id < 0 {
+		return 0
+	}
+	if (int64(id+1) * int64(pdfdl.PdImageStride())) > int64(int32(len(rowsV))) {
+		return 0
+	}
+	return 1
+}
+
 func siVariantsAt(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *port.Cells, bgbase int32, limitBudget *port.Cells, indexed int32, vidx *port.Cells, pidx *port.Cells) int32 {
 	tapeV := tape.V
 	// D1671: with `indexed` 1 the rows and prepared entries are found
@@ -1008,7 +1162,7 @@ func siVariantsAt(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared
 				id = displaylist.DlTileId(tape, at) + bgbase
 			}
 			var base int32 = id * stride
-			if port.CellsAt(rows, base+6) == pdfdl.PdKindSvgSource() {
+			if (SiRowOk(rows, id) == 1) && (port.CellsAt(rows, base+6) == pdfdl.PdKindSvgSource()) {
 				var source int32 = port.CellsAt(rows, base)
 				var count int32 = port.CellsAt(rows, base+1)
 				var w int32 = displaylist.DlImageW(tape, at)
@@ -1114,6 +1268,13 @@ func SiTileCount(edge int32, extent int32, tile int32, first int32, step int32) 
 	return 1 + (((edge + extent) - first - 1) / step)
 }
 
+func siOpImage(tape *port.Cells, at int32, bgbase int32) int32 {
+	if displaylist.DlOp(tape, at) == displaylist.DlTile() {
+		return bgbase + displaylist.DlTileId(tape, at)
+	}
+	return displaylist.DlImageId(tape, at)
+}
+
 func SiMaskImagesBudget(tape *port.Cells, mode int32, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells, limitBudget *port.Cells) int32 {
 	var at int32 = 0
 	var out *port.Cells = port.NewCells()
@@ -1154,7 +1315,9 @@ func SiMaskImagesBudget(tape *port.Cells, mode int32, prepared *port.Cells, bgba
 	for at < port.CellsLen(tape) {
 		var op int32 = displaylist.DlOp(tape, at)
 		var next int32 = displaylist.DlNext(tape, at)
-		if op == displaylist.DlTile() {
+		if ((op == displaylist.DlImage()) || (op == displaylist.DlTile())) && (SiRowOk(rows, siOpImage(tape, at, bgbase)) == 0) {
+			at = next
+		} else if op == displaylist.DlTile() {
 			var x int32 = displaylist.DlArg(tape, at, 1)
 			var y int32 = displaylist.DlArg(tape, at, 2)
 			var w int32 = displaylist.DlArg(tape, at, 3)

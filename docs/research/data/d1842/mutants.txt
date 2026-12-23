@@ -1,0 +1,14 @@
+no-far-frame: emit 0 gen-changed True engine-rc 1 fails 7: ['FAIL D1842 a far mask-image tile masks from its position', 'FAIL D1842 past 2,097,152px too', 'FAIL D1842 a far mask-size height', 'FAIL D1842 a far gradient keeps its lengths', 'FAIL D1842 a far background gradient is drawn', 'FAIL D1842 a far SVG background with a viewBox is drawn', 'FAIL D1842 a far SVG background without one keeps its units']
+no-1024: emit 0 gen-changed True engine-rc 1 fails 1: ['FAIL D1842 past 2,097,152px too']
+gradient-small: emit 0 gen-changed True engine-rc 1 fails 1: ['FAIL D1842 a far gradient keeps its lengths']
+svg-always-scales: emit 0 gen-changed True engine-rc 1 fails 1: ['FAIL D1842 a far SVG background without one keeps its units']
+no-compose-check: emit 0 gen-changed True engine-rc 1 fails 2: ['FAIL D1842 a far mask SVG scaled past 2,048 renders', 'FAIL D1842 a far mask SVG scaled past 2,048 hides its layer']
+row-ok-always: emit 0 gen-changed True engine-rc 1 fails 4: ['FAIL D1842 a mask picture that cannot be prepared renders', 'FAIL D1842 a mask picture that cannot be prepared hides its layer', 'FAIL D1842 a far mask SVG scaled past 2,048 renders', 'FAIL D1842 a far mask SVG scaled past 2,048 hides its layer']
+M=[
+ ('no-far-frame','kin/svgimage.kin',[('(if (and (<= w 8388608) (<= h 8388608)) (return 1))','(if (> w -1) (return 1))')]),
+ ('no-1024','kin/svgimage.kin',[('(if (and (<= w 134217728) (<= h 134217728)) (return 16))','(return 16)')]),
+ ('gradient-small','kin/svgimage.kin',[('(set painted (cg-paint-at asset w h far resolved))','(set painted (cg-paint-at asset pw ph 1 resolved))')]),
+ ('svg-always-scales','kin/svgimage.kin',[('(if (== (cg-asset asset) 1) (return 1))\n (let [^Cells nodes','(if (> (cg-asset asset) -1) (return 1))\n (let [^Cells nodes')]),
+ ('no-compose-check','kin/svgimage.kin',[('(if (== (si-far-composes out) 0) (return 0))','(if (== (si-far-composes out) 2) (return 0))')]),
+ ('row-ok-always','kin/svgimage.kin',[('(if (< id 0) (return 0))\n  (if (> (* (i64 (+ id 1))','(if (< id -100) (return 0))\n  (if (> (* (i64 (+ id 1))')]),
+]

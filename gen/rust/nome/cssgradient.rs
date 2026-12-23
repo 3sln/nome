@@ -23,6 +23,12 @@ pub(crate) fn cg_scale(value: i32, numerator: i32, denominator: i32) -> i32 {
     }
     return vp_div((value as i64) * (numerator as i64), denominator as i64);
 }
+pub(crate) fn cg_pu(value: i32, div: i32) -> i32 {
+    if div == 1 {
+        return value * 16;
+    }
+    return cg_scale(value, 16, div);
+}
 pub(crate) fn cg_skip(toks: &mut crate::port::Cells, at: i32, end: i32) -> i32 {
     let mut i: i32 = at;
     while i < end {
@@ -888,11 +894,11 @@ pub(crate) fn cg_rect(mut path: &mut crate::port::Cells, w: i32, h: i32) -> i32 
     vp_close(path);
     return 0;
 }
-pub(crate) fn cg_cone(rows: &mut crate::port::Cells, geo: &mut crate::port::Cells, w: i32, h: i32, mut tape: &mut crate::port::Cells) -> i32 {
-    let cx: i32 = crate::port::cells_at(geo, 2) * 16;
-    let cy: i32 = crate::port::cells_at(geo, 3) * 16;
+pub(crate) fn cg_cone(rows: &mut crate::port::Cells, geo: &mut crate::port::Cells, w: i32, h: i32, div: i32, mut tape: &mut crate::port::Cells) -> i32 {
+    let cx: i32 = cg_pu(crate::port::cells_at(geo, 2), div);
+    let cy: i32 = cg_pu(crate::port::cells_at(geo, 3), div);
     let from: i32 = crate::port::cells_at(geo, 1);
-    let radius: i32 = vp_div((32 as i64) * ((w as i64) + (h as i64) + (lu_abs(crate::port::cells_at(geo, 2)) as i64) + (lu_abs(crate::port::cells_at(geo, 3)) as i64)), 1 as i64);
+    let radius: i32 = vp_div((32 as i64) * ((w as i64) + (h as i64) + (lu_abs(crate::port::cells_at(geo, 2)) as i64) + (lu_abs(crate::port::cells_at(geo, 3)) as i64)), div as i64);
     let mut at: i32 = 0;
     let mut minimum: i32 = 65536;
     let mesh: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -952,7 +958,7 @@ pub(crate) fn cg_cone(rows: &mut crate::port::Cells, geo: &mut crate::port::Cell
     let record: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let r#box: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut k: i32 = 0;
-    cg_rect(r#box, w * 16, h * 16);
+    cg_rect(r#box, cg_pu(w, div), cg_pu(h, div));
     crate::port::cells_push(record, 4);
     crate::port::cells_push(record, 0);
     while k < 6 {
@@ -988,7 +994,7 @@ pub(crate) fn cg_cone(rows: &mut crate::port::Cells, geo: &mut crate::port::Cell
     sa_copy(record, 0, crate::port::cells_len(record), tape);
     return 1;
 }
-pub(crate) fn cg_shading(rows: &mut crate::port::Cells, geo: &mut crate::port::Cells, form: i32, low: i32, high: i32, path: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn cg_shading(rows: &mut crate::port::Cells, geo: &mut crate::port::Cells, form: i32, low: i32, high: i32, div: i32, path: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     let record: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
     let span: i32 = crate::port::cells_at(geo, 0);
@@ -1007,7 +1013,7 @@ pub(crate) fn cg_shading(rows: &mut crate::port::Cells, geo: &mut crate::port::C
             if i >= 2 {
                 t = high;
             }
-            crate::port::cells_push(record, 16 * (start + cg_scale(end - start, t, span)));
+            crate::port::cells_push(record, cg_pu(start + cg_scale(end - start, t, span), div));
             i += 1;
         }
         crate::port::cells_push(record, 0);
@@ -1015,10 +1021,10 @@ pub(crate) fn cg_shading(rows: &mut crate::port::Cells, geo: &mut crate::port::C
     } else {
         crate::port::cells_push(record, 0);
         crate::port::cells_push(record, 0);
-        crate::port::cells_push(record, low * 16);
+        crate::port::cells_push(record, cg_pu(low, div));
         crate::port::cells_push(record, 0);
         crate::port::cells_push(record, 0);
-        crate::port::cells_push(record, high * 16);
+        crate::port::cells_push(record, cg_pu(high, div));
     }
     crate::port::cells_push(record, 65536);
     crate::port::cells_push(record, 0);
@@ -1032,8 +1038,8 @@ pub(crate) fn cg_shading(rows: &mut crate::port::Cells, geo: &mut crate::port::C
         crate::port::cells_push(record, 0);
         crate::port::cells_push(record, 0);
     } else {
-        crate::port::cells_push(record, crate::port::cells_at(geo, 2) * 16);
-        crate::port::cells_push(record, crate::port::cells_at(geo, 3) * 16);
+        crate::port::cells_push(record, cg_pu(crate::port::cells_at(geo, 2), div));
+        crate::port::cells_push(record, cg_pu(crate::port::cells_at(geo, 3), div));
     }
     crate::port::cells_push(record, crate::port::cells_len(rows) / 3);
     i = 0;
@@ -1152,14 +1158,14 @@ pub(crate) fn cg_average_in(stops: &mut crate::port::Cells, src: &mut crate::por
     dl_put_curve(tape, 0, 1, color, path);
     return 1;
 }
-pub(crate) fn cg_mirrored(stops: &mut crate::port::Cells, src: &mut crate::port::Cells, space: i32, method: i32, cx: i32, w: i32, h: i32, repeating: i32, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn cg_mirrored(stops: &mut crate::port::Cells, src: &mut crate::port::Cells, space: i32, method: i32, cx: i32, w: i32, h: i32, repeating: i32, div: i32, mut tape: &mut crate::port::Cells) -> i32 {
     let reach: i32 = 1 + lu_max(lu_abs(cx), lu_abs(w - cx));
     let sampled: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     cg_sample(stops, src, space, method, sampled);
     if cg_table(sampled, repeating, 0, reach, rows) == 0 {
         let full: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        cg_rect(full, w * 16, h * 16);
+        cg_rect(full, cg_pu(w, div), cg_pu(h, div));
         cg_average_in(stops, src, space, method, full, tape);
         return 1;
     }
@@ -1186,19 +1192,22 @@ pub(crate) fn cg_mirrored(stops: &mut crate::port::Cells, src: &mut crate::port:
             crate::port::cells_push(geo, 0);
             crate::port::cells_push(geo, end);
             crate::port::cells_push(geo, 0);
-            vp_move(path, left * 16, 0);
-            vp_line(path, right * 16, 0);
-            vp_line(path, right * 16, h * 16);
-            vp_line(path, left * 16, h * 16);
+            vp_move(path, cg_pu(left, div), 0);
+            vp_line(path, cg_pu(right, div), 0);
+            vp_line(path, cg_pu(right, div), cg_pu(h, div));
+            vp_line(path, cg_pu(left, div), cg_pu(h, div));
             vp_close(path);
-            cg_shading(rows, geo, 0, 0, reach, path, tape);
+            cg_shading(rows, geo, 0, 0, reach, div, path, tape);
         }
         side += 1;
     }
     return 1;
 }
-pub fn cg_paint(asset: &mut crate::port::Cells, w: i32, h: i32, mut tape: &mut crate::port::Cells) -> i32 {
+pub fn cg_paint_at(asset: &mut crate::port::Cells, w: i32, h: i32, div: i32, mut tape: &mut crate::port::Cells) -> i32 {
     if (cg_asset(asset) == 0) || ((w <= 0) || (h <= 0)) {
+        return 0;
+    }
+    if div <= 0 {
         return 0;
     }
     let source: &mut Vec<u8> = &mut Vec::<u8>::new();
@@ -1332,7 +1341,7 @@ pub fn cg_paint(asset: &mut crate::port::Cells, w: i32, h: i32, mut tape: &mut c
             srow += 1;
         }
     }
-    cg_rect(path, w * 16, h * 16);
+    cg_rect(path, cg_pu(w, div), cg_pu(h, div));
     if (form == 1) && ((crate::port::cells_at(geo, 0) <= 0) && (crate::port::cells_at(geo, 6) == 0)) {
         crate::port::cells_set(geo, 0, 1);
         crate::port::cells_set(geo, 4, 1);
@@ -1341,7 +1350,7 @@ pub fn cg_paint(asset: &mut crate::port::Cells, w: i32, h: i32, mut tape: &mut c
     let span: i32 = crate::port::cells_at(geo, 0);
     let last: i32 = crate::port::cells_len(stops) - 6;
     if (form == 1) && ((span <= 0) && (crate::port::cells_at(geo, 6) == 1)) {
-        cg_mirrored(stops, src, space, method, crate::port::cells_at(geo, 2), w, h, repeat, tape);
+        cg_mirrored(stops, src, space, method, crate::port::cells_at(geo, 2), w, h, repeat, div, tape);
         return 1;
     }
     if (form == 1) && ((crate::port::cells_at(geo, 5) <= 0) && (repeat == 0)) {
@@ -1382,12 +1391,15 @@ pub fn cg_paint(asset: &mut crate::port::Cells, w: i32, h: i32, mut tape: &mut c
     }
     if form == 2 {
         dl_put_curve_clip(tape, 0, path);
-        if cg_cone(rows, geo, w, h, tape) == 0 {
+        if cg_cone(rows, geo, w, h, div, tape) == 0 {
             return 0;
         }
         dl_put_unclip(tape);
     } else {
-        cg_shading(rows, geo, form, low, high, path, tape);
+        cg_shading(rows, geo, form, low, high, div, path, tape);
     }
     return 1;
+}
+pub fn cg_paint(asset: &mut crate::port::Cells, w: i32, h: i32, mut tape: &mut crate::port::Cells) -> i32 {
+    return cg_paint_at(asset, w, h, 1, tape);
 }

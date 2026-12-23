@@ -199,6 +199,121 @@ final class Svgimage {
         Svgasset.saRestyle(asset, nodes, attrs, text, styles, values);
         return Svgasset.saContextSet(asset, mode, Port.bytesBlob(base), catalog, edges, variants);
     }
+    public static int siFarScale(int w, int h) {
+        if ((w <= 8388608) && (h <= 8388608)) {
+            return 1;
+        }
+        if ((w <= 134217728) && (h <= 134217728)) {
+            return 16;
+        }
+        return 1024;
+    }
+    public static int siFarSize(int v, int far) {
+        if (far <= 1) {
+            return v;
+        }
+        if ((v % far) == 0) {
+            return v / far;
+        }
+        return (v / far) + 1;
+    }
+    public static int siFarComposes(Port.Cells tape) {
+        // 1 when the transforms of `tape` compose (`pp-objects`' walk: the
+        // writer refuses the file when they do not).
+        Port.Cells stack = Port.newCells();
+        int at = 0;
+        Port.cellsPush(stack, 65536);
+        Port.cellsPush(stack, 0);
+        Port.cellsPush(stack, 0);
+        Port.cellsPush(stack, 65536);
+        Port.cellsPush(stack, 0);
+        Port.cellsPush(stack, 0);
+        while (at < Port.cellsLen(tape)) {
+            int op = Displaylist.dlOp(tape, at);
+            Port.Cells matrix = Port.newCells();
+            Svgasset.saCopy(stack, Port.cellsLen(stack) - 6, 6, matrix);
+            if (op == 13) {
+                Port.Cells local = Port.newCells();
+                Port.Cells total = Port.newCells();
+                Svgasset.saCopy(tape, at + 2, 6, local);
+                if (Vectorpath.vpCompose(matrix, local, total) == 0) {
+                    return 0;
+                }
+                Svgasset.saCopy(total, 0, 6, stack);
+            }
+            if (op == 14) {
+                if (Port.cellsLen(stack) <= 6) {
+                    return 0;
+                }
+                Port.cellsDrop(stack, Port.cellsLen(stack) - 6);
+            }
+            at = Displaylist.dlNext(tape, at);
+        }
+        return 1;
+    }
+    public static int siFarWrap(Port.Cells commands, Port.Cells bounds, int far) {
+        // `commands` under scale(`far`), and `bounds` scaled; 0 when a
+        // scaled bound leaves 32 bits or the scale does not compose with the
+        // picture's own transforms (an SVG drawn more than 2,048 times its
+        // size, D1514's bound): such a picture is not prepared.
+        if (far <= 1) {
+            return 1;
+        }
+        Port.Cells out = Port.newCells();
+        int k = 0;
+        while (k < 4) {
+            long v = ((long) Port.cellsAt(bounds, k)) * ((long) far);
+            if ((v > ((long) 2147483647)) || (v < ((long) -2147483647))) {
+                return 0;
+            }
+            Port.cellsSet(bounds, k, (int) v);
+            k += 1;
+        }
+        Port.cellsPush(out, 13);
+        Port.cellsPush(out, 6);
+        Port.cellsPush(out, far * 65536);
+        Port.cellsPush(out, 0);
+        Port.cellsPush(out, 0);
+        Port.cellsPush(out, far * 65536);
+        Port.cellsPush(out, 0);
+        Port.cellsPush(out, 0);
+        Svgasset.saCopy(commands, 0, Port.cellsLen(commands), out);
+        Port.cellsPush(out, 14);
+        Port.cellsPush(out, 0);
+        if (siFarComposes(out) == 0) {
+            return 0;
+        }
+        Port.cellsDrop(commands, 0);
+        Svgasset.saCopy(out, 0, Port.cellsLen(out), commands);
+        return 1;
+    }
+    public static int siFarScales(Port.Cells asset, int gray) {
+        // D1842: 1 when the picture drawn in a smaller box is the same
+        // picture scaled: a gradient, an SVG with a viewBox, or a mask image
+        // whose intrinsic size `sg-paint-css-image` stretches onto the box. An
+        // SVG with neither keeps its user units at any box: it is drawn
+        // unscaled in a box cut to the limit.
+        if (Cssgradient.cgAsset(asset) == 1) {
+            return 1;
+        }
+        Port.Cells nodes = Port.newCells();
+        Port.Cells attrs = Port.newCells();
+        Port.Cells text = Port.newCells();
+        Port.Cells styles = Port.newCells();
+        Port.Cells values = Port.newCells();
+        Port.Cells viewbox = Port.newCells();
+        int root = Svgasset.saUnpack(asset, nodes, attrs, text, styles, values);
+        if (root < 0) {
+            return 1;
+        }
+        if (Svgparse.svViewbox(nodes, attrs, text, root, viewbox) != 0) {
+            return 1;
+        }
+        if ((gray >= 2) && ((Port.cellsAt(asset, 2) > 0) && (Port.cellsAt(asset, 3) > 0))) {
+            return 1;
+        }
+        return 0;
+    }
     public static int siProjectScope(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells tape, int from, int end, int gray, int depth, byte[][] pictures, int bgbase, Port.Cells profiles, Port.Cells prepared, Port.Cells pidx) {
         if (depth > 64) {
             return 0;
@@ -246,19 +361,33 @@ final class Svgimage {
                     Port.Cells bounds = Port.newCells();
                     int painted = 0;
                     int valid = 1;
+                    int far = siFarScale(w, h);
+                    int pw = siFarSize(w, siFarScale(w, h));
+                    int ph = siFarSize(h, siFarScale(w, h));
                     if ((gray % 2) == 1) {
                         key = -2 - id;
                     }
                     if (siPxFind(pidx, prepared, key, w, h) < 0) {
                         if (Port.blobLen(encoded) > 0) {
                             if (Svgasset.saDecode(encoded, asset) == 1) {
+                                if ((far > 1) && (siFarScales(asset, gray) == 0)) {
+                                    far = 1;
+                                    pw = w;
+                                    ph = h;
+                                    if (pw > 8388608) {
+                                        pw = 8388608;
+                                    }
+                                    if (ph > 8388608) {
+                                        ph = 8388608;
+                                    }
+                                }
                                 if (Cssgradient.cgAsset(asset) == 1) {
-                                    painted = Cssgradient.cgPaint(asset, w, h, resolved);
+                                    painted = Cssgradient.cgPaintAt(asset, w, h, far, resolved);
                                 } else if (siProfileColours(profiles, asset) >= 0) {
                                     if (gray >= 2) {
-                                        painted = Svgpaint.sgPaintCssImage(faces, fontdata, uni, wc, pd, asset, w, h, resolved);
+                                        painted = Svgpaint.sgPaintCssImage(faces, fontdata, uni, wc, pd, asset, pw, ph, resolved);
                                     } else {
-                                        painted = Svgpaint.sgPaintText(faces, fontdata, uni, wc, pd, asset, w, h, resolved);
+                                        painted = Svgpaint.sgPaintText(faces, fontdata, uni, wc, pd, asset, pw, ph, resolved);
                                     }
                                 }
                             }
@@ -266,8 +395,8 @@ final class Svgimage {
                             int i = 0;
                             Port.cellsPush(resolved, 16);
                             Port.cellsPush(resolved, 3 + Port.blobLen(raster));
-                            Port.cellsPush(resolved, w);
-                            Port.cellsPush(resolved, h);
+                            Port.cellsPush(resolved, pw);
+                            Port.cellsPush(resolved, ph);
                             Port.cellsPush(resolved, -10);
                             while (i < Port.blobLen(raster)) {
                                 Port.cellsPush(resolved, Port.blobU8(raster, i));
@@ -282,14 +411,17 @@ final class Svgimage {
                             }
                             Port.cellsPush(bounds, 0);
                             Port.cellsPush(bounds, 0);
-                            Port.cellsPush(bounds, w);
-                            Port.cellsPush(bounds, h);
+                            Port.cellsPush(bounds, pw);
+                            Port.cellsPush(bounds, ph);
                             if (Port.cellsLen(resolved) > 0) {
                                 if (Displaylist.dlOp(resolved, 0) != Displaylist.dlCurveClip()) {
-                                    if (Svgpaintbounds.sbPaintBounds(resolved, w, h, bounds) == 0) {
+                                    if (Svgpaintbounds.sbPaintBounds(resolved, pw, ph, bounds) == 0) {
                                         valid = 0;
                                     }
                                 }
+                            }
+                            if (valid == 1) {
+                                valid = siFarWrap(resolved, bounds, far);
                             }
                             if (valid == 1) {
                                 Port.cellsPush(prepared, key);
@@ -925,6 +1057,17 @@ final class Svgimage {
         }
         return siParentNew(commands, w, h, source, count, kind, bounds, data, rows);
     }
+    public static int siRowOk(Port.Cells rows, int id) {
+        // D1842: 1 when `id` names an image row, else 0 (a picture that was
+        // never prepared keeps a negative id).
+        if (id < 0) {
+            return 0;
+        }
+        if ((((long) (id + 1)) * ((long) Pdfdl.pdImageStride())) > ((long) Port.cellsLen(rows))) {
+            return 0;
+        }
+        return 1;
+    }
     public static int siVariantsAt(Port.Cells tape, Port.Cells data, Port.Cells rows, Port.Cells prepared, int bgbase, Port.Cells limitBudget, int indexed, Port.Cells vidx, Port.Cells pidx) {
         // D1671: with `indexed` 1 the rows and prepared entries are found
         // through the page loop's indexes (`si-vx-variant`, `si-px-find`,
@@ -938,7 +1081,7 @@ final class Svgimage {
                     id = Displaylist.dlTileId(tape, at) + bgbase;
                 }
                 int base = id * stride;
-                if (Port.cellsAt(rows, base + 6) == Pdfdl.pdKindSvgSource()) {
+                if ((siRowOk(rows, id) == 1) && (Port.cellsAt(rows, base + 6) == Pdfdl.pdKindSvgSource())) {
                     int source = Port.cellsAt(rows, base);
                     int count = Port.cellsAt(rows, base + 1);
                     int w = Displaylist.dlImageW(tape, at);
@@ -1038,6 +1181,12 @@ final class Svgimage {
         }
         return 1 + (((edge + extent) - first - 1) / step);
     }
+    public static int siOpImage(Port.Cells tape, int at, int bgbase) {
+        if (Displaylist.dlOp(tape, at) == Displaylist.dlTile()) {
+            return bgbase + Displaylist.dlTileId(tape, at);
+        }
+        return Displaylist.dlImageId(tape, at);
+    }
     public static int siMaskImagesBudget(Port.Cells tape, int mode, Port.Cells prepared, int bgbase, Port.Cells data, Port.Cells rows, Port.Cells limitBudget) {
         int at = 0;
         Port.Cells out = Port.newCells();
@@ -1078,7 +1227,9 @@ final class Svgimage {
         while (at < Port.cellsLen(tape)) {
             int op = Displaylist.dlOp(tape, at);
             int next = Displaylist.dlNext(tape, at);
-            if (op == Displaylist.dlTile()) {
+            if (((op == Displaylist.dlImage()) || (op == Displaylist.dlTile())) && (siRowOk(rows, siOpImage(tape, at, bgbase)) == 0)) {
+                at = next;
+            } else if (op == Displaylist.dlTile()) {
                 int x = Displaylist.dlArg(tape, at, 1);
                 int y = Displaylist.dlArg(tape, at, 2);
                 int w = Displaylist.dlArg(tape, at, 3);

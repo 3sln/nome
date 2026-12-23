@@ -12525,6 +12525,59 @@ func main() {
         }
         check("D1408: Poppler draws a solid fill as the same pixel as a PNG of its colour",same(),"true true true true true true true true true true")
     }
+    // D1842 (B25 (11)): A PICTURE PAST THE PATH LIMIT IS PAINTED IN A
+    // SMALLER FRAME, AND A MASK PICTURE THAT WAS NOT PREPARED IS NOT DRAWN.
+    // A 300000px tile (past vp-limit, 131,072px) was painted in path units
+    // past the limit, so no picture was prepared: a background was not
+    // drawn, and a mask's tile kept image id -1 and FAILED THE RENDER
+    // ("index out of range [-7]" in `si-mask-images-budget`). On the lime
+    // 200x100 page a 30px blue box masked by a far tile at x 50px shows
+    // blue from 50px on (Chrome: the same).
+    {
+        d1842:=func(style, body string) (string,[]byte) {
+            e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
+            pdf,err:=e.Render(`<!doctype html><html lang=en><head><title>D1842</title><style>@page{size:200px 100px;margin:0}html{background:#00ff00}body{margin:0}</style></head><body><div style="height:30px;`+style+`">`+body+`</div></body></html>`,nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})
+            if err!=nil {return err.Error(),nil}
+            if len(pdf)==0 {return "no file",nil}
+            return "ok",pdf
+        }
+        px42:=func(style string, pts ...[2]int) string {
+            got,pdf:=d1842(style,"");if got!="ok" {return got}
+            return b6Pixels(pdf,pts...)
+        }
+        far:="background:#0000ff;mask-image:linear-gradient(black,black);mask-repeat:no-repeat;mask-position:50px 0;mask-size:300000px 30px"
+        {got,_:=d1842(far,"");check("D1842 a far mask-image tile renders",got,"ok")}
+        check("D1842 a far mask-image tile masks from its position",px42(far,[2]int{25,15},[2]int{55,15},[2]int{190,15}),"lime blue blue")
+        // 3,000,000px passes 2,097,152px: painted 1,024 times smaller.
+        check("D1842 past 2,097,152px too",px42(strings.Replace(far,"300000px","3000000px",1),[2]int{25,15},[2]int{100,15}),"lime blue")
+        check("D1842 a far mask-size height",px42(strings.Replace(far,"300000px 30px","100px 300000px",1),[2]int{25,15},[2]int{100,15},[2]int{190,15}),"lime blue lime")
+        // The gradient is still resolved at its own size: a stop at
+        // 299850px of a tile placed at -299700px ends at 150px (a gradient
+        // painted at the smaller size with its lengths unscaled is black to
+        // its end).
+        check("D1842 a far gradient keeps its lengths",px42("background:#0000ff;mask-image:linear-gradient(90deg,black 0,black 299850px,transparent 299850px);mask-repeat:no-repeat;mask-position:-299700px 0;mask-size:300000px 30px",[2]int{140,15},[2]int{160,15}),"blue lime")
+        check("D1842 a far background gradient is drawn",px42("background:linear-gradient(#0000ff,#0000ff) no-repeat 50px 0 / 300000px 30px",[2]int{25,15},[2]int{100,15}),"lime blue")
+        svg:=func(attrs string) string {return strings.ReplaceAll(`url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="10" height="10"`+attrs+`%3E%3Crect width="10" height="10" fill="%230000ff"/%3E%3C/svg%3E')`,`"`,"%27")}
+        // An SVG with a viewBox scales onto any box alike; one without keeps
+        // its user units (nome's 10x10 at 3000px too: the rect at 50..60px).
+        // (A viewBox of 3000 x 30 units: 100px a unit, under D1514's bound.)
+        wide:=strings.ReplaceAll(`url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 3000 30" preserveAspectRatio="none"%3E%3Crect width="3000" height="30" fill="%230000ff"/%3E%3C/svg%3E')`,`"`,"%27")
+        check("D1842 a far SVG background with a viewBox is drawn",px42("background:"+wide+" no-repeat 50px 0 / 300000px 30px",[2]int{25,15},[2]int{100,15}),"lime blue")
+        check("D1842 a far SVG background without one keeps its units",px42("background:"+svg("")+" no-repeat 50px 0 / 300000px 30px",[2]int{55,5},[2]int{65,5},[2]int{100,5}),"blue lime lime")
+        // CSS Masking 1 §7.1: a mask image that cannot be displayed is a
+        // transparent black layer. A 1px SVG at 3000px (a scale past
+        // D1514's 2,048) is not prepared; it hid nothing and failed the
+        // render the same way.
+        mask1:="background:#0000ff;mask-image:"+strings.Replace(svg(""),"width=%2710%27 height=%2710%27","width=%271%27 height=%271%27",1)+";mask-repeat:no-repeat;mask-position:50px 0;mask-size:3000px 30px"
+        {got,_:=d1842(mask1,"");check("D1842 a mask picture that cannot be prepared renders",got,"ok")}
+        check("D1842 a mask picture that cannot be prepared hides its layer",px42(mask1,[2]int{25,15},[2]int{100,15}),"lime lime")
+        // A far SVG whose viewBox it scales past that bound (10 units onto
+        // 300000px) is not prepared either: prepared, the writer refused
+        // the file (`pp-objects` composes every transform).
+        maskvb:="background:#0000ff;mask-image:"+svg(` viewBox="0 0 10 10" preserveAspectRatio="none"`)+";mask-repeat:no-repeat;mask-position:50px 0;mask-size:300000px 30px"
+        {got,_:=d1842(maskvb,"");check("D1842 a far mask SVG scaled past 2,048 renders",got,"ok")}
+        check("D1842 a far mask SVG scaled past 2,048 hides its layer",px42(maskvb,[2]int{25,15},[2]int{100,15}),"lime lime")
+    }
     // D1559 (B25 leftovers (3)'s paint finding, WPT flexbox-abspos-child-002):
     // A COMMAND THAT DRAWS NOTHING IS NOT WRITTEN. A fill whose path encloses
     // nothing -- a 0px-wide or 0px-tall box's background, a border band of no

@@ -1,0 +1,36 @@
+  FAIL D1842 a far mask-image tile renders
+      want "ok"
+      got  "runtime error: index out of range [-7]"
+  FAIL D1842 a far mask-image tile masks from its position
+      want "lime blue blue"
+      got  "runtime error: index out of range [-7]"
+  FAIL D1842 past 2,097,152px too
+      want "lime blue"
+      got  "runtime error: index out of range [-7]"
+  FAIL D1842 a far mask-size height
+      want "lime blue lime"
+      got  "runtime error: index out of range [-7]"
+  FAIL D1842 a far gradient keeps its lengths
+      want "blue lime"
+      got  "runtime error: index out of range [-7]"
+  FAIL D1842 a far background gradient is drawn
+      want "lime blue"
+      got  "lime lime"
+  FAIL D1842 a far SVG background with a viewBox is drawn
+      want "lime blue"
+      got  "lime lime"
+  FAIL D1842 a far SVG background without one keeps its units
+      want "blue lime lime"
+      got  "lime lime lime"
+  FAIL D1842 a mask picture that cannot be prepared renders
+      want "ok"
+      got  "runtime error: index out of range [-7]"
+  FAIL D1842 a mask picture that cannot be prepared hides its layer
+      want "lime lime"
+      got  "runtime error: index out of range [-7]"
+  FAIL D1842 a far mask SVG scaled past 2,048 renders
+      want "ok"
+      got  "runtime error: index out of range [-7]"
+  FAIL D1842 a far mask SVG scaled past 2,048 hides its layer
+      want "lime lime"
+      got  "runtime error: index out of range [-7]"

@@ -1,0 +1,142 @@
+D1842 probes (B25 (11)), 400x200px page. Local headless Chrome (--print-to-pdf), nome at main 254eb89aa (driver-go --stage=render) and fixed (Go embedder API: Expand, Resolve, Project, Emit); pdftoppm -r 96, blue (B) pixels x,y,w,h#count. "render error" is the whole render failing.
+Notes: maskfarpct's 300000px box makes Chrome shrink the page (scaled). maskposfar: Chrome draws the box unmasked although the only tile is wholly past it (CSS Masking 1 §7: nothing is shown; nome agrees with the spec). maskramp: nome's shading domain is Q16 of the 300000px gradient line (about 4.6px a step), so its hard stop lands 2px early; the 3000px control is exact. bgsvgfar/bgsvgnear: an SVG background without a viewBox keeps its user units in nome at any size (10x10), where Chrome stretches it; the far form now agrees with nome's near form. Conic gradients past ~100,000px, SVG masks scaled past 2,048 (masksvg, masksvg1px, masksvgvb), a far mask-border (maskborderfar) and an inline <svg>'s far clip (svg*far) are left (ROADMAP B25 (11)); the mask forms now hide their layer instead of failing the render.
+bgfar
+  chrome B100,0,300,30#9000
+  base none
+  fix B100,0,300,30#9000
+bgpngfar
+  chrome B100,0,300,30#9000
+  base B100,0,300,30#9000
+  fix B100,0,300,30#9000
+bgsvgfar
+  chrome B100,0,300,30#9000
+  base none
+  fix B100,0,10,10#100
+bgsvgnear
+  chrome B100,0,300,30#9000
+  base B100,0,10,10#100
+  fix B100,0,10,10#100
+borderfar
+  chrome B100,0,300,30#9000
+  base none
+  fix B100,0,300,30#9000
+bordernear
+  chrome B100,0,300,30#9000
+  base B100,0,300,30#9000
+  fix B100,0,300,30#9000
+imgsvgfar
+  chrome B100,0,300,30#9000
+  base none
+  fix B100,0,300,30#9000
+maskborderfar
+  chrome B100,0,100,30#3000
+  base none
+  fix none
+maskbordernear
+  chrome B100,0,100,30#3000
+  base B100,0,100,30#3000
+  fix B100,0,100,30#3000
+maskconic
+  chrome B100,0,300,30#9000
+  base render error: runtime error: index out of range [-7]
+  fix none
+maskconic100k
+  chrome B100,0,300,30#9000
+  base render error: runtime error: index out of range [-7]
+  fix none
+maskconicnear
+  chrome B100,0,300,30#9000
+  base B99,3,301,27#5280
+  fix B99,3,301,27#5280
+maskfar
+  chrome B100,0,300,30#9000
+  base render error: runtime error: index out of range [-7]
+  fix B100,0,300,30#9000
+maskfar1m
+  chrome B100,0,300,30#9000
+  base render error: runtime error: index out of range [-7]
+  fix B100,0,300,30#9000
+maskfar3m
+  chrome B100,0,300,30#9000
+  base render error: runtime error: index out of range [-7]
+  fix B100,0,300,30#9000
+maskfarh
+  chrome B100,0,300,30#9000
+  base render error: runtime error: index out of range [-7]
+  fix B100,0,300,30#9000
+maskfarpct
+  chrome B67,0,333,20#6660
+  base render error: runtime error: index out of range [-7]
+  fix B100,0,300,30#9000
+masklumfar
+  chrome B100,0,300,30#9000
+  base render error: runtime error: index out of range [-7]
+  fix B100,0,300,30#9000
+maskpngfar
+  chrome B100,0,300,30#9000
+  base B99,0,301,30#9030
+  fix B99,0,301,30#9030
+maskposfar
+  chrome B0,0,400,30#12000
+  base none
+  fix none
+maskposneg
+  chrome B0,0,100,30#3000
+  base render error: runtime error: index out of range [-7]
+  fix B0,0,100,30#3000
+maskradial
+  chrome B100,0,300,30#9000
+  base render error: runtime error: index out of range [-7]
+  fix B100,0,300,30#9000
+maskramp
+  chrome B0,0,300,30#9000
+  base render error: runtime error: index out of range [-7]
+  fix B0,0,298,30#8940
+maskrampnear
+  chrome B0,0,300,30#9000
+  base B0,0,300,30#9000
+  fix B0,0,300,30#9000
+maskrepeat
+  chrome B0,0,400,30#12000
+  base render error: runtime error: index out of range [-7]
+  fix B0,0,400,30#12000
+masksvg
+  chrome B100,0,300,30#9000
+  base render error: runtime error: index out of range [-7]
+  fix none
+masksvg1px
+  chrome B100,0,300,30#9000
+  base render error: runtime error: index out of range [-7]
+  fix none
+masksvgnear
+  chrome B100,0,300,30#9000
+  base B100,0,300,30#9000
+  fix B100,0,300,30#9000
+masksvgvb
+  chrome B100,0,300,30#9000
+  base render error: runtime error: index out of range [-7]
+  fix none
+masksvgvbnear
+  chrome B100,0,300,30#9000
+  base B100,0,300,30#9000
+  fix B100,0,300,30#9000
+svggfar
+  chrome B100,0,300,30#9000
+  base none
+  fix none
+svginlinefar
+  chrome B100,0,300,30#9000
+  base none
+  fix none
+svginlinenear
+  chrome B100,0,300,30#9000
+  base B100,0,300,30#9000
+  fix B100,0,300,30#9000
+svgrootattrfar
+  chrome B100,0,300,30#9000
+  base none
+  fix none
+svgrootfar
+  chrome B100,0,300,30#9000
+  base none
+  fix none

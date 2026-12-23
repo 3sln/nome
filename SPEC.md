@@ -4596,7 +4596,17 @@ are additions rather than rewrites.
   §7.1 (a mask image that cannot be displayed is transparent black) --
   and is not a render error (D1835; until then "HTML mask lowering
   failed"); an image a mask cannot convert still refuses the output
-  (D1166).
+  (D1166). A PICTURE (a gradient, an SVG image, a mask's raster) whose
+  tile or box passes `vp-limit` (`mask-size: 300000px 30px`, a background
+  or `<img>` that large) is painted 16 times smaller (1,024 past
+  2,097,152px) under a transform that scales it back, a gradient's
+  lengths, stops and box still resolved at its own size, an SVG with a
+  viewBox scaled onto the smaller box, one without drawn unscaled in a box
+  cut to the limit; a picture that still cannot be prepared (an SVG drawn
+  more than 2,048 times its size, D1514's bound) is not drawn, and in a
+  mask its layer is transparent black (CSS Masking 1 §7.1), never an index
+  into the image rows (D1842; until then "index out of range [-7]" failed
+  the render).
   `kin/scripts/qbalance.py`
   checks it in `bb conformsweep` and on every after-arm PDF of the
   inventory; `bb engine`'s D1508 rows on the shapes that broke it.

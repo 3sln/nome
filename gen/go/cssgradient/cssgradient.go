@@ -29,6 +29,13 @@ func cgScale(value int32, numerator int32, denominator int32) int32 {
 	return vectorpath.VpDiv(int64(value)*int64(numerator), int64(denominator))
 }
 
+func cgPu(value int32, div int32) int32 {
+	if div == 1 {
+		return value * 16
+	}
+	return cgScale(value, 16, div)
+}
+
 func cgSkip(toks *port.Cells, at int32, end int32) int32 {
 	toksV := toks.V
 	var i int32 = at
@@ -942,13 +949,13 @@ func cgRect(path *port.Cells, w int32, h int32) int32 {
 	return 0
 }
 
-func cgCone(rows *port.Cells, geo *port.Cells, w int32, h int32, tape *port.Cells) int32 {
+func cgCone(rows *port.Cells, geo *port.Cells, w int32, h int32, div int32, tape *port.Cells) int32 {
 	rowsV := rows.V
 	geoV := geo.V
-	var cx int32 = geoV[2] * 16
-	var cy int32 = geoV[3] * 16
+	var cx int32 = cgPu(geoV[2], div)
+	var cy int32 = cgPu(geoV[3], div)
 	var from int32 = geoV[1]
-	var radius int32 = vectorpath.VpDiv(int64(32)*(int64(w)+int64(h)+int64(lu.LuAbs(geoV[2]))+int64(lu.LuAbs(geoV[3]))), int64(1))
+	var radius int32 = vectorpath.VpDiv(int64(32)*(int64(w)+int64(h)+int64(lu.LuAbs(geoV[2]))+int64(lu.LuAbs(geoV[3]))), int64(div))
 	var at int32 = 0
 	var minimum int32 = 65536
 	var mesh *port.Cells = port.NewCells()
@@ -1008,7 +1015,7 @@ func cgCone(rows *port.Cells, geo *port.Cells, w int32, h int32, tape *port.Cell
 	var record *port.Cells = port.NewCells()
 	var box *port.Cells = port.NewCells()
 	var k int32 = 0
-	cgRect(box, w*16, h*16)
+	cgRect(box, cgPu(w, div), cgPu(h, div))
 	port.CellsPush(record, 4)
 	port.CellsPush(record, 0)
 	for k < 6 {
@@ -1045,7 +1052,7 @@ func cgCone(rows *port.Cells, geo *port.Cells, w int32, h int32, tape *port.Cell
 	return 1
 }
 
-func cgShading(rows *port.Cells, geo *port.Cells, form int32, low int32, high int32, path *port.Cells, tape *port.Cells) int32 {
+func cgShading(rows *port.Cells, geo *port.Cells, form int32, low int32, high int32, div int32, path *port.Cells, tape *port.Cells) int32 {
 	rowsV := rows.V
 	geoV := geo.V
 	pathV := path.V
@@ -1067,7 +1074,7 @@ func cgShading(rows *port.Cells, geo *port.Cells, form int32, low int32, high in
 			if i >= 2 {
 				t = high
 			}
-			port.CellsPush(record, 16*(start+cgScale(end-start, t, span)))
+			port.CellsPush(record, cgPu(start+cgScale(end-start, t, span), div))
 			i += 1
 		}
 		port.CellsPush(record, 0)
@@ -1075,10 +1082,10 @@ func cgShading(rows *port.Cells, geo *port.Cells, form int32, low int32, high in
 	} else {
 		port.CellsPush(record, 0)
 		port.CellsPush(record, 0)
-		port.CellsPush(record, low*16)
+		port.CellsPush(record, cgPu(low, div))
 		port.CellsPush(record, 0)
 		port.CellsPush(record, 0)
-		port.CellsPush(record, high*16)
+		port.CellsPush(record, cgPu(high, div))
 	}
 	port.CellsPush(record, 65536)
 	port.CellsPush(record, 0)
@@ -1092,8 +1099,8 @@ func cgShading(rows *port.Cells, geo *port.Cells, form int32, low int32, high in
 		port.CellsPush(record, 0)
 		port.CellsPush(record, 0)
 	} else {
-		port.CellsPush(record, geoV[2]*16)
-		port.CellsPush(record, geoV[3]*16)
+		port.CellsPush(record, cgPu(geoV[2], div))
+		port.CellsPush(record, cgPu(geoV[3], div))
 	}
 	port.CellsPush(record, int32(len(rowsV))/3)
 	i = 0
@@ -1217,14 +1224,14 @@ func cgAverageIn(stops *port.Cells, src *port.Cells, space int32, method int32, 
 	return 1
 }
 
-func cgMirrored(stops *port.Cells, src *port.Cells, space int32, method int32, cx int32, w int32, h int32, repeating int32, tape *port.Cells) int32 {
+func cgMirrored(stops *port.Cells, src *port.Cells, space int32, method int32, cx int32, w int32, h int32, repeating int32, div int32, tape *port.Cells) int32 {
 	var reach int32 = 1 + lu.LuMax(lu.LuAbs(cx), lu.LuAbs(w-cx))
 	var sampled *port.Cells = port.NewCells()
 	var rows *port.Cells = port.NewCells()
 	cgSample(stops, src, space, method, sampled)
 	if cgTable(sampled, repeating, 0, reach, rows) == 0 {
 		var full *port.Cells = port.NewCells()
-		cgRect(full, w*16, h*16)
+		cgRect(full, cgPu(w, div), cgPu(h, div))
 		cgAverageIn(stops, src, space, method, full, tape)
 		return 1
 	}
@@ -1251,21 +1258,24 @@ func cgMirrored(stops *port.Cells, src *port.Cells, space int32, method int32, c
 			port.CellsPush(geo, 0)
 			port.CellsPush(geo, end)
 			port.CellsPush(geo, 0)
-			vectorpath.VpMove(path, left*16, 0)
-			vectorpath.VpLine(path, right*16, 0)
-			vectorpath.VpLine(path, right*16, h*16)
-			vectorpath.VpLine(path, left*16, h*16)
+			vectorpath.VpMove(path, cgPu(left, div), 0)
+			vectorpath.VpLine(path, cgPu(right, div), 0)
+			vectorpath.VpLine(path, cgPu(right, div), cgPu(h, div))
+			vectorpath.VpLine(path, cgPu(left, div), cgPu(h, div))
 			vectorpath.VpClose(path)
-			cgShading(rows, geo, 0, 0, reach, path, tape)
+			cgShading(rows, geo, 0, 0, reach, div, path, tape)
 		}
 		side += 1
 	}
 	return 1
 }
 
-func CgPaint(asset *port.Cells, w int32, h int32, tape *port.Cells) int32 {
+func CgPaintAt(asset *port.Cells, w int32, h int32, div int32, tape *port.Cells) int32 {
 	assetV := asset.V
 	if (CgAsset(asset) == 0) || ((w <= 0) || (h <= 0)) {
+		return 0
+	}
+	if div <= 0 {
 		return 0
 	}
 	var source *port.Bytes = port.NewBytes()
@@ -1399,7 +1409,7 @@ func CgPaint(asset *port.Cells, w int32, h int32, tape *port.Cells) int32 {
 			srow += 1
 		}
 	}
-	cgRect(path, w*16, h*16)
+	cgRect(path, cgPu(w, div), cgPu(h, div))
 	if (form == 1) && ((port.CellsAt(geo, 0) <= 0) && (port.CellsAt(geo, 6) == 0)) {
 		port.CellsSet(geo, 0, 1)
 		port.CellsSet(geo, 4, 1)
@@ -1408,7 +1418,7 @@ func CgPaint(asset *port.Cells, w int32, h int32, tape *port.Cells) int32 {
 	var span int32 = port.CellsAt(geo, 0)
 	var last int32 = port.CellsLen(stops) - 6
 	if (form == 1) && ((span <= 0) && (port.CellsAt(geo, 6) == 1)) {
-		cgMirrored(stops, src, space, method, port.CellsAt(geo, 2), w, h, repeat, tape)
+		cgMirrored(stops, src, space, method, port.CellsAt(geo, 2), w, h, repeat, div, tape)
 		return 1
 	}
 	if (form == 1) && ((port.CellsAt(geo, 5) <= 0) && (repeat == 0)) {
@@ -1449,12 +1459,16 @@ func CgPaint(asset *port.Cells, w int32, h int32, tape *port.Cells) int32 {
 	}
 	if form == 2 {
 		displaylist.DlPutCurveClip(tape, 0, path)
-		if cgCone(rows, geo, w, h, tape) == 0 {
+		if cgCone(rows, geo, w, h, div, tape) == 0 {
 			return 0
 		}
 		displaylist.DlPutUnclip(tape)
 	} else {
-		cgShading(rows, geo, form, low, high, path, tape)
+		cgShading(rows, geo, form, low, high, div, path, tape)
 	}
 	return 1
+}
+
+func CgPaint(asset *port.Cells, w int32, h int32, tape *port.Cells) int32 {
+	return CgPaintAt(asset, w, h, 1, tape)
 }

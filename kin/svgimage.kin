@@ -5,13 +5,14 @@
             [nome.vectorpath :refer [vp-move vp-line vp-close vp-compose]]
             [nome.shadowraster :refer [sr-expand sr-expand-budget]]
             [nome.svgmask :refer [sm-image sm-image-budget sm-gray-range]]
-            [nome.cssgradient :refer [cg-asset cg-paint]]
+            [nome.cssgradient :refer [cg-asset cg-paint-at]]
             [nome.imagemeta :refer [im-prefix im-svg-alt-magic]]
-            [nome.lang :refer [I32 Blob Blobs Cells Bytes new-cells new-bytes bytes-push bytes-blob bytes-len bytes-at bytes-drop blobs-at blobs-len]]
+            [nome.lang :refer [I32 I64 i32 i64 Blob Blobs Cells Bytes new-cells new-bytes bytes-push bytes-blob bytes-len bytes-at bytes-drop blobs-at blobs-len]]
             [nome.port :refer [cells-at cells-set cells-push cells-len cells-drop cells-fill blob-len blob-u8]]
             [nome.imagecodec :refer [ic-image-row]]
             [nome.svgasset :refer [sa-copy sa-decode sa-unpack sa-restyle sa-context-at sa-context-set]]
             [nome.svgref :refer [sf-context]]
+            [nome.svgparse :refer [sv-viewbox]]
             [nome.svgstyle :refer [ss-stride ss-at]]
             [nome.dom :refer [node-count]]
             [nome.colorprofile :refer [cp-rewrite]]
@@ -132,6 +133,68 @@
       (sa-restyle asset nodes attrs text styles values)
       (return (sa-context-set asset mode (bytes-blob base) catalog edges variants)))))
 
+;; D1842: A PICTURE PAST THE PATH LIMIT IS PAINTED IN A SMALLER FRAME. A
+;; tile or image whose size passes `vp-limit` (131,072px, 8,388,608 LU) --
+;; `mask-size: 300000px 30px`, a background or `<img>` that large -- was
+;; painted in path units past the limit: its paint bounds failed, nothing was
+;; prepared, and the picture was not drawn (a background) or its tile kept
+;; no image and the mask lowering indexed the image rows at -1 ("index out
+;; of range [-7]", the whole render). It is painted 16 times smaller (1,024
+;; past 2,097,152px), under a transform that scales it back: a gradient's
+;; lengths, stops and box are still resolved at its own size
+;; (`cg-paint-at`), an SVG's viewport is scaled (its viewBox maps onto any
+;; box alike), a mask's raster is placed at the smaller size. Its bounds are
+;; the smaller frame's, scaled.
+(defn ^:pub ^I32 si-far-scale [^I32 w ^I32 h]
+ (if (and (<= w 8388608) (<= h 8388608)) (return 1))
+ (if (and (<= w 134217728) (<= h 134217728)) (return 16))
+ (return 1024))
+(defn ^I32 si-far-size [^I32 v ^I32 far]
+ (if (<= far 1) (return v))
+ (if (== (rem v far) 0) (return (quot v far)))
+ (return (+ (quot v far) 1)))
+(defn ^I32 si-far-composes [^Cells tape]
+ (comment "1 when the transforms of `tape` compose (`pp-objects`' walk: the")
+ (comment "writer refuses the file when they do not).")
+ (let [^Cells stack (new-cells) ^:mut ^I32 at 0]
+  (cells-push stack 65536) (cells-push stack 0) (cells-push stack 0) (cells-push stack 65536) (cells-push stack 0) (cells-push stack 0)
+  (while (< at (cells-len tape))
+   (let [^I32 op (dl-op tape at) ^Cells matrix (new-cells)]
+    (sa-copy stack (- (cells-len stack) 6) 6 matrix)
+    (if (== op 13)
+     (let [^Cells local (new-cells) ^Cells total (new-cells)]
+      (sa-copy tape (+ at 2) 6 local) (if (== (vp-compose matrix local total) 0) (return 0)) (sa-copy total 0 6 stack)))
+    (if (== op 14) (do (if (<= (cells-len stack) 6) (return 0)) (cells-drop stack (- (cells-len stack) 6))))
+    (set at (dl-next tape at))))) (return 1))
+(defn ^I32 si-far-wrap [^:mut ^Cells commands ^:mut ^Cells bounds ^I32 far]
+ (comment "`commands` under scale(`far`), and `bounds` scaled; 0 when a")
+ (comment "scaled bound leaves 32 bits or the scale does not compose with the")
+ (comment "picture's own transforms (an SVG drawn more than 2,048 times its")
+ (comment "size, D1514's bound): such a picture is not prepared.")
+ (if (<= far 1) (return 1))
+ (let [^Cells out (new-cells) ^:mut ^I32 k 0]
+  (while (< k 4)
+   (let [^I64 v (* (i64 (cells-at bounds k)) (i64 far))]
+    (if (or (> v (i64 2147483647)) (< v (i64 -2147483647))) (return 0))
+    (cells-set bounds k (i32 v)) (set k (+ k 1))))
+  (cells-push out 13) (cells-push out 6) (cells-push out (* far 65536)) (cells-push out 0)
+  (cells-push out 0) (cells-push out (* far 65536)) (cells-push out 0) (cells-push out 0)
+  (sa-copy commands 0 (cells-len commands) out)
+  (cells-push out 14) (cells-push out 0)
+  (if (== (si-far-composes out) 0) (return 0))
+  (cells-drop commands 0) (sa-copy out 0 (cells-len out) commands)) (return 1))
+(defn ^I32 si-far-scales [^Cells asset ^I32 gray]
+ (comment "D1842: 1 when the picture drawn in a smaller box is the same")
+ (comment "picture scaled: a gradient, an SVG with a viewBox, or a mask image")
+ (comment "whose intrinsic size `sg-paint-css-image` stretches onto the box. An")
+ (comment "SVG with neither keeps its user units at any box: it is drawn")
+ (comment "unscaled in a box cut to the limit.")
+ (if (== (cg-asset asset) 1) (return 1))
+ (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^Cells styles (new-cells)
+       ^Cells values (new-cells) ^Cells viewbox (new-cells) ^I32 root (sa-unpack asset nodes attrs text styles values)]
+  (if (< root 0) (return 1))
+  (if (!= (sv-viewbox nodes attrs text root viewbox) 0) (return 1))
+  (if (and (>= gray 2) (and (> (cells-at asset 2) 0) (> (cells-at asset 3) 0))) (return 1))) (return 0))
 (defn ^I32 si-project-scope [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd
  ^Cells tape ^I32 from ^I32 end ^I32 gray ^I32 depth ^Blobs pictures ^I32 bgbase ^:mut ^Cells profiles ^:mut ^Cells prepared ^:mut ^Cells pidx]
  (if (> depth 64) (return 0))
@@ -152,26 +215,31 @@
        (if (and (>= id 0) (< (+ (* id 3) 2) (blobs-len pictures)))
         (let [^Blob encoded (blobs-at pictures (+ (* id 3) 2)) ^Blob raster (blobs-at pictures (+ (* id 3) 1))
               ^:mut ^I32 key id ^Cells asset (new-cells) ^Cells resolved (new-cells) ^Cells bounds (new-cells)
-              ^:mut ^I32 painted 0 ^:mut ^I32 valid 1]
+              ^:mut ^I32 painted 0 ^:mut ^I32 valid 1
+              ^:mut ^I32 far (si-far-scale w h) ^:mut ^I32 pw (si-far-size w (si-far-scale w h)) ^:mut ^I32 ph (si-far-size h (si-far-scale w h))]
          (if (== (rem gray 2) 1) (set key (- -2 id)))
          (if (< (si-px-find pidx prepared key w h) 0)
           (do (if (> (blob-len encoded) 0)
             (if (== (sa-decode encoded asset) 1)
-             (if (== (cg-asset asset) 1) (set painted (cg-paint asset w h resolved))
-              (if (>= (si-profile-colours profiles asset) 0) (if (>= gray 2) (set painted (sg-paint-css-image faces fontdata uni wc pd asset w h resolved))
-               (set painted (sg-paint-text faces fontdata uni wc pd asset w h resolved))))))
+             (do (if (and (> far 1) (== (si-far-scales asset gray) 0))
+                  (do (set far 1) (set pw w) (set ph h)
+                   (if (> pw 8388608) (set pw 8388608)) (if (> ph 8388608) (set ph 8388608))))
+             (if (== (cg-asset asset) 1) (set painted (cg-paint-at asset w h far resolved))
+              (if (>= (si-profile-colours profiles asset) 0) (if (>= gray 2) (set painted (sg-paint-css-image faces fontdata uni wc pd asset pw ph resolved))
+               (set painted (sg-paint-text faces fontdata uni wc pd asset pw ph resolved)))))))
             (if (and (== (rem gray 2) 1) (> (blob-len raster) 0))
              (let [^:mut ^I32 i 0]
               (cells-push resolved 16) (cells-push resolved (+ 3 (blob-len raster)))
-              (cells-push resolved w) (cells-push resolved h) (cells-push resolved -10)
+              (cells-push resolved pw) (cells-push resolved ph) (cells-push resolved -10)
               (while (< i (blob-len raster)) (do (cells-push resolved (blob-u8 raster i)) (set i (+ i 1))))
               (set painted 1))))
            (if (== painted 1)
             (do (if (== (rem gray 2) 1) (let [^I32 n (cells-len resolved)] (set valid (sm-gray-range resolved 0 n 0 0))))
-             (cells-push bounds 0) (cells-push bounds 0) (cells-push bounds w) (cells-push bounds h)
+             (cells-push bounds 0) (cells-push bounds 0) (cells-push bounds pw) (cells-push bounds ph)
              (if (> (cells-len resolved) 0)
               (if (!= (dl-op resolved 0) (dl-curve-clip))
-               (if (== (sb-paint-bounds resolved w h bounds) 0) (set valid 0))))
+               (if (== (sb-paint-bounds resolved pw ph bounds) 0) (set valid 0))))
+             (if (== valid 1) (set valid (si-far-wrap resolved bounds far)))
              (if (== valid 1)
               (do (cells-push prepared key) (cells-push prepared w) (cells-push prepared h)
                (cells-push prepared (cells-len resolved)) (sa-copy bounds 0 4 prepared)
@@ -468,6 +536,12 @@
     (if (>= found 0) (return found))
     (return (si-parent-new commands w h source count kind bounds data rows))))
 
+(defn ^:pub ^I32 si-row-ok [^Cells rows ^I32 id]
+  (comment "D1842: 1 when `id` names an image row, else 0 (a picture that was")
+  (comment "never prepared keeps a negative id).")
+  (if (< id 0) (return 0))
+  (if (> (* (i64 (+ id 1)) (i64 (pd-image-stride))) (i64 (cells-len rows))) (return 0))
+  (return 1))
 (defn ^I32 si-variants-at [^:mut ^Cells tape ^:mut ^Cells data ^:mut ^Cells rows ^Cells prepared ^I32 bgbase ^:mut ^Cells limit-budget
                            ^I32 indexed ^:mut ^Cells vidx ^:mut ^Cells pidx]
   (comment "D1671: with `indexed` 1 the rows and prepared entries are found")
@@ -479,7 +553,7 @@
             (let [^:mut ^I32 id (dl-image-id tape at)]
               (if (or (== (dl-op tape at) (dl-tile)) (== (dl-op tape at) (dl-crop-tile))) (set id (+ (dl-tile-id tape at) bgbase)))
               (let [^I32 base (* id stride)]
-              (if (== (cells-at rows (+ base 6)) (pd-kind-svg-source))
+              (if (and (== (si-row-ok rows id) 1) (== (cells-at rows (+ base 6)) (pd-kind-svg-source)))
                 (let [^I32 source (cells-at rows base) ^I32 count (cells-at rows (+ base 1))
                       ^:mut ^I32 w (dl-image-w tape at) ^:mut ^I32 h (dl-image-h tape at)
                       ^:mut ^I32 variant -1 ^:mut ^I32 i 0]
@@ -533,6 +607,9 @@
  (if (or (>= first (+ edge extent)) (<= extent 0)) (return 0))
  (if (<= step 0) (do (if (<= (+ first tile) edge) (return 0)) (return 1)))
  (return (+ 1 (quot (- (+ edge extent) first 1) step))))
+(defn ^I32 si-op-image [^Cells tape ^I32 at ^I32 bgbase]
+ (if (== (dl-op tape at) (dl-tile)) (return (+ bgbase (dl-tile-id tape at))))
+ (return (dl-image-id tape at)))
 (defn ^:pub ^I32 si-mask-images-budget [^:mut ^Cells tape ^I32 mode ^Cells prepared ^I32 bgbase ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells limit-budget]
  (let [^:mut ^I32 at 0 ^Cells out (new-cells)]
   (if (== mode 0)
@@ -552,8 +629,16 @@
      (set at (dl-next tape at)))))
   (si-variants-budget tape data rows prepared bgbase limit-budget)
   (set at 0)
+  ;; D1842: A MASK PICTURE THAT WAS NOT PREPARED IS NOT DRAWN. Its tile or
+  ;; image keeps a negative id, which indexed the image rows (the whole
+  ;; render failed). CSS Masking 1 §7.1: a mask image that cannot be
+  ;; displayed `still counts as an image layer of transparent black`, so
+  ;; the mask has nothing there and the content under it is not shown.
   (while (< at (cells-len tape))
    (let [^I32 op (dl-op tape at) ^I32 next (dl-next tape at)]
+    (if (and (or (== op (dl-image)) (== op (dl-tile)))
+             (== (si-row-ok rows (si-op-image tape at bgbase)) 0))
+     (set at next)
     (if (== op (dl-tile))
      (let [^I32 x (dl-arg tape at 1) ^I32 y (dl-arg tape at 2) ^I32 w (dl-arg tape at 3) ^I32 h (dl-arg tape at 4)
            ^I32 tw (dl-tile-tw tape at) ^I32 th (dl-tile-th tape at)
@@ -588,7 +673,7 @@
       (cells-push out 65536) (cells-push out 0) (cells-push out 0) (cells-push out 65536)
       (cells-push out (* ox 16)) (cells-push out (* oy 16))
       (cells-push out tw) (cells-push out th) (cells-push out (+ bgbase (dl-tile-id tape at)))))))
-     (sa-copy tape at (- next at) out))
+     (sa-copy tape at (- next at) out)))
     (set at next)))
   (cells-drop tape 0) (sa-copy out 0 (cells-len out) tape)) (return 1))
 

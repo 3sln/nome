@@ -23,6 +23,12 @@
 (defn ^I32 cg-scale [^I32 value ^I32 numerator ^I32 denominator]
  (if (== denominator 0) (return 0))
  (return (vp-div (* (i64 value) (i64 numerator)) (i64 denominator))))
+(defn ^I32 cg-pu [^I32 value ^I32 div]
+ ;; D1842: a LayoutUnit length in the paint's path units, 16 a LayoutUnit
+ ;; (1,024 a pixel); a picture past the path limit is painted `div` times
+ ;; smaller (`cg-paint-at`), its geometry still resolved at its own size.
+ (if (== div 1) (return (* value 16)))
+ (return (cg-scale value 16 div)))
 (defn ^I32 cg-skip [^Cells toks ^I32 at ^I32 end]
  (let [^:mut ^I32 i at]
   (while (< i end)
@@ -407,11 +413,11 @@
    (cg-sample-row out high finish))) (return 1))
 (defn ^I32 cg-rect [^:mut ^Cells path ^I32 w ^I32 h]
  (vp-move path 0 0) (vp-line path w 0) (vp-line path w h) (vp-line path 0 h) (vp-close path) (return 0))
-(defn ^I32 cg-cone [^Cells rows ^Cells geo ^I32 w ^I32 h ^:mut ^Cells tape]
+(defn ^I32 cg-cone [^Cells rows ^Cells geo ^I32 w ^I32 h ^I32 div ^:mut ^Cells tape]
  ;; Each sector is bounded by exact rays, with its outer chord outside the
  ;; image box. Split at every stop and to <=1 byte of each sRGB/alpha channel.
- (let [^I32 cx (* (cells-at geo 2) 16) ^I32 cy (* (cells-at geo 3) 16)
-       ^I32 from (cells-at geo 1) ^I32 radius (vp-div (* (i64 32) (+ (i64 w) (i64 h) (i64 (lu-abs (cells-at geo 2))) (i64 (lu-abs (cells-at geo 3))))) (i64 1))
+ (let [^I32 cx (cg-pu (cells-at geo 2) div) ^I32 cy (cg-pu (cells-at geo 3) div)
+       ^I32 from (cells-at geo 1) ^I32 radius (vp-div (* (i64 32) (+ (i64 w) (i64 h) (i64 (lu-abs (cells-at geo 2))) (i64 (lu-abs (cells-at geo 3))))) (i64 div))
        ^:mut ^I32 at 0 ^:mut ^I32 minimum 65536 ^Cells mesh (new-cells)]
   (if (or (<= radius 0) (> radius 536870911)) (return 0))
   (while (< (+ at 3) (cells-len rows))
@@ -443,7 +449,7 @@
       (set i (+ i 1))))
     (set at next)))
   (let [^Cells record (new-cells) ^Cells box (new-cells) ^:mut ^I32 k 0]
-   (cg-rect box (* w 16) (* h 16))
+   (cg-rect box (cg-pu w div) (cg-pu h div))
    (cells-push record 4) (cells-push record 0)
    (while (< k 6) (do (cells-push record 0) (set k (+ k 1))))
    (cells-push record 65536) (cells-push record 0) (cells-push record 0) (cells-push record 65536) (cells-push record 0) (cells-push record 0)
@@ -454,22 +460,22 @@
    (cells-push record (quot (cells-len mesh) 4)) (sa-copy mesh 0 (cells-len mesh) record)
    (cells-push tape 17) (cells-push tape (+ 2 (cells-len box) (cells-len record)))
    (cells-push tape 0) (cells-push tape (cells-len box)) (sa-copy box 0 (cells-len box) tape) (sa-copy record 0 (cells-len record) tape))) (return 1))
-(defn ^I32 cg-shading [^Cells rows ^Cells geo ^I32 form ^I32 low ^I32 high ^Cells path ^:mut ^Cells tape]
+(defn ^I32 cg-shading [^Cells rows ^Cells geo ^I32 form ^I32 low ^I32 high ^I32 div ^Cells path ^:mut ^Cells tape]
  (let [^Cells record (new-cells) ^:mut ^I32 i 0 ^I32 span (cells-at geo 0)]
   (if (== form 0) (cells-push record 2) (cells-push record 3)) (cells-push record 0)
   (if (== form 0)
    (do (while (< i 4)
      (let [^I32 axis (rem i 2) ^I32 start (cells-at geo (+ 6 axis)) ^I32 end (cells-at geo (+ 8 axis)) ^:mut ^I32 t low]
       (if (>= i 2) (set t high))
-      (cells-push record (* 16 (+ start (cg-scale (- end start) t span)))) (set i (+ i 1))))
+      (cells-push record (cg-pu (+ start (cg-scale (- end start) t span)) div)) (set i (+ i 1))))
     (cells-push record 0) (cells-push record 0))
-   (do (cells-push record 0) (cells-push record 0) (cells-push record (* low 16))
-    (cells-push record 0) (cells-push record 0) (cells-push record (* high 16))))
+   (do (cells-push record 0) (cells-push record 0) (cells-push record (cg-pu low div))
+    (cells-push record 0) (cells-push record 0) (cells-push record (cg-pu high div))))
   (cells-push record 65536) (cells-push record 0) (cells-push record 0)
   (if (== form 0) (cells-push record 65536) (cells-push record (cg-scale (cells-at geo 5) 65536 span)))
   (if (== form 0)
    (do (cells-push record 0) (cells-push record 0))
-   (do (cells-push record (* (cells-at geo 2) 16)) (cells-push record (* (cells-at geo 3) 16))))
+   (do (cells-push record (cg-pu (cells-at geo 2) div)) (cells-push record (cg-pu (cells-at geo 3) div))))
   (cells-push record (quot (cells-len rows) 3)) (set i 0)
   (while (< i (cells-len rows))
    (do (cells-push record (cg-scale (- (cells-at rows i) low) 65536 (- high low)))
@@ -533,11 +539,11 @@
      (set color (i32 (+ (* (i64 (lu-min alpha 255)) (i64 16777216))
                         (i64 (+ (* (pc-byte (cells-at mapped 0)) 65536) (* (pc-byte (cells-at mapped 1)) 256) (pc-byte (cells-at mapped 2)))))))))
    (dl-put-curve tape 0 1 color path))) (return 1))
-(defn ^I32 cg-mirrored [^Cells stops ^Cells src ^I32 space ^I32 method ^I32 cx ^I32 w ^I32 h ^I32 repeating ^:mut ^Cells tape]
+(defn ^I32 cg-mirrored [^Cells stops ^Cells src ^I32 space ^I32 method ^I32 cx ^I32 w ^I32 h ^I32 repeating ^I32 div ^:mut ^Cells tape]
  (let [^I32 reach (+ 1 (lu-max (lu-abs cx) (lu-abs (- w cx)))) ^Cells sampled (new-cells) ^Cells rows (new-cells)]
   (cg-sample stops src space method sampled)
   (if (== (cg-table sampled repeating 0 reach rows) 0)
-   (let [^Cells full (new-cells)] (cg-rect full (* w 16) (* h 16)) (cg-average-in stops src space method full tape) (return 1)))
+   (let [^Cells full (new-cells)] (cg-rect full (cg-pu w div) (cg-pu h div)) (cg-average-in stops src space method full tape) (return 1)))
   (let [^:mut ^I32 side 0]
    (while (< side 2)
     (let [^Cells geo (new-cells) ^Cells path (new-cells) ^:mut ^I32 left 0 ^:mut ^I32 right (lu-min w cx) ^:mut ^I32 end (- cx 1)]
@@ -545,11 +551,15 @@
      (if (> right left)
       (do (cells-push geo 1) (cells-push geo 0) (cells-push geo 0) (cells-push geo 0) (cells-push geo 0) (cells-push geo 0)
        (cells-push geo cx) (cells-push geo 0) (cells-push geo end) (cells-push geo 0)
-       (vp-move path (* left 16) 0) (vp-line path (* right 16) 0) (vp-line path (* right 16) (* h 16))
-       (vp-line path (* left 16) (* h 16)) (vp-close path) (cg-shading rows geo 0 0 reach path tape)))
+       (vp-move path (cg-pu left div) 0) (vp-line path (cg-pu right div) 0) (vp-line path (cg-pu right div) (cg-pu h div))
+       (vp-line path (cg-pu left div) (cg-pu h div)) (vp-close path) (cg-shading rows geo 0 0 reach div path tape)))
      (set side (+ side 1)))))) (return 1))
-(defn ^:pub ^I32 cg-paint [^Cells asset ^I32 w ^I32 h ^:mut ^Cells tape]
+(defn ^:pub ^I32 cg-paint-at [^Cells asset ^I32 w ^I32 h ^I32 div ^:mut ^Cells tape]
+ ;; D1842: `div` 1 paints the w x h image in path units; a larger one paints
+ ;; it `div` times smaller (lengths, stops and the box still resolved at
+ ;; w x h), for a frame that scales it back up by `div`.
  (if (or (== (cg-asset asset) 0) (or (<= w 0) (<= h 0))) (return 0))
+ (if (<= div 0) (return 0))
  (let [^Bytes source (new-bytes) ^Cells toks (new-cells) ^Cells parts (new-cells) ^Cells ctx (new-cells)
        ^Cells geo (new-cells) ^Cells stops (new-cells) ^Cells sampled (new-cells) ^Cells rows (new-cells) ^Cells path (new-cells)
        ^Cells src (new-cells)
@@ -609,12 +619,12 @@
        (let [^:mut ^I32 srow 0]
         (while (< srow (quot (cells-len stops) 6))
          (do (if (== (cells-at stops (+ (* srow 6) 5)) 0) (mx-into src srow space)) (set srow (+ srow 1))))))))
-    (cg-rect path (* w 16) (* h 16))
+    (cg-rect path (cg-pu w div) (cg-pu h div))
     (if (and (== form 1) (and (<= (cells-at geo 0) 0) (== (cells-at geo 6) 0)))
      (do (cells-set geo 0 1) (cells-set geo 4 1) (cells-set geo 5 1)))
     (let [^I32 span (cells-at geo 0) ^I32 last (- (cells-len stops) 6)]
      (if (and (== form 1) (and (<= span 0) (== (cells-at geo 6) 1)))
-      (do (cg-mirrored stops src space method (cells-at geo 2) w h repeat tape) (return 1)))
+      (do (cg-mirrored stops src space method (cells-at geo 2) w h repeat div tape) (return 1)))
      (if (and (== form 1) (and (<= (cells-at geo 5) 0) (== repeat 0)))
       (let [^Cells color (new-cells)]
        (cg-blend stops last last 0 color)
@@ -635,5 +645,7 @@
           (set high (+ 1 (lu-hypot dx (cg-scale dy span (cells-at geo 5)))))))))
       (if (== (cg-table sampled repeat low high rows) 0) (do (cg-average-in stops src space method path tape) (return 1)))
       (if (== form 2)
-       (do (dl-put-curve-clip tape 0 path) (if (== (cg-cone rows geo w h tape) 0) (return 0)) (dl-put-unclip tape))
-       (cg-shading rows geo form low high path tape))))))) (return 1))
+       (do (dl-put-curve-clip tape 0 path) (if (== (cg-cone rows geo w h div tape) 0) (return 0)) (dl-put-unclip tape))
+       (cg-shading rows geo form low high div path tape))))))) (return 1))
+(defn ^:pub ^I32 cg-paint [^Cells asset ^I32 w ^I32 h ^:mut ^Cells tape]
+ (return (cg-paint-at asset w h 1 tape)))

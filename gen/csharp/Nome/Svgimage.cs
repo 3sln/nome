@@ -199,6 +199,121 @@ internal static class Svgimage {
         Svgasset.SaRestyle(asset, nodes, attrs, text, styles, values);
         return Svgasset.SaContextSet(asset, mode, Port.BytesBlob(@base), catalog, edges, variants);
     }
+    public static int SiFarScale(int w, int h) {
+        if ((w <= 8388608) && (h <= 8388608)) {
+            return 1;
+        }
+        if ((w <= 134217728) && (h <= 134217728)) {
+            return 16;
+        }
+        return 1024;
+    }
+    internal static int SiFarSize(int v, int far) {
+        if (far <= 1) {
+            return v;
+        }
+        if ((v % far) == 0) {
+            return v / far;
+        }
+        return (v / far) + 1;
+    }
+    internal static int SiFarComposes(Port.Cells tape) {
+        // 1 when the transforms of `tape` compose (`pp-objects`' walk: the
+        // writer refuses the file when they do not).
+        Port.Cells stack = Port.NewCells();
+        int at = 0;
+        Port.CellsPush(stack, 65536);
+        Port.CellsPush(stack, 0);
+        Port.CellsPush(stack, 0);
+        Port.CellsPush(stack, 65536);
+        Port.CellsPush(stack, 0);
+        Port.CellsPush(stack, 0);
+        while (at < Port.CellsLen(tape)) {
+            int op = Displaylist.DlOp(tape, at);
+            Port.Cells matrix = Port.NewCells();
+            Svgasset.SaCopy(stack, Port.CellsLen(stack) - 6, 6, matrix);
+            if (op == 13) {
+                Port.Cells local = Port.NewCells();
+                Port.Cells total = Port.NewCells();
+                Svgasset.SaCopy(tape, at + 2, 6, local);
+                if (Vectorpath.VpCompose(matrix, local, total) == 0) {
+                    return 0;
+                }
+                Svgasset.SaCopy(total, 0, 6, stack);
+            }
+            if (op == 14) {
+                if (Port.CellsLen(stack) <= 6) {
+                    return 0;
+                }
+                Port.CellsDrop(stack, Port.CellsLen(stack) - 6);
+            }
+            at = Displaylist.DlNext(tape, at);
+        }
+        return 1;
+    }
+    internal static int SiFarWrap(Port.Cells commands, Port.Cells bounds, int far) {
+        // `commands` under scale(`far`), and `bounds` scaled; 0 when a
+        // scaled bound leaves 32 bits or the scale does not compose with the
+        // picture's own transforms (an SVG drawn more than 2,048 times its
+        // size, D1514's bound): such a picture is not prepared.
+        if (far <= 1) {
+            return 1;
+        }
+        Port.Cells @out = Port.NewCells();
+        int k = 0;
+        while (k < 4) {
+            long v = ((long) Port.CellsAt(bounds, k)) * ((long) far);
+            if ((v > ((long) 2147483647)) || (v < ((long) -2147483647))) {
+                return 0;
+            }
+            Port.CellsSet(bounds, k, (int) v);
+            k += 1;
+        }
+        Port.CellsPush(@out, 13);
+        Port.CellsPush(@out, 6);
+        Port.CellsPush(@out, far * 65536);
+        Port.CellsPush(@out, 0);
+        Port.CellsPush(@out, 0);
+        Port.CellsPush(@out, far * 65536);
+        Port.CellsPush(@out, 0);
+        Port.CellsPush(@out, 0);
+        Svgasset.SaCopy(commands, 0, Port.CellsLen(commands), @out);
+        Port.CellsPush(@out, 14);
+        Port.CellsPush(@out, 0);
+        if (SiFarComposes(@out) == 0) {
+            return 0;
+        }
+        Port.CellsDrop(commands, 0);
+        Svgasset.SaCopy(@out, 0, Port.CellsLen(@out), commands);
+        return 1;
+    }
+    internal static int SiFarScales(Port.Cells asset, int gray) {
+        // D1842: 1 when the picture drawn in a smaller box is the same
+        // picture scaled: a gradient, an SVG with a viewBox, or a mask image
+        // whose intrinsic size `sg-paint-css-image` stretches onto the box. An
+        // SVG with neither keeps its user units at any box: it is drawn
+        // unscaled in a box cut to the limit.
+        if (Cssgradient.CgAsset(asset) == 1) {
+            return 1;
+        }
+        Port.Cells nodes = Port.NewCells();
+        Port.Cells attrs = Port.NewCells();
+        Port.Cells text = Port.NewCells();
+        Port.Cells styles = Port.NewCells();
+        Port.Cells values = Port.NewCells();
+        Port.Cells viewbox = Port.NewCells();
+        int root = Svgasset.SaUnpack(asset, nodes, attrs, text, styles, values);
+        if (root < 0) {
+            return 1;
+        }
+        if (Svgparse.SvViewbox(nodes, attrs, text, root, viewbox) != 0) {
+            return 1;
+        }
+        if ((gray >= 2) && ((Port.CellsAt(asset, 2) > 0) && (Port.CellsAt(asset, 3) > 0))) {
+            return 1;
+        }
+        return 0;
+    }
     internal static int SiProjectScope(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells tape, int from, int end, int gray, int depth, byte[][] pictures, int bgbase, Port.Cells profiles, Port.Cells prepared, Port.Cells pidx) {
         if (depth > 64) {
             return 0;
@@ -246,19 +361,33 @@ internal static class Svgimage {
                     Port.Cells bounds = Port.NewCells();
                     int painted = 0;
                     int valid = 1;
+                    int far = SiFarScale(w, h);
+                    int pw = SiFarSize(w, SiFarScale(w, h));
+                    int ph = SiFarSize(h, SiFarScale(w, h));
                     if ((gray % 2) == 1) {
                         key = -2 - id;
                     }
                     if (SiPxFind(pidx, prepared, key, w, h) < 0) {
                         if (Port.BlobLen(encoded) > 0) {
                             if (Svgasset.SaDecode(encoded, asset) == 1) {
+                                if ((far > 1) && (SiFarScales(asset, gray) == 0)) {
+                                    far = 1;
+                                    pw = w;
+                                    ph = h;
+                                    if (pw > 8388608) {
+                                        pw = 8388608;
+                                    }
+                                    if (ph > 8388608) {
+                                        ph = 8388608;
+                                    }
+                                }
                                 if (Cssgradient.CgAsset(asset) == 1) {
-                                    painted = Cssgradient.CgPaint(asset, w, h, resolved);
+                                    painted = Cssgradient.CgPaintAt(asset, w, h, far, resolved);
                                 } else if (SiProfileColours(profiles, asset) >= 0) {
                                     if (gray >= 2) {
-                                        painted = Svgpaint.SgPaintCssImage(faces, fontdata, uni, wc, pd, asset, w, h, resolved);
+                                        painted = Svgpaint.SgPaintCssImage(faces, fontdata, uni, wc, pd, asset, pw, ph, resolved);
                                     } else {
-                                        painted = Svgpaint.SgPaintText(faces, fontdata, uni, wc, pd, asset, w, h, resolved);
+                                        painted = Svgpaint.SgPaintText(faces, fontdata, uni, wc, pd, asset, pw, ph, resolved);
                                     }
                                 }
                             }
@@ -266,8 +395,8 @@ internal static class Svgimage {
                             int i = 0;
                             Port.CellsPush(resolved, 16);
                             Port.CellsPush(resolved, 3 + Port.BlobLen(raster));
-                            Port.CellsPush(resolved, w);
-                            Port.CellsPush(resolved, h);
+                            Port.CellsPush(resolved, pw);
+                            Port.CellsPush(resolved, ph);
                             Port.CellsPush(resolved, -10);
                             while (i < Port.BlobLen(raster)) {
                                 Port.CellsPush(resolved, Port.BlobU8(raster, i));
@@ -282,14 +411,17 @@ internal static class Svgimage {
                             }
                             Port.CellsPush(bounds, 0);
                             Port.CellsPush(bounds, 0);
-                            Port.CellsPush(bounds, w);
-                            Port.CellsPush(bounds, h);
+                            Port.CellsPush(bounds, pw);
+                            Port.CellsPush(bounds, ph);
                             if (Port.CellsLen(resolved) > 0) {
                                 if (Displaylist.DlOp(resolved, 0) != Displaylist.DlCurveClip()) {
-                                    if (Svgpaintbounds.SbPaintBounds(resolved, w, h, bounds) == 0) {
+                                    if (Svgpaintbounds.SbPaintBounds(resolved, pw, ph, bounds) == 0) {
                                         valid = 0;
                                     }
                                 }
+                            }
+                            if (valid == 1) {
+                                valid = SiFarWrap(resolved, bounds, far);
                             }
                             if (valid == 1) {
                                 Port.CellsPush(prepared, key);
@@ -925,6 +1057,17 @@ internal static class Svgimage {
         }
         return SiParentNew(commands, w, h, source, count, kind, bounds, data, rows);
     }
+    public static int SiRowOk(Port.Cells rows, int id) {
+        // D1842: 1 when `id` names an image row, else 0 (a picture that was
+        // never prepared keeps a negative id).
+        if (id < 0) {
+            return 0;
+        }
+        if ((((long) (id + 1)) * ((long) Pdfdl.PdImageStride())) > ((long) Port.CellsLen(rows))) {
+            return 0;
+        }
+        return 1;
+    }
     internal static int SiVariantsAt(Port.Cells tape, Port.Cells data, Port.Cells rows, Port.Cells prepared, int bgbase, Port.Cells limitBudget, int indexed, Port.Cells vidx, Port.Cells pidx) {
         // D1671: with `indexed` 1 the rows and prepared entries are found
         // through the page loop's indexes (`si-vx-variant`, `si-px-find`,
@@ -938,7 +1081,7 @@ internal static class Svgimage {
                     id = Displaylist.DlTileId(tape, at) + bgbase;
                 }
                 int @base = id * stride;
-                if (Port.CellsAt(rows, @base + 6) == Pdfdl.PdKindSvgSource()) {
+                if ((SiRowOk(rows, id) == 1) && (Port.CellsAt(rows, @base + 6) == Pdfdl.PdKindSvgSource())) {
                     int source = Port.CellsAt(rows, @base);
                     int count = Port.CellsAt(rows, @base + 1);
                     int w = Displaylist.DlImageW(tape, at);
@@ -1038,6 +1181,12 @@ internal static class Svgimage {
         }
         return 1 + (((edge + extent) - first - 1) / step);
     }
+    internal static int SiOpImage(Port.Cells tape, int at, int bgbase) {
+        if (Displaylist.DlOp(tape, at) == Displaylist.DlTile()) {
+            return bgbase + Displaylist.DlTileId(tape, at);
+        }
+        return Displaylist.DlImageId(tape, at);
+    }
     public static int SiMaskImagesBudget(Port.Cells tape, int mode, Port.Cells prepared, int bgbase, Port.Cells data, Port.Cells rows, Port.Cells limitBudget) {
         int at = 0;
         Port.Cells @out = Port.NewCells();
@@ -1078,7 +1227,9 @@ internal static class Svgimage {
         while (at < Port.CellsLen(tape)) {
             int op = Displaylist.DlOp(tape, at);
             int next = Displaylist.DlNext(tape, at);
-            if (op == Displaylist.DlTile()) {
+            if (((op == Displaylist.DlImage()) || (op == Displaylist.DlTile())) && (SiRowOk(rows, SiOpImage(tape, at, bgbase)) == 0)) {
+                at = next;
+            } else if (op == Displaylist.DlTile()) {
                 int x = Displaylist.DlArg(tape, at, 1);
                 int y = Displaylist.DlArg(tape, at, 2);
                 int w = Displaylist.DlArg(tape, at, 3);

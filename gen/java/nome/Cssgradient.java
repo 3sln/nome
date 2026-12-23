@@ -11,6 +11,12 @@ final class Cssgradient {
         }
         return Vectorpath.vpDiv(((long) value) * ((long) numerator), (long) denominator);
     }
+    public static int cgPu(int value, int div) {
+        if (div == 1) {
+            return value * 16;
+        }
+        return cgScale(value, 16, div);
+    }
     public static int cgSkip(Port.Cells toks, int at, int end) {
         int i = at;
         while (i < end) {
@@ -876,11 +882,11 @@ final class Cssgradient {
         Vectorpath.vpClose(path);
         return 0;
     }
-    public static int cgCone(Port.Cells rows, Port.Cells geo, int w, int h, Port.Cells tape) {
-        int cx = Port.cellsAt(geo, 2) * 16;
-        int cy = Port.cellsAt(geo, 3) * 16;
+    public static int cgCone(Port.Cells rows, Port.Cells geo, int w, int h, int div, Port.Cells tape) {
+        int cx = cgPu(Port.cellsAt(geo, 2), div);
+        int cy = cgPu(Port.cellsAt(geo, 3), div);
         int from = Port.cellsAt(geo, 1);
-        int radius = Vectorpath.vpDiv(((long) 32) * (((long) w) + ((long) h) + ((long) Lu.luAbs(Port.cellsAt(geo, 2))) + ((long) Lu.luAbs(Port.cellsAt(geo, 3)))), (long) 1);
+        int radius = Vectorpath.vpDiv(((long) 32) * (((long) w) + ((long) h) + ((long) Lu.luAbs(Port.cellsAt(geo, 2))) + ((long) Lu.luAbs(Port.cellsAt(geo, 3)))), (long) div);
         int at = 0;
         int minimum = 65536;
         Port.Cells mesh = Port.newCells();
@@ -940,7 +946,7 @@ final class Cssgradient {
         Port.Cells record = Port.newCells();
         Port.Cells box = Port.newCells();
         int k = 0;
-        cgRect(box, w * 16, h * 16);
+        cgRect(box, cgPu(w, div), cgPu(h, div));
         Port.cellsPush(record, 4);
         Port.cellsPush(record, 0);
         while (k < 6) {
@@ -976,7 +982,7 @@ final class Cssgradient {
         Svgasset.saCopy(record, 0, Port.cellsLen(record), tape);
         return 1;
     }
-    public static int cgShading(Port.Cells rows, Port.Cells geo, int form, int low, int high, Port.Cells path, Port.Cells tape) {
+    public static int cgShading(Port.Cells rows, Port.Cells geo, int form, int low, int high, int div, Port.Cells path, Port.Cells tape) {
         Port.Cells record = Port.newCells();
         int i = 0;
         int span = Port.cellsAt(geo, 0);
@@ -995,7 +1001,7 @@ final class Cssgradient {
                 if (i >= 2) {
                     t = high;
                 }
-                Port.cellsPush(record, 16 * (start + cgScale(end - start, t, span)));
+                Port.cellsPush(record, cgPu(start + cgScale(end - start, t, span), div));
                 i += 1;
             }
             Port.cellsPush(record, 0);
@@ -1003,10 +1009,10 @@ final class Cssgradient {
         } else {
             Port.cellsPush(record, 0);
             Port.cellsPush(record, 0);
-            Port.cellsPush(record, low * 16);
+            Port.cellsPush(record, cgPu(low, div));
             Port.cellsPush(record, 0);
             Port.cellsPush(record, 0);
-            Port.cellsPush(record, high * 16);
+            Port.cellsPush(record, cgPu(high, div));
         }
         Port.cellsPush(record, 65536);
         Port.cellsPush(record, 0);
@@ -1020,8 +1026,8 @@ final class Cssgradient {
             Port.cellsPush(record, 0);
             Port.cellsPush(record, 0);
         } else {
-            Port.cellsPush(record, Port.cellsAt(geo, 2) * 16);
-            Port.cellsPush(record, Port.cellsAt(geo, 3) * 16);
+            Port.cellsPush(record, cgPu(Port.cellsAt(geo, 2), div));
+            Port.cellsPush(record, cgPu(Port.cellsAt(geo, 3), div));
         }
         Port.cellsPush(record, Port.cellsLen(rows) / 3);
         i = 0;
@@ -1140,14 +1146,14 @@ final class Cssgradient {
         Displaylist.dlPutCurve(tape, 0, 1, color, path);
         return 1;
     }
-    public static int cgMirrored(Port.Cells stops, Port.Cells src, int space, int method, int cx, int w, int h, int repeating, Port.Cells tape) {
+    public static int cgMirrored(Port.Cells stops, Port.Cells src, int space, int method, int cx, int w, int h, int repeating, int div, Port.Cells tape) {
         int reach = 1 + Lu.luMax(Lu.luAbs(cx), Lu.luAbs(w - cx));
         Port.Cells sampled = Port.newCells();
         Port.Cells rows = Port.newCells();
         cgSample(stops, src, space, method, sampled);
         if (cgTable(sampled, repeating, 0, reach, rows) == 0) {
             Port.Cells full = Port.newCells();
-            cgRect(full, w * 16, h * 16);
+            cgRect(full, cgPu(w, div), cgPu(h, div));
             cgAverageIn(stops, src, space, method, full, tape);
             return 1;
         }
@@ -1174,19 +1180,22 @@ final class Cssgradient {
                 Port.cellsPush(geo, 0);
                 Port.cellsPush(geo, end);
                 Port.cellsPush(geo, 0);
-                Vectorpath.vpMove(path, left * 16, 0);
-                Vectorpath.vpLine(path, right * 16, 0);
-                Vectorpath.vpLine(path, right * 16, h * 16);
-                Vectorpath.vpLine(path, left * 16, h * 16);
+                Vectorpath.vpMove(path, cgPu(left, div), 0);
+                Vectorpath.vpLine(path, cgPu(right, div), 0);
+                Vectorpath.vpLine(path, cgPu(right, div), cgPu(h, div));
+                Vectorpath.vpLine(path, cgPu(left, div), cgPu(h, div));
                 Vectorpath.vpClose(path);
-                cgShading(rows, geo, 0, 0, reach, path, tape);
+                cgShading(rows, geo, 0, 0, reach, div, path, tape);
             }
             side += 1;
         }
         return 1;
     }
-    public static int cgPaint(Port.Cells asset, int w, int h, Port.Cells tape) {
+    public static int cgPaintAt(Port.Cells asset, int w, int h, int div, Port.Cells tape) {
         if ((cgAsset(asset) == 0) || ((w <= 0) || (h <= 0))) {
+            return 0;
+        }
+        if (div <= 0) {
             return 0;
         }
         Port.Bytes source = Port.newBytes();
@@ -1320,7 +1329,7 @@ final class Cssgradient {
                 srow += 1;
             }
         }
-        cgRect(path, w * 16, h * 16);
+        cgRect(path, cgPu(w, div), cgPu(h, div));
         if ((form == 1) && ((Port.cellsAt(geo, 0) <= 0) && (Port.cellsAt(geo, 6) == 0))) {
             Port.cellsSet(geo, 0, 1);
             Port.cellsSet(geo, 4, 1);
@@ -1329,7 +1338,7 @@ final class Cssgradient {
         int span = Port.cellsAt(geo, 0);
         int last = Port.cellsLen(stops) - 6;
         if ((form == 1) && ((span <= 0) && (Port.cellsAt(geo, 6) == 1))) {
-            cgMirrored(stops, src, space, method, Port.cellsAt(geo, 2), w, h, repeat, tape);
+            cgMirrored(stops, src, space, method, Port.cellsAt(geo, 2), w, h, repeat, div, tape);
             return 1;
         }
         if ((form == 1) && ((Port.cellsAt(geo, 5) <= 0) && (repeat == 0))) {
@@ -1370,13 +1379,16 @@ final class Cssgradient {
         }
         if (form == 2) {
             Displaylist.dlPutCurveClip(tape, 0, path);
-            if (cgCone(rows, geo, w, h, tape) == 0) {
+            if (cgCone(rows, geo, w, h, div, tape) == 0) {
                 return 0;
             }
             Displaylist.dlPutUnclip(tape);
         } else {
-            cgShading(rows, geo, form, low, high, path, tape);
+            cgShading(rows, geo, form, low, high, div, path, tape);
         }
         return 1;
+    }
+    public static int cgPaint(Port.Cells asset, int w, int h, Port.Cells tape) {
+        return cgPaintAt(asset, w, h, 1, tape);
     }
 }
