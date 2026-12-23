@@ -105,7 +105,7 @@ internal static class Propname {
         if (at < end) {
             if (Csstokens.NameCp(b, at, end) == 45) {
                 int legacyRow = Props.PropLegacyStart();
-                while (legacyRow < 522) {
+                while (legacyRow < 523) {
                     if (NameCmp(b, at, end, legacyRow) == 0) {
                         return legacyRow;
                     }
@@ -339,7 +339,7 @@ internal static class Propname {
         // was visible before, because `expand` answers a SET and the
         // properties the other probes ask about happened to be ones mdn
         // already had in value order.
-        int n = 522;
+        int n = 523;
         int acc = 19;
         int r = 0;
         while (r < n) {

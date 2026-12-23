@@ -5747,7 +5747,18 @@ func main() {
         check("D1555 nested containers each keep their own order",vis(hz,oc,`<div style="display:flex"><div style="display:flex;order:1;margin-left:-200px"><div class="y i" style="order:1;margin-left:-100px"></div><div class="r i"></div></div><div class="b i" style="width:200px"></div></div>`,false),"1 p0 [B0,0,12800,1280 R0,0,6400,1280 Y0,0,6400,1280]")
         check("D1555 (control) absolutely positioned children paint as order 0, in document order",vis(hz,oc,`<div style="display:flex;position:relative;height:20px"><div class="b i" style="position:absolute;top:0;left:0;order:1"></div><div class="r i" style="position:absolute;top:0;left:0"></div></div>`,false),"1 p0 [B0,0,6400,1280 R0,0,6400,1280]")
         check("D1555 (control) order on a block container's children does nothing",vis(hz,oc,`<div><div class=r style="height:20px;order:1"></div><div class=b style="height:20px"></div></div>`,false),"1 p0 [R0,0,25600,1280 B0,1280,25600,1280]")
-        check("D1555 (control) a legacy -webkit-box does not read order (its -webkit-box-ordinal-group is not read)",vis(hz,oc,`<div style="display:-webkit-box"><div class="r i" style="order:1"></div><div class="b i"></div></div>`,false),"1 p0 [R0,0,6400,1280 B6400,0,6400,1280]")
+        check("D1555 (control) a legacy -webkit-box does not read order",vis(hz,oc,`<div style="display:-webkit-box"><div class="r i" style="order:1"></div><div class="b i"></div></div>`,false),"1 p0 [R0,0,6400,1280 B6400,0,6400,1280]")
+        // D1841 (B25 leftovers (3)): A LEGACY -webkit-box ORDERS ITS ITEMS BY
+        // `-webkit-box-ordinal-group` (the Compatibility Standard's mapping to
+        // `order`; CSS Flexible Box Layout 2009 WD 5), which nome did not
+        // read. The group is a positive integer, initial 1; such a box reads
+        // no `order`, and a flex container no group. Local headless Chrome
+        // the same on every row.
+        check("D1841 a -webkit-box lays out and paints its items by ordinal group",vis(hz,oc,`<div style="display:-webkit-box"><div class="b i" style="-webkit-box-ordinal-group:2"></div><div class="r i"></div></div>`,false)+" | "+vis(hz,oc,`<div style="display:-webkit-box"><div class="b i" style="-webkit-box-ordinal-group:3"></div><div class="r i" style="-webkit-box-ordinal-group:1"></div><div class="y i" style="-webkit-box-ordinal-group:2"></div></div>`,false),"1 p0 [R0,0,6400,1280 B6400,0,6400,1280] | 1 p0 [R0,0,6400,1280 Y6400,0,6400,1280 B12800,0,6400,1280]")
+        check("D1841 a -webkit-inline-box too, equal groups in document order",vis(hz,oc,`<div style="display:-webkit-inline-box"><div class="b i" style="-webkit-box-ordinal-group:2"></div><div class="r i"></div><div class="y i" style="-webkit-box-ordinal-group:2"></div></div>`,false),"1 p0 [R0,21,6400,1280 B6400,21,6400,1280 Y12800,21,6400,1280]")
+        check("D1841 the group, not order, orders a -webkit-box",vis(hz,oc,`<div style="display:-webkit-box"><div class="b i" style="-webkit-box-ordinal-group:2;order:-5"></div><div class="r i" style="order:5"></div></div>`,false),"1 p0 [R0,0,6400,1280 B6400,0,6400,1280]")
+        check("D1841 (control) a group of 0 or below is invalid: group 1, document order",vis(hz,oc,`<div style="display:-webkit-box"><div class="b i"></div><div class="r i" style="-webkit-box-ordinal-group:0"></div></div>`,false)+" | "+vis(hz,oc,`<div style="display:-webkit-box"><div class="b i"></div><div class="r i" style="-webkit-box-ordinal-group:-1"></div></div>`,false),"1 p0 [B0,0,6400,1280 R6400,0,6400,1280] | 1 p0 [B0,0,6400,1280 R6400,0,6400,1280]")
+        check("D1841 (control) a flex container's items do not read the group",vis(hz,oc,`<div style="display:flex"><div class="b i" style="-webkit-box-ordinal-group:2"></div><div class="r i"></div></div>`,false),"1 p0 [B0,0,6400,1280 R6400,0,6400,1280]")
         check("D1555 (control) a non-integer order is invalid: document order",vis(hz,oc,`<div style="display:flex"><div class="r i" style="order:1.5"></div><div class="b i"></div></div>`,false),"1 p0 [R0,0,6400,1280 B6400,0,6400,1280]")
         check("D1555 a column's order-moved item takes the first page, the source-first one after it (since D1561 sliced in its slack 100px + 50px, as Chrome)",vis(hz,oc,`<div style="display:flex;flex-direction:column"><div class=y style="height:150px"></div><div class=r style="height:100px;order:-1"></div></div>`,false),"2 p0 [R0,0,25600,6400 Y0,6400,25600,6400] p1 [Y0,0,25600,3200]")
         // D1556: AND THE EDGE ITEMS THE BREAK AND PAGE-VALUE PROPAGATION READS
@@ -12310,6 +12321,20 @@ func main() {
     // not count. D1426 matched `:blank` on the page whatever it held.
     d1430Fixed:=func(fixed string)string{return d1421NthPages(d1426Right+`@page :blank{size:100px 100px}`,`<div style="position:fixed;top:0;left:0;width:10px;height:10px;background:#00f">`+fixed+`</div>`+d1426Ch)}
     check("D1430 :blank: a fixed box with printable content makes no page blank",d1430Fixed("x")+" | "+d1430Fixed("")+" | "+d1430Fixed(" "),"3 12800 12800 12800 | 3 12800 6400 12800 | 3 12800 6400 12800")
+    // D1840 (B25 leftovers (25)): AND ONE WHOLLY OFF THE PAGE BOX PRINTS
+    // NOTHING THERE, so it leaves the inserted page blank. The flow asked
+    // only whether some fixed box held printable content, before any was
+    // placed; the page is now asked again once the fixed boxes are placed on
+    // it as a blank page (that frame's area and page box). Pages 200x100,
+    // the :blank one 100 wide; `css` adds rules, `style` places the box.
+    d1840Fixed:=func(css,style,inner string)string{return d1421NthPages(d1426Right+`@page :blank{size:100px 100px}`+css,`<div style="position:fixed;width:10px;height:10px;background:#00f;`+style+`">`+inner+`</div>`+d1426Ch)}
+    check("D1840 :blank: a fixed box with text below, above or left of every page leaves it blank",d1840Fixed("","top:300px","x")+" | "+d1840Fixed("","top:-50px","x")+" | "+d1840Fixed("","top:0;left:-9999px","x"),"3 12800 6400 12800 | 3 12800 6400 12800 | 3 12800 6400 12800")
+    check("D1840 :blank: (control) one that meets the page box, in the area, at its edge or in its margin, does not",d1840Fixed("","top:0","x")+" | "+d1840Fixed("","top:95px","x")+" | "+d1840Fixed(`@page{margin:20px}`,"top:-15px","x"),"3 12800 12800 12800 | 3 12800 12800 12800 | 3 12800 12800 12800")
+    check("D1840 :blank: a box in it moved onto the page by a relative offset counts",d1840Fixed("","top:-50px",`<div style="position:relative;top:60px;height:10px">x</div>`)+" | "+d1840Fixed("","top:-50px",`<div style="height:10px">x</div>`),"3 12800 12800 12800 | 3 12800 6400 12800")
+    // Asked of the page as :blank: 75px down is on a 100px-tall page but off
+    // a 50px-tall blank one (blank), and 150px down is off the 100px-tall
+    // page but on a 200px-tall blank one (not blank).
+    check("D1840 :blank: the placement asked is the blank page's",d1421NthPages(d1426Right+`@page :blank{size:100px 50px}`,`<div style="position:fixed;top:75px;width:10px;height:10px">x</div>`+d1426Ch)+" | "+d1421NthPages(d1426Right+`@page :blank{size:100px 200px}`,`<div style="position:fixed;top:150px;width:10px;height:10px">x</div>`+d1426Ch),"3 12800 6400 12800 | 3 12800 12800 12800")
     // 4.4: :blank counts in g with :first, so it beats :left whatever the
     // order; it combines with the spread classes (page 2 is a left page) and
     // never with :first (the first printed page has content).

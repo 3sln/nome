@@ -4493,8 +4493,12 @@ are additions rather than rewrites.
   (`lo-order-items`, in the hosts' existing box-tree fix-up call), so line
   collection, auto-placement, break and page-value propagation (D1414,
   D1550, D1553's first and last items) follow it; an absolutely positioned
-  child sorts as `order: 0` and a legacy `-webkit-box` reads none (its
-  `-webkit-box-ordinal-group` is not read). Paint reads `tree order` as box
+  child sorts as `order: 0` and a legacy `-webkit-box` reads none: its
+  items sort by `-webkit-box-ordinal-group` instead (D1841, the
+  Compatibility Standard's mapping to `order`; a positive integer, initial
+  1, the key the group less one, so a group-1 item sorts with an anonymous
+  one), which a flex or grid container's items do not read. A vertical
+  `-webkit-box` is the line-clamp flow-root (D1321) and is not reordered. Paint reads `tree order` as box
   index order, and indices are fixed in document order, so the paint order
   takes a RANK a box (`lo-order-ranks`, `pa-order-ranked`): the ranks each
   reordered container's item subtrees held are dealt out again in the sorted
@@ -8195,8 +8199,15 @@ space, generated content included, or a replaced image -- since CSS 2.1
 §9.6.1 draws it on every page, the inserted ones too, and §3.2's
 content-empty page holds "no printable content other than backgrounds
 and/or borders"; a fixed box of only backgrounds and borders leaves the page
-blank. Whether the box falls inside the page area is not asked (one placed
-wholly in the page margin still counts). css-page-3 does not say what
+blank. A fixed box placed wholly outside the page box prints nothing there,
+so it does not count (D1840): the flow decides before any fixed box is
+placed, and an inserted page a fixed box's printable content kept from
+`:blank` is asked again once the fixed boxes are placed on it as a blank page
+(the `:blank` frame's page area and page box). Where no such box's border
+box, or the border box of a box in it (moved by its relative offset, on a
+horizontal page), meets that page box, the page is blank and takes the
+`:blank` frame. One in the page margin still counts; content overflowing
+those boxes is not asked. css-page-3 does not say what
 a blank page is named; nome gives it the start page value of the content after
 it, so `chapter:blank` matches the blank page before a chapter, and the page
 is in no page group (above). `:blank` counts in g, so it beats `:left` and

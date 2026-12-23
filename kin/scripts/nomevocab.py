@@ -61,7 +61,13 @@ PROPERTIES = {
 # the Standard's prose (https://compat.spec.whatwg.org/#propdef--webkit-box-orient).
 # Both only act together with `display: -webkit-box`: the Tailwind/Bootstrap
 # `line-clamp-N` idiom.
+# D1841: `-webkit-box-ordinal-group`, the Standard's mapping to `order` for
+# a legacy box's items (https://compat.spec.whatwg.org/#propdef--webkit-box-ordinal-group),
+# again with no grammar in webref: CSS Flexible Box Layout's 2009 Working Draft
+# section 5 gives `<integer>` with initial 1, and engines take only positive
+# ones (Blink parses a positive integer; 0 and negatives are dropped).
 LEGACY = {
+    "-webkit-box-ordinal-group": ("1", "<integer [1,∞]>"),
     "-webkit-box-orient": ("inline-axis",
                            "horizontal | vertical | inline-axis | block-axis"),
     "-webkit-line-clamp": ("none", "none | <integer>"),

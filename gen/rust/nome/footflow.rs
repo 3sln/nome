@@ -809,7 +809,7 @@ pub(crate) fn fl_tok_sync(tokens: &mut crate::port::Cells, mut current: &mut cra
     crate::port::cells_drop(tlog, 0);
     return 0;
 }
-pub(crate) fn fl_box_ink(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, imgs: &mut crate::port::Cells, b: i32, depth: i32) -> i32 {
+pub fn fl_box_ink(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, imgs: &mut crate::port::Cells, b: i32, depth: i32) -> i32 {
     // D1430: whether box `b`'s subtree holds printable content other
     // than backgrounds and borders (css-page-3 3.2): a text box with a
     // character that is not white space (generated content is text
@@ -1036,7 +1036,10 @@ pub(crate) fn fl_geo_swap(mut main: &mut crate::port::Cells, mut g0: &mut crate:
     }
     return 0;
 }
-pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut lines: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, cuts: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut noteout: &mut crate::port::Cells, mut arects: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, share: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut footer: &mut crate::port::Cells, mut flinks: &mut crate::port::Cells, mut fanchors: &mut crate::port::Cells, mut funi: &mut crate::port::Cells, raw: &mut crate::port::Cells, pcache: &mut crate::port::Cells, ptext: &[u8], pnames: &mut crate::port::Cells, pused: &mut crate::port::Cells, pgroups: &mut crate::port::Cells, mut pframes: &mut crate::port::Cells, mut pbudget: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, track_intr: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, first_name: i32, force_reflow: i32, rel: i32, font: i32, vw: i32, vh: i32, prog: i32, root: i32, width: i32, room: i32, mode: i32, dir: i32, atomics: &mut crate::port::Cells, mut fcalled: &mut crate::port::Cells, mut hkeys: &mut crate::port::Cells, mut hvals: &mut crate::port::Cells, wplan: &mut crate::port::Cells, fold: i32, mut index: &mut crate::port::Cells, mut coords: &mut crate::port::Cells, mut geometry: &mut crate::port::Cells, watched_grid: i32, mut splits: &mut crate::port::Cells) -> i32 {
+pub fn fl_alt_stride() -> i32 {
+    return 2 + pcx_geo_stride();
+}
+pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut lines: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, cuts: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut noteout: &mut crate::port::Cells, mut arects: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, share: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut footer: &mut crate::port::Cells, mut flinks: &mut crate::port::Cells, mut fanchors: &mut crate::port::Cells, mut funi: &mut crate::port::Cells, raw: &mut crate::port::Cells, pcache: &mut crate::port::Cells, ptext: &[u8], pnames: &mut crate::port::Cells, pused: &mut crate::port::Cells, pgroups: &mut crate::port::Cells, mut pframes: &mut crate::port::Cells, mut palt: &mut crate::port::Cells, mut pbudget: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, track_intr: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, first_name: i32, force_reflow: i32, rel: i32, font: i32, vw: i32, vh: i32, prog: i32, root: i32, width: i32, room: i32, mode: i32, dir: i32, atomics: &mut crate::port::Cells, mut fcalled: &mut crate::port::Cells, mut hkeys: &mut crate::port::Cells, mut hvals: &mut crate::port::Cells, wplan: &mut crate::port::Cells, fold: i32, mut index: &mut crate::port::Cells, mut coords: &mut crate::port::Cells, mut geometry: &mut crate::port::Cells, watched_grid: i32, mut splits: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(splits, 0);
     crate::port::cells_drop(frags, 0);
     crate::port::cells_drop(links, 0);
@@ -1048,6 +1051,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     crate::port::cells_drop(arects, 0);
     crate::port::cells_drop(sizes, 0);
     crate::port::cells_drop(pframes, 0);
+    crate::port::cells_drop(palt, 0);
     crate::port::cells_drop(pbudget, 0);
     crate::port::cells_drop(footer, 0);
     crate::port::cells_drop(flinks, 0);
@@ -1642,6 +1646,19 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                 crate::port::cells_push(sizes, bw);
                 crate::port::cells_push(sizes, bh);
                 fg_vframe(cpg, pcache, vcache, next_name, blank, prog, pframes);
+                // D1840: AND THE FRAME IT HAS IF IT IS BLANK after all, when
+                // a fixed box's printable content took `:blank` from it here,
+                // before any fixed box is placed: `palt` keeps the page and
+                // that frame (`fl-alt-stride` cells), and `pj-blank-recheck`
+                // gives it the page once the fixed boxes placed on it as a
+                // blank page are wholly off its page box. A blank page opens
+                // no group (`open` 0), so asking again changes no group state.
+                if inked == 1 {
+                    let blank_name: i32 = fl_src_nth(cpg, boxes, kids, ptext, pnames, lines, tokens, model, main_model, lent, root, pgroups, gstart, blank, 0, 1, pending_name);
+                    fg_vensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, blank_name, vcache);
+                    crate::port::cells_push(palt, blank);
+                    fg_vframe(cpg, pcache, vcache, blank_name, blank, prog, palt);
+                }
             }
         }
         // D1813. Wait until another page is certain. Only the last

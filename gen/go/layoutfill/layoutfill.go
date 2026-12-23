@@ -304,7 +304,7 @@ func loSpans(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells, b 
 	return got
 }
 
-func loOrderKey(boxes *port.Cells, t []byte, rows *port.Cells, k int32) int32 {
+func loOrderKey(boxes *port.Cells, t []byte, rows *port.Cells, k int32, legacy int32) int32 {
 	// Child box `k`'s `order` as a sort key. An anonymous item (its
 	// text's), a generated box without a node of its own and a text
 	// box are 0, the initial value; an absolutely positioned child is
@@ -312,6 +312,12 @@ func loOrderKey(boxes *port.Cells, t []byte, rows *port.Cells, k int32) int32 {
 	// `order: 0`); a list item's outside `::marker` stays ahead of
 	// every item (-2^31, which a value is clamped above). A value that
 	// is not an `<integer>` reads as 0 (`ut-integer`'s 2^32).
+	// D1841: an item of a LEGACY `-webkit-box` (`legacy` 1) is keyed
+	// by `-webkit-box-ordinal-group` less one instead -- the Compatibility
+	// Standard maps it to `order`, and 2009's box ordering reads it in
+	// place of `order`, which such a box does not read -- so the initial
+	// group 1 is key 0, as an anonymous item's is; the grammar admits only
+	// positive groups.
 	var el int32 = boxtree.BxAt(boxes, k, boxtree.BfEl())
 	if el == boxtree.BxMarker() {
 		return -2147483647 - 1
@@ -322,7 +328,16 @@ func loOrderKey(boxes *port.Cells, t []byte, rows *port.Cells, k int32) int32 {
 	if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtOutOfFlow()) >= 0 {
 		return 0
 	}
-	var v int64 = usedtext.UtInteger(t, rows, el, usedtext.UsOrder())
+	var v int64 = int64(0)
+	if legacy == 1 {
+		v = usedtext.UtInteger(t, rows, el, usedtext.UsWebkitBoxOrdinalGroup())
+		if v == (int64(65536) * int64(65536)) {
+			return 0
+		}
+		v -= int64(1)
+	} else {
+		v = usedtext.UtInteger(t, rows, el, usedtext.UsOrder())
+	}
 	if v > int64(2147483647) {
 		if v == (int64(65536) * int64(65536)) {
 			return 0
@@ -338,13 +353,15 @@ func loOrderKey(boxes *port.Cells, t []byte, rows *port.Cells, k int32) int32 {
 func LoOrderItems(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells) int32 {
 	kidsV := kids.V
 	// Sorts the child run of every flex and grid container by
-	// `lo-order-key` -- not a LEGACY `-webkit-box` (B24), whose order
-	// is `-webkit-box-ordinal-group`'s, which nome does not read --
-	// `lo-order-key`, stably (an insertion sort: a run is short and
+	// `lo-order-key` -- a LEGACY `-webkit-box` (B24) by its items'
+	// `-webkit-box-ordinal-group` (D1841), its `order` not read --
+	// stably (an insertion sort: a run is short and
 	// mostly in order). Answers how many runs moved. A document that
-	// declares `order` nowhere -- its sparse rows name no `us-order` --
-	// costs one walk of those rows and changes nothing.
-	if usedtext.UtSparseAny(rows, usedtext.UsOrder()) == 0 {
+	// declares `order` and the group nowhere -- its sparse rows name
+	// neither slot -- costs one walk of those rows and changes nothing.
+	var byOrder int32 = usedtext.UtSparseAny(rows, usedtext.UsOrder())
+	var byGroup int32 = usedtext.UtSparseAny(rows, usedtext.UsWebkitBoxOrdinalGroup())
+	if (byOrder == 0) && (byGroup == 0) {
 		return 0
 	}
 	var n int32 = boxtree.BxCount(boxes)
@@ -354,14 +371,15 @@ func LoOrderItems(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cell
 	for b < n {
 		var inner int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
 		var count int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
-		if ((count > 1) && ((inner == display.ItFlex()) || (inner == display.ItGrid()))) && (usedtext.UtLegacyFlexbox(t, rows, boxtree.BxAt(boxes, b, boxtree.BfEl())) == 0) {
+		if (count > 1) && ((inner == display.ItFlex()) || (inner == display.ItGrid())) {
 			var run0 int32 = boxtree.BxAt(boxes, b, boxtree.BfFirst())
+			var legacy int32 = usedtext.UtLegacyFlexbox(t, rows, boxtree.BxAt(boxes, b, boxtree.BfEl()))
 			var any int32 = 0
 			var i int32 = 0
 			port.CellsDrop(keys, 0)
-			for i < count {
+			for (i < count) && (((legacy == 1) && (byGroup == 1)) || ((legacy == 0) && (byOrder == 1))) {
 				var kk int32 = kidsV[run0+i]
-				var key int32 = loOrderKey(boxes, t, rows, kk)
+				var key int32 = loOrderKey(boxes, t, rows, kk, legacy)
 				if key != 0 {
 					any = 1
 				}
@@ -419,6 +437,7 @@ func LoOrderRanks(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cell
 	var marks *port.Cells = port.NewCells()
 	var slots *port.Cells = port.NewCells()
 	var sparse int32 = usedtext.UtSparseAny(rows, usedtext.UsOrder())
+	var gsparse int32 = usedtext.UtSparseAny(rows, usedtext.UsWebkitBoxOrdinalGroup())
 	var dealt int32 = 0
 	var b int32 = 0
 	// D1667: a box's place starts as its RANK, not its number, and
@@ -436,7 +455,7 @@ func LoOrderRanks(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cell
 		var any int32 = 0
 		if (count > 1) && ((inner == display.ItFlex()) || (inner == display.ItGrid())) {
 			var i int32 = 0
-			var keyed int32 = 1 - usedtext.UtLegacyFlexbox(t, rows, boxtree.BxAt(boxes, rb, boxtree.BfEl()))
+			var legacy int32 = usedtext.UtLegacyFlexbox(t, rows, boxtree.BxAt(boxes, rb, boxtree.BfEl()))
 			for i < count {
 				var ik int32 = boxtree.BxKid(boxes, kids, rb, i)
 				var ip int32 = boxtree.BxKid(boxes, kids, rb, i-1)
@@ -444,8 +463,8 @@ func LoOrderRanks(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cell
 				if (i > 0) && (boxtree.BxRank(boxes, ik) < boxtree.BxRank(boxes, ip)) {
 					any = 1
 				}
-				if (keyed == 1) && (sparse == 1) {
-					if loOrderKey(boxes, t, rows, ik) != 0 {
+				if ((legacy == 0) && (sparse == 1)) || ((legacy == 1) && (gsparse == 1)) {
+					if loOrderKey(boxes, t, rows, ik, legacy) != 0 {
 						any = 1
 					}
 				}

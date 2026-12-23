@@ -1,0 +1,19 @@
+  FAIL D1841 a -webkit-box lays out and paints its items by ordinal group
+      want "1 p0 [R0,0,6400,1280 B6400,0,6400,1280] | 1 p0 [R0,0,6400,1280 Y6400,0,6400,1280 B12800,0,6400,1280]"
+      got  "1 p0 [B0,0,6400,1280 R6400,0,6400,1280] | 1 p0 [B0,0,6400,1280 R6400,0,6400,1280 Y12800,0,6400,1280]"
+  FAIL D1841 a -webkit-inline-box too, equal groups in document order
+      want "1 p0 [R0,21,6400,1280 B6400,21,6400,1280 Y12800,21,6400,1280]"
+      got  "1 p0 [B0,21,6400,1280 R6400,21,6400,1280 Y12800,21,6400,1280]"
+  FAIL D1841 the group, not order, orders a -webkit-box
+      want "1 p0 [R0,0,6400,1280 B6400,0,6400,1280]"
+      got  "1 p0 [B0,0,6400,1280 R6400,0,6400,1280]"
+  FAIL D1840 :blank: a fixed box with text below, above or left of every page leaves it blank
+      want "3 12800 6400 12800 | 3 12800 6400 12800 | 3 12800 6400 12800"
+      got  "3 12800 12800 12800 | 3 12800 12800 12800 | 3 12800 12800 12800"
+  FAIL D1840 :blank: a box in it moved onto the page by a relative offset counts
+      want "3 12800 12800 12800 | 3 12800 6400 12800"
+      got  "3 12800 12800 12800 | 3 12800 12800 12800"
+  FAIL D1840 :blank: the placement asked is the blank page's
+      want "3 12800 6400 12800 | 3 12800 12800 12800"
+      got  "3 12800 12800 12800 | 3 12800 12800 12800"
+  engine: 3 of 9 (33.3%)

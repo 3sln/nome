@@ -2277,7 +2277,7 @@ internal static class Projloop {
         PjCellsCopy(rlines, lines);
         PjCellsCopy(rintr, intr);
         PjCellsCopy(rtexts, texts);
-        Footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, rfacts, rmodel, brk, rlines, rintr, rheights, psizes, cuts, rtexts, runs, rnotes, Port.NewCells(), Port.NewCells(), cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), praw, pcache, ptext, pnames, pused, pgroups, Port.NewCells(), Port.NewCells(), gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, prog, broot, inline, nextRoom, mode, dir, atomics, Port.NewCells(), Port.NewCells(), Port.NewCells(), wplan, 0, Port.NewCells(), Port.NewCells(), Port.NewCells(), -1, Port.NewCells());
+        Footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, rfacts, rmodel, brk, rlines, rintr, rheights, psizes, cuts, rtexts, runs, rnotes, Port.NewCells(), Port.NewCells(), cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), praw, pcache, ptext, pnames, pused, pgroups, Port.NewCells(), Port.NewCells(), Port.NewCells(), gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, prog, broot, inline, nextRoom, mode, dir, atomics, Port.NewCells(), Port.NewCells(), Port.NewCells(), wplan, 0, Port.NewCells(), Port.NewCells(), Port.NewCells(), -1, Port.NewCells());
         Port.CellsDrop(@out, 0);
         Port.CellsPush(@out, Port.CellsLen(frags));
         Port.CellsAppend(@out, frags, 0, Port.CellsLen(frags));
@@ -2413,6 +2413,46 @@ internal static class Projloop {
         }
         return 0;
     }
+    internal static int PjBlankRecheck(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells fxtokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells @fixed, Port.Cells rel, Port.Cells nodes, Port.Cells text, Port.Cells imgs, Port.Cells palt, Port.Cells pframes, Port.Cells psizes, int mode, int dir) {
+        if (Port.CellsLen(palt) == 0) {
+            return 0;
+        }
+        Port.Cells ink = Port.NewCells();
+        int any = 0;
+        int i = 0;
+        int at = 0;
+        int made = 0;
+        int stride = Footflow.FlAltStride();
+        int fstride = Footpayload.FpdFrameStride();
+        while (i < Round.RdFxCount(@fixed)) {
+            int ib = Footflow.FlBoxInk(boxes, kids, nodes, text, imgs, Round.RdFxAt(@fixed, i, Round.RdFxBox()), 0);
+            Port.CellsPush(ink, ib);
+            if (ib == 1) {
+                any = 1;
+            }
+            i += 1;
+        }
+        while ((at + stride) <= Port.CellsLen(palt)) {
+            int page = Port.CellsAt(palt, at);
+            int geo = at + 2;
+            int avail = Port.CellsAt(palt, geo + Pagectx.PcxGeoInlineField(mode));
+            int room = Port.CellsAt(palt, geo + Pagectx.PcxGeoRoomField(mode));
+            if ((((page + 1) * fstride) <= Port.CellsLen(pframes)) && (((page + 1) * 2) <= Port.CellsLen(psizes))) {
+                if ((any == 0) || (Round.RdFixedInkReaches(frags, links, results, struts, kidbuf, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, ink, rel, avail, room, mode, dir, Port.CellsAt(palt, geo + Pagectx.PcxGeoAreaLeft()), Port.CellsAt(palt, geo + Pagectx.PcxGeoAreaTop()), Port.CellsAt(palt, geo + Pagectx.PcxGeoBoxWidth()), Port.CellsAt(palt, geo + Pagectx.PcxGeoBoxHeight())) == 0)) {
+                    int k = 0;
+                    while (k < fstride) {
+                        Port.CellsSet(pframes, (page * fstride) + k, Port.CellsAt(palt, at + (1 + k)));
+                        k += 1;
+                    }
+                    Port.CellsSet(psizes, page * 2, avail);
+                    Port.CellsSet(psizes, (page * 2) + 1, room);
+                    made += 1;
+                }
+            }
+            at += stride;
+        }
+        return made;
+    }
     internal static int PjRun(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells shapes, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells @out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh, Port.Cells cimg, int carry, int owned, Port.Cells cursorState, Port.Cells summary) {
         // SPEC 2.2's loop over a document already cascaded and boxed:
         // the text, the shrink passes, then rounds until `nome.settle`
@@ -2486,6 +2526,7 @@ internal static class Projloop {
         Port.Cells pgroups = Port.NewCells();
         Port.Cells pmetrics = Port.NewCells();
         Port.Cells pframes = Port.NewCells();
+        Port.Cells palt = Port.NewCells();
         Port.Cells pbudget = Port.NewCells();
         Port.Cells praw = Port.NewCells();
         Port.Cells pmask = Port.NewCells();
@@ -2859,7 +2900,7 @@ internal static class Projloop {
                 }
                 while (again == 1) {
                     again = 0;
-                    Footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, Port.BytesBlob(ptext), pnames, pused, pgroups, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled, hkeys, hvals, Port.NewCells(), fold, folded, coords, geometry, watchedGrid, splits);
+                    Footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, Port.BytesBlob(ptext), pnames, pused, pgroups, pframes, palt, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled, hkeys, hvals, Port.NewCells(), fold, folded, coords, geometry, watchedGrid, splits);
                     if ((fold == 1) && (Port.CellsLen(folded) > 0)) {
                         int reason = PjBatchReason(owned, Port.CellsLen(pagefrags), textFinal, layouts, cacheEarly, boxes, kids, nodes, attrs, text, t, rows, lens, imgs, cimg, model, folded, texts, atomics, tstat, tlinks, pframes, pinsets, noteProg, mode, hkeys);
                         Port.Cells widths = Port.NewCells();
@@ -3265,6 +3306,9 @@ internal static class Projloop {
                 Port.Cells depof = Port.NewCells();
                 Port.Cells absOrigins = Port.NewCells();
                 Round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, Port.NewCells(), @fixed, 0, mode);
+                if (flow == 1) {
+                    PjBlankRecheck(frags, links, results, struts, kidbuf, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, rel, nodes, text, imgs, palt, pframes, psizes, mode, dir);
+                }
                 Round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, psizes, used, inline, nextRoom, mode, dir);
                 Round.RdPlaceOut(frags, links, oof, placed);
                 Round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, Port.NewCells(), abs, 1, mode);

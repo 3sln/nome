@@ -254,7 +254,7 @@ internal static class Layoutfill {
         }
         return got;
     }
-    internal static int LoOrderKey(Port.Cells boxes, byte[] t, Port.Cells rows, int k) {
+    internal static int LoOrderKey(Port.Cells boxes, byte[] t, Port.Cells rows, int k, int legacy) {
         // Child box `k`'s `order` as a sort key. An anonymous item (its
         // text's), a generated box without a node of its own and a text
         // box are 0, the initial value; an absolutely positioned child is
@@ -262,6 +262,12 @@ internal static class Layoutfill {
         // `order: 0`); a list item's outside `::marker` stays ahead of
         // every item (-2^31, which a value is clamped above). A value that
         // is not an `<integer>` reads as 0 (`ut-integer`'s 2^32).
+        // D1841: an item of a LEGACY `-webkit-box` (`legacy` 1) is keyed
+        // by `-webkit-box-ordinal-group` less one instead -- the Compatibility
+        // Standard maps it to `order`, and 2009's box ordering reads it in
+        // place of `order`, which such a box does not read -- so the initial
+        // group 1 is key 0, as an anonymous item's is; the grammar admits only
+        // positive groups.
         int el = Boxtree.BxAt(boxes, k, Boxtree.BfEl());
         if (el == Boxtree.BxMarker()) {
             return -2147483647 - 1;
@@ -272,7 +278,16 @@ internal static class Layoutfill {
         if (Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtOutOfFlow()) >= 0) {
             return 0;
         }
-        long v = Usedtext.UtInteger(t, rows, el, Usedtext.UsOrder());
+        long v = (long) 0;
+        if (legacy == 1) {
+            v = Usedtext.UtInteger(t, rows, el, Usedtext.UsWebkitBoxOrdinalGroup());
+            if (v == (((long) 65536) * ((long) 65536))) {
+                return 0;
+            }
+            v -= (long) 1;
+        } else {
+            v = Usedtext.UtInteger(t, rows, el, Usedtext.UsOrder());
+        }
         if (v > ((long) 2147483647)) {
             if (v == (((long) 65536) * ((long) 65536))) {
                 return 0;
@@ -286,13 +301,15 @@ internal static class Layoutfill {
     }
     public static int LoOrderItems(Port.Cells boxes, Port.Cells kids, byte[] t, Port.Cells rows) {
         // Sorts the child run of every flex and grid container by
-        // `lo-order-key` -- not a LEGACY `-webkit-box` (B24), whose order
-        // is `-webkit-box-ordinal-group`'s, which nome does not read --
-        // `lo-order-key`, stably (an insertion sort: a run is short and
+        // `lo-order-key` -- a LEGACY `-webkit-box` (B24) by its items'
+        // `-webkit-box-ordinal-group` (D1841), its `order` not read --
+        // stably (an insertion sort: a run is short and
         // mostly in order). Answers how many runs moved. A document that
-        // declares `order` nowhere -- its sparse rows name no `us-order` --
-        // costs one walk of those rows and changes nothing.
-        if (Usedtext.UtSparseAny(rows, Usedtext.UsOrder()) == 0) {
+        // declares `order` and the group nowhere -- its sparse rows name
+        // neither slot -- costs one walk of those rows and changes nothing.
+        int byOrder = Usedtext.UtSparseAny(rows, Usedtext.UsOrder());
+        int byGroup = Usedtext.UtSparseAny(rows, Usedtext.UsWebkitBoxOrdinalGroup());
+        if ((byOrder == 0) && (byGroup == 0)) {
             return 0;
         }
         int n = Boxtree.BxCount(boxes);
@@ -302,14 +319,15 @@ internal static class Layoutfill {
         while (b < n) {
             int inner = Boxtree.BxAt(boxes, b, Boxtree.BfInner());
             int count = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
-            if (((count > 1) && ((inner == Display.ItFlex()) || (inner == Display.ItGrid()))) && (Usedtext.UtLegacyFlexbox(t, rows, Boxtree.BxAt(boxes, b, Boxtree.BfEl())) == 0)) {
+            if ((count > 1) && ((inner == Display.ItFlex()) || (inner == Display.ItGrid()))) {
                 int run0 = Boxtree.BxAt(boxes, b, Boxtree.BfFirst());
+                int legacy = Usedtext.UtLegacyFlexbox(t, rows, Boxtree.BxAt(boxes, b, Boxtree.BfEl()));
                 int any = 0;
                 int i = 0;
                 Port.CellsDrop(keys, 0);
-                while (i < count) {
+                while ((i < count) && (((legacy == 1) && (byGroup == 1)) || ((legacy == 0) && (byOrder == 1)))) {
                     int kk = Port.CellsAt(kids, run0 + i);
-                    int key = LoOrderKey(boxes, t, rows, kk);
+                    int key = LoOrderKey(boxes, t, rows, kk, legacy);
                     if (key != 0) {
                         any = 1;
                     }
@@ -366,6 +384,7 @@ internal static class Layoutfill {
         Port.Cells marks = Port.NewCells();
         Port.Cells slots = Port.NewCells();
         int sparse = Usedtext.UtSparseAny(rows, Usedtext.UsOrder());
+        int gsparse = Usedtext.UtSparseAny(rows, Usedtext.UsWebkitBoxOrdinalGroup());
         int dealt = 0;
         int b = 0;
         // D1667: a box's place starts as its RANK, not its number, and
@@ -383,7 +402,7 @@ internal static class Layoutfill {
             int any = 0;
             if ((count > 1) && ((inner == Display.ItFlex()) || (inner == Display.ItGrid()))) {
                 int i = 0;
-                int keyed = 1 - Usedtext.UtLegacyFlexbox(t, rows, Boxtree.BxAt(boxes, rb, Boxtree.BfEl()));
+                int legacy = Usedtext.UtLegacyFlexbox(t, rows, Boxtree.BxAt(boxes, rb, Boxtree.BfEl()));
                 while (i < count) {
                     int ik = Boxtree.BxKid(boxes, kids, rb, i);
                     int ip = Boxtree.BxKid(boxes, kids, rb, i - 1);
@@ -391,8 +410,8 @@ internal static class Layoutfill {
                     if ((i > 0) && (Boxtree.BxRank(boxes, ik) < Boxtree.BxRank(boxes, ip))) {
                         any = 1;
                     }
-                    if ((keyed == 1) && (sparse == 1)) {
-                        if (LoOrderKey(boxes, t, rows, ik) != 0) {
+                    if (((legacy == 0) && (sparse == 1)) || ((legacy == 1) && (gsparse == 1))) {
+                        if (LoOrderKey(boxes, t, rows, ik, legacy) != 0) {
                             any = 1;
                         }
                     }

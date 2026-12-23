@@ -1,0 +1,17 @@
+D1840/D1841 mutants: each baked into a snapshot of the tree and run as
+`kin/scripts/remote-gates engine` (GitHub Linux, the whole engine gate; the
+runner emits gen/ from the mutant source). 8 of 8 RED, each only on its
+own rows (the engine's other rows all pass: 7,388 rows in all).
+
+M1 pj-blank-recheck never runs (flow 1 -> 7)            run 51429041060  3 D1840 rows FAIL (below/above/left, relative offset, blank page's placement)
+M2 rd-fx-meets drops the "ends before the page box's left" test
+                                                         run 51429081913  1 FAIL: below, above or left of every page
+M3 the fragments inside the fixed box are not asked      run 51429101854  1 FAIL: a box in it moved onto the page by a relative offset
+M4 a child's relative y offset is ignored               run 51429144994  1 FAIL: the relative-offset row
+M5 the page box and area asked are the frame the page has (pframes), not its :blank frame
+                                                         run 51432444491  1 FAIL: the placement asked is the blank page's
+                                                         (a first M5, run 51429165401, did not compile -- Go's unused `geo` -- and was replaced)
+M6 a legacy box keys its items by order, not the group  run 51429211234  3 D1841 rows FAIL
+M7 a legacy box is sorted only when some `order` is declared
+                                                         run 51429231140  2 FAIL (the third row declares order)
+M8 the grammar is <integer> (0 and negatives valid)     run 51429252554  1 FAIL: the "group of 0 or below" control

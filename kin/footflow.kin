@@ -17,7 +17,7 @@
                                    fg-frame-keep-self fg-frame-lend-snap fg-snap fg-snap-dense fg-packed
                                    fg-nth-name fg-nth-name-blank fg-vensure fg-vcell fg-vframe fg-vblank]]
             [nome.pagenames :refer [pn-context]]
-            [nome.pagectx :refer [pcx-geo-inline-field pcx-geo-room-field]]
+            [nome.pagectx :refer [pcx-geo-inline-field pcx-geo-room-field pcx-geo-stride]]
             [nome.footarea :refer [fa-style fa-overhead fa-limit]]
             [nome.margin :refer [mg-context]]
             [nome.footpara :refer [fp-layout fp-costs fp-prepare fp-update]]
@@ -719,7 +719,7 @@
   (cells-drop tlog 0)
   (return 0))
 
-(defn ^I32 fl-box-ink [^Cells boxes ^Cells kids ^Cells nodes ^Cells text ^Cells imgs
+(defn ^:pub ^I32 fl-box-ink [^Cells boxes ^Cells kids ^Cells nodes ^Cells text ^Cells imgs
                       ^I32 b ^I32 depth]
   (comment "D1430: whether box `b`'s subtree holds printable content other")
   (comment "than backgrounds and borders (css-page-3 3.2): a text box with a")
@@ -933,6 +933,10 @@
   (if (== slot 2) (cells-swap main g2))
   (return 0))
 
+;; D1840: a row of `fl-run`'s `palt` -- the blank page's number, then the frame
+;; `fg-vframe` writes for it as `:blank` (its name id and its geometry cells).
+(defn ^:pub ^I32 fl-alt-stride [] (return (+ 2 (pcx-geo-stride))))
+
 (defn ^:pub ^I32 fl-run [^:mut ^Cells frags ^:mut ^Cells links
                          ^:mut ^Cells pagefrags ^:mut ^Cells pages
                          ^:mut ^Cells state ^Cells boxes ^Cells kids
@@ -946,7 +950,7 @@
                          ^:mut ^Cells footer ^:mut ^Cells flinks ^:mut ^Cells fanchors ^:mut ^Cells funi
                          ^Cells raw ^Cells pcache ^Blob ptext ^Cells pnames ^Cells pused
                          ^Cells pgroups
-                         ^:mut ^Cells pframes ^:mut ^Cells pbudget ^Cells gridcols ^Cells track-intr ^I32 tracks ^I32 tables
+                         ^:mut ^Cells pframes ^:mut ^Cells palt ^:mut ^Cells pbudget ^Cells gridcols ^Cells track-intr ^I32 tracks ^I32 tables
                          ^Cells insets
                          ^I32 first-name ^I32 force-reflow
                          ^I32 rel ^I32 font ^I32 vw ^I32 vh
@@ -959,7 +963,7 @@
   (cells-drop frags 0) (cells-drop links 0) (cells-drop pagefrags 0)
   (cells-drop fcalled 0) (cells-drop hkeys 0) (cells-drop hvals 0)
   (cells-drop noteout 0) (cells-drop arects 0)
-  (cells-drop sizes 0) (cells-drop pframes 0) (cells-drop pbudget 0)
+  (cells-drop sizes 0) (cells-drop pframes 0) (cells-drop palt 0) (cells-drop pbudget 0)
   (cells-drop footer 0) (cells-drop flinks 0) (cells-drop fanchors 0) (cells-drop funi 0)
   (fl-bind boxes kids nodes texts runs lines heights atomics records)
   (let [^Cells called (new-cells) ^Cells tokens (new-cells)
@@ -1392,7 +1396,20 @@
                                        vcache blank (pcx-geo-inline-field mode))
                     ^I32 bh (fg-vcell cpg pcache vcache next-name blank prog (pcx-geo-room-field mode))]
                 (cells-push pagefrags -1) (cells-push pbudget 0) (cells-push sizes bw) (cells-push sizes bh)
-                (fg-vframe cpg pcache vcache next-name blank prog pframes)))))
+                (fg-vframe cpg pcache vcache next-name blank prog pframes)
+                (comment "D1840: AND THE FRAME IT HAS IF IT IS BLANK after all, when")
+                (comment "a fixed box's printable content took `:blank` from it here,")
+                (comment "before any fixed box is placed: `palt` keeps the page and")
+                (comment "that frame (`fl-alt-stride` cells), and `pj-blank-recheck`")
+                (comment "gives it the page once the fixed boxes placed on it as a")
+                (comment "blank page are wholly off its page box. A blank page opens")
+                (comment "no group (`open` 0), so asking again changes no group state.")
+                (if (== inked 1)
+                  (let [^I32 blank-name (fl-src-nth cpg boxes kids ptext pnames lines tokens model main-model lent root
+                                                    pgroups gstart blank 0 1 pending-name)]
+                    (fg-vensure cpg cdt cdx cdb pgroups mode dir prog blank-name vcache)
+                    (cells-push palt blank)
+                    (fg-vframe cpg pcache vcache blank-name blank prog palt)))))))
         (comment "D1813. Wait until another page is certain. Only the last")
         (comment "page's ids and progress bases survive for token undo and")
         (comment "geometry changes. No page tree survives a fold.")

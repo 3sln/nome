@@ -290,7 +290,7 @@ pub(crate) fn lo_spans(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     }
     return got;
 }
-pub(crate) fn lo_order_key(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, k: i32) -> i32 {
+pub(crate) fn lo_order_key(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, k: i32, legacy: i32) -> i32 {
     // Child box `k`'s `order` as a sort key. An anonymous item (its
     // text's), a generated box without a node of its own and a text
     // box are 0, the initial value; an absolutely positioned child is
@@ -298,6 +298,12 @@ pub(crate) fn lo_order_key(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut 
     // `order: 0`); a list item's outside `::marker` stays ahead of
     // every item (-2^31, which a value is clamped above). A value that
     // is not an `<integer>` reads as 0 (`ut-integer`'s 2^32).
+    // D1841: an item of a LEGACY `-webkit-box` (`legacy` 1) is keyed
+    // by `-webkit-box-ordinal-group` less one instead -- the Compatibility
+    // Standard maps it to `order`, and 2009's box ordering reads it in
+    // place of `order`, which such a box does not read -- so the initial
+    // group 1 is key 0, as an anonymous item's is; the grammar admits only
+    // positive groups.
     let el: i32 = bx_at(boxes, k, bf_el());
     if el == bx_marker() {
         return -2147483647 - 1;
@@ -308,7 +314,16 @@ pub(crate) fn lo_order_key(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut 
     if ut_word(t, rows, el, us_position(), kwt_out_of_flow()) >= 0 {
         return 0;
     }
-    let v: i64 = ut_integer(t, rows, el, us_order());
+    let mut v: i64 = 0 as i64;
+    if legacy == 1 {
+        v = ut_integer(t, rows, el, us_webkit_box_ordinal_group());
+        if v == ((65536 as i64) * (65536 as i64)) {
+            return 0;
+        }
+        v -= 1 as i64;
+    } else {
+        v = ut_integer(t, rows, el, us_order());
+    }
     if v > (2147483647 as i64) {
         if v == ((65536 as i64) * (65536 as i64)) {
             return 0;
@@ -322,13 +337,15 @@ pub(crate) fn lo_order_key(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut 
 }
 pub fn lo_order_items(boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells) -> i32 {
     // Sorts the child run of every flex and grid container by
-    // `lo-order-key` -- not a LEGACY `-webkit-box` (B24), whose order
-    // is `-webkit-box-ordinal-group`'s, which nome does not read --
-    // `lo-order-key`, stably (an insertion sort: a run is short and
+    // `lo-order-key` -- a LEGACY `-webkit-box` (B24) by its items'
+    // `-webkit-box-ordinal-group` (D1841), its `order` not read --
+    // stably (an insertion sort: a run is short and
     // mostly in order). Answers how many runs moved. A document that
-    // declares `order` nowhere -- its sparse rows name no `us-order` --
-    // costs one walk of those rows and changes nothing.
-    if ut_sparse_any(rows, us_order()) == 0 {
+    // declares `order` and the group nowhere -- its sparse rows name
+    // neither slot -- costs one walk of those rows and changes nothing.
+    let by_order: i32 = ut_sparse_any(rows, us_order());
+    let by_group: i32 = ut_sparse_any(rows, us_webkit_box_ordinal_group());
+    if (by_order == 0) && (by_group == 0) {
         return 0;
     }
     let n: i32 = bx_count(boxes);
@@ -338,14 +355,15 @@ pub fn lo_order_items(boxes: &mut crate::port::Cells, mut kids: &mut crate::port
     while b < n {
         let inner: i32 = bx_at(boxes, b, bf_inner());
         let count: i32 = bx_at(boxes, b, bf_count());
-        if ((count > 1) && ((inner == it_flex()) || (inner == it_grid()))) && (ut_legacy_flexbox(t, rows, bx_at(boxes, b, bf_el())) == 0) {
+        if (count > 1) && ((inner == it_flex()) || (inner == it_grid())) {
             let run0: i32 = bx_at(boxes, b, bf_first());
+            let legacy: i32 = ut_legacy_flexbox(t, rows, bx_at(boxes, b, bf_el()));
             let mut any: i32 = 0;
             let mut i: i32 = 0;
             crate::port::cells_drop(keys, 0);
-            while i < count {
+            while (i < count) && (((legacy == 1) && (by_group == 1)) || ((legacy == 0) && (by_order == 1))) {
                 let kk: i32 = crate::port::cells_at(kids, run0 + i);
-                let key: i32 = lo_order_key(boxes, t, rows, kk);
+                let key: i32 = lo_order_key(boxes, t, rows, kk, legacy);
                 if key != 0 {
                     any = 1;
                 }
@@ -402,6 +420,7 @@ pub fn lo_order_ranks(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
     let marks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let slots: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let sparse: i32 = ut_sparse_any(rows, us_order());
+    let gsparse: i32 = ut_sparse_any(rows, us_webkit_box_ordinal_group());
     let mut dealt: i32 = 0;
     let mut b: i32 = 0;
     // D1667: a box's place starts as its RANK, not its number, and
@@ -419,7 +438,7 @@ pub fn lo_order_ranks(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
         let mut any: i32 = 0;
         if (count > 1) && ((inner == it_flex()) || (inner == it_grid())) {
             let mut i: i32 = 0;
-            let keyed: i32 = 1 - ut_legacy_flexbox(t, rows, bx_at(boxes, rb, bf_el()));
+            let legacy: i32 = ut_legacy_flexbox(t, rows, bx_at(boxes, rb, bf_el()));
             while i < count {
                 let ik: i32 = bx_kid(boxes, kids, rb, i);
                 let ip: i32 = bx_kid(boxes, kids, rb, i - 1);
@@ -427,8 +446,8 @@ pub fn lo_order_ranks(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
                 if (i > 0) && (bx_rank(boxes, ik) < bx_rank(boxes, ip)) {
                     any = 1;
                 }
-                if (keyed == 1) && (sparse == 1) {
-                    if lo_order_key(boxes, t, rows, ik) != 0 {
+                if ((legacy == 0) && (sparse == 1)) || ((legacy == 1) && (gsparse == 1)) {
+                    if lo_order_key(boxes, t, rows, ik, legacy) != 0 {
                         any = 1;
                     }
                 }

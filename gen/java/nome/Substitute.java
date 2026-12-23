@@ -925,6 +925,16 @@ final class Substitute {
             }
             return 1;
         }
+        // D1841: `-webkit-box-ordinal-group` starts 1.
+        if (field == 89) {
+            if (n != 1) {
+                return 0;
+            }
+            if (Port.bytesAt(v, 0) != 49) {
+                return 0;
+            }
+            return 1;
+        }
         // D1555: `order` starts 0.
         if (field == 88) {
             if (n != 1) {

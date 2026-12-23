@@ -2490,7 +2490,7 @@ func pjFlowReplay(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts 
 	pjCellsCopy(rlines, lines)
 	pjCellsCopy(rintr, intr)
 	pjCellsCopy(rtexts, texts)
-	footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, rfacts, rmodel, brk, rlines, rintr, rheights, psizes, cuts, rtexts, runs, rnotes, port.NewCells(), port.NewCells(), cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), praw, pcache, ptext, pnames, pused, pgroups, port.NewCells(), port.NewCells(), gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, prog, broot, inline, nextRoom, mode, dir, atomics, port.NewCells(), port.NewCells(), port.NewCells(), wplan, 0, port.NewCells(), port.NewCells(), port.NewCells(), -1, port.NewCells())
+	footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, rfacts, rmodel, brk, rlines, rintr, rheights, psizes, cuts, rtexts, runs, rnotes, port.NewCells(), port.NewCells(), cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), praw, pcache, ptext, pnames, pused, pgroups, port.NewCells(), port.NewCells(), port.NewCells(), gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, prog, broot, inline, nextRoom, mode, dir, atomics, port.NewCells(), port.NewCells(), port.NewCells(), wplan, 0, port.NewCells(), port.NewCells(), port.NewCells(), -1, port.NewCells())
 	port.CellsDrop(out, 0)
 	port.CellsPush(out, port.CellsLen(frags))
 	port.CellsAppend(out, frags, 0, port.CellsLen(frags))
@@ -2643,6 +2643,50 @@ func pjFoldFacts(facts *port.Cells) int32 {
 	return 0
 }
 
+func pjBlankRecheck(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, fxtokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, fixed *port.Cells, rel *port.Cells, nodes *port.Cells, text *port.Cells, imgs *port.Cells, palt *port.Cells, pframes *port.Cells, psizes *port.Cells, mode int32, dir int32) int32 {
+	paltV := palt.V
+	pframesV := pframes.V
+	psizesV := psizes.V
+	if int32(len(paltV)) == 0 {
+		return 0
+	}
+	var ink *port.Cells = port.NewCells()
+	var any int32 = 0
+	var i int32 = 0
+	var at int32 = 0
+	var made int32 = 0
+	var stride int32 = footflow.FlAltStride()
+	var fstride int32 = footpayload.FpdFrameStride()
+	for i < round.RdFxCount(fixed) {
+		var ib int32 = footflow.FlBoxInk(boxes, kids, nodes, text, imgs, round.RdFxAt(fixed, i, round.RdFxBox()), 0)
+		port.CellsPush(ink, ib)
+		if ib == 1 {
+			any = 1
+		}
+		i += 1
+	}
+	for (at + stride) <= int32(len(paltV)) {
+		var page int32 = paltV[at]
+		var geo int32 = at + 2
+		var avail int32 = paltV[geo+pagectx.PcxGeoInlineField(mode)]
+		var room int32 = paltV[geo+pagectx.PcxGeoRoomField(mode)]
+		if (((page + 1) * fstride) <= int32(len(pframesV))) && (((page + 1) * 2) <= int32(len(psizesV))) {
+			if (any == 0) || (round.RdFixedInkReaches(frags, links, results, struts, kidbuf, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, ink, rel, avail, room, mode, dir, paltV[geo+pagectx.PcxGeoAreaLeft()], paltV[geo+pagectx.PcxGeoAreaTop()], paltV[geo+pagectx.PcxGeoBoxWidth()], paltV[geo+pagectx.PcxGeoBoxHeight()]) == 0) {
+				var k int32 = 0
+				for k < fstride {
+					pframesV[(page*fstride)+k] = paltV[at+(1+k)]
+					k += 1
+				}
+				psizesV[page*2] = avail
+				psizesV[(page*2)+1] = room
+				made += 1
+			}
+		}
+		at += stride
+	}
+	return made
+}
+
 func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, share *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, shapes *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32, cimg *port.Cells, carry int32, owned int32, cursorState *port.Cells, summary *port.Cells) int32 {
 	cursorStateV := cursorState.V
 	// SPEC 2.2's loop over a document already cascaded and boxed:
@@ -2717,6 +2761,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var pgroups *port.Cells = port.NewCells()
 	var pmetrics *port.Cells = port.NewCells()
 	var pframes *port.Cells = port.NewCells()
+	var palt *port.Cells = port.NewCells()
 	var pbudget *port.Cells = port.NewCells()
 	var praw *port.Cells = port.NewCells()
 	var pmask *port.Cells = port.NewCells()
@@ -3090,7 +3135,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			}
 			for again == 1 {
 				again = 0
-				footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, port.BytesBlob(ptext), pnames, pused, pgroups, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled, hkeys, hvals, port.NewCells(), fold, folded, coords, geometry, watchedGrid, splits)
+				footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, port.BytesBlob(ptext), pnames, pused, pgroups, pframes, palt, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled, hkeys, hvals, port.NewCells(), fold, folded, coords, geometry, watchedGrid, splits)
 				if (fold == 1) && (port.CellsLen(folded) > 0) {
 					var reason int32 = pjBatchReason(owned, port.CellsLen(pagefrags), textFinal, layouts, cacheEarly, boxes, kids, nodes, attrs, text, t, rows, lens, imgs, cimg, model, folded, texts, atomics, tstat, tlinks, pframes, pinsets, noteProg, mode, hkeys)
 					var widths *port.Cells = port.NewCells()
@@ -3496,6 +3541,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			var depof *port.Cells = port.NewCells()
 			var absOrigins *port.Cells = port.NewCells()
 			round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, port.NewCells(), fixed, 0, mode)
+			if flow == 1 {
+				pjBlankRecheck(frags, links, results, struts, kidbuf, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, rel, nodes, text, imgs, palt, pframes, psizes, mode, dir)
+			}
 			round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, inline, nextRoom, mode, dir)
 			round.RdPlaceOut(frags, links, oof, placed)
 			round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, port.NewCells(), abs, 1, mode)

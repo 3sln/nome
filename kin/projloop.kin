@@ -72,10 +72,10 @@
             [nome.flowpage :refer [fg-same-widths fg-content fg-all-handed fg-adjust fg-declared fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw fg-raw-packed fg-raw-dense fg-raw-swap-in fg-raw-swap-out fg-inset-flow fg-insets
                                    fg-groups-init fg-nth-name fg-vgeo fg-past-frames fg-item-flags]]
             [nome.intrinsic :refer [in-fill-c in-fill-changed in-replace-changed in-fill-changed-x in-replace-changed-x]]
-            [nome.footflow :refer [fl-init fl-widths fl-body-mask fl-run]]
+            [nome.footflow :refer [fl-init fl-widths fl-body-mask fl-run fl-alt-stride fl-box-ink]]
             [nome.footarea :refer [fa-style fa-tape]]
             [nome.footpara :refer [fp-tapes]]
-            [nome.footpayload :refer [fpd-marker fpd-frame-view fpd-frames]]
+            [nome.footpayload :refer [fpd-marker fpd-frame-view fpd-frames fpd-frame-stride]]
             [nome.footnote :refer [fn-record-count]]
             [nome.blocklayout :refer [bm-resolve-blocks bm-resolve-blocks-keep bm-complete-fragment-edges bm-atomic-pct-blocks]]
             [nome.tabledata :refer [td-slot]]
@@ -91,7 +91,7 @@
                                 rd-bands-same rd-push-band-digests
                                 rd-propagate-breaks rd-grid-breaks rd-flex-widths
                                 rd-grid-widths rd-shrink-inline-blocks rd-settle-shrunk
-                                rd-table-repeat-windows rd-column-rules rd-place-atomics rd-place-atomics-from rd-place-atomics-wm rd-fp-count rd-abs-pages rd-statics-later rd-fixed-from
+                                rd-table-repeat-windows rd-column-rules rd-place-atomics rd-place-atomics-from rd-place-atomics-wm rd-fp-count rd-abs-pages rd-statics-later rd-fixed-from rd-fx-count rd-fx-at rd-fx-box rd-fixed-ink-reaches
                                 rd-inline-blocks rd-inline-blocks-from rd-statics rd-fixed rd-place-out
                                 rd-place-out rd-absolute rd-rel-percent
                                 rd-place-shift rd-progression rd-projection-progression
@@ -103,7 +103,7 @@
             [nome.pageref :refer [xp-begin-indexed xp-count xp-prepare xp-apply-plan xp-end
                                   xp-footnote-values]]
             [nome.pagesel :refer [pm-nth-conds pm-cond-unblank]]
-            [nome.pagectx :refer [pcx-geo-stride pcx-geo-area-width pcx-geo-area-height
+            [nome.pagectx :refer [pcx-geo-stride pcx-geo-area-width pcx-geo-area-height pcx-geo-area-left pcx-geo-area-top pcx-geo-box-width pcx-geo-box-height
                                   pcx-geo-inline-field pcx-geo-room-field
                                   pcx-footnote-tape-marker pcx-page-bg-marker pcx-page-bgi-marker pcx-page-bgi-stride pcx-page-border-marker pcx-page-border-stride
                                   pcx-page-bg-stride pcx-page-sheet-marker pcx-page-sheet-stride
@@ -1969,7 +1969,7 @@
             rmodel brk rlines rintr rheights psizes cuts rtexts runs rnotes (new-cells) (new-cells)
             cpg cdt cdx cdb t rows share attrs text wmd imgs pgen pimg faces fdesc fspan
             (new-cells) (new-cells) (new-cells) (new-cells) praw pcache ptext pnames pused
-            pgroups (new-cells) (new-cells) gridcols track-intr tracks tables pinsets pfirst pvary relem root vw vh
+            pgroups (new-cells) (new-cells) (new-cells) gridcols track-intr tracks tables pinsets pfirst pvary relem root vw vh
             prog broot inline next-room mode dir atomics (new-cells) (new-cells) (new-cells) wplan
             0 (new-cells) (new-cells) (new-cells) -1 (new-cells))
     (cells-drop out 0)
@@ -2064,6 +2064,60 @@
                   (set i (+ i 1))))))))
   (return 0))
 
+;; D1840: AN INSERTED PAGE A FIXED BOX'S INK DID NOT REACH IS BLANK. The flow
+;; (`fl-run`) takes `:blank` from an inserted page when any fixed box holds
+;; printable content (D1430), before the fixed boxes are placed, and keeps the
+;; page's frame as `:blank` in `palt`. Here, with the fixed boxes' rows and
+;; static positions known, each such page asks `rd-fixed-ink-reaches` whether
+;; an inked fixed box placed on it AS A BLANK PAGE (that frame's page area and
+;; page box) meets its page box; where none does the page is content-empty
+;; (css-page-3 3.2) and takes that frame and its area size, so `rd-fixed`
+;; then places the fixed boxes against it. Asked of the blank frame, the
+;; answer holds of the page it gives: a box off the page as `:blank` is off
+;; the page the page becomes. Answers how many pages became blank.
+(defn ^I32 pj-blank-recheck [^:mut ^Cells frags ^:mut ^Cells links
+                             ^:mut ^Cells results ^:mut ^Cells struts
+                             ^:mut ^Cells kidbuf ^:mut ^Cells fxtokens ^:mut ^Cells cands
+                             ^:mut ^Cells poi ^:mut ^Cells pob
+                             ^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                             ^:mut ^Cells flts ^Cells brk ^Cells lines ^Cells intr
+                             ^Cells heights ^Cells fixed ^Cells rel ^Cells nodes ^Cells text ^Cells imgs
+                             ^Cells palt ^:mut ^Cells pframes ^:mut ^Cells psizes
+                             ^I32 mode ^I32 dir]
+  (if (== (cells-len palt) 0) (return 0))
+  (let [^Cells ink (new-cells)
+        ^:mut ^I32 any 0 ^:mut ^I32 i 0 ^:mut ^I32 at 0 ^:mut ^I32 made 0
+        ^I32 stride (fl-alt-stride) ^I32 fstride (fpd-frame-stride)]
+    (while (< i (rd-fx-count fixed))
+      (let [^I32 ib (fl-box-ink boxes kids nodes text imgs (rd-fx-at fixed i (rd-fx-box)) 0)]
+        (cells-push ink ib)
+        (if (== ib 1) (set any 1))
+        (set i (+ i 1))))
+    (while (<= (+ at stride) (cells-len palt))
+      (let [^I32 page (cells-at palt at)
+            ^I32 geo (+ at 2)
+            ^I32 avail (cells-at palt (+ geo (pcx-geo-inline-field mode)))
+            ^I32 room (cells-at palt (+ geo (pcx-geo-room-field mode)))]
+        (if (and (<= (* (+ page 1) fstride) (cells-len pframes))
+                 (<= (* (+ page 1) 2) (cells-len psizes)))
+          (if (or (== any 0)
+                  (== (rd-fixed-ink-reaches frags links results struts kidbuf fxtokens cands poi pob
+                                            boxes kids facts model flts brk lines intr heights fixed ink rel
+                                            avail room mode dir
+                                            (cells-at palt (+ geo (pcx-geo-area-left)))
+                                            (cells-at palt (+ geo (pcx-geo-area-top)))
+                                            (cells-at palt (+ geo (pcx-geo-box-width)))
+                                            (cells-at palt (+ geo (pcx-geo-box-height)))) 0))
+            (let [^:mut ^I32 k 0]
+              (while (< k fstride)
+                (do (cells-set pframes (+ (* page fstride) k) (cells-at palt (+ at (+ 1 k))))
+                    (set k (+ k 1))))
+              (cells-set psizes (* page 2) avail)
+              (cells-set psizes (+ (* page 2) 1) room)
+              (set made (+ made 1)))))
+        (set at (+ at stride))))
+    (return made)))
+
 (defn ^I32 pj-run [^Cells boxes ^Cells kids ^:mut ^Cells nodes
                              ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows ^Cells share
                              ^Cells sizes ^Cells lens ^Cells wmd ^Cells imgs
@@ -2140,7 +2194,7 @@
         ^Cells footer (new-cells) ^Cells flinks (new-cells)
         ^Cells fanchors (new-cells) ^Cells funi (new-cells)
         ^Bytes ptext (new-bytes) ^Cells pnames (new-cells) ^Cells pused (new-cells)
-        ^Cells pcache (new-cells) ^Cells pgroups (new-cells) ^Cells pmetrics (new-cells) ^Cells pframes (new-cells) ^Cells pbudget (new-cells) ^Cells praw (new-cells) ^Cells pmask (new-cells)
+        ^Cells pcache (new-cells) ^Cells pgroups (new-cells) ^Cells pmetrics (new-cells) ^Cells pframes (new-cells) ^Cells palt (new-cells) ^Cells pbudget (new-cells) ^Cells praw (new-cells) ^Cells pmask (new-cells)
         ^Cells pinsets (new-cells)
         ^Cells hkeys (new-cells) ^Cells hvals (new-cells)
         ^Cells pview (new-cells) ^:mut ^I32 pfirst 0 ^:mut ^I32 pvary 0 ^:mut ^I32 pwidth 0
@@ -2479,7 +2533,7 @@
                       model brk lines intr heights psizes cuts texts runs notes noteout arects
                       cpg cdt cdx cdb t rows share attrs text wmd imgs pgen pimg faces fdesc fspan
                       footer flinks fanchors funi praw pcache (bytes-blob ptext) pnames pused
-                      pgroups pframes pbudget gridcols track-intr tracks tables pinsets pfirst pvary relem root vw vh
+                      pgroups pframes palt pbudget gridcols track-intr tracks tables pinsets pfirst pvary relem root vw vh
                       note-prog broot inline next-room mode dir atomics fcalled hkeys hvals (new-cells)
                       fold folded coords geometry watched-grid splits)
                     (if (and (== fold 1) (> (cells-len folded) 0))
@@ -2811,6 +2865,10 @@
                   ^Cells depof (new-cells) ^Cells abs-origins (new-cells)]
               (rd-statics frags links boxes kids model posn lines heights facts
                           (new-cells) fixed 0 mode)
+              (if (== flow 1)
+                (pj-blank-recheck frags links results struts kidbuf oftok cands poi pob
+                                  boxes kids facts model flts brk lines intr heights fixed rel
+                                  nodes text imgs palt pframes psizes mode dir))
               (rd-fixed frags links results struts kidbuf oof oftok cands poi pob
                         boxes kids facts model flts brk lines intr heights fixed
                         psizes used inline next-room mode dir)

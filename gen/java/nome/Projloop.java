@@ -2277,7 +2277,7 @@ final class Projloop {
         pjCellsCopy(rlines, lines);
         pjCellsCopy(rintr, intr);
         pjCellsCopy(rtexts, texts);
-        Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, rfacts, rmodel, brk, rlines, rintr, rheights, psizes, cuts, rtexts, runs, rnotes, Port.newCells(), Port.newCells(), cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), praw, pcache, ptext, pnames, pused, pgroups, Port.newCells(), Port.newCells(), gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, prog, broot, inline, nextRoom, mode, dir, atomics, Port.newCells(), Port.newCells(), Port.newCells(), wplan, 0, Port.newCells(), Port.newCells(), Port.newCells(), -1, Port.newCells());
+        Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, rfacts, rmodel, brk, rlines, rintr, rheights, psizes, cuts, rtexts, runs, rnotes, Port.newCells(), Port.newCells(), cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), praw, pcache, ptext, pnames, pused, pgroups, Port.newCells(), Port.newCells(), Port.newCells(), gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, prog, broot, inline, nextRoom, mode, dir, atomics, Port.newCells(), Port.newCells(), Port.newCells(), wplan, 0, Port.newCells(), Port.newCells(), Port.newCells(), -1, Port.newCells());
         Port.cellsDrop(out, 0);
         Port.cellsPush(out, Port.cellsLen(frags));
         Port.cellsAppend(out, frags, 0, Port.cellsLen(frags));
@@ -2413,6 +2413,46 @@ final class Projloop {
         }
         return 0;
     }
+    public static int pjBlankRecheck(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells fxtokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells fixed, Port.Cells rel, Port.Cells nodes, Port.Cells text, Port.Cells imgs, Port.Cells palt, Port.Cells pframes, Port.Cells psizes, int mode, int dir) {
+        if (Port.cellsLen(palt) == 0) {
+            return 0;
+        }
+        Port.Cells ink = Port.newCells();
+        int any = 0;
+        int i = 0;
+        int at = 0;
+        int made = 0;
+        int stride = Footflow.flAltStride();
+        int fstride = Footpayload.fpdFrameStride();
+        while (i < Round.rdFxCount(fixed)) {
+            int ib = Footflow.flBoxInk(boxes, kids, nodes, text, imgs, Round.rdFxAt(fixed, i, Round.rdFxBox()), 0);
+            Port.cellsPush(ink, ib);
+            if (ib == 1) {
+                any = 1;
+            }
+            i += 1;
+        }
+        while ((at + stride) <= Port.cellsLen(palt)) {
+            int page = Port.cellsAt(palt, at);
+            int geo = at + 2;
+            int avail = Port.cellsAt(palt, geo + Pagectx.pcxGeoInlineField(mode));
+            int room = Port.cellsAt(palt, geo + Pagectx.pcxGeoRoomField(mode));
+            if ((((page + 1) * fstride) <= Port.cellsLen(pframes)) && (((page + 1) * 2) <= Port.cellsLen(psizes))) {
+                if ((any == 0) || (Round.rdFixedInkReaches(frags, links, results, struts, kidbuf, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, ink, rel, avail, room, mode, dir, Port.cellsAt(palt, geo + Pagectx.pcxGeoAreaLeft()), Port.cellsAt(palt, geo + Pagectx.pcxGeoAreaTop()), Port.cellsAt(palt, geo + Pagectx.pcxGeoBoxWidth()), Port.cellsAt(palt, geo + Pagectx.pcxGeoBoxHeight())) == 0)) {
+                    int k = 0;
+                    while (k < fstride) {
+                        Port.cellsSet(pframes, (page * fstride) + k, Port.cellsAt(palt, at + (1 + k)));
+                        k += 1;
+                    }
+                    Port.cellsSet(psizes, page * 2, avail);
+                    Port.cellsSet(psizes, (page * 2) + 1, room);
+                    made += 1;
+                }
+            }
+            at += stride;
+        }
+        return made;
+    }
     public static int pjRun(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells shapes, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh, Port.Cells cimg, int carry, int owned, Port.Cells cursorState, Port.Cells summary) {
         // SPEC 2.2's loop over a document already cascaded and boxed:
         // the text, the shrink passes, then rounds until `nome.settle`
@@ -2486,6 +2526,7 @@ final class Projloop {
         Port.Cells pgroups = Port.newCells();
         Port.Cells pmetrics = Port.newCells();
         Port.Cells pframes = Port.newCells();
+        Port.Cells palt = Port.newCells();
         Port.Cells pbudget = Port.newCells();
         Port.Cells praw = Port.newCells();
         Port.Cells pmask = Port.newCells();
@@ -2859,7 +2900,7 @@ final class Projloop {
                 }
                 while (again == 1) {
                     again = 0;
-                    Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, Port.bytesBlob(ptext), pnames, pused, pgroups, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled, hkeys, hvals, Port.newCells(), fold, folded, coords, geometry, watchedGrid, splits);
+                    Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, Port.bytesBlob(ptext), pnames, pused, pgroups, pframes, palt, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled, hkeys, hvals, Port.newCells(), fold, folded, coords, geometry, watchedGrid, splits);
                     if ((fold == 1) && (Port.cellsLen(folded) > 0)) {
                         int reason = pjBatchReason(owned, Port.cellsLen(pagefrags), textFinal, layouts, cacheEarly, boxes, kids, nodes, attrs, text, t, rows, lens, imgs, cimg, model, folded, texts, atomics, tstat, tlinks, pframes, pinsets, noteProg, mode, hkeys);
                         Port.Cells widths = Port.newCells();
@@ -3265,6 +3306,9 @@ final class Projloop {
                 Port.Cells depof = Port.newCells();
                 Port.Cells absOrigins = Port.newCells();
                 Round.rdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, Port.newCells(), fixed, 0, mode);
+                if (flow == 1) {
+                    pjBlankRecheck(frags, links, results, struts, kidbuf, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, rel, nodes, text, imgs, palt, pframes, psizes, mode, dir);
+                }
                 Round.rdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, inline, nextRoom, mode, dir);
                 Round.rdPlaceOut(frags, links, oof, placed);
                 Round.rdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, Port.newCells(), abs, 1, mode);

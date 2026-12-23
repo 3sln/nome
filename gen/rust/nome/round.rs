@@ -10334,6 +10334,85 @@ pub(crate) fn rd_rel_at(rel: &mut crate::port::Cells, r#box: i32, field: i32) ->
     }
     return crate::port::cells_at(rel, at);
 }
+pub(crate) fn rd_fx_meets(x: i32, y: i32, w: i32, h: i32, left: i32, top: i32, bw: i32, bh: i32) -> i32 {
+    if x >= (bw - left) {
+        return 0;
+    }
+    if (x + lu_max(w, 1)) <= (0 - left) {
+        return 0;
+    }
+    if y >= (bh - top) {
+        return 0;
+    }
+    if (y + lu_max(h, 1)) <= (0 - top) {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn rd_fx_inner_meets(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, rel: &mut crate::port::Cells, frag: i32, x: i32, y: i32, left: i32, top: i32, bw: i32, bh: i32) -> i32 {
+    // Whether a fragment inside `frag` (a horizontal one, placed at
+    // `x`, `y`) meets the page box, each moved by its box's relative
+    // offset in `rel` (9.4.3's shift comes after placement; a percentage
+    // one is not yet resolved here and counts as nought). An explicit stack of fragment,
+    // x and y; the fragment tree is acyclic, and a bound keeps a
+    // malformed one finite.
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut steps: i32 = 0;
+    crate::port::cells_push(stack, frag);
+    crate::port::cells_push(stack, x);
+    crate::port::cells_push(stack, y);
+    while (crate::port::cells_len(stack) > 0) && (steps < 65536) {
+        let top3: i32 = crate::port::cells_len(stack) - 3;
+        let f: i32 = crate::port::cells_at(stack, top3);
+        let fx: i32 = crate::port::cells_at(stack, top3 + 1);
+        let fy: i32 = crate::port::cells_at(stack, top3 + 2);
+        let n: i32 = fr_at(frags, f, ff_count());
+        let mut k: i32 = 0;
+        crate::port::cells_drop(stack, top3);
+        steps += 1;
+        while k < n {
+            let c: i32 = fr_child(frags, links, f, k);
+            if (c >= 0) && (c < fr_count(frags)) {
+                let cb: i32 = fr_at(frags, c, ff_box());
+                let cx: i32 = (fx + fr_child_inline(frags, links, f, k)) + rd_rel_at(rel, cb, rd_rel_x());
+                let cy: i32 = (fy + fr_child_block(frags, links, f, k)) + rd_rel_at(rel, cb, rd_rel_y());
+                if rd_fx_meets(cx, cy, fr_at(frags, c, ff_inline_size()), fr_at(frags, c, ff_block_size()), left, top, bw, bh) == 1 {
+                    return 1;
+                }
+                crate::port::cells_push(stack, c);
+                crate::port::cells_push(stack, cx);
+                crate::port::cells_push(stack, cy);
+            }
+            k += 1;
+        }
+    }
+    return 0;
+}
+pub fn rd_fixed_ink_reaches(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, ink: &mut crate::port::Cells, rel: &mut crate::port::Cells, avail: i32, room: i32, mode: i32, dir: i32, left: i32, top: i32, bw: i32, bh: i32) -> i32 {
+    let n: i32 = rd_fx_count(fixed);
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < n {
+        if (i < crate::port::cells_len(ink)) && (crate::port::cells_at(ink, i) == 1) {
+            crate::port::cells_drop(placed, 0);
+            let frag: i32 = rd_fx_one(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, 0, i, avail, room, mode, dir, 0, 0, avail, room);
+            let x: i32 = crate::port::cells_at(placed, rd_fp_inline());
+            let y: i32 = crate::port::cells_at(placed, rd_fp_block());
+            let iw: i32 = fr_at(frags, frag, ff_inline_size());
+            let ib: i32 = fr_at(frags, frag, ff_block_size());
+            if rd_fx_meets(x, y, gm_width(iw, ib, mode), gm_height(iw, ib, mode), left, top, bw, bh) == 1 {
+                return 1;
+            }
+            if wm_vertical(mode) == 0 {
+                if rd_fx_inner_meets(frags, links, rel, frag, x, y, left, top, bw, bh) == 1 {
+                    return 1;
+                }
+            }
+        }
+        i += 1;
+    }
+    return 0;
+}
 pub fn rd_place_shift(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, rel: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, mut placed: &mut crate::port::Cells) -> i32 {
     // Every placement moved by its box's shift and every ancestor's, up
     // to and including a box whose row says stop. Answers how many

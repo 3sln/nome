@@ -884,11 +884,18 @@ func UsOrder() int32 {
 	return 221
 }
 
+func UsWebkitBoxOrdinalGroup() int32 {
+	return 222
+}
+
 func UtExtraCount() int32 {
-	return 89
+	return 90
 }
 
 func UtExtraProp(field int32) int32 {
+	if field == 89 {
+		return props.PropWebkitBoxOrdinalGroup()
+	}
 	if field == 88 {
 		return props.PropOrder()
 	}
@@ -1159,6 +1166,9 @@ func UtExtraProp(field int32) int32 {
 func UtExtraField(prop int32) int32 {
 	if prop == props.PropOrder() {
 		return 88
+	}
+	if prop == props.PropWebkitBoxOrdinalGroup() {
+		return 89
 	}
 	if prop == props.PropContain() {
 		return 84
@@ -1938,7 +1948,10 @@ func utOverlayPresence(rows *port.Cells) int32 {
 }
 
 func utOverlayWidth() int32 {
-	return (UsOrder() + 1) - UtSparseBase()
+	// D1841: through `-webkit-box-ordinal-group`, the last slot, so a
+	// footnote area's `lo-order-items` asks it in one read, not a walk of
+	// every sparse row of the document per area (D1780's work bound).
+	return (UsWebkitBoxOrdinalGroup() + 1) - UtSparseBase()
 }
 
 func UtOverlayFlag(rows *port.Cells, slot int32) int32 {

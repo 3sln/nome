@@ -665,10 +665,16 @@ pub fn us_transform_style() -> i32 {
 pub fn us_order() -> i32 {
     return 221;
 }
+pub fn us_webkit_box_ordinal_group() -> i32 {
+    return 222;
+}
 pub fn ut_extra_count() -> i32 {
-    return 89;
+    return 90;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
+    if field == 89 {
+        return prop_webkit_box_ordinal_group();
+    }
     if field == 88 {
         return prop_order();
     }
@@ -938,6 +944,9 @@ pub fn ut_extra_prop(field: i32) -> i32 {
 pub fn ut_extra_field(prop: i32) -> i32 {
     if prop == prop_order() {
         return 88;
+    }
+    if prop == prop_webkit_box_ordinal_group() {
+        return 89;
     }
     if prop == prop_contain() {
         return 84;
@@ -1706,7 +1715,10 @@ pub(crate) fn ut_overlay_presence(rows: &mut crate::port::Cells) -> i32 {
     return -1;
 }
 pub(crate) fn ut_overlay_width() -> i32 {
-    return (us_order() + 1) - ut_sparse_base();
+    // D1841: through `-webkit-box-ordinal-group`, the last slot, so a
+    // footnote area's `lo-order-items` asks it in one read, not a walk of
+    // every sparse row of the document per area (D1780's work bound).
+    return (us_webkit_box_ordinal_group() + 1) - ut_sparse_base();
 }
 pub fn ut_overlay_flag(rows: &mut crate::port::Cells, slot: i32) -> i32 {
     // Document-wide paint questions are unchanged by the area's dense

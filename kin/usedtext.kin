@@ -32,7 +32,7 @@
             [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [cells-at cells-len cells-drop cells-push cells-set cells-fill blob-u8 blob-len]]
-            [nome.props :refer [prop-order prop-contain prop-will-change prop-perspective prop-transform-style prop-extension-start prop-nome-inset-inside prop-nome-inset-outside prop-nome-pdf-role prop-container-type prop-container-name prop-max-lines prop-continue prop-block-ellipsis prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-text-autospace prop-text-spacing-trim prop-ruby-position prop-ruby-align prop-ruby-overhang prop-text-emphasis-style prop-text-emphasis-color prop-text-emphasis-position prop-hanging-punctuation prop-hyphenate-limit-last prop-float-defer prop-image-orientation prop-mask-border-source prop-mask-border-slice prop-mask-border-width prop-mask-border-outset prop-mask-border-repeat prop-mask-border-mode prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-order prop-webkit-box-ordinal-group prop-contain prop-will-change prop-perspective prop-transform-style prop-extension-start prop-nome-inset-inside prop-nome-inset-outside prop-nome-pdf-role prop-container-type prop-container-name prop-max-lines prop-continue prop-block-ellipsis prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-text-autospace prop-text-spacing-trim prop-ruby-position prop-ruby-align prop-ruby-overhang prop-text-emphasis-style prop-text-emphasis-color prop-text-emphasis-position prop-hanging-punctuation prop-hyphenate-limit-last prop-float-defer prop-image-orientation prop-mask-border-source prop-mask-border-slice prop-mask-border-width prop-mask-border-outset prop-mask-border-repeat prop-mask-border-mode prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens prop-hyphenate-limit-chars prop-initial-letter
@@ -442,8 +442,14 @@
 (defn ^:pub ^I32 us-transform-style [] (return 220))
 ;; D1555: css-flexbox-1 5.4's `order` (`lo-order-items`).
 (defn ^:pub ^I32 us-order [] (return 221))
-(defn ^:pub ^I32 ut-extra-count [] (return 89))
+;; D1841: the Compatibility Standard's `-webkit-box-ordinal-group`, a legacy
+;; `-webkit-box`'s order key (`lo-order-key`). Past the document's presence
+;; table, so `ut-sparse-any` walks its rows once a box-tree fix-up, as for
+;; `us-order`; a footnote area's overlay table counts it (`ut-overlay-width`).
+(defn ^:pub ^I32 us-webkit-box-ordinal-group [] (return 222))
+(defn ^:pub ^I32 ut-extra-count [] (return 90))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
+  (if (== field 89) (return (prop-webkit-box-ordinal-group)))
   (if (== field 88) (return (prop-order)))
   (if (>= field 84)
     (do (if (== field 84) (return (prop-contain)))
@@ -541,6 +547,7 @@
 ;; absent optional properties cheap as this extension grows.
 (defn ^:pub ^I32 ut-extra-field [^I32 prop]
   (if (== prop (prop-order)) (return 88))
+  (if (== prop (prop-webkit-box-ordinal-group)) (return 89))
   (if (== prop (prop-contain)) (return 84))
   (if (== prop (prop-will-change)) (return 85))
   (if (== prop (prop-perspective)) (return 86))
@@ -850,7 +857,10 @@
     (return -1)))
 
 (defn ^I32 ut-overlay-width []
-  (return (- (+ (us-order) 1) (ut-sparse-base))))
+  (comment "D1841: through `-webkit-box-ordinal-group`, the last slot, so a")
+  (comment "footnote area's `lo-order-items` asks it in one read, not a walk of")
+  (comment "every sparse row of the document per area (D1780's work bound).")
+  (return (- (+ (us-webkit-box-ordinal-group) 1) (ut-sparse-base))))
 
 (defn ^:pub ^I32 ut-overlay-flag [^Cells rows ^I32 slot]
   (comment "Document-wide paint questions are unchanged by the area's dense")

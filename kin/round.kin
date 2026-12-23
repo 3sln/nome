@@ -10203,6 +10203,93 @@
       (return 0))
     (return (cells-at rel at))))
 
+;; D1840: DOES A FIXED BOX'S PRINTABLE CONTENT REACH A PAGE? css-page-3 3.2's
+;; content-empty page holds "no printable content other than backgrounds
+;; and/or borders", and a fixed box is drawn on every page (CSS 2.1 9.6.1) --
+;; but one placed wholly outside the page box prints nothing there, so it
+;; leaves an inserted page blank (`:blank`, 4.2.3). The flow decides a page is
+;; blank before any fixed box is placed (`nome.footflow`'s `fl-fixed-ink`);
+;; this is the placement that answers it, for one page whose page area is
+;; `avail` by `room` (logical) and whose page box is `bw` by `bh` with the
+;; area at `left`, `top` (physical, the frame's geometry cells). `ink` holds
+;; a flag for each row of `fixed`: 1 where the box's subtree has printable
+;; content. Each such box is placed as `rd-fixed-page` places it (its
+;; fragments go in `frags` like the real placement's, which lays it out
+;; again), and its border box -- with the border boxes of the fragments in
+;; it, on a horizontal page -- is asked to meet the page box. Content that
+;; overflows those boxes (lines past a set height) is not asked. Answers 1
+;; when some box reaches it.
+(defn ^I32 rd-fx-meets [^I32 x ^I32 y ^I32 w ^I32 h ^I32 left ^I32 top ^I32 bw ^I32 bh]
+  (if (>= x (- bw left)) (return 0))
+  (if (<= (+ x (lu-max w 1)) (- 0 left)) (return 0))
+  (if (>= y (- bh top)) (return 0))
+  (if (<= (+ y (lu-max h 1)) (- 0 top)) (return 0))
+  (return 1))
+
+(defn ^I32 rd-fx-inner-meets [^Cells frags ^Cells links ^Cells rel ^I32 frag ^I32 x ^I32 y
+                              ^I32 left ^I32 top ^I32 bw ^I32 bh]
+  (comment "Whether a fragment inside `frag` (a horizontal one, placed at")
+  (comment "`x`, `y`) meets the page box, each moved by its box's relative")
+  (comment "offset in `rel` (9.4.3's shift comes after placement; a percentage")
+  (comment "one is not yet resolved here and counts as nought). An explicit stack of fragment,")
+  (comment "x and y; the fragment tree is acyclic, and a bound keeps a")
+  (comment "malformed one finite.")
+  (let [^Cells stack (new-cells) ^:mut ^I32 steps 0]
+    (cells-push stack frag) (cells-push stack x) (cells-push stack y)
+    (while (and (> (cells-len stack) 0) (< steps 65536))
+      (let [^I32 top3 (- (cells-len stack) 3)
+            ^I32 f (cells-at stack top3)
+            ^I32 fx (cells-at stack (+ top3 1))
+            ^I32 fy (cells-at stack (+ top3 2))
+            ^I32 n (fr-at frags f (ff-count))
+            ^:mut ^I32 k 0]
+        (cells-drop stack top3)
+        (set steps (+ steps 1))
+        (while (< k n)
+          (let [^I32 c (fr-child frags links f k)]
+            (if (and (>= c 0) (< c (fr-count frags)))
+              (let [^I32 cb (fr-at frags c (ff-box))
+                    ^I32 cx (+ (+ fx (fr-child-inline frags links f k)) (rd-rel-at rel cb (rd-rel-x)))
+                    ^I32 cy (+ (+ fy (fr-child-block frags links f k)) (rd-rel-at rel cb (rd-rel-y)))]
+                (if (== (rd-fx-meets cx cy (fr-at frags c (ff-inline-size)) (fr-at frags c (ff-block-size))
+                                     left top bw bh) 1)
+                  (return 1))
+                (cells-push stack c) (cells-push stack cx) (cells-push stack cy)))
+            (set k (+ k 1)))))))
+  (return 0))
+
+(defn ^:pub ^I32 rd-fixed-ink-reaches [^:mut ^Cells frags ^:mut ^Cells links
+                                       ^:mut ^Cells results ^:mut ^Cells struts
+                                       ^:mut ^Cells kidbuf ^:mut ^Cells fxtokens ^:mut ^Cells cands
+                                       ^:mut ^Cells poi ^:mut ^Cells pob
+                                       ^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                                       ^:mut ^Cells flts ^Cells brk ^Cells lines ^Cells intr
+                                       ^Cells heights ^Cells fixed ^Cells ink ^Cells rel
+                                       ^I32 avail ^I32 room ^I32 mode ^I32 dir
+                                       ^I32 left ^I32 top ^I32 bw ^I32 bh]
+  (let [^I32 n (rd-fx-count fixed)
+        ^Cells placed (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (and (< i (cells-len ink)) (== (cells-at ink i) 1))
+            (do (cells-drop placed 0)
+                (let [^I32 frag (rd-fx-one frags links results struts kidbuf placed fxtokens
+                                           cands poi pob boxes kids facts model flts brk
+                                           lines intr heights fixed 0 i avail room mode dir
+                                           0 0 avail room)
+                      ^I32 x (cells-at placed (rd-fp-inline))
+                      ^I32 y (cells-at placed (rd-fp-block))
+                      ^I32 iw (fr-at frags frag (ff-inline-size))
+                      ^I32 ib (fr-at frags frag (ff-block-size))]
+                  (if (== (rd-fx-meets x y (gm-width iw ib mode) (gm-height iw ib mode)
+                                       left top bw bh) 1)
+                    (return 1))
+                  (if (== (wm-vertical mode) 0)
+                    (if (== (rd-fx-inner-meets frags links rel frag x y left top bw bh) 1)
+                      (return 1))))))
+          (set i (+ i 1)))))
+  (return 0))
+
 (defn ^:pub ^I32 rd-place-shift [^Cells boxes ^Cells kids ^Cells rel
                                  ^:mut ^Cells parents ^:mut ^Cells placed]
   (comment "Every placement moved by its box's shift and every ancestor's, up")

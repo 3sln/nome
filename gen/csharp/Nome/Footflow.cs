@@ -786,7 +786,7 @@ internal static class Footflow {
         Port.CellsDrop(tlog, 0);
         return 0;
     }
-    internal static int FlBoxInk(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells text, Port.Cells imgs, int b, int depth) {
+    public static int FlBoxInk(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells text, Port.Cells imgs, int b, int depth) {
         // D1430: whether box `b`'s subtree holds printable content other
         // than backgrounds and borders (css-page-3 3.2): a text box with a
         // character that is not white space (generated content is text
@@ -1013,7 +1013,10 @@ internal static class Footflow {
         }
         return 0;
     }
-    public static int FlRun(Port.Cells frags, Port.Cells links, Port.Cells pagefrags, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells sizes, Port.Cells cuts, Port.Cells texts, Port.Cells runs, Port.Cells records, Port.Cells noteout, Port.Cells arects, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells attrs, Port.Cells text, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells footer, Port.Cells flinks, Port.Cells fanchors, Port.Cells funi, Port.Cells raw, Port.Cells pcache, byte[] ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pgroups, Port.Cells pframes, Port.Cells pbudget, Port.Cells gridcols, Port.Cells trackIntr, int tracks, int tables, Port.Cells insets, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir, Port.Cells atomics, Port.Cells fcalled, Port.Cells hkeys, Port.Cells hvals, Port.Cells wplan, int fold, Port.Cells index, Port.Cells coords, Port.Cells geometry, int watchedGrid, Port.Cells splits) {
+    public static int FlAltStride() {
+        return 2 + Pagectx.PcxGeoStride();
+    }
+    public static int FlRun(Port.Cells frags, Port.Cells links, Port.Cells pagefrags, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells sizes, Port.Cells cuts, Port.Cells texts, Port.Cells runs, Port.Cells records, Port.Cells noteout, Port.Cells arects, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells attrs, Port.Cells text, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells footer, Port.Cells flinks, Port.Cells fanchors, Port.Cells funi, Port.Cells raw, Port.Cells pcache, byte[] ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pgroups, Port.Cells pframes, Port.Cells palt, Port.Cells pbudget, Port.Cells gridcols, Port.Cells trackIntr, int tracks, int tables, Port.Cells insets, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir, Port.Cells atomics, Port.Cells fcalled, Port.Cells hkeys, Port.Cells hvals, Port.Cells wplan, int fold, Port.Cells index, Port.Cells coords, Port.Cells geometry, int watchedGrid, Port.Cells splits) {
         Port.CellsDrop(splits, 0);
         Port.CellsDrop(frags, 0);
         Port.CellsDrop(links, 0);
@@ -1025,6 +1028,7 @@ internal static class Footflow {
         Port.CellsDrop(arects, 0);
         Port.CellsDrop(sizes, 0);
         Port.CellsDrop(pframes, 0);
+        Port.CellsDrop(palt, 0);
         Port.CellsDrop(pbudget, 0);
         Port.CellsDrop(footer, 0);
         Port.CellsDrop(flinks, 0);
@@ -1619,6 +1623,19 @@ internal static class Footflow {
                     Port.CellsPush(sizes, bw);
                     Port.CellsPush(sizes, bh);
                     Flowpage.FgVframe(cpg, pcache, vcache, nextName, blank, prog, pframes);
+                    // D1840: AND THE FRAME IT HAS IF IT IS BLANK after all, when
+                    // a fixed box's printable content took `:blank` from it here,
+                    // before any fixed box is placed: `palt` keeps the page and
+                    // that frame (`fl-alt-stride` cells), and `pj-blank-recheck`
+                    // gives it the page once the fixed boxes placed on it as a
+                    // blank page are wholly off its page box. A blank page opens
+                    // no group (`open` 0), so asking again changes no group state.
+                    if (inked == 1) {
+                        int blankName = FlSrcNth(cpg, boxes, kids, ptext, pnames, lines, tokens, model, mainModel, lent, root, pgroups, gstart, blank, 0, 1, pendingName);
+                        Flowpage.FgVensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, blankName, vcache);
+                        Port.CellsPush(palt, blank);
+                        Flowpage.FgVframe(cpg, pcache, vcache, blankName, blank, prog, palt);
+                    }
                 }
             }
             // D1813. Wait until another page is certain. Only the last

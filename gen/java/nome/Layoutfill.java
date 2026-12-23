@@ -254,7 +254,7 @@ final class Layoutfill {
         }
         return got;
     }
-    public static int loOrderKey(Port.Cells boxes, byte[] t, Port.Cells rows, int k) {
+    public static int loOrderKey(Port.Cells boxes, byte[] t, Port.Cells rows, int k, int legacy) {
         // Child box `k`'s `order` as a sort key. An anonymous item (its
         // text's), a generated box without a node of its own and a text
         // box are 0, the initial value; an absolutely positioned child is
@@ -262,6 +262,12 @@ final class Layoutfill {
         // `order: 0`); a list item's outside `::marker` stays ahead of
         // every item (-2^31, which a value is clamped above). A value that
         // is not an `<integer>` reads as 0 (`ut-integer`'s 2^32).
+        // D1841: an item of a LEGACY `-webkit-box` (`legacy` 1) is keyed
+        // by `-webkit-box-ordinal-group` less one instead -- the Compatibility
+        // Standard maps it to `order`, and 2009's box ordering reads it in
+        // place of `order`, which such a box does not read -- so the initial
+        // group 1 is key 0, as an anonymous item's is; the grammar admits only
+        // positive groups.
         int el = Boxtree.bxAt(boxes, k, Boxtree.bfEl());
         if (el == Boxtree.bxMarker()) {
             return -2147483647 - 1;
@@ -272,7 +278,16 @@ final class Layoutfill {
         if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtOutOfFlow()) >= 0) {
             return 0;
         }
-        long v = Usedtext.utInteger(t, rows, el, Usedtext.usOrder());
+        long v = (long) 0;
+        if (legacy == 1) {
+            v = Usedtext.utInteger(t, rows, el, Usedtext.usWebkitBoxOrdinalGroup());
+            if (v == (((long) 65536) * ((long) 65536))) {
+                return 0;
+            }
+            v -= (long) 1;
+        } else {
+            v = Usedtext.utInteger(t, rows, el, Usedtext.usOrder());
+        }
         if (v > ((long) 2147483647)) {
             if (v == (((long) 65536) * ((long) 65536))) {
                 return 0;
@@ -286,13 +301,15 @@ final class Layoutfill {
     }
     public static int loOrderItems(Port.Cells boxes, Port.Cells kids, byte[] t, Port.Cells rows) {
         // Sorts the child run of every flex and grid container by
-        // `lo-order-key` -- not a LEGACY `-webkit-box` (B24), whose order
-        // is `-webkit-box-ordinal-group`'s, which nome does not read --
-        // `lo-order-key`, stably (an insertion sort: a run is short and
+        // `lo-order-key` -- a LEGACY `-webkit-box` (B24) by its items'
+        // `-webkit-box-ordinal-group` (D1841), its `order` not read --
+        // stably (an insertion sort: a run is short and
         // mostly in order). Answers how many runs moved. A document that
-        // declares `order` nowhere -- its sparse rows name no `us-order` --
-        // costs one walk of those rows and changes nothing.
-        if (Usedtext.utSparseAny(rows, Usedtext.usOrder()) == 0) {
+        // declares `order` and the group nowhere -- its sparse rows name
+        // neither slot -- costs one walk of those rows and changes nothing.
+        int byOrder = Usedtext.utSparseAny(rows, Usedtext.usOrder());
+        int byGroup = Usedtext.utSparseAny(rows, Usedtext.usWebkitBoxOrdinalGroup());
+        if ((byOrder == 0) && (byGroup == 0)) {
             return 0;
         }
         int n = Boxtree.bxCount(boxes);
@@ -302,14 +319,15 @@ final class Layoutfill {
         while (b < n) {
             int inner = Boxtree.bxAt(boxes, b, Boxtree.bfInner());
             int count = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
-            if (((count > 1) && ((inner == Display.itFlex()) || (inner == Display.itGrid()))) && (Usedtext.utLegacyFlexbox(t, rows, Boxtree.bxAt(boxes, b, Boxtree.bfEl())) == 0)) {
+            if ((count > 1) && ((inner == Display.itFlex()) || (inner == Display.itGrid()))) {
                 int run0 = Boxtree.bxAt(boxes, b, Boxtree.bfFirst());
+                int legacy = Usedtext.utLegacyFlexbox(t, rows, Boxtree.bxAt(boxes, b, Boxtree.bfEl()));
                 int any = 0;
                 int i = 0;
                 Port.cellsDrop(keys, 0);
-                while (i < count) {
+                while ((i < count) && (((legacy == 1) && (byGroup == 1)) || ((legacy == 0) && (byOrder == 1)))) {
                     int kk = Port.cellsAt(kids, run0 + i);
-                    int key = loOrderKey(boxes, t, rows, kk);
+                    int key = loOrderKey(boxes, t, rows, kk, legacy);
                     if (key != 0) {
                         any = 1;
                     }
@@ -366,6 +384,7 @@ final class Layoutfill {
         Port.Cells marks = Port.newCells();
         Port.Cells slots = Port.newCells();
         int sparse = Usedtext.utSparseAny(rows, Usedtext.usOrder());
+        int gsparse = Usedtext.utSparseAny(rows, Usedtext.usWebkitBoxOrdinalGroup());
         int dealt = 0;
         int b = 0;
         // D1667: a box's place starts as its RANK, not its number, and
@@ -383,7 +402,7 @@ final class Layoutfill {
             int any = 0;
             if ((count > 1) && ((inner == Display.itFlex()) || (inner == Display.itGrid()))) {
                 int i = 0;
-                int keyed = 1 - Usedtext.utLegacyFlexbox(t, rows, Boxtree.bxAt(boxes, rb, Boxtree.bfEl()));
+                int legacy = Usedtext.utLegacyFlexbox(t, rows, Boxtree.bxAt(boxes, rb, Boxtree.bfEl()));
                 while (i < count) {
                     int ik = Boxtree.bxKid(boxes, kids, rb, i);
                     int ip = Boxtree.bxKid(boxes, kids, rb, i - 1);
@@ -391,8 +410,8 @@ final class Layoutfill {
                     if ((i > 0) && (Boxtree.bxRank(boxes, ik) < Boxtree.bxRank(boxes, ip))) {
                         any = 1;
                     }
-                    if ((keyed == 1) && (sparse == 1)) {
-                        if (loOrderKey(boxes, t, rows, ik) != 0) {
+                    if (((legacy == 0) && (sparse == 1)) || ((legacy == 1) && (gsparse == 1))) {
+                        if (loOrderKey(boxes, t, rows, ik, legacy) != 0) {
                             any = 1;
                         }
                     }

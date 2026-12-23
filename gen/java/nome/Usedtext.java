@@ -647,10 +647,16 @@ final class Usedtext {
     public static int usOrder() {
         return 221;
     }
+    public static int usWebkitBoxOrdinalGroup() {
+        return 222;
+    }
     public static int utExtraCount() {
-        return 89;
+        return 90;
     }
     public static int utExtraProp(int field) {
+        if (field == 89) {
+            return Props.propWebkitBoxOrdinalGroup();
+        }
         if (field == 88) {
             return Props.propOrder();
         }
@@ -920,6 +926,9 @@ final class Usedtext {
     public static int utExtraField(int prop) {
         if (prop == Props.propOrder()) {
             return 88;
+        }
+        if (prop == Props.propWebkitBoxOrdinalGroup()) {
+            return 89;
         }
         if (prop == Props.propContain()) {
             return 84;
@@ -1688,7 +1697,10 @@ final class Usedtext {
         return -1;
     }
     public static int utOverlayWidth() {
-        return (usOrder() + 1) - utSparseBase();
+        // D1841: through `-webkit-box-ordinal-group`, the last slot, so a
+        // footnote area's `lo-order-items` asks it in one read, not a walk of
+        // every sparse row of the document per area (D1780's work bound).
+        return (usWebkitBoxOrdinalGroup() + 1) - utSparseBase();
     }
     public static int utOverlayFlag(Port.Cells rows, int slot) {
         // Document-wide paint questions are unchanged by the area's dense

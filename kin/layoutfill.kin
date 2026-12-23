@@ -58,7 +58,7 @@
                                    us-list-style-position
                                    us-content-visibility us-caption-side
                                    ut-at ut-floats ut-footnote ut-out-of-flow ut-ruby-position
-                                   us-order ut-sparse-any us-string-set]]
+                                   us-order us-webkit-box-ordinal-group ut-sparse-any us-string-set]]
             [nome.usedlen :refer [ul-length ul-pct-of ul-inset-pct-of ul-font-size
                                   ul-flex-basis ul-row-gap ul-column-gap
                                   ul-column-width ul-size ul-top ul-edge
@@ -336,7 +336,7 @@
 ;; preorder (`st-logical-order`), and speech, navigation and the PDF's
 ;; logical structure keep the source order, as 5.4.1 requires.
 
-(defn ^I32 lo-order-key [^Cells boxes ^Blob t ^Cells rows ^I32 k]
+(defn ^I32 lo-order-key [^Cells boxes ^Blob t ^Cells rows ^I32 k ^I32 legacy]
   (comment "Child box `k`'s `order` as a sort key. An anonymous item (its")
   (comment "text's), a generated box without a node of its own and a text")
   (comment "box are 0, the initial value; an absolutely positioned child is")
@@ -344,12 +344,23 @@
   (comment "`order: 0`); a list item's outside `::marker` stays ahead of")
   (comment "every item (-2^31, which a value is clamped above). A value that")
   (comment "is not an `<integer>` reads as 0 (`ut-integer`'s 2^32).")
+  (comment "D1841: an item of a LEGACY `-webkit-box` (`legacy` 1) is keyed")
+  (comment "by `-webkit-box-ordinal-group` less one instead -- the Compatibility")
+  (comment "Standard maps it to `order`, and 2009's box ordering reads it in")
+  (comment "place of `order`, which such a box does not read -- so the initial")
+  (comment "group 1 is key 0, as an anonymous item's is; the grammar admits only")
+  (comment "positive groups.")
   (let [^I32 el (bx-at boxes k (bf-el))]
     (if (== el (bx-marker)) (return (- -2147483647 1)))
     (if (< el 0) (return 0))
     (if (>= (ut-word t rows el (us-position) (kwt-out-of-flow)) 0)
       (return 0))
-    (let [^I64 v (ut-integer t rows el (us-order))]
+    (let [^:mut ^I64 v (i64 0)]
+      (if (== legacy 1)
+        (do (set v (ut-integer t rows el (us-webkit-box-ordinal-group)))
+            (if (== v (* (i64 65536) (i64 65536))) (return 0))
+            (set v (- v (i64 1))))
+        (set v (ut-integer t rows el (us-order))))
       (if (> v (i64 2147483647))
         (do (if (== v (* (i64 65536) (i64 65536))) (return 0))
             (return 2147483647)))
@@ -359,13 +370,15 @@
 (defn ^:pub ^I32 lo-order-items [^Cells boxes ^:mut ^Cells kids ^Blob t
                                  ^Cells rows]
   (comment "Sorts the child run of every flex and grid container by")
-  (comment "`lo-order-key` -- not a LEGACY `-webkit-box` (B24), whose order")
-  (comment "is `-webkit-box-ordinal-group`'s, which nome does not read --")
-  (comment "`lo-order-key`, stably (an insertion sort: a run is short and")
+  (comment "`lo-order-key` -- a LEGACY `-webkit-box` (B24) by its items'")
+  (comment "`-webkit-box-ordinal-group` (D1841), its `order` not read --")
+  (comment "stably (an insertion sort: a run is short and")
   (comment "mostly in order). Answers how many runs moved. A document that")
-  (comment "declares `order` nowhere -- its sparse rows name no `us-order` --")
-  (comment "costs one walk of those rows and changes nothing.")
-  (if (== (ut-sparse-any rows (us-order)) 0)
+  (comment "declares `order` and the group nowhere -- its sparse rows name")
+  (comment "neither slot -- costs one walk of those rows and changes nothing.")
+  (let [^I32 by-order (ut-sparse-any rows (us-order))
+        ^I32 by-group (ut-sparse-any rows (us-webkit-box-ordinal-group))]
+  (if (and (== by-order 0) (== by-group 0))
     (return 0))
   (let [^I32 n (bx-count boxes)
         ^Cells keys (new-cells)
@@ -374,15 +387,16 @@
     (while (< b n)
       (do (let [^I32 inner (bx-at boxes b (bf-inner))
                 ^I32 count (bx-at boxes b (bf-count))]
-            (if (and (and (> count 1) (or (== inner (it-flex)) (== inner (it-grid))))
-                     (== (ut-legacy-flexbox t rows (bx-at boxes b (bf-el))) 0))
+            (if (and (> count 1) (or (== inner (it-flex)) (== inner (it-grid))))
               (let [^I32 run0 (bx-at boxes b (bf-first))
+                    ^I32 legacy (ut-legacy-flexbox t rows (bx-at boxes b (bf-el)))
                     ^:mut ^I32 any 0
                     ^:mut ^I32 i 0]
                 (cells-drop keys 0)
-                (while (< i count)
+                (while (and (< i count) (or (and (== legacy 1) (== by-group 1))
+                                            (and (== legacy 0) (== by-order 1))))
                   (do (let [^I32 kk (cells-at kids (+ run0 i))
-                            ^I32 key (lo-order-key boxes t rows kk)]
+                            ^I32 key (lo-order-key boxes t rows kk legacy)]
                         (if (!= key 0) (set any 1))
                         (cells-push keys key))
                       (set i (+ i 1))))
@@ -406,7 +420,7 @@
                           (set j (+ j 1))))
                     (set moved (+ moved changed)))))))
           (set b (+ b 1))))
-    (return moved)))
+    (return moved))))
 
 (defn ^:pub ^I32 lo-order-ranks [^Cells boxes ^Cells kids ^Blob t ^Cells rows
                                  ^:mut ^Cells ranks]
@@ -433,6 +447,7 @@
         ^Cells marks (new-cells)
         ^Cells slots (new-cells)
         ^I32 sparse (ut-sparse-any rows (us-order))
+        ^I32 gsparse (ut-sparse-any rows (us-webkit-box-ordinal-group))
         ^:mut ^I32 dealt 0
         ^:mut ^I32 b 0]
     (comment "D1667: a box's place starts as its RANK, not its number, and")
@@ -447,15 +462,15 @@
                 ^:mut ^I32 any 0]
             (if (and (> count 1) (or (== inner (it-flex)) (== inner (it-grid))))
               (let [^:mut ^I32 i 0
-                    ^I32 keyed (- 1 (ut-legacy-flexbox t rows (bx-at boxes rb (bf-el))))]
+                    ^I32 legacy (ut-legacy-flexbox t rows (bx-at boxes rb (bf-el)))]
                 (while (< i count)
                   (do (let [^I32 ik (bx-kid boxes kids rb i)
                             ^I32 ip (bx-kid boxes kids rb (- i 1))]
                         (comment "Bound first: Rust lends `boxes` once a call.")
                         (if (and (> i 0) (< (bx-rank boxes ik) (bx-rank boxes ip)))
                           (set any 1))
-                        (if (and (== keyed 1) (== sparse 1))
-                          (if (!= (lo-order-key boxes t rows ik) 0)
+                        (if (or (and (== legacy 0) (== sparse 1)) (and (== legacy 1) (== gsparse 1)))
+                          (if (!= (lo-order-key boxes t rows ik legacy) 0)
                             (set any 1))))
                       (set i (+ i 1))))))
             (if (== any 1)

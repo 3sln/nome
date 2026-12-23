@@ -1013,7 +1013,10 @@ final class Footflow {
         }
         return 0;
     }
-    public static int flRun(Port.Cells frags, Port.Cells links, Port.Cells pagefrags, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells sizes, Port.Cells cuts, Port.Cells texts, Port.Cells runs, Port.Cells records, Port.Cells noteout, Port.Cells arects, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells attrs, Port.Cells text, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells footer, Port.Cells flinks, Port.Cells fanchors, Port.Cells funi, Port.Cells raw, Port.Cells pcache, byte[] ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pgroups, Port.Cells pframes, Port.Cells pbudget, Port.Cells gridcols, Port.Cells trackIntr, int tracks, int tables, Port.Cells insets, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir, Port.Cells atomics, Port.Cells fcalled, Port.Cells hkeys, Port.Cells hvals, Port.Cells wplan, int fold, Port.Cells index, Port.Cells coords, Port.Cells geometry, int watchedGrid, Port.Cells splits) {
+    public static int flAltStride() {
+        return 2 + Pagectx.pcxGeoStride();
+    }
+    public static int flRun(Port.Cells frags, Port.Cells links, Port.Cells pagefrags, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells sizes, Port.Cells cuts, Port.Cells texts, Port.Cells runs, Port.Cells records, Port.Cells noteout, Port.Cells arects, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells attrs, Port.Cells text, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells footer, Port.Cells flinks, Port.Cells fanchors, Port.Cells funi, Port.Cells raw, Port.Cells pcache, byte[] ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pgroups, Port.Cells pframes, Port.Cells palt, Port.Cells pbudget, Port.Cells gridcols, Port.Cells trackIntr, int tracks, int tables, Port.Cells insets, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir, Port.Cells atomics, Port.Cells fcalled, Port.Cells hkeys, Port.Cells hvals, Port.Cells wplan, int fold, Port.Cells index, Port.Cells coords, Port.Cells geometry, int watchedGrid, Port.Cells splits) {
         Port.cellsDrop(splits, 0);
         Port.cellsDrop(frags, 0);
         Port.cellsDrop(links, 0);
@@ -1025,6 +1028,7 @@ final class Footflow {
         Port.cellsDrop(arects, 0);
         Port.cellsDrop(sizes, 0);
         Port.cellsDrop(pframes, 0);
+        Port.cellsDrop(palt, 0);
         Port.cellsDrop(pbudget, 0);
         Port.cellsDrop(footer, 0);
         Port.cellsDrop(flinks, 0);
@@ -1619,6 +1623,19 @@ final class Footflow {
                     Port.cellsPush(sizes, bw);
                     Port.cellsPush(sizes, bh);
                     Flowpage.fgVframe(cpg, pcache, vcache, nextName, blank, prog, pframes);
+                    // D1840: AND THE FRAME IT HAS IF IT IS BLANK after all, when
+                    // a fixed box's printable content took `:blank` from it here,
+                    // before any fixed box is placed: `palt` keeps the page and
+                    // that frame (`fl-alt-stride` cells), and `pj-blank-recheck`
+                    // gives it the page once the fixed boxes placed on it as a
+                    // blank page are wholly off its page box. A blank page opens
+                    // no group (`open` 0), so asking again changes no group state.
+                    if (inked == 1) {
+                        int blankName = flSrcNth(cpg, boxes, kids, ptext, pnames, lines, tokens, model, mainModel, lent, root, pgroups, gstart, blank, 0, 1, pendingName);
+                        Flowpage.fgVensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, blankName, vcache);
+                        Port.cellsPush(palt, blank);
+                        Flowpage.fgVframe(cpg, pcache, vcache, blankName, blank, prog, palt);
+                    }
                 }
             }
             // D1813. Wait until another page is certain. Only the last

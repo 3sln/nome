@@ -890,7 +890,7 @@ func flTokSync(tokens *port.Cells, current *port.Cells, nb int32, dirty *port.Ce
 	return 0
 }
 
-func flBoxInk(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, imgs *port.Cells, b int32, depth int32) int32 {
+func FlBoxInk(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, imgs *port.Cells, b int32, depth int32) int32 {
 	// D1430: whether box `b`'s subtree holds printable content other
 	// than backgrounds and borders (css-page-3 3.2): a text box with a
 	// character that is not white space (generated content is text
@@ -922,7 +922,7 @@ func flBoxInk(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port
 	for k < n {
 		var c int32 = boxtree.BxKid(boxes, kids, b, k)
 		if (c >= 0) && (c < boxtree.BxCount(boxes)) {
-			if flBoxInk(boxes, kids, nodes, text, imgs, c, depth+1) == 1 {
+			if FlBoxInk(boxes, kids, nodes, text, imgs, c, depth+1) == 1 {
 				return 1
 			}
 		}
@@ -973,7 +973,7 @@ func FlFixedInk(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte
 		if el >= 0 {
 			if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
 				if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) == 2 {
-					if flBoxInk(boxes, kids, nodes, text, imgs, b, 0) == 1 {
+					if FlBoxInk(boxes, kids, nodes, text, imgs, b, 0) == 1 {
 						return 1
 					}
 				}
@@ -1139,7 +1139,11 @@ func flGeoSwap(main *port.Cells, g0 *port.Cells, g1 *port.Cells, g2 *port.Cells,
 	return 0
 }
 
-func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, share *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pgroups *port.Cells, pframes *port.Cells, pbudget *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, insets *port.Cells, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32, atomics *port.Cells, fcalled *port.Cells, hkeys *port.Cells, hvals *port.Cells, wplan *port.Cells, fold int32, index *port.Cells, coords *port.Cells, geometry *port.Cells, watchedGrid int32, splits *port.Cells) int32 {
+func FlAltStride() int32 {
+	return 2 + pagectx.PcxGeoStride()
+}
+
+func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, share *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pgroups *port.Cells, pframes *port.Cells, palt *port.Cells, pbudget *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, insets *port.Cells, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32, atomics *port.Cells, fcalled *port.Cells, hkeys *port.Cells, hvals *port.Cells, wplan *port.Cells, fold int32, index *port.Cells, coords *port.Cells, geometry *port.Cells, watchedGrid int32, splits *port.Cells) int32 {
 	cutsV := cuts.V
 	wplanV := wplan.V
 	port.CellsDrop(splits, 0)
@@ -1153,6 +1157,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	port.CellsDrop(arects, 0)
 	port.CellsDrop(sizes, 0)
 	port.CellsDrop(pframes, 0)
+	port.CellsDrop(palt, 0)
 	port.CellsDrop(pbudget, 0)
 	port.CellsDrop(footer, 0)
 	port.CellsDrop(flinks, 0)
@@ -1747,6 +1752,19 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 				port.CellsPush(sizes, bw)
 				port.CellsPush(sizes, bh)
 				flowpage.FgVframe(cpg, pcache, vcache, nextName, blank, prog, pframes)
+				// D1840: AND THE FRAME IT HAS IF IT IS BLANK after all, when
+				// a fixed box's printable content took `:blank` from it here,
+				// before any fixed box is placed: `palt` keeps the page and
+				// that frame (`fl-alt-stride` cells), and `pj-blank-recheck`
+				// gives it the page once the fixed boxes placed on it as a
+				// blank page are wholly off its page box. A blank page opens
+				// no group (`open` 0), so asking again changes no group state.
+				if inked == 1 {
+					var blankName int32 = flSrcNth(cpg, boxes, kids, ptext, pnames, lines, tokens, model, mainModel, lent, root, pgroups, gstart, blank, 0, 1, pendingName)
+					flowpage.FgVensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, blankName, vcache)
+					port.CellsPush(palt, blank)
+					flowpage.FgVframe(cpg, pcache, vcache, blankName, blank, prog, palt)
+				}
 			}
 		}
 		// D1813. Wait until another page is certain. Only the last

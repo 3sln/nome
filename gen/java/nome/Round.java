@@ -10302,6 +10302,85 @@ final class Round {
         }
         return Port.cellsAt(rel, at);
     }
+    public static int rdFxMeets(int x, int y, int w, int h, int left, int top, int bw, int bh) {
+        if (x >= (bw - left)) {
+            return 0;
+        }
+        if ((x + Lu.luMax(w, 1)) <= (0 - left)) {
+            return 0;
+        }
+        if (y >= (bh - top)) {
+            return 0;
+        }
+        if ((y + Lu.luMax(h, 1)) <= (0 - top)) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int rdFxInnerMeets(Port.Cells frags, Port.Cells links, Port.Cells rel, int frag, int x, int y, int left, int top, int bw, int bh) {
+        // Whether a fragment inside `frag` (a horizontal one, placed at
+        // `x`, `y`) meets the page box, each moved by its box's relative
+        // offset in `rel` (9.4.3's shift comes after placement; a percentage
+        // one is not yet resolved here and counts as nought). An explicit stack of fragment,
+        // x and y; the fragment tree is acyclic, and a bound keeps a
+        // malformed one finite.
+        Port.Cells stack = Port.newCells();
+        int steps = 0;
+        Port.cellsPush(stack, frag);
+        Port.cellsPush(stack, x);
+        Port.cellsPush(stack, y);
+        while ((Port.cellsLen(stack) > 0) && (steps < 65536)) {
+            int top3 = Port.cellsLen(stack) - 3;
+            int f = Port.cellsAt(stack, top3);
+            int fx = Port.cellsAt(stack, top3 + 1);
+            int fy = Port.cellsAt(stack, top3 + 2);
+            int n = Fragment.frAt(frags, f, Fragment.ffCount());
+            int k = 0;
+            Port.cellsDrop(stack, top3);
+            steps += 1;
+            while (k < n) {
+                int c = Fragment.frChild(frags, links, f, k);
+                if ((c >= 0) && (c < Fragment.frCount(frags))) {
+                    int cb = Fragment.frAt(frags, c, Fragment.ffBox());
+                    int cx = (fx + Fragment.frChildInline(frags, links, f, k)) + rdRelAt(rel, cb, rdRelX());
+                    int cy = (fy + Fragment.frChildBlock(frags, links, f, k)) + rdRelAt(rel, cb, rdRelY());
+                    if (rdFxMeets(cx, cy, Fragment.frAt(frags, c, Fragment.ffInlineSize()), Fragment.frAt(frags, c, Fragment.ffBlockSize()), left, top, bw, bh) == 1) {
+                        return 1;
+                    }
+                    Port.cellsPush(stack, c);
+                    Port.cellsPush(stack, cx);
+                    Port.cellsPush(stack, cy);
+                }
+                k += 1;
+            }
+        }
+        return 0;
+    }
+    public static int rdFixedInkReaches(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells fxtokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells fixed, Port.Cells ink, Port.Cells rel, int avail, int room, int mode, int dir, int left, int top, int bw, int bh) {
+        int n = rdFxCount(fixed);
+        Port.Cells placed = Port.newCells();
+        int i = 0;
+        while (i < n) {
+            if ((i < Port.cellsLen(ink)) && (Port.cellsAt(ink, i) == 1)) {
+                Port.cellsDrop(placed, 0);
+                int frag = rdFxOne(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, 0, i, avail, room, mode, dir, 0, 0, avail, room);
+                int x = Port.cellsAt(placed, rdFpInline());
+                int y = Port.cellsAt(placed, rdFpBlock());
+                int iw = Fragment.frAt(frags, frag, Fragment.ffInlineSize());
+                int ib = Fragment.frAt(frags, frag, Fragment.ffBlockSize());
+                if (rdFxMeets(x, y, Geom.gmWidth(iw, ib, mode), Geom.gmHeight(iw, ib, mode), left, top, bw, bh) == 1) {
+                    return 1;
+                }
+                if (Wm.wmVertical(mode) == 0) {
+                    if (rdFxInnerMeets(frags, links, rel, frag, x, y, left, top, bw, bh) == 1) {
+                        return 1;
+                    }
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
     public static int rdPlaceShift(Port.Cells boxes, Port.Cells kids, Port.Cells rel, Port.Cells parents, Port.Cells placed) {
         // Every placement moved by its box's shift and every ancestor's, up
         // to and including a box whose row says stop. Answers how many

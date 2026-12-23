@@ -10922,6 +10922,89 @@ func rdRelAt(rel *port.Cells, box int32, field int32) int32 {
 	return relV[at]
 }
 
+func rdFxMeets(x int32, y int32, w int32, h int32, left int32, top int32, bw int32, bh int32) int32 {
+	if x >= (bw - left) {
+		return 0
+	}
+	if (x + lu.LuMax(w, 1)) <= (0 - left) {
+		return 0
+	}
+	if y >= (bh - top) {
+		return 0
+	}
+	if (y + lu.LuMax(h, 1)) <= (0 - top) {
+		return 0
+	}
+	return 1
+}
+
+func rdFxInnerMeets(frags *port.Cells, links *port.Cells, rel *port.Cells, frag int32, x int32, y int32, left int32, top int32, bw int32, bh int32) int32 {
+	// Whether a fragment inside `frag` (a horizontal one, placed at
+	// `x`, `y`) meets the page box, each moved by its box's relative
+	// offset in `rel` (9.4.3's shift comes after placement; a percentage
+	// one is not yet resolved here and counts as nought). An explicit stack of fragment,
+	// x and y; the fragment tree is acyclic, and a bound keeps a
+	// malformed one finite.
+	var stack *port.Cells = port.NewCells()
+	var steps int32 = 0
+	port.CellsPush(stack, frag)
+	port.CellsPush(stack, x)
+	port.CellsPush(stack, y)
+	for (port.CellsLen(stack) > 0) && (steps < 65536) {
+		var top3 int32 = port.CellsLen(stack) - 3
+		var f int32 = port.CellsAt(stack, top3)
+		var fx int32 = port.CellsAt(stack, top3+1)
+		var fy int32 = port.CellsAt(stack, top3+2)
+		var n int32 = fragment.FrAt(frags, f, fragment.FfCount())
+		var k int32 = 0
+		port.CellsDrop(stack, top3)
+		steps += 1
+		for k < n {
+			var c int32 = fragment.FrChild(frags, links, f, k)
+			if (c >= 0) && (c < fragment.FrCount(frags)) {
+				var cb int32 = fragment.FrAt(frags, c, fragment.FfBox())
+				var cx int32 = (fx + fragment.FrChildInline(frags, links, f, k)) + rdRelAt(rel, cb, RdRelX())
+				var cy int32 = (fy + fragment.FrChildBlock(frags, links, f, k)) + rdRelAt(rel, cb, RdRelY())
+				if rdFxMeets(cx, cy, fragment.FrAt(frags, c, fragment.FfInlineSize()), fragment.FrAt(frags, c, fragment.FfBlockSize()), left, top, bw, bh) == 1 {
+					return 1
+				}
+				port.CellsPush(stack, c)
+				port.CellsPush(stack, cx)
+				port.CellsPush(stack, cy)
+			}
+			k += 1
+		}
+	}
+	return 0
+}
+
+func RdFixedInkReaches(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, fxtokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, fixed *port.Cells, ink *port.Cells, rel *port.Cells, avail int32, room int32, mode int32, dir int32, left int32, top int32, bw int32, bh int32) int32 {
+	inkV := ink.V
+	var n int32 = RdFxCount(fixed)
+	var placed *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < n {
+		if (i < int32(len(inkV))) && (inkV[i] == 1) {
+			port.CellsDrop(placed, 0)
+			var frag int32 = rdFxOne(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, 0, i, avail, room, mode, dir, 0, 0, avail, room)
+			var x int32 = port.CellsAt(placed, RdFpInline())
+			var y int32 = port.CellsAt(placed, RdFpBlock())
+			var iw int32 = fragment.FrAt(frags, frag, fragment.FfInlineSize())
+			var ib int32 = fragment.FrAt(frags, frag, fragment.FfBlockSize())
+			if rdFxMeets(x, y, geom.GmWidth(iw, ib, mode), geom.GmHeight(iw, ib, mode), left, top, bw, bh) == 1 {
+				return 1
+			}
+			if wm.WmVertical(mode) == 0 {
+				if rdFxInnerMeets(frags, links, rel, frag, x, y, left, top, bw, bh) == 1 {
+					return 1
+				}
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
 func RdPlaceShift(boxes *port.Cells, kids *port.Cells, rel *port.Cells, parents *port.Cells, placed *port.Cells) int32 {
 	placedV := placed.V
 	// Every placement moved by its box's shift and every ancestor's, up
