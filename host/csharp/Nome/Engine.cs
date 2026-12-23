@@ -1032,12 +1032,16 @@ public sealed class Engine {
     // stream (`streamed`), a fallback would write a second file after that
     // prefix, so it is `generator-failed` instead (B37).
     private static void decline(GenWindow w, bool once, bool streamed, GenMemo fallback, string tag, string rejected, int at) {
-        if (streamed && Nome.Pull.PlWritten(w.st) != 0) {
-            var cause = Nome.Port.NewBytes();
-            Nome.Bulkgen.GrChanged(cause);
-            throw GenFailure(tag, at, new System.InvalidOperationException(System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(cause))));
-        }
+        if (streamed && Nome.Pull.PlWritten(w.st) != 0) throw Changed(tag, at);
         if (once) declineWindow(w, fallback, tag, rejected);
+    }
+
+    // `generator-failed` at chunk `at`, cause `gr-changed`: the rows differ
+    // from an earlier pass's (B38), an error in any pass.
+    private static NomeException Changed(string tag, int at) {
+        var cause = Nome.Port.NewBytes();
+        Nome.Bulkgen.GrChanged(cause);
+        return GenFailure(tag, at, new System.InvalidOperationException(System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(cause))));
     }
 
     // streamed: `file` is the embedder's stream (RenderTo), not a buffer the
@@ -1075,11 +1079,9 @@ public sealed class Engine {
                             catch (System.Exception x) { throw GenFailure(tag, chunkIndex, x); }
                         }
                         if (chunk == null) {
-                            // A replayable source read other rows than the measure pass.
-                            if (Nome.Pull.PlEnd(w.st) != 0) {
-                                decline(w, once, streamed, fallback, tag, null, chunkIndex);
-                                finished = true; return false;
-                            }
+                            // A replayable source read other rows than the first
+                            // pass: an error, not a decline (B38).
+                            if (Nome.Pull.PlEnd(w.st) != 0) throw Changed(tag, chunkIndex);
                             break;
                         }
                         byte[] data = Utf8(chunk);

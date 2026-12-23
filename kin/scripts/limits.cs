@@ -412,7 +412,7 @@ static int PdfCount(byte[] b) {
 }
 
 static string Replay() =>
-    ReplayRuns(ReplayLedger.Head, new (string, int, string, bool, bool)[] { ("stable", -1, "", true, true), ("count", 2, "text", true, true), ("write", 3, "text", true, true), ("late", 3, "decline", true, true), ("bytes", 3, "decline", false, true) });
+    ReplayRuns(ReplayLedger.Head, new (string, int, string, bool, bool)[] { ("stable", -1, "", true, true), ("count", 2, "text", true, true), ("count-decline", 2, "decline", true, true), ("write", 3, "text", true, true), ("late", 3, "decline", true, true), ("bytes", 3, "decline", false, true), ("render-count", 2, "text", false, true), ("render-write", 3, "text", false, true) });
 
 // ---------------------------------------------------------- D1832 (BG3b 4a)
 // KNOWN COLUMN WIDTHS SKIP THE MEASURE PASS, as the Go arm's
@@ -422,7 +422,7 @@ const string WidthsFixedHead = "<style>table{table-layout:fixed;width:100%;borde
 const string WidthsDeclaredHead = "<style>table{width:100%;border-collapse:collapse;font:12px sans-serif}th,td{width:150px}td{border-bottom:1px solid #888}</style><table><thead><tr><th>ID</th><th>Name</th></tr></thead><tfoot><tr><td>Total</td><td>All</td></tr></tfoot><tbody>";
 
 static string Widths() =>
-    ReplayRuns(WidthsFixedHead, new (string, int, string, bool, bool)[] { ("fixed", -1, "", true, true), ("fixed-count", 1, "text", true, true), ("fixed-write", 2, "text", true, true), ("fixed-bytes", 2, "decline", false, true), ("fixed-once", -1, "", true, false) })
+    ReplayRuns(WidthsFixedHead, new (string, int, string, bool, bool)[] { ("fixed", -1, "", true, true), ("fixed-count", 1, "text", true, true), ("fixed-write", 2, "text", true, true), ("fixed-bytes", 2, "decline", false, true), ("fixed-render", 2, "text", false, true), ("fixed-once", -1, "", true, false) })
     + " " + ReplayRuns(WidthsDeclaredHead, new (string, int, string, bool, bool)[] { ("declared", -1, "", true, true), ("declared-wide", -1, "wide", true, true) });
 
 static byte[] ReplayLiteral(string head, string how, Nome.Medium m) {

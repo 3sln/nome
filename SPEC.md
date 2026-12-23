@@ -792,21 +792,30 @@ its open function is called with the element's context (§2.0.2) and answers a
   with an automatic width still declines (`pl-table-shape`). Spans still
   decline. An automatic table without declared widths is measured as
   before.
-* **A source that changes on replay (D1827).** `nome.pull` folds every
+* **A source that changes on replay (D1827, D1839).** A `replayable`
+  source must answer identical rows on every open. `nome.pull` folds every
   pass's row bytes into a digest and length (`pl-chunk`); at the end of
   the stream `pl-end` compares the count and write passes with the
   measure pass (with known widths, the write pass with the count
-  pass). A difference, or any other decline, while no window of
-  the write pass has been committed (`pl-written`) returns to ordinary
-  expansion as above, so the output is the fallback's. Once a write
-  window has gone to an embedder's writer (`RenderTo`/`render_to`, the C
-  `nome_render_to`), a fallback would put a second file after that
-  prefix, so the render instead stops with `generator-failed`, cause
-  `generator content changed on replay` (`gr-changed`), at the chunk of
-  the pass that showed it. The writer then holds a prefix of one file,
-  never a spliced one. A render to bytes, the CLI's part file
+  pass). A difference is an error, never remedied (owner, B38): in any
+  pass, on every host and for `Render` and `RenderTo` alike, the render
+  stops with `generator-failed`, cause `generator content changed on
+  replay` (`gr-changed`), at the chunk of the pass that showed it, and
+  writes nothing further. `Render` answers no file; `RenderTo`'s writer
+  holds nothing when the count pass showed it, and otherwise at most a
+  prefix of one file, never a spliced one. A layout decline (the window
+  grammar, `pl-table-shape`, `pl-cell-constraints`, `pl-layout-feedback`,
+  `pl-no-progress`, spans) is not a change: while no window of the
+  write pass has been committed (`pl-written`) it returns to ordinary
+  expansion as above, and once a write window has gone to an embedder's
+  writer (`RenderTo`/`render_to`, the C `nome_render_to`) it is the same
+  `generator-failed`, since a fallback would put a second file after
+  that prefix. A render to bytes, the CLI's part file
   (`try_render_windows`) and the JS and pod clients hold the file until
-  the end, so they fall back instead.
+  the end, so a late layout decline falls back there. A client step
+  answers −4 for a change: the pod's `generator-window-feed` is then
+  refused with the sentence, and the Wasm module's `nome_window_failed`
+  gives the JS SDK the sentence to throw, without trapping.
 * **Client steps.** The JS SDK drives a replayable iterator between steps.
   A pod client with a stable snapshot can call `generator-window-open`
   with engine, document, pending element, medium, source, head, tail and
@@ -814,8 +823,9 @@ its open function is called with the element's context (§2.0.2) and answers a
   via `generator-window-feed` with engine and document. Close and reopen
   at zero. At −2 close and read the PDF as hex with
   `generator-window-take` on the document. At −1 close and use standard
-  expansion from the start. Each source is the client's to close even
-  after an error. The Wasm host can also suspend for deferred resources
+  expansion from the start. A feed that ends a pass whose rows changed
+  is refused with `generator-failed` (above); close the source and stop.
+  Each source is the client's to close even after an error. The Wasm host can also suspend for deferred resources
   and retry the step without consuming more input.
 * **Close always runs.** `close` is called exactly once for every row source
   `open` answered: after the end, after an error from `next`, after a refusal

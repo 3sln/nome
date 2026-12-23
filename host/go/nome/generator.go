@@ -265,15 +265,21 @@ func replayFields(data []byte) string {
 	return string(port.BytesBlob(out))
 }
 
+// changed refuses a source whose rows differ from an earlier pass's (B38):
+// in any pass and whatever was written, never a fallback.
+func (w *genWindow) changed(tag string) {
+	cause := port.NewBytes()
+	bulkgen.GrChanged(cause)
+	panic(genFailure(tag, w.index, errors.New(string(port.BytesBlob(cause)))))
+}
+
 // A late decline on a one-shot source must resume the open cursor.
 // Convert field data to the old memo only on this fallback.
 func (w *genWindow) decline(tag string, memo *genMemo, rejected ...string) bool {
 	if w.streamed && pull.PlWritten(&w.st) != 0 {
 		// Part of the file is already the embedder's. A fallback would
 		// append a second file to it, so refuse by name instead.
-		cause := port.NewBytes()
-		bulkgen.GrChanged(cause)
-		panic(genFailure(tag, w.index, errors.New(string(port.BytesBlob(cause)))))
+		w.changed(tag)
 	}
 	if w.once && w.account != nil {
 		take := &genTake{tag: tag, frame: w.frame, done: true}
@@ -327,7 +333,7 @@ func (e *Engine) renderWindows(writer io.Writer, streamed bool, source string, m
 				if w.replaying() {
 					if int(w.index) == len(w.fields) {
 						if pull.PlEnd(&w.st) != 0 {
-							return w.decline(tag, memo)
+							w.changed(tag)
 						}
 						break
 					}
@@ -339,9 +345,9 @@ func (e *Engine) renderWindows(writer io.Writer, streamed bool, source string, m
 					}
 					if !ok {
 						// A replayable source read other rows than
-						// the measure pass did.
+						// the first pass did: an error, not a decline.
 						if pull.PlEnd(&w.st) != 0 {
-							return w.decline(tag, memo)
+							w.changed(tag)
 						}
 						break
 					}

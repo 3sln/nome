@@ -211,7 +211,8 @@ pub fn pl_want(st: &mut crate::port::Cells) -> i32 {
 }
 pub fn pl_end(mut st: &mut crate::port::Cells) -> i32 {
     // The stream ended. Answer 1 when a later pass read other bytes
-    // than the first pass: a replayable source changed on reopen.
+    // than the first pass: a replayable source changed on reopen. The
+    // host refuses that as `generator-failed` (B38), never a fallback.
     crate::port::cells_set(st, 1, 1);
     if pl_phase(st) == pl_first(st) {
         let h: i32 = crate::port::cells_at(st, 16);

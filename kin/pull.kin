@@ -121,7 +121,8 @@
 
 (defn ^:pub ^I32 pl-end [^:mut ^Cells st]
   (comment "The stream ended. Answer 1 when a later pass read other bytes")
-  (comment "than the first pass: a replayable source changed on reopen.")
+  (comment "than the first pass: a replayable source changed on reopen. The")
+  (comment "host refuses that as `generator-failed` (B38), never a fallback.")
   (cells-set st 1 1)
   (if (== (pl-phase st) (pl-first st))
     (let [^I32 h (cells-at st 16) ^I32 n (cells-at st 17)]

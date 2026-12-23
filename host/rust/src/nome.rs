@@ -1680,6 +1680,12 @@ impl GenWindow {
         String::from_utf8(out).unwrap()
     }
 
+    // A source whose rows differ from an earlier pass's (B38): an error in
+    // any pass, whatever was written, never a fallback.
+    fn changed(&self, tag: &str) -> ! {
+        std::panic::panic_any(changed_failure(tag, self.at))
+    }
+
     // A late decline converts the fields back to the ordinary memo,
     // then drains the remainder of the same open source.
     fn decline(&mut self, tag: &str, memo: &mut GenMemo, rejected: Option<String>) -> bool {
@@ -1687,9 +1693,7 @@ impl GenWindow {
         if self.streamed && pull::pl_written(&mut self.st) != 0 {
             // Part of the file is already the embedder's. A fallback would
             // append a second file to it, so refuse by name instead.
-            let mut cause = Vec::new();
-            gr::gr_changed(&mut cause);
-            std::panic::panic_any(gen_failure(tag, self.at, String::from_utf8_lossy(&cause).into_owned().into()));
+            self.changed(tag);
         }
         if self.once && (self.closer.rows.is_some() || self.replaying()) {
             let mut chunks: Vec<_> = self.fields.iter().map(|data| Self::replay(data)).collect();
@@ -1722,6 +1726,14 @@ fn gen_failure(tag: &str, at: i32, err: GenError) -> Error {
     e
 }
 
+/// `generator-failed` at chunk `at`, cause `gr-changed`: the rows differ
+/// from an earlier pass's (B37, B38).
+fn changed_failure(tag: &str, at: i32) -> Error {
+    let mut cause = Vec::new();
+    crate::nome::bulkgen::gr_changed(&mut cause);
+    gen_failure(tag, at, String::from_utf8_lossy(&cause).into_owned().into())
+}
+
 /// The `generator-failed` refusal for a host that owns the expansion loop
 /// (BG3b: the pod, the wasm module), whose embedder's error is words: `at` a
 /// chunk index, or `gr-at-open`/`gr-at-close`.
@@ -1747,6 +1759,7 @@ struct ClientWindow {
     medium: Medium,
     win: Box<GenWindow>,
     file: Vec<u8>,
+    tag: String,
 }
 
 impl Document {
@@ -1762,9 +1775,10 @@ impl Document {
             let mut win = Box::<GenWindow>::default();
             win.client = true;
             pull::pl_open(&mut win.st);
-            Box::new(ClientWindow { source, medium, win, file: Vec::new() })
+            Box::new(ClientWindow { source, medium, win, file: Vec::new(), tag: tag.clone() })
         });
         let win = &mut trial.win;
+        win.at = 0;
         win.account = port::Cells::new();
         gr::gr_init(&mut win.account);
         gr::gr_charge(&mut win.account, size32(frame.head.len() + frame.tail.len()), 0);
@@ -1773,7 +1787,9 @@ impl Document {
     }
 
     // Positive: next hint. Zero: reopen. -1: drain. -2: take the
-    // result. -3: supply deferred assets and retry without a pull.
+    // result. -3: supply deferred assets and retry without a pull. -4: the
+    // rows differ from an earlier pass's (B38): refuse with
+    // `window_failure`, never drain.
     pub(crate) fn window_feed(&mut self, e: &Engine, chunk: Option<String>, retry: bool) -> i32 {
         let _scope = e.scope();
         let Some(mut trial) = self.client_window.take() else { return -1 };
@@ -1783,7 +1799,11 @@ impl Document {
                 crate::nome::bulkgen::gr_charge(&mut win.account, size32(c.len()), 1);
                 if pull::pl_chunk(&mut win.st, c.as_bytes(), size32(win.buf.len())) != 0 { return -1; }
                 win.buf.push_str(&c);
-            } else if pull::pl_end(&mut win.st) != 0 { return -1; }
+                win.at += 1;
+            } else if pull::pl_end(&mut win.st) != 0 {
+                self.window_failed = Some(changed_failure(&trial.tag, win.at));
+                return -4;
+            }
         }
         let result = loop {
             let want = pull::pl_want(&mut win.st);
@@ -1793,6 +1813,12 @@ impl Document {
         };
         if result != -1 { self.client_window = Some(trial); }
         result
+    }
+
+    /// The refusal a -4 from `window_feed` stands for: `generator-failed`,
+    /// cause `gr-changed`, at the chunk of the pass that showed it.
+    pub(crate) fn window_failure(&mut self) -> Option<Error> {
+        self.window_failed.take()
     }
 
     pub(crate) fn window_take(&mut self) -> Vec<u8> {
@@ -2422,6 +2448,8 @@ pub struct Document {
     /// Generator answers a host that owns the loop is assembling (BG3b).
     gen_open: Vec<GenAssembly>,
     client_window: Option<Box<ClientWindow>>,
+    /// The refusal of a client window whose rows changed (B38).
+    window_failed: Option<Error>,
     /// THE DOCUMENT'S RESOURCE REGISTRY, built once and kept.
     ///
     /// ONE PER DOCUMENT AND NOT ONE PER CALL, which is SPEC §5.3 rule 4 read
@@ -2604,6 +2632,7 @@ impl Document {
             gen_st: port::Cells::new(),
             gen_open: Vec::new(),
             client_window: None,
+            window_failed: None,
             nodes: port::Cells::new(),
             attrs: port::Cells::new(),
             text: port::Cells::new(),
@@ -3048,8 +3077,9 @@ impl Engine {
                             .unwrap_or_else(|err| std::panic::panic_any(gen_failure(tag, at, err)))
                     };
                     let Some(chunk) = chunk else {
-                        // A replayable source read other rows than the measure pass.
-                        if pull::pl_end(&mut win.st) != 0 { return win.decline(tag, memo, None); }
+                        // A replayable source read other rows than the first pass:
+                        // an error, not a decline (B38).
+                        if pull::pl_end(&mut win.st) != 0 { win.changed(tag); }
                         break
                     };
                     if !win.replaying() {

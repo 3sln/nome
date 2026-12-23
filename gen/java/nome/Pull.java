@@ -204,7 +204,8 @@ final class Pull {
     }
     public static int plEnd(Port.Cells st) {
         // The stream ended. Answer 1 when a later pass read other bytes
-        // than the first pass: a replayable source changed on reopen.
+        // than the first pass: a replayable source changed on reopen. The
+        // host refuses that as `generator-failed` (B38), never a fallback.
         Port.cellsSet(st, 1, 1);
         if (plPhase(st) == plFirst(st)) {
             int h = Port.cellsAt(st, 16);

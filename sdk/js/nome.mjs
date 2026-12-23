@@ -1329,6 +1329,11 @@ export class Engine {
                 if (!(await supplyRenderAssets(this, doc))) { want = -1; break; }
                 want = this._nome._guardCall(() => feed(0, -2));
               }
+              // -4: the rows differ from an earlier pass's (B38). An error,
+              // the module's `generator-failed` sentence, never a drain.
+              if (want === -4) {
+                throw kinded(this._nome._said(this._x.nome_window_failed(h)), "refused", "generator-failed");
+              }
             }
           } catch (e) {
             try { await close(); } catch { /* keep the first failure */ }

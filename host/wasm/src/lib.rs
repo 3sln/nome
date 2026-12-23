@@ -1179,6 +1179,15 @@ pub unsafe extern "C" fn nome_window_feed(eng: i32, h: i32, p: *const u8, n: i32
     })
 }
 
+/// After `nome_window_feed` answered -4 (the rows differ from an earlier
+/// pass's, B38): the `generator-failed` sentence for the SDK to throw,
+/// without trapping.
+#[no_mangle]
+pub extern "C" fn nome_window_failed(h: i32) -> i32 {
+    let message = with(h, None, |d| d.window_failure()).map(|e| e.message().to_string()).unwrap_or_default();
+    said(message)
+}
+
 #[no_mangle]
 pub extern "C" fn nome_window_take(h: i32) -> i32 {
     with(h, -1, |d| {

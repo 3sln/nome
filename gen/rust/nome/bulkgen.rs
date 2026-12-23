@@ -94,8 +94,9 @@ pub(crate) fn gr_say_int(mut out: &mut Vec<u8>, v: i32) -> i32 {
 }
 pub fn gr_changed(mut out: &mut Vec<u8>) -> i32 {
     // The cause a `generator-failed` names when a replayable source
-    // answered other rows on reopen after a windowed render's first
-    // bytes reached the embedder's writer (B37).
+    // answered other rows on reopen, in any pass of a windowed render
+    // (B38), or when a decline came after its first bytes reached the
+    // embedder's writer (B37).
     gr_say(out, 6);
     return 0;
 }

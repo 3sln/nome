@@ -268,25 +268,28 @@ if [ -z "$selection" ] || [ "$selection" = generators ]; then
     "same(nexts=16) next:refused:generator-failed:named:cause:closes=1 open:refused:generator-failed:named:cause:closes=0 close:refused:generator-failed:named:cause:closes=1 memo:opens=1:nexts=4:closes=1 replay:opens=2:nexts=8:closes=2 equal bytes:limit:generated-bytes:closes=1 gas:limit:work:closes=1 endless:limit:work:closes=1 endless-nexts=32769 reused"
   [ "$fails" -eq 0 ] || exit 1
 fi
-# D1827 (B37): A REPLAYABLE SOURCE THAT CHANGES ON REOPEN. A windowed render
-# (D1818) opens a replayable ledger of 2,600 rows three times (measure, count,
-# write; two write windows). In every host: unchanged, RenderTo is the literal
-# document's bytes; rows that change on the count pass (a tall row, so the
-# page total would move) fall back before the first byte, the literal bytes;
-# rows that change on the write pass -- as text, or as a cell the window
-# grammar declines -- are `generator-failed` naming "generator content changed
-# on replay", the writer holding one file's prefix and never a second file;
-# Render, whose buffer is its own, falls back (a fourth open). Rust's staged
-# CLI entry (`try_render_windows`, whose part file the CLI deletes) answers a
-# miss instead of the error.
+# D1827 (B37), D1839 (B38): A REPLAYABLE SOURCE THAT CHANGES ON REOPEN IS AN
+# ERROR. A windowed render (D1818) opens a replayable ledger of 2,600 rows
+# three times (measure, count, write; two write windows). In every host:
+# unchanged, RenderTo is the literal document's bytes; rows that change on the
+# count pass (a tall row) or the write pass are `generator-failed` naming
+# "generator content changed on replay", in RenderTo and Render alike -- a
+# count-pass change before any byte (files=0, two opens), a write-pass change
+# with RenderTo's writer holding one file's prefix and never a second file,
+# Render answering no PDF; a cell the window grammar declines is a layout
+# decline, not a change: on the count pass it falls back to the literal bytes,
+# on the write pass RenderTo refuses it by name (its prefix is the embedder's)
+# and Render falls back (a fourth open). Rust's staged CLI entry
+# (`try_render_windows`, whose part file the CLI deletes) answers a miss for a
+# layout decline and the same error for a change.
 if [ -z "$selection" ] || [ "$selection" = replay ]; then
   run_all replay
-  agree "a replayable source that changes on reopen falls back before the first byte, and is generator-failed after it" \
-    "stable:same:opens=3 count:same:opens=3 write:refused:generator-failed:changed:files=1:opens=3 late:refused:generator-failed:changed:files=1:opens=3 bytes:same:opens=4"
+  agree "a replayable source that changes on reopen is generator-failed in every pass; a layout decline falls back before the first byte" \
+    "stable:same:opens=3 count:refused:generator-failed:changed:files=0:opens=2 count-decline:same:opens=3 write:refused:generator-failed:changed:files=1:opens=3 late:refused:generator-failed:changed:files=1:opens=3 bytes:same:opens=4 render-count:refused:generator-failed:changed:files=0:opens=2 render-write:refused:generator-failed:changed:files=0:opens=3"
   cli=$(cd "$work/rust" && "$nome_cap" 300 ./prog replay-cli "$work/cases")
   case "$cli" in
-    "stable:same:opens=3 count:miss:same:opens=5 write:miss:same:opens=6 late:miss:same:opens=6 bytes:miss:same:opens=6")
-      echo "  ok   the CLI's windowed entry answers a miss for a changed source -- $cli" ;;
+    "stable:same:opens=3 count:refused:generator-failed:changed:files=0:opens=2 count-decline:miss:same:opens=5 write:refused:generator-failed:changed:files=1:opens=3 late:miss:same:opens=6 bytes:miss:same:opens=6 render-count:refused:generator-failed:changed:files=0:opens=2 render-write:refused:generator-failed:changed:files=1:opens=3")
+      echo "  ok   the CLI's windowed entry answers a miss for a layout decline and generator-failed for a changed source -- $cli" ;;
     *) echo "  FAIL replay-cli: $cli"; fails=$((fails + 1)) ;;
   esac
   [ "$fails" -eq 0 ] || exit 1
@@ -297,13 +300,14 @@ fi
 # (count and write) where the automatic table above takes three; the count
 # pass is the first read, so a change on it is found by the write pass and
 # RenderTo refuses it by name with one file's prefix; a write-pass decline
-# under Render falls back (a third open); a one-shot source opens once; a row
+# under Render falls back (a third open), and a write-pass change under Render
+# is the same refusal with no PDF (D1839); a one-shot source opens once; a row
 # that outgrows its declared width declines in the count pass, before any
 # byte, and falls back to the literal bytes.
 if [ -z "$selection" ] || [ "$selection" = widths ]; then
   run_all widths
   agree "known column widths skip the measure pass: two opens, the count pass the first read" \
-    "fixed:same:opens=2 fixed-count:refused:generator-failed:changed:files=1:opens=2 fixed-write:refused:generator-failed:changed:files=1:opens=2 fixed-bytes:same:opens=3 fixed-once:same:opens=1 declared:same:opens=2 declared-wide:same:opens=2"
+    "fixed:same:opens=2 fixed-count:refused:generator-failed:changed:files=1:opens=2 fixed-write:refused:generator-failed:changed:files=1:opens=2 fixed-bytes:same:opens=3 fixed-render:refused:generator-failed:changed:files=0:opens=2 fixed-once:same:opens=1 declared:same:opens=2 declared-wide:same:opens=2"
   [ "$fails" -eq 0 ] || exit 1
 fi
 # D1495: AN ENGINE'S LIMITS AND SETTINGS ARE ITS OWN CALLS, not its thread's.

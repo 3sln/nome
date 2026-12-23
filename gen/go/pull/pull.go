@@ -251,7 +251,8 @@ func PlWant(st *port.Cells) int32 {
 func PlEnd(st *port.Cells) int32 {
 	stV := st.V
 	// The stream ended. Answer 1 when a later pass read other bytes
-	// than the first pass: a replayable source changed on reopen.
+	// than the first pass: a replayable source changed on reopen. The
+	// host refuses that as `generator-failed` (B38), never a fallback.
 	stV[1] = 1
 	if PlPhase(st) == plFirst(st) {
 		var h int32 = stV[16]

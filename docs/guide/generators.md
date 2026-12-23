@@ -88,9 +88,9 @@ Memory stays flat. You can declare the widths in either of two ways:
 
 The PDF is the same bytes either way. The first read now also counts
 the pages, so the rows are compared between the count and the write.
-A replayable source that changes between those two reads makes
-`RenderTo` fail with `generator content changed on replay`, as a
-change during the write does for an automatic table.
+A replayable source that changes between those two reads fails the
+render with `generator content changed on replay`, as any change does
+for an automatic table.
 `bench/stress/financial.py --widths fixed` (or `declared`) writes the
 owner's ledger in each form.
 
@@ -100,14 +100,20 @@ ordinary stages. Use `render_to` in applications to let the engine
 handle the fallback. A writer can receive a prefix before a later
 failure, so publish its output only after success.
 
-Nome checks the replay promise. Each pass's rows are compared with the
-first pass's (a digest and length). If the rows change before the
-write pass has sent anything, the render falls back to the ordinary
-stages and you get a consistent file. If they change after part of the
-file has gone to your writer, `RenderTo` fails with `generator-failed`
-and the cause `generator content changed on replay`. Discard the
-writer's prefix. `Render`, which keeps the bytes until it returns,
-falls back instead.
+Nome checks the replay promise. A replayable source must return
+identical rows on every reopen: the same bytes, in the same order. Each
+pass's rows are compared with the first pass's (a digest and length).
+A mismatch is an error in your source, not something Nome repairs. In
+any pass, on every host (Go, Rust, Java, C#, C and C++, Dart, the CLI,
+JavaScript and the pod), `Render` and `RenderTo` alike fail with
+`generator-failed` and the cause `generator content changed on replay`,
+and nothing more is written. `Render` returns no PDF. `RenderTo` has
+written nothing if the change showed before the write pass, and
+otherwise your writer holds a prefix of one file, which you should
+discard. If your rows cannot be reproduced exactly (a live query, a
+clock, a random order), read them from a snapshot, or leave
+`replayable` unset so that Nome opens the source once and keeps what it
+needs.
 
 The current fast path needs one empty host, a single table (automatic,
 or fixed with a definite width),

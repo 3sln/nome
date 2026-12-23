@@ -107,8 +107,9 @@
 
 (defn ^:pub ^I32 gr-changed [^:mut ^Bytes out]
   (comment "The cause a `generator-failed` names when a replayable source")
-  (comment "answered other rows on reopen after a windowed render's first")
-  (comment "bytes reached the embedder's writer (B37).")
+  (comment "answered other rows on reopen, in any pass of a windowed render")
+  (comment "(B38), or when a decline came after its first bytes reached the")
+  (comment "embedder's writer (B37).")
   (gr-say out 6)
   (return 0))
 

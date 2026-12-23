@@ -721,16 +721,20 @@ impl nome_api::Generator for ReplayLedger {
 fn pdf_count(b: &[u8]) -> usize { b.windows(5).filter(|w| *w == b"%PDF-").count() }
 
 // `cli`: the staged CLI's entry point (`try_render_windows`), whose writer is
-// a part file it deletes on a miss, so a late decline is a miss, not an error.
+// a part file it deletes on a miss, so a late layout decline is a miss, not an
+// error; a changed source is the error there too (D1839).
 fn replay_scenario(cli: bool) -> String {
     let mut out: Vec<String> = Vec::new();
     {
         let mut run = replay_runner(REPLAY_HEAD, cli, &mut out);
         run("stable", -1, "", true, true);
         run("count", 2, "text", true, true);
+        run("count-decline", 2, "decline", true, true);
         run("write", 3, "text", true, true);
         run("late", 3, "decline", true, true);
         run("bytes", 3, "decline", false, true);
+        run("render-count", 2, "text", false, true);
+        run("render-write", 3, "text", false, true);
     }
     out.join(" ")
 }
@@ -750,6 +754,7 @@ fn widths_scenario() -> String {
         fixed("fixed-count", 1, "text", true, true);
         fixed("fixed-write", 2, "text", true, true);
         fixed("fixed-bytes", 2, "decline", false, true);
+        fixed("fixed-render", 2, "text", false, true);
         fixed("fixed-once", -1, "", true, false);
     }
     {

@@ -111,8 +111,9 @@ func grSayInt(out *port.Bytes, v int32) int32 {
 
 func GrChanged(out *port.Bytes) int32 {
 	// The cause a `generator-failed` names when a replayable source
-	// answered other rows on reopen after a windowed render's first
-	// bytes reached the embedder's writer (B37).
+	// answered other rows on reopen, in any pass of a windowed render
+	// (B38), or when a decline came after its first bytes reached the
+	// embedder's writer (B37).
 	grSay(out, 6)
 	return 0
 }

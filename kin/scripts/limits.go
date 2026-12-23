@@ -782,15 +782,15 @@ func generatorsScenario(root string) string {
 	return strings.Join(out, " ")
 }
 
-// ---------------------------------------------------------- D1827 (B37)
+// ------------------------------------------------- D1827 (B37), D1839 (B38)
 //
-// A REPLAYABLE SOURCE THAT CHANGES ON REOPEN. A windowed render (D1818) opens
-// a replayable ledger three times: measure, count, write. Rows that differ on
-// the count pass decline before the first byte and fall back; rows that differ
-// on the write pass, once a window is the embedder's, are `generator-failed`
-// naming the change, never a second file after the first's prefix. Render's
-// bytes are its own buffer, so it falls back either way. Every host prints the
-// same words (`kin/scripts/limits`).
+// A REPLAYABLE SOURCE THAT CHANGES ON REOPEN IS AN ERROR. A windowed render
+// (D1818) opens a replayable ledger three times: measure, count, write. Rows
+// that differ on the count or the write pass are `generator-failed` naming the
+// change, in RenderTo and Render alike: no fallback, never a second file after
+// the first's prefix, no PDF from Render. A cell the window grammar declines
+// is a layout decline, not a change: it falls back unless a window is already
+// the embedder's. Every host prints the same words (`kin/scripts/limits`).
 
 const replaySrc = `<!doctype html><style>@page{size:440px 450px;margin:30px;@bottom-right{content:counter(page) "/" counter(pages)}}body{page:ledger;margin:0}x-rows{display:block}</style><x-rows></x-rows>`
 const replayHead = `<style>table{width:100%;border-collapse:collapse;font:12px sans-serif}td{border-bottom:1px solid #888}</style><table><thead><tr><th>ID</th><th>Name</th></tr></thead><tfoot><tr><td>Total</td><td>All</td></tr></tfoot><tbody>`
@@ -839,9 +839,12 @@ func replayScenario() string {
 	run := replayRunner(replayHead, &out)
 	run("stable", -1, "", true, true)
 	run("count", 2, "text", true, true)
+	run("count-decline", 2, "decline", true, true)
 	run("write", 3, "text", true, true)
 	run("late", 3, "decline", true, true)
 	run("bytes", 3, "decline", false, true)
+	run("render-count", 2, "text", false, true)
+	run("render-write", 3, "text", false, true)
 	return strings.Join(out, " ")
 }
 
@@ -864,6 +867,7 @@ func widthsScenario() string {
 	fixed("fixed-count", 1, "text", true, true)
 	fixed("fixed-write", 2, "text", true, true)
 	fixed("fixed-bytes", 2, "decline", false, true)
+	fixed("fixed-render", 2, "text", false, true)
 	fixed("fixed-once", -1, "", true, false)
 	declared := replayRunner(widthsDeclaredHead, &out)
 	declared("declared", -1, "", true, true)

@@ -797,12 +797,16 @@ public final class Engine {
     /// stream ({@code streamed}), a fallback would write a second file after
     /// that prefix, so it is {@code generator-failed} instead (B37).
     private static void decline(GenWindow w, boolean once, boolean streamed, GenMemo fallback, String tag, String rejected, int at) {
-        if (streamed && Pull.plWritten(w.st) != 0) {
-            var cause = Port.newBytes();
-            Bulkgen.grChanged(cause);
-            throw genFailure(tag, at, new IllegalStateException(new String(Port.bytesBlob(cause), java.nio.charset.StandardCharsets.UTF_8)));
-        }
+        if (streamed && Pull.plWritten(w.st) != 0) throw changed(tag, at);
         if (once) declineWindow(w, fallback, tag, rejected);
+    }
+
+    /// {@code generator-failed} at chunk {@code at}, cause {@code gr-changed}:
+    /// the rows differ from an earlier pass's (B38), an error in any pass.
+    private static NomeException changed(String tag, int at) {
+        var cause = Port.newBytes();
+        Bulkgen.grChanged(cause);
+        return genFailure(tag, at, new IllegalStateException(new String(Port.bytesBlob(cause), java.nio.charset.StandardCharsets.UTF_8)));
     }
 
     /// {@code streamed}: {@code file} is the embedder's stream (renderTo), not
@@ -840,11 +844,9 @@ public final class Engine {
                             catch (Exception x) { throw genFailure(tag, chunkIndex, x); }
                         }
                         if (chunk == null) {
-                            // A replayable source read other rows than the measure pass.
-                            if (Pull.plEnd(w.st) != 0) {
-                                decline(w, once, streamed, fallback, tag, null, chunkIndex);
-                                finished = true; return false;
-                            }
+                            // A replayable source read other rows than the first
+                            // pass: an error, not a decline (B38).
+                            if (Pull.plEnd(w.st) != 0) throw changed(tag, chunkIndex);
                             break;
                         }
                         byte[] data = utf8(chunk);

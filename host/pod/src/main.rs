@@ -1088,10 +1088,16 @@ fn invoke(var: &str, a: &[Json]) -> Json {
         "generator-window-feed" => {
             let (eng, h) = (arg(0).i32(), arg(1).i32());
             let chunk = if matches!(arg(2), Json::Null) { None } else { Some(arg(2).text()) };
-            Json::Num(ENGINES.with(|es| match es.borrow().get(eng as usize) {
+            // -4, rows that differ from an earlier pass's (B38), is never
+            // an answer: its error is the refusal, `generator-failed`.
+            let status = ENGINES.with(|es| match es.borrow().get(eng as usize) {
                 Some(e) => with_doc(h, -1, |d| d.window_feed(e, chunk, false)),
                 None => -1,
-            }) as f64)
+            });
+            if status == -4 {
+                if let Some(err) = with_doc(h, None, |d| d.window_failure()) { std::panic::panic_any(err) }
+            }
+            Json::Num(status as f64)
         }
         "generator-window-take" => with_doc(arg(0).i32(), Json::Null, |d| {
             Json::Str(d.window_take().iter().map(|b| format!("{:02x}", b)).collect())

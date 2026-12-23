@@ -129,14 +129,19 @@ const reference = await fresh.config().build().render(source.replace("</x-ledger
 if (opens !== closes || hints.size < 2 || !same(reference, pulled))
   throw Error(`windowed async ledger: ${opens} opens, ${closes} closes, hints ${[...hints]}, bytes ${pulled.length}/${reference.length}`);
 
-// D1827 (B37): the same source answering other rows on its third open (the
-// write pass). The module holds the windowed file until the SDK takes it, so
-// the change it detects at the end of the stream declines and the SDK drains
-// a fourth open: the literal rows' bytes, through render and renderTo alike,
-// never the changed rows mixed into the counted pages.
-for (const entry of ["render", "renderTo"]) {
-  let changedOpens = 0, changedCloses = 0;
-  const changing = (await sdk.loadFrom(wasm)).config().generator("x-ledger", async () => {
+// D1827 (B37), D1839 (B38): the same source answering other rows on its
+// second open (the count pass) or its third (the write pass). A change is an
+// error, never a fallback: render and renderTo alike reject with the module's
+// `generator-failed` sentence naming "generator content changed on replay",
+// renderTo's callback is handed nothing (the module holds the windowed file
+// until the end), every open source is closed, no fourth open drains it, and
+// the module did not trap (the instance renders the literal rows after).
+const literalSource = source.replace("</x-ledger>", `<template shadowrootmode="open">${frame}${allRows}${TAIL}</template></x-ledger>`);
+const changedWords = [];
+for (const changeAt of [2, 3]) for (const entry of ["render", "renderTo"]) {
+  let changedOpens = 0, changedCloses = 0, handed = 0;
+  const inst = await sdk.loadFrom(wasm);
+  const changing = inst.config().generator("x-ledger", async () => {
     const open = ++changedOpens;
     let at = 0;
     return { head: frame, tail: TAIL, rows: {
@@ -144,22 +149,27 @@ for (const entry of ["render", "renderTo"]) {
         if (at === 2300) return { done: true };
         let value = "";
         for (let i = 0; i < want && at < 2300; i++, at++)
-          value += open === 3 && at === 2200 ? row(at).replace("Account", "Changed") : row(at);
+          value += open === changeAt && at === 2200 ? row(at).replace("Account", "Changed") : row(at);
         return { value };
       },
       async close() { changedCloses++; }
     } };
   }, { replayable: true }).build();
-  let got;
-  if (entry === "render") got = await changing.render(source, paper);
-  else {
-    const parts = [];
-    await changing.renderTo(source, paper, (b) => { parts.push(b.slice()); });
-    got = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-    let o = 0;
-    for (const p of parts) { got.set(p, o); o += p.length; }
+  let w = `${entry}@${changeAt}:`;
+  try {
+    if (entry === "render") await changing.render(source, paper);
+    else await changing.renderTo(source, paper, (b) => { handed += b.length; });
+    w += "no-error";
+  } catch (e) {
+    w += `${e.kind}:${e.code}`;
+    if (/the generator for <x-ledger> failed at chunk \d+: generator content changed on replay$/.test(e.message)) w += ":changed";
   }
-  if (changedOpens !== 4 || changedCloses !== 4 || !same(reference, got))
-    throw Error(`changed-on-replay ${entry}: ${changedOpens} opens, ${changedCloses} closes, bytes ${got.length}/${reference.length}`);
+  w += `:handed=${handed}:opens=${changedOpens}`;
+  if (changedCloses !== changedOpens) w += `(closes=${changedCloses})`;
+  if (!same(reference, await inst.config().build().render(literalSource, paper))) w += ":after-differs";
+  changedWords.push(w);
 }
-console.log("a replayable source that changes on its write pass falls back to its rows (render and renderTo), never a mixed file");
+const changedGot = changedWords.join(" ");
+const changedWant = "render@2:refused:generator-failed:changed:handed=0:opens=2 renderTo@2:refused:generator-failed:changed:handed=0:opens=2 render@3:refused:generator-failed:changed:handed=0:opens=3 renderTo@3:refused:generator-failed:changed:handed=0:opens=3";
+if (changedGot !== changedWant) { console.log(`FAIL a source that changes on replay\n    got:  ${changedGot}\n    want: ${changedWant}`); process.exit(1); }
+console.log("a replayable source that changes on its count or write pass is generator-failed (render and renderTo), never a fallback or a mixed file");

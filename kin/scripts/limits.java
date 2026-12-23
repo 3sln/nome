@@ -565,7 +565,7 @@ public class Main {
     }
 
     static String replay() {
-        return replayRuns(REPLAY_HEAD, new Object[][]{{"stable", -1, "", true, true}, {"count", 2, "text", true, true}, {"write", 3, "text", true, true}, {"late", 3, "decline", true, true}, {"bytes", 3, "decline", false, true}});
+        return replayRuns(REPLAY_HEAD, new Object[][]{{"stable", -1, "", true, true}, {"count", 2, "text", true, true}, {"count-decline", 2, "decline", true, true}, {"write", 3, "text", true, true}, {"late", 3, "decline", true, true}, {"bytes", 3, "decline", false, true}, {"render-count", 2, "text", false, true}, {"render-write", 3, "text", false, true}});
     }
 
     // ------------------------------------------------------ D1832 (BG3b 4a)
@@ -576,7 +576,7 @@ public class Main {
     static final String WIDTHS_DECLARED_HEAD = "<style>table{width:100%;border-collapse:collapse;font:12px sans-serif}th,td{width:150px}td{border-bottom:1px solid #888}</style><table><thead><tr><th>ID</th><th>Name</th></tr></thead><tfoot><tr><td>Total</td><td>All</td></tr></tfoot><tbody>";
 
     static String widths() {
-        return replayRuns(WIDTHS_FIXED_HEAD, new Object[][]{{"fixed", -1, "", true, true}, {"fixed-count", 1, "text", true, true}, {"fixed-write", 2, "text", true, true}, {"fixed-bytes", 2, "decline", false, true}, {"fixed-once", -1, "", true, false}})
+        return replayRuns(WIDTHS_FIXED_HEAD, new Object[][]{{"fixed", -1, "", true, true}, {"fixed-count", 1, "text", true, true}, {"fixed-write", 2, "text", true, true}, {"fixed-bytes", 2, "decline", false, true}, {"fixed-render", 2, "text", false, true}, {"fixed-once", -1, "", true, false}})
             + " " + replayRuns(WIDTHS_DECLARED_HEAD, new Object[][]{{"declared", -1, "", true, true}, {"declared-wide", -1, "wide", true, true}});
     }
 

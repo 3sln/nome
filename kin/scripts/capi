@@ -2045,12 +2045,16 @@ if "$CC" -std=c11 -O1 -I"$repo/host/c" -o "$work/carm/gen" "$work/carm/gen.c" "$
 else
   echo "  FAIL the C generator program does not build:"; sed 's/^/    /' < "$work/gen.err" | head -20; bad=1
 fi
-# D1827 (B37): a replayable source that changes on the write pass of a
-# windowed render. nome_render_to answers -1 with `generator-failed` naming
-# "generator content changed on replay", the callback holding one file's
-# prefix, never a second file after it; unchanged, it is the literal rows'
-# bytes in three opens (the windowed path), as `bb limits`' replay scenario.
-replay_want="stable:same:opens=3 late:refused:generator-failed:changed:files=1:opens=3"
+# D1827 (B37), D1839 (B38): a replayable source that changes on reopen in a
+# windowed render. Unchanged, it is the literal rows' bytes in three opens
+# (the windowed path); a cell the window grammar declines on the write pass
+# makes nome_render_to answer -1 with `generator-failed` naming "generator
+# content changed on replay", the callback holding one file's prefix, never a
+# second file after it; rows whose text changes on the count pass (before any
+# byte) are the same refusal from nome_render_to with nothing written, and on
+# the write pass from nome_render with no file -- never a fallback -- as
+# `bb limits`' replay scenario.
+replay_want="stable:same:opens=3 late:refused:generator-failed:changed:files=1:opens=3 count:refused:generator-failed:changed:files=0:opens=2 render:refused:generator-failed:changed:files=0:opens=3"
 cat > "$work/carm/replay.c" <<'CREPLAY'
 #include <stdio.h>
 #include <stdlib.h>
@@ -2062,10 +2066,12 @@ cat > "$work/carm/replay.c" <<'CREPLAY'
 #define TAIL "</tbody></table>"
 #define ROWS 2600
 
-typedef struct { int change, opens, closes; } plan;
+typedef struct { int change, text, opens, closes; } plan;
 typedef struct { plan *p; int open, at; char *buf; } rows;
 
+/* changed: 1 a cell the window grammar declines, 2 other text. */
 static int row(char *out, int i, int changed) {
+    if (changed == 2 && i == 2500) return sprintf(out, "<tr><td>%d</td><td>Changed %d</td></tr>\n", i, i);
     return sprintf(out, "<tr><td>%d</td>%sEntry %d</td></tr>\n", i, changed && i == 2500 ? "<td data-a=\"1\">" : "<td>", i);
 }
 static int32_t g_open(nome_context *ctx, nome_frame *f, void **out, void *user) {
@@ -2079,7 +2085,7 @@ static int32_t g_next(void *rp, int32_t want, const char **chunk, int32_t *len, 
     rows *r = rp; (void) user;
     if (r->at >= ROWS) return NOME_GEN_END;
     int k = 0, o = 0;
-    while (k < want && k < 37 && r->at < ROWS) { o += row(r->buf + o, r->at, r->open == r->p->change); r->at++; k++; }
+    while (k < want && k < 37 && r->at < ROWS) { o += row(r->buf + o, r->at, r->open == r->p->change ? 1 + r->p->text : 0); r->at++; k++; }
     *chunk = r->buf; *len = o; return NOME_GEN_CHUNK;
 }
 static int32_t g_close(void *rp, void *user) { rows *r = rp; plan *p = user; p->closes++; free(r->buf); free(r); return 0; }
@@ -2096,14 +2102,20 @@ int main(void) {
     nome_config *pc = nome_config_new(); nome_engine *pe = nome_engine_new(pc); nome_config_free(pc);
     int32_t wn = 0; const uint8_t *want = nome_render(pe, lit, (int32_t) strlen(lit), M(), &wn);
     char out[512] = {0};
-    const char *labels[2] = {"stable", "late"}; int changes[2] = {-1, 3};
-    for (int k = 0; k < 2; k++) {
-        plan p = {changes[k], 0, 0};
+    const char *labels[4] = {"stable", "late", "count", "render"};
+    int changes[4] = {-1, 3, 2, 3}, texts[4] = {0, 0, 1, 1}, bytes[4] = {0, 0, 0, 1};
+    for (int k = 0; k < 4; k++) {
+        plan p = {changes[k], texts[k], 0, 0};
         nome_config *c = nome_config_new();
         if (nome_config_generator(c, "x-rows", 6, g_open, g_next, g_close, &p, NULL, 0, 1) != 0) { fprintf(stderr, "refused\n"); return 1; }
         nome_engine *e = nome_engine_new(c); nome_config_free(c);
         sink s = {0};
-        int32_t rc = nome_render_to(e, SRC, (int32_t) strlen(SRC), M(), put, &s);
+        int32_t rc;
+        if (bytes[k]) {
+            int32_t n = 0; const uint8_t *b = nome_render(e, SRC, (int32_t) strlen(SRC), M(), &n);
+            rc = b ? 0 : -1;
+            if (b) { put(&s, b, n); nome_bytes_free(b, n); }
+        } else rc = nome_render_to(e, SRC, (int32_t) strlen(SRC), M(), put, &s);
         sprintf(out + strlen(out), "%s%s:", *out ? " " : "", labels[k]);
         if (rc == 0) {
             strcat(out, want && s.n == (size_t) wn && !memcmp(s.b, want, wn) ? "same" : "differs");
@@ -2127,7 +2139,7 @@ CREPLAY
 if "$CC" -std=c11 -O1 -I"$repo/host/c" -o "$work/carm/replay" "$work/carm/replay.c" "$work/c/libnome.a" -lpthread -lm > "$work/replay.err" 2>&1; then
   got=$(guarded 300 "$work/replay.out" "$work/replay.run.err" "$work/carm/replay" && cat "$work/replay.out")
   if [ "$got" = "$replay_want" ]; then
-    echo "  ok   C: a replayable source that changes on the write pass is generator-failed, never a second file"
+    echo "  ok   C: a replayable source that changes on reopen is generator-failed in any pass (render_to and render), never a second file"
   else
     echo "  FAIL C: replay answered"; echo "    got:  $got"; echo "    want: $replay_want"; head -5 "$work/replay.run.err" | sed 's/^/    /'; bad=1
   fi
