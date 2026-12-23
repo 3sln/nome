@@ -7286,14 +7286,13 @@ final class Blocklayout {
         // UNFRAGMENTED LAYOUT (`ufc`, `bl-col-ufc`): the sliced item's rest
         // is then the size its slice was cut from. Any other definite one
         // grows or shrinks its items again on its continuation.
-        if ((Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) && (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0)) {
-            if (ufc == 0) {
+        if (ufc == 0) {
+            if ((Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) && (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0)) {
                 return 0;
             }
-        } else {
-            int cmax = bmBlockMaxOf(model, box);
-            if (Sizing.szIsAuto(cmax) == 0) {
-                if (cmax != Sizing.szNoMax()) {
+            // An inactive maximum leaves ordinary auto-sized items.
+            if (bmAt(model, box, bmFlexWrap()) != 0) {
+                if (blMaxClamped(facts, model, box) == 1) {
                     return 0;
                 }
             }
@@ -8010,7 +8009,11 @@ final class Blocklayout {
                         Port.cellsDrop(links, gmarkL);
                         Port.cellsDrop(results, gmarkR);
                         blColPast(frags, tokens, boxes, lines, kb, f, room - y);
-                        Port.cellsDrop(kidbuf, at + 3);
+                        if (reverse != 0) {
+                            blColKeep(kidbuf, kmark, i, count);
+                        } else {
+                            Port.cellsDrop(kidbuf, at + 3);
+                        }
                         return blColChild(boxes, kids, box, kb);
                     }
                 }
@@ -8281,15 +8284,10 @@ final class Blocklayout {
         }
         return 1;
     }
-    public static int blColUfc(Port.Cells model, Port.Cells facts, Port.Cells tokens, Port.Cells boxes, int box, int kind, int reverse, int forced) {
-        // D1569: whether this column's continuations are laid out from its
-        // unfragmented layout: one line (no `flex-wrap`), not reversed, its
-        // own `height` definite (not a flexed or stretched item's relayout,
-        // `forced`), on pages (its parent's trial with no room too).
+    public static int blColUfc(Port.Cells model, Port.Cells tokens, Port.Cells boxes, int box, int kind, int forced) {
+        // D1569, D1811: eligible for whole-column sizing in either direction.
+        // The column must also have a definite or clamped main size.
         if (bmAt(model, box, bmFlexWrap()) != 0) {
-            return 0;
-        }
-        if (reverse != 0) {
             return 0;
         }
         if (forced != Lu.luNone()) {
@@ -8301,30 +8299,36 @@ final class Blocklayout {
         if (blPageRoom(tokens, boxes) == Lu.luNone()) {
             return 0;
         }
-        if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 1) {
-            return 0;
-        }
-        if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 1) {
-            return 0;
-        }
         return 1;
     }
-    public static int blColWhole(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, int box, int avail, int mode, int dir, Port.Cells out) {
+    public static int blColClampProgress(Port.Cells tokens, Port.Cells boxes, int box) {
+        if (blResumed(tokens, box) == 0) {
+            return -1;
+        }
+        int at = blGridReachCell(Boxtree.bxCount(boxes), box);
+        if (at < Port.cellsLen(tokens)) {
+            return Port.cellsAt(tokens, at) - 1;
+        }
+        return -1;
+    }
+    public static int blColWhole(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, int box, int avail, int mode, int dir, int reverse, Port.Cells out) {
         // D1569: column `box` laid out unfragmented; `out` takes three
         // cells per in-flow item (its box, its border box's offset below
-        // the content box's top, its block size). Answers the item count.
+        // the content box's top, its block size). Answers the content height.
         int fm = Port.cellsLen(frags);
         int lm = Port.cellsLen(links);
         int rm = Port.cellsLen(results);
         int sm = Port.cellsLen(struts);
         int km = Port.cellsLen(kidbuf);
         int top = blEdgeStart(model, brk, box, 0);
-        int wf = blFlexColRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, Port.newCells(), intr, heights, box, avail, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir, 0, Lu.luNone(), 0);
+        int wf = blFlexColRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, Port.newCells(), intr, heights, box, avail, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir, reverse, Lu.luNone(), 0);
+        int whole = 0;
         Port.cellsDrop(out, 0);
         if (wf >= 0) {
             int first = Fragment.frAt(frags, wf, Fragment.ffFirst());
             int end = first + Fragment.frAt(frags, wf, Fragment.ffCount());
             int j = first;
+            whole = (Fragment.frAt(frags, wf, Fragment.ffBlockSize()) - top) - bmAt(model, box, bmEdgesBlockEnd());
             while (j < end) {
                 int cf = Fragment.flAt(links, j, Fragment.flFrag());
                 Port.cellsPush(out, Fragment.frAt(frags, cf, Fragment.ffBox()));
@@ -8338,7 +8342,7 @@ final class Blocklayout {
         Port.cellsDrop(results, rm);
         Port.cellsDrop(struts, sm);
         Port.cellsDrop(kidbuf, km);
-        return Port.cellsLen(out) / 3;
+        return whole;
     }
     public static int blColWholeOk(Port.Cells tokens, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells brk, int box, int k0) {
         // D1569: whether a continuation resuming at child `k0` is laid out
@@ -8364,7 +8368,7 @@ final class Blocklayout {
         int wleft = Lu.luMax(1, blPageRoom(tokens, boxes));
         return blColPastOk(boxes, facts, brk, kid, wleft);
     }
-    public static int blColWholeApply(Port.Cells frags, Port.Cells kidbuf, Port.Cells tokens, Port.Cells wtab, int kmark, int count, int carried, int ebs) {
+    public static int blColWholeApply(Port.Cells frags, Port.Cells kidbuf, Port.Cells tokens, Port.Cells wtab, int kmark, int count, int carried, int ebs, int reverse) {
         // D1569: a continuation's `count` item rows from `kmark` take the
         // unfragmented layout `wtab` (`bl-col-whole`) from `carried`, what
         // earlier pages consumed of the content box. The first row is the
@@ -8377,14 +8381,21 @@ final class Blocklayout {
         int p = 0;
         int base = 0;
         int r = 0;
+        int step = 1;
+        int row = 0;
+        if (reverse != 0) {
+            step = -1;
+            row = count - 1;
+            p = n - 1;
+        }
         while (r < count) {
-            int at = kmark + (r * 3);
+            int at = kmark + (row * 3);
             int f = Port.cellsAt(kidbuf, at);
             int kb = Fragment.frAt(frags, f, Fragment.ffBox());
-            while ((p < n) && (Port.cellsAt(wtab, p * 3) != kb)) {
-                p += 1;
+            while (((p >= 0) && (p < n)) && (Port.cellsAt(wtab, p * 3) != kb)) {
+                p += step;
             }
-            if (p >= n) {
+            if ((p < 0) || (p >= n)) {
                 return 0;
             }
             int o = Port.cellsAt(wtab, (p * 3) + 1);
@@ -8404,7 +8415,8 @@ final class Blocklayout {
                 Port.cellsSet(frags, (f * Fragment.frStride()) + Fragment.ffBlockSize(), u);
                 Port.cellsSet(kidbuf, at + 2, ebs + (o - base));
             }
-            p += 1;
+            p += step;
+            row += step;
             r += 1;
         }
         return 1;
@@ -8441,6 +8453,10 @@ final class Blocklayout {
         int conly = 0;
         int cfrom = 0;
         int nrest = 0;
+        int eligible = blColUfc(model, tokens, boxes, box, kind, forced);
+        int progress = blColClampProgress(tokens, boxes, box);
+        int clamped = 0;
+        int whole = 0;
         int ufc = 0;
         int wn = 0;
         Port.Cells wtab = Port.newCells();
@@ -8457,20 +8473,26 @@ final class Blocklayout {
                 bnd = 0;
             }
         }
-        ufc = blColUfc(model, facts, tokens, boxes, box, kind, reverse, forced);
+        if ((progress >= 0) || ((Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) && (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0))) {
+            ufc = eligible;
+        }
         if ((conly == 1) || (cspent == 1)) {
             ufc = 0;
         }
         if ((ufc == 1) && (cresumed == 1)) {
-            if ((blSizeCarried(tokens, boxes, box) < Lu.luClamp(bmAt(model, box, bmBlockSize()))) && (blColWholeOk(tokens, boxes, kids, facts, brk, box, k0) == 1)) {
-                wn = blColWhole(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, intr, heights, box, avail, mode, dir, wtab);
+            if (((progress >= 0) || (blSizeCarried(tokens, boxes, box) < Lu.luClamp(bmAt(model, box, bmBlockSize())))) && (blColWholeOk(tokens, boxes, kids, facts, brk, box, k0) == 1)) {
+                whole = blColWhole(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, intr, heights, box, avail, mode, dir, reverse, wtab);
+                wn = Port.cellsLen(wtab) / 3;
+                if (progress >= 0) {
+                    clamped = 1;
+                }
                 bnd = 0;
             }
         }
         // D1349: a `column-reverse` continuation lays out the children up
         // to and including the one it was cut at (`bl-col-split`).
         // B16: not one whose lines were split (`bl-col-rev-visual`).
-        if (crev == 1) {
+        if ((crev == 1) && (k0 < n)) {
             k = 0;
             kend = k0 + 1;
         }
@@ -8621,6 +8643,11 @@ final class Blocklayout {
                     content = bmAt(model, box, bmBlockSize());
                 }
             }
+        }
+        if (clamped == 1) {
+            wcarried = progress;
+            definite = 1;
+            content = Lu.luMax(0, whole - progress);
         }
         // D1564 (B25 leftovers (36)): A SINGLE-LINE CONTINUATION OF A
         // DEFINITE COLUMN keeps what is left of its height (D1349's rule
@@ -8812,13 +8839,17 @@ final class Blocklayout {
                     definite = 1;
                     content = cmain;
                     bclamp = 1;
+                    if (eligible == 1) {
+                        clamped = 1;
+                        ufc = 1;
+                    }
                     cpass = 1;
                 }
             }
         }
         // D1569: a continuation's rows from the unfragmented layout.
         if (wn > 0) {
-            blColWholeApply(frags, kidbuf, tokens, wtab, kmark, count, wcarried, ebs);
+            blColWholeApply(frags, kidbuf, tokens, wtab, kmark, count, wcarried, ebs, reverse);
         }
         // D1429: a stopped walk whose sum `min-height` raised: the
         // whole column's might not have been.
@@ -9044,6 +9075,11 @@ final class Blocklayout {
         if ((dcol == 1) && (ocut == 0)) {
             if (stop != Fragment.frComplete()) {
                 Fragment.frConsumedSet(frags, frag, wcarried + Lu.luMax(0, total - ebs));
+            }
+        }
+        if ((clamped == 1) && (ocut == 0)) {
+            if (stop != Fragment.frComplete()) {
+                Fragment.frGridReachSet(frags, frag, 1 + (wcarried + Lu.luMax(0, total - ebs)));
             }
         }
         // D1523: a column cut inside an item's overflow consumed its

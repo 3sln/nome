@@ -1084,7 +1084,9 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
   a split definite ancestor and intervening static wrappers (D1803, D1804).
   A top-positioned absolute box contributes its content height to column
   balance. Its auto-height containing block keeps its padding span through
-  column breaks (D1807, D1808).
+  column breaks (D1807, D1808). A single-line flex column keeps its
+  resolved sizes across pages in reverse order (D1811) and when a
+  minimum or maximum clamps its automatic height (D1812).
   Left (parking lot "B25 leftovers", one list since D1529/D1530, and slices 1
   and 2's lots): multicol baseline, scroll containers and min-content width,
   `wrap-flow` (`float-offset` done in D1419), wrapping orthogonal multicol, a split wrapping column's
@@ -18109,7 +18111,8 @@ issues if nome ever needs them.
   18 items left after D1800. D1801 and D1802 closed (83).
   D1803 and D1804 did (13)'s percentage insets and heights, keeping (13)
   for the cases below. D1807 and D1808 did content heights and resumed
-  auto-height parents in (13). 17 items left after D1808).
+  auto-height parents in (13). D1811 and D1812 closed (36) (c) and (a).
+  17 items left after D1812).
   Slices 1
   and 2's lots above stay as they were. Roughly most valuable first for
   print.
@@ -18352,7 +18355,7 @@ issues if nome ever needs them.
     fixture; veraPDF passes it); a document never resolved panics for its
     `img`, `svg` and `object` elements only (`requireResolved`, each host),
     so one with only a `video` poster or an `embed` emits without them.
-    (36) {IMPACT A, rank 12: the definite form DONE in D1569; LEFT rarer forms -- a `min-height` column's rest blank (g7), a `max-height` one a page longer (mx), a nested flexed column item moved (n1), a `column-reverse` one's rest lost (rv), a resumed flex-container item's flexed rest not drawn (fr3); not for 0.1.0} DONE in
+    (36) {IMPACT A, rank 12: the definite form DONE in D1569; LEFT rarer forms -- a nested flexed column item moved (n1), a resumed flex-container item's flexed rest not drawn (fr3); not for 0.1.0} DONE in
     D1564 for a continuation whose rest its page holds, and in D1569 for every
     continuation of a single-line, unreversed column with a definite `height`
     on pages: it is laid out once unfragmented (`bl-col-whole`, a fresh token
@@ -18362,20 +18365,16 @@ issues if nome ever needs them.
     (D1562's rule), a resumed block item whose content finished goes on past
     its end (`bl-col-past`, D1214's token), and a height outlasting its items
     goes on after them (g3, g5p, g3top, g6, g8, gbig: Chrome's colour runs;
-    data/d1569/chrome.txt). LEFT (D1570, each against local headless Chrome,
-    data/d1569/chrome.txt): (a) an `auto` column CLAMPED by `min-height` or
-    `max-height` (g7: its `flex: 1` item's rest blank on page two, Chrome
-    100px; mx: 4 pages where Chrome 3): its fragments record nothing they
-    consumed, and recording it would meet D1528's `bl-auto-spent`, which
-    reads an `auto` column's consumed cell as "cut inside its items'
-    overflow"; small to medium (a cell of its own for the clamped size, then
-    `bl-col-ufc` for a clamped column). (b) A NESTED FLEXED COLUMN ITEM (n1:
+    data/d1569/chrome.txt). D1811 and D1812 also close two of D1570's
+    cases (data/d1811/chrome.txt).
+    (c) a reversed column keeps the flexed sizes in visual order (rv),
+    and (a) a minimum or maximum applied to an automatic main size
+    survives each break (g7, mx). LEFT (b) A NESTED FLEXED COLUMN ITEM (n1:
     an `auto`-height column that is a `flex: 1` item of a definite one) is
     moved and then sliced where Chrome breaks it in its own slack -- its
     trial against the room is laid out content-sized, not at its flexed
-    size; medium (`bl-flex-again` with a room). (c) A `column-reverse`
-    column (rv: 2 pages, Chrome 3; its continuation lays out the children up
-    to the cut one, D1349); medium. (d) A RESUMED FLEX, GRID OR TABLE ITEM
+    size; medium (`bl-flex-again` with a room).
+    (d) A RESUMED FLEX, GRID OR TABLE ITEM
     (fr3) keeps the content-sized walk (`bl-col-whole-ok`): its token is no
     index past which nothing is walked, so it cannot go on past its end, and
     its flexed rest is not drawn (what follows 40px high); small once such
@@ -20996,3 +20995,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1808 | KEEP THE PADDING SPAN OF A SPLIT AUTO-HEIGHT CONTAINING BLOCK DURING BALANCE | B25 (13), css-position-3 §§2.1, 4.4. Carry the earlier fragments' distance from padding start in the trial overlay, invisible to normal size consumption. Nine rows red on 09a42538c and 7d9d1238e. Dropping the middle column survived a 100% top, where the start cancels, and failed the added 90% top plus 30% height case. Local headless Chrome agrees on all 17 corrected fixtures and two controls. Visible overflow beyond a maximum remains open (docs/research/data/d1807). Across 12 interleaved Go pairs against 7d9d1238e, user + system seconds min/median for 100 smalldocs.sh documents were 1.141/1.242 → 1.150/1.229, and for a 24-chapter book 1.391/1.499 → 1.399/1.487. Run 51153178870 against 7d9d1238e, 1,834 inputs byte-identical across the four hosts. WPT unchanged at 269/321 with two skips and reftest at 21/21. Engine 7,337/7,337 with tools required, unit 1,831 laws per language, acceptance 72/72 and conformsweep 350 files balanced. Settings hit the 900s cap before rebase and passed the 1800s retry, then passed in 1103s on the rebased tree. 17 B25 entries remain. |
 | [x] | D1809 | BG2b-4b PART 14 — ENCODE THE FINAL PASS AT PARAGRAPH BOUNDARIES AND RETIRE TRIAL FRAGMENTS | Render-owned facts fold from 18 cells to four after viewport fill, with dense fallback outside the flag domain. The predicted final pass releases its snapshot after taint and encodes new and replayed rows in postorder batches. Late decoration restores the encoded prefix behind the dense suffix. Math, clamp retries and parallel job output keep the whole pass. Float-free single layouts with identical cached paragraph widths skip the feedback windows. Reuse the fragment page map to relocate reached rows, links and roots after strip and slice readers. BG checks against the fill, dense glyphs, full feedback and unpruned tree with released storage poisoned. Five compiled mutants red, including a retired-offset scan at 16× against bound 8× (clean 4×). Rust wildcard imports made a second pw-flush ambiguous (E0659), so the kin helper is pw-flush-text. No host changes. Engine with tools, unit, both BG gates and four-host inventory [51174960654](https://github.com/3sln/nome/actions/runs/51174960654) green, 1,834 unchanged vs d2d317c0e. Settings hit the 900 s cap before rebase and passed with 1,800 s on the final tree. See bulk-generators-spike §29. |
 | [x] | D1810 | ST7 AND ST42 — THE LARGE LEDGER NOW PEAKS IN THE ROUND ON RUST AND AFTER SETTLEMENT ON GO | Paired render drivers on 7d9d1238e, 30,312 pages. Rust live prelude 10,745.1 → 9,322.0 MiB, overall 9,758.1 (0.338 MB/page), CPU 337.27 → 334.76 s. Go GOGC=20 sampled prelude 12,999.1 → 11,047.2, overall 11,952.8 (0.413 MB/page), CPU 667.34 → 656.46 s. Go split 9,971 pages CPU +17.9%, instructions +1.1%, 300 s stage deadline rerun with 1,800 s. Interleaved median user+sys for 24/96 chapters and 40 small processes, Rust 0.94/3.62/0.57 → 0.92/3.35/0.57 s, Go 2.05/6.10/1.64 → 2.19/6.17/1.70 s. Projected 50,000-page heap eager/lazy DSD 14,701/14,702 MiB Rust and 17,839/17,853 Go. Every paired stream matched. The trial tree during flow, model, per-box index, grids and directory still grow with the document. D1760 remains open. [Measurements and phase inventory](docs/research/bulk-generators-spike-2026-12.md#29-the-projection-prelude-and-the-last-reader-of-a-trial-fragment-d1809-d1810). |
+| [x] | D1811 | PRESERVE FLEX SIZES IN A REVERSED COLUMN ACROSS PAGE BREAKS | B25 (36) (c), css-flexbox-1 §§9.7, 12 and css-break-3 §4.4. Resolve the whole column in its actual direction. Match remaining items in visual order and keep the suffix in paint order when the resumed item's content ends before its size. The missing 280px middle item in `rv` now paints 40 + 200 + 40px. Three engine rows red on d2d317c0e and fcc16cbd0. Skipping the first item in visual order failed `first`. Swapping the retained sides survived visible clipping and failed `inside` with the full display list (extra red at 240px). Local headless Chrome agrees on page counts and centre-line runs for all twelve probes across both decisions (docs/research/data/d1811/chrome.txt). |
+| [x] | D1812 | CARRY A FLEX COLUMN'S CLAMPED HEIGHT THROUGH ITS CONTINUATIONS | B25 (36) (a), css-flexbox-1 §§9.3, 9.7, 12. Store consumed content in the grid progress slot, independent of the auto box's overflow marker. Keep the resolved growth (g7 recovers 100px) and shrink shares (mx loses an extra page). An inactive maximum permits an ordinary break in slack. D1429 q4's green item regained its full 200px after the cut despite shrinking to 4/7 of 200px. Six rows red on both bases. Halving progress failed three. Ten interleaved Go pairs against fcc16cbd0, user + system seconds min/median for 100 smalldocs.sh inputs 1.097/1.166 → 1.101/1.171 and book 24 1.401/1.472 → 1.411/1.435. Remote run 51191013052 against fcc16cbd0, 1,834 inputs byte-identical across four hosts (docs/research/data/d1811/inventory-summary.json). WPT unchanged at 269/321 with two skips, reftest 21/21. Engine with tools required 7,344/7,344, unit 1,833 laws per language, acceptance 72/72, conformsweep 350 files balanced. Fonts reached the 900s cap building bindings and passed the 1800s retry in 259s. 17 B25 entries remain. |

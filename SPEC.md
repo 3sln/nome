@@ -3318,8 +3318,9 @@ A single-line column's item and a row-no-page-holds' item that is not
 monolithic and whose content ends inside the room break in the slack below
 that content as block flow's sized box does (`bl-slack-item`; css-flexbox-1
 §12): a column's is sliced at the room (in a column whose height is its
-items', and since D1569 in a single-line one with a definite height, whose
-continuations show its unfragmented layout), and a row's stops the row there, so
+items', or in a single-line one with a definite or clamped height whose
+continuations show its unfragmented layout, D1569, D1811 and D1812),
+and a row's stops the row there, so
 the row breaks where it starts instead of moving to the next page first; since
 D1574 a grid row's does the same (`bl-grid-split`). Since D1674 an item holding
 LINES OF ITS OWN inside a definite `height` (not an `auto` one its `min-height`
@@ -3491,14 +3492,21 @@ single-line, unreversed column flex container laid out whole and passing the
 room stops at the first item that crosses it -- broken inside against the
 room left, or the break taken before it -- with its fragment filling the room
 and its token that item's child index; the continuation lays out the items
-from there, content-sized (its `height` and `min-height` were the first
-fragment's to consume); one whose first item cannot break moves whole, and
+from there, sized to its content unless it keeps the resolved flex sizes
+as described below. One whose first item cannot break moves whole, and
 where no page holds that item either, the item alone is sliced (css-break-3
 §4.4), the column's token its index, the next page showing it from the band's
-end and the items after it fragmenting as usual (D1351). ONE WITH A DEFINITE
-`height` (single-line, unreversed, on pages; D1569) is laid out once
-unfragmented -- flex resolution with that height -- and every continuation
-shows the slice of that layout from what the earlier fragments consumed
+end and the items after it fragmenting as usual (D1351). On pages a
+single-line column with a definite height (D1569), including
+`column-reverse` (D1811), or an automatic height clamped by its minimum
+or maximum (D1812), resolves flex sizes against the whole column
+(css-flexbox-1 §§9.3, 9.7). A reversed column resumes at the last item
+of the remaining prefix and keeps order-modified document order for
+paint. A clamped column carries the content height consumed in the token
+slot grids use for row progress. Its ordinary consumed field still identifies a cut in
+parallel overflow. An inactive maximum allows a break in an item's slack.
+Every continuation shows the slice of the unfragmented layout from
+what the earlier fragments consumed
 (css-flexbox-1 §12, as a grid band keeps its unfragmented rows, D1539): its
 items keep their sizes and places from the item it resumes at (from that
 item's top where it starts there or an earlier page sliced it, from what was

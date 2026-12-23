@@ -1,0 +1,55 @@
+D1811 and D1812. 400 x 200 CSS px pages, no margins.
+Local headless Chrome and Go driver PDFs, pdftoppm at 96 dpi.
+Runs down the centre of the page, lengths in pixels. | separates pages.
+B blue, G lime, R red, Y yellow, K black, _ white, O orange.
+Main d2d317c0e and fcc16cbd0. First nine cases use the engine rows with lime for green.
+mx and g7 are data/d1569/fixtures, q4 is D1429.
+
+rv
+  base B150G10_40 | R10K20_170
+  chrome B150G10Y40 | Y200 | Y40R10K20_130
+  fixed B150G10Y40 | Y200 | Y40R10K20_130
+inside
+  base B150G10K40 | K40R10_150
+  chrome B150G10K40 | K40Y160 | Y40R10_150
+  fixed B150G10K40 | K40Y160 | Y40R10_150
+first
+  base B150Y50 | _200
+  chrome B150Y50 | Y200 | Y40R10_150
+  fixed B150Y50 | Y200 | Y40R10_150
+minimum
+  base B150R10Y40 | _200
+  chrome B150R10Y40 | Y100_100
+  fixed B150R10Y40 | Y100_100
+shrink
+  base B150R10_40 | Y200 | Y200 | Y160G20K20
+  chrome B150R10Y40 | Y200 | Y40G10K20_130
+  fixed B150R10Y40 | Y200 | Y40G10K20_130
+revmin
+  base B150G10Y40 | _200
+  chrome B150G10Y40 | Y200 | Y40R10_150
+  fixed B150G10Y40 | Y200 | Y40R10_150
+tail
+  base B150_50 | R20Y180 | Y100K20_80
+  chrome B150R20Y30 | Y200 | Y50K20_130
+  fixed B150R20Y30 | Y200 | Y50K20_130
+both
+  base B150Y50 | K20_180
+  chrome B150Y50 | Y200 | Y50K20_130
+  fixed B150Y50 | Y200 | Y50K20_130
+natural
+  base B150_50 | Y130K20_50
+  chrome B150Y50 | Y80K20_100
+  fixed B150Y50 | Y80K20_100
+mx
+  base B150R7_43 | Y200 | Y200 | G10O20_170
+  chrome B150R7Y43 | Y200 | Y43G7O20_130
+  fixed B150R7Y43 | Y200 | Y43G7O20_130
+g7
+  base B150R10Y40 | _200
+  chrome B150R10Y40 | Y100_100
+  fixed B150R10Y40 | Y100_100
+q4
+  base B86R100_14 | G200
+  chrome B86R100G14 | G100_100
+  fixed B86R100G14 | G100_100
