@@ -7326,15 +7326,14 @@ pub(crate) fn bl_col_past_ok(boxes: &mut crate::port::Cells, facts: &mut crate::
     // D1569: whether a RESUMED item of a column continuation laid out
     // from its unfragmented layout (`bl-col-ufc`), its content finished
     // inside `left` but its size running past it, breaks in that slack
-    // as a block's definite size does (D1214, css-break-3 4.4): a block
-    // container (a flex, grid or table item's token is no child or line
-    // index past which nothing is walked), not replaced, `overflow`
+    // as a block's definite size does (D1214, css-break-3 4.4): a
+    // block, flex or grid container, not replaced, `overflow`
     // `visible`, and `break-inside` letting a page break through.
     if left <= 0 {
         return 0;
     }
     let inner: i32 = bx_at(boxes, kb, bf_inner());
-    if (inner != it_flow()) && (inner != it_flow_root()) {
+    if ((inner != it_flow()) && (inner != it_flow_root())) && ((inner != it_flex()) && (inner != it_grid())) {
         return 0;
     }
     if af_at(facts, kb, af_replaced()) == 1 {
@@ -7354,8 +7353,13 @@ pub(crate) fn bl_col_past(mut frags: &mut crate::port::Cells, tokens: &mut crate
     // continuation, `bl-end-token` plus one): the next page walks none
     // of its content and shows the rest of its size. A slice would show
     // it again from its start (`bl-slice-in` lays a slice out whole).
-    crate::port::cells_set(frags, (f * fr_stride()) + ff_break(), bl_end_token(boxes, lines, kb) + 1);
     crate::port::cells_set(frags, (f * fr_stride()) + ff_block_size(), left);
+    let inner: i32 = bx_at(boxes, kb, bf_inner());
+    if (inner == it_flex()) || (inner == it_grid()) {
+        crate::port::cells_set(frags, (f * fr_stride()) + ff_break(), bl_end_only_token());
+        return 0;
+    }
+    crate::port::cells_set(frags, (f * fr_stride()) + ff_break(), bl_end_token(boxes, lines, kb) + 1);
     fr_consumed_set(frags, f, bl_size_carried(tokens, boxes, kb) + left);
     return 0;
 }
@@ -7979,6 +7983,14 @@ pub(crate) fn bl_col_split(mut frags: &mut crate::port::Cells, mut links: &mut c
         // next page showed it again from its start, without end.
         if (((y + sz) + me) > room) && ((y + sz) > room) {
             // One starting at or past the room goes whole.
+            if ((v == 0) && (ufc == 1)) && ((keep == 0) && (y >= room)) {
+                let edge: i32 = bl_edge_start(model, brk, r#box, bl_resumed(tokens, r#box));
+                let margin: i32 = bl_margin(bm_at(model, kb, bm_margin_block_start()));
+                if (room > edge) && ((y - lu_max(0, margin)) >= room) {
+                    crate::port::cells_drop(kidbuf, kmark);
+                    return bl_col_child(boxes, kids, r#box, kb);
+                }
+            }
             if (v > 0) && (y >= room) {
                 if keep == 1 {
                     return fr_complete();
@@ -8371,7 +8383,7 @@ pub(crate) fn bl_col_whole_ok(tokens: &mut crate::port::Cells, boxes: &mut crate
     // D1569: whether a continuation resuming at child `k0` is laid out
     // from the unfragmented layout: not where that child is an item
     // broken inside that could not go on past its end (`bl-col-past-ok`:
-    // a flex, grid or table item, a clipping one) -- its rest would be
+    // a table item or a clipping one) -- its rest would be
     // cut at the room with its content in it; that continuation keeps
     // the content-sized walk (its item's flexed rest not drawn).
     if k0 >= bx_at(boxes, r#box, bf_count()) {
@@ -8431,8 +8443,11 @@ pub(crate) fn bl_col_whole_apply(mut frags: &mut crate::port::Cells, mut kidbuf:
                 crate::port::cells_set(kidbuf, at + 2, ebs);
             } else {
                 base = o;
+                if ((reverse == 0) && (p == 0)) || ((reverse != 0) && (p == (n - 1))) {
+                    base = lu_min(o, carried);
+                }
                 crate::port::cells_set(frags, (f * fr_stride()) + ff_block_size(), u);
-                crate::port::cells_set(kidbuf, at + 2, ebs);
+                crate::port::cells_set(kidbuf, at + 2, ebs + (o - base));
             }
         } else {
             crate::port::cells_set(frags, (f * fr_stride()) + ff_block_size(), u);

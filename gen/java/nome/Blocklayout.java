@@ -7303,15 +7303,14 @@ final class Blocklayout {
         // D1569: whether a RESUMED item of a column continuation laid out
         // from its unfragmented layout (`bl-col-ufc`), its content finished
         // inside `left` but its size running past it, breaks in that slack
-        // as a block's definite size does (D1214, css-break-3 4.4): a block
-        // container (a flex, grid or table item's token is no child or line
-        // index past which nothing is walked), not replaced, `overflow`
+        // as a block's definite size does (D1214, css-break-3 4.4): a
+        // block, flex or grid container, not replaced, `overflow`
         // `visible`, and `break-inside` letting a page break through.
         if (left <= 0) {
             return 0;
         }
         int inner = Boxtree.bxAt(boxes, kb, Boxtree.bfInner());
-        if ((inner != Display.itFlow()) && (inner != Display.itFlowRoot())) {
+        if (((inner != Display.itFlow()) && (inner != Display.itFlowRoot())) && ((inner != Display.itFlex()) && (inner != Display.itGrid()))) {
             return 0;
         }
         if (Adjoin.afAt(facts, kb, Adjoin.afReplaced()) == 1) {
@@ -7331,8 +7330,13 @@ final class Blocklayout {
         // continuation, `bl-end-token` plus one): the next page walks none
         // of its content and shows the rest of its size. A slice would show
         // it again from its start (`bl-slice-in` lays a slice out whole).
-        Port.cellsSet(frags, (f * Fragment.frStride()) + Fragment.ffBreak(), blEndToken(boxes, lines, kb) + 1);
         Port.cellsSet(frags, (f * Fragment.frStride()) + Fragment.ffBlockSize(), left);
+        int inner = Boxtree.bxAt(boxes, kb, Boxtree.bfInner());
+        if ((inner == Display.itFlex()) || (inner == Display.itGrid())) {
+            Port.cellsSet(frags, (f * Fragment.frStride()) + Fragment.ffBreak(), blEndOnlyToken());
+            return 0;
+        }
+        Port.cellsSet(frags, (f * Fragment.frStride()) + Fragment.ffBreak(), blEndToken(boxes, lines, kb) + 1);
         Fragment.frConsumedSet(frags, f, blSizeCarried(tokens, boxes, kb) + left);
         return 0;
     }
@@ -7956,6 +7960,14 @@ final class Blocklayout {
             // next page showed it again from its start, without end.
             if ((((y + sz) + me) > room) && ((y + sz) > room)) {
                 // One starting at or past the room goes whole.
+                if (((v == 0) && (ufc == 1)) && ((keep == 0) && (y >= room))) {
+                    int edge = blEdgeStart(model, brk, box, blResumed(tokens, box));
+                    int margin = blMargin(bmAt(model, kb, bmMarginBlockStart()));
+                    if ((room > edge) && ((y - Lu.luMax(0, margin)) >= room)) {
+                        Port.cellsDrop(kidbuf, kmark);
+                        return blColChild(boxes, kids, box, kb);
+                    }
+                }
                 if ((v > 0) && (y >= room)) {
                     if (keep == 1) {
                         return Fragment.frComplete();
@@ -8348,7 +8360,7 @@ final class Blocklayout {
         // D1569: whether a continuation resuming at child `k0` is laid out
         // from the unfragmented layout: not where that child is an item
         // broken inside that could not go on past its end (`bl-col-past-ok`:
-        // a flex, grid or table item, a clipping one) -- its rest would be
+        // a table item or a clipping one) -- its rest would be
         // cut at the room with its content in it; that continuation keeps
         // the content-sized walk (its item's flexed rest not drawn).
         if (k0 >= Boxtree.bxAt(boxes, box, Boxtree.bfCount())) {
@@ -8408,8 +8420,11 @@ final class Blocklayout {
                     Port.cellsSet(kidbuf, at + 2, ebs);
                 } else {
                     base = o;
+                    if (((reverse == 0) && (p == 0)) || ((reverse != 0) && (p == (n - 1)))) {
+                        base = Lu.luMin(o, carried);
+                    }
                     Port.cellsSet(frags, (f * Fragment.frStride()) + Fragment.ffBlockSize(), u);
-                    Port.cellsSet(kidbuf, at + 2, ebs);
+                    Port.cellsSet(kidbuf, at + 2, ebs + (o - base));
                 }
             } else {
                 Port.cellsSet(frags, (f * Fragment.frStride()) + Fragment.ffBlockSize(), u);

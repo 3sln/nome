@@ -7788,15 +7788,14 @@ func blColPastOk(boxes *port.Cells, facts *port.Cells, brk *port.Cells, kb int32
 	// D1569: whether a RESUMED item of a column continuation laid out
 	// from its unfragmented layout (`bl-col-ufc`), its content finished
 	// inside `left` but its size running past it, breaks in that slack
-	// as a block's definite size does (D1214, css-break-3 4.4): a block
-	// container (a flex, grid or table item's token is no child or line
-	// index past which nothing is walked), not replaced, `overflow`
+	// as a block's definite size does (D1214, css-break-3 4.4): a
+	// block, flex or grid container, not replaced, `overflow`
 	// `visible`, and `break-inside` letting a page break through.
 	if left <= 0 {
 		return 0
 	}
 	var inner int32 = boxtree.BxAt(boxes, kb, boxtree.BfInner())
-	if (inner != display.ItFlow()) && (inner != display.ItFlowRoot()) {
+	if ((inner != display.ItFlow()) && (inner != display.ItFlowRoot())) && ((inner != display.ItFlex()) && (inner != display.ItGrid())) {
 		return 0
 	}
 	if adjoin.AfAt(facts, kb, adjoin.AfReplaced()) == 1 {
@@ -7818,8 +7817,13 @@ func blColPast(frags *port.Cells, tokens *port.Cells, boxes *port.Cells, lines *
 	// continuation, `bl-end-token` plus one): the next page walks none
 	// of its content and shows the rest of its size. A slice would show
 	// it again from its start (`bl-slice-in` lays a slice out whole).
-	fragsV[(f*fragment.FrStride())+fragment.FfBreak()] = (blEndToken(boxes, lines, kb) + 1)
 	fragsV[(f*fragment.FrStride())+fragment.FfBlockSize()] = left
+	var inner int32 = boxtree.BxAt(boxes, kb, boxtree.BfInner())
+	if (inner == display.ItFlex()) || (inner == display.ItGrid()) {
+		fragsV[(f*fragment.FrStride())+fragment.FfBreak()] = BlEndOnlyToken()
+		return 0
+	}
+	fragsV[(f*fragment.FrStride())+fragment.FfBreak()] = (blEndToken(boxes, lines, kb) + 1)
 	fragment.FrConsumedSet(frags, f, BlSizeCarried(tokens, boxes, kb)+left)
 	return 0
 }
@@ -8478,6 +8482,14 @@ func blColSplit(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 		// next page showed it again from its start, without end.
 		if (((y + sz) + me) > room) && ((y + sz) > room) {
 			// One starting at or past the room goes whole.
+			if ((v == 0) && (ufc == 1)) && ((keep == 0) && (y >= room)) {
+				var edge int32 = BlEdgeStart(model, brk, box, BlResumed(tokens, box))
+				var margin int32 = BlMargin(BmAt(model, kb, BmMarginBlockStart()))
+				if (room > edge) && ((y - lu.LuMax(0, margin)) >= room) {
+					port.CellsDrop(kidbuf, kmark)
+					return blColChild(boxes, kids, box, kb)
+				}
+			}
 			if (v > 0) && (y >= room) {
 				if keep == 1 {
 					return fragment.FrComplete()
@@ -8883,7 +8895,7 @@ func blColWholeOk(tokens *port.Cells, boxes *port.Cells, kids *port.Cells, facts
 	// D1569: whether a continuation resuming at child `k0` is laid out
 	// from the unfragmented layout: not where that child is an item
 	// broken inside that could not go on past its end (`bl-col-past-ok`:
-	// a flex, grid or table item, a clipping one) -- its rest would be
+	// a table item or a clipping one) -- its rest would be
 	// cut at the room with its content in it; that continuation keeps
 	// the content-sized walk (its item's flexed rest not drawn).
 	if k0 >= boxtree.BxAt(boxes, box, boxtree.BfCount()) {
@@ -8947,8 +8959,11 @@ func blColWholeApply(frags *port.Cells, kidbuf *port.Cells, tokens *port.Cells, 
 				kidbufV[at+2] = ebs
 			} else {
 				base = o
+				if ((reverse == 0) && (p == 0)) || ((reverse != 0) && (p == (n - 1))) {
+					base = lu.LuMin(o, carried)
+				}
 				fragsV[(f*fragment.FrStride())+fragment.FfBlockSize()] = u
-				kidbufV[at+2] = ebs
+				kidbufV[at+2] = (ebs + (o - base))
 			}
 		} else {
 			fragsV[(f*fragment.FrStride())+fragment.FfBlockSize()] = u

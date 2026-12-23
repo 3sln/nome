@@ -3511,12 +3511,22 @@ what the earlier fragments consumed
 items keep their sizes and places from the item it resumes at (from that
 item's top where it starts there or an earlier page sliced it, from what was
 consumed where it broke inside), so a `flex: 1` item's rest and the column's
-height go on over any number of pages; a resumed block item whose content
-finished goes on past its end where its size runs past the room (D1214's
-token), and one whose items all end inside the room but whose height does
-not breaks after its last item, its continuation walking none. A resumed
-flex, grid or table item keeps the content-sized walk. A forced break
-between two of its items -- the later one's `break-before` or the earlier
+height go on over any number of pages. When the content ends before
+the flexed size does, a resumed block item continues past its last
+child or line (D1214). A resumed flex or grid item uses the end-only
+token to create an empty fragment. The outer column supplies the
+remaining size, so the completed lines or tracks never repeat (D1815).
+A table still uses its content size in this case. When the column's
+own height outlasts all its items, it breaks after the last item
+and resumes without laying out any item again.
+
+Leading alignment space can itself span pages (D1816, css-flexbox-1
+§10 and css-break-3 §4.1, class C). If that space fills the room,
+the column consumes its available content height and resumes before
+the first item in visual order. This item's offset and those of its
+siblings are reduced by the space already consumed. An item pushed
+whole after earlier items still starts at the next page's top.
+A forced break between two items -- the later one's `break-before` or the earlier
 one's `break-after`, as its line reads them (a nested flex container's
 first or last items' included) -- cuts it there whether it fits or not
 (css-flexbox-1 §10, D1414): the fragment ends at the last item kept, its

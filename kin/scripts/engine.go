@@ -6201,7 +6201,31 @@ func main() {
         check("D1569 at a page's top",vis(hz,oc,`<div style="display:flex;flex-direction:column;height:300px"><div class=r style="height:10px"></div><div class=y style="flex:1"></div><div class=g style="height:10px"></div></div><div class=k style="height:30px"></div>`,false),"2 p0 [R0,0,25600,640 Y0,640,25600,12160] p1 [K0,6400,25600,1920 Y0,0,25600,5760 Gr0,5760,25600,640]")
         check("D1569 (control) a break-inside:avoid item moves, then shows from the unfragmented layout",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column;height:300px"><div class=r style="height:10px"></div><div class=y style="flex:1;break-inside:avoid"></div><div class=g style="height:10px"></div></div>`,false),"3 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,12800] p2 [Y0,0,25600,5120 Gr0,5120,25600,640]")
         check("D1569 (control) a flexed column item of a definite column is moved and sliced (Chrome breaks it in its own slack: B25 leftovers (36)'s rest)",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column;height:300px"><div class=r style="height:10px"></div><div style="display:flex;flex-direction:column;flex:1"><div class=y style="flex:1"></div><div class=k style="height:10px"></div></div><div class=g style="height:10px"></div></div>`,false),"3 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,12800] p2 [Y0,0,25600,4480 K0,4480,25600,640 Gr0,5120,25600,640]")
-        check("D1569 (control) a flex-container item broken inside keeps the content-sized walk: nothing lost or drawn twice (its flexed rest not drawn: B25 leftovers (36)'s rest)",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column;height:500px"><div class=r style="height:10px"></div><div class=y style="flex:1;display:flex"><div style="width:100px"><div class=k style="height:120px"></div><div class=g style="height:120px"></div><div class=k style="height:120px"></div></div></div><div class=r style="height:10px"></div></div><div class=g style="height:20px"></div>`,false),"3 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,2560 K0,10240,6400,2560] p1 [Y0,0,25600,12800 K0,0,6400,5120 Gr0,5120,6400,7680] p2 [Gr0,8320,25600,1280 Y0,0,25600,7680 K0,0,6400,7680 R0,7680,25600,640]")
+        // D1815. The 480px flex item (500 - 10 - 10) spans 40 + 200 +
+        // 200 + 40. Its three 120px descendants end on page three.
+        rest15:=func(h,display string)string{
+            return vis(hz,oc,p150+`<div style="display:flex;flex-direction:column;height:`+h+`px"><div class=r style="height:10px"></div><div class=y style="flex:1;display:`+display+`"><div style="width:100px"><div class=k style="height:120px"></div><div class=g style="height:120px"></div><div class=k style="height:120px"></div></div></div><div class=r style="height:10px"></div></div><div class=g style="height:20px"></div>`,false)
+        }
+        start15:=" p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,2560 K0,10240,6400,2560] p1 [Y0,0,25600,12800 K0,0,6400,5120 Gr0,5120,6400,7680] p2 [Y0,0,25600,12800 K0,0,6400,7680]"
+        end15:=" [Gr0,3200,25600,1280 Y0,0,25600,2560 R0,2560,25600,640]"
+        for _,display:=range []string{"flex","grid;grid-template-columns:100px","flex;flex-direction:column"}{
+            check("D1815 flexed rest of "+display,rest15("500",display),"4"+start15+" p3"+end15)
+        }
+        check("D1815 two extra pages of slack without repeating content",rest15("900","flex"),"6"+start15+" p3 [Y0,0,25600,12800] p4 [Y0,0,25600,12800] p5"+end15)
+
+        // D1816. Of 190px free space (300 - 110), end puts all of
+        // it above the first item, center half. Page one consumes 50px.
+        lead16:=func(h,align string)string{
+            return vis(hz,oc,p150+`<div style="display:flex;flex-direction:column;height:`+h+`px;justify-content:`+align+`"><div class=r style="height:10px"></div><div class=y style="height:100px"></div></div><div class=g style="height:20px"></div>`,false)
+        }
+        first16:=" p0 [B0,0,25600,9600]"
+        last16:=" [Gr0,3200,25600,1280 Y0,0,25600,3200]"
+        check("D1816 end after 140px",lead16("300","flex-end"),"3"+first16+" p1 [R0,8960,25600,640 Y0,9600,25600,3200] p2"+last16)
+        check("D1816 center after 45px",lead16("300","center"),"3"+first16+" p1 [R0,2880,25600,640 Y0,3520,25600,6400] p2 [Gr0,3200,25600,1280]")
+        check("D1816 exactly at the cut",lead16("160","flex-end"),"2"+first16+" p1 [Gr0,7040,25600,1280 R0,0,25600,640 Y0,640,25600,6400]")
+        check("D1816 leading space across three cuts",lead16("700","flex-end"),"5"+first16+" p1 [] p2 [] p3 [R0,8960,25600,640 Y0,9600,25600,3200] p4"+last16)
+        check("D1816 reverse",lead16("300","flex-start;flex-direction:column-reverse"),"3"+first16+" p1 [Y0,8960,25600,3840] p2 [Gr0,3200,25600,1280 R0,2560,25600,640 Y0,0,25600,2560]")
+
         // CSS Flexbox 12, Break 4.4. On 200px pages the 150px lead leaves
         // 50px. The outer 10px items bracket 280px = 40 + 200 + 40.
         check("D1811 reverse column keeps the middle item across three pages",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column-reverse;height:300px"><div class=r style="height:10px"></div><div class=y style="flex:1"></div><div class=g style="height:10px"></div></div><div class=k style="height:20px"></div>`,false),"3 p0 [B0,0,25600,9600 Y0,10240,25600,2560 Gr0,9600,25600,640] p1 [Y0,0,25600,12800] p2 [K0,3200,25600,1280 R0,2560,25600,640 Y0,0,25600,2560]")

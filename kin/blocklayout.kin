@@ -7324,13 +7324,13 @@
   (comment "D1569: whether a RESUMED item of a column continuation laid out")
   (comment "from its unfragmented layout (`bl-col-ufc`), its content finished")
   (comment "inside `left` but its size running past it, breaks in that slack")
-  (comment "as a block's definite size does (D1214, css-break-3 4.4): a block")
-  (comment "container (a flex, grid or table item's token is no child or line")
-  (comment "index past which nothing is walked), not replaced, `overflow`")
+  (comment "as a block's definite size does (D1214, css-break-3 4.4): a")
+  (comment "block, flex or grid container, not replaced, `overflow`")
   (comment "`visible`, and `break-inside` letting a page break through.")
   (if (<= left 0) (return 0))
   (let [^I32 inner (bx-at boxes kb (bf-inner))]
-    (if (and (!= inner (it-flow)) (!= inner (it-flow-root))) (return 0)))
+    (if (and (and (!= inner (it-flow)) (!= inner (it-flow-root)))
+             (and (!= inner (it-flex)) (!= inner (it-grid)))) (return 0)))
   (if (== (af-at facts kb (af-replaced)) 1) (return 0))
   (if (!= (af-at facts kb (af-overflow)) 0) (return 0))
   (if (== (bl-inside-ok brk kb left left (bk-type-page)) 0) (return 0))
@@ -7343,8 +7343,16 @@
   (comment "continuation, `bl-end-token` plus one): the next page walks none")
   (comment "of its content and shows the rest of its size. A slice would show")
   (comment "it again from its start (`bl-slice-in` lays a slice out whole).")
-  (cells-set frags (+ (* f (fr-stride)) (ff-break)) (+ (bl-end-token boxes lines kb) 1))
   (cells-set frags (+ (* f (fr-stride)) (ff-block-size)) left)
+  ;; D1815. A flex or grid item's normal token addresses a line or
+  ;; track. Resume with an empty fragment instead. The outer column
+  ;; supplies its remaining size in bl-col-whole-apply, including
+  ;; when several more pages cut the slack.
+  (let [^I32 inner (bx-at boxes kb (bf-inner))]
+    (if (or (== inner (it-flex)) (== inner (it-grid)))
+      (do (cells-set frags (+ (* f (fr-stride)) (ff-break)) (bl-end-only-token))
+          (return 0))))
+  (cells-set frags (+ (* f (fr-stride)) (ff-break)) (+ (bl-end-token boxes lines kb) 1))
   (fr-consumed-set frags f (+ (bl-size-carried tokens boxes kb) left))
   (return 0))
 
@@ -7992,6 +8000,16 @@
               (comment "next page showed it again from its start, without end.")
               (if (and (> (+ (+ y sz) me) room) (> (+ y sz) room))
                 (do (comment "One starting at or past the room goes whole.")
+                    ;; D1816. A class C break in leading alignment
+                    ;; space consumes part of the column, even before
+                    ;; the first item. Leave the item itself unstarted.
+                    (if (and (and (== v 0) (== ufc 1))
+                             (and (== keep 0) (>= y room)))
+                      (let [^I32 edge (bl-edge-start model brk box (bl-resumed tokens box))
+                            ^I32 margin (bl-margin (bm-at model kb (bm-margin-block-start)))]
+                        (if (and (> room edge) (>= (- y (lu-max 0 margin)) room))
+                          (do (cells-drop kidbuf kmark)
+                              (return (bl-col-child boxes kids box kb))))))
                     (if (and (> v 0) (>= y room))
                       (do (if (== keep 1) (return (fr-complete)))
                           (if (!= reverse 0)
@@ -8403,7 +8421,7 @@
   (comment "D1569: whether a continuation resuming at child `k0` is laid out")
   (comment "from the unfragmented layout: not where that child is an item")
   (comment "broken inside that could not go on past its end (`bl-col-past-ok`:")
-  (comment "a flex, grid or table item, a clipping one) -- its rest would be")
+  (comment "a table item or a clipping one) -- its rest would be")
   (comment "cut at the room with its content in it; that continuation keeps")
   (comment "the content-sized walk (its item's flexed rest not drawn).")
   (if (>= k0 (bx-at boxes box (bf-count))) (return 1))
@@ -8455,8 +8473,14 @@
                 (cells-set frags (+ (* f (fr-stride)) (ff-block-size)) rest)
                 (cells-set kidbuf (+ at 2) ebs))
               (do (set base o)
+                  ;; Only the first item in visual order can still
+                  ;; have leading alignment space to spend. Later
+                  ;; items pushed whole start at the new page's top.
+                  (if (or (and (== reverse 0) (== p 0))
+                          (and (!= reverse 0) (== p (- n 1))))
+                    (set base (lu-min o carried)))
                   (cells-set frags (+ (* f (fr-stride)) (ff-block-size)) u)
-                  (cells-set kidbuf (+ at 2) ebs)))
+                  (cells-set kidbuf (+ at 2) (+ ebs (- o base)))))
             (do (cells-set frags (+ (* f (fr-stride)) (ff-block-size)) u)
                 (cells-set kidbuf (+ at 2) (+ ebs (- o base))))))
         (set p (+ p step))

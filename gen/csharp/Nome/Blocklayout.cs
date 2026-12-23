@@ -7303,15 +7303,14 @@ internal static class Blocklayout {
         // D1569: whether a RESUMED item of a column continuation laid out
         // from its unfragmented layout (`bl-col-ufc`), its content finished
         // inside `left` but its size running past it, breaks in that slack
-        // as a block's definite size does (D1214, css-break-3 4.4): a block
-        // container (a flex, grid or table item's token is no child or line
-        // index past which nothing is walked), not replaced, `overflow`
+        // as a block's definite size does (D1214, css-break-3 4.4): a
+        // block, flex or grid container, not replaced, `overflow`
         // `visible`, and `break-inside` letting a page break through.
         if (left <= 0) {
             return 0;
         }
         int inner = Boxtree.BxAt(boxes, kb, Boxtree.BfInner());
-        if ((inner != Display.ItFlow()) && (inner != Display.ItFlowRoot())) {
+        if (((inner != Display.ItFlow()) && (inner != Display.ItFlowRoot())) && ((inner != Display.ItFlex()) && (inner != Display.ItGrid()))) {
             return 0;
         }
         if (Adjoin.AfAt(facts, kb, Adjoin.AfReplaced()) == 1) {
@@ -7331,8 +7330,13 @@ internal static class Blocklayout {
         // continuation, `bl-end-token` plus one): the next page walks none
         // of its content and shows the rest of its size. A slice would show
         // it again from its start (`bl-slice-in` lays a slice out whole).
-        Port.CellsSet(frags, (f * Fragment.FrStride()) + Fragment.FfBreak(), BlEndToken(boxes, lines, kb) + 1);
         Port.CellsSet(frags, (f * Fragment.FrStride()) + Fragment.FfBlockSize(), left);
+        int inner = Boxtree.BxAt(boxes, kb, Boxtree.BfInner());
+        if ((inner == Display.ItFlex()) || (inner == Display.ItGrid())) {
+            Port.CellsSet(frags, (f * Fragment.FrStride()) + Fragment.FfBreak(), BlEndOnlyToken());
+            return 0;
+        }
+        Port.CellsSet(frags, (f * Fragment.FrStride()) + Fragment.FfBreak(), BlEndToken(boxes, lines, kb) + 1);
         Fragment.FrConsumedSet(frags, f, BlSizeCarried(tokens, boxes, kb) + left);
         return 0;
     }
@@ -7956,6 +7960,14 @@ internal static class Blocklayout {
             // next page showed it again from its start, without end.
             if ((((y + sz) + me) > room) && ((y + sz) > room)) {
                 // One starting at or past the room goes whole.
+                if (((v == 0) && (ufc == 1)) && ((keep == 0) && (y >= room))) {
+                    int edge = BlEdgeStart(model, brk, box, BlResumed(tokens, box));
+                    int margin = BlMargin(BmAt(model, kb, BmMarginBlockStart()));
+                    if ((room > edge) && ((y - Lu.LuMax(0, margin)) >= room)) {
+                        Port.CellsDrop(kidbuf, kmark);
+                        return BlColChild(boxes, kids, box, kb);
+                    }
+                }
                 if ((v > 0) && (y >= room)) {
                     if (keep == 1) {
                         return Fragment.FrComplete();
@@ -8348,7 +8360,7 @@ internal static class Blocklayout {
         // D1569: whether a continuation resuming at child `k0` is laid out
         // from the unfragmented layout: not where that child is an item
         // broken inside that could not go on past its end (`bl-col-past-ok`:
-        // a flex, grid or table item, a clipping one) -- its rest would be
+        // a table item or a clipping one) -- its rest would be
         // cut at the room with its content in it; that continuation keeps
         // the content-sized walk (its item's flexed rest not drawn).
         if (k0 >= Boxtree.BxAt(boxes, box, Boxtree.BfCount())) {
@@ -8408,8 +8420,11 @@ internal static class Blocklayout {
                     Port.CellsSet(kidbuf, at + 2, ebs);
                 } else {
                     @base = o;
+                    if (((reverse == 0) && (p == 0)) || ((reverse != 0) && (p == (n - 1)))) {
+                        @base = Lu.LuMin(o, carried);
+                    }
                     Port.CellsSet(frags, (f * Fragment.FrStride()) + Fragment.FfBlockSize(), u);
-                    Port.CellsSet(kidbuf, at + 2, ebs);
+                    Port.CellsSet(kidbuf, at + 2, ebs + (o - @base));
                 }
             } else {
                 Port.CellsSet(frags, (f * Fragment.FrStride()) + Fragment.FfBlockSize(), u);

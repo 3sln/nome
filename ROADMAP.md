@@ -1086,7 +1086,9 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
   balance. Its auto-height containing block keeps its padding span through
   column breaks (D1807, D1808). A single-line flex column keeps its
   resolved sizes across pages in reverse order (D1811) and when a
-  minimum or maximum clamps its automatic height (D1812).
+  minimum or maximum clamps its automatic height (D1812). A flex or grid
+  item keeps its flexed size after its content ends (D1815). A page can
+  end in the alignment space before a column's first item (D1816).
   Left (parking lot "B25 leftovers", one list since D1529/D1530, and slices 1
   and 2's lots): multicol baseline, scroll containers and min-content width,
   `wrap-flow` (`float-offset` done in D1419), wrapping orthogonal multicol, a split wrapping column's
@@ -18115,7 +18117,8 @@ issues if nome ever needs them.
   D1803 and D1804 did (13)'s percentage insets and heights, keeping (13)
   for the cases below. D1807 and D1808 did content heights and resumed
   auto-height parents in (13). D1811 and D1812 closed (36) (c) and (a).
-  17 items left after D1812).
+  D1815 and D1816 did (36) (d) for flex and grid items and (e) for a
+  single-line column with its own size. 17 items left after D1816).
   Slices 1
   and 2's lots above stay as they were. Roughly most valuable first for
   print.
@@ -18358,7 +18361,7 @@ issues if nome ever needs them.
     fixture; veraPDF passes it); a document never resolved panics for its
     `img`, `svg` and `object` elements only (`requireResolved`, each host),
     so one with only a `video` poster or an `embed` emits without them.
-    (36) {IMPACT A, rank 12: the definite form DONE in D1569; LEFT rarer forms -- a nested flexed column item moved (n1), a resumed flex-container item's flexed rest not drawn (fr3); not for 0.1.0} DONE in
+    (36) {IMPACT A, rank 12: the definite form DONE in D1569; LEFT rarer forms -- a nested flexed column item moved (n1), a table item losing its flexed height; not for 0.1.0} DONE in
     D1564 for a continuation whose rest its page holds, and in D1569 for every
     continuation of a single-line, unreversed column with a definite `height`
     on pages: it is laid out once unfragmented (`bl-col-whole`, a fresh token
@@ -18377,14 +18380,14 @@ issues if nome ever needs them.
     moved and then sliced where Chrome breaks it in its own slack -- its
     trial against the room is laid out content-sized, not at its flexed
     size; medium (`bl-flex-again` with a room).
-    (d) A RESUMED FLEX, GRID OR TABLE ITEM
-    (fr3) keeps the content-sized walk (`bl-col-whole-ok`): its token is no
-    index past which nothing is walked, so it cannot go on past its end, and
-    its flexed rest is not drawn (what follows 40px high); small once such
-    a container has an end token. (e) `justify-content: flex-end` (or
-    `center`) putting a column's first item past the room on its first page
-    (jf): nome moves the column whole where Chrome breaks it empty and keeps
-    the offsets; rare. D1603: the same for a flex container STRETCHED in a
+    (d) D1815 did resumed flex and grid items (fr3, long, col, grid,
+    data/d1815/chrome.txt). LEFT a table item (table). Its yellow background
+    ends 120px early, with the following red item on page three instead of
+    four. Medium. Carry the wrapper's resolved flex size into table row
+    height distribution and its continuations. The table uses the same
+    token value as a flex or grid end for its oversized frame fallback.
+    (e) D1816 did leading alignment space on a single-line column (jf,
+    center, exact, far, reverse). LEFT a flex container STRETCHED in a
     split row whose justified content passes the room (cd11, cd11c, cd11e): it
     keeps its content-sized layout there (and a wrapping line moves whole) --
     breaking it before its content with its unfragmented offsets on the next
@@ -21004,3 +21007,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1813 | BG2b-4b PART 15 — RETIRE ACCEPTED PAGE TREES DURING FLOW | Kin only. For owned single-layout named flows without track transforms, fold 64 accepted pages at a time into occurrences, shared geometry and origins. Keep page state, slice count and the last page’s token reset ids and progress bases. Reapply strip edits on expansion. Borrow the accepted token arena until geometry changes and omit unused note scratch. Keep the ordinary tree outside the proof, replay once on a late eligibility or feedback miss. Shorten default table cells and single-bank ASCII glyph lines with full escapes. BG poisons discarded rows and checks against whole flow, full cells and dense runs. Six compiled kills including three prefix scans growing 15.75–16× against an 8× bound, clean 4×. All 69 local gate invocations green including reach and both driverdocs kinds, engine with tools, unit 1,836 laws per target, bg-stream on 1,800 s retry after the 900 s cap. Run 51238720986 against fc92a8a50 passed WPT, reftest, fuzz replay and the four-host inventory, 1,834 unchanged. No new kin workaround. Bulk generators §30 and data/d1813. |
 | [x] | D1814 | ST7 AND ST42 — THE LARGE LEDGER NOW PEAKS IN THE PRELUDE ON BOTH HOSTS | Interleaved render pairs on fcc16cbd0. At 30,312 pages Rust live rounds 9,758.1 → 8,239.6 MiB, peak 9,097.5 (0.315 MB/page), CPU 334.76 → 342.51 s. Go GOGC=20 GOMEMLIMIT=12500MiB post 11,952.9 → 9,658.8, peak 11,150.6 (0.386), CPU 633.04 → 733.82 and 678.51 → 634.60 s in reverse order. Five Go split 10k D1809 pairs gave median paired CPU +2.78%, instructions −0.19%, no repeat of +17.9%. D1813 split CPU 606.95 → 529.73 s. Book 24/96 median CPU Rust 0.92/3.55 → 0.93/3.57 s, Go 1.91/6.98 → 1.92/7.04, small ×40 unchanged 0.49/1.50. At 10,724 pages eager / DSD / CSV give 0.448 / 0.448 / 0.534 Rust and 0.532 / 0.532 / 0.600 Go MB/page, identical streams. Estimated 50k 0.286 / 0.286 / 0.304 Rust and 0.354 / 0.354 / 0.369 Go. D1760 remains open. Bulk generators §30. |
 | [x] | D1820 | B36a — RANDOM ACCESS TO DISPLAY-LIST PAGES | [Design spike](docs/research/page-index-spike-2026-12.md), docs only. Go probes compared three encodings and replayed individual pages without layout. Recommend versioned page offsets, glyph deltas and signed varints before nome deflate, whole resources inline or shared by verified SHA-256 and PDF subsets per request. For the ledger, 1,977 pages at 12,323 bytes per page plus 176 directory/header bytes and 876,128 font bytes. Median CPU per page was 12.8 ms PDF and 702/2,563 ms PNG at 96/300 dpi. Across 1,527 tracked documents the shared archive took 28.55 MB vs 63.59 MB for PDFs, and 1,000 invoices sharing a font and logo gave a 16.09× PDF/archive ratio. The note covers books 24/96, tagged slices, navigation, risks and B36b after 0.1.0. Run 51246786606 passed unit, identity, limits, driver, check, harnesses and the [four-host inventory](docs/research/data/d1820/inventory-summary.json) against 7b738f60e, all 1,834 inputs byte-identical. Run 51251768755 passed fragassert, fuzz, repeat and settings. Local boxtree, capi, driverdocs cascade and computed, driverua, pod, go-context, ua, wasm (through fonts), fonts, tool-required engine, cheap sweep and research-index passed. Fonts and engine each hit the 900s cap and passed on the 1800s retry. |
+| [x] | D1815 | KEEP THE FLEXED HEIGHT OF A RESUMED FLEX OR GRID ITEM | B25 (36) (d), css-flexbox-1 §§9.7, 10, 12 and css-break-3 §4.4. Once the children finish, the item resumes with an empty fragment via `bl-end-only-token`. The outer column supplies the remaining height. The 480px item in fr3, col and grid now paints 40 + 200 + 200 + 40px. The 880px variant recovers three pages without replaying a child. Four engine rows red on f5e0bc0a1 and 7b738f60e. Excluding grid from the continuation path failed grid. |
+| [x] | D1816 | BREAK IN THE ALIGNMENT SPACE BEFORE A COLUMN'S FIRST ITEM | B25 (36) (e), css-flexbox-1 §10 and css-break-3 §4.1. A class C break spends the available content height before the first item in visual order. In jf, 190px of leading space less the first 50px puts the item 140px down page two. Five engine rows red on f5e0bc0a1 and 7b738f60e. Requiring the offset to exceed the room failed exact. Halving the consumed distance failed jf. All nine fixes match local Chrome by page, colour bounds and pixel counts (docs/research/data/d1815/chrome.txt). Ten interleaved Go pairs against 7b738f60e, user + system seconds min/median for 100 smalldocs.sh inputs 1.310/1.337 → 1.310/1.328 and book 24 1.491/1.542 → 1.478/1.546. Remote run 51262593270 against c4c0105bc (only research and ROADMAP changed since 7b738f60e), all 1,834 inputs byte-identical on four hosts (docs/research/data/d1815/inventory-summary.json). WPT unchanged at 269/321 with two skips, reftest 21/21. Engine with tools required 7,352/7,352. Unit 1,836 laws per language. Acceptance 72/72, conformsweep 350 files balanced. Engine and settings reached the 900s cap and passed their 1800s retries in 1185s and 718s respectively. Before rebasing, the docs check reached the 900s cap running the .NET consumer and passed its 1800s retry in 704s. 17 B25 items remain. |
