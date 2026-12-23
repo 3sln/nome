@@ -23,7 +23,7 @@
 ;; And the page-margin boxes' tape (D1110), from the cascade's `@page`
 ;; candidates and kept texts, appended to the page geometry rows `geo`.
 (ns nome.projloop
-  (:require [nome.formlayout :refer [fl-resolve]]
+  (:require [nome.pull :refer [pl-measure pl-pages pl-phase pl-layout-feedback pl-grid]] [nome.formlayout :refer [fl-resolve]]
             [nome.fragment :refer [fr-sliced-count fr-box-state fr-is-complete fr-band-out]]
             [nome.stickyposition :refer [sp-resolve]]
             [nome.modelmeta :refer [mm-row-count]]
@@ -113,7 +113,7 @@
             [nome.wm :refer [wm-vertical]]
             [nome.textpass :refer [tp-text-pass-inc tp-text-pass-defer tp-text-pass-final tp-text-pass-inc-changes tp-refit tp-refit-in tp-refit-can tp-band-index-sorted tp-pack-text tp-plain-clusters tc-stat-broken
                                    tc-stat-replayed tc-stat-forgot]]
-            [kin.lang :refer [defn return let set while if do comment quot rem panic
+            [kin.lang :refer [declarefn defn return let set while if do comment quot rem panic
                               + - * < > <= >= == != and or]]))
 
 ;; ------------------------------------------------------------- the answer
@@ -1971,7 +1971,7 @@
             (new-cells) (new-cells) (new-cells) (new-cells) praw pcache ptext pnames pused
             pgroups (new-cells) (new-cells) gridcols track-intr tracks tables pinsets pfirst pvary relem root vw vh
             prog broot inline next-room mode dir atomics (new-cells) (new-cells) (new-cells) wplan
-            0 (new-cells) (new-cells) (new-cells))
+            0 (new-cells) (new-cells) (new-cells) -1 (new-cells))
     (cells-drop out 0)
     (cells-push out (cells-len frags)) (cells-append out frags 0 (cells-len frags))
     (cells-push out (cells-len pagefrags)) (cells-append out pagefrags 0 (cells-len pagefrags))
@@ -2082,7 +2082,7 @@
                              ^:mut ^Cells geo
                              ^I32 broot ^:mut ^I32 inline ^:mut ^I32 first-room
                              ^:mut ^I32 next-room ^I32 mode ^I32 dir ^I32 root
-                             ^I32 vw ^I32 vh ^Cells cimg ^I32 carry ^I32 owned]
+                             ^I32 vw ^I32 vh ^Cells cimg ^I32 carry ^I32 owned ^:mut ^Cells cursor-state ^:mut ^Cells summary]
   (comment "SPEC 2.2's loop over a document already cascaded and boxed:")
   (comment "the text, the shrink passes, then rounds until `nome.settle`")
   (comment "says the state settled or cycled, then every placement the")
@@ -2173,6 +2173,7 @@
         ^:mut ^I32 layouts 0
         ^:mut ^I32 pfloats 0 ^:mut ^I32 cache-early 0 ^:mut ^I32 cache-missed 0
         ^Cells folded (new-cells) ^Cells coords (new-cells) ^Cells geometry (new-cells)
+        ^Cells splits (new-cells) ^:mut ^I32 watched-grid -1
         ^Cells directory (new-cells) ^Cells shapes-out (new-cells) ^Cells bands-out (new-cells)
         ^:mut ^I32 encoded 0 ^:mut ^I32 batch 0 ^:mut ^I32 sliced -1
         ^:mut ^I32 text-final 0 ^:mut ^I32 final-missed 0
@@ -2346,6 +2347,10 @@
                     (return -1)))))
           (if (== flow 1) (set tracks (+ (+ flexed gridded) gridflexed)))
           (let [^:mut ^I32 tabled 0]
+            (if (> (cells-len cursor-state) 0)
+              (let [^I32 ok (pj-text-final-ok boxes model rows shapes xsave notes pabs pfixed flow pvary)]
+                (if (== (pl-measure cursor-state summary boxes kids model intr brk ok) 1)
+                  (do (xp-end nodes text xsave) (return 0)))))
             (if (> tables 0) (set tabled (tl-widths boxes kids facts intr broot inline dir model)))
             (set moved (+ (+ (+ (+ (+ (+ (+ (+ shrunk absw) flexed) gridded) gridflexed) tabled) legends) orthow)
                           deferred))))
@@ -2360,7 +2365,7 @@
                                         heights texts runs uni atomics intr tbands auto
                                         tlinks tc tdata tdirty tsnap tstat tff tfnm
                                         tftx tcover tranges tmemo tlmemo tpd twc broot inline
-                                        dir root owned stream-out)
+                                        dir root owned stream-out cursor-state)
                     (if (> (cells-len stream-out) 0)
                       (do (cells-swap runs stream-out) (cells-release stream-out)
                           (cells-trim runs) (set encoded 1)
@@ -2453,6 +2458,7 @@
         (pw-encode texts runs stream)
         (cells-swap runs stream) (cells-release stream) (cells-trim runs)
         (set encoded 1)))
+    (if (> (cells-len cursor-state) 0) (set watched-grid (pl-grid boxes)))
     (rd-bands-begin hist hix)
     (while (== going 1)
       (do (set layouts (+ layouts 1))
@@ -2475,7 +2481,7 @@
                       footer flinks fanchors funi praw pcache (bytes-blob ptext) pnames pused
                       pgroups pframes pbudget gridcols track-intr tracks tables pinsets pfirst pvary relem root vw vh
                       note-prog broot inline next-room mode dir atomics fcalled hkeys hvals (new-cells)
-                      fold folded coords geometry)
+                      fold folded coords geometry watched-grid splits)
                     (if (and (== fold 1) (> (cells-len folded) 0))
                       (let [^I32 reason (pj-batch-reason owned (cells-len pagefrags) text-final layouts cache-early
                                          boxes kids nodes attrs text t rows lens imgs cimg model folded texts atomics
@@ -2685,6 +2691,12 @@
       (while (< c width)
         (do (cells-push out (cells-at history (+ (* won width) c)))
             (set c (+ c 1)))))
+    (if (> (cells-len cursor-state) 0)
+      (do (if (or (or (!= layouts 1) (== text-final 0))
+                  (or (> tracks 0) (or (> final-missed 0) (> (tf-missing-listed tmemo) 0))))
+            (do (cells-set cursor-state 8 (pl-layout-feedback)) (return 0)))
+          (if (== (pl-pages cursor-state boxes model out (cells-len pagefrags) splits) 0) (return 0))
+          (if (== (pl-phase cursor-state) 1) (return (cells-len pagefrags)))))
     (comment "D1758: THE ROUNDS' OWN ARENAS GIVEN BACK HERE, which nothing below")
     (comment "reads (the states, bands and pins, the page-local fit's and the")
     (comment "sections' records, the text pass's per-round caches) -- held to the")
@@ -2918,11 +2930,12 @@
     (let [^Cells mtape (new-cells) ^Cells psheet (new-cells) ^Cells mkeys (new-cells)
           ^Cells mlag (new-cells)]
       (fpd-frame-view geo pframes pview)
+      (if (> (cells-len cursor-state) 0) (cells-set cursor-state 15 (cells-len uni)))
       (mg-pass cpg cdt cdx cdb pview (new-cells) (new-cells) boxes kids nodes attrs
                text pgen pimg imgs gcx out sizes lens t rows faces fdesc
                fspan uni mtape relem (cells-len pagefrags) mode dir
                (rd-projection-progression brk broot mode dir) root vw vh cimg mkeys
-               tsparse mlag)
+               tsparse mlag cursor-state)
       (pj-lag-max bglag (cells-at mlag 0))
       (cells-drop geo (* 3 (pcx-geo-stride)))
       (comment "P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),")
@@ -3113,6 +3126,7 @@
     (cells-trim uni)
     (return (cells-len pagefrags))))
 
+(declarefn pj-step)
 (defn ^:pub ^I32 pj-project [^Cells boxes ^Cells kids ^:mut ^Cells nodes
                              ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
                              ^:mut ^Cells sizes ^:mut ^Cells lens ^Cells wmd
@@ -3133,6 +3147,29 @@
                              ^I32 next-room ^I32 mode ^I32 dir ^I32 root
                              ^Cells share ^I32 vw ^I32 vh ^:mut ^Cells vp
                              ^Cells cimg ^Cells skeys ^Blobs spics ^I32 owned]
+  (return (pj-step boxes kids nodes attrs text t rows sizes lens wmd imgs faces fdesc fspan facts model brk gnames gtext auto tlinks frags placed windows texts runs uni out info cpg cdt cdx cdb pgen pimg gcx style sindex cnames ctext geo broot inline first-room next-room mode dir root share vw vh vp cimg skeys spics owned (new-cells) (new-cells))))
+
+(defn ^:pub ^I32 pj-step [^Cells boxes ^Cells kids ^:mut ^Cells nodes
+                             ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
+                             ^:mut ^Cells sizes ^:mut ^Cells lens ^Cells wmd
+                             ^Cells imgs ^Blobs faces ^Blob fdesc ^Cells fspan
+                             ^:mut ^Cells facts ^:mut ^Cells model
+                             ^:mut ^Cells brk
+                             ^:mut ^Cells gnames ^:mut ^Cells gtext
+                             ^:mut ^Cells auto ^:mut ^Cells tlinks
+                             ^:mut ^Cells frags ^:mut ^Cells placed
+                             ^:mut ^Cells windows ^:mut ^Cells texts
+                             ^:mut ^Cells runs ^:mut ^Cells uni
+                             ^:mut ^Cells out ^:mut ^Cells info
+                             ^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                             ^Cells pgen ^Cells pimg ^Cells gcx
+                             ^Cells style ^Cells sindex ^Cells cnames ^Cells ctext
+                             ^:mut ^Cells geo
+                             ^I32 broot ^I32 inline ^I32 first-room
+                             ^I32 next-room ^I32 mode ^I32 dir ^I32 root
+                             ^Cells share ^I32 vw ^I32 vh ^:mut ^Cells vp
+                             ^Cells cimg ^Cells skeys ^Blobs spics ^I32 owned
+                          ^:mut ^Cells cursor-state ^:mut ^Cells summary]
   (comment "SPEC 2.2's loop, every host's one call (D1226). The host filled")
   (comment "`sizes`, `lens`, `facts` and `model` against `vp`'s viewport, the")
   (comment "`pj-viewport-guess` it made before the box tree (`vw` by `vh`,")
@@ -3173,7 +3210,7 @@
                              fdesc fspan facts model brk shapes gnames gtext auto tlinks
                              frags placed windows texts runs uni out info cpg cdt cdx cdb
                              pgen pimg gcx style sindex cnames ctext geo broot inline
-                             first-room next-room mode dir root w h cimg carry owned))
+                             first-room next-room mode dir root w h cimg carry owned cursor-state summary))
             (if (< got 0) (set carry (cells-at info 0))))
           (set tries (+ tries 1))))
     (return got)))

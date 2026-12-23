@@ -1007,12 +1007,14 @@ public sealed class Document {
         byte[] fdesc = FaceTable(fspan);
         var imgs=ImageTable();
         var shapeKeys=Nome.Port.NewCells();
-        Nome.Projloop.PjProject(boxes, boxKids, Nodes, Attrs, Text, utText, utRows,
+        var win = Gens.window;
+        Nome.Projloop.PjStep(boxes, boxKids, Nodes, Attrs, Text, utText, utRows,
             utSizes, utLens, WmTable(), imgs, FaceBlobs(), fdesc, fspan, facts,
             model, brk, gridNames, gridText, AutoBlock, LinkRows, frags, placed,
             windows, texts, runs, uni, outp, info, cw[8], cdt, cw[3], cw[4], pgen, pimg, gcx, Style, StyleIndex, Cnames, Ctext, geo, boxRoot, m.Inline, m.FirstRoom,
             m.NextRoom, m.Mode, m.Dir, Cfg.RootFontSize, utShare[1], Cfg.ViewportWidth,
-            Cfg.ViewportHeight, vp, CssImageTable(), shapeKeys, ShapePictures(shapeKeys), RenderOwned ? 1 : 0);
+            Cfg.ViewportHeight, vp, CssImageTable(), shapeKeys, ShapePictures(shapeKeys), RenderOwned ? 1 : 0,
+            win == null ? Nome.Port.NewCells() : win.st, win == null ? Nome.Port.NewCells() : win.summary);
         return Nome.Emitfile.EfSvgRequest(imgs,CssImageTable());
     }
 
@@ -1150,7 +1152,7 @@ public sealed class Document {
         }
         return p.EmitFile(paint, pictures, bgBase, FaceBlobs(), boxes, Nodes, Attrs, Text, utText, utRows,
             System.Text.Encoding.UTF8.GetBytes(BaseURL()), LinkRows, output, LimitCounters, cw[8], job,
-            boxKids, pgen, gcx, utSizes, utLens);
+            boxKids, pgen, gcx, utSizes, utLens, Gens.window);
     }
 
     /// <summary>The paint inputs every page reads, `EpPaintInputs` (HK.4):

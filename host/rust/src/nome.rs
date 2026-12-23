@@ -76,6 +76,7 @@ use crate::nome::textpass;
 use crate::nome::textfaces;
 use crate::nome::faceinstance;
 use crate::nome::projloop;
+use crate::nome::pull;
 use crate::nome::emitloop;
 use crate::nome::emitfile;
 use crate::nome::cascadeloop;
@@ -1641,8 +1642,62 @@ struct GenTake {
 /// pass of the render; `at` is the next element of the pass in progress.
 #[derive(Default)]
 pub(crate) struct GenMemo {
+    window: Option<Box<GenWindow>>,
     takes: Vec<Option<Rc<RefCell<GenTake>>>>,
     at: usize,
+}
+
+// Only owned renders install this. The eight PDF arenas hold the page
+// index, sizes, sheet geometry, xref, resources and font subset state.
+#[derive(Default)]
+struct GenWindow {
+    st: port::Cells,
+    summary: port::Cells,
+    pdf: [port::Cells; 8],
+    account: port::Cells,
+    closer: GenCloser,
+    frame: Frame,
+    buf: String,
+    invalid: bool,
+    once: bool,
+    fields: Vec<Vec<u8>>,
+    client: bool,
+}
+
+impl GenWindow {
+    fn replaying(&mut self) -> bool {
+        self.once && pull::pl_phase(&mut self.st) > 0
+    }
+
+    fn replay(data: &[u8]) -> String {
+        let mut out = Vec::new();
+        pull::pl_replay(data, &mut out);
+        String::from_utf8(out).unwrap()
+    }
+
+    // A late decline converts the fields back to the ordinary memo,
+    // then drains the remainder of the same open source.
+    fn decline(&mut self, tag: &str, memo: &mut GenMemo, rejected: Option<String>) -> bool {
+        use crate::nome::bulkgen as gr;
+        if self.once && (self.closer.rows.is_some() || self.replaying()) {
+            let mut chunks: Vec<_> = self.fields.iter().map(|data| Self::replay(data)).collect();
+            chunks.extend(rejected);
+            if let Some(rows) = self.closer.rows.as_mut() {
+                if pull::pl_last(&mut self.st) == 0 {
+                    while let Some(chunk) = rows.next(gr::gr_want(0) as usize)
+                        .unwrap_or_else(|e| std::panic::panic_any(gen_failure(tag, chunks.len() as i32, e))) {
+                        gr::gr_charge(&mut self.account, size32(chunk.len()), 1);
+                        chunks.push(chunk);
+                    }
+                }
+            }
+            memo.takes.push(Some(Rc::new(RefCell::new(GenTake {
+                tag: tag.to_owned(), frame: self.frame.clone(), chunks, done: true,
+            }))));
+        }
+        self.closer.finish(tag);
+        false
+    }
 }
 
 /// The `generator-failed` refusal at `at` (a chunk, or `gr-at-open`/`gr-at-close`).
@@ -1671,6 +1726,66 @@ pub(crate) struct GenAssembly {
     shadow: String,
     tail: String,
     state: String,
+}
+
+// A replayable client keeps its cursor outside Rust. The pending
+// element's document owns the trial until the client takes the PDF.
+struct ClientWindow {
+    source: String,
+    medium: Medium,
+    win: Box<GenWindow>,
+    file: Vec<u8>,
+}
+
+impl Document {
+    pub(crate) fn window_open(&mut self, e: &Engine, el: i32, source: String, medium: Medium, frame: Frame) -> i32 {
+        let _scope = e.scope();
+        use crate::nome::bulkgen as gr;
+        let tag = self.tag_name(el);
+        if !e.window_source(&source, &tag) || pull::pl_frame(frame.head.trim().to_ascii_lowercase().as_bytes(), frame.tail.trim().as_bytes()) == 0 {
+            self.client_window = None;
+            return -1;
+        }
+        let trial = self.client_window.get_or_insert_with(|| {
+            let mut win = Box::<GenWindow>::default();
+            win.client = true;
+            pull::pl_open(&mut win.st);
+            Box::new(ClientWindow { source, medium, win, file: Vec::new() })
+        });
+        let win = &mut trial.win;
+        win.account = port::Cells::new();
+        gr::gr_init(&mut win.account);
+        gr::gr_charge(&mut win.account, size32(frame.head.len() + frame.tail.len()), 0);
+        win.frame = frame;
+        pull::pl_want(&mut win.st)
+    }
+
+    // Positive: next hint. Zero: reopen. -1: drain. -2: take the
+    // result. -3: supply deferred assets and retry without a pull.
+    pub(crate) fn window_feed(&mut self, e: &Engine, chunk: Option<String>, retry: bool) -> i32 {
+        let _scope = e.scope();
+        let Some(mut trial) = self.client_window.take() else { return -1 };
+        let win = &mut trial.win;
+        if !retry {
+            if let Some(c) = chunk {
+                crate::nome::bulkgen::gr_charge(&mut win.account, size32(c.len()), 1);
+                if pull::pl_chunk(&mut win.st, c.as_bytes(), size32(win.buf.len())) != 0 { return -1; }
+                win.buf.push_str(&c);
+            } else { pull::pl_end(&mut win.st); }
+        }
+        let result = loop {
+            let want = pull::pl_want(&mut win.st);
+            if want > 0 { break want; }
+            let status = e.window_step(&mut trial.file, &trial.source, trial.medium, win);
+            if status != 1 { break status; }
+        };
+        if result != -1 { self.client_window = Some(trial); }
+        result
+    }
+
+    pub(crate) fn window_take(&mut self) -> Vec<u8> {
+        self.client_window.take().map(|t| t.file).unwrap_or_default()
+    }
 }
 
 impl Document {
@@ -1713,6 +1828,7 @@ impl Document {
 
 /// Closes a generator exactly once: `finish` on the way out of a drain that
 /// went well (its error is the render's), `Drop` while a failure unwinds.
+#[derive(Default)]
 struct GenCloser {
     rows: Option<Box<dyn Generator>>,
 }
@@ -2293,6 +2409,7 @@ pub struct Document {
     gen_st: port::Cells,
     /// Generator answers a host that owns the loop is assembling (BG3b).
     gen_open: Vec<GenAssembly>,
+    client_window: Option<Box<ClientWindow>>,
     /// THE DOCUMENT'S RESOURCE REGISTRY, built once and kept.
     ///
     /// ONE PER DOCUMENT AND NOT ONE PER CALL, which is SPEC §5.3 rule 4 read
@@ -2474,6 +2591,7 @@ impl Document {
             gens: GenMemo::default(),
             gen_st: port::Cells::new(),
             gen_open: Vec::new(),
+            client_window: None,
             nodes: port::Cells::new(),
             attrs: port::Cells::new(),
             text: port::Cells::new(),
@@ -2837,14 +2955,117 @@ impl Engine {
         guarded(|| self.render_to_unguarded(w, source, m))
     }
 
+    /// The staged CLI can still inspect the ordinary projection on a miss.
+    #[doc(hidden)]
+    pub fn try_render_windows(&self, w: &mut dyn std::io::Write, source: &str, m: Medium) -> std::result::Result<bool, Error> {
+        guarded(|| { let _scope = self.scope(); self.gens.values().all(|g| g.replayable) && self.render_windows(w, source, m, &mut GenMemo::default()) })
+    }
+
+    fn window_source(&self, source: &str, tag: &str) -> bool {
+        self.cfg.expanders.len() == 1 && self.cfg.expanders[0].name == tag
+            && self.cfg.packs_answer.is_none() && self.cfg.settings.is_empty()
+            && self.cfg.sheets.len() <= 1 && source.matches(&format!("<{tag}")).count() == 1
+            && source.contains(&format!("<{tag}></{tag}>"))
+            && pull::pl_source(source.to_ascii_lowercase().as_bytes()) != 0
+    }
+
+    // A host can yield between any two steps. No document or layout
+    // arenas go back to the client when a fetch is needed.
+    fn window_step(&self, w: &mut dyn std::io::Write, source: &str, m: Medium, win: &mut Box<GenWindow>) -> i32 {
+        if pull::pl_resident(&mut win.st) > 0 {
+            let mut d = self.expand_with(source, true, GenMemo { window: Some(std::mem::take(win)), ..Default::default() });
+            d.render_owned = true;
+            d.resolve_unguarded(self);
+            d.fill_wanted(-1);
+            if d.gens.window.as_ref().unwrap().client && (d.deferred > 0 || d.pending_faces() > 0) {
+                *win = d.gens.window.take().unwrap();
+                return -3;
+            }
+            if d.projects_again() {
+                *win = d.gens.window.take().unwrap();
+                return -1;
+            }
+            let projection = { let _clock = StageClock::start(); self.project_step(&mut d, m) };
+            let ctl = d.gens.window.as_mut().unwrap();
+            if ctl.invalid || port::cells_len(&d.block_marks) == 0 || pull::pl_reason(&mut ctl.st) != 0 {
+                *win = d.gens.window.take().unwrap();
+                return -1;
+            }
+            if let Some(mut p) = projection {
+                self.emit_to_unguarded(w, &mut p, &mut d, true);
+            }
+            *win = d.gens.window.take().unwrap();
+        } else if port::cells_len(&win.summary) == 0 { return -1; }
+        let cut = pull::pl_advance(&mut win.st);
+        if cut < 0 {
+            win.buf.clear();
+            return if pull::pl_phase(&mut win.st) == 3 { -2 } else { 0 };
+        }
+        win.buf.drain(..cut as usize);
+        1
+    }
+
+    fn render_windows(&self, w: &mut dyn std::io::Write, source: &str, m: Medium, memo: &mut GenMemo) -> bool {
+        use crate::nome::bulkgen as gr;
+        if self.gens.len() != 1 || !memo.takes.is_empty() { return false; }
+        let tag = self.gens.keys().next().unwrap();
+        if !self.window_source(source, tag) { return false; }
+        let mut win = Box::<GenWindow>::default();
+        win.once = !self.gens[tag].replayable;
+        pull::pl_open(&mut win.st);
+        while pull::pl_phase(&mut win.st) < 3 {
+            // Open through expansion so the provider receives its normal context.
+            let mut placeholder = self.expand_with(source, true, GenMemo { window: Some(win), ..Default::default() });
+            win = placeholder.gens.window.take().unwrap();
+            drop(placeholder);
+            if win.invalid || (win.closer.rows.is_none() && !win.replaying()) { return win.decline(tag, memo, None); }
+            let mut index = 0;
+            loop {
+                loop {
+                    let want = pull::pl_want(&mut win.st);
+                    if want == 0 { break; }
+                    let chunk = if win.replaying() {
+                        win.fields.get(index as usize).map(|data| GenWindow::replay(data))
+                    } else {
+                        win.closer.rows.as_mut().unwrap().next(want as usize)
+                            .unwrap_or_else(|err| std::panic::panic_any(gen_failure(tag, index, err)))
+                    };
+                    let Some(chunk) = chunk else { pull::pl_end(&mut win.st); break };
+                    if !win.replaying() {
+                        gr::gr_charge(&mut win.account, size32(chunk.len()), 1);
+                    }
+                    if pull::pl_chunk(&mut win.st, chunk.as_bytes(), size32(win.buf.len())) != 0 {
+                        return win.decline(tag, memo, Some(chunk));
+                    }
+                    if win.once && !win.replaying() {
+                        let mut data = Vec::new();
+                        if pull::pl_values(chunk.as_bytes(), &mut data) != 0 {
+                            return win.decline(tag, memo, Some(chunk));
+                        }
+                        win.fields.push(data);
+                    }
+                    index += 1;
+                    win.buf.push_str(&chunk);
+                }
+                match self.window_step(w, source, m, &mut win) {
+                    1 => (),
+                    0 | -2 => { win.closer.finish(tag); break; }
+                    _ => return win.decline(tag, memo, None),
+                }
+            }
+        }
+        true
+    }
+
     fn render_to_unguarded(&self, w: &mut dyn std::io::Write, source: &str, m: Medium) {
         self.render_to_with(w, source, m, GenMemo::default())
     }
 
     /// `render_to` with the render's generator memo (BG3a): the render a
     /// `Packs` answer runs again shares it.
-    fn render_to_with(&self, w: &mut dyn std::io::Write, source: &str, m: Medium, memo: GenMemo) {
+    fn render_to_with(&self, w: &mut dyn std::io::Write, source: &str, m: Medium, mut memo: GenMemo) {
         let _scope=self.scope();
+        if self.render_windows(w, source, m, &mut memo) { return; }
         let mut d = self.expand_with(source, true, memo);
         d.render_owned = true;
         d.resolve_unguarded(self);
@@ -2935,14 +3156,19 @@ impl Engine {
         };
         let mut put = |b: &[u8]| sink.put(b);
         let scope = port::EmissionScope::enter(port::Emission::new(&mut put, &mut *spill));
-        let answer = emitfile::ef_emit_job(&mut paint.steps, &mut paint.colours, &mut paint.borders,
+        let mut scratch: (port::Cells, [port::Cells; 8]) = Default::default();
+        let (st, [index, sizes, sheets, xref, pics, seen, pairs, cmap]) = match d.gens.window.as_mut() {
+            Some(win) => (&mut win.st, &mut win.pdf),
+            None => { let (ctl, pdf) = &mut scratch; (ctl, pdf) },
+        };
+        let answer = emitfile::ef_step(&mut paint.steps, &mut paint.colours, &mut paint.borders,
             &mut paint.radii, &mut paint.images, &mut paint.lattice, &mut paint.index,
             &mut p.placed, &mut p.windows, &mut p.frags, &mut p.texts, &mut p.runs,
             p.mode, &mut p.geo, p.prog, pages, &pb, &mut p.svg, bg_base, &fb, &mut p.uni,
             &mut boxes, &mut d.nodes, &mut d.attrs, &mut d.text, &d.ut_text, &mut d.ut_rows,
             baseurl.as_bytes(), &mut d.link_rows, &mut paint.tags, &mut out, &mut raster_budget, &mut d.cw[8],
             &mut job, &mut kids, d.pgen.as_mut().unwrap(), &mut d.gcx, &mut p.state,
-            &mut paint.plan, &mut d.ut_sizes, &mut d.ut_lens);
+            &mut paint.plan, &mut d.ut_sizes, &mut d.ut_lens, st, index, sizes, sheets, xref, pics, seen, pairs, cmap);
         drop(scope);
         d.boxes = Some((boxes, kids, root));
         // Anything the port left in `out` (none while an emission is installed).
@@ -2971,8 +3197,10 @@ impl Engine {
 
     /// `render` with the render's generator memo (BG3a): the render a `Packs`
     /// answer runs again shares it, so a memoised generator is read once.
-    fn render_with(&self, source: &str, m: Medium, memo: GenMemo) -> Vec<u8> {
+    fn render_with(&self, source: &str, m: Medium, mut memo: GenMemo) -> Vec<u8> {
         let _scope=self.scope();
+        let mut file = Vec::new();
+        if self.render_windows(&mut file, source, m, &mut memo) { return file; }
         let mut d = self.expand_with(source, true, memo);
         d.render_owned = true;
         d.resolve_unguarded(self);
@@ -3043,6 +3271,10 @@ impl Engine {
     }
 
     fn project_once(&self, d: &mut Document, m: Medium) -> Projection {
+        self.project_step(d, m).expect("ordinary projection")
+    }
+
+    fn project_step(&self, d: &mut Document, m: Medium) -> Option<Projection> {
         self.media(d, m);
         // B25: the page takes the root's writing mode unless the embedder
         // named one (`pj-page-medium`); see the Go host.
@@ -3089,7 +3321,12 @@ impl Engine {
         let spics: Vec<&[u8]> = spic.iter().map(|b| &b[..]).collect();
         let fb: Vec<&[u8]> = d.faces.iter().chain(d.derived.iter()).map(|f| &f.sfnt[..]).collect();
         let [_, _, _, cw_dx, cw_db, _, _, _, cpg, _, _] = &mut d.cw;
-        projloop::pj_project(&mut boxes, &mut kids, &mut d.nodes, &mut d.attrs,
+        let mut scratch = (port::Cells::new(), port::Cells::new());
+        let (st, summary) = match d.gens.window.as_mut() {
+            Some(win) => (&mut win.st, &mut win.summary),
+            None => (&mut scratch.0, &mut scratch.1),
+        };
+        projloop::pj_step(&mut boxes, &mut kids, &mut d.nodes, &mut d.attrs,
             &mut d.text, &d.ut_text, &mut d.ut_rows, &mut d.ut_sizes, &mut d.ut_lens,
             &mut wmd, &mut imgs, &fb, &fdesc, &mut fspan, &mut facts, &mut model,
             &mut brk, &mut d.grid_names, &mut d.grid_text,
@@ -3098,9 +3335,10 @@ impl Engine {
             &mut d.cdt, cw_dx, cw_db, d.pgen.as_mut().unwrap(), &mut d.pimg,
             &mut d.gcx, &mut d.style, &mut d.style_index, &mut d.cnames, &mut d.ctext, &mut geo, root_box, m.inline, m.first_room, m.next_room, m.mode, m.dir,
             d.cfg.root_font_size, &mut d.ut_share[1], d.cfg.viewport_width,
-            d.cfg.viewport_height, &mut d.vp, &mut cimg, &mut skeys, &spics, d.render_owned as i32);
+            d.cfg.viewport_height, &mut d.vp, &mut cimg, &mut skeys, &spics, d.render_owned as i32, st, summary);
         drop(fb);
         d.boxes = Some((boxes, kids, root_box));
+        if port::cells_len(&info) == 0 { return None; }
         let mut projection=Projection {
             svg:port::Cells::new(),
             state: out,
@@ -3160,7 +3398,7 @@ impl Engine {
             projection.missing_wants = String::from_utf8_lossy(&wants).to_string();
         }
         let mut cimg=d.css_image_table(); if emitfile::ef_svg_request(&mut imgs,&mut cimg)==1 { projection.prepare_svg(self,d); }
-        projection
+        Some(projection)
     }
 
     /// SPEC §8's stages 0 and 1: the source parsed and expanded to a fixpoint,
@@ -3381,6 +3619,14 @@ impl Engine {
     fn step_unguarded(&self, d: &mut Document, dr: &mut Driver, el: i32) {
         let _scope=self.scope();
         let tag = d.tag_name(el);
+        if let Some(win) = d.gens.window.as_mut().filter(|win| win.client) {
+            d.gens.at += 1;
+            win.invalid |= d.gens.at > 1;
+            let shadow = format!("{}{}{}", win.frame.head, win.buf, win.frame.tail);
+            let state = win.frame.state.clone();
+            dr.apply(d, el, shadow.as_bytes(), b"", state.as_bytes());
+            return;
+        }
         if let Some(g) = self.gens.get(&tag).cloned() {
             let answered = self.generated(d, dr, el, &tag, &g);
             let a = if d.live(el) == 1 { answered } else { Answer::default() };
@@ -3423,6 +3669,28 @@ impl Engine {
         use crate::nome::bulkgen as gr;
         let at = d.gens.at;
         d.gens.at += 1;
+        if let Some(mut window) = d.gens.window.take() {
+            if at != 0 {
+                window.invalid = true;
+                d.gens.window = Some(window);
+                return Answer { shadow: String::new(), children: String::new(), state: String::new() };
+            }
+            if window.closer.rows.is_none() && !window.replaying() {
+                let mut ctx = Context { e: self, d, dr, el };
+                let (frame, rows) = (g.open)(&mut ctx)
+                    .unwrap_or_else(|err| std::panic::panic_any(gen_failure(tag, gr::gr_at_open(), err)));
+                window.closer.rows = Some(rows);
+                window.account = port::Cells::new();
+                gr::gr_init(&mut window.account);
+                gr::gr_charge(&mut window.account, size32(frame.head.len() + frame.tail.len()), 0);
+                window.invalid = pull::pl_frame(frame.head.trim().to_ascii_lowercase().as_bytes(), frame.tail.trim().as_bytes()) == 0;
+                window.frame = frame;
+            }
+            let answer = Answer { shadow: format!("{}{}{}", window.frame.head, window.buf, window.frame.tail),
+                                  children: String::new(), state: window.frame.state.clone() };
+            d.gens.window = Some(window);
+            return answer;
+        }
         while d.gens.takes.len() <= at {
             d.gens.takes.push(None);
         }

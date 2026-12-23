@@ -39,6 +39,7 @@ import (
 	"nome/port"
 	"nome/propname"
 	"nome/props"
+	"nome/pull"
 	"nome/round"
 	"nome/running"
 	"nome/sheet"
@@ -3713,8 +3714,9 @@ func MgWindowPages() int32 {
 	return 64
 }
 
-func mgPassWindow(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, pgc *port.Cells, run *port.Cells, rnames *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells, rx *port.Cells, sx *port.Cells, rc *port.Cells, sc *port.Cells, ins *port.Cells, pictures *port.Cells, text *port.Cells, dlen int32, docbg *port.Cells, p0 int32, p1 int32) int32 {
+func mgPassWindow(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, pgc *port.Cells, run *port.Cells, rnames *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells, rx *port.Cells, sx *port.Cells, rc *port.Cells, sc *port.Cells, ins *port.Cells, pictures *port.Cells, text *port.Cells, dlen int32, docbg *port.Cells, p0 int32, p1 int32, total int32, cursorState *port.Cells) int32 {
 	docbgV := docbg.V
+	cursorStateV := cursorState.V
 	// BG1c (D1638): pages `p0` to `p1` of `mg-pass`: their margin boxes
 	// as one synthetic document whose arenas are this call's own, laid
 	// out and painted into `mtape` (`mg-boxes`). Answers how many it drew,
@@ -3751,10 +3753,15 @@ func mgPassWindow(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.C
 			port.CellsPush(ins, cascadeloop.CwPageInset(pcand, cdt, cdx, cdb, side, mgGeo(geo, prog, p, 0), mgGeo(geo, prog, p, 1), root, vw, vh))
 			side += 1
 		}
+		if int32(len(cursorStateV)) > 0 {
+			if (p < pull.PlSkip(cursorState)) || (p >= pull.PlStop(cursorState)) {
+				which = 16
+			}
+		}
 		for which < 16 {
 			mgFrameCands(cpg, geo, p, cascadeloop.CwMarginCode(k, which), bcand)
 			if MgText(bcand, props.PropContent(), cdt, cdx, cdb, v) == 1 {
-				if MgContentIndexed(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps, gcx, rx, sx, rc, sc) == 1 {
+				if MgContentIndexed(v, p, total, pgc, run, rnames, str, snames, svals, elems, cps, gcx, rx, sx, rc, sc) == 1 {
 					var el int32 = dom.NewElement(nodes, 0, 0, -1, 0)
 					var bw int32 = cascade.CcWinner(bcand, props.PropBackgroundImage())
 					dom.AppendChild(nodes, 0, el)
@@ -3836,7 +3843,7 @@ func mgCellsSame(a *port.Cells, b *port.Cells) int32 {
 	return 1
 }
 
-func mgPassRun(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, pgc *port.Cells, run *port.Cells, rnames *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells, rx *port.Cells, sx *port.Cells, rc *port.Cells, sc *port.Cells, ins *port.Cells, pictures *port.Cells, text *port.Cells, dlen int32, wpages int32) int32 {
+func mgPassRun(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, pgc *port.Cells, run *port.Cells, rnames *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells, rx *port.Cells, sx *port.Cells, rc *port.Cells, sc *port.Cells, ins *port.Cells, pictures *port.Cells, text *port.Cells, dlen int32, wpages int32, total int32, cursorState *port.Cells) int32 {
 	// `mg-pass`'s pages, `wpages` at a time (BG1c, D1638): the margin
 	// boxes of a window as one synthetic document (`mg-pass-window`), its
 	// arenas that call's own. Answers how many margin boxes it drew.
@@ -3861,7 +3868,7 @@ func mgPassRun(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cell
 			p1 = pages
 		}
 		port.CellsPush(wspan, port.CellsLen(wuni))
-		var got int32 = mgPassWindow(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, wuni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, dlen, docbg, p0, p1)
+		var got int32 = mgPassWindow(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, wuni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, dlen, docbg, p0, p1, total, cursorState)
 		if got >= 0 {
 			drawn += got
 		} else if port.CellsLen(mtape) > 0 {
@@ -3911,7 +3918,8 @@ func mgPassRun(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cell
 	return drawn
 }
 
-func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, state *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, sp *port.Cells, lag *port.Cells) int32 {
+func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, state *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, sp *port.Cells, lag *port.Cells, cursorState *port.Cells) int32 {
+	cursorStateV := cursorState.V
 	// Every page's margin boxes, laid out and painted into `mtape`; the
 	// ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
 	// the root element (the main document's), `rows` and `t` its
@@ -3952,9 +3960,15 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 	var rc *port.Cells = port.NewCells()
 	var sc *port.Cells = port.NewCells()
 	var ustart int32 = port.CellsLen(uni)
+	var total int32 = pages
 	port.CellsDrop(mkeys, 0)
 	generated.GnPictureList(dboxes, dnodes, t, rows, dimgs, dpgen, pictures)
 	MgPageCountersFrames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc)
+	if (int32(len(cursorStateV)) > 0) && (pages > 0) {
+		port.CellsSet(pgc, 0, 1)
+		port.CellsSet(pgc, 1, pull.PlOffset(cursorState))
+		total = pull.PlTotal(cursorState)
+	}
 	MgRunningTable(dboxes, dnodes, t, rows, state, pages, sp, run, rnames)
 	MgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, str, snames, svals)
 	MgNameGroups(run, MgRunStride(), rnames, 0, rx)
@@ -3977,7 +3991,7 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 		tx += 1
 	}
 	// BG1c (D1638): ONE SYNTHETIC DOCUMENT A WINDOW (`mg-pass-run`).
-	var drawn int32 = mgPassRun(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, uni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, port.CellsLen(dtext), MgWindowPages())
+	var drawn int32 = mgPassRun(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, uni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, port.CellsLen(dtext), MgWindowPages(), total, cursorState)
 	if running.RnBgOracle() == 1 {
 		var otape *port.Cells = port.NewCells()
 		var ouni *port.Cells = port.NewCells()
@@ -3988,7 +4002,7 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 		port.CellsAppend(ouni, uni, 0, ustart)
 		running.RnCursorBegin(orc, port.CellsAt(rx, 0))
 		running.RnCursorBegin(osc, port.CellsAt(sx, 0))
-		mgPassRun(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, ouni, otape, rel, pages, mode, dir, prog, root, vw, vh, cimg, okeys, pgc, run, rnames, str, snames, svals, rx, sx, orc, osc, oins, pictures, text, port.CellsLen(dtext), pages+1)
+		mgPassRun(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, ouni, otape, rel, pages, mode, dir, prog, root, vw, vh, cimg, okeys, pgc, run, rnames, str, snames, svals, rx, sx, orc, osc, oins, pictures, text, port.CellsLen(dtext), pages+1, total, cursorState)
 		if (mgCellsSame(otape, mtape) == 0) || ((mgCellsSame(ouni, uni) == 0) || (mgCellsSame(okeys, mkeys) == 0)) {
 			panic("BG1c oracle: the windowed margin boxes differ from the whole document's")
 		}

@@ -1013,7 +1013,8 @@ final class Footflow {
         }
         return 0;
     }
-    public static int flRun(Port.Cells frags, Port.Cells links, Port.Cells pagefrags, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells sizes, Port.Cells cuts, Port.Cells texts, Port.Cells runs, Port.Cells records, Port.Cells noteout, Port.Cells arects, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells attrs, Port.Cells text, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells footer, Port.Cells flinks, Port.Cells fanchors, Port.Cells funi, Port.Cells raw, Port.Cells pcache, byte[] ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pgroups, Port.Cells pframes, Port.Cells pbudget, Port.Cells gridcols, Port.Cells trackIntr, int tracks, int tables, Port.Cells insets, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir, Port.Cells atomics, Port.Cells fcalled, Port.Cells hkeys, Port.Cells hvals, Port.Cells wplan, int fold, Port.Cells index, Port.Cells coords, Port.Cells geometry) {
+    public static int flRun(Port.Cells frags, Port.Cells links, Port.Cells pagefrags, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells sizes, Port.Cells cuts, Port.Cells texts, Port.Cells runs, Port.Cells records, Port.Cells noteout, Port.Cells arects, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells attrs, Port.Cells text, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells footer, Port.Cells flinks, Port.Cells fanchors, Port.Cells funi, Port.Cells raw, Port.Cells pcache, byte[] ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pgroups, Port.Cells pframes, Port.Cells pbudget, Port.Cells gridcols, Port.Cells trackIntr, int tracks, int tables, Port.Cells insets, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir, Port.Cells atomics, Port.Cells fcalled, Port.Cells hkeys, Port.Cells hvals, Port.Cells wplan, int fold, Port.Cells index, Port.Cells coords, Port.Cells geometry, int watchedGrid, Port.Cells splits) {
+        Port.cellsDrop(splits, 0);
         Port.cellsDrop(frags, 0);
         Port.cellsDrop(links, 0);
         Port.cellsDrop(pagefrags, 0);
@@ -1481,6 +1482,13 @@ final class Footflow {
                                 }
                             }
                             Round.rdTokensIn(frags, tokens, prevmark, mark, Boxtree.bxCount(boxes), tlog, transformed);
+                            // The page after a split row needs its cells' continuation
+                            // tokens. Record this before retiring the page tree.
+                            if (watchedGrid >= 0) {
+                                if (Blocklayout.blTokenAt(tokens, watchedGrid) >= Blocklayout.blSplitBase()) {
+                                    Port.cellsPush(splits, page + 1);
+                                }
+                            }
                             if (tracks == 0) {
                                 Round.rdPendSummary(frags, tokens, boxes, kids, mark, root, tlog, transformed);
                             }

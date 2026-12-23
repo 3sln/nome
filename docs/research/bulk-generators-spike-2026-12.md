@@ -4231,3 +4231,226 @@ remains open. The next cuts need to reduce overlapping prelude
 storage and the input retained through projection, including the
 model, nodes, styles, text rows and generator memo. A cursor
 that fetches rows by window and retries underflow remains separate.
+
+## 31. Pulling the ledger into the projection (D1818, D1819)
+
+### 31.1 What crosses a window
+
+Section 30's CSV peak happened before the projection could release
+anything. The owned render now opens the source through the ordinary
+expander context, initially with only its frame in the shadow. Each
+step rebuilds the small outer document and lazy block with just the
+current row buffer. Rebuilding the prefix costs CPU. It reuses the
+ordinary cascade, host marks, table solver and flow, and the host can
+release a whole projection on return from the step. No suspension
+inside the recursive layout walk is required.
+
+1. The first open stops each projection at the table measurement.
+   Fold D1723's per-column extrema over all body rows. Repeating the
+   header and footer contributions is idempotent. The rectangular
+   grid check rules out spans and cell width hints. A late wide cell
+   therefore affects even the first window. The summary survives,
+   the measured markup does not.
+2. The second open supplies the maxima through the header cells'
+   intrinsic contributions, subtracting the edges the solver adds.
+   Count accepted pages for `counter(pages)`. With more input possible,
+   stop before the last page or after 64 accepted pages, whichever
+   comes first. Start again at the first unaccepted row, carrying one
+   or two predecessors for collapsed borders and alternating styles.
+   A forced break separates this prefix from the page retried with
+   more rows. A split cell carries information that the row number
+   alone loses. Before retiring the fragments, `fl-run` records each
+   page boundary at which the watched table has a split token. Back
+   up across those boundaries to a whole row. Decline if no such cut
+   is possible. The first such mistake in the large ledger surfaced
+   at row 8,220 and shortened the document by six pages.
+3. The third open repeats these cuts and emits the accepted pages.
+   Carry page numbers, object offsets, sizes, picture references and
+   glyph use. The reverse character map must respect the whole
+   document's order, including body and margin text. Matching page
+   streams alone missed a ToUnicode difference during development.
+
+The initial 64 × 32 target gives a first hint of 48. Later layout
+windows aim at 65 times the estimated rows per page and ask for about
+one and a half pages per call. A chunk can overshoot the target. A
+producer returning the whole table in one chunk defeats the bound.
+The host can have several copies of a window during parsing. The
+summary is proportional to columns, and the file index still grows
+with pages. The byte-returning APIs also retain the result.
+
+### 31.2 Admission and limits
+
+Only a single-use render with one registration,
+one empty host and named flow attempts the optimization. An explicit
+expansion, extra expanders, settings, resource retries and the original
+pod messages use ordinary expansion. The CLI tries the
+owned path for a file without an inspection report. The lexical
+screen excludes many otherwise harmless styles. The frame must open
+a plain table with a repeated header and footer and end inside the
+body. Body rows are complete `tr` elements with text `td` cells and
+optional classes. The projection checks block marks, grid structure,
+cell constraints, layout feedback and progress before accepting a
+trial. Each opened cursor closes once, including early declines and
+failed pulls.
+
+| Reason for full expansion | What requires it |
+|---|---|
+| Ownership or source | Explicit stages expose the tree. Multiple expanders, extra sheets, settings or a host outside named flow lack a single isolated render. |
+| Frame or chunk | The lexical screen cannot establish a supported frame, or the chunk contains something other than complete plain rows. |
+| `pl-table-shape` | There is no unique rectangular automatic grid with the expected row and column counts. |
+| `pl-cell-constraints` | A span or width constraint needs more than the two column maxima. |
+| `pl-layout-feedback` | Block or projection checks cannot establish an independent layout. |
+| `pl-no-progress` | The trial cannot commit a safe page and retain the predecessor rows. |
+
+For automatic widths a late row can move every earlier column.
+A width summary cannot recover earlier cell text. For non-replayable
+native generators `pl-values` extracts field boundaries, classes, text
+and separating whitespace, dropping the tag syntax. This is linear in
+the data. Count and write each rebuild one buffer from the fields. A
+late failure of admission restores the consumed prefix and drains only
+the rest of that cursor. On a stable snapshot reopening avoids this
+memo altogether. JS can await replayable iterators and resource supply
+between the same Rust steps. The pod adds explicit window messages
+for a replayable client. Its original expansion protocol, one-shot
+JS iterators and the CLI stdin/exec tee still hold full answers.
+
+### 31.3 Checking the cut
+
+The BG oracle in `bb bglazy` renders the reference through explicit
+expansion, resolution, projection and emission. It compares complete
+PDFs with owned renders of the same ledger. The last row changes a
+column minimum. Alternating paint, a repeated total, page counters and
+non-ASCII text exercise the join. A late unsupported attribute forces
+a one-shot decline after rows have been consumed. Failures reading a
+later chunk and closing a cursor must surface as `generator-failed`.
+The test counts opens and closes on the producer.
+
+At the host cut, count the actual row tags still in the byte buffer.
+For chunks capped at 37 rows the initial target plus overshoot is at
+most 64 × 32 + 37. Both 3,000 and 12,000 rows peaked at 2,072 rows,
+below twice this allowance (4,170). Changing the measure pass to keep
+appending rows reached 12,000 and failed the law. Corrupting a field
+during replay and shifting page numbering each broke byte equality.
+Suppressing the backoff at a split token changed the 2,380-row
+mixed-height example from 620,559 to 621,371 bytes.
+
+### 31.4 Financial report
+
+Use `bench/stress/financial.py --pages` with 2000, 10000 and 20000 as
+in §30. The generator uses `--generator-dir`, the DSD ledger uses
+`--shadow dsd` and the plain HTML is the default. Render once per
+combination with the engine's owned writer, a 794 × 1123 CSS pixel
+medium and a buffered sink. Hash every output byte. Go uses
+`bench/stress/financial-go.go` and Rust the CLI file registration.
+The inputs are made outside the timed process. CPU is user plus system
+time from `/usr/bin/time -lp`. These single runs describe the space
+tradeoff. The interleaved controls below check unrelated workloads.
+
+Rust measures peak live requested allocation with the allocator
+in [D1758](data/d1758/peakphase.rs). Go samples heap objects every
+5 ms and at marks with [D1789's monitor](data/d1789/gomarks.sh),
+`GOGC=20` and `GOMEMLIMIT=12500MiB`. The long runs allow a two-hour
+stage after Go hit its default time limit on the middle eager size.
+Go includes uncollected objects and sampling can miss brief spikes.
+
+Each phase column is the maximum MiB over all visits. Input starts at
+expansion and includes resolution. Prelude starts at projection and
+includes intrinsic measurement. Flow starts at the layout rounds,
+post covers the rest of projection, setup begins at emission, and
+write covers the PDF step including page paint. A shortened measurement
+step returns from the prelude straight to the next input. Input also
+includes startup. MB/page uses the largest phase in decimal MB
+divided by the actual number of pages. The [measurements](data/d1818/measurements.txt)
+include process footprint, retired instructions and full PDF digests.
+
+| Pages | Host | Form | Input | Prelude | Flow | Post | Setup | Write | MB/page | CPU s |
+|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1,977 | Go | generator | 134.6 | 82.4 | 82.1 | 77.1 | 62.9 | 163.2 | 0.0866 | 181.22 |
+| 1,977 | Rust | generator | 74.2 | 63.7 | 63.5 | 63.6 | 60.3 | 116.0 | 0.0615 | 75.78 |
+| 1,977 | Go | eager | 1126.6 | 1232.8 | 1153.7 | 1068.7 | 779.7 | 1051.0 | 0.6539 | 67.67 |
+| 1,977 | Rust | eager | 948.0 | 1014.9 | 919.7 | 898.3 | 599.1 | 902.1 | 0.5383 | 33.38 |
+| 1,977 | Go | DSD | 1126.6 | 1232.8 | 1153.6 | 1046.5 | 786.9 | 1050.5 | 0.6539 | 67.63 |
+| 1,977 | Rust | DSD | 948.0 | 1014.9 | 919.7 | 898.4 | 599.3 | 902.2 | 0.5383 | 33.24 |
+| 10,724 | Go | generator | 133.9 | 105.7 | 77.5 | 78.6 | 61.5 | 141.5 | 0.0138 | 868.89 |
+| 10,724 | Rust | generator | 74.2 | 63.7 | 60.9 | 64.2 | 44.1 | 113.1 | 0.0111 | 353.67 |
+| 10,724 | Go | eager | 4757.2 | 5369.6 | 5442.7 | 4839.7 | 3493.2 | 4475.0 | 0.5322 | 330.04 |
+| 10,724 | Rust | eager | 4187.6 | 4583.8 | 4134.5 | 4006.4 | 2683.0 | 3746.8 | 0.4482 | 157.07 |
+| 10,724 | Go | DSD | 4756.9 | 5372.4 | 5442.9 | 4795.1 | 3504.7 | 4475.7 | 0.5322 | 324.56 |
+| 10,724 | Rust | DSD | 4187.6 | 4583.9 | 4134.5 | 4006.9 | 2683.6 | 3747.4 | 0.4482 | 153.04 |
+| 30,312 | Go | generator | 92.4 | 84.0 | 77.2 | 74.5 | 62.4 | 118.7 | 0.0041 | 1696.88 |
+| 30,312 | Rust | generator | 74.2 | 63.7 | 62.0 | 62.7 | 44.3 | 98.8 | 0.0034 | 710.65 |
+| 30,312 | Go | eager | 9644.2 | 11151.0 | 10368.4 | 9659.6 | 7294.1 | 8939.5 | 0.3857 | 670.67 |
+| 30,312 | Rust | eager | 8651.4 | 9098.5 | 8240.6 | 7976.8 | 5366.3 | 7400.0 | 0.3147 | 360.02 |
+| 30,312 | Go | DSD | 9644.3 | 11151.2 | 10368.5 | 9616.1 | 7195.1 | 8946.7 | 0.3858 | 715.38 |
+| 30,312 | Rust | DSD | 8651.4 | 9098.5 | 8240.6 | 7979.8 | 5368.0 | 7401.8 | 0.3147 | 359.26 |
+
+Each group of six has one PDF digest. Two independent controls match
+it at every size. Run the unchanged CSV and frame against the Rust
+engine from 46c8cabb4, then give the empty host an unused ID to force
+ordinary expansion in the new engine. Both drain and peak at
+1,270.2 / 5,457.4 / 11,280.5 MiB in input. Hash the raw PDF bytes here.
+Section 30 hashed the driver’s integer stream.
+
+The three generator inputs each
+reached 2,064 resident rows. In the 30,312-page run, the largest
+allocation peak on both hosts is in the first **write** window.
+It starts with 2,064 rows, then the projection adapts down to about
+850 rows. Rust live allocations after that first window are 7.5 MiB,
+rising to 9.3 MiB just before the last window. The write peak of
+98.8 MiB is about 92 times smaller than the eager prelude peak.
+Go's 118.7 MiB sampled peak is about 94 times smaller. A document
+whose caller buffers the whole PDF will pay for that buffer as well.
+
+The repeated work is substantial. The largest generator costs 1.97×
+eager CPU on Rust and 2.53× on Go. Retired instructions rise from
+3.43 to 8.16 trillion and from 6.81 to 16.56 trillion respectively.
+An open flow continuation that resumes the ordinary layout walk and
+reuses the frame could avoid much of that work. The DSD ledger
+still carries its source and tree through the prelude.
+
+The eager and DSD controls ran during development before the split
+cut fix. They do not use that cut. The corrected generator timings
+include the split fix and D1815–16. The later D1821–22 rebase changes
+PNG rendering outside this PDF workload. The inventory and interleaved
+controls below use the final rebase.
+
+### 31.5 Projecting 50,000 actual pages
+
+Use a straight line through the two largest actual page counts for CPU
+and the eager and DSD heaps. The generator peak falls with row density
+in these examples. Extrapolating that slope would predict continued
+savings as the report grows. Use the largest observed window peak
+across the three workloads instead. This assumes similar chunks,
+row widths, fonts and write buffering. Page indices still grow and
+this estimate cannot bound them. ST7's direct 50,000-page run remains
+open.
+
+| Host | Form | Heap MiB | MB/page | CPU s |
+|---|---|---:|---:|---:|
+| Rust | generator | 116.0 | 0.0024 | 1,069 |
+| Rust | eager | 13,636.2 | 0.2860 | 564 |
+| Rust | DSD | 13,636.1 | 0.2860 | 567 |
+| Go | generator | 163.2 | 0.0034 | 2,529 |
+| Go | eager | 16,888.4 | 0.3542 | 1,013 |
+| Go | DSD | 16,888.6 | 0.3542 | 1,108 |
+
+### 31.6 Unrelated render work
+
+[CPU pairs](data/d1818/pairs.txt) compare pre-change drivers (7b738f60e)
+with the rebased implementation. Three trials alternate the two binaries
+per document and reverse the order on the next trial. Each uses the
+process arm of the small-doc benchmark (seeds 0–39) and a 24-chapter
+bench book, with lazy render enabled. Every paired output matched.
+Minimum and median CPU seconds include process startup.
+
+| Host | Work | Before min | Before median | After min | After median |
+|---|---|---:|---:|---:|---:|
+| Go | book | 1.674 | 1.690 | 1.634 | 1.661 |
+| Go | 40 small | 1.400 | 1.458 | 1.436 | 1.497 |
+| Rust | book | 0.855 | 0.878 | 0.869 | 0.875 |
+| Rust | 40 small | 0.885 | 0.888 | 0.872 | 0.873 |
+
+The [four-host inventory](data/d1818/inventory-summary.json) for run
+[51295921200](https://github.com/3sln/nome/actions/runs/51295921200)
+found 1,834 unchanged inputs against 46c8cabb4 and full agreement on
+the output.

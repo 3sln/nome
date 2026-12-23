@@ -585,6 +585,7 @@ const VARS: &[&str] = &[
     "config-packs", "config-pack-log", "config-pack-status",
     "driver", "driver-next", "driver-apply", "driver-drop",
     "config-raster-backend", "raster-start", "raster-answer",
+    "generator-window-open", "generator-window-feed", "generator-window-take",
     "config-generator", "generator-open", "generator-chunk", "generator-apply", "generator-failed",
     "driver-force", "driver-pending", "driver-has-expander", "driver-path",
     "is-custom", "live", "resource",
@@ -1074,6 +1075,27 @@ fn invoke(var: &str, a: &[Json]) -> Json {
         }
         // (generator-open engine doc el head tail state) and (generator-chunk
         // engine doc el chunk): charged under the engine's limits.
+        "generator-window-open" => {
+            let (eng, h, el) = (arg(0).i32(), arg(1).i32(), arg(2).i32());
+            let frame = nome_api::Frame { head: arg(5).text(), tail: arg(6).text(), state: arg(7).text() };
+            Json::Num(ENGINES.with(|es| MEDIA.with(|ms| {
+                match (es.borrow().get(eng as usize), ms.borrow().get(arg(3).i32() as usize)) {
+                    (Some(e), Some(m)) => with_doc(h, -1, |d| d.window_open(e, el, arg(4).text(), *m, frame)),
+                    _ => -1,
+                }
+            })) as f64)
+        }
+        "generator-window-feed" => {
+            let (eng, h) = (arg(0).i32(), arg(1).i32());
+            let chunk = if matches!(arg(2), Json::Null) { None } else { Some(arg(2).text()) };
+            Json::Num(ENGINES.with(|es| match es.borrow().get(eng as usize) {
+                Some(e) => with_doc(h, -1, |d| d.window_feed(e, chunk, false)),
+                None => -1,
+            }) as f64)
+        }
+        "generator-window-take" => with_doc(arg(0).i32(), Json::Null, |d| {
+            Json::Str(d.window_take().iter().map(|b| format!("{:02x}", b)).collect())
+        }),
         "generator-open" => {
             let (eng, h, el) = (arg(0).i32(), arg(1).i32(), arg(2).i32());
             let (head, tail, state) = (arg(3).text(), arg(4).text(), arg(5).text());

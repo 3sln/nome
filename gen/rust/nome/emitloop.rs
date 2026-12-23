@@ -36,6 +36,7 @@ use crate::nome::pdfdl::*;
 use crate::nome::pdffont::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::pjwindow::*;
+use crate::nome::pull::*;
 use crate::nome::raster::*;
 use crate::nome::round::*;
 use crate::nome::running::*;
@@ -1676,7 +1677,7 @@ pub fn ep_pages_fields(steps: &mut crate::port::Cells, colours: &mut crate::port
     return ep_pages_colour(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limit_budget, fields, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ep_one_up());
 }
 pub fn ep_pages_colour(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, index: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, mut imgrows: &mut crate::port::Cells, mut imgbytes: &mut crate::port::Cells, svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut psizes: &mut crate::port::Cells, mut patterns: &mut crate::port::Cells, mut gforms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, mut alphas: &mut crate::port::Cells, mut keeps: &mut crate::port::Cells, mut kspan: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, mut fields: &mut crate::port::Cells, mut xform: &mut crate::port::Cells, mut psheet: &mut crate::port::Cells, wrap: i32) -> i32 {
-    return ep_pages_file(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limit_budget, fields, xform, psheet, wrap, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &(&mut Vec::<u8>::new())[..], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    return ep_pages_file(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limit_budget, fields, xform, psheet, wrap, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &(&mut Vec::<u8>::new())[..], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
 }
 pub(crate) fn ep_project_tapes(steps: &mut crate::port::Cells, index: &mut crate::port::Cells, shapes: &mut crate::port::Cells, bands: &mut crate::port::Cells, texts: &mut crate::port::Cells, packed: &mut crate::port::Cells, active: &mut crate::port::Cells, keys: &mut crate::port::Cells, vals: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, first: i32, pg: i32, end: i32, mode: i32, mut ix: &mut crate::port::Cells, geo: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut tapes: &mut crate::port::Cells, mut spans: &mut crate::port::Cells, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // Only indexed documents enter here, so occurrences are in page
@@ -1733,7 +1734,7 @@ pub(crate) fn ep_project_oracle(placed: &mut crate::port::Cells, frags: &mut cra
     pw_encode(copy_rows, runs, packed);
     return 1;
 }
-pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, index: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, mut imgrows: &mut crate::port::Cells, mut imgbytes: &mut crate::port::Cells, svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut psizes: &mut crate::port::Cells, mut patterns: &mut crate::port::Cells, mut gforms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, mut alphas: &mut crate::port::Cells, mut keeps: &mut crate::port::Cells, mut kspan: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, mut fields: &mut crate::port::Cells, mut xform: &mut crate::port::Cells, mut psheet: &mut crate::port::Cells, wrap: i32, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flush: i32, mut pics: &mut crate::port::Cells, plan: &mut crate::port::Cells, recipe: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, font_sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, uni: &mut crate::port::Cells) -> i32 {
+pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, index: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, mut imgrows: &mut crate::port::Cells, mut imgbytes: &mut crate::port::Cells, svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut psizes: &mut crate::port::Cells, mut patterns: &mut crate::port::Cells, mut gforms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, mut alphas: &mut crate::port::Cells, mut keeps: &mut crate::port::Cells, mut kspan: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, mut fields: &mut crate::port::Cells, mut xform: &mut crate::port::Cells, mut psheet: &mut crate::port::Cells, wrap: i32, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flush: i32, mut pics: &mut crate::port::Cells, plan: &mut crate::port::Cells, recipe: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, font_sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, uni: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells, mut kseen: &mut crate::port::Cells, mut pairs: &mut crate::port::Cells) -> i32 {
     // `ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each
     // window's content streams written into it as the window flushes.
     // Every page's display list as a content stream: the area moved
@@ -1771,8 +1772,9 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
     let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let aseen: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mseen: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let kseen: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let pairs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut skip: i32 = 0;
+    let mut stop: i32 = pages;
+    let mut page_offset: i32 = 0;
     let gspan: i32 = pd_width_span();
     let pkeys: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let live: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1832,7 +1834,14 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
     // a face's whole glyph span, ~1M cells for fourteen faces, and a
     // push a cell was the largest allocation a small document made.
     crate::port::cells_fill(aseen, 256, 0);
-    crate::port::cells_fill(kseen, nfaces * gspan, 0);
+    if crate::port::cells_len(kseen) == 0 {
+        crate::port::cells_fill(kseen, nfaces * gspan, 0);
+    }
+    if crate::port::cells_len(cursor_state) > 0 {
+        skip = pl_skip(cursor_state);
+        stop = pl_stop(cursor_state);
+        page_offset = pl_offset(cursor_state);
+    }
     if dims >= 0 {
         let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let ranks: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1911,115 +1920,117 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
                 }
             }
         }
-        let wi: i32 = 2 * (pg % ep_window_pages());
-        crate::port::cells_drop(tape, 0);
-        crate::port::cells_append(tape, tapes, crate::port::cells_at(tspans, wi), crate::port::cells_at(tspans, wi + 1));
-        // D1714: a page's islands charge a budget of the page's own, a
-        // copy of the document's source pixels, as a PNG page's do.
-        lk_budget_copy(limit_budget, page_budget);
-        // D1768: the margin boxes' cells, the tape's suffix as it was built;
-        // the page is lowered in two parts at their start while no
-        // rewrite below has touched them (`ep-margin-split`).
-        let mlen: i32 = ep_margin_cells(geo, pg);
-        crate::port::cells_drop(msuf, 0);
-        if mlen <= crate::port::cells_len(tape) {
-            crate::port::cells_append(msuf, tape, crate::port::cells_len(tape) - mlen, mlen);
-        }
-        svg = ep_lower_page_parts(tape, mlen, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, page_budget, sk_of(sk_filter_dpi()), vidx, pidx, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
-        let b0: i32 = ep_margin_split(tape, mlen, msuf);
-        if b0 >= 0 {
-            si_picture_refs(tape, 0, b0, bgbase, live);
-            si_picture_refs(tape, b0, crate::port::cells_len(tape), bgbase, live);
-            ep_scan_page(tape, 0, b0, faces, gspan, alphas, aseen, mseen, kseen, pairs);
-            ep_scan_page(tape, b0, crate::port::cells_len(tape), faces, gspan, alphas, aseen, mseen, kseen, pairs);
-        } else {
-            si_picture_refs(tape, 0, crate::port::cells_len(tape), bgbase, live);
-            ep_scan_page(tape, 0, crate::port::cells_len(tape), faces, gspan, alphas, aseen, mseen, kseen, pairs);
-        }
-        // P6.6: A PAGE WITH MARKS OR A BLEED (css-page-3 7.2, 7.3) one-up
-        // is its own sheet: its operators moved in past the bleed and
-        // the band and clipped to the bleed area, its marks after them,
-        // and the sheet's size where the page box's was. `psheet` keeps
-        // each page's box, bleed and marks for the PDF boxes. `head` is
-        // what goes ahead of the operators: the shift, or the sheet's
-        // opening and the shift -- made before the page is lowered, so
-        // a held body starts with it (D1769).
-        let subs: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let sidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let left: i32 = ep_page_geo(geo, prog, pg, pcx_geo_area_left());
-        let bw: i32 = ep_page_geo(geo, prog, pg, pcx_geo_box_width());
-        let bh: i32 = ep_page_geo(geo, prog, pg, pcx_geo_box_height());
-        let smarks: i32 = pcx_page_sheet(geo, pg, 0);
-        let sbleed: i32 = pcx_page_sheet(geo, pg, 1);
-        let hold: i32 = ep_hold_on();
-        let mut sheeted: i32 = 0;
-        if af_widgets(fields) > 0 {
-            ep_form_split(tape, fields, radii, pg, subs, sidx);
-        }
-        pd_shift(shift, left);
-        if smarks >= 0 {
-            crate::port::cells_push(psheet, bw);
-            crate::port::cells_push(psheet, bh);
-            crate::port::cells_push(psheet, sbleed);
-            crate::port::cells_push(psheet, smarks);
-            crate::port::cells_push(psheet, pcx_page_sheet(geo, pg, 2));
-        }
-        crate::port::cells_drop(head, 0);
-        if (wrap == 1) && (ip_sheeted(psheet, pg) == 1) {
-            sheeted = 1;
-            ip_sheet_open(head, bw, bh, sbleed, smarks);
-            ep_copy(shift, head);
-        } else {
-            ep_copy(shift, head);
-        }
-        let split: i32 = ep_margin_split(tape, mlen, msuf);
-        if rn_bg_oracle() == 1 {
-            let mut si: i32 = 0;
-            ep_oracle_splits(tape, split, osplits);
-            while si < crate::port::cells_len(osplits) {
-                ep_split_oracle(tape, crate::port::cells_at(osplits, si), head, ep_flip(geo, prog, pg), imgrows, bgbase, pg, patterns, gforms, gbytes, left, kseen, tags, xform, pics);
-                si += 1;
+        if (pg >= skip) && (pg < stop) {
+            let wi: i32 = 2 * (pg % ep_window_pages());
+            crate::port::cells_drop(tape, 0);
+            crate::port::cells_append(tape, tapes, crate::port::cells_at(tspans, wi), crate::port::cells_at(tspans, wi + 1));
+            // D1714: a page's islands charge a budget of the page's own, a
+            // copy of the document's source pixels, as a PNG page's do.
+            lk_budget_copy(limit_budget, page_budget);
+            // D1768: the margin boxes' cells, the tape's suffix as it was built;
+            // the page is lowered in two parts at their start while no
+            // rewrite below has touched them (`ep-margin-split`).
+            let mlen: i32 = ep_margin_cells(geo, pg);
+            crate::port::cells_drop(msuf, 0);
+            if mlen <= crate::port::cells_len(tape) {
+                crate::port::cells_append(msuf, tape, crate::port::cells_len(tape) - mlen, mlen);
             }
-        }
-        if split >= 0 {
-            ep_lower_parts(tape, split, lbody, ep_flip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics, lst, lctm, head, held, hold);
-        } else {
-            crate::port::cells_drop(held, 0);
-            pd_colour_ops(tape, ep_flip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics);
-        }
-        if crate::port::cells_len(sidx) > 0 {
-            ep_form_aps(subs, sidx, radii, imgrows, bgbase, pg, left, patterns, gforms, gbytes, kseen, fields, pics);
-        }
-        if sheeted == 1 {
-            ip_sheet_close(ops, bw, bh, sbleed, smarks);
-        }
-        // D1769: the held body finished with the margin boxes'
-        // operators (and a sheet's close) is the stream the window
-        // is about to deflate, or the oracle stops here.
-        if crate::port::cells_len(held) > 0 {
-            let count: i32 = crate::port::cells_len(held);
-            let offset: i32 = ep_held_spill(held);
-            if offset >= 0 {
-                crate::port::cells_release(held);
-                ep_held_reload(offset, count, held);
+            svg = ep_lower_page_parts(tape, mlen, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, page_budget, sk_of(sk_filter_dpi()), vidx, pidx, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            let b0: i32 = ep_margin_split(tape, mlen, msuf);
+            if b0 >= 0 {
+                si_picture_refs(tape, 0, b0, bgbase, live);
+                si_picture_refs(tape, b0, crate::port::cells_len(tape), bgbase, live);
+                ep_scan_page(tape, 0, b0, faces, gspan, alphas, aseen, mseen, kseen, pairs);
+                ep_scan_page(tape, b0, crate::port::cells_len(tape), faces, gspan, alphas, aseen, mseen, kseen, pairs);
+            } else {
+                si_picture_refs(tape, 0, crate::port::cells_len(tape), bgbase, live);
+                ep_scan_page(tape, 0, crate::port::cells_len(tape), faces, gspan, alphas, aseen, mseen, kseen, pairs);
             }
-            if ep_hold_finish(head, ops, crate::port::cells_at(lst, pd_lower_head()), held) != 0 {
-                panic!("{}", "held-page oracle: a page's held body finished with its margin boxes is not the page's stream");
+            // P6.6: A PAGE WITH MARKS OR A BLEED (css-page-3 7.2, 7.3) one-up
+            // is its own sheet: its operators moved in past the bleed and
+            // the band and clipped to the bleed area, its marks after them,
+            // and the sheet's size where the page box's was. `psheet` keeps
+            // each page's box, bleed and marks for the PDF boxes. `head` is
+            // what goes ahead of the operators: the shift, or the sheet's
+            // opening and the shift -- made before the page is lowered, so
+            // a held body starts with it (D1769).
+            let subs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let sidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let left: i32 = ep_page_geo(geo, prog, pg, pcx_geo_area_left());
+            let bw: i32 = ep_page_geo(geo, prog, pg, pcx_geo_box_width());
+            let bh: i32 = ep_page_geo(geo, prog, pg, pcx_geo_box_height());
+            let smarks: i32 = pcx_page_sheet(geo, pg, 0);
+            let sbleed: i32 = pcx_page_sheet(geo, pg, 1);
+            let hold: i32 = ep_hold_on();
+            let mut sheeted: i32 = 0;
+            if af_widgets(fields) > 0 {
+                ep_form_split(tape, fields, radii, pg, subs, sidx);
             }
+            pd_shift(shift, left);
+            if smarks >= 0 {
+                crate::port::cells_push(psheet, bw);
+                crate::port::cells_push(psheet, bh);
+                crate::port::cells_push(psheet, sbleed);
+                crate::port::cells_push(psheet, smarks);
+                crate::port::cells_push(psheet, pcx_page_sheet(geo, pg, 2));
+            }
+            crate::port::cells_drop(head, 0);
+            if (wrap == 1) && (ip_sheeted(psheet, pg) == 1) {
+                sheeted = 1;
+                ip_sheet_open(head, bw, bh, sbleed, smarks);
+                ep_copy(shift, head);
+            } else {
+                ep_copy(shift, head);
+            }
+            let split: i32 = ep_margin_split(tape, mlen, msuf);
+            if rn_bg_oracle() == 1 {
+                let mut si: i32 = 0;
+                ep_oracle_splits(tape, split, osplits);
+                while si < crate::port::cells_len(osplits) {
+                    ep_split_oracle(tape, crate::port::cells_at(osplits, si), head, ep_flip(geo, prog, pg), imgrows, bgbase, pg, patterns, gforms, gbytes, left, kseen, tags, xform, pics);
+                    si += 1;
+                }
+            }
+            if split >= 0 {
+                ep_lower_parts(tape, split, lbody, ep_flip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics, lst, lctm, head, held, hold);
+            } else {
+                crate::port::cells_drop(held, 0);
+                pd_colour_ops(tape, ep_flip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics);
+            }
+            if crate::port::cells_len(sidx) > 0 {
+                ep_form_aps(subs, sidx, radii, imgrows, bgbase, pg, left, patterns, gforms, gbytes, kseen, fields, pics);
+            }
+            if sheeted == 1 {
+                ip_sheet_close(ops, bw, bh, sbleed, smarks);
+            }
+            // D1769: the held body finished with the margin boxes'
+            // operators (and a sheet's close) is the stream the window
+            // is about to deflate, or the oracle stops here.
+            if crate::port::cells_len(held) > 0 {
+                let count: i32 = crate::port::cells_len(held);
+                let offset: i32 = ep_held_spill(held);
+                if offset >= 0 {
+                    crate::port::cells_release(held);
+                    ep_held_reload(offset, count, held);
+                }
+                if ep_hold_finish(head, ops, crate::port::cells_at(lst, pd_lower_head()), held) != 0 {
+                    panic!("{}", "held-page oracle: a page's held body finished with its margin boxes is not the page's stream");
+                }
+            }
+            if ep_page_window(head, ops, win, wspans) >= ep_window_pages() {
+                ep_flush_window_file(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, out, xref, flush);
+            }
+            if sheeted == 1 {
+                crate::port::cells_push(psizes, im_sheet_width(im_cut(), 1, bw, sbleed, smarks));
+                crate::port::cells_push(psizes, im_sheet_height(im_cut(), 1, bh, sbleed, smarks));
+            } else {
+                crate::port::cells_push(psizes, bw);
+                crate::port::cells_push(psizes, bh);
+            }
+            // D1756: the names the page's finished operators use, which are
+            // its `/Resources` (`pd-pics-uses`).
+            pd_pics_uses(pics, page_offset + pg, ops);
         }
-        if ep_page_window(head, ops, win, wspans) >= ep_window_pages() {
-            ep_flush_window_file(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, out, xref, flush);
-        }
-        if sheeted == 1 {
-            crate::port::cells_push(psizes, im_sheet_width(im_cut(), 1, bw, sbleed, smarks));
-            crate::port::cells_push(psizes, im_sheet_height(im_cut(), 1, bh, sbleed, smarks));
-        } else {
-            crate::port::cells_push(psizes, bw);
-            crate::port::cells_push(psizes, bh);
-        }
-        // D1756: the names the page's finished operators use, which are
-        // its `/Resources` (`pd-pics-uses`).
-        pd_pics_uses(pics, pg, ops);
         pg += 1;
     }
     if crate::port::cells_len(wspans) > 0 {

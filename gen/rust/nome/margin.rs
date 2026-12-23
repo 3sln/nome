@@ -35,6 +35,7 @@ use crate::nome::pagesize::*;
 use crate::nome::paintfill::*;
 use crate::nome::propname::*;
 use crate::nome::props::*;
+use crate::nome::pull::*;
 use crate::nome::round::*;
 use crate::nome::running::*;
 use crate::nome::sheet::*;
@@ -3539,7 +3540,7 @@ pub fn mg_table_lag(rows: &mut crate::port::Cells, stride: i32) -> i32 {
 pub fn mg_window_pages() -> i32 {
     return 64;
 }
-pub(crate) fn mg_pass_window(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, dpgen: &mut crate::port::Cells, dpimg: &mut crate::port::Cells, dimgs: &mut crate::port::Cells, gcx: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells, mut mkeys: &mut crate::port::Cells, pgc: &mut crate::port::Cells, run: &mut crate::port::Cells, rnames: &mut crate::port::Cells, str: &mut crate::port::Cells, snames: &mut crate::port::Cells, svals: &mut crate::port::Cells, rx: &mut crate::port::Cells, sx: &mut crate::port::Cells, mut rc: &mut crate::port::Cells, mut sc: &mut crate::port::Cells, mut ins: &mut crate::port::Cells, pictures: &mut crate::port::Cells, mut text: &mut crate::port::Cells, dlen: i32, mut docbg: &mut crate::port::Cells, p0: i32, p1: i32) -> i32 {
+pub(crate) fn mg_pass_window(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, dpgen: &mut crate::port::Cells, dpimg: &mut crate::port::Cells, dimgs: &mut crate::port::Cells, gcx: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells, mut mkeys: &mut crate::port::Cells, pgc: &mut crate::port::Cells, run: &mut crate::port::Cells, rnames: &mut crate::port::Cells, str: &mut crate::port::Cells, snames: &mut crate::port::Cells, svals: &mut crate::port::Cells, rx: &mut crate::port::Cells, sx: &mut crate::port::Cells, mut rc: &mut crate::port::Cells, mut sc: &mut crate::port::Cells, mut ins: &mut crate::port::Cells, pictures: &mut crate::port::Cells, mut text: &mut crate::port::Cells, dlen: i32, mut docbg: &mut crate::port::Cells, p0: i32, p1: i32, total: i32, cursor_state: &mut crate::port::Cells) -> i32 {
     // BG1c (D1638): pages `p0` to `p1` of `mg-pass`: their margin boxes
     // as one synthetic document whose arenas are this call's own, laid
     // out and painted into `mtape` (`mg-boxes`). Answers how many it drew,
@@ -3576,10 +3577,15 @@ pub(crate) fn mg_pass_window(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cd
             crate::port::cells_push(ins, cw_page_inset(pcand, cdt, cdx, cdb, side, mg_geo(geo, prog, p, 0), mg_geo(geo, prog, p, 1), root, vw, vh));
             side += 1;
         }
+        if crate::port::cells_len(cursor_state) > 0 {
+            if (p < pl_skip(cursor_state)) || (p >= pl_stop(cursor_state)) {
+                which = 16;
+            }
+        }
         while which < 16 {
             mg_frame_cands(cpg, geo, p, cw_margin_code(k, which), bcand);
             if mg_text(bcand, prop_content(), cdt, cdx, cdb, v) == 1 {
-                if mg_content_indexed(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps, gcx, rx, sx, rc, sc) == 1 {
+                if mg_content_indexed(v, p, total, pgc, run, rnames, str, snames, svals, elems, cps, gcx, rx, sx, rc, sc) == 1 {
                     let el: i32 = new_element(nodes, 0, 0, -1, 0);
                     let bw: i32 = cc_winner(bcand, prop_background_image());
                     append_child(nodes, 0, el);
@@ -3657,7 +3663,7 @@ pub(crate) fn mg_cells_same(a: &mut crate::port::Cells, b: &mut crate::port::Cel
     }
     return 1;
 }
-pub(crate) fn mg_pass_run(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, dpgen: &mut crate::port::Cells, dpimg: &mut crate::port::Cells, dimgs: &mut crate::port::Cells, gcx: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells, mut mkeys: &mut crate::port::Cells, pgc: &mut crate::port::Cells, run: &mut crate::port::Cells, rnames: &mut crate::port::Cells, str: &mut crate::port::Cells, snames: &mut crate::port::Cells, svals: &mut crate::port::Cells, rx: &mut crate::port::Cells, sx: &mut crate::port::Cells, mut rc: &mut crate::port::Cells, mut sc: &mut crate::port::Cells, mut ins: &mut crate::port::Cells, pictures: &mut crate::port::Cells, mut text: &mut crate::port::Cells, dlen: i32, wpages: i32) -> i32 {
+pub(crate) fn mg_pass_run(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, dpgen: &mut crate::port::Cells, dpimg: &mut crate::port::Cells, dimgs: &mut crate::port::Cells, gcx: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells, mut mkeys: &mut crate::port::Cells, pgc: &mut crate::port::Cells, run: &mut crate::port::Cells, rnames: &mut crate::port::Cells, str: &mut crate::port::Cells, snames: &mut crate::port::Cells, svals: &mut crate::port::Cells, rx: &mut crate::port::Cells, sx: &mut crate::port::Cells, mut rc: &mut crate::port::Cells, mut sc: &mut crate::port::Cells, mut ins: &mut crate::port::Cells, pictures: &mut crate::port::Cells, mut text: &mut crate::port::Cells, dlen: i32, wpages: i32, total: i32, cursor_state: &mut crate::port::Cells) -> i32 {
     // `mg-pass`'s pages, `wpages` at a time (BG1c, D1638): the margin
     // boxes of a window as one synthetic document (`mg-pass-window`), its
     // arenas that call's own. Answers how many margin boxes it drew.
@@ -3682,7 +3688,7 @@ pub(crate) fn mg_pass_run(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: 
             p1 = pages;
         }
         crate::port::cells_push(wspan, crate::port::cells_len(wuni));
-        let got: i32 = mg_pass_window(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, wuni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, dlen, docbg, p0, p1);
+        let got: i32 = mg_pass_window(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, wuni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, dlen, docbg, p0, p1, total, cursor_state);
         if got >= 0 {
             drawn += got;
         } else if crate::port::cells_len(mtape) > 0 {
@@ -3731,7 +3737,7 @@ pub(crate) fn mg_pass_run(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: 
     }
     return drawn;
 }
-pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, mboxes: &mut crate::port::Cells, mkids: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut dtext: &mut crate::port::Cells, dpgen: &mut crate::port::Cells, dpimg: &mut crate::port::Cells, dimgs: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells, mut mkeys: &mut crate::port::Cells, sp: &mut crate::port::Cells, mut lag: &mut crate::port::Cells) -> i32 {
+pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, mboxes: &mut crate::port::Cells, mkids: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut dtext: &mut crate::port::Cells, dpgen: &mut crate::port::Cells, dpimg: &mut crate::port::Cells, dimgs: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells, mut mkeys: &mut crate::port::Cells, sp: &mut crate::port::Cells, mut lag: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells) -> i32 {
     // Every page's margin boxes, laid out and painted into `mtape`; the
     // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
     // the root element (the main document's), `rows` and `t` its
@@ -3772,9 +3778,15 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
     let rc: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let sc: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ustart: i32 = crate::port::cells_len(uni);
+    let mut total: i32 = pages;
     crate::port::cells_drop(mkeys, 0);
     gn_picture_list(dboxes, dnodes, t, rows, dimgs, dpgen, pictures);
     mg_page_counters_frames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc);
+    if (crate::port::cells_len(cursor_state) > 0) && (pages > 0) {
+        crate::port::cells_set(pgc, 0, 1);
+        crate::port::cells_set(pgc, 1, pl_offset(cursor_state));
+        total = pl_total(cursor_state);
+    }
     mg_running_table(dboxes, dnodes, t, rows, state, pages, sp, run, rnames);
     mg_string_table(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, str, snames, svals);
     mg_name_groups(run, mg_run_stride(), rnames, 0, rx);
@@ -3797,7 +3809,7 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
         tx += 1;
     }
     // BG1c (D1638): ONE SYNTHETIC DOCUMENT A WINDOW (`mg-pass-run`).
-    let drawn: i32 = mg_pass_run(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, uni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, crate::port::cells_len(dtext), mg_window_pages());
+    let drawn: i32 = mg_pass_run(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, uni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, crate::port::cells_len(dtext), mg_window_pages(), total, cursor_state);
     if rn_bg_oracle() == 1 {
         let otape: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let ouni: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -3808,7 +3820,7 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
         crate::port::cells_append(ouni, uni, 0, ustart);
         rn_cursor_begin(orc, crate::port::cells_at(rx, 0));
         rn_cursor_begin(osc, crate::port::cells_at(sx, 0));
-        mg_pass_run(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, ouni, otape, rel, pages, mode, dir, prog, root, vw, vh, cimg, okeys, pgc, run, rnames, str, snames, svals, rx, sx, orc, osc, oins, pictures, text, crate::port::cells_len(dtext), pages + 1);
+        mg_pass_run(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, ouni, otape, rel, pages, mode, dir, prog, root, vw, vh, cimg, okeys, pgc, run, rnames, str, snames, svals, rx, sx, orc, osc, oins, pictures, text, crate::port::cells_len(dtext), pages + 1, total, cursor_state);
         if (mg_cells_same(otape, mtape) == 0) || ((mg_cells_same(ouni, uni) == 0) || (mg_cells_same(okeys, mkeys) == 0)) {
             panic!("{}", "BG1c oracle: the windowed margin boxes differ from the whole document's");
         }

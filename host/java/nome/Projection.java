@@ -168,12 +168,14 @@ public final class Projection {
     int emitFile(PaintInputs in, byte[][] pictures, int bgBase, byte[][] faces,
             Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text,
             byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells out, Port.Cells sourceBudget, Port.Cells preferences, Port.Cells job,
-            Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells sizes, Port.Cells lens) {
+            Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells sizes, Port.Cells lens, Engine.GenWindow win) {
+        if (win == null) win = new Engine.GenWindow();
         Port.Cells rasterBudget=Port.newCells();Limits.lkBudgetCopy(sourceBudget,rasterBudget);
-        return Emitfile.efEmitJob(in.steps, in.colours, in.borders, in.radii,
+        return Emitfile.efStep(in.steps, in.colours, in.borders, in.radii,
             in.images, in.lattice, in.index, placed, windows, frags, texts, runs,
             mode, geo, prog, pages, pictures, svg, bgBase, faces, uni, boxes, nodes, attrs, text,
-            t, rows, baseurl, links, in.tags, out, rasterBudget, preferences, job, kids, pgen, gcx, state, in.plan, sizes, lens);
+            t, rows, baseurl, links, in.tags, out, rasterBudget, preferences, job, kids, pgen, gcx, state, in.plan, sizes, lens,
+            win.st, win.index, win.sizes, win.sheets, win.xref, win.pics, win.seen, win.pairs, win.map);
     }
 
     void prepareSVG(Engine e,Document d) {

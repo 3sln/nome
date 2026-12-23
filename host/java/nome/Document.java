@@ -914,12 +914,14 @@ public final class Document {
         byte[] fdesc = faceTable(fspan);
         Port.Cells imgs=imageTable();
         Port.Cells shapeKeys=Port.newCells();
-        Projloop.pjProject(boxes, boxKids, nodes, attrs, text, utText, utRows,
+        var win = gens.window;
+        Projloop.pjStep(boxes, boxKids, nodes, attrs, text, utText, utRows,
             utSizes, utLens, wmTable(), imgs, faceBlobs(), fdesc, fspan, facts,
             model, brk, gridNames, gridText, autoBlock, linkRows, frags, placed,
             windows, texts, runs, uni, out, info, cw[8], cdt, cw[3], cw[4], pgen, pimg, gcx, style, styleIndex, cnames, ctext, geo, boxRoot, m.inline, m.firstRoom,
             m.nextRoom, m.mode, m.dir, cfg.rootFontSize, utShare[1], cfg.viewportWidth,
-            cfg.viewportHeight, vp, cssImageTable(), shapeKeys, shapePictures(shapeKeys), renderOwned ? 1 : 0);
+            cfg.viewportHeight, vp, cssImageTable(), shapeKeys, shapePictures(shapeKeys), renderOwned ? 1 : 0,
+            win == null ? Port.newCells() : win.st, win == null ? Port.newCells() : win.summary);
         return Emitfile.efSvgRequest(imgs,cssImageTable());
     }
 
@@ -1059,7 +1061,7 @@ public final class Document {
         }
         return p.emitFile(paint, pictures, bgBase, faceBlobs(), boxes, nodes, attrs, text, utText, utRows,
             baseURL().getBytes(java.nio.charset.StandardCharsets.UTF_8), linkRows, out, limitCounters, cw[8], job,
-            boxKids, pgen, gcx, utSizes, utLens);
+            boxKids, pgen, gcx, utSizes, utLens, gens.window);
     }
 
     /** The paint inputs every page reads, {@code epPaintInputs} (HK.4): the

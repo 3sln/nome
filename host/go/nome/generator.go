@@ -6,22 +6,21 @@ package nome
 // for chunks of rows until it says they have ended. Rows go into the shadow
 // root only, between the head and the tail.
 //
-// TODAY THE CHUNKS ARE DRAINED AT EXPANSION, in order, into the shadow root,
-// which is byte for byte the document with the same rows written as a
-// declarative shadow root. The cursor below answers chunk i whoever asks --
-// the drain today, a layout window when BG2b-4 lays a host out a page window
-// at a time -- from the memo when it has it and from the generator when it
-// does not, so that change needs no API change.
+// A single-use named flow can leave the frame as a placeholder. The
+// render loop below builds the shadow for just the current projection.
+// Inspection and unsupported frames use the drain.
 //
 // WHAT IS KIN'S (`nome.bulkgen`): the `want` hint, the `generated-bytes`
 // and `work` charges and the `generator-failed` sentence. What is here is
 // the embedder's object, its strings and the memo, which kin cannot hold.
 
 import (
+	"io"
 	"strings"
 
 	"nome/bulkgen"
 	"nome/port"
+	"nome/pull"
 )
 
 // A Frame is what a generator's open function answers besides its rows: the
@@ -82,8 +81,9 @@ type genTake struct {
 // second pass meets the elements in the same order), shared by every pass of
 // the render. at is the next element of the pass in progress.
 type genMemo struct {
-	takes []*genTake
-	at    int
+	window *genWindow
+	takes  []*genTake
+	at     int
 }
 
 func newGenMemo() *genMemo { return &genMemo{} }
@@ -135,6 +135,25 @@ func (d *Document) generated(ctx *Context, g *genReg) (a Answer) {
 	if m == nil {
 		m = newGenMemo()
 		d.gens = m
+	}
+	if w := m.window; w != nil {
+		m.at++
+		if m.at > 1 {
+			w.invalid = true
+			return Answer{Declined: true}
+		}
+		if w.rows == nil && !w.replaying() {
+			fr, rows, err := g.open(ctx)
+			w.rows, w.frame = rows, fr
+			if err != nil {
+				panic(genFailure(tag, bulkgen.GrAtOpen(), err))
+			}
+			w.account = port.NewCells()
+			bulkgen.GrInit(w.account)
+			bulkgen.GrCharge(w.account, size32(len(fr.Head)+len(fr.Tail)), 0)
+			w.invalid = rows == nil || pull.PlFrame([]byte(strings.ToLower(strings.TrimSpace(fr.Head))), []byte(strings.TrimSpace(fr.Tail))) == 0
+		}
+		return Answer{Shadow: w.frame.Head + string(w.buf) + w.frame.Tail, State: w.frame.State}
 	}
 	at := m.at
 	m.at++
@@ -204,4 +223,156 @@ func size32(n int) int32 {
 		return 2147483647
 	}
 	return int32(n)
+}
+
+// Arenas carried across calls to pj-step and ef-step. The first two are the
+// row cursor and table summary. The rest belong to one open PDF file.
+type genWindow struct {
+	st, summary port.Cells
+	pdf         [8]port.Cells
+	frame       Frame
+	rows        Generator
+	account     *port.Cells
+	buf         []byte
+	index       int32
+	invalid     bool
+	once        bool
+	fields      [][]byte
+}
+
+func (w *genWindow) close(tag string, report bool) {
+	if w.rows != nil {
+		g := w.rows
+		w.rows = nil
+		if err := g.Close(); err != nil && report {
+			panic(genFailure(tag, bulkgen.GrAtClose(), err))
+		}
+	}
+}
+
+// Test seam. Observe the actual buffer and the cut at the host boundary.
+var windowProbe func([]byte, int32, int32)
+
+func (w *genWindow) replaying() bool { return w.once && pull.PlPhase(&w.st) > 0 }
+
+func replayFields(data []byte) string {
+	out := port.NewBytes()
+	pull.PlReplay(data, out)
+	return string(port.BytesBlob(out))
+}
+
+// A late decline on a one-shot source must resume the open cursor.
+// Convert field data to the old memo only on this fallback.
+func (w *genWindow) decline(tag string, memo *genMemo, rejected ...string) bool {
+	if w.once && w.account != nil {
+		take := &genTake{tag: tag, frame: w.frame, done: true}
+		for _, fields := range w.fields {
+			take.chunks = append(take.chunks, replayFields(fields))
+		}
+		take.chunks = append(take.chunks, rejected...)
+		for w.rows != nil && pull.PlLast(&w.st) == 0 {
+			chunk, ok, err := w.rows.Next(int(bulkgen.GrWant(0)))
+			if err != nil {
+				panic(genFailure(tag, int32(len(take.chunks)), err))
+			}
+			if !ok {
+				break
+			}
+			bulkgen.GrCharge(w.account, size32(len(chunk)), 1)
+			take.chunks = append(take.chunks, chunk)
+		}
+		memo.takes = append(memo.takes, take)
+	}
+	w.close(tag, true)
+	return false
+}
+
+func (e *Engine) renderWindows(writer io.Writer, source string, m Medium, memo *genMemo) bool {
+	if len(e.gens) != 1 || len(e.cfg.expanders) != 1 || e.cfg.answer != nil || len(e.cfg.settings) > 0 || len(e.cfg.sheets) > 1 {
+		return false
+	}
+	reg := e.cfg.expanders[0]
+	tag := reg.name
+	if len(memo.takes) != 0 || strings.Count(source, "<"+tag) != 1 || !strings.Contains(source, "<"+tag+"></"+tag+">") || pull.PlSource([]byte(strings.ToLower(source))) == 0 {
+		return false
+	}
+	w := &genWindow{once: !reg.gen.replayable}
+	defer w.close(tag, false)
+	pull.PlOpen(&w.st)
+	for pull.PlPhase(&w.st) < 3 {
+		// Only this expansion opens the source. Its empty shadow holds the
+		// frame until a window can be materialised. Re-enter the same lazy
+		// expansion for each window with the cursor already installed.
+		e.expandAs(source, true, &genMemo{window: w})
+		if w.invalid || (w.rows == nil && !w.replaying()) {
+			return w.decline(tag, memo)
+		}
+		w.index = 0
+		for {
+			for want := pull.PlWant(&w.st); want > 0; want = pull.PlWant(&w.st) {
+				var chunk string
+				if w.replaying() {
+					if int(w.index) == len(w.fields) {
+						pull.PlEnd(&w.st)
+						break
+					}
+					chunk = replayFields(w.fields[w.index])
+				} else {
+					value, ok, err := w.rows.Next(int(want))
+					if err != nil {
+						panic(genFailure(tag, w.index, err))
+					}
+					if !ok {
+						pull.PlEnd(&w.st)
+						break
+					}
+					chunk = value
+					bulkgen.GrCharge(w.account, size32(len(chunk)), 1)
+				}
+				data := []byte(chunk)
+				if pull.PlChunk(&w.st, data, size32(len(w.buf))) != 0 {
+					return w.decline(tag, memo, chunk)
+				}
+				if w.once && !w.replaying() {
+					fields := port.NewBytes()
+					if pull.PlValues(data, fields) != 0 {
+						return w.decline(tag, memo, chunk)
+					}
+					w.fields = append(w.fields, port.BytesBlob(fields))
+				}
+				w.index++
+				w.buf = append(w.buf, chunk...)
+			}
+			phase := pull.PlPhase(&w.st)
+			if pull.PlResident(&w.st) > 0 {
+				d := e.expandAs(source, true, &genMemo{window: w})
+				d.renderOwned = true
+				d.resolve(e)
+				d.fillFaces()
+				if w.invalid || d.projectsAgain() {
+					return w.decline(tag, memo)
+				}
+				p := e.project(d, m)
+				if d.blockMarks == nil || port.CellsLen(d.blockMarks) == 0 || pull.PlReason(&w.st) != 0 {
+					return w.decline(tag, memo)
+				}
+				if phase == 2 {
+					e.emitTo(p, d, writer, true)
+				}
+			} else if port.CellsLen(&w.summary) == 0 {
+				return w.decline(tag, memo)
+			}
+			cut := pull.PlAdvance(&w.st)
+			if windowProbe != nil {
+				windowProbe(w.buf, cut, phase)
+			}
+			if cut < 0 {
+				w.close(tag, true)
+				w.buf = nil
+				break
+			}
+			w.buf = append(w.buf[:0], w.buf[cut:]...)
+		}
+	}
+	return true
 }

@@ -78,8 +78,22 @@ fn part_path(output: &std::path::Path) -> PathBuf {
 
 /// Renders once; the file, when one is emitted, goes straight to `part`
 /// through `Engine::emit_to` (BG1a) and is never held whole in memory.
-fn render_once(cfg: &mut Config, source: &Input, packs: Option<&packs::Packs>, part: &std::path::Path) -> Result<Rendered, String> {
+fn render_once(cfg: &mut Config, source: &Input, packs: Option<&packs::Packs>, part: &std::path::Path, window: bool) -> Result<Rendered, String> {
     let engine = Engine::new(cfg);
+    if let Input::Html(s) = source {
+        if window {
+            let file = fs::File::create(part).map_err(|e| format!("{}: {e}", part.display()))?;
+            let mut w = std::io::BufWriter::with_capacity(1 << 20, file);
+            let medium = Medium { inline: 794*64, first_room: 1123*64, next_room: 1123*64, mode: 0, dir: 0 };
+            match engine.try_render_windows(&mut w, s, medium).map_err(said) {
+                Ok(true) => {
+                    std::io::Write::flush(&mut w).map_err(|e| format!("{}: {e}", part.display()))?;
+                    return Ok((true, None, Default::default(), String::new(), 0, String::new()));
+                }
+                result => { drop(w); let _ = fs::remove_file(part); result?; }
+            }
+        }
+    }
     let mut doc = match source {
         Input::Html(s) => engine.expand(s),
         Input::Xhtml(b) => engine.expand_tree(engine.compile(&*compiler_for("application/xhtml+xml")
@@ -467,9 +481,10 @@ fn run() -> Result<(), String> {
     } else { None };
     rows::register(&mut cfg, &generators);
     let part = part_path(&output);
-    let (mut emitted, mut glyphs, mut missing, prince, answered, mut lazy) = render_once(&mut cfg, &source, packs.as_ref(), &part)?;
+    let window = !lazy_report && generators.len() == 1 && matches!(generators[0].source, rows::Source::File(_));
+    let (mut emitted, mut glyphs, mut missing, prince, answered, mut lazy) = render_once(&mut cfg, &source, packs.as_ref(), &part, window)?;
     if answered > 0 {
-        (emitted, glyphs, missing, _, _, lazy) = render_once(&mut cfg, &source, None, &part)?;
+        (emitted, glyphs, missing, _, _, lazy) = render_once(&mut cfg, &source, None, &part, false)?;
     }
     if lazy_report {
         for line in lazy.lines() {

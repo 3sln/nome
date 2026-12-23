@@ -5267,7 +5267,7 @@
                                    ^I32 reuse ^:mut ^Cells changes ^:mut ^Cells kept
                                    ^:mut ^Cells lmpost ^:mut ^Cells lbpost ^I32 lift
                                    ^I32 defer-cells ^I32 record ^I32 stream ^:mut ^Cells packed
-                                   ^Cells consumed ^:mut ^Cells trace ^:mut ^Cells rects ^:mut ^Cells counts]
+                                   ^Cells consumed ^:mut ^Cells trace ^:mut ^Cells rects ^:mut ^Cells counts ^:mut ^Cells cursor-state]
   (comment "SPEC 2.2.1's text stage over the whole box tree -- every host's")
   (comment "`TextPass`. Answers how many paragraphs it measured.")
   (comment "`defer-cells` 1 (D1643, `tp-text-pass-defer`): a paragraph in a table")
@@ -5470,6 +5470,10 @@
           (comment "D1667: the cursor is a RANK, the walk's order whatever the boxes' numbers.")
           (if (>= cursor 0) (set b (bx-ranked boxes cursor)))
           (if (and (>= cursor 0) (== (cells-len box-order) n)) (set b (cells-at box-order (- (- n 1) cursor))))
+          (comment "D1818. The reverse walk reaches the first row after all")
+          (comment "its cell text, before the repeated frame and outer text.")
+          (if (> (cells-len cursor-state) 0)
+            (if (== b (cells-at cursor-state 13)) (cells-set cursor-state 14 (cells-len uni))))
           (if (>= previous 0)
             (tp-inline-block-metrics boxes kids t rows wmd facts model lns
                                      heights intr lmetrics last-base owidths lens sizes up root previous))
@@ -5601,7 +5605,7 @@
                              faces fdesc fspan facts model lns heights texts runs uni
                              atomics intr bands auto links tc tdata tdirty tsnap tstat
                              ff fnm ftx cover ranges memo lmemo pd wc broot inline dir
-                             root reuse changes kept lmpost lbpost 1 0 1 0 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
+                             root reuse changes kept lmpost lbpost 1 0 1 0 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
 
 ;; B21 BA10a' (D1470, docs/research/break-in-layout.md §8.6): A ROUND'S TEXT
 ;; RE-FITS ONLY WHAT CHANGED. A round after the first on the page path
@@ -5923,7 +5927,7 @@
                              faces fdesc fspan facts model lns heights texts runs uni
                              atomics intr bands auto links tc tdata tdirty tsnap tstat
                              ff fnm ftx cover ranges memo lmemo pd wc broot inline dir
-                             root 1 (new-cells) (new-cells) (new-cells) (new-cells) 1 1 1 0 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
+                             root 1 (new-cells) (new-cells) (new-cells) (new-cells) 1 1 1 0 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
 
 ;; D1743 (BG2b-4b, the text pass a window at a time, 18.4's step 1): THE
 ;; PRELUDE'S LAST PASS KEEPS NO RECORD. A record is read by one thing: the
@@ -5958,12 +5962,12 @@
                                      ^:mut ^Cells cover ^:mut ^Cells ranges
                                      ^:mut ^Cells memo ^:mut ^Cells lmemo
                                      ^:mut ^Cells pd
-                                     ^:mut ^Cells wc ^I32 broot ^I32 inline ^I32 dir ^I32 root ^I32 stream ^:mut ^Cells packed]
+                                     ^:mut ^Cells wc ^I32 broot ^I32 inline ^I32 dir ^I32 root ^I32 stream ^:mut ^Cells packed ^:mut ^Cells cursor-state]
   (return (tp-text-pass-lift boxes kids nodes attrs text t rows sizes lens wmd imgs
                              faces fdesc fspan facts model lns heights texts runs uni
                              atomics intr bands auto links tc tdata tdirty tsnap tstat
                              ff fnm ftx cover ranges memo lmemo pd wc broot inline dir
-                             root 1 (new-cells) (new-cells) (new-cells) (new-cells) 1 0 0 stream packed (new-cells) (new-cells) (new-cells) (new-cells))))
+                             root 1 (new-cells) (new-cells) (new-cells) (new-cells) 1 0 0 stream packed (new-cells) (new-cells) (new-cells) (new-cells) cursor-state)))
 
 (defn ^:pub ^I32 tp-pack-text [^Cells boxes ^Cells kids ^Cells nodes
                                 ^Blob t ^Cells rows ^Cells lens ^Cells imgs
@@ -6030,7 +6034,7 @@
                              atomics intr bands auto links tc tdata tdirty tsnap tstat
                              ff fnm ftx cover ranges memo lmemo pd wc broot inline dir root
                              reuse (new-cells) (new-cells) (new-cells) (new-cells) 0 0 1 0 (new-cells)
-                             consumed trace rects counts)))
+                             consumed trace rects counts (new-cells))))
 
 ;; ------------------------------------------ clusters the ToUnicode map names (R3)
 ;;

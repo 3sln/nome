@@ -1139,9 +1139,10 @@ func flGeoSwap(main *port.Cells, g0 *port.Cells, g1 *port.Cells, g2 *port.Cells,
 	return 0
 }
 
-func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, share *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pgroups *port.Cells, pframes *port.Cells, pbudget *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, insets *port.Cells, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32, atomics *port.Cells, fcalled *port.Cells, hkeys *port.Cells, hvals *port.Cells, wplan *port.Cells, fold int32, index *port.Cells, coords *port.Cells, geometry *port.Cells) int32 {
+func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, share *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pgroups *port.Cells, pframes *port.Cells, pbudget *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, insets *port.Cells, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32, atomics *port.Cells, fcalled *port.Cells, hkeys *port.Cells, hvals *port.Cells, wplan *port.Cells, fold int32, index *port.Cells, coords *port.Cells, geometry *port.Cells, watchedGrid int32, splits *port.Cells) int32 {
 	cutsV := cuts.V
 	wplanV := wplan.V
+	port.CellsDrop(splits, 0)
 	port.CellsDrop(frags, 0)
 	port.CellsDrop(links, 0)
 	port.CellsDrop(pagefrags, 0)
@@ -1609,6 +1610,13 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 							}
 						}
 						round.RdTokensIn(frags, tokens, prevmark, mark, boxtree.BxCount(boxes), tlog, transformed)
+						// The page after a split row needs its cells' continuation
+						// tokens. Record this before retiring the page tree.
+						if watchedGrid >= 0 {
+							if blocklayout.BlTokenAt(tokens, watchedGrid) >= blocklayout.BlSplitBase() {
+								port.CellsPush(splits, page+1)
+							}
+						}
 						if tracks == 0 {
 							round.RdPendSummary(frags, tokens, boxes, kids, mark, root, tlog, transformed)
 						}

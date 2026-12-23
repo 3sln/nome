@@ -49,13 +49,44 @@ successfully opened source, including after a failed pull or a limit
 refusal. The pod client owns this loop and closes its source directly.
 See the [generator contract](../../SPEC.md#205-generators-data-driven-expanders-bg3a-d1698).
 
-By default nome memoises the chunks for the render. A second pass, such as
-one after a language-resource request, can reuse the same answers. Set
-`replayable` only if opening the cursor again yields the same frame and
-chunks. A stable file is replayable. A one-shot stream or a query without a
-stable snapshot should use the default. Nome currently drains rows at
-expansion, so bounding the cursor's batch size controls its own memory
-without promising a fixed render footprint.
+## When rows leave memory
+
+For a stable ledger, set `replayable` and use the engine's single-call
+render API. Use a writer if you also want to avoid keeping the PDF in
+memory. The Go, Rust, Java and C# engines can then read a named-page
+ledger in windows. Replayable JavaScript iterators can await each
+fetch, and the CLI can use this path for a file source. Pod clients
+can drive the
+[window messages](../../SPEC.md#205-generators-data-driven-expanders-bg3a-d1698).
+Keep the snapshot open for the whole render. Nome may read it three
+times, once for column widths, once for the page count and once to write
+the file. The suggested batch size may change. Each open must reproduce
+the frame and row content in order.
+
+The CLI uses the Rust helper `Engine::try_render_windows` with a
+temporary output file. On `false` it discards that file and runs the
+ordinary stages. Use `render_to` in applications to let the engine
+handle the fallback. A writer can receive a prefix before a later
+failure, so publish its output only after success.
+
+The current fast path needs one empty host, a single automatic table,
+one repeated header row and footer row, and rectangular text rows.
+A window aims for 64 pages. Nome retries the unfinished page with more
+rows and releases rows behind it. A cell that splits across pages
+can make Nome retry several pages together. Honor the batch hint
+to limit overshoot.
+The PDF index, font data, your own source buffers and any in-memory
+output still take space.
+
+Explicit expansion, multiple hosts, unsupported styles or cell spans,
+extra layout passes and the original pod expansion messages use the full
+shadow. A trial can close early and reopen for this fallback. A one-shot
+stream or query without a stable snapshot should keep the default
+registration. On the four native engines an eligible one-shot render
+opens once, saves text and class fields during measurement, then
+reconstructs the later windows. This memo grows with the data. General
+expansion and one-shot JS iterators still memoise chunks. Small batches
+alone will not bound that memory.
 
 `generated-bytes` counts the frame and generated markup in UTF-8 across all
 generators in the document. It defaults to 1 GiB and can be set through the

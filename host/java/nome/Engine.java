@@ -749,7 +749,145 @@ public final class Engine {
 
     /// A render's generator answers in expansion order (kin's), shared by
     /// every pass of the render; {@code at} is the next element of this pass.
+    static final class GenWindow {
+        final Port.Cells st = Port.newCells(),
+            summary = Port.newCells(),
+            index = Port.newCells(),
+            sizes = Port.newCells(),
+            sheets = Port.newCells(),
+            xref = Port.newCells(),
+            pics = Port.newCells(),
+            seen = Port.newCells(),
+            pairs = Port.newCells(),
+            map = Port.newCells();
+        Frame frame;
+        Port.Cells account;
+        StringBuilder buf = new StringBuilder();
+        int bytes;
+        boolean invalid;
+        final java.util.List<byte[]> fields = new java.util.ArrayList<>();
+    }
+
+    private static String replayFields(byte[] data) {
+        var output = Port.newBytes();
+        Pull.plReplay(data, output);
+        return new String(Port.bytesBlob(output), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private static void declineWindow(GenWindow w, GenMemo memo, String tag, String rejected) {
+        if (w.frame != null) {
+            var take = new GenTake(tag);
+            take.frame = w.frame;
+            take.done = true;
+            for (byte[] data : w.fields) take.chunks.add(replayFields(data));
+            if (rejected != null) take.chunks.add(rejected);
+            while (w.frame.rows != null && Pull.plLast(w.st) == 0) {
+                String chunk;
+                try { chunk = w.frame.rows.next(Bulkgen.grWant(0)); }
+                catch (Exception x) { throw genFailure(tag, take.chunks.size(), x); }
+                if (chunk == null) break;
+                Bulkgen.grCharge(w.account, utf8Length(chunk), 1);
+                take.chunks.add(chunk);
+            }
+            memo.takes.add(take);
+        }
+    }
+
+    private boolean renderWindows(String source, Medium medium, java.io.OutputStream file, GenMemo fallback) {
+        if (cfg.expanderName.size() != 1 || cfg.packsAnswer != null || cfg.settings.size() != 0 || cfg.sheetSrc.size() > 1) return false;
+        var g = cfg.expanderGen.get(0);
+        String tag = cfg.expanderName.get(0);
+        if (g == null || !fallback.takes.isEmpty() || !source.contains("<" + tag + "></" + tag + ">")
+                || source.indexOf("<" + tag) != source.lastIndexOf("<" + tag)
+                || Pull.plSource(utf8(source.toLowerCase(java.util.Locale.ROOT))) == 0) return false;
+        boolean once = !g.replayable;
+        var memo = new GenMemo();
+        var w = new GenWindow();
+        memo.window = w;
+        Pull.plOpen(w.st);
+        while (Pull.plPhase(w.st) < 3) {
+            boolean finished = false;
+            boolean replay = once && Pull.plPhase(w.st) > 0;
+            try {
+                expandLazily(source, memo);
+                if (w.invalid || w.frame == null || (w.frame.rows == null && !replay)) {
+                    if (once) declineWindow(w, fallback, tag, null);
+                    finished = true;
+                    return false;
+                }
+                int chunkIndex = 0;
+                while (true) {
+                    int want;
+                    while ((want = Pull.plWant(w.st)) > 0) {
+                        String chunk;
+                        if (replay) chunk = chunkIndex == w.fields.size() ? null : replayFields(w.fields.get(chunkIndex));
+                        else {
+                            try { chunk = w.frame.rows.next(want); }
+                            catch (Exception x) { throw genFailure(tag, chunkIndex, x); }
+                        }
+                        if (chunk == null) { Pull.plEnd(w.st); break; }
+                        byte[] data = utf8(chunk);
+                        if (!replay) Bulkgen.grCharge(w.account, data.length, 1);
+                        chunkIndex++;
+                        if (Pull.plChunk(w.st, data, w.bytes) != 0) {
+                            if (once) declineWindow(w, fallback, tag, chunk);
+                            finished = true; return false;
+                        }
+                        if (once && !replay) {
+                            var fields = Port.newBytes();
+                            if (Pull.plValues(data, fields) != 0) {
+                                declineWindow(w, fallback, tag, chunk);
+                                finished = true; return false;
+                            }
+                            w.fields.add(Port.bytesBlob(fields));
+                        }
+                        w.buf.append(chunk);
+                        w.bytes += data.length;
+                    }
+                    if (Pull.plResident(w.st) > 0) {
+                        var doc = expandLazily(source, memo);
+                        doc.renderOwned = true;
+                        doc.resolve(this);
+                        doc.fillFaces();
+                        if (w.invalid || doc.containerRules()) {
+                            if (once) declineWindow(w, fallback, tag, null);
+                            finished = true;
+                            return false;
+                        }
+                        var page = project(doc, medium);
+                        if (Port.cellsLen(doc.blockMarks) == 0 || Pull.plReason(w.st) != 0) {
+                            if (once) declineWindow(w, fallback, tag, null);
+                            finished = true;
+                            return false;
+                        }
+                        if (page != null) emitTo(page, doc, file);
+                    } else if (Port.cellsLen(w.summary) == 0) {
+                        if (once) declineWindow(w, fallback, tag, null);
+                        finished = true;
+                        return false;
+                    }
+                    int cut = Pull.plAdvance(w.st);
+                    if (cut < 0) { w.buf = new StringBuilder(); w.bytes = 0; break; }
+                    byte[] raw = utf8(w.buf.toString());
+                    int chars = new String(raw, 0, cut, java.nio.charset.StandardCharsets.UTF_8).length();
+                    w.buf.delete(0, chars);
+                    w.bytes -= cut;
+                }
+                finished = true;
+            } finally {
+                if (w.frame != null && w.frame.rows != null) {
+                    Generator rows = w.frame.rows;
+                    w.frame = once ? new Frame(w.frame.head, w.frame.tail, w.frame.state, null) : null;
+                    try { rows.close(); }
+                    catch (Exception x) { if (finished) throw genFailure(tag, Bulkgen.grAtClose(), x); }
+                }
+            }
+        }
+        return true;
+    }
+
     static final class GenMemo {
+        GenWindow window;
         final java.util.List<GenTake> takes = new java.util.ArrayList<>();
         int at;
     }
@@ -781,6 +919,22 @@ public final class Engine {
         String tag = ctx.tagName();
         GenMemo m = d.gens;
         int at = m.at++;
+        if (m.window != null) {
+            var w = m.window;
+            if (at != 0) { w.invalid = true; return Answer.declined(); }
+            if (w.frame == null) {
+                try { w.frame = g.open.open(ctx); }
+                catch (Exception x) { throw genFailure(tag, Bulkgen.grAtOpen(), x); }
+                if (w.frame == null) { w.invalid = true; return Answer.declined(); }
+                w.account = Port.newCells();
+                Bulkgen.grCharge(w.account, utf8(w.frame.head).length + utf8(w.frame.tail).length, 0);
+                w.invalid = Pull.plFrame(utf8(w.frame.head.trim().toLowerCase(java.util.Locale.ROOT)), utf8(w.frame.tail.trim())) == 0;
+            }
+            var answer = new Answer();
+            answer.shadow = w.frame.head + w.buf.toString() + w.frame.tail;
+            answer.state = w.frame.state;
+            return answer;
+        }
         while (m.takes.size() <= at) m.takes.add(null);
         boolean keep = !g.replayable;
         GenTake take = m.takes.get(at);
@@ -1080,6 +1234,7 @@ public final class Engine {
         Port.Cells info = Port.newCells();
         int svgRequest=d.projectLoop(facts, model, brk, frags, placed, windows, texts, runs,
             uni, out, info, geo, m);
+        if (Port.cellsLen(info) == 0) return null;
         Projection p=new Projection(out,
             Port.cellsAt(info, Projloop.pjInfoBoxes()),
             Port.cellsAt(info, Projloop.pjInfoPages()),
@@ -1127,6 +1282,7 @@ public final class Engine {
     /// With the render's generator memo (BG3a): the render a {@code Packs}
     /// answer runs again shares it.
     private void renderToStage(String source, Medium m, java.io.OutputStream out, GenMemo memo) {
+        if (renderWindows(source, m, out, memo)) return;
         Document d = expandLazily(source, memo);
         d.renderOwned = true;
         d.resolve(this);
@@ -1264,6 +1420,8 @@ public final class Engine {
     /// With the render's generator memo (BG3a): the render a {@code Packs}
     /// answer runs again shares it, so a memoised generator is read once.
     private byte[] renderStage(String source, Medium m, GenMemo memo) {
+        var buffer = new java.io.ByteArrayOutputStream();
+        if (renderWindows(source, m, buffer, memo)) return buffer.toByteArray();
         Document d = expandLazily(source, memo);
         d.renderOwned = true;
         d.resolve(this);

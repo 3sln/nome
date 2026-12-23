@@ -756,3 +756,6 @@ func init() {
 		return boxtree.BtPermute(d.boxes, d.boxKids, order, d.boxRoot)
 	}
 }
+
+// Only the bglazy build can inspect the host's actual row storage.
+func ObserveWindow(f func([]byte, int32, int32)) { windowProbe = f }

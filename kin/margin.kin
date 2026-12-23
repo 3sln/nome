@@ -31,7 +31,7 @@
 ;; :blank page selection; backgrounds on running clones. Running subtrees
 ;; retain their generated slots, replaced pictures, and resolved lengths.
 (ns nome.margin
-  (:require [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes
+  (:require [nome.pull :refer [pl-offset pl-total pl-skip pl-stop]] [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes
                               bytes-len bytes-at bytes-push bytes-drop
                               bytes-blob]]
             [nome.pagenames :refer [pn-context pn-span pn-code]]
@@ -2951,7 +2951,7 @@
                            ^Cells snames ^Cells svals ^Cells rx ^Cells sx
                            ^:mut ^Cells rc ^:mut ^Cells sc ^:mut ^Cells ins
                            ^Cells pictures ^:mut ^Cells text ^I32 dlen
-                           ^:mut ^Cells docbg ^I32 p0 ^I32 p1]
+                           ^:mut ^Cells docbg ^I32 p0 ^I32 p1 ^I32 total ^Cells cursor-state]
   (comment "BG1c (D1638): pages `p0` to `p1` of `mg-pass`: their margin boxes")
   (comment "as one synthetic document whose arenas are this call's own, laid")
   (comment "out and painted into `mtape` (`mg-boxes`). Answers how many it drew,")
@@ -2986,10 +2986,12 @@
             (do (cells-push ins (cw-page-inset pcand cdt cdx cdb side (mg-geo geo prog p 0)
                                                (mg-geo geo prog p 1) root vw vh))
                 (set side (+ side 1)))))
+        (if (> (cells-len cursor-state) 0)
+          (if (or (< p (pl-skip cursor-state)) (>= p (pl-stop cursor-state))) (set which 16)))
         (while (< which 16)
           (do (mg-frame-cands cpg geo p (cw-margin-code k which) bcand)
               (if (== (mg-text bcand (prop-content) cdt cdx cdb v) 1)
-                (if (== (mg-content-indexed v p pages pgc run rnames str snames svals elems
+                (if (== (mg-content-indexed v p total pgc run rnames str snames svals elems
                                 cps gcx rx sx rc sc) 1)
                   (let [^I32 el (new-element nodes 0 0 -1 0)
                         ^I32 bw (cc-winner bcand (prop-background-image))]
@@ -3063,7 +3065,7 @@
                         ^Cells pgc ^Cells run ^Cells rnames ^Cells str
                         ^Cells snames ^Cells svals ^Cells rx ^Cells sx
                         ^:mut ^Cells rc ^:mut ^Cells sc ^:mut ^Cells ins
-                        ^Cells pictures ^:mut ^Cells text ^I32 dlen ^I32 wpages]
+                        ^Cells pictures ^:mut ^Cells text ^I32 dlen ^I32 wpages ^I32 total ^Cells cursor-state]
   (comment "`mg-pass`'s pages, `wpages` at a time (BG1c, D1638): the margin")
   (comment "boxes of a window as one synthetic document (`mg-pass-window`), its")
   (comment "arenas that call's own. Answers how many margin boxes it drew.")
@@ -3088,7 +3090,7 @@
                                        dpgen dpimg dimgs gcx dsizes dlens t rows faces fdesc
                                        fspan wuni mtape rel pages mode dir prog root vw vh
                                        cimg mkeys pgc run rnames str snames svals rx sx rc sc
-                                       ins pictures text dlen docbg p0 p1)]
+                                       ins pictures text dlen docbg p0 p1 total cursor-state)]
           (if (>= got 0)
             (set drawn (+ drawn got))
             (if (> (cells-len mtape) 0)
@@ -3133,7 +3135,7 @@
                           ^:mut ^Cells uni ^:mut ^Cells mtape ^I32 rel
                           ^I32 pages ^I32 mode ^I32 dir ^I32 prog
                           ^I32 root ^I32 vw ^I32 vh ^Cells cimg ^:mut ^Cells mkeys
-                          ^Cells sp ^:mut ^Cells lag]
+                          ^Cells sp ^:mut ^Cells lag ^Cells cursor-state]
   (comment "Every page's margin boxes, laid out and painted into `mtape`; the")
   (comment "ToUnicode pairs their glyphs need are appended to `uni`. `rel` is")
   (comment "the root element (the main document's), `rows` and `t` its")
@@ -3169,10 +3171,13 @@
         ^Cells pictures (new-cells)
         ^Cells ins (new-cells)
         ^Cells rc (new-cells) ^Cells sc (new-cells)
-        ^I32 ustart (cells-len uni)]
+        ^I32 ustart (cells-len uni) ^:mut ^I32 total pages]
     (cells-drop mkeys 0)
     (gn-picture-list dboxes dnodes t rows dimgs dpgen pictures)
     (mg-page-counters-frames cpg cdt cdx cdb geo pages prog pgc)
+    (if (and (> (cells-len cursor-state) 0) (> pages 0))
+      (do (cells-set pgc 0 1) (cells-set pgc 1 (pl-offset cursor-state))
+          (set total (pl-total cursor-state))))
     (mg-running-table dboxes dnodes t rows state pages sp run rnames)
     (mg-string-table dboxes dkids dnodes attrs dtext gcx t rows state pages sp str
                      snames svals)
@@ -3195,7 +3200,7 @@
                                   dpgen dpimg dimgs gcx dsizes dlens t rows faces fdesc
                                   fspan uni mtape rel pages mode dir prog root vw vh
                                   cimg mkeys pgc run rnames str snames svals rx sx rc sc
-                                  ins pictures text (cells-len dtext) (mg-window-pages))]
+                                  ins pictures text (cells-len dtext) (mg-window-pages) total cursor-state)]
       (if (== (rn-bg-oracle) 1)
         (let [^Cells otape (new-cells) ^Cells ouni (new-cells) ^Cells okeys (new-cells)
               ^Cells oins (new-cells) ^Cells orc (new-cells) ^Cells osc (new-cells)]
@@ -3206,7 +3211,7 @@
                        dpgen dpimg dimgs gcx dsizes dlens t rows faces fdesc
                        fspan ouni otape rel pages mode dir prog root vw vh
                        cimg okeys pgc run rnames str snames svals rx sx orc osc
-                       oins pictures text (cells-len dtext) (+ pages 1))
+                       oins pictures text (cells-len dtext) (+ pages 1) total cursor-state)
           (if (or (== (mg-cells-same otape mtape) 0)
                   (or (== (mg-cells-same ouni uni) 0) (== (mg-cells-same okeys mkeys) 0)))
             (panic "BG1c oracle: the windowed margin boxes differ from the whole document's"))))

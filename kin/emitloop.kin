@@ -21,7 +21,7 @@
 ;; them, so the glyphs and alphas are read off each tape as it is made --
 ;; the same tapes, read in the same order, so the same lists.
 (ns nome.emitloop
-  (:require [nome.formpaint :refer [fp-build fp-shells fp-fields fp-field-of fp-alternate]]
+  (:require [nome.pull :refer [pl-skip pl-stop pl-offset]] [nome.formpaint :refer [fp-build fp-shells fp-fields fp-field-of fp-alternate]]
             [nome.layoutfill :refer [lo-order-ranks]]
             [nome.acroform :refer [af-widgets af-w af-w-set af-button afw-page afw-el afw-kind afw-x afw-y afw-w afw-h afw-box
                                    afw-cur-at afw-cur-len afw-alt-at afw-alt-len afw-da-size afw-da-colour afw-da-font af-margin]]
@@ -1392,7 +1392,7 @@
                          limit-budget fields xform psheet wrap (new-cells) (new-cells) 0 (new-cells) (new-cells)
                          (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
                          (bytes-blob (new-bytes)) (new-cells) (new-cells) (new-cells)
-                         (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
+                         (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
 
 (defn ^I32 ep-project-tapes [^Cells steps ^Cells index ^Cells shapes ^Cells bands
                              ^Cells texts ^Cells packed ^Cells active ^Cells keys ^Cells vals ^Cells colours ^Cells borders
@@ -1450,7 +1450,8 @@
                            ^Cells plan ^Cells recipe ^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs ^Cells text
                            ^Blob t ^Cells rows ^Cells font-sizes ^Cells lens
         ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst ^:mut ^Cells zhead
-        ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks ^Cells uni]
+        ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks ^Cells uni
+        ^Cells cursor-state ^:mut ^Cells kseen ^:mut ^Cells pairs]
   (comment "`ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each")
   (comment "window's content streams written into it as the window flushes.")
   (comment "Every page's display list as a content stream: the area moved")
@@ -1484,8 +1485,7 @@
         ^Cells path (new-cells)
         ^Cells quad (new-cells)
         ^Cells aseen (new-cells) ^Cells mseen (new-cells)
-        ^Cells kseen (new-cells)
-        ^Cells pairs (new-cells)
+        ^:mut ^I32 skip 0 ^:mut ^I32 stop pages ^:mut ^I32 page-offset 0
         ^I32 gspan (pd-width-span)
         ^Cells pkeys (new-cells) ^Cells live (new-cells)
         ^Cells vidx (new-cells) ^Cells pidx (new-cells) ^Cells page-budget (new-cells)
@@ -1511,7 +1511,9 @@
     (comment "a face's whole glyph span, ~1M cells for fourteen faces, and a")
     (comment "push a cell was the largest allocation a small document made.")
     (cells-fill aseen 256 0)
-    (cells-fill kseen (* nfaces gspan) 0)
+    (if (== (cells-len kseen) 0) (cells-fill kseen (* nfaces gspan) 0))
+    (if (> (cells-len cursor-state) 0)
+      (do (set skip (pl-skip cursor-state)) (set stop (pl-stop cursor-state)) (set page-offset (pl-offset cursor-state))))
     (if (>= dims 0)
       (let [^Cells order (new-cells) ^Cells ranks (new-cells)]
         (if (== (rn-bg-oracle) 1)
@@ -1578,6 +1580,8 @@
                                 lattice pg wend mode index geo tags ptapes pspans path quad tape)
                 (if (or (== (ep-cells-same tapes ptapes) 0) (== (ep-cells-same tspans pspans) 0))
                   (panic "BG2b-4b oracle: a page window read a paint row of a box the window plan released"))))))
+        (if (and (>= pg skip) (< pg stop))
+          (do
         (let [^I32 wi (* 2 (rem pg (ep-window-pages)))]
           (cells-drop tape 0)
           (cells-append tape tapes (cells-at tspans wi) (cells-at tspans (+ wi 1))))
@@ -1663,7 +1667,7 @@
                     (cells-push psizes bh))))))
         (comment "D1756: the names the page's finished operators use, which are")
         (comment "its `/Resources` (`pd-pics-uses`).")
-        (pd-pics-uses pics pg ops)
+        (pd-pics-uses pics (+ page-offset pg) ops)))
         (set pg (+ pg 1))))
     (if (> (cells-len wspans) 0)
       (ep-flush-window-file win wspans streams pindex whole zout ztmp zst zhead zprev zbest ztoks out xref flush))

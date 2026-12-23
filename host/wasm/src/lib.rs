@@ -1150,6 +1150,45 @@ pub unsafe extern "C" fn nome_driver_apply(dr: i32, h: i32, el: i32,
 // limit here does, with its name); `nome_gen_apply` applies the answer;
 // `nome_gen_failed` writes the `generator-failed` sentence (kin's words) for
 // the SDK to throw, without trapping. The tag is registered as an expander's.
+// The asynchronous client owns the iterator. Each call returns
+// before the client awaits another batch or reopens the source.
+#[no_mangle]
+pub unsafe extern "C" fn nome_window_open(eng: i32, h: i32, el: i32, medium: i32,
+    p: *const u8, n: i32, hp: *const u8, hn: i32, tp: *const u8, tn: i32, sp: *const u8, sn: i32) -> i32 {
+    let frame = nome_api::Frame { head: text(hp, hn), tail: text(tp, tn), state: text(sp, sn) };
+    let source = text(p, n);
+    ENGINES.with(|es| MEDIA.with(|ms| {
+        match (es.borrow().get(eng as usize), ms.borrow().get(medium as usize)) {
+            (Some(e), Some(Some(m))) => with(h, -1, |d| d.window_open(e, el, source, *m, frame)),
+            _ => -1,
+        }
+    }))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_window_feed(eng: i32, h: i32, p: *const u8, n: i32) -> i32 {
+    let chunk = if n >= 0 { Some(text(p, n)) } else { None };
+    ENGINES.with(|es| match es.borrow().get(eng as usize) {
+        Some(e) => with(h, -1, |d| {
+            RESOLVING.with(|c| c.set(h));
+            let result = d.window_feed(e, chunk, n == -2);
+            RESOLVING.with(|c| c.set(-1));
+            result
+        }),
+        None => -1,
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn nome_window_take(h: i32) -> i32 {
+    with(h, -1, |d| {
+        let file = d.window_take();
+        let n = file.len() as i32;
+        RESULT.with(|r| *r.borrow_mut() = file);
+        n
+    })
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn nome_gen_open(eng: i32, h: i32, el: i32, hp: *const u8, hn: i32,
                                        tp: *const u8, tn: i32, sp: *const u8, sn: i32) -> i32 {

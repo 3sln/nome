@@ -42,6 +42,7 @@ import (
 	"nome/png"
 	"nome/port"
 	"nome/props"
+	"nome/pull"
 	"nome/rasterroute"
 	"nome/rastertape"
 	"nome/round"
@@ -1331,16 +1332,71 @@ func efSinkRest(out *port.Cells) int32 {
 	return 0
 }
 
+func efPrior(dst *port.Cells, src *port.Cells, start int32, end int32, base int32) int32 {
+	// Append unseen runs. A ligature has several pairs for its key.
+	var i int32 = start
+	for i < end {
+		var key int32 = port.CellsAt(src, i)
+		var j int32 = base
+		var first int32 = i
+		for (j < port.CellsLen(dst)) && (port.CellsAt(dst, j) != key) {
+			j += 2
+		}
+		for (i < end) && (port.CellsAt(src, i) == key) {
+			i += 2
+		}
+		if j == port.CellsLen(dst) {
+			port.CellsAppend(dst, src, first, i-first)
+		}
+	}
+	return 0
+}
+
+func efMergeMap(cmap *port.Cells, uni *port.Cells, cursorState *port.Cells) int32 {
+	cursorStateV := cursorState.V
+	// Text visits rows in reverse order, then the frame and shell.
+	// Margin glyphs follow in their own reverse walk. Prepend the
+	// newest window to each, retaining first use independently.
+	var joined *port.Cells = port.NewCells()
+	var body int32 = cursorStateV[14]
+	var margin int32 = cursorStateV[15]
+	var cut int32 = 0
+	if port.CellsLen(cmap) == 0 {
+		port.CellsAppend(joined, uni, 0, margin)
+	} else {
+		port.CellsAppend(joined, uni, 0, body)
+		efPrior(joined, cmap, 1, port.CellsAt(cmap, 0), 0)
+	}
+	cut = port.CellsLen(joined)
+	port.CellsAppend(joined, uni, margin, port.CellsLen(uni)-margin)
+	if port.CellsLen(cmap) > 0 {
+		efPrior(joined, cmap, port.CellsAt(cmap, 0), port.CellsLen(cmap), cut)
+	}
+	if pull.PlLast(cursorState) == 1 {
+		port.CellsSwap(joined, cmap)
+	} else {
+		port.CellsDrop(cmap, 0)
+		port.CellsPush(cmap, cut+1)
+		port.CellsAppend(cmap, joined, 0, port.CellsLen(joined))
+	}
+	return 0
+}
+
 func EfEmitJob(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, recipe *port.Cells, fontSizes *port.Cells, lens *port.Cells) int32 {
+	return EfStep(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, job, kids, pgen, gcx, state, recipe, fontSizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+}
+
+func EfStep(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, recipe *port.Cells, fontSizes *port.Cells, lens *port.Cells, cursorState *port.Cells, index *port.Cells, sizes *port.Cells, psheet *port.Cells, fxref *port.Cells, pics *port.Cells, kseen *port.Cells, pairs *port.Cells, cmap *port.Cells) int32 {
 	// `ef-emit-budget` with the job's inputs (`nome.pdfjob`), and the
 	// file's last bytes handed to the host's sink (BG1a): a host that
 	// installed one finds `out` empty and every byte in its sink.
-	var answer int32 = efEmitHeld(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, job, kids, pgen, gcx, state, recipe, fontSizes, lens)
+	var answer int32 = efEmitHeld(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, job, kids, pgen, gcx, state, recipe, fontSizes, lens, cursorState, index, sizes, psheet, fxref, pics, kseen, pairs, cmap)
 	efSinkRest(out)
 	return answer
 }
 
-func efEmitHeld(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, recipe *port.Cells, fontSizes *port.Cells, lens *port.Cells) int32 {
+func efEmitHeld(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, recipe *port.Cells, fontSizes *port.Cells, lens *port.Cells, cursorState *port.Cells, index *port.Cells, sizes *port.Cells, psheet *port.Cells, fxref *port.Cells, pics *port.Cells, kseen *port.Cells, pairs *port.Cells, cmap *port.Cells) int32 {
+	cursorStateV := cursorState.V
 	// `ef-emit-job`'s file, held in `out` but for what `pw-flush` handed over.
 	var profiles *port.Cells = port.NewCells()
 	pdfjob.JbProfileTable(job, profiles)
@@ -1354,8 +1410,6 @@ func efEmitHeld(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 	var imgbytes *port.Cells = port.NewCells()
 	var images *port.Cells = port.NewCells()
 	var streams *port.Cells = port.NewCells()
-	var index *port.Cells = port.NewCells()
-	var sizes *port.Cells = port.NewCells()
 	var patterns *port.Cells = port.NewCells()
 	var gforms *port.Cells = port.NewCells()
 	var gbytes *port.Cells = port.NewCells()
@@ -1363,7 +1417,6 @@ func efEmitHeld(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 	var keeps *port.Cells = port.NewCells()
 	var kspan *port.Cells = port.NewCells()
 	var fields *port.Cells = port.NewCells()
-	var psheet *port.Cells = port.NewCells()
 	var zout *port.Cells = port.NewCells()
 	var ztmp *port.Cells = port.NewCells()
 	var zst *port.Cells = port.NewCells()
@@ -1401,10 +1454,10 @@ func efEmitHeld(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 	// D1651: and the pictures each page draws (`pd-pics-begin`), which
 	// its resources name.
 	var xform *port.Cells = port.NewCells()
-	var fxref *port.Cells = port.NewCells()
-	var pics *port.Cells = port.NewCells()
-	pdfdl.PdPicsBegin(pics)
-	if pdfdl.PdEarlyFile(job) == 1 {
+	if port.CellsLen(pics) == 0 {
+		pdfdl.PdPicsBegin(pics)
+	}
+	if (port.CellsLen(fxref) == 0) && (pdfdl.PdEarlyFile(job) == 1) {
 		pdfwrite.PwBegin(out, fxref)
 	}
 	pdfdl.PdTransform(job, xform)
@@ -1413,8 +1466,17 @@ func efEmitHeld(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 	if running.RnBgOracle() == 1 {
 		pjwindow.PwPlan(boxes, kids, placed, pages, pjwindow.PwPages(), plan)
 	}
-	emitloop.EpPagesFile(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, efWrapOneUp(job), out, fxref, pdfdl.PdStreamsFile(job), pics, plan, recipe, boxes, kids, nodes, attrs, text, t, rows, fontSizes, lens, zout, ztmp, zst, zhead, zprev, zbest, ztoks, uni)
-	return EfFileEarly(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, fxref, pics, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	emitloop.EpPagesFile(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, efWrapOneUp(job), out, fxref, pdfdl.PdStreamsFile(job), pics, plan, recipe, boxes, kids, nodes, attrs, text, t, rows, fontSizes, lens, zout, ztmp, zst, zhead, zprev, zbest, ztoks, uni, cursorState, kseen, pairs)
+	if int32(len(cursorStateV)) > 0 {
+		efMergeMap(cmap, uni, cursorState)
+		if pull.PlLast(cursorState) == 0 {
+			pdfwrite.PwFlush(out, fxref)
+			return 1
+		}
+	} else {
+		return EfFileEarly(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, fxref, pics, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	}
+	return EfFileEarly(faces, keeps, kspan, cmap, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, fxref, pics, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 }
 
 func EfEmit(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells) int32 {

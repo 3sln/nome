@@ -986,7 +986,143 @@ public sealed class Engine {
 
     // A render's generator answers in expansion order (kin's), shared by every
     // pass of the render; At is the next element of this pass.
+    internal sealed class GenWindow {
+        internal readonly Nome.Port.Cells st = Nome.Port.NewCells(),
+            summary = Nome.Port.NewCells(),
+            index = Nome.Port.NewCells(),
+            sizes = Nome.Port.NewCells(),
+            sheets = Nome.Port.NewCells(),
+            xref = Nome.Port.NewCells(),
+            pics = Nome.Port.NewCells(),
+            seen = Nome.Port.NewCells(),
+            pairs = Nome.Port.NewCells(),
+            map = Nome.Port.NewCells();
+        internal Nome.Frame frame;
+        internal Nome.Port.Cells account;
+        internal System.Text.StringBuilder buf = new System.Text.StringBuilder();
+        internal int bytes;
+        internal bool invalid;
+        internal readonly System.Collections.Generic.List<byte[]> fields = new System.Collections.Generic.List<byte[]>();
+    }
+
+    private static string replayFields(byte[] data) {
+        var output = Nome.Port.NewBytes();
+        Nome.Pull.PlReplay(data, output);
+        return System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(output));
+    }
+
+    private static void declineWindow(GenWindow w, GenMemo memo, string tag, string rejected) {
+        if (w.frame != null) {
+            var take = new GenTake { Tag = tag, Frame = w.frame, Done = true };
+            foreach (var data in w.fields) take.Chunks.Add(replayFields(data));
+            if (rejected != null) take.Chunks.Add(rejected);
+            while (w.frame.Rows != null && Nome.Pull.PlLast(w.st) == 0) {
+                string chunk;
+                try { chunk = w.frame.Rows.Next(Nome.Bulkgen.GrWant(0)); }
+                catch (System.Exception x) { throw GenFailure(tag, take.Chunks.Count, x); }
+                if (chunk == null) break;
+                Nome.Bulkgen.GrCharge(w.account, Utf8(chunk).Length, 1);
+                take.Chunks.Add(chunk);
+            }
+            memo.Takes.Add(take);
+        }
+    }
+
+    private bool renderWindows(string source, Nome.Medium medium, System.IO.Stream file, GenMemo fallback) {
+        if (cfg.ExpanderName.Count != 1 || cfg.PacksAnswer != null || cfg.Settings.Count != 0 || cfg.SheetSrc.Count > 1) return false;
+        var g = cfg.ExpanderGen[0];
+        string tag = cfg.ExpanderName[0];
+        if (g == null || fallback.Takes.Count != 0 || !source.Contains("<" + tag + "></" + tag + ">")
+                || source.IndexOf("<" + tag) != source.LastIndexOf("<" + tag)
+                || Nome.Pull.PlSource(Utf8(source.ToLowerInvariant())) == 0) return false;
+        bool once = !g.Replayable;
+        var memo = new GenMemo();
+        var w = new GenWindow();
+        memo.window = w;
+        Nome.Pull.PlOpen(w.st);
+        while (Nome.Pull.PlPhase(w.st) < 3) {
+            bool finished = false;
+            bool replay = once && Nome.Pull.PlPhase(w.st) > 0;
+            try {
+                ExpandLazily(source, memo);
+                if (w.invalid || w.frame == null || (w.frame.Rows == null && !replay)) {
+                    if (once) declineWindow(w, fallback, tag, null);
+                    finished = true;
+                    return false;
+                }
+                int chunkIndex = 0;
+                while (true) {
+                    int want;
+                    while ((want = Nome.Pull.PlWant(w.st)) > 0) {
+                        string chunk;
+                        if (replay) chunk = chunkIndex == w.fields.Count ? null : replayFields(w.fields[chunkIndex]);
+                        else {
+                            try { chunk = w.frame.Rows.Next(want); }
+                            catch (System.Exception x) { throw GenFailure(tag, chunkIndex, x); }
+                        }
+                        if (chunk == null) { Nome.Pull.PlEnd(w.st); break; }
+                        byte[] data = Utf8(chunk);
+                        if (!replay) Nome.Bulkgen.GrCharge(w.account, data.Length, 1);
+                        chunkIndex++;
+                        if (Nome.Pull.PlChunk(w.st, data, w.bytes) != 0) {
+                            if (once) declineWindow(w, fallback, tag, chunk);
+                            finished = true; return false;
+                        }
+                        if (once && !replay) {
+                            var fields = Nome.Port.NewBytes();
+                            if (Nome.Pull.PlValues(data, fields) != 0) {
+                                declineWindow(w, fallback, tag, chunk);
+                                finished = true; return false;
+                            }
+                            w.fields.Add(Nome.Port.BytesBlob(fields));
+                        }
+                        w.buf.Append(chunk);
+                        w.bytes += data.Length;
+                    }
+                    if (Nome.Pull.PlResident(w.st) > 0) {
+                        var doc = ExpandLazily(source, memo);
+                        doc.RenderOwned = true;
+                        doc.Resolve(this);
+                        doc.FillFaces();
+                        if (w.invalid || doc.ContainerRules()) {
+                            if (once) declineWindow(w, fallback, tag, null);
+                            finished = true;
+                            return false;
+                        }
+                        var page = Project(doc, medium);
+                        if (Nome.Port.CellsLen(doc.BlockMarks) == 0 || Nome.Pull.PlReason(w.st) != 0) {
+                            if (once) declineWindow(w, fallback, tag, null);
+                            finished = true;
+                            return false;
+                        }
+                        if (page != null) EmitTo(page, doc, file);
+                    } else if (Nome.Port.CellsLen(w.summary) == 0) {
+                        if (once) declineWindow(w, fallback, tag, null);
+                        finished = true;
+                        return false;
+                    }
+                    int cut = Nome.Pull.PlAdvance(w.st);
+                    if (cut < 0) { w.buf = new System.Text.StringBuilder(); w.bytes = 0; break; }
+                    byte[] raw = Utf8(w.buf.ToString());
+                    int chars = System.Text.Encoding.UTF8.GetCharCount(raw, 0, cut);
+                    w.buf.Remove(0, chars);
+                    w.bytes -= cut;
+                }
+                finished = true;
+            } finally {
+                if (w.frame != null && w.frame.Rows != null) {
+                    Nome.IGenerator rows = w.frame.Rows;
+                    w.frame = once ? new Nome.Frame(w.frame.Head, w.frame.Tail, null, w.frame.State) : null;
+                    try { rows.Dispose(); }
+                    catch (System.Exception x) { if (finished) throw GenFailure(tag, Nome.Bulkgen.GrAtClose(), x); }
+                }
+            }
+        }
+        return true;
+    }
+
     internal sealed class GenMemo {
+        internal GenWindow window;
         internal readonly System.Collections.Generic.List<GenTake> Takes = new System.Collections.Generic.List<GenTake>();
         internal int At;
     }
@@ -1006,6 +1142,22 @@ public sealed class Engine {
         string tag = ctx.TagName();
         GenMemo m = d.Gens;
         int at = m.At++;
+        if (m.window != null) {
+            var w = m.window;
+            if (at != 0) { w.invalid = true; return Nome.Answer.Declined_(); }
+            if (w.frame == null) {
+                try { w.frame = g.Open(ctx); }
+                catch (System.Exception x) { throw GenFailure(tag, Nome.Bulkgen.GrAtOpen(), x); }
+                if (w.frame == null) { w.invalid = true; return Nome.Answer.Declined_(); }
+                w.account = Nome.Port.NewCells();
+                Nome.Bulkgen.GrCharge(w.account, Utf8(w.frame.Head).Length + Utf8(w.frame.Tail).Length, 0);
+                w.invalid = Nome.Pull.PlFrame(Utf8(w.frame.Head.Trim().ToLowerInvariant()), Utf8(w.frame.Tail.Trim())) == 0;
+            }
+            var answer = new Nome.Answer();
+            answer.Shadow = w.frame.Head + w.buf.ToString() + w.frame.Tail;
+            answer.State = w.frame.State;
+            return answer;
+        }
         while (m.Takes.Count <= at) m.Takes.Add(null);
         bool keep = !g.Replayable;
         GenTake take = m.Takes[at];
@@ -1181,6 +1333,7 @@ public sealed class Engine {
         Nome.Port.Cells info = Nome.Port.NewCells();
         int svgRequest=d.ProjectLoop(facts, model, brk, frags, placed, windows, texts, runs,
             uni, outp, info, geo, m);
+        if (Nome.Port.CellsLen(info) == 0) return null;
         var p=new Nome.Projection(outp,
             Nome.Port.CellsAt(info, Nome.Projloop.PjInfoBoxes()),
             Nome.Port.CellsAt(info, Nome.Projloop.PjInfoPages()),
@@ -1223,6 +1376,7 @@ public sealed class Engine {
     // With the render's generator memo (BG3a): the render a Packs answer runs
     // again shares it.
     private void RenderToStage(string source, Nome.Medium m, System.IO.Stream output, GenMemo memo) {
+        if (renderWindows(source, m, output, memo)) return;
         Nome.Document d = ExpandLazily(source, memo);
         d.RenderOwned = true;
         d.Resolve(this);
@@ -1357,6 +1511,8 @@ public sealed class Engine {
     // With the render's generator memo (BG3a): the render a Packs answer runs
     // again shares it, so a memoised generator is read once.
     private byte[] RenderStage(string source, Nome.Medium m, GenMemo memo) {
+        var buffer = new System.IO.MemoryStream();
+        if (renderWindows(source, m, buffer, memo)) return buffer.ToArray();
         Nome.Document d = ExpandLazily(source, memo);
         d.RenderOwned = true;
         d.Resolve(this);

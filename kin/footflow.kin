@@ -953,7 +953,9 @@
                          ^I32 prog ^I32 root ^I32 width ^I32 room
                          ^I32 mode ^I32 dir ^Cells atomics ^:mut ^Cells fcalled
                          ^:mut ^Cells hkeys ^:mut ^Cells hvals ^Cells wplan
-                         ^I32 fold ^:mut ^Cells index ^:mut ^Cells coords ^:mut ^Cells geometry]
+                         ^I32 fold ^:mut ^Cells index ^:mut ^Cells coords ^:mut ^Cells geometry
+                         ^I32 watched-grid ^:mut ^Cells splits]
+  (cells-drop splits 0)
   (cells-drop frags 0) (cells-drop links 0) (cells-drop pagefrags 0)
   (cells-drop fcalled 0) (cells-drop hkeys 0) (cells-drop hvals 0)
   (cells-drop noteout 0) (cells-drop arects 0)
@@ -1280,6 +1282,11 @@
                               (do (fl-carry-clear carry tokens (bx-count boxes))
                                   (if (== borrow 0) (fl-carry-clear carry current-tokens (bx-count boxes)))))
                             (rd-tokens-in frags tokens prevmark mark (bx-count boxes) tlog transformed)
+                            (comment "The page after a split row needs its cells' continuation")
+                            (comment "tokens. Record this before retiring the page tree.")
+                            (if (>= watched-grid 0)
+                              (if (>= (bl-token-at tokens watched-grid) (bl-split-base))
+                                (cells-push splits (+ page 1))))
                             (if (== tracks 0)
                               (rd-pend-summary frags tokens boxes kids mark root tlog transformed))
                             (if (and (== transformed 0) (== borrow 0))

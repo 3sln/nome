@@ -38,6 +38,7 @@ use crate::nome::pdfwrite::*;
 use crate::nome::pjwindow::*;
 use crate::nome::png::*;
 use crate::nome::props::*;
+use crate::nome::pull::*;
 use crate::nome::rasterroute::*;
 use crate::nome::rastertape::*;
 use crate::nome::round::*;
@@ -1273,15 +1274,65 @@ pub(crate) fn ef_sink_rest(mut out: &mut crate::port::Cells) -> i32 {
     }
     return 0;
 }
+pub(crate) fn ef_prior(mut dst: &mut crate::port::Cells, src: &mut crate::port::Cells, start: i32, end: i32, base: i32) -> i32 {
+    // Append unseen runs. A ligature has several pairs for its key.
+    let mut i: i32 = start;
+    while i < end {
+        let key: i32 = crate::port::cells_at(src, i);
+        let mut j: i32 = base;
+        let first: i32 = i;
+        while (j < crate::port::cells_len(dst)) && (crate::port::cells_at(dst, j) != key) {
+            j += 2;
+        }
+        while (i < end) && (crate::port::cells_at(src, i) == key) {
+            i += 2;
+        }
+        if j == crate::port::cells_len(dst) {
+            crate::port::cells_append(dst, src, first, i - first);
+        }
+    }
+    return 0;
+}
+pub(crate) fn ef_merge_map(mut cmap: &mut crate::port::Cells, uni: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells) -> i32 {
+    // Text visits rows in reverse order, then the frame and shell.
+    // Margin glyphs follow in their own reverse walk. Prepend the
+    // newest window to each, retaining first use independently.
+    let joined: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let body: i32 = crate::port::cells_at(cursor_state, 14);
+    let margin: i32 = crate::port::cells_at(cursor_state, 15);
+    let mut cut: i32 = 0;
+    if crate::port::cells_len(cmap) == 0 {
+        crate::port::cells_append(joined, uni, 0, margin);
+    } else {
+        crate::port::cells_append(joined, uni, 0, body);
+        ef_prior(joined, cmap, 1, crate::port::cells_at(cmap, 0), 0);
+    }
+    cut = crate::port::cells_len(joined);
+    crate::port::cells_append(joined, uni, margin, crate::port::cells_len(uni) - margin);
+    if crate::port::cells_len(cmap) > 0 {
+        ef_prior(joined, cmap, crate::port::cells_at(cmap, 0), crate::port::cells_len(cmap), cut);
+    }
+    if pl_last(cursor_state) == 1 {
+        crate::port::cells_swap(joined, cmap);
+    } else {
+        crate::port::cells_drop(cmap, 0);
+        crate::port::cells_push(cmap, cut + 1);
+        crate::port::cells_append(cmap, joined, 0, crate::port::cells_len(joined));
+    }
+    return 0;
+}
 pub fn ef_emit_job(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], uni: &mut crate::port::Cells, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, baseurl: &[u8], links: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, preferences: &mut crate::port::Cells, job: &mut crate::port::Cells, kids: &mut crate::port::Cells, pgen: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, recipe: &mut crate::port::Cells, font_sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells) -> i32 {
+    return ef_step(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limit_budget, preferences, job, kids, pgen, gcx, state, recipe, font_sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+}
+pub fn ef_step(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], uni: &mut crate::port::Cells, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, baseurl: &[u8], links: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, preferences: &mut crate::port::Cells, job: &mut crate::port::Cells, kids: &mut crate::port::Cells, pgen: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, recipe: &mut crate::port::Cells, font_sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells, mut index: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut psheet: &mut crate::port::Cells, mut fxref: &mut crate::port::Cells, mut pics: &mut crate::port::Cells, mut kseen: &mut crate::port::Cells, mut pairs: &mut crate::port::Cells, mut cmap: &mut crate::port::Cells) -> i32 {
     // `ef-emit-budget` with the job's inputs (`nome.pdfjob`), and the
     // file's last bytes handed to the host's sink (BG1a): a host that
     // installed one finds `out` empty and every byte in its sink.
-    let answer: i32 = ef_emit_held(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limit_budget, preferences, job, kids, pgen, gcx, state, recipe, font_sizes, lens);
+    let answer: i32 = ef_emit_held(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limit_budget, preferences, job, kids, pgen, gcx, state, recipe, font_sizes, lens, cursor_state, index, sizes, psheet, fxref, pics, kseen, pairs, cmap);
     ef_sink_rest(out);
     return answer;
 }
-pub(crate) fn ef_emit_held(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], uni: &mut crate::port::Cells, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, baseurl: &[u8], links: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, preferences: &mut crate::port::Cells, job: &mut crate::port::Cells, kids: &mut crate::port::Cells, pgen: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, recipe: &mut crate::port::Cells, font_sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells) -> i32 {
+pub(crate) fn ef_emit_held(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], uni: &mut crate::port::Cells, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, baseurl: &[u8], links: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, preferences: &mut crate::port::Cells, job: &mut crate::port::Cells, kids: &mut crate::port::Cells, pgen: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, recipe: &mut crate::port::Cells, font_sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells, mut index: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut psheet: &mut crate::port::Cells, mut fxref: &mut crate::port::Cells, mut pics: &mut crate::port::Cells, mut kseen: &mut crate::port::Cells, mut pairs: &mut crate::port::Cells, mut cmap: &mut crate::port::Cells) -> i32 {
     // `ef-emit-job`'s file, held in `out` but for what `pw-flush` handed over.
     let profiles: &mut crate::port::Cells = &mut crate::port::Cells::new();
     jb_profile_table(job, profiles);
@@ -1295,8 +1346,6 @@ pub(crate) fn ef_emit_held(steps: &mut crate::port::Cells, colours: &mut crate::
     let imgbytes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let images: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let streams: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let patterns: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let gforms: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let gbytes: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1304,7 +1353,6 @@ pub(crate) fn ef_emit_held(steps: &mut crate::port::Cells, colours: &mut crate::
     let keeps: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let kspan: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let fields: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let psheet: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let zout: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ztmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let zst: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1342,10 +1390,10 @@ pub(crate) fn ef_emit_held(steps: &mut crate::port::Cells, colours: &mut crate::
     // D1651: and the pictures each page draws (`pd-pics-begin`), which
     // its resources name.
     let xform: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let fxref: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let pics: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    pd_pics_begin(pics);
-    if pd_early_file(job) == 1 {
+    if crate::port::cells_len(pics) == 0 {
+        pd_pics_begin(pics);
+    }
+    if (crate::port::cells_len(fxref) == 0) && (pd_early_file(job) == 1) {
         pw_begin(out, fxref);
     }
     pd_transform(job, xform);
@@ -1354,8 +1402,17 @@ pub(crate) fn ef_emit_held(steps: &mut crate::port::Cells, colours: &mut crate::
     if rn_bg_oracle() == 1 {
         pw_plan(boxes, kids, placed, pages, pw_pages(), plan);
     }
-    ep_pages_file(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limit_budget, fields, xform, psheet, ef_wrap_one_up(job), out, fxref, pd_streams_file(job), pics, plan, recipe, boxes, kids, nodes, attrs, text, t, rows, font_sizes, lens, zout, ztmp, zst, zhead, zprev, zbest, ztoks, uni);
-    return ef_file_early(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, fxref, pics, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+    ep_pages_file(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limit_budget, fields, xform, psheet, ef_wrap_one_up(job), out, fxref, pd_streams_file(job), pics, plan, recipe, boxes, kids, nodes, attrs, text, t, rows, font_sizes, lens, zout, ztmp, zst, zhead, zprev, zbest, ztoks, uni, cursor_state, kseen, pairs);
+    if crate::port::cells_len(cursor_state) > 0 {
+        ef_merge_map(cmap, uni, cursor_state);
+        if pl_last(cursor_state) == 0 {
+            pw_flush(out, fxref);
+            return 1;
+        }
+    } else {
+        return ef_file_early(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, fxref, pics, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+    }
+    return ef_file_early(faces, keeps, kspan, cmap, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, fxref, pics, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
 }
 pub fn ef_emit(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], uni: &mut crate::port::Cells, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, baseurl: &[u8], links: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     return ef_emit_budget(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, &mut crate::port::Cells::new(), &mut crate::port::Cells::new());

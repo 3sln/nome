@@ -40,6 +40,7 @@ import (
 	"nome/pdfwrite"
 	"nome/pjwindow"
 	"nome/port"
+	"nome/pull"
 	"nome/raster"
 	"nome/round"
 	"nome/running"
@@ -1778,7 +1779,7 @@ func EpPagesFields(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 }
 
 func EpPagesColour(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells, xform *port.Cells, psheet *port.Cells, wrap int32) int32 {
-	return EpPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.BytesBlob(port.NewBytes()), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	return EpPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.BytesBlob(port.NewBytes()), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 }
 
 func epProjectTapes(steps *port.Cells, index *port.Cells, shapes *port.Cells, bands *port.Cells, texts *port.Cells, packed *port.Cells, active *port.Cells, keys *port.Cells, vals *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, first int32, pg int32, end int32, mode int32, ix *port.Cells, geo *port.Cells, tags *port.Cells, tapes *port.Cells, spans *port.Cells, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
@@ -1839,9 +1840,10 @@ func epProjectOracle(placed *port.Cells, frags *port.Cells, windows *port.Cells,
 	return 1
 }
 
-func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells, xform *port.Cells, psheet *port.Cells, wrap int32, out *port.Cells, xref *port.Cells, flush int32, pics *port.Cells, plan *port.Cells, recipe *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, fontSizes *port.Cells, lens *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, uni *port.Cells) int32 {
+func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells, xform *port.Cells, psheet *port.Cells, wrap int32, out *port.Cells, xref *port.Cells, flush int32, pics *port.Cells, plan *port.Cells, recipe *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, fontSizes *port.Cells, lens *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, uni *port.Cells, cursorState *port.Cells, kseen *port.Cells, pairs *port.Cells) int32 {
 	planV := plan.V
 	recipeV := recipe.V
+	cursorStateV := cursorState.V
 	// `ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each
 	// window's content streams written into it as the window flushes.
 	// Every page's display list as a content stream: the area moved
@@ -1879,8 +1881,9 @@ func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 	var quad *port.Cells = port.NewCells()
 	var aseen *port.Cells = port.NewCells()
 	var mseen *port.Cells = port.NewCells()
-	var kseen *port.Cells = port.NewCells()
-	var pairs *port.Cells = port.NewCells()
+	var skip int32 = 0
+	var stop int32 = pages
+	var pageOffset int32 = 0
 	var gspan int32 = pdfdl.PdWidthSpan()
 	var pkeys *port.Cells = port.NewCells()
 	var live *port.Cells = port.NewCells()
@@ -1940,7 +1943,14 @@ func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 	// a face's whole glyph span, ~1M cells for fourteen faces, and a
 	// push a cell was the largest allocation a small document made.
 	port.CellsFill(aseen, 256, 0)
-	port.CellsFill(kseen, nfaces*gspan, 0)
+	if port.CellsLen(kseen) == 0 {
+		port.CellsFill(kseen, nfaces*gspan, 0)
+	}
+	if int32(len(cursorStateV)) > 0 {
+		skip = pull.PlSkip(cursorState)
+		stop = pull.PlStop(cursorState)
+		pageOffset = pull.PlOffset(cursorState)
+	}
 	if dims >= 0 {
 		var order *port.Cells = port.NewCells()
 		var ranks *port.Cells = port.NewCells()
@@ -2019,115 +2029,117 @@ func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 				}
 			}
 		}
-		var wi int32 = 2 * (pg % EpWindowPages())
-		port.CellsDrop(tape, 0)
-		port.CellsAppend(tape, tapes, port.CellsAt(tspans, wi), port.CellsAt(tspans, wi+1))
-		// D1714: a page's islands charge a budget of the page's own, a
-		// copy of the document's source pixels, as a PNG page's do.
-		limits.LkBudgetCopy(limitBudget, pageBudget)
-		// D1768: the margin boxes' cells, the tape's suffix as it was built;
-		// the page is lowered in two parts at their start while no
-		// rewrite below has touched them (`ep-margin-split`).
-		var mlen int32 = EpMarginCells(geo, pg)
-		port.CellsDrop(msuf, 0)
-		if mlen <= port.CellsLen(tape) {
-			port.CellsAppend(msuf, tape, port.CellsLen(tape)-mlen, mlen)
-		}
-		svg = EpLowerPageParts(tape, mlen, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, pageBudget, settings.SkOf(settings.SkFilterDpi()), vidx, pidx, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
-		var b0 int32 = EpMarginSplit(tape, mlen, msuf)
-		if b0 >= 0 {
-			svgimage.SiPictureRefs(tape, 0, b0, bgbase, live)
-			svgimage.SiPictureRefs(tape, b0, port.CellsLen(tape), bgbase, live)
-			EpScanPage(tape, 0, b0, faces, gspan, alphas, aseen, mseen, kseen, pairs)
-			EpScanPage(tape, b0, port.CellsLen(tape), faces, gspan, alphas, aseen, mseen, kseen, pairs)
-		} else {
-			svgimage.SiPictureRefs(tape, 0, port.CellsLen(tape), bgbase, live)
-			EpScanPage(tape, 0, port.CellsLen(tape), faces, gspan, alphas, aseen, mseen, kseen, pairs)
-		}
-		// P6.6: A PAGE WITH MARKS OR A BLEED (css-page-3 7.2, 7.3) one-up
-		// is its own sheet: its operators moved in past the bleed and
-		// the band and clipped to the bleed area, its marks after them,
-		// and the sheet's size where the page box's was. `psheet` keeps
-		// each page's box, bleed and marks for the PDF boxes. `head` is
-		// what goes ahead of the operators: the shift, or the sheet's
-		// opening and the shift -- made before the page is lowered, so
-		// a held body starts with it (D1769).
-		var subs *port.Cells = port.NewCells()
-		var sidx *port.Cells = port.NewCells()
-		var left int32 = EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft())
-		var bw int32 = EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth())
-		var bh int32 = EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxHeight())
-		var smarks int32 = pagectx.PcxPageSheet(geo, pg, 0)
-		var sbleed int32 = pagectx.PcxPageSheet(geo, pg, 1)
-		var hold int32 = EpHoldOn()
-		var sheeted int32 = 0
-		if acroform.AfWidgets(fields) > 0 {
-			EpFormSplit(tape, fields, radii, pg, subs, sidx)
-		}
-		pdfdl.PdShift(shift, left)
-		if smarks >= 0 {
-			port.CellsPush(psheet, bw)
-			port.CellsPush(psheet, bh)
-			port.CellsPush(psheet, sbleed)
-			port.CellsPush(psheet, smarks)
-			port.CellsPush(psheet, pagectx.PcxPageSheet(geo, pg, 2))
-		}
-		port.CellsDrop(head, 0)
-		if (wrap == 1) && (sheetplan.IpSheeted(psheet, pg) == 1) {
-			sheeted = 1
-			sheetplan.IpSheetOpen(head, bw, bh, sbleed, smarks)
-			EpCopy(shift, head)
-		} else {
-			EpCopy(shift, head)
-		}
-		var split int32 = EpMarginSplit(tape, mlen, msuf)
-		if running.RnBgOracle() == 1 {
-			var si int32 = 0
-			EpOracleSplits(tape, split, osplits)
-			for si < port.CellsLen(osplits) {
-				EpSplitOracle(tape, port.CellsAt(osplits, si), head, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, gforms, gbytes, left, kseen, tags, xform, pics)
-				si += 1
+		if (pg >= skip) && (pg < stop) {
+			var wi int32 = 2 * (pg % EpWindowPages())
+			port.CellsDrop(tape, 0)
+			port.CellsAppend(tape, tapes, port.CellsAt(tspans, wi), port.CellsAt(tspans, wi+1))
+			// D1714: a page's islands charge a budget of the page's own, a
+			// copy of the document's source pixels, as a PNG page's do.
+			limits.LkBudgetCopy(limitBudget, pageBudget)
+			// D1768: the margin boxes' cells, the tape's suffix as it was built;
+			// the page is lowered in two parts at their start while no
+			// rewrite below has touched them (`ep-margin-split`).
+			var mlen int32 = EpMarginCells(geo, pg)
+			port.CellsDrop(msuf, 0)
+			if mlen <= port.CellsLen(tape) {
+				port.CellsAppend(msuf, tape, port.CellsLen(tape)-mlen, mlen)
 			}
-		}
-		if split >= 0 {
-			EpLowerParts(tape, split, lbody, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics, lst, lctm, head, held, hold)
-		} else {
-			port.CellsDrop(held, 0)
-			pdfdl.PdColourOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics)
-		}
-		if port.CellsLen(sidx) > 0 {
-			EpFormAps(subs, sidx, radii, imgrows, bgbase, pg, left, patterns, gforms, gbytes, kseen, fields, pics)
-		}
-		if sheeted == 1 {
-			sheetplan.IpSheetClose(ops, bw, bh, sbleed, smarks)
-		}
-		// D1769: the held body finished with the margin boxes'
-		// operators (and a sheet's close) is the stream the window
-		// is about to deflate, or the oracle stops here.
-		if port.CellsLen(held) > 0 {
-			var count int32 = port.CellsLen(held)
-			var offset int32 = epHeldSpill(held)
-			if offset >= 0 {
-				port.CellsRelease(held)
-				epHeldReload(offset, count, held)
+			svg = EpLowerPageParts(tape, mlen, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, pageBudget, settings.SkOf(settings.SkFilterDpi()), vidx, pidx, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+			var b0 int32 = EpMarginSplit(tape, mlen, msuf)
+			if b0 >= 0 {
+				svgimage.SiPictureRefs(tape, 0, b0, bgbase, live)
+				svgimage.SiPictureRefs(tape, b0, port.CellsLen(tape), bgbase, live)
+				EpScanPage(tape, 0, b0, faces, gspan, alphas, aseen, mseen, kseen, pairs)
+				EpScanPage(tape, b0, port.CellsLen(tape), faces, gspan, alphas, aseen, mseen, kseen, pairs)
+			} else {
+				svgimage.SiPictureRefs(tape, 0, port.CellsLen(tape), bgbase, live)
+				EpScanPage(tape, 0, port.CellsLen(tape), faces, gspan, alphas, aseen, mseen, kseen, pairs)
 			}
-			if EpHoldFinish(head, ops, port.CellsAt(lst, pdfdl.PdLowerHead()), held) != 0 {
-				panic("held-page oracle: a page's held body finished with its margin boxes is not the page's stream")
+			// P6.6: A PAGE WITH MARKS OR A BLEED (css-page-3 7.2, 7.3) one-up
+			// is its own sheet: its operators moved in past the bleed and
+			// the band and clipped to the bleed area, its marks after them,
+			// and the sheet's size where the page box's was. `psheet` keeps
+			// each page's box, bleed and marks for the PDF boxes. `head` is
+			// what goes ahead of the operators: the shift, or the sheet's
+			// opening and the shift -- made before the page is lowered, so
+			// a held body starts with it (D1769).
+			var subs *port.Cells = port.NewCells()
+			var sidx *port.Cells = port.NewCells()
+			var left int32 = EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft())
+			var bw int32 = EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth())
+			var bh int32 = EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxHeight())
+			var smarks int32 = pagectx.PcxPageSheet(geo, pg, 0)
+			var sbleed int32 = pagectx.PcxPageSheet(geo, pg, 1)
+			var hold int32 = EpHoldOn()
+			var sheeted int32 = 0
+			if acroform.AfWidgets(fields) > 0 {
+				EpFormSplit(tape, fields, radii, pg, subs, sidx)
 			}
+			pdfdl.PdShift(shift, left)
+			if smarks >= 0 {
+				port.CellsPush(psheet, bw)
+				port.CellsPush(psheet, bh)
+				port.CellsPush(psheet, sbleed)
+				port.CellsPush(psheet, smarks)
+				port.CellsPush(psheet, pagectx.PcxPageSheet(geo, pg, 2))
+			}
+			port.CellsDrop(head, 0)
+			if (wrap == 1) && (sheetplan.IpSheeted(psheet, pg) == 1) {
+				sheeted = 1
+				sheetplan.IpSheetOpen(head, bw, bh, sbleed, smarks)
+				EpCopy(shift, head)
+			} else {
+				EpCopy(shift, head)
+			}
+			var split int32 = EpMarginSplit(tape, mlen, msuf)
+			if running.RnBgOracle() == 1 {
+				var si int32 = 0
+				EpOracleSplits(tape, split, osplits)
+				for si < port.CellsLen(osplits) {
+					EpSplitOracle(tape, port.CellsAt(osplits, si), head, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, gforms, gbytes, left, kseen, tags, xform, pics)
+					si += 1
+				}
+			}
+			if split >= 0 {
+				EpLowerParts(tape, split, lbody, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics, lst, lctm, head, held, hold)
+			} else {
+				port.CellsDrop(held, 0)
+				pdfdl.PdColourOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics)
+			}
+			if port.CellsLen(sidx) > 0 {
+				EpFormAps(subs, sidx, radii, imgrows, bgbase, pg, left, patterns, gforms, gbytes, kseen, fields, pics)
+			}
+			if sheeted == 1 {
+				sheetplan.IpSheetClose(ops, bw, bh, sbleed, smarks)
+			}
+			// D1769: the held body finished with the margin boxes'
+			// operators (and a sheet's close) is the stream the window
+			// is about to deflate, or the oracle stops here.
+			if port.CellsLen(held) > 0 {
+				var count int32 = port.CellsLen(held)
+				var offset int32 = epHeldSpill(held)
+				if offset >= 0 {
+					port.CellsRelease(held)
+					epHeldReload(offset, count, held)
+				}
+				if EpHoldFinish(head, ops, port.CellsAt(lst, pdfdl.PdLowerHead()), held) != 0 {
+					panic("held-page oracle: a page's held body finished with its margin boxes is not the page's stream")
+				}
+			}
+			if EpPageWindow(head, ops, win, wspans) >= EpWindowPages() {
+				EpFlushWindowFile(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, out, xref, flush)
+			}
+			if sheeted == 1 {
+				port.CellsPush(psizes, impose.ImSheetWidth(impose.ImCut(), 1, bw, sbleed, smarks))
+				port.CellsPush(psizes, impose.ImSheetHeight(impose.ImCut(), 1, bh, sbleed, smarks))
+			} else {
+				port.CellsPush(psizes, bw)
+				port.CellsPush(psizes, bh)
+			}
+			// D1756: the names the page's finished operators use, which are
+			// its `/Resources` (`pd-pics-uses`).
+			pdfdl.PdPicsUses(pics, pageOffset+pg, ops)
 		}
-		if EpPageWindow(head, ops, win, wspans) >= EpWindowPages() {
-			EpFlushWindowFile(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, out, xref, flush)
-		}
-		if sheeted == 1 {
-			port.CellsPush(psizes, impose.ImSheetWidth(impose.ImCut(), 1, bw, sbleed, smarks))
-			port.CellsPush(psizes, impose.ImSheetHeight(impose.ImCut(), 1, bh, sbleed, smarks))
-		} else {
-			port.CellsPush(psizes, bw)
-			port.CellsPush(psizes, bh)
-		}
-		// D1756: the names the page's finished operators use, which are
-		// its `/Resources` (`pd-pics-uses`).
-		pdfdl.PdPicsUses(pics, pg, ops)
 		pg += 1
 	}
 	if port.CellsLen(wspans) > 0 {

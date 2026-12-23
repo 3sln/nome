@@ -1081,6 +1081,7 @@ export class Engine {
         }
         if (el < 0) break;
         await this._step(doc, dr, el, memo);
+        if (memo?.file) break;
       }
     } finally {
       // A TRAPPED MODULE IS NOT CALLED AGAIN (D1706): its tables may still be
@@ -1097,7 +1098,7 @@ export class Engine {
         this._giveBack();
       }
     }
-    this._nome._guardCall(() => this._x.nome_settle(this._id, h));
+    if (!memo?.file) this._nome._guardCall(() => this._x.nome_settle(this._id, h));
     this._checkStage(started);
     return doc;
   }
@@ -1136,8 +1137,15 @@ export class Engine {
   async render(source, medium) { return this._render(source, medium, { takes: [], at: 0 }); }
 
   async _render(source, medium, memo) {
+    if (!this._packs && this._generators.size === 1 && typeof this._x.nome_window_open === "function") {
+      memo.trial = { source, medium };
+    }
     const doc = await this._expandWith(source, memo);
     try {
+      if (memo.file) {
+        this.missingHyphenation = this.missingSegmentation = this.princeCompat = "";
+        return memo.file;
+      }
       await this.resolve(doc);
       const m = this._x.nome_medium(medium.inline, medium.firstRoom,
                                     medium.nextRoom, medium.mode, medium.dir);
@@ -1301,6 +1309,47 @@ export class Engine {
       try { return this._nome._guardCall(() => f(...parts.flat())); }
       finally { if (!this._nome.dead) for (const [q, m] of parts) this._nome._free(q, m); }
     };
+    if (memo?.trial && g.replayable && at === 0) {
+      const { source, medium } = memo.trial;
+      memo.trial = null;
+      const m = this._x.nome_medium(medium.inline, medium.firstRoom, medium.nextRoom, medium.mode, medium.dir);
+      try {
+        passes: for (;;) {
+          let want;
+          try {
+            want = send((...a) => this._x.nome_window_open(this._id, h, el, m, ...a),
+              source, frame.head, frame.tail, frame.state);
+            if (want === -1) break passes; // use this still-unread iterator below
+            for (let k = 0; want > 0; k++) {
+              let r;
+              try { r = await rows.next(want); } catch (e) { throw failed(k, e); }
+              const feed = (...a) => this._x.nome_window_feed(this._id, h, ...a);
+              want = !r || r.done ? this._nome._guardCall(() => feed(0, -1)) : send(feed, String(r.value ?? ""));
+              for (let round = 0; want === -3 && round < 16; round++) {
+                if (!(await supplyRenderAssets(this, doc))) { want = -1; break; }
+                want = this._nome._guardCall(() => feed(0, -2));
+              }
+            }
+          } catch (e) {
+            try { await close(); } catch { /* keep the first failure */ }
+            throw e;
+          }
+          try { await close(); } catch (e) { throw failed(-2, e); }
+          if (want === -2) {
+            const n = this._x.nome_window_take(h);
+            memo.file = new Uint8Array(this._x.memory.buffer, this._x.nome_result_ptr(), n).slice();
+            return;
+          }
+          if (want !== 0) return this._generate(doc, dr, el, g, memo);
+          try {
+            const next = await g.open(new ExpandContext(this, doc, dr, el));
+            rows = next?.rows;
+            if (!rows || typeof rows.next !== "function") throw new TypeError("open answered no rows");
+            frame = { head: String(next.head ?? ""), tail: String(next.tail ?? ""), state: String(next.state ?? "") };
+          } catch (e) { throw failed(-1, e); }
+        }
+      } finally { if (!this._nome.dead) this._x.nome_medium_drop(m); }
+    }
     try {
       let want = send((...a) => this._x.nome_gen_open(this._id, h, el, ...a), frame.head, frame.tail, frame.state);
       if (rows === null) {

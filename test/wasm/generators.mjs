@@ -99,3 +99,32 @@ const got = words.join(" ");
 const expect = "same(nexts=16) next:refused:generator-failed:named:cause:closes=1 open:refused:generator-failed:named:cause:closes=0 close:refused:generator-failed:named:cause:closes=1 bytes:limit:generated-bytes:closes=1 gas:limit:work:closes=1 async-same";
 if (got !== expect) { console.log(`FAIL generators through the SDK\n    got:  ${got}\n    want: ${expect}`); process.exit(1); }
 console.log("generators through the SDK: its rows as DSD (sync and async iterators); failures with their cause, limits by name, close once");
+
+// Cross a real window boundary with a deferred, replayable source.
+const sheet = "<!doctype html><style>@page{size:440px 450px;margin:30px;@bottom-right{content:counter(page) '/' counter(pages)}}body{page:ledger;margin:0}x-ledger{display:block}</style>";
+const frame = HEAD.replace("text-align:right", "text-align: right").replace("<tbody>", "<tfoot><tr><td>Total</td><td>All</td></tr></tfoot><tbody>");
+const source = sheet + "<x-ledger></x-ledger>";
+const paper = new sdk.Medium(440*64, 450*64, 450*64);
+let opens = 0, closes = 0;
+const hints = new Set();
+const fresh = await sdk.loadFrom(wasm);
+const asyncLedger = fresh.config().generator("x-ledger", async () => {
+  opens++;
+  let at = 0;
+  return { head: frame, tail: TAIL, rows: {
+    async next(want) {
+      hints.add(want);
+      if (at === 2300) return { done: true };
+      let value = "";
+      for (let i = 0; i < want && at < 2300; i++) value += row(at++);
+      return { value };
+    },
+    async close() { closes++; }
+  } };
+}, { replayable: true }).build();
+const pulled = await asyncLedger.render(source, paper);
+const allRows = Array.from({ length: 2300 }, (_, i) => row(i)).join("");
+const reference = await fresh.config().build().render(source.replace("</x-ledger>",
+  `<template shadowrootmode="open">${frame}${allRows}${TAIL}</template></x-ledger>`), paper);
+if (opens !== closes || hints.size < 2 || !same(reference, pulled))
+  throw Error(`windowed async ledger: ${opens} opens, ${closes} closes, hints ${[...hints]}, bytes ${pulled.length}/${reference.length}`);

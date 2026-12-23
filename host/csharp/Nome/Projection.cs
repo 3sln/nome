@@ -169,12 +169,14 @@ public sealed class Projection {
     internal int EmitFile(PaintInputs pin, byte[][] pictures, int bgBase, byte[][] faces,
             Nome.Port.Cells boxes, Nome.Port.Cells nodes, Nome.Port.Cells attrs, Nome.Port.Cells text,
             byte[] t, Nome.Port.Cells rows, byte[] baseurl, Nome.Port.Cells links, Nome.Port.Cells output, Nome.Port.Cells sourceBudget, Nome.Port.Cells preferences, Nome.Port.Cells job,
-            Nome.Port.Cells kids, Nome.Port.Cells pgen, Nome.Port.Cells gcx, Nome.Port.Cells sizes, Nome.Port.Cells lens) {
+            Nome.Port.Cells kids, Nome.Port.Cells pgen, Nome.Port.Cells gcx, Nome.Port.Cells sizes, Nome.Port.Cells lens, Nome.Engine.GenWindow win) {
+        if (win == null) win = new Nome.Engine.GenWindow();
         Nome.Port.Cells rasterBudget=Nome.Port.NewCells();Nome.Limits.LkBudgetCopy(sourceBudget,rasterBudget);
-        return Nome.Emitfile.EfEmitJob(pin.Steps, pin.Colours, pin.Borders, pin.Radii,
+        return Nome.Emitfile.EfStep(pin.Steps, pin.Colours, pin.Borders, pin.Radii,
             pin.Images, pin.Lattice, pin.Index, placed, windows, frags, texts, runs,
             mode, geo, prog, pages, pictures, svg, bgBase, faces, uni, boxes, nodes, attrs, text,
-            t, rows, baseurl, links, pin.Tags, output, rasterBudget, preferences, job, kids, pgen, gcx, state, pin.Plan, sizes, lens);
+            t, rows, baseurl, links, pin.Tags, output, rasterBudget, preferences, job, kids, pgen, gcx, state, pin.Plan, sizes, lens,
+            win.st, win.index, win.sizes, win.sheets, win.xref, win.pics, win.seen, win.pairs, win.map);
     }
 
     internal void PrepareSVG(Nome.Engine e,Nome.Document d) {

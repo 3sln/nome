@@ -2,7 +2,7 @@
 ;; at the keys ef-picture-keys requests and the existing SPEC 5.6 tables.
 ;; Codecs, URL parsing, resource ordering and the whole PDF sequence are kin's.
 (ns nome.emitfile
-  (:require [nome.sheetplan :refer [ip-check]]
+  (:require [nome.pull :refer [pl-last]] [nome.sheetplan :refer [ip-check]]
             [nome.pjwindow :refer [pw-plan pw-pages]]
             [nome.running :refer [rn-bg-oracle]]
             [nome.settings :refer [sk-of sk-mode sk-up sk-forms-on sk-output-format sk-raster-dpi sk-svg-text sk-filter-dpi]]
@@ -23,7 +23,7 @@
             [nome.dlbuild :refer [im-id im-stride]]
             [nome.lang :refer [I32 I64 Blob Blobs Cells Bytes new-cells new-bytes
                               bytes-push bytes-blob blobs-at blobs-len i32 i64]]
-            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-append cells-fill blob-len blob-u8 sink-put raster-each]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-swap cells-append cells-fill blob-len blob-u8 sink-put raster-each]]
             [nome.limits :refer [lk-budget-copy]]
             [nome.dom :refer [node-count node-at nf-kind nk-element nk-text nf-start nf-span nf-next nf-attrs nf-parent nf-tag first-child
                               attr-at af-name af-name-span af-next af-value af-value-span text-eq]]
@@ -1033,8 +1033,39 @@
     (if (== (sink-put out) 1) (cells-drop out 0)))
   (return 0))
 
+(defn ^I32 ef-prior [^:mut ^Cells dst ^Cells src ^I32 start ^I32 end ^I32 base]
+  (comment "Append unseen runs. A ligature has several pairs for its key.")
+  (let [^:mut ^I32 i start]
+    (while (< i end)
+      (let [^I32 key (cells-at src i) ^:mut ^I32 j base ^I32 first i]
+        (while (and (< j (cells-len dst)) (!= (cells-at dst j) key)) (set j (+ j 2)))
+        (while (and (< i end) (== (cells-at src i) key)) (set i (+ i 2)))
+        (if (== j (cells-len dst)) (cells-append dst src first (- i first))))))
+  (return 0))
+
+(defn ^I32 ef-merge-map [^:mut ^Cells cmap ^Cells uni ^Cells cursor-state]
+  (comment "Text visits rows in reverse order, then the frame and shell.")
+  (comment "Margin glyphs follow in their own reverse walk. Prepend the")
+  (comment "newest window to each, retaining first use independently.")
+  (let [^Cells joined (new-cells) ^I32 body (cells-at cursor-state 14)
+        ^I32 margin (cells-at cursor-state 15) ^:mut ^I32 cut 0]
+    (if (== (cells-len cmap) 0)
+      (cells-append joined uni 0 margin)
+      (do (cells-append joined uni 0 body)
+          (ef-prior joined cmap 1 (cells-at cmap 0) 0)))
+    (set cut (cells-len joined))
+    (cells-append joined uni margin (- (cells-len uni) margin))
+    (if (> (cells-len cmap) 0)
+      (ef-prior joined cmap (cells-at cmap 0) (cells-len cmap) cut))
+    (if (== (pl-last cursor-state) 1)
+      (cells-swap joined cmap)
+      (do (cells-drop cmap 0) (cells-push cmap (+ cut 1))
+          (cells-append cmap joined 0 (cells-len joined)))))
+  (return 0))
+
 (declarefn ef-emit-held)
 
+(declarefn ef-step)
 (defn ^:pub ^I32 ef-emit-job [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                           ^Cells paintimages ^Cells lattice ^Cells paintindex
                           ^Cells placed ^Cells windows ^Cells frags ^Cells texts ^Cells runs
@@ -1044,13 +1075,25 @@
                           ^:mut ^Cells tags ^:mut ^Cells out ^:mut ^Cells limit-budget ^Cells preferences
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state
                           ^Cells recipe ^Cells font-sizes ^Cells lens]
+  (return (ef-step steps colours borders radii paintimages lattice paintindex placed windows frags texts runs mode geo prog pages pictures svgprepared bgbase faces uni boxes nodes attrs text t rows baseurl links tags out limit-budget preferences job kids pgen gcx state recipe font-sizes lens (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
+
+(defn ^:pub ^I32 ef-step [^Cells steps ^Cells colours ^Cells borders ^Cells radii
+                          ^Cells paintimages ^Cells lattice ^Cells paintindex
+                          ^Cells placed ^Cells windows ^Cells frags ^Cells texts ^Cells runs
+                          ^I32 mode ^Cells geo ^I32 prog ^I32 pages ^Blobs pictures ^Cells svgprepared ^I32 bgbase
+                          ^Blobs faces ^Cells uni ^Cells boxes ^Cells nodes ^Cells attrs ^:mut ^Cells text
+                          ^Blob t ^Cells rows ^Blob baseurl ^Cells links
+                          ^:mut ^Cells tags ^:mut ^Cells out ^:mut ^Cells limit-budget ^Cells preferences
+                          ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state
+                          ^Cells recipe ^Cells font-sizes ^Cells lens
+                          ^Cells cursor-state ^:mut ^Cells index ^:mut ^Cells sizes ^:mut ^Cells psheet ^:mut ^Cells fxref ^:mut ^Cells pics ^:mut ^Cells kseen ^:mut ^Cells pairs ^:mut ^Cells cmap]
   (comment "`ef-emit-budget` with the job's inputs (`nome.pdfjob`), and the")
   (comment "file's last bytes handed to the host's sink (BG1a): a host that")
   (comment "installed one finds `out` empty and every byte in its sink.")
   (let [^I32 answer (ef-emit-held steps colours borders radii paintimages lattice paintindex placed windows frags
                                   texts runs mode geo prog pages pictures svgprepared bgbase faces uni boxes nodes
                                   attrs text t rows baseurl links tags out limit-budget preferences job kids pgen
-                                  gcx state recipe font-sizes lens)]
+                                  gcx state recipe font-sizes lens cursor-state index sizes psheet fxref pics kseen pairs cmap)]
     (ef-sink-rest out)
     (return answer)))
 
@@ -1062,7 +1105,8 @@
                           ^Blob t ^Cells rows ^Blob baseurl ^Cells links
                           ^:mut ^Cells tags ^:mut ^Cells out ^:mut ^Cells limit-budget ^Cells preferences
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state
-                          ^Cells recipe ^Cells font-sizes ^Cells lens]
+                          ^Cells recipe ^Cells font-sizes ^Cells lens
+                          ^Cells cursor-state ^:mut ^Cells index ^:mut ^Cells sizes ^:mut ^Cells psheet ^:mut ^Cells fxref ^:mut ^Cells pics ^:mut ^Cells kseen ^:mut ^Cells pairs ^:mut ^Cells cmap]
   (comment "`ef-emit-job`'s file, held in `out` but for what `pw-flush` handed over.")
   (let [^Cells profiles (new-cells)]
     (jb-profile-table job profiles)
@@ -1077,10 +1121,10 @@
                             t rows tags out limit-budget profiles))))
   (ip-check (sk-of (sk-mode)) (sk-of (sk-up)) (st-enabled))
   (let [^Cells imgbytes (new-cells) ^Cells images (new-cells)
-        ^Cells streams (new-cells) ^Cells index (new-cells) ^Cells sizes (new-cells)
+        ^Cells streams (new-cells)
         ^Cells patterns (new-cells) ^Cells gforms (new-cells) ^Cells gbytes (new-cells)
         ^Cells alphas (new-cells) ^Cells keeps (new-cells) ^Cells kspan (new-cells)
-        ^Cells fields (new-cells) ^Cells psheet (new-cells)
+        ^Cells fields (new-cells)
         ^Cells zout (new-cells) ^Cells ztmp (new-cells) ^Cells zst (new-cells)
         ^Cells zhead (new-cells) ^Cells zprev (new-cells) ^Cells zbest (new-cells) ^Cells ztoks (new-cells)]
     (comment "D1793: one deflater for the serial work, from input pictures through")
@@ -1106,9 +1150,9 @@
     (comment "as the window is deflated.")
     (comment "D1651: and the pictures each page draws (`pd-pics-begin`), which")
     (comment "its resources name.")
-    (let [^Cells xform (new-cells) ^Cells fxref (new-cells) ^Cells pics (new-cells)]
-      (pd-pics-begin pics)
-      (if (== (pd-early-file job) 1) (pw-begin out fxref))
+    (let [^Cells xform (new-cells)]
+      (if (== (cells-len pics) 0) (pd-pics-begin pics))
+      (if (and (== (cells-len fxref) 0) (== (pd-early-file job) 1)) (pw-begin out fxref))
       (pd-transform job xform)
       (comment "BG2b-4b (D1715): the window plan, for the BG gate build's oracle.")
       (let [^Cells plan (new-cells)]
@@ -1117,8 +1161,16 @@
                   frags texts runs mode geo prog pages images imgbytes svgprepared bgbase faces streams index sizes
                   patterns gforms gbytes alphas keeps kspan tags limit-budget fields xform psheet
                   (ef-wrap-one-up job) out fxref (pd-streams-file job) pics plan recipe boxes kids nodes attrs text t rows font-sizes lens
-                  zout ztmp zst zhead zprev zbest ztoks uni))
-      (return (ef-file-early faces keeps kspan uni streams index sizes alphas imgbytes images patterns
+                  zout ztmp zst zhead zprev zbest ztoks uni cursor-state kseen pairs))
+      (if (> (cells-len cursor-state) 0)
+        (do (ef-merge-map cmap uni cursor-state)
+            (if (== (pl-last cursor-state) 0)
+              (do (pw-flush out fxref) (return 1))))
+        (return (ef-file-early faces keeps kspan uni streams index sizes alphas imgbytes images patterns
+                      gforms gbytes boxes nodes attrs text t rows baseurl placed windows links
+                      geo prog tags out preferences fields job kids pgen gcx state psheet svgprepared frags
+                      paintimages borders fxref pics zout ztmp zst zhead zprev zbest ztoks)))
+      (return (ef-file-early faces keeps kspan cmap streams index sizes alphas imgbytes images patterns
                       gforms gbytes boxes nodes attrs text t rows baseurl placed windows links
                       geo prog tags out preferences fields job kids pgen gcx state psheet svgprepared frags
                       paintimages borders fxref pics zout ztmp zst zhead zprev zbest ztoks)))))

@@ -778,6 +778,37 @@ cat >> "$work/gen.clj" <<'CLJGEN'
       (nome/settle eng doc)
       (nome/resolve eng doc)
       (let [p (nome/project eng doc m)] (nome/emit eng p doc)))))
+;; A replayable cursor in a named flow. The host awaits batches between
+;; steps. Compare the complete file with a document using literal rows.
+(let [cfg (nome/config)
+      _ (nome/config-generator cfg "x-ledger" "ledger@1")
+      eng (nome/engine cfg)
+      src "<!doctype html><style>@page{size:440px 450px;margin:30px;@bottom-right{content:counter(page) '/' counter(pages)}}body{page:ledger;margin:0}x-ledger{display:block}</style><x-ledger></x-ledger>"
+      paper (nome/medium 28160 28800 28800 0 0)
+      frame (str/replace (str/replace head "text-align:right" "text-align: right") "<tbody>" "<tfoot><tr><td>Total</td><td>All</td></tr></tfoot><tbody>")
+      doc (nome/parse eng src) dr (nome/driver eng doc)
+      el (nome/driver-next dr doc)
+      hints (atom #{})
+      pulled (try
+               (loop [pass 0]
+                 (when (> pass 3) (throw (ex-info "unexpected reopen" {})))
+                 (let [cursor (open-rows {:n 2300})
+                       status (try
+                                (loop [want (nome/generator-window-open eng doc el paper src frame tail "")]
+                                  (if (pos? want)
+                                    (do (swap! hints conj want)
+                                        (recur (nome/generator-window-feed eng doc ((:next cursor) want))))
+                                    want))
+                                (finally ((:close cursor))))]
+                   (case (long status)
+                     0 (recur (inc pass))
+                     -2 (nome/generator-window-take doc)
+                     (throw (ex-info "window declined" {:status status})))))
+               (finally (nome/driver-drop dr)))
+      literal (str/replace src "</x-ledger>" (str "<template shadowrootmode=\"open\">" frame (apply str (map row (range 2300))) tail "</template></x-ledger>"))
+      reference (nome/render (nome/engine (nome/config)) literal paper)]
+  (when-not (and (= pulled reference) (seq pulled) (> (count @hints) 1))
+    (throw (ex-info "windowed pod ledger differs" {:hints @hints}))))
 (defn word [label place plan want-closes & [limit]]
   (reset! log {})
   (let [msg (try (render-gen plan limit) "no-error" (catch Exception e (ex-message e)))

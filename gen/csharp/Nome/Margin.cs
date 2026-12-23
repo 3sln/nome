@@ -3494,7 +3494,7 @@ internal static class Margin {
     public static int MgWindowPages() {
         return 64;
     }
-    internal static int MgPassWindow(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells dsizes, Port.Cells dlens, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells pgc, Port.Cells run, Port.Cells rnames, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells rx, Port.Cells sx, Port.Cells rc, Port.Cells sc, Port.Cells ins, Port.Cells pictures, Port.Cells text, int dlen, Port.Cells docbg, int p0, int p1) {
+    internal static int MgPassWindow(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells dsizes, Port.Cells dlens, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells pgc, Port.Cells run, Port.Cells rnames, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells rx, Port.Cells sx, Port.Cells rc, Port.Cells sc, Port.Cells ins, Port.Cells pictures, Port.Cells text, int dlen, Port.Cells docbg, int p0, int p1, int total, Port.Cells cursorState) {
         // BG1c (D1638): pages `p0` to `p1` of `mg-pass`: their margin boxes
         // as one synthetic document whose arenas are this call's own, laid
         // out and painted into `mtape` (`mg-boxes`). Answers how many it drew,
@@ -3531,10 +3531,15 @@ internal static class Margin {
                 Port.CellsPush(ins, Cascadeloop.CwPageInset(pcand, cdt, cdx, cdb, side, MgGeo(geo, prog, p, 0), MgGeo(geo, prog, p, 1), root, vw, vh));
                 side += 1;
             }
+            if (Port.CellsLen(cursorState) > 0) {
+                if ((p < Pull.PlSkip(cursorState)) || (p >= Pull.PlStop(cursorState))) {
+                    which = 16;
+                }
+            }
             while (which < 16) {
                 MgFrameCands(cpg, geo, p, Cascadeloop.CwMarginCode(k, which), bcand);
                 if (MgText(bcand, Props.PropContent(), cdt, cdx, cdb, v) == 1) {
-                    if (MgContentIndexed(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps, gcx, rx, sx, rc, sc) == 1) {
+                    if (MgContentIndexed(v, p, total, pgc, run, rnames, str, snames, svals, elems, cps, gcx, rx, sx, rc, sc) == 1) {
                         int el = Dom.NewElement(nodes, 0, 0, -1, 0);
                         int bw = Cascade.CcWinner(bcand, Props.PropBackgroundImage());
                         Dom.AppendChild(nodes, 0, el);
@@ -3612,7 +3617,7 @@ internal static class Margin {
         }
         return 1;
     }
-    internal static int MgPassRun(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells dsizes, Port.Cells dlens, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells pgc, Port.Cells run, Port.Cells rnames, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells rx, Port.Cells sx, Port.Cells rc, Port.Cells sc, Port.Cells ins, Port.Cells pictures, Port.Cells text, int dlen, int wpages) {
+    internal static int MgPassRun(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells dsizes, Port.Cells dlens, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells pgc, Port.Cells run, Port.Cells rnames, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells rx, Port.Cells sx, Port.Cells rc, Port.Cells sc, Port.Cells ins, Port.Cells pictures, Port.Cells text, int dlen, int wpages, int total, Port.Cells cursorState) {
         // `mg-pass`'s pages, `wpages` at a time (BG1c, D1638): the margin
         // boxes of a window as one synthetic document (`mg-pass-window`), its
         // arenas that call's own. Answers how many margin boxes it drew.
@@ -3637,7 +3642,7 @@ internal static class Margin {
                 p1 = pages;
             }
             Port.CellsPush(wspan, Port.CellsLen(wuni));
-            int got = MgPassWindow(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, wuni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, dlen, docbg, p0, p1);
+            int got = MgPassWindow(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, wuni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, dlen, docbg, p0, p1, total, cursorState);
             if (got >= 0) {
                 drawn += got;
             } else if (Port.CellsLen(mtape) > 0) {
@@ -3686,7 +3691,7 @@ internal static class Margin {
         }
         return drawn;
     }
-    public static int MgPass(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells mboxes, Port.Cells mkids, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells state, Port.Cells dsizes, Port.Cells dlens, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells sp, Port.Cells lag) {
+    public static int MgPass(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells mboxes, Port.Cells mkids, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells state, Port.Cells dsizes, Port.Cells dlens, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells sp, Port.Cells lag, Port.Cells cursorState) {
         // Every page's margin boxes, laid out and painted into `mtape`; the
         // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
         // the root element (the main document's), `rows` and `t` its
@@ -3727,9 +3732,15 @@ internal static class Margin {
         Port.Cells rc = Port.NewCells();
         Port.Cells sc = Port.NewCells();
         int ustart = Port.CellsLen(uni);
+        int total = pages;
         Port.CellsDrop(mkeys, 0);
         Generated.GnPictureList(dboxes, dnodes, t, rows, dimgs, dpgen, pictures);
         MgPageCountersFrames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc);
+        if ((Port.CellsLen(cursorState) > 0) && (pages > 0)) {
+            Port.CellsSet(pgc, 0, 1);
+            Port.CellsSet(pgc, 1, Pull.PlOffset(cursorState));
+            total = Pull.PlTotal(cursorState);
+        }
         MgRunningTable(dboxes, dnodes, t, rows, state, pages, sp, run, rnames);
         MgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, str, snames, svals);
         MgNameGroups(run, MgRunStride(), rnames, 0, rx);
@@ -3752,7 +3763,7 @@ internal static class Margin {
             tx += 1;
         }
         // BG1c (D1638): ONE SYNTHETIC DOCUMENT A WINDOW (`mg-pass-run`).
-        int drawn = MgPassRun(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, uni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, Port.CellsLen(dtext), MgWindowPages());
+        int drawn = MgPassRun(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, uni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, Port.CellsLen(dtext), MgWindowPages(), total, cursorState);
         if (Running.RnBgOracle() == 1) {
             Port.Cells otape = Port.NewCells();
             Port.Cells ouni = Port.NewCells();
@@ -3763,7 +3774,7 @@ internal static class Margin {
             Port.CellsAppend(ouni, uni, 0, ustart);
             Running.RnCursorBegin(orc, Port.CellsAt(rx, 0));
             Running.RnCursorBegin(osc, Port.CellsAt(sx, 0));
-            MgPassRun(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, ouni, otape, rel, pages, mode, dir, prog, root, vw, vh, cimg, okeys, pgc, run, rnames, str, snames, svals, rx, sx, orc, osc, oins, pictures, text, Port.CellsLen(dtext), pages + 1);
+            MgPassRun(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, ouni, otape, rel, pages, mode, dir, prog, root, vw, vh, cimg, okeys, pgc, run, rnames, str, snames, svals, rx, sx, orc, osc, oins, pictures, text, Port.CellsLen(dtext), pages + 1, total, cursorState);
             if ((MgCellsSame(otape, mtape) == 0) || ((MgCellsSame(ouni, uni) == 0) || (MgCellsSame(okeys, mkeys) == 0))) {
                 throw new System.ArgumentException("BG1c oracle: the windowed margin boxes differ from the whole document's");
             }

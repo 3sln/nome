@@ -1,4 +1,4 @@
-// A command-line driver for the financial checkpoint using the staged Go API.
+// A command-line driver for the financial checkpoint using the owned Go render API.
 // Usage: financial-go INPUT OUTPUT [GENERATOR_DIR]
 package main
 
@@ -103,24 +103,13 @@ func run(input, output, fixture string) error {
 	if err != nil {
 		return err
 	}
-	document, err := engine.Expand(string(source))
-	if err != nil {
-		return err
-	}
-	if _, err := document.Resolve(engine); err != nil {
-		return err
-	}
-	projection, err := engine.Project(document, nome.Medium{Inline: 794 * 64, FirstRoom: 1123 * 64, NextRoom: 1123 * 64})
-	if err != nil {
-		return err
-	}
 	file, err := os.Create(output)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
 	writer := bufio.NewWriterSize(file, 1<<20)
-	if err := engine.EmitTo(writer, projection, document); err != nil {
+	if err := engine.RenderTo(writer, string(source), nome.Medium{Inline: 794 * 64, FirstRoom: 1123 * 64, NextRoom: 1123 * 64}); err != nil {
 		return err
 	}
 	return writer.Flush()

@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"io"
 	"nome/colorprofile"
-	"nome/pdfjob"
 	"nome/limits"
+	"nome/pdfjob"
 	"sort"
 	"strconv"
 	"strings"
@@ -17,10 +17,10 @@ import (
 	"nome/bundledfonts"
 	"nome/cascade"
 	"nome/cascadeloop"
-	"nome/cq"
-	"nome/cqstyle"
 	"nome/computed"
 	"nome/counters"
+	"nome/cq"
+	"nome/cqstyle"
 	"nome/cssvalues"
 	"nome/custom"
 	"nome/docurl"
@@ -28,19 +28,19 @@ import (
 	"nome/dombuild"
 	"nome/emitfile"
 	"nome/emitloop"
-	"nome/htmlfilter"
 	"nome/expand"
-	"nome/lazy"
-	"nome/lazyorder"
 	"nome/faceinstance"
 	"nome/generated"
+	"nome/htmlfilter"
 	"nome/hyphenreg"
-	"nome/segreg"
 	"nome/layers"
+	"nome/lazy"
+	"nome/lazyorder"
+	"nome/prince"
 	"nome/resolveloop"
 	"nome/resolveplan"
-	"nome/prince"
 	"nome/resolvesheet"
+	"nome/segreg"
 	"nome/substitute"
 	"nome/unitfaces"
 	// UNDER A NAME `TextPass`'s `lines` parameter does not shadow.
@@ -151,7 +151,7 @@ type Document struct {
 	// pcseen is the Prince names the bridge reported (B26, `prince-compat`):
 	// `nome.prince`'s record numbers, once each, in the order first met.
 	pcseen *port.Cells
-	lys        map[int32]*port.Cells
+	lys    map[int32]*port.Cells
 	// pstyle is the cascade's answer for a PSEUDO-ELEMENT, by its code --
 	// one arena each, filled on demand by `cw-pseudo`. A pseudo-element's
 	// cascade is its own (css-cascade runs one per element and per
@@ -296,11 +296,11 @@ type Document struct {
 	// `Value` once per cascade and read by `nome.usedtext`; utSeen interns
 	// identical answers. utSizes and utLens are `nome.usedlen`'s font sizes
 	// and evaluated lengths over it (D1038), extended with it.
-	utb             *port.Bytes // the table's interned texts (`su-fill`)
-	utRows          *port.Cells
+	utb    *port.Bytes // the table's interned texts (`su-fill`)
+	utRows *port.Cells
 	// D1405: the `@color-profile` table (`nome.colorprofile`), filled by
 	// Resolve and read by the computed-text table and the PDF writer.
-	profiles *port.Cells
+	profiles        *port.Cells
 	utSeen          *port.Cells    // `su-intern`'s chains
 	utShare         [5]*port.Cells // `nome.styleshare`'s arenas over it (D1091), then `su-fill`'s footer key (D1500)
 	utSizes, utLens *port.Cells
@@ -3533,11 +3533,17 @@ func (e *Engine) emitStage(p *Projection, d *Document, sink *streamSink) int32 {
 			cutProbe(d, freed)
 		}
 	}
-	answer := emitfile.EfEmitJob(paint.steps, paint.colours, paint.borders, paint.radii,
+	var ctl port.Cells
+	var arenas [8]port.Cells
+	st, pdf := &ctl, &arenas
+	if d.gens != nil && d.gens.window != nil {
+		st, pdf = &d.gens.window.st, &d.gens.window.pdf
+	}
+	answer := emitfile.EfStep(paint.steps, paint.colours, paint.borders, paint.radii,
 		paint.images, paint.lattice, paint.index, p.placed, p.windows, p.frags,
 		p.texts, p.runs, p.mode, p.geo, p.prog, p.Pages(), pictures, p.svg, bgBase, faces,
 		p.uni, d.boxes, d.Nodes, d.Attrs, d.Text, t, r, []byte(d.baseURL()), d.linkRows, paint.tags, out, rasterBudget, d.cw[8], job,
-		d.boxKids, d.pgen, d.gcx, p.state, paint.plan, d.utSizes, d.utLens)
+		d.boxKids, d.pgen, d.gcx, p.state, paint.plan, d.utSizes, d.utLens, st, &pdf[0], &pdf[1], &pdf[2], &pdf[3], &pdf[4], &pdf[5], &pdf[6], &pdf[7])
 	// With no execution frame the port installed nothing and the file is
 	// still in `out`.
 	if n := port.CellsLen(out); n > 0 {
@@ -3577,6 +3583,10 @@ func (e *Engine) render(source string, m Medium) []byte {
 func (e *Engine) renderWith(source string, m Medium, memo *genMemo) []byte {
 	leave := e.cfg.execution.Enter()
 	defer leave()
+	var buf bytes.Buffer
+	if e.renderWindows(&buf, source, m, memo) {
+		return buf.Bytes()
+	}
 	d := e.expandAs(source, true, memo)
 	d.renderOwned = true
 	d.resolve(e)
@@ -3718,12 +3728,20 @@ func (e *Engine) projectOnce(d *Document, m Medium) *Projection {
 	if d.renderOwned {
 		owned = 1
 	}
-	projloop.PjProject(d.boxes, d.boxKids, d.Nodes, d.Attrs, d.Text, t, r, sz, l,
+	var ctl, summary port.Cells
+	st, sum := &ctl, &summary
+	if d.gens != nil && d.gens.window != nil {
+		st, sum = &d.gens.window.st, &d.gens.window.summary
+	}
+	projloop.PjStep(d.boxes, d.boxKids, d.Nodes, d.Attrs, d.Text, t, r, sz, l,
 		d.wmTable(), imgs, faces, fdesc, fspan, facts, model, brk,
 		names, gtext, d.autoBlock, d.linkRows, frags,
 		placed, windows, texts, runs, uni, out, info, d.cw[8], d.cdt, d.cw[3],
 		d.cw[4], d.pgen, d.pimg, d.gcx, d.style, d.styleIndex, d.cnames, d.ctext, geo, rootBox, m.Inline, m.FirstRoom, m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize,
-		d.utShare[1], d.cfg.ViewportWidth, d.cfg.ViewportHeight, d.vp, d.cssImageTable(), skeys, spics, owned)
+		d.utShare[1], d.cfg.ViewportWidth, d.cfg.ViewportHeight, d.vp, d.cssImageTable(), skeys, spics, owned, st, sum)
+	if port.CellsLen(info) == 0 {
+		return nil
+	}
 	if projectionProbe != nil {
 		projectionProbe(info)
 	}
@@ -3852,6 +3870,9 @@ func (e *Engine) RenderTo(w io.Writer, source string, m Medium) (err error) {
 func (e *Engine) renderTo(w io.Writer, source string, m Medium, memo *genMemo) {
 	leave := e.cfg.execution.Enter()
 	defer leave()
+	if e.renderWindows(w, source, m, memo) {
+		return
+	}
 	d := e.expandAs(source, true, memo)
 	d.renderOwned = true
 	d.resolve(e)

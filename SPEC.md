@@ -697,7 +697,21 @@ tree made must be numbered after everything that outlives it.
   when the attempt is the last -- no face pending, or nothing emission draws
   that could ask for one. The PDF is unchanged (`bb bglazy` renders every case
   with the cut). It lowers no peak: the peak is the projection rounds'.
-* **Windows (not yet, BG2b-4b).** Layout reaching a held host materialises its
+* **Generator windows (D1818).** In the restricted class in §2.0.5
+  the host rebuilds the frame with its resident rows at each step.
+  The table measure fold retains column maxima across steps. A subsequent
+  step supplies those maxima to the normal width solver before flow.
+  Until end of input, the final page is provisional. Accept at most 64
+  complete pages, retain the remaining rows and one or two predecessors
+  for border collapse and row parity, fetch and retry from the unaccepted
+  page. When a cell spans the proposed cut, back up to the last page
+  boundary without a cell continuation. If no safe cut exists the
+  count trial declines the optimization.
+  Count and write use identical cuts. The write pass carries page numbering,
+  PDF object offsets and font use across steps, discarding the replayed
+  prefix. The window bounds the number of resident rows for a bounded
+  row density and chunk size. It places no absolute bound on bytes.
+* **General shadow windows (planned, BG2b-4b).** Layout reaching a held host materialises its
   shadow tree a page window at a time (its top-level children
   that fill the window): the nodes appended above the node mark, cascaded with
   the host's computed style as their inheritance parent, its own sheets and the
@@ -728,32 +742,48 @@ its open function is called with the element's context (§2.0.2) and answers a
   is that document's byte for byte (`bb limits`, every host). Rows go into the
   shadow root ONLY: outer selectors do not see them and the generator ships its
   own sheet in `head` (or the host's `::part()` hooks), which is what lets a
-  later release lay a host out a window at a time (§2.0.4) without the outer
+  single-use render lay a host out a window at a time (§2.0.4) without the outer
   cascade ever holding its rows. A chunk is one or more COMPLETE rows -- markup
   balanced at the insertion point the head leaves (inside a `<tbody>`, a run of
-  `<tr>`s) -- because BG2b-4 will parse chunks a window at a time; that is the
-  contract today, though the eager drain does not check it.
+  `<tr>`s) -- so a window can start at a chunk boundary.
 * **Pull, with a hint.** `want` is the rows nome would like next: about one and
   a half pages (`gr-want`, kin's `nome.bulkgen`: the rows a page measured, times
   1.5, rounded up; 32 a page before one is measured, so 48 today). It is a hint,
   not a contract: a chunk may hold fewer or more rows, and an empty chunk is a
   chunk. `end` (Go `ok == false`, Rust `None`, Java and C# `null`) says the rows
   have ended.
-* **When the rows are read.** Today the engine drains every chunk, in order, at
-  expansion, into the shadow root -- which is correct and is the eager form
-  (§2.0.4: `Expand` is still "expanded HTML is still just HTML"). The host
-  reads chunk *i* through one cursor that answers from the memo when it has the
-  chunk and from the generator when it does not, so when BG2b-4 pulls a host's
-  rows a window at a time it is the same cursor asked later, not a new API.
-* **Memoised unless replayable.** By default nome MEMOISES: each chunk is read
-  once a render, and a second pass over the document within the same render
-  replays the memo -- today the render a `Packs` answer runs again (D1462), and
-  BG2b-4's windows and later rounds. A registration may declare itself
-  `replayable` (it answers the same chunks every time it is opened for the same
-  element); nome then keeps nothing and opens it again for each pass. Either
-  way the chunks of one render must not depend on when they were pulled (§2.0,
-  property 4). The memo is in memory today; the owner's decision is memory by
-  default and disk only through an embedder spill port.
+* **When the rows are read (D1818).** Explicit expansion and inspection
+  consume the complete answer in order. An owned render on the four native
+  engines can instead leave an empty framed shadow at expansion and ask for
+  chunks as it projects each window. The current class is a single
+  host in a named-page flow with one layout, a rectangular
+  automatic table, repeated one-row header and footer, text cells, and
+  no cross-window layout feedback. The source and frame screen, grid
+  check and projection checks in `nome.pull` and `nome.projloop` can
+  reject a candidate. A rejected trial returns to ordinary expansion.
+* **Replay and lifetime.** The default registration memoises chunks in
+  memory for the render, including retries for resources. A `replayable`
+  source must give the same frame and ordered row content on each open,
+  including when the hint changes. The engine may close a trial early.
+  The window path measures all rows once into a column summary (§2.0.4),
+  counts pages on a second open and emits on a third. It retains no
+  previous chunk list. All three passes use the same snapshot. Each
+  pass charges its frame and chunks cumulatively, including empty chunks.
+  On the native path an eligible one-shot source opens just once. Its
+  measurement pass records the class and text fields and their boundaries
+  (`pl-values`). Count and write reconstruct only the current window.
+  A late decline reconstitutes the prefix for the ordinary memo and
+  finishes draining the same cursor.
+* **Client steps.** The JS SDK drives a replayable iterator between steps.
+  A pod client with a stable snapshot can call `generator-window-open`
+  with engine, document, pending element, medium, source, head, tail and
+  state. A positive return is the next hint. Send a chunk or nil at EOF
+  via `generator-window-feed` with engine and document. Close and reopen
+  at zero. At −2 close and read the PDF as hex with
+  `generator-window-take` on the document. At −1 close and use standard
+  expansion from the start. Each source is the client's to close even
+  after an error. The Wasm host can also suspend for deferred resources
+  and retry the step without consuming more input.
 * **Close always runs.** `close` is called exactly once for every row source
   `open` answered: after the end, after an error from `next`, after a refusal
   (a limit breach) and after a failure elsewhere in the expansion. A source

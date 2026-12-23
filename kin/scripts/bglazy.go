@@ -119,6 +119,7 @@ func report(s string) []string {
 }
 
 func main() {
+	windowOracle()
 	// bglazy CASES[,CASES...] [filter] [-v]: every case file in turn.
 	filter, verbose := "", ""
 	if len(os.Args) > 2 {
@@ -347,4 +348,133 @@ func boxOrder(cases []kase, filter string, m nome.Medium) bool {
 	fmt.Printf("  bglazy box order: %d of %d renders unchanged by renumbering (%d renumbered a box)\n",
 		ok, total, reached)
 	return ok == total && reached > 0
+}
+
+// The last row sets the first column's minimum. Alternating backgrounds,
+// repeated totals and the page count exercise both sides of the cut.
+type ledgerRows struct {
+	at, end, fail int
+	closed        *int
+	mode          string
+}
+
+func (r *ledgerRows) Next(want int) (string, bool, error) {
+	if r.at >= r.end {
+		return "", false, nil
+	}
+	if r.fail > 0 && r.at >= r.fail {
+		return "", false, fmt.Errorf("cursor stopped")
+	}
+	var b strings.Builder
+	for i := 0; i < min(want, 37) && r.at < r.end; i++ {
+		r.at++
+		value := strconv.Itoa(r.at)
+		if r.end == 2380 && (r.at%7 == 2 || r.at%13 == 0) {
+			value = strings.Repeat("Trade receivables and non-current liabilities ", 6)
+		}
+		if r.at == r.end {
+			value = "Final-wide-column-123456789"
+		}
+		fmt.Fprintf(&b, "<tr><td class=\"v\">%s</td><td>Entrée %d</td></tr>\n", value, r.at)
+	}
+	if r.mode == "decline" && r.at >= 2300 {
+		return strings.Replace(b.String(), "<td>", `<td data-a="1">`, 1), true, nil
+	}
+	return b.String(), true, nil
+}
+func (r *ledgerRows) Close() error {
+	*r.closed++
+	if r.mode == "close" {
+		return fmt.Errorf("cursor stopped")
+	}
+	return nil
+}
+
+func windowOracle() {
+	const src = `<!doctype html><style>@page {size:440px 450px;margin:30px;@bottom-right{content:counter(page) "/" counter(pages)}}body{page:ledger;margin:0}x-rows{display:block}</style><x-rows></x-rows>`
+	const head = `<style>table{width:100%;border-collapse:collapse;font:12px sans-serif}td{border-bottom:1px solid #888}tbody tr:nth-child(even){background:#eee}</style><table><thead><tr><th>ID</th><th>Name</th></tr></thead><tfoot><tr><td>Total</td><td>All</td></tr></tfoot><tbody>`
+	m := nome.Medium{Inline: 440 * 64, FirstRoom: 450 * 64, NextRoom: 450 * 64}
+	for _, n := range []int{3000, 12000, 2380} {
+		var ref []byte
+		for _, mode := range []string{"drain", "pull", "once", "error", "decline", "close"} {
+			if n == 2380 && mode != "drain" && mode != "pull" {
+				continue
+			}
+			if n > 3000 && (mode == "decline" || mode == "close") {
+				continue
+			}
+			opens, closed, peak, writes := 0, 0, 0, 0
+			cfg := nome.NewConfig()
+			cfg.Generator("x-rows", func(*nome.Context) (nome.Frame, nome.Generator, error) {
+				opens++
+				fail := 0
+				if mode == "error" && opens == 2 {
+					fail = 2300
+				}
+				return nome.Frame{Head: head, Tail: "</tbody></table>"}, &ledgerRows{0, n, fail, &closed, mode}, nil
+			}, nome.GenOptions{Replayable: mode == "pull" || mode == "error"})
+			e, err := nome.New(cfg)
+			if err != nil {
+				panic(err)
+			}
+			nome.ObserveWindow(func(buf []byte, cut, phase int32) {
+				peak = max(peak, bytes.Count(buf, []byte("<tr>")))
+				if phase == 2 {
+					writes++
+				}
+			})
+			var got []byte
+			if mode == "drain" {
+				d, x := e.Expand(src)
+				if x != nil {
+					panic(x)
+				}
+				if _, x = d.Resolve(e); x != nil {
+					panic(x)
+				}
+				p, x := e.Project(d, m)
+				if x != nil {
+					panic(x)
+				}
+				got, err = e.Emit(p, d)
+			} else {
+				got, err = e.Render(src, m)
+			}
+			if (mode == "once" || mode == "decline" || mode == "close") && opens != 1 {
+				panic("reopened a one-shot source")
+			}
+			nome.ObserveWindow(nil)
+			if closed != opens {
+				panic(fmt.Sprintf("generator closed %d of %d sources", closed, opens))
+			}
+			if mode == "error" || mode == "close" {
+				if err == nil || !strings.Contains(err.Error(), "generator-failed") || !strings.Contains(err.Error(), "cursor stopped") {
+					panic(fmt.Sprintf("lost generator error: %v", err))
+				}
+				continue
+			}
+			if err != nil {
+				panic(err)
+			}
+			if mode == "drain" {
+				ref = got
+				continue
+			}
+			if mode == "decline" {
+				if peak == 0 || writes != 0 || !bytes.Equal(ref, got) {
+					panic("a late one-shot decline lost the cursor prefix or remainder")
+				}
+				continue
+			}
+			if writes < 2 || len(got) == 0 || !bytes.Equal(got, ref) {
+				panic(fmt.Sprintf("window oracle %d rows: %d writes, %d vs %d bytes", n, writes, len(got), len(ref)))
+			}
+			// More than twice a 64-page prefetch, less than half 4n.
+			bound := 2 * (64*32 + 37)
+			if peak > bound {
+				panic(fmt.Sprintf("%d rows resident for %d rows, bound %d", peak, n, bound))
+			}
+			fmt.Printf("  ok generator %s %d rows, %d emissions, %d peak resident, %d bytes identical\n", mode, n, writes, peak, len(got))
+		}
+	}
 }
