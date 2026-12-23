@@ -41,7 +41,7 @@
   (comment "supported binary scale has at most seventeen decimal places, so")
   (comment "discarded later digits cannot change half-away rounding.")
   (if (> (blob-len b) 1048576) (return (vp-error)))
-  (if (and (!= scale 1024) (!= scale 65536)) (return (vp-error)))
+  (if (and (and (!= scale 1024) (!= scale 65536)) (and (!= scale 64) (!= scale 1))) (return (vp-error)))
   (let [^:mut ^I32 at (sp-gap b (cells-at cursor 0) comma)
         ^:mut ^I32 sign 1 ^:mut ^I32 before 0 ^:mut ^I32 count 0
         ^:mut ^I32 exponent 0]
@@ -107,7 +107,7 @@
     (return (vp-error))))
 (defn ^I32 sp-reflect [^I32 x ^I32 control]
   (return (vp-narrow (- (* (i64 2) (i64 x)) (i64 control)))))
-(defn ^I32 sp-core [^Blob b ^:mut ^Cells p ^I32 tolerance ^:mut ^Cells ends]
+(defn ^I32 sp-core [^Blob b ^:mut ^Cells p ^I32 tolerance ^:mut ^Cells ends ^I32 unit]
   (let [^Cells cursor (new-cells) ^Cells args (new-cells)
         ^:mut ^I32 command 0 ^:mut ^I32 last 0 ^:mut ^I32 x 0 ^:mut ^I32 y 0
         ^:mut ^I32 startx 0 ^:mut ^I32 starty 0 ^:mut ^I32 controlx 0 ^:mut ^I32 controly 0
@@ -134,7 +134,7 @@
                     (do (let [^:mut ^I32 value 0]
                           (if (and (== u 65) (or (== i 3) (== i 4)))
                             (set value (sp-flag b cursor comma))
-                            (let [^:mut ^I32 scale 1024]
+                            (let [^:mut ^I32 scale unit]
                               (if (and (== u 65) (== i 2)) (set scale 65536))
                               (set value (sp-number b cursor scale comma))))
                           (if (== value (vp-error)) (return 0))
@@ -183,13 +183,23 @@
     (return 1)))
 (defn ^:pub ^I32 sp-parse [^Blob b ^:mut ^Cells p ^I32 tolerance]
   (cells-drop p 0)
-  (if (== (sp-core b p tolerance (new-cells)) 0) (do (cells-drop p 0) (return 0)))
+  (if (== (sp-core b p tolerance (new-cells) 1024) 0) (do (cells-drop p 0) (return 0)))
   (return 1))
 
 ;; SVG element policy: render the valid command prefix and report malformed
 ;; suffixes to the caller. Unlike sp-parse this never erases complete commands.
 (defn ^:pub ^I32 sp-prefix [^Blob b ^:mut ^Cells p ^I32 tolerance]
-  (cells-drop p 0) (return (sp-core b p tolerance (new-cells))))
+  (cells-drop p 0) (return (sp-core b p tolerance (new-cells) 1024)))
+
+;; D1834. The same grammar with every coordinate in `unit` parts of a user
+;; unit (64: LayoutUnits, or 1), so a caller that clips far geometry can read
+;; a path whose coordinates pass vp-limit's 131,072 user units at 1024 a unit
+;; (up to 2,097,152 at 64, 134,217,728 at 1). Arc rotations stay at 65,536 a
+;; degree.
+(defn ^:pub ^I32 sp-parse-at [^Blob b ^:mut ^Cells p ^I32 tolerance ^I32 unit]
+  (cells-drop p 0)
+  (if (== (sp-core b p tolerance (new-cells) unit) 0) (do (cells-drop p 0) (return 0)))
+  (return 1))
 
 (defn ^:pub ^I32 sp-marker-path [^Blob b ^:mut ^Cells p ^I32 tolerance ^:mut ^Cells ends]
-  (cells-drop p 0) (cells-drop ends 0) (return (sp-core b p tolerance ends)))
+  (cells-drop p 0) (cells-drop ends 0) (return (sp-core b p tolerance ends 1024)))

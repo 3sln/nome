@@ -360,6 +360,131 @@ final class Htmlclip {
         }
         return hcFarPolygon(pts, path);
     }
+    public static int hcFarFlat(Port.Cells pts, long x0, long y0, long x1, long y1, long x2, long y2, long x3, long y3, int depth) {
+        // A cubic (LU) as chords ending at each point pushed, halved until
+        // the controls are within 16 of the chord's thirds (the curve
+        // within 4 LU, 1/16px, of its chord) or the twelfth halving.
+        long d = (long) 0;
+        Port.Cells dev = Port.newCells();
+        int k = 0;
+        Port.cellsPush(dev, hcLuClamp(((long) 16) * (((((long) 3) * x1) - (((long) 2) * x0)) - x3)));
+        Port.cellsPush(dev, hcLuClamp(((long) 16) * (((((long) 3) * y1) - (((long) 2) * y0)) - y3)));
+        Port.cellsPush(dev, hcLuClamp(((long) 16) * (((((long) 3) * x2) - x0) - (((long) 2) * x3))));
+        Port.cellsPush(dev, hcLuClamp(((long) 16) * (((((long) 3) * y2) - y0) - (((long) 2) * y3))));
+        while (k < 4) {
+            long v = (long) Port.cellsAt(dev, k);
+            if (v < ((long) 0)) {
+                v = ((long) 0) - v;
+            }
+            if (v > d) {
+                d = v;
+            }
+            k += 1;
+        }
+        if ((d <= ((long) 16)) || (depth >= 12)) {
+            Port.cellsPush(pts, hcLuClamp(x3 * ((long) 16)));
+            Port.cellsPush(pts, hcLuClamp(y3 * ((long) 16)));
+            return 1;
+        }
+        long ax = (x0 + x1) / ((long) 2);
+        long ay = (y0 + y1) / ((long) 2);
+        long bx = (x1 + x2) / ((long) 2);
+        long by = (y1 + y2) / ((long) 2);
+        long cx = (x2 + x3) / ((long) 2);
+        long cy = (y2 + y3) / ((long) 2);
+        long dx = (ax + bx) / ((long) 2);
+        long dy = (ay + by) / ((long) 2);
+        long ex = (bx + cx) / ((long) 2);
+        long ey = (by + cy) / ((long) 2);
+        long fx = (dx + ex) / ((long) 2);
+        long fy = (dy + ey) / ((long) 2);
+        hcFarFlat(pts, x0, y0, ax, ay, dx, dy, fx, fy, depth + 1);
+        hcFarFlat(pts, fx, fy, ex, ey, cx, cy, x3, y3, depth + 1);
+        return 1;
+    }
+    public static int hcFarFlush(Port.Cells pts, Port.Cells path) {
+        // The subpath `pts` collected, cut into `path`, and emptied.
+        if (Port.cellsLen(pts) >= 6) {
+            hcFarPolygon(pts, path);
+        }
+        Port.cellsDrop(pts, 0);
+        return 0;
+    }
+    public static long hcFarLu(Port.Cells src, int at, int mul, int div, long o) {
+        // Cell `at` of `src` (mul/div LU) in LU from `o`.
+        return o + ((((long) Port.cellsAt(src, at)) * ((long) mul)) / ((long) div));
+    }
+    public static int hcFarOps(Port.Cells src, int mul, int div, long ox, long oy, Port.Cells path) {
+        // The ops of `src` (coordinates in mul/div LayoutUnits, from ox, oy)
+        // appended to `path` cut to the far square, a subpath at a time.
+        Port.Cells pts = Port.newCells();
+        int at = 0;
+        long cx = (long) 0;
+        long cy = (long) 0;
+        long sx = (long) 0;
+        long sy = (long) 0;
+        int start = Port.cellsLen(path);
+        while (at < Port.cellsLen(src)) {
+            int op = Port.cellsAt(src, at);
+            int n = Port.cellsAt(src, at + 1);
+            if (op == 1) {
+                hcFarFlush(pts, path);
+                cx = hcFarLu(src, at + 2, mul, div, ox);
+                cy = hcFarLu(src, at + 3, mul, div, oy);
+                sx = cx;
+                sy = cy;
+                Port.cellsPush(pts, hcLuClamp(cx * ((long) 16)));
+                Port.cellsPush(pts, hcLuClamp(cy * ((long) 16)));
+            }
+            if (op == 2) {
+                cx = hcFarLu(src, at + 2, mul, div, ox);
+                cy = hcFarLu(src, at + 3, mul, div, oy);
+                Port.cellsPush(pts, hcLuClamp(cx * ((long) 16)));
+                Port.cellsPush(pts, hcLuClamp(cy * ((long) 16)));
+            }
+            if (op == 3) {
+                long qx = hcFarLu(src, at + 6, mul, div, ox);
+                long qy = hcFarLu(src, at + 7, mul, div, oy);
+                hcFarFlat(pts, cx, cy, hcFarLu(src, at + 2, mul, div, ox), hcFarLu(src, at + 3, mul, div, oy), hcFarLu(src, at + 4, mul, div, ox), hcFarLu(src, at + 5, mul, div, oy), qx, qy, 0);
+                cx = qx;
+                cy = qy;
+            }
+            if (op == 4) {
+                hcFarFlush(pts, path);
+                cx = sx;
+                cy = sy;
+                Port.cellsPush(pts, hcLuClamp(cx * ((long) 16)));
+                Port.cellsPush(pts, hcLuClamp(cy * ((long) 16)));
+            }
+            at = (at + 2) + n;
+        }
+        hcFarFlush(pts, path);
+        if (Port.cellsLen(path) == start) {
+            Vectorpath.vpMove(path, 0, 0);
+            Vectorpath.vpClose(path);
+        }
+        return 1;
+    }
+    public static int hcFarFit(Port.Cells path) {
+        // A clip path (path units) past vp-limit, cut in place; others kept,
+        // and so is one holding vp-error, whose geometry is lost.
+        if (Vectorpath.vpValid(path, 0, Port.cellsLen(path)) == 1) {
+            return 0;
+        }
+        Port.Cells src = Port.newCells();
+        int at = 0;
+        while (at < Port.cellsLen(path)) {
+            if (Port.cellsAt(path, at) == Vectorpath.vpError()) {
+                return 0;
+            } else {
+                at += 1;
+            }
+        }
+        Svgasset.saCopy(path, 0, Port.cellsLen(path), src);
+        Port.cellsDrop(path, 0);
+        hcFarOps(src, 1, 16, (long) 0, (long) 0, path);
+        return 1;
+    }
     public static int hcShape(byte[] t, int from, int to, Port.Cells ctx0, int x, int y, int w, int h, Port.Cells edges, Port.Cells boxRadii, Port.Cells path) {
         Port.cellsDrop(path, 0);
         Port.Cells toks = Port.newCells();
@@ -479,7 +604,17 @@ final class Htmlclip {
                 j += 3;
             }
             if (Svgpath.spPrefix(Port.bytesBlob(raw), path, 64) == 0) {
-                return -1;
+                Port.Cells lu = Port.newCells();
+                int mul = 1;
+                if (Svgpath.spParseAt(Port.bytesBlob(raw), lu, 4, 64) == 0) {
+                    if (Svgpath.spParseAt(Port.bytesBlob(raw), lu, 1, 1) == 0) {
+                        return -1;
+                    }
+                    mul = 64;
+                }
+                Port.cellsDrop(path, 0);
+                hcFarOps(lu, mul, 1, (long) (bx / 16), (long) (by / 16), path);
+                return rule;
             }
             hcOffset(path, bx, by);
             return rule;
@@ -787,6 +922,9 @@ final class Htmlclip {
                     Vectorpath.vpMove(path, x * 16, y * 16);
                     Vectorpath.vpLine(path, x * 16, y * 16);
                     Vectorpath.vpClose(path);
+                }
+                if (rule >= 0) {
+                    hcFarFit(path);
                 }
                 if (rule >= 0) {
                     hcTransformPath(matrix, path);

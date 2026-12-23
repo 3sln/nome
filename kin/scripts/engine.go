@@ -29059,6 +29059,48 @@ func main() {
       }
       check("D1824 far circle",fmt.Sprint(left24("circle(150000px at 150040px 0)")),"3840")
       check("D1824 far ellipse",fmt.Sprint(left24("ellipse(150000px 80000px at 150040px 0)")),"3840")
+      // D1834 (B25 (11)). A clip path past vp-limit (131,072px) is cut to
+      // D1514's far square, 65,536px from the page origin (4194304 LU),
+      // instead of being refused, which drew the content unclipped. The
+      // probe's left edge plus 40px is (20 + 40) * 64 = 3840, its top
+      // 1280 and its foot 3840; the cut edge crosses them at x 4194304.
+      cut34:="1:3840,1280; 2:4194304,1280; 2:4194304,3840; 2:3840,3840; 4: /0"
+      check("D1834 far path() is cut to the far square",clipPts("clip-path:path('M40 0H300000V40H40Z')"),cut34)
+      check("D1834 path() past 2,097,152px is read in whole pixels",clipPts("clip-path:path('M40 0H3000000V40H40Z')"),cut34)
+      check("D1834 far relative path() too",clipPts("clip-path:path('m40 0h299960v40h-299960z')"),cut34)
+      // The hole (40..80, 30..50px on the page) is wholly inside the
+      // square, so it stays as written, and evenodd stays the rule.
+      check("D1834 far evenodd path() keeps its hole",clipPts("clip-path:path(evenodd,'M0 0H300000V40H0Z M20 10H60V30H20Z')"),
+        "1:1280,1280; 2:4194304,1280; 2:4194304,3840; 2:1280,3840; 4:; 1:2560,1920; 2:5120,1920; 2:5120,3200; 2:2560,3200; 4: /1")
+      // Read in LayoutUnits, not whole pixels: 40.5px is (20 + 40.5) * 64.
+      check("D1834 far path() keeps fractions of a pixel",clipPts("clip-path:path('M40.5 0H300000V40H40.5Z')"),
+        "1:3872,1280; 2:4194304,1280; 2:4194304,3840; 2:3872,3840; 4: /0")
+      // A far curve is flattened, not cut as its chord: y(t) = 120t(1-t)px
+      // peaks at 30px for t = 1/2, where x = 40 * 7/8 + 300000/8 = 37535px
+      // is inside the square; that point is the first halving's, on the
+      // curve exactly, (20 + 30) * 64 = 3200 (its chord stays at y 1280).
+      ext34:=func(css string)string{
+        lx,ly,hx,hy:=1<<30,1<<30,-(1<<30),-(1<<30)
+        for _,cmd:=range strings.Split(strings.SplitN(clipPts(css)," /",2)[0],"; "){
+          parts:=strings.SplitN(cmd,":",2);if len(parts)<2 {continue}
+          for _,pt:=range strings.Fields(parts[1]){var x,y int;if n,_:=fmt.Sscanf(pt,"%d,%d",&x,&y);n==2{if x<lx{lx=x};if y<ly{ly=y};if x>hx{hx=x};if y>hy{hy=y}}}
+        }
+        return fmt.Sprint(lx,",",ly,",",hx,",",hy)
+      }
+      check("D1834 far path() curves are flattened",ext34("clip-path:path('M40 0C40 40 40 40 300000 0Z')"),"3840,1280,4194304,3200")
+      // A far path with no area clips everything, as a near one does.
+      check("D1834 far path() with no area is an empty clip",clipPts("clip-path:path('M40 0L1000000 0')"),"1:0,0; 4: /0")
+      // shape(), inset(), xywh() and rect() wrote paths past the limit
+      // that every backend refused: cut the same way.
+      check("D1834 far shape() is cut as the path() it spells",clipPts("clip-path:shape(from 40px 0, hline to 300000px, vline to 40px, hline to 40px, close)"),cut34)
+      check("D1834 far inset() is cut to the square",clipPts("clip-path:inset(-300000px -300000px -300000px 40px)"),"1:4194304,-4194304; 2:4194304,4194304; 2:3840,4194304; 2:3840,-4194304; 4: /0")
+      check("D1834 far xywh() is cut to the square",ext34("clip-path:xywh(40px 0 300000px 40px)"),"3840,1280,4194304,3840")
+      check("D1834 far rect() is cut to the square",ext34("clip-path:rect(0 300040px 40px 40px)"),"3840,1280,4194304,3840")
+      // And the PDF draws it: the cut edge at 65,536px is 49152pt.
+      {
+        d:=mustNome(eng.Expand(`<style>body{margin:0}#probe{position:absolute;left:20px;top:20px;width:80px;height:40px;background:red;clip-path:path('M40 0H300000V40H40Z')}</style><div id=probe></div>`));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64}))
+        check("D1834 far path() clips in the PDF",fmt.Sprint(bytes.Contains(readable(mustNome(eng.Emit(pr,d))),[]byte("\n49152 135 l"))),"true")
+      }
       // css-shapes-1 §3: `all the lengths expressed in percentages are resolved
       // from the used dimensions of THE REFERENCE BOX` -- `round 10%` on the 80
       // by 40px border box is 8px across (512) and 4px down, not 10% of the 50px

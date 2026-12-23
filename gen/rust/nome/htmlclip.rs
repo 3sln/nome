@@ -380,6 +380,131 @@ pub(crate) fn hc_far_ellipse(mut path: &mut crate::port::Cells, cx: i32, cy: i32
     }
     return hc_far_polygon(pts, path);
 }
+pub(crate) fn hc_far_flat(mut pts: &mut crate::port::Cells, x0: i64, y0: i64, x1: i64, y1: i64, x2: i64, y2: i64, x3: i64, y3: i64, depth: i32) -> i32 {
+    // A cubic (LU) as chords ending at each point pushed, halved until
+    // the controls are within 16 of the chord's thirds (the curve
+    // within 4 LU, 1/16px, of its chord) or the twelfth halving.
+    let mut d: i64 = 0 as i64;
+    let dev: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut k: i32 = 0;
+    crate::port::cells_push(dev, hc_lu_clamp((16 as i64) * ((((3 as i64) * x1) - ((2 as i64) * x0)) - x3)));
+    crate::port::cells_push(dev, hc_lu_clamp((16 as i64) * ((((3 as i64) * y1) - ((2 as i64) * y0)) - y3)));
+    crate::port::cells_push(dev, hc_lu_clamp((16 as i64) * ((((3 as i64) * x2) - x0) - ((2 as i64) * x3))));
+    crate::port::cells_push(dev, hc_lu_clamp((16 as i64) * ((((3 as i64) * y2) - y0) - ((2 as i64) * y3))));
+    while k < 4 {
+        let mut v: i64 = crate::port::cells_at(dev, k) as i64;
+        if v < (0 as i64) {
+            v = (0 as i64) - v;
+        }
+        if v > d {
+            d = v;
+        }
+        k += 1;
+    }
+    if (d <= (16 as i64)) || (depth >= 12) {
+        crate::port::cells_push(pts, hc_lu_clamp(x3 * (16 as i64)));
+        crate::port::cells_push(pts, hc_lu_clamp(y3 * (16 as i64)));
+        return 1;
+    }
+    let ax: i64 = (x0 + x1) / (2 as i64);
+    let ay: i64 = (y0 + y1) / (2 as i64);
+    let bx: i64 = (x1 + x2) / (2 as i64);
+    let by: i64 = (y1 + y2) / (2 as i64);
+    let cx: i64 = (x2 + x3) / (2 as i64);
+    let cy: i64 = (y2 + y3) / (2 as i64);
+    let dx: i64 = (ax + bx) / (2 as i64);
+    let dy: i64 = (ay + by) / (2 as i64);
+    let ex: i64 = (bx + cx) / (2 as i64);
+    let ey: i64 = (by + cy) / (2 as i64);
+    let fx: i64 = (dx + ex) / (2 as i64);
+    let fy: i64 = (dy + ey) / (2 as i64);
+    hc_far_flat(pts, x0, y0, ax, ay, dx, dy, fx, fy, depth + 1);
+    hc_far_flat(pts, fx, fy, ex, ey, cx, cy, x3, y3, depth + 1);
+    return 1;
+}
+pub(crate) fn hc_far_flush(mut pts: &mut crate::port::Cells, mut path: &mut crate::port::Cells) -> i32 {
+    // The subpath `pts` collected, cut into `path`, and emptied.
+    if crate::port::cells_len(pts) >= 6 {
+        hc_far_polygon(pts, path);
+    }
+    crate::port::cells_drop(pts, 0);
+    return 0;
+}
+pub(crate) fn hc_far_lu(src: &mut crate::port::Cells, at: i32, mul: i32, div: i32, o: i64) -> i64 {
+    // Cell `at` of `src` (mul/div LU) in LU from `o`.
+    return o + (((crate::port::cells_at(src, at) as i64) * (mul as i64)) / (div as i64));
+}
+pub(crate) fn hc_far_ops(src: &mut crate::port::Cells, mul: i32, div: i32, ox: i64, oy: i64, mut path: &mut crate::port::Cells) -> i32 {
+    // The ops of `src` (coordinates in mul/div LayoutUnits, from ox, oy)
+    // appended to `path` cut to the far square, a subpath at a time.
+    let pts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut at: i32 = 0;
+    let mut cx: i64 = 0 as i64;
+    let mut cy: i64 = 0 as i64;
+    let mut sx: i64 = 0 as i64;
+    let mut sy: i64 = 0 as i64;
+    let start: i32 = crate::port::cells_len(path);
+    while at < crate::port::cells_len(src) {
+        let op: i32 = crate::port::cells_at(src, at);
+        let n: i32 = crate::port::cells_at(src, at + 1);
+        if op == 1 {
+            hc_far_flush(pts, path);
+            cx = hc_far_lu(src, at + 2, mul, div, ox);
+            cy = hc_far_lu(src, at + 3, mul, div, oy);
+            sx = cx;
+            sy = cy;
+            crate::port::cells_push(pts, hc_lu_clamp(cx * (16 as i64)));
+            crate::port::cells_push(pts, hc_lu_clamp(cy * (16 as i64)));
+        }
+        if op == 2 {
+            cx = hc_far_lu(src, at + 2, mul, div, ox);
+            cy = hc_far_lu(src, at + 3, mul, div, oy);
+            crate::port::cells_push(pts, hc_lu_clamp(cx * (16 as i64)));
+            crate::port::cells_push(pts, hc_lu_clamp(cy * (16 as i64)));
+        }
+        if op == 3 {
+            let qx: i64 = hc_far_lu(src, at + 6, mul, div, ox);
+            let qy: i64 = hc_far_lu(src, at + 7, mul, div, oy);
+            hc_far_flat(pts, cx, cy, hc_far_lu(src, at + 2, mul, div, ox), hc_far_lu(src, at + 3, mul, div, oy), hc_far_lu(src, at + 4, mul, div, ox), hc_far_lu(src, at + 5, mul, div, oy), qx, qy, 0);
+            cx = qx;
+            cy = qy;
+        }
+        if op == 4 {
+            hc_far_flush(pts, path);
+            cx = sx;
+            cy = sy;
+            crate::port::cells_push(pts, hc_lu_clamp(cx * (16 as i64)));
+            crate::port::cells_push(pts, hc_lu_clamp(cy * (16 as i64)));
+        }
+        at = (at + 2) + n;
+    }
+    hc_far_flush(pts, path);
+    if crate::port::cells_len(path) == start {
+        vp_move(path, 0, 0);
+        vp_close(path);
+    }
+    return 1;
+}
+pub fn hc_far_fit(mut path: &mut crate::port::Cells) -> i32 {
+    // A clip path (path units) past vp-limit, cut in place; others kept,
+    // and so is one holding vp-error, whose geometry is lost.
+    if vp_valid(path, 0, crate::port::cells_len(path)) == 1 {
+        return 0;
+    }
+    let src: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut at: i32 = 0;
+    while at < crate::port::cells_len(path) {
+        if crate::port::cells_at(path, at) == vp_error() {
+            return 0;
+        } else {
+            at += 1;
+        }
+    }
+    sa_copy(path, 0, crate::port::cells_len(path), src);
+    crate::port::cells_drop(path, 0);
+    hc_far_ops(src, 1, 16, 0 as i64, 0 as i64, path);
+    return 1;
+}
 pub fn hc_shape(t: &[u8], from: i32, to: i32, ctx0: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32, edges: &mut crate::port::Cells, box_radii: &mut crate::port::Cells, mut path: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(path, 0);
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -499,7 +624,17 @@ pub fn hc_shape(t: &[u8], from: i32, to: i32, ctx0: &mut crate::port::Cells, x: 
             j += 3;
         }
         if sp_prefix(&(raw)[..], path, 64) == 0 {
-            return -1;
+            let lu: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut mul: i32 = 1;
+            if sp_parse_at(&(raw)[..], lu, 4, 64) == 0 {
+                if sp_parse_at(&(raw)[..], lu, 1, 1) == 0 {
+                    return -1;
+                }
+                mul = 64;
+            }
+            crate::port::cells_drop(path, 0);
+            hc_far_ops(lu, mul, 1, (bx / 16) as i64, (by / 16) as i64, path);
+            return rule;
         }
         hc_offset(path, bx, by);
         return rule;
@@ -807,6 +942,9 @@ pub fn hc_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
                 vp_move(path, x * 16, y * 16);
                 vp_line(path, x * 16, y * 16);
                 vp_close(path);
+            }
+            if rule >= 0 {
+                hc_far_fit(path);
             }
             if rule >= 0 {
                 hc_transform_path(matrix, path);

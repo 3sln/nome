@@ -14,11 +14,11 @@
            [nome.radius :refer [rd-used]]
            [nome.background :refer [bg-offset]]
            [nome.svggeom :refer [vg-arc vg-ellipse]]
-           [nome.svgpath :refer [sp-prefix]]
+           [nome.svgpath :refer [sp-prefix sp-parse-at]]
            [nome.svgparse :refer [sv-matrix]]
            [nome.svgclip :refer [sc-css-clip]]
            [nome.svgasset :refer [sa-copy]]
-           [nome.vectorpath :refer [vp-move vp-line vp-close vp-transform vp-compose vp-limit]]
+           [nome.vectorpath :refer [vp-move vp-line vp-close vp-transform vp-compose vp-limit vp-valid vp-error]]
            [nome.lu :refer [lu-scale]]
            [nome.displaylist :refer [dl-put-curve-clip dl-put-unclip dl-put-transform dl-put-untransform dl-op dl-arg]]
            [nome.boxtree :refer [bx-at bf-el]]
@@ -217,6 +217,96 @@
         (set q (+ q 1))))
     (return (hc-far-polygon pts path))))
 
+;; D1834. A CLIP PATH PAST THE PATH LIMIT IS CUT TO THE FAR SQUARE, NOT
+;; REFUSED. A `clip-path: path()` number past vp-limit (131,072px at 1,024
+;; path units a pixel) stopped sp-prefix there and the shape was refused;
+;; `shape()`, `inset()`, `rect()` and `xywh()` wrote paths past the limit that
+;; every backend refused. Either way the content was drawn UNCLIPPED:
+;; path('M100 0H300000V30H100Z') painted all 400px of a page where Chrome
+;; paints x 100..400. Such a path() is read again in LayoutUnits (64 a pixel,
+;; so 2,097,152px fit), past that in whole pixels (to 134,217,728px), and its
+;; box's offset added in 64 bits; any clip path
+;; still past the limit has its cubics flattened and every subpath cut to
+;; the far square as polygons are (hc-far-polygon). The square is convex, so
+;; a cut subpath winds around each point inside it as the whole one did,
+;; under either fill rule.
+(defn ^I32 hc-far-flat [^:mut ^Cells pts ^I64 x0 ^I64 y0 ^I64 x1 ^I64 y1
+                        ^I64 x2 ^I64 y2 ^I64 x3 ^I64 y3 ^I32 depth]
+  (comment "A cubic (LU) as chords ending at each point pushed, halved until")
+  (comment "the controls are within 16 of the chord's thirds (the curve")
+  (comment "within 4 LU, 1/16px, of its chord) or the twelfth halving.")
+  (let [^:mut ^I64 d (i64 0) ^Cells dev (new-cells) ^:mut ^I32 k 0]
+    (cells-push dev (hc-lu-clamp (* (i64 16) (- (- (* (i64 3) x1) (* (i64 2) x0)) x3))))
+    (cells-push dev (hc-lu-clamp (* (i64 16) (- (- (* (i64 3) y1) (* (i64 2) y0)) y3))))
+    (cells-push dev (hc-lu-clamp (* (i64 16) (- (- (* (i64 3) x2) x0) (* (i64 2) x3)))))
+    (cells-push dev (hc-lu-clamp (* (i64 16) (- (- (* (i64 3) y2) y0) (* (i64 2) y3)))))
+    (while (< k 4)
+      (let [^:mut ^I64 v (i64 (cells-at dev k))]
+        (if (< v (i64 0)) (set v (- (i64 0) v)))
+        (if (> v d) (set d v))
+        (set k (+ k 1))))
+    (if (or (<= d (i64 16)) (>= depth 12))
+      (do (cells-push pts (hc-lu-clamp (* x3 (i64 16)))) (cells-push pts (hc-lu-clamp (* y3 (i64 16))))
+          (return 1)))
+    (let [^I64 ax (quot (+ x0 x1) (i64 2)) ^I64 ay (quot (+ y0 y1) (i64 2))
+          ^I64 bx (quot (+ x1 x2) (i64 2)) ^I64 by (quot (+ y1 y2) (i64 2))
+          ^I64 cx (quot (+ x2 x3) (i64 2)) ^I64 cy (quot (+ y2 y3) (i64 2))
+          ^I64 dx (quot (+ ax bx) (i64 2)) ^I64 dy (quot (+ ay by) (i64 2))
+          ^I64 ex (quot (+ bx cx) (i64 2)) ^I64 ey (quot (+ by cy) (i64 2))
+          ^I64 fx (quot (+ dx ex) (i64 2)) ^I64 fy (quot (+ dy ey) (i64 2))]
+      (hc-far-flat pts x0 y0 ax ay dx dy fx fy (+ depth 1))
+      (hc-far-flat pts fx fy ex ey cx cy x3 y3 (+ depth 1))
+      (return 1))))
+
+(defn ^I32 hc-far-flush [^:mut ^Cells pts ^:mut ^Cells path]
+  (comment "The subpath `pts` collected, cut into `path`, and emptied.")
+  (if (>= (cells-len pts) 6) (hc-far-polygon pts path))
+  (cells-drop pts 0)
+  (return 0))
+
+(defn ^I64 hc-far-lu [^Cells src ^I32 at ^I32 mul ^I32 div ^I64 o]
+  (comment "Cell `at` of `src` (mul/div LU) in LU from `o`.")
+  (return (+ o (quot (* (i64 (cells-at src at)) (i64 mul)) (i64 div)))))
+
+(defn ^I32 hc-far-ops [^Cells src ^I32 mul ^I32 div ^I64 ox ^I64 oy ^:mut ^Cells path]
+  (comment "The ops of `src` (coordinates in mul/div LayoutUnits, from ox, oy)")
+  (comment "appended to `path` cut to the far square, a subpath at a time.")
+  (let [^Cells pts (new-cells) ^:mut ^I32 at 0 ^:mut ^I64 cx (i64 0) ^:mut ^I64 cy (i64 0)
+        ^:mut ^I64 sx (i64 0) ^:mut ^I64 sy (i64 0) ^I32 start (cells-len path)]
+    (while (< at (cells-len src))
+      (let [^I32 op (cells-at src at) ^I32 n (cells-at src (+ at 1))]
+        (if (== op 1)
+          (do (hc-far-flush pts path)
+              (set cx (hc-far-lu src (+ at 2) mul div ox)) (set cy (hc-far-lu src (+ at 3) mul div oy))
+              (set sx cx) (set sy cy)
+              (cells-push pts (hc-lu-clamp (* cx (i64 16)))) (cells-push pts (hc-lu-clamp (* cy (i64 16))))))
+        (if (== op 2)
+          (do (set cx (hc-far-lu src (+ at 2) mul div ox)) (set cy (hc-far-lu src (+ at 3) mul div oy))
+              (cells-push pts (hc-lu-clamp (* cx (i64 16)))) (cells-push pts (hc-lu-clamp (* cy (i64 16))))))
+        (if (== op 3)
+          (let [^I64 qx (hc-far-lu src (+ at 6) mul div ox) ^I64 qy (hc-far-lu src (+ at 7) mul div oy)]
+            (hc-far-flat pts cx cy (hc-far-lu src (+ at 2) mul div ox) (hc-far-lu src (+ at 3) mul div oy)
+                         (hc-far-lu src (+ at 4) mul div ox) (hc-far-lu src (+ at 5) mul div oy) qx qy 0)
+            (set cx qx) (set cy qy)))
+        (if (== op 4)
+          (do (hc-far-flush pts path) (set cx sx) (set cy sy)
+              (cells-push pts (hc-lu-clamp (* cx (i64 16)))) (cells-push pts (hc-lu-clamp (* cy (i64 16))))))
+        (set at (+ (+ at 2) n))))
+    (hc-far-flush pts path)
+    (if (== (cells-len path) start) (do (vp-move path 0 0) (vp-close path)))
+    (return 1)))
+
+(defn ^:pub ^I32 hc-far-fit [^:mut ^Cells path]
+  (comment "A clip path (path units) past vp-limit, cut in place; others kept,")
+  (comment "and so is one holding vp-error, whose geometry is lost.")
+  (if (== (vp-valid path 0 (cells-len path)) 1) (return 0))
+  (let [^Cells src (new-cells) ^:mut ^I32 at 0]
+    (while (< at (cells-len path))
+      (if (== (cells-at path at) (vp-error)) (return 0) (set at (+ at 1))))
+    (sa-copy path 0 (cells-len path) src) (cells-drop path 0)
+    (hc-far-ops src 1 16 (i64 0) (i64 0) path)
+    (return 1)))
+
 (defn ^:pub ^I32 hc-shape [^Blob t ^I32 from ^I32 to ^Cells ctx0 ^I32 x ^I32 y ^I32 w ^I32 h ^Cells edges ^Cells box-radii ^:mut ^Cells path]
  (cells-drop path 0)
  (let [^Cells toks (new-cells) ^Cells fn-toks (new-cells) ^Cells shape (new-cells) ^Cells ctx (new-cells)
@@ -259,7 +349,11 @@
         (let [^:mut ^I32 k (+ a 1) ^I32 end (- (+ a n) 1)]
          (while (< k end) (do (bytes-push raw (name-cp t k end)) (set k (name-next t k end))))))
        (set j (+ j 3))))
-     (if (== (sp-prefix (bytes-blob raw) path 64) 0) (return -1))
+     (if (== (sp-prefix (bytes-blob raw) path 64) 0)
+      (let [^Cells lu (new-cells) ^:mut ^I32 mul 1]
+       (if (== (sp-parse-at (bytes-blob raw) lu 4 64) 0)
+        (do (if (== (sp-parse-at (bytes-blob raw) lu 1 1) 0) (return -1)) (set mul 64)))
+       (cells-drop path 0) (hc-far-ops lu mul 1 (i64 (quot bx 16)) (i64 (quot by 16)) path) (return rule)))
      (hc-offset path bx by) (return rule)))
    ;; D1413: shape(), through the reader shape-outside shares -- its tape,
    ;; then the ops against the reference box, then into the page.
@@ -402,6 +496,7 @@
        ;; corner, which clips everything away.
        (if (and (>= rule 0) (== (cells-len path) 0))
         (do (vp-move path (* x 16) (* y 16)) (vp-line path (* x 16) (* y 16)) (vp-close path)))
+       (if (>= rule 0) (hc-far-fit path))
        (if (>= rule 0)
         (do (hc-transform-path matrix path) (cells-set offsets p (cells-len records))
          (cells-push records 1) (cells-push records rule) (cells-push records (cells-len path)) (sa-copy path 0 (cells-len path) records))

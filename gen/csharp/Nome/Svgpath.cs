@@ -71,7 +71,7 @@ internal static class Svgpath {
         if (Port.BlobLen(b) > 1048576) {
             return Vectorpath.VpError();
         }
-        if ((scale != 1024) && (scale != 65536)) {
+        if (((scale != 1024) && (scale != 65536)) && ((scale != 64) && (scale != 1))) {
             return Vectorpath.VpError();
         }
         int at = SpGap(b, Port.CellsAt(cursor, 0), comma);
@@ -197,7 +197,7 @@ internal static class Svgpath {
     internal static int SpReflect(int x, int control) {
         return Vectorpath.VpNarrow((((long) 2) * ((long) x)) - ((long) control));
     }
-    internal static int SpCore(byte[] b, Port.Cells p, int tolerance, Port.Cells ends) {
+    internal static int SpCore(byte[] b, Port.Cells p, int tolerance, Port.Cells ends, int unit) {
         Port.Cells cursor = Port.NewCells();
         Port.Cells args = Port.NewCells();
         int command = 0;
@@ -253,7 +253,7 @@ internal static class Svgpath {
                     if ((u == 65) && ((i == 3) || (i == 4))) {
                         value = SpFlag(b, cursor, comma);
                     } else {
-                        int scale = 1024;
+                        int scale = unit;
                         if ((u == 65) && (i == 2)) {
                             scale = 65536;
                         }
@@ -375,7 +375,7 @@ internal static class Svgpath {
     }
     public static int SpParse(byte[] b, Port.Cells p, int tolerance) {
         Port.CellsDrop(p, 0);
-        if (SpCore(b, p, tolerance, Port.NewCells()) == 0) {
+        if (SpCore(b, p, tolerance, Port.NewCells(), 1024) == 0) {
             Port.CellsDrop(p, 0);
             return 0;
         }
@@ -383,11 +383,19 @@ internal static class Svgpath {
     }
     public static int SpPrefix(byte[] b, Port.Cells p, int tolerance) {
         Port.CellsDrop(p, 0);
-        return SpCore(b, p, tolerance, Port.NewCells());
+        return SpCore(b, p, tolerance, Port.NewCells(), 1024);
+    }
+    public static int SpParseAt(byte[] b, Port.Cells p, int tolerance, int unit) {
+        Port.CellsDrop(p, 0);
+        if (SpCore(b, p, tolerance, Port.NewCells(), unit) == 0) {
+            Port.CellsDrop(p, 0);
+            return 0;
+        }
+        return 1;
     }
     public static int SpMarkerPath(byte[] b, Port.Cells p, int tolerance, Port.Cells ends) {
         Port.CellsDrop(p, 0);
         Port.CellsDrop(ends, 0);
-        return SpCore(b, p, tolerance, ends);
+        return SpCore(b, p, tolerance, ends, 1024);
     }
 }

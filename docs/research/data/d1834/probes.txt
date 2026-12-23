@@ -1,0 +1,61 @@
+D1834 probes, 400x200px page. Local headless Chrome 159 (--print-to-pdf), driver-go --stage=render at main (9881516a3) and fixed; pdftoppm -r 96, blue (B) pixels x,y,w,h#count. Every case should paint B100,0,300,30#9000 (pathnear: B100,0,200,30; patharc: nothing, a radius-150000 small arc between two points 30px apart encloses under a pixel).
+inset.html
+  chrome B100,0,300,30#9000
+  base B100,0,300,30#9000
+  fix B100,0,300,30#9000
+insetfar.html
+  chrome B100,0,300,30#9000
+  base B0,0,400,30#12000
+  fix B100,0,300,30#9000
+path.html
+  chrome B100,0,300,30#9000
+  base B0,0,400,30#12000
+  fix B100,0,300,30#9000
+patharc.html
+  chrome none
+  base B0,0,400,30#12000
+  fix none
+pathcurve.html
+  chrome B100,0,300,30#9000
+  base B0,0,400,30#12000
+  fix B100,0,300,30#9000
+pathfar2.html
+  chrome B100,0,300,30#9000
+  base B0,0,400,30#12000
+  fix B100,0,300,30#9000
+pathnear.html
+  chrome B100,0,200,30#6000
+  base B100,0,200,30#6000
+  fix B100,0,200,30#6000
+pathrel.html
+  chrome B100,0,300,30#9000
+  base B0,0,400,30#12000
+  fix B100,0,300,30#9000
+polyfar.html
+  chrome B100,0,300,30#9000
+  base B100,0,300,30#9000
+  fix B100,0,300,30#9000
+rect.html
+  chrome B100,0,300,30#9000
+  base B0,0,400,30#12000
+  fix B100,0,300,30#9000
+shape.html
+  chrome B100,0,300,30#9000
+  base B0,0,400,30#12000
+  fix B100,0,300,30#9000
+svgclip.html
+  chrome B100,0,300,30#9000
+  base none
+  fix none
+svgclipobb.html
+  chrome B100,0,300,30#9000
+  base render error: panic: HTML mask lowering failed
+  fix render error: panic: HTML mask lowering failed
+svgclippath.html
+  chrome B100,0,300,30#9000
+  base none
+  fix none
+xywh.html
+  chrome B100,0,300,30#9000
+  base B0,0,400,30#12000
+  fix B100,0,300,30#9000

@@ -360,6 +360,131 @@ internal static class Htmlclip {
         }
         return HcFarPolygon(pts, path);
     }
+    internal static int HcFarFlat(Port.Cells pts, long x0, long y0, long x1, long y1, long x2, long y2, long x3, long y3, int depth) {
+        // A cubic (LU) as chords ending at each point pushed, halved until
+        // the controls are within 16 of the chord's thirds (the curve
+        // within 4 LU, 1/16px, of its chord) or the twelfth halving.
+        long d = (long) 0;
+        Port.Cells dev = Port.NewCells();
+        int k = 0;
+        Port.CellsPush(dev, HcLuClamp(((long) 16) * (((((long) 3) * x1) - (((long) 2) * x0)) - x3)));
+        Port.CellsPush(dev, HcLuClamp(((long) 16) * (((((long) 3) * y1) - (((long) 2) * y0)) - y3)));
+        Port.CellsPush(dev, HcLuClamp(((long) 16) * (((((long) 3) * x2) - x0) - (((long) 2) * x3))));
+        Port.CellsPush(dev, HcLuClamp(((long) 16) * (((((long) 3) * y2) - y0) - (((long) 2) * y3))));
+        while (k < 4) {
+            long v = (long) Port.CellsAt(dev, k);
+            if (v < ((long) 0)) {
+                v = ((long) 0) - v;
+            }
+            if (v > d) {
+                d = v;
+            }
+            k += 1;
+        }
+        if ((d <= ((long) 16)) || (depth >= 12)) {
+            Port.CellsPush(pts, HcLuClamp(x3 * ((long) 16)));
+            Port.CellsPush(pts, HcLuClamp(y3 * ((long) 16)));
+            return 1;
+        }
+        long ax = (x0 + x1) / ((long) 2);
+        long ay = (y0 + y1) / ((long) 2);
+        long bx = (x1 + x2) / ((long) 2);
+        long by = (y1 + y2) / ((long) 2);
+        long cx = (x2 + x3) / ((long) 2);
+        long cy = (y2 + y3) / ((long) 2);
+        long dx = (ax + bx) / ((long) 2);
+        long dy = (ay + by) / ((long) 2);
+        long ex = (bx + cx) / ((long) 2);
+        long ey = (by + cy) / ((long) 2);
+        long fx = (dx + ex) / ((long) 2);
+        long fy = (dy + ey) / ((long) 2);
+        HcFarFlat(pts, x0, y0, ax, ay, dx, dy, fx, fy, depth + 1);
+        HcFarFlat(pts, fx, fy, ex, ey, cx, cy, x3, y3, depth + 1);
+        return 1;
+    }
+    internal static int HcFarFlush(Port.Cells pts, Port.Cells path) {
+        // The subpath `pts` collected, cut into `path`, and emptied.
+        if (Port.CellsLen(pts) >= 6) {
+            HcFarPolygon(pts, path);
+        }
+        Port.CellsDrop(pts, 0);
+        return 0;
+    }
+    internal static long HcFarLu(Port.Cells src, int at, int mul, int div, long o) {
+        // Cell `at` of `src` (mul/div LU) in LU from `o`.
+        return o + ((((long) Port.CellsAt(src, at)) * ((long) mul)) / ((long) div));
+    }
+    internal static int HcFarOps(Port.Cells src, int mul, int div, long ox, long oy, Port.Cells path) {
+        // The ops of `src` (coordinates in mul/div LayoutUnits, from ox, oy)
+        // appended to `path` cut to the far square, a subpath at a time.
+        Port.Cells pts = Port.NewCells();
+        int at = 0;
+        long cx = (long) 0;
+        long cy = (long) 0;
+        long sx = (long) 0;
+        long sy = (long) 0;
+        int start = Port.CellsLen(path);
+        while (at < Port.CellsLen(src)) {
+            int op = Port.CellsAt(src, at);
+            int n = Port.CellsAt(src, at + 1);
+            if (op == 1) {
+                HcFarFlush(pts, path);
+                cx = HcFarLu(src, at + 2, mul, div, ox);
+                cy = HcFarLu(src, at + 3, mul, div, oy);
+                sx = cx;
+                sy = cy;
+                Port.CellsPush(pts, HcLuClamp(cx * ((long) 16)));
+                Port.CellsPush(pts, HcLuClamp(cy * ((long) 16)));
+            }
+            if (op == 2) {
+                cx = HcFarLu(src, at + 2, mul, div, ox);
+                cy = HcFarLu(src, at + 3, mul, div, oy);
+                Port.CellsPush(pts, HcLuClamp(cx * ((long) 16)));
+                Port.CellsPush(pts, HcLuClamp(cy * ((long) 16)));
+            }
+            if (op == 3) {
+                long qx = HcFarLu(src, at + 6, mul, div, ox);
+                long qy = HcFarLu(src, at + 7, mul, div, oy);
+                HcFarFlat(pts, cx, cy, HcFarLu(src, at + 2, mul, div, ox), HcFarLu(src, at + 3, mul, div, oy), HcFarLu(src, at + 4, mul, div, ox), HcFarLu(src, at + 5, mul, div, oy), qx, qy, 0);
+                cx = qx;
+                cy = qy;
+            }
+            if (op == 4) {
+                HcFarFlush(pts, path);
+                cx = sx;
+                cy = sy;
+                Port.CellsPush(pts, HcLuClamp(cx * ((long) 16)));
+                Port.CellsPush(pts, HcLuClamp(cy * ((long) 16)));
+            }
+            at = (at + 2) + n;
+        }
+        HcFarFlush(pts, path);
+        if (Port.CellsLen(path) == start) {
+            Vectorpath.VpMove(path, 0, 0);
+            Vectorpath.VpClose(path);
+        }
+        return 1;
+    }
+    public static int HcFarFit(Port.Cells path) {
+        // A clip path (path units) past vp-limit, cut in place; others kept,
+        // and so is one holding vp-error, whose geometry is lost.
+        if (Vectorpath.VpValid(path, 0, Port.CellsLen(path)) == 1) {
+            return 0;
+        }
+        Port.Cells src = Port.NewCells();
+        int at = 0;
+        while (at < Port.CellsLen(path)) {
+            if (Port.CellsAt(path, at) == Vectorpath.VpError()) {
+                return 0;
+            } else {
+                at += 1;
+            }
+        }
+        Svgasset.SaCopy(path, 0, Port.CellsLen(path), src);
+        Port.CellsDrop(path, 0);
+        HcFarOps(src, 1, 16, (long) 0, (long) 0, path);
+        return 1;
+    }
     public static int HcShape(byte[] t, int from, int to, Port.Cells ctx0, int x, int y, int w, int h, Port.Cells edges, Port.Cells boxRadii, Port.Cells path) {
         Port.CellsDrop(path, 0);
         Port.Cells toks = Port.NewCells();
@@ -479,7 +604,17 @@ internal static class Htmlclip {
                 j += 3;
             }
             if (Svgpath.SpPrefix(Port.BytesBlob(raw), path, 64) == 0) {
-                return -1;
+                Port.Cells lu = Port.NewCells();
+                int mul = 1;
+                if (Svgpath.SpParseAt(Port.BytesBlob(raw), lu, 4, 64) == 0) {
+                    if (Svgpath.SpParseAt(Port.BytesBlob(raw), lu, 1, 1) == 0) {
+                        return -1;
+                    }
+                    mul = 64;
+                }
+                Port.CellsDrop(path, 0);
+                HcFarOps(lu, mul, 1, (long) (bx / 16), (long) (by / 16), path);
+                return rule;
             }
             HcOffset(path, bx, by);
             return rule;
@@ -787,6 +922,9 @@ internal static class Htmlclip {
                     Vectorpath.VpMove(path, x * 16, y * 16);
                     Vectorpath.VpLine(path, x * 16, y * 16);
                     Vectorpath.VpClose(path);
+                }
+                if (rule >= 0) {
+                    HcFarFit(path);
                 }
                 if (rule >= 0) {
                     HcTransformPath(matrix, path);

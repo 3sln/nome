@@ -4526,7 +4526,13 @@ are additions rather than rewrites.
   making the whole path an error and the content unclipped. If the usual
   ellipse builder cannot represent a positive-radius CSS circle or ellipse,
   sample its quadrants in wide arithmetic and cut the resulting polygon to
-  the same square (D1824, CSS Masking §5). `kin/scripts/qbalance.py`
+  the same square (D1824, CSS Masking §5). Any other CSS clip path still
+  past `vp-limit` before the box's transform (`path()`, `shape()`,
+  `inset()`, `xywh()`, `rect()`) has its cubics flattened and each subpath
+  cut to that square; a `path()` whose numbers pass the limit at 1,024
+  units a pixel is read again in LayoutUnits, past 2,097,152px in whole
+  pixels (D1834). A path holding `vp-error` is still refused.
+  `kin/scripts/qbalance.py`
   checks it in `bb conformsweep` and on every after-arm PDF of the
   inventory; `bb engine`'s D1508 rows on the shapes that broke it.
   A COMMAND THAT DRAWS NOTHING IS NOT WRITTEN (D1559): a fill or curve fill

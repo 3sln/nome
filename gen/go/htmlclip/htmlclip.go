@@ -409,6 +409,138 @@ func hcFarEllipse(path *port.Cells, cx int32, cy int32, rx int32, ry int32) int3
 	return hcFarPolygon(pts, path)
 }
 
+func hcFarFlat(pts *port.Cells, x0 int64, y0 int64, x1 int64, y1 int64, x2 int64, y2 int64, x3 int64, y3 int64, depth int32) int32 {
+	// A cubic (LU) as chords ending at each point pushed, halved until
+	// the controls are within 16 of the chord's thirds (the curve
+	// within 4 LU, 1/16px, of its chord) or the twelfth halving.
+	var d int64 = int64(0)
+	var dev *port.Cells = port.NewCells()
+	var k int32 = 0
+	port.CellsPush(dev, hcLuClamp(int64(16)*(((int64(3)*x1)-(int64(2)*x0))-x3)))
+	port.CellsPush(dev, hcLuClamp(int64(16)*(((int64(3)*y1)-(int64(2)*y0))-y3)))
+	port.CellsPush(dev, hcLuClamp(int64(16)*(((int64(3)*x2)-x0)-(int64(2)*x3))))
+	port.CellsPush(dev, hcLuClamp(int64(16)*(((int64(3)*y2)-y0)-(int64(2)*y3))))
+	for k < 4 {
+		var v int64 = int64(port.CellsAt(dev, k))
+		if v < int64(0) {
+			v = int64(0) - v
+		}
+		if v > d {
+			d = v
+		}
+		k += 1
+	}
+	if (d <= int64(16)) || (depth >= 12) {
+		port.CellsPush(pts, hcLuClamp(x3*int64(16)))
+		port.CellsPush(pts, hcLuClamp(y3*int64(16)))
+		return 1
+	}
+	var ax int64 = (x0 + x1) / int64(2)
+	var ay int64 = (y0 + y1) / int64(2)
+	var bx int64 = (x1 + x2) / int64(2)
+	var by int64 = (y1 + y2) / int64(2)
+	var cx int64 = (x2 + x3) / int64(2)
+	var cy int64 = (y2 + y3) / int64(2)
+	var dx int64 = (ax + bx) / int64(2)
+	var dy int64 = (ay + by) / int64(2)
+	var ex int64 = (bx + cx) / int64(2)
+	var ey int64 = (by + cy) / int64(2)
+	var fx int64 = (dx + ex) / int64(2)
+	var fy int64 = (dy + ey) / int64(2)
+	hcFarFlat(pts, x0, y0, ax, ay, dx, dy, fx, fy, depth+1)
+	hcFarFlat(pts, fx, fy, ex, ey, cx, cy, x3, y3, depth+1)
+	return 1
+}
+
+func hcFarFlush(pts *port.Cells, path *port.Cells) int32 {
+	// The subpath `pts` collected, cut into `path`, and emptied.
+	if port.CellsLen(pts) >= 6 {
+		hcFarPolygon(pts, path)
+	}
+	port.CellsDrop(pts, 0)
+	return 0
+}
+
+func hcFarLu(src *port.Cells, at int32, mul int32, div int32, o int64) int64 {
+	srcV := src.V
+	// Cell `at` of `src` (mul/div LU) in LU from `o`.
+	return o + ((int64(srcV[at]) * int64(mul)) / int64(div))
+}
+
+func hcFarOps(src *port.Cells, mul int32, div int32, ox int64, oy int64, path *port.Cells) int32 {
+	srcV := src.V
+	// The ops of `src` (coordinates in mul/div LayoutUnits, from ox, oy)
+	// appended to `path` cut to the far square, a subpath at a time.
+	var pts *port.Cells = port.NewCells()
+	var at int32 = 0
+	var cx int64 = int64(0)
+	var cy int64 = int64(0)
+	var sx int64 = int64(0)
+	var sy int64 = int64(0)
+	var start int32 = port.CellsLen(path)
+	for at < int32(len(srcV)) {
+		var op int32 = srcV[at]
+		var n int32 = srcV[at+1]
+		if op == 1 {
+			hcFarFlush(pts, path)
+			cx = hcFarLu(src, at+2, mul, div, ox)
+			cy = hcFarLu(src, at+3, mul, div, oy)
+			sx = cx
+			sy = cy
+			port.CellsPush(pts, hcLuClamp(cx*int64(16)))
+			port.CellsPush(pts, hcLuClamp(cy*int64(16)))
+		}
+		if op == 2 {
+			cx = hcFarLu(src, at+2, mul, div, ox)
+			cy = hcFarLu(src, at+3, mul, div, oy)
+			port.CellsPush(pts, hcLuClamp(cx*int64(16)))
+			port.CellsPush(pts, hcLuClamp(cy*int64(16)))
+		}
+		if op == 3 {
+			var qx int64 = hcFarLu(src, at+6, mul, div, ox)
+			var qy int64 = hcFarLu(src, at+7, mul, div, oy)
+			hcFarFlat(pts, cx, cy, hcFarLu(src, at+2, mul, div, ox), hcFarLu(src, at+3, mul, div, oy), hcFarLu(src, at+4, mul, div, ox), hcFarLu(src, at+5, mul, div, oy), qx, qy, 0)
+			cx = qx
+			cy = qy
+		}
+		if op == 4 {
+			hcFarFlush(pts, path)
+			cx = sx
+			cy = sy
+			port.CellsPush(pts, hcLuClamp(cx*int64(16)))
+			port.CellsPush(pts, hcLuClamp(cy*int64(16)))
+		}
+		at = (at + 2) + n
+	}
+	hcFarFlush(pts, path)
+	if port.CellsLen(path) == start {
+		vectorpath.VpMove(path, 0, 0)
+		vectorpath.VpClose(path)
+	}
+	return 1
+}
+
+func HcFarFit(path *port.Cells) int32 {
+	// A clip path (path units) past vp-limit, cut in place; others kept,
+	// and so is one holding vp-error, whose geometry is lost.
+	if vectorpath.VpValid(path, 0, port.CellsLen(path)) == 1 {
+		return 0
+	}
+	var src *port.Cells = port.NewCells()
+	var at int32 = 0
+	for at < port.CellsLen(path) {
+		if port.CellsAt(path, at) == vectorpath.VpError() {
+			return 0
+		} else {
+			at += 1
+		}
+	}
+	svgasset.SaCopy(path, 0, port.CellsLen(path), src)
+	port.CellsDrop(path, 0)
+	hcFarOps(src, 1, 16, int64(0), int64(0), path)
+	return 1
+}
+
 func HcShape(t []byte, from int32, to int32, ctx0 *port.Cells, x int32, y int32, w int32, h int32, edges *port.Cells, boxRadii *port.Cells, path *port.Cells) int32 {
 	ctx0V := ctx0.V
 	boxRadiiV := boxRadii.V
@@ -530,7 +662,17 @@ func HcShape(t []byte, from int32, to int32, ctx0 *port.Cells, x int32, y int32,
 			j += 3
 		}
 		if svgpath.SpPrefix(port.BytesBlob(raw), path, 64) == 0 {
-			return -1
+			var lu *port.Cells = port.NewCells()
+			var mul int32 = 1
+			if svgpath.SpParseAt(port.BytesBlob(raw), lu, 4, 64) == 0 {
+				if svgpath.SpParseAt(port.BytesBlob(raw), lu, 1, 1) == 0 {
+					return -1
+				}
+				mul = 64
+			}
+			port.CellsDrop(path, 0)
+			hcFarOps(lu, mul, 1, int64(bx/16), int64(by/16), path)
+			return rule
 		}
 		hcOffset(path, bx, by)
 		return rule
@@ -844,6 +986,9 @@ func HcBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 				vectorpath.VpMove(path, x*16, y*16)
 				vectorpath.VpLine(path, x*16, y*16)
 				vectorpath.VpClose(path)
+			}
+			if rule >= 0 {
+				HcFarFit(path)
 			}
 			if rule >= 0 {
 				hcTransformPath(matrix, path)

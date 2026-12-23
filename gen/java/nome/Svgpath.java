@@ -71,7 +71,7 @@ final class Svgpath {
         if (Port.blobLen(b) > 1048576) {
             return Vectorpath.vpError();
         }
-        if ((scale != 1024) && (scale != 65536)) {
+        if (((scale != 1024) && (scale != 65536)) && ((scale != 64) && (scale != 1))) {
             return Vectorpath.vpError();
         }
         int at = spGap(b, Port.cellsAt(cursor, 0), comma);
@@ -197,7 +197,7 @@ final class Svgpath {
     public static int spReflect(int x, int control) {
         return Vectorpath.vpNarrow((((long) 2) * ((long) x)) - ((long) control));
     }
-    public static int spCore(byte[] b, Port.Cells p, int tolerance, Port.Cells ends) {
+    public static int spCore(byte[] b, Port.Cells p, int tolerance, Port.Cells ends, int unit) {
         Port.Cells cursor = Port.newCells();
         Port.Cells args = Port.newCells();
         int command = 0;
@@ -253,7 +253,7 @@ final class Svgpath {
                     if ((u == 65) && ((i == 3) || (i == 4))) {
                         value = spFlag(b, cursor, comma);
                     } else {
-                        int scale = 1024;
+                        int scale = unit;
                         if ((u == 65) && (i == 2)) {
                             scale = 65536;
                         }
@@ -375,7 +375,7 @@ final class Svgpath {
     }
     public static int spParse(byte[] b, Port.Cells p, int tolerance) {
         Port.cellsDrop(p, 0);
-        if (spCore(b, p, tolerance, Port.newCells()) == 0) {
+        if (spCore(b, p, tolerance, Port.newCells(), 1024) == 0) {
             Port.cellsDrop(p, 0);
             return 0;
         }
@@ -383,11 +383,19 @@ final class Svgpath {
     }
     public static int spPrefix(byte[] b, Port.Cells p, int tolerance) {
         Port.cellsDrop(p, 0);
-        return spCore(b, p, tolerance, Port.newCells());
+        return spCore(b, p, tolerance, Port.newCells(), 1024);
+    }
+    public static int spParseAt(byte[] b, Port.Cells p, int tolerance, int unit) {
+        Port.cellsDrop(p, 0);
+        if (spCore(b, p, tolerance, Port.newCells(), unit) == 0) {
+            Port.cellsDrop(p, 0);
+            return 0;
+        }
+        return 1;
     }
     public static int spMarkerPath(byte[] b, Port.Cells p, int tolerance, Port.Cells ends) {
         Port.cellsDrop(p, 0);
         Port.cellsDrop(ends, 0);
-        return spCore(b, p, tolerance, ends);
+        return spCore(b, p, tolerance, ends, 1024);
     }
 }

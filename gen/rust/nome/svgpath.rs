@@ -70,7 +70,7 @@ pub fn sp_number(b: &[u8], mut cursor: &mut crate::port::Cells, scale: i32, comm
     if crate::port::blob_len(b) > 1048576 {
         return vp_error();
     }
-    if (scale != 1024) && (scale != 65536) {
+    if ((scale != 1024) && (scale != 65536)) && ((scale != 64) && (scale != 1)) {
         return vp_error();
     }
     let mut at: i32 = sp_gap(b, crate::port::cells_at(cursor, 0), comma);
@@ -196,7 +196,7 @@ pub(crate) fn sp_flag(b: &[u8], mut cursor: &mut crate::port::Cells, comma: i32)
 pub(crate) fn sp_reflect(x: i32, control: i32) -> i32 {
     return vp_narrow(((2 as i64) * (x as i64)) - (control as i64));
 }
-pub(crate) fn sp_core(b: &[u8], mut p: &mut crate::port::Cells, tolerance: i32, mut ends: &mut crate::port::Cells) -> i32 {
+pub(crate) fn sp_core(b: &[u8], mut p: &mut crate::port::Cells, tolerance: i32, mut ends: &mut crate::port::Cells, unit: i32) -> i32 {
     let cursor: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let args: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut command: i32 = 0;
@@ -252,7 +252,7 @@ pub(crate) fn sp_core(b: &[u8], mut p: &mut crate::port::Cells, tolerance: i32, 
                 if (u == 65) && ((i == 3) || (i == 4)) {
                     value = sp_flag(b, cursor, comma);
                 } else {
-                    let mut scale: i32 = 1024;
+                    let mut scale: i32 = unit;
                     if (u == 65) && (i == 2) {
                         scale = 65536;
                     }
@@ -374,7 +374,7 @@ pub(crate) fn sp_core(b: &[u8], mut p: &mut crate::port::Cells, tolerance: i32, 
 }
 pub fn sp_parse(b: &[u8], mut p: &mut crate::port::Cells, tolerance: i32) -> i32 {
     crate::port::cells_drop(p, 0);
-    if sp_core(b, p, tolerance, &mut crate::port::Cells::new()) == 0 {
+    if sp_core(b, p, tolerance, &mut crate::port::Cells::new(), 1024) == 0 {
         crate::port::cells_drop(p, 0);
         return 0;
     }
@@ -382,10 +382,18 @@ pub fn sp_parse(b: &[u8], mut p: &mut crate::port::Cells, tolerance: i32) -> i32
 }
 pub fn sp_prefix(b: &[u8], mut p: &mut crate::port::Cells, tolerance: i32) -> i32 {
     crate::port::cells_drop(p, 0);
-    return sp_core(b, p, tolerance, &mut crate::port::Cells::new());
+    return sp_core(b, p, tolerance, &mut crate::port::Cells::new(), 1024);
+}
+pub fn sp_parse_at(b: &[u8], mut p: &mut crate::port::Cells, tolerance: i32, unit: i32) -> i32 {
+    crate::port::cells_drop(p, 0);
+    if sp_core(b, p, tolerance, &mut crate::port::Cells::new(), unit) == 0 {
+        crate::port::cells_drop(p, 0);
+        return 0;
+    }
+    return 1;
 }
 pub fn sp_marker_path(b: &[u8], mut p: &mut crate::port::Cells, tolerance: i32, mut ends: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(p, 0);
     crate::port::cells_drop(ends, 0);
-    return sp_core(b, p, tolerance, ends);
+    return sp_core(b, p, tolerance, ends, 1024);
 }

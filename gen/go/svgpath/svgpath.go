@@ -83,7 +83,7 @@ func SpNumber(b []byte, cursor *port.Cells, scale int32, comma int32) int32 {
 	if port.BlobLen(b) > 1048576 {
 		return vectorpath.VpError()
 	}
-	if (scale != 1024) && (scale != 65536) {
+	if ((scale != 1024) && (scale != 65536)) && ((scale != 64) && (scale != 1)) {
 		return vectorpath.VpError()
 	}
 	var at int32 = spGap(b, cursorV[0], comma)
@@ -213,7 +213,7 @@ func spReflect(x int32, control int32) int32 {
 	return vectorpath.VpNarrow((int64(2) * int64(x)) - int64(control))
 }
 
-func spCore(b []byte, p *port.Cells, tolerance int32, ends *port.Cells) int32 {
+func spCore(b []byte, p *port.Cells, tolerance int32, ends *port.Cells, unit int32) int32 {
 	var cursor *port.Cells = port.NewCells()
 	var args *port.Cells = port.NewCells()
 	var command int32 = 0
@@ -269,7 +269,7 @@ func spCore(b []byte, p *port.Cells, tolerance int32, ends *port.Cells) int32 {
 				if (u == 65) && ((i == 3) || (i == 4)) {
 					value = spFlag(b, cursor, comma)
 				} else {
-					var scale int32 = 1024
+					var scale int32 = unit
 					if (u == 65) && (i == 2) {
 						scale = 65536
 					}
@@ -392,7 +392,7 @@ func spCore(b []byte, p *port.Cells, tolerance int32, ends *port.Cells) int32 {
 
 func SpParse(b []byte, p *port.Cells, tolerance int32) int32 {
 	port.CellsDrop(p, 0)
-	if spCore(b, p, tolerance, port.NewCells()) == 0 {
+	if spCore(b, p, tolerance, port.NewCells(), 1024) == 0 {
 		port.CellsDrop(p, 0)
 		return 0
 	}
@@ -401,11 +401,20 @@ func SpParse(b []byte, p *port.Cells, tolerance int32) int32 {
 
 func SpPrefix(b []byte, p *port.Cells, tolerance int32) int32 {
 	port.CellsDrop(p, 0)
-	return spCore(b, p, tolerance, port.NewCells())
+	return spCore(b, p, tolerance, port.NewCells(), 1024)
+}
+
+func SpParseAt(b []byte, p *port.Cells, tolerance int32, unit int32) int32 {
+	port.CellsDrop(p, 0)
+	if spCore(b, p, tolerance, port.NewCells(), unit) == 0 {
+		port.CellsDrop(p, 0)
+		return 0
+	}
+	return 1
 }
 
 func SpMarkerPath(b []byte, p *port.Cells, tolerance int32, ends *port.Cells) int32 {
 	port.CellsDrop(p, 0)
 	port.CellsDrop(ends, 0)
-	return spCore(b, p, tolerance, ends)
+	return spCore(b, p, tolerance, ends, 1024)
 }
