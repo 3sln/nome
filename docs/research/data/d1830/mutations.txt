@@ -1,0 +1,11 @@
+D1830/D1831 mutants, each applied to kin, .emit-stamp deleted, emitted (gen diff
+confirmed), `bb engine D183`; restored with `git checkout -- kin gen`.
+Mutants 1-3 ran on 5d21c2659 (pre-rebase, same kin), 4-6 on 44039dca1.
+
+1 ov-pick takes the first fragment, not the same-column one     RED 1: D1830 under a clipping parent
+2 a column-walking absolute containing block not unclipped     RED 1: D1830 absolute box in an absolute box
+3 no origin fallback to the containing block's flow row        RED 1: D1830 absolute box in an absolute box
+4 no overflow columns past the last fragment                   RED 2: D1830 past the last column; fills the columns
+5 rd-pl-shift-inline leaves vertical pages alone (D1831)       RED 1: D1831 containing block's second fragment
+6 rd-pl-x ignores right-to-left block progression (D1831)      RED 3: D1831 vertical-rl next column, clipping parent, second fragment
+6 of 6 RED.
