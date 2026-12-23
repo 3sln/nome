@@ -50,9 +50,24 @@ pub fn pn_crc(buf: &mut crate::port::Cells, from: i32, to: i32) -> i64 {
     // value is the 1's complement of the final running CRC`.
     let mut c: i64 = pn_crc_mask();
     let mut i: i32 = from;
-    while i < to {
-        c = pn_crc_byte(c, crate::port::cells_at(buf, i));
-        i += 1;
+    if (to - from) > 1024 {
+        let table: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut j: i32 = 0;
+        while j < 256 {
+            crate::port::cells_push(table, pn_crc_byte(0 as i64, j) as i32);
+            j += 1;
+        }
+        while i < to {
+            let slot: i32 = ((c as i32) ^ crate::port::cells_at(buf, i)) & 255;
+            let entry: i64 = (crate::port::cells_at(table, slot) as i64) & pn_crc_mask();
+            c = entry ^ (c / (256 as i64));
+            i += 1;
+        }
+    } else {
+        while i < to {
+            c = pn_crc_byte(c, crate::port::cells_at(buf, i));
+            i += 1;
+        }
     }
     return c ^ pn_crc_mask();
 }
@@ -82,12 +97,7 @@ pub(crate) fn pn_chunk(mut out: &mut crate::port::Cells, t0: i32, t1: i32, t2: i
     crate::port::cells_push(out, t1);
     crate::port::cells_push(out, t2);
     crate::port::cells_push(out, t3);
-    let mut i: i32 = 0;
-    while i < n {
-        let v: i32 = crate::port::cells_at(body, i);
-        crate::port::cells_push(out, v);
-        i += 1;
-    }
+    crate::port::cells_append(out, body, 0, n);
     let c: i64 = pn_crc(out, at, crate::port::cells_len(out));
     pn_be32(out, c);
     return 0;
@@ -268,16 +278,25 @@ pub fn pn_row(cur: &mut crate::port::Cells, prev: &mut crate::port::Cells, mut r
         crate::port::cells_append(raw, cur, 0, n);
         return 0;
     }
-    if t == 2 {
+    let start: i32 = crate::port::cells_len(raw);
+    crate::port::cells_fill(raw, n, 0);
+    if (t == 2) && (crate::port::cells_len(prev) == n) {
         while i < n {
-            crate::port::cells_push(raw, (crate::port::cells_at(cur, i) - pn_at(prev, i)) & 255);
+            crate::port::cells_set(raw, start + i, (crate::port::cells_at(cur, i) - crate::port::cells_at(prev, i)) & 255);
+            i += 1;
+        }
+        return 0;
+    }
+    if t == 1 {
+        while i < n {
+            crate::port::cells_set(raw, start + i, (crate::port::cells_at(cur, i) - pn_at(cur, i - 4)) & 255);
             i += 1;
         }
         return 0;
     }
     while i < n {
-        let v: i32 = pn_filt(t, pn_at(cur, i), pn_at(cur, i - pn_bpp()), pn_at(prev, i), pn_at(prev, i - pn_bpp()));
-        crate::port::cells_push(raw, v);
+        let v: i32 = pn_filt(t, crate::port::cells_at(cur, i), pn_at(cur, i - 4), pn_at(prev, i), pn_at(prev, i - 4));
+        crate::port::cells_set(raw, start + i, v);
         i += 1;
     }
     return 0;

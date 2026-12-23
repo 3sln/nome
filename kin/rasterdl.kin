@@ -9,7 +9,7 @@
                                       dl-put-ungroup dl-put-unclip]]
             [nome.filterraster :refer [fr-device-point fr-device-path fr-device-edges fr-match fr-inverse fr-decode fr-pixel]]
             [nome.filtermath :refer [fm-component fm-pack]]
-            [nome.shadowraster :refer [sr-glyph-edges]]
+            [nome.shadowraster :refer [sr-glyph-edges sr-clip-point]]
             [nome.shadowvalue :refer [sv-alpha]]
             [nome.vectorpath :refer [vp-compose vp-div vp-move vp-line vp-close]]
             [nome.rasterstroke :refer [rs-outline]]
@@ -435,6 +435,19 @@
                       (rdl-put pixels col y word (rdl-rect-cover rect 0 col y) blend alpha))
                     (set dst (+ dst 4)) (set col (+ col 1))))
               (set y (+ y 1))))))
+      ;; A solid path without a clip needs no row of 255s. Resolve
+      ;; the colour once and visit only the ink in its coverage row.
+      (if (and (== isrect 0) (< prior 0) (< gradient 0) (== blend 0))
+        (let [^I32 r (fm-component word 0) ^I32 g (fm-component word 1) ^I32 b (fm-component word 2)
+              ^I32 opacity (su-mul (sv-alpha word) alpha)]
+          (while (< y y1)
+            (let [^:mut ^I32 px x0]
+              (ra-row-swept edges sweep rule y left (- right left) coverage hits)
+              (while (< px x1)
+                (let [^I32 a (su-mul opacity (cells-at coverage (- px left)))]
+                  (if (> a 0) (su-over pixels px y r g b a))
+                  (set px (+ px 1))))
+              (set y (+ y 1))))))
       (while (< y y1)
         (do (if (== isrect 0) (ra-row-swept edges sweep rule y left (- right left) coverage hits))
             (rdl-clip-row clips crows prior y x0 x1 crow)
@@ -470,11 +483,22 @@
 ;; Each walk frame has a direct-mapped table of offsets (one-based, 0 empty)
 ;; into [face size gid length edges...] records. Collisions evict, and once
 ;; 256 Ki cells are full new misses go straight to the run.
+(defn ^I32 rdl-quarter [^I32 x ^I32 offset]
+  ;; fr-device-point at unit scale. Keep the signed tie rule even for
+  ;; an outline crossing the origin, and clamp after translation.
+  (let [^I64 v (+ (i64 x) (i64 offset))]
+    (if (< v (i64 0)) (return (sr-clip-point (quot (- v (i64 2)) (i64 4)))))
+    (return (sr-clip-point (quot (+ v (i64 2)) (i64 4))))))
+
 (defn ^I32 rdl-text [^Cells tape ^I32 at ^Blobs faces ^Cells matrix
                      ^:mut ^Cells slots ^:mut ^Cells outlines ^:mut ^Cells edges]
   (let [^I32 face (dl-glyph-font tape at) ^I32 size (dl-glyph-size tape at)
         ^I32 n (dl-glyph-count tape at) ^Cells one (new-cells)
-        ^:mut ^I32 g 0]
+        ^I32 tx (cells-at matrix 4) ^I32 ty (cells-at matrix 5)
+        ^:mut ^I32 g 0 ^:mut ^I32 unit-scale 0]
+    (if (and (== (cells-at matrix 0) 65536) (== (cells-at matrix 3) 65536)
+             (== (cells-at matrix 1) 0) (== (cells-at matrix 2) 0))
+      (set unit-scale 1))
     (if (or (< face 0) (>= face (blobs-len faces))) (return 0))
     (if (== (cells-len slots) 0) (cells-fill slots 1024 0))
     (while (< g n)
@@ -497,6 +521,12 @@
           (cells-append edges one 0 (cells-len one))
           (cells-append edges outlines (+ rec 4) (cells-at outlines (+ rec 3))))
         (let [^I32 end (cells-len edges)]
+          (if (== unit-scale 1)
+            (while (< e end)
+              (let [^I32 ux (+ ox (cells-at edges e)) ^I32 uy (+ oy (cells-at edges (+ e 1)))]
+                (cells-set edges e (rdl-quarter ux tx))
+                (cells-set edges (+ e 1) (rdl-quarter uy ty))
+                (set e (+ e 2)))))
           (while (< e end)
             (let [^I32 x (+ ox (cells-at edges e)) ^I32 y (+ oy (cells-at edges (+ e 1)))]
               (cells-set edges e (fr-device-point matrix x y 0 64 0 1))
@@ -579,7 +609,19 @@
 (defn ^I32 rdl-image-color [^I32 id ^Cells data ^Cells rows ^Cells raw ^Cells opacity ^Cells info
                             ^I32 x ^I32 y ^I32 iw ^I32 ih ^I32 tw ^I32 th ^I32 smooth]
   (if (== smooth 0)
-    (return (fr-pixel id data rows raw opacity info (rdl-sample-index x tw iw) (rdl-sample-index y th ih) 0)))
+    (let [^I32 px (rdl-sample-index x tw iw) ^I32 py (rdl-sample-index y th ih)
+          ^I32 base (* id 13)]
+      ;; fr-decode verified the inflated lengths. Untinted RGB8 has
+      ;; byte samples at fixed offsets, including the optional alpha plane.
+      (if (and (!= (cells-at rows (+ base 6)) 6) (== (cells-at rows (+ base 4)) 3)
+               (== (cells-at rows (+ base 7)) 8) (<= (cells-at rows (+ base 9)) 0)
+               (< (cells-at rows (+ base 5)) 8)
+               (or (== (cells-len opacity) 0) (== (cells-at rows (+ base 12)) 8)))
+        (let [^I32 src (+ (cells-at info 1) (* py (cells-at info 0)) (* px 3))
+              ^:mut ^I32 a8 255]
+          (if (> (cells-len opacity) 0) (set a8 (cells-at opacity (+ (* py iw) px))))
+          (return (fm-pack (cells-at raw src) (cells-at raw (+ src 1)) (cells-at raw (+ src 2)) a8))))
+      (return (fr-pixel id data rows raw opacity info px py 0))))
   (let [^I32 sx (- (i32 (quot (* (i64 (rdl-before x tw)) (i64 iw) (i64 256)) (i64 tw))) 128)
         ^I32 sy (- (i32 (quot (* (i64 (rdl-before y th)) (i64 ih) (i64 256)) (i64 th))) 128)]
     (let [^I32 x0 (dl-floor-div sx 256) ^I32 y0 (dl-floor-div sy 256)]

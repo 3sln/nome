@@ -1,0 +1,453 @@
+Bbook2497-96.go.txt
+         0     0%     0%      1.16s 56.86%  nome/rasterdl.rdlVector
+     0.01s  0.49%  0.49%      0.98s 48.04%  nome/rasterdl.rdlShape
+     0.03s  1.47%  1.96%      0.92s 45.10%  nome/raster.raRowIn
+         0     0%  1.96%      0.66s 32.35%  nome/png.PnEncode
+     0.04s  1.96%  3.92%      0.59s 28.92%  nome/raster.raCluster
+         0     0%  3.92%      0.41s 20.10%  nome/deflate.DzZlib
+     0.02s  0.98%  4.90%      0.27s 13.24%  nome/deflate.dzTokens
+     0.01s  0.49%  5.39%      0.21s 10.29%  nome/raster.raActiveSwept
+     0.02s  0.98%  6.37%      0.20s  9.80%  nome/raster.raBand
+     0.15s  7.35% 13.73%      0.19s  9.31%  nome/deflate.dzFind
+     0.01s  0.49% 15.69%      0.18s  8.82%  nome/rasterdl.rdlText
+         0     0% 23.04%      0.14s  6.86%  nome/png.PnRaw
+     0.10s  4.90% 34.80%      0.13s  6.37%  nome/filterraster.FrDevicePoint
+     0.01s  0.49% 40.69%      0.10s  4.90%  nome/png.PnCrc
+     0.05s  2.45% 62.25%      0.06s  2.94%  nome/raster.raBoundary
+         0     0% 62.75%      0.06s  2.94%  nome/raster.raOrder
+     0.04s  1.96% 76.47%      0.04s  1.96%  nome/deflate.dzSame (inline)
+     0.01s  0.49% 81.37%      0.03s  1.47%  nome/png.PnChoose
+     0.02s  0.98% 90.20%      0.02s  0.98%  nome/rasterdl.rdlBounds
+         0     0% 90.20%      0.02s  0.98%  nome/rasterdl.rdlPut
+     0.02s  0.98% 91.18%      0.02s  0.98%  nome/surface.SuOver
+        replay::nome::raster::ra_row_in  (in Brust)        461
+        replay::nome::emitfile::ef_raster_job  (in Brust)        349
+        replay::nome::raster::ra_fx  (in Brust)        120
+        replay::nome::raster::ra_pair_sort  (in Brust)        76
+        replay::nome::rasterdl::rdl_vector  (in Brust)        71
+        replay::nome::raster::ra_consider  (in Brust)        70
+        replay::nome::png::pn_chunk  (in Brust)        50
+        replay::nome::raster::ra_boundary  (in Brust)        49
+        replay::nome::raster::ra_bottoms  (in Brust)        44
+        replay::nome::rasterdl::rdl_bounds  (in Brust)        37
+        _platform_memmove  (in libsystem_platform.dylib)        21
+        replay::nome::surface::su_over  (in Brust)        20
+        replay::nome::rasterdl::rdl_shape  (in Brust)        16
+        replay::nome::shadowraster::sr_glyph_edges  (in Brust)        9
+        replay::nome::rasterdl::rdl_put  (in Brust)        6
+Bbook96385-96.go.txt
+         0     0%     0%      1.02s 54.26%  nome/rasterdl.rdlVector
+         0     0%     0%      0.85s 45.21%  nome/rasterdl.rdlShape
+     0.01s  0.53%  0.53%      0.76s 40.43%  nome/raster.raRowIn
+         0     0%  0.53%      0.51s 27.13%  nome/png.PnEncode
+     0.03s  1.60%  2.13%      0.41s 21.81%  nome/raster.raCluster
+         0     0%  2.13%      0.29s 15.43%  nome/deflate.DzZlib
+     0.02s  1.06%  3.19%      0.26s 13.83%  nome/deflate.dzTokens
+     0.02s  1.06%  4.26%      0.26s 13.83%  nome/raster.raActiveSwept
+     0.12s  6.38% 10.64%      0.19s 10.11%  nome/deflate.dzFind
+     0.02s  1.06% 21.81%      0.17s  9.04%  nome/rasterdl.rdlText
+     0.10s  5.32% 37.23%      0.12s  6.38%  nome/filterraster.FrDevicePoint
+         0     0% 37.23%      0.12s  6.38%  nome/png.PnRaw
+     0.04s  2.13% 39.36%      0.11s  5.85%  nome/raster.raBand
+     0.01s  0.53% 46.28%      0.08s  4.26%  nome/png.PnCrc
+     0.07s  3.72% 50.53%      0.07s  3.72%  nome/deflate.dzSame (inline)
+     0.02s  1.06% 62.77%      0.06s  3.19%  nome/png.PnChoose
+     0.02s  1.06% 68.09%      0.06s  3.19%  nome/raster.raOrder
+     0.05s  2.66% 72.87%      0.05s  2.66%  nome/rasterdl.rdlBounds
+         0     0% 82.45%      0.03s  1.60%  nome/rasterdl.rdlPut
+     0.02s  1.06% 93.62%      0.02s  1.06%  nome/raster.raBoundary
+         0     0% 97.87%      0.01s  0.53%  nome/surface.SuOver
+        replay::nome::raster::ra_row_in  (in Brust)        472
+        replay::nome::emitfile::ef_raster_job  (in Brust)        406
+        replay::nome::raster::ra_fx  (in Brust)        103
+        replay::nome::raster::ra_consider  (in Brust)        90
+        replay::nome::raster::ra_pair_sort  (in Brust)        80
+        replay::nome::rasterdl::rdl_vector  (in Brust)        66
+        replay::nome::png::pn_chunk  (in Brust)        55
+        replay::nome::raster::ra_boundary  (in Brust)        50
+        replay::nome::raster::ra_bottoms  (in Brust)        48
+        replay::nome::rasterdl::rdl_bounds  (in Brust)        42
+        replay::nome::rasterdl::rdl_shape  (in Brust)        24
+        replay::nome::surface::su_over  (in Brust)        13
+        _platform_memmove  (in libsystem_platform.dylib)        11
+        replay::nome::rasterdl::rdl_put  (in Brust)        7
+        replay::nome::shadowraster::sr_glyph_edges  (in Brust)        6
+        madvise  (in libsystem_kernel.dylib)        5
+Bcards1-96.go.txt
+     0.10s  3.06%  3.06%      1.89s 57.80%  nome/rasterdl.rdlPicture
+     0.27s  8.26% 11.31%      1.04s 31.80%  nome/filterraster.FrPixel
+         0     0% 11.31%      0.45s 13.76%  nome/rasterdl.rdlVector
+     0.02s  0.61% 25.08%      0.42s 12.84%  nome/rasterdl.rdlShape
+         0     0% 25.08%      0.36s 11.01%  nome/png.PnEncode
+         0     0% 45.87%      0.18s  5.50%  nome/deflate.DzZlib
+         0     0% 48.62%      0.15s  4.59%  nome/png.PnRaw
+     0.04s  1.22% 49.85%      0.15s  4.59%  nome/rasterdl.rdlPut
+     0.01s  0.31% 50.15%      0.14s  4.28%  nome/deflate.dzTokens
+         0     0% 55.05%      0.13s  3.98%  nome/raster.raRowIn
+     0.05s  1.53% 63.61%      0.09s  2.75%  nome/deflate.dzFind
+         0     0% 63.91%      0.09s  2.75%  nome/raster.raCluster
+     0.02s  0.61% 64.83%      0.06s  1.83%  nome/png.PnChoose
+     0.05s  1.53% 68.81%      0.06s  1.83%  nome/surface.SuOver
+     0.04s  1.22% 72.78%      0.04s  1.22%  nome/deflate.dzSame (inline)
+     0.01s  0.31% 75.54%      0.04s  1.22%  nome/raster.raBand
+         0     0% 76.76%      0.03s  0.92%  nome/png.PnCrc
+         0     0% 79.51%      0.03s  0.92%  nome/raster.raActiveSwept
+         0     0% 79.82%      0.03s  0.92%  nome/rasterdl.rdlText
+        replay::nome::filterraster::fr_pixel  (in Brust)        279
+        replay::nome::pngread::pr_sample_at  (in Brust)        191
+        replay::nome::rasterdl::rdl_picture  (in Brust)        139
+        replay::nome::emitfile::ef_raster_job  (in Brust)        132
+        replay::nome::filterraster::fr_inflate  (in Brust)        111
+        replay::nome::rasterdl::rdl_put  (in Brust)        96
+        replay::nome::surface::su_composite  (in Brust)        80
+        replay::nome::surface::su_over  (in Brust)        76
+        replay::nome::rasterdl::rdl_shape  (in Brust)        67
+        replay::nome::raster::ra_row_in  (in Brust)        48
+        replay::nome::rasterdl::rdl_join_within  (in Brust)        38
+        replay::nome::rasterdl::rdl_rect_cover  (in Brust)        37
+        replay::nome::inflate::iz_codes  (in Brust)        36
+        replay::nome::blend::bl_blend  (in Brust)        20
+        replay::nome::inflate::iz_bit  (in Brust)        16
+        replay::nome::raster::ra_fx  (in Brust)        16
+        replay::nome::png::pn_chunk  (in Brust)        14
+        replay::nome::rasterdl::rdl_surface  (in Brust)        11
+        _platform_memmove  (in libsystem_platform.dylib)        9
+        replay::nome::inflate::iz_decode  (in Brust)        9
+        replay::nome::raster::ra_consider  (in Brust)        9
+        replay::nome::raster::ra_bottoms  (in Brust)        7
+        replay::nome::rasterdl::rdl_vector  (in Brust)        7
+        replay::nome::rasterdl::rdl_clip_row  (in Brust)        6
+        madvise  (in libsystem_kernel.dylib)        5
+        replay::nome::shadowraster::sr_glyph_edges  (in Brust)        5
+Bledger977-150.go.txt
+         0     0%     0%      0.83s 45.60%  nome/png.PnEncode
+         0     0%     0%      0.80s 43.96%  nome/rasterdl.rdlVector
+         0     0%     0%      0.66s 36.26%  nome/rasterdl.rdlShape
+     0.01s  0.55%  0.55%      0.58s 31.87%  nome/raster.raRowIn
+         0     0%  0.55%      0.37s 20.33%  nome/deflate.DzZlib
+         0     0%  0.55%      0.37s 20.33%  nome/raster.raCluster
+         0     0%  0.55%      0.34s 18.68%  nome/png.PnRaw
+     0.03s  1.65% 11.54%      0.22s 12.09%  nome/deflate.dzTokens
+     0.08s  4.40% 15.93%      0.17s  9.34%  nome/deflate.dzFind
+     0.02s  1.10% 17.03%      0.14s  7.69%  nome/rasterdl.rdlText
+     0.03s  1.65% 25.82%      0.12s  6.59%  nome/png.PnChoose
+         0     0% 25.82%      0.12s  6.59%  nome/raster.raActiveSwept
+     0.01s  0.55% 30.22%      0.10s  5.49%  nome/png.PnCrc
+         0     0% 35.16%      0.10s  5.49%  nome/raster.raBand
+     0.08s  4.40% 49.45%      0.08s  4.40%  nome/deflate.dzSame (inline)
+     0.05s  2.75% 58.24%      0.07s  3.85%  nome/filterraster.FrDevicePoint
+     0.01s  0.55% 58.79%      0.07s  3.85%  nome/rasterdl.rdlPut
+     0.02s  1.10% 60.99%      0.06s  3.30%  nome/raster.raOrder
+     0.05s  2.75% 65.93%      0.05s  2.75%  nome/surface.SuOver
+     0.03s  1.65% 85.71%      0.03s  1.65%  nome/raster.raBoundary
+     0.01s  0.55% 97.25%      0.01s  0.55%  nome/rasterdl.rdlBounds
+        replay::nome::emitfile::ef_raster_job  (in Brust)        679
+        replay::nome::raster::ra_row_in  (in Brust)        362
+        replay::nome::raster::ra_fx  (in Brust)        80
+        replay::nome::rasterdl::rdl_vector  (in Brust)        71
+        replay::nome::raster::ra_pair_sort  (in Brust)        70
+        replay::nome::raster::ra_consider  (in Brust)        55
+        replay::nome::raster::ra_boundary  (in Brust)        48
+        replay::nome::rasterdl::rdl_shape  (in Brust)        37
+        replay::nome::png::pn_chunk  (in Brust)        36
+        replay::nome::rasterdl::rdl_bounds  (in Brust)        24
+        replay::nome::raster::ra_bottoms  (in Brust)        21
+        _platform_memmove  (in libsystem_platform.dylib)        15
+        __bzero  (in libsystem_platform.dylib)        5
+        replay::nome::rasterdl::rdl_put  (in Brust)        5
+Bledger977-300.go.txt
+         0     0%     0%      3.23s 72.91%  nome/png.PnEncode
+         0     0%     0%      1.58s 35.67%  nome/png.PnRaw
+     0.01s  0.23%   0.9%      1.34s 30.25%  nome/deflate.DzZlib
+     0.06s  1.35% 25.51%      1.04s 23.48%  nome/deflate.dzTokens
+         0     0% 25.51%      0.93s 20.99%  nome/rasterdl.rdlVector
+     0.06s  1.35% 26.86%      0.80s 18.06%  nome/deflate.dzFind
+     0.04s   0.9% 27.77%      0.78s 17.61%  nome/rasterdl.rdlShape
+     0.74s 16.70% 44.47%      0.74s 16.70%  nome/deflate.dzSame (inline)
+         0     0% 44.47%      0.53s 11.96%  nome/raster.raRowIn
+     0.03s  0.68% 45.15%      0.31s  7.00%  nome/raster.raCluster
+     0.07s  1.58% 46.73%      0.27s  6.09%  nome/png.PnChoose
+     0.03s  0.68% 47.40%      0.27s  6.09%  nome/png.PnCrc
+     0.02s  0.45% 58.01%      0.17s  3.84%  nome/rasterdl.rdlPut
+     0.01s  0.23% 59.14%      0.15s  3.39%  nome/raster.raActiveSwept
+         0     0% 59.14%      0.15s  3.39%  nome/rasterdl.rdlText
+     0.13s  2.93% 62.08%      0.14s  3.16%  nome/surface.SuOver
+     0.08s  1.81% 72.23%      0.10s  2.26%  nome/filterraster.FrDevicePoint
+     0.04s   0.9% 83.52%      0.07s  1.58%  nome/raster.raBand
+         0     0% 83.52%      0.06s  1.35%  nome/raster.raOrder
+        replay::nome::emitfile::ef_raster_job  (in Brust)        1012
+        replay::nome::raster::ra_row_in  (in Brust)        136
+        replay::nome::png::pn_chunk  (in Brust)        48
+        _platform_memmove  (in libsystem_platform.dylib)        33
+        replay::nome::raster::ra_pair_sort  (in Brust)        33
+        replay::nome::rasterdl::rdl_shape  (in Brust)        31
+        replay::nome::raster::ra_consider  (in Brust)        26
+        replay::nome::raster::ra_fx  (in Brust)        25
+        replay::nome::raster::ra_boundary  (in Brust)        22
+        __bzero  (in libsystem_platform.dylib)        19
+        replay::nome::rasterdl::rdl_vector  (in Brust)        18
+        replay::nome::rasterdl::rdl_bounds  (in Brust)        17
+        replay::nome::surface::su_over  (in Brust)        16
+        replay::nome::rasterdl::rdl_put  (in Brust)        9
+        replay::nome::raster::ra_bottoms  (in Brust)        8
+        madvise  (in libsystem_kernel.dylib)        5
+Bledger977-96.go.txt
+         0     0%     0%      1.77s 63.67%  nome/rasterdl.rdlVector
+     0.05s  1.80%  1.80%      1.59s 57.19%  nome/rasterdl.rdlShape
+         0     0%  1.80%      1.41s 50.72%  nome/raster.raRowIn
+     0.05s  1.80%  3.60%      1.06s 38.13%  nome/raster.raCluster
+         0     0%  3.60%      0.71s 25.54%  nome/png.PnEncode
+     0.11s  3.96%  7.55%      0.50s 17.99%  nome/raster.raBand
+         0     0%  7.55%      0.31s 11.15%  nome/deflate.DzZlib
+         0     0%  7.55%      0.28s 10.07%  nome/png.PnRaw
+     0.02s  0.72%  8.99%      0.28s 10.07%  nome/raster.raActiveSwept
+         0     0% 12.59%      0.24s  8.63%  nome/deflate.dzTokens
+     0.04s  1.44% 24.82%      0.18s  6.47%  nome/rasterdl.rdlText
+     0.08s  2.88% 27.70%      0.16s  5.76%  nome/deflate.dzFind
+     0.03s  1.08% 47.12%      0.13s  4.68%  nome/png.PnChoose
+     0.10s  3.60% 50.72%      0.12s  4.32%  nome/filterraster.FrDevicePoint
+     0.01s  0.36% 51.08%      0.12s  4.32%  nome/raster.raOrder
+         0     0% 55.04%      0.09s  3.24%  nome/png.PnCrc
+     0.08s  2.88% 61.15%      0.09s  3.24%  nome/raster.raBoundary
+         0     0% 61.15%      0.09s  3.24%  nome/rasterdl.rdlPut
+     0.08s  2.88% 67.27%      0.08s  2.88%  nome/deflate.dzSame (inline)
+     0.08s  2.88% 74.10%      0.08s  2.88%  nome/surface.SuOver
+     0.03s  1.08% 88.13%      0.04s  1.44%  nome/rasterdl.rdlBounds
+        replay::nome::raster::ra_row_in  (in Brust)        463
+        replay::nome::emitfile::ef_raster_job  (in Brust)        336
+        replay::nome::raster::ra_fx  (in Brust)        150
+        replay::nome::raster::ra_consider  (in Brust)        106
+        replay::nome::rasterdl::rdl_vector  (in Brust)        98
+        replay::nome::raster::ra_pair_sort  (in Brust)        82
+        replay::nome::raster::ra_bottoms  (in Brust)        72
+        replay::nome::raster::ra_boundary  (in Brust)        64
+        replay::nome::rasterdl::rdl_shape  (in Brust)        28
+        replay::nome::png::pn_chunk  (in Brust)        26
+        replay::nome::surface::su_over  (in Brust)        22
+        _platform_memmove  (in libsystem_platform.dylib)        20
+        replay::nome::rasterdl::rdl_bounds  (in Brust)        19
+        __bzero  (in libsystem_platform.dylib)        5
+        replay::nome::rasterdl::rdl_put  (in Brust)        5
+Fbook2497-96.go.txt
+         0     0%     0%      0.96s 57.14%  nome/rasterdl.rdlVector
+         0     0%     0%      0.89s 52.98%  nome/rasterdl.rdlShape
+         0     0%     0%      0.66s 39.29%  nome/raster.raRowIn
+         0     0%     0%      0.54s 32.14%  nome/png.PnEncode
+         0     0%     0%      0.37s 22.02%  nome/deflate.DzZlib
+     0.03s  1.79%  1.79%      0.34s 20.24%  nome/raster.raDense
+     0.03s  1.79%  3.57%      0.30s 17.86%  nome/raster.raActiveSwept
+     0.03s  1.79%  5.36%      0.28s 16.67%  nome/deflate.dzTokens
+     0.03s  1.79%  7.14%      0.28s 16.67%  nome/raster.raBands
+     0.10s  5.95% 13.10%      0.17s 10.12%  nome/deflate.dzFind
+         0     0% 13.10%      0.17s 10.12%  nome/png.PnRaw
+     0.15s  8.93% 30.95%      0.15s  8.93%  nome/surface.SuOver
+     0.01s   0.6% 38.69%      0.11s  6.55%  nome/raster.raBand
+     0.03s  1.79% 44.05%      0.07s  4.17%  nome/png.PnChoose
+     0.06s  3.57% 56.55%      0.07s  4.17%  nome/rasterdl.rdlBounds
+         0     0% 56.55%      0.07s  4.17%  nome/rasterdl.rdlText
+     0.04s  2.38% 75.00%      0.05s  2.98%  nome/deflate.dzSame (inline)
+     0.03s  1.79% 85.71%      0.03s  1.79%  nome/raster.raBoundary
+     0.01s   0.6% 88.10%      0.02s  1.19%  nome/raster.raCluster
+         0     0% 90.48%      0.02s  1.19%  nome/rasterdl.rdlPut
+        replay::nome::png::pn_encode  (in Frust)        307
+        replay::nome::raster::ra_row_in  (in Frust)        276
+        replay::nome::raster::ra_bands  (in Frust)        102
+        replay::nome::raster::ra_fx  (in Frust)        98
+        replay::nome::rasterdl::rdl_bounds  (in Frust)        49
+        replay::nome::raster::ra_consider  (in Frust)        39
+        replay::nome::rasterdl::rdl_vector  (in Frust)        37
+        replay::nome::raster::ra_boundary  (in Frust)        36
+        replay::nome::png::pn_chunk  (in Frust)        26
+        replay::nome::surface::su_over  (in Frust)        25
+        replay::nome::raster::ra_bottoms  (in Frust)        24
+        _platform_memmove  (in libsystem_platform.dylib)        11
+        replay::nome::rasterdl::rdl_shape  (in Frust)        9
+        _platform_memset  (in libsystem_platform.dylib)        6
+        replay::nome::raster::ra_pair_sort  (in Frust)        5
+Fbook96385-96.go.txt
+         0     0%   0.6%      0.89s 53.29%  nome/rasterdl.rdlVector
+     0.01s   0.6%  1.20%      0.82s 49.10%  nome/rasterdl.rdlShape
+         0     0%  1.20%      0.73s 43.71%  nome/raster.raRowIn
+         0     0%  1.20%      0.53s 31.74%  nome/png.PnEncode
+     0.05s  2.99%  4.19%      0.41s 24.55%  nome/raster.raDense
+         0     0%  4.19%      0.37s 22.16%  nome/deflate.DzZlib
+     0.02s  1.20%  5.39%      0.30s 17.96%  nome/raster.raActiveSwept
+     0.09s  5.39% 10.78%      0.30s 17.96%  nome/raster.raBands
+     0.01s   0.6% 11.38%      0.26s 15.57%  nome/deflate.dzTokens
+     0.13s  7.78% 19.16%      0.19s 11.38%  nome/deflate.dzFind
+         0     0% 19.16%      0.16s  9.58%  nome/png.PnRaw
+     0.01s   0.6% 50.90%      0.07s  4.19%  nome/raster.raBand
+         0     0% 50.90%      0.07s  4.19%  nome/rasterdl.rdlText
+     0.07s  4.19% 55.09%      0.07s  4.19%  nome/surface.SuOver
+     0.05s  2.99% 65.87%      0.05s  2.99%  nome/deflate.dzSame (inline)
+     0.03s  1.80% 69.46%      0.04s  2.40%  nome/png.PnChoose
+     0.04s  2.40% 71.86%      0.04s  2.40%  nome/raster.raBoundary
+         0     0% 93.41%      0.01s   0.6%  nome/raster.raCluster
+     0.01s   0.6% 96.41%      0.01s   0.6%  nome/rasterdl.rdlBounds
+        replay::nome::png::pn_encode  (in Frust)        477
+        replay::nome::raster::ra_row_in  (in Frust)        339
+        replay::nome::raster::ra_bands  (in Frust)        180
+        replay::nome::raster::ra_fx  (in Frust)        143
+        replay::nome::rasterdl::rdl_vector  (in Frust)        86
+        replay::nome::raster::ra_consider  (in Frust)        82
+        replay::nome::raster::ra_boundary  (in Frust)        50
+        replay::nome::rasterdl::rdl_bounds  (in Frust)        39
+        replay::nome::rasterdl::rdl_shape  (in Frust)        32
+        _platform_memmove  (in libsystem_platform.dylib)        20
+        replay::nome::raster::ra_bottoms  (in Frust)        14
+        replay::nome::surface::su_over  (in Frust)        13
+        replay::nome::png::pn_chunk  (in Frust)        9
+        replay::nome::shadowraster::sr_glyph_edges  (in Frust)        9
+        _platform_memset  (in libsystem_platform.dylib)        6
+        replay::nome::raster::ra_pair_sort  (in Frust)        6
+Fcards1-96.go.txt
+     0.03s  1.06%  1.41%      1.67s 59.01%  nome/rasterdl.rdlPicture
+         0     0% 24.73%      0.44s 15.55%  nome/rasterdl.rdlVector
+         0     0% 24.73%      0.42s 14.84%  nome/rasterdl.rdlShape
+         0     0% 24.73%      0.34s 12.01%  nome/png.PnEncode
+     0.06s  2.12% 35.34%      0.23s  8.13%  nome/rasterdl.rdlPut
+         0     0% 37.10%      0.20s  7.07%  nome/deflate.DzZlib
+         0     0% 37.10%      0.17s  6.01%  nome/filterraster.FrPixel
+     0.03s  1.06% 50.88%      0.15s  5.30%  nome/deflate.dzTokens
+     0.10s  3.53% 54.42%      0.15s  5.30%  nome/surface.SuOver
+         0     0% 54.42%      0.14s  4.95%  nome/png.PnRaw
+         0     0% 54.77%      0.13s  4.59%  nome/raster.raRowIn
+     0.06s  2.12% 56.89%      0.12s  4.24%  nome/deflate.dzFind
+         0     0% 67.14%      0.09s  3.18%  nome/raster.raBands
+         0     0% 71.02%      0.08s  2.83%  nome/raster.raDense
+     0.05s  1.77% 73.85%      0.06s  2.12%  nome/deflate.dzSame (inline)
+     0.02s  0.71% 76.33%      0.06s  2.12%  nome/png.PnChoose
+     0.01s  0.35% 77.03%      0.05s  1.77%  nome/raster.raBand
+        replay::nome::rasterdl::rdl_picture  (in Frust)        249
+        replay::nome::filterraster::fr_inflate  (in Frust)        212
+        replay::nome::png::pn_encode  (in Frust)        145
+        replay::nome::surface::su_composite  (in Frust)        116
+        replay::nome::rasterdl::rdl_put  (in Frust)        115
+        replay::nome::inflate::iz_codes  (in Frust)        76
+        replay::nome::inflate::iz_decode  (in Frust)        67
+        replay::nome::raster::ra_row_in  (in Frust)        66
+        replay::nome::filterraster::fr_pixel  (in Frust)        57
+        replay::nome::surface::su_over  (in Frust)        50
+        replay::nome::rasterdl::rdl_rect_cover  (in Frust)        49
+        replay::nome::rasterdl::rdl_join_within  (in Frust)        44
+        replay::nome::inflate::iz_bit  (in Frust)        43
+        tiny_size  (in libsystem_malloc.dylib)        38
+        replay::nome::blend::bl_blend  (in Frust)        32
+        replay::nome::rasterdl::rdl_shape  (in Frust)        29
+        replay::nome::raster::ra_bands  (in Frust)        28
+        replay::nome::rasterdl::rdl_surface  (in Frust)        19
+        _platform_memmove  (in libsystem_platform.dylib)        14
+        replay::nome::cmap::u32  (in Frust)        7
+        replay::nome::raster::ra_fx  (in Frust)        7
+        replay::nome::raster::ra_bottoms  (in Frust)        6
+        replay::nome::rasterdl::rdl_clip_row  (in Frust)        6
+        _platform_memset  (in libsystem_platform.dylib)        5
+        replay::nome::pngread::pr_sample_at  (in Frust)        5
+Fledger977-150.go.txt
+         0     0%  0.61%      0.73s 44.51%  nome/png.PnEncode
+         0     0%  0.61%      0.69s 42.07%  nome/rasterdl.rdlVector
+     0.01s  0.61%  1.22%      0.57s 34.76%  nome/rasterdl.rdlShape
+         0     0%  1.22%      0.42s 25.61%  nome/raster.raRowIn
+         0     0%  1.22%      0.40s 24.39%  nome/deflate.DzZlib
+         0     0%  1.22%      0.32s 19.51%  nome/png.PnRaw
+     0.05s  3.05%  4.27%      0.27s 16.46%  nome/deflate.dzTokens
+     0.01s  0.61%  6.10%      0.25s 15.24%  nome/raster.raDense
+     0.03s  1.83%  7.93%      0.21s 12.80%  nome/raster.raBands
+     0.02s  1.22% 18.90%      0.14s  8.54%  nome/raster.raActiveSwept
+     0.05s  3.05% 30.49%      0.12s  7.32%  nome/deflate.dzFind
+     0.03s  1.83% 32.32%      0.12s  7.32%  nome/rasterdl.rdlText
+     0.12s  7.32% 39.63%      0.12s  7.32%  nome/surface.SuOver
+     0.06s  3.66% 43.29%      0.10s  6.10%  nome/png.PnChoose
+     0.07s  4.27% 53.05%      0.07s  4.27%  nome/deflate.dzSame (inline)
+     0.02s  1.22% 54.27%      0.07s  4.27%  nome/raster.raBand
+     0.02s  1.22% 75.00%      0.03s  1.83%  nome/filterraster.FrDevicePoint
+     0.03s  1.83% 81.10%      0.03s  1.83%  nome/raster.raBoundary
+         0     0% 89.63%      0.02s  1.22%  nome/raster.raCluster
+     0.02s  1.22% 92.07%      0.02s  1.22%  nome/rasterdl.rdlBounds
+     0.01s  0.61% 95.73%      0.01s  0.61%  nome/png.PnCrc
+         0     0% 98.17%      0.01s  0.61%  nome/raster.raOrder
+        replay::nome::png::pn_encode  (in Frust)        734
+        replay::nome::raster::ra_row_in  (in Frust)        256
+        replay::nome::raster::ra_bands  (in Frust)        121
+        replay::nome::raster::ra_fx  (in Frust)        71
+        replay::nome::rasterdl::rdl_vector  (in Frust)        64
+        replay::nome::raster::ra_boundary  (in Frust)        53
+        replay::nome::raster::ra_consider  (in Frust)        42
+        replay::nome::rasterdl::rdl_bounds  (in Frust)        28
+        _platform_memmove  (in libsystem_platform.dylib)        27
+        replay::nome::rasterdl::rdl_shape  (in Frust)        24
+        replay::nome::surface::su_over  (in Frust)        21
+        _platform_memset  (in libsystem_platform.dylib)        15
+        replay::nome::raster::ra_bottoms  (in Frust)        14
+        replay::nome::raster::ra_pair_sort  (in Frust)        13
+        replay::nome::png::pn_chunk  (in Frust)        12
+        __bzero  (in libsystem_platform.dylib)        10
+Fledger977-300.go.txt
+         0     0%  0.54%      2.72s 73.12%  nome/png.PnEncode
+         0     0%  0.54%      1.45s 38.98%  nome/deflate.DzZlib
+         0     0%  0.54%      1.23s 33.06%  nome/png.PnRaw
+     0.09s  2.42%  2.96%      1.15s 30.91%  nome/deflate.dzTokens
+     0.08s  2.15%  5.11%      0.88s 23.66%  nome/deflate.dzFind
+         0     0%  5.11%      0.87s 23.39%  nome/rasterdl.rdlVector
+     0.80s 21.51% 26.61%      0.80s 21.51%  nome/deflate.dzSame (inline)
+     0.06s  1.61% 28.23%      0.76s 20.43%  nome/rasterdl.rdlShape
+     0.01s  0.27% 46.24%      0.52s 13.98%  nome/raster.raRowIn
+     0.09s  2.42% 48.66%      0.25s  6.72%  nome/png.PnChoose
+     0.01s  0.27% 53.49%      0.21s  5.65%  nome/raster.raDense
+     0.02s  0.54% 54.03%      0.20s  5.38%  nome/raster.raActiveSwept
+     0.15s  4.03% 58.06%      0.17s  4.57%  nome/surface.SuOver
+     0.02s  0.54% 62.10%      0.15s  4.03%  nome/raster.raBands
+     0.03s  0.81% 73.12%      0.11s  2.96%  nome/rasterdl.rdlText
+     0.04s  1.08% 87.90%      0.05s  1.34%  nome/filterraster.FrDevicePoint
+         0     0% 88.71%      0.05s  1.34%  nome/raster.raCluster
+     0.02s  0.54% 91.40%      0.03s  0.81%  nome/png.PnCrc
+     0.02s  0.54% 92.74%      0.03s  0.81%  nome/raster.raBoundary
+         0     0% 92.74%      0.03s  0.81%  nome/rasterdl.rdlPut
+        replay::nome::png::pn_encode  (in Frust)        812
+        replay::nome::raster::ra_row_in  (in Frust)        252
+        replay::nome::raster::ra_bands  (in Frust)        109
+        replay::nome::rasterdl::rdl_shape  (in Frust)        59
+        replay::nome::raster::ra_fx  (in Frust)        58
+        replay::nome::rasterdl::rdl_vector  (in Frust)        47
+        replay::nome::raster::ra_consider  (in Frust)        34
+        __bzero  (in libsystem_platform.dylib)        33
+        replay::nome::raster::ra_boundary  (in Frust)        32
+        replay::nome::surface::su_over  (in Frust)        20
+        _platform_memmove  (in libsystem_platform.dylib)        18
+        replay::nome::raster::ra_pair_sort  (in Frust)        14
+        replay::nome::rasterdl::rdl_bounds  (in Frust)        12
+        _platform_memset  (in libsystem_platform.dylib)        11
+        replay::nome::png::pn_chunk  (in Frust)        5
+Fledger977-96.go.txt
+         0     0%     0%      1.35s 57.69%  nome/rasterdl.rdlVector
+     0.03s  1.28%  1.28%      1.22s 52.14%  nome/rasterdl.rdlShape
+         0     0%  1.28%      1.09s 46.58%  nome/raster.raRowIn
+     0.06s  2.56%  3.85%      0.71s 30.34%  nome/raster.raDense
+         0     0%  3.85%      0.60s 25.64%  nome/png.PnEncode
+     0.08s  3.42%  7.26%      0.58s 24.79%  nome/raster.raBands
+         0     0%  7.26%      0.35s 14.96%  nome/deflate.DzZlib
+     0.06s  2.56%  9.83%      0.32s 13.68%  nome/raster.raActiveSwept
+         0     0%  9.83%      0.25s 10.68%  nome/png.PnRaw
+     0.01s  0.43% 10.26%      0.24s 10.26%  nome/deflate.dzTokens
+     0.04s  1.71% 11.97%      0.24s 10.26%  nome/raster.raBand
+     0.03s  1.28% 38.46%      0.14s  5.98%  nome/png.PnChoose
+         0     0% 41.88%      0.13s  5.56%  nome/rasterdl.rdlText
+     0.05s  2.14% 44.02%      0.12s  5.13%  nome/deflate.dzFind
+     0.07s  2.99% 66.24%      0.07s  2.99%  nome/deflate.dzSame (inline)
+     0.05s  2.14% 74.79%      0.06s  2.56%  nome/surface.SuOver
+     0.03s  1.28% 85.90%      0.04s  1.71%  nome/rasterdl.rdlBounds
+     0.02s  0.85% 90.17%      0.02s  0.85%  nome/raster.raBoundary
+        replay::nome::raster::ra_row_in  (in Frust)        369
+        replay::nome::png::pn_encode  (in Frust)        321
+        replay::nome::raster::ra_bands  (in Frust)        233
+        replay::nome::raster::ra_fx  (in Frust)        173
+        replay::nome::raster::ra_bottoms  (in Frust)        125
+        replay::nome::raster::ra_consider  (in Frust)        90
+        replay::nome::rasterdl::rdl_vector  (in Frust)        58
+        replay::nome::raster::ra_boundary  (in Frust)        51
+        replay::nome::rasterdl::rdl_bounds  (in Frust)        26
+        _platform_memmove  (in libsystem_platform.dylib)        22
+        replay::nome::rasterdl::rdl_shape  (in Frust)        18
+        _platform_memset  (in libsystem_platform.dylib)        11
+        replay::nome::surface::su_over  (in Frust)        11
+        replay::nome::raster::ra_seed  (in Frust)        8

@@ -591,6 +591,24 @@ pub(crate) fn rdl_shape(edges: &mut crate::port::Cells, rule: i32, word: i32, bl
             y += 1;
         }
     }
+    if (isrect == 0) && (prior < 0) && (gradient < 0) && (blend == 0) {
+        let r: i32 = fm_component(word, 0);
+        let g: i32 = fm_component(word, 1);
+        let b: i32 = fm_component(word, 2);
+        let opacity: i32 = su_mul(sv_alpha(word), alpha);
+        while y < y1 {
+            let mut px: i32 = x0;
+            ra_row_swept(edges, sweep, rule, y, left, right - left, coverage, hits);
+            while px < x1 {
+                let a: i32 = su_mul(opacity, crate::port::cells_at(coverage, px - left));
+                if a > 0 {
+                    su_over(pixels, px, y, r, g, b, a);
+                }
+                px += 1;
+            }
+            y += 1;
+        }
+    }
     while y < y1 {
         if isrect == 0 {
             ra_row_swept(edges, sweep, rule, y, left, right - left, coverage, hits);
@@ -629,12 +647,25 @@ pub(crate) fn rdl_stroke(tape: &mut crate::port::Cells, from: i32, end: i32, sty
     }
     return 0;
 }
+pub(crate) fn rdl_quarter(x: i32, offset: i32) -> i32 {
+    let v: i64 = (x as i64) + (offset as i64);
+    if v < (0 as i64) {
+        return sr_clip_point((v - (2 as i64)) / (4 as i64));
+    }
+    return sr_clip_point((v + (2 as i64)) / (4 as i64));
+}
 pub(crate) fn rdl_text(tape: &mut crate::port::Cells, at: i32, faces: &[&[u8]], matrix: &mut crate::port::Cells, mut slots: &mut crate::port::Cells, mut outlines: &mut crate::port::Cells, mut edges: &mut crate::port::Cells) -> i32 {
     let face: i32 = dl_glyph_font(tape, at);
     let size: i32 = dl_glyph_size(tape, at);
     let n: i32 = dl_glyph_count(tape, at);
     let one: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tx: i32 = crate::port::cells_at(matrix, 4);
+    let ty: i32 = crate::port::cells_at(matrix, 5);
     let mut g: i32 = 0;
+    let mut unit_scale: i32 = 0;
+    if (crate::port::cells_at(matrix, 0) == 65536) && (crate::port::cells_at(matrix, 3) == 65536) && (crate::port::cells_at(matrix, 1) == 0) && (crate::port::cells_at(matrix, 2) == 0) {
+        unit_scale = 1;
+    }
     if (face < 0) || (face >= ((faces).len() as i32)) {
         return 0;
     }
@@ -668,6 +699,15 @@ pub(crate) fn rdl_text(tape: &mut crate::port::Cells, at: i32, faces: &[&[u8]], 
             crate::port::cells_append(edges, outlines, rec + 4, crate::port::cells_at(outlines, rec + 3));
         }
         let end: i32 = crate::port::cells_len(edges);
+        if unit_scale == 1 {
+            while e < end {
+                let ux: i32 = ox + crate::port::cells_at(edges, e);
+                let uy: i32 = oy + crate::port::cells_at(edges, e + 1);
+                crate::port::cells_set(edges, e, rdl_quarter(ux, tx));
+                crate::port::cells_set(edges, e + 1, rdl_quarter(uy, ty));
+                e += 2;
+            }
+        }
         while e < end {
             let x: i32 = ox + crate::port::cells_at(edges, e);
             let y: i32 = oy + crate::port::cells_at(edges, e + 1);
@@ -787,7 +827,18 @@ pub(crate) fn rdl_mix_word(a: i32, b: i32, t: i32) -> i32 {
 }
 pub(crate) fn rdl_image_color(id: i32, data: &mut crate::port::Cells, rows: &mut crate::port::Cells, raw: &mut crate::port::Cells, opacity: &mut crate::port::Cells, info: &mut crate::port::Cells, x: i32, y: i32, iw: i32, ih: i32, tw: i32, th: i32, smooth: i32) -> i32 {
     if smooth == 0 {
-        return fr_pixel(id, data, rows, raw, opacity, info, rdl_sample_index(x, tw, iw), rdl_sample_index(y, th, ih), 0);
+        let px: i32 = rdl_sample_index(x, tw, iw);
+        let py: i32 = rdl_sample_index(y, th, ih);
+        let base: i32 = id * 13;
+        if (crate::port::cells_at(rows, base + 6) != 6) && (crate::port::cells_at(rows, base + 4) == 3) && (crate::port::cells_at(rows, base + 7) == 8) && (crate::port::cells_at(rows, base + 9) <= 0) && (crate::port::cells_at(rows, base + 5) < 8) && ((crate::port::cells_len(opacity) == 0) || (crate::port::cells_at(rows, base + 12) == 8)) {
+            let src: i32 = crate::port::cells_at(info, 1) + (py * crate::port::cells_at(info, 0)) + (px * 3);
+            let mut a8: i32 = 255;
+            if crate::port::cells_len(opacity) > 0 {
+                a8 = crate::port::cells_at(opacity, (py * iw) + px);
+            }
+            return fm_pack(crate::port::cells_at(raw, src), crate::port::cells_at(raw, src + 1), crate::port::cells_at(raw, src + 2), a8);
+        }
+        return fr_pixel(id, data, rows, raw, opacity, info, px, py, 0);
     }
     let sx: i32 = ((((rdl_before(x, tw) as i64) * (iw as i64) * (256 as i64)) / (tw as i64)) as i32) - 128;
     let sy: i32 = ((((rdl_before(y, th) as i64) * (ih as i64) * (256 as i64)) / (th as i64)) as i32) - 128;

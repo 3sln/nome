@@ -133,6 +133,9 @@ pub(crate) fn ra_fx(edges: &mut crate::port::Cells, i: i32, y: i32, left: i32) -
         xb = sx;
         yb = sy;
     }
+    if xt == xb {
+        return ra_fine_x(xt, left);
+    }
     if yb == yt {
         if y > yt {
             return ra_fine_x(xb, left);
@@ -184,7 +187,7 @@ pub(crate) fn ra_fine_column(fx: i32, width: i32) -> i32 {
     }
     return ra_clamp_column(c as i64, width);
 }
-pub(crate) fn ra_consider(edges: &mut crate::port::Cells, i: i32, y_top: i32, y_bottom: i32, left: i32, width: i32, mut hits: &mut crate::port::Cells) -> i32 {
+pub(crate) fn ra_consider(edges: &mut crate::port::Cells, i: i32, y_top: i32, y_bottom: i32, left: i32, width: i32, mut hits: &mut crate::port::Cells, out: i32) -> i32 {
     // The index of the edges that reach into the row: for each, the
     // window column of its least x inside the row, its number and the
     // column of its greatest x.
@@ -250,18 +253,25 @@ pub(crate) fn ra_consider(edges: &mut crate::port::Cells, i: i32, y_top: i32, y_
             lo = hi;
             hi = t;
         }
-        crate::port::cells_push(hits, lo);
-        crate::port::cells_push(hits, i);
-        crate::port::cells_push(hits, hi);
+        if out < 0 {
+            crate::port::cells_push(hits, lo);
+            crate::port::cells_push(hits, i);
+            crate::port::cells_push(hits, hi);
+        } else {
+            crate::port::cells_set(hits, out, lo);
+            crate::port::cells_set(hits, out + 1, i);
+            crate::port::cells_set(hits, out + 2, hi);
+            return out + 3;
+        }
     }
-    return 0;
+    return out;
 }
 pub(crate) fn ra_active(edges: &mut crate::port::Cells, y_top: i32, y_bottom: i32, left: i32, width: i32, mut hits: &mut crate::port::Cells) -> i32 {
     // Every edge considered: the stateless row.
     let n: i32 = ra_edges(edges);
     let mut i: i32 = 0;
     while i < n {
-        ra_consider(edges, i, y_top, y_bottom, left, width, hits);
+        ra_consider(edges, i, y_top, y_bottom, left, width, hits, -1);
         i += 1;
     }
     return crate::port::cells_len(hits);
@@ -434,15 +444,18 @@ pub(crate) fn ra_active_swept(edges: &mut crate::port::Cells, mut sweep: &mut cr
     let end: i32 = crate::port::cells_len(sweep);
     let mut r: i32 = cands;
     let mut w: i32 = cands;
+    let mut out: i32 = crate::port::cells_len(hits);
+    crate::port::cells_fill(hits, 3 * (end - cands), 0);
     while r < end {
         let i: i32 = crate::port::cells_at(sweep, r);
         if ra_lower_y(edges, i) > y_top {
             crate::port::cells_set(sweep, w, i);
             w += 1;
-            ra_consider(edges, i, y_top, y_bottom, left, width, hits);
+            out = ra_consider(edges, i, y_top, y_bottom, left, width, hits, out);
         }
         r += 1;
     }
+    crate::port::cells_drop(hits, out);
     crate::port::cells_drop(sweep, w);
     return crate::port::cells_len(hits);
 }
@@ -633,35 +646,6 @@ pub(crate) fn ra_order(mut hits: &mut crate::port::Cells, base: i32, n: i32, y_t
     }
     crate::port::cells_drop(hits, counts);
     return 0;
-}
-pub(crate) fn ra_entering(edges: &mut crate::port::Cells, mut hits: &mut crate::port::Cells, ix: i32, from: i32, to: i32, y_top: i32) -> i32 {
-    // The cluster's edges that bound bands, as pairs of upper y and
-    // number, in order of the upper y: the order the sweep down the
-    // row takes them on in. Those already begun at the row's top
-    // come first, as one (they all join the first band); only the
-    // few that begin inside the row need sorting. Returns how many.
-    let e0: i32 = crate::port::cells_len(hits);
-    let mut k: i32 = from;
-    while k < to {
-        let a: i32 = crate::port::cells_at(hits, ix + ((k * 3) + 1));
-        if (ra_turn(edges, a) != 0) && (ra_upper_y(edges, a) <= y_top) {
-            crate::port::cells_push(hits, y_top);
-            crate::port::cells_push(hits, a);
-        }
-        k += 1;
-    }
-    let s0: i32 = crate::port::cells_len(hits);
-    let mut q: i32 = from;
-    while q < to {
-        let a: i32 = crate::port::cells_at(hits, ix + ((q * 3) + 1));
-        if (ra_turn(edges, a) != 0) && (ra_upper_y(edges, a) > y_top) {
-            crate::port::cells_push(hits, ra_upper_y(edges, a));
-            crate::port::cells_push(hits, a);
-        }
-        q += 1;
-    }
-    ra_order(hits, s0, (crate::port::cells_len(hits) - s0) / 2, y_top);
-    return (crate::port::cells_len(hits) - e0) / 2;
 }
 pub(crate) fn ra_live(edges: &mut crate::port::Cells, mut hits: &mut crate::port::Cells, live: i32, e1: i32, ne: i32, next: i32, y: i32, left: i32) -> i32 {
     // Bring the live records to a band starting at `y`; returns the
@@ -957,6 +941,126 @@ pub(crate) fn ra_band(edges: &mut crate::port::Cells, mut hits: &mut crate::port
     }
     return yb;
 }
+pub(crate) fn ra_seed(edges: &mut crate::port::Cells, mut hits: &mut crate::port::Cells, en: i32, x: i32, end: i32) -> i32 {
+    crate::port::cells_push(hits, x);
+    crate::port::cells_push(hits, x);
+    crate::port::cells_push(hits, ra_turn(edges, en));
+    crate::port::cells_push(hits, en);
+    crate::port::cells_push(hits, end);
+    return 0;
+}
+pub(crate) fn ra_bands(edges: &mut crate::port::Cells, mut hits: &mut crate::port::Cells, e1: i32, ne: i32, rule: i32, y_top: i32, y_bottom: i32, left: i32, width: i32, mut acc: &mut crate::port::Cells) -> i32 {
+    let live: i32 = e1 + (ne * 2);
+    let wind: i32 = crate::port::cells_at(hits, 0);
+    let crossed: i32 = crate::port::cells_at(hits, 1);
+    let before: i32 = ra_inside(rule, wind, crossed);
+    let mut next: i32 = e1;
+    let mut y: i32 = y_top;
+    let mut a: i32 = -1;
+    let mut ax: i32 = 0;
+    let mut ay: i32 = y_top;
+    let mut b: i32 = -1;
+    let mut bx: i32 = 0;
+    let mut by: i32 = y_top;
+    let mut simple: i32 = 1;
+    while (y < y_bottom) && (simple == 1) {
+        if ay <= y {
+            a = b;
+            ax = bx;
+            ay = by;
+            by = y;
+        }
+        if ay <= y {
+            if next >= live {
+                return 0;
+            }
+            y = crate::port::cells_at(hits, next);
+            a = crate::port::cells_at(hits, next + 1);
+            ax = ra_fx(edges, a, y, left);
+            ay = ra_lower_y(edges, a);
+            next += 2;
+        }
+        if (by <= y) && (next < live) && (crate::port::cells_at(hits, next) == y) {
+            b = crate::port::cells_at(hits, next + 1);
+            bx = ra_fx(edges, b, y, left);
+            by = ra_lower_y(edges, b);
+            next += 2;
+        }
+        let mut stop: i32 = y_bottom;
+        if next < live {
+            stop = crate::port::cells_at(hits, next);
+        }
+        if ay < stop {
+            stop = ay;
+        }
+        if (by > y) && (by < stop) {
+            stop = by;
+        }
+        if stop == y {
+            simple = 0;
+        } else {
+            let xa: i32 = ra_fx(edges, a, stop, left);
+            let turn: i32 = ra_turn(edges, a);
+            if by <= y {
+                let delta: i32 = ra_inside(rule, wind + turn, crossed + 1) - before;
+                if delta != 0 {
+                    ra_boundary(acc, hits, width, stop - y, ax, xa, delta);
+                }
+                ax = xa;
+            } else {
+                let xb: i32 = ra_fx(edges, b, stop, left);
+                if ((ax > bx) && (xa < xb)) || ((ax < bx) && (xa > xb)) {
+                    simple = 0;
+                } else {
+                    if (ax > bx) || (xa > xb) {
+                        let tmp: i32 = a;
+                        let end_a: i32 = ay;
+                        let start_a: i32 = ax;
+                        a = b;
+                        ay = by;
+                        ax = bx;
+                        b = tmp;
+                        by = end_a;
+                        bx = start_a;
+                    }
+                    let mid: i32 = ra_inside(rule, wind + ra_turn(edges, a), crossed + 1);
+                    let after: i32 = ra_inside(rule, wind + ra_turn(edges, a) + ra_turn(edges, b), crossed + 2);
+                    let mut u: i32 = xa;
+                    let mut v: i32 = xb;
+                    if xa > xb {
+                        u = xb;
+                        v = xa;
+                    }
+                    if mid != before {
+                        ra_boundary(acc, hits, width, stop - y, ax, u, mid - before);
+                    }
+                    if after != mid {
+                        ra_boundary(acc, hits, width, stop - y, bx, v, after - mid);
+                    }
+                    ax = u;
+                    bx = v;
+                }
+            }
+            if simple == 1 {
+                y = stop;
+            }
+        }
+    }
+    if y < y_bottom {
+        let mut k: i32 = (next - e1) / 2;
+        ra_seed(edges, hits, a, ax, ay);
+        ra_seed(edges, hits, b, bx, by);
+        while y < y_bottom {
+            k = ra_live(edges, hits, live, e1, ne, k, y, left);
+            let mut ny: i32 = ra_live_end(hits, live, y_bottom);
+            if (k < ne) && (crate::port::cells_at(hits, e1 + (k * 2)) < ny) {
+                ny = crate::port::cells_at(hits, e1 + (k * 2));
+            }
+            y = ra_band(edges, hits, live, rule, y, ny, left, width, acc);
+        }
+    }
+    return 0;
+}
 pub(crate) fn ra_cluster(edges: &mut crate::port::Cells, mut hits: &mut crate::port::Cells, ix: i32, from: i32, to: i32, r0: i32, rule: i32, y_top: i32, y_bottom: i32, left: i32, width: i32, mut acc: &mut crate::port::Cells, reach: i32) -> i32 {
     // Draw one cluster's bands -- unless it lies wholly left of the
     // window, where all it can change is whether column 0 starts
@@ -966,11 +1070,16 @@ pub(crate) fn ra_cluster(edges: &mut crate::port::Cells, mut hits: &mut crate::p
     let mut wind: i32 = crate::port::cells_at(hits, 0);
     let mut crossed: i32 = crate::port::cells_at(hits, 1);
     let mut k: i32 = from;
+    let mut end: i32 = r0;
+    crate::port::cells_fill(hits, 2 * (to - from), 0);
     while k < to {
         let a: i32 = crate::port::cells_at(hits, ix + ((k * 3) + 1));
         if (ra_upper_y(edges, a) <= y_top) && (ra_turn(edges, a) != 0) {
             wind += ra_turn(edges, a);
             crossed += 1;
+            crate::port::cells_set(hits, end, y_top);
+            crate::port::cells_set(hits, end + 1, a);
+            end += 2;
         }
         k += 1;
     }
@@ -979,48 +1088,134 @@ pub(crate) fn ra_cluster(edges: &mut crate::port::Cells, mut hits: &mut crate::p
         let had: i32 = crate::port::cells_at(hits, 2);
         crate::port::cells_set(hits, 2, had + ((rule_after - rule_before) * ra_full()));
     } else {
-        let e1: i32 = r0;
-        let ne: i32 = ra_entering(edges, hits, ix, from, to, y_top);
-        let live: i32 = e1 + (ne * 2);
-        let mut next: i32 = 0;
-        let mut y: i32 = y_top;
-        // A band ends where the next edge joins or the first live
-        // one ends, whichever comes first.
-        while y < y_bottom {
-            // A lone segment spans a band of its own when the previous
-            // live set has expired and no other edge enters before its
-            // end. No records, interpolation at intervening cuts or sort.
-            if ((live + 5) == crate::port::cells_len(hits)) && (crate::port::cells_at(hits, live + 4) <= y) {
-                crate::port::cells_drop(hits, live);
+        let tail: i32 = end;
+        let mut q: i32 = from;
+        while q < to {
+            let en: i32 = crate::port::cells_at(hits, ix + ((q * 3) + 1));
+            let start: i32 = ra_upper_y(edges, en);
+            if (start > y_top) && (ra_turn(edges, en) != 0) {
+                crate::port::cells_set(hits, end, start);
+                crate::port::cells_set(hits, end + 1, en);
+                end += 2;
             }
-            if (live == crate::port::cells_len(hits)) && (next < ne) && (crate::port::cells_at(hits, e1 + (next * 2)) <= y) && (((next + 1) == ne) || (ra_lower_y(edges, crate::port::cells_at(hits, e1 + 1 + (next * 2))) <= crate::port::cells_at(hits, e1 + 2 + (next * 2)))) {
-                let en: i32 = crate::port::cells_at(hits, e1 + 1 + (next * 2));
-                let mut stop: i32 = ra_lower_y(edges, en);
-                let inside: i32 = ra_inside(rule, crate::port::cells_at(hits, 0) + ra_turn(edges, en), crate::port::cells_at(hits, 1) + 1);
-                if stop > y_bottom {
-                    stop = y_bottom;
-                }
-                if inside != rule_before {
-                    ra_boundary(acc, hits, width, stop - y, ra_fx(edges, en, y, left), ra_fx(edges, en, stop, left), inside - rule_before);
-                }
-                next += 1;
-                y = stop;
-            } else {
-                next = ra_live(edges, hits, live, e1, ne, next, y, left);
-                let mut ny: i32 = ra_live_end(hits, live, y_bottom);
-                if next < ne {
-                    if crate::port::cells_at(hits, e1 + (next * 2)) < ny {
-                        ny = crate::port::cells_at(hits, e1 + (next * 2));
-                    }
-                }
-                let got: i32 = ra_band(edges, hits, live, rule, y, ny, left, width, acc);
-                y = got;
-            }
+            q += 1;
         }
-        crate::port::cells_drop(hits, r0);
+        crate::port::cells_drop(hits, end);
+        if (end - tail) > 2 {
+            ra_order(hits, tail, (end - tail) / 2, y_top);
+        }
+        ra_bands(edges, hits, r0, (end - r0) / 2, rule, y_top, y_bottom, left, width, acc);
     }
+    crate::port::cells_drop(hits, r0);
     crate::port::cells_set(hits, 0, wind);
     crate::port::cells_set(hits, 1, crossed);
+    return 0;
+}
+pub(crate) fn ra_dense(edges: &mut crate::port::Cells, mut hits: &mut crate::port::Cells, ix: i32, rule: i32, y_top: i32, y_bottom: i32, left: i32, width: i32, mut acc: &mut crate::port::Cells) -> i32 {
+    let cols: i32 = crate::port::cells_len(hits);
+    let events: i32 = cols + (3 * (width + 2));
+    let limit: i32 = events + 256;
+    let mut i: i32 = ix;
+    crate::port::cells_fill(hits, limit - cols, 0);
+    while i < cols {
+        let col: i32 = cols + (3 * (crate::port::cells_at(hits, i) + 1));
+        let reach: i32 = crate::port::cells_at(hits, i + 2) + 2;
+        let en: i32 = crate::port::cells_at(hits, i + 1);
+        let y: i32 = ra_upper_y(edges, en);
+        if reach > crate::port::cells_at(hits, col) {
+            crate::port::cells_set(hits, col, reach);
+        }
+        if ra_turn(edges, en) != 0 {
+            let mut slot: i32 = col + 1;
+            let size: i32 = crate::port::cells_at(hits, col + 2);
+            crate::port::cells_set(hits, col + 2, size + 2);
+            if y > y_top {
+                slot = events + (y - y_top);
+            }
+            let link: i32 = crate::port::cells_at(hits, slot);
+            crate::port::cells_set(hits, i, col);
+            crate::port::cells_set(hits, i + 2, link);
+            crate::port::cells_set(hits, slot, i);
+        }
+        i += 3;
+    }
+    let mut start: i32 = cols;
+    let mut end: i32 = cols;
+    let mut p: i32 = cols;
+    while p < events {
+        let until: i32 = cols + (crate::port::cells_at(hits, p) * 3);
+        if p >= end {
+            start = p;
+        }
+        if until > end {
+            end = until;
+        }
+        crate::port::cells_set(hits, p, start);
+        if p != start {
+            let sum: i32 = crate::port::cells_at(hits, p + 2) + crate::port::cells_at(hits, start + 2);
+            crate::port::cells_set(hits, start + 2, sum);
+        }
+        p += 3;
+    }
+    let mut cursor: i32 = limit;
+    let mut p1: i32 = events - 3;
+    while p1 >= cols {
+        if p1 == crate::port::cells_at(hits, p1) {
+            cursor += crate::port::cells_at(hits, p1 + 2);
+            crate::port::cells_set(hits, p1 + 2, cursor);
+        }
+        p1 -= 3;
+    }
+    crate::port::cells_fill(hits, cursor - limit, 0);
+    let mut bucket: i32 = limit - 1;
+    while bucket > cols {
+        let mut item: i32 = crate::port::cells_at(hits, bucket);
+        let mut start_y: i32 = y_top;
+        if bucket > events {
+            start_y = y_top + (bucket - events);
+        }
+        while item > 0 {
+            let head: i32 = crate::port::cells_at(hits, crate::port::cells_at(hits, item)) + 2;
+            let pos: i32 = crate::port::cells_at(hits, head) - 2;
+            let id: i32 = crate::port::cells_at(hits, item + 1);
+            crate::port::cells_set(hits, head, pos);
+            crate::port::cells_set(hits, pos, start_y);
+            crate::port::cells_set(hits, pos + 1, id);
+            item = crate::port::cells_at(hits, item + 2);
+        }
+        if bucket > events {
+            bucket -= 1;
+        } else if bucket == events {
+            bucket = events - 2;
+        } else {
+            bucket -= 3;
+        }
+    }
+    let mut q: i32 = cols;
+    while q < (events - 3) {
+        if q == crate::port::cells_at(hits, q) {
+            let first: i32 = crate::port::cells_at(hits, q + 2);
+            let last: i32 = crate::port::cells_len(hits);
+            let mut wind: i32 = crate::port::cells_at(hits, 0);
+            let mut crossed: i32 = crate::port::cells_at(hits, 1);
+            let mut k: i32 = first;
+            while (k < last) && (crate::port::cells_at(hits, k) == y_top) {
+                wind += ra_turn(edges, crate::port::cells_at(hits, k + 1));
+                crossed += 1;
+                k += 2;
+            }
+            if (q == cols) && (crate::port::cells_at(hits, q + 3) != q) {
+                let delta: i32 = ra_inside(rule, wind, crossed) - ra_inside(rule, crate::port::cells_at(hits, 0), crate::port::cells_at(hits, 1));
+                crate::port::cells_set(hits, 2, delta * ra_full());
+            } else if first < last {
+                ra_bands(edges, hits, first, (last - first) / 2, rule, y_top, y_bottom, left, width, acc);
+            }
+            crate::port::cells_drop(hits, first);
+            crate::port::cells_set(hits, 0, wind);
+            crate::port::cells_set(hits, 1, crossed);
+        }
+        q += 3;
+    }
     return 0;
 }
 pub(crate) fn ra_row_in(edges: &mut crate::port::Cells, mut sweep: &mut crate::port::Cells, swept: i32, rule: i32, py: i32, left: i32, width: i32, mut acc: &mut crate::port::Cells, mut hits: &mut crate::port::Cells) -> i32 {
@@ -1038,7 +1233,9 @@ pub(crate) fn ra_row_in(edges: &mut crate::port::Cells, mut sweep: &mut crate::p
         found = ra_active(edges, y_top, y_bottom, left, width, hits);
     }
     let count: i32 = (found - ix) / 3;
-    if count > 0 {
+    if (count >= 128) && (count >= width) && (width > 0) {
+        ra_dense(edges, hits, ix, rule, y_top, y_bottom, left, width, acc);
+    } else if count > 0 {
         let sorted: i32 = ra_index(hits, ix, count, width);
         let r0: i32 = crate::port::cells_len(hits);
         let mut k: i32 = 0;

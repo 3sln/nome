@@ -60,9 +60,24 @@ func PnCrc(buf *port.Cells, from int32, to int32) int64 {
 	// value is the 1's complement of the final running CRC`.
 	var c int64 = PnCrcMask()
 	var i int32 = from
-	for i < to {
-		c = PnCrcByte(c, bufV[i])
-		i += 1
+	if (to - from) > 1024 {
+		var table *port.Cells = port.NewCells()
+		var j int32 = 0
+		for j < 256 {
+			port.CellsPush(table, int32(PnCrcByte(int64(0), j)))
+			j += 1
+		}
+		for i < to {
+			var slot int32 = (int32(c) ^ bufV[i]) & 255
+			var entry int64 = int64(port.CellsAt(table, slot)) & PnCrcMask()
+			c = entry ^ (c / int64(256))
+			i += 1
+		}
+	} else {
+		for i < to {
+			c = PnCrcByte(c, bufV[i])
+			i += 1
+		}
 	}
 	return c ^ PnCrcMask()
 }
@@ -78,7 +93,6 @@ func pnBe32(out *port.Cells, v int64) int32 {
 }
 
 func pnChunk(out *port.Cells, t0 int32, t1 int32, t2 int32, t3 int32, body *port.Cells) int32 {
-	bodyV := body.V
 	// §5.3: a length that `counts only the data field, not itself,
 	// the chunk type, or the CRC`; four type bytes; the data; and a
 	// CRC `calculated on the preceding bytes in the chunk, including
@@ -88,19 +102,14 @@ func pnChunk(out *port.Cells, t0 int32, t1 int32, t2 int32, t3 int32, body *port
 	// THE TYPE ARRIVES AS FOUR NUMBERS, not as text: §5.3 says
 	// `encoders and decoders shall treat the chunk types as fixed
 	// binary values, not character strings`.
-	var n int32 = int32(len(bodyV))
+	var n int32 = port.CellsLen(body)
 	pnBe32(out, int64(n))
 	var at int32 = port.CellsLen(out)
 	port.CellsPush(out, t0)
 	port.CellsPush(out, t1)
 	port.CellsPush(out, t2)
 	port.CellsPush(out, t3)
-	var i int32 = 0
-	for i < n {
-		var v int32 = bodyV[i]
-		port.CellsPush(out, v)
-		i += 1
-	}
+	port.CellsAppend(out, body, 0, n)
 	var c int64 = PnCrc(out, at, port.CellsLen(out))
 	pnBe32(out, c)
 	return 0
@@ -284,6 +293,7 @@ func PnScanline(buf *port.Cells, y int32, cur *port.Cells) int32 {
 }
 
 func PnRow(cur *port.Cells, prev *port.Cells, raw *port.Cells) int32 {
+	prevV := prev.V
 	// §7.3: the scanline `transformed into an equal length sequence
 	// of bytes preceded by a filter type byte`.
 	var t int32 = PnChoose(cur, prev)
@@ -294,16 +304,25 @@ func PnRow(cur *port.Cells, prev *port.Cells, raw *port.Cells) int32 {
 		port.CellsAppend(raw, cur, 0, n)
 		return 0
 	}
-	if t == 2 {
+	var start int32 = port.CellsLen(raw)
+	port.CellsFill(raw, n, 0)
+	if (t == 2) && (int32(len(prevV)) == n) {
 		for i < n {
-			port.CellsPush(raw, (port.CellsAt(cur, i)-pnAt(prev, i))&255)
+			port.CellsSet(raw, start+i, (port.CellsAt(cur, i)-prevV[i])&255)
+			i += 1
+		}
+		return 0
+	}
+	if t == 1 {
+		for i < n {
+			port.CellsSet(raw, start+i, (port.CellsAt(cur, i)-pnAt(cur, i-4))&255)
 			i += 1
 		}
 		return 0
 	}
 	for i < n {
-		var v int32 = PnFilt(t, pnAt(cur, i), pnAt(cur, i-PnBpp()), pnAt(prev, i), pnAt(prev, i-PnBpp()))
-		port.CellsPush(raw, v)
+		var v int32 = PnFilt(t, port.CellsAt(cur, i), pnAt(cur, i-4), pnAt(prev, i), pnAt(prev, i-4))
+		port.CellsSet(raw, start+i, v)
 		i += 1
 	}
 	return 0

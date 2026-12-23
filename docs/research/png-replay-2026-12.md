@@ -164,3 +164,151 @@ paired runs above.
 | Book 24 | 192 | 449 → 217 | 213 → 135 | 25.7 → 11.5 | 10.2 → 5.5 |
 | Book 96 | 768 | 455 → 221 | 217 → 136 | 113.1 → 52.0 | 45.0 → 26.1 |
 | 240 cards | 10 | 1001 → 812 | 620 → 536 | 5.4 → 4.0 | 2.6 → 2.8 |
+
+## Second pass on PNG replay (D1825 and D1826)
+
+### Where the work goes
+
+For the ordinary text commands on ledger page 989, adding both device
+phases produced 2,765 keys for 2,865 glyphs. Book 96 page 385 had 2,535
+keys for 2,629 glyphs. These counts agree with the poor reuse on book 24
+above. The outlines also contain many very short segments. On the ledger
+a single page can have over a million edges. The order in which the
+converter sees them matters because a band cut changes how it rounds
+the intersections. This pass keeps the entire run in one fill.
+
+* For a dense row the converter buckets new events by subpixel y. Edges
+  already present at the top have their own buckets by first column.
+  A prefix scan of the furthest column reached gives the clusters,
+  including the horizontal edges that connect adjacent groups. Each
+  bucket is a reversed list. Scattering backwards restores the original
+  tie order. The rightmost cluster occupies the first slice of the event
+  array, so the left-to-right walk can recycle each finished slice as
+  scratch. Sparse rows still use the smaller column index.
+* One or two active edges can be carried in local variables. Compare both
+  ends of a band to detect a crossing, preserve order on coincident edges
+  and compute the actual winding changes for either rule. A crossing or
+  third edge hands the live records to the general sweep at the same y.
+  Both paths use the original area integral and carry across columns.
+* At unit scale with translation only, the glyph mapping reduces to
+  signed division by four with ties away from zero. Keep the original
+  clamp. Solid paths without a clip resolve their colour once and use
+  coverage directly in place of a row of opaque clip samples. Ordinary
+  nearest-neighbour RGB8 images can read their three bytes and optional
+  alpha directly after the decoder has checked both inflated lengths.
+  Palettes, tints, other depths, tape words and interpolation keep the
+  general sampler.
+* Reserve the filter output row at once and write residuals by index.
+  Sub and Up read only their respective neighbours. Copy chunk payloads
+  in bulk and generate the CRC lookup table from the byte recurrence for
+  long chunks. The scoring rule, ties, deflate implementation and stream
+  boundaries are unchanged.
+
+### Measurement protocol
+
+The baseline is 46c8cabb4 (D1822). Use the same generation, page selection,
+medium and 96 dpi capture described above. Go and Rust read the same
+uncompressed windows. Each executable runs the stock page job for the
+selected page, or the stock executor with eight workers for the first
+eight pages in that window. Process timing includes input loading and
+a rolling checksum of the encoded bytes. Five adjacent pairs alternate
+order. CPU sums child user and system time, wall uses a monotonic clock,
+and Darwin `/usr/bin/time -l` supplies retired instructions. Minima are
+independent for each metric. Go pprof and Darwin `sample` runs are
+separate from timing. Rust inlines several loops into the page job, so
+its top-of-stack counts cannot isolate the entire cost of PNG encoding.
+
+### Results
+
+[Five-pair measurements](data/d1825/replay.tsv) use B for the baseline
+and F for the second pass. A nonnegative index selects one zero-based
+page in a window. A negative index requests that many pages from its
+start. Checksums and lengths agree across both builds and both hosts.
+CPU is ms per selected page, instructions are billions per page and
+wall is ms for the entire eight-page batch at eight threads.
+
+| Input | dpi | Go CPU | Rust CPU | Go instructions | Rust instructions | Go wall ×8 | Rust wall ×8 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Ledger | 96 | 366 → 284 | 226 → 199 | 4.00 → 3.08 | 2.41 → 1.99 | 1007 → 756 | 524 → 443 |
+| Ledger | 150 | 457 → 376 | 284 → 251 | 5.04 → 4.30 | 3.07 → 2.66 | 991 → 824 | 720 → 650 |
+| Ledger | 300 | 998 → 854 | 648 → 617 | 11.24 → 9.92 | 7.06 → 6.32 | 2197 → 1976 | 1317 → 1189 |
+| Book 24 | 96 | 249 → 203 | 154 → 124 | 2.77 → 2.09 | 1.67 → 1.35 | 418 → 361 | 215 → 176 |
+| Book 96 | 96 | 239 → 183 | 142 → 123 | 2.65 → 2.01 | 1.60 → 1.30 | 635 → 592 | 246 → 193 |
+| 240 cards | 96 | 845 → 626 | 581 → 441 | 9.55 → 6.86 | 6.28 → 4.40 | 1280 → 948 | 788 → 593 |
+
+The 3× goal remains open. The second pass improves text page CPU at
+96 dpi by 1.23–1.31× on Go and 1.14–1.24× on Rust. Even against the
+earlier pre-D1821 times above, the ledger improves by about 2.55× on
+Go and 1.85× on Rust. That comparison spans two sessions.
+
+[Profiles](data/d1825/profile.txt) give the following inclusive shares
+of Go CPU samples. A higher share can reflect time saved elsewhere.
+The last column includes the scanlines, deflate and chunks.
+
+| Input | Coverage | Text setup | Source over | Scanlines | Deflate | All PNG encoding |
+|---|---:|---:|---:|---:|---:|---:|
+| Ledger 96 | 51 → 47% | 6 → 6% | 3 → 3% | 10 → 11% | 11 → 15% | 26 → 26% |
+| Ledger 150 | 32 → 26% | 8 → 7% | 3 → 7% | 19 → 20% | 20 → 24% | 46 → 45% |
+| Ledger 300 | 12 → 14% | 3 → 3% | 3 → 5% | 36 → 33% | 30 → 39% | 73 → 73% |
+| Book 24 | 45 → 39% | 9 → 4% | 1 → 9% | 7 → 10% | 20 → 22% | 32 → 32% |
+| Book 96 | 40 → 44% | 9 → 4% | 1 → 4% | 6 → 10% | 15 → 22% | 27 → 32% |
+| Cards | 4 → 5% | 1 → <1% | 2 → 5% | 5 → 5% | 6 → 7% | 11 → 12% |
+
+The general picture reader on cards fell from 32% to 6% in Go.
+Picture replay including decode, coordinate transforms, clipping and
+compositing still took 59%. In Rust the two leading card symbols
+`fr_pixel` and `pr_sample_at` fell from 279 and 191 top-of-stack
+samples to 57 and 5. Picture replay and inflate led after the change.
+At ledger 96 the leading Rust symbol remained `ra_row_in` (463 → 369
+samples, with another 233 in the newly separate `ra_bands`). At
+300 dpi `pn_encode` led after the change with 812 samples. The old
+build inlined much of the encoder into `ef_raster_job`.
+
+### D1826 regression check
+
+The [engine probe](../../kin/scripts/raster-work.go) counts updates to
+the general live list in the gate's private serial Go build. One pair
+of overlapping stems in column zero needs that list. The remaining
+stems each have two live edges. All sides are split into 32 segments.
+Every column's coverage is checked against its analytic union width.
+At 16 and 144 additional stems the clean path does 32 updates in both
+cases. Sending every pair to the general sweep gives 544 and 4,640
+updates (8.53×), failing the 3× bound. A scratch comparison against
+the old converter also matched 128,000 seeded rows and 2,000 denser
+rows across both fill rules, including reverse traversal.
+
+A second compiling mutant read the Sub predictor three bytes back
+instead of four. It failed 16 of 328 PNG checks. Both mutations were
+verified in generated Go after emission with a missing stamp.
+
+### Five complete passes at 96 dpi
+
+[Full measurements](data/d1825/full.tsv) cover all 2,947 pages in
+370 batches per pass. Each batch replays up to eight pages through
+the eight-worker executor. For this file the window column gives the
+one-based first page of the batch. Alternate the build order between
+adjacent batches and reverse it each pass. Sum each metric across the
+entire pass before taking its minimum over five passes. CPU (ms) and
+instructions (billions) are divided by page count. Wall (s) covers the
+entire document including batch startup, excluding capture and unpacking
+the scratch windows. Checksums and lengths agreed in all 7,400
+observations, spanning 58,940 page replays.
+
+| Input | Pages | Go CPU | Rust CPU | Go instructions | Rust instructions | Go wall | Rust wall |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Ledger | 1977 | 344 → 267 | 213 → 180 | 4.03 → 3.09 | 2.44 → 2.01 | 145.0 → 109.8 | 81.4 → 68.0 |
+| Book 24 | 192 | 219 → 166 | 134 → 112 | 2.49 → 1.88 | 1.51 → 1.23 | 8.4 → 6.4 | 4.8 → 4.2 |
+| Book 96 | 768 | 216 → 165 | 132 → 110 | 2.50 → 1.88 | 1.51 → 1.23 | 34.3 → 25.9 | 19.1 → 16.5 |
+| 240 cards | 10 | 770 → 574 | 530 → 400 | 9.42 → 6.74 | 6.23 → 4.35 | 2.1 → 1.6 | 1.4 → 1.0 |
+
+### Byte identity on the second pass
+
+Using the same Go comparison as D1821, fresh before and after runs
+both matched the [existing manifest](data/d1821/png-sha256.txt)
+byte for byte. Its SHA-256 is
+`8ef9c9ece7f90536cfb3e6d0d9ea6e613128f0d226c694db1ddca0b074aa3ce7`.
+The 1,527 tracked inputs yielded 4,034 pages from 1,519 documents and
+eight identical errors. The separate raster tape comparison matched
+3,039 renders and 15 failures. [Run 51299834292](https://github.com/3sln/nome/actions/runs/51299834292)
+passed the [four-host PDF inventory](data/d1825/inventory-summary.json)
+against 46c8cabb4 with 1,834 identical inputs and no host disagreements.

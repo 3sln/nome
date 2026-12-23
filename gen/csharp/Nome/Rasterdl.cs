@@ -583,6 +583,24 @@ internal static class Rasterdl {
                 y += 1;
             }
         }
+        if ((isrect == 0) && (prior < 0) && (gradient < 0) && (blend == 0)) {
+            int r = Filtermath.FmComponent(word, 0);
+            int g = Filtermath.FmComponent(word, 1);
+            int b = Filtermath.FmComponent(word, 2);
+            int opacity = Surface.SuMul(Shadowvalue.SvAlpha(word), alpha);
+            while (y < y1) {
+                int px = x0;
+                Raster.RaRowSwept(edges, sweep, rule, y, left, right - left, coverage, hits);
+                while (px < x1) {
+                    int a = Surface.SuMul(opacity, Port.CellsAt(coverage, px - left));
+                    if (a > 0) {
+                        Surface.SuOver(pixels, px, y, r, g, b, a);
+                    }
+                    px += 1;
+                }
+                y += 1;
+            }
+        }
         while (y < y1) {
             if (isrect == 0) {
                 Raster.RaRowSwept(edges, sweep, rule, y, left, right - left, coverage, hits);
@@ -621,12 +639,25 @@ internal static class Rasterdl {
         }
         return 0;
     }
+    internal static int RdlQuarter(int x, int offset) {
+        long v = ((long) x) + ((long) offset);
+        if (v < ((long) 0)) {
+            return Shadowraster.SrClipPoint((v - ((long) 2)) / ((long) 4));
+        }
+        return Shadowraster.SrClipPoint((v + ((long) 2)) / ((long) 4));
+    }
     internal static int RdlText(Port.Cells tape, int at, byte[][] faces, Port.Cells matrix, Port.Cells slots, Port.Cells outlines, Port.Cells edges) {
         int face = Displaylist.DlGlyphFont(tape, at);
         int size = Displaylist.DlGlyphSize(tape, at);
         int n = Displaylist.DlGlyphCount(tape, at);
         Port.Cells one = Port.NewCells();
+        int tx = Port.CellsAt(matrix, 4);
+        int ty = Port.CellsAt(matrix, 5);
         int g = 0;
+        int unitScale = 0;
+        if ((Port.CellsAt(matrix, 0) == 65536) && (Port.CellsAt(matrix, 3) == 65536) && (Port.CellsAt(matrix, 1) == 0) && (Port.CellsAt(matrix, 2) == 0)) {
+            unitScale = 1;
+        }
         if ((face < 0) || (face >= (faces).Length)) {
             return 0;
         }
@@ -660,6 +691,15 @@ internal static class Rasterdl {
                 Port.CellsAppend(edges, outlines, rec + 4, Port.CellsAt(outlines, rec + 3));
             }
             int end = Port.CellsLen(edges);
+            if (unitScale == 1) {
+                while (e < end) {
+                    int ux = ox + Port.CellsAt(edges, e);
+                    int uy = oy + Port.CellsAt(edges, e + 1);
+                    Port.CellsSet(edges, e, RdlQuarter(ux, tx));
+                    Port.CellsSet(edges, e + 1, RdlQuarter(uy, ty));
+                    e += 2;
+                }
+            }
             while (e < end) {
                 int x = ox + Port.CellsAt(edges, e);
                 int y = oy + Port.CellsAt(edges, e + 1);
@@ -779,7 +819,18 @@ internal static class Rasterdl {
     }
     internal static int RdlImageColor(int id, Port.Cells data, Port.Cells rows, Port.Cells raw, Port.Cells opacity, Port.Cells info, int x, int y, int iw, int ih, int tw, int th, int smooth) {
         if (smooth == 0) {
-            return Filterraster.FrPixel(id, data, rows, raw, opacity, info, RdlSampleIndex(x, tw, iw), RdlSampleIndex(y, th, ih), 0);
+            int px = RdlSampleIndex(x, tw, iw);
+            int py = RdlSampleIndex(y, th, ih);
+            int @base = id * 13;
+            if ((Port.CellsAt(rows, @base + 6) != 6) && (Port.CellsAt(rows, @base + 4) == 3) && (Port.CellsAt(rows, @base + 7) == 8) && (Port.CellsAt(rows, @base + 9) <= 0) && (Port.CellsAt(rows, @base + 5) < 8) && ((Port.CellsLen(opacity) == 0) || (Port.CellsAt(rows, @base + 12) == 8))) {
+                int src = Port.CellsAt(info, 1) + (py * Port.CellsAt(info, 0)) + (px * 3);
+                int a8 = 255;
+                if (Port.CellsLen(opacity) > 0) {
+                    a8 = Port.CellsAt(opacity, (py * iw) + px);
+                }
+                return Filtermath.FmPack(Port.CellsAt(raw, src), Port.CellsAt(raw, src + 1), Port.CellsAt(raw, src + 2), a8);
+            }
+            return Filterraster.FrPixel(id, data, rows, raw, opacity, info, px, py, 0);
         }
         int sx = ((int) ((((long) RdlBefore(x, tw)) * ((long) iw) * ((long) 256)) / ((long) tw))) - 128;
         int sy = ((int) ((((long) RdlBefore(y, th)) * ((long) ih) * ((long) 256)) / ((long) th))) - 128;

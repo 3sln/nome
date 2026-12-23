@@ -136,6 +136,9 @@ final class Raster {
             xb = sx;
             yb = sy;
         }
+        if (xt == xb) {
+            return raFineX(xt, left);
+        }
         if (yb == yt) {
             if (y > yt) {
                 return raFineX(xb, left);
@@ -187,7 +190,7 @@ final class Raster {
         }
         return raClampColumn((long) c, width);
     }
-    public static int raConsider(Port.Cells edges, int i, int yTop, int yBottom, int left, int width, Port.Cells hits) {
+    public static int raConsider(Port.Cells edges, int i, int yTop, int yBottom, int left, int width, Port.Cells hits, int out) {
         // The index of the edges that reach into the row: for each, the
         // window column of its least x inside the row, its number and the
         // column of its greatest x.
@@ -253,18 +256,25 @@ final class Raster {
                 lo = hi;
                 hi = t;
             }
-            Port.cellsPush(hits, lo);
-            Port.cellsPush(hits, i);
-            Port.cellsPush(hits, hi);
+            if (out < 0) {
+                Port.cellsPush(hits, lo);
+                Port.cellsPush(hits, i);
+                Port.cellsPush(hits, hi);
+            } else {
+                Port.cellsSet(hits, out, lo);
+                Port.cellsSet(hits, out + 1, i);
+                Port.cellsSet(hits, out + 2, hi);
+                return out + 3;
+            }
         }
-        return 0;
+        return out;
     }
     public static int raActive(Port.Cells edges, int yTop, int yBottom, int left, int width, Port.Cells hits) {
         // Every edge considered: the stateless row.
         int n = raEdges(edges);
         int i = 0;
         while (i < n) {
-            raConsider(edges, i, yTop, yBottom, left, width, hits);
+            raConsider(edges, i, yTop, yBottom, left, width, hits, -1);
             i += 1;
         }
         return Port.cellsLen(hits);
@@ -437,15 +447,18 @@ final class Raster {
         int end = Port.cellsLen(sweep);
         int r = cands;
         int w = cands;
+        int out = Port.cellsLen(hits);
+        Port.cellsFill(hits, 3 * (end - cands), 0);
         while (r < end) {
             int i = Port.cellsAt(sweep, r);
             if (raLowerY(edges, i) > yTop) {
                 Port.cellsSet(sweep, w, i);
                 w += 1;
-                raConsider(edges, i, yTop, yBottom, left, width, hits);
+                out = raConsider(edges, i, yTop, yBottom, left, width, hits, out);
             }
             r += 1;
         }
+        Port.cellsDrop(hits, out);
         Port.cellsDrop(sweep, w);
         return Port.cellsLen(hits);
     }
@@ -636,35 +649,6 @@ final class Raster {
         }
         Port.cellsDrop(hits, counts);
         return 0;
-    }
-    public static int raEntering(Port.Cells edges, Port.Cells hits, int ix, int from, int to, int yTop) {
-        // The cluster's edges that bound bands, as pairs of upper y and
-        // number, in order of the upper y: the order the sweep down the
-        // row takes them on in. Those already begun at the row's top
-        // come first, as one (they all join the first band); only the
-        // few that begin inside the row need sorting. Returns how many.
-        int e0 = Port.cellsLen(hits);
-        int k = from;
-        while (k < to) {
-            int a = Port.cellsAt(hits, ix + ((k * 3) + 1));
-            if ((raTurn(edges, a) != 0) && (raUpperY(edges, a) <= yTop)) {
-                Port.cellsPush(hits, yTop);
-                Port.cellsPush(hits, a);
-            }
-            k += 1;
-        }
-        int s0 = Port.cellsLen(hits);
-        int q = from;
-        while (q < to) {
-            int a = Port.cellsAt(hits, ix + ((q * 3) + 1));
-            if ((raTurn(edges, a) != 0) && (raUpperY(edges, a) > yTop)) {
-                Port.cellsPush(hits, raUpperY(edges, a));
-                Port.cellsPush(hits, a);
-            }
-            q += 1;
-        }
-        raOrder(hits, s0, (Port.cellsLen(hits) - s0) / 2, yTop);
-        return (Port.cellsLen(hits) - e0) / 2;
     }
     public static int raLive(Port.Cells edges, Port.Cells hits, int live, int e1, int ne, int next, int y, int left) {
         // Bring the live records to a band starting at `y`; returns the
@@ -960,6 +944,126 @@ final class Raster {
         }
         return yb;
     }
+    public static int raSeed(Port.Cells edges, Port.Cells hits, int en, int x, int end) {
+        Port.cellsPush(hits, x);
+        Port.cellsPush(hits, x);
+        Port.cellsPush(hits, raTurn(edges, en));
+        Port.cellsPush(hits, en);
+        Port.cellsPush(hits, end);
+        return 0;
+    }
+    public static int raBands(Port.Cells edges, Port.Cells hits, int e1, int ne, int rule, int yTop, int yBottom, int left, int width, Port.Cells acc) {
+        int live = e1 + (ne * 2);
+        int wind = Port.cellsAt(hits, 0);
+        int crossed = Port.cellsAt(hits, 1);
+        int before = raInside(rule, wind, crossed);
+        int next = e1;
+        int y = yTop;
+        int a = -1;
+        int ax = 0;
+        int ay = yTop;
+        int b = -1;
+        int bx = 0;
+        int by = yTop;
+        int simple = 1;
+        while ((y < yBottom) && (simple == 1)) {
+            if (ay <= y) {
+                a = b;
+                ax = bx;
+                ay = by;
+                by = y;
+            }
+            if (ay <= y) {
+                if (next >= live) {
+                    return 0;
+                }
+                y = Port.cellsAt(hits, next);
+                a = Port.cellsAt(hits, next + 1);
+                ax = raFx(edges, a, y, left);
+                ay = raLowerY(edges, a);
+                next += 2;
+            }
+            if ((by <= y) && (next < live) && (Port.cellsAt(hits, next) == y)) {
+                b = Port.cellsAt(hits, next + 1);
+                bx = raFx(edges, b, y, left);
+                by = raLowerY(edges, b);
+                next += 2;
+            }
+            int stop = yBottom;
+            if (next < live) {
+                stop = Port.cellsAt(hits, next);
+            }
+            if (ay < stop) {
+                stop = ay;
+            }
+            if ((by > y) && (by < stop)) {
+                stop = by;
+            }
+            if (stop == y) {
+                simple = 0;
+            } else {
+                int xa = raFx(edges, a, stop, left);
+                int turn = raTurn(edges, a);
+                if (by <= y) {
+                    int delta = raInside(rule, wind + turn, crossed + 1) - before;
+                    if (delta != 0) {
+                        raBoundary(acc, hits, width, stop - y, ax, xa, delta);
+                    }
+                    ax = xa;
+                } else {
+                    int xb = raFx(edges, b, stop, left);
+                    if (((ax > bx) && (xa < xb)) || ((ax < bx) && (xa > xb))) {
+                        simple = 0;
+                    } else {
+                        if ((ax > bx) || (xa > xb)) {
+                            int tmp = a;
+                            int endA = ay;
+                            int startA = ax;
+                            a = b;
+                            ay = by;
+                            ax = bx;
+                            b = tmp;
+                            by = endA;
+                            bx = startA;
+                        }
+                        int mid = raInside(rule, wind + raTurn(edges, a), crossed + 1);
+                        int after = raInside(rule, wind + raTurn(edges, a) + raTurn(edges, b), crossed + 2);
+                        int u = xa;
+                        int v = xb;
+                        if (xa > xb) {
+                            u = xb;
+                            v = xa;
+                        }
+                        if (mid != before) {
+                            raBoundary(acc, hits, width, stop - y, ax, u, mid - before);
+                        }
+                        if (after != mid) {
+                            raBoundary(acc, hits, width, stop - y, bx, v, after - mid);
+                        }
+                        ax = u;
+                        bx = v;
+                    }
+                }
+                if (simple == 1) {
+                    y = stop;
+                }
+            }
+        }
+        if (y < yBottom) {
+            int k = (next - e1) / 2;
+            raSeed(edges, hits, a, ax, ay);
+            raSeed(edges, hits, b, bx, by);
+            while (y < yBottom) {
+                k = raLive(edges, hits, live, e1, ne, k, y, left);
+                int ny = raLiveEnd(hits, live, yBottom);
+                if ((k < ne) && (Port.cellsAt(hits, e1 + (k * 2)) < ny)) {
+                    ny = Port.cellsAt(hits, e1 + (k * 2));
+                }
+                y = raBand(edges, hits, live, rule, y, ny, left, width, acc);
+            }
+        }
+        return 0;
+    }
     public static int raCluster(Port.Cells edges, Port.Cells hits, int ix, int from, int to, int r0, int rule, int yTop, int yBottom, int left, int width, Port.Cells acc, int reach) {
         // Draw one cluster's bands -- unless it lies wholly left of the
         // window, where all it can change is whether column 0 starts
@@ -969,11 +1073,16 @@ final class Raster {
         int wind = Port.cellsAt(hits, 0);
         int crossed = Port.cellsAt(hits, 1);
         int k = from;
+        int end = r0;
+        Port.cellsFill(hits, 2 * (to - from), 0);
         while (k < to) {
             int a = Port.cellsAt(hits, ix + ((k * 3) + 1));
             if ((raUpperY(edges, a) <= yTop) && (raTurn(edges, a) != 0)) {
                 wind += raTurn(edges, a);
                 crossed += 1;
+                Port.cellsSet(hits, end, yTop);
+                Port.cellsSet(hits, end + 1, a);
+                end += 2;
             }
             k += 1;
         }
@@ -982,48 +1091,134 @@ final class Raster {
             int had = Port.cellsAt(hits, 2);
             Port.cellsSet(hits, 2, had + ((ruleAfter - ruleBefore) * raFull()));
         } else {
-            int e1 = r0;
-            int ne = raEntering(edges, hits, ix, from, to, yTop);
-            int live = e1 + (ne * 2);
-            int next = 0;
-            int y = yTop;
-            // A band ends where the next edge joins or the first live
-            // one ends, whichever comes first.
-            while (y < yBottom) {
-                // A lone segment spans a band of its own when the previous
-                // live set has expired and no other edge enters before its
-                // end. No records, interpolation at intervening cuts or sort.
-                if (((live + 5) == Port.cellsLen(hits)) && (Port.cellsAt(hits, live + 4) <= y)) {
-                    Port.cellsDrop(hits, live);
+            int tail = end;
+            int q = from;
+            while (q < to) {
+                int en = Port.cellsAt(hits, ix + ((q * 3) + 1));
+                int start = raUpperY(edges, en);
+                if ((start > yTop) && (raTurn(edges, en) != 0)) {
+                    Port.cellsSet(hits, end, start);
+                    Port.cellsSet(hits, end + 1, en);
+                    end += 2;
                 }
-                if ((live == Port.cellsLen(hits)) && (next < ne) && (Port.cellsAt(hits, e1 + (next * 2)) <= y) && (((next + 1) == ne) || (raLowerY(edges, Port.cellsAt(hits, e1 + 1 + (next * 2))) <= Port.cellsAt(hits, e1 + 2 + (next * 2))))) {
-                    int en = Port.cellsAt(hits, e1 + 1 + (next * 2));
-                    int stop = raLowerY(edges, en);
-                    int inside = raInside(rule, Port.cellsAt(hits, 0) + raTurn(edges, en), Port.cellsAt(hits, 1) + 1);
-                    if (stop > yBottom) {
-                        stop = yBottom;
-                    }
-                    if (inside != ruleBefore) {
-                        raBoundary(acc, hits, width, stop - y, raFx(edges, en, y, left), raFx(edges, en, stop, left), inside - ruleBefore);
-                    }
-                    next += 1;
-                    y = stop;
-                } else {
-                    next = raLive(edges, hits, live, e1, ne, next, y, left);
-                    int ny = raLiveEnd(hits, live, yBottom);
-                    if (next < ne) {
-                        if (Port.cellsAt(hits, e1 + (next * 2)) < ny) {
-                            ny = Port.cellsAt(hits, e1 + (next * 2));
-                        }
-                    }
-                    int got = raBand(edges, hits, live, rule, y, ny, left, width, acc);
-                    y = got;
-                }
+                q += 1;
             }
-            Port.cellsDrop(hits, r0);
+            Port.cellsDrop(hits, end);
+            if ((end - tail) > 2) {
+                raOrder(hits, tail, (end - tail) / 2, yTop);
+            }
+            raBands(edges, hits, r0, (end - r0) / 2, rule, yTop, yBottom, left, width, acc);
         }
+        Port.cellsDrop(hits, r0);
         Port.cellsSet(hits, 0, wind);
         Port.cellsSet(hits, 1, crossed);
+        return 0;
+    }
+    public static int raDense(Port.Cells edges, Port.Cells hits, int ix, int rule, int yTop, int yBottom, int left, int width, Port.Cells acc) {
+        int cols = Port.cellsLen(hits);
+        int events = cols + (3 * (width + 2));
+        int limit = events + 256;
+        int i = ix;
+        Port.cellsFill(hits, limit - cols, 0);
+        while (i < cols) {
+            int col = cols + (3 * (Port.cellsAt(hits, i) + 1));
+            int reach = Port.cellsAt(hits, i + 2) + 2;
+            int en = Port.cellsAt(hits, i + 1);
+            int y = raUpperY(edges, en);
+            if (reach > Port.cellsAt(hits, col)) {
+                Port.cellsSet(hits, col, reach);
+            }
+            if (raTurn(edges, en) != 0) {
+                int slot = col + 1;
+                int size = Port.cellsAt(hits, col + 2);
+                Port.cellsSet(hits, col + 2, size + 2);
+                if (y > yTop) {
+                    slot = events + (y - yTop);
+                }
+                int link = Port.cellsAt(hits, slot);
+                Port.cellsSet(hits, i, col);
+                Port.cellsSet(hits, i + 2, link);
+                Port.cellsSet(hits, slot, i);
+            }
+            i += 3;
+        }
+        int start = cols;
+        int end = cols;
+        int p = cols;
+        while (p < events) {
+            int until = cols + (Port.cellsAt(hits, p) * 3);
+            if (p >= end) {
+                start = p;
+            }
+            if (until > end) {
+                end = until;
+            }
+            Port.cellsSet(hits, p, start);
+            if (p != start) {
+                int sum = Port.cellsAt(hits, p + 2) + Port.cellsAt(hits, start + 2);
+                Port.cellsSet(hits, start + 2, sum);
+            }
+            p += 3;
+        }
+        int cursor = limit;
+        int p1 = events - 3;
+        while (p1 >= cols) {
+            if (p1 == Port.cellsAt(hits, p1)) {
+                cursor += Port.cellsAt(hits, p1 + 2);
+                Port.cellsSet(hits, p1 + 2, cursor);
+            }
+            p1 -= 3;
+        }
+        Port.cellsFill(hits, cursor - limit, 0);
+        int bucket = limit - 1;
+        while (bucket > cols) {
+            int item = Port.cellsAt(hits, bucket);
+            int startY = yTop;
+            if (bucket > events) {
+                startY = yTop + (bucket - events);
+            }
+            while (item > 0) {
+                int head = Port.cellsAt(hits, Port.cellsAt(hits, item)) + 2;
+                int pos = Port.cellsAt(hits, head) - 2;
+                int id = Port.cellsAt(hits, item + 1);
+                Port.cellsSet(hits, head, pos);
+                Port.cellsSet(hits, pos, startY);
+                Port.cellsSet(hits, pos + 1, id);
+                item = Port.cellsAt(hits, item + 2);
+            }
+            if (bucket > events) {
+                bucket -= 1;
+            } else if (bucket == events) {
+                bucket = events - 2;
+            } else {
+                bucket -= 3;
+            }
+        }
+        int q = cols;
+        while (q < (events - 3)) {
+            if (q == Port.cellsAt(hits, q)) {
+                int first = Port.cellsAt(hits, q + 2);
+                int last = Port.cellsLen(hits);
+                int wind = Port.cellsAt(hits, 0);
+                int crossed = Port.cellsAt(hits, 1);
+                int k = first;
+                while ((k < last) && (Port.cellsAt(hits, k) == yTop)) {
+                    wind += raTurn(edges, Port.cellsAt(hits, k + 1));
+                    crossed += 1;
+                    k += 2;
+                }
+                if ((q == cols) && (Port.cellsAt(hits, q + 3) != q)) {
+                    int delta = raInside(rule, wind, crossed) - raInside(rule, Port.cellsAt(hits, 0), Port.cellsAt(hits, 1));
+                    Port.cellsSet(hits, 2, delta * raFull());
+                } else if (first < last) {
+                    raBands(edges, hits, first, (last - first) / 2, rule, yTop, yBottom, left, width, acc);
+                }
+                Port.cellsDrop(hits, first);
+                Port.cellsSet(hits, 0, wind);
+                Port.cellsSet(hits, 1, crossed);
+            }
+            q += 3;
+        }
         return 0;
     }
     public static int raRowIn(Port.Cells edges, Port.Cells sweep, int swept, int rule, int py, int left, int width, Port.Cells acc, Port.Cells hits) {
@@ -1041,7 +1236,9 @@ final class Raster {
             found = raActive(edges, yTop, yBottom, left, width, hits);
         }
         int count = (found - ix) / 3;
-        if (count > 0) {
+        if ((count >= 128) && (count >= width) && (width > 0)) {
+            raDense(edges, hits, ix, rule, yTop, yBottom, left, width, acc);
+        } else if (count > 0) {
             int sorted = raIndex(hits, ix, count, width);
             int r0 = Port.cellsLen(hits);
             int k = 0;

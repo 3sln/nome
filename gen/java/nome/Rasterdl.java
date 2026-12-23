@@ -583,6 +583,24 @@ final class Rasterdl {
                 y += 1;
             }
         }
+        if ((isrect == 0) && (prior < 0) && (gradient < 0) && (blend == 0)) {
+            int r = Filtermath.fmComponent(word, 0);
+            int g = Filtermath.fmComponent(word, 1);
+            int b = Filtermath.fmComponent(word, 2);
+            int opacity = Surface.suMul(Shadowvalue.svAlpha(word), alpha);
+            while (y < y1) {
+                int px = x0;
+                Raster.raRowSwept(edges, sweep, rule, y, left, right - left, coverage, hits);
+                while (px < x1) {
+                    int a = Surface.suMul(opacity, Port.cellsAt(coverage, px - left));
+                    if (a > 0) {
+                        Surface.suOver(pixels, px, y, r, g, b, a);
+                    }
+                    px += 1;
+                }
+                y += 1;
+            }
+        }
         while (y < y1) {
             if (isrect == 0) {
                 Raster.raRowSwept(edges, sweep, rule, y, left, right - left, coverage, hits);
@@ -621,12 +639,25 @@ final class Rasterdl {
         }
         return 0;
     }
+    public static int rdlQuarter(int x, int offset) {
+        long v = ((long) x) + ((long) offset);
+        if (v < ((long) 0)) {
+            return Shadowraster.srClipPoint((v - ((long) 2)) / ((long) 4));
+        }
+        return Shadowraster.srClipPoint((v + ((long) 2)) / ((long) 4));
+    }
     public static int rdlText(Port.Cells tape, int at, byte[][] faces, Port.Cells matrix, Port.Cells slots, Port.Cells outlines, Port.Cells edges) {
         int face = Displaylist.dlGlyphFont(tape, at);
         int size = Displaylist.dlGlyphSize(tape, at);
         int n = Displaylist.dlGlyphCount(tape, at);
         Port.Cells one = Port.newCells();
+        int tx = Port.cellsAt(matrix, 4);
+        int ty = Port.cellsAt(matrix, 5);
         int g = 0;
+        int unitScale = 0;
+        if ((Port.cellsAt(matrix, 0) == 65536) && (Port.cellsAt(matrix, 3) == 65536) && (Port.cellsAt(matrix, 1) == 0) && (Port.cellsAt(matrix, 2) == 0)) {
+            unitScale = 1;
+        }
         if ((face < 0) || (face >= (faces).length)) {
             return 0;
         }
@@ -660,6 +691,15 @@ final class Rasterdl {
                 Port.cellsAppend(edges, outlines, rec + 4, Port.cellsAt(outlines, rec + 3));
             }
             int end = Port.cellsLen(edges);
+            if (unitScale == 1) {
+                while (e < end) {
+                    int ux = ox + Port.cellsAt(edges, e);
+                    int uy = oy + Port.cellsAt(edges, e + 1);
+                    Port.cellsSet(edges, e, rdlQuarter(ux, tx));
+                    Port.cellsSet(edges, e + 1, rdlQuarter(uy, ty));
+                    e += 2;
+                }
+            }
             while (e < end) {
                 int x = ox + Port.cellsAt(edges, e);
                 int y = oy + Port.cellsAt(edges, e + 1);
@@ -779,7 +819,18 @@ final class Rasterdl {
     }
     public static int rdlImageColor(int id, Port.Cells data, Port.Cells rows, Port.Cells raw, Port.Cells opacity, Port.Cells info, int x, int y, int iw, int ih, int tw, int th, int smooth) {
         if (smooth == 0) {
-            return Filterraster.frPixel(id, data, rows, raw, opacity, info, rdlSampleIndex(x, tw, iw), rdlSampleIndex(y, th, ih), 0);
+            int px = rdlSampleIndex(x, tw, iw);
+            int py = rdlSampleIndex(y, th, ih);
+            int base = id * 13;
+            if ((Port.cellsAt(rows, base + 6) != 6) && (Port.cellsAt(rows, base + 4) == 3) && (Port.cellsAt(rows, base + 7) == 8) && (Port.cellsAt(rows, base + 9) <= 0) && (Port.cellsAt(rows, base + 5) < 8) && ((Port.cellsLen(opacity) == 0) || (Port.cellsAt(rows, base + 12) == 8))) {
+                int src = Port.cellsAt(info, 1) + (py * Port.cellsAt(info, 0)) + (px * 3);
+                int a8 = 255;
+                if (Port.cellsLen(opacity) > 0) {
+                    a8 = Port.cellsAt(opacity, (py * iw) + px);
+                }
+                return Filtermath.fmPack(Port.cellsAt(raw, src), Port.cellsAt(raw, src + 1), Port.cellsAt(raw, src + 2), a8);
+            }
+            return Filterraster.frPixel(id, data, rows, raw, opacity, info, px, py, 0);
         }
         int sx = ((int) ((((long) rdlBefore(x, tw)) * ((long) iw) * ((long) 256)) / ((long) tw))) - 128;
         int sy = ((int) ((((long) rdlBefore(y, th)) * ((long) ih) * ((long) 256)) / ((long) th))) - 128;

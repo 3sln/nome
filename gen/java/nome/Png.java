@@ -51,9 +51,24 @@ final class Png {
         // value is the 1's complement of the final running CRC`.
         long c = pnCrcMask();
         int i = from;
-        while (i < to) {
-            c = pnCrcByte(c, Port.cellsAt(buf, i));
-            i += 1;
+        if ((to - from) > 1024) {
+            Port.Cells table = Port.newCells();
+            int j = 0;
+            while (j < 256) {
+                Port.cellsPush(table, (int) pnCrcByte((long) 0, j));
+                j += 1;
+            }
+            while (i < to) {
+                int slot = (((int) c) ^ Port.cellsAt(buf, i)) & 255;
+                long entry = ((long) Port.cellsAt(table, slot)) & pnCrcMask();
+                c = entry ^ (c / ((long) 256));
+                i += 1;
+            }
+        } else {
+            while (i < to) {
+                c = pnCrcByte(c, Port.cellsAt(buf, i));
+                i += 1;
+            }
         }
         return c ^ pnCrcMask();
     }
@@ -83,12 +98,7 @@ final class Png {
         Port.cellsPush(out, t1);
         Port.cellsPush(out, t2);
         Port.cellsPush(out, t3);
-        int i = 0;
-        while (i < n) {
-            int v = Port.cellsAt(body, i);
-            Port.cellsPush(out, v);
-            i += 1;
-        }
+        Port.cellsAppend(out, body, 0, n);
         long c = pnCrc(out, at, Port.cellsLen(out));
         pnBe32(out, c);
         return 0;
@@ -269,16 +279,25 @@ final class Png {
             Port.cellsAppend(raw, cur, 0, n);
             return 0;
         }
-        if (t == 2) {
+        int start = Port.cellsLen(raw);
+        Port.cellsFill(raw, n, 0);
+        if ((t == 2) && (Port.cellsLen(prev) == n)) {
             while (i < n) {
-                Port.cellsPush(raw, (Port.cellsAt(cur, i) - pnAt(prev, i)) & 255);
+                Port.cellsSet(raw, start + i, (Port.cellsAt(cur, i) - Port.cellsAt(prev, i)) & 255);
+                i += 1;
+            }
+            return 0;
+        }
+        if (t == 1) {
+            while (i < n) {
+                Port.cellsSet(raw, start + i, (Port.cellsAt(cur, i) - pnAt(cur, i - 4)) & 255);
                 i += 1;
             }
             return 0;
         }
         while (i < n) {
-            int v = pnFilt(t, pnAt(cur, i), pnAt(cur, i - pnBpp()), pnAt(prev, i), pnAt(prev, i - pnBpp()));
-            Port.cellsPush(raw, v);
+            int v = pnFilt(t, Port.cellsAt(cur, i), pnAt(cur, i - 4), pnAt(prev, i), pnAt(prev, i - 4));
+            Port.cellsSet(raw, start + i, v);
             i += 1;
         }
         return 0;

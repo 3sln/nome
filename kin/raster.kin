@@ -176,6 +176,7 @@
     (if (> yt yb)
       (let [^I32 sx xt ^I32 sy yt]
         (set xt xb) (set yt yb) (set xb sx) (set yb sy)))
+    (if (== xt xb) (return (ra-fine-x xt left)))
     (if (== yb yt)
       (do (if (> y yt) (return (ra-fine-x xb left)))
           (return (ra-fine-x xt left))))
@@ -209,7 +210,7 @@
     (return (ra-clamp-column (i64 c) width))))
 
 (defn ^I32 ra-consider [^Cells edges ^I32 i ^I32 y-top ^I32 y-bottom ^I32 left ^I32 width
-                        ^:mut ^Cells hits]
+                        ^:mut ^Cells hits ^I32 out]
   (comment "The index of the edges that reach into the row: for each, the")
   (comment "window column of its least x inside the row, its number and the")
   (comment "column of its greatest x.")
@@ -250,8 +251,11 @@
             (set hi (ra-fine-column (ra-fx edges i yb left) width))))
         (if (> lo hi)
           (let [^I32 t lo] (set lo hi) (set hi t)))
-        (cells-push hits lo) (cells-push hits i) (cells-push hits hi))))
-  (return 0))
+        (if (< out 0)
+          (do (cells-push hits lo) (cells-push hits i) (cells-push hits hi))
+          (do (cells-set hits out lo) (cells-set hits (+ out 1) i) (cells-set hits (+ out 2) hi)
+              (return (+ out 3)))))))
+  (return out))
 
 (defn ^I32 ra-active [^Cells edges ^I32 y-top ^I32 y-bottom ^I32 left ^I32 width
                       ^:mut ^Cells hits]
@@ -259,7 +263,7 @@
   (let [^I32 n (ra-edges edges)
         ^:mut ^I32 i 0]
     (while (< i n)
-      (do (ra-consider edges i y-top y-bottom left width hits)
+      (do (ra-consider edges i y-top y-bottom left width hits -1)
           (set i (+ i 1)))))
   (return (cells-len hits)))
 
@@ -405,14 +409,16 @@
       (cells-set sweep 2 next))
     (let [^I32 end (cells-len sweep)
           ^:mut ^I32 r cands
-          ^:mut ^I32 w cands]
+          ^:mut ^I32 w cands ^:mut ^I32 out (cells-len hits)]
+      (cells-fill hits (* 3 (- end cands)) 0)
       (while (< r end)
         (let [^I32 i (cells-at sweep r)]
           (if (> (ra-lower-y edges i) y-top)
             (do (cells-set sweep w i)
                 (set w (+ w 1))
-                (ra-consider edges i y-top y-bottom left width hits)))
+                (set out (ra-consider edges i y-top y-bottom left width hits out))))
           (set r (+ r 1))))
+      (cells-drop hits out)
       (cells-drop sweep w)))
   (return (cells-len hits)))
 
@@ -580,31 +586,6 @@
         (set run end) (set k (+ k 1))))
     (cells-drop hits counts))
   (return 0))
-
-(defn ^I32 ra-entering [^Cells edges ^:mut ^Cells hits ^I32 ix ^I32 from ^I32 to ^I32 y-top]
-  (comment "The cluster's edges that bound bands, as pairs of upper y and")
-  (comment "number, in order of the upper y: the order the sweep down the")
-  (comment "row takes them on in. Those already begun at the row's top")
-  (comment "come first, as one (they all join the first band); only the")
-  (comment "few that begin inside the row need sorting. Returns how many.")
-  (let [^I32 e0 (cells-len hits)
-        ^:mut ^I32 k from]
-    (while (< k to)
-      (let [^I32 a (cells-at hits (+ ix (+ (* k 3) 1)))]
-        (if (and (!= (ra-turn edges a) 0) (<= (ra-upper-y edges a) y-top))
-          (do (cells-push hits y-top)
-              (cells-push hits a)))
-        (set k (+ k 1))))
-    (let [^I32 s0 (cells-len hits)
-          ^:mut ^I32 q from]
-      (while (< q to)
-        (let [^I32 a (cells-at hits (+ ix (+ (* q 3) 1)))]
-          (if (and (!= (ra-turn edges a) 0) (> (ra-upper-y edges a) y-top))
-            (do (cells-push hits (ra-upper-y edges a))
-                (cells-push hits a)))
-          (set q (+ q 1))))
-      (ra-order hits s0 (quot (- (cells-len hits) s0) 2) y-top)))
-  (return (quot (- (cells-len hits) e0) 2)))
 
 ;; THE LIVE RECORDS, five cells each from `live` to the end of `hits`: the
 ;; edge's x at the band's top and at its bottom (fine, window-relative), its
@@ -848,6 +829,76 @@
           (set j (+ j 1)))))
     (return yb)))
 
+;; D1825. On a curve most bands have just one or two live edges. Carry
+;; these in locals until a third arrives or they cross. On either event
+;; materialize the records in their previous order and let ra-band find
+;; the cut and handle all subsequent events, including midpoint ties.
+(defn ^I32 ra-seed [^Cells edges ^:mut ^Cells hits ^I32 en ^I32 x ^I32 end]
+  (cells-push hits x) (cells-push hits x)
+  (cells-push hits (ra-turn edges en)) (cells-push hits en) (cells-push hits end)
+  (return 0))
+
+(defn ^I32 ra-bands [^Cells edges ^:mut ^Cells hits ^I32 e1 ^I32 ne ^I32 rule
+                     ^I32 y-top ^I32 y-bottom ^I32 left ^I32 width ^:mut ^Cells acc]
+  (let [^I32 live (+ e1 (* ne 2)) ^I32 wind (cells-at hits 0) ^I32 crossed (cells-at hits 1)
+        ^I32 before (ra-inside rule wind crossed)
+        ^:mut ^I32 next e1 ^:mut ^I32 y y-top
+        ^:mut ^I32 a -1 ^:mut ^I32 ax 0 ^:mut ^I32 ay y-top
+        ^:mut ^I32 b -1 ^:mut ^I32 bx 0 ^:mut ^I32 by y-top
+        ^:mut ^I32 simple 1]
+    (while (and (< y y-bottom) (== simple 1))
+      (do
+        (if (<= ay y)
+          (do (set a b) (set ax bx) (set ay by) (set by y)))
+        (if (<= ay y)
+          (do (if (>= next live) (return 0))
+              (set y (cells-at hits next))
+              (set a (cells-at hits (+ next 1)))
+              (set ax (ra-fx edges a y left)) (set ay (ra-lower-y edges a))
+              (set next (+ next 2))))
+        (if (and (<= by y) (< next live) (== (cells-at hits next) y))
+          (do (set b (cells-at hits (+ next 1)))
+              (set bx (ra-fx edges b y left)) (set by (ra-lower-y edges b))
+              (set next (+ next 2))))
+        (let [^:mut ^I32 stop y-bottom]
+          (if (< next live) (set stop (cells-at hits next)))
+          (if (< ay stop) (set stop ay))
+          (if (and (> by y) (< by stop)) (set stop by))
+          (if (== stop y)
+            (set simple 0)
+            (let [^I32 xa (ra-fx edges a stop left) ^I32 turn (ra-turn edges a)]
+              (if (<= by y)
+                (let [^I32 delta (- (ra-inside rule (+ wind turn) (+ crossed 1)) before)]
+                  (if (!= delta 0) (ra-boundary acc hits width (- stop y) ax xa delta))
+                  (set ax xa))
+                (let [^I32 xb (ra-fx edges b stop left)]
+                  (if (or (and (> ax bx) (< xa xb)) (and (< ax bx) (> xa xb)))
+                    (set simple 0)
+                    (do
+                      (if (or (> ax bx) (> xa xb))
+                        (let [^I32 tmp a ^I32 end-a ay ^I32 start-a ax]
+                          (set a b) (set ay by) (set ax bx)
+                          (set b tmp) (set by end-a) (set bx start-a)))
+                      (let [^I32 mid (ra-inside rule (+ wind (ra-turn edges a)) (+ crossed 1))
+                            ^I32 after (ra-inside rule (+ wind (ra-turn edges a) (ra-turn edges b)) (+ crossed 2))
+                            ^:mut ^I32 u xa ^:mut ^I32 v xb]
+                        (if (> xa xb) (do (set u xb) (set v xa)))
+                        (if (!= mid before) (ra-boundary acc hits width (- stop y) ax u (- mid before)))
+                        (if (!= after mid) (ra-boundary acc hits width (- stop y) bx v (- after mid)))
+                        (set ax u) (set bx v))))))
+              (if (== simple 1) (set y stop)))))))
+    (if (< y y-bottom)
+      (let [^:mut ^I32 k (quot (- next e1) 2)]
+        (ra-seed edges hits a ax ay)
+        (ra-seed edges hits b bx by)
+        (while (< y y-bottom)
+          (do (set k (ra-live edges hits live e1 ne k y left))
+              (let [^:mut ^I32 ny (ra-live-end hits live y-bottom)]
+                (if (and (< k ne) (< (cells-at hits (+ e1 (* k 2))) ny))
+                  (set ny (cells-at hits (+ e1 (* k 2)))))
+                (set y (ra-band edges hits live rule y ny left width acc))))))))
+  (return 0))
+
 (defn ^I32 ra-cluster [^Cells edges ^:mut ^Cells hits ^I32 ix ^I32 from ^I32 to ^I32 r0 ^I32 rule
                        ^I32 y-top ^I32 y-bottom ^I32 left ^I32 width ^:mut ^Cells acc
                        ^I32 reach]
@@ -858,54 +909,116 @@
   (let [^I32 rule-before (ra-inside rule (cells-at hits 0) (cells-at hits 1))
         ^:mut ^I32 wind (cells-at hits 0)
         ^:mut ^I32 crossed (cells-at hits 1)
-        ^:mut ^I32 k from]
+        ^:mut ^I32 k from ^:mut ^I32 end r0]
+    ;; At most one (y,edge) pair per entry. Preserve the index order
+    ;; for edges already present at the top, then sort the later starts.
+    (cells-fill hits (* 2 (- to from)) 0)
     (while (< k to)
       (let [^I32 a (cells-at hits (+ ix (+ (* k 3) 1)))]
         (if (and (<= (ra-upper-y edges a) y-top) (!= (ra-turn edges a) 0))
           (do (set wind (+ wind (ra-turn edges a)))
-              (set crossed (+ crossed 1))))
+              (set crossed (+ crossed 1))
+              (cells-set hits end y-top) (cells-set hits (+ end 1) a)
+              (set end (+ end 2))))
         (set k (+ k 1))))
     (if (< reach 0)
       (let [^I32 rule-after (ra-inside rule wind crossed)
             ^I32 had (cells-at hits 2)]
         (cells-set hits 2 (+ had (* (- rule-after rule-before) (ra-full)))))
-      (let [^I32 e1 r0
-            ^I32 ne (ra-entering edges hits ix from to y-top)
-            ^I32 live (+ e1 (* ne 2))
-            ^:mut ^I32 next 0
-            ^:mut ^I32 y y-top]
-        (comment "A band ends where the next edge joins or the first live")
-        (comment "one ends, whichever comes first.")
-        (while (< y y-bottom)
-          (do
-            (comment "A lone segment spans a band of its own when the previous")
-            (comment "live set has expired and no other edge enters before its")
-            (comment "end. No records, interpolation at intervening cuts or sort.")
-            (if (and (== (+ live 5) (cells-len hits)) (<= (cells-at hits (+ live 4)) y))
-              (cells-drop hits live))
-            (if (and (== live (cells-len hits)) (< next ne)
-                     (<= (cells-at hits (+ e1 (* next 2))) y)
-                     (or (== (+ next 1) ne)
-                         (<= (ra-lower-y edges (cells-at hits (+ e1 1 (* next 2))))
-                             (cells-at hits (+ e1 2 (* next 2))))))
-              (let [^I32 en (cells-at hits (+ e1 1 (* next 2)))
-                    ^:mut ^I32 stop (ra-lower-y edges en)
-                    ^I32 inside (ra-inside rule (+ (cells-at hits 0) (ra-turn edges en)) (+ (cells-at hits 1) 1))]
-                (if (> stop y-bottom) (set stop y-bottom))
-                (if (!= inside rule-before)
-                  (ra-boundary acc hits width (- stop y) (ra-fx edges en y left) (ra-fx edges en stop left)
-                               (- inside rule-before)))
-                (set next (+ next 1)) (set y stop))
-              (do (set next (ra-live edges hits live e1 ne next y left))
-                  (let [^:mut ^I32 ny (ra-live-end hits live y-bottom)]
-                    (if (< next ne)
-                      (if (< (cells-at hits (+ e1 (* next 2))) ny)
-                        (set ny (cells-at hits (+ e1 (* next 2))))))
-                    (let [^I32 got (ra-band edges hits live rule y ny left width acc)]
-                      (set y got)))))))
-        (cells-drop hits r0)))
+      (let [^I32 tail end ^:mut ^I32 q from]
+        (while (< q to)
+          (let [^I32 en (cells-at hits (+ ix (+ (* q 3) 1)))
+                ^I32 start (ra-upper-y edges en)]
+            (if (and (> start y-top) (!= (ra-turn edges en) 0))
+              (do (cells-set hits end start) (cells-set hits (+ end 1) en)
+                  (set end (+ end 2))))
+            (set q (+ q 1))))
+        (cells-drop hits end)
+        (if (> (- end tail) 2) (ra-order hits tail (quot (- end tail) 2) y-top))
+        (ra-bands edges hits r0 (quot (- end r0) 2) rule y-top y-bottom left width acc)))
+    (cells-drop hits r0)
     (cells-set hits 0 wind)
     (cells-set hits 1 crossed))
+  (return 0))
+
+;; D1825. When a row contains hundreds of short edges the entries within
+;; a cluster used to cost more to sort than to integrate. Bucket all the
+;; starts on the row together. Edges already live at the top are ordered
+;; by first column, later ones by subpixel y. For equal keys the sweep
+;; gives exactly the required order (edge number within a start row).
+;;
+;; A column holds its furthest reach, a bucket and a count. Replace
+;; reach by the first column of its cluster in a single prefix walk. A
+;; prepend into buckets followed by a backwards scatter is stable.
+;; The links overwrite the index triples' now-unused reach field.
+(defn ^I32 ra-dense [^Cells edges ^:mut ^Cells hits ^I32 ix ^I32 rule ^I32 y-top ^I32 y-bottom
+                    ^I32 left ^I32 width ^:mut ^Cells acc]
+  (let [^I32 cols (cells-len hits) ^I32 events (+ cols (* 3 (+ width 2)))
+        ^I32 limit (+ events 256) ^:mut ^I32 i ix]
+    (cells-fill hits (- limit cols) 0)
+    (while (< i cols)
+      (let [^I32 col (+ cols (* 3 (+ (cells-at hits i) 1)))
+            ^I32 reach (+ (cells-at hits (+ i 2)) 2)
+            ^I32 en (cells-at hits (+ i 1)) ^I32 y (ra-upper-y edges en)]
+        (if (> reach (cells-at hits col)) (cells-set hits col reach))
+        ;; Horizontal edges connect columns but never enter a band.
+        (if (!= (ra-turn edges en) 0)
+          (let [^:mut ^I32 slot (+ col 1) ^I32 size (cells-at hits (+ col 2))]
+            (cells-set hits (+ col 2) (+ size 2))
+            (if (> y y-top) (set slot (+ events (- y y-top))))
+            (let [^I32 link (cells-at hits slot)]
+              (cells-set hits i col) (cells-set hits (+ i 2) link)
+              (cells-set hits slot i))))
+        (set i (+ i 3))))
+    (let [^:mut ^I32 start cols ^:mut ^I32 end cols ^:mut ^I32 p cols]
+      (while (< p events)
+        (let [^I32 until (+ cols (* (cells-at hits p) 3))]
+          (if (>= p end) (set start p))
+          (if (> until end) (set end until))
+          (cells-set hits p start)
+          (if (!= p start)
+            (let [^I32 sum (+ (cells-at hits (+ p 2)) (cells-at hits (+ start 2)))]
+              (cells-set hits (+ start 2) sum)))
+          (set p (+ p 3)))))
+    ;; Rightmost cluster first in memory. Once a cluster has been
+    ;; integrated its pairs are free to hold the next one's live list.
+    (let [^:mut ^I32 cursor limit ^:mut ^I32 p1 (- events 3)]
+      (while (>= p1 cols)
+        (do (if (== p1 (cells-at hits p1))
+              (do (set cursor (+ cursor (cells-at hits (+ p1 2))))
+                  (cells-set hits (+ p1 2) cursor)))
+            (set p1 (- p1 3))))
+      (cells-fill hits (- cursor limit) 0))
+    (let [^:mut ^I32 bucket (- limit 1)]
+      (while (> bucket cols)
+        (let [^:mut ^I32 item (cells-at hits bucket) ^:mut ^I32 start-y y-top]
+          (if (> bucket events) (set start-y (+ y-top (- bucket events))))
+          (while (> item 0)
+            (let [^I32 head (+ (cells-at hits (cells-at hits item)) 2)
+                  ^I32 pos (- (cells-at hits head) 2) ^I32 id (cells-at hits (+ item 1))]
+              (cells-set hits head pos)
+              (cells-set hits pos start-y) (cells-set hits (+ pos 1) id)
+              (set item (cells-at hits (+ item 2)))))
+          (if (> bucket events) (set bucket (- bucket 1))
+            (if (== bucket events) (set bucket (- events 2)) (set bucket (- bucket 3)))))))
+    (let [^:mut ^I32 q cols]
+      (while (< q (- events 3))
+        (do (if (== q (cells-at hits q))
+              (let [^I32 first (cells-at hits (+ q 2)) ^I32 last (cells-len hits)
+                    ^:mut ^I32 wind (cells-at hits 0) ^:mut ^I32 crossed (cells-at hits 1)
+                    ^:mut ^I32 k first]
+                (while (and (< k last) (== (cells-at hits k) y-top))
+                  (do (set wind (+ wind (ra-turn edges (cells-at hits (+ k 1)))))
+                      (set crossed (+ crossed 1)) (set k (+ k 2))))
+                (if (and (== q cols) (!= (cells-at hits (+ q 3)) q))
+                  (let [^I32 delta (- (ra-inside rule wind crossed)
+                                      (ra-inside rule (cells-at hits 0) (cells-at hits 1)))]
+                    (cells-set hits 2 (* delta (ra-full))))
+                  (if (< first last)
+                    (ra-bands edges hits first (quot (- last first) 2) rule y-top y-bottom left width acc)))
+                (cells-drop hits first)
+                (cells-set hits 0 wind) (cells-set hits 1 crossed)))
+            (set q (+ q 3))))))
   (return 0))
 
 (defn ^I32 ra-row-in [^Cells edges ^:mut ^Cells sweep ^I32 swept ^I32 rule ^I32 py
@@ -922,27 +1035,29 @@
       (set found (ra-active-swept edges sweep py y-top y-bottom left width hits))
       (set found (ra-active edges y-top y-bottom left width hits)))
     (let [^I32 count (quot (- found ix) 3)]
-    (if (> count 0)
-      (let [^I32 sorted (ra-index hits ix count width)
-            ^I32 r0 (cells-len hits)
-            ^:mut ^I32 k 0]
-        (comment "A NEW CLUSTER where an edge's first column lies past")
-        (comment "every column the cluster so far reaches: a whole column")
-        (comment "between them, or more, that no edge of the row enters.")
-        (while (< k count)
-          (let [^I32 from k
-                ^:mut ^I32 reach (cells-at hits (+ sorted (+ (* k 3) 2)))]
-            (set k (+ k 1))
-            (while (and (< k count) (<= (cells-at hits (+ sorted (* k 3))) reach))
-              (do (if (> (cells-at hits (+ sorted (+ (* k 3) 2))) reach)
-                    (set reach (cells-at hits (+ sorted (+ (* k 3) 2)))))
-                  (set k (+ k 1))))
-            (comment "A cluster wholly right of the window ends the")
-            (comment "row: every one after it is further right still.")
-            (if (>= (cells-at hits (+ sorted (* from 3))) width)
-              (set k count)
-              (ra-cluster edges hits sorted from k r0 rule y-top y-bottom left
-                          width acc reach))))))))
+      (if (and (>= count 128) (>= count width) (> width 0))
+        (ra-dense edges hits ix rule y-top y-bottom left width acc)
+        (if (> count 0)
+          (let [^I32 sorted (ra-index hits ix count width)
+                ^I32 r0 (cells-len hits)
+                ^:mut ^I32 k 0]
+            (comment "A NEW CLUSTER where an edge's first column lies past")
+            (comment "every column the cluster so far reaches: a whole column")
+            (comment "between them, or more, that no edge of the row enters.")
+            (while (< k count)
+              (let [^I32 from k
+                    ^:mut ^I32 reach (cells-at hits (+ sorted (+ (* k 3) 2)))]
+                (set k (+ k 1))
+                (while (and (< k count) (<= (cells-at hits (+ sorted (* k 3))) reach))
+                  (do (if (> (cells-at hits (+ sorted (+ (* k 3) 2))) reach)
+                        (set reach (cells-at hits (+ sorted (+ (* k 3) 2)))))
+                      (set k (+ k 1))))
+                (comment "A cluster wholly right of the window ends the")
+                (comment "row: every one after it is further right still.")
+                (if (>= (cells-at hits (+ sorted (* from 3))) width)
+                  (set k count)
+                  (ra-cluster edges hits sorted from k r0 rule y-top y-bottom left
+                              width acc reach)))))))))
   (comment "And down to a byte, ROUNDED: a whole pixel is 262144 and")
   (comment "262144 * 255 / 262144 is 255 exactly, an empty one stays 0, and")
   (comment "a half-covered one is 128 rather than the 127 a floor gives.")

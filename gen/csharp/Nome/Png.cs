@@ -51,9 +51,24 @@ internal static class Png {
         // value is the 1's complement of the final running CRC`.
         long c = PnCrcMask();
         int i = from;
-        while (i < to) {
-            c = PnCrcByte(c, Port.CellsAt(buf, i));
-            i += 1;
+        if ((to - from) > 1024) {
+            Port.Cells table = Port.NewCells();
+            int j = 0;
+            while (j < 256) {
+                Port.CellsPush(table, (int) PnCrcByte((long) 0, j));
+                j += 1;
+            }
+            while (i < to) {
+                int slot = (((int) c) ^ Port.CellsAt(buf, i)) & 255;
+                long entry = ((long) Port.CellsAt(table, slot)) & PnCrcMask();
+                c = entry ^ (c / ((long) 256));
+                i += 1;
+            }
+        } else {
+            while (i < to) {
+                c = PnCrcByte(c, Port.CellsAt(buf, i));
+                i += 1;
+            }
         }
         return c ^ PnCrcMask();
     }
@@ -83,12 +98,7 @@ internal static class Png {
         Port.CellsPush(@out, t1);
         Port.CellsPush(@out, t2);
         Port.CellsPush(@out, t3);
-        int i = 0;
-        while (i < n) {
-            int v = Port.CellsAt(body, i);
-            Port.CellsPush(@out, v);
-            i += 1;
-        }
+        Port.CellsAppend(@out, body, 0, n);
         long c = PnCrc(@out, at, Port.CellsLen(@out));
         PnBe32(@out, c);
         return 0;
@@ -269,16 +279,25 @@ internal static class Png {
             Port.CellsAppend(raw, cur, 0, n);
             return 0;
         }
-        if (t == 2) {
+        int start = Port.CellsLen(raw);
+        Port.CellsFill(raw, n, 0);
+        if ((t == 2) && (Port.CellsLen(prev) == n)) {
             while (i < n) {
-                Port.CellsPush(raw, (Port.CellsAt(cur, i) - PnAt(prev, i)) & 255);
+                Port.CellsSet(raw, start + i, (Port.CellsAt(cur, i) - Port.CellsAt(prev, i)) & 255);
+                i += 1;
+            }
+            return 0;
+        }
+        if (t == 1) {
+            while (i < n) {
+                Port.CellsSet(raw, start + i, (Port.CellsAt(cur, i) - PnAt(cur, i - 4)) & 255);
                 i += 1;
             }
             return 0;
         }
         while (i < n) {
-            int v = PnFilt(t, PnAt(cur, i), PnAt(cur, i - PnBpp()), PnAt(prev, i), PnAt(prev, i - PnBpp()));
-            Port.CellsPush(raw, v);
+            int v = PnFilt(t, Port.CellsAt(cur, i), PnAt(cur, i - 4), PnAt(prev, i), PnAt(prev, i - 4));
+            Port.CellsSet(raw, start + i, v);
             i += 1;
         }
         return 0;

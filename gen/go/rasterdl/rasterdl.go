@@ -635,6 +635,24 @@ func rdlShape(edges *port.Cells, rule int32, word int32, blend int32, alpha int3
 			y += 1
 		}
 	}
+	if (isrect == 0) && (prior < 0) && (gradient < 0) && (blend == 0) {
+		var r int32 = filtermath.FmComponent(word, 0)
+		var g int32 = filtermath.FmComponent(word, 1)
+		var b int32 = filtermath.FmComponent(word, 2)
+		var opacity int32 = surface.SuMul(shadowvalue.SvAlpha(word), alpha)
+		for y < y1 {
+			var px int32 = x0
+			raster.RaRowSwept(edges, sweep, rule, y, left, right-left, coverage, hits)
+			for px < x1 {
+				var a int32 = surface.SuMul(opacity, port.CellsAt(coverage, px-left))
+				if a > 0 {
+					surface.SuOver(pixels, px, y, r, g, b, a)
+				}
+				px += 1
+			}
+			y += 1
+		}
+	}
 	for y < y1 {
 		if isrect == 0 {
 			raster.RaRowSwept(edges, sweep, rule, y, left, right-left, coverage, hits)
@@ -675,12 +693,27 @@ func rdlStroke(tape *port.Cells, from int32, end int32, style *port.Cells, matri
 	return 0
 }
 
+func rdlQuarter(x int32, offset int32) int32 {
+	var v int64 = int64(x) + int64(offset)
+	if v < int64(0) {
+		return shadowraster.SrClipPoint((v - int64(2)) / int64(4))
+	}
+	return shadowraster.SrClipPoint((v + int64(2)) / int64(4))
+}
+
 func rdlText(tape *port.Cells, at int32, faces [][]byte, matrix *port.Cells, slots *port.Cells, outlines *port.Cells, edges *port.Cells) int32 {
+	matrixV := matrix.V
 	var face int32 = displaylist.DlGlyphFont(tape, at)
 	var size int32 = displaylist.DlGlyphSize(tape, at)
 	var n int32 = displaylist.DlGlyphCount(tape, at)
 	var one *port.Cells = port.NewCells()
+	var tx int32 = matrixV[4]
+	var ty int32 = matrixV[5]
 	var g int32 = 0
+	var unitScale int32 = 0
+	if (matrixV[0] == 65536) && (matrixV[3] == 65536) && (matrixV[1] == 0) && (matrixV[2] == 0) {
+		unitScale = 1
+	}
 	if (face < 0) || (face >= int32(len(faces))) {
 		return 0
 	}
@@ -714,6 +747,15 @@ func rdlText(tape *port.Cells, at int32, faces [][]byte, matrix *port.Cells, slo
 			port.CellsAppend(edges, outlines, rec+4, port.CellsAt(outlines, rec+3))
 		}
 		var end int32 = port.CellsLen(edges)
+		if unitScale == 1 {
+			for e < end {
+				var ux int32 = ox + port.CellsAt(edges, e)
+				var uy int32 = oy + port.CellsAt(edges, e+1)
+				port.CellsSet(edges, e, rdlQuarter(ux, tx))
+				port.CellsSet(edges, e+1, rdlQuarter(uy, ty))
+				e += 2
+			}
+		}
 		for e < end {
 			var x int32 = ox + port.CellsAt(edges, e)
 			var y int32 = oy + port.CellsAt(edges, e+1)
@@ -838,8 +880,23 @@ func rdlMixWord(a int32, b int32, t int32) int32 {
 }
 
 func rdlImageColor(id int32, data *port.Cells, rows *port.Cells, raw *port.Cells, opacity *port.Cells, info *port.Cells, x int32, y int32, iw int32, ih int32, tw int32, th int32, smooth int32) int32 {
+	rowsV := rows.V
+	rawV := raw.V
+	opacityV := opacity.V
+	infoV := info.V
 	if smooth == 0 {
-		return filterraster.FrPixel(id, data, rows, raw, opacity, info, rdlSampleIndex(x, tw, iw), rdlSampleIndex(y, th, ih), 0)
+		var px int32 = rdlSampleIndex(x, tw, iw)
+		var py int32 = rdlSampleIndex(y, th, ih)
+		var base int32 = id * 13
+		if (rowsV[base+6] != 6) && (rowsV[base+4] == 3) && (rowsV[base+7] == 8) && (rowsV[base+9] <= 0) && (rowsV[base+5] < 8) && ((int32(len(opacityV)) == 0) || (rowsV[base+12] == 8)) {
+			var src int32 = infoV[1] + (py * infoV[0]) + (px * 3)
+			var a8 int32 = 255
+			if int32(len(opacityV)) > 0 {
+				a8 = opacityV[(py*iw)+px]
+			}
+			return filtermath.FmPack(rawV[src], rawV[src+1], rawV[src+2], a8)
+		}
+		return filterraster.FrPixel(id, data, rows, raw, opacity, info, px, py, 0)
 	}
 	var sx int32 = int32((int64(rdlBefore(x, tw))*int64(iw)*int64(256))/int64(tw)) - 128
 	var sy int32 = int32((int64(rdlBefore(y, th))*int64(ih)*int64(256))/int64(th)) - 128
