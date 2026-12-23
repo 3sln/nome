@@ -8649,6 +8649,8 @@ internal static class Blocklayout {
         int wsplit = 0;
         int wcut = -1;
         int wbig = -1;
+        int wkn = -1;
+        int wkw = 0;
         int wroom = 0;
         int wfirst = -1;
         int wcarried = BlSizeCarried(tokens, boxes, box);
@@ -8831,6 +8833,31 @@ internal static class Blocklayout {
                         }
                     }
                 }
+                // D1844: the lines this fragment keeps -- those before
+                // the first that does not fit across (`wcut`), or up to
+                // the line broken for its tall item (`wbig`) -- and their
+                // widths, for `align-content` below. A `wbig` line only
+                // where `bl-col-big` will break it: one shown from an
+                // earlier slice's end may end inside the room.
+                if ((ctotal < 0) && (wkn < 0)) {
+                    if (wcut == ls) {
+                        wkn = nl;
+                        wkw = xoff - cgap;
+                    } else if (wbig == ls) {
+                        int wbf = Port.CellsAt(kidbuf, kmark + (ls * 3));
+                        int wbb = Fragment.FrAt(frags, wbf, Fragment.FfBox());
+                        int wby = Port.CellsAt(kidbuf, (kmark + (ls * 3)) + 2);
+                        if (((ls == 0) && (crev == 0)) && (k0 < n)) {
+                            if (wbb == Boxtree.BxKid(boxes, kids, box, k0)) {
+                                wby -= Lu.LuMax(0, BlSliceIn(tokens, boxes, box, wbb, k0, cresumed));
+                            }
+                        }
+                        if ((wby + Fragment.FrAt(frags, wbf, Fragment.FfBlockSize())) > room) {
+                            wkn = nl + 1;
+                            wkw = xoff + lw;
+                        }
+                    }
+                }
                 if (wfirst < 0) {
                     wfirst = le;
                 }
@@ -8842,16 +8869,28 @@ internal static class Blocklayout {
             // D1449: `align-content` across a wrapping column's lines
             // (css-flexbox-1 9.4 step 15, 9.6 step 4; `normal` is
             // `stretch`): the lines are laid out again with their shares
-            // of the content box's width once their sum is known. Not a
-            // column split into stacks of lines across pages (`wroom`: a
-            // first fragment that splits, or a continuation), whose
-            // stacks keep the widths the earlier pages gave them.
-            if (((wrap != 0) && (wroom == 0)) && (ctotal < 0)) {
+            // of the content box's width once their sum is known.
+            // D1844 (B25 leftovers (5)): A COLUMN SPLIT INTO STACKS OF
+            // LINES (`wroom`: a first fragment that splits, or a
+            // continuation) aligns each fragment's own stack: css-flexbox-1
+            // 10.1's multi-line column runs Cross Sizing Determination
+            // again for each page's lines and finishes each fragment from
+            // Main-Axis Alignment, so `align-content` shares the content
+            // box's width among the lines kept here (`wkn`). D1449 left
+            // such stacks at their widest items from the start edge: three
+            // 50px lines of a 400px `space-between` column at 0, 50 and
+            // 100, not 0, 175 and 350.
+            if ((wrap != 0) && (ctotal < 0)) {
                 if (nl > 0) {
                     int csum = xoff - cgap;
-                    if (BlColLinesMoved(csum, nl, inner, cacontent) == 1) {
+                    int cn = nl;
+                    if (wkn >= 0) {
+                        csum = wkw;
+                        cn = wkn;
+                    }
+                    if (BlColLinesMoved(csum, cn, inner, cacontent) == 1) {
                         ctotal = csum;
-                        cnl = nl;
+                        cnl = cn;
                         cpass = 1;
                     }
                 }

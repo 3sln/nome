@@ -1511,7 +1511,9 @@ This stage owns:
   wrapping one) or a grid area (`justify-self` `normal`/`stretch`), with no
   `auto` inline margin, gives its table its width as a specified one (CSS
   2.1 17.5.2: still at least the columns' minimum), no wider than the
-  table's `max-width`. An ATOMIC INLINE child
+  table's `max-width`; a wrapper in a ROW flex container (D1845), with no
+  `auto` inline margin and a table of `auto` width, gives its table its
+  flexed main size the same way. An ATOMIC INLINE child
   (an inline-block, an inline flex or grid container) is such a child too
   (D1584): a size the text pass wrote for a box holding lines is its
   content's, not a definite one, so a percentage under it stays kept; once
@@ -1528,8 +1530,12 @@ This stage owns:
   `stretch` -- and `normal`, which is `stretch` in a flex container -- widens
   every line by an equal share of what the lines and gaps leave (the
   remainder to the first lines, as a row's), its stretched items with it, and
-  the other values move the lines as they move a row's; a column split into
-  stacks of lines across pages keeps its lines at their own widths. **A
+  the other values move the lines as they move a row's. A column split into
+  stacks of lines across pages (css-flexbox-1 §10's "may", D1349: its lines
+  are collected against the room each page leaves) aligns each fragment's
+  own stack the same way: only the lines that fragment keeps share its
+  content box's width (§10.1: each fragment is finished from Main-Axis
+  Alignment, D1844). **A
   `wrap-reverse` container mirrors its lines across its content box
   (§5.2's swapped cross-start and cross-end, D1452)**: a row's from its
   foot, a wrapping column's from its inline end (each fragment of a split

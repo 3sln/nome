@@ -8709,6 +8709,8 @@
           ^:mut ^I32 wsplit 0
           ^:mut ^I32 wcut -1
           ^:mut ^I32 wbig -1
+          ^:mut ^I32 wkn -1
+          ^:mut ^I32 wkw 0
           ^:mut ^I32 wroom 0
           ^:mut ^I32 wfirst -1
           ^:mut ^I32 wcarried (bl-size-carried tokens boxes box)
@@ -8864,6 +8866,26 @@
                     (if (< wbig 0)
                       (if (> lh content)
                         (set wbig ls)))))
+                (comment "D1844: the lines this fragment keeps -- those before")
+                (comment "the first that does not fit across (`wcut`), or up to")
+                (comment "the line broken for its tall item (`wbig`) -- and their")
+                (comment "widths, for `align-content` below. A `wbig` line only")
+                (comment "where `bl-col-big` will break it: one shown from an")
+                (comment "earlier slice's end may end inside the room.")
+                (if (and (< ctotal 0) (< wkn 0))
+                  (if (== wcut ls)
+                    (do (set wkn nl)
+                        (set wkw (- xoff cgap)))
+                    (if (== wbig ls)
+                      (let [^I32 wbf (cells-at kidbuf (+ kmark (* ls 3)))
+                            ^I32 wbb (fr-at frags wbf (ff-box))
+                            ^:mut ^I32 wby (cells-at kidbuf (+ (+ kmark (* ls 3)) 2))]
+                        (if (and (and (== ls 0) (== crev 0)) (< k0 n))
+                          (if (== wbb (bx-kid boxes kids box k0))
+                            (set wby (- wby (lu-max 0 (bl-slice-in tokens boxes box wbb k0 cresumed))))))
+                        (if (> (+ wby (fr-at frags wbf (ff-block-size))) room)
+                          (do (set wkn (+ nl 1))
+                              (set wkw (+ xoff lw))))))))
                 (if (< wfirst 0)
                   (set wfirst le))
                 (set xoff (+ xoff (+ lw cgap)))
@@ -8873,16 +8895,27 @@
             (comment "D1449: `align-content` across a wrapping column's lines")
             (comment "(css-flexbox-1 9.4 step 15, 9.6 step 4; `normal` is")
             (comment "`stretch`): the lines are laid out again with their shares")
-            (comment "of the content box's width once their sum is known. Not a")
-            (comment "column split into stacks of lines across pages (`wroom`: a")
-            (comment "first fragment that splits, or a continuation), whose")
-            (comment "stacks keep the widths the earlier pages gave them.")
-            (if (and (and (!= wrap 0) (== wroom 0)) (< ctotal 0))
+            (comment "of the content box's width once their sum is known.")
+            (comment "D1844 (B25 leftovers (5)): A COLUMN SPLIT INTO STACKS OF")
+            (comment "LINES (`wroom`: a first fragment that splits, or a")
+            (comment "continuation) aligns each fragment's own stack: css-flexbox-1")
+            (comment "10.1's multi-line column runs Cross Sizing Determination")
+            (comment "again for each page's lines and finishes each fragment from")
+            (comment "Main-Axis Alignment, so `align-content` shares the content")
+            (comment "box's width among the lines kept here (`wkn`). D1449 left")
+            (comment "such stacks at their widest items from the start edge: three")
+            (comment "50px lines of a 400px `space-between` column at 0, 50 and")
+            (comment "100, not 0, 175 and 350.")
+            (if (and (!= wrap 0) (< ctotal 0))
               (if (> nl 0)
-                (let [^I32 csum (- xoff cgap)]
-                  (if (== (bl-col-lines-moved csum nl inner cacontent) 1)
+                (let [^:mut ^I32 csum (- xoff cgap)
+                      ^:mut ^I32 cn nl]
+                  (if (>= wkn 0)
+                    (do (set csum wkw)
+                        (set cn wkn)))
+                  (if (== (bl-col-lines-moved csum cn inner cacontent) 1)
                     (do (set ctotal csum)
-                        (set cnl nl)
+                        (set cnl cn)
                         (set cpass 1))))))
             (if (and (and (== definite 0) (== wrap 0)) (== cresumed 0))
               (let [^I32 cmain (bl-flex-auto-main model box tallest)]

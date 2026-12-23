@@ -642,6 +642,22 @@ func tlStretchWant(boxes *port.Cells, model *port.Cells, parents *port.Cells, gr
 	if blocklayout.BmOrthoMode(model, grid) >= 0 {
 		return tableauto.TaAuto()
 	}
+	// D1845 (B25 (36) trow): A ROW FLEX CONTAINER'S TABLE ITEM is as
+	// wide as its flexed main size: the wrapper is the item (css-flexbox-1
+	// 4), `rd-flex-lines` has given it its target width before this
+	// pass, and the table box is sized from its wrapper (CSS 2.1 17.4).
+	// It kept its shrink-to-fit width (10px tables of `flex: 1` and
+	// `flex: 3` in a 400px row; local headless Chrome 100px and 300px).
+	if (boxtree.BxAt(boxes, up, boxtree.BfInner()) == display.ItFlex()) && (blocklayout.BmAt(model, up, blocklayout.BmFlexDir()) < 2) {
+		var fw int32 = blocklayout.BmAt(model, wrap, blocklayout.BmInlineSize())
+		if sizing.SzIsAuto(fw) == 1 {
+			return tableauto.TaAuto()
+		}
+		if fw <= 0 {
+			return tableauto.TaAuto()
+		}
+		return fw
+	}
 	if boxtree.BxAt(boxes, up, boxtree.BfInner()) == display.ItFlex() {
 		if blocklayout.BmAt(model, up, blocklayout.BmFlexDir()) < 2 {
 			return tableauto.TaAuto()

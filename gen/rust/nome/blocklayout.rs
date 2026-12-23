@@ -8672,6 +8672,8 @@ pub(crate) fn bl_flex_col_run(mut frags: &mut crate::port::Cells, mut links: &mu
     let mut wsplit: i32 = 0;
     let mut wcut: i32 = -1;
     let mut wbig: i32 = -1;
+    let mut wkn: i32 = -1;
+    let mut wkw: i32 = 0;
     let mut wroom: i32 = 0;
     let mut wfirst: i32 = -1;
     let mut wcarried: i32 = bl_size_carried(tokens, boxes, r#box);
@@ -8854,6 +8856,31 @@ pub(crate) fn bl_flex_col_run(mut frags: &mut crate::port::Cells, mut links: &mu
                     }
                 }
             }
+            // D1844: the lines this fragment keeps -- those before
+            // the first that does not fit across (`wcut`), or up to
+            // the line broken for its tall item (`wbig`) -- and their
+            // widths, for `align-content` below. A `wbig` line only
+            // where `bl-col-big` will break it: one shown from an
+            // earlier slice's end may end inside the room.
+            if (ctotal < 0) && (wkn < 0) {
+                if wcut == ls {
+                    wkn = nl;
+                    wkw = xoff - cgap;
+                } else if wbig == ls {
+                    let wbf: i32 = crate::port::cells_at(kidbuf, kmark + (ls * 3));
+                    let wbb: i32 = fr_at(frags, wbf, ff_box());
+                    let mut wby: i32 = crate::port::cells_at(kidbuf, (kmark + (ls * 3)) + 2);
+                    if ((ls == 0) && (crev == 0)) && (k0 < n) {
+                        if wbb == bx_kid(boxes, kids, r#box, k0) {
+                            wby -= lu_max(0, bl_slice_in(tokens, boxes, r#box, wbb, k0, cresumed));
+                        }
+                    }
+                    if (wby + fr_at(frags, wbf, ff_block_size())) > room {
+                        wkn = nl + 1;
+                        wkw = xoff + lw;
+                    }
+                }
+            }
             if wfirst < 0 {
                 wfirst = le;
             }
@@ -8865,16 +8892,28 @@ pub(crate) fn bl_flex_col_run(mut frags: &mut crate::port::Cells, mut links: &mu
         // D1449: `align-content` across a wrapping column's lines
         // (css-flexbox-1 9.4 step 15, 9.6 step 4; `normal` is
         // `stretch`): the lines are laid out again with their shares
-        // of the content box's width once their sum is known. Not a
-        // column split into stacks of lines across pages (`wroom`: a
-        // first fragment that splits, or a continuation), whose
-        // stacks keep the widths the earlier pages gave them.
-        if ((wrap != 0) && (wroom == 0)) && (ctotal < 0) {
+        // of the content box's width once their sum is known.
+        // D1844 (B25 leftovers (5)): A COLUMN SPLIT INTO STACKS OF
+        // LINES (`wroom`: a first fragment that splits, or a
+        // continuation) aligns each fragment's own stack: css-flexbox-1
+        // 10.1's multi-line column runs Cross Sizing Determination
+        // again for each page's lines and finishes each fragment from
+        // Main-Axis Alignment, so `align-content` shares the content
+        // box's width among the lines kept here (`wkn`). D1449 left
+        // such stacks at their widest items from the start edge: three
+        // 50px lines of a 400px `space-between` column at 0, 50 and
+        // 100, not 0, 175 and 350.
+        if (wrap != 0) && (ctotal < 0) {
             if nl > 0 {
-                let csum: i32 = xoff - cgap;
-                if bl_col_lines_moved(csum, nl, inner, cacontent) == 1 {
+                let mut csum: i32 = xoff - cgap;
+                let mut cn: i32 = nl;
+                if wkn >= 0 {
+                    csum = wkw;
+                    cn = wkn;
+                }
+                if bl_col_lines_moved(csum, cn, inner, cacontent) == 1 {
                     ctotal = csum;
-                    cnl = nl;
+                    cnl = cn;
                     cpass = 1;
                 }
             }

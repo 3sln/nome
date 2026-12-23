@@ -3396,12 +3396,14 @@ func main() {
         // lines) whose first item (300px green, red 20px) is taller than the
         // 200px room: a line of its own, broken at the room; the 150px blue
         // line goes to page two, where the item's 120px rest and blue are
-        // collected again against the 200px left (two lines).
+        // collected again against the 200px left (two lines). D1844: each
+        // page's lines take align-content's normal (stretch), so a page's
+        // two lines are 200px each and the second starts at 200px.
         c3:=`<div style="display:flex;flex-direction:column;flex-wrap:wrap;height:400px"><div style="width:100px"><div class=g style="height:300px"></div><div class=r style="height:20px"></div></div><div class=b style="width:100px;height:150px"></div></div>`
-        check("wrapping column split: an item taller than the room breaks in its own line (D1351)",all(c3),"2 p0[b ][r ][g 0,0,6400,12800] p1[b 6400,0,6400,9600][r 0,6400,6400,1280][g 0,0,6400,6400] sliced 0")
+        check("wrapping column split: an item taller than the room breaks in its own line (D1351)",all(c3),"2 p0[b ][r ][g 0,0,6400,12800] p1[b 12800,0,6400,9600][r 0,6400,6400,1280][g 0,0,6400,6400] sliced 0")
         // The tall item in the second line: blue's line stays beside it.
         c4:=`<div style="display:flex;flex-direction:column;flex-wrap:wrap;height:400px"><div class=b style="width:100px;height:100px"></div><div style="width:100px"><div class=g style="height:300px"></div><div class=r style="height:20px"></div></div></div>`
-        check("wrapping column split: a tall item in a later line breaks beside the lines before it (D1351)",all(c4),"2 p0[b 0,0,6400,6400][r ][g 6400,0,6400,12800] p1[b ][r 0,6400,6400,1280][g 0,0,6400,6400] sliced 0")
+        check("wrapping column split: a tall item in a later line breaks beside the lines before it (D1351)",all(c4),"2 p0[b 0,0,6400,6400][r ][g 12800,0,6400,12800] p1[b ][r 0,6400,6400,1280][g 0,0,6400,6400] sliced 0")
         // One that cannot break (300px, overflow:hidden) is sliced alone.
         c6:=`<div style="display:flex;flex-direction:column;flex-wrap:wrap;height:400px"><div class=g style="width:100px;height:300px;overflow:hidden"></div><div class=b style="width:100px;height:50px"></div></div>`
         // Not shrunk to the room it is collected against: a line that is one
@@ -3414,7 +3416,7 @@ func main() {
         // page one and the later width cut, past the rows kept, is dropped:
         // page two collects the 120px rest and blue into one line.
         c8:=`<div style="display:flex;flex-direction:column;flex-wrap:wrap;height:400px"><div class=b style="width:150px;height:100px"></div><div style="width:150px"><div class=g style="height:300px"></div><div class=r style="height:20px"></div></div><div class=b style="width:150px;height:50px"></div></div>`
-        check("wrapping column split: a tall line's break drops a later width cut (D1351)",all(c8),"2 p0[b 0,0,9600,6400][r ][g 9600,0,9600,12800] p1[b 0,7680,9600,3200][r 0,6400,9600,1280][g 0,0,9600,6400] sliced 0")
+        check("wrapping column split: a tall line's break drops a later width cut (D1351)",all(c8),"2 p0[b 0,0,9600,6400][r ][g 12800,0,9600,12800] p1[b 0,7680,9600,3200][r 0,6400,9600,1280][g 0,0,9600,6400] sliced 0")
         // A 500px column, items 300px, 450px (blue 430, red 20) and 100px:
         // item 0 breaks on page one; page two holds its 100px rest and item
         // 1's first 200px; page three has 100px of the height left but item
@@ -3422,8 +3424,8 @@ func main() {
         // fragments too (css-break-3 4.4) -- 200px there, 30px and red on
         // page four, item 2 beside it. Before the fix page three ran the
         // rest 50px past its foot.
-        check("wrapping column split: an item outlasting the column's height still breaks (D1351)",all(c7),"4 p0[b ][r ][g 0,0,6400,12800] p1[b 6400,0,6400,12800][r ][g 0,0,6400,6400] p2[b 0,0,6400,12800][r ][g ] p3[b 0,0,6400,1920][r 0,1920,6400,1280 6400,0,6400,6400][g ] sliced 0")
-        check("wrapping column split: an item that cannot break is sliced alone, not shrunk to the page (D1351)",all(c6),"2 p0[b ][r ][g 0,0,6400,19200] p1[b 6400,0,6400,3200][r ][g 0,-12800,6400,19200] sliced 2")
+        check("wrapping column split: an item outlasting the column's height still breaks (D1351)",all(c7),"4 p0[b ][r ][g 0,0,6400,12800] p1[b 12800,0,6400,12800][r ][g 0,0,6400,6400] p2[b 0,0,6400,12800][r ][g ] p3[b 0,0,6400,1920][r 0,1920,6400,1280 12800,0,6400,6400][g ] sliced 0")
+        check("wrapping column split: an item that cannot break is sliced alone, not shrunk to the page (D1351)",all(c6),"2 p0[b ][r ][g 0,0,6400,19200] p1[b 12800,0,6400,3200][r ][g 0,-12800,6400,19200] sliced 2")
         // B16: AND REVERSED (css-break-3 4.4, css-flexbox-1 10). A
         // `column-reverse`'s visually first item is its last; one no page
         // holds is sliced alone and its continuation, laid out up to it, shows
@@ -3442,10 +3444,10 @@ func main() {
         // 120px rest at 80px, blue at 50px in the second line (HEAD sliced
         // the column, 8).
         r3:=`<div style="display:flex;flex-direction:column-reverse;flex-wrap:wrap;height:400px"><div style="width:100px"><div class=g style="height:300px"></div><div class=r style="height:20px"></div></div><div class=b style="width:100px;height:150px"></div></div>`
-        check("column-reverse: a wrapping column's tall item breaks in its own line (B16)",all(r3),"2 p0[b ][r ][g 0,0,6400,12800] p1[b 6400,3200,6400,9600][r 0,11520,6400,1280][g 0,5120,6400,6400] sliced 0")
+        check("column-reverse: a wrapping column's tall item breaks in its own line (B16)",all(r3),"2 p0[b ][r ][g 0,0,6400,12800] p1[b 12800,3200,6400,9600][r 0,11520,6400,1280][g 0,5120,6400,6400] sliced 0")
         // One that cannot break is sliced alone (c6 reversed; HEAD 3 pages, 5 slices).
         r4:=`<div style="display:flex;flex-direction:column-reverse;flex-wrap:wrap;height:400px"><div class=g style="width:100px;height:300px;overflow:hidden"></div><div class=b style="width:100px;height:50px"></div></div>`
-        check("column-reverse: a wrapping column's item that cannot break is sliced alone (B16)",all(r4),"2 p0[b ][r ][g 0,0,6400,19200] p1[b 6400,9600,6400,3200][r ][g 0,-12800,6400,19200] sliced 2")
+        check("column-reverse: a wrapping column's item that cannot break is sliced alone (B16)",all(r4),"2 p0[b ][r ][g 0,0,6400,19200] p1[b 12800,9600,6400,3200][r ][g 0,-12800,6400,19200] sliced 2")
         // And a reversed column whose lines were split resumes at the next
         // line's first item: D1349's continuation laid out the children up to
         // it again, drawing green and blue twice and red past the page's
@@ -6309,6 +6311,36 @@ func main() {
         check("D1838 flex-grow shares the free space 1:2",tab38("180px",`flex:1"><div class=k style="width:10px;height:10px"></div></div><div class=b style="display:table;flex:2"><div class=k style="width:10px;height:10px"></div>`),"1 p0 [Y0,0,25600,3840 K0,0,640,640 B0,3840,25600,7680 K0,3840,640,640]")
         check("D1838 flex-basis sizes it",tab38("180px",`flex:0 0 120px"><div class=k style="width:10px;height:10px"></div></div><div class=r style="height:10px">`),"1 p0 [Y0,0,25600,7680 K0,0,640,640 R0,7680,25600,640]")
         check("D1838 flex-shrink shares the overflow",tab38("100px",`flex:0 1 150px"><div class=k style="width:10px;height:10px"></div></div><div class=b style="display:table;flex:0 1 150px"><div class=k style="width:10px;height:10px"></div>`),"1 p0 [Y0,0,25600,3200 K0,0,640,640 B0,3200,25600,3200 K0,3200,640,640]")
+
+        // D1844 (B25 (5)). A wrapping column taller than the page is split
+        // into a stack of lines a fragment (D1349; css-flexbox-1 10's "may",
+        // 10.1's multi-line column), and 10.1 finishes each fragment from
+        // Main-Axis Alignment, so align-content shares the content box's
+        // 400px among the lines that fragment keeps. They sat at their
+        // widest items from the start edge. 300px columns of 150px items on
+        // 200px pages: one item a line.
+        wc44:=func(style,kids string)string{
+            return vis(hz,oc,`<div style="display:flex;flex-flow:column wrap;height:300px;`+style+`">`+kids+`</div>`,false)
+        }
+        i44:=func(c,w string)string{return `<div class=`+c+` style="height:150px;width:`+w+`"></div>`}
+        check("D1844 a split wrapping column's lines take space-between (B25 (5) 05.html)",wc44("align-content:space-between",i44("b","50px")+i44("y","50px")+i44("r","50px")),"2 p0 [B0,0,3200,9600 Y11200,0,3200,9600 R22400,0,3200,9600] p1 []")
+        check("D1844 and center",wc44("align-content:center",i44("b","50px")+i44("y","50px")+i44("r","50px")),"2 p0 [B8000,0,3200,9600 Y11200,0,3200,9600 R14400,0,3200,9600] p1 []")
+        check("D1844 normal stretches an auto-width item's line (it was nought wide)",wc44("",`<div class=b style="height:150px"></div><div class=y style="height:150px"></div><div class=r style="height:150px"></div>`),"2 p0 [B0,0,8534,9600 Y8534,0,8533,9600 R17067,0,8533,9600] p1 []")
+        check("D1844 only the lines kept here share it, the gap counted",wc44("align-content:space-between;column-gap:20px",i44("b","150px")+i44("y","150px")+i44("r","150px")),"2 p0 [B0,0,9600,9600 Y16000,0,9600,9600] p1 [R0,0,9600,9600]")
+        check("D1844 a continuation's stack aligns its own lines",wc44("align-content:space-between",i44("b","100px")+i44("y","100px")+i44("r","100px")+i44("k","100px")+i44("g","100px")+i44("b","100px")),"2 p0 [B0,0,6400,9600 Y6400,0,6400,9600 R12800,0,6400,9600 K19200,0,6400,9600] p1 [Gr0,0,6400,9600 B19200,0,6400,9600]")
+        check("D1844 a line broken for its tall item is kept; one shown from its slice's end is not cut",vis(hz,oc,`<div style="display:flex;flex-flow:column wrap;height:400px;align-content:space-between">`+i44("b","100px")+`<div class=y style="height:350px;width:100px"></div>`+i44("r","100px")+`</div>`,false),"2 p0 [B0,0,6400,9600 Y19200,0,6400,12800] p1 [Y0,0,6400,9600 R19200,0,6400,9600]")
+
+        // D1845 (B25 (36) trow). A row's table item is as wide as its
+        // flexed main size (css-flexbox-1 4: the wrapper is the item; CSS
+        // 2.1 17.4: the table is sized from it). It kept its 10px
+        // shrink-to-fit width. Local headless Chrome the same colour runs.
+        t45:=func(a,b string)string{
+            return vis(hz,oc,`<div style="display:flex;`+a+`"><div class=y style="display:table;`+b+`"><div class=k style="width:10px;height:10px"></div></div></div>`,false)
+        }
+        check("D1845 flex:1 and flex:3 tables share a 400px row (trow.html)",t45("height:100px",`flex:1"><div class=k style="width:10px;height:10px"></div></div><div class=b style="display:table;flex:3`),"1 p0 [Y0,0,6400,6400 K0,0,640,640 B6400,0,19200,6400 K6400,0,640,640]")
+        check("D1845 flex-basis sizes it",t45("height:100px",`flex:none"><div class=k style="width:10px;height:10px"></div></div><div class=b style="display:table;flex:0 0 200px`),"1 p0 [Y0,0,640,6400 K0,0,640,640 B640,0,12800,6400 K640,0,640,640]")
+        check("D1845 flex-shrink shares the overflow",t45("height:100px",`flex:0 1 300px"><div class=k style="width:10px;height:10px"></div></div><div class=b style="display:table;flex:0 1 300px`),"1 p0 [Y0,0,12800,6400 K0,0,640,640 B12800,0,12800,6400 K12800,0,640,640]")
+        check("D1845 a wrapping row's line grows it",t45("flex-wrap:wrap;height:100px",`flex:1 0 300px"><div class=k style="width:10px;height:10px"></div></div><div class=b style="display:table;flex:1 0 300px`),"1 p0 [Y0,0,25600,3200 K0,0,640,640 B0,3200,25600,3200 K0,3200,640,640]")
 
         // CSS Flexbox 12, Break 4.4. On 200px pages the 150px lead leaves
         // 50px. The outer 10px items bracket 280px = 40 + 200 + 40.

@@ -9189,6 +9189,8 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	var wsplit int32 = 0
 	var wcut int32 = -1
 	var wbig int32 = -1
+	var wkn int32 = -1
+	var wkw int32 = 0
 	var wroom int32 = 0
 	var wfirst int32 = -1
 	var wcarried int32 = BlSizeCarried(tokens, boxes, box)
@@ -9371,6 +9373,31 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 					}
 				}
 			}
+			// D1844: the lines this fragment keeps -- those before
+			// the first that does not fit across (`wcut`), or up to
+			// the line broken for its tall item (`wbig`) -- and their
+			// widths, for `align-content` below. A `wbig` line only
+			// where `bl-col-big` will break it: one shown from an
+			// earlier slice's end may end inside the room.
+			if (ctotal < 0) && (wkn < 0) {
+				if wcut == ls {
+					wkn = nl
+					wkw = xoff - cgap
+				} else if wbig == ls {
+					var wbf int32 = port.CellsAt(kidbuf, kmark+(ls*3))
+					var wbb int32 = fragment.FrAt(frags, wbf, fragment.FfBox())
+					var wby int32 = port.CellsAt(kidbuf, (kmark+(ls*3))+2)
+					if ((ls == 0) && (crev == 0)) && (k0 < n) {
+						if wbb == boxtree.BxKid(boxes, kids, box, k0) {
+							wby -= lu.LuMax(0, blSliceIn(tokens, boxes, box, wbb, k0, cresumed))
+						}
+					}
+					if (wby + fragment.FrAt(frags, wbf, fragment.FfBlockSize())) > room {
+						wkn = nl + 1
+						wkw = xoff + lw
+					}
+				}
+			}
 			if wfirst < 0 {
 				wfirst = le
 			}
@@ -9382,16 +9409,28 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 		// D1449: `align-content` across a wrapping column's lines
 		// (css-flexbox-1 9.4 step 15, 9.6 step 4; `normal` is
 		// `stretch`): the lines are laid out again with their shares
-		// of the content box's width once their sum is known. Not a
-		// column split into stacks of lines across pages (`wroom`: a
-		// first fragment that splits, or a continuation), whose
-		// stacks keep the widths the earlier pages gave them.
-		if ((wrap != 0) && (wroom == 0)) && (ctotal < 0) {
+		// of the content box's width once their sum is known.
+		// D1844 (B25 leftovers (5)): A COLUMN SPLIT INTO STACKS OF
+		// LINES (`wroom`: a first fragment that splits, or a
+		// continuation) aligns each fragment's own stack: css-flexbox-1
+		// 10.1's multi-line column runs Cross Sizing Determination
+		// again for each page's lines and finishes each fragment from
+		// Main-Axis Alignment, so `align-content` shares the content
+		// box's width among the lines kept here (`wkn`). D1449 left
+		// such stacks at their widest items from the start edge: three
+		// 50px lines of a 400px `space-between` column at 0, 50 and
+		// 100, not 0, 175 and 350.
+		if (wrap != 0) && (ctotal < 0) {
 			if nl > 0 {
 				var csum int32 = xoff - cgap
-				if blColLinesMoved(csum, nl, inner, cacontent) == 1 {
+				var cn int32 = nl
+				if wkn >= 0 {
+					csum = wkw
+					cn = wkn
+				}
+				if blColLinesMoved(csum, cn, inner, cacontent) == 1 {
 					ctotal = csum
-					cnl = nl
+					cnl = cn
 					cpass = 1
 				}
 			}

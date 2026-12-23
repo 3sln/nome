@@ -1,0 +1,13 @@
+D1844, D1845 mutants (base: main 44610f4d0). Each mutant baked into kin, .emit-stamp
+deleted, emitted, confirmed in gen/go by grep, then a Go probe rendering the ten
+new engine rows' documents (vis, 64 LU a px) against the fixed tree's answers;
+kin and gen restored with git checkout after each. The new rows at main: all ten
+differ from their expectations (RED).
+
+M1 D1449's stack exclusion restored ((== wroom 0) in the align-content test): 6 rows differ (all D1844)
+M2 the lines a fragment keeps ignored (cn = nl, every line collected): 2 rows differ (D1844 gap, tall line)
+M3 the slice-in correction for a wbig line dropped (k0 < 0): 1 row differs (D1844 tall line, page two)
+M4 a wbig line not counted among the kept (wkn = nl): 1 row differs (D1844 tall line)
+M5 the row-flex table branch never taken (flex-dir < 0): 4 rows differ (all D1845)
+M6 the row-flex branch answers ta-auto (no flexed width): 4 rows differ (all D1845)
+All six RED.
