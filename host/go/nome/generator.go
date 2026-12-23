@@ -257,7 +257,7 @@ func (w *genWindow) close(tag string, report bool) {
 // Test seam. Observe the actual buffer and the cut at the host boundary.
 var windowProbe func([]byte, int32, int32)
 
-func (w *genWindow) replaying() bool { return w.once && pull.PlPhase(&w.st) > 0 }
+func (w *genWindow) replaying() bool { return w.once && pull.PlReplays(&w.st) != 0 }
 
 func replayFields(data []byte) string {
 	out := port.NewBytes()
@@ -362,7 +362,6 @@ func (e *Engine) renderWindows(writer io.Writer, streamed bool, source string, m
 				w.index++
 				w.buf = append(w.buf, chunk...)
 			}
-			phase := pull.PlPhase(&w.st)
 			if pull.PlResident(&w.st) > 0 {
 				d := e.expandAs(source, true, &genMemo{window: w})
 				d.renderOwned = true
@@ -375,12 +374,15 @@ func (e *Engine) renderWindows(writer io.Writer, streamed bool, source string, m
 				if d.blockMarks == nil || port.CellsLen(d.blockMarks) == 0 || pull.PlReason(&w.st) != 0 {
 					return w.decline(tag, memo)
 				}
-				if phase == 2 {
+				if pull.PlPhase(&w.st) == 2 {
 					e.emitTo(p, d, writer, true)
 				}
 			} else if port.CellsLen(&w.summary) == 0 {
 				return w.decline(tag, memo)
 			}
+			// After the projection: a first window whose column widths
+			// are known turns the measure pass into the count pass (4a).
+			phase := pull.PlPhase(&w.st)
 			cut := pull.PlAdvance(&w.st)
 			if windowProbe != nil {
 				windowProbe(w.buf, cut, phase)

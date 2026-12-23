@@ -291,6 +291,21 @@ if [ -z "$selection" ] || [ "$selection" = replay ]; then
   esac
   [ "$fails" -eq 0 ] || exit 1
 fi
+# D1832 (BG3b 4a): KNOWN COLUMN WIDTHS SKIP THE MEASURE PASS. The same ledger
+# in a `table-layout: fixed` table with a definite width, and in an automatic
+# one whose every column has a declared width no row outgrows, is opened twice
+# (count and write) where the automatic table above takes three; the count
+# pass is the first read, so a change on it is found by the write pass and
+# RenderTo refuses it by name with one file's prefix; a write-pass decline
+# under Render falls back (a third open); a one-shot source opens once; a row
+# that outgrows its declared width declines in the count pass, before any
+# byte, and falls back to the literal bytes.
+if [ -z "$selection" ] || [ "$selection" = widths ]; then
+  run_all widths
+  agree "known column widths skip the measure pass: two opens, the count pass the first read" \
+    "fixed:same:opens=2 fixed-count:refused:generator-failed:changed:files=1:opens=2 fixed-write:refused:generator-failed:changed:files=1:opens=2 fixed-bytes:same:opens=3 fixed-once:same:opens=1 declared:same:opens=2 declared-wide:same:opens=2"
+  [ "$fails" -eq 0 ] || exit 1
+fi
 # D1495: AN ENGINE'S LIMITS AND SETTINGS ARE ITS OWN CALLS, not its thread's.
 # A tight `nodes` limit, then a default engine on the same thread (created after
 # it and before it), a recovered breach, and a `pdf-ua` engine beside one that

@@ -237,6 +237,7 @@ fn main() {
         "generators" => generators_scenario(&std::env::args().nth(2).unwrap()),
         "replay" => replay_scenario(false),
         "replay-cli" => replay_scenario(true),
+        "widths" => widths_scenario(),
         "generated-bytes" => generated_bytes_scenario(),
         _ => caught(|| {
           let root=std::env::args().nth(2).unwrap();let which=std::env::args().nth(1).unwrap();
@@ -695,7 +696,9 @@ const REPLAY_ROWS: usize = 2600;
 fn replay_row(i: usize, open: i64, change: i64, how: &str) -> String {
     let mut cell = "<td>";
     let mut name = format!("Entry {}", i);
-    if open == change && i == 2500 {
+    if how == "wide" && i == 2500 {
+        name = "W".repeat(60);
+    } else if open == change && i == 2500 {
         if how == "decline" { cell = "<td data-a=\"1\">"; } else { name = "Changed ".repeat(200); }
     }
     format!("<tr><td>{}</td>{}{}</td></tr>\n", i, cell, name)
@@ -720,24 +723,65 @@ fn pdf_count(b: &[u8]) -> usize { b.windows(5).filter(|w| *w == b"%PDF-").count(
 // `cli`: the staged CLI's entry point (`try_render_windows`), whose writer is
 // a part file it deletes on a miss, so a late decline is a miss, not an error.
 fn replay_scenario(cli: bool) -> String {
+    let mut out: Vec<String> = Vec::new();
+    {
+        let mut run = replay_runner(REPLAY_HEAD, cli, &mut out);
+        run("stable", -1, "", true, true);
+        run("count", 2, "text", true, true);
+        run("write", 3, "text", true, true);
+        run("late", 3, "decline", true, true);
+        run("bytes", 3, "decline", false, true);
+    }
+    out.join(" ")
+}
+
+// ---------------------------------------------------------- D1832 (BG3b 4a)
+// KNOWN COLUMN WIDTHS SKIP THE MEASURE PASS, as the Go arm's
+// `widthsScenario` (same words).
+
+const WIDTHS_FIXED_HEAD: &str = "<style>table{table-layout:fixed;width:100%;border-collapse:collapse;font:12px sans-serif}td{border-bottom:1px solid #888}</style><table><thead><tr><th style=\"width:120px\">ID</th><th>Name</th></tr></thead><tfoot><tr><td>Total</td><td>All</td></tr></tfoot><tbody>";
+const WIDTHS_DECLARED_HEAD: &str = "<style>table{width:100%;border-collapse:collapse;font:12px sans-serif}th,td{width:150px}td{border-bottom:1px solid #888}</style><table><thead><tr><th>ID</th><th>Name</th></tr></thead><tfoot><tr><td>Total</td><td>All</td></tr></tfoot><tbody>";
+
+fn widths_scenario() -> String {
+    let mut out: Vec<String> = Vec::new();
+    {
+        let mut fixed = replay_runner(WIDTHS_FIXED_HEAD, false, &mut out);
+        fixed("fixed", -1, "", true, true);
+        fixed("fixed-count", 1, "text", true, true);
+        fixed("fixed-write", 2, "text", true, true);
+        fixed("fixed-bytes", 2, "decline", false, true);
+        fixed("fixed-once", -1, "", true, false);
+    }
+    {
+        let mut declared = replay_runner(WIDTHS_DECLARED_HEAD, false, &mut out);
+        declared("declared", -1, "", true, true);
+        declared("declared-wide", -1, "wide", true, true);
+    }
+    out.join(" ")
+}
+
+fn replay_runner<'a>(head: &'static str, cli: bool, out: &'a mut Vec<String>) -> impl FnMut(&str, i64, &'static str, bool, bool) + 'a {
     use nome_api::{Config, Engine, Medium};
     use std::rc::Rc;
     use std::cell::RefCell;
     let m = || Medium { inline: 440 * 64, first_room: 450 * 64, next_room: 450 * 64, mode: 0, dir: 0 };
-    let rows: String = (0..REPLAY_ROWS).map(|i| replay_row(i, 0, -1, "")).collect();
-    let literal = REPLAY_SRC.replacen("</x-rows>", &format!("<template shadowrootmode=\"open\">{}{}</tbody></table></template></x-rows>", REPLAY_HEAD, rows), 1);
-    let want = Engine::new(&Config::new()).render(&literal, m()).unwrap();
-    let mut out: Vec<String> = Vec::new();
-    let mut run = |label: &str, change: i64, how: &'static str, streamed: bool| {
+    let literal = move |how: &str| {
+        let rows: String = (0..REPLAY_ROWS).map(|i| replay_row(i, 0, -1, how)).collect();
+        let doc = REPLAY_SRC.replacen("</x-rows>", &format!("<template shadowrootmode=\"open\">{}{}</tbody></table></template></x-rows>", head, rows), 1);
+        Engine::new(&Config::new()).render(&doc, m()).unwrap()
+    };
+    let plain = literal("");
+    move |label: &str, change: i64, how: &'static str, streamed: bool, replayable: bool| {
+        let want = if how == "wide" { literal(how) } else { plain.clone() };
         let l = Rc::new(RefCell::new(GenLog::default()));
         let mut c = Config::new();
         let log = l.clone();
         c.generator("x-rows", move |_ctx: &mut nome_api::Context| {
             log.borrow_mut().opens += 1;
             let open = log.borrow().opens as i64;
-            Ok((nome_api::Frame { head: REPLAY_HEAD.to_string(), tail: "</tbody></table>".to_string(), state: String::new() },
+            Ok((nome_api::Frame { head: head.to_string(), tail: "</tbody></table>".to_string(), state: String::new() },
                 Box::new(ReplayLedger { at: 0, open, change, how, log: log.clone() }) as Box<dyn nome_api::Generator>))
-        }, nome_api::GenOptions { token: None, replayable: true });
+        }, nome_api::GenOptions { token: None, replayable });
         let e = Engine::new(&c);
         let mut got: Vec<u8> = Vec::new();
         let mut w = format!("{}:", label);
@@ -764,13 +808,7 @@ fn replay_scenario(cli: bool) -> String {
         w.push_str(&format!(":opens={}", l.borrow().opens));
         if l.borrow().closes != l.borrow().opens { w.push_str(&format!("(closes={})", l.borrow().closes)); }
         out.push(w);
-    };
-    run("stable", -1, "", true);
-    run("count", 2, "text", true);
-    run("write", 3, "text", true);
-    run("late", 3, "decline", true);
-    run("bytes", 3, "decline", false);
-    out.join(" ")
+    }
 }
 
 fn generated_bytes_scenario() -> String {

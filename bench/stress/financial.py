@@ -16,6 +16,7 @@ statement name (`string-set`) and "Page X of Y".
 
     financial.py ... --generator-dir DIR  # single table: HTML shell, frame and CSV
     financial.py ... --shadow dsd|expander   # the tables in ONE host's shadow tree
+    financial.py ... --widths fixed|declared # column widths known before the first row
 
 Variants:
   single    one table holding every row (the owner's case);
@@ -30,6 +31,14 @@ expander answers the shadow markup, written beside the output as
 `<output>.shadow.html` (only an EXPANDED host can be laid out lazily). The
 table rules move into the shadow tree's own sheet (outer selectors do not
 reach it); the cover, the first heading and the page boxes stay outside.
+
+--widths (BG3b 4a, D1832) gives every column a width the windowed generator
+can use without a measure pass: `fixed` makes the table `table-layout: fixed`
+(its width is 100%) with widths on the header cells, the description taking
+what is left; `declared` keeps the automatic layout and gives every cell of
+every column a length `width` (the header's Description cell gains the body
+cells' `d` class) that no row's content outgrows. A total wider than its
+fixed column overflows it. The default `auto` is the owner's ledger.
 
 Same arguments, same bytes: everything comes from one seeded PRNG and no
 clock. ROWS_PER_PAGE is measured (docs/research/stress-financial-2026-12.md):
@@ -152,9 +161,31 @@ def row_values(rng):
     return [*q, fy, prior, var, pct, budget, fy - budget]
 
 
-def head(ncols_amount=len(AMOUNTS)):
-    th = ''.join('<th>%s</th>' % a for a in AMOUNTS[:ncols_amount])
-    return '<thead><tr><th class="l">Account</th><th class="l">Description</th><th class="l">Entity</th>%s</tr></thead>' % th
+# BG3b 4a (D1832): column widths known before the first row.
+FIXED_WIDTHS = ('14mm', None, '20mm') + ('17mm',) * len(AMOUNTS)
+DECLARED_CSS = """th, td { width: 17mm; }
+th.l, td.l { width: 15mm; }
+th.e { width: 20mm; }
+th.d, td.d { width: 30mm; }
+"""
+
+
+def widths_css(widths):
+    if widths == 'fixed':
+        return 'table { table-layout: fixed; }\n'
+    if widths == 'declared':
+        return DECLARED_CSS
+    return ''
+
+
+def head(ncols_amount=len(AMOUNTS), widths='auto'):
+    def style(i):
+        return ' style="width: %s"' % FIXED_WIDTHS[i] if widths == 'fixed' and FIXED_WIDTHS[i] else ''
+    th = ''.join('<th%s>%s</th>' % (style(3 + i), a) for i, a in enumerate(AMOUNTS[:ncols_amount]))
+    d = ' d' if widths == 'declared' else ''
+    e = ' e' if widths == 'declared' else ''
+    return ('<thead><tr><th class="l"%s>Account</th><th class="l%s">Description</th><th class="l%s"%s>Entity</th>%s</tr></thead>'
+            % (style(0), d, e, style(2), th))
 
 
 class Ledger:
@@ -189,12 +220,12 @@ class Ledger:
         return '<tfoot>' + row_html(('', '', 'Total', '', *amount_fields(self.total))) + '</tfoot>'
 
 
-def table(rng, rows, caption=None, first_code=100000):
+def table(rng, rows, caption=None, first_code=100000, widths='auto'):
     """One ledger table of `rows` body rows (subtotals counted), with its tfoot."""
     ledger = Ledger(rng, rows, first_code)
     body = '\n'.join(map(row_html, ledger.rows()))
     title = '<caption>%s</caption>' % caption if caption else ''
-    return ('<table>' + title + head() + ledger.footer() + '<tbody>\n' + body
+    return ('<table>' + title + head(widths=widths) + ledger.footer() + '<tbody>\n' + body
             + '\n</tbody></table>'), ledger.code
 
 
@@ -202,10 +233,11 @@ TABLE_RULES = CSS[CSS.index('table {'):] % {}
 HOST_CSS = 'x-ledger { display: block; }\n'
 
 
-def document(rows, variant='single', size='A4', seed=1607, table_rows=500, shadow='none', generator=False):
+def document(rows, variant='single', size='A4', seed=1607, table_rows=500, shadow='none', generator=False,
+             widths='auto'):
     """The document, and with --shadow the ledger's shadow markup (else None)."""
     rng = random.Random(seed)
-    css = CSS % {'size': size}
+    css = CSS % {'size': size} + widths_css(widths)
     if shadow != 'none' or generator:
         css = css[:css.index('table {')] + HOST_CSS
     parts = ['<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Example Holdings plc: consolidated ledger 2026</title>',
@@ -216,14 +248,14 @@ def document(rows, variant='single', size='A4', seed=1607, table_rows=500, shado
             'the prior year; budget variance compares it with the approved budget.</p>')
     if variant == 'single':
         parts.append('<h2>Consolidated general ledger</h2>' + lead)
-        parts.append('<x-ledger></x-ledger>' if generator else table(rng, rows)[0])
+        parts.append('<x-ledger></x-ledger>' if generator else table(rng, rows, widths=widths)[0])
     elif variant == 'split':
         parts.append('<h2>Consolidated general ledger</h2>' + lead)
         groups = max(1, -(-rows // table_rows))
         per, code = rows // groups, 100000
         for g in range(groups):
             n = per + (1 if g < rows % groups else 0)
-            t, code = table(rng, n, 'Ledger part %d of %d' % (g + 1, groups), code)
+            t, code = table(rng, n, 'Ledger part %d of %d' % (g + 1, groups), code, widths)
             parts.append(t)
     elif variant == 'sections':
         per_section = rows // len(SECTIONS)
@@ -235,7 +267,7 @@ def document(rows, variant='single', size='A4', seed=1607, table_rows=500, shado
             for ei, ent in enumerate(ENTITIES):
                 n = per + (n_sec % len(ENTITIES) if ei == len(ENTITIES) - 1 else 0)
                 parts.append('<h3>%s</h3>' % ent)
-                t, code = table(rng, max(1, n), None, code)
+                t, code = table(rng, max(1, n), None, code, widths)
                 parts.append(t)
     else:
         raise SystemExit('unknown variant %r' % variant)
@@ -245,7 +277,7 @@ def document(rows, variant='single', size='A4', seed=1607, table_rows=500, shado
     # single/split: the heading and its lead stay outside (parts[3]); sections:
     # its headings go in with the tables (string-set reads the flat tree).
     keep = 4 if variant in ('single', 'split') else 3
-    inner = '<style>%s</style>' % TABLE_RULES + ''.join(parts[keep:])
+    inner = '<style>%s</style>' % (TABLE_RULES + widths_css(widths)) + ''.join(parts[keep:])
     outer = parts[:keep]
     if shadow == 'dsd':
         outer.append('<x-ledger><template shadowrootmode="open">%s</template></x-ledger>' % inner)
@@ -255,7 +287,7 @@ def document(rows, variant='single', size='A4', seed=1607, table_rows=500, shado
     return ''.join(outer), inner
 
 
-def generator_fixture(directory, rows, size, seed):
+def generator_fixture(directory, rows, size, seed, widths='auto'):
     """Write CSV incrementally; the render pulls it through the CLI's file cursor."""
     directory.mkdir(parents=True, exist_ok=True)
     ledger = Ledger(random.Random(seed), rows, 100000)
@@ -263,11 +295,11 @@ def generator_fixture(directory, rows, size, seed):
         writer = csv.writer(stream)
         writer.writerow(ROW_COLUMNS)
         writer.writerows(ledger.rows())
-    frame = ('<style>' + TABLE_RULES + '</style><table>' + head() + ledger.footer()
+    frame = ('<style>' + TABLE_RULES + widths_css(widths) + '</style><table>' + head(widths=widths) + ledger.footer()
              + '<tbody>\n<!--rows-->\n</tbody></table>')
     (directory / 'frame.html').write_text(frame, encoding='utf-8')
     (directory / 'row.html').write_text(ROW_TEMPLATE + '\n', encoding='utf-8')
-    html, _ = document(rows, size=size, generator=True)
+    html, _ = document(rows, size=size, generator=True, widths=widths)
     (directory / 'report.html').write_text(html, encoding='utf-8')
 
 
@@ -282,6 +314,8 @@ def main():
     ap.add_argument('--table-rows', type=int, default=500, help='split: body rows per table (default 500, ~15 pages)')
     ap.add_argument('--shadow', choices=['none', 'dsd', 'expander'], default='none',
                     help="the tables in one <x-ledger> host's shadow tree (BG2b)")
+    ap.add_argument('--widths', choices=['auto', 'fixed', 'declared'], default='auto',
+                    help='column widths known before the first row (BG3b 4a): a fixed table, or every column declared')
     ap.add_argument('-o', '--output')
     ap.add_argument('--generator-dir', type=Path, help='write the single-table generator fixture here')
     a = ap.parse_args()
@@ -294,9 +328,9 @@ def main():
     if a.generator_dir is not None:
         if a.variant != 'single' or a.shadow != 'none' or a.output:
             ap.error('--generator-dir requires the single-table variant and supplies its own HTML output')
-        generator_fixture(a.generator_dir, rows, a.size, a.seed)
+        generator_fixture(a.generator_dir, rows, a.size, a.seed, a.widths)
         return
-    html, inner = document(rows, a.variant, a.size, a.seed, a.table_rows, a.shadow)
+    html, inner = document(rows, a.variant, a.size, a.seed, a.table_rows, a.shadow, widths=a.widths)
     if a.shadow == 'expander' and not a.output:
         raise SystemExit('--shadow expander writes <output>.shadow.html: give -o')
     if a.output:

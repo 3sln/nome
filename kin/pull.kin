@@ -2,11 +2,11 @@
 ;; owns the cursor and its UTF-8 buffer. st holds no markup. The suffix is
 ;; the byte ends of the resident rows, relative to the buffer's start.
 (ns nome.pull
- (:require [nome.lang :refer [I32 Cells Blob Bytes bytes-push]]
+ (:require [nome.lang :refer [I32 Cells Blob Bytes bytes-push new-cells]]
            [nome.port :refer [cells-at cells-set cells-push cells-len cells-drop cells-fill blob-u8 blob-len limit-of limit-breach]]
            [nome.bulkgen :refer [gr-want gr-rows-guess]]
            [nome.pjwindow :refer [pw-pages]]
-           [nome.tablemeasure :refer [tm-begin tm-fold-rows tm-columns tm-col tm-cell-edges]]
+           [nome.tablemeasure :refer [tm-head tm-begin tm-fold-rows tm-columns tm-col tm-cell-edges]]
            [nome.tabledata :refer [td-at td-rows td-ncols td-nrows td-sx td-fixed td-cs td-rs td-want td-pct]]
            [nome.sizing :refer [sz-is-auto]]
            [nome.boxtree :refer [bx-count bx-at bx-kid bf-inner bf-count]]
@@ -85,8 +85,10 @@
 ;; phase, eof, accepted pages, total, prefix rows, skip pages, stop page,
 ;; consumed rows, reason, rows/page, peak rows, underflows, next target,
 ;; first body row box, end of row glyphs, end of document glyphs, then
-;; this pass's stream digest and length and the measure pass's (B37).
-(defn ^I32 pl-head [] (return 20))
+;; this pass's stream digest and length and the first pass's (B37), and
+;; whether the column widths are known without a measure pass (4a): 0
+;; measured, 1 a fixed table, 2 every column a declared width.
+(defn ^I32 pl-head [] (return 21))
 (defn ^:pub ^I32 pl-open [^:mut ^Cells st]
   (cells-drop st 0)
   (cells-fill st (pl-head) 0)
@@ -102,15 +104,26 @@
 (defn ^:pub ^I32 pl-resident [^Cells st] (return (- (cells-len st) (pl-head))))
 (defn ^:pub ^I32 pl-peak [^Cells st] (return (cells-at st 10)))
 (defn ^:pub ^I32 pl-retries [^Cells st] (return (cells-at st 11)))
+(defn ^:pub ^I32 pl-known [^Cells st] (return (cells-at st 20)))
+(defn ^I32 pl-first [^Cells st]
+  (comment "The pass that reads the source: measure, or count where the")
+  (comment "column widths are known before the first row (BG3b 4a).")
+  (if (> (pl-known st) 0) (return 1))
+  (return 0))
+(defn ^:pub ^I32 pl-replays [^Cells st]
+  (comment "Does this pass read rows an earlier pass of this render read?")
+  (comment "A one-shot source then answers from the fields that pass kept.")
+  (if (> (pl-phase st) (pl-first st)) (return 1))
+  (return 0))
 (defn ^:pub ^I32 pl-want [^Cells st]
   (if (or (== (pl-last st) 1) (>= (pl-resident st) (cells-at st 12))) (return 0))
   (return (gr-want (cells-at st 9))))
 
 (defn ^:pub ^I32 pl-end [^:mut ^Cells st]
   (comment "The stream ended. Answer 1 when a later pass read other bytes")
-  (comment "than the measure pass: a replayable source changed on reopen.")
+  (comment "than the first pass: a replayable source changed on reopen.")
   (cells-set st 1 1)
-  (if (== (pl-phase st) 0)
+  (if (== (pl-phase st) (pl-first st))
     (let [^I32 h (cells-at st 16) ^I32 n (cells-at st 17)]
       (cells-set st 18 h) (cells-set st 19 n) (return 0)))
   (if (or (!= (cells-at st 16) (cells-at st 18)) (!= (cells-at st 17) (cells-at st 19))) (return 1))
@@ -179,33 +192,80 @@
           (set b (+ b 1))))
     (return g)))
 
-(defn ^I32 pl-prepare [^Cells st ^:mut ^Cells summary ^Cells boxes ^Cells kids
+(defn ^I32 pl-fixed [^Cells model ^I32 grid]
+  (comment "1: `table-layout: fixed` with a length or percentage width. Its")
+  (comment "columns read the column elements and the first row, the repeated")
+  (comment "header, never a body row (CSS 2.2 17.5.2.1, `tl-first-row`).")
+  (comment "-1: fixed with an automatic width, declined as before. 0: auto.")
+  (if (== (td-at model grid (td-fixed)) 0) (return 0))
+  (if (and (== (sz-is-auto (td-at model grid (td-want))) 1)
+           (== (sz-is-auto (td-at model grid (td-pct))) 1)) (return -1))
+  (return 1))
+
+(defn ^I32 pl-declared [^Cells boxes ^Cells kids ^Cells model ^Cells intr ^I32 grid ^I32 n]
+  (comment "1 when every column has a length `width` from the repeated header")
+  (comment "or footer and the window's body rows change no column's summary.")
+  (comment "D1723's fold is a maximum and an or, so a window whose rows the")
+  (comment "frame rows dominate has the whole table's summary, whatever rows")
+  (comment "the other windows hold, and the width solve reads only it.")
+  (let [^I32 cols (td-at model grid (td-ncols)) ^I32 sx (td-at model grid (td-sx))
+        ^Cells frame (new-cells) ^Cells every (new-cells) ^:mut ^I32 c 0 ^:mut ^I32 i (tm-head)]
+    (tm-begin frame cols sx)
+    (tm-begin every cols sx)
+    (tm-fold-rows frame boxes kids model intr grid 0 0 1)
+    (tm-fold-rows frame boxes kids model intr grid 0 (- n 1) n)
+    (tm-fold-rows every boxes kids model intr grid 0 0 n)
+    (while (< c cols)
+      (do (if (== (tm-col frame c 5) 0) (return 0))
+          (set c (+ c 1))))
+    (if (!= (cells-len frame) (cells-len every)) (return 0))
+    (while (< i (cells-len every))
+      (do (if (!= (cells-at frame i) (cells-at every i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 pl-prepare [^:mut ^Cells st ^:mut ^Cells summary ^Cells boxes ^Cells kids
                         ^Cells model ^:mut ^Cells intr ^:mut ^Cells brk]
-  (comment "One repeated header and footer. No spans or cell width hints.")
-  (comment "For replay put the two maxima on the first row's contributions.")
-  (comment "The ordinary width solve, including a frame re-solve, then sees")
-  (comment "exactly the global maxima, with the header's edges added once.")
+  (comment "One repeated header and footer. No spans. Unless the widths are")
+  (comment "known, no cell width hints, and for replay put the two maxima on")
+  (comment "the first row's contributions. The ordinary width solve, including")
+  (comment "a frame re-solve, then sees exactly the global maxima, with the")
+  (comment "header's edges added once.")
   (let [^I32 grid (pl-grid boxes)]
     (if (< grid 0) (return (pl-table-shape)))
     (let [^I32 rp (td-at model grid (td-rows)) ^I32 cols (td-at model grid (td-ncols))
-          ^I32 n (td-at model grid (td-nrows)) ^:mut ^I32 r 0]
-      (if (or (!= n (+ 2 (pl-resident st))) (or (<= cols 0) (!= (td-at model grid (td-fixed)) 0))) (return (pl-table-shape)))
-      (if (== (cells-len summary) 0) (tm-begin summary cols (td-at model grid (td-sx))))
+          ^I32 n (td-at model grid (td-nrows)) ^I32 fixed (pl-fixed model grid)
+          ^:mut ^I32 known (pl-known st) ^:mut ^I32 r 0]
+      (if (or (!= n (+ 2 (pl-resident st))) (or (<= cols 0) (< fixed 0))) (return (pl-table-shape)))
+      (comment "BG3b (4a): the first window decides. Where no body row can move")
+      (comment "a column there is nothing to measure, and this window is the")
+      (comment "count pass's first: the source is read twice, not three times.")
+      (if (== (cells-len summary) 0)
+        (do (tm-begin summary cols (td-at model grid (td-sx)))
+            (if (== fixed 1)
+              (set known 1)
+              (if (== (pl-declared boxes kids model intr grid n) 1) (set known 2)))
+            (if (> known 0) (do (cells-set st 20 known) (cells-set st 0 1)))))
       (if (!= cols (tm-columns summary)) (return (pl-table-shape)))
       (while (< r n)
         (let [^I32 rb (cells-at model (+ rp r)) ^:mut ^I32 c 0]
           (if (!= (bx-at boxes rb (bf-count)) cols) (return (pl-table-shape)))
           (while (< c cols)
             (let [^I32 cell (bx-kid boxes kids rb c)]
-              (if (or (or (!= (td-at model cell (td-cs)) 1) (!= (td-at model cell (td-rs)) 1))
-                      (or (== (sz-is-auto (td-at model cell (td-want))) 0)
-                          (== (sz-is-auto (td-at model cell (td-pct))) 0))) (return (pl-cell-constraints)))
-              (if (and (== r 0) (> (pl-phase st) 0))
+              (if (or (!= (td-at model cell (td-cs)) 1) (!= (td-at model cell (td-rs)) 1)) (return (pl-cell-constraints)))
+              (if (and (== known 0)
+                       (or (== (sz-is-auto (td-at model cell (td-want))) 0)
+                           (== (sz-is-auto (td-at model cell (td-pct))) 0))) (return (pl-cell-constraints)))
+              (if (and (== r 0) (and (== known 0) (> (pl-phase st) 0)))
                 (let [^I32 pos (* cell (bl-in-stride)) ^I32 edges (tm-cell-edges model cell)]
                   (cells-set intr (+ pos (bl-in-min)) (- (tm-col summary c 0) edges))
                   (cells-set intr (+ pos (bl-in-max)) (- (tm-col summary c 1) edges))))
               (set c (+ c 1))))
           (set r (+ r 1))))
+      (comment "A declared width holds only while no cell's content outgrows")
+      (comment "it. Such a row declines in the count pass, before any byte.")
+      (if (== known 2)
+        (if (== (pl-declared boxes kids model intr grid n) 0) (return (pl-cell-constraints))))
       (if (== (pl-phase st) 0)
         (tm-fold-rows summary boxes kids model intr grid 0 0 n)
         (if (> (cells-at st 4) 0)

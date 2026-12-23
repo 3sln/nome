@@ -465,6 +465,9 @@ public class Main {
             case "replay":
                 msg = replay();
                 break;
+            case "widths":
+                msg = widths();
+                break;
             case "generated-bytes":
                 msg = generatedBytes();
                 break;
@@ -535,7 +538,8 @@ public class Main {
 
     static String replayRow(int i, int open, int change, String how) {
         String cell = "<td>", name = "Entry " + i;
-        if (open == change && i == 2500) {
+        if (how.equals("wide") && i == 2500) name = "W".repeat(60);
+        else if (open == change && i == 2500) {
             if (how.equals("decline")) cell = "<td data-a=\"1\">"; else name = "Changed ".repeat(200);
         }
         return "<tr><td>" + i + "</td>" + cell + name + "</td></tr>\n";
@@ -561,20 +565,40 @@ public class Main {
     }
 
     static String replay() {
-        Medium m = new Medium(440 * 64, 450 * 64, 450 * 64, 0, 0);
+        return replayRuns(REPLAY_HEAD, new Object[][]{{"stable", -1, "", true, true}, {"count", 2, "text", true, true}, {"write", 3, "text", true, true}, {"late", 3, "decline", true, true}, {"bytes", 3, "decline", false, true}});
+    }
+
+    // ------------------------------------------------------ D1832 (BG3b 4a)
+    // KNOWN COLUMN WIDTHS SKIP THE MEASURE PASS, as the Go arm's
+    // `widthsScenario` (same words).
+
+    static final String WIDTHS_FIXED_HEAD = "<style>table{table-layout:fixed;width:100%;border-collapse:collapse;font:12px sans-serif}td{border-bottom:1px solid #888}</style><table><thead><tr><th style=\"width:120px\">ID</th><th>Name</th></tr></thead><tfoot><tr><td>Total</td><td>All</td></tr></tfoot><tbody>";
+    static final String WIDTHS_DECLARED_HEAD = "<style>table{width:100%;border-collapse:collapse;font:12px sans-serif}th,td{width:150px}td{border-bottom:1px solid #888}</style><table><thead><tr><th>ID</th><th>Name</th></tr></thead><tfoot><tr><td>Total</td><td>All</td></tr></tfoot><tbody>";
+
+    static String widths() {
+        return replayRuns(WIDTHS_FIXED_HEAD, new Object[][]{{"fixed", -1, "", true, true}, {"fixed-count", 1, "text", true, true}, {"fixed-write", 2, "text", true, true}, {"fixed-bytes", 2, "decline", false, true}, {"fixed-once", -1, "", true, false}})
+            + " " + replayRuns(WIDTHS_DECLARED_HEAD, new Object[][]{{"declared", -1, "", true, true}, {"declared-wide", -1, "wide", true, true}});
+    }
+
+    static byte[] replayLiteral(String head, String how, Medium m) {
         StringBuilder rows = new StringBuilder();
-        for (int i = 0; i < REPLAY_ROWS; i++) rows.append(replayRow(i, 0, -1, ""));
-        String literal = REPLAY_SRC.replace("</x-rows>", "<template shadowrootmode=\"open\">" + REPLAY_HEAD + rows + "</tbody></table></template></x-rows>");
-        byte[] want = new Engine(Engine.newConfig()).render(literal, m);
+        for (int i = 0; i < REPLAY_ROWS; i++) rows.append(replayRow(i, 0, -1, how));
+        String literal = REPLAY_SRC.replace("</x-rows>", "<template shadowrootmode=\"open\">" + head + rows + "</tbody></table></template></x-rows>");
+        return new Engine(Engine.newConfig()).render(literal, m);
+    }
+
+    static String replayRuns(String head, Object[][] runs) {
+        Medium m = new Medium(440 * 64, 450 * 64, 450 * 64, 0, 0);
+        byte[] plain = replayLiteral(head, "", m);
         java.util.List<String> out = new java.util.ArrayList<>();
-        Object[][] runs = {{"stable", -1, "", true}, {"count", 2, "text", true}, {"write", 3, "text", true}, {"late", 3, "decline", true}, {"bytes", 3, "decline", false}};
         for (Object[] r : runs) {
             int change = (Integer) r[1];
             String how = (String) r[2];
+            byte[] want = how.equals("wide") ? replayLiteral(head, how, m) : plain;
             GenLog l = new GenLog();
-            Engine e = new Engine(Engine.newConfig().generator("x-rows", GenOptions.of().replayable(true), ctx -> {
+            Engine e = new Engine(Engine.newConfig().generator("x-rows", GenOptions.of().replayable((Boolean) r[4]), ctx -> {
                 l.opens++;
-                return new Frame(REPLAY_HEAD, "</tbody></table>", new ReplayLedger(l.opens, change, how, l));
+                return new Frame(head, "</tbody></table>", new ReplayLedger(l.opens, change, how, l));
             }));
             String w = r[0] + ":";
             byte[] got = new byte[0];

@@ -367,6 +367,9 @@ switch (which) {
     case "replay":
         msg = Replay();
         break;
+    case "widths":
+        msg = Widths();
+        break;
     case "generated-bytes":
         msg = Caught(() => new Nome.Engine(GenConfig(new GenLog(), 3, -1, false, false, false, false)).Render(GenDoc("<x-ledger></x-ledger>"), new Nome.Medium(19200, 12800, 16000, 0, 0)));
         break;
@@ -408,20 +411,38 @@ static int PdfCount(byte[] b) {
     return n;
 }
 
-static string Replay() {
-    var m = new Nome.Medium(440 * 64, 450 * 64, 450 * 64, 0, 0);
+static string Replay() =>
+    ReplayRuns(ReplayLedger.Head, new (string, int, string, bool, bool)[] { ("stable", -1, "", true, true), ("count", 2, "text", true, true), ("write", 3, "text", true, true), ("late", 3, "decline", true, true), ("bytes", 3, "decline", false, true) });
+
+// ---------------------------------------------------------- D1832 (BG3b 4a)
+// KNOWN COLUMN WIDTHS SKIP THE MEASURE PASS, as the Go arm's
+// `widthsScenario` (same words).
+
+const string WidthsFixedHead = "<style>table{table-layout:fixed;width:100%;border-collapse:collapse;font:12px sans-serif}td{border-bottom:1px solid #888}</style><table><thead><tr><th style=\"width:120px\">ID</th><th>Name</th></tr></thead><tfoot><tr><td>Total</td><td>All</td></tr></tfoot><tbody>";
+const string WidthsDeclaredHead = "<style>table{width:100%;border-collapse:collapse;font:12px sans-serif}th,td{width:150px}td{border-bottom:1px solid #888}</style><table><thead><tr><th>ID</th><th>Name</th></tr></thead><tfoot><tr><td>Total</td><td>All</td></tr></tfoot><tbody>";
+
+static string Widths() =>
+    ReplayRuns(WidthsFixedHead, new (string, int, string, bool, bool)[] { ("fixed", -1, "", true, true), ("fixed-count", 1, "text", true, true), ("fixed-write", 2, "text", true, true), ("fixed-bytes", 2, "decline", false, true), ("fixed-once", -1, "", true, false) })
+    + " " + ReplayRuns(WidthsDeclaredHead, new (string, int, string, bool, bool)[] { ("declared", -1, "", true, true), ("declared-wide", -1, "wide", true, true) });
+
+static byte[] ReplayLiteral(string head, string how, Nome.Medium m) {
     var rows = new System.Text.StringBuilder();
-    for (int i = 0; i < ReplayLedger.Rows; i++) rows.Append(ReplayLedger.Row(i, 0, -1, ""));
-    string literal = ReplayLedger.Src.Replace("</x-rows>", "<template shadowrootmode=\"open\">" + ReplayLedger.Head + rows + "</tbody></table></template></x-rows>");
-    byte[] want = new Nome.Engine(Nome.Engine.NewConfig()).Render(literal, m);
+    for (int i = 0; i < ReplayLedger.Rows; i++) rows.Append(ReplayLedger.Row(i, 0, -1, how));
+    string literal = ReplayLedger.Src.Replace("</x-rows>", "<template shadowrootmode=\"open\">" + head + rows + "</tbody></table></template></x-rows>");
+    return new Nome.Engine(Nome.Engine.NewConfig()).Render(literal, m);
+}
+
+static string ReplayRuns(string head, (string label, int change, string how, bool streamed, bool replayable)[] runs) {
+    var m = new Nome.Medium(440 * 64, 450 * 64, 450 * 64, 0, 0);
+    byte[] plain = ReplayLiteral(head, "", m);
     var output = new System.Collections.Generic.List<string>();
-    var runs = new (string label, int change, string how, bool streamed)[] { ("stable", -1, "", true), ("count", 2, "text", true), ("write", 3, "text", true), ("late", 3, "decline", true), ("bytes", 3, "decline", false) };
     foreach (var r in runs) {
+        byte[] want = r.how == "wide" ? ReplayLiteral(head, r.how, m) : plain;
         var l = new GenLog();
         var e = new Nome.Engine(Nome.Engine.NewConfig().Generator("x-rows", ctx => {
             l.Opens++;
-            return new Nome.Frame(ReplayLedger.Head, "</tbody></table>", new ReplayLedger(l.Opens, r.change, r.how, l));
-        }, new Nome.GenOptions { Replayable = true }));
+            return new Nome.Frame(head, "</tbody></table>", new ReplayLedger(l.Opens, r.change, r.how, l));
+        }, new Nome.GenOptions { Replayable = r.replayable }));
         string w = r.label + ":";
         var sink = new System.IO.MemoryStream();
         try {
@@ -580,7 +601,8 @@ sealed class ReplayLedger : Nome.IGenerator {
     public ReplayLedger(int open, int change, string how, GenLog log) { this.open = open; this.change = change; this.how = how; this.log = log; }
     public static string Row(int i, int open, int change, string how) {
         string cell = "<td>", name = "Entry " + i;
-        if (open == change && i == 2500) {
+        if (how == "wide" && i == 2500) name = new string('W', 60);
+        else if (open == change && i == 2500) {
             if (how == "decline") cell = "<td data-a=\"1\">"; else name = string.Concat(System.Linq.Enumerable.Repeat("Changed ", 200));
         }
         return "<tr><td>" + i + "</td>" + cell + name + "</td></tr>\n";

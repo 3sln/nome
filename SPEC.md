@@ -757,7 +757,8 @@ its open function is called with the element's context (§2.0.2) and answers a
   engines can instead leave an empty framed shadow at expansion and ask for
   chunks as it projects each window. The current class is a single
   host in a named-page flow with one layout, a rectangular
-  automatic table, repeated one-row header and footer, text cells, and
+  table (automatic, or `table-layout: fixed` with a length or percentage
+  width), repeated one-row header and footer, text cells, and
   no cross-window layout feedback. The source and frame screen, grid
   check and projection checks in `nome.pull` and `nome.projloop` can
   reject a candidate. A rejected trial returns to ordinary expansion.
@@ -774,10 +775,28 @@ its open function is called with the element's context (§2.0.2) and answers a
   (`pl-values`). Count and write reconstruct only the current window.
   A late decline reconstitutes the prefix for the ordinary memo and
   finishes draining the same cursor.
+* **Known column widths (BG3b 4a, D1832).** There is no measure pass,
+  and the source is opened twice, when the first window shows that no body
+  row can move a column (`pl-prepare`, cell 20 of the `nome.pull` state).
+  This holds for a fixed table with a definite width, whose columns read
+  the column elements and the repeated header row (CSS 2.2 17.5.2.1).
+  It also holds for an automatic table whose every column has a length
+  `width` on a header or footer cell (`pl-declared`), when folding the
+  window's body rows leaves the header and footer rows' column summary
+  unchanged. The summary is a maximum and an or, so it is then the whole
+  table's. Body cell widths are allowed in both cases. The first window
+  becomes the count pass's first window, and the count pass is the first
+  read. A one-shot source records its fields there (`pl-replays`).
+  Declared widths are checked again in every window. A row that outgrows
+  its column declines in the count pass, before any byte. A fixed table
+  with an automatic width still declines (`pl-table-shape`). Spans still
+  decline. An automatic table without declared widths is measured as
+  before.
 * **A source that changes on replay (D1827).** `nome.pull` folds every
   pass's row bytes into a digest and length (`pl-chunk`); at the end of
   the stream `pl-end` compares the count and write passes with the
-  measure pass. A difference, or any other decline, while no window of
+  measure pass (with known widths, the write pass with the count
+  pass). A difference, or any other decline, while no window of
   the write pass has been committed (`pl-written`) returns to ordinary
   expansion as above, so the output is the fallback's. Once a write
   window has gone to an embedder's writer (`RenderTo`/`render_to`, the C

@@ -4623,3 +4623,154 @@ against 1.77 s, 6%. The profiler charges signal-delivery time to the
 syscall, so the 10.5 s and 11% of §32.5 overstated what the kernel call
 cost; the measured saving is 0.5 to 4%, and the generator's 127.6 s has
 not been re-measured.
+
+## 33. Known column widths skip the measure pass (D1832, D1833)
+
+The owner kept the flat windowed form (§32.6). The one CPU item left
+was the measure pass for tables whose widths are known before the first
+row. This section describes the mechanism and its cost.
+
+### 33.1 When the widths are known
+
+`pl-prepare` decides on the first window of the measure pass, when the
+host's column summary is still empty. One of two things must hold.
+
+1. **A fixed table with a definite width.** The table has
+   `table-layout: fixed` and a length or percentage `width`
+   (`pl-fixed`). Its columns read the column elements and the first
+   row. That row is the repeated header (CSS 2.2 17.5.2.1,
+   `tl-first-row`), so no body row can move a column. A fixed table
+   with an automatic width is automatic layout, and it still declines
+   as `pl-table-shape`.
+2. **Every column has a declared width that the body rows do not
+   outgrow** (`pl-declared`). Fold the header and footer rows into one
+   summary and the whole window into another. Every column of the
+   first summary must have a length `width` (field 5, constrained),
+   and the two summaries must be equal. D1723's fold is a maximum and
+   an or. So when the frame rows dominate every window, each window's
+   summary is the whole table's, and the width solve reads only that
+   (§31.1). A window with a cell whose content outgrows its width
+   breaks the equality and declines as `pl-cell-constraints`.
+
+When either holds, cell 20 of the cursor state records it (1 fixed,
+2 declared), and the phase moves from 0 to 1 inside the first
+projection. That window carries on as the count pass's first window.
+The count pass is then the read that opens the source.
+`pl-replays` (phase above the first read) tells a one-shot source when
+to answer from the fields it kept. Go and Rust used to test `phase > 0`,
+and both now ask kin. Java and C# fix the flag at the start of each
+pass, so their result was already right. `pl-end` stores the reference
+digest on the first read and compares later reads with it (B37). With
+known widths the comparison is therefore write against count.
+
+Cell width hints are allowed when the widths are known. Spans still
+decline. The intrinsic override on the first row (§31.1, item 2) runs
+only for measured tables. An automatic table without declared widths
+takes exactly the D1818 path. A document that the measure path accepted
+before had no width hints and no fixed layout, so this change accepts
+documents and never declines one that was accepted.
+
+### 33.2 What it changes for a source
+
+A replayable source is opened twice instead of three times. One
+consequence is the B37 case. A source that changes between its first
+and second read changes between count and write. Once the write pass
+has committed a window, `RenderTo` refuses it as `generator-failed`
+(`generator content changed on replay`). With a measure pass, a change
+on the count pass fell back before any byte. A row that outgrows its
+declared width declines in the count pass, before any byte, and the
+render falls back to ordinary expansion.
+
+### 33.3 Rows and mutants
+
+`bb bglazy` runs its window oracle (§31.3) over three frames:
+automatic, fixed (`th style="width:120px"`), and declared
+(`th,td{width:150px}.v{width:200px}`, with a `v` class on the header,
+footer and body cells of the first column). Each frame runs at 3,000,
+12,000 and 2,380 rows, and each run checks byte equality with the
+drained render and peak residency (2,072 rows, bound 4,170). The
+measure-window count must stay at or below a quarter of the windows a
+measure pass takes (`measures × 4 × 64 × 32 ≤ n`). The fixed and
+declared frames lay out 0 measure windows and open a replayable
+source twice. The automatic frame lays out 2 and 6, and an automatic
+frame that skipped measuring would also fail. The `outgrow` run puts a
+60-character unbreakable word in the last row of the declared frame.
+It must write nothing and still give the drained bytes.
+
+The Go arm also renders the owner's ledger as
+`financial.py --rows 4000 --widths fixed|declared --generator-dir`:
+windowed, drained and as plain HTML. The three files must be equal,
+with 2 opens, 0 measure windows and 3 write windows. They were, at
+3,324,702 bytes for fixed and 3,379,026 bytes for declared.
+
+`bb limits widths` runs the same check on all four hosts, which must
+print the same words.
+
+```
+fixed:same:opens=2 fixed-count:refused:generator-failed:changed:files=1:opens=2
+fixed-write:refused:generator-failed:changed:files=1:opens=2 fixed-bytes:same:opens=3
+fixed-once:same:opens=1 declared:same:opens=2 declared-wide:same:opens=2
+```
+
+| Mutant | Result |
+|---|---|
+| Measure runs anyway: the decision recorded, the phase left at 0 and `pl-first` 0 (kin, emitted) | RED: fixed 3,000 rows, 2 measure windows against the bound 3,000 / 8,192 |
+| The per-window `pl-declared` recheck off (emitted Go) | RED: the outgrown declared frame wrote 3 windows |
+| Go `replaying()` back to `phase > 0` | RED: fixed one-shot, 2 writes and 301,196 bytes against 424,027 (a silently wrong file) |
+| `pl-end` storing the reference only in phase 0 | RED: fixed, 0 writes (every render fell back) |
+
+The third mutant shows that the host change is needed. Without it a
+one-shot source replays a field list that is still being filled, and
+the result is a short file with no error.
+
+### 33.4 CPU and memory (D1833)
+
+The fixed ledger is `financial.py --widths fixed`: 14 mm account code,
+20 mm entity, 17 mm amount columns, and the description takes the
+rest. The automatic calibration's `--pages 2000/10000/20000` gives
+1,946, 8,752 and 17,499 pages, and `--rows 663100` gives 29,999.
+Fixed layout fits more rows on a page than the automatic layout.
+Go is `financial-go.go` with `GOGC=20` and `GOMEMLIMIT=12500MiB`,
+sampling live heap objects every 5 ms. Rust is the packaged CLI
+(`--generator x-ledger=file:rows.csv --frame --row-template`) with
+D1758's counting allocator. Each value is the peak live heap of the
+whole run, not a per-phase maximum as in §31.4. CPU is user plus system
+time from `/usr/bin/time -lp`. Each figure is a single run on the loaded
+machine, on main 16fbc88a9 (after D1829) plus this change. Within each
+size the generator and eager PDFs have one SHA-256.
+[Raw lines](data/d1833/measurements.txt).
+
+| Pages | Host | Generator CPU s | Eager CPU s | Ratio | Generator heap MiB | Eager heap MiB | Generator MB/page | Eager MB/page |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 1,977 (auto) | Go | 170.68 | 61.42 | 2.78× | 163.2 | 1232.9 | 0.0866 | 0.6539 |
+| 1,977 (auto) | Rust | 67.48 | 31.81 | 2.12× | 116.1 | 1453.2 | 0.0616 | 0.7708 |
+| 1,946 | Go | 116.60 | 56.38 | 2.07× | 166.0 | 1234.5 | 0.0894 | 0.6652 |
+| 1,946 | Rust | 46.71 | 24.79 | 1.88× | 116.0 | 1453.3 | 0.0625 | 0.7831 |
+| 8,752 | Go | 560.97 | 288.06 | 1.95× | 166.3 | 5442.6 | 0.0199 | 0.6521 |
+| 8,752 | Rust | 271.18 | 141.18 | 1.92× | 116.1 | 6319.7 | 0.0139 | 0.7572 |
+| 17,499 | Go | 1379.76 | 662.76 | 2.08× | 168.6 | 10813.2 | 0.0101 | 0.6479 |
+| 17,499 | Rust | 536.05 | 328.43 | 1.63× | 116.1 | 12993.2 | 0.0070 | 0.7786 |
+| 29,999 | Go | 2033.60 | 1198.23* | 1.70× | 168.6 | 18488.1* | 0.0059 | 0.6462* |
+| 29,999 | Rust | 1102.81 | 596.02* | 1.85× | 116.1 | 22530.0* | 0.0041 | 0.7875* |
+
+\* The eager render at 29,999 pages was not run: its live heap would be
+about 22 GB on a 32 GB machine. The starred values extend the straight
+line through 8,752 and 17,499 pages. Both hosts' generator files at
+29,999 pages have one SHA-256. Go eager at 17,499 pages reached
+the 300 s stage limit on its first run (the machine was loaded) and was
+rerun with `NOME_LIMIT_STAGE_MS=7200000`. Heap is MiB, and MB/page is
+decimal MB.
+
+Skipping measure takes the generator's ratio on the 2k ledger from
+2.78× to 2.07× on Go and from 2.12× to 1.88× on Rust. Across every size
+the ratio is 1.6-2.1×, not the ~1.2× that the (4a) row hoped for. The
+remaining cost is count plus write. Each of them lays out the rows once,
+and D1828 measured them at 0.83× and 1.14× eager, so two reads stay
+above ~2× minus the eager render's own collection cost. Count cannot go
+for this document while `@bottom-right` reads `counter(pages)` (§32.2).
+The generator's live heap does not depend on the page count: 116 MiB
+on Rust and 166-169 MiB on Go. Its MB/page therefore falls as the
+document grows, while eager stays at 0.65-0.79 MB a page.
+
+D1832 changes engine behaviour only by accepting more documents.
+D1833 is measurement only.

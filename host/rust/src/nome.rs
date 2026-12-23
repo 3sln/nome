@@ -1671,7 +1671,7 @@ struct GenWindow {
 
 impl GenWindow {
     fn replaying(&mut self) -> bool {
-        self.once && pull::pl_phase(&mut self.st) > 0
+        self.once && pull::pl_replays(&mut self.st) != 0
     }
 
     fn replay(data: &[u8]) -> String {

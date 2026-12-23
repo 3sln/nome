@@ -9,8 +9,13 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"encoding/csv"
 	"fmt"
+	"html"
+	"io"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -120,6 +125,7 @@ func report(s string) []string {
 
 func main() {
 	windowOracle()
+	financialOracle()
 	// bglazy CASES[,CASES...] [filter] [-v]: every case file in turn.
 	filter, verbose := "", ""
 	if len(os.Args) > 2 {
@@ -374,6 +380,9 @@ func (r *ledgerRows) Next(want int) (string, bool, error) {
 		}
 		if r.at == r.end {
 			value = "Final-wide-column-123456789"
+			if r.mode == "outgrow" {
+				value = strings.Repeat("W", 60)
+			}
 		}
 		fmt.Fprintf(&b, "<tr><td class=\"v\">%s</td><td>Entrée %d</td></tr>\n", value, r.at)
 	}
@@ -390,20 +399,43 @@ func (r *ledgerRows) Close() error {
 	return nil
 }
 
+// The frames the oracle pulls rows into: an automatic table, whose column
+// widths need a measure pass over every row (D1818), and two whose widths are
+// known before the first row (BG3b 4a, D1832) -- `table-layout: fixed` with a
+// definite width, and every column a declared width in the header, footer and
+// body cells that no row's content outgrows.
+var windowHeads = []struct{ name, head string }{
+	{"auto", `<style>table{width:100%;border-collapse:collapse;font:12px sans-serif}td{border-bottom:1px solid #888}tbody tr:nth-child(even){background:#eee}</style><table><thead><tr><th>ID</th><th>Name</th></tr></thead><tfoot><tr><td>Total</td><td>All</td></tr></tfoot><tbody>`},
+	{"fixed", `<style>table{table-layout:fixed;width:100%;border-collapse:collapse;font:12px sans-serif}td{border-bottom:1px solid #888}tbody tr:nth-child(even){background:#eee}</style><table><thead><tr><th style="width:120px">ID</th><th>Name</th></tr></thead><tfoot><tr><td>Total</td><td>All</td></tr></tfoot><tbody>`},
+	{"declared", `<style>table{width:100%;border-collapse:collapse;font:12px sans-serif}th,td{width:150px}.v{width:200px}td{border-bottom:1px solid #888}tbody tr:nth-child(even){background:#eee}</style><table><thead><tr><th class="v">ID</th><th>Name</th></tr></thead><tfoot><tr><td class="v">Total</td><td>All</td></tr></tfoot><tbody>`},
+}
+
 func windowOracle() {
 	const src = `<!doctype html><style>@page {size:440px 450px;margin:30px;@bottom-right{content:counter(page) "/" counter(pages)}}body{page:ledger;margin:0}x-rows{display:block}</style><x-rows></x-rows>`
-	const head = `<style>table{width:100%;border-collapse:collapse;font:12px sans-serif}td{border-bottom:1px solid #888}tbody tr:nth-child(even){background:#eee}</style><table><thead><tr><th>ID</th><th>Name</th></tr></thead><tfoot><tr><td>Total</td><td>All</td></tr></tfoot><tbody>`
 	m := nome.Medium{Inline: 440 * 64, FirstRoom: 450 * 64, NextRoom: 450 * 64}
+	for _, layout := range windowHeads {
+		windowLayout(layout.name, src, layout.head, m)
+	}
+}
+
+func windowLayout(layout, src, head string, m nome.Medium) {
+	known := layout != "auto"
 	for _, n := range []int{3000, 12000, 2380} {
 		var ref []byte
-		for _, mode := range []string{"drain", "pull", "once", "error", "decline", "close"} {
+		for _, mode := range []string{"drain", "pull", "once", "error", "decline", "close", "outgrow-drain", "outgrow"} {
 			if n == 2380 && mode != "drain" && mode != "pull" {
 				continue
 			}
 			if n > 3000 && (mode == "decline" || mode == "close") {
 				continue
 			}
-			opens, closed, peak, writes := 0, 0, 0, 0
+			if known && (mode == "error" || mode == "decline" || mode == "close") {
+				continue
+			}
+			if strings.HasPrefix(mode, "outgrow") && (layout != "declared" || n != 3000) {
+				continue
+			}
+			opens, closed, peak, writes, measures := 0, 0, 0, 0, 0
 			cfg := nome.NewConfig()
 			cfg.Generator("x-rows", func(*nome.Context) (nome.Frame, nome.Generator, error) {
 				opens++
@@ -411,8 +443,8 @@ func windowOracle() {
 				if mode == "error" && opens == 2 {
 					fail = 2300
 				}
-				return nome.Frame{Head: head, Tail: "</tbody></table>"}, &ledgerRows{0, n, fail, &closed, mode}, nil
-			}, nome.GenOptions{Replayable: mode == "pull" || mode == "error"})
+				return nome.Frame{Head: head, Tail: "</tbody></table>"}, &ledgerRows{0, n, fail, &closed, strings.TrimSuffix(mode, "-drain")}, nil
+			}, nome.GenOptions{Replayable: mode == "pull" || mode == "error" || mode == "outgrow"})
 			e, err := nome.New(cfg)
 			if err != nil {
 				panic(err)
@@ -422,9 +454,12 @@ func windowOracle() {
 				if phase == 2 {
 					writes++
 				}
+				if phase == 0 {
+					measures++
+				}
 			})
 			var got []byte
-			if mode == "drain" {
+			if strings.HasSuffix(mode, "drain") {
 				d, x := e.Expand(src)
 				if x != nil {
 					panic(x)
@@ -456,8 +491,18 @@ func windowOracle() {
 			if err != nil {
 				panic(err)
 			}
-			if mode == "drain" {
+			if strings.HasSuffix(mode, "drain") {
 				ref = got
+				continue
+			}
+			if mode == "outgrow" {
+				// A row wider than its declared width moves the columns: the
+				// count pass declines before any byte and the render falls
+				// back to the drained document.
+				if writes != 0 || !bytes.Equal(ref, got) {
+					panic(fmt.Sprintf("window oracle %s %d rows: an outgrown declared width wrote %d windows", layout, n, writes))
+				}
+				fmt.Printf("  ok generator %s %s %d rows declines before the first byte, %d bytes identical\n", layout, mode, n, len(got))
 				continue
 			}
 			if mode == "decline" {
@@ -467,14 +512,166 @@ func windowOracle() {
 				continue
 			}
 			if writes < 2 || len(got) == 0 || !bytes.Equal(got, ref) {
-				panic(fmt.Sprintf("window oracle %d rows: %d writes, %d vs %d bytes", n, writes, len(got), len(ref)))
+				panic(fmt.Sprintf("window oracle %s %d rows: %d writes, %d vs %d bytes", layout, n, writes, len(got), len(ref)))
+			}
+			// THE MEASURE PASS'S WORK (4a). A measure pass stops one window
+			// per 64 x 32 rows; known widths skip it. Bound: a quarter of the
+			// windows a measure pass takes. An automatic table must measure.
+			if known && measures*4*64*32 > n {
+				panic(fmt.Sprintf("window oracle %s %d rows: %d measure windows, bound %d/%d", layout, n, measures, n, 4*64*32))
+			}
+			if !known && measures*64*32 < n {
+				panic(fmt.Sprintf("window oracle %s %d rows: %d measure windows for an automatic table", layout, n, measures))
+			}
+			if mode == "pull" && known && opens != 2 {
+				panic(fmt.Sprintf("window oracle %s %d rows: %d opens, want count and write", layout, n, opens))
 			}
 			// More than twice a 64-page prefetch, less than half 4n.
 			bound := 2 * (64*32 + 37)
 			if peak > bound {
 				panic(fmt.Sprintf("%d rows resident for %d rows, bound %d", peak, n, bound))
 			}
-			fmt.Printf("  ok generator %s %d rows, %d emissions, %d peak resident, %d bytes identical\n", mode, n, writes, peak, len(got))
+			fmt.Printf("  ok generator %s %s %d rows, %d opens, %d measure windows, %d emissions, %d peak resident, %d bytes identical\n", layout, mode, n, opens, measures, writes, peak, len(got))
 		}
 	}
+}
+
+// THE FINANCIAL LEDGER WITH KNOWN WIDTHS (BG3b 4a, D1832). The owner's report
+// as `bench/stress/financial.py --widths fixed|declared --generator-dir`:
+// the CSV rows through the row template into the frame, rendered windowed
+// (Render), drained (the staged path) and as the plain HTML ledger; the three
+// files must be equal, the windowed render must write more than one window
+// and must lay out no measure window. NOME_BGLAZY_FINANCIAL lists the fixture
+// directories, each also holding `plain.html`.
+type csvRows struct {
+	file    *os.File
+	rows    *csv.Reader
+	literal []string
+	columns []int
+}
+
+func (c *csvRows) Next(want int) (string, bool, error) {
+	var out strings.Builder
+	for i := 0; i < max(want, 1); i++ {
+		row, err := c.rows.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return "", false, err
+		}
+		for k, column := range c.columns {
+			out.WriteString(c.literal[k])
+			out.WriteString(html.EscapeString(row[column]))
+		}
+		out.WriteString(c.literal[len(c.columns)])
+	}
+	return out.String(), out.Len() > 0, nil
+}
+
+func (c *csvRows) Close() error { return c.file.Close() }
+
+func openCSV(dir, template string) (*csvRows, error) {
+	file, err := os.Open(filepath.Join(dir, "rows.csv"))
+	if err != nil {
+		return nil, err
+	}
+	c := &csvRows{file: file, rows: csv.NewReader(file)}
+	header, err := c.rows.Read()
+	if err != nil {
+		file.Close()
+		return nil, err
+	}
+	index := map[string]int{}
+	for i, name := range header {
+		index[name] = i
+	}
+	placeholder := regexp.MustCompile(`\{(\w+)\}`)
+	c.literal = placeholder.Split(template, -1)
+	for _, match := range placeholder.FindAllStringSubmatch(template, -1) {
+		c.columns = append(c.columns, index[match[1]])
+	}
+	return c, nil
+}
+
+func financialOracle() {
+	dirs := os.Getenv("NOME_BGLAZY_FINANCIAL")
+	if dirs == "" {
+		return
+	}
+	m := nome.Medium{Inline: 794 * 64, FirstRoom: 1123 * 64, NextRoom: 1123 * 64}
+	for _, dir := range strings.Split(dirs, ",") {
+		read := func(name string) string {
+			b, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil {
+				panic(err)
+			}
+			return string(b)
+		}
+		frame, template, report, plain := read("frame.html"), read("row.html"), read("report.html"), read("plain.html")
+		head, tail, ok := strings.Cut(frame, "<!--rows-->")
+		if !ok {
+			panic("frame has no insertion marker")
+		}
+		eager := mustBytes(mustEngine(nome.NewConfig()).Render(plain, m))
+		render := func(windowed bool) ([]byte, int, int, int) {
+			opens, measures, writes := 0, 0, 0
+			cfg := nome.NewConfig()
+			cfg.Generator("x-ledger", func(*nome.Context) (nome.Frame, nome.Generator, error) {
+				opens++
+				rows, err := openCSV(dir, template)
+				return nome.Frame{Head: head, Tail: tail}, rows, err
+			}, nome.GenOptions{Replayable: true})
+			e := mustEngine(cfg)
+			if !windowed {
+				d, x := e.Expand(report)
+				if x != nil {
+					panic(x)
+				}
+				if _, x = d.Resolve(e); x != nil {
+					panic(x)
+				}
+				p, x := e.Project(d, m)
+				if x != nil {
+					panic(x)
+				}
+				return mustBytes(e.Emit(p, d)), opens, 0, 0
+			}
+			nome.ObserveWindow(func(buf []byte, cut, phase int32) {
+				if phase == 0 {
+					measures++
+				}
+				if phase == 2 {
+					writes++
+				}
+			})
+			defer nome.ObserveWindow(nil)
+			return mustBytes(e.Render(report, m)), opens, measures, writes
+		}
+		drained, _, _, _ := render(false)
+		got, opens, measures, writes := render(true)
+		name := filepath.Base(dir)
+		if !bytes.Equal(drained, eager) || !bytes.Equal(got, eager) {
+			panic(fmt.Sprintf("financial %s: windowed %d, drained %d and plain %d bytes differ", name, len(got), len(drained), len(eager)))
+		}
+		if writes < 2 || measures != 0 || opens != 2 {
+			panic(fmt.Sprintf("financial %s: %d opens, %d measure windows, %d writes; want 2, 0, more than 1", name, opens, measures, writes))
+		}
+		fmt.Printf("  ok generator financial %s: %d opens, %d measure windows, %d emissions, %d bytes identical to the drained and plain ledger\n", name, opens, measures, writes, len(got))
+	}
+}
+
+func mustEngine(c *nome.Config) *nome.Engine {
+	e, err := nome.New(c)
+	if err != nil {
+		panic(err)
+	}
+	return e
+}
+
+func mustBytes(b []byte, err error) []byte {
+	if err != nil {
+		panic(err)
+	}
+	return b
 }

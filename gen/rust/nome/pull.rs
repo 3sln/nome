@@ -146,7 +146,7 @@ pub fn pl_frame(lower: &[u8], tail: &[u8]) -> i32 {
     return pl_safe(lower);
 }
 pub(crate) fn pl_head() -> i32 {
-    return 20;
+    return 21;
 }
 pub fn pl_open(mut st: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(st, 0);
@@ -184,6 +184,25 @@ pub fn pl_peak(st: &mut crate::port::Cells) -> i32 {
 pub fn pl_retries(st: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_at(st, 11);
 }
+pub fn pl_known(st: &mut crate::port::Cells) -> i32 {
+    return crate::port::cells_at(st, 20);
+}
+pub(crate) fn pl_first(st: &mut crate::port::Cells) -> i32 {
+    // The pass that reads the source: measure, or count where the
+    // column widths are known before the first row (BG3b 4a).
+    if pl_known(st) > 0 {
+        return 1;
+    }
+    return 0;
+}
+pub fn pl_replays(st: &mut crate::port::Cells) -> i32 {
+    // Does this pass read rows an earlier pass of this render read?
+    // A one-shot source then answers from the fields that pass kept.
+    if pl_phase(st) > pl_first(st) {
+        return 1;
+    }
+    return 0;
+}
 pub fn pl_want(st: &mut crate::port::Cells) -> i32 {
     if (pl_last(st) == 1) || (pl_resident(st) >= crate::port::cells_at(st, 12)) {
         return 0;
@@ -192,9 +211,9 @@ pub fn pl_want(st: &mut crate::port::Cells) -> i32 {
 }
 pub fn pl_end(mut st: &mut crate::port::Cells) -> i32 {
     // The stream ended. Answer 1 when a later pass read other bytes
-    // than the measure pass: a replayable source changed on reopen.
+    // than the first pass: a replayable source changed on reopen.
     crate::port::cells_set(st, 1, 1);
-    if pl_phase(st) == 0 {
+    if pl_phase(st) == pl_first(st) {
         let h: i32 = crate::port::cells_at(st, 16);
         let n: i32 = crate::port::cells_at(st, 17);
         crate::port::cells_set(st, 18, h);
@@ -317,11 +336,59 @@ pub fn pl_grid(boxes: &mut crate::port::Cells) -> i32 {
     }
     return g;
 }
-pub(crate) fn pl_prepare(st: &mut crate::port::Cells, mut summary: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut brk: &mut crate::port::Cells) -> i32 {
-    // One repeated header and footer. No spans or cell width hints.
-    // For replay put the two maxima on the first row's contributions.
-    // The ordinary width solve, including a frame re-solve, then sees
-    // exactly the global maxima, with the header's edges added once.
+pub(crate) fn pl_fixed(model: &mut crate::port::Cells, grid: i32) -> i32 {
+    // 1: `table-layout: fixed` with a length or percentage width. Its
+    // columns read the column elements and the first row, the repeated
+    // header, never a body row (CSS 2.2 17.5.2.1, `tl-first-row`).
+    // -1: fixed with an automatic width, declined as before. 0: auto.
+    if td_at(model, grid, td_fixed()) == 0 {
+        return 0;
+    }
+    if (sz_is_auto(td_at(model, grid, td_want())) == 1) && (sz_is_auto(td_at(model, grid, td_pct())) == 1) {
+        return -1;
+    }
+    return 1;
+}
+pub(crate) fn pl_declared(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, grid: i32, n: i32) -> i32 {
+    // 1 when every column has a length `width` from the repeated header
+    // or footer and the window's body rows change no column's summary.
+    // D1723's fold is a maximum and an or, so a window whose rows the
+    // frame rows dominate has the whole table's summary, whatever rows
+    // the other windows hold, and the width solve reads only it.
+    let cols: i32 = td_at(model, grid, td_ncols());
+    let sx: i32 = td_at(model, grid, td_sx());
+    let frame: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let every: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut c: i32 = 0;
+    let mut i: i32 = tm_head();
+    tm_begin(frame, cols, sx);
+    tm_begin(every, cols, sx);
+    tm_fold_rows(frame, boxes, kids, model, intr, grid, 0, 0, 1);
+    tm_fold_rows(frame, boxes, kids, model, intr, grid, 0, n - 1, n);
+    tm_fold_rows(every, boxes, kids, model, intr, grid, 0, 0, n);
+    while c < cols {
+        if tm_col(frame, c, 5) == 0 {
+            return 0;
+        }
+        c += 1;
+    }
+    if crate::port::cells_len(frame) != crate::port::cells_len(every) {
+        return 0;
+    }
+    while i < crate::port::cells_len(every) {
+        if crate::port::cells_at(frame, i) != crate::port::cells_at(every, i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn pl_prepare(mut st: &mut crate::port::Cells, mut summary: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut brk: &mut crate::port::Cells) -> i32 {
+    // One repeated header and footer. No spans. Unless the widths are
+    // known, no cell width hints, and for replay put the two maxima on
+    // the first row's contributions. The ordinary width solve, including
+    // a frame re-solve, then sees exactly the global maxima, with the
+    // header's edges added once.
     let grid: i32 = pl_grid(boxes);
     if grid < 0 {
         return pl_table_shape();
@@ -329,12 +396,26 @@ pub(crate) fn pl_prepare(st: &mut crate::port::Cells, mut summary: &mut crate::p
     let rp: i32 = td_at(model, grid, td_rows());
     let cols: i32 = td_at(model, grid, td_ncols());
     let n: i32 = td_at(model, grid, td_nrows());
+    let fixed: i32 = pl_fixed(model, grid);
+    let mut known: i32 = pl_known(st);
     let mut r: i32 = 0;
-    if (n != (2 + pl_resident(st))) || ((cols <= 0) || (td_at(model, grid, td_fixed()) != 0)) {
+    if (n != (2 + pl_resident(st))) || ((cols <= 0) || (fixed < 0)) {
         return pl_table_shape();
     }
+    // BG3b (4a): the first window decides. Where no body row can move
+    // a column there is nothing to measure, and this window is the
+    // count pass's first: the source is read twice, not three times.
     if crate::port::cells_len(summary) == 0 {
         tm_begin(summary, cols, td_at(model, grid, td_sx()));
+        if fixed == 1 {
+            known = 1;
+        } else if pl_declared(boxes, kids, model, intr, grid, n) == 1 {
+            known = 2;
+        }
+        if known > 0 {
+            crate::port::cells_set(st, 20, known);
+            crate::port::cells_set(st, 0, 1);
+        }
     }
     if cols != tm_columns(summary) {
         return pl_table_shape();
@@ -347,10 +428,13 @@ pub(crate) fn pl_prepare(st: &mut crate::port::Cells, mut summary: &mut crate::p
         }
         while c < cols {
             let cell: i32 = bx_kid(boxes, kids, rb, c);
-            if ((td_at(model, cell, td_cs()) != 1) || (td_at(model, cell, td_rs()) != 1)) || ((sz_is_auto(td_at(model, cell, td_want())) == 0) || (sz_is_auto(td_at(model, cell, td_pct())) == 0)) {
+            if (td_at(model, cell, td_cs()) != 1) || (td_at(model, cell, td_rs()) != 1) {
                 return pl_cell_constraints();
             }
-            if (r == 0) && (pl_phase(st) > 0) {
+            if (known == 0) && ((sz_is_auto(td_at(model, cell, td_want())) == 0) || (sz_is_auto(td_at(model, cell, td_pct())) == 0)) {
+                return pl_cell_constraints();
+            }
+            if (r == 0) && ((known == 0) && (pl_phase(st) > 0)) {
                 let pos: i32 = cell * bl_in_stride();
                 let edges: i32 = tm_cell_edges(model, cell);
                 crate::port::cells_set(intr, pos + bl_in_min(), tm_col(summary, c, 0) - edges);
@@ -359,6 +443,13 @@ pub(crate) fn pl_prepare(st: &mut crate::port::Cells, mut summary: &mut crate::p
             c += 1;
         }
         r += 1;
+    }
+    // A declared width holds only while no cell's content outgrows
+    // it. Such a row declines in the count pass, before any byte.
+    if known == 2 {
+        if pl_declared(boxes, kids, model, intr, grid, n) == 0 {
+            return pl_cell_constraints();
+        }
     }
     if pl_phase(st) == 0 {
         tm_fold_rows(summary, boxes, kids, model, intr, grid, 0, 0, n);

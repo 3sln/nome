@@ -1,0 +1,21 @@
+# D1833 raw lines: case host form rc pages sha256(16) cpu_s(user+sys) peak_heap_MiB footprint_MB.
+# Single runs, loaded M-series 32 GB, main 16fbc88a9 + D1832. The rc=1 Go eager fixed-20000 line hit the 300 s stage limit; the next Go line is its rerun with NOME_LIMIT_STAGE_MS=7200000.
+fixed-2000 rust generator rc=0 pages=1946 sha256=d59529113e8f8371 cpu_s=46.71 peak_heap_MiB=116.0 footprint_MB=65.3
+fixed-2000 rust eager rc=0 pages=1946 sha256=d59529113e8f8371 cpu_s=24.79 peak_heap_MiB=1453.3 footprint_MB=1103.8
+auto-2000 rust generator rc=0 pages=1977 sha256=41105df6f4058795 cpu_s=67.48 peak_heap_MiB=116.1 footprint_MB=59.1
+auto-2000 rust eager rc=0 pages=1977 sha256=41105df6f4058795 cpu_s=31.81 peak_heap_MiB=1453.2 footprint_MB=1121.1
+fixed-10000 rust generator rc=0 pages=8752 sha256=2f82140a140fb9bd cpu_s=271.18 peak_heap_MiB=116.1 footprint_MB=298.4
+fixed-10000 rust eager rc=0 pages=8752 sha256=2f82140a140fb9bd cpu_s=141.18 peak_heap_MiB=6319.7 footprint_MB=5166.5
+fixed-20000 rust generator rc=0 pages=17499 sha256=12b558b0f17d7d96 cpu_s=536.05 peak_heap_MiB=116.1 footprint_MB=133.2
+fixed-20000 rust eager rc=0 pages=17499 sha256=12b558b0f17d7d96 cpu_s=328.43 peak_heap_MiB=12993.2 footprint_MB=11566.8
+fixed-30k rust generator rc=0 pages=29999 sha256=98936a46cfaf35c0 cpu_s=1102.81 peak_heap_MiB=116.1 footprint_MB=91.2
+fixed-2000 go generator rc=0 pages=1946 sha256=d59529113e8f8371 cpu_s=116.60 peak_heap_MiB=166.0 footprint_MB=194.5
+fixed-2000 go eager rc=0 pages=1946 sha256=d59529113e8f8371 cpu_s=56.38 peak_heap_MiB=1234.5 footprint_MB=1455.9
+auto-2000 go generator rc=0 pages=1977 sha256=41105df6f4058795 cpu_s=170.68 peak_heap_MiB=163.2 footprint_MB=196.8
+auto-2000 go eager rc=0 pages=1977 sha256=41105df6f4058795 cpu_s=61.42 peak_heap_MiB=1232.9 footprint_MB=1471.6
+fixed-10000 go generator rc=0 pages=8752 sha256=2f82140a140fb9bd cpu_s=560.97 peak_heap_MiB=166.3 footprint_MB=222.9
+fixed-10000 go eager rc=0 pages=8752 sha256=2f82140a140fb9bd cpu_s=288.06 peak_heap_MiB=5442.6 footprint_MB=6790.6
+fixed-20000 go generator rc=0 pages=17499 sha256=12b558b0f17d7d96 cpu_s=1379.76 peak_heap_MiB=168.6 footprint_MB=228.5
+fixed-20000 go eager rc=1 pages= sha256=e3b0c44298fc1c14 cpu_s=510.49 peak_heap_MiB= footprint_MB=12770.0
+fixed-20000 go eager rc=0 pages=17499 sha256=12b558b0f17d7d96 cpu_s=662.76 peak_heap_MiB=10813.2 footprint_MB=12902.3
+fixed-30k go generator rc=0 pages=29999 sha256=98936a46cfaf35c0 cpu_s=2033.60 peak_heap_MiB=168.6 footprint_MB=228.8

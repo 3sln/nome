@@ -139,7 +139,7 @@ final class Pull {
         return plSafe(lower);
     }
     public static int plHead() {
-        return 20;
+        return 21;
     }
     public static int plOpen(Port.Cells st) {
         Port.cellsDrop(st, 0);
@@ -177,6 +177,25 @@ final class Pull {
     public static int plRetries(Port.Cells st) {
         return Port.cellsAt(st, 11);
     }
+    public static int plKnown(Port.Cells st) {
+        return Port.cellsAt(st, 20);
+    }
+    public static int plFirst(Port.Cells st) {
+        // The pass that reads the source: measure, or count where the
+        // column widths are known before the first row (BG3b 4a).
+        if (plKnown(st) > 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int plReplays(Port.Cells st) {
+        // Does this pass read rows an earlier pass of this render read?
+        // A one-shot source then answers from the fields that pass kept.
+        if (plPhase(st) > plFirst(st)) {
+            return 1;
+        }
+        return 0;
+    }
     public static int plWant(Port.Cells st) {
         if ((plLast(st) == 1) || (plResident(st) >= Port.cellsAt(st, 12))) {
             return 0;
@@ -185,9 +204,9 @@ final class Pull {
     }
     public static int plEnd(Port.Cells st) {
         // The stream ended. Answer 1 when a later pass read other bytes
-        // than the measure pass: a replayable source changed on reopen.
+        // than the first pass: a replayable source changed on reopen.
         Port.cellsSet(st, 1, 1);
-        if (plPhase(st) == 0) {
+        if (plPhase(st) == plFirst(st)) {
             int h = Port.cellsAt(st, 16);
             int n = Port.cellsAt(st, 17);
             Port.cellsSet(st, 18, h);
@@ -310,11 +329,59 @@ final class Pull {
         }
         return g;
     }
+    public static int plFixed(Port.Cells model, int grid) {
+        // 1: `table-layout: fixed` with a length or percentage width. Its
+        // columns read the column elements and the first row, the repeated
+        // header, never a body row (CSS 2.2 17.5.2.1, `tl-first-row`).
+        // -1: fixed with an automatic width, declined as before. 0: auto.
+        if (Tabledata.tdAt(model, grid, Tabledata.tdFixed()) == 0) {
+            return 0;
+        }
+        if ((Sizing.szIsAuto(Tabledata.tdAt(model, grid, Tabledata.tdWant())) == 1) && (Sizing.szIsAuto(Tabledata.tdAt(model, grid, Tabledata.tdPct())) == 1)) {
+            return -1;
+        }
+        return 1;
+    }
+    public static int plDeclared(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells intr, int grid, int n) {
+        // 1 when every column has a length `width` from the repeated header
+        // or footer and the window's body rows change no column's summary.
+        // D1723's fold is a maximum and an or, so a window whose rows the
+        // frame rows dominate has the whole table's summary, whatever rows
+        // the other windows hold, and the width solve reads only it.
+        int cols = Tabledata.tdAt(model, grid, Tabledata.tdNcols());
+        int sx = Tabledata.tdAt(model, grid, Tabledata.tdSx());
+        Port.Cells frame = Port.newCells();
+        Port.Cells every = Port.newCells();
+        int c = 0;
+        int i = Tablemeasure.tmHead();
+        Tablemeasure.tmBegin(frame, cols, sx);
+        Tablemeasure.tmBegin(every, cols, sx);
+        Tablemeasure.tmFoldRows(frame, boxes, kids, model, intr, grid, 0, 0, 1);
+        Tablemeasure.tmFoldRows(frame, boxes, kids, model, intr, grid, 0, n - 1, n);
+        Tablemeasure.tmFoldRows(every, boxes, kids, model, intr, grid, 0, 0, n);
+        while (c < cols) {
+            if (Tablemeasure.tmCol(frame, c, 5) == 0) {
+                return 0;
+            }
+            c += 1;
+        }
+        if (Port.cellsLen(frame) != Port.cellsLen(every)) {
+            return 0;
+        }
+        while (i < Port.cellsLen(every)) {
+            if (Port.cellsAt(frame, i) != Port.cellsAt(every, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
     public static int plPrepare(Port.Cells st, Port.Cells summary, Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells intr, Port.Cells brk) {
-        // One repeated header and footer. No spans or cell width hints.
-        // For replay put the two maxima on the first row's contributions.
-        // The ordinary width solve, including a frame re-solve, then sees
-        // exactly the global maxima, with the header's edges added once.
+        // One repeated header and footer. No spans. Unless the widths are
+        // known, no cell width hints, and for replay put the two maxima on
+        // the first row's contributions. The ordinary width solve, including
+        // a frame re-solve, then sees exactly the global maxima, with the
+        // header's edges added once.
         int grid = plGrid(boxes);
         if (grid < 0) {
             return plTableShape();
@@ -322,12 +389,26 @@ final class Pull {
         int rp = Tabledata.tdAt(model, grid, Tabledata.tdRows());
         int cols = Tabledata.tdAt(model, grid, Tabledata.tdNcols());
         int n = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
+        int fixed = plFixed(model, grid);
+        int known = plKnown(st);
         int r = 0;
-        if ((n != (2 + plResident(st))) || ((cols <= 0) || (Tabledata.tdAt(model, grid, Tabledata.tdFixed()) != 0))) {
+        if ((n != (2 + plResident(st))) || ((cols <= 0) || (fixed < 0))) {
             return plTableShape();
         }
+        // BG3b (4a): the first window decides. Where no body row can move
+        // a column there is nothing to measure, and this window is the
+        // count pass's first: the source is read twice, not three times.
         if (Port.cellsLen(summary) == 0) {
             Tablemeasure.tmBegin(summary, cols, Tabledata.tdAt(model, grid, Tabledata.tdSx()));
+            if (fixed == 1) {
+                known = 1;
+            } else if (plDeclared(boxes, kids, model, intr, grid, n) == 1) {
+                known = 2;
+            }
+            if (known > 0) {
+                Port.cellsSet(st, 20, known);
+                Port.cellsSet(st, 0, 1);
+            }
         }
         if (cols != Tablemeasure.tmColumns(summary)) {
             return plTableShape();
@@ -340,10 +421,13 @@ final class Pull {
             }
             while (c < cols) {
                 int cell = Boxtree.bxKid(boxes, kids, rb, c);
-                if (((Tabledata.tdAt(model, cell, Tabledata.tdCs()) != 1) || (Tabledata.tdAt(model, cell, Tabledata.tdRs()) != 1)) || ((Sizing.szIsAuto(Tabledata.tdAt(model, cell, Tabledata.tdWant())) == 0) || (Sizing.szIsAuto(Tabledata.tdAt(model, cell, Tabledata.tdPct())) == 0))) {
+                if ((Tabledata.tdAt(model, cell, Tabledata.tdCs()) != 1) || (Tabledata.tdAt(model, cell, Tabledata.tdRs()) != 1)) {
                     return plCellConstraints();
                 }
-                if ((r == 0) && (plPhase(st) > 0)) {
+                if ((known == 0) && ((Sizing.szIsAuto(Tabledata.tdAt(model, cell, Tabledata.tdWant())) == 0) || (Sizing.szIsAuto(Tabledata.tdAt(model, cell, Tabledata.tdPct())) == 0))) {
+                    return plCellConstraints();
+                }
+                if ((r == 0) && ((known == 0) && (plPhase(st) > 0))) {
                     int pos = cell * Blocklayout.blInStride();
                     int edges = Tablemeasure.tmCellEdges(model, cell);
                     Port.cellsSet(intr, pos + Blocklayout.blInMin(), Tablemeasure.tmCol(summary, c, 0) - edges);
@@ -352,6 +436,13 @@ final class Pull {
                 c += 1;
             }
             r += 1;
+        }
+        // A declared width holds only while no cell's content outgrows
+        // it. Such a row declines in the count pass, before any byte.
+        if (known == 2) {
+            if (plDeclared(boxes, kids, model, intr, grid, n) == 0) {
+                return plCellConstraints();
+            }
         }
         if (plPhase(st) == 0) {
             Tablemeasure.tmFoldRows(summary, boxes, kids, model, intr, grid, 0, 0, n);

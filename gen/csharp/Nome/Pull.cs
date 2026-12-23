@@ -139,7 +139,7 @@ internal static class Pull {
         return PlSafe(lower);
     }
     internal static int PlHead() {
-        return 20;
+        return 21;
     }
     public static int PlOpen(Port.Cells st) {
         Port.CellsDrop(st, 0);
@@ -177,6 +177,25 @@ internal static class Pull {
     public static int PlRetries(Port.Cells st) {
         return Port.CellsAt(st, 11);
     }
+    public static int PlKnown(Port.Cells st) {
+        return Port.CellsAt(st, 20);
+    }
+    internal static int PlFirst(Port.Cells st) {
+        // The pass that reads the source: measure, or count where the
+        // column widths are known before the first row (BG3b 4a).
+        if (PlKnown(st) > 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int PlReplays(Port.Cells st) {
+        // Does this pass read rows an earlier pass of this render read?
+        // A one-shot source then answers from the fields that pass kept.
+        if (PlPhase(st) > PlFirst(st)) {
+            return 1;
+        }
+        return 0;
+    }
     public static int PlWant(Port.Cells st) {
         if ((PlLast(st) == 1) || (PlResident(st) >= Port.CellsAt(st, 12))) {
             return 0;
@@ -185,9 +204,9 @@ internal static class Pull {
     }
     public static int PlEnd(Port.Cells st) {
         // The stream ended. Answer 1 when a later pass read other bytes
-        // than the measure pass: a replayable source changed on reopen.
+        // than the first pass: a replayable source changed on reopen.
         Port.CellsSet(st, 1, 1);
-        if (PlPhase(st) == 0) {
+        if (PlPhase(st) == PlFirst(st)) {
             int h = Port.CellsAt(st, 16);
             int n = Port.CellsAt(st, 17);
             Port.CellsSet(st, 18, h);
@@ -310,11 +329,59 @@ internal static class Pull {
         }
         return g;
     }
+    internal static int PlFixed(Port.Cells model, int grid) {
+        // 1: `table-layout: fixed` with a length or percentage width. Its
+        // columns read the column elements and the first row, the repeated
+        // header, never a body row (CSS 2.2 17.5.2.1, `tl-first-row`).
+        // -1: fixed with an automatic width, declined as before. 0: auto.
+        if (Tabledata.TdAt(model, grid, Tabledata.TdFixed()) == 0) {
+            return 0;
+        }
+        if ((Sizing.SzIsAuto(Tabledata.TdAt(model, grid, Tabledata.TdWant())) == 1) && (Sizing.SzIsAuto(Tabledata.TdAt(model, grid, Tabledata.TdPct())) == 1)) {
+            return -1;
+        }
+        return 1;
+    }
+    internal static int PlDeclared(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells intr, int grid, int n) {
+        // 1 when every column has a length `width` from the repeated header
+        // or footer and the window's body rows change no column's summary.
+        // D1723's fold is a maximum and an or, so a window whose rows the
+        // frame rows dominate has the whole table's summary, whatever rows
+        // the other windows hold, and the width solve reads only it.
+        int cols = Tabledata.TdAt(model, grid, Tabledata.TdNcols());
+        int sx = Tabledata.TdAt(model, grid, Tabledata.TdSx());
+        Port.Cells frame = Port.NewCells();
+        Port.Cells every = Port.NewCells();
+        int c = 0;
+        int i = Tablemeasure.TmHead();
+        Tablemeasure.TmBegin(frame, cols, sx);
+        Tablemeasure.TmBegin(every, cols, sx);
+        Tablemeasure.TmFoldRows(frame, boxes, kids, model, intr, grid, 0, 0, 1);
+        Tablemeasure.TmFoldRows(frame, boxes, kids, model, intr, grid, 0, n - 1, n);
+        Tablemeasure.TmFoldRows(every, boxes, kids, model, intr, grid, 0, 0, n);
+        while (c < cols) {
+            if (Tablemeasure.TmCol(frame, c, 5) == 0) {
+                return 0;
+            }
+            c += 1;
+        }
+        if (Port.CellsLen(frame) != Port.CellsLen(every)) {
+            return 0;
+        }
+        while (i < Port.CellsLen(every)) {
+            if (Port.CellsAt(frame, i) != Port.CellsAt(every, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
     internal static int PlPrepare(Port.Cells st, Port.Cells summary, Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells intr, Port.Cells brk) {
-        // One repeated header and footer. No spans or cell width hints.
-        // For replay put the two maxima on the first row's contributions.
-        // The ordinary width solve, including a frame re-solve, then sees
-        // exactly the global maxima, with the header's edges added once.
+        // One repeated header and footer. No spans. Unless the widths are
+        // known, no cell width hints, and for replay put the two maxima on
+        // the first row's contributions. The ordinary width solve, including
+        // a frame re-solve, then sees exactly the global maxima, with the
+        // header's edges added once.
         int grid = PlGrid(boxes);
         if (grid < 0) {
             return PlTableShape();
@@ -322,12 +389,26 @@ internal static class Pull {
         int rp = Tabledata.TdAt(model, grid, Tabledata.TdRows());
         int cols = Tabledata.TdAt(model, grid, Tabledata.TdNcols());
         int n = Tabledata.TdAt(model, grid, Tabledata.TdNrows());
+        int @fixed = PlFixed(model, grid);
+        int known = PlKnown(st);
         int r = 0;
-        if ((n != (2 + PlResident(st))) || ((cols <= 0) || (Tabledata.TdAt(model, grid, Tabledata.TdFixed()) != 0))) {
+        if ((n != (2 + PlResident(st))) || ((cols <= 0) || (@fixed < 0))) {
             return PlTableShape();
         }
+        // BG3b (4a): the first window decides. Where no body row can move
+        // a column there is nothing to measure, and this window is the
+        // count pass's first: the source is read twice, not three times.
         if (Port.CellsLen(summary) == 0) {
             Tablemeasure.TmBegin(summary, cols, Tabledata.TdAt(model, grid, Tabledata.TdSx()));
+            if (@fixed == 1) {
+                known = 1;
+            } else if (PlDeclared(boxes, kids, model, intr, grid, n) == 1) {
+                known = 2;
+            }
+            if (known > 0) {
+                Port.CellsSet(st, 20, known);
+                Port.CellsSet(st, 0, 1);
+            }
         }
         if (cols != Tablemeasure.TmColumns(summary)) {
             return PlTableShape();
@@ -340,10 +421,13 @@ internal static class Pull {
             }
             while (c < cols) {
                 int cell = Boxtree.BxKid(boxes, kids, rb, c);
-                if (((Tabledata.TdAt(model, cell, Tabledata.TdCs()) != 1) || (Tabledata.TdAt(model, cell, Tabledata.TdRs()) != 1)) || ((Sizing.SzIsAuto(Tabledata.TdAt(model, cell, Tabledata.TdWant())) == 0) || (Sizing.SzIsAuto(Tabledata.TdAt(model, cell, Tabledata.TdPct())) == 0))) {
+                if ((Tabledata.TdAt(model, cell, Tabledata.TdCs()) != 1) || (Tabledata.TdAt(model, cell, Tabledata.TdRs()) != 1)) {
                     return PlCellConstraints();
                 }
-                if ((r == 0) && (PlPhase(st) > 0)) {
+                if ((known == 0) && ((Sizing.SzIsAuto(Tabledata.TdAt(model, cell, Tabledata.TdWant())) == 0) || (Sizing.SzIsAuto(Tabledata.TdAt(model, cell, Tabledata.TdPct())) == 0))) {
+                    return PlCellConstraints();
+                }
+                if ((r == 0) && ((known == 0) && (PlPhase(st) > 0))) {
                     int pos = cell * Blocklayout.BlInStride();
                     int edges = Tablemeasure.TmCellEdges(model, cell);
                     Port.CellsSet(intr, pos + Blocklayout.BlInMin(), Tablemeasure.TmCol(summary, c, 0) - edges);
@@ -352,6 +436,13 @@ internal static class Pull {
                 c += 1;
             }
             r += 1;
+        }
+        // A declared width holds only while no cell's content outgrows
+        // it. Such a row declines in the count pass, before any byte.
+        if (known == 2) {
+            if (PlDeclared(boxes, kids, model, intr, grid, n) == 0) {
+                return PlCellConstraints();
+            }
         }
         if (PlPhase(st) == 0) {
             Tablemeasure.TmFoldRows(summary, boxes, kids, model, intr, grid, 0, 0, n);

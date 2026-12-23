@@ -157,7 +157,7 @@ func PlFrame(lower []byte, tail []byte) int32 {
 }
 
 func plHead() int32 {
-	return 20
+	return 21
 }
 
 func PlOpen(st *port.Cells) int32 {
@@ -217,6 +217,29 @@ func PlRetries(st *port.Cells) int32 {
 	return stV[11]
 }
 
+func PlKnown(st *port.Cells) int32 {
+	stV := st.V
+	return stV[20]
+}
+
+func plFirst(st *port.Cells) int32 {
+	// The pass that reads the source: measure, or count where the
+	// column widths are known before the first row (BG3b 4a).
+	if PlKnown(st) > 0 {
+		return 1
+	}
+	return 0
+}
+
+func PlReplays(st *port.Cells) int32 {
+	// Does this pass read rows an earlier pass of this render read?
+	// A one-shot source then answers from the fields that pass kept.
+	if PlPhase(st) > plFirst(st) {
+		return 1
+	}
+	return 0
+}
+
 func PlWant(st *port.Cells) int32 {
 	stV := st.V
 	if (PlLast(st) == 1) || (PlResident(st) >= stV[12]) {
@@ -228,9 +251,9 @@ func PlWant(st *port.Cells) int32 {
 func PlEnd(st *port.Cells) int32 {
 	stV := st.V
 	// The stream ended. Answer 1 when a later pass read other bytes
-	// than the measure pass: a replayable source changed on reopen.
+	// than the first pass: a replayable source changed on reopen.
 	stV[1] = 1
-	if PlPhase(st) == 0 {
+	if PlPhase(st) == plFirst(st) {
 		var h int32 = stV[16]
 		var n int32 = stV[17]
 		stV[18] = h
@@ -364,15 +387,65 @@ func PlGrid(boxes *port.Cells) int32 {
 	return g
 }
 
+func plFixed(model *port.Cells, grid int32) int32 {
+	// 1: `table-layout: fixed` with a length or percentage width. Its
+	// columns read the column elements and the first row, the repeated
+	// header, never a body row (CSS 2.2 17.5.2.1, `tl-first-row`).
+	// -1: fixed with an automatic width, declined as before. 0: auto.
+	if tabledata.TdAt(model, grid, tabledata.TdFixed()) == 0 {
+		return 0
+	}
+	if (sizing.SzIsAuto(tabledata.TdAt(model, grid, tabledata.TdWant())) == 1) && (sizing.SzIsAuto(tabledata.TdAt(model, grid, tabledata.TdPct())) == 1) {
+		return -1
+	}
+	return 1
+}
+
+func plDeclared(boxes *port.Cells, kids *port.Cells, model *port.Cells, intr *port.Cells, grid int32, n int32) int32 {
+	// 1 when every column has a length `width` from the repeated header
+	// or footer and the window's body rows change no column's summary.
+	// D1723's fold is a maximum and an or, so a window whose rows the
+	// frame rows dominate has the whole table's summary, whatever rows
+	// the other windows hold, and the width solve reads only it.
+	var cols int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
+	var sx int32 = tabledata.TdAt(model, grid, tabledata.TdSx())
+	var frame *port.Cells = port.NewCells()
+	var every *port.Cells = port.NewCells()
+	var c int32 = 0
+	var i int32 = tablemeasure.TmHead()
+	tablemeasure.TmBegin(frame, cols, sx)
+	tablemeasure.TmBegin(every, cols, sx)
+	tablemeasure.TmFoldRows(frame, boxes, kids, model, intr, grid, 0, 0, 1)
+	tablemeasure.TmFoldRows(frame, boxes, kids, model, intr, grid, 0, n-1, n)
+	tablemeasure.TmFoldRows(every, boxes, kids, model, intr, grid, 0, 0, n)
+	for c < cols {
+		if tablemeasure.TmCol(frame, c, 5) == 0 {
+			return 0
+		}
+		c += 1
+	}
+	if port.CellsLen(frame) != port.CellsLen(every) {
+		return 0
+	}
+	for i < port.CellsLen(every) {
+		if port.CellsAt(frame, i) != port.CellsAt(every, i) {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
 func plPrepare(st *port.Cells, summary *port.Cells, boxes *port.Cells, kids *port.Cells, model *port.Cells, intr *port.Cells, brk *port.Cells) int32 {
 	stV := st.V
 	modelV := model.V
 	intrV := intr.V
 	brkV := brk.V
-	// One repeated header and footer. No spans or cell width hints.
-	// For replay put the two maxima on the first row's contributions.
-	// The ordinary width solve, including a frame re-solve, then sees
-	// exactly the global maxima, with the header's edges added once.
+	// One repeated header and footer. No spans. Unless the widths are
+	// known, no cell width hints, and for replay put the two maxima on
+	// the first row's contributions. The ordinary width solve, including
+	// a frame re-solve, then sees exactly the global maxima, with the
+	// header's edges added once.
 	var grid int32 = PlGrid(boxes)
 	if grid < 0 {
 		return plTableShape()
@@ -380,12 +453,26 @@ func plPrepare(st *port.Cells, summary *port.Cells, boxes *port.Cells, kids *por
 	var rp int32 = tabledata.TdAt(model, grid, tabledata.TdRows())
 	var cols int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
 	var n int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
+	var fixed int32 = plFixed(model, grid)
+	var known int32 = PlKnown(st)
 	var r int32 = 0
-	if (n != (2 + PlResident(st))) || ((cols <= 0) || (tabledata.TdAt(model, grid, tabledata.TdFixed()) != 0)) {
+	if (n != (2 + PlResident(st))) || ((cols <= 0) || (fixed < 0)) {
 		return plTableShape()
 	}
+	// BG3b (4a): the first window decides. Where no body row can move
+	// a column there is nothing to measure, and this window is the
+	// count pass's first: the source is read twice, not three times.
 	if port.CellsLen(summary) == 0 {
 		tablemeasure.TmBegin(summary, cols, tabledata.TdAt(model, grid, tabledata.TdSx()))
+		if fixed == 1 {
+			known = 1
+		} else if plDeclared(boxes, kids, model, intr, grid, n) == 1 {
+			known = 2
+		}
+		if known > 0 {
+			stV[20] = known
+			stV[0] = 1
+		}
 	}
 	if cols != tablemeasure.TmColumns(summary) {
 		return plTableShape()
@@ -398,10 +485,13 @@ func plPrepare(st *port.Cells, summary *port.Cells, boxes *port.Cells, kids *por
 		}
 		for c < cols {
 			var cell int32 = boxtree.BxKid(boxes, kids, rb, c)
-			if ((tabledata.TdAt(model, cell, tabledata.TdCs()) != 1) || (tabledata.TdAt(model, cell, tabledata.TdRs()) != 1)) || ((sizing.SzIsAuto(tabledata.TdAt(model, cell, tabledata.TdWant())) == 0) || (sizing.SzIsAuto(tabledata.TdAt(model, cell, tabledata.TdPct())) == 0)) {
+			if (tabledata.TdAt(model, cell, tabledata.TdCs()) != 1) || (tabledata.TdAt(model, cell, tabledata.TdRs()) != 1) {
 				return plCellConstraints()
 			}
-			if (r == 0) && (PlPhase(st) > 0) {
+			if (known == 0) && ((sizing.SzIsAuto(tabledata.TdAt(model, cell, tabledata.TdWant())) == 0) || (sizing.SzIsAuto(tabledata.TdAt(model, cell, tabledata.TdPct())) == 0)) {
+				return plCellConstraints()
+			}
+			if (r == 0) && ((known == 0) && (PlPhase(st) > 0)) {
 				var pos int32 = cell * blocklayout.BlInStride()
 				var edges int32 = tablemeasure.TmCellEdges(model, cell)
 				intrV[pos+blocklayout.BlInMin()] = (tablemeasure.TmCol(summary, c, 0) - edges)
@@ -410,6 +500,13 @@ func plPrepare(st *port.Cells, summary *port.Cells, boxes *port.Cells, kids *por
 			c += 1
 		}
 		r += 1
+	}
+	// A declared width holds only while no cell's content outgrows
+	// it. Such a row declines in the count pass, before any byte.
+	if known == 2 {
+		if plDeclared(boxes, kids, model, intr, grid, n) == 0 {
+			return plCellConstraints()
+		}
 	}
 	if PlPhase(st) == 0 {
 		tablemeasure.TmFoldRows(summary, boxes, kids, model, intr, grid, 0, 0, n)

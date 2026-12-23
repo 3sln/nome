@@ -821,7 +821,7 @@ public final class Engine {
         Pull.plOpen(w.st);
         while (Pull.plPhase(w.st) < 3) {
             boolean finished = false;
-            boolean replay = once && Pull.plPhase(w.st) > 0;
+            boolean replay = once && Pull.plReplays(w.st) != 0;
             try {
                 expandLazily(source, memo);
                 if (w.invalid || w.frame == null || (w.frame.rows == null && !replay)) {

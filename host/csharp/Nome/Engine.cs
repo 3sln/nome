@@ -1056,7 +1056,7 @@ public sealed class Engine {
         Nome.Pull.PlOpen(w.st);
         while (Nome.Pull.PlPhase(w.st) < 3) {
             bool finished = false;
-            bool replay = once && Nome.Pull.PlPhase(w.st) > 0;
+            bool replay = once && Nome.Pull.PlReplays(w.st) != 0;
             try {
                 ExpandLazily(source, memo);
                 if (w.invalid || w.frame == null || (w.frame.Rows == null && !replay)) {

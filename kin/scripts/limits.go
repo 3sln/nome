@@ -203,6 +203,8 @@ func main() {
 		msg = generatorsScenario(os.Args[2])
 	case "replay":
 		msg = replayScenario()
+	case "widths":
+		msg = widthsScenario()
 	case "generated-bytes":
 		msg = generatedBytesScenario()
 	default:
@@ -799,7 +801,9 @@ const replayRows = 2600
 func replayRow(i, open, change int, how string) string {
 	cell := "<td>"
 	name := fmt.Sprintf("Entry %d", i)
-	if open == change && i == 2500 {
+	if how == "wide" && i == 2500 {
+		name = strings.Repeat("W", 60)
+	} else if open == change && i == 2500 {
 		if how == "decline" {
 			cell = `<td data-a="1">`
 		} else {
@@ -831,20 +835,66 @@ func (r *replayLedger) Next(want int) (string, bool, error) {
 func (r *replayLedger) Close() error { r.log.closes++; return nil }
 
 func replayScenario() string {
-	m := nome.Medium{Inline: 440 * 64, FirstRoom: 450 * 64, NextRoom: 450 * 64}
-	var rows strings.Builder
-	for i := 0; i < replayRows; i++ {
-		rows.WriteString(replayRow(i, 0, -1, ""))
-	}
-	literal := strings.Replace(replaySrc, "</x-rows>", `<template shadowrootmode="open">`+replayHead+rows.String()+`</tbody></table></template></x-rows>`, 1)
-	want := mustNome(mustNome(nome.New(nome.NewConfig())).Render(literal, m))
 	var out []string
-	run := func(label string, change int, how string, streamed bool) {
+	run := replayRunner(replayHead, &out)
+	run("stable", -1, "", true, true)
+	run("count", 2, "text", true, true)
+	run("write", 3, "text", true, true)
+	run("late", 3, "decline", true, true)
+	run("bytes", 3, "decline", false, true)
+	return strings.Join(out, " ")
+}
+
+// ---------------------------------------------------------- D1832 (BG3b 4a)
+//
+// KNOWN COLUMN WIDTHS SKIP THE MEASURE PASS. A fixed table with a definite
+// width, or one whose every column has a declared width no row outgrows, is
+// opened twice, count and write: the count pass is the first read, and the
+// write pass's rows are compared with its (B37). A change on the first read is
+// found once the write pass has started, so RenderTo refuses it by name; a row
+// that outgrows its declared width declines in the count pass and falls back.
+// A one-shot source is opened once. Every host prints the same words.
+const widthsFixedHead = `<style>table{table-layout:fixed;width:100%;border-collapse:collapse;font:12px sans-serif}td{border-bottom:1px solid #888}</style><table><thead><tr><th style="width:120px">ID</th><th>Name</th></tr></thead><tfoot><tr><td>Total</td><td>All</td></tr></tfoot><tbody>`
+const widthsDeclaredHead = `<style>table{width:100%;border-collapse:collapse;font:12px sans-serif}th,td{width:150px}td{border-bottom:1px solid #888}</style><table><thead><tr><th>ID</th><th>Name</th></tr></thead><tfoot><tr><td>Total</td><td>All</td></tr></tfoot><tbody>`
+
+func widthsScenario() string {
+	var out []string
+	fixed := replayRunner(widthsFixedHead, &out)
+	fixed("fixed", -1, "", true, true)
+	fixed("fixed-count", 1, "text", true, true)
+	fixed("fixed-write", 2, "text", true, true)
+	fixed("fixed-bytes", 2, "decline", false, true)
+	fixed("fixed-once", -1, "", true, false)
+	declared := replayRunner(widthsDeclaredHead, &out)
+	declared("declared", -1, "", true, true)
+	declared("declared-wide", -1, "wide", true, true)
+	return strings.Join(out, " ")
+}
+
+// replayRunner renders a generator of replayRows rows into the frame `head`
+// and appends each run's words to out: the bytes against the literal
+// document's, a refusal by name, the opens.
+func replayRunner(head string, out *[]string) func(string, int, string, bool, bool) {
+	m := nome.Medium{Inline: 440 * 64, FirstRoom: 450 * 64, NextRoom: 450 * 64}
+	literal := func(how string) []byte {
+		var rows strings.Builder
+		for i := 0; i < replayRows; i++ {
+			rows.WriteString(replayRow(i, 0, -1, how))
+		}
+		doc := strings.Replace(replaySrc, "</x-rows>", `<template shadowrootmode="open">`+head+rows.String()+`</tbody></table></template></x-rows>`, 1)
+		return mustNome(mustNome(nome.New(nome.NewConfig())).Render(doc, m))
+	}
+	plain := literal("")
+	return func(label string, change int, how string, streamed, replayable bool) {
+		want := plain
+		if how == "wide" {
+			want = literal(how)
+		}
 		l := &genLog{}
 		e := mustNome(nome.New(nome.NewConfig().Generator("x-rows", func(*nome.Context) (nome.Frame, nome.Generator, error) {
 			l.opens++
-			return nome.Frame{Head: replayHead, Tail: "</tbody></table>"}, &replayLedger{open: l.opens, change: change, how: how, log: l}, nil
-		}, nome.GenOptions{Replayable: true})))
+			return nome.Frame{Head: head, Tail: "</tbody></table>"}, &replayLedger{open: l.opens, change: change, how: how, log: l}, nil
+		}, nome.GenOptions{Replayable: replayable})))
 		var got []byte
 		var err error
 		if streamed {
@@ -874,14 +924,8 @@ func replayScenario() string {
 		if l.closes != l.opens {
 			w += fmt.Sprintf("(closes=%d)", l.closes)
 		}
-		out = append(out, w)
+		*out = append(*out, w)
 	}
-	run("stable", -1, "", true)
-	run("count", 2, "text", true)
-	run("write", 3, "text", true)
-	run("late", 3, "decline", true)
-	run("bytes", 3, "decline", false)
-	return strings.Join(out, " ")
 }
 
 // generatedBytesScenario is the NOME_LIMIT_GENERATED_BYTES row: three chunks

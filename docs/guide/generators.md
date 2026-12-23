@@ -63,6 +63,37 @@ times, once for column widths, once for the page count and once to write
 the file. The suggested batch size may change. Each open must reproduce
 the frame and row content in order.
 
+### Declare the column widths to skip a read
+
+An automatic table's column widths depend on every row, so Nome reads
+the rows once only to measure them. If the widths are known before the
+first row, Nome skips that read and reads the source twice instead of
+three times. On the owner's ledger this cut the generator's CPU from
+2.8x to 2.1x the eager render on Go, and from 2.1x to 1.9x on Rust.
+Memory stays flat. You can declare the widths in either of two ways:
+
+- `table-layout: fixed` with a length or percentage `width` on the
+  table. The columns then take their widths from the column elements
+  and the header row, so put each width on a header cell (`<th
+  style="width: 17mm">`). A column with no width shares the remaining
+  space.
+- An automatic table where every column has a length `width` in the
+  header or footer, and every body cell either has no width or a width
+  no larger. No row's content can be wider than its column's width:
+  use `white-space: normal` for text that can wrap and widths that fit
+  the widest number. If a row outgrows its width, Nome finds it while
+  counting pages, before anything is written, and renders the ordinary
+  way. The output is the same, but the render takes longer and uses
+  more memory.
+
+The PDF is the same bytes either way. The first read now also counts
+the pages, so the rows are compared between the count and the write.
+A replayable source that changes between those two reads makes
+`RenderTo` fail with `generator content changed on replay`, as a
+change during the write does for an automatic table.
+`bench/stress/financial.py --widths fixed` (or `declared`) writes the
+owner's ledger in each form.
+
 The CLI uses the Rust helper `Engine::try_render_windows` with a
 temporary output file. On `false` it discards that file and runs the
 ordinary stages. Use `render_to` in applications to let the engine
@@ -78,7 +109,8 @@ and the cause `generator content changed on replay`. Discard the
 writer's prefix. `Render`, which keeps the bytes until it returns,
 falls back instead.
 
-The current fast path needs one empty host, a single automatic table,
+The current fast path needs one empty host, a single table (automatic,
+or fixed with a definite width),
 one repeated header row and footer row, and rectangular text rows.
 A window aims for 64 pages. Nome retries the unfinished page with more
 rows and releases rows behind it. A cell that splits across pages
