@@ -4454,3 +4454,131 @@ The [four-host inventory](data/d1818/inventory-summary.json) for run
 [51295921200](https://github.com/3sln/nome/actions/runs/51295921200)
 found 1,834 unchanged inputs against 46c8cabb4 and full agreement on
 the output.
+
+## 32. Where the generator's second eager goes (D1828)
+
+§31.4 put the windowed ledger at 1.97× (Rust) and 2.53× (Go) eager
+CPU at 30,312 pages and suggested that rebuilding the prefix each
+window was the cost. Profiling says it is not. The three reads of the
+document cost about what three partial eager renders cost, and the
+write pass alone is already at the ~1.2× target.
+
+### 32.1 Method
+
+Use `financial.py --pages 2000` (42,993 body rows, 1,977 pages) on
+main 34afd6c61, unchanged. Go runs `bench/stress/financial-go.go`
+with a CPU profile. A scratch copy of the host labels each window
+step with its phase (`pprof.SetGoroutineLabels`) and times expansion,
+resolution, projection and emission. Rust runs the packaged CLI with a
+scratch copy timing each `window_step`. Every PDF has D1819's 2,000
+digest. These are single runs on the loaded machine. The ratios are
+for attribution, not new headline numbers.
+[Raw numbers](data/d1828/phases.txt).
+
+### 32.2 Cost by pass
+
+| Host | Measure | Count | Write | Generator | Eager |
+|---|---:|---:|---:|---:|---:|
+| Go, profile s | 23.3 | 39.7 | 54.2 | 127.6 | 47.7 |
+| Go, × eager | 0.49 | 0.83 | 1.14 | 2.68 | 1 |
+| Rust, s | 14.1 | 21.6 | 31.5 | 67.1 | 26.4 |
+| Rust, × eager | 0.53 | 0.82 | 1.19 | 2.54 | 1 |
+
+Go's columns are profile samples by label. About 11 s more is not
+labelled, mostly collector workers. Rust's pass columns are wall time
+inside the window steps and the totals are user plus system CPU.
+Retired instructions on Go are 1,745 G against 696 G (2.51×).
+
+Inside each pass the profile looks like the eager one: the text pass,
+shaping, the box tree, cascade, the flow and, in the write pass, the
+PDF. No pass does work that its result does not need. Measure stops at
+the table measurement, and count stops after the flow.
+
+### 32.3 What the prefix costs
+
+The count and write passes each make 31 windows. They lay out 45,235
+rows for 42,993 body rows (+5.2%). Those extra rows are the 46 carried
+predecessors and the rows of each speculative last page, which are
+retried with the next fetch. Each pass lays out about 2,067 pages for
+1,977 accepted: 60 skipped pages (the cover and the carried-row page
+of every window) and about 30 speculative last pages. Each window also
+parses and cascades the small outer document again. A small eager
+document of three pages costs 0.09 s in total on Go, so this is
+under 3 s of a pass.
+
+A continuation that kept the outer document and the flow state would
+remove the skipped pages and the per-window setup. It would keep the
+retried page unless the layout walk could also suspend inside a page.
+The upper bound is about 5% of the count and write passes, about
+0.1× eager of the 2.5×.
+
+### 32.4 Why each read is needed
+
+1. **Measure.** An automatic table's column widths need every row's
+   contribution before the first row is laid out. In this ledger only
+   the description column has min < max (4,556 / 14,873 in 1/64 px).
+   The maxima sum to 72,555, which exceeds the page width, so the
+   description takes what the other columns leave. The `Var %`
+   maximum grew from 3,275 to 3,631 after measure window 4 and to
+   3,987 after window 9 of 21. That is rows near 8,000 and 18,000.
+   Each change narrows the description column on every page, and that
+   can rewrap rows that were already counted. Folding measure into
+   count with the running maxima therefore fails on this very input.
+   A recount from the first page until the boundaries converge would
+   repeat about 45% of the rows here and save only 4–6%.
+2. **Count.** `@bottom-right` reads `counter(pages)`. Count is also
+   where every window's declines (`pl-layout-feedback`,
+   `pl-no-progress`, the split backoff) are decided before the first
+   byte reaches the writer. B37 (D1827) relies on that. Skipping count
+   when nothing reads the total would turn a deterministic late
+   decline into a spliced or failed stream.
+3. **Write.** This pass streams the file.
+
+So with flat memory and nothing written before the result is known, a
+render costs measure + count + write. That is the 1.97–2.68× D1819
+measured, less at most 0.1× from §32.3. The ~1.2× target equals the write pass alone. Reaching
+it needs both other reads to go:
+
+- **Count folded into write** with D1761/D1762's held pages. No byte
+  is written until the total is known, which also settles B37 by
+  construction. The cost is measure + write, about 1.63× (Go) and
+  1.72× (Rust). Memory then grows with the held streams, about the
+  size of the PDF: 18.5 KB a page here, roughly 560 MB at 30,312 pages
+  against today's 98.8 MiB peak and eager's 9 GB. Margin boxes,
+  first-seen glyph order and the other end-only readers of §21 have
+  to move to the end (BG2b-4b, multi-slice, all four hosts).
+- **Measure dropped** where widths are known before the first row:
+  `table-layout: fixed`, or every column given a width.
+  `pl-prepare` declines fixed tables today
+  (`pl-table-shape`). The financial ledger is automatic, so this
+  needs a document change, or a declared width summary, which would
+  be an API addition.
+
+### 32.5 Go host costs
+
+`runtime.madvise` takes 18.6 s of the generator's 127.6 s profile and
+1.6 s of eager's. Every window allocates fresh arenas. At `GOGC=20`
+the scavenger returns them between windows, and macOS charges
+`MADV_FREE_REUSE` when the memory is reused. One run with
+`GODEBUG=madvdontneed=1` fell from 148.2 to 136.6 s CPU with the same
+PDF, a diagnostic and not a setting for an SDK. On Linux
+`sysUsedOS` makes no call by default, so the CI runners should not see it.
+Reusing arenas across windows would remove most of it on macOS.
+
+The thread-identity syscall behind every limit and setting read
+(`port.currentFrame` from `dom.NewNode`, `limits.LkBound` and
+`settings.SkOf`) costs 10.5 s of the generator and 5.4 s, or 11%, of
+eager. Caching those reads per call would speed up every Go render,
+not just this ratio.
+
+### 32.6 Decision needed
+
+The owner has to choose one of these:
+
+- keep about 2–2.7× with flat memory, and take the ≤5% continuation;
+- hold pages so a document's memory grows with its PDF, for about
+  1.6–1.7×;
+- support fixed or declared widths for documents that can supply them,
+  bringing the write pass alone to about 1.15–1.2×.
+
+D1828 measures only. No engine bytes, gates or limits change.

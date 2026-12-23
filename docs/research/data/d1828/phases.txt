@@ -1,0 +1,31 @@
+D1828: where the windowed generator's CPU goes (main 34afd6c61, no engine change)
+Input: bench/stress/financial.py --pages 2000 (42,993 body rows, 1,977 pages); generator
+form = --generator-dir, eager = plain HTML. All PDFs SHA-256
+41105df6f405879530a41276e11ecf80d9429a2e3860814c9d2b051a707dffc8 (D1819's 2,000 digest).
+Go: bench/stress/financial-go.go over host/go + gen/go, GOGC=20 (its default), pprof CPU
+profile, phase labels (pprof.SetGoroutineLabels around each window step, scratch copy).
+Rust: packaged CLI (`--generator x-ledger=file:rows.csv --frame --row-template`), a
+scratch copy timing each window_step. Single runs on the loaded development machine.
+
+Go, /usr/bin/time -lp (user+sys s, retired instructions G, peak footprint MB)
+  generator  148.16  1745.1  222.1
+  eager       55.53   696.4 1452.9
+  generator, GODEBUG=madvdontneed=1  136.61  1726.8  227.2
+Go pprof samples (s): generator 127.63 total, labelled 117.2 = phase0 23.3 + phase1 39.7 + phase2 54.2
+  (rest unlabelled: GC workers, the opening expansions); eager 47.70 total
+  runtime.madvise flat: generator 18.58, eager 1.62
+  syscall.RawSyscall (port.executionThreadID): generator 10.49, eager 5.39
+  host timers (wall s): phase0 21 windows expand 6.93 resolve 0.50 project 22.31
+                        phase1 31 windows expand 9.73 resolve 0.52 project 54.07
+                        phase2 31 windows expand 7.93 resolve 0.48 project 48.20 emit 16.52
+Rust CLI (user+sys s): generator 67.08, eager 26.40
+  window_step wall s: phase0 21 windows 14.11, phase1 31 windows 21.59, phase2 31 windows 31.53
+
+Work a pass repeats (Go window trace, phases 1 and 2 identical)
+  31 windows; rows laid out 45,235 for 42,993 body rows (+5.2%: 46 carried predecessors,
+  the speculative last page's rows retried); pages laid out ~2,067 = 1,977 accepted
+  + 60 skipped (cover + carried-row page each window) + ~30 speculative last pages.
+Measure-pass column summary (13 columns, min/max in 1/64 px): only column 1 (description,
+  white-space: normal) has min < max (4,556 / 14,873); sum of maxima 72,555. Column 10
+  (Var %) max moved 3,275 -> 3,631 after measure window 4 and -> 3,987 after window 9
+  of 21 (rows ~6,200-8,300 and ~16,500-18,600 of 42,993).
