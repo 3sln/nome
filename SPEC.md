@@ -8639,7 +8639,11 @@ Carried into `ROADMAP.md` rather than guessed at here.
    Past the last fragment's columns the box goes on in overflow columns
    in the inline direction, as the flow's own content does (D1830,
    css-multicol-1 §8.2); on a page no wider than the container those
-   lie off the page, as they do for the flow. Only
+   lie off the page, as they do for the flow. A box whose solved start
+   already lies beyond every column is not moved into an overflow column;
+   it stays where it was solved (owner, 2026-12-23: §8.2 governs content
+   that flows on from a column, not a box placed past them; D1493, D1731).
+   Only
    the container's **last fragment** is balanced — every earlier one fills its
    page; `column-fill: auto` fills each column in turn up to a definite block
    size, or on a page to the page's height -- what a page holds of it, its
