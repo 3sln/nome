@@ -436,7 +436,8 @@ func ParallelFor(n int, job func(i int)) {
 	}
 	var executor Executor
 	// ST13 (D1636): the caller's frame is looked up ONCE a call. A lookup
-	// is a system call on the thread's id (`executionThreadID`), and the
+	// was a system call on the thread's id (D1829 keys it by goroutine,
+	// without one), and the
 	// serial default ran three of them and one more a unit: 5% of a Go
 	// render went to them under `ZlibEach`, `RowsEach` and `TapeEach`.
 	caller := currentFrame()
@@ -1076,7 +1077,7 @@ func (h *Hyphenation) Blob() []byte {
 	return h.blob
 }
 
-// executionFrames maps an OS thread to its active frame. B21: a
+// executionFrames maps a goroutine (D1829; an OS thread before it) to its active frame. B21: a
 // copy-on-write map behind an atomic pointer, not a sync.Map, because every
 // setting and limit a stage reads looks its frame up here (dom's node bound
 // once a node: 620,000 reads a 192-chapter book), and sync.Map boxed the
@@ -1197,11 +1198,13 @@ func currentFrame() *executionFrame {
 	if executionFrameCount.Load() == 0 {
 		return nil
 	}
-	// Pin even for an unscoped caller: the goroutine cannot migrate between
-	// identifying its thread and loading that thread's active frame.
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	value, ok := loadFrame(executionThreadID())
+	// Without the goroutine key, pin even for an unscoped caller: the goroutine
+	// cannot migrate between identifying its thread and loading its frame.
+	if keyPinsThread {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+	}
+	value, ok := loadFrame(goroutineKey())
 	if !ok {
 		return nil
 	}
@@ -1225,7 +1228,7 @@ func (c *ExecutionContext) enter() (func(), *executionFrame) {
 			runtime.UnlockOSThread()
 		}
 	}()
-	id := executionThreadID()
+	id := goroutineKey()
 	previous, had := loadFrame(id)
 	if had && previous.owner == c {
 		entered = true

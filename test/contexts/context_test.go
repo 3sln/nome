@@ -79,6 +79,50 @@ func TestConcurrentFramesNeverShareAThread(t *testing.T) {
 	}
 }
 
+// D1829: a frame is found by the goroutine's runtime identity, which the
+// runtime reuses once a goroutine exits. Waves of short goroutines alternate
+// between entering a frame (and leaving it, by return or panic) and reading
+// unscoped; a recycled identity that kept a frame would show as an unscoped
+// read of a scoped value, and a key shared by two live goroutines as a scoped
+// read of another's.
+func TestRecycledGoroutinesNeverInheritAFrame(t *testing.T) {
+	NewExecutionContext(map[int32]int32{9: -1}, map[int32]int32{2: -1}).PublishDefaults()
+	var bad atomic.Int64
+	for wave := 0; wave < 200; wave++ {
+		var wg sync.WaitGroup
+		for i := 0; i < 16; i++ {
+			wg.Add(1)
+			go func(i int32) {
+				defer wg.Done()
+				if i%2 == 1 {
+					defer func() { _ = recover() }()
+					leave := NewExecutionContext(map[int32]int32{9: i}, map[int32]int32{2: 500 + i}).Enter()
+					defer leave()
+					runtime.Gosched()
+					if SettingOf(9) != i || LimitOf(2) != 500+i {
+						bad.Add(1)
+					}
+					if i%4 == 3 {
+						panic("leave through a panic")
+					}
+					return
+				}
+				runtime.Gosched()
+				if SettingOf(9) != -1 || LimitOf(2) != -1 {
+					bad.Add(1)
+				}
+			}(int32(i))
+		}
+		wg.Wait()
+	}
+	if n := bad.Load(); n != 0 {
+		t.Fatalf("%d reads saw the wrong frame", n)
+	}
+	if got := executionFrameCount.Load(); got != 0 {
+		t.Fatalf("retained %d active frames", got)
+	}
+}
+
 func TestExecutionFramesLeaveNoThreadState(t *testing.T) {
 	inputs := map[int32]int32{7: 41}
 	context := NewExecutionContext(inputs, nil)

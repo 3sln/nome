@@ -39,7 +39,7 @@ mkdir -p "$work/cmap" "$work/gpos" "$work/port" "$work/fontbytes"
 cp gen/go/cmap/cmap.go "$work/cmap/"
 cp gen/go/fontbytes/fontbytes.go "$work/fontbytes/"
 cp gen/go/gpos/gpos.go "$work/gpos/"
-cp host/go/port/*.go "$work/port/"
+cp host/go/port/*.go host/go/port/*.s "$work/port/"
 cat > "$work/go.mod" <<'MOD'
 module nome
 

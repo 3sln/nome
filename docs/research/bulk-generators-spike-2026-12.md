@@ -4582,3 +4582,44 @@ The owner has to choose one of these:
   bringing the write pass alone to about 1.15–1.2×.
 
 D1828 measures only. No engine bytes, gates or limits change.
+
+### 32.7 The thread-identity syscall is gone (D1829)
+
+The syscall was in the Go host's `port.currentFrame`
+(`host/go/port/port.go`), not in kin or its generated code: every read
+of a limit or setting (`configuredInput`, from `dom.NewNode` through
+`limits.LkBound`, `settings.SkOf`, `HyphenationPack`, `ParallelFor`)
+looked the execution frame up in a map keyed by OS thread, and got the
+key with `SYS_THREAD_SELFID` on macOS (`gettid` on Linux,
+`GetCurrentThreadId` on Windows) inside `LockOSThread`/`UnlockOSThread`.
+
+The key is now the goroutine's runtime `g` pointer, read in two lines of
+assembly (`goid_amd64.s`, `goid_arm64.s`; darwin, linux, windows). Other
+platforms keep the thread id and the pin (`goid_fallback.go`). A frame
+exists only between `Enter` and its restoration on the goroutine that
+holds the `g`, so the runtime's reuse of a `g` after the goroutine exits
+cannot hand a frame to another goroutine; `Enter` still pins the thread.
+The reads no longer call the kernel or pin the thread. Per-render
+limits and settings keep their scope: `TestConcurrentFramesNeverShareAThread`,
+`TestConcurrentEngineExecutionContexts` (two engines, different limits
+and settings, rendered concurrently) and the new
+`TestRecycledGoroutinesNeverInheritAFrame` (waves of short goroutines
+that enter, leave by return or panic, or read unscoped) pass under
+`-race`. A constant key fails the first and third, and a leave that keeps
+its frame fails the third.
+
+CPU, user plus system, minimum of 5 interleaved runs, main 19e8e4e54
+against the change, the same PDF digests:
+
+| Input | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| 40 small documents | 0.392 s | 0.375 s | -4.3% |
+| 40-chapter book | 1.905 s | 1.896 s | -0.5% |
+| 2,000-page financial, eager | 48.31 s | 47.21 s | -2.3% |
+
+A CPU profile of the book before the change put 15.8% in
+`currentFrame`'s syscall, but the profile after it totals 1.66 s
+against 1.77 s, 6%. The profiler charges signal-delivery time to the
+syscall, so the 10.5 s and 11% of §32.5 overstated what the kernel call
+cost; the measured saving is 0.5 to 4%, and the generator's 127.6 s has
+not been re-measured.

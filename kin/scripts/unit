@@ -65,7 +65,7 @@ case "$arms" in *go*)
       cp "gen/go/$m/$m.go" "$work/go/$m/"
     done
     mkdir -p "$work/go/port"
-    cp host/go/port/*.go "$work/go/port/"
+    cp host/go/port/*.go host/go/port/*.s "$work/go/port/"
     printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
     pkgs=""
     for tns in $tests; do

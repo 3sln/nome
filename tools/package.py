@@ -144,6 +144,8 @@ def build(host, dist, target=None):
             if p.name.endswith('_test.go') or p.name=='testport.go': continue
             rel=p.relative_to(ROOT/'host/go');rel=Path(*rel.parts[1:]) if rel.parts[0]=='nome' else (Path('internal',*rel.parts) if rel.parts[0]=='port' else rel)
             text(tree/rel,rewrite(stamp(p.read_text()) if template(p) else p.read_text()))
+        # D1829: `port` keys its execution frames by goroutine with two assembly stubs.
+        for p in sorted((ROOT/'host/go/port').glob('*.s')): text(tree/'internal'/'port'/p.name,p.read_text())
         fonts(tree/'resources/fonts');run('go','build','./...',cwd=tree);run('go','vet','.', './resources',cwd=tree)
         # B15: the slim variant is the same module built with `-tags nome_slim`.
         run('go','build','-tags','nome_slim','./...',cwd=tree)
