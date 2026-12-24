@@ -406,11 +406,14 @@ fn memory_peak_scenario() -> String {
     // what the projection keeps (the text cache's records, per-box scratch)
     // gets one row more. Main before D1633 held 4.4 rows (the named-page raw
     // copy to the end, the tainted records beside their replacements);
-    // D1633 held 3.3, D1703 2.8.
-    let row = nome::blocklayout::bm_stride() as i64 * 4;
+    // D1633 held 3.3, D1703 2.8. D1854: the row is the WIDEST dense row a box
+    // has, the unit the node clamp is in -- the model's 24 cells now, the
+    // text cache's 26 -- because its records are the third row and they
+    // did not shrink with the model (313 bytes at 28 model cells, 297 at 24).
+    let row = std::cmp::max(nome::blocklayout::bm_stride(), nome::textpass::tc_stride()) as i64 * 4;
     let per = (tl - ts) / (bl - bs);
     if per >= row * 3 {
-        return format!("heavy: the projection's peak holds {} bytes a box added beyond what it keeps, 3 model rows are {}", per, row * 3);
+        return format!("heavy: the projection's peak holds {} bytes a box added beyond what it keeps, 3 widest dense rows are {}", per, row * 3);
     }
     // D1702: AND `render` GIVES THE CASCADE'S WORKING ARENAS BACK once the
     // box tree is built (`cw-release-working`: the element list, the
@@ -453,7 +456,7 @@ fn memory_peak_scenario() -> String {
     if gone < bound {
         return format!("held: render's peak holds {} bytes a table row fewer than a caller's document's, the cascade's working arenas are over {} a row (halved)", gone, bound);
     }
-    format!("lean: the projection's peak holds {} bytes a box added beyond what it keeps, under 3 model rows ({}); render's peak {} bytes a table row under a caller's document's, the cascade's working arenas given back (over {})", per, row * 3, gone, bound)
+    format!("lean: the projection's peak holds {} bytes a box added beyond what it keeps, under 3 widest dense rows ({}); render's peak {} bytes a table row under a caller's document's, the cascade's working arenas given back (over {})", per, row * 3, gone, bound)
 }
 
 /// nome's entry points answer `Result`s (D1484); a harness raises the error as

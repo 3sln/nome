@@ -23,6 +23,15 @@ internal static class Aspectratio {
     public static int ArCellNb() {
         return Tabledata.TdColdBase() + 34;
     }
+    internal static int ArCellMinInline() {
+        return Tabledata.TdColdBase() + 50;
+    }
+    internal static int ArCellMinBlock() {
+        return Tabledata.TdColdBase() + 52;
+    }
+    internal static int ArCellBorderBox() {
+        return 14;
+    }
     public static int ArThrough(int value, int numerator, int denominator) {
         if (denominator <= 0) {
             return 0;
@@ -140,9 +149,9 @@ internal static class Aspectratio {
     }
     internal static int ArMinField(int block) {
         if (block == 1) {
-            return 16;
+            return ArCellMinBlock();
         }
-        return 14;
+        return ArCellMinInline();
     }
     internal static int ArEdges(Port.Cells model, int box, int block) {
         int row = box * Tabledata.TdModelStride();
@@ -157,7 +166,7 @@ internal static class Aspectratio {
         if (block == 1) {
             mask = 2;
         }
-        if ((Port.CellsAt(model, (box * Tabledata.TdModelStride()) + 18) & mask) == mask) {
+        if ((Port.CellsAt(model, (box * Tabledata.TdModelStride()) + ArCellBorderBox()) & mask) == mask) {
             return 1;
         }
         return 0;
@@ -184,8 +193,8 @@ internal static class Aspectratio {
     public static int ArClampContent(Port.Cells model, int box, int block, int content) {
         int row = box * Tabledata.TdModelStride();
         int field = ArMinField(block);
-        int rawLo = Port.CellsAt(model, row + field);
-        int rawHi = Port.CellsAt(model, row + (field + 1));
+        int rawLo = Tabledata.TdColdGet(model, row, field);
+        int rawHi = Tabledata.TdColdGet(model, row, field + 1);
         int lo = ArContentValue(model, box, block, rawLo);
         int hi = ArContentValue(model, box, block, rawHi);
         return ArClamp(content, lo, hi);
@@ -269,8 +278,8 @@ internal static class Aspectratio {
             return specified;
         }
         int h = Port.CellsAt(model, row + 8);
-        int lo = Port.CellsAt(model, row + 16);
-        int hi = Port.CellsAt(model, row + 17);
+        int lo = Tabledata.TdColdGet(model, row, ArCellMinBlock());
+        int hi = Tabledata.TdColdGet(model, row, ArCellMinBlock() + 1);
         if (Sizing.SzIsAuto(h) == 1) {
             return specified;
         }
@@ -297,8 +306,8 @@ internal static class Aspectratio {
         int flags = ArFlags(model, box);
         int mask = 32;
         int mainAuto = 16;
-        int crossMin = 16;
-        int mainMin = 14;
+        int crossMin = ArCellMinBlock();
+        int mainMin = ArCellMinInline();
         int replaced = 0;
         int content = measured;
         int specified = Automin.AuNone();
@@ -308,8 +317,8 @@ internal static class Aspectratio {
         if (block == 1) {
             mask = 64;
             mainAuto = 1;
-            crossMin = 14;
-            mainMin = 16;
+            crossMin = ArCellMinInline();
+            mainMin = ArCellMinBlock();
         }
         if ((flags & mask) == 0) {
             return 0;
@@ -324,9 +333,9 @@ internal static class Aspectratio {
                 content = transfer;
             }
         }
-        int crossLo = Port.CellsAt(model, row + crossMin);
-        int crossHi = Port.CellsAt(model, row + (crossMin + 1));
-        int ownMax = Port.CellsAt(model, row + (mainMin + 1));
+        int crossLo = Tabledata.TdColdGet(model, row, crossMin);
+        int crossHi = Tabledata.TdColdGet(model, row, crossMin + 1);
+        int ownMax = Tabledata.TdColdGet(model, row, mainMin + 1);
         if (crossLo > 0) {
             low = ArConvert(model, box, crossLo, block, 0);
         }
@@ -387,8 +396,8 @@ internal static class Aspectratio {
         int flags = ArFlags(model, box);
         int row = box * Tabledata.TdModelStride();
         if (((flags & 57) == 48) && (Sizing.SzIsAuto(Tabledata.TdColdGet(model, row, ArCellIpct())) == 1)) {
-            int minimum = ArClamp(content, 0, Port.CellsAt(model, row + 15));
-            Port.CellsSet(model, row + 14, minimum);
+            int minimum = ArClamp(content, 0, Tabledata.TdColdGet(model, row, ArCellMinInline() + 1));
+            Tabledata.TdColdPut(model, row, ArCellMinInline(), minimum);
         }
         return 0;
     }

@@ -1,0 +1,16 @@
+# D1855 live-heap peaks, financial.py --variant single --pages N (eager), NOME_RENDER_LAZY=1 driver render stage,
+# Rust: D1758's counting allocator (peak live bytes); Go: GOGC=20, heap objects sampled every 5 ms. cpu= is one unpaired run (load varied), not a CPU result.
+single2000 rust base	rc=0	heap=1013.9MB	cpu=34.23	sha=3803f3cde4944480
+single2000 go base	rc=0	heap=1227.6MB	cpu=68.39	sha=3803f3cde4944480
+single10000 rust base	rc=0	heap=4582.8MB	cpu=150.27	sha=9e63b2a6d28e89cb
+single10000 go base	rc=0	heap=5441.5MB	cpu=263.40	sha=9e63b2a6d28e89cb
+single2000 rust new	rc=0	heap=991.1MB	cpu=23.84	sha=3803f3cde4944480
+single2000 go new	rc=0	heap=1156.5MB	cpu=44.33	sha=3803f3cde4944480
+single10000 rust new	rc=0	heap=4479.9MB	cpu=129.84	sha=9e63b2a6d28e89cb
+single10000 go new	rc=0	heap=5363.3MB	cpu=266.49	sha=9e63b2a6d28e89cb
+
+# model arena (cells) at pj-run entry / prelude end, census drivers (bin/census-ARM)
+single2000 base: boxes 1199305 pj-entry 33580588 (28.00/box) prelude-end 38095038
+single2000 new:  boxes 1199305 pj-entry 28783424 (24.00/box) prelude-end 33297874
+book96 base:     boxes 112726 pj-entry 3188632 (28.29/box) prelude-end 3251417
+book96 new:      boxes 112726 pj-entry 2740420 (24.31/box) prelude-end 2803205

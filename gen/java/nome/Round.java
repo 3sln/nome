@@ -5381,7 +5381,7 @@ final class Round {
                                 int basis = Port.cellsAt(widths, b);
                                 if ((cmax >= 0) && (basis > 0)) {
                                     int amax = Lu.luScale(cmax, w, basis);
-                                    Port.cellsSet(model, at + Blocklayout.bmMaxInlineSize(), amax);
+                                    Tabledata.tdColdPut(model, at, Blocklayout.bmMaxInlineSize(), amax);
                                     if (used > amax) {
                                         used = amax;
                                     }

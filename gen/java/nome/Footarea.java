@@ -152,8 +152,8 @@ final class Footarea {
                     Port.Cells ops = Port.newCells();
                     Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), bw - edges);
                     Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmBlockSize(), ch);
-                    Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmMinBlock(), 0);
-                    Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmMaxBlock(), Sizing.szNoMax());
+                    Blocklayout.bmPut(model, b, Blocklayout.bmMinBlock(), 0);
+                    Blocklayout.bmPut(model, b, Blocklayout.bmMaxBlock(), Sizing.szNoMax());
                     Adjoin.afSet(facts, b, Adjoin.afHeightAuto(), 0);
                     int f = Blocklayout.blLayout(frags, links, Port.newCells(), Port.newCells(), Port.newCells(), boxes, kids, facts, Port.newCells(), model, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), b, pw, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
                     Port.cellsPush(out, pg);

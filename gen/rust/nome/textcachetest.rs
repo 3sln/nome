@@ -986,10 +986,10 @@ fn test_the_hashed_snapshot_taints_what_the_exact_one_does() {
         i += 1;
     }
     crate::port::assert_eq(bad, 0, "every move taints what the exact snapshot taints");
-    // D1774: a model row is 28 cells, not 69, so the exact snapshot
-    // of this four-box fixture is 202 cells and the hashed one 37.
+    // D1774: a model row is 28 cells, not 69; D1854: 24, so the
+    // fixture's model is 103 cells and the walk above makes 294 moves.
     crate::port::assert_that((crate::port::cells_len(snap) * 5) < crate::port::cells_len(exact), "the hashed snapshot is under a fifth of the exact one");
-    crate::port::assert_that(tried > 300, "the arenas were walked");
+    crate::port::assert_that(tried > 250, "the arenas were walked");
 }
 #[test]
 fn test_a_paragraph_measured_only_is_left_for_the_next_pass_to_break() {

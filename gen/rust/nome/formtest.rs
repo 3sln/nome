@@ -170,9 +170,9 @@ fn test_static_control_value_centering_uses_content_height() {
 fn test_static_auto_control_minimum_does_not_shrink_its_text() {
     let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
     bm_push_bordered(model, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), 6400, 0, 0, 0, 0);
-    crate::port::cells_set(model, bm_min_block(), 1024);
+    bm_put(model, 0, bm_min_block(), 1024);
     crate::port::assert_eq(fl_center(model, 0, 1200), 0, "auto height admits the complete line");
-    crate::port::cells_set(model, bm_min_block(), 1600);
+    bm_put(model, 0, bm_min_block(), 1600);
     crate::port::assert_eq(fl_center(model, 0, 1200), 200, "a larger minimum centers the value");
 }
 #[test]

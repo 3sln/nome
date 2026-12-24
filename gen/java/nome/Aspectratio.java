@@ -23,6 +23,15 @@ final class Aspectratio {
     public static int arCellNb() {
         return Tabledata.tdColdBase() + 34;
     }
+    public static int arCellMinInline() {
+        return Tabledata.tdColdBase() + 50;
+    }
+    public static int arCellMinBlock() {
+        return Tabledata.tdColdBase() + 52;
+    }
+    public static int arCellBorderBox() {
+        return 14;
+    }
     public static int arThrough(int value, int numerator, int denominator) {
         if (denominator <= 0) {
             return 0;
@@ -140,9 +149,9 @@ final class Aspectratio {
     }
     public static int arMinField(int block) {
         if (block == 1) {
-            return 16;
+            return arCellMinBlock();
         }
-        return 14;
+        return arCellMinInline();
     }
     public static int arEdges(Port.Cells model, int box, int block) {
         int row = box * Tabledata.tdModelStride();
@@ -157,7 +166,7 @@ final class Aspectratio {
         if (block == 1) {
             mask = 2;
         }
-        if ((Port.cellsAt(model, (box * Tabledata.tdModelStride()) + 18) & mask) == mask) {
+        if ((Port.cellsAt(model, (box * Tabledata.tdModelStride()) + arCellBorderBox()) & mask) == mask) {
             return 1;
         }
         return 0;
@@ -184,8 +193,8 @@ final class Aspectratio {
     public static int arClampContent(Port.Cells model, int box, int block, int content) {
         int row = box * Tabledata.tdModelStride();
         int field = arMinField(block);
-        int rawLo = Port.cellsAt(model, row + field);
-        int rawHi = Port.cellsAt(model, row + (field + 1));
+        int rawLo = Tabledata.tdColdGet(model, row, field);
+        int rawHi = Tabledata.tdColdGet(model, row, field + 1);
         int lo = arContentValue(model, box, block, rawLo);
         int hi = arContentValue(model, box, block, rawHi);
         return arClamp(content, lo, hi);
@@ -269,8 +278,8 @@ final class Aspectratio {
             return specified;
         }
         int h = Port.cellsAt(model, row + 8);
-        int lo = Port.cellsAt(model, row + 16);
-        int hi = Port.cellsAt(model, row + 17);
+        int lo = Tabledata.tdColdGet(model, row, arCellMinBlock());
+        int hi = Tabledata.tdColdGet(model, row, arCellMinBlock() + 1);
         if (Sizing.szIsAuto(h) == 1) {
             return specified;
         }
@@ -297,8 +306,8 @@ final class Aspectratio {
         int flags = arFlags(model, box);
         int mask = 32;
         int mainAuto = 16;
-        int crossMin = 16;
-        int mainMin = 14;
+        int crossMin = arCellMinBlock();
+        int mainMin = arCellMinInline();
         int replaced = 0;
         int content = measured;
         int specified = Automin.auNone();
@@ -308,8 +317,8 @@ final class Aspectratio {
         if (block == 1) {
             mask = 64;
             mainAuto = 1;
-            crossMin = 14;
-            mainMin = 16;
+            crossMin = arCellMinInline();
+            mainMin = arCellMinBlock();
         }
         if ((flags & mask) == 0) {
             return 0;
@@ -324,9 +333,9 @@ final class Aspectratio {
                 content = transfer;
             }
         }
-        int crossLo = Port.cellsAt(model, row + crossMin);
-        int crossHi = Port.cellsAt(model, row + (crossMin + 1));
-        int ownMax = Port.cellsAt(model, row + (mainMin + 1));
+        int crossLo = Tabledata.tdColdGet(model, row, crossMin);
+        int crossHi = Tabledata.tdColdGet(model, row, crossMin + 1);
+        int ownMax = Tabledata.tdColdGet(model, row, mainMin + 1);
         if (crossLo > 0) {
             low = arConvert(model, box, crossLo, block, 0);
         }
@@ -387,8 +396,8 @@ final class Aspectratio {
         int flags = arFlags(model, box);
         int row = box * Tabledata.tdModelStride();
         if (((flags & 57) == 48) && (Sizing.szIsAuto(Tabledata.tdColdGet(model, row, arCellIpct())) == 1)) {
-            int minimum = arClamp(content, 0, Port.cellsAt(model, row + 15));
-            Port.cellsSet(model, row + 14, minimum);
+            int minimum = arClamp(content, 0, Tabledata.tdColdGet(model, row, arCellMinInline() + 1));
+            Tabledata.tdColdPut(model, row, arCellMinInline(), minimum);
         }
         return 0;
     }

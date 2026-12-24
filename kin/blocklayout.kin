@@ -41,7 +41,7 @@
             [nome.aspectratio :refer [ar-cell-flags ar-collapsed ar-size-contained ar-height ar-width ar-content-min ar-clamp ar-flags ar-block-base ar-flex-block-minimum]]
             [nome.replacedsize :refer [nr-inline nr-block nr-fit nr-base]]
             [nome.tablepage :refer [tp-fragments tp-rows tp-caption-tag tp-caption-auto tp-caption-shown tp-caption-host]]
-            [nome.tabledata :refer [td-model-stride td-slot td-at td-base td-cold td-cold-at td-cold-base td-cold-get td-cold-put td-field-get td-field-put
+            [nome.tabledata :refer [td-model-stride td-slot td-at td-base td-cold td-cold-at td-cold-base td-cold-get td-cold-put td-field-get td-field-put td-cold-trail td-cold-detach td-cold-attach
                                     td-head td-foot td-grid td-row td-col td-rs td-cs td-group
                                     td-align td-collapse td-sx td-sy td-nrows td-ncols
                                     td-rows td-cols td-vcollapse td-visible-span td-maxrs td-wrapper td-bpct td-set]]
@@ -168,8 +168,9 @@
 ;; of the arena IS the right answer -- while a maximum of zero would collapse
 ;; every box the arena does not hold. `bm-inline-of` exists for the same reason
 ;; one field along, and this is the second time the asymmetry has come up.
-(defn ^:pub ^I32 bm-min-inline-size [] (return 14))
-(defn ^:pub ^I32 bm-max-inline-size [] (return 15))
+;; D1854: and both cold, as the record's 46 and 47 (`nome.tabledata`).
+(defn ^:pub ^I32 bm-min-inline-size [] (return (+ (td-cold-base) 50)))
+(defn ^:pub ^I32 bm-max-inline-size [] (return (+ (td-cold-base) 51)))
 ;; AND A PERCENTAGE INLINE SIZE, ONE CELL MORE (D877), in 64ths of a percent
 ;; or `sz-auto` for none -- because CSS 2.2 §10.2 makes a percentage `width`
 ;; relative to THE CONTAINING BLOCK'S width, which the host does not know and
@@ -205,8 +206,9 @@
 ;; horizontal mode: the two lengths, then the two as percentages, which
 ;; `bm-resolve-blocks` resolves against a definite containing block -- and
 ;; which §10.7 says otherwise make the minimum 0 and the maximum `none`.
-(defn ^:pub ^I32 bm-min-block [] (return 16))
-(defn ^:pub ^I32 bm-max-block [] (return 17))
+;; D1854: cold, as the record's 48 and 49.
+(defn ^:pub ^I32 bm-min-block [] (return (+ (td-cold-base) 52)))
+(defn ^:pub ^I32 bm-max-block [] (return (+ (td-cold-base) 53)))
 (defn ^:pub ^I32 bm-block-bound-pct [] (return (+ (td-cold-base) 12)))
 ;; AND `box-sizing: border-box` (D885), which makes `width`, `height` and their
 ;; clamps measure the BORDER box, so the content size is the value less the
@@ -215,7 +217,7 @@
 ;; is corrected by the walk that knows its edges: `bm-resolve-edges` once the
 ;; percentage paddings are lengths, `bm-resolve-blocks` after it. Each clears
 ;; its bit, so a second walk subtracts nothing.
-(defn ^:pub ^I32 bm-border-box [] (return 18))
+(defn ^:pub ^I32 bm-border-box [] (return 14))
 ;; AND THE LENGTH A `calc()` ADDS TO A PERCENTAGE INLINE SIZE (D906):
 ;; `calc(100% - 20px)` is the percentage in `bm-inline-pct` and -20px here, so
 ;; the used size is the percentage of the containing block plus this. Nought for
@@ -241,7 +243,7 @@
 (defn ^:pub ^I32 bm-flex-basis [] (return (+ (td-cold-base) 14)))
 (defn ^:pub ^I32 bm-align-self [] (return (+ (td-cold-base) 39)))
 (defn ^:pub ^I32 bm-flex-dir [] (return (+ (td-cold-base) 19)))
-(defn ^:pub ^I32 bm-justify [] (return 19))
+(defn ^:pub ^I32 bm-justify [] (return 15))
 (defn ^:pub ^I32 bm-col-gap [] (return (+ (td-cold-base) 20)))
 ;; AND THE LINES (D949): which line `rd-flex-widths` put an item on, a
 ;; container's `flex-wrap` (0 `nowrap`, 1 `wrap`, 2 `wrap-reverse`) and the gap
@@ -255,10 +257,10 @@
 ;; and column sizing decided: the area's inline offset in its container's
 ;; content box, its first row (from nought), how many rows it spans, and the
 ;; area's width.
-(defn ^:pub ^I32 bm-grid-x [] (return 20))
-(defn ^:pub ^I32 bm-grid-row [] (return 21))
-(defn ^:pub ^I32 bm-grid-rows [] (return 22))
-(defn ^:pub ^I32 bm-grid-w [] (return 23))
+(defn ^:pub ^I32 bm-grid-x [] (return 16))
+(defn ^:pub ^I32 bm-grid-row [] (return 17))
+(defn ^:pub ^I32 bm-grid-rows [] (return 18))
+(defn ^:pub ^I32 bm-grid-w [] (return 19))
 ;; D1846: AND A GRID ITEM'S BLOCK PERCENTAGES, KEPT FOR ITS AREA. css-grid-2
 ;; 11.1 makes an item's containing block its grid area, whose block size the
 ;; rows give only once they are sized; css-sizing-3 5.2.1c makes such a
@@ -320,8 +322,8 @@
 ;; `fr-no-baseline` for a box with no lines. Block layout puts them on the
 ;; paragraph's fragment and a block container takes its children's, so a
 ;; flex item can be aligned on one (§8.5).
-(defn ^:pub ^I32 bm-base-first [] (return 24))
-(defn ^:pub ^I32 bm-base-last [] (return 25))
+(defn ^:pub ^I32 bm-base-first [] (return 20))
+(defn ^:pub ^I32 bm-base-last [] (return 21))
 ;; AND A GRID CONTAINER'S `grid-auto-flow` (D969): bit 0 is `dense`, which
 ;; `gp-place` has taken since D370 and no caller passed; bit 1 is `column`,
 ;; read and not yet acted on. AND BIT 2 IS `rd-grid-widths`' OWN (D1053):
@@ -430,7 +432,7 @@
     (return (sz-no-max)))
   (if (>= box (bm-count model))
     (return (sz-no-max)))
-  (return (cells-at model (+ (* box (bm-stride)) (bm-max-inline-size)))))
+  (return (td-cold-get model (* box (bm-stride)) (bm-max-inline-size))))
 
 ;; A SHRUNK WIDTH IS ONLY TENTATIVE (D1238): CSS 2.1 10.4 runs `min-width`
 ;; and `max-width` on whatever width 10.3 gave, shrink-to-fit included
@@ -460,8 +462,8 @@
     (if (< (bm-edge-avail-of model box) 0)
       (do (if (== (sz-is-auto (td-cold-get model row (bm-bound-pct))) 0) (return used))
           (if (== (sz-is-auto (td-cold-get model row (+ (bm-bound-pct) 1))) 0) (return used))))
-    (let [^I32 hi (cells-at model (+ row (bm-max-inline-size)))
-          ^I32 lo (cells-at model (+ row (bm-min-inline-size)))]
+    (let [^I32 hi (td-cold-get model row (bm-max-inline-size))
+          ^I32 lo (td-cold-get model row (bm-min-inline-size))]
       (if (!= hi (sz-no-max)) (if (> got hi) (set got hi)))
       (if (> lo got) (set got lo)))
     (return got)))
@@ -514,8 +516,8 @@
   (comment "Give a pushed box its §10.4 clamps: `min-inline-size` and")
   (comment "`max-inline-size`, the latter `sz-no-max` for `none` (D882). The")
   (comment "cells existed since D755 and no host wrote them.")
-  (cells-set model (+ (* box (bm-stride)) (bm-min-inline-size)) minsize)
-  (cells-set model (+ (* box (bm-stride)) (bm-max-inline-size)) maxsize)
+  (td-cold-put model (* box (bm-stride)) (bm-min-inline-size) minsize)
+  (td-cold-put model (* box (bm-stride)) (bm-max-inline-size) maxsize)
   (return 0))
 
 (defn ^:pub ^I32 bm-set-border-box [^:mut ^Cells model ^I32 box]
@@ -706,8 +708,8 @@
                                       ^I32 minsize ^I32 maxsize]
   (comment "Give a pushed box its §10.7 clamps: the minimum and the maximum")
   (comment "block size, the latter `sz-no-max` for `none` (D884).")
-  (cells-set model (+ (* box (bm-stride)) (bm-min-block)) minsize)
-  (cells-set model (+ (* box (bm-stride)) (bm-max-block)) maxsize)
+  (td-cold-put model (* box (bm-stride)) (bm-min-block) minsize)
+  (td-cold-put model (* box (bm-stride)) (bm-max-block) maxsize)
   (return 0))
 
 (defn ^:pub ^I32 bm-set-block-bound-pct [^:mut ^Cells model ^I32 box
@@ -722,7 +724,7 @@
     (return (sz-no-max)))
   (if (>= box (bm-count model))
     (return (sz-no-max)))
-  (return (cells-at model (+ (* box (bm-stride)) (bm-max-block)))))
+  (return (td-cold-get model (* box (bm-stride)) (bm-max-block))))
 
 (defn ^:pub ^I32 bm-atomic-pct-blocks [^Cells model ^Cells boxes]
   (comment "1 when some atomic inline (an inline-block: outer `inline`,")
@@ -892,13 +894,13 @@
           (af-set facts box (af-height-zero) 1)
           (af-set facts box (af-height-zero) 0))))
     (if (== (sz-is-auto lp) 0)
-      (cells-set model (+ row (bm-min-block))
-                 (+ (cells-at model (+ row (bm-min-block)))
-                    (bm-less-edges (lu-scale cblock lp 6400) edges))))
+      (let [^I32 had (td-cold-get model row (bm-min-block))]
+        (td-cold-put model row (bm-min-block)
+                     (+ had (bm-less-edges (lu-scale cblock lp 6400) edges)))))
     (if (== (sz-is-auto xp) 0)
       (let [^:mut ^I32 xadd (td-cold-get model row (bm-grid-max-add))]
         (if (== (sz-is-auto xadd) 1) (set xadd 0))
-        (cells-set model (+ row (bm-max-block))
+        (td-cold-put model row (bm-max-block)
                    (bm-less-edges (lu-add (lu-scale cblock xp 6400) xadd) edges))
         (td-cold-put model row (bm-grid-max-add) (sz-auto))))
     (td-cold-put model row (bm-grid-pct) (sz-auto))
@@ -1002,24 +1004,24 @@
                   (td-cold-put model brow (+ (bm-grid-min-pct) j) bpct)
                   (comment "D1856: the maximum's `calc()` length kept too.")
                   (if (== j 1)
-                    (let [^I32 xadd (cells-at model (+ brow (bm-max-block)))]
+                    (let [^I32 xadd (td-cold-get model brow (bm-max-block))]
                       (if (!= xadd (sz-no-max))
                         (td-cold-put model brow (bm-grid-max-add) xadd))
-                      (cells-set model (+ brow (bm-max-block)) (sz-no-max))))
+                      (td-cold-put model brow (bm-max-block) (sz-no-max))))
                   (td-cold-put model brow bcell (sz-auto)))
             (if (== (sz-is-auto bpct) 0)
               (do (if (== (sz-is-auto cblock) 0)
-                    (let [^I32 bat (+ brow (+ (bm-min-block) j))
-                          ^:mut ^I32 badd (cells-at model bat)]
+                    (let [^I32 bat (+ (bm-min-block) j)
+                          ^:mut ^I32 badd (td-cold-get model brow bat)]
                       (comment "AND WHAT A `calc()` ADDS (D908), which the")
                       (comment "clamp's cell holds; `none` is nothing added.")
                       (if (== badd (sz-no-max))
                         (set badd 0))
-                      (cells-set model bat (lu-add (lu-scale cblock bpct 6400)
-                                                   badd)))
+                      (td-cold-put model brow bat (lu-add (lu-scale cblock bpct 6400)
+                                                          badd)))
                     (if (== j 0)
-                      (cells-set model (+ brow (bm-min-block)) 0)
-                      (cells-set model (+ brow (bm-max-block)) (sz-no-max))))
+                      (td-cold-put model brow (bm-min-block) 0)
+                      (td-cold-put model brow (bm-max-block) (sz-no-max))))
                   (td-cold-put model brow bcell (sz-auto))))))
           (set j (+ j 1)))))
   (comment "AND THE MIN-HEIGHT FACT FOLLOWS, which 8.3.1 asks and every host")
@@ -1031,8 +1033,8 @@
       (let [^I32 cedges (lu-add (cells-at model (+ crow (bm-edges-block-start)))
                                 (cells-at model (+ crow (bm-edges-block-end))))
             ^I32 bsz (cells-at model (+ crow (bm-block-size)))
-            ^I32 blo (cells-at model (+ crow (bm-min-block)))
-            ^I32 bhi (cells-at model (+ crow (bm-max-block)))]
+            ^I32 blo (td-cold-get model crow (bm-min-block))
+            ^I32 bhi (td-cold-get model crow (bm-max-block))]
         (comment "`box-sizing: border-box` on the block axis (D885).")
         (comment "D1846: a grid item's kept percentages measure that box too.")
         (if (== (bit-and pend 8) 8)
@@ -1040,9 +1042,9 @@
         (if (== (sz-is-auto bsz) 0)
           (cells-set model (+ crow (bm-block-size)) (bm-less-edges bsz cedges)))
         (if (> blo 0)
-          (cells-set model (+ crow (bm-min-block)) (bm-less-edges blo cedges)))
+          (td-cold-put model crow (bm-min-block) (bm-less-edges blo cedges)))
         (if (!= bhi (sz-no-max))
-          (cells-set model (+ crow (bm-max-block)) (bm-less-edges bhi cedges)))
+          (td-cold-put model crow (bm-max-block) (bm-less-edges bhi cedges)))
         (cells-set model (+ crow (bm-border-box)) (- cflags 2)))))
   (mp-block model facts box cblock)
   (if (> (bm-at model box (bm-min-block)) 0)
@@ -1172,7 +1174,7 @@
     (comment "overflows the item rather than growing it and the line.")
     (let [^I32 hi (bm-block-max-of model box)]
       (if (or (< hi 0) (> hi inner))
-        (cells-set model (+ (* box (bm-stride)) (bm-max-block)) inner)))
+        (td-cold-put model (* box (bm-stride)) (bm-max-block) inner)))
     (return (bm-resolve-kids model facts boxes kids box inner))))
 
 (defn ^:pub ^I32 bm-spend-pending [^:mut ^Cells model]
@@ -1253,8 +1255,8 @@
         (do (let [^I32 cell (+ (bm-bound-pct) j)
                   ^I32 pct (td-cold-get model row cell)]
               (if (== (sz-is-auto pct) 0)
-                (let [^I32 at (+ row (+ (bm-min-inline-size) j))
-                      ^:mut ^I32 add (cells-at model at)]
+                (let [^I32 at (+ (bm-min-inline-size) j)
+                      ^:mut ^I32 add (td-cold-get model row at)]
                   (comment "AND WHAT A `calc()` ADDS (D907), which the clamp's")
                   (comment "cell holds -- `none`'s marker being nothing added;")
                   (comment "after a first resolution the cell less it.")
@@ -1263,7 +1265,7 @@
                     (set add (lu-sub add (lu-scale old pct 6400)))
                     (if (== add (sz-no-max))
                       (set add 0)))
-                  (cells-set model at (lu-add (lu-scale avail pct 6400) add))
+                  (td-cold-put model row at (lu-add (lu-scale avail pct 6400) add))
                   (if (== spend 1) (td-cold-put model row cell (sz-auto))))))
             (set j (+ j 1)))))
     (if (and (== any 1) (== spend 0))
@@ -1276,8 +1278,8 @@
                                  (cells-at model (+ row (bm-edges-inline-end))))
               ^I32 pct (td-cold-get model row (bm-inline-pct))
               ^I32 isz (cells-at model (+ row (bm-inline-size)))
-              ^I32 lo (cells-at model (+ row (bm-min-inline-size)))
-              ^I32 hi (cells-at model (+ row (bm-max-inline-size)))]
+              ^I32 lo (td-cold-get model row (bm-min-inline-size))
+              ^I32 hi (td-cold-get model row (bm-max-inline-size))]
           (comment "A PERCENTAGE WIDTH STAYS ONE (D1232), its edges taken off")
           (comment "what it adds, as `calc(P% - edges)` would: `avail` is the")
           (comment "containing block as this walk sees it, which a grid area or")
@@ -1292,10 +1294,10 @@
               (cells-set model (+ row (bm-inline-size))
                          (bm-less-edges isz edges))))
           (if (> lo 0)
-            (cells-set model (+ row (bm-min-inline-size))
+            (td-cold-put model row (bm-min-inline-size)
                        (bm-less-edges lo edges)))
           (if (!= hi (sz-no-max))
-            (cells-set model (+ row (bm-max-inline-size))
+            (td-cold-put model row (bm-max-inline-size)
                        (bm-less-edges hi edges)))
           (cells-set model (+ row (bm-border-box)) (- flags 1))))))
   (mp-inline model box avail)
@@ -1320,19 +1322,11 @@
     (comment "`sz-inline-mm`'s to floor, as for any negative size.")
     (return (lu-add (lu-scale avail pct 6400) (bm-pct-add-of model box)))))
 
-(defn ^:pub ^I32 bm-push-bounded [^:mut ^Cells model ^I32 mbs ^I32 mbe
-                                  ^I32 mis ^I32 mie ^I32 ebs ^I32 ebe
-                                  ^I32 eis ^I32 eie ^I32 bsize ^I32 isize
-                                  ^I32 bbs ^I32 bbe ^I32 bis ^I32 bie
-                                  ^I32 minsize ^I32 maxsize]
-  (comment "One box's model row with §10.4's two clamps as well (D755).")
-  (comment "")
-  (comment "`bm-push-bordered` HANDS THIS THE DEFAULTS -- nought and")
-  (comment "`sz-no-max`, which are §10.4's own initial values -- so no caller")
-  (comment "of the older two has to change and an arena built by either reads")
-  (comment "as a document that declared neither property. That is D739's")
-  (comment "arrangement one field along, and it is the third time this row has")
-  (comment "grown without a caller noticing.")
+(defn ^I32 bm-push-cells [^:mut ^Cells model ^I32 mbs ^I32 mbe
+                          ^I32 mis ^I32 mie ^I32 ebs ^I32 ebe
+                          ^I32 eis ^I32 eie ^I32 bsize ^I32 isize
+                          ^I32 bbs ^I32 bbe ^I32 bis ^I32 bie]
+  (comment "A box's 24 row cells, with no cold record (D1854).")
   (let [^I32 row (bm-count model)]
     (cells-push model mbs)
     (cells-push model mbe)
@@ -1348,14 +1342,10 @@
     (cells-push model bbe)
     (cells-push model bis)
     (cells-push model bie)
-    (cells-push model minsize)
-    (cells-push model maxsize)
-    (comment "D1774: then the hot cells past the sixteen, and no cold record")
+    (comment "D1774: then the hot cells past the fourteen, and no cold record")
     (comment "(`nome.tabledata`): every cold field reads its default, the")
     (comment "values the 69-cell row was pushed with.")
     (cells-push model 0)
-    (cells-push model (sz-no-max))
-    (cells-push model 0)
     (cells-push model 0)
     (cells-push model 0)
     (cells-push model 0)
@@ -1365,6 +1355,39 @@
     (cells-push model (fr-no-baseline))
     (cells-push model -1)
     (cells-push model -1)
+    (return row)))
+
+(defn ^:pub ^I32 bm-push-bounded [^:mut ^Cells model ^I32 mbs ^I32 mbe
+                                  ^I32 mis ^I32 mie ^I32 ebs ^I32 ebe
+                                  ^I32 eis ^I32 eie ^I32 bsize ^I32 isize
+                                  ^I32 bbs ^I32 bbe ^I32 bis ^I32 bie
+                                  ^I32 minsize ^I32 maxsize]
+  (comment "One box's model row with §10.4's two clamps as well (D755).")
+  (comment "")
+  (comment "`bm-push-bordered` HANDS THIS THE DEFAULTS -- nought and")
+  (comment "`sz-no-max`, which are §10.4's own initial values -- so no caller")
+  (comment "of the older two has to change and an arena built by either reads")
+  (comment "as a document that declared neither property. That is D739's")
+  (comment "arrangement one field along, and it is the third time this row has")
+  (comment "grown without a caller noticing.")
+  (comment "D1854: a record a fixture left behind the last row (a cold field")
+  (comment "set before this push) is moved past the new row, its row's")
+  (comment "pointer with it -- no record may sit between two rows. Production")
+  (comment "fills each box into a one-row scratch (`lo-facts-box`), so there is")
+  (comment "none to move and this is one compare.")
+  (let [^I32 tail (td-cold-trail model) ^:mut ^I32 row 0]
+    (if (== tail 0)
+      (set row (bm-push-cells model mbs mbe mis mie ebs ebe eis eie bsize isize
+                              bbs bbe bis bie))
+      (let [^Cells held (new-cells)]
+        (td-cold-detach model held tail)
+        (set row (bm-push-cells model mbs mbe mis mie ebs ebe eis eie bsize isize
+                                bbs bbe bis bie))
+        (td-cold-attach model held)))
+    (comment "D1854: the two inline clamps are cold, so a bound other than")
+    (comment "§10.4's initial values makes the row's record.")
+    (td-cold-put model (* row (bm-stride)) (bm-min-inline-size) minsize)
+    (td-cold-put model (* row (bm-stride)) (bm-max-inline-size) maxsize)
     (return row)))
 
 (defn ^:pub ^I32 bm-set-grid-lines [^:mut ^Cells model ^I32 box ^I32 cs ^I32 ce

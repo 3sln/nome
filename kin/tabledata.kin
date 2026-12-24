@@ -1,10 +1,10 @@
-;; Sparse production table records. Slot 26 is otherwise a grid container's
+;; Sparse production table records. Slot 22 (`td-slot`) is otherwise a grid container's
 ;; row-track pointer; the negative record tag distinguishes the two tails.
 (ns nome.tabledata
   (:require [nome.modelmeta :refer [mm-base-at mm-set-base-at]]
             [nome.lang :refer [I32 Cells new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-fill cells-append]]
-            [nome.sizing :refer [sz-auto]]
+            [nome.sizing :refer [sz-auto sz-no-max]]
             [kin.lang :refer [defn return let while set if do comment panic + - * < > >= == != and or rem]]))
 ;; D1774 (ST42): THE LAYOUT MODEL'S COLD FIELDS PACKED. A box's row was 69
 ;; cells; a census of every field over the financial tables, the books and the
@@ -25,11 +25,24 @@
 ;; filled a box at a time into a one-row scratch, so no record is made between
 ;; two rows (`lo-facts-box`), and every later writer appends past the rows,
 ;; as the table, replaced and plan records already did.
-(defn ^:pub ^I32 td-model-stride [] (return 28))
-(defn ^:pub ^I32 td-slot [] (return 26))
-(defn ^:pub ^I32 td-cold [] (return 27))
+;;
+;; D1854 (ST42): AND THE FOUR CLAMPS FOLLOWED THEM -- `min-width`,
+;; `max-width`, `min-height` and `max-height` (`bm-min-inline-size`,
+;; `bm-max-inline-size`, `bm-min-block`, `bm-max-block`), which a census of
+;; every row cell (docs/research/data/d1854) found non-default on no box of
+;; the financial ledger, the books or the 40 small documents, and on at most
+;; 0.02% of the tracked inputs' boxes. D1774 kept them as cells because they
+;; are read 6-11 times a box; a read of a box with no record is the one load
+;; of the box's own pointer cell and a compare, and the whole-row walks (about
+;; 5-7 reads a box of every cell) get four cells shorter. The row is 24 cells:
+;; the fourteen margins, edges, sizes and borders, then `border-box`,
+;; `justify`, the four grid cells, the two baselines, the slot and the
+;; record pointer.
+(defn ^:pub ^I32 td-model-stride [] (return 24))
+(defn ^:pub ^I32 td-slot [] (return 22))
+(defn ^:pub ^I32 td-cold [] (return 23))
 (defn ^:pub ^I32 td-cold-base [] (return 1048576))
-(defn ^:pub ^I32 td-cold-count [] (return 50))
+(defn ^:pub ^I32 td-cold-count [] (return 54))
 ;; THE RECORD'S TAG, which is what makes a record one: `bm-count` without a
 ;; plan head counts the tail's cells as rows (`bm-count`), so a walk over
 ;; every box also reads cells past the last row as rows, and their "pointer"
@@ -41,7 +54,7 @@
 ;; AND THE ROW IT IS THE RECORD OF, after the tag: what lets a walk over the
 ;; tail (the text cache's snapshot, D1774) tell a record from a table
 ;; record's cells that happen to hold the tag's value (`td-cold-owned`).
-(defn ^:pub ^I32 td-cold-width [] (return 52))
+(defn ^:pub ^I32 td-cold-width [] (return 56))
 ;; The record's fields by default: 0-15 `sz-auto` (`auto`, the percentages'
 ;; none), 16-34 nought, 35-37 -1 (`mu-auto`, no anchor line), 38 1000 (a
 ;; `flex-shrink` of 1), 39-41 4 (`ca-stretch`) -- what `bm-push-bounded`
@@ -49,9 +62,15 @@
 ;; percentages kept for its area, `bm-grid-pct`; D1856, a kept `max-height`'s
 ;; `calc()` length and the item's frozen contribution; D1857, the width the
 ;; percentage edges were resolved against; 49 is spare: the count stays even,
-;; since `tc-hash-box` hashes the fields in pairs).
+;; since `tc-hash-box` hashes the fields in pairs), then D1854's four clamps:
+;; 50 `min-inline-size` and 52 `min-block-size` nought, 51 and 53 the
+;; maxima's `sz-no-max` -- each minimum just before its maximum, as the two
+;; row cells were, so `(+ min k)` still names the pair.
 (defn ^:pub ^I32 td-cold-default [^I32 field]
   (let [^I32 k (- field (td-cold-base))]
+    (if (>= k 50)
+      (do (if (or (== k 51) (== k 53)) (return (sz-no-max)))
+          (return 0)))
     (if (>= k 42) (return (sz-auto)))
     (if (< k 16) (return (sz-auto)))
     (if (< k 35) (return 0))
@@ -78,6 +97,36 @@
     (if (!= (rem owner (td-model-stride)) 0) (return 0))
     (if (!= (cells-at model (+ owner (td-cold))) q) (return 0)))
   (return 1))
+(defn ^:pub ^I32 td-cold-trail [^Cells model]
+  (comment "D1854: how many cells at the end of `model` are whole cold records")
+  (comment "(`td-cold-owned`, each owned by a row before it) -- nought, at one")
+  (comment "compare, for a model whose last cells are a row.")
+  (let [^I32 n (cells-len model) ^I32 w (td-cold-width) ^:mut ^I32 q (- n w)
+        ^:mut ^I32 more 1]
+    (while (== more 1)
+      (do (set more 0)
+          (if (>= q 0)
+            (if (== (cells-at model q) (td-cold-tag))
+              (if (== (td-cold-owned model q q) 1)
+                (do (set q (- q w)) (set more 1)))))))
+    (return (- n (+ q w)))))
+(defn ^:pub ^I32 td-cold-detach [^:mut ^Cells model ^:mut ^Cells held ^I32 tail]
+  (comment "The last `tail` cells of `model` (`td-cold-trail`'s records) moved")
+  (comment "to `held`.")
+  (let [^I32 at (- (cells-len model) tail)]
+    (cells-append held model at tail)
+    (cells-drop model at))
+  (return tail))
+(defn ^:pub ^I32 td-cold-attach [^:mut ^Cells model ^Cells held]
+  (comment "`held`'s records appended to `model` again, each owner's pointer")
+  (comment "naming where its record is now.")
+  (let [^I32 w (td-cold-width) ^:mut ^I32 i 0]
+    (while (< i (cells-len held))
+      (let [^I32 at (cells-len model)]
+        (cells-append model held i w)
+        (cells-set model (+ (cells-at held (+ i 1)) (td-cold)) at)
+        (set i (+ i w)))))
+  (return 0))
 (defn ^:pub ^I32 td-cold-get [^Cells model ^I32 row ^I32 field]
   (comment "Cold field `field` of the row at `row` (a row address, box times")
   (comment "the stride).")
@@ -113,7 +162,9 @@
   (comment "Where field `old` of the 69-cell row before D1774 is now: a row")
   (comment "cell, or a cold id. The plan records (`nome.layoutplans`) still")
   (comment "name the old fields as their keys, which no byte depends on.")
-  (if (< old 16) (return old))
+  (if (< old 14) (return old))
+  (if (== old 14) (return (+ (td-cold-base) 50)))
+  (if (== old 15) (return (+ (td-cold-base) 51)))
   (if (== old 16) (return (+ (td-cold-base) 0)))
   (if (== old 17) (return (+ (td-cold-base) 1)))
   (if (== old 18) (return (+ (td-cold-base) 2)))
@@ -126,11 +177,11 @@
   (if (== old 25) (return (+ (td-cold-base) 9)))
   (if (== old 26) (return (+ (td-cold-base) 10)))
   (if (== old 27) (return (+ (td-cold-base) 11)))
-  (if (== old 28) (return 16))
-  (if (== old 29) (return 17))
+  (if (== old 28) (return (+ (td-cold-base) 52)))
+  (if (== old 29) (return (+ (td-cold-base) 53)))
   (if (== old 30) (return (+ (td-cold-base) 12)))
   (if (== old 31) (return (+ (td-cold-base) 13)))
-  (if (== old 32) (return 18))
+  (if (== old 32) (return 14))
   (if (== old 33) (return (+ (td-cold-base) 16)))
   (if (== old 34) (return (+ (td-cold-base) 17)))
   (if (== old 35) (return (+ (td-cold-base) 18)))
@@ -138,24 +189,24 @@
   (if (== old 37) (return (+ (td-cold-base) 14)))
   (if (== old 38) (return (+ (td-cold-base) 39)))
   (if (== old 39) (return (+ (td-cold-base) 19)))
-  (if (== old 40) (return 19))
+  (if (== old 40) (return 15))
   (if (== old 41) (return (+ (td-cold-base) 20)))
   (if (== old 42) (return (+ (td-cold-base) 21)))
   (if (== old 43) (return (+ (td-cold-base) 22)))
   (if (== old 44) (return (+ (td-cold-base) 23)))
-  (if (== old 45) (return 20))
-  (if (== old 46) (return 21))
-  (if (== old 47) (return 22))
-  (if (== old 48) (return 23))
+  (if (== old 45) (return 16))
+  (if (== old 46) (return 17))
+  (if (== old 47) (return 18))
+  (if (== old 48) (return 19))
   (if (== old 49) (return (+ (td-cold-base) 40)))
   (if (== old 50) (return (+ (td-cold-base) 15)))
   (if (== old 51) (return (+ (td-cold-base) 41)))
   (if (== old 52) (return (+ (td-cold-base) 24)))
-  (if (== old 53) (return 24))
-  (if (== old 54) (return 25))
+  (if (== old 53) (return 20))
+  (if (== old 54) (return 21))
   (if (== old 55) (return (+ (td-cold-base) 25)))
   (if (== old 56) (return (+ (td-cold-base) 26)))
-  (if (== old 57) (return 26))
+  (if (== old 57) (return 22))
   (if (== old 58) (return (+ (td-cold-base) 35)))
   (if (== old 59) (return (+ (td-cold-base) 27)))
   (if (== old 60) (return (+ (td-cold-base) 36)))

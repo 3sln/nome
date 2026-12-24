@@ -179,9 +179,9 @@ func TestStaticControlValueCenteringUsesContentHeight(t *testing.T) {
 func TestStaticAutoControlMinimumDoesNotShrinkItsText(t *testing.T) {
 	var model *port.Cells = port.NewCells()
 	blocklayout.BmPushBordered(model, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), 6400, 0, 0, 0, 0)
-	port.CellsSet(model, blocklayout.BmMinBlock(), 1024)
+	blocklayout.BmPut(model, 0, blocklayout.BmMinBlock(), 1024)
 	port.AssertEq(t, formlayout.FlCenter(model, 0, 1200), 0, "auto height admits the complete line")
-	port.CellsSet(model, blocklayout.BmMinBlock(), 1600)
+	blocklayout.BmPut(model, 0, blocklayout.BmMinBlock(), 1600)
 	port.AssertEq(t, formlayout.FlCenter(model, 0, 1200), 200, "a larger minimum centers the value")
 }
 

@@ -1914,3 +1914,133 @@ compared the rebased implementation with 6a5c13e81 in 32 shards. All
 1,834 PDFs matched before and after and the four hosts agreed on every
 input. [Archived verdict](data/d1795/inventory-summary.json)
 [Local and remote gates](data/d1795/gates.txt)
+
+## 23. ST42 again: the four clamps cold, the layout row 28 cells to 24 (D1854, D1855)
+
+### What was counted
+
+D1774 (bulk-generators note §25) left the layout model at 27 hot cells
+and a cold-record pointer. To pick the next fields to move, a patched Rust
+driver counted every read and write of the model arena by address, per
+cell. It also counted the boxes whose cell differs from its initial value
+at three points: pj-run entry, prelude end and run end. The inputs were
+the financial single table at 2,000 pages (1,199,305 boxes), book96
+(112,726) and the 40 small docs (4,160). The data are
+[census-agg.txt](data/d1854/census-agg.txt) and the scripts next to it.
+
+* **min/max-inline-size and min/max-block-size** (cells 14-17) were not
+  their initial value on any box of any input, apart from one box of the
+  ledger. They are read 13-19 times a box, against about 7 for the
+  whole-row walks. They moved.
+* **grid-row and grid-rows** were never set outside grid. They stay hot,
+  because a cold record costs 56 cells, so every CSS grid item would pay
+  2x its row.
+* **border-inline** is set on 28% of small-doc boxes, so it stays hot.
+* **margin-inline** is 0 on the ledger and the small docs and 0.5% on
+  the book. Many loops index cells 0-7 as margins and edges (flowpage's
+  restore, layoutfill, tl-part, round, para), so moving it needs a side
+  map and its own poison check. Deferred.
+* **justify** is a constant 6 on 91-100% of boxes. It could become a
+  cold field with default 6. A follow-up.
+* **border-box** has the text cache read its cell, so it was not packed.
+
+### D1854 changes
+
+* `td-model-stride` goes from 28 to 24. The slot moves to cell 22 and
+  the record pointer to 23. The record grows from 50 fields to 54. D1856
+  and D1857 had taken places 46-49, with 49 a spare that keeps the count
+  even for `tc-hash-box`'s pairs. The new places are 50 min-inline (0),
+  51 max-inline (`sz-no-max`), 52 min-block (0) and 53 max-block
+  (`sz-no-max`). `td-old-field` maps the 69-cell plan keys onto them.
+* Every direct clamp access in blocklayout, aspectratio, footarea,
+  footpara, round and the fixtures now goes through
+  `td-cold-get`/`td-cold-put`. A default write makes no record, so a box
+  with no clamp still costs 24 cells. Nested read-modify-writes bind the
+  read to a local (Rust E0499).
+* `bm-push-bounded` writes the inline clamps at push time, so a clamped
+  fixture row now owns a record at once. A row pushed after that record
+  would sit past it, which breaks the rule that no record lies between
+  two rows. `td-cold-trail` finds the whole records at the model's end
+  (tag, then the owner check) at one compare when there are none.
+  `td-cold-detach` and `td-cold-attach` lift them off, push the row, put
+  them back and re-point each owner. Production is not affected, because
+  it fills each box in a one-row scratch (`lo-facts-commit`).
+* `lk-node-ceiling` is now bounded by the widest dense row any box has.
+  That is the text cache's 26 cells, so the ceiling rises from 76,695,842
+  to **82,595,522**. The model alone would allow 89,478,482.
+
+### D1855 measurements
+
+The base is e448707f8. Both arms use the same inputs and the driver
+render stage with `NOME_RENDER_LAZY=1`. The inputs are
+`financial.py --variant single --pages N`, rendered eager. Peaks are the
+live heap: Rust uses D1758's counting allocator, and Go uses GOGC=20 with
+a 5 ms `runtime/metrics` sampler ([heap.txt](data/d1854/heap.txt)). Both
+arms produced the same output hash.
+
+| Input | Model cells/box (pj entry) | Rust live peak MB (MB/page) | Go GOGC=20 peak MB (MB/page) |
+| --- | --- | --- | --- |
+| 2,000 pages | 28.00 → 24.00 | 1,013.9 → 991.1 (0.507 → 0.496) | 1,227.6 → 1,156.5 (0.614 → 0.578) |
+| 10,000 pages | 28 → 24 | 4,582.8 → 4,479.9 (0.458 → 0.448) | 5,441.5 → 5,363.3 (0.544 → 0.536) |
+| book96 | 28.29 → 24.31 | | |
+
+At 2,000 pages the model holds 4.80M fewer cells (19.2 MB), both at pj
+entry and at prelude end. The Rust peak falls by 2.2-2.3%. The Go peak
+falls by 1.4-5.8%, which includes GC timing.
+
+CPU ([cpu.txt](data/d1854/cpu.txt)) was measured as user plus system
+seconds over five interleaved pairs, alternating which arm ran first.
+The machine was shared, with load 10-30. Retired instructions are less
+noisy, so they were counted on top of the five pairs
+([ins.txt](data/d1854/ins.txt)).
+
+| Input | Min of 5 | Median of 5 | Instructions |
+| --- | --- | --- | --- |
+| Go small docs 0-39 | 0.69 → 0.60 | 0.75 → 0.75 | |
+| Go book24 | 1.14 → 1.15 | 1.17 → 1.19 | 16.00 → 16.03 G (mean of 2) |
+| Go book96 | 4.54 → 4.62 | 4.89 → 4.87 | 63.88 → 63.78 G |
+| Rust book96 | 2.39 → 2.40 | 2.44 → 2.44 | 33.45 → 33.37 G (−0.25%) |
+| Rust book24 | | | 8.41 → 8.39 G (−0.29%) |
+| Rust 2,000 pages | 25.57 → 25.81 | 30.60 → 30.08 | 365.52 → 364.09 G (−0.39%) |
+
+All the timing differences are within this machine's noise (±2%). By
+instructions, Rust is 0.25-0.39% lower: a clamp read is now one compare on
+the record pointer, which is cheaper than loading four cells of every row
+on every walk. Go is within its GC noise.
+
+### Guards and mutants
+
+* `bb limits memory` (D1855) lays out prose documents of 100 and 400
+  sections and takes the model's added cells over the added boxes. That
+  figure must not exceed the widest other per-box dense arena: DOM node
+  stride, box stride or text cache stride, which is 26 today. The fixed
+  code adds 24. Mutant A runs the guard on the pre-D1854 tree, with the
+  clamps hot: RED at 28. Mutant B gives every box a cold record in
+  `lo-facts-commit`: RED at 76, about 2.9x the bound. The figure is an
+  exact cell count, so the margin cannot flake.
+* `memory-peak` (D1703) budgeted three model rows a box. The third row
+  holds the text cache records and per-box scratch, and those did not
+  shrink with the model: 313 bytes at 28 cells and 297 at 24, against a
+  new 3 × 24 × 4 = 288. The unit is now the widest dense row a box has,
+  the same unit as the node clamp, giving 312.
+* `engine D1795` checked that the grant was tight against the model's
+  slope. It now checks against the wider of that slope and the text
+  cache stride. A model that grows past 26 still fails the first half.
+* A new kin law, `test-a-row-pushed-after-a-record-moves-it-past-the-rows`,
+  interleaves clamped pushes with cold writes. Two mutants turn it RED:
+  attach not re-pointing an owner, and `td-cold-trail` always answering 0.
+
+### What is left
+
+The text cache's 26 cells now set the node clamp. Further work on the
+model row (margin-inline, justify) only lowers memory until the cache
+shrinks too. Windowing the model and frame (§22, BG2b-4b) remains the
+lever for the 100M-node target.
+
+### Verification
+
+[Inventory run 51526697937](https://github.com/3sln/nome/actions/runs/51526697937)
+compared the rebased change with a5da6ad1c in 32 shards. All 1,834 PDFs
+matched and the four hosts agreed on every input.
+[Archived verdict](data/d1854/inventory-summary.json).
+[Local and remote gates and mutants](data/d1854/gates.txt).

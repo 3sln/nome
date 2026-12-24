@@ -169,8 +169,8 @@ pub fn fa_tape(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
                 let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 crate::port::cells_set(model, (b * bm_stride()) + bm_inline_size(), bw - edges);
                 crate::port::cells_set(model, (b * bm_stride()) + bm_block_size(), ch);
-                crate::port::cells_set(model, (b * bm_stride()) + bm_min_block(), 0);
-                crate::port::cells_set(model, (b * bm_stride()) + bm_max_block(), sz_no_max());
+                bm_put(model, b, bm_min_block(), 0);
+                bm_put(model, b, bm_max_block(), sz_no_max());
                 af_set(facts, b, af_height_auto(), 0);
                 let f: i32 = bl_layout(frags, links, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, facts, &mut crate::port::Cells::new(), model, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), b, pw, lu_none(), -1, bk_type_page(), mode, dir);
                 crate::port::cells_push(out, pg);

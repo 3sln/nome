@@ -10,15 +10,15 @@ import (
 )
 
 func TdModelStride() int32 {
-	return 28
+	return 24
 }
 
 func TdSlot() int32 {
-	return 26
+	return 22
 }
 
 func TdCold() int32 {
-	return 27
+	return 23
 }
 
 func TdColdBase() int32 {
@@ -26,7 +26,7 @@ func TdColdBase() int32 {
 }
 
 func TdColdCount() int32 {
-	return 50
+	return 54
 }
 
 func TdColdTag() int32 {
@@ -34,11 +34,17 @@ func TdColdTag() int32 {
 }
 
 func TdColdWidth() int32 {
-	return 52
+	return 56
 }
 
 func TdColdDefault(field int32) int32 {
 	var k int32 = field - TdColdBase()
+	if k >= 50 {
+		if (k == 51) || (k == 53) {
+			return sizing.SzNoMax()
+		}
+		return 0
+	}
 	if k >= 42 {
 		return sizing.SzAuto()
 	}
@@ -103,6 +109,52 @@ func TdColdOwned(model *port.Cells, q int32, rows int32) int32 {
 	return 1
 }
 
+func TdColdTrail(model *port.Cells) int32 {
+	modelV := model.V
+	// D1854: how many cells at the end of `model` are whole cold records
+	// (`td-cold-owned`, each owned by a row before it) -- nought, at one
+	// compare, for a model whose last cells are a row.
+	var n int32 = int32(len(modelV))
+	var w int32 = TdColdWidth()
+	var q int32 = n - w
+	var more int32 = 1
+	for more == 1 {
+		more = 0
+		if q >= 0 {
+			if modelV[q] == TdColdTag() {
+				if TdColdOwned(model, q, q) == 1 {
+					q -= w
+					more = 1
+				}
+			}
+		}
+	}
+	return n - (q + w)
+}
+
+func TdColdDetach(model *port.Cells, held *port.Cells, tail int32) int32 {
+	// The last `tail` cells of `model` (`td-cold-trail`'s records) moved
+	// to `held`.
+	var at int32 = port.CellsLen(model) - tail
+	port.CellsAppend(held, model, at, tail)
+	port.CellsDrop(model, at)
+	return tail
+}
+
+func TdColdAttach(model *port.Cells, held *port.Cells) int32 {
+	// `held`'s records appended to `model` again, each owner's pointer
+	// naming where its record is now.
+	var w int32 = TdColdWidth()
+	var i int32 = 0
+	for i < port.CellsLen(held) {
+		var at int32 = port.CellsLen(model)
+		port.CellsAppend(model, held, i, w)
+		port.CellsSet(model, port.CellsAt(held, i+1)+TdCold(), at)
+		i += w
+	}
+	return 0
+}
+
 func TdColdGet(model *port.Cells, row int32, field int32) int32 {
 	modelV := model.V
 	// Cold field `field` of the row at `row` (a row address, box times
@@ -156,8 +208,14 @@ func TdOldField(old int32) int32 {
 	// Where field `old` of the 69-cell row before D1774 is now: a row
 	// cell, or a cold id. The plan records (`nome.layoutplans`) still
 	// name the old fields as their keys, which no byte depends on.
-	if old < 16 {
+	if old < 14 {
 		return old
+	}
+	if old == 14 {
+		return TdColdBase() + 50
+	}
+	if old == 15 {
+		return TdColdBase() + 51
 	}
 	if old == 16 {
 		return TdColdBase() + 0
@@ -196,10 +254,10 @@ func TdOldField(old int32) int32 {
 		return TdColdBase() + 11
 	}
 	if old == 28 {
-		return 16
+		return TdColdBase() + 52
 	}
 	if old == 29 {
-		return 17
+		return TdColdBase() + 53
 	}
 	if old == 30 {
 		return TdColdBase() + 12
@@ -208,7 +266,7 @@ func TdOldField(old int32) int32 {
 		return TdColdBase() + 13
 	}
 	if old == 32 {
-		return 18
+		return 14
 	}
 	if old == 33 {
 		return TdColdBase() + 16
@@ -232,7 +290,7 @@ func TdOldField(old int32) int32 {
 		return TdColdBase() + 19
 	}
 	if old == 40 {
-		return 19
+		return 15
 	}
 	if old == 41 {
 		return TdColdBase() + 20
@@ -247,16 +305,16 @@ func TdOldField(old int32) int32 {
 		return TdColdBase() + 23
 	}
 	if old == 45 {
-		return 20
+		return 16
 	}
 	if old == 46 {
-		return 21
+		return 17
 	}
 	if old == 47 {
-		return 22
+		return 18
 	}
 	if old == 48 {
-		return 23
+		return 19
 	}
 	if old == 49 {
 		return TdColdBase() + 40
@@ -271,10 +329,10 @@ func TdOldField(old int32) int32 {
 		return TdColdBase() + 24
 	}
 	if old == 53 {
-		return 24
+		return 20
 	}
 	if old == 54 {
-		return 25
+		return 21
 	}
 	if old == 55 {
 		return TdColdBase() + 25
@@ -283,7 +341,7 @@ func TdOldField(old int32) int32 {
 		return TdColdBase() + 26
 	}
 	if old == 57 {
-		return 26
+		return 22
 	}
 	if old == 58 {
 		return TdColdBase() + 35

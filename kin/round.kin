@@ -5381,7 +5381,7 @@
                                     ^I32 basis (cells-at widths b)]
                                 (if (and (>= cmax 0) (> basis 0))
                                   (let [^I32 amax (lu-scale cmax w basis)]
-                                    (cells-set model (+ at (bm-max-inline-size)) amax)
+                                    (td-cold-put model at (bm-max-inline-size) amax)
                                     (if (> used amax)
                                       (set used amax))))))
                             (if (== auto 1)

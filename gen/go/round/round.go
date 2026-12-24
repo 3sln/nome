@@ -5745,7 +5745,7 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 							var basis int32 = port.CellsAt(widths, b)
 							if (cmax >= 0) && (basis > 0) {
 								var amax int32 = lu.LuScale(cmax, w, basis)
-								port.CellsSet(model, at+blocklayout.BmMaxInlineSize(), amax)
+								tabledata.TdColdPut(model, at, blocklayout.BmMaxInlineSize(), amax)
 								if used > amax {
 									used = amax
 								}

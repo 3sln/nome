@@ -24,6 +24,15 @@ pub fn ar_cell_ni() -> i32 {
 pub fn ar_cell_nb() -> i32 {
     return td_cold_base() + 34;
 }
+pub(crate) fn ar_cell_min_inline() -> i32 {
+    return td_cold_base() + 50;
+}
+pub(crate) fn ar_cell_min_block() -> i32 {
+    return td_cold_base() + 52;
+}
+pub(crate) fn ar_cell_border_box() -> i32 {
+    return 14;
+}
 pub fn ar_through(value: i32, numerator: i32, denominator: i32) -> i32 {
     if denominator <= 0 {
         return 0;
@@ -141,9 +150,9 @@ pub(crate) fn ar_size_field(block: i32) -> i32 {
 }
 pub(crate) fn ar_min_field(block: i32) -> i32 {
     if block == 1 {
-        return 16;
+        return ar_cell_min_block();
     }
-    return 14;
+    return ar_cell_min_inline();
 }
 pub(crate) fn ar_edges(model: &mut crate::port::Cells, r#box: i32, block: i32) -> i32 {
     let row: i32 = r#box * td_model_stride();
@@ -158,7 +167,7 @@ pub(crate) fn ar_pending(model: &mut crate::port::Cells, r#box: i32, block: i32)
     if block == 1 {
         mask = 2;
     }
-    if (crate::port::cells_at(model, (r#box * td_model_stride()) + 18) & mask) == mask {
+    if (crate::port::cells_at(model, (r#box * td_model_stride()) + ar_cell_border_box()) & mask) == mask {
         return 1;
     }
     return 0;
@@ -185,8 +194,8 @@ pub(crate) fn ar_style_value(model: &mut crate::port::Cells, r#box: i32, block: 
 pub fn ar_clamp_content(model: &mut crate::port::Cells, r#box: i32, block: i32, content: i32) -> i32 {
     let row: i32 = r#box * td_model_stride();
     let field: i32 = ar_min_field(block);
-    let raw_lo: i32 = crate::port::cells_at(model, row + field);
-    let raw_hi: i32 = crate::port::cells_at(model, row + (field + 1));
+    let raw_lo: i32 = td_cold_get(model, row, field);
+    let raw_hi: i32 = td_cold_get(model, row, field + 1);
     let lo: i32 = ar_content_value(model, r#box, block, raw_lo);
     let hi: i32 = ar_content_value(model, r#box, block, raw_hi);
     return ar_clamp(content, lo, hi);
@@ -270,8 +279,8 @@ pub fn ar_width(model: &mut crate::port::Cells, r#box: i32, specified: i32) -> i
         return specified;
     }
     let h: i32 = crate::port::cells_at(model, row + 8);
-    let lo: i32 = crate::port::cells_at(model, row + 16);
-    let hi: i32 = crate::port::cells_at(model, row + 17);
+    let lo: i32 = td_cold_get(model, row, ar_cell_min_block());
+    let hi: i32 = td_cold_get(model, row, ar_cell_min_block() + 1);
     if sz_is_auto(h) == 1 {
         return specified;
     }
@@ -298,8 +307,8 @@ pub(crate) fn ar_flex_axis_minimum(model: &mut crate::port::Cells, r#box: i32, b
     let flags: i32 = ar_flags(model, r#box);
     let mut mask: i32 = 32;
     let mut main_auto: i32 = 16;
-    let mut cross_min: i32 = 16;
-    let mut main_min: i32 = 14;
+    let mut cross_min: i32 = ar_cell_min_block();
+    let mut main_min: i32 = ar_cell_min_inline();
     let mut replaced: i32 = 0;
     let mut content: i32 = measured;
     let mut specified: i32 = au_none();
@@ -309,8 +318,8 @@ pub(crate) fn ar_flex_axis_minimum(model: &mut crate::port::Cells, r#box: i32, b
     if block == 1 {
         mask = 64;
         main_auto = 1;
-        cross_min = 14;
-        main_min = 16;
+        cross_min = ar_cell_min_inline();
+        main_min = ar_cell_min_block();
     }
     if (flags & mask) == 0 {
         return 0;
@@ -325,9 +334,9 @@ pub(crate) fn ar_flex_axis_minimum(model: &mut crate::port::Cells, r#box: i32, b
             content = transfer;
         }
     }
-    let cross_lo: i32 = crate::port::cells_at(model, row + cross_min);
-    let cross_hi: i32 = crate::port::cells_at(model, row + (cross_min + 1));
-    let own_max: i32 = crate::port::cells_at(model, row + (main_min + 1));
+    let cross_lo: i32 = td_cold_get(model, row, cross_min);
+    let cross_hi: i32 = td_cold_get(model, row, cross_min + 1);
+    let own_max: i32 = td_cold_get(model, row, main_min + 1);
     if cross_lo > 0 {
         low = ar_convert(model, r#box, cross_lo, block, 0);
     }
@@ -388,8 +397,8 @@ pub fn ar_inline_minimum(mut model: &mut crate::port::Cells, r#box: i32, content
     let flags: i32 = ar_flags(model, r#box);
     let row: i32 = r#box * td_model_stride();
     if ((flags & 57) == 48) && (sz_is_auto(td_cold_get(model, row, ar_cell_ipct())) == 1) {
-        let minimum: i32 = ar_clamp(content, 0, crate::port::cells_at(model, row + 15));
-        crate::port::cells_set(model, row + 14, minimum);
+        let minimum: i32 = ar_clamp(content, 0, td_cold_get(model, row, ar_cell_min_inline() + 1));
+        td_cold_put(model, row, ar_cell_min_inline(), minimum);
     }
     return 0;
 }

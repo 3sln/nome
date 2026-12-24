@@ -405,4 +405,109 @@ public static class Modelmetatest {
         Port.AssertEq(Port.CellsAt(tally, 2), 0, "and no hot cell moved");
         Port.AssertEq(Port.CellsAt(tally, 3), 0, "each record past the last row, named by its box alone");
     }
+    [Xunit.Fact]
+    public static void TestARowPushedAfterARecordMovesItPastTheRows() {
+        Port.Cells rng = Port.NewCells();
+        Port.Cells tally = Port.NewCells();
+        Port.Cells fresh = Port.NewCells();
+        int trial = 0;
+        Port.CellsPush(rng, 1854);
+        Port.CellsFill(tally, 4, 0);
+        Blocklayout.BmPush(fresh, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
+        while (trial < 40) {
+            Port.Cells model = Port.NewCells();
+            Port.Cells @ref = Port.NewCells();
+            Port.Cells owned = Port.NewCells();
+            int c = Tabledata.TdColdCount();
+            int s = Blocklayout.BmStride();
+            int boxes = 0;
+            int step = 0;
+            int records = 0;
+            while (step < 24) {
+                if ((boxes == 0) || (OtPick(rng, 3) == 0)) {
+                    int lo = 0;
+                    int hi = Sizing.SzNoMax();
+                    int k = 0;
+                    if (OtPick(rng, 2) == 0) {
+                        lo = 1 + OtPick(rng, 50);
+                    }
+                    if (OtPick(rng, 2) == 0) {
+                        hi = 60 + OtPick(rng, 50);
+                    }
+                    Blocklayout.BmPushBounded(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto(), 0, 0, 0, 0, lo, hi);
+                    while (k < c) {
+                        Port.CellsPush(@ref, Tabledata.TdColdDefault(Tabledata.TdColdBase() + k));
+                        k += 1;
+                    }
+                    Port.CellsSet(@ref, (boxes * c) + (Blocklayout.BmMinInlineSize() - Tabledata.TdColdBase()), lo);
+                    Port.CellsSet(@ref, (boxes * c) + (Blocklayout.BmMaxInlineSize() - Tabledata.TdColdBase()), hi);
+                    if ((lo != 0) || (hi != Sizing.SzNoMax())) {
+                        Port.CellsPush(owned, 1);
+                        records += 1;
+                    } else {
+                        Port.CellsPush(owned, 0);
+                    }
+                    boxes += 1;
+                } else {
+                    int bx = OtPick(rng, boxes);
+                    int k2 = OtPick(rng, c);
+                    int f = Tabledata.TdColdBase() + k2;
+                    int v = OtPick(rng, 7) - 3;
+                    if (OtPick(rng, 3) == 0) {
+                        v = Tabledata.TdColdDefault(f);
+                    }
+                    Blocklayout.BmPut(model, bx, f, v);
+                    Port.CellsSet(@ref, (bx * c) + k2, v);
+                    if (v != Tabledata.TdColdDefault(f)) {
+                        if (Port.CellsAt(owned, bx) == 0) {
+                            Port.CellsSet(owned, bx, 1);
+                            records += 1;
+                        }
+                    }
+                }
+                step += 1;
+            }
+            int b = 0;
+            while (b < boxes) {
+                int k3 = 0;
+                while (k3 < c) {
+                    if (Blocklayout.BmAt(model, b, Tabledata.TdColdBase() + k3) != Port.CellsAt(@ref, (b * c) + k3)) {
+                        Port.CellsSet(tally, 0, Port.CellsAt(tally, 0) + 1);
+                    }
+                    k3 += 1;
+                }
+                k3 = 0;
+                while (k3 < s) {
+                    if (k3 != Tabledata.TdCold()) {
+                        if (Port.CellsAt(model, (b * s) + k3) != Port.CellsAt(fresh, k3)) {
+                            Port.CellsSet(tally, 2, Port.CellsAt(tally, 2) + 1);
+                        }
+                    }
+                    k3 += 1;
+                }
+                int p = Tabledata.TdColdAt(model, b * s);
+                if (Port.CellsAt(owned, b) == 1) {
+                    if (p < (boxes * s)) {
+                        Port.CellsSet(tally, 3, Port.CellsAt(tally, 3) + 1);
+                    }
+                } else if (p >= 0) {
+                    Port.CellsSet(tally, 3, Port.CellsAt(tally, 3) + 1);
+                }
+                if (p >= 0) {
+                    if (Port.CellsAt(model, p - 1) != (b * s)) {
+                        Port.CellsSet(tally, 3, Port.CellsAt(tally, 3) + 1);
+                    }
+                }
+                b += 1;
+            }
+            if (Port.CellsLen(model) != ((boxes * s) + (records * Tabledata.TdColdWidth()))) {
+                Port.CellsSet(tally, 1, Port.CellsAt(tally, 1) + 1);
+            }
+            trial += 1;
+        }
+        Port.AssertEq(Port.CellsAt(tally, 0), 0, "every cold field reads the last value pushed or written, or its default");
+        Port.AssertEq(Port.CellsAt(tally, 1), 0, "the model is its rows and a record for each box given a value not its default");
+        Port.AssertEq(Port.CellsAt(tally, 2), 0, "and no hot cell moved");
+        Port.AssertEq(Port.CellsAt(tally, 3), 0, "each record past the last row, its owner's pointer naming it");
+    }
 }

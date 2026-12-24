@@ -337,7 +337,7 @@ if [ -z "$selection" ] || [ "$selection" = memory ]; then
   # D1633: AND WHAT THE PROJECTION HOLDS WHILE IT RUNS, on Rust, where a dead
   # arena lives to the end of its function: a named-page table report of 200
   # rows and one of 800, the peak's growth beyond what the projection keeps
-  # under 3 model rows a box (D1703), and `render`'s peak without the cascade's working arenas (D1702; see `memory_peak_scenario`).
+  # under 3 of the widest dense rows a box (D1703, D1854), and `render`'s peak without the cascade's working arenas (D1702; see `memory_peak_scenario`).
   peak=$(cd "$work/rust" && "$nome_cap" 300 ./prog memory-peak)
   case "$peak" in
     lean:*) echo "  ok   memory-peak -- $peak" ;;

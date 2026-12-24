@@ -51,10 +51,10 @@ final class Blocklayout {
         return 13;
     }
     public static int bmMinInlineSize() {
-        return 14;
+        return Tabledata.tdColdBase() + 50;
     }
     public static int bmMaxInlineSize() {
-        return 15;
+        return Tabledata.tdColdBase() + 51;
     }
     public static int bmInlinePct() {
         return Tabledata.tdColdBase() + 0;
@@ -69,16 +69,16 @@ final class Blocklayout {
         return Tabledata.tdColdBase() + 11;
     }
     public static int bmMinBlock() {
-        return 16;
+        return Tabledata.tdColdBase() + 52;
     }
     public static int bmMaxBlock() {
-        return 17;
+        return Tabledata.tdColdBase() + 53;
     }
     public static int bmBlockBoundPct() {
         return Tabledata.tdColdBase() + 12;
     }
     public static int bmBorderBox() {
-        return 18;
+        return 14;
     }
     public static int bmInlinePctAdd() {
         return Tabledata.tdColdBase() + 16;
@@ -102,7 +102,7 @@ final class Blocklayout {
         return Tabledata.tdColdBase() + 19;
     }
     public static int bmJustify() {
-        return 19;
+        return 15;
     }
     public static int bmColGap() {
         return Tabledata.tdColdBase() + 20;
@@ -117,16 +117,16 @@ final class Blocklayout {
         return Tabledata.tdColdBase() + 23;
     }
     public static int bmGridX() {
-        return 20;
+        return 16;
     }
     public static int bmGridRow() {
-        return 21;
+        return 17;
     }
     public static int bmGridRows() {
-        return 22;
+        return 18;
     }
     public static int bmGridW() {
-        return 23;
+        return 19;
     }
     public static int bmGridPct() {
         return Tabledata.tdColdBase() + 42;
@@ -162,10 +162,10 @@ final class Blocklayout {
         return Tabledata.tdColdBase() + 24;
     }
     public static int bmBaseFirst() {
-        return 24;
+        return 20;
     }
     public static int bmBaseLast() {
-        return 25;
+        return 21;
     }
     public static int bmGridFlow() {
         return Tabledata.tdColdBase() + 25;
@@ -262,7 +262,7 @@ final class Blocklayout {
         if (box >= bmCount(model)) {
             return Sizing.szNoMax();
         }
-        return Port.cellsAt(model, (box * bmStride()) + bmMaxInlineSize());
+        return Tabledata.tdColdGet(model, box * bmStride(), bmMaxInlineSize());
     }
     public static int bmEdgeAvailOf(Port.Cells model, int box) {
         // D1857: the width box `box`'s kept percentage edges are resolved
@@ -303,8 +303,8 @@ final class Blocklayout {
                 return used;
             }
         }
-        int hi = Port.cellsAt(model, row + bmMaxInlineSize());
-        int lo = Port.cellsAt(model, row + bmMinInlineSize());
+        int hi = Tabledata.tdColdGet(model, row, bmMaxInlineSize());
+        int lo = Tabledata.tdColdGet(model, row, bmMinInlineSize());
         if (hi != Sizing.szNoMax()) {
             if (got > hi) {
                 got = hi;
@@ -365,8 +365,8 @@ final class Blocklayout {
         // Give a pushed box its §10.4 clamps: `min-inline-size` and
         // `max-inline-size`, the latter `sz-no-max` for `none` (D882). The
         // cells existed since D755 and no host wrote them.
-        Port.cellsSet(model, (box * bmStride()) + bmMinInlineSize(), minsize);
-        Port.cellsSet(model, (box * bmStride()) + bmMaxInlineSize(), maxsize);
+        Tabledata.tdColdPut(model, box * bmStride(), bmMinInlineSize(), minsize);
+        Tabledata.tdColdPut(model, box * bmStride(), bmMaxInlineSize(), maxsize);
         return 0;
     }
     public static int bmSetBorderBox(Port.Cells model, int box) {
@@ -610,8 +610,8 @@ final class Blocklayout {
     public static int bmSetBlockBounds(Port.Cells model, int box, int minsize, int maxsize) {
         // Give a pushed box its §10.7 clamps: the minimum and the maximum
         // block size, the latter `sz-no-max` for `none` (D884).
-        Port.cellsSet(model, (box * bmStride()) + bmMinBlock(), minsize);
-        Port.cellsSet(model, (box * bmStride()) + bmMaxBlock(), maxsize);
+        Tabledata.tdColdPut(model, box * bmStride(), bmMinBlock(), minsize);
+        Tabledata.tdColdPut(model, box * bmStride(), bmMaxBlock(), maxsize);
         return 0;
     }
     public static int bmSetBlockBoundPct(Port.Cells model, int box, int which, int pct) {
@@ -627,7 +627,7 @@ final class Blocklayout {
         if (box >= bmCount(model)) {
             return Sizing.szNoMax();
         }
-        return Port.cellsAt(model, (box * bmStride()) + bmMaxBlock());
+        return Tabledata.tdColdGet(model, box * bmStride(), bmMaxBlock());
     }
     public static int bmAtomicPctBlocks(Port.Cells model, Port.Cells boxes) {
         // 1 when some atomic inline (an inline-block: outer `inline`,
@@ -874,14 +874,15 @@ final class Blocklayout {
             }
         }
         if (Sizing.szIsAuto(lp) == 0) {
-            Port.cellsSet(model, row + bmMinBlock(), Port.cellsAt(model, row + bmMinBlock()) + bmLessEdges(Lu.luScale(cblock, lp, 6400), edges));
+            int had = Tabledata.tdColdGet(model, row, bmMinBlock());
+            Tabledata.tdColdPut(model, row, bmMinBlock(), had + bmLessEdges(Lu.luScale(cblock, lp, 6400), edges));
         }
         if (Sizing.szIsAuto(xp) == 0) {
             int xadd = Tabledata.tdColdGet(model, row, bmGridMaxAdd());
             if (Sizing.szIsAuto(xadd) == 1) {
                 xadd = 0;
             }
-            Port.cellsSet(model, row + bmMaxBlock(), bmLessEdges(Lu.luAdd(Lu.luScale(cblock, xp, 6400), xadd), edges));
+            Tabledata.tdColdPut(model, row, bmMaxBlock(), bmLessEdges(Lu.luAdd(Lu.luScale(cblock, xp, 6400), xadd), edges));
             Tabledata.tdColdPut(model, row, bmGridMaxAdd(), Sizing.szAuto());
         }
         Tabledata.tdColdPut(model, row, bmGridPct(), Sizing.szAuto());
@@ -1007,27 +1008,27 @@ final class Blocklayout {
                 Tabledata.tdColdPut(model, brow, bmGridMinPct() + j, bpct);
                 // D1856: the maximum's `calc()` length kept too.
                 if (j == 1) {
-                    int xadd = Port.cellsAt(model, brow + bmMaxBlock());
+                    int xadd = Tabledata.tdColdGet(model, brow, bmMaxBlock());
                     if (xadd != Sizing.szNoMax()) {
                         Tabledata.tdColdPut(model, brow, bmGridMaxAdd(), xadd);
                     }
-                    Port.cellsSet(model, brow + bmMaxBlock(), Sizing.szNoMax());
+                    Tabledata.tdColdPut(model, brow, bmMaxBlock(), Sizing.szNoMax());
                 }
                 Tabledata.tdColdPut(model, brow, bcell, Sizing.szAuto());
             } else if (Sizing.szIsAuto(bpct) == 0) {
                 if (Sizing.szIsAuto(cblock) == 0) {
-                    int bat = brow + (bmMinBlock() + j);
-                    int badd = Port.cellsAt(model, bat);
+                    int bat = bmMinBlock() + j;
+                    int badd = Tabledata.tdColdGet(model, brow, bat);
                     // AND WHAT A `calc()` ADDS (D908), which the
                     // clamp's cell holds; `none` is nothing added.
                     if (badd == Sizing.szNoMax()) {
                         badd = 0;
                     }
-                    Port.cellsSet(model, bat, Lu.luAdd(Lu.luScale(cblock, bpct, 6400), badd));
+                    Tabledata.tdColdPut(model, brow, bat, Lu.luAdd(Lu.luScale(cblock, bpct, 6400), badd));
                 } else if (j == 0) {
-                    Port.cellsSet(model, brow + bmMinBlock(), 0);
+                    Tabledata.tdColdPut(model, brow, bmMinBlock(), 0);
                 } else {
-                    Port.cellsSet(model, brow + bmMaxBlock(), Sizing.szNoMax());
+                    Tabledata.tdColdPut(model, brow, bmMaxBlock(), Sizing.szNoMax());
                 }
                 Tabledata.tdColdPut(model, brow, bcell, Sizing.szAuto());
             }
@@ -1041,8 +1042,8 @@ final class Blocklayout {
         if ((cflags & 2) == 2) {
             int cedges = Lu.luAdd(Port.cellsAt(model, crow + bmEdgesBlockStart()), Port.cellsAt(model, crow + bmEdgesBlockEnd()));
             int bsz = Port.cellsAt(model, crow + bmBlockSize());
-            int blo = Port.cellsAt(model, crow + bmMinBlock());
-            int bhi = Port.cellsAt(model, crow + bmMaxBlock());
+            int blo = Tabledata.tdColdGet(model, crow, bmMinBlock());
+            int bhi = Tabledata.tdColdGet(model, crow, bmMaxBlock());
             // `box-sizing: border-box` on the block axis (D885).
             // D1846: a grid item's kept percentages measure that box too.
             if ((pend & 8) == 8) {
@@ -1052,10 +1053,10 @@ final class Blocklayout {
                 Port.cellsSet(model, crow + bmBlockSize(), bmLessEdges(bsz, cedges));
             }
             if (blo > 0) {
-                Port.cellsSet(model, crow + bmMinBlock(), bmLessEdges(blo, cedges));
+                Tabledata.tdColdPut(model, crow, bmMinBlock(), bmLessEdges(blo, cedges));
             }
             if (bhi != Sizing.szNoMax()) {
-                Port.cellsSet(model, crow + bmMaxBlock(), bmLessEdges(bhi, cedges));
+                Tabledata.tdColdPut(model, crow, bmMaxBlock(), bmLessEdges(bhi, cedges));
             }
             Port.cellsSet(model, crow + bmBorderBox(), cflags - 2);
         }
@@ -1208,7 +1209,7 @@ final class Blocklayout {
         // overflows the item rather than growing it and the line.
         int hi = bmBlockMaxOf(model, box);
         if ((hi < 0) || (hi > inner)) {
-            Port.cellsSet(model, (box * bmStride()) + bmMaxBlock(), inner);
+            Tabledata.tdColdPut(model, box * bmStride(), bmMaxBlock(), inner);
         }
         return bmResolveKids(model, facts, boxes, kids, box, inner);
     }
@@ -1319,8 +1320,8 @@ final class Blocklayout {
             int cell = bmBoundPct() + j;
             int pct = Tabledata.tdColdGet(model, row, cell);
             if (Sizing.szIsAuto(pct) == 0) {
-                int at = row + (bmMinInlineSize() + j);
-                int add = Port.cellsAt(model, at);
+                int at = bmMinInlineSize() + j;
+                int add = Tabledata.tdColdGet(model, row, at);
                 // AND WHAT A `calc()` ADDS (D907), which the clamp's
                 // cell holds -- `none`'s marker being nothing added;
                 // after a first resolution the cell less it.
@@ -1330,7 +1331,7 @@ final class Blocklayout {
                 } else if (add == Sizing.szNoMax()) {
                     add = 0;
                 }
-                Port.cellsSet(model, at, Lu.luAdd(Lu.luScale(avail, pct, 6400), add));
+                Tabledata.tdColdPut(model, row, at, Lu.luAdd(Lu.luScale(avail, pct, 6400), add));
                 if (spend == 1) {
                     Tabledata.tdColdPut(model, row, cell, Sizing.szAuto());
                 }
@@ -1349,8 +1350,8 @@ final class Blocklayout {
             int edges = Lu.luAdd(Port.cellsAt(model, row + bmEdgesInlineStart()), Port.cellsAt(model, row + bmEdgesInlineEnd()));
             int pct = Tabledata.tdColdGet(model, row, bmInlinePct());
             int isz = Port.cellsAt(model, row + bmInlineSize());
-            int lo = Port.cellsAt(model, row + bmMinInlineSize());
-            int hi = Port.cellsAt(model, row + bmMaxInlineSize());
+            int lo = Tabledata.tdColdGet(model, row, bmMinInlineSize());
+            int hi = Tabledata.tdColdGet(model, row, bmMaxInlineSize());
             // A PERCENTAGE WIDTH STAYS ONE (D1232), its edges taken off
             // what it adds, as `calc(P% - edges)` would: `avail` is the
             // containing block as this walk sees it, which a grid area or
@@ -1367,10 +1368,10 @@ final class Blocklayout {
                 }
             }
             if (lo > 0) {
-                Port.cellsSet(model, row + bmMinInlineSize(), bmLessEdges(lo, edges));
+                Tabledata.tdColdPut(model, row, bmMinInlineSize(), bmLessEdges(lo, edges));
             }
             if (hi != Sizing.szNoMax()) {
-                Port.cellsSet(model, row + bmMaxInlineSize(), bmLessEdges(hi, edges));
+                Tabledata.tdColdPut(model, row, bmMaxInlineSize(), bmLessEdges(hi, edges));
             }
             Port.cellsSet(model, row + bmBorderBox(), flags - 1);
         }
@@ -1398,15 +1399,8 @@ final class Blocklayout {
         // `sz-inline-mm`'s to floor, as for any negative size.
         return Lu.luAdd(Lu.luScale(avail, pct, 6400), bmPctAddOf(model, box));
     }
-    public static int bmPushBounded(Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize, int bbs, int bbe, int bis, int bie, int minsize, int maxsize) {
-        // One box's model row with §10.4's two clamps as well (D755).
-        // 
-        // `bm-push-bordered` HANDS THIS THE DEFAULTS -- nought and
-        // `sz-no-max`, which are §10.4's own initial values -- so no caller
-        // of the older two has to change and an arena built by either reads
-        // as a document that declared neither property. That is D739's
-        // arrangement one field along, and it is the third time this row has
-        // grown without a caller noticing.
+    public static int bmPushCells(Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize, int bbs, int bbe, int bis, int bie) {
+        // A box's 24 row cells, with no cold record (D1854).
         int row = bmCount(model);
         Port.cellsPush(model, mbs);
         Port.cellsPush(model, mbe);
@@ -1422,14 +1416,10 @@ final class Blocklayout {
         Port.cellsPush(model, bbe);
         Port.cellsPush(model, bis);
         Port.cellsPush(model, bie);
-        Port.cellsPush(model, minsize);
-        Port.cellsPush(model, maxsize);
-        // D1774: then the hot cells past the sixteen, and no cold record
+        // D1774: then the hot cells past the fourteen, and no cold record
         // (`nome.tabledata`): every cold field reads its default, the
         // values the 69-cell row was pushed with.
         Port.cellsPush(model, 0);
-        Port.cellsPush(model, Sizing.szNoMax());
-        Port.cellsPush(model, 0);
         Port.cellsPush(model, 0);
         Port.cellsPush(model, 0);
         Port.cellsPush(model, 0);
@@ -1439,6 +1429,36 @@ final class Blocklayout {
         Port.cellsPush(model, Fragment.frNoBaseline());
         Port.cellsPush(model, -1);
         Port.cellsPush(model, -1);
+        return row;
+    }
+    public static int bmPushBounded(Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize, int bbs, int bbe, int bis, int bie, int minsize, int maxsize) {
+        // One box's model row with §10.4's two clamps as well (D755).
+        // 
+        // `bm-push-bordered` HANDS THIS THE DEFAULTS -- nought and
+        // `sz-no-max`, which are §10.4's own initial values -- so no caller
+        // of the older two has to change and an arena built by either reads
+        // as a document that declared neither property. That is D739's
+        // arrangement one field along, and it is the third time this row has
+        // grown without a caller noticing.
+        // D1854: a record a fixture left behind the last row (a cold field
+        // set before this push) is moved past the new row, its row's
+        // pointer with it -- no record may sit between two rows. Production
+        // fills each box into a one-row scratch (`lo-facts-box`), so there is
+        // none to move and this is one compare.
+        int tail = Tabledata.tdColdTrail(model);
+        int row = 0;
+        if (tail == 0) {
+            row = bmPushCells(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie, bsize, isize, bbs, bbe, bis, bie);
+        } else {
+            Port.Cells held = Port.newCells();
+            Tabledata.tdColdDetach(model, held, tail);
+            row = bmPushCells(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie, bsize, isize, bbs, bbe, bis, bie);
+            Tabledata.tdColdAttach(model, held);
+        }
+        // D1854: the two inline clamps are cold, so a bound other than
+        // §10.4's initial values makes the row's record.
+        Tabledata.tdColdPut(model, row * bmStride(), bmMinInlineSize(), minsize);
+        Tabledata.tdColdPut(model, row * bmStride(), bmMaxInlineSize(), maxsize);
         return row;
     }
     public static int bmSetGridLines(Port.Cells model, int box, int cs, int ce, int rs, int re) {

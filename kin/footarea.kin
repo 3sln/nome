@@ -13,7 +13,7 @@
             [nome.boxtree :refer [bt-build bx-count bx-at bf-el]]
             [nome.layoutfill :refer [lo-display lo-layout-facts]]
             [nome.adjoin :refer [af-set af-height-auto af-bfc]]
-            [nome.blocklayout :refer [bm-at bm-stride bm-block-size bm-inline-size
+            [nome.blocklayout :refer [bm-at bm-put bm-stride bm-block-size bm-inline-size
                                       bm-edges-block-start bm-edges-block-end
                                       bm-edges-inline-start bm-edges-inline-end
                                       bm-margin-block-start bm-margin-block-end
@@ -167,8 +167,8 @@
                       ^Cells index (new-cells) ^Cells ops (new-cells)]
                   (cells-set model (+ (* b (bm-stride)) (bm-inline-size)) (- bw edges))
                   (cells-set model (+ (* b (bm-stride)) (bm-block-size)) ch)
-                  (cells-set model (+ (* b (bm-stride)) (bm-min-block)) 0)
-                  (cells-set model (+ (* b (bm-stride)) (bm-max-block)) (sz-no-max))
+                  (bm-put model b (bm-min-block) 0)
+                  (bm-put model b (bm-max-block) (sz-no-max))
                   (af-set facts b (af-height-auto) 0)
                   (let [^I32 f (bl-layout frags links (new-cells) (new-cells)
                                           (new-cells) boxes kids facts (new-cells)

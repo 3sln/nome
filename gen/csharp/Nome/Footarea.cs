@@ -152,8 +152,8 @@ internal static class Footarea {
                     Port.Cells ops = Port.NewCells();
                     Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), bw - edges);
                     Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmBlockSize(), ch);
-                    Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmMinBlock(), 0);
-                    Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmMaxBlock(), Sizing.SzNoMax());
+                    Blocklayout.BmPut(model, b, Blocklayout.BmMinBlock(), 0);
+                    Blocklayout.BmPut(model, b, Blocklayout.BmMaxBlock(), Sizing.SzNoMax());
                     Adjoin.AfSet(facts, b, Adjoin.AfHeightAuto(), 0);
                     int f = Blocklayout.BlLayout(frags, links, Port.NewCells(), Port.NewCells(), Port.NewCells(), boxes, kids, facts, Port.NewCells(), model, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), b, pw, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
                     Port.CellsPush(@out, pg);

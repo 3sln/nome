@@ -1,0 +1,104 @@
+# D1854/D1855 gates on the final tree (rebased on a5da6ad1c, D1856/D1857's 54-field record)
+
+## remote run 51526697937 (inventory --base a5da6ad1c --expect-identical)
+  gate            result   duration
+  unit            PASS     449s     
+  limits          PASS     808s     
+  identity        PASS     366s     
+  driver          PASS     754s     
+  check           PASS     335s     
+  harnesses       PASS     371s     
+  wpt             PASS     795s     
+  reftest         PASS     550s     
+  fuzz-replay     PASS     832s     
+  repeat          PASS     563s     
+  settings        PASS     1376s    
+  embedders       PASS     420s     
+  fragassert      PASS     358s     
+  bglazy          PASS     813s     
+  bg-stream       PASS     797s     
+  drift           PASS     255s     
+  positioned      PASS     252s     
+  absolute        PASS     315s     
+  annot           PASS     305s     
+  blend           PASS     347s     
+  blur            PASS     298s     
+  cascade         PASS     256s     
+  color           PASS     294s     
+  computed        PASS     266s     
+  contentlist     PASS     314s     
+  convert         PASS     248s     
+  counters        PASS     261s     
+  cssparse        PASS     253s     
+  csstokens       PASS     281s     
+  driverrows      PASS     476s     
+  exclusion       PASS     300s     
+  extension       PASS     263s     
+  fontface        PASS     248s     
+  fontmatch       PASS     242s     
+  fontpick        PASS     244s     
+  fontrun         PASS     303s     
+  gif             PASS     271s     
+  imageset        PASS     273s     
+  impose          PASS     371s     
+  leader          PASS     303s     
+  lengths         PASS     263s     
+  lines           PASS     350s     
+  link            PASS     267s     
+  logical         PASS     263s     
+  mask            PASS     316s     
+  media           PASS     280s     
+  mix             PASS     641s     
+  namedpage       PASS     198s     
+  pagesel         PASS     278s     
+  pagesize        PASS     204s     
+  pdfimage        PASS     326s     
+  png             PASS     317s     
+  pngread         PASS     314s     
+  props           PASS     258s     
+  selectors       PASS     291s     
+  shape           PASS     193s     
+  softmask        PASS     281s     
+  stringset       PASS     275s     
+  supports        PASS     306s     
+  surface         PASS     326s     
+  values          PASS     304s     
+  woff            PASS     273s     
+  woff2           PASS     270s     
+  xref            PASS     260s     
+  boxtree         PASS     261s     
+  driverua        PASS     435s     
+  ua              PASS     264s     
+  fonts           PASS     1224s    
+  go-context      PASS     529s     
+
+  inventory: build 329s, render 804s, merge 20s
+  inventory 1834 inputs in 32 shards; 1834 byte-identical; the four hosts agree on every PDF ; changes: []
+  VERDICT PASS 1834 inputs, 0 changed (expect identical)
+
+
+## local
+engine (NOME_REQUIRE_TOOLS=1): rc=0, 0 FAIL
+jp2: rc=0, 0 FAIL
+webp: rc=0, 0 FAIL
+acceptance --verify (72 PASS): rc=0, 0 FAIL
+docs --check: rc=0, 0 FAIL
+api-diff: rc=0, 0 FAIL
+seams: rc=0, 0 FAIL
+release-check: rc=0, 0 FAIL
+tables: rc=0, 0 FAIL
+research-index: rc=0, 0 FAIL
+docs --lint: rc=0, 0 FAIL
+gen kin/hello.kin: rc=0, 0 FAIL
+ci reach --base main: rc=0, 0 FAIL
+go unit 1837 laws, limits memory ok (24 a box within 26; memory-peak 297 under 312)
+
+(an earlier run, 51507923314 on 3b7740243, failed jp2 and webp on the runner's tools: dwebp not on PATH,
+jp2 107 cases and 0 pages against 144 and 7 here. Both run green locally; this run's set leaves them to local.)
+
+## mutants
+limits memory, guard on the pre-D1854 tree (clamps hot): FAIL memory: dense model: 28 cells a box added (151200 over 5400 boxes), the widest other per-box arena is 26
+limits memory, every box a cold record (lo-facts-commit): FAIL memory: dense model: 76 cells a box added (410400 over 5400 boxes), the widest other per-box arena is 26
+modelmetatest, td-cold-attach not re-pointing the owner: --- FAIL: TestARowPushedAfterARecordMovesItPastTheRows
+modelmetatest, td-cold-trail always 0: --- FAIL: TestARowPushedAfterARecordMovesItPastTheRows
+fixed tree: limits memory ok (24 a box, within 26); memory-peak ok (297 under 312); engine D1795 ok

@@ -74,10 +74,10 @@ pub fn bm_border_inline_end() -> i32 {
     return 13;
 }
 pub fn bm_min_inline_size() -> i32 {
-    return 14;
+    return td_cold_base() + 50;
 }
 pub fn bm_max_inline_size() -> i32 {
-    return 15;
+    return td_cold_base() + 51;
 }
 pub fn bm_inline_pct() -> i32 {
     return td_cold_base() + 0;
@@ -92,16 +92,16 @@ pub fn bm_block_pct() -> i32 {
     return td_cold_base() + 11;
 }
 pub fn bm_min_block() -> i32 {
-    return 16;
+    return td_cold_base() + 52;
 }
 pub fn bm_max_block() -> i32 {
-    return 17;
+    return td_cold_base() + 53;
 }
 pub fn bm_block_bound_pct() -> i32 {
     return td_cold_base() + 12;
 }
 pub fn bm_border_box() -> i32 {
-    return 18;
+    return 14;
 }
 pub fn bm_inline_pct_add() -> i32 {
     return td_cold_base() + 16;
@@ -125,7 +125,7 @@ pub fn bm_flex_dir() -> i32 {
     return td_cold_base() + 19;
 }
 pub fn bm_justify() -> i32 {
-    return 19;
+    return 15;
 }
 pub fn bm_col_gap() -> i32 {
     return td_cold_base() + 20;
@@ -140,16 +140,16 @@ pub fn bm_cross_gap() -> i32 {
     return td_cold_base() + 23;
 }
 pub fn bm_grid_x() -> i32 {
-    return 20;
+    return 16;
 }
 pub fn bm_grid_row() -> i32 {
-    return 21;
+    return 17;
 }
 pub fn bm_grid_rows() -> i32 {
-    return 22;
+    return 18;
 }
 pub fn bm_grid_w() -> i32 {
-    return 23;
+    return 19;
 }
 pub fn bm_grid_pct() -> i32 {
     return td_cold_base() + 42;
@@ -185,10 +185,10 @@ pub fn bm_shrunk() -> i32 {
     return td_cold_base() + 24;
 }
 pub fn bm_base_first() -> i32 {
-    return 24;
+    return 20;
 }
 pub fn bm_base_last() -> i32 {
-    return 25;
+    return 21;
 }
 pub fn bm_grid_flow() -> i32 {
     return td_cold_base() + 25;
@@ -285,7 +285,7 @@ pub fn bm_max_of(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     if r#box >= bm_count(model) {
         return sz_no_max();
     }
-    return crate::port::cells_at(model, (r#box * bm_stride()) + bm_max_inline_size());
+    return td_cold_get(model, r#box * bm_stride(), bm_max_inline_size());
 }
 pub fn bm_edge_avail_of(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     // D1857: the width box `box`'s kept percentage edges are resolved
@@ -326,8 +326,8 @@ pub fn bm_clamp_inline(model: &mut crate::port::Cells, r#box: i32, used: i32) ->
             return used;
         }
     }
-    let hi: i32 = crate::port::cells_at(model, row + bm_max_inline_size());
-    let lo: i32 = crate::port::cells_at(model, row + bm_min_inline_size());
+    let hi: i32 = td_cold_get(model, row, bm_max_inline_size());
+    let lo: i32 = td_cold_get(model, row, bm_min_inline_size());
     if hi != sz_no_max() {
         if got > hi {
             got = hi;
@@ -388,8 +388,8 @@ pub fn bm_set_bounds(mut model: &mut crate::port::Cells, r#box: i32, minsize: i3
     // Give a pushed box its §10.4 clamps: `min-inline-size` and
     // `max-inline-size`, the latter `sz-no-max` for `none` (D882). The
     // cells existed since D755 and no host wrote them.
-    crate::port::cells_set(model, (r#box * bm_stride()) + bm_min_inline_size(), minsize);
-    crate::port::cells_set(model, (r#box * bm_stride()) + bm_max_inline_size(), maxsize);
+    td_cold_put(model, r#box * bm_stride(), bm_min_inline_size(), minsize);
+    td_cold_put(model, r#box * bm_stride(), bm_max_inline_size(), maxsize);
     return 0;
 }
 pub fn bm_set_border_box(mut model: &mut crate::port::Cells, r#box: i32) -> i32 {
@@ -633,8 +633,8 @@ pub fn bm_set_block_pct(mut model: &mut crate::port::Cells, r#box: i32, pct: i32
 pub fn bm_set_block_bounds(mut model: &mut crate::port::Cells, r#box: i32, minsize: i32, maxsize: i32) -> i32 {
     // Give a pushed box its §10.7 clamps: the minimum and the maximum
     // block size, the latter `sz-no-max` for `none` (D884).
-    crate::port::cells_set(model, (r#box * bm_stride()) + bm_min_block(), minsize);
-    crate::port::cells_set(model, (r#box * bm_stride()) + bm_max_block(), maxsize);
+    td_cold_put(model, r#box * bm_stride(), bm_min_block(), minsize);
+    td_cold_put(model, r#box * bm_stride(), bm_max_block(), maxsize);
     return 0;
 }
 pub fn bm_set_block_bound_pct(mut model: &mut crate::port::Cells, r#box: i32, which: i32, pct: i32) -> i32 {
@@ -650,7 +650,7 @@ pub fn bm_block_max_of(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     if r#box >= bm_count(model) {
         return sz_no_max();
     }
-    return crate::port::cells_at(model, (r#box * bm_stride()) + bm_max_block());
+    return td_cold_get(model, r#box * bm_stride(), bm_max_block());
 }
 pub fn bm_atomic_pct_blocks(model: &mut crate::port::Cells, boxes: &mut crate::port::Cells) -> i32 {
     // 1 when some atomic inline (an inline-block: outer `inline`,
@@ -897,14 +897,15 @@ pub(crate) fn bm_grid_unstash(mut model: &mut crate::port::Cells, mut facts: &mu
         }
     }
     if sz_is_auto(lp) == 0 {
-        crate::port::cells_set(model, row + bm_min_block(), crate::port::cells_at(model, row + bm_min_block()) + bm_less_edges(lu_scale(cblock, lp, 6400), edges));
+        let had: i32 = td_cold_get(model, row, bm_min_block());
+        td_cold_put(model, row, bm_min_block(), had + bm_less_edges(lu_scale(cblock, lp, 6400), edges));
     }
     if sz_is_auto(xp) == 0 {
         let mut xadd: i32 = td_cold_get(model, row, bm_grid_max_add());
         if sz_is_auto(xadd) == 1 {
             xadd = 0;
         }
-        crate::port::cells_set(model, row + bm_max_block(), bm_less_edges(lu_add(lu_scale(cblock, xp, 6400), xadd), edges));
+        td_cold_put(model, row, bm_max_block(), bm_less_edges(lu_add(lu_scale(cblock, xp, 6400), xadd), edges));
         td_cold_put(model, row, bm_grid_max_add(), sz_auto());
     }
     td_cold_put(model, row, bm_grid_pct(), sz_auto());
@@ -1030,27 +1031,27 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
             td_cold_put(model, brow, bm_grid_min_pct() + j, bpct);
             // D1856: the maximum's `calc()` length kept too.
             if j == 1 {
-                let xadd: i32 = crate::port::cells_at(model, brow + bm_max_block());
+                let xadd: i32 = td_cold_get(model, brow, bm_max_block());
                 if xadd != sz_no_max() {
                     td_cold_put(model, brow, bm_grid_max_add(), xadd);
                 }
-                crate::port::cells_set(model, brow + bm_max_block(), sz_no_max());
+                td_cold_put(model, brow, bm_max_block(), sz_no_max());
             }
             td_cold_put(model, brow, bcell, sz_auto());
         } else if sz_is_auto(bpct) == 0 {
             if sz_is_auto(cblock) == 0 {
-                let bat: i32 = brow + (bm_min_block() + j);
-                let mut badd: i32 = crate::port::cells_at(model, bat);
+                let bat: i32 = bm_min_block() + j;
+                let mut badd: i32 = td_cold_get(model, brow, bat);
                 // AND WHAT A `calc()` ADDS (D908), which the
                 // clamp's cell holds; `none` is nothing added.
                 if badd == sz_no_max() {
                     badd = 0;
                 }
-                crate::port::cells_set(model, bat, lu_add(lu_scale(cblock, bpct, 6400), badd));
+                td_cold_put(model, brow, bat, lu_add(lu_scale(cblock, bpct, 6400), badd));
             } else if j == 0 {
-                crate::port::cells_set(model, brow + bm_min_block(), 0);
+                td_cold_put(model, brow, bm_min_block(), 0);
             } else {
-                crate::port::cells_set(model, brow + bm_max_block(), sz_no_max());
+                td_cold_put(model, brow, bm_max_block(), sz_no_max());
             }
             td_cold_put(model, brow, bcell, sz_auto());
         }
@@ -1064,8 +1065,8 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
     if (cflags & 2) == 2 {
         let cedges: i32 = lu_add(crate::port::cells_at(model, crow + bm_edges_block_start()), crate::port::cells_at(model, crow + bm_edges_block_end()));
         let bsz: i32 = crate::port::cells_at(model, crow + bm_block_size());
-        let blo: i32 = crate::port::cells_at(model, crow + bm_min_block());
-        let bhi: i32 = crate::port::cells_at(model, crow + bm_max_block());
+        let blo: i32 = td_cold_get(model, crow, bm_min_block());
+        let bhi: i32 = td_cold_get(model, crow, bm_max_block());
         // `box-sizing: border-box` on the block axis (D885).
         // D1846: a grid item's kept percentages measure that box too.
         if (pend & 8) == 8 {
@@ -1075,10 +1076,10 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
             crate::port::cells_set(model, crow + bm_block_size(), bm_less_edges(bsz, cedges));
         }
         if blo > 0 {
-            crate::port::cells_set(model, crow + bm_min_block(), bm_less_edges(blo, cedges));
+            td_cold_put(model, crow, bm_min_block(), bm_less_edges(blo, cedges));
         }
         if bhi != sz_no_max() {
-            crate::port::cells_set(model, crow + bm_max_block(), bm_less_edges(bhi, cedges));
+            td_cold_put(model, crow, bm_max_block(), bm_less_edges(bhi, cedges));
         }
         crate::port::cells_set(model, crow + bm_border_box(), cflags - 2);
     }
@@ -1231,7 +1232,7 @@ pub fn bm_resolve_stretched(mut model: &mut crate::port::Cells, mut facts: &mut 
     // overflows the item rather than growing it and the line.
     let hi: i32 = bm_block_max_of(model, r#box);
     if (hi < 0) || (hi > inner) {
-        crate::port::cells_set(model, (r#box * bm_stride()) + bm_max_block(), inner);
+        td_cold_put(model, r#box * bm_stride(), bm_max_block(), inner);
     }
     return bm_resolve_kids(model, facts, boxes, kids, r#box, inner);
 }
@@ -1342,8 +1343,8 @@ pub fn bm_resolve_edges_in(mut model: &mut crate::port::Cells, r#box: i32, avail
         let cell: i32 = bm_bound_pct() + j;
         let pct: i32 = td_cold_get(model, row, cell);
         if sz_is_auto(pct) == 0 {
-            let at: i32 = row + (bm_min_inline_size() + j);
-            let mut add: i32 = crate::port::cells_at(model, at);
+            let at: i32 = bm_min_inline_size() + j;
+            let mut add: i32 = td_cold_get(model, row, at);
             // AND WHAT A `calc()` ADDS (D907), which the clamp's
             // cell holds -- `none`'s marker being nothing added;
             // after a first resolution the cell less it.
@@ -1353,7 +1354,7 @@ pub fn bm_resolve_edges_in(mut model: &mut crate::port::Cells, r#box: i32, avail
             } else if add == sz_no_max() {
                 add = 0;
             }
-            crate::port::cells_set(model, at, lu_add(lu_scale(avail, pct, 6400), add));
+            td_cold_put(model, row, at, lu_add(lu_scale(avail, pct, 6400), add));
             if spend == 1 {
                 td_cold_put(model, row, cell, sz_auto());
             }
@@ -1372,8 +1373,8 @@ pub fn bm_resolve_edges_in(mut model: &mut crate::port::Cells, r#box: i32, avail
         let edges: i32 = lu_add(crate::port::cells_at(model, row + bm_edges_inline_start()), crate::port::cells_at(model, row + bm_edges_inline_end()));
         let pct: i32 = td_cold_get(model, row, bm_inline_pct());
         let isz: i32 = crate::port::cells_at(model, row + bm_inline_size());
-        let lo: i32 = crate::port::cells_at(model, row + bm_min_inline_size());
-        let hi: i32 = crate::port::cells_at(model, row + bm_max_inline_size());
+        let lo: i32 = td_cold_get(model, row, bm_min_inline_size());
+        let hi: i32 = td_cold_get(model, row, bm_max_inline_size());
         // A PERCENTAGE WIDTH STAYS ONE (D1232), its edges taken off
         // what it adds, as `calc(P% - edges)` would: `avail` is the
         // containing block as this walk sees it, which a grid area or
@@ -1390,10 +1391,10 @@ pub fn bm_resolve_edges_in(mut model: &mut crate::port::Cells, r#box: i32, avail
             }
         }
         if lo > 0 {
-            crate::port::cells_set(model, row + bm_min_inline_size(), bm_less_edges(lo, edges));
+            td_cold_put(model, row, bm_min_inline_size(), bm_less_edges(lo, edges));
         }
         if hi != sz_no_max() {
-            crate::port::cells_set(model, row + bm_max_inline_size(), bm_less_edges(hi, edges));
+            td_cold_put(model, row, bm_max_inline_size(), bm_less_edges(hi, edges));
         }
         crate::port::cells_set(model, row + bm_border_box(), flags - 1);
     }
@@ -1421,15 +1422,8 @@ pub fn bm_used_inline(model: &mut crate::port::Cells, r#box: i32, avail: i32) ->
     // `sz-inline-mm`'s to floor, as for any negative size.
     return lu_add(lu_scale(avail, pct, 6400), bm_pct_add_of(model, r#box));
 }
-pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, mis: i32, mie: i32, ebs: i32, ebe: i32, eis: i32, eie: i32, bsize: i32, isize: i32, bbs: i32, bbe: i32, bis: i32, bie: i32, minsize: i32, maxsize: i32) -> i32 {
-    // One box's model row with §10.4's two clamps as well (D755).
-    // 
-    // `bm-push-bordered` HANDS THIS THE DEFAULTS -- nought and
-    // `sz-no-max`, which are §10.4's own initial values -- so no caller
-    // of the older two has to change and an arena built by either reads
-    // as a document that declared neither property. That is D739's
-    // arrangement one field along, and it is the third time this row has
-    // grown without a caller noticing.
+pub(crate) fn bm_push_cells(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, mis: i32, mie: i32, ebs: i32, ebe: i32, eis: i32, eie: i32, bsize: i32, isize: i32, bbs: i32, bbe: i32, bis: i32, bie: i32) -> i32 {
+    // A box's 24 row cells, with no cold record (D1854).
     let row: i32 = bm_count(model);
     crate::port::cells_push(model, mbs);
     crate::port::cells_push(model, mbe);
@@ -1445,14 +1439,10 @@ pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, m
     crate::port::cells_push(model, bbe);
     crate::port::cells_push(model, bis);
     crate::port::cells_push(model, bie);
-    crate::port::cells_push(model, minsize);
-    crate::port::cells_push(model, maxsize);
-    // D1774: then the hot cells past the sixteen, and no cold record
+    // D1774: then the hot cells past the fourteen, and no cold record
     // (`nome.tabledata`): every cold field reads its default, the
     // values the 69-cell row was pushed with.
     crate::port::cells_push(model, 0);
-    crate::port::cells_push(model, sz_no_max());
-    crate::port::cells_push(model, 0);
     crate::port::cells_push(model, 0);
     crate::port::cells_push(model, 0);
     crate::port::cells_push(model, 0);
@@ -1462,6 +1452,36 @@ pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, m
     crate::port::cells_push(model, fr_no_baseline());
     crate::port::cells_push(model, -1);
     crate::port::cells_push(model, -1);
+    return row;
+}
+pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, mis: i32, mie: i32, ebs: i32, ebe: i32, eis: i32, eie: i32, bsize: i32, isize: i32, bbs: i32, bbe: i32, bis: i32, bie: i32, minsize: i32, maxsize: i32) -> i32 {
+    // One box's model row with §10.4's two clamps as well (D755).
+    // 
+    // `bm-push-bordered` HANDS THIS THE DEFAULTS -- nought and
+    // `sz-no-max`, which are §10.4's own initial values -- so no caller
+    // of the older two has to change and an arena built by either reads
+    // as a document that declared neither property. That is D739's
+    // arrangement one field along, and it is the third time this row has
+    // grown without a caller noticing.
+    // D1854: a record a fixture left behind the last row (a cold field
+    // set before this push) is moved past the new row, its row's
+    // pointer with it -- no record may sit between two rows. Production
+    // fills each box into a one-row scratch (`lo-facts-box`), so there is
+    // none to move and this is one compare.
+    let tail: i32 = td_cold_trail(model);
+    let mut row: i32 = 0;
+    if tail == 0 {
+        row = bm_push_cells(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie, bsize, isize, bbs, bbe, bis, bie);
+    } else {
+        let held: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        td_cold_detach(model, held, tail);
+        row = bm_push_cells(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie, bsize, isize, bbs, bbe, bis, bie);
+        td_cold_attach(model, held);
+    }
+    // D1854: the two inline clamps are cold, so a bound other than
+    // §10.4's initial values makes the row's record.
+    td_cold_put(model, row * bm_stride(), bm_min_inline_size(), minsize);
+    td_cold_put(model, row * bm_stride(), bm_max_inline_size(), maxsize);
     return row;
 }
 pub fn bm_set_grid_lines(mut model: &mut crate::port::Cells, r#box: i32, cs: i32, ce: i32, rs: i32, re: i32) -> i32 {

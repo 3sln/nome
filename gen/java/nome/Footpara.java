@@ -659,8 +659,8 @@ final class Footpara {
         Port.cellsSet(model, (broot * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), avail);
         Tabledata.tdColdPut(model, broot * Blocklayout.bmStride(), Blocklayout.bmInlinePct(), Sizing.szAuto());
         Port.cellsSet(model, (broot * Blocklayout.bmStride()) + Blocklayout.bmBlockSize(), Sizing.szAuto());
-        Port.cellsSet(model, (broot * Blocklayout.bmStride()) + Blocklayout.bmMinBlock(), 0);
-        Port.cellsSet(model, (broot * Blocklayout.bmStride()) + Blocklayout.bmMaxBlock(), Sizing.szNoMax());
+        Tabledata.tdColdPut(model, broot * Blocklayout.bmStride(), Blocklayout.bmMinBlock(), 0);
+        Tabledata.tdColdPut(model, broot * Blocklayout.bmStride(), Blocklayout.bmMaxBlock(), Sizing.szNoMax());
         Port.cellsSet(model, (broot * Blocklayout.bmStride()) + Blocklayout.bmEdgesInlineStart(), 0);
         Port.cellsSet(model, (broot * Blocklayout.bmStride()) + Blocklayout.bmEdgesInlineEnd(), 0);
         Port.cellsSet(model, (broot * Blocklayout.bmStride()) + Blocklayout.bmEdgesBlockStart(), 0);

@@ -1,0 +1,96 @@
+## single2000
+boxes 1199305 inputs 1
+ 0 margin-block-start   nondefault         3 (  0.00%) docs   1 reads/box    74.7 writes/box  0.50
+ 1 margin-block-end     nondefault         6 (  0.00%) docs   1 reads/box     7.0 writes/box  0.50
+ 2 margin-inline-start  nondefault         0 (  0.00%) docs   0 reads/box    15.1 writes/box  0.50
+ 3 margin-inline-end    nondefault         0 (  0.00%) docs   0 reads/box    15.1 writes/box  0.50
+ 4 edges-block-start    nondefault    558923 ( 46.60%) docs   1 reads/box     9.9 writes/box  0.50
+ 5 edges-block-end      nondefault    558923 ( 46.60%) docs   1 reads/box     7.5 writes/box  0.50
+ 6 edges-inline-start   nondefault    558922 ( 46.60%) docs   1 reads/box    30.0 writes/box  0.50
+ 7 edges-inline-end     nondefault    558922 ( 46.60%) docs   1 reads/box    28.5 writes/box  0.50
+ 8 block-size           nondefault   1199305 (100.00%) docs   1 reads/box     8.0 writes/box  0.46
+ 9 inline-size          nondefault   1199305 (100.00%) docs   1 reads/box    19.0 writes/box  0.50
+10 border-block-start   nondefault    558909 ( 46.60%) docs   1 reads/box     7.5 writes/box  0.47
+11 border-block-end     nondefault    558923 ( 46.60%) docs   1 reads/box     7.5 writes/box  0.47
+12 border-inline-start  nondefault         0 (  0.00%) docs   0 reads/box     7.5 writes/box  0.47
+13 border-inline-end    nondefault         0 (  0.00%) docs   0 reads/box     7.5 writes/box  0.47
+14 min-inline           nondefault         0 (  0.00%) docs   0 reads/box    19.0 writes/box  0.00
+15 max-inline           nondefault         1 (  0.00%) docs   1 reads/box    19.0 writes/box  0.00
+16 min-block            nondefault         0 (  0.00%) docs   0 reads/box    14.0 writes/box  0.00
+17 max-block            nondefault         0 (  0.00%) docs   0 reads/box    13.0 writes/box  0.00
+18 border-box           nondefault    554380 ( 46.23%) docs   1 reads/box    46.8 writes/box  0.92
+19 justify              nondefault   1199303 (100.00%) docs   1 reads/box     7.0 writes/box  0.00
+20 grid-x               nondefault    515928 ( 43.02%) docs   1 reads/box     7.0 writes/box  0.47
+21 grid-row             nondefault         0 (  0.00%) docs   0 reads/box     7.0 writes/box  0.00
+22 grid-rows            nondefault         0 (  0.00%) docs   0 reads/box     7.0 writes/box  0.00
+23 grid-w               nondefault    558922 ( 46.60%) docs   1 reads/box     7.0 writes/box  0.47
+24 base-first           nondefault    554380 ( 46.23%) docs   1 reads/box     7.5 writes/box  0.46
+25 base-last            nondefault    554380 ( 46.23%) docs   1 reads/box     7.0 writes/box  0.46
+26 slot                 nondefault    601920 ( 50.19%) docs   1 reads/box   362.1 writes/box  1.51
+27 cold                 nondefault         1 (  0.00%) docs   1 reads/box   112.7 writes/box  0.00
+## book96
+boxes 112726 inputs 1
+ 0 margin-block-start   nondefault      1825 (  1.62%) docs   1 reads/box    27.7 writes/box  0.06
+ 1 margin-block-end     nondefault      2017 (  1.79%) docs   1 reads/box     9.6 writes/box  0.06
+ 2 margin-inline-start  nondefault       577 (  0.51%) docs   1 reads/box    19.9 writes/box  0.06
+ 3 margin-inline-end    nondefault       192 (  0.17%) docs   1 reads/box    19.4 writes/box  0.06
+ 4 edges-block-start    nondefault      4608 (  4.09%) docs   1 reads/box    18.7 writes/box  0.06
+ 5 edges-block-end      nondefault      4608 (  4.09%) docs   1 reads/box    10.8 writes/box  0.06
+ 6 edges-inline-start   nondefault      5634 (  5.00%) docs   1 reads/box    37.9 writes/box  0.06
+ 7 edges-inline-end     nondefault      4608 (  4.09%) docs   1 reads/box    32.6 writes/box  0.06
+ 8 block-size           nondefault    112726 (100.00%) docs   1 reads/box    15.5 writes/box  0.13
+ 9 inline-size          nondefault    112726 (100.00%) docs   1 reads/box    21.0 writes/box  0.07
+10 border-block-start   nondefault      4608 (  4.09%) docs   1 reads/box    10.1 writes/box  0.04
+11 border-block-end     nondefault      4608 (  4.09%) docs   1 reads/box    10.1 writes/box  0.04
+12 border-inline-start  nondefault      5154 (  4.57%) docs   1 reads/box    10.1 writes/box  0.04
+13 border-inline-end    nondefault      4608 (  4.09%) docs   1 reads/box    10.1 writes/box  0.04
+14 min-inline           nondefault         0 (  0.00%) docs   0 reads/box    14.6 writes/box  0.00
+15 max-inline           nondefault         0 (  0.00%) docs   0 reads/box    14.6 writes/box  0.00
+16 min-block            nondefault         0 (  0.00%) docs   0 reads/box    12.8 writes/box  0.00
+17 max-block            nondefault         0 (  0.00%) docs   0 reads/box    12.1 writes/box  0.00
+18 border-box           nondefault     13346 ( 11.84%) docs   1 reads/box    66.2 writes/box  0.12
+19 justify              nondefault    102068 ( 90.55%) docs   1 reads/box     5.0 writes/box  0.00
+20 grid-x               nondefault      2880 (  2.55%) docs   1 reads/box     5.3 writes/box  0.04
+21 grid-row             nondefault         0 (  0.00%) docs   0 reads/box     5.0 writes/box  0.00
+22 grid-rows            nondefault         0 (  0.00%) docs   0 reads/box     5.0 writes/box  0.00
+23 grid-w               nondefault      4320 (  3.83%) docs   1 reads/box     5.3 writes/box  0.04
+24 base-first           nondefault     13346 ( 11.84%) docs   1 reads/box     7.5 writes/box  0.13
+25 base-last            nondefault     13346 ( 11.84%) docs   1 reads/box     7.3 writes/box  0.13
+26 slot                 nondefault      6336 (  5.62%) docs   1 reads/box   421.3 writes/box  0.06
+27 cold                 nondefault       673 (  0.60%) docs   1 reads/box   143.3 writes/box  0.00
+## small-*
+Traceback (most recent call last):
+  File "/private/tmp/claude-501/s/268018980778/scratchpad/d1854/bin/cenagg.py", line 8, in <module>
+    for line in open(fn, errors='replace'):
+                ~~~~^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/private/tmp/claude-501/s/268018980778/scratchpad/d1854/cen/small-*.txt'
+## small40
+boxes 4160 inputs 40
+ 0 margin-block-start   nondefault       100 (  2.40%) docs  40 reads/box    54.9 writes/box  0.36
+ 1 margin-block-end     nondefault       273 (  6.56%) docs  40 reads/box     4.2 writes/box  0.36
+ 2 margin-inline-start  nondefault         0 (  0.00%) docs   0 reads/box    10.7 writes/box  0.36
+ 3 margin-inline-end    nondefault         0 (  0.00%) docs   0 reads/box    10.6 writes/box  0.36
+ 4 edges-block-start    nondefault      1184 ( 28.46%) docs  20 reads/box     7.7 writes/box  0.36
+ 5 edges-block-end      nondefault      1164 ( 27.98%) docs  20 reads/box     4.4 writes/box  0.36
+ 6 edges-inline-start   nondefault      1164 ( 27.98%) docs  20 reads/box    23.6 writes/box  0.36
+ 7 edges-inline-end     nondefault      1164 ( 27.98%) docs  20 reads/box    22.1 writes/box  0.36
+ 8 block-size           nondefault      4160 (100.00%) docs  40 reads/box     5.1 writes/box  0.36
+ 9 inline-size          nondefault      4160 (100.00%) docs  40 reads/box    13.4 writes/box  0.36
+10 border-block-start   nondefault      1184 ( 28.46%) docs  20 reads/box     4.0 writes/box  0.28
+11 border-block-end     nondefault      1164 ( 27.98%) docs  20 reads/box     4.0 writes/box  0.28
+12 border-inline-start  nondefault      1164 ( 27.98%) docs  20 reads/box     4.0 writes/box  0.28
+13 border-inline-end    nondefault      1164 ( 27.98%) docs  20 reads/box     4.0 writes/box  0.28
+14 min-inline           nondefault         0 (  0.00%) docs   0 reads/box    11.8 writes/box  0.00
+15 max-inline           nondefault         0 (  0.00%) docs   0 reads/box    11.8 writes/box  0.00
+16 min-block            nondefault         0 (  0.00%) docs   0 reads/box     8.6 writes/box  0.00
+17 max-block            nondefault         0 (  0.00%) docs   0 reads/box     7.3 writes/box  0.00
+18 border-box           nondefault      1437 ( 34.54%) docs  40 reads/box    39.4 writes/box  0.36
+19 justify              nondefault      3900 ( 93.75%) docs  40 reads/box     2.6 writes/box  0.00
+20 grid-x               nondefault       858 ( 20.62%) docs  20 reads/box     2.9 writes/box  0.28
+21 grid-row             nondefault         0 (  0.00%) docs   0 reads/box     2.6 writes/box  0.00
+22 grid-rows            nondefault         0 (  0.00%) docs   0 reads/box     2.6 writes/box  0.00
+23 grid-w               nondefault      1144 ( 27.50%) docs  20 reads/box     2.9 writes/box  0.28
+24 base-first           nondefault      1437 ( 34.54%) docs  40 reads/box     3.9 writes/box  0.36
+25 base-last            nondefault      1437 ( 34.54%) docs  40 reads/box     3.4 writes/box  0.36
+26 slot                 nondefault      1490 ( 35.82%) docs  20 reads/box   318.2 writes/box  0.36
+27 cold                 nondefault        20 (  0.48%) docs  20 reads/box    98.9 writes/box  0.00

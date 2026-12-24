@@ -14,6 +14,7 @@ import (
 	"nome/nome"
 	"nome/port"
 	"nome/tablegrid"
+	"nome/textpass"
 )
 
 func measureFootnoteWork(pages, padding int, stopAt uint64) (uint64, uint64, error) {
@@ -147,7 +148,15 @@ func checkArenas() error {
 	}
 	// Even one more box beyond the effective grant must exhaust the
 	// measured dense stride. An optional tail cannot lower this grant.
-	if used > available || used+int64(large[2]-small[2]) <= available {
+	// D1854: the model's row (24) is no longer the widest per-node arena,
+	// the text cache's 26 is, so the grant is tight against the wider of
+	// the measured model slope and that stride -- and a model that grows
+	// past it still fails the first half.
+	wide := int64(large[2] - small[2])
+	if cache := int64(textpass.TcStride()) * 7 * n; cache > wide {
+		wide = cache
+	}
+	if used > available || grant*wide+wide <= available {
 		fmt.Println("  FAIL D1795 node grant does not fit the measured model slope tightly")
 		bad = true
 	}

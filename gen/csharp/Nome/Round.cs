@@ -5381,7 +5381,7 @@ internal static class Round {
                                 int basis = Port.CellsAt(widths, b);
                                 if ((cmax >= 0) && (basis > 0)) {
                                     int amax = Lu.LuScale(cmax, w, basis);
-                                    Port.CellsSet(model, at + Blocklayout.BmMaxInlineSize(), amax);
+                                    Tabledata.TdColdPut(model, at, Blocklayout.BmMaxInlineSize(), amax);
                                     if (used > amax) {
                                         used = amax;
                                     }

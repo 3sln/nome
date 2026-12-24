@@ -7,11 +7,12 @@
  (:require [nome.lang :refer [I32 Cells new-cells]]
            [nome.port :refer [cells-at cells-len cells-push cells-set cells-fill]]
            [nome.tabledata :refer [td-cold td-cold-base td-cold-count td-cold-default td-cold-put td-cold-at td-cold-width]]
-           [nome.sizing :refer [sz-auto]]
+           [nome.sizing :refer [sz-auto sz-no-max]]
            [nome.test :refer [deftest assert-eq assert-that]]
            [nome.modelmeta :refer [mm-tag mm-head-at mm-base-at mm-set-base-at mm-create-at
                                    mm-row-count mm-flags-at mm-style-at mm-plan-at]]
-           [nome.blocklayout :refer [bm-count bm-stride bm-push bm-at bm-put]]
+           [nome.blocklayout :refer [bm-count bm-stride bm-push bm-push-bounded bm-at bm-put
+                                     bm-min-inline-size bm-max-inline-size]]
            [nome.flowpage :refer [fg-raw-packed fg-raw-flags fg-raw-count]]
            [nome.layoutplans :refer [mp-address]]
            [kin.lang :refer [defn return let set while if do comment + - * quot < > <= >= == != and or]]))
@@ -261,3 +262,72 @@
   (assert-eq (cells-at tally 1) 0 "a record for each box written a value not its default, and no other")
   (assert-eq (cells-at tally 2) 0 "and no hot cell moved")
   (assert-eq (cells-at tally 3) 0 "each record past the last row, named by its box alone")))
+;; D1854 (ST42): AND A ROW PUSHED AFTER A RECORD MOVES IT PAST THE ROWS. The
+;; inline clamps are cold now, so `bm-push-bounded` with a `min-width` or a
+;; `max-width` makes its row's record at once -- and a fixture that pushes
+;; another row after it (or after a cold write) would leave a record between
+;; two rows. Pushes with random clamps (or the initial values) interleaved
+;; with random cold writes on the boxes already pushed, against a reference
+;; of every box's cold cells: every field reads what the reference holds,
+;; every record is past the last row and named by its own box's pointer,
+;; the model is exactly its rows and its records, and no hot cell moved.
+(deftest test-a-row-pushed-after-a-record-moves-it-past-the-rows
+ (let [^Cells rng (new-cells) ^Cells tally (new-cells) ^Cells fresh (new-cells) ^:mut ^I32 trial 0]
+  (cells-push rng 1854)
+  (cells-fill tally 4 0)
+  (bm-push fresh 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
+  (while (< trial 40)
+   (let [^Cells model (new-cells) ^Cells ref (new-cells) ^Cells owned (new-cells)
+         ^I32 c (td-cold-count) ^I32 s (bm-stride)
+         ^:mut ^I32 boxes 0 ^:mut ^I32 step 0 ^:mut ^I32 records 0]
+    (while (< step 24)
+     (do (if (or (== boxes 0) (== (ot-pick rng 3) 0))
+          (let [^:mut ^I32 lo 0 ^:mut ^I32 hi (sz-no-max) ^:mut ^I32 k 0]
+           (if (== (ot-pick rng 2) 0) (set lo (+ 1 (ot-pick rng 50))))
+           (if (== (ot-pick rng 2) 0) (set hi (+ 60 (ot-pick rng 50))))
+           (bm-push-bounded model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto) 0 0 0 0 lo hi)
+           (while (< k c)
+            (do (cells-push ref (td-cold-default (+ (td-cold-base) k)))
+                (set k (+ k 1))))
+           (cells-set ref (+ (* boxes c) (- (bm-min-inline-size) (td-cold-base))) lo)
+           (cells-set ref (+ (* boxes c) (- (bm-max-inline-size) (td-cold-base))) hi)
+           (if (or (!= lo 0) (!= hi (sz-no-max)))
+            (do (cells-push owned 1) (set records (+ records 1)))
+            (cells-push owned 0))
+           (set boxes (+ boxes 1)))
+          (let [^I32 bx (ot-pick rng boxes) ^I32 k2 (ot-pick rng c) ^I32 f (+ (td-cold-base) k2)
+                ^:mut ^I32 v (- (ot-pick rng 7) 3)]
+           (if (== (ot-pick rng 3) 0) (set v (td-cold-default f)))
+           (bm-put model bx f v)
+           (cells-set ref (+ (* bx c) k2) v)
+           (if (!= v (td-cold-default f))
+            (if (== (cells-at owned bx) 0)
+             (do (cells-set owned bx 1) (set records (+ records 1)))))))
+         (set step (+ step 1))))
+    (let [^:mut ^I32 b 0]
+     (while (< b boxes)
+      (let [^:mut ^I32 k3 0]
+       (while (< k3 c)
+        (do (if (!= (bm-at model b (+ (td-cold-base) k3)) (cells-at ref (+ (* b c) k3)))
+             (cells-set tally 0 (+ (cells-at tally 0) 1)))
+            (set k3 (+ k3 1))))
+       (set k3 0)
+       (while (< k3 s)
+        (do (if (!= k3 (td-cold))
+             (if (!= (cells-at model (+ (* b s) k3)) (cells-at fresh k3))
+              (cells-set tally 2 (+ (cells-at tally 2) 1))))
+            (set k3 (+ k3 1))))
+       (let [^I32 p (td-cold-at model (* b s))]
+        (if (== (cells-at owned b) 1)
+         (if (< p (* boxes s)) (cells-set tally 3 (+ (cells-at tally 3) 1)))
+         (if (>= p 0) (cells-set tally 3 (+ (cells-at tally 3) 1))))
+        (if (>= p 0)
+         (if (!= (cells-at model (- p 1)) (* b s)) (cells-set tally 3 (+ (cells-at tally 3) 1)))))
+       (set b (+ b 1)))))
+    (if (!= (cells-len model) (+ (* boxes s) (* records (td-cold-width))))
+     (cells-set tally 1 (+ (cells-at tally 1) 1)))
+    (set trial (+ trial 1))))
+  (assert-eq (cells-at tally 0) 0 "every cold field reads the last value pushed or written, or its default")
+  (assert-eq (cells-at tally 1) 0 "the model is its rows and a record for each box given a value not its default")
+  (assert-eq (cells-at tally 2) 0 "and no hot cell moved")
+  (assert-eq (cells-at tally 3) 0 "each record past the last row, its owner's pointer naming it")))

@@ -94,11 +94,11 @@ func BmBorderInlineEnd() int32 {
 }
 
 func BmMinInlineSize() int32 {
-	return 14
+	return tabledata.TdColdBase() + 50
 }
 
 func BmMaxInlineSize() int32 {
-	return 15
+	return tabledata.TdColdBase() + 51
 }
 
 func BmInlinePct() int32 {
@@ -118,11 +118,11 @@ func BmBlockPct() int32 {
 }
 
 func BmMinBlock() int32 {
-	return 16
+	return tabledata.TdColdBase() + 52
 }
 
 func BmMaxBlock() int32 {
-	return 17
+	return tabledata.TdColdBase() + 53
 }
 
 func BmBlockBoundPct() int32 {
@@ -130,7 +130,7 @@ func BmBlockBoundPct() int32 {
 }
 
 func BmBorderBox() int32 {
-	return 18
+	return 14
 }
 
 func BmInlinePctAdd() int32 {
@@ -162,7 +162,7 @@ func BmFlexDir() int32 {
 }
 
 func BmJustify() int32 {
-	return 19
+	return 15
 }
 
 func BmColGap() int32 {
@@ -182,19 +182,19 @@ func BmCrossGap() int32 {
 }
 
 func BmGridX() int32 {
-	return 20
+	return 16
 }
 
 func BmGridRow() int32 {
-	return 21
+	return 17
 }
 
 func BmGridRows() int32 {
-	return 22
+	return 18
 }
 
 func BmGridW() int32 {
-	return 23
+	return 19
 }
 
 func BmGridPct() int32 {
@@ -242,11 +242,11 @@ func BmShrunk() int32 {
 }
 
 func BmBaseFirst() int32 {
-	return 24
+	return 20
 }
 
 func BmBaseLast() int32 {
-	return 25
+	return 21
 }
 
 func BmGridFlow() int32 {
@@ -344,7 +344,6 @@ func BmInlineOf(model *port.Cells, box int32) int32 {
 }
 
 func BmMaxOf(model *port.Cells, box int32) int32 {
-	modelV := model.V
 	// The computed `max-inline-size`, or `sz-no-max` for a box the arena
 	// does not hold -- which is NOT what `bm-at` answers off its end,
 	// and the difference is the reason this exists: a maximum of zero
@@ -361,7 +360,7 @@ func BmMaxOf(model *port.Cells, box int32) int32 {
 	if box >= BmCount(model) {
 		return sizing.SzNoMax()
 	}
-	return modelV[(box*BmStride())+BmMaxInlineSize()]
+	return tabledata.TdColdGet(model, box*BmStride(), BmMaxInlineSize())
 }
 
 func BmEdgeAvailOf(model *port.Cells, box int32) int32 {
@@ -405,8 +404,8 @@ func BmClampInline(model *port.Cells, box int32, used int32) int32 {
 			return used
 		}
 	}
-	var hi int32 = modelV[row+BmMaxInlineSize()]
-	var lo int32 = modelV[row+BmMinInlineSize()]
+	var hi int32 = tabledata.TdColdGet(model, row, BmMaxInlineSize())
+	var lo int32 = tabledata.TdColdGet(model, row, BmMinInlineSize())
 	if hi != sizing.SzNoMax() {
 		if got > hi {
 			got = hi
@@ -471,12 +470,11 @@ func BmSetEdgePct(model *port.Cells, box int32, k int32, pct int32) int32 {
 }
 
 func BmSetBounds(model *port.Cells, box int32, minsize int32, maxsize int32) int32 {
-	modelV := model.V
 	// Give a pushed box its §10.4 clamps: `min-inline-size` and
 	// `max-inline-size`, the latter `sz-no-max` for `none` (D882). The
 	// cells existed since D755 and no host wrote them.
-	modelV[(box*BmStride())+BmMinInlineSize()] = minsize
-	modelV[(box*BmStride())+BmMaxInlineSize()] = maxsize
+	tabledata.TdColdPut(model, box*BmStride(), BmMinInlineSize(), minsize)
+	tabledata.TdColdPut(model, box*BmStride(), BmMaxInlineSize(), maxsize)
 	return 0
 }
 
@@ -757,11 +755,10 @@ func BmSetBlockPct(model *port.Cells, box int32, pct int32) int32 {
 }
 
 func BmSetBlockBounds(model *port.Cells, box int32, minsize int32, maxsize int32) int32 {
-	modelV := model.V
 	// Give a pushed box its §10.7 clamps: the minimum and the maximum
 	// block size, the latter `sz-no-max` for `none` (D884).
-	modelV[(box*BmStride())+BmMinBlock()] = minsize
-	modelV[(box*BmStride())+BmMaxBlock()] = maxsize
+	tabledata.TdColdPut(model, box*BmStride(), BmMinBlock(), minsize)
+	tabledata.TdColdPut(model, box*BmStride(), BmMaxBlock(), maxsize)
 	return 0
 }
 
@@ -773,14 +770,13 @@ func BmSetBlockBoundPct(model *port.Cells, box int32, which int32, pct int32) in
 }
 
 func BmBlockMaxOf(model *port.Cells, box int32) int32 {
-	modelV := model.V
 	if box < 0 {
 		return sizing.SzNoMax()
 	}
 	if box >= BmCount(model) {
 		return sizing.SzNoMax()
 	}
-	return modelV[(box*BmStride())+BmMaxBlock()]
+	return tabledata.TdColdGet(model, box*BmStride(), BmMaxBlock())
 }
 
 func BmAtomicPctBlocks(model *port.Cells, boxes *port.Cells) int32 {
@@ -1037,14 +1033,15 @@ func bmGridUnstash(model *port.Cells, facts *port.Cells, box int32, cblock int32
 		}
 	}
 	if sizing.SzIsAuto(lp) == 0 {
-		port.CellsSet(model, row+BmMinBlock(), port.CellsAt(model, row+BmMinBlock())+bmLessEdges(lu.LuScale(cblock, lp, 6400), edges))
+		var had int32 = tabledata.TdColdGet(model, row, BmMinBlock())
+		tabledata.TdColdPut(model, row, BmMinBlock(), had+bmLessEdges(lu.LuScale(cblock, lp, 6400), edges))
 	}
 	if sizing.SzIsAuto(xp) == 0 {
 		var xadd int32 = tabledata.TdColdGet(model, row, BmGridMaxAdd())
 		if sizing.SzIsAuto(xadd) == 1 {
 			xadd = 0
 		}
-		port.CellsSet(model, row+BmMaxBlock(), bmLessEdges(lu.LuAdd(lu.LuScale(cblock, xp, 6400), xadd), edges))
+		tabledata.TdColdPut(model, row, BmMaxBlock(), bmLessEdges(lu.LuAdd(lu.LuScale(cblock, xp, 6400), xadd), edges))
 		tabledata.TdColdPut(model, row, BmGridMaxAdd(), sizing.SzAuto())
 	}
 	tabledata.TdColdPut(model, row, BmGridPct(), sizing.SzAuto())
@@ -1172,27 +1169,27 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 			tabledata.TdColdPut(model, brow, BmGridMinPct()+j, bpct)
 			// D1856: the maximum's `calc()` length kept too.
 			if j == 1 {
-				var xadd int32 = port.CellsAt(model, brow+BmMaxBlock())
+				var xadd int32 = tabledata.TdColdGet(model, brow, BmMaxBlock())
 				if xadd != sizing.SzNoMax() {
 					tabledata.TdColdPut(model, brow, BmGridMaxAdd(), xadd)
 				}
-				port.CellsSet(model, brow+BmMaxBlock(), sizing.SzNoMax())
+				tabledata.TdColdPut(model, brow, BmMaxBlock(), sizing.SzNoMax())
 			}
 			tabledata.TdColdPut(model, brow, bcell, sizing.SzAuto())
 		} else if sizing.SzIsAuto(bpct) == 0 {
 			if sizing.SzIsAuto(cblock) == 0 {
-				var bat int32 = brow + (BmMinBlock() + j)
-				var badd int32 = port.CellsAt(model, bat)
+				var bat int32 = BmMinBlock() + j
+				var badd int32 = tabledata.TdColdGet(model, brow, bat)
 				// AND WHAT A `calc()` ADDS (D908), which the
 				// clamp's cell holds; `none` is nothing added.
 				if badd == sizing.SzNoMax() {
 					badd = 0
 				}
-				port.CellsSet(model, bat, lu.LuAdd(lu.LuScale(cblock, bpct, 6400), badd))
+				tabledata.TdColdPut(model, brow, bat, lu.LuAdd(lu.LuScale(cblock, bpct, 6400), badd))
 			} else if j == 0 {
-				port.CellsSet(model, brow+BmMinBlock(), 0)
+				tabledata.TdColdPut(model, brow, BmMinBlock(), 0)
 			} else {
-				port.CellsSet(model, brow+BmMaxBlock(), sizing.SzNoMax())
+				tabledata.TdColdPut(model, brow, BmMaxBlock(), sizing.SzNoMax())
 			}
 			tabledata.TdColdPut(model, brow, bcell, sizing.SzAuto())
 		}
@@ -1206,8 +1203,8 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 	if (cflags & 2) == 2 {
 		var cedges int32 = lu.LuAdd(port.CellsAt(model, crow+BmEdgesBlockStart()), port.CellsAt(model, crow+BmEdgesBlockEnd()))
 		var bsz int32 = port.CellsAt(model, crow+BmBlockSize())
-		var blo int32 = port.CellsAt(model, crow+BmMinBlock())
-		var bhi int32 = port.CellsAt(model, crow+BmMaxBlock())
+		var blo int32 = tabledata.TdColdGet(model, crow, BmMinBlock())
+		var bhi int32 = tabledata.TdColdGet(model, crow, BmMaxBlock())
 		// `box-sizing: border-box` on the block axis (D885).
 		// D1846: a grid item's kept percentages measure that box too.
 		if (pend & 8) == 8 {
@@ -1217,10 +1214,10 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 			port.CellsSet(model, crow+BmBlockSize(), bmLessEdges(bsz, cedges))
 		}
 		if blo > 0 {
-			port.CellsSet(model, crow+BmMinBlock(), bmLessEdges(blo, cedges))
+			tabledata.TdColdPut(model, crow, BmMinBlock(), bmLessEdges(blo, cedges))
 		}
 		if bhi != sizing.SzNoMax() {
-			port.CellsSet(model, crow+BmMaxBlock(), bmLessEdges(bhi, cedges))
+			tabledata.TdColdPut(model, crow, BmMaxBlock(), bmLessEdges(bhi, cedges))
 		}
 		port.CellsSet(model, crow+BmBorderBox(), cflags-2)
 	}
@@ -1378,7 +1375,7 @@ func BmResolveStretched(model *port.Cells, facts *port.Cells, boxes *port.Cells,
 	// overflows the item rather than growing it and the line.
 	var hi int32 = BmBlockMaxOf(model, box)
 	if (hi < 0) || (hi > inner) {
-		port.CellsSet(model, (box*BmStride())+BmMaxBlock(), inner)
+		tabledata.TdColdPut(model, box*BmStride(), BmMaxBlock(), inner)
 	}
 	return bmResolveKids(model, facts, boxes, kids, box, inner)
 }
@@ -1492,8 +1489,8 @@ func BmResolveEdgesIn(model *port.Cells, box int32, avail int32, settled int32) 
 		var cell int32 = BmBoundPct() + j
 		var pct int32 = tabledata.TdColdGet(model, row, cell)
 		if sizing.SzIsAuto(pct) == 0 {
-			var at int32 = row + (BmMinInlineSize() + j)
-			var add int32 = port.CellsAt(model, at)
+			var at int32 = BmMinInlineSize() + j
+			var add int32 = tabledata.TdColdGet(model, row, at)
 			// AND WHAT A `calc()` ADDS (D907), which the clamp's
 			// cell holds -- `none`'s marker being nothing added;
 			// after a first resolution the cell less it.
@@ -1503,7 +1500,7 @@ func BmResolveEdgesIn(model *port.Cells, box int32, avail int32, settled int32) 
 			} else if add == sizing.SzNoMax() {
 				add = 0
 			}
-			port.CellsSet(model, at, lu.LuAdd(lu.LuScale(avail, pct, 6400), add))
+			tabledata.TdColdPut(model, row, at, lu.LuAdd(lu.LuScale(avail, pct, 6400), add))
 			if spend == 1 {
 				tabledata.TdColdPut(model, row, cell, sizing.SzAuto())
 			}
@@ -1522,8 +1519,8 @@ func BmResolveEdgesIn(model *port.Cells, box int32, avail int32, settled int32) 
 		var edges int32 = lu.LuAdd(port.CellsAt(model, row+BmEdgesInlineStart()), port.CellsAt(model, row+BmEdgesInlineEnd()))
 		var pct int32 = tabledata.TdColdGet(model, row, BmInlinePct())
 		var isz int32 = port.CellsAt(model, row+BmInlineSize())
-		var lo int32 = port.CellsAt(model, row+BmMinInlineSize())
-		var hi int32 = port.CellsAt(model, row+BmMaxInlineSize())
+		var lo int32 = tabledata.TdColdGet(model, row, BmMinInlineSize())
+		var hi int32 = tabledata.TdColdGet(model, row, BmMaxInlineSize())
 		// A PERCENTAGE WIDTH STAYS ONE (D1232), its edges taken off
 		// what it adds, as `calc(P% - edges)` would: `avail` is the
 		// containing block as this walk sees it, which a grid area or
@@ -1540,10 +1537,10 @@ func BmResolveEdgesIn(model *port.Cells, box int32, avail int32, settled int32) 
 			}
 		}
 		if lo > 0 {
-			port.CellsSet(model, row+BmMinInlineSize(), bmLessEdges(lo, edges))
+			tabledata.TdColdPut(model, row, BmMinInlineSize(), bmLessEdges(lo, edges))
 		}
 		if hi != sizing.SzNoMax() {
-			port.CellsSet(model, row+BmMaxInlineSize(), bmLessEdges(hi, edges))
+			tabledata.TdColdPut(model, row, BmMaxInlineSize(), bmLessEdges(hi, edges))
 		}
 		port.CellsSet(model, row+BmBorderBox(), flags-1)
 	}
@@ -1574,15 +1571,8 @@ func BmUsedInline(model *port.Cells, box int32, avail int32) int32 {
 	return lu.LuAdd(lu.LuScale(avail, pct, 6400), BmPctAddOf(model, box))
 }
 
-func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32, ebs int32, ebe int32, eis int32, eie int32, bsize int32, isize int32, bbs int32, bbe int32, bis int32, bie int32, minsize int32, maxsize int32) int32 {
-	// One box's model row with §10.4's two clamps as well (D755).
-	//
-	// `bm-push-bordered` HANDS THIS THE DEFAULTS -- nought and
-	// `sz-no-max`, which are §10.4's own initial values -- so no caller
-	// of the older two has to change and an arena built by either reads
-	// as a document that declared neither property. That is D739's
-	// arrangement one field along, and it is the third time this row has
-	// grown without a caller noticing.
+func bmPushCells(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32, ebs int32, ebe int32, eis int32, eie int32, bsize int32, isize int32, bbs int32, bbe int32, bis int32, bie int32) int32 {
+	// A box's 24 row cells, with no cold record (D1854).
 	var row int32 = BmCount(model)
 	port.CellsPush(model, mbs)
 	port.CellsPush(model, mbe)
@@ -1598,14 +1588,10 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 	port.CellsPush(model, bbe)
 	port.CellsPush(model, bis)
 	port.CellsPush(model, bie)
-	port.CellsPush(model, minsize)
-	port.CellsPush(model, maxsize)
-	// D1774: then the hot cells past the sixteen, and no cold record
+	// D1774: then the hot cells past the fourteen, and no cold record
 	// (`nome.tabledata`): every cold field reads its default, the
 	// values the 69-cell row was pushed with.
 	port.CellsPush(model, 0)
-	port.CellsPush(model, sizing.SzNoMax())
-	port.CellsPush(model, 0)
 	port.CellsPush(model, 0)
 	port.CellsPush(model, 0)
 	port.CellsPush(model, 0)
@@ -1615,6 +1601,37 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 	port.CellsPush(model, fragment.FrNoBaseline())
 	port.CellsPush(model, -1)
 	port.CellsPush(model, -1)
+	return row
+}
+
+func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32, ebs int32, ebe int32, eis int32, eie int32, bsize int32, isize int32, bbs int32, bbe int32, bis int32, bie int32, minsize int32, maxsize int32) int32 {
+	// One box's model row with §10.4's two clamps as well (D755).
+	//
+	// `bm-push-bordered` HANDS THIS THE DEFAULTS -- nought and
+	// `sz-no-max`, which are §10.4's own initial values -- so no caller
+	// of the older two has to change and an arena built by either reads
+	// as a document that declared neither property. That is D739's
+	// arrangement one field along, and it is the third time this row has
+	// grown without a caller noticing.
+	// D1854: a record a fixture left behind the last row (a cold field
+	// set before this push) is moved past the new row, its row's
+	// pointer with it -- no record may sit between two rows. Production
+	// fills each box into a one-row scratch (`lo-facts-box`), so there is
+	// none to move and this is one compare.
+	var tail int32 = tabledata.TdColdTrail(model)
+	var row int32 = 0
+	if tail == 0 {
+		row = bmPushCells(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie, bsize, isize, bbs, bbe, bis, bie)
+	} else {
+		var held *port.Cells = port.NewCells()
+		tabledata.TdColdDetach(model, held, tail)
+		row = bmPushCells(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie, bsize, isize, bbs, bbe, bis, bie)
+		tabledata.TdColdAttach(model, held)
+	}
+	// D1854: the two inline clamps are cold, so a bound other than
+	// §10.4's initial values makes the row's record.
+	tabledata.TdColdPut(model, row*BmStride(), BmMinInlineSize(), minsize)
+	tabledata.TdColdPut(model, row*BmStride(), BmMaxInlineSize(), maxsize)
 	return row
 }
 

@@ -6,28 +6,34 @@ package com._3sln.nome;
 
 final class Tabledata {
     public static int tdModelStride() {
-        return 28;
+        return 24;
     }
     public static int tdSlot() {
-        return 26;
+        return 22;
     }
     public static int tdCold() {
-        return 27;
+        return 23;
     }
     public static int tdColdBase() {
         return 1048576;
     }
     public static int tdColdCount() {
-        return 50;
+        return 54;
     }
     public static int tdColdTag() {
         return -1774001;
     }
     public static int tdColdWidth() {
-        return 52;
+        return 56;
     }
     public static int tdColdDefault(int field) {
         int k = field - tdColdBase();
+        if (k >= 50) {
+            if ((k == 51) || (k == 53)) {
+                return Sizing.szNoMax();
+            }
+            return 0;
+        }
         if (k >= 42) {
             return Sizing.szAuto();
         }
@@ -86,6 +92,48 @@ final class Tabledata {
         }
         return 1;
     }
+    public static int tdColdTrail(Port.Cells model) {
+        // D1854: how many cells at the end of `model` are whole cold records
+        // (`td-cold-owned`, each owned by a row before it) -- nought, at one
+        // compare, for a model whose last cells are a row.
+        int n = Port.cellsLen(model);
+        int w = tdColdWidth();
+        int q = n - w;
+        int more = 1;
+        while (more == 1) {
+            more = 0;
+            if (q >= 0) {
+                if (Port.cellsAt(model, q) == tdColdTag()) {
+                    if (tdColdOwned(model, q, q) == 1) {
+                        q -= w;
+                        more = 1;
+                    }
+                }
+            }
+        }
+        return n - (q + w);
+    }
+    public static int tdColdDetach(Port.Cells model, Port.Cells held, int tail) {
+        // The last `tail` cells of `model` (`td-cold-trail`'s records) moved
+        // to `held`.
+        int at = Port.cellsLen(model) - tail;
+        Port.cellsAppend(held, model, at, tail);
+        Port.cellsDrop(model, at);
+        return tail;
+    }
+    public static int tdColdAttach(Port.Cells model, Port.Cells held) {
+        // `held`'s records appended to `model` again, each owner's pointer
+        // naming where its record is now.
+        int w = tdColdWidth();
+        int i = 0;
+        while (i < Port.cellsLen(held)) {
+            int at = Port.cellsLen(model);
+            Port.cellsAppend(model, held, i, w);
+            Port.cellsSet(model, Port.cellsAt(held, i + 1) + tdCold(), at);
+            i += w;
+        }
+        return 0;
+    }
     public static int tdColdGet(Port.Cells model, int row, int field) {
         // Cold field `field` of the row at `row` (a row address, box times
         // the stride).
@@ -135,8 +183,14 @@ final class Tabledata {
         // Where field `old` of the 69-cell row before D1774 is now: a row
         // cell, or a cold id. The plan records (`nome.layoutplans`) still
         // name the old fields as their keys, which no byte depends on.
-        if (old < 16) {
+        if (old < 14) {
             return old;
+        }
+        if (old == 14) {
+            return tdColdBase() + 50;
+        }
+        if (old == 15) {
+            return tdColdBase() + 51;
         }
         if (old == 16) {
             return tdColdBase() + 0;
@@ -175,10 +229,10 @@ final class Tabledata {
             return tdColdBase() + 11;
         }
         if (old == 28) {
-            return 16;
+            return tdColdBase() + 52;
         }
         if (old == 29) {
-            return 17;
+            return tdColdBase() + 53;
         }
         if (old == 30) {
             return tdColdBase() + 12;
@@ -187,7 +241,7 @@ final class Tabledata {
             return tdColdBase() + 13;
         }
         if (old == 32) {
-            return 18;
+            return 14;
         }
         if (old == 33) {
             return tdColdBase() + 16;
@@ -211,7 +265,7 @@ final class Tabledata {
             return tdColdBase() + 19;
         }
         if (old == 40) {
-            return 19;
+            return 15;
         }
         if (old == 41) {
             return tdColdBase() + 20;
@@ -226,16 +280,16 @@ final class Tabledata {
             return tdColdBase() + 23;
         }
         if (old == 45) {
-            return 20;
+            return 16;
         }
         if (old == 46) {
-            return 21;
+            return 17;
         }
         if (old == 47) {
-            return 22;
+            return 18;
         }
         if (old == 48) {
-            return 23;
+            return 19;
         }
         if (old == 49) {
             return tdColdBase() + 40;
@@ -250,10 +304,10 @@ final class Tabledata {
             return tdColdBase() + 24;
         }
         if (old == 53) {
-            return 24;
+            return 20;
         }
         if (old == 54) {
-            return 25;
+            return 21;
         }
         if (old == 55) {
             return tdColdBase() + 25;
@@ -262,7 +316,7 @@ final class Tabledata {
             return tdColdBase() + 26;
         }
         if (old == 57) {
-            return 26;
+            return 22;
         }
         if (old == 58) {
             return tdColdBase() + 35;

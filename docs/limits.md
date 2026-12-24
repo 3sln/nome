@@ -84,11 +84,11 @@ larger `work`; `stage-ms` remains the clock backstop at stage boundaries.
 `nodes` defaults to 100,000,000, but no arena may outgrow what a 32-bit index
 reaches. One arena holds at most 2,147,483,591 cells (C#'s largest array, the
 smallest of the four hosts'); an arena that would grow past it is refused by
-name (`arena-ceiling`, kind refused), never wrapped. The layout model has the widest dense row
-at 28 cells a box. This caps the effective `nodes` grant at 76,695,842.
-A box that needs a cold record appends 44 more cells and addresses them by
-offset. Optional records, extra boxes and distinct styles can exhaust an
-arena earlier. For example, the single-table financial benchmark uses about
+name (`arena-ceiling`, kind refused), never wrapped. The widest dense row a
+box has is the text cache's, 26 cells (the layout model's is 24 since D1854).
+This caps the effective `nodes` grant at 82,595,522. A layout box that needs
+a cold record appends 56 more cells and addresses them by offset. Optional
+records, extra boxes and distinct styles can exhaust an arena earlier. For example, the single-table financial benchmark uses about
 964 cells per source row in the model including table records, enough for
 about 2.23 million rows. Footnote areas share the document's style classes
 for their base lengths. A CSS mask referencing SVG needs a cascade row
@@ -106,4 +106,4 @@ reaches it, a chunk replayed from the memo as a pulled one, so a memoised and
 a replayable generator are refused alike. Live nodes still count against
 `nodes`, and every generator expansion against `expansions`.
 
-Effective safety ceilings are 256 for tree depth, 134,217,728 pixels for one image, 76,695,842 nodes and 2,147,483,591 cells in one arena. Larger configured values are clamped by kin; refusal text reports the effective bound.
+Effective safety ceilings are 256 for tree depth, 134,217,728 pixels for one image, 82,595,522 nodes and 2,147,483,591 cells in one arena. Larger configured values are clamped by kin; refusal text reports the effective bound.

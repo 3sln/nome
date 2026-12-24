@@ -21,6 +21,7 @@ import (
 	"nome/resources"
 	"nome/round"
 	"nome/settings"
+	"nome/textpass"
 	"nome/tree"
 	"nome/usedtext"
 	"os"
@@ -594,6 +595,59 @@ func memoryScenario() string {
 			return fmt.Sprintf("dense pgen: %d cells for %d nodes, half the dense arena is %d", cells, n, int64(n)*int64(boxtree.PgStride())/2)
 		}
 	}
+	// D1855 (ST42): AND THE LAYOUT MODEL STAYS NARROWER THAN THE ARENA THAT
+	// SETS THE NODE CEILING. A box's dense row was 69 cells (D1774 -> 28,
+	// D1854 -> 24); its cold fields live in a record only a box that sets
+	// one has. On a document of headings, paragraphs and lists that sets
+	// none of them, the model the production fill builds (`LayoutFacts`:
+	// rows and tail) grows per box it adds by its row and nothing else, and
+	// that must stay within the widest other per-box arena -- the node, the
+	// box or the text cache row, whichever `lk-node-ceiling` divides by -- so
+	// the model is never what lowers the ceiling. A cold field moved back
+	// into the row (D1854's four clamps: 28 cells), every cold field dense
+	// again (74), or a default that makes every box a record (24 + 52) is
+	// over it. The difference of two documents cancels the root's boxes.
+	modelNote := ""
+	{
+		prose := func(sections int) string {
+			var b strings.Builder
+			b.WriteString("<!doctype html><html lang=\"en\"><head><title>t</title><style>\n" +
+				"h2 { margin: 12pt 0 6pt } p { margin: 0 0 6pt; text-align: justify } li { margin: 0 }\n" +
+				"</style></head><body>")
+			for i := 0; i < sections; i++ {
+				fmt.Fprintf(&b, "<h2>Section %d</h2><p>Paragraph %d of the guard, <em>with</em> some inline text.</p>"+
+					"<p>Another paragraph %d.</p><ul><li>one</li><li>two %d</li></ul>", i, i, i, i)
+			}
+			b.WriteString("</body></html>")
+			return b.String()
+		}
+		model := func(sections int) (int64, int64) {
+			e := mustNome(nome.New(nome.NewConfig().Setting("pdf-ua", "no")))
+			d := mustNome(e.Expand(prose(sections)))
+			if _, err := d.Resolve(e); err != nil {
+				panic(err)
+			}
+			facts, m := port.NewCells(), port.NewCells()
+			d.LayoutFacts(e, facts, m)
+			return int64(port.CellsLen(m)), int64(d.BoxCount(e))
+		}
+		cs, bs := model(100)
+		cl, bl := model(400)
+		widest := int64(dom.NodeStride())
+		for _, w := range []int32{boxtree.BoxStride(), textpass.TcStride()} {
+			if int64(w) > widest {
+				widest = int64(w)
+			}
+		}
+		if bl <= bs || cl <= cs {
+			return fmt.Sprintf("no model growth: %d boxes %d cells, then %d boxes %d cells", bs, cs, bl, cl)
+		}
+		if cl-cs > widest*(bl-bs) {
+			return fmt.Sprintf("dense model: %d cells a box added (%d over %d boxes), the widest other per-box arena is %d",
+				(cl-cs)/(bl-bs), cl-cs, bl-bs, widest)
+		}
+		modelNote = fmt.Sprintf("; layout model %d cells over %d boxes added, within the widest other per-box arena (%d a box)", cl-cs, bl-bs, widest)
+	}
 	small, ns := retained(200)
 	large, nl := retained(800)
 	if nl <= ns || large <= small {
@@ -604,7 +658,7 @@ func memoryScenario() string {
 	if per >= row {
 		return fmt.Sprintf("dense: %d bytes kept a node added, one dense computed row is %d", per, row)
 	}
-	return fmt.Sprintf("lean: %d bytes kept a node added, under one dense computed row (%d)", per, row)
+	return fmt.Sprintf("lean: %d bytes kept a node added, under one dense computed row (%d)%s", per, row, modelNote)
 }
 
 // ---------------------------------------------------------- D1698 (BG3a)

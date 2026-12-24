@@ -687,8 +687,8 @@ pub fn fp_layout(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells,
     crate::port::cells_set(model, (broot * bm_stride()) + bm_inline_size(), avail);
     td_cold_put(model, broot * bm_stride(), bm_inline_pct(), sz_auto());
     crate::port::cells_set(model, (broot * bm_stride()) + bm_block_size(), sz_auto());
-    crate::port::cells_set(model, (broot * bm_stride()) + bm_min_block(), 0);
-    crate::port::cells_set(model, (broot * bm_stride()) + bm_max_block(), sz_no_max());
+    td_cold_put(model, broot * bm_stride(), bm_min_block(), 0);
+    td_cold_put(model, broot * bm_stride(), bm_max_block(), sz_no_max());
     crate::port::cells_set(model, (broot * bm_stride()) + bm_edges_inline_start(), 0);
     crate::port::cells_set(model, (broot * bm_stride()) + bm_edges_inline_end(), 0);
     crate::port::cells_set(model, (broot * bm_stride()) + bm_edges_block_start(), 0);

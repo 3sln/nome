@@ -787,11 +787,11 @@
         (set tried (+ tried 2))
         (set i (+ i 1))))
     (assert-eq bad 0 "every move taints what the exact snapshot taints")
-    (comment "D1774: a model row is 28 cells, not 69, so the exact snapshot")
-    (comment "of this four-box fixture is 202 cells and the hashed one 37.")
+    (comment "D1774: a model row is 28 cells, not 69; D1854: 24, so the")
+    (comment "fixture's model is 103 cells and the walk above makes 294 moves.")
     (assert-that (< (* (cells-len snap) 5) (cells-len exact))
                  "the hashed snapshot is under a fifth of the exact one")
-    (assert-that (> tried 300) "the arenas were walked")))
+    (assert-that (> tried 250) "the arenas were walked")))
 
 (deftest test-a-paragraph-measured-only-is-left-for-the-next-pass-to-break
   (comment "D1643: the pass before the tables are solved measures a paragraph")

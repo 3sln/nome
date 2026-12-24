@@ -7262,7 +7262,8 @@ the highest rate measured over the inventory and the stress tables; a
 super-linear layout (a table measuring every row on every page) is refused
 within about twenty pages. `nodes` defaults to 100,000,000 and is clamped by
 kin to `lk-node-ceiling`, the node count whose widest dense row address
-fits one arena (76,695,842 at 28 cells per layout box). No arena holds
+fits one arena (82,595,522 at the text cache's 26 cells a box; a layout
+box's row is 24). No arena holds
 more than `lk-arena-ceiling` cells (2,147,483,591, the smallest maximum
 array length of the four hosts). Each host's port refuses growth past
 that limit by name (`arena-ceiling`). Kin checks computed sizes in 64 bits

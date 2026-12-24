@@ -114,13 +114,14 @@
 (defn ^:pub ^I32 lk-arena-room [^I64 cells]
   (if (> cells (i64 (lk-arena-ceiling))) (arena-refused cells))
   (return (i32 cells)))
-;; The widest dense node or box address is box * bm-stride (D1795).
-;; A cold record has no such address. td-cold-record appends one only
+;; The widest dense node or box address was box * bm-stride (D1795);
+;; since D1854's 24-cell row it is the text cache's 26 cells a box
+;; (`tc-stride`), 2,147,483,591 / 26. A cold record has no such address. td-cold-record appends one only
 ;; on demand and stores its checked offset in the row. Like table records,
 ;; declaration runs and distinct style blocks these can fill an arena
 ;; earlier. The port refuses that growth by name. limitstest derives
 ;; the clamp from the actual dense strides.
-(defn ^:pub ^I32 lk-node-ceiling [] (return 76695842))
+(defn ^:pub ^I32 lk-node-ceiling [] (return 82595522))
 ;; A configured grant cannot exceed the recursion/cell-index representation.
 ;; Clamp in kin, so even a hostile environment cannot create a host stack
 ;; overflow or wrap a channel/scanline allocation before its bound is checked.

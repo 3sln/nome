@@ -163,9 +163,9 @@ public static class Formtest {
     public static void TestStaticAutoControlMinimumDoesNotShrinkItsText() {
         Port.Cells model = Port.NewCells();
         Blocklayout.BmPushBordered(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), 6400, 0, 0, 0, 0);
-        Port.CellsSet(model, Blocklayout.BmMinBlock(), 1024);
+        Blocklayout.BmPut(model, 0, Blocklayout.BmMinBlock(), 1024);
         Port.AssertEq(Formlayout.FlCenter(model, 0, 1200), 0, "auto height admits the complete line");
-        Port.CellsSet(model, Blocklayout.BmMinBlock(), 1600);
+        Blocklayout.BmPut(model, 0, Blocklayout.BmMinBlock(), 1600);
         Port.AssertEq(Formlayout.FlCenter(model, 0, 1200), 200, "a larger minimum centers the value");
     }
     [Xunit.Fact]

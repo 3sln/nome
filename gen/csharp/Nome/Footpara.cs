@@ -659,8 +659,8 @@ internal static class Footpara {
         Port.CellsSet(model, (broot * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), avail);
         Tabledata.TdColdPut(model, broot * Blocklayout.BmStride(), Blocklayout.BmInlinePct(), Sizing.SzAuto());
         Port.CellsSet(model, (broot * Blocklayout.BmStride()) + Blocklayout.BmBlockSize(), Sizing.SzAuto());
-        Port.CellsSet(model, (broot * Blocklayout.BmStride()) + Blocklayout.BmMinBlock(), 0);
-        Port.CellsSet(model, (broot * Blocklayout.BmStride()) + Blocklayout.BmMaxBlock(), Sizing.SzNoMax());
+        Tabledata.TdColdPut(model, broot * Blocklayout.BmStride(), Blocklayout.BmMinBlock(), 0);
+        Tabledata.TdColdPut(model, broot * Blocklayout.BmStride(), Blocklayout.BmMaxBlock(), Sizing.SzNoMax());
         Port.CellsSet(model, (broot * Blocklayout.BmStride()) + Blocklayout.BmEdgesInlineStart(), 0);
         Port.CellsSet(model, (broot * Blocklayout.BmStride()) + Blocklayout.BmEdgesInlineEnd(), 0);
         Port.CellsSet(model, (broot * Blocklayout.BmStride()) + Blocklayout.BmEdgesBlockStart(), 0);

@@ -5414,7 +5414,7 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                             let basis: i32 = crate::port::cells_at(widths, b);
                             if (cmax >= 0) && (basis > 0) {
                                 let amax: i32 = lu_scale(cmax, w, basis);
-                                crate::port::cells_set(model, at + bm_max_inline_size(), amax);
+                                td_cold_put(model, at, bm_max_inline_size(), amax);
                                 if used > amax {
                                     used = amax;
                                 }

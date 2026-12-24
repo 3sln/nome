@@ -5,28 +5,34 @@ use crate::nome::modelmeta::*;
 use crate::nome::sizing::*;
 
 pub fn td_model_stride() -> i32 {
-    return 28;
+    return 24;
 }
 pub fn td_slot() -> i32 {
-    return 26;
+    return 22;
 }
 pub fn td_cold() -> i32 {
-    return 27;
+    return 23;
 }
 pub fn td_cold_base() -> i32 {
     return 1048576;
 }
 pub fn td_cold_count() -> i32 {
-    return 50;
+    return 54;
 }
 pub fn td_cold_tag() -> i32 {
     return -1774001;
 }
 pub fn td_cold_width() -> i32 {
-    return 52;
+    return 56;
 }
 pub fn td_cold_default(field: i32) -> i32 {
     let k: i32 = field - td_cold_base();
+    if k >= 50 {
+        if (k == 51) || (k == 53) {
+            return sz_no_max();
+        }
+        return 0;
+    }
     if k >= 42 {
         return sz_auto();
     }
@@ -85,6 +91,48 @@ pub fn td_cold_owned(model: &mut crate::port::Cells, q: i32, rows: i32) -> i32 {
     }
     return 1;
 }
+pub fn td_cold_trail(model: &mut crate::port::Cells) -> i32 {
+    // D1854: how many cells at the end of `model` are whole cold records
+    // (`td-cold-owned`, each owned by a row before it) -- nought, at one
+    // compare, for a model whose last cells are a row.
+    let n: i32 = crate::port::cells_len(model);
+    let w: i32 = td_cold_width();
+    let mut q: i32 = n - w;
+    let mut more: i32 = 1;
+    while more == 1 {
+        more = 0;
+        if q >= 0 {
+            if crate::port::cells_at(model, q) == td_cold_tag() {
+                if td_cold_owned(model, q, q) == 1 {
+                    q -= w;
+                    more = 1;
+                }
+            }
+        }
+    }
+    return n - (q + w);
+}
+pub fn td_cold_detach(mut model: &mut crate::port::Cells, mut held: &mut crate::port::Cells, tail: i32) -> i32 {
+    // The last `tail` cells of `model` (`td-cold-trail`'s records) moved
+    // to `held`.
+    let at: i32 = crate::port::cells_len(model) - tail;
+    crate::port::cells_append(held, model, at, tail);
+    crate::port::cells_drop(model, at);
+    return tail;
+}
+pub fn td_cold_attach(mut model: &mut crate::port::Cells, held: &mut crate::port::Cells) -> i32 {
+    // `held`'s records appended to `model` again, each owner's pointer
+    // naming where its record is now.
+    let w: i32 = td_cold_width();
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(held) {
+        let at: i32 = crate::port::cells_len(model);
+        crate::port::cells_append(model, held, i, w);
+        crate::port::cells_set(model, crate::port::cells_at(held, i + 1) + td_cold(), at);
+        i += w;
+    }
+    return 0;
+}
 pub fn td_cold_get(model: &mut crate::port::Cells, row: i32, field: i32) -> i32 {
     // Cold field `field` of the row at `row` (a row address, box times
     // the stride).
@@ -134,8 +182,14 @@ pub fn td_old_field(old: i32) -> i32 {
     // Where field `old` of the 69-cell row before D1774 is now: a row
     // cell, or a cold id. The plan records (`nome.layoutplans`) still
     // name the old fields as their keys, which no byte depends on.
-    if old < 16 {
+    if old < 14 {
         return old;
+    }
+    if old == 14 {
+        return td_cold_base() + 50;
+    }
+    if old == 15 {
+        return td_cold_base() + 51;
     }
     if old == 16 {
         return td_cold_base() + 0;
@@ -174,10 +228,10 @@ pub fn td_old_field(old: i32) -> i32 {
         return td_cold_base() + 11;
     }
     if old == 28 {
-        return 16;
+        return td_cold_base() + 52;
     }
     if old == 29 {
-        return 17;
+        return td_cold_base() + 53;
     }
     if old == 30 {
         return td_cold_base() + 12;
@@ -186,7 +240,7 @@ pub fn td_old_field(old: i32) -> i32 {
         return td_cold_base() + 13;
     }
     if old == 32 {
-        return 18;
+        return 14;
     }
     if old == 33 {
         return td_cold_base() + 16;
@@ -210,7 +264,7 @@ pub fn td_old_field(old: i32) -> i32 {
         return td_cold_base() + 19;
     }
     if old == 40 {
-        return 19;
+        return 15;
     }
     if old == 41 {
         return td_cold_base() + 20;
@@ -225,16 +279,16 @@ pub fn td_old_field(old: i32) -> i32 {
         return td_cold_base() + 23;
     }
     if old == 45 {
-        return 20;
+        return 16;
     }
     if old == 46 {
-        return 21;
+        return 17;
     }
     if old == 47 {
-        return 22;
+        return 18;
     }
     if old == 48 {
-        return 23;
+        return 19;
     }
     if old == 49 {
         return td_cold_base() + 40;
@@ -249,10 +303,10 @@ pub fn td_old_field(old: i32) -> i32 {
         return td_cold_base() + 24;
     }
     if old == 53 {
-        return 24;
+        return 20;
     }
     if old == 54 {
-        return 25;
+        return 21;
     }
     if old == 55 {
         return td_cold_base() + 25;
@@ -261,7 +315,7 @@ pub fn td_old_field(old: i32) -> i32 {
         return td_cold_base() + 26;
     }
     if old == 57 {
-        return 26;
+        return 22;
     }
     if old == 58 {
         return td_cold_base() + 35;

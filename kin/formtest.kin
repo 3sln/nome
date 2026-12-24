@@ -7,7 +7,7 @@
            [nome.formlayout :refer [fl-center]]
            [nome.emitloop :refer [ep-command-count]]
            [nome.displaylist :refer [dl-put-owner dl-put-unclip]]
-           [nome.blocklayout :refer [bm-push-bordered bm-set-border-box bm-stride bm-min-block]]
+           [nome.blocklayout :refer [bm-push-bordered bm-set-border-box bm-stride bm-min-block bm-put]]
            [nome.sizing :refer [sz-auto]]
            [nome.tree :refer [build]]
            [nome.dom :refer [node-count node-at nf-tag]]
@@ -102,9 +102,9 @@
 (deftest test-static-auto-control-minimum-does-not-shrink-its-text
  (let [^Cells model (new-cells)]
   (bm-push-bordered model 0 0 0 0 0 0 0 0 (sz-auto) 6400 0 0 0 0)
-  (cells-set model (bm-min-block) 1024)
+  (bm-put model 0 (bm-min-block) 1024)
   (assert-eq (fl-center model 0 1200) 0 "auto height admits the complete line")
-  (cells-set model (bm-min-block) 1600)
+  (bm-put model 0 (bm-min-block) 1600)
   (assert-eq (fl-center model 0 1200) 200 "a larger minimum centers the value")))
 
 (deftest test-static-control-command-count-is-compositional
