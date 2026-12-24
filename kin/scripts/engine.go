@@ -5386,6 +5386,67 @@ func main() {
         // overflow-unsplittable-001), and the page cuts it.
         check("D1848 (control) the author's height keeps visible overflow",vis(hz,"",`<div style="columns:2;column-gap:0;height:100px">`+hp48+`</div>`,false),"1 p0 [Gr0,0,12800,12800]")
         check("D1848 (control) and one as tall as the page",vis(hz,"",`<div style="columns:2;column-gap:0;height:200px">`+hp48+`</div>`,false),"1 p0 [Gr0,0,12800,12800]")
+        // D1858. B25 (13), D1849's leftover (data/d1848/49*.html, local
+        // Chrome in data/d1848/chrome.txt). A 200px square multicol in
+        // ANOTHER writing mode than its 400x200 page, two 100px columns.
+        // vertical-rl on a horizontal page: the columns are y 0-100 and
+        // 100-200, each 200px of block extent leftward from x 200. A 40px
+        // box at block offset b of the 300px containing block is in
+        // column one at x = 200-b-40 while b < 200, else in column two
+        // (y 100) at x = 200-(b-200)-40; one across the break is cut there.
+        vh58:=`<div style="writing-mode:vertical-rl;columns:2;column-gap:0;height:200px;width:200px;column-fill:auto"><div style="position:relative;width:300px"><div style="position:absolute;height:20px;width:40px;background:blue;`
+        check("D1858 vertical-rl multicol on a horizontal page: right:10px is at x 150",vis(hz,"",vh58+`right:10px"></div></div></div>`,true),"1 p0 [B9600,0,2560,1280]")
+        check("D1858 and one in its containing block's second fragment is in column two",vis(hz,"",vh58+`right:250px"></div></div></div>`,true),"1 p0 [B7040,6400,2560,1280]")
+        check("D1858 and one across the column break goes on in column two",vis(hz,"",vh58+`right:190px"></div></div></div>`,false),"1 p0 [B0,0,640,1280 B10880,6400,1920,1280]")
+        // horizontal-tb on a vertical-rl page: the multicol is x 200-400
+        // (block start right), its columns x 200-300 and 300-400, 200px
+        // of block extent down each.
+        hv58:=`<div style="writing-mode:horizontal-tb;columns:2;column-gap:0;height:200px;width:200px;column-fill:auto"><div style="position:relative;height:300px"><div style="position:absolute;width:20px;height:40px;background:blue;`
+        check("D1858 horizontal-tb multicol on a vertical-rl page: top:10px is in column one",vis(vrl,"html{writing-mode:vertical-rl}",hv58+`top:10px"></div></div></div>`,true),"1 p0 [B12800,640,1280,2560]")
+        check("D1858 and one in its containing block's second fragment is in column two",vis(vrl,"html{writing-mode:vertical-rl}",hv58+`top:250px"></div></div></div>`,true),"1 p0 [B19200,3200,1280,2560]")
+        check("D1858 and one across the column break goes on in column two",vis(vrl,"html{writing-mode:vertical-rl}",hv58+`top:190px"></div></div></div>`,false),"1 p0 [B12800,12160,1280,640 B19200,0,1280,1920]")
+        // The containing block's borders: its padding box is 10px in from
+        // the right (block start) and 5px down (inline start, on both
+        // fragments). right:10px is x 200-10-10-40 = 140, top:0 y 5; at
+        // right:250px the first fragment holds 190px of padding box, so 60px
+        // into the second: x 200-60-40 = 100, y 100+5.
+        vb58:=`<div style="writing-mode:vertical-rl;columns:2;column-gap:0;height:200px;width:200px;column-fill:auto"><div style="position:relative;width:300px;border-right:10px solid;border-top:5px solid"><div style="position:absolute;height:20px;width:40px;background:blue;top:0;`
+        check("D1858 and through the containing block's borders",vis(hz,"",vb58+`right:10px"></div></div></div>`,true),"1 p0 [B8960,320,2560,1280]")
+        check("D1858 and into its second fragment past them",vis(hz,"",vb58+`right:250px"></div></div></div>`,true),"1 p0 [B6400,6720,2560,1280]")
+        // Columns that are not square: a 300px-wide horizontal multicol on
+        // the vertical page is x 100-400, columns 150px wide; a 150px-tall
+        // vertical one on the horizontal page has 75px columns.
+        check("D1858 a wider multicol's second column on a vertical-rl page",vis(vrl,"html{writing-mode:vertical-rl}",`<div style="writing-mode:horizontal-tb;columns:2;column-gap:0;height:200px;width:300px;column-fill:auto"><div style="position:relative;height:300px"><div style="position:absolute;width:20px;height:40px;background:blue;top:250px"></div></div></div>`,true),"1 p0 [B16000,3200,1280,2560]")
+        check("D1858 and a shorter one's on a horizontal page",vis(hz,"",`<div style="writing-mode:vertical-rl;columns:2;column-gap:0;height:150px;width:200px;column-fill:auto"><div style="position:relative;width:300px"><div style="position:absolute;height:20px;width:40px;background:blue;right:250px"></div></div></div>`,true),"1 p0 [B7040,4800,2560,1280]")
+        // And across their breaks, where the walk steps a column pitch
+        // along: 150px (x 100+150), 75px (y 75).
+        check("D1858 and across the wider one's break",vis(vrl,"html{writing-mode:vertical-rl}",`<div style="writing-mode:horizontal-tb;columns:2;column-gap:0;height:200px;width:300px;column-fill:auto"><div style="position:relative;height:300px"><div style="position:absolute;width:20px;height:40px;background:blue;top:190px"></div></div></div>`,false),"1 p0 [B6400,12160,1280,640 B16000,0,1280,1920]")
+        check("D1858 and across the shorter one's",vis(hz,"",`<div style="writing-mode:vertical-rl;columns:2;column-gap:0;height:150px;width:200px;column-fill:auto"><div style="position:relative;width:300px"><div style="position:absolute;height:20px;width:40px;background:blue;right:190px"></div></div></div>`,false),"1 p0 [B0,0,640,1280 B10880,4800,1920,1280]")
+        // Balanced (no column-fill): local Chrome x 70 the same.
+        check("D1858 and in balanced columns",vis(hz,"",`<div style="writing-mode:vertical-rl;columns:2;column-gap:0;height:200px"><div style="position:relative;width:300px"><div style="position:absolute;height:20px;width:40px;right:190px;background:blue"></div></div><div style="width:300px"></div></div>`,true),"1 p0 [B4480,0,2560,1280]")
+        // D1859. Found probing D1858: a containing block INSIDE an
+        // orthogonal flow root, no columns. A vertical-rl 200px block on
+        // the horizontal page, a 50px block at its right, then the 100px
+        // relative containing block at x 50-150. Local Chrome the same
+        // (data/d1858/chrome.txt).
+        vp59:=`<div style="writing-mode:vertical-rl;height:200px;width:200px"><div style="width:50px"></div><div style="position:relative;width:100px`
+        ab59:=`<div style="position:absolute;height:20px;width:40px;background:blue;`
+        check("D1859 a containing block inside a vertical-rl block: left:10px is x 60",vis(hz,"",vp59+`">`+ab59+`left:10px"></div></div></div>`,true),"1 p0 [B3840,0,2560,1280]")
+        check("D1859 and right:10px is x 100, from its own width",vis(hz,"",vp59+`">`+ab59+`right:10px"></div></div></div>`,true),"1 p0 [B6400,0,2560,1280]")
+        check("D1859 and bottom:10px from its own height",vis(hz,"",vp59+`">`+ab59+`right:10px;bottom:10px"></div></div></div>`,true),"1 p0 [B6400,10880,2560,1280]")
+        check("D1859 and right:50% of its width",vis(hz,"",vp59+`">`+ab59+`right:50%"></div></div></div>`,true),"1 p0 [B3840,0,2560,1280]")
+        check("D1859 and inside its borders",vis(hz,"",vp59+`;border-left:5px solid;border-top:10px solid">`+ab59+`left:5px;top:0"></div></div></div>`,true),"1 p0 [B3520,640,2560,1280]")
+        check("D1859 and at its static position after a 30px block",vis(hz,"",vp59+`"><div style="width:30px"></div>`+ab59+`"></div></div></div>`,true),"1 p0 [B5120,0,2560,1280]")
+        check("D1859 and one past the page's foot goes on to the next",vis(hz,"",vp59+`">`+ab59+`right:10px;bottom:-10px"></div></div></div>`,false),"2 p0 [B6400,12160,2560,640] p1 [B6400,0,2560,640]")
+        // A horizontal-tb 200px block on the vertical-rl page is x 200-400;
+        // the containing block below its 50px block is y 50-150.
+        hp59:=`<div style="writing-mode:horizontal-tb;width:200px;height:200px"><div style="height:50px"></div><div style="position:relative;height:100px">`
+        check("D1859 a containing block inside a horizontal-tb block on a vertical-rl page",vis(vrl,"html{writing-mode:vertical-rl}",hp59+`<div style="position:absolute;width:20px;height:40px;top:10px;left:10px;background:blue"></div></div></div>`,true),"1 p0 [B13440,3840,1280,2560]")
+        check("D1859 and at its static position",vis(vrl,"html{writing-mode:vertical-rl}",hp59+`<div style="height:30px"></div><div style="position:absolute;width:20px;height:40px;background:blue"></div></div></div>`,true),"1 p0 [B12800,5120,1280,2560]")
+        // Controls: the orthogonal root as the containing block itself is
+        // sized in the page's axes (B9) and was right.
+        check("D1859 (control) the orthogonal block as the containing block",vis(hz,"",`<div style="writing-mode:vertical-rl;position:relative;width:200px;height:200px">`+ab59+`right:10px"></div></div>`,true),"1 p0 [B9600,0,2560,1280]")
+        check("D1859 (control) and left and top",vis(hz,"",`<div style="writing-mode:vertical-rl;position:relative;width:200px;height:200px">`+ab59+`left:10px;top:50px"></div></div>`,true),"1 p0 [B640,3200,2560,1280]")
         bx:=`.x{border-top:10px solid black;border-bottom:10px solid red}`
         k3:=`<div style="height:100px"></div><div style="height:100px"></div><div style="height:100px"></div>`
         ln:=strings.Repeat(`x<br>`,8)+`x`

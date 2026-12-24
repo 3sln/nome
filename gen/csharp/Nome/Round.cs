@@ -8292,6 +8292,57 @@ internal static class Round {
         }
         return -1;
     }
+    internal static int RdColFrame(Port.Cells model, Port.Cells parents, int cb, int mode) {
+        if ((cb < 0) || (cb >= Port.CellsLen(parents))) {
+            return -1;
+        }
+        int fr = RdOrthoRoot(model, parents, cb);
+        if ((fr < 0) || (fr == cb)) {
+            return -1;
+        }
+        int fm = Blocklayout.BmOrthoMode(model, fr);
+        int at = Port.CellsAt(parents, cb);
+        int steps = 0;
+        if (fm == mode) {
+            return -1;
+        }
+        while (((at >= 0) && (at < Port.CellsLen(parents))) && (steps < Port.CellsLen(parents))) {
+            if (Multicol.MuIsMulticol(Blocklayout.BmAt(model, at, Blocklayout.BmMcWidth()), Blocklayout.BmAt(model, at, Blocklayout.BmMcCount())) == 1) {
+                return fm;
+            }
+            if (at == fr) {
+                return -1;
+            }
+            at = Port.CellsAt(parents, at);
+            steps += 1;
+        }
+        return -1;
+    }
+    internal static int RdPhysBorder(Port.Cells model, Port.Cells facts, int cb, int cmode, int side) {
+        // D1859: box `cb`'s border on physical `side`, its cells being
+        // logical in its own mode `cmode` and direction.
+        int d = Adjoin.AfAt(facts, cb, Adjoin.AfDir());
+        if (Wm.WmPhysical(Wm.LgInlineStart(), cmode, d) == side) {
+            return Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineStart());
+        }
+        if (Wm.WmPhysical(Wm.LgInlineEnd(), cmode, d) == side) {
+            return Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineEnd());
+        }
+        if (Wm.WmPhysical(Wm.LgBlockStart(), cmode, d) == side) {
+            return Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockStart());
+        }
+        return Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockEnd());
+    }
+    internal static int RdFrameArea(int avail, int room, int mode, int fm, int block) {
+        // D1858: the page area's inline (`block` 0) or block (1) extent in
+        // mode `fm`, the area being `avail` by `room` in the page's `mode`.
+        int pw = Geom.GmWidth(avail, room, mode);
+        int ph = Geom.GmHeight(avail, room, mode);
+        if (Wm.WmVertical(fm) == block) {
+            return pw;
+        }
+        return ph;
+    }
     internal static int RdStaticEdge(Port.Cells boxes, Port.Cells frags, Port.Cells links, Port.Cells model, Port.Cells lines, Port.Cells heights, int fp, int box) {
         // D1424: `rd-static-in`'s block offset as the MARGIN edge, the
         // box's own margin not added: past the previous in-flow sibling's
@@ -8530,7 +8581,9 @@ internal static class Round {
                     // tells `rd-fx-one` to take the box's laid-out size off
                     // (`rd-fx-hypo-block`). Such frames were read on the
                     // page's axes, so the box sat at the top or the left.
-                    if (((top >= 0) && (fr >= 0)) && (fr == RdOrthoRoot(model, parents, cb))) {
+                    // D1858: not where the box is solved in the frame's own
+                    // mode (`rd-col-frame`): there the offsets are the solve's.
+                    if ((((top >= 0) && (fr >= 0)) && (fr == RdOrthoRoot(model, parents, cb))) && (RdColFrame(model, parents, cb, mode) < 0)) {
                         int fm = Blocklayout.BmOrthoMode(model, fr);
                         int pdir = Adjoin.AfAt(facts, parent, Adjoin.AfDir());
                         int @is = Wm.WmPhysical(Wm.LgInlineStart(), fm, pdir);
@@ -9173,7 +9226,7 @@ internal static class Round {
         }
         return lb;
     }
-    internal static int RdAbsMove(Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells model, Port.Cells flow, Port.Cells fch, Port.Cells placed, int row, int cb, int ob, int mode, int pw) {
+    internal static int RdAbsMove(Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells model, Port.Cells flow, Port.Cells fch, Port.Cells placed, int row, int cb, int ob, int mode, int pw, int framed) {
         // Move placement `row` to the fragment of `cb` its block offset
         // falls in: the offset from the first fragment's padding top is
         // walked down the fragments' content extents, in flow order, and
@@ -9191,6 +9244,13 @@ internal static class Round {
         // pitch along, and the box goes with the fragment it falls in
         // (css-break-3 2.1); fragments one above another on successive
         // pages are nought apart.
+        // D1858: `framed` 1 when `mode` is an orthogonal multicol's
+        // (`rd-col-frame`), not the page's: the fragment tree's links above
+        // the multicol are in the page's frame, so a later fragment's block
+        // origin is read from its flow row (physical) in `mode` instead of
+        // carried. The inline shift is a difference of carries, the links
+        // above the multicol common to both, so it needs no such reading
+        // (a mutant reading it from the flow rows survived, equivalent).
         if (cb < 0) {
             return -1;
         }
@@ -9213,6 +9273,8 @@ internal static class Round {
                 if (seen == 0) {
                     ext = size - Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockStart());
                     x0 = fx;
+                } else if (framed == 1) {
+                    origin = RdPlBlock(frags, flow, i, mode, pw);
                 } else {
                     origin = RdCarryIx(frags, links, pix, f, -1, 1);
                 }
@@ -9261,6 +9323,55 @@ internal static class Round {
             at += 6;
         }
         return -1;
+    }
+    internal static int RdOrthoCb(Port.Cells frags, Port.Cells model, Port.Cells facts, Port.Cells parents, Port.Cells flow, Port.Cells fch, int cb, int mode, int avail, int room, Port.Cells @out) {
+        Port.CellsDrop(@out, 0);
+        if ((cb < 0) || (cb >= Port.CellsLen(parents))) {
+            return 0;
+        }
+        int fr = RdOrthoRoot(model, parents, cb);
+        if ((fr < 0) || (fr == cb)) {
+            return 0;
+        }
+        if (Blocklayout.BmOrthoMode(model, fr) == mode) {
+            return 0;
+        }
+        if (RdColFrame(model, parents, cb, mode) >= 0) {
+            return 0;
+        }
+        int frow = RdFchHead(fch, cb);
+        if (frow < 0) {
+            return 0;
+        }
+        int cf = RdFpAt(flow, frow, RdFpFrag());
+        int cmode = Fragment.FrAt(frags, cf, Fragment.FfMode());
+        int pw = Geom.GmWidth(avail, room, mode);
+        int ph = Geom.GmHeight(avail, room, mode);
+        int bl = RdPhysBorder(model, facts, cb, cmode, Wm.PxLeft());
+        int br = RdPhysBorder(model, facts, cb, cmode, Wm.PxRight());
+        int bt = RdPhysBorder(model, facts, cb, cmode, Wm.PxTop());
+        int bb = RdPhysBorder(model, facts, cb, cmode, Wm.PxBottom());
+        int x = RdFpAt(flow, frow, RdFpInline()) + bl;
+        int y = RdFpAt(flow, frow, RdFpBlock()) + bt;
+        int w = (Geom.GmWidth(Fragment.FrAt(frags, cf, Fragment.FfInlineSize()), Fragment.FrAt(frags, cf, Fragment.FfBlockSize()), cmode) - bl) - br;
+        int h = (Geom.GmHeight(Fragment.FrAt(frags, cf, Fragment.FfInlineSize()), Fragment.FrAt(frags, cf, Fragment.FfBlockSize()), cmode) - bt) - bb;
+        if (w < 0) {
+            w = 0;
+        }
+        if (h < 0) {
+            h = 0;
+        }
+        Port.CellsPush(@out, Geom.GmInlineOffset(x, y, mode, Wm.WmLtr(), pw, ph, w, h));
+        Port.CellsPush(@out, Geom.GmBlockOffset(x, y, mode, Wm.WmLtr(), pw, ph, w, h));
+        if (Wm.WmVertical(mode) == 0) {
+            Port.CellsPush(@out, w);
+            Port.CellsPush(@out, h);
+        } else {
+            Port.CellsPush(@out, h);
+            Port.CellsPush(@out, w);
+        }
+        Port.CellsPush(@out, RdFpAt(flow, frow, RdFpPage()));
+        return 1;
     }
     public static int RdAbsoluteRange(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells abstokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells parents, Port.Cells pix, Port.Cells fix, Port.Cells fch, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells abs, Port.Cells posn, Port.Cells state, Port.Cells flow, Port.Cells icb, int avail, int room, int mode, int dir, int from, int upto, Port.Cells origins) {
         // `rd-absolute`'s rows `from` to `upto`, appended to `placed` in
@@ -9338,10 +9449,53 @@ internal static class Round {
                         }
                     }
                 }
-                RdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir, oi, ob, avail, room);
+                // D1858: A CONTAINING BLOCK AN ORTHOGONAL MULTICOL BREAKS is
+                // solved in that multicol's mode `sm` (`rd-col-frame`): its
+                // padding box's origin from its first flow row, a physical
+                // place, read in `sm` over the page area (`sa` by `sr` there).
+                int cm58 = RdColFrame(model, parents, cb, mode);
+                int sm58 = mode;
+                int sa58 = avail;
+                int sr58 = room;
+                int framed58 = 0;
+                if ((cm58 >= 0) && (irow < 0)) {
+                    int frow58 = RdFchHead(fch, cb);
+                    if (frow58 >= 0) {
+                        int cf58 = RdFpAt(flow, frow58, RdFpFrag());
+                        int pw58 = Geom.GmWidth(avail, room, mode);
+                        int ph58 = Geom.GmHeight(avail, room, mode);
+                        int fm58 = Fragment.FrAt(frags, cf58, Fragment.FfMode());
+                        int cw58 = Geom.GmWidth(Fragment.FrAt(frags, cf58, Fragment.FfInlineSize()), Fragment.FrAt(frags, cf58, Fragment.FfBlockSize()), fm58);
+                        int ch58 = Geom.GmHeight(Fragment.FrAt(frags, cf58, Fragment.FfInlineSize()), Fragment.FrAt(frags, cf58, Fragment.FfBlockSize()), fm58);
+                        int x58 = RdFpAt(flow, frow58, RdFpInline());
+                        int y58 = RdFpAt(flow, frow58, RdFpBlock());
+                        int iedge58 = Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineStart());
+                        if (Adjoin.AfAt(facts, cb, Adjoin.AfDir()) != Wm.WmLtr()) {
+                            iedge58 = Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineEnd());
+                        }
+                        sm58 = cm58;
+                        framed58 = 1;
+                        sa58 = RdFrameArea(avail, room, mode, cm58, 0);
+                        sr58 = RdFrameArea(avail, room, mode, cm58, 1);
+                        page = RdFpAt(flow, frow58, RdFpPage());
+                        oi = Geom.GmInlineOffset(x58, y58, cm58, Wm.WmLtr(), pw58, ph58, cw58, ch58) + iedge58;
+                        ob = Geom.GmBlockOffset(x58, y58, cm58, Wm.WmLtr(), pw58, ph58, cw58, ch58) + Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockStart());
+                    }
+                }
+                if ((cm58 < 0) && (irow < 0)) {
+                    Port.Cells ocb59 = Port.NewCells();
+                    if (RdOrthoCb(frags, model, facts, parents, flow, fch, cb, mode, avail, room, ocb59) == 1) {
+                        oi = Port.CellsAt(ocb59, 0);
+                        ob = Port.CellsAt(ocb59, 1);
+                        wide = Port.CellsAt(ocb59, 2);
+                        tall = Port.CellsAt(ocb59, 3);
+                        page = Port.CellsAt(ocb59, 4);
+                    }
+                }
+                RdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, sm58, dir, oi, ob, sa58, sr58);
                 // One origin per actual placement. Clamped boxes have neither.
                 int last = RdFpCount(placed) - 1;
-                int src = RdAbsMove(frags, links, pix, model, flow, fch, placed, last, cb, ob, mode, Geom.GmWidth(avail, room, mode));
+                int src = RdAbsMove(frags, links, pix, model, flow, fch, placed, last, cb, ob, sm58, Geom.GmWidth(avail, room, mode), framed58);
                 Port.CellsPush(origins, src);
             }
             i += 1;
@@ -9743,6 +9897,18 @@ internal static class Round {
         }
         return 1;
     }
+    internal static int RdFlowInline(Port.Cells frags, int f) {
+        // D1858: fragment `f`'s inline size in its FLOW mode (`ff-flow`),
+        // the one its children's links are in: its `ff-inline-size` but for
+        // an orthogonal flow root, sized in its parent's axes, whose extent
+        // along its own inline axis is the other physical one.
+        int m = Fragment.FrAt(frags, f, Fragment.FfMode());
+        int fm = Fragment.FrAt(frags, f, Fragment.FfFlow());
+        if (Wm.WmVertical(fm) == Wm.WmVertical(m)) {
+            return Fragment.FrAt(frags, f, Fragment.FfInlineSize());
+        }
+        return Fragment.FrAt(frags, f, Fragment.FfBlockSize());
+    }
     internal static int RdSlColumn(Port.Cells frags, Port.Cells links, Port.Cells model, int fp, int slot, int rtl) {
         // The inline offset, from `fp`'s content edge, of the start of the
         // column holding child `slot` when `fp` is a multicol container's
@@ -9756,7 +9922,7 @@ internal static class Round {
             return 0;
         }
         int es = Blocklayout.BmAt(model, pbox, Blocklayout.BmEdgesInlineStart());
-        int u = (Fragment.FrAt(frags, fp, Fragment.FfInlineSize()) - es) - Blocklayout.BmAt(model, pbox, Blocklayout.BmEdgesInlineEnd());
+        int u = (RdFlowInline(frags, fp) - es) - Blocklayout.BmAt(model, pbox, Blocklayout.BmEdgesInlineEnd());
         int pitch = Blocklayout.BlMcWidth(model, pbox, u) + Lu.LuClamp(Blocklayout.BmAt(model, pbox, Blocklayout.BmMcGap()));
         int kx = Fragment.FrChildInline(frags, links, fp, slot) - es;
         if (rtl == 1) {
@@ -9808,7 +9974,10 @@ internal static class Round {
         // logical frame: the columns go down the page (rd-pl-inline
         // y), the blocks across it (rd-pl-block). A multicol in
         // another mode than its page is left alone, as before.
-        if ((vertical == 1) && (Fragment.FrAt(frags, parent, Fragment.FfMode()) != mode)) {
+        // D1858: unless `mode` is its own (`rd-col-frame`): the
+        // multicol's content mode is its flow one (`ff-flow`), its
+        // `ff-mode` and size being its parent's (an orthogonal root).
+        if ((vertical == 1) && (Fragment.FrAt(frags, parent, Fragment.FfFlow()) != mode)) {
             return 0;
         }
         if (rtl == 1) {
@@ -9819,7 +9988,7 @@ internal static class Round {
         while ((r >= 0) && (steps < RdAbsCap())) {
             int g = RdFpAt(flow, r, RdFpFrag());
             int room = -1 - Fragment.FrAt(frags, g, Fragment.FfGridReach());
-            int inner = (Fragment.FrAt(frags, g, Fragment.FfInlineSize()) - Blocklayout.BmAt(model, mc, Blocklayout.BmEdgesInlineStart())) - Blocklayout.BmAt(model, mc, Blocklayout.BmEdgesInlineEnd());
+            int inner = (RdFlowInline(frags, g) - Blocklayout.BmAt(model, mc, Blocklayout.BmEdgesInlineStart())) - Blocklayout.BmAt(model, mc, Blocklayout.BmEdgesInlineEnd());
             int pitch = Blocklayout.BlMcWidth(model, mc, inner) + Lu.LuClamp(Blocklayout.BmAt(model, mc, Blocklayout.BmMcGap()));
             int count = Blocklayout.BlMcColumns(model, mc, inner);
             int resumed = 0;
@@ -9976,6 +10145,13 @@ internal static class Round {
                     jw = Positioned.PoCbInline(frags, model, cf);
                     int firstJh = Positioned.PoCbBlock(frags, model, cf);
                     jh = RdAbsTall(frags, model, flow, fch, jcb, firstJh);
+                    // D1859: the same padding box `rd-absolute` solved in.
+                    Port.Cells jocb = Port.NewCells();
+                    if (RdOrthoCb(frags, model, facts, parents, flow, fch, jcb, mode, avail, room, jocb) == 1) {
+                        joi = Port.CellsAt(jocb, 0);
+                        jw = Port.CellsAt(jocb, 2);
+                        jh = Port.CellsAt(jocb, 3);
+                    }
                 }
             }
             Port.CellsPush(nest, jnest);
@@ -9998,6 +10174,9 @@ internal static class Round {
                 Port.Cells bands = Port.NewCells();
                 int k = 0;
                 int origin = Port.CellsAt(origins, row);
+                int sm58 = mode;
+                int sa58 = avail;
+                int sr58 = room;
                 // D1830: a box whose containing block is an absolute box
                 // walking the same columns has no flow row of its own.
                 // Its placement is in that block's unbroken column frame,
@@ -10008,14 +10187,22 @@ internal static class Round {
                         origin = Port.CellsAt(origins, crow);
                     }
                 }
-                if (RdAbsColumns(frags, links, pix, model, facts, brk, flow, fch, results, lines, heights, placed, row, origin, nested - 2, mode, Geom.GmWidth(avail, room, mode), bands) == 1) {
+                // D1858: in an orthogonal multicol's own mode where
+                // `rd-absolute` solved the box in it (`rd-col-frame`).
+                int cm58 = RdColFrame(model, parents, cb, mode);
+                if (cm58 >= 0) {
+                    sm58 = cm58;
+                    sa58 = RdFrameArea(avail, room, mode, cm58, 0);
+                    sr58 = RdFrameArea(avail, room, mode, cm58, 1);
+                }
+                if (RdAbsColumns(frags, links, pix, model, facts, brk, flow, fch, results, lines, heights, placed, row, origin, nested - 2, sm58, Geom.GmWidth(avail, room, mode), bands) == 1) {
                     while (k < Port.CellsLen(bands)) {
                         int pg = Port.CellsAt(bands, k);
                         int dest = row;
                         int frag = RdFpAt(placed, row, RdFpFrag());
                         if (k > 0) {
                             dest = RdFpCount(placed);
-                            frag = RdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, pg, i, cw, ch, mode, dir, coi, 0, avail, room);
+                            frag = RdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, pg, i, cw, ch, sm58, dir, coi, 0, sa58, sr58);
                         }
                         int @base = dest * RdFpStride();
                         Port.CellsSet(placed, @base + RdFpPage(), pg);

@@ -8073,6 +8073,65 @@
           (set steps (+ steps 1)))))
   (return -1))
 
+;; D1858 (B25 (13), D1849's leftover): AN ABSOLUTE BOX WHOSE CONTAINING
+;; BLOCK IS BROKEN BY AN ORTHOGONAL MULTICOL is solved in that multicol's own
+;; writing mode, over the page area. css-break-3 2.1 and css-position-3 3.1
+;; stitch the containing block's fragments along the FRAGMENTATION context's
+;; block axis -- the multicol's -- and the column walk (`rd-abs-columns`) goes
+;; along its inline one. In the page's frame both axes were the wrong ones: a
+;; `vertical-rl` multicol on a horizontal page took the containing block's
+;; inline size (one column's height) for its width, so `right: 10px` sat at
+;; x 50, not 150, and an offset into the second fragment was read down the
+;; page, off it. In the multicol's frame every input is already its own:
+;; the containing block's size cells, the box's insets (`lo-out-row` writes
+;; them in the box's mode) and the static position inside the containing
+;; block, which `rd-statics` then leaves unturned. The places are physical
+;; (flow rows), so they convert in any mode, and the box is laid out in that
+;; mode, so the column walk bands it along the multicol's block axis.
+;; Answers that mode, or -1: no orthogonal flow root holds `cb`, or `cb` is
+;; the root itself, or no multicol between them breaks it (`rd-ortho-cb`).
+(defn ^I32 rd-col-frame [^Cells model ^Cells parents ^I32 cb ^I32 mode]
+  (if (or (< cb 0) (>= cb (cells-len parents)))
+    (return -1))
+  (let [^I32 fr (rd-ortho-root model parents cb)]
+    (if (or (< fr 0) (== fr cb))
+      (return -1))
+    (let [^I32 fm (bm-ortho-mode model fr)
+          ^:mut ^I32 at (cells-at parents cb)
+          ^:mut ^I32 steps 0]
+      (if (== fm mode)
+        (return -1))
+      (while (and (and (>= at 0) (< at (cells-len parents))) (< steps (cells-len parents)))
+        (do (if (== (mu-is-multicol (bm-at model at (bm-mc-width))
+                                    (bm-at model at (bm-mc-count))) 1)
+              (return fm))
+            (if (== at fr)
+              (return -1))
+            (set at (cells-at parents at))
+            (set steps (+ steps 1))))))
+  (return -1))
+
+(defn ^I32 rd-phys-border [^Cells model ^Cells facts ^I32 cb ^I32 cmode ^I32 side]
+  (comment "D1859: box `cb`'s border on physical `side`, its cells being")
+  (comment "logical in its own mode `cmode` and direction.")
+  (let [^I32 d (af-at facts cb (af-dir))]
+    (if (== (wm-physical (lg-inline-start) cmode d) side)
+      (return (bm-at model cb (bm-border-inline-start))))
+    (if (== (wm-physical (lg-inline-end) cmode d) side)
+      (return (bm-at model cb (bm-border-inline-end))))
+    (if (== (wm-physical (lg-block-start) cmode d) side)
+      (return (bm-at model cb (bm-border-block-start))))
+    (return (bm-at model cb (bm-border-block-end)))))
+
+(defn ^I32 rd-frame-area [^I32 avail ^I32 room ^I32 mode ^I32 fm ^I32 block]
+  (comment "D1858: the page area's inline (`block` 0) or block (1) extent in")
+  (comment "mode `fm`, the area being `avail` by `room` in the page's `mode`.")
+  (let [^I32 pw (gm-width avail room mode)
+        ^I32 ph (gm-height avail room mode)]
+    (if (== (wm-vertical fm) block)
+      (return pw))
+    (return ph)))
+
 (defn ^I32 rd-static-edge [^Cells boxes ^Cells frags ^Cells links ^Cells model
                            ^Cells lines ^Cells heights ^I32 fp ^I32 box]
   (comment "D1424: `rd-static-in`'s block offset as the MARGIN edge, the")
@@ -8318,8 +8377,11 @@
                       (comment "tells `rd-fx-one` to take the box's laid-out size off")
                       (comment "(`rd-fx-hypo-block`). Such frames were read on the")
                       (comment "page's axes, so the box sat at the top or the left.")
-                      (if (and (and (>= top 0) (>= fr 0))
-                               (== fr (rd-ortho-root model parents cb)))
+                      (comment "D1858: not where the box is solved in the frame's own")
+                      (comment "mode (`rd-col-frame`): there the offsets are the solve's.")
+                      (if (and (and (and (>= top 0) (>= fr 0))
+                                    (== fr (rd-ortho-root model parents cb)))
+                               (< (rd-col-frame model parents cb mode) 0))
                         (let [^I32 fm (bm-ortho-mode model fr)
                               ^I32 pdir (af-at facts parent (af-dir))
                               ^I32 is (wm-physical (lg-inline-start) fm pdir)
@@ -9079,7 +9141,7 @@
 
 (defn ^I32 rd-abs-move [^Cells frags ^Cells links ^:mut ^Cells pix ^Cells model ^Cells flow ^Cells fch
                         ^:mut ^Cells placed ^I32 row ^I32 cb ^I32 ob
-                        ^I32 mode ^I32 pw]
+                        ^I32 mode ^I32 pw ^I32 framed]
   (comment "Move placement `row` to the fragment of `cb` its block offset")
   (comment "falls in: the offset from the first fragment's padding top is")
   (comment "walked down the fragments' content extents, in flow order, and")
@@ -9097,6 +9159,13 @@
   (comment "pitch along, and the box goes with the fragment it falls in")
   (comment "(css-break-3 2.1); fragments one above another on successive")
   (comment "pages are nought apart.")
+  (comment "D1858: `framed` 1 when `mode` is an orthogonal multicol's")
+  (comment "(`rd-col-frame`), not the page's: the fragment tree's links above")
+  (comment "the multicol are in the page's frame, so a later fragment's block")
+  (comment "origin is read from its flow row (physical) in `mode` instead of")
+  (comment "carried. The inline shift is a difference of carries, the links")
+  (comment "above the multicol common to both, so it needs no such reading")
+  (comment "(a mutant reading it from the flow rows survived, equivalent).")
   (if (< cb 0)
     (return -1))
   (let [^I32 off (- (rd-pl-block frags placed row mode pw) ob)
@@ -9119,7 +9188,9 @@
               (if (== seen 0)
                 (do (set ext (- size (bm-at model cb (bm-border-block-start))))
                     (set x0 fx))
-                (set origin (rd-carry-ix frags links pix f -1 1)))
+                (if (== framed 1)
+                  (set origin (rd-pl-block frags flow i mode pw))
+                  (set origin (rd-carry-ix frags links pix f -1 1))))
               (if (< off (+ c ext))
                 (do (if (== seen 0)
                       (return i))
@@ -9154,6 +9225,58 @@
       (do (if (== (cells-at icb at) el) (return at))
           (set at (+ at 6)))))
   (return -1))
+
+;; D1859 (found probing D1858): A CONTAINING BLOCK INSIDE AN ORTHOGONAL FLOW
+;; ROOT, no multicol breaking it, in the page's frame. `rd-cb-origin` carried
+;; its origin up the fragment tree, whose links are each in their parent's
+;; mode, so the root's offsets along one pair of axes were added to the inner
+;; ones along the other; and its size cells, its own mode's, were read as the
+;; page's. In a `vertical-rl` block on a horizontal page, a 100px-wide
+;; containing block 50px from the block's right edge put `left: 10px` at x
+;; 10, y 50 (it is at x 60, y 0), and `right: 10px` was measured from its
+;; height. Its padding box is read from its flow row instead, physical, and
+;; turned to the page's logical frame: origin, inline size and block size,
+;; into `out` (then the page). Answers 1, or 0 where this is not that case
+;; (no such root, `cb` the root itself -- sized in its parent's axes, B9 --,
+;; a root in the page's own mode, a multicol breaking it (`rd-col-frame`),
+;; or no flow row).
+(defn ^I32 rd-ortho-cb [^Cells frags ^Cells model ^Cells facts ^Cells parents
+                        ^Cells flow ^Cells fch ^I32 cb ^I32 mode ^I32 avail
+                        ^I32 room ^:mut ^Cells out]
+  (cells-drop out 0)
+  (if (or (< cb 0) (>= cb (cells-len parents)))
+    (return 0))
+  (let [^I32 fr (rd-ortho-root model parents cb)]
+    (if (or (< fr 0) (== fr cb))
+      (return 0))
+    (if (== (bm-ortho-mode model fr) mode)
+      (return 0)))
+  (if (>= (rd-col-frame model parents cb mode) 0)
+    (return 0))
+  (let [^I32 frow (rd-fch-head fch cb)]
+    (if (< frow 0)
+      (return 0))
+    (let [^I32 cf (rd-fp-at flow frow (rd-fp-frag))
+          ^I32 cmode (fr-at frags cf (ff-mode))
+          ^I32 pw (gm-width avail room mode)
+          ^I32 ph (gm-height avail room mode)
+          ^I32 bl (rd-phys-border model facts cb cmode (px-left))
+          ^I32 br (rd-phys-border model facts cb cmode (px-right))
+          ^I32 bt (rd-phys-border model facts cb cmode (px-top))
+          ^I32 bb (rd-phys-border model facts cb cmode (px-bottom))
+          ^I32 x (+ (rd-fp-at flow frow (rd-fp-inline)) bl)
+          ^I32 y (+ (rd-fp-at flow frow (rd-fp-block)) bt)
+          ^:mut ^I32 w (- (- (gm-width (fr-at frags cf (ff-inline-size)) (fr-at frags cf (ff-block-size)) cmode) bl) br)
+          ^:mut ^I32 h (- (- (gm-height (fr-at frags cf (ff-inline-size)) (fr-at frags cf (ff-block-size)) cmode) bt) bb)]
+      (if (< w 0) (set w 0))
+      (if (< h 0) (set h 0))
+      (cells-push out (gm-inline-offset x y mode (wm-ltr) pw ph w h))
+      (cells-push out (gm-block-offset x y mode (wm-ltr) pw ph w h))
+      (if (== (wm-vertical mode) 0)
+        (do (cells-push out w) (cells-push out h))
+        (do (cells-push out h) (cells-push out w)))
+      (cells-push out (rd-fp-at flow frow (rd-fp-page)))
+      (return 1))))
 
 (defn ^:pub ^I32 rd-absolute-range [^:mut ^Cells frags ^:mut ^Cells links
                               ^:mut ^Cells results ^:mut ^Cells struts
@@ -9233,15 +9356,54 @@
                                 (set oi (+ (rd-fp-at flow frow (rd-fp-block)) iedge)))
                               (set ob (+ (rd-pl-block frags flow frow mode pw)
                                          (bm-at model cb (bm-border-block-start))))))))))))
-              (rd-fx-one frags links results struts kidbuf placed abstokens
-                         cands poi pob boxes kids facts model flts brk lines
-                         intr heights abs page i wide tall mode dir oi ob avail
-                         room)
-              (comment "One origin per actual placement. Clamped boxes have neither.")
-              (let [^I32 last (- (rd-fp-count placed) 1)
-                    ^I32 src (rd-abs-move frags links pix model flow fch placed last cb ob mode
-                                         (gm-width avail room mode))]
-                (cells-push origins src))))))
+              (comment "D1858: A CONTAINING BLOCK AN ORTHOGONAL MULTICOL BREAKS is")
+              (comment "solved in that multicol's mode `sm` (`rd-col-frame`): its")
+              (comment "padding box's origin from its first flow row, a physical")
+              (comment "place, read in `sm` over the page area (`sa` by `sr` there).")
+              (let [^I32 cm58 (rd-col-frame model parents cb mode)
+                    ^:mut ^I32 sm58 mode
+                    ^:mut ^I32 sa58 avail
+                    ^:mut ^I32 sr58 room
+                    ^:mut ^I32 framed58 0]
+                (if (and (>= cm58 0) (< irow 0))
+                  (let [^I32 frow58 (rd-fch-head fch cb)]
+                    (if (>= frow58 0)
+                      (let [^I32 cf58 (rd-fp-at flow frow58 (rd-fp-frag))
+                            ^I32 pw58 (gm-width avail room mode)
+                            ^I32 ph58 (gm-height avail room mode)
+                            ^I32 fm58 (fr-at frags cf58 (ff-mode))
+                            ^I32 cw58 (gm-width (fr-at frags cf58 (ff-inline-size)) (fr-at frags cf58 (ff-block-size)) fm58)
+                            ^I32 ch58 (gm-height (fr-at frags cf58 (ff-inline-size)) (fr-at frags cf58 (ff-block-size)) fm58)
+                            ^I32 x58 (rd-fp-at flow frow58 (rd-fp-inline))
+                            ^I32 y58 (rd-fp-at flow frow58 (rd-fp-block))
+                            ^:mut ^I32 iedge58 (bm-at model cb (bm-border-inline-start))]
+                        (if (!= (af-at facts cb (af-dir)) (wm-ltr))
+                          (set iedge58 (bm-at model cb (bm-border-inline-end))))
+                        (set sm58 cm58)
+                        (set framed58 1)
+                        (set sa58 (rd-frame-area avail room mode cm58 0))
+                        (set sr58 (rd-frame-area avail room mode cm58 1))
+                        (set page (rd-fp-at flow frow58 (rd-fp-page)))
+                        (set oi (+ (gm-inline-offset x58 y58 cm58 (wm-ltr) pw58 ph58 cw58 ch58) iedge58))
+                        (set ob (+ (gm-block-offset x58 y58 cm58 (wm-ltr) pw58 ph58 cw58 ch58)
+                                   (bm-at model cb (bm-border-block-start))))))))
+                (if (and (< cm58 0) (< irow 0))
+                  (let [^Cells ocb59 (new-cells)]
+                    (if (== (rd-ortho-cb frags model facts parents flow fch cb mode avail room ocb59) 1)
+                      (do (set oi (cells-at ocb59 0))
+                          (set ob (cells-at ocb59 1))
+                          (set wide (cells-at ocb59 2))
+                          (set tall (cells-at ocb59 3))
+                          (set page (cells-at ocb59 4))))))
+                (rd-fx-one frags links results struts kidbuf placed abstokens
+                           cands poi pob boxes kids facts model flts brk lines
+                           intr heights abs page i wide tall sm58 dir oi ob sa58
+                           sr58)
+                (comment "One origin per actual placement. Clamped boxes have neither.")
+                (let [^I32 last (- (rd-fp-count placed) 1)
+                      ^I32 src (rd-abs-move frags links pix model flow fch placed last cb ob sm58
+                                           (gm-width avail room mode) framed58)]
+                  (cells-push origins src)))))))
           (set i (+ i 1))))
     (return (rd-fp-count placed))))
 
@@ -9594,6 +9756,17 @@
           (set steps (+ steps 1)))))
   (return 1))
 
+(defn ^I32 rd-flow-inline [^Cells frags ^I32 f]
+  (comment "D1858: fragment `f`'s inline size in its FLOW mode (`ff-flow`),")
+  (comment "the one its children's links are in: its `ff-inline-size` but for")
+  (comment "an orthogonal flow root, sized in its parent's axes, whose extent")
+  (comment "along its own inline axis is the other physical one.")
+  (let [^I32 m (fr-at frags f (ff-mode))
+        ^I32 fm (fr-at frags f (ff-flow))]
+    (if (== (wm-vertical fm) (wm-vertical m))
+      (return (fr-at frags f (ff-inline-size))))
+    (return (fr-at frags f (ff-block-size)))))
+
 (defn ^I32 rd-sl-column [^Cells frags ^Cells links ^Cells model ^I32 fp
                          ^I32 slot ^I32 rtl]
   (comment "The inline offset, from `fp`'s content edge, of the start of the")
@@ -9608,7 +9781,7 @@
                             (bm-at model pbox (bm-mc-count))) 0)
       (return 0))
     (let [^I32 es (bm-at model pbox (bm-edges-inline-start))
-          ^I32 u (- (- (fr-at frags fp (ff-inline-size)) es)
+          ^I32 u (- (- (rd-flow-inline frags fp) es)
                     (bm-at model pbox (bm-edges-inline-end)))
           ^I32 pitch (+ (bl-mc-width model pbox u)
                         (lu-clamp (bm-at model pbox (bm-mc-gap))))
@@ -9661,12 +9834,15 @@
         (comment "logical frame: the columns go down the page (rd-pl-inline")
         (comment "y), the blocks across it (rd-pl-block). A multicol in")
         (comment "another mode than its page is left alone, as before.")
-        (if (and (== vertical 1) (!= (fr-at frags parent (ff-mode)) mode)) (return 0))
+        (comment "D1858: unless `mode` is its own (`rd-col-frame`): the")
+        (comment "multicol's content mode is its flow one (`ff-flow`), its")
+        (comment "`ff-mode` and size being its parent's (an orthogonal root).")
+        (if (and (== vertical 1) (!= (fr-at frags parent (ff-flow)) mode)) (return 0))
         (if (== rtl 1) (set dx (+ dx off)) (set dx (- dx off)))
         (while (and (>= r 0) (< steps (rd-abs-cap)))
           (let [^I32 g (rd-fp-at flow r (rd-fp-frag))
                 ^I32 room (- -1 (fr-at frags g (ff-grid-reach)))
-                ^I32 inner (- (- (fr-at frags g (ff-inline-size))
+                ^I32 inner (- (- (rd-flow-inline frags g)
                                  (bm-at model mc (bm-edges-inline-start)))
                               (bm-at model mc (bm-edges-inline-end)))
                 ^I32 pitch (+ (bl-mc-width model mc inner)
@@ -9816,7 +9992,13 @@
                         (set joi (rd-cb-origin frags links pix fix model facts placed jcb 0 mode avail room))
                         (set jw (po-cb-inline frags model cf))
                         (let [^I32 first-jh (po-cb-block frags model cf)]
-                          (set jh (rd-abs-tall frags model flow fch jcb first-jh)))))))
+                          (set jh (rd-abs-tall frags model flow fch jcb first-jh)))
+                        (comment "D1859: the same padding box `rd-absolute` solved in.")
+                        (let [^Cells jocb (new-cells)]
+                          (if (== (rd-ortho-cb frags model facts parents flow fch jcb mode avail room jocb) 1)
+                            (do (set joi (cells-at jocb 0))
+                                (set jw (cells-at jocb 2))
+                                (set jh (cells-at jocb 3)))))))))
             (cells-push nest jnest)
             (cells-push nest joi)
             (cells-push nest jw)
@@ -9834,7 +10016,10 @@
                 ^I32 lim (cells-at lims i)]
             (if (and (>= nested 2) (and (>= row 0) (< row rows)))
               (let [^Cells bands (new-cells) ^:mut ^I32 k 0
-                    ^:mut ^I32 origin (cells-at origins row)]
+                    ^:mut ^I32 origin (cells-at origins row)
+                    ^:mut ^I32 sm58 mode
+                    ^:mut ^I32 sa58 avail
+                    ^:mut ^I32 sr58 room]
                 (comment "D1830: a box whose containing block is an absolute box")
                 (comment "walking the same columns has no flow row of its own.")
                 (comment "Its placement is in that block's unbroken column frame,")
@@ -9843,9 +10028,16 @@
                   (let [^I32 crow (rd-first-row-ix placed plx cb)]
                     (if (and (>= crow 0) (< crow rows))
                       (set origin (cells-at origins crow)))))
+                (comment "D1858: in an orthogonal multicol's own mode where")
+                (comment "`rd-absolute` solved the box in it (`rd-col-frame`).")
+                (let [^I32 cm58 (rd-col-frame model parents cb mode)]
+                  (if (>= cm58 0)
+                    (do (set sm58 cm58)
+                        (set sa58 (rd-frame-area avail room mode cm58 0))
+                        (set sr58 (rd-frame-area avail room mode cm58 1)))))
                 (if (== (rd-abs-columns frags links pix model facts brk flow fch
                                        results lines heights placed row origin (- nested 2)
-                                       mode (gm-width avail room mode) bands) 1)
+                                       sm58 (gm-width avail room mode) bands) 1)
                   (while (< k (cells-len bands))
                     (let [^I32 pg (cells-at bands k)
                           ^:mut ^I32 dest row
@@ -9856,7 +10048,7 @@
                                                  placed abstokens cands poi pob
                                                  boxes kids facts model flts brk
                                                  lines intr heights abs pg i cw
-                                                 ch mode dir coi 0 avail room))))
+                                                 ch sm58 dir coi 0 sa58 sr58))))
                       (let [^I32 base (* dest (rd-fp-stride))]
                         (cells-set placed (+ base (rd-fp-page)) pg)
                         (cells-set placed (+ base (rd-fp-inline)) (cells-at bands (+ k 1)))

@@ -1,0 +1,28 @@
+D1858/D1859 mutants, each applied to kin/round.kin, emitted (.emit-stamp
+deleted first, the mutant confirmed in gen/go/round/round.go) and run
+through `bb engine D185` (D1850-D1859 rows); restored with
+`git checkout -- gen` and the saved source.
+
+D1858
+  m1  rd-col-frame always -1 (no multicol frame)            RED  7 rows
+        (the first-column rows pass: D1859's rd-ortho-cb then takes the
+        case, and its page-frame origin is right in column one)
+  m2  rd-abs-move: the framed inline shift read from the     SURVIVED
+      fragments' flow rows instead of carried                 equivalent:
+        the shift is a difference of two carries whose links above the
+        multicol are common, so the frames cancel; the reading was
+        removed (D1848's practice) and the comment says why.
+  m3  rd-flow-inline always ff-inline-size                   (did not
+        compile: `m` unused; replaced by m3b)
+  m3b the same, `m` kept                                       first run
+        SURVIVED: no row stepped a column pitch in a non-square
+        multicol (the walk's off and col*pitch cancel within a column).
+        Two rows added (across the wider and the shorter multicol's
+        break, Chrome's values), then                         RED  2 rows
+  m6  rd-statics turns the static position even in the frame  RED  5 rows
+  m7  rd-abs-columns compares ff-mode, not ff-flow             RED  1 row
+  m8  rd-abs-move carries a later fragment's block origin      RED  3 rows
+
+D1859
+  m4  rd-ortho-cb pushes the sizes in the other axis order     RED  6 rows
+  m5  rd-phys-border reads nought for the inline-start border  RED  1 row

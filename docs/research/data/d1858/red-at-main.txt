@@ -1,0 +1,95 @@
+bb engine D1858 at main 3b7740243 (the first six D1858 rows, as committed):
+  FAIL D1858 vertical-rl multicol on a horizontal page: right:10px is at x 150
+      want "1 p0 [B9600,0,2560,1280]"
+      got  "1 p0 [B3200,0,2560,1280]"
+  FAIL D1858 and one in its containing block's second fragment is in column two
+      want "1 p0 [B7040,6400,2560,1280]"
+      got  "1 p0 [B-12160,0,2560,1280]"
+  FAIL D1858 and one across the column break goes on in column two
+      want "1 p0 [B0,0,640,1280 B10880,6400,1920,1280]"
+      got  "1 p0 []"
+  FAIL D1858 horizontal-tb multicol on a vertical-rl page: top:10px is in column one
+      want "1 p0 [B12800,640,1280,2560]"
+      got  "1 p0 [B19200,640,1280,2560]"
+  FAIL D1858 and one in its containing block's second fragment is in column two
+      want "1 p0 [B19200,3200,1280,2560]"
+      got  "1 p0 [B19200,16000,1280,2560]"
+  FAIL D1858 and one across the column break goes on in column two
+      want "1 p0 [B12800,12160,1280,640 B19200,0,1280,1920]"
+      got  "1 p0 [B19200,12160,1280,640]"
+
+The engine's vis function over main a66399457's gen/go, on every fixture body here (D1858's other rows and every D1859 row; ok = the value the row now wants):
+DIFF v10
+     want 1 p0 [B9600,0,2560,1280]
+     got  1 p0 [B3200,0,2560,1280]
+DIFF v250
+     want 1 p0 [B7040,6400,2560,1280]
+     got  1 p0 [B-12160,0,2560,1280]
+DIFF v190
+     want 1 p0 [B0,0,640,1280 B10880,6400,1920,1280]
+     got  1 p0 []
+DIFF h10
+     want 1 p0 [B12800,640,1280,2560]
+     got  1 p0 [B19200,640,1280,2560]
+DIFF vplain-left10
+     want 1 p0 [B3840,0,2560,1280]
+     got  1 p0 [B640,3200,2560,1280]
+DIFF vplain-right10
+     want 1 p0 [B6400,0,2560,1280]
+     got  1 p0 [B9600,3200,2560,1280]
+DIFF vplain-bottom10
+     want 1 p0 [B6400,10880,2560,1280]
+     got  1 p0 [B9600,7680,2560,1280]
+DIFF vplain-static
+     want 1 p0 [B5120,0,2560,1280]
+     got  1 p0 [B8320,3200,2560,1280]
+DIFF hplain-vrl
+     want 1 p0 [B13440,3840,1280,2560]
+     got  1 p0 [B16640,640,1280,2560]
+DIFF hplain-vrl-static
+     want 1 p0 [B12800,5120,1280,2560]
+     got  1 p0 [B9600,1920,1280,2560]
+DIFF vlrplain-vrl
+     want 1 p0 [B13440,0,2560,1280]
+     got  1 p0 [B22400,0,2560,1280]
+DIFF vlrmc-vrl
+     want 1 p0 [B13440,0,2560,1280]
+     got  1 p0 [B22400,0,2560,1280]
+DIFF vplain-pct
+     want 1 p0 [B3840,0,2560,1280]
+     got  1 p0 [B3840,3200,2560,1280]
+DIFF vplain-border
+     want 1 p0 [B3520,640,2560,1280]
+     got  1 p0 [B960,3200,2560,1280]
+DIFF vplain-across
+     want 2 p0 [B6400,12160,2560,640] p1 [B6400,0,2560,640]
+     got  1 p0 [B9600,8960,2560,1280]
+DIFF mc-border-top0
+     want 1 p0 [B8960,320,2560,1280]
+     got  1 p0 [B3200,640,2560,1280]
+DIFF mc-border-250
+     want 1 p0 [B6400,6720,2560,1280]
+     got  1 p0 [B-12160,640,2560,1280]
+DIFF mc-hidden
+     want 1 p0 [B0,0,640,1280 B10880,6400,1920,1280]
+     got  1 p0 []
+DIFF mc-wide-hv
+     want 1 p0 [B16000,3200,1280,2560]
+     got  1 p0 [B16000,16000,1280,2560]
+DIFF mc-wide-vh
+     want 1 p0 [B7040,4800,2560,1280]
+     got  1 p0 [B-13760,0,2560,1280]
+DIFF mc-auto
+     want 1 p0 [B4480,0,2560,1280]
+     got  1 p0 [B-8320,0,2560,1280]
+DIFF mc-h250-ctl
+     want 1 p0 [B19200,3200,1280,2560]
+     got  1 p0 [B19200,16000,1280,2560]
+
+Two rows added after mutation testing (same vis over main a66399457):
+DIFF mc-wide-hv-across
+     want 1 p0 [B6400,12160,1280,640 B16000,0,1280,1920]
+     got  1 p0 [B16000,12160,1280,640]
+DIFF mc-wide-vh-across
+     want 1 p0 [B0,0,640,1280 B10880,4800,1920,1280]
+     got  1 p0 []

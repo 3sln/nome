@@ -8806,8 +8806,15 @@ Carried into `ROADMAP.md` rather than guessed at here.
    block in columns, or whose containing block is such an absolute box
    walking the same columns (D1830), carry its solved offset through
    successive columns. On a vertical page the walk runs in the page's
-   logical frame, columns down the page and blocks across it; a
-   multicol in another mode than its page is not walked (D1831). An
+   logical frame, columns down the page and blocks across it (D1831).
+   Where an orthogonal multicol breaks the containing block, the box is
+   solved, stitched and walked in the multicol's own writing mode over
+   the page area, each fragment's place read from its (physical) flow
+   placement (D1858); a containing block inside an orthogonal flow root
+   without columns has its padding box read the same way and turned to
+   the page's frame (D1859). A `vertical-lr` subtree on a `vertical-rl`
+   page (not an orthogonal root) is still solved in the page's frame and
+   mispositioned (B25 (13)). An
    overflow-clipping ancestor no longer stops the walk: paint clips each
    band to that ancestor's fragment in the band's own column (D1830).
    If the containing block splits, first locate the fragment containing the

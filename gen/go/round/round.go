@@ -8828,6 +8828,61 @@ func rdOrthoRoot(model *port.Cells, parents *port.Cells, b int32) int32 {
 	return -1
 }
 
+func rdColFrame(model *port.Cells, parents *port.Cells, cb int32, mode int32) int32 {
+	parentsV := parents.V
+	if (cb < 0) || (cb >= int32(len(parentsV))) {
+		return -1
+	}
+	var fr int32 = rdOrthoRoot(model, parents, cb)
+	if (fr < 0) || (fr == cb) {
+		return -1
+	}
+	var fm int32 = blocklayout.BmOrthoMode(model, fr)
+	var at int32 = parentsV[cb]
+	var steps int32 = 0
+	if fm == mode {
+		return -1
+	}
+	for ((at >= 0) && (at < int32(len(parentsV)))) && (steps < int32(len(parentsV))) {
+		if multicol.MuIsMulticol(blocklayout.BmAt(model, at, blocklayout.BmMcWidth()), blocklayout.BmAt(model, at, blocklayout.BmMcCount())) == 1 {
+			return fm
+		}
+		if at == fr {
+			return -1
+		}
+		at = parentsV[at]
+		steps += 1
+	}
+	return -1
+}
+
+func rdPhysBorder(model *port.Cells, facts *port.Cells, cb int32, cmode int32, side int32) int32 {
+	// D1859: box `cb`'s border on physical `side`, its cells being
+	// logical in its own mode `cmode` and direction.
+	var d int32 = adjoin.AfAt(facts, cb, adjoin.AfDir())
+	if wm.WmPhysical(wm.LgInlineStart(), cmode, d) == side {
+		return blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineStart())
+	}
+	if wm.WmPhysical(wm.LgInlineEnd(), cmode, d) == side {
+		return blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineEnd())
+	}
+	if wm.WmPhysical(wm.LgBlockStart(), cmode, d) == side {
+		return blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockStart())
+	}
+	return blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockEnd())
+}
+
+func rdFrameArea(avail int32, room int32, mode int32, fm int32, block int32) int32 {
+	// D1858: the page area's inline (`block` 0) or block (1) extent in
+	// mode `fm`, the area being `avail` by `room` in the page's `mode`.
+	var pw int32 = geom.GmWidth(avail, room, mode)
+	var ph int32 = geom.GmHeight(avail, room, mode)
+	if wm.WmVertical(fm) == block {
+		return pw
+	}
+	return ph
+}
+
 func rdStaticEdge(boxes *port.Cells, frags *port.Cells, links *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, fp int32, box int32) int32 {
 	// D1424: `rd-static-in`'s block offset as the MARGIN edge, the
 	// box's own margin not added: past the previous in-flow sibling's
@@ -9074,7 +9129,9 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 				// tells `rd-fx-one` to take the box's laid-out size off
 				// (`rd-fx-hypo-block`). Such frames were read on the
 				// page's axes, so the box sat at the top or the left.
-				if ((top >= 0) && (fr >= 0)) && (fr == rdOrthoRoot(model, parents, cb)) {
+				// D1858: not where the box is solved in the frame's own
+				// mode (`rd-col-frame`): there the offsets are the solve's.
+				if (((top >= 0) && (fr >= 0)) && (fr == rdOrthoRoot(model, parents, cb))) && (rdColFrame(model, parents, cb, mode) < 0) {
 					var fm int32 = blocklayout.BmOrthoMode(model, fr)
 					var pdir int32 = adjoin.AfAt(facts, parent, adjoin.AfDir())
 					var is int32 = wm.WmPhysical(wm.LgInlineStart(), fm, pdir)
@@ -9746,7 +9803,7 @@ func rdPlX(frags *port.Cells, placed *port.Cells, row int32, mode int32, pw int3
 	return lb
 }
 
-func rdAbsMove(frags *port.Cells, links *port.Cells, pix *port.Cells, model *port.Cells, flow *port.Cells, fch *port.Cells, placed *port.Cells, row int32, cb int32, ob int32, mode int32, pw int32) int32 {
+func rdAbsMove(frags *port.Cells, links *port.Cells, pix *port.Cells, model *port.Cells, flow *port.Cells, fch *port.Cells, placed *port.Cells, row int32, cb int32, ob int32, mode int32, pw int32, framed int32) int32 {
 	placedV := placed.V
 	// Move placement `row` to the fragment of `cb` its block offset
 	// falls in: the offset from the first fragment's padding top is
@@ -9765,6 +9822,13 @@ func rdAbsMove(frags *port.Cells, links *port.Cells, pix *port.Cells, model *por
 	// pitch along, and the box goes with the fragment it falls in
 	// (css-break-3 2.1); fragments one above another on successive
 	// pages are nought apart.
+	// D1858: `framed` 1 when `mode` is an orthogonal multicol's
+	// (`rd-col-frame`), not the page's: the fragment tree's links above
+	// the multicol are in the page's frame, so a later fragment's block
+	// origin is read from its flow row (physical) in `mode` instead of
+	// carried. The inline shift is a difference of carries, the links
+	// above the multicol common to both, so it needs no such reading
+	// (a mutant reading it from the flow rows survived, equivalent).
 	if cb < 0 {
 		return -1
 	}
@@ -9787,6 +9851,8 @@ func rdAbsMove(frags *port.Cells, links *port.Cells, pix *port.Cells, model *por
 			if seen == 0 {
 				ext = size - blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockStart())
 				x0 = fx
+			} else if framed == 1 {
+				origin = rdPlBlock(frags, flow, i, mode, pw)
 			} else {
 				origin = rdCarryIx(frags, links, pix, f, -1, 1)
 			}
@@ -9837,6 +9903,57 @@ func rdIcbRow(boxes *port.Cells, icb *port.Cells, cb int32) int32 {
 		at += 6
 	}
 	return -1
+}
+
+func rdOrthoCb(frags *port.Cells, model *port.Cells, facts *port.Cells, parents *port.Cells, flow *port.Cells, fch *port.Cells, cb int32, mode int32, avail int32, room int32, out *port.Cells) int32 {
+	parentsV := parents.V
+	port.CellsDrop(out, 0)
+	if (cb < 0) || (cb >= int32(len(parentsV))) {
+		return 0
+	}
+	var fr int32 = rdOrthoRoot(model, parents, cb)
+	if (fr < 0) || (fr == cb) {
+		return 0
+	}
+	if blocklayout.BmOrthoMode(model, fr) == mode {
+		return 0
+	}
+	if rdColFrame(model, parents, cb, mode) >= 0 {
+		return 0
+	}
+	var frow int32 = RdFchHead(fch, cb)
+	if frow < 0 {
+		return 0
+	}
+	var cf int32 = RdFpAt(flow, frow, RdFpFrag())
+	var cmode int32 = fragment.FrAt(frags, cf, fragment.FfMode())
+	var pw int32 = geom.GmWidth(avail, room, mode)
+	var ph int32 = geom.GmHeight(avail, room, mode)
+	var bl int32 = rdPhysBorder(model, facts, cb, cmode, wm.PxLeft())
+	var br int32 = rdPhysBorder(model, facts, cb, cmode, wm.PxRight())
+	var bt int32 = rdPhysBorder(model, facts, cb, cmode, wm.PxTop())
+	var bb int32 = rdPhysBorder(model, facts, cb, cmode, wm.PxBottom())
+	var x int32 = RdFpAt(flow, frow, RdFpInline()) + bl
+	var y int32 = RdFpAt(flow, frow, RdFpBlock()) + bt
+	var w int32 = (geom.GmWidth(fragment.FrAt(frags, cf, fragment.FfInlineSize()), fragment.FrAt(frags, cf, fragment.FfBlockSize()), cmode) - bl) - br
+	var h int32 = (geom.GmHeight(fragment.FrAt(frags, cf, fragment.FfInlineSize()), fragment.FrAt(frags, cf, fragment.FfBlockSize()), cmode) - bt) - bb
+	if w < 0 {
+		w = 0
+	}
+	if h < 0 {
+		h = 0
+	}
+	port.CellsPush(out, geom.GmInlineOffset(x, y, mode, wm.WmLtr(), pw, ph, w, h))
+	port.CellsPush(out, geom.GmBlockOffset(x, y, mode, wm.WmLtr(), pw, ph, w, h))
+	if wm.WmVertical(mode) == 0 {
+		port.CellsPush(out, w)
+		port.CellsPush(out, h)
+	} else {
+		port.CellsPush(out, h)
+		port.CellsPush(out, w)
+	}
+	port.CellsPush(out, RdFpAt(flow, frow, RdFpPage()))
+	return 1
 }
 
 func RdAbsoluteRange(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, abstokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, parents *port.Cells, pix *port.Cells, fix *port.Cells, fch *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, abs *port.Cells, posn *port.Cells, state *port.Cells, flow *port.Cells, icb *port.Cells, avail int32, room int32, mode int32, dir int32, from int32, upto int32, origins *port.Cells) int32 {
@@ -9916,10 +10033,53 @@ func RdAbsoluteRange(frags *port.Cells, links *port.Cells, results *port.Cells, 
 					}
 				}
 			}
-			rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir, oi, ob, avail, room)
+			// D1858: A CONTAINING BLOCK AN ORTHOGONAL MULTICOL BREAKS is
+			// solved in that multicol's mode `sm` (`rd-col-frame`): its
+			// padding box's origin from its first flow row, a physical
+			// place, read in `sm` over the page area (`sa` by `sr` there).
+			var cm58 int32 = rdColFrame(model, parents, cb, mode)
+			var sm58 int32 = mode
+			var sa58 int32 = avail
+			var sr58 int32 = room
+			var framed58 int32 = 0
+			if (cm58 >= 0) && (irow < 0) {
+				var frow58 int32 = RdFchHead(fch, cb)
+				if frow58 >= 0 {
+					var cf58 int32 = RdFpAt(flow, frow58, RdFpFrag())
+					var pw58 int32 = geom.GmWidth(avail, room, mode)
+					var ph58 int32 = geom.GmHeight(avail, room, mode)
+					var fm58 int32 = fragment.FrAt(frags, cf58, fragment.FfMode())
+					var cw58 int32 = geom.GmWidth(fragment.FrAt(frags, cf58, fragment.FfInlineSize()), fragment.FrAt(frags, cf58, fragment.FfBlockSize()), fm58)
+					var ch58 int32 = geom.GmHeight(fragment.FrAt(frags, cf58, fragment.FfInlineSize()), fragment.FrAt(frags, cf58, fragment.FfBlockSize()), fm58)
+					var x58 int32 = RdFpAt(flow, frow58, RdFpInline())
+					var y58 int32 = RdFpAt(flow, frow58, RdFpBlock())
+					var iedge58 int32 = blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineStart())
+					if adjoin.AfAt(facts, cb, adjoin.AfDir()) != wm.WmLtr() {
+						iedge58 = blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineEnd())
+					}
+					sm58 = cm58
+					framed58 = 1
+					sa58 = rdFrameArea(avail, room, mode, cm58, 0)
+					sr58 = rdFrameArea(avail, room, mode, cm58, 1)
+					page = RdFpAt(flow, frow58, RdFpPage())
+					oi = geom.GmInlineOffset(x58, y58, cm58, wm.WmLtr(), pw58, ph58, cw58, ch58) + iedge58
+					ob = geom.GmBlockOffset(x58, y58, cm58, wm.WmLtr(), pw58, ph58, cw58, ch58) + blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockStart())
+				}
+			}
+			if (cm58 < 0) && (irow < 0) {
+				var ocb59 *port.Cells = port.NewCells()
+				if rdOrthoCb(frags, model, facts, parents, flow, fch, cb, mode, avail, room, ocb59) == 1 {
+					oi = port.CellsAt(ocb59, 0)
+					ob = port.CellsAt(ocb59, 1)
+					wide = port.CellsAt(ocb59, 2)
+					tall = port.CellsAt(ocb59, 3)
+					page = port.CellsAt(ocb59, 4)
+				}
+			}
+			rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, sm58, dir, oi, ob, sa58, sr58)
 			// One origin per actual placement. Clamped boxes have neither.
 			var last int32 = RdFpCount(placed) - 1
-			var src int32 = rdAbsMove(frags, links, pix, model, flow, fch, placed, last, cb, ob, mode, geom.GmWidth(avail, room, mode))
+			var src int32 = rdAbsMove(frags, links, pix, model, flow, fch, placed, last, cb, ob, sm58, geom.GmWidth(avail, room, mode), framed58)
 			port.CellsPush(origins, src)
 		}
 		i += 1
@@ -10347,6 +10507,19 @@ func rdAbsInflow(frags *port.Cells, links *port.Cells, pix *port.Cells, fix *por
 	return 1
 }
 
+func rdFlowInline(frags *port.Cells, f int32) int32 {
+	// D1858: fragment `f`'s inline size in its FLOW mode (`ff-flow`),
+	// the one its children's links are in: its `ff-inline-size` but for
+	// an orthogonal flow root, sized in its parent's axes, whose extent
+	// along its own inline axis is the other physical one.
+	var m int32 = fragment.FrAt(frags, f, fragment.FfMode())
+	var fm int32 = fragment.FrAt(frags, f, fragment.FfFlow())
+	if wm.WmVertical(fm) == wm.WmVertical(m) {
+		return fragment.FrAt(frags, f, fragment.FfInlineSize())
+	}
+	return fragment.FrAt(frags, f, fragment.FfBlockSize())
+}
+
 func rdSlColumn(frags *port.Cells, links *port.Cells, model *port.Cells, fp int32, slot int32, rtl int32) int32 {
 	// The inline offset, from `fp`'s content edge, of the start of the
 	// column holding child `slot` when `fp` is a multicol container's
@@ -10360,7 +10533,7 @@ func rdSlColumn(frags *port.Cells, links *port.Cells, model *port.Cells, fp int3
 		return 0
 	}
 	var es int32 = blocklayout.BmAt(model, pbox, blocklayout.BmEdgesInlineStart())
-	var u int32 = (fragment.FrAt(frags, fp, fragment.FfInlineSize()) - es) - blocklayout.BmAt(model, pbox, blocklayout.BmEdgesInlineEnd())
+	var u int32 = (rdFlowInline(frags, fp) - es) - blocklayout.BmAt(model, pbox, blocklayout.BmEdgesInlineEnd())
 	var pitch int32 = blocklayout.BlMcWidth(model, pbox, u) + lu.LuClamp(blocklayout.BmAt(model, pbox, blocklayout.BmMcGap()))
 	var kx int32 = fragment.FrChildInline(frags, links, fp, slot) - es
 	if rtl == 1 {
@@ -10413,7 +10586,10 @@ func rdAbsColumns(frags *port.Cells, links *port.Cells, pix *port.Cells, model *
 	// logical frame: the columns go down the page (rd-pl-inline
 	// y), the blocks across it (rd-pl-block). A multicol in
 	// another mode than its page is left alone, as before.
-	if (vertical == 1) && (fragment.FrAt(frags, parent, fragment.FfMode()) != mode) {
+	// D1858: unless `mode` is its own (`rd-col-frame`): the
+	// multicol's content mode is its flow one (`ff-flow`), its
+	// `ff-mode` and size being its parent's (an orthogonal root).
+	if (vertical == 1) && (fragment.FrAt(frags, parent, fragment.FfFlow()) != mode) {
 		return 0
 	}
 	if rtl == 1 {
@@ -10424,7 +10600,7 @@ func rdAbsColumns(frags *port.Cells, links *port.Cells, pix *port.Cells, model *
 	for (r >= 0) && (steps < rdAbsCap()) {
 		var g int32 = RdFpAt(flow, r, RdFpFrag())
 		var room int32 = -1 - fragment.FrAt(frags, g, fragment.FfGridReach())
-		var inner int32 = (fragment.FrAt(frags, g, fragment.FfInlineSize()) - blocklayout.BmAt(model, mc, blocklayout.BmEdgesInlineStart())) - blocklayout.BmAt(model, mc, blocklayout.BmEdgesInlineEnd())
+		var inner int32 = (rdFlowInline(frags, g) - blocklayout.BmAt(model, mc, blocklayout.BmEdgesInlineStart())) - blocklayout.BmAt(model, mc, blocklayout.BmEdgesInlineEnd())
 		var pitch int32 = blocklayout.BlMcWidth(model, mc, inner) + lu.LuClamp(blocklayout.BmAt(model, mc, blocklayout.BmMcGap()))
 		var count int32 = blocklayout.BlMcColumns(model, mc, inner)
 		var resumed int32 = 0
@@ -10583,6 +10759,13 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 				jw = positioned.PoCbInline(frags, model, cf)
 				var firstJh int32 = positioned.PoCbBlock(frags, model, cf)
 				jh = rdAbsTall(frags, model, flow, fch, jcb, firstJh)
+				// D1859: the same padding box `rd-absolute` solved in.
+				var jocb *port.Cells = port.NewCells()
+				if rdOrthoCb(frags, model, facts, parents, flow, fch, jcb, mode, avail, room, jocb) == 1 {
+					joi = port.CellsAt(jocb, 0)
+					jw = port.CellsAt(jocb, 2)
+					jh = port.CellsAt(jocb, 3)
+				}
 			}
 		}
 		port.CellsPush(nest, jnest)
@@ -10605,6 +10788,9 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 			var bands *port.Cells = port.NewCells()
 			var k int32 = 0
 			var origin int32 = originsV[row]
+			var sm58 int32 = mode
+			var sa58 int32 = avail
+			var sr58 int32 = room
 			// D1830: a box whose containing block is an absolute box
 			// walking the same columns has no flow row of its own.
 			// Its placement is in that block's unbroken column frame,
@@ -10615,14 +10801,22 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 					origin = originsV[crow]
 				}
 			}
-			if rdAbsColumns(frags, links, pix, model, facts, brk, flow, fch, results, lines, heights, placed, row, origin, nested-2, mode, geom.GmWidth(avail, room, mode), bands) == 1 {
+			// D1858: in an orthogonal multicol's own mode where
+			// `rd-absolute` solved the box in it (`rd-col-frame`).
+			var cm58 int32 = rdColFrame(model, parents, cb, mode)
+			if cm58 >= 0 {
+				sm58 = cm58
+				sa58 = rdFrameArea(avail, room, mode, cm58, 0)
+				sr58 = rdFrameArea(avail, room, mode, cm58, 1)
+			}
+			if rdAbsColumns(frags, links, pix, model, facts, brk, flow, fch, results, lines, heights, placed, row, origin, nested-2, sm58, geom.GmWidth(avail, room, mode), bands) == 1 {
 				for k < port.CellsLen(bands) {
 					var pg int32 = port.CellsAt(bands, k)
 					var dest int32 = row
 					var frag int32 = RdFpAt(placed, row, RdFpFrag())
 					if k > 0 {
 						dest = RdFpCount(placed)
-						frag = rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, pg, i, cw, ch, mode, dir, coi, 0, avail, room)
+						frag = rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, pg, i, cw, ch, sm58, dir, coi, 0, sa58, sr58)
 					}
 					var base int32 = dest * RdFpStride()
 					port.CellsSet(placed, base+RdFpPage(), pg)
