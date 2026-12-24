@@ -670,6 +670,8 @@
            :task (apply shell "kin/scripts/cascade" (concat *command-line-args* ["" ""]))}
   annot {:doc "Does nome write and read the expansion annotations?"
          :task (apply shell "kin/scripts/annot" (concat *command-line-args* ["" ""]))}
+  eagerwin {:doc "BG2b-4b EW1 (D1869): the eager window census -- units, skeleton and prospective reasons over every tracked input, the small documents, the ledgers and the books. A report. bb eagerwin [filter]"
+            :task (apply shell "kin/scripts/eagerwin" (concat *command-line-args* [""]))}
   bglazy {:doc "BG2a (D1642): is a lazy render the eager one byte for byte, and does the lazy-eligibility rule (SPEC 2.0.4) answer each fixture's report? bb bglazy [filter] [-v]"
           :task (apply shell "kin/scripts/bglazy" (concat *command-line-args* ["" ""]))}
   selectors {:doc "How much of WPT's selectors corpus parses?"

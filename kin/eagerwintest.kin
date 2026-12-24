@@ -1,0 +1,429 @@
+;; Laws for `nome.eagerwin` (D1869, BG2b-4b EW1): the units and the skeleton
+;; cover the census tree exactly once, in order; the spine stops where the
+;; plan says; each reason fires on a minimal fixture and not on its
+;; neighbour; and the ledger's shape has no unit reasons, a skeleton holding
+;; its `string-set` and its named page, and no `counter(pages)` reason for the
+;; one in its margin box.
+(ns nome.eagerwintest
+ (:require [nome.lang :refer [I32 Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set]]
+           [nome.test :refer [deftest assert-eq]]
+           [nome.dom :refer [new-node append-child nk-element nk-text nk-comment]]
+           [nome.display :refer [dp-size dp-outer dp-inner ot-none ot-block it-flow it-table it-table-row
+                                 it-table-row-group]]
+           [nome.eagerwin :refer [ew-push ew-close ew-at ew-count ew-stride ew-f-bits ew-f-parent ew-f-end ew-f-class ew-f-chars
+                                  ec-none ec-text ec-block ec-table ec-group ec-header ec-row ec-other
+                                  ec-intrinsic
+                                  eb-cb eb-abs eb-fixed eb-float eb-page-float eb-strings eb-forward eb-link
+                                  eb-form eb-container eb-page eb-multicol
+                                  ed-not-owned ed-page-sides ed-tagged ed-margin-pages
+                                  er-not-owned er-small er-forward er-link er-page-float er-float er-strings
+                                  er-intrinsic er-positioned er-page er-big-unit er-structure er-container
+                                  ew-tree ew-sums ew-spine ew-units ew-unit-stride ew-reasons ew-ew2-shape
+                                  ew-lifted]]
+           [kin.lang :refer [defn return let set while if do comment
+                             + - * < > <= >= == != and or quot bit-and]]))
+
+;; ------------------------------------------------------------ fixtures
+(defn ^I32 cell [^:mut ^Cells tt ^I32 row]
+  (comment "A table cell holding a text node of 8 characters.")
+  (let [^I32 td (ew-push tt row (ec-other) 0 0)]
+    (ew-push tt td (ec-text) 0 8)
+    (return td)))
+
+(defn ^I32 row [^:mut ^Cells tt ^I32 group ^I32 cells]
+  (let [^I32 tr (ew-push tt group (ec-row) 0 0) ^:mut ^I32 k 0]
+    (while (< k cells) (do (cell tt tr) (set k (+ k 1))))
+    (return tr)))
+
+(defn ^I32 head-row [^:mut ^Cells tt ^I32 table ^I32 cells]
+  (comment "A header or footer group (or caption) holding one row.")
+  (let [^I32 grp (ew-push tt table (ec-header) 0 0)]
+    (row tt grp cells)
+    (return grp)))
+
+(defn ^I32 ledger [^:mut ^Cells tt ^I32 rows]
+  (comment "The financial ledger's shape (bench/stress/financial.py): a")
+  (comment "cover on a named page, a heading setting a string, a lead")
+  (comment "paragraph, then one table with a header, a footer and a body")
+  (comment "of rows, white space between them. Answers the tbody.")
+  (let [^I32 html (ew-push tt -1 (ec-block) 0 0) ^I32 head (ew-push tt html (ec-none) 0 0)]
+    (ew-push tt head (ec-text) 0 900)
+    (let [^I32 body (ew-push tt html (ec-block) 0 0)
+          ^I32 cover (ew-push tt body (ec-block) (eb-page) 0)
+          ^I32 h1 (ew-push tt cover (ec-block) 0 0)]
+      (ew-push tt h1 (ec-text) 0 20)
+      (let [^I32 h2 (ew-push tt body (ec-block) (eb-strings) 0)]
+        (ew-push tt h2 (ec-text) 0 27))
+      (let [^I32 lead (ew-push tt body (ec-block) 0 0)]
+        (ew-push tt lead (ec-text) 0 140))
+      (let [^I32 table (ew-push tt body (ec-table) 0 0)
+            ^I32 thead (ew-push tt table (ec-header) 0 0)]
+        (row tt thead 3)
+        (let [^I32 tfoot (ew-push tt table (ec-header) 0 0)]
+          (row tt tfoot 3))
+        (let [^I32 tbody (ew-push tt table (ec-group) 0 0) ^:mut ^I32 r 0]
+          (ew-push tt tbody (ec-text) 0 1)
+          (while (< r rows)
+            (do (row tt tbody 3)
+                (ew-push tt tbody (ec-text) 0 1)
+                (set r (+ r 1))))
+          (ew-close tt)
+          (return tbody))))))
+
+(defn ^I32 book [^:mut ^Cells tt ^I32 blocks ^I32 k ^I32 bits]
+  (comment "A chapter: a heading and `blocks` paragraphs straight in the")
+  (comment "body; block `k`'s inline child carries `bits`. Answers the body.")
+  (let [^I32 html (ew-push tt -1 (ec-block) 0 0) ^I32 body (ew-push tt html (ec-block) 0 0)
+        ^I32 h1 (ew-push tt body (ec-block) 0 0) ^:mut ^I32 b 0]
+    (ew-push tt h1 (ec-text) 0 30)
+    (while (< b blocks)
+      (let [^I32 p (ew-push tt body (ec-block) 0 0) ^:mut ^I32 own 0]
+        (if (== b k) (set own bits))
+        (let [^I32 span (ew-push tt p (ec-other) own 0)]
+          (ew-push tt span (ec-text) 0 200))
+        (ew-push tt body (ec-text) 0 1)
+        (set b (+ b 1))))
+    (ew-close tt)
+    (return body)))
+
+(defn ^I32 census [^Cells tt ^:mut ^Cells sums ^:mut ^Cells units ^:mut ^Cells skel ^:mut ^Cells out
+                   ^I32 doc ^I32 window ^I32 windows]
+  (comment "The whole census; answers the spine.")
+  (ew-sums tt sums)
+  (let [^I32 s (ew-spine tt sums)]
+    (ew-units tt sums s units skel)
+    (ew-reasons tt sums s units skel doc window windows out)
+    (return s)))
+
+(defn ^I32 covers [^Cells tt ^Cells units ^Cells skel]
+  (comment "1 when the unit ranges and the skeleton ranges, merged by their")
+  (comment "starts, tile [0, n) with no gap and no overlap, each list in")
+  (comment "increasing order, no range empty.")
+  (let [^I32 n (ew-count tt) ^I32 ku (quot (cells-len units) (ew-unit-stride)) ^I32 ks (quot (cells-len skel) 2)
+        ^:mut ^I32 at 0 ^:mut ^I32 u 0 ^:mut ^I32 s 0 ^:mut ^I32 going 1]
+    (while (== going 1)
+      (if (and (< u ku) (== (cells-at units (* u (ew-unit-stride))) at))
+        (let [^I32 e (cells-at units (+ (* u (ew-unit-stride)) 1))]
+          (if (<= e at) (return 0))
+          (set at e) (set u (+ u 1)))
+        (if (and (< s ks) (== (cells-at skel (* s 2)) at))
+          (let [^I32 e (cells-at skel (+ (* s 2) 1))]
+            (if (<= e at) (return 0))
+            (set at e) (set s (+ s 1)))
+          (set going 0))))
+    (if (and (== at n) (and (== u ku) (== s ks))) (return 1))
+    (return 0)))
+
+(defn ^I32 starts-are [^Cells tt ^Cells units ^I32 cls]
+  (comment "How many units start at a node of class `cls`.")
+  (let [^I32 k (quot (cells-len units) (ew-unit-stride)) ^:mut ^I32 u 0 ^:mut ^I32 n 0]
+    (while (< u k)
+      (do (if (== (ew-at tt (cells-at units (* u (ew-unit-stride))) (ew-f-class)) cls) (set n (+ n 1)))
+          (set u (+ u 1))))
+    (return n)))
+
+(defn ^I32 element-children [^Cells tt ^I32 p ^I32 skip]
+  (comment "The rendered element children of `p` whose class is not `skip`.")
+  (let [^I32 e (ew-at tt p (ew-f-end)) ^:mut ^I32 c (+ p 1) ^:mut ^I32 n 0]
+    (while (< c e)
+      (let [^I32 cls (ew-at tt c (ew-f-class))]
+        (if (and (!= cls (ec-text)) (and (!= cls (ec-none)) (!= cls skip))) (set n (+ n 1)))
+        (set c (ew-at tt c (ew-f-end)))))
+    (return n)))
+
+(defn ^I32 unit-why [^Cells units ^I32 u]
+  (return (cells-at units (+ (* u (ew-unit-stride)) 2))))
+
+;; ------------------------------------------------------------ partition
+(deftest test-ledger-partition
+  (comment "The spine descends html > body > table > tbody (each holds 7/8")
+  (comment "of its parent's rendered descendants); the rows are the units, the")
+  (comment "white space after each rides with it, the white space before the")
+  (comment "first row, the header and footer rows and the cover are skeleton.")
+  (let [^Cells tt (new-cells) ^Cells sums (new-cells) ^Cells units (new-cells) ^Cells skel (new-cells)
+        ^Cells out (new-cells)]
+    (let [^I32 tbody (ledger tt 40) ^I32 s (census tt sums units skel out 0 10000 0)]
+      (assert-eq s tbody "the spine is the tbody")
+      (assert-eq (quot (cells-len units) (ew-unit-stride)) 40 "one unit a row")
+      (assert-eq (starts-are tt units (ec-row)) 40 "every unit is a row")
+      (assert-eq (covers tt units skel) 1 "units and skeleton tile the tree")
+      (assert-eq (cells-len skel) 2 "the skeleton is one range")
+      (assert-eq (cells-at skel 1) (cells-at units 0) "ending at the first row")
+      (assert-eq (cells-at units (- (cells-len units) 3)) (ew-at tt tbody (ew-f-end))
+                 "the last unit ends where the tbody does"))))
+
+(deftest test-table-partition
+  (comment "A table spine with a caption, a header and a footer group: they")
+  (comment "stay in the skeleton between and around the rows, and a row's")
+  (comment "cells are never units (the spine stops at the row group).")
+  (let [^Cells tt (new-cells) ^Cells sums (new-cells) ^Cells units (new-cells) ^Cells skel (new-cells)
+        ^Cells out (new-cells)
+        ^I32 html (ew-push tt -1 (ec-block) 0 0) ^I32 body (ew-push tt html (ec-block) 0 0)
+        ^I32 table (ew-push tt body (ec-table) 0 0) ^I32 caption (ew-push tt table (ec-header) 0 0)]
+    (ew-push tt caption (ec-text) 0 12)
+    (head-row tt table 4)
+    (let [^I32 tbody (ew-push tt table (ec-group) 0 0) ^:mut ^I32 r 0]
+      (while (< r 30) (do (row tt tbody 4) (set r (+ r 1))))
+      (head-row tt table 4)
+      (ew-close tt)
+      (let [^I32 s (census tt sums units skel out 0 10000 0)]
+        (assert-eq s tbody "the spine stops at the row group")
+        (assert-eq (starts-are tt units (ec-row)) 30 "the thirty rows are the units")
+        (assert-eq (starts-are tt units (ec-other)) 0 "no cell is a unit")
+        (assert-eq (covers tt units skel) 1 "units and skeleton tile the tree")))))
+
+(deftest test-table-spine-keeps-its-header-and-footer
+  (comment "A table of three row groups, none holding 7/8: the table is the")
+  (comment "spine, the groups are the units, and the caption, header and")
+  (comment "footer groups between them stay skeleton (repeated on every page).")
+  (let [^Cells tt (new-cells) ^Cells sums (new-cells) ^Cells units (new-cells) ^Cells skel (new-cells)
+        ^Cells out (new-cells)
+        ^I32 html (ew-push tt -1 (ec-block) 0 0) ^I32 body (ew-push tt html (ec-block) 0 0)
+        ^I32 table (ew-push tt body (ec-table) 0 0) ^I32 caption (ew-push tt table (ec-header) 0 0)
+        ^:mut ^I32 g 0]
+    (ew-push tt caption (ec-text) 0 12)
+    (head-row tt table 4)
+    (while (< g 3)
+      (let [^I32 grp (ew-push tt table (ec-group) 0 0) ^:mut ^I32 r 0]
+        (while (< r 10) (do (row tt grp 4) (set r (+ r 1))))
+        (if (== g 1) (head-row tt table 4))
+        (set g (+ g 1))))
+    (ew-close tt)
+    (let [^I32 s (census tt sums units skel out 0 10000 0)]
+      (assert-eq s table "the table is the spine")
+      (assert-eq (quot (cells-len units) (ew-unit-stride)) 3 "one unit a row group")
+      (assert-eq (starts-are tt units (ec-group)) 3 "each a row group")
+      (assert-eq (covers tt units skel) 1 "units and skeleton tile the tree")
+      (assert-eq (quot (cells-len skel) 2) 2 "the skeleton is two ranges: before the first group, and the footer")
+      (assert-eq (element-children tt table (ec-header)) 3 "three groups beside three header-class children"))))
+
+(deftest test-book-partition
+  (comment "A chapter whose blocks sit in the body: none holds 7/8, so the")
+  (comment "body is the spine and every block a unit; the heading too.")
+  (let [^Cells tt (new-cells) ^Cells sums (new-cells) ^Cells units (new-cells) ^Cells skel (new-cells)
+        ^Cells out (new-cells) ^I32 body (book tt 30 -1 0) ^I32 s (census tt sums units skel out 0 10000 0)]
+    (assert-eq s body "the body is the spine")
+    (assert-eq (quot (cells-len units) (ew-unit-stride)) (element-children tt body (ec-header))
+               "every element child of the body is a unit")
+    (assert-eq (covers tt units skel) 1 "units and skeleton tile the tree")
+    (assert-eq (cells-len skel) 2 "the skeleton is the html and body alone")))
+
+(deftest test-nested-sections-partition
+  (comment "html > body > main > section > blocks: main and the section each")
+  (comment "hold everything, so the spine is the section; a small aside")
+  (comment "before it stays in the skeleton.")
+  (let [^Cells tt (new-cells) ^Cells sums (new-cells) ^Cells units (new-cells) ^Cells skel (new-cells)
+        ^Cells out (new-cells)
+        ^I32 html (ew-push tt -1 (ec-block) 0 0) ^I32 body (ew-push tt html (ec-block) 0 0)
+        ^I32 nav (ew-push tt body (ec-block) 0 0)]
+    (ew-push tt nav (ec-text) 0 10)
+    (let [^I32 mainel (ew-push tt body (ec-block) 0 0) ^I32 sec (ew-push tt mainel (ec-block) 0 0) ^:mut ^I32 b 0]
+      (while (< b 20)
+        (let [^I32 p (ew-push tt sec (ec-block) 0 0)]
+          (ew-push tt p (ec-text) 0 50)
+          (set b (+ b 1))))
+      (ew-close tt)
+      (let [^I32 s (census tt sums units skel out 0 10000 0)]
+        (assert-eq s sec "the innermost holding section is the spine")
+        (assert-eq (quot (cells-len units) (ew-unit-stride)) 20 "its twenty blocks are the units")
+        (assert-eq (covers tt units skel) 1 "units and skeleton tile the tree")
+        (assert-eq (cells-at skel 1) (+ sec 1) "the first skeleton range runs to the section's first child")))))
+
+(deftest test-generated-and-hidden-partition
+  (comment "A unit whose block has generated content (`eb-forward`), a")
+  (comment "`display: none` block and a script between units: the hidden")
+  (comment "nodes ride with the unit before them and cover holds.")
+  (let [^Cells tt (new-cells) ^Cells sums (new-cells) ^Cells units (new-cells) ^Cells skel (new-cells)
+        ^Cells out (new-cells)
+        ^I32 html (ew-push tt -1 (ec-block) 0 0) ^I32 body (ew-push tt html (ec-block) 0 0) ^:mut ^I32 b 0]
+    (while (< b 10)
+      (let [^I32 p (ew-push tt body (ec-block) 0 0)]
+        (ew-push tt p (ec-text) 0 40)
+        (if (== b 4)
+          (let [^I32 gone (ew-push tt body (ec-none) 0 0)]
+            (ew-push tt gone (ec-text) 0 400)))
+        (set b (+ b 1))))
+    (ew-close tt)
+    (census tt sums units skel out 0 10000 0)
+    (assert-eq (quot (cells-len units) (ew-unit-stride)) 10 "a hidden element starts no unit")
+    (assert-eq (covers tt units skel) 1 "units and skeleton tile the tree")))
+
+(deftest test-close-refuses-a-tree-out-of-order
+  (let [^Cells tt (new-cells)]
+    (ew-push tt -1 (ec-block) 0 0)
+    (ew-push tt 0 (ec-block) 0 0)
+    (ew-push tt 2 (ec-block) 0 0)
+    (assert-eq (ew-close tt) -1 "a parent after its child is not preorder")))
+
+;; ------------------------------------------------------------ the ledger
+(deftest test-ledger-reasons
+  (comment "EW2's screen pinned (§7): no unit reasons; the skeleton holds the")
+  (comment "heading's `string-set` (64) and the cover's named page (512); and a")
+  (comment "`counter(pages)` in a margin box is not body content, so no mask")
+  (comment "has 4.")
+  (let [^Cells tt (new-cells) ^Cells sums (new-cells) ^Cells units (new-cells) ^Cells skel (new-cells)
+        ^Cells out (new-cells) ^I32 tbody (ledger tt 40)
+        ^I32 s (census tt sums units skel out (ed-margin-pages) 10000 0)]
+    (assert-eq (cells-at out 0) 0 "no unit reasons")
+    (assert-eq (bit-and (cells-at out 1) (er-strings)) (er-strings) "the skeleton sets a string")
+    (assert-eq (bit-and (cells-at out 1) (er-page)) (er-page) "the skeleton names a page")
+    (assert-eq (bit-and (+ (cells-at out 0) (+ (cells-at out 1) (cells-at out 2))) (er-forward)) 0
+               "a margin box's counter(pages) is no reason")
+    (assert-eq (cells-at out 2) 0 "no document reasons")
+    (assert-eq (ew-ew2-shape tt s units out) 1 "EW2's shape")
+    (assert-eq (ew-lifted (cells-at out 1) 7) 1 "EW7 lifts the skeleton's reasons")
+    (assert-eq (ew-lifted (cells-at out 1) 6) 0 "and nothing before it does")
+    (assert-eq s tbody "the tbody is the spine")))
+
+;; ------------------------------------------------------------ reasons
+(defn ^I32 feature [^I32 bits ^I32 k]
+  (comment "The book with `bits` on block k's inline: the reasons of unit")
+  (comment "k + 1 (unit 0 is the heading) less those of unit k.")
+  (let [^Cells tt (new-cells) ^Cells sums (new-cells) ^Cells units (new-cells) ^Cells skel (new-cells)
+        ^Cells out (new-cells)]
+    (book tt 10 k bits)
+    (census tt sums units skel out 0 10000 0)
+    (if (!= (unit-why units k) 0) (return -1))
+    (return (unit-why units (+ k 1)))))
+
+(deftest test-each-feature-reason-fires-in-its-unit-alone
+  (assert-eq (feature (eb-forward) 3) (er-forward) "counter(pages) or target-*() in content")
+  (assert-eq (feature (eb-link) 3) (er-link) "an internal link")
+  (assert-eq (feature (eb-page-float) 3) (er-page-float) "a page float or footnote")
+  (assert-eq (feature (eb-float) 3) (er-float) "an in-flow float")
+  (assert-eq (feature (eb-strings) 3) (er-strings) "string-set, running or bookmark")
+  (assert-eq (feature (eb-page) 3) (er-page) "a named page")
+  (assert-eq (feature (eb-form) 3) (er-structure) "a form control")
+  (assert-eq (feature (eb-container) 3) (er-container) "a query container")
+  (assert-eq (feature (eb-fixed) 3) (er-positioned) "a fixed box")
+  (assert-eq (feature (eb-abs) 3) (er-positioned) "an absolute box with the initial containing block")
+  (assert-eq (feature (+ (eb-abs) (eb-cb)) 3) (er-positioned)
+             "an absolute box that is its own containing block still has the initial one")
+  (assert-eq (feature 0 3) 0 "the neighbour with nothing has nothing"))
+
+(deftest test-positioned-box-inside-its-unit
+  (comment "An absolute box whose containing block is its unit's block is the")
+  (comment "unit's own; one whose containing block is the spine (a relative")
+  (comment "body) is not (256).")
+  (let [^Cells tt (new-cells) ^Cells sums (new-cells) ^Cells units (new-cells) ^Cells skel (new-cells)
+        ^Cells out (new-cells)
+        ^I32 html (ew-push tt -1 (ec-block) 0 0) ^I32 body (ew-push tt html (ec-block) (eb-cb) 0)
+        ^:mut ^I32 b 0]
+    (while (< b 8)
+      (let [^:mut ^I32 own 0]
+        (if (== b 2) (set own (eb-cb)))
+        (let [^I32 p (ew-push tt body (ec-block) own 0)]
+          (ew-push tt p (ec-text) 0 60)
+          (if (or (== b 2) (== b 5))
+            (let [^I32 abs (ew-push tt p (ec-block) (eb-abs) 0)]
+              (ew-push tt abs (ec-text) 0 5))))
+        (set b (+ b 1))))
+    (ew-close tt)
+    (census tt sums units skel out 0 10000 0)
+    (assert-eq (unit-why units 2) 0 "the containing block is in the unit")
+    (assert-eq (unit-why units 5) (er-positioned) "the containing block is the spine")))
+
+(deftest test-intrinsic-spine-is-a-skeleton-reason
+  (comment "A flex body holding every block (and its block neighbour).")
+  (let [^Cells tt (new-cells) ^Cells sums (new-cells) ^Cells units (new-cells) ^Cells skel (new-cells)
+        ^Cells out (new-cells) ^Cells t2 (new-cells)
+        ^I32 html (ew-push tt -1 (ec-block) 0 0) ^I32 body (ew-push tt html (ec-intrinsic) 0 0) ^:mut ^I32 b 0]
+    (while (< b 6)
+      (let [^I32 p (ew-push tt body (ec-block) 0 0)]
+        (ew-push tt p (ec-text) 0 60) (set b (+ b 1))))
+    (ew-close tt)
+    (assert-eq (census tt sums units skel out 0 10000 0) body "the flex body is the spine")
+    (assert-eq (cells-at out 1) (er-intrinsic) "the spine is an intrinsic container")
+    (assert-eq (cells-at out 0) 0 "which is not a unit reason")
+    (book t2 6 -1 0)
+    (census t2 sums units skel out 0 10000 0)
+    (assert-eq (cells-at out 1) 0 "a block spine is none")))
+
+(deftest test-big-unit-and-small-document
+  (comment "A unit heavier than a window is 1024; a document lighter than")
+  (comment "two windows is 2. The windows are chosen from the weights the")
+  (comment "census itself reports under a window nothing exceeds.")
+  (let [^Cells tt (new-cells) ^Cells sums (new-cells) ^Cells units (new-cells) ^Cells skel (new-cells)
+        ^Cells out (new-cells)]
+    (book tt 10 -1 0)
+    (census tt sums units skel out 0 1000000 0)
+    (let [^I32 para (cells-at units (+ (* 3 (ew-unit-stride)) 3)) ^I32 head (cells-at units 3)
+          ^I32 total (cells-at out 3)]
+      (if (>= head para) (assert-eq head -1 "the heading is lighter than a paragraph"))
+      (census tt sums units skel out 0 (- para 1) 2)
+      (assert-eq (unit-why units 3) (er-big-unit) "a paragraph over a window just lighter than it")
+      (assert-eq (unit-why units 0) 0 "the heading is not")
+      (assert-eq (cells-at out 2) 0 "ten paragraphs are more than two such windows")
+      (census tt sums units skel out 0 para 2)
+      (assert-eq (unit-why units 3) 0 "a paragraph as heavy as the window is not big")
+      (census tt sums units skel out 0 (+ (quot total 2) 1) 2)
+      (assert-eq (cells-at out 2) (er-small) "a document under two windows is small")
+      (census tt sums units skel out 0 (quot total 2) 2)
+      (assert-eq (cells-at out 2) 0 "and one of exactly two is not"))))
+
+(deftest test-document-reasons
+  (let [^Cells tt (new-cells) ^Cells sums (new-cells) ^Cells units (new-cells) ^Cells skel (new-cells)
+        ^Cells out (new-cells)]
+    (book tt 10 -1 0)
+    (census tt sums units skel out (ed-not-owned) 10000 0)
+    (assert-eq (cells-at out 2) (er-not-owned) "a document a caller keeps")
+    (census tt sums units skel out (ed-page-sides) 10000 0)
+    (assert-eq (cells-at out 2) (er-page) "page side, blank or nth selectors")
+    (census tt sums units skel out (ed-tagged) 10000 0)
+    (assert-eq (cells-at out 2) (er-structure) "tagged output")
+    (census tt sums units skel out 0 10000 0)
+    (assert-eq (cells-at out 2) 0 "the neighbour")))
+
+(deftest test-skeleton-and-units-apart
+  (comment "The same feature on a skeleton node and on a unit node lands in")
+  (comment "the skeleton's mask and the units' respectively.")
+  (let [^Cells tt (new-cells) ^Cells sums (new-cells) ^Cells units (new-cells) ^Cells skel (new-cells)
+        ^Cells out (new-cells)
+        ^I32 tbody (ledger tt 30)]
+    (census tt sums units skel out 0 10000 0)
+    (assert-eq (bit-and (cells-at out 0) (er-strings)) 0 "the heading is not in a unit")
+    (let [^I32 first (cells-at units 0)]
+      (cells-set tt (+ (* (+ first 1) (ew-stride)) (ew-f-bits)) (eb-strings))
+      (census tt sums units skel out 0 10000 0)
+      (assert-eq (unit-why units 0) (er-strings) "a cell setting a string is its row's")
+      (assert-eq (ew-ew2-shape tt tbody units out) 0 "and EW2 refuses it"))))
+
+;; ------------------------------------------------------------ from the DOM
+(deftest test-tree-from-the-dom
+  (comment "html > [comment, body > [table > tbody > tr, text]]: the comment is")
+  (comment "not in the census tree, the classes come from the display arena,")
+  (comment "a text node's characters from its span, and a multicol block is")
+  (comment "intrinsic.")
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells) ^Cells feats (new-cells) ^Cells tt (new-cells)
+        ^I32 html (new-node nodes (nk-element) 0 0) ^I32 note (new-node nodes (nk-comment) 0 3)
+        ^I32 body (new-node nodes (nk-element) 0 0) ^I32 table (new-node nodes (nk-element) 0 0)
+        ^I32 tbody (new-node nodes (nk-element) 0 0) ^I32 tr (new-node nodes (nk-element) 0 0)
+        ^I32 text (new-node nodes (nk-text) 0 7) ^I32 cols (new-node nodes (nk-element) 0 0)
+        ^I32 hide (new-node nodes (nk-element) 0 0) ^:mut ^I32 i 0]
+    (append-child nodes html note) (append-child nodes html body) (append-child nodes body table)
+    (append-child nodes table tbody) (append-child nodes tbody tr) (append-child nodes body text)
+    (append-child nodes body cols) (append-child nodes body hide)
+    (while (< i (* 9 (dp-size))) (do (cells-push disp 0) (set i (+ i 1))))
+    (set i 0)
+    (while (< i 9) (do (cells-push feats 0) (set i (+ i 1))))
+    (cells-set disp (+ (* html (dp-size)) (dp-outer)) (ot-block)) (cells-set disp (+ (* html (dp-size)) (dp-inner)) (it-flow))
+    (cells-set disp (+ (* body (dp-size)) (dp-outer)) (ot-block)) (cells-set disp (+ (* body (dp-size)) (dp-inner)) (it-flow))
+    (cells-set disp (+ (* table (dp-size)) (dp-outer)) (ot-block)) (cells-set disp (+ (* table (dp-size)) (dp-inner)) (it-table))
+    (cells-set disp (+ (* tbody (dp-size)) (dp-outer)) (ot-block)) (cells-set disp (+ (* tbody (dp-size)) (dp-inner)) (it-table-row-group))
+    (cells-set disp (+ (* tr (dp-size)) (dp-outer)) (ot-block)) (cells-set disp (+ (* tr (dp-size)) (dp-inner)) (it-table-row))
+    (cells-set disp (+ (* cols (dp-size)) (dp-outer)) (ot-block)) (cells-set disp (+ (* cols (dp-size)) (dp-inner)) (it-flow))
+    (cells-set feats cols (eb-multicol))
+    (cells-set disp (+ (* hide (dp-size)) (dp-outer)) (ot-none))
+    (assert-eq (ew-tree nodes disp feats html tt) 8 "eight nodes; the comment left out")
+    (assert-eq (ew-at tt 1 (ew-f-class)) (ec-block) "body")
+    (assert-eq (ew-at tt 2 (ew-f-class)) (ec-table) "table")
+    (assert-eq (ew-at tt 3 (ew-f-class)) (ec-group) "tbody")
+    (assert-eq (ew-at tt 4 (ew-f-class)) (ec-row) "tr")
+    (assert-eq (ew-at tt 5 (ew-f-class)) (ec-text) "the text")
+    (assert-eq (ew-at tt 5 (ew-f-chars)) 7 "its characters")
+    (assert-eq (ew-at tt 5 (ew-f-parent)) 1 "a child of the body")
+    (assert-eq (ew-at tt 6 (ew-f-class)) (ec-intrinsic) "the multicol block")
+    (assert-eq (ew-at tt 7 (ew-f-class)) (ec-none) "display: none")
+    (assert-eq (ew-at tt 1 (ew-f-end)) 8 "the body's subtree runs to the end")
+    (assert-eq (ew-at tt 2 (ew-f-end)) 5 "the table's ends before the text")))

@@ -1,0 +1,434 @@
+;; BG2b-4b EW1 (D1869): THE EAGER WINDOW CENSUS -- what an eager document's
+;; flow would be cut into if it were rendered a page window at a time, and
+;; what about it would keep a window from being laid out on its own
+;; (docs/research/eager-windows-plan-2026-12.md §7).
+;;
+;; PURE, AND READ ONLY BY A REPORT AND LAWS: nothing in a render calls it, so
+;; no byte of any file can move. It runs on the DOM and the cascade's answers,
+;; after generated content and before the box tree, because that is where an
+;; eager window plan has to decide (a window is a small document built from
+;; the resident DOM, D1866 §4.1).
+;;
+;; THE CENSUS TREE. The DOM's element and text nodes under the root element,
+;; in flat-tree preorder (the light tree: a document with a shadow root is
+;; counted by the report, not walked), `ew-stride` cells a node: its parent's
+;; ordinal (-1 for the root), one past its last descendant's ordinal, its
+;; class (`ec-*`, from `nome.display`'s arena), its feature bits (`eb-*`, the
+;; computed values the display arena does not hold, host-filled), and its
+;; characters (a text node's codepoints). Ordinals, not node ids: a unit is
+;; then a range [first, end) and the partition laws are arithmetic.
+;;
+;; THE SPINE (§4.1 step 2). From the root, descend while one in-flow child
+;; holds at least 7/8 of the rendered descendant nodes and is a block
+;; container, a table, a row group or an intrinsic container (the last only
+;; so that the census can name it: reason 128). The spine element's children
+;; are the UNITS -- table rows for the ledger, a chapter's blocks for a book
+;; -- each an element starting a range, with the text, comment and
+;; `display: none` siblings after it attached to it. The SKELETON is every
+;; ordinal no unit covers: the spine's ancestors, the spine, their other
+;; children, a table's header and footer groups and its caption, and what
+;; comes before the first unit.
+;;
+;; THE REASONS (§7) are a bitmask kept apart for the units, the skeleton and
+;; the document, each naming the slice that lifts it (`ew-slice`). EW2's
+;; screen is the units' and the document's: skeleton-held cases are D1818's
+;; frame screen's to judge, as they are for the generator's frame.
+(ns nome.eagerwin
+ (:require [nome.lang :refer [I32 Cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
+           [nome.dom :refer [node-at node-count first-child nf-kind nf-next nf-parent nf-span
+                             nk-element nk-text]]
+           [nome.display :refer [dp-size dp-outer dp-inner ot-none ot-block
+                                 it-flow it-flow-root it-flex it-grid it-table it-table-row
+                                 it-table-row-group it-table-header-group it-table-footer-group
+                                 it-table-caption]]
+           [nome.pjwindow :refer [pw-pages]]
+           [kin.lang :refer [defn return let set while if do comment
+                             + - * < > <= >= == != and or quot bit-and bit-or]]))
+
+;; ------------------------------------------------------------ the tree
+(defn ^:pub ^I32 ew-stride [] (return 5))
+(defn ^:pub ^I32 ew-f-parent [] (return 0))
+(defn ^:pub ^I32 ew-f-end [] (return 1))
+(defn ^:pub ^I32 ew-f-class [] (return 2))
+(defn ^:pub ^I32 ew-f-bits [] (return 3))
+(defn ^:pub ^I32 ew-f-chars [] (return 4))
+
+;; Classes. `ec-none` is `display: none` (its subtree is not rendered);
+;; `ec-header` a table's header or footer group or its caption, which a
+;; table spine keeps in the skeleton (repeated on every page, D1818's frame);
+;; `ec-intrinsic` a container whose used size reads every child's
+;; contribution: flex, grid, multicol.
+(defn ^:pub ^I32 ec-none [] (return 0))
+(defn ^:pub ^I32 ec-text [] (return 1))
+(defn ^:pub ^I32 ec-block [] (return 2))
+(defn ^:pub ^I32 ec-table [] (return 3))
+(defn ^:pub ^I32 ec-group [] (return 4))
+(defn ^:pub ^I32 ec-header [] (return 5))
+(defn ^:pub ^I32 ec-row [] (return 6))
+(defn ^:pub ^I32 ec-other [] (return 7))
+(defn ^:pub ^I32 ec-intrinsic [] (return 8))
+
+;; Feature bits, host-filled from the computed values (`eb-cb`: the box is a
+;; containing block for absolutely positioned descendants -- a position other
+;; than static, or a transform).
+(defn ^:pub ^I32 eb-cb [] (return 1))
+(defn ^:pub ^I32 eb-abs [] (return 2))
+(defn ^:pub ^I32 eb-fixed [] (return 4))
+(defn ^:pub ^I32 eb-float [] (return 8))
+(defn ^:pub ^I32 eb-page-float [] (return 16))
+(defn ^:pub ^I32 eb-strings [] (return 32))
+(defn ^:pub ^I32 eb-forward [] (return 64))
+(defn ^:pub ^I32 eb-link [] (return 128))
+(defn ^:pub ^I32 eb-form [] (return 256))
+(defn ^:pub ^I32 eb-container [] (return 512))
+(defn ^:pub ^I32 eb-page [] (return 1024))
+(defn ^:pub ^I32 eb-multicol [] (return 2048))
+
+;; Document flags, host-filled: `ed-margin-pages` is a `counter(pages)` in a
+;; margin box, which held pages answer (owner decision 2) and which is NOT
+;; body content: it is no reason.
+(defn ^:pub ^I32 ed-not-owned [] (return 1))
+(defn ^:pub ^I32 ed-page-sides [] (return 2))
+(defn ^:pub ^I32 ed-tagged [] (return 4))
+(defn ^:pub ^I32 ed-margin-pages [] (return 8))
+
+;; Reasons (§7).
+(defn ^:pub ^I32 er-not-owned [] (return 1))
+(defn ^:pub ^I32 er-small [] (return 2))
+(defn ^:pub ^I32 er-forward [] (return 4))
+(defn ^:pub ^I32 er-link [] (return 8))
+(defn ^:pub ^I32 er-page-float [] (return 16))
+(defn ^:pub ^I32 er-float [] (return 32))
+(defn ^:pub ^I32 er-strings [] (return 64))
+(defn ^:pub ^I32 er-intrinsic [] (return 128))
+(defn ^:pub ^I32 er-positioned [] (return 256))
+(defn ^:pub ^I32 er-page [] (return 512))
+(defn ^:pub ^I32 er-big-unit [] (return 1024))
+(defn ^:pub ^I32 er-structure [] (return 2048))
+(defn ^:pub ^I32 er-container [] (return 4096))
+(defn ^:pub ^I32 er-last [] (return 4096))
+
+(defn ^:pub ^I32 ew-slice [^I32 reason]
+  (comment "The slice of BG2b-4b that lifts a reason (D1866 §5), 0 where none")
+  (comment "does: an unowned document, one below the size threshold (owner")
+  (comment "decision 1), an intrinsic container or a positioned box the spine")
+  (comment "holds, and container queries take today's whole path.")
+  (if (== reason (er-forward)) (return 8))
+  (if (== reason (er-link)) (return 9))
+  (if (or (== reason (er-page-float)) (or (== reason (er-float)) (== reason (er-strings)))) (return 7))
+  (if (== reason (er-page)) (return 7))
+  (if (== reason (er-big-unit)) (return 6))
+  (if (== reason (er-structure)) (return 9))
+  (return 0))
+
+(defn ^:pub ^I32 ew-lifted [^I32 mask ^I32 slice]
+  (comment "1 when every reason in `mask` is lifted by slice `slice` or one")
+  (comment "before it.")
+  (let [^:mut ^I32 r 1]
+    (while (<= r (er-last))
+      (do (if (> (bit-and mask r) 0)
+            (let [^I32 s (ew-slice r)]
+              (if (or (== s 0) (> s slice)) (return 0))))
+          (set r (* r 2)))))
+  (return 1))
+
+(defn ^:pub ^I32 ew-at [^Cells tree ^I32 i ^I32 f]
+  (return (cells-at tree (+ (* i (ew-stride)) f))))
+(defn ^:pub ^I32 ew-count [^Cells tree]
+  (return (quot (cells-len tree) (ew-stride))))
+
+(defn ^:pub ^I32 ew-push [^:mut ^Cells tree ^I32 parent ^I32 cls ^I32 bits ^I32 chars]
+  (comment "Append a node in preorder; its end is filled by `ew-close`.")
+  (let [^I32 at (ew-count tree)]
+    (cells-push tree parent)
+    (cells-push tree (+ at 1))
+    (cells-push tree cls)
+    (cells-push tree bits)
+    (cells-push tree chars)
+    (return at)))
+
+(defn ^:pub ^I32 ew-close [^:mut ^Cells tree]
+  (comment "Every node's end, from the parents: a node's descendants follow")
+  (comment "it in preorder, so walking back from the last folds each end")
+  (comment "into its parent's. -1 when a parent does not precede its child")
+  (comment "or the first node is not the root.")
+  (let [^I32 n (ew-count tree) ^:mut ^I32 i 0]
+    (if (== n 0) (return 0))
+    (if (!= (ew-at tree 0 (ew-f-parent)) -1) (return -1))
+    (while (< i n)
+      (do (cells-set tree (+ (* i (ew-stride)) (ew-f-end)) (+ i 1))
+          (if (> i 0)
+            (let [^I32 p (ew-at tree i (ew-f-parent))]
+              (if (or (< p 0) (>= p i)) (return -1))))
+          (set i (+ i 1))))
+    (set i (- n 1))
+    (while (> i 0)
+      (let [^I32 q (ew-at tree i (ew-f-parent)) ^I32 e (ew-at tree i (ew-f-end))]
+        (if (> e (ew-at tree q (ew-f-end)))
+          (cells-set tree (+ (* q (ew-stride)) (ew-f-end)) e))
+        (set i (- i 1))))
+    (return n)))
+
+;; ------------------------------------------------- from the DOM and style
+(defn ^:pub ^I32 ew-class [^Cells disp ^I32 node ^I32 bits]
+  (comment "An element's class from `nome.display`'s arena (after")
+  (comment "blockification: a float or an absolutely positioned box is block")
+  (comment "level there).")
+  (let [^I32 outer (cells-at disp (+ (* node (dp-size)) (dp-outer)))
+        ^I32 inner (cells-at disp (+ (* node (dp-size)) (dp-inner)))]
+    (if (== outer (ot-none)) (return (ec-none)))
+    (if (== inner (it-table)) (return (ec-table)))
+    (if (== inner (it-table-row-group)) (return (ec-group)))
+    (if (or (== inner (it-table-header-group)) (or (== inner (it-table-footer-group)) (== inner (it-table-caption))))
+      (return (ec-header)))
+    (if (== inner (it-table-row)) (return (ec-row)))
+    (if (or (== inner (it-flex)) (== inner (it-grid))) (return (ec-intrinsic)))
+    (if (and (== outer (ot-block)) (or (== inner (it-flow)) (== inner (it-flow-root))))
+      (do (if (> (bit-and bits (eb-multicol)) 0) (return (ec-intrinsic)))
+          (return (ec-block))))
+    (return (ec-other))))
+
+(defn ^I32 ew-kept [^Cells nodes ^I32 n]
+  (comment "The first of `n` and its following siblings that is an element")
+  (comment "or a text node; -1 when none is.")
+  (let [^:mut ^I32 at n]
+    (while (>= at 0)
+      (let [^I32 k (node-at nodes at (nf-kind))]
+        (if (or (== k (nk-element)) (== k (nk-text))) (return at))
+        (set at (node-at nodes at (nf-next)))))
+    (return -1)))
+
+(defn ^I32 ew-put [^:mut ^Cells tree ^Cells nodes ^Cells disp ^Cells feats ^I32 n ^I32 parent]
+  (if (== (node-at nodes n (nf-kind)) (nk-text))
+    (return (ew-push tree parent (ec-text) 0 (node-at nodes n (nf-span)))))
+  (let [^:mut ^I32 bits 0]
+    (if (< n (cells-len feats)) (set bits (cells-at feats n)))
+    (return (ew-push tree parent (ew-class disp n bits) bits 0))))
+
+(defn ^:pub ^I32 ew-tree [^Cells nodes ^Cells disp ^Cells feats ^I32 root ^:mut ^Cells tree]
+  (comment "The census tree of the light tree under `root` (the root")
+  (comment "element): element and text nodes in preorder. `feats` holds one")
+  (comment "cell of `eb-*` bits a DOM node. Answers the node count.")
+  (cells-drop tree 0)
+  (if (or (< root 0) (>= root (node-count nodes))) (return 0))
+  (let [^:mut ^I32 cur root ^:mut ^I32 ord (ew-put tree nodes disp feats root -1) ^:mut ^I32 going 1]
+    (while (== going 1)
+      (let [^I32 fc (first-child nodes cur) ^I32 c (ew-kept nodes fc)]
+        (if (>= c 0)
+          (do (set ord (ew-put tree nodes disp feats c ord)) (set cur c))
+          (let [^:mut ^I32 climbing 1]
+            (while (== climbing 1)
+              (if (== ord 0)
+                (do (set climbing 0) (set going 0))
+                (let [^I32 nx (node-at nodes cur (nf-next)) ^I32 s (ew-kept nodes nx)
+                      ^I32 up (ew-at tree ord (ew-f-parent))]
+                  (if (>= s 0)
+                    (do (set ord (ew-put tree nodes disp feats s up))
+                        (set cur s) (set climbing 0))
+                    (do (set cur (node-at nodes cur (nf-parent)))
+                        (set ord (ew-at tree ord (ew-f-parent))))))))))))
+    (return (ew-close tree))))
+
+;; ------------------------------------------------------------- weights
+;; WHAT A PAGE HOLDS, ESTIMATED from the DOM alone: a rendered element is
+;; `ew-element-weight` and a character one, and a page about
+;; `ew-page-weight` of them. Calibrated on the bulk inputs (D1869, plan note
+;; §10): the characters alone are 2,755 a page on book96 (675 pages) and
+;; 2,879 on the 2,000-page ledger (1,977), so an element adds next to
+;; nothing; it counts one so that a page of images is not weightless. An
+;; estimate for the size threshold and the big-unit reason, never a layout
+;; fact.
+(defn ^:pub ^I32 ew-element-weight [] (return 1))
+(defn ^:pub ^I32 ew-page-weight [] (return 2900))
+(defn ^:pub ^I32 ew-window-weight [] (return (* (pw-pages) (ew-page-weight))))
+
+(defn ^:pub ^I32 ew-sums-stride [] (return 3))
+
+(defn ^:pub ^I32 ew-sums [^Cells tree ^:mut ^Cells sums]
+  (comment "Per node: rendered (0 inside a `display: none` subtree), the")
+  (comment "rendered nodes in its subtree, its subtree's weight.")
+  (cells-drop sums 0)
+  (let [^I32 n (ew-count tree) ^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^I32 p (ew-at tree i (ew-f-parent)) ^I32 cls (ew-at tree i (ew-f-class))
+            ^:mut ^I32 live 1]
+        (if (== cls (ec-none)) (set live 0))
+        (if (and (>= p 0) (== (cells-at sums (* p (ew-sums-stride))) 0)) (set live 0))
+        (cells-push sums live)
+        (cells-push sums live)
+        (if (== live 0)
+          (cells-push sums 0)
+          (if (== cls (ec-text))
+            (cells-push sums (ew-at tree i (ew-f-chars)))
+            (cells-push sums (ew-element-weight))))
+        (set i (+ i 1))))
+    (set i (- n 1))
+    (while (> i 0)
+      (let [^I32 q (ew-at tree i (ew-f-parent)) ^I32 qs (* q (ew-sums-stride)) ^I32 ix (* i (ew-sums-stride))]
+        (cells-set sums (+ qs 1) (+ (cells-at sums (+ qs 1)) (cells-at sums (+ ix 1))))
+        (cells-set sums (+ qs 2) (+ (cells-at sums (+ qs 2)) (cells-at sums (+ ix 2))))
+        (set i (- i 1))))
+    (return n)))
+
+(defn ^:pub ^I32 ew-live [^Cells sums ^I32 i] (return (cells-at sums (* i (ew-sums-stride)))))
+(defn ^:pub ^I32 ew-rendered [^Cells sums ^I32 i] (return (cells-at sums (+ (* i (ew-sums-stride)) 1))))
+(defn ^:pub ^I32 ew-weight [^Cells sums ^I32 i] (return (cells-at sums (+ (* i (ew-sums-stride)) 2))))
+
+;; --------------------------------------------------------------- units
+(defn ^I32 ew-in-flow [^Cells tree ^I32 i]
+  (if (> (bit-and (ew-at tree i (ew-f-bits)) (+ (eb-abs) (+ (eb-fixed) (+ (eb-float) (eb-page-float))))) 0)
+    (return 0))
+  (return 1))
+
+(defn ^I32 ew-descends [^I32 cls]
+  (if (or (== cls (ec-block)) (or (== cls (ec-table)) (or (== cls (ec-group)) (== cls (ec-intrinsic)))))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ew-spine [^Cells tree ^Cells sums]
+  (comment "The spine element's ordinal: from the root, the in-flow child")
+  (comment "holding at least 7/8 of the rendered descendants, while it is a")
+  (comment "block container, a table, a row group or an intrinsic container.")
+  (let [^:mut ^I32 s 0 ^:mut ^I32 going 1]
+    (if (== (ew-count tree) 0) (return -1))
+    (while (== going 1)
+      (let [^I32 total (- (ew-rendered sums s) (ew-live sums s)) ^I32 end (ew-at tree s (ew-f-end))
+            ^:mut ^I32 c (+ s 1) ^:mut ^I32 found -1]
+        (while (< c end)
+          (do (if (and (> total 0) (and (== (ew-in-flow tree c) 1) (== (ew-descends (ew-at tree c (ew-f-class))) 1)))
+                (if (>= (* (ew-rendered sums c) 8) (* total 7)) (set found c)))
+              (set c (ew-at tree c (ew-f-end)))))
+        (if (< found 0) (set going 0) (set s found))))
+    (return s)))
+
+(defn ^:pub ^I32 ew-unit-stride [] (return 4))
+
+(defn ^I32 ew-attaches [^Cells tree ^Cells sums ^I32 c]
+  (comment "A text node and a `display: none` element start no unit: they")
+  (comment "ride with the one before them (comments are not in the tree).")
+  (if (== (ew-at tree c (ew-f-class)) (ec-text)) (return 1))
+  (if (== (ew-live sums c) 0) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ew-units [^Cells tree ^Cells sums ^I32 spine ^:mut ^Cells units ^:mut ^Cells skel]
+  (comment "The spine's children as units (`ew-unit-stride` cells: first,")
+  (comment "end, reasons and weight, the last two filled by `ew-reasons`), and")
+  (comment "the skeleton as the ranges between them (first, end). Answers the")
+  (comment "unit count.")
+  (cells-drop units 0)
+  (cells-drop skel 0)
+  (let [^I32 n (ew-count tree) ^:mut ^I32 k 0]
+    (if (< spine 0) (return 0))
+    (let [^I32 end (ew-at tree spine (ew-f-end)) ^:mut ^I32 c (+ spine 1) ^:mut ^I32 open 0]
+      (while (< c end)
+        (let [^I32 cend (ew-at tree c (ew-f-end))]
+          (if (== (ew-at tree c (ew-f-class)) (ec-header))
+            (set open 0)
+            (if (== (ew-attaches tree sums c) 1)
+              (if (== open 1)
+                (cells-set units (+ (* (- k 1) (ew-unit-stride)) 1) cend))
+              (do (cells-push units c) (cells-push units cend) (cells-push units 0) (cells-push units 0)
+                  (set k (+ k 1)) (set open 1))))
+          (set c cend))))
+    (let [^:mut ^I32 at 0 ^:mut ^I32 u 0]
+      (while (< u k)
+        (let [^I32 f (cells-at units (* u (ew-unit-stride))) ^I32 e (cells-at units (+ (* u (ew-unit-stride)) 1))]
+          (if (> f at) (do (cells-push skel at) (cells-push skel f)))
+          (set at e)
+          (set u (+ u 1))))
+      (if (< at n) (do (cells-push skel at) (cells-push skel n))))
+    (return k)))
+
+;; ------------------------------------------------------------- reasons
+(defn ^I32 ew-on-spine [^Cells tree ^I32 spine ^I32 i]
+  (comment "Is `i` the spine element or one of its ancestors?")
+  (if (and (<= i spine) (< spine (ew-at tree i (ew-f-end)))) (return 1))
+  (return 0))
+
+(defn ^I32 ew-cb [^Cells tree ^I32 i]
+  (comment "The nearest ancestor that contains an absolutely positioned box,")
+  (comment "-1 for the initial containing block.")
+  (let [^:mut ^I32 p (ew-at tree i (ew-f-parent))]
+    (while (>= p 0)
+      (do (if (> (bit-and (ew-at tree p (ew-f-bits)) (eb-cb)) 0) (return p))
+          (set p (ew-at tree p (ew-f-parent)))))
+    (return -1)))
+
+(defn ^:pub ^I32 ew-node-reasons [^Cells tree ^Cells sums ^I32 spine ^I32 i]
+  (comment "One rendered node's reasons, wherever it is.")
+  (if (== (ew-live sums i) 0) (return 0))
+  (let [^I32 b (ew-at tree i (ew-f-bits)) ^:mut ^I32 why 0]
+    (if (> (bit-and b (eb-forward)) 0) (set why (bit-or why (er-forward))))
+    (if (> (bit-and b (eb-link)) 0) (set why (bit-or why (er-link))))
+    (if (> (bit-and b (eb-page-float)) 0) (set why (bit-or why (er-page-float))))
+    (if (> (bit-and b (eb-float)) 0) (set why (bit-or why (er-float))))
+    (if (> (bit-and b (eb-strings)) 0) (set why (bit-or why (er-strings))))
+    (if (> (bit-and b (eb-page)) 0) (set why (bit-or why (er-page))))
+    (if (> (bit-and b (eb-form)) 0) (set why (bit-or why (er-structure))))
+    (if (> (bit-and b (eb-container)) 0) (set why (bit-or why (er-container))))
+    (if (> (bit-and b (eb-fixed)) 0) (set why (bit-or why (er-positioned))))
+    (if (> (bit-and b (eb-abs)) 0)
+      (let [^I32 cb (ew-cb tree i)]
+        (if (or (< cb 0) (== (ew-on-spine tree spine cb) 1)) (set why (bit-or why (er-positioned))))))
+    (if (and (== (ew-on-spine tree spine i) 1) (== (ew-at tree i (ew-f-class)) (ec-intrinsic)))
+      (set why (bit-or why (er-intrinsic))))
+    (return why)))
+
+(defn ^:pub ^I32 ew-reasons-stride [] (return 4))
+
+(defn ^:pub ^I32 ew-reasons [^Cells tree ^Cells sums ^I32 spine ^:mut ^Cells units ^Cells skel
+                             ^I32 doc ^I32 window ^I32 windows ^:mut ^Cells out]
+  (comment "Each unit's reasons and weight into `units`; `out` the union of")
+  (comment "the units' reasons, the skeleton's, the document's, and the")
+  (comment "units' total weight. `window` is a window's weight")
+  (comment "(`ew-window-weight`), `windows` the fewest windows' worth a")
+  (comment "document must hold not to be `er-small`.")
+  (cells-drop out 0)
+  (let [^I32 k (quot (cells-len units) (ew-unit-stride)) ^:mut ^I32 u 0 ^:mut ^I32 all 0
+        ^:mut ^I32 total 0 ^:mut ^I32 sk 0 ^:mut ^I32 dw 0]
+    (while (< u k)
+      (let [^I32 ub (* u (ew-unit-stride)) ^I32 f (cells-at units ub) ^I32 e (cells-at units (+ ub 1))
+            ^:mut ^I32 i f ^:mut ^I32 why 0 ^:mut ^I32 w 0]
+        (while (< i e)
+          (do (set w (+ w (ew-weight sums i)))
+              (set i (ew-at tree i (ew-f-end)))))
+        (set i f)
+        (while (< i e)
+          (do (set why (bit-or why (ew-node-reasons tree sums spine i)))
+              (set i (+ i 1))))
+        (if (> w window) (set why (bit-or why (er-big-unit))))
+        (cells-set units (+ ub 2) why)
+        (cells-set units (+ ub 3) w)
+        (set all (bit-or all why))
+        (set total (+ total w))
+        (set u (+ u 1))))
+    (let [^I32 m (cells-len skel) ^:mut ^I32 r 0]
+      (while (< r m)
+        (let [^:mut ^I32 j (cells-at skel r) ^I32 je (cells-at skel (+ r 1))]
+          (while (< j je)
+            (do (set sk (bit-or sk (ew-node-reasons tree sums spine j)))
+                (set j (+ j 1))))
+          (set r (+ r 2)))))
+    (if (> (bit-and doc (ed-not-owned)) 0) (set dw (bit-or dw (er-not-owned))))
+    (if (< total (* window windows)) (set dw (bit-or dw (er-small))))
+    (if (> (bit-and doc (ed-page-sides)) 0) (set dw (bit-or dw (er-page))))
+    (if (> (bit-and doc (ed-tagged)) 0) (set dw (bit-or dw (er-structure))))
+    (cells-push out all)
+    (cells-push out sk)
+    (cells-push out dw)
+    (cells-push out total)
+    (return k)))
+
+(defn ^:pub ^I32 ew-ew2-shape [^Cells tree ^I32 spine ^Cells units ^Cells out]
+  (comment "Would EW2 take the document (by its census; the byte screen is")
+  (comment "the frame's, `pl-frame` and `pl-chunk`): no unit or document")
+  (comment "reasons, the spine a table's row group, every unit a row.")
+  (let [^I32 k (quot (cells-len units) (ew-unit-stride)) ^:mut ^I32 u 0]
+    (if (or (< spine 0) (== k 0)) (return 0))
+    (if (or (!= (cells-at out 0) 0) (!= (cells-at out 2) 0)) (return 0))
+    (if (!= (ew-at tree spine (ew-f-class)) (ec-group)) (return 0))
+    (while (< u k)
+      (do (if (!= (ew-at tree (cells-at units (* u (ew-unit-stride))) (ew-f-class)) (ec-row)) (return 0))
+          (set u (+ u 1))))
+    (return 1)))

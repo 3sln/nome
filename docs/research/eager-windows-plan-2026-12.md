@@ -49,6 +49,12 @@ changes.
 * **Owner decisions** (§8): CPU for windowed eager documents (the
   generator's 1.6-2.8x), held pages or a count pass for `counter(pages)`,
   and the admission threshold.
+* **Census** (§10, EW1, D1869). Over 1,740 documents, EW2 alone admits
+  the four ledgers and nothing else: no tracked input, no small document,
+  no book. That is 4 of the 13 bulk inputs, 58,028 of their 58,540 units
+  and 46% of their estimated pages. No tracked input is above the size
+  threshold, so the threshold alone keeps all 1,527 on today's path.
+  D1818's byte screen and the census agree on every document.
 
 ## 1. The eager peak today
 
@@ -442,3 +448,200 @@ called only from a report and laws, so no production byte can move.
 builds main's drivers, adds the counting allocator and `inventory.py`'s
 marks, and renders the ledger and book96 once each. One run at a time:
 the ledger takes about 23 s of CPU here.
+
+## 10. The census (EW1, D1869)
+
+### 10.1 What it is
+
+`kin/eagerwin.kin` (`nome.eagerwin`) is pure. A report and laws call it,
+and no render does, so no byte moves (the four-host inventory with
+`--expect-identical`, D1869). It reads three things after the cascade and
+generated content and before the box tree. The first is the DOM's node
+arena. The second is `nome.display`'s arena, which gives the class of each
+element: `display: none`, block container, table, row group, header or
+footer group or caption, row, intrinsic container (flex, grid, multicol),
+or other. The third is one cell of feature bits for each element, which
+the host fills from computed values that the display arena does not hold:
+`position`, `transform`, `float`, `float-reference`, `string-set`,
+`bookmark-level`, `content` on the element and on `::before`, `::after`
+and `::marker`, `href` starting with `#`, form controls, `container-type`,
+`page`, and the column properties. Filling these bits is thin plumbing
+(string tests on `Document.Value`). The rest is kin: the census tree (the
+light tree's element and text nodes in preorder, as ordinals), the spine,
+the units, the skeleton, the reasons, the slice for each reason, and EW2's
+shape.
+
+* `ew-tree`, `ew-sums`, `ew-spine` and `ew-units` follow §7. The spine
+  descends while one in-flow child holds at least 7/8 of the rendered
+  descendants and is a block container, a table, a row group or an
+  intrinsic container. Its children are the units. A text node or a
+  `display: none` element rides with the unit before it. A table's
+  header and footer groups and its caption stay in the skeleton.
+* `ew-reasons` keeps the reasons apart for the units, the skeleton and
+  the document. The bits are the reasons of §7, with three readings made
+  concrete. Reason 2 is the size threshold: the units' estimated weight
+  is below two windows, where a window is `pw-pages` (64) pages. Reason
+  256 is an absolute box whose nearest containing-block ancestor is
+  missing or on the spine, or any fixed box. Reason 2048 is a form
+  control, or tagged output. A `counter(pages)` in a margin box is a
+  document flag, not a reason: held pages answer it (owner decision 2).
+* `ew-slice` names the slice that lifts each reason: 4 by EW8; 8 and
+  2048 by EW9; 16, 32, 64 and 512 by EW7; 1024 by EW6. No slice lifts
+  1, 2, 128, 256 or 4096, so those documents keep the whole path.
+* The weight is an estimate from the DOM alone: one for each rendered
+  element and one for each character, at 2,900 a page. The characters
+  alone come to 2,755 a page on book96 (675 pages) and 2,879 on the
+  2,000-page ledger (1,977 pages), so elements add next to nothing. The
+  estimates are 654 pages for book96, 2,170 for the 2,000-page ledger
+  and 253 for the 200-page ledger. The estimate decides only the
+  threshold and the big-unit reason, and is never a layout fact.
+* **Laws** (`kin/eagerwintest.kin`, 15, in `bb unit`). Partition: the
+  units and the skeleton tile the census tree in order, on the ledger,
+  on a table with a caption, header and footer, on a table spine of
+  three row groups, on a book chapter, on nested sections, and on a unit
+  with generated content and hidden siblings. A tree out of preorder is
+  refused. Each feature reason fires in its own unit and not in the
+  neighbouring one. An absolute box whose containing block is inside its
+  unit gives no reason, and one whose containing block is the spine gives
+  256. An intrinsic spine is a skeleton reason. The big-unit and
+  size-threshold windows are taken from the weights the census reports.
+  Document flags give document reasons. The same feature lands in the
+  skeleton's mask or a unit's, depending on where it is. A DOM built
+  node by node gives the census tree (comments left out, classes from
+  the display arena, characters from text spans, multicol as intrinsic).
+  The ledger law: no unit reasons, a skeleton of 64 and 512, no 4 even
+  with the margin flag set, and EW2's shape.
+* **Mutants**, all RED in `bb unit`'s Go arm. Drop the last unit after
+  the skeleton is taken: six partition laws. Descend one level too far:
+  the ledger partition. Count the margin's `counter(pages)` as body
+  content: the ledger law. Ignore a containing block on the spine: the
+  positioned law. Take a header group as a unit: the three-group table
+  law. That last mutant survived the first fixture set, because on the
+  ledger the header groups are children of the table, not of the spine.
+  The three-group fixture was added for it.
+* **Report** `bb eagerwin [filter]` is a report: it is in the skip lists
+  of `kin/scripts/gates` and `tools/ci.clj`. It expands and resolves each
+  input as the inventory's driver does and prints one line for each
+  document (the units, the estimated pages, the three masks, the general
+  slice, EW2's shape and byte screen), then the tables below. It exits 1
+  only if a real document's units and skeleton do not tile it. The full
+  run takes about three minutes here. Output:
+  [eagerwin.txt](data/d1869/eagerwin.txt).
+
+### 10.2 Inputs
+
+The inputs are the 1,527 tracked `test/**/*.html` files (each under the
+inventory's resolver root), the 200 small documents
+(`bench/path10x/smalldoc.py`), four ledgers and nine books. The ledgers
+are `financial.py --pages 200` in all three width forms, plus `--pages
+2000`. The books are `benchbook.py` at 3, 6, 12, 24, 48, 96 and 192
+chapters, and `--realistic` at 24 and 96. That makes 1,740 documents, and
+the census read every one. 33 have a shadow root, and the census walks
+their light tree.
+
+| Group | Documents | Units | Above two windows | Above eight windows |
+| --- | ---: | ---: | ---: | ---: |
+| tracked | 1,527 | 8,793 | 0 | 0 |
+| small | 200 | 1,673 | 0 | 0 |
+| ledgers | 4 | 58,028 | 4 | 1 |
+| books | 9 | 512 | 6 | 3 |
+
+The largest tracked estimate is 118 pages (`test/clip/filter-effects-1.html`).
+Below two windows (128 pages), the size threshold keeps every tracked and
+small document on today's path, whatever its other reasons.
+
+### 10.3 Reasons
+
+Each cell gives the documents with the reason in their unit, skeleton and
+document masks, then the number of units that have it.
+
+| Reason | Lifted by | Tracked | Small | Ledgers | Books |
+| --- | --- | --- | --- | --- | --- |
+| 1 not owned | none | 0/0/0, 0 | 0/0/0, 0 | 0/0/0, 0 | 0/0/0, 0 |
+| 2 below two windows | none (threshold) | 0/0/1,527 | 0/0/200 | 0/0/0 | 0/0/3 |
+| 4 `counter(pages)`, `target-*()` in content | EW8 | 4/0/0, 14 | 0 | 0 | 2/0/0, 122 |
+| 8 internal link | EW9 | 71/2/0, 1,472 | 0 | 0 | 9/0/0, 503 |
+| 16 page float, footnote | EW7 | 4/0/0, 14 | 0 | 0 | 2/0/0, 120 |
+| 32 in-flow float | EW7 | 76/1/0, 142 | 0 | 0 | 9/0/0, 497 |
+| 64 `string-set`, running, bookmark | EW7 | 199/23/0, 1,301 | 85/15/0, 85 | 0/4/0, 0 | 9/0/0, 503 |
+| 128 intrinsic spine | none | 0/39/0 | 0 | 0 | 0 |
+| 256 positioned box held by the spine | none | 474/10/0, 1,045 | 0 | 0 | 0 |
+| 512 named page, page sides | EW7 | 10/2/10, 14 | 0 | 0/4/0, 0 | 2/0/0, 120 |
+| 1024 unit above a window | EW6 | 2/0/0, 2 | 0 | 0 | 0 |
+| 2048 forms, tagged | EW9 | 56/0/0, 103 | 0 | 0 | 0 |
+| 4096 container queries | none | 7/0/0, 7 | 0 | 0 | 0 |
+
+Two readings matter for the slices.
+
+* **Reason 64 is mostly bookmarks.** nome's UA sheet gives `h1`-`h6` a
+  `bookmark-level` (D958, SPEC 2.3's outlines from headings). So any unit
+  that holds a heading carries 64: 199 tracked documents, 85 small ones,
+  every book. A bookmark in a unit needs the outline stack (EW7(f)) and
+  the outline's records in the writer (EW9). For the books it changes
+  nothing, because their internal links (8) need EW9 anyway. The
+  ledgers' headings (the cover `h1`, the statement `h2`) are in the
+  skeleton, which is the frame's.
+* **Every book has unit reasons**: 8 (the table of contents and the
+  `a.ref` links), 32 (`.aside`), 64 (headings). The realistic books add
+  4 (`target-counter`), 16 (`float: footnote`) and 512 (`article { page:
+  chapter }`). Their units are chapters (97 for book96, at about 7
+  pages each), so no unit is above a window.
+
+### 10.4 Admissions
+
+**EW2 alone** admits the documents with no unit or document reasons
+whose spine is a row group of rows, if D1818's byte screen also passes.
+The byte screen is `pl-frame`, `pl-safe` and `pl-chunk` on the
+document's own bytes, split at its one `<tbody>`. EW2 admits exactly the
+four ledgers: `200-auto`, `200-fixed`, `200-declared` and `2000-auto`.
+It admits no tracked input, no small document and no book.
+
+* **Tracked: 0 of 1,527.** None is above the threshold. 27 tracked and
+  15 small documents have the ledger's shape and would qualify if they
+  were long enough.
+* **Bulk inputs: 4 of 13** (the ledgers and the books), which is 31% of
+  the documents, 58,028 of 58,540 units (99%) and 2,929 of 6,388
+  estimated pages (46%). The books need the general path.
+* **The byte screen and the census agree** on all 1,740 documents. No
+  document passes one and fails the other. So on this corpus, EW2 can
+  route on the byte screen before any parse, and the census confirms the
+  choice. The census is not needed in the render path. It would need the
+  whole DOM and cascade, which is the peak EW2 exists to avoid.
+
+**The general path** admits a document at slice k when every reason other
+than the threshold is lifted by k or earlier. EW5 is the earliest, since
+it is the window loop.
+
+| After | Tracked | Small | Ledgers | Books (above two windows) |
+| --- | --- | --- | --- | --- |
+| EW5 | 793 (1,933 units) | 100 (955) | 0 | 0 |
+| EW6 | 793 | 100 | 0 | 0 |
+| EW7 | 939 (3,264) | 200 (1,673) | 4 (58,028) | 0 |
+| EW8 | 939 | 200 | 4 | 0 |
+| EW9 | 998 (6,353) | 200 | 4 | 9, 6 above (488 units) |
+| EW10 | 998 | 200 | 4 | 9, 6 above |
+
+At EW9, 529 tracked documents still hold a reason that no slice lifts:
+mostly 256 (474 have an absolutely positioned box whose containing block
+is the initial one or the spine, the WPT positioning tests), then 128
+(39) and 4096 (7). On the general path, the ledgers need only EW7, for
+their skeleton's string and named page. The books need EW9, with EW6
+for pages that break inside a chapter (§5).
+
+### 10.5 What EW2 needs
+
+* Routing in four hosts: an eager `Render`/`RenderTo` whose source
+  passes the byte screen (one `<tbody>`, a `pl-frame` head, `pl-chunk`
+  rows, a `pl-safe` rest) and whose size passes the threshold goes
+  through `render_windows`, with the document's own bytes as a
+  replayable source. Owner decision 1 makes the threshold configurable;
+  the census's two windows is a candidate default. The rows are counted
+  from `pl-chunk`'s row ends, so the threshold needs no DOM.
+* Skeleton reasons are the frame's: on every ledger they are 64 (the
+  `h2`'s `string-set`, and the headings' bookmarks) and 512 (the cover's
+  `page: cover`), which D1818's frame already renders.
+* The margin's `counter(pages)` (on all four ledgers) needs D1818's
+  count pass or held pages (owner decision 2).
+* Gates as §5 lists them. `bb eagerwin ledger` reproduces the ledger
+  rows here.
+

@@ -19,7 +19,9 @@
             ;; D1229's live-Chrome differential is a report that exits 0 on any diff (D1291).
             :chromediff
             ;; D1729's raster-backend conformance kit is a report: a backend's accuracy is its own.
-            :raster-plugin})
+            :raster-plugin
+            ;; D1869's eager window census is a report: BG2b-4b's reasons and admissions over the corpus.
+            :eagerwin})
 (defn tasks [] (-> (edn/read-string (slurp "bb.edn")) :tasks keys (->> (map (comp keyword name))) set (clojure.set/difference util)))
 (defn config [] (edn/read-string (slurp "ci/gate-map.edn")))
 (defn coverage []

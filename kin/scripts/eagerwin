@@ -1,0 +1,78 @@
+#!/bin/sh
+# BG2b-4b EW1 (D1869): the eager window census -- `nome.eagerwin`'s units,
+# skeleton and prospective reasons over every tracked test/ input, the 200
+# small documents, the financial ledgers and the books.
+#
+#     kin/scripts/eagerwin             everything
+#     kin/scripts/eagerwin ledger      only inputs whose name contains that
+#
+# A REPORT, NOT A GATE (it is in the skip lists of kin/scripts/gates and
+# tools/ci.clj): it prints one line a document, the reason histogram, the
+# admissions by slice and what EW2 alone would admit
+# (docs/research/eager-windows-plan-2026-12.md §10). It exits non-zero only
+# when a document's units and skeleton do not tile it (the partition law on
+# real inputs), or when it cannot run.
+
+nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-eagerwin.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in $(ls gen/go); do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+for h in host/go/*/; do
+  m=$(basename "$h")
+  mkdir -p "$work/$m"
+  cp -R "$h". "$work/$m/"
+done
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/eagerwin.go "$work/main.go"
+
+# THE INPUTS, as the inventory takes them (kin/scripts/overflow-inventory):
+# every tracked test/ HTML file under its resolver root, then the generated
+# bulk inputs.
+in="$work/inputs"
+mkdir -p "$in"
+list="$work/list.tsv"
+: > "$list"
+git ls-tree -r --name-only HEAD test | grep '\.html$' | while read -r name; do
+  case "$name" in
+    test/acceptance/*) root="$repo/test/acceptance" ;;
+    *) root="$repo/test" ;;
+  esac
+  printf '%s\t%s\t%s\n' "$name" "$repo/$name" "$root" >> "$list"
+done
+i=0
+while [ $i -lt 200 ]; do
+  python3 bench/path10x/smalldoc.py $i > "$in/small-$i.html"
+  printf 'small/%s\t%s\t%s\n' $i "$in/small-$i.html" "$repo/test" >> "$list"
+  i=$((i + 1))
+done
+for w in auto fixed declared; do
+  python3 bench/stress/financial.py --pages 200 --widths $w -o "$in/ledger-200-$w.html"
+  printf 'ledger/200-%s\t%s\t%s\n' $w "$in/ledger-200-$w.html" "$repo/test" >> "$list"
+done
+python3 bench/stress/financial.py --pages 2000 -o "$in/ledger-2000-auto.html"
+printf 'ledger/2000-auto\t%s\t%s\n' "$in/ledger-2000-auto.html" "$repo/test" >> "$list"
+for n in 3 6 12 24 48 96 192; do
+  python3 kin/scripts/benchbook.py $n > "$in/book-$n.html"
+  printf 'book/%s\t%s\t%s\n' $n "$in/book-$n.html" "$repo/test" >> "$list"
+done
+for n in 24 96; do
+  python3 kin/scripts/benchbook.py --realistic $n > "$in/realistic-$n.html"
+  printf 'realistic/%s\t%s\t%s\n' $n "$in/realistic-$n.html" "$repo/test" >> "$list"
+done
+if [ -n "$1" ]; then
+  grep -F -- "$1" "$list" > "$list.f" || true
+  mv "$list.f" "$list"
+fi
+
+cd "$work" && "$nome_cap" 3600 go run . "$list"

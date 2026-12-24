@@ -50,7 +50,10 @@ skip = {"gates", "bench", "throwcost", "bench-tasks", "bench-doc", "fuzz-native"
         "chromediff",
         # D1729's raster-backend conformance kit is a REPORT (a backend's
         # accuracy is its own); its --identity mode is cited in D1727.
-        "raster-plugin"}
+        "raster-plugin",
+        # D1869's eager window census is a REPORT: the reasons and admissions
+        # of BG2b-4b's slices over the corpus (eager-windows-plan §10).
+        "eagerwin"}
 
 # AND A FEW GATES CANNOT BE RUN WITHOUT AN ARGUMENT, which a sweep has to know
 # because the failure looks exactly like a broken gate: `bb driverdocs` with no
