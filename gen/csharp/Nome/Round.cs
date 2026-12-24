@@ -5232,6 +5232,13 @@ internal static class Round {
                         int edge = (Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineEnd())) + (Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineStart())) + Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineEnd())));
                         int lo = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMin());
                         int hi = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMax());
+                        // D1862: AN ITEM'S PERCENTAGE INLINE MARGINS AND
+                        // PADDINGS ARE OF ITS AREA (css-grid-2 11.1), which
+                        // these tracks decide: nought in its contribution
+                        // (css-sizing-3 5.2.1c), resolved once it is placed.
+                        if (Blocklayout.BmOrthoMode(model, kid) < 0) {
+                            edge -= Blocklayout.BmKeptInlinePct(model, kid, 1);
+                        }
                         // D1407: a row subgrid's rows are this grid's
                         // (`bl-sub-rows`): no row table of its own.
                         if (RdRowSubgrid(gridcols, boxes, kid) == 1) {
@@ -5329,6 +5336,9 @@ internal static class Round {
                             x += RdGridOrthoShift(model, intr, kid, w);
                         }
                         if (Blocklayout.BmOrthoMode(model, kid) < 0) {
+                            Blocklayout.BmResolveEdgesIn(model, kid, w, 1);
+                        }
+                        if (Blocklayout.BmOrthoMode(model, kid) < 0) {
                             int fill = w - ((Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineEnd())) + (Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineStart())) + Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineEnd()))));
                             int auto = Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, kid));
                             int amS = Sizing.SzIsAuto(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineStart()));
@@ -5381,7 +5391,10 @@ internal static class Round {
                             // clamp against the container's content width,
                             // before the tracks existed; scaled to the area it
                             // is the same percentage of the right block.
-                            if ((Sizing.SzIsAuto(Blocklayout.BmPctOf(model, kid)) == 1) && (Blocklayout.BmCompressible(model, kid) == 1)) {
+                            // D1862: not where the maximum's percentage is
+                            // kept: `bm-resolve-edges-in` above made it of the
+                            // area already.
+                            if (((Sizing.SzIsAuto(Blocklayout.BmPctOf(model, kid)) == 1) && (Blocklayout.BmCompressible(model, kid) == 1)) && (Sizing.SzIsAuto(Blocklayout.BmAt(model, kid, Blocklayout.BmBoundPct() + 1)) == 1)) {
                                 int cmax = Blocklayout.BmAt(model, kid, Blocklayout.BmMaxInlineSize());
                                 int basis = Port.CellsAt(widths, b);
                                 if ((cmax >= 0) && (basis > 0)) {

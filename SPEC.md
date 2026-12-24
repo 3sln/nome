@@ -3363,7 +3363,11 @@ are, and `overflow: hidden` with a non-auto height may be; D1513), a
 percentage of an `auto` height not counting as one (CSS 2.1 §10.5, D1524,
 `lb-pct-auto`: it behaves as `auto` unless the box is absolutely positioned, a
 flex or grid item, or the root's child of a percentage chain ending at the
-page): its content
+page), and an in-flow grid item that clips, stretched to an area that is
+definite before the rows are sized (its rows fixed lengths, or every row of a
+definite-height grid; D1863, `bl-grid-monoliths`, marked once the items are
+placed: its used block size is its area's, css-grid-2 11.1, and its content
+broke at the page's foot and printed what it clips on the next page): its content
 does not break and a forced break inside it is not taken; taller than its
 page it is sliced (below). The root's `overflow` is the viewport's, the
 page's (css-overflow-3 §3.3), and its content breaks as before. So is a
@@ -6039,8 +6043,22 @@ resolution added; `max-width` contributes nothing) and resolves against the
 box's used width. The percentages are kept (`bm-edge-pct`, `bm-bound-pct`)
 with the width they were last resolved against (`bm-edge-avail`), and a walk
 whose containing block's width changed resolves them again; a settled walk's
-(`bl-content-final`) is final. A `border-box` box's and a table cell's own
-are resolved once against the first width, as before.
+(`bl-content-final`) is final. A box's OWN percentage edges whose containing
+block's width its content decides are cyclic the same way (D1862): a table
+cell's are of its table's width less its border spacing (the width a
+percentage column is of, css-tables-3 3.9.3; `tl-place-widths` resolves them,
+settled) and nought in the column measure, a fixed table's first row too
+(`tm-cell-edges`); a grid item's are of its area's width (css-grid-2 11.1) and
+nought in its column contribution (`rd-grid-widths`), resolved when it is
+placed, a fixed column's too. A `border-box` box's are kept as well: its
+converted inline sizes move against each change of its inline paddings (bit
+8192 of `bm-border-box`), and where its width is definite its paddings are
+inside its contribution, not taken off it (`bm-kept-inline-pct`). Spent at
+the first width as before are a `border-box` box's paddings where a
+conversion floored at nought, and its block paddings where `bm-resolve-blocks`
+converts a block size, minimum or maximum (`bm-bb-block-sized`). Chrome the
+same on every case but those two, and it applies `min-width` to a
+contribution, which nome does not.
 
 An atomic inline (a picture, an inline `<svg>`, `<math>`, a form control or an
 inline-block) is placed from the placement of the paragraph whose line holds it

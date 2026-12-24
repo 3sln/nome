@@ -435,6 +435,10 @@ internal static class Tablelayout {
         int rp = Tabledata.TdAt(model, grid, Tabledata.TdRows());
         int sx = Tabledata.TdAt(model, grid, Tabledata.TdSx());
         int r = 0;
+        int cellcb = used - (sx * (Tabledata.TdAt(model, grid, Tabledata.TdNcols()) + 1));
+        if (cellcb < 0) {
+            cellcb = 0;
+        }
         while (r < nr) {
             int rb = Port.CellsAt(model, rp + r);
             int q = 0;
@@ -442,6 +446,12 @@ internal static class Tablelayout {
             TlSet(model, rb, Blocklayout.BmInlineSize(), used);
             while (q < nn) {
                 int cell = Boxtree.BxKid(boxes, kids, rb, q);
+                // D1862: the cell's own percentage edges are of the
+                // table's width less its spacing (`cellcb`, the width a
+                // percentage column is of: css-tables-3 3.9.3's assignable
+                // width; local headless Chrome the same), final here
+                // (settled): the walks after see the row's width.
+                Blocklayout.BmResolveEdgesIn(model, cell, cellcb, 1);
                 TlPlaceCell(result, cell, sx, model, grid);
                 q += 1;
             }

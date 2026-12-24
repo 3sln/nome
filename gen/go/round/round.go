@@ -5596,6 +5596,13 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					var edge int32 = (blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineEnd())) + (blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart())) + blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineEnd())))
 					var lo int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMin())
 					var hi int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMax())
+					// D1862: AN ITEM'S PERCENTAGE INLINE MARGINS AND
+					// PADDINGS ARE OF ITS AREA (css-grid-2 11.1), which
+					// these tracks decide: nought in its contribution
+					// (css-sizing-3 5.2.1c), resolved once it is placed.
+					if blocklayout.BmOrthoMode(model, kid) < 0 {
+						edge -= blocklayout.BmKeptInlinePct(model, kid, 1)
+					}
 					// D1407: a row subgrid's rows are this grid's
 					// (`bl-sub-rows`): no row table of its own.
 					if rdRowSubgrid(gridcols, boxes, kid) == 1 {
@@ -5693,6 +5700,9 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 						x += rdGridOrthoShift(model, intr, kid, w)
 					}
 					if blocklayout.BmOrthoMode(model, kid) < 0 {
+						blocklayout.BmResolveEdgesIn(model, kid, w, 1)
+					}
+					if blocklayout.BmOrthoMode(model, kid) < 0 {
 						var fill int32 = w - ((blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineEnd())) + (blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart())) + blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineEnd()))))
 						var auto int32 = sizing.SzIsAuto(blocklayout.BmInlineOf(model, kid))
 						var amS int32 = sizing.SzIsAuto(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart()))
@@ -5745,7 +5755,10 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 						// clamp against the container's content width,
 						// before the tracks existed; scaled to the area it
 						// is the same percentage of the right block.
-						if (sizing.SzIsAuto(blocklayout.BmPctOf(model, kid)) == 1) && (blocklayout.BmCompressible(model, kid) == 1) {
+						// D1862: not where the maximum's percentage is
+						// kept: `bm-resolve-edges-in` above made it of the
+						// area already.
+						if ((sizing.SzIsAuto(blocklayout.BmPctOf(model, kid)) == 1) && (blocklayout.BmCompressible(model, kid) == 1)) && (sizing.SzIsAuto(blocklayout.BmAt(model, kid, blocklayout.BmBoundPct()+1)) == 1) {
 							var cmax int32 = blocklayout.BmAt(model, kid, blocklayout.BmMaxInlineSize())
 							var basis int32 = port.CellsAt(widths, b)
 							if (cmax >= 0) && (basis > 0) {

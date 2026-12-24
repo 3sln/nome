@@ -62,7 +62,7 @@
             [nome.tablelayout :refer [tl-flex-item]]
             [nome.ortho :refer [or-fit or-fallback or-column-width or-used-inline]]
             [nome.intrinsic :refer [in-turn in-content-min]]
-            [nome.blocklayout :refer [bl-mc-abs-reach bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
+            [nome.blocklayout :refer [bl-mc-abs-reach bm-kept-inline-pct bm-resolve-edges-in bm-bound-pct bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
                                       bl-token-at bl-split-base bl-fragment-room
                                       bl-pend-clear bl-pend-clear-tag bl-pend-unknown-tag
                                       bl-pend-at bl-pend-tagged bl-pend-end bl-pend-open bl-grid-reach-cell bl-float-cell
@@ -5247,6 +5247,12 @@
                                               (bl-margin (bm-at model kid (bm-margin-inline-end)))))
                               ^:mut ^I32 lo (bl-in-at intr kid (bl-in-min))
                               ^:mut ^I32 hi (bl-in-at intr kid (bl-in-max))]
+                          (comment "D1862: AN ITEM'S PERCENTAGE INLINE MARGINS AND")
+                          (comment "PADDINGS ARE OF ITS AREA (css-grid-2 11.1), which")
+                          (comment "these tracks decide: nought in its contribution")
+                          (comment "(css-sizing-3 5.2.1c), resolved once it is placed.")
+                          (if (< (bm-ortho-mode model kid) 0)
+                            (set edge (- edge (bm-kept-inline-pct model kid 1))))
                           (comment "D1407: a row subgrid's rows are this grid's")
                           (comment "(`bl-sub-rows`): no row table of its own.")
                           (if (== (rd-row-subgrid gridcols boxes kid) 1)
@@ -5331,6 +5337,8 @@
                           (if (>= (bm-ortho-mode model kid) 0)
                             (set x (+ x (rd-grid-ortho-shift model intr kid w))))
                           (if (< (bm-ortho-mode model kid) 0)
+                            (bm-resolve-edges-in model kid w 1))
+                          (if (< (bm-ortho-mode model kid) 0)
                           (let [^I32 fill (- w (+ (+ (bm-at model kid (bm-edges-inline-start))
                                                      (bm-at model kid (bm-edges-inline-end)))
                                                   (+ (bl-margin (bm-at model kid (bm-margin-inline-start)))
@@ -5380,8 +5388,12 @@
                             (comment "clamp against the container's content width,")
                             (comment "before the tracks existed; scaled to the area it")
                             (comment "is the same percentage of the right block.")
-                            (if (and (== (sz-is-auto (bm-pct-of model kid)) 1)
-                                     (== (bm-compressible model kid) 1))
+                            (comment "D1862: not where the maximum's percentage is")
+                            (comment "kept: `bm-resolve-edges-in` above made it of the")
+                            (comment "area already.")
+                            (if (and (and (== (sz-is-auto (bm-pct-of model kid)) 1)
+                                          (== (bm-compressible model kid) 1))
+                                     (== (sz-is-auto (bm-at model kid (+ (bm-bound-pct) 1))) 1))
                               (let [^I32 cmax (bm-at model kid (bm-max-inline-size))
                                     ^I32 basis (cells-at widths b)]
                                 (if (and (>= cmax 0) (> basis 0))

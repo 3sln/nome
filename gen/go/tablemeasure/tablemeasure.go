@@ -80,10 +80,16 @@ func TmCellEdges(model *port.Cells, cell int32) int32 {
 	// A cell's inline edges, which its contribution comes without --
 	// but for an ORTHOGONAL cell (D1359): its row is its turned border
 	// box (`in-turn`), its own block size, edges included.
+	// D1862: AND A PERCENTAGE PADDING IS NOUGHT HERE. css-sizing-3 5.2.1c:
+	// the cell's width is its column's, which this measure decides, so the
+	// percentage is cyclic in its contribution; it resolves against the
+	// table's assignable width once the columns are solved
+	// (`tl-place-widths`). css-tables-3 says nothing of it; local headless
+	// Chrome does the same, a fixed table's first row too (data/d1862).
 	if blocklayout.BmOrthoMode(model, cell) >= 0 {
 		return 0
 	}
-	return blocklayout.BmAt(model, cell, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, cell, blocklayout.BmEdgesInlineEnd())
+	return (blocklayout.BmAt(model, cell, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, cell, blocklayout.BmEdgesInlineEnd())) - blocklayout.BmKeptInlinePct(model, cell, 0)
 }
 
 func TmBegin(sum *port.Cells, n int32, spacing int32) int32 {

@@ -27,7 +27,7 @@
             [nome.fragment :refer [fr-sliced-count fr-box-state fr-is-complete fr-band-out]]
             [nome.stickyposition :refer [sp-resolve]]
             [nome.modelmeta :refer [mm-row-count]]
-            [nome.blocklayout :refer [bl-content-inline bl-break-at bl-stride bl-before bl-after bl-line-count
+            [nome.blocklayout :refer [bl-content-inline bl-grid-monoliths bl-break-at bl-stride bl-before bl-after bl-line-count
                                       bl-orphans bl-widows]]
             [nome.transformlayout :refer [tl-position tl-inline-cb]]
             [nome.svgforeignbox :refer [fo-position]]
@@ -2399,6 +2399,9 @@
                     (cells-drop info 0)
                     (cells-push info (bl-break-at brk broot (bl-before)))
                     (return -1)))))
+          (comment "D1863: and its clipping items stretched to a definite area")
+          (comment "are monolithic (`bl-grid-monoliths`).")
+          (if (> gridded 0) (bl-grid-monoliths boxes kids facts model brk))
           (if (== flow 1) (set tracks (+ (+ flexed gridded) gridflexed)))
           (let [^:mut ^I32 tabled 0]
             (if (> (cells-len cursor-state) 0)

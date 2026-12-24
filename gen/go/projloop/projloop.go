@@ -2992,6 +2992,11 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 				return -1
 			}
 		}
+		// D1863: and its clipping items stretched to a definite area
+		// are monolithic (`bl-grid-monoliths`).
+		if gridded > 0 {
+			blocklayout.BlGridMonoliths(boxes, kids, facts, model, brk)
+		}
 		if flow == 1 {
 			tracks = (flexed + gridded) + gridflexed
 		}

@@ -159,11 +159,16 @@ internal static class Intrinsic {
         int me = InMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()));
         int ps = Lu.LuClamp(Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()));
         int pe = Lu.LuClamp(Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()));
+        // D1862: but not a `border-box` box's paddings where its width is
+        // definite (`bm-bb-kept`): they are inside that width, which is its
+        // contribution with them nought or not.
         if (eav >= 0) {
             ms = Lu.LuSub(ms, InPctPart(model, box, 2, eav));
             me = Lu.LuSub(me, InPctPart(model, box, 3, eav));
-            ps = Lu.LuClamp(Lu.LuSub(ps, InPctPart(model, box, 6, eav)));
-            pe = Lu.LuClamp(Lu.LuSub(pe, InPctPart(model, box, 7, eav)));
+            if ((Blocklayout.BmBbKept(model, box) == 0) || (Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, box)) == 1)) {
+                ps = Lu.LuClamp(Lu.LuSub(ps, InPctPart(model, box, 6, eav)));
+                pe = Lu.LuClamp(Lu.LuSub(pe, InPctPart(model, box, 7, eav)));
+            }
         }
         return Lu.LuAdd(Lu.LuAdd(Lu.LuAdd(Lu.LuAdd(inner, ms), me), ps), pe);
     }

@@ -170,11 +170,16 @@ pub fn in_outer(model: &mut crate::port::Cells, r#box: i32, inner: i32) -> i32 {
     let mut me: i32 = in_margin(bm_at(model, r#box, bm_margin_inline_end()));
     let mut ps: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start()));
     let mut pe: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_end()));
+    // D1862: but not a `border-box` box's paddings where its width is
+    // definite (`bm-bb-kept`): they are inside that width, which is its
+    // contribution with them nought or not.
     if eav >= 0 {
         ms = lu_sub(ms, in_pct_part(model, r#box, 2, eav));
         me = lu_sub(me, in_pct_part(model, r#box, 3, eav));
-        ps = lu_clamp(lu_sub(ps, in_pct_part(model, r#box, 6, eav)));
-        pe = lu_clamp(lu_sub(pe, in_pct_part(model, r#box, 7, eav)));
+        if (bm_bb_kept(model, r#box) == 0) || (sz_is_auto(bm_inline_of(model, r#box)) == 1) {
+            ps = lu_clamp(lu_sub(ps, in_pct_part(model, r#box, 6, eav)));
+            pe = lu_clamp(lu_sub(pe, in_pct_part(model, r#box, 7, eav)));
+        }
     }
     return lu_add(lu_add(lu_add(lu_add(inner, ms), me), ps), pe);
 }

@@ -192,11 +192,16 @@ func InOuter(model *port.Cells, box int32, inner int32) int32 {
 	var me int32 = inMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()))
 	var ps int32 = lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()))
 	var pe int32 = lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()))
+	// D1862: but not a `border-box` box's paddings where its width is
+	// definite (`bm-bb-kept`): they are inside that width, which is its
+	// contribution with them nought or not.
 	if eav >= 0 {
 		ms = lu.LuSub(ms, inPctPart(model, box, 2, eav))
 		me = lu.LuSub(me, inPctPart(model, box, 3, eav))
-		ps = lu.LuClamp(lu.LuSub(ps, inPctPart(model, box, 6, eav)))
-		pe = lu.LuClamp(lu.LuSub(pe, inPctPart(model, box, 7, eav)))
+		if (blocklayout.BmBbKept(model, box) == 0) || (sizing.SzIsAuto(blocklayout.BmInlineOf(model, box)) == 1) {
+			ps = lu.LuClamp(lu.LuSub(ps, inPctPart(model, box, 6, eav)))
+			pe = lu.LuClamp(lu.LuSub(pe, inPctPart(model, box, 7, eav)))
+		}
 	}
 	return lu.LuAdd(lu.LuAdd(lu.LuAdd(lu.LuAdd(inner, ms), me), ps), pe)
 }

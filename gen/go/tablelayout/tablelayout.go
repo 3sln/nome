@@ -473,6 +473,10 @@ func tlPlaceWidths(boxes *port.Cells, kids *port.Cells, result *port.Cells, grid
 	var rp int32 = tabledata.TdAt(model, grid, tabledata.TdRows())
 	var sx int32 = tabledata.TdAt(model, grid, tabledata.TdSx())
 	var r int32 = 0
+	var cellcb int32 = used - (sx * (tabledata.TdAt(model, grid, tabledata.TdNcols()) + 1))
+	if cellcb < 0 {
+		cellcb = 0
+	}
 	for r < nr {
 		var rb int32 = port.CellsAt(model, rp+r)
 		var q int32 = 0
@@ -480,6 +484,12 @@ func tlPlaceWidths(boxes *port.Cells, kids *port.Cells, result *port.Cells, grid
 		tlSet(model, rb, blocklayout.BmInlineSize(), used)
 		for q < nn {
 			var cell int32 = boxtree.BxKid(boxes, kids, rb, q)
+			// D1862: the cell's own percentage edges are of the
+			// table's width less its spacing (`cellcb`, the width a
+			// percentage column is of: css-tables-3 3.9.3's assignable
+			// width; local headless Chrome the same), final here
+			// (settled): the walks after see the row's width.
+			blocklayout.BmResolveEdgesIn(model, cell, cellcb, 1)
 			tlPlaceCell(result, cell, sx, model, grid)
 			q += 1
 		}

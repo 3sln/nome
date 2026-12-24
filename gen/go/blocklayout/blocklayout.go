@@ -1401,6 +1401,32 @@ func BmSetBoundPct(model *port.Cells, box int32, which int32, pct int32) int32 {
 	return 0
 }
 
+func bmBbBlockSized(model *port.Cells, row int32, flags int32) int32 {
+	modelV := model.V
+	// D1862: whether a `border-box` box's block-axis sizes take its block
+	// edges off (`bm-resolve-blocks`): a `height` (not the text pass's
+	// line total, bit 32), a minimum or a maximum, or a percentage one.
+	if (sizing.SzIsAuto(modelV[row+BmBlockSize()]) == 0) && ((flags & 32) == 0) {
+		return 1
+	}
+	if tabledata.TdColdGet(model, row, BmMinBlock()) > 0 {
+		return 1
+	}
+	if tabledata.TdColdGet(model, row, BmMaxBlock()) != sizing.SzNoMax() {
+		return 1
+	}
+	if sizing.SzIsAuto(tabledata.TdColdGet(model, row, BmBlockPct())) == 0 {
+		return 1
+	}
+	if sizing.SzIsAuto(tabledata.TdColdGet(model, row, BmBlockBoundPct())) == 0 {
+		return 1
+	}
+	if sizing.SzIsAuto(tabledata.TdColdGet(model, row, BmBlockBoundPct()+1)) == 0 {
+		return 1
+	}
+	return 0
+}
+
 func BmResolveEdgesIn(model *port.Cells, box int32, avail int32, settled int32) int32 {
 	// Box `box`'s percentage margins and paddings as lengths, against
 	// a containing block `avail` wide, each ADDED to its cell: a margin's
@@ -1411,10 +1437,15 @@ func BmResolveEdgesIn(model *port.Cells, box int32, avail int32, settled int32) 
 	// one whose width its content decides is walked with that box's
 	// provisional width before its used one (`settled` 0), and css-sizing-3
 	// 5.2.1c resolves the percentage against the used one. Once a settled
-	// walk resolved them, an unsettled one leaves them. `settled` 2, and a
-	// `border-box` box (its sizes take the edges off), resolve them once
-	// and spend them, as before: a table cell's own (its table's width is
-	// its columns', which the walks before `tl-widths` do not know).
+	// walk resolved them, an unsettled one leaves them.
+	// D1862: A TABLE CELL'S OWN are kept too (its containing block is the
+	// table, whose width its columns decide: `tl-place-widths` resolves
+	// them against it), and so are a `border-box` box's inline ones: its
+	// sizes took the edges off once (bit 1), so where an inline padding
+	// moves by d its converted inline sizes move by -d (bit 8192 marks
+	// such a box). Spent at once, as before, where that is not exact: a
+	// conversion floored at nought, and the block paddings of a box whose
+	// block sizes `bm-resolve-blocks` converts (`bm-bb-block-sized`).
 	if box < 0 {
 		return 0
 	}
@@ -1426,13 +1457,15 @@ func BmResolveEdgesIn(model *port.Cells, box int32, avail int32, settled int32) 
 	}
 	var row int32 = box * BmStride()
 	var hascold int32 = tabledata.TdColdAt(model, row)
+	var flags0 int32 = port.CellsAt(model, row+BmBorderBox())
 	var old int32 = -1
 	var skip int32 = 0
 	var any int32 = 0
-	var spend int32 = 0
+	var bbblock int32 = 0
+	var dvi int32 = 0
 	var k int32 = 0
-	if (settled == 2) || ((port.CellsAt(model, row+BmBorderBox()) & 1) == 1) {
-		spend = 1
+	if ((flags0 & 1) == 1) || ((flags0 & 8192) == 8192) {
+		bbblock = bmBbBlockSized(model, row, flags0)
 	}
 	// D1774: a box with no cold record has every percentage `auto`,
 	// so the two walks below have nothing to resolve.
@@ -1469,13 +1502,16 @@ func BmResolveEdgesIn(model *port.Cells, box int32, avail int32, settled int32) 
 			if old >= 0 {
 				v = lu.LuSub(v, lu.LuScale(old, pct, 6400))
 			}
+			if k >= 6 {
+				dvi = lu.LuAdd(dvi, v)
+			}
 			if k < 4 {
 				port.CellsSet(model, row+k, lu.LuAdd(port.CellsAt(model, row+k), v))
 			} else {
 				var at int32 = row + (BmEdgesBlockStart() + (k - 4))
 				port.CellsSet(model, at, lu.LuAdd(port.CellsAt(model, at), v))
 			}
-			if spend == 1 {
+			if (bbblock == 1) && ((k == 4) || (k == 5)) {
 				tabledata.TdColdPut(model, row, cell, sizing.SzAuto())
 			}
 		}
@@ -1501,13 +1537,31 @@ func BmResolveEdgesIn(model *port.Cells, box int32, avail int32, settled int32) 
 				add = 0
 			}
 			tabledata.TdColdPut(model, row, at, lu.LuAdd(lu.LuScale(avail, pct, 6400), add))
-			if spend == 1 {
-				tabledata.TdColdPut(model, row, cell, sizing.SzAuto())
-			}
 		}
 		j += 1
 	}
-	if (any == 1) && (spend == 0) {
+	// D1862: a kept border-box box's converted inline sizes follow its
+	// inline paddings.
+	if ((flags0 & 8192) == 8192) && ((old >= 0) && (dvi != 0)) {
+		var pct int32 = tabledata.TdColdGet(model, row, BmInlinePct())
+		var isz int32 = port.CellsAt(model, row+BmInlineSize())
+		var lo int32 = tabledata.TdColdGet(model, row, BmMinInlineSize())
+		var hi int32 = tabledata.TdColdGet(model, row, BmMaxInlineSize())
+		if sizing.SzIsAuto(pct) == 0 {
+			var dpadd int32 = tabledata.TdColdGet(model, row, BmInlinePctAdd())
+			tabledata.TdColdPut(model, row, BmInlinePctAdd(), lu.LuSub(dpadd, dvi))
+		}
+		if (sizing.SzIsAuto(pct) == 1) && (sizing.SzIsAuto(isz) == 0) {
+			port.CellsSet(model, row+BmInlineSize(), bmLessEdges(isz, dvi))
+		}
+		if lo > 0 {
+			tabledata.TdColdPut(model, row, BmMinInlineSize(), bmLessEdges(lo, dvi))
+		}
+		if hi != sizing.SzNoMax() {
+			tabledata.TdColdPut(model, row, BmMaxInlineSize(), bmLessEdges(hi, dvi))
+		}
+	}
+	if any == 1 {
 		var mark int32 = avail
 		if settled == 0 {
 			mark = -1 - avail
@@ -1521,6 +1575,8 @@ func BmResolveEdgesIn(model *port.Cells, box int32, avail int32, settled int32) 
 		var isz int32 = port.CellsAt(model, row+BmInlineSize())
 		var lo int32 = tabledata.TdColdGet(model, row, BmMinInlineSize())
 		var hi int32 = tabledata.TdColdGet(model, row, BmMaxInlineSize())
+		var floors int32 = 0
+		var kept int32 = 0
 		// A PERCENTAGE WIDTH STAYS ONE (D1232), its edges taken off
 		// what it adds, as `calc(P% - edges)` would: `avail` is the
 		// containing block as this walk sees it, which a grid area or
@@ -1533,18 +1589,103 @@ func BmResolveEdgesIn(model *port.Cells, box int32, avail int32, settled int32) 
 		}
 		if sizing.SzIsAuto(pct) == 1 {
 			if sizing.SzIsAuto(isz) == 0 {
+				if isz < edges {
+					floors = 1
+				}
 				port.CellsSet(model, row+BmInlineSize(), bmLessEdges(isz, edges))
 			}
 		}
 		if lo > 0 {
+			if lo < edges {
+				floors = 1
+			}
 			tabledata.TdColdPut(model, row, BmMinInlineSize(), bmLessEdges(lo, edges))
 		}
 		if hi != sizing.SzNoMax() {
+			if hi < edges {
+				floors = 1
+			}
 			tabledata.TdColdPut(model, row, BmMaxInlineSize(), bmLessEdges(hi, edges))
 		}
-		port.CellsSet(model, row+BmBorderBox(), flags-1)
+		if hascold >= 0 {
+			var q int32 = 0
+			for q < 4 {
+				var cell int32 = BmEdgePct() + 6
+				if q == 1 {
+					cell = BmEdgePct() + 7
+				}
+				if q == 2 {
+					cell = BmBoundPct()
+				}
+				if q == 3 {
+					cell = BmBoundPct() + 1
+				}
+				if sizing.SzIsAuto(tabledata.TdColdGet(model, row, cell)) == 0 {
+					if floors == 1 {
+						tabledata.TdColdPut(model, row, cell, sizing.SzAuto())
+					} else if q < 2 {
+						kept = 1
+					}
+				}
+				q += 1
+			}
+		}
+		if kept == 1 {
+			port.CellsSet(model, row+BmBorderBox(), (flags-1)+8192)
+		} else {
+			port.CellsSet(model, row+BmBorderBox(), flags-1)
+		}
 	}
 	layoutplans.MpInline(model, box, avail)
+	return 0
+}
+
+func BmKeptInlinePct(model *port.Cells, box int32, margins int32) int32 {
+	modelV := model.V
+	// D1862: what box `box`'s kept percentage inline paddings -- and its
+	// inline margins where `margins` is 1 -- added against the width they
+	// were last resolved against (`bm-edge-avail`), nought where none is
+	// kept: the part css-sizing-3 5.2.1c resolves against nought in a
+	// contribution whose containing block its content decides. Not the
+	// paddings of a kept `border-box` box with a definite width
+	// (`bm-bb-kept`): they are inside that width.
+	var eav int32 = BmEdgeAvailOf(model, box)
+	var pads int32 = 1
+	var sum int32 = 0
+	var k int32 = 2
+	if eav < 0 {
+		return 0
+	}
+	if (modelV[(box*BmStride())+BmBorderBox()] & 8192) == 8192 {
+		if sizing.SzIsAuto(BmInlineOf(model, box)) == 0 {
+			pads = 0
+		}
+	}
+	for k < 8 {
+		if ((k >= 6) && (pads == 1)) || ((k < 4) && (margins == 1)) {
+			var pct int32 = BmAt(model, box, BmEdgePct()+k)
+			if sizing.SzIsAuto(pct) == 0 {
+				sum = lu.LuAdd(sum, lu.LuScale(eav, pct, 6400))
+			}
+		}
+		k += 1
+	}
+	return sum
+}
+
+func BmBbKept(model *port.Cells, box int32) int32 {
+	modelV := model.V
+	// D1862: 1 where `border-box` box `box` keeps its inline paddings'
+	// percentages past its sizes' conversion (bit 8192).
+	if box < 0 {
+		return 0
+	}
+	if box >= BmCount(model) {
+		return 0
+	}
+	if (modelV[(box*BmStride())+BmBorderBox()] & 8192) == 8192 {
+		return 1
+	}
 	return 0
 }
 
@@ -2252,11 +2393,7 @@ func blContentWalk(model *port.Cells, boxes *port.Cells, kids *port.Cells, box i
 	// content width -- which is why the resolution lives in this walk.
 	// D1857: a percentage under a box whose width a later pass
 	// decides is resolved again once a settled walk gives the used one.
-	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItTableCell() {
-		BmResolveEdgesIn(model, box, avail, 2)
-	} else {
-		BmResolveEdgesIn(model, box, avail, settled)
-	}
+	BmResolveEdgesIn(model, box, avail, settled)
 	// AN ATOMIC INLINE IS SIZED LIKE A BLOCK (D944): an inline-block's
 	// contents break to ITS width, not to the paragraph's it sits in --
 	// only a plain inline box, whose inner display is `flow`, passes the
@@ -3026,6 +3163,44 @@ func BlBreakAt(brk *port.Cells, box int32, field int32) int32 {
 		return missing
 	}
 	return brkV[at]
+}
+
+func BlGridMonoliths(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells) int32 {
+	brkV := brk.V
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	var marked int32 = 0
+	for b < n {
+		var gn int32 = bmGridRowsOf(model, facts, boxes, kids, b)
+		if gn >= 0 {
+			var nk int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+			var gsz int32 = BmAt(model, b, BmBlockSize())
+			var inner int32 = sizing.SzAuto()
+			var k int32 = 0
+			if (sizing.SzIsAuto(gsz) == 0) && ((BmContentBlock(model, b) == 0) && ((BmAt(model, b, BmBorderBox()) & 2) == 0)) {
+				inner = gsz
+			}
+			for k < nk {
+				var kid int32 = boxtree.BxKid(boxes, kids, b, k)
+				var at int32 = (kid * BlStride()) + BlInside()
+				if (adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1) && ((adjoin.AfAt(facts, kid, adjoin.AfOverflow()) != 0) && (at < int32(len(brkV)))) {
+					if ((sizing.SzIsAuto(BmAt(model, kid, BmBlockSize())) == 1) || (BmContentBlock(model, kid) == 1)) && ((sizing.SzIsAuto(BmAt(model, kid, BmGridPct())) == 1) && (BmAt(model, kid, BmAlignSelf()) == flexcross.CaStretch())) {
+						if (BmOrthoMode(model, kid) < 0) && ((sizing.SzIsAuto(BmAt(model, kid, BmMarginBlockStart())) == 0) && (sizing.SzIsAuto(BmAt(model, kid, BmMarginBlockEnd())) == 0)) {
+							if sizing.SzIsAuto(bmGridAreaOf(model, b, kid, inner, gn)) == 0 {
+								if brkV[at] > -1173001 {
+									brkV[at] = -1173001
+									marked += 1
+								}
+							}
+						}
+					}
+				}
+				k += 1
+			}
+		}
+		b += 1
+	}
+	return marked
 }
 
 func BlBetween(brk *port.Cells, box int32, earlier int32, later int32, kind int32, relaxed int32) int32 {

@@ -59,10 +59,16 @@ pub fn tm_cell_edges(model: &mut crate::port::Cells, cell: i32) -> i32 {
     // A cell's inline edges, which its contribution comes without --
     // but for an ORTHOGONAL cell (D1359): its row is its turned border
     // box (`in-turn`), its own block size, edges included.
+    // D1862: AND A PERCENTAGE PADDING IS NOUGHT HERE. css-sizing-3 5.2.1c:
+    // the cell's width is its column's, which this measure decides, so the
+    // percentage is cyclic in its contribution; it resolves against the
+    // table's assignable width once the columns are solved
+    // (`tl-place-widths`). css-tables-3 says nothing of it; local headless
+    // Chrome does the same, a fixed table's first row too (data/d1862).
     if bm_ortho_mode(model, cell) >= 0 {
         return 0;
     }
-    return bm_at(model, cell, bm_edges_inline_start()) + bm_at(model, cell, bm_edges_inline_end());
+    return (bm_at(model, cell, bm_edges_inline_start()) + bm_at(model, cell, bm_edges_inline_end())) - bm_kept_inline_pct(model, cell, 0);
 }
 pub fn tm_begin(mut sum: &mut crate::port::Cells, n: i32, spacing: i32) -> i32 {
     crate::port::cells_drop(sum, 0);

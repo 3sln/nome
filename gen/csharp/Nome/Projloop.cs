@@ -2757,6 +2757,11 @@ internal static class Projloop {
                     return -1;
                 }
             }
+            // D1863: and its clipping items stretched to a definite area
+            // are monolithic (`bl-grid-monoliths`).
+            if (gridded > 0) {
+                Blocklayout.BlGridMonoliths(boxes, kids, facts, model, brk);
+            }
             if (flow == 1) {
                 tracks = (flexed + gridded) + gridflexed;
             }

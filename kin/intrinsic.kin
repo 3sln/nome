@@ -81,7 +81,7 @@
             [nome.boxtree :refer [bx-at bx-kid bf-count bx-count]]
             [nome.adjoin :refer [af-at af-flow af-clear af-push af-replaced]]
             [nome.blocklayout :refer [bm-at bm-inline-of bm-shrunk bm-push bm-float bm-ortho-mode
-                                      bm-edge-pct bm-edge-avail-of
+                                      bm-edge-pct bm-edge-avail-of bm-bb-kept
                                       bm-compressible
                                       bm-margin-inline-start
                                       bm-margin-inline-end
@@ -270,11 +270,15 @@
         ^:mut ^I32 me (in-margin (bm-at model box (bm-margin-inline-end)))
         ^:mut ^I32 ps (lu-clamp (bm-at model box (bm-edges-inline-start)))
         ^:mut ^I32 pe (lu-clamp (bm-at model box (bm-edges-inline-end)))]
+    (comment "D1862: but not a `border-box` box's paddings where its width is")
+    (comment "definite (`bm-bb-kept`): they are inside that width, which is its")
+    (comment "contribution with them nought or not.")
     (if (>= eav 0)
       (do (set ms (lu-sub ms (in-pct-part model box 2 eav)))
           (set me (lu-sub me (in-pct-part model box 3 eav)))
-          (set ps (lu-clamp (lu-sub ps (in-pct-part model box 6 eav))))
-          (set pe (lu-clamp (lu-sub pe (in-pct-part model box 7 eav))))))
+          (if (or (== (bm-bb-kept model box) 0) (== (sz-is-auto (bm-inline-of model box)) 1))
+            (do (set ps (lu-clamp (lu-sub ps (in-pct-part model box 6 eav))))
+                (set pe (lu-clamp (lu-sub pe (in-pct-part model box 7 eav))))))))
     (return (lu-add (lu-add (lu-add (lu-add inner ms) me) ps) pe))))
 
 (defn ^I32 in-is-float [^Cells facts ^Cells model ^I32 kid]

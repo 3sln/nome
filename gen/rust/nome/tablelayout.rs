@@ -446,6 +446,10 @@ pub(crate) fn tl_place_widths(boxes: &mut crate::port::Cells, kids: &mut crate::
     let rp: i32 = td_at(model, grid, td_rows());
     let sx: i32 = td_at(model, grid, td_sx());
     let mut r: i32 = 0;
+    let mut cellcb: i32 = used - (sx * (td_at(model, grid, td_ncols()) + 1));
+    if cellcb < 0 {
+        cellcb = 0;
+    }
     while r < nr {
         let rb: i32 = crate::port::cells_at(model, rp + r);
         let mut q: i32 = 0;
@@ -453,6 +457,12 @@ pub(crate) fn tl_place_widths(boxes: &mut crate::port::Cells, kids: &mut crate::
         tl_set(model, rb, bm_inline_size(), used);
         while q < nn {
             let cell: i32 = bx_kid(boxes, kids, rb, q);
+            // D1862: the cell's own percentage edges are of the
+            // table's width less its spacing (`cellcb`, the width a
+            // percentage column is of: css-tables-3 3.9.3's assignable
+            // width; local headless Chrome the same), final here
+            // (settled): the walks after see the row's width.
+            bm_resolve_edges_in(model, cell, cellcb, 1);
             tl_place_cell(result, cell, sx, model, grid);
             q += 1;
         }

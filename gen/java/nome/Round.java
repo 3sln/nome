@@ -5232,6 +5232,13 @@ final class Round {
                         int edge = (Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineEnd())) + (Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineStart())) + Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineEnd())));
                         int lo = Blocklayout.blInAt(intr, kid, Blocklayout.blInMin());
                         int hi = Blocklayout.blInAt(intr, kid, Blocklayout.blInMax());
+                        // D1862: AN ITEM'S PERCENTAGE INLINE MARGINS AND
+                        // PADDINGS ARE OF ITS AREA (css-grid-2 11.1), which
+                        // these tracks decide: nought in its contribution
+                        // (css-sizing-3 5.2.1c), resolved once it is placed.
+                        if (Blocklayout.bmOrthoMode(model, kid) < 0) {
+                            edge -= Blocklayout.bmKeptInlinePct(model, kid, 1);
+                        }
                         // D1407: a row subgrid's rows are this grid's
                         // (`bl-sub-rows`): no row table of its own.
                         if (rdRowSubgrid(gridcols, boxes, kid) == 1) {
@@ -5329,6 +5336,9 @@ final class Round {
                             x += rdGridOrthoShift(model, intr, kid, w);
                         }
                         if (Blocklayout.bmOrthoMode(model, kid) < 0) {
+                            Blocklayout.bmResolveEdgesIn(model, kid, w, 1);
+                        }
+                        if (Blocklayout.bmOrthoMode(model, kid) < 0) {
                             int fill = w - ((Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineEnd())) + (Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineStart())) + Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineEnd()))));
                             int auto = Sizing.szIsAuto(Blocklayout.bmInlineOf(model, kid));
                             int amS = Sizing.szIsAuto(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineStart()));
@@ -5381,7 +5391,10 @@ final class Round {
                             // clamp against the container's content width,
                             // before the tracks existed; scaled to the area it
                             // is the same percentage of the right block.
-                            if ((Sizing.szIsAuto(Blocklayout.bmPctOf(model, kid)) == 1) && (Blocklayout.bmCompressible(model, kid) == 1)) {
+                            // D1862: not where the maximum's percentage is
+                            // kept: `bm-resolve-edges-in` above made it of the
+                            // area already.
+                            if (((Sizing.szIsAuto(Blocklayout.bmPctOf(model, kid)) == 1) && (Blocklayout.bmCompressible(model, kid) == 1)) && (Sizing.szIsAuto(Blocklayout.bmAt(model, kid, Blocklayout.bmBoundPct() + 1)) == 1)) {
                                 int cmax = Blocklayout.bmAt(model, kid, Blocklayout.bmMaxInlineSize());
                                 int basis = Port.cellsAt(widths, b);
                                 if ((cmax >= 0) && (basis > 0)) {

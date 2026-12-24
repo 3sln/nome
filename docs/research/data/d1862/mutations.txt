@@ -1,0 +1,40 @@
+D1862/D1863 mutants: each baked into the tree (the gen grep confirmed it reached gen/go), emitted with .emit-stamp deleted, and run through the full remote `bb engine` (kin/scripts/remote-gates engine); gen restored with git checkout. Every run also failed 'percentage picture: a max-width one contributes nothing at its minimum either', which the unmutated tree failed too and the final tree fixes (a grid picture's kept max-width scaled twice); M5's run also failed D1767's ST40 scaling row (a timing row on a shared runner; green in every other run). The rows each mutant turned RED besides:
+
+M1 kin/tablemeasure.kin: (bm-kept-inline-pct model cell 0) -> (- 777771 777771) (run 51533175349): KILLED, 4 rows
+    FAIL D1862 a cell's own padding-left: 10% is nought for its column, then 10% of the 100px table
+    FAIL D1862 a fixed table's first row: a 100px cell's 10% of 300 is inside its column
+    FAIL D1862 less the border spacing: 10% of 140 - 40
+    FAIL D1862 of the whole table: 10% of 200px over two cells
+M2 kin/tablelayout.kin: (bm-resolve-edges-in model cell cellcb 1) -> (bm-resolve-edges-in model (- -777772 1) cellcb 1) (run 51533568861): KILLED, 3 rows
+    FAIL D1862 a cell's own padding-left: 10% is nought for its column, then 10% of the 100px table
+    FAIL D1862 less the border spacing: 10% of 140 - 40
+    FAIL D1862 of the whole table: 10% of 200px over two cells
+M3 kin/tablelayout.kin: (- used (* sx (+ (td-at model grid (td-ncols)) 1))) -> (- used (* 0 777773)) (run 51533905605): KILLED, 1 rows
+    FAIL D1862 less the border spacing: 10% of 140 - 40
+M4 kin/round.kin: (set edge (- edge (bm-kept-inline-pct model kid 1))) -> (set edge (- edge (- 777774 777774))) (run 51534174166): KILLED, 2 rows
+    FAIL D1862 a grid item's margin-left: 10%
+    FAIL D1862 a grid item's own padding-left: 10% is nought for its auto column, then 10% of it
+M5 kin/round.kin: (bm-resolve-edges-in model kid w 1)) -> (bm-resolve-edges-in model (- -777775 1) w 1)) (run 51534412786): KILLED, 4 rows
+    FAIL D1862 a border-box grid item's padding is inside its width: 10% of 150
+    FAIL D1862 a grid item's margin-left: 10%
+    FAIL D1862 a grid item's own padding-left: 10% is nought for its auto column, then 10% of it
+    FAIL D1862 and of a fixed column: 10% of 200px
+M6 kin/blocklayout.kin: (+ (- flags 1) 8192)) -> (+ (- flags 1) (- 777776 777776))) (run 51534681116): KILLED, 2 rows
+    FAIL D1862 a border-box child's padding-left: 20% under an inline-block: of its 150px
+    FAIL D1862 a border-box grid item's padding is inside its width: 10% of 150
+M7 kin/blocklayout.kin: (if (== (sz-is-auto (bm-inline-of model box)) 0) (set pads 0))) -> (if (== (sz-is-auto (bm-inline-of model box)) 777777) (set pads 0))) (run 51534925314): KILLED, 1 rows
+    FAIL D1862 a border-box grid item's padding is inside its width: 10% of 150
+M8 kin/intrinsic.kin: (if (or (== (bm-bb-kept model box) 0) (== (sz-is-auto (bm-inline-of model box)) 1)) -> (if (or (== (bm-bb-kept model box) 777778) (== 1 1)) (run 51535157443): KILLED, 1 rows
+    FAIL D1862 a border-box child's padding-left: 20% under an inline-block: of its 150px
+M9 kin/blocklayout.kin: (set bbblock (bm-bb-block-sized model row flags0))) -> (set bbblock (+ 1 (* 0 777779)))) (run 51535402476): KILLED, 1 rows
+    FAIL D1862 and its padding-top: 20%, its height auto
+M10 kin/projloop.kin: (if (> gridded 0) (bl-grid-monoliths -> (if (> gridded 777780) (bl-grid-monoliths (run 51535651282): KILLED, 5 rows
+    FAIL D1863 a stretched overflow: hidden item's clipped content does not go on to a next page
+    FAIL D1863 an item spanning a definite grid's one row
+    FAIL D1863 nor with min-height: 0
+    FAIL D1863 one no page holds is sliced
+    FAIL D1863 one the page's room cuts moves whole to the next page
+M11 kin/blocklayout.kin: (if (== (sz-is-auto (bm-grid-area-of model b kid inner gn)) 0) -> (if (<= (sz-is-auto (bm-grid-area-of model b kid inner gn)) 777781) (run 51535894403): KILLED, 1 rows
+    FAIL D1863 (control) an auto row's clipping item still breaks
+M12 kin/blocklayout.kin: (if (and (== (bit-and flags0 8192) 8192) (and (>= old 0) (!= dvi 0))) -> (if (and (== (bit-and flags0 8192) 777782) (and (>= old 0) (!= dvi 0))) (run 51536171799): KILLED, 1 rows
+    FAIL D1862 a border-box grid item's padding is inside its width: 10% of 150

@@ -6684,6 +6684,45 @@ func main() {
         check("D1857 a calc() margin keeps its length in the contribution",vis(hz,oc,`<div class=b style="display:inline-block;vertical-align:top"><div class=r style="margin-left:calc(20% + 10px);width:100px;height:20px"></div></div>`,false),"1 p0 [B0,0,7040,1280 R2048,0,6400,1280]")
         check("D1857 (control) the inline-block's own padding-left: 10% is of its containing block",vis(hz,oc,`<div class=b style="display:inline-block;vertical-align:top;padding-left:10%"><div class=r style="width:100px;height:20px"></div></div>`,false),"1 p0 [B0,0,8960,1280 R2560,0,6400,1280]")
         check("D1857 (control) under a definite width it is of that width",vis(hz,oc,`<div style="width:200px"><div class=b style="padding-left:10%"><div class=r style="width:100px;height:20px"></div></div></div>`,false),"1 p0 [B0,0,12800,1280 R1280,0,6400,1280]")
+        // D1862 (D1857's leftovers v2, v5, v9): A BOX'S OWN PERCENTAGE EDGES
+        // WHERE ITS CONTAINING BLOCK'S WIDTH ITS CONTENT DECIDES. A table
+        // cell's are of its table (less the border spacing: the width a
+        // percentage column is of) and nought in the column measure; a grid
+        // item's are of its area and nought in an `auto` column's
+        // contribution (css-grid-2 11.1, css-sizing-3 5.2.1c); a `border-box`
+        // box's are resolved again like any other, its converted sizes
+        // following. nome resolved them once against the table's or grid's
+        // containing block (40px of 400) and spent them. Local headless
+        // Chrome the same on every row (data/d1862/chrome.txt).
+        tdp:=`<table style="border-spacing:%s"><tr><td class=b style="padding:%s">%s</td>%s</tr></table>`
+        check("D1862 a cell's own padding-left: 10% is nought for its column, then 10% of the 100px table",vis(hz,oc,fmt.Sprintf(tdp,"0","0 0 0 10%",`<div class=r style="width:100px;height:20px"></div>`,""),false),"1 p0 [B0,0,6400,1280 R640,0,6400,1280]")
+        check("D1862 of the whole table: 10% of 200px over two cells",vis(hz,oc,fmt.Sprintf(tdp,"0","0 0 0 10%",`<div class=r style="width:100px;height:20px"></div>`,`<td style="padding:0"><div class=g style="width:100px;height:20px"></div></td>`),false),"1 p0 [B0,0,6400,1280 R1280,0,6400,1280 Gr6400,0,6400,1280]")
+        check("D1862 less the border spacing: 10% of 140 - 40",vis(hz,oc,fmt.Sprintf(tdp,"20px","0 0 0 10%",`<div class=r style="width:100px;height:20px"></div>`,""),false),"1 p0 [B1280,1280,6400,1280 R1920,1280,6400,1280]")
+        check("D1862 a padding-top: 10% is of the table's width too",vis(hz,oc,fmt.Sprintf(tdp,"0","10% 0 0 0",`<div class=r style="width:100px;height:20px"></div>`,""),false),"1 p0 [B0,0,6400,1920 R0,640,6400,1280]")
+        check("D1862 a fixed table's first row: a 100px cell's 10% of 300 is inside its column",vis(hz,oc,`<table style="border-spacing:0;table-layout:fixed;width:300px"><tr><td class=b style="padding:0 0 0 10%;width:100px"><div class=r style="width:50px;height:20px"></div></td><td style="padding:0"><div class=g style="width:50px;height:20px"></div></td></tr></table>`,false),"1 p0 [B0,0,6400,1280 R1920,0,3200,1280 Gr6400,0,3200,1280]")
+        gip:=`<div style="display:grid;grid-template-columns:%s"><div class=b style="%s"><div class=r style="width:%s;height:20px"></div></div></div>`
+        check("D1862 a grid item's own padding-left: 10% is nought for its auto column, then 10% of it",vis(hz,oc,fmt.Sprintf(gip,"auto 1fr","padding-left:10%","100px"),false),"1 p0 [B0,0,6400,1280 R640,0,6400,1280]")
+        check("D1862 and of a fixed column: 10% of 200px",vis(hz,oc,fmt.Sprintf(gip,"200px 1fr","padding-left:10%","100px"),false),"1 p0 [B0,0,12800,1280 R1280,0,6400,1280]")
+        check("D1862 a grid item's margin-left: 10%",vis(hz,oc,fmt.Sprintf(gip,"auto 1fr","margin-left:10%","100px"),false),"1 p0 [B640,0,5760,1280 R640,0,6400,1280]")
+        check("D1862 a border-box grid item's padding is inside its width: 10% of 150",vis(hz,oc,fmt.Sprintf(gip,"auto 1fr","box-sizing:border-box;width:150px;padding-left:10%","50px"),false),"1 p0 [B0,0,9600,1280 R960,0,3200,1280]")
+        check("D1862 a border-box child's padding-left: 20% under an inline-block: of its 150px",vis(hz,oc,`<div class=b style="display:inline-block;vertical-align:top"><div style="box-sizing:border-box;width:150px;padding-left:20%;height:20px"><div class=r style="width:50px;height:20px"></div></div></div>`,false),"1 p0 [B0,0,9600,1280 R1920,0,3200,1280]")
+        check("D1862 and its padding-top: 20%, its height auto",vis(hz,oc,`<div style="display:inline-block;vertical-align:top"><div class=g style="box-sizing:border-box;width:150px;padding-top:20%"><div class=r style="width:50px;height:20px"></div></div></div>`,false),"1 p0 [Gr0,0,9600,3200 R0,1920,3200,1280]")
+        check("D1862 (control) a flex item's own padding-left: 10% is of the flex container",vis(hz,oc,`<div style="display:flex"><div class=b style="padding-left:10%"><div class=r style="width:100px;height:20px"></div></div></div>`,false),"1 p0 [B0,0,8960,1280 R2560,0,6400,1280]")
+        // D1863 (D1846's q6): A CLIPPING GRID ITEM STRETCHED TO A DEFINITE
+        // AREA IS MONOLITHIC (css-break-3 4.1's `overflow: hidden` with a
+        // non-auto block size, as D1513 takes it; its used size is its
+        // area's, css-grid-2 11.1). Its content broke at the page's foot and
+        // what it clips printed on the next page. Laid out whole now, moved
+        // or sliced as any monolith (D1296). Local headless Chrome the same
+        // on the one-page rows; it breaks a box nome moves.
+        gq:=`<div style="display:grid;grid-template-rows:20px 60px 20px;height:100px"><div class=b style="height:20px"></div><div style="overflow:%s"><div class=g style="height:300px"></div></div><div class=r style="height:20px"></div></div>`
+        check("D1863 a stretched overflow: hidden item's clipped content does not go on to a next page",vis(hz,oc,fmt.Sprintf(gq,"hidden"),false),"1 p0 [B0,0,25600,1280 Gr0,1280,25600,3840 R0,5120,25600,1280]")
+        check("D1863 nor with min-height: 0",vis(hz,oc,strings.Replace(fmt.Sprintf(gq,"hidden"),"overflow:hidden","overflow:hidden;min-height:0",1),false),"1 p0 [B0,0,25600,1280 Gr0,1280,25600,3840 R0,5120,25600,1280]")
+        check("D1863 an item spanning a definite grid's one row",vis(hz,oc,`<div style="display:grid;height:100px"><div style="overflow:hidden;min-height:0"><div class=g style="height:300px"></div></div></div><div class=r style="height:20px"></div>`,false),"1 p0 [R0,6400,25600,1280 Gr0,0,25600,6400]")
+        check("D1863 one the page's room cuts moves whole to the next page",vis(hz,oc,`<div class=b style="height:150px"></div><div style="display:grid;grid-template-rows:100px"><div style="overflow:hidden"><div class=g style="height:300px"></div></div></div><div class=r style="height:20px"></div>`,false),"2 p0 [B0,0,25600,9600] p1 [R0,6400,25600,1280 Gr0,0,25600,6400]")
+        check("D1863 one no page holds is sliced",vis(hz,oc,`<div style="display:grid;grid-template-rows:300px"><div style="overflow:hidden"><div class=g style="height:500px"></div></div></div><div class=r style="height:20px"></div>`,false),"2 p0 [Gr0,0,25600,12800] p1 [R0,6400,25600,1280 Gr0,0,25600,6400]")
+        check("D1863 (control) an auto row's clipping item still breaks",vis(hz,oc,`<div class=b style="height:150px"></div><div style="display:grid"><div style="overflow:hidden"><div class=g style="height:100px"></div></div></div><div class=r style="height:20px"></div>`,false),"2 p0 [B0,0,25600,9600 Gr0,9600,25600,3200] p1 [R0,3200,25600,1280 Gr0,0,25600,3200]")
+        check("D1863 (control) a visible item's overflow goes on",vis(hz,oc,fmt.Sprintf(gq,"visible"),false),"2 p0 [B0,0,25600,1280 Gr0,1280,25600,11520 R0,5120,25600,1280] p1 [Gr0,0,25600,7680]")
     }
 
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON

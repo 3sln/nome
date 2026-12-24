@@ -20,7 +20,7 @@
            [nome.tablemeasure :refer [tm-want tm-cell-edges tm-measure tm-hints tm-resolve]]
            [nome.running :refer [rn-bg-oracle]]
            [nome.adjoin :refer [af-at af-set af-flow af-bfc af-block af-height-auto af-dir]]
-           [nome.blocklayout :refer [bm-at bm-put bm-stride bm-inline-size bm-inline-pct bm-block-size
+           [nome.blocklayout :refer [bm-at bm-put bm-stride bm-inline-size bm-inline-pct bm-block-size bm-resolve-edges-in
                                      bm-margin-inline-start bm-margin-inline-end
                                      bm-edges-inline-start bm-edges-inline-end bm-grid-x bm-grid-w
                                      bm-edges-block-start bm-edges-block-end
@@ -311,7 +311,9 @@
 (defn ^I32 tl-place-widths [^Cells boxes ^Cells kids ^Cells result ^I32 grid
                              ^I32 used ^:mut ^Cells model]
   (let [^I32 nr (td-at model grid (td-nrows)) ^I32 rp (td-at model grid (td-rows))
-        ^I32 sx (td-at model grid (td-sx)) ^:mut ^I32 r 0]
+        ^I32 sx (td-at model grid (td-sx)) ^:mut ^I32 r 0
+        ^:mut ^I32 cellcb (- used (* sx (+ (td-at model grid (td-ncols)) 1)))]
+    (if (< cellcb 0) (set cellcb 0))
     (while (< r nr)
       (do
         (let [^I32 rb (cells-at model (+ rp r)) ^:mut ^I32 q 0
@@ -319,6 +321,12 @@
           (tl-set model rb (bm-inline-size) used)
           (while (< q nn)
             (do (let [^I32 cell (bx-kid boxes kids rb q)]
+                  (comment "D1862: the cell's own percentage edges are of the")
+                  (comment "table's width less its spacing (`cellcb`, the width a")
+                  (comment "percentage column is of: css-tables-3 3.9.3's assignable")
+                  (comment "width; local headless Chrome the same), final here")
+                  (comment "(settled): the walks after see the row's width.")
+                  (bm-resolve-edges-in model cell cellcb 1)
                   (tl-place-cell result cell sx model grid))
                 (set q (+ q 1)))))
         (set r (+ r 1)))))

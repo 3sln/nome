@@ -159,11 +159,16 @@ final class Intrinsic {
         int me = inMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()));
         int ps = Lu.luClamp(Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()));
         int pe = Lu.luClamp(Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()));
+        // D1862: but not a `border-box` box's paddings where its width is
+        // definite (`bm-bb-kept`): they are inside that width, which is its
+        // contribution with them nought or not.
         if (eav >= 0) {
             ms = Lu.luSub(ms, inPctPart(model, box, 2, eav));
             me = Lu.luSub(me, inPctPart(model, box, 3, eav));
-            ps = Lu.luClamp(Lu.luSub(ps, inPctPart(model, box, 6, eav)));
-            pe = Lu.luClamp(Lu.luSub(pe, inPctPart(model, box, 7, eav)));
+            if ((Blocklayout.bmBbKept(model, box) == 0) || (Sizing.szIsAuto(Blocklayout.bmInlineOf(model, box)) == 1)) {
+                ps = Lu.luClamp(Lu.luSub(ps, inPctPart(model, box, 6, eav)));
+                pe = Lu.luClamp(Lu.luSub(pe, inPctPart(model, box, 7, eav)));
+            }
         }
         return Lu.luAdd(Lu.luAdd(Lu.luAdd(Lu.luAdd(inner, ms), me), ps), pe);
     }

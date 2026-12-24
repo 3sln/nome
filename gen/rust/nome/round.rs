@@ -5265,6 +5265,13 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     let mut edge: i32 = (bm_at(model, kid, bm_edges_inline_start()) + bm_at(model, kid, bm_edges_inline_end())) + (bl_margin(bm_at(model, kid, bm_margin_inline_start())) + bl_margin(bm_at(model, kid, bm_margin_inline_end())));
                     let mut lo: i32 = bl_in_at(intr, kid, bl_in_min());
                     let mut hi: i32 = bl_in_at(intr, kid, bl_in_max());
+                    // D1862: AN ITEM'S PERCENTAGE INLINE MARGINS AND
+                    // PADDINGS ARE OF ITS AREA (css-grid-2 11.1), which
+                    // these tracks decide: nought in its contribution
+                    // (css-sizing-3 5.2.1c), resolved once it is placed.
+                    if bm_ortho_mode(model, kid) < 0 {
+                        edge -= bm_kept_inline_pct(model, kid, 1);
+                    }
                     // D1407: a row subgrid's rows are this grid's
                     // (`bl-sub-rows`): no row table of its own.
                     if rd_row_subgrid(gridcols, boxes, kid) == 1 {
@@ -5362,6 +5369,9 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                         x += rd_grid_ortho_shift(model, intr, kid, w);
                     }
                     if bm_ortho_mode(model, kid) < 0 {
+                        bm_resolve_edges_in(model, kid, w, 1);
+                    }
+                    if bm_ortho_mode(model, kid) < 0 {
                         let fill: i32 = w - ((bm_at(model, kid, bm_edges_inline_start()) + bm_at(model, kid, bm_edges_inline_end())) + (bl_margin(bm_at(model, kid, bm_margin_inline_start())) + bl_margin(bm_at(model, kid, bm_margin_inline_end()))));
                         let auto: i32 = sz_is_auto(bm_inline_of(model, kid));
                         let am_s: i32 = sz_is_auto(bm_at(model, kid, bm_margin_inline_start()));
@@ -5414,7 +5424,10 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                         // clamp against the container's content width,
                         // before the tracks existed; scaled to the area it
                         // is the same percentage of the right block.
-                        if (sz_is_auto(bm_pct_of(model, kid)) == 1) && (bm_compressible(model, kid) == 1) {
+                        // D1862: not where the maximum's percentage is
+                        // kept: `bm-resolve-edges-in` above made it of the
+                        // area already.
+                        if ((sz_is_auto(bm_pct_of(model, kid)) == 1) && (bm_compressible(model, kid) == 1)) && (sz_is_auto(bm_at(model, kid, bm_bound_pct() + 1)) == 1) {
                             let cmax: i32 = bm_at(model, kid, bm_max_inline_size());
                             let basis: i32 = crate::port::cells_at(widths, b);
                             if (cmax >= 0) && (basis > 0) {

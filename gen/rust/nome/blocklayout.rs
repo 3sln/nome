@@ -1255,6 +1255,30 @@ pub fn bm_set_bound_pct(mut model: &mut crate::port::Cells, r#box: i32, which: i
     td_cold_put(model, r#box * bm_stride(), bm_edge_avail(), sz_auto());
     return 0;
 }
+pub(crate) fn bm_bb_block_sized(model: &mut crate::port::Cells, row: i32, flags: i32) -> i32 {
+    // D1862: whether a `border-box` box's block-axis sizes take its block
+    // edges off (`bm-resolve-blocks`): a `height` (not the text pass's
+    // line total, bit 32), a minimum or a maximum, or a percentage one.
+    if (sz_is_auto(crate::port::cells_at(model, row + bm_block_size())) == 0) && ((flags & 32) == 0) {
+        return 1;
+    }
+    if td_cold_get(model, row, bm_min_block()) > 0 {
+        return 1;
+    }
+    if td_cold_get(model, row, bm_max_block()) != sz_no_max() {
+        return 1;
+    }
+    if sz_is_auto(td_cold_get(model, row, bm_block_pct())) == 0 {
+        return 1;
+    }
+    if sz_is_auto(td_cold_get(model, row, bm_block_bound_pct())) == 0 {
+        return 1;
+    }
+    if sz_is_auto(td_cold_get(model, row, bm_block_bound_pct() + 1)) == 0 {
+        return 1;
+    }
+    return 0;
+}
 pub fn bm_resolve_edges_in(mut model: &mut crate::port::Cells, r#box: i32, avail: i32, settled: i32) -> i32 {
     // Box `box`'s percentage margins and paddings as lengths, against
     // a containing block `avail` wide, each ADDED to its cell: a margin's
@@ -1265,10 +1289,15 @@ pub fn bm_resolve_edges_in(mut model: &mut crate::port::Cells, r#box: i32, avail
     // one whose width its content decides is walked with that box's
     // provisional width before its used one (`settled` 0), and css-sizing-3
     // 5.2.1c resolves the percentage against the used one. Once a settled
-    // walk resolved them, an unsettled one leaves them. `settled` 2, and a
-    // `border-box` box (its sizes take the edges off), resolve them once
-    // and spend them, as before: a table cell's own (its table's width is
-    // its columns', which the walks before `tl-widths` do not know).
+    // walk resolved them, an unsettled one leaves them.
+    // D1862: A TABLE CELL'S OWN are kept too (its containing block is the
+    // table, whose width its columns decide: `tl-place-widths` resolves
+    // them against it), and so are a `border-box` box's inline ones: its
+    // sizes took the edges off once (bit 1), so where an inline padding
+    // moves by d its converted inline sizes move by -d (bit 8192 marks
+    // such a box). Spent at once, as before, where that is not exact: a
+    // conversion floored at nought, and the block paddings of a box whose
+    // block sizes `bm-resolve-blocks` converts (`bm-bb-block-sized`).
     if r#box < 0 {
         return 0;
     }
@@ -1280,13 +1309,15 @@ pub fn bm_resolve_edges_in(mut model: &mut crate::port::Cells, r#box: i32, avail
     }
     let row: i32 = r#box * bm_stride();
     let hascold: i32 = td_cold_at(model, row);
+    let flags0: i32 = crate::port::cells_at(model, row + bm_border_box());
     let mut old: i32 = -1;
     let mut skip: i32 = 0;
     let mut any: i32 = 0;
-    let mut spend: i32 = 0;
+    let mut bbblock: i32 = 0;
+    let mut dvi: i32 = 0;
     let mut k: i32 = 0;
-    if (settled == 2) || ((crate::port::cells_at(model, row + bm_border_box()) & 1) == 1) {
-        spend = 1;
+    if ((flags0 & 1) == 1) || ((flags0 & 8192) == 8192) {
+        bbblock = bm_bb_block_sized(model, row, flags0);
     }
     // D1774: a box with no cold record has every percentage `auto`,
     // so the two walks below have nothing to resolve.
@@ -1323,13 +1354,16 @@ pub fn bm_resolve_edges_in(mut model: &mut crate::port::Cells, r#box: i32, avail
             if old >= 0 {
                 v = lu_sub(v, lu_scale(old, pct, 6400));
             }
+            if k >= 6 {
+                dvi = lu_add(dvi, v);
+            }
             if k < 4 {
                 crate::port::cells_set(model, row + k, lu_add(crate::port::cells_at(model, row + k), v));
             } else {
                 let at: i32 = row + (bm_edges_block_start() + (k - 4));
                 crate::port::cells_set(model, at, lu_add(crate::port::cells_at(model, at), v));
             }
-            if spend == 1 {
+            if (bbblock == 1) && ((k == 4) || (k == 5)) {
                 td_cold_put(model, row, cell, sz_auto());
             }
         }
@@ -1355,13 +1389,31 @@ pub fn bm_resolve_edges_in(mut model: &mut crate::port::Cells, r#box: i32, avail
                 add = 0;
             }
             td_cold_put(model, row, at, lu_add(lu_scale(avail, pct, 6400), add));
-            if spend == 1 {
-                td_cold_put(model, row, cell, sz_auto());
-            }
         }
         j += 1;
     }
-    if (any == 1) && (spend == 0) {
+    // D1862: a kept border-box box's converted inline sizes follow its
+    // inline paddings.
+    if ((flags0 & 8192) == 8192) && ((old >= 0) && (dvi != 0)) {
+        let pct: i32 = td_cold_get(model, row, bm_inline_pct());
+        let isz: i32 = crate::port::cells_at(model, row + bm_inline_size());
+        let lo: i32 = td_cold_get(model, row, bm_min_inline_size());
+        let hi: i32 = td_cold_get(model, row, bm_max_inline_size());
+        if sz_is_auto(pct) == 0 {
+            let dpadd: i32 = td_cold_get(model, row, bm_inline_pct_add());
+            td_cold_put(model, row, bm_inline_pct_add(), lu_sub(dpadd, dvi));
+        }
+        if (sz_is_auto(pct) == 1) && (sz_is_auto(isz) == 0) {
+            crate::port::cells_set(model, row + bm_inline_size(), bm_less_edges(isz, dvi));
+        }
+        if lo > 0 {
+            td_cold_put(model, row, bm_min_inline_size(), bm_less_edges(lo, dvi));
+        }
+        if hi != sz_no_max() {
+            td_cold_put(model, row, bm_max_inline_size(), bm_less_edges(hi, dvi));
+        }
+    }
+    if any == 1 {
         let mut mark: i32 = avail;
         if settled == 0 {
             mark = -1 - avail;
@@ -1375,6 +1427,8 @@ pub fn bm_resolve_edges_in(mut model: &mut crate::port::Cells, r#box: i32, avail
         let isz: i32 = crate::port::cells_at(model, row + bm_inline_size());
         let lo: i32 = td_cold_get(model, row, bm_min_inline_size());
         let hi: i32 = td_cold_get(model, row, bm_max_inline_size());
+        let mut floors: i32 = 0;
+        let mut kept: i32 = 0;
         // A PERCENTAGE WIDTH STAYS ONE (D1232), its edges taken off
         // what it adds, as `calc(P% - edges)` would: `avail` is the
         // containing block as this walk sees it, which a grid area or
@@ -1387,18 +1441,99 @@ pub fn bm_resolve_edges_in(mut model: &mut crate::port::Cells, r#box: i32, avail
         }
         if sz_is_auto(pct) == 1 {
             if sz_is_auto(isz) == 0 {
+                if isz < edges {
+                    floors = 1;
+                }
                 crate::port::cells_set(model, row + bm_inline_size(), bm_less_edges(isz, edges));
             }
         }
         if lo > 0 {
+            if lo < edges {
+                floors = 1;
+            }
             td_cold_put(model, row, bm_min_inline_size(), bm_less_edges(lo, edges));
         }
         if hi != sz_no_max() {
+            if hi < edges {
+                floors = 1;
+            }
             td_cold_put(model, row, bm_max_inline_size(), bm_less_edges(hi, edges));
         }
-        crate::port::cells_set(model, row + bm_border_box(), flags - 1);
+        if hascold >= 0 {
+            let mut q: i32 = 0;
+            while q < 4 {
+                let mut cell: i32 = bm_edge_pct() + 6;
+                if q == 1 {
+                    cell = bm_edge_pct() + 7;
+                }
+                if q == 2 {
+                    cell = bm_bound_pct();
+                }
+                if q == 3 {
+                    cell = bm_bound_pct() + 1;
+                }
+                if sz_is_auto(td_cold_get(model, row, cell)) == 0 {
+                    if floors == 1 {
+                        td_cold_put(model, row, cell, sz_auto());
+                    } else if q < 2 {
+                        kept = 1;
+                    }
+                }
+                q += 1;
+            }
+        }
+        if kept == 1 {
+            crate::port::cells_set(model, row + bm_border_box(), (flags - 1) + 8192);
+        } else {
+            crate::port::cells_set(model, row + bm_border_box(), flags - 1);
+        }
     }
     mp_inline(model, r#box, avail);
+    return 0;
+}
+pub fn bm_kept_inline_pct(model: &mut crate::port::Cells, r#box: i32, margins: i32) -> i32 {
+    // D1862: what box `box`'s kept percentage inline paddings -- and its
+    // inline margins where `margins` is 1 -- added against the width they
+    // were last resolved against (`bm-edge-avail`), nought where none is
+    // kept: the part css-sizing-3 5.2.1c resolves against nought in a
+    // contribution whose containing block its content decides. Not the
+    // paddings of a kept `border-box` box with a definite width
+    // (`bm-bb-kept`): they are inside that width.
+    let eav: i32 = bm_edge_avail_of(model, r#box);
+    let mut pads: i32 = 1;
+    let mut sum: i32 = 0;
+    let mut k: i32 = 2;
+    if eav < 0 {
+        return 0;
+    }
+    if (crate::port::cells_at(model, (r#box * bm_stride()) + bm_border_box()) & 8192) == 8192 {
+        if sz_is_auto(bm_inline_of(model, r#box)) == 0 {
+            pads = 0;
+        }
+    }
+    while k < 8 {
+        if ((k >= 6) && (pads == 1)) || ((k < 4) && (margins == 1)) {
+            let pct: i32 = bm_at(model, r#box, bm_edge_pct() + k);
+            if sz_is_auto(pct) == 0 {
+                sum = lu_add(sum, lu_scale(eav, pct, 6400));
+            }
+        }
+        k += 1;
+    }
+    return sum;
+}
+pub fn bm_bb_kept(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // D1862: 1 where `border-box` box `box` keeps its inline paddings'
+    // percentages past its sizes' conversion (bit 8192).
+    if r#box < 0 {
+        return 0;
+    }
+    if r#box >= bm_count(model) {
+        return 0;
+    }
+    if (crate::port::cells_at(model, (r#box * bm_stride()) + bm_border_box()) & 8192) == 8192 {
+        return 1;
+    }
     return 0;
 }
 pub fn bm_resolve_edges(mut model: &mut crate::port::Cells, r#box: i32, avail: i32) -> i32 {
@@ -2045,11 +2180,7 @@ pub(crate) fn bl_content_walk(mut model: &mut crate::port::Cells, boxes: &mut cr
     // content width -- which is why the resolution lives in this walk.
     // D1857: a percentage under a box whose width a later pass
     // decides is resolved again once a settled walk gives the used one.
-    if bx_at(boxes, r#box, bf_inner()) == it_table_cell() {
-        bm_resolve_edges_in(model, r#box, avail, 2);
-    } else {
-        bm_resolve_edges_in(model, r#box, avail, settled);
-    }
+    bm_resolve_edges_in(model, r#box, avail, settled);
     // AN ATOMIC INLINE IS SIZED LIKE A BLOCK (D944): an inline-block's
     // contents break to ITS width, not to the paragraph's it sits in --
     // only a plain inline box, whose inner display is `flow`, passes the
@@ -2763,6 +2894,42 @@ pub fn bl_break_at(brk: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 
         return missing;
     }
     return crate::port::cells_at(brk, at);
+}
+pub fn bl_grid_monoliths(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells) -> i32 {
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    let mut marked: i32 = 0;
+    while b < n {
+        let gn: i32 = bm_grid_rows_of(model, facts, boxes, kids, b);
+        if gn >= 0 {
+            let nk: i32 = bx_at(boxes, b, bf_count());
+            let gsz: i32 = bm_at(model, b, bm_block_size());
+            let mut inner: i32 = sz_auto();
+            let mut k: i32 = 0;
+            if (sz_is_auto(gsz) == 0) && ((bm_content_block(model, b) == 0) && ((bm_at(model, b, bm_border_box()) & 2) == 0)) {
+                inner = gsz;
+            }
+            while k < nk {
+                let kid: i32 = bx_kid(boxes, kids, b, k);
+                let at: i32 = (kid * bl_stride()) + bl_inside();
+                if (af_at(facts, kid, af_flow()) == 1) && ((af_at(facts, kid, af_overflow()) != 0) && (at < crate::port::cells_len(brk))) {
+                    if ((sz_is_auto(bm_at(model, kid, bm_block_size())) == 1) || (bm_content_block(model, kid) == 1)) && ((sz_is_auto(bm_at(model, kid, bm_grid_pct())) == 1) && (bm_at(model, kid, bm_align_self()) == ca_stretch())) {
+                        if (bm_ortho_mode(model, kid) < 0) && ((sz_is_auto(bm_at(model, kid, bm_margin_block_start())) == 0) && (sz_is_auto(bm_at(model, kid, bm_margin_block_end())) == 0)) {
+                            if sz_is_auto(bm_grid_area_of(model, b, kid, inner, gn)) == 0 {
+                                if crate::port::cells_at(brk, at) > -1173001 {
+                                    crate::port::cells_set(brk, at, -1173001);
+                                    marked += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+                k += 1;
+            }
+        }
+        b += 1;
+    }
+    return marked;
 }
 pub fn bl_between(brk: &mut crate::port::Cells, r#box: i32, earlier: i32, later: i32, kind: i32, relaxed: i32) -> i32 {
     // Whether the flow may break between two siblings: `bk-class-a`,

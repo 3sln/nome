@@ -435,6 +435,10 @@ final class Tablelayout {
         int rp = Tabledata.tdAt(model, grid, Tabledata.tdRows());
         int sx = Tabledata.tdAt(model, grid, Tabledata.tdSx());
         int r = 0;
+        int cellcb = used - (sx * (Tabledata.tdAt(model, grid, Tabledata.tdNcols()) + 1));
+        if (cellcb < 0) {
+            cellcb = 0;
+        }
         while (r < nr) {
             int rb = Port.cellsAt(model, rp + r);
             int q = 0;
@@ -442,6 +446,12 @@ final class Tablelayout {
             tlSet(model, rb, Blocklayout.bmInlineSize(), used);
             while (q < nn) {
                 int cell = Boxtree.bxKid(boxes, kids, rb, q);
+                // D1862: the cell's own percentage edges are of the
+                // table's width less its spacing (`cellcb`, the width a
+                // percentage column is of: css-tables-3 3.9.3's assignable
+                // width; local headless Chrome the same), final here
+                // (settled): the walks after see the row's width.
+                Blocklayout.bmResolveEdgesIn(model, cell, cellcb, 1);
                 tlPlaceCell(result, cell, sx, model, grid);
                 q += 1;
             }

@@ -1195,6 +1195,20 @@
   (td-cold-put model (* box (bm-stride)) (bm-edge-avail) (sz-auto))
   (return 0))
 
+(defn ^I32 bm-bb-block-sized [^Cells model ^I32 row ^I32 flags]
+  (comment "D1862: whether a `border-box` box's block-axis sizes take its block")
+  (comment "edges off (`bm-resolve-blocks`): a `height` (not the text pass's")
+  (comment "line total, bit 32), a minimum or a maximum, or a percentage one.")
+  (if (and (== (sz-is-auto (cells-at model (+ row (bm-block-size)))) 0)
+           (== (bit-and flags 32) 0))
+    (return 1))
+  (if (> (td-cold-get model row (bm-min-block)) 0) (return 1))
+  (if (!= (td-cold-get model row (bm-max-block)) (sz-no-max)) (return 1))
+  (if (== (sz-is-auto (td-cold-get model row (bm-block-pct))) 0) (return 1))
+  (if (== (sz-is-auto (td-cold-get model row (bm-block-bound-pct))) 0) (return 1))
+  (if (== (sz-is-auto (td-cold-get model row (+ (bm-block-bound-pct) 1))) 0) (return 1))
+  (return 0))
+
 (defn ^:pub ^I32 bm-resolve-edges-in [^:mut ^Cells model ^I32 box ^I32 avail
                                       ^I32 settled]
   (comment "Box `box`'s percentage margins and paddings as lengths, against")
@@ -1206,10 +1220,15 @@
   (comment "one whose width its content decides is walked with that box's")
   (comment "provisional width before its used one (`settled` 0), and css-sizing-3")
   (comment "5.2.1c resolves the percentage against the used one. Once a settled")
-  (comment "walk resolved them, an unsettled one leaves them. `settled` 2, and a")
-  (comment "`border-box` box (its sizes take the edges off), resolve them once")
-  (comment "and spend them, as before: a table cell's own (its table's width is")
-  (comment "its columns', which the walks before `tl-widths` do not know).")
+  (comment "walk resolved them, an unsettled one leaves them.")
+  (comment "D1862: A TABLE CELL'S OWN are kept too (its containing block is the")
+  (comment "table, whose width its columns decide: `tl-place-widths` resolves")
+  (comment "them against it), and so are a `border-box` box's inline ones: its")
+  (comment "sizes took the edges off once (bit 1), so where an inline padding")
+  (comment "moves by d its converted inline sizes move by -d (bit 8192 marks")
+  (comment "such a box). Spent at once, as before, where that is not exact: a")
+  (comment "conversion floored at nought, and the block paddings of a box whose")
+  (comment "block sizes `bm-resolve-blocks` converts (`bm-bb-block-sized`).")
   (if (< box 0)
     (return 0))
   (if (>= box (bm-count model))
@@ -1218,11 +1237,12 @@
     (return 0))
   (let [^I32 row (* box (bm-stride))
         ^I32 hascold (td-cold-at model row)
+        ^I32 flags0 (cells-at model (+ row (bm-border-box)))
         ^:mut ^I32 old -1 ^:mut ^I32 skip 0 ^:mut ^I32 any 0
-        ^:mut ^I32 spend 0
+        ^:mut ^I32 bbblock 0 ^:mut ^I32 dvi 0
         ^:mut ^I32 k 0]
-    (if (or (== settled 2) (== (bit-and (cells-at model (+ row (bm-border-box))) 1) 1))
-      (set spend 1))
+    (if (or (== (bit-and flags0 1) 1) (== (bit-and flags0 8192) 8192))
+      (set bbblock (bm-bb-block-sized model row flags0)))
     (comment "D1774: a box with no cold record has every percentage `auto`,")
     (comment "so the two walks below have nothing to resolve.")
     (if (< hascold 0) (set k 8))
@@ -1243,11 +1263,13 @@
               (let [^:mut ^I32 v (lu-scale avail pct 6400)]
                 (set any 1)
                 (if (>= old 0) (set v (lu-sub v (lu-scale old pct 6400))))
+                (if (>= k 6) (set dvi (lu-add dvi v)))
                 (if (< k 4)
                   (cells-set model (+ row k) (lu-add (cells-at model (+ row k)) v))
                   (let [^I32 at (+ row (+ (bm-edges-block-start) (- k 4)))]
                     (cells-set model at (lu-add (cells-at model at) v))))
-                (if (== spend 1) (td-cold-put model row cell (sz-auto))))))
+                (if (and (== bbblock 1) (or (== k 4) (== k 5)))
+                  (td-cold-put model row cell (sz-auto))))))
           (set k (+ k 1))))
     (let [^:mut ^I32 j 0]
       (if (or (< hascold 0) (== skip 1)) (set j 2))
@@ -1265,10 +1287,25 @@
                     (set add (lu-sub add (lu-scale old pct 6400)))
                     (if (== add (sz-no-max))
                       (set add 0)))
-                  (td-cold-put model row at (lu-add (lu-scale avail pct 6400) add))
-                  (if (== spend 1) (td-cold-put model row cell (sz-auto))))))
+                  (td-cold-put model row at (lu-add (lu-scale avail pct 6400) add)))))
             (set j (+ j 1)))))
-    (if (and (== any 1) (== spend 0))
+    (comment "D1862: a kept border-box box's converted inline sizes follow its")
+    (comment "inline paddings.")
+    (if (and (== (bit-and flags0 8192) 8192) (and (>= old 0) (!= dvi 0)))
+      (let [^I32 pct (td-cold-get model row (bm-inline-pct))
+            ^I32 isz (cells-at model (+ row (bm-inline-size)))
+            ^I32 lo (td-cold-get model row (bm-min-inline-size))
+            ^I32 hi (td-cold-get model row (bm-max-inline-size))]
+        (if (== (sz-is-auto pct) 0)
+          (let [^I32 dpadd (td-cold-get model row (bm-inline-pct-add))]
+            (td-cold-put model row (bm-inline-pct-add) (lu-sub dpadd dvi))))
+        (if (and (== (sz-is-auto pct) 1) (== (sz-is-auto isz) 0))
+          (cells-set model (+ row (bm-inline-size)) (bm-less-edges isz dvi)))
+        (if (> lo 0)
+          (td-cold-put model row (bm-min-inline-size) (bm-less-edges lo dvi)))
+        (if (!= hi (sz-no-max))
+          (td-cold-put model row (bm-max-inline-size) (bm-less-edges hi dvi)))))
+    (if (== any 1)
       (let [^:mut ^I32 mark avail]
         (if (== settled 0) (set mark (- -1 avail)))
         (td-cold-put model row (bm-edge-avail) mark)))
@@ -1279,7 +1316,8 @@
               ^I32 pct (td-cold-get model row (bm-inline-pct))
               ^I32 isz (cells-at model (+ row (bm-inline-size)))
               ^I32 lo (td-cold-get model row (bm-min-inline-size))
-              ^I32 hi (td-cold-get model row (bm-max-inline-size))]
+              ^I32 hi (td-cold-get model row (bm-max-inline-size))
+              ^:mut ^I32 floors 0 ^:mut ^I32 kept 0]
           (comment "A PERCENTAGE WIDTH STAYS ONE (D1232), its edges taken off")
           (comment "what it adds, as `calc(P% - edges)` would: `avail` is the")
           (comment "containing block as this walk sees it, which a grid area or")
@@ -1291,16 +1329,64 @@
               (td-cold-put model row (bm-inline-pct-add) (lu-sub padd edges))))
           (if (== (sz-is-auto pct) 1)
             (if (== (sz-is-auto isz) 0)
-              (cells-set model (+ row (bm-inline-size))
-                         (bm-less-edges isz edges))))
+              (do (if (< isz edges) (set floors 1))
+                  (cells-set model (+ row (bm-inline-size))
+                             (bm-less-edges isz edges)))))
           (if (> lo 0)
-            (td-cold-put model row (bm-min-inline-size)
-                       (bm-less-edges lo edges)))
+            (do (if (< lo edges) (set floors 1))
+                (td-cold-put model row (bm-min-inline-size)
+                             (bm-less-edges lo edges))))
           (if (!= hi (sz-no-max))
-            (td-cold-put model row (bm-max-inline-size)
-                       (bm-less-edges hi edges)))
-          (cells-set model (+ row (bm-border-box)) (- flags 1))))))
+            (do (if (< hi edges) (set floors 1))
+                (td-cold-put model row (bm-max-inline-size)
+                             (bm-less-edges hi edges))))
+          (if (>= hascold 0)
+            (let [^:mut ^I32 q 0]
+              (while (< q 4)
+                (do (let [^:mut ^I32 cell (+ (bm-edge-pct) 6)]
+                      (if (== q 1) (set cell (+ (bm-edge-pct) 7)))
+                      (if (== q 2) (set cell (bm-bound-pct)))
+                      (if (== q 3) (set cell (+ (bm-bound-pct) 1)))
+                      (if (== (sz-is-auto (td-cold-get model row cell)) 0)
+                        (if (== floors 1)
+                          (td-cold-put model row cell (sz-auto))
+                          (if (< q 2) (set kept 1)))))
+                    (set q (+ q 1))))))
+          (if (== kept 1)
+            (cells-set model (+ row (bm-border-box)) (+ (- flags 1) 8192))
+            (cells-set model (+ row (bm-border-box)) (- flags 1)))))))
   (mp-inline model box avail)
+  (return 0))
+
+(defn ^:pub ^I32 bm-kept-inline-pct [^Cells model ^I32 box ^I32 margins]
+  (comment "D1862: what box `box`'s kept percentage inline paddings -- and its")
+  (comment "inline margins where `margins` is 1 -- added against the width they")
+  (comment "were last resolved against (`bm-edge-avail`), nought where none is")
+  (comment "kept: the part css-sizing-3 5.2.1c resolves against nought in a")
+  (comment "contribution whose containing block its content decides. Not the")
+  (comment "paddings of a kept `border-box` box with a definite width")
+  (comment "(`bm-bb-kept`): they are inside that width.")
+  (let [^I32 eav (bm-edge-avail-of model box)
+        ^:mut ^I32 pads 1
+        ^:mut ^I32 sum 0 ^:mut ^I32 k 2]
+    (if (< eav 0) (return 0))
+    (if (== (bit-and (cells-at model (+ (* box (bm-stride)) (bm-border-box))) 8192) 8192)
+      (if (== (sz-is-auto (bm-inline-of model box)) 0) (set pads 0)))
+    (while (< k 8)
+      (do (if (or (and (>= k 6) (== pads 1)) (and (< k 4) (== margins 1)))
+            (let [^I32 pct (bm-at model box (+ (bm-edge-pct) k))]
+              (if (== (sz-is-auto pct) 0)
+                (set sum (lu-add sum (lu-scale eav pct 6400))))))
+          (set k (+ k 1))))
+    (return sum)))
+
+(defn ^:pub ^I32 bm-bb-kept [^Cells model ^I32 box]
+  (comment "D1862: 1 where `border-box` box `box` keeps its inline paddings'")
+  (comment "percentages past its sizes' conversion (bit 8192).")
+  (if (< box 0) (return 0))
+  (if (>= box (bm-count model)) (return 0))
+  (if (== (bit-and (cells-at model (+ (* box (bm-stride)) (bm-border-box))) 8192) 8192)
+    (return 1))
   (return 0))
 
 (defn ^:pub ^I32 bm-resolve-edges [^:mut ^Cells model ^I32 box ^I32 avail]
@@ -1952,9 +2038,7 @@
   (comment "content width -- which is why the resolution lives in this walk.")
   (comment "D1857: a percentage under a box whose width a later pass")
   (comment "decides is resolved again once a settled walk gives the used one.")
-  (if (== (bx-at boxes box (bf-inner)) (it-table-cell))
-    (bm-resolve-edges-in model box avail 2)
-    (bm-resolve-edges-in model box avail settled))
+  (bm-resolve-edges-in model box avail settled)
   (comment "AN ATOMIC INLINE IS SIZED LIKE A BLOCK (D944): an inline-block's")
   (comment "contents break to ITS width, not to the paragraph's it sits in --")
   (comment "only a plain inline box, whose inner display is `flow`, passes the")
@@ -2693,6 +2777,52 @@
       (if (>= at (cells-len brk))
         (return missing))
       (return (cells-at brk at)))))
+
+;; D1863 (B25 (2), D1846's q6): A CLIPPING GRID ITEM STRETCHED TO A DEFINITE
+;; AREA IS MONOLITHIC. css-break-3 4.1 lets a UA take an `overflow: hidden`
+;; box with a non-`auto` block size as monolithic, and nome does (D1513,
+;; `lb-monolith`); a stretched grid item's `height` is `auto`, but its used
+;; block size is its area's, definite where the rows it spans are fixed
+;; lengths, or it spans every row of a definite-height grid that they fill
+;; (`bm-grid-area-of`; css-grid-2 11.1, css-align-3 6.1). Its content was
+;; laid out against the page's room and broke there, so what the box clips
+;; went on, unclipped, at the next page's top (a 60px item holding 300px
+;; printed the lime 120px left over on a page of its own). Marked here, once
+;; the items are placed, since the style pass cannot size tracks: laid out
+;; whole, clipped, moved or sliced (D1296, D1848) as any monolith.
+(defn ^:pub ^I32 bl-grid-monoliths [^Cells boxes ^Cells kids ^Cells facts
+                                    ^Cells model ^:mut ^Cells brk]
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 marked 0]
+    (while (< b n)
+      (do (let [^I32 gn (bm-grid-rows-of model facts boxes kids b)]
+            (if (>= gn 0)
+              (let [^I32 nk (bx-at boxes b (bf-count))
+                    ^I32 gsz (bm-at model b (bm-block-size))
+                    ^:mut ^I32 inner (sz-auto) ^:mut ^I32 k 0]
+                (if (and (== (sz-is-auto gsz) 0)
+                         (and (== (bm-content-block model b) 0)
+                              (== (bit-and (bm-at model b (bm-border-box)) 2) 0)))
+                  (set inner gsz))
+                (while (< k nk)
+                  (do (let [^I32 kid (bx-kid boxes kids b k)
+                            ^I32 at (+ (* kid (bl-stride)) (bl-inside))]
+                        (if (and (== (af-at facts kid (af-flow)) 1)
+                                 (and (!= (af-at facts kid (af-overflow)) 0)
+                                      (< at (cells-len brk))))
+                          (if (and (or (== (sz-is-auto (bm-at model kid (bm-block-size))) 1)
+                                       (== (bm-content-block model kid) 1))
+                                   (and (== (sz-is-auto (bm-at model kid (bm-grid-pct))) 1)
+                                        (== (bm-at model kid (bm-align-self)) (ca-stretch))))
+                            (if (and (< (bm-ortho-mode model kid) 0)
+                                     (and (== (sz-is-auto (bm-at model kid (bm-margin-block-start))) 0)
+                                          (== (sz-is-auto (bm-at model kid (bm-margin-block-end))) 0)))
+                              (if (== (sz-is-auto (bm-grid-area-of model b kid inner gn)) 0)
+                                (if (> (cells-at brk at) -1173001)
+                                  (do (cells-set brk at -1173001)
+                                      (set marked (+ marked 1)))))))))
+                      (set k (+ k 1)))))))
+          (set b (+ b 1))))
+    (return marked)))
 
 (defn ^:pub ^I32 bl-between [^Cells brk ^I32 box ^I32 earlier ^I32 later
                              ^I32 kind ^I32 relaxed]
