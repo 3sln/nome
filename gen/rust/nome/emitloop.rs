@@ -399,7 +399,7 @@ pub fn ep_table_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::p
     ov_build(boxes, kids, nodes, t, rows, placed, images, clipped);
     hp_build(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, root, vw, vh, images);
     hm_build(boxes, nodes, attrs, text, t, rows, lens, placed, frags, radii, lattice, vw, vh, images);
-    hc_build(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images);
+    hc_build(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images, faces, fdesc, fspan);
     // D1758: and every paint arena cut to its length: they are read,
     // never grown, by every page after (`ef-pages`, the file).
     crate::port::cells_trim(steps);

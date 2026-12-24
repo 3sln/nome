@@ -579,7 +579,7 @@ internal static class Htmlclip {
         }
         return 0;
     }
-    public static int HcBuild(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells placed, Port.Cells frags, Port.Cells boxRadii, int root, int vw, int vh, Port.Cells images) {
+    public static int HcBuild(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells placed, Port.Cells frags, Port.Cells boxRadii, int root, int vw, int vh, Port.Cells images, byte[][] faces, byte[] fdesc, Port.Cells fspan) {
         if (Usedtext.UtAnyClip(t, rows) == 0) {
             return 0;
         }
@@ -590,6 +590,17 @@ internal static class Htmlclip {
         Port.Cells sstyles = Port.NewCells();
         Port.Cells svalues = Port.NewCells();
         Port.Cells sids = Port.NewCells();
+        Port.Cells ff = Port.NewCells();
+        Port.Cells fnm = Port.NewCells();
+        Port.Cells ftx = Port.NewCells();
+        Port.Cells cover = Port.NewCells();
+        Port.Cells ranges = Port.NewCells();
+        Port.Cells memo = Port.NewCells();
+        Port.Cells fontdata = Port.NewCells();
+        Port.Cells uni = Port.NewCells();
+        Port.Cells wc = Port.NewCells();
+        Port.Cells pd = Port.NewCells();
+        int packed = 0;
         int p = 0;
         if (os < 0) {
             return 0;
@@ -679,7 +690,14 @@ internal static class Htmlclip {
                     Port.CellsPush(referenceBox, 0);
                     Port.CellsPush(referenceBox, w * 16);
                     Port.CellsPush(referenceBox, h * 16);
-                    Svgclip.ScCssClip(nodes, attrs, text, Port.BytesBlob(reference), w * 16, h * 16, referenceBox, sstyles, svalues, sids, svg);
+                    // D1875: the faces, packed once a document, for a text child.
+                    if (packed == 0) {
+                        Textfaces.TfFaceSet(faces, fdesc, fspan, 0, ff, fnm, ftx, cover, ranges, memo);
+                        Svgtext.StFontPack(ff, fnm, ftx, cover, ranges, fontdata);
+                        Shape.ShPosDigestStart(pd, (faces).Length);
+                        packed = 1;
+                    }
+                    Svgclip.ScCssClipText(faces, fontdata, uni, wc, pd, nodes, attrs, text, Port.BytesBlob(reference), w * 16, h * 16, referenceBox, sstyles, svalues, sids, svg);
                     if ((Port.CellsLen(svg) > 5) && (Displaylist.DlOp(svg, 0) == 20)) {
                         Port.Cells mask = Port.NewCells();
                         Port.Cells translate = Port.NewCells();

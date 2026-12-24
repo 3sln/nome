@@ -183,7 +183,17 @@
 ;; D1748 (ST40 (e)): the cascade is the caller's, built when empty and kept
 ;; for the next clipped box (`hc-build` holds one a document); the reference
 ;; row is dropped again before answering.
+;; D1875: and the document's faces, so a `<text>` child is drawn by its
+;; glyphs' outlines, as in an inline `<svg>` (`sc-css-clip-text`); the
+;; empty font set left a text clipPath empty -- the box showed nothing
+;; and, with no geometry, its link was not cut (D1851).
+(declarefn sc-css-clip-text)
 (defn ^:pub ^I32 sc-css-clip [^Cells nodes ^Cells attrs ^Cells text ^Blob reference
+                            ^I32 vw ^I32 vh ^Cells box ^:mut ^Cells styles ^:mut ^Cells values ^:mut ^Cells ids ^:mut ^Cells out]
+  (return (sc-css-clip-text (new-blobs) (new-cells) (new-cells) (new-cells) (new-cells)
+           nodes attrs text reference vw vh box styles values ids out)))
+(defn ^:pub ^I32 sc-css-clip-text [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd
+                            ^Cells nodes ^Cells attrs ^Cells text ^Blob reference
                             ^I32 vw ^I32 vh ^Cells box ^:mut ^Cells styles ^:mut ^Cells values ^:mut ^Cells ids ^:mut ^Cells out]
   (if (== (cells-len styles) 0) (ss-build nodes attrs text 0 styles values))
   (comment "D1757: and the document's id index, once (`gr-index`).")
@@ -194,7 +204,7 @@
     (cells-set computed 27 (+ (cells-len styles) 1))
     (cells-push styles (cells-len values)) (cells-push styles (blob-len reference)) (set k 0)
     (while (< k (blob-len reference)) (do (cells-push values (blob-u8 reference k)) (set k (+ k 1))))
-    (let [^I32 drawn (sc-resource (new-blobs) (new-cells) (new-cells) (new-cells) (new-cells)
+    (let [^I32 drawn (sc-resource faces fontdata uni wc pd
                        nodes attrs text styles values ids 0 computed vw vh 64 0 1 (new-cells) box out)]
       (cells-drop styles built-styles) (cells-drop values built-values)
       (return drawn))))

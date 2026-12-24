@@ -20,11 +20,14 @@ import (
 	"nome/port"
 	"nome/radius"
 	"nome/round"
+	"nome/shape"
 	"nome/svgasset"
 	"nome/svgclip"
 	"nome/svggeom"
 	"nome/svgparse"
 	"nome/svgpath"
+	"nome/svgtext"
+	"nome/textfaces"
 	"nome/transformpaint"
 	"nome/usedlen"
 	"nome/usedtext"
@@ -625,7 +628,7 @@ func HcMatrix(images *port.Cells, start int32, placed *port.Cells, frags *port.C
 	return 0
 }
 
-func HcBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, placed *port.Cells, frags *port.Cells, boxRadii *port.Cells, root int32, vw int32, vh int32, images *port.Cells) int32 {
+func HcBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, placed *port.Cells, frags *port.Cells, boxRadii *port.Cells, root int32, vw int32, vh int32, images *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells) int32 {
 	boxRadiiV := boxRadii.V
 	if usedtext.UtAnyClip(t, rows) == 0 {
 		return 0
@@ -637,6 +640,17 @@ func HcBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 	var sstyles *port.Cells = port.NewCells()
 	var svalues *port.Cells = port.NewCells()
 	var sids *port.Cells = port.NewCells()
+	var ff *port.Cells = port.NewCells()
+	var fnm *port.Cells = port.NewCells()
+	var ftx *port.Cells = port.NewCells()
+	var cover *port.Cells = port.NewCells()
+	var ranges *port.Cells = port.NewCells()
+	var memo *port.Cells = port.NewCells()
+	var fontdata *port.Cells = port.NewCells()
+	var uni *port.Cells = port.NewCells()
+	var wc *port.Cells = port.NewCells()
+	var pd *port.Cells = port.NewCells()
+	var packed int32 = 0
 	var p int32 = 0
 	if os < 0 {
 		return 0
@@ -726,7 +740,14 @@ func HcBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 				port.CellsPush(referenceBox, 0)
 				port.CellsPush(referenceBox, w*16)
 				port.CellsPush(referenceBox, h*16)
-				svgclip.ScCssClip(nodes, attrs, text, port.BytesBlob(reference), w*16, h*16, referenceBox, sstyles, svalues, sids, svg)
+				// D1875: the faces, packed once a document, for a text child.
+				if packed == 0 {
+					textfaces.TfFaceSet(faces, fdesc, fspan, 0, ff, fnm, ftx, cover, ranges, memo)
+					svgtext.StFontPack(ff, fnm, ftx, cover, ranges, fontdata)
+					shape.ShPosDigestStart(pd, int32(len(faces)))
+					packed = 1
+				}
+				svgclip.ScCssClipText(faces, fontdata, uni, wc, pd, nodes, attrs, text, port.BytesBlob(reference), w*16, h*16, referenceBox, sstyles, svalues, sids, svg)
 				if (port.CellsLen(svg) > 5) && (displaylist.DlOp(svg, 0) == 20) {
 					var mask *port.Cells = port.NewCells()
 					var translate *port.Cells = port.NewCells()

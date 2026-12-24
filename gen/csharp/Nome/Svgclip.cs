@@ -301,6 +301,9 @@ internal static class Svgclip {
         return ScWrapText(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, Port.NewCells(), el, computed, vw, vh, tolerance, depth, content, @out);
     }
     public static int ScCssClip(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] reference, int vw, int vh, Port.Cells box, Port.Cells styles, Port.Cells values, Port.Cells ids, Port.Cells @out) {
+        return ScCssClipText(new byte[0][], Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), nodes, attrs, text, reference, vw, vh, box, styles, values, ids, @out);
+    }
+    public static int ScCssClipText(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] reference, int vw, int vh, Port.Cells box, Port.Cells styles, Port.Cells values, Port.Cells ids, Port.Cells @out) {
         if (Port.CellsLen(styles) == 0) {
             Svgstyle.SsBuild(nodes, attrs, text, 0, styles, values);
         }
@@ -324,7 +327,7 @@ internal static class Svgclip {
             Port.CellsPush(values, Port.BlobU8(reference, k));
             k += 1;
         }
-        int drawn = ScResource(new byte[0][], Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), nodes, attrs, text, styles, values, ids, 0, computed, vw, vh, 64, 0, 1, Port.NewCells(), box, @out);
+        int drawn = ScResource(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, 0, computed, vw, vh, 64, 0, 1, Port.NewCells(), box, @out);
         Port.CellsDrop(styles, builtStyles);
         Port.CellsDrop(values, builtValues);
         return drawn;

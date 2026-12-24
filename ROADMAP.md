@@ -18172,6 +18172,9 @@ issues if nome ever needs them.
   D1865.
   D1870 did (36)'s f4 and D1871 its 36row, keeping (36) for three
   cases found probing them (f4e/f4f, f4d, r11); 2 items left after D1871.
+  D1874 did (11)'s three far mask forms (an SVG mask past scale 2,048, a
+  conic past ~65,000px, a far `mask-border`) and D1875 its text clipPath,
+  dropping (11); 1 item left after D1875.
   Slices 1 and 2 keep their own lists. D1823 rechecked the 17 entries at
   c6e1a7e70. The numbers identify the original reports. Order below is
   by impact. Fixtures and measurements are under
@@ -18179,44 +18182,7 @@ issues if nome ever needs them.
   Sizes estimate the remaining work. A control that agrees does not
   settle other variants.
 
-  **Open after D1871, in priority order (2)**
-  - (11) **Geometry, S after D1850**. D1514 handles scaleX(3000)
-    (11.html) and far polygons, D1824 far circles and ellipses (11clip,
-    11ellipse), D1834 the CSS forms (`path()`, `shape()`, `inset()`,
-    `xywh()`, `rect()`; data/d1834/probes.txt). D1835 and D1836 did the
-    SVG `<clipPath>` forms and the transforms: a far user-space rect,
-    path, polygon or circle (svgclip, svgclippath lost all content), an
-    `objectBoundingBox` clip that is far only once composed (svgclipobb
-    failed the render), a child's transform, a clipPath's own clip-path,
-    and a cut path under the box's `scale(3)` or `scale(.001)` are cut in
-    the page; a mask the page still cannot lower is drawn under the empty
-    clip instead of failing the render. Chrome agrees on every probe it
-    renders in [data/d1835/probes.txt](docs/research/data/d1835/probes.txt)
-    but the two past 2^40 path units on the way (degrade, obbhuge: nome
-    hides the content). D1842 did the far pictures: a gradient, SVG or
-    raster mask, background, border image or `<img>` whose tile passes
-    the limit (maskfar, `mask-size: 300000px 30px`, failed the render with
-    "index out of range [-7]"; bgfar, borderfar, imgsvgfar drew nothing)
-    is painted in a smaller frame, and a mask picture that still cannot
-    be prepared is a transparent black layer, never a render error;
-    Chrome gives the same pixels on 18 probes out of 35 in
-    [data/d1842/probes.txt](docs/research/data/d1842/probes.txt) (its
-    notes give the rest: Chrome's own differences, precision, and these).
-    D1850 did an inline `<svg>`'s own far clip (svginlinefar, svggfar,
-    svgrootfar, svgrootattrfar lost all content, Chrome keeps x 100..400):
-    the cut moved below both clip writers (`nome.farclip`), every SVG
-    element's clip reads far children, the painted picture's clip masks
-    are cut in its frame, and a far geometry attribute of an inline SVG is
-    a presentation hint; Chrome gives the same pixels on 10 of the 11
-    probes of [data/d1850/probes.txt](docs/research/data/d1850/probes.txt)
-    (rootwide: Chrome shrinks the page to a 300000px root, as at main).
-    LEFT
-    (none fails the render): an SVG mask image scaled past
-    2,048 (masksvg, masksvg1px, masksvgvb: hidden, D1514's matrix bound in
-    `pp-objects`/`vp-compose`); a conic gradient past ~100,000px
-    (maskconic, `cg-cone`'s radius); a far `mask-border` (maskborderfar:
-    its far corner piece's translation passes the limit and D1835's
-    degrade hides the box).
+  **Open after D1875, in priority order (1)**
   - (36) **Geometry, S after D1870/D1871**. D1837 did [36.html](docs/research/data/d1823/36.html)
     (a nested flexed column moved whole) and D1838 36table (a table
     item's anonymous wrapper kept `flex: 0 1 auto`); D1845 a table item's
@@ -18250,7 +18216,33 @@ issues if nome ever needs them.
     instead). RECORDED: r8 (Chrome drops the `space-between` space of a
     sliced item's later content at the break, nome keeps its offset, as
     Chrome does for the item beside it).
-  **Done or decided in D1823, D1824, D1840, D1841, D1846, D1847, D1851, D1856, D1857, D1862, D1863 and D1865**
+  **Done or decided in D1823, D1824, D1840, D1841, D1846, D1847, D1851, D1856, D1857, D1862, D1863, D1865, D1874 and D1875**
+  - (11) **Done in D1874/D1875**. D1514 handles scaleX(3000)
+    (11.html) and far polygons, D1824 far circles and ellipses (11clip,
+    11ellipse), D1834 the CSS forms (`path()`, `shape()`, `inset()`,
+    `xywh()`, `rect()`; data/d1834/probes.txt). D1835 and D1836 did the
+    SVG `<clipPath>` forms and the transforms (data/d1835/probes.txt;
+    degrade and obbhuge, past 2^40 path units on the way, still hide the
+    content). D1842 did the far pictures, painted in a smaller frame
+    (data/d1842/probes.txt), D1850 an inline `<svg>`'s own far clip
+    (data/d1850/probes.txt). D1874 did the three mask forms D1842 left
+    ([data/d1874/probes.txt](docs/research/data/d1874/probes.txt), Chrome's
+    pixels on each): an SVG mask scaled past 2,048 (masksvg, masksvg1px,
+    masksvgvb) is painted in a frame 16, 256 or 1,024 times smaller until
+    its paint has bounds, and the writer refuses only a tiling pattern
+    under a scope it cannot compose; a conic gradient's sectors are cut to
+    its box (maskconic100k was refused, maskconic and even a 3000px conic
+    lost rows in Poppler); a far `mask-border` piece is placed by its own
+    corner, cut to D1514's square, and reaches its slice through the
+    tile's origin (maskborderfar was hidden). D1875: a clipPath of text
+    alone in `clip-path: url()` clips by its glyphs' outlines and cuts the
+    link to their bounds (k9text: the box showed nothing and its link
+    stayed; 46.27pt, Chrome 45.75pt). Recorded, not changed: a far
+    gradient's hard stop keeps D1842's Q16 shading precision (mbleftfar's
+    edge 1px short of the 3000px form's); a far `mask-border` piece more
+    than 65,536px from the box's origin is cut there, so a box scaled down
+    from such a size could lose it; an SVG `<mask>` of text in
+    `mask: url()` was not probed.
   - (13) **Done in D1864/D1865**. D1824 did 13.html and
     13fixed (visible overflow). D1830 did 13hidden (a clipping parent:
     paint clips each column band to the parent's fragment in that
@@ -18284,8 +18276,9 @@ issues if nome ever needs them.
     reached 78.69pt): an SVG `<clipPath>` named by `clip-path: url()` cuts
     a link to the union of its children's bounds through their transforms
     (Masking §5, D1529's walk). A bounding box, not the outline; a
-    clipPath of text alone gives none (nome's HTML clip path draws it
-    without fonts: the box shows nothing, its link stays). Rotated bounds,
+    clipPath of text alone gave none until D1875 (nome's HTML clip path
+    drew it without fonts: the box showed nothing, its link stayed; now
+    its glyphs clip and bound it). Rotated bounds,
     `objectBoundingBox`, a child's transform and a transformed box are
     rows; foreignObject and footnote links were not tested.
   - (2) [02min.html](docs/research/data/d1823/02min.html) starts red at
@@ -21120,3 +21113,4 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1870 | A RE-FLEXING COLUMN CONTINUATION RESUMED AT A SLICED ITEM FLEXES AGAINST ITS REST PLUS THE SLICE | B25 (36) f4 ([data/d1852/f4.html](docs/research/data/d1852/f4.html), [data/d1870](docs/research/data/d1870/chrome.txt)), css-flexbox-1 §§9.7, 12, css-break-3 §4.4. ROOT CAUSE: a 300px column's middle `flex: 1` item, broken 40px into its 50px first child, is laid out on page two again at its 240px share of the rest (D1569's relay, D1853's `reflex`), and its own continuation flexed its items against those 240px and THEN moved its rows up by the 40px slice (`bl-col-slice-in`), so its nested `flex: 1` column was 190px where it is 230, ended at the room and went on past its end: that column's `flex: 1` item's last 40px were never drawn (Chrome draws them on page three). FIX (`bl-flex-col-run`): a definite single-line column with no unfragmented-layout rows that resumes at a sliced item it shows from the slice's end (one that does not grow, D1853's rule) flexes its items against its rest plus what the slice consumed (NEW `bl-col-reflex-pre`), and takes it off again after the line pass; a wrapping column keeps its own (D1349; the first version broke D1351's and B16's sliced-alone rows). And, found by f4c (`space-between`, nothing to grow): a resumed column item of a continuation from the unfragmented layout (`ufc`) is laid out again at its flexed rest against the room where one of its children starts at or below the room (NEW `bl-col-child-past`, beside D1853's `bl-col-nested-cross`), so that child goes to the next page instead of the item going on past its end without it (it was drawn at the wrong place before, and lost with the first half of this fix). f4, f4b, f4c match local headless Chrome by page, colour bounds and pixel counts; f4d's later item now sits where Chrome puts it. Three engine rows, all RED at main. Mutants through `bb engine` (data/d1870/mutations.txt): M1 (no pre-shift) RED 3, M3 (`bl-col-child-past` never answers) RED 1, M4 (the growing item's pre-shift taken) RED 8; M2 (the pre-shift left in `content` after the line pass) SURVIVED as an equivalent mutant -- every fragment it reaches is an item whose size its parent sets after (`bl-flex-relay`), and a column with a height of its own continues from its unfragmented layout (f4g, f4h unchanged, Chrome the same). LEFT in (36), found probing: f4e/f4f, f4d (see the entry). SPEC's flex column continuation paragraph amended. No host change. Gates in D1871's row. |
 | [x] | D1871 | A STRETCHED FLEX CONTAINER WHOSE CONTENT STARTS BELOW THE ROOM IS SLICED AT ITS STRETCHED SIZE | B25 (36) 36row ([data/d1823/36row.html](docs/research/data/d1823/36row.html), [data/d1870](docs/research/data/d1870/chrome.txt)), css-break-3 §4.4, css-flexbox-1 §§9.4 step 11, 12. ROOT CAUSE: a column flex item stretched to its wrapping line's 100px, its paragraph centred 40px down, where the line starts 25px above the page's foot: laid out at its stretched size its content does not end inside the room (`bl-flex-fits`), so `bl-row-item-at` fell back to its content size and D1591's guard in `bl-row-breaks` moved the line whole -- the paragraph 40px down page two, Chrome 15px (it slices the line, 25px of green and black on page one). FIX: NEW `bl-flex-slices` asks whether the item laid out whole at its stretched size breaks in its slack at the room (`bl-slack-item`: its content starts below the room, or what crosses breaks in its own slack); where it does, `bl-row-item-at` lays it out so for its caller to slice at the room (`bl-row-item-cut-at`'s `held` band), `bl-flex-line-split` keeps that size, and the guard lets the line split. Its continuation was laid out content-sized (`bl-isolated`) and banded from 25px -- nothing; the stretched size is now CARRIED: NEW token region `bl-slice-whole-cell` (one cell a box, before the pending summary, `bl-pend-at` moved past it) holds the whole block size of a box's last fragment where it finished as a slice with more to show, written beside the band's end by `rd-tokens-in` (kin/round.kin) and the column overlay, both rolled back with the break (the grid-reach cell the entry named was taken: D1812 reads it as a clamped column's progress); `bl-row-item-cut-at` lays a stretched flex container (`bl-stretched-flex`) out again at it (`bl-flex-again`) and shows the band from there. 36row, one-line r2, edges r3/r7 match local headless Chrome; so do D1603's cd11c, cd11e, e53g and e53i, kept there as B25 leftovers (36) (e) differences: e53g's and e53i's control rows now expect Chrome's picture and CD11's paginated wrapping-row row expects "ab" 18.75pt higher (the 25px page one took). Controls: `break-inside: avoid` (r4, r10) still moves the line whole, a clipping item (r9) too (D1561's choice). RECORDED: r8 (Chrome drops a sliced item's `space-between` space at the break, nome keeps its offset). LEFT: r11 (a line taller than two pages: the item is banded on every page, its paragraph cut across the break where Chrome pushes it). Four engine rows (three RED at main, one control). Mutants through `bb engine`: M5 (`bl-flex-slices` never answers) RED 6, M6 (the continuation never laid out at the whole size) RED 5, M7 (`rd-tokens-in` never writes the cell) RED 5. Rust E0499 on `(bm-at model ...)` inside `bl-flex-again`'s call, bound to a local first (the known pitfall; remote run 51611701597 failed every driver-building gate on it). SPEC's split-row paragraph amended. No host change; the token arena grows one cell a box. BOTH, on the tree rebased onto 6e28648a7 (D1872/D1873): remote run 51633482729, all 1,834 inputs byte-identical on four hosts (data/d1870/inventory-summary.json: no corpus input reaches either case; the same on 908fc8936 in run 51624395703), WPT unchanged at 269 of 321 with two skips, reftest, fuzz-replay, repeat, unit (1,853 laws per language), limits, identity, driver, check, harnesses and the reach set `bb ci reach` names (positioned, absolute, bg-stream, bglazy, cascade, computed, shape) PASS; locally, tools required, engine (7,696 rows, every one green), flexline, fragmentainer, breakprop, fragassert, textcomplete, tablepage, gridplace, acceptance --verify (72 PASS), conformsweep (350 files balanced), docs --check, drift and the cheap sweep (api-diff, seams, release-check, docs --lint, gen kin/hello.kin, tables, research-index) green. No perf run: the new code runs only for a stretched flex item crossing a break and a column continuation resumed at a slice. KIN: no problem (one E0499, the known pitfall). |
 | [x] | D1874 | AN SVG MASK SCALED PAST 2,048 IS PAINTED IN A SMALLER FRAME, A CONE'S SECTORS ARE CUT TO ITS BOX, AND A FAR MASK-BORDER SLICE IS REACHED BY THE TILE'S ORIGIN | B25 (11), the three mask forms D1842 left (none failed the render; each lost its content), CSS Masking 1 §7.1 and §8, css-images-4 §2.3. (A) AN SVG MASK PAST SCALE 2,048 (masksvg, masksvg1px, masksvgvb: Chrome B100,0,300,30, nome nothing). ROOT CAUSES: a 1px SVG stretched onto 3000px wrote its viewport scale as `vp-error` (past `vp-narrow`), its paint had no bounds and it was not prepared; a 10px one onto 300000px was painted in D1842's 16-times frame, but `si-far-composes` (mirroring `pp-objects`, which composes every transform of a form and refused the whole file on any product past `vp-compose`'s scale-2,048 bound, D1514's) refused the scale(16) wrap. FIX (kin only): kin/pdfpattern.kin `pp-push`: a scope the walk cannot compose is pushed as a matrix of `vp-error`, which composes with nothing, so only a tiling pattern (op 31) beneath it is refused -- the walk composes only to give a pattern its matrix, and the writer writes each `cm` as it is (`pd-transform-entry`); `si-far-composes` mirrors it (and a pattern's own matrix, with the path count bound to a local: Rust E0499). kin/svgimage.kin `si-picture-valid`/`si-far-next`: a scalable picture (`si-far-scales`: a gradient, an SVG with a viewBox or one `sg-paint-css-image` stretches) whose paint has no bounds in its frame is painted again 16, then 256, then 1,024 times smaller under D1842's scale back; one that has bounds is painted as before (byte-identical). (B) A CONIC GRADIENT (maskconic100k: nothing; maskconic, 300000px in D1842's frame: nothing in Poppler 26.08 and Core Graphics, whole in Ghostscript; even maskconicnear, 3000px, lost its top three rows and middle row in Poppler). ROOT CAUSE: `cg-cone`'s sector triangles reach twice the box's extent past it (the outer chord must lie outside the box), and rasterizers drop such triangles once they are large on the device (Poppler's and Core Graphics' Gouraud fill; Type 4 shading); past ~65,000px the rays left `vp-div`'s range and the gradient was refused. FIX: `cg-ray` works the rays in 64 bits (half-away rounding, `vp-div`'s where it fits), and `cg-sector` cuts each triangle to the box (`far-pass`, Sutherland-Hodgman, now public, in doubled units about the box's centre) and writes it as a fan; the shading's bounds are the box. (C) A FAR `mask-border` (maskborderfar: Chrome shows the box, nome hid it). ROOT CAUSE: `hm-uncrop` places the whole picture under scale(slice to tile) translated so the slice lands on its tile; the far right corner's slice lies 300,099px into a 300,100px picture scaled 10 times, so the translation (-2,700,800px, path units) passed 32 bits, wrapped, `pe-resolve` refused the mask and D1835's degrade hid the box. FIX (kin/htmlmask.kin): a piece whose translation passes the path limit (`hm-near`) is cut to D1514's square, 65,536px either side of the origin (`hm-cut`), placed at its cut corner, and the picture is moved under it by the tile's origin (layout units): the same mapping, nothing past the limit; pieces that fit are drawn as before. ROWS (bb engine, 11 `D1874 ...` in D1842's block, 200x100 lime page; 9 RED at main c71ca4c09, 2 controls, data/d1874/red-at-main.txt): a 1px mask SVG at 3000px and 300000px, a far SVG with and without a viewBox, a conic mask at 100000px and 300000px and its 3000px rows, (control) a cut conic keeps its four quadrants, a far mask-border keeps its box, and a far-left one's right pieces equal (control) its 3000px form. CHANGED EXPECTATIONS: D1842's `a mask picture that cannot be prepared hides its layer` and `a far mask SVG scaled past 2,048 hides its layer` (lime) are now `... masks from its position` (blue from 50px: those pictures are prepared now; Chrome draws them, data/d1842 masksvg1px, masksvgvb); their `renders` rows stand. MUTANTS: all seven RED (data/d1874/mutants.txt, each its own remote engine run): the writer refusing the file again, no 16 rung, no 256 rung, the cone uncut (a bound past any vertex; the first spelling did not compile), the cone's reach bound back at the path limit, a far piece without its origin, no square cut. PROBES (data/d1874/probes.txt, Chrome, main, fix): masksvg, masksvg1px, masksvgvb, maskconic, maskconic100k, maskconicnear now Chrome's B100,0,300,30 exactly; maskborderfar equals maskbordernear (Chrome draws every mask-border box whole, the near one too, so nome's near form is the reference); mbleftfar (300000px to the left, a gradient black in its last 5px) is mbleftnear but column 186 of the top and bottom edges (the far gradient's hard stop under D1842's Q16 shading domain, recorded). conic1-4 against Chrome (mean channel difference 1.25/0.86/6.08/0.88 vs main 1.25/0.91/5.71/0.88): conic3's aliased hard-stop edges move, the rays are the same. veraPDF 1.30.4 PDF/A-2b passes on every probe. BYTES: remote inventory (run 51624140185, rebased on 908fc8936, data/d1874/inventory-summary.json): 7 inputs changed among 1,834, four hosts agree -- every one holds a conic gradient (borderimage-gradients and its manual twin, filterinput case-93, gradientinput matrix, report-gradient-cover, chromediff ticket-event, svgout paint): the cut sectors; on Poppler 26.08 six of the seven render identically and matrix.html moves 80 channels at its conic cells' edges (to Chrome: 62,674 -> 62,669 channels past 64 levels). WPT unchanged (no WPT input changed bytes; wpt and reftest green). KIN: no problem in the language. |
+| [x] | D1875 | A TEXT CLIPPATH IN `clip-path: url()` CLIPS BY ITS GLYPHS AND CUTS THE LINK TO THEM | B25 (11)'s last form, recorded by D1851 (data/d1850 k9text): a `<clipPath>` holding only `<text>` named by an HTML box's `clip-path: url()` drew the box as nothing and left its link whole (/Rect to 115.08pt; Chrome draws the text through the glyphs and writes 45.75pt). ROOT CAUSE: `sc-css-clip` gave `sc-resource` an empty face set, so `st-layout-mode` laid the text out in no font: no outline, no geometry for D1851's bounds. FIX (kin only): kin/svgclip.kin `sc-css-clip-text` takes the document's faces (`sc-css-clip` keeps its signature for kin/scripts/engine.go's scaling rows, calling it with none); kin/htmlclip.kin `hc-build` takes `faces`, `fdesc` and `fspan` from `ep-table-paint-inputs` (kin/emitloop.kin) and packs them once a document, at the first SVG clip reference (`tf-face-set`, `st-font-pack`, `sh-pos-digest-start`, as `ef-svg-project` does for pictures), so a text child clips by its glyphs' outlines as in an inline `<svg>` and the link is cut to their bounding box (46.27pt). ROWS (bb engine, 2 `D1875 ...` in D1851's block, both RED at main): the link's right edge lies in the glyphs' (between 40 and 50pt, where the box's text runs to 115pt) and the box shows its text inside the glyphs' run and nothing past it. MUTANTS: both RED (data/d1874/mutants.txt): no faces passed, no font pack. PROBE: k9text's pixels as Chrome's (the XXX glyphs seen through AB). BYTES, WPT, GATES: with D1874 (one inventory: no tracked input has a text clipPath under `clip-path: url()`). LEFT: an SVG `<mask>` of text under `mask: url()` was not probed. KIN: no problem. |

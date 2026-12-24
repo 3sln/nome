@@ -350,7 +350,7 @@ final class Emitloop {
         Overflowpaint.ovBuild(boxes, kids, nodes, t, rows, placed, images, clipped);
         Transformpaint.hpBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, root, vw, vh, images);
         Htmlmask.hmBuild(boxes, nodes, attrs, text, t, rows, lens, placed, frags, radii, lattice, vw, vh, images);
-        Htmlclip.hcBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images);
+        Htmlclip.hcBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images, faces, fdesc, fspan);
         // D1758: and every paint arena cut to its length: they are read,
         // never grown, by every page after (`ef-pages`, the file).
         Port.cellsTrim(steps);

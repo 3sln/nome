@@ -4632,6 +4632,35 @@ func main() {
         check("D1851 a far clipPath child (D1836's cut) leaves the link",perPage(page(kc,k(`<rect width=300000 height=40 />`)+xs)),"p0[15 111.62109375 115.078125 128.37890625]")
         check("D1851 a circle child's bounds",perPage(page(kc,k(`<circle cx=20 cy=20 r=20 />`)+xs)),"p0[15 111.62109375 45 128.37890625]")
         check("D1851 (control) a clipPath wider than the box cuts nothing",perPage(page(kc,k(`<rect width=300 height=40 />`)+xs)),"p0[15 111.62109375 115.078125 128.37890625]")
+        // D1875 (B25 (11)): a clipPath of text alone was drawn without
+        // fonts (`sc-css-clip` passed an empty face set): the box showed
+        // nothing and, with no geometry, its link was not cut. Its glyphs'
+        // outlines clip now, and their bounding box cuts the link: "AB" at
+        // 30px ends near 46pt (Chrome 45.75pt, data/d1850 k9text), where
+        // the box's text runs to 115pt.
+        kt:=page(kc,k(`<text x=0 y=30 font-size=30>AB</text>`)+xs)
+        right:=func(pdf []byte) string {
+            f:=strings.Fields(strings.Trim(strings.TrimPrefix(perPage(pdf),"p0"),"[]"))
+            if len(f)!=4 {return "links "+perPage(pdf)}
+            r,_:=strconv.ParseFloat(f[2],64)
+            if r>40&&r<50 {return "cut to the glyphs"}
+            return "right "+f[2]
+        }
+        check("D1875 a text clipPath cuts the link to its glyphs' bounds",right(kt),"cut to the glyphs")
+        inked:=func(pdf []byte) string {
+            if !need("pdftoppm") {return ""}
+            f,err:=os.CreateTemp("","nome-engine-d1875-*.pdf");if err!=nil {panic(err)}
+            f.Write(pdf);f.Close();defer os.Remove(f.Name())
+            if err:=exec.Command("pdftoppm","-r","96","-singlefile","-f","1","-l","1",f.Name(),f.Name()).Run();err!=nil {return "raster failed"}
+            raw,err:=os.ReadFile(f.Name()+".ppm");os.Remove(f.Name()+".ppm");if err!=nil {return "no raster"}
+            fs:=strings.Fields(string(raw[:20]));w,_:=strconv.Atoi(fs[1])
+            hdr:=0;nl:=0
+            for i,c:=range raw {if c=='\n' {nl++;if nl==3 {hdr=i+1;break}}}
+            in,out:=0,0
+            for y:=20;y<60;y++ {for x:=0;x<w;x++ {at:=hdr+(y*w+x)*3;if raw[at]<128||raw[at+1]<128||raw[at+2]<128 {if x>=20&&x<62 {in++} else {out++}}}}
+            return fmt.Sprint(in>20," ",out)
+        }
+        check("D1875 and its glyphs show the box's text, nothing past them",inked(kt),"true 0")
         // D1531 (B25 leftovers (12)): an empty basic shape (`inset()` past the
         // box, `circle(0)`) clips everything away and writes no link (Chrome).
         // D1555: a link in a flex item moved by `order` is where the item is.

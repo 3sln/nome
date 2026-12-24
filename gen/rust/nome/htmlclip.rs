@@ -16,11 +16,14 @@ use crate::nome::lu::*;
 use crate::nome::overflowpaint::*;
 use crate::nome::radius::*;
 use crate::nome::round::*;
+use crate::nome::shape::*;
 use crate::nome::svgasset::*;
 use crate::nome::svgclip::*;
 use crate::nome::svggeom::*;
 use crate::nome::svgparse::*;
 use crate::nome::svgpath::*;
+use crate::nome::svgtext::*;
+use crate::nome::textfaces::*;
 use crate::nome::transformpaint::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
@@ -600,7 +603,7 @@ pub fn hc_matrix(images: &mut crate::port::Cells, start: i32, placed: &mut crate
     }
     return 0;
 }
-pub fn hc_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, box_radii: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut images: &mut crate::port::Cells) -> i32 {
+pub fn hc_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, box_radii: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut images: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells) -> i32 {
     if ut_any_clip(t, rows) == 0 {
         return 0;
     }
@@ -611,6 +614,17 @@ pub fn hc_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
     let mut sstyles: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut svalues: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut sids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ff: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fnm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ftx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cover: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ranges: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fontdata: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut packed: i32 = 0;
     let mut p: i32 = 0;
     if os < 0 {
         return 0;
@@ -700,7 +714,14 @@ pub fn hc_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
                 crate::port::cells_push(reference_box, 0);
                 crate::port::cells_push(reference_box, w * 16);
                 crate::port::cells_push(reference_box, h * 16);
-                sc_css_clip(nodes, attrs, text, &(reference)[..], w * 16, h * 16, reference_box, sstyles, svalues, sids, svg);
+                // D1875: the faces, packed once a document, for a text child.
+                if packed == 0 {
+                    tf_face_set(faces, fdesc, fspan, 0, ff, fnm, ftx, cover, ranges, memo);
+                    st_font_pack(ff, fnm, ftx, cover, ranges, fontdata);
+                    sh_pos_digest_start(pd, (faces).len() as i32);
+                    packed = 1;
+                }
+                sc_css_clip_text(faces, fontdata, uni, wc, pd, nodes, attrs, text, &(reference)[..], w * 16, h * 16, reference_box, sstyles, svalues, sids, svg);
                 if (crate::port::cells_len(svg) > 5) && (dl_op(svg, 0) == 20) {
                     let mask: &mut crate::port::Cells = &mut crate::port::Cells::new();
                     let translate: &mut crate::port::Cells = &mut crate::port::Cells::new();

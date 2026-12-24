@@ -579,7 +579,7 @@ final class Htmlclip {
         }
         return 0;
     }
-    public static int hcBuild(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells placed, Port.Cells frags, Port.Cells boxRadii, int root, int vw, int vh, Port.Cells images) {
+    public static int hcBuild(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells placed, Port.Cells frags, Port.Cells boxRadii, int root, int vw, int vh, Port.Cells images, byte[][] faces, byte[] fdesc, Port.Cells fspan) {
         if (Usedtext.utAnyClip(t, rows) == 0) {
             return 0;
         }
@@ -590,6 +590,17 @@ final class Htmlclip {
         Port.Cells sstyles = Port.newCells();
         Port.Cells svalues = Port.newCells();
         Port.Cells sids = Port.newCells();
+        Port.Cells ff = Port.newCells();
+        Port.Cells fnm = Port.newCells();
+        Port.Cells ftx = Port.newCells();
+        Port.Cells cover = Port.newCells();
+        Port.Cells ranges = Port.newCells();
+        Port.Cells memo = Port.newCells();
+        Port.Cells fontdata = Port.newCells();
+        Port.Cells uni = Port.newCells();
+        Port.Cells wc = Port.newCells();
+        Port.Cells pd = Port.newCells();
+        int packed = 0;
         int p = 0;
         if (os < 0) {
             return 0;
@@ -679,7 +690,14 @@ final class Htmlclip {
                     Port.cellsPush(referenceBox, 0);
                     Port.cellsPush(referenceBox, w * 16);
                     Port.cellsPush(referenceBox, h * 16);
-                    Svgclip.scCssClip(nodes, attrs, text, Port.bytesBlob(reference), w * 16, h * 16, referenceBox, sstyles, svalues, sids, svg);
+                    // D1875: the faces, packed once a document, for a text child.
+                    if (packed == 0) {
+                        Textfaces.tfFaceSet(faces, fdesc, fspan, 0, ff, fnm, ftx, cover, ranges, memo);
+                        Svgtext.stFontPack(ff, fnm, ftx, cover, ranges, fontdata);
+                        Shape.shPosDigestStart(pd, (faces).length);
+                        packed = 1;
+                    }
+                    Svgclip.scCssClipText(faces, fontdata, uni, wc, pd, nodes, attrs, text, Port.bytesBlob(reference), w * 16, h * 16, referenceBox, sstyles, svalues, sids, svg);
                     if ((Port.cellsLen(svg) > 5) && (Displaylist.dlOp(svg, 0) == 20)) {
                         Port.Cells mask = Port.newCells();
                         Port.Cells translate = Port.newCells();

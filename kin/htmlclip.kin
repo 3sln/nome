@@ -2,7 +2,7 @@
 ;; Optional placement metadata is built once; a painting context clips its
 ;; entire subtree, including its own border and outline, after native opacity.
 (ns nome.htmlclip
- (:require [nome.lang :refer [I32 I64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-blob i32 i64]]
+ (:require [nome.lang :refer [I32 I64 Blob Blobs Bytes Cells new-cells new-bytes bytes-push bytes-blob blobs-len i32 i64]]
            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 blob-len]]
            [nome.usedtext :refer [us-clip-path ut-clip-active ut-any-clip ut-from ut-to ut-at ut-writer-cell]]
            [nome.usedlen :refer [ul-font-size ul-lh-ctx ul-box-edge ul-margin ul-bg-position-words ul-bg-position-group ul-bg-position-axis]]
@@ -16,7 +16,10 @@
            [nome.svggeom :refer [vg-arc vg-ellipse]]
            [nome.svgpath :refer [sp-prefix sp-parse-at]]
            [nome.svgparse :refer [sv-matrix]]
-           [nome.svgclip :refer [sc-css-clip]]
+           [nome.svgclip :refer [sc-css-clip-text]]
+           [nome.textfaces :refer [tf-face-set]]
+           [nome.svgtext :refer [st-font-pack]]
+           [nome.shape :refer [sh-pos-digest-start]]
            [nome.svgasset :refer [sa-copy]]
            [nome.vectorpath :refer [vp-move vp-line vp-close vp-compose vp-limit]]
            [nome.farclip :refer [far-offset far-polygon far-clamp far-walk far-into far-fit far-place far-mask]]
@@ -284,10 +287,14 @@
         (vp-compose total local product) (cells-drop total 0) (sa-copy product 0 6 total))))
      (set c (- c 1)))))) (return 0))
 (defn ^:pub ^I32 hc-build [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows ^Cells sizes ^Cells lens
-                           ^Cells placed ^Cells frags ^Cells box-radii ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells images]
+                           ^Cells placed ^Cells frags ^Cells box-radii ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells images
+                           ^Blobs faces ^Blob fdesc ^Cells fspan]
  (if (== (ut-any-clip t rows) 0) (return 0))
  (let [^I32 os (ov-start images) ^I32 np (rd-fp-count placed) ^Cells records (new-cells) ^Cells offsets (new-cells)
        ^:mut ^Cells sstyles (new-cells) ^:mut ^Cells svalues (new-cells) ^:mut ^Cells sids (new-cells)
+       ^Cells ff (new-cells) ^Cells fnm (new-cells) ^Cells ftx (new-cells) ^Cells cover (new-cells) ^Cells ranges (new-cells)
+       ^Cells memo (new-cells) ^Cells fontdata (new-cells) ^Cells uni (new-cells) ^Cells wc (new-cells) ^Cells pd (new-cells)
+       ^:mut ^I32 packed 0
        ^:mut ^I32 p 0]
   (if (< os 0) (return 0))
   ;; D1748: one SVG cascade a document, built by the first clipped box that names a resource.
@@ -329,7 +336,11 @@
         (let [^Bytes reference (new-bytes) ^:mut ^I32 j from]
          (while (< j to) (do (bytes-push reference (blob-u8 t j)) (set j (+ j 1))))
          (cells-push reference-box 0) (cells-push reference-box 0) (cells-push reference-box (* w 16)) (cells-push reference-box (* h 16))
-         (sc-css-clip nodes attrs text (bytes-blob reference) (* w 16) (* h 16) reference-box sstyles svalues sids svg)
+         (comment "D1875: the faces, packed once a document, for a text child.")
+         (if (== packed 0)
+          (do (tf-face-set faces fdesc fspan 0 ff fnm ftx cover ranges memo)
+           (st-font-pack ff fnm ftx cover ranges fontdata) (sh-pos-digest-start pd (blobs-len faces)) (set packed 1)))
+         (sc-css-clip-text faces fontdata uni wc pd nodes attrs text (bytes-blob reference) (* w 16) (* h 16) reference-box sstyles svalues sids svg)
          (if (and (> (cells-len svg) 5) (== (dl-op svg 0) 20))
           (let [^Cells mask (new-cells) ^Cells translate (new-cells) ^Cells total (new-cells) ^I32 count (dl-arg svg 0 2)]
            (sv-matrix translate 65536 0 0 65536 (* x 16) (* y 16)) (vp-compose matrix translate total)

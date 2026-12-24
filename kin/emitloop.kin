@@ -340,7 +340,7 @@
     (ov-build boxes kids nodes t rows placed images clipped))
   (hp-build boxes nodes attrs text t rows sizes lens placed frags root vw vh images)
   (hm-build boxes nodes attrs text t rows lens placed frags radii lattice vw vh images)
-  (hc-build boxes nodes attrs text t rows sizes lens placed frags radii root vw vh images))
+  (hc-build boxes nodes attrs text t rows sizes lens placed frags radii root vw vh images faces fdesc fspan))
   (comment "D1758: and every paint arena cut to its length: they are read,")
   (comment "never grown, by every page after (`ef-pages`, the file).")
   (cells-trim steps) (cells-trim colours) (cells-trim borders) (cells-trim radii)

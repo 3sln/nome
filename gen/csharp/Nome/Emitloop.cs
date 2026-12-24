@@ -350,7 +350,7 @@ internal static class Emitloop {
         Overflowpaint.OvBuild(boxes, kids, nodes, t, rows, placed, images, clipped);
         Transformpaint.HpBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, root, vw, vh, images);
         Htmlmask.HmBuild(boxes, nodes, attrs, text, t, rows, lens, placed, frags, radii, lattice, vw, vh, images);
-        Htmlclip.HcBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images);
+        Htmlclip.HcBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images, faces, fdesc, fspan);
         // D1758: and every paint arena cut to its length: they are read,
         // never grown, by every page after (`ef-pages`, the file).
         Port.CellsTrim(steps);

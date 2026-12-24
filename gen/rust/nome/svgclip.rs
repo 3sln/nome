@@ -310,6 +310,9 @@ pub fn sc_wrap(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, t
     return sc_wrap_text(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, &mut crate::port::Cells::new(), el, computed, vw, vh, tolerance, depth, content, out);
 }
 pub fn sc_css_clip(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, reference: &[u8], vw: i32, vh: i32, r#box: &mut crate::port::Cells, mut styles: &mut crate::port::Cells, mut values: &mut crate::port::Cells, mut ids: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    return sc_css_clip_text(&[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), nodes, attrs, text, reference, vw, vh, r#box, styles, values, ids, out);
+}
+pub fn sc_css_clip_text(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, reference: &[u8], vw: i32, vh: i32, r#box: &mut crate::port::Cells, mut styles: &mut crate::port::Cells, mut values: &mut crate::port::Cells, mut ids: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     if crate::port::cells_len(styles) == 0 {
         ss_build(nodes, attrs, text, 0, styles, values);
     }
@@ -333,7 +336,7 @@ pub fn sc_css_clip(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cell
         crate::port::cells_push(values, crate::port::blob_u8(reference, k));
         k += 1;
     }
-    let drawn: i32 = sc_resource(&[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), nodes, attrs, text, styles, values, ids, 0, computed, vw, vh, 64, 0, 1, &mut crate::port::Cells::new(), r#box, out);
+    let drawn: i32 = sc_resource(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, 0, computed, vw, vh, 64, 0, 1, &mut crate::port::Cells::new(), r#box, out);
     crate::port::cells_drop(styles, built_styles);
     crate::port::cells_drop(values, built_values);
     return drawn;

@@ -330,6 +330,10 @@ func ScWrap(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port
 }
 
 func ScCssClip(nodes *port.Cells, attrs *port.Cells, text *port.Cells, reference []byte, vw int32, vh int32, box *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, out *port.Cells) int32 {
+	return ScCssClipText([][]byte{}, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), nodes, attrs, text, reference, vw, vh, box, styles, values, ids, out)
+}
+
+func ScCssClipText(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, reference []byte, vw int32, vh int32, box *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, out *port.Cells) int32 {
 	if port.CellsLen(styles) == 0 {
 		svgstyle.SsBuild(nodes, attrs, text, 0, styles, values)
 	}
@@ -353,7 +357,7 @@ func ScCssClip(nodes *port.Cells, attrs *port.Cells, text *port.Cells, reference
 		port.CellsPush(values, port.BlobU8(reference, k))
 		k += 1
 	}
-	var drawn int32 = scResource([][]byte{}, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), nodes, attrs, text, styles, values, ids, 0, computed, vw, vh, 64, 0, 1, port.NewCells(), box, out)
+	var drawn int32 = scResource(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, 0, computed, vw, vh, 64, 0, 1, port.NewCells(), box, out)
 	port.CellsDrop(styles, builtStyles)
 	port.CellsDrop(values, builtValues)
 	return drawn
