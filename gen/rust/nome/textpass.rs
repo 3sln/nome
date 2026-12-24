@@ -2055,6 +2055,10 @@ pub(crate) fn tp_flow_el(boxes: &mut crate::port::Cells, up: &mut crate::port::C
         if bm_ortho_mode(model, x) >= 0 {
             return bx_at(boxes, x, bf_el());
         }
+        // D1864: or a parallel flow root, laid out in its own mode.
+        if bm_flip_mode(model, x) >= 0 {
+            return bx_at(boxes, x, bf_el());
+        }
         x = crate::port::cells_at(up, x);
         steps += 1;
     }

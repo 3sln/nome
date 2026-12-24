@@ -592,6 +592,29 @@ final class Blocklayout {
         }
         return ((Port.cellsAt(model, (box * bmStride()) + bmBorderBox()) & 448) / 64) - 1;
     }
+    public static int bmSetFlip(Port.Cells model, int box, int mode) {
+        // D1864: mark `box` a PARALLEL FLOW ROOT whose content is laid out in
+        // `mode`, a writing mode parallel to its parent's but another
+        // (css-writing-modes-4 3.1: a block container whose `writing-mode`
+        // differs from its parent's establishes an independent formatting
+        // context; its block flow direction is its own): bits 8192, 16384
+        // and 32768 of the `box-sizing` cell hold the mode plus one.
+        int at = (box * bmStride()) + bmBorderBox();
+        int flags = Port.cellsAt(model, at);
+        Port.cellsSet(model, at, (flags - (flags & 57344)) + ((mode + 1) * 8192));
+        return 0;
+    }
+    public static int bmFlipMode(Port.Cells model, int box) {
+        // The mode a parallel flow root's content is laid out in
+        // (`bm-set-flip`), or -1 for every other box.
+        if (box < 0) {
+            return -1;
+        }
+        if (box >= bmCount(model)) {
+            return -1;
+        }
+        return ((Port.cellsAt(model, (box * bmStride()) + bmBorderBox()) & 57344) / 8192) - 1;
+    }
     public static int bmLessEdges(int v, int edges) {
         // A border-box length as a content-box one: less the edges, never
         // below nought -- CSS Box Sizing 3 floors the content size there.
@@ -18942,6 +18965,23 @@ final class Blocklayout {
         int om = bmOrthoMode(model, box);
         if ((om >= 0) && (om != mode)) {
             return blOrtho(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, kind, om, mode);
+        }
+        // D1864: A PARALLEL FLOW ROOT (`bm-flip-mode`: `vertical-lr` in a
+        // `vertical-rl` flow, or the reverse) is laid out in its own mode and
+        // direction, so its children's links and its lines are in its block
+        // flow direction (`ff-flow`); its fragment is its parent's (`ff-mode`),
+        // the two sizes being parallel. It still fragments: the walk is the
+        // same one, only the mode its fragments carry differs.
+        int flm = bmFlipMode(model, box);
+        int fld = Adjoin.afAt(facts, box, Adjoin.afDir());
+        if ((flm >= 0) && (flm != mode)) {
+            if (Wm.wmVertical(flm) == Wm.wmVertical(mode)) {
+                int f = blLayoutBody(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, kind, flm, fld);
+                if (f >= 0) {
+                    Port.cellsSet(frags, (f * Fragment.frStride()) + Fragment.ffMode(), mode);
+                }
+                return f;
+            }
         }
         if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itTable()) {
             if (Tabledata.tdBase(model, box) >= 0) {

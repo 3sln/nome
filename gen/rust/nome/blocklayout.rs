@@ -615,6 +615,29 @@ pub fn bm_ortho_mode(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return ((crate::port::cells_at(model, (r#box * bm_stride()) + bm_border_box()) & 448) / 64) - 1;
 }
+pub fn bm_set_flip(mut model: &mut crate::port::Cells, r#box: i32, mode: i32) -> i32 {
+    // D1864: mark `box` a PARALLEL FLOW ROOT whose content is laid out in
+    // `mode`, a writing mode parallel to its parent's but another
+    // (css-writing-modes-4 3.1: a block container whose `writing-mode`
+    // differs from its parent's establishes an independent formatting
+    // context; its block flow direction is its own): bits 8192, 16384
+    // and 32768 of the `box-sizing` cell hold the mode plus one.
+    let at: i32 = (r#box * bm_stride()) + bm_border_box();
+    let flags: i32 = crate::port::cells_at(model, at);
+    crate::port::cells_set(model, at, (flags - (flags & 57344)) + ((mode + 1) * 8192));
+    return 0;
+}
+pub fn bm_flip_mode(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // The mode a parallel flow root's content is laid out in
+    // (`bm-set-flip`), or -1 for every other box.
+    if r#box < 0 {
+        return -1;
+    }
+    if r#box >= bm_count(model) {
+        return -1;
+    }
+    return ((crate::port::cells_at(model, (r#box * bm_stride()) + bm_border_box()) & 57344) / 8192) - 1;
+}
 pub(crate) fn bm_less_edges(v: i32, edges: i32) -> i32 {
     // A border-box length as a content-box one: less the edges, never
     // below nought -- CSS Box Sizing 3 floors the content size there.
@@ -18965,6 +18988,23 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     let om: i32 = bm_ortho_mode(model, r#box);
     if (om >= 0) && (om != mode) {
         return bl_ortho(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, kind, om, mode);
+    }
+    // D1864: A PARALLEL FLOW ROOT (`bm-flip-mode`: `vertical-lr` in a
+    // `vertical-rl` flow, or the reverse) is laid out in its own mode and
+    // direction, so its children's links and its lines are in its block
+    // flow direction (`ff-flow`); its fragment is its parent's (`ff-mode`),
+    // the two sizes being parallel. It still fragments: the walk is the
+    // same one, only the mode its fragments carry differs.
+    let flm: i32 = bm_flip_mode(model, r#box);
+    let fld: i32 = af_at(facts, r#box, af_dir());
+    if (flm >= 0) && (flm != mode) {
+        if wm_vertical(flm) == wm_vertical(mode) {
+            let f: i32 = bl_layout_body(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, upto, kind, flm, fld);
+            if f >= 0 {
+                crate::port::cells_set(frags, (f * fr_stride()) + ff_mode(), mode);
+            }
+            return f;
+        }
     }
     if bx_at(boxes, r#box, bf_inner()) == it_table() {
         if td_base(model, r#box) >= 0 {

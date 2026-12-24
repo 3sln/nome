@@ -8295,6 +8295,20 @@ final class Round {
         int mt = Blocklayout.blMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()));
         return Fragment.frChildBlock(frags, links, fp, best) + (Fragment.frAt(frags, prev, Fragment.ffBlockSize()) + rdCollapse(mb, mt));
     }
+    public static int rdFlipRoot(Port.Cells model, Port.Cells parents, int b) {
+        // D1865: the parallel flow root `b` is laid out in (`bm-flip-mode`,
+        // itself or the nearest one above it), or -1.
+        int x = b;
+        int steps = 0;
+        while (((x >= 0) && (x < Port.cellsLen(parents))) && (steps < Port.cellsLen(parents))) {
+            if (Blocklayout.bmFlipMode(model, x) >= 0) {
+                return x;
+            }
+            x = Port.cellsAt(parents, x);
+            steps += 1;
+        }
+        return -1;
+    }
     public static int rdOrthoRoot(Port.Cells model, Port.Cells parents, int b) {
         // D1424: the orthogonal flow root `b` is laid out in -- itself or
         // the nearest one above it (`bm-ortho-mode`) -- or -1 for the
@@ -8711,6 +8725,60 @@ final class Round {
                             }
                         }
                     }
+                    // D1865: A PARALLEL FLOW ROOT's offsets are in its own frame
+                    // (`bm-flip-mode`), and a box whose own mode is parallel to the
+                    // page's but another is solved in that mode (`rd-fx-one`). Where
+                    // the parent's frame `fm65` and the containing block's are one,
+                    // the offsets are that frame's: another than the solve's `sm65`,
+                    // `rd-fx-dir`'s bit 64 has `rd-fx-hypo-block` measure them from
+                    // the containing block's far side. Where the parent is in such a
+                    // root and the containing block outside it, the carry summed the
+                    // root's inner links, in its frame, with the page's: on the page's
+                    // block axis the margin box ENDS (bit 2) at the root's place plus
+                    // its extent less the inner start, and bit 64 again where the
+                    // solve's mode is not the page's.
+                    int fl65 = Blocklayout.bmFlipMode(model, box);
+                    int sm65 = mode;
+                    if ((fl65 >= 0) && (Wm.wmVertical(fl65) == Wm.wmVertical(mode))) {
+                        sm65 = fl65;
+                    }
+                    if (fr < 0) {
+                        int frp = rdFlipRoot(model, parents, parent);
+                        int fm65 = mode;
+                        int cbin = 0;
+                        if (frp >= 0) {
+                            fm65 = Blocklayout.bmFlipMode(model, frp);
+                        }
+                        if (cb < 0) {
+                            if (frp < 0) {
+                                cbin = 1;
+                            }
+                        } else if (rdFlipRoot(model, parents, cb) == frp) {
+                            cbin = 1;
+                        }
+                        if (Wm.wmVertical(fm65) == Wm.wmVertical(mode)) {
+                            if (cbin == 1) {
+                                if (fm65 != sm65) {
+                                    hd += 64;
+                                    turned = 1;
+                                }
+                            } else if (fm65 != mode) {
+                                int frf = rdFirstIx(frags, fix, frp);
+                                if (frf >= 0) {
+                                    int c2 = rdCarryIx(frags, links, pix, frf, top, 1);
+                                    if (top >= 0) {
+                                        c2 -= Blocklayout.bmAt(model, cb, Blocklayout.bmBorderBlockStart());
+                                    }
+                                    hb = ((2 * c2) + Fragment.frAt(frags, frf, Fragment.ffBlockSize())) - hb;
+                                    hd += 2;
+                                    if (sm65 != mode) {
+                                        hd += 64;
+                                    }
+                                    turned = 1;
+                                }
+                            }
+                        }
+                    }
                     // D1557: a sole item's alignment, on the frame's own
                     // axes only (a turned frame keeps its start).
                     if (turned == 0) {
@@ -8764,7 +8832,7 @@ final class Round {
         }
         return Layoutplans.mpEval(model, box, slot, size, rdFxInset(fixed, i, f, f + (rdFxInlineStartPct() - rdFxInlineStart()), size));
     }
-    public static int rdFxHypoBlock(Port.Cells model, Port.Cells fixed, int i, int box, int h) {
+    public static int rdFxHypoBlock(Port.Cells model, Port.Cells fixed, int i, int box, int h, int room) {
         // Row `i`'s static block offset for the ladder, the margin box's
         // start. D1430: where `rd-statics` set `rd-fx-dir`'s bit 2 the row
         // holds where the margin box ENDS (a frame read from the far edge), so
@@ -8774,6 +8842,16 @@ final class Round {
         int hb = rdFxAt(fixed, i, rdFxBlockHypo());
         int m = (h + Blocklayout.blMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()))) + Blocklayout.blMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()));
         int kb = (rdFxAt(fixed, i, rdFxDir()) & 48) / 16;
+        // D1865: bit 64, a row `rd-statics` read on the page's block axis
+        // for a box solved in a parallel mode, measured from the far side
+        // of the containing block's `room`: a start there is an end here.
+        if ((rdFxAt(fixed, i, rdFxDir()) & 64) == 64) {
+            if ((rdFxAt(fixed, i, rdFxDir()) & 2) == 0) {
+                return (room - hb) - m;
+            } else {
+                return room - hb;
+            }
+        }
         if (kb > 0) {
             return hb - ((kb * m) / 2);
         }
@@ -8803,7 +8881,7 @@ final class Round {
         int bs = rdFxTurnedInset(model, box, fixed, i, om, mode, Wm.lgBlockStart(), room);
         int be = rdFxTurnedInset(model, box, fixed, i, om, mode, Wm.lgBlockEnd(), room);
         Positioned.poInline(avail, 0, 0, 0, 0, w, ls, le, Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()), rdFxHypoInline(fixed, i, (w + Blocklayout.blMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()))) + Blocklayout.blMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()))), w, w, rtl, poi);
-        Positioned.poBlock(room, 0, 0, 0, 0, h, bs, be, Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()), rdFxHypoBlock(model, fixed, i, box, h), h, pob);
+        Positioned.poBlock(room, 0, 0, 0, 0, h, bs, be, Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()), rdFxHypoBlock(model, fixed, i, box, h, room), h, pob);
         int pw = Geom.gmWidth(pga, pgr, mode);
         int ph = Geom.gmHeight(pga, pgr, mode);
         int cw = Geom.gmWidth(w, h, mode);
@@ -8838,6 +8916,17 @@ final class Round {
         // lay the box's own contents out in its own mode.
         if ((rdFxAt(fixed, i, rdFxDir()) & 1) == 1) {
             rtl = 1;
+        }
+        // D1865: A BOX IN A MODE PARALLEL TO `mode` BUT ANOTHER
+        // (`bm-flip-mode`: `vertical-lr` on a `vertical-rl` page) is solved
+        // and laid out in its own mode: its insets, margins and edges are
+        // that mode's, and the two frames share both extents. The caller
+        // gives `oi`, `ob` and the static position in it (`rd-flip-frame`).
+        int fl = Blocklayout.bmFlipMode(model, box);
+        if ((fl >= 0) && (fl != mode)) {
+            if (Wm.wmVertical(fl) == Wm.wmVertical(mode)) {
+                return rdFxOne(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, page, i, avail, room, fl, dir, oi, ob, pga, pgr);
+            }
         }
         int om = Blocklayout.bmOrthoMode(model, box);
         if ((om >= 0) && (om != mode)) {
@@ -8929,7 +9018,7 @@ final class Round {
         // asks for it.
         int bs = Layoutplans.mpEval(model, box, 100, room, rdFxInset(fixed, i, rdFxBlockStart(), rdFxBlockStartPct(), room));
         int be = Layoutplans.mpEval(model, box, 101, room, rdFxInset(fixed, i, rdFxBlockEnd(), rdFxBlockEndPct(), room));
-        Positioned.poBlock(room, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()), Blocklayout.bmAt(model, box, Blocklayout.bmBlockSize()), bs, be, Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()), rdFxHypoBlock(model, fixed, i, box, Fragment.frAt(frags, frag, Fragment.ffBlockSize())), Lu.luClamp(Fragment.frAt(frags, frag, Fragment.ffBlockSize()) - (Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()) + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()))), pob);
+        Positioned.poBlock(room, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()), Blocklayout.bmAt(model, box, Blocklayout.bmBlockSize()), bs, be, Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()), rdFxHypoBlock(model, fixed, i, box, Fragment.frAt(frags, frag, Fragment.ffBlockSize()), room), Lu.luClamp(Fragment.frAt(frags, frag, Fragment.ffBlockSize()) - (Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()) + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()))), pob);
         // AND THE POINT IS PHYSICAL (D931), as every other placement is:
         // the page area's corner in its mode, measured from whichever
         // edges the mode says, with the box's own size taken off a far one.
@@ -9391,6 +9480,45 @@ final class Round {
         Port.cellsPush(out, rdFpAt(flow, frow, rdFpPage()));
         return 1;
     }
+    public static int rdFlipOrigin(Port.Cells frags, Port.Cells model, Port.Cells facts, Port.Cells flow, Port.Cells fch, Port.Cells placed, Port.Cells fix, int cb, int fm, int mode, int avail, int room, Port.Cells out) {
+        Port.cellsDrop(out, 0);
+        if (cb < 0) {
+            return 0;
+        }
+        int f = -1;
+        int x = 0;
+        int y = 0;
+        int page = 0;
+        int frow = rdFchHead(fch, cb);
+        if (frow >= 0) {
+            f = rdFpAt(flow, frow, rdFpFrag());
+            x = rdFpAt(flow, frow, rdFpInline());
+            y = rdFpAt(flow, frow, rdFpBlock());
+            page = rdFpAt(flow, frow, rdFpPage());
+        } else {
+            int prow = rdFirstPlacement(placed, cb);
+            if (prow >= 0) {
+                f = rdFpAt(placed, prow, rdFpFrag());
+                x = rdFpAt(placed, prow, rdFpInline());
+                y = rdFpAt(placed, prow, rdFpBlock());
+                page = rdFpAt(placed, prow, rdFpPage());
+            }
+        }
+        if (f < 0) {
+            return 0;
+        }
+        int cmode = Fragment.frAt(frags, f, Fragment.ffFlow());
+        int pw = Geom.gmWidth(avail, room, mode);
+        int ph = Geom.gmHeight(avail, room, mode);
+        int cw = Geom.gmWidth(Fragment.frAt(frags, f, Fragment.ffInlineSize()), Fragment.frAt(frags, f, Fragment.ffBlockSize()), Fragment.frAt(frags, f, Fragment.ffMode()));
+        int ch = Geom.gmHeight(Fragment.frAt(frags, f, Fragment.ffInlineSize()), Fragment.frAt(frags, f, Fragment.ffBlockSize()), Fragment.frAt(frags, f, Fragment.ffMode()));
+        int is = Wm.wmPhysical(Wm.lgInlineStart(), fm, Wm.wmLtr());
+        int bs = Wm.wmPhysical(Wm.lgBlockStart(), fm, Wm.wmLtr());
+        Port.cellsPush(out, Geom.gmInlineOffset(x, y, fm, Wm.wmLtr(), pw, ph, cw, ch) + rdPhysBorder(model, facts, cb, cmode, is));
+        Port.cellsPush(out, Geom.gmBlockOffset(x, y, fm, Wm.wmLtr(), pw, ph, cw, ch) + rdPhysBorder(model, facts, cb, cmode, bs));
+        Port.cellsPush(out, page);
+        return 1;
+    }
     public static int rdAbsoluteRange(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells abstokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells parents, Port.Cells pix, Port.Cells fix, Port.Cells fch, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells abs, Port.Cells posn, Port.Cells state, Port.Cells flow, Port.Cells icb, int avail, int room, int mode, int dir, int from, int upto, Port.Cells origins) {
         // `rd-absolute`'s rows `from` to `upto`, appended to `placed` in
         // row order (BG1b, D1637); `parents` is `po-parents`' index, `pix`
@@ -9500,6 +9628,8 @@ final class Round {
                         ob = Geom.gmBlockOffset(x58, y58, cm58, Wm.wmLtr(), pw58, ph58, cw58, ch58) + Blocklayout.bmAt(model, cb, Blocklayout.bmBorderBlockStart());
                     }
                 }
+                // D1865: else a box in a parallel mode not the page's, in
+                // its own frame (`rd-flip-origin`).
                 if ((cm58 < 0) && (irow < 0)) {
                     Port.Cells ocb59 = Port.newCells();
                     if (rdOrthoCb(frags, model, facts, parents, flow, fch, cb, mode, avail, room, ocb59) == 1) {
@@ -9508,6 +9638,36 @@ final class Round {
                         wide = Port.cellsAt(ocb59, 2);
                         tall = Port.cellsAt(ocb59, 3);
                         page = Port.cellsAt(ocb59, 4);
+                    } else {
+                        int fl65 = Blocklayout.bmFlipMode(model, box);
+                        int fm65 = mode;
+                        if (((fl65 >= 0) && (fl65 != mode)) && (Wm.wmVertical(fl65) == Wm.wmVertical(mode))) {
+                            fm65 = fl65;
+                        }
+                        // in the page's own frame too where the containing
+                        // block is in a parallel flow root, whose links are
+                        // its own frame's.
+                        if ((fm65 != mode) || (rdFlipRoot(model, parents, cb) >= 0)) {
+                            sm58 = fm65;
+                            framed58 = 1;
+                            if (cb < 0) {
+                                oi = 0;
+                                ob = 0;
+                            } else if (rdFlipOrigin(frags, model, facts, flow, fch, placed, fix, cb, fm65, mode, avail, room, ocb59) == 1) {
+                                oi = Port.cellsAt(ocb59, 0);
+                                ob = Port.cellsAt(ocb59, 1);
+                                page = Port.cellsAt(ocb59, 2);
+                            }
+                        }
+                    }
+                }
+                // D1865: an inline containing block's rectangle is the page's
+                // (`ir-cb-rects`); a box solved in a parallel mode not the
+                // page's measures its block origin from the far side.
+                if (irow >= 0) {
+                    int fl65i = Blocklayout.bmFlipMode(model, box);
+                    if (((fl65i >= 0) && (fl65i != mode)) && (Wm.wmVertical(fl65i) == Wm.wmVertical(mode))) {
+                        ob = (room - ob) - tall;
                     }
                 }
                 rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, sm58, dir, oi, ob, sa58, sr58);
@@ -10207,11 +10367,15 @@ final class Round {
                 }
                 // D1858: in an orthogonal multicol's own mode where
                 // `rd-absolute` solved the box in it (`rd-col-frame`).
+                // D1865: or in its own parallel mode (`rd-flip-origin`).
                 int cm58 = rdColFrame(model, parents, cb, mode);
+                int fl65 = Blocklayout.bmFlipMode(model, box);
                 if (cm58 >= 0) {
                     sm58 = cm58;
                     sa58 = rdFrameArea(avail, room, mode, cm58, 0);
                     sr58 = rdFrameArea(avail, room, mode, cm58, 1);
+                } else if ((fl65 >= 0) && (Wm.wmVertical(fl65) == Wm.wmVertical(mode))) {
+                    sm58 = fl65;
                 }
                 if (rdAbsColumns(frags, links, pix, model, facts, brk, flow, fch, results, lines, heights, placed, row, origin, nested - 2, sm58, Geom.gmWidth(avail, room, mode), bands) == 1) {
                     while (k < Port.cellsLen(bands)) {

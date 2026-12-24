@@ -1738,7 +1738,42 @@ This stage owns:
   in the page's flow -- and turned onto its axes the same way: an `rtl`
   `vertical-rl` frame's box (drawn nowhere until D1719), one under a
   positioned horizontal ancestor, and a horizontal frame's on a vertical
-  page, as local headless Chrome places each. AN ATOMIC INLINE
+  page, as local headless Chrome places each.
+  PARALLEL FLOW ROOTS (D1864, css-writing-modes-4 3.1): a block container
+  whose writing mode is another than its parent's but parallel to it
+  (`vertical-lr` in `vertical-rl`, the reverse, or a `sideways-*` mode beside
+  a `vertical-*` one) establishes an independent formatting context in its
+  own block flow direction (`lo-flip-roots`, `bm-set-flip`): an in-flow or
+  floating block, a flex or grid container or item, a table (on its
+  wrapper) and a table cell. Layout lays its content out in its own mode and
+  direction and gives its fragments its parent's `ff-mode` (the two sizes
+  being parallel) with its own `ff-flow`, so its children's links and its
+  lines run its way; the text pass sets its lines in its mode (`tp-flow-el`,
+  `vt-active`); its margins are read in its parent's mode, as an orthogonal
+  root's are. Unlike an orthogonal root it is not monolithic: it breaks
+  across pages in its own block direction, its first fragment holding its
+  content from its own block-start side (local headless Chrome treats one
+  wider than its page as monolithic and slices it from its physical right
+  instead; nothing is lost either way, data/d1864/left-*). Until D1864 such
+  a box was laid out in its parent's mode: a `vertical-lr` block's children
+  ran right to left and its text was set horizontally. AN ABSOLUTELY
+  POSITIONED OR FIXED BOX whose own mode is parallel to the page's but
+  another (D1865) is solved and laid out in its own mode over the page area
+  (`rd-fx-one`): its insets, margins and edges are that mode's, so `left` is
+  a `vertical-lr` box's block-start inset and an over-constrained pair gives
+  up its block-end one. Its containing block's padding box origin is read in
+  that frame from where the block is, physical (its first flow row, or an
+  out-of-flow block's placement, its borders on the frame's start sides:
+  `rd-flip-origin`), as is a page-mode box's whose containing block is in a
+  parallel root; an inline containing block's rectangle is measured from
+  the far side. Its static position is the parent's frame's where that frame
+  holds the containing block too, read from the containing block's far side
+  where the frame is not the solve's (`rd-fx-dir` bit 64); where the
+  containing block is outside the root, the root's inner offsets are turned
+  onto the page's block axis first (its place plus its extent less the inner
+  start: where the margin box ends). It walks a parallel multicol's columns
+  in its own mode.
+  AN ATOMIC INLINE
   IN AN ORTHOGONAL FLOW (D1430, css-writing-modes-3 7) is laid out in its own
   mode where that is parallel to its line's (the flow mode, `ff-flow`, of the
   fragment holding the line), as the text pass measures it, and placed along
@@ -8862,8 +8897,8 @@ Carried into `ROADMAP.md` rather than guessed at here.
    placement (D1858); a containing block inside an orthogonal flow root
    without columns has its padding box read the same way and turned to
    the page's frame (D1859). A `vertical-lr` subtree on a `vertical-rl`
-   page (not an orthogonal root) is still solved in the page's frame and
-   mispositioned (B25 (13)). An
+   page is a parallel flow root, laid out in its own mode (D1864), and an
+   absolute box in it is solved and walked in its own mode (D1865, above). An
    overflow-clipping ancestor no longer stops the walk: paint clips each
    band to that ancestor's fragment in the band's own column (D1830).
    If the containing block splits, first locate the fragment containing the

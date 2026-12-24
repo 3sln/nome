@@ -1,0 +1,165 @@
+D1864/D1865, B25 (13). Fixtures here (64* D1864, 65* D1865, left-* recorded,
+not fixed); 400x200px pages, body margin 0 (the engine rows' head). Local
+headless Chrome (--print-to-pdf, no headers), pdftoppm -r 96: per page the
+blue (B) and red (R) boxes' bounding boxes x,y,width,height#pixels in px.
+nome: the engine rows' `vis` on the same bodies (kin/scripts/engine.go,
+`D1864`/`D1865`), LU (64 a px), each fill's visible part; main c128eb776 (f98d29a95 the same)
+and after this change.
+
+64kids                 main   1 p0 [B24320,0,1280,12800 R23040,0,1280,12800]
+                       after  1 p0 [B12800,0,1280,12800 R14080,0,1280,12800]
+                       chrome 1 pages [B200,0,20,200#4000 R220,0,20,200#4000]
+64kids-lr              main   1 p0 [B0,0,1280,12800 R1280,0,1280,12800]
+                       after  1 p0 [B11520,0,1280,12800 R10240,0,1280,12800]
+                       chrome 1 pages [B180,0,20,200#4000 R160,0,20,200#4000]
+64auto                 main   1 p0 [B24320,0,1280,12800 R23040,0,1280,12800]
+                       after  1 p0 [B23040,0,1280,12800 R24320,0,1280,12800]
+                       chrome 1 pages [B360,0,20,200#4000 R380,0,20,200#4000]
+64margins              main   1 p0 [B24000,0,1280,12800 R13760,0,640,12800]
+                       after  1 p0 [B14720,0,1280,12800 R13760,0,640,12800]
+                       chrome 1 pages [B230,0,20,200#4000 R215,0,10,200#2000]
+64kid-margins          main   1 p0 [B23360,0,1280,12800 R21440,0,1280,12800]
+                       after  1 p0 [B16960,0,1280,12800 R18880,0,1280,12800]
+                       chrome 1 pages [B265,0,20,200#4000 R295,0,20,200#4000]
+64border               main   1 p0 [B23296,0,1280,12800]
+                       after  1 p0 [B15744,0,1280,12800]
+                       chrome 1 pages [B246,0,20,200#4000]
+64float                main   1 p0 [B24320,0,1280,6400]
+                       after  1 p0 [B16000,0,1280,6400]
+                       chrome 1 pages [B250,0,20,100#2000]
+64cell                 main   1 p0 [B24320,0,1280,6400]
+                       after  1 p0 [B16000,0,1280,6400]
+                       chrome 1 pages [B250,0,20,100#2000]
+64table                main   1 p0 [B24320,0,1280,6400 R22400,0,1920,6400]
+                       after  1 p0 [B22400,0,1280,6400 R23680,0,1920,6400]
+                       chrome 1 pages [B350,0,20,100#2000 R370,0,30,100#3000]
+64flex                 main   1 p0 [B24320,0,1280,12800 R23040,0,1280,12800]
+                       after  1 p0 [B16000,0,1280,12800 R17280,0,1280,12800]
+                       chrome 1 pages [B250,0,20,200#4000 R270,0,20,200#4000]
+64flex-item            main   1 p0 [B24320,0,1280,12800 R23040,0,1280,12800]
+                       after  1 p0 [B16000,0,1280,12800 R17280,0,1280,12800]
+                       chrome 1 pages [B250,0,20,200#4000 R270,0,20,200#4000]
+64grid                 main   1 p0 [B24320,0,1280,12800 R19520,0,1280,12800]
+                       after  1 p0 [B16000,0,1280,12800 R20800,0,1280,12800]
+                       chrome 1 pages [B250,0,20,200#4000 R325,0,20,200#4000]
+64multicol             main   1 p0 [B22400,0,3200,6400 R12800,0,9600,6400 R19200,6400,6400,6400]
+                       after  1 p0 [B12800,0,3200,6400 R16000,0,9600,6400 R12800,6400,6400,6400]
+                       chrome 1 pages [B200,0,50,100#5000 R200,0,200,200#25000]
+64ctl-sideways         main   1 p0 [B24320,0,1280,12800]
+                       after  1 p0 [B24320,0,1280,12800]
+                       chrome 1 pages [B380,0,20,200#4000]
+64ctl-rtl              main   1 p0 [B9600,0,3200,1280]
+                       after  1 p0 [B9600,0,3200,1280]
+                       chrome 1 pages [B150,0,50,20#1000]
+65plain                main   1 p0 [B22400,0,2560,1280]
+                       after  1 p0 [B13440,0,2560,1280]
+                       chrome 1 pages [B210,0,40,20#800]
+65mc                   main   1 p0 [B22400,0,2560,1280]
+                       after  1 p0 [B13440,0,2560,1280]
+                       chrome 1 pages [B210,0,40,20#800]
+65after-left           main   1 p0 [B19200,0,2560,1280]
+                       after  1 p0 [B16640,0,2560,1280]
+                       chrome 1 pages [B260,0,40,20#800]
+65after-right          main   1 p0 [B16640,0,2560,1280]
+                       after  1 p0 [B19200,0,2560,1280]
+                       chrome 1 pages [B300,0,40,20#800]
+65root-static          main   1 p0 [B21120,0,2560,1280]
+                       after  1 p0 [B14720,0,2560,1280]
+                       chrome 1 pages [B230,0,40,20#800]
+65border-left          main   1 p0 [B23680,0,1280,1280]
+                       after  1 p0 [B15744,0,1280,1280]
+                       chrome 1 pages [B246,0,20,20#400]
+65border-right         main   1 p0 [B15360,0,1280,1280]
+                       after  1 p0 [B24064,0,1280,1280]
+                       chrome 1 pages [B376,0,20,20#400]
+65border-static        main   1 p0 [B22720,0,1280,1280]
+                       after  1 p0 [B16704,0,1280,1280]
+                       chrome 1 pages [B261,0,20,20#400]
+65pct-bottom           main   1 p0 [B22400,11200,1280,1280]
+                       after  1 p0 [B17920,11200,1280,1280]
+                       chrome 1 pages [B280,175,20,20#400]
+65margin-right         main   1 p0 [B16768,0,1280,1280]
+                       after  1 p0 [B23552,0,1280,1280]
+                       chrome 1 pages [B368,0,20,20#400]
+65both                 main   1 p0 [B22400,0,2560,1280]
+                       after  1 p0 [B13440,0,2560,1280]
+                       chrome 1 pages [B210,0,40,20#800]
+65fixed                main   1 p0 [B1920,0,1280,1280]
+                       after  1 p0 [B22400,0,1280,1280]
+                       chrome 1 pages [B350,0,20,20#400]
+65fixed-static         main   1 p0 [B20800,0,1280,1280]
+                       after  1 p0 [B14400,0,1280,1280]
+                       chrome 1 pages [B225,0,20,20#400]
+65icb-static           main   1 p0 [B20800,0,1280,1280]
+                       after  1 p0 [B14400,0,1280,1280]
+                       chrome 1 pages [B225,0,20,20#400]
+65out-static           main   1 p0 [B22784,0,1280,1280]
+                       after  1 p0 [B16192,0,1280,1280]
+                       chrome 1 pages [B253,0,20,20#400]
+65box-kids             main   1 p0 [B18560,0,1280,1280 R17280,0,1280,1280]
+                       after  1 p0 [B18560,0,1280,1280 R19840,0,1280,1280]
+                       chrome 1 pages [B290,0,20,20#400 R310,0,20,20#400]
+65box-static           main   1 p0 [B23104,0,1280,1280]
+                       after  1 p0 [B22784,0,1280,1280]
+                       chrome 1 pages [B356,0,20,20#400]
+65box-flex             main   1 p0 [B23680,0,1280,6400 R21760,0,1920,6400]
+                       after  1 p0 [B7040,0,1280,6400 R8320,0,1920,6400]
+                       chrome 1 pages [B110,0,20,100#2000 R130,0,30,100#3000]
+65nested               main   1 p0 [B23360,960,1280,1280]
+                       after  1 p0 [B16960,960,1280,1280]
+                       chrome 1 pages [B265,15,20,20#400]
+65lr-page              main   1 p0 [B10240,0,1280,1280 R3520,3200,1280,1280]
+                       after  1 p0 [B3200,0,1280,1280 R9920,3200,1280,1280]
+                       chrome 1 pages [B50,0,20,20#400 R155,50,20,20#400]
+65mc-250               main   1 p0 [B19840,6400,2560,1280]
+                       after  1 p0 [B16000,6400,2560,1280]
+                       chrome 1 pages [B250,100,40,20#800]
+65mc-190               main   1 p0 [B12800,0,640,1280 B23680,6400,1920,1280]
+                       after  1 p0 [B24960,0,640,1280 B12800,6400,1920,1280]
+                       chrome 1 pages [B200,0,200,120#800]
+65mc-static            main   1 p0 [B19840,6400,2560,1280]
+                       after  1 p0 [B16000,6400,2560,1280]
+                       chrome 1 pages [B250,100,40,20#800]
+65ctl-rtl              main   1 p0 [B7040,0,2560,1280]
+                       after  1 p0 [B7040,0,2560,1280]
+                       chrome 1 pages [B110,0,40,20#800]
+65ctl-ortho            main   1 p0 [B3840,0,2560,1280]
+                       after  1 p0 [B3840,0,2560,1280]
+                       chrome 1 pages [B60,0,40,20#800]
+65back-cb              main   1 p0 [B16192,0,2560,1280]
+                       after  1 p0 [B17088,0,2560,1280]
+                       chrome 1 pages [B267,0,40,20#800]
+65back-static          main   1 p0 [B21120,0,2560,1280]
+                       after  1 p0 [B17920,0,2560,1280]
+                       chrome 1 pages [B280,0,40,20#800]
+64rtl                  main   1 p0 [B24320,9600,1280,3200]
+                       after  1 p0 [B16000,9600,1280,3200]
+                       chrome 1 pages [B250,150,20,50#1000]
+65inline-cb            main   1 p0 [B23765,768,1280,1280]
+                       after  1 p0 [B16555,768,1280,1280]
+                       chrome 1 pages [B258,12,20,20#400]
+
+Every after value is Chrome's (65inline-cb's text sets it at 258.67px, Chrome's raster at 258; Chrome's bounding box joins two red fills in
+64multicol and the two pieces of 65mc-190, 390,0,10,20 and 200,100,30,20).
+
+64text (text, not a row: `vis` lists fills): the PDF, pdftoppm -r 96,
+blue "ab" and red "c" in a vertical-lr block on a vertical-rl page:
+  main   B380,2,14,20#58 R350,2,10,8#21   (lines right to left)
+  after  B210,2,14,20#58 R240,2,10,8#21
+  chrome B208,2,15,20#67 R238,2,11,8#23   (glyph rasters 2px apart, as on
+                                           a plain vertical-rl page)
+
+LEFT, recorded (left-*.html; after / Chrome):
+  left-m-pages   a 600px auto-width vertical-lr block on 400px vertical-rl
+                 pages: nome fragments it in its own block direction
+                 (p0 B0,0,300,200 R300,0,100,200; p1 R200,0,200,200), Chrome
+                 slices it as monolithic from its physical right (p0
+                 B0,0,100,200 R100,0,300,200; p1 B200,0,200,200). Nothing is
+                 lost either way; css-break-3 does not say which.
+  left-m-pages2  the same after a 100px block: Chrome moves it whole to page
+                 two, nome breaks it (p0 B0,0,250,200 R250,0,50,200; p1
+                 R350,0,50,200).
+  left-a-page2   an absolute box at left:450px in a 600px vertical-lr
+                 relative block: both engines draw it on page one at x 250.
+
+

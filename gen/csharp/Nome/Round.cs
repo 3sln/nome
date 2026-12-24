@@ -8295,6 +8295,20 @@ internal static class Round {
         int mt = Blocklayout.BlMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()));
         return Fragment.FrChildBlock(frags, links, fp, best) + (Fragment.FrAt(frags, prev, Fragment.FfBlockSize()) + RdCollapse(mb, mt));
     }
+    internal static int RdFlipRoot(Port.Cells model, Port.Cells parents, int b) {
+        // D1865: the parallel flow root `b` is laid out in (`bm-flip-mode`,
+        // itself or the nearest one above it), or -1.
+        int x = b;
+        int steps = 0;
+        while (((x >= 0) && (x < Port.CellsLen(parents))) && (steps < Port.CellsLen(parents))) {
+            if (Blocklayout.BmFlipMode(model, x) >= 0) {
+                return x;
+            }
+            x = Port.CellsAt(parents, x);
+            steps += 1;
+        }
+        return -1;
+    }
     internal static int RdOrthoRoot(Port.Cells model, Port.Cells parents, int b) {
         // D1424: the orthogonal flow root `b` is laid out in -- itself or
         // the nearest one above it (`bm-ortho-mode`) -- or -1 for the
@@ -8711,6 +8725,60 @@ internal static class Round {
                             }
                         }
                     }
+                    // D1865: A PARALLEL FLOW ROOT's offsets are in its own frame
+                    // (`bm-flip-mode`), and a box whose own mode is parallel to the
+                    // page's but another is solved in that mode (`rd-fx-one`). Where
+                    // the parent's frame `fm65` and the containing block's are one,
+                    // the offsets are that frame's: another than the solve's `sm65`,
+                    // `rd-fx-dir`'s bit 64 has `rd-fx-hypo-block` measure them from
+                    // the containing block's far side. Where the parent is in such a
+                    // root and the containing block outside it, the carry summed the
+                    // root's inner links, in its frame, with the page's: on the page's
+                    // block axis the margin box ENDS (bit 2) at the root's place plus
+                    // its extent less the inner start, and bit 64 again where the
+                    // solve's mode is not the page's.
+                    int fl65 = Blocklayout.BmFlipMode(model, box);
+                    int sm65 = mode;
+                    if ((fl65 >= 0) && (Wm.WmVertical(fl65) == Wm.WmVertical(mode))) {
+                        sm65 = fl65;
+                    }
+                    if (fr < 0) {
+                        int frp = RdFlipRoot(model, parents, parent);
+                        int fm65 = mode;
+                        int cbin = 0;
+                        if (frp >= 0) {
+                            fm65 = Blocklayout.BmFlipMode(model, frp);
+                        }
+                        if (cb < 0) {
+                            if (frp < 0) {
+                                cbin = 1;
+                            }
+                        } else if (RdFlipRoot(model, parents, cb) == frp) {
+                            cbin = 1;
+                        }
+                        if (Wm.WmVertical(fm65) == Wm.WmVertical(mode)) {
+                            if (cbin == 1) {
+                                if (fm65 != sm65) {
+                                    hd += 64;
+                                    turned = 1;
+                                }
+                            } else if (fm65 != mode) {
+                                int frf = RdFirstIx(frags, fix, frp);
+                                if (frf >= 0) {
+                                    int c2 = RdCarryIx(frags, links, pix, frf, top, 1);
+                                    if (top >= 0) {
+                                        c2 -= Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockStart());
+                                    }
+                                    hb = ((2 * c2) + Fragment.FrAt(frags, frf, Fragment.FfBlockSize())) - hb;
+                                    hd += 2;
+                                    if (sm65 != mode) {
+                                        hd += 64;
+                                    }
+                                    turned = 1;
+                                }
+                            }
+                        }
+                    }
                     // D1557: a sole item's alignment, on the frame's own
                     // axes only (a turned frame keeps its start).
                     if (turned == 0) {
@@ -8764,7 +8832,7 @@ internal static class Round {
         }
         return Layoutplans.MpEval(model, box, slot, size, RdFxInset(@fixed, i, f, f + (RdFxInlineStartPct() - RdFxInlineStart()), size));
     }
-    internal static int RdFxHypoBlock(Port.Cells model, Port.Cells @fixed, int i, int box, int h) {
+    internal static int RdFxHypoBlock(Port.Cells model, Port.Cells @fixed, int i, int box, int h, int room) {
         // Row `i`'s static block offset for the ladder, the margin box's
         // start. D1430: where `rd-statics` set `rd-fx-dir`'s bit 2 the row
         // holds where the margin box ENDS (a frame read from the far edge), so
@@ -8774,6 +8842,16 @@ internal static class Round {
         int hb = RdFxAt(@fixed, i, RdFxBlockHypo());
         int m = (h + Blocklayout.BlMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()))) + Blocklayout.BlMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockEnd()));
         int kb = (RdFxAt(@fixed, i, RdFxDir()) & 48) / 16;
+        // D1865: bit 64, a row `rd-statics` read on the page's block axis
+        // for a box solved in a parallel mode, measured from the far side
+        // of the containing block's `room`: a start there is an end here.
+        if ((RdFxAt(@fixed, i, RdFxDir()) & 64) == 64) {
+            if ((RdFxAt(@fixed, i, RdFxDir()) & 2) == 0) {
+                return (room - hb) - m;
+            } else {
+                return room - hb;
+            }
+        }
         if (kb > 0) {
             return hb - ((kb * m) / 2);
         }
@@ -8803,7 +8881,7 @@ internal static class Round {
         int bs = RdFxTurnedInset(model, box, @fixed, i, om, mode, Wm.LgBlockStart(), room);
         int be = RdFxTurnedInset(model, box, @fixed, i, om, mode, Wm.LgBlockEnd(), room);
         Positioned.PoInline(avail, 0, 0, 0, 0, w, ls, le, Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()), RdFxHypoInline(@fixed, i, (w + Blocklayout.BlMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()))) + Blocklayout.BlMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()))), w, w, rtl, poi);
-        Positioned.PoBlock(room, 0, 0, 0, 0, h, bs, be, Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockEnd()), RdFxHypoBlock(model, @fixed, i, box, h), h, pob);
+        Positioned.PoBlock(room, 0, 0, 0, 0, h, bs, be, Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockEnd()), RdFxHypoBlock(model, @fixed, i, box, h, room), h, pob);
         int pw = Geom.GmWidth(pga, pgr, mode);
         int ph = Geom.GmHeight(pga, pgr, mode);
         int cw = Geom.GmWidth(w, h, mode);
@@ -8838,6 +8916,17 @@ internal static class Round {
         // lay the box's own contents out in its own mode.
         if ((RdFxAt(@fixed, i, RdFxDir()) & 1) == 1) {
             rtl = 1;
+        }
+        // D1865: A BOX IN A MODE PARALLEL TO `mode` BUT ANOTHER
+        // (`bm-flip-mode`: `vertical-lr` on a `vertical-rl` page) is solved
+        // and laid out in its own mode: its insets, margins and edges are
+        // that mode's, and the two frames share both extents. The caller
+        // gives `oi`, `ob` and the static position in it (`rd-flip-frame`).
+        int fl = Blocklayout.BmFlipMode(model, box);
+        if ((fl >= 0) && (fl != mode)) {
+            if (Wm.WmVertical(fl) == Wm.WmVertical(mode)) {
+                return RdFxOne(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, page, i, avail, room, fl, dir, oi, ob, pga, pgr);
+            }
         }
         int om = Blocklayout.BmOrthoMode(model, box);
         if ((om >= 0) && (om != mode)) {
@@ -8929,7 +9018,7 @@ internal static class Round {
         // asks for it.
         int bs = Layoutplans.MpEval(model, box, 100, room, RdFxInset(@fixed, i, RdFxBlockStart(), RdFxBlockStartPct(), room));
         int be = Layoutplans.MpEval(model, box, 101, room, RdFxInset(@fixed, i, RdFxBlockEnd(), RdFxBlockEndPct(), room));
-        Positioned.PoBlock(room, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockEnd()), Blocklayout.BmAt(model, box, Blocklayout.BmBlockSize()), bs, be, Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockEnd()), RdFxHypoBlock(model, @fixed, i, box, Fragment.FrAt(frags, frag, Fragment.FfBlockSize())), Lu.LuClamp(Fragment.FrAt(frags, frag, Fragment.FfBlockSize()) - (Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockEnd()))), pob);
+        Positioned.PoBlock(room, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockEnd()), Blocklayout.BmAt(model, box, Blocklayout.BmBlockSize()), bs, be, Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockEnd()), RdFxHypoBlock(model, @fixed, i, box, Fragment.FrAt(frags, frag, Fragment.FfBlockSize()), room), Lu.LuClamp(Fragment.FrAt(frags, frag, Fragment.FfBlockSize()) - (Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockEnd()))), pob);
         // AND THE POINT IS PHYSICAL (D931), as every other placement is:
         // the page area's corner in its mode, measured from whichever
         // edges the mode says, with the box's own size taken off a far one.
@@ -9391,6 +9480,45 @@ internal static class Round {
         Port.CellsPush(@out, RdFpAt(flow, frow, RdFpPage()));
         return 1;
     }
+    internal static int RdFlipOrigin(Port.Cells frags, Port.Cells model, Port.Cells facts, Port.Cells flow, Port.Cells fch, Port.Cells placed, Port.Cells fix, int cb, int fm, int mode, int avail, int room, Port.Cells @out) {
+        Port.CellsDrop(@out, 0);
+        if (cb < 0) {
+            return 0;
+        }
+        int f = -1;
+        int x = 0;
+        int y = 0;
+        int page = 0;
+        int frow = RdFchHead(fch, cb);
+        if (frow >= 0) {
+            f = RdFpAt(flow, frow, RdFpFrag());
+            x = RdFpAt(flow, frow, RdFpInline());
+            y = RdFpAt(flow, frow, RdFpBlock());
+            page = RdFpAt(flow, frow, RdFpPage());
+        } else {
+            int prow = RdFirstPlacement(placed, cb);
+            if (prow >= 0) {
+                f = RdFpAt(placed, prow, RdFpFrag());
+                x = RdFpAt(placed, prow, RdFpInline());
+                y = RdFpAt(placed, prow, RdFpBlock());
+                page = RdFpAt(placed, prow, RdFpPage());
+            }
+        }
+        if (f < 0) {
+            return 0;
+        }
+        int cmode = Fragment.FrAt(frags, f, Fragment.FfFlow());
+        int pw = Geom.GmWidth(avail, room, mode);
+        int ph = Geom.GmHeight(avail, room, mode);
+        int cw = Geom.GmWidth(Fragment.FrAt(frags, f, Fragment.FfInlineSize()), Fragment.FrAt(frags, f, Fragment.FfBlockSize()), Fragment.FrAt(frags, f, Fragment.FfMode()));
+        int ch = Geom.GmHeight(Fragment.FrAt(frags, f, Fragment.FfInlineSize()), Fragment.FrAt(frags, f, Fragment.FfBlockSize()), Fragment.FrAt(frags, f, Fragment.FfMode()));
+        int @is = Wm.WmPhysical(Wm.LgInlineStart(), fm, Wm.WmLtr());
+        int bs = Wm.WmPhysical(Wm.LgBlockStart(), fm, Wm.WmLtr());
+        Port.CellsPush(@out, Geom.GmInlineOffset(x, y, fm, Wm.WmLtr(), pw, ph, cw, ch) + RdPhysBorder(model, facts, cb, cmode, @is));
+        Port.CellsPush(@out, Geom.GmBlockOffset(x, y, fm, Wm.WmLtr(), pw, ph, cw, ch) + RdPhysBorder(model, facts, cb, cmode, bs));
+        Port.CellsPush(@out, page);
+        return 1;
+    }
     public static int RdAbsoluteRange(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells abstokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells parents, Port.Cells pix, Port.Cells fix, Port.Cells fch, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells abs, Port.Cells posn, Port.Cells state, Port.Cells flow, Port.Cells icb, int avail, int room, int mode, int dir, int from, int upto, Port.Cells origins) {
         // `rd-absolute`'s rows `from` to `upto`, appended to `placed` in
         // row order (BG1b, D1637); `parents` is `po-parents`' index, `pix`
@@ -9500,6 +9628,8 @@ internal static class Round {
                         ob = Geom.GmBlockOffset(x58, y58, cm58, Wm.WmLtr(), pw58, ph58, cw58, ch58) + Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockStart());
                     }
                 }
+                // D1865: else a box in a parallel mode not the page's, in
+                // its own frame (`rd-flip-origin`).
                 if ((cm58 < 0) && (irow < 0)) {
                     Port.Cells ocb59 = Port.NewCells();
                     if (RdOrthoCb(frags, model, facts, parents, flow, fch, cb, mode, avail, room, ocb59) == 1) {
@@ -9508,6 +9638,36 @@ internal static class Round {
                         wide = Port.CellsAt(ocb59, 2);
                         tall = Port.CellsAt(ocb59, 3);
                         page = Port.CellsAt(ocb59, 4);
+                    } else {
+                        int fl65 = Blocklayout.BmFlipMode(model, box);
+                        int fm65 = mode;
+                        if (((fl65 >= 0) && (fl65 != mode)) && (Wm.WmVertical(fl65) == Wm.WmVertical(mode))) {
+                            fm65 = fl65;
+                        }
+                        // in the page's own frame too where the containing
+                        // block is in a parallel flow root, whose links are
+                        // its own frame's.
+                        if ((fm65 != mode) || (RdFlipRoot(model, parents, cb) >= 0)) {
+                            sm58 = fm65;
+                            framed58 = 1;
+                            if (cb < 0) {
+                                oi = 0;
+                                ob = 0;
+                            } else if (RdFlipOrigin(frags, model, facts, flow, fch, placed, fix, cb, fm65, mode, avail, room, ocb59) == 1) {
+                                oi = Port.CellsAt(ocb59, 0);
+                                ob = Port.CellsAt(ocb59, 1);
+                                page = Port.CellsAt(ocb59, 2);
+                            }
+                        }
+                    }
+                }
+                // D1865: an inline containing block's rectangle is the page's
+                // (`ir-cb-rects`); a box solved in a parallel mode not the
+                // page's measures its block origin from the far side.
+                if (irow >= 0) {
+                    int fl65i = Blocklayout.BmFlipMode(model, box);
+                    if (((fl65i >= 0) && (fl65i != mode)) && (Wm.WmVertical(fl65i) == Wm.WmVertical(mode))) {
+                        ob = (room - ob) - tall;
                     }
                 }
                 RdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, sm58, dir, oi, ob, sa58, sr58);
@@ -10207,11 +10367,15 @@ internal static class Round {
                 }
                 // D1858: in an orthogonal multicol's own mode where
                 // `rd-absolute` solved the box in it (`rd-col-frame`).
+                // D1865: or in its own parallel mode (`rd-flip-origin`).
                 int cm58 = RdColFrame(model, parents, cb, mode);
+                int fl65 = Blocklayout.BmFlipMode(model, box);
                 if (cm58 >= 0) {
                     sm58 = cm58;
                     sa58 = RdFrameArea(avail, room, mode, cm58, 0);
                     sr58 = RdFrameArea(avail, room, mode, cm58, 1);
+                } else if ((fl65 >= 0) && (Wm.WmVertical(fl65) == Wm.WmVertical(mode))) {
+                    sm58 = fl65;
                 }
                 if (RdAbsColumns(frags, links, pix, model, facts, brk, flow, fch, results, lines, heights, placed, row, origin, nested - 2, sm58, Geom.GmWidth(avail, room, mode), bands) == 1) {
                     while (k < Port.CellsLen(bands)) {

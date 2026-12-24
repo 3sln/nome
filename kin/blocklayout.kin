@@ -76,7 +76,7 @@
             [nome.sizing :refer [sz-inline sz-auto sz-is-auto sz-size
                                  sz-margin-start sz-margin-end sz-no-max
                                  sz-inline-mm]]
-            [nome.wm :refer [wm-ltr wm-rtl wm-physical lg-block-start lg-inline-start]]
+            [nome.wm :refer [wm-ltr wm-rtl wm-physical wm-vertical lg-block-start lg-inline-start]]
             [nome.strut :refer [st-push st-append st-value st-reset st-collapse
                                 st-drop-to st-count st-with st-collapse]]
             [nome.breaks :refer [bk-auto bk-class-a bk-class-b bk-must bk-no
@@ -689,6 +689,25 @@
   (if (< box 0) (return -1))
   (if (>= box (bm-count model)) (return -1))
   (return (- (quot (bit-and (cells-at model (+ (* box (bm-stride)) (bm-border-box))) 448) 64) 1)))
+
+(defn ^:pub ^I32 bm-set-flip [^:mut ^Cells model ^I32 box ^I32 mode]
+  (comment "D1864: mark `box` a PARALLEL FLOW ROOT whose content is laid out in")
+  (comment "`mode`, a writing mode parallel to its parent's but another")
+  (comment "(css-writing-modes-4 3.1: a block container whose `writing-mode`")
+  (comment "differs from its parent's establishes an independent formatting")
+  (comment "context; its block flow direction is its own): bits 8192, 16384")
+  (comment "and 32768 of the `box-sizing` cell hold the mode plus one.")
+  (let [^I32 at (+ (* box (bm-stride)) (bm-border-box))
+        ^I32 flags (cells-at model at)]
+    (cells-set model at (+ (- flags (bit-and flags 57344)) (* (+ mode 1) 8192))))
+  (return 0))
+
+(defn ^:pub ^I32 bm-flip-mode [^Cells model ^I32 box]
+  (comment "The mode a parallel flow root's content is laid out in")
+  (comment "(`bm-set-flip`), or -1 for every other box.")
+  (if (< box 0) (return -1))
+  (if (>= box (bm-count model)) (return -1))
+  (return (- (quot (bit-and (cells-at model (+ (* box (bm-stride)) (bm-border-box))) 57344) 8192) 1)))
 
 (defn ^I32 bm-less-edges [^I32 v ^I32 edges]
   (comment "A border-box length as a content-box one: less the edges, never")
@@ -18282,6 +18301,22 @@
       (return (bl-ortho frags links results struts kidbuf boxes kids facts cands
                         model flts brk lines tokens intr heights box avail kind
                         om mode))))
+  (comment "D1864: A PARALLEL FLOW ROOT (`bm-flip-mode`: `vertical-lr` in a")
+  (comment "`vertical-rl` flow, or the reverse) is laid out in its own mode and")
+  (comment "direction, so its children's links and its lines are in its block")
+  (comment "flow direction (`ff-flow`); its fragment is its parent's (`ff-mode`),")
+  (comment "the two sizes being parallel. It still fragments: the walk is the")
+  (comment "same one, only the mode its fragments carry differs.")
+  (let [^I32 flm (bm-flip-mode model box)
+        ^I32 fld (af-at facts box (af-dir))]
+    (if (and (>= flm 0) (!= flm mode))
+      (if (== (wm-vertical flm) (wm-vertical mode))
+        (let [^I32 f (bl-layout-body frags links results struts kidbuf boxes kids facts
+                                     cands model flts brk lines tokens intr heights box
+                                     avail room upto kind flm fld)]
+          (if (>= f 0)
+            (cells-set frags (+ (* f (fr-stride)) (ff-mode)) mode))
+          (return f)))))
   (if (== (bx-at boxes box (bf-inner)) (it-table))
     (if (>= (td-base model box) 0)
       (return (bl-table frags links results struts kidbuf boxes kids facts cands

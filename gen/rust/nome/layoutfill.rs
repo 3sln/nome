@@ -1722,6 +1722,128 @@ pub(crate) fn lo_orthogonal(boxes: &mut crate::port::Cells, nodes: &mut crate::p
     }
     return got;
 }
+pub(crate) fn lo_flip_roots(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, imgs: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, parents: &mut crate::port::Cells, root_box: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    let mut got: i32 = 0;
+    let grids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    while b < n {
+        crate::port::cells_push(grids, -1);
+        b += 1;
+    }
+    b = 0;
+    while b < n {
+        if bx_at(boxes, b, bf_inner()) == it_table() {
+            let wrap: i32 = crate::port::cells_at(parents, b);
+            if wrap >= 0 {
+                if (bx_at(boxes, wrap, bf_el()) < 0) && (bx_at(boxes, wrap, bf_inner()) == it_flow_root()) {
+                    crate::port::cells_set(grids, wrap, b);
+                }
+            }
+        }
+        b += 1;
+    }
+    b = 0;
+    while b < n {
+        let mut el: i32 = bx_at(boxes, b, bf_el());
+        let pb: i32 = crate::port::cells_at(parents, b);
+        let grid: i32 = crate::port::cells_at(grids, b);
+        let mut mrow: i32 = b * bm_stride();
+        let mut mbox: i32 = b;
+        let inner: i32 = bx_at(boxes, b, bf_inner());
+        let mut ok: i32 = 1;
+        let mut pel: i32 = -1;
+        let mut up: i32 = pb;
+        let mut kind: i32 = 0;
+        if grid >= 0 {
+            el = bx_at(boxes, grid, bf_el());
+            mrow = grid * bm_stride();
+            mbox = grid;
+        }
+        if (el < 0) || (pb < 0) {
+            ok = 0;
+        }
+        if ok == 1 {
+            if node_at(nodes, el, nf_kind()) != nk_element() {
+                ok = 0;
+            }
+        }
+        if pb == root_box {
+            ok = 0;
+        }
+        if bm_ortho_mode(model, b) >= 0 {
+            ok = 0;
+        }
+        if ok == 1 {
+            if pf_image_width(imgs, el) >= 0 {
+                ok = 0;
+            }
+            if sl_root(nodes, el) == 1 {
+                ok = 0;
+            }
+            if md_math(nodes, el) == 1 {
+                ok = 0;
+            }
+        }
+        // Which kind: 2 out of flow (the root's mode is the parent's,
+        // `rd-fx-one` solving it on the page), 1 a table cell, else a
+        // block-level box.
+        if ok == 1 {
+            if ut_word(t, rows, el, us_position(), kwt_out_of_flow()) >= 0 {
+                kind = 2;
+                up = root_box;
+            } else if inner == it_table_cell() {
+                kind = 1;
+            } else if (bx_at(boxes, b, bf_outer()) != ot_block()) || ((inner == it_table()) || ((inner >= it_table_row()) && (inner <= it_table_column_group()))) {
+                ok = 0;
+            }
+        }
+        while (ok == 1) && ((up >= 0) && (pel < 0)) {
+            pel = bx_at(boxes, up, bf_el());
+            if crate::port::cells_at(grids, up) >= 0 {
+                pel = bx_at(boxes, crate::port::cells_at(grids, up), bf_el());
+            }
+            up = crate::port::cells_at(parents, up);
+        }
+        if pel < 0 {
+            ok = 0;
+        }
+        if ok == 1 {
+            if (lo_mode(wmd, el) == lo_mode(wmd, pel)) || (or_perpendicular(lo_mode(wmd, el), lo_mode(wmd, pel)) == 1) {
+                ok = 0;
+            }
+        }
+        if ok == 1 {
+            let pm: i32 = lo_mode(wmd, pel);
+            let pd: i32 = wm_used_dir(pm, lo_dir(wmd, pel), wm_mixed());
+            let mut k: i32 = 0;
+            if kind != 0 {
+                k = 4;
+            }
+            while k < 4 {
+                let mut term: i32 = lg_block_start();
+                if k == 1 {
+                    term = lg_block_end();
+                }
+                if k == 2 {
+                    term = lg_inline_start();
+                }
+                if k == 3 {
+                    term = lg_inline_end();
+                }
+                let side: i32 = wm_physical(term, pm, pd);
+                crate::port::cells_set(model, mrow + (bm_margin_block_start() + k), ul_edge(t, rows, lens, el, ul_margin(), term, pm, pd));
+                bm_set_edge_pct(model, mbox, k, ul_pct(t, rows, lens, el, ul_margin() + side));
+                k += 1;
+            }
+            af_set(facts, b, af_bfc(), 1);
+            bm_set_flip(model, b, lo_mode(wmd, el));
+            got += 1;
+        }
+        b += 1;
+    }
+    return got;
+}
 pub(crate) fn lo_oof_path(t: &[u8], rows: &mut crate::port::Cells, wmd: &mut crate::port::Cells, boxes: &mut crate::port::Cells, parents: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, parent: i32) -> i32 {
     let mut up: i32 = parent;
     while up >= 0 {
@@ -2158,6 +2280,7 @@ pub fn lo_layout_facts_present(boxes: &mut crate::port::Cells, kids: &mut crate:
         lo_facts_cold(model, stash);
     }
     lo_orthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, root_box, facts, model);
+    lo_flip_roots(boxes, nodes, imgs, t, rows, lens, wmd, parents, root_box, facts, model);
     lo_table_dirs(t, rows, wmd, boxes, parents, facts);
     lo_cell_pct_blocks(t, rows, imgs, boxes, parents, facts, model);
     // A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:

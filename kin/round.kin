@@ -62,7 +62,7 @@
             [nome.tablelayout :refer [tl-flex-item]]
             [nome.ortho :refer [or-fit or-fallback or-column-width or-used-inline]]
             [nome.intrinsic :refer [in-turn in-content-min]]
-            [nome.blocklayout :refer [bl-mc-abs-reach bm-kept-inline-pct bm-resolve-edges-in bm-bound-pct bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
+            [nome.blocklayout :refer [bl-mc-abs-reach bm-kept-inline-pct bm-resolve-edges-in bm-bound-pct bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-flip-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
                                       bl-token-at bl-split-base bl-fragment-room
                                       bl-pend-clear bl-pend-clear-tag bl-pend-unknown-tag
                                       bl-pend-at bl-pend-tagged bl-pend-end bl-pend-open bl-grid-reach-cell bl-float-cell
@@ -8078,6 +8078,17 @@
                    (+ (fr-at frags prev (ff-block-size))
                       (rd-collapse mb mt))))))))
 
+(defn ^I32 rd-flip-root [^Cells model ^Cells parents ^I32 b]
+  (comment "D1865: the parallel flow root `b` is laid out in (`bm-flip-mode`,")
+  (comment "itself or the nearest one above it), or -1.")
+  (let [^:mut ^I32 x b ^:mut ^I32 steps 0]
+    (while (and (and (>= x 0) (< x (cells-len parents))) (< steps (cells-len parents)))
+      (do (if (>= (bm-flip-mode model x) 0)
+            (return x))
+          (set x (cells-at parents x))
+          (set steps (+ steps 1)))))
+  (return -1))
+
 (defn ^I32 rd-ortho-root [^Cells model ^Cells parents ^I32 b]
   (comment "D1424: the orthogonal flow root `b` is laid out in -- itself or")
   (comment "the nearest one above it (`bm-ortho-mode`) -- or -1 for the")
@@ -8506,6 +8517,44 @@
                                           (wm-physical (lg-inline-start) mode (wm-ltr)))
                                     (do (set hi (+ fpi fbb)) (set hd (+ (wm-ltr) ebit)))
                                     (do (set hi (+ (- cbi (+ fpi fpis)) fbb)) (set hd (+ (wm-rtl) ebit))))))))))
+                      (comment "D1865: A PARALLEL FLOW ROOT's offsets are in its own frame")
+                      (comment "(`bm-flip-mode`), and a box whose own mode is parallel to the")
+                      (comment "page's but another is solved in that mode (`rd-fx-one`). Where")
+                      (comment "the parent's frame `fm65` and the containing block's are one,")
+                      (comment "the offsets are that frame's: another than the solve's `sm65`,")
+                      (comment "`rd-fx-dir`'s bit 64 has `rd-fx-hypo-block` measure them from")
+                      (comment "the containing block's far side. Where the parent is in such a")
+                      (comment "root and the containing block outside it, the carry summed the")
+                      (comment "root's inner links, in its frame, with the page's: on the page's")
+                      (comment "block axis the margin box ENDS (bit 2) at the root's place plus")
+                      (comment "its extent less the inner start, and bit 64 again where the")
+                      (comment "solve's mode is not the page's.")
+                      (let [^I32 fl65 (bm-flip-mode model box)
+                            ^:mut ^I32 sm65 mode]
+                        (if (and (>= fl65 0) (== (wm-vertical fl65) (wm-vertical mode)))
+                          (set sm65 fl65))
+                        (if (< fr 0)
+                          (let [^I32 frp (rd-flip-root model parents parent)
+                                ^:mut ^I32 fm65 mode
+                                ^:mut ^I32 cbin 0]
+                            (if (>= frp 0) (set fm65 (bm-flip-mode model frp)))
+                            (if (< cb 0)
+                              (if (< frp 0) (set cbin 1))
+                              (if (== (rd-flip-root model parents cb) frp) (set cbin 1)))
+                            (if (== (wm-vertical fm65) (wm-vertical mode))
+                              (if (== cbin 1)
+                                (if (!= fm65 sm65)
+                                  (do (set hd (+ hd 64)) (set turned 1)))
+                                (if (!= fm65 mode)
+                                  (let [^I32 frf (rd-first-ix frags fix frp)]
+                                    (if (>= frf 0)
+                                      (let [^:mut ^I32 c2 (rd-carry-ix frags links pix frf top 1)]
+                                        (if (>= top 0)
+                                          (set c2 (- c2 (bm-at model cb (bm-border-block-start)))))
+                                        (set hb (- (+ (* 2 c2) (fr-at frags frf (ff-block-size))) hb))
+                                        (set hd (+ hd 2))
+                                        (if (!= sm65 mode) (set hd (+ hd 64)))
+                                        (set turned 1))))))))))
                       (comment "D1557: a sole item's alignment, on the frame's own")
                       (comment "axes only (a turned frame keeps its start).")
                       (if (== turned 0)
@@ -8554,7 +8603,7 @@
 ;; their own, because its own edges lie on the other axes and are inside the
 ;; fragment already -- so its offsets and `auto` margins (`lo-orthogonal`
 ;; reads them in its parent's mode) place a box of its physical size.
-(defn ^I32 rd-fx-hypo-block [^Cells model ^Cells fixed ^I32 i ^I32 box ^I32 h]
+(defn ^I32 rd-fx-hypo-block [^Cells model ^Cells fixed ^I32 i ^I32 box ^I32 h ^I32 room]
   (comment "Row `i`'s static block offset for the ladder, the margin box's")
   (comment "start. D1430: where `rd-statics` set `rd-fx-dir`'s bit 2 the row")
   (comment "holds where the margin box ENDS (a frame read from the far edge), so")
@@ -8565,6 +8614,13 @@
         ^I32 m (+ (+ h (bl-margin (bm-at model box (bm-margin-block-start))))
                   (bl-margin (bm-at model box (bm-margin-block-end))))
         ^I32 kb (quot (bit-and (rd-fx-at fixed i (rd-fx-dir)) 48) 16)]
+    (comment "D1865: bit 64, a row `rd-statics` read on the page's block axis")
+    (comment "for a box solved in a parallel mode, measured from the far side")
+    (comment "of the containing block's `room`: a start there is an end here.")
+    (if (== (bit-and (rd-fx-at fixed i (rd-fx-dir)) 64) 64)
+      (if (== (bit-and (rd-fx-at fixed i (rd-fx-dir)) 2) 0)
+        (return (- (- room hb) m))
+        (return (- room hb))))
     (if (> kb 0)
       (return (- hb (quot (* kb m) 2))))
     (if (== (bit-and (rd-fx-at fixed i (rd-fx-dir)) 2) 0)
@@ -8613,7 +8669,7 @@
       (po-block room 0 0 0 0 h bs be
                 (bm-at model box (bm-margin-block-start))
                 (bm-at model box (bm-margin-block-end))
-                (rd-fx-hypo-block model fixed i box h) h pob)
+                (rd-fx-hypo-block model fixed i box h room) h pob)
       (let [^I32 pw (gm-width pga pgr mode)
             ^I32 ph (gm-height pga pgr mode)
             ^I32 cw (gm-width w h mode)
@@ -8655,6 +8711,18 @@
     (comment "lay the box's own contents out in its own mode.")
     (if (== (bit-and (rd-fx-at fixed i (rd-fx-dir)) 1) 1)
       (set rtl 1))
+    (comment "D1865: A BOX IN A MODE PARALLEL TO `mode` BUT ANOTHER")
+    (comment "(`bm-flip-mode`: `vertical-lr` on a `vertical-rl` page) is solved")
+    (comment "and laid out in its own mode: its insets, margins and edges are")
+    (comment "that mode's, and the two frames share both extents. The caller")
+    (comment "gives `oi`, `ob` and the static position in it (`rd-flip-frame`).")
+    (let [^I32 fl (bm-flip-mode model box)]
+      (if (and (>= fl 0) (!= fl mode))
+        (if (== (wm-vertical fl) (wm-vertical mode))
+          (return (rd-fx-one frags links results struts kidbuf placed fxtokens
+                             cands poi pob boxes kids facts model flts brk lines
+                             intr heights fixed page i avail room fl dir oi ob
+                             pga pgr)))))
     (let [^I32 om (bm-ortho-mode model box)]
       (if (and (>= om 0) (!= om mode))
         (return (rd-fx-ortho frags links results struts kidbuf placed fxtokens
@@ -8768,7 +8836,7 @@
                 be
                 (bm-at model box (bm-margin-block-start))
                 (bm-at model box (bm-margin-block-end))
-                (rd-fx-hypo-block model fixed i box (fr-at frags frag (ff-block-size)))
+                (rd-fx-hypo-block model fixed i box (fr-at frags frag (ff-block-size)) room)
                 (lu-clamp (- (fr-at frags frag (ff-block-size))
                              (+ (bm-at model box (bm-edges-block-start))
                                 (bm-at model box (bm-edges-block-end)))))
@@ -9295,6 +9363,56 @@
       (cells-push out (rd-fp-at flow frow (rd-fp-page)))
       (return 1))))
 
+;; D1865 (B25 (13)): A BOX IN A MODE PARALLEL TO THE PAGE'S BUT ANOTHER
+;; (`bm-flip-mode`, a `vertical-lr` box on a `vertical-rl` page) is solved in
+;; its own mode (`rd-fx-one`), over the page area, whose two extents are the
+;; page's. Its containing block's padding box origin is read in that frame
+;; from where the containing block is (physical): its first flow row, or for
+;; one out of flow its placement; its borders on the frame's start sides
+;; (`rd-phys-border`). The carried origin (`rd-cb-origin`) summed the links
+;; above a parallel flow root, in the page's frame, with those inside it, in
+;; the root's, and took the containing block's start borders for the page's.
+;; Into `out`: inline origin, block origin, page. Answers 1, or 0 where the
+;; containing block has no place (the initial one is the page area's corner,
+;; nought in every frame).
+(defn ^I32 rd-flip-origin [^Cells frags ^Cells model ^Cells facts ^Cells flow
+                           ^Cells fch ^Cells placed ^:mut ^Cells fix ^I32 cb
+                           ^I32 fm ^I32 mode ^I32 avail ^I32 room ^:mut ^Cells out]
+  (cells-drop out 0)
+  (if (< cb 0)
+    (return 0))
+  (let [^:mut ^I32 f -1
+        ^:mut ^I32 x 0
+        ^:mut ^I32 y 0
+        ^:mut ^I32 page 0
+        ^I32 frow (rd-fch-head fch cb)]
+    (if (>= frow 0)
+      (do (set f (rd-fp-at flow frow (rd-fp-frag)))
+          (set x (rd-fp-at flow frow (rd-fp-inline)))
+          (set y (rd-fp-at flow frow (rd-fp-block)))
+          (set page (rd-fp-at flow frow (rd-fp-page))))
+      (let [^I32 prow (rd-first-placement placed cb)]
+        (if (>= prow 0)
+          (do (set f (rd-fp-at placed prow (rd-fp-frag)))
+              (set x (rd-fp-at placed prow (rd-fp-inline)))
+              (set y (rd-fp-at placed prow (rd-fp-block)))
+              (set page (rd-fp-at placed prow (rd-fp-page)))))))
+    (if (< f 0)
+      (return 0))
+    (let [^I32 cmode (fr-at frags f (ff-flow))
+          ^I32 pw (gm-width avail room mode)
+          ^I32 ph (gm-height avail room mode)
+          ^I32 cw (gm-width (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size)) (fr-at frags f (ff-mode)))
+          ^I32 ch (gm-height (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size)) (fr-at frags f (ff-mode)))
+          ^I32 is (wm-physical (lg-inline-start) fm (wm-ltr))
+          ^I32 bs (wm-physical (lg-block-start) fm (wm-ltr))]
+      (cells-push out (+ (gm-inline-offset x y fm (wm-ltr) pw ph cw ch)
+                         (rd-phys-border model facts cb cmode is)))
+      (cells-push out (+ (gm-block-offset x y fm (wm-ltr) pw ph cw ch)
+                         (rd-phys-border model facts cb cmode bs)))
+      (cells-push out page)
+      (return 1))))
+
 (defn ^:pub ^I32 rd-absolute-range [^:mut ^Cells frags ^:mut ^Cells links
                               ^:mut ^Cells results ^:mut ^Cells struts
                               ^:mut ^Cells kidbuf ^:mut ^Cells placed
@@ -9404,6 +9522,8 @@
                         (set oi (+ (gm-inline-offset x58 y58 cm58 (wm-ltr) pw58 ph58 cw58 ch58) iedge58))
                         (set ob (+ (gm-block-offset x58 y58 cm58 (wm-ltr) pw58 ph58 cw58 ch58)
                                    (bm-at model cb (bm-border-block-start))))))))
+                (comment "D1865: else a box in a parallel mode not the page's, in")
+                (comment "its own frame (`rd-flip-origin`).")
                 (if (and (< cm58 0) (< irow 0))
                   (let [^Cells ocb59 (new-cells)]
                     (if (== (rd-ortho-cb frags model facts parents flow fch cb mode avail room ocb59) 1)
@@ -9411,7 +9531,32 @@
                           (set ob (cells-at ocb59 1))
                           (set wide (cells-at ocb59 2))
                           (set tall (cells-at ocb59 3))
-                          (set page (cells-at ocb59 4))))))
+                          (set page (cells-at ocb59 4)))
+                      (let [^I32 fl65 (bm-flip-mode model box)
+                            ^:mut ^I32 fm65 mode]
+                        (if (and (and (>= fl65 0) (!= fl65 mode))
+                                 (== (wm-vertical fl65) (wm-vertical mode)))
+                          (set fm65 fl65))
+                        (comment "in the page's own frame too where the containing")
+                        (comment "block is in a parallel flow root, whose links are")
+                        (comment "its own frame's.")
+                        (if (or (!= fm65 mode) (>= (rd-flip-root model parents cb) 0))
+                          (do (set sm58 fm65)
+                              (set framed58 1)
+                              (if (< cb 0)
+                                (do (set oi 0) (set ob 0))
+                                (if (== (rd-flip-origin frags model facts flow fch placed fix cb fm65 mode avail room ocb59) 1)
+                                  (do (set oi (cells-at ocb59 0))
+                                      (set ob (cells-at ocb59 1))
+                                      (set page (cells-at ocb59 2)))))))))))
+                (comment "D1865: an inline containing block's rectangle is the page's")
+                (comment "(`ir-cb-rects`); a box solved in a parallel mode not the")
+                (comment "page's measures its block origin from the far side.")
+                (if (>= irow 0)
+                  (let [^I32 fl65i (bm-flip-mode model box)]
+                    (if (and (and (>= fl65i 0) (!= fl65i mode))
+                             (== (wm-vertical fl65i) (wm-vertical mode)))
+                      (set ob (- (- room ob) tall)))))
                 (rd-fx-one frags links results struts kidbuf placed abstokens
                            cands poi pob boxes kids facts model flts brk lines
                            intr heights abs page i wide tall sm58 dir oi ob sa58
@@ -10047,11 +10192,15 @@
                       (set origin (cells-at origins crow)))))
                 (comment "D1858: in an orthogonal multicol's own mode where")
                 (comment "`rd-absolute` solved the box in it (`rd-col-frame`).")
-                (let [^I32 cm58 (rd-col-frame model parents cb mode)]
+                (comment "D1865: or in its own parallel mode (`rd-flip-origin`).")
+                (let [^I32 cm58 (rd-col-frame model parents cb mode)
+                      ^I32 fl65 (bm-flip-mode model box)]
                   (if (>= cm58 0)
                     (do (set sm58 cm58)
                         (set sa58 (rd-frame-area avail room mode cm58 0))
-                        (set sr58 (rd-frame-area avail room mode cm58 1)))))
+                        (set sr58 (rd-frame-area avail room mode cm58 1)))
+                    (if (and (>= fl65 0) (== (wm-vertical fl65) (wm-vertical mode)))
+                      (set sm58 fl65))))
                 (if (== (rd-abs-columns frags links pix model facts brk flow fch
                                        results lines heights placed row origin (- nested 2)
                                        sm58 (gm-width avail room mode) bands) 1)

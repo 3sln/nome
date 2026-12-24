@@ -140,7 +140,7 @@
             [nome.lineclamp :refer [lc-plan lc-owner lc-start lc-follows lc-mark lc-suppress-after lc-ellipsis-text
                                     lc-auto-is lc-auto-limit lc-walk-to lc-clamp-abspos]]
             [nome.tabledata :refer [td-cold-at td-cold-owned td-cold-width td-cold-count]]
-            [nome.blocklayout :refer [bm-ortho-mode bm-set-content-block bm-set-clamped bm-set-clamp-point bm-clamp-point bm-at bm-stride bm-block-size bm-shrunk
+            [nome.blocklayout :refer [bm-ortho-mode bm-flip-mode bm-set-content-block bm-set-clamped bm-set-clamp-point bm-clamp-point bm-at bm-stride bm-block-size bm-shrunk
                                       bm-inline-of bm-margin-inline-start bm-margin-inline-end bm-flex-dir
                                       bm-edges-inline-start bm-edges-inline-end
                                       bm-edges-block-start
@@ -1933,6 +1933,9 @@
   (let [^:mut ^I32 x b ^:mut ^I32 steps 0]
     (while (and (and (>= x 0) (< x (cells-len up))) (< steps (cells-len up)))
       (do (if (>= (bm-ortho-mode model x) 0)
+            (return (bx-at boxes x (bf-el))))
+          (comment "D1864: or a parallel flow root, laid out in its own mode.")
+          (if (>= (bm-flip-mode model x) 0)
             (return (bx-at boxes x (bf-el))))
           (set x (cells-at up x))
           (set steps (+ steps 1)))))

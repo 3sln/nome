@@ -93,7 +93,7 @@
                                       bm-zero-auto-margins
                                       bm-set-compressible bm-set-explicit-min bm-set-explicit-min-block
                                       bm-at bm-mc-width bm-mc-count bm-mc-gap
-                                      bm-mc-fill bm-set-ortho bm-stride
+                                      bm-mc-fill bm-set-ortho bm-set-flip bm-ortho-mode bm-stride
                                       bm-margin-block-start bm-float bm-block-size bm-block-pct bm-align-self]]
             [nome.ortho :refer [or-perpendicular]]
             [nome.flexmain :refer [mn-flex-start mn-flex-end mn-center
@@ -1496,6 +1496,101 @@
         (set b (+ b 1))))
     (return got)))
 
+;; D1864 (B25 (13)): PARALLEL FLOW ROOTS. css-writing-modes-4 3.1: a block
+;; container whose `writing-mode` differs from its parent's establishes an
+;; independent formatting context, and its block flow direction is its own.
+;; Where the two modes are perpendicular that is an orthogonal flow root
+;; (`lo-orthogonal`); where they are PARALLEL (`vertical-lr` in a
+;; `vertical-rl` flow, `vertical-rl` in `vertical-lr`, or a `sideways-*` mode
+;; beside a `vertical-*` one) it was laid out in its parent's mode, so a
+;; `vertical-lr` block's children went right to left, its text was set
+;; horizontally (`vt-active`) and an absolute box in it was solved from the
+;; page's right edge. Each such box is marked `bm-set-flip` with its own
+;; mode, which layout lays its content out in (`bl-layout-body`), the text
+;; pass its lines (`tp-flow-el`), and `rd-fx-one` an absolutely positioned or
+;; fixed one in. Its MARGINS are re-read in its parent's mode and direction,
+;; as an orthogonal root's are: they place it in the parent's flow (an
+;; out-of-flow box keeps its own, being solved in its own mode; a table cell
+;; has none). A table is marked on its wrapper, its margins on the grid, as
+;; `lo-orthogonal` does; the table's own box, its rows, groups and columns
+;; (to which `writing-mode` does not apply) and inline-level boxes (laid out
+;; in their own mode by the text pass, `rd-ib-layout`) are not. Answers how
+;; many.
+(defn ^I32 lo-flip-roots [^Cells boxes ^Cells nodes ^Cells imgs ^Blob t ^Cells rows
+                          ^Cells lens ^Cells wmd ^Cells parents ^I32 root-box
+                          ^:mut ^Cells facts ^:mut ^Cells model]
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 got 0 ^Cells grids (new-cells)]
+    (while (< b n) (do (cells-push grids -1) (set b (+ b 1))))
+    (set b 0)
+    (while (< b n)
+      (do (if (== (bx-at boxes b (bf-inner)) (it-table))
+            (let [^I32 wrap (cells-at parents b)]
+              (if (>= wrap 0)
+                (if (and (< (bx-at boxes wrap (bf-el)) 0)
+                         (== (bx-at boxes wrap (bf-inner)) (it-flow-root)))
+                  (cells-set grids wrap b)))))
+          (set b (+ b 1))))
+    (set b 0)
+    (while (< b n)
+      (let [^:mut ^I32 el (bx-at boxes b (bf-el)) ^I32 pb (cells-at parents b)
+            ^I32 grid (cells-at grids b) ^:mut ^I32 mrow (* b (bm-stride)) ^:mut ^I32 mbox b
+            ^I32 inner (bx-at boxes b (bf-inner))
+            ^:mut ^I32 ok 1 ^:mut ^I32 pel -1 ^:mut ^I32 up pb ^:mut ^I32 kind 0]
+        (if (>= grid 0)
+          (do (set el (bx-at boxes grid (bf-el)))
+              (set mrow (* grid (bm-stride))) (set mbox grid)))
+        (if (or (< el 0) (< pb 0)) (set ok 0))
+        (if (== ok 1)
+          (if (!= (node-at nodes el (nf-kind)) (nk-element)) (set ok 0)))
+        (if (== pb root-box) (set ok 0))
+        (if (>= (bm-ortho-mode model b) 0) (set ok 0))
+        (if (== ok 1)
+          (do (if (>= (pf-image-width imgs el) 0) (set ok 0))
+              (if (== (sl-root nodes el) 1) (set ok 0))
+              (if (== (md-math nodes el) 1) (set ok 0))))
+        (comment "Which kind: 2 out of flow (the root's mode is the parent's,")
+        (comment "`rd-fx-one` solving it on the page), 1 a table cell, else a")
+        (comment "block-level box.")
+        (if (== ok 1)
+          (if (>= (ut-word t rows el (us-position) (kwt-out-of-flow)) 0)
+            (do (set kind 2) (set up root-box))
+            (if (== inner (it-table-cell))
+              (set kind 1)
+              (if (or (!= (bx-at boxes b (bf-outer)) (ot-block))
+                      (or (== inner (it-table))
+                          (and (>= inner (it-table-row)) (<= inner (it-table-column-group)))))
+                (set ok 0)))))
+        (while (and (== ok 1) (and (>= up 0) (< pel 0)))
+          (do (set pel (bx-at boxes up (bf-el)))
+              (if (>= (cells-at grids up) 0)
+                (set pel (bx-at boxes (cells-at grids up) (bf-el))))
+              (set up (cells-at parents up))))
+        (if (< pel 0) (set ok 0))
+        (if (== ok 1)
+          (if (or (== (lo-mode wmd el) (lo-mode wmd pel))
+                  (== (or-perpendicular (lo-mode wmd el) (lo-mode wmd pel)) 1))
+            (set ok 0)))
+        (if (== ok 1)
+          (let [^I32 pm (lo-mode wmd pel)
+                ^I32 pd (wm-used-dir pm (lo-dir wmd pel) (wm-mixed))
+                ^:mut ^I32 k 0]
+            (if (!= kind 0) (set k 4))
+            (while (< k 4)
+              (let [^:mut ^I32 term (lg-block-start)]
+                (if (== k 1) (set term (lg-block-end)))
+                (if (== k 2) (set term (lg-inline-start)))
+                (if (== k 3) (set term (lg-inline-end)))
+                (let [^I32 side (wm-physical term pm pd)]
+                  (cells-set model (+ mrow (+ (bm-margin-block-start) k))
+                             (ul-edge t rows lens el (ul-margin) term pm pd))
+                  (bm-set-edge-pct model mbox k (ul-pct t rows lens el (+ (ul-margin) side))))
+                (set k (+ k 1))))
+            (af-set facts b (af-bfc) 1)
+            (bm-set-flip model b (lo-mode wmd el))
+            (set got (+ got 1))))
+        (set b (+ b 1))))
+    (return got)))
+
 ;; D1434: `direction` DOES NOT APPLY TO A TABLE'S ROWS, ROW GROUPS, COLUMNS
 ;; OR COLUMN GROUPS -- css-writing-modes-4 2.1 and 3.1 (WPT's
 ;; table-progression-* assert it: a `direction: rtl` row in an `ltr` table
@@ -1902,6 +1997,7 @@
                   (set b (+ b 1))))
             (lo-facts-cold model stash))))
     (lo-orthogonal boxes nodes imgs t rows lens wmd parents root-box facts model)
+    (lo-flip-roots boxes nodes imgs t rows lens wmd parents root-box facts model)
     (lo-table-dirs t rows wmd boxes parents facts)
     (lo-cell-pct-blocks t rows imgs boxes parents facts model)
     (comment "A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:")

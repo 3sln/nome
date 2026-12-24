@@ -1,0 +1,48 @@
+D1864/D1865 mutants. Each was baked into the tree (kin edited, .emit-stamp deleted,
+re-emitted, gen/go checked changed), pushed with `kin/scripts/remote-gates engine`
+(bb engine itself on GitHub), then kin and gen restored with `git checkout -- kin gen`.
+RED = the FAIL lines listed. 12 of 12 RED. Mutant 2's first form (no margins re-read
+at all) did not compile in Go (`kind` unused; run 51541445696) and was replaced.
+
+1. D1864 bl-layout-body never lays a parallel flow root out in its own mode (kin/blocklayout.kin; run 51541153632): RED, 21 FAIL
+     FAIL D1864 a vertical-lr block on a vertical-rl page stacks its children left to right
+     FAIL D1864 and a vertical-rl block on a vertical-lr page right to left
+     FAIL D1864 and an auto-width one from its own left edge
+     FAIL D1864 and its margins are its parent's: margin-right is its block-start one there
+     FAIL D1864 and its children's margins are its own mode's
+     FAIL D1864 and its border and padding start on its left
+     FAIL D1864 a vertical-lr float
+     FAIL D1864 a vertical-lr table cell
+     ... and 13 more
+2. D1864 lo-flip-roots reads the root's margins in its own mode, not its parent's (kin/layoutfill.kin; run 51545213277): RED, 2 FAIL
+     FAIL D1864 and its margins are its parent's: margin-right is its block-start one there
+     FAIL D1865 and of a containing block outside the vertical-lr block
+3. D1864 tp-flow-el does not stop at a parallel flow root (its lines in the page's mode) (kin/textpass.kin; run 51541693945): RED, 1 FAIL
+     FAIL D1864 and its lines stack left to right
+4. D1864 a table cell is not marked (kin/layoutfill.kin; run 51541951551): RED, 1 FAIL
+     FAIL D1864 a vertical-lr table cell
+5. D1865 rd-fx-one does not solve a parallel-mode box in its own mode (reached by fixed boxes) (kin/round.kin; run 51542203756): RED, 2 FAIL
+     FAIL D1865 a fixed box in a vertical-lr block: right:30px of the page
+     FAIL D1865 and its static position
+6. D1865 rd-flip-origin adds the border on the frame's block-END side (kin/round.kin; run 51542450145): RED, 4 FAIL
+     FAIL D1865 and inside unequal borders: left:0
+     FAIL D1865 and right:0
+     FAIL D1865 and its static position inside them
+     FAIL D1865 and of a containing block outside the vertical-lr block
+7. D1865 rd-statics turns the root's inner offsets by its place once, not twice (kin/round.kin; run 51542691225): RED, 3 FAIL
+     FAIL D1865 and its static position
+     FAIL D1865 an absolute box of the initial containing block at its static position
+     FAIL D1865 and of a containing block outside the vertical-lr block
+8. D1865 rd-fx-hypo-block takes the margin box off a far-side END as well (kin/round.kin; run 51542936694): RED, 3 FAIL
+     FAIL D1865 and its static position
+     FAIL D1865 an absolute box of the initial containing block at its static position
+     FAIL D1865 and of a containing block outside the vertical-lr block
+9. D1865 rd-abs-pages walks a parallel multicol in the page's mode (kin/round.kin; run 51543177637): RED, 1 FAIL
+     FAIL D1865 and across its column break
+10. D1865 a page-mode box whose containing block is in a parallel root keeps the carried origin (kin/round.kin; run 51545458573): RED, 1 FAIL
+     FAIL D1865 a box set back to vertical-rl in a vertical-lr containing block is solved on the page from that block's place
+11. D1865 an inline containing block's block origin from the far side without its extent (kin/round.kin; run 51545732265): RED, 1 FAIL
+     FAIL D1865 an absolute box of an inline containing block in a vertical-lr block
+12. D1865 a static position in a frame other than the solve's not measured from the far side (kin/round.kin; run 51546060930): RED, 2 FAIL
+     FAIL D1865 and sits at its static position past its own left margin
+     FAIL D1865 and at its static position, measured from the far side

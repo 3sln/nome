@@ -8829,6 +8829,22 @@ func RdStaticIn(boxes *port.Cells, frags *port.Cells, links *port.Cells, model *
 	return fragment.FrChildBlock(frags, links, fp, best) + (fragment.FrAt(frags, prev, fragment.FfBlockSize()) + rdCollapse(mb, mt))
 }
 
+func rdFlipRoot(model *port.Cells, parents *port.Cells, b int32) int32 {
+	parentsV := parents.V
+	// D1865: the parallel flow root `b` is laid out in (`bm-flip-mode`,
+	// itself or the nearest one above it), or -1.
+	var x int32 = b
+	var steps int32 = 0
+	for ((x >= 0) && (x < int32(len(parentsV)))) && (steps < int32(len(parentsV))) {
+		if blocklayout.BmFlipMode(model, x) >= 0 {
+			return x
+		}
+		x = parentsV[x]
+		steps += 1
+	}
+	return -1
+}
+
 func rdOrthoRoot(model *port.Cells, parents *port.Cells, b int32) int32 {
 	parentsV := parents.V
 	// D1424: the orthogonal flow root `b` is laid out in -- itself or
@@ -9259,6 +9275,60 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 						}
 					}
 				}
+				// D1865: A PARALLEL FLOW ROOT's offsets are in its own frame
+				// (`bm-flip-mode`), and a box whose own mode is parallel to the
+				// page's but another is solved in that mode (`rd-fx-one`). Where
+				// the parent's frame `fm65` and the containing block's are one,
+				// the offsets are that frame's: another than the solve's `sm65`,
+				// `rd-fx-dir`'s bit 64 has `rd-fx-hypo-block` measure them from
+				// the containing block's far side. Where the parent is in such a
+				// root and the containing block outside it, the carry summed the
+				// root's inner links, in its frame, with the page's: on the page's
+				// block axis the margin box ENDS (bit 2) at the root's place plus
+				// its extent less the inner start, and bit 64 again where the
+				// solve's mode is not the page's.
+				var fl65 int32 = blocklayout.BmFlipMode(model, box)
+				var sm65 int32 = mode
+				if (fl65 >= 0) && (wm.WmVertical(fl65) == wm.WmVertical(mode)) {
+					sm65 = fl65
+				}
+				if fr < 0 {
+					var frp int32 = rdFlipRoot(model, parents, parent)
+					var fm65 int32 = mode
+					var cbin int32 = 0
+					if frp >= 0 {
+						fm65 = blocklayout.BmFlipMode(model, frp)
+					}
+					if cb < 0 {
+						if frp < 0 {
+							cbin = 1
+						}
+					} else if rdFlipRoot(model, parents, cb) == frp {
+						cbin = 1
+					}
+					if wm.WmVertical(fm65) == wm.WmVertical(mode) {
+						if cbin == 1 {
+							if fm65 != sm65 {
+								hd += 64
+								turned = 1
+							}
+						} else if fm65 != mode {
+							var frf int32 = RdFirstIx(frags, fix, frp)
+							if frf >= 0 {
+								var c2 int32 = rdCarryIx(frags, links, pix, frf, top, 1)
+								if top >= 0 {
+									c2 -= blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockStart())
+								}
+								hb = ((2 * c2) + fragment.FrAt(frags, frf, fragment.FfBlockSize())) - hb
+								hd += 2
+								if sm65 != mode {
+									hd += 64
+								}
+								turned = 1
+							}
+						}
+					}
+				}
 				// D1557: a sole item's alignment, on the frame's own
 				// axes only (a turned frame keeps its start).
 				if turned == 0 {
@@ -9316,7 +9386,7 @@ func rdFxTurnedInset(model *port.Cells, box int32, fixed *port.Cells, i int32, o
 	return layoutplans.MpEval(model, box, slot, size, rdFxInset(fixed, i, f, f+(RdFxInlineStartPct()-RdFxInlineStart()), size))
 }
 
-func rdFxHypoBlock(model *port.Cells, fixed *port.Cells, i int32, box int32, h int32) int32 {
+func rdFxHypoBlock(model *port.Cells, fixed *port.Cells, i int32, box int32, h int32, room int32) int32 {
 	// Row `i`'s static block offset for the ladder, the margin box's
 	// start. D1430: where `rd-statics` set `rd-fx-dir`'s bit 2 the row
 	// holds where the margin box ENDS (a frame read from the far edge), so
@@ -9326,6 +9396,16 @@ func rdFxHypoBlock(model *port.Cells, fixed *port.Cells, i int32, box int32, h i
 	var hb int32 = RdFxAt(fixed, i, RdFxBlockHypo())
 	var m int32 = (h + blocklayout.BlMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()))) + blocklayout.BlMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()))
 	var kb int32 = (RdFxAt(fixed, i, RdFxDir()) & 48) / 16
+	// D1865: bit 64, a row `rd-statics` read on the page's block axis
+	// for a box solved in a parallel mode, measured from the far side
+	// of the containing block's `room`: a start there is an end here.
+	if (RdFxAt(fixed, i, RdFxDir()) & 64) == 64 {
+		if (RdFxAt(fixed, i, RdFxDir()) & 2) == 0 {
+			return (room - hb) - m
+		} else {
+			return room - hb
+		}
+	}
 	if kb > 0 {
 		return hb - ((kb * m) / 2)
 	}
@@ -9357,7 +9437,7 @@ func rdFxOrtho(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	var bs int32 = rdFxTurnedInset(model, box, fixed, i, om, mode, wm.LgBlockStart(), room)
 	var be int32 = rdFxTurnedInset(model, box, fixed, i, om, mode, wm.LgBlockEnd(), room)
 	positioned.PoInline(avail, 0, 0, 0, 0, w, ls, le, blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()), rdFxHypoInline(fixed, i, (w+blocklayout.BlMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart())))+blocklayout.BlMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()))), w, w, rtl, poi)
-	positioned.PoBlock(room, 0, 0, 0, 0, h, bs, be, blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()), rdFxHypoBlock(model, fixed, i, box, h), h, pob)
+	positioned.PoBlock(room, 0, 0, 0, 0, h, bs, be, blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()), rdFxHypoBlock(model, fixed, i, box, h, room), h, pob)
 	var pw int32 = geom.GmWidth(pga, pgr, mode)
 	var ph int32 = geom.GmHeight(pga, pgr, mode)
 	var cw int32 = geom.GmWidth(w, h, mode)
@@ -9393,6 +9473,17 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// lay the box's own contents out in its own mode.
 	if (RdFxAt(fixed, i, RdFxDir()) & 1) == 1 {
 		rtl = 1
+	}
+	// D1865: A BOX IN A MODE PARALLEL TO `mode` BUT ANOTHER
+	// (`bm-flip-mode`: `vertical-lr` on a `vertical-rl` page) is solved
+	// and laid out in its own mode: its insets, margins and edges are
+	// that mode's, and the two frames share both extents. The caller
+	// gives `oi`, `ob` and the static position in it (`rd-flip-frame`).
+	var fl int32 = blocklayout.BmFlipMode(model, box)
+	if (fl >= 0) && (fl != mode) {
+		if wm.WmVertical(fl) == wm.WmVertical(mode) {
+			return rdFxOne(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, page, i, avail, room, fl, dir, oi, ob, pga, pgr)
+		}
 	}
 	var om int32 = blocklayout.BmOrthoMode(model, box)
 	if (om >= 0) && (om != mode) {
@@ -9484,7 +9575,7 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// asks for it.
 	var bs int32 = layoutplans.MpEval(model, box, 100, room, rdFxInset(fixed, i, RdFxBlockStart(), RdFxBlockStartPct(), room))
 	var be int32 = layoutplans.MpEval(model, box, 101, room, rdFxInset(fixed, i, RdFxBlockEnd(), RdFxBlockEndPct(), room))
-	positioned.PoBlock(room, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()), blocklayout.BmAt(model, box, blocklayout.BmBlockSize()), bs, be, blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()), rdFxHypoBlock(model, fixed, i, box, fragment.FrAt(frags, frag, fragment.FfBlockSize())), lu.LuClamp(fragment.FrAt(frags, frag, fragment.FfBlockSize())-(blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart())+blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()))), pob)
+	positioned.PoBlock(room, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()), blocklayout.BmAt(model, box, blocklayout.BmBlockSize()), bs, be, blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()), rdFxHypoBlock(model, fixed, i, box, fragment.FrAt(frags, frag, fragment.FfBlockSize()), room), lu.LuClamp(fragment.FrAt(frags, frag, fragment.FfBlockSize())-(blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart())+blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()))), pob)
 	// AND THE POINT IS PHYSICAL (D931), as every other placement is:
 	// the page area's corner in its mode, measured from whichever
 	// edges the mode says, with the box's own size taken off a far one.
@@ -9974,6 +10065,46 @@ func rdOrthoCb(frags *port.Cells, model *port.Cells, facts *port.Cells, parents 
 	return 1
 }
 
+func rdFlipOrigin(frags *port.Cells, model *port.Cells, facts *port.Cells, flow *port.Cells, fch *port.Cells, placed *port.Cells, fix *port.Cells, cb int32, fm int32, mode int32, avail int32, room int32, out *port.Cells) int32 {
+	port.CellsDrop(out, 0)
+	if cb < 0 {
+		return 0
+	}
+	var f int32 = -1
+	var x int32 = 0
+	var y int32 = 0
+	var page int32 = 0
+	var frow int32 = RdFchHead(fch, cb)
+	if frow >= 0 {
+		f = RdFpAt(flow, frow, RdFpFrag())
+		x = RdFpAt(flow, frow, RdFpInline())
+		y = RdFpAt(flow, frow, RdFpBlock())
+		page = RdFpAt(flow, frow, RdFpPage())
+	} else {
+		var prow int32 = RdFirstPlacement(placed, cb)
+		if prow >= 0 {
+			f = RdFpAt(placed, prow, RdFpFrag())
+			x = RdFpAt(placed, prow, RdFpInline())
+			y = RdFpAt(placed, prow, RdFpBlock())
+			page = RdFpAt(placed, prow, RdFpPage())
+		}
+	}
+	if f < 0 {
+		return 0
+	}
+	var cmode int32 = fragment.FrAt(frags, f, fragment.FfFlow())
+	var pw int32 = geom.GmWidth(avail, room, mode)
+	var ph int32 = geom.GmHeight(avail, room, mode)
+	var cw int32 = geom.GmWidth(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), fragment.FrAt(frags, f, fragment.FfMode()))
+	var ch int32 = geom.GmHeight(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), fragment.FrAt(frags, f, fragment.FfMode()))
+	var is int32 = wm.WmPhysical(wm.LgInlineStart(), fm, wm.WmLtr())
+	var bs int32 = wm.WmPhysical(wm.LgBlockStart(), fm, wm.WmLtr())
+	port.CellsPush(out, geom.GmInlineOffset(x, y, fm, wm.WmLtr(), pw, ph, cw, ch)+rdPhysBorder(model, facts, cb, cmode, is))
+	port.CellsPush(out, geom.GmBlockOffset(x, y, fm, wm.WmLtr(), pw, ph, cw, ch)+rdPhysBorder(model, facts, cb, cmode, bs))
+	port.CellsPush(out, page)
+	return 1
+}
+
 func RdAbsoluteRange(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, abstokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, parents *port.Cells, pix *port.Cells, fix *port.Cells, fch *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, abs *port.Cells, posn *port.Cells, state *port.Cells, flow *port.Cells, icb *port.Cells, avail int32, room int32, mode int32, dir int32, from int32, upto int32, origins *port.Cells) int32 {
 	icbV := icb.V
 	// `rd-absolute`'s rows `from` to `upto`, appended to `placed` in
@@ -10084,6 +10215,8 @@ func RdAbsoluteRange(frags *port.Cells, links *port.Cells, results *port.Cells, 
 					ob = geom.GmBlockOffset(x58, y58, cm58, wm.WmLtr(), pw58, ph58, cw58, ch58) + blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockStart())
 				}
 			}
+			// D1865: else a box in a parallel mode not the page's, in
+			// its own frame (`rd-flip-origin`).
 			if (cm58 < 0) && (irow < 0) {
 				var ocb59 *port.Cells = port.NewCells()
 				if rdOrthoCb(frags, model, facts, parents, flow, fch, cb, mode, avail, room, ocb59) == 1 {
@@ -10092,6 +10225,36 @@ func RdAbsoluteRange(frags *port.Cells, links *port.Cells, results *port.Cells, 
 					wide = port.CellsAt(ocb59, 2)
 					tall = port.CellsAt(ocb59, 3)
 					page = port.CellsAt(ocb59, 4)
+				} else {
+					var fl65 int32 = blocklayout.BmFlipMode(model, box)
+					var fm65 int32 = mode
+					if ((fl65 >= 0) && (fl65 != mode)) && (wm.WmVertical(fl65) == wm.WmVertical(mode)) {
+						fm65 = fl65
+					}
+					// in the page's own frame too where the containing
+					// block is in a parallel flow root, whose links are
+					// its own frame's.
+					if (fm65 != mode) || (rdFlipRoot(model, parents, cb) >= 0) {
+						sm58 = fm65
+						framed58 = 1
+						if cb < 0 {
+							oi = 0
+							ob = 0
+						} else if rdFlipOrigin(frags, model, facts, flow, fch, placed, fix, cb, fm65, mode, avail, room, ocb59) == 1 {
+							oi = port.CellsAt(ocb59, 0)
+							ob = port.CellsAt(ocb59, 1)
+							page = port.CellsAt(ocb59, 2)
+						}
+					}
+				}
+			}
+			// D1865: an inline containing block's rectangle is the page's
+			// (`ir-cb-rects`); a box solved in a parallel mode not the
+			// page's measures its block origin from the far side.
+			if irow >= 0 {
+				var fl65i int32 = blocklayout.BmFlipMode(model, box)
+				if ((fl65i >= 0) && (fl65i != mode)) && (wm.WmVertical(fl65i) == wm.WmVertical(mode)) {
+					ob = (room - ob) - tall
 				}
 			}
 			rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, sm58, dir, oi, ob, sa58, sr58)
@@ -10821,11 +10984,15 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 			}
 			// D1858: in an orthogonal multicol's own mode where
 			// `rd-absolute` solved the box in it (`rd-col-frame`).
+			// D1865: or in its own parallel mode (`rd-flip-origin`).
 			var cm58 int32 = rdColFrame(model, parents, cb, mode)
+			var fl65 int32 = blocklayout.BmFlipMode(model, box)
 			if cm58 >= 0 {
 				sm58 = cm58
 				sa58 = rdFrameArea(avail, room, mode, cm58, 0)
 				sr58 = rdFrameArea(avail, room, mode, cm58, 1)
+			} else if (fl65 >= 0) && (wm.WmVertical(fl65) == wm.WmVertical(mode)) {
+				sm58 = fl65
 			}
 			if rdAbsColumns(frags, links, pix, model, facts, brk, flow, fch, results, lines, heights, placed, row, origin, nested-2, sm58, geom.GmWidth(avail, room, mode), bands) == 1 {
 				for k < port.CellsLen(bands) {

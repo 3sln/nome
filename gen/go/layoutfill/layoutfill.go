@@ -1776,6 +1776,130 @@ func loOrthogonal(boxes *port.Cells, nodes *port.Cells, imgs *port.Cells, t []by
 	return got
 }
 
+func loFlipRoots(boxes *port.Cells, nodes *port.Cells, imgs *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, parents *port.Cells, rootBox int32, facts *port.Cells, model *port.Cells) int32 {
+	parentsV := parents.V
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	var got int32 = 0
+	var grids *port.Cells = port.NewCells()
+	for b < n {
+		port.CellsPush(grids, -1)
+		b += 1
+	}
+	b = 0
+	for b < n {
+		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTable() {
+			var wrap int32 = parentsV[b]
+			if wrap >= 0 {
+				if (boxtree.BxAt(boxes, wrap, boxtree.BfEl()) < 0) && (boxtree.BxAt(boxes, wrap, boxtree.BfInner()) == display.ItFlowRoot()) {
+					port.CellsSet(grids, wrap, b)
+				}
+			}
+		}
+		b += 1
+	}
+	b = 0
+	for b < n {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var pb int32 = parentsV[b]
+		var grid int32 = port.CellsAt(grids, b)
+		var mrow int32 = b * blocklayout.BmStride()
+		var mbox int32 = b
+		var inner int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
+		var ok int32 = 1
+		var pel int32 = -1
+		var up int32 = pb
+		var kind int32 = 0
+		if grid >= 0 {
+			el = boxtree.BxAt(boxes, grid, boxtree.BfEl())
+			mrow = grid * blocklayout.BmStride()
+			mbox = grid
+		}
+		if (el < 0) || (pb < 0) {
+			ok = 0
+		}
+		if ok == 1 {
+			if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
+				ok = 0
+			}
+		}
+		if pb == rootBox {
+			ok = 0
+		}
+		if blocklayout.BmOrthoMode(model, b) >= 0 {
+			ok = 0
+		}
+		if ok == 1 {
+			if paintfill.PfImageWidth(imgs, el) >= 0 {
+				ok = 0
+			}
+			if svginline.SlRoot(nodes, el) == 1 {
+				ok = 0
+			}
+			if mathdata.MdMath(nodes, el) == 1 {
+				ok = 0
+			}
+		}
+		// Which kind: 2 out of flow (the root's mode is the parent's,
+		// `rd-fx-one` solving it on the page), 1 a table cell, else a
+		// block-level box.
+		if ok == 1 {
+			if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtOutOfFlow()) >= 0 {
+				kind = 2
+				up = rootBox
+			} else if inner == display.ItTableCell() {
+				kind = 1
+			} else if (boxtree.BxAt(boxes, b, boxtree.BfOuter()) != display.OtBlock()) || ((inner == display.ItTable()) || ((inner >= display.ItTableRow()) && (inner <= display.ItTableColumnGroup()))) {
+				ok = 0
+			}
+		}
+		for (ok == 1) && ((up >= 0) && (pel < 0)) {
+			pel = boxtree.BxAt(boxes, up, boxtree.BfEl())
+			if port.CellsAt(grids, up) >= 0 {
+				pel = boxtree.BxAt(boxes, port.CellsAt(grids, up), boxtree.BfEl())
+			}
+			up = parentsV[up]
+		}
+		if pel < 0 {
+			ok = 0
+		}
+		if ok == 1 {
+			if (LoMode(wmd, el) == LoMode(wmd, pel)) || (ortho.OrPerpendicular(LoMode(wmd, el), LoMode(wmd, pel)) == 1) {
+				ok = 0
+			}
+		}
+		if ok == 1 {
+			var pm int32 = LoMode(wmd, pel)
+			var pd int32 = wm.WmUsedDir(pm, LoDir(wmd, pel), wm.WmMixed())
+			var k int32 = 0
+			if kind != 0 {
+				k = 4
+			}
+			for k < 4 {
+				var term int32 = wm.LgBlockStart()
+				if k == 1 {
+					term = wm.LgBlockEnd()
+				}
+				if k == 2 {
+					term = wm.LgInlineStart()
+				}
+				if k == 3 {
+					term = wm.LgInlineEnd()
+				}
+				var side int32 = wm.WmPhysical(term, pm, pd)
+				port.CellsSet(model, mrow+(blocklayout.BmMarginBlockStart()+k), usedlen.UlEdge(t, rows, lens, el, usedlen.UlMargin(), term, pm, pd))
+				blocklayout.BmSetEdgePct(model, mbox, k, usedlen.UlPct(t, rows, lens, el, usedlen.UlMargin()+side))
+				k += 1
+			}
+			adjoin.AfSet(facts, b, adjoin.AfBfc(), 1)
+			blocklayout.BmSetFlip(model, b, LoMode(wmd, el))
+			got += 1
+		}
+		b += 1
+	}
+	return got
+}
+
 func loOofPath(t []byte, rows *port.Cells, wmd *port.Cells, boxes *port.Cells, parents *port.Cells, facts *port.Cells, parent int32) int32 {
 	parentsV := parents.V
 	var up int32 = parent
@@ -2233,6 +2357,7 @@ func LoLayoutFactsPresent(boxes *port.Cells, kids *port.Cells, nodes *port.Cells
 		LoFactsCold(model, stash)
 	}
 	loOrthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model)
+	loFlipRoots(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model)
 	loTableDirs(t, rows, wmd, boxes, parents, facts)
 	loCellPctBlocks(t, rows, imgs, boxes, parents, facts, model)
 	// A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:

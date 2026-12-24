@@ -2200,6 +2200,10 @@ func tpFlowEl(boxes *port.Cells, up *port.Cells, model *port.Cells, b int32) int
 		if blocklayout.BmOrthoMode(model, x) >= 0 {
 			return boxtree.BxAt(boxes, x, boxtree.BfEl())
 		}
+		// D1864: or a parallel flow root, laid out in its own mode.
+		if blocklayout.BmFlipMode(model, x) >= 0 {
+			return boxtree.BxAt(boxes, x, boxtree.BfEl())
+		}
 		x = upV[x]
 		steps += 1
 	}

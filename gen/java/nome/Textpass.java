@@ -1996,6 +1996,10 @@ final class Textpass {
             if (Blocklayout.bmOrthoMode(model, x) >= 0) {
                 return Boxtree.bxAt(boxes, x, Boxtree.bfEl());
             }
+            // D1864: or a parallel flow root, laid out in its own mode.
+            if (Blocklayout.bmFlipMode(model, x) >= 0) {
+                return Boxtree.bxAt(boxes, x, Boxtree.bfEl());
+            }
             x = Port.cellsAt(up, x);
             steps += 1;
         }

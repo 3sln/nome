@@ -1996,6 +1996,10 @@ internal static class Textpass {
             if (Blocklayout.BmOrthoMode(model, x) >= 0) {
                 return Boxtree.BxAt(boxes, x, Boxtree.BfEl());
             }
+            // D1864: or a parallel flow root, laid out in its own mode.
+            if (Blocklayout.BmFlipMode(model, x) >= 0) {
+                return Boxtree.BxAt(boxes, x, Boxtree.BfEl());
+            }
             x = Port.CellsAt(up, x);
             steps += 1;
         }

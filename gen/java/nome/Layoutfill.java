@@ -1686,6 +1686,128 @@ final class Layoutfill {
         }
         return got;
     }
+    public static int loFlipRoots(Port.Cells boxes, Port.Cells nodes, Port.Cells imgs, byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, Port.Cells parents, int rootBox, Port.Cells facts, Port.Cells model) {
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        int got = 0;
+        Port.Cells grids = Port.newCells();
+        while (b < n) {
+            Port.cellsPush(grids, -1);
+            b += 1;
+        }
+        b = 0;
+        while (b < n) {
+            if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTable()) {
+                int wrap = Port.cellsAt(parents, b);
+                if (wrap >= 0) {
+                    if ((Boxtree.bxAt(boxes, wrap, Boxtree.bfEl()) < 0) && (Boxtree.bxAt(boxes, wrap, Boxtree.bfInner()) == Display.itFlowRoot())) {
+                        Port.cellsSet(grids, wrap, b);
+                    }
+                }
+            }
+            b += 1;
+        }
+        b = 0;
+        while (b < n) {
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int pb = Port.cellsAt(parents, b);
+            int grid = Port.cellsAt(grids, b);
+            int mrow = b * Blocklayout.bmStride();
+            int mbox = b;
+            int inner = Boxtree.bxAt(boxes, b, Boxtree.bfInner());
+            int ok = 1;
+            int pel = -1;
+            int up = pb;
+            int kind = 0;
+            if (grid >= 0) {
+                el = Boxtree.bxAt(boxes, grid, Boxtree.bfEl());
+                mrow = grid * Blocklayout.bmStride();
+                mbox = grid;
+            }
+            if ((el < 0) || (pb < 0)) {
+                ok = 0;
+            }
+            if (ok == 1) {
+                if (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkElement()) {
+                    ok = 0;
+                }
+            }
+            if (pb == rootBox) {
+                ok = 0;
+            }
+            if (Blocklayout.bmOrthoMode(model, b) >= 0) {
+                ok = 0;
+            }
+            if (ok == 1) {
+                if (Paintfill.pfImageWidth(imgs, el) >= 0) {
+                    ok = 0;
+                }
+                if (Svginline.slRoot(nodes, el) == 1) {
+                    ok = 0;
+                }
+                if (Mathdata.mdMath(nodes, el) == 1) {
+                    ok = 0;
+                }
+            }
+            // Which kind: 2 out of flow (the root's mode is the parent's,
+            // `rd-fx-one` solving it on the page), 1 a table cell, else a
+            // block-level box.
+            if (ok == 1) {
+                if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtOutOfFlow()) >= 0) {
+                    kind = 2;
+                    up = rootBox;
+                } else if (inner == Display.itTableCell()) {
+                    kind = 1;
+                } else if ((Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) != Display.otBlock()) || ((inner == Display.itTable()) || ((inner >= Display.itTableRow()) && (inner <= Display.itTableColumnGroup())))) {
+                    ok = 0;
+                }
+            }
+            while ((ok == 1) && ((up >= 0) && (pel < 0))) {
+                pel = Boxtree.bxAt(boxes, up, Boxtree.bfEl());
+                if (Port.cellsAt(grids, up) >= 0) {
+                    pel = Boxtree.bxAt(boxes, Port.cellsAt(grids, up), Boxtree.bfEl());
+                }
+                up = Port.cellsAt(parents, up);
+            }
+            if (pel < 0) {
+                ok = 0;
+            }
+            if (ok == 1) {
+                if ((loMode(wmd, el) == loMode(wmd, pel)) || (Ortho.orPerpendicular(loMode(wmd, el), loMode(wmd, pel)) == 1)) {
+                    ok = 0;
+                }
+            }
+            if (ok == 1) {
+                int pm = loMode(wmd, pel);
+                int pd = Wm.wmUsedDir(pm, loDir(wmd, pel), Wm.wmMixed());
+                int k = 0;
+                if (kind != 0) {
+                    k = 4;
+                }
+                while (k < 4) {
+                    int term = Wm.lgBlockStart();
+                    if (k == 1) {
+                        term = Wm.lgBlockEnd();
+                    }
+                    if (k == 2) {
+                        term = Wm.lgInlineStart();
+                    }
+                    if (k == 3) {
+                        term = Wm.lgInlineEnd();
+                    }
+                    int side = Wm.wmPhysical(term, pm, pd);
+                    Port.cellsSet(model, mrow + (Blocklayout.bmMarginBlockStart() + k), Usedlen.ulEdge(t, rows, lens, el, Usedlen.ulMargin(), term, pm, pd));
+                    Blocklayout.bmSetEdgePct(model, mbox, k, Usedlen.ulPct(t, rows, lens, el, Usedlen.ulMargin() + side));
+                    k += 1;
+                }
+                Adjoin.afSet(facts, b, Adjoin.afBfc(), 1);
+                Blocklayout.bmSetFlip(model, b, loMode(wmd, el));
+                got += 1;
+            }
+            b += 1;
+        }
+        return got;
+    }
     public static int loOofPath(byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells boxes, Port.Cells parents, Port.Cells facts, int parent) {
         int up = parent;
         while (up >= 0) {
@@ -2122,6 +2244,7 @@ final class Layoutfill {
             loFactsCold(model, stash);
         }
         loOrthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model);
+        loFlipRoots(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model);
         loTableDirs(t, rows, wmd, boxes, parents, facts);
         loCellPctBlocks(t, rows, imgs, boxes, parents, facts, model);
         // A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:

@@ -737,6 +737,33 @@ func BmOrthoMode(model *port.Cells, box int32) int32 {
 	return ((modelV[(box*BmStride())+BmBorderBox()] & 448) / 64) - 1
 }
 
+func BmSetFlip(model *port.Cells, box int32, mode int32) int32 {
+	modelV := model.V
+	// D1864: mark `box` a PARALLEL FLOW ROOT whose content is laid out in
+	// `mode`, a writing mode parallel to its parent's but another
+	// (css-writing-modes-4 3.1: a block container whose `writing-mode`
+	// differs from its parent's establishes an independent formatting
+	// context; its block flow direction is its own): bits 8192, 16384
+	// and 32768 of the `box-sizing` cell hold the mode plus one.
+	var at int32 = (box * BmStride()) + BmBorderBox()
+	var flags int32 = modelV[at]
+	modelV[at] = ((flags - (flags & 57344)) + ((mode + 1) * 8192))
+	return 0
+}
+
+func BmFlipMode(model *port.Cells, box int32) int32 {
+	modelV := model.V
+	// The mode a parallel flow root's content is laid out in
+	// (`bm-set-flip`), or -1 for every other box.
+	if box < 0 {
+		return -1
+	}
+	if box >= BmCount(model) {
+		return -1
+	}
+	return ((modelV[(box*BmStride())+BmBorderBox()] & 57344) / 8192) - 1
+}
+
 func bmLessEdges(v int32, edges int32) int32 {
 	// A border-box length as a content-box one: less the edges, never
 	// below nought -- CSS Box Sizing 3 floors the content size there.
@@ -19885,6 +19912,23 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	var om int32 = BmOrthoMode(model, box)
 	if (om >= 0) && (om != mode) {
 		return blOrtho(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, kind, om, mode)
+	}
+	// D1864: A PARALLEL FLOW ROOT (`bm-flip-mode`: `vertical-lr` in a
+	// `vertical-rl` flow, or the reverse) is laid out in its own mode and
+	// direction, so its children's links and its lines are in its block
+	// flow direction (`ff-flow`); its fragment is its parent's (`ff-mode`),
+	// the two sizes being parallel. It still fragments: the walk is the
+	// same one, only the mode its fragments carry differs.
+	var flm int32 = BmFlipMode(model, box)
+	var fld int32 = adjoin.AfAt(facts, box, adjoin.AfDir())
+	if (flm >= 0) && (flm != mode) {
+		if wm.WmVertical(flm) == wm.WmVertical(mode) {
+			var f int32 = BlLayoutBody(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, kind, flm, fld)
+			if f >= 0 {
+				port.CellsSet(frags, (f*fragment.FrStride())+fragment.FfMode(), mode)
+			}
+			return f
+		}
 	}
 	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItTable() {
 		if tabledata.TdBase(model, box) >= 0 {

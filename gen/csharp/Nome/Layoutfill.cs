@@ -1686,6 +1686,128 @@ internal static class Layoutfill {
         }
         return got;
     }
+    internal static int LoFlipRoots(Port.Cells boxes, Port.Cells nodes, Port.Cells imgs, byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, Port.Cells parents, int rootBox, Port.Cells facts, Port.Cells model) {
+        int n = Boxtree.BxCount(boxes);
+        int b = 0;
+        int got = 0;
+        Port.Cells grids = Port.NewCells();
+        while (b < n) {
+            Port.CellsPush(grids, -1);
+            b += 1;
+        }
+        b = 0;
+        while (b < n) {
+            if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTable()) {
+                int wrap = Port.CellsAt(parents, b);
+                if (wrap >= 0) {
+                    if ((Boxtree.BxAt(boxes, wrap, Boxtree.BfEl()) < 0) && (Boxtree.BxAt(boxes, wrap, Boxtree.BfInner()) == Display.ItFlowRoot())) {
+                        Port.CellsSet(grids, wrap, b);
+                    }
+                }
+            }
+            b += 1;
+        }
+        b = 0;
+        while (b < n) {
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int pb = Port.CellsAt(parents, b);
+            int grid = Port.CellsAt(grids, b);
+            int mrow = b * Blocklayout.BmStride();
+            int mbox = b;
+            int inner = Boxtree.BxAt(boxes, b, Boxtree.BfInner());
+            int ok = 1;
+            int pel = -1;
+            int up = pb;
+            int kind = 0;
+            if (grid >= 0) {
+                el = Boxtree.BxAt(boxes, grid, Boxtree.BfEl());
+                mrow = grid * Blocklayout.BmStride();
+                mbox = grid;
+            }
+            if ((el < 0) || (pb < 0)) {
+                ok = 0;
+            }
+            if (ok == 1) {
+                if (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkElement()) {
+                    ok = 0;
+                }
+            }
+            if (pb == rootBox) {
+                ok = 0;
+            }
+            if (Blocklayout.BmOrthoMode(model, b) >= 0) {
+                ok = 0;
+            }
+            if (ok == 1) {
+                if (Paintfill.PfImageWidth(imgs, el) >= 0) {
+                    ok = 0;
+                }
+                if (Svginline.SlRoot(nodes, el) == 1) {
+                    ok = 0;
+                }
+                if (Mathdata.MdMath(nodes, el) == 1) {
+                    ok = 0;
+                }
+            }
+            // Which kind: 2 out of flow (the root's mode is the parent's,
+            // `rd-fx-one` solving it on the page), 1 a table cell, else a
+            // block-level box.
+            if (ok == 1) {
+                if (Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtOutOfFlow()) >= 0) {
+                    kind = 2;
+                    up = rootBox;
+                } else if (inner == Display.ItTableCell()) {
+                    kind = 1;
+                } else if ((Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) != Display.OtBlock()) || ((inner == Display.ItTable()) || ((inner >= Display.ItTableRow()) && (inner <= Display.ItTableColumnGroup())))) {
+                    ok = 0;
+                }
+            }
+            while ((ok == 1) && ((up >= 0) && (pel < 0))) {
+                pel = Boxtree.BxAt(boxes, up, Boxtree.BfEl());
+                if (Port.CellsAt(grids, up) >= 0) {
+                    pel = Boxtree.BxAt(boxes, Port.CellsAt(grids, up), Boxtree.BfEl());
+                }
+                up = Port.CellsAt(parents, up);
+            }
+            if (pel < 0) {
+                ok = 0;
+            }
+            if (ok == 1) {
+                if ((LoMode(wmd, el) == LoMode(wmd, pel)) || (Ortho.OrPerpendicular(LoMode(wmd, el), LoMode(wmd, pel)) == 1)) {
+                    ok = 0;
+                }
+            }
+            if (ok == 1) {
+                int pm = LoMode(wmd, pel);
+                int pd = Wm.WmUsedDir(pm, LoDir(wmd, pel), Wm.WmMixed());
+                int k = 0;
+                if (kind != 0) {
+                    k = 4;
+                }
+                while (k < 4) {
+                    int term = Wm.LgBlockStart();
+                    if (k == 1) {
+                        term = Wm.LgBlockEnd();
+                    }
+                    if (k == 2) {
+                        term = Wm.LgInlineStart();
+                    }
+                    if (k == 3) {
+                        term = Wm.LgInlineEnd();
+                    }
+                    int side = Wm.WmPhysical(term, pm, pd);
+                    Port.CellsSet(model, mrow + (Blocklayout.BmMarginBlockStart() + k), Usedlen.UlEdge(t, rows, lens, el, Usedlen.UlMargin(), term, pm, pd));
+                    Blocklayout.BmSetEdgePct(model, mbox, k, Usedlen.UlPct(t, rows, lens, el, Usedlen.UlMargin() + side));
+                    k += 1;
+                }
+                Adjoin.AfSet(facts, b, Adjoin.AfBfc(), 1);
+                Blocklayout.BmSetFlip(model, b, LoMode(wmd, el));
+                got += 1;
+            }
+            b += 1;
+        }
+        return got;
+    }
     internal static int LoOofPath(byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells boxes, Port.Cells parents, Port.Cells facts, int parent) {
         int up = parent;
         while (up >= 0) {
@@ -2122,6 +2244,7 @@ internal static class Layoutfill {
             LoFactsCold(model, stash);
         }
         LoOrthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model);
+        LoFlipRoots(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model);
         LoTableDirs(t, rows, wmd, boxes, parents, facts);
         LoCellPctBlocks(t, rows, imgs, boxes, parents, facts, model);
         // A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
