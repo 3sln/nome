@@ -1,0 +1,144 @@
+# D1866: the same harness (without the emission inventories), benchbook.py 96 (675 pages). Output sha f3396b90da77b209.
+mark before-boxes phase_peak_before 39.0 live 38.5
+inv before-boxes live 38.5 scoped 35.7 used 28.7
+inv before-boxes text 9.8 7.9
+inv before-boxes nodes 5.0 5.0
+inv before-boxes style 4.0 2.3
+inv before-boxes style_index 4.0 3.1
+inv before-boxes cw1 4.0 3.8
+inv before-boxes cw10 4.0 3.0
+inv before-boxes cw0 2.0 1.3
+inv before-boxes cw6 1.0 0.7
+inv before-boxes cw7 1.0 0.9
+mark project-doc phase_peak_before 72.9 live 66.8
+inv project-doc live 66.8 scoped 64.1 used 52.9
+inv project-doc l.model 12.9 10.5
+inv project-doc text 9.8 8.1
+inv project-doc l.facts 7.7 7.7
+inv project-doc nodes 6.2 5.5
+inv project-doc style 4.0 2.4
+inv project-doc style_index 4.0 3.1
+inv project-doc l.boxes 4.0 3.9
+inv project-doc disp 2.8 2.8
+inv project-doc ut_rows 2.0 1.2
+inv project-doc ut_share0 2.0 1.5
+inv project-doc pgen 1.4 0.8
+inv project-doc ut_lens 1.0 0.5
+inv project-doc ut_share1 1.0 0.8
+inv project-doc cw6 1.0 0.8
+inv project-doc l.imgs 1.0 0.8
+mark pj-entry phase_peak_before 79.5 live 53.7
+inv pj-entry live 53.7 scoped 44.2 used 41.1
+inv pj-entry model 12.9 10.5
+inv pj-entry text 8.1 8.1
+inv pj-entry nodes 5.5 5.5
+inv pj-entry boxes 3.9 3.9
+inv pj-entry sindex 3.1 3.1
+inv pj-entry style 2.4 2.4
+inv pj-entry facts 1.7 1.7
+inv pj-entry pgen 1.4 0.8
+inv pj-entry rows 1.2 1.2
+mark prelude-end phase_peak_before 192.5 live 181.4
+inv prelude-end live 181.4 scoped 171.9 used 157.7
+inv prelude-end tdata 51.0 50.1
+inv prelude-end runs 49.5 43.3
+inv prelude-end model 12.9 10.7
+inv prelude-end text 8.1 8.1
+inv prelude-end nodes 5.5 5.5
+inv prelude-end texts 5.2 5.2
+inv prelude-end brk 4.0 2.6
+inv prelude-end tlmemo 4.0 3.5
+inv prelude-end boxes 3.9 3.9
+inv prelude-end tc 3.4 2.8
+inv prelude-end sindex 3.1 3.1
+inv prelude-end tsnap 3.0 3.0
+inv prelude-end style 2.4 2.4
+inv prelude-end tmemo 2.0 1.2
+inv prelude-end facts 1.7 1.7
+inv prelude-end pgen 1.4 0.8
+inv prelude-end rows 1.2 1.2
+inv prelude-end tsparse 1.0 0.6
+mark loop-end phase_peak_before 240.6 live 229.9
+inv loop-end live 229.9 scoped 220.1 used 150.1
+inv loop-end tdata 63.7 55.1
+inv loop-end runs 49.5 3.4
+inv loop-end model 12.9 10.7
+inv loop-end text 8.1 8.1
+inv loop-end tkept 6.7 6.5
+inv loop-end nodes 5.5 5.5
+inv loop-end texts 5.2 5.2
+inv loop-end trtexts 5.2 5.2
+inv loop-end brk 4.0 2.6
+inv loop-end frags 4.0 2.9
+inv loop-end tokens 4.0 0.4
+inv loop-end history 4.0 2.6
+inv loop-end tlmemo 4.0 3.5
+inv loop-end boxes 3.9 3.9
+inv loop-end tlmpost 3.9 3.9
+inv loop-end tc 3.4 2.8
+inv loop-end sindex 3.1 3.1
+inv loop-end tsnap 3.0 3.0
+inv loop-end style 2.4 2.4
+inv loop-end rwindows 2.3 1.2
+inv loop-end tmemo 2.0 1.2
+inv loop-end facts 1.7 1.7
+inv loop-end pgen 1.4 0.8
+inv loop-end rows 1.2 1.2
+inv loop-end state 1.0 0.9
+inv loop-end tsparse 1.0 0.6
+mark before-mg phase_peak_before 231.3 live 105.1
+inv before-mg live 105.1 scoped 95.5 used 88.7
+inv before-mg runs 43.3 43.3
+inv before-mg text 8.1 8.1
+inv before-mg frags 5.8 3.2
+inv before-mg nodes 5.5 5.5
+inv before-mg texts 5.2 5.2
+inv before-mg brk 4.0 2.6
+inv before-mg boxes 3.9 3.9
+inv before-mg sindex 3.1 3.1
+inv before-mg style 2.4 2.4
+inv before-mg tmemo 2.0 1.2
+inv before-mg pgen 1.4 0.8
+inv before-mg rows 1.2 1.2
+inv before-mg placed 1.2 0.6
+inv before-mg windows 1.2 1.2
+inv before-mg out 1.0 0.9
+inv before-mg tsparse 1.0 0.6
+mark before-clusters phase_peak_before 105.2 live 105.2
+inv before-clusters live 105.2 scoped 95.6 used 88.7
+inv before-clusters runs 43.3 43.3
+inv before-clusters text 8.1 8.1
+inv before-clusters frags 5.8 3.2
+inv before-clusters nodes 5.5 5.5
+inv before-clusters texts 5.2 5.2
+inv before-clusters brk 4.0 2.6
+inv before-clusters boxes 3.9 3.9
+inv before-clusters sindex 3.1 3.1
+inv before-clusters style 2.4 2.4
+inv before-clusters tmemo 2.0 1.2
+inv before-clusters pgen 1.4 0.8
+inv before-clusters rows 1.2 1.2
+inv before-clusters placed 1.2 0.6
+inv before-clusters windows 1.2 1.2
+inv before-clusters out 1.0 0.9
+inv before-clusters tsparse 1.0 0.6
+mark emit-doc phase_peak_before 105.2 live 95.3
+inv emit-doc live 95.3 scoped 35.3 used 33.7
+inv emit-doc text 8.1 8.1
+inv emit-doc nodes 5.5 5.5
+inv emit-doc boxes.b 3.9 3.9
+inv emit-doc style_index 3.1 3.1
+inv emit-doc disp 2.8 2.8
+inv emit-doc style 2.4 2.4
+inv emit-doc ut_share0 2.0 1.5
+inv emit-doc pgen 1.4 0.8
+inv emit-doc ut_rows 1.2 1.2
+inv emit-doc cw6 1.0 0.8
+mark emit-proj phase_peak_before 95.3 live 95.3
+inv emit-proj live 95.3 scoped 57.0 used 54.3
+inv emit-proj p.runs 43.3 43.3
+inv emit-proj p.frags 5.8 3.2
+inv emit-proj p.texts 5.2 5.2
+inv emit-proj p.windows 1.2 1.2
+mark exit phase_peak_before 144.3 live 0.0
+peak_heap_mb 240.6

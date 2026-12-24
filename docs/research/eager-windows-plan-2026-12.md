@@ -1,0 +1,444 @@
+# Eager documents a page window at a time: the BG2b-4b plan (D1866)
+
+BG2b-4b's WIDENED note (owner, 2026-12-15) asks for the windowed
+projection for every document, and D1760 asks for flat memory, about
+0.1 MB a page. The windowed generator (D1818, bulk-generators note
+§§31-33) already renders the financial ledger in about 116 MiB on Rust
+at any length, because each window projects a small document of its own
+and carries a few cells of state to the next. An eager document still
+makes every box of the document before it lays out the first page. This
+note measures where the eager peak sits today, lists what has to cross a
+page window, lists the whole-box passes, and orders the work into slices
+that can each land byte-identical. It is a design spike. No engine code
+changes.
+
+## 0. Summary
+
+* **Peak today** (Rust live heap, main f98d29a95). On the 2,000-page
+  ledger (1,977 pages) the peak is 991.1 MiB, or 0.50 MiB a page, and it
+  falls in the prelude. The input phase (947.0) and the page writer
+  (937.2) are within 6% of it. 101 MiB of the peak is the DOM. Another
+  272 MiB is per-node cascade output, 64 MiB is the box tree, 235 MiB is
+  per-box layout state, 122 MiB is text-pass output, and 185 MiB is the
+  final text pass's transient. On book96 (675 pages) the peak is
+  240.6 MiB, 0.36 MiB a page, in the rounds. The text cache and the
+  refit records the general flow keeps across rounds are 90 MiB of it.
+* **Design.** A window is a **small document**, as in D1818. It holds the
+  document's skeleton plus a range of flow units, and every existing
+  whole-box pass runs on it unchanged. The difference from D1818 is where
+  the units come from. For a resident light DOM they are copied from the
+  DOM, which is parsed and cascaded once. They are not re-parsed and
+  re-cascaded per window. Sibling selectors, counters and quotes are
+  therefore already settled when a window is built, and only sequential
+  page state crosses the cut (§2). For the ledger's class there is a
+  shorter route: the document's own bytes become the replayable source of
+  the D1818 path, and no DOM is held at all.
+* **Slices.** There are ten (§5). The first is a census (S). The second
+  sends the ledger class down the D1818 path from its own bytes (S-M).
+  That alone takes the ledger from 0.50 MiB a page to a projected
+  0.066 at 2,000 pages and about 0.017 at 10,724. The general path
+  follows: compact per-node state, the window document builder, the
+  window loop, a portable break token, carried page state, passes for
+  forward facts, and end-only emission records. At the end, the general
+  path projects to 247-353 MiB on the ledger (0.12-0.18 MiB a page at
+  2,000 pages) and to about 50-60 MiB on book96 (0.07-0.09). The floor
+  is the DOM plus the compacted cascade output plus one window, about
+  0.066-0.12 MiB a page. The low end, inside D1760's 0.1, holds only if
+  EW3's census finds the per-node cascade rows to be functions of the
+  style class.
+* **Owner decisions** (§8): CPU for windowed eager documents (the
+  generator's 1.6-2.8x), held pages or a count pass for `counter(pages)`,
+  and the admission threshold.
+
+## 1. The eager peak today
+
+### 1.1 Method
+
+The tree is main f98d29a95, which includes D1854/D1855. `kin/scripts/driver
+build` produced the trees. D1758's counting allocator
+([peakphase.rs](data/d1758/peakphase.rs)) and an inventory patch
+([inventory.py](data/d1866/inventory.py), D1758's `rinv.py` re-anchored
+to today's generated Rust) were added to the Rust driver. At each mark the
+patch prints the highest live heap since the previous mark and the live
+heap now. It also prints the capacity and length of every arena in scope.
+The inventory covers `pj_run`'s arenas and parameters, the Document's arenas
+(at `before-boxes`, `project-doc` and `emit-doc`), and the emission
+arenas (`ep_tagged_paint_inputs`, `ep_table_paint_inputs`,
+`ep_pages_file`). Renders use `NOME_RENDER_LAZY=1 --stage=render`, the
+setup D1855 used. Each document was rendered once, one run at a time, and
+both output hashes equal D1855's (`3803f3cde4944480` for the ledger). The
+peak is 991.1 MiB, identical to D1855's. Raw data:
+[ledger2000.txt](data/d1866/ledger2000.txt), [book96.txt](data/d1866/book96.txt),
+[run.sh](data/d1866/run.sh). MiB throughout. "A page" means an actual
+page (1,977 and 675).
+
+### 1.2 Phases
+
+| Phase (mark) | Ledger 2,000 peak / live after | book96 peak / live after |
+| --- | ---: | ---: |
+| parse and cascade (`before-boxes`) | 522.7 / 514.7 | 39.0 / 38.5 |
+| box tree, layout facts, used values (`project-doc`) | 947.0 / 706.9 | 72.9 / 66.8 |
+| `pj-step` entry (`pj-entry`) | 880.4 / 598.1 | 79.5 / 53.7 |
+| **prelude** (`prelude-end`) | **991.1** / 806.5 | 192.5 / 181.4 |
+| rounds (`loop-end`) | 912.5 / 856.7 | **240.6** / 229.9 |
+| post-round placements (`before-mg`) | 879.0 / 640.2 | 231.3 / 105.1 |
+| margin boxes, emission setup (`emit-doc`) | 689.3 / 556.6 | 105.2 / 95.3 |
+| paint rows, 31 windows of 64 pages (`ep-box-rows-*`) | 689.2 / 685.5 | - |
+| page writer (`ep-pages-flushed`) | 937.2 / 909.6 | 144.3 (exit) |
+
+The ledger has three peaks within 6% of each other: input, prelude and
+page writer. Lowering any single one moves the run's peak by at most 6%.
+This is D1726's finding again, and it is why §5 projects all three phases
+for every slice.
+
+### 1.3 By arena, ledger at the prelude's end (live 806.5, peak 991.1)
+
+| Group | Arenas (capacity MiB) | MiB | MiB a page |
+| --- | --- | ---: | ---: |
+| DOM | nodes 64.1, text 31.7, attrs 5.0 | 100.8 | 0.051 |
+| Per-node cascade output, in `pj-run`'s scope | style 62.4, sindex 39.2, rows (computed text) 32.1, share 9.2, tsparse 6.9, lens 4.6, sizes 4.6, pgen 4.6 | 163.6 | 0.083 |
+| Per-node cascade output, held by the Document only | ut_share0 37.3, disp 32.0, ut_share4 23.8, cw6 9.8, slot_of 5.0 | 107.9 | 0.055 |
+| Box tree | boxes 41.2, kids 4.4, wmd 9.2, imgs 9.2 | 64.0 | 0.032 |
+| Per-box layout | model 137.2, brk 29.8, facts 18.3, pnames 15.3, intr 9.1, track_intr 9.1, praw 5.7, auto 5.0, pused 5.0 | 234.5 | 0.119 |
+| Text-pass output | texts 54.9, runs 36.7, tmemo 17.2, lines 9.1, heights 4.0 | 121.9 | 0.062 |
+| Small arenas (< 1 MiB each), sheets, faces | | 13.8 | 0.007 |
+| **Transient at the peak** (peak - live) | inside the prelude, not isolated by these marks (D1743 and D1809 place the final text pass's cache rows and dense runs there) | 184.6 | 0.093 |
+
+Everything here is proportional to the document. The DOM alone is about half
+of D1760's 0.1 MiB a page. The per-node cascade output is 2.7 times
+the DOM. The page writer's 937.2 holds 309 MiB of its own arenas on top
+of the input: the table painter's page model 83.2, `orig` 62.0 and
+`win` 37.0 kept at capacity while empty, `wsteps`/`wix` 59.6, and the
+membership maps (`members`, `by_box`, `by_grid`) 23.4. So after the
+prelude, the writer is the next peak.
+
+### 1.4 By arena, book96 at the rounds' end (live 229.9, peak 240.6)
+
+| Group | Arenas (capacity MiB) | MiB |
+| --- | --- | ---: |
+| Text cache and refit records (flow 0, page-local fit) | tdata 63.7, tkept 6.7, trtexts 5.2, tlmemo 4.0, tlmpost 3.9, tc 3.4, tsnap 3.0 | 89.9 |
+| Text-pass output | runs 49.5 (3.4 used between rounds), texts 5.2, tmemo 2.0 | 56.7 |
+| Per-box layout | model 12.9, brk 4.0, facts 1.7 | 18.6 |
+| Round state | frags 4.0, tokens 4.0, history 4.0, rwindows 2.3, state 1.0 | 15.3 |
+| DOM | text 8.1, nodes 5.5 | 13.6 |
+| Cascade output | sindex 3.1, style 2.4, pgen 1.4, rows 1.2, tsparse 1.0 | 9.1 |
+| Box tree | boxes 3.9 | 3.9 |
+
+The book takes the general block flow (`flow` 0, `pw-reasons` 128). It runs
+more than one round, and its text cache is held for refits, so the cache
+and the dense runs set the peak. That is the regime the generator path
+never sees.
+
+## 2. What crosses a page window
+
+A window cut always falls at a page boundary. The window's last page is
+speculative and is retried in the next window, as D1818 does. Under the
+resident-DOM design, the cascade, generated content, counters, quotes and
+list values are computed once over the whole flat tree (BG2a, BG2c's
+D1683 summaries). Every sibling or ancestor selector (`:nth-child`, `+`,
+`~`, `:last-child`, `:has()`) is therefore settled before the cut, and
+none of it has to be carried. What is left is sequential page state.
+
+| State | Computed today in | D1818 carries it? | Eager window plan |
+| --- | --- | --- | --- |
+| Page number offset (`counter(page)`) | margin pass, `mg-page-counters` (margin.kin:568) | yes, cursor cell 2 (pages committed) | same cell (EW5) |
+| `counter(pages)` | margin pass after the loop | yes, a count pass (cell 3) | count pass, or held pages finished at the end (EW8, owner decision 2) |
+| Auto table column widths across windows | `tl-prepare`/`tl-widths`, D1723's fold | yes, the measure pass's summary, or none when widths are known (D1832) | the same summary, folded over the resident rows (EW2, EW5) |
+| Collapsed-border predecessor, `:nth-child` parity | cascade per window | yes, 1-2 carried rows | not needed: the cascade is resident; the border predecessor is a skeleton row (EW4) |
+| Fragmentation state at the cut (split cell or paragraph) | `fl-run`/`rd-printed-break` tokens (box ids) | no, backs up to a whole row, declines if impossible | a portable break token in unit and node terms (EW6) |
+| Repeated `thead`/`tfoot` | `rd-table-repeat-windows` (round.kin:3324) | yes, by construction: the frame holds them | the skeleton holds them (EW4) |
+| PDF writer: object numbers and offsets, page tree, pictures, glyph use, ToUnicode order | `ef-step`, `ep-pages-file`, `tp-plain-clusters` | yes (`win.pdf`: index, sizes, sheets, xref, pics, seen, pairs, cmap) | the same writer state (EW2, EW5) |
+| Named strings (`string-set`) | `mg-string-table` walks every box (margin.kin:1220) | no (the ledger's `h2` is in the frame) | one entry value per name, plus per-page first/last (EW7) |
+| Running elements (`position: running()`) | `mg-running-table` (margin.kin:879) | no (screened) | entry element per name (EW7) |
+| Bookmarks and outline | `ef-bookmarks` (emitfile.kin:643) | no (screened) | open-level stack and per-window records (EW7, EW9) |
+| Page side, name, `:first`/`:blank`/`:left`/`:right`, forced-side blank pages | page geometry, `pj-page-geometry` (projloop.kin:473), named-page flow | no (screened except the one named flow) | current page name, side and blank parity at the cut (EW7) |
+| Break kind at the cut (truncated or kept margin, css-break-3 5.5) | flow | implicit (row boundary) | part of the break token (EW6) |
+| In-flow floats crossing the cut | float bands in the rounds | no (screened) | carried bands (BG2c's entry state) or a cut rule that backs up to a page with no crossing float (EW7) |
+| Page floats deferred to later pages | `lb-page-floats` (layoutbreak.kin:267), `pj-float-offsets` | no | pending page-float queue (EW7) |
+| Footnotes deferred past a page's area | `fl-run` notes, `mg-footnote-resets` (margin.kin:577) | no (screened) | pending-note queue; the footnote counter is resident (EW7) |
+| Forward references: `target-counter()`, `target-text()` | `xp-*` (pageref.kin:82-469), the previous round's pages (SPEC 2.2.1) | no (screened) | a pass is a round: the id-to-page table from the previous pass, `nome.settle` over per-window digests (EW8) |
+| Internal link destinations, named destinations | `ef-links`, `ef-anchor-index` (emitfile.kin:355, 245) | no (screened) | id-to-(page, y) table from the count pass, or annotations deferred to the file's end (EW9) |
+| Structure tree, ParentTree, forms | `ep-structure-owners` (emitloop.kin:364), `ef-widgets` | no (excluded) | per-window records appended to the writer (EW9) |
+| Stream digest across passes (B37) | `pl-end` (pull.kin:122) | yes: a mismatch is `generator-failed`, never remedied | the same check, as an assertion over an immutable DOM (EW2, EW8) |
+
+## 3. The whole-box passes
+
+Each pass below runs once (or once per round) over every box of the
+document. That is why their arenas are dense tables by document box,
+the obstacle D1717, D1735 and D1743 each named ("window-local
+numbering"). In the window-document design none of them has to be
+rewritten. Each one runs on a window's small document, and its arenas are
+window-sized because the document is. The last column says what each
+pass needs from outside its window.
+
+| Phase | Function (file:line) | What it walks | Needs across a window |
+| --- | --- | --- | --- |
+| input | `cascade_once` (host/rust/src/nome.rs:4214), `cw-begin` (cascadeloop.kin:372), `cw-sheet` (cascadeloop.kin:1381) | every element against every sheet | none: runs once, resident |
+| input | `gn-generate` (generated.kin:3926), `ct-resolve-runs` (counters.kin:872) | every element in flat-tree order | none: resident |
+| input | `bt-build` (boxtree.kin:412) | every node, makes every box | the unit's node range |
+| input | `lo-layout-facts` (layoutfill.kin:1991), `lo-facts-commit` (layoutfill.kin:1692) | every box, the model and facts | the window document's boxes |
+| input | `uf-viewport-fill` (unitfaces.kin:338) | every node's used lengths | none |
+| prelude | `pj-page-geometry` (projloop.kin:473), `fg-metrics` (flowpage.kin:600) | the page cascade and the named-page flow | page name and side at the cut |
+| prelude | `fg-raw` (flowpage.kin:747), `fg-raw-packed` (832), `fg-insets` | a whole copy of the model, packed | none |
+| prelude | `xp-begin-indexed`/`xp-prepare`/`xp-apply-plan` (pageref.kin:82, 319, 469) | every node with a page reference | the previous pass's id-to-page table |
+| prelude | `tl-prepare` (tablelayout.kin:162), `tl-widths` (665) | every table's cells and edge records | the column summary |
+| prelude | `tp-text-pass-inc` (textpass.kin:5876), `-defer` (5902), `-final` (5947) | every paragraph: shaping, breaking, text cache | the break token's line offset (EW6) |
+| prelude | `lo-sparse` (layoutfill.kin:2086), `lo-positioned-rows-in` (799), `tl-position`, `tl-inline-cb` | every positioned box | containing block inside the window, or a decline |
+| prelude | `in-fill-c` (intrinsic.kin:622) | every box's intrinsic sizes, folded up | a decline for an intrinsic container spanning units (reason 128), the summary for an auto table |
+| prelude | `rd-ortho-widths` (round.kin:3671), `rd-flex-widths` (4429), `rd-grid-widths` (5041), `rd-shrink-inline-blocks` (3545), `pj-abs-widths` (projloop.kin:271), `fl-resolve` (formlayout.kin:31) | every box of each kind | none inside a unit, decline across units |
+| prelude | `fg-item-flags` (flowpage.kin:181), `fg-breaks` (265), `rd-propagate-breaks` (round.kin:1138), `rd-grid-breaks` (1081), `lb-blank-blocks` | every box's forced breaks | the break kind at the cut |
+| prelude | `bm-resolve-blocks-keep` (blocklayout.kin:1149), `rd-settle-shrunk` (round.kin:4394), `rd-stretch-pcts` (3945), `rd-stretch-tables` (4061) | every box's percentages and stretches | none |
+| prelude | `lb-page-floats` (layoutbreak.kin:267), `pj-float-offsets` (projloop.kin:378), `rd-segment-plan` (round.kin:1696) | every box for page floats and sections | the pending page-float queue |
+| rounds | `fl-run` (footflow.kin:940) / `rd-printed-break` (round.kin:2519) | the whole flow every round (D1813 retires accepted pages, but the source model is whole) | entry break token, float bands, footnote queue |
+| rounds | `rd-placements-in` (round.kin:7766), `fg-bands` (flowpage.kin:1901), `rd-line-windows` (3056), `rd-para-bands-x` (6948) | every fragment and paragraph | none |
+| rounds | `rd-bands-step` (round.kin:7446), `rd-push-band-digests` (7216), `se-push` (settle.kin:194) | the state vector, one entry per box | window-local: a window settles alone, cross-window feedback only through passes |
+| rounds | `tp-refit` (textpass.kin:5853), `tp-text-pass-inc-changes` (5581), `in-fill-changed` (intrinsic.kin:644) | changed paragraphs, over a cache of every box | none |
+| post | `tp-pack-text` (textpass.kin:5972), `pj-batches` (projloop.kin:2014; already 64-page batches), `pw-prune` (pjwindow.kin:691), `ir-block-strips` (inlinerect.kin:461) | every fragment | none |
+| post | `rd-place-out` (round.kin:10401), `fg-windows` (flowpage.kin:1873), `rd-statics` (8266), `rd-absolute-paged` (9529), `rd-fixed` (8824), `ir-image-place` (inlinerect.kin:359), `rd-table-repeat-windows-whole` (3230) | every placement | the repeat header from the skeleton |
+| post | `mg-pass` (margin.kin:3127; already 64-page windows), `mg-string-table` (1220), `mg-running-table` (879) | every box for strings and running elements | entry strings and running elements |
+| post | `tp-plain-clusters` (textpass.kin:6117) | every run, in box order, for ToUnicode | the writer's cmap state |
+| emission | `ep-tagged-paint-inputs` (emitloop.kin:175), `ep-table-paint-inputs` (315), `pf-box-rows` (paintfill.kin:659) | paint rows; D1789 made these 64-page windows | none |
+| emission | `ep-pages-file` (emitloop.kin:1437) | every page; its arenas are kept at capacity (§1.3) | writer state |
+| emission | `ef-file-early` (emitfile.kin:739) via `ef-links` (355), `ef-bookmarks` (643), `ef-widgets` (676), `ep-font-records` (emitloop.kin:1744); `ef-anchor-index` (emitfile.kin:245); `ep-structure-owners` (emitloop.kin:364) | every box for links, outline, widgets, anchors, structure | document-wide id tables, outline stack, ParentTree index |
+
+## 4. Design
+
+### 4.1 The window document over a resident DOM
+
+1. **Resident, whole, once.** Parse the document. Run the cascade and
+   generated content over the whole flat tree. Keep the DOM and the
+   per-node cascade output, compacted to class indices (EW3). Release the
+   cascade's working arenas as soon as the computed table is filled
+   (EW10).
+2. **Units.** The flow root's content is cut into units (EW1). Starting
+   at the flow root, follow the spine: descend while one in-flow child
+   holds nearly all of the content and is a block container, a table or a
+   row group. The spine element's in-flow children are the units: table
+   rows for the ledger, a chapter's blocks for a book. The skeleton is the
+   spine's ancestors, the spine itself, and its non-unit children
+   (`thead`, `tfoot`, captions).
+3. **A window** is a small Document: the skeleton plus units [a, b),
+   renumbered compactly, with the nodes' cascade output copied by class
+   index. It is not cascaded again (EW4). The ordinary pipeline runs on
+   it: box tree, layout facts, prelude, rounds, post, emission. Every pass
+   in §3 is then window-sized without being changed.
+4. **Carried state** goes in at entry (§2): page offset, break token,
+   page name and side, strings, running elements, outline stack, float
+   bands, page-float and footnote queues, column summary, writer state.
+   It comes out at the last committed page. As in D1818, the last page is
+   speculative and its units are retried in the next window.
+5. **Passes.** The *measure* pass runs only when an auto table spans
+   units, and folds D1723's summary over the units one window at a time.
+   The *count* pass runs only when something reads a later page:
+   `counter(pages)`, `target-*()`, or an internal link. The *write* pass
+   emits. A pass that depends on the previous one is a round. `nome.settle`
+   decides settle or cycle over the per-window digest vector, which is
+   BG2c's run-length vector. The B37 digest compares passes, and a
+   mismatch errors rather than being remedied (owner, on generators).
+6. **Fallback.** A document with any census reason (EW1), or with a late
+   decline in the count pass, takes today's whole path. That is
+   byte-identical by definition. As in D1818, a decline is decided before
+   the first byte is written.
+
+### 4.2 The byte route for the ledger class
+
+When an eager HTML document's source *is* a D1818 frame plus plain rows
+(one table, repeated `thead`/`tfoot`, complete plain `tr` rows, the
+`pl-frame`/`pl-chunk` grammar), the D1818 path can read the rows from the
+document's own bytes instead of from a generator. Only the source string
+is resident, at 12.8 MiB for 1,977 pages (0.0065 MiB a page). D1833
+already showed the windowed, drained and plain-HTML forms of the owner's
+ledger to be byte-identical (`--widths fixed|declared`, Go arm, and
+`bb bglazy`'s window oracle). The work left is routing (EW2).
+
+## 5. Slices
+
+Peaks are Rust live MiB, projected from §1's inventories. "Ledger" means
+the 2,000-page ledger on the general path unless the byte route is named.
+For the window cost, the projection takes D1818's measured whole-run
+generator peak, 116 MiB at every size, as one ledger window including the
+writer. For book96 it takes 64/675 of today's per-box and text arenas plus
+10 MiB fixed. Each slice is independently landable and byte-identical,
+and keeps today's whole path as the fallback.
+
+| Slice | What | Size | Gates (plus the cheap sweep and `drift`) | Ledger peak after (MiB a page) | book96 after |
+| --- | --- | --- | --- | --- | --- |
+| **EW1** census | `nome.eagerwin`: units, skeleton and prospective reasons from the DOM and computed style before the box tree; a report over every tracked input, the ledgers and the books; partition laws (§7) | S | `unit`, the gates `bb ci reach` names | 991 (0.50), unchanged | 240.6, unchanged |
+| **EW2** byte route | an eager document with no EW1 unit reasons (skeleton-only reasons are D1818's frame screen's to judge) renders through `render_windows` with its own bytes as a replayable source; four hosts | S-M | `bglazy` (eager-plain vs windowed vs whole, auto/fixed/declared, 3,000/12,000/2,380 rows), `limits` (widths, generator rows), `driver`, `check`, `harnesses`, `identity`, `engine`, `settings`, `cli`, `embedders`, `api-diff`, inventory `--expect-identical`, bench-doc + smalldocs CPU | byte route: ~130 (0.066); 10,724 pages ~185 (0.017); 50,000 ~440 (0.009) | unchanged |
+| **EW3** compact resident cascade output | a census of the per-node cascade arenas (as D1854 did for the model), then one class index a node where the row is a function of the class (computed text rows, display, generated, writing modes), and the matched rows released once only `@page` and shape readers remain | M-L | `cascade`, `computed`, `values`, `ua`, `selectors`, `identity`, `engine`, `unit`, `limits` (memory), `fuzz-replay`, inventory, perf pairs | whole path 750-855 (0.38-0.43): every phase loses 135 (half the 271.5 per-node MiB, conservative) to 240 (every row a class function) | ~235 |
+| **EW4** window document builder | `ew-slice`: skeleton plus units [a, b) as a Document, renumbered, cascade output copied by class; oracle: the one-window slice renders the document byte for byte, and every window's per-node rows equal the resident rows under the renumbering | M | `bglazy`, `engine`, `unit`, `driver`, `identity`, `driverboxtree` | unchanged | unchanged |
+| **EW5** window loop, whole-unit cuts | the D1818 loop over a resident DOM: measure, count and write passes over window documents, carrying page offset, column summary and writer state, committing pages whose units end on a page boundary; admits block-unit documents with no reasons left; a test-only window size of 1-2 pages forces dozens of cuts on every admitted tracked input | L | as EW2, plus `fragassert`, `tables`, `tablepage`, `floats`, `pagecol`, `fragmentainer`, `driverrows`, `wpt`/`reftest` (remote) | ledger general path ~450 (0.23): resident 132-237 + window 116 = 248-353, but the cascade's input phase (its working arenas) binds until EW10 | needs EW6 (pages break inside paragraphs) |
+| **EW6** portable break token | the cut's fragmentation state as (unit, child path, line index, consumed block size, break kind), so a window can start inside a unit; D1735's poison oracle generalised: each window from its entry token places every fragment as the whole layout | L | as EW5, plus `linebox`, `bidi`, `shape`, `footnote` | unchanged | ~60 (0.089) once admitted; the plain book has floats (`.aside`) and internal links, so it also needs EW7 and EW9 |
+| **EW7** carried page state | sub-slices, each lifting one census reason: (a) strings and running elements, (b) page name, side, `:first`/`:blank`, forced-side blanks, (c) float bands crossing a cut, or a back-up rule, (d) page-float queue, (e) footnote queue, (f) outline stack | M (S each) | `stringset`, `running`, `pagesel`, `namedpage`, `pagebox`, `floats`, `pagefloat`, `footnote`, `outline`, `fragassert`, `bglazy` | unchanged (admits more) | admits the realistic book once EW8 lands |
+| **EW8** forward facts as passes | `counter(pages)` in body content, `target-counter()`/`target-text()`: a count pass is a round; the id-to-page table carried; `nome.settle` over per-window digests; B37 compare between passes; or held pages (D1761-D1769, slice 4) for margin-only `counter(pages)` | L | `xref`, `limits` (rounds), `bglazy`, `footnote`, `engine`, `identity`, inventory | +0 (passes) or +0.017 a page (held pages) | +0.017 a page if held |
+| **EW9** end-only emission records by window | link destinations, named destinations, outline, structure tree and ParentTree, AcroForm, glyph and ToUnicode order from per-window records in the writer state | M | `link`, `outline`, `conform`, `svgprofile`, `pdffont`, `fontsubset`, `fuzz-replay`, `docs --check`, `package-check` | unchanged (admits more) | admits book96 |
+| **EW10** cascade working arenas a batch at a time | the cascade's working arenas (cw0/1/7/10, 252 MiB at the ledger's `before-boxes`) bounded by a node batch, so the input phase is resident output plus a batch | M | `cascade`, `computed`, `selectors`, `limits` (memory), `identity` | general path 248-353 (0.12-0.18); asymptotically 0.066-0.12 a page; 50,000 pages ~3.3-6 GB | ~50-60 (0.07-0.09) |
+
+Order and why:
+
+* EW1 comes first because every later admission rule is one of its
+  reasons, and it changes no byte.
+* EW2 is next because it is the cheapest flat result: it reuses D1818 as
+  is, for the owner's own benchmark document.
+* EW3 is independent and lowers every phase of today's whole path as well
+  as the window floor.
+* EW4 to EW6 are the general path, and each one is under an oracle before
+  any production document takes it.
+* EW7 to EW9 widen what the path admits.
+* EW10 lowers the last proportional transient.
+
+The floor at the end is the DOM (0.051) plus the compacted cascade
+output plus one window. If EW3 brings that output down to class indices
+(about 0.015), the floor is about 0.066 MiB a page asymptotically on the
+ledger, inside D1760's 0.1 MiB, and eager 50,000 pages comes to about
+3.3 GB live. If only half of it compacts (0.069), the floor is about
+0.12 and 50,000 pages comes to about 6 GB. Either fits the 32 GB machine.
+Going below that means compacting the DOM itself (nodes are 64 MiB at
+2,000 pages) or taking the byte route, which holds no DOM.
+
+## 6. Risks and how each slice keeps byte identity
+
+* **Round convergence.** Today the rounds are a document-wide fixpoint
+  (`nome.settle` over every box's state). In a window they are a
+  window-local fixpoint. This is equivalent only if no feedback crosses
+  a cut. Floats and page floats only push forward, and the bands inside a
+  page are page-local. The feedback that can cross a cut is page
+  references and `counter(pages)` in content, and EW8 makes those
+  passes. A window document whose own rounds do not settle in the limit
+  declines the whole render before the first byte, as `pl-layout-feedback`
+  does. *Identity:* EW5's oracle compares each window's settled state
+  with the whole render's restricted to its pages (D1735's poison
+  oracle), and the inventory with `--expect-identical` runs on every
+  slice.
+* **`counter(pages)`.** In margin boxes it changes nothing on the page
+  area (D1110), so it needs either a count pass (2 reads, flat) or held
+  pages finished after the last window (D1761's settled DEFLATE prefix,
+  slices 1-3 built, about 17 KB a page). Both produce the same bytes as
+  the whole path. The held form is checked at every page today behind
+  `ep-hold-pages`. In body content it is a forward fact (below). *Owner
+  decision 2.*
+* **`target-counter()` forward references.** A reference to a later
+  page cannot be known in the window that lays it out. The pass
+  structure reproduces SPEC 2.2.1's rounds: pass k reads pass k-1's
+  id-to-page table. The table is per referenced id, not per box, so it
+  is small. A width change from a longer page number repaginates, and
+  `nome.settle` decides as it does today. *Identity:* the same rounds
+  in the same order give the same answers. The oracle compares the
+  pass count and the final table with the whole render's rounds and
+  `xp-*` state.
+* **Page floats.** A page float deferred to a later page crosses the
+  cut. The carried queue holds the float's unit and node, not its box.
+  Until EW7(d), reason 16 declines. *Identity:* the poison oracle
+  over a forced 1-2 page window size.
+* **Footnotes.** A footnote that overflows the area moves to the next
+  page (css-gcpm-3), so the queue crosses the cut. The footnote counter
+  is resident (counters are whole-document), and the per-page reset
+  comes from the page offset. Until EW7(e), reason 64 declines, as
+  `pw-reasons` does today.
+* **The cut inside a unit.** Paragraphs and table cells straddle page
+  boundaries all the time, so book-class documents need EW6. The text
+  pass must break a straddling paragraph identically in the next window.
+  It does, because line breaking is a function of the paragraph, its
+  width and its bands, all of which are carried or resident. Then it
+  skips the consumed lines. D1818's backup (`pl-pages` backs up through
+  split pages) is the safe fallback, and the census counts how often
+  documents would need it.
+* **Intrinsic containers spanning units.** A shrink-to-fit, flex, grid
+  or multicol ancestor of the spine needs every unit's contribution.
+  Only an auto table has a fold (D1723, the measure pass). Other cases
+  decline (reason 128, as D1715's reason 8).
+* **Style sharing determinism (EW3).** A class index has to answer
+  exactly the cells the per-node row answered. The `styleshare` laws and
+  a per-cell comparison of the class answer against the dense row in the
+  BG build (`rn-bg-oracle`) catch any difference before bytes can.
+* **Glyph and ToUnicode order.** Subsets and ToUnicode follow first use
+  in the text pass's walk order, and the margin text comes after the
+  body's (D1638). The writer state carries `seen`/`pairs`/`cmap` across
+  windows as D1818 does. During development D1818 matched page streams
+  but missed a ToUnicode difference, which is why every slice compares
+  whole PDFs, not streams.
+* **CPU.** Windowed rendering reads the document two or three times. For
+  the generator that costs 1.6-2.8x (D1828, D1833). The eager whole path
+  is 1x. *Owner decision 1.*
+
+## 7. The first slice: EW1, the census
+
+A new kin module `kin/eagerwin.kin` (`nome.eagerwin`). It is pure and
+called only from a report and laws, so no production byte can move.
+
+* `ew-units`: runs after the cascade and generated content and before
+  `bt-build`. It finds the flow root: the root's principal box path, or
+  the named-page flow's root where there is one. From there it follows
+  the spine: descend while one in-flow child holds at least 7/8 of the
+  descendant nodes and is a block container, table or row group. It
+  answers the units as node ranges [first, end) in flat-tree order, and
+  the skeleton's node list.
+* `ew-reasons`: a bitmask from the DOM and computed values. The reasons
+  are: 1 not an owned single-use render; 2 fewer units than two windows'
+  worth (estimated); 4 `counter(pages)`, `target-counter()` or
+  `target-text()` in body content; 8 an internal link or id reference;
+  16 page floats or `float: footnote`; 32 an in-flow float in a unit;
+  64 `string-set`, running elements or bookmarks; 128 an intrinsic
+  container on the spine other than an auto table (shrink-to-fit, flex,
+  grid, multicol); 256 an absolutely or fixed positioned box whose
+  containing block is on the spine or above; 512 `@page` side, blank or
+  `:nth()` selectors, or more than one named page; 1024 a unit with more
+  than a window's share of nodes (it needs EW6's break token); 2048
+  structure, forms or tagged output; 4096 container queries (projects
+  again). Each reason names the slice that lifts it.
+* **Laws.**
+  * The units and skeleton cover the flow root's subtree exactly once,
+    in flat-tree order, on fixtures: the ledger frame, a book chapter,
+    nested sections, a table with `thead`/`tfoot`/caption, and
+    generated content.
+  * Each reason fires on a minimal fixture and not on its neighbour.
+  * Reasons are kept apart for units and for the skeleton. The ledger
+    at 200 pages has no unit reasons. Its skeleton has 64 (`string-set`
+    on `h2`) and 512 (`@page cover`), and not 4, because a
+    `counter(pages)` in a margin box is not body content. This pins
+    EW2's screen: the skeleton-held cases are D1818's to judge, as they
+    are for the generator's frame.
+  * Mutants: drop the last unit (RED: coverage); descend one level too
+    far (RED: the table fixture's units become cells); count margin
+    content as body content (RED: the ledger law).
+* **Report** `bb eagerwin` (a report, so it goes in the skip lists of
+  `kin/scripts/gates` and `tools/ci.clj`). It prints the reason histogram
+  and the unit count over every tracked input, `financial.py --pages
+  200` in the three width forms, `benchbook.py 24` and `--realistic 24`,
+  so §5's admissions can be recomputed on the corpus.
+* **Gates:** the cheap sweep, `unit`, whatever `bb ci reach` names for
+  the new module, and `drift`. Size S.
+
+## 8. Owner decisions needed
+
+1. **CPU for windowed eager documents.** The byte route and the general
+   path read the document two or three times (measure, count, write).
+   Taking the generator's measurements for the ledger, that is
+   1.6-2.1x with known widths and 2.1-2.8x with automatic widths,
+   against eager's 1x. The options are:
+   * (a) always window an admitted document, flat at that CPU, the
+     generator's choice;
+   * (b) window only above a size threshold or under a memory budget,
+     and keep 1x below it;
+   * (c) never by default, an opt-in setting.
+   Recommended: (b), with the threshold an estimate from EW1's unit
+   count (for example, more than eight windows), since windowing a small
+   document saves nothing.
+2. **`counter(pages)` and other end-only readers: count pass or held
+   pages.** A count pass stays flat at one more read. Held pages
+   (D1761-D1769) keep one fewer read at about 17 KB a page (0.017 MiB),
+   which is still under D1760's floor with the DOM resident.
+   Recommended: held pages for eager documents, which already hold their
+   DOM, and a count pass only where body content reads a later page
+   (EW8).
+3. **Admission granularity.** Should EW2 ship before the general path
+   (EW4-EW6), with the ledger flat on its own while books stay at about
+   0.36 MiB a page? Recommended: yes. It is the cheapest proof on the
+   owner's benchmark, and it reuses gates that already exist.
+
+## 9. Reproduce
+
+`docs/research/data/d1866/run.sh SCRATCH` from the repository root
+builds main's drivers, adds the counting allocator and `inventory.py`'s
+marks, and renders the ledger and book96 once each. One run at a time:
+the ledger takes about 23 s of CPU here.

@@ -1,0 +1,452 @@
+# D1866: Rust live-heap marks and arena inventories (MiB: capacity/length), financial.py --variant single --pages 2000 (1,977 pages), main f98d29a95, NOME_RENDER_LAZY=1 driver render stage, D1758 counting allocator (data/d1758/peakphase.rs) + inventory.py. Output sha 3803f3cde4944480 (D1855's). Each inv line is at the mark of the same tag; ep-box-rows-* repeat once per 64-page paint window.
+mark before-boxes phase_peak_before 522.7 live 514.7
+inv before-boxes live 514.7 scoped 501.6 used 430.9
+inv before-boxes cw1 113.7 96.1
+inv before-boxes cw10 90.9 76.9
+inv before-boxes nodes 72.8 64.1
+inv before-boxes style 72.8 62.4
+inv before-boxes style_index 46.6 39.2
+inv before-boxes text 37.3 31.7
+inv before-boxes cw0 23.8 20.2
+inv before-boxes cw7 23.8 21.5
+inv before-boxes cw6 9.8 9.2
+inv before-boxes attrs 5.0 5.0
+inv before-boxes slot_of 5.0 4.6
+mark project-doc phase_peak_before 947.0 live 706.9
+inv project-doc live 706.9 scoped 693.8 used 618.0
+inv project-doc l.model 137.2 109.8
+inv project-doc l.facts 82.3 82.3
+inv project-doc nodes 72.8 64.1
+inv project-doc style 72.8 62.4
+inv project-doc style_index 46.6 39.2
+inv project-doc l.boxes 46.6 41.2
+inv project-doc ut_rows 37.3 32.1
+inv project-doc text 37.3 31.7
+inv project-doc ut_share0 37.3 35.8
+inv project-doc disp 32.0 32.0
+inv project-doc ut_share4 23.8 22.9
+inv project-doc ut_share1 9.8 9.2
+inv project-doc cw6 9.8 9.2
+inv project-doc l.imgs 9.8 9.2
+inv project-doc l.wmd 9.2 9.2
+inv project-doc ut_lens 5.0 4.6
+inv project-doc attrs 5.0 5.0
+inv project-doc slot_of 5.0 4.6
+inv project-doc l.kids 5.0 4.4
+inv project-doc ut_sizes 4.6 4.6
+inv project-doc pgen 4.6 4.6
+mark pj-entry phase_peak_before 880.4 live 598.1
+inv pj-entry live 598.1 scoped 476.9 used 449.4
+inv pj-entry model 137.2 109.8
+inv pj-entry nodes 64.1 64.1
+inv pj-entry style 62.4 62.4
+inv pj-entry boxes 41.2 41.2
+inv pj-entry sindex 39.2 39.2
+inv pj-entry rows 32.1 32.1
+inv pj-entry text 31.7 31.7
+inv pj-entry facts 18.3 18.3
+inv pj-entry share 9.2 9.2
+inv pj-entry wmd 9.2 9.2
+inv pj-entry imgs 9.2 9.2
+inv pj-entry attrs 5.0 5.0
+inv pj-entry lens 4.6 4.6
+inv pj-entry sizes 4.6 4.6
+inv pj-entry pgen 4.6 4.6
+inv pj-entry kids 4.4 4.4
+mark prelude-end phase_peak_before 991.1 live 806.5
+inv prelude-end live 806.5 scoped 685.3 used 663.8
+inv prelude-end model 137.2 127.0
+inv prelude-end nodes 64.1 64.1
+inv prelude-end style 62.4 62.4
+inv prelude-end texts 54.9 54.9
+inv prelude-end boxes 41.2 41.2
+inv prelude-end sindex 39.2 39.2
+inv prelude-end runs 36.7 36.7
+inv prelude-end rows 32.1 32.1
+inv prelude-end text 31.7 31.7
+inv prelude-end brk 29.8 27.4
+inv prelude-end facts 18.3 18.3
+inv prelude-end tmemo 17.2 13.7
+inv prelude-end pnames 15.3 13.7
+inv prelude-end share 9.2 9.2
+inv prelude-end wmd 9.2 9.2
+inv prelude-end imgs 9.2 9.2
+inv prelude-end intr 9.1 9.1
+inv prelude-end lines 9.1 9.1
+inv prelude-end track_intr 9.1 9.1
+inv prelude-end tsparse 6.9 6.9
+inv prelude-end praw 5.7 4.6
+inv prelude-end auto 5.0 4.6
+inv prelude-end pused 5.0 4.6
+inv prelude-end attrs 5.0 5.0
+inv prelude-end lens 4.6 4.6
+inv prelude-end sizes 4.6 4.6
+inv prelude-end pgen 4.6 4.6
+inv prelude-end kids 4.4 4.4
+inv prelude-end heights 4.0 2.2
+mark loop-end phase_peak_before 912.5 live 856.7
+inv loop-end live 856.7 scoped 735.4 used 717.7
+inv loop-end model 127.0 127.0
+inv loop-end nodes 64.1 64.1
+inv loop-end style 62.4 62.4
+inv loop-end texts 54.9 54.9
+inv loop-end boxes 41.2 41.2
+inv loop-end sindex 39.2 39.2
+inv loop-end runs 36.7 36.7
+inv loop-end rows 32.1 32.1
+inv loop-end text 31.7 31.7
+inv loop-end brk 29.8 27.4
+inv loop-end history 19.1 18.3
+inv loop-end facts 18.3 18.3
+inv loop-end tmemo 17.2 13.7
+inv loop-end pnames 15.3 13.7
+inv loop-end hvals 15.3 13.7
+inv loop-end state 11.2 9.1
+inv loop-end folded 9.4 7.7
+inv loop-end share 9.2 9.2
+inv loop-end wmd 9.2 9.2
+inv loop-end imgs 9.2 9.2
+inv loop-end intr 9.1 9.1
+inv loop-end lines 9.1 9.1
+inv loop-end track_intr 9.1 9.1
+inv loop-end tsparse 6.9 6.9
+inv loop-end praw 5.7 4.6
+inv loop-end auto 5.0 4.6
+inv loop-end pused 5.0 4.6
+inv loop-end coords 5.0 4.7
+inv loop-end attrs 5.0 5.0
+inv loop-end lens 4.6 4.6
+inv loop-end sizes 4.6 4.6
+inv loop-end pgen 4.6 4.6
+inv loop-end kids 4.4 4.4
+inv loop-end heights 4.0 2.2
+mark before-mg phase_peak_before 879.0 live 640.2
+inv before-mg live 640.2 scoped 519.0 used 507.1
+inv before-mg nodes 64.1 64.1
+inv before-mg style 62.4 62.4
+inv before-mg texts 54.9 54.9
+inv before-mg boxes 41.2 41.2
+inv before-mg sindex 39.2 39.2
+inv before-mg runs 36.7 36.7
+inv before-mg rows 32.1 32.1
+inv before-mg text 31.7 31.7
+inv before-mg brk 29.8 27.4
+inv before-mg tmemo 17.2 13.7
+inv before-mg pnames 15.3 13.7
+inv before-mg out 9.8 9.1
+inv before-mg placed 9.6 8.0
+inv before-mg share 9.2 9.2
+inv before-mg wmd 9.2 9.2
+inv before-mg imgs 9.2 9.2
+inv before-mg tsparse 6.9 6.9
+inv before-mg auto 5.0 4.6
+inv before-mg frags 5.0 4.3
+inv before-mg pused 5.0 4.6
+inv before-mg attrs 5.0 5.0
+inv before-mg lens 4.6 4.6
+inv before-mg sizes 4.6 4.6
+inv before-mg pgen 4.6 4.6
+inv before-mg kids 4.4 4.4
+inv before-mg windows 2.5 1.7
+mark ep-box-rows-before phase_peak_before 681.3 live 680.9
+inv ep-box-rows-before live 680.9 scoped 2.7 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 681.3 live 681.0
+inv ep-box-rows-after live 681.0 scoped 2.8 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 681.8 live 681.4
+inv ep-box-rows-before live 681.4 scoped 2.7 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 681.7 live 681.5
+inv ep-box-rows-after live 681.5 scoped 2.8 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 682.0 live 681.7
+inv ep-box-rows-before live 681.7 scoped 2.7 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 682.0 live 681.7
+inv ep-box-rows-after live 681.7 scoped 2.8 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 682.3 live 681.4
+inv ep-box-rows-before live 681.4 scoped 2.0 used 1.8
+inv ep-box-rows-before rows 1.2 1.2
+mark ep-box-rows-after phase_peak_before 681.7 live 681.5
+inv ep-box-rows-after live 681.5 scoped 2.1 used 1.9
+inv ep-box-rows-after rows 1.2 1.2
+mark ep-box-rows-before phase_peak_before 681.9 live 681.5
+inv ep-box-rows-before live 681.5 scoped 2.1 used 1.8
+inv ep-box-rows-before rows 1.2 1.2
+mark ep-box-rows-after phase_peak_before 681.8 live 681.6
+inv ep-box-rows-after live 681.6 scoped 2.2 used 1.9
+inv ep-box-rows-after rows 1.2 1.2
+mark ep-box-rows-before phase_peak_before 683.5 live 683.1
+inv ep-box-rows-before live 683.1 scoped 2.7 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 683.5 live 683.2
+inv ep-box-rows-after live 683.2 scoped 2.8 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 683.6 live 683.2
+inv ep-box-rows-before live 683.2 scoped 2.8 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 683.5 live 683.3
+inv ep-box-rows-after live 683.3 scoped 2.8 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 683.5 live 683.1
+inv ep-box-rows-before live 683.1 scoped 2.7 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 683.4 live 683.2
+inv ep-box-rows-after live 683.2 scoped 2.8 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 683.7 live 683.3
+inv ep-box-rows-before live 683.3 scoped 2.9 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 683.7 live 683.4
+inv ep-box-rows-after live 683.4 scoped 3.0 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 683.8 live 683.4
+inv ep-box-rows-before live 683.4 scoped 2.9 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 683.7 live 683.5
+inv ep-box-rows-after live 683.5 scoped 3.0 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 685.8 live 685.4
+inv ep-box-rows-before live 685.4 scoped 2.9 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 685.7 live 685.5
+inv ep-box-rows-after live 685.5 scoped 3.0 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 685.7 live 685.3
+inv ep-box-rows-before live 685.3 scoped 2.8 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 685.7 live 685.4
+inv ep-box-rows-after live 685.4 scoped 2.9 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 685.8 live 685.4
+inv ep-box-rows-before live 685.4 scoped 2.9 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 685.7 live 685.5
+inv ep-box-rows-after live 685.5 scoped 3.0 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 685.8 live 685.4
+inv ep-box-rows-before live 685.4 scoped 2.9 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 685.7 live 685.5
+inv ep-box-rows-after live 685.5 scoped 3.0 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 685.8 live 685.4
+inv ep-box-rows-before live 685.4 scoped 2.9 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 685.7 live 685.5
+inv ep-box-rows-after live 685.5 scoped 3.0 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 685.8 live 685.4
+inv ep-box-rows-before live 685.4 scoped 2.9 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 685.7 live 685.5
+inv ep-box-rows-after live 685.5 scoped 3.0 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 685.8 live 685.4
+inv ep-box-rows-before live 685.4 scoped 2.9 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 685.7 live 685.5
+inv ep-box-rows-after live 685.5 scoped 3.0 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 685.8 live 685.4
+inv ep-box-rows-before live 685.4 scoped 2.9 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 685.7 live 685.5
+inv ep-box-rows-after live 685.5 scoped 3.0 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 685.8 live 685.4
+inv ep-box-rows-before live 685.4 scoped 2.9 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 685.7 live 685.5
+inv ep-box-rows-after live 685.5 scoped 3.0 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 686.8 live 686.4
+inv ep-box-rows-before live 686.4 scoped 2.9 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 686.7 live 686.5
+inv ep-box-rows-after live 686.5 scoped 3.0 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 686.8 live 686.4
+inv ep-box-rows-before live 686.4 scoped 2.9 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 686.7 live 686.5
+inv ep-box-rows-after live 686.5 scoped 3.0 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 686.8 live 686.4
+inv ep-box-rows-before live 686.4 scoped 2.9 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 686.7 live 686.5
+inv ep-box-rows-after live 686.5 scoped 3.0 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 686.8 live 686.4
+inv ep-box-rows-before live 686.4 scoped 2.9 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 686.7 live 686.5
+inv ep-box-rows-after live 686.5 scoped 3.0 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 688.0 live 687.6
+inv ep-box-rows-before live 687.6 scoped 2.9 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 688.0 live 687.7
+inv ep-box-rows-after live 687.7 scoped 3.0 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 688.0 live 687.6
+inv ep-box-rows-before live 687.6 scoped 2.9 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 688.0 live 687.7
+inv ep-box-rows-after live 687.7 scoped 3.0 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 688.0 live 687.6
+inv ep-box-rows-before live 687.6 scoped 2.9 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 688.0 live 687.7
+inv ep-box-rows-after live 687.7 scoped 3.0 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 688.0 live 687.6
+inv ep-box-rows-before live 687.6 scoped 2.9 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 688.0 live 687.7
+inv ep-box-rows-after live 687.7 scoped 3.0 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 688.0 live 687.6
+inv ep-box-rows-before live 687.6 scoped 2.9 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 688.0 live 687.7
+inv ep-box-rows-after live 687.7 scoped 3.0 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 688.0 live 687.6
+inv ep-box-rows-before live 687.6 scoped 2.9 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 688.0 live 687.7
+inv ep-box-rows-after live 687.7 scoped 3.0 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 689.6 live 689.2
+inv ep-box-rows-before live 689.2 scoped 2.9 used 1.8
+inv ep-box-rows-before rows 2.0 1.2
+mark ep-box-rows-after phase_peak_before 689.5 live 689.3
+inv ep-box-rows-after live 689.3 scoped 3.0 used 1.9
+inv ep-box-rows-after rows 2.0 1.2
+mark ep-box-rows-before phase_peak_before 689.5 live 689.1
+inv ep-box-rows-before live 689.1 scoped 2.8 used 1.6
+inv ep-box-rows-before rows 2.0 1.1
+mark ep-box-rows-after phase_peak_before 689.4 live 689.2
+inv ep-box-rows-after live 689.2 scoped 2.9 used 1.7
+inv ep-box-rows-after rows 2.0 1.1
+mark emit-doc phase_peak_before 689.3 live 556.6
+inv emit-doc live 556.6 scoped 416.2 used 412.2
+inv emit-doc nodes 64.1 64.1
+inv emit-doc style 62.4 62.4
+inv emit-doc boxes.b 41.2 41.2
+inv emit-doc style_index 39.2 39.2
+inv emit-doc ut_share0 37.3 35.8
+inv emit-doc ut_rows 32.1 32.1
+inv emit-doc disp 32.0 32.0
+inv emit-doc text 31.7 31.7
+inv emit-doc ut_share4 23.8 22.9
+inv emit-doc cw6 9.8 9.2
+inv emit-doc ut_share1 9.2 9.2
+inv emit-doc slot_of 5.0 4.6
+inv emit-doc auto_block 5.0 4.6
+inv emit-doc attrs 5.0 5.0
+inv emit-doc ut_lens 4.6 4.6
+inv emit-doc ut_sizes 4.6 4.6
+inv emit-doc pgen 4.6 4.6
+inv emit-doc boxes.k 4.4 4.4
+mark emit-proj phase_peak_before 556.6 live 556.6
+inv emit-proj live 556.6 scoped 126.9 used 126.2
+inv emit-proj p.texts 54.9 54.9
+inv emit-proj p.runs 36.7 36.7
+inv emit-proj p.geo 11.4 11.4
+inv emit-proj p.state 9.1 9.1
+inv emit-proj p.placed 8.0 8.0
+inv emit-proj p.frags 5.0 4.3
+inv emit-proj p.windows 1.7 1.7
+mark ep-pages-file phase_peak_before 598.4 live 568.0
+inv ep-pages-file live 568.0 scoped 317.1 used 313.8
+inv ep-pages-file nodes 64.1 64.1
+inv ep-pages-file texts 54.9 54.9
+inv ep-pages-file boxes 41.2 41.2
+inv ep-pages-file runs 36.7 36.7
+inv ep-pages-file rows 32.1 32.1
+inv ep-pages-file text 31.7 31.7
+inv ep-pages-file geo 11.4 11.4
+inv ep-pages-file recipe 11.4 9.2
+inv ep-pages-file placed 8.0 8.0
+inv ep-pages-file frags 5.0 4.3
+inv ep-pages-file attrs 5.0 5.0
+inv ep-pages-file lens 4.6 4.6
+inv ep-pages-file font_sizes 4.6 4.6
+inv ep-pages-file kids 4.4 4.4
+inv ep-pages-file windows 1.7 1.7
+mark ep-pages-flushed phase_peak_before 937.2 live 909.6
+inv ep-pages-flushed live 909.6 scoped 620.9 used 471.0
+inv ep-pages-flushed model 83.2 66.7
+inv ep-pages-flushed nodes 64.1 64.1
+inv ep-pages-flushed orig 62.0 0.0
+inv ep-pages-flushed texts 54.9 54.9
+inv ep-pages-flushed boxes 41.2 41.2
+inv ep-pages-flushed win 37.0 0.0
+inv ep-pages-flushed runs 36.7 36.7
+inv ep-pages-flushed rows 32.1 32.1
+inv ep-pages-flushed text 31.7 31.7
+inv ep-pages-flushed wsteps 29.8 18.0
+inv ep-pages-flushed wix 29.8 26.3
+inv ep-pages-flushed geo 11.4 11.4
+inv ep-pages-flushed recipe 11.4 9.2
+inv ep-pages-flushed placed 8.0 8.0
+inv ep-pages-flushed members 7.8 6.9
+inv ep-pages-flushed by_box 7.8 7.1
+inv ep-pages-flushed by_grid 7.8 7.1
+inv ep-pages-flushed tapes 5.7 4.2
+inv ep-pages-flushed streams 5.5 0.0
+inv ep-pages-flushed frags 5.0 4.3
+inv ep-pages-flushed buckets 5.0 4.4
+inv ep-pages-flushed cursor 5.0 4.6
+inv ep-pages-flushed attrs 5.0 5.0
+inv ep-pages-flushed lens 4.6 4.6
+inv ep-pages-flushed font_sizes 4.6 4.6
+inv ep-pages-flushed kids 4.4 4.4
+inv ep-pages-flushed objects 4.4 2.3
+inv ep-pages-flushed by_page 4.0 2.6
+inv ep-pages-flushed kseen 3.5 3.5
+inv ep-pages-flushed rbx 2.6 2.5
+inv ep-pages-flushed windows 1.7 1.7
+inv ep-pages-flushed ops 1.3 0.3
+mark ep-pages-end phase_peak_before 909.6 live 909.6
+inv ep-pages-end live 909.6 scoped 620.9 used 471.0
+inv ep-pages-end model 83.2 66.7
+inv ep-pages-end nodes 64.1 64.1
+inv ep-pages-end orig 62.0 0.0
+inv ep-pages-end texts 54.9 54.9
+inv ep-pages-end boxes 41.2 41.2
+inv ep-pages-end win 37.0 0.0
+inv ep-pages-end runs 36.7 36.7
+inv ep-pages-end rows 32.1 32.1
+inv ep-pages-end text 31.7 31.7
+inv ep-pages-end wsteps 29.8 18.0
+inv ep-pages-end wix 29.8 26.3
+inv ep-pages-end geo 11.4 11.4
+inv ep-pages-end recipe 11.4 9.2
+inv ep-pages-end placed 8.0 8.0
+inv ep-pages-end members 7.8 6.9
+inv ep-pages-end by_box 7.8 7.1
+inv ep-pages-end by_grid 7.8 7.1
+inv ep-pages-end tapes 5.7 4.2
+inv ep-pages-end streams 5.5 0.0
+inv ep-pages-end frags 5.0 4.3
+inv ep-pages-end buckets 5.0 4.4
+inv ep-pages-end cursor 5.0 4.6
+inv ep-pages-end attrs 5.0 5.0
+inv ep-pages-end lens 4.6 4.6
+inv ep-pages-end font_sizes 4.6 4.6
+inv ep-pages-end kids 4.4 4.4
+inv ep-pages-end objects 4.4 2.3
+inv ep-pages-end by_page 4.0 2.6
+inv ep-pages-end kseen 3.5 3.5
+inv ep-pages-end rbx 2.6 2.5
+inv ep-pages-end windows 1.7 1.7
+inv ep-pages-end ops 1.3 0.3
+mark exit phase_peak_before 909.6 live 0.0
+peak_heap_mb 991.1
