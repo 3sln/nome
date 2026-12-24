@@ -38,6 +38,7 @@ import (
 	"nome/sizing"
 	"nome/subgrid"
 	"nome/tabledata"
+	"nome/tablelayout"
 	"nome/tablepage"
 	"nome/wm"
 )
@@ -4775,6 +4776,24 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 						if (aspectratio.ArFlags(model, kid) != 0) && (ortho < 0) {
 							if (blocklayout.BmAt(model, kid, blocklayout.BmMinInlineSize()) == 0) || ((aspectratio.ArFlags(model, kid) & 32) == 32) {
 								lo = aspectratio.ArFlexMinimum(model, kid, imin, width)
+							}
+						}
+						// D1852: A TABLE WRAPPER ITEM is flexed as its table
+						// box (css-flexbox-1 4): the table's `width` its base
+						// where `flex-basis` is `auto`, its `min-width` and
+						// `max-width` the clamps, and its min-content width,
+						// capped by that `width`, the automatic minimum -- not
+						// the wrapper's contribution, which is the `width`
+						// itself (`tl-flex-item`).
+						var tg int32 = boxtree.BxWrapperGrid(boxes, kids, kid)
+						if (tg >= 0) && (ortho < 0) {
+							var tfi *port.Cells = port.NewCells()
+							if tablelayout.TlFlexItem(boxes, kids, model, intr, tg, kid, containingWidth, tfi) == 1 {
+								if (port.CellsAt(tfi, 0) >= 0) && ((sizing.SzIsAuto(basis) == 1) && (sizing.SzIsAuto(blocklayout.BmAt(model, kid, blocklayout.BmBasisPct())) == 1)) {
+									base = port.CellsAt(tfi, 0)
+								}
+								lo = port.CellsAt(tfi, 1)
+								hi = port.CellsAt(tfi, 2)
 							}
 						}
 						hyp = base

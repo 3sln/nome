@@ -4441,6 +4441,24 @@ internal static class Round {
                                     lo = Aspectratio.ArFlexMinimum(model, kid, imin, width);
                                 }
                             }
+                            // D1852: A TABLE WRAPPER ITEM is flexed as its table
+                            // box (css-flexbox-1 4): the table's `width` its base
+                            // where `flex-basis` is `auto`, its `min-width` and
+                            // `max-width` the clamps, and its min-content width,
+                            // capped by that `width`, the automatic minimum -- not
+                            // the wrapper's contribution, which is the `width`
+                            // itself (`tl-flex-item`).
+                            int tg = Boxtree.BxWrapperGrid(boxes, kids, kid);
+                            if ((tg >= 0) && (ortho < 0)) {
+                                Port.Cells tfi = Port.NewCells();
+                                if (Tablelayout.TlFlexItem(boxes, kids, model, intr, tg, kid, containingWidth, tfi) == 1) {
+                                    if ((Port.CellsAt(tfi, 0) >= 0) && ((Sizing.SzIsAuto(basis) == 1) && (Sizing.SzIsAuto(Blocklayout.BmAt(model, kid, Blocklayout.BmBasisPct())) == 1))) {
+                                        @base = Port.CellsAt(tfi, 0);
+                                    }
+                                    lo = Port.CellsAt(tfi, 1);
+                                    hi = Port.CellsAt(tfi, 2);
+                                }
+                            }
                             hyp = @base;
                             // A NEGATIVE MAXIMUM IS NONE, which is
                             // `sz-no-max` and what `fx-resolve` reads.

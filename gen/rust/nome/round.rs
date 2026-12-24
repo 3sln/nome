@@ -34,6 +34,7 @@ use crate::nome::running::*;
 use crate::nome::sizing::*;
 use crate::nome::subgrid::*;
 use crate::nome::tabledata::*;
+use crate::nome::tablelayout::*;
 use crate::nome::tablepage::*;
 use crate::nome::wm::*;
 
@@ -4471,6 +4472,24 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                         if (ar_flags(model, kid) != 0) && (ortho < 0) {
                             if (bm_at(model, kid, bm_min_inline_size()) == 0) || ((ar_flags(model, kid) & 32) == 32) {
                                 lo = ar_flex_minimum(model, kid, imin, width);
+                            }
+                        }
+                        // D1852: A TABLE WRAPPER ITEM is flexed as its table
+                        // box (css-flexbox-1 4): the table's `width` its base
+                        // where `flex-basis` is `auto`, its `min-width` and
+                        // `max-width` the clamps, and its min-content width,
+                        // capped by that `width`, the automatic minimum -- not
+                        // the wrapper's contribution, which is the `width`
+                        // itself (`tl-flex-item`).
+                        let tg: i32 = bx_wrapper_grid(boxes, kids, kid);
+                        if (tg >= 0) && (ortho < 0) {
+                            let tfi: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                            if tl_flex_item(boxes, kids, model, intr, tg, kid, containing_width, tfi) == 1 {
+                                if (crate::port::cells_at(tfi, 0) >= 0) && ((sz_is_auto(basis) == 1) && (sz_is_auto(bm_at(model, kid, bm_basis_pct())) == 1)) {
+                                    base = crate::port::cells_at(tfi, 0);
+                                }
+                                lo = crate::port::cells_at(tfi, 1);
+                                hi = crate::port::cells_at(tfi, 2);
                             }
                         }
                         hyp = base;

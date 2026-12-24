@@ -618,6 +618,120 @@ func tlMeasureOracle(boxes *port.Cells, kids *port.Cells, model *port.Cells, int
 	return 0
 }
 
+func TlFlexItem(boxes *port.Cells, kids *port.Cells, model *port.Cells, intr *port.Cells, grid int32, wrap int32, basis int32, out *port.Cells) int32 {
+	port.CellsDrop(out, 0)
+	if (grid < 0) || (wrap < 0) {
+		return 0
+	}
+	if blocklayout.BmOrthoMode(model, grid) >= 0 {
+		return 0
+	}
+	var edges int32 = blocklayout.BmAt(model, grid, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, grid, blocklayout.BmEdgesInlineEnd())
+	var want int32 = tablemeasure.TmWant(model, grid, basis, 0)
+	var inner int32 = basis - edges
+	var sx int32 = tabledata.TdAt(model, grid, tabledata.TdSx())
+	var lo int32 = 0
+	var hi int32 = sizing.SzNoMax()
+	var capmin int32 = 0
+	var cols *port.Cells = port.NewCells()
+	var pcts *port.Cells = port.NewCells()
+	var kinds *port.Cells = port.NewCells()
+	var sum *port.Cells = port.NewCells()
+	var result *port.Cells = port.NewCells()
+	if (tabledata.TdAt(model, grid, tabledata.TdFixed()) == 1) && (want >= 0) {
+		return 0
+	}
+	var assignable int32 = inner - (sx * (tabledata.TdAt(model, grid, tabledata.TdNcols()) + 1))
+	if assignable < 0 {
+		assignable = 0
+	}
+	tlColumns(model, grid, assignable, cols)
+	var q int32 = 0
+	var kn int32 = boxtree.BxAt(boxes, wrap, boxtree.BfCount())
+	for q < kn {
+		var caption int32 = boxtree.BxKid(boxes, kids, wrap, q)
+		if boxtree.BxAt(boxes, caption, boxtree.BfInner()) == display.ItTableCaption() {
+			var cm int32 = blocklayout.BlInAt(intr, caption, blocklayout.BlInMin())
+			if cm > capmin {
+				capmin = cm
+			}
+		}
+		q += 1
+	}
+	tablemeasure.TmMeasure(boxes, kids, model, intr, grid, inner, sum)
+	tablemeasure.TmHints(sum, pcts, kinds)
+	tlHintColumns(model, grid, cols, pcts, kinds)
+	// A `width` of nought is a width: `ta-used` answers MIN, floored
+	// at CAPMIN, the narrowest the table's columns and captions allow.
+	lo = tablemeasure.TmResolve(sum, cols, pcts, kinds, 0, 0, inner, result) + edges
+	if lo < capmin {
+		lo = capmin
+	}
+	if want >= 0 {
+		if want < lo {
+			lo = want
+		}
+	}
+	var tmx int32 = blocklayout.BmMaxOf(model, grid)
+	if tmx != sizing.SzNoMax() {
+		if sizing.SzIsAuto(tmx) == 0 {
+			if tmx >= 0 {
+				hi = tmx + edges
+			}
+		}
+	}
+	// An authored `min-width` is the minimum; else 4.5's automatic
+	// one, clamped by the maximum.
+	if (blocklayout.BmExplicitMin(model, grid) == 1) || (blocklayout.BmAt(model, grid, blocklayout.BmMinInlineSize()) > 0) {
+		lo = blocklayout.BmAt(model, grid, blocklayout.BmMinInlineSize()) + edges
+	} else if hi != sizing.SzNoMax() {
+		if lo > hi {
+			lo = hi
+		}
+	}
+	port.CellsPush(out, want)
+	port.CellsPush(out, lo)
+	port.CellsPush(out, hi)
+	return 1
+}
+
+func tlRowFlexed(boxes *port.Cells, model *port.Cells, parents *port.Cells, grid int32, wrap int32) int32 {
+	parentsV := parents.V
+	if (wrap < 0) || (wrap >= int32(len(parentsV))) {
+		return tableauto.TaAuto()
+	}
+	var up int32 = parentsV[wrap]
+	if up < 0 {
+		return tableauto.TaAuto()
+	}
+	if boxtree.BxAt(boxes, up, boxtree.BfInner()) != display.ItFlex() {
+		return tableauto.TaAuto()
+	}
+	if blocklayout.BmAt(model, up, blocklayout.BmFlexDir()) >= 2 {
+		return tableauto.TaAuto()
+	}
+	if sizing.SzIsAuto(blocklayout.BmAt(model, wrap, blocklayout.BmMarginInlineStart())) == 1 {
+		return tableauto.TaAuto()
+	}
+	if sizing.SzIsAuto(blocklayout.BmAt(model, wrap, blocklayout.BmMarginInlineEnd())) == 1 {
+		return tableauto.TaAuto()
+	}
+	if blocklayout.BmOrthoMode(model, wrap) >= 0 {
+		return tableauto.TaAuto()
+	}
+	if blocklayout.BmOrthoMode(model, grid) >= 0 {
+		return tableauto.TaAuto()
+	}
+	var fw int32 = blocklayout.BmAt(model, wrap, blocklayout.BmInlineSize())
+	if sizing.SzIsAuto(fw) == 1 {
+		return tableauto.TaAuto()
+	}
+	if fw <= 0 {
+		return tableauto.TaAuto()
+	}
+	return fw
+}
+
 func tlStretchWant(boxes *port.Cells, model *port.Cells, parents *port.Cells, grid int32, wrap int32, cb int32) int32 {
 	parentsV := parents.V
 	if wrap < 0 {
@@ -648,15 +762,10 @@ func tlStretchWant(boxes *port.Cells, model *port.Cells, parents *port.Cells, gr
 	// pass, and the table box is sized from its wrapper (CSS 2.1 17.4).
 	// It kept its shrink-to-fit width (10px tables of `flex: 1` and
 	// `flex: 3` in a 400px row; local headless Chrome 100px and 300px).
+	// D1852: `tl-row-flexed`, asked first by `tl-one-width`, over a
+	// `width` of the table's own too.
 	if (boxtree.BxAt(boxes, up, boxtree.BfInner()) == display.ItFlex()) && (blocklayout.BmAt(model, up, blocklayout.BmFlexDir()) < 2) {
-		var fw int32 = blocklayout.BmAt(model, wrap, blocklayout.BmInlineSize())
-		if sizing.SzIsAuto(fw) == 1 {
-			return tableauto.TaAuto()
-		}
-		if fw <= 0 {
-			return tableauto.TaAuto()
-		}
-		return fw
+		return tlRowFlexed(boxes, model, parents, grid, wrap)
 	}
 	if boxtree.BxAt(boxes, up, boxtree.BfInner()) == display.ItFlex() {
 		if blocklayout.BmAt(model, up, blocklayout.BmFlexDir()) < 2 {
@@ -727,6 +836,10 @@ func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, objects *
 	var cols *port.Cells = port.NewCells()
 	var first *port.Cells = port.NewCells()
 	var result *port.Cells = port.NewCells()
+	var flexed int32 = tlRowFlexed(boxes, model, parents, grid, wrap)
+	if flexed >= 0 {
+		want = flexed
+	}
 	if want < 0 {
 		want = tlStretchWant(boxes, model, parents, grid, wrap, cb)
 	}

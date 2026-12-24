@@ -59,6 +59,7 @@
                                    fx-extra fx-single-line fx-multi-line]]
             [nome.tabledata :refer [td-base td-at td-rows td-head td-foot td-grid td-row td-nrows td-cold-get td-cold-put]]
             [nome.tablepage :refer [tp-repeated]]
+            [nome.tablelayout :refer [tl-flex-item]]
             [nome.ortho :refer [or-fit or-fallback or-column-width or-used-inline]]
             [nome.intrinsic :refer [in-turn]]
             [nome.blocklayout :refer [bl-mc-abs-reach bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
@@ -4517,6 +4518,23 @@
                             (if (and (!= (ar-flags model kid) 0) (< ortho 0))
                               (if (or (== (bm-at model kid (bm-min-inline-size)) 0) (== (bit-and (ar-flags model kid) 32) 32))
                                 (set lo (ar-flex-minimum model kid imin width))))
+                            (comment "D1852: A TABLE WRAPPER ITEM is flexed as its table")
+                            (comment "box (css-flexbox-1 4): the table's `width` its base")
+                            (comment "where `flex-basis` is `auto`, its `min-width` and")
+                            (comment "`max-width` the clamps, and its min-content width,")
+                            (comment "capped by that `width`, the automatic minimum -- not")
+                            (comment "the wrapper's contribution, which is the `width`")
+                            (comment "itself (`tl-flex-item`).")
+                            (let [^I32 tg (bx-wrapper-grid boxes kids kid)]
+                              (if (and (>= tg 0) (< ortho 0))
+                                (let [^Cells tfi (new-cells)]
+                                  (if (== (tl-flex-item boxes kids model intr tg kid containing-width tfi) 1)
+                                    (do (if (and (>= (cells-at tfi 0) 0)
+                                                 (and (== (sz-is-auto basis) 1)
+                                                      (== (sz-is-auto (bm-at model kid (bm-basis-pct))) 1)))
+                                          (set base (cells-at tfi 0)))
+                                        (set lo (cells-at tfi 1))
+                                        (set hi (cells-at tfi 2)))))))
                             (set hyp base)
                             (comment "A NEGATIVE MAXIMUM IS NONE, which is")
                             (comment "`sz-no-max` and what `fx-resolve` reads.")

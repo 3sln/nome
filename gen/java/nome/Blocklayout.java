@@ -7537,6 +7537,25 @@ final class Blocklayout {
         }
         return blSlackItem(boxes, lines, heights, facts, brk, model, frags, links, kb, f, left);
     }
+    public static int blColNestedCross(Port.Cells boxes, Port.Cells frags, Port.Cells links, int f, int left) {
+        // D1853: whether a child of item fragment `f` that crosses `left`
+        // below its top is itself a flex container.
+        int first = Fragment.frAt(frags, f, Fragment.ffFirst());
+        int end = first + Fragment.frAt(frags, f, Fragment.ffCount());
+        int j = first;
+        while (j < end) {
+            int cf = Fragment.flAt(links, j, Fragment.flFrag());
+            int off = Fragment.flAt(links, j, Fragment.flBlockOffset());
+            int cb = Fragment.frAt(frags, cf, Fragment.ffBox());
+            if ((off < left) && ((off + Fragment.frAt(frags, cf, Fragment.ffBlockSize())) > left)) {
+                if (Boxtree.bxAt(boxes, cb, Boxtree.bfInner()) == Display.itFlex()) {
+                    return 1;
+                }
+            }
+            j += 1;
+        }
+        return 0;
+    }
     public static int blColPastOk(Port.Cells boxes, Port.Cells facts, Port.Cells brk, int kb, int left) {
         // D1569: whether a RESUMED item of a column continuation laid out
         // from its unfragmented layout (`bl-col-ufc`), its content finished
@@ -7591,7 +7610,7 @@ final class Blocklayout {
         blBand(frags, links, f, lo, room - y);
         return 0;
     }
-    public static int blColSliceIn(Port.Cells frags, Port.Cells links, Port.Cells boxes, Port.Cells kids, Port.Cells tokens, Port.Cells kidbuf, int box, int kmark, int count, int k0, int cresumed, int crev) {
+    public static int blColSliceIn(Port.Cells frags, Port.Cells links, Port.Cells boxes, Port.Cells kids, Port.Cells tokens, Port.Cells kidbuf, Port.Cells model, int box, int kmark, int count, int k0, int cresumed, int crev, int reflex) {
         // D1351: a column continuation that resumes at an item an earlier
         // page sliced shows it from that slice's end: every row moves up
         // by it and the item shows the band from there. Answers how far
@@ -7608,6 +7627,17 @@ final class Blocklayout {
         int kb = Fragment.frAt(frags, f0, Fragment.ffBox());
         if (kb != Boxtree.bxKid(boxes, kids, box, k0)) {
             return 0;
+        }
+        // D1853 (B25 (36) n9): NOT AN ITEM THE CONTINUATION FLEXES AGAIN
+        // (`reflex`: a definite column not laid out from its unfragmented
+        // layout grows its items over its rest, D1569): its size is its
+        // share of that rest, shown whole. Shown from the slice's end, a
+        // `flex: 1` item sliced 190px in and flexed to the 40px left drew
+        // nothing.
+        if (reflex == 1) {
+            if (bmAt(model, kb, bmFlexGrow()) > 0) {
+                return 0;
+            }
         }
         int yin = blSliceIn(tokens, boxes, box, kb, k0, cresumed);
         if (yin <= 0) {
@@ -8247,6 +8277,52 @@ final class Blocklayout {
                         Port.cellsDrop(kidbuf, at + 3);
                     }
                     return blColChild(boxes, kids, box, kb);
+                }
+                // D1853 (B25 (36) n9): A RESUMED FLEX CONTAINER of such a
+                // continuation is laid out again at its flexed rest (`sz`, its
+                // unfragmented size less what it consumed) against the room:
+                // content-sized, its own `flex: 1` item came back nought tall,
+                // so it went on past its end below and that item's rest was
+                // never drawn. Where it breaks at that size -- the item
+                // breaking in its slack (css-break-3 4.1, 4.4) -- the column
+                // breaks with it.
+                if ((keep == 0) && ((bmAt(model, kb, bmFlexDir()) >= 2) && (Boxtree.bxAt(boxes, kb, Boxtree.bfInner()) == Display.itFlex()))) {
+                    int nok = 0;
+                    // Only one that may break there: resumed, as
+                    // `bl-col-past-ok` lets it go on past its end; else as
+                    // `bl-col-slack` lets it be sliced (D1837: not a
+                    // child that cannot break, D1561's clipping box).
+                    if (blResumed(tokens, kb) == 1) {
+                        nok = blColPastOk(boxes, facts, brk, kb, room - y);
+                    } else {
+                        nok = blColSlack(boxes, lines, heights, facts, brk, model, frags, links, box, kb, f, room - y, ufc);
+                    }
+                    // In a continuation from the unfragmented layout
+                    // (`ufc`) only where what crosses is a flex container
+                    // of its own: its single level goes on past its end
+                    // below, its pushed content carried (local headless
+                    // Chrome the same), but a nested one's rest was lost.
+                    if (ufc == 1) {
+                        if (blColNestedCross(boxes, frags, links, f, room - y) == 0) {
+                            nok = 0;
+                        }
+                    }
+                    int nforced = sz - (Lu.luClamp(bmAt(model, kb, bmEdgesBlockStart())) + Lu.luClamp(bmAt(model, kb, bmEdgesBlockEnd())));
+                    if ((nok == 1) && (nforced > 0)) {
+                        Port.cellsDrop(frags, gmarkF);
+                        Port.cellsDrop(links, gmarkL);
+                        Port.cellsDrop(results, gmarkR);
+                        int ng = blFlexAgain(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kb, inner, nforced, room - y, mode, dir);
+                        if (Fragment.frAt(frags, ng, Fragment.ffBreak()) != Fragment.frComplete()) {
+                            Port.cellsSet(kidbuf, at, ng);
+                            if (reverse != 0) {
+                                blColKeep(kidbuf, kmark, i, count);
+                            } else {
+                                Port.cellsDrop(kidbuf, at + 3);
+                            }
+                            return blColChild(boxes, kids, box, kb);
+                        }
+                    }
                 }
                 // D1569: A RESUMED ONE whose content finished here
                 // in a continuation laid out from the column's
@@ -9180,7 +9256,11 @@ final class Blocklayout {
         // D1351: a continuation resuming at an item an earlier page
         // sliced shows it from where that slice ended.
         if (wfirst > 0) {
-            int cyin = blColSliceIn(frags, links, boxes, kids, tokens, kidbuf, box, kmark, wfirst, k0, cresumed, crev);
+            int creflex = 0;
+            if ((definite == 1) && (wn == 0)) {
+                creflex = 1;
+            }
+            int cyin = blColSliceIn(frags, links, boxes, kids, tokens, kidbuf, model, box, kmark, wfirst, k0, cresumed, crev, creflex);
             if (cyin > 0) {
                 if (definite == 0) {
                     content -= cyin;

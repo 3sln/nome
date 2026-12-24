@@ -568,6 +568,117 @@ final class Tablelayout {
         }
         return 0;
     }
+    public static int tlFlexItem(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells intr, int grid, int wrap, int basis, Port.Cells out) {
+        Port.cellsDrop(out, 0);
+        if ((grid < 0) || (wrap < 0)) {
+            return 0;
+        }
+        if (Blocklayout.bmOrthoMode(model, grid) >= 0) {
+            return 0;
+        }
+        int edges = Blocklayout.bmAt(model, grid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, grid, Blocklayout.bmEdgesInlineEnd());
+        int want = Tablemeasure.tmWant(model, grid, basis, 0);
+        int inner = basis - edges;
+        int sx = Tabledata.tdAt(model, grid, Tabledata.tdSx());
+        int lo = 0;
+        int hi = Sizing.szNoMax();
+        int capmin = 0;
+        Port.Cells cols = Port.newCells();
+        Port.Cells pcts = Port.newCells();
+        Port.Cells kinds = Port.newCells();
+        Port.Cells sum = Port.newCells();
+        Port.Cells result = Port.newCells();
+        if ((Tabledata.tdAt(model, grid, Tabledata.tdFixed()) == 1) && (want >= 0)) {
+            return 0;
+        }
+        int assignable = inner - (sx * (Tabledata.tdAt(model, grid, Tabledata.tdNcols()) + 1));
+        if (assignable < 0) {
+            assignable = 0;
+        }
+        tlColumns(model, grid, assignable, cols);
+        int q = 0;
+        int kn = Boxtree.bxAt(boxes, wrap, Boxtree.bfCount());
+        while (q < kn) {
+            int caption = Boxtree.bxKid(boxes, kids, wrap, q);
+            if (Boxtree.bxAt(boxes, caption, Boxtree.bfInner()) == Display.itTableCaption()) {
+                int cm = Blocklayout.blInAt(intr, caption, Blocklayout.blInMin());
+                if (cm > capmin) {
+                    capmin = cm;
+                }
+            }
+            q += 1;
+        }
+        Tablemeasure.tmMeasure(boxes, kids, model, intr, grid, inner, sum);
+        Tablemeasure.tmHints(sum, pcts, kinds);
+        tlHintColumns(model, grid, cols, pcts, kinds);
+        // A `width` of nought is a width: `ta-used` answers MIN, floored
+        // at CAPMIN, the narrowest the table's columns and captions allow.
+        lo = Tablemeasure.tmResolve(sum, cols, pcts, kinds, 0, 0, inner, result) + edges;
+        if (lo < capmin) {
+            lo = capmin;
+        }
+        if (want >= 0) {
+            if (want < lo) {
+                lo = want;
+            }
+        }
+        int tmx = Blocklayout.bmMaxOf(model, grid);
+        if (tmx != Sizing.szNoMax()) {
+            if (Sizing.szIsAuto(tmx) == 0) {
+                if (tmx >= 0) {
+                    hi = tmx + edges;
+                }
+            }
+        }
+        // An authored `min-width` is the minimum; else 4.5's automatic
+        // one, clamped by the maximum.
+        if ((Blocklayout.bmExplicitMin(model, grid) == 1) || (Blocklayout.bmAt(model, grid, Blocklayout.bmMinInlineSize()) > 0)) {
+            lo = Blocklayout.bmAt(model, grid, Blocklayout.bmMinInlineSize()) + edges;
+        } else if (hi != Sizing.szNoMax()) {
+            if (lo > hi) {
+                lo = hi;
+            }
+        }
+        Port.cellsPush(out, want);
+        Port.cellsPush(out, lo);
+        Port.cellsPush(out, hi);
+        return 1;
+    }
+    public static int tlRowFlexed(Port.Cells boxes, Port.Cells model, Port.Cells parents, int grid, int wrap) {
+        if ((wrap < 0) || (wrap >= Port.cellsLen(parents))) {
+            return Tableauto.taAuto();
+        }
+        int up = Port.cellsAt(parents, wrap);
+        if (up < 0) {
+            return Tableauto.taAuto();
+        }
+        if (Boxtree.bxAt(boxes, up, Boxtree.bfInner()) != Display.itFlex()) {
+            return Tableauto.taAuto();
+        }
+        if (Blocklayout.bmAt(model, up, Blocklayout.bmFlexDir()) >= 2) {
+            return Tableauto.taAuto();
+        }
+        if (Sizing.szIsAuto(Blocklayout.bmAt(model, wrap, Blocklayout.bmMarginInlineStart())) == 1) {
+            return Tableauto.taAuto();
+        }
+        if (Sizing.szIsAuto(Blocklayout.bmAt(model, wrap, Blocklayout.bmMarginInlineEnd())) == 1) {
+            return Tableauto.taAuto();
+        }
+        if (Blocklayout.bmOrthoMode(model, wrap) >= 0) {
+            return Tableauto.taAuto();
+        }
+        if (Blocklayout.bmOrthoMode(model, grid) >= 0) {
+            return Tableauto.taAuto();
+        }
+        int fw = Blocklayout.bmAt(model, wrap, Blocklayout.bmInlineSize());
+        if (Sizing.szIsAuto(fw) == 1) {
+            return Tableauto.taAuto();
+        }
+        if (fw <= 0) {
+            return Tableauto.taAuto();
+        }
+        return fw;
+    }
     public static int tlStretchWant(Port.Cells boxes, Port.Cells model, Port.Cells parents, int grid, int wrap, int cb) {
         if (wrap < 0) {
             return Tableauto.taAuto();
@@ -597,15 +708,10 @@ final class Tablelayout {
         // pass, and the table box is sized from its wrapper (CSS 2.1 17.4).
         // It kept its shrink-to-fit width (10px tables of `flex: 1` and
         // `flex: 3` in a 400px row; local headless Chrome 100px and 300px).
+        // D1852: `tl-row-flexed`, asked first by `tl-one-width`, over a
+        // `width` of the table's own too.
         if ((Boxtree.bxAt(boxes, up, Boxtree.bfInner()) == Display.itFlex()) && (Blocklayout.bmAt(model, up, Blocklayout.bmFlexDir()) < 2)) {
-            int fw = Blocklayout.bmAt(model, wrap, Blocklayout.bmInlineSize());
-            if (Sizing.szIsAuto(fw) == 1) {
-                return Tableauto.taAuto();
-            }
-            if (fw <= 0) {
-                return Tableauto.taAuto();
-            }
-            return fw;
+            return tlRowFlexed(boxes, model, parents, grid, wrap);
         }
         if (Boxtree.bxAt(boxes, up, Boxtree.bfInner()) == Display.itFlex()) {
             if (Blocklayout.bmAt(model, up, Blocklayout.bmFlexDir()) < 2) {
@@ -673,6 +779,10 @@ final class Tablelayout {
         Port.Cells cols = Port.newCells();
         Port.Cells first = Port.newCells();
         Port.Cells result = Port.newCells();
+        int flexed = tlRowFlexed(boxes, model, parents, grid, wrap);
+        if (flexed >= 0) {
+            want = flexed;
+        }
         if (want < 0) {
             want = tlStretchWant(boxes, model, parents, grid, wrap, cb);
         }

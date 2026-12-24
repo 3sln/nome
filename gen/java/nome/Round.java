@@ -4441,6 +4441,24 @@ final class Round {
                                     lo = Aspectratio.arFlexMinimum(model, kid, imin, width);
                                 }
                             }
+                            // D1852: A TABLE WRAPPER ITEM is flexed as its table
+                            // box (css-flexbox-1 4): the table's `width` its base
+                            // where `flex-basis` is `auto`, its `min-width` and
+                            // `max-width` the clamps, and its min-content width,
+                            // capped by that `width`, the automatic minimum -- not
+                            // the wrapper's contribution, which is the `width`
+                            // itself (`tl-flex-item`).
+                            int tg = Boxtree.bxWrapperGrid(boxes, kids, kid);
+                            if ((tg >= 0) && (ortho < 0)) {
+                                Port.Cells tfi = Port.newCells();
+                                if (Tablelayout.tlFlexItem(boxes, kids, model, intr, tg, kid, containingWidth, tfi) == 1) {
+                                    if ((Port.cellsAt(tfi, 0) >= 0) && ((Sizing.szIsAuto(basis) == 1) && (Sizing.szIsAuto(Blocklayout.bmAt(model, kid, Blocklayout.bmBasisPct())) == 1))) {
+                                        base = Port.cellsAt(tfi, 0);
+                                    }
+                                    lo = Port.cellsAt(tfi, 1);
+                                    hi = Port.cellsAt(tfi, 2);
+                                }
+                            }
                             hyp = base;
                             // A NEGATIVE MAXIMUM IS NONE, which is
                             // `sz-no-max` and what `fx-resolve` reads.

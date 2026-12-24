@@ -6393,6 +6393,34 @@ func main() {
         check("D1845 flex-shrink shares the overflow",t45("height:100px",`flex:0 1 300px"><div class=k style="width:10px;height:10px"></div></div><div class=b style="display:table;flex:0 1 300px`),"1 p0 [Y0,0,12800,6400 K0,0,640,640 B12800,0,12800,6400 K12800,0,640,640]")
         check("D1845 a wrapping row's line grows it",t45("flex-wrap:wrap;height:100px",`flex:1 0 300px"><div class=k style="width:10px;height:10px"></div></div><div class=b style="display:table;flex:1 0 300px`),"1 p0 [Y0,0,25600,3200 K0,0,640,640 B0,3200,25600,3200 K0,3200,640,640]")
 
+        // D1852 (B25 (36) tmax, tmin, a table's width). A row's table item
+        // is flexed as its table box (css-flexbox-1 4): the table's
+        // `max-width` and `min-width` clamp it, its `width` is only its
+        // base, and its automatic minimum (4.5) is its min-content width --
+        // its columns' minimum, a cell's `width` raising it (CSS 2.1
+        // 17.5.2.2) -- capped by that `width`. Local headless Chrome the
+        // same colour runs but for the column minimum (data/d1852).
+        check("D1852 a table's max-width clamps its flexed width, the free space going to the next (tmax.html)",t45("height:100px",`flex:1;max-width:50px"><div class=k style="width:10px;height:10px"></div></div><div class=b style="display:table;flex:1`),"1 p0 [Y0,0,3200,6400 K0,0,640,640 B3200,0,22400,6400 K3200,0,640,640]")
+        check("D1852 and clamps a flex-basis",t45("height:100px",`flex:0 0 300px;max-width:100px"><div class=k style="width:10px;height:10px"></div></div><div class=b style="display:table;flex:1`),"1 p0 [Y0,0,6400,6400 K0,0,640,640 B6400,0,19200,6400 K6400,0,640,640]")
+        check("D1852 a table's min-width holds its flexed width",t45("height:100px",`flex:1;min-width:250px"><div class=k style="width:10px;height:10px"></div></div><div class=b style="display:table;flex:1`),"1 p0 [Y0,0,16000,6400 K0,0,640,640 B16000,0,9600,6400 K16000,0,640,640]")
+        check("D1852 tables with a width shrink below it, their minimum their content's",t45("height:100px",`width:300px"><div class=k style="width:10px;height:10px"></div></div><div class=b style="display:table;width:300px`),"1 p0 [Y0,0,12800,6400 K0,0,640,640 B12800,0,12800,6400 K12800,0,640,640]")
+        check("D1852 a percentage width is a base too",t45("height:100px",`width:75%"><div class=k style="width:10px;height:10px"></div></div><div class=b style="display:table;width:75%`),"1 p0 [Y0,0,12800,6400 K0,0,640,640 B12800,0,12800,6400 K12800,0,640,640]")
+        check("D1852 a flexed table with a width and margins takes its share",t45("height:100px",`flex:1;margin:0 20px;width:300px"><div class=k style="width:10px;height:10px"></div></div><div class=b style="display:table;flex:1`),"1 p0 [Y1280,0,11520,6400 K1280,0,640,640 B14080,0,11520,6400 K14080,0,640,640]")
+        check("D1852 a cell's width is the table's automatic minimum (tmin.html; Chrome narrows the cell)",vis(hz,oc,`<div style="display:flex;width:300px;height:100px"><div class=y style="display:table;flex:1"><div class=k style="display:table-cell;width:200px">x</div></div><div class=b style="display:table;flex:1"><div class=k style="width:10px;height:10px"></div></div></div>`,false),"1 p0 [Y0,0,12800,6400 K0,0,12800,6400 B12800,0,6400,6400 K12800,0,640,640]")
+
+        // D1853 (B25 (36) n9, data/d1837/n9.html). A 300px column from
+        // y=150 on 200px pages ends 50px into page three (green 40-50),
+        // its 280px flex:1 item 40px in, and that item's 260px flex:1
+        // column with it. The inner column's flex:1 item drew nothing of
+        // its rest on page three: on page two the column was laid out
+        // content-sized (its item nought tall) and went on past its end.
+        // Local headless Chrome: n9b the same runs; n9 60px (it keeps the
+        // pushed item's 230px flexed size, nome flexes the nested rest
+        // again); one level keeps it in both (green 80px down).
+        check("D1853 a nested column resumed inside its first item draws its flex:1 item's rest",vis(hz,oc,`<div class=b style="height:150px"></div><div style="display:flex;flex-direction:column;height:300px"><div class=r style="height:10px"></div><div style="display:flex;flex-direction:column;flex:1"><div class=y style="height:20px"></div><div style="display:flex;flex-direction:column;flex:1"><div class=k style="height:30px"></div><div class=y style="flex:1"></div></div></div><div class=g style="height:10px"></div></div>`,false),"3 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,1280 K0,11520,25600,1280] p1 [K0,0,25600,640 Y0,640,25600,12160] p2 [Y0,0,25600,2560 Gr0,2560,25600,640]")
+        check("D1853 and one whose break-inside:avoid first item was pushed (n9.html)",vis(hz,oc,`<div class=b style="height:150px"></div><div style="display:flex;flex-direction:column;height:300px"><div class=r style="height:10px"></div><div style="display:flex;flex-direction:column;flex:1"><div class=y style="height:20px"></div><div style="display:flex;flex-direction:column;flex:1"><div class=k style="height:30px;break-inside:avoid"></div><div class=y style="flex:1"></div></div></div><div class=g style="height:10px"></div></div>`,false),"3 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,1280] p1 [K0,0,25600,1920 Y0,1920,25600,10880] p2 [Y0,0,25600,2560 Gr0,2560,25600,640]")
+        check("D1853 (control) one level keeps its pushed item's flexed size, the column's last item after it (Chrome the same)",vis(hz,oc,`<div class=b style="height:150px"></div><div style="display:flex;flex-direction:column;height:300px"><div class=r style="height:10px"></div><div style="display:flex;flex-direction:column;flex:1"><div class=k style="height:50px;break-inside:avoid"></div><div class=y style="flex:1"></div></div><div class=g style="height:10px"></div></div>`,false),"3 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [K0,0,25600,3200 Y0,3200,25600,9600] p2 [Y0,0,25600,5120 Gr0,5120,25600,640]")
+
         // CSS Flexbox 12, Break 4.4. On 200px pages the 150px lead leaves
         // 50px. The outer 10px items bracket 280px = 40 + 200 + 40.
         check("D1811 reverse column keeps the middle item across three pages",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column-reverse;height:300px"><div class=r style="height:10px"></div><div class=y style="flex:1"></div><div class=g style="height:10px"></div></div><div class=k style="height:20px"></div>`,false),"3 p0 [B0,0,25600,9600 Y0,10240,25600,2560 Gr0,9600,25600,640] p1 [Y0,0,25600,12800] p2 [K0,3200,25600,1280 R0,2560,25600,640 Y0,0,25600,2560]")

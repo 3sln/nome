@@ -1,0 +1,16 @@
+D1852, D1853 mutants (tree: the WIP commits on 30570c2a0, then rebased on
+e448707f8). Each mutant baked into kin, .emit-stamp deleted, emitted,
+confirmed in gen/go by grep, then a Go probe rendering the ten new engine
+rows' documents (vis, 64 LU a px) against the fixed tree's answers; kin and
+gen restored with git checkout after each. At main the nine non-control
+rows all differ from their expectations (RED); the D1853 control does not.
+
+M1  tl-row-flexed never answers (every wrapper keeps its own width): 7 rows differ (all D1852)
+M1b tl-one-width takes the flexed width only for a table with no width: 3 rows differ (D1852 width, percentage, margins)
+M2  tl-flex-item's automatic minimum ignores the columns (0 + edges): 1 row differs (D1852 tmin)
+M3  the table's max-width never clamps (hi stays none): 2 rows differ (D1852 tmax, flex-basis)
+M4  an authored min-width ignored: 1 row differs (D1852 min-width)
+M5  the again layout never taken (nok == 7): 2 rows differ (D1853 n9b, n9)
+M6  the reflexed slice shown from the slice's end (reflex == 7): 2 rows differ (D1853 n9b, n9)
+M7  the nested-cross gate never refuses in a ufc continuation: 1 row differs (D1853 control)
+All nine RED.

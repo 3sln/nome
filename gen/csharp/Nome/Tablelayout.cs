@@ -568,6 +568,117 @@ internal static class Tablelayout {
         }
         return 0;
     }
+    public static int TlFlexItem(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells intr, int grid, int wrap, int basis, Port.Cells @out) {
+        Port.CellsDrop(@out, 0);
+        if ((grid < 0) || (wrap < 0)) {
+            return 0;
+        }
+        if (Blocklayout.BmOrthoMode(model, grid) >= 0) {
+            return 0;
+        }
+        int edges = Blocklayout.BmAt(model, grid, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, grid, Blocklayout.BmEdgesInlineEnd());
+        int want = Tablemeasure.TmWant(model, grid, basis, 0);
+        int inner = basis - edges;
+        int sx = Tabledata.TdAt(model, grid, Tabledata.TdSx());
+        int lo = 0;
+        int hi = Sizing.SzNoMax();
+        int capmin = 0;
+        Port.Cells cols = Port.NewCells();
+        Port.Cells pcts = Port.NewCells();
+        Port.Cells kinds = Port.NewCells();
+        Port.Cells sum = Port.NewCells();
+        Port.Cells result = Port.NewCells();
+        if ((Tabledata.TdAt(model, grid, Tabledata.TdFixed()) == 1) && (want >= 0)) {
+            return 0;
+        }
+        int assignable = inner - (sx * (Tabledata.TdAt(model, grid, Tabledata.TdNcols()) + 1));
+        if (assignable < 0) {
+            assignable = 0;
+        }
+        TlColumns(model, grid, assignable, cols);
+        int q = 0;
+        int kn = Boxtree.BxAt(boxes, wrap, Boxtree.BfCount());
+        while (q < kn) {
+            int caption = Boxtree.BxKid(boxes, kids, wrap, q);
+            if (Boxtree.BxAt(boxes, caption, Boxtree.BfInner()) == Display.ItTableCaption()) {
+                int cm = Blocklayout.BlInAt(intr, caption, Blocklayout.BlInMin());
+                if (cm > capmin) {
+                    capmin = cm;
+                }
+            }
+            q += 1;
+        }
+        Tablemeasure.TmMeasure(boxes, kids, model, intr, grid, inner, sum);
+        Tablemeasure.TmHints(sum, pcts, kinds);
+        TlHintColumns(model, grid, cols, pcts, kinds);
+        // A `width` of nought is a width: `ta-used` answers MIN, floored
+        // at CAPMIN, the narrowest the table's columns and captions allow.
+        lo = Tablemeasure.TmResolve(sum, cols, pcts, kinds, 0, 0, inner, result) + edges;
+        if (lo < capmin) {
+            lo = capmin;
+        }
+        if (want >= 0) {
+            if (want < lo) {
+                lo = want;
+            }
+        }
+        int tmx = Blocklayout.BmMaxOf(model, grid);
+        if (tmx != Sizing.SzNoMax()) {
+            if (Sizing.SzIsAuto(tmx) == 0) {
+                if (tmx >= 0) {
+                    hi = tmx + edges;
+                }
+            }
+        }
+        // An authored `min-width` is the minimum; else 4.5's automatic
+        // one, clamped by the maximum.
+        if ((Blocklayout.BmExplicitMin(model, grid) == 1) || (Blocklayout.BmAt(model, grid, Blocklayout.BmMinInlineSize()) > 0)) {
+            lo = Blocklayout.BmAt(model, grid, Blocklayout.BmMinInlineSize()) + edges;
+        } else if (hi != Sizing.SzNoMax()) {
+            if (lo > hi) {
+                lo = hi;
+            }
+        }
+        Port.CellsPush(@out, want);
+        Port.CellsPush(@out, lo);
+        Port.CellsPush(@out, hi);
+        return 1;
+    }
+    internal static int TlRowFlexed(Port.Cells boxes, Port.Cells model, Port.Cells parents, int grid, int wrap) {
+        if ((wrap < 0) || (wrap >= Port.CellsLen(parents))) {
+            return Tableauto.TaAuto();
+        }
+        int up = Port.CellsAt(parents, wrap);
+        if (up < 0) {
+            return Tableauto.TaAuto();
+        }
+        if (Boxtree.BxAt(boxes, up, Boxtree.BfInner()) != Display.ItFlex()) {
+            return Tableauto.TaAuto();
+        }
+        if (Blocklayout.BmAt(model, up, Blocklayout.BmFlexDir()) >= 2) {
+            return Tableauto.TaAuto();
+        }
+        if (Sizing.SzIsAuto(Blocklayout.BmAt(model, wrap, Blocklayout.BmMarginInlineStart())) == 1) {
+            return Tableauto.TaAuto();
+        }
+        if (Sizing.SzIsAuto(Blocklayout.BmAt(model, wrap, Blocklayout.BmMarginInlineEnd())) == 1) {
+            return Tableauto.TaAuto();
+        }
+        if (Blocklayout.BmOrthoMode(model, wrap) >= 0) {
+            return Tableauto.TaAuto();
+        }
+        if (Blocklayout.BmOrthoMode(model, grid) >= 0) {
+            return Tableauto.TaAuto();
+        }
+        int fw = Blocklayout.BmAt(model, wrap, Blocklayout.BmInlineSize());
+        if (Sizing.SzIsAuto(fw) == 1) {
+            return Tableauto.TaAuto();
+        }
+        if (fw <= 0) {
+            return Tableauto.TaAuto();
+        }
+        return fw;
+    }
     internal static int TlStretchWant(Port.Cells boxes, Port.Cells model, Port.Cells parents, int grid, int wrap, int cb) {
         if (wrap < 0) {
             return Tableauto.TaAuto();
@@ -597,15 +708,10 @@ internal static class Tablelayout {
         // pass, and the table box is sized from its wrapper (CSS 2.1 17.4).
         // It kept its shrink-to-fit width (10px tables of `flex: 1` and
         // `flex: 3` in a 400px row; local headless Chrome 100px and 300px).
+        // D1852: `tl-row-flexed`, asked first by `tl-one-width`, over a
+        // `width` of the table's own too.
         if ((Boxtree.BxAt(boxes, up, Boxtree.BfInner()) == Display.ItFlex()) && (Blocklayout.BmAt(model, up, Blocklayout.BmFlexDir()) < 2)) {
-            int fw = Blocklayout.BmAt(model, wrap, Blocklayout.BmInlineSize());
-            if (Sizing.SzIsAuto(fw) == 1) {
-                return Tableauto.TaAuto();
-            }
-            if (fw <= 0) {
-                return Tableauto.TaAuto();
-            }
-            return fw;
+            return TlRowFlexed(boxes, model, parents, grid, wrap);
         }
         if (Boxtree.BxAt(boxes, up, Boxtree.BfInner()) == Display.ItFlex()) {
             if (Blocklayout.BmAt(model, up, Blocklayout.BmFlexDir()) < 2) {
@@ -673,6 +779,10 @@ internal static class Tablelayout {
         Port.Cells cols = Port.NewCells();
         Port.Cells first = Port.NewCells();
         Port.Cells result = Port.NewCells();
+        int flexed = TlRowFlexed(boxes, model, parents, grid, wrap);
+        if (flexed >= 0) {
+            want = flexed;
+        }
         if (want < 0) {
             want = TlStretchWant(boxes, model, parents, grid, wrap, cb);
         }

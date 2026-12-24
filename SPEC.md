@@ -1531,8 +1531,16 @@ This stage owns:
   `auto` inline margin, gives its table its width as a specified one (CSS
   2.1 17.5.2: still at least the columns' minimum), no wider than the
   table's `max-width`; a wrapper in a ROW flex container (D1845), with no
-  `auto` inline margin and a table of `auto` width, gives its table its
-  flexed main size the same way. An ATOMIC INLINE child
+  `auto` inline margin, gives its table its flexed main size the same way,
+  over any `width` of the table's own (D1852). There the wrapper is flexed
+  as its table box (css-flexbox-1 4, `tl-flex-item`): the table's `width`
+  is its base where `flex-basis` is `auto`, its `min-width` and
+  `max-width` its clamps (border boxes; the wrapper has no edges), and its
+  automatic minimum (4.5) the table's min-content width -- its columns'
+  minima, a cell's `width` raising its column's (CSS 2.1 17.5.2.2) --
+  capped by that `width`, not the wrapper's contribution (the `width`
+  itself). Local headless Chrome narrows a cell below its `width` there
+  (css-tables-3's cell minimum ignores it): a recorded difference. An ATOMIC INLINE child
   (an inline-block, an inline flex or grid container) is such a child too
   (D1584): a size the text pass wrote for a box holding lines is its
   content's, not a definite one, so a percentage under it stays kept; once
@@ -3643,6 +3651,16 @@ room, starts at or below it, or crosses it and itself breaks in its own
 slack, asked the same way one level down (D1837, css-break-3 §§4.1, 4.4):
 a flexed column whose `flex: 1` item crosses the room is sliced there, as
 its innermost item would be, instead of moving whole to the next page.
+Such a column item -- resumed and able to go on past its end, or one its
+slack lets be sliced -- is laid out again at its flexed rest against the
+room, and where it breaks there the column breaks with it (D1853); in a
+continuation from the unfragmented layout only where what crosses the room
+is itself a flex container (one level goes on past its end, its pushed
+content carried, as local headless Chrome draws it). A definite column that
+flexes its items again on a continuation (not from the unfragmented layout)
+shows a resumed sliced item that grows whole, its share of the rest, not
+from the slice's end: a nested column's `flex: 1` item's rest is drawn on
+the next page (it was not drawn at all).
 
 Leading alignment space can itself span pages (D1816, css-flexbox-1
 §10 and css-break-3 §4.1, class C). If that space fills the room,

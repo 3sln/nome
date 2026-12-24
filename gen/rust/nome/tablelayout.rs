@@ -579,6 +579,117 @@ pub(crate) fn tl_measure_oracle(boxes: &mut crate::port::Cells, kids: &mut crate
     }
     return 0;
 }
+pub fn tl_flex_item(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, grid: i32, wrap: i32, basis: i32, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    if (grid < 0) || (wrap < 0) {
+        return 0;
+    }
+    if bm_ortho_mode(model, grid) >= 0 {
+        return 0;
+    }
+    let edges: i32 = bm_at(model, grid, bm_edges_inline_start()) + bm_at(model, grid, bm_edges_inline_end());
+    let want: i32 = tm_want(model, grid, basis, 0);
+    let inner: i32 = basis - edges;
+    let sx: i32 = td_at(model, grid, td_sx());
+    let mut lo: i32 = 0;
+    let mut hi: i32 = sz_no_max();
+    let mut capmin: i32 = 0;
+    let cols: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pcts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kinds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sum: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let result: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if (td_at(model, grid, td_fixed()) == 1) && (want >= 0) {
+        return 0;
+    }
+    let mut assignable: i32 = inner - (sx * (td_at(model, grid, td_ncols()) + 1));
+    if assignable < 0 {
+        assignable = 0;
+    }
+    tl_columns(model, grid, assignable, cols);
+    let mut q: i32 = 0;
+    let kn: i32 = bx_at(boxes, wrap, bf_count());
+    while q < kn {
+        let caption: i32 = bx_kid(boxes, kids, wrap, q);
+        if bx_at(boxes, caption, bf_inner()) == it_table_caption() {
+            let cm: i32 = bl_in_at(intr, caption, bl_in_min());
+            if cm > capmin {
+                capmin = cm;
+            }
+        }
+        q += 1;
+    }
+    tm_measure(boxes, kids, model, intr, grid, inner, sum);
+    tm_hints(sum, pcts, kinds);
+    tl_hint_columns(model, grid, cols, pcts, kinds);
+    // A `width` of nought is a width: `ta-used` answers MIN, floored
+    // at CAPMIN, the narrowest the table's columns and captions allow.
+    lo = tm_resolve(sum, cols, pcts, kinds, 0, 0, inner, result) + edges;
+    if lo < capmin {
+        lo = capmin;
+    }
+    if want >= 0 {
+        if want < lo {
+            lo = want;
+        }
+    }
+    let tmx: i32 = bm_max_of(model, grid);
+    if tmx != sz_no_max() {
+        if sz_is_auto(tmx) == 0 {
+            if tmx >= 0 {
+                hi = tmx + edges;
+            }
+        }
+    }
+    // An authored `min-width` is the minimum; else 4.5's automatic
+    // one, clamped by the maximum.
+    if (bm_explicit_min(model, grid) == 1) || (bm_at(model, grid, bm_min_inline_size()) > 0) {
+        lo = bm_at(model, grid, bm_min_inline_size()) + edges;
+    } else if hi != sz_no_max() {
+        if lo > hi {
+            lo = hi;
+        }
+    }
+    crate::port::cells_push(out, want);
+    crate::port::cells_push(out, lo);
+    crate::port::cells_push(out, hi);
+    return 1;
+}
+pub(crate) fn tl_row_flexed(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, parents: &mut crate::port::Cells, grid: i32, wrap: i32) -> i32 {
+    if (wrap < 0) || (wrap >= crate::port::cells_len(parents)) {
+        return ta_auto();
+    }
+    let up: i32 = crate::port::cells_at(parents, wrap);
+    if up < 0 {
+        return ta_auto();
+    }
+    if bx_at(boxes, up, bf_inner()) != it_flex() {
+        return ta_auto();
+    }
+    if bm_at(model, up, bm_flex_dir()) >= 2 {
+        return ta_auto();
+    }
+    if sz_is_auto(bm_at(model, wrap, bm_margin_inline_start())) == 1 {
+        return ta_auto();
+    }
+    if sz_is_auto(bm_at(model, wrap, bm_margin_inline_end())) == 1 {
+        return ta_auto();
+    }
+    if bm_ortho_mode(model, wrap) >= 0 {
+        return ta_auto();
+    }
+    if bm_ortho_mode(model, grid) >= 0 {
+        return ta_auto();
+    }
+    let fw: i32 = bm_at(model, wrap, bm_inline_size());
+    if sz_is_auto(fw) == 1 {
+        return ta_auto();
+    }
+    if fw <= 0 {
+        return ta_auto();
+    }
+    return fw;
+}
 pub(crate) fn tl_stretch_want(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, parents: &mut crate::port::Cells, grid: i32, wrap: i32, cb: i32) -> i32 {
     if wrap < 0 {
         return ta_auto();
@@ -608,15 +719,10 @@ pub(crate) fn tl_stretch_want(boxes: &mut crate::port::Cells, model: &mut crate:
     // pass, and the table box is sized from its wrapper (CSS 2.1 17.4).
     // It kept its shrink-to-fit width (10px tables of `flex: 1` and
     // `flex: 3` in a 400px row; local headless Chrome 100px and 300px).
+    // D1852: `tl-row-flexed`, asked first by `tl-one-width`, over a
+    // `width` of the table's own too.
     if (bx_at(boxes, up, bf_inner()) == it_flex()) && (bm_at(model, up, bm_flex_dir()) < 2) {
-        let fw: i32 = bm_at(model, wrap, bm_inline_size());
-        if sz_is_auto(fw) == 1 {
-            return ta_auto();
-        }
-        if fw <= 0 {
-            return ta_auto();
-        }
-        return fw;
+        return tl_row_flexed(boxes, model, parents, grid, wrap);
     }
     if bx_at(boxes, up, bf_inner()) == it_flex() {
         if bm_at(model, up, bm_flex_dir()) < 2 {
@@ -684,6 +790,10 @@ pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::por
     let cols: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let first: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let result: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flexed: i32 = tl_row_flexed(boxes, model, parents, grid, wrap);
+    if flexed >= 0 {
+        want = flexed;
+    }
     if want < 0 {
         want = tl_stretch_want(boxes, model, parents, grid, wrap, cb);
     }

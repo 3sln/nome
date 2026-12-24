@@ -7537,6 +7537,25 @@ internal static class Blocklayout {
         }
         return BlSlackItem(boxes, lines, heights, facts, brk, model, frags, links, kb, f, left);
     }
+    internal static int BlColNestedCross(Port.Cells boxes, Port.Cells frags, Port.Cells links, int f, int left) {
+        // D1853: whether a child of item fragment `f` that crosses `left`
+        // below its top is itself a flex container.
+        int first = Fragment.FrAt(frags, f, Fragment.FfFirst());
+        int end = first + Fragment.FrAt(frags, f, Fragment.FfCount());
+        int j = first;
+        while (j < end) {
+            int cf = Fragment.FlAt(links, j, Fragment.FlFrag());
+            int off = Fragment.FlAt(links, j, Fragment.FlBlockOffset());
+            int cb = Fragment.FrAt(frags, cf, Fragment.FfBox());
+            if ((off < left) && ((off + Fragment.FrAt(frags, cf, Fragment.FfBlockSize())) > left)) {
+                if (Boxtree.BxAt(boxes, cb, Boxtree.BfInner()) == Display.ItFlex()) {
+                    return 1;
+                }
+            }
+            j += 1;
+        }
+        return 0;
+    }
     internal static int BlColPastOk(Port.Cells boxes, Port.Cells facts, Port.Cells brk, int kb, int left) {
         // D1569: whether a RESUMED item of a column continuation laid out
         // from its unfragmented layout (`bl-col-ufc`), its content finished
@@ -7591,7 +7610,7 @@ internal static class Blocklayout {
         BlBand(frags, links, f, lo, room - y);
         return 0;
     }
-    internal static int BlColSliceIn(Port.Cells frags, Port.Cells links, Port.Cells boxes, Port.Cells kids, Port.Cells tokens, Port.Cells kidbuf, int box, int kmark, int count, int k0, int cresumed, int crev) {
+    internal static int BlColSliceIn(Port.Cells frags, Port.Cells links, Port.Cells boxes, Port.Cells kids, Port.Cells tokens, Port.Cells kidbuf, Port.Cells model, int box, int kmark, int count, int k0, int cresumed, int crev, int reflex) {
         // D1351: a column continuation that resumes at an item an earlier
         // page sliced shows it from that slice's end: every row moves up
         // by it and the item shows the band from there. Answers how far
@@ -7608,6 +7627,17 @@ internal static class Blocklayout {
         int kb = Fragment.FrAt(frags, f0, Fragment.FfBox());
         if (kb != Boxtree.BxKid(boxes, kids, box, k0)) {
             return 0;
+        }
+        // D1853 (B25 (36) n9): NOT AN ITEM THE CONTINUATION FLEXES AGAIN
+        // (`reflex`: a definite column not laid out from its unfragmented
+        // layout grows its items over its rest, D1569): its size is its
+        // share of that rest, shown whole. Shown from the slice's end, a
+        // `flex: 1` item sliced 190px in and flexed to the 40px left drew
+        // nothing.
+        if (reflex == 1) {
+            if (BmAt(model, kb, BmFlexGrow()) > 0) {
+                return 0;
+            }
         }
         int yin = BlSliceIn(tokens, boxes, box, kb, k0, cresumed);
         if (yin <= 0) {
@@ -8247,6 +8277,52 @@ internal static class Blocklayout {
                         Port.CellsDrop(kidbuf, at + 3);
                     }
                     return BlColChild(boxes, kids, box, kb);
+                }
+                // D1853 (B25 (36) n9): A RESUMED FLEX CONTAINER of such a
+                // continuation is laid out again at its flexed rest (`sz`, its
+                // unfragmented size less what it consumed) against the room:
+                // content-sized, its own `flex: 1` item came back nought tall,
+                // so it went on past its end below and that item's rest was
+                // never drawn. Where it breaks at that size -- the item
+                // breaking in its slack (css-break-3 4.1, 4.4) -- the column
+                // breaks with it.
+                if ((keep == 0) && ((BmAt(model, kb, BmFlexDir()) >= 2) && (Boxtree.BxAt(boxes, kb, Boxtree.BfInner()) == Display.ItFlex()))) {
+                    int nok = 0;
+                    // Only one that may break there: resumed, as
+                    // `bl-col-past-ok` lets it go on past its end; else as
+                    // `bl-col-slack` lets it be sliced (D1837: not a
+                    // child that cannot break, D1561's clipping box).
+                    if (BlResumed(tokens, kb) == 1) {
+                        nok = BlColPastOk(boxes, facts, brk, kb, room - y);
+                    } else {
+                        nok = BlColSlack(boxes, lines, heights, facts, brk, model, frags, links, box, kb, f, room - y, ufc);
+                    }
+                    // In a continuation from the unfragmented layout
+                    // (`ufc`) only where what crosses is a flex container
+                    // of its own: its single level goes on past its end
+                    // below, its pushed content carried (local headless
+                    // Chrome the same), but a nested one's rest was lost.
+                    if (ufc == 1) {
+                        if (BlColNestedCross(boxes, frags, links, f, room - y) == 0) {
+                            nok = 0;
+                        }
+                    }
+                    int nforced = sz - (Lu.LuClamp(BmAt(model, kb, BmEdgesBlockStart())) + Lu.LuClamp(BmAt(model, kb, BmEdgesBlockEnd())));
+                    if ((nok == 1) && (nforced > 0)) {
+                        Port.CellsDrop(frags, gmarkF);
+                        Port.CellsDrop(links, gmarkL);
+                        Port.CellsDrop(results, gmarkR);
+                        int ng = BlFlexAgain(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kb, inner, nforced, room - y, mode, dir);
+                        if (Fragment.FrAt(frags, ng, Fragment.FfBreak()) != Fragment.FrComplete()) {
+                            Port.CellsSet(kidbuf, at, ng);
+                            if (reverse != 0) {
+                                BlColKeep(kidbuf, kmark, i, count);
+                            } else {
+                                Port.CellsDrop(kidbuf, at + 3);
+                            }
+                            return BlColChild(boxes, kids, box, kb);
+                        }
+                    }
                 }
                 // D1569: A RESUMED ONE whose content finished here
                 // in a continuation laid out from the column's
@@ -9180,7 +9256,11 @@ internal static class Blocklayout {
         // D1351: a continuation resuming at an item an earlier page
         // sliced shows it from where that slice ended.
         if (wfirst > 0) {
-            int cyin = BlColSliceIn(frags, links, boxes, kids, tokens, kidbuf, box, kmark, wfirst, k0, cresumed, crev);
+            int creflex = 0;
+            if ((definite == 1) && (wn == 0)) {
+                creflex = 1;
+            }
+            int cyin = BlColSliceIn(frags, links, boxes, kids, tokens, kidbuf, model, box, kmark, wfirst, k0, cresumed, crev, creflex);
             if (cyin > 0) {
                 if (definite == 0) {
                     content -= cyin;
