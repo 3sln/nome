@@ -3600,10 +3600,17 @@ grid -- that starts on a fragment of a split row (one-line, a wrapping line,
 a grid row) is laid out at that size where its content ends inside the room
 (`bl-row-item-at`, `bl-flex-fits`), no taller than the room, so its justified
 content sits where the stretched box puts it and its continuation is its
-past-end part; one whose content passes the room keeps the content-sized
-layout (and a wrapping line moves whole, D1591's guard), since breaking it
-before its content with its unfragmented offsets on the next page is B25
-leftovers (36) (e). And a flex row continued past its last line (a finished
+past-end part. Since D1871 one whose content passes the room but breaks in
+its slack there at that size (`bl-flex-slices`: its content starts below the
+room, or what crosses it breaks in its own slack) is laid out whole at it and
+sliced at the room, its content keeping its offsets in the stretched box
+(css-break-3 §4.4), and its continuation is laid out at the stretched size
+again -- the slice's whole size travels beside the band's end in the token
+arena (`bl-slice-whole-cell`) -- and shown from the band's end: a centred
+paragraph 65px down a 160px item whose line starts 50px above the page's
+foot is drawn 15px down the next page, as local headless Chrome draws it (it
+moved whole, D1591's guard). Any other keeps the content-sized layout (and a
+wrapping line moves whole). And a flex row continued past its last line (a finished
 item of a split row laid out from past its end, its token the child count)
 answers its end edge alone (`bl-end-frag`): it read its line table past the
 end, an index panic. Since D1608 an item the split row stretches past its
@@ -3716,7 +3723,16 @@ content carried, as local headless Chrome draws it). A definite column that
 flexes its items again on a continuation (not from the unfragmented layout)
 shows a resumed sliced item that grows whole, its share of the rest, not
 from the slice's end: a nested column's `flex: 1` item's rest is drawn on
-the next page (it was not drawn at all).
+the next page (it was not drawn at all). Where such a continuation resumes at a sliced item it does
+show from the slice's end (one that does not grow), its items are flexed
+against the rest PLUS what the slice consumed, since its rows then move up by
+it (D1870, `bl-col-reflex-pre`): flexed against the rest alone, a `flex: 1`
+item after the slice was short by it (a nested 230px column 190px, its own
+`flex: 1` item's last 40px never drawn). In a continuation from the
+unfragmented layout a resumed column item is also laid out again at its
+flexed rest where one of its children starts at or below the room
+(`bl-col-child-past`), so that child goes to the next page rather than the
+item going on past its end without it.
 
 Leading alignment space can itself span pages (D1816, css-flexbox-1
 §10 and css-break-3 §4.1, class C). If that space fills the room,

@@ -1408,6 +1408,12 @@ func RdTokensIn(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int3
 				if box >= 0 {
 					if port.CellsLen(tokens) >= blocklayout.BlPendAt(boxes) {
 						RdTokPut(tokens, (boxes+3)+box, fragment.FrBandOut(frags, r), log, logon)
+						// D1870: and the slice's whole size, which a
+						// stretched flex container's continuation is
+						// laid out at (`bl-slice-whole-cell`).
+						if fragment.FrBandOut(frags, r) > 0 {
+							RdTokPut(tokens, blocklayout.BlSliceWholeCell(boxes, box), fragment.FrAt(frags, r, fragment.FfBlockSize()), log, logon)
+						}
 					}
 				}
 			}

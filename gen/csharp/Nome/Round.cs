@@ -1304,6 +1304,12 @@ internal static class Round {
                     if (box >= 0) {
                         if (Port.CellsLen(tokens) >= Blocklayout.BlPendAt(boxes)) {
                             RdTokPut(tokens, (boxes + 3) + box, Fragment.FrBandOut(frags, r), log, logon);
+                            // D1870: and the slice's whole size, which a
+                            // stretched flex container's continuation is
+                            // laid out at (`bl-slice-whole-cell`).
+                            if (Fragment.FrBandOut(frags, r) > 0) {
+                                RdTokPut(tokens, Blocklayout.BlSliceWholeCell(boxes, box), Fragment.FrAt(frags, r, Fragment.FfBlockSize()), log, logon);
+                            }
                         }
                     }
                 }

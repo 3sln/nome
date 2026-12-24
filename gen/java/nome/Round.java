@@ -1304,6 +1304,12 @@ final class Round {
                     if (box >= 0) {
                         if (Port.cellsLen(tokens) >= Blocklayout.blPendAt(boxes)) {
                             rdTokPut(tokens, (boxes + 3) + box, Fragment.frBandOut(frags, r), log, logon);
+                            // D1870: and the slice's whole size, which a
+                            // stretched flex container's continuation is
+                            // laid out at (`bl-slice-whole-cell`).
+                            if (Fragment.frBandOut(frags, r) > 0) {
+                                rdTokPut(tokens, Blocklayout.blSliceWholeCell(boxes, box), Fragment.frAt(frags, r, Fragment.ffBlockSize()), log, logon);
+                            }
                         }
                     }
                 }

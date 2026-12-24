@@ -65,7 +65,7 @@
             [nome.blocklayout :refer [bl-mc-abs-reach bm-kept-inline-pct bm-resolve-edges-in bm-bound-pct bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-flip-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
                                       bl-token-at bl-split-base bl-fragment-room
                                       bl-pend-clear bl-pend-clear-tag bl-pend-unknown-tag
-                                      bl-pend-at bl-pend-tagged bl-pend-end bl-pend-open bl-grid-reach-cell bl-float-cell
+                                      bl-pend-at bl-pend-tagged bl-pend-end bl-pend-open bl-grid-reach-cell bl-float-cell bl-slice-whole-cell
                                       bl-pend-listed bl-pend-count-at bl-pend-list-at
                                       bl-pend-parent-at bl-pend-slot-at bl-pend-slots
                                       bl-root-room bl-root-block bl-root-inline bl-root-margin
@@ -1491,8 +1491,14 @@
                     (comment "clears.")
                     (if (>= box 0)
                       (if (>= (cells-len tokens) (bl-pend-at boxes))
-                        (rd-tok-put tokens (+ (+ boxes 3) box)
-                                    (fr-band-out frags r) log logon))))))
+                        (do (rd-tok-put tokens (+ (+ boxes 3) box)
+                                        (fr-band-out frags r) log logon)
+                            (comment "D1870: and the slice's whole size, which a")
+                            (comment "stretched flex container's continuation is")
+                            (comment "laid out at (`bl-slice-whole-cell`).")
+                            (if (> (fr-band-out frags r) 0)
+                              (rd-tok-put tokens (bl-slice-whole-cell boxes box)
+                                          (fr-at frags r (ff-block-size)) log logon))))))))
             (comment "D1591: AND A BOX PUSHED WHOLE to the next fragmentainer")
             (comment "(`bl-pushed`, an empty fragment) starts there from its")
             (comment "start: `bl-frame-unstarted`.")

@@ -2535,8 +2535,11 @@ final class Blocklayout {
     public static int blFloatCell(int nb, int box) {
         return blGridReachCell(nb, nb) + (box * 2);
     }
+    public static int blSliceWholeCell(int nb, int box) {
+        return blFloatCell(nb, nb) + box;
+    }
     public static int blPendAt(int nb) {
-        return blFloatCell(nb, nb);
+        return blSliceWholeCell(nb, nb);
     }
     public static int blPendSlots() {
         return 64;
@@ -5982,8 +5985,11 @@ final class Blocklayout {
                     // for the window (cd11w).
                     if (inside == 0) {
                         sforced = blFlexRedoSize(boxes, facts, frags, model, sbox, sf, Port.cellsAt(kidbuf, (kmark + (count * 3)) + sj), 0);
+                        // D1870: or one sliced there (`bl-flex-slices`).
                         if (blFlexFits(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, sbox, inner, sroom, sforced, mode, dir) == 0) {
-                            sforced = Lu.luNone();
+                            if (blFlexSlices(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, sbox, inner, sroom, sforced, mode, dir) == 0) {
+                                sforced = Lu.luNone();
+                            }
                         }
                         spf = blRowItemAt(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, sbox, inner, sroom, sforced, mode, dir);
                     } else {
@@ -7975,6 +7981,20 @@ final class Blocklayout {
         }
         return 0;
     }
+    public static int blColChildPast(Port.Cells frags, Port.Cells links, int f, int left) {
+        // D1870: whether a child of item fragment `f` starts at or below
+        // `left` below its top.
+        int first = Fragment.frAt(frags, f, Fragment.ffFirst());
+        int end = first + Fragment.frAt(frags, f, Fragment.ffCount());
+        int j = first;
+        while (j < end) {
+            if (Fragment.flAt(links, j, Fragment.flBlockOffset()) >= left) {
+                return 1;
+            }
+            j += 1;
+        }
+        return 0;
+    }
     public static int blColPastOk(Port.Cells boxes, Port.Cells facts, Port.Cells brk, int kb, int left) {
         // D1569: whether a RESUMED item of a column continuation laid out
         // from its unfragmented layout (`bl-col-ufc`), its content finished
@@ -8071,6 +8091,32 @@ final class Blocklayout {
         int fsize = Fragment.frAt(frags, f0, Fragment.ffBlockSize());
         blBand(frags, links, f0, yin, fsize);
         return yin;
+    }
+    public static int blColReflexPre(Port.Cells frags, Port.Cells boxes, Port.Cells kids, Port.Cells tokens, Port.Cells kidbuf, Port.Cells model, int box, int kmark, int count, int k0, int cresumed, int crev) {
+        // D1870 (B25 (36) f4): how much of the sliced item a definite
+        // column's continuation that flexes its items again resumes at
+        // (`bl-col-slice-in`, a `reflex` item it shows from the slice's end)
+        // an earlier page consumed. Its items are flexed against the rest
+        // PLUS that much: the rows move up by it after, so flexed against
+        // the rest alone a `flex: 1` item after the slice was short by it
+        // (a 230px nested column 190px, its last 40px never drawn).
+        // css-flexbox-1 9.7 shares the free space of what this fragment
+        // holds: the slice's band, not its whole size.
+        if (count == 0) {
+            return 0;
+        }
+        if (crev != 0) {
+            return 0;
+        }
+        int f0 = Port.cellsAt(kidbuf, kmark);
+        int kb = Fragment.frAt(frags, f0, Fragment.ffBox());
+        if (kb != Boxtree.bxKid(boxes, kids, box, k0)) {
+            return 0;
+        }
+        if (bmAt(model, kb, bmFlexGrow()) > 0) {
+            return 0;
+        }
+        return Lu.luMax(0, blSliceIn(tokens, boxes, box, kb, k0, cresumed));
     }
     public static int blColMarginSpent(Port.Cells frags, Port.Cells boxes, Port.Cells kids, Port.Cells tokens, Port.Cells kidbuf, Port.Cells model, int box, int kmark, int count, int k0, int cresumed, int crev, int ebs) {
         // D1696: a column continuation that resumes INSIDE item `k0` -- its
@@ -8721,8 +8767,13 @@ final class Blocklayout {
                     // of its own: its single level goes on past its end
                     // below, its pushed content carried (local headless
                     // Chrome the same), but a nested one's rest was lost.
+                    // D1870: or where a child starts at or below the room:
+                    // flexed against its rest with the slice it resumes
+                    // at (`bl-col-reflex-pre`), a child after a sliced one
+                    // can fall past the room, and going on past its end
+                    // it was never drawn (Chrome draws it on the next page).
                     if (ufc == 1) {
-                        if (blColNestedCross(boxes, frags, links, f, room - y) == 0) {
+                        if ((blColNestedCross(boxes, frags, links, f, room - y) == 0) && (blColChildPast(frags, links, f, room - y) == 0)) {
                             nok = 0;
                         }
                     }
@@ -9385,6 +9436,7 @@ final class Blocklayout {
         int cacontent = bmAt(model, box, bmAlignContent());
         int bclamp = 0;
         int dcol = 0;
+        int cpre = 0;
         int drest = room;
         if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
             if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) {
@@ -9521,6 +9573,12 @@ final class Blocklayout {
         // against that DEFINITE size, so `flex-grow` and
         // `justify-content` have its free space (9.7, 9.5). A wrapping
         // column is left to its content, as before.
+        // D1870: a single line's; a wrapping one's lines are collected
+        // against the rest (D1349), the slice their own.
+        if (((definite == 1) && (wn == 0)) && (wrap == 0)) {
+            cpre = blColReflexPre(frags, boxes, kids, tokens, kidbuf, model, box, kmark, count, k0, cresumed, crev);
+            content += cpre;
+        }
         blColStruts(cands, frags, links, model, facts, box, kidbuf, kmark, count, gap, wrap, definite, content);
         while (cpass < 2) {
             ls = 0;
@@ -9634,6 +9692,7 @@ final class Blocklayout {
                 }
             }
         }
+        content -= cpre;
         // D1569: a continuation's rows from the unfragmented layout.
         if (wn > 0) {
             blColWholeApply(frags, kidbuf, tokens, wtab, kmark, count, wcarried, ebs, reverse);
@@ -14491,9 +14550,13 @@ final class Blocklayout {
                         // content size): a wrapping line moves whole, as
                         // before (cd11; Chrome breaks the container before
                         // its content, keeping its offsets: B25 leftovers (36) (e)).
+                        // D1870: not where it breaks in its slack at that
+                        // size (`bl-flex-slices`, 36row).
                         if ((line >= 0) && (tforced != Lu.luNone())) {
                             if (blFlexFits(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, tbox, inner, tleft, tforced, mode, dir) == 0) {
-                                tok = 0;
+                                if (blFlexSlices(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, tbox, inner, tleft, tforced, mode, dir) == 0) {
+                                    tok = 0;
+                                }
                             }
                         }
                         if (tv == 2) {
@@ -14794,6 +14857,38 @@ final class Blocklayout {
         blTokUndo(tokens, mt);
         return ok;
     }
+    public static int blFlexSlices(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int kid, int avail, int room, int forced, int mode, int dir) {
+        // D1870 (B25 (36) 36row): whether flex container item `kid`, laid
+        // out whole at its stretched content size `forced` with content the
+        // room cannot hold (`bl-flex-fits` 0), breaks in its slack there
+        // (`bl-slack-item`: its content starts below the room, or what
+        // crosses breaks in its own slack) -- sliced at the room, its
+        // content keeping its offsets in the stretched box (css-break-3
+        // 4.4; css-flexbox-1 9.4 step 11 and 12: the line's cross size is
+        // the item's, then fragmented). A pure trial, dropped after.
+        if (forced == Lu.luNone()) {
+            return 0;
+        }
+        if (room == Lu.luNone()) {
+            return 0;
+        }
+        if (blInnerForced(boxes, kids, facts, brk, kid, 0) == 1) {
+            return 0;
+        }
+        int mf = Port.cellsLen(frags);
+        int ml = Port.cellsLen(links);
+        int mr = Port.cellsLen(results);
+        int ms = Port.cellsLen(struts);
+        int mt = Port.cellsLen(tokens);
+        int f = blFlexAgain(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, forced, Lu.luNone(), mode, dir);
+        int ok = blSlackItem(boxes, lines, heights, facts, brk, model, frags, links, kid, f, room);
+        Port.cellsDrop(frags, mf);
+        Port.cellsDrop(links, ml);
+        Port.cellsDrop(results, mr);
+        Port.cellsDrop(struts, ms);
+        blTokUndo(tokens, mt);
+        return ok;
+    }
     public static int blRowItemAt(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int kid, int avail, int room, int forced, int mode, int dir) {
         // D1603 (B25 leftovers (53)): item `kid` starting on this fragment of
         // a split row, laid out at its stretched content size `forced` (CD11,
@@ -14814,6 +14909,16 @@ final class Blocklayout {
                 }
             }
             return f;
+        }
+        // D1870: one whose content the room cannot hold but that breaks in
+        // its slack there (`bl-flex-slices`) whole at that size, for its
+        // caller to slice at the room (`bl-row-item-cut-at`, a split line's
+        // `held` items): laid out against the room at its content's size, its
+        // centred paragraph was drawn at the item's top, and a wrapping line
+        // holding it moved whole (36row: Chrome slices it, the paragraph
+        // 15px down the next page).
+        if (blFlexSlices(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, forced, mode, dir) == 1) {
+            return blFlexAgain(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, forced, Lu.luNone(), mode, dir);
         }
         return blRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, 0, mode, dir);
     }
@@ -14866,6 +14971,29 @@ final class Blocklayout {
         }
         return 0;
     }
+    public static int blSliceWholeAt(Port.Cells tokens, Port.Cells boxes, int box) {
+        // D1870: the whole size an earlier page's slice of `box` had
+        // (`bl-slice-whole-cell`), or 0 where the arena has none.
+        int nb = Boxtree.bxCount(boxes);
+        if (Port.cellsLen(tokens) < blPendAt(nb)) {
+            return 0;
+        }
+        return Port.cellsAt(tokens, blSliceWholeCell(nb, box));
+    }
+    public static int blStretchedFlex(Port.Cells model, Port.Cells facts, Port.Cells boxes, int kid) {
+        // D1870: whether item `kid` is a flex container stretched across
+        // its row's line (`align-self: stretch`, an `auto` height).
+        if (Boxtree.bxAt(boxes, kid, Boxtree.bfInner()) != Display.itFlex()) {
+            return 0;
+        }
+        if (bmAt(model, kid, bmAlignSelf()) != Flexcross.caStretch()) {
+            return 0;
+        }
+        if (Adjoin.afAt(facts, kid, Adjoin.afHeightAuto()) != 1) {
+            return 0;
+        }
+        return 1;
+    }
     public static int blRowItemCutAt(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int kid, int avail, int room, int inside, int held, int forced, int mode, int dir) {
         // D1603: `bl-row-item-cut`, a flex container item that is laid out
         // again at a definite content size `forced` (not `lu-none`; CD11's
@@ -14882,6 +15010,15 @@ final class Blocklayout {
         int yin = blRowSliceIn(tokens, boxes, kid);
         if ((inside == 1) && (yin > 0)) {
             int sf = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
+            int swhole = blSliceWholeAt(tokens, boxes, kid);
+            int sforced = swhole - (Lu.luClamp(bmAt(model, kid, bmEdgesBlockStart())) + Lu.luClamp(bmAt(model, kid, bmEdgesBlockEnd())));
+            // D1870 (36row): a stretched flex container sliced at its
+            // stretched size (`bl-flex-slices`) is laid out at it again, its
+            // whole size carried beside the band's end (`bl-slice-whole-cell`):
+            // content-sized, its centred paragraph sat above the band.
+            if ((swhole > Fragment.frAt(frags, sf, Fragment.ffBlockSize())) && (blStretchedFlex(model, facts, boxes, kid) == 1)) {
+                sf = blFlexAgain(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, sforced, Lu.luNone(), mode, dir);
+            }
             int ssize = Fragment.frAt(frags, sf, Fragment.ffBlockSize());
             int shi = ssize;
             if (room != Lu.luNone()) {
@@ -15655,6 +15792,14 @@ final class Blocklayout {
                         int bv = Fragment.frBandOut(frags, r);
                         if (Port.cellsAt(tokens, bc) != bv) {
                             blTokSet(tokens, bc, bv);
+                        }
+                        // D1870: and the slice's whole size.
+                        if (bv > 0) {
+                            int bwc = blSliceWholeCell(nb, rb);
+                            int bwv = Fragment.frAt(frags, r, Fragment.ffBlockSize());
+                            if (Port.cellsAt(tokens, bwc) != bwv) {
+                                blTokSet(tokens, bwc, bwv);
+                            }
                         }
                     }
                 }

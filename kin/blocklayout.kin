@@ -2484,8 +2484,18 @@
 (defn ^:pub ^I32 bl-float-cell [^I32 nb ^I32 box]
   (return (+ (bl-grid-reach-cell nb nb) (* box 2))))
 
+;; D1870 (B25 (36) 36row). A SLICE'S WHOLE SIZE: the block size of a box's
+;; last fragment where it finished as a slice with more to show (`fr-band-out`
+;; above nought), written beside the band's end in its consumed cell by
+;; `rd-tokens-in` and the column overlay (both roll it back with the break).
+;; A stretched flex container sliced in its slack is laid out whole at its
+;; stretched size; its continuation, laid out content-sized, showed nothing
+;; of its band (`bl-row-item-cut-at` reads it to lay it out so again).
+(defn ^:pub ^I32 bl-slice-whole-cell [^I32 nb ^I32 box]
+  (return (+ (bl-float-cell nb nb) box)))
+
 (defn ^:pub ^I32 bl-pend-at [^I32 nb]
-  (return (bl-float-cell nb nb)))
+  (return (bl-slice-whole-cell nb nb)))
 
 ;; THE LIVE LIST (B21 ST38, D1682). The summary is clear only when nothing
 ;; beside the resume path is live, and a float document's pages almost never
@@ -3856,6 +3866,7 @@
 (declarefn bl-row-item-at)
 (declarefn bl-end-frag)
 (declarefn bl-flex-fits)
+(declarefn bl-flex-slices)
 (declarefn bl-content-within)
 (declarefn bl-row-item-pushed)
 (declarefn bl-walk-kind)
@@ -5945,12 +5956,18 @@
                         (do (set sforced (bl-flex-redo-size boxes facts frags model sbox sf
                                                             (cells-at kidbuf (+ (+ kmark (* count 3)) sj))
                                                             0))
+                            (comment "D1870: or one sliced there (`bl-flex-slices`).")
                             (if (== (bl-flex-fits frags links results struts kidbuf boxes
                                                   kids facts cands model flts brk lines
                                                   tokens intr heights sbox inner sroom
                                                   sforced mode dir)
                                     0)
-                              (set sforced (lu-none)))
+                              (if (== (bl-flex-slices frags links results struts kidbuf boxes
+                                                      kids facts cands model flts brk lines
+                                                      tokens intr heights sbox inner sroom
+                                                      sforced mode dir)
+                                      0)
+                                (set sforced (lu-none))))
                             (set spf (bl-row-item-at frags links results struts kidbuf boxes
                                                      kids facts cands model flts brk lines
                                                      tokens intr heights sbox inner sroom
@@ -7861,6 +7878,17 @@
           (set j (+ j 1)))))
   (return 0))
 
+(defn ^I32 bl-col-child-past [^Cells frags ^Cells links ^I32 f ^I32 left]
+  (comment "D1870: whether a child of item fragment `f` starts at or below")
+  (comment "`left` below its top.")
+  (let [^I32 first (fr-at frags f (ff-first))
+        ^I32 end (+ first (fr-at frags f (ff-count)))
+        ^:mut ^I32 j first]
+    (while (< j end)
+      (do (if (>= (fl-at links j (fl-block-offset)) left) (return 1))
+          (set j (+ j 1)))))
+  (return 0))
+
 (defn ^I32 bl-col-past-ok [^Cells boxes ^Cells facts ^Cells brk ^I32 kb
                            ^I32 left]
   (comment "D1569: whether a RESUMED item of a column continuation laid out")
@@ -7944,6 +7972,26 @@
       (let [^I32 fsize (fr-at frags f0 (ff-block-size))]
         (bl-band frags links f0 yin fsize))
       (return yin)))))
+
+(defn ^I32 bl-col-reflex-pre [^Cells frags ^Cells boxes ^Cells kids ^Cells tokens
+                              ^Cells kidbuf ^Cells model ^I32 box ^I32 kmark
+                              ^I32 count ^I32 k0 ^I32 cresumed ^I32 crev]
+  (comment "D1870 (B25 (36) f4): how much of the sliced item a definite")
+  (comment "column's continuation that flexes its items again resumes at")
+  (comment "(`bl-col-slice-in`, a `reflex` item it shows from the slice's end)")
+  (comment "an earlier page consumed. Its items are flexed against the rest")
+  (comment "PLUS that much: the rows move up by it after, so flexed against")
+  (comment "the rest alone a `flex: 1` item after the slice was short by it")
+  (comment "(a 230px nested column 190px, its last 40px never drawn).")
+  (comment "css-flexbox-1 9.7 shares the free space of what this fragment")
+  (comment "holds: the slice's band, not its whole size.")
+  (if (== count 0) (return 0))
+  (if (!= crev 0) (return 0))
+  (let [^I32 f0 (cells-at kidbuf kmark)
+        ^I32 kb (fr-at frags f0 (ff-box))]
+    (if (!= kb (bx-kid boxes kids box k0)) (return 0))
+    (if (> (bm-at model kb (bm-flex-grow)) 0) (return 0))
+    (return (lu-max 0 (bl-slice-in tokens boxes box kb k0 cresumed)))))
 
 (defn ^I32 bl-col-margin-spent [^Cells frags ^Cells boxes ^Cells kids
                                 ^Cells tokens ^:mut ^Cells kidbuf ^Cells model
@@ -8621,8 +8669,14 @@
                           (comment "of its own: its single level goes on past its end")
                           (comment "below, its pushed content carried (local headless")
                           (comment "Chrome the same), but a nested one's rest was lost.")
+                          (comment "D1870: or where a child starts at or below the room:")
+                          (comment "flexed against its rest with the slice it resumes")
+                          (comment "at (`bl-col-reflex-pre`), a child after a sliced one")
+                          (comment "can fall past the room, and going on past its end")
+                          (comment "it was never drawn (Chrome draws it on the next page).")
                           (if (== ufc 1)
-                            (if (== (bl-col-nested-cross boxes frags links f (- room y)) 0)
+                            (if (and (== (bl-col-nested-cross boxes frags links f (- room y)) 0)
+                                     (== (bl-col-child-past frags links f (- room y)) 0))
                               (set nok 0)))
                         (let [^I32 nforced (- sz (+ (lu-clamp (bm-at model kb (bm-edges-block-start)))
                                                     (lu-clamp (bm-at model kb (bm-edges-block-end)))))]
@@ -9300,6 +9354,7 @@
           ^I32 cacontent (bm-at model box (bm-align-content))
           ^:mut ^I32 bclamp 0
           ^:mut ^I32 dcol 0
+          ^:mut ^I32 cpre 0
           ^:mut ^I32 drest room]
       (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
         (if (== (af-at facts box (af-height-auto)) 0)
@@ -9413,6 +9468,12 @@
       (comment "against that DEFINITE size, so `flex-grow` and")
       (comment "`justify-content` have its free space (9.7, 9.5). A wrapping")
       (comment "column is left to its content, as before.")
+      (comment "D1870: a single line's; a wrapping one's lines are collected")
+      (comment "against the rest (D1349), the slice their own.")
+      (if (and (and (== definite 1) (== wn 0)) (== wrap 0))
+        (do (set cpre (bl-col-reflex-pre frags boxes kids tokens kidbuf model box
+                                         kmark count k0 cresumed crev))
+            (set content (+ content cpre))))
       (bl-col-struts cands frags links model facts box kidbuf kmark count gap wrap
                      definite content)
       (while (< cpass 2)
@@ -9507,6 +9568,7 @@
                         (do (set clamped 1)
                             (set ufc 1)))
                       (set cpass 1)))))))
+      (set content (- content cpre))
       (comment "D1569: a continuation's rows from the unfragmented layout.")
       (if (> wn 0)
         (bl-col-whole-apply frags kidbuf tokens wtab kmark count wcarried ebs reverse))
@@ -14191,13 +14253,20 @@
                       (comment "content size): a wrapping line moves whole, as")
                       (comment "before (cd11; Chrome breaks the container before")
                       (comment "its content, keeping its offsets: B25 leftovers (36) (e)).")
+                      (comment "D1870: not where it breaks in its slack at that")
+                      (comment "size (`bl-flex-slices`, 36row).")
                       (if (and (>= line 0) (!= tforced (lu-none)))
                         (if (== (bl-flex-fits frags links results struts kidbuf boxes
                                               kids facts cands model flts brk lines
                                               tokens intr heights tbox inner tleft
                                               tforced mode dir)
                                 0)
-                          (set tok 0)))
+                          (if (== (bl-flex-slices frags links results struts kidbuf boxes
+                                                  kids facts cands model flts brk lines
+                                                  tokens intr heights tbox inner tleft
+                                                  tforced mode dir)
+                                  0)
+                            (set tok 0))))
                       (if (== tv 2) (set tbroke 1)))))))))
           (set tj (+ tj 1))))
     (cells-drop frags tm-f)
@@ -14486,6 +14555,44 @@
     (bl-tok-undo tokens mt)
     (return ok)))
 
+(defn ^I32 bl-flex-slices [^:mut ^Cells frags ^:mut ^Cells links
+                            ^:mut ^Cells results ^:mut ^Cells struts
+                            ^:mut ^Cells kidbuf
+                            ^Cells boxes ^Cells kids ^Cells facts
+                            ^:mut ^Cells cands
+                            ^Cells model ^:mut ^Cells flts ^Cells brk
+                            ^Cells lines ^:mut ^Cells tokens ^Cells intr
+                            ^Cells heights
+                            ^I32 kid ^I32 avail ^I32 room ^I32 forced
+                            ^I32 mode ^I32 dir]
+  (comment "D1870 (B25 (36) 36row): whether flex container item `kid`, laid")
+  (comment "out whole at its stretched content size `forced` with content the")
+  (comment "room cannot hold (`bl-flex-fits` 0), breaks in its slack there")
+  (comment "(`bl-slack-item`: its content starts below the room, or what")
+  (comment "crosses breaks in its own slack) -- sliced at the room, its")
+  (comment "content keeping its offsets in the stretched box (css-break-3")
+  (comment "4.4; css-flexbox-1 9.4 step 11 and 12: the line's cross size is")
+  (comment "the item's, then fragmented). A pure trial, dropped after.")
+  (if (== forced (lu-none)) (return 0))
+  (if (== room (lu-none)) (return 0))
+  (if (== (bl-inner-forced boxes kids facts brk kid 0) 1) (return 0))
+  (let [^I32 mf (cells-len frags)
+        ^I32 ml (cells-len links)
+        ^I32 mr (cells-len results)
+        ^I32 ms (cells-len struts)
+        ^I32 mt (cells-len tokens)
+        ^I32 f (bl-flex-again frags links results struts kidbuf boxes kids facts
+                              cands model flts brk lines tokens intr heights kid
+                              avail forced (lu-none) mode dir)
+        ^I32 ok (bl-slack-item boxes lines heights facts brk model frags links
+                               kid f room)]
+    (cells-drop frags mf)
+    (cells-drop links ml)
+    (cells-drop results mr)
+    (cells-drop struts ms)
+    (bl-tok-undo tokens mt)
+    (return ok)))
+
 (defn ^I32 bl-row-item-at [^:mut ^Cells frags ^:mut ^Cells links
                            ^:mut ^Cells results ^:mut ^Cells struts
                            ^:mut ^Cells kidbuf
@@ -14518,6 +14625,20 @@
         (if (> (fr-at frags f (ff-block-size)) room)
           (cells-set frags (+ (* f (fr-stride)) (ff-block-size)) room)))
       (return f)))
+  (comment "D1870: one whose content the room cannot hold but that breaks in")
+  (comment "its slack there (`bl-flex-slices`) whole at that size, for its")
+  (comment "caller to slice at the room (`bl-row-item-cut-at`, a split line's")
+  (comment "`held` items): laid out against the room at its content's size, its")
+  (comment "centred paragraph was drawn at the item's top, and a wrapping line")
+  (comment "holding it moved whole (36row: Chrome slices it, the paragraph")
+  (comment "15px down the next page).")
+  (if (== (bl-flex-slices frags links results struts kidbuf boxes kids facts cands
+                          model flts brk lines tokens intr heights kid avail room
+                          forced mode dir)
+          1)
+    (return (bl-flex-again frags links results struts kidbuf boxes kids facts
+                           cands model flts brk lines tokens intr heights kid
+                           avail forced (lu-none) mode dir)))
   (return (bl-row-item frags links results struts kidbuf boxes kids facts
                        cands model flts brk lines tokens intr heights kid
                        avail room 0 mode dir)))
@@ -14580,6 +14701,21 @@
   (if (> (fr-band-out frags f) 0) (return 1))
   (return 0))
 
+(defn ^I32 bl-slice-whole-at [^Cells tokens ^Cells boxes ^I32 box]
+  (comment "D1870: the whole size an earlier page's slice of `box` had")
+  (comment "(`bl-slice-whole-cell`), or 0 where the arena has none.")
+  (let [^I32 nb (bx-count boxes)]
+    (if (< (cells-len tokens) (bl-pend-at nb)) (return 0))
+    (return (cells-at tokens (bl-slice-whole-cell nb box)))))
+
+(defn ^I32 bl-stretched-flex [^Cells model ^Cells facts ^Cells boxes ^I32 kid]
+  (comment "D1870: whether item `kid` is a flex container stretched across")
+  (comment "its row's line (`align-self: stretch`, an `auto` height).")
+  (if (!= (bx-at boxes kid (bf-inner)) (it-flex)) (return 0))
+  (if (!= (bm-at model kid (bm-align-self)) (ca-stretch)) (return 0))
+  (if (!= (af-at facts kid (af-height-auto)) 1) (return 0))
+  (return 1))
+
 (defn ^I32 bl-row-item-cut-at [^:mut ^Cells frags ^:mut ^Cells links
                                ^:mut ^Cells results ^:mut ^Cells struts
                                ^:mut ^Cells kidbuf
@@ -14604,17 +14740,31 @@
   (comment "4.4, 5.4.1): it was drawn whole past the page's foot.")
   (let [^I32 yin (bl-row-slice-in tokens boxes kid)]
     (if (and (== inside 1) (> yin 0))
-      (let [^I32 sf (bl-isolated frags links results struts kidbuf boxes kids
-                                 facts cands model flts brk lines tokens intr
-                                 heights kid avail (lu-none) -1 (bk-type-page)
-                                 mode dir)
-            ^I32 ssize (fr-at frags sf (ff-block-size))
+      (let [^:mut ^I32 sf (bl-isolated frags links results struts kidbuf boxes kids
+                                       facts cands model flts brk lines tokens intr
+                                       heights kid avail (lu-none) -1 (bk-type-page)
+                                       mode dir)
+            ^I32 swhole (bl-slice-whole-at tokens boxes kid)
+            ;; Bound to a local: Rust refuses `model` lent twice in one
+            ;; call (E0499).
+            ^I32 sforced (- swhole (+ (lu-clamp (bm-at model kid (bm-edges-block-start)))
+                                      (lu-clamp (bm-at model kid (bm-edges-block-end)))))]
+        (comment "D1870 (36row): a stretched flex container sliced at its")
+        (comment "stretched size (`bl-flex-slices`) is laid out at it again, its")
+        (comment "whole size carried beside the band's end (`bl-slice-whole-cell`):")
+        (comment "content-sized, its centred paragraph sat above the band.")
+        (if (and (> swhole (fr-at frags sf (ff-block-size)))
+                 (== (bl-stretched-flex model facts boxes kid) 1))
+          (set sf (bl-flex-again frags links results struts kidbuf boxes kids facts
+                                 cands model flts brk lines tokens intr heights kid
+                                 avail sforced (lu-none) mode dir)))
+      (let [^I32 ssize (fr-at frags sf (ff-block-size))
             ^:mut ^I32 shi ssize]
         (if (!= room (lu-none))
           (if (< (+ yin room) ssize)
             (set shi (+ yin room))))
         (bl-band frags links sf yin shi)
-        (return sf))))
+        (return sf)))))
   (let [^:mut ^I32 f -1]
     (if (and (== inside 0) (!= forced (lu-none)))
       (set f (bl-row-item-at frags links results struts kidbuf boxes kids facts
@@ -15366,7 +15516,13 @@
                       (let [^I32 bc (bl-consumed-cell boxes rb)
                             ^I32 bv (fr-band-out frags r)]
                         (if (!= (cells-at tokens bc) bv)
-                          (bl-tok-set tokens bc bv))))))
+                          (bl-tok-set tokens bc bv))
+                        (comment "D1870: and the slice's whole size.")
+                        (if (> bv 0)
+                          (let [^I32 bwc (bl-slice-whole-cell nb rb)
+                                ^I32 bwv (fr-at frags r (ff-block-size))]
+                            (if (!= (cells-at tokens bwc) bwv)
+                              (bl-tok-set tokens bwc bwv))))))))
                 (set r (+ r 1))))
           (if (== skip 0)
             (do (cells-drop links (* cfirst (fl-stride)))

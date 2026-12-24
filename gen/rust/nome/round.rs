@@ -1337,6 +1337,12 @@ pub fn rd_tokens_in(frags: &mut crate::port::Cells, mut tokens: &mut crate::port
                 if r#box >= 0 {
                     if crate::port::cells_len(tokens) >= bl_pend_at(boxes) {
                         rd_tok_put(tokens, (boxes + 3) + r#box, fr_band_out(frags, r), log, logon);
+                        // D1870: and the slice's whole size, which a
+                        // stretched flex container's continuation is
+                        // laid out at (`bl-slice-whole-cell`).
+                        if fr_band_out(frags, r) > 0 {
+                            rd_tok_put(tokens, bl_slice_whole_cell(boxes, r#box), fr_at(frags, r, ff_block_size()), log, logon);
+                        }
                     }
                 }
             }

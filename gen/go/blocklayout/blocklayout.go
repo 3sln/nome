@@ -2794,8 +2794,12 @@ func BlFloatCell(nb int32, box int32) int32 {
 	return BlGridReachCell(nb, nb) + (box * 2)
 }
 
+func BlSliceWholeCell(nb int32, box int32) int32 {
+	return BlFloatCell(nb, nb) + box
+}
+
 func BlPendAt(nb int32) int32 {
-	return BlFloatCell(nb, nb)
+	return BlSliceWholeCell(nb, nb)
 }
 
 func BlPendSlots() int32 {
@@ -6444,8 +6448,11 @@ func blFlexLineSplit(frags *port.Cells, links *port.Cells, results *port.Cells, 
 				// for the window (cd11w).
 				if inside == 0 {
 					sforced = blFlexRedoSize(boxes, facts, frags, model, sbox, sf, port.CellsAt(kidbuf, (kmark+(count*3))+sj), 0)
+					// D1870: or one sliced there (`bl-flex-slices`).
 					if blFlexFits(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, sbox, inner, sroom, sforced, mode, dir) == 0 {
-						sforced = lu.LuNone()
+						if blFlexSlices(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, sbox, inner, sroom, sforced, mode, dir) == 0 {
+							sforced = lu.LuNone()
+						}
 					}
 					spf = blRowItemAt(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, sbox, inner, sroom, sforced, mode, dir)
 				} else {
@@ -8489,6 +8496,21 @@ func blColNestedCross(boxes *port.Cells, frags *port.Cells, links *port.Cells, f
 	return 0
 }
 
+func blColChildPast(frags *port.Cells, links *port.Cells, f int32, left int32) int32 {
+	// D1870: whether a child of item fragment `f` starts at or below
+	// `left` below its top.
+	var first int32 = fragment.FrAt(frags, f, fragment.FfFirst())
+	var end int32 = first + fragment.FrAt(frags, f, fragment.FfCount())
+	var j int32 = first
+	for j < end {
+		if fragment.FlAt(links, j, fragment.FlBlockOffset()) >= left {
+			return 1
+		}
+		j += 1
+	}
+	return 0
+}
+
 func blColPastOk(boxes *port.Cells, facts *port.Cells, brk *port.Cells, kb int32, left int32) int32 {
 	// D1569: whether a RESUMED item of a column continuation laid out
 	// from its unfragmented layout (`bl-col-ufc`), its content finished
@@ -8590,6 +8612,34 @@ func blColSliceIn(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids 
 	var fsize int32 = fragment.FrAt(frags, f0, fragment.FfBlockSize())
 	BlBand(frags, links, f0, yin, fsize)
 	return yin
+}
+
+func blColReflexPre(frags *port.Cells, boxes *port.Cells, kids *port.Cells, tokens *port.Cells, kidbuf *port.Cells, model *port.Cells, box int32, kmark int32, count int32, k0 int32, cresumed int32, crev int32) int32 {
+	kidbufV := kidbuf.V
+	// D1870 (B25 (36) f4): how much of the sliced item a definite
+	// column's continuation that flexes its items again resumes at
+	// (`bl-col-slice-in`, a `reflex` item it shows from the slice's end)
+	// an earlier page consumed. Its items are flexed against the rest
+	// PLUS that much: the rows move up by it after, so flexed against
+	// the rest alone a `flex: 1` item after the slice was short by it
+	// (a 230px nested column 190px, its last 40px never drawn).
+	// css-flexbox-1 9.7 shares the free space of what this fragment
+	// holds: the slice's band, not its whole size.
+	if count == 0 {
+		return 0
+	}
+	if crev != 0 {
+		return 0
+	}
+	var f0 int32 = kidbufV[kmark]
+	var kb int32 = fragment.FrAt(frags, f0, fragment.FfBox())
+	if kb != boxtree.BxKid(boxes, kids, box, k0) {
+		return 0
+	}
+	if BmAt(model, kb, BmFlexGrow()) > 0 {
+		return 0
+	}
+	return lu.LuMax(0, blSliceIn(tokens, boxes, box, kb, k0, cresumed))
 }
 
 func blColMarginSpent(frags *port.Cells, boxes *port.Cells, kids *port.Cells, tokens *port.Cells, kidbuf *port.Cells, model *port.Cells, box int32, kmark int32, count int32, k0 int32, cresumed int32, crev int32, ebs int32) int32 {
@@ -9272,8 +9322,13 @@ func blColSplit(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 				// of its own: its single level goes on past its end
 				// below, its pushed content carried (local headless
 				// Chrome the same), but a nested one's rest was lost.
+				// D1870: or where a child starts at or below the room:
+				// flexed against its rest with the slice it resumes
+				// at (`bl-col-reflex-pre`), a child after a sliced one
+				// can fall past the room, and going on past its end
+				// it was never drawn (Chrome draws it on the next page).
 				if ufc == 1 {
-					if blColNestedCross(boxes, frags, links, f, room-y) == 0 {
+					if (blColNestedCross(boxes, frags, links, f, room-y) == 0) && (blColChildPast(frags, links, f, room-y) == 0) {
 						nok = 0
 					}
 				}
@@ -9954,6 +10009,7 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	var cacontent int32 = BmAt(model, box, BmAlignContent())
 	var bclamp int32 = 0
 	var dcol int32 = 0
+	var cpre int32 = 0
 	var drest int32 = room
 	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
 		if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
@@ -10090,6 +10146,12 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	// against that DEFINITE size, so `flex-grow` and
 	// `justify-content` have its free space (9.7, 9.5). A wrapping
 	// column is left to its content, as before.
+	// D1870: a single line's; a wrapping one's lines are collected
+	// against the rest (D1349), the slice their own.
+	if ((definite == 1) && (wn == 0)) && (wrap == 0) {
+		cpre = blColReflexPre(frags, boxes, kids, tokens, kidbuf, model, box, kmark, count, k0, cresumed, crev)
+		content += cpre
+	}
 	blColStruts(cands, frags, links, model, facts, box, kidbuf, kmark, count, gap, wrap, definite, content)
 	for cpass < 2 {
 		ls = 0
@@ -10203,6 +10265,7 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 			}
 		}
 	}
+	content -= cpre
 	// D1569: a continuation's rows from the unfragmented layout.
 	if wn > 0 {
 		blColWholeApply(frags, kidbuf, tokens, wtab, kmark, count, wcarried, ebs, reverse)
@@ -15256,9 +15319,13 @@ func blRowBreaks(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 					// content size): a wrapping line moves whole, as
 					// before (cd11; Chrome breaks the container before
 					// its content, keeping its offsets: B25 leftovers (36) (e)).
+					// D1870: not where it breaks in its slack at that
+					// size (`bl-flex-slices`, 36row).
 					if (line >= 0) && (tforced != lu.LuNone()) {
 						if blFlexFits(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, tbox, inner, tleft, tforced, mode, dir) == 0 {
-							tok = 0
+							if blFlexSlices(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, tbox, inner, tleft, tforced, mode, dir) == 0 {
+								tok = 0
+							}
 						}
 					}
 					if tv == 2 {
@@ -15578,6 +15645,39 @@ func blFlexFits(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	return ok
 }
 
+func blFlexSlices(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, kid int32, avail int32, room int32, forced int32, mode int32, dir int32) int32 {
+	// D1870 (B25 (36) 36row): whether flex container item `kid`, laid
+	// out whole at its stretched content size `forced` with content the
+	// room cannot hold (`bl-flex-fits` 0), breaks in its slack there
+	// (`bl-slack-item`: its content starts below the room, or what
+	// crosses breaks in its own slack) -- sliced at the room, its
+	// content keeping its offsets in the stretched box (css-break-3
+	// 4.4; css-flexbox-1 9.4 step 11 and 12: the line's cross size is
+	// the item's, then fragmented). A pure trial, dropped after.
+	if forced == lu.LuNone() {
+		return 0
+	}
+	if room == lu.LuNone() {
+		return 0
+	}
+	if blInnerForced(boxes, kids, facts, brk, kid, 0) == 1 {
+		return 0
+	}
+	var mf int32 = port.CellsLen(frags)
+	var ml int32 = port.CellsLen(links)
+	var mr int32 = port.CellsLen(results)
+	var ms int32 = port.CellsLen(struts)
+	var mt int32 = port.CellsLen(tokens)
+	var f int32 = blFlexAgain(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, forced, lu.LuNone(), mode, dir)
+	var ok int32 = blSlackItem(boxes, lines, heights, facts, brk, model, frags, links, kid, f, room)
+	port.CellsDrop(frags, mf)
+	port.CellsDrop(links, ml)
+	port.CellsDrop(results, mr)
+	port.CellsDrop(struts, ms)
+	BlTokUndo(tokens, mt)
+	return ok
+}
+
 func blRowItemAt(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, kid int32, avail int32, room int32, forced int32, mode int32, dir int32) int32 {
 	// D1603 (B25 leftovers (53)): item `kid` starting on this fragment of
 	// a split row, laid out at its stretched content size `forced` (CD11,
@@ -15598,6 +15698,16 @@ func blRowItemAt(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 			}
 		}
 		return f
+	}
+	// D1870: one whose content the room cannot hold but that breaks in
+	// its slack there (`bl-flex-slices`) whole at that size, for its
+	// caller to slice at the room (`bl-row-item-cut-at`, a split line's
+	// `held` items): laid out against the room at its content's size, its
+	// centred paragraph was drawn at the item's top, and a wrapping line
+	// holding it moved whole (36row: Chrome slices it, the paragraph
+	// 15px down the next page).
+	if blFlexSlices(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, forced, mode, dir) == 1 {
+		return blFlexAgain(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, forced, lu.LuNone(), mode, dir)
 	}
 	return blRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, 0, mode, dir)
 }
@@ -15656,6 +15766,32 @@ func blRowStops(frags *port.Cells, f int32) int32 {
 	return 0
 }
 
+func blSliceWholeAt(tokens *port.Cells, boxes *port.Cells, box int32) int32 {
+	tokensV := tokens.V
+	// D1870: the whole size an earlier page's slice of `box` had
+	// (`bl-slice-whole-cell`), or 0 where the arena has none.
+	var nb int32 = boxtree.BxCount(boxes)
+	if int32(len(tokensV)) < BlPendAt(nb) {
+		return 0
+	}
+	return tokensV[BlSliceWholeCell(nb, box)]
+}
+
+func blStretchedFlex(model *port.Cells, facts *port.Cells, boxes *port.Cells, kid int32) int32 {
+	// D1870: whether item `kid` is a flex container stretched across
+	// its row's line (`align-self: stretch`, an `auto` height).
+	if boxtree.BxAt(boxes, kid, boxtree.BfInner()) != display.ItFlex() {
+		return 0
+	}
+	if BmAt(model, kid, BmAlignSelf()) != flexcross.CaStretch() {
+		return 0
+	}
+	if adjoin.AfAt(facts, kid, adjoin.AfHeightAuto()) != 1 {
+		return 0
+	}
+	return 1
+}
+
 func blRowItemCutAt(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, kid int32, avail int32, room int32, inside int32, held int32, forced int32, mode int32, dir int32) int32 {
 	// D1603: `bl-row-item-cut`, a flex container item that is laid out
 	// again at a definite content size `forced` (not `lu-none`; CD11's
@@ -15672,6 +15808,15 @@ func blRowItemCutAt(frags *port.Cells, links *port.Cells, results *port.Cells, s
 	var yin int32 = blRowSliceIn(tokens, boxes, kid)
 	if (inside == 1) && (yin > 0) {
 		var sf int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+		var swhole int32 = blSliceWholeAt(tokens, boxes, kid)
+		var sforced int32 = swhole - (lu.LuClamp(BmAt(model, kid, BmEdgesBlockStart())) + lu.LuClamp(BmAt(model, kid, BmEdgesBlockEnd())))
+		// D1870 (36row): a stretched flex container sliced at its
+		// stretched size (`bl-flex-slices`) is laid out at it again, its
+		// whole size carried beside the band's end (`bl-slice-whole-cell`):
+		// content-sized, its centred paragraph sat above the band.
+		if (swhole > fragment.FrAt(frags, sf, fragment.FfBlockSize())) && (blStretchedFlex(model, facts, boxes, kid) == 1) {
+			sf = blFlexAgain(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, sforced, lu.LuNone(), mode, dir)
+		}
 		var ssize int32 = fragment.FrAt(frags, sf, fragment.FfBlockSize())
 		var shi int32 = ssize
 		if room != lu.LuNone() {
@@ -16466,6 +16611,14 @@ func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 					var bv int32 = fragment.FrBandOut(frags, r)
 					if port.CellsAt(tokens, bc) != bv {
 						BlTokSet(tokens, bc, bv)
+					}
+					// D1870: and the slice's whole size.
+					if bv > 0 {
+						var bwc int32 = BlSliceWholeCell(nb, rb)
+						var bwv int32 = fragment.FrAt(frags, r, fragment.FfBlockSize())
+						if port.CellsAt(tokens, bwc) != bwv {
+							BlTokSet(tokens, bwc, bwv)
+						}
 					}
 				}
 			}

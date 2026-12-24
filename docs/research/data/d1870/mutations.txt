@@ -1,0 +1,21 @@
+D1870, D1871 mutants (tree: the D1870/D1871 commit rebased on c71ca4c09).
+Each mutant baked into kin, .emit-stamp deleted, emitted, confirmed in
+gen/go (git diff), then `NOME_REQUIRE_TOOLS=1 bb engine` (the whole gate);
+kin and gen restored with git checkout after each. FAILs listed by row.
+
+M1  bl-col-reflex-pre answers 0 (flexed against the rest alone): RED, 3
+    (D1870 f4, f4b, f4c)
+M2  the pre-shift kept in `content` after the line pass: SURVIVED, an equivalent mutant: the only fragments a
+    pre-shift reaches (a definite column with no unfragmented-layout rows)
+    are flexed or stretched items, whose size their parent sets after
+    (`bl-flex-relay`); a column with a height of its own continues from its
+    unfragmented layout (f4g, f4h: base, fixed and Chrome the same). Kept for
+    the fragment's own record.
+M3  bl-col-child-past never answers: RED, 1 (D1870 f4c)
+M4  bl-col-reflex-pre ignores a growing item (D1853's reflex rule): RED, 8
+    (D1569, D1837 x3, D1853 x2, D1870 f4, f4b)
+M5  bl-flex-slices never answers: RED, 6 (D1871 r1-r3, e53g, e53i, CD11's
+    paginated wrapping row)
+M6  the continuation never laid out at the slice's whole size: RED, 5
+    (D1871 r1-r3, e53g, e53i)
+M7  rd-tokens-in never writes the slice-whole cell: RED, 5 (as M6)
