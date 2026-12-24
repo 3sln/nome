@@ -3758,9 +3758,36 @@ unfragmented layout a resumed column item is also laid out again at its
 flexed rest where one of its children starts at or below the room
 (`bl-col-child-past`), so that child goes to the next page rather than the
 item going on past its end without it.
+Since D1880 it is laid out so too where it resumes at a sliced child, or
+has a flexed column's progress (D1881, below), and one of its children
+crosses the room (`bl-col-child-cross`): its own `flex: 1` item, flexed
+against the rest plus the slice, runs past the room and breaks there,
+its last 40px drawn on the next page (going on past its end, they were
+never drawn). A resumed item's flexed rest (`bl-flex-relay`) takes off
+only the block-start edge its continuation carries (none, D1414): a
+bordered item's `flex: 1` child lost the border's 6px.
+
+A fresh column flex item whose items do not grow, laid out at its flexed
+or stretched size (`bl-flex-col-run`'s `clead`), breaks as that size lays
+it out (D1881, css-flexbox-1 §§9.5, 9.8, css-break-3 §4.4): where its
+content-sized trial breaks against the room, its parent lays it out again
+at its flexed size against the room (`bl-col-flexed-cut`) and keeps that
+where it breaks -- content-sized, its centred items sat at its top and
+the first was sliced there, drawn where it is not. A first item at or
+below the room is a class C break in its leading alignment space, as for
+a column with a height of its own (D1816, below). Where it breaks it
+keeps what its content box consumed as its progress (the grid-reach
+cell, as D1812's clamped column), and its continuation -- laid out again
+at its rest -- is laid out from its unfragmented layout at its rest plus
+that progress (`bl-col-whole`'s `wforced`), so its items keep their
+offsets on every later page: a centred yellow item 75px down a 280px
+item that starts 40px above the foot is drawn 35px down the next page,
+as local headless Chrome draws it (also over three pages, with
+`space-around`, nested, with a block-start border). A column whose items
+grow flexes them again over its rest, as before (D1569, D1853).
 
 Leading alignment space can itself span pages (D1816, css-flexbox-1
-§10 and css-break-3 §4.1, class C). If that space fills the room,
+§10 and css-break-3 §4.1, class C; D1881: in a fresh flexed column too). If that space fills the room,
 the column consumes its available content height and resumes before
 the first item in visual order. This item's offset and those of its
 siblings are reduced by the space already consumed. An item pushed

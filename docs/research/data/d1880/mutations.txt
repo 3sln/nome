@@ -1,0 +1,20 @@
+D1880, D1881 mutants, each baked into kin/blocklayout.kin, emitted (.emit-stamp
+deleted first, the change confirmed in gen/go), run through `bb engine` itself
+(kin/scripts/remote-gates engine, GitHub Linux), gen/ restored with
+`git checkout -- gen`. Rows: D1880 e1 (f4e), e2 (f4f), e3 (black top
+border); D1881 d1 (f4d), d2 (three pages), d3 (space-around), d4 (nested),
+d5 (blue top border), d6 (z5k: a centred paragraph, its last line an
+inline-block). M1 and M2 ran before d6 and the definite-size gate (M8) were
+added: there the D1569 "as an item of an auto column" row failed on the
+unmutated tree too (the regression M8's gate fixed), so it is not counted.
+
+M1 `bl-col-child-cross` never answers (return 0)          RED 4: e1 e2 e3 d3   (run 51655333493)
+M2 `bl-flex-relay` takes the whole block-start edge off   RED 2: e3 d5         (run 51656647241)
+M3 `bl-col-flexed-ok` never answers                       RED 5: d1-d5         (run 51657528041)
+M4 no progress kept (grid-reach cell 0)                   RED 7: d1-d6, D1837 "one whose content starts below the room breaks before it" (run 51661077211)
+M5 a flexed column's continuation not from its
+   unfragmented layout (`eligible` not set)               RED 6: d1-d5, the same D1837 row (run 51662269037)
+M6 no lead break in a fresh flexed column's leading space RED 5: d1 d2 d4 d5 d6          (run 51663144708)
+M7 the ufc relayout's progress arm always taken off       RED 1: d6                       (run 51664059961)
+M8 the definite-size gate in `bl-col-flexed-ok` removed   RED 1: D1569 "as an item of an auto column" (run 51665328963)
+No survivor.

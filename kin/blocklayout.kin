@@ -5871,6 +5871,7 @@
 
 (declarefn bl-flex-relay)
 (declarefn bl-flex-again)
+(declarefn bl-col-clamp-progress)
 (declarefn bl-flex-redo)
 (declarefn bl-flex-redo-size)
 
@@ -7889,6 +7890,32 @@
           (set j (+ j 1)))))
   (return 0))
 
+(defn ^I32 bl-col-child-cross [^Cells frags ^Cells links ^I32 f ^I32 left]
+  (comment "D1880: whether a child of item fragment `f` ends past `left` below")
+  (comment "its top (crossing it, or starting at or below it).")
+  (let [^I32 first (fr-at frags f (ff-first))
+        ^I32 end (+ first (fr-at frags f (ff-count)))
+        ^:mut ^I32 j first]
+    (while (< j end)
+      (do (if (> (+ (fl-at links j (fl-block-offset))
+                    (fr-at frags (fl-at links j (fl-frag)) (ff-block-size)))
+                 left)
+            (return 1))
+          (set j (+ j 1)))))
+  (return 0))
+
+(defn ^I32 bl-col-resumes-sliced [^Cells tokens ^Cells boxes ^Cells kids ^I32 kb]
+  (comment "D1880: whether column item `kb` resumes at a child an earlier")
+  (comment "page sliced, shown from the slice's end (`bl-col-shown-sliced` of")
+  (comment "its own first child): its continuation flexes its items against")
+  (comment "its rest plus that slice (`bl-col-reflex-pre`).")
+  (if (== (bl-resumed tokens kb) 0) (return 0))
+  (let [^I32 k (bl-col-resume tokens boxes kb)]
+    (if (>= k (bx-at boxes kb (bf-count))) (return 0))
+    ;; Bound to a local: Rust refuses `boxes` lent twice in one call (E0499).
+    (let [^I32 kc (bx-kid boxes kids kb k)]
+      (return (bl-col-shown-sliced tokens boxes kids kb kc)))))
+
 (defn ^I32 bl-col-past-ok [^Cells boxes ^Cells facts ^Cells brk ^I32 kb
                            ^I32 left]
   (comment "D1569: whether a RESUMED item of a column continuation laid out")
@@ -8486,6 +8513,53 @@
       (cells-drop kidbuf at)
       (return kc))))
 
+(defn ^I32 bl-col-flexed-ok [^Cells model ^Cells boxes ^Cells tokens ^I32 kb]
+  (comment "D1881: whether column item `kb` is a fresh column flex container")
+  (comment "(`flex-direction: column`) a page breaks as its flexed size lays")
+  (comment "it out (`bl-col-flexed-cut`). Not one with a block size of its")
+  (comment "own: the content-sized trial already lays it out at it (D1569's")
+  (comment "300px column of an auto column, laid out again, lost its rest).")
+  (if (!= (bm-at model kb (bm-flex-dir)) 2) (return 0))
+  (if (!= (bx-at boxes kb (bf-inner)) (it-flex)) (return 0))
+  (if (== (bl-resumed tokens kb) 1) (return 0))
+  (if (== (sz-is-auto (bm-at model kb (bm-block-size))) 0) (return 0))
+  (return 1))
+
+(defn ^I32 bl-col-flexed-cut [^:mut ^Cells frags ^:mut ^Cells links
+                              ^:mut ^Cells results ^:mut ^Cells struts
+                              ^:mut ^Cells kidbuf
+                              ^Cells boxes ^Cells kids ^Cells facts
+                              ^:mut ^Cells cands
+                              ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
+                              ^:mut ^Cells tokens ^Cells intr ^Cells heights
+                              ^I32 kb ^I32 g ^I32 inner ^I32 sz ^I32 left ^I32 kind
+                              ^I32 mode ^I32 dir ^I32 gmark-f ^I32 gmark-l
+                              ^I32 gmark-r]
+  (comment "D1881 (B25 (36) f4d): column item `kb`, whose content-sized trial")
+  (comment "broke against `left` (laid out above `gmark-*`), laid out at its")
+  (comment "flexed size `sz` against `left` instead (css-flexbox-1 9.8: a flexed")
+  (comment "item's main size is definite, and its content is placed at it, 9.5),")
+  (comment "where that breaks; else the content-sized trial again. Answers the")
+  (comment "fragment.")
+  (let [^I32 lforced (- sz (+ (lu-clamp (bm-at model kb (bm-edges-block-start)))
+                              (lu-clamp (bm-at model kb (bm-edges-block-end)))))]
+    (if (<= lforced 0)
+      (return g))
+    (cells-drop frags gmark-f)
+    (cells-drop links gmark-l)
+    (cells-drop results gmark-r)
+    (let [^I32 lg (bl-flex-again frags links results struts kidbuf boxes kids facts
+                                 cands model flts brk lines tokens intr heights kb
+                                 inner lforced left mode dir)]
+      (if (!= (fr-at frags lg (ff-break)) (fr-complete))
+        (return lg))
+      (cells-drop frags gmark-f)
+      (cells-drop links gmark-l)
+      (cells-drop results gmark-r)
+      (return (bl-isolated frags links results struts kidbuf boxes kids facts cands
+                           model flts brk lines tokens intr heights kb inner left -1
+                           kind mode dir)))))
+
 (defn ^I32 bl-col-split [^:mut ^Cells frags ^:mut ^Cells links
                          ^:mut ^Cells results ^:mut ^Cells struts
                          ^:mut ^Cells kidbuf
@@ -8495,7 +8569,7 @@
                          ^:mut ^Cells tokens ^Cells intr ^Cells heights
                          ^I32 box ^I32 inner ^I32 kmark ^I32 count ^I32 room
                          ^I32 mode ^I32 dir ^I32 reverse ^I32 keep ^I32 fresh
-                         ^I32 ufc ^I32 kind]
+                         ^I32 ufc ^I32 kind ^I32 lead]
   (comment "The items' rows (frag, inline, block offset from the border box)")
   (comment "D1640: an item is laid out for the walk's `kind`, so a column")
   (comment "break inside it is taken in a multicol column (B25 leftovers (4)).")
@@ -8511,6 +8585,10 @@
   (comment "D1523: `keep` 1 cuts inside an item's overflow only (the column")
   (comment "keeps its height): where no item breaks or is sliced it does not")
   (comment "split at all, rather than breaking before an item.")
+  (comment "D1881: `lead` 1 for a fresh column laid out at a flexed or")
+  (comment "stretched size (`bl-flex-col-run`'s `clead`): it breaks in its")
+  (comment "leading alignment space as one laid out from its unfragmented")
+  (comment "layout does (D1816).")
   (let [^:mut ^I32 v 0]
     (while (< v count)
       (do (let [^:mut ^I32 i v]
@@ -8601,7 +8679,7 @@
                     ;; D1816. A class C break in leading alignment
                     ;; space consumes part of the column, even before
                     ;; the first item. Leave the item itself unstarted.
-                    (if (and (and (== v 0) (== ufc 1))
+                    (if (and (and (== v 0) (or (== ufc 1) (== lead 1)))
                              (and (== keep 0) (>= y room)))
                       (let [^I32 edge (bl-edge-start model brk box (bl-resumed tokens box))
                             ^I32 margin (bl-margin (bm-at model kb (bm-margin-block-start)))]
@@ -8639,11 +8717,25 @@
                                               inner (- room y) -1 kind
                                               mode dir)]
                       (if (!= (fr-at frags g (ff-break)) (fr-complete))
-                        (do (cells-set kidbuf at g)
-                            (if (!= reverse 0)
-                              (bl-col-keep kidbuf kmark i count)
-                              (cells-drop kidbuf (+ at 3)))
-                            (return (bl-col-child boxes kids box kb))))
+                        (let [^:mut ^I32 gb g]
+                          (comment "D1881 (B25 (36) f4d): A FRESH COLUMN FLEX ITEM is")
+                          (comment "broken as its flexed size lays it out")
+                          (comment "(`bl-col-flexed-cut`): content-sized, its items sat")
+                          (comment "at its top, and a centred item 75px down was sliced")
+                          (comment "40px in at the item's top on this page -- drawn")
+                          (comment "where it is not, its first 40px lost below.")
+                          (if (and (== keep 0) (< y room))
+                            (if (== (bl-col-flexed-ok model boxes tokens kb) 1)
+                              (set gb (bl-col-flexed-cut frags links results struts kidbuf
+                                                         boxes kids facts cands model flts
+                                                         brk lines tokens intr heights kb
+                                                         g inner sz (- room y) kind mode dir
+                                                         gmark-f gmark-l gmark-r))))
+                          (cells-set kidbuf at gb)
+                          (if (!= reverse 0)
+                            (bl-col-keep kidbuf kmark i count)
+                            (cells-drop kidbuf (+ at 3)))
+                          (return (bl-col-child boxes kids box kb))))
                       (comment "D1853 (B25 (36) n9): A RESUMED FLEX CONTAINER of such a")
                       (comment "continuation is laid out again at its flexed rest (`sz`, its")
                       (comment "unfragmented size less what it consumed) against the room:")
@@ -8674,9 +8766,22 @@
                           (comment "at (`bl-col-reflex-pre`), a child after a sliced one")
                           (comment "can fall past the room, and going on past its end")
                           (comment "it was never drawn (Chrome draws it on the next page).")
+                          (comment "D1880 (B25 (36) f4e, f4f): or where it resumes at a")
+                          (comment "sliced child (`bl-col-resumes-sliced`) -- or, D1881, with")
+                          (comment "a flexed column's progress (`bl-col-clamp-progress`, its")
+                          (comment "continuation laid out from its unfragmented layout) -- and a child")
+                          (comment "crosses the room: its `flex: 1` item, flexed against")
+                          (comment "the rest plus the slice, ran past the room, and going")
+                          (comment "on past its end that item's last 40px were never drawn")
+                          (comment "(Chrome draws them on the next page). A content-sized")
+                          (comment "one whose items were pushed keeps going on past its")
+                          (comment "end, its content carried (D1853's control).")
                           (if (== ufc 1)
-                            (if (and (== (bl-col-nested-cross boxes frags links f (- room y)) 0)
-                                     (== (bl-col-child-past frags links f (- room y)) 0))
+                            (if (and (and (== (bl-col-nested-cross boxes frags links f (- room y)) 0)
+                                          (== (bl-col-child-past frags links f (- room y)) 0))
+                                     (or (and (== (bl-col-resumes-sliced tokens boxes kids kb) 0)
+                                              (< (bl-col-clamp-progress tokens boxes kb) 0))
+                                         (== (bl-col-child-cross frags links f (- room y)) 0)))
                               (set nok 0)))
                         (let [^I32 nforced (- sz (+ (lu-clamp (bm-at model kb (bm-edges-block-start)))
                                                     (lu-clamp (bm-at model kb (bm-edges-block-end)))))]
@@ -9029,8 +9134,10 @@
                          ^Cells model ^:mut ^Cells flts ^Cells brk
                          ^Cells lines ^Cells intr ^Cells heights
                          ^I32 box ^I32 avail ^I32 mode ^I32 dir ^I32 reverse
-                         ^:mut ^Cells out]
+                         ^:mut ^Cells out ^I32 wforced]
   (comment "D1569: column `box` laid out unfragmented; `out` takes three")
+  (comment "D1881: at `wforced` where that is not `lu-none` (a flexed one's")
+  (comment "whole size).")
   (comment "cells per in-flow item (its box, its border box's offset below")
   (comment "the content box's top, its block size). Answers the content height.")
   (let [^I32 fm (cells-len frags)
@@ -9042,7 +9149,7 @@
         ^I32 wf (bl-flex-col-run frags links results struts kidbuf boxes kids
                                  facts cands model flts brk lines (new-cells) intr
                                  heights box avail (lu-none) -1 (bk-type-page)
-                                 mode dir reverse (lu-none) 0)
+                                 mode dir reverse wforced 0)
         ^:mut ^I32 whole 0]
     (cells-drop out 0)
     (if (>= wf 0)
@@ -9136,6 +9243,28 @@
         (set r (+ r 1))))
     (return 1)))
 
+(defn ^I32 bl-col-grows [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                         ^I32 box]
+  (comment "D1881: whether an in-flow item of column `box` grows: its free")
+  (comment "space is then flexed into it, and its continuation flexes its")
+  (comment "items again over its rest (D1569, D1853's `reflex`).")
+  (let [^I32 n (bx-at boxes box (bf-count))
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids box k)]
+            (if (>= kid 0)
+              (if (and (== (af-at facts kid (af-flow)) 1)
+                       (> (bm-at model kid (bm-flex-grow)) 0))
+                (return 1))))
+          (set k (+ k 1)))))
+  (return 0))
+
+(defn ^I32 bl-col-lead [^I32 clead ^I32 wrap ^I32 reverse]
+  (comment "D1881: `clead` for a single line in box order.")
+  (if (!= wrap 0) (return 0))
+  (if (!= reverse 0) (return 0))
+  (return clead))
+
 (defn ^I32 bl-flex-col-run [^:mut ^Cells frags ^:mut ^Cells links
                             ^:mut ^Cells results ^:mut ^Cells struts
                             ^:mut ^Cells kidbuf
@@ -9189,8 +9318,15 @@
         ^:mut ^I32 nrest 0
         ;; D1569: whether its continuations show its unfragmented layout
         ;; (`bl-col-ufc`), and that layout's items where this is one.
-        ^I32 eligible (bl-col-ufc model tokens boxes box kind forced)
+        ^:mut ^I32 eligible (bl-col-ufc model tokens boxes box kind forced)
         ^I32 progress (bl-col-clamp-progress tokens boxes box)
+        ;; D1881: a flexed column broken in its leading space or inside an
+        ;; item (`clead`) continues from its unfragmented layout at its
+        ;; rest plus that progress.
+        ^:mut ^I32 wforced (lu-none)
+        ;; D1881: a FRESH column laid out at a flexed or stretched size
+        ;; whose items do not grow: where it breaks, its progress is kept.
+        ^:mut ^I32 clead 0
         ^:mut ^I32 clamped 0
         ^:mut ^I32 whole 0
         ^:mut ^I32 ufc 0
@@ -9206,6 +9342,22 @@
               (set cfrom k0))
             (set k 0)
             (set bnd 0))))
+    (comment "D1881 (B25 (36) f4d): A FLEXED COLUMN WITH PROGRESS (`clead`")
+    (comment "below, on the page before) continues from its unfragmented layout")
+    (comment "at its whole flexed size, its rest plus that progress, as a")
+    (comment "clamped one does (D1812): laid out again over its rest, its")
+    (comment "centred items were centred in that rest, not where its first page")
+    (comment "left them (css-break-3 4.4: a box's content fragments where it")
+    (comment "is, offsets kept; local headless Chrome the same).")
+    (if (and (!= forced (lu-none)) (>= progress 0))
+      (if (and (== (bm-at model box (bm-flex-wrap)) 0)
+               (and (== kind (bk-type-page))
+                    (!= (bl-page-room tokens boxes) (lu-none))))
+        (do (set eligible 1)
+            (set wforced (+ forced progress)))))
+    (if (and (and (!= forced (lu-none)) (== cresumed 0))
+             (== (bl-col-grows boxes kids facts model box) 0))
+      (set clead 1))
     (if (or (>= progress 0)
             (and (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
                  (== (af-at facts box (af-height-auto)) 0)))
@@ -9218,7 +9370,7 @@
                (== (bl-col-whole-ok tokens boxes kids facts brk box k0) 1))
         (do (set whole (bl-col-whole frags links results struts kidbuf boxes kids facts
                                      cands model flts brk lines intr heights box avail
-                                     mode dir reverse wtab))
+                                     mode dir reverse wtab wforced))
             (set wn (quot (cells-len wtab) 3))
             (if (>= progress 0) (set clamped 1))
             (set bnd 0))))
@@ -9693,7 +9845,8 @@
                                         kids facts cands model flts brk lines
                                         tokens intr heights box inner kmark fcount
                                         room mode dir reverse ocut
-                                        (bl-col-fresh cresumed conly) ufc kind))
+                                        (bl-col-fresh cresumed conly) ufc kind
+                                        (bl-col-lead clead wrap reverse)))
                 (if (!= stop (fr-complete))
                   (do (set placed (quot (- (cells-len kidbuf) kmark) 3))
                       (comment "D1414: cut by a forced break inside an item")
@@ -9789,6 +9942,12 @@
           (if (and (== clamped 1) (== ocut 0))
             (if (!= stop (fr-complete))
               (fr-grid-reach-set frags frag (+ 1 (+ wcarried (lu-max 0 (- total ebs)))))))
+          (comment "D1881: a fresh flexed column that broke keeps what it")
+          (comment "consumed of its content box as its progress, so its")
+          (comment "continuation keeps its offsets (above).")
+          (if (and (== (bl-col-lead clead wrap reverse) 1) (== ocut 0))
+            (if (!= stop (fr-complete))
+              (fr-grid-reach-set frags frag (+ 1 (lu-max 0 (- total ebs))))))
           (comment "D1523: a column cut inside an item's overflow consumed its")
           (comment "whole height (`bl-overflows`).")
           (comment "D1528: an `auto`-height one its laid-out extent (`bl-auto-took`),")
@@ -9974,7 +10133,12 @@
       (while (< s count)
         (do (let [^I32 kb (cells-at kidbuf (+ sbase (* s 3)))
                   ^I32 size (cells-at kidbuf (+ (+ sbase (* s 3)) 1))
-                  ^I32 forced (- size (+ (lu-clamp (bm-at model kb (bm-edges-block-start)))
+                  ;; D1881: the block-start edge THIS fragment carries
+                  ;; (D1414: none for a continuation); a resumed item's
+                  ;; flexed rest was short by it (6px of a bordered
+                  ;; item's `flex: 1` child lost).
+                  ^I32 sedge (bl-edge-start model brk kb (bl-resumed tokens kb))
+                  ^I32 forced (- size (+ sedge
                                          (lu-clamp (bm-at model kb (bm-edges-block-end)))))
                   ^:mut ^I32 rf -1]
               (if (== (cells-at kidbuf (+ (+ sbase (* s 3)) 2)) 1)
