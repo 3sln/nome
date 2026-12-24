@@ -15,6 +15,7 @@
             [nome.svgcondition :refer [sg-conditions sg-switch-pick]]
             [nome.svgshape :refer [sh-shape sh-resource-ellipse]]
             [nome.svgclip :refer [sc-wrap-text sc-bounds]]
+            [nome.farclip :refer [far-picture]]
             [nome.svggradient :refer [gr-resolve gr-find-in gr-index]]
             [nome.lang :refer [I32 I64 i64 Blob Blobs Bytes Cells new-blobs new-cells new-bytes bytes-blob bytes-len bytes-push ]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill blob-u8 blob-len]]
@@ -1042,7 +1043,9 @@
     (cells-push active -3) (cells-push active 0)
     (cells-push active 0) (cells-push active (cells-at asset 6))
     (sv-matrix identity 65536 0 0 65536 0 0)
-    (return (sg-root faces fontdata uni wc pd asset width height catalog edges variants active 0 identity mode 0 tape))))
+    (comment "D1850: its far clip masks cut in its frame.")
+    (if (== (sg-root faces fontdata uni wc pd asset width height catalog edges variants active 0 identity mode 0 tape) 0) (return 0))
+    (far-picture tape) (return 1)))
 
 (defn ^:pub ^I32 sg-paint [^Cells asset ^I32 width ^I32 height ^:mut ^Cells tape]
  (let [^Blobs faces (new-blobs) ^Cells fontdata (new-cells) ^Cells uni (new-cells) ^Cells wc (new-cells) ^Cells pd (new-cells)]
@@ -1071,6 +1074,7 @@
                      (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) 0
                      nodes attrs text styles values ids el computed (* w 16) (* h 16) 64 0 content out)]
    (cells-drop styles built-styles) (cells-drop values built-values)
+   (if (== drawn 1) (far-picture out))
    (return drawn))))
 
 ;; D1409: A feImage IN AN HTML ELEMENT'S GRAPH. No SVG painter runs for an HTML
@@ -1091,6 +1095,7 @@
   (if (== (sg-fe-image faces fontdata uni wc pd (new-cells) (new-cells) (new-cells) (new-cells) active 0
                        nodes attrs text styles values ids fe vw vh 0 0 0 0 identity 0 loops tape) 0)
    (do (cells-drop tape 0) (return 0))))
+ (far-picture tape)
  (return 1))
 
 ;; CSS image scaling owns the concrete size. A root without a viewBox still

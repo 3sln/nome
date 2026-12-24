@@ -1,0 +1,99 @@
+D1850/D1851 probes (B25 (11), (23)). Local headless Chrome 159 (--print-to-pdf, no headers), nome at main 50133f39c (driver-go --stage=render) and fixed (driver-go of the D1850 tree).
+D1850 fixtures (inline SVG far clips, a lime 200x100px page): pdftoppm -r 96, blue pixels x,y,w,h#count. rootwide: a 300000px-wide root <svg> (Chrome shrinks the page to fit it; nome keeps the page).
+D1851 fixtures (k*, D1529's 300x200px page, 20px margins, a 100px box): the /Link /Rect. Chrome's vertical extent rounds differently from nome's (111.75/129 vs 111.62/128.38) on every row, the controls too; k6tr: Chrome shrinks the page (13/14) for the transformed box; k9text: nome draws a text-only clipPath as nothing (no fonts in the HTML clip path) and keeps the link; k11rot: the rotated rectangle's bounds, Chrome also cuts y.
+g
+  chrome B50,0,150,30#4500
+  base none
+  fix B50,0,150,30#4500
+img
+  chrome B50,0,150,30#4500
+  base none
+  fix B50,0,150,30#4500
+near
+  chrome B50,0,100,30#3000
+  base B50,0,100,30#3000
+  fix B50,0,100,30#3000
+nested
+  chrome B50,0,100,30#3000
+  base none
+  fix B50,0,100,30#3000
+past2m
+  chrome B50,0,150,30#4500
+  base none
+  fix B50,0,150,30#4500
+rootattr
+  chrome B50,0,150,30#4500
+  base none
+  fix B50,0,150,30#4500
+rootcss
+  chrome B50,0,150,30#4500
+  base none
+  fix B50,0,150,30#4500
+rootwide
+  chrome B0,0,133,20#2660
+  base B0,0,200,30#6000
+  fix B0,0,200,30#6000
+scaled
+  chrome B50,0,150,30#4500
+  base none
+  fix B50,0,150,30#4500
+shape
+  chrome B50,0,150,30#4500
+  base none
+  fix B50,0,150,30#4500
+translate
+  chrome B50,0,150,30#4500
+  base none
+  fix B50,0,150,30#4500
+k1
+  chrome 15 111.75 30 129
+  base 15 111.62109375 115.078125 128.37890625
+  fix 15 111.62109375 30 128.37890625
+k10circle
+  chrome 15 111.75 45 129
+  base 15 111.62109375 115.078125 128.37890625
+  fix 15 111.62109375 45 128.37890625
+k11rot
+  chrome 15 113.786797 25.606602 129
+  base 15 111.62109375 115.078125 128.37890625
+  fix 15 111.62109375 25.6171875 128.37890625
+k2obb
+  chrome 15 111.75 52.5 129
+  base 15 111.62109375 115.078125 128.37890625
+  fix 15 111.62109375 52.5 128.37890625
+k3xf
+  chrome 15 111.75 37.5 129
+  base 15 111.62109375 115.078125 128.37890625
+  fix 15 111.62109375 37.5 128.37890625
+k4union
+  chrome 15 111.75 52.5 129
+  base 15 111.62109375 115.078125 128.37890625
+  fix 15 111.62109375 52.5 128.37890625
+k5away
+  chrome none
+  base 15 111.62109375 115.078125 128.37890625
+  fix none
+k6tr
+  chrome 28.928568 113.410721 42.85714 129.428574
+  base 30 111.62109375 130.078125 128.37890625
+  fix 30 111.62109375 45 128.37890625
+k7far
+  chrome 15 111.75 114.75 129
+  base 15 111.62109375 115.078125 128.37890625
+  fix 15 111.62109375 115.078125 128.37890625
+k8wide
+  chrome 15 111.75 114.75 129
+  base 15 111.62109375 115.078125 128.37890625
+  fix 15 111.62109375 115.078125 128.37890625
+k9text
+  chrome 15 111.749992 45.75 129
+  base 15 111.62109375 115.078125 128.37890625
+  fix 15 111.62109375 115.078125 128.37890625
+d1823/23 (the /Link /Rect; Chrome from data/d1823/chrome.txt)
+  chrome right 22.5
+  base 0 123.3984375 78.69140625 136.69921875
+  fix 0 123.3984375 22.5 136.69921875
+d1842/svginlinefar, svggfar, svgrootfar, svgrootattrfar (400x200px page)
+  chrome B100,0,300,30#9000 each
+  base none each
+  fix B100,0,300,30#9000 each

@@ -3335,11 +3335,39 @@ final class Dlbuild {
             if (Round.rdFpAt(placed, q, Round.rdFpPage()) == page) {
                 int at = Port.cellsAt(images, hcs + 3 + q);
                 if (at >= 0) {
-                    if (Port.cellsAt(images, at) != 1) {
+                    if ((Port.cellsAt(images, at) != 1) && (Port.cellsAt(images, at) != 2)) {
                         return 2;
+                    }
+                    if (Port.cellsAt(images, at) == 2) {
+                        Port.Cells cm = Port.newCells();
+                        Port.Cells cb = Port.newCells();
+                        int ck = 0;
+                        while (ck < Port.cellsAt(images, at + 2)) {
+                            Port.cellsPush(cm, Port.cellsAt(images, (at + 3) + ck));
+                            ck += 1;
+                        }
+                        if (Clipbounds.kbBounds(cm, cb) == 0) {
+                            return 2;
+                        }
+                        if ((any == 0) || (Port.cellsAt(cb, 0) < x0)) {
+                            x0 = Port.cellsAt(cb, 0);
+                        }
+                        if ((any == 0) || (Port.cellsAt(cb, 2) > x1)) {
+                            x1 = Port.cellsAt(cb, 2);
+                        }
+                        if ((any == 0) || (Port.cellsAt(cb, 1) < y0)) {
+                            y0 = Port.cellsAt(cb, 1);
+                        }
+                        if ((any == 0) || (Port.cellsAt(cb, 3) > y1)) {
+                            y1 = Port.cellsAt(cb, 3);
+                        }
+                        any = 1;
                     }
                     int end = at + 3 + Port.cellsAt(images, at + 2);
                     int seg = at + 3;
+                    if (Port.cellsAt(images, at) == 2) {
+                        seg = end;
+                    }
                     while (seg < end) {
                         int n = Port.cellsAt(images, seg + 1);
                         int k = 0;

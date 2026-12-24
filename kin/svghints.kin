@@ -1,4 +1,8 @@
 ;; SVG presentation attributes enter the ordinary author cascade before sheets.
+;; D1850: a geometry attribute past the path limit (`<rect width=300000>` in
+;; an inline `<svg>`) is a hint too, its number read in whole units: dropped,
+;; the property kept `auto` and the inline picture's clip child drew nothing
+;; (an `<img>`'s SVG reads the attribute itself).
 ;; Selectors escape the exact attribute value; declarations are decoded before
 ;; serialization, so attribute text cannot inject CSS rules or declarations.
 (ns nome.svghints
@@ -7,7 +11,7 @@
             [nome.dom :refer [node-count node-at nf-kind nf-ns nk-element]]
             [nome.svgstyle :refer [ss-prop ss-stride ss-decode]]
             [nome.svgdata :refer [sn-white-space sn-marker sn-mask sd-attr sd-row sd-byte sd-text]]
-            [nome.svgparse :refer [sv-length]]
+            [nome.svgparse :refer [sv-length sv-length-at]]
             [nome.vectorpath :refer [vp-error]]
             [nome.svgpath :refer [sp-number]]
             [nome.svgforeign :refer [fo-sheet]]
@@ -92,8 +96,12 @@
   (let [^:mut ^I32 decoded-prop p]
     (if (< p 0) (set decoded-prop 45))
     (if (== (sd-attr nodes attrs text el (sh-hint-word p) 0 value) 1)
-      (if (!= (ss-decode (bytes-blob value) decoded-prop 0 (new-cells)) (vp-error))
-        (return 1))))
+      (do (if (!= (ss-decode (bytes-blob value) decoded-prop 0 (new-cells)) (vp-error))
+            (return 1))
+          (comment "D1850: a geometry length past vp-limit at 1,024 a unit")
+          (comment "(`<rect width=300000>`) is still a length: read whole.")
+          (if (and (>= p 13) (<= p 21))
+            (if (!= (sv-length-at (bytes-blob value) -1 (vp-error) 1) (vp-error)) (return 1))))))
   (return 0))
 
 (defn ^:pub ^I32 sh-sheet [^Cells nodes ^Cells attrs ^Cells text ^:mut ^Cells out]
@@ -141,6 +149,9 @@
                             (while (< j (blob-len (bytes-blob value))) (do (cells-push out (blob-u8 (bytes-blob value) j)) (set j (+ j 1))))
                             (if (or (and (>= p 13) (<= p 21)) (or (or (== p 33) (== p 68)) (or (== p 43) (== p 44))))
                               (do (cells-push cursor 0) (sp-number (bytes-blob value) cursor 1024 0)
+                                  (comment "D1850: and a far geometry number, read whole.")
+                                  (if (and (< (cells-at cursor 0) (bytes-len value)) (and (>= p 13) (<= p 21)))
+                                    (do (cells-set cursor 0 0) (sp-number (bytes-blob value) cursor 1 0)))
                                   (if (== (cells-at cursor 0) (bytes-len value)) (sh-frag out 6)))))
                           (sh-frag out 5) (set count (+ count 1))))
                         (set n (+ n 1))))

@@ -8,6 +8,7 @@ import (
 	"nome/port"
 	"nome/svgdata"
 	"nome/svgforeign"
+	"nome/svgparse"
 	"nome/svgpath"
 	"nome/svgstyle"
 	"nome/vectorpath"
@@ -163,6 +164,13 @@ func shHintAt(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, 
 		if svgstyle.SsDecode(port.BytesBlob(value), decodedProp, 0, port.NewCells()) != vectorpath.VpError() {
 			return 1
 		}
+		// D1850: a geometry length past vp-limit at 1,024 a unit
+		// (`<rect width=300000>`) is still a length: read whole.
+		if (p >= 13) && (p <= 21) {
+			if svgparse.SvLengthAt(port.BytesBlob(value), -1, vectorpath.VpError(), 1) != vectorpath.VpError() {
+				return 1
+			}
+		}
 	}
 	return 0
 }
@@ -243,6 +251,11 @@ func ShSheet(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.C
 						if ((p >= 13) && (p <= 21)) || (((p == 33) || (p == 68)) || ((p == 43) || (p == 44))) {
 							port.CellsPush(cursor, 0)
 							svgpath.SpNumber(port.BytesBlob(value), cursor, 1024, 0)
+							// D1850: and a far geometry number, read whole.
+							if (port.CellsAt(cursor, 0) < port.BytesLen(value)) && ((p >= 13) && (p <= 21)) {
+								port.CellsSet(cursor, 0, 0)
+								svgpath.SpNumber(port.BytesBlob(value), cursor, 1, 0)
+							}
 							if port.CellsAt(cursor, 0) == port.BytesLen(value) {
 								shFrag(out, 6)
 							}

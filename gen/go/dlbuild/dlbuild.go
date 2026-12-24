@@ -8,6 +8,7 @@ import (
 	"nome/border"
 	"nome/borderimage"
 	"nome/clip"
+	"nome/clipbounds"
 	"nome/clipeffect"
 	"nome/cmyk"
 	"nome/displaylist"
@@ -3555,11 +3556,39 @@ func dbClipPathBounds(images *port.Cells, start int32, hcs int32, placed *port.C
 		if round.RdFpAt(placed, q, round.RdFpPage()) == page {
 			var at int32 = imagesV[hcs+3+q]
 			if at >= 0 {
-				if imagesV[at] != 1 {
+				if (imagesV[at] != 1) && (imagesV[at] != 2) {
 					return 2
+				}
+				if imagesV[at] == 2 {
+					var cm *port.Cells = port.NewCells()
+					var cb *port.Cells = port.NewCells()
+					var ck int32 = 0
+					for ck < imagesV[at+2] {
+						port.CellsPush(cm, imagesV[(at+3)+ck])
+						ck += 1
+					}
+					if clipbounds.KbBounds(cm, cb) == 0 {
+						return 2
+					}
+					if (any == 0) || (port.CellsAt(cb, 0) < x0) {
+						x0 = port.CellsAt(cb, 0)
+					}
+					if (any == 0) || (port.CellsAt(cb, 2) > x1) {
+						x1 = port.CellsAt(cb, 2)
+					}
+					if (any == 0) || (port.CellsAt(cb, 1) < y0) {
+						y0 = port.CellsAt(cb, 1)
+					}
+					if (any == 0) || (port.CellsAt(cb, 3) > y1) {
+						y1 = port.CellsAt(cb, 3)
+					}
+					any = 1
 				}
 				var end int32 = at + 3 + imagesV[at+2]
 				var seg int32 = at + 3
+				if imagesV[at] == 2 {
+					seg = end
+				}
 				for seg < end {
 					var n int32 = imagesV[seg+1]
 					var k int32 = 0

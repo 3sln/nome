@@ -2001,7 +2001,12 @@ final class Svgpaint {
         Port.cellsPush(active, 0);
         Port.cellsPush(active, Port.cellsAt(asset, 6));
         Svgparse.svMatrix(identity, 65536, 0, 0, 65536, 0, 0);
-        return sgRoot(faces, fontdata, uni, wc, pd, asset, width, height, catalog, edges, variants, active, 0, identity, mode, 0, tape);
+        // D1850: its far clip masks cut in its frame.
+        if (sgRoot(faces, fontdata, uni, wc, pd, asset, width, height, catalog, edges, variants, active, 0, identity, mode, 0, tape) == 0) {
+            return 0;
+        }
+        Farclip.farPicture(tape);
+        return 1;
     }
     public static int sgPaint(Port.Cells asset, int width, int height, Port.Cells tape) {
         byte[][] faces = new byte[0][];
@@ -2041,6 +2046,9 @@ final class Svgpaint {
         int drawn = sgEffects(new byte[0][], Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), 0, nodes, attrs, text, styles, values, ids, el, computed, w * 16, h * 16, 64, 0, content, out);
         Port.cellsDrop(styles, builtStyles);
         Port.cellsDrop(values, builtValues);
+        if (drawn == 1) {
+            Farclip.farPicture(out);
+        }
         return drawn;
     }
     public static int sgHtmlFeImage(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int fe, int vw, int vh, Port.Cells loops, Port.Cells tape) {
@@ -2055,6 +2063,7 @@ final class Svgpaint {
             Port.cellsDrop(tape, 0);
             return 0;
         }
+        Farclip.farPicture(tape);
         return 1;
     }
     public static int sgPaintCssImage(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells asset, int w, int h, Port.Cells out) {

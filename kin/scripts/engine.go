@@ -4618,6 +4618,20 @@ func main() {
         check("D1529 and a circle()'s",perPage(page(c("clip-path:circle(20px at 20px 20px)"),xs)),"p0[15 111.62109375 45 128.37890625]")
         check("D1529 a clip-path under a transform cuts the transformed rectangle (D1532; it was not read)",perPage(page(c("clip-path:inset(0 20px 0 0)"),`<div style="transform:translateX(20px)">`+xs+`</div>`)),"p0[30 111.62109375 90 128.37890625]")
         check("D1529 (control) a visible box does not cut",perPage(page(c(""),xs)),"p0[15 111.62109375 115.078125 128.37890625]")
+        // D1851 (B25 leftovers (23)): an SVG `<clipPath>` (`clip-path: url()`)
+        // cuts the link to its children's bounds through their transforms,
+        // as paint cuts the text (Chrome: data/d1823 23.html, 22.5pt).
+        k:=func(child string) string {return `<svg width=0 height=0 style="position:absolute"><clipPath id=k>`+child+`</clipPath></svg>`}
+        kc:=c("clip-path:url(#k)")
+        check("D1851 an SVG clipPath cuts the link to its child's bounds",perPage(page(kc,k(`<rect width=20 height=40 />`)+xs)),"p0[15 111.62109375 30 128.37890625]")
+        check("D1851 objectBoundingBox units",perPage(page(kc,`<svg width=0 height=0 style="position:absolute"><clipPath id=k clipPathUnits=objectBoundingBox><rect width=.5 height=1 /></clipPath></svg>`+xs)),"p0[15 111.62109375 52.5 128.37890625]")
+        check("D1851 a child's transform",perPage(page(kc,k(`<rect width=10 height=40 transform="scale(3)" />`)+xs)),"p0[15 111.62109375 37.5 128.37890625]")
+        check("D1851 the union of two children",perPage(page(kc,k(`<rect width=10 height=40 /><rect x=40 width=10 height=40 />`)+xs)),"p0[15 111.62109375 52.5 128.37890625]")
+        check("D1851 a clipPath clipping the link wholly away writes none",perPage(page(kc,k(`<rect x=200 width=10 height=40 />`)+xs)),"p0[]")
+        check("D1851 under a transform the cut is the transformed one",perPage(page(kc,k(`<rect width=20 height=40 />`)+`<div style="transform:translateX(20px)">`+xs+`</div>`)),"p0[30 111.62109375 45 128.37890625]")
+        check("D1851 a far clipPath child (D1836's cut) leaves the link",perPage(page(kc,k(`<rect width=300000 height=40 />`)+xs)),"p0[15 111.62109375 115.078125 128.37890625]")
+        check("D1851 a circle child's bounds",perPage(page(kc,k(`<circle cx=20 cy=20 r=20 />`)+xs)),"p0[15 111.62109375 45 128.37890625]")
+        check("D1851 (control) a clipPath wider than the box cuts nothing",perPage(page(kc,k(`<rect width=300 height=40 />`)+xs)),"p0[15 111.62109375 115.078125 128.37890625]")
         // D1531 (B25 leftovers (12)): an empty basic shape (`inset()` past the
         // box, `circle(0)`) clips everything away and writes no link (Chrome).
         // D1555: a link in a flex item moved by `order` is where the item is.
@@ -12681,6 +12695,41 @@ func main() {
         maskvb:="background:#0000ff;mask-image:"+svg(` viewBox="0 0 10 10" preserveAspectRatio="none"`)+";mask-repeat:no-repeat;mask-position:50px 0;mask-size:300000px 30px"
         {got,_:=d1842(maskvb,"");check("D1842 a far mask SVG scaled past 2,048 renders",got,"ok")}
         check("D1842 a far mask SVG scaled past 2,048 hides its layer",px42(maskvb,[2]int{25,15},[2]int{100,15}),"lime lime")
+    }
+    // D1850 (B25 (11)): AN INLINE `<svg>`'S OWN FAR CLIP KEEPS ITS
+    // GEOMETRY. A `<clipPath>` child past vp-limit (131,072 units: x 50,
+    // width 300000) on an element of an inline SVG -- a shape, a `<g>`, the
+    // `<svg>` root by CSS or by attribute -- read as the fallback 0 and the
+    // clip took ALL the blue away (D1836's far units and D1835's cut were
+    // the HTML `clip-path: url()` path's alone). Now the child is read in far
+    // units and the painted picture's masks are cut in its frame
+    // (nome.farclip): blue from 50px to the 200px page's edge, lime before
+    // (Chrome: data/d1842/probes.txt svg*far, x 100..400 on a 400px page).
+    {
+        pxs:=func(body string, pts ...[2]int) string {
+            e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
+            pdf,err:=e.Render(`<!doctype html><html lang=en><head><title>D1850</title><style>@page{size:200px 100px;margin:0}html{background:#00ff00}body{margin:0}svg{display:block}</style></head><body>`+body+`</body></html>`,nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})
+            if err!=nil {return err.Error()}
+            if len(pdf)==0 {return "no file"}
+            return b6Pixels(pdf,pts...)
+        }
+        at:=[][2]int{{25,15},{100,15},{190,15}}
+        clip:=func(child string) string {return `<clipPath id=c>`+child+`</clipPath>`}
+        far:=clip(`<rect x=50 width=300000 height=30 />`)
+        check("D1850 a far clip on an inline SVG shape keeps x 50 on",pxs(`<svg width=200 height=30>`+far+`<rect width=200 height=30 fill=#0000ff clip-path="url(#c)" /></svg>`,at...),"lime blue blue")
+        check("D1850 a far clip path on a <g>",pxs(`<svg width=200 height=30>`+clip(`<path d="M50 0H300000V30H50Z" />`)+`<g clip-path="url(#c)"><rect width=200 height=30 fill=#0000ff /></g></svg>`,at...),"lime blue blue")
+        check("D1850 a far clip on the <svg> root by CSS",pxs(`<svg width=200 height=30 style="clip-path:url(#c)">`+far+`<rect width=200 height=30 fill=#0000ff /></svg>`,at...),"lime blue blue")
+        check("D1850 a far clip on the <svg> root by attribute",pxs(`<svg width=200 height=30 clip-path="url(#c)">`+far+`<rect width=200 height=30 fill=#0000ff /></svg>`,at...),"lime blue blue")
+        check("D1850 a far clip past 2,097,152 units",pxs(`<svg width=200 height=30>`+clip(`<rect x=50 width=3000000 height=30 />`)+`<rect width=200 height=30 fill=#0000ff clip-path="url(#c)" /></svg>`,at...),"lime blue blue")
+        // The cut is made in the picture's frame, through the transforms
+        // round the mask: under translate(-100000) the clip's x 100050 is the
+        // page's 50px (cut in its own frame, at 65,536 units, nothing is left).
+        check("D1850 a far clip is cut through the transforms round it",pxs(`<svg width=200 height=30>`+clip(`<rect x=100050 width=300000 height=30 />`)+`<g transform="translate(-100000 0)"><rect x=100000 width=200 height=30 fill=#0000ff clip-path="url(#c)" /></g></svg>`,at...),"lime blue blue")
+        check("D1850 a far clip in an SVG image",pxs(`<img style="display:block" src='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="200" height="30"><clipPath id="c"><rect x="50" width="300000" height="30"/></clipPath><rect width="200" height="30" fill="%230000ff" clip-path="url(%23c)"/></svg>'>`,at...),"lime blue blue")
+        // A far clip inside the content of a near one (x 0..150): the
+        // picture's masks are gone into, so the inner one is cut too.
+        check("D1850 a far clip inside a near clip's content",pxs(`<svg width=200 height=30>`+far+`<clipPath id=n><rect width=150 height=30 /></clipPath><g clip-path="url(#n)"><rect width=200 height=30 fill=#0000ff clip-path="url(#c)" /></g></svg>`,at...),"lime blue lime")
+        check("D1850 (control) a near clip",pxs(`<svg width=200 height=30>`+clip(`<rect x=50 width=100 height=30 />`)+`<rect width=200 height=30 fill=#0000ff clip-path="url(#c)" /></svg>`,at...),"lime blue lime")
     }
     // D1559 (B25 leftovers (3)'s paint finding, WPT flexbox-abspos-child-002):
     // A COMMAND THAT DRAWS NOTHING IS NOT WRITTEN. A fill whose path encloses

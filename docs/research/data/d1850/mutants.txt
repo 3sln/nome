@@ -1,0 +1,20 @@
+no-far-picture: emit 0 gen-changed True engine-rc 1 fails 8: ['FAIL D1850 a far clip on an inline SVG shape keeps x 50 on', 'FAIL D1850 a far clip path on a <g>', 'FAIL D1850 a far clip on the <svg> root by CSS', 'FAIL D1850 a far clip on the <svg> root by attribute', 'FAIL D1850 a far clip past 2,097,152 units', 'FAIL D1850 a far clip is cut through the transforms round it', 'FAIL D1850 a far clip in an SVG image', "FAIL D1850 a far clip inside a near clip's content"]
+wrap-far-0: emit 0 gen-changed True engine-rc 1 fails 8: ['FAIL D1850 a far clip on an inline SVG shape keeps x 50 on', 'FAIL D1850 a far clip path on a <g>', 'FAIL D1850 a far clip on the <svg> root by CSS', 'FAIL D1850 a far clip on the <svg> root by attribute', 'FAIL D1850 a far clip past 2,097,152 units', 'FAIL D1850 a far clip is cut through the transforms round it', 'FAIL D1850 a far clip in an SVG image', "FAIL D1850 a far clip inside a near clip's content"]
+no-hint-far: emit 0 gen-changed True engine-rc 1 fails 6: ['FAIL D1850 a far clip on an inline SVG shape keeps x 50 on', 'FAIL D1850 a far clip on the <svg> root by CSS', 'FAIL D1850 a far clip on the <svg> root by attribute', 'FAIL D1850 a far clip past 2,097,152 units', 'FAIL D1850 a far clip is cut through the transforms round it', "FAIL D1850 a far clip inside a near clip's content"]
+frame-no-transforms: emit 0 gen-changed True engine-rc 1 fails 1: ['FAIL D1850 a far clip is cut through the transforms round it']
+no-recut: emit 0 gen-changed True engine-rc 1 fails 1: ['FAIL D1850 a far clip is cut through the transforms round it']
+no-content-recursion: emit 0 gen-changed True engine-rc 1 fails 1: ["FAIL D1850 a far clip inside a near clip's content"]
+mask-no-bounds: emit 0 gen-changed True engine-rc 1 fails 7: ["FAIL D1851 an SVG clipPath cuts the link to its child's bounds", 'FAIL D1851 objectBoundingBox units', "FAIL D1851 a child's transform", 'FAIL D1851 the union of two children', 'FAIL D1851 a clipPath clipping the link wholly away writes none', 'FAIL D1851 under a transform the cut is the transformed one', "FAIL D1851 a circle child's bounds"]
+bounds-no-transform: emit 0 gen-changed True engine-rc 1 fails 3: ['FAIL D1851 objectBoundingBox units', "FAIL D1851 a child's transform", 'FAIL D1851 under a transform the cut is the transformed one']
+
+Each mutant: the edit below baked into kin, .emit-stamp deleted, emitted (gen/go changed: True for all), kin/scripts/engine D185 -v, then git checkout -- <file> gen.
+M=[
+ ('no-far-picture','kin/svgpaint.kin',[('(far-picture tape) (return 1)))','(return 1)))')]),
+ ('wrap-far-0','kin/svgclip.kin',[('tolerance depth 1 content out)))','tolerance depth 0 content out)))')]),
+ ('no-hint-far','kin/svghints.kin',[('(if (!= (sv-length-at (bytes-blob value) -1 (vp-error) 1) (vp-error)) (return 1))','(if (== 1 0) (return 1))')]),
+ ('frame-no-transforms','kin/farclip.kin',[('(if (== op 13) (sa-copy tape (+ at 2) 6 frame))','(if (== op -13) (sa-copy tape (+ at 2) 6 frame))')]),
+ ('no-recut','kin/farclip.kin',[('(if (or (!= dx 0) (!= dy 0)) (far-recut path))','(if (== dx 2147483647) (far-recut path))')]),
+ ('no-content-recursion','kin/farclip.kin',[('(set c2 (far-tape rest frame (+ depth 1) rest-out))','(set c2 0) (sa-copy rest 0 (cells-len rest) rest-out)')]),
+ ('mask-no-bounds','kin/dlbuild.kin',[('(if (and (!= (cells-at images at) 1) (!= (cells-at images at) 2)) (return 2))','(if (!= (cells-at images at) 1) (return 2))')]),
+ ('bounds-no-transform','kin/clipbounds.kin',[('(if (== (vp-compose m local total) 0) (return 0))','(if (== (vp-compose m m total) 0) (return 0))')]),
+]

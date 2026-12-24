@@ -1,0 +1,438 @@
+;; D1850. THE FAR CUT, BELOW BOTH CLIP WRITERS. D1514, D1824, D1834, D1835 and
+;; D1836 cut a clip path or an SVG clip mask whose geometry passes the path
+;; limit (`vp-limit`, 131,072px at 1,024 path units a pixel) to the square
+;; 65,536px either side of the page's origin. That code lived in
+;; nome.htmlclip, which requires nome.svgclip, so the SVG painter -- below
+;; htmlclip -- could not cut an inline `<svg>`'s own clip. It is here,
+;; unchanged (the `hc-far-*` names of D1834-D1836 are `far-*`), and
+;; `far-picture` takes a painted SVG picture's clip masks through the frame
+;; the picture draws them in.
+(ns nome.farclip
+ (:require [nome.lang :refer [I32 I64 Cells new-cells i32 i64]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+           [nome.svgasset :refer [sa-copy]]
+           [nome.vectorpath :refer [vp-move vp-line vp-close vp-transform vp-limit vp-valid vp-error]]
+           [nome.displaylist :refer [dl-put-curve dl-op dl-arg dl-len dl-next]]
+           [kin.lang :refer [defn declarefn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
+(defn ^:pub ^I32 far-offset [^:mut ^Cells path ^I32 bx ^I32 by]
+ (let [^:mut ^I32 cursor 0] (while (< cursor (cells-len path))
+  (let [^I32 n (cells-at path (+ cursor 1)) ^:mut ^I32 k 0]
+   (while (< k n) (do (cells-set path (+ cursor 2 k) (+ bx (cells-at path (+ cursor 2 k))))
+                        (cells-set path (+ cursor 3 k) (+ by (cells-at path (+ cursor 3 k)))) (set k (+ k 2))))
+   (set cursor (+ cursor 2 n))))) (return 0))
+
+;; D1514: A POLYGON PAST THE PATH LIMIT IS CUT TO A SQUARE, NOT REFUSED. A
+;; `clip-path: polygon()` vertex past `vp-limit` (131,072px) made every
+;; coordinate of the path `vp-error`, and every backend refused the clip: the
+;; content was drawn unclipped. The polygon is now clipped (Sutherland-Hodgman,
+;; exact for straight edges, either fill rule) to the square 65,536px either
+;; side of the page's origin -- half the limit, so a transform's translation
+;; still fits -- which leaves what any page can show unchanged. Only where a
+;; vertex is that far: other polygons keep their units.
+(defn ^I64 far-cut [^I64 a0 ^I64 b0 ^I64 a1 ^I64 b1 ^I64 e]
+  (comment "Where the segment (a0, b0)-(a1, b1) crosses b = e, its a: b0 and")
+  (comment "b1 lie either side of e. By halving, so no product can overflow;")
+  (comment "the crossing is within a unit of b, a fraction of a pixel of a at")
+  (comment "the square's edge.")
+  (let [^:mut ^I64 pa a0 ^:mut ^I64 pb b0 ^:mut ^I64 qa a1 ^:mut ^I64 qb b1
+        ^:mut ^I32 steps 0]
+    (while (< steps 80)
+      (let [^I64 ma (quot (+ pa qa) (i64 2)) ^I64 mb (quot (+ pb qb) (i64 2))]
+        (if (== mb e) (return ma))
+        (if (or (and (< mb e) (< pb e)) (and (> mb e) (> pb e)))
+          (do (set pa ma) (set pb mb))
+          (do (set qa ma) (set qb mb)))
+        (set steps (+ steps 1))
+        (if (and (<= (- qb pb) (i64 1)) (>= (- qb pb) (i64 -1)))
+          (set steps 80))))
+    (return pa)))
+
+(defn ^I32 far-in [^Cells pts ^I32 i ^I32 axis ^I32 side ^I32 bound]
+  (let [^I32 v (cells-at pts (+ (* i 2) axis))]
+    (if (== side 1) (if (<= v bound) (return 1)) (if (>= v (- 0 bound)) (return 1)))
+    (return 0)))
+
+(defn ^I32 far-pass [^Cells src ^:mut ^Cells dst ^I32 axis ^I32 side ^I32 bound]
+  (comment "One edge of the square: the points of `src` (x, y pairs) on its")
+  (comment "inner side, and a point where each edge crosses it.")
+  (cells-drop dst 0)
+  (let [^I32 n (quot (cells-len src) 2) ^:mut ^I32 i 0 ^:mut ^I64 e (i64 bound)]
+    (if (== side 0) (set e (- (i64 0) (i64 bound))))
+    (while (< i n)
+      (let [^:mut ^I32 j (- i 1)]
+        (if (< j 0) (set j (- n 1)))
+        (let [^I32 cin (far-in src i axis side bound) ^I32 pin (far-in src j axis side bound)]
+          (if (!= cin pin)
+            (let [^I64 pb (i64 (cells-at src (+ (* j 2) axis)))
+                  ^I64 pa (i64 (cells-at src (+ (* j 2) (- 1 axis))))
+                  ^I64 cb (i64 (cells-at src (+ (* i 2) axis)))
+                  ^I64 ca (i64 (cells-at src (+ (* i 2) (- 1 axis))))
+                  ^I32 a (i32 (far-cut pa pb ca cb e))]
+              (if (== axis 0)
+                (do (cells-push dst (i32 e)) (cells-push dst a))
+                (do (cells-push dst a) (cells-push dst (i32 e))))))
+          (if (== cin 1)
+            (do (cells-push dst (cells-at src (* i 2))) (cells-push dst (cells-at src (+ (* i 2) 1)))))
+          (set i (+ i 1))))))
+  (return (quot (cells-len dst) 2)))
+
+(defn ^I32 far-polygon-in [^Cells pts ^I32 bound ^:mut ^Cells path]
+  (comment "Points `pts` (LU, x, y pairs) clipped to the square `bound` LU")
+  (comment "either side of the origin and appended to `path` in its units; a")
+  (comment "polygon wholly outside is an empty one.")
+  (let [^Cells a (new-cells) ^Cells b (new-cells)]
+    (sa-copy pts 0 (cells-len pts) a)
+    (far-pass a b 0 1 bound) (far-pass b a 0 0 bound)
+    (far-pass a b 1 1 bound) (far-pass b a 1 0 bound)
+    (let [^I32 n (quot (cells-len a) 2) ^:mut ^I32 i 0]
+      (if (< n 3)
+        (do (vp-move path 0 0) (vp-close path) (return 0)))
+      (while (< i n)
+        (do (if (== i 0)
+              (vp-move path (* (cells-at a 0) 16) (* (cells-at a 1) 16))
+              (vp-line path (* (cells-at a (* i 2)) 16) (* (cells-at a (+ (* i 2) 1)) 16)))
+            (set i (+ i 1))))
+      (vp-close path)
+      (return 1))))
+
+(defn ^:pub ^I32 far-polygon [^Cells pts ^:mut ^Cells path]
+  (comment "`pts` cut to the far square, 65,536px either side (D1514).")
+  (return (far-polygon-in pts (quot (vp-limit) 32) path)))
+
+(defn ^:pub ^I32 far-clamp [^I64 v]
+  (comment "A path-unit value in LU, held to 32 bits.")
+  (let [^I64 u (quot v (i64 16))]
+    (if (> u (i64 2147483647)) (return 2147483647))
+    (if (< u (i64 -2147483647)) (return -2147483647))
+    (return (i32 u))))
+
+;; D1834. A CLIP PATH PAST THE PATH LIMIT IS CUT TO THE FAR SQUARE, NOT
+;; REFUSED. A `clip-path: path()` number past vp-limit (131,072px at 1,024
+;; path units a pixel) stopped sp-prefix there and the shape was refused;
+;; `shape()`, `inset()`, `rect()` and `xywh()` wrote paths past the limit that
+;; every backend refused. Either way the content was drawn UNCLIPPED:
+;; path('M100 0H300000V30H100Z') painted all 400px of a page where Chrome
+;; paints x 100..400. Such a path() is read again in LayoutUnits (64 a pixel,
+;; so 2,097,152px fit), past that in whole pixels (to 134,217,728px), and its
+;; box's offset added in 64 bits; any clip path
+;; still past the limit has its cubics flattened and every subpath cut to
+;; the far square as polygons are (far-polygon). The square is convex, so
+;; a cut subpath winds around each point inside it as the whole one did,
+;; under either fill rule.
+(defn ^I32 far-flat [^:mut ^Cells pts ^I64 x0 ^I64 y0 ^I64 x1 ^I64 y1
+                        ^I64 x2 ^I64 y2 ^I64 x3 ^I64 y3 ^I32 depth]
+  (comment "A cubic (LU) as chords ending at each point pushed, halved until")
+  (comment "the controls are within 16 of the chord's thirds (the curve")
+  (comment "within 4 LU, 1/16px, of its chord) or the twelfth halving.")
+  (let [^:mut ^I64 d (i64 0) ^Cells dev (new-cells) ^:mut ^I32 k 0]
+    (cells-push dev (far-clamp (* (i64 16) (- (- (* (i64 3) x1) (* (i64 2) x0)) x3))))
+    (cells-push dev (far-clamp (* (i64 16) (- (- (* (i64 3) y1) (* (i64 2) y0)) y3))))
+    (cells-push dev (far-clamp (* (i64 16) (- (- (* (i64 3) x2) x0) (* (i64 2) x3)))))
+    (cells-push dev (far-clamp (* (i64 16) (- (- (* (i64 3) y2) y0) (* (i64 2) y3)))))
+    (while (< k 4)
+      (let [^:mut ^I64 v (i64 (cells-at dev k))]
+        (if (< v (i64 0)) (set v (- (i64 0) v)))
+        (if (> v d) (set d v))
+        (set k (+ k 1))))
+    (if (or (<= d (i64 16)) (>= depth 12))
+      (do (cells-push pts (far-clamp (* x3 (i64 16)))) (cells-push pts (far-clamp (* y3 (i64 16))))
+          (return 1)))
+    (let [^I64 ax (quot (+ x0 x1) (i64 2)) ^I64 ay (quot (+ y0 y1) (i64 2))
+          ^I64 bx (quot (+ x1 x2) (i64 2)) ^I64 by (quot (+ y1 y2) (i64 2))
+          ^I64 cx (quot (+ x2 x3) (i64 2)) ^I64 cy (quot (+ y2 y3) (i64 2))
+          ^I64 dx (quot (+ ax bx) (i64 2)) ^I64 dy (quot (+ ay by) (i64 2))
+          ^I64 ex (quot (+ bx cx) (i64 2)) ^I64 ey (quot (+ by cy) (i64 2))
+          ^I64 fx (quot (+ dx ex) (i64 2)) ^I64 fy (quot (+ dy ey) (i64 2))]
+      (far-flat pts x0 y0 ax ay dx dy fx fy (+ depth 1))
+      (far-flat pts fx fy ex ey cx cy x3 y3 (+ depth 1))
+      (return 1))))
+
+(defn ^I32 far-flush [^:mut ^Cells pts ^:mut ^Cells path]
+  (comment "The subpath `pts` collected, cut into `path`, and emptied.")
+  (if (>= (cells-len pts) 6) (far-polygon pts path))
+  (cells-drop pts 0)
+  (return 0))
+
+(defn ^I64 far-lu [^Cells src ^I32 at ^I32 mul ^I32 div ^I64 o]
+  (comment "Cell `at` of `src` (mul/div LU) in LU from `o`.")
+  (return (+ o (quot (* (i64 (cells-at src at)) (i64 mul)) (i64 div)))))
+
+(defn ^I32 far-ops [^Cells src ^I32 mul ^I32 div ^I64 ox ^I64 oy ^:mut ^Cells path]
+  (comment "The ops of `src` (coordinates in mul/div LayoutUnits, from ox, oy)")
+  (comment "appended to `path` cut to the far square, a subpath at a time.")
+  (let [^Cells pts (new-cells) ^:mut ^I32 at 0 ^:mut ^I64 cx (i64 0) ^:mut ^I64 cy (i64 0)
+        ^:mut ^I64 sx (i64 0) ^:mut ^I64 sy (i64 0) ^I32 start (cells-len path)]
+    (while (< at (cells-len src))
+      (let [^I32 op (cells-at src at) ^I32 n (cells-at src (+ at 1))]
+        (if (== op 1)
+          (do (far-flush pts path)
+              (set cx (far-lu src (+ at 2) mul div ox)) (set cy (far-lu src (+ at 3) mul div oy))
+              (set sx cx) (set sy cy)
+              (cells-push pts (far-clamp (* cx (i64 16)))) (cells-push pts (far-clamp (* cy (i64 16))))))
+        (if (== op 2)
+          (do (set cx (far-lu src (+ at 2) mul div ox)) (set cy (far-lu src (+ at 3) mul div oy))
+              (cells-push pts (far-clamp (* cx (i64 16)))) (cells-push pts (far-clamp (* cy (i64 16))))))
+        (if (== op 3)
+          (let [^I64 qx (far-lu src (+ at 6) mul div ox) ^I64 qy (far-lu src (+ at 7) mul div oy)]
+            (far-flat pts cx cy (far-lu src (+ at 2) mul div ox) (far-lu src (+ at 3) mul div oy)
+                         (far-lu src (+ at 4) mul div ox) (far-lu src (+ at 5) mul div oy) qx qy 0)
+            (set cx qx) (set cy qy)))
+        (if (== op 4)
+          (do (far-flush pts path) (set cx sx) (set cy sy)
+              (cells-push pts (far-clamp (* cx (i64 16)))) (cells-push pts (far-clamp (* cy (i64 16))))))
+        (set at (+ (+ at 2) n))))
+    (far-flush pts path)
+    (if (== (cells-len path) start) (do (vp-move path 0 0) (vp-close path)))
+    (return 1)))
+
+(defn ^:pub ^I32 far-fit [^:mut ^Cells path]
+  (comment "A clip path (path units) past vp-limit, cut in place; others kept,")
+  (comment "and so is one holding vp-error, whose geometry is lost.")
+  (if (== (vp-valid path 0 (cells-len path)) 1) (return 0))
+  (let [^Cells src (new-cells) ^:mut ^I32 at 0]
+    (while (< at (cells-len path))
+      (if (== (cells-at path at) (vp-error)) (return 0) (set at (+ at 1))))
+    (sa-copy path 0 (cells-len path) src) (cells-drop path 0)
+    (far-ops src 1 16 (i64 0) (i64 0) path)
+    (return 1)))
+
+(defn ^I32 far-transform [^Cells matrix ^:mut ^Cells path]
+ (let [^:mut ^I32 p 0]
+  (while (< p (cells-len path))
+   (let [^I32 n (cells-at path (+ p 1)) ^:mut ^I32 k 0]
+    (while (< k n)
+     (let [^I32 x (cells-at path (+ p 2 k)) ^I32 y (cells-at path (+ p 3 k))
+           ^I32 tx (vp-transform matrix 0 x y 0) ^I32 ty (vp-transform matrix 0 x y 1)]
+      (cells-set path (+ p 2 k) tx) (cells-set path (+ p 3 k) ty) (set k (+ k 2))))
+    (set p (+ p 2 n))))) (return 0))
+;; D1836. A CLIP PATH WHOSE FRAME TAKES IT PAST THE LIMIT IS CUT IN THE
+;; PAGE. An SVG `<clipPath>` child is written in its own user space, under
+;; the clipPath's transform, its `objectBoundingBox` scale, its own transform
+;; and the box's (`clipPathUnits=objectBoundingBox` with a `width=1000` rect
+;; is 400,000px on a 400px box): its points passed vp-limit only once
+;; composed, `si-page-scope-budget` answered -1 and the RENDER FAILED with
+;; "HTML mask lowering failed". And D1834's cut, made before the box's own
+;; transform, went past the limit again under a transform scaling it more
+;; than twice (`scale(3)`), so the backends refused the clip and drew the
+;; content unclipped. Such a path is taken through its frame in 64 bits and
+;; cut to the far square in the page (far-ops): exact for a translation
+;; or a scale, within a path unit a matrix.
+(defn ^I64 far-mul [^I32 a ^I64 x]
+  (comment "a (Q16) times x, over 65,536, in halves so that no product")
+  (comment "passes 2^56 while |x| < 2^40.")
+  (let [^I64 hi (quot x (i64 65536)) ^I64 lo (- x (* hi (i64 65536)))]
+    (return (+ (* (i64 a) hi) (quot (* (i64 a) lo) (i64 65536))))))
+
+(defn ^:pub ^I64 far-walk [^Cells stack ^Cells path ^I32 first ^I32 count ^I32 pm ^I32 pox ^I32 poy ^I32 div ^:mut ^Cells src]
+  (comment "The ops of `path` (cells first..first+count, each value v the")
+  (comment "path units v * pm from pox, poy) through")
+  (comment "`stack`'s matrices, the last innermost: the largest |coordinate| in")
+  (comment "path units, or -1 past 2^40 (1,073,741,824px) on the way. A `div`")
+  (comment "above 0 also writes the ops to `src` in path units / div.")
+  (let [^:mut ^I32 at first ^I32 end (+ first count) ^:mut ^I64 reach (i64 0) ^I64 bound (i64 1099511627776)]
+    (while (< at end)
+      (let [^I32 n (cells-at path (+ at 1)) ^:mut ^I32 k 0]
+        (if (> div 0) (do (cells-push src (cells-at path at)) (cells-push src n)))
+        (while (< k n)
+          (let [^:mut ^I64 x (+ (* (i64 (cells-at path (+ at 2 k))) (i64 pm)) (i64 pox))
+                ^:mut ^I64 y (+ (* (i64 (cells-at path (+ at 3 k))) (i64 pm)) (i64 poy))
+                ^:mut ^I32 m (- (quot (cells-len stack) 6) 1)]
+            (while (>= m 0)
+              (let [^I32 o (* m 6)
+                    ^I64 tx (+ (+ (far-mul (cells-at stack o) x) (far-mul (cells-at stack (+ o 2)) y)) (i64 (cells-at stack (+ o 4))))
+                    ^I64 ty (+ (+ (far-mul (cells-at stack (+ o 1)) x) (far-mul (cells-at stack (+ o 3)) y)) (i64 (cells-at stack (+ o 5))))]
+                (if (or (or (> tx bound) (< tx (- (i64 0) bound))) (or (> ty bound) (< ty (- (i64 0) bound)))) (return (i64 -1)))
+                (set x tx) (set y ty) (set m (- m 1))))
+            (if (> x reach) (set reach x)) (if (> (- (i64 0) x) reach) (set reach (- (i64 0) x)))
+            (if (> y reach) (set reach y)) (if (> (- (i64 0) y) reach) (set reach (- (i64 0) y)))
+            (if (> div 0) (do (cells-push src (i32 (quot x (i64 div)))) (cells-push src (i32 (quot y (i64 div))))))
+            (set k (+ k 2))))
+        (set at (+ (+ at 2) n))))
+    (return reach)))
+
+(defn ^:pub ^I32 far-into [^Cells stack ^Cells path ^I32 first ^I32 count ^I32 pm ^I32 pox ^I32 poy ^I64 reach ^:mut ^Cells out]
+  (comment "`out` is the path (far-walk's cells and units) through `stack`")
+  (comment "cut to the far square, its image's `reach` known: 1, or 0 past")
+  (comment "2^40 path units.")
+  (cells-drop out 0)
+  (if (< reach (i64 0)) (return 0))
+  (let [^Cells src (new-cells) ^:mut ^I32 div 16 ^:mut ^I32 mul 1]
+    (if (>= reach (* (i64 16) (i64 2147483647))) (do (set div 1024) (set mul 64)))
+    (far-walk stack path first count pm pox poy div src)
+    (far-ops src mul 1 (i64 0) (i64 0) out)
+    (return 1)))
+
+(defn ^I32 far-frame [^Cells stack ^Cells path ^I32 first ^I32 count ^:mut ^Cells out]
+  (comment "`out` is the path (cells first..first+count, path units) through")
+  (comment "`stack`, cut to the far square, when its image passes vp-limit: 1;")
+  (comment "else 0.")
+  (cells-drop out 0)
+  (if (== (vp-valid path first count) 0) (return 0))
+  (let [^I64 reach (far-walk stack path first count 1 0 0 0 (new-cells))]
+    (if (<= reach (i64 (vp-limit))) (return 0))
+    (return (far-into stack path first count 1 0 0 reach out))))
+
+(defn ^:pub ^I32 far-place [^Cells matrix ^:mut ^Cells path]
+  (comment "A CSS clip path into the page through its box's `matrix`: cut")
+  (comment "there when its image passes vp-limit, else transformed as before.")
+  (let [^Cells cut (new-cells)]
+    (if (== (far-frame matrix path 0 (cells-len path) cut) 1)
+      (do (cells-drop path 0) (sa-copy cut 0 (cells-len cut) path) (return 1))))
+  (far-transform matrix path) (return 0))
+
+(defn ^I32 far-shift [^Cells base]
+  (comment "1 when every matrix of `base` only translates (its sum is then")
+  (comment "the frame's offset), else 0.")
+  (let [^:mut ^I32 k 0]
+    (while (< k (cells-len base))
+      (do (if (or (or (!= (cells-at base k) 65536) (!= (cells-at base (+ k 1)) 0))
+                  (or (!= (cells-at base (+ k 2)) 0) (!= (cells-at base (+ k 3)) 65536))) (return 0))
+          (set k (+ k 6)))))
+  (return 1))
+
+(defn ^I32 far-recut [^:mut ^Cells path]
+  (comment "D1850: a cut path (moves, lines and closes, path units) offset")
+  (comment "back into a frame that translates it to the page, each subpath")
+  (comment "cut again to the limit's own square there: the page's far square")
+  (comment "seen from a frame 100,000px away passes the limit in it, and")
+  (comment "whatever that frame can draw lies within the limit.")
+  (let [^Cells src (new-cells) ^Cells pts (new-cells) ^:mut ^I32 at 0 ^I32 bound (quot (vp-limit) 16)]
+    (sa-copy path 0 (cells-len path) src) (cells-drop path 0)
+    (while (< at (cells-len src))
+      (let [^I32 op (cells-at src at) ^I32 n (cells-at src (+ at 1))]
+        (if (or (== op 1) (== op 4))
+          (do (if (>= (cells-len pts) 6) (far-polygon-in pts bound path)) (cells-drop pts 0)))
+        (if (and (or (== op 1) (== op 2)) (>= n 2))
+          (do (cells-push pts (quot (cells-at src (+ at 2)) 16)) (cells-push pts (quot (cells-at src (+ at 3)) 16))))
+        (set at (+ (+ at 2) n))))
+    (if (>= (cells-len pts) 6) (far-polygon-in pts bound path))
+    (if (== (cells-len path) 0) (do (vp-move path 0 0) (vp-close path)))
+    (return 1)))
+
+(declarefn far-scope)
+(defn ^:pub ^I32 far-scope [^Cells mask ^Cells base ^I32 depth ^:mut ^Cells out]
+  (comment "An SVG clip mask (curves under op 13/14 transforms) in the frame")
+  (comment "`base` (matrices it cannot pop, the last innermost) puts it in")
+  (comment "the page, written to `out`: each curve whose image passes vp-limit")
+  (comment "is written cut in the page -- in this tape's own frame when `base`")
+  (comment "does more than translate -- its transforms popped round it and")
+  (comment "pushed again, and a transform then left round nothing dropped, as a")
+  (comment "composition nothing needs may itself pass the limit. The cuts made;")
+  (comment "a nested mask (op 20, a clipPath's own clip-path) is gone into.")
+  (cells-drop out 0)
+  (if (> depth 16) (do (sa-copy mask 0 (cells-len mask) out) (return 0)))
+  (let [^Cells stack (new-cells) ^Cells frame (new-cells) ^:mut ^I32 at 0 ^:mut ^I32 cuts 0
+        ^I32 shift (far-shift base) ^:mut ^I32 dx 0 ^:mut ^I32 dy 0 ^:mut ^I32 b 0]
+    (while (< b (cells-len base))
+      (do (set dx (+ dx (cells-at base (+ b 4)))) (set dy (+ dy (cells-at base (+ b 5)))) (set b (+ b 6))))
+    (while (< at (cells-len mask))
+      (let [^I32 op (dl-op mask at) ^I32 next (dl-next mask at) ^I32 size (dl-len mask at) ^Cells path (new-cells) ^:mut ^I32 taken 0]
+        (if (== op 13) (sa-copy mask (+ at 2) 6 stack))
+        (if (and (== op 14) (>= (cells-len stack) 6)) (cells-drop stack (- (cells-len stack) 6)))
+        (cells-drop frame 0)
+        (if (== shift 1) (sa-copy base 0 (cells-len base) frame))
+        (sa-copy stack 0 (cells-len stack) frame)
+        (if (== op 10)
+          (if (== (far-frame frame mask (+ at 5) (- size 3) path) 1)
+            (let [^I32 pops (quot (cells-len stack) 6) ^:mut ^I32 k 0]
+              (if (== shift 1)
+                (do (far-offset path (- 0 dx) (- 0 dy))
+                    (if (or (!= dx 0) (!= dy 0)) (far-recut path))))
+              (while (< k pops) (do (cells-push out 14) (cells-push out 0) (set k (+ k 1))))
+              (dl-put-curve out (dl-arg mask at 0) (dl-arg mask at 1) (dl-arg mask at 2) path)
+              (set k 0)
+              (while (< k pops) (do (cells-push out 13) (cells-push out 6) (sa-copy stack (* k 6) 6 out) (set k (+ k 1))))
+              (set cuts (+ cuts 1)) (set taken 1))))
+        (if (and (== op 20) (>= size 3))
+          (let [^I32 count (dl-arg mask at 2) ^Cells inner (new-cells) ^Cells rest (new-cells)
+                ^Cells inner-out (new-cells) ^Cells rest-out (new-cells) ^Cells outer (new-cells)]
+            (if (and (>= count 0) (<= count (- size 3)))
+              (do (sa-copy base 0 (cells-len base) outer) (sa-copy stack 0 (cells-len stack) outer)
+                  (sa-copy mask (+ at 5) count inner) (sa-copy mask (+ (+ at 5) count) (- (- size 3) count) rest)
+                  (let [^I32 c1 (far-scope inner outer (+ depth 1) inner-out) ^I32 c2 (far-scope rest outer (+ depth 1) rest-out)]
+                    (if (> (+ c1 c2) 0)
+                      (do (cells-push out 20) (cells-push out (+ (+ 3 (cells-len inner-out)) (cells-len rest-out)))
+                          (cells-push out (dl-arg mask at 0)) (cells-push out (dl-arg mask at 1)) (cells-push out (cells-len inner-out))
+                          (sa-copy inner-out 0 (cells-len inner-out) out) (sa-copy rest-out 0 (cells-len rest-out) out)
+                          (set cuts (+ (+ cuts c1) c2)) (set taken 1))))))))
+        (if (== taken 0) (sa-copy mask at (- next at) out))
+        (set at next)))
+    (if (== cuts 0) (return 0))
+    (let [^:mut ^I32 dropped 1]
+      (while (== dropped 1)
+        (let [^Cells kept (new-cells) ^:mut ^I32 i 0]
+          (set dropped 0)
+          (while (< i (cells-len out))
+            (let [^I32 after (dl-next out i)]
+              (if (and (== (dl-op out i) 13) (and (< after (cells-len out)) (== (dl-op out after) 14)))
+                (do (set dropped 1) (set i (dl-next out after)))
+                (do (sa-copy out i (- after i) kept) (set i after)))))
+          (cells-drop out 0) (sa-copy kept 0 (cells-len kept) out))))
+    (return cuts)))
+
+(defn ^:pub ^I32 far-mask [^:mut ^Cells mask]
+  (comment "An SVG clip mask, from the page (far-scope); others kept.")
+  (let [^Cells out (new-cells) ^I32 cuts (far-scope mask (new-cells) 0 out)]
+    (if (> cuts 0) (do (cells-drop mask 0) (sa-copy out 0 (cells-len out) mask)))
+    (return cuts)))
+
+;; D1850. AN INLINE `<svg>`'S OWN FAR CLIP KEEPS ITS GEOMETRY. A clip-path
+;; on an element of an SVG picture (attribute or CSS, on a shape, a `<g>` or
+;; the `<svg>` root) whose `<clipPath>` child passes the limit
+;; (`<rect x=100 width=300000>`) read as the fallback 0, so the clip took ALL
+;; the content away where Chrome keeps x 100..400: D1836's far units and
+;; D1835's cut were the CSS `clip-path: url()` path's alone. The painter now
+;; reads such a child in far units (`sc-far-unit`) for every clip, and the
+;; picture's clip masks (op 20) are cut here once painted, each in the frame
+;; the picture draws it in -- every transform round it, the picture's own
+;; frame standing for the page's (it is placed in the page by a translation
+;; at its own size; one scaled past it is D1842's smaller frame). A mask op
+;; 33's mask and content are gone into for the clips they hold. Nothing past
+;; the limit: the tape is untouched.
+(declarefn far-tape)
+(defn ^I32 far-tape [^Cells tape ^Cells base ^I32 depth ^:mut ^Cells out]
+  (comment "`tape` into `out` with every clip mask in it cut in the frame")
+  (comment "`base` (matrices, the last innermost) and the transforms round")
+  (comment "it (`far-scope`); the cuts made.")
+  (cells-drop out 0)
+  (if (> depth 64) (do (sa-copy tape 0 (cells-len tape) out) (return 0)))
+  (let [^Cells frame (new-cells) ^:mut ^I32 at 0 ^:mut ^I32 cuts 0]
+    (sa-copy base 0 (cells-len base) frame)
+    (while (< at (cells-len tape))
+      (let [^I32 op (dl-op tape at) ^I32 next (dl-next tape at) ^I32 size (dl-len tape at) ^:mut ^I32 taken 0]
+        (if (== op 13) (sa-copy tape (+ at 2) 6 frame))
+        (if (and (== op 14) (> (cells-len frame) (cells-len base))) (cells-drop frame (- (cells-len frame) 6)))
+        (if (and (or (== op 20) (== op 33)) (> next at))
+          (let [^:mut ^I32 header 3 ^:mut ^I32 count -1 ^Cells mask (new-cells) ^Cells rest (new-cells)
+                ^Cells mask-out (new-cells) ^Cells rest-out (new-cells) ^:mut ^I32 c1 0 ^:mut ^I32 c2 0]
+            (if (and (== op 20) (>= size 3)) (set count (dl-arg tape at 2)))
+            (if (and (== op 33) (>= size 4)) (do (set header 4) (set count (dl-arg tape at 3))))
+            (if (and (>= count 0) (<= count (- size header)))
+              (do (sa-copy tape (+ (+ at 2) header) count mask)
+                  (sa-copy tape (+ (+ (+ at 2) header) count) (- (- size header) count) rest)
+                  (if (== op 20) (set c1 (far-scope mask frame 0 mask-out)) (set c1 (far-tape mask frame (+ depth 1) mask-out)))
+                  (if (== c1 0) (do (cells-drop mask-out 0) (sa-copy mask 0 (cells-len mask) mask-out)))
+                  (set c2 (far-tape rest frame (+ depth 1) rest-out))
+                  (if (> (+ c1 c2) 0)
+                    (let [^:mut ^I32 k 0]
+                      (cells-push out op) (cells-push out (+ (+ header (cells-len mask-out)) (cells-len rest-out)))
+                      (while (< k (- header 1)) (do (cells-push out (dl-arg tape at k)) (set k (+ k 1))))
+                      (cells-push out (cells-len mask-out))
+                      (sa-copy mask-out 0 (cells-len mask-out) out) (sa-copy rest-out 0 (cells-len rest-out) out)
+                      (set cuts (+ (+ cuts c1) c2)) (set taken 1)))))))
+        (if (== taken 0) (sa-copy tape at (- next at) out))
+        (if (> next at) (set at next) (set at (cells-len tape)))))
+    (return cuts)))
+
+(defn ^:pub ^I32 far-picture [^:mut ^Cells tape]
+  (comment "A painted picture's clip masks cut in its frame (`far-tape`); the")
+  (comment "cuts made. A tape with no mask is not copied.")
+  (let [^:mut ^I32 at 0 ^:mut ^I32 any 0]
+    (while (and (< at (cells-len tape)) (== any 0))
+      (let [^I32 next (dl-next tape at)]
+        (if (or (== (dl-op tape at) 20) (== (dl-op tape at) 33)) (set any 1))
+        (if (> next at) (set at next) (set at (cells-len tape)))))
+    (if (== any 0) (return 0))
+    (let [^Cells out (new-cells) ^I32 cuts (far-tape tape (new-cells) 0 out)]
+      (if (> cuts 0) (do (cells-drop tape 0) (sa-copy out 0 (cells-len out) tape)))
+      (return cuts))))

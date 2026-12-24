@@ -4,6 +4,7 @@
 use crate::nome::dom::*;
 use crate::nome::svgdata::*;
 use crate::nome::svgforeign::*;
+use crate::nome::svgparse::*;
 use crate::nome::svgpath::*;
 use crate::nome::svgstyle::*;
 use crate::nome::vectorpath::*;
@@ -142,6 +143,13 @@ pub(crate) fn sh_hint_at(nodes: &mut crate::port::Cells, attrs: &mut crate::port
         if ss_decode(&(value)[..], decoded_prop, 0, &mut crate::port::Cells::new()) != vp_error() {
             return 1;
         }
+        // D1850: a geometry length past vp-limit at 1,024 a unit
+        // (`<rect width=300000>`) is still a length: read whole.
+        if (p >= 13) && (p <= 21) {
+            if sv_length_at(&(value)[..], -1, vp_error(), 1) != vp_error() {
+                return 1;
+            }
+        }
     }
     return 0;
 }
@@ -221,6 +229,11 @@ pub fn sh_sheet(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
                         if ((p >= 13) && (p <= 21)) || (((p == 33) || (p == 68)) || ((p == 43) || (p == 44))) {
                             crate::port::cells_push(cursor, 0);
                             sp_number(&(value)[..], cursor, 1024, 0);
+                            // D1850: and a far geometry number, read whole.
+                            if (crate::port::cells_at(cursor, 0) < ((value).len() as i32)) && ((p >= 13) && (p <= 21)) {
+                                crate::port::cells_set(cursor, 0, 0);
+                                sp_number(&(value)[..], cursor, 1, 0);
+                            }
                             if crate::port::cells_at(cursor, 0) == ((value).len() as i32) {
                                 sh_frag(out, 6);
                             }

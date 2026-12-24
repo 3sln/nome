@@ -3335,11 +3335,39 @@ internal static class Dlbuild {
             if (Round.RdFpAt(placed, q, Round.RdFpPage()) == page) {
                 int at = Port.CellsAt(images, hcs + 3 + q);
                 if (at >= 0) {
-                    if (Port.CellsAt(images, at) != 1) {
+                    if ((Port.CellsAt(images, at) != 1) && (Port.CellsAt(images, at) != 2)) {
                         return 2;
+                    }
+                    if (Port.CellsAt(images, at) == 2) {
+                        Port.Cells cm = Port.NewCells();
+                        Port.Cells cb = Port.NewCells();
+                        int ck = 0;
+                        while (ck < Port.CellsAt(images, at + 2)) {
+                            Port.CellsPush(cm, Port.CellsAt(images, (at + 3) + ck));
+                            ck += 1;
+                        }
+                        if (Clipbounds.KbBounds(cm, cb) == 0) {
+                            return 2;
+                        }
+                        if ((any == 0) || (Port.CellsAt(cb, 0) < x0)) {
+                            x0 = Port.CellsAt(cb, 0);
+                        }
+                        if ((any == 0) || (Port.CellsAt(cb, 2) > x1)) {
+                            x1 = Port.CellsAt(cb, 2);
+                        }
+                        if ((any == 0) || (Port.CellsAt(cb, 1) < y0)) {
+                            y0 = Port.CellsAt(cb, 1);
+                        }
+                        if ((any == 0) || (Port.CellsAt(cb, 3) > y1)) {
+                            y1 = Port.CellsAt(cb, 3);
+                        }
+                        any = 1;
                     }
                     int end = at + 3 + Port.CellsAt(images, at + 2);
                     int seg = at + 3;
+                    if (Port.CellsAt(images, at) == 2) {
+                        seg = end;
+                    }
                     while (seg < end) {
                         int n = Port.CellsAt(images, seg + 1);
                         int k = 0;

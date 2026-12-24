@@ -9,6 +9,7 @@ import (
 	"nome/cssvalues"
 	"nome/displaylist"
 	"nome/dom"
+	"nome/farclip"
 	"nome/filtervalue"
 	"nome/imagerender"
 	"nome/limits"
@@ -2114,7 +2115,12 @@ func SgPaintText(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port
 	port.CellsPush(active, 0)
 	port.CellsPush(active, port.CellsAt(asset, 6))
 	svgparse.SvMatrix(identity, 65536, 0, 0, 65536, 0, 0)
-	return sgRoot(faces, fontdata, uni, wc, pd, asset, width, height, catalog, edges, variants, active, 0, identity, mode, 0, tape)
+	// D1850: its far clip masks cut in its frame.
+	if sgRoot(faces, fontdata, uni, wc, pd, asset, width, height, catalog, edges, variants, active, 0, identity, mode, 0, tape) == 0 {
+		return 0
+	}
+	farclip.FarPicture(tape)
+	return 1
 }
 
 func SgPaint(asset *port.Cells, width int32, height int32, tape *port.Cells) int32 {
@@ -2156,6 +2162,9 @@ func SgCssMask(nodes *port.Cells, attrs *port.Cells, text *port.Cells, reference
 	var drawn int32 = sgEffects([][]byte{}, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, nodes, attrs, text, styles, values, ids, el, computed, w*16, h*16, 64, 0, content, out)
 	port.CellsDrop(styles, builtStyles)
 	port.CellsDrop(values, builtValues)
+	if drawn == 1 {
+		farclip.FarPicture(out)
+	}
 	return drawn
 }
 
@@ -2171,6 +2180,7 @@ func SgHtmlFeImage(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *po
 		port.CellsDrop(tape, 0)
 		return 0
 	}
+	farclip.FarPicture(tape)
 	return 1
 }
 

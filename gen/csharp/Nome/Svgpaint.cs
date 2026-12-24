@@ -2001,7 +2001,12 @@ internal static class Svgpaint {
         Port.CellsPush(active, 0);
         Port.CellsPush(active, Port.CellsAt(asset, 6));
         Svgparse.SvMatrix(identity, 65536, 0, 0, 65536, 0, 0);
-        return SgRoot(faces, fontdata, uni, wc, pd, asset, width, height, catalog, edges, variants, active, 0, identity, mode, 0, tape);
+        // D1850: its far clip masks cut in its frame.
+        if (SgRoot(faces, fontdata, uni, wc, pd, asset, width, height, catalog, edges, variants, active, 0, identity, mode, 0, tape) == 0) {
+            return 0;
+        }
+        Farclip.FarPicture(tape);
+        return 1;
     }
     public static int SgPaint(Port.Cells asset, int width, int height, Port.Cells tape) {
         byte[][] faces = new byte[0][];
@@ -2041,6 +2046,9 @@ internal static class Svgpaint {
         int drawn = SgEffects(new byte[0][], Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), 0, nodes, attrs, text, styles, values, ids, el, computed, w * 16, h * 16, 64, 0, content, @out);
         Port.CellsDrop(styles, builtStyles);
         Port.CellsDrop(values, builtValues);
+        if (drawn == 1) {
+            Farclip.FarPicture(@out);
+        }
         return drawn;
     }
     public static int SgHtmlFeImage(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int fe, int vw, int vh, Port.Cells loops, Port.Cells tape) {
@@ -2055,6 +2063,7 @@ internal static class Svgpaint {
             Port.CellsDrop(tape, 0);
             return 0;
         }
+        Farclip.FarPicture(tape);
         return 1;
     }
     public static int SgPaintCssImage(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells asset, int w, int h, Port.Cells @out) {

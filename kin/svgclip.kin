@@ -4,6 +4,7 @@
 (ns nome.svgclip
  (:require [nome.svgtext :refer [st-layout-mode]]
             [nome.vectorbounds :refer [vb-bounds]]
+            [nome.clipbounds :refer [kb-bounds]]
             [nome.lang :refer [I32 I64 Blob i64 Blobs new-blobs Cells Bytes new-cells new-bytes bytes-len bytes-blob bytes-push]]
            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 blob-len]]
            [nome.dom :refer [node-at nf-first nf-next nf-parent nf-kind nk-element nf-start nf-span]]
@@ -31,81 +32,21 @@
   (if (or (< at 0) (>= (+ at 1) (cells-len styles))) (return 0))
   (while (< i (cells-at styles (+ at 1)))
    (do (bytes-push raw (cells-at values (+ (cells-at styles at) i))) (set i (+ i 1))))) (return 1))
-(defn ^I32 sc-union [^Cells matrix ^Cells box ^:mut ^Cells bounds]
- (let [^:mut ^I32 i 0]
-  (while (< i 4)
-   (let [^:mut ^I32 x (cells-at box 0) ^:mut ^I32 y (cells-at box 1)]
-    (if (>= i 2) (set x (cells-at box 2))) (if (== (rem i 2) 1) (set y (cells-at box 3)))
-    (let [^I32 tx (vp-transform matrix 0 x y 0) ^I32 ty (vp-transform matrix 0 x y 1)]
-     (if (or (== tx (vp-error)) (== ty (vp-error))) (return 0))
-     (if (< tx (cells-at bounds 0)) (cells-set bounds 0 tx))
-     (if (< ty (cells-at bounds 1)) (cells-set bounds 1 ty))
-     (if (> tx (cells-at bounds 2)) (cells-set bounds 2 tx))
-     (if (> ty (cells-at bounds 3)) (cells-set bounds 3 ty))) (set i (+ i 1))))) (return 1))
-(defn ^I32 sc-merge [^Cells box ^:mut ^Cells out]
- (let [^:mut ^I32 axis 0]
-  (while (< axis 2)
-   (do (if (< (cells-at box axis) (cells-at out axis)) (cells-set out axis (cells-at box axis)))
-       (if (> (cells-at box (+ axis 2)) (cells-at out (+ axis 2))) (cells-set out (+ axis 2) (cells-at box (+ axis 2))))
-       (set axis (+ axis 1))))) (return 0))
-(declarefn sc-tape-bounds)
-(defn ^I32 sc-tape-bounds [^Cells tape ^Cells upstream ^I32 depth ^:mut ^Cells bounds]
- (if (> depth 64) (return 0))
- (let [^Cells stack (new-cells) ^:mut ^I32 at 0 ^:mut ^I32 found 0 ^:mut ^I32 skip 0]
-  (sa-copy upstream 0 6 stack)
-  (while (< at (cells-len tape))
-   (let [^I32 op (dl-op tape at) ^Cells m (new-cells)]
-    (sa-copy stack (- (cells-len stack) 6) 6 m)
-    (if (== op 13)
-     (let [^Cells local (new-cells) ^Cells total (new-cells)]
-      (sa-copy tape (+ at 2) 6 local) (if (== (vp-compose m local total) 0) (return 0)) (sa-copy total 0 6 stack)))
-    (if (== op 14) (do (if (<= (cells-len stack) 6) (return 0)) (cells-drop stack (- (cells-len stack) 6))))
-    (if (and (== op 23) (== skip 0))
-     (let [^Cells rect (new-cells)]
-      (cells-push rect (dl-arg tape at 0)) (cells-push rect (dl-arg tape at 1))
-      (cells-push rect (+ (dl-arg tape at 0) (dl-arg tape at 2))) (cells-push rect (+ (dl-arg tape at 1) (dl-arg tape at 3)))
-      (if (== (sc-union m rect bounds) 0) (return 0)) (set found 1)))
-    (if (== op 23) (set skip (+ skip 1)))
-    (if (== op 24) (set skip (- skip 1)))
-    (if (== skip 0)
-     (do (if (or (== op 30) (or (== op 10) (or (== op 11) (== op 17))))
-       (let [^Cells path (new-cells) ^Cells box (new-cells) ^:mut ^I32 start (+ at 5) ^:mut ^I32 n 0 ^:mut ^I32 p 0]
-        (if (== op 11) (set start (+ at 10 (dl-arg tape at 7)))) (if (or (== op 30) (== op 17)) (set start (+ at 4)))
-        (set n (- (+ at 2 (dl-len tape at)) start)) (if (or (== op 30) (== op 17)) (set n (dl-arg tape at 1)))
-        (while (< p n)
-         (let [^I32 pn (cells-at tape (+ start p 1)) ^:mut ^I32 point 0]
-          (cells-push path (cells-at tape (+ start p))) (cells-push path pn)
-          (while (< point pn)
-           (let [^I32 tx (vp-transform m 0 (cells-at tape (+ start p 2 point)) (cells-at tape (+ start p 3 point)) 0)
-                 ^I32 ty (vp-transform m 0 (cells-at tape (+ start p 2 point)) (cells-at tape (+ start p 3 point)) 1)]
-            (if (or (== tx (vp-error)) (== ty (vp-error))) (return 0))
-            (cells-push path tx) (cells-push path ty) (set point (+ point 2)))) (set p (+ p 2 pn))))
-        (if (== (vb-bounds path box) 1) (do (sc-merge box bounds) (set found 1)))))
-      (if (or (== op 15) (or (== op 20) (== op 33)))
-       (let [^Cells child (new-cells) ^:mut ^I32 first (+ at 8) ^:mut ^I32 count (- (dl-len tape at) 6)]
-        (if (== op 20) (do (set first (+ at 5 (dl-arg tape at 2))) (set count (- (dl-len tape at) 3 (dl-arg tape at 2)))))
-        (if (== op 33) (do (set first (+ at 6 (dl-arg tape at 3))) (set count (- (dl-len tape at) 4 (dl-arg tape at 3)))))
-        (sa-copy tape first count child)
-        (if (== (sc-tape-bounds child m (+ depth 1) bounds) 1) (set found 1))))
-      (if (== op 16)
-       (let [^Cells rectangle (new-cells)]
-        (cells-push rectangle 0) (cells-push rectangle 0) (cells-push rectangle (* (dl-arg tape at 0) 16)) (cells-push rectangle (* (dl-arg tape at 1) 16))
-        (if (== (sc-union m rectangle bounds) 0) (return 0)) (set found 1)))))
-    (set at (dl-next tape at)))) (return found)))
+;; D1851: the clip tape's bounds (`kb-bounds`) live in nome.clipbounds, which
+;; the link cut (nome.dlbuild, below this module's text layout) reads too.
 (defn ^:pub ^I32 sc-bounds [^Cells tape ^:mut ^Cells bounds]
- (cells-drop bounds 0) (cells-push bounds 134217728) (cells-push bounds 134217728)
- (cells-push bounds -134217728) (cells-push bounds -134217728)
- (let [^Cells identity (new-cells)] (sv-matrix identity 65536 0 0 65536 0 0) (return (sc-tape-bounds tape identity 0 bounds))))
+ (return (kb-bounds tape bounds)))
 (declarefn sc-resource)
 ;; D1836. AN SVG CLIP CHILD PAST THE PATH LIMIT KEEPS ITS GEOMETRY. A
 ;; `<clipPath>` child of a CSS `clip-path: url()` whose lengths pass vp-limit
 ;; (131,072 user units at 1,024 a unit: `<rect x=100 width=300000>`) read as
 ;; the fallback 0 and the child drew nothing, so the clip took ALL the
-;; content away where Chrome keeps x 100..400. Such a child (`far` set, only
-;; for a CSS clip) is read in LayoutUnits (64 a unit, to 2,097,152 units),
-;; or past that in whole units, under a transform that scales it back to
-;; 1,024 a unit; htmlclip's `hc-far-mask` cuts it to the far square once its
-;; frame is known (D1834's cut, in the page).
+;; content away where Chrome keeps x 100..400. Such a child (`far` set: for
+;; a CSS clip and, since D1850, an SVG element's own) is read in LayoutUnits
+;; (64 a unit, to 2,097,152 units), or past that in whole units, under a
+;; transform that scales it back to 1,024 a unit; nome.farclip's `far-mask`
+;; (a CSS clip, in the page) or `far-picture` (a picture's, in its frame)
+;; cuts it to the far square once its frame is known (D1834's cut).
 (defn ^I32 sc-far-unit [^Cells styles ^Cells values ^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 vw ^I32 vh ^I32 far]
   (comment "1024 for a child within vp-limit at 1024 a unit (or `far` 0),")
   (comment "else the finest unit, 64 or 1, its coordinates fit in.")
@@ -229,7 +170,9 @@
   ;; A clipPath's own nested clip retains the original target reference box.
   (return (sc-resource faces fontdata uni wc pd nodes attrs text styles values ids el computed vw vh tolerance depth far content box out))))
 (defn ^:pub ^I32 sc-wrap-text [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 el ^Cells computed ^I32 vw ^I32 vh ^I32 tolerance ^I32 depth ^Cells content ^:mut ^Cells out]
-  (return (sc-wrap-at faces fontdata uni wc pd nodes attrs text styles values ids el computed vw vh tolerance depth 0 content out)))
+  (comment "D1850: an SVG element's own clip reads far children too; the")
+  (comment "painter's entries cut the picture's masks (`far-picture`).")
+  (return (sc-wrap-at faces fontdata uni wc pd nodes attrs text styles values ids el computed vw vh tolerance depth 1 content out)))
 
 (defn ^:pub ^I32 sc-wrap [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^Cells computed ^I32 vw ^I32 vh ^I32 tolerance ^I32 depth ^Cells content ^:mut ^Cells out]
  (let [^Blobs faces (new-blobs) ^Cells fontdata (new-cells) ^Cells uni (new-cells) ^Cells wc (new-cells) ^Cells pd (new-cells)]

@@ -6,6 +6,7 @@ use crate::nome::blendvalue::*;
 use crate::nome::cssvalues::*;
 use crate::nome::displaylist::*;
 use crate::nome::dom::*;
+use crate::nome::farclip::*;
 use crate::nome::filtervalue::*;
 use crate::nome::imagerender::*;
 use crate::nome::limits::*;
@@ -2025,7 +2026,12 @@ pub fn sg_paint_text(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni
     crate::port::cells_push(active, 0);
     crate::port::cells_push(active, crate::port::cells_at(asset, 6));
     sv_matrix(identity, 65536, 0, 0, 65536, 0, 0);
-    return sg_root(faces, fontdata, uni, wc, pd, asset, width, height, catalog, edges, variants, active, 0, identity, mode, 0, tape);
+    // D1850: its far clip masks cut in its frame.
+    if sg_root(faces, fontdata, uni, wc, pd, asset, width, height, catalog, edges, variants, active, 0, identity, mode, 0, tape) == 0 {
+        return 0;
+    }
+    far_picture(tape);
+    return 1;
 }
 pub fn sg_paint(asset: &mut crate::port::Cells, width: i32, height: i32, mut tape: &mut crate::port::Cells) -> i32 {
     let faces: &[&[u8]] = &[];
@@ -2065,6 +2071,9 @@ pub fn sg_css_mask(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cell
     let drawn: i32 = sg_effects(&[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, nodes, attrs, text, styles, values, ids, el, computed, w * 16, h * 16, 64, 0, content, out);
     crate::port::cells_drop(styles, built_styles);
     crate::port::cells_drop(values, built_values);
+    if drawn == 1 {
+        far_picture(out);
+    }
     return drawn;
 }
 pub fn sg_html_fe_image(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, ids: &mut crate::port::Cells, fe: i32, vw: i32, vh: i32, loops: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
@@ -2079,6 +2088,7 @@ pub fn sg_html_fe_image(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut 
         crate::port::cells_drop(tape, 0);
         return 0;
     }
+    far_picture(tape);
     return 1;
 }
 pub fn sg_paint_css_image(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, asset: &mut crate::port::Cells, w: i32, h: i32, mut out: &mut crate::port::Cells) -> i32 {

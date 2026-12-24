@@ -1,0 +1,85 @@
+;; D1851. THE BOUNDS OF A CLIP TAPE: the union of what a display-list tape
+;; draws (curves, glyph runs, rectangles, nested masks' content) through its
+;; transforms, in path units. Moved from nome.svgclip (`sc-bounds` there is
+;; this) so that the link cut in nome.dlbuild, which svgclip's text layout
+;; sits above, can bound an SVG `<clipPath>` mask.
+(ns nome.clipbounds
+ (:require [nome.lang :refer [I32 Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+           [nome.vectorbounds :refer [vb-bounds]]
+           [nome.vectorpath :refer [vp-transform vp-compose vp-error]]
+           [nome.displaylist :refer [dl-op dl-next dl-arg dl-len]]
+           [kin.lang :refer [defn declarefn comment return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^I32 kb-copy [^Cells src ^I32 from ^I32 n ^:mut ^Cells out]
+ (comment "`sa-copy`'s append, here so that this module needs no SVG asset")
+ (comment "code (`bb check` builds nome.dlbuild without it).")
+ (let [^:mut ^I32 i 0]
+  (while (< i n) (do (cells-push out (cells-at src (+ from i))) (set i (+ i 1)))))
+ (return 0))
+(defn ^I32 kb-union [^Cells matrix ^Cells box ^:mut ^Cells bounds]
+ (let [^:mut ^I32 i 0]
+  (while (< i 4)
+   (let [^:mut ^I32 x (cells-at box 0) ^:mut ^I32 y (cells-at box 1)]
+    (if (>= i 2) (set x (cells-at box 2))) (if (== (rem i 2) 1) (set y (cells-at box 3)))
+    (let [^I32 tx (vp-transform matrix 0 x y 0) ^I32 ty (vp-transform matrix 0 x y 1)]
+     (if (or (== tx (vp-error)) (== ty (vp-error))) (return 0))
+     (if (< tx (cells-at bounds 0)) (cells-set bounds 0 tx))
+     (if (< ty (cells-at bounds 1)) (cells-set bounds 1 ty))
+     (if (> tx (cells-at bounds 2)) (cells-set bounds 2 tx))
+     (if (> ty (cells-at bounds 3)) (cells-set bounds 3 ty))) (set i (+ i 1))))) (return 1))
+(defn ^I32 kb-merge [^Cells box ^:mut ^Cells out]
+ (let [^:mut ^I32 axis 0]
+  (while (< axis 2)
+   (do (if (< (cells-at box axis) (cells-at out axis)) (cells-set out axis (cells-at box axis)))
+       (if (> (cells-at box (+ axis 2)) (cells-at out (+ axis 2))) (cells-set out (+ axis 2) (cells-at box (+ axis 2))))
+       (set axis (+ axis 1))))) (return 0))
+(declarefn kb-tape-bounds)
+(defn ^I32 kb-tape-bounds [^Cells tape ^Cells upstream ^I32 depth ^:mut ^Cells bounds]
+ (if (> depth 64) (return 0))
+ (let [^Cells stack (new-cells) ^:mut ^I32 at 0 ^:mut ^I32 found 0 ^:mut ^I32 skip 0]
+  (kb-copy upstream 0 6 stack)
+  (while (< at (cells-len tape))
+   (let [^I32 op (dl-op tape at) ^Cells m (new-cells)]
+    (kb-copy stack (- (cells-len stack) 6) 6 m)
+    (if (== op 13)
+     (let [^Cells local (new-cells) ^Cells total (new-cells)]
+      (kb-copy tape (+ at 2) 6 local) (if (== (vp-compose m local total) 0) (return 0)) (kb-copy total 0 6 stack)))
+    (if (== op 14) (do (if (<= (cells-len stack) 6) (return 0)) (cells-drop stack (- (cells-len stack) 6))))
+    (if (and (== op 23) (== skip 0))
+     (let [^Cells rect (new-cells)]
+      (cells-push rect (dl-arg tape at 0)) (cells-push rect (dl-arg tape at 1))
+      (cells-push rect (+ (dl-arg tape at 0) (dl-arg tape at 2))) (cells-push rect (+ (dl-arg tape at 1) (dl-arg tape at 3)))
+      (if (== (kb-union m rect bounds) 0) (return 0)) (set found 1)))
+    (if (== op 23) (set skip (+ skip 1)))
+    (if (== op 24) (set skip (- skip 1)))
+    (if (== skip 0)
+     (do (if (or (== op 30) (or (== op 10) (or (== op 11) (== op 17))))
+       (let [^Cells path (new-cells) ^Cells box (new-cells) ^:mut ^I32 start (+ at 5) ^:mut ^I32 n 0 ^:mut ^I32 p 0]
+        (if (== op 11) (set start (+ at 10 (dl-arg tape at 7)))) (if (or (== op 30) (== op 17)) (set start (+ at 4)))
+        (set n (- (+ at 2 (dl-len tape at)) start)) (if (or (== op 30) (== op 17)) (set n (dl-arg tape at 1)))
+        (while (< p n)
+         (let [^I32 pn (cells-at tape (+ start p 1)) ^:mut ^I32 point 0]
+          (cells-push path (cells-at tape (+ start p))) (cells-push path pn)
+          (while (< point pn)
+           (let [^I32 tx (vp-transform m 0 (cells-at tape (+ start p 2 point)) (cells-at tape (+ start p 3 point)) 0)
+                 ^I32 ty (vp-transform m 0 (cells-at tape (+ start p 2 point)) (cells-at tape (+ start p 3 point)) 1)]
+            (if (or (== tx (vp-error)) (== ty (vp-error))) (return 0))
+            (cells-push path tx) (cells-push path ty) (set point (+ point 2)))) (set p (+ p 2 pn))))
+        (if (== (vb-bounds path box) 1) (do (kb-merge box bounds) (set found 1)))))
+      (if (or (== op 15) (or (== op 20) (== op 33)))
+       (let [^Cells child (new-cells) ^:mut ^I32 first (+ at 8) ^:mut ^I32 count (- (dl-len tape at) 6)]
+        (if (== op 20) (do (set first (+ at 5 (dl-arg tape at 2))) (set count (- (dl-len tape at) 3 (dl-arg tape at 2)))))
+        (if (== op 33) (do (set first (+ at 6 (dl-arg tape at 3))) (set count (- (dl-len tape at) 4 (dl-arg tape at 3)))))
+        (kb-copy tape first count child)
+        (if (== (kb-tape-bounds child m (+ depth 1) bounds) 1) (set found 1))))
+      (if (== op 16)
+       (let [^Cells rectangle (new-cells)]
+        (cells-push rectangle 0) (cells-push rectangle 0) (cells-push rectangle (* (dl-arg tape at 0) 16)) (cells-push rectangle (* (dl-arg tape at 1) 16))
+        (if (== (kb-union m rectangle bounds) 0) (return 0)) (set found 1)))))
+    (set at (dl-next tape at)))) (return found)))
+(defn ^:pub ^I32 kb-bounds [^Cells tape ^:mut ^Cells bounds]
+ (cells-drop bounds 0) (cells-push bounds 134217728) (cells-push bounds 134217728)
+ (cells-push bounds -134217728) (cells-push bounds -134217728)
+ (let [^Cells identity (new-cells)]
+  (cells-push identity 65536) (cells-push identity 0) (cells-push identity 0) (cells-push identity 65536) (cells-push identity 0) (cells-push identity 0)
+  (return (kb-tape-bounds tape identity 0 bounds))))

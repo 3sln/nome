@@ -1,0 +1,42 @@
+  FAIL D1851 an SVG clipPath cuts the link to its child's bounds
+      want "p0[15 111.62109375 30 128.37890625]"
+      got  "p0[15 111.62109375 115.078125 128.37890625]"
+  FAIL D1851 objectBoundingBox units
+      want "p0[15 111.62109375 52.5 128.37890625]"
+      got  "p0[15 111.62109375 115.078125 128.37890625]"
+  FAIL D1851 a child's transform
+      want "p0[15 111.62109375 37.5 128.37890625]"
+      got  "p0[15 111.62109375 115.078125 128.37890625]"
+  FAIL D1851 the union of two children
+      want "p0[15 111.62109375 52.5 128.37890625]"
+      got  "p0[15 111.62109375 115.078125 128.37890625]"
+  FAIL D1851 a clipPath clipping the link wholly away writes none
+      want "p0[]"
+      got  "p0[15 111.62109375 115.078125 128.37890625]"
+  FAIL D1851 under a transform the cut is the transformed one
+      want "p0[30 111.62109375 45 128.37890625]"
+      got  "p0[30 111.62109375 130.078125 128.37890625]"
+  FAIL D1850 a far clip on an inline SVG shape keeps x 50 on
+      want "lime blue blue"
+      got  "lime lime lime"
+  FAIL D1850 a far clip path on a <g>
+      want "lime blue blue"
+      got  "lime lime lime"
+  FAIL D1850 a far clip on the <svg> root by CSS
+      want "lime blue blue"
+      got  "lime lime lime"
+  FAIL D1850 a far clip on the <svg> root by attribute
+      want "lime blue blue"
+      got  "lime lime lime"
+  FAIL D1850 a far clip past 2,097,152 units
+      want "lime blue blue"
+      got  "lime lime lime"
+  FAIL D1850 a far clip is cut through the transforms round it
+      want "lime blue blue"
+      got  "lime lime lime"
+  FAIL D1850 a far clip in an SVG image
+      want "lime blue blue"
+      got  "lime lime lime"
+  engine: 3 of 16 (18.8%)
+exit status 1
+rc=1

@@ -29,177 +29,8 @@ internal static class Svgclip {
         }
         return 1;
     }
-    internal static int ScUnion(Port.Cells matrix, Port.Cells box, Port.Cells bounds) {
-        int i = 0;
-        while (i < 4) {
-            int x = Port.CellsAt(box, 0);
-            int y = Port.CellsAt(box, 1);
-            if (i >= 2) {
-                x = Port.CellsAt(box, 2);
-            }
-            if ((i % 2) == 1) {
-                y = Port.CellsAt(box, 3);
-            }
-            int tx = Vectorpath.VpTransform(matrix, 0, x, y, 0);
-            int ty = Vectorpath.VpTransform(matrix, 0, x, y, 1);
-            if ((tx == Vectorpath.VpError()) || (ty == Vectorpath.VpError())) {
-                return 0;
-            }
-            if (tx < Port.CellsAt(bounds, 0)) {
-                Port.CellsSet(bounds, 0, tx);
-            }
-            if (ty < Port.CellsAt(bounds, 1)) {
-                Port.CellsSet(bounds, 1, ty);
-            }
-            if (tx > Port.CellsAt(bounds, 2)) {
-                Port.CellsSet(bounds, 2, tx);
-            }
-            if (ty > Port.CellsAt(bounds, 3)) {
-                Port.CellsSet(bounds, 3, ty);
-            }
-            i += 1;
-        }
-        return 1;
-    }
-    internal static int ScMerge(Port.Cells box, Port.Cells @out) {
-        int axis = 0;
-        while (axis < 2) {
-            if (Port.CellsAt(box, axis) < Port.CellsAt(@out, axis)) {
-                Port.CellsSet(@out, axis, Port.CellsAt(box, axis));
-            }
-            if (Port.CellsAt(box, axis + 2) > Port.CellsAt(@out, axis + 2)) {
-                Port.CellsSet(@out, axis + 2, Port.CellsAt(box, axis + 2));
-            }
-            axis += 1;
-        }
-        return 0;
-    }
-    internal static int ScTapeBounds(Port.Cells tape, Port.Cells upstream, int depth, Port.Cells bounds) {
-        if (depth > 64) {
-            return 0;
-        }
-        Port.Cells stack = Port.NewCells();
-        int at = 0;
-        int found = 0;
-        int skip = 0;
-        Svgasset.SaCopy(upstream, 0, 6, stack);
-        while (at < Port.CellsLen(tape)) {
-            int op = Displaylist.DlOp(tape, at);
-            Port.Cells m = Port.NewCells();
-            Svgasset.SaCopy(stack, Port.CellsLen(stack) - 6, 6, m);
-            if (op == 13) {
-                Port.Cells local = Port.NewCells();
-                Port.Cells total = Port.NewCells();
-                Svgasset.SaCopy(tape, at + 2, 6, local);
-                if (Vectorpath.VpCompose(m, local, total) == 0) {
-                    return 0;
-                }
-                Svgasset.SaCopy(total, 0, 6, stack);
-            }
-            if (op == 14) {
-                if (Port.CellsLen(stack) <= 6) {
-                    return 0;
-                }
-                Port.CellsDrop(stack, Port.CellsLen(stack) - 6);
-            }
-            if ((op == 23) && (skip == 0)) {
-                Port.Cells rect = Port.NewCells();
-                Port.CellsPush(rect, Displaylist.DlArg(tape, at, 0));
-                Port.CellsPush(rect, Displaylist.DlArg(tape, at, 1));
-                Port.CellsPush(rect, Displaylist.DlArg(tape, at, 0) + Displaylist.DlArg(tape, at, 2));
-                Port.CellsPush(rect, Displaylist.DlArg(tape, at, 1) + Displaylist.DlArg(tape, at, 3));
-                if (ScUnion(m, rect, bounds) == 0) {
-                    return 0;
-                }
-                found = 1;
-            }
-            if (op == 23) {
-                skip += 1;
-            }
-            if (op == 24) {
-                skip -= 1;
-            }
-            if (skip == 0) {
-                if ((op == 30) || ((op == 10) || ((op == 11) || (op == 17)))) {
-                    Port.Cells path = Port.NewCells();
-                    Port.Cells box = Port.NewCells();
-                    int start = at + 5;
-                    int n = 0;
-                    int p = 0;
-                    if (op == 11) {
-                        start = at + 10 + Displaylist.DlArg(tape, at, 7);
-                    }
-                    if ((op == 30) || (op == 17)) {
-                        start = at + 4;
-                    }
-                    n = (at + 2 + Displaylist.DlLen(tape, at)) - start;
-                    if ((op == 30) || (op == 17)) {
-                        n = Displaylist.DlArg(tape, at, 1);
-                    }
-                    while (p < n) {
-                        int pn = Port.CellsAt(tape, start + p + 1);
-                        int point = 0;
-                        Port.CellsPush(path, Port.CellsAt(tape, start + p));
-                        Port.CellsPush(path, pn);
-                        while (point < pn) {
-                            int tx = Vectorpath.VpTransform(m, 0, Port.CellsAt(tape, start + p + 2 + point), Port.CellsAt(tape, start + p + 3 + point), 0);
-                            int ty = Vectorpath.VpTransform(m, 0, Port.CellsAt(tape, start + p + 2 + point), Port.CellsAt(tape, start + p + 3 + point), 1);
-                            if ((tx == Vectorpath.VpError()) || (ty == Vectorpath.VpError())) {
-                                return 0;
-                            }
-                            Port.CellsPush(path, tx);
-                            Port.CellsPush(path, ty);
-                            point += 2;
-                        }
-                        p = p + 2 + pn;
-                    }
-                    if (Vectorbounds.VbBounds(path, box) == 1) {
-                        ScMerge(box, bounds);
-                        found = 1;
-                    }
-                }
-                if ((op == 15) || ((op == 20) || (op == 33))) {
-                    Port.Cells child = Port.NewCells();
-                    int first = at + 8;
-                    int count = Displaylist.DlLen(tape, at) - 6;
-                    if (op == 20) {
-                        first = at + 5 + Displaylist.DlArg(tape, at, 2);
-                        count = Displaylist.DlLen(tape, at) - 3 - Displaylist.DlArg(tape, at, 2);
-                    }
-                    if (op == 33) {
-                        first = at + 6 + Displaylist.DlArg(tape, at, 3);
-                        count = Displaylist.DlLen(tape, at) - 4 - Displaylist.DlArg(tape, at, 3);
-                    }
-                    Svgasset.SaCopy(tape, first, count, child);
-                    if (ScTapeBounds(child, m, depth + 1, bounds) == 1) {
-                        found = 1;
-                    }
-                }
-                if (op == 16) {
-                    Port.Cells rectangle = Port.NewCells();
-                    Port.CellsPush(rectangle, 0);
-                    Port.CellsPush(rectangle, 0);
-                    Port.CellsPush(rectangle, Displaylist.DlArg(tape, at, 0) * 16);
-                    Port.CellsPush(rectangle, Displaylist.DlArg(tape, at, 1) * 16);
-                    if (ScUnion(m, rectangle, bounds) == 0) {
-                        return 0;
-                    }
-                    found = 1;
-                }
-            }
-            at = Displaylist.DlNext(tape, at);
-        }
-        return found;
-    }
     public static int ScBounds(Port.Cells tape, Port.Cells bounds) {
-        Port.CellsDrop(bounds, 0);
-        Port.CellsPush(bounds, 134217728);
-        Port.CellsPush(bounds, 134217728);
-        Port.CellsPush(bounds, -134217728);
-        Port.CellsPush(bounds, -134217728);
-        Port.Cells identity = Port.NewCells();
-        Svgparse.SvMatrix(identity, 65536, 0, 0, 65536, 0, 0);
-        return ScTapeBounds(tape, identity, 0, bounds);
+        return Clipbounds.KbBounds(tape, bounds);
     }
     internal static int ScFarUnit(Port.Cells styles, Port.Cells values, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int vw, int vh, int far) {
         // 1024 for a child within vp-limit at 1024 a unit (or `far` 0),
@@ -457,7 +288,9 @@ internal static class Svgclip {
         return ScResource(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, tolerance, depth, far, content, box, @out);
     }
     public static int ScWrapText(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int el, Port.Cells computed, int vw, int vh, int tolerance, int depth, Port.Cells content, Port.Cells @out) {
-        return ScWrapAt(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, tolerance, depth, 0, content, @out);
+        // D1850: an SVG element's own clip reads far children too; the
+        // painter's entries cut the picture's masks (`far-picture`).
+        return ScWrapAt(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, tolerance, depth, 1, content, @out);
     }
     public static int ScWrap(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, int el, Port.Cells computed, int vw, int vh, int tolerance, int depth, Port.Cells content, Port.Cells @out) {
         byte[][] faces = new byte[0][];

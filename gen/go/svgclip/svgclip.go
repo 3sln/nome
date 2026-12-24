@@ -4,6 +4,7 @@
 package svgclip
 
 import (
+	"nome/clipbounds"
 	"nome/displaylist"
 	"nome/dom"
 	"nome/port"
@@ -46,185 +47,8 @@ func scCopyRaw(styles *port.Cells, values *port.Cells, key int32, raw *port.Byte
 	return 1
 }
 
-func scUnion(matrix *port.Cells, box *port.Cells, bounds *port.Cells) int32 {
-	boxV := box.V
-	boundsV := bounds.V
-	var i int32 = 0
-	for i < 4 {
-		var x int32 = boxV[0]
-		var y int32 = boxV[1]
-		if i >= 2 {
-			x = boxV[2]
-		}
-		if (i % 2) == 1 {
-			y = boxV[3]
-		}
-		var tx int32 = vectorpath.VpTransform(matrix, 0, x, y, 0)
-		var ty int32 = vectorpath.VpTransform(matrix, 0, x, y, 1)
-		if (tx == vectorpath.VpError()) || (ty == vectorpath.VpError()) {
-			return 0
-		}
-		if tx < boundsV[0] {
-			boundsV[0] = tx
-		}
-		if ty < boundsV[1] {
-			boundsV[1] = ty
-		}
-		if tx > boundsV[2] {
-			boundsV[2] = tx
-		}
-		if ty > boundsV[3] {
-			boundsV[3] = ty
-		}
-		i += 1
-	}
-	return 1
-}
-
-func scMerge(box *port.Cells, out *port.Cells) int32 {
-	boxV := box.V
-	outV := out.V
-	var axis int32 = 0
-	for axis < 2 {
-		if boxV[axis] < outV[axis] {
-			outV[axis] = boxV[axis]
-		}
-		if boxV[axis+2] > outV[axis+2] {
-			outV[axis+2] = boxV[axis+2]
-		}
-		axis += 1
-	}
-	return 0
-}
-
-func scTapeBounds(tape *port.Cells, upstream *port.Cells, depth int32, bounds *port.Cells) int32 {
-	tapeV := tape.V
-	if depth > 64 {
-		return 0
-	}
-	var stack *port.Cells = port.NewCells()
-	var at int32 = 0
-	var found int32 = 0
-	var skip int32 = 0
-	svgasset.SaCopy(upstream, 0, 6, stack)
-	for at < int32(len(tapeV)) {
-		var op int32 = displaylist.DlOp(tape, at)
-		var m *port.Cells = port.NewCells()
-		svgasset.SaCopy(stack, port.CellsLen(stack)-6, 6, m)
-		if op == 13 {
-			var local *port.Cells = port.NewCells()
-			var total *port.Cells = port.NewCells()
-			svgasset.SaCopy(tape, at+2, 6, local)
-			if vectorpath.VpCompose(m, local, total) == 0 {
-				return 0
-			}
-			svgasset.SaCopy(total, 0, 6, stack)
-		}
-		if op == 14 {
-			if port.CellsLen(stack) <= 6 {
-				return 0
-			}
-			port.CellsDrop(stack, port.CellsLen(stack)-6)
-		}
-		if (op == 23) && (skip == 0) {
-			var rect *port.Cells = port.NewCells()
-			port.CellsPush(rect, displaylist.DlArg(tape, at, 0))
-			port.CellsPush(rect, displaylist.DlArg(tape, at, 1))
-			port.CellsPush(rect, displaylist.DlArg(tape, at, 0)+displaylist.DlArg(tape, at, 2))
-			port.CellsPush(rect, displaylist.DlArg(tape, at, 1)+displaylist.DlArg(tape, at, 3))
-			if scUnion(m, rect, bounds) == 0 {
-				return 0
-			}
-			found = 1
-		}
-		if op == 23 {
-			skip += 1
-		}
-		if op == 24 {
-			skip -= 1
-		}
-		if skip == 0 {
-			if (op == 30) || ((op == 10) || ((op == 11) || (op == 17))) {
-				var path *port.Cells = port.NewCells()
-				var box *port.Cells = port.NewCells()
-				var start int32 = at + 5
-				var n int32 = 0
-				var p int32 = 0
-				if op == 11 {
-					start = at + 10 + displaylist.DlArg(tape, at, 7)
-				}
-				if (op == 30) || (op == 17) {
-					start = at + 4
-				}
-				n = (at + 2 + displaylist.DlLen(tape, at)) - start
-				if (op == 30) || (op == 17) {
-					n = displaylist.DlArg(tape, at, 1)
-				}
-				for p < n {
-					var pn int32 = tapeV[start+p+1]
-					var point int32 = 0
-					port.CellsPush(path, tapeV[start+p])
-					port.CellsPush(path, pn)
-					for point < pn {
-						var tx int32 = vectorpath.VpTransform(m, 0, tapeV[start+p+2+point], tapeV[start+p+3+point], 0)
-						var ty int32 = vectorpath.VpTransform(m, 0, tapeV[start+p+2+point], tapeV[start+p+3+point], 1)
-						if (tx == vectorpath.VpError()) || (ty == vectorpath.VpError()) {
-							return 0
-						}
-						port.CellsPush(path, tx)
-						port.CellsPush(path, ty)
-						point += 2
-					}
-					p = p + 2 + pn
-				}
-				if vectorbounds.VbBounds(path, box) == 1 {
-					scMerge(box, bounds)
-					found = 1
-				}
-			}
-			if (op == 15) || ((op == 20) || (op == 33)) {
-				var child *port.Cells = port.NewCells()
-				var first int32 = at + 8
-				var count int32 = displaylist.DlLen(tape, at) - 6
-				if op == 20 {
-					first = at + 5 + displaylist.DlArg(tape, at, 2)
-					count = displaylist.DlLen(tape, at) - 3 - displaylist.DlArg(tape, at, 2)
-				}
-				if op == 33 {
-					first = at + 6 + displaylist.DlArg(tape, at, 3)
-					count = displaylist.DlLen(tape, at) - 4 - displaylist.DlArg(tape, at, 3)
-				}
-				svgasset.SaCopy(tape, first, count, child)
-				if scTapeBounds(child, m, depth+1, bounds) == 1 {
-					found = 1
-				}
-			}
-			if op == 16 {
-				var rectangle *port.Cells = port.NewCells()
-				port.CellsPush(rectangle, 0)
-				port.CellsPush(rectangle, 0)
-				port.CellsPush(rectangle, displaylist.DlArg(tape, at, 0)*16)
-				port.CellsPush(rectangle, displaylist.DlArg(tape, at, 1)*16)
-				if scUnion(m, rectangle, bounds) == 0 {
-					return 0
-				}
-				found = 1
-			}
-		}
-		at = displaylist.DlNext(tape, at)
-	}
-	return found
-}
-
 func ScBounds(tape *port.Cells, bounds *port.Cells) int32 {
-	port.CellsDrop(bounds, 0)
-	port.CellsPush(bounds, 134217728)
-	port.CellsPush(bounds, 134217728)
-	port.CellsPush(bounds, -134217728)
-	port.CellsPush(bounds, -134217728)
-	var identity *port.Cells = port.NewCells()
-	svgparse.SvMatrix(identity, 65536, 0, 0, 65536, 0, 0)
-	return scTapeBounds(tape, identity, 0, bounds)
+	return clipbounds.KbBounds(tape, bounds)
 }
 
 func scFarUnit(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, vw int32, vh int32, far int32) int32 {
@@ -491,7 +315,9 @@ func scWrapAt(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Ce
 }
 
 func ScWrapText(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, el int32, computed *port.Cells, vw int32, vh int32, tolerance int32, depth int32, content *port.Cells, out *port.Cells) int32 {
-	return scWrapAt(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, tolerance, depth, 0, content, out)
+	// D1850: an SVG element's own clip reads far children too; the
+	// painter's entries cut the picture's masks (`far-picture`).
+	return scWrapAt(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, tolerance, depth, 1, content, out)
 }
 
 func ScWrap(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, computed *port.Cells, vw int32, vh int32, tolerance int32, depth int32, content *port.Cells, out *port.Cells) int32 {

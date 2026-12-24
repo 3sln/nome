@@ -139,6 +139,13 @@ internal static class Svghints {
             if (Svgstyle.SsDecode(Port.BytesBlob(value), decodedProp, 0, Port.NewCells()) != Vectorpath.VpError()) {
                 return 1;
             }
+            // D1850: a geometry length past vp-limit at 1,024 a unit
+            // (`<rect width=300000>`) is still a length: read whole.
+            if ((p >= 13) && (p <= 21)) {
+                if (Svgparse.SvLengthAt(Port.BytesBlob(value), -1, Vectorpath.VpError(), 1) != Vectorpath.VpError()) {
+                    return 1;
+                }
+            }
         }
         return 0;
     }
@@ -218,6 +225,11 @@ internal static class Svghints {
                             if (((p >= 13) && (p <= 21)) || (((p == 33) || (p == 68)) || ((p == 43) || (p == 44)))) {
                                 Port.CellsPush(cursor, 0);
                                 Svgpath.SpNumber(Port.BytesBlob(value), cursor, 1024, 0);
+                                // D1850: and a far geometry number, read whole.
+                                if ((Port.CellsAt(cursor, 0) < Port.BytesLen(value)) && ((p >= 13) && (p <= 21))) {
+                                    Port.CellsSet(cursor, 0, 0);
+                                    Svgpath.SpNumber(Port.BytesBlob(value), cursor, 1, 0);
+                                }
                                 if (Port.CellsAt(cursor, 0) == Port.BytesLen(value)) {
                                     ShFrag(@out, 6);
                                 }

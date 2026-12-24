@@ -27,6 +27,7 @@
             [nome.imagerender :refer [ir-push ir-pop]]
             [nome.maskeffect :refer [hm-start hm-wrap]]
             [nome.clipeffect :refer [hc-start hc-wrap]]
+            [nome.clipbounds :refer [kb-bounds]]
             [nome.shadowvalue :refer [sv-start sv-last sv-has sv-alpha]]
             [nome.shadow :refer [sh-box-shape sh-blur-bounds]]
             [nome.transformpaint :refer [hp-at]]
@@ -2751,8 +2752,13 @@
 ;; the shape paths `hc-build` recorded for the box's placements on `page`
 ;; (`hc-wrap` clips the page's content by their union), pushed x0 y0 x1 y1 in
 ;; layout units, the control points' hull rounded out. Answers 0 where the
-;; box has no shape there, 2 where one is an SVG `<clipPath>` mask (bounds not
-;; known here: no cut), else 1.
+;; box has no shape there, 2 where one is an SVG `<clipPath>` mask whose
+;; bounds are not known (no cut), else 1. D1851 (B25 leftovers (23)): an SVG
+;; `<clipPath>` mask (`clip-path: url()`, record 2, written in the page as
+;; the shapes are) adds the bounds of its children through their transforms
+;; (`kb-bounds`): a 30px `<rect>` cut a 200px link to 30px, as paint cuts its
+;; text and Chrome its /Rect. A bounding box: a child's bounds, not its
+;; outline, and a clipPath's own clip-path does not narrow them.
 (defn ^I32 db-clip-path-bounds [^Cells images ^I32 start ^I32 hcs ^Cells placed ^I32 box ^I32 page
                                 ^:mut ^Cells out]
   (let [^:mut ^I32 q (ov-cell images start box 3) ^:mut ^I32 any 0
@@ -2761,8 +2767,19 @@
       (do (if (== (rd-fp-at placed q (rd-fp-page)) page)
             (let [^I32 at (cells-at images (+ hcs 3 q))]
               (if (>= at 0)
-                (do (if (!= (cells-at images at) 1) (return 2))
+                (do (if (and (!= (cells-at images at) 1) (!= (cells-at images at) 2)) (return 2))
+                    (if (== (cells-at images at) 2)
+                      (let [^Cells cm (new-cells) ^Cells cb (new-cells) ^:mut ^I32 ck 0]
+                        (while (< ck (cells-at images (+ at 2)))
+                          (do (cells-push cm (cells-at images (+ (+ at 3) ck))) (set ck (+ ck 1))))
+                        (if (== (kb-bounds cm cb) 0) (return 2))
+                        (if (or (== any 0) (< (cells-at cb 0) x0)) (set x0 (cells-at cb 0)))
+                        (if (or (== any 0) (> (cells-at cb 2) x1)) (set x1 (cells-at cb 2)))
+                        (if (or (== any 0) (< (cells-at cb 1) y0)) (set y0 (cells-at cb 1)))
+                        (if (or (== any 0) (> (cells-at cb 3) y1)) (set y1 (cells-at cb 3)))
+                        (set any 1)))
                     (let [^I32 end (+ at 3 (cells-at images (+ at 2))) ^:mut ^I32 seg (+ at 3)]
+                      (if (== (cells-at images at) 2) (set seg end))
                       (while (< seg end)
                         (let [^I32 n (cells-at images (+ seg 1)) ^:mut ^I32 k 0]
                           (while (< (+ k 1) n)

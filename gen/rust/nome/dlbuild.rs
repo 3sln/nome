@@ -5,6 +5,7 @@ use crate::nome::background::*;
 use crate::nome::border::*;
 use crate::nome::borderimage::*;
 use crate::nome::clip::*;
+use crate::nome::clipbounds::*;
 use crate::nome::clipeffect::*;
 use crate::nome::cmyk::*;
 use crate::nome::displaylist::*;
@@ -3363,11 +3364,39 @@ pub(crate) fn db_clip_path_bounds(images: &mut crate::port::Cells, start: i32, h
         if rd_fp_at(placed, q, rd_fp_page()) == page {
             let at: i32 = crate::port::cells_at(images, hcs + 3 + q);
             if at >= 0 {
-                if crate::port::cells_at(images, at) != 1 {
+                if (crate::port::cells_at(images, at) != 1) && (crate::port::cells_at(images, at) != 2) {
                     return 2;
+                }
+                if crate::port::cells_at(images, at) == 2 {
+                    let cm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    let cb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    let mut ck: i32 = 0;
+                    while ck < crate::port::cells_at(images, at + 2) {
+                        crate::port::cells_push(cm, crate::port::cells_at(images, (at + 3) + ck));
+                        ck += 1;
+                    }
+                    if kb_bounds(cm, cb) == 0 {
+                        return 2;
+                    }
+                    if (any == 0) || (crate::port::cells_at(cb, 0) < x0) {
+                        x0 = crate::port::cells_at(cb, 0);
+                    }
+                    if (any == 0) || (crate::port::cells_at(cb, 2) > x1) {
+                        x1 = crate::port::cells_at(cb, 2);
+                    }
+                    if (any == 0) || (crate::port::cells_at(cb, 1) < y0) {
+                        y0 = crate::port::cells_at(cb, 1);
+                    }
+                    if (any == 0) || (crate::port::cells_at(cb, 3) > y1) {
+                        y1 = crate::port::cells_at(cb, 3);
+                    }
+                    any = 1;
                 }
                 let end: i32 = at + 3 + crate::port::cells_at(images, at + 2);
                 let mut seg: i32 = at + 3;
+                if crate::port::cells_at(images, at) == 2 {
+                    seg = end;
+                }
                 while seg < end {
                     let n: i32 = crate::port::cells_at(images, seg + 1);
                     let mut k: i32 = 0;

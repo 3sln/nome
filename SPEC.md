@@ -4627,8 +4627,17 @@ are additions rather than rewrites.
   passes the limit is written cut in the page, the transforms round it
   popped and pushed again; one inside the clipPath's own clip-path is cut
   in that mask's frame, offset back when the frames between only
-  translate (D1836). A point past 2^40 path units (1,073,741,824px) on
-  the way is not cut. A clip or mask whose geometry the page still cannot
+  translate (D1836). An SVG element's own clip -- `clip-path` on a shape,
+  a `<g>` or the `<svg>` root of an inline SVG or an SVG image -- is read
+  the same way, and the painted picture's clip masks are cut once painted,
+  each in the frame the picture draws it in (every transform round it; the
+  picture's own frame stands for the page's), a cut offset back into a
+  frame that translates it cut again to the limit's own square there; an
+  inline SVG's geometry attribute past the limit (`<rect width=300000>`)
+  is a presentation hint read in whole units (D1850; until then the child
+  drew nothing and the clip took all the content). The cut code is
+  `nome.farclip`, below both clip writers. A point past 2^40 path units
+  (1,073,741,824px) on the way is not cut. A clip or mask whose geometry the page still cannot
   hold (it does not resolve into the page, or its paint has no bounds
   there) is drawn under the empty clip, so its content is not shown --
   CSS Masking §5.1 (a child that cannot be rendered adds nothing) and
@@ -4750,7 +4759,13 @@ are additions rather than rewrites.
   And cut by the clips paint draws its text through (D1529,
   `db-link-clip`): the padding box of every box up its paint chain whose
   `overflow` clips (or `contain: paint`), on the axes it clips, and the
-  bounds of a `clip-path` shape. Under a CSS transform the rectangle is its
+  bounds of a `clip-path` shape -- of an SVG `<clipPath>` named by
+  `clip-path: url()` too, the union of its children's bounds through their
+  transforms (D1851, `kb-bounds`: a bounding box, not the outline; a
+  clipPath's own clip-path does not narrow it, and a clipPath of text
+  alone, which the HTML clip path draws without fonts (so nothing of the
+  box shows), gives no bounds: the link is not cut).
+  Under a CSS transform the rectangle is its
   bounds through the box's matrix (D1531, `db-link-map`): the clips of and
   below the transformed box cut it in that box's space, those above it and a
   `clip-path`'s (recorded in the page's space) after; /QuadPoints are not
