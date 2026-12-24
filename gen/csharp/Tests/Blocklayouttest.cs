@@ -459,7 +459,7 @@ public static class Blocklayouttest {
     }
     [Xunit.Fact]
     public static void TestTheArenas() {
-        Port.AssertEq(Blocklayout.BmStride() + Tabledata.TdColdCount(), 74, "the 69 fields of D1177's row: 27 hot cells, a record pointer and 42 cold ones (D1774), and D1846's four");
+        Port.AssertEq(Blocklayout.BmStride() + Tabledata.TdColdCount(), 78, "the 69 fields of D1177's row: 27 hot cells, a record pointer and 42 cold ones (D1774), D1846's four, D1856's two, D1857's one and a spare");
         Port.Cells fresh = Port.NewCells();
         int row = Blocklayout.BmPush(fresh, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         Port.AssertEq(Blocklayout.BmAt(fresh, row, Blocklayout.BmAlignContent()), 4, "a fresh row's align-content is stretch");

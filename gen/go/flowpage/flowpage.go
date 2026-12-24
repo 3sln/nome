@@ -16,6 +16,7 @@ import (
 	"nome/footarea"
 	"nome/footpayload"
 	"nome/layoutplans"
+	"nome/lu"
 	"nome/modelmeta"
 	"nome/namedpage"
 	"nome/pagectx"
@@ -1393,8 +1394,17 @@ func fgInsetMargin(out *port.Cells, b int32, k int32, insets *port.Cells, at int
 	if insetsV[at] == 0 {
 		return 0
 	}
-	port.CellsSet(out, (b*blocklayout.BmStride())+k, insetsV[at+1])
-	tabledata.TdColdPut(out, b*blocklayout.BmStride(), blocklayout.BmEdgePct()+k, insetsV[at+2])
+	// D1857: a percentage kept where the box's are resolved already
+	// holds its part against that width, as `bm-resolve-edges-in` leaves
+	// a resolved one.
+	var eav int32 = blocklayout.BmEdgeAvailOf(out, b)
+	var ipct int32 = insetsV[at+2]
+	var ilen int32 = insetsV[at+1]
+	if (eav >= 0) && (sizing.SzIsAuto(ipct) == 0) {
+		ilen = lu.LuAdd(ilen, lu.LuScale(eav, ipct, 6400))
+	}
+	port.CellsSet(out, (b*blocklayout.BmStride())+k, ilen)
+	tabledata.TdColdPut(out, b*blocklayout.BmStride(), blocklayout.BmEdgePct()+k, ipct)
 	return 1
 }
 
@@ -1471,6 +1481,8 @@ func fgRestore(raw *port.Cells, source *port.Cells, boxes *port.Cells, out *port
 			tabledata.TdColdPut(out, row, blocklayout.BmEdgePct()+k, fgRcell(raw, rb, b, blocklayout.BmEdgePct()+k))
 			k += 1
 		}
+		// D1857: and the width they were resolved against.
+		tabledata.TdColdPut(out, row, blocklayout.BmEdgeAvail(), fgRcell(raw, rb, b, blocklayout.BmEdgeAvail()))
 		if (flags & 1) == 1 {
 			fgStyleSize(raw, rb, rn, source, sn, b, blocklayout.BmInlineSize(), blocklayout.BmInlinePct(), blocklayout.BmEdgesInlineStart(), blocklayout.BmEdgesInlineEnd(), out)
 			fgStyleCell(raw, rb, rn, b, blocklayout.BmInlinePct(), out)
@@ -1524,6 +1536,8 @@ func fgRestoreSelf(raw *port.Cells, boxes *port.Cells, out *port.Cells) int32 {
 			tabledata.TdColdPut(out, row, blocklayout.BmEdgePct()+k, fgRcell(raw, rb, b, blocklayout.BmEdgePct()+k))
 			k += 1
 		}
+		// D1857: and the width they were resolved against.
+		tabledata.TdColdPut(out, row, blocklayout.BmEdgeAvail(), fgRcell(raw, rb, b, blocklayout.BmEdgeAvail()))
 		if (flags & 1) == 1 {
 			fgStyleSizeOf(raw, rb, rn, srcIsize, srcIstart, srcIend, b, blocklayout.BmInlineSize(), blocklayout.BmInlinePct(), out)
 			fgStyleCell(raw, rb, rn, b, blocklayout.BmInlinePct(), out)

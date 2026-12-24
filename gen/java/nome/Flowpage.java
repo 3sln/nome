@@ -1264,8 +1264,17 @@ final class Flowpage {
         if (Port.cellsAt(insets, at) == 0) {
             return 0;
         }
-        Port.cellsSet(out, (b * Blocklayout.bmStride()) + k, Port.cellsAt(insets, at + 1));
-        Tabledata.tdColdPut(out, b * Blocklayout.bmStride(), Blocklayout.bmEdgePct() + k, Port.cellsAt(insets, at + 2));
+        // D1857: a percentage kept where the box's are resolved already
+        // holds its part against that width, as `bm-resolve-edges-in` leaves
+        // a resolved one.
+        int eav = Blocklayout.bmEdgeAvailOf(out, b);
+        int ipct = Port.cellsAt(insets, at + 2);
+        int ilen = Port.cellsAt(insets, at + 1);
+        if ((eav >= 0) && (Sizing.szIsAuto(ipct) == 0)) {
+            ilen = Lu.luAdd(ilen, Lu.luScale(eav, ipct, 6400));
+        }
+        Port.cellsSet(out, (b * Blocklayout.bmStride()) + k, ilen);
+        Tabledata.tdColdPut(out, b * Blocklayout.bmStride(), Blocklayout.bmEdgePct() + k, ipct);
         return 1;
     }
     public static int fgApplyInsets(Port.Cells insets, int side, Port.Cells facts, Port.Cells out) {
@@ -1335,6 +1344,8 @@ final class Flowpage {
                 Tabledata.tdColdPut(out, row, Blocklayout.bmEdgePct() + k, fgRcell(raw, rb, b, Blocklayout.bmEdgePct() + k));
                 k += 1;
             }
+            // D1857: and the width they were resolved against.
+            Tabledata.tdColdPut(out, row, Blocklayout.bmEdgeAvail(), fgRcell(raw, rb, b, Blocklayout.bmEdgeAvail()));
             if ((flags & 1) == 1) {
                 fgStyleSize(raw, rb, rn, source, sn, b, Blocklayout.bmInlineSize(), Blocklayout.bmInlinePct(), Blocklayout.bmEdgesInlineStart(), Blocklayout.bmEdgesInlineEnd(), out);
                 fgStyleCell(raw, rb, rn, b, Blocklayout.bmInlinePct(), out);
@@ -1387,6 +1398,8 @@ final class Flowpage {
                 Tabledata.tdColdPut(out, row, Blocklayout.bmEdgePct() + k, fgRcell(raw, rb, b, Blocklayout.bmEdgePct() + k));
                 k += 1;
             }
+            // D1857: and the width they were resolved against.
+            Tabledata.tdColdPut(out, row, Blocklayout.bmEdgeAvail(), fgRcell(raw, rb, b, Blocklayout.bmEdgeAvail()));
             if ((flags & 1) == 1) {
                 fgStyleSizeOf(raw, rb, rn, srcIsize, srcIstart, srcIend, b, Blocklayout.bmInlineSize(), Blocklayout.bmInlinePct(), out);
                 fgStyleCell(raw, rb, rn, b, Blocklayout.bmInlinePct(), out);

@@ -30,13 +30,14 @@
                                 rd-line-windows rd-frame-bands rd-flex-widths rd-grid-widths
                                 rd-pr-grid-end rd-pr-flex]]
             [nome.blocklayout :refer [bl-break-at bl-before bl-stride bl-line-count
-                                      bl-content-inline bm-at bm-count bm-grid-rowtab bm-edges-inline-start bm-edges-block-start bm-stride bm-edge-pct bm-margin-block-start bm-inline-size bm-inline-pct bm-inline-pct-add bm-min-inline-size bm-max-inline-size
+                                      bl-content-inline bm-at bm-count bm-grid-rowtab bm-edges-inline-start bm-edges-block-start bm-stride bm-edge-pct bm-edge-avail bm-edge-avail-of bm-margin-block-start bm-inline-size bm-inline-pct bm-inline-pct-add bm-min-inline-size bm-max-inline-size
                                       bm-bound-pct bm-border-box bm-block-size bm-block-pct bm-block-pct-add
                                       bm-min-block bm-max-block bm-block-bound-pct bm-resolve-blocks
                                       bm-edges-inline-end bm-edges-block-end
                                       bm-grid-x bm-grid-row bm-grid-rows bm-grid-w bl-decoration bm-flex-dir
                                       bl-split-base]]
-            [nome.sizing :refer [sz-auto]]
+            [nome.sizing :refer [sz-auto sz-is-auto]]
+            [nome.lu :refer [lu-add lu-scale]]
             [nome.fragment :refer [fr-at ff-inline-size]]
             [nome.tablelayout :refer [tl-widths]]
             [nome.tabledata :refer [td-base td-at td-rows td-nrows td-wrapper td-cold-get td-cold-put td-cold td-cold-base td-cold-default td-cold-tag td-cold-width td-cold-count td-cold-owned td-field-get td-field-put]]
@@ -1084,8 +1085,15 @@
   (comment "Margin `k` (2 inline-start, 3 inline-end) of box `b` from the")
   (comment "inset at `at`, unless it is `auto`.")
   (if (== (cells-at insets at) 0) (return 0))
-  (cells-set out (+ (* b (bm-stride)) k) (cells-at insets (+ at 1)))
-  (td-cold-put out (* b (bm-stride)) (+ (bm-edge-pct) k) (cells-at insets (+ at 2)))
+  (comment "D1857: a percentage kept where the box's are resolved already")
+  (comment "holds its part against that width, as `bm-resolve-edges-in` leaves")
+  (comment "a resolved one.")
+  (let [^I32 eav (bm-edge-avail-of out b) ^I32 ipct (cells-at insets (+ at 2))
+        ^:mut ^I32 ilen (cells-at insets (+ at 1))]
+    (if (and (>= eav 0) (== (sz-is-auto ipct) 0))
+      (set ilen (lu-add ilen (lu-scale eav ipct 6400))))
+    (cells-set out (+ (* b (bm-stride)) k) ilen)
+    (td-cold-put out (* b (bm-stride)) (+ (bm-edge-pct) k) ipct))
   (return 1))
 
 (defn ^:pub ^I32 fg-apply-insets [^Cells insets ^I32 side ^Cells facts ^:mut ^Cells out]
@@ -1140,6 +1148,8 @@
               (do (cells-set out (+ row k) (fg-rcell raw rb b k))
                   (td-cold-put out row (+ (bm-edge-pct) k) (fg-rcell raw rb b (+ (bm-edge-pct) k)))
                   (set k (+ k 1))))
+            (comment "D1857: and the width they were resolved against.")
+            (td-cold-put out row (bm-edge-avail) (fg-rcell raw rb b (bm-edge-avail)))
             (if (== (bit-and flags 1) 1)
               (do (fg-style-size raw rb rn source sn b (bm-inline-size) (bm-inline-pct)
                                   (bm-edges-inline-start) (bm-edges-inline-end) out)
@@ -1193,6 +1203,8 @@
               (do (cells-set out (+ row k) (fg-rcell raw rb b k))
                   (td-cold-put out row (+ (bm-edge-pct) k) (fg-rcell raw rb b (+ (bm-edge-pct) k)))
                   (set k (+ k 1))))
+            (comment "D1857: and the width they were resolved against.")
+            (td-cold-put out row (bm-edge-avail) (fg-rcell raw rb b (bm-edge-avail)))
             (if (== (bit-and flags 1) 1)
               (do (fg-style-size-of raw rb rn src-isize src-istart src-iend b (bm-inline-size) (bm-inline-pct) out)
                   (fg-style-cell raw rb rn b (bm-inline-pct) out)

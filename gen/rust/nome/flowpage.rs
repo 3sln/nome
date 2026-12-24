@@ -13,6 +13,7 @@ use crate::nome::dom::*;
 use crate::nome::footarea::*;
 use crate::nome::footpayload::*;
 use crate::nome::layoutplans::*;
+use crate::nome::lu::*;
 use crate::nome::modelmeta::*;
 use crate::nome::namedpage::*;
 use crate::nome::pagectx::*;
@@ -1291,8 +1292,17 @@ pub(crate) fn fg_inset_margin(mut out: &mut crate::port::Cells, b: i32, k: i32, 
     if crate::port::cells_at(insets, at) == 0 {
         return 0;
     }
-    crate::port::cells_set(out, (b * bm_stride()) + k, crate::port::cells_at(insets, at + 1));
-    td_cold_put(out, b * bm_stride(), bm_edge_pct() + k, crate::port::cells_at(insets, at + 2));
+    // D1857: a percentage kept where the box's are resolved already
+    // holds its part against that width, as `bm-resolve-edges-in` leaves
+    // a resolved one.
+    let eav: i32 = bm_edge_avail_of(out, b);
+    let ipct: i32 = crate::port::cells_at(insets, at + 2);
+    let mut ilen: i32 = crate::port::cells_at(insets, at + 1);
+    if (eav >= 0) && (sz_is_auto(ipct) == 0) {
+        ilen = lu_add(ilen, lu_scale(eav, ipct, 6400));
+    }
+    crate::port::cells_set(out, (b * bm_stride()) + k, ilen);
+    td_cold_put(out, b * bm_stride(), bm_edge_pct() + k, ipct);
     return 1;
 }
 pub fn fg_apply_insets(insets: &mut crate::port::Cells, side: i32, facts: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
@@ -1362,6 +1372,8 @@ pub(crate) fn fg_restore(raw: &mut crate::port::Cells, source: &mut crate::port:
             td_cold_put(out, row, bm_edge_pct() + k, fg_rcell(raw, rb, b, bm_edge_pct() + k));
             k += 1;
         }
+        // D1857: and the width they were resolved against.
+        td_cold_put(out, row, bm_edge_avail(), fg_rcell(raw, rb, b, bm_edge_avail()));
         if (flags & 1) == 1 {
             fg_style_size(raw, rb, rn, source, sn, b, bm_inline_size(), bm_inline_pct(), bm_edges_inline_start(), bm_edges_inline_end(), out);
             fg_style_cell(raw, rb, rn, b, bm_inline_pct(), out);
@@ -1414,6 +1426,8 @@ pub(crate) fn fg_restore_self(raw: &mut crate::port::Cells, boxes: &mut crate::p
             td_cold_put(out, row, bm_edge_pct() + k, fg_rcell(raw, rb, b, bm_edge_pct() + k));
             k += 1;
         }
+        // D1857: and the width they were resolved against.
+        td_cold_put(out, row, bm_edge_avail(), fg_rcell(raw, rb, b, bm_edge_avail()));
         if (flags & 1) == 1 {
             fg_style_size_of(raw, rb, rn, src_isize, src_istart, src_iend, b, bm_inline_size(), bm_inline_pct(), out);
             fg_style_cell(raw, rb, rn, b, bm_inline_pct(), out);

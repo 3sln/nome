@@ -1455,7 +1455,8 @@ func RdMarginsSafeCount(model *port.Cells, n int32) int32 {
 			if blocklayout.BlMargin(blocklayout.BmAt(model, b, e)) < 0 {
 				return 0
 			}
-			if sizing.SzIsAuto(tabledata.TdColdGet(model, b*blocklayout.BmStride(), blocklayout.BmEdgePct()+e)) == 0 {
+			// D1857: a kept percentage is pending until first resolved.
+			if (sizing.SzIsAuto(tabledata.TdColdGet(model, b*blocklayout.BmStride(), blocklayout.BmEdgePct()+e)) == 0) && (blocklayout.BmEdgeAvailOf(model, b) < 0) {
 				return 0
 			}
 			e += 1
@@ -3985,6 +3986,66 @@ func rdSpSizes(frags *port.Cells, links *port.Cells, f int32, sizes *port.Cells)
 	return 0
 }
 
+func rdSpFrozen(model *port.Cells, facts *port.Cells, frags *port.Cells, links *port.Cells, f int32) int32 {
+	// D1856: each grid item under `f` that `bm-resolve-blocks-in` marked
+	// (`bm-grid-frozen` -2) gets, from its first fragment, the border-box
+	// block size its content gave before its area stretched or sized it:
+	// its in-flow children's and floats' extent, within its own `min-height`
+	// and `max-height`, and its block edges -- what the rows were sized
+	// from while its children's percentages were `auto`. Preorder.
+	if f < 0 {
+		return 0
+	}
+	var b int32 = fragment.FrAt(frags, f, fragment.FfBox())
+	if (b >= 0) && (b < blocklayout.BmCount(model)) {
+		if blocklayout.BmAt(model, b, blocklayout.BmGridFrozen()) == -2 {
+			var n int32 = fragment.FrAt(frags, f, fragment.FfCount())
+			var es int32 = lu.LuClamp(blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart()))
+			var ee int32 = lu.LuClamp(blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockEnd()))
+			var hi int32 = blocklayout.BmBlockMaxOf(model, b)
+			var extent int32 = es
+			var k int32 = 0
+			for k < n {
+				var c int32 = fragment.FrChild(frags, links, f, k)
+				var cb int32 = fragment.FrAt(frags, c, fragment.FfBox())
+				var counts int32 = 1
+				if cb >= 0 {
+					if (adjoin.AfAt(facts, cb, adjoin.AfFlow()) != 1) && (blocklayout.BmAt(model, cb, blocklayout.BmFloat()) == 0) {
+						counts = 0
+					}
+				}
+				if counts == 1 {
+					var e int32 = (fragment.FrChildBlock(frags, links, f, k) + fragment.FrAt(frags, c, fragment.FfBlockSize())) + blocklayout.BlMargin(blocklayout.BmAt(model, cb, blocklayout.BmMarginBlockEnd()))
+					if e > extent {
+						extent = e
+					}
+				}
+				k += 1
+			}
+			var content int32 = extent - es
+			if (hi >= 0) && (content > hi) {
+				content = hi
+			}
+			if content < blocklayout.BmAt(model, b, blocklayout.BmMinBlock()) {
+				content = blocklayout.BmAt(model, b, blocklayout.BmMinBlock())
+			}
+			if content < 0 {
+				content = 0
+			}
+			tabledata.TdColdPut(model, b*blocklayout.BmStride(), blocklayout.BmGridFrozen(), content+(es+ee))
+		}
+	}
+	var total int32 = fragment.FrAt(frags, f, fragment.FfCount())
+	var j int32 = 0
+	for j < total {
+		// Rust E0499: the child bound before the call.
+		var fc int32 = fragment.FrChild(frags, links, f, j)
+		rdSpFrozen(model, facts, frags, links, fc)
+		j += 1
+	}
+	return 0
+}
+
 func RdUnwrittenHide(model *port.Cells, boxes *port.Cells, kids *port.Cells, auto *port.Cells, save *port.Cells) int32 {
 	modelV := model.V
 	autoV := auto.V
@@ -4108,6 +4169,7 @@ func RdStretchPcts(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids
 		b += 1
 	}
 	rdSpSizes(sfrags, slinks, rf, sizes)
+	rdSpFrozen(model, facts, sfrags, slinks, rf)
 	b = 0
 	for rsp < n {
 		b = boxtree.BxRanked(boxes, rsp)

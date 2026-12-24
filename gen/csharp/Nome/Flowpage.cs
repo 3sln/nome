@@ -1264,8 +1264,17 @@ internal static class Flowpage {
         if (Port.CellsAt(insets, at) == 0) {
             return 0;
         }
-        Port.CellsSet(@out, (b * Blocklayout.BmStride()) + k, Port.CellsAt(insets, at + 1));
-        Tabledata.TdColdPut(@out, b * Blocklayout.BmStride(), Blocklayout.BmEdgePct() + k, Port.CellsAt(insets, at + 2));
+        // D1857: a percentage kept where the box's are resolved already
+        // holds its part against that width, as `bm-resolve-edges-in` leaves
+        // a resolved one.
+        int eav = Blocklayout.BmEdgeAvailOf(@out, b);
+        int ipct = Port.CellsAt(insets, at + 2);
+        int ilen = Port.CellsAt(insets, at + 1);
+        if ((eav >= 0) && (Sizing.SzIsAuto(ipct) == 0)) {
+            ilen = Lu.LuAdd(ilen, Lu.LuScale(eav, ipct, 6400));
+        }
+        Port.CellsSet(@out, (b * Blocklayout.BmStride()) + k, ilen);
+        Tabledata.TdColdPut(@out, b * Blocklayout.BmStride(), Blocklayout.BmEdgePct() + k, ipct);
         return 1;
     }
     public static int FgApplyInsets(Port.Cells insets, int side, Port.Cells facts, Port.Cells @out) {
@@ -1335,6 +1344,8 @@ internal static class Flowpage {
                 Tabledata.TdColdPut(@out, row, Blocklayout.BmEdgePct() + k, FgRcell(raw, rb, b, Blocklayout.BmEdgePct() + k));
                 k += 1;
             }
+            // D1857: and the width they were resolved against.
+            Tabledata.TdColdPut(@out, row, Blocklayout.BmEdgeAvail(), FgRcell(raw, rb, b, Blocklayout.BmEdgeAvail()));
             if ((flags & 1) == 1) {
                 FgStyleSize(raw, rb, rn, source, sn, b, Blocklayout.BmInlineSize(), Blocklayout.BmInlinePct(), Blocklayout.BmEdgesInlineStart(), Blocklayout.BmEdgesInlineEnd(), @out);
                 FgStyleCell(raw, rb, rn, b, Blocklayout.BmInlinePct(), @out);
@@ -1387,6 +1398,8 @@ internal static class Flowpage {
                 Tabledata.TdColdPut(@out, row, Blocklayout.BmEdgePct() + k, FgRcell(raw, rb, b, Blocklayout.BmEdgePct() + k));
                 k += 1;
             }
+            // D1857: and the width they were resolved against.
+            Tabledata.TdColdPut(@out, row, Blocklayout.BmEdgeAvail(), FgRcell(raw, rb, b, Blocklayout.BmEdgeAvail()));
             if ((flags & 1) == 1) {
                 FgStyleSizeOf(raw, rb, rn, srcIsize, srcIstart, srcIend, b, Blocklayout.BmInlineSize(), Blocklayout.BmInlinePct(), @out);
                 FgStyleCell(raw, rb, rn, b, Blocklayout.BmInlinePct(), @out);

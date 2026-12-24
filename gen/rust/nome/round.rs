@@ -1382,7 +1382,8 @@ pub fn rd_margins_safe_count(model: &mut crate::port::Cells, n: i32) -> i32 {
             if bl_margin(bm_at(model, b, e)) < 0 {
                 return 0;
             }
-            if sz_is_auto(td_cold_get(model, b * bm_stride(), bm_edge_pct() + e)) == 0 {
+            // D1857: a kept percentage is pending until first resolved.
+            if (sz_is_auto(td_cold_get(model, b * bm_stride(), bm_edge_pct() + e)) == 0) && (bm_edge_avail_of(model, b) < 0) {
                 return 0;
             }
             e += 1;
@@ -3714,6 +3715,65 @@ pub(crate) fn rd_sp_sizes(frags: &mut crate::port::Cells, links: &mut crate::por
     }
     return 0;
 }
+pub(crate) fn rd_sp_frozen(mut model: &mut crate::port::Cells, facts: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, f: i32) -> i32 {
+    // D1856: each grid item under `f` that `bm-resolve-blocks-in` marked
+    // (`bm-grid-frozen` -2) gets, from its first fragment, the border-box
+    // block size its content gave before its area stretched or sized it:
+    // its in-flow children's and floats' extent, within its own `min-height`
+    // and `max-height`, and its block edges -- what the rows were sized
+    // from while its children's percentages were `auto`. Preorder.
+    if f < 0 {
+        return 0;
+    }
+    let b: i32 = fr_at(frags, f, ff_box());
+    if (b >= 0) && (b < bm_count(model)) {
+        if bm_at(model, b, bm_grid_frozen()) == -2 {
+            let n: i32 = fr_at(frags, f, ff_count());
+            let es: i32 = lu_clamp(bm_at(model, b, bm_edges_block_start()));
+            let ee: i32 = lu_clamp(bm_at(model, b, bm_edges_block_end()));
+            let hi: i32 = bm_block_max_of(model, b);
+            let mut extent: i32 = es;
+            let mut k: i32 = 0;
+            while k < n {
+                let c: i32 = fr_child(frags, links, f, k);
+                let cb: i32 = fr_at(frags, c, ff_box());
+                let mut counts: i32 = 1;
+                if cb >= 0 {
+                    if (af_at(facts, cb, af_flow()) != 1) && (bm_at(model, cb, bm_float()) == 0) {
+                        counts = 0;
+                    }
+                }
+                if counts == 1 {
+                    let e: i32 = (fr_child_block(frags, links, f, k) + fr_at(frags, c, ff_block_size())) + bl_margin(bm_at(model, cb, bm_margin_block_end()));
+                    if e > extent {
+                        extent = e;
+                    }
+                }
+                k += 1;
+            }
+            let mut content: i32 = extent - es;
+            if (hi >= 0) && (content > hi) {
+                content = hi;
+            }
+            if content < bm_at(model, b, bm_min_block()) {
+                content = bm_at(model, b, bm_min_block());
+            }
+            if content < 0 {
+                content = 0;
+            }
+            td_cold_put(model, b * bm_stride(), bm_grid_frozen(), content + (es + ee));
+        }
+    }
+    let total: i32 = fr_at(frags, f, ff_count());
+    let mut j: i32 = 0;
+    while j < total {
+        // Rust E0499: the child bound before the call.
+        let fc: i32 = fr_child(frags, links, f, j);
+        rd_sp_frozen(model, facts, frags, links, fc);
+        j += 1;
+    }
+    return 0;
+}
 pub fn rd_unwritten_hide(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, auto: &mut crate::port::Cells, mut save: &mut crate::port::Cells) -> i32 {
     // D1583: a block size THE TEXT PASS WROTE (`auto` 1: its lines'
     // height, the box's own `auto`) is not a definite one, so it is
@@ -3827,6 +3887,7 @@ pub fn rd_stretch_pcts(mut model: &mut crate::port::Cells, mut facts: &mut crate
         b += 1;
     }
     rd_sp_sizes(sfrags, slinks, rf, sizes);
+    rd_sp_frozen(model, facts, sfrags, slinks, rf);
     b = 0;
     while rsp < n {
         b = bx_ranked(boxes, rsp);

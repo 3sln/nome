@@ -1349,7 +1349,8 @@ final class Round {
                 if (Blocklayout.blMargin(Blocklayout.bmAt(model, b, e)) < 0) {
                     return 0;
                 }
-                if (Sizing.szIsAuto(Tabledata.tdColdGet(model, b * Blocklayout.bmStride(), Blocklayout.bmEdgePct() + e)) == 0) {
+                // D1857: a kept percentage is pending until first resolved.
+                if ((Sizing.szIsAuto(Tabledata.tdColdGet(model, b * Blocklayout.bmStride(), Blocklayout.bmEdgePct() + e)) == 0) && (Blocklayout.bmEdgeAvailOf(model, b) < 0)) {
                     return 0;
                 }
                 e += 1;
@@ -3681,6 +3682,65 @@ final class Round {
         }
         return 0;
     }
+    public static int rdSpFrozen(Port.Cells model, Port.Cells facts, Port.Cells frags, Port.Cells links, int f) {
+        // D1856: each grid item under `f` that `bm-resolve-blocks-in` marked
+        // (`bm-grid-frozen` -2) gets, from its first fragment, the border-box
+        // block size its content gave before its area stretched or sized it:
+        // its in-flow children's and floats' extent, within its own `min-height`
+        // and `max-height`, and its block edges -- what the rows were sized
+        // from while its children's percentages were `auto`. Preorder.
+        if (f < 0) {
+            return 0;
+        }
+        int b = Fragment.frAt(frags, f, Fragment.ffBox());
+        if ((b >= 0) && (b < Blocklayout.bmCount(model))) {
+            if (Blocklayout.bmAt(model, b, Blocklayout.bmGridFrozen()) == -2) {
+                int n = Fragment.frAt(frags, f, Fragment.ffCount());
+                int es = Lu.luClamp(Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart()));
+                int ee = Lu.luClamp(Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockEnd()));
+                int hi = Blocklayout.bmBlockMaxOf(model, b);
+                int extent = es;
+                int k = 0;
+                while (k < n) {
+                    int c = Fragment.frChild(frags, links, f, k);
+                    int cb = Fragment.frAt(frags, c, Fragment.ffBox());
+                    int counts = 1;
+                    if (cb >= 0) {
+                        if ((Adjoin.afAt(facts, cb, Adjoin.afFlow()) != 1) && (Blocklayout.bmAt(model, cb, Blocklayout.bmFloat()) == 0)) {
+                            counts = 0;
+                        }
+                    }
+                    if (counts == 1) {
+                        int e = (Fragment.frChildBlock(frags, links, f, k) + Fragment.frAt(frags, c, Fragment.ffBlockSize())) + Blocklayout.blMargin(Blocklayout.bmAt(model, cb, Blocklayout.bmMarginBlockEnd()));
+                        if (e > extent) {
+                            extent = e;
+                        }
+                    }
+                    k += 1;
+                }
+                int content = extent - es;
+                if ((hi >= 0) && (content > hi)) {
+                    content = hi;
+                }
+                if (content < Blocklayout.bmAt(model, b, Blocklayout.bmMinBlock())) {
+                    content = Blocklayout.bmAt(model, b, Blocklayout.bmMinBlock());
+                }
+                if (content < 0) {
+                    content = 0;
+                }
+                Tabledata.tdColdPut(model, b * Blocklayout.bmStride(), Blocklayout.bmGridFrozen(), content + (es + ee));
+            }
+        }
+        int total = Fragment.frAt(frags, f, Fragment.ffCount());
+        int j = 0;
+        while (j < total) {
+            // Rust E0499: the child bound before the call.
+            int fc = Fragment.frChild(frags, links, f, j);
+            rdSpFrozen(model, facts, frags, links, fc);
+            j += 1;
+        }
+        return 0;
+    }
     public static int rdUnwrittenHide(Port.Cells model, Port.Cells boxes, Port.Cells kids, Port.Cells auto, Port.Cells save) {
         // D1583: a block size THE TEXT PASS WROTE (`auto` 1: its lines'
         // height, the box's own `auto`) is not a definite one, so it is
@@ -3794,6 +3854,7 @@ final class Round {
             b += 1;
         }
         rdSpSizes(sfrags, slinks, rf, sizes);
+        rdSpFrozen(model, facts, sfrags, slinks, rf);
         b = 0;
         while (rsp < n) {
             b = Boxtree.bxRanked(boxes, rsp);

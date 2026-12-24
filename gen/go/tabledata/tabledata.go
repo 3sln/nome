@@ -26,7 +26,7 @@ func TdColdBase() int32 {
 }
 
 func TdColdCount() int32 {
-	return 46
+	return 50
 }
 
 func TdColdTag() int32 {
@@ -34,7 +34,7 @@ func TdColdTag() int32 {
 }
 
 func TdColdWidth() int32 {
-	return 48
+	return 52
 }
 
 func TdColdDefault(field int32) int32 {

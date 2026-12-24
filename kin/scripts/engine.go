@@ -6546,6 +6546,57 @@ func main() {
         // the same.
         check("D1847 a stretched grid item is no taller than its max-height",vis(hz,oc,`<div style="display:grid;grid-template-rows:100px"><div class=g style="max-height:40px"></div></div>`,false),"1 p0 [Gr0,0,25600,2560]")
         check("D1847 nor shorter than its min-height",vis(hz,oc,`<div style="display:grid;grid-template-rows:100px"><div class=g style="min-height:140px"></div></div>`,false),"1 p0 [Gr0,0,25600,8960]")
+        // D1856 (D1846's leftovers): AN ITEM'S AREA IS DEFINITE ONCE THE ROWS
+        // ARE SIZED (css-grid-2 11.1: `The grid area's width and height are
+        // considered definite for this purpose`), so the percentage heights of
+        // the children of an item that waits for it -- its own percentage
+        // height kept for the area, or stretched to it -- resolve against it,
+        // after an unpaginated layout sizes it (`rd-stretch-pcts`, D1457's
+        // pass); the rows are sized as before (css-sizing-3 5.2.1c: cyclic,
+        // `auto`), the item's contribution frozen at that size
+        // (`bm-grid-frozen`). A table item's percentage height is of its area
+        // too, a kept `calc()` maximum keeps its length. Local headless Chrome
+        // the same on every row (data/d1856/chrome.txt).
+        g2:=`<div style="display:grid;grid-template-rows:auto auto;height:200px">%s<div class=r style="height:20px"></div></div>`
+        check("D1856 a 100% item's child: 50% of the 100px row it was sized to",vis(hz,oc,fmt.Sprintf(g2,`<div class=g style="height:100%"><div class=b style="height:50%"></div><div style="height:20px"></div></div>`),false),"1 p0 [Gr0,0,25600,6400 B0,0,25600,3200 R0,6400,25600,1280]")
+        check("D1856 a stretched item's child: 50% of its 100px row",vis(hz,oc,fmt.Sprintf(g2,`<div class=g><div class=b style="height:50%"></div><div style="height:20px"></div></div>`),false),"1 p0 [Gr0,0,25600,6400 B0,0,25600,3200 R0,6400,25600,1280]")
+        check("D1856 and the rows stay what the cyclic percentage gave: a 100% child and padding",vis(hz,oc,fmt.Sprintf(g2,`<div class=g style="padding-top:10px"><div class=b style="height:100%"></div><div style="height:20px"></div></div>`),false),"1 p0 [Gr0,0,25600,6720 B0,640,25600,6080 R0,6720,25600,1280]")
+        check("D1856 an auto-height grid's stretched item: 50% of its 100px row",vis(hz,oc,`<div style="display:grid;grid-template-columns:1fr 1fr"><div class=g><div class=b style="height:50%"></div></div><div class=r style="height:100px"></div></div>`,false),"1 p0 [Gr0,0,12800,6400 B0,0,12800,3200 R12800,0,12800,6400]")
+        check("D1856 a page down, the item's first fragment sizes it",vis(hz,oc,`<div style="height:150px"></div>`+fmt.Sprintf(g2,`<div class=g><div class=b style="height:50%"></div><div style="height:20px"></div></div>`),false),"2 p0 [Gr0,9600,25600,3200 B0,9600,25600,3200] p1 [Gr0,0,25600,3200 R0,3200,25600,1280]")
+        check("D1856 (control) an align-self: start item's child stays auto",vis(hz,oc,fmt.Sprintf(g2,`<div class=g style="align-self:start"><div class=b style="height:50%"></div><div style="height:20px"></div></div>`),false),"1 p0 [Gr0,0,25600,1280 R0,6400,25600,1280]")
+        check("D1856 a table item's percentage height is of its area: 50% of a 40px row",vis(hz,oc,`<div style="display:grid;grid-template-rows:auto auto;height:100px"><table class=g style="height:50%;border-spacing:0"><tr><td style="padding:0"></td></tr></table><div class=r style="height:20px"></div></div>`,false),"1 p0 [Gr0,0,25600,1280 R0,2560,25600,1280]")
+        check("D1856 a kept calc() max-height keeps its length: 50% of 80 + 10px",vis(hz,oc,fmt.Sprintf(gpm,"100px",`<div class=g style="max-height:calc(50% + 10px)"><div style="height:80px"></div></div>`),false),"1 p0 [Gr0,0,25600,3200 R0,5120,25600,1280]")
+        // D1857: 12.6 UNDER A max-height. An `auto` height is sized as under a
+        // max-content constraint (12.1), so 12.6's free space is infinite and
+        // takes each row to its growth limit -- `If this would cause the grid
+        // to be larger than the grid container's inner size as limited by its
+        // max-width/height, then redo this step, treating the available grid
+        // space as equal to the grid container's inner size when it's sized to
+        // its max-width/height`. 02min's items under `max-height: 60px`: bases
+        // 0 and 20, the 40px the maximum leaves to row one. Local headless
+        // Chrome does not redo the step (80 + 20, its print and screen
+        // layouts both); the spec governs.
+        gmx:=`<div style="display:grid;grid-template-rows:auto auto;max-height:%s"><div style="min-height:0"><div class=b style="height:80px"></div></div><div class=r style="height:20px"></div></div>`
+        check("D1857 12.6 is redone against a max-height: 40 + 20 in 60px",vis(hz,oc,fmt.Sprintf(gmx,"60px"),false),"1 p0 [B0,0,25600,5120 R0,2560,25600,1280]")
+        check("D1857 (control) a max-height the rows' limits fit: 80 + 20",vis(hz,oc,fmt.Sprintf(gmx,"200px"),false),"1 p0 [B0,0,25600,5120 R0,5120,25600,1280]")
+        // D1857: A PERCENTAGE MARGIN, PADDING, min-width OR max-width UNDER A
+        // BOX WHOSE WIDTH ITS CONTENT DECIDES IS CYCLIC (css-sizing-3 5.2.1c):
+        // it resolves against nought for the box's intrinsic contribution
+        // (`max-width` behaves as `none`), then against the used width. nome
+        // resolved it once, against the width the first walk saw -- the
+        // shrink-to-fit box's containing block -- and kept that in both
+        // (data/d1846's r2-r5: an inline-block's `padding-left: 50%` child made
+        // it 300px where local headless Chrome makes it 100px with a 50px
+        // padding). Kept now, resolved again against the used width
+        // (`bm-edge-avail`), and taken off the contribution (`in-outer`).
+        check("D1857 an inline-block's child's padding-left: 50% is nought for its width, then 50% of it",vis(hz,oc,`<div class=b style="display:inline-block;vertical-align:top"><div style="padding-left:50%;height:20px"><div class=r style="width:100px;height:20px"></div></div></div>`,false),"1 p0 [B0,0,6400,1280 R3200,0,6400,1280]")
+        check("D1857 a cell's child's margin-left: 50%",vis(hz,oc,`<table style="border-spacing:0"><tr><td class=b style="padding:0"><div class=r style="margin-left:50%;width:100px;height:20px"></div></td></tr></table>`,false),"1 p0 [B0,0,6400,1280 R3200,0,6400,1280]")
+        check("D1857 an auto grid column's item's child's min-width: 50%",vis(hz,oc,`<div style="display:grid;grid-template-columns:auto 1fr"><div class=b><div class=r style="min-width:50%;width:0;height:20px"></div><div style="width:100px;height:10px"></div></div></div>`,false),"1 p0 [B0,0,6400,1920 R0,0,3200,1280]")
+        check("D1857 a float's child's max-width: 50% is none for its width, then 50% of it",vis(hz,oc,`<div class=b style="float:left"><div class=r style="max-width:50%;height:20px"><div style="width:300px"></div></div></div>`,false),"1 p0 [B0,0,19200,1280 R0,0,9600,1280]")
+        check("D1857 a flex item's child's padding-left: 50%",vis(hz,oc,`<div style="display:flex"><div class=b><div style="padding-left:50%;height:20px"><div class=r style="width:100px;height:20px"></div></div></div></div>`,false),"1 p0 [B0,0,6400,1280 R3200,0,6400,1280]")
+        check("D1857 a calc() margin keeps its length in the contribution",vis(hz,oc,`<div class=b style="display:inline-block;vertical-align:top"><div class=r style="margin-left:calc(20% + 10px);width:100px;height:20px"></div></div>`,false),"1 p0 [B0,0,7040,1280 R2048,0,6400,1280]")
+        check("D1857 (control) the inline-block's own padding-left: 10% is of its containing block",vis(hz,oc,`<div class=b style="display:inline-block;vertical-align:top;padding-left:10%"><div class=r style="width:100px;height:20px"></div></div>`,false),"1 p0 [B0,0,8960,1280 R2560,0,6400,1280]")
+        check("D1857 (control) under a definite width it is of that width",vis(hz,oc,`<div style="width:200px"><div class=b style="padding-left:10%"><div class=r style="width:100px;height:20px"></div></div></div>`,false),"1 p0 [B0,0,12800,1280 R1280,0,6400,1280]")
     }
 
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON

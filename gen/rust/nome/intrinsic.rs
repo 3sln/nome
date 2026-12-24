@@ -136,6 +136,15 @@ pub(crate) fn in_margin(v: i32) -> i32 {
     }
     return lu_clamp(v);
 }
+pub(crate) fn in_pct_part(model: &mut crate::port::Cells, r#box: i32, k: i32, avail: i32) -> i32 {
+    // D1857: what percentage edge `k` of `box` (`bm-edge-pct`'s order)
+    // added against `avail`, nought where it has none.
+    let pct: i32 = bm_at(model, r#box, bm_edge_pct() + k);
+    if sz_is_auto(pct) == 1 {
+        return 0;
+    }
+    return lu_scale(avail, pct, 6400);
+}
 pub fn in_outer(model: &mut crate::port::Cells, r#box: i32, inner: i32) -> i32 {
     // A contribution: the box's own inline margins and edges around
     // `inner`.
@@ -152,7 +161,22 @@ pub fn in_outer(model: &mut crate::port::Cells, r#box: i32, inner: i32) -> i32 {
     // sensible reading anyway: an auto margin is solved for out of the
     // space that is left, and intrinsic sizing is the question of how
     // much space there has to be.
-    return lu_add(lu_add(lu_add(lu_add(inner, in_margin(bm_at(model, r#box, bm_margin_inline_start()))), in_margin(bm_at(model, r#box, bm_margin_inline_end()))), lu_clamp(bm_at(model, r#box, bm_edges_inline_start()))), lu_clamp(bm_at(model, r#box, bm_edges_inline_end())));
+    // D1857: A PERCENTAGE MARGIN OR PADDING RESOLVES AGAINST NOUGHT for
+    // the contribution (css-sizing-3 5.2.1c: cyclic, since the width it
+    // is of is the one being found), so what its last resolution added
+    // (`bm-edge-avail`) is taken off each side; a `calc()`'s length stays.
+    let eav: i32 = bm_edge_avail_of(model, r#box);
+    let mut ms: i32 = in_margin(bm_at(model, r#box, bm_margin_inline_start()));
+    let mut me: i32 = in_margin(bm_at(model, r#box, bm_margin_inline_end()));
+    let mut ps: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start()));
+    let mut pe: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_end()));
+    if eav >= 0 {
+        ms = lu_sub(ms, in_pct_part(model, r#box, 2, eav));
+        me = lu_sub(me, in_pct_part(model, r#box, 3, eav));
+        ps = lu_clamp(lu_sub(ps, in_pct_part(model, r#box, 6, eav)));
+        pe = lu_clamp(lu_sub(pe, in_pct_part(model, r#box, 7, eav)));
+    }
+    return lu_add(lu_add(lu_add(lu_add(inner, ms), me), ps), pe);
 }
 pub(crate) fn in_is_float(facts: &mut crate::port::Cells, model: &mut crate::port::Cells, kid: i32) -> i32 {
     // Whether `kid` is a float: out of flow (`af-flow` 0) AND

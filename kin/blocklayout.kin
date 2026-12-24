@@ -276,6 +276,28 @@
 (defn ^:pub ^I32 bm-grid-min-pct [] (return (+ (td-cold-base) 43)))
 (defn ^:pub ^I32 bm-grid-max-pct [] (return (+ (td-cold-base) 44)))
 (defn ^:pub ^I32 bm-grid-pct-edges [] (return (+ (td-cold-base) 45)))
+;; D1856: AND WHAT A KEPT `max-height: calc(P% + L)` ADDS, L, which the
+;; maximum's cell held until `none` took it for the sizing (`sz-auto` for
+;; none); and THE ITEM'S FROZEN CONTRIBUTION: a grid item whose children's
+;; percentage heights wait for its sized area (11.1) is marked -2 by
+;; `bm-resolve-blocks-in`, and `rd-stretch-pcts` writes there the border-box
+;; block size it had before its area stretched or sized it -- its content with
+;; those percentages `auto` (css-sizing-3 5.2.1c) -- so that the rows, sized
+;; again once the percentages resolve, are what they were.
+(defn ^:pub ^I32 bm-grid-max-add [] (return (+ (td-cold-base) 46)))
+(defn ^:pub ^I32 bm-grid-frozen [] (return (+ (td-cold-base) 47)))
+;; D1857: AND THE WIDTH A BOX'S PERCENTAGE MARGINS, PADDINGS AND INLINE CLAMPS
+;; WERE LAST RESOLVED AGAINST, `sz-auto` for never. css-sizing-3 5.2.1c: under
+;; a box whose width its content decides (a shrink-to-fit inline-block or
+;; float, a flex or grid item, a table cell) such a percentage is cyclic -- it
+;; resolves against nought for the intrinsic contribution and against the
+;; final width for layout. The percentages are kept (`bm-edge-pct`,
+;; `bm-bound-pct`) and resolved again when the containing block's width
+;; changes (`bm-resolve-edges-in`); this is what the cells hold already, so
+;; `in-outer` can take it off a contribution. A width a SETTLED walk gave
+;; (`bl-content-final`) is stored as itself and is final; one an unsettled
+;; walk gave as -1 - width, which a later walk may replace.
+(defn ^:pub ^I32 bm-edge-avail [] (return (+ (td-cold-base) 48)))
 ;; AND A FLEX CONTAINER'S `align-content` (D960), as `nome.flexcross` spells
 ;; it; `normal` is `stretch` for a flex container (css-align-3 §5.3.3).
 (defn ^:pub ^I32 bm-align-content [] (return (+ (td-cold-base) 40)))
@@ -418,14 +440,26 @@
 ;; Only bounds that are lengths of the content box by now are applied -- a
 ;; percentage one still pending, or a border-box one not yet converted, is
 ;; layout's as before.
+(defn ^:pub ^I32 bm-edge-avail-of [^Cells model ^I32 box]
+  (comment "D1857: the width box `box`'s kept percentage edges are resolved")
+  (comment "against now (`bm-edge-avail`, decoded), -1 for none.")
+  (if (< box 0) (return -1))
+  (if (>= box (bm-count model)) (return -1))
+  (let [^I32 v (td-cold-get model (* box (bm-stride)) (bm-edge-avail))]
+    (if (== (sz-is-auto v) 1) (return -1))
+    (if (< v 0) (return (- -1 v)))
+    (return v)))
+
 (defn ^:pub ^I32 bm-clamp-inline [^Cells model ^I32 box ^I32 used]
   (if (< box 0) (return used))
   (if (>= box (bm-count model)) (return used))
   (let [^I32 row (* box (bm-stride))
         ^:mut ^I32 got used]
     (if (== (bit-and (cells-at model (+ row (bm-border-box))) 1) 1) (return used))
-    (if (== (sz-is-auto (td-cold-get model row (bm-bound-pct))) 0) (return used))
-    (if (== (sz-is-auto (td-cold-get model row (+ (bm-bound-pct) 1))) 0) (return used))
+    (comment "D1857: a kept one is pending until it is first resolved.")
+    (if (< (bm-edge-avail-of model box) 0)
+      (do (if (== (sz-is-auto (td-cold-get model row (bm-bound-pct))) 0) (return used))
+          (if (== (sz-is-auto (td-cold-get model row (+ (bm-bound-pct) 1))) 0) (return used))))
     (let [^I32 hi (cells-at model (+ row (bm-max-inline-size)))
           ^I32 lo (cells-at model (+ row (bm-min-inline-size)))]
       (if (!= hi (sz-no-max)) (if (> got hi) (set got hi)))
@@ -470,6 +504,9 @@
   (comment "block-start, block-end, inline-start, inline-end, and 4 to 7 the")
   (comment "paddings in the same order; `pct` in 64ths of a percent.")
   (td-cold-put model (* box (bm-stride)) (+ (bm-edge-pct) k) pct)
+  (comment "D1857: the edge cells hold the unresolved lengths again, so no")
+  (comment "width has been resolved against yet (`bm-edge-avail`).")
+  (td-cold-put model (* box (bm-stride)) (bm-edge-avail) (sz-auto))
   (return 0))
 
 (defn ^:pub ^I32 bm-set-bounds [^:mut ^Cells model ^I32 box ^I32 minsize
@@ -859,11 +896,29 @@
                  (+ (cells-at model (+ row (bm-min-block)))
                     (bm-less-edges (lu-scale cblock lp 6400) edges))))
     (if (== (sz-is-auto xp) 0)
-      (cells-set model (+ row (bm-max-block))
-                 (bm-less-edges (lu-scale cblock xp 6400) edges)))
+      (let [^:mut ^I32 xadd (td-cold-get model row (bm-grid-max-add))]
+        (if (== (sz-is-auto xadd) 1) (set xadd 0))
+        (cells-set model (+ row (bm-max-block))
+                   (bm-less-edges (lu-add (lu-scale cblock xp 6400) xadd) edges))
+        (td-cold-put model row (bm-grid-max-add) (sz-auto))))
     (td-cold-put model row (bm-grid-pct) (sz-auto))
     (td-cold-put model row (bm-grid-min-pct) (sz-auto))
     (td-cold-put model row (bm-grid-max-pct) (sz-auto)))
+  (return 1))
+
+(defn ^I32 bm-grid-waits [^Cells model ^Cells facts ^I32 box]
+  (comment "D1856: 1 where in-flow grid item `box`, whose area the rows size")
+  (comment "(css-grid-2 11.1), is then of a definite block size its children's")
+  (comment "percentages resolve against: its own percentage `height` was kept")
+  (comment "for the area (`bm-grid-pct`), or it is stretched to it (an `auto`")
+  (comment "height, `align-self: stretch`, neither block margin `auto`; css-align-3")
+  (comment "6.1, css-sizing-3 9.1's stretch-fit size).")
+  (if (== (sz-is-auto (bm-at model box (bm-grid-pct))) 0) (return 1))
+  (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0) (return 0))
+  (if (!= (bm-at model box (bm-align-self)) (ca-stretch)) (return 0))
+  (if (>= (bm-ortho-mode model box) 0) (return 0))
+  (if (== (sz-is-auto (bm-at model box (bm-margin-block-start))) 1) (return 0))
+  (if (== (sz-is-auto (bm-at model box (bm-margin-block-end))) 1) (return 0))
   (return 1))
 
 (defn ^I32 bm-resolve-blocks-in [^:mut ^Cells model ^:mut ^Cells facts
@@ -945,8 +1000,12 @@
                   (comment "`calc()` adds, which its cell holds -- and the")
                   (comment "maximum `none` (css-sizing-3 5.2.1c).")
                   (td-cold-put model brow (+ (bm-grid-min-pct) j) bpct)
+                  (comment "D1856: the maximum's `calc()` length kept too.")
                   (if (== j 1)
-                    (cells-set model (+ brow (bm-max-block)) (sz-no-max)))
+                    (let [^I32 xadd (cells-at model (+ brow (bm-max-block)))]
+                      (if (!= xadd (sz-no-max))
+                        (td-cold-put model brow (bm-grid-max-add) xadd))
+                      (cells-set model (+ brow (bm-max-block)) (sz-no-max))))
                   (td-cold-put model brow bcell (sz-auto)))
             (if (== (sz-is-auto bpct) 0)
               (do (if (== (sz-is-auto cblock) 0)
@@ -1022,7 +1081,11 @@
             (set kpend 5)
             (if (and (== (bit-and pend 2) 2)
                      (== (sz-is-auto (bm-stretched-block model facts box 0)) 0))
-              (set kpend 5)))))
+              (set kpend 5)
+              (if (and (== (bit-and pend 8) 8) (== (bm-grid-waits model facts box) 1))
+                (do (set kpend 5)
+                    (if (== (sz-is-auto (td-cold-get model (* box (bm-stride)) (bm-grid-frozen))) 1)
+                      (td-cold-put model (* box (bm-stride)) (bm-grid-frozen) -2))))))))
       (let [^I32 n (bx-at boxes box (bf-count))
             ^I32 kstretch (bm-stretch-cb model facts boxes box inner)
             ^I32 kgn (bm-grid-rows-of model facts boxes kids box)
@@ -1050,9 +1113,14 @@
                 (comment "table in a 300px block read the wrapper's `auto` and was its")
                 (comment "rows' 40px (local headless Chrome 300px). Its captions keep")
                 (comment "the wrapper's `auto`, as Chrome's.")
+                (comment "D1856: and a grid item's wrapper's containing block")
+                (comment "is its AREA, which is not known yet where it waits for the")
+                (comment "rows (bit 8): kept with the item's children, not the grid's.")
                 (if (== (bx-at boxes kid (bf-inner)) (it-table))
                   (if (and (== (td-at model kid (td-wrapper)) box) (== (bx-at boxes box (bf-el)) -1))
-                    (set kcb cblock)))
+                    (if (== (bit-and pend 8) 8)
+                      (set kcb (sz-auto))
+                      (set kcb cblock))))
                 (bm-resolve-blocks-in model facts boxes kids kid kcb kstretch kbits))
               (set k (+ k 1)))))))
   (return 0))
@@ -1121,13 +1189,25 @@
   (comment "A percentage clamp: `which` 0 is the minimum, 1 the maximum;")
   (comment "`pct` in 64ths of a percent.")
   (td-cold-put model (* box (bm-stride)) (+ (bm-bound-pct) which) pct)
+  (comment "D1857: unresolved, as `bm-set-edge-pct`'s.")
+  (td-cold-put model (* box (bm-stride)) (bm-edge-avail) (sz-auto))
   (return 0))
 
-(defn ^:pub ^I32 bm-resolve-edges [^:mut ^Cells model ^I32 box ^I32 avail]
+(defn ^:pub ^I32 bm-resolve-edges-in [^:mut ^Cells model ^I32 box ^I32 avail
+                                      ^I32 settled]
   (comment "Box `box`'s percentage margins and paddings as lengths, against")
   (comment "a containing block `avail` wide, each ADDED to its cell: a margin's")
   (comment "holds what a `calc()` adds to the percentage (D907), nought for a")
   (comment "bare one, and a padding's edge holds border plus padding.")
+  (comment "D1857: THE PERCENTAGES ARE KEPT and resolved again when `avail`")
+  (comment "changes (what the last width added taken off first): a box under")
+  (comment "one whose width its content decides is walked with that box's")
+  (comment "provisional width before its used one (`settled` 0), and css-sizing-3")
+  (comment "5.2.1c resolves the percentage against the used one. Once a settled")
+  (comment "walk resolved them, an unsettled one leaves them. `settled` 2, and a")
+  (comment "`border-box` box (its sizes take the edges off), resolve them once")
+  (comment "and spend them, as before: a table cell's own (its table's width is")
+  (comment "its columns', which the walks before `tl-widths` do not know).")
   (if (< box 0)
     (return 0))
   (if (>= box (bm-count model))
@@ -1136,23 +1216,39 @@
     (return 0))
   (let [^I32 row (* box (bm-stride))
         ^I32 hascold (td-cold-at model row)
+        ^:mut ^I32 old -1 ^:mut ^I32 skip 0 ^:mut ^I32 any 0
+        ^:mut ^I32 spend 0
         ^:mut ^I32 k 0]
+    (if (or (== settled 2) (== (bit-and (cells-at model (+ row (bm-border-box))) 1) 1))
+      (set spend 1))
     (comment "D1774: a box with no cold record has every percentage `auto`,")
     (comment "so the two walks below have nothing to resolve.")
     (if (< hascold 0) (set k 8))
+    (if (>= hascold 0)
+      (let [^I32 was (td-cold-get model row (bm-edge-avail))]
+        (if (== (sz-is-auto was) 0)
+          (do (if (>= was 0)
+                (do (set old was)
+                    (if (== settled 0) (set skip 1)))
+                (set old (- -1 was)))
+              (if (== old avail)
+                (if (or (>= was 0) (== settled 0)) (set skip 1)))))))
+    (if (== skip 1) (set k 8))
     (while (< k 8)
       (do (let [^I32 cell (+ (bm-edge-pct) k)
                 ^I32 pct (td-cold-get model row cell)]
             (if (== (sz-is-auto pct) 0)
-              (let [^I32 v (lu-scale avail pct 6400)]
+              (let [^:mut ^I32 v (lu-scale avail pct 6400)]
+                (set any 1)
+                (if (>= old 0) (set v (lu-sub v (lu-scale old pct 6400))))
                 (if (< k 4)
                   (cells-set model (+ row k) (lu-add (cells-at model (+ row k)) v))
                   (let [^I32 at (+ row (+ (bm-edges-block-start) (- k 4)))]
                     (cells-set model at (lu-add (cells-at model at) v))))
-                (td-cold-put model row cell (sz-auto)))))
+                (if (== spend 1) (td-cold-put model row cell (sz-auto))))))
           (set k (+ k 1))))
     (let [^:mut ^I32 j 0]
-      (if (< hascold 0) (set j 2))
+      (if (or (< hascold 0) (== skip 1)) (set j 2))
       (while (< j 2)
         (do (let [^I32 cell (+ (bm-bound-pct) j)
                   ^I32 pct (td-cold-get model row cell)]
@@ -1160,12 +1256,20 @@
                 (let [^I32 at (+ row (+ (bm-min-inline-size) j))
                       ^:mut ^I32 add (cells-at model at)]
                   (comment "AND WHAT A `calc()` ADDS (D907), which the clamp's")
-                  (comment "cell holds -- `none`'s marker being nothing added.")
-                  (if (== add (sz-no-max))
-                    (set add 0))
+                  (comment "cell holds -- `none`'s marker being nothing added;")
+                  (comment "after a first resolution the cell less it.")
+                  (set any 1)
+                  (if (>= old 0)
+                    (set add (lu-sub add (lu-scale old pct 6400)))
+                    (if (== add (sz-no-max))
+                      (set add 0)))
                   (cells-set model at (lu-add (lu-scale avail pct 6400) add))
-                  (td-cold-put model row cell (sz-auto)))))
+                  (if (== spend 1) (td-cold-put model row cell (sz-auto))))))
             (set j (+ j 1)))))
+    (if (and (== any 1) (== spend 0))
+      (let [^:mut ^I32 mark avail]
+        (if (== settled 0) (set mark (- -1 avail)))
+        (td-cold-put model row (bm-edge-avail) mark)))
     (let [^I32 flags (cells-at model (+ row (bm-border-box)))]
       (if (== (bit-and flags 1) 1)
         (let [^I32 edges (lu-add (cells-at model (+ row (bm-edges-inline-start)))
@@ -1196,6 +1300,10 @@
           (cells-set model (+ row (bm-border-box)) (- flags 1))))))
   (mp-inline model box avail)
   (return 0))
+
+(defn ^:pub ^I32 bm-resolve-edges [^:mut ^Cells model ^I32 box ^I32 avail]
+  (comment "`bm-resolve-edges-in` from a walk that knows `avail` is final.")
+  (return (bm-resolve-edges-in model box avail 1)))
 
 (defn ^:pub ^I32 bm-used-inline [^Cells model ^I32 box ^I32 avail]
   (comment "The inline size §10.3.3 is given for a box whose containing")
@@ -1819,7 +1927,11 @@
   (comment "AND IT RESOLVES EACH BOX'S PERCENTAGE MARGINS AND PADDINGS")
   (comment "FIRST (D881), against the same `avail` -- the containing block's")
   (comment "content width -- which is why the resolution lives in this walk.")
-  (bm-resolve-edges model box avail)
+  (comment "D1857: a percentage under a box whose width a later pass")
+  (comment "decides is resolved again once a settled walk gives the used one.")
+  (if (== (bx-at boxes box (bf-inner)) (it-table-cell))
+    (bm-resolve-edges-in model box avail 2)
+    (bm-resolve-edges-in model box avail settled))
   (comment "AN ATOMIC INLINE IS SIZED LIKE A BLOCK (D944): an inline-block's")
   (comment "contents break to ITS width, not to the paragraph's it sits in --")
   (comment "only a plain inline box, whose inner display is `flow`, passes the")
@@ -10013,6 +10125,10 @@
       (if (== (sz-is-auto ge) 0) (set v (- v ge)))
       (if (== field (bm-grid-pct))
         (set v (+ v (bm-at model kq (bm-block-pct-add)))))
+      (comment "D1856: and the maximum's (`bm-grid-max-add`).")
+      (if (== field (bm-grid-max-pct))
+        (let [^I32 xadd (bm-at model kq (bm-grid-max-add))]
+          (if (== (sz-is-auto xadd) 0) (set v (+ v xadd)))))
       (if (< v 0) (return 0))
       (return v))))
 
@@ -10101,16 +10217,36 @@
                   (set q (+ q 1))))))))
     (return (- free left))))
 
+(defn ^I32 bl-grid-max-room [^Cells model ^Cells facts ^I32 box]
+  (comment "D1857: grid `box`'s definite content-box `max-height` where its")
+  (comment "height is `auto`, else -1.")
+  (if (and (== (af-at facts box (af-height-auto)) 0)
+           (== (sz-is-auto (bm-at model box (bm-block-size))) 0))
+    (return -1))
+  (let [^I32 hi (bm-block-max-of model box)]
+    (if (< hi 0) (return -1))
+    (return hi)))
+
 (defn ^I32 bl-grid-maximise-in [^Cells model ^Cells facts ^:mut ^Cells cands
                                 ^I32 box ^I32 gtab ^I32 gexp ^I32 nrows ^I32 vis
                                 ^I32 rgap ^I32 gspent]
   (comment "D1846: 12.6 for grid `box` where its height is definite (and not")
   (comment "spent by a continuation): what it leaves past the rows' bases and")
   (comment "the visible gaps, to `bl-grid-maximise-rows`.")
-  (if (!= (af-at facts box (af-height-auto)) 0) (return 0))
   (if (== gspent 1) (return 0))
-  (let [^I32 own (bm-at model box (bm-block-size))]
-    (if (== (sz-is-auto own) 1) (return 0))
+  (let [^:mut ^I32 own (bm-at model box (bm-block-size))]
+    (if (!= (af-at facts box (af-height-auto)) 0) (set own (sz-auto)))
+    (comment "D1857: AN `auto` HEIGHT UNDER A DEFINITE `max-height`: the free")
+    (comment "space is infinite (an `auto` height is sized as under a")
+    (comment "max-content constraint, 12.1) and takes each split row to its")
+    (comment "limit, but `If this would cause the grid to be larger than the")
+    (comment "grid container's inner size as limited by its max-width/height,")
+    (comment "then redo this step, treating the available grid space as equal")
+    (comment "to the grid container's inner size when it's sized to its")
+    (comment "max-width/height` -- which sharing only what the maximum leaves")
+    (comment "gives in one step, the rows frozen at their limits as before.")
+    (if (== (sz-is-auto own) 1) (set own (bl-grid-max-room model facts box)))
+    (if (< own 0) (return 0))
     (let [^:mut ^I32 used (* rgap (- vis 1)) ^:mut ^I32 r 0]
       (while (< r nrows)
         (do (set used (+ used (cells-at cands r)))
@@ -11909,8 +12045,12 @@
                                     (comment "Only under a definite height: without one")
                                     (comment "12.6's free space is infinite and takes the")
                                     (comment "row to its limit, the outer size, as before.")
-                                    (if (and (== gfdef 1) (== (bl-grid-split-row model gtab gexp row) 1))
-                                      (set gbase (cells-at items (+ at 4))))))
+                                    (comment "D1857: or under a definite `max-height` (2), where")
+                                    (comment "12.6 is redone against it; a flexible maximum")
+                                    (comment "is then 12.7's, from the outer size as before.")
+                                    (if (and (>= gfdef 1) (== (bl-grid-split-row model gtab gexp row) 1))
+                                      (if (or (== gfdef 1) (!= (bl-grid-row-kind model gtab gexp row 2) (gt-flex)))
+                                        (set gbase (cells-at items (+ at 4)))))))
                                 (if (> gbase (cells-at cands row))
                                   (cells-set cands row gbase))))
                           (if (and (> pass 0) (== rows (+ pass 1)))
@@ -11922,7 +12062,7 @@
             (bl-grid-row-clamp model cands gtab gexp nrows))
           (bl-grid-span-apply cands nrows gslo gshi)
           (set pass (+ pass 1))))
-    (if (== gfdef 0)
+    (if (!= gfdef 1)
       (let [^:mut ^I32 fi 0]
         (while (< fi m)
           (do (let [^I32 fat (* fi (bl-gr-stride))]
@@ -11973,6 +12113,17 @@
           (set j (+ j 1)))))
   (return 0))
 
+(defn ^I32 bl-grid-frozen-of [^Cells model ^I32 kb ^I32 size]
+  (comment "D1856: item `kb`'s border-box block size `size` as the rows read it:")
+  (comment "no more than its frozen contribution (`bm-grid-frozen`), what it was")
+  (comment "with its children's percentage heights `auto`, where those wait")
+  (comment "for its area -- resolved, they fill the area the rows gave, and")
+  (comment "do not size those rows again (css-sizing-3 5.2.1c).")
+  (let [^I32 fz (bm-at model kb (bm-grid-frozen))]
+    (if (or (== (sz-is-auto fz) 1) (< fz 0)) (return size))
+    (if (< fz size) (return fz))
+    (return size)))
+
 (defn ^:pub ^I32 bl-grid-fold-items [^:mut ^Cells sum ^Cells frags ^Cells links
                                      ^Cells kidbuf ^I32 kmark ^I32 from ^I32 to
                                      ^Cells model ^Cells facts ^Cells tokens ^Cells boxes
@@ -11990,7 +12141,7 @@
                 ^I32 rows (- (+ (bl-grid-cell model box kb (bm-grid-row))
                                 (bl-grid-cell model box kb (bm-grid-rows)))
                              row)
-                ^I32 outer (+ (fr-at frags f (ff-block-size))
+                ^I32 outer (+ (bl-grid-frozen-of model kb (fr-at frags f (ff-block-size)))
                               (+ (bl-grid-top model tokens boxes kb row r0 ginside)
                                  (bl-margin (bm-at model kb (bm-margin-block-end)))))]
             (if (== (bl-sub-rows model kb) 1)
@@ -12266,6 +12417,11 @@
       (if (== (af-at facts box (af-height-auto)) 0)
         (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
           (set gfdef 1)))
+      (comment "D1857: 2, an `auto` height under a definite `max-height`")
+      (comment "(`bl-grid-maximise-in`): indefinite for the flexible rows, and")
+      (comment "the split rows' bases their minimum contributions for 12.6.")
+      (if (and (== gfdef 0) (>= (bl-grid-max-room model facts box) 0))
+        (set gfdef 2))
       (bl-gr-begin grsum nrows)
       (bl-grid-fold-items grsum frags links kidbuf kmark 0 count model facts tokens boxes
                           box r0 gcarry ginside gtab gexp)
@@ -12275,7 +12431,7 @@
                              box r0 gcarry ginside gtab gexp nrows rgap gfdef cands gfrac))
       (comment "D1537: an indefinite height's flexible rows (12.7), once")
       (comment "every other row is sized.")
-      (if (== gfdef 0)
+      (if (!= gfdef 1)
           (let [^I32 glo (bm-at model box (bm-min-block))
                 ^I32 ghi (bm-block-max-of model box)
                 ^:mut ^I32 gf (bl-grid-fr-rows model cands gtab gexp nrows gfrac)]

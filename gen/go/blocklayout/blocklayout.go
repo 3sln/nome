@@ -213,6 +213,18 @@ func BmGridPctEdges() int32 {
 	return tabledata.TdColdBase() + 45
 }
 
+func BmGridMaxAdd() int32 {
+	return tabledata.TdColdBase() + 46
+}
+
+func BmGridFrozen() int32 {
+	return tabledata.TdColdBase() + 47
+}
+
+func BmEdgeAvail() int32 {
+	return tabledata.TdColdBase() + 48
+}
+
 func BmAlignContent() int32 {
 	return tabledata.TdColdBase() + 40
 }
@@ -352,6 +364,25 @@ func BmMaxOf(model *port.Cells, box int32) int32 {
 	return modelV[(box*BmStride())+BmMaxInlineSize()]
 }
 
+func BmEdgeAvailOf(model *port.Cells, box int32) int32 {
+	// D1857: the width box `box`'s kept percentage edges are resolved
+	// against now (`bm-edge-avail`, decoded), -1 for none.
+	if box < 0 {
+		return -1
+	}
+	if box >= BmCount(model) {
+		return -1
+	}
+	var v int32 = tabledata.TdColdGet(model, box*BmStride(), BmEdgeAvail())
+	if sizing.SzIsAuto(v) == 1 {
+		return -1
+	}
+	if v < 0 {
+		return -1 - v
+	}
+	return v
+}
+
 func BmClampInline(model *port.Cells, box int32, used int32) int32 {
 	modelV := model.V
 	if box < 0 {
@@ -365,11 +396,14 @@ func BmClampInline(model *port.Cells, box int32, used int32) int32 {
 	if (modelV[row+BmBorderBox()] & 1) == 1 {
 		return used
 	}
-	if sizing.SzIsAuto(tabledata.TdColdGet(model, row, BmBoundPct())) == 0 {
-		return used
-	}
-	if sizing.SzIsAuto(tabledata.TdColdGet(model, row, BmBoundPct()+1)) == 0 {
-		return used
+	// D1857: a kept one is pending until it is first resolved.
+	if BmEdgeAvailOf(model, box) < 0 {
+		if sizing.SzIsAuto(tabledata.TdColdGet(model, row, BmBoundPct())) == 0 {
+			return used
+		}
+		if sizing.SzIsAuto(tabledata.TdColdGet(model, row, BmBoundPct()+1)) == 0 {
+			return used
+		}
 	}
 	var hi int32 = modelV[row+BmMaxInlineSize()]
 	var lo int32 = modelV[row+BmMinInlineSize()]
@@ -430,6 +464,9 @@ func BmSetEdgePct(model *port.Cells, box int32, k int32, pct int32) int32 {
 	// block-start, block-end, inline-start, inline-end, and 4 to 7 the
 	// paddings in the same order; `pct` in 64ths of a percent.
 	tabledata.TdColdPut(model, box*BmStride(), BmEdgePct()+k, pct)
+	// D1857: the edge cells hold the unresolved lengths again, so no
+	// width has been resolved against yet (`bm-edge-avail`).
+	tabledata.TdColdPut(model, box*BmStride(), BmEdgeAvail(), sizing.SzAuto())
 	return 0
 }
 
@@ -1003,11 +1040,44 @@ func bmGridUnstash(model *port.Cells, facts *port.Cells, box int32, cblock int32
 		port.CellsSet(model, row+BmMinBlock(), port.CellsAt(model, row+BmMinBlock())+bmLessEdges(lu.LuScale(cblock, lp, 6400), edges))
 	}
 	if sizing.SzIsAuto(xp) == 0 {
-		port.CellsSet(model, row+BmMaxBlock(), bmLessEdges(lu.LuScale(cblock, xp, 6400), edges))
+		var xadd int32 = tabledata.TdColdGet(model, row, BmGridMaxAdd())
+		if sizing.SzIsAuto(xadd) == 1 {
+			xadd = 0
+		}
+		port.CellsSet(model, row+BmMaxBlock(), bmLessEdges(lu.LuAdd(lu.LuScale(cblock, xp, 6400), xadd), edges))
+		tabledata.TdColdPut(model, row, BmGridMaxAdd(), sizing.SzAuto())
 	}
 	tabledata.TdColdPut(model, row, BmGridPct(), sizing.SzAuto())
 	tabledata.TdColdPut(model, row, BmGridMinPct(), sizing.SzAuto())
 	tabledata.TdColdPut(model, row, BmGridMaxPct(), sizing.SzAuto())
+	return 1
+}
+
+func bmGridWaits(model *port.Cells, facts *port.Cells, box int32) int32 {
+	// D1856: 1 where in-flow grid item `box`, whose area the rows size
+	// (css-grid-2 11.1), is then of a definite block size its children's
+	// percentages resolve against: its own percentage `height` was kept
+	// for the area (`bm-grid-pct`), or it is stretched to it (an `auto`
+	// height, `align-self: stretch`, neither block margin `auto`; css-align-3
+	// 6.1, css-sizing-3 9.1's stretch-fit size).
+	if sizing.SzIsAuto(BmAt(model, box, BmGridPct())) == 0 {
+		return 1
+	}
+	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
+		return 0
+	}
+	if BmAt(model, box, BmAlignSelf()) != flexcross.CaStretch() {
+		return 0
+	}
+	if BmOrthoMode(model, box) >= 0 {
+		return 0
+	}
+	if sizing.SzIsAuto(BmAt(model, box, BmMarginBlockStart())) == 1 {
+		return 0
+	}
+	if sizing.SzIsAuto(BmAt(model, box, BmMarginBlockEnd())) == 1 {
+		return 0
+	}
 	return 1
 }
 
@@ -1100,7 +1170,12 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 			// `calc()` adds, which its cell holds -- and the
 			// maximum `none` (css-sizing-3 5.2.1c).
 			tabledata.TdColdPut(model, brow, BmGridMinPct()+j, bpct)
+			// D1856: the maximum's `calc()` length kept too.
 			if j == 1 {
+				var xadd int32 = port.CellsAt(model, brow+BmMaxBlock())
+				if xadd != sizing.SzNoMax() {
+					tabledata.TdColdPut(model, brow, BmGridMaxAdd(), xadd)
+				}
 				port.CellsSet(model, brow+BmMaxBlock(), sizing.SzNoMax())
 			}
 			tabledata.TdColdPut(model, brow, bcell, sizing.SzAuto())
@@ -1197,6 +1272,11 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 			kpend = 5
 		} else if ((pend & 2) == 2) && (sizing.SzIsAuto(bmStretchedBlock(model, facts, box, 0)) == 0) {
 			kpend = 5
+		} else if ((pend & 8) == 8) && (bmGridWaits(model, facts, box) == 1) {
+			kpend = 5
+			if sizing.SzIsAuto(tabledata.TdColdGet(model, box*BmStride(), BmGridFrozen())) == 1 {
+				tabledata.TdColdPut(model, box*BmStride(), BmGridFrozen(), -2)
+			}
 		}
 	}
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
@@ -1230,9 +1310,16 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 		// table in a 300px block read the wrapper's `auto` and was its
 		// rows' 40px (local headless Chrome 300px). Its captions keep
 		// the wrapper's `auto`, as Chrome's.
+		// D1856: and a grid item's wrapper's containing block
+		// is its AREA, which is not known yet where it waits for the
+		// rows (bit 8): kept with the item's children, not the grid's.
 		if boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItTable() {
 			if (tabledata.TdAt(model, kid, tabledata.TdWrapper()) == box) && (boxtree.BxAt(boxes, box, boxtree.BfEl()) == -1) {
-				kcb = cblock
+				if (pend & 8) == 8 {
+					kcb = sizing.SzAuto()
+				} else {
+					kcb = cblock
+				}
 			}
 		}
 		bmResolveBlocksIn(model, facts, boxes, kids, kid, kcb, kstretch, kbits)
@@ -1312,14 +1399,25 @@ func BmSetBoundPct(model *port.Cells, box int32, which int32, pct int32) int32 {
 	// A percentage clamp: `which` 0 is the minimum, 1 the maximum;
 	// `pct` in 64ths of a percent.
 	tabledata.TdColdPut(model, box*BmStride(), BmBoundPct()+which, pct)
+	// D1857: unresolved, as `bm-set-edge-pct`'s.
+	tabledata.TdColdPut(model, box*BmStride(), BmEdgeAvail(), sizing.SzAuto())
 	return 0
 }
 
-func BmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
+func BmResolveEdgesIn(model *port.Cells, box int32, avail int32, settled int32) int32 {
 	// Box `box`'s percentage margins and paddings as lengths, against
 	// a containing block `avail` wide, each ADDED to its cell: a margin's
 	// holds what a `calc()` adds to the percentage (D907), nought for a
 	// bare one, and a padding's edge holds border plus padding.
+	// D1857: THE PERCENTAGES ARE KEPT and resolved again when `avail`
+	// changes (what the last width added taken off first): a box under
+	// one whose width its content decides is walked with that box's
+	// provisional width before its used one (`settled` 0), and css-sizing-3
+	// 5.2.1c resolves the percentage against the used one. Once a settled
+	// walk resolved them, an unsettled one leaves them. `settled` 2, and a
+	// `border-box` box (its sizes take the edges off), resolve them once
+	// and spend them, as before: a table cell's own (its table's width is
+	// its columns', which the walks before `tl-widths` do not know).
 	if box < 0 {
 		return 0
 	}
@@ -1331,10 +1429,38 @@ func BmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
 	}
 	var row int32 = box * BmStride()
 	var hascold int32 = tabledata.TdColdAt(model, row)
+	var old int32 = -1
+	var skip int32 = 0
+	var any int32 = 0
+	var spend int32 = 0
 	var k int32 = 0
+	if (settled == 2) || ((port.CellsAt(model, row+BmBorderBox()) & 1) == 1) {
+		spend = 1
+	}
 	// D1774: a box with no cold record has every percentage `auto`,
 	// so the two walks below have nothing to resolve.
 	if hascold < 0 {
+		k = 8
+	}
+	if hascold >= 0 {
+		var was int32 = tabledata.TdColdGet(model, row, BmEdgeAvail())
+		if sizing.SzIsAuto(was) == 0 {
+			if was >= 0 {
+				old = was
+				if settled == 0 {
+					skip = 1
+				}
+			} else {
+				old = -1 - was
+			}
+			if old == avail {
+				if (was >= 0) || (settled == 0) {
+					skip = 1
+				}
+			}
+		}
+	}
+	if skip == 1 {
 		k = 8
 	}
 	for k < 8 {
@@ -1342,18 +1468,24 @@ func BmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
 		var pct int32 = tabledata.TdColdGet(model, row, cell)
 		if sizing.SzIsAuto(pct) == 0 {
 			var v int32 = lu.LuScale(avail, pct, 6400)
+			any = 1
+			if old >= 0 {
+				v = lu.LuSub(v, lu.LuScale(old, pct, 6400))
+			}
 			if k < 4 {
 				port.CellsSet(model, row+k, lu.LuAdd(port.CellsAt(model, row+k), v))
 			} else {
 				var at int32 = row + (BmEdgesBlockStart() + (k - 4))
 				port.CellsSet(model, at, lu.LuAdd(port.CellsAt(model, at), v))
 			}
-			tabledata.TdColdPut(model, row, cell, sizing.SzAuto())
+			if spend == 1 {
+				tabledata.TdColdPut(model, row, cell, sizing.SzAuto())
+			}
 		}
 		k += 1
 	}
 	var j int32 = 0
-	if hascold < 0 {
+	if (hascold < 0) || (skip == 1) {
 		j = 2
 	}
 	for j < 2 {
@@ -1363,14 +1495,27 @@ func BmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
 			var at int32 = row + (BmMinInlineSize() + j)
 			var add int32 = port.CellsAt(model, at)
 			// AND WHAT A `calc()` ADDS (D907), which the clamp's
-			// cell holds -- `none`'s marker being nothing added.
-			if add == sizing.SzNoMax() {
+			// cell holds -- `none`'s marker being nothing added;
+			// after a first resolution the cell less it.
+			any = 1
+			if old >= 0 {
+				add = lu.LuSub(add, lu.LuScale(old, pct, 6400))
+			} else if add == sizing.SzNoMax() {
 				add = 0
 			}
 			port.CellsSet(model, at, lu.LuAdd(lu.LuScale(avail, pct, 6400), add))
-			tabledata.TdColdPut(model, row, cell, sizing.SzAuto())
+			if spend == 1 {
+				tabledata.TdColdPut(model, row, cell, sizing.SzAuto())
+			}
 		}
 		j += 1
+	}
+	if (any == 1) && (spend == 0) {
+		var mark int32 = avail
+		if settled == 0 {
+			mark = -1 - avail
+		}
+		tabledata.TdColdPut(model, row, BmEdgeAvail(), mark)
 	}
 	var flags int32 = port.CellsAt(model, row+BmBorderBox())
 	if (flags & 1) == 1 {
@@ -1404,6 +1549,11 @@ func BmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
 	}
 	layoutplans.MpInline(model, box, avail)
 	return 0
+}
+
+func BmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
+	// `bm-resolve-edges-in` from a walk that knows `avail` is final.
+	return BmResolveEdgesIn(model, box, avail, 1)
 }
 
 func BmUsedInline(model *port.Cells, box int32, avail int32) int32 {
@@ -2083,7 +2233,13 @@ func blContentWalk(model *port.Cells, boxes *port.Cells, kids *port.Cells, box i
 	// AND IT RESOLVES EACH BOX'S PERCENTAGE MARGINS AND PADDINGS
 	// FIRST (D881), against the same `avail` -- the containing block's
 	// content width -- which is why the resolution lives in this walk.
-	BmResolveEdges(model, box, avail)
+	// D1857: a percentage under a box whose width a later pass
+	// decides is resolved again once a settled walk gives the used one.
+	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItTableCell() {
+		BmResolveEdgesIn(model, box, avail, 2)
+	} else {
+		BmResolveEdgesIn(model, box, avail, settled)
+	}
 	// AN ATOMIC INLINE IS SIZED LIKE A BLOCK (D944): an inline-block's
 	// contents break to ITS width, not to the paragraph's it sits in --
 	// only a plain inline box, whose inner display is `flow`, passes the
@@ -10613,6 +10769,13 @@ func blGridKeptOf(model *port.Cells, kq int32, field int32, area int32) int32 {
 	if field == BmGridPct() {
 		v += BmAt(model, kq, BmBlockPctAdd())
 	}
+	// D1856: and the maximum's (`bm-grid-max-add`).
+	if field == BmGridMaxPct() {
+		var xadd int32 = BmAt(model, kq, BmGridMaxAdd())
+		if sizing.SzIsAuto(xadd) == 0 {
+			v += xadd
+		}
+	}
 	if v < 0 {
 		return 0
 	}
@@ -10748,19 +10911,44 @@ func blGridMaximiseRows(model *port.Cells, cands *port.Cells, gtab int32, gexp i
 	return free - left
 }
 
+func blGridMaxRoom(model *port.Cells, facts *port.Cells, box int32) int32 {
+	// D1857: grid `box`'s definite content-box `max-height` where its
+	// height is `auto`, else -1.
+	if (adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0) && (sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0) {
+		return -1
+	}
+	var hi int32 = BmBlockMaxOf(model, box)
+	if hi < 0 {
+		return -1
+	}
+	return hi
+}
+
 func blGridMaximiseIn(model *port.Cells, facts *port.Cells, cands *port.Cells, box int32, gtab int32, gexp int32, nrows int32, vis int32, rgap int32, gspent int32) int32 {
 	candsV := cands.V
 	// D1846: 12.6 for grid `box` where its height is definite (and not
 	// spent by a continuation): what it leaves past the rows' bases and
 	// the visible gaps, to `bl-grid-maximise-rows`.
-	if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) != 0 {
-		return 0
-	}
 	if gspent == 1 {
 		return 0
 	}
 	var own int32 = BmAt(model, box, BmBlockSize())
+	if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) != 0 {
+		own = sizing.SzAuto()
+	}
+	// D1857: AN `auto` HEIGHT UNDER A DEFINITE `max-height`: the free
+	// space is infinite (an `auto` height is sized as under a
+	// max-content constraint, 12.1) and takes each split row to its
+	// limit, but `If this would cause the grid to be larger than the
+	// grid container's inner size as limited by its max-width/height,
+	// then redo this step, treating the available grid space as equal
+	// to the grid container's inner size when it's sized to its
+	// max-width/height` -- which sharing only what the maximum leaves
+	// gives in one step, the rows frozen at their limits as before.
 	if sizing.SzIsAuto(own) == 1 {
+		own = blGridMaxRoom(model, facts, box)
+	}
+	if own < 0 {
 		return 0
 	}
 	var used int32 = rgap * (vis - 1)
@@ -12848,8 +13036,13 @@ func BlGridRowsEvery(model *port.Cells, cands *port.Cells, items *port.Cells, gt
 						// Only under a definite height: without one
 						// 12.6's free space is infinite and takes the
 						// row to its limit, the outer size, as before.
-						if (gfdef == 1) && (BlGridSplitRow(model, gtab, gexp, row) == 1) {
-							gbase = itemsV[at+4]
+						// D1857: or under a definite `max-height` (2), where
+						// 12.6 is redone against it; a flexible maximum
+						// is then 12.7's, from the outer size as before.
+						if (gfdef >= 1) && (BlGridSplitRow(model, gtab, gexp, row) == 1) {
+							if (gfdef == 1) || (blGridRowKind(model, gtab, gexp, row, 2) != gridtrack.GtFlex()) {
+								gbase = itemsV[at+4]
+							}
 						}
 					}
 					if gbase > port.CellsAt(cands, row) {
@@ -12869,7 +13062,7 @@ func BlGridRowsEvery(model *port.Cells, cands *port.Cells, items *port.Cells, gt
 		blGridSpanApply(cands, nrows, gslo, gshi)
 		pass += 1
 	}
-	if gfdef == 0 {
+	if gfdef != 1 {
 		var fi int32 = 0
 		for fi < m {
 			var fat int32 = fi * BlGrStride()
@@ -12928,6 +13121,22 @@ func blGrFoldSub(sum *port.Cells, frags *port.Cells, links *port.Cells, model *p
 	return 0
 }
 
+func blGridFrozenOf(model *port.Cells, kb int32, size int32) int32 {
+	// D1856: item `kb`'s border-box block size `size` as the rows read it:
+	// no more than its frozen contribution (`bm-grid-frozen`), what it was
+	// with its children's percentage heights `auto`, where those wait
+	// for its area -- resolved, they fill the area the rows gave, and
+	// do not size those rows again (css-sizing-3 5.2.1c).
+	var fz int32 = BmAt(model, kb, BmGridFrozen())
+	if (sizing.SzIsAuto(fz) == 1) || (fz < 0) {
+		return size
+	}
+	if fz < size {
+		return fz
+	}
+	return size
+}
+
 func BlGridFoldItems(sum *port.Cells, frags *port.Cells, links *port.Cells, kidbuf *port.Cells, kmark int32, from int32, to int32, model *port.Cells, facts *port.Cells, tokens *port.Cells, boxes *port.Cells, box int32, r0 int32, gcarry int32, ginside int32, gtab int32, gexp int32) int32 {
 	kidbufV := kidbuf.V
 	// Grid `box`'s laid-out items `from`..`to` (fragments in `kidbuf`
@@ -12941,7 +13150,7 @@ func BlGridFoldItems(sum *port.Cells, frags *port.Cells, links *port.Cells, kidb
 		var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
 		var row int32 = blGridStartIn(model, box, kb, r0, gcarry)
 		var rows int32 = (BlGridCell(model, box, kb, BmGridRow()) + BlGridCell(model, box, kb, BmGridRows())) - row
-		var outer int32 = fragment.FrAt(frags, f, fragment.FfBlockSize()) + (blGridTop(model, tokens, boxes, kb, row, r0, ginside) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())))
+		var outer int32 = blGridFrozenOf(model, kb, fragment.FrAt(frags, f, fragment.FfBlockSize())) + (blGridTop(model, tokens, boxes, kb, row, r0, ginside) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())))
 		if BlSubRows(model, kb) == 1 {
 			blGrFoldSub(sum, frags, links, model, facts, kb, f, row, rows)
 		} else {
@@ -13225,6 +13434,12 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			gfdef = 1
 		}
 	}
+	// D1857: 2, an `auto` height under a definite `max-height`
+	// (`bl-grid-maximise-in`): indefinite for the flexible rows, and
+	// the split rows' bases their minimum contributions for 12.6.
+	if (gfdef == 0) && (blGridMaxRoom(model, facts, box) >= 0) {
+		gfdef = 2
+	}
 	BlGrBegin(grsum, nrows)
 	BlGridFoldItems(grsum, frags, links, kidbuf, kmark, 0, count, model, facts, tokens, boxes, box, r0, gcarry, ginside, gtab, gexp)
 	gfrac = BlGrResolve(grsum, model, cands, grlist, gtab, gexp, rgap, gfdef)
@@ -13233,7 +13448,7 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	}
 	// D1537: an indefinite height's flexible rows (12.7), once
 	// every other row is sized.
-	if gfdef == 0 {
+	if gfdef != 1 {
 		var glo int32 = BmAt(model, box, BmMinBlock())
 		var ghi int32 = BmBlockMaxOf(model, box)
 		var gf int32 = blGridFrRows(model, cands, gtab, gexp, nrows, gfrac)

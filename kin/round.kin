@@ -91,9 +91,9 @@
                                       bl-pushed bl-frame-unstarted
                                       bl-mc-columns bl-mc-width bm-mc-gap
                                       bm-anchor-line bm-anchor-before
-                                      bm-min-block bm-max-block
+                                      bm-min-block bm-max-block bm-grid-frozen
                                       bm-border-block-end bm-count
-                                      bm-edge-pct bm-mc-width bm-mc-count]]
+                                      bm-edge-pct bm-edge-avail-of bm-mc-width bm-mc-count]]
             [nome.breakprop :refer [pr-propagate pr-no-context]]
             [nome.multicol :refer [mu-is-multicol]]
             [nome.exclusion :refer [ex-rec-find ex-rec-find-ix ex-rec-ord-ix ex-rec-at ex-rec-ref
@@ -1531,8 +1531,10 @@
             (while (< e 4)
               (do (if (< (bl-margin (bm-at model b e)) 0)
                     (return 0))
-                  (if (== (sz-is-auto (td-cold-get model (* b (bm-stride)) (+ (bm-edge-pct) e)))
-                          0)
+                  (comment "D1857: a kept percentage is pending until first resolved.")
+                  (if (and (== (sz-is-auto (td-cold-get model (* b (bm-stride)) (+ (bm-edge-pct) e)))
+                               0)
+                           (< (bm-edge-avail-of model b) 0))
                     (return 0))
                   (set e (+ e 1)))))
           (set b (+ b 1))))
@@ -3828,6 +3830,50 @@
           (set k (+ k 1)))))
   (return 0))
 
+(defn ^I32 rd-sp-frozen [^:mut ^Cells model ^Cells facts ^Cells frags ^Cells links
+                          ^I32 f]
+  (comment "D1856: each grid item under `f` that `bm-resolve-blocks-in` marked")
+  (comment "(`bm-grid-frozen` -2) gets, from its first fragment, the border-box")
+  (comment "block size its content gave before its area stretched or sized it:")
+  (comment "its in-flow children's and floats' extent, within its own `min-height`")
+  (comment "and `max-height`, and its block edges -- what the rows were sized")
+  (comment "from while its children's percentages were `auto`. Preorder.")
+  (if (< f 0) (return 0))
+  (let [^I32 b (fr-at frags f (ff-box))]
+    (if (and (>= b 0) (< b (bm-count model)))
+      (if (== (bm-at model b (bm-grid-frozen)) -2)
+        (let [^I32 n (fr-at frags f (ff-count))
+              ^I32 es (lu-clamp (bm-at model b (bm-edges-block-start)))
+              ^I32 ee (lu-clamp (bm-at model b (bm-edges-block-end)))
+              ^I32 hi (bm-block-max-of model b)
+              ^:mut ^I32 extent es ^:mut ^I32 k 0]
+          (while (< k n)
+            (do (let [^I32 c (fr-child frags links f k)
+                      ^I32 cb (fr-at frags c (ff-box))
+                      ^:mut ^I32 counts 1]
+                  (if (>= cb 0)
+                    (if (and (!= (af-at facts cb (af-flow)) 1) (== (bm-at model cb (bm-float)) 0))
+                      (set counts 0)))
+                  (if (== counts 1)
+                    (let [^I32 e (+ (+ (fr-child-block frags links f k)
+                                       (fr-at frags c (ff-block-size)))
+                                    (bl-margin (bm-at model cb (bm-margin-block-end))))]
+                      (if (> e extent) (set extent e)))))
+                (set k (+ k 1))))
+          (let [^:mut ^I32 content (- extent es)]
+            (if (and (>= hi 0) (> content hi)) (set content hi))
+            (if (< content (bm-at model b (bm-min-block))) (set content (bm-at model b (bm-min-block))))
+            (if (< content 0) (set content 0))
+            (td-cold-put model (* b (bm-stride)) (bm-grid-frozen) (+ content (+ es ee))))))))
+  (let [^I32 total (fr-at frags f (ff-count))
+        ^:mut ^I32 j 0]
+    (while (< j total)
+      (do (comment "Rust E0499: the child bound before the call.")
+          (let [^I32 fc (fr-child frags links f j)]
+            (rd-sp-frozen model facts frags links fc))
+          (set j (+ j 1)))))
+  (return 0))
+
 (defn ^:pub ^I32 rd-unwritten-hide [^:mut ^Cells model ^Cells boxes ^Cells kids
                                     ^Cells auto ^:mut ^Cells save]
   (comment "D1583: a block size THE TEXT PASS WROTE (`auto` 1: its lines'")
@@ -3915,6 +3961,7 @@
       (set b 0)
       (while (< b n) (do (cells-push sizes -1) (set b (+ b 1))))
       (rd-sp-sizes sfrags slinks rf sizes)
+      (rd-sp-frozen model facts sfrags slinks rf)
       (set b 0)
       (while (< rsp n)
         (do (set b (bx-ranked boxes rsp))

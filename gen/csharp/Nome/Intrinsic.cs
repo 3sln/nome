@@ -125,6 +125,15 @@ internal static class Intrinsic {
         }
         return Lu.LuClamp(v);
     }
+    internal static int InPctPart(Port.Cells model, int box, int k, int avail) {
+        // D1857: what percentage edge `k` of `box` (`bm-edge-pct`'s order)
+        // added against `avail`, nought where it has none.
+        int pct = Blocklayout.BmAt(model, box, Blocklayout.BmEdgePct() + k);
+        if (Sizing.SzIsAuto(pct) == 1) {
+            return 0;
+        }
+        return Lu.LuScale(avail, pct, 6400);
+    }
     public static int InOuter(Port.Cells model, int box, int inner) {
         // A contribution: the box's own inline margins and edges around
         // `inner`.
@@ -141,7 +150,22 @@ internal static class Intrinsic {
         // sensible reading anyway: an auto margin is solved for out of the
         // space that is left, and intrinsic sizing is the question of how
         // much space there has to be.
-        return Lu.LuAdd(Lu.LuAdd(Lu.LuAdd(Lu.LuAdd(inner, InMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()))), InMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()))), Lu.LuClamp(Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()))), Lu.LuClamp(Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd())));
+        // D1857: A PERCENTAGE MARGIN OR PADDING RESOLVES AGAINST NOUGHT for
+        // the contribution (css-sizing-3 5.2.1c: cyclic, since the width it
+        // is of is the one being found), so what its last resolution added
+        // (`bm-edge-avail`) is taken off each side; a `calc()`'s length stays.
+        int eav = Blocklayout.BmEdgeAvailOf(model, box);
+        int ms = InMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()));
+        int me = InMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()));
+        int ps = Lu.LuClamp(Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()));
+        int pe = Lu.LuClamp(Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()));
+        if (eav >= 0) {
+            ms = Lu.LuSub(ms, InPctPart(model, box, 2, eav));
+            me = Lu.LuSub(me, InPctPart(model, box, 3, eav));
+            ps = Lu.LuClamp(Lu.LuSub(ps, InPctPart(model, box, 6, eav)));
+            pe = Lu.LuClamp(Lu.LuSub(pe, InPctPart(model, box, 7, eav)));
+        }
+        return Lu.LuAdd(Lu.LuAdd(Lu.LuAdd(Lu.LuAdd(inner, ms), me), ps), pe);
     }
     internal static int InIsFloat(Port.Cells facts, Port.Cells model, int kid) {
         // Whether `kid` is a float: out of flow (`af-flow` 0) AND

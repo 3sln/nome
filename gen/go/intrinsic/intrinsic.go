@@ -157,6 +157,16 @@ func inMargin(v int32) int32 {
 	return lu.LuClamp(v)
 }
 
+func inPctPart(model *port.Cells, box int32, k int32, avail int32) int32 {
+	// D1857: what percentage edge `k` of `box` (`bm-edge-pct`'s order)
+	// added against `avail`, nought where it has none.
+	var pct int32 = blocklayout.BmAt(model, box, blocklayout.BmEdgePct()+k)
+	if sizing.SzIsAuto(pct) == 1 {
+		return 0
+	}
+	return lu.LuScale(avail, pct, 6400)
+}
+
 func InOuter(model *port.Cells, box int32, inner int32) int32 {
 	// A contribution: the box's own inline margins and edges around
 	// `inner`.
@@ -173,7 +183,22 @@ func InOuter(model *port.Cells, box int32, inner int32) int32 {
 	// sensible reading anyway: an auto margin is solved for out of the
 	// space that is left, and intrinsic sizing is the question of how
 	// much space there has to be.
-	return lu.LuAdd(lu.LuAdd(lu.LuAdd(lu.LuAdd(inner, inMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()))), inMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()))), lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()))), lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd())))
+	// D1857: A PERCENTAGE MARGIN OR PADDING RESOLVES AGAINST NOUGHT for
+	// the contribution (css-sizing-3 5.2.1c: cyclic, since the width it
+	// is of is the one being found), so what its last resolution added
+	// (`bm-edge-avail`) is taken off each side; a `calc()`'s length stays.
+	var eav int32 = blocklayout.BmEdgeAvailOf(model, box)
+	var ms int32 = inMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()))
+	var me int32 = inMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()))
+	var ps int32 = lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()))
+	var pe int32 = lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()))
+	if eav >= 0 {
+		ms = lu.LuSub(ms, inPctPart(model, box, 2, eav))
+		me = lu.LuSub(me, inPctPart(model, box, 3, eav))
+		ps = lu.LuClamp(lu.LuSub(ps, inPctPart(model, box, 6, eav)))
+		pe = lu.LuClamp(lu.LuSub(pe, inPctPart(model, box, 7, eav)))
+	}
+	return lu.LuAdd(lu.LuAdd(lu.LuAdd(lu.LuAdd(inner, ms), me), ps), pe)
 }
 
 func inIsFloat(facts *port.Cells, model *port.Cells, kid int32) int32 {

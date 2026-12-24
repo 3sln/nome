@@ -17,13 +17,13 @@ pub fn td_cold_base() -> i32 {
     return 1048576;
 }
 pub fn td_cold_count() -> i32 {
-    return 46;
+    return 50;
 }
 pub fn td_cold_tag() -> i32 {
     return -1774001;
 }
 pub fn td_cold_width() -> i32 {
-    return 48;
+    return 52;
 }
 pub fn td_cold_default(field: i32) -> i32 {
     let k: i32 = field - td_cold_base();

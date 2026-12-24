@@ -1450,7 +1450,11 @@ This stage owns:
   limit their outer sizes, and 12.6 shares the room the height leaves equally
   among the non-flexible such rows up to their limits before the flexible rows
   and the stretch take the rest; without a definite height the free space is
-  infinite and every row is its limit, as before.
+  infinite and every row is its limit, as before -- unless the grid's
+  `max-height` is definite and the limits pass it, where 12.6 is redone
+  against that maximum (D1857: `redo this step, treating the available grid
+  space as equal to the grid container's inner size when it's sized to its
+  max-width/height`; Chrome does not redo it).
 
   **A grid item's percentage block sizes are of its area (D1846, css-grid-2
   11.1)**: where the area is definite before the rows are sized (every row it
@@ -1460,9 +1464,16 @@ This stage owns:
   any definite containing block's do. Otherwise they are kept for the area
   (`bm-grid-pct`): cyclic in the rows' sizing (css-sizing-3 5.2.1c: `height`
   `auto`, `min-height` against nought, `max-height` `none`), then resolved
-  against the sized area when the item is placed, and the item's children see
-  its height as `auto`. A stretched item's size keeps its `min-height` and
-  `max-height` (css-align-3 6.1; D1847).
+  against the sized area when the item is placed; a `calc()` maximum keeps its
+  length (D1856). A table item's own percentage height is of its area too
+  (D1856). Once the area is sized the item's size is definite (11.1) where
+  its percentage height was kept or it is stretched (`bm-grid-waits`), so its
+  children's percentage heights are kept (D1457's mechanism), resolved
+  against its first fragment after an unpaginated layout
+  (`rd-stretch-pcts`), and the rows sized again from the item's FROZEN
+  contribution (`bm-grid-frozen`: its content size with those percentages
+  `auto`), so they are what they were (D1856). A stretched item's size keeps
+  its `min-height` and `max-height` (css-align-3 6.1; D1847).
 
   **A column subgrid (D1322, §9)** -- `grid-template-columns: subgrid` on a grid
   item that is a grid -- has no tracks of its own: its items are placed in the
@@ -6001,6 +6012,17 @@ from the natural ratio; with both sizes `auto`, the clamps meet §10.4's table s
 the ratio is kept (`max-width: 100%` scales a large picture down whole). Where the
 containing block shrinks to fit, a percentage width contributes the natural width
 (css-sizing-3 §5.2.1).
+
+A percentage margin, padding, `min-width` or `max-width` under a box whose
+width its content decides -- a shrink-to-fit inline-block or float, a flex or
+grid item, a table cell's content -- is cyclic (css-sizing-3 §5.2.1c, D1857):
+it contributes as resolved against nought (`in-outer` takes off what its
+resolution added; `max-width` contributes nothing) and resolves against the
+box's used width. The percentages are kept (`bm-edge-pct`, `bm-bound-pct`)
+with the width they were last resolved against (`bm-edge-avail`), and a walk
+whose containing block's width changed resolves them again; a settled walk's
+(`bl-content-final`) is final. A `border-box` box's and a table cell's own
+are resolved once against the first width, as before.
 
 An atomic inline (a picture, an inline `<svg>`, `<math>`, a form control or an
 inline-block) is placed from the placement of the paragraph whose line holds it

@@ -1349,7 +1349,8 @@ internal static class Round {
                 if (Blocklayout.BlMargin(Blocklayout.BmAt(model, b, e)) < 0) {
                     return 0;
                 }
-                if (Sizing.SzIsAuto(Tabledata.TdColdGet(model, b * Blocklayout.BmStride(), Blocklayout.BmEdgePct() + e)) == 0) {
+                // D1857: a kept percentage is pending until first resolved.
+                if ((Sizing.SzIsAuto(Tabledata.TdColdGet(model, b * Blocklayout.BmStride(), Blocklayout.BmEdgePct() + e)) == 0) && (Blocklayout.BmEdgeAvailOf(model, b) < 0)) {
                     return 0;
                 }
                 e += 1;
@@ -3681,6 +3682,65 @@ internal static class Round {
         }
         return 0;
     }
+    internal static int RdSpFrozen(Port.Cells model, Port.Cells facts, Port.Cells frags, Port.Cells links, int f) {
+        // D1856: each grid item under `f` that `bm-resolve-blocks-in` marked
+        // (`bm-grid-frozen` -2) gets, from its first fragment, the border-box
+        // block size its content gave before its area stretched or sized it:
+        // its in-flow children's and floats' extent, within its own `min-height`
+        // and `max-height`, and its block edges -- what the rows were sized
+        // from while its children's percentages were `auto`. Preorder.
+        if (f < 0) {
+            return 0;
+        }
+        int b = Fragment.FrAt(frags, f, Fragment.FfBox());
+        if ((b >= 0) && (b < Blocklayout.BmCount(model))) {
+            if (Blocklayout.BmAt(model, b, Blocklayout.BmGridFrozen()) == -2) {
+                int n = Fragment.FrAt(frags, f, Fragment.FfCount());
+                int es = Lu.LuClamp(Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockStart()));
+                int ee = Lu.LuClamp(Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockEnd()));
+                int hi = Blocklayout.BmBlockMaxOf(model, b);
+                int extent = es;
+                int k = 0;
+                while (k < n) {
+                    int c = Fragment.FrChild(frags, links, f, k);
+                    int cb = Fragment.FrAt(frags, c, Fragment.FfBox());
+                    int counts = 1;
+                    if (cb >= 0) {
+                        if ((Adjoin.AfAt(facts, cb, Adjoin.AfFlow()) != 1) && (Blocklayout.BmAt(model, cb, Blocklayout.BmFloat()) == 0)) {
+                            counts = 0;
+                        }
+                    }
+                    if (counts == 1) {
+                        int e = (Fragment.FrChildBlock(frags, links, f, k) + Fragment.FrAt(frags, c, Fragment.FfBlockSize())) + Blocklayout.BlMargin(Blocklayout.BmAt(model, cb, Blocklayout.BmMarginBlockEnd()));
+                        if (e > extent) {
+                            extent = e;
+                        }
+                    }
+                    k += 1;
+                }
+                int content = extent - es;
+                if ((hi >= 0) && (content > hi)) {
+                    content = hi;
+                }
+                if (content < Blocklayout.BmAt(model, b, Blocklayout.BmMinBlock())) {
+                    content = Blocklayout.BmAt(model, b, Blocklayout.BmMinBlock());
+                }
+                if (content < 0) {
+                    content = 0;
+                }
+                Tabledata.TdColdPut(model, b * Blocklayout.BmStride(), Blocklayout.BmGridFrozen(), content + (es + ee));
+            }
+        }
+        int total = Fragment.FrAt(frags, f, Fragment.FfCount());
+        int j = 0;
+        while (j < total) {
+            // Rust E0499: the child bound before the call.
+            int fc = Fragment.FrChild(frags, links, f, j);
+            RdSpFrozen(model, facts, frags, links, fc);
+            j += 1;
+        }
+        return 0;
+    }
     public static int RdUnwrittenHide(Port.Cells model, Port.Cells boxes, Port.Cells kids, Port.Cells auto, Port.Cells save) {
         // D1583: a block size THE TEXT PASS WROTE (`auto` 1: its lines'
         // height, the box's own `auto`) is not a definite one, so it is
@@ -3794,6 +3854,7 @@ internal static class Round {
             b += 1;
         }
         RdSpSizes(sfrags, slinks, rf, sizes);
+        RdSpFrozen(model, facts, sfrags, slinks, rf);
         b = 0;
         while (rsp < n) {
             b = Boxtree.BxRanked(boxes, rsp);

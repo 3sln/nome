@@ -1,0 +1,45 @@
+bb engine D185 -v, then D1857 -v, on an export of main at 9659bb6a9 with this commit's kin/scripts/engine.go; 14 rows RED (7 D1856, 7 D1857):
+  FAIL D1856 a 100% item's child: 50% of the 100px row it was sized to
+      want "1 p0 [Gr0,0,25600,6400 B0,0,25600,3200 R0,6400,25600,1280]"
+      got  "1 p0 [Gr0,0,25600,6400 R0,6400,25600,1280]"
+  FAIL D1856 a stretched item's child: 50% of its 100px row
+      want "1 p0 [Gr0,0,25600,6400 B0,0,25600,3200 R0,6400,25600,1280]"
+      got  "1 p0 [Gr0,0,25600,6400 R0,6400,25600,1280]"
+  FAIL D1856 and the rows stay what the cyclic percentage gave: a 100% child and padding
+      want "1 p0 [Gr0,0,25600,6720 B0,640,25600,6080 R0,6720,25600,1280]"
+      got  "1 p0 [Gr0,0,25600,6720 R0,6720,25600,1280]"
+  FAIL D1856 an auto-height grid's stretched item: 50% of its 100px row
+      want "1 p0 [Gr0,0,12800,6400 B0,0,12800,3200 R12800,0,12800,6400]"
+      got  "1 p0 [Gr0,0,12800,6400 R12800,0,12800,6400]"
+  FAIL D1856 a page down, the item's first fragment sizes it
+      want "2 p0 [Gr0,9600,25600,3200 B0,9600,25600,3200] p1 [Gr0,0,25600,3200 R0,3200,25600,1280]"
+      got  "2 p0 [Gr0,9600,25600,3200] p1 [Gr0,0,25600,3200 R0,3200,25600,1280]"
+  FAIL D1856 a table item's percentage height is of its area: 50% of a 40px row
+      want "1 p0 [Gr0,0,25600,1280 R0,2560,25600,1280]"
+      got  "1 p0 [Gr0,0,25600,3200 R0,4160,25600,1280]"
+  FAIL D1856 a kept calc() max-height keeps its length: 50% of 80 + 10px
+      want "1 p0 [Gr0,0,25600,3200 R0,5120,25600,1280]"
+      got  "1 p0 [Gr0,0,25600,2560 R0,5120,25600,1280]"
+  FAIL D1857 12.6 is redone against a max-height: 40 + 20 in 60px
+      want "1 p0 [B0,0,25600,5120 R0,2560,25600,1280]"
+      got  "1 p0 [B0,0,25600,5120 R0,5120,25600,1280]"
+  FAIL D1857 an inline-block's child's padding-left: 50% is nought for its width, then 50% of it
+      want "1 p0 [B0,0,6400,1280 R3200,0,6400,1280]"
+      got  "1 p0 [B0,0,19200,1280 R12800,0,6400,1280]"
+  FAIL D1857 a cell's child's margin-left: 50%
+      want "1 p0 [B0,0,6400,1280 R3200,0,6400,1280]"
+      got  "1 p0 [B0,0,19200,1280 R12800,0,6400,1280]"
+  FAIL D1857 an auto grid column's item's child's min-width: 50%
+      want "1 p0 [B0,0,6400,1920 R0,0,3200,1280]"
+      got  "1 p0 [B0,0,6400,1920 R0,0,12800,1280]"
+  FAIL D1857 a float's child's max-width: 50% is none for its width, then 50% of it
+      want "1 p0 [B0,0,19200,1280 R0,0,9600,1280]"
+      got  "1 p0 [B0,0,19200,1280 R0,0,12800,1280]"
+  FAIL D1857 a flex item's child's padding-left: 50%
+      want "1 p0 [B0,0,6400,1280 R3200,0,6400,1280]"
+      got  "1 p0 [B0,0,19200,1280 R12800,0,6400,1280]"
+  FAIL D1857 a calc() margin keeps its length in the contribution
+      want "1 p0 [B0,0,7040,1280 R2048,0,6400,1280]"
+      got  "1 p0 [B0,0,12160,1280 R5760,0,6400,1280]"
+
+Controls passing at main (and after): 'D1856 (control) an align-self: start item's child stays auto', 'D1857 (control) a max-height the rows' limits fit: 80 + 20', 'D1857 (control) the inline-block's own padding-left: 10% is of its containing block', 'D1857 (control) under a definite width it is of that width'.
