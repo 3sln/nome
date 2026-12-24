@@ -134,6 +134,21 @@ pub(crate) fn hm_first(edge: i32, origin: i32, step: i32) -> i32 {
     }
     return origin + (k * step);
 }
+pub(crate) fn hm_near(v: i32) -> i32 {
+    if (v <= 8388608) && (v >= -8388608) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn hm_cut(v: i32) -> i32 {
+    if v > 4194304 {
+        return 4194304;
+    }
+    if v < -4194304 {
+        return -4194304;
+    }
+    return v;
+}
 pub(crate) fn hm_uncrop(tape: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     let mut at: i32 = 0;
     while at < crate::port::cells_len(tape) {
@@ -188,15 +203,33 @@ pub(crate) fn hm_uncrop(tape: &mut crate::port::Cells, mut out: &mut crate::port
                             let scaled: &mut crate::port::Cells = &mut crate::port::Cells::new();
                             let px: i32 = tx - dx;
                             let py: i32 = ty - dy;
-                            crate::port::cells_push(scaled, scale_x);
-                            crate::port::cells_push(scaled, 0);
-                            crate::port::cells_push(scaled, 0);
-                            crate::port::cells_push(scaled, scale_y);
-                            crate::port::cells_push(scaled, px * 16);
-                            crate::port::cells_push(scaled, py * 16);
-                            dl_put_transform(out, scaled);
-                            dl_put_tile(out, id, be_scale(left - px, cw, tw), be_scale(top - py, ch, th), be_scale(right - left, cw, tw), be_scale(bottom - top, ch, th), iw, ih, 0, 0, 0, 0);
-                            dl_put_untransform(out);
+                            if (hm_near(px) + hm_near(py)) == 2 {
+                                crate::port::cells_push(scaled, scale_x);
+                                crate::port::cells_push(scaled, 0);
+                                crate::port::cells_push(scaled, 0);
+                                crate::port::cells_push(scaled, scale_y);
+                                crate::port::cells_push(scaled, px * 16);
+                                crate::port::cells_push(scaled, py * 16);
+                                dl_put_transform(out, scaled);
+                                dl_put_tile(out, id, be_scale(left - px, cw, tw), be_scale(top - py, ch, th), be_scale(right - left, cw, tw), be_scale(bottom - top, ch, th), iw, ih, 0, 0, 0, 0);
+                                dl_put_untransform(out);
+                            } else {
+                                let l: i32 = hm_cut(left);
+                                let t: i32 = hm_cut(top);
+                                let r: i32 = hm_cut(right);
+                                let b: i32 = hm_cut(bottom);
+                                if (l < r) && (t < b) {
+                                    crate::port::cells_push(scaled, scale_x);
+                                    crate::port::cells_push(scaled, 0);
+                                    crate::port::cells_push(scaled, 0);
+                                    crate::port::cells_push(scaled, scale_y);
+                                    crate::port::cells_push(scaled, l * 16);
+                                    crate::port::cells_push(scaled, t * 16);
+                                    dl_put_transform(out, scaled);
+                                    dl_put_tile(out, id, 0, 0, be_scale(r - l, cw, tw), be_scale(b - t, ch, th), iw, ih, 0, 0, be_scale(tx - l, cw, tw) - cx, be_scale(ty - t, ch, th) - cy);
+                                    dl_put_untransform(out);
+                                }
+                            }
                         }
                         made += 1;
                         if sx <= 0 {

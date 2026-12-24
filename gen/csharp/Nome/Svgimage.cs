@@ -218,8 +218,9 @@ internal static class Svgimage {
         return (v / far) + 1;
     }
     internal static int SiFarComposes(Port.Cells tape) {
-        // 1 when the transforms of `tape` compose (`pp-objects`' walk: the
-        // writer refuses the file when they do not).
+        // 1 when the writer takes the transforms of `tape` (`pp-objects`'
+        // walk, D1874: a scope it cannot compose refuses only a tiling
+        // pattern beneath it, and the writer refuses the file then).
         Port.Cells stack = Port.NewCells();
         int at = 0;
         Port.CellsPush(stack, 65536);
@@ -234,18 +235,23 @@ internal static class Svgimage {
             Svgasset.SaCopy(stack, Port.CellsLen(stack) - 6, 6, matrix);
             if (op == 13) {
                 Port.Cells local = Port.NewCells();
-                Port.Cells total = Port.NewCells();
                 Svgasset.SaCopy(tape, at + 2, 6, local);
-                if (Vectorpath.VpCompose(matrix, local, total) == 0) {
-                    return 0;
-                }
-                Svgasset.SaCopy(total, 0, 6, stack);
+                Pdfpattern.PpPush(matrix, local, stack);
             }
             if (op == 14) {
                 if (Port.CellsLen(stack) <= 6) {
                     return 0;
                 }
                 Port.CellsDrop(stack, Port.CellsLen(stack) - 6);
+            }
+            if (op == 31) {
+                Port.Cells local = Port.NewCells();
+                Port.Cells total = Port.NewCells();
+                int count = Displaylist.DlArg(tape, at, 1);
+                Svgasset.SaCopy(tape, at + 4 + count + 2, 6, local);
+                if (Vectorpath.VpCompose(matrix, local, total) == 0) {
+                    return 0;
+                }
             }
             at = Displaylist.DlNext(tape, at);
         }
@@ -314,6 +320,43 @@ internal static class Svgimage {
         }
         return 0;
     }
+    internal static int SiFarNext(int far) {
+        if (far == 1) {
+            return 16;
+        }
+        if (far == 16) {
+            return 256;
+        }
+        if (far == 256) {
+            return 1024;
+        }
+        return 0;
+    }
+    internal static int SiPictureValid(Port.Cells resolved, Port.Cells bounds, int pw, int ph, int gray, int far) {
+        // 1 when the painted picture `resolved` (`pw` x `ph`, drawn `far`
+        // times smaller) can be prepared, its bounds written to `bounds` and
+        // D1842's frame wrapped round it.
+        int valid = 1;
+        if ((gray % 2) == 1) {
+            int n = Port.CellsLen(resolved);
+            valid = Svgmask.SmGrayRange(resolved, 0, n, 0, 0);
+        }
+        Port.CellsPush(bounds, 0);
+        Port.CellsPush(bounds, 0);
+        Port.CellsPush(bounds, pw);
+        Port.CellsPush(bounds, ph);
+        if (Port.CellsLen(resolved) > 0) {
+            if (Displaylist.DlOp(resolved, 0) != Displaylist.DlCurveClip()) {
+                if (Svgpaintbounds.SbPaintBounds(resolved, pw, ph, bounds) == 0) {
+                    valid = 0;
+                }
+            }
+        }
+        if (valid == 1) {
+            valid = SiFarWrap(resolved, bounds, far);
+        }
+        return valid;
+    }
     internal static int SiProjectScope(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells tape, int from, int end, int gray, int depth, byte[][] pictures, int bgbase, Port.Cells profiles, Port.Cells prepared, Port.Cells pidx) {
         if (depth > 64) {
             return 0;
@@ -370,7 +413,13 @@ internal static class Svgimage {
                     if (SiPxFind(pidx, prepared, key, w, h) < 0) {
                         if (Port.BlobLen(encoded) > 0) {
                             if (Svgasset.SaDecode(encoded, asset) == 1) {
-                                if ((far > 1) && (SiFarScales(asset, gray) == 0)) {
+                                int scales = -1;
+                                int colours = 0;
+                                int again = 1;
+                                if (far > 1) {
+                                    scales = SiFarScales(asset, gray);
+                                }
+                                if ((far > 1) && (scales == 0)) {
                                     far = 1;
                                     pw = w;
                                     ph = h;
@@ -381,13 +430,36 @@ internal static class Svgimage {
                                         ph = 8388608;
                                     }
                                 }
-                                if (Cssgradient.CgAsset(asset) == 1) {
-                                    painted = Cssgradient.CgPaintAt(asset, w, h, far, resolved);
-                                } else if (SiProfileColours(profiles, asset) >= 0) {
-                                    if (gray >= 2) {
-                                        painted = Svgpaint.SgPaintCssImage(faces, fontdata, uni, wc, pd, asset, pw, ph, resolved);
-                                    } else {
-                                        painted = Svgpaint.SgPaintText(faces, fontdata, uni, wc, pd, asset, pw, ph, resolved);
+                                if (Cssgradient.CgAsset(asset) == 0) {
+                                    colours = SiProfileColours(profiles, asset);
+                                }
+                                while (again == 1) {
+                                    again = 0;
+                                    painted = 0;
+                                    Port.CellsDrop(resolved, 0);
+                                    Port.CellsDrop(bounds, 0);
+                                    if (Cssgradient.CgAsset(asset) == 1) {
+                                        painted = Cssgradient.CgPaintAt(asset, w, h, far, resolved);
+                                    } else if (colours >= 0) {
+                                        if (gray >= 2) {
+                                            painted = Svgpaint.SgPaintCssImage(faces, fontdata, uni, wc, pd, asset, pw, ph, resolved);
+                                        } else {
+                                            painted = Svgpaint.SgPaintText(faces, fontdata, uni, wc, pd, asset, pw, ph, resolved);
+                                        }
+                                    }
+                                    if (painted == 1) {
+                                        valid = SiPictureValid(resolved, bounds, pw, ph, gray, far);
+                                    }
+                                    if ((painted == 1) && ((valid == 0) && (SiFarNext(far) > 0))) {
+                                        if (scales < 0) {
+                                            scales = SiFarScales(asset, gray);
+                                        }
+                                        if (scales == 1) {
+                                            far = SiFarNext(far);
+                                            pw = SiFarSize(w, far);
+                                            ph = SiFarSize(h, far);
+                                            again = 1;
+                                        }
                                     }
                                 }
                             }
@@ -403,26 +475,9 @@ internal static class Svgimage {
                                 i += 1;
                             }
                             painted = 1;
+                            valid = SiPictureValid(resolved, bounds, pw, ph, gray, far);
                         }
                         if (painted == 1) {
-                            if ((gray % 2) == 1) {
-                                int n = Port.CellsLen(resolved);
-                                valid = Svgmask.SmGrayRange(resolved, 0, n, 0, 0);
-                            }
-                            Port.CellsPush(bounds, 0);
-                            Port.CellsPush(bounds, 0);
-                            Port.CellsPush(bounds, pw);
-                            Port.CellsPush(bounds, ph);
-                            if (Port.CellsLen(resolved) > 0) {
-                                if (Displaylist.DlOp(resolved, 0) != Displaylist.DlCurveClip()) {
-                                    if (Svgpaintbounds.SbPaintBounds(resolved, pw, ph, bounds) == 0) {
-                                        valid = 0;
-                                    }
-                                }
-                            }
-                            if (valid == 1) {
-                                valid = SiFarWrap(resolved, bounds, far);
-                            }
                             if (valid == 1) {
                                 Port.CellsPush(prepared, key);
                                 Port.CellsPush(prepared, w);

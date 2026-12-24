@@ -8,6 +8,7 @@ import (
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/displaylist"
+	"nome/farclip"
 	"nome/gamut"
 	"nome/gradient"
 	"nome/gradientname"
@@ -949,19 +950,70 @@ func cgRect(path *port.Cells, w int32, h int32) int32 {
 	return 0
 }
 
+func cgRay(radius int32, sine int32) int64 {
+	var n int64 = int64(radius) * int64(sine)
+	if n < int64(0) {
+		return int64(0) - (((int64(0) - n) + int64(32768)) / int64(65536))
+	}
+	return (n + int64(32768)) / int64(65536)
+}
+
+func cgVertex(mesh *port.Cells, pts *port.Cells, i int32, bw int32, bh int32, rgb int32, alpha int32) int32 {
+	ptsV := pts.V
+	port.CellsPush(mesh, (ptsV[i*2]+bw)/2)
+	port.CellsPush(mesh, (ptsV[(i*2)+1]+bh)/2)
+	port.CellsPush(mesh, rgb)
+	port.CellsPush(mesh, alpha)
+	return 0
+}
+
+func cgSector(tri *port.Cells, bw int32, bh int32, rgb int32, alpha int32, mesh *port.Cells) int32 {
+	triV := tri.V
+	var a *port.Cells = port.NewCells()
+	var b *port.Cells = port.NewCells()
+	var k int32 = 0
+	var i int32 = 1
+	for k < 3 {
+		port.CellsPush(a, (triV[k*2]*2)-bw)
+		port.CellsPush(a, (triV[(k*2)+1]*2)-bh)
+		k += 1
+	}
+	farclip.FarPass(a, b, 0, 1, bw)
+	farclip.FarPass(b, a, 0, 0, bw)
+	farclip.FarPass(a, b, 1, 1, bh)
+	farclip.FarPass(b, a, 1, 0, bh)
+	for (i + 1) < (port.CellsLen(a) / 2) {
+		cgVertex(mesh, a, 0, bw, bh, rgb, alpha)
+		cgVertex(mesh, a, i, bw, bh, rgb, alpha)
+		cgVertex(mesh, a, i+1, bw, bh, rgb, alpha)
+		i += 1
+	}
+	return 0
+}
+
 func cgCone(rows *port.Cells, geo *port.Cells, w int32, h int32, div int32, tape *port.Cells) int32 {
 	rowsV := rows.V
 	geoV := geo.V
 	var cx int32 = cgPu(geoV[2], div)
 	var cy int32 = cgPu(geoV[3], div)
+	var bw int32 = cgPu(w, div)
+	var bh int32 = cgPu(h, div)
+	var reach int64 = (int64(32) * (int64(w) + int64(h) + int64(lu.LuAbs(geoV[2])) + int64(lu.LuAbs(geoV[3])))) / int64(div)
 	var from int32 = geoV[1]
-	var radius int32 = vectorpath.VpDiv(int64(32)*(int64(w)+int64(h)+int64(lu.LuAbs(geoV[2]))+int64(lu.LuAbs(geoV[3]))), int64(div))
+	var radius int32 = 0
 	var at int32 = 0
 	var minimum int32 = 65536
 	var mesh *port.Cells = port.NewCells()
-	if (radius <= 0) || (radius > 536870911) {
+	if (reach <= int64(0)) || (reach > int64(536870911)) {
 		return 0
 	}
+	if (lu.LuAbs(cx) > 268435456) || (lu.LuAbs(cy) > 268435456) {
+		return 0
+	}
+	if (bw > 268435456) || (bh > 268435456) {
+		return 0
+	}
+	radius = int32(reach)
 	for (at + 3) < int32(len(rowsV)) {
 		var next int32 = at + 3
 		var start int32 = rowsV[at]
@@ -991,6 +1043,7 @@ func cgCone(rows *port.Cells, geo *port.Cells, w int32, h int32, div int32, tape
 			var alpha int32 = port.CellsAt(rgba, 3)
 			var vertex int32 = 0
 			minimum = lu.LuMin(minimum, alpha)
+			var tri *port.Cells = port.NewCells()
 			for vertex < 3 {
 				var x int32 = cx
 				var y int32 = cy
@@ -999,15 +1052,14 @@ func cgCone(rows *port.Cells, geo *port.Cells, w int32, h int32, div int32, tape
 					angle = a1
 				}
 				if vertex > 0 {
-					x = cx + cgScale(radius, trig.TgSin(angle), trig.TgOne())
-					y = cy - cgScale(radius, trig.TgCos(angle), trig.TgOne())
+					x = int32(int64(cx) + cgRay(radius, trig.TgSin(angle)))
+					y = int32(int64(cy) - cgRay(radius, trig.TgCos(angle)))
 				}
-				port.CellsPush(mesh, x)
-				port.CellsPush(mesh, y)
-				port.CellsPush(mesh, rgb)
-				port.CellsPush(mesh, alpha)
+				port.CellsPush(tri, x)
+				port.CellsPush(tri, y)
 				vertex += 1
 			}
+			cgSector(tri, bw, bh, rgb, alpha, mesh)
 			i += 1
 		}
 		at = next
@@ -1015,7 +1067,7 @@ func cgCone(rows *port.Cells, geo *port.Cells, w int32, h int32, div int32, tape
 	var record *port.Cells = port.NewCells()
 	var box *port.Cells = port.NewCells()
 	var k int32 = 0
-	cgRect(box, cgPu(w, div), cgPu(h, div))
+	cgRect(box, bw, bh)
 	port.CellsPush(record, 4)
 	port.CellsPush(record, 0)
 	for k < 6 {
@@ -1037,10 +1089,10 @@ func cgCone(rows *port.Cells, geo *port.Cells, w int32, h int32, div int32, tape
 	port.CellsPush(record, minimum)
 	port.CellsPush(record, 0)
 	port.CellsPush(record, 1)
-	port.CellsPush(record, cx-radius)
-	port.CellsPush(record, cy-radius)
-	port.CellsPush(record, cx+radius)
-	port.CellsPush(record, cy+radius)
+	port.CellsPush(record, 0)
+	port.CellsPush(record, 0)
+	port.CellsPush(record, bw)
+	port.CellsPush(record, bh)
 	port.CellsPush(record, port.CellsLen(mesh)/4)
 	svgasset.SaCopy(mesh, 0, port.CellsLen(mesh), record)
 	port.CellsPush(tape, 17)

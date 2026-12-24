@@ -70,7 +70,7 @@ func farIn(pts *port.Cells, i int32, axis int32, side int32, bound int32) int32 
 	return 0
 }
 
-func farPass(src *port.Cells, dst *port.Cells, axis int32, side int32, bound int32) int32 {
+func FarPass(src *port.Cells, dst *port.Cells, axis int32, side int32, bound int32) int32 {
 	srcV := src.V
 	// One edge of the square: the points of `src` (x, y pairs) on its
 	// inner side, and a point where each edge crosses it.
@@ -119,10 +119,10 @@ func farPolygonIn(pts *port.Cells, bound int32, path *port.Cells) int32 {
 	var a *port.Cells = port.NewCells()
 	var b *port.Cells = port.NewCells()
 	svgasset.SaCopy(pts, 0, int32(len(ptsV)), a)
-	farPass(a, b, 0, 1, bound)
-	farPass(b, a, 0, 0, bound)
-	farPass(a, b, 1, 1, bound)
-	farPass(b, a, 1, 0, bound)
+	FarPass(a, b, 0, 1, bound)
+	FarPass(b, a, 0, 0, bound)
+	FarPass(a, b, 1, 1, bound)
+	FarPass(b, a, 1, 0, bound)
 	var n int32 = port.CellsLen(a) / 2
 	var i int32 = 0
 	if n < 3 {

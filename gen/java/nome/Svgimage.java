@@ -218,8 +218,9 @@ final class Svgimage {
         return (v / far) + 1;
     }
     public static int siFarComposes(Port.Cells tape) {
-        // 1 when the transforms of `tape` compose (`pp-objects`' walk: the
-        // writer refuses the file when they do not).
+        // 1 when the writer takes the transforms of `tape` (`pp-objects`'
+        // walk, D1874: a scope it cannot compose refuses only a tiling
+        // pattern beneath it, and the writer refuses the file then).
         Port.Cells stack = Port.newCells();
         int at = 0;
         Port.cellsPush(stack, 65536);
@@ -234,18 +235,23 @@ final class Svgimage {
             Svgasset.saCopy(stack, Port.cellsLen(stack) - 6, 6, matrix);
             if (op == 13) {
                 Port.Cells local = Port.newCells();
-                Port.Cells total = Port.newCells();
                 Svgasset.saCopy(tape, at + 2, 6, local);
-                if (Vectorpath.vpCompose(matrix, local, total) == 0) {
-                    return 0;
-                }
-                Svgasset.saCopy(total, 0, 6, stack);
+                Pdfpattern.ppPush(matrix, local, stack);
             }
             if (op == 14) {
                 if (Port.cellsLen(stack) <= 6) {
                     return 0;
                 }
                 Port.cellsDrop(stack, Port.cellsLen(stack) - 6);
+            }
+            if (op == 31) {
+                Port.Cells local = Port.newCells();
+                Port.Cells total = Port.newCells();
+                int count = Displaylist.dlArg(tape, at, 1);
+                Svgasset.saCopy(tape, at + 4 + count + 2, 6, local);
+                if (Vectorpath.vpCompose(matrix, local, total) == 0) {
+                    return 0;
+                }
             }
             at = Displaylist.dlNext(tape, at);
         }
@@ -314,6 +320,43 @@ final class Svgimage {
         }
         return 0;
     }
+    public static int siFarNext(int far) {
+        if (far == 1) {
+            return 16;
+        }
+        if (far == 16) {
+            return 256;
+        }
+        if (far == 256) {
+            return 1024;
+        }
+        return 0;
+    }
+    public static int siPictureValid(Port.Cells resolved, Port.Cells bounds, int pw, int ph, int gray, int far) {
+        // 1 when the painted picture `resolved` (`pw` x `ph`, drawn `far`
+        // times smaller) can be prepared, its bounds written to `bounds` and
+        // D1842's frame wrapped round it.
+        int valid = 1;
+        if ((gray % 2) == 1) {
+            int n = Port.cellsLen(resolved);
+            valid = Svgmask.smGrayRange(resolved, 0, n, 0, 0);
+        }
+        Port.cellsPush(bounds, 0);
+        Port.cellsPush(bounds, 0);
+        Port.cellsPush(bounds, pw);
+        Port.cellsPush(bounds, ph);
+        if (Port.cellsLen(resolved) > 0) {
+            if (Displaylist.dlOp(resolved, 0) != Displaylist.dlCurveClip()) {
+                if (Svgpaintbounds.sbPaintBounds(resolved, pw, ph, bounds) == 0) {
+                    valid = 0;
+                }
+            }
+        }
+        if (valid == 1) {
+            valid = siFarWrap(resolved, bounds, far);
+        }
+        return valid;
+    }
     public static int siProjectScope(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells tape, int from, int end, int gray, int depth, byte[][] pictures, int bgbase, Port.Cells profiles, Port.Cells prepared, Port.Cells pidx) {
         if (depth > 64) {
             return 0;
@@ -370,7 +413,13 @@ final class Svgimage {
                     if (siPxFind(pidx, prepared, key, w, h) < 0) {
                         if (Port.blobLen(encoded) > 0) {
                             if (Svgasset.saDecode(encoded, asset) == 1) {
-                                if ((far > 1) && (siFarScales(asset, gray) == 0)) {
+                                int scales = -1;
+                                int colours = 0;
+                                int again = 1;
+                                if (far > 1) {
+                                    scales = siFarScales(asset, gray);
+                                }
+                                if ((far > 1) && (scales == 0)) {
                                     far = 1;
                                     pw = w;
                                     ph = h;
@@ -381,13 +430,36 @@ final class Svgimage {
                                         ph = 8388608;
                                     }
                                 }
-                                if (Cssgradient.cgAsset(asset) == 1) {
-                                    painted = Cssgradient.cgPaintAt(asset, w, h, far, resolved);
-                                } else if (siProfileColours(profiles, asset) >= 0) {
-                                    if (gray >= 2) {
-                                        painted = Svgpaint.sgPaintCssImage(faces, fontdata, uni, wc, pd, asset, pw, ph, resolved);
-                                    } else {
-                                        painted = Svgpaint.sgPaintText(faces, fontdata, uni, wc, pd, asset, pw, ph, resolved);
+                                if (Cssgradient.cgAsset(asset) == 0) {
+                                    colours = siProfileColours(profiles, asset);
+                                }
+                                while (again == 1) {
+                                    again = 0;
+                                    painted = 0;
+                                    Port.cellsDrop(resolved, 0);
+                                    Port.cellsDrop(bounds, 0);
+                                    if (Cssgradient.cgAsset(asset) == 1) {
+                                        painted = Cssgradient.cgPaintAt(asset, w, h, far, resolved);
+                                    } else if (colours >= 0) {
+                                        if (gray >= 2) {
+                                            painted = Svgpaint.sgPaintCssImage(faces, fontdata, uni, wc, pd, asset, pw, ph, resolved);
+                                        } else {
+                                            painted = Svgpaint.sgPaintText(faces, fontdata, uni, wc, pd, asset, pw, ph, resolved);
+                                        }
+                                    }
+                                    if (painted == 1) {
+                                        valid = siPictureValid(resolved, bounds, pw, ph, gray, far);
+                                    }
+                                    if ((painted == 1) && ((valid == 0) && (siFarNext(far) > 0))) {
+                                        if (scales < 0) {
+                                            scales = siFarScales(asset, gray);
+                                        }
+                                        if (scales == 1) {
+                                            far = siFarNext(far);
+                                            pw = siFarSize(w, far);
+                                            ph = siFarSize(h, far);
+                                            again = 1;
+                                        }
                                     }
                                 }
                             }
@@ -403,26 +475,9 @@ final class Svgimage {
                                 i += 1;
                             }
                             painted = 1;
+                            valid = siPictureValid(resolved, bounds, pw, ph, gray, far);
                         }
                         if (painted == 1) {
-                            if ((gray % 2) == 1) {
-                                int n = Port.cellsLen(resolved);
-                                valid = Svgmask.smGrayRange(resolved, 0, n, 0, 0);
-                            }
-                            Port.cellsPush(bounds, 0);
-                            Port.cellsPush(bounds, 0);
-                            Port.cellsPush(bounds, pw);
-                            Port.cellsPush(bounds, ph);
-                            if (Port.cellsLen(resolved) > 0) {
-                                if (Displaylist.dlOp(resolved, 0) != Displaylist.dlCurveClip()) {
-                                    if (Svgpaintbounds.sbPaintBounds(resolved, pw, ph, bounds) == 0) {
-                                        valid = 0;
-                                    }
-                                }
-                            }
-                            if (valid == 1) {
-                                valid = siFarWrap(resolved, bounds, far);
-                            }
                             if (valid == 1) {
                                 Port.cellsPush(prepared, key);
                                 Port.cellsPush(prepared, w);

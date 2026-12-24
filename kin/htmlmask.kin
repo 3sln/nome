@@ -87,6 +87,25 @@
  (let [^I32 delta (- edge origin) ^:mut ^I32 k (quot delta step)]
   (if (and (< delta 0) (!= (rem delta step) 0)) (set k (- k 1)))
   (return (+ origin (* k step)))))
+;; D1874: A FAR SLICE IS REACHED BY THE TILE'S ORIGIN, NOT THE TRANSFORM. A
+;; piece whose slice lies far into its picture (`mask-border` with a
+;; 300000px outset: the right corner's slice at 300,099px of a 300,100px
+;; picture, scaled 10 times) put the picture's origin millions of pixels off
+;; the page, and that translation (path units, 1,024 a pixel) passed 32 bits:
+;; it wrapped, the mask did not resolve and D1835's degrade hid the box. Such
+;; a piece is cut to the square 65,536px either side of the origin (D1514's,
+;; which leaves what a page shows), placed at its cut corner, and the picture
+;; is moved under it by the tile's origin (layout units): the same mapping,
+;; nothing past the path limit. Pieces whose translation fits are drawn as
+;; before.
+(defn ^I32 hm-near [^I32 v]
+ ;; 1 when `v` (layout units) times 16 is within the path limit.
+ (if (and (<= v 8388608) (>= v -8388608)) (return 1))
+ (return 0))
+(defn ^I32 hm-cut [^I32 v]
+ (if (> v 4194304) (return 4194304))
+ (if (< v -4194304) (return -4194304))
+ (return v))
 (defn ^I32 hm-uncrop [^Cells tape ^:mut ^Cells out]
  (let [^:mut ^I32 at 0]
   (while (< at (cells-len tape))
@@ -109,12 +128,21 @@
             (if (> right (+ x w)) (set right (+ x w))) (if (> bottom (+ y h)) (set bottom (+ y h)))
             (if (and (< left right) (< top bottom))
              (let [^Cells scaled (new-cells) ^I32 px (- tx dx) ^I32 py (- ty dy)]
-              (cells-push scaled scale-x) (cells-push scaled 0) (cells-push scaled 0) (cells-push scaled scale-y)
-              (cells-push scaled (* px 16)) (cells-push scaled (* py 16))
-              (dl-put-transform out scaled)
-              (dl-put-tile out id (be-scale (- left px) cw tw) (be-scale (- top py) ch th)
-               (be-scale (- right left) cw tw) (be-scale (- bottom top) ch th) iw ih 0 0 0 0)
-              (dl-put-untransform out)))
+              (if (== (+ (hm-near px) (hm-near py)) 2)
+               (do (cells-push scaled scale-x) (cells-push scaled 0) (cells-push scaled 0) (cells-push scaled scale-y)
+                (cells-push scaled (* px 16)) (cells-push scaled (* py 16))
+                (dl-put-transform out scaled)
+                (dl-put-tile out id (be-scale (- left px) cw tw) (be-scale (- top py) ch th)
+                 (be-scale (- right left) cw tw) (be-scale (- bottom top) ch th) iw ih 0 0 0 0)
+                (dl-put-untransform out))
+               (let [^I32 l (hm-cut left) ^I32 t (hm-cut top) ^I32 r (hm-cut right) ^I32 b (hm-cut bottom)]
+                (if (and (< l r) (< t b))
+                 (do (cells-push scaled scale-x) (cells-push scaled 0) (cells-push scaled 0) (cells-push scaled scale-y)
+                  (cells-push scaled (* l 16)) (cells-push scaled (* t 16))
+                  (dl-put-transform out scaled)
+                  (dl-put-tile out id 0 0 (be-scale (- r l) cw tw) (be-scale (- b t) ch th) iw ih 0 0
+                   (- (be-scale (- tx l) cw tw) cx) (- (be-scale (- ty t) ch th) cy))
+                  (dl-put-untransform out)))))))
             (set made (+ made 1))
             (if (<= sx 0) (set tx (+ x w)) (set tx (+ tx sx)))))
           (if (<= sy 0) (set ty (+ y h)) (set ty (+ ty sy)))))))))

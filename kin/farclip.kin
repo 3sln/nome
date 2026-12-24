@@ -52,7 +52,7 @@
     (if (== side 1) (if (<= v bound) (return 1)) (if (>= v (- 0 bound)) (return 1)))
     (return 0)))
 
-(defn ^I32 far-pass [^Cells src ^:mut ^Cells dst ^I32 axis ^I32 side ^I32 bound]
+(defn ^:pub ^I32 far-pass [^Cells src ^:mut ^Cells dst ^I32 axis ^I32 side ^I32 bound]
   (comment "One edge of the square: the points of `src` (x, y pairs) on its")
   (comment "inner side, and a point where each edge crosses it.")
   (cells-drop dst 0)

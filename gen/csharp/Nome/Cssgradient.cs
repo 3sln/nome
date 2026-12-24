@@ -882,17 +882,63 @@ internal static class Cssgradient {
         Vectorpath.VpClose(path);
         return 0;
     }
+    internal static long CgRay(int radius, int sine) {
+        long n = ((long) radius) * ((long) sine);
+        if (n < ((long) 0)) {
+            return ((long) 0) - (((((long) 0) - n) + ((long) 32768)) / ((long) 65536));
+        }
+        return (n + ((long) 32768)) / ((long) 65536);
+    }
+    internal static int CgVertex(Port.Cells mesh, Port.Cells pts, int i, int bw, int bh, int rgb, int alpha) {
+        Port.CellsPush(mesh, (Port.CellsAt(pts, i * 2) + bw) / 2);
+        Port.CellsPush(mesh, (Port.CellsAt(pts, (i * 2) + 1) + bh) / 2);
+        Port.CellsPush(mesh, rgb);
+        Port.CellsPush(mesh, alpha);
+        return 0;
+    }
+    internal static int CgSector(Port.Cells tri, int bw, int bh, int rgb, int alpha, Port.Cells mesh) {
+        Port.Cells a = Port.NewCells();
+        Port.Cells b = Port.NewCells();
+        int k = 0;
+        int i = 1;
+        while (k < 3) {
+            Port.CellsPush(a, (Port.CellsAt(tri, k * 2) * 2) - bw);
+            Port.CellsPush(a, (Port.CellsAt(tri, (k * 2) + 1) * 2) - bh);
+            k += 1;
+        }
+        Farclip.FarPass(a, b, 0, 1, bw);
+        Farclip.FarPass(b, a, 0, 0, bw);
+        Farclip.FarPass(a, b, 1, 1, bh);
+        Farclip.FarPass(b, a, 1, 0, bh);
+        while ((i + 1) < (Port.CellsLen(a) / 2)) {
+            CgVertex(mesh, a, 0, bw, bh, rgb, alpha);
+            CgVertex(mesh, a, i, bw, bh, rgb, alpha);
+            CgVertex(mesh, a, i + 1, bw, bh, rgb, alpha);
+            i += 1;
+        }
+        return 0;
+    }
     internal static int CgCone(Port.Cells rows, Port.Cells geo, int w, int h, int div, Port.Cells tape) {
         int cx = CgPu(Port.CellsAt(geo, 2), div);
         int cy = CgPu(Port.CellsAt(geo, 3), div);
+        int bw = CgPu(w, div);
+        int bh = CgPu(h, div);
+        long reach = (((long) 32) * (((long) w) + ((long) h) + ((long) Lu.LuAbs(Port.CellsAt(geo, 2))) + ((long) Lu.LuAbs(Port.CellsAt(geo, 3))))) / ((long) div);
         int from = Port.CellsAt(geo, 1);
-        int radius = Vectorpath.VpDiv(((long) 32) * (((long) w) + ((long) h) + ((long) Lu.LuAbs(Port.CellsAt(geo, 2))) + ((long) Lu.LuAbs(Port.CellsAt(geo, 3)))), (long) div);
+        int radius = 0;
         int at = 0;
         int minimum = 65536;
         Port.Cells mesh = Port.NewCells();
-        if ((radius <= 0) || (radius > 536870911)) {
+        if ((reach <= ((long) 0)) || (reach > ((long) 536870911))) {
             return 0;
         }
+        if ((Lu.LuAbs(cx) > 268435456) || (Lu.LuAbs(cy) > 268435456)) {
+            return 0;
+        }
+        if ((bw > 268435456) || (bh > 268435456)) {
+            return 0;
+        }
+        radius = (int) reach;
         while ((at + 3) < Port.CellsLen(rows)) {
             int next = at + 3;
             int start = Port.CellsAt(rows, at);
@@ -922,6 +968,7 @@ internal static class Cssgradient {
                 int alpha = Port.CellsAt(rgba, 3);
                 int vertex = 0;
                 minimum = Lu.LuMin(minimum, alpha);
+                Port.Cells tri = Port.NewCells();
                 while (vertex < 3) {
                     int x = cx;
                     int y = cy;
@@ -930,15 +977,14 @@ internal static class Cssgradient {
                         angle = a1;
                     }
                     if (vertex > 0) {
-                        x = cx + CgScale(radius, Trig.TgSin(angle), Trig.TgOne());
-                        y = cy - CgScale(radius, Trig.TgCos(angle), Trig.TgOne());
+                        x = (int) (((long) cx) + CgRay(radius, Trig.TgSin(angle)));
+                        y = (int) (((long) cy) - CgRay(radius, Trig.TgCos(angle)));
                     }
-                    Port.CellsPush(mesh, x);
-                    Port.CellsPush(mesh, y);
-                    Port.CellsPush(mesh, rgb);
-                    Port.CellsPush(mesh, alpha);
+                    Port.CellsPush(tri, x);
+                    Port.CellsPush(tri, y);
                     vertex += 1;
                 }
+                CgSector(tri, bw, bh, rgb, alpha, mesh);
                 i += 1;
             }
             at = next;
@@ -946,7 +992,7 @@ internal static class Cssgradient {
         Port.Cells record = Port.NewCells();
         Port.Cells box = Port.NewCells();
         int k = 0;
-        CgRect(box, CgPu(w, div), CgPu(h, div));
+        CgRect(box, bw, bh);
         Port.CellsPush(record, 4);
         Port.CellsPush(record, 0);
         while (k < 6) {
@@ -968,10 +1014,10 @@ internal static class Cssgradient {
         Port.CellsPush(record, minimum);
         Port.CellsPush(record, 0);
         Port.CellsPush(record, 1);
-        Port.CellsPush(record, cx - radius);
-        Port.CellsPush(record, cy - radius);
-        Port.CellsPush(record, cx + radius);
-        Port.CellsPush(record, cy + radius);
+        Port.CellsPush(record, 0);
+        Port.CellsPush(record, 0);
+        Port.CellsPush(record, bw);
+        Port.CellsPush(record, bh);
         Port.CellsPush(record, Port.CellsLen(mesh) / 4);
         Svgasset.SaCopy(mesh, 0, Port.CellsLen(mesh), record);
         Port.CellsPush(tape, 17);

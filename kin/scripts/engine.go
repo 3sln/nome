@@ -13086,17 +13086,52 @@ func main() {
         check("D1842 a far SVG background without one keeps its units",px42("background:"+svg("")+" no-repeat 50px 0 / 300000px 30px",[2]int{55,5},[2]int{65,5},[2]int{100,5}),"blue lime lime")
         // CSS Masking 1 §7.1: a mask image that cannot be displayed is a
         // transparent black layer. A 1px SVG at 3000px (a scale past
-        // D1514's 2,048) is not prepared; it hid nothing and failed the
-        // render the same way.
+        // D1514's 2,048) was not prepared; it hid nothing and failed the
+        // render the same way. D1874: it is painted in a smaller frame
+        // now, and masks as Chrome does (data/d1842 masksvg1px).
         mask1:="background:#0000ff;mask-image:"+strings.Replace(svg(""),"width=%2710%27 height=%2710%27","width=%271%27 height=%271%27",1)+";mask-repeat:no-repeat;mask-position:50px 0;mask-size:3000px 30px"
         {got,_:=d1842(mask1,"");check("D1842 a mask picture that cannot be prepared renders",got,"ok")}
-        check("D1842 a mask picture that cannot be prepared hides its layer",px42(mask1,[2]int{25,15},[2]int{100,15}),"lime lime")
+        check("D1874 a 1px mask SVG at 3000px masks from its position",px42(mask1,[2]int{25,15},[2]int{55,15},[2]int{190,15}),"lime blue blue")
         // A far SVG whose viewBox it scales past that bound (10 units onto
-        // 300000px) is not prepared either: prepared, the writer refused
-        // the file (`pp-objects` composes every transform).
+        // 300000px) was not prepared either: prepared, the writer refused
+        // the file (`pp-objects` composed every transform). D1874: the
+        // writer refuses only a pattern under a scope it cannot compose.
         maskvb:="background:#0000ff;mask-image:"+svg(` viewBox="0 0 10 10" preserveAspectRatio="none"`)+";mask-repeat:no-repeat;mask-position:50px 0;mask-size:300000px 30px"
         {got,_:=d1842(maskvb,"");check("D1842 a far mask SVG scaled past 2,048 renders",got,"ok")}
-        check("D1842 a far mask SVG scaled past 2,048 hides its layer",px42(maskvb,[2]int{25,15},[2]int{100,15}),"lime lime")
+        check("D1874 a far mask SVG scaled past 2,048 masks from its position",px42(maskvb,[2]int{25,15},[2]int{55,15},[2]int{190,15}),"lime blue blue")
+        // D1874 (B25 (11)): the rest of the far mask forms. A mask SVG
+        // without a viewBox is stretched onto its tile (`sg-paint-css-image`,
+        // data/d1842 masksvg); a 1px one onto 300000px is a scale of
+        // 300,000, past even the 16-times frame (18,750): painted 256 times
+        // smaller.
+        check("D1874 a far mask SVG without a viewBox masks",px42("background:#0000ff;mask-image:"+svg("")+";mask-repeat:no-repeat;mask-position:50px 0;mask-size:300000px 30px",[2]int{25,15},[2]int{55,15},[2]int{190,15}),"lime blue blue")
+        check("D1874 a 1px mask SVG at 300000px masks",px42(strings.Replace(mask1,"3000px 30px","300000px 30px",1),[2]int{25,15},[2]int{55,15},[2]int{190,15}),"lime blue blue")
+        // A conic gradient's sectors reached twice the box past it: past
+        // ~65,000px the rays left the path limit and the gradient was
+        // refused (100000px: nothing), at 300000px (D1842's frame) Poppler
+        // drew nothing, and even at 3000px it lost the top rows and the
+        // middle row of the mask (Ghostscript drew all three). Cut to the
+        // box, every row is there.
+        conic:="background:#0000ff;mask-image:conic-gradient(black,black);mask-repeat:no-repeat;mask-position:50px 0;mask-size:100000px 30px"
+        check("D1874 a conic mask past 65,000px masks",px42(conic,[2]int{25,15},[2]int{55,15},[2]int{190,15}),"lime blue blue")
+        check("D1874 a far conic mask (300000px) masks",px42(strings.Replace(conic,"100000px","300000px",1),[2]int{25,15},[2]int{55,1},[2]int{190,28}),"lime blue blue")
+        check("D1874 a 3000px conic mask keeps its top and middle rows",px42(strings.Replace(conic,"100000px","3000px",1),[2]int{100,1},[2]int{190,1},[2]int{100,15},[2]int{190,15}),"blue blue blue blue")
+        // (control) the cut keeps each sector's colour: from 90deg the
+        // first half turn (east, south, west) is blue, the second red.
+        check("D1874 (control) a cut conic keeps its sectors",px42("width:100px;height:100px;background:conic-gradient(from 90deg,#0000ff 0 50%,#ff0000 50% 100%)",[2]int{50,90},[2]int{50,10},[2]int{95,60},[2]int{5,40}),"blue red blue red")
+        // A far mask border: its far corner's translation (path units)
+        // passed 32 bits and wrapped, and D1835's degrade hid the box
+        // (data/d1842 maskborderfar; Chrome shows the box).
+        border:="background:#0000ff;margin-left:50px;width:100px;mask-border:linear-gradient(black,black) 1 / 10px / 0 300000px 0 0"
+        check("D1874 a far mask-border keeps its box",px42(border,[2]int{25,15},[2]int{55,5},[2]int{145,25}),"lime blue blue")
+        // One far to the left: the right pieces' slices lie 300,099px into
+        // the picture. Black only in its last 5px, the image shows on the
+        // right edge and, stretched over the top edge, from 4px before it;
+        // the rest of the top edge is transparent (the 3000px form gives the
+        // same pixels).
+        left:="background:#0000ff;margin-left:50px;width:100px;mask-border:linear-gradient(to left,black 5px,transparent 5px) 1 / 10px / 0 0 0 300000px"
+        check("D1874 a far-left mask-border's right pieces",px42(left,[2]int{70,5},[2]int{145,5},[2]int{145,15},[2]int{145,25},[2]int{70,25}),"lime blue blue blue lime")
+        check("D1874 (control) the 3000px form",px42(strings.Replace(left,"300000px","3000px",1),[2]int{70,5},[2]int{145,5},[2]int{145,15},[2]int{145,25},[2]int{70,25}),"lime blue blue blue lime")
     }
     // D1850 (B25 (11)): AN INLINE `<svg>`'S OWN FAR CLIP KEEPS ITS
     // GEOMETRY. A `<clipPath>` child past vp-limit (131,072 units: x 50,

@@ -882,17 +882,63 @@ final class Cssgradient {
         Vectorpath.vpClose(path);
         return 0;
     }
+    public static long cgRay(int radius, int sine) {
+        long n = ((long) radius) * ((long) sine);
+        if (n < ((long) 0)) {
+            return ((long) 0) - (((((long) 0) - n) + ((long) 32768)) / ((long) 65536));
+        }
+        return (n + ((long) 32768)) / ((long) 65536);
+    }
+    public static int cgVertex(Port.Cells mesh, Port.Cells pts, int i, int bw, int bh, int rgb, int alpha) {
+        Port.cellsPush(mesh, (Port.cellsAt(pts, i * 2) + bw) / 2);
+        Port.cellsPush(mesh, (Port.cellsAt(pts, (i * 2) + 1) + bh) / 2);
+        Port.cellsPush(mesh, rgb);
+        Port.cellsPush(mesh, alpha);
+        return 0;
+    }
+    public static int cgSector(Port.Cells tri, int bw, int bh, int rgb, int alpha, Port.Cells mesh) {
+        Port.Cells a = Port.newCells();
+        Port.Cells b = Port.newCells();
+        int k = 0;
+        int i = 1;
+        while (k < 3) {
+            Port.cellsPush(a, (Port.cellsAt(tri, k * 2) * 2) - bw);
+            Port.cellsPush(a, (Port.cellsAt(tri, (k * 2) + 1) * 2) - bh);
+            k += 1;
+        }
+        Farclip.farPass(a, b, 0, 1, bw);
+        Farclip.farPass(b, a, 0, 0, bw);
+        Farclip.farPass(a, b, 1, 1, bh);
+        Farclip.farPass(b, a, 1, 0, bh);
+        while ((i + 1) < (Port.cellsLen(a) / 2)) {
+            cgVertex(mesh, a, 0, bw, bh, rgb, alpha);
+            cgVertex(mesh, a, i, bw, bh, rgb, alpha);
+            cgVertex(mesh, a, i + 1, bw, bh, rgb, alpha);
+            i += 1;
+        }
+        return 0;
+    }
     public static int cgCone(Port.Cells rows, Port.Cells geo, int w, int h, int div, Port.Cells tape) {
         int cx = cgPu(Port.cellsAt(geo, 2), div);
         int cy = cgPu(Port.cellsAt(geo, 3), div);
+        int bw = cgPu(w, div);
+        int bh = cgPu(h, div);
+        long reach = (((long) 32) * (((long) w) + ((long) h) + ((long) Lu.luAbs(Port.cellsAt(geo, 2))) + ((long) Lu.luAbs(Port.cellsAt(geo, 3))))) / ((long) div);
         int from = Port.cellsAt(geo, 1);
-        int radius = Vectorpath.vpDiv(((long) 32) * (((long) w) + ((long) h) + ((long) Lu.luAbs(Port.cellsAt(geo, 2))) + ((long) Lu.luAbs(Port.cellsAt(geo, 3)))), (long) div);
+        int radius = 0;
         int at = 0;
         int minimum = 65536;
         Port.Cells mesh = Port.newCells();
-        if ((radius <= 0) || (radius > 536870911)) {
+        if ((reach <= ((long) 0)) || (reach > ((long) 536870911))) {
             return 0;
         }
+        if ((Lu.luAbs(cx) > 268435456) || (Lu.luAbs(cy) > 268435456)) {
+            return 0;
+        }
+        if ((bw > 268435456) || (bh > 268435456)) {
+            return 0;
+        }
+        radius = (int) reach;
         while ((at + 3) < Port.cellsLen(rows)) {
             int next = at + 3;
             int start = Port.cellsAt(rows, at);
@@ -922,6 +968,7 @@ final class Cssgradient {
                 int alpha = Port.cellsAt(rgba, 3);
                 int vertex = 0;
                 minimum = Lu.luMin(minimum, alpha);
+                Port.Cells tri = Port.newCells();
                 while (vertex < 3) {
                     int x = cx;
                     int y = cy;
@@ -930,15 +977,14 @@ final class Cssgradient {
                         angle = a1;
                     }
                     if (vertex > 0) {
-                        x = cx + cgScale(radius, Trig.tgSin(angle), Trig.tgOne());
-                        y = cy - cgScale(radius, Trig.tgCos(angle), Trig.tgOne());
+                        x = (int) (((long) cx) + cgRay(radius, Trig.tgSin(angle)));
+                        y = (int) (((long) cy) - cgRay(radius, Trig.tgCos(angle)));
                     }
-                    Port.cellsPush(mesh, x);
-                    Port.cellsPush(mesh, y);
-                    Port.cellsPush(mesh, rgb);
-                    Port.cellsPush(mesh, alpha);
+                    Port.cellsPush(tri, x);
+                    Port.cellsPush(tri, y);
                     vertex += 1;
                 }
+                cgSector(tri, bw, bh, rgb, alpha, mesh);
                 i += 1;
             }
             at = next;
@@ -946,7 +992,7 @@ final class Cssgradient {
         Port.Cells record = Port.newCells();
         Port.Cells box = Port.newCells();
         int k = 0;
-        cgRect(box, cgPu(w, div), cgPu(h, div));
+        cgRect(box, bw, bh);
         Port.cellsPush(record, 4);
         Port.cellsPush(record, 0);
         while (k < 6) {
@@ -968,10 +1014,10 @@ final class Cssgradient {
         Port.cellsPush(record, minimum);
         Port.cellsPush(record, 0);
         Port.cellsPush(record, 1);
-        Port.cellsPush(record, cx - radius);
-        Port.cellsPush(record, cy - radius);
-        Port.cellsPush(record, cx + radius);
-        Port.cellsPush(record, cy + radius);
+        Port.cellsPush(record, 0);
+        Port.cellsPush(record, 0);
+        Port.cellsPush(record, bw);
+        Port.cellsPush(record, bh);
         Port.cellsPush(record, Port.cellsLen(mesh) / 4);
         Svgasset.saCopy(mesh, 0, Port.cellsLen(mesh), record);
         Port.cellsPush(tape, 17);

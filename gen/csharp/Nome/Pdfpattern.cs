@@ -149,6 +149,19 @@ internal static class Pdfpattern {
         Pdfwrite.PwClose(@out);
         return obj;
     }
+    public static int PpPush(Port.Cells matrix, Port.Cells local, Port.Cells stack) {
+        Port.Cells total = Port.NewCells();
+        int i = 0;
+        if (Vectorpath.VpCompose(matrix, local, total) == 1) {
+            PpCopy(total, 0, 6, stack);
+            return 1;
+        }
+        while (i < 6) {
+            Port.CellsPush(stack, Vectorpath.VpError());
+            i += 1;
+        }
+        return 0;
+    }
     public static int PpObjects(Port.Cells tape, Port.Cells objects, int height, Port.Cells @out, Port.Cells xref, Port.Cells refs) {
         Port.Cells stack = Port.NewCells();
         Port.Cells seen = Port.NewCells();
@@ -165,12 +178,8 @@ internal static class Pdfpattern {
             PpCopy(stack, Port.CellsLen(stack) - 6, 6, matrix);
             if (op == 13) {
                 Port.Cells local = Port.NewCells();
-                Port.Cells total = Port.NewCells();
                 PpCopy(tape, at + 2, 6, local);
-                if (Vectorpath.VpCompose(matrix, local, total) == 0) {
-                    return 0;
-                }
-                PpCopy(total, 0, 6, stack);
+                PpPush(matrix, local, stack);
             }
             if (op == 14) {
                 if (Port.CellsLen(stack) <= 6) {

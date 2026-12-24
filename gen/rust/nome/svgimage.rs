@@ -9,6 +9,7 @@ use crate::nome::imagecodec::*;
 use crate::nome::imagemeta::*;
 use crate::nome::pageeffect::*;
 use crate::nome::pdfdl::*;
+use crate::nome::pdfpattern::*;
 use crate::nome::shadowraster::*;
 use crate::nome::svgasset::*;
 use crate::nome::svgfilter::*;
@@ -233,8 +234,9 @@ pub(crate) fn si_far_size(v: i32, far: i32) -> i32 {
     return (v / far) + 1;
 }
 pub(crate) fn si_far_composes(tape: &mut crate::port::Cells) -> i32 {
-    // 1 when the transforms of `tape` compose (`pp-objects`' walk: the
-    // writer refuses the file when they do not).
+    // 1 when the writer takes the transforms of `tape` (`pp-objects`'
+    // walk, D1874: a scope it cannot compose refuses only a tiling
+    // pattern beneath it, and the writer refuses the file then).
     let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut at: i32 = 0;
     crate::port::cells_push(stack, 65536);
@@ -249,18 +251,23 @@ pub(crate) fn si_far_composes(tape: &mut crate::port::Cells) -> i32 {
         sa_copy(stack, crate::port::cells_len(stack) - 6, 6, matrix);
         if op == 13 {
             let local: &mut crate::port::Cells = &mut crate::port::Cells::new();
-            let total: &mut crate::port::Cells = &mut crate::port::Cells::new();
             sa_copy(tape, at + 2, 6, local);
-            if vp_compose(matrix, local, total) == 0 {
-                return 0;
-            }
-            sa_copy(total, 0, 6, stack);
+            pp_push(matrix, local, stack);
         }
         if op == 14 {
             if crate::port::cells_len(stack) <= 6 {
                 return 0;
             }
             crate::port::cells_drop(stack, crate::port::cells_len(stack) - 6);
+        }
+        if op == 31 {
+            let local: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let total: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let count: i32 = dl_arg(tape, at, 1);
+            sa_copy(tape, at + 4 + count + 2, 6, local);
+            if vp_compose(matrix, local, total) == 0 {
+                return 0;
+            }
         }
         at = dl_next(tape, at);
     }
@@ -329,6 +336,43 @@ pub(crate) fn si_far_scales(asset: &mut crate::port::Cells, gray: i32) -> i32 {
     }
     return 0;
 }
+pub(crate) fn si_far_next(far: i32) -> i32 {
+    if far == 1 {
+        return 16;
+    }
+    if far == 16 {
+        return 256;
+    }
+    if far == 256 {
+        return 1024;
+    }
+    return 0;
+}
+pub(crate) fn si_picture_valid(resolved: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, pw: i32, ph: i32, gray: i32, far: i32) -> i32 {
+    // 1 when the painted picture `resolved` (`pw` x `ph`, drawn `far`
+    // times smaller) can be prepared, its bounds written to `bounds` and
+    // D1842's frame wrapped round it.
+    let mut valid: i32 = 1;
+    if (gray % 2) == 1 {
+        let n: i32 = crate::port::cells_len(resolved);
+        valid = sm_gray_range(resolved, 0, n, 0, 0);
+    }
+    crate::port::cells_push(bounds, 0);
+    crate::port::cells_push(bounds, 0);
+    crate::port::cells_push(bounds, pw);
+    crate::port::cells_push(bounds, ph);
+    if crate::port::cells_len(resolved) > 0 {
+        if dl_op(resolved, 0) != dl_curve_clip() {
+            if sb_paint_bounds(resolved, pw, ph, bounds) == 0 {
+                valid = 0;
+            }
+        }
+    }
+    if valid == 1 {
+        valid = si_far_wrap(resolved, bounds, far);
+    }
+    return valid;
+}
 pub(crate) fn si_project_scope(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, tape: &mut crate::port::Cells, from: i32, end: i32, gray: i32, depth: i32, pictures: &[&[u8]], bgbase: i32, mut profiles: &mut crate::port::Cells, mut prepared: &mut crate::port::Cells, mut pidx: &mut crate::port::Cells) -> i32 {
     if depth > 64 {
         return 0;
@@ -385,7 +429,13 @@ pub(crate) fn si_project_scope(faces: &[&[u8]], fontdata: &mut crate::port::Cell
                 if si_px_find(pidx, prepared, key, w, h) < 0 {
                     if crate::port::blob_len(encoded) > 0 {
                         if sa_decode(encoded, asset) == 1 {
-                            if (far > 1) && (si_far_scales(asset, gray) == 0) {
+                            let mut scales: i32 = -1;
+                            let mut colours: i32 = 0;
+                            let mut again: i32 = 1;
+                            if far > 1 {
+                                scales = si_far_scales(asset, gray);
+                            }
+                            if (far > 1) && (scales == 0) {
                                 far = 1;
                                 pw = w;
                                 ph = h;
@@ -396,13 +446,36 @@ pub(crate) fn si_project_scope(faces: &[&[u8]], fontdata: &mut crate::port::Cell
                                     ph = 8388608;
                                 }
                             }
-                            if cg_asset(asset) == 1 {
-                                painted = cg_paint_at(asset, w, h, far, resolved);
-                            } else if si_profile_colours(profiles, asset) >= 0 {
-                                if gray >= 2 {
-                                    painted = sg_paint_css_image(faces, fontdata, uni, wc, pd, asset, pw, ph, resolved);
-                                } else {
-                                    painted = sg_paint_text(faces, fontdata, uni, wc, pd, asset, pw, ph, resolved);
+                            if cg_asset(asset) == 0 {
+                                colours = si_profile_colours(profiles, asset);
+                            }
+                            while again == 1 {
+                                again = 0;
+                                painted = 0;
+                                crate::port::cells_drop(resolved, 0);
+                                crate::port::cells_drop(bounds, 0);
+                                if cg_asset(asset) == 1 {
+                                    painted = cg_paint_at(asset, w, h, far, resolved);
+                                } else if colours >= 0 {
+                                    if gray >= 2 {
+                                        painted = sg_paint_css_image(faces, fontdata, uni, wc, pd, asset, pw, ph, resolved);
+                                    } else {
+                                        painted = sg_paint_text(faces, fontdata, uni, wc, pd, asset, pw, ph, resolved);
+                                    }
+                                }
+                                if painted == 1 {
+                                    valid = si_picture_valid(resolved, bounds, pw, ph, gray, far);
+                                }
+                                if (painted == 1) && ((valid == 0) && (si_far_next(far) > 0)) {
+                                    if scales < 0 {
+                                        scales = si_far_scales(asset, gray);
+                                    }
+                                    if scales == 1 {
+                                        far = si_far_next(far);
+                                        pw = si_far_size(w, far);
+                                        ph = si_far_size(h, far);
+                                        again = 1;
+                                    }
                                 }
                             }
                         }
@@ -418,26 +491,9 @@ pub(crate) fn si_project_scope(faces: &[&[u8]], fontdata: &mut crate::port::Cell
                             i += 1;
                         }
                         painted = 1;
+                        valid = si_picture_valid(resolved, bounds, pw, ph, gray, far);
                     }
                     if painted == 1 {
-                        if (gray % 2) == 1 {
-                            let n: i32 = crate::port::cells_len(resolved);
-                            valid = sm_gray_range(resolved, 0, n, 0, 0);
-                        }
-                        crate::port::cells_push(bounds, 0);
-                        crate::port::cells_push(bounds, 0);
-                        crate::port::cells_push(bounds, pw);
-                        crate::port::cells_push(bounds, ph);
-                        if crate::port::cells_len(resolved) > 0 {
-                            if dl_op(resolved, 0) != dl_curve_clip() {
-                                if sb_paint_bounds(resolved, pw, ph, bounds) == 0 {
-                                    valid = 0;
-                                }
-                            }
-                        }
-                        if valid == 1 {
-                            valid = si_far_wrap(resolved, bounds, far);
-                        }
                         if valid == 1 {
                             crate::port::cells_push(prepared, key);
                             crate::port::cells_push(prepared, w);

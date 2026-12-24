@@ -60,7 +60,7 @@ pub(crate) fn far_in(pts: &mut crate::port::Cells, i: i32, axis: i32, side: i32,
     }
     return 0;
 }
-pub(crate) fn far_pass(src: &mut crate::port::Cells, mut dst: &mut crate::port::Cells, axis: i32, side: i32, bound: i32) -> i32 {
+pub fn far_pass(src: &mut crate::port::Cells, mut dst: &mut crate::port::Cells, axis: i32, side: i32, bound: i32) -> i32 {
     // One edge of the square: the points of `src` (x, y pairs) on its
     // inner side, and a point where each edge crosses it.
     crate::port::cells_drop(dst, 0);

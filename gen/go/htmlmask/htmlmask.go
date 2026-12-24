@@ -148,6 +148,23 @@ func hmFirst(edge int32, origin int32, step int32) int32 {
 	return origin + (k * step)
 }
 
+func hmNear(v int32) int32 {
+	if (v <= 8388608) && (v >= -8388608) {
+		return 1
+	}
+	return 0
+}
+
+func hmCut(v int32) int32 {
+	if v > 4194304 {
+		return 4194304
+	}
+	if v < -4194304 {
+		return -4194304
+	}
+	return v
+}
+
 func hmUncrop(tape *port.Cells, out *port.Cells) int32 {
 	tapeV := tape.V
 	var at int32 = 0
@@ -203,15 +220,33 @@ func hmUncrop(tape *port.Cells, out *port.Cells) int32 {
 							var scaled *port.Cells = port.NewCells()
 							var px int32 = tx - dx
 							var py int32 = ty - dy
-							port.CellsPush(scaled, scaleX)
-							port.CellsPush(scaled, 0)
-							port.CellsPush(scaled, 0)
-							port.CellsPush(scaled, scaleY)
-							port.CellsPush(scaled, px*16)
-							port.CellsPush(scaled, py*16)
-							displaylist.DlPutTransform(out, scaled)
-							displaylist.DlPutTile(out, id, borderimage.BeScale(left-px, cw, tw), borderimage.BeScale(top-py, ch, th), borderimage.BeScale(right-left, cw, tw), borderimage.BeScale(bottom-top, ch, th), iw, ih, 0, 0, 0, 0)
-							displaylist.DlPutUntransform(out)
+							if (hmNear(px) + hmNear(py)) == 2 {
+								port.CellsPush(scaled, scaleX)
+								port.CellsPush(scaled, 0)
+								port.CellsPush(scaled, 0)
+								port.CellsPush(scaled, scaleY)
+								port.CellsPush(scaled, px*16)
+								port.CellsPush(scaled, py*16)
+								displaylist.DlPutTransform(out, scaled)
+								displaylist.DlPutTile(out, id, borderimage.BeScale(left-px, cw, tw), borderimage.BeScale(top-py, ch, th), borderimage.BeScale(right-left, cw, tw), borderimage.BeScale(bottom-top, ch, th), iw, ih, 0, 0, 0, 0)
+								displaylist.DlPutUntransform(out)
+							} else {
+								var l int32 = hmCut(left)
+								var t int32 = hmCut(top)
+								var r int32 = hmCut(right)
+								var b int32 = hmCut(bottom)
+								if (l < r) && (t < b) {
+									port.CellsPush(scaled, scaleX)
+									port.CellsPush(scaled, 0)
+									port.CellsPush(scaled, 0)
+									port.CellsPush(scaled, scaleY)
+									port.CellsPush(scaled, l*16)
+									port.CellsPush(scaled, t*16)
+									displaylist.DlPutTransform(out, scaled)
+									displaylist.DlPutTile(out, id, 0, 0, borderimage.BeScale(r-l, cw, tw), borderimage.BeScale(b-t, ch, th), iw, ih, 0, 0, borderimage.BeScale(tx-l, cw, tw)-cx, borderimage.BeScale(ty-t, ch, th)-cy)
+									displaylist.DlPutUntransform(out)
+								}
+							}
 						}
 						made += 1
 						if sx <= 0 {

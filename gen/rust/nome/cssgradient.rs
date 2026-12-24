@@ -5,6 +5,7 @@ use crate::nome::convert::*;
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::displaylist::*;
+use crate::nome::farclip::*;
 use crate::nome::gamut::*;
 use crate::nome::gradient::*;
 use crate::nome::gradientname::*;
@@ -894,17 +895,63 @@ pub(crate) fn cg_rect(mut path: &mut crate::port::Cells, w: i32, h: i32) -> i32 
     vp_close(path);
     return 0;
 }
+pub(crate) fn cg_ray(radius: i32, sine: i32) -> i64 {
+    let n: i64 = (radius as i64) * (sine as i64);
+    if n < (0 as i64) {
+        return (0 as i64) - ((((0 as i64) - n) + (32768 as i64)) / (65536 as i64));
+    }
+    return (n + (32768 as i64)) / (65536 as i64);
+}
+pub(crate) fn cg_vertex(mut mesh: &mut crate::port::Cells, pts: &mut crate::port::Cells, i: i32, bw: i32, bh: i32, rgb: i32, alpha: i32) -> i32 {
+    crate::port::cells_push(mesh, (crate::port::cells_at(pts, i * 2) + bw) / 2);
+    crate::port::cells_push(mesh, (crate::port::cells_at(pts, (i * 2) + 1) + bh) / 2);
+    crate::port::cells_push(mesh, rgb);
+    crate::port::cells_push(mesh, alpha);
+    return 0;
+}
+pub(crate) fn cg_sector(tri: &mut crate::port::Cells, bw: i32, bh: i32, rgb: i32, alpha: i32, mut mesh: &mut crate::port::Cells) -> i32 {
+    let a: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let b: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut k: i32 = 0;
+    let mut i: i32 = 1;
+    while k < 3 {
+        crate::port::cells_push(a, (crate::port::cells_at(tri, k * 2) * 2) - bw);
+        crate::port::cells_push(a, (crate::port::cells_at(tri, (k * 2) + 1) * 2) - bh);
+        k += 1;
+    }
+    far_pass(a, b, 0, 1, bw);
+    far_pass(b, a, 0, 0, bw);
+    far_pass(a, b, 1, 1, bh);
+    far_pass(b, a, 1, 0, bh);
+    while (i + 1) < (crate::port::cells_len(a) / 2) {
+        cg_vertex(mesh, a, 0, bw, bh, rgb, alpha);
+        cg_vertex(mesh, a, i, bw, bh, rgb, alpha);
+        cg_vertex(mesh, a, i + 1, bw, bh, rgb, alpha);
+        i += 1;
+    }
+    return 0;
+}
 pub(crate) fn cg_cone(rows: &mut crate::port::Cells, geo: &mut crate::port::Cells, w: i32, h: i32, div: i32, mut tape: &mut crate::port::Cells) -> i32 {
     let cx: i32 = cg_pu(crate::port::cells_at(geo, 2), div);
     let cy: i32 = cg_pu(crate::port::cells_at(geo, 3), div);
+    let bw: i32 = cg_pu(w, div);
+    let bh: i32 = cg_pu(h, div);
+    let reach: i64 = ((32 as i64) * ((w as i64) + (h as i64) + (lu_abs(crate::port::cells_at(geo, 2)) as i64) + (lu_abs(crate::port::cells_at(geo, 3)) as i64))) / (div as i64);
     let from: i32 = crate::port::cells_at(geo, 1);
-    let radius: i32 = vp_div((32 as i64) * ((w as i64) + (h as i64) + (lu_abs(crate::port::cells_at(geo, 2)) as i64) + (lu_abs(crate::port::cells_at(geo, 3)) as i64)), div as i64);
+    let mut radius: i32 = 0;
     let mut at: i32 = 0;
     let mut minimum: i32 = 65536;
     let mesh: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    if (radius <= 0) || (radius > 536870911) {
+    if (reach <= (0 as i64)) || (reach > (536870911 as i64)) {
         return 0;
     }
+    if (lu_abs(cx) > 268435456) || (lu_abs(cy) > 268435456) {
+        return 0;
+    }
+    if (bw > 268435456) || (bh > 268435456) {
+        return 0;
+    }
+    radius = reach as i32;
     while (at + 3) < crate::port::cells_len(rows) {
         let next: i32 = at + 3;
         let start: i32 = crate::port::cells_at(rows, at);
@@ -934,6 +981,7 @@ pub(crate) fn cg_cone(rows: &mut crate::port::Cells, geo: &mut crate::port::Cell
             let alpha: i32 = crate::port::cells_at(rgba, 3);
             let mut vertex: i32 = 0;
             minimum = lu_min(minimum, alpha);
+            let tri: &mut crate::port::Cells = &mut crate::port::Cells::new();
             while vertex < 3 {
                 let mut x: i32 = cx;
                 let mut y: i32 = cy;
@@ -942,15 +990,14 @@ pub(crate) fn cg_cone(rows: &mut crate::port::Cells, geo: &mut crate::port::Cell
                     angle = a1;
                 }
                 if vertex > 0 {
-                    x = cx + cg_scale(radius, tg_sin(angle), tg_one());
-                    y = cy - cg_scale(radius, tg_cos(angle), tg_one());
+                    x = ((cx as i64) + cg_ray(radius, tg_sin(angle))) as i32;
+                    y = ((cy as i64) - cg_ray(radius, tg_cos(angle))) as i32;
                 }
-                crate::port::cells_push(mesh, x);
-                crate::port::cells_push(mesh, y);
-                crate::port::cells_push(mesh, rgb);
-                crate::port::cells_push(mesh, alpha);
+                crate::port::cells_push(tri, x);
+                crate::port::cells_push(tri, y);
                 vertex += 1;
             }
+            cg_sector(tri, bw, bh, rgb, alpha, mesh);
             i += 1;
         }
         at = next;
@@ -958,7 +1005,7 @@ pub(crate) fn cg_cone(rows: &mut crate::port::Cells, geo: &mut crate::port::Cell
     let record: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let r#box: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut k: i32 = 0;
-    cg_rect(r#box, cg_pu(w, div), cg_pu(h, div));
+    cg_rect(r#box, bw, bh);
     crate::port::cells_push(record, 4);
     crate::port::cells_push(record, 0);
     while k < 6 {
@@ -980,10 +1027,10 @@ pub(crate) fn cg_cone(rows: &mut crate::port::Cells, geo: &mut crate::port::Cell
     crate::port::cells_push(record, minimum);
     crate::port::cells_push(record, 0);
     crate::port::cells_push(record, 1);
-    crate::port::cells_push(record, cx - radius);
-    crate::port::cells_push(record, cy - radius);
-    crate::port::cells_push(record, cx + radius);
-    crate::port::cells_push(record, cy + radius);
+    crate::port::cells_push(record, 0);
+    crate::port::cells_push(record, 0);
+    crate::port::cells_push(record, bw);
+    crate::port::cells_push(record, bh);
     crate::port::cells_push(record, crate::port::cells_len(mesh) / 4);
     sa_copy(mesh, 0, crate::port::cells_len(mesh), record);
     crate::port::cells_push(tape, 17);

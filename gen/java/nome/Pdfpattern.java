@@ -149,6 +149,19 @@ final class Pdfpattern {
         Pdfwrite.pwClose(out);
         return obj;
     }
+    public static int ppPush(Port.Cells matrix, Port.Cells local, Port.Cells stack) {
+        Port.Cells total = Port.newCells();
+        int i = 0;
+        if (Vectorpath.vpCompose(matrix, local, total) == 1) {
+            ppCopy(total, 0, 6, stack);
+            return 1;
+        }
+        while (i < 6) {
+            Port.cellsPush(stack, Vectorpath.vpError());
+            i += 1;
+        }
+        return 0;
+    }
     public static int ppObjects(Port.Cells tape, Port.Cells objects, int height, Port.Cells out, Port.Cells xref, Port.Cells refs) {
         Port.Cells stack = Port.newCells();
         Port.Cells seen = Port.newCells();
@@ -165,12 +178,8 @@ final class Pdfpattern {
             ppCopy(stack, Port.cellsLen(stack) - 6, 6, matrix);
             if (op == 13) {
                 Port.Cells local = Port.newCells();
-                Port.Cells total = Port.newCells();
                 ppCopy(tape, at + 2, 6, local);
-                if (Vectorpath.vpCompose(matrix, local, total) == 0) {
-                    return 0;
-                }
-                ppCopy(total, 0, 6, stack);
+                ppPush(matrix, local, stack);
             }
             if (op == 14) {
                 if (Port.cellsLen(stack) <= 6) {

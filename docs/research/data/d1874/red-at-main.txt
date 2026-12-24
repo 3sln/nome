@@ -1,0 +1,35 @@
+D1874/D1875 rows at main c71ca4c09 (the engine.go of this change run against main's gen; kin/scripts/engine D187 -v, macOS, Poppler pdftoppm 26.08): 11 RED, the 2 controls pass.
+  FAIL D1875 a text clipPath cuts the link to its glyphs' bounds
+      want "cut to the glyphs"
+      got  "right 115.078125"
+  FAIL D1875 and its glyphs show the box's text, nothing past them
+      want "true 0"
+      got  "false 0"
+  FAIL D1874 a 1px mask SVG at 3000px masks from its position
+      want "lime blue blue"
+      got  "lime lime lime"
+  FAIL D1874 a far mask SVG scaled past 2,048 masks from its position
+      want "lime blue blue"
+      got  "lime lime lime"
+  FAIL D1874 a far mask SVG without a viewBox masks
+      want "lime blue blue"
+      got  "lime lime lime"
+  FAIL D1874 a 1px mask SVG at 300000px masks
+      want "lime blue blue"
+      got  "lime lime lime"
+  FAIL D1874 a conic mask past 65,000px masks
+      want "lime blue blue"
+      got  "lime lime lime"
+  FAIL D1874 a far conic mask (300000px) masks
+      want "lime blue blue"
+      got  "lime lime lime"
+  FAIL D1874 a 3000px conic mask keeps its top and middle rows
+      want "blue blue blue blue"
+      got  "lime lime lime lime"
+  FAIL D1874 a far mask-border keeps its box
+      want "lime blue blue"
+      got  "lime lime lime"
+  FAIL D1874 a far-left mask-border's right pieces
+      want "lime blue blue blue lime"
+      got  "lime lime lime lime lime"
+  engine: 2 of 13 (15.4%)

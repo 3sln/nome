@@ -1,0 +1,61 @@
+D1874/D1875 probes (B25 (11)). Local headless Chrome (--print-to-pdf, no headers), nome at main c71ca4c09 (base) and this change rebased on 908fc8936 (fix), each `driver-go --stage=render`; pdftoppm 26.08 -r 96, blue (B) pixels x,y,w,h#count, as data/d1842/probes.txt (whose fixtures these are, but mbleft*).
+Notes: Chrome draws every mask-border box whole (maskbordernear too: it does not cut a box by a slice-1 border without `fill`), so the mask-border rows compare nome's far form with its near one: maskborderfar = maskbordernear; mbleftfar (a 300000px left outset, a gradient black only in its last 5px) differs from mbleftnear only in the top and bottom edges' column 186, the far gradient's hard stop under D1842's Q16 shading domain. Ghostscript 10 drew maskconic and maskconicnear whole at main too; Poppler and Core Graphics lost the large sector triangles (main maskconicnear: its top three rows and its middle row).
+masksvg
+  chrome B100,0,300,30#9000
+  base none
+  fix B100,0,300,30#9000
+masksvg1px
+  chrome B100,0,300,30#9000
+  base none
+  fix B100,0,300,30#9000
+masksvgvb
+  chrome B100,0,300,30#9000
+  base none
+  fix B100,0,300,30#9000
+masksvgnear
+  chrome B100,0,300,30#9000
+  base B100,0,300,30#9000
+  fix B100,0,300,30#9000
+masksvgvbnear
+  chrome B100,0,300,30#9000
+  base B100,0,300,30#9000
+  fix B100,0,300,30#9000
+maskconic
+  chrome B100,0,300,30#9000
+  base none
+  fix B100,0,300,30#9000
+maskconic100k
+  chrome B100,0,300,30#9000
+  base none
+  fix B100,0,300,30#9000
+maskconicnear
+  chrome B100,0,300,30#9000
+  base B99,3,301,27#5280
+  fix B100,0,300,30#9000
+maskborderfar
+  chrome B100,0,100,30#3000
+  base none
+  fix B100,0,100,30#3000
+maskbordernear
+  chrome B100,0,100,30#3000
+  base B100,0,100,30#3000
+  fix B100,0,100,30#3000
+mbleftfar
+  chrome B100,0,100,30#3000
+  base none
+  fix B100,0,100,30#1260
+mbleftnear
+  chrome B100,0,100,30#3000
+  base B100,0,100,30#1280
+  fix B100,0,100,30#1280
+conic1-4 (a 300x150 conic background at 20px on a 400x200 page: conic1 four colours, conic2 `from 45deg at 120% 50%`, conic3 a repeating hard-stop fan, conic4 `at 0 0`): mean absolute channel difference from Chrome, and channels past 64 levels
+  conic1 main mae 1.246 big 1323, fix mae 1.248 big 1323
+  conic2 main mae 0.913 big 980, fix mae 0.864 big 908
+  conic3 main mae 5.714 big 5322, fix mae 6.084 big 5670
+  conic4 main mae 0.884 big 602, fix mae 0.879 big 602
+conic3's sector edges are aliased in Poppler (a shading is not antialiased): its edge pixels move between main and fix (1,308 channels past 64 levels), the rays are the same and Chrome's edges are a pixel off both.
+k9text (data/d1850/k9text.html, a clipPath of `<text>AB</text>` at 30px on a 100px box holding a link; the /Link /Rect, pt)
+  chrome 15 111.749992 45.75 129
+  base 15 111.62109375 115.078125 128.37890625 (the box drew nothing)
+  fix 15 111.62109375 46.265625 128.37890625 (the box's text shows through the glyphs, as Chrome's)
+veraPDF 1.30 (PDF/A-2b, `--setting=conformance=PDF/A-2b`): masksvg, masksvg1px, masksvgvb, maskconic, maskconic100k, maskconicnear, maskborderfar, mbleftfar, k9text all PASS on the fix; PDF/A-1b refuses each (a mask is transparency), as at main.

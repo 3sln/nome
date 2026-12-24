@@ -116,6 +116,21 @@ final class Htmlmask {
         }
         return origin + (k * step);
     }
+    public static int hmNear(int v) {
+        if ((v <= 8388608) && (v >= -8388608)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int hmCut(int v) {
+        if (v > 4194304) {
+            return 4194304;
+        }
+        if (v < -4194304) {
+            return -4194304;
+        }
+        return v;
+    }
     public static int hmUncrop(Port.Cells tape, Port.Cells out) {
         int at = 0;
         while (at < Port.cellsLen(tape)) {
@@ -170,15 +185,33 @@ final class Htmlmask {
                                 Port.Cells scaled = Port.newCells();
                                 int px = tx - dx;
                                 int py = ty - dy;
-                                Port.cellsPush(scaled, scaleX);
-                                Port.cellsPush(scaled, 0);
-                                Port.cellsPush(scaled, 0);
-                                Port.cellsPush(scaled, scaleY);
-                                Port.cellsPush(scaled, px * 16);
-                                Port.cellsPush(scaled, py * 16);
-                                Displaylist.dlPutTransform(out, scaled);
-                                Displaylist.dlPutTile(out, id, Borderimage.beScale(left - px, cw, tw), Borderimage.beScale(top - py, ch, th), Borderimage.beScale(right - left, cw, tw), Borderimage.beScale(bottom - top, ch, th), iw, ih, 0, 0, 0, 0);
-                                Displaylist.dlPutUntransform(out);
+                                if ((hmNear(px) + hmNear(py)) == 2) {
+                                    Port.cellsPush(scaled, scaleX);
+                                    Port.cellsPush(scaled, 0);
+                                    Port.cellsPush(scaled, 0);
+                                    Port.cellsPush(scaled, scaleY);
+                                    Port.cellsPush(scaled, px * 16);
+                                    Port.cellsPush(scaled, py * 16);
+                                    Displaylist.dlPutTransform(out, scaled);
+                                    Displaylist.dlPutTile(out, id, Borderimage.beScale(left - px, cw, tw), Borderimage.beScale(top - py, ch, th), Borderimage.beScale(right - left, cw, tw), Borderimage.beScale(bottom - top, ch, th), iw, ih, 0, 0, 0, 0);
+                                    Displaylist.dlPutUntransform(out);
+                                } else {
+                                    int l = hmCut(left);
+                                    int t = hmCut(top);
+                                    int r = hmCut(right);
+                                    int b = hmCut(bottom);
+                                    if ((l < r) && (t < b)) {
+                                        Port.cellsPush(scaled, scaleX);
+                                        Port.cellsPush(scaled, 0);
+                                        Port.cellsPush(scaled, 0);
+                                        Port.cellsPush(scaled, scaleY);
+                                        Port.cellsPush(scaled, l * 16);
+                                        Port.cellsPush(scaled, t * 16);
+                                        Displaylist.dlPutTransform(out, scaled);
+                                        Displaylist.dlPutTile(out, id, 0, 0, Borderimage.beScale(r - l, cw, tw), Borderimage.beScale(b - t, ch, th), iw, ih, 0, 0, Borderimage.beScale(tx - l, cw, tw) - cx, Borderimage.beScale(ty - t, ch, th) - cy);
+                                        Displaylist.dlPutUntransform(out);
+                                    }
+                                }
                             }
                             made += 1;
                             if (sx <= 0) {

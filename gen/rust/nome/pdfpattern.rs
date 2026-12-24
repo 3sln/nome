@@ -149,6 +149,19 @@ pub(crate) fn pp_object(record: &mut crate::port::Cells, objects: &mut crate::po
     pw_close(out);
     return obj;
 }
+pub fn pp_push(matrix: &mut crate::port::Cells, local: &mut crate::port::Cells, mut stack: &mut crate::port::Cells) -> i32 {
+    let total: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    if vp_compose(matrix, local, total) == 1 {
+        pp_copy(total, 0, 6, stack);
+        return 1;
+    }
+    while i < 6 {
+        crate::port::cells_push(stack, vp_error());
+        i += 1;
+    }
+    return 0;
+}
 pub fn pp_objects(tape: &mut crate::port::Cells, objects: &mut crate::port::Cells, height: i32, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut refs: &mut crate::port::Cells) -> i32 {
     let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -165,12 +178,8 @@ pub fn pp_objects(tape: &mut crate::port::Cells, objects: &mut crate::port::Cell
         pp_copy(stack, crate::port::cells_len(stack) - 6, 6, matrix);
         if op == 13 {
             let local: &mut crate::port::Cells = &mut crate::port::Cells::new();
-            let total: &mut crate::port::Cells = &mut crate::port::Cells::new();
             pp_copy(tape, at + 2, 6, local);
-            if vp_compose(matrix, local, total) == 0 {
-                return 0;
-            }
-            pp_copy(total, 0, 6, stack);
+            pp_push(matrix, local, stack);
         }
         if op == 14 {
             if crate::port::cells_len(stack) <= 6 {

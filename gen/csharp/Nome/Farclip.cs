@@ -60,7 +60,7 @@ internal static class Farclip {
         }
         return 0;
     }
-    internal static int FarPass(Port.Cells src, Port.Cells dst, int axis, int side, int bound) {
+    public static int FarPass(Port.Cells src, Port.Cells dst, int axis, int side, int bound) {
         // One edge of the square: the points of `src` (x, y pairs) on its
         // inner side, and a point where each edge crosses it.
         Port.CellsDrop(dst, 0);

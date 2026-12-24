@@ -165,6 +165,20 @@ func ppObject(record *port.Cells, objects *port.Cells, height int32, out *port.C
 	return obj
 }
 
+func PpPush(matrix *port.Cells, local *port.Cells, stack *port.Cells) int32 {
+	var total *port.Cells = port.NewCells()
+	var i int32 = 0
+	if vectorpath.VpCompose(matrix, local, total) == 1 {
+		ppCopy(total, 0, 6, stack)
+		return 1
+	}
+	for i < 6 {
+		port.CellsPush(stack, vectorpath.VpError())
+		i += 1
+	}
+	return 0
+}
+
 func PpObjects(tape *port.Cells, objects *port.Cells, height int32, out *port.Cells, xref *port.Cells, refs *port.Cells) int32 {
 	tapeV := tape.V
 	var stack *port.Cells = port.NewCells()
@@ -182,12 +196,8 @@ func PpObjects(tape *port.Cells, objects *port.Cells, height int32, out *port.Ce
 		ppCopy(stack, port.CellsLen(stack)-6, 6, matrix)
 		if op == 13 {
 			var local *port.Cells = port.NewCells()
-			var total *port.Cells = port.NewCells()
 			ppCopy(tape, at+2, 6, local)
-			if vectorpath.VpCompose(matrix, local, total) == 0 {
-				return 0
-			}
-			ppCopy(total, 0, 6, stack)
+			PpPush(matrix, local, stack)
 		}
 		if op == 14 {
 			if port.CellsLen(stack) <= 6 {

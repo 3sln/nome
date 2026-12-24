@@ -116,6 +116,21 @@ internal static class Htmlmask {
         }
         return origin + (k * step);
     }
+    internal static int HmNear(int v) {
+        if ((v <= 8388608) && (v >= -8388608)) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int HmCut(int v) {
+        if (v > 4194304) {
+            return 4194304;
+        }
+        if (v < -4194304) {
+            return -4194304;
+        }
+        return v;
+    }
     internal static int HmUncrop(Port.Cells tape, Port.Cells @out) {
         int at = 0;
         while (at < Port.CellsLen(tape)) {
@@ -170,15 +185,33 @@ internal static class Htmlmask {
                                 Port.Cells scaled = Port.NewCells();
                                 int px = tx - dx;
                                 int py = ty - dy;
-                                Port.CellsPush(scaled, scaleX);
-                                Port.CellsPush(scaled, 0);
-                                Port.CellsPush(scaled, 0);
-                                Port.CellsPush(scaled, scaleY);
-                                Port.CellsPush(scaled, px * 16);
-                                Port.CellsPush(scaled, py * 16);
-                                Displaylist.DlPutTransform(@out, scaled);
-                                Displaylist.DlPutTile(@out, id, Borderimage.BeScale(left - px, cw, tw), Borderimage.BeScale(top - py, ch, th), Borderimage.BeScale(right - left, cw, tw), Borderimage.BeScale(bottom - top, ch, th), iw, ih, 0, 0, 0, 0);
-                                Displaylist.DlPutUntransform(@out);
+                                if ((HmNear(px) + HmNear(py)) == 2) {
+                                    Port.CellsPush(scaled, scaleX);
+                                    Port.CellsPush(scaled, 0);
+                                    Port.CellsPush(scaled, 0);
+                                    Port.CellsPush(scaled, scaleY);
+                                    Port.CellsPush(scaled, px * 16);
+                                    Port.CellsPush(scaled, py * 16);
+                                    Displaylist.DlPutTransform(@out, scaled);
+                                    Displaylist.DlPutTile(@out, id, Borderimage.BeScale(left - px, cw, tw), Borderimage.BeScale(top - py, ch, th), Borderimage.BeScale(right - left, cw, tw), Borderimage.BeScale(bottom - top, ch, th), iw, ih, 0, 0, 0, 0);
+                                    Displaylist.DlPutUntransform(@out);
+                                } else {
+                                    int l = HmCut(left);
+                                    int t = HmCut(top);
+                                    int r = HmCut(right);
+                                    int b = HmCut(bottom);
+                                    if ((l < r) && (t < b)) {
+                                        Port.CellsPush(scaled, scaleX);
+                                        Port.CellsPush(scaled, 0);
+                                        Port.CellsPush(scaled, 0);
+                                        Port.CellsPush(scaled, scaleY);
+                                        Port.CellsPush(scaled, l * 16);
+                                        Port.CellsPush(scaled, t * 16);
+                                        Displaylist.DlPutTransform(@out, scaled);
+                                        Displaylist.DlPutTile(@out, id, 0, 0, Borderimage.BeScale(r - l, cw, tw), Borderimage.BeScale(b - t, ch, th), iw, ih, 0, 0, Borderimage.BeScale(tx - l, cw, tw) - cx, Borderimage.BeScale(ty - t, ch, th) - cy);
+                                        Displaylist.DlPutUntransform(@out);
+                                    }
+                                }
                             }
                             made += 1;
                             if (sx <= 0) {

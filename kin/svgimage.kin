@@ -19,6 +19,7 @@
             [nome.svgfilter :refer [sf-tapes sf-retape sf-reads-backdrop]]
             [nome.svgpaintbounds :refer [sb-paint-bounds]]
             [nome.svgpaint :refer [sg-paint-text sg-paint-css-image]]
+            [nome.pdfpattern :refer [pp-push]]
             [nome.pdfdl :refer [pd-lone-step pd-image-stride pd-kind-svg-source pd-kind-vector pd-kind-vector-pattern pd-vector-kind]]
             [nome.displaylist :refer [dl-put-curve-clip dl-put-unclip dl-mask-push dl-mask-pop dl-crop-tile dl-op dl-image dl-image-id dl-image-w dl-image-h dl-next dl-instance dl-arg dl-len dl-put-image dl-curve-clip dl-tile dl-tile-id dl-tile-tw dl-tile-th dl-embedded-image]]
             [kin.lang :refer [defn declarefn comment return let set while if do + - * quot rem < > <= >= == != and or]]))
@@ -154,17 +155,22 @@
  (if (== (rem v far) 0) (return (quot v far)))
  (return (+ (quot v far) 1)))
 (defn ^I32 si-far-composes [^Cells tape]
- (comment "1 when the transforms of `tape` compose (`pp-objects`' walk: the")
- (comment "writer refuses the file when they do not).")
+ (comment "1 when the writer takes the transforms of `tape` (`pp-objects`'")
+ (comment "walk, D1874: a scope it cannot compose refuses only a tiling")
+ (comment "pattern beneath it, and the writer refuses the file then).")
  (let [^Cells stack (new-cells) ^:mut ^I32 at 0]
   (cells-push stack 65536) (cells-push stack 0) (cells-push stack 0) (cells-push stack 65536) (cells-push stack 0) (cells-push stack 0)
   (while (< at (cells-len tape))
    (let [^I32 op (dl-op tape at) ^Cells matrix (new-cells)]
     (sa-copy stack (- (cells-len stack) 6) 6 matrix)
     (if (== op 13)
-     (let [^Cells local (new-cells) ^Cells total (new-cells)]
-      (sa-copy tape (+ at 2) 6 local) (if (== (vp-compose matrix local total) 0) (return 0)) (sa-copy total 0 6 stack)))
+     (let [^Cells local (new-cells)]
+      (sa-copy tape (+ at 2) 6 local) (pp-push matrix local stack)))
     (if (== op 14) (do (if (<= (cells-len stack) 6) (return 0)) (cells-drop stack (- (cells-len stack) 6))))
+    (if (== op 31)
+     (let [^Cells local (new-cells) ^Cells total (new-cells) ^I32 count (dl-arg tape at 1)]
+      (sa-copy tape (+ at 4 count 2) 6 local)
+      (if (== (vp-compose matrix local total) 0) (return 0))))
     (set at (dl-next tape at))))) (return 1))
 (defn ^I32 si-far-wrap [^:mut ^Cells commands ^:mut ^Cells bounds ^I32 far]
  (comment "`commands` under scale(`far`), and `bounds` scaled; 0 when a")
@@ -195,6 +201,32 @@
   (if (< root 0) (return 1))
   (if (!= (sv-viewbox nodes attrs text root viewbox) 0) (return 1))
   (if (and (>= gray 2) (and (> (cells-at asset 2) 0) (> (cells-at asset 3) 0))) (return 1))) (return 0))
+;; D1874: A PICTURE ITS FRAME CANNOT HOLD IS PAINTED IN A SMALLER ONE. An
+;; SVG mask scaled past 2,048 (a 1px SVG at `mask-size: 3000px`, not far at
+;; all) wrote its viewport scale as `vp-error`, and a conic gradient past
+;; ~65,000px put its sectors' rays past the path limit: their paint bounds
+;; failed and the picture was not prepared (a transparent black mask layer,
+;; the box hidden). A scalable picture (`si-far-scales`) whose paint has no
+;; bounds in its frame is painted again 16 times smaller, and again, up to
+;; 1,024 (`si-far-next`), under D1842's scale back; one that has bounds is
+;; painted as before.
+(defn ^I32 si-far-next [^I32 far]
+ (if (== far 1) (return 16))
+ (if (== far 16) (return 256))
+ (if (== far 256) (return 1024))
+ (return 0))
+(defn ^I32 si-picture-valid [^Cells resolved ^:mut ^Cells bounds ^I32 pw ^I32 ph ^I32 gray ^I32 far]
+ (comment "1 when the painted picture `resolved` (`pw` x `ph`, drawn `far`")
+ (comment "times smaller) can be prepared, its bounds written to `bounds` and")
+ (comment "D1842's frame wrapped round it.")
+ (let [^:mut ^I32 valid 1]
+  (if (== (rem gray 2) 1) (let [^I32 n (cells-len resolved)] (set valid (sm-gray-range resolved 0 n 0 0))))
+  (cells-push bounds 0) (cells-push bounds 0) (cells-push bounds pw) (cells-push bounds ph)
+  (if (> (cells-len resolved) 0)
+   (if (!= (dl-op resolved 0) (dl-curve-clip))
+    (if (== (sb-paint-bounds resolved pw ph bounds) 0) (set valid 0))))
+  (if (== valid 1) (set valid (si-far-wrap resolved bounds far)))
+  (return valid)))
 (defn ^I32 si-project-scope [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd
  ^Cells tape ^I32 from ^I32 end ^I32 gray ^I32 depth ^Blobs pictures ^I32 bgbase ^:mut ^Cells profiles ^:mut ^Cells prepared ^:mut ^Cells pidx]
  (if (> depth 64) (return 0))
@@ -221,25 +253,30 @@
          (if (< (si-px-find pidx prepared key w h) 0)
           (do (if (> (blob-len encoded) 0)
             (if (== (sa-decode encoded asset) 1)
-             (do (if (and (> far 1) (== (si-far-scales asset gray) 0))
+             (let [^:mut ^I32 scales -1 ^:mut ^I32 colours 0 ^:mut ^I32 again 1]
+              (if (> far 1) (set scales (si-far-scales asset gray)))
+              (if (and (> far 1) (== scales 0))
                   (do (set far 1) (set pw w) (set ph h)
                    (if (> pw 8388608) (set pw 8388608)) (if (> ph 8388608) (set ph 8388608))))
-             (if (== (cg-asset asset) 1) (set painted (cg-paint-at asset w h far resolved))
-              (if (>= (si-profile-colours profiles asset) 0) (if (>= gray 2) (set painted (sg-paint-css-image faces fontdata uni wc pd asset pw ph resolved))
-               (set painted (sg-paint-text faces fontdata uni wc pd asset pw ph resolved)))))))
+              (if (== (cg-asset asset) 0) (set colours (si-profile-colours profiles asset)))
+              (while (== again 1)
+               (do (set again 0) (set painted 0) (cells-drop resolved 0) (cells-drop bounds 0)
+                (if (== (cg-asset asset) 1) (set painted (cg-paint-at asset w h far resolved))
+                 (if (>= colours 0) (if (>= gray 2) (set painted (sg-paint-css-image faces fontdata uni wc pd asset pw ph resolved))
+                  (set painted (sg-paint-text faces fontdata uni wc pd asset pw ph resolved)))))
+                (if (== painted 1) (set valid (si-picture-valid resolved bounds pw ph gray far)))
+                (if (and (== painted 1) (and (== valid 0) (> (si-far-next far) 0)))
+                 (do (if (< scales 0) (set scales (si-far-scales asset gray)))
+                  (if (== scales 1)
+                   (do (set far (si-far-next far)) (set pw (si-far-size w far)) (set ph (si-far-size h far)) (set again 1)))))))))
             (if (and (== (rem gray 2) 1) (> (blob-len raster) 0))
              (let [^:mut ^I32 i 0]
               (cells-push resolved 16) (cells-push resolved (+ 3 (blob-len raster)))
               (cells-push resolved pw) (cells-push resolved ph) (cells-push resolved -10)
               (while (< i (blob-len raster)) (do (cells-push resolved (blob-u8 raster i)) (set i (+ i 1))))
-              (set painted 1))))
+              (set painted 1) (set valid (si-picture-valid resolved bounds pw ph gray far)))))
            (if (== painted 1)
-            (do (if (== (rem gray 2) 1) (let [^I32 n (cells-len resolved)] (set valid (sm-gray-range resolved 0 n 0 0))))
-             (cells-push bounds 0) (cells-push bounds 0) (cells-push bounds pw) (cells-push bounds ph)
-             (if (> (cells-len resolved) 0)
-              (if (!= (dl-op resolved 0) (dl-curve-clip))
-               (if (== (sb-paint-bounds resolved pw ph bounds) 0) (set valid 0))))
-             (if (== valid 1) (set valid (si-far-wrap resolved bounds far)))
+            (do
              (if (== valid 1)
               (do (cells-push prepared key) (cells-push prepared w) (cells-push prepared h)
                (cells-push prepared (cells-len resolved)) (sa-copy bounds 0 4 prepared)

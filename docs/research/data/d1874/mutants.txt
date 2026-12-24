@@ -1,0 +1,44 @@
+D1874/D1875 mutants: each baked into the tree (kin source, .emit-stamp deleted, emitted, gen/ confirmed changed), pushed as its own snapshot with kin/scripts/remote-gates engine (GitHub Linux, Poppler 24.02), the tree restored with git checkout -- <file> gen. 9 of 9 RED.
+M1-pp-refuses-file (kin/pdfpattern.kin): `(pp-copy tape (+ at 2) 6 local) (pp-push matrix local stack)))` -> `(pp-copy tape (+ at 2) 6 local) (if (== (pp-push matrix local stack) 0) (return 0))))`
+M2-no-16-rung (kin/svgimage.kin): `(if (== far 1) (return 16))` -> `(if (== far 1) (return 0))`
+M3-no-256-rung (kin/svgimage.kin): `(if (== far 16) (return 256))` -> `(if (== far 16) (return 0))`
+M4-cone-uncut (kin/cssgradient.kin): `(far-pass a b 0 1 bw) (far-pass b a 0 0 bw) (far-pass a b 1 1 bh) (far-pass b a 1 0 bh)` -> `(far-pass a b 0 1 1073741823) (far-pass b a 0 0 1073741823) (far-pass a b 1 1 1073741823) (far-pass b a 1 0 1073741823)`
+M5-cone-reach-limit (kin/cssgradient.kin): `(> reach (i64 536870911))` -> `(> reach (i64 134217728))`
+M6-border-no-origin (kin/htmlmask.kin): `(- (be-scale (- tx l) cw tw) cx) (- (be-scale (- ty t) ch th) cy))` -> `0 0)`
+M7-border-no-cut (kin/htmlmask.kin): `(if (> v 4194304) (return 4194304))
+ (if (< v -4194304) (return -4194304))` -> ``
+M8-clip-no-faces (kin/svgclip.kin): `(sc-resource faces fontdata uni wc pd
+                       nodes attrs text styles values ids 0 computed` -> `(sc-resource (new-blobs) fontdata uni wc pd
+                       nodes attrs text styles values ids 0 computed`
+M9-clip-no-pack (kin/htmlclip.kin): `(st-font-pack ff fnm ftx cover ranges fontdata) (sh-pos-digest-start pd (blobs-len faces)) (set packed 1)))` -> `(sh-pos-digest-start pd (blobs-len faces)) (set packed 1)))`
+M1 run 51620778199:    engine: 7631 of 7637 (99.9%)
+     FAIL D1842 a mask picture that cannot be prepared renders
+     FAIL D1874 a 1px mask SVG at 3000px masks from its position
+     FAIL D1842 a far mask SVG scaled past 2,048 renders
+     FAIL D1874 a far mask SVG scaled past 2,048 masks from its position
+     FAIL D1874 a far mask SVG without a viewBox masks
+     FAIL D1874 a 1px mask SVG at 300000px masks
+M2 run 51621174858:    engine: 7636 of 7637 (100.0%)
+     FAIL D1874 a 1px mask SVG at 3000px masks from its position
+M3 run 51621473716:    engine: 7636 of 7637 (100.0%)
+     FAIL D1874 a 1px mask SVG at 300000px masks
+M4 run 51625188467:    engine: 7632 of 7637 (99.9%)
+     FAIL D1874 a conic mask past 65,000px masks
+     FAIL D1874 a far conic mask (300000px) masks
+     FAIL D1874 a 3000px conic mask keeps its top and middle rows
+     FAIL D1874 (control) a cut conic keeps its sectors
+     FAIL b23 gradient: conic in oklab
+M5 run 51621992363:    engine: 7636 of 7637 (100.0%)
+     FAIL D1874 a conic mask past 65,000px masks
+M6 run 51622270314:    engine: 7636 of 7637 (100.0%)
+     FAIL D1874 a far-left mask-border's right pieces
+M7 run 51622559839:    engine: 7635 of 7637 (100.0%)
+     FAIL D1874 a far mask-border keeps its box
+     FAIL D1874 a far-left mask-border's right pieces
+M8 run 51622833565:    engine: 7635 of 7637 (100.0%)
+     FAIL D1875 a text clipPath cuts the link to its glyphs' bounds
+     FAIL D1875 and its glyphs show the box's text, nothing past them
+M9 run 51623261498:    engine: 7635 of 7637 (100.0%)
+     FAIL D1875 a text clipPath cuts the link to its glyphs' bounds
+     FAIL D1875 and its glyphs show the box's text, nothing past them
+M4's first spelling (the four far-pass calls deleted) did not compile (Go: b declared and not used, run 51621729291) and was replaced by the bound past any vertex.

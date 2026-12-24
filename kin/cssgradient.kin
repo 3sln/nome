@@ -16,6 +16,7 @@
            [nome.lu :refer [lu-scale lu-min lu-max lu-abs lu-hypot]]
            [nome.vectorpath :refer [vp-div vp-move vp-line vp-close vp-error]]
            [nome.svgasset :refer [sa-copy]]
+           [nome.farclip :refer [far-pass]]
            [nome.displaylist :refer [dl-put-curve dl-put-curve-clip dl-put-unclip]]
            [nome.usedlen :refer [ul-bg-position-words ul-bg-position-group ul-bg-position-axis]]
            [nome.background :refer [bg-offset]]
@@ -413,13 +414,44 @@
    (cg-sample-row out high finish))) (return 1))
 (defn ^I32 cg-rect [^:mut ^Cells path ^I32 w ^I32 h]
  (vp-move path 0 0) (vp-line path w 0) (vp-line path w h) (vp-line path 0 h) (vp-close path) (return 0))
+;; D1874: A CONE'S SECTORS ARE CUT TO ITS BOX. Each sector was a triangle
+;; reaching twice the box's extent past it (the outer chord must lie outside
+;; the box), and rasterizers lose such triangles once they are large on the
+;; device: Poppler drew a 3000px conic mask with its top three rows and its
+;; middle row missing, and Poppler and Core Graphics drew nothing for one of
+;; 300,000px (D1842's smaller frame, scaled 16 times back) -- Ghostscript
+;; drew all three. And the rays were written with `vp-div`, so a radius past
+;; the path limit (a box past ~65,000px, `mask-size: 100000px`) refused the
+;; gradient. The rays are worked in 64 bits now and each triangle is cut to
+;; the box (`far-pass`, Sutherland-Hodgman, in doubled units about the box's
+;; centre) and written as a fan: the same sectors, nothing past the box.
+(defn ^I64 cg-ray [^I32 radius ^I32 sine]
+ (let [^I64 n (* (i64 radius) (i64 sine))]
+  (if (< n (i64 0)) (return (- (i64 0) (quot (+ (- (i64 0) n) (i64 32768)) (i64 65536)))))
+  (return (quot (+ n (i64 32768)) (i64 65536)))))
+(defn ^I32 cg-vertex [^:mut ^Cells mesh ^Cells pts ^I32 i ^I32 bw ^I32 bh ^I32 rgb ^I32 alpha]
+ (cells-push mesh (quot (+ (cells-at pts (* i 2)) bw) 2)) (cells-push mesh (quot (+ (cells-at pts (+ (* i 2) 1)) bh) 2))
+ (cells-push mesh rgb) (cells-push mesh alpha) (return 0))
+(defn ^I32 cg-sector [^Cells tri ^I32 bw ^I32 bh ^I32 rgb ^I32 alpha ^:mut ^Cells mesh]
+ (let [^Cells a (new-cells) ^Cells b (new-cells) ^:mut ^I32 k 0 ^:mut ^I32 i 1]
+  (while (< k 3)
+   (do (cells-push a (- (* (cells-at tri (* k 2)) 2) bw)) (cells-push a (- (* (cells-at tri (+ (* k 2) 1)) 2) bh)) (set k (+ k 1))))
+  (far-pass a b 0 1 bw) (far-pass b a 0 0 bw) (far-pass a b 1 1 bh) (far-pass b a 1 0 bh)
+  (while (< (+ i 1) (quot (cells-len a) 2))
+   (do (cg-vertex mesh a 0 bw bh rgb alpha) (cg-vertex mesh a i bw bh rgb alpha) (cg-vertex mesh a (+ i 1) bw bh rgb alpha)
+    (set i (+ i 1))))) (return 0))
 (defn ^I32 cg-cone [^Cells rows ^Cells geo ^I32 w ^I32 h ^I32 div ^:mut ^Cells tape]
  ;; Each sector is bounded by exact rays, with its outer chord outside the
  ;; image box. Split at every stop and to <=1 byte of each sRGB/alpha channel.
  (let [^I32 cx (cg-pu (cells-at geo 2) div) ^I32 cy (cg-pu (cells-at geo 3) div)
-       ^I32 from (cells-at geo 1) ^I32 radius (vp-div (* (i64 32) (+ (i64 w) (i64 h) (i64 (lu-abs (cells-at geo 2))) (i64 (lu-abs (cells-at geo 3))))) (i64 div))
+       ^I32 bw (cg-pu w div) ^I32 bh (cg-pu h div)
+       ^I64 reach (quot (* (i64 32) (+ (i64 w) (i64 h) (i64 (lu-abs (cells-at geo 2))) (i64 (lu-abs (cells-at geo 3))))) (i64 div))
+       ^I32 from (cells-at geo 1) ^:mut ^I32 radius 0
        ^:mut ^I32 at 0 ^:mut ^I32 minimum 65536 ^Cells mesh (new-cells)]
-  (if (or (<= radius 0) (> radius 536870911)) (return 0))
+  (if (or (<= reach (i64 0)) (> reach (i64 536870911))) (return 0))
+  (if (or (> (lu-abs cx) 268435456) (> (lu-abs cy) 268435456)) (return 0))
+  (if (or (> bw 268435456) (> bh 268435456)) (return 0))
+  (set radius (i32 reach))
   (while (< (+ at 3) (cells-len rows))
    (let [^I32 next (+ at 3) ^I32 start (cells-at rows at) ^I32 end (cells-at rows next)
          ^:mut ^I32 steps (+ 1 (quot (- end start) 64)) ^:mut ^I32 ch 0 ^:mut ^I32 i 0]
@@ -438,25 +470,27 @@
       (let [^I32 rgb (+ -16777216 (* (cells-at rgba 0) 65536) (* (cells-at rgba 1) 256) (cells-at rgba 2))
             ^I32 alpha (cells-at rgba 3) ^:mut ^I32 vertex 0]
        (set minimum (lu-min minimum alpha))
-       (while (< vertex 3)
-        (let [^:mut ^I32 x cx ^:mut ^I32 y cy ^:mut ^I32 angle a0]
-         (if (== vertex 2) (set angle a1))
-         (if (> vertex 0)
-          (do (set x (+ cx (cg-scale radius (tg-sin angle) (tg-one))))
-              (set y (- cy (cg-scale radius (tg-cos angle) (tg-one))))))
-         (cells-push mesh x) (cells-push mesh y) (cells-push mesh rgb) (cells-push mesh alpha)
-         (set vertex (+ vertex 1)))))
+       (let [^Cells tri (new-cells)]
+        (while (< vertex 3)
+         (let [^:mut ^I32 x cx ^:mut ^I32 y cy ^:mut ^I32 angle a0]
+          (if (== vertex 2) (set angle a1))
+          (if (> vertex 0)
+           (do (set x (i32 (+ (i64 cx) (cg-ray radius (tg-sin angle)))))
+               (set y (i32 (- (i64 cy) (cg-ray radius (tg-cos angle)))))))
+          (cells-push tri x) (cells-push tri y)
+          (set vertex (+ vertex 1))))
+        (cg-sector tri bw bh rgb alpha mesh)))
       (set i (+ i 1))))
     (set at next)))
   (let [^Cells record (new-cells) ^Cells box (new-cells) ^:mut ^I32 k 0]
-   (cg-rect box (cg-pu w div) (cg-pu h div))
+   (cg-rect box bw bh)
    (cells-push record 4) (cells-push record 0)
    (while (< k 6) (do (cells-push record 0) (set k (+ k 1))))
    (cells-push record 65536) (cells-push record 0) (cells-push record 0) (cells-push record 65536) (cells-push record 0) (cells-push record 0)
    (cells-push record 2) (cells-push record 0) (cells-push record -16777216) (cells-push record minimum)
    (cells-push record 65536) (cells-push record -16777216) (cells-push record minimum)
    (cells-push record 0) (cells-push record 1)
-   (cells-push record (- cx radius)) (cells-push record (- cy radius)) (cells-push record (+ cx radius)) (cells-push record (+ cy radius))
+   (cells-push record 0) (cells-push record 0) (cells-push record bw) (cells-push record bh)
    (cells-push record (quot (cells-len mesh) 4)) (sa-copy mesh 0 (cells-len mesh) record)
    (cells-push tape 17) (cells-push tape (+ 2 (cells-len box) (cells-len record)))
    (cells-push tape 0) (cells-push tape (cells-len box)) (sa-copy box 0 (cells-len box) tape) (sa-copy record 0 (cells-len record) tape))) (return 1))

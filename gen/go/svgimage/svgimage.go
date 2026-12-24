@@ -12,6 +12,7 @@ import (
 	"nome/imagemeta"
 	"nome/pageeffect"
 	"nome/pdfdl"
+	"nome/pdfpattern"
 	"nome/port"
 	"nome/shadowraster"
 	"nome/svgasset"
@@ -256,8 +257,9 @@ func siFarSize(v int32, far int32) int32 {
 
 func siFarComposes(tape *port.Cells) int32 {
 	tapeV := tape.V
-	// 1 when the transforms of `tape` compose (`pp-objects`' walk: the
-	// writer refuses the file when they do not).
+	// 1 when the writer takes the transforms of `tape` (`pp-objects`'
+	// walk, D1874: a scope it cannot compose refuses only a tiling
+	// pattern beneath it, and the writer refuses the file then).
 	var stack *port.Cells = port.NewCells()
 	var at int32 = 0
 	port.CellsPush(stack, 65536)
@@ -272,18 +274,23 @@ func siFarComposes(tape *port.Cells) int32 {
 		svgasset.SaCopy(stack, port.CellsLen(stack)-6, 6, matrix)
 		if op == 13 {
 			var local *port.Cells = port.NewCells()
-			var total *port.Cells = port.NewCells()
 			svgasset.SaCopy(tape, at+2, 6, local)
-			if vectorpath.VpCompose(matrix, local, total) == 0 {
-				return 0
-			}
-			svgasset.SaCopy(total, 0, 6, stack)
+			pdfpattern.PpPush(matrix, local, stack)
 		}
 		if op == 14 {
 			if port.CellsLen(stack) <= 6 {
 				return 0
 			}
 			port.CellsDrop(stack, port.CellsLen(stack)-6)
+		}
+		if op == 31 {
+			var local *port.Cells = port.NewCells()
+			var total *port.Cells = port.NewCells()
+			var count int32 = displaylist.DlArg(tape, at, 1)
+			svgasset.SaCopy(tape, at+4+count+2, 6, local)
+			if vectorpath.VpCompose(matrix, local, total) == 0 {
+				return 0
+			}
 		}
 		at = displaylist.DlNext(tape, at)
 	}
@@ -357,6 +364,45 @@ func siFarScales(asset *port.Cells, gray int32) int32 {
 	return 0
 }
 
+func siFarNext(far int32) int32 {
+	if far == 1 {
+		return 16
+	}
+	if far == 16 {
+		return 256
+	}
+	if far == 256 {
+		return 1024
+	}
+	return 0
+}
+
+func siPictureValid(resolved *port.Cells, bounds *port.Cells, pw int32, ph int32, gray int32, far int32) int32 {
+	// 1 when the painted picture `resolved` (`pw` x `ph`, drawn `far`
+	// times smaller) can be prepared, its bounds written to `bounds` and
+	// D1842's frame wrapped round it.
+	var valid int32 = 1
+	if (gray % 2) == 1 {
+		var n int32 = port.CellsLen(resolved)
+		valid = svgmask.SmGrayRange(resolved, 0, n, 0, 0)
+	}
+	port.CellsPush(bounds, 0)
+	port.CellsPush(bounds, 0)
+	port.CellsPush(bounds, pw)
+	port.CellsPush(bounds, ph)
+	if port.CellsLen(resolved) > 0 {
+		if displaylist.DlOp(resolved, 0) != displaylist.DlCurveClip() {
+			if svgpaintbounds.SbPaintBounds(resolved, pw, ph, bounds) == 0 {
+				valid = 0
+			}
+		}
+	}
+	if valid == 1 {
+		valid = siFarWrap(resolved, bounds, far)
+	}
+	return valid
+}
+
 func siProjectScope(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, tape *port.Cells, from int32, end int32, gray int32, depth int32, pictures [][]byte, bgbase int32, profiles *port.Cells, prepared *port.Cells, pidx *port.Cells) int32 {
 	if depth > 64 {
 		return 0
@@ -413,7 +459,13 @@ func siProjectScope(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *p
 				if SiPxFind(pidx, prepared, key, w, h) < 0 {
 					if port.BlobLen(encoded) > 0 {
 						if svgasset.SaDecode(encoded, asset) == 1 {
-							if (far > 1) && (siFarScales(asset, gray) == 0) {
+							var scales int32 = -1
+							var colours int32 = 0
+							var again int32 = 1
+							if far > 1 {
+								scales = siFarScales(asset, gray)
+							}
+							if (far > 1) && (scales == 0) {
 								far = 1
 								pw = w
 								ph = h
@@ -424,13 +476,36 @@ func siProjectScope(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *p
 									ph = 8388608
 								}
 							}
-							if cssgradient.CgAsset(asset) == 1 {
-								painted = cssgradient.CgPaintAt(asset, w, h, far, resolved)
-							} else if SiProfileColours(profiles, asset) >= 0 {
-								if gray >= 2 {
-									painted = svgpaint.SgPaintCssImage(faces, fontdata, uni, wc, pd, asset, pw, ph, resolved)
-								} else {
-									painted = svgpaint.SgPaintText(faces, fontdata, uni, wc, pd, asset, pw, ph, resolved)
+							if cssgradient.CgAsset(asset) == 0 {
+								colours = SiProfileColours(profiles, asset)
+							}
+							for again == 1 {
+								again = 0
+								painted = 0
+								port.CellsDrop(resolved, 0)
+								port.CellsDrop(bounds, 0)
+								if cssgradient.CgAsset(asset) == 1 {
+									painted = cssgradient.CgPaintAt(asset, w, h, far, resolved)
+								} else if colours >= 0 {
+									if gray >= 2 {
+										painted = svgpaint.SgPaintCssImage(faces, fontdata, uni, wc, pd, asset, pw, ph, resolved)
+									} else {
+										painted = svgpaint.SgPaintText(faces, fontdata, uni, wc, pd, asset, pw, ph, resolved)
+									}
+								}
+								if painted == 1 {
+									valid = siPictureValid(resolved, bounds, pw, ph, gray, far)
+								}
+								if (painted == 1) && ((valid == 0) && (siFarNext(far) > 0)) {
+									if scales < 0 {
+										scales = siFarScales(asset, gray)
+									}
+									if scales == 1 {
+										far = siFarNext(far)
+										pw = siFarSize(w, far)
+										ph = siFarSize(h, far)
+										again = 1
+									}
 								}
 							}
 						}
@@ -446,26 +521,9 @@ func siProjectScope(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *p
 							i += 1
 						}
 						painted = 1
+						valid = siPictureValid(resolved, bounds, pw, ph, gray, far)
 					}
 					if painted == 1 {
-						if (gray % 2) == 1 {
-							var n int32 = port.CellsLen(resolved)
-							valid = svgmask.SmGrayRange(resolved, 0, n, 0, 0)
-						}
-						port.CellsPush(bounds, 0)
-						port.CellsPush(bounds, 0)
-						port.CellsPush(bounds, pw)
-						port.CellsPush(bounds, ph)
-						if port.CellsLen(resolved) > 0 {
-							if displaylist.DlOp(resolved, 0) != displaylist.DlCurveClip() {
-								if svgpaintbounds.SbPaintBounds(resolved, pw, ph, bounds) == 0 {
-									valid = 0
-								}
-							}
-						}
-						if valid == 1 {
-							valid = siFarWrap(resolved, bounds, far)
-						}
 						if valid == 1 {
 							port.CellsPush(prepared, key)
 							port.CellsPush(prepared, w)
