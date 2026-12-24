@@ -6432,6 +6432,41 @@ func main() {
         // than its maximum, 50 + 70px (local headless Chrome's mhv); it was
         // clamped by the whole maximum again on the next page (50 + 120px).
         check("D1567 (control) a visible box with a max-height breaks, D1632 its maximum consumed across the break",vis(hz,oc,p150+`<div class=y style="max-height:120px">`+mx+`</div><div class=k style="height:10px"></div>`,false),"2 p0 [B0,0,25600,9600 Y0,9600,25600,3200] p1 [Y0,0,25600,4480 R0,3200,25600,6400 K0,4480,25600,640]")
+        // D1846 (B25 leftovers (2)): A GRID ITEM'S PERCENTAGE HEIGHT IS OF ITS
+        // AREA, CYCLIC WHILE THE ROWS ARE SIZED. css-grid-2 11.1 makes the
+        // area the item's containing block; css-sizing-3 5.2.1c makes the
+        // percentage behave as `auto` for its contributions (`min-height`
+        // against nought, `max-height` as `none`), and 11.1 resolves it
+        // against the sized area. nome resolved it against the grid's own
+        // height (`height: 50%` in a 60px grid: 30px in the sizing, 35px
+        // rows), and gave an `auto` row its items' outer sizes as base where
+        // 12.5 gives it their minimum contributions (an authored
+        // `min-height`) and 12.6 grows it to their outer sizes only as far as
+        // a definite height leaves room. 02min: base 0 and 20, limits 80 and
+        // 20, the 40px left to row one. Local headless Chrome the same on
+        // every row (print and screen) but the 1fr one and the two
+        // min-height:0 rows, where its print layout keeps the rows' content
+        // sizes and its screen layout matches these.
+        gpm:=`<div style="display:grid;grid-template-rows:auto auto;height:%s">%s<div class=r style="height:20px"></div></div>`
+        check("D1846 a percentage height is auto in the rows' sizing, min-height 0 its base: 40 + 20 in 60px",vis(hz,oc,fmt.Sprintf(gpm,"60px",`<div style="height:50%;min-height:0"><div class=b style="height:80px"></div></div>`),false),"1 p0 [B0,0,25600,5120 R0,2560,25600,1280]")
+        check("D1846 and it is of the sized area: 50% of a 20px row",vis(hz,oc,fmt.Sprintf(gpm,"60px",`<div class=g style="height:50%"></div>`),false),"1 p0 [Gr0,0,25600,640 R0,1280,25600,1280]")
+        check("D1846 two 100% items in a 200px grid's auto rows: 100px each",vis(hz,oc,`<div style="display:grid;grid-template-rows:auto auto;height:200px"><div class=g style="height:100%"><div style="height:20px"></div></div><div class=r style="height:100%"><div style="height:20px"></div></div></div>`,false),"1 p0 [Gr0,0,25600,6400 R0,6400,25600,6400]")
+        check("D1846 a fixed row is a definite area, for the item's children too",vis(hz,oc,`<div style="display:grid;grid-template-rows:100px"><div class=g style="height:50%"><div class=b style="height:50%"></div></div></div>`,false),"1 p0 [Gr0,0,25600,3200 B0,0,25600,1600]")
+        check("D1846 an auto-height grid's row: 50% of the 100px row",vis(hz,oc,`<div style="display:grid;grid-template-columns:1fr 1fr"><div class=g style="height:50%"></div><div class=b style="height:100px"></div></div>`,false),"1 p0 [Gr0,0,12800,3200 B12800,0,12800,6400]")
+        check("D1846 an align-self: start item too: 50% of its 40px row",vis(hz,oc,`<div style="display:grid;grid-template-rows:auto auto;height:100px;align-items:start"><div class=g style="height:50%"></div><div class=r style="height:20px"></div></div>`,false),"1 p0 [Gr0,0,25600,1280 R0,2560,25600,1280]")
+        check("D1846 (control) an item spanning every stretched row of a definite grid is that height, its children's percentages of it",vis(hz,oc,`<div style="display:grid;height:200px"><div class=g style="height:100%"><div class=b style="height:50%"></div></div></div>`,false),"1 p0 [Gr0,0,25600,12800 B0,0,25600,6400]")
+        check("D1846 min-height:0 items share a definite height their content passes (12.6): 50 + 50",vis(hz,oc,`<div style="display:grid;grid-template-rows:auto auto;height:100px"><div class=b style="min-height:0"><div style="height:80px"></div></div><div class=r style="min-height:0"><div style="height:80px"></div></div></div>`,false),"1 p0 [B0,0,25600,3200 R0,3200,25600,3200]")
+        check("D1846 a min-height:0 item's 1fr row is what auto rows leave",vis(hz,oc,`<div style="display:grid;grid-template-rows:auto 1fr auto;height:100px"><div class=b style="height:20px"></div><div class=g style="min-height:0;overflow:hidden"><div style="height:150px"></div></div><div class=r style="height:20px"></div></div>`,false),"1 p0 [B0,0,25600,1280 Gr0,1280,25600,3840 R0,5120,25600,1280]")
+        check("D1846 a min-height and a max-height percentage are of the area: 50% of 80 and 40px rows",vis(hz,oc,fmt.Sprintf(gpm,"100px",`<div class=g style="min-height:50%"></div>`),false)+" | "+vis(hz,oc,fmt.Sprintf(gpm,"100px",`<div class=g style="max-height:50%"><div style="height:80px"></div></div>`),false),"1 p0 [Gr0,0,25600,2560 R0,2560,25600,1280] | 1 p0 [Gr0,0,25600,2560 R0,5120,25600,1280]")
+        check("D1846 a border-box calc() percentage",vis(hz,oc,fmt.Sprintf(gpm,"60px",`<div class=g style="height:calc(50% + 4px);box-sizing:border-box;padding-top:2px"></div>`),false),"1 p0 [Gr0,0,25600,928 R0,1344,25600,1280]")
+        check("D1846 (control) an auto-height grid's rows are its items' sizes",vis(hz,oc,`<div style="display:grid;grid-template-rows:auto auto"><div style="height:50%;min-height:0"><div class=b style="height:80px"></div></div><div class=r style="height:20px"></div></div>`,false),"1 p0 [B0,0,25600,5120 R0,5120,25600,1280]")
+        // D1847: A STRETCHED GRID ITEM KEEPS ITS min-height AND max-height
+        // (css-align-3 6.1, `stretch`: `while still respecting the constraints
+        // imposed by min-height/min-width/max-height/max-width`). The stretch
+        // made it its area's height whatever they said. Local headless Chrome
+        // the same.
+        check("D1847 a stretched grid item is no taller than its max-height",vis(hz,oc,`<div style="display:grid;grid-template-rows:100px"><div class=g style="max-height:40px"></div></div>`,false),"1 p0 [Gr0,0,25600,2560]")
+        check("D1847 nor shorter than its min-height",vis(hz,oc,`<div style="display:grid;grid-template-rows:100px"><div class=g style="min-height:140px"></div></div>`,false),"1 p0 [Gr0,0,25600,8960]")
     }
 
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON

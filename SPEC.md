@@ -1443,7 +1443,26 @@ This stage owns:
   whole, one with a `min-height` that, a `min-content`/`max-content` minimum
   its content; an `auto` item's automatic minimum is clamped to the maximum
   (6.6). A definite height's slack goes to its `auto` rows alone, equally
-  (12.8; D1540).
+  (12.8; D1540). Under a definite height (D1846) a row whose minimum is
+  `auto` and whose maximum is `auto`, `max-content` or flexible takes as base
+  its items' minimum contributions -- an authored `min-height`, `0` too, makes
+  an `auto`-height item's that outer size, else its content -- and as growth
+  limit their outer sizes, and 12.6 shares the room the height leaves equally
+  among the non-flexible such rows up to their limits before the flexible rows
+  and the stretch take the rest; without a definite height the free space is
+  infinite and every row is its limit, as before.
+
+  **A grid item's percentage block sizes are of its area (D1846, css-grid-2
+  11.1)**: where the area is definite before the rows are sized (every row it
+  spans a fixed length; or, in a definite-height grid whose rows all have an
+  `auto` or flexible maximum and `align-content: normal`/`stretch`, an item
+  spanning every row, the height less the gaps) they resolve against it as
+  any definite containing block's do. Otherwise they are kept for the area
+  (`bm-grid-pct`): cyclic in the rows' sizing (css-sizing-3 5.2.1c: `height`
+  `auto`, `min-height` against nought, `max-height` `none`), then resolved
+  against the sized area when the item is placed, and the item's children see
+  its height as `auto`. A stretched item's size keeps its `min-height` and
+  `max-height` (css-align-3 6.1; D1847).
 
   **A column subgrid (D1322, §9)** -- `grid-template-columns: subgrid` on a grid
   item that is a grid -- has no tracks of its own: its items are placed in the

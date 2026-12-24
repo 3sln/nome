@@ -29,7 +29,7 @@
 (defn ^:pub ^I32 td-slot [] (return 26))
 (defn ^:pub ^I32 td-cold [] (return 27))
 (defn ^:pub ^I32 td-cold-base [] (return 1048576))
-(defn ^:pub ^I32 td-cold-count [] (return 42))
+(defn ^:pub ^I32 td-cold-count [] (return 46))
 ;; THE RECORD'S TAG, which is what makes a record one: `bm-count` without a
 ;; plan head counts the tail's cells as rows (`bm-count`), so a walk over
 ;; every box also reads cells past the last row as rows, and their "pointer"
@@ -41,13 +41,15 @@
 ;; AND THE ROW IT IS THE RECORD OF, after the tag: what lets a walk over the
 ;; tail (the text cache's snapshot, D1774) tell a record from a table
 ;; record's cells that happen to hold the tag's value (`td-cold-owned`).
-(defn ^:pub ^I32 td-cold-width [] (return 44))
+(defn ^:pub ^I32 td-cold-width [] (return 48))
 ;; The record's fields by default: 0-15 `sz-auto` (`auto`, the percentages'
 ;; none), 16-34 nought, 35-37 -1 (`mu-auto`, no anchor line), 38 1000 (a
 ;; `flex-shrink` of 1), 39-41 4 (`ca-stretch`) -- what `bm-push-bounded`
-;; always wrote.
+;; always wrote -- and 42-45 `sz-auto` again (D1846, a grid item's
+;; percentages kept for its area, `bm-grid-pct`).
 (defn ^:pub ^I32 td-cold-default [^I32 field]
   (let [^I32 k (- field (td-cold-base))]
+    (if (>= k 42) (return (sz-auto)))
     (if (< k 16) (return (sz-auto)))
     (if (< k 35) (return 0))
     (if (< k 38) (return -1))

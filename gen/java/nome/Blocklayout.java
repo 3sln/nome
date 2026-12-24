@@ -128,6 +128,18 @@ final class Blocklayout {
     public static int bmGridW() {
         return 23;
     }
+    public static int bmGridPct() {
+        return Tabledata.tdColdBase() + 42;
+    }
+    public static int bmGridMinPct() {
+        return Tabledata.tdColdBase() + 43;
+    }
+    public static int bmGridMaxPct() {
+        return Tabledata.tdColdBase() + 44;
+    }
+    public static int bmGridPctEdges() {
+        return Tabledata.tdColdBase() + 45;
+    }
     public static int bmAlignContent() {
         return Tabledata.tdColdBase() + 40;
     }
@@ -687,6 +699,158 @@ final class Blocklayout {
         }
         return 2;
     }
+    public static int bmGridRowsOf(Port.Cells model, Port.Cells facts, Port.Cells boxes, Port.Cells kids, int box) {
+        // D1846: how many rows grid `box`'s placed items and explicit rows
+        // make; -1 for a box that is no grid, or whose items `rd-grid-widths`
+        // has not placed yet (`bl-grid-cell`'s bit).
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) != Display.itGrid()) {
+            return -1;
+        }
+        if ((bmAt(model, box, bmGridFlow()) & 4) != 4) {
+            return -1;
+        }
+        int gtab = bmAt(model, box, bmGridRowtab());
+        int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
+        int rows = 0;
+        int k = 0;
+        if (gtab >= 0) {
+            rows = Port.cellsAt(model, gtab);
+        }
+        while (k < n) {
+            int kid = Boxtree.bxKid(boxes, kids, box, k);
+            if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
+                int last = bmAt(model, kid, bmGridRow()) + bmAt(model, kid, bmGridRows());
+                if (last > rows) {
+                    rows = last;
+                }
+            }
+            k += 1;
+        }
+        return rows;
+    }
+    public static int bmGridAreaOf(Port.Cells model, int box, int kid, int inner, int gn) {
+        // D1846: the block size of in-flow item `kid`'s grid area where it is
+        // definite before the rows are sized (css-grid-2 11.1), else
+        // `sz-auto`: every row it spans a fixed length (the lengths and the
+        // gaps between them), or -- the grid's own height definite (`inner`)
+        // -- it spans all `gn` rows and every one stretches or flexes to fill
+        // it (an `auto` or flexible maximum, `align-content: normal`/`stretch`;
+        // 12.7, 12.8), the height less the gaps. Not with `auto-fit`'s collapsed
+        // rows.
+        if (gn < 0) {
+            return Sizing.szAuto();
+        }
+        int gtab = bmAt(model, box, bmGridRowtab());
+        int rgap = bmAt(model, box, bmCrossGap());
+        int first = bmAt(model, kid, bmGridRow());
+        int span = bmAt(model, kid, bmGridRows());
+        int gexp = 0;
+        int fixed = 1;
+        int fills = 1;
+        int sum = 0;
+        int r = 0;
+        if (span < 1) {
+            return Sizing.szAuto();
+        }
+        if (gtab >= 0) {
+            gexp = Port.cellsAt(model, gtab);
+        }
+        // The rows it spans, then -- only for one spanning all -- every
+        // row: O(span) an item, not O(rows) (D1722's long grids).
+        r = first;
+        while (r < (first + span)) {
+            if (gtab < 0) {
+                fixed = 0;
+            } else {
+                int at = (gtab + 1) + (gexp * 4);
+                if (r < gexp) {
+                    at = (gtab + 1) + (r * 4);
+                }
+                if ((r < gexp) && (Port.cellsAt(model, ((gtab + 1) + (gexp * 4)) + (4 + r)) == 1)) {
+                    return Sizing.szAuto();
+                }
+                if (((Port.cellsAt(model, at) == Gridtrack.gtLength()) && (Port.cellsAt(model, at + 2) == Gridtrack.gtLength())) && (Port.cellsAt(model, at + 1) == Port.cellsAt(model, at + 3))) {
+                    sum += Port.cellsAt(model, at + 1);
+                } else {
+                    fixed = 0;
+                }
+            }
+            r += 1;
+        }
+        if (fixed == 1) {
+            return sum + (rgap * (span - 1));
+        }
+        if (Sizing.szIsAuto(inner) == 1) {
+            return Sizing.szAuto();
+        }
+        if ((first != 0) || (span != gn)) {
+            return Sizing.szAuto();
+        }
+        if (bmAt(model, box, bmAlignContent()) != Flexcross.caStretch()) {
+            return Sizing.szAuto();
+        }
+        if (gtab >= 0) {
+            r = 0;
+            while (r < gn) {
+                int at = (gtab + 1) + (gexp * 4);
+                if (r < gexp) {
+                    at = (gtab + 1) + (r * 4);
+                }
+                if ((Port.cellsAt(model, at + 2) != Gridtrack.gtAuto()) && (Port.cellsAt(model, at + 2) != Gridtrack.gtFlex())) {
+                    fills = 0;
+                }
+                r += 1;
+            }
+        }
+        if (fills == 0) {
+            return Sizing.szAuto();
+        }
+        int a = inner - (rgap * (gn - 1));
+        if (a < 0) {
+            return 0;
+        }
+        return a;
+    }
+    public static int bmGridUnstash(Port.Cells model, Port.Cells facts, int box, int cblock) {
+        // D1846: the percentages an earlier walk kept for grid item `box`'s
+        // area (`bm-grid-pct`), resolved against it now that it is definite
+        // (`cblock`), the border-box edges a kept one measured taken off.
+        if (Sizing.szIsAuto(cblock) == 1) {
+            return 0;
+        }
+        int row = box * bmStride();
+        int hp = Tabledata.tdColdGet(model, row, bmGridPct());
+        int lp = Tabledata.tdColdGet(model, row, bmGridMinPct());
+        int xp = Tabledata.tdColdGet(model, row, bmGridMaxPct());
+        int ge = Tabledata.tdColdGet(model, row, bmGridPctEdges());
+        int edges = 0;
+        if ((Sizing.szIsAuto(hp) == 1) && ((Sizing.szIsAuto(lp) == 1) && (Sizing.szIsAuto(xp) == 1))) {
+            return 0;
+        }
+        if (Sizing.szIsAuto(ge) == 0) {
+            edges = ge;
+        }
+        if (Sizing.szIsAuto(hp) == 0) {
+            int v = bmLessEdges(Lu.luAdd(Lu.luScale(cblock, hp, 6400), Tabledata.tdColdGet(model, row, bmBlockPctAdd())), edges);
+            Port.cellsSet(model, row + bmBlockSize(), v);
+            Adjoin.afSet(facts, box, Adjoin.afHeightAuto(), 0);
+            if (v == 0) {
+                Adjoin.afSet(facts, box, Adjoin.afHeightZero(), 1);
+            } else {
+                Adjoin.afSet(facts, box, Adjoin.afHeightZero(), 0);
+            }
+        }
+        if (Sizing.szIsAuto(lp) == 0) {
+            Port.cellsSet(model, row + bmMinBlock(), Port.cellsAt(model, row + bmMinBlock()) + bmLessEdges(Lu.luScale(cblock, lp, 6400), edges));
+        }
+        if (Sizing.szIsAuto(xp) == 0) {
+            Port.cellsSet(model, row + bmMaxBlock(), bmLessEdges(Lu.luScale(cblock, xp, 6400), edges));
+        }
+        Tabledata.tdColdPut(model, row, bmGridPct(), Sizing.szAuto());
+        Tabledata.tdColdPut(model, row, bmGridMinPct(), Sizing.szAuto());
+        Tabledata.tdColdPut(model, row, bmGridMaxPct(), Sizing.szAuto());
+        return 1;
+    }
     public static int bmResolveBlocksIn(Port.Cells model, Port.Cells facts, Port.Cells boxes, Port.Cells kids, int box, int cblock, int stretch, int pend) {
         // Every percentage block size below `box`, top-down, against
         // the containing block's DEFINITE block size `cblock` -- `sz-auto`
@@ -701,11 +865,18 @@ final class Blocklayout {
         // a box (a stretched item of a flex row, `bm-pend-row`, or a box
         // whose own percentage was kept); 2: this box is an item of such
         // a row. Without 4 nothing is kept, as before.
+        // D1846: 8: this box is an in-flow grid item, whose percentages
+        // are its area's and kept for it (`bm-grid-pct`), not resolved; 16:
+        // one whose area is definite, `cblock`, against which what an earlier
+        // walk kept is resolved (`bm-grid-unstash`).
         if (box < 0) {
             return 0;
         }
         if (box >= bmCount(model)) {
             return 0;
+        }
+        if ((pend & 16) == 16) {
+            bmGridUnstash(model, facts, box, cblock);
         }
         int row = box * bmStride();
         int pct = Tabledata.tdColdGet(model, row, bmBlockPct());
@@ -725,6 +896,11 @@ final class Blocklayout {
                 Tabledata.tdColdPut(model, row, bmBlockPct(), Sizing.szAuto());
                 pct = Sizing.szAuto();
             }
+        }
+        if (((pend & 8) == 8) && (Sizing.szIsAuto(pct) == 0)) {
+            Tabledata.tdColdPut(model, row, bmGridPct(), pct);
+            Tabledata.tdColdPut(model, row, bmBlockPct(), Sizing.szAuto());
+            pct = Sizing.szAuto();
         }
         if ((Sizing.szIsAuto(pct) == 0) && ((Sizing.szIsAuto(cblock) == 1) && ((pend & 5) == 5))) {
             kept = 1;
@@ -758,7 +934,17 @@ final class Blocklayout {
         while (j < 2) {
             int bcell = bmBlockBoundPct() + j;
             int bpct = Tabledata.tdColdGet(model, brow, bcell);
-            if (Sizing.szIsAuto(bpct) == 0) {
+            if (((pend & 8) == 8) && (Sizing.szIsAuto(bpct) == 0)) {
+                // D1846: a grid item's, kept for its area; meanwhile
+                // the minimum is its value against nought -- what a
+                // `calc()` adds, which its cell holds -- and the
+                // maximum `none` (css-sizing-3 5.2.1c).
+                Tabledata.tdColdPut(model, brow, bmGridMinPct() + j, bpct);
+                if (j == 1) {
+                    Port.cellsSet(model, brow + bmMaxBlock(), Sizing.szNoMax());
+                }
+                Tabledata.tdColdPut(model, brow, bcell, Sizing.szAuto());
+            } else if (Sizing.szIsAuto(bpct) == 0) {
                 if (Sizing.szIsAuto(cblock) == 0) {
                     int bat = brow + (bmMinBlock() + j);
                     int badd = Port.cellsAt(model, bat);
@@ -788,6 +974,10 @@ final class Blocklayout {
             int blo = Port.cellsAt(model, crow + bmMinBlock());
             int bhi = Port.cellsAt(model, crow + bmMaxBlock());
             // `box-sizing: border-box` on the block axis (D885).
+            // D1846: a grid item's kept percentages measure that box too.
+            if ((pend & 8) == 8) {
+                Tabledata.tdColdPut(model, crow, bmGridPctEdges(), cedges);
+            }
             if (Sizing.szIsAuto(bsz) == 0) {
                 Port.cellsSet(model, crow + bmBlockSize(), bmLessEdges(bsz, cedges));
             }
@@ -851,6 +1041,7 @@ final class Blocklayout {
         }
         int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
         int kstretch = bmStretchCb(model, facts, boxes, box, inner);
+        int kgn = bmGridRowsOf(model, facts, boxes, kids, box);
         int k = 0;
         if ((kpend & 4) == 4) {
             kpend |= bmPendRow(model, boxes, box, kstretch);
@@ -858,6 +1049,20 @@ final class Blocklayout {
         while (k < n) {
             int kid = Boxtree.bxKid(boxes, kids, box, k);
             int kcb = inner;
+            int kbits = kpend;
+            // D1846: A GRID ITEM'S CONTAINING BLOCK IS ITS AREA
+            // (css-grid-2 11.1): its percentages resolve against it
+            // where it is definite already (`bm-grid-area-of`), else
+            // they are kept for it (bit 8), not the grid's height.
+            if ((Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itGrid()) && (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1)) {
+                int karea = bmGridAreaOf(model, box, kid, inner, kgn);
+                if (Sizing.szIsAuto(karea) == 0) {
+                    kcb = karea;
+                    kbits = kpend | 16;
+                } else {
+                    kbits = kpend | 8;
+                }
+            }
             // D1663: A TABLE BOX'S CONTAINING BLOCK FOR ITS PERCENTAGE
             // `height` IS ITS WRAPPER'S (css-tables-3 2.2.1: the wrapper is
             // anonymous, `bf-el` -1, `td-wrapper`; CSS 2.1 9.2.1.1: the
@@ -870,7 +1075,7 @@ final class Blocklayout {
                     kcb = cblock;
                 }
             }
-            bmResolveBlocksIn(model, facts, boxes, kids, kid, kcb, kstretch, kpend);
+            bmResolveBlocksIn(model, facts, boxes, kids, kid, kcb, kstretch, kbits);
             k += 1;
         }
         return 0;
@@ -9685,6 +9890,79 @@ final class Blocklayout {
         }
         return outer;
     }
+    public static int blGridItemBase(Port.Cells model, Port.Cells facts, int kb, int outer) {
+        // D1846: what item `kb` of span one gives an `auto`-minimum row's
+        // base size (css-grid-2 12.5 step 2): its minimum contribution. An
+        // authored `min-height` (`0` too, `bm-explicit-min-block`) makes it
+        // `bl-grid-item-min`'s; `min-height: auto` is the automatic minimum,
+        // its content (6.6), the outer size.
+        if (bmExplicitMinBlock(model, kb) == 1) {
+            return blGridItemMin(model, facts, kb, outer);
+        }
+        return outer;
+    }
+    public static int blGridKeptOf(Port.Cells model, int kq, int field, int area) {
+        // D1846: kept percentage `field` of grid item `kq` (`bm-grid-pct`)
+        // against its area's block size `area`, less a `border-box` item's
+        // block edges, never below nought; -1 where none was kept.
+        int pct = bmAt(model, kq, field);
+        if (Sizing.szIsAuto(pct) == 1) {
+            return -1;
+        }
+        int ge = bmAt(model, kq, bmGridPctEdges());
+        int v = Lu.luScale(area, pct, 6400);
+        if (Sizing.szIsAuto(ge) == 0) {
+            v -= ge;
+        }
+        if (field == bmGridPct()) {
+            v += bmAt(model, kq, bmBlockPctAdd());
+        }
+        if (v < 0) {
+            return 0;
+        }
+        return v;
+    }
+    public static int blGridClamp(Port.Cells model, int kq, int area, int v) {
+        // D1847: content block size `v` of grid item `kq` within its
+        // `min-height`/`max-height` (css-align-3 6.2, `stretch` respects
+        // them; CSS 2.1 10.7: the minimum wins), a kept percentage of either
+        // taken of the area (D1846), the minimum's own cell adding what a
+        // `calc()` adds.
+        int hi = bmBlockMaxOf(model, kq);
+        int lo = bmAt(model, kq, bmMinBlock());
+        int khi = blGridKeptOf(model, kq, bmGridMaxPct(), area);
+        int klo = blGridKeptOf(model, kq, bmGridMinPct(), area);
+        int r = v;
+        if (khi >= 0) {
+            hi = khi;
+        }
+        if (klo >= 0) {
+            lo += klo;
+        }
+        if ((hi >= 0) && (r > hi)) {
+            r = hi;
+        }
+        if (r < lo) {
+            r = lo;
+        }
+        if (r < 0) {
+            r = 0;
+        }
+        return r;
+    }
+    public static int blGridKeptAny(Port.Cells model, int kq) {
+        // D1846: 1 where grid item `kq` kept a percentage for its area.
+        if (Sizing.szIsAuto(bmAt(model, kq, bmGridPct())) == 0) {
+            return 1;
+        }
+        if (Sizing.szIsAuto(bmAt(model, kq, bmGridMinPct())) == 0) {
+            return 1;
+        }
+        if (Sizing.szIsAuto(bmAt(model, kq, bmGridMaxPct())) == 0) {
+            return 1;
+        }
+        return 0;
+    }
     public static int blGridScale(int a, int num, int den) {
         // a * num / den without the product passing 32 bits.
         if (den <= 0) {
@@ -9701,6 +9979,95 @@ final class Blocklayout {
             return 0;
         }
         return 1;
+    }
+    public static int blGridSplitRow(Port.Cells model, int gtab, int gexp, int row) {
+        // D1846: 1 for a row whose base its items' minimum contributions
+        // give and whose growth limit their outer sizes do (css-grid-2 12.4,
+        // 12.5): an `auto` minimum with an `auto`, `max-content` or flexible
+        // maximum. The others keep their items' outer sizes as base, as
+        // before.
+        if (blGridRowKind(model, gtab, gexp, row, 0) != Gridtrack.gtAuto()) {
+            return 0;
+        }
+        int maxk = blGridRowKind(model, gtab, gexp, row, 2);
+        if ((maxk == Gridtrack.gtAuto()) || ((maxk == Gridtrack.gtMaxContent()) || (maxk == Gridtrack.gtFlex()))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int blGridMaximiseRows(Port.Cells model, Port.Cells cands, int gtab, int gexp, int nrows, int free) {
+        // D1846: css-grid-2 12.6 under a definite height: `free` (the
+        // height less every row's base and the gaps) shared equally among
+        // the split rows with an intrinsic maximum (`bl-grid-split-row`, not
+        // a flexible one), each frozen at its growth limit (`cands`'s sixth
+        // run); in layout units, a remainder unit by unit from the first.
+        int left = free;
+        int again = 1;
+        while ((left > 0) && (again == 1)) {
+            int open = 0;
+            int r = 0;
+            again = 0;
+            while (r < nrows) {
+                if ((blGridSplitRow(model, gtab, gexp, r) == 1) && ((blGridRowKind(model, gtab, gexp, r, 2) != Gridtrack.gtFlex()) && (Port.cellsAt(cands, r) < Port.cellsAt(cands, (nrows * 5) + r)))) {
+                    open += 1;
+                }
+                r += 1;
+            }
+            if (open > 0) {
+                int share = left / open;
+                int q = 0;
+                if (share == 0) {
+                    share = 1;
+                }
+                while ((q < nrows) && (left > 0)) {
+                    if ((blGridSplitRow(model, gtab, gexp, q) == 1) && (blGridRowKind(model, gtab, gexp, q, 2) != Gridtrack.gtFlex())) {
+                        int have = Port.cellsAt(cands, q);
+                        int lim = Port.cellsAt(cands, (nrows * 5) + q);
+                        int give = share;
+                        // A limit below the base (a spanning item grew it,
+                        // 12.5 step 5) is the base: nothing to give.
+                        if (have < lim) {
+                            if (give > (lim - have)) {
+                                give = lim - have;
+                            }
+                            if (give > left) {
+                                give = left;
+                            }
+                            Port.cellsSet(cands, q, have + give);
+                            left -= give;
+                            again = 1;
+                        }
+                    }
+                    q += 1;
+                }
+            }
+        }
+        return free - left;
+    }
+    public static int blGridMaximiseIn(Port.Cells model, Port.Cells facts, Port.Cells cands, int box, int gtab, int gexp, int nrows, int vis, int rgap, int gspent) {
+        // D1846: 12.6 for grid `box` where its height is definite (and not
+        // spent by a continuation): what it leaves past the rows' bases and
+        // the visible gaps, to `bl-grid-maximise-rows`.
+        if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) != 0) {
+            return 0;
+        }
+        if (gspent == 1) {
+            return 0;
+        }
+        int own = bmAt(model, box, bmBlockSize());
+        if (Sizing.szIsAuto(own) == 1) {
+            return 0;
+        }
+        int used = rgap * (vis - 1);
+        int r = 0;
+        while (r < nrows) {
+            used += Port.cellsAt(cands, r);
+            r += 1;
+        }
+        if (own <= used) {
+            return 0;
+        }
+        return blGridMaximiseRows(model, cands, gtab, gexp, nrows, own - used);
     }
     public static int blGridRowRoom(Port.Cells model, Port.Cells cands, int gtab, int gexp, int nrows, int row) {
         // How far row `row`'s base size (with the item's increase so far)
@@ -11488,7 +11855,7 @@ final class Blocklayout {
         return 5;
     }
     public static int blGrRowStride() {
-        return 3;
+        return 4;
     }
     public static int blGrStride() {
         return 6;
@@ -11540,6 +11907,9 @@ final class Blocklayout {
             if ((Port.cellsAt(sum, at) == 0) || (outer > Port.cellsAt(sum, at + 1))) {
                 Port.cellsSet(sum, at + 1, outer);
             }
+            if ((Port.cellsAt(sum, at) == 0) || (cmin > Port.cellsAt(sum, at + 3))) {
+                Port.cellsSet(sum, at + 3, cmin);
+            }
             Port.cellsSet(sum, at, 1);
             if (floor > Port.cellsAt(sum, at + 2)) {
                 Port.cellsSet(sum, at + 2, floor);
@@ -11563,7 +11933,7 @@ final class Blocklayout {
                 Port.cellsPush(out, 1);
                 Port.cellsPush(out, Port.cellsAt(sum, at + 1));
                 Port.cellsPush(out, Port.cellsAt(sum, at + 2));
-                Port.cellsPush(out, 0);
+                Port.cellsPush(out, Port.cellsAt(sum, at + 3));
                 Port.cellsPush(out, 0);
             }
             r += 1;
@@ -11594,7 +11964,7 @@ final class Blocklayout {
         int gslo = nrows;
         int gshi = 0;
         Port.cellsDrop(cands, 0);
-        Port.cellsFill(cands, nrows * 5, 0);
+        Port.cellsFill(cands, nrows * 6, 0);
         if (gtab >= 0) {
             int r = 0;
             int rlim = blGridSizedRows(model, gtab, gexp, nrows);
@@ -11643,15 +12013,28 @@ final class Blocklayout {
                 }
                 if (kind == 0) {
                     if ((pass == 0) && (rows == 1)) {
+                        int gbase = outer;
                         if (row < nrows) {
                             int gfl = Port.cellsAt(items, at + 3);
                             Port.cellsSet(cands, (nrows * 2) + row, 1);
                             if (gfl > Port.cellsAt(cands, (nrows * 4) + row)) {
                                 Port.cellsSet(cands, (nrows * 4) + row, gfl);
                             }
+                            // D1846: a row whose base is its items' minimum
+                            // contributions, its growth limit (the sixth
+                            // run) their outer sizes (`bl-grid-split-row`).
+                            if (outer > Port.cellsAt(cands, (nrows * 5) + row)) {
+                                Port.cellsSet(cands, (nrows * 5) + row, outer);
+                            }
+                            // Only under a definite height: without one
+                            // 12.6's free space is infinite and takes the
+                            // row to its limit, the outer size, as before.
+                            if ((gfdef == 1) && (blGridSplitRow(model, gtab, gexp, row) == 1)) {
+                                gbase = Port.cellsAt(items, at + 4);
+                            }
                         }
-                        if (outer > Port.cellsAt(cands, row)) {
-                            Port.cellsSet(cands, row, outer);
+                        if (gbase > Port.cellsAt(cands, row)) {
+                            Port.cellsSet(cands, row, gbase);
                         }
                     }
                     if ((pass > 0) && (rows == (pass + 1))) {
@@ -11742,6 +12125,7 @@ final class Blocklayout {
                 if ((rows == 1) && (row < nrows)) {
                     int gmk = blGridRowKind(model, gtab, gexp, row, 0);
                     gfl = blGridItemFloor(model, facts, kb, outer, gmk);
+                    gcm = blGridItemBase(model, facts, kb, outer);
                 }
                 blGrFold(sum, row, rows, outer, gfl, gcm, 0);
             }
@@ -12076,6 +12460,10 @@ final class Blocklayout {
                 }
                 gi += 1;
             }
+            // D1846: rows left out may have bases of their own (D1431).
+            if ((blGridMaximiseIn(model, facts, cands, box, gtab, gexp, nrows, vis, rgap, gspent) > 0) && (partial == 1)) {
+                return -1;
+            }
             if (fsum > 0) {
                 if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) {
                     if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
@@ -12084,6 +12472,11 @@ final class Blocklayout {
                         blGridFrApply(model, cands, gtab, gexp, nrows, gshare, 0);
                     }
                 }
+            }
+        }
+        if (gtab < 0) {
+            if ((blGridMaximiseIn(model, facts, cands, box, gtab, gexp, nrows, vis, rgap, gspent) > 0) && (partial == 1)) {
+                return -1;
             }
         }
         Port.cellsDrop(cands, nrows);
@@ -12853,7 +13246,21 @@ final class Blocklayout {
             // that far up, and is not stretched (it is taller than
             // its area here).
             y -= blBandLo(frags, fq);
-            if ((blGridBlockAlign(model, kq) == Flexcross.caStretch()) && ((gocut == 1) || (Fragment.frAt(frags, fq, Fragment.ffBandSize()) < 0))) {
+            // D1846: A PERCENTAGE KEPT FOR THE AREA is resolved against
+            // it now that the rows are sized (css-grid-2 11.1), and
+            // decides the item's size (it is no `auto` one to stretch),
+            // on a fragment that is the whole item.
+            int kedges = Lu.luClamp(bmAt(model, kq, bmEdgesBlockStart())) + Lu.luClamp(bmAt(model, kq, bmEdgesBlockEnd()));
+            int kph = blGridKeptOf(model, kq, bmGridPct(), area);
+            if ((blGridKeptAny(model, kq) == 1) && ((Fragment.frAt(frags, fq, Fragment.ffBandSize()) < 0) && ((gocut == 0) && (ginside == 0)))) {
+                if (kph >= 0) {
+                    Port.cellsSet(frags, (fq * Fragment.frStride()) + Fragment.ffBlockSize(), blGridClamp(model, kq, area, kph) + kedges);
+                } else if ((blGridBlockAlign(model, kq) != Flexcross.caStretch()) || (Adjoin.afAt(facts, kq, Adjoin.afHeightAuto()) == 0)) {
+                    int khave = Fragment.frAt(frags, fq, Fragment.ffBlockSize()) - kedges;
+                    Port.cellsSet(frags, (fq * Fragment.frStride()) + Fragment.ffBlockSize(), blGridClamp(model, kq, area, khave) + kedges);
+                }
+            }
+            if ((blGridBlockAlign(model, kq) == Flexcross.caStretch()) && (((gocut == 1) || (Fragment.frAt(frags, fq, Fragment.ffBandSize()) < 0)) && (Sizing.szIsAuto(bmAt(model, kq, bmGridPct())) == 1))) {
                 if (Adjoin.afAt(facts, kq, Adjoin.afHeightAuto()) == 1) {
                     // D1704 (B25 leftovers (74)): one that broke inside
                     // has no block-end margin here -- it truncates at
@@ -12861,8 +13268,12 @@ final class Blocklayout {
                     // area to the room (an `auto`-height item 30px
                     // short of a 50px room, Chrome's fills it).
                     // Rust E0499: the margin read before the write.
+                    // D1847: within its `min-height`/`max-height`.
                     int qbot = blEndMarginHere(frags, fq, bot);
-                    Port.cellsSet(frags, (fq * Fragment.frStride()) + Fragment.ffBlockSize(), area - (top + qbot));
+                    int qedges = Lu.luClamp(bmAt(model, kq, bmEdgesBlockStart())) + Lu.luClamp(bmAt(model, kq, bmEdgesBlockEnd()));
+                    int qfill = (area - (top + qbot)) - qedges;
+                    int qsize = blGridClamp(model, kq, area, qfill) + qedges;
+                    Port.cellsSet(frags, (fq * Fragment.frStride()) + Fragment.ffBlockSize(), qsize);
                     // D1608: one whose area goes on past this fragment
                     // (a split row, or rows below the cut) goes on
                     // below it (s55g).

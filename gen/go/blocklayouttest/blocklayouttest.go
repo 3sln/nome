@@ -485,7 +485,7 @@ func TestLayoutIsAPureFunction(t *testing.T) {
 }
 
 func TestTheArenas(t *testing.T) {
-	port.AssertEq(t, blocklayout.BmStride()+tabledata.TdColdCount(), 70, "the 69 fields of D1177's row: 27 hot cells, a record pointer and 42 cold ones (D1774)")
+	port.AssertEq(t, blocklayout.BmStride()+tabledata.TdColdCount(), 74, "the 69 fields of D1177's row: 27 hot cells, a record pointer and 42 cold ones (D1774), and D1846's four")
 	var fresh *port.Cells = port.NewCells()
 	var row int32 = blocklayout.BmPush(fresh, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 	port.AssertEq(t, blocklayout.BmAt(fresh, row, blocklayout.BmAlignContent()), 4, "a fresh row's align-content is stretch")

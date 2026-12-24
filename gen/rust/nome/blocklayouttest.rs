@@ -470,7 +470,7 @@ fn test_layout_is_a_pure_function() {
 }
 #[test]
 fn test_the_arenas() {
-    crate::port::assert_eq(bm_stride() + td_cold_count(), 70, "the 69 fields of D1177's row: 27 hot cells, a record pointer and 42 cold ones (D1774)");
+    crate::port::assert_eq(bm_stride() + td_cold_count(), 74, "the 69 fields of D1177's row: 27 hot cells, a record pointer and 42 cold ones (D1774), and D1846's four");
     let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let row: i32 = bm_push(fresh, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     crate::port::assert_eq(bm_at(fresh, row, bm_align_content()), 4, "a fresh row's align-content is stretch");

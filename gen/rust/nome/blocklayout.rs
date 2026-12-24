@@ -151,6 +151,18 @@ pub fn bm_grid_rows() -> i32 {
 pub fn bm_grid_w() -> i32 {
     return 23;
 }
+pub fn bm_grid_pct() -> i32 {
+    return td_cold_base() + 42;
+}
+pub fn bm_grid_min_pct() -> i32 {
+    return td_cold_base() + 43;
+}
+pub fn bm_grid_max_pct() -> i32 {
+    return td_cold_base() + 44;
+}
+pub fn bm_grid_pct_edges() -> i32 {
+    return td_cold_base() + 45;
+}
 pub fn bm_align_content() -> i32 {
     return td_cold_base() + 40;
 }
@@ -710,6 +722,158 @@ pub(crate) fn bm_pend_row(model: &mut crate::port::Cells, boxes: &mut crate::por
     }
     return 2;
 }
+pub(crate) fn bm_grid_rows_of(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // D1846: how many rows grid `box`'s placed items and explicit rows
+    // make; -1 for a box that is no grid, or whose items `rd-grid-widths`
+    // has not placed yet (`bl-grid-cell`'s bit).
+    if bx_at(boxes, r#box, bf_inner()) != it_grid() {
+        return -1;
+    }
+    if (bm_at(model, r#box, bm_grid_flow()) & 4) != 4 {
+        return -1;
+    }
+    let gtab: i32 = bm_at(model, r#box, bm_grid_rowtab());
+    let n: i32 = bx_at(boxes, r#box, bf_count());
+    let mut rows: i32 = 0;
+    let mut k: i32 = 0;
+    if gtab >= 0 {
+        rows = crate::port::cells_at(model, gtab);
+    }
+    while k < n {
+        let kid: i32 = bx_kid(boxes, kids, r#box, k);
+        if af_at(facts, kid, af_flow()) == 1 {
+            let last: i32 = bm_at(model, kid, bm_grid_row()) + bm_at(model, kid, bm_grid_rows());
+            if last > rows {
+                rows = last;
+            }
+        }
+        k += 1;
+    }
+    return rows;
+}
+pub(crate) fn bm_grid_area_of(model: &mut crate::port::Cells, r#box: i32, kid: i32, inner: i32, gn: i32) -> i32 {
+    // D1846: the block size of in-flow item `kid`'s grid area where it is
+    // definite before the rows are sized (css-grid-2 11.1), else
+    // `sz-auto`: every row it spans a fixed length (the lengths and the
+    // gaps between them), or -- the grid's own height definite (`inner`)
+    // -- it spans all `gn` rows and every one stretches or flexes to fill
+    // it (an `auto` or flexible maximum, `align-content: normal`/`stretch`;
+    // 12.7, 12.8), the height less the gaps. Not with `auto-fit`'s collapsed
+    // rows.
+    if gn < 0 {
+        return sz_auto();
+    }
+    let gtab: i32 = bm_at(model, r#box, bm_grid_rowtab());
+    let rgap: i32 = bm_at(model, r#box, bm_cross_gap());
+    let first: i32 = bm_at(model, kid, bm_grid_row());
+    let span: i32 = bm_at(model, kid, bm_grid_rows());
+    let mut gexp: i32 = 0;
+    let mut fixed: i32 = 1;
+    let mut fills: i32 = 1;
+    let mut sum: i32 = 0;
+    let mut r: i32 = 0;
+    if span < 1 {
+        return sz_auto();
+    }
+    if gtab >= 0 {
+        gexp = crate::port::cells_at(model, gtab);
+    }
+    // The rows it spans, then -- only for one spanning all -- every
+    // row: O(span) an item, not O(rows) (D1722's long grids).
+    r = first;
+    while r < (first + span) {
+        if gtab < 0 {
+            fixed = 0;
+        } else {
+            let mut at: i32 = (gtab + 1) + (gexp * 4);
+            if r < gexp {
+                at = (gtab + 1) + (r * 4);
+            }
+            if (r < gexp) && (crate::port::cells_at(model, ((gtab + 1) + (gexp * 4)) + (4 + r)) == 1) {
+                return sz_auto();
+            }
+            if ((crate::port::cells_at(model, at) == gt_length()) && (crate::port::cells_at(model, at + 2) == gt_length())) && (crate::port::cells_at(model, at + 1) == crate::port::cells_at(model, at + 3)) {
+                sum += crate::port::cells_at(model, at + 1);
+            } else {
+                fixed = 0;
+            }
+        }
+        r += 1;
+    }
+    if fixed == 1 {
+        return sum + (rgap * (span - 1));
+    }
+    if sz_is_auto(inner) == 1 {
+        return sz_auto();
+    }
+    if (first != 0) || (span != gn) {
+        return sz_auto();
+    }
+    if bm_at(model, r#box, bm_align_content()) != ca_stretch() {
+        return sz_auto();
+    }
+    if gtab >= 0 {
+        r = 0;
+        while r < gn {
+            let mut at: i32 = (gtab + 1) + (gexp * 4);
+            if r < gexp {
+                at = (gtab + 1) + (r * 4);
+            }
+            if (crate::port::cells_at(model, at + 2) != gt_auto()) && (crate::port::cells_at(model, at + 2) != gt_flex()) {
+                fills = 0;
+            }
+            r += 1;
+        }
+    }
+    if fills == 0 {
+        return sz_auto();
+    }
+    let a: i32 = inner - (rgap * (gn - 1));
+    if a < 0 {
+        return 0;
+    }
+    return a;
+}
+pub(crate) fn bm_grid_unstash(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, r#box: i32, cblock: i32) -> i32 {
+    // D1846: the percentages an earlier walk kept for grid item `box`'s
+    // area (`bm-grid-pct`), resolved against it now that it is definite
+    // (`cblock`), the border-box edges a kept one measured taken off.
+    if sz_is_auto(cblock) == 1 {
+        return 0;
+    }
+    let row: i32 = r#box * bm_stride();
+    let hp: i32 = td_cold_get(model, row, bm_grid_pct());
+    let lp: i32 = td_cold_get(model, row, bm_grid_min_pct());
+    let xp: i32 = td_cold_get(model, row, bm_grid_max_pct());
+    let ge: i32 = td_cold_get(model, row, bm_grid_pct_edges());
+    let mut edges: i32 = 0;
+    if (sz_is_auto(hp) == 1) && ((sz_is_auto(lp) == 1) && (sz_is_auto(xp) == 1)) {
+        return 0;
+    }
+    if sz_is_auto(ge) == 0 {
+        edges = ge;
+    }
+    if sz_is_auto(hp) == 0 {
+        let v: i32 = bm_less_edges(lu_add(lu_scale(cblock, hp, 6400), td_cold_get(model, row, bm_block_pct_add())), edges);
+        crate::port::cells_set(model, row + bm_block_size(), v);
+        af_set(facts, r#box, af_height_auto(), 0);
+        if v == 0 {
+            af_set(facts, r#box, af_height_zero(), 1);
+        } else {
+            af_set(facts, r#box, af_height_zero(), 0);
+        }
+    }
+    if sz_is_auto(lp) == 0 {
+        crate::port::cells_set(model, row + bm_min_block(), crate::port::cells_at(model, row + bm_min_block()) + bm_less_edges(lu_scale(cblock, lp, 6400), edges));
+    }
+    if sz_is_auto(xp) == 0 {
+        crate::port::cells_set(model, row + bm_max_block(), bm_less_edges(lu_scale(cblock, xp, 6400), edges));
+    }
+    td_cold_put(model, row, bm_grid_pct(), sz_auto());
+    td_cold_put(model, row, bm_grid_min_pct(), sz_auto());
+    td_cold_put(model, row, bm_grid_max_pct(), sz_auto());
+    return 1;
+}
 pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, cblock: i32, stretch: i32, pend: i32) -> i32 {
     // Every percentage block size below `box`, top-down, against
     // the containing block's DEFINITE block size `cblock` -- `sz-auto`
@@ -724,11 +888,18 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
     // a box (a stretched item of a flex row, `bm-pend-row`, or a box
     // whose own percentage was kept); 2: this box is an item of such
     // a row. Without 4 nothing is kept, as before.
+    // D1846: 8: this box is an in-flow grid item, whose percentages
+    // are its area's and kept for it (`bm-grid-pct`), not resolved; 16:
+    // one whose area is definite, `cblock`, against which what an earlier
+    // walk kept is resolved (`bm-grid-unstash`).
     if r#box < 0 {
         return 0;
     }
     if r#box >= bm_count(model) {
         return 0;
+    }
+    if (pend & 16) == 16 {
+        bm_grid_unstash(model, facts, r#box, cblock);
     }
     let row: i32 = r#box * bm_stride();
     let mut pct: i32 = td_cold_get(model, row, bm_block_pct());
@@ -748,6 +919,11 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
             td_cold_put(model, row, bm_block_pct(), sz_auto());
             pct = sz_auto();
         }
+    }
+    if ((pend & 8) == 8) && (sz_is_auto(pct) == 0) {
+        td_cold_put(model, row, bm_grid_pct(), pct);
+        td_cold_put(model, row, bm_block_pct(), sz_auto());
+        pct = sz_auto();
     }
     if (sz_is_auto(pct) == 0) && ((sz_is_auto(cblock) == 1) && ((pend & 5) == 5)) {
         kept = 1;
@@ -781,7 +957,17 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
     while j < 2 {
         let bcell: i32 = bm_block_bound_pct() + j;
         let bpct: i32 = td_cold_get(model, brow, bcell);
-        if sz_is_auto(bpct) == 0 {
+        if ((pend & 8) == 8) && (sz_is_auto(bpct) == 0) {
+            // D1846: a grid item's, kept for its area; meanwhile
+            // the minimum is its value against nought -- what a
+            // `calc()` adds, which its cell holds -- and the
+            // maximum `none` (css-sizing-3 5.2.1c).
+            td_cold_put(model, brow, bm_grid_min_pct() + j, bpct);
+            if j == 1 {
+                crate::port::cells_set(model, brow + bm_max_block(), sz_no_max());
+            }
+            td_cold_put(model, brow, bcell, sz_auto());
+        } else if sz_is_auto(bpct) == 0 {
             if sz_is_auto(cblock) == 0 {
                 let bat: i32 = brow + (bm_min_block() + j);
                 let mut badd: i32 = crate::port::cells_at(model, bat);
@@ -811,6 +997,10 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
         let blo: i32 = crate::port::cells_at(model, crow + bm_min_block());
         let bhi: i32 = crate::port::cells_at(model, crow + bm_max_block());
         // `box-sizing: border-box` on the block axis (D885).
+        // D1846: a grid item's kept percentages measure that box too.
+        if (pend & 8) == 8 {
+            td_cold_put(model, crow, bm_grid_pct_edges(), cedges);
+        }
         if sz_is_auto(bsz) == 0 {
             crate::port::cells_set(model, crow + bm_block_size(), bm_less_edges(bsz, cedges));
         }
@@ -874,6 +1064,7 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
     }
     let n: i32 = bx_at(boxes, r#box, bf_count());
     let kstretch: i32 = bm_stretch_cb(model, facts, boxes, r#box, inner);
+    let kgn: i32 = bm_grid_rows_of(model, facts, boxes, kids, r#box);
     let mut k: i32 = 0;
     if (kpend & 4) == 4 {
         kpend |= bm_pend_row(model, boxes, r#box, kstretch);
@@ -881,6 +1072,20 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
         let mut kcb: i32 = inner;
+        let mut kbits: i32 = kpend;
+        // D1846: A GRID ITEM'S CONTAINING BLOCK IS ITS AREA
+        // (css-grid-2 11.1): its percentages resolve against it
+        // where it is definite already (`bm-grid-area-of`), else
+        // they are kept for it (bit 8), not the grid's height.
+        if (bx_at(boxes, r#box, bf_inner()) == it_grid()) && (af_at(facts, kid, af_flow()) == 1) {
+            let karea: i32 = bm_grid_area_of(model, r#box, kid, inner, kgn);
+            if sz_is_auto(karea) == 0 {
+                kcb = karea;
+                kbits = kpend | 16;
+            } else {
+                kbits = kpend | 8;
+            }
+        }
         // D1663: A TABLE BOX'S CONTAINING BLOCK FOR ITS PERCENTAGE
         // `height` IS ITS WRAPPER'S (css-tables-3 2.2.1: the wrapper is
         // anonymous, `bf-el` -1, `td-wrapper`; CSS 2.1 9.2.1.1: the
@@ -893,7 +1098,7 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
                 kcb = cblock;
             }
         }
-        bm_resolve_blocks_in(model, facts, boxes, kids, kid, kcb, kstretch, kpend);
+        bm_resolve_blocks_in(model, facts, boxes, kids, kid, kcb, kstretch, kbits);
         k += 1;
     }
     return 0;
@@ -9708,6 +9913,79 @@ pub(crate) fn bl_grid_item_floor(model: &mut crate::port::Cells, facts: &mut cra
     }
     return outer;
 }
+pub(crate) fn bl_grid_item_base(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, kb: i32, outer: i32) -> i32 {
+    // D1846: what item `kb` of span one gives an `auto`-minimum row's
+    // base size (css-grid-2 12.5 step 2): its minimum contribution. An
+    // authored `min-height` (`0` too, `bm-explicit-min-block`) makes it
+    // `bl-grid-item-min`'s; `min-height: auto` is the automatic minimum,
+    // its content (6.6), the outer size.
+    if bm_explicit_min_block(model, kb) == 1 {
+        return bl_grid_item_min(model, facts, kb, outer);
+    }
+    return outer;
+}
+pub(crate) fn bl_grid_kept_of(model: &mut crate::port::Cells, kq: i32, field: i32, area: i32) -> i32 {
+    // D1846: kept percentage `field` of grid item `kq` (`bm-grid-pct`)
+    // against its area's block size `area`, less a `border-box` item's
+    // block edges, never below nought; -1 where none was kept.
+    let pct: i32 = bm_at(model, kq, field);
+    if sz_is_auto(pct) == 1 {
+        return -1;
+    }
+    let ge: i32 = bm_at(model, kq, bm_grid_pct_edges());
+    let mut v: i32 = lu_scale(area, pct, 6400);
+    if sz_is_auto(ge) == 0 {
+        v -= ge;
+    }
+    if field == bm_grid_pct() {
+        v += bm_at(model, kq, bm_block_pct_add());
+    }
+    if v < 0 {
+        return 0;
+    }
+    return v;
+}
+pub(crate) fn bl_grid_clamp(model: &mut crate::port::Cells, kq: i32, area: i32, v: i32) -> i32 {
+    // D1847: content block size `v` of grid item `kq` within its
+    // `min-height`/`max-height` (css-align-3 6.2, `stretch` respects
+    // them; CSS 2.1 10.7: the minimum wins), a kept percentage of either
+    // taken of the area (D1846), the minimum's own cell adding what a
+    // `calc()` adds.
+    let mut hi: i32 = bm_block_max_of(model, kq);
+    let mut lo: i32 = bm_at(model, kq, bm_min_block());
+    let khi: i32 = bl_grid_kept_of(model, kq, bm_grid_max_pct(), area);
+    let klo: i32 = bl_grid_kept_of(model, kq, bm_grid_min_pct(), area);
+    let mut r: i32 = v;
+    if khi >= 0 {
+        hi = khi;
+    }
+    if klo >= 0 {
+        lo += klo;
+    }
+    if (hi >= 0) && (r > hi) {
+        r = hi;
+    }
+    if r < lo {
+        r = lo;
+    }
+    if r < 0 {
+        r = 0;
+    }
+    return r;
+}
+pub(crate) fn bl_grid_kept_any(model: &mut crate::port::Cells, kq: i32) -> i32 {
+    // D1846: 1 where grid item `kq` kept a percentage for its area.
+    if sz_is_auto(bm_at(model, kq, bm_grid_pct())) == 0 {
+        return 1;
+    }
+    if sz_is_auto(bm_at(model, kq, bm_grid_min_pct())) == 0 {
+        return 1;
+    }
+    if sz_is_auto(bm_at(model, kq, bm_grid_max_pct())) == 0 {
+        return 1;
+    }
+    return 0;
+}
 pub(crate) fn bl_grid_scale(a: i32, num: i32, den: i32) -> i32 {
     // a * num / den without the product passing 32 bits.
     if den <= 0 {
@@ -9724,6 +10002,95 @@ pub(crate) fn bl_grid_row_intrinsic(kind: i32) -> i32 {
         return 0;
     }
     return 1;
+}
+pub fn bl_grid_split_row(model: &mut crate::port::Cells, gtab: i32, gexp: i32, row: i32) -> i32 {
+    // D1846: 1 for a row whose base its items' minimum contributions
+    // give and whose growth limit their outer sizes do (css-grid-2 12.4,
+    // 12.5): an `auto` minimum with an `auto`, `max-content` or flexible
+    // maximum. The others keep their items' outer sizes as base, as
+    // before.
+    if bl_grid_row_kind(model, gtab, gexp, row, 0) != gt_auto() {
+        return 0;
+    }
+    let maxk: i32 = bl_grid_row_kind(model, gtab, gexp, row, 2);
+    if (maxk == gt_auto()) || ((maxk == gt_max_content()) || (maxk == gt_flex())) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_grid_maximise_rows(model: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, gtab: i32, gexp: i32, nrows: i32, free: i32) -> i32 {
+    // D1846: css-grid-2 12.6 under a definite height: `free` (the
+    // height less every row's base and the gaps) shared equally among
+    // the split rows with an intrinsic maximum (`bl-grid-split-row`, not
+    // a flexible one), each frozen at its growth limit (`cands`'s sixth
+    // run); in layout units, a remainder unit by unit from the first.
+    let mut left: i32 = free;
+    let mut again: i32 = 1;
+    while (left > 0) && (again == 1) {
+        let mut open: i32 = 0;
+        let mut r: i32 = 0;
+        again = 0;
+        while r < nrows {
+            if (bl_grid_split_row(model, gtab, gexp, r) == 1) && ((bl_grid_row_kind(model, gtab, gexp, r, 2) != gt_flex()) && (crate::port::cells_at(cands, r) < crate::port::cells_at(cands, (nrows * 5) + r))) {
+                open += 1;
+            }
+            r += 1;
+        }
+        if open > 0 {
+            let mut share: i32 = left / open;
+            let mut q: i32 = 0;
+            if share == 0 {
+                share = 1;
+            }
+            while (q < nrows) && (left > 0) {
+                if (bl_grid_split_row(model, gtab, gexp, q) == 1) && (bl_grid_row_kind(model, gtab, gexp, q, 2) != gt_flex()) {
+                    let have: i32 = crate::port::cells_at(cands, q);
+                    let lim: i32 = crate::port::cells_at(cands, (nrows * 5) + q);
+                    let mut give: i32 = share;
+                    // A limit below the base (a spanning item grew it,
+                    // 12.5 step 5) is the base: nothing to give.
+                    if have < lim {
+                        if give > (lim - have) {
+                            give = lim - have;
+                        }
+                        if give > left {
+                            give = left;
+                        }
+                        crate::port::cells_set(cands, q, have + give);
+                        left -= give;
+                        again = 1;
+                    }
+                }
+                q += 1;
+            }
+        }
+    }
+    return free - left;
+}
+pub(crate) fn bl_grid_maximise_in(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, r#box: i32, gtab: i32, gexp: i32, nrows: i32, vis: i32, rgap: i32, gspent: i32) -> i32 {
+    // D1846: 12.6 for grid `box` where its height is definite (and not
+    // spent by a continuation): what it leaves past the rows' bases and
+    // the visible gaps, to `bl-grid-maximise-rows`.
+    if af_at(facts, r#box, af_height_auto()) != 0 {
+        return 0;
+    }
+    if gspent == 1 {
+        return 0;
+    }
+    let own: i32 = bm_at(model, r#box, bm_block_size());
+    if sz_is_auto(own) == 1 {
+        return 0;
+    }
+    let mut used: i32 = rgap * (vis - 1);
+    let mut r: i32 = 0;
+    while r < nrows {
+        used += crate::port::cells_at(cands, r);
+        r += 1;
+    }
+    if own <= used {
+        return 0;
+    }
+    return bl_grid_maximise_rows(model, cands, gtab, gexp, nrows, own - used);
 }
 pub(crate) fn bl_grid_row_room(model: &mut crate::port::Cells, cands: &mut crate::port::Cells, gtab: i32, gexp: i32, nrows: i32, row: i32) -> i32 {
     // How far row `row`'s base size (with the item's increase so far)
@@ -11511,7 +11878,7 @@ pub fn bl_gr_head() -> i32 {
     return 5;
 }
 pub fn bl_gr_row_stride() -> i32 {
-    return 3;
+    return 4;
 }
 pub fn bl_gr_stride() -> i32 {
     return 6;
@@ -11563,6 +11930,9 @@ pub fn bl_gr_fold(mut sum: &mut crate::port::Cells, row: i32, rows: i32, outer: 
         if (crate::port::cells_at(sum, at) == 0) || (outer > crate::port::cells_at(sum, at + 1)) {
             crate::port::cells_set(sum, at + 1, outer);
         }
+        if (crate::port::cells_at(sum, at) == 0) || (cmin > crate::port::cells_at(sum, at + 3)) {
+            crate::port::cells_set(sum, at + 3, cmin);
+        }
         crate::port::cells_set(sum, at, 1);
         if floor > crate::port::cells_at(sum, at + 2) {
             crate::port::cells_set(sum, at + 2, floor);
@@ -11586,7 +11956,7 @@ pub fn bl_gr_entries(sum: &mut crate::port::Cells, mut out: &mut crate::port::Ce
             crate::port::cells_push(out, 1);
             crate::port::cells_push(out, crate::port::cells_at(sum, at + 1));
             crate::port::cells_push(out, crate::port::cells_at(sum, at + 2));
-            crate::port::cells_push(out, 0);
+            crate::port::cells_push(out, crate::port::cells_at(sum, at + 3));
             crate::port::cells_push(out, 0);
         }
         r += 1;
@@ -11617,7 +11987,7 @@ pub fn bl_grid_rows_every(model: &mut crate::port::Cells, mut cands: &mut crate:
     let mut gslo: i32 = nrows;
     let mut gshi: i32 = 0;
     crate::port::cells_drop(cands, 0);
-    crate::port::cells_fill(cands, nrows * 5, 0);
+    crate::port::cells_fill(cands, nrows * 6, 0);
     if gtab >= 0 {
         let mut r: i32 = 0;
         let rlim: i32 = bl_grid_sized_rows(model, gtab, gexp, nrows);
@@ -11666,15 +12036,28 @@ pub fn bl_grid_rows_every(model: &mut crate::port::Cells, mut cands: &mut crate:
             }
             if kind == 0 {
                 if (pass == 0) && (rows == 1) {
+                    let mut gbase: i32 = outer;
                     if row < nrows {
                         let gfl: i32 = crate::port::cells_at(items, at + 3);
                         crate::port::cells_set(cands, (nrows * 2) + row, 1);
                         if gfl > crate::port::cells_at(cands, (nrows * 4) + row) {
                             crate::port::cells_set(cands, (nrows * 4) + row, gfl);
                         }
+                        // D1846: a row whose base is its items' minimum
+                        // contributions, its growth limit (the sixth
+                        // run) their outer sizes (`bl-grid-split-row`).
+                        if outer > crate::port::cells_at(cands, (nrows * 5) + row) {
+                            crate::port::cells_set(cands, (nrows * 5) + row, outer);
+                        }
+                        // Only under a definite height: without one
+                        // 12.6's free space is infinite and takes the
+                        // row to its limit, the outer size, as before.
+                        if (gfdef == 1) && (bl_grid_split_row(model, gtab, gexp, row) == 1) {
+                            gbase = crate::port::cells_at(items, at + 4);
+                        }
                     }
-                    if outer > crate::port::cells_at(cands, row) {
-                        crate::port::cells_set(cands, row, outer);
+                    if gbase > crate::port::cells_at(cands, row) {
+                        crate::port::cells_set(cands, row, gbase);
                     }
                 }
                 if (pass > 0) && (rows == (pass + 1)) {
@@ -11761,10 +12144,11 @@ pub fn bl_grid_fold_items(mut sum: &mut crate::port::Cells, frags: &mut crate::p
             bl_gr_fold_sub(sum, frags, links, model, facts, kb, f, row, rows);
         } else {
             let mut gfl: i32 = 0;
-            let gcm: i32 = bl_grid_item_min(model, facts, kb, outer);
+            let mut gcm: i32 = bl_grid_item_min(model, facts, kb, outer);
             if (rows == 1) && (row < nrows) {
                 let gmk: i32 = bl_grid_row_kind(model, gtab, gexp, row, 0);
                 gfl = bl_grid_item_floor(model, facts, kb, outer, gmk);
+                gcm = bl_grid_item_base(model, facts, kb, outer);
             }
             bl_gr_fold(sum, row, rows, outer, gfl, gcm, 0);
         }
@@ -12099,6 +12483,10 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
             }
             gi += 1;
         }
+        // D1846: rows left out may have bases of their own (D1431).
+        if (bl_grid_maximise_in(model, facts, cands, r#box, gtab, gexp, nrows, vis, rgap, gspent) > 0) && (partial == 1) {
+            return -1;
+        }
         if fsum > 0 {
             if af_at(facts, r#box, af_height_auto()) == 0 {
                 if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
@@ -12107,6 +12495,11 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
                     bl_grid_fr_apply(model, cands, gtab, gexp, nrows, gshare, 0);
                 }
             }
+        }
+    }
+    if gtab < 0 {
+        if (bl_grid_maximise_in(model, facts, cands, r#box, gtab, gexp, nrows, vis, rgap, gspent) > 0) && (partial == 1) {
+            return -1;
         }
     }
     crate::port::cells_drop(cands, nrows);
@@ -12876,7 +13269,21 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
         // that far up, and is not stretched (it is taller than
         // its area here).
         y -= bl_band_lo(frags, fq);
-        if (bl_grid_block_align(model, kq) == ca_stretch()) && ((gocut == 1) || (fr_at(frags, fq, ff_band_size()) < 0)) {
+        // D1846: A PERCENTAGE KEPT FOR THE AREA is resolved against
+        // it now that the rows are sized (css-grid-2 11.1), and
+        // decides the item's size (it is no `auto` one to stretch),
+        // on a fragment that is the whole item.
+        let kedges: i32 = lu_clamp(bm_at(model, kq, bm_edges_block_start())) + lu_clamp(bm_at(model, kq, bm_edges_block_end()));
+        let kph: i32 = bl_grid_kept_of(model, kq, bm_grid_pct(), area);
+        if (bl_grid_kept_any(model, kq) == 1) && ((fr_at(frags, fq, ff_band_size()) < 0) && ((gocut == 0) && (ginside == 0))) {
+            if kph >= 0 {
+                crate::port::cells_set(frags, (fq * fr_stride()) + ff_block_size(), bl_grid_clamp(model, kq, area, kph) + kedges);
+            } else if (bl_grid_block_align(model, kq) != ca_stretch()) || (af_at(facts, kq, af_height_auto()) == 0) {
+                let khave: i32 = fr_at(frags, fq, ff_block_size()) - kedges;
+                crate::port::cells_set(frags, (fq * fr_stride()) + ff_block_size(), bl_grid_clamp(model, kq, area, khave) + kedges);
+            }
+        }
+        if (bl_grid_block_align(model, kq) == ca_stretch()) && (((gocut == 1) || (fr_at(frags, fq, ff_band_size()) < 0)) && (sz_is_auto(bm_at(model, kq, bm_grid_pct())) == 1)) {
             if af_at(facts, kq, af_height_auto()) == 1 {
                 // D1704 (B25 leftovers (74)): one that broke inside
                 // has no block-end margin here -- it truncates at
@@ -12884,8 +13291,12 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
                 // area to the room (an `auto`-height item 30px
                 // short of a 50px room, Chrome's fills it).
                 // Rust E0499: the margin read before the write.
+                // D1847: within its `min-height`/`max-height`.
                 let qbot: i32 = bl_end_margin_here(frags, fq, bot);
-                crate::port::cells_set(frags, (fq * fr_stride()) + ff_block_size(), area - (top + qbot));
+                let qedges: i32 = lu_clamp(bm_at(model, kq, bm_edges_block_start())) + lu_clamp(bm_at(model, kq, bm_edges_block_end()));
+                let qfill: i32 = (area - (top + qbot)) - qedges;
+                let qsize: i32 = bl_grid_clamp(model, kq, area, qfill) + qedges;
+                crate::port::cells_set(frags, (fq * fr_stride()) + ff_block_size(), qsize);
                 // D1608: one whose area goes on past this fragment
                 // (a split row, or rows below the cut) goes on
                 // below it (s55g).

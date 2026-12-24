@@ -1,0 +1,19 @@
+D1846/D1847 mutants. Each was baked into kin/blocklayout.kin, emitted to all four hosts, and run as the full engine gate on GitHub Linux (kin/scripts/remote-gates engine). The tree was restored before the next one.
+
+M1  bm-resolve-blocks-in keeps no percentage for the area ((bit-and pend 8) 8 -> 9): KILLED, run 51463831001 (7406/7412)
+    FAIL 02min 40 + 20; 50% of a 20px row; two 100% items; auto-height grid's row; border-box calc()
+    (that snapshot predates the O(span) area check; its D1722 ST28 failure was the first cut's slowness, fixed since)
+M2  an auto row's base is its items' outer sizes again (gbase outer): KILLED, run 51470758499 (7409/7412)
+    FAIL 02min 40 + 20; min-height:0 items share 50 + 50; a min-height:0 item's 1fr row
+M3  no 12.6 maximize (bl-grid-maximise-in returns 0): KILLED, run 51471457625 (7411/7412)
+    FAIL 02min 40 + 20
+M4  the kept height is not applied when the item is placed (kph >= 999999999): KILLED, run 51472130543 (7407/7412)
+    FAIL 50% of a 20px row; two 100% items; auto-height grid's row; align-self: start 50% of its 40px row; border-box calc()
+M5  a fixed-row area is never definite before sizing (fixed == 2): KILLED, run 51472650875 (7411/7412)
+    FAIL a fixed row is a definite area, for the item's children too
+M6  D1847: the stretched size is not clamped (qsize = qfill + qedges): KILLED, run 51473574809 (7409/7412)
+    FAIL min/max percentage of the area; D1847 max-height; D1847 min-height
+M7  D1847: the clamp drops the min (r < -999999): KILLED, run 51474647128 (7411/7412)
+    FAIL D1847 nor shorter than its min-height
+M8  an item spanning every row is never a definite area (span != -1): KILLED, run 51475114681 (7411/7412)
+    FAIL (control) an item spanning every stretched row of a definite grid is that height, its children's percentages of it

@@ -1,0 +1,37 @@
+bb engine D184 -v on an export of main at 1988a4c9a with this commit's engine.go; capped after its filtered rows ran:
+  FAIL D1846 a percentage height is auto in the rows' sizing, min-height 0 its base: 40 + 20 in 60px
+      want "1 p0 [B0,0,25600,5120 R0,2560,25600,1280]"
+      got  "1 p0 [B0,0,25600,5120 R0,2240,25600,1280]"
+  FAIL D1846 and it is of the sized area: 50% of a 20px row
+      want "1 p0 [Gr0,0,25600,640 R0,1280,25600,1280]"
+      got  "1 p0 [Gr0,0,25600,1920 R0,2240,25600,1280]"
+  FAIL D1846 two 100% items in a 200px grid's auto rows: 100px each
+      want "1 p0 [Gr0,0,25600,6400 R0,6400,25600,6400]"
+      got  "2 p0 [Gr0,0,25600,12800] p1 [R0,0,25600,12800]"
+  FAIL D1846 a fixed row is a definite area, for the item's children too
+      want "1 p0 [Gr0,0,25600,3200 B0,0,25600,1600]"
+      got  "1 p0 [Gr0,0,25600,6400]"
+  FAIL D1846 an auto-height grid's row: 50% of the 100px row
+      want "1 p0 [Gr0,0,12800,3200 B12800,0,12800,6400]"
+      got  "1 p0 [Gr0,0,12800,6400 B12800,0,12800,6400]"
+  FAIL D1846 min-height:0 items share a definite height their content passes (12.6): 50 + 50
+      want "1 p0 [B0,0,25600,3200 R0,3200,25600,3200]"
+      got  "1 p0 [B0,0,25600,5120 R0,5120,25600,5120]"
+  FAIL D1846 a min-height:0 item's 1fr row is what auto rows leave
+      want "1 p0 [B0,0,25600,1280 Gr0,1280,25600,3840 R0,5120,25600,1280]"
+      got  "1 p0 [B0,0,25600,1280 Gr0,1280,25600,9600 R0,10880,25600,1280]"
+  FAIL D1846 a min-height and a max-height percentage are of the area: 50% of 80 and 40px rows
+      want "1 p0 [Gr0,0,25600,2560 R0,2560,25600,1280] | 1 p0 [Gr0,0,25600,2560 R0,5120,25600,1280]"
+      got  "1 p0 [Gr0,0,25600,4160 R0,4160,25600,1280] | 1 p0 [Gr0,0,25600,4160 R0,4160,25600,1280]"
+  FAIL D1846 a border-box calc() percentage
+      want "1 p0 [Gr0,0,25600,928 R0,1344,25600,1280]"
+      got  "1 p0 [Gr0,0,25600,2176 R0,2368,25600,1280]"
+  FAIL D1847 a stretched grid item is no taller than its max-height
+      want "1 p0 [Gr0,0,25600,2560]"
+      got  "1 p0 [Gr0,0,25600,6400]"
+  FAIL D1847 nor shorter than its min-height
+      want "1 p0 [Gr0,0,25600,8960]"
+      got  "1 p0 [Gr0,0,25600,6400]"
+
+Reworded after this run: 'D1846 an align-self: start item too: 50% of its 40px row' -- main draws it 50px (data/d1846/p9b.html, driver-go at main: L0,0,400,50 R0,65), RED.
+Controls passing at main: 'an item spanning every stretched row ...', 'an auto-height grid's rows are its items' sizes'.
