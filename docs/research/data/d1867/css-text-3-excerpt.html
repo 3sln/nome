@@ -1,0 +1,53 @@
+<!doctype html><html lang=en><meta charset=utf-8><style>@page{size:637.5px 400px;margin:0}body{margin:0;font:16px serif}table{border-collapse:collapse}td,th{border:1px solid black}</style>
+<style>
+			#jp-title-break td samp,
+			#jp-title-break td pre {
+				font-size: 1.5em;
+				width: 6em;
+				line-height: 2;
+				padding: 0.5em 1em;
+				display: block;
+				margin: auto;
+				border: solid gray 1px;
+				color: black;
+				background: white;
+			}
+		</style>
+<div id="jp-title-break">
+<pre class="highlight"><c- p>&lt;</c-><c- f>h1</c-><c- p>></c->窓ぎわの<c- p>&lt;</c-><c- f>wbr</c-><c- p>></c->トットちゃん<c- p>&lt;/</c-><c- f>h1</c-><c- p>></c->
+</pre>
+    <table class="data">
+     <colgroup span="1">
+     <colgroup span="2">
+     <thead>
+      <tr>
+       <td>
+       <th><code class="highlight">h1 <c- p>{</c-> <c- k>word-break</c-><c- p>:</c-> normal <c- p>}</c-></code>
+					
+       <th><code class="highlight">h1 <c- p>{</c-> <c- k>word-break</c-><c- p>:</c-> keep-all <c- p>}</c-></code>
+			
+     <tbody>
+      <tr>
+       <th scope="row">Expected rendering
+					
+       <td>
+<pre lang="ja">窓ぎわのトットちゃ
+ん
+</pre>
+       <td>
+<pre lang="ja">窓ぎわの
+トットちゃん
+</pre>
+      <tr>
+       <th scope="row">Result in your browser
+					
+       <td>
+						<samp lang="ja">
+							窓ぎわの<wbr>トットちゃん
+						</samp>
+					
+       <td>
+						<samp lang="ja" style="word-break:keep-all">
+							窓ぎわの<wbr>トットちゃん
+						</samp>
+		

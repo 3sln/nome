@@ -607,4 +607,29 @@ public static class Intrinsictest {
         Port.AssertEq(same, 42, "every row the whole fold's, through refits and saturation");
         Port.AssertThat(Port.CellsLen(fc) > (1 + (2 * ((2 * n) + 1))), "and the root kept a tree");
     }
+    [Xunit.Fact]
+    public static void TestAWidthIsTheContributionAndItsBoundsClampIt() {
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells kids = Port.NewCells();
+        Port.Cells facts = Port.NewCells();
+        Port.Cells model = Port.NewCells();
+        Port.Cells intr = Port.NewCells();
+        FourBoxes(boxes, kids, facts, model, 320, 64, 64, 1);
+        Port.CellsSet(model, Blocklayout.BmStride() + Blocklayout.BmInlineSize(), 3200);
+        Intrinsic.InPush(intr, 0, 0);
+        Intrinsic.InPush(intr, 640, 12800);
+        Intrinsic.InPush(intr, 0, 0);
+        Intrinsic.InPush(intr, 0, 0);
+        Intrinsic.InPush(intr, 0, 0);
+        Intrinsic.InFill(boxes, kids, facts, model, intr, 0);
+        Port.AssertEq(Intrinsic.InAt(intr, 1, Intrinsic.InMin()), 640, "the paragraph's own row is its text");
+        Port.AssertEq(Intrinsic.InAt(intr, 0, Intrinsic.InMin()), 3968, "the root's minimum is the width and its edges");
+        Port.AssertEq(Intrinsic.InAt(intr, 0, Intrinsic.InMax()), 3968, "and so is its preference");
+        Blocklayout.BmSetBounds(model, 1, 0, 1600);
+        Intrinsic.InFill(boxes, kids, facts, model, intr, 0);
+        Port.AssertEq(Intrinsic.InAt(intr, 0, Intrinsic.InMin()), 2368, "a max-width clamps the width inside the edges");
+        Blocklayout.BmSetBounds(model, 1, 6400, 1600);
+        Intrinsic.InFill(boxes, kids, facts, model, intr, 0);
+        Port.AssertEq(Intrinsic.InAt(intr, 0, Intrinsic.InMax()), 7168, "and a min-width wins over it");
+    }
 }

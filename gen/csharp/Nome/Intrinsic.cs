@@ -172,6 +172,67 @@ internal static class Intrinsic {
         }
         return Lu.LuAdd(Lu.LuAdd(Lu.LuAdd(Lu.LuAdd(inner, ms), me), ps), pe);
     }
+    internal static int InBounded(Port.Cells model, int box, int v) {
+        // D1868: content size `v` clamped by `box`'s `min-width` and
+        // `max-width`, which css-sizing-3 5.2.1 makes part of a CONTRIBUTION
+        // (the margin box `when sized under a min-content constraint`, and
+        // CSS 2.1 10.4 clamps every width) -- the fold took the width or the
+        // content as it came, so a `max-width: 100px` box holding a 250px one
+        // made its float 250px wide and a `min-width: 250px` paragraph one
+        // letter wide. A CYCLIC PERCENTAGE BOUND (5.2.1c) is a maximum's
+        // initial value, `none`, and a minimum's resolved against nought:
+        // a kept one (`bm-bound-pct`) is not applied. A `border-box` box's
+        // bounds are its content box's by the time any fold reads them
+        // (`bm-resolve-edges-in` converts them with its width).
+        int lo = Blocklayout.BmAt(model, box, Blocklayout.BmMinInlineSize());
+        int hi = Blocklayout.BmMaxOf(model, box);
+        int got = v;
+        if (Sizing.SzIsAuto(Blocklayout.BmAt(model, box, Blocklayout.BmBoundPct())) == 0) {
+            lo = 0;
+        }
+        if (Sizing.SzIsAuto(Blocklayout.BmAt(model, box, Blocklayout.BmBoundPct() + 1)) == 0) {
+            hi = Sizing.SzNoMax();
+        }
+        if (hi != Sizing.SzNoMax()) {
+            if (got > hi) {
+                got = hi;
+            }
+        }
+        if (lo > got) {
+            got = lo;
+        }
+        return got;
+    }
+    public static int InContrib(Port.Cells model, int kid, int v, int field) {
+        // D1867: child `kid`'s inline CONTENT size as its parent's fold
+        // counts it, from `v`, its own row (or `in-inner`). css-sizing-3
+        // 5.2.1 / CSS 2.1 10.3.5: a box with a definite `width` contributes
+        // that width whatever its content would want. `in-fill-pre` writes
+        // such a width as the row of a box that is neither a paragraph nor a
+        // row flex container, whose rows stay their content's (D1860's
+        // content minimum and the flex base sizes read them), so a float
+        // holding `<div style=width:250px>x</div>` was one letter wide. The
+        // width is taken here instead, for every child alike, a compressible
+        // picture's minimum nought (D1234) and an orthogonal root's turned
+        // border box (another axis) left as its row says. A box
+        // `rd-shrink-inline-blocks` shrank contributes its cell, its last
+        // answer, as `in-fill-pre` and `in-inner` already took it for every
+        // other box: that is the width its parent's equation gave it. Then
+        // D1868's clamps.
+        if (Blocklayout.BmOrthoMode(model, kid) >= 0) {
+            return v;
+        }
+        int said = Blocklayout.BmInlineOf(model, kid);
+        int got = v;
+        if (Sizing.SzIsAuto(said) == 0) {
+            if ((field == InMin()) && (Blocklayout.BmCompressible(model, kid) == 1)) {
+                got = 0;
+            } else {
+                got = Lu.LuClamp(said);
+            }
+        }
+        return InBounded(model, kid, got);
+    }
     internal static int InIsFloat(Port.Cells facts, Port.Cells model, int kid) {
         // Whether `kid` is a float: out of flow (`af-flow` 0) AND
         // `bm-float` not 0. `af-flow` alone cannot tell a float from an
@@ -210,7 +271,8 @@ internal static class Intrinsic {
             int kid = Boxtree.BxKid(boxes, kids, box, k);
             if (InCounts(facts, model, kid) == 1) {
                 int inner = InInner(boxes, kids, facts, model, intr, kid, field);
-                wide = Lu.LuMax(wide, InOuter(model, kid, inner));
+                int cv = InContrib(model, kid, inner, field);
+                wide = Lu.LuMax(wide, InOuter(model, kid, cv));
             }
             k += 1;
         }
@@ -240,7 +302,8 @@ internal static class Intrinsic {
                     run = 0;
                 }
                 int inner = InInner(boxes, kids, facts, model, intr, kid, field);
-                int outer = InOuter(model, kid, inner);
+                int cv = InContrib(model, kid, inner, field);
+                int outer = InOuter(model, kid, cv);
                 if (InIsFloat(facts, model, kid) == 1) {
                     run = Lu.LuAdd(run, outer);
                 } else {
@@ -271,7 +334,8 @@ internal static class Intrinsic {
             int child = Boxtree.BxKid(boxes, kids, box, i);
             if (InCounts(facts, model, child) == 1) {
                 int inner = InInner(boxes, kids, facts, model, intr, child, field);
-                int outer = InOuter(model, child, inner);
+                int cv = InContrib(model, child, inner, field);
+                int outer = InOuter(model, child, cv);
                 widest = Lu.LuMax(widest, outer);
                 total += outer;
                 count += 1;
@@ -465,9 +529,9 @@ internal static class Intrinsic {
                     wmax = Lu.LuMax(wmax, run);
                     run = 0;
                 }
-                int kmin = InAt(intr, kid, InMin());
+                int kmin = InContrib(model, kid, InAt(intr, kid, InMin()), InMin());
                 wmin = Lu.LuMax(wmin, InOuter(model, kid, kmin));
-                int kmax = InAt(intr, kid, InMax());
+                int kmax = InContrib(model, kid, InAt(intr, kid, InMax()), InMax());
                 int komax = InOuter(model, kid, kmax);
                 if (InIsFloat(facts, model, kid) == 1) {
                     run = Lu.LuAdd(run, komax);
@@ -490,8 +554,8 @@ internal static class Intrinsic {
         while (c < to) {
             int kid = Boxtree.BxKid(boxes, kids, box, c);
             if (InCounts(facts, model, kid) == 1) {
-                int kmin = InAt(intr, kid, InMin());
-                int kmax = InAt(intr, kid, InMax());
+                int kmin = InContrib(model, kid, InAt(intr, kid, InMin()), InMin());
+                int kmax = InContrib(model, kid, InAt(intr, kid, InMax()), InMax());
                 int omin = InOuter(model, kid, kmin);
                 int omax = InOuter(model, kid, kmax);
                 int fl = InIsFloat(facts, model, kid);
@@ -542,9 +606,9 @@ internal static class Intrinsic {
                     wmax = Lu.LuMax(wmax, run);
                     run = 0;
                 }
-                int kmin = InAt(intr, kid, InMin());
+                int kmin = InContrib(model, kid, InAt(intr, kid, InMin()), InMin());
                 wmin = Lu.LuMax(wmin, InOuter(model, kid, kmin));
-                int kmax = InAt(intr, kid, InMax());
+                int kmax = InContrib(model, kid, InAt(intr, kid, InMax()), InMax());
                 int komax = InOuter(model, kid, kmax);
                 if (InIsFloat(facts, model, kid) == 1) {
                     run = Lu.LuAdd(run, komax);
@@ -660,8 +724,8 @@ internal static class Intrinsic {
             Port.CellsSet(fc, at + 5, 0);
             return 0;
         }
-        int kmin = InAt(intr, kid, InMin());
-        int kmax = InAt(intr, kid, InMax());
+        int kmin = InContrib(model, kid, InAt(intr, kid, InMin()), InMin());
+        int kmax = InContrib(model, kid, InAt(intr, kid, InMax()), InMax());
         int cmin = InOuter(model, kid, kmin);
         int c = InOuter(model, kid, kmax);
         int clear = Adjoin.AfAt(facts, kid, Adjoin.AfClear());

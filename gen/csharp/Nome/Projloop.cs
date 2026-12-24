@@ -2719,6 +2719,13 @@ internal static class Projloop {
                 Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
                 Intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot);
                 Round.RdOrthoTurn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline);
+            } else {
+                // D1867: AND ONE WHOSE INLINE SIZE IS ITS OWN (a `height`
+                // under `vertical-rl`), which `rd-ortho-widths` does not count:
+                // its row was its text's, measured on its own axis, so a float
+                // holding a `width: 250px` vertical box was one letter wide.
+                // Turned all the same; no inline size moved, so no text pass.
+                Round.RdOrthoTurn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline);
             }
             Layoutfill.LoGridColumns(boxes, t, rows, sizes, gnames, gtext, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), root, vw, vh, gridcols);
             int flexed = Round.RdFlexWidths(model, boxes, kids, facts, intr, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), broot, inline, dir, 0);

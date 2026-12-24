@@ -2347,6 +2347,12 @@
                                 tftx tcover tranges tmemo tlmemo tpd twc broot inline
                                 dir root 1)
               (in-fill-c boxes kids facts model intr t rows broot)
+              (rd-ortho-turn intr boxes kids facts model brk lines heights t rows inline))
+          (do (comment "D1867: AND ONE WHOSE INLINE SIZE IS ITS OWN (a `height`")
+              (comment "under `vertical-rl`), which `rd-ortho-widths` does not count:")
+              (comment "its row was its text's, measured on its own axis, so a float")
+              (comment "holding a `width: 250px` vertical box was one letter wide.")
+              (comment "Turned all the same; no inline size moved, so no text pass.")
               (rd-ortho-turn intr boxes kids facts model brk lines heights t rows inline)))
         (lo-grid-columns boxes t rows sizes gnames gtext (new-cells)
                          (new-cells) (new-cells) (new-cells) (new-cells)

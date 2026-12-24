@@ -206,6 +206,69 @@ func InOuter(model *port.Cells, box int32, inner int32) int32 {
 	return lu.LuAdd(lu.LuAdd(lu.LuAdd(lu.LuAdd(inner, ms), me), ps), pe)
 }
 
+func inBounded(model *port.Cells, box int32, v int32) int32 {
+	// D1868: content size `v` clamped by `box`'s `min-width` and
+	// `max-width`, which css-sizing-3 5.2.1 makes part of a CONTRIBUTION
+	// (the margin box `when sized under a min-content constraint`, and
+	// CSS 2.1 10.4 clamps every width) -- the fold took the width or the
+	// content as it came, so a `max-width: 100px` box holding a 250px one
+	// made its float 250px wide and a `min-width: 250px` paragraph one
+	// letter wide. A CYCLIC PERCENTAGE BOUND (5.2.1c) is a maximum's
+	// initial value, `none`, and a minimum's resolved against nought:
+	// a kept one (`bm-bound-pct`) is not applied. A `border-box` box's
+	// bounds are its content box's by the time any fold reads them
+	// (`bm-resolve-edges-in` converts them with its width).
+	var lo int32 = blocklayout.BmAt(model, box, blocklayout.BmMinInlineSize())
+	var hi int32 = blocklayout.BmMaxOf(model, box)
+	var got int32 = v
+	if sizing.SzIsAuto(blocklayout.BmAt(model, box, blocklayout.BmBoundPct())) == 0 {
+		lo = 0
+	}
+	if sizing.SzIsAuto(blocklayout.BmAt(model, box, blocklayout.BmBoundPct()+1)) == 0 {
+		hi = sizing.SzNoMax()
+	}
+	if hi != sizing.SzNoMax() {
+		if got > hi {
+			got = hi
+		}
+	}
+	if lo > got {
+		got = lo
+	}
+	return got
+}
+
+func InContrib(model *port.Cells, kid int32, v int32, field int32) int32 {
+	// D1867: child `kid`'s inline CONTENT size as its parent's fold
+	// counts it, from `v`, its own row (or `in-inner`). css-sizing-3
+	// 5.2.1 / CSS 2.1 10.3.5: a box with a definite `width` contributes
+	// that width whatever its content would want. `in-fill-pre` writes
+	// such a width as the row of a box that is neither a paragraph nor a
+	// row flex container, whose rows stay their content's (D1860's
+	// content minimum and the flex base sizes read them), so a float
+	// holding `<div style=width:250px>x</div>` was one letter wide. The
+	// width is taken here instead, for every child alike, a compressible
+	// picture's minimum nought (D1234) and an orthogonal root's turned
+	// border box (another axis) left as its row says. A box
+	// `rd-shrink-inline-blocks` shrank contributes its cell, its last
+	// answer, as `in-fill-pre` and `in-inner` already took it for every
+	// other box: that is the width its parent's equation gave it. Then
+	// D1868's clamps.
+	if blocklayout.BmOrthoMode(model, kid) >= 0 {
+		return v
+	}
+	var said int32 = blocklayout.BmInlineOf(model, kid)
+	var got int32 = v
+	if sizing.SzIsAuto(said) == 0 {
+		if (field == InMin()) && (blocklayout.BmCompressible(model, kid) == 1) {
+			got = 0
+		} else {
+			got = lu.LuClamp(said)
+		}
+	}
+	return inBounded(model, kid, got)
+}
+
 func inIsFloat(facts *port.Cells, model *port.Cells, kid int32) int32 {
 	// Whether `kid` is a float: out of flow (`af-flow` 0) AND
 	// `bm-float` not 0. `af-flow` alone cannot tell a float from an
@@ -246,7 +309,8 @@ func inInnerMin(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *p
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
 		if inCounts(facts, model, kid) == 1 {
 			var inner int32 = InInner(boxes, kids, facts, model, intr, kid, field)
-			wide = lu.LuMax(wide, InOuter(model, kid, inner))
+			var cv int32 = InContrib(model, kid, inner, field)
+			wide = lu.LuMax(wide, InOuter(model, kid, cv))
 		}
 		k += 1
 	}
@@ -277,7 +341,8 @@ func inInnerMax(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *p
 				run = 0
 			}
 			var inner int32 = InInner(boxes, kids, facts, model, intr, kid, field)
-			var outer int32 = InOuter(model, kid, inner)
+			var cv int32 = InContrib(model, kid, inner, field)
+			var outer int32 = InOuter(model, kid, cv)
 			if inIsFloat(facts, model, kid) == 1 {
 				run = lu.LuAdd(run, outer)
 			} else {
@@ -309,7 +374,8 @@ func inFlex(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.
 		var child int32 = boxtree.BxKid(boxes, kids, box, i)
 		if inCounts(facts, model, child) == 1 {
 			var inner int32 = InInner(boxes, kids, facts, model, intr, child, field)
-			var outer int32 = InOuter(model, child, inner)
+			var cv int32 = InContrib(model, child, inner, field)
+			var outer int32 = InOuter(model, child, cv)
 			widest = lu.LuMax(widest, outer)
 			total += outer
 			count += 1
@@ -511,9 +577,9 @@ func inFoldEvery(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 				wmax = lu.LuMax(wmax, run)
 				run = 0
 			}
-			var kmin int32 = InAt(intr, kid, InMin())
+			var kmin int32 = InContrib(model, kid, InAt(intr, kid, InMin()), InMin())
 			wmin = lu.LuMax(wmin, InOuter(model, kid, kmin))
-			var kmax int32 = InAt(intr, kid, InMax())
+			var kmax int32 = InContrib(model, kid, InAt(intr, kid, InMax()), InMax())
 			var komax int32 = InOuter(model, kid, kmax)
 			if inIsFloat(facts, model, kid) == 1 {
 				run = lu.LuAdd(run, komax)
@@ -537,8 +603,8 @@ func InFoldFlexKids(sum *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 	for c < to {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, c)
 		if inCounts(facts, model, kid) == 1 {
-			var kmin int32 = InAt(intr, kid, InMin())
-			var kmax int32 = InAt(intr, kid, InMax())
+			var kmin int32 = InContrib(model, kid, InAt(intr, kid, InMin()), InMin())
+			var kmax int32 = InContrib(model, kid, InAt(intr, kid, InMax()), InMax())
 			var omin int32 = InOuter(model, kid, kmin)
 			var omax int32 = InOuter(model, kid, kmax)
 			var fl int32 = inIsFloat(facts, model, kid)
@@ -591,9 +657,9 @@ func inFillFold(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *p
 				wmax = lu.LuMax(wmax, run)
 				run = 0
 			}
-			var kmin int32 = InAt(intr, kid, InMin())
+			var kmin int32 = InContrib(model, kid, InAt(intr, kid, InMin()), InMin())
 			wmin = lu.LuMax(wmin, InOuter(model, kid, kmin))
-			var kmax int32 = InAt(intr, kid, InMax())
+			var kmax int32 = InContrib(model, kid, InAt(intr, kid, InMax()), InMax())
 			var komax int32 = InOuter(model, kid, kmax)
 			if inIsFloat(facts, model, kid) == 1 {
 				run = lu.LuAdd(run, komax)
@@ -721,8 +787,8 @@ func inFtLeaf(facts *port.Cells, model *port.Cells, intr *port.Cells, fc *port.C
 		fcV[at+5] = 0
 		return 0
 	}
-	var kmin int32 = InAt(intr, kid, InMin())
-	var kmax int32 = InAt(intr, kid, InMax())
+	var kmin int32 = InContrib(model, kid, InAt(intr, kid, InMin()), InMin())
+	var kmax int32 = InContrib(model, kid, InAt(intr, kid, InMax()), InMax())
 	var cmin int32 = InOuter(model, kid, kmin)
 	var c int32 = InOuter(model, kid, kmax)
 	var clear int32 = adjoin.AfAt(facts, kid, adjoin.AfClear())

@@ -16,7 +16,7 @@
             [nome.adjoin :refer [af-push]]
             [nome.sizing :refer [sz-auto]]
             [nome.display :refer [ot-block ot-inline]]
-            [nome.blocklayout :refer [bm-push bm-set-float]]
+            [nome.blocklayout :refer [bm-push bm-set-float bm-set-bounds bm-stride bm-inline-size]]
             [nome.lines :refer [ln-line-count ln-line-width ln-ow-normal
                                 ln-ow-break-word ln-ow-anywhere]]
             [nome.intrinsic :refer [in-stride in-min in-max in-at in-push
@@ -587,3 +587,31 @@
           (set rounds (+ rounds 1))))
     (assert-eq same 42 "every row the whole fold's, through refits and saturation")
     (assert-that (> (cells-len fc) (+ 1 (* 2 (+ (* 2 n) 1)))) "and the root kept a tree")))
+
+;; D1867, D1868: A CHILD'S DEFINITE WIDTH IS ITS CONTRIBUTION, CLAMPED BY ITS
+;; BOUNDS (css-sizing-3 5.2.1, CSS 2.1 10.3.5 and 10.4). The paragraph's row is
+;; its text, 640 and 12800, and stays so; given a width of 3200 the root folds
+;; 3200 and its margins and edges (320 and 64 a side, 768) at both ends, and a
+;; `max-width` of 1600 clamps that before the edges go round it.
+(deftest test-a-width-is-the-contribution-and-its-bounds-clamp-it
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells intr (new-cells)]
+    (four-boxes boxes kids facts model 320 64 64 1)
+    (cells-set model (+ (bm-stride) (bm-inline-size)) 3200)
+    (in-push intr 0 0)
+    (in-push intr 640 12800)
+    (in-push intr 0 0)
+    (in-push intr 0 0)
+    (in-push intr 0 0)
+    (in-fill boxes kids facts model intr 0)
+    (assert-eq (in-at intr 1 (in-min)) 640 "the paragraph's own row is its text")
+    (assert-eq (in-at intr 0 (in-min)) 3968 "the root's minimum is the width and its edges")
+    (assert-eq (in-at intr 0 (in-max)) 3968 "and so is its preference")
+    (bm-set-bounds model 1 0 1600)
+    (in-fill boxes kids facts model intr 0)
+    (assert-eq (in-at intr 0 (in-min)) 2368 "a max-width clamps the width inside the edges")
+    (bm-set-bounds model 1 6400 1600)
+    (in-fill boxes kids facts model intr 0)
+    (assert-eq (in-at intr 0 (in-max)) 7168 "and a min-width wins over it")))
+

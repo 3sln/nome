@@ -2719,6 +2719,13 @@ final class Projloop {
                 Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
                 Intrinsic.inFillC(boxes, kids, facts, model, intr, t, rows, broot);
                 Round.rdOrthoTurn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline);
+            } else {
+                // D1867: AND ONE WHOSE INLINE SIZE IS ITS OWN (a `height`
+                // under `vertical-rl`), which `rd-ortho-widths` does not count:
+                // its row was its text's, measured on its own axis, so a float
+                // holding a `width: 250px` vertical box was one letter wide.
+                // Turned all the same; no inline size moved, so no text pass.
+                Round.rdOrthoTurn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline);
             }
             Layoutfill.loGridColumns(boxes, t, rows, sizes, gnames, gtext, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), root, vw, vh, gridcols);
             int flexed = Round.rdFlexWidths(model, boxes, kids, facts, intr, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), broot, inline, dir, 0);

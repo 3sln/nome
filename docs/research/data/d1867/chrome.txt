@@ -1,0 +1,123 @@
+D1867, D1868 engine rows (bb engine, after D1861's): local headless Chrome (print-to-pdf, pdftoppm 96 dpi, colour bounds in px: x,y,w,h#pixels) against nome's row (vis, LU at 64 a px, shown in px).
+Every row agrees on each colour's bounds. Chrome prints an extra empty page after the two vertical-rl rows (its own); a fill wholly under a later one does not show in Chrome's raster (the max-width-under-a-block-child and cyclic-percentage rows).
+
+01 D1867 a float holding a paragraph with a width is that wide
+  html   <div class=y style="float:left"><div style="width:250px">x</div></div>
+  chrome 1 p0 [Y0,0,250,30#7500]
+  nome   1 p0 [Y0,0,250,30]
+02 D1867 and an inline-block
+  html   <div class=y style="display:inline-block"><div style="width:250px">x</div></div>
+  chrome 1 p0 [Y0,0,250,30#7500]
+  nome   1 p0 [Y0,0,250,30]
+03 D1867 and an absolute box
+  html   <div class=y style="position:absolute"><div style="width:250px">x</div></div>
+  chrome 1 p0 [Y0,0,250,30#7500]
+  nome   1 p0 [Y0,0,250,30]
+04 D1867 and an auto table's cell
+  html   <table style="border-spacing:0"><tr><td class=y style="padding:0"><div style="width:250px">x</div></td></tr></table>
+  chrome 1 p0 [Y0,0,250,30#7500]
+  nome   1 p0 [Y0,0,250,30]
+05 D1867 its padding outside a content-box width
+  html   <div class=y style="float:left"><div style="width:250px;padding:0 10px">x</div></div>
+  chrome 1 p0 [Y0,0,270,30#8100]
+  nome   1 p0 [Y0,0,270,30]
+06 D1867 and inside a border-box one
+  html   <div class=y style="float:left"><div style="width:250px;padding:0 10px;box-sizing:border-box">x</div></div>
+  chrome 1 p0 [Y0,0,250,30#7500]
+  nome   1 p0 [Y0,0,250,30]
+07 D1867 and its margin outside it
+  html   <div class=y style="float:left"><div style="width:250px;margin-left:20px">x</div></div>
+  chrome 1 p0 [Y0,0,270,30#8100]
+  nome   1 p0 [Y0,0,270,30]
+08 D1867 through an auto block between
+  html   <div class=y style="float:left"><div><div style="width:250px">x</div></div></div>
+  chrome 1 p0 [Y0,0,250,30#7500]
+  nome   1 p0 [Y0,0,250,30]
+09 D1867 through a float in a float
+  html   <div class=y style="float:left"><div style="float:left"><div style="width:250px">x</div></div></div>
+  chrome 1 p0 [Y0,0,250,30#7500]
+  nome   1 p0 [Y0,0,250,30]
+10 D1867 through a column flex container
+  html   <div class=y style="float:left"><div style="display:flex;flex-direction:column"><div style="width:250px">x</div></div></div>
+  chrome 1 p0 [Y0,0,250,30#7500]
+  nome   1 p0 [Y0,0,250,30]
+11 D1867 a row flex container's own width, not its items'
+  html   <div class=y style="float:left"><div style="display:flex;width:250px"><span>x</span></div></div>
+  chrome 1 p0 [Y0,0,250,30#7500]
+  nome   1 p0 [Y0,0,250,30]
+12 D1867 a flex item's max-content size
+  html   <div style="display:flex"><div class=y><div style="width:250px">x</div></div></div>
+  chrome 1 p0 [Y0,0,250,30#7500]
+  nome   1 p0 [Y0,0,250,30]
+13 D1867 a grid item's in a max-content track
+  html   <div style="display:grid;grid-template-columns:max-content"><div class=y><div style="width:250px">x</div></div></div>
+  chrome 1 p0 [Y0,0,250,30#7500]
+  nome   1 p0 [Y0,0,250,30]
+14 D1867 an orthogonal child's definite width (its block size)
+  html   <div class=y style="float:left"><div style="writing-mode:vertical-rl;width:250px;height:40px">x</div></div>
+  chrome 2 p0 [Y0,0,250,40#10000] p1 []
+  nome   1 p0 [Y0,0,250,40]
+15 D1867 (control) a cyclic percentage width is auto for the contribution: 48px
+  html   <div class=y style="float:left"><div style="width:50%">xxxx</div></div>
+  chrome 1 p0 [Y0,0,48,30#1440]
+  nome   1 p0 [Y0,0,48,30]
+16 D1867 (control) a block child's width
+  html   <div class=y style="float:left"><div style="width:250px"><div style="width:50%">x</div></div></div>
+  chrome 1 p0 [Y0,0,250,30#7500]
+  nome   1 p0 [Y0,0,250,30]
+17 D1867 (control) an orthogonal child with an auto height
+  html   <div class=y style="float:left"><div style="writing-mode:vertical-rl;width:250px">x</div></div>
+  chrome 2 p0 [Y0,0,250,12#3000] p1 []
+  nome   1 p0 [Y0,0,250,12]
+18 D1867 (control) a compressible picture's minimum stays nought through a block
+  html   <div style="display:grid;grid-template-columns:min-content"><div class=y><div><svg width="250" height="10" style="display:block;max-width:100%;background:blue"></svg></div>xx</div></div>
+  chrome 1 p0 [B0,0,24,10#240 Y0,10,24,30#720]
+  nome   1 p0 [Y0,0,24,40 B0,0,24,10]
+19 D1868 a max-width under the width clamps the contribution
+  html   <div class=y style="float:left"><div style="width:250px;max-width:100px">x</div></div>
+  chrome 1 p0 [Y0,0,100,30#3000]
+  nome   1 p0 [Y0,0,100,30]
+20 D1868 and a min-width over it
+  html   <div class=y style="float:left"><div style="width:100px;min-width:250px">x</div></div>
+  chrome 1 p0 [Y0,0,250,30#7500]
+  nome   1 p0 [Y0,0,250,30]
+21 D1868 a min-width over a paragraph's text
+  html   <div class=y style="float:left"><div style="min-width:250px">x</div></div>
+  chrome 1 p0 [Y0,0,250,30#7500]
+  nome   1 p0 [Y0,0,250,30]
+22 D1868 a max-width under it: 20px, the text wrapped
+  html   <div class=y style="float:left"><div style="max-width:20px">xxxx xxxx</div></div>
+  chrome 1 p0 [Y0,0,20,60#1200]
+  nome   1 p0 [Y0,0,20,60]
+23 D1868 a max-width under a block child's width
+  html   <div class=y style="float:left"><div style="max-width:100px"><div class=k style="width:250px;height:10px"></div></div></div>
+  chrome 1 p0 [K0,0,250,10#2500]
+  nome   1 p0 [Y0,0,100,10 K0,0,250,10]
+24 D1868 a min-width over a block child's
+  html   <div class=y style="float:left"><div style="min-width:250px"><div class=k style="width:10px;height:10px"></div></div></div>
+  chrome 1 p0 [K0,0,10,10#100 Y10,0,240,10#2400]
+  nome   1 p0 [Y0,0,250,10 K0,0,10,10]
+25 D1868 a border-box max-width with its padding
+  html   <div class=y style="float:left"><div style="width:250px;max-width:100px;padding:0 10px;box-sizing:border-box">x</div></div>
+  chrome 1 p0 [Y0,0,100,30#3000]
+  nome   1 p0 [Y0,0,100,30]
+26 D1868 an inline-block's min-width child
+  html   <span class=y style="display:inline-block"><span style="display:block;min-width:250px">x</span></span>
+  chrome 1 p0 [Y0,0,250,30#7500]
+  nome   1 p0 [Y0,0,250,30]
+27 D1868 a flex row's item clamped in its container's sum
+  html   <div class=y style="float:left"><div style="display:flex"><div style="width:250px;max-width:100px">x</div><div style="width:50px">x</div></div></div>
+  chrome 1 p0 [Y0,0,150,30#4500]
+  nome   1 p0 [Y0,0,150,30]
+28 D1868 a cyclic percentage max-width is none for the contribution
+  html   <div class=y style="float:left"><div class=k style="width:250px;max-width:50%;height:10px">x</div></div>
+  chrome 1 p0 [K0,0,125,10#1250 Y125,0,125,10#1250]
+  nome   1 p0 [Y0,0,250,10 K0,0,125,10]
+29 D1868 (control) a cyclic percentage min-width is nought for it
+  html   <div class=y style="float:left"><div class=k style="min-width:50%;height:10px">xxxx</div></div>
+  chrome 1 p0 [K0,0,48,10#480]
+  nome   1 p0 [Y0,0,48,10 K0,0,48,10]
+30 D1868 a picture's max-width
+  html   <div class=y style="float:left"><svg width="250" height="10" style="display:block;max-width:100px"></svg></div>
+  chrome 1 p0 [Y0,0,100,10#1000]
+  nome   1 p0 [Y0,0,100,10]

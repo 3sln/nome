@@ -1,0 +1,26 @@
+D1867, D1868 mutants (tree: WIP commit on b510326bf). Each mutant baked into kin,
+.emit-stamp deleted, emitted, confirmed in gen/go (git diff --stat), then
+`bb engine D186` (the D1860/D1861 rows and the 30 D1867/D1868 rows); kin and gen
+restored with git checkout after each. At b510326bf the 25 non-control rows
+differ from their expectations (RED, gen/go of b510326bf); the five controls do
+not.
+
+M1  in-contrib never takes a definite width: 16 rows RED (13 D1867, 3 D1868)
+M2  in-bounded applies no maximum: 6 rows RED (D1868)
+M3  in-bounded applies no minimum: 4 rows RED (D1868)
+M4  a kept (cyclic) percentage maximum applied: 1 row RED (D1868 cyclic max-width)
+M5  a pending border-box's bounds keep its edges (branch never taken): SURVIVED --
+    `bm-resolve-edges-in` converts a border-box box's bounds with its width, before
+    any fold reads them (the border-box rows show the width converted); removed
+M6  an orthogonal root with a definite inline size not turned (projloop): 1 row RED
+M7  a shrunk box's cell taken as its width (the bm-shrunk guard dropped): SURVIVED,
+    and six probes (flex, grid min-content, nested floats, tables, wrapping flex)
+    drew the same with and without it: a shrunk width is the fixed point of its
+    parent's equation, and `in-fill-pre`/`in-inner` already took a shrunk box's
+    cell for every non-paragraph box; the guard was removed (uniform treatment)
+M8  a compressible picture's minimum is its width: SURVIVED the first set; the
+    control row "a compressible picture's minimum stays nought through a block"
+    added; RED with it (rerun on the final kin)
+M9  in-flex sums its items' rows unclamped (in-contrib skipped): 1 row RED
+    (D1868 flex row's item)
+M10 a kept (cyclic) percentage minimum applied: 1 row RED (the D1868 control)

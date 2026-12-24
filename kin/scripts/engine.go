@@ -6508,6 +6508,48 @@ func main() {
         check("D1861 a table element made content-box is 320px",vis(hz,oc,`<table class=y style="width:300px;border:10px solid red;box-sizing:content-box"><tr><td><div class=k style="width:10px;height:10px"></div></td></tr></table>`,false),"1 p0 [Y0,0,20480,2304 R0,0,20480,640 R19840,0,640,2304 R0,1664,20480,640 R0,0,640,2304 K832,832,640,640]")
         check("D1861 a content-box table item in a row flexes from its border box (tedge.html; Chrome 210px, it scales by the inner base)",vis(hz,oc,`<div style="display:flex;height:100px"><div class=y style="display:table;width:300px;border:5px solid red;padding:5px"><div class=k style="width:10px;height:10px"></div></div><div class=b style="display:table;width:300px"><div class=k style="width:10px;height:10px"></div></div></div>`,false),"1 p0 [Y0,0,13213,6400 R0,0,13213,320 R12893,0,320,6400 R0,6080,13213,320 R0,0,320,6400 K640,640,640,640 B13213,0,12387,6400 K13213,0,640,640]")
 
+        // D1867 (found by D1860). css-sizing-3 5.2.1, CSS 2.1 10.3.5: a
+        // box with a definite width contributes that width (its margins and
+        // edges around it) to a shrink-to-fit ancestor, whatever its
+        // content. The fold read a paragraph child's row (its text) and a
+        // row flex container's (its items' sum), so a float holding
+        // <div style="width:250px">x</div> was 12px (one letter) wide; an
+        // orthogonal child with a definite inline size was never turned,
+        // its row its text on its own axis. D1868: a contribution is
+        // clamped by min-width and max-width (CSS 2.1 10.4); a cyclic
+        // percentage bound is none (max) or nought (min) there (5.2.1c).
+        // Local headless Chrome the same for every row (data/d1867).
+        check("D1867 a float holding a paragraph with a width is that wide",vis(hz,oc,`<div class=y style="float:left"><div style="width:250px">x</div></div>`,false),"1 p0 [Y0,0,16000,1920]")
+        check("D1867 and an inline-block",vis(hz,oc,`<div class=y style="display:inline-block"><div style="width:250px">x</div></div>`,false),"1 p0 [Y0,0,16000,1920]")
+        check("D1867 and an absolute box",vis(hz,oc,`<div class=y style="position:absolute"><div style="width:250px">x</div></div>`,false),"1 p0 [Y0,0,16000,1920]")
+        check("D1867 and an auto table's cell",vis(hz,oc,`<table style="border-spacing:0"><tr><td class=y style="padding:0"><div style="width:250px">x</div></td></tr></table>`,false),"1 p0 [Y0,0,16000,1920]")
+        check("D1867 its padding outside a content-box width",vis(hz,oc,`<div class=y style="float:left"><div style="width:250px;padding:0 10px">x</div></div>`,false),"1 p0 [Y0,0,17280,1920]")
+        check("D1867 and inside a border-box one",vis(hz,oc,`<div class=y style="float:left"><div style="width:250px;padding:0 10px;box-sizing:border-box">x</div></div>`,false),"1 p0 [Y0,0,16000,1920]")
+        check("D1867 and its margin outside it",vis(hz,oc,`<div class=y style="float:left"><div style="width:250px;margin-left:20px">x</div></div>`,false),"1 p0 [Y0,0,17280,1920]")
+        check("D1867 through an auto block between",vis(hz,oc,`<div class=y style="float:left"><div><div style="width:250px">x</div></div></div>`,false),"1 p0 [Y0,0,16000,1920]")
+        check("D1867 through a float in a float",vis(hz,oc,`<div class=y style="float:left"><div style="float:left"><div style="width:250px">x</div></div></div>`,false),"1 p0 [Y0,0,16000,1920]")
+        check("D1867 through a column flex container",vis(hz,oc,`<div class=y style="float:left"><div style="display:flex;flex-direction:column"><div style="width:250px">x</div></div></div>`,false),"1 p0 [Y0,0,16000,1920]")
+        check("D1867 a row flex container's own width, not its items'",vis(hz,oc,`<div class=y style="float:left"><div style="display:flex;width:250px"><span>x</span></div></div>`,false),"1 p0 [Y0,0,16000,1920]")
+        check("D1867 a flex item's max-content size",vis(hz,oc,`<div style="display:flex"><div class=y><div style="width:250px">x</div></div></div>`,false),"1 p0 [Y0,0,16000,1920]")
+        check("D1867 a grid item's in a max-content track",vis(hz,oc,`<div style="display:grid;grid-template-columns:max-content"><div class=y><div style="width:250px">x</div></div></div>`,false),"1 p0 [Y0,0,16000,1920]")
+        check("D1867 an orthogonal child's definite width (its block size)",vis(hz,oc,`<div class=y style="float:left"><div style="writing-mode:vertical-rl;width:250px;height:40px">x</div></div>`,false),"1 p0 [Y0,0,16000,2560]")
+        check("D1867 (control) a cyclic percentage width is auto for the contribution: 48px",vis(hz,oc,`<div class=y style="float:left"><div style="width:50%">xxxx</div></div>`,false),"1 p0 [Y0,0,3072,1920]")
+        check("D1867 (control) a block child's width",vis(hz,oc,`<div class=y style="float:left"><div style="width:250px"><div style="width:50%">x</div></div></div>`,false),"1 p0 [Y0,0,16000,1920]")
+        check("D1867 (control) an orthogonal child with an auto height",vis(hz,oc,`<div class=y style="float:left"><div style="writing-mode:vertical-rl;width:250px">x</div></div>`,false),"1 p0 [Y0,0,16000,768]")
+        check("D1867 (control) a compressible picture's minimum stays nought through a block",vis(hz,oc,`<div style="display:grid;grid-template-columns:min-content"><div class=y><div><svg width="250" height="10" style="display:block;max-width:100%;background:blue"></svg></div>xx</div></div>`,false),"1 p0 [Y0,0,1536,2560 B0,0,1536,640]")
+        check("D1868 a max-width under the width clamps the contribution",vis(hz,oc,`<div class=y style="float:left"><div style="width:250px;max-width:100px">x</div></div>`,false),"1 p0 [Y0,0,6400,1920]")
+        check("D1868 and a min-width over it",vis(hz,oc,`<div class=y style="float:left"><div style="width:100px;min-width:250px">x</div></div>`,false),"1 p0 [Y0,0,16000,1920]")
+        check("D1868 a min-width over a paragraph's text",vis(hz,oc,`<div class=y style="float:left"><div style="min-width:250px">x</div></div>`,false),"1 p0 [Y0,0,16000,1920]")
+        check("D1868 a max-width under it: 20px, the text wrapped",vis(hz,oc,`<div class=y style="float:left"><div style="max-width:20px">xxxx xxxx</div></div>`,false),"1 p0 [Y0,0,1280,3840]")
+        check("D1868 a max-width under a block child's width",vis(hz,oc,`<div class=y style="float:left"><div style="max-width:100px"><div class=k style="width:250px;height:10px"></div></div></div>`,false),"1 p0 [Y0,0,6400,640 K0,0,16000,640]")
+        check("D1868 a min-width over a block child's",vis(hz,oc,`<div class=y style="float:left"><div style="min-width:250px"><div class=k style="width:10px;height:10px"></div></div></div>`,false),"1 p0 [Y0,0,16000,640 K0,0,640,640]")
+        check("D1868 a border-box max-width with its padding",vis(hz,oc,`<div class=y style="float:left"><div style="width:250px;max-width:100px;padding:0 10px;box-sizing:border-box">x</div></div>`,false),"1 p0 [Y0,0,6400,1920]")
+        check("D1868 an inline-block's min-width child",vis(hz,oc,`<span class=y style="display:inline-block"><span style="display:block;min-width:250px">x</span></span>`,false),"1 p0 [Y0,0,16000,1920]")
+        check("D1868 a flex row's item clamped in its container's sum",vis(hz,oc,`<div class=y style="float:left"><div style="display:flex"><div style="width:250px;max-width:100px">x</div><div style="width:50px">x</div></div></div>`,false),"1 p0 [Y0,0,9600,1920]")
+        check("D1868 a cyclic percentage max-width is none for the contribution",vis(hz,oc,`<div class=y style="float:left"><div class=k style="width:250px;max-width:50%;height:10px">x</div></div>`,false),"1 p0 [Y0,0,16000,640 K0,0,8000,640]")
+        check("D1868 (control) a cyclic percentage min-width is nought for it",vis(hz,oc,`<div class=y style="float:left"><div class=k style="min-width:50%;height:10px">xxxx</div></div>`,false),"1 p0 [Y0,0,3072,640 K0,0,3072,640]")
+        check("D1868 a picture's max-width",vis(hz,oc,`<div class=y style="float:left"><svg width="250" height="10" style="display:block;max-width:100px"></svg></div>`,false),"1 p0 [Y0,0,6400,640]")
+
         // CSS Flexbox 12, Break 4.4. On 200px pages the 150px lead leaves
         // 50px. The outer 10px items bracket 280px = 40 + 200 + 40.
         check("D1811 reverse column keeps the middle item across three pages",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column-reverse;height:300px"><div class=r style="height:10px"></div><div class=y style="flex:1"></div><div class=g style="height:10px"></div></div><div class=k style="height:20px"></div>`,false),"3 p0 [B0,0,25600,9600 Y0,10240,25600,2560 Gr0,9600,25600,640] p1 [Y0,0,25600,12800] p2 [K0,3200,25600,1280 R0,2560,25600,640 Y0,0,25600,2560]")

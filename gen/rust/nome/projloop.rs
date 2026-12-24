@@ -2772,6 +2772,13 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
             in_fill_c(boxes, kids, facts, model, intr, t, rows, broot);
             rd_ortho_turn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline);
+        } else {
+            // D1867: AND ONE WHOSE INLINE SIZE IS ITS OWN (a `height`
+            // under `vertical-rl`), which `rd-ortho-widths` does not count:
+            // its row was its text's, measured on its own axis, so a float
+            // holding a `width: 250px` vertical box was one letter wide.
+            // Turned all the same; no inline size moved, so no text pass.
+            rd_ortho_turn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline);
         }
         lo_grid_columns(boxes, t, rows, sizes, gnames, gtext, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh, gridcols);
         let flexed: i32 = rd_flex_widths(model, boxes, kids, facts, intr, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, inline, dir, 0);

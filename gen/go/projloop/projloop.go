@@ -2954,6 +2954,13 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1)
 			intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot)
 			round.RdOrthoTurn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline)
+		} else {
+			// D1867: AND ONE WHOSE INLINE SIZE IS ITS OWN (a `height`
+			// under `vertical-rl`), which `rd-ortho-widths` does not count:
+			// its row was its text's, measured on its own axis, so a float
+			// holding a `width: 250px` vertical box was one letter wide.
+			// Turned all the same; no inline size moved, so no text pass.
+			round.RdOrthoTurn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline)
 		}
 		layoutfill.LoGridColumns(boxes, t, rows, sizes, gnames, gtext, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, gridcols)
 		var flexed int32 = round.RdFlexWidths(model, boxes, kids, facts, intr, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), broot, inline, dir, 0)

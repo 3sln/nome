@@ -610,3 +610,28 @@ fn test_the_kept_fold_is_the_whole_fold() {
     crate::port::assert_eq(same, 42, "every row the whole fold's, through refits and saturation");
     crate::port::assert_that(crate::port::cells_len(fc) > (1 + (2 * ((2 * n) + 1))), "and the root kept a tree");
 }
+#[test]
+fn test_a_width_is_the_contribution_and_its_bounds_clamp_it() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    four_boxes(boxes, kids, facts, model, 320, 64, 64, 1);
+    crate::port::cells_set(model, bm_stride() + bm_inline_size(), 3200);
+    in_push(intr, 0, 0);
+    in_push(intr, 640, 12800);
+    in_push(intr, 0, 0);
+    in_push(intr, 0, 0);
+    in_push(intr, 0, 0);
+    in_fill(boxes, kids, facts, model, intr, 0);
+    crate::port::assert_eq(in_at(intr, 1, in_min()), 640, "the paragraph's own row is its text");
+    crate::port::assert_eq(in_at(intr, 0, in_min()), 3968, "the root's minimum is the width and its edges");
+    crate::port::assert_eq(in_at(intr, 0, in_max()), 3968, "and so is its preference");
+    bm_set_bounds(model, 1, 0, 1600);
+    in_fill(boxes, kids, facts, model, intr, 0);
+    crate::port::assert_eq(in_at(intr, 0, in_min()), 2368, "a max-width clamps the width inside the edges");
+    bm_set_bounds(model, 1, 6400, 1600);
+    in_fill(boxes, kids, facts, model, intr, 0);
+    crate::port::assert_eq(in_at(intr, 0, in_max()), 7168, "and a min-width wins over it");
+}

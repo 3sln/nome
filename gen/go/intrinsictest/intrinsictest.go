@@ -623,3 +623,28 @@ func TestTheKeptFoldIsTheWholeFold(t *testing.T) {
 	port.AssertEq(t, same, 42, "every row the whole fold's, through refits and saturation")
 	port.AssertThat(t, port.CellsLen(fc) > (1+(2*((2*n)+1))), "and the root kept a tree")
 }
+
+func TestAWidthIsTheContributionAndItsBoundsClampIt(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	fourBoxes(boxes, kids, facts, model, 320, 64, 64, 1)
+	port.CellsSet(model, blocklayout.BmStride()+blocklayout.BmInlineSize(), 3200)
+	intrinsic.InPush(intr, 0, 0)
+	intrinsic.InPush(intr, 640, 12800)
+	intrinsic.InPush(intr, 0, 0)
+	intrinsic.InPush(intr, 0, 0)
+	intrinsic.InPush(intr, 0, 0)
+	intrinsic.InFill(boxes, kids, facts, model, intr, 0)
+	port.AssertEq(t, intrinsic.InAt(intr, 1, intrinsic.InMin()), 640, "the paragraph's own row is its text")
+	port.AssertEq(t, intrinsic.InAt(intr, 0, intrinsic.InMin()), 3968, "the root's minimum is the width and its edges")
+	port.AssertEq(t, intrinsic.InAt(intr, 0, intrinsic.InMax()), 3968, "and so is its preference")
+	blocklayout.BmSetBounds(model, 1, 0, 1600)
+	intrinsic.InFill(boxes, kids, facts, model, intr, 0)
+	port.AssertEq(t, intrinsic.InAt(intr, 0, intrinsic.InMin()), 2368, "a max-width clamps the width inside the edges")
+	blocklayout.BmSetBounds(model, 1, 6400, 1600)
+	intrinsic.InFill(boxes, kids, facts, model, intr, 0)
+	port.AssertEq(t, intrinsic.InAt(intr, 0, intrinsic.InMax()), 7168, "and a min-width wins over it")
+}

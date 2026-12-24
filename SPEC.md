@@ -6060,6 +6060,18 @@ converts a block size, minimum or maximum (`bm-bb-block-sized`). Chrome the
 same on every case but those two, and it applies `min-width` to a
 contribution, which nome does not.
 
+A child's CONTRIBUTION to its parent's intrinsic inline sizes (css-sizing-3
+§5.2.1, CSS 2.1 §10.3.5) is taken where the parent folds it (`in-contrib`),
+not from the child's own intrinsic row: a definite `width` is the contribution
+whatever the child is -- a paragraph's row stays its text and a row flex
+container's its items' sum, which `in-content-min` and the flex base sizes read
+(D1867) -- and the result is clamped by the child's `min-width` and `max-width`
+(D1868, §10.4), a cyclic percentage bound counting as `none` (a maximum) or
+nought (a minimum). A compressible picture's minimum stays nought, a box
+`rd-shrink-inline-blocks` shrank contributes its last used width (as every
+other box already did), and an orthogonal flow root its turned border box --
+turned whether or not its inline size is definite (D1867).
+
 An atomic inline (a picture, an inline `<svg>`, `<math>`, a form control or an
 inline-block) is placed from the placement of the paragraph whose line holds it
 (D927, D944). Projection places the atomics on a line inside an inline-block, in
