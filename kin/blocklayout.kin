@@ -6975,7 +6975,35 @@
 ;; and shrinking along the block axis is `fx-resolve` over heights, which wants
 ;; four scratch arenas here where `cands` is one.
 
-(defn ^I32 bl-col-item [^:mut ^Cells cands ^Cells frags ^Cells model
+(defn ^I32 bl-col-content [^Cells frags ^Cells links ^Cells model ^I32 f]
+  (comment "D1860: a column item's CONTENT HEIGHT as laid out -- css-flexbox-1")
+  (comment "4.5's content size suggestion, its min-content block size, where")
+  (comment "a definite `height` set the fragment's own size: the farthest")
+  (comment "block-end margin edge of its children's fragments -- in-flow")
+  (comment "boxes, floats and line boxes; an absolute box is placed apart, not")
+  (comment "a link here -- (a flex item is a formatting context root, so nothing")
+  (comment "collapses through its end, CSS 2.1 10.6.7), less its block-start")
+  (comment "border and padding. `lu-none` for one that broke (its children are")
+  (comment "a part) or is an orthogonal root.")
+  (let [^I32 kb (fr-at frags f (ff-box))
+        ^I32 first (fr-at frags f (ff-first))
+        ^I32 end (+ first (fr-at frags f (ff-count)))
+        ^:mut ^I32 far 0
+        ^:mut ^I32 j first]
+    (if (!= (fr-at frags f (ff-break)) -1) (return (lu-none)))
+    (if (>= (bm-ortho-mode model kb) 0) (return (lu-none)))
+    (while (< j end)
+      (do (let [^I32 cf (fl-at links j (fl-frag))
+                ^I32 cb (fr-at frags cf (ff-box))
+                ^:mut ^I32 e (+ (fl-at links j (fl-block-offset)) (fr-at frags cf (ff-block-size)))]
+            (if (>= cb 0)
+              (set e (+ e (bl-margin (bm-at model cb (bm-margin-block-end))))))
+            (if (> e far)
+              (set far e)))
+          (set j (+ j 1))))
+    (return (lu-max 0 (- far (bm-at model kb (bm-edges-block-start)))))))
+
+(defn ^I32 bl-col-item [^:mut ^Cells cands ^Cells frags ^Cells links ^Cells model
                         ^Cells facts ^I32 box ^I32 f ^I32 push]
   (comment "One column item as `nome.flexline`'s seven cells, pushed onto")
   (comment "`cands` when `push` is 1 (D961): the flex base size -- `flex-basis`")
@@ -7027,7 +7055,15 @@
       (if (== (af-at facts kb (af-height-auto)) 1)
         (if (and (!= (af-at facts kb (af-overflow)) 1)
                  (== (bm-explicit-min-block model kb) 0))
-          (set lo h))))
+          (set lo h))
+        (do (comment "D1860: AND WITH A DEFINITE `height` the content height,")
+            (comment "capped by that height (the specified size suggestion):")
+            (comment "it was nought, so an item shrank below its content.")
+            (if (and (!= (af-at facts kb (af-overflow)) 1)
+                     (and (== (bm-explicit-min-block model kb) 0) (== (ar-flags model kb) 0)))
+              (let [^I32 got (bl-col-content frags links model f)]
+                (if (!= got (lu-none))
+                  (set lo (lu-min got h))))))))
     (if (!= (ar-flags model kb) 0)
       (if (or (== (bm-at model kb (bm-min-block)) 0) (== (bit-and (ar-flags model kb) 64) 64))
         (set lo (ar-flex-block-minimum model kb h cross cross-definite))))
@@ -7067,7 +7103,7 @@
         (fm-fold-item cands base hyp grow shrink lo hi extra)))
     (return (+ hyp extra))))
 
-(defn ^:pub ^I32 bl-col-fold-items [^:mut ^Cells sum ^Cells frags ^Cells model
+(defn ^:pub ^I32 bl-col-fold-items [^:mut ^Cells sum ^Cells frags ^Cells links ^Cells model
                                     ^Cells facts ^I32 box ^Cells kidbuf
                                     ^I32 kmark ^I32 from ^I32 to]
   (comment "BG2d (D1732): a column flex line's items `from`..`to` (their")
@@ -7077,7 +7113,7 @@
   (comment "heights' sum, what the line is when the column has no height.")
   (let [^:mut ^I32 room 0 ^:mut ^I32 fi from]
     (while (< fi to)
-      (do (set room (+ room (bl-col-item sum frags model facts box
+      (do (set room (+ room (bl-col-item sum frags links model facts box
                                          (cells-at kidbuf (+ kmark (* fi 3)))
                                          3)))
           (set fi (+ fi 1))))
@@ -7092,7 +7128,7 @@
                (+ (bl-margin (bm-at model kb (bm-margin-block-start)))
                   (bl-margin (bm-at model kb (bm-margin-block-end))))))))
 
-(defn ^I32 bl-col-line-end [^:mut ^Cells cands ^Cells frags ^Cells model
+(defn ^I32 bl-col-line-end [^:mut ^Cells cands ^Cells frags ^Cells links ^Cells model
                             ^Cells facts ^I32 box ^Cells kidbuf ^I32 kmark
                             ^I32 count ^I32 ls ^I32 gap ^I32 wrap
                             ^I32 definite ^I32 content ^I32 shown]
@@ -7103,7 +7139,7 @@
   (let [^:mut ^I32 at ls
         ^:mut ^I32 acc 0]
     (while (< at count)
-      (let [^I32 o (bl-col-item cands frags model facts box
+      (let [^I32 o (bl-col-item cands frags links model facts box
                                 (cells-at kidbuf (+ kmark (* at 3))) shown)
             ^:mut ^I32 add o]
         (if (> at ls)
@@ -7117,7 +7153,7 @@
         (set at (+ at 1))))
     (return count)))
 
-(defn ^I32 bl-col-line-definite [^:mut ^Cells cands ^Cells frags ^Cells model
+(defn ^I32 bl-col-line-definite [^:mut ^Cells cands ^Cells frags ^Cells links ^Cells model
                                  ^Cells facts ^I32 box ^Cells kidbuf ^I32 kmark
                                  ^I32 ls ^I32 le ^I32 wroom ^I32 definite
                                  ^I32 content]
@@ -7129,7 +7165,7 @@
   (comment "size and breaks or is sliced there instead.")
   (if (== wroom 1)
     (if (== le (+ ls 1))
-      (if (> (bl-col-item cands frags model facts box
+      (if (> (bl-col-item cands frags links model facts box
                           (cells-at kidbuf (+ kmark (* ls 3))) 0)
              content)
         (return 0))))
@@ -7148,7 +7184,7 @@
           (set at (+ at 1))))
     (return sum)))
 
-(defn ^I32 bl-col-struts [^:mut ^Cells cands ^:mut ^Cells frags ^Cells model
+(defn ^I32 bl-col-struts [^:mut ^Cells cands ^:mut ^Cells frags ^Cells links ^Cells model
                           ^Cells facts ^I32 box ^Cells kidbuf ^I32 kmark
                           ^I32 count ^I32 gap ^I32 wrap ^I32 definite
                           ^I32 content]
@@ -7170,7 +7206,7 @@
     (let [^Cells widest (new-cells)
           ^:mut ^I32 ls 0]
       (while (< ls count)
-        (let [^I32 le (bl-col-line-end cands frags model facts box kidbuf kmark
+        (let [^I32 le (bl-col-line-end cands frags links model facts box kidbuf kmark
                                        count ls gap wrap definite content 2)
               ^:mut ^I32 w 0
               ^:mut ^I32 c ls]
@@ -7247,7 +7283,7 @@
           (set r (+ r 1))))
     (return placed)))
 
-(defn ^I32 bl-col-line-oracle [^:mut ^Cells cands ^Cells frags ^Cells model
+(defn ^I32 bl-col-line-oracle [^:mut ^Cells cands ^Cells frags ^Cells links ^Cells model
                                ^Cells facts ^I32 box ^Cells kidbuf ^I32 kmark
                                ^I32 ls ^I32 le ^I32 room ^I32 wat]
   (comment "THE BG2d ORACLE for a column line (D1732; `rn-bg-oracle`, the BG")
@@ -7258,7 +7294,7 @@
   (let [^Cells got (new-cells) ^I32 n (- le ls) ^:mut ^I32 fi ls ^:mut ^I32 i 0]
     (cells-drop cands 0)
     (while (< fi le)
-      (do (bl-col-item cands frags model facts box (cells-at kidbuf (+ kmark (* fi 3))) 1)
+      (do (bl-col-item cands frags links model facts box (cells-at kidbuf (+ kmark (* fi 3))) 1)
           (set fi (+ fi 1))))
     (fx-resolve-at cands room got 0)
     (if (!= (cells-len got) (* 3 n))
@@ -7269,7 +7305,7 @@
           (set i (+ i 1)))))
   (return 0))
 
-(defn ^I32 bl-col-line [^:mut ^Cells frags ^:mut ^Cells kidbuf ^Cells model
+(defn ^I32 bl-col-line [^:mut ^Cells frags ^Cells links ^:mut ^Cells kidbuf ^Cells model
                         ^Cells facts ^:mut ^Cells cands ^I32 box ^I32 kmark
                         ^I32 ls ^I32 le ^I32 gap ^I32 justify ^I32 definite
                         ^I32 content ^I32 inner ^I32 eis ^I32 ebs ^I32 reverse
@@ -7289,7 +7325,7 @@
     (comment "projection folds a window of items at a time; the BG oracle")
     (comment "resolves the line again from every item (`bl-col-line-oracle`).")
     (fm-begin msum)
-    (set room (bl-col-fold-items msum frags model facts box kidbuf kmark ls le))
+    (set room (bl-col-fold-items msum frags links model facts box kidbuf kmark ls le))
     (if (== definite 1)
       (do (set room content)
           (if (> m 1)
@@ -7298,7 +7334,7 @@
           ^:mut ^I32 r 0]
       (fm-resolve msum cands room kidbuf wat)
       (if (== (rn-bg-oracle) 1)
-        (bl-col-line-oracle cands frags model facts box kidbuf kmark ls le room wat))
+        (bl-col-line-oracle cands frags links model facts box kidbuf kmark ls le room wat))
       (while (< r m)
         (do (let [^I32 fr (cells-at kidbuf (+ kmark (* (+ ls r) 3)))
                   ^I32 kr (fr-at frags fr (ff-box))]
@@ -9031,7 +9067,7 @@
                       (if (== bnd 1)
                         (do (if (> count 0)
                               (set acc (+ acc gap)))
-                            (set acc (+ acc (bl-col-item cands frags model facts box
+                            (set acc (+ acc (bl-col-item cands frags links model facts box
                                                          f 0)))))
                       (set count (+ count 1))
                       (if (< k cfrom)
@@ -9178,7 +9214,7 @@
       (if (== wroom 1)
         (let [^:mut ^I32 wj 0]
           (while (< wj count)
-            (do (let [^I32 wo (bl-col-item cands frags model facts box
+            (do (let [^I32 wo (bl-col-item cands frags links model facts box
                                            (cells-at kidbuf (+ kmark (* wj 3))) 0)]
                   (if (> wo content)
                     (set content wo)))
@@ -9190,7 +9226,7 @@
                   ^:mut ^I32 wtall 0
                   ^:mut ^I32 wi 0]
               (while (< wi count)
-                (do (if (> (bl-col-item cands frags model facts box
+                (do (if (> (bl-col-item cands frags links model facts box
                                         (cells-at kidbuf (+ kmark (* wi 3))) 0)
                            wlen)
                       (set wtall 1))
@@ -9215,18 +9251,18 @@
       (comment "against that DEFINITE size, so `flex-grow` and")
       (comment "`justify-content` have its free space (9.7, 9.5). A wrapping")
       (comment "column is left to its content, as before.")
-      (bl-col-struts cands frags model facts box kidbuf kmark count gap wrap
+      (bl-col-struts cands frags links model facts box kidbuf kmark count gap wrap
                      definite content)
       (while (< cpass 2)
         (do (set ls 0) (set xoff 0) (set tallest 0) (set nl 0) (set wfirst -1)
             (while (< ls count)
-              (let [^I32 le (bl-col-line-end cands frags model facts box kidbuf kmark
+              (let [^I32 le (bl-col-line-end cands frags links model facts box kidbuf kmark
                                              count ls gap wrap definite content 0)
-                    ^I32 ldef (bl-col-line-definite cands frags model facts box
+                    ^I32 ldef (bl-col-line-definite cands frags links model facts box
                                                     kidbuf kmark ls le wroom
                                                     definite content)
                     ^I32 lplus (bl-col-lines-share ctotal cnl inner cacontent nl 0)
-                    ^I32 lw (bl-col-line frags kidbuf model facts cands box kmark ls
+                    ^I32 lw (bl-col-line frags links kidbuf model facts cands box kmark ls
                                          le gap justify ldef content inner eis
                                          ebs reverse wrap
                                          (+ xoff (bl-col-lines-share ctotal cnl inner

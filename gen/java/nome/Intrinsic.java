@@ -344,6 +344,39 @@ final class Intrinsic {
         }
         return inInnerMin(boxes, kids, facts, model, intr, box, field);
     }
+    public static int inContentMin(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, int box) {
+        // D1860: css-flexbox-1 4.5's CONTENT SIZE SUGGESTION in the inline
+        // axis -- the box's MIN-CONTENT SIZE, what its content needs, which is
+        // not its min-content contribution: a definite `width` is the specified
+        // size suggestion, the cap, and not the content. `in-fill-pre` writes
+        // such a width as the box's row (its contribution, which its parent's
+        // fold reads), so a block item with a `width` and only block content
+        // had that width as its automatic minimum and never shrank below it.
+        // Here the box's own `width` is not asked: its in-flow children's
+        // contributions are folded (`in-inner-min`, which does ask theirs).
+        // A row whose content is already its own -- a paragraph's text, a row
+        // flex container's items (`in-flex`), an orthogonal root's turned
+        // size, a box with no `width` -- is read as it is, and so is a
+        // replaced element's (its natural size; its suggestions are
+        // `ar-flex-minimum`'s). A size-contained box with a `width` is not
+        // seen here (its content would count; it should be nought).
+        if (Sizing.szIsAuto(Blocklayout.bmInlineOf(model, box)) == 1) {
+            return inAt(intr, box, inMin());
+        }
+        if (Blocklayout.bmOrthoMode(model, box) >= 0) {
+            return inAt(intr, box, inMin());
+        }
+        if (Adjoin.afAt(facts, box, Adjoin.afReplaced()) == 1) {
+            return inAt(intr, box, inMin());
+        }
+        if (inSumsItems(boxes, model, box) == 1) {
+            return inAt(intr, box, inMin());
+        }
+        if (Para.paContext(boxes, kids, facts, box) == 1) {
+            return inAt(intr, box, inMin());
+        }
+        return inInnerMin(boxes, kids, facts, model, intr, box, inMin());
+    }
     public static int inSet(Port.Cells intr, int box, int minc, int maxc) {
         // Write one box's row, growing the arena to reach it. A caller that
         // measured only the paragraphs leaves gaps, and the fold has to

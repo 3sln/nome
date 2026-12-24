@@ -4439,7 +4439,8 @@ internal static class Round {
                             int containingWidth = Port.CellsAt(widths, b);
                             int allocatedWidth = Blocklayout.BmUsedInline(model, kid, containingWidth);
                             int width = Layoutplans.MpBase(model, kid, 0, containingWidth, allocatedWidth);
-                            int imin = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMin());
+                            int imin = Intrinsic.InContentMin(boxes, kids, facts, model, intr, kid);
+                            int irow = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMin());
                             int @base = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMax());
                             int lo = Blocklayout.BmAt(model, kid, Blocklayout.BmMinInlineSize());
                             int hi = Blocklayout.BmAt(model, kid, Blocklayout.BmMaxInlineSize());
@@ -4499,7 +4500,11 @@ internal static class Round {
                             }
                             if ((Aspectratio.ArFlags(model, kid) != 0) && (ortho < 0)) {
                                 if ((Blocklayout.BmAt(model, kid, Blocklayout.BmMinInlineSize()) == 0) || ((Aspectratio.ArFlags(model, kid) & 32) == 32)) {
-                                    lo = Aspectratio.ArFlexMinimum(model, kid, imin, width);
+                                    // D1860: a ratio-bearing item's suggestions are
+                                    // `ar-flex-minimum`'s from its row as before: a
+                                    // picture's content minimum nought (no children)
+                                    // shrank `img { width: 70mm }` past its natural size.
+                                    lo = Aspectratio.ArFlexMinimum(model, kid, irow, width);
                                 }
                             }
                             // D1852: A TABLE WRAPPER ITEM is flexed as its table

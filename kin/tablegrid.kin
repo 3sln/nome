@@ -11,11 +11,13 @@
                                   it-table-column-group]]
             [nome.dom :refer [node-at attr-at nf-attrs af-name af-name-span
                               af-value af-value-span af-next]]
-            [nome.kwtable :refer [kw-index-cells kwt-table-word kwt-vertical-align kwt-visibility]]
-            [nome.usedtext :refer [ut-word us-border-collapse us-border-spacing
+            [nome.kwtable :refer [kw-index-cells kwt-table-word kwt-vertical-align kwt-visibility kwt-box-sizing]]
+            [nome.usedtext :refer [ut-word us-box-sizing us-border-collapse us-border-spacing
                                    us-table-layout us-empty-cells us-vertical-align us-visibility]]
             [nome.usedlen :refer [ul-radius-half]]
             [nome.running :refer [rn-bg-oracle]]
+            [nome.sizing :refer [sz-is-auto]]
+            [nome.blocklayout :refer [bm-at bm-edges-inline-start bm-edges-inline-end]]
             [nome.tabledata :refer [td-finish-cell td-model-stride td-cold-base td-authored td-new-object td-at td-set td-base td-head td-foot td-grid td-row td-col
                                     td-rs td-cs td-group td-align td-collapse td-sx
                                     td-sy td-fixed td-hide td-nrows td-ncols td-rows
@@ -118,6 +120,24 @@
         ^:mut ^I32 header -1 ^:mut ^I32 footer -1
         ^:mut ^I32 k 0]
     (tg-object model grid grid -1)
+    (comment "D1861: A TABLE'S `width` IS ITS CONTENT BOX UNDER `box-sizing:")
+    (comment "content-box` (css-box-sizing-3 3.1; css-tables-3 3.9.1 takes the")
+    (comment "table's width from the property), which table layout reads as a")
+    (comment "border box (`tm-want`, `tl-one-width`): so a content-box table's")
+    (comment "authored length is kept with its border and padding added. HTML's")
+    (comment "UA sheet (its Tables rendering) makes `<table>` `border-box`; a")
+    (comment "`display: table` box is `content-box`. The separated model only:")
+    (comment "a collapsing table's border is its outer cells' half borders.")
+    (if (>= el 0)
+      (if (and (!= (ut-word t rows el (us-box-sizing) (kwt-box-sizing)) 0)
+               (!= (ut-word t rows el (us-border-collapse) (kwt-table-word)) 0))
+        (let [^I32 authored (td-at model grid (td-want))
+              ^I32 sides (+ (bm-at model grid (bm-edges-inline-start))
+                            (bm-at model grid (bm-edges-inline-end)))]
+          (comment "BOUND FIRST: Rust refuses `model` lent to `td-set` and")
+          (comment "to an argument in it (E0499).")
+          (if (== (sz-is-auto authored) 0)
+            (td-set model grid (td-want) (+ authored sides))))))
     (if (== (ut-word t rows el (us-border-collapse) (kwt-table-word)) 0)
       (td-set model grid (td-collapse) 1))
     (if (== (ut-word t rows el (us-table-layout) (kwt-table-word)) 2)

@@ -4439,7 +4439,8 @@ final class Round {
                             int containingWidth = Port.cellsAt(widths, b);
                             int allocatedWidth = Blocklayout.bmUsedInline(model, kid, containingWidth);
                             int width = Layoutplans.mpBase(model, kid, 0, containingWidth, allocatedWidth);
-                            int imin = Blocklayout.blInAt(intr, kid, Blocklayout.blInMin());
+                            int imin = Intrinsic.inContentMin(boxes, kids, facts, model, intr, kid);
+                            int irow = Blocklayout.blInAt(intr, kid, Blocklayout.blInMin());
                             int base = Blocklayout.blInAt(intr, kid, Blocklayout.blInMax());
                             int lo = Blocklayout.bmAt(model, kid, Blocklayout.bmMinInlineSize());
                             int hi = Blocklayout.bmAt(model, kid, Blocklayout.bmMaxInlineSize());
@@ -4499,7 +4500,11 @@ final class Round {
                             }
                             if ((Aspectratio.arFlags(model, kid) != 0) && (ortho < 0)) {
                                 if ((Blocklayout.bmAt(model, kid, Blocklayout.bmMinInlineSize()) == 0) || ((Aspectratio.arFlags(model, kid) & 32) == 32)) {
-                                    lo = Aspectratio.arFlexMinimum(model, kid, imin, width);
+                                    // D1860: a ratio-bearing item's suggestions are
+                                    // `ar-flex-minimum`'s from its row as before: a
+                                    // picture's content minimum nought (no children)
+                                    // shrank `img { width: 70mm }` past its natural size.
+                                    lo = Aspectratio.arFlexMinimum(model, kid, irow, width);
                                 }
                             }
                             // D1852: A TABLE WRAPPER ITEM is flexed as its table

@@ -142,6 +142,25 @@ final class Tablegrid {
         int footer = -1;
         int k = 0;
         tgObject(model, grid, grid, -1);
+        // D1861: A TABLE'S `width` IS ITS CONTENT BOX UNDER `box-sizing:
+        // content-box` (css-box-sizing-3 3.1; css-tables-3 3.9.1 takes the
+        // table's width from the property), which table layout reads as a
+        // border box (`tm-want`, `tl-one-width`): so a content-box table's
+        // authored length is kept with its border and padding added. HTML's
+        // UA sheet (its Tables rendering) makes `<table>` `border-box`; a
+        // `display: table` box is `content-box`. The separated model only:
+        // a collapsing table's border is its outer cells' half borders.
+        if (el >= 0) {
+            if ((Usedtext.utWord(t, rows, el, Usedtext.usBoxSizing(), Kwtable.kwtBoxSizing()) != 0) && (Usedtext.utWord(t, rows, el, Usedtext.usBorderCollapse(), Kwtable.kwtTableWord()) != 0)) {
+                int authored = Tabledata.tdAt(model, grid, Tabledata.tdWant());
+                int sides = Blocklayout.bmAt(model, grid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, grid, Blocklayout.bmEdgesInlineEnd());
+                // BOUND FIRST: Rust refuses `model` lent to `td-set` and
+                // to an argument in it (E0499).
+                if (Sizing.szIsAuto(authored) == 0) {
+                    Tabledata.tdSet(model, grid, Tabledata.tdWant(), authored + sides);
+                }
+            }
+        }
         if (Usedtext.utWord(t, rows, el, Usedtext.usBorderCollapse(), Kwtable.kwtTableWord()) == 0) {
             Tabledata.tdSet(model, grid, Tabledata.tdCollapse(), 1);
         }

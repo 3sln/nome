@@ -4777,7 +4777,8 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 						var containingWidth int32 = port.CellsAt(widths, b)
 						var allocatedWidth int32 = blocklayout.BmUsedInline(model, kid, containingWidth)
 						var width int32 = layoutplans.MpBase(model, kid, 0, containingWidth, allocatedWidth)
-						var imin int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMin())
+						var imin int32 = intrinsic.InContentMin(boxes, kids, facts, model, intr, kid)
+						var irow int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMin())
 						var base int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMax())
 						var lo int32 = blocklayout.BmAt(model, kid, blocklayout.BmMinInlineSize())
 						var hi int32 = blocklayout.BmAt(model, kid, blocklayout.BmMaxInlineSize())
@@ -4837,7 +4838,11 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 						}
 						if (aspectratio.ArFlags(model, kid) != 0) && (ortho < 0) {
 							if (blocklayout.BmAt(model, kid, blocklayout.BmMinInlineSize()) == 0) || ((aspectratio.ArFlags(model, kid) & 32) == 32) {
-								lo = aspectratio.ArFlexMinimum(model, kid, imin, width)
+								// D1860: a ratio-bearing item's suggestions are
+								// `ar-flex-minimum`'s from its row as before: a
+								// picture's content minimum nought (no children)
+								// shrank `img { width: 70mm }` past its natural size.
+								lo = aspectratio.ArFlexMinimum(model, kid, irow, width)
 							}
 						}
 						// D1852: A TABLE WRAPPER ITEM is flexed as its table

@@ -4472,7 +4472,8 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                         let containing_width: i32 = crate::port::cells_at(widths, b);
                         let allocated_width: i32 = bm_used_inline(model, kid, containing_width);
                         let mut width: i32 = mp_base(model, kid, 0, containing_width, allocated_width);
-                        let imin: i32 = bl_in_at(intr, kid, bl_in_min());
+                        let imin: i32 = in_content_min(boxes, kids, facts, model, intr, kid);
+                        let irow: i32 = bl_in_at(intr, kid, bl_in_min());
                         let mut base: i32 = bl_in_at(intr, kid, bl_in_max());
                         let mut lo: i32 = bm_at(model, kid, bm_min_inline_size());
                         let mut hi: i32 = bm_at(model, kid, bm_max_inline_size());
@@ -4532,7 +4533,11 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                         }
                         if (ar_flags(model, kid) != 0) && (ortho < 0) {
                             if (bm_at(model, kid, bm_min_inline_size()) == 0) || ((ar_flags(model, kid) & 32) == 32) {
-                                lo = ar_flex_minimum(model, kid, imin, width);
+                                // D1860: a ratio-bearing item's suggestions are
+                                // `ar-flex-minimum`'s from its row as before: a
+                                // picture's content minimum nought (no children)
+                                // shrank `img { width: 70mm }` past its natural size.
+                                lo = ar_flex_minimum(model, kid, irow, width);
                             }
                         }
                         // D1852: A TABLE WRAPPER ITEM is flexed as its table

@@ -1550,7 +1550,13 @@ This stage owns:
   automatic minimum (4.5) the table's min-content width -- its columns'
   minima, a cell's `width` raising its column's (CSS 2.1 17.5.2.2) --
   capped by that `width`, not the wrapper's contribution (the `width`
-  itself). Local headless Chrome narrows a cell below its `width` there
+  itself). A table's `width` follows `box-sizing` (D1861): under
+  `content-box`, a `display: table` box's initial value, it is the table
+  grid box's content width, its border and padding added
+  (`tg-one`, separated borders only; HTML's UA sheet makes a `<table>`
+  element `border-box`). A content-box table item's shrink is still scaled
+  by its border box, not its inner base (css-flexbox-1 9.7; Chrome scales by
+  the inner base, tedge in data/d1860). Local headless Chrome narrows a cell below its `width` there
   (css-tables-3's cell minimum ignores it): a recorded difference. An ATOMIC INLINE child
   (an inline-block, an inline flex or grid container) is such a child too
   (D1584): a size the text pass wrote for a box holding lines is its
@@ -6002,6 +6008,18 @@ below its content as a `flex: 1; overflow: auto` main beside a header must;
 4096 of the `box-sizing` cell, the block axis's twin of D1234's inline mark):
 `min-height: 0` on a column item is a minimum of nought, so `main { flex: 1;
 min-height: 0 }` shrinks to what its header leaves.
+A non-replaced item's CONTENT SIZE SUGGESTION is its content's min-content
+size, never its own preferred size (D1860, css-flexbox-1 4.5): in a row, an
+item with a definite `width` and block content takes its in-flow children's
+min-content contributions (`in-content-min`; the intrinsic arena's row for
+such a box is its `width`, its contribution), capped by that `width` (the
+specified size suggestion); in a column, an item with a definite `height` its
+laid-out content height -- the farthest block-end margin edge of its in-flow
+children, floats and lines, less its block-start edges (`bl-col-content`; an
+item is a formatting context root, so nothing collapses through its end) --
+capped by that `height`. A size-contained item with a `width` still counts
+its content there (it should be nought), and a broken column item keeps a
+minimum of nought.
 Independent dimensions, constraints, production/browser probes and
 integer precision are recorded in [the ratio research](docs/research/css-aspect-ratio.md).
 

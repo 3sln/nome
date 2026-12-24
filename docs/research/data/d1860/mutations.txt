@@ -1,0 +1,17 @@
+D1860, D1861 mutants (tree: WIP commit 1704b7387 on a66399457). Each mutant
+baked into kin, .emit-stamp deleted, emitted, confirmed in gen/go (git diff
+--stat), then `bb engine D186` (the sixteen D1860/D1861 rows; the D1860
+height-cap row added before M5); kin and gen restored with git checkout after
+each. At main the thirteen non-control rows differ from their expectations
+(RED, the vis probe against main's gen/go); the three controls do not.
+
+M1  in-content-min answers the row (the box's own width): 5 rows RED (D1860 row items)
+M3  bl-col-content never answers (minimum nought): 4 rows RED (D1860 column items)
+M4  bl-col-content counts an absolute child: SURVIVED -- an absolute box is not a
+    link of its parent's fragment (it is placed apart), so the filter could not
+    fire; removed (the control row stays, an absolute child of 140px leaves both
+    items 90px)
+M5  the content height not capped by the height: 1 row RED (D1860 height cap)
+M6  a content-box table's edges not added: 4 rows RED (D1861)
+M7  the box-sizing test inverted: 5 rows RED (D1861, the <table> control too)
+M8  a child's block-end margin not counted: 1 row RED (D1860 last margin)

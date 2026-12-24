@@ -79,7 +79,7 @@
                                cells-set]]
             [nome.lu :refer [lu-add lu-sub lu-scale lu-clamp lu-limit lu-max lu-min]]
             [nome.boxtree :refer [bx-at bx-kid bf-count bx-count]]
-            [nome.adjoin :refer [af-at af-flow af-clear af-push]]
+            [nome.adjoin :refer [af-at af-flow af-clear af-push af-replaced]]
             [nome.blocklayout :refer [bm-at bm-inline-of bm-shrunk bm-push bm-float bm-ortho-mode
                                       bm-edge-pct bm-edge-avail-of
                                       bm-compressible
@@ -435,6 +435,30 @@
   (if (== field (in-max))
     (return (in-inner-max boxes kids facts model intr box field)))
   (return (in-inner-min boxes kids facts model intr box field)))
+
+(defn ^:pub ^I32 in-content-min [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                                 ^Cells intr ^I32 box]
+  (comment "D1860: css-flexbox-1 4.5's CONTENT SIZE SUGGESTION in the inline")
+  (comment "axis -- the box's MIN-CONTENT SIZE, what its content needs, which is")
+  (comment "not its min-content contribution: a definite `width` is the specified")
+  (comment "size suggestion, the cap, and not the content. `in-fill-pre` writes")
+  (comment "such a width as the box's row (its contribution, which its parent's")
+  (comment "fold reads), so a block item with a `width` and only block content")
+  (comment "had that width as its automatic minimum and never shrank below it.")
+  (comment "Here the box's own `width` is not asked: its in-flow children's")
+  (comment "contributions are folded (`in-inner-min`, which does ask theirs).")
+  (comment "A row whose content is already its own -- a paragraph's text, a row")
+  (comment "flex container's items (`in-flex`), an orthogonal root's turned")
+  (comment "size, a box with no `width` -- is read as it is, and so is a")
+  (comment "replaced element's (its natural size; its suggestions are")
+  (comment "`ar-flex-minimum`'s). A size-contained box with a `width` is not")
+  (comment "seen here (its content would count; it should be nought).")
+  (if (== (sz-is-auto (bm-inline-of model box)) 1) (return (in-at intr box (in-min))))
+  (if (>= (bm-ortho-mode model box) 0) (return (in-at intr box (in-min))))
+  (if (== (af-at facts box (af-replaced)) 1) (return (in-at intr box (in-min))))
+  (if (== (in-sums-items boxes model box) 1) (return (in-at intr box (in-min))))
+  (if (== (pa-context boxes kids facts box) 1) (return (in-at intr box (in-min))))
+  (return (in-inner-min boxes kids facts model intr box (in-min))))
 
 (defn ^I32 in-set [^:mut ^Cells intr ^I32 box ^I32 minc ^I32 maxc]
   (comment "Write one box's row, growing the arena to reach it. A caller that")

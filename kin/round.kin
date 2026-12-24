@@ -61,7 +61,7 @@
             [nome.tablepage :refer [tp-repeated]]
             [nome.tablelayout :refer [tl-flex-item]]
             [nome.ortho :refer [or-fit or-fallback or-column-width or-used-inline]]
-            [nome.intrinsic :refer [in-turn]]
+            [nome.intrinsic :refer [in-turn in-content-min]]
             [nome.blocklayout :refer [bl-mc-abs-reach bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
                                       bl-token-at bl-split-base bl-fragment-room
                                       bl-pend-clear bl-pend-clear-tag bl-pend-unknown-tag
@@ -4509,7 +4509,8 @@
                                 ^I32 containing-width (cells-at widths b)
                                 ^I32 allocated-width (bm-used-inline model kid containing-width)
                                 ^:mut ^I32 width (mp-base model kid 0 containing-width allocated-width)
-                                ^I32 imin (bl-in-at intr kid (bl-in-min))
+                                ^I32 imin (in-content-min boxes kids facts model intr kid)
+                                ^I32 irow (bl-in-at intr kid (bl-in-min))
                                 ^:mut ^I32 base (bl-in-at intr kid (bl-in-max))
                                 ^:mut ^I32 lo (bm-at model kid (bm-min-inline-size))
                                 ^:mut ^I32 hi (bm-at model kid (bm-max-inline-size))
@@ -4564,7 +4565,11 @@
                                       (set lo width)))))
                             (if (and (!= (ar-flags model kid) 0) (< ortho 0))
                               (if (or (== (bm-at model kid (bm-min-inline-size)) 0) (== (bit-and (ar-flags model kid) 32) 32))
-                                (set lo (ar-flex-minimum model kid imin width))))
+                                (do (comment "D1860: a ratio-bearing item's suggestions are")
+                                    (comment "`ar-flex-minimum`'s from its row as before: a")
+                                    (comment "picture's content minimum nought (no children)")
+                                    (comment "shrank `img { width: 70mm }` past its natural size.")
+                                    (set lo (ar-flex-minimum model kid irow width)))))
                             (comment "D1852: A TABLE WRAPPER ITEM is flexed as its table")
                             (comment "box (css-flexbox-1 4): the table's `width` its base")
                             (comment "where `flex-basis` is `auto`, its `min-width` and")

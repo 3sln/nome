@@ -385,6 +385,40 @@ func InInner(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port
 	return inInnerMin(boxes, kids, facts, model, intr, box, field)
 }
 
+func InContentMin(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, box int32) int32 {
+	// D1860: css-flexbox-1 4.5's CONTENT SIZE SUGGESTION in the inline
+	// axis -- the box's MIN-CONTENT SIZE, what its content needs, which is
+	// not its min-content contribution: a definite `width` is the specified
+	// size suggestion, the cap, and not the content. `in-fill-pre` writes
+	// such a width as the box's row (its contribution, which its parent's
+	// fold reads), so a block item with a `width` and only block content
+	// had that width as its automatic minimum and never shrank below it.
+	// Here the box's own `width` is not asked: its in-flow children's
+	// contributions are folded (`in-inner-min`, which does ask theirs).
+	// A row whose content is already its own -- a paragraph's text, a row
+	// flex container's items (`in-flex`), an orthogonal root's turned
+	// size, a box with no `width` -- is read as it is, and so is a
+	// replaced element's (its natural size; its suggestions are
+	// `ar-flex-minimum`'s). A size-contained box with a `width` is not
+	// seen here (its content would count; it should be nought).
+	if sizing.SzIsAuto(blocklayout.BmInlineOf(model, box)) == 1 {
+		return InAt(intr, box, InMin())
+	}
+	if blocklayout.BmOrthoMode(model, box) >= 0 {
+		return InAt(intr, box, InMin())
+	}
+	if adjoin.AfAt(facts, box, adjoin.AfReplaced()) == 1 {
+		return InAt(intr, box, InMin())
+	}
+	if inSumsItems(boxes, model, box) == 1 {
+		return InAt(intr, box, InMin())
+	}
+	if para.PaContext(boxes, kids, facts, box) == 1 {
+		return InAt(intr, box, InMin())
+	}
+	return inInnerMin(boxes, kids, facts, model, intr, box, InMin())
+}
+
 func inSet(intr *port.Cells, box int32, minc int32, maxc int32) int32 {
 	// Write one box's row, growing the arena to reach it. A caller that
 	// measured only the paragraphs leaves gaps, and the fold has to

@@ -142,6 +142,25 @@ internal static class Tablegrid {
         int footer = -1;
         int k = 0;
         TgObject(model, grid, grid, -1);
+        // D1861: A TABLE'S `width` IS ITS CONTENT BOX UNDER `box-sizing:
+        // content-box` (css-box-sizing-3 3.1; css-tables-3 3.9.1 takes the
+        // table's width from the property), which table layout reads as a
+        // border box (`tm-want`, `tl-one-width`): so a content-box table's
+        // authored length is kept with its border and padding added. HTML's
+        // UA sheet (its Tables rendering) makes `<table>` `border-box`; a
+        // `display: table` box is `content-box`. The separated model only:
+        // a collapsing table's border is its outer cells' half borders.
+        if (el >= 0) {
+            if ((Usedtext.UtWord(t, rows, el, Usedtext.UsBoxSizing(), Kwtable.KwtBoxSizing()) != 0) && (Usedtext.UtWord(t, rows, el, Usedtext.UsBorderCollapse(), Kwtable.KwtTableWord()) != 0)) {
+                int authored = Tabledata.TdAt(model, grid, Tabledata.TdWant());
+                int sides = Blocklayout.BmAt(model, grid, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, grid, Blocklayout.BmEdgesInlineEnd());
+                // BOUND FIRST: Rust refuses `model` lent to `td-set` and
+                // to an argument in it (E0499).
+                if (Sizing.SzIsAuto(authored) == 0) {
+                    Tabledata.TdSet(model, grid, Tabledata.TdWant(), authored + sides);
+                }
+            }
+        }
         if (Usedtext.UtWord(t, rows, el, Usedtext.UsBorderCollapse(), Kwtable.KwtTableWord()) == 0) {
             Tabledata.TdSet(model, grid, Tabledata.TdCollapse(), 1);
         }

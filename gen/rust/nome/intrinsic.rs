@@ -355,6 +355,39 @@ pub fn in_inner(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, f
     }
     return in_inner_min(boxes, kids, facts, model, intr, r#box, field);
 }
+pub fn in_content_min(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // D1860: css-flexbox-1 4.5's CONTENT SIZE SUGGESTION in the inline
+    // axis -- the box's MIN-CONTENT SIZE, what its content needs, which is
+    // not its min-content contribution: a definite `width` is the specified
+    // size suggestion, the cap, and not the content. `in-fill-pre` writes
+    // such a width as the box's row (its contribution, which its parent's
+    // fold reads), so a block item with a `width` and only block content
+    // had that width as its automatic minimum and never shrank below it.
+    // Here the box's own `width` is not asked: its in-flow children's
+    // contributions are folded (`in-inner-min`, which does ask theirs).
+    // A row whose content is already its own -- a paragraph's text, a row
+    // flex container's items (`in-flex`), an orthogonal root's turned
+    // size, a box with no `width` -- is read as it is, and so is a
+    // replaced element's (its natural size; its suggestions are
+    // `ar-flex-minimum`'s). A size-contained box with a `width` is not
+    // seen here (its content would count; it should be nought).
+    if sz_is_auto(bm_inline_of(model, r#box)) == 1 {
+        return in_at(intr, r#box, in_min());
+    }
+    if bm_ortho_mode(model, r#box) >= 0 {
+        return in_at(intr, r#box, in_min());
+    }
+    if af_at(facts, r#box, af_replaced()) == 1 {
+        return in_at(intr, r#box, in_min());
+    }
+    if in_sums_items(boxes, model, r#box) == 1 {
+        return in_at(intr, r#box, in_min());
+    }
+    if pa_context(boxes, kids, facts, r#box) == 1 {
+        return in_at(intr, r#box, in_min());
+    }
+    return in_inner_min(boxes, kids, facts, model, intr, r#box, in_min());
+}
 pub(crate) fn in_set(mut intr: &mut crate::port::Cells, r#box: i32, minc: i32, maxc: i32) -> i32 {
     // Write one box's row, growing the arena to reach it. A caller that
     // measured only the paragraphs leaves gaps, and the fold has to

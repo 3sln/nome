@@ -4,12 +4,14 @@
 package tablegrid
 
 import (
+	"nome/blocklayout"
 	"nome/boxtree"
 	"nome/display"
 	"nome/dom"
 	"nome/kwtable"
 	"nome/port"
 	"nome/running"
+	"nome/sizing"
 	"nome/tabledata"
 	"nome/usedlen"
 	"nome/usedtext"
@@ -159,6 +161,25 @@ func tgOne(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var footer int32 = -1
 	var k int32 = 0
 	tgObject(model, grid, grid, -1)
+	// D1861: A TABLE'S `width` IS ITS CONTENT BOX UNDER `box-sizing:
+	// content-box` (css-box-sizing-3 3.1; css-tables-3 3.9.1 takes the
+	// table's width from the property), which table layout reads as a
+	// border box (`tm-want`, `tl-one-width`): so a content-box table's
+	// authored length is kept with its border and padding added. HTML's
+	// UA sheet (its Tables rendering) makes `<table>` `border-box`; a
+	// `display: table` box is `content-box`. The separated model only:
+	// a collapsing table's border is its outer cells' half borders.
+	if el >= 0 {
+		if (usedtext.UtWord(t, rows, el, usedtext.UsBoxSizing(), kwtable.KwtBoxSizing()) != 0) && (usedtext.UtWord(t, rows, el, usedtext.UsBorderCollapse(), kwtable.KwtTableWord()) != 0) {
+			var authored int32 = tabledata.TdAt(model, grid, tabledata.TdWant())
+			var sides int32 = blocklayout.BmAt(model, grid, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, grid, blocklayout.BmEdgesInlineEnd())
+			// BOUND FIRST: Rust refuses `model` lent to `td-set` and
+			// to an argument in it (E0499).
+			if sizing.SzIsAuto(authored) == 0 {
+				tabledata.TdSet(model, grid, tabledata.TdWant(), authored+sides)
+			}
+		}
+	}
 	if usedtext.UtWord(t, rows, el, usedtext.UsBorderCollapse(), kwtable.KwtTableWord()) == 0 {
 		tabledata.TdSet(model, grid, tabledata.TdCollapse(), 1)
 	}
