@@ -1535,7 +1535,9 @@ This stage owns:
   are collected against the room each page leaves) aligns each fragment's
   own stack the same way: only the lines that fragment keeps share its
   content box's width (§10.1: each fragment is finished from Main-Axis
-  Alignment, D1844). **A
+  Alignment, D1844). Lines are not collected against the column's whole
+  height as an unfragmented column's would be (Chrome's behaviour; owner,
+  2026-12-23: keep per-page collection, items stay whole). **A
   `wrap-reverse` container mirrors its lines across its content box
   (§5.2's swapped cross-start and cross-end, D1452)**: a row's from its
   foot, a wrapping column's from its inline end (each fragment of a split
