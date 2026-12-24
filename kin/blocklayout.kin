@@ -5289,9 +5289,17 @@
     (return (lu-none)))
   (return (- room content)))
 
+(defn ^I32 bl-flip-start [^I32 flip]
+  (comment "The box-model field of a child's inline margin on its PARENT's")
+  (comment "start side: its own start one, or its end one when `bl-flip` says")
+  (comment "its `direction` is not the parent's (D1873).")
+  (if (== flip 1) (return (bm-margin-inline-end)))
+  (return (bm-margin-inline-start)))
+
 (defn ^I32 bl-float-at [^Cells frags ^:mut ^Cells kidbuf
                         ^Cells model ^:mut ^Cells flts ^I32 box ^I32 kid
-                        ^I32 f ^I32 avail ^I32 at ^I32 mbs ^I32 room ^I32 pageroom]
+                        ^I32 f ^I32 avail ^I32 at ^I32 mbs ^I32 room ^I32 pageroom
+                        ^I32 flip]
   (comment "A float ALREADY LAID OUT as fragment `f`, kept in the arena: its")
   (comment "margin box goes where `fl-add` says -- as high as it can at or")
   (comment "below `top`, then as far to its side as it can -- and its")
@@ -5299,7 +5307,12 @@
   (comment "already applied clearance before testing the available room.")
   (comment "Answers -1, placing nothing but the arena's hold, for one")
   (comment "`bl-float-defers` sends on.")
-  (let [^I32 mis (bl-margin (bm-at model kid (bm-margin-inline-start)))
+  (comment "D1873: `flip` is `bl-flip`'s: a float whose own `direction` is not")
+  (comment "its parent's has its own END margin on the parent's start side, so")
+  (comment "that one is what the fragment sits past -- `<div dir=rtl")
+  (comment "style=\"float:left;margin-left:10px\">` sat flush left, its margin")
+  (comment "after it, as `bl-bfc-offset` already reads a flipped block's.")
+  (let [^I32 mis (bl-margin (bm-at model kid (bl-flip-start flip)))
         ^I32 mbe (bl-margin (bm-at model kid (bm-margin-block-end)))
         ^I32 w (bl-float-width frags model kid f)
         ^:mut ^I32 h (lu-add mbs (fr-at frags f (ff-block-size)))
@@ -5484,7 +5497,7 @@
                   (do (comment "Placed with no room, so never deferred: it fits.")
                       (bl-float-strip frags boxes tokens kid g natural)
                       (bl-float-at frags kidbuf model flts box kid g avail fat fmbs
-                                   (lu-none) pageroom)
+                                   (lu-none) pageroom (bl-flip facts box kid))
                       (if (!= (fr-at frags g (ff-break)) (fr-complete))
                         (return -2))
                       (return g)))
@@ -5501,7 +5514,7 @@
     (if (>= (bl-token-at tokens kid) 0)
       (bl-float-strip frags boxes tokens kid f natural))
     (let [^I32 got (bl-float-at frags kidbuf model flts box kid f avail
-                                fat fmbs room pageroom)]
+                                fat fmbs room pageroom (bl-flip facts box kid))]
       (if (< got 0)
         (do (bl-float-marker frags links results kidbuf fm lm rm bm kid mode)
             (return -1)))

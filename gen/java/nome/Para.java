@@ -3246,7 +3246,13 @@ final class Para {
         }
         return (size + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart())) + (Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()) + (Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()) + Blocklayout.bmAt(model, box, 3)));
     }
-    public static int paPlaceLine(Port.Cells text, Port.Cells buf, Port.Cells out, Port.Cells owner, Port.Cells metrics, Port.Cells boxes, Port.Cells model, int box, int y0, int i, int lx, int stretch, Port.Cells cum, Port.Cells vis, int ordered, Port.Cells lbs, Port.Cells ext, Port.Cells atomics) {
+    public static int paLineLeftMargin(Port.Cells model, Port.Cells facts, int ab) {
+        if (Adjoin.afAt(facts, ab, Adjoin.afDir()) != Wm.wmLtr()) {
+            return Blocklayout.bmAt(model, ab, Blocklayout.bmMarginInlineEnd());
+        }
+        return Blocklayout.bmAt(model, ab, Blocklayout.bmMarginInlineStart());
+    }
+    public static int paPlaceLine(Port.Cells text, Port.Cells buf, Port.Cells out, Port.Cells owner, Port.Cells metrics, Port.Cells boxes, Port.Cells model, Port.Cells facts, int box, int y0, int i, int lx, int stretch, Port.Cells cum, Port.Cells vis, int ordered, Port.Cells lbs, Port.Cells ext, Port.Cells atomics) {
         // Line `i`'s atomic inlines onto `atomics`, the line starting at
         // `lx`; `pa-place-atomics`' rows, walked as `pa-step` says.
         int end = Lines.lnLineEnd(out, i);
@@ -3270,7 +3276,7 @@ final class Para {
                     if (Blocklayout.bmAt(model, ab, Blocklayout.bmAnchorLine()) == -1) {
                         if (paOuterInline(model, ab) > 0) {
                             if (paExtentWalk(text, buf, owner, ab, lfrom, lto, lwidth, lx, stretch, vis, ordered, ext) == 1) {
-                                int x = Port.cellsAt(ext, 0) + Blocklayout.bmAt(model, ab, Blocklayout.bmMarginInlineStart());
+                                int x = Port.cellsAt(ext, 0) + paLineLeftMargin(model, facts, ab);
                                 int w = Blocklayout.bmAt(model, ab, Blocklayout.bmInlineSize()) + (Blocklayout.bmAt(model, ab, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, ab, Blocklayout.bmEdgesInlineEnd()));
                                 int mt = Blocklayout.bmAt(model, ab, Blocklayout.bmMarginBlockStart());
                                 int h = paMetricAt(metrics, ab, 2) - (mt + Blocklayout.bmAt(model, ab, Blocklayout.bmMarginBlockEnd()));
@@ -3300,7 +3306,7 @@ final class Para {
         }
         return got;
     }
-    public static int paPlaceAtomics(Port.Cells text, Port.Cells buf, Port.Cells out, Port.Cells owner, Port.Cells metrics, Port.Cells boxes, Port.Cells model, int box, int x0, int y0, int align, int rtl, int avail, int indent, Port.Cells bandStart, Port.Cells bandAvail, Port.Cells cum, Port.Cells lbs, Port.Cells ext, Port.Cells atomics) {
+    public static int paPlaceAtomics(Port.Cells text, Port.Cells buf, Port.Cells out, Port.Cells owner, Port.Cells metrics, Port.Cells boxes, Port.Cells model, Port.Cells facts, int box, int x0, int y0, int align, int rtl, int avail, int indent, Port.Cells bandStart, Port.Cells bandAvail, Port.Cells cum, Port.Cells lbs, Port.Cells ext, Port.Cells atomics) {
         // Where each atomic inline on paragraph `box`'s lines is, as
         // `rd-place-atomics`' six-cell rows (D927): the box, the paragraph,
         // and its BORDER box's offset and size inside the paragraph's border
@@ -3328,12 +3334,12 @@ final class Para {
             int stretch = paLineStretch(text, buf, out, i, align, lavail, indent);
             // `band-start` STANDS IN FOR THE VISUAL ORDER, which a
             // logical walk never reads -- see `pa-run-of`.
-            got += paPlaceLine(text, buf, out, owner, metrics, boxes, model, box, y0, i, lx, stretch, cum, bandStart, 0, lbs, ext, atomics);
+            got += paPlaceLine(text, buf, out, owner, metrics, boxes, model, facts, box, y0, i, lx, stretch, cum, bandStart, 0, lbs, ext, atomics);
             i += 1;
         }
         return got;
     }
-    public static int paPlaceAtomicsV(Port.Cells text, Port.Cells buf, Port.Cells out, Port.Cells owner, Port.Cells metrics, Port.Cells boxes, Port.Cells model, int box, int x0, int y0, int align, int rtl, int avail, int indent, Port.Cells bandStart, Port.Cells bandAvail, Port.Cells cum, Port.Cells levels, Port.Cells glevels, Port.Cells vis, Port.Cells lbs, Port.Cells ext, Port.Cells atomics) {
+    public static int paPlaceAtomicsV(Port.Cells text, Port.Cells buf, Port.Cells out, Port.Cells owner, Port.Cells metrics, Port.Cells boxes, Port.Cells model, Port.Cells facts, int box, int x0, int y0, int align, int rtl, int avail, int indent, Port.Cells bandStart, Port.Cells bandAvail, Port.Cells cum, Port.Cells levels, Port.Cells glevels, Port.Cells vis, Port.Cells lbs, Port.Cells ext, Port.Cells atomics) {
         // `pa-place-atomics` with each line walked in VISUAL order: `levels`
         // is `pa-bidi-levels`' answer, and `glevels` and `vis` are scratch
         // for `pa-visual-glyphs`, once a line -- so an atomic inline in
@@ -3379,7 +3385,7 @@ final class Para {
             } else {
                 paVisualGlyphs(buf, text, out, i, levels, glevels, vis);
             }
-            got += paPlaceLine(text, buf, out, owner, metrics, boxes, model, box, y0, i, lx, stretch, cum, vis, 1, lbs, ext, atomics);
+            got += paPlaceLine(text, buf, out, owner, metrics, boxes, model, facts, box, y0, i, lx, stretch, cum, vis, 1, lbs, ext, atomics);
             i += 1;
         }
         return got;

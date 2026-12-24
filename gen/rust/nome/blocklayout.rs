@@ -5433,7 +5433,16 @@ pub(crate) fn bl_pend_room(room: i32, content: i32) -> i32 {
     }
     return room - content;
 }
-pub(crate) fn bl_float_at(frags: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, r#box: i32, kid: i32, f: i32, avail: i32, at: i32, mbs: i32, room: i32, pageroom: i32) -> i32 {
+pub(crate) fn bl_flip_start(flip: i32) -> i32 {
+    // The box-model field of a child's inline margin on its PARENT's
+    // start side: its own start one, or its end one when `bl-flip` says
+    // its `direction` is not the parent's (D1873).
+    if flip == 1 {
+        return bm_margin_inline_end();
+    }
+    return bm_margin_inline_start();
+}
+pub(crate) fn bl_float_at(frags: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, r#box: i32, kid: i32, f: i32, avail: i32, at: i32, mbs: i32, room: i32, pageroom: i32, flip: i32) -> i32 {
     // A float ALREADY LAID OUT as fragment `f`, kept in the arena: its
     // margin box goes where `fl-add` says -- as high as it can at or
     // below `top`, then as far to its side as it can -- and its
@@ -5441,7 +5450,12 @@ pub(crate) fn bl_float_at(frags: &mut crate::port::Cells, mut kidbuf: &mut crate
     // already applied clearance before testing the available room.
     // Answers -1, placing nothing but the arena's hold, for one
     // `bl-float-defers` sends on.
-    let mis: i32 = bl_margin(bm_at(model, kid, bm_margin_inline_start()));
+    // D1873: `flip` is `bl-flip`'s: a float whose own `direction` is not
+    // its parent's has its own END margin on the parent's start side, so
+    // that one is what the fragment sits past -- `<div dir=rtl
+    // style="float:left;margin-left:10px">` sat flush left, its margin
+    // after it, as `bl-bfc-offset` already reads a flipped block's.
+    let mis: i32 = bl_margin(bm_at(model, kid, bl_flip_start(flip)));
     let mbe: i32 = bl_margin(bm_at(model, kid, bm_margin_block_end()));
     let w: i32 = bl_float_width(frags, model, kid, f);
     let mut h: i32 = lu_add(mbs, fr_at(frags, f, ff_block_size()));
@@ -5602,7 +5616,7 @@ pub(crate) fn bl_float_kid(mut frags: &mut crate::port::Cells, mut links: &mut c
             if bl_float_whole(frags, boxes, brk, lines, tokens, kid, fm / fr_stride(), g, fh, pageroom, kind) == 0 {
                 // Placed with no room, so never deferred: it fits.
                 bl_float_strip(frags, boxes, tokens, kid, g, natural);
-                bl_float_at(frags, kidbuf, model, flts, r#box, kid, g, avail, fat, fmbs, lu_none(), pageroom);
+                bl_float_at(frags, kidbuf, model, flts, r#box, kid, g, avail, fat, fmbs, lu_none(), pageroom, bl_flip(facts, r#box, kid));
                 if fr_at(frags, g, ff_break()) != fr_complete() {
                     return -2;
                 }
@@ -5620,7 +5634,7 @@ pub(crate) fn bl_float_kid(mut frags: &mut crate::port::Cells, mut links: &mut c
     if bl_token_at(tokens, kid) >= 0 {
         bl_float_strip(frags, boxes, tokens, kid, f, natural);
     }
-    let got: i32 = bl_float_at(frags, kidbuf, model, flts, r#box, kid, f, avail, fat, fmbs, room, pageroom);
+    let got: i32 = bl_float_at(frags, kidbuf, model, flts, r#box, kid, f, avail, fat, fmbs, room, pageroom, bl_flip(facts, r#box, kid));
     if got < 0 {
         bl_float_marker(frags, links, results, kidbuf, fm, lm, rm, bm, kid, mode);
         return -1;

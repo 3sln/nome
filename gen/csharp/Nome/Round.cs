@@ -8895,6 +8895,20 @@ internal static class Round {
         Port.CellsPush(placed, Geom.GmY(li, lb, mode, Wm.WmLtr(), pw, ph, cw, ch));
         return frag;
     }
+    internal static int RdFxMargin(Port.Cells model, Port.Cells facts, int box, int side) {
+        int field = Blocklayout.BmMarginInlineStart();
+        if (side == 1) {
+            field = Blocklayout.BmMarginInlineEnd();
+        }
+        if (Adjoin.AfAt(facts, box, Adjoin.AfDir()) != Wm.WmLtr()) {
+            if (side == 1) {
+                field = Blocklayout.BmMarginInlineStart();
+            } else {
+                field = Blocklayout.BmMarginInlineEnd();
+            }
+        }
+        return Blocklayout.BmAt(model, box, field);
+    }
     internal static int RdFxOne(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells fxtokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells @fixed, int page, int i, int avail, int room, int mode, int dir, int oi, int ob, int pga, int pgr) {
         // One fixed box on one page, appended to the placements.
         // `oi` and `ob` are where the containing block's padding box starts
@@ -8943,13 +8957,13 @@ internal static class Round {
         // border-box one escaped only while D1232's walk froze it as a length.
         // A WIDTH `rd-abs-widths` PRE-SOLVED (D1240) is `auto` again here,
         // solved against the containing block as laid out.
-        Positioned.PoInline(avail, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()), RdFxSize(model, box, avail), ls, le, Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()), RdFxAt(@fixed, i, RdFxInlineHypo()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMin()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMax()), rtl, poi);
+        Positioned.PoInline(avail, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()), RdFxSize(model, box, avail), ls, le, RdFxMargin(model, facts, box, 0), RdFxMargin(model, facts, box, 1), RdFxAt(@fixed, i, RdFxInlineHypo()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMin()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMax()), rtl, poi);
         // D1557: A SOLE ITEM CENTRED OR END-ALIGNED inline is solved again
         // from its static position less half or all of the margin box the
         // first solve sized (`rd-fx-hypo-inline`).
         if ((RdFxAt(@fixed, i, RdFxDir()) & 12) != 0) {
             int mbox = (Positioned.PoSize(poi) + (Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()))) + (Positioned.PoMarginStart(poi) + Positioned.PoMarginEnd(poi));
-            Positioned.PoInline(avail, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()), RdFxSize(model, box, avail), ls, le, Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()), RdFxHypoInline(@fixed, i, mbox), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMin()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMax()), rtl, poi);
+            Positioned.PoInline(avail, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()), RdFxSize(model, box, avail), ls, le, RdFxMargin(model, facts, box, 0), RdFxMargin(model, facts, box, 1), RdFxHypoInline(@fixed, i, mbox), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMin()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMax()), rtl, poi);
         }
         // AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
         // box's own inline size against the space it is given, so the
@@ -9009,7 +9023,17 @@ internal static class Round {
         }
         // A formatting context of its own, so no float reaches it (D978).
         Port.CellsDrop(flts, 0);
-        int inner = Lu.LuAdd(Positioned.PoSize(poi), Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()));
+        // D1872: AND THE SPACE IS THE MARGIN BOX. `bl-layout` solves an
+        // `auto` width by 10.3.3 -- the space less the box's margins and
+        // edges -- so the border box alone as the space took the margins off
+        // the ladder's width a second time: a static-position box with
+        // `margin-right: 10px` holding a 120px block was 110px. 10.3.7 takes
+        // the margins off the AVAILABLE width, which the ladder already did;
+        // 10.3.3 zeroes an `auto` margin beside an `auto` width, as
+        // `bl-margin` does. A width that is a length (the size cell written
+        // above) is that length in any space: a guard for it was a mutant
+        // no fixture could tell from its removal.
+        int inner = Lu.LuAdd(Positioned.PoSize(poi), (Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd())) + (Blocklayout.BlMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart())) + Blocklayout.BlMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()))));
         int frag = Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, box, inner, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
         // 10.6.4's `content` is the CONTENT height (P8.9 CD40): the
         // fragment is the border box, and `po-block` adds the edges back,

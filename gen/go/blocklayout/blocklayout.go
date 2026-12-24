@@ -5850,7 +5850,17 @@ func blPendRoom(room int32, content int32) int32 {
 	return room - content
 }
 
-func blFloatAt(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, flts *port.Cells, box int32, kid int32, f int32, avail int32, at int32, mbs int32, room int32, pageroom int32) int32 {
+func blFlipStart(flip int32) int32 {
+	// The box-model field of a child's inline margin on its PARENT's
+	// start side: its own start one, or its end one when `bl-flip` says
+	// its `direction` is not the parent's (D1873).
+	if flip == 1 {
+		return BmMarginInlineEnd()
+	}
+	return BmMarginInlineStart()
+}
+
+func blFloatAt(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, flts *port.Cells, box int32, kid int32, f int32, avail int32, at int32, mbs int32, room int32, pageroom int32, flip int32) int32 {
 	// A float ALREADY LAID OUT as fragment `f`, kept in the arena: its
 	// margin box goes where `fl-add` says -- as high as it can at or
 	// below `top`, then as far to its side as it can -- and its
@@ -5858,7 +5868,12 @@ func blFloatAt(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, flts *p
 	// already applied clearance before testing the available room.
 	// Answers -1, placing nothing but the arena's hold, for one
 	// `bl-float-defers` sends on.
-	var mis int32 = BlMargin(BmAt(model, kid, BmMarginInlineStart()))
+	// D1873: `flip` is `bl-flip`'s: a float whose own `direction` is not
+	// its parent's has its own END margin on the parent's start side, so
+	// that one is what the fragment sits past -- `<div dir=rtl
+	// style="float:left;margin-left:10px">` sat flush left, its margin
+	// after it, as `bl-bfc-offset` already reads a flipped block's.
+	var mis int32 = BlMargin(BmAt(model, kid, blFlipStart(flip)))
 	var mbe int32 = BlMargin(BmAt(model, kid, BmMarginBlockEnd()))
 	var w int32 = blFloatWidth(frags, model, kid, f)
 	var h int32 = lu.LuAdd(mbs, fragment.FrAt(frags, f, fragment.FfBlockSize()))
@@ -6025,7 +6040,7 @@ func blFloatKid(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 			if blFloatWhole(frags, boxes, brk, lines, tokens, kid, fm/fragment.FrStride(), g, fh, pageroom, kind) == 0 {
 				// Placed with no room, so never deferred: it fits.
 				blFloatStrip(frags, boxes, tokens, kid, g, natural)
-				blFloatAt(frags, kidbuf, model, flts, box, kid, g, avail, fat, fmbs, lu.LuNone(), pageroom)
+				blFloatAt(frags, kidbuf, model, flts, box, kid, g, avail, fat, fmbs, lu.LuNone(), pageroom, BlFlip(facts, box, kid))
 				if fragment.FrAt(frags, g, fragment.FfBreak()) != fragment.FrComplete() {
 					return -2
 				}
@@ -6043,7 +6058,7 @@ func blFloatKid(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	if BlTokenAt(tokens, kid) >= 0 {
 		blFloatStrip(frags, boxes, tokens, kid, f, natural)
 	}
-	var got int32 = blFloatAt(frags, kidbuf, model, flts, box, kid, f, avail, fat, fmbs, room, pageroom)
+	var got int32 = blFloatAt(frags, kidbuf, model, flts, box, kid, f, avail, fat, fmbs, room, pageroom, BlFlip(facts, box, kid))
 	if got < 0 {
 		blFloatMarker(frags, links, results, kidbuf, fm, lm, rm, bm, kid, mode)
 		return -1

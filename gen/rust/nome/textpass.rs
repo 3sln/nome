@@ -3654,7 +3654,7 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     let x0: i32 = bm_at(model, b, bm_edges_inline_start());
     let y0: i32 = bm_at(model, b, bm_edges_block_start());
     let arow0: i32 = crate::port::cells_len(atomics);
-    pa_place_atomics_v(cps, buf, out, owner, lmetrics, boxes, model, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), lbs, &mut crate::port::Cells::new(), atomics);
+    pa_place_atomics_v(cps, buf, out, owner, lmetrics, boxes, model, facts, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), lbs, &mut crate::port::Cells::new(), atomics);
     tp_abs_anchors_drawn(facts, model, cps, buf, out, owner, levels, x0, align, prtl, avail, indent, bstart, bavail);
     if (crate::port::cells_len(orient) > 0) && (ut_writing_mode(t, rows, el) == wm_vertical_lr()) {
         tp_mirror_atomics_lr(out, owner, lmetrics, model, b, y0, count, cum, lbs, arow0, atomics);

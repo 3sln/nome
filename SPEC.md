@@ -6107,6 +6107,20 @@ nought (a minimum). A compressible picture's minimum stays nought, a box
 other box already did), and an orthogonal flow root its turned border box --
 turned whether or not its inline size is definite (D1867).
 
+An absolutely positioned or fixed box's `auto` width is §10.3.7's shrink-to-fit
+fit, its own margins, borders and padding taken off the AVAILABLE width by the
+ladder (`po-inline`); the box is then laid out with its margin box as the space
+(`rd-fx-one`), so block layout's own §10.3.3 solve lands on that width and does
+not take the margins off again (D1872). The ladder is solved on the physical,
+direction-invariant inline order its insets are written in, while the box
+model's margins are logical in the box's own `direction`: a box whose
+`direction` is `rtl` has its `margin-left` as its inline-end margin, so the
+ladder reads its margins swapped (`rd-fx-margin`), as a float placed in a
+parent of the other direction (`bl-float-at`, `bl-flip`) and an atomic inline
+on its line (`pa-line-left-margin`) do (D1873). A flex item, a grid item and a
+table whose `direction` is not their container's still take their own start
+margin on the container's start side.
+
 An atomic inline (a picture, an inline `<svg>`, `<math>`, a form control or an
 inline-block) is placed from the placement of the paragraph whose line holds it
 (D927, D944). Projection places the atomics on a line inside an inline-block, in

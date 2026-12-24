@@ -3319,7 +3319,7 @@
           ^I32 x0 (bm-at model b (bm-edges-inline-start))
           ^I32 y0 (bm-at model b (bm-edges-block-start))]
       (let [^I32 arow0 (cells-len atomics)]
-        (pa-place-atomics-v cps buf out owner lmetrics boxes model b x0 y0 align
+        (pa-place-atomics-v cps buf out owner lmetrics boxes model facts b x0 y0 align
                             prtl avail indent bstart bavail cum levels
                             (new-cells) (new-cells) lbs (new-cells) atomics)
         (tp-abs-anchors-drawn facts model cps buf out owner levels x0 align prtl

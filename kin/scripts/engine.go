@@ -6616,6 +6616,64 @@ func main() {
         check("D1868 a cyclic percentage max-width is none for the contribution",vis(hz,oc,`<div class=y style="float:left"><div class=k style="width:250px;max-width:50%;height:10px">x</div></div>`,false),"1 p0 [Y0,0,16000,640 K0,0,8000,640]")
         check("D1868 (control) a cyclic percentage min-width is nought for it",vis(hz,oc,`<div class=y style="float:left"><div class=k style="min-width:50%;height:10px">xxxx</div></div>`,false),"1 p0 [Y0,0,3072,640 K0,0,3072,640]")
         check("D1868 a picture's max-width",vis(hz,oc,`<div class=y style="float:left"><svg width="250" height="10" style="display:block;max-width:100px"></svg></div>`,false),"1 p0 [Y0,0,6400,640]")
+        // D1872 (found by D1867). CSS 2.1 10.3.7, css-position-3 4.1: an
+        // absolutely positioned box's shrink-to-fit width is
+        // min(max(preferred minimum, available), preferred), its own margins,
+        // borders and padding taken off the AVAILABLE width. The ladder did
+        // that, then laid the box out in its border box as the space, and
+        // block layout solved the auto width by 10.3.3 again, taking the
+        // margins off a second time: margin-right:10px around a 120px block
+        // was 110px. D1873: a box whose own direction is not the frame it is
+        // placed in has margin-left on the left -- an rtl absolute box, float
+        // or inline-block took its own START margin as the left one.
+        // Local headless Chrome the same colour bounds for every row
+        // (data/d1872/chrome.txt).
+        ab120:=`<div style="width:120px;height:10px"></div>`
+        rtlp:=oc+`html{direction:rtl}`
+        vrlh:=oc+`html{writing-mode:vertical-rl}`
+        check("D1872 an absolute box at its static position keeps its end margin out of its width",vis(hz,oc,`<div class=y style="position:absolute;margin-right:10px">`+ab120+`</div>`,false),"1 p0 [Y0,0,7680,640]")
+        check("D1872 and its start margin",vis(hz,oc,`<div class=y style="position:absolute;margin-left:10px">`+ab120+`</div>`,false),"1 p0 [Y640,0,7680,640]")
+        check("D1872 and both",vis(hz,oc,`<div class=y style="position:absolute;margin:0 10px">`+ab120+`</div>`,false),"1 p0 [Y640,0,7680,640]")
+        check("D1872 its padding outside the content width",vis(hz,oc,`<div class=y style="position:absolute;margin-right:10px;padding-right:5px">`+ab120+`</div>`,false),"1 p0 [Y0,0,8000,640]")
+        check("D1872 a border-box one",vis(hz,oc,`<div class=y style="position:absolute;margin-right:10px;padding:0 5px;box-sizing:border-box">`+ab120+`</div>`,false),"1 p0 [Y0,0,8320,640]")
+        check("D1872 its text",vis(hz,oc,`<div class=y style="position:absolute;margin-right:10px">xxxx</div>`,false),"1 p0 [Y0,0,3072,1920]")
+        check("D1872 a fixed box",vis(hz,oc,`<div class=y style="position:fixed;margin-right:10px">`+ab120+`</div>`,false),"1 p0 [Y0,0,7680,640]")
+        check("D1872 a percentage margin",vis(hz,oc,`<div class=y style="position:absolute;margin-right:5%">`+ab120+`</div>`,false),"1 p0 [Y0,0,7680,640]")
+        check("D1872 a negative one",vis(hz,oc,`<div class=y style="position:absolute;margin-right:-10px">`+ab120+`</div>`,false),"1 p0 [Y0,0,7680,640]")
+        check("D1872 text wider than the page fills the available width, 380px",vis(hz,oc,`<div class=y style="position:absolute;margin-right:20px">xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx</div>`,false),"1 p0 [Y0,0,24320,3840]")
+        check("D1872 in a positioned containing block, 200 - 50 = 150px",vis(hz,oc,`<div style="position:relative;width:200px;height:50px"><div class=y style="position:absolute;margin-right:30px;margin-left:20px">xxxx xxxx xxxx xxxx</div></div>`,false),"1 p0 [Y1280,0,9600,3840]")
+        check("D1872 at an indented static position",vis(hz,oc,`<div style="padding-left:50px"><div class=y style="position:absolute;margin-right:10px">`+ab120+`</div></div>`,false),"1 p0 [Y3200,0,7680,640]")
+        check("D1872 an absolute box in an absolute box",vis(hz,oc,`<div style="position:absolute;margin-right:10px"><div class=y style="position:absolute;margin-right:10px">`+ab120+`</div></div>`,false),"1 p0 [Y0,0,7680,640]")
+        check("D1872 vertical-rl: its block-end margin",vis(vrl,vrlh,`<div class=y style="position:absolute;margin-bottom:10px"><div style="height:120px;width:10px"></div></div>`,false),"1 p0 [Y24960,0,640,7680]")
+        check("D1872 vertical-lr",vis(vlr,oc+`html{writing-mode:vertical-lr}`,`<div class=y style="position:absolute;margin-bottom:10px"><div style="height:120px;width:10px"></div></div>`,false),"1 p0 [Y0,0,640,7680]")
+        check("D1872 in a parallel vertical-lr root (D1864)",vis(vrl,vrlh,`<div style="writing-mode:vertical-lr;width:200px;height:200px"><div style="position:relative;width:100px;height:200px"><div class=y style="position:absolute;margin-bottom:10px"><div style="height:120px;width:10px"></div></div></div></div>`,false),"1 p0 [Y12800,0,640,7680]")
+        check("D1872 (control) left:0, pre-solved",vis(hz,oc,`<div class=y style="position:absolute;left:0;margin-right:10px">`+ab120+`</div>`,false),"1 p0 [Y0,0,7680,640]")
+        check("D1872 (control) a min-width over it",vis(hz,oc,`<div class=y style="position:absolute;margin-right:10px;min-width:150px">`+ab120+`</div>`,false),"1 p0 [Y0,0,9600,640]")
+        check("D1872 (control) a max-width under it",vis(hz,oc,`<div class=y style="position:absolute;margin-right:10px;max-width:100px">`+ab120+`</div>`,false),"1 p0 [Y0,0,6400,640]")
+        check("D1872 (control) an orthogonal absolute box",vis(hz,oc,`<div class=y style="position:absolute;writing-mode:vertical-rl;margin-bottom:10px;margin-right:7px"><div style="height:120px;width:10px"></div></div>`,false),"1 p0 [Y0,0,640,7680]")
+        check("D1872 (control) a float",vis(hz,oc,`<div class=y style="float:left;margin-right:10px">`+ab120+`</div>`,false),"1 p0 [Y0,0,7680,640]")
+        check("D1873 an rtl absolute box's margin-left is on its left",vis(hz,oc,`<div class=y dir=rtl style="position:absolute;margin-left:10px">`+ab120+`</div>`,false),"1 p0 [Y640,0,7680,640]")
+        check("D1873 and its margin-right with right:0",vis(hz,oc,`<div class=y dir=rtl style="position:absolute;margin-right:10px;right:0">`+ab120+`</div>`,false),"1 p0 [Y17280,0,7680,640]")
+        check("D1873 and margin-left:auto takes the slack",vis(hz,oc,`<div class=y dir=rtl style="position:absolute;left:0;right:0;width:100px;margin-left:auto;margin-right:20px;height:10px"></div>`,false),"1 p0 [Y17920,0,6400,640]")
+        check("D1873 and over-constrained in an ltr containing block",vis(hz,oc,`<div class=y dir=rtl style="position:absolute;left:10px;right:10px;width:100px;margin-left:5px;height:10px"></div>`,false),"1 p0 [Y960,0,6400,640]")
+        check("D1873 a fixed one",vis(hz,oc,`<div class=y dir=rtl style="position:fixed;left:0;margin-left:30px;width:50px;height:10px"></div>`,false),"1 p0 [Y1920,0,3200,640]")
+        check("D1873 an rtl page's absolute box at its static position: margin-left",vis(hz,rtlp,`<div class=y style="position:absolute;margin-left:10px">`+ab120+`</div>`,false),"1 p0 [Y17920,0,7680,640]")
+        check("D1873 and margin-right",vis(hz,rtlp,`<div class=y style="position:absolute;margin-right:10px">`+ab120+`</div>`,false),"1 p0 [Y17280,0,7680,640]")
+        check("D1873 and its text",vis(hz,rtlp,`<div class=y style="position:absolute;margin-left:20px;margin-right:5px">xxxx</div>`,false),"1 p0 [Y22208,0,3072,1920]")
+        check("D1873 an rtl box on a vertical-rl page: margin-top with top:0",vis(vrl,vrlh,`<div class=y dir=rtl style="position:absolute;margin-top:10px;top:0"><div style="height:120px;width:10px"></div></div>`,false),"1 p0 [Y24960,640,640,7680]")
+        check("D1873 and margin-bottom at its static position",vis(vrl,vrlh,`<div class=y dir=rtl style="position:absolute;margin-bottom:10px"><div style="height:120px;width:10px"></div></div>`,false),"1 p0 [Y24960,0,640,7680]")
+        check("D1873 an rtl float's margin-left",vis(hz,oc,`<div class=y dir=rtl style="float:left;margin-left:10px;width:120px;height:10px"></div>`,false),"1 p0 [Y640,0,7680,640]")
+        check("D1873 and its margin-right before the next float",vis(hz,oc,`<div class=y dir=rtl style="float:left;margin-right:30px;width:120px;height:10px"></div><div class=r style="float:left;width:20px;height:10px"></div>`,false),"1 p0 [Y0,0,7680,640 R9600,0,1280,640]")
+        check("D1873 an ltr float's margin-left on an rtl page",vis(hz,rtlp,`<div class=y dir=ltr style="float:left;margin-left:10px;width:120px;height:10px"></div>`,false),"1 p0 [Y640,0,7680,640]")
+        check("D1873 an rtl float in a line",vis(hz,oc,`<p>x<span class=y dir=rtl style="float:left;margin-left:10px;width:120px;height:10px"></span></p>`,false),"1 p0 [Y640,0,7680,640]")
+        check("D1873 an rtl inline-block's margin-left",vis(hz,oc,`<div><span class=y dir=rtl style="display:inline-block;margin-left:10px;width:120px;height:10px"></span></div>`,false),"1 p0 [Y640,661,7680,640]")
+        check("D1873 and its margin-right before the next one",vis(hz,oc,`<div><span class=y dir=rtl style="display:inline-block;margin-right:30px;width:120px;height:10px"></span><span class=r style="display:inline-block;width:20px;height:10px"></span></div>`,false),"1 p0 [Y0,661,7680,640 R9600,661,1280,640]")
+        check("D1873 an rtl page's inline-block: margin-left",vis(hz,rtlp,`<div><span class=y style="display:inline-block;margin-left:10px;width:120px;height:10px"></span></div>`,false),"1 p0 [Y17920,661,7680,640]")
+        check("D1873 and an rtl page inline-block's margin-right",vis(hz,rtlp,`<div><span class=y style="display:inline-block;margin-right:10px;width:120px;height:10px"></span></div>`,false),"1 p0 [Y17280,661,7680,640]")
+        check("D1872 an ltr absolute box on an rtl page",vis(hz,rtlp,`<div class=y dir=ltr style="position:absolute;margin-right:10px">`+ab120+`</div>`,false),"1 p0 [Y17280,0,7680,640]")
+        check("D1873 (control) an ltr inline-block on an rtl page",vis(hz,rtlp,`<div><span class=y dir=ltr style="display:inline-block;margin-left:10px;width:120px;height:10px"></span></div>`,false),"1 p0 [Y17920,661,7680,640]")
+        check("D1873 an rtl right float's margin-right",vis(hz,oc,`<div class=y dir=rtl style="float:right;margin-right:10px;width:120px;height:10px"></div>`,false),"1 p0 [Y17280,0,7680,640]")
+        check("D1873 (control) an rtl block",vis(hz,oc,`<div class=y dir=rtl style="width:120px;margin-left:10px;height:10px"></div>`,false),"1 p0 [Y640,0,7680,640]")
 
         // CSS Flexbox 12, Break 4.4. On 200px pages the 150px lead leaves
         // 50px. The outer 10px items bracket 280px = 40 + 200 + 40.

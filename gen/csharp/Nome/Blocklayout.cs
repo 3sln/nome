@@ -5410,7 +5410,16 @@ internal static class Blocklayout {
         }
         return room - content;
     }
-    internal static int BlFloatAt(Port.Cells frags, Port.Cells kidbuf, Port.Cells model, Port.Cells flts, int box, int kid, int f, int avail, int at, int mbs, int room, int pageroom) {
+    internal static int BlFlipStart(int flip) {
+        // The box-model field of a child's inline margin on its PARENT's
+        // start side: its own start one, or its end one when `bl-flip` says
+        // its `direction` is not the parent's (D1873).
+        if (flip == 1) {
+            return BmMarginInlineEnd();
+        }
+        return BmMarginInlineStart();
+    }
+    internal static int BlFloatAt(Port.Cells frags, Port.Cells kidbuf, Port.Cells model, Port.Cells flts, int box, int kid, int f, int avail, int at, int mbs, int room, int pageroom, int flip) {
         // A float ALREADY LAID OUT as fragment `f`, kept in the arena: its
         // margin box goes where `fl-add` says -- as high as it can at or
         // below `top`, then as far to its side as it can -- and its
@@ -5418,7 +5427,12 @@ internal static class Blocklayout {
         // already applied clearance before testing the available room.
         // Answers -1, placing nothing but the arena's hold, for one
         // `bl-float-defers` sends on.
-        int mis = BlMargin(BmAt(model, kid, BmMarginInlineStart()));
+        // D1873: `flip` is `bl-flip`'s: a float whose own `direction` is not
+        // its parent's has its own END margin on the parent's start side, so
+        // that one is what the fragment sits past -- `<div dir=rtl
+        // style="float:left;margin-left:10px">` sat flush left, its margin
+        // after it, as `bl-bfc-offset` already reads a flipped block's.
+        int mis = BlMargin(BmAt(model, kid, BlFlipStart(flip)));
         int mbe = BlMargin(BmAt(model, kid, BmMarginBlockEnd()));
         int w = BlFloatWidth(frags, model, kid, f);
         int h = Lu.LuAdd(mbs, Fragment.FrAt(frags, f, Fragment.FfBlockSize()));
@@ -5579,7 +5593,7 @@ internal static class Blocklayout {
                 if (BlFloatWhole(frags, boxes, brk, lines, tokens, kid, fm / Fragment.FrStride(), g, fh, pageroom, kind) == 0) {
                     // Placed with no room, so never deferred: it fits.
                     BlFloatStrip(frags, boxes, tokens, kid, g, natural);
-                    BlFloatAt(frags, kidbuf, model, flts, box, kid, g, avail, fat, fmbs, Lu.LuNone(), pageroom);
+                    BlFloatAt(frags, kidbuf, model, flts, box, kid, g, avail, fat, fmbs, Lu.LuNone(), pageroom, BlFlip(facts, box, kid));
                     if (Fragment.FrAt(frags, g, Fragment.FfBreak()) != Fragment.FrComplete()) {
                         return -2;
                     }
@@ -5597,7 +5611,7 @@ internal static class Blocklayout {
         if (BlTokenAt(tokens, kid) >= 0) {
             BlFloatStrip(frags, boxes, tokens, kid, f, natural);
         }
-        int got = BlFloatAt(frags, kidbuf, model, flts, box, kid, f, avail, fat, fmbs, room, pageroom);
+        int got = BlFloatAt(frags, kidbuf, model, flts, box, kid, f, avail, fat, fmbs, room, pageroom, BlFlip(facts, box, kid));
         if (got < 0) {
             BlFloatMarker(frags, links, results, kidbuf, fm, lm, rm, bm, kid, mode);
             return -1;

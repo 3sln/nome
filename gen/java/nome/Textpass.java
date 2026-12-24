@@ -3595,7 +3595,7 @@ final class Textpass {
         int x0 = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart());
         int y0 = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart());
         int arow0 = Port.cellsLen(atomics);
-        Para.paPlaceAtomicsV(cps, buf, out, owner, lmetrics, boxes, model, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, Port.newCells(), Port.newCells(), lbs, Port.newCells(), atomics);
+        Para.paPlaceAtomicsV(cps, buf, out, owner, lmetrics, boxes, model, facts, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, Port.newCells(), Port.newCells(), lbs, Port.newCells(), atomics);
         tpAbsAnchorsDrawn(facts, model, cps, buf, out, owner, levels, x0, align, prtl, avail, indent, bstart, bavail);
         if ((Port.cellsLen(orient) > 0) && (Usedtext.utWritingMode(t, rows, el) == Wm.wmVerticalLr())) {
             tpMirrorAtomicsLr(out, owner, lmetrics, model, b, y0, count, cum, lbs, arow0, atomics);

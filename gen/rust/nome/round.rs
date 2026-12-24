@@ -8928,6 +8928,20 @@ pub(crate) fn rd_fx_ortho(mut frags: &mut crate::port::Cells, mut links: &mut cr
     crate::port::cells_push(placed, gm_y(li, lb, mode, wm_ltr(), pw, ph, cw, ch));
     return frag;
 }
+pub(crate) fn rd_fx_margin(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, r#box: i32, side: i32) -> i32 {
+    let mut field: i32 = bm_margin_inline_start();
+    if side == 1 {
+        field = bm_margin_inline_end();
+    }
+    if af_at(facts, r#box, af_dir()) != wm_ltr() {
+        if side == 1 {
+            field = bm_margin_inline_start();
+        } else {
+            field = bm_margin_inline_end();
+        }
+    }
+    return bm_at(model, r#box, field);
+}
 pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, page: i32, i: i32, avail: i32, room: i32, mode: i32, dir: i32, oi: i32, ob: i32, pga: i32, pgr: i32) -> i32 {
     // One fixed box on one page, appended to the placements.
     // `oi` and `ob` are where the containing block's padding box starts
@@ -8976,13 +8990,13 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     // border-box one escaped only while D1232's walk froze it as a length.
     // A WIDTH `rd-abs-widths` PRE-SOLVED (D1240) is `auto` again here,
     // solved against the containing block as laid out.
-    po_inline(avail, bm_at(model, r#box, bm_edges_inline_start()), 0, 0, bm_at(model, r#box, bm_edges_inline_end()), rd_fx_size(model, r#box, avail), ls, le, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), rd_fx_at(fixed, i, rd_fx_inline_hypo()), bl_in_at(intr, r#box, bl_in_min()), bl_in_at(intr, r#box, bl_in_max()), rtl, poi);
+    po_inline(avail, bm_at(model, r#box, bm_edges_inline_start()), 0, 0, bm_at(model, r#box, bm_edges_inline_end()), rd_fx_size(model, r#box, avail), ls, le, rd_fx_margin(model, facts, r#box, 0), rd_fx_margin(model, facts, r#box, 1), rd_fx_at(fixed, i, rd_fx_inline_hypo()), bl_in_at(intr, r#box, bl_in_min()), bl_in_at(intr, r#box, bl_in_max()), rtl, poi);
     // D1557: A SOLE ITEM CENTRED OR END-ALIGNED inline is solved again
     // from its static position less half or all of the margin box the
     // first solve sized (`rd-fx-hypo-inline`).
     if (rd_fx_at(fixed, i, rd_fx_dir()) & 12) != 0 {
         let mbox: i32 = (po_size(poi) + (bm_at(model, r#box, bm_edges_inline_start()) + bm_at(model, r#box, bm_edges_inline_end()))) + (po_margin_start(poi) + po_margin_end(poi));
-        po_inline(avail, bm_at(model, r#box, bm_edges_inline_start()), 0, 0, bm_at(model, r#box, bm_edges_inline_end()), rd_fx_size(model, r#box, avail), ls, le, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), rd_fx_hypo_inline(fixed, i, mbox), bl_in_at(intr, r#box, bl_in_min()), bl_in_at(intr, r#box, bl_in_max()), rtl, poi);
+        po_inline(avail, bm_at(model, r#box, bm_edges_inline_start()), 0, 0, bm_at(model, r#box, bm_edges_inline_end()), rd_fx_size(model, r#box, avail), ls, le, rd_fx_margin(model, facts, r#box, 0), rd_fx_margin(model, facts, r#box, 1), rd_fx_hypo_inline(fixed, i, mbox), bl_in_at(intr, r#box, bl_in_min()), bl_in_at(intr, r#box, bl_in_max()), rtl, poi);
     }
     // AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
     // box's own inline size against the space it is given, so the
@@ -9042,7 +9056,17 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     }
     // A formatting context of its own, so no float reaches it (D978).
     crate::port::cells_drop(flts, 0);
-    let inner: i32 = lu_add(po_size(poi), bm_at(model, r#box, bm_edges_inline_start()) + bm_at(model, r#box, bm_edges_inline_end()));
+    // D1872: AND THE SPACE IS THE MARGIN BOX. `bl-layout` solves an
+    // `auto` width by 10.3.3 -- the space less the box's margins and
+    // edges -- so the border box alone as the space took the margins off
+    // the ladder's width a second time: a static-position box with
+    // `margin-right: 10px` holding a 120px block was 110px. 10.3.7 takes
+    // the margins off the AVAILABLE width, which the ladder already did;
+    // 10.3.3 zeroes an `auto` margin beside an `auto` width, as
+    // `bl-margin` does. A width that is a length (the size cell written
+    // above) is that length in any space: a guard for it was a mutant
+    // no fixture could tell from its removal.
+    let inner: i32 = lu_add(po_size(poi), (bm_at(model, r#box, bm_edges_inline_start()) + bm_at(model, r#box, bm_edges_inline_end())) + (bl_margin(bm_at(model, r#box, bm_margin_inline_start())) + bl_margin(bm_at(model, r#box, bm_margin_inline_end()))));
     let frag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, r#box, inner, lu_none(), -1, bk_type_page(), mode, dir);
     // 10.6.4's `content` is the CONTENT height (P8.9 CD40): the
     // fragment is the border box, and `po-block` adds the edges back,

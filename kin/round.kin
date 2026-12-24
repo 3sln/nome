@@ -8683,6 +8683,25 @@
         (cells-push placed (gm-y li lb mode (wm-ltr) pw ph cw ch)))
       (return frag))))
 
+;; D1873: A BOX'S INLINE MARGIN ON THE LADDER'S START (`side` 0) OR END (1)
+;; SIDE. `po-inline` is solved on the physical, direction-invariant order the
+;; insets are written in (`lo-out-row`: `left` first on a horizontal page), and
+;; the box model's margins are logical in the box's OWN `direction` (each host
+;; maps `margin-left` by it), so a right-to-left box's `margin-left` is its
+;; inline END margin: read as the start one, `<div dir=rtl
+;; style="position:absolute;margin-left:10px">` sat on its containing block's
+;; left edge with the margin on its right, and an `rtl` page's box at its
+;; static position ended 10px short of the right edge. CSS 2.1 10.3.7's
+;; equality is in `margin-left` and `margin-right`.
+(defn ^I32 rd-fx-margin [^Cells model ^Cells facts ^I32 box ^I32 side]
+  (let [^:mut ^I32 field (bm-margin-inline-start)]
+    (if (== side 1) (set field (bm-margin-inline-end)))
+    (if (!= (af-at facts box (af-dir)) (wm-ltr))
+      (if (== side 1)
+        (set field (bm-margin-inline-start))
+        (set field (bm-margin-inline-end))))
+    (return (bm-at model box field))))
+
 (defn ^I32 rd-fx-one [^:mut ^Cells frags ^:mut ^Cells links
                       ^:mut ^Cells results ^:mut ^Cells struts
                       ^:mut ^Cells kidbuf ^:mut ^Cells placed
@@ -8746,8 +8765,8 @@
                (rd-fx-size model box avail)
                ls
                le
-               (bm-at model box (bm-margin-inline-start))
-               (bm-at model box (bm-margin-inline-end))
+               (rd-fx-margin model facts box 0)
+               (rd-fx-margin model facts box 1)
                (rd-fx-at fixed i (rd-fx-inline-hypo))
                (bl-in-at intr box (bl-in-min))
                (bl-in-at intr box (bl-in-max)) rtl poi)
@@ -8764,8 +8783,8 @@
                    (rd-fx-size model box avail)
                    ls
                    le
-                   (bm-at model box (bm-margin-inline-start))
-                   (bm-at model box (bm-margin-inline-end))
+                   (rd-fx-margin model facts box 0)
+                   (rd-fx-margin model facts box 1)
                    (rd-fx-hypo-inline fixed i mbox)
                    (bl-in-at intr box (bl-in-min))
                    (bl-in-at intr box (bl-in-max)) rtl poi))))
@@ -8814,9 +8833,21 @@
             (cells-set model (+ (* box (bm-stride)) (bm-block-size)) h)))))
     (comment "A formatting context of its own, so no float reaches it (D978).")
     (cells-drop flts 0)
+    (comment "D1872: AND THE SPACE IS THE MARGIN BOX. `bl-layout` solves an")
+    (comment "`auto` width by 10.3.3 -- the space less the box's margins and")
+    (comment "edges -- so the border box alone as the space took the margins off")
+    (comment "the ladder's width a second time: a static-position box with")
+    (comment "`margin-right: 10px` holding a 120px block was 110px. 10.3.7 takes")
+    (comment "the margins off the AVAILABLE width, which the ladder already did;")
+    (comment "10.3.3 zeroes an `auto` margin beside an `auto` width, as")
+    (comment "`bl-margin` does. A width that is a length (the size cell written")
+    (comment "above) is that length in any space: a guard for it was a mutant")
+    (comment "no fixture could tell from its removal.")
     (let [^I32 inner (lu-add (po-size poi)
-                             (+ (bm-at model box (bm-edges-inline-start))
-                                (bm-at model box (bm-edges-inline-end))))
+                             (+ (+ (bm-at model box (bm-edges-inline-start))
+                                   (bm-at model box (bm-edges-inline-end)))
+                                (+ (bl-margin (bm-at model box (bm-margin-inline-start)))
+                                   (bl-margin (bm-at model box (bm-margin-inline-end))))))
           ^I32 frag (bl-layout frags links results struts kidbuf boxes kids
                                facts cands model flts brk lines fxtokens
                                intr heights box inner (lu-none) -1

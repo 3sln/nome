@@ -42,7 +42,8 @@
             [nome.boxtree :refer [bx-at bx-kid bx-count bf-el bf-count
                                   bf-outer bf-inner]]
             [nome.display :refer [ot-inline it-flow]]
-            [nome.adjoin :refer [af-at af-flow af-set af-line-box]]
+            [nome.wm :refer [wm-ltr]]
+            [nome.adjoin :refer [af-at af-flow af-set af-line-box af-dir]]
             [nome.lines :refer [ln-fit ln-fit-t ln-line-count ln-line-start
                                 ln-line-end ln-line-width ln-ow-normal
                                 ln-ow-anywhere ln-visible-end ln-visible-line-end
@@ -3042,8 +3043,21 @@
                   (+ (bm-at model box (bm-margin-inline-start))
                      (bm-at model box 3)))))))
 
+;; D1873: AN ATOMIC INLINE'S MARGIN ON THE LINE'S LEFT. Its object
+;; character's extent is walked in visual order from the line's left
+;; (`pa-extent-walk`), and the box model's margins are logical in the box's
+;; OWN `direction`: a right-to-left inline-block's `margin-left` is its END
+;; margin, so taking the start one put `<span dir=rtl
+;; style="display:inline-block;margin-left:10px">` hard against the line's
+;; left with the margin after it -- on an `rtl` page every inline-block's
+;; margins were swapped. CSS 2.1 8.3 places `margin-left` on the left.
+(defn ^I32 pa-line-left-margin [^Cells model ^Cells facts ^I32 ab]
+  (if (!= (af-at facts ab (af-dir)) (wm-ltr))
+    (return (bm-at model ab (bm-margin-inline-end))))
+  (return (bm-at model ab (bm-margin-inline-start))))
+
 (defn ^I32 pa-place-line [^Cells text ^Cells buf ^Cells out ^Cells owner
-                          ^Cells metrics ^Cells boxes ^Cells model ^I32 box
+                          ^Cells metrics ^Cells boxes ^Cells model ^Cells facts ^I32 box
                           ^I32 y0 ^I32 i ^I32 lx ^I32 stretch ^Cells cum
                           ^Cells vis ^I32 ordered ^:mut ^Cells lbs
                           ^:mut ^Cells ext ^:mut ^Cells atomics]
@@ -3072,7 +3086,7 @@
                   (if (== (pa-extent-walk text buf owner ab lfrom lto lwidth lx
                                           stretch vis ordered ext) 1)
                     (let [^I32 x (+ (cells-at ext 0)
-                                    (bm-at model ab (bm-margin-inline-start)))
+                                    (pa-line-left-margin model facts ab))
                           ^I32 w (+ (bm-at model ab (bm-inline-size))
                                     (+ (bm-at model ab (bm-edges-inline-start))
                                        (bm-at model ab (bm-edges-inline-end))))
@@ -3106,7 +3120,7 @@
 
 (defn ^:pub ^I32 pa-place-atomics [^Cells text ^Cells buf ^Cells out
                                    ^Cells owner ^Cells metrics ^Cells boxes
-                                   ^Cells model ^I32 box ^I32 x0 ^I32 y0
+                                   ^Cells model ^Cells facts ^I32 box ^I32 x0 ^I32 y0
                                    ^I32 align ^I32 rtl ^I32 avail ^I32 indent
                                    ^Cells band-start ^Cells band-avail
                                    ^Cells cum ^:mut ^Cells lbs
@@ -3140,14 +3154,14 @@
         (comment "`band-start` STANDS IN FOR THE VISUAL ORDER, which a")
         (comment "logical walk never reads -- see `pa-run-of`.")
         (set got (+ got (pa-place-line text buf out owner metrics boxes model
-                                       box y0 i lx stretch cum band-start 0
+                                       facts box y0 i lx stretch cum band-start 0
                                        lbs ext atomics)))
         (set i (+ i 1))))
     (return got)))
 
 (defn ^:pub ^I32 pa-place-atomics-v [^Cells text ^Cells buf ^Cells out
                                      ^Cells owner ^Cells metrics ^Cells boxes
-                                     ^Cells model ^I32 box ^I32 x0 ^I32 y0
+                                     ^Cells model ^Cells facts ^I32 box ^I32 x0 ^I32 y0
                                      ^I32 align ^I32 rtl ^I32 avail ^I32 indent
                                      ^Cells band-start ^Cells band-avail
                                      ^Cells cum ^Cells levels
@@ -3192,7 +3206,7 @@
                     (set q (+ q 1))))))
           (pa-visual-glyphs buf text out i levels glevels vis))
         (set got (+ got (pa-place-line text buf out owner metrics boxes model
-                                       box y0 i lx stretch cum vis 1 lbs ext
+                                       facts box y0 i lx stretch cum vis 1 lbs ext
                                        atomics)))
         (set i (+ i 1)))))
     (return got)))

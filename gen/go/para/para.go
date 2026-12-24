@@ -24,6 +24,7 @@ import (
 	"nome/sizing"
 	"nome/tags"
 	"nome/uctable"
+	"nome/wm"
 	"nome/wspace"
 )
 
@@ -3488,7 +3489,14 @@ func PaOuterInline(model *port.Cells, box int32) int32 {
 	return (size + blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart())) + (blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()) + (blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()) + blocklayout.BmAt(model, box, 3)))
 }
 
-func paPlaceLine(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, metrics *port.Cells, boxes *port.Cells, model *port.Cells, box int32, y0 int32, i int32, lx int32, stretch int32, cum *port.Cells, vis *port.Cells, ordered int32, lbs *port.Cells, ext *port.Cells, atomics *port.Cells) int32 {
+func paLineLeftMargin(model *port.Cells, facts *port.Cells, ab int32) int32 {
+	if adjoin.AfAt(facts, ab, adjoin.AfDir()) != wm.WmLtr() {
+		return blocklayout.BmAt(model, ab, blocklayout.BmMarginInlineEnd())
+	}
+	return blocklayout.BmAt(model, ab, blocklayout.BmMarginInlineStart())
+}
+
+func paPlaceLine(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, metrics *port.Cells, boxes *port.Cells, model *port.Cells, facts *port.Cells, box int32, y0 int32, i int32, lx int32, stretch int32, cum *port.Cells, vis *port.Cells, ordered int32, lbs *port.Cells, ext *port.Cells, atomics *port.Cells) int32 {
 	textV := text.V
 	ownerV := owner.V
 	cumV := cum.V
@@ -3515,7 +3523,7 @@ func paPlaceLine(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port
 				if blocklayout.BmAt(model, ab, blocklayout.BmAnchorLine()) == -1 {
 					if PaOuterInline(model, ab) > 0 {
 						if paExtentWalk(text, buf, owner, ab, lfrom, lto, lwidth, lx, stretch, vis, ordered, ext) == 1 {
-							var x int32 = port.CellsAt(ext, 0) + blocklayout.BmAt(model, ab, blocklayout.BmMarginInlineStart())
+							var x int32 = port.CellsAt(ext, 0) + paLineLeftMargin(model, facts, ab)
 							var w int32 = blocklayout.BmAt(model, ab, blocklayout.BmInlineSize()) + (blocklayout.BmAt(model, ab, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, ab, blocklayout.BmEdgesInlineEnd()))
 							var mt int32 = blocklayout.BmAt(model, ab, blocklayout.BmMarginBlockStart())
 							var h int32 = PaMetricAt(metrics, ab, 2) - (mt + blocklayout.BmAt(model, ab, blocklayout.BmMarginBlockEnd()))
@@ -3546,7 +3554,7 @@ func paPlaceLine(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port
 	return got
 }
 
-func PaPlaceAtomics(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, metrics *port.Cells, boxes *port.Cells, model *port.Cells, box int32, x0 int32, y0 int32, align int32, rtl int32, avail int32, indent int32, bandStart *port.Cells, bandAvail *port.Cells, cum *port.Cells, lbs *port.Cells, ext *port.Cells, atomics *port.Cells) int32 {
+func PaPlaceAtomics(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, metrics *port.Cells, boxes *port.Cells, model *port.Cells, facts *port.Cells, box int32, x0 int32, y0 int32, align int32, rtl int32, avail int32, indent int32, bandStart *port.Cells, bandAvail *port.Cells, cum *port.Cells, lbs *port.Cells, ext *port.Cells, atomics *port.Cells) int32 {
 	bandStartV := bandStart.V
 	bandAvailV := bandAvail.V
 	// Where each atomic inline on paragraph `box`'s lines is, as
@@ -3576,13 +3584,13 @@ func PaPlaceAtomics(text *port.Cells, buf *port.Cells, out *port.Cells, owner *p
 		var stretch int32 = PaLineStretch(text, buf, out, i, align, lavail, indent)
 		// `band-start` STANDS IN FOR THE VISUAL ORDER, which a
 		// logical walk never reads -- see `pa-run-of`.
-		got += paPlaceLine(text, buf, out, owner, metrics, boxes, model, box, y0, i, lx, stretch, cum, bandStart, 0, lbs, ext, atomics)
+		got += paPlaceLine(text, buf, out, owner, metrics, boxes, model, facts, box, y0, i, lx, stretch, cum, bandStart, 0, lbs, ext, atomics)
 		i += 1
 	}
 	return got
 }
 
-func PaPlaceAtomicsV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, metrics *port.Cells, boxes *port.Cells, model *port.Cells, box int32, x0 int32, y0 int32, align int32, rtl int32, avail int32, indent int32, bandStart *port.Cells, bandAvail *port.Cells, cum *port.Cells, levels *port.Cells, glevels *port.Cells, vis *port.Cells, lbs *port.Cells, ext *port.Cells, atomics *port.Cells) int32 {
+func PaPlaceAtomicsV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, metrics *port.Cells, boxes *port.Cells, model *port.Cells, facts *port.Cells, box int32, x0 int32, y0 int32, align int32, rtl int32, avail int32, indent int32, bandStart *port.Cells, bandAvail *port.Cells, cum *port.Cells, levels *port.Cells, glevels *port.Cells, vis *port.Cells, lbs *port.Cells, ext *port.Cells, atomics *port.Cells) int32 {
 	bandStartV := bandStart.V
 	bandAvailV := bandAvail.V
 	levelsV := levels.V
@@ -3631,7 +3639,7 @@ func PaPlaceAtomicsV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *
 		} else {
 			PaVisualGlyphs(buf, text, out, i, levels, glevels, vis)
 		}
-		got += paPlaceLine(text, buf, out, owner, metrics, boxes, model, box, y0, i, lx, stretch, cum, vis, 1, lbs, ext, atomics)
+		got += paPlaceLine(text, buf, out, owner, metrics, boxes, model, facts, box, y0, i, lx, stretch, cum, vis, 1, lbs, ext, atomics)
 		i += 1
 	}
 	return got

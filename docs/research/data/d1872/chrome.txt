@@ -1,0 +1,337 @@
+D1872, D1873 probes: local headless Chrome (print-to-pdf, pdftoppm 96 dpi, colour bounds in px x,y,w,h#pixels) against nome before (c71ca4c09) and after, through engine.go's vis (px). 400x200px pages, font 20px/30px monospace; head is the page's own extra style, each case's medium hz (horizontal-tb ltr), hzr (rtl page), vrl, vlr.
+Differences that remain: inline-blocks sit 2px higher in nome than Chrome (baseline metrics, before and after alike); wide-mr's 8 vs 10px is Chrome's raster at the page edge; the -next rows list the same two fills in another order; flex-rtl-item, grid-rtl-item and cell-rtl-tbl are LEFT (a flex item, grid item and table of another direction still take their own start margin on the container's start side).
+
+mr (hz)
+  html   <div class=y style="position:absolute;margin-right:10px"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y0,0,120,10#1200]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y0,0,110,10]
+ml (hz)
+  html   <div class=y style="position:absolute;margin-left:10px"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y10,0,120,10#1200]
+  after  1 p0 [Y10,0,120,10]
+  before 1 p0 [Y10,0,110,10]
+mboth (hz)
+  html   <div class=y style="position:absolute;margin:0 10px"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y10,0,120,10#1200]
+  after  1 p0 [Y10,0,120,10]
+  before 1 p0 [Y10,0,100,10]
+mr-right0 (hz)
+  html   <div class=y style="position:absolute;right:0;margin-right:10px"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y270,0,120,10#1200]
+  after  1 p0 [Y270,0,120,10]
+  before 1 p0 [Y270,0,120,10]
+mr-left0 (hz)
+  html   <div class=y style="position:absolute;left:0;margin-right:10px"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y0,0,120,10#1200]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y0,0,120,10]
+mr-pad (hz)
+  html   <div class=y style="position:absolute;margin-right:10px;padding-right:5px"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y0,0,125,10#1250]
+  after  1 p0 [Y0,0,125,10]
+  before 1 p0 [Y0,0,115,10]
+mr-text (hz)
+  html   <div class=y style="position:absolute;margin-right:10px">xxxx</div>
+  chrome 1 pages [Y0,0,48,30#1440]
+  after  1 p0 [Y0,0,48,30]
+  before 1 p0 [Y0,0,38,30]
+mr-fixed (hz)
+  html   <div class=y style="position:fixed;margin-right:10px"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y0,0,120,10#1200]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y0,0,110,10]
+mr-pct (hz)
+  html   <div class=y style="position:absolute;margin-right:5%"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y0,0,120,10#1200]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y0,0,100,10]
+mr-rtl (hzr)
+  head   html{direction:rtl}
+  html   <div class=y style="position:absolute;margin-left:10px"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y280,0,120,10#1200]
+  after  1 p0 [Y280,0,120,10]
+  before 1 p0 [Y270,0,110,10]
+mr-vrl (vrl)
+  head   html{writing-mode:vertical-rl}
+  html   <div class=y style="position:absolute;margin-bottom:10px"><div style="height:120px;width:10px"></div></div>
+  chrome 1 pages [Y390,0,10,120#1200]
+  after  1 p0 [Y390,0,10,120]
+  before 1 p0 [Y390,0,10,110]
+mr-vlr (vlr)
+  head   html{writing-mode:vertical-lr}
+  html   <div class=y style="position:absolute;margin-bottom:10px"><div style="height:120px;width:10px"></div></div>
+  chrome 1 pages [Y0,0,10,120#1200]
+  after  1 p0 [Y0,0,10,120]
+  before 1 p0 [Y0,0,10,110]
+float-mr (hz)
+  html   <div class=y style="float:left;margin-right:10px"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y0,0,120,10#1200]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y0,0,120,10]
+ib-mr (hz)
+  html   <div class=y style="display:inline-block;margin-right:10px"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y0,12,120,10#1200]
+  after  1 p0 [Y0,10,120,10]
+  before 1 p0 [Y0,10,120,10]
+wide-mr (hz)
+  html   <div class=y style="position:absolute;margin-right:10px"><div style="width:500px;height:10px"></div></div>
+  chrome 1 pages [Y0,0,400,8#3200]
+  after  1 p0 [Y0,0,400,10]
+  before 1 p0 [Y0,0,400,10]
+wide-mr-text (hz)
+  html   <div class=y style="position:absolute;margin-right:20px">xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx</div>
+  chrome 1 pages [Y0,0,380,60#22800]
+  after  1 p0 [Y0,0,380,60]
+  before 1 p0 [Y0,0,360,60]
+neg-mr (hz)
+  html   <div class=y style="position:absolute;margin-right:-10px"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y0,0,120,10#1200]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y0,0,130,10]
+auto-mr (hz)
+  html   <div class=y style="position:absolute;margin:0 auto"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y0,0,120,10#1200]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y0,0,120,10]
+own-rtl (hz)
+  html   <div class=y dir=rtl style="position:absolute;margin-left:10px"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y10,0,120,10#1200]
+  after  1 p0 [Y10,0,120,10]
+  before 1 p0 [Y0,0,110,10]
+static-indent (hz)
+  html   <div style="padding-left:50px"><div class=y style="position:absolute;margin-right:10px"><div style="width:120px;height:10px"></div></div></div>
+  chrome 1 pages [Y50,0,120,10#1200]
+  after  1 p0 [Y50,0,120,10]
+  before 1 p0 [Y50,0,110,10]
+cb-rel (hz)
+  html   <div style="position:relative;width:200px;height:50px"><div class=y style="position:absolute;margin-right:10px"><div style="width:120px;height:10px"></div></div></div>
+  chrome 1 pages [Y0,0,120,10#1200]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y0,0,110,10]
+cb-rel-fill (hz)
+  html   <div style="position:relative;width:200px;height:50px"><div class=y style="position:absolute;margin-right:30px;margin-left:20px">xxxx xxxx xxxx xxxx</div></div>
+  chrome 1 pages [Y20,0,150,60#9000]
+  after  1 p0 [Y20,0,150,60]
+  before 1 p0 [Y20,0,100,60]
+minw (hz)
+  html   <div class=y style="position:absolute;margin-right:10px;min-width:150px"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y0,0,150,10#1500]
+  after  1 p0 [Y0,0,150,10]
+  before 1 p0 [Y0,0,150,10]
+maxw (hz)
+  html   <div class=y style="position:absolute;margin-right:10px;max-width:100px"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y0,0,100,10#1000]
+  after  1 p0 [Y0,0,100,10]
+  before 1 p0 [Y0,0,100,10]
+bbox (hz)
+  html   <div class=y style="position:absolute;margin-right:10px;padding:0 5px;box-sizing:border-box"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y0,0,130,10#1300]
+  after  1 p0 [Y0,0,130,10]
+  before 1 p0 [Y0,0,120,10]
+ortho-vrl (hz)
+  html   <div class=y style="position:absolute;writing-mode:vertical-rl;margin-bottom:10px;margin-right:7px"><div style="height:120px;width:10px"></div></div>
+  chrome 1 pages [Y0,0,10,120#1200]
+  after  1 p0 [Y0,0,10,120]
+  before 1 p0 [Y0,0,10,120]
+par-vlr (vrl)
+  head   html{writing-mode:vertical-rl}
+  html   <div style="writing-mode:vertical-lr;width:200px;height:200px"><div style="position:relative;width:100px;height:200px"><div class=y style="position:absolute;margin-bottom:10px"><div style="height:120px;width:10px"></div></div></div></div>
+  chrome 1 pages [Y200,0,10,120#1200]
+  after  1 p0 [Y200,0,10,120]
+  before 1 p0 [Y200,0,10,110]
+nested-abs (hz)
+  html   <div style="position:absolute;margin-right:10px"><div class=y style="position:absolute;margin-right:10px"><div style="width:120px;height:10px"></div></div></div>
+  chrome 1 pages [Y0,0,120,10#1200]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y0,0,110,10]
+own-rtl (hz)
+  html   <div class=y dir=rtl style="position:absolute;margin-left:10px"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y10,0,120,10#1200]
+  after  1 p0 [Y10,0,120,10]
+  before 1 p0 [Y0,0,110,10]
+own-rtl-mr (hz)
+  html   <div class=y dir=rtl style="position:absolute;margin-right:10px;right:0"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y270,0,120,10#1200]
+  after  1 p0 [Y270,0,120,10]
+  before 1 p0 [Y280,0,120,10]
+own-rtl-auto (hz)
+  html   <div class=y dir=rtl style="position:absolute;left:0;right:0;width:100px;margin-left:auto;margin-right:20px;height:10px"></div>
+  chrome 1 pages [Y280,0,100,10#1000]
+  after  1 p0 [Y280,0,100,10]
+  before 1 p0 [Y20,0,100,10]
+own-rtl-over (hz)
+  html   <div class=y dir=rtl style="position:absolute;left:10px;right:10px;width:100px;margin-left:5px;height:10px"></div>
+  chrome 1 pages [Y15,0,100,10#1000]
+  after  1 p0 [Y15,0,100,10]
+  before 1 p0 [Y10,0,100,10]
+own-rtl-fixed (hz)
+  html   <div class=y dir=rtl style="position:fixed;left:0;margin-left:30px;width:50px;height:10px"></div>
+  chrome 1 pages [Y30,0,50,10#500]
+  after  1 p0 [Y30,0,50,10]
+  before 1 p0 [Y0,0,50,10]
+own-ltr-in-rtl (hzr)
+  head   html{direction:rtl}
+  html   <div class=y dir=ltr style="position:absolute;margin-right:10px"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y270,0,120,10#1200]
+  after  1 p0 [Y270,0,120,10]
+  before 1 p0 [Y270,0,110,10]
+mr-rtl (hzr)
+  head   html{direction:rtl}
+  html   <div class=y style="position:absolute;margin-left:10px"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y280,0,120,10#1200]
+  after  1 p0 [Y280,0,120,10]
+  before 1 p0 [Y270,0,110,10]
+mr-rtl-r (hzr)
+  head   html{direction:rtl}
+  html   <div class=y style="position:absolute;margin-right:10px"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y270,0,120,10#1200]
+  after  1 p0 [Y270,0,120,10]
+  before 1 p0 [Y280,0,110,10]
+vrl-rtl (vrl)
+  head   html{writing-mode:vertical-rl}
+  html   <div class=y dir=rtl style="position:absolute;margin-top:10px;top:0"><div style="height:120px;width:10px"></div></div>
+  chrome 1 pages [Y390,10,10,120#1200]
+  after  1 p0 [Y390,10,10,120]
+  before 1 p0 [Y390,0,10,120]
+vrl-rtl2 (vrl)
+  head   html{writing-mode:vertical-rl}
+  html   <div class=y dir=rtl style="position:absolute;margin-bottom:10px"><div style="height:120px;width:10px"></div></div>
+  chrome 1 pages [Y390,0,10,120#1200]
+  after  1 p0 [Y390,0,10,120]
+  before 1 p0 [Y390,10,10,110]
+rtl-text (hzr)
+  head   html{direction:rtl}
+  html   <div class=y style="position:absolute;margin-left:20px;margin-right:5px">xxxx</div>
+  chrome 1 pages [Y347,0,48,30#1440]
+  after  1 p0 [Y347,0,48,30]
+  before 1 p0 [Y332,0,23,30]
+ortho-rtl (hz)
+  html   <div class=y dir=rtl style="position:absolute;writing-mode:vertical-rl;margin-left:10px"><div style="height:120px;width:10px"></div></div>
+  chrome 1 pages [Y10,0,10,120#1200]
+  after  1 p0 [Y10,0,10,120]
+  before 1 p0 [Y10,0,10,120]
+float-rtl (hz)
+  html   <div class=y dir=rtl style="float:left;margin-left:10px"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y10,0,120,10#1200]
+  after  1 p0 [Y10,0,120,10]
+  before 1 p0 [Y0,0,120,10]
+ib-rtl (hz)
+  html   <div><span class=y dir=rtl style="display:inline-block;margin-left:10px"><span style="display:block;width:120px;height:10px"></span></span></div>
+  chrome 1 pages [Y10,12,120,10#1200]
+  after  1 p0 [Y10,10,120,10]
+  before 1 p0 [Y0,10,120,10]
+mr-rtl-hz (hz)
+  head   html{direction:rtl}
+  html   <div class=y style="position:absolute;margin-left:10px"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y280,0,120,10#1200]
+  after  1 p0 [Y280,0,120,10]
+  before 1 p0 [Y270,0,110,10]
+blk-rtl (hz)
+  html   <div class=y dir=rtl style="width:120px;margin-left:10px;height:10px"></div>
+  chrome 1 pages [Y10,0,120,10#1200]
+  after  1 p0 [Y10,0,120,10]
+  before 1 p0 [Y10,0,120,10]
+float-rtl (hz)
+  html   <div class=y dir=rtl style="float:left;margin-left:10px"><div style="width:120px;height:10px"></div></div>
+  chrome 1 pages [Y10,0,120,10#1200]
+  after  1 p0 [Y10,0,120,10]
+  before 1 p0 [Y0,0,120,10]
+float-rtl-w (hz)
+  html   <div class=y dir=rtl style="float:left;margin-left:10px;width:120px;height:10px"></div>
+  chrome 1 pages [Y10,0,120,10#1200]
+  after  1 p0 [Y10,0,120,10]
+  before 1 p0 [Y0,0,120,10]
+float-rtl-r (hz)
+  html   <div class=y dir=rtl style="float:right;margin-right:10px;width:120px;height:10px"></div>
+  chrome 1 pages [Y270,0,120,10#1200]
+  after  1 p0 [Y270,0,120,10]
+  before 1 p0 [Y280,0,120,10]
+float-ltr-in-rtl (hz)
+  head   html{direction:rtl}
+  html   <div class=y dir=ltr style="float:right;margin-right:10px;width:120px;height:10px"></div>
+  chrome 1 pages [Y270,0,120,10#1200]
+  after  1 p0 [Y270,0,120,10]
+  before 1 p0 [Y280,0,120,10]
+float-ltr-in-rtl-l (hz)
+  head   html{direction:rtl}
+  html   <div class=y dir=ltr style="float:left;margin-left:10px;width:120px;height:10px"></div>
+  chrome 1 pages [Y10,0,120,10#1200]
+  after  1 p0 [Y10,0,120,10]
+  before 1 p0 [Y0,0,120,10]
+float-rtl-next (hz)
+  html   <div class=y dir=rtl style="float:left;margin-right:30px;width:120px;height:10px"></div><div class=r style="float:left;width:20px;height:10px"></div>
+  chrome 1 pages [R150,0,20,10#200 Y0,0,120,10#1200]
+  after  1 p0 [Y0,0,120,10 R150,0,20,10]
+  before 1 p0 [Y30,0,120,10 R150,0,20,10]
+ib-rtl-w (hz)
+  html   <div><span class=y dir=rtl style="display:inline-block;margin-left:10px;width:120px;height:10px"></span></div>
+  chrome 1 pages [Y10,12,120,10#1200]
+  after  1 p0 [Y10,10,120,10]
+  before 1 p0 [Y0,10,120,10]
+ib-rtl-next (hz)
+  html   <div><span class=y dir=rtl style="display:inline-block;margin-right:30px;width:120px;height:10px"></span><span class=r style="display:inline-block;width:20px;height:10px"></span></div>
+  chrome 1 pages [R150,12,20,10#200 Y0,12,120,10#1200]
+  after  1 p0 [Y0,10,120,10 R150,10,20,10]
+  before 1 p0 [Y30,10,120,10 R150,10,20,10]
+ib-rtlpara-ml (hz)
+  head   html{direction:rtl}
+  html   <div><span class=y style="display:inline-block;margin-left:10px;width:120px;height:10px"></span></div>
+  chrome 1 pages [Y280,12,120,10#1200]
+  after  1 p0 [Y280,10,120,10]
+  before 1 p0 [Y270,10,120,10]
+ib-rtlpara-mr (hz)
+  head   html{direction:rtl}
+  html   <div><span class=y style="display:inline-block;margin-right:10px;width:120px;height:10px"></span></div>
+  chrome 1 pages [Y270,12,120,10#1200]
+  after  1 p0 [Y270,10,120,10]
+  before 1 p0 [Y280,10,120,10]
+ib-ltr-in-rtl-ml (hz)
+  head   html{direction:rtl}
+  html   <div><span class=y dir=ltr style="display:inline-block;margin-left:10px;width:120px;height:10px"></span></div>
+  chrome 1 pages [Y280,12,120,10#1200]
+  after  1 p0 [Y280,10,120,10]
+  before 1 p0 [Y280,10,120,10]
+ib-ltr-in-rtl-mr (hz)
+  head   html{direction:rtl}
+  html   <div><span class=y dir=ltr style="display:inline-block;margin-right:10px;width:120px;height:10px"></span></div>
+  chrome 1 pages [Y270,12,120,10#1200]
+  after  1 p0 [Y270,10,120,10]
+  before 1 p0 [Y270,10,120,10]
+flex-rtl-item (hz)
+  html   <div style="display:flex"><div class=y dir=rtl style="margin-left:10px;width:120px;height:10px"></div></div>
+  chrome 1 pages [Y10,0,120,10#1200]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y0,0,120,10]
+grid-rtl-item (hz)
+  html   <div style="display:grid"><div class=y dir=rtl style="margin-left:10px;width:120px;height:10px"></div></div>
+  chrome 1 pages [Y10,0,120,10#1200]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y0,0,120,10]
+cell-rtl-tbl (hz)
+  html   <table dir=rtl style="margin-left:10px;border-spacing:0"><tr><td class=y style="padding:0;width:120px;height:10px"></td></tr></table>
+  chrome 1 pages [Y10,0,120,10#1200]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y0,0,120,10]
+inline-float-rtl (hz)
+  html   <p>x<span class=y dir=rtl style="float:left;margin-left:10px;width:120px;height:10px"></span></p>
+  chrome 1 pages [Y10,0,120,10#1200]
+  after  1 p0 [Y10,0,120,10]
+  before 1 p0 [Y0,0,120,10]
+inline-float-rtl-r (hz)
+  html   <p>x<span class=y dir=rtl style="float:right;margin-right:10px;width:120px;height:10px"></span></p>
+  chrome 1 pages [Y270,0,120,10#1200]
+  after  1 p0 [Y270,0,120,10]
+  before 1 p0 [Y280,0,120,10]
+float-rtl-page (hz)
+  head   html{direction:rtl}
+  html   <div class=y style="float:right;margin-right:10px;width:120px;height:10px"></div>
+  chrome 1 pages [Y270,0,120,10#1200]
+  after  1 p0 [Y270,0,120,10]
+  before 1 p0 [Y270,0,120,10]
+float-rtl-page-l (hz)
+  head   html{direction:rtl}
+  html   <div class=y style="float:left;margin-right:10px;margin-left:20px;width:120px;height:10px"></div>
+  chrome 1 pages [Y20,0,120,10#1200]
+  after  1 p0 [Y20,0,120,10]
+  before 1 p0 [Y20,0,120,10]

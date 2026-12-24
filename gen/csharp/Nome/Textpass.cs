@@ -3595,7 +3595,7 @@ internal static class Textpass {
         int x0 = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineStart());
         int y0 = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockStart());
         int arow0 = Port.CellsLen(atomics);
-        Para.PaPlaceAtomicsV(cps, buf, @out, owner, lmetrics, boxes, model, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, Port.NewCells(), Port.NewCells(), lbs, Port.NewCells(), atomics);
+        Para.PaPlaceAtomicsV(cps, buf, @out, owner, lmetrics, boxes, model, facts, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, Port.NewCells(), Port.NewCells(), lbs, Port.NewCells(), atomics);
         TpAbsAnchorsDrawn(facts, model, cps, buf, @out, owner, levels, x0, align, prtl, avail, indent, bstart, bavail);
         if ((Port.CellsLen(orient) > 0) && (Usedtext.UtWritingMode(t, rows, el) == Wm.WmVerticalLr())) {
             TpMirrorAtomicsLr(@out, owner, lmetrics, model, b, y0, count, cum, lbs, arow0, atomics);

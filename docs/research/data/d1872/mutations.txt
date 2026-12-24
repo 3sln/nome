@@ -1,0 +1,10 @@
+D1872, D1873 mutants. Each baked into the tree (kin edited, .emit-stamp deleted, emitted, the mutant confirmed in gen/), then `bb engine` run remotely on that snapshot (kin/scripts/remote-gates engine), the tree restored with `git checkout -- <file> gen`.
+
+BASE  every kin change reverted to c71ca4c09, the new rows kept (run 51611788050): 36 of the 43 rows RED, the 7 controls green -- every non-control row is RED at the base.
+M1    rd-fx-one's margin box not given (`around` 0, the old space)          (run 51612096714): RED, 22 rows -- every D1872 row but the controls, and the 6 D1873 absolute rows whose width was auto.
+M2    rd-fx-margin ignores the box's own direction                          (run 51612489075): RED, 10 D1873 absolute/fixed rows.
+M3    bl-flip-start ignores the flip (a float's own start margin always)    (run 51612768611): RED, 5 D1873 float rows (the right float, a line's float included).
+M4    pa-line-left-margin ignores the atomic's own direction                 (run 51613126594): RED, 4 D1873 inline-block rows.
+M5    the margin box given whatever the width (the guard `the size cell is auto` removed) (run 51613380867): SURVIVED, engine 7669 of 7669 -- a width that is a length is that length in any space. The guard was dead and was removed: the fix now always gives the margin box (re-run inventory: see the D1872 row).
+M6    only the start margin added to the space                              (run 51613759941): RED, 19 rows (every end-margin row).
+M2/M3 ran before the inline-block rows' line offset was corrected to 661 LU, so their five inline-block rows failed on that alone; they are left out of the counts above.

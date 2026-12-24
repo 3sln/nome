@@ -20,6 +20,7 @@ use crate::nome::shape::*;
 use crate::nome::sizing::*;
 use crate::nome::tags::*;
 use crate::nome::uctable::*;
+use crate::nome::wm::*;
 use crate::nome::wspace::*;
 
 pub fn pa_inline_box(boxes: &mut crate::port::Cells, r#box: i32) -> i32 {
@@ -3263,7 +3264,13 @@ pub fn pa_outer_inline(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return (size + bm_at(model, r#box, bm_edges_inline_start())) + (bm_at(model, r#box, bm_edges_inline_end()) + (bm_at(model, r#box, bm_margin_inline_start()) + bm_at(model, r#box, 3)));
 }
-pub(crate) fn pa_place_line(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, metrics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, y0: i32, i: i32, lx: i32, stretch: i32, cum: &mut crate::port::Cells, vis: &mut crate::port::Cells, ordered: i32, mut lbs: &mut crate::port::Cells, mut ext: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pa_line_left_margin(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, ab: i32) -> i32 {
+    if af_at(facts, ab, af_dir()) != wm_ltr() {
+        return bm_at(model, ab, bm_margin_inline_end());
+    }
+    return bm_at(model, ab, bm_margin_inline_start());
+}
+pub(crate) fn pa_place_line(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, metrics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, r#box: i32, y0: i32, i: i32, lx: i32, stretch: i32, cum: &mut crate::port::Cells, vis: &mut crate::port::Cells, ordered: i32, mut lbs: &mut crate::port::Cells, mut ext: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells) -> i32 {
     // Line `i`'s atomic inlines onto `atomics`, the line starting at
     // `lx`; `pa-place-atomics`' rows, walked as `pa-step` says.
     let end: i32 = ln_line_end(out, i);
@@ -3287,7 +3294,7 @@ pub(crate) fn pa_place_line(text: &mut crate::port::Cells, buf: &mut crate::port
                 if bm_at(model, ab, bm_anchor_line()) == -1 {
                     if pa_outer_inline(model, ab) > 0 {
                         if pa_extent_walk(text, buf, owner, ab, lfrom, lto, lwidth, lx, stretch, vis, ordered, ext) == 1 {
-                            let x: i32 = crate::port::cells_at(ext, 0) + bm_at(model, ab, bm_margin_inline_start());
+                            let x: i32 = crate::port::cells_at(ext, 0) + pa_line_left_margin(model, facts, ab);
                             let w: i32 = bm_at(model, ab, bm_inline_size()) + (bm_at(model, ab, bm_edges_inline_start()) + bm_at(model, ab, bm_edges_inline_end()));
                             let mt: i32 = bm_at(model, ab, bm_margin_block_start());
                             let h: i32 = pa_metric_at(metrics, ab, 2) - (mt + bm_at(model, ab, bm_margin_block_end()));
@@ -3317,7 +3324,7 @@ pub(crate) fn pa_place_line(text: &mut crate::port::Cells, buf: &mut crate::port
     }
     return got;
 }
-pub fn pa_place_atomics(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, metrics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, x0: i32, y0: i32, align: i32, rtl: i32, avail: i32, indent: i32, band_start: &mut crate::port::Cells, band_avail: &mut crate::port::Cells, cum: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, mut ext: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells) -> i32 {
+pub fn pa_place_atomics(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, metrics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, r#box: i32, x0: i32, y0: i32, align: i32, rtl: i32, avail: i32, indent: i32, band_start: &mut crate::port::Cells, band_avail: &mut crate::port::Cells, cum: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, mut ext: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells) -> i32 {
     // Where each atomic inline on paragraph `box`'s lines is, as
     // `rd-place-atomics`' six-cell rows (D927): the box, the paragraph,
     // and its BORDER box's offset and size inside the paragraph's border
@@ -3345,12 +3352,12 @@ pub fn pa_place_atomics(text: &mut crate::port::Cells, buf: &mut crate::port::Ce
         let stretch: i32 = pa_line_stretch(text, buf, out, i, align, lavail, indent);
         // `band-start` STANDS IN FOR THE VISUAL ORDER, which a
         // logical walk never reads -- see `pa-run-of`.
-        got += pa_place_line(text, buf, out, owner, metrics, boxes, model, r#box, y0, i, lx, stretch, cum, band_start, 0, lbs, ext, atomics);
+        got += pa_place_line(text, buf, out, owner, metrics, boxes, model, facts, r#box, y0, i, lx, stretch, cum, band_start, 0, lbs, ext, atomics);
         i += 1;
     }
     return got;
 }
-pub fn pa_place_atomics_v(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, metrics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, x0: i32, y0: i32, align: i32, rtl: i32, avail: i32, indent: i32, band_start: &mut crate::port::Cells, band_avail: &mut crate::port::Cells, cum: &mut crate::port::Cells, levels: &mut crate::port::Cells, mut glevels: &mut crate::port::Cells, mut vis: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, mut ext: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells) -> i32 {
+pub fn pa_place_atomics_v(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, metrics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, r#box: i32, x0: i32, y0: i32, align: i32, rtl: i32, avail: i32, indent: i32, band_start: &mut crate::port::Cells, band_avail: &mut crate::port::Cells, cum: &mut crate::port::Cells, levels: &mut crate::port::Cells, mut glevels: &mut crate::port::Cells, mut vis: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, mut ext: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells) -> i32 {
     // `pa-place-atomics` with each line walked in VISUAL order: `levels`
     // is `pa-bidi-levels`' answer, and `glevels` and `vis` are scratch
     // for `pa-visual-glyphs`, once a line -- so an atomic inline in
@@ -3396,7 +3403,7 @@ pub fn pa_place_atomics_v(text: &mut crate::port::Cells, buf: &mut crate::port::
         } else {
             pa_visual_glyphs(buf, text, out, i, levels, glevels, vis);
         }
-        got += pa_place_line(text, buf, out, owner, metrics, boxes, model, r#box, y0, i, lx, stretch, cum, vis, 1, lbs, ext, atomics);
+        got += pa_place_line(text, buf, out, owner, metrics, boxes, model, facts, r#box, y0, i, lx, stretch, cum, vis, 1, lbs, ext, atomics);
         i += 1;
     }
     return got;

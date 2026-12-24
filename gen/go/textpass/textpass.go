@@ -3867,7 +3867,7 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	var x0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
 	var y0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
 	var arow0 int32 = port.CellsLen(atomics)
-	para.PaPlaceAtomicsV(cps, buf, out, owner, lmetrics, boxes, model, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, port.NewCells(), port.NewCells(), lbs, port.NewCells(), atomics)
+	para.PaPlaceAtomicsV(cps, buf, out, owner, lmetrics, boxes, model, facts, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, port.NewCells(), port.NewCells(), lbs, port.NewCells(), atomics)
 	tpAbsAnchorsDrawn(facts, model, cps, buf, out, owner, levels, x0, align, prtl, avail, indent, bstart, bavail)
 	if (int32(len(orientV)) > 0) && (usedtext.UtWritingMode(t, rows, el) == wm.WmVerticalLr()) {
 		tpMirrorAtomicsLr(out, owner, lmetrics, model, b, y0, count, cum, lbs, arow0, atomics)
