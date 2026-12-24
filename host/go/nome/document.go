@@ -3587,6 +3587,12 @@ func (e *Engine) renderWith(source string, m Medium, memo *genMemo) []byte {
 	if e.renderWindows(&buf, false, source, m, memo) {
 		return buf.Bytes()
 	}
+	// EW2 (D1876): an eager ledger above `eager-window-pages`, a window at a
+	// time from its own bytes.
+	var windowed bytes.Buffer
+	if e.renderEager(&windowed, false, source, m) {
+		return windowed.Bytes()
+	}
 	d := e.expandAs(source, true, memo)
 	d.renderOwned = true
 	d.resolve(e)
@@ -3870,7 +3876,7 @@ func (e *Engine) RenderTo(w io.Writer, source string, m Medium) (err error) {
 func (e *Engine) renderTo(w io.Writer, source string, m Medium, memo *genMemo) {
 	leave := e.cfg.execution.Enter()
 	defer leave()
-	if e.renderWindows(w, true, source, m, memo) {
+	if e.renderWindows(w, true, source, m, memo) || e.renderEager(w, true, source, m) {
 		return
 	}
 	d := e.expandAs(source, true, memo)

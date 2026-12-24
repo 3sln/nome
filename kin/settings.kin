@@ -90,7 +90,14 @@
 ;; output (`nome.island`); PNG output uses its own `raster-dpi`.
 (defn ^:pub ^I32 sk-filter-dpi [] (return 13))
 
-(defn ^:pub ^I32 sk-kinds [] (return 14))
+;; BG2b-4b EW2 (D1876): the estimated page count an eager document must
+;; exceed before it renders a page window at a time (`nome.pull`'s
+;; `pl-over`; owner, 2026-12-24: only above a size threshold). The default
+;; is two windows of `pw-pages`; 0 windows every document the byte screen
+;; admits, which is what the identity checks force.
+(defn ^:pub ^I32 sk-eager-window-pages [] (return 14))
+
+(defn ^:pub ^I32 sk-kinds [] (return 15))
 
 (defn ^:pub ^I32 sk-most-up []
   (comment "The most page boxes nome will put on one side of a sheet, which")
@@ -130,6 +137,7 @@
   (if (== kind (sk-raster-dpi)) (return 2400))
   (if (== kind (sk-filter-dpi)) (return 2400))
   (if (== kind (sk-prince-compat)) (return 1))
+  (if (== kind (sk-eager-window-pages)) (return 1000000))
   (return -1))
 
 (defn ^:pub ^I32 sk-holds [^I32 kind ^I32 value]

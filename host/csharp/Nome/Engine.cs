@@ -257,6 +257,18 @@ public sealed class Engine {
                 outp[Nome.Settings.SkFilterDpi()] = dpi;
                 return outp;
             }
+            // EW2 (D1876): the estimated pages above which an eager ledger
+            // renders a page window at a time; 0 windows every document the
+            // byte screen admits.
+            case "eager-window-pages": {
+                if (value.Contains('\0')
+                    || !int.TryParse(value, System.Globalization.NumberStyles.AllowLeadingSign,
+                                  System.Globalization.CultureInfo.InvariantCulture, out int pages)
+                    || Nome.Settings.SkHolds(Nome.Settings.SkEagerWindowPages(), pages) != 1)
+                    throw Refused(value, "page count", "an integer from 0 through 1000000");
+                outp[Nome.Settings.SkEagerWindowPages()] = pages;
+                return outp;
+            }
             case "font-sources": {
                 int mode=Nome.Bundledfonts.BfMode(System.Text.Encoding.UTF8.GetBytes(value));
                 if(mode<0)throw Refused(value,"font-sources setting","bundled, bundled+system, system+bundled");
@@ -319,7 +331,7 @@ public sealed class Engine {
             throw new System.ArgumentException("`" + name + "` is not a setting " +
                 "nome has. It has: conformance, pdf-ua, duplex, imposition, " +
                 "extensions, prince-compat, n-up, font-sources, forms, encryption, user-password, " +
-                "owner-password, permissions, factur-x, object-streams, output-format, raster-dpi, filter-dpi, svg-text.");
+                "owner-password, permissions, factur-x, object-streams, output-format, raster-dpi, filter-dpi, svg-text, eager-window-pages.");
         }
 
         private static System.ArgumentException Refused(string value, string what,
@@ -1047,7 +1059,7 @@ public sealed class Engine {
     // streamed: `file` is the embedder's stream (RenderTo), not a buffer the
     // caller discards on a decline (Render).
     private bool renderWindows(string source, Nome.Medium medium, System.IO.Stream file, bool streamed, GenMemo fallback) {
-        if (cfg.ExpanderName.Count != 1 || cfg.PacksAnswer != null || cfg.Settings.Count != 0 || cfg.SheetSrc.Count > 1) return false;
+        if (cfg.ExpanderName.Count != 1 || cfg.PacksAnswer != null || !OnlyWindowSetting() || cfg.SheetSrc.Count > 1) return false;
         var g = cfg.ExpanderGen[0];
         string tag = cfg.ExpanderName[0];
         if (g == null || fallback.Takes.Count != 0 || !source.Contains("<" + tag + "></" + tag + ">")
@@ -1142,6 +1154,87 @@ public sealed class Engine {
             }
         }
         return true;
+    }
+
+    // No job setting but `eager-window-pages`, which only picks the route
+    // (EW2, D1876); any other keeps the whole path.
+    private bool OnlyWindowSetting() {
+        // Nor any of the job's non-numeric settings and attachments, whose
+        // writer state the windows do not carry (D1876: object-streams
+        // crashed a windowed write pass).
+        if (Nome.Port.CellsLen(job) != 0) return false;
+        foreach (int k in cfg.Settings.Keys) if (k != Nome.Settings.SkEagerWindowPages()) return false;
+        return true;
+    }
+
+    // BG2b-4b EW2 (D1876; see the Go host's eagerwin.go): an eager document
+    // whose own bytes are a D1818 frame and plain rows (`pl-document`, on the
+    // bytes, before any parse) and whose rows are above `eager-window-pages`
+    // (`pl-over`) renders a page window at a time, each window the head, the
+    // rows it holds and the tail expanded as a small document. The resident
+    // rows are one byte range [lo, hi) of the rows. false before any byte:
+    // the caller renders the document whole.
+    private bool RenderEager(string source, Nome.Medium medium, System.IO.Stream file, bool streamed) {
+        if (cfg.ExpanderName.Count != 0 || cfg.PacksAnswer != null || cfg.SheetSrc.Count > 1 || !OnlyWindowSetting()) return false;
+        byte[] src = Utf8(source);
+        var span = Nome.Port.NewCells();
+        var ends = Nome.Port.NewCells();
+        {
+            var lower = Nome.Port.NewBytes();
+            Nome.Pull.PlLower(src, lower);
+            if (Nome.Pull.PlDocument(Nome.Port.BytesBlob(lower), src, span, ends) == 0) return false;
+        }
+        int rows = Nome.Pull.PlResident(ends);
+        if (Nome.Pull.PlOver(rows) == 0) return false;
+        int a = Nome.Port.CellsAt(span, 0), b = Nome.Port.CellsAt(span, 1);
+        var memo = new GenMemo();
+        var w = new GenWindow();
+        memo.window = w;
+        Nome.Pull.PlOpen(w.st);
+        while (Nome.Pull.PlPhase(w.st) < 3) {
+            int lo = 0, hi = 0, r = 0;
+            while (true) {
+                int want;
+                while ((want = Nome.Pull.PlWant(w.st)) > 0) {
+                    if (r == rows) {
+                        // The same bytes every pass: a digest mismatch is nome's bug.
+                        if (Nome.Pull.PlEnd(w.st) != 0) throw new System.InvalidOperationException("eager-windows: the document's rows changed between passes");
+                        break;
+                    }
+                    int next = System.Math.Min(r + want, rows);
+                    int stop = next == rows ? b - a : Nome.Pull.PlRowEnd(ends, next - 1);
+                    if (Nome.Pull.PlChunkIn(w.st, src, a + hi, a + stop, hi - lo) != 0) return EagerDecline(w, streamed);
+                    hi = stop;
+                    r = next;
+                }
+                if (Nome.Pull.PlResident(w.st) > 0) {
+                    var doc = new byte[a + (hi - lo) + (src.Length - b)];
+                    System.Array.Copy(src, 0, doc, 0, a);
+                    System.Array.Copy(src, a + lo, doc, a, hi - lo);
+                    System.Array.Copy(src, b, doc, a + (hi - lo), src.Length - b);
+                    var d = ExpandLazily(System.Text.Encoding.UTF8.GetString(doc), memo);
+                    d.RenderOwned = true;
+                    d.Resolve(this);
+                    d.FillFaces();
+                    if (d.ContainerRules()) return EagerDecline(w, streamed);
+                    var page = Project(d, medium);
+                    if (Nome.Pull.PlReason(w.st) != 0) return EagerDecline(w, streamed);
+                    if (Nome.Pull.PlPhase(w.st) == 2 && page != null) EmitTo(page, d, file);
+                } else if (Nome.Port.CellsLen(w.summary) == 0) return EagerDecline(w, streamed);
+                int cut = Nome.Pull.PlAdvance(w.st);
+                if (cut < 0) break;
+                lo += cut;
+            }
+        }
+        return true;
+    }
+
+    // A layout decline on the eager route: the whole path renders the
+    // document, unless a write window already reached the embedder's stream.
+    private static bool EagerDecline(GenWindow w, bool streamed) {
+        if (streamed && Nome.Pull.PlWritten(w.st) != 0)
+            throw new System.InvalidOperationException("emit-incomplete: nome refused this file after its first bytes reached the writer; discard them");
+        return false;
     }
 
     internal sealed class GenMemo {
@@ -1399,7 +1492,7 @@ public sealed class Engine {
     // With the render's generator memo (BG3a): the render a Packs answer runs
     // again shares it.
     private void RenderToStage(string source, Nome.Medium m, System.IO.Stream output, GenMemo memo) {
-        if (renderWindows(source, m, output, true, memo)) return;
+        if (renderWindows(source, m, output, true, memo) || RenderEager(source, m, output, true)) return;
         Nome.Document d = ExpandLazily(source, memo);
         d.RenderOwned = true;
         d.Resolve(this);
@@ -1536,6 +1629,9 @@ public sealed class Engine {
     private byte[] RenderStage(string source, Nome.Medium m, GenMemo memo) {
         var buffer = new System.IO.MemoryStream();
         if (renderWindows(source, m, buffer, false, memo)) return buffer.ToArray();
+        // EW2 (D1876): an eager ledger above `eager-window-pages`.
+        var windowed = new System.IO.MemoryStream();
+        if (RenderEager(source, m, windowed, false)) return windowed.ToArray();
         Nome.Document d = ExpandLazily(source, memo);
         d.RenderOwned = true;
         d.Resolve(this);

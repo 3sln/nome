@@ -39,6 +39,7 @@ var said = [][2]string{
 	{"filter-dpi", "150"},
 	{"svg-text", "outline"},
 	{"prince-compat", "on"},
+	{"eager-window-pages", "0"},
 }
 
 func caught(f func()) (msg string) {
@@ -76,6 +77,8 @@ func kindOf(s string) int32 {
 		return settings.SkRasterDpi()
 	case "filter-dpi":
 		return settings.SkFilterDpi()
+	case "eager-window-pages":
+		return settings.SkEagerWindowPages()
 	case "svg-text":
 		return settings.SkSvgText()
 	case "prince-compat":

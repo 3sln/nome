@@ -1351,6 +1351,8 @@ func settingSpec(kind int32) (string, int32) {
 		return "PRINCE_COMPAT", 0
 	case 13:
 		return "FILTER_DPI", 300
+	case 14:
+		return "EAGER_WINDOW_PAGES", 128
 	}
 	return "UNKNOWN", 0
 }

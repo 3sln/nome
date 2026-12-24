@@ -67,11 +67,14 @@ internal static class Pull {
         98, 111, 114, 100, 101, 114, 45, 114, 105, 103, 104, 116, 98, 111, 114, 100,
         101, 114, 45, 105, 110, 108, 105, 110, 101, 58, 58, 112, 97, 114, 116
     };
-    internal static int PlMatch(byte[] b, int i, int k) {
-        int n = PlTags[2 + (k * 2)];
+    internal static int PlTagLen(int k) {
+        return PlTags[2 + (k * 2)];
+    }
+    internal static int PlMatchN(byte[] b, int i, int k, int n, int to) {
+        // The first n bytes of tag k at i, all before to: n, else 0.
         int start = PlTags[1 + (k * 2)];
         int j = 0;
-        if ((i + n) > Port.BlobLen(b)) {
+        if ((i + n) > to) {
             return 0;
         }
         while (j < n) {
@@ -82,29 +85,38 @@ internal static class Pull {
         }
         return n;
     }
-    internal static int PlHas(byte[] b, int k) {
-        int i = 0;
-        while (i < Port.BlobLen(b)) {
-            if (PlMatch(b, i, k) > 0) {
+    internal static int PlMatchIn(byte[] b, int i, int k, int to) {
+        return PlMatchN(b, i, k, PlTagLen(k), to);
+    }
+    internal static int PlMatch(byte[] b, int i, int k) {
+        return PlMatchIn(b, i, k, Port.BlobLen(b));
+    }
+    internal static int PlHasIn(byte[] b, int k, int from, int to) {
+        int i = from;
+        while (i < to) {
+            if (PlMatchIn(b, i, k, to) > 0) {
                 return 1;
             }
             i += 1;
         }
         return 0;
     }
-    public static int PlSafe(byte[] lower) {
+    internal static int PlHas(byte[] b, int k) {
+        return PlHasIn(b, k, 0, Port.BlobLen(b));
+    }
+    internal static int PlSafeIn(byte[] lower, int from, int to) {
         // Conservative screen before a replayable trial. Skip the two
         // parity selectors, whose phase is restored at every cut.
-        int i = 0;
-        while (i < Port.BlobLen(lower)) {
-            int even = PlMatch(lower, i, 6);
-            int odd = PlMatch(lower, i, 7);
+        int i = from;
+        while (i < to) {
+            int even = PlMatchIn(lower, i, 6, to);
+            int odd = PlMatchIn(lower, i, 7, to);
             int k = 9;
             if ((even + odd) > 0) {
                 i += even + odd;
             } else {
                 while (k < PlTags[0]) {
-                    if (PlMatch(lower, i, k) > 0) {
+                    if (PlMatchIn(lower, i, k, to) > 0) {
                         return 0;
                     }
                     k += 1;
@@ -113,6 +125,9 @@ internal static class Pull {
             }
         }
         return 1;
+    }
+    public static int PlSafe(byte[] lower) {
+        return PlSafeIn(lower, 0, Port.BlobLen(lower));
     }
     public static int PlSource(byte[] lower) {
         if (PlHas(lower, 0) == 0) {
@@ -227,24 +242,24 @@ internal static class Pull {
         }
         return 0;
     }
-    internal static int PlFold(Port.Cells st, byte[] chunk) {
+    internal static int PlFold(Port.Cells st, byte[] chunk, int from, int n) {
         int h = Port.CellsAt(st, 16);
-        int i = 0;
-        int n = Port.BlobLen(chunk);
+        int i = from;
         while (i < n) {
             h = ((h * 31) + Port.BlobU8(chunk, i)) % 16777213;
             i += 1;
         }
         Port.CellsSet(st, 16, h);
-        int total = Port.CellsAt(st, 17) + n;
+        int total = Port.CellsAt(st, 17) + (n - from);
         Port.CellsSet(st, 17, total);
         return 0;
     }
-    public static int PlChunk(Port.Cells st, byte[] chunk, int @base) {
+    public static int PlChunkIn(Port.Cells st, byte[] chunk, int from, int n, int @base) {
         // Plain text cells. The frame leaves exactly one open tbody.
-        PlFold(st, chunk);
-        int i = 0;
-        int n = Port.BlobLen(chunk);
+        // The chunk is the bytes [from, n) of the blob; a row's end is
+        // pushed as base plus its offset from from.
+        PlFold(st, chunk, from, n);
+        int i = from;
         int level = 0;
         while (i < n) {
             int ch = Port.BlobU8(chunk, i);
@@ -273,7 +288,7 @@ internal static class Pull {
                 if (closeTag == 0) {
                     level += 1;
                     if (Port.BlobU8(chunk, i) == 32) {
-                        int attr = PlMatch(chunk, i, 5);
+                        int attr = PlMatchIn(chunk, i, 5, n);
                         if (attr == 0) {
                             return 1;
                         }
@@ -288,7 +303,7 @@ internal static class Pull {
                     return 1;
                 }
                 if (level == 0) {
-                    Port.CellsPush(st, @base + (i + 1));
+                    Port.CellsPush(st, @base + ((i + 1) - from));
                 }
             } else if ((level < 2) && (ch > 32)) {
                 return 1;
@@ -301,6 +316,85 @@ internal static class Pull {
         if (PlResident(st) > PlPeak(st)) {
             int live = PlResident(st);
             Port.CellsSet(st, 10, live);
+        }
+        return 0;
+    }
+    public static int PlChunk(Port.Cells st, byte[] chunk, int @base) {
+        return PlChunkIn(st, chunk, 0, Port.BlobLen(chunk), @base);
+    }
+    public static int PlLower(byte[] src, Port.Bytes @out) {
+        // ASCII lower case, byte for byte: the screen's offsets are the
+        // source's (a Unicode lowering can change a character's length).
+        int i = 0;
+        int n = Port.BlobLen(src);
+        while (i < n) {
+            int ch = Port.BlobU8(src, i);
+            if ((ch >= 65) && (ch <= 90)) {
+                Port.BytesPush(@out, ch + 32);
+            } else {
+                Port.BytesPush(@out, ch);
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int PlDocument(byte[] lower, byte[] src, Port.Cells span, Port.Cells ends) {
+        // 1 when the document passes the screen: span is then the rows'
+        // byte range [a, b) and ends a cursor (`pl-open`) holding every row's
+        // end, relative to a (`pl-row-end`), so `pl-resident` counts them.
+        int n = Port.BlobLen(lower);
+        int body = PlTagLen(3);
+        int shut = PlTagLen(4);
+        int i = 0;
+        int at = -1;
+        int last = -1;
+        while (i < n) {
+            if (PlMatchN(lower, i, 3, body - 1, n) > 0) {
+                if (at >= 0) {
+                    return 0;
+                }
+                at = i;
+            }
+            if (PlMatchIn(lower, i, 4, n) > 0) {
+                last = i;
+            }
+            i += 1;
+        }
+        if (at < 0) {
+            return 0;
+        }
+        if (PlMatchIn(lower, at, 3, n) == 0) {
+            return 0;
+        }
+        int head = at + body;
+        if (last < head) {
+            return 0;
+        }
+        if ((PlHasIn(lower, 1, 0, head) == 0) || ((PlHasIn(lower, 2, 0, head) == 0) || (PlHasIn(lower, 8, 0, head) == 0))) {
+            return 0;
+        }
+        if ((PlSafeIn(lower, 0, head) == 0) || (PlSafeIn(lower, last + shut, n) == 0)) {
+            return 0;
+        }
+        PlOpen(ends);
+        if (PlChunkIn(ends, src, head, last, 0) != 0) {
+            return 0;
+        }
+        Port.CellsDrop(span, 0);
+        Port.CellsPush(span, head);
+        Port.CellsPush(span, last);
+        return 1;
+    }
+    public static int PlRowEnd(Port.Cells st, int k) {
+        // Row k's end in the cursor's suffix.
+        return Port.CellsAt(st, PlHead() + k);
+    }
+    public static int PlOver(int rows) {
+        // Owner decision 1 (2026-12-24): an eager document is windowed only
+        // above a size threshold, `eager-window-pages` (`sk-eager-window-pages`),
+        // its pages estimated at the generator's guess of rows a page.
+        if (rows > (Settings.SkOf(Settings.SkEagerWindowPages()) * Bulkgen.GrRowsGuess())) {
+            return 1;
         }
         return 0;
     }

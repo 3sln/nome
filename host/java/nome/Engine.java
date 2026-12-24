@@ -279,6 +279,18 @@ public final class Engine {
                 out.put(Settings.skFilterDpi(), dpi);
                 return out;
             }
+            // EW2 (D1876): the estimated pages above which an eager ledger
+            // renders a page window at a time; 0 windows every document the
+            // byte screen admits.
+            case "eager-window-pages": {
+                int n;
+                try { n = value.matches("[+-]?[0-9]+") ? Integer.parseInt(value) : -1; }
+                catch (NumberFormatException ex) { n = -1; }
+                if (Settings.skHolds(Settings.skEagerWindowPages(), n) != 1)
+                    throw refused(value, "page count", "an integer from 0 through 1000000");
+                out.put(Settings.skEagerWindowPages(), n);
+                return out;
+            }
             case "font-sources": {
                 int mode=Bundledfonts.bfMode(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 if(mode<0)throw refused(value,"font-sources setting","bundled, bundled+system, system+bundled");
@@ -343,7 +355,7 @@ public final class Engine {
             throw new IllegalArgumentException("`" + name + "` is not a setting "
                 + "nome has. It has: conformance, pdf-ua, duplex, imposition, "
                 + "extensions, prince-compat, n-up, font-sources, forms, encryption, user-password, "
-                + "owner-password, permissions, factur-x, object-streams, output-format, raster-dpi, filter-dpi, svg-text.");
+                + "owner-password, permissions, factur-x, object-streams, output-format, raster-dpi, filter-dpi, svg-text, eager-window-pages.");
         }
 
         private static IllegalArgumentException refused(String value, String what,
@@ -812,7 +824,7 @@ public final class Engine {
     /// {@code streamed}: {@code file} is the embedder's stream (renderTo), not
     /// a buffer the caller discards on a decline (render).
     private boolean renderWindows(String source, Medium medium, java.io.OutputStream file, boolean streamed, GenMemo fallback) {
-        if (cfg.expanderName.size() != 1 || cfg.packsAnswer != null || cfg.settings.size() != 0 || cfg.sheetSrc.size() > 1) return false;
+        if (cfg.expanderName.size() != 1 || cfg.packsAnswer != null || !onlyWindowSetting() || cfg.sheetSrc.size() > 1) return false;
         var g = cfg.expanderGen.get(0);
         String tag = cfg.expanderName.get(0);
         if (g == null || !fallback.takes.isEmpty() || !source.contains("<" + tag + "></" + tag + ">")
@@ -907,6 +919,87 @@ public final class Engine {
             }
         }
         return true;
+    }
+
+    /// No job setting but {@code eager-window-pages}, which only picks the
+    /// route (EW2, D1876); any other keeps the whole path.
+    private boolean onlyWindowSetting() {
+        // Nor any of the job's non-numeric settings and attachments, whose
+        // writer state the windows do not carry (D1876: object-streams
+        // crashed a windowed write pass).
+        if (Port.cellsLen(job) != 0) return false;
+        for (int k : cfg.settings.keySet()) if (k != Settings.skEagerWindowPages()) return false;
+        return true;
+    }
+
+    /// BG2b-4b EW2 (D1876; see the Go host's eagerwin.go): an eager document
+    /// whose own bytes are a D1818 frame and plain rows ({@code pl-document},
+    /// on the bytes, before any parse) and whose rows are above
+    /// {@code eager-window-pages} ({@code pl-over}) renders a page window at a
+    /// time, each window the head, the rows it holds and the tail expanded as
+    /// a small document. The resident rows are one byte range [lo, hi) of the
+    /// rows. false before any byte: the caller renders the document whole.
+    private boolean renderEager(String source, Medium medium, java.io.OutputStream file, boolean streamed) {
+        if (!cfg.expanderName.isEmpty() || cfg.packsAnswer != null || cfg.sheetSrc.size() > 1 || !onlyWindowSetting()) return false;
+        byte[] src = utf8(source);
+        var span = Port.newCells();
+        var ends = Port.newCells();
+        {
+            var lower = Port.newBytes();
+            Pull.plLower(src, lower);
+            if (Pull.plDocument(Port.bytesBlob(lower), src, span, ends) == 0) return false;
+        }
+        int rows = Pull.plResident(ends);
+        if (Pull.plOver(rows) == 0) return false;
+        int a = Port.cellsAt(span, 0), b = Port.cellsAt(span, 1);
+        var memo = new GenMemo();
+        var w = new GenWindow();
+        memo.window = w;
+        Pull.plOpen(w.st);
+        while (Pull.plPhase(w.st) < 3) {
+            int lo = 0, hi = 0, r = 0;
+            while (true) {
+                int want;
+                while ((want = Pull.plWant(w.st)) > 0) {
+                    if (r == rows) {
+                        // The same bytes every pass: a digest mismatch is nome's bug.
+                        if (Pull.plEnd(w.st) != 0) throw new IllegalStateException("eager-windows: the document's rows changed between passes");
+                        break;
+                    }
+                    int next = Math.min(r + want, rows);
+                    int stop = next == rows ? b - a : Pull.plRowEnd(ends, next - 1);
+                    if (Pull.plChunkIn(w.st, src, a + hi, a + stop, hi - lo) != 0) return eagerDecline(w, streamed);
+                    hi = stop;
+                    r = next;
+                }
+                if (Pull.plResident(w.st) > 0) {
+                    byte[] doc = new byte[a + (hi - lo) + (src.length - b)];
+                    System.arraycopy(src, 0, doc, 0, a);
+                    System.arraycopy(src, a + lo, doc, a, hi - lo);
+                    System.arraycopy(src, b, doc, a + (hi - lo), src.length - b);
+                    var d = expandLazily(new String(doc, java.nio.charset.StandardCharsets.UTF_8), memo);
+                    d.renderOwned = true;
+                    d.resolve(this);
+                    d.fillFaces();
+                    if (d.containerRules()) return eagerDecline(w, streamed);
+                    var page = project(d, medium);
+                    if (Pull.plReason(w.st) != 0) return eagerDecline(w, streamed);
+                    if (Pull.plPhase(w.st) == 2 && page != null) emitTo(page, d, file);
+                } else if (Port.cellsLen(w.summary) == 0) return eagerDecline(w, streamed);
+                int cut = Pull.plAdvance(w.st);
+                if (cut < 0) break;
+                lo += cut;
+            }
+        }
+        return true;
+    }
+
+    /// A layout decline on the eager route: the whole path renders the
+    /// document, unless a write window already reached the embedder's stream.
+    private static boolean eagerDecline(GenWindow w, boolean streamed) {
+        if (streamed && Pull.plWritten(w.st) != 0)
+            throw new RuntimeException("emit-incomplete: nome refused this file after its first bytes reached the writer; discard them");
+        return false;
     }
 
     static final class GenMemo {
@@ -1305,7 +1398,7 @@ public final class Engine {
     /// With the render's generator memo (BG3a): the render a {@code Packs}
     /// answer runs again shares it.
     private void renderToStage(String source, Medium m, java.io.OutputStream out, GenMemo memo) {
-        if (renderWindows(source, m, out, true, memo)) return;
+        if (renderWindows(source, m, out, true, memo) || renderEager(source, m, out, true)) return;
         Document d = expandLazily(source, memo);
         d.renderOwned = true;
         d.resolve(this);
@@ -1445,6 +1538,9 @@ public final class Engine {
     private byte[] renderStage(String source, Medium m, GenMemo memo) {
         var buffer = new java.io.ByteArrayOutputStream();
         if (renderWindows(source, m, buffer, false, memo)) return buffer.toByteArray();
+        // EW2 (D1876): an eager ledger above `eager-window-pages`.
+        var windowed = new java.io.ByteArrayOutputStream();
+        if (renderEager(source, m, windowed, false)) return windowed.toByteArray();
         Document d = expandLazily(source, memo);
         d.renderOwned = true;
         d.resolve(this);

@@ -307,7 +307,7 @@ func (w *genWindow) decline(tag string, memo *genMemo, rejected ...string) bool 
 // streamed: writer is the embedder's (RenderTo), not a buffer the caller
 // can discard on a decline (Render).
 func (e *Engine) renderWindows(writer io.Writer, streamed bool, source string, m Medium, memo *genMemo) bool {
-	if len(e.gens) != 1 || len(e.cfg.expanders) != 1 || e.cfg.answer != nil || len(e.cfg.settings) > 0 || len(e.cfg.sheets) > 1 {
+	if len(e.gens) != 1 || len(e.cfg.expanders) != 1 || e.cfg.answer != nil || !e.cfg.onlyWindowSetting() || len(e.cfg.sheets) > 1 {
 		return false
 	}
 	reg := e.cfg.expanders[0]

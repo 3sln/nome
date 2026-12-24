@@ -67,8 +67,12 @@ func SkFilterDpi() int32 {
 	return 13
 }
 
-func SkKinds() int32 {
+func SkEagerWindowPages() int32 {
 	return 14
+}
+
+func SkKinds() int32 {
+	return 15
 }
 
 func SkMostUp() int32 {
@@ -158,6 +162,9 @@ func SkMost(kind int32) int32 {
 	}
 	if kind == SkPrinceCompat() {
 		return 1
+	}
+	if kind == SkEagerWindowPages() {
+		return 1000000
 	}
 	return -1
 }

@@ -12,6 +12,7 @@ import (
 	"nome/limits"
 	"nome/pjwindow"
 	"nome/port"
+	"nome/settings"
 	"nome/sizing"
 	"nome/tabledata"
 	"nome/tablemeasure"
@@ -80,11 +81,15 @@ var plTags [959]int32 = [959]int32{
 	101, 114, 45, 105, 110, 108, 105, 110, 101, 58, 58, 112, 97, 114, 116,
 }
 
-func plMatch(b []byte, i int32, k int32) int32 {
-	var n int32 = plTags[2+(k*2)]
+func plTagLen(k int32) int32 {
+	return plTags[2+(k*2)]
+}
+
+func plMatchN(b []byte, i int32, k int32, n int32, to int32) int32 {
+	// The first n bytes of tag k at i, all before to: n, else 0.
 	var start int32 = plTags[1+(k*2)]
 	var j int32 = 0
-	if (i + n) > port.BlobLen(b) {
+	if (i + n) > to {
 		return 0
 	}
 	for j < n {
@@ -96,10 +101,18 @@ func plMatch(b []byte, i int32, k int32) int32 {
 	return n
 }
 
-func plHas(b []byte, k int32) int32 {
-	var i int32 = 0
-	for i < port.BlobLen(b) {
-		if plMatch(b, i, k) > 0 {
+func plMatchIn(b []byte, i int32, k int32, to int32) int32 {
+	return plMatchN(b, i, k, plTagLen(k), to)
+}
+
+func plMatch(b []byte, i int32, k int32) int32 {
+	return plMatchIn(b, i, k, port.BlobLen(b))
+}
+
+func plHasIn(b []byte, k int32, from int32, to int32) int32 {
+	var i int32 = from
+	for i < to {
+		if plMatchIn(b, i, k, to) > 0 {
 			return 1
 		}
 		i += 1
@@ -107,19 +120,23 @@ func plHas(b []byte, k int32) int32 {
 	return 0
 }
 
-func PlSafe(lower []byte) int32 {
+func plHas(b []byte, k int32) int32 {
+	return plHasIn(b, k, 0, port.BlobLen(b))
+}
+
+func plSafeIn(lower []byte, from int32, to int32) int32 {
 	// Conservative screen before a replayable trial. Skip the two
 	// parity selectors, whose phase is restored at every cut.
-	var i int32 = 0
-	for i < port.BlobLen(lower) {
-		var even int32 = plMatch(lower, i, 6)
-		var odd int32 = plMatch(lower, i, 7)
+	var i int32 = from
+	for i < to {
+		var even int32 = plMatchIn(lower, i, 6, to)
+		var odd int32 = plMatchIn(lower, i, 7, to)
 		var k int32 = 9
 		if (even + odd) > 0 {
 			i += even + odd
 		} else {
 			for k < plTags[0] {
-				if plMatch(lower, i, k) > 0 {
+				if plMatchIn(lower, i, k, to) > 0 {
 					return 0
 				}
 				k += 1
@@ -128,6 +145,10 @@ func PlSafe(lower []byte) int32 {
 		}
 	}
 	return 1
+}
+
+func PlSafe(lower []byte) int32 {
+	return plSafeIn(lower, 0, port.BlobLen(lower))
 }
 
 func PlSource(lower []byte) int32 {
@@ -277,26 +298,26 @@ func PlWritten(st *port.Cells) int32 {
 	return 0
 }
 
-func plFold(st *port.Cells, chunk []byte) int32 {
+func plFold(st *port.Cells, chunk []byte, from int32, n int32) int32 {
 	stV := st.V
 	var h int32 = stV[16]
-	var i int32 = 0
-	var n int32 = port.BlobLen(chunk)
+	var i int32 = from
 	for i < n {
 		h = ((h * 31) + port.BlobU8(chunk, i)) % 16777213
 		i += 1
 	}
 	stV[16] = h
-	var total int32 = stV[17] + n
+	var total int32 = stV[17] + (n - from)
 	stV[17] = total
 	return 0
 }
 
-func PlChunk(st *port.Cells, chunk []byte, base int32) int32 {
+func PlChunkIn(st *port.Cells, chunk []byte, from int32, n int32, base int32) int32 {
 	// Plain text cells. The frame leaves exactly one open tbody.
-	plFold(st, chunk)
-	var i int32 = 0
-	var n int32 = port.BlobLen(chunk)
+	// The chunk is the bytes [from, n) of the blob; a row's end is
+	// pushed as base plus its offset from from.
+	plFold(st, chunk, from, n)
+	var i int32 = from
 	var level int32 = 0
 	for i < n {
 		var ch int32 = port.BlobU8(chunk, i)
@@ -325,7 +346,7 @@ func PlChunk(st *port.Cells, chunk []byte, base int32) int32 {
 			if closeTag == 0 {
 				level += 1
 				if port.BlobU8(chunk, i) == 32 {
-					var attr int32 = plMatch(chunk, i, 5)
+					var attr int32 = plMatchIn(chunk, i, 5, n)
 					if attr == 0 {
 						return 1
 					}
@@ -340,7 +361,7 @@ func PlChunk(st *port.Cells, chunk []byte, base int32) int32 {
 				return 1
 			}
 			if level == 0 {
-				port.CellsPush(st, base+(i+1))
+				port.CellsPush(st, base+((i+1)-from))
 			}
 		} else if (level < 2) && (ch > 32) {
 			return 1
@@ -353,6 +374,91 @@ func PlChunk(st *port.Cells, chunk []byte, base int32) int32 {
 	if PlResident(st) > PlPeak(st) {
 		var live int32 = PlResident(st)
 		port.CellsSet(st, 10, live)
+	}
+	return 0
+}
+
+func PlChunk(st *port.Cells, chunk []byte, base int32) int32 {
+	return PlChunkIn(st, chunk, 0, port.BlobLen(chunk), base)
+}
+
+func PlLower(src []byte, out *port.Bytes) int32 {
+	// ASCII lower case, byte for byte: the screen's offsets are the
+	// source's (a Unicode lowering can change a character's length).
+	var i int32 = 0
+	var n int32 = port.BlobLen(src)
+	for i < n {
+		var ch int32 = port.BlobU8(src, i)
+		if (ch >= 65) && (ch <= 90) {
+			port.BytesPush(out, ch+32)
+		} else {
+			port.BytesPush(out, ch)
+		}
+		i += 1
+	}
+	return 0
+}
+
+func PlDocument(lower []byte, src []byte, span *port.Cells, ends *port.Cells) int32 {
+	// 1 when the document passes the screen: span is then the rows'
+	// byte range [a, b) and ends a cursor (`pl-open`) holding every row's
+	// end, relative to a (`pl-row-end`), so `pl-resident` counts them.
+	var n int32 = port.BlobLen(lower)
+	var body int32 = plTagLen(3)
+	var shut int32 = plTagLen(4)
+	var i int32 = 0
+	var at int32 = -1
+	var last int32 = -1
+	for i < n {
+		if plMatchN(lower, i, 3, body-1, n) > 0 {
+			if at >= 0 {
+				return 0
+			}
+			at = i
+		}
+		if plMatchIn(lower, i, 4, n) > 0 {
+			last = i
+		}
+		i += 1
+	}
+	if at < 0 {
+		return 0
+	}
+	if plMatchIn(lower, at, 3, n) == 0 {
+		return 0
+	}
+	var head int32 = at + body
+	if last < head {
+		return 0
+	}
+	if (plHasIn(lower, 1, 0, head) == 0) || ((plHasIn(lower, 2, 0, head) == 0) || (plHasIn(lower, 8, 0, head) == 0)) {
+		return 0
+	}
+	if (plSafeIn(lower, 0, head) == 0) || (plSafeIn(lower, last+shut, n) == 0) {
+		return 0
+	}
+	PlOpen(ends)
+	if PlChunkIn(ends, src, head, last, 0) != 0 {
+		return 0
+	}
+	port.CellsDrop(span, 0)
+	port.CellsPush(span, head)
+	port.CellsPush(span, last)
+	return 1
+}
+
+func PlRowEnd(st *port.Cells, k int32) int32 {
+	stV := st.V
+	// Row k's end in the cursor's suffix.
+	return stV[plHead()+k]
+}
+
+func PlOver(rows int32) int32 {
+	// Owner decision 1 (2026-12-24): an eager document is windowed only
+	// above a size threshold, `eager-window-pages` (`sk-eager-window-pages`),
+	// its pages estimated at the generator's guess of rows a page.
+	if rows > (settings.SkOf(settings.SkEagerWindowPages()) * bulkgen.GrRowsGuess()) {
+		return 1
 	}
 	return 0
 }

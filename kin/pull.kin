@@ -14,6 +14,7 @@
            [nome.breaks :refer [bk-page]]
            [nome.blocklayout :refer [bl-stride bl-before bl-in-stride bl-in-min bl-in-max]]
            [nome.limits :refer [lk-pages]]
+           [nome.settings :refer [sk-of sk-eager-window-pages]]
            [kin.lang :refer [defdata defn return let set while if do comment
                              + - * < > <= >= == != and or quot rem]]))
 
@@ -41,34 +42,49 @@
          "border-inline" "::part"]
   :accessors {^I32 pl-at [^I32 ignored ^I32 i]})
 
-(defn ^I32 pl-match [^Blob b ^I32 i ^I32 k]
-  (let [^I32 n (pl-at 0 (+ 2 (* k 2))) ^I32 start (pl-at 0 (+ 1 (* k 2))) ^:mut ^I32 j 0]
-    (if (> (+ i n) (blob-len b)) (return 0))
+(defn ^I32 pl-tag-len [^I32 k] (return (pl-at 0 (+ 2 (* k 2)))))
+
+(defn ^I32 pl-match-n [^Blob b ^I32 i ^I32 k ^I32 n ^I32 to]
+  (comment "The first n bytes of tag k at i, all before to: n, else 0.")
+  (let [^I32 start (pl-at 0 (+ 1 (* k 2))) ^:mut ^I32 j 0]
+    (if (> (+ i n) to) (return 0))
     (while (< j n)
       (do (if (!= (blob-u8 b (+ i j)) (pl-at 0 (+ start j))) (return 0))
           (set j (+ j 1))))
     (return n)))
 
-(defn ^I32 pl-has [^Blob b ^I32 k]
-  (let [^:mut ^I32 i 0]
-    (while (< i (blob-len b))
-      (do (if (> (pl-match b i k) 0) (return 1))
+(defn ^I32 pl-match-in [^Blob b ^I32 i ^I32 k ^I32 to]
+  (return (pl-match-n b i k (pl-tag-len k) to)))
+
+(defn ^I32 pl-match [^Blob b ^I32 i ^I32 k]
+  (return (pl-match-in b i k (blob-len b))))
+
+(defn ^I32 pl-has-in [^Blob b ^I32 k ^I32 from ^I32 to]
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (do (if (> (pl-match-in b i k to) 0) (return 1))
           (set i (+ i 1)))))
   (return 0))
 
-(defn ^:pub ^I32 pl-safe [^Blob lower]
+(defn ^I32 pl-has [^Blob b ^I32 k]
+  (return (pl-has-in b k 0 (blob-len b))))
+
+(defn ^I32 pl-safe-in [^Blob lower ^I32 from ^I32 to]
   (comment "Conservative screen before a replayable trial. Skip the two")
   (comment "parity selectors, whose phase is restored at every cut.")
-  (let [^:mut ^I32 i 0]
-    (while (< i (blob-len lower))
-      (let [^I32 even (pl-match lower i 6) ^I32 odd (pl-match lower i 7) ^:mut ^I32 k 9]
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (let [^I32 even (pl-match-in lower i 6 to) ^I32 odd (pl-match-in lower i 7 to) ^:mut ^I32 k 9]
         (if (> (+ even odd) 0)
           (set i (+ i (+ even odd)))
           (do (while (< k (pl-at 0 0))
-                (do (if (> (pl-match lower i k) 0) (return 0))
+                (do (if (> (pl-match-in lower i k to) 0) (return 0))
                     (set k (+ k 1))))
               (set i (+ i 1)))))))
   (return 1))
+
+(defn ^:pub ^I32 pl-safe [^Blob lower]
+  (return (pl-safe-in lower 0 (blob-len lower))))
 
 (defn ^:pub ^I32 pl-source [^Blob lower]
   (if (== (pl-has lower 0) 0) (return 0))
@@ -136,19 +152,21 @@
   (if (and (== (pl-phase st) 2) (> (cells-at st 2) 0)) (return 1))
   (return 0))
 
-(defn ^I32 pl-fold [^:mut ^Cells st ^Blob chunk]
-  (let [^:mut ^I32 h (cells-at st 16) ^:mut ^I32 i 0 ^I32 n (blob-len chunk)]
+(defn ^I32 pl-fold [^:mut ^Cells st ^Blob chunk ^I32 from ^I32 n]
+  (let [^:mut ^I32 h (cells-at st 16) ^:mut ^I32 i from]
     (while (< i n)
       (do (set h (rem (+ (* h 31) (blob-u8 chunk i)) 16777213))
           (set i (+ i 1))))
     (cells-set st 16 h)
-    (let [^I32 total (+ (cells-at st 17) n)] (cells-set st 17 total)))
+    (let [^I32 total (+ (cells-at st 17) (- n from))] (cells-set st 17 total)))
   (return 0))
 
-(defn ^:pub ^I32 pl-chunk [^:mut ^Cells st ^Blob chunk ^I32 base]
+(defn ^:pub ^I32 pl-chunk-in [^:mut ^Cells st ^Blob chunk ^I32 from ^I32 n ^I32 base]
   (comment "Plain text cells. The frame leaves exactly one open tbody.")
-  (pl-fold st chunk)
-  (let [^:mut ^I32 i 0 ^I32 n (blob-len chunk) ^:mut ^I32 level 0]
+  (comment "The chunk is the bytes [from, n) of the blob; a row's end is")
+  (comment "pushed as base plus its offset from from.")
+  (pl-fold st chunk from n)
+  (let [^:mut ^I32 i from ^:mut ^I32 level 0]
     (while (< i n)
       (let [^I32 ch (blob-u8 chunk i)]
         (if (== ch 60)
@@ -165,18 +183,76 @@
             (if (== close-tag 0)
               (do (set level (+ level 1))
                   (if (== (blob-u8 chunk i) 32)
-                    (let [^I32 attr (pl-match chunk i 5)]
+                    (let [^I32 attr (pl-match-in chunk i 5 n)]
                       (if (== attr 0) (return 1))
                       (set i (+ i attr))
                       (while (and (< i n) (!= (blob-u8 chunk i) 34))
                         (set i (+ i 1)))
                       (set i (+ i 1))))))
             (if (or (>= i n) (!= (blob-u8 chunk i) 62)) (return 1))
-            (if (== level 0) (cells-push st (+ base (+ i 1)))))
+            (if (== level 0) (cells-push st (+ base (- (+ i 1) from)))))
           (if (and (< level 2) (> ch 32)) (return 1)))
         (set i (+ i 1))))
     (if (!= level 0) (return 1)))
   (if (> (pl-resident st) (pl-peak st)) (let [^I32 live (pl-resident st)] (cells-set st 10 live)))
+  (return 0))
+
+(defn ^:pub ^I32 pl-chunk [^:mut ^Cells st ^Blob chunk ^I32 base]
+  (return (pl-chunk-in st chunk 0 (blob-len chunk) base)))
+
+;; EW2 (D1876; eager-windows-plan §4.2, §10.5): AN EAGER DOCUMENT WHOSE OWN
+;; BYTES ARE A D1818 FRAME AND PLAIN ROWS renders through the window path with
+;; those bytes as its replayable source, decided on the bytes before any parse
+;; (building the DOM to decide would be the peak the route exists to avoid).
+;; The screen is the generator's on the document split at its one `<tbody>`:
+;; the head up to it is `pl-frame`'s (a `<table>`, `<thead>` and `<tfoot>`
+;; and nothing `pl-safe` refuses), the rows between it and the last
+;; `</tbody></table>` are `pl-chunk`'s grammar, and the rest is `pl-safe`'s.
+
+(defn ^:pub ^I32 pl-lower [^Blob src ^:mut ^Bytes out]
+  (comment "ASCII lower case, byte for byte: the screen's offsets are the")
+  (comment "source's (a Unicode lowering can change a character's length).")
+  (let [^:mut ^I32 i 0 ^I32 n (blob-len src)]
+    (while (< i n)
+      (let [^I32 ch (blob-u8 src i)]
+        (if (and (>= ch 65) (<= ch 90)) (bytes-push out (+ ch 32)) (bytes-push out ch))
+        (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 pl-document [^Blob lower ^Blob src ^:mut ^Cells span ^:mut ^Cells ends]
+  (comment "1 when the document passes the screen: span is then the rows'")
+  (comment "byte range [a, b) and ends a cursor (`pl-open`) holding every row's")
+  (comment "end, relative to a (`pl-row-end`), so `pl-resident` counts them.")
+  (let [^I32 n (blob-len lower) ^I32 body (pl-tag-len 3) ^I32 shut (pl-tag-len 4)
+        ^:mut ^I32 i 0 ^:mut ^I32 at -1 ^:mut ^I32 last -1]
+    (while (< i n)
+      (do (if (> (pl-match-n lower i 3 (- body 1) n) 0)
+            (do (if (>= at 0) (return 0)) (set at i)))
+          (if (> (pl-match-in lower i 4 n) 0) (set last i))
+          (set i (+ i 1))))
+    (if (< at 0) (return 0))
+    (if (== (pl-match-in lower at 3 n) 0) (return 0))
+    (let [^I32 head (+ at body)]
+      (if (< last head) (return 0))
+      (if (or (== (pl-has-in lower 1 0 head) 0)
+              (or (== (pl-has-in lower 2 0 head) 0) (== (pl-has-in lower 8 0 head) 0))) (return 0))
+      (if (or (== (pl-safe-in lower 0 head) 0) (== (pl-safe-in lower (+ last shut) n) 0)) (return 0))
+      (pl-open ends)
+      (if (!= (pl-chunk-in ends src head last 0) 0) (return 0))
+      (cells-drop span 0)
+      (cells-push span head)
+      (cells-push span last)))
+  (return 1))
+
+(defn ^:pub ^I32 pl-row-end [^Cells st ^I32 k]
+  (comment "Row k's end in the cursor's suffix.")
+  (return (cells-at st (+ (pl-head) k))))
+
+(defn ^:pub ^I32 pl-over [^I32 rows]
+  (comment "Owner decision 1 (2026-12-24): an eager document is windowed only")
+  (comment "above a size threshold, `eager-window-pages` (`sk-eager-window-pages`),")
+  (comment "its pages estimated at the generator's guess of rows a page.")
+  (if (> rows (* (sk-of (sk-eager-window-pages)) (gr-rows-guess))) (return 1))
   (return 0))
 
 ;; Named late fallbacks. The earlier screen is needed before any pull.

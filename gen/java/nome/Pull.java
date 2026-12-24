@@ -67,11 +67,14 @@ final class Pull {
         98, 111, 114, 100, 101, 114, 45, 114, 105, 103, 104, 116, 98, 111, 114, 100,
         101, 114, 45, 105, 110, 108, 105, 110, 101, 58, 58, 112, 97, 114, 116
     };
-    public static int plMatch(byte[] b, int i, int k) {
-        int n = PL_TAGS[2 + (k * 2)];
+    public static int plTagLen(int k) {
+        return PL_TAGS[2 + (k * 2)];
+    }
+    public static int plMatchN(byte[] b, int i, int k, int n, int to) {
+        // The first n bytes of tag k at i, all before to: n, else 0.
         int start = PL_TAGS[1 + (k * 2)];
         int j = 0;
-        if ((i + n) > Port.blobLen(b)) {
+        if ((i + n) > to) {
             return 0;
         }
         while (j < n) {
@@ -82,29 +85,38 @@ final class Pull {
         }
         return n;
     }
-    public static int plHas(byte[] b, int k) {
-        int i = 0;
-        while (i < Port.blobLen(b)) {
-            if (plMatch(b, i, k) > 0) {
+    public static int plMatchIn(byte[] b, int i, int k, int to) {
+        return plMatchN(b, i, k, plTagLen(k), to);
+    }
+    public static int plMatch(byte[] b, int i, int k) {
+        return plMatchIn(b, i, k, Port.blobLen(b));
+    }
+    public static int plHasIn(byte[] b, int k, int from, int to) {
+        int i = from;
+        while (i < to) {
+            if (plMatchIn(b, i, k, to) > 0) {
                 return 1;
             }
             i += 1;
         }
         return 0;
     }
-    public static int plSafe(byte[] lower) {
+    public static int plHas(byte[] b, int k) {
+        return plHasIn(b, k, 0, Port.blobLen(b));
+    }
+    public static int plSafeIn(byte[] lower, int from, int to) {
         // Conservative screen before a replayable trial. Skip the two
         // parity selectors, whose phase is restored at every cut.
-        int i = 0;
-        while (i < Port.blobLen(lower)) {
-            int even = plMatch(lower, i, 6);
-            int odd = plMatch(lower, i, 7);
+        int i = from;
+        while (i < to) {
+            int even = plMatchIn(lower, i, 6, to);
+            int odd = plMatchIn(lower, i, 7, to);
             int k = 9;
             if ((even + odd) > 0) {
                 i += even + odd;
             } else {
                 while (k < PL_TAGS[0]) {
-                    if (plMatch(lower, i, k) > 0) {
+                    if (plMatchIn(lower, i, k, to) > 0) {
                         return 0;
                     }
                     k += 1;
@@ -113,6 +125,9 @@ final class Pull {
             }
         }
         return 1;
+    }
+    public static int plSafe(byte[] lower) {
+        return plSafeIn(lower, 0, Port.blobLen(lower));
     }
     public static int plSource(byte[] lower) {
         if (plHas(lower, 0) == 0) {
@@ -227,24 +242,24 @@ final class Pull {
         }
         return 0;
     }
-    public static int plFold(Port.Cells st, byte[] chunk) {
+    public static int plFold(Port.Cells st, byte[] chunk, int from, int n) {
         int h = Port.cellsAt(st, 16);
-        int i = 0;
-        int n = Port.blobLen(chunk);
+        int i = from;
         while (i < n) {
             h = ((h * 31) + Port.blobU8(chunk, i)) % 16777213;
             i += 1;
         }
         Port.cellsSet(st, 16, h);
-        int total = Port.cellsAt(st, 17) + n;
+        int total = Port.cellsAt(st, 17) + (n - from);
         Port.cellsSet(st, 17, total);
         return 0;
     }
-    public static int plChunk(Port.Cells st, byte[] chunk, int base) {
+    public static int plChunkIn(Port.Cells st, byte[] chunk, int from, int n, int base) {
         // Plain text cells. The frame leaves exactly one open tbody.
-        plFold(st, chunk);
-        int i = 0;
-        int n = Port.blobLen(chunk);
+        // The chunk is the bytes [from, n) of the blob; a row's end is
+        // pushed as base plus its offset from from.
+        plFold(st, chunk, from, n);
+        int i = from;
         int level = 0;
         while (i < n) {
             int ch = Port.blobU8(chunk, i);
@@ -273,7 +288,7 @@ final class Pull {
                 if (closeTag == 0) {
                     level += 1;
                     if (Port.blobU8(chunk, i) == 32) {
-                        int attr = plMatch(chunk, i, 5);
+                        int attr = plMatchIn(chunk, i, 5, n);
                         if (attr == 0) {
                             return 1;
                         }
@@ -288,7 +303,7 @@ final class Pull {
                     return 1;
                 }
                 if (level == 0) {
-                    Port.cellsPush(st, base + (i + 1));
+                    Port.cellsPush(st, base + ((i + 1) - from));
                 }
             } else if ((level < 2) && (ch > 32)) {
                 return 1;
@@ -301,6 +316,85 @@ final class Pull {
         if (plResident(st) > plPeak(st)) {
             int live = plResident(st);
             Port.cellsSet(st, 10, live);
+        }
+        return 0;
+    }
+    public static int plChunk(Port.Cells st, byte[] chunk, int base) {
+        return plChunkIn(st, chunk, 0, Port.blobLen(chunk), base);
+    }
+    public static int plLower(byte[] src, Port.Bytes out) {
+        // ASCII lower case, byte for byte: the screen's offsets are the
+        // source's (a Unicode lowering can change a character's length).
+        int i = 0;
+        int n = Port.blobLen(src);
+        while (i < n) {
+            int ch = Port.blobU8(src, i);
+            if ((ch >= 65) && (ch <= 90)) {
+                Port.bytesPush(out, ch + 32);
+            } else {
+                Port.bytesPush(out, ch);
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int plDocument(byte[] lower, byte[] src, Port.Cells span, Port.Cells ends) {
+        // 1 when the document passes the screen: span is then the rows'
+        // byte range [a, b) and ends a cursor (`pl-open`) holding every row's
+        // end, relative to a (`pl-row-end`), so `pl-resident` counts them.
+        int n = Port.blobLen(lower);
+        int body = plTagLen(3);
+        int shut = plTagLen(4);
+        int i = 0;
+        int at = -1;
+        int last = -1;
+        while (i < n) {
+            if (plMatchN(lower, i, 3, body - 1, n) > 0) {
+                if (at >= 0) {
+                    return 0;
+                }
+                at = i;
+            }
+            if (plMatchIn(lower, i, 4, n) > 0) {
+                last = i;
+            }
+            i += 1;
+        }
+        if (at < 0) {
+            return 0;
+        }
+        if (plMatchIn(lower, at, 3, n) == 0) {
+            return 0;
+        }
+        int head = at + body;
+        if (last < head) {
+            return 0;
+        }
+        if ((plHasIn(lower, 1, 0, head) == 0) || ((plHasIn(lower, 2, 0, head) == 0) || (plHasIn(lower, 8, 0, head) == 0))) {
+            return 0;
+        }
+        if ((plSafeIn(lower, 0, head) == 0) || (plSafeIn(lower, last + shut, n) == 0)) {
+            return 0;
+        }
+        plOpen(ends);
+        if (plChunkIn(ends, src, head, last, 0) != 0) {
+            return 0;
+        }
+        Port.cellsDrop(span, 0);
+        Port.cellsPush(span, head);
+        Port.cellsPush(span, last);
+        return 1;
+    }
+    public static int plRowEnd(Port.Cells st, int k) {
+        // Row k's end in the cursor's suffix.
+        return Port.cellsAt(st, plHead() + k);
+    }
+    public static int plOver(int rows) {
+        // Owner decision 1 (2026-12-24): an eager document is windowed only
+        // above a size threshold, `eager-window-pages` (`sk-eager-window-pages`),
+        // its pages estimated at the generator's guess of rows a page.
+        if (rows > (Settings.skOf(Settings.skEagerWindowPages()) * Bulkgen.grRowsGuess())) {
+            return 1;
         }
         return 0;
     }

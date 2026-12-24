@@ -8,6 +8,7 @@ use crate::nome::bulkgen::*;
 use crate::nome::display::*;
 use crate::nome::limits::*;
 use crate::nome::pjwindow::*;
+use crate::nome::settings::*;
 use crate::nome::sizing::*;
 use crate::nome::tabledata::*;
 use crate::nome::tablemeasure::*;
@@ -74,11 +75,14 @@ pub(crate) static PL_TAGS: [i32; 959] = [
     98, 111, 114, 100, 101, 114, 45, 114, 105, 103, 104, 116, 98, 111, 114, 100,
     101, 114, 45, 105, 110, 108, 105, 110, 101, 58, 58, 112, 97, 114, 116
 ];
-pub(crate) fn pl_match(b: &[u8], i: i32, k: i32) -> i32 {
-    let n: i32 = PL_TAGS[(2 + (k * 2)) as usize];
+pub(crate) fn pl_tag_len(k: i32) -> i32 {
+    return PL_TAGS[(2 + (k * 2)) as usize];
+}
+pub(crate) fn pl_match_n(b: &[u8], i: i32, k: i32, n: i32, to: i32) -> i32 {
+    // The first n bytes of tag k at i, all before to: n, else 0.
     let start: i32 = PL_TAGS[(1 + (k * 2)) as usize];
     let mut j: i32 = 0;
-    if (i + n) > crate::port::blob_len(b) {
+    if (i + n) > to {
         return 0;
     }
     while j < n {
@@ -89,29 +93,38 @@ pub(crate) fn pl_match(b: &[u8], i: i32, k: i32) -> i32 {
     }
     return n;
 }
-pub(crate) fn pl_has(b: &[u8], k: i32) -> i32 {
-    let mut i: i32 = 0;
-    while i < crate::port::blob_len(b) {
-        if pl_match(b, i, k) > 0 {
+pub(crate) fn pl_match_in(b: &[u8], i: i32, k: i32, to: i32) -> i32 {
+    return pl_match_n(b, i, k, pl_tag_len(k), to);
+}
+pub(crate) fn pl_match(b: &[u8], i: i32, k: i32) -> i32 {
+    return pl_match_in(b, i, k, crate::port::blob_len(b));
+}
+pub(crate) fn pl_has_in(b: &[u8], k: i32, from: i32, to: i32) -> i32 {
+    let mut i: i32 = from;
+    while i < to {
+        if pl_match_in(b, i, k, to) > 0 {
             return 1;
         }
         i += 1;
     }
     return 0;
 }
-pub fn pl_safe(lower: &[u8]) -> i32 {
+pub(crate) fn pl_has(b: &[u8], k: i32) -> i32 {
+    return pl_has_in(b, k, 0, crate::port::blob_len(b));
+}
+pub(crate) fn pl_safe_in(lower: &[u8], from: i32, to: i32) -> i32 {
     // Conservative screen before a replayable trial. Skip the two
     // parity selectors, whose phase is restored at every cut.
-    let mut i: i32 = 0;
-    while i < crate::port::blob_len(lower) {
-        let even: i32 = pl_match(lower, i, 6);
-        let odd: i32 = pl_match(lower, i, 7);
+    let mut i: i32 = from;
+    while i < to {
+        let even: i32 = pl_match_in(lower, i, 6, to);
+        let odd: i32 = pl_match_in(lower, i, 7, to);
         let mut k: i32 = 9;
         if (even + odd) > 0 {
             i += even + odd;
         } else {
             while k < PL_TAGS[(0) as usize] {
-                if pl_match(lower, i, k) > 0 {
+                if pl_match_in(lower, i, k, to) > 0 {
                     return 0;
                 }
                 k += 1;
@@ -120,6 +133,9 @@ pub fn pl_safe(lower: &[u8]) -> i32 {
         }
     }
     return 1;
+}
+pub fn pl_safe(lower: &[u8]) -> i32 {
+    return pl_safe_in(lower, 0, crate::port::blob_len(lower));
 }
 pub fn pl_source(lower: &[u8]) -> i32 {
     if pl_has(lower, 0) == 0 {
@@ -234,24 +250,24 @@ pub fn pl_written(st: &mut crate::port::Cells) -> i32 {
     }
     return 0;
 }
-pub(crate) fn pl_fold(mut st: &mut crate::port::Cells, chunk: &[u8]) -> i32 {
+pub(crate) fn pl_fold(mut st: &mut crate::port::Cells, chunk: &[u8], from: i32, n: i32) -> i32 {
     let mut h: i32 = crate::port::cells_at(st, 16);
-    let mut i: i32 = 0;
-    let n: i32 = crate::port::blob_len(chunk);
+    let mut i: i32 = from;
     while i < n {
         h = ((h * 31) + crate::port::blob_u8(chunk, i)) % 16777213;
         i += 1;
     }
     crate::port::cells_set(st, 16, h);
-    let total: i32 = crate::port::cells_at(st, 17) + n;
+    let total: i32 = crate::port::cells_at(st, 17) + (n - from);
     crate::port::cells_set(st, 17, total);
     return 0;
 }
-pub fn pl_chunk(mut st: &mut crate::port::Cells, chunk: &[u8], base: i32) -> i32 {
+pub fn pl_chunk_in(mut st: &mut crate::port::Cells, chunk: &[u8], from: i32, n: i32, base: i32) -> i32 {
     // Plain text cells. The frame leaves exactly one open tbody.
-    pl_fold(st, chunk);
-    let mut i: i32 = 0;
-    let n: i32 = crate::port::blob_len(chunk);
+    // The chunk is the bytes [from, n) of the blob; a row's end is
+    // pushed as base plus its offset from from.
+    pl_fold(st, chunk, from, n);
+    let mut i: i32 = from;
     let mut level: i32 = 0;
     while i < n {
         let ch: i32 = crate::port::blob_u8(chunk, i);
@@ -280,7 +296,7 @@ pub fn pl_chunk(mut st: &mut crate::port::Cells, chunk: &[u8], base: i32) -> i32
             if close_tag == 0 {
                 level += 1;
                 if crate::port::blob_u8(chunk, i) == 32 {
-                    let attr: i32 = pl_match(chunk, i, 5);
+                    let attr: i32 = pl_match_in(chunk, i, 5, n);
                     if attr == 0 {
                         return 1;
                     }
@@ -295,7 +311,7 @@ pub fn pl_chunk(mut st: &mut crate::port::Cells, chunk: &[u8], base: i32) -> i32
                 return 1;
             }
             if level == 0 {
-                crate::port::cells_push(st, base + (i + 1));
+                crate::port::cells_push(st, base + ((i + 1) - from));
             }
         } else if (level < 2) && (ch > 32) {
             return 1;
@@ -308,6 +324,85 @@ pub fn pl_chunk(mut st: &mut crate::port::Cells, chunk: &[u8], base: i32) -> i32
     if pl_resident(st) > pl_peak(st) {
         let live: i32 = pl_resident(st);
         crate::port::cells_set(st, 10, live);
+    }
+    return 0;
+}
+pub fn pl_chunk(mut st: &mut crate::port::Cells, chunk: &[u8], base: i32) -> i32 {
+    return pl_chunk_in(st, chunk, 0, crate::port::blob_len(chunk), base);
+}
+pub fn pl_lower(src: &[u8], mut out: &mut Vec<u8>) -> i32 {
+    // ASCII lower case, byte for byte: the screen's offsets are the
+    // source's (a Unicode lowering can change a character's length).
+    let mut i: i32 = 0;
+    let n: i32 = crate::port::blob_len(src);
+    while i < n {
+        let ch: i32 = crate::port::blob_u8(src, i);
+        if (ch >= 65) && (ch <= 90) {
+            crate::port::bytes_push(out, ch + 32);
+        } else {
+            crate::port::bytes_push(out, ch);
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub fn pl_document(lower: &[u8], src: &[u8], mut span: &mut crate::port::Cells, mut ends: &mut crate::port::Cells) -> i32 {
+    // 1 when the document passes the screen: span is then the rows'
+    // byte range [a, b) and ends a cursor (`pl-open`) holding every row's
+    // end, relative to a (`pl-row-end`), so `pl-resident` counts them.
+    let n: i32 = crate::port::blob_len(lower);
+    let body: i32 = pl_tag_len(3);
+    let shut: i32 = pl_tag_len(4);
+    let mut i: i32 = 0;
+    let mut at: i32 = -1;
+    let mut last: i32 = -1;
+    while i < n {
+        if pl_match_n(lower, i, 3, body - 1, n) > 0 {
+            if at >= 0 {
+                return 0;
+            }
+            at = i;
+        }
+        if pl_match_in(lower, i, 4, n) > 0 {
+            last = i;
+        }
+        i += 1;
+    }
+    if at < 0 {
+        return 0;
+    }
+    if pl_match_in(lower, at, 3, n) == 0 {
+        return 0;
+    }
+    let head: i32 = at + body;
+    if last < head {
+        return 0;
+    }
+    if (pl_has_in(lower, 1, 0, head) == 0) || ((pl_has_in(lower, 2, 0, head) == 0) || (pl_has_in(lower, 8, 0, head) == 0)) {
+        return 0;
+    }
+    if (pl_safe_in(lower, 0, head) == 0) || (pl_safe_in(lower, last + shut, n) == 0) {
+        return 0;
+    }
+    pl_open(ends);
+    if pl_chunk_in(ends, src, head, last, 0) != 0 {
+        return 0;
+    }
+    crate::port::cells_drop(span, 0);
+    crate::port::cells_push(span, head);
+    crate::port::cells_push(span, last);
+    return 1;
+}
+pub fn pl_row_end(st: &mut crate::port::Cells, k: i32) -> i32 {
+    // Row k's end in the cursor's suffix.
+    return crate::port::cells_at(st, pl_head() + k);
+}
+pub fn pl_over(rows: i32) -> i32 {
+    // Owner decision 1 (2026-12-24): an eager document is windowed only
+    // above a size threshold, `eager-window-pages` (`sk-eager-window-pages`),
+    // its pages estimated at the generator's guess of rows a page.
+    if rows > (sk_of(sk_eager_window_pages()) * gr_rows_guess()) {
+        return 1;
     }
     return 0;
 }

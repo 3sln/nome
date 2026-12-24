@@ -20,6 +20,8 @@ import (
 	"strings"
 
 	"nome/nome"
+	"nome/port"
+	"nome/pull"
 )
 
 type part struct{ tag, kind, body string }
@@ -126,6 +128,7 @@ func report(s string) []string {
 func main() {
 	windowOracle()
 	financialOracle()
+	eagerOracle()
 	// bglazy CASES[,CASES...] [filter] [-v]: every case file in turn.
 	filter, verbose := "", ""
 	if len(os.Args) > 2 {
@@ -659,6 +662,101 @@ func financialOracle() {
 		}
 		fmt.Printf("  ok generator financial %s: %d opens, %d measure windows, %d emissions, %d bytes identical to the drained and plain ledger\n", name, opens, measures, writes, len(got))
 	}
+}
+
+// THE EAGER LEDGER FROM ITS OWN BYTES (BG2b-4b EW2, D1876). A plain HTML
+// ledger -- `financial.py` with no generator -- whose bytes pass `pl-document`
+// renders windowed through `Render` once its rows are above
+// `eager-window-pages` (default two windows), and its PDF is the whole render's
+// byte for byte. NOME_BGLAZY_EAGER lists `file:pages` pairs: each is rendered
+// at the default threshold, forced windowed (`eager-window-pages=0`) and whole
+// (1000000, which no document here reaches); `pages` says whether the default
+// windows it (`+`) or not (`-`). Then every tracked input whose bytes pass the
+// screen is rendered forced and whole (none passes today: census §10.4), so a
+// fixture that starts to pass is checked the day it does.
+func eagerOracle() {
+	list := os.Getenv("NOME_BGLAZY_EAGER")
+	if list == "" {
+		return
+	}
+	m := nome.Medium{Inline: 794 * 64, FirstRoom: 1123 * 64, NextRoom: 1123 * 64}
+	render := func(src, pages string, also ...string) ([]byte, int) {
+		cfg := nome.NewConfig()
+		if pages != "" {
+			cfg.Setting("eager-window-pages", pages)
+		}
+		for i := 0; i+1 < len(also); i += 2 {
+			cfg.Setting(also[i], also[i+1])
+		}
+		writes := 0
+		nome.ObserveWindow(func(buf []byte, cut, phase int32) {
+			if phase == 2 {
+				writes++
+			}
+		})
+		defer nome.ObserveWindow(nil)
+		return mustBytes(mustEngine(cfg).Render(src, m)), writes
+	}
+	for _, item := range strings.Split(list, ",") {
+		path, want, _ := strings.Cut(item, ":")
+		b, err := os.ReadFile(path)
+		if err != nil {
+			panic(err)
+		}
+		src, name := string(b), filepath.Base(path)
+		whole, w0 := render(src, "1000000")
+		forced, w1 := render(src, "0")
+		auto, w2 := render(src, "")
+		if w0 != 0 || w1 < 2 || !bytes.Equal(forced, whole) || !bytes.Equal(auto, whole) {
+			panic(fmt.Sprintf("eager %s: whole %d bytes (%d writes), forced %d (%d writes), default %d (%d writes)", name, len(whole), w0, len(forced), w1, len(auto), w2))
+		}
+		if (want == "+") != (w2 > 0) {
+			panic(fmt.Sprintf("eager %s: the default threshold wrote %d windows, want %s", name, w2, want))
+		}
+		fmt.Printf("  ok eager %s: windowed (%d writes forced, %d at the default) = whole, %d bytes\n", name, w1, w2, len(whole))
+		// ANY OTHER SETTING KEEPS THE WHOLE PATH, forced or not: a job's
+		// own (object streams, whose writer state the windows do not
+		// carry: windowed, the write pass crashed) and an installed one
+		// (PDF/UA's structure tree is a whole-document record, EW9).
+		if want == "-" && strings.Contains(name, "auto") {
+			for _, job := range [][]string{{"object-streams", "on"}, {"pdf-ua", "yes"}} {
+				ref, _ := render(src, "1000000", job...)
+				got, w := render(src, "0", job...)
+				if w != 0 || !bytes.Equal(got, ref) {
+					panic(fmt.Sprintf("eager %s with %s: %d windows written, %d vs %d bytes", name, job[0], w, len(got), len(ref)))
+				}
+				fmt.Printf("  ok eager %s with %s: the whole render, no window\n", name, job[0])
+			}
+		}
+	}
+	tracked := os.Getenv("NOME_BGLAZY_TRACKED")
+	if tracked == "" {
+		return
+	}
+	fh, err := os.ReadFile(tracked)
+	if err != nil {
+		panic(err)
+	}
+	screened, total := 0, 0
+	for _, path := range strings.Fields(string(fh)) {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			panic(err)
+		}
+		total++
+		lower := port.NewBytes()
+		pull.PlLower(b, lower)
+		if pull.PlDocument(port.BytesBlob(lower), b, port.NewCells(), port.NewCells()) == 0 {
+			continue
+		}
+		screened++
+		whole, _ := render(string(b), "1000000")
+		forced, writes := render(string(b), "0")
+		if !bytes.Equal(forced, whole) {
+			panic(fmt.Sprintf("eager %s: forced windowed (%d writes) is not the whole render", path, writes))
+		}
+	}
+	fmt.Printf("  ok eager: %d of %d tracked inputs pass the byte screen, each forced windowed = whole\n", screened, total)
 }
 
 func mustEngine(c *nome.Config) *nome.Engine {

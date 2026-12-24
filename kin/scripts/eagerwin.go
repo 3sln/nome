@@ -124,25 +124,13 @@ func bits(e *nomeapi.Engine, d *nomeapi.Document, el int32) int32 {
 
 var sides = regexp.MustCompile(`@page[^{;]*:(left|right|blank|nth\()`)
 
-// ew2Bytes is EW2's byte screen: the document's bytes as a D1818 frame (up
-// to its one `<tbody>`), plain rows, and `</tbody></table>` then a safe rest.
+// ew2Bytes is EW2's byte screen, the render path's own (`pl-document`, D1876):
+// the document's bytes as a D1818 frame (up to its one `<tbody>`), plain rows,
+// and `</tbody></table>` then a safe rest.
 func ew2Bytes(src string) bool {
-	low := strings.ToLower(src)
-	if strings.Count(low, "<tbody") != 1 {
-		return false
-	}
-	i := strings.Index(low, "<tbody>")
-	j := strings.LastIndex(low, "</tbody></table>")
-	if i < 0 || j < i+7 {
-		return false
-	}
-	tail := "</tbody></table>"
-	if pull.PlFrame([]byte(low[:i+7]), []byte(tail)) == 0 || pull.PlSafe([]byte(low[j+len(tail):])) == 0 {
-		return false
-	}
-	st := port.NewCells()
-	pull.PlOpen(st)
-	return pull.PlChunk(st, []byte(src[i+7:j]), 0) == 0
+	lower := port.NewBytes()
+	pull.PlLower([]byte(src), lower)
+	return pull.PlDocument(port.BytesBlob(lower), []byte(src), port.NewCells(), port.NewCells()) == 1
 }
 
 // covers is the partition law over a real document: unit and skeleton

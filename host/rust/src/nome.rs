@@ -1022,6 +1022,15 @@ fn setting_named(name: &str, value: &str) -> Vec<(i32, i32)> {
             }
             vec![(sk::sk_filter_dpi(), dpi)]
         }
+        // EW2 (D1876): the estimated pages above which an eager ledger renders
+        // a page window at a time; 0 windows every document the screen admits.
+        "eager-window-pages" => {
+            let n: i32 = value.parse().unwrap_or(-1);
+            if sk::sk_holds(sk::sk_eager_window_pages(), n) != 1 {
+                return bad("page count", "an integer from 0 through 1000000");
+            }
+            vec![(sk::sk_eager_window_pages(), n)]
+        }
         "font-sources" => {
             let mode=crate::nome::bundledfonts::bf_mode(value.as_bytes());
             if mode<0 { bad("font-sources setting", "bundled, bundled+system, system+bundled"); }
@@ -1063,7 +1072,7 @@ fn setting_named(name: &str, value: &str) -> Vec<(i32, i32)> {
         _ => panic!("`{}` is not a setting nome has. It has: conformance, pdf-ua, \
                      duplex, imposition, extensions, prince-compat, n-up, font-sources, forms, \
                      encryption, user-password, owner-password, permissions, factur-x, \
-                     object-streams, output-format, raster-dpi, filter-dpi, svg-text.", name),
+                     object-streams, output-format, raster-dpi, filter-dpi, svg-text, eager-window-pages.", name),
     }
 }
 
@@ -1670,6 +1679,15 @@ struct GenWindow {
 }
 
 impl GenWindow {
+    /// A layout decline on the eager route (EW2): the whole path renders the
+    /// document, unless a write window already reached the embedder's writer.
+    fn eager_decline(&mut self) -> bool {
+        if self.streamed && pull::pl_written(&mut self.st) != 0 {
+            panic!("emit-incomplete: nome refused this file after its first bytes reached the writer; discard them");
+        }
+        false
+    }
+
     fn replaying(&mut self) -> bool {
         self.once && pull::pl_replays(&mut self.st) != 0
     }
@@ -3005,7 +3023,7 @@ impl Engine {
 
     fn window_source(&self, source: &str, tag: &str) -> bool {
         self.cfg.expanders.len() == 1 && self.cfg.expanders[0].name == tag
-            && self.cfg.packs_answer.is_none() && self.cfg.settings.is_empty()
+            && self.cfg.packs_answer.is_none() && self.only_window_setting()
             && self.cfg.sheets.len() <= 1 && source.matches(&format!("<{tag}")).count() == 1
             && source.contains(&format!("<{tag}></{tag}>"))
             && pull::pl_source(source.to_ascii_lowercase().as_bytes()) != 0
@@ -3108,6 +3126,94 @@ impl Engine {
         true
     }
 
+    /// No setting but `eager-window-pages`, which only picks the route (EW2,
+    /// D1876); any other keeps the whole path, as the generator's windows do.
+    fn only_window_setting(&self) -> bool {
+        // Nor any of the job's non-numeric settings and attachments, whose
+        // writer state the windows do not carry (D1876: `object-streams`
+        // crashed a windowed write pass).
+        port::cells_len(&self.cfg.job) == 0 && self.cfg.settings.iter().all(|&(k, _)| k == crate::nome::settings::sk_eager_window_pages())
+    }
+
+    /// BG2b-4b EW2 (D1876; see the Go host's eagerwin.go): an eager document
+    /// whose own bytes are a D1818 frame and plain rows (`pl-document`, on the
+    /// bytes, before any parse) and whose rows are above `eager-window-pages`
+    /// (`pl-over`) renders a page window at a time, each window the head, the
+    /// rows it holds and the tail expanded as a small document. The resident
+    /// rows are one byte range [lo, hi) of the rows. false before any byte:
+    /// the caller renders the document whole.
+    fn render_eager(&self, w: &mut dyn std::io::Write, streamed: bool, source: &str, m: Medium) -> bool {
+        if !self.gens.is_empty() || !self.cfg.expanders.is_empty() || self.cfg.packs_answer.is_some()
+            || self.cfg.sheets.len() > 1 || !self.only_window_setting() { return false; }
+        let src = source.as_bytes();
+        let mut span = port::Cells::new();
+        let mut ends = port::Cells::new();
+        {
+            let mut lower = Vec::new();
+            pull::pl_lower(src, &mut lower);
+            if pull::pl_document(&lower, src, &mut span, &mut ends) == 0 { return false; }
+        }
+        let rows = pull::pl_resident(&mut ends);
+        if pull::pl_over(rows) == 0 { return false; }
+        let (a, b) = (port::cells_at(&span, 0) as usize, port::cells_at(&span, 1) as usize);
+        let (head, tail) = (&source[..a], &source[b..]);
+        let end = |ends: &mut port::Cells, r: i32| -> usize {
+            if r == rows { b - a } else { pull::pl_row_end(ends, r - 1) as usize }
+        };
+        let mut win = Box::<GenWindow>::default();
+        win.streamed = streamed;
+        pull::pl_open(&mut win.st);
+        while pull::pl_phase(&mut win.st) < 3 {
+            let (mut lo, mut hi, mut r) = (0usize, 0usize, 0i32);
+            loop {
+                loop {
+                    let want = pull::pl_want(&mut win.st);
+                    if want == 0 { break; }
+                    if r == rows {
+                        // The same bytes every pass: a digest mismatch is nome's bug.
+                        if pull::pl_end(&mut win.st) != 0 { panic!("eager-windows: the document's rows changed between passes"); }
+                        break;
+                    }
+                    let next = (r + want).min(rows);
+                    let stop = end(&mut ends, next);
+                    let base = (hi - lo) as i32;
+                    if pull::pl_chunk_in(&mut win.st, src, (a + hi) as i32, (a + stop) as i32, base) != 0 {
+                        return win.eager_decline();
+                    }
+                    hi = stop;
+                    r = next;
+                }
+                if pull::pl_resident(&mut win.st) > 0 {
+                    let doc = format!("{}{}{}", head, &source[a + lo..a + hi], tail);
+                    let mut d = self.expand_with(&doc, true, GenMemo { window: Some(win), ..Default::default() });
+                    d.render_owned = true;
+                    d.resolve_unguarded(self);
+                    d.fill_wanted(-1);
+                    if d.projects_again() {
+                        win = d.gens.window.take().unwrap();
+                        return win.eager_decline();
+                    }
+                    let projection = { let _clock = StageClock::start(); self.project_step(&mut d, m) };
+                    let ctl = d.gens.window.as_mut().unwrap();
+                    if pull::pl_reason(&mut ctl.st) != 0 {
+                        win = d.gens.window.take().unwrap();
+                        return win.eager_decline();
+                    }
+                    if pull::pl_phase(&mut ctl.st) == 2 {
+                        if let Some(mut p) = projection {
+                            self.emit_to_unguarded(w, &mut p, &mut d, true);
+                        }
+                    }
+                    win = d.gens.window.take().unwrap();
+                } else if port::cells_len(&win.summary) == 0 { return win.eager_decline(); }
+                let cut = pull::pl_advance(&mut win.st);
+                if cut < 0 { break; }
+                lo += cut as usize;
+            }
+        }
+        true
+    }
+
     fn render_to_unguarded(&self, w: &mut dyn std::io::Write, source: &str, m: Medium) {
         self.render_to_with(w, source, m, GenMemo::default())
     }
@@ -3116,7 +3222,7 @@ impl Engine {
     /// `Packs` answer runs again shares it.
     fn render_to_with(&self, w: &mut dyn std::io::Write, source: &str, m: Medium, mut memo: GenMemo) {
         let _scope=self.scope();
-        if self.render_windows(w, true, source, m, &mut memo) { return; }
+        if self.render_windows(w, true, source, m, &mut memo) || self.render_eager(w, true, source, m) { return; }
         let mut d = self.expand_with(source, true, memo);
         d.render_owned = true;
         d.resolve_unguarded(self);
@@ -3252,6 +3358,9 @@ impl Engine {
         let _scope=self.scope();
         let mut file = Vec::new();
         if self.render_windows(&mut file, false, source, m, &mut memo) { return file; }
+        // EW2 (D1876): an eager ledger above `eager-window-pages`.
+        let mut file = Vec::new();
+        if self.render_eager(&mut file, false, source, m) { return file; }
         let mut d = self.expand_with(source, true, memo);
         d.render_owned = true;
         d.resolve_unguarded(self);

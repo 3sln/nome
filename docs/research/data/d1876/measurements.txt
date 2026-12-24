@@ -1,0 +1,10 @@
+# D1877 raw lines: case host form rc sha256(16) cpu_s(user+sys) peak_heap_MiB footprint_MB. ledger-2000 = financial.py --pages 2000 (1,977 pages), ledger-10000 = --pages 10000 (10,724 pages; pdfinfo).
+# Single runs, one at a time, loaded M-series 32 GB, on 908fc8936 + D1876 (before the job rule, which these documents do not reach). windowed = default eager-window-pages (128); whole = eager-window-pages=1000000 (today's path). Rust: Engine::render_to into a 1 MiB BufWriter, D1758's counting allocator (data/d1758/peakphase.rs), opt-level=3 codegen-units=1; Go: RenderTo, GOGC=20 GOMEMLIMIT=12500MiB, /memory/classes/heap/objects:bytes sampled every 5 ms; CPU /usr/bin/time -lp user+sys; NOME_LIMIT_STAGE_MS=7200000.
+ledger-2000 rust windowed rc=0 sha256=41105df6f4058795 cpu_s=49.96 peak_heap_MiB=131.9 footprint_MB=74.7
+ledger-2000 rust whole rc=0 sha256=41105df6f4058795 cpu_s=23.11 peak_heap_MiB=992.1 footprint_MB=842.5
+ledger-2000 go windowed rc=0 sha256=41105df6f4058795 cpu_s=112.94 peak_heap_MiB=188.6 footprint_MB=238.6
+ledger-2000 go whole rc=0 sha256=41105df6f4058795 cpu_s=48.22 peak_heap_MiB=1239.7 footprint_MB=1445.6
+ledger-10000 rust windowed rc=0 sha256=6503765b8c22b98c cpu_s=229.56 peak_heap_MiB=174.5 footprint_MB=139.2
+ledger-10000 rust whole rc=0 sha256=6503765b8c22b98c cpu_s=111.46 peak_heap_MiB=4480.9 footprint_MB=3787.1
+ledger-10000 go windowed rc=0 sha256=6503765b8c22b98c cpu_s=481.56 peak_heap_MiB=277.8 footprint_MB=379.4
+ledger-10000 go whole rc=0 sha256=6503765b8c22b98c cpu_s=217.72 peak_heap_MiB=5364.4 footprint_MB=6638.3

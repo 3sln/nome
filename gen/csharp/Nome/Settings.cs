@@ -47,8 +47,11 @@ internal static class Settings {
     public static int SkFilterDpi() {
         return 13;
     }
-    public static int SkKinds() {
+    public static int SkEagerWindowPages() {
         return 14;
+    }
+    public static int SkKinds() {
+        return 15;
     }
     public static int SkMostUp() {
         // The most page boxes nome will put on one side of a sheet, which
@@ -135,6 +138,9 @@ internal static class Settings {
         }
         if (kind == SkPrinceCompat()) {
             return 1;
+        }
+        if (kind == SkEagerWindowPages()) {
+            return 1000000;
         }
         return -1;
     }

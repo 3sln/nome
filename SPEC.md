@@ -711,6 +711,31 @@ tree made must be numbered after everything that outlives it.
   PDF object offsets and font use across steps, discarding the replayed
   prefix. The window bounds the number of resident rows for a bounded
   row density and chunk size. It places no absolute bound on bytes.
+* **Eager windows from the document's own bytes (EW2, D1876).** `Render` and
+  `RenderTo` on the four native engines (and the SDKs over them) take the
+  generator windows' route for an EAGER document whose bytes are a generator
+  frame and plain rows, decided on the bytes before any parse (`pl-document`,
+  `nome.pull`): exactly one `<tbody`, at which the document splits; the head
+  before it passes `pl-frame` (a `<table>`, `<thead>` and `<tfoot>`, and nothing
+  `pl-safe` refuses), the bytes between it and the last `</tbody></table>` pass
+  `pl-chunk` (plain `tr`/`td` rows of text), and the rest after it passes
+  `pl-safe`. The engine must have no expander or generator, no `Packs`, at most
+  one user sheet, no setting but `eager-window-pages`, and an empty job (no
+  encryption, object streams, Factur-X, attachment or output intent -- with
+  object streams the windowed write pass is not the whole one's, D1876; the
+  rule guards the generator's windows too). The document is
+  windowed only when its rows exceed `eager-window-pages` pages (§5.5's
+  settings, default 128 = two windows of `pw-pages`, 0 = every admitted
+  document) at `gr-rows-guess` rows a page (`pl-over`; owner, 2026-12-24: only
+  above a size threshold). Each window is the document's head, the rows the
+  cursor holds (one byte range of the source's rows, its carried prefix
+  included) and its tail, expanded as a document of its own; the cursor, its
+  passes, its cuts and its declines are D1818's, `counter(pages)` in a margin
+  box comes from the count pass (`pl-total`), and the PDF is the whole render's
+  byte for byte (`bb bglazy`). A decline before the write pass's first byte
+  renders the document whole; one after it under `RenderTo` is
+  `emit-incomplete`. The staged stages (`Expand`, `Project`, `Emit`) are
+  unchanged and always whole.
 * **General shadow windows (planned, BG2b-4b).** Layout reaching a held host materialises its
   shadow tree a page window at a time (its top-level children
   that fill the window): the nodes appended above the node mark, cascaded with

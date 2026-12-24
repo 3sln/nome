@@ -12,6 +12,7 @@ variables; wasm uses configuration without an environment.
 | `output-format` | `pdf` | `png` writes one raster image per logical page; `svg` one SVG document per logical page |
 | `raster-dpi` | `96` | An integer from 1 through 2400 for PNG output |
 | `filter-dpi` | `300` | An integer from 1 through 2400: the resolution of [raster islands](#raster-islands) in PDF and SVG output |
+| `eager-window-pages` | `128` | An integer from 0 through 1000000: the estimated page count above which a [ledger-shaped document renders a page window at a time](#eager-windows); `0` windows every such document |
 | `svg-text` | `text` | `outline` draws SVG glyphs as paths instead of `<text>` in an embedded font |
 | `conformance` | `none` | `PDF/A-1a`, `PDF/A-1b`, `PDF/A-2a`, `PDF/A-2b`, `PDF/A-2u`, `PDF/A-3a`, `PDF/A-3b`, `PDF/A-3u`; claims can refuse at preflight |
 | `pdf-ua` | `no` | `yes` adds PDF/UA-1 tagging/requirements independently of PDF/A |
@@ -120,6 +121,38 @@ a raster backend of its own: a `Config` call on every SDK, not a setting,
 and the CLI's `--raster-backend`. The backend draws the units it declares
 every capability for, from a documented stream called tape v1, and the
 built-in draws the rest. See [raster backends](raster-backend.md).
+
+## Eager windows
+
+A document that is one long table of plain rows can be rendered a window of
+about 64 pages at a time instead of whole: the page writer then holds one
+window's boxes and layout, not the whole document's. nome decides this from
+the document's bytes, before it parses them, and only for a document of this
+shape: exactly one `<tbody>`, with a `<table>`, `<thead>` and `<tfoot>` before
+it; rows of plain `<tr>`/`<td>` markup with text only (a `class` attribute is
+allowed); and nothing before or after the table that a window could change
+(the generators' screen, SPEC 2.0.5: no positioned or floated boxes, no
+counters, no other selectors that look across rows, and so on). The rows are
+counted from their `</tr>` ends, and the document is windowed only when they
+are more than `eager-window-pages` pages at 32 rows a page; the default, 128,
+is two windows. Below that, or for any other document, the render is the
+whole render it always was.
+
+```sh unverified: illustrative environment for a program that calls Render or RenderTo
+NOME_SETTING_EAGER_WINDOW_PAGES=0 ./render-ledger ledger.html ledger.pdf
+```
+
+The windowed PDF is the whole render's byte for byte. It costs CPU: the rows
+are laid out once per pass, and an automatic-layout table takes three passes
+(measure the columns, count the pages for `counter(pages)`, write), one with
+known column widths two. A layout the windows cannot reproduce (more than one
+table grid, a cell spanning rows or columns, a cell width hint in an
+automatic table, layout that feeds back across a cut, a window that makes no
+progress) is found before the first byte and rendered whole. Any other setting (PDF/A,
+PDF/UA, forms, imposition), any job setting (encryption, object streams,
+Factur-X, attachments, an output intent), a second user stylesheet, an
+expander or a generator also keeps the whole render. `Render` and `RenderTo` take the route
+(the CLI's staged render does not yet).
 
 ## SVG page output
 

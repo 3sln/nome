@@ -645,3 +645,125 @@ for pages that break inside a chapter (§5).
 * Gates as §5 lists them. `bb eagerwin ledger` reproduces the ledger
   rows here.
 
+
+## 11. EW2 landed (D1876, D1877)
+
+### 11.1 The route
+
+`Render` and `RenderTo` on the four native engines try the route after the
+generator's windows and before the whole path. It is decided on the bytes,
+before any parse:
+
+1. **No other configuration.** No expander or generator, no `Packs`, at most
+   one user sheet, no setting but `eager-window-pages`, and an empty job (no
+   encryption, object streams, Factur-X, attachment or output intent). The
+   job rule is new in D1876: with `object-streams: on` the windowed write
+   pass crashed (index out of range in the xref) on the 3,000-row ledger.
+   The generator's windows take the same rule now.
+2. **The screen** (`pl-document`, kin/pull.kin). The source is lowered
+   byte for byte (`pl-lower`, ASCII only, so the offsets stay the
+   source's). It must hold exactly one `<tbody`, and it must be a bare
+   `<tbody>`. The head up to it needs a `<table>`, a `<thead>` and a
+   `<tfoot>`, and nothing `pl-safe` refuses. The rows run from there to the
+   last `</tbody></table>` and must pass `pl-chunk` as one range
+   (`pl-chunk-in`, in place). The rest after it passes `pl-safe`. This is
+   the census's `ew2Bytes`, which now calls `pl-document` itself, and it
+   still admits exactly the four ledgers (`bb eagerwin ledger`).
+3. **The threshold** (`pl-over`). The rows must be more than
+   `eager-window-pages` × `gr-rows-guess` (32). The setting is kind 14 of
+   `nome.settings`, 0 through 1,000,000. Its default is 128, two windows of
+   `pw-pages`, as the census proposed. `0` windows every admitted document,
+   which is the override the identity checks use.
+
+The loop is D1818's, with the source's bytes standing in for the
+generator. The resident rows are always one byte range [lo, hi) of the
+source's rows. A fetch moves hi forward by `pl-want` rows, using the row
+ends the screen recorded. A cut moves lo forward by `pl-advance`'s cut.
+Each window document is head + source[lo, hi) + tail, expanded and
+projected as a document of its own. The cursor (`st`, `summary`, the eight
+PDF arenas) carries the page offset, the page total, the column summary,
+the predecessor rows and the writer state. Measure, count and write are
+D1818's passes. The same bytes are read in every pass, so a digest
+mismatch (`pl-end`) is a nome bug. A decline (`pl-reason`) before the
+write pass's first byte renders the document whole. After that byte,
+under `RenderTo`, it is `emit-incomplete`.
+
+### 11.2 `counter(pages)`: the count pass, not held pages
+
+The ledgers' margin `Page X of Y` comes from D1818's count pass
+(`pl-total`), not from held pages. Held pages are D1761's slices 1-3
+behind `ep-hold-pages`. Their slice 4 (in-round emission, the held
+stream made the written one) is not built, and it is not a routing
+change. This is the gap against owner decision 2. With held pages, the
+automatic ledger would take two reads instead of three (measure, write),
+and a known-width ledger one read instead of two. That would remove about
+a third or a half of the windowed CPU below. It belongs to EW8's held
+form.
+
+### 11.3 Byte identity
+
+* `bb bglazy`, Go arm (`eagerOracle`). The 3,000-row plain ledgers in the
+  three width forms (below the default threshold) and the 200-page
+  automatic ledger (above it) are each rendered three ways: forced (`0`),
+  at the default, and whole (1,000,000). The default must window only the
+  200-page ledger. Forced must write at least two windows. All three PDFs
+  must be equal. On the automatic 3,000-row ledger, `object-streams` and
+  `pdf-ua` keep the whole path even when forced: no window is written and
+  the bytes are the whole render's. Every tracked input that passes the
+  screen is also rendered forced and whole. None passes today.
+* `bb bglazy`, four hosts. The 3,000-row ledgers in all three widths go
+  through each driver's `Engine.Render`, windowed (`0`) and whole
+  (1,000,000). The two PDFs must be equal, and each host's must equal Go's.
+  The windowed render runs under `NOME_LIMIT_NODES=70000`: the whole
+  document breaches that, and a window does not. The same render with the
+  threshold out of reach must breach `nodes`. That shows each host took the
+  route.
+* **The census's 27 tracked and 15 small documents of the ledger's shape
+  do not pass the byte screen.** None has the frame's repeated `<thead>`
+  and `<tfoot>`, or plain rows. So the forced variant over them, and over
+  every tracked input, routes nothing, and the four-host inventory with
+  `--expect-identical` is unchanged by construction.
+* At 1,977 and 10,724 pages, the windowed PDF has the whole render's
+  SHA-256 on both hosts (§11.4).
+
+### 11.4 Peak and CPU (D1877)
+
+The method is D1833's. These are single runs, one at a time, on the
+loaded machine, on this change. "Whole" is the same binary with
+`eager-window-pages=1000000`, so it takes today's path: the screen runs
+and refuses on the threshold. Rust uses `Engine::render_to` into a
+buffered file with D1758's counting allocator, and the figure is the
+whole run's peak live requested bytes. Go uses `RenderTo` with `GOGC=20`
+and `GOMEMLIMIT=12500MiB`, sampling live heap objects every 5 ms. CPU is
+user plus system time from `/usr/bin/time -lp`. In each row, the windowed
+and whole PDFs have one SHA-256. Raw lines are in
+[data/d1876/measurements.txt](data/d1876/measurements.txt).
+
+| Pages | Host | Windowed CPU s | Whole CPU s | Ratio | Windowed peak MiB | Whole peak MiB | Windowed MB/page | Whole MB/page |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 1,977 | Rust | 49.96 | 23.11 | 2.16× | 131.9 | 992.1 | 0.0667 | 0.502 |
+| 1,977 | Go | 112.94 | 48.22 | 2.34× | 188.6 | 1239.7 | 0.0954 | 0.627 |
+| 10,724 | Rust | 229.56 | 111.46 | 2.06× | 174.5 | 4480.9 | 0.0163 | 0.418 |
+| 10,724 | Go | 481.56 | 217.72 | 2.21× | 277.8 | 5364.4 | 0.0259 | 0.500 |
+
+The Rust figures are what §0 and §5 projected for EW2: 0.066 a page at
+1,977 pages (projected ~130 MiB), and 174.5 at 10,724 (projected ~185).
+The whole render at 1,977 pages peaks at 992.1, which is D1866's 991.1. A
+windowed render holds about one generator window, D1819's 116 MiB, plus
+the source string. The source is 12.8 MiB at 1,977 pages and 57 MiB at
+10,724, and that difference is the 42.6 MiB between the two Rust rows.
+The CPU ratio, 2.06-2.34×, is inside the plan's 1.6-2.8× and close to
+D1833's automatic-width generator (2.12× Rust, 2.78× Go at 1,977 pages):
+the automatic ledger is read three times (measure, count, write).
+
+### 11.5 What is left of EW2
+
+* Held pages for `counter(pages)` (§11.2; owner decision 2). The count
+  pass stays until EW8's held form lands.
+* The CLI. Its HTML render is the staged path (`expand`, `resolve`,
+  `project`, `emit`) for its warnings and its lazy report. Only a file
+  generator goes through `try_render_windows`, so a ledger file given to
+  the CLI still renders whole. Routing it means carrying the
+  missing-glyph warning out of a windowed render.
+* The source string stays resident (0.0065 MiB a page in Rust). A
+  streamed source would need a reader port, which no SDK has.

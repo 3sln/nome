@@ -1179,6 +1179,14 @@ func settingNamed(name, value string) map[int32]int32 {
 			return bad("filter DPI", "an integer from 1 through 2400")
 		}
 		return map[int32]int32{settings.SkFilterDpi(): int32(dpi)}
+	// EW2 (D1876): the estimated pages above which an eager ledger renders a
+	// page window at a time; 0 windows every document the byte screen admits.
+	case "eager-window-pages":
+		n, err := strconv.ParseInt(value, 10, 32)
+		if err != nil || settings.SkHolds(settings.SkEagerWindowPages(), int32(n)) != 1 {
+			return bad("page count", "an integer from 0 through 1000000")
+		}
+		return map[int32]int32{settings.SkEagerWindowPages(): int32(n)}
 	case "font-sources":
 		mode := bundledfonts.BfMode([]byte(value))
 		if mode < 0 {
@@ -1233,7 +1241,7 @@ func settingNamed(name, value string) map[int32]int32 {
 	panic(fmt.Sprintf("`%s` is not a setting nome has. It has: conformance, "+
 		"pdf-ua, duplex, imposition, extensions, prince-compat, n-up, font-sources, forms, "+
 		"encryption, user-password, owner-password, permissions, factur-x, "+
-		"object-streams, output-format, raster-dpi, filter-dpi, svg-text.", name))
+		"object-streams, output-format, raster-dpi, filter-dpi, svg-text, eager-window-pages.", name))
 }
 
 // Setting records a job setting BY THE NAME AN EMBEDDER WOULD USE -- SPEC 2.2,

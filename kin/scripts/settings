@@ -166,7 +166,8 @@ for row in "extensions EXTENSIONS 1 0 7 -1" \
            "raster-dpi RASTER_DPI 192 96 2401 0" \
            "filter-dpi FILTER_DPI 150 300 2401 0" \
            "svg-text SVG_TEXT 1 0 2 -1" \
-           "prince-compat PRINCE_COMPAT 1 0 2 -1"; do
+           "prince-compat PRINCE_COMPAT 1 0 2 -1" \
+           "eager-window-pages EAGER_WINDOW_PAGES 0 128 1000001 -1"; do
   set -- $row
   scenario=$1; name=$2; set_to=$3; default=$4; bad=$5; low=$6
   # 1 and 2 -- the variable moves THIS setting, so the kind and the name agree
@@ -204,7 +205,7 @@ done
 # whose part and level DIFFER was in the list -- and 1a is part 1, level 2.
 run_all "spellings"
 agree "an embedder's spelling is the owning module's number" \
-  "PDF/A-1a=0,1,2,0,0,1,0,0,0,0,96,0,0,300 PDF/A-2a=0,2,2,0,0,1,0,0,0,0,96,0,0,300 PDF/A-3u=0,3,1,0,0,1,0,0,0,0,96,0,0,300"
+  "PDF/A-1a=0,1,2,0,0,1,0,0,0,0,96,0,0,300,128 PDF/A-2a=0,2,2,0,0,1,0,0,0,0,96,0,0,300,128 PDF/A-3u=0,3,1,0,0,1,0,0,0,0,96,0,0,300,128"
 
 # AND WHAT AN EMBEDDER SAID, READ THE WAY KIN READS IT -- which is the whole of
 # P7.7's second leaf. `sk-claim` goes through the port, so an engine's call must
@@ -226,9 +227,10 @@ agree "an unknown duplex value is refused" "is not a duplex setting nome knows"
 run_all "bad-spelling-forms=fillable"
 agree "an unknown forms value is refused" "is not a forms setting nome knows"
 run_all "spellings"
-agree "forms spellings are acroform's values" "static=0,0,0,0,0,1,0,0,0,0,96,0,0,300 interactive=0,0,0,0,0,1,0,0,1,0,96,0,0,300"
-agree "PNG and SVG output, raster and filter DPI (D1681) and SVG text are installed independently" "png=0,0,0,0,0,1,0,0,0,1,96,0,0,300 svg=0,0,0,0,0,1,0,0,0,2,96,0,0,300 192=0,0,0,0,0,1,0,0,0,0,192,0,0,300 150=0,0,0,0,0,1,0,0,0,0,96,0,0,150 outline=0,0,0,0,0,1,0,0,0,0,96,1,0,300"
-agree "prince-compat is its own kind and does not write extensions (B26)" "outline=0,0,0,0,0,1,0,0,0,0,96,1,0,300 on=0,0,0,0,0,1,0,0,0,0,96,0,1,300"
+agree "forms spellings are acroform's values" "static=0,0,0,0,0,1,0,0,0,0,96,0,0,300,128 interactive=0,0,0,0,0,1,0,0,1,0,96,0,0,300,128"
+agree "PNG and SVG output, raster and filter DPI (D1681) and SVG text are installed independently" "png=0,0,0,0,0,1,0,0,0,1,96,0,0,300,128 svg=0,0,0,0,0,1,0,0,0,2,96,0,0,300,128 192=0,0,0,0,0,1,0,0,0,0,192,0,0,300,128 150=0,0,0,0,0,1,0,0,0,0,96,0,0,150,128 outline=0,0,0,0,0,1,0,0,0,0,96,1,0,300,128"
+agree "eager-window-pages (D1876) is its own kind, installed independently" "on=0,0,0,0,0,1,0,0,0,0,96,0,1,300,128 0=0,0,0,0,0,1,0,0,0,0,96,0,0,300,0"
+agree "prince-compat is its own kind and does not write extensions (B26)" "outline=0,0,0,0,0,1,0,0,0,0,96,1,0,300,128 on=0,0,0,0,0,1,0,0,0,0,96,0,1,300,128"
 run_all "bad-spelling-prince-compat=yes"
 agree "an unknown prince-compat value is refused" "is not a prince-compat setting nome knows"
 run_all "bad-spelling-output-format=jpeg"
@@ -239,6 +241,10 @@ run_all "bad-spelling-raster-dpi=1.5"
 agree "fractional raster DPI is refused" "an integer from 1 through 2400"
 run_all "bad-spelling-filter-dpi=0"
 agree "zero filter DPI is refused" "an integer from 1 through 2400"
+run_all "bad-spelling-eager-window-pages=-1"
+agree "a negative eager-window-pages is refused" "an integer from 0 through 1000000"
+run_all "bad-spelling-eager-window-pages=1000001"
+agree "eager-window-pages past a million is refused" "an integer from 0 through 1000000"
 run_all "bad-spelling-n-up=65"
 agree "n-up beyond the grid is refused" "one side of a sheet"
 run_all "bad-spelling-paper=a4"
@@ -247,7 +253,7 @@ agree "a setting nome does not have is refused" "is not a setting nome has"
 # THE RANGES, which are four languages linking the same constants: a part is
 # `nome.conform`'s, a mode is `nome.impose`'s, a flip is `nome.extension`'s.
 run_all "ranges"
-agree "every range is its owning module's" "0..1 0..3 0..2 0..1 0..1 1..64 0..2 0..2 0..1 0..2 1..2400 0..1 0..1"
+agree "every range is its owning module's" "0..1 0..3 0..2 0..1 0..1 1..64 0..2 0..2 0..1 0..2 1..2400 0..1 0..1 1..2400 0..1000000"
 
 # AND THE CLAIM THE CONFIGURATION MAKES, which is what P6.7 needed: three
 # numbers off the port and the `nome.conform` claim they mean. PDF/A-2a with
@@ -330,4 +336,4 @@ agree "an unknown AFRelationship is refused" "attachment-relationship"
 [ "$fails" -eq 0 ] || exit 1
 python3 kin/scripts/settings-proof
 echo "  ok   every setting is wired, configurable, defaulted and named alike"
-echo "    14 setting kinds, including D1681's filter-dpi, B26's prince-compat, B2 source priorities, D1294 fillable forms and the P6 sheeting/profile/extension items, and D1300's six job settings and attachments"
+echo "    15 setting kinds, including D1876's eager-window-pages, D1681's filter-dpi, B26's prince-compat, B2 source priorities, D1294 fillable forms and the P6 sheeting/profile/extension items, and D1300's six job settings and attachments"

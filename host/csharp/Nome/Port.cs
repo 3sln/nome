@@ -942,6 +942,7 @@ internal static class Port {
             case 11: return "SVG_TEXT";
             case 12: return "PRINCE_COMPAT";
             case 13: return "FILTER_DPI";
+            case 14: return "EAGER_WINDOW_PAGES";
             default: return "UNKNOWN";
         }
     }
@@ -951,6 +952,7 @@ internal static class Port {
             case 5: return 1;
             case 10: return 96;
             case 13: return 300;
+            case 14: return 128;
             default: return 0;
         }
     }

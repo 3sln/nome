@@ -25,6 +25,7 @@ public class Main {
             case "output-format": return Settings.skOutputFormat();
             case "raster-dpi": return Settings.skRasterDpi();
             case "filter-dpi": return Settings.skFilterDpi();
+            case "eager-window-pages": return Settings.skEagerWindowPages();
             case "svg-text": return Settings.skSvgText();
             case "prince-compat": return Settings.skPrinceCompat();
         case "extensions": return Settings.skExtensions();
@@ -74,6 +75,7 @@ public class Main {
         {"filter-dpi", "150"},
         {"svg-text", "outline"},
         {"prince-compat", "on"},
+        {"eager-window-pages", "0"},
             };
             StringBuilder out = new StringBuilder();
             for (String[] sv : said) {

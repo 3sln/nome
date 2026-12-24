@@ -86,6 +86,19 @@ for widths in fixed declared; do
   python3 bench/stress/financial.py --rows 4000 --widths "$widths" -o "$work/fin-$widths/plain.html"
   fin="$fin${fin:+,}$work/fin-$widths"
 done
+# THE EAGER LEDGER FROM ITS OWN BYTES (BG2b-4b EW2, D1876): the plain HTML
+# ledger, no generator, for the Go arm's windowed / forced / whole comparison
+# (3,000 rows in the three width forms, about 95 pages, below the default
+# threshold; 200 pages, above it) and the four hosts' below.
+mkdir -p "$work/eager"
+eager=""
+for widths in auto fixed declared; do
+  python3 bench/stress/financial.py --rows 3000 --widths "$widths" -o "$work/eager/l3000-$widths.html"
+  eager="$eager${eager:+,}$work/eager/l3000-$widths.html:-"
+done
+python3 bench/stress/financial.py --pages 200 -o "$work/eager/l200-auto.html"
+eager="$eager,$work/eager/l200-auto.html:+"
+git ls-files 'test/*.html' | sed "s|^|$repo/|" > "$work/tracked.txt"
 # --- the Go arm: Render against the staged path, and the reports --------------
 mkdir -p "$work/go"
 for m in $(ls gen/go); do
@@ -106,7 +119,7 @@ cp kin/scripts/bglazy.go "$work/go/bglazy/main.go"
 cp kin/scripts/bglazy_order.go "$work/go/nome/zz_bglazy_order.go"
 git ls-files 'test/*.html' | awk 'NR % 10 == 1 { print "'"$repo"'/" $0 }' > "$work/sample.txt"
 fails=0
-(cd "$work/go" && NOME_BGLAZY_FINANCIAL="$fin" NOME_BGLAZY_SAMPLE="$work/sample.txt" "$nome_cap" 1800 go run ./bglazy "$repo/test/bglazy/cases.txt,$work/ledgers.txt" "${1:-}" "${2:-}") \
+(cd "$work/go" && NOME_BGLAZY_EAGER="$eager" NOME_BGLAZY_TRACKED="$work/tracked.txt" NOME_BGLAZY_FINANCIAL="$fin" NOME_BGLAZY_SAMPLE="$work/sample.txt" "$nome_cap" 1800 go run ./bglazy "$repo/test/bglazy/cases.txt,$work/ledgers.txt" "${1:-}" "${2:-}") \
   || fails=$((fails+1))
 
 # --- the four hosts -------------------------------------------------------------
@@ -164,5 +177,49 @@ for f in "$work"/cases/*.html; do
   fi
 done
 echo "  bglazy four hosts: $ok of $cases"
+
+# THE EAGER LEDGER IN FOUR HOSTS (EW2, D1876). Each host renders the 3,000-row
+# plain ledgers through `Engine.Render` with `eager-window-pages` 0 (windowed)
+# and 1000000 (whole); the two files must be equal and every host's the Go
+# driver's. (Not against the drivers' staged path: with no expander it does
+# not resolve, so its file is another document's.) THE ROUTE IS SEEN, not
+# assumed: the windowed render runs under a `nodes` bound (70,000) that the
+# whole document (about 81,000 nodes) breaches and a window (at most about
+# 2,100 rows) does not, and the same Render with the threshold out of reach
+# must breach it.
+eok=0; ecases=0
+for widths in auto fixed declared; do
+  f="$work/eager/l3000-$widths.html"
+  ecases=$((ecases+1))
+  bad=""
+  for a in go rust csharp java; do
+    bin="$drv/driver-$a"; [ "$a" = java ] && bin="$drv/render-java"
+    [ -x "$bin" ] || { echo "  SKIP eager $widths: no $a driver"; continue; }
+    NOME_LIMIT_NODES=70000 NOME_SETTING_EAGER_WINDOW_PAGES=0 NOME_RENDER_LAZY=1 \
+      "$nome_cap" 900 "$bin" --stage=render "$f" > "$work/eager/$widths.$a.win" 2> "$work/eager/$widths.$a.win.err" \
+      || { bad="$bad $a-windowed-refused"; head -3 "$work/eager/$widths.$a.win.err" | sed 's/^/      /'; }
+    NOME_SETTING_EAGER_WINDOW_PAGES=1000000 NOME_RENDER_LAZY=1 \
+      "$nome_cap" 900 "$bin" --stage=render "$f" > "$work/eager/$widths.$a.whole" 2> "$work/eager/$widths.$a.whole.err" \
+      || bad="$bad $a-whole-refused"
+    cmp -s "$work/eager/$widths.$a.win" "$work/eager/$widths.$a.whole" || bad="$bad $a-windowed-not-whole"
+    cmp -s "$work/eager/$widths.$a.win" "$work/eager/$widths.go.win" || bad="$bad $a-not-go"
+    if [ "$widths" = auto ]; then
+      if NOME_LIMIT_NODES=70000 NOME_SETTING_EAGER_WINDOW_PAGES=1000000 NOME_RENDER_LAZY=1 \
+           "$nome_cap" 900 "$bin" --stage=render "$f" > /dev/null 2> "$work/eager/$widths.$a.bound.err"; then
+        bad="$bad $a-whole-under-the-bound"
+      elif ! grep -q "nodes" "$work/eager/$widths.$a.bound.err"; then
+        bad="$bad $a-not-a-nodes-breach"
+      fi
+    fi
+  done
+  if [ -n "$bad" ]; then
+    echo "  FAIL eager $widths:$bad"
+  else
+    eok=$((eok+1))
+    echo "  ok   eager $widths: four hosts, windowed under a bound the whole document breaches == whole, every host the Go driver's"
+  fi
+done
+echo "  bglazy eager four hosts: $eok of $ecases"
+[ "$eok" = "$ecases" ] || fails=$((fails+1))
 [ "$ok" = "$cases" ] && [ "$cases" -gt 0 ] || fails=$((fails+1))
 [ "$fails" = 0 ]

@@ -1,0 +1,90 @@
+;; Laws for `nome.pull`'s eager byte screen (BG2b-4b EW2, D1876): which
+;; documents' own bytes are a D1818 frame and plain rows, where their rows are,
+;; and the size threshold that decides the route.
+(ns nome.pulltest
+ (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-len bytes-blob]]
+  [nome.port :refer [cells-at blob-u8 blob-len]]
+  [nome.test :refer [deftest assert-eq text-blob]]
+  [nome.settings :refer [sk-of sk-eager-window-pages]]
+  [nome.bulkgen :refer [gr-rows-guess]]
+  [nome.pull :refer [pl-lower pl-document pl-row-end pl-resident pl-chunk pl-chunk-in pl-open pl-over]]
+  [kin.lang :refer [let * + return defn]]))
+
+(defn ^I32 screen [^Blob src ^:mut ^Cells span ^:mut ^Cells ends]
+ (let [^Bytes low (new-bytes)]
+  (pl-lower src low)
+  (return (pl-document (bytes-blob low) src span ends))))
+
+(defn ^I32 admits [^Blob src]
+ (let [^Cells span (new-cells) ^Cells ends (new-cells)]
+  (return (screen src span ends))))
+
+;; THE LEDGER'S SHAPE IS ADMITTED, and the rows are the bytes between its one
+;; `<tbody>` and the last `</tbody></table>`, each row's end counted from the
+;; first row's start: the lengths below are the literals' own.
+(deftest test-a-frame-and-plain-rows-are-admitted-with-their-row-ends
+ (let [^Cells span (new-cells) ^Cells ends (new-cells)
+       ^I32 head (blob-len (text-blob "<style>@page{size:A4}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody>"))
+       ^I32 row (blob-len (text-blob "<tr><td>1</td></tr>"))
+       ^I32 gap (blob-len (text-blob "\n"))]
+  (assert-eq (screen (text-blob "<style>@page{size:A4}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr>\n<tr><td>1</td></tr>\n</tbody></table><p>end</p>") span ends) 1 "admitted")
+  (assert-eq (cells-at span 0) head "the rows start after <tbody>")
+  (assert-eq (cells-at span 1) (+ head (+ (* 2 row) (* 2 gap))) "and end at </tbody></table>, the white space after the last row theirs")
+  (assert-eq (pl-resident ends) 2 "two rows")
+  (assert-eq (pl-row-end ends 0) row "the first row ends after its </tr>")
+  (assert-eq (pl-row-end ends 1) (+ (* 2 row) gap) "the second after the white space between")))
+
+;; THE FRAME IS READ WITHOUT CASE, the rows with it, as the generator's are: an
+;; upper-case `<TBODY>` frame is the same frame, an upper-case `<TR>` row is not
+;; a plain row (`pl-chunk` reads `tr` and `td`), so it keeps the whole path.
+(deftest test-the-frame-is-read-without-case-and-the-rows-with-it
+ (assert-eq (admits (text-blob "<TABLE><THEAD><tr><th>A</th></tr></THEAD><TFOOT><tr><td>T</td></tr></TFOOT><TBODY><tr><td>1</td></tr></TBODY></TABLE>")) 1 "an upper-case frame")
+ (assert-eq (admits (text-blob "<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><TR><TD>1</TD></TR></tbody></table>")) 0 "upper-case rows"))
+
+;; EXACTLY ONE `<tbody`, A `<thead>` AND A `<tfoot>` BEFORE IT, plain rows,
+;; and nothing `pl-safe` refuses before or after the table: each one missing
+;; is a document for the whole path.
+(deftest test-each-part-of-the-screen-refuses-on-its-own
+ (assert-eq (admits (text-blob "<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table>")) 1 "the control")
+ (assert-eq (admits (text-blob "<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table><table><tbody><tr><td>2</td></tr></tbody> </table>")) 0 "two row groups, the second in the rest")
+ (assert-eq (admits (text-blob "<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody class=\"x\"><tr><td>1</td></tr></tbody></table>")) 0 "a row group with attributes")
+ (assert-eq (admits (text-blob "<table><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table>")) 0 "no header")
+ (assert-eq (admits (text-blob "<table><thead><tr><th>A</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>")) 0 "no footer")
+ (assert-eq (admits (text-blob "<thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table>")) 0 "no table")
+ (assert-eq (admits (text-blob "<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td><b>1</b></td></tr></tbody></table>")) 0 "markup in a cell")
+ (assert-eq (admits (text-blob "<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr>x</tbody></table>")) 0 "text between rows")
+ (assert-eq (admits (text-blob "<div style=\"position:absolute\"></div><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table>")) 0 "an unsafe head")
+ (assert-eq (admits (text-blob "<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table><script></script>")) 0 "an unsafe rest")
+ (assert-eq (admits (text-blob "<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table><p>a </tbody></table> b</p>")) 0 "the rows end at the LAST </tbody></table>, so text after the first is not a row")
+ (assert-eq (admits (text-blob "<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody>")) 0 "no end of the rows"))
+
+;; A RANGE IS ITS SLICE: rows read in place from [from, n) push the ends a
+;; copy of those bytes would, counted from base.
+(deftest test-a-chunk-in-place-is-the-chunk-copied
+ (let [^Cells a (new-cells) ^Cells b (new-cells)
+       ^I32 skip (blob-len (text-blob "<tbody>")) ^I32 row (blob-len (text-blob "<tr><td>x</td></tr>"))]
+  (pl-open a) (pl-open b)
+  (assert-eq (pl-chunk-in a (text-blob "<tbody><tr><td>x</td></tr><tr><td>y</td></tr></tbody>") skip (+ skip (* 2 row)) 5) 0 "in place")
+  (assert-eq (pl-chunk b (text-blob "<tr><td>x</td></tr><tr><td>y</td></tr>") 5) 0 "copied")
+  (assert-eq (pl-resident a) (pl-resident b) "the same rows")
+  (assert-eq (pl-row-end a 0) (pl-row-end b 0) "the same first end")
+  (assert-eq (pl-row-end a 1) (+ 5 (* 2 row)) "base plus the offset from from")
+  (assert-eq (pl-chunk-in a (text-blob "<tr><td>x</td></tr><tr><td>y") 0 (+ row 9) 0) 1 "a range that cuts a row is refused")))
+
+;; ASCII ONLY: a byte above 127 is copied, so offsets in the lowered bytes are
+;; offsets in the source (a Unicode lowering can change a length).
+(deftest test-lowering-keeps-every-offset
+ (let [^Bytes out (new-bytes)]
+  (pl-lower (text-blob "A\u0130Z<TBODY>") out)
+  (assert-eq (bytes-len out) (blob-len (text-blob "A\u0130Z<TBODY>")) "the same length")
+  (assert-eq (blob-u8 (bytes-blob out) 0) (blob-u8 (text-blob "a") 0) "A is a")
+  (assert-eq (blob-u8 (bytes-blob out) 1) (blob-u8 (text-blob "\u0130") 0) "a multi-byte character untouched")
+  (assert-eq (blob-u8 (bytes-blob out) 3) (blob-u8 (text-blob "z") 0) "Z is z")))
+
+;; THE THRESHOLD (owner decision 1): above the setting's pages at the guess's
+;; rows a page, not at them.
+(deftest test-windowed-only-above-the-threshold
+ (let [^I32 rows (* (sk-of (sk-eager-window-pages)) (gr-rows-guess))]
+  (assert-eq (pl-over rows) 0 "at the threshold: the whole path")
+  (assert-eq (pl-over (+ rows 1)) 1 "one row above it: windowed")
+  (assert-eq (pl-over 0) 0 "no rows")))
