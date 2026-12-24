@@ -4946,6 +4946,31 @@ pub(crate) fn bl_slice_on(tokens: &mut crate::port::Cells, boxes: &mut crate::po
     }
     return 1;
 }
+pub(crate) fn bl_slice_column(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, room: i32, kind: i32) -> i32 {
+    // D1848 (B25 (13)): whether this walk is in a multicol column that
+    // ends at its page's foot (`bl-mc-run`'s flag 256), where a
+    // monolithic child too tall for a fresh column overflows past the
+    // page and is lost: css-break-3 4.4 slices it there, as on a page.
+    // A balanced column, or one the author's height ends above the
+    // page's foot, keeps css-multicol-1 8.1's visible overflow.
+    if kind != bk_type_column() {
+        return 0;
+    }
+    if room == lu_none() {
+        return 0;
+    }
+    if bl_page_room(tokens, boxes) == lu_none() {
+        return 0;
+    }
+    let at: i32 = bx_count(boxes) + 2;
+    if at >= crate::port::cells_len(tokens) {
+        return 0;
+    }
+    if (crate::port::cells_at(tokens, at) & 256) == 256 {
+        return 1;
+    }
+    return 0;
+}
 pub(crate) fn bl_slice_in(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, r#box: i32, kid: i32, k: i32, resumed: i32) -> i32 {
     // How far into child `kid` (index `k`) this continuation of `box`
     // shows it: the band end an earlier page's slice left in the
@@ -14798,7 +14823,7 @@ pub(crate) fn bl_mc_oof_reach(frags: &mut crate::port::Cells, links: &mut crate:
     }
     return reach;
 }
-pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, h: i32, ncol: i32, pitch: i32, ebs: i32, lastfree: i32, outer: i32, retry_room: i32, mode: i32, dir: i32, hown: i32) -> i32 {
+pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, h: i32, ncol: i32, pitch: i32, ebs: i32, lastfree: i32, outer: i32, retry_room: i32, mode: i32, dir: i32, hown: i32, hpage: i32, lower: i32) -> i32 {
     // Up to `ncol` columns of `h`, from the overlay's state: each
     // column the container's block walk, its children pushed onto
     // `kidbuf` as rows (fragment, logical inline offset in the
@@ -14856,6 +14881,26 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
             }
         }
     }
+    // D1848 (B25 (13)): A COLUMN THAT ENDS AT THE PAGE'S FOOT -- the
+    // full room the page gives the container (`hpage`), not a
+    // balancing probe -- is flagged (256), so a monolithic child no
+    // fresh column holds is sliced in it as on a page
+    // (`bl-slice-column`): past that foot nothing shows it. Also where
+    // the author's `height` bounds the column there (what is left of
+    // it on a later page). Below other content no slice shows: a
+    // first column it overflows moves the container (D999), a later
+    // one is not begun (D1561, `lower`). Any other column clears the
+    // flag a container around it set.
+    if (nb + 2) < crate::port::cells_len(tokens) {
+        let f0: i32 = crate::port::cells_at(tokens, nb + 2);
+        let mut f1: i32 = f0 - (f0 & 256);
+        if (h != lu_none()) && (h == hpage) {
+            f1 += 256;
+        }
+        if f1 != f0 {
+            bl_tok_set(tokens, nb + 2, f1);
+        }
+    }
     if h != lu_none() {
         bl_tok_set(tokens, nb, h);
     } else if bounds_floats == 1 {
@@ -14894,6 +14939,10 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
         // fresh page holds either (moving it gains nothing); a height
         // the author's `height` bounds (`hown`) or no page behind keeps
         // the old overflow.
+        // D1848: AND ONE NO FRESH PAGE HOLDS BELOW OTHER CONTENT
+        // (`lower`): on the next page the columns start at its top,
+        // where the box is sliced (`bl-slice-column`); kept here it
+        // overflowed the page and its rest was lost.
         if col > 0 {
             if (croom != lu_none()) && ((pagebehind != lu_none()) && (h != hown)) {
                 let mut cused: i32 = 0;
@@ -14906,7 +14955,7 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
                     }
                     cj += 1;
                 }
-                if (cused > croom) && (cused <= pagebehind) {
+                if (cused > croom) && ((cused <= pagebehind) || (lower == 1)) {
                     crate::port::cells_drop(links, cfirst * fl_stride());
                     crate::port::cells_drop(frags, fm * fr_stride());
                     if crate::port::cells_len(results) > (fm * br_stride()) {
@@ -15276,6 +15325,8 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     let mut h: i32 = 0;
     let mut hcap: i32 = -1;
     let mut hown: i32 = -1;
+    let mut hpage: i32 = lu_none();
+    let mut lower: i32 = 0;
     let mut hbind: i32 = -1;
     let mut float_room: i32 = 0;
     let carried: i32 = bl_size_carried(tokens, boxes, r#box);
@@ -15346,8 +15397,14 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
                 attop = 1;
             }
         }
+        if pageroom != lu_none() {
+            hpage = colroom;
+            if attop == 0 {
+                lower = 1;
+            }
+        }
         if attop == 0 {
-            bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, colroom, 1, pitch, ebs, 0, -1, colroom, mode, dir, hown);
+            bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, colroom, 1, pitch, ebs, 0, -1, colroom, mode, dir, hown, hpage, lower);
             fits = 1 - bl_mc_stat(kidbuf, 1);
             bl_mc_reset(frags, links, results, kidbuf, tokens, emark_f, emark_l, emark_r, kbase, tbase);
             if fits == 0 {
@@ -15388,7 +15445,7 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     }
     // NO ROOM AT ALL: one column's worth of everything, balanced.
     if colroom == lu_none() {
-        bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, lu_none(), 1, pitch, ebs, 1, -1, lu_none(), mode, dir, hown);
+        bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, lu_none(), 1, pitch, ebs, 1, -1, lu_none(), mode, dir, hown, hpage, lower);
         colroom = bl_mc_stat(kidbuf, 3);
         bl_mc_reset(frags, links, results, kidbuf, tokens, emark_f, emark_l, emark_r, kbase, tbase);
         if fill == pc_auto() {
@@ -15410,7 +15467,7 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
             }
         }
     }
-    bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, h, ocol, pitch, ebs, lastfree, outer, float_room, mode, dir, hown);
+    bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, h, ocol, pitch, ebs, lastfree, outer, float_room, mode, dir, hown, hpage, lower);
     if bl_mc_stat(kidbuf, 0) == 1 {
         if bl_mc_stat(kidbuf, 2) == 0 {
             last = 1;
@@ -15456,7 +15513,7 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
             while (hi - lo) > 1 {
                 let mid: i32 = lo + ((hi - lo) / 2);
                 let mut ok: i32 = 0;
-                bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, mid, ncol, pitch, ebs, 0, outer, float_room, mode, dir, hown);
+                bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, mid, ncol, pitch, ebs, 0, outer, float_room, mode, dir, hown, hpage, lower);
                 if ((bl_mc_stat(kidbuf, 1) + bl_mc_stat(kidbuf, 4)) + bl_mc_stat(kidbuf, 5)) == 0 {
                     if bl_mc_stat(kidbuf, 2) == 0 {
                         if last == 1 {
@@ -15480,7 +15537,7 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     }
     // THE FRAGMENT: the columns at that height, for real.
     crate::port::cells_drop(kidbuf, kmark);
-    bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, h, ocol, pitch, ebs, lastfree, outer, float_room, mode, dir, hown);
+    bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, h, ocol, pitch, ebs, lastfree, outer, float_room, mode, dir, hown, hpage, lower);
     tallest = bl_mc_stat(kidbuf, 3);
     crate::port::cells_drop(kidbuf, crate::port::cells_len(kidbuf) - 6);
     out = bl_token_at(tokens, r#box);
@@ -19022,7 +19079,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                                 }
                             }
                             let ktop: i32 = content - (ksize - yin);
-                            if bl_slice_on(tokens, boxes, kidroom, kind, walking) == 1 {
+                            if (bl_slice_on(tokens, boxes, kidroom, kind, walking) == 1) || (bl_slice_column(tokens, boxes, kidroom, kind) == 1) {
                                 if content > kidroom {
                                     if ktop < kidroom {
                                         if (yin > 0) || ((bl_resumed(tokens, kid) == 0) && (((ksize - yin) > (kidroom + (pageroom - room))) || ((bx_at(boxes, r#box, bf_inner()) == it_table_cell()) && ((prev < 0) && (resumed == 0))))) {

@@ -4923,6 +4923,31 @@ final class Blocklayout {
         }
         return 1;
     }
+    public static int blSliceColumn(Port.Cells tokens, Port.Cells boxes, int room, int kind) {
+        // D1848 (B25 (13)): whether this walk is in a multicol column that
+        // ends at its page's foot (`bl-mc-run`'s flag 256), where a
+        // monolithic child too tall for a fresh column overflows past the
+        // page and is lost: css-break-3 4.4 slices it there, as on a page.
+        // A balanced column, or one the author's height ends above the
+        // page's foot, keeps css-multicol-1 8.1's visible overflow.
+        if (kind != Breaks.bkTypeColumn()) {
+            return 0;
+        }
+        if (room == Lu.luNone()) {
+            return 0;
+        }
+        if (blPageRoom(tokens, boxes) == Lu.luNone()) {
+            return 0;
+        }
+        int at = Boxtree.bxCount(boxes) + 2;
+        if (at >= Port.cellsLen(tokens)) {
+            return 0;
+        }
+        if ((Port.cellsAt(tokens, at) & 256) == 256) {
+            return 1;
+        }
+        return 0;
+    }
     public static int blSliceIn(Port.Cells tokens, Port.Cells boxes, int box, int kid, int k, int resumed) {
         // How far into child `kid` (index `k`) this continuation of `box`
         // shows it: the band end an earlier page's slice left in the
@@ -14775,7 +14800,7 @@ final class Blocklayout {
         }
         return reach;
     }
-    public static int blMcRun(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int avail, int h, int ncol, int pitch, int ebs, int lastfree, int outer, int retryRoom, int mode, int dir, int hown) {
+    public static int blMcRun(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int avail, int h, int ncol, int pitch, int ebs, int lastfree, int outer, int retryRoom, int mode, int dir, int hown, int hpage, int lower) {
         // Up to `ncol` columns of `h`, from the overlay's state: each
         // column the container's block walk, its children pushed onto
         // `kidbuf` as rows (fragment, logical inline offset in the
@@ -14833,6 +14858,26 @@ final class Blocklayout {
                 }
             }
         }
+        // D1848 (B25 (13)): A COLUMN THAT ENDS AT THE PAGE'S FOOT -- the
+        // full room the page gives the container (`hpage`), not a
+        // balancing probe -- is flagged (256), so a monolithic child no
+        // fresh column holds is sliced in it as on a page
+        // (`bl-slice-column`): past that foot nothing shows it. Also where
+        // the author's `height` bounds the column there (what is left of
+        // it on a later page). Below other content no slice shows: a
+        // first column it overflows moves the container (D999), a later
+        // one is not begun (D1561, `lower`). Any other column clears the
+        // flag a container around it set.
+        if ((nb + 2) < Port.cellsLen(tokens)) {
+            int f0 = Port.cellsAt(tokens, nb + 2);
+            int f1 = f0 - (f0 & 256);
+            if ((h != Lu.luNone()) && (h == hpage)) {
+                f1 += 256;
+            }
+            if (f1 != f0) {
+                blTokSet(tokens, nb + 2, f1);
+            }
+        }
         if (h != Lu.luNone()) {
             blTokSet(tokens, nb, h);
         } else if (boundsFloats == 1) {
@@ -14871,6 +14916,10 @@ final class Blocklayout {
             // fresh page holds either (moving it gains nothing); a height
             // the author's `height` bounds (`hown`) or no page behind keeps
             // the old overflow.
+            // D1848: AND ONE NO FRESH PAGE HOLDS BELOW OTHER CONTENT
+            // (`lower`): on the next page the columns start at its top,
+            // where the box is sliced (`bl-slice-column`); kept here it
+            // overflowed the page and its rest was lost.
             if (col > 0) {
                 if ((croom != Lu.luNone()) && ((pagebehind != Lu.luNone()) && (h != hown))) {
                     int cused = 0;
@@ -14883,7 +14932,7 @@ final class Blocklayout {
                         }
                         cj += 1;
                     }
-                    if ((cused > croom) && (cused <= pagebehind)) {
+                    if ((cused > croom) && ((cused <= pagebehind) || (lower == 1))) {
                         Port.cellsDrop(links, cfirst * Fragment.flStride());
                         Port.cellsDrop(frags, fm * Fragment.frStride());
                         if (Port.cellsLen(results) > (fm * brStride())) {
@@ -15253,6 +15302,8 @@ final class Blocklayout {
         int h = 0;
         int hcap = -1;
         int hown = -1;
+        int hpage = Lu.luNone();
+        int lower = 0;
         int hbind = -1;
         int floatRoom = 0;
         int carried = blSizeCarried(tokens, boxes, box);
@@ -15323,8 +15374,14 @@ final class Blocklayout {
                     attop = 1;
                 }
             }
+            if (pageroom != Lu.luNone()) {
+                hpage = colroom;
+                if (attop == 0) {
+                    lower = 1;
+                }
+            }
             if (attop == 0) {
-                blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, colroom, 1, pitch, ebs, 0, -1, colroom, mode, dir, hown);
+                blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, colroom, 1, pitch, ebs, 0, -1, colroom, mode, dir, hown, hpage, lower);
                 fits = 1 - blMcStat(kidbuf, 1);
                 blMcReset(frags, links, results, kidbuf, tokens, emarkF, emarkL, emarkR, kbase, tbase);
                 if (fits == 0) {
@@ -15365,7 +15422,7 @@ final class Blocklayout {
         }
         // NO ROOM AT ALL: one column's worth of everything, balanced.
         if (colroom == Lu.luNone()) {
-            blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, Lu.luNone(), 1, pitch, ebs, 1, -1, Lu.luNone(), mode, dir, hown);
+            blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, Lu.luNone(), 1, pitch, ebs, 1, -1, Lu.luNone(), mode, dir, hown, hpage, lower);
             colroom = blMcStat(kidbuf, 3);
             blMcReset(frags, links, results, kidbuf, tokens, emarkF, emarkL, emarkR, kbase, tbase);
             if (fill == Pagecol.pcAuto()) {
@@ -15387,7 +15444,7 @@ final class Blocklayout {
                 }
             }
         }
-        blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ocol, pitch, ebs, lastfree, outer, floatRoom, mode, dir, hown);
+        blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ocol, pitch, ebs, lastfree, outer, floatRoom, mode, dir, hown, hpage, lower);
         if (blMcStat(kidbuf, 0) == 1) {
             if (blMcStat(kidbuf, 2) == 0) {
                 last = 1;
@@ -15433,7 +15490,7 @@ final class Blocklayout {
                 while ((hi - lo) > 1) {
                     int mid = lo + ((hi - lo) / 2);
                     int ok = 0;
-                    blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mid, ncol, pitch, ebs, 0, outer, floatRoom, mode, dir, hown);
+                    blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mid, ncol, pitch, ebs, 0, outer, floatRoom, mode, dir, hown, hpage, lower);
                     if (((blMcStat(kidbuf, 1) + blMcStat(kidbuf, 4)) + blMcStat(kidbuf, 5)) == 0) {
                         if (blMcStat(kidbuf, 2) == 0) {
                             if (last == 1) {
@@ -15457,7 +15514,7 @@ final class Blocklayout {
         }
         // THE FRAGMENT: the columns at that height, for real.
         Port.cellsDrop(kidbuf, kmark);
-        blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ocol, pitch, ebs, lastfree, outer, floatRoom, mode, dir, hown);
+        blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ocol, pitch, ebs, lastfree, outer, floatRoom, mode, dir, hown, hpage, lower);
         tallest = blMcStat(kidbuf, 3);
         Port.cellsDrop(kidbuf, Port.cellsLen(kidbuf) - 6);
         out = blTokenAt(tokens, box);
@@ -18999,7 +19056,7 @@ final class Blocklayout {
                                     }
                                 }
                                 int ktop = content - (ksize - yin);
-                                if (blSliceOn(tokens, boxes, kidroom, kind, walking) == 1) {
+                                if ((blSliceOn(tokens, boxes, kidroom, kind, walking) == 1) || (blSliceColumn(tokens, boxes, kidroom, kind) == 1)) {
                                     if (content > kidroom) {
                                         if (ktop < kidroom) {
                                             if ((yin > 0) || ((blResumed(tokens, kid) == 0) && (((ksize - yin) > (kidroom + (pageroom - room))) || ((Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itTableCell()) && ((prev < 0) && (resumed == 0)))))) {

@@ -2701,8 +2701,10 @@ public static class Blocklayouttest {
         }
         Port.CellsPush(tokens, 2000);
         int r = LayMc(frags, links, results, boxes, kids, facts, model, brk, tokens, 2000);
-        Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfCount()), 2, "one kid a column");
-        Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfBreak()), 2, "and child 2 next");
+        Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfCount()), 2, "kid 0 in both columns");
+        Port.AssertEq(Fragment.FrChildInline(frags, links, r, 1), 6400, "its rest in column 1");
+        Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 1), -720, "moved up by the 1360-LU band below the 640 edge");
+        Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfBreak()), 1, "and child 1 next");
         Port.AssertEq(Bsize(frags, r), 2000, "the edge and the room's columns");
     }
     [Xunit.Fact]

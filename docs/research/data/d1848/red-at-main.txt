@@ -1,0 +1,42 @@
+D1848, B25 (13) 13hiddenpage. The engine rows `D1848`, rendered at main
+f0924c8a2 and with the fix (engine `vis` frame: LU, 64 a px; Gr green,
+B blue; page 400x200, columns two 200px wide). "later-top" is a probe,
+not a row (main lost 100px; the fix moves the box to column two and
+slices it there).
+
+D1848 monolithic box in page-bound columns is sliced into the next column -- RED at main
+  main 2 p0 [Gr0,0,12800,12800] p1 []
+  fix  2 p0 [Gr0,0,12800,12800 Gr12800,0,12800,6400 B12800,5120,1920,1280] p1 []
+D1848 and in the balanced last fragment -- RED at main
+  main 1 p0 [Gr0,0,12800,12800]
+  fix  1 p0 [Gr0,0,12800,12800 Gr12800,0,12800,6400 B12800,5120,1920,1280]
+D1848 and below a block's padding in the column -- RED at main
+  main 1 p0 [Gr0,640,12800,12160]
+  fix  1 p0 [Gr0,640,12800,12160 Gr12800,0,12800,7040 B12800,5760,1920,1280]
+D1848 a scroll container too -- RED at main
+  main 2 p0 [Gr0,0,12800,12800] p1 []
+  fix  2 p0 [Gr0,0,12800,12800 Gr12800,0,12800,6400] p1 []
+D1848 and over four columns and two pages -- RED at main
+  main 1 p0 [Gr0,0,12800,12800]
+  fix  2 p0 [Gr0,0,12800,12800 Gr12800,0,12800,12800] p1 [Gr0,0,12800,12800 Gr12800,0,12800,6400]
+D1848 a container below other content is sliced on the next page -- RED at main
+  main 2 p0 [] p1 [Gr0,0,12800,12800]
+  fix  2 p0 [] p1 [Gr0,0,12800,12800 Gr12800,0,12800,6400 B12800,5120,1920,1280]
+D1848 a later column below other content leaves the box to the next page -- RED at main
+  main 1 p0 [Gr12800,3200,12800,9600]
+  fix  2 p0 [] p1 [Gr0,0,12800,12800 Gr12800,0,12800,6400 B12800,5120,1920,1280]
+D1848 and in what is left of the author's height on the next page -- RED at main
+  main 2 p0 [Gr0,0,12800,12800] p1 [Gr0,0,12800,12800]
+  fix  2 p0 [Gr0,0,12800,12800 Gr12800,0,12800,12800] p1 [Gr0,0,12800,12800 Gr12800,0,12800,12800]
+D1848 and on a vertical page -- RED at main
+  main 1 p0 [Gr0,0,25600,6400]
+  fix  1 p0 [Gr0,0,25600,6400 Gr12800,6400,12800,6400]
+D1848 (control) the author's height keeps visible overflow -- control, same
+  main 1 p0 [Gr0,0,12800,12800]
+  fix  1 p0 [Gr0,0,12800,12800]
+D1848 (control) and one as tall as the page -- control, same
+  main 1 p0 [Gr0,0,12800,12800]
+  fix  1 p0 [Gr0,0,12800,12800]
+(probe) later-top -- RED at main
+  main 1 p0 [Gr12800,0,12800,12800]
+  fix  2 p0 [Gr12800,0,12800,12800] p1 [Gr0,0,12800,6400 B0,5120,1920,1280]

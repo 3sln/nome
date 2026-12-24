@@ -1,0 +1,31 @@
+D1848 mutants (kin/blocklayout.kin; each emitted with .emit-stamp deleted,
+the mutant confirmed in gen/, rendered with the engine rows' `vis` frame on
+the `D1848` row bodies and the later-top probe, then `git checkout -- gen`).
+Mutants 1-3 ran on the tree before mutant 4's guard was removed (their lines
+are unchanged). Lines marked ">" are the mutant's output where it differs from the fix.
+
+1. bl-mc-run never sets flag 256 (`(set f1 (+ f1 0))`): RED, 9 rows + probe
+> cols => 2 p0 [Gr0,0,12800,12800] p1 []
+> balanced => 1 p0 [Gr0,0,12800,12800]
+> below => 1 p0 [Gr0,640,12800,12160]
+> scroll => 2 p0 [Gr0,0,12800,12800] p1 []
+> moved => 2 p0 [] p1 [Gr0,0,12800,12800]
+> tall => 1 p0 [Gr0,0,12800,12800]
+> vrl => 1 p0 [Gr0,0,25600,6400]
+> later => 2 p0 [] p1 [Gr0,0,12800,12800]
+> later-top => 1 p0 [Gr12800,0,12800,12800]
+> def400 => 2 p0 [Gr0,0,12800,12800] p1 [Gr0,0,12800,12800]
+
+2. bl-slice-column ignores the flag (any column with a room slices): RED, 3 rows (both controls; balancing probes slice and the padded row balances 5px lower)
+> below => 1 p0 [Gr0,640,12800,11840 Gr12800,0,12800,7360 B12800,6080,1920,1280]
+> definite => 1 p0 [Gr0,0,12800,6400 Gr12800,0,12800,6400]
+> definite200 => 1 p0 [Gr0,0,12800,12800 Gr12800,0,12800,6400 B12800,5120,1920,1280]
+
+3. D1561's skip without `lower` (a later column below other content keeps a box no fresh page holds): RED, 1 row
+> later => 1 p0 [Gr12800,3200,12800,9600]
+
+4. `hpage` only for a container at its page's top (the first version of
+   the fix): SURVIVED, output identical on every row. Equivalent: below
+   other content D999 moves a container whose first column overflows and
+   D1561 (`lower`) does not begin a later column whose child overflows, so
+   a not-at-top column never shows a slice. The guard was removed.

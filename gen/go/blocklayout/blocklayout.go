@@ -5341,6 +5341,33 @@ func blSliceOn(tokens *port.Cells, boxes *port.Cells, room int32, kind int32, wa
 	return 1
 }
 
+func blSliceColumn(tokens *port.Cells, boxes *port.Cells, room int32, kind int32) int32 {
+	tokensV := tokens.V
+	// D1848 (B25 (13)): whether this walk is in a multicol column that
+	// ends at its page's foot (`bl-mc-run`'s flag 256), where a
+	// monolithic child too tall for a fresh column overflows past the
+	// page and is lost: css-break-3 4.4 slices it there, as on a page.
+	// A balanced column, or one the author's height ends above the
+	// page's foot, keeps css-multicol-1 8.1's visible overflow.
+	if kind != breaks.BkTypeColumn() {
+		return 0
+	}
+	if room == lu.LuNone() {
+		return 0
+	}
+	if BlPageRoom(tokens, boxes) == lu.LuNone() {
+		return 0
+	}
+	var at int32 = boxtree.BxCount(boxes) + 2
+	if at >= int32(len(tokensV)) {
+		return 0
+	}
+	if (tokensV[at] & 256) == 256 {
+		return 1
+	}
+	return 0
+}
+
 func blSliceIn(tokens *port.Cells, boxes *port.Cells, box int32, kid int32, k int32, resumed int32) int32 {
 	// How far into child `kid` (index `k`) this continuation of `box`
 	// shows it: the band end an earlier page's slice left in the
@@ -15564,7 +15591,7 @@ func blMcOofReach(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids 
 	return reach
 }
 
-func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, h int32, ncol int32, pitch int32, ebs int32, lastfree int32, outer int32, retryRoom int32, mode int32, dir int32, hown int32) int32 {
+func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, h int32, ncol int32, pitch int32, ebs int32, lastfree int32, outer int32, retryRoom int32, mode int32, dir int32, hown int32, hpage int32, lower int32) int32 {
 	// Up to `ncol` columns of `h`, from the overlay's state: each
 	// column the container's block walk, its children pushed onto
 	// `kidbuf` as rows (fragment, logical inline offset in the
@@ -15622,6 +15649,26 @@ func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 			}
 		}
 	}
+	// D1848 (B25 (13)): A COLUMN THAT ENDS AT THE PAGE'S FOOT -- the
+	// full room the page gives the container (`hpage`), not a
+	// balancing probe -- is flagged (256), so a monolithic child no
+	// fresh column holds is sliced in it as on a page
+	// (`bl-slice-column`): past that foot nothing shows it. Also where
+	// the author's `height` bounds the column there (what is left of
+	// it on a later page). Below other content no slice shows: a
+	// first column it overflows moves the container (D999), a later
+	// one is not begun (D1561, `lower`). Any other column clears the
+	// flag a container around it set.
+	if (nb + 2) < port.CellsLen(tokens) {
+		var f0 int32 = port.CellsAt(tokens, nb+2)
+		var f1 int32 = f0 - (f0 & 256)
+		if (h != lu.LuNone()) && (h == hpage) {
+			f1 += 256
+		}
+		if f1 != f0 {
+			BlTokSet(tokens, nb+2, f1)
+		}
+	}
 	if h != lu.LuNone() {
 		BlTokSet(tokens, nb, h)
 	} else if boundsFloats == 1 {
@@ -15660,6 +15707,10 @@ func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 		// fresh page holds either (moving it gains nothing); a height
 		// the author's `height` bounds (`hown`) or no page behind keeps
 		// the old overflow.
+		// D1848: AND ONE NO FRESH PAGE HOLDS BELOW OTHER CONTENT
+		// (`lower`): on the next page the columns start at its top,
+		// where the box is sliced (`bl-slice-column`); kept here it
+		// overflowed the page and its rest was lost.
 		if col > 0 {
 			if (croom != lu.LuNone()) && ((pagebehind != lu.LuNone()) && (h != hown)) {
 				var cused int32 = 0
@@ -15672,7 +15723,7 @@ func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 					}
 					cj += 1
 				}
-				if (cused > croom) && (cused <= pagebehind) {
+				if (cused > croom) && ((cused <= pagebehind) || (lower == 1)) {
 					port.CellsDrop(links, cfirst*fragment.FlStride())
 					port.CellsDrop(frags, fm*fragment.FrStride())
 					if port.CellsLen(results) > (fm * BrStride()) {
@@ -16049,6 +16100,8 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	var h int32 = 0
 	var hcap int32 = -1
 	var hown int32 = -1
+	var hpage int32 = lu.LuNone()
+	var lower int32 = 0
 	var hbind int32 = -1
 	var floatRoom int32 = 0
 	var carried int32 = BlSizeCarried(tokens, boxes, box)
@@ -16119,8 +16172,14 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 				attop = 1
 			}
 		}
+		if pageroom != lu.LuNone() {
+			hpage = colroom
+			if attop == 0 {
+				lower = 1
+			}
+		}
 		if attop == 0 {
-			blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, colroom, 1, pitch, ebs, 0, -1, colroom, mode, dir, hown)
+			blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, colroom, 1, pitch, ebs, 0, -1, colroom, mode, dir, hown, hpage, lower)
 			fits = 1 - blMcStat(kidbuf, 1)
 			blMcReset(frags, links, results, kidbuf, tokens, emarkF, emarkL, emarkR, kbase, tbase)
 			if fits == 0 {
@@ -16161,7 +16220,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	}
 	// NO ROOM AT ALL: one column's worth of everything, balanced.
 	if colroom == lu.LuNone() {
-		blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, lu.LuNone(), 1, pitch, ebs, 1, -1, lu.LuNone(), mode, dir, hown)
+		blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, lu.LuNone(), 1, pitch, ebs, 1, -1, lu.LuNone(), mode, dir, hown, hpage, lower)
 		colroom = blMcStat(kidbuf, 3)
 		blMcReset(frags, links, results, kidbuf, tokens, emarkF, emarkL, emarkR, kbase, tbase)
 		if fill == pagecol.PcAuto() {
@@ -16183,7 +16242,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 			}
 		}
 	}
-	blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ocol, pitch, ebs, lastfree, outer, floatRoom, mode, dir, hown)
+	blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ocol, pitch, ebs, lastfree, outer, floatRoom, mode, dir, hown, hpage, lower)
 	if blMcStat(kidbuf, 0) == 1 {
 		if blMcStat(kidbuf, 2) == 0 {
 			last = 1
@@ -16229,7 +16288,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 			for (hi - lo) > 1 {
 				var mid int32 = lo + ((hi - lo) / 2)
 				var ok int32 = 0
-				blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mid, ncol, pitch, ebs, 0, outer, floatRoom, mode, dir, hown)
+				blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mid, ncol, pitch, ebs, 0, outer, floatRoom, mode, dir, hown, hpage, lower)
 				if ((blMcStat(kidbuf, 1) + blMcStat(kidbuf, 4)) + blMcStat(kidbuf, 5)) == 0 {
 					if blMcStat(kidbuf, 2) == 0 {
 						if last == 1 {
@@ -16253,7 +16312,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	}
 	// THE FRAGMENT: the columns at that height, for real.
 	port.CellsDrop(kidbuf, kmark)
-	blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ocol, pitch, ebs, lastfree, outer, floatRoom, mode, dir, hown)
+	blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ocol, pitch, ebs, lastfree, outer, floatRoom, mode, dir, hown, hpage, lower)
 	tallest = blMcStat(kidbuf, 3)
 	port.CellsDrop(kidbuf, port.CellsLen(kidbuf)-6)
 	out = BlTokenAt(tokens, box)
@@ -19925,7 +19984,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 								}
 							}
 							var ktop int32 = content - (ksize - yin)
-							if blSliceOn(tokens, boxes, kidroom, kind, walking) == 1 {
+							if (blSliceOn(tokens, boxes, kidroom, kind, walking) == 1) || (blSliceColumn(tokens, boxes, kidroom, kind) == 1) {
 								if content > kidroom {
 									if ktop < kidroom {
 										if (yin > 0) || ((BlResumed(tokens, kid) == 0) && (((ksize - yin) > (kidroom + (pageroom - room))) || ((boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItTableCell()) && ((prev < 0) && (resumed == 0))))) {

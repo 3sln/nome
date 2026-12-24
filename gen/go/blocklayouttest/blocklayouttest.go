@@ -2759,8 +2759,10 @@ func TestAMulticolContainerAtThePageTopTakesAKidAColumn(t *testing.T) {
 	}
 	port.CellsPush(tokens, 2000)
 	var r int32 = layMc(frags, links, results, boxes, kids, facts, model, brk, tokens, 2000)
-	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 2, "one kid a column")
-	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfBreak()), 2, "and child 2 next")
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 2, "kid 0 in both columns")
+	port.AssertEq(t, fragment.FrChildInline(frags, links, r, 1), 6400, "its rest in column 1")
+	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 1), -720, "moved up by the 1360-LU band below the 640 edge")
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfBreak()), 1, "and child 1 next")
 	port.AssertEq(t, bsize(frags, r), 2000, "the edge and the room's columns")
 }
 

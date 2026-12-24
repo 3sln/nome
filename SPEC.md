@@ -3383,7 +3383,19 @@ carry the visible band of their own block axis the page shows
 stays complete; `rd-tokens` carries the band's end in the child's consumed
 cell, and the next page lays the child out whole again, placed that far up.
 Only on a page (a column's overflow is css-multicol's), and every page takes a
-band, so it ends. A sliced paragraph's placement draws only the lines whose
+band, so it ends -- and in a multicol column that ends at the page's foot
+(D1848, `bl-slice-column`): the full room the page gives the container, not
+a balancing probe, whether the page or what is left of the author's `height`
+bounds it there. A monolithic child no fresh column holds would
+overflow past the page and be lost (a definite-height `overflow: hidden` box
+showed its first column's band only), so it is sliced as on a page and the
+next column, on this page or the next, shows the next band. A container below
+other content is not sliced: one whose first column such a child overflows
+moves whole to the next page (D999), and a later column that would begin with
+one is not begun, the columns going on at the next page's top (D1561's rule,
+now also for a child no fresh page holds). A balanced column, and one the
+author's `height` bounds on a page that holds the whole container, keep
+css-multicol-1 §8.1's visible overflow (WPT overflow-unsplittable-001). A sliced paragraph's placement draws only the lines whose
 line box meets its band (D1519, `rd-band-lines`): one the band's edge cuts on
 both pages, structure on the page whose band holds its middle and an artifact
 on the other (`rd-lw-home`, `db-line-owner`), including turned and upright

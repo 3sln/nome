@@ -3079,8 +3079,11 @@
       (assert-eq (fr-at frags r (ff-break)) (fr-complete) "complete"))))
 
 ;; AND AT THE PAGE TOP the same room makes progress anyway: the room is the
-;; page's own (one cell past the token arena's last box), so each column
-;; takes one kid, overflowing, and child 2 is next.
+;; page's own (one cell past the token arena's last box). D1848: its columns
+;; end at the page's foot, so kid 0, which no fresh 1360-LU column holds, is
+;; sliced there (it overflowed past the page and lost 1200 LU until D1848):
+;; column 1 shows its other 1200 LU, moved up by the band, and kid 1, which
+;; does not fit the 160 LU left, is next.
 (deftest test-a-multicol-container-at-the-page-top-takes-a-kid-a-column
   (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
         ^Cells facts (new-cells) ^Cells model (new-cells)
@@ -3096,8 +3099,11 @@
     (cells-push tokens 2000)
     (let [^I32 r (lay-mc frags links results boxes kids facts model
                          brk tokens 2000)]
-      (assert-eq (fr-at frags r (ff-count)) 2 "one kid a column")
-      (assert-eq (fr-at frags r (ff-break)) 2 "and child 2 next")
+      (assert-eq (fr-at frags r (ff-count)) 2 "kid 0 in both columns")
+      (assert-eq (fr-child-inline frags links r 1) 6400 "its rest in column 1")
+      (assert-eq (fr-child-block frags links r 1) -720
+                 "moved up by the 1360-LU band below the 640 edge")
+      (assert-eq (fr-at frags r (ff-break)) 1 "and child 1 next")
       (assert-eq (bsize frags r) 2000 "the edge and the room's columns"))))
 
 ;; ------------------------------------------------ the token overlay (D1013)

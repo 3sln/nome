@@ -4893,6 +4893,13 @@
 ;; ONLY ON A PAGE, with a room, outside a column walk (`bl-slice-on`): a
 ;; multicol column is a fragmentainer too, but its overflow is css-multicol's
 ;; overflow columns (parked), and a measure pass has no room to slice against.
+;; D1848 (B25 (13)): AND IN A COLUMN THAT ENDS AT THE PAGE'S FOOT
+;; (`bl-slice-column`): there the child's overflow is past the page and was
+;; lost (an `overflow: hidden` box with a definite height showed its first
+;; column's band only), so it is sliced as on a page and the next column
+;; shows the next band (D1674 carries it). A balanced column, or one the
+;; author's height bounds on a page that holds the whole container, keeps
+;; css-multicol-1 8.1's visible overflow (WPT overflow-unsplittable-001).
 
 (defn ^I32 bl-slice-on [^Cells tokens ^Cells boxes ^I32 room ^I32 kind
                         ^I32 walking]
@@ -4902,6 +4909,21 @@
   (if (== (bl-page-room tokens boxes) (lu-none)) (return 0))
   (if (== walking 1) (return 0))
   (return 1))
+
+(defn ^I32 bl-slice-column [^Cells tokens ^Cells boxes ^I32 room ^I32 kind]
+  (comment "D1848 (B25 (13)): whether this walk is in a multicol column that")
+  (comment "ends at its page's foot (`bl-mc-run`'s flag 256), where a")
+  (comment "monolithic child too tall for a fresh column overflows past the")
+  (comment "page and is lost: css-break-3 4.4 slices it there, as on a page.")
+  (comment "A balanced column, or one the author's height ends above the")
+  (comment "page's foot, keeps css-multicol-1 8.1's visible overflow.")
+  (if (!= kind (bk-type-column)) (return 0))
+  (if (== room (lu-none)) (return 0))
+  (if (== (bl-page-room tokens boxes) (lu-none)) (return 0))
+  (let [^I32 at (+ (bx-count boxes) 2)]
+    (if (>= at (cells-len tokens)) (return 0))
+    (if (== (bit-and (cells-at tokens at) 256) 256) (return 1)))
+  (return 0))
 
 (defn ^I32 bl-slice-in [^Cells tokens ^Cells boxes ^I32 box ^I32 kid ^I32 k
                         ^I32 resumed]
@@ -14636,7 +14658,7 @@
                       ^Cells heights
                       ^I32 box ^I32 avail ^I32 h ^I32 ncol ^I32 pitch
                       ^I32 ebs ^I32 lastfree ^I32 outer ^I32 retry-room
-                      ^I32 mode ^I32 dir ^I32 hown]
+                      ^I32 mode ^I32 dir ^I32 hown ^I32 hpage ^I32 lower]
   (comment "Up to `ncol` columns of `h`, from the overlay's state: each")
   (comment "column the container's block walk, its children pushed onto")
   (comment "`kidbuf` as rows (fragment, logical inline offset in the")
@@ -14687,6 +14709,23 @@
         (if (or (== (cells-at tokens nb) (lu-none)) (< h (cells-at tokens nb)))
           (if (!= h hown)
             (bl-tok-set tokens (+ nb 2) (bit-or (cells-at tokens (+ nb 2)) 64))))))
+    (comment "D1848 (B25 (13)): A COLUMN THAT ENDS AT THE PAGE'S FOOT -- the")
+    (comment "full room the page gives the container (`hpage`), not a")
+    (comment "balancing probe -- is flagged (256), so a monolithic child no")
+    (comment "fresh column holds is sliced in it as on a page")
+    (comment "(`bl-slice-column`): past that foot nothing shows it. Also where")
+    (comment "the author's `height` bounds the column there (what is left of")
+    (comment "it on a later page). Below other content no slice shows: a")
+    (comment "first column it overflows moves the container (D999), a later")
+    (comment "one is not begun (D1561, `lower`). Any other column clears the")
+    (comment "flag a container around it set.")
+    (if (< (+ nb 2) (cells-len tokens))
+      (let [^I32 f0 (cells-at tokens (+ nb 2))
+            ^:mut ^I32 f1 (- f0 (bit-and f0 256))]
+        (if (and (!= h (lu-none)) (== h hpage))
+          (set f1 (+ f1 256)))
+        (if (!= f1 f0)
+          (bl-tok-set tokens (+ nb 2) f1))))
     (if (!= h (lu-none))
       (bl-tok-set tokens nb h)
       ;; This one unbounded pass measures the natural height before
@@ -14726,6 +14765,10 @@
           (comment "fresh page holds either (moving it gains nothing); a height")
           (comment "the author's `height` bounds (`hown`) or no page behind keeps")
           (comment "the old overflow.")
+          (comment "D1848: AND ONE NO FRESH PAGE HOLDS BELOW OTHER CONTENT")
+          (comment "(`lower`): on the next page the columns start at its top,")
+          (comment "where the box is sliced (`bl-slice-column`); kept here it")
+          (comment "overflowed the page and its rest was lost.")
           (if (> col 0)
             (if (and (!= croom (lu-none)) (and (!= pagebehind (lu-none)) (!= h hown)))
               (let [^:mut ^I32 cused 0
@@ -14736,7 +14779,7 @@
                                         (fr-at frags cjf (ff-block-size)))]
                         (if (> cjb cused) (set cused cjb)))
                       (set cj (+ cj 1))))
-                (if (and (> cused croom) (<= cused pagebehind))
+                (if (and (> cused croom) (or (<= cused pagebehind) (== lower 1)))
                   (do (cells-drop links (* cfirst (fl-stride)))
                       (cells-drop frags (* fm (fr-stride)))
                       (if (> (cells-len results) (* fm (br-stride)))
@@ -15089,6 +15132,8 @@
         ^:mut ^I32 h 0
         ^:mut ^I32 hcap -1
         ^:mut ^I32 hown -1
+        ^:mut ^I32 hpage (lu-none)
+        ^:mut ^I32 lower 0
         ;; THE HEIGHT THAT BINDS THE COLUMNS (B8): `height` or `max-height`,
         ;; less what earlier fragments consumed, and `ocol` the columns a
         ;; bound container may use -- css-multicol-1 8.2's overflow columns.
@@ -15148,10 +15193,13 @@
           (if (!= pageroom (lu-none))
             (if (>= room pageroom)
               (set attop 1)))
+          (if (!= pageroom (lu-none))
+            (do (set hpage colroom)
+                (if (== attop 0) (set lower 1))))
           (if (== attop 0)
             (do (bl-mc-run frags links results struts kidbuf boxes kids facts
                            cands model flts brk lines tokens intr heights box
-                           avail colroom 1 pitch ebs 0 -1 colroom mode dir hown)
+                           avail colroom 1 pitch ebs 0 -1 colroom mode dir hown hpage lower)
                 (set fits (- 1 (bl-mc-stat kidbuf 1)))
                 (bl-mc-reset frags links results kidbuf tokens emark-f emark-l
                              emark-r kbase tbase)
@@ -15187,7 +15235,7 @@
     (if (== colroom (lu-none))
       (do (bl-mc-run frags links results struts kidbuf boxes kids facts cands
                      model flts brk lines tokens intr heights box avail
-                     (lu-none) 1 pitch ebs 1 -1 (lu-none) mode dir hown)
+                     (lu-none) 1 pitch ebs 1 -1 (lu-none) mode dir hown hpage lower)
           (set colroom (bl-mc-stat kidbuf 3))
           (bl-mc-reset frags links results kidbuf tokens emark-f emark-l
                        emark-r kbase tbase)
@@ -15207,7 +15255,7 @@
               (if (< hbind float-room) (set float-room hbind))))))
     (bl-mc-run frags links results struts kidbuf boxes kids facts cands model
                flts brk lines tokens intr heights box avail h ocol pitch ebs
-               lastfree outer float-room mode dir hown)
+               lastfree outer float-room mode dir hown hpage lower)
     (if (== (bl-mc-stat kidbuf 0) 1)
       (if (== (bl-mc-stat kidbuf 2) 0)
         (set last 1)))
@@ -15245,7 +15293,7 @@
                     ^:mut ^I32 ok 0]
                 (bl-mc-run frags links results struts kidbuf boxes kids facts
                            cands model flts brk lines tokens intr heights box
-                           avail mid ncol pitch ebs 0 outer float-room mode dir hown)
+                           avail mid ncol pitch ebs 0 outer float-room mode dir hown hpage lower)
                 (if (== (+ (+ (bl-mc-stat kidbuf 1) (bl-mc-stat kidbuf 4))
                            (bl-mc-stat kidbuf 5))
                         0)
@@ -15267,7 +15315,7 @@
     (cells-drop kidbuf kmark)
     (bl-mc-run frags links results struts kidbuf boxes kids facts cands model
                flts brk lines tokens intr heights box avail h ocol pitch ebs
-               lastfree outer float-room mode dir hown)
+               lastfree outer float-room mode dir hown hpage lower)
     (set tallest (bl-mc-stat kidbuf 3))
     (cells-drop kidbuf (- (cells-len kidbuf) 6))
     (set out (bl-token-at tokens box))
@@ -18855,8 +18903,10 @@
                                       (set lastborder (- lastborder yin))
                                       (set lastbottom (- lastbottom yin))))))
                             (let [^I32 ktop (- content (- ksize yin))]
-                              (if (== (bl-slice-on tokens boxes kidroom kind
-                                                   walking) 1)
+                              (if (or (== (bl-slice-on tokens boxes kidroom kind
+                                                       walking) 1)
+                                      (== (bl-slice-column tokens boxes kidroom
+                                                           kind) 1))
                                 (if (> content kidroom)
                                   (if (< ktop kidroom)
                                     ;; D1543, D1737, D1788: slice only a

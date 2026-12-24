@@ -5335,6 +5335,43 @@ func main() {
         // 450px is 50px into the containing block's second fragment, at
         // the top of column two: x = 400 - 50 - 40 = 310, y = 100.
         check("D1831 vertical-rl box in its containing block's second fragment",vis(vrl,"html{writing-mode:vertical-rl}",vmc31+`<div style="position:relative;width:600px"><div style="position:absolute;height:20px;background:blue;right:450px;width:40px"></div></div></div>`,false),"1 p0 [B19840,6400,2560,1280]")
+        // D1848. B25 (13) 13hiddenpage. css-break-3 4.1, 4.4: a definite
+        // 300px overflow:hidden box is monolithic (SPEC, D1513); in columns
+        // that end at the 200px page's foot no fresh column holds it, so it
+        // is sliced as on a page: 200px in column one, the other 100px at
+        // the top of column two, where the blue child at 280 shows its
+        // first 20px at y 80. Local Chrome shows the same pixels
+        // (data/d1830/chrome.txt; it breaks the box instead).
+        hp48:=`<div style="position:relative;overflow:hidden;height:300px;background:green"><div style="position:absolute;width:30px;height:100px;background:blue;top:280px"></div></div>`
+        mc48:=`<div style="columns:2;column-gap:0">`
+        cut48:="Gr0,0,12800,12800 Gr12800,0,12800,6400 B12800,5120,1920,1280"
+        check("D1848 monolithic box in page-bound columns is sliced into the next column",vis(hz,"",mc48+hp48+`<div style="height:400px"></div></div>`,false),"2 p0 ["+cut48+"] p1 []")
+        check("D1848 and in the balanced last fragment",vis(hz,"",mc48+hp48+`</div>`,false),"1 p0 ["+cut48+"]")
+        // 10px of padding above: column one shows 190px, column two 110px.
+        check("D1848 and below a block's padding in the column",vis(hz,"",mc48+`<div style="padding-top:10px">`+hp48+`</div></div>`,false),"1 p0 [Gr0,640,12800,12160 Gr12800,0,12800,7040 B12800,5760,1920,1280]")
+        check("D1848 a scroll container too",vis(hz,"",mc48+`<div style="overflow:scroll;height:300px;background:green"></div><div style="height:400px"></div></div>`,false),"2 p0 [Gr0,0,12800,12800 Gr12800,0,12800,6400] p1 []")
+        // 700px: 200 + 200 on page one, 200 + 100 on page two.
+        check("D1848 and over four columns and two pages",vis(hz,"",mc48+`<div style="overflow:hidden;height:700px;background:green"></div></div>`,false),"2 p0 [Gr0,0,12800,12800 Gr12800,0,12800,12800] p1 [Gr0,0,12800,12800 Gr12800,0,12800,6400]")
+        // A container below other content moves whole to the next page
+        // (D999), whose columns slice it.
+        check("D1848 a container below other content is sliced on the next page",vis(hz,"",`<div style="height:50px"></div>`+mc48+hp48+`</div>`,false),"2 p0 [] p1 ["+cut48+"]")
+        // Below other content, column one holding a 100px block: the box
+        // no fresh page holds does not begin column two (it overflowed the
+        // page there and lost 150px) but the next page, where it is sliced.
+        check("D1848 a later column below other content leaves the box to the next page",vis(hz,"",`<div style="height:50px"></div>`+mc48+`<div style="height:100px"></div>`+hp48+`</div>`,false),"2 p0 [] p1 ["+cut48+"]")
+        // The author's 400px over two pages: page two's columns are what is
+        // left of it, 200px, ending at the page's foot, so the 900px box
+        // shows 400-600 and 600-800 there (its last 100px in an overflow
+        // column off the page, css-multicol-1 8.2).
+        check("D1848 and in what is left of the author's height on the next page",vis(hz,"",`<div style="columns:2;column-gap:0;height:400px"><div style="overflow:hidden;height:900px;background:green"></div></div>`,false),"2 p0 [Gr0,0,12800,12800 Gr12800,0,12800,12800] p1 [Gr0,0,12800,12800 Gr12800,0,12800,12800]")
+        // vertical-rl: 100px columns down a 400px wide page; 600px of
+        // box is 400 in column one and 200 at the right of column two.
+        check("D1848 and on a vertical page",vis(vrl,"html{writing-mode:vertical-rl}",mc48+`<div style="overflow:hidden;width:600px;background:green"></div></div>`,false),"1 p0 [Gr0,0,25600,6400 Gr12800,6400,12800,6400]")
+        // css-multicol-1 8.1: a column the author's height bounds is not
+        // the page's; the box overflows it visibly, unsliced (WPT
+        // overflow-unsplittable-001), and the page cuts it.
+        check("D1848 (control) the author's height keeps visible overflow",vis(hz,"",`<div style="columns:2;column-gap:0;height:100px">`+hp48+`</div>`,false),"1 p0 [Gr0,0,12800,12800]")
+        check("D1848 (control) and one as tall as the page",vis(hz,"",`<div style="columns:2;column-gap:0;height:200px">`+hp48+`</div>`,false),"1 p0 [Gr0,0,12800,12800]")
         bx:=`.x{border-top:10px solid black;border-bottom:10px solid red}`
         k3:=`<div style="height:100px"></div><div style="height:100px"></div><div style="height:100px"></div>`
         ln:=strings.Repeat(`x<br>`,8)+`x`

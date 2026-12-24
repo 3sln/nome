@@ -2712,8 +2712,10 @@ fn test_a_multicol_container_at_the_page_top_takes_a_kid_a_column() {
     }
     crate::port::cells_push(tokens, 2000);
     let r: i32 = lay_mc(frags, links, results, boxes, kids, facts, model, brk, tokens, 2000);
-    crate::port::assert_eq(fr_at(frags, r, ff_count()), 2, "one kid a column");
-    crate::port::assert_eq(fr_at(frags, r, ff_break()), 2, "and child 2 next");
+    crate::port::assert_eq(fr_at(frags, r, ff_count()), 2, "kid 0 in both columns");
+    crate::port::assert_eq(fr_child_inline(frags, links, r, 1), 6400, "its rest in column 1");
+    crate::port::assert_eq(fr_child_block(frags, links, r, 1), -720, "moved up by the 1360-LU band below the 640 edge");
+    crate::port::assert_eq(fr_at(frags, r, ff_break()), 1, "and child 1 next");
     crate::port::assert_eq(bsize(frags, r), 2000, "the edge and the room's columns");
 }
 #[test]
