@@ -2106,6 +2106,21 @@ final class Textpass {
         }
         return sum;
     }
+    public static int tpLineLeft(Port.Cells model, int b, int rtl) {
+        // D1879: how far a paragraph's content box starts from its border
+        // box's LINE-LEFT edge, which its lines are set from (in visual
+        // order, bidi S3): the border and padding on that side, its own
+        // inline-END ones for an `rtl` paragraph -- the box model's edges are
+        // logical in the box's own direction (CSS 2.1 8.3; each host maps
+        // `padding-left` by it). Before D1879 this was its inline-start ones
+        // whatever its direction, so an `rtl` paragraph with `padding-left:10px;
+        // padding-right:30px` set its text 20px right of its content box
+        // (Chrome flush with the 30px).
+        if (rtl == 1) {
+            return Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineEnd());
+        }
+        return Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart());
+    }
     public static int tpDefiniteBlock(Port.Cells model, Port.Cells auto, int b) {
         // D1447: box `b`'s content block size where it is definite -- a
         // height the text pass did not write (`auto`) -- else -1.
@@ -2135,7 +2150,7 @@ final class Textpass {
         int annot = Ruby.rbAnnotation(boxes, up, b);
         int metaMode = featureMode + annot;
         int rtl = Usedtext.utRtl(t, rows, el);
-        int x0 = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart());
+        int x0 = tpLineLeft(model, b, rtl);
         int y0 = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart());
         Port.Cells run = Port.newCells();
         Port.Cells vis = Port.newCells();
@@ -3592,7 +3607,7 @@ final class Textpass {
         Hang.hgLines(cps, buf, hangable, out, bavail, indent, Usedtext.utRtl(t, rows, el));
         tpParaAnchors(facts, model, cps, buf, out, owner, indent);
         int align = Ruby.rbLineAlignment(t, rows, nodes, boxes, up, b, el);
-        int x0 = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart());
+        int x0 = tpLineLeft(model, b, prtl);
         int y0 = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart());
         int arow0 = Port.cellsLen(atomics);
         Para.paPlaceAtomicsV(cps, buf, out, owner, lmetrics, boxes, model, facts, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, Port.newCells(), Port.newCells(), lbs, Port.newCells(), atomics);
@@ -3663,10 +3678,10 @@ final class Textpass {
             Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmBlockSize(), held + pending);
         }
         if ((traced > 0) || ((Port.cellsLen(rects) > 0) && (Port.cellsAt(rects, 0) == Inlinerect.irImageMarker()))) {
-            int irx = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart());
+            int irRtl = Usedtext.utRtl(t, rows, el);
+            int irx = tpLineLeft(model, b, irRtl);
             int iry = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart());
             int irAlign = Ruby.rbLineAlignment(t, rows, nodes, boxes, up, b, el);
-            int irRtl = Usedtext.utRtl(t, rows, el);
             int irOnly = 1;
             // A TRACE (the cursor) keeps every inline box's rows; a pass
             // that wants only the painted ones keeps those (R4).

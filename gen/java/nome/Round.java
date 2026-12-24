@@ -5347,8 +5347,9 @@ final class Round {
                         if (Blocklayout.bmOrthoMode(model, kid) < 0) {
                             int fill = w - ((Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineEnd())) + (Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineStart())) + Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineEnd()))));
                             int auto = Sizing.szIsAuto(Blocklayout.bmInlineOf(model, kid));
-                            int amS = Sizing.szIsAuto(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineStart()));
-                            int amE = Sizing.szIsAuto(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineEnd()));
+                            int gflip = Blocklayout.blFlip(facts, model, b, kid);
+                            int amS = Sizing.szIsAuto(Blocklayout.bmAt(model, kid, Blocklayout.blFlipStart(gflip)));
+                            int amE = Sizing.szIsAuto(Blocklayout.bmAt(model, kid, Blocklayout.blFlipEnd(gflip)));
                             int js = Blocklayout.bmAt(model, kid, Blocklayout.bmJustifySelf());
                             int used = fill;
                             // D1414: AN `auto` MARGIN ALONG THE ROW (css-grid-2
@@ -6733,6 +6734,17 @@ final class Round {
         }
         return 0;
     }
+    public static int rdParaLineLeft(Port.Cells facts, Port.Cells model, int para) {
+        // D1879: a paragraph's border and padding on its LINE-LEFT side,
+        // where its content box starts from its border box's left as the text
+        // pass sets its lines (`tp-line-left`): its own inline-end ones when
+        // it is `rtl`, the box model's edges being logical in its own
+        // direction. The bands beside its floats are measured from there.
+        if (Adjoin.afAt(facts, para, Adjoin.afDir()) == Wm.wmRtl()) {
+            return Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineEnd());
+        }
+        return Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineStart());
+    }
     public static int rdParaBandsAt(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells windows, Port.Cells shapes, Port.Cells shix, int para, int pp, int pbfc, Port.Cells ix, Port.Cells out) {
         // The rows one PLACEMENT `pp` of paragraph `para` contributes: the
         // floats on its own page, read in its own frame and translated into
@@ -6753,7 +6765,7 @@ final class Round {
         int pbx = rdFpAt(placed, pp, rdFpInline());
         int pby = rdFpAt(placed, pp, rdFpBlock());
         int eb = Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockStart());
-        int pcx = (pbx + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineStart())) + rdLwInline(windows, pp);
+        int pcx = (pbx + rdParaLineLeft(facts, model, para)) + rdLwInline(windows, pp);
         int pcy = (pby + rdLwAt(windows, pp, rdLwShift())) + eb;
         int pwidth = rdLwWidth(windows, pp, Fragment.frAt(frags, pfrag, Fragment.ffInlineSize()) - (Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineEnd())));
         int windowed = rdLwAt(windows, pp, rdLwTo());
@@ -6887,7 +6899,7 @@ final class Round {
         int last = rdBixPlacedHi(ix, para) - 1;
         int pp = rdBixPlaced(ix, last);
         int pf = rdFpAt(placed, pp, rdFpFrag());
-        int x = rdFpAt(placed, pp, rdFpInline()) + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineStart());
+        int x = rdFpAt(placed, pp, rdFpInline()) + rdParaLineLeft(facts, model, para);
         int y = rdFpAt(placed, pp, rdFpBlock()) + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockStart());
         int w = Fragment.frAt(frags, pf, Fragment.ffInlineSize()) - (Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineEnd()));
         int hi = rdBixFloatsHi(ix, page);

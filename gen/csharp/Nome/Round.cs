@@ -5347,8 +5347,9 @@ internal static class Round {
                         if (Blocklayout.BmOrthoMode(model, kid) < 0) {
                             int fill = w - ((Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineEnd())) + (Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineStart())) + Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineEnd()))));
                             int auto = Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, kid));
-                            int amS = Sizing.SzIsAuto(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineStart()));
-                            int amE = Sizing.SzIsAuto(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineEnd()));
+                            int gflip = Blocklayout.BlFlip(facts, model, b, kid);
+                            int amS = Sizing.SzIsAuto(Blocklayout.BmAt(model, kid, Blocklayout.BlFlipStart(gflip)));
+                            int amE = Sizing.SzIsAuto(Blocklayout.BmAt(model, kid, Blocklayout.BlFlipEnd(gflip)));
                             int js = Blocklayout.BmAt(model, kid, Blocklayout.BmJustifySelf());
                             int used = fill;
                             // D1414: AN `auto` MARGIN ALONG THE ROW (css-grid-2
@@ -6733,6 +6734,17 @@ internal static class Round {
         }
         return 0;
     }
+    internal static int RdParaLineLeft(Port.Cells facts, Port.Cells model, int para) {
+        // D1879: a paragraph's border and padding on its LINE-LEFT side,
+        // where its content box starts from its border box's left as the text
+        // pass sets its lines (`tp-line-left`): its own inline-end ones when
+        // it is `rtl`, the box model's edges being logical in its own
+        // direction. The bands beside its floats are measured from there.
+        if (Adjoin.AfAt(facts, para, Adjoin.AfDir()) == Wm.WmRtl()) {
+            return Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineEnd());
+        }
+        return Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineStart());
+    }
     internal static int RdParaBandsAt(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells windows, Port.Cells shapes, Port.Cells shix, int para, int pp, int pbfc, Port.Cells ix, Port.Cells @out) {
         // The rows one PLACEMENT `pp` of paragraph `para` contributes: the
         // floats on its own page, read in its own frame and translated into
@@ -6753,7 +6765,7 @@ internal static class Round {
         int pbx = RdFpAt(placed, pp, RdFpInline());
         int pby = RdFpAt(placed, pp, RdFpBlock());
         int eb = Blocklayout.BmAt(model, para, Blocklayout.BmEdgesBlockStart());
-        int pcx = (pbx + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineStart())) + RdLwInline(windows, pp);
+        int pcx = (pbx + RdParaLineLeft(facts, model, para)) + RdLwInline(windows, pp);
         int pcy = (pby + RdLwAt(windows, pp, RdLwShift())) + eb;
         int pwidth = RdLwWidth(windows, pp, Fragment.FrAt(frags, pfrag, Fragment.FfInlineSize()) - (Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineEnd())));
         int windowed = RdLwAt(windows, pp, RdLwTo());
@@ -6887,7 +6899,7 @@ internal static class Round {
         int last = RdBixPlacedHi(ix, para) - 1;
         int pp = RdBixPlaced(ix, last);
         int pf = RdFpAt(placed, pp, RdFpFrag());
-        int x = RdFpAt(placed, pp, RdFpInline()) + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineStart());
+        int x = RdFpAt(placed, pp, RdFpInline()) + RdParaLineLeft(facts, model, para);
         int y = RdFpAt(placed, pp, RdFpBlock()) + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesBlockStart());
         int w = Fragment.FrAt(frags, pf, Fragment.FfInlineSize()) - (Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineEnd()));
         int hi = RdBixFloatsHi(ix, page);

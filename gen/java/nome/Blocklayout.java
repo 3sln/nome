@@ -2290,7 +2290,7 @@ final class Blocklayout {
         }
         return Lu.luClamp(v);
     }
-    public static int blFlip(Port.Cells facts, int parent, int kid) {
+    public static int blFlip(Port.Cells facts, Port.Cells model, int parent, int kid) {
         // 1 when `kid`'s own `direction` is not its containing block's
         // (`af-dir`, D997), else 0 -- what `bl-inline-offset` takes (D1007).
         // The box model's margins are LOGICAL IN THE BOX'S OWN DIRECTION
@@ -2298,6 +2298,20 @@ final class Blocklayout {
         // direction), and a box is placed in its PARENT's: so an `ltr`
         // child of an `rtl` container has its own start margin on the
         // container's end side.
+        // D1878: A FLEX OR GRID ITEM's too (css-flexbox-1 8.1, css-grid-2 11),
+        // read by `bl-flex-row` (`bl-main-flip`), `bl-col-line`, the grid's
+        // placement and `rd-grid-widths`: `<div dir=rtl style="margin-left:10px">`
+        // in an `ltr` flex row or grid sat flush left (Chrome x 10). And
+        // NOT AN ORTHOGONAL OR PARALLEL FLOW ROOT (`bm-ortho-mode`,
+        // `bm-flip-mode`), whose margins `lo-orthogonal` and `lo-flip-roots`
+        // re-read in the PARENT's mode and direction: a `dir=rtl` `vertical-lr`
+        // block on a `vertical-rl` page with `margin-top:10px` sat at y 0.
+        if (bmOrthoMode(model, kid) >= 0) {
+            return 0;
+        }
+        if (bmFlipMode(model, kid) >= 0) {
+            return 0;
+        }
         if (Adjoin.afAt(facts, parent, Adjoin.afDir()) == Adjoin.afAt(facts, kid, Adjoin.afDir())) {
             return 0;
         }
@@ -5422,6 +5436,29 @@ final class Blocklayout {
         }
         return bmMarginInlineStart();
     }
+    public static int blFlipEnd(int flip) {
+        // `bl-flip-start`'s other half: the field of the child's inline
+        // margin on its PARENT's end side (D1878).
+        if (flip == 1) {
+            return bmMarginInlineStart();
+        }
+        return bmMarginInlineEnd();
+    }
+    public static int blMainFlip(Port.Cells facts, Port.Cells model, int parent, int kid, int reverse) {
+        // D1878: which of a row item's own inline margins is on its line's
+        // MAIN-START side, as `bl-flip-start` reads it: the container's start
+        // side for `row`, its end side for `row-reverse` (css-flexbox-1 5.1),
+        // and each swapped again for an item of the other direction
+        // (`bl-flip`). `nome.flexmain` lays the line out from main-start,
+        // its auto flags in that order, and `bl-flex-row` mirrors a reversed
+        // line after: before D1878 a reversed line's lead was the item's own
+        // start margin, so `margin-right` on a `row-reverse` item was taken on
+        // its left and `margin-right:auto` pushed it the wrong way.
+        if (blFlip(facts, model, parent, kid) == reverse) {
+            return 0;
+        }
+        return 1;
+    }
     public static int blFloatAt(Port.Cells frags, Port.Cells kidbuf, Port.Cells model, Port.Cells flts, int box, int kid, int f, int avail, int at, int mbs, int room, int pageroom, int flip) {
         // A float ALREADY LAID OUT as fragment `f`, kept in the arena: its
         // margin box goes where `fl-add` says -- as high as it can at or
@@ -5596,7 +5633,8 @@ final class Blocklayout {
                 if (blFloatWhole(frags, boxes, brk, lines, tokens, kid, fm / Fragment.frStride(), g, fh, pageroom, kind) == 0) {
                     // Placed with no room, so never deferred: it fits.
                     blFloatStrip(frags, boxes, tokens, kid, g, natural);
-                    blFloatAt(frags, kidbuf, model, flts, box, kid, g, avail, fat, fmbs, Lu.luNone(), pageroom, blFlip(facts, box, kid));
+                    int gflip = blFlip(facts, model, box, kid);
+                    blFloatAt(frags, kidbuf, model, flts, box, kid, g, avail, fat, fmbs, Lu.luNone(), pageroom, gflip);
                     if (Fragment.frAt(frags, g, Fragment.ffBreak()) != Fragment.frComplete()) {
                         return -2;
                     }
@@ -5614,7 +5652,8 @@ final class Blocklayout {
         if (blTokenAt(tokens, kid) >= 0) {
             blFloatStrip(frags, boxes, tokens, kid, f, natural);
         }
-        int got = blFloatAt(frags, kidbuf, model, flts, box, kid, f, avail, fat, fmbs, room, pageroom, blFlip(facts, box, kid));
+        int fflip = blFlip(facts, model, box, kid);
+        int got = blFloatAt(frags, kidbuf, model, flts, box, kid, f, avail, fat, fmbs, room, pageroom, fflip);
         if (got < 0) {
             blFloatMarker(frags, links, results, kidbuf, fm, lm, rm, bm, kid, mode);
             return -1;
@@ -5707,12 +5746,13 @@ final class Blocklayout {
         // into the paragraph's frame and back, as `bl-kid` moves it, and
         // what was buffered against the paragraph's border box is moved
         // into `box`'s. Answers how many it placed.
-        int qin = blKidInline(model, para, pavail, blFlip(facts, box, para));
+        int pflip = blFlip(facts, model, box, para);
+        int qin = blKidInline(model, para, pavail, pflip);
         int bmark = Port.cellsLen(kidbuf);
         int psize = blInlineSize(model, para, pavail, dir);
         int cavail = blContentAvail(model, para, psize);
         int total = blLineCount(lines, para);
-        int koff = Lu.luClamp(bmAt(model, box, bmEdgesInlineStart())) + blInlineOffset(model, para, pavail, blFlip(facts, box, para));
+        int koff = Lu.luClamp(bmAt(model, box, bmEdgesInlineStart())) + blInlineOffset(model, para, pavail, pflip);
         int at = bmark;
         Floats.flShift(flts, 0, qin, top);
         int placed = blInlineFloats(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, para, cavail, 0, total, 0, room, pageroom, kind, mode, dir);
@@ -6435,8 +6475,9 @@ final class Blocklayout {
             while (a < count) {
                 int f = Port.cellsAt(kidbuf, kmark + (a * 3));
                 int kb = Fragment.frAt(frags, f, Fragment.ffBox());
-                int ms = bmAt(model, kb, bmMarginInlineStart());
-                int me = bmAt(model, kb, bmMarginInlineEnd());
+                int mflip = blMainFlip(facts, model, box, kb, reverse);
+                int ms = bmAt(model, kb, blFlipStart(mflip));
+                int me = bmAt(model, kb, blFlipEnd(mflip));
                 // D1407: a strut, laid out at its first
                 // layout's width for its cross size, takes no
                 // room along the line.
@@ -6463,7 +6504,8 @@ final class Blocklayout {
                 int fm = Port.cellsAt(kidbuf, kmark + (j * 3));
                 int km = Fragment.frAt(frags, fm, Fragment.ffBox());
                 if (bmAt(model, km, bmFlexLine()) == ln) {
-                    int lead = blMargin(bmAt(model, km, bmMarginInlineStart())) * (1 - Aspectratio.arCollapsed(model, km));
+                    int lflip = blMainFlip(facts, model, box, km, reverse);
+                    int lead = blMargin(bmAt(model, km, blFlipStart(lflip))) * (1 - Aspectratio.arCollapsed(model, km));
                     int rel = Port.cellsAt(kidbuf, rmb + idx) + (lead + (gap * idx));
                     int at = eis + rel;
                     // `row-reverse` (D948) MIRRORS THE LINE:
@@ -7527,13 +7569,16 @@ final class Blocklayout {
         }
         return 0;
     }
-    public static int blColWrapReverse(Port.Cells frags, Port.Cells kidbuf, Port.Cells model, int kmark, int placed, int eis, int inner) {
+    public static int blColWrapReverse(Port.Cells frags, Port.Cells kidbuf, Port.Cells model, Port.Cells facts, int box, int kmark, int placed, int eis, int inner) {
+        // D1878: `left` and `right` are the item's margins on the container's
+        // inline-start and -end sides (`bl-flip`).
         int r = 0;
         while (r < placed) {
             int fr = Port.cellsAt(kidbuf, kmark + (r * 3));
             int kb = Fragment.frAt(frags, fr, Fragment.ffBox());
-            int left = blMargin(bmAt(model, kb, bmMarginInlineStart()));
-            int right = blMargin(bmAt(model, kb, bmMarginInlineEnd()));
+            int wflip = blFlip(facts, model, box, kb);
+            int left = blMargin(bmAt(model, kb, blFlipStart(wflip)));
+            int right = blMargin(bmAt(model, kb, blFlipEnd(wflip)));
             int rel = Port.cellsAt(kidbuf, (kmark + (r * 3)) + 1) - eis;
             Port.cellsSet(kidbuf, (kmark + (r * 3)) + 1, eis + ((inner - (rel + (Fragment.frAt(frags, fr, Fragment.ffInlineSize()) + right))) + left));
             r += 1;
@@ -7659,8 +7704,9 @@ final class Blocklayout {
         while (c < le) {
             int fc = Port.cellsAt(kidbuf, kmark + (c * 3));
             int kc = Fragment.frAt(frags, fc, Fragment.ffBox());
-            int cs = bmAt(model, kc, bmMarginInlineStart());
-            int ce = bmAt(model, kc, bmMarginInlineEnd());
+            int cflip = blFlip(facts, model, box, kc);
+            int cs = bmAt(model, kc, blFlipStart(cflip));
+            int ce = bmAt(model, kc, blFlipEnd(cflip));
             int auto = Sizing.szIsAuto(cs);
             if (Sizing.szIsAuto(ce) == 1) {
                 auto = 1;
@@ -7680,10 +7726,11 @@ final class Blocklayout {
         while (q < le) {
             int fq = Port.cellsAt(kidbuf, kmark + (q * 3));
             int kq = Fragment.frAt(frags, fq, Fragment.ffBox());
-            int left = blMargin(bmAt(model, kq, bmMarginInlineStart()));
-            int right = blMargin(bmAt(model, kq, bmMarginInlineEnd()));
+            int qflip = blFlip(facts, model, box, kq);
+            int left = blMargin(bmAt(model, kq, blFlipStart(qflip)));
+            int right = blMargin(bmAt(model, kq, blFlipEnd(qflip)));
             int used = Flexcross.caOuter(cands, q - ls);
-            int across = eis + (xoff + (left + (Flexcross.caOffset(cands, q - ls, lw, used, 0) + Flexcross.caAutoOffset(lw, used, Sizing.szIsAuto(bmAt(model, kq, bmMarginInlineStart())), Sizing.szIsAuto(bmAt(model, kq, bmMarginInlineEnd()))))));
+            int across = eis + (xoff + (left + (Flexcross.caOffset(cands, q - ls, lw, used, 0) + Flexcross.caAutoOffset(lw, used, Sizing.szIsAuto(bmAt(model, kq, blFlipStart(qflip))), Sizing.szIsAuto(bmAt(model, kq, blFlipEnd(qflip)))))));
             // CD18: an auto cross margin centres or ends the item
             // (§9.6 step 1), which `ca-offset` leaves to it.
             // A STRETCHED ITEM IN A WRAPPING COLUMN IS ITS LINE'S
@@ -10052,7 +10099,7 @@ final class Blocklayout {
             }
         }
         if (wrap == 2) {
-            blColWrapReverse(frags, kidbuf, model, kmark, placed, eis, inner);
+            blColWrapReverse(frags, kidbuf, model, facts, box, kmark, placed, eis, inner);
         }
         int span = blFlush(links, kidbuf, kmark, frags, facts, box, isize);
         int cfill = blContainerFill(boxes, facts, model, tokens, box, room, stop, cut, (wcons + ocut) + (wrap / 2), total);
@@ -14090,7 +14137,8 @@ final class Blocklayout {
             int spare = area - (Fragment.frAt(frags, fq, Fragment.ffBlockSize()) + (top + bot));
             int al = blGridBlockAlign(model, kq);
             y += blGridBlockShift(model, kq, al, spare);
-            Port.cellsSet(kidbuf, (ibase + (q * 3)) + 1, eis + (blGridCell(model, box, kq, bmGridX()) + blMargin(bmAt(model, kq, bmMarginInlineStart()))));
+            int gqflip = blFlip(facts, model, box, kq);
+            Port.cellsSet(kidbuf, (ibase + (q * 3)) + 1, eis + (blGridCell(model, box, kq, bmGridX()) + blMargin(bmAt(model, kq, blFlipStart(gqflip)))));
             Port.cellsSet(kidbuf, (ibase + (q * 3)) + 2, ebs + ((y - shift) + top));
             q += 1;
         }
@@ -14350,7 +14398,8 @@ final class Blocklayout {
                         Port.cellsPush(held, yin);
                     }
                     blGridOrthoStretch(frags, model, kid, f);
-                    blBuffer(kidbuf, f, eis + (blGridCell(model, box, kid, bmGridX()) + blMargin(bmAt(model, kid, bmMarginInlineStart()))), ebs - yin);
+                    int grflip = blFlip(facts, model, box, kid);
+                    blBuffer(kidbuf, f, eis + (blGridCell(model, box, kid, bmGridX()) + blMargin(bmAt(model, kid, blFlipStart(grflip)))), ebs - yin);
                     if (blRowStops(frags, f) == 1) {
                         out = blGridCutToken();
                     }
@@ -19095,7 +19144,7 @@ final class Blocklayout {
     public static int blCpPlace(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells cands, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, int box, int kid, int avail, int at, int mode, int dir) {
         Port.Cells fresh = Port.newCells();
         int f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fresh, intr, heights, kid, avail, Lu.luNone(), -1, -1, mode, dir);
-        int flip = blFlip(facts, box, kid);
+        int flip = blFlip(facts, model, box, kid);
         int x = Lu.luClamp(bmAt(model, box, bmEdgesInlineStart())) + blPlacedOffset(model, frags, kid, f, avail, flip);
         blBuffer(kidbuf, f, x, at);
         return f;
@@ -19453,9 +19502,10 @@ final class Blocklayout {
                                     floated += pn;
                                 }
                                 if (pway == 1) {
-                                    int pq = blKidInline(model, pkid, pavail, blFlip(facts, box, pkid));
+                                    int pkflip = blFlip(facts, model, box, pkid);
+                                    int pq = blKidInline(model, pkid, pavail, pkflip);
                                     int pf = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, pkid, pavail, blPendRoom(kidroom, content), -1, kind, mode, dir, pq, content);
-                                    int po = Lu.luClamp(bmAt(model, box, bmEdgesInlineStart())) + blPlacedOffset(model, frags, pkid, pf, pavail, blFlip(facts, box, pkid));
+                                    int po = Lu.luClamp(bmAt(model, box, bmEdgesInlineStart())) + blPlacedOffset(model, frags, pkid, pf, pavail, pkflip);
                                     int pzs = Fragment.frAt(frags, pf, Fragment.ffBlockSize());
                                     blBuffer(kidbuf, pf, po, content);
                                     floated += 1;
@@ -19554,7 +19604,8 @@ final class Blocklayout {
                         int bmark = Port.cellsLen(kidbuf);
                         int qmark = Port.cellsLen(flts);
                         int illegal = 0;
-                        int qin = blKidInline(model, kid, innerAvail, blFlip(facts, box, kid));
+                        int kflip = blFlip(facts, model, box, kid);
+                        int qin = blKidInline(model, kid, innerAvail, kflip);
                         int qtop = blNotAbove(blTopOf(struts, inner, content, escaping, 0, blAfterBreak(blMargin(bmAt(model, kid, bmMarginBlockStart())), resumed, attached, entryForced)), resumed);
                         int kcap = blKidCapIn(boxes, kids, facts, model, tokens, box, kid, k, resumed, capbase, content, Floats.flN(flts));
                         int kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, Lu.luNone(), blCapUpto(kcap), kind, mode, dir, qin, qtop);
@@ -19562,7 +19613,7 @@ final class Blocklayout {
                         int kend = brAt(results, kidfrag, brMarginEnd());
                         int kthrough = brAt(results, kidfrag, brThrough());
                         int ksize = Fragment.frAt(frags, kidfrag, Fragment.ffBlockSize());
-                        int koff = Lu.luClamp(bmAt(model, box, bmEdgesInlineStart())) + blPlacedOffset(model, frags, kid, kidfrag, innerAvail, blFlip(facts, box, kid));
+                        int koff = Lu.luClamp(bmAt(model, box, bmEdgesInlineStart())) + blPlacedOffset(model, frags, kid, kidfrag, innerAvail, kflip);
                         int kavail = innerAvail;
                         int cw = Adjoin.afAt(facts, kid, Adjoin.afClear());
                         int cleared = 0;
@@ -19666,7 +19717,7 @@ final class Blocklayout {
                                 if (((bfs > 0) || (bfw < innerAvail)) || (kavail != innerAvail)) {
                                     int bfedge = Lu.luClamp(bmAt(model, box, bmEdgesInlineStart()));
                                     int bfnormal = koff - bfedge;
-                                    int bfflip = blFlip(facts, box, kid);
+                                    int bfflip = blFlip(facts, model, box, kid);
                                     koff = bfedge + blBfcOffset(model, frags, kid, kidfrag, bfs, bfw, innerAvail, bfflip, bffills, bfnormal);
                                 }
                             }

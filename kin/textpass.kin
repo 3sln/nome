@@ -2025,6 +2025,19 @@
     (if (< at 0) (return 0))
     (return sum)))
 
+(defn ^I32 tp-line-left [^Cells model ^I32 b ^I32 rtl]
+  (comment "D1879: how far a paragraph's content box starts from its border")
+  (comment "box's LINE-LEFT edge, which its lines are set from (in visual")
+  (comment "order, bidi S3): the border and padding on that side, its own")
+  (comment "inline-END ones for an `rtl` paragraph -- the box model's edges are")
+  (comment "logical in the box's own direction (CSS 2.1 8.3; each host maps")
+  (comment "`padding-left` by it). Before D1879 this was its inline-start ones")
+  (comment "whatever its direction, so an `rtl` paragraph with `padding-left:10px;")
+  (comment "padding-right:30px` set its text 20px right of its content box")
+  (comment "(Chrome flush with the 30px).")
+  (if (== rtl 1) (return (bm-at model b (bm-edges-inline-end))))
+  (return (bm-at model b (bm-edges-inline-start))))
+
 (defn ^I32 tp-definite-block [^Cells model ^Cells auto ^I32 b]
   (comment "D1447: box `b`'s content block size where it is definite -- a")
   (comment "height the text pass did not write (`auto`) -- else -1.")
@@ -2063,7 +2076,7 @@
         ^I32 annot (rb-annotation boxes up b)
         ^I32 meta-mode (+ feature-mode annot)
         ^I32 rtl (ut-rtl t rows el)
-        ^I32 x0 (bm-at model b (bm-edges-inline-start))
+        ^I32 x0 (tp-line-left model b rtl)
         ^I32 y0 (bm-at model b (bm-edges-block-start))
         ^Cells run (new-cells)
         ^Cells vis (new-cells)
@@ -3316,7 +3329,7 @@
     (hg-lines cps buf hangable out bavail indent (ut-rtl t rows el))
     (tp-para-anchors facts model cps buf out owner indent)
     (let [^I32 align (rb-line-alignment t rows nodes boxes up b el)
-          ^I32 x0 (bm-at model b (bm-edges-inline-start))
+          ^I32 x0 (tp-line-left model b prtl)
           ^I32 y0 (bm-at model b (bm-edges-block-start))]
       (let [^I32 arow0 (cells-len atomics)]
         (pa-place-atomics-v cps buf out owner lmetrics boxes model facts b x0 y0 align
@@ -3387,10 +3400,10 @@
           (cells-set model (+ (* b (bm-stride)) (bm-block-size))
                      (+ held pending)))))
     (if (or (> traced 0) (and (> (cells-len rects) 0) (== (cells-at rects 0) (ir-image-marker))))
-      (let [^I32 irx (bm-at model b (bm-edges-inline-start))
+      (let [^I32 ir-rtl (ut-rtl t rows el)
+            ^I32 irx (tp-line-left model b ir-rtl)
             ^I32 iry (bm-at model b (bm-edges-block-start))
             ^I32 ir-align (rb-line-alignment t rows nodes boxes up b el)
-            ^I32 ir-rtl (ut-rtl t rows el)
             ^:mut ^I32 ir-only 1]
         (comment "A TRACE (the cursor) keeps every inline box's rows; a pass")
         (comment "that wants only the painted ones keeps those (R4).")

@@ -1,0 +1,94 @@
+D1878, D1879 mutants, each emitted (.emit-stamp deleted, reaching gen/go) and run through bb engine on its own remote snapshot (GitHub run ids).
+M1 bl-main-flip ignores the item's direction; M2 bl-main-flip ignores row-reverse; M3 rd-grid-widths' auto-margin flip forced 0; M4 (lo-justify-word-dir's self test made false) did not compile (Go: term unused), replaced by M4b (the item's direction read as the container's); M5 bl-flip ignores a parallel root; M6 bl-col-line's cross flip forced 0; M7 lo-table-dirs leaves the wrapper's direction; M8 tp-line-left ignores rtl; M9 rd-para-line-left ignores rtl; M10 lo-justify-word-dir ignores an rtl grid's left/right.
+M1 runs/51632857896 engine: 7746 of 7763 (99.8%)
+    D1878 an rtl flex item's margin-left is on its left
+    D1878 and its margin-right before the next item
+    D1878 an ltr flex item on an rtl page: margin-left
+    D1878 and margin-right
+    D1878 an rtl flex item's margin-left:auto takes the slack on its left
+    D1878 and margin-right:auto on its right
+    D1878 a growing rtl flex item between its margins
+    D1878 an rtl flex item at justify-content:flex-end keeps its margin-right
+    D1878 an rtl item of a wrapping flex row
+    D1878 two rtl items on two lines
+    D1878 an ltr item of an rtl flex container
+    D1878 vertical-rl: an rtl flex item's margin-top
+    D1878 and its margin-bottom before the next item
+    D1878 vertical-lr: an rtl flex item's margin-top
+    D1878 in a parallel vertical-lr root (D1864)
+    D1878 (control) an rtl row-reverse item's margin-left
+    D1879 an rtl table as a flex item
+M2 runs/51633163795 engine: 7757 of 7763 (99.9%)
+    D1878 a row-reverse item's margin-left is on its left
+    D1878 and its margin-right on its right
+    D1878 a row-reverse item's margin-right before the next item
+    D1878 a row-reverse item's margin-right:auto pushes it left
+    D1878 a row-reverse item on an rtl page: margin-left
+    D1878 (control) an rtl row-reverse item's margin-left
+M3 runs/51633474205 engine: 7762 of 7763 (100.0%)
+    D1878 and margin-left:auto
+M4b runs/51636476027 engine: 7758 of 7763 (99.9%)
+    D1878 justify-self:self-start is an rtl item's own start
+    D1878 and self-end its own end
+    D1878 an ltr item's self-start in an rtl grid
+    D1878 justify-items:self-start
+    D1878 vertical-rl: an rtl item's self-start
+M5 runs/51634133224 engine: 7761 of 7763 (100.0%)
+    D1878 a dir=rtl parallel vertical-lr root's margin-top (its parent's frame)
+    D1878 and margin-top:auto
+M6 runs/51634496391 engine: 7754 of 7763 (99.9%)
+    D1878 an rtl item of a column flex container: margin-left
+    D1878 and margin-right at align-items:flex-end
+    D1878 and a stretched one
+    D1878 and margin-left:auto
+    D1878 and centred with a margin-left
+    D1878 an ltr item of a column on an rtl page
+    D1878 an rtl item of a wrap-reverse column: margin-left
+    D1878 and margin-right
+    D1878 vertical-rl: an rtl item of a column, margin-top
+M7 runs/51634790784 engine: 7746 of 7763 (99.8%)
+    D1879 an rtl table's margin-left is on its left
+    D1879 and margin-right with margin-left:auto
+    D1879 and margin-left:auto
+    D1879 an rtl page's table: margin-left
+    D1879 and margin-right
+    D1879 and margin-right:auto
+    D1879 a table in an rtl block on an ltr page
+    D1879 an rtl table's cell text with its margin
+    D1879 an rtl table's caption with it
+    D1879 an rtl table in an ltr cell
+    D1879 an rtl table as a flex item
+    D1879 and as a grid item
+    D1879 an rtl floated table
+    D1879 an rtl absolute table
+    D1879 an rtl inline-table
+    D1879 vertical-rl: an rtl table's margin-top
+    D1879 an rtl table in a parallel root
+M8 runs/51635113568 engine: 7745 of 7763 (99.8%)
+    D1879 an rtl paragraph's text starts past its padding-right
+    D1879 and on an rtl page
+    D1879 and at text-align:left past its padding-left
+    D1879 and with an auto width
+    D1879 and its text-indent
+    D1879 and centred between its paddings
+    D1879 and its borders
+    D1879 an rtl list item
+    D1879 an inline-block in an rtl paragraph
+    D1879 an inline box's background in one
+    D1879 an rtl paragraph beside its left float
+    D1879 and on an rtl page
+    D1879 an rtl paragraph beside a float before it
+    D1879 and a left one at text-align:left
+    D1879 vertical-rl: an rtl paragraph's text past its padding-bottom
+    D1879 vertical-lr: the same
+    D1879 (control) an rtl paragraph beside its right float
+    D1879 (control) and on an rtl page
+M9 runs/51635447723 engine: 7759 of 7763 (99.9%)
+    D1879 an rtl paragraph beside a float before it
+    D1879 and a left one at text-align:left
+    D1879 (control) an rtl paragraph beside its right float
+    D1879 (control) and on an rtl page
+M10 runs/51635968262 engine: 7760 of 7763 (100.0%)
+    D1878 justify-self:left in an rtl grid is its end
+    D1878 and right its start
+    D1878 vertical-rl: left in an rtl grid is the top

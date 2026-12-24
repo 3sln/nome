@@ -93,7 +93,7 @@
                                       bm-zero-auto-margins
                                       bm-set-compressible bm-set-explicit-min bm-set-explicit-min-block
                                       bm-at bm-mc-width bm-mc-count bm-mc-gap
-                                      bm-mc-fill bm-set-ortho bm-set-flip bm-ortho-mode bm-stride
+                                      bm-mc-fill bm-set-ortho bm-set-flip bm-ortho-mode bm-flip-mode bm-stride
                                       bm-margin-block-start bm-float bm-block-size bm-block-pct bm-align-self]]
             [nome.ortho :refer [or-perpendicular]]
             [nome.flexmain :refer [mn-flex-start mn-flex-end mn-center
@@ -914,6 +914,28 @@
   (if (== w 8) (return (ca-center)))
   (return (ca-stretch)))
 
+(defn ^I32 lo-justify-word-dir [^I32 w ^I32 omode ^I32 odir ^I32 cmode ^I32 cdir]
+  (comment "D1878: a `kwt-justify` word with the item's and its container's")
+  (comment "modes and directions in it, before `lo-justify-self` reads it as the")
+  (comment "container's start or end (css-align-3 4.2, 4.3): `self-start` and")
+  (comment "`self-end` are the ITEM's own sides along the container's inline axis")
+  (comment "-- its inline ones, or an orthogonal item's block ones -- the")
+  (comment "container's end and start where they are on its other side; `left`")
+  (comment "and `right` the container's line-left and line-right, its end and")
+  (comment "start when it is `rtl`. All four read as an `ltr` start and end")
+  (comment "before D1878 (Chrome x 80 for `dir=rtl` and `justify-self:")
+  (comment "self-start` in a 200px `ltr` column; nome 0).")
+  (let [^:mut ^I32 term (lg-inline-start)]
+    (if (== (or-perpendicular omode cmode) 1)
+      (set term (lg-block-start)))
+    (if (== (wm-physical term omode odir) (wm-physical (lg-inline-end) cmode cdir))
+      (do (if (== w 2) (return 4))
+          (if (== w 6) (return 0)))))
+  (if (== cdir (wm-rtl))
+    (do (if (== w 3) (return 4))
+        (if (== w 7) (return 0))))
+  (return w))
+
 (defn ^:pub ^I32 lo-grid-flow [^Blob t ^Cells rows ^I32 el]
   (comment "`grid-auto-flow` as two bits (D969): 1 `dense`, 2 `column`.")
   (comment "D1526: a text that is one keyword is that word alone.")
@@ -1192,6 +1214,9 @@
           (if (>= pel 0)
             (set js (ut-word t rows pel (us-justify-items) (kwt-justify)))
             (set js -1)))
+        (if (>= pel 0)
+          (set js (lo-justify-word-dir js (lo-mode wmd el) (lo-dir wmd el)
+                                       (lo-mode wmd pel) (lo-dir wmd pel))))
         (bm-set-justify-self model row (lo-justify-self js))
         (bm-set-grid-flow model row (lo-grid-flow t rows el))
         (if (== (ut-word t rows el (us-box-sizing) (kwt-box-sizing)) 0)
@@ -1648,11 +1673,30 @@
           (set b (+ b 1)))))
   (return 0))
 
-(defn ^I32 lo-table-dirs [^Blob t ^Cells rows ^Cells wmd ^Cells boxes ^Cells parents ^:mut ^Cells facts]
+(defn ^I32 lo-table-dirs [^Blob t ^Cells rows ^Cells wmd ^Cells boxes ^Cells parents ^:mut ^Cells facts
+                          ^Cells model]
   (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0]
     (while (< b n)
       (do (if (and (== (bx-at boxes b (bf-inner)) (it-table)) (>= (bx-at boxes b (bf-el)) 0))
-            (af-set facts b (af-dir) (lo-table-dir t rows wmd (bx-at boxes b (bf-el)))))
+            (let [^I32 tel (bx-at boxes b (bf-el)) ^I32 wrap (cells-at parents b)]
+              (af-set facts b (af-dir) (lo-table-dir t rows wmd tel))
+              (comment "D1879: AND ITS anonymous WRAPPER, the box that takes the")
+              (comment "table's margins (`tl-part`) and is placed in the parent's")
+              (comment "flow (css-tables-3 2.2.1), its inherited properties the")
+              (comment "table element's: the direction its margins were read in")
+              (comment "(the element's own, `lo-dir`), so `bl-flip` and the")
+              (comment "float, absolute, atomic and flex or grid item paths swap")
+              (comment "them for a parent of the other direction. The wrapper had")
+              (comment "no element and took `ltr`: an `rtl` table's `margin-left`")
+              (comment "was on its right, on an `ltr` page and an `rtl` one alike.")
+              (comment "Not an orthogonal or parallel root's wrapper, whose margins")
+              (comment "`lo-orthogonal` and `lo-flip-roots` read in the parent's.")
+              (if (>= wrap 0)
+                (if (and (and (< (bx-at boxes wrap (bf-el)) 0)
+                              (== (bx-at boxes wrap (bf-inner)) (it-flow-root)))
+                         (and (< (bm-ortho-mode model wrap) 0)
+                              (< (bm-flip-mode model wrap) 0)))
+                  (af-set facts wrap (af-dir) (lo-dir wmd tel))))))
           (set b (+ b 1))))
     (set b 0)
     (while (< b n)
@@ -1998,7 +2042,7 @@
             (lo-facts-cold model stash))))
     (lo-orthogonal boxes nodes imgs t rows lens wmd parents root-box facts model)
     (lo-flip-roots boxes nodes imgs t rows lens wmd parents root-box facts model)
-    (lo-table-dirs t rows wmd boxes parents facts)
+    (lo-table-dirs t rows wmd boxes parents facts model)
     (lo-cell-pct-blocks t rows imgs boxes parents facts model)
     (comment "A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:")
     (comment "its column sets are. Each anonymous child of one -- every child")

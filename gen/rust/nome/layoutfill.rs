@@ -938,6 +938,39 @@ pub fn lo_justify_self(w: i32) -> i32 {
     }
     return ca_stretch();
 }
+pub(crate) fn lo_justify_word_dir(w: i32, omode: i32, odir: i32, cmode: i32, cdir: i32) -> i32 {
+    // D1878: a `kwt-justify` word with the item's and its container's
+    // modes and directions in it, before `lo-justify-self` reads it as the
+    // container's start or end (css-align-3 4.2, 4.3): `self-start` and
+    // `self-end` are the ITEM's own sides along the container's inline axis
+    // -- its inline ones, or an orthogonal item's block ones -- the
+    // container's end and start where they are on its other side; `left`
+    // and `right` the container's line-left and line-right, its end and
+    // start when it is `rtl`. All four read as an `ltr` start and end
+    // before D1878 (Chrome x 80 for `dir=rtl` and `justify-self:
+    // self-start` in a 200px `ltr` column; nome 0).
+    let mut term: i32 = lg_inline_start();
+    if or_perpendicular(omode, cmode) == 1 {
+        term = lg_block_start();
+    }
+    if wm_physical(term, omode, odir) == wm_physical(lg_inline_end(), cmode, cdir) {
+        if w == 2 {
+            return 4;
+        }
+        if w == 6 {
+            return 0;
+        }
+    }
+    if cdir == wm_rtl() {
+        if w == 3 {
+            return 4;
+        }
+        if w == 7 {
+            return 0;
+        }
+    }
+    return w;
+}
 pub fn lo_grid_flow(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     // `grid-auto-flow` as two bits (D969): 1 `dense`, 2 `column`.
     // D1526: a text that is one keyword is that word alone.
@@ -1311,6 +1344,9 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
         } else {
             js = -1;
         }
+    }
+    if pel >= 0 {
+        js = lo_justify_word_dir(js, lo_mode(wmd, el), lo_dir(wmd, el), lo_mode(wmd, pel), lo_dir(wmd, pel));
     }
     bm_set_justify_self(model, row, lo_justify_self(js));
     bm_set_grid_flow(model, row, lo_grid_flow(t, rows, el));
@@ -1906,12 +1942,30 @@ pub(crate) fn lo_oof_facts(t: &[u8], rows: &mut crate::port::Cells, lens: &mut c
     }
     return 0;
 }
-pub(crate) fn lo_table_dirs(t: &[u8], rows: &mut crate::port::Cells, wmd: &mut crate::port::Cells, boxes: &mut crate::port::Cells, parents: &mut crate::port::Cells, mut facts: &mut crate::port::Cells) -> i32 {
+pub(crate) fn lo_table_dirs(t: &[u8], rows: &mut crate::port::Cells, wmd: &mut crate::port::Cells, boxes: &mut crate::port::Cells, parents: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, model: &mut crate::port::Cells) -> i32 {
     let n: i32 = bx_count(boxes);
     let mut b: i32 = 0;
     while b < n {
         if (bx_at(boxes, b, bf_inner()) == it_table()) && (bx_at(boxes, b, bf_el()) >= 0) {
-            af_set(facts, b, af_dir(), lo_table_dir(t, rows, wmd, bx_at(boxes, b, bf_el())));
+            let tel: i32 = bx_at(boxes, b, bf_el());
+            let wrap: i32 = crate::port::cells_at(parents, b);
+            af_set(facts, b, af_dir(), lo_table_dir(t, rows, wmd, tel));
+            // D1879: AND ITS anonymous WRAPPER, the box that takes the
+            // table's margins (`tl-part`) and is placed in the parent's
+            // flow (css-tables-3 2.2.1), its inherited properties the
+            // table element's: the direction its margins were read in
+            // (the element's own, `lo-dir`), so `bl-flip` and the
+            // float, absolute, atomic and flex or grid item paths swap
+            // them for a parent of the other direction. The wrapper had
+            // no element and took `ltr`: an `rtl` table's `margin-left`
+            // was on its right, on an `ltr` page and an `rtl` one alike.
+            // Not an orthogonal or parallel root's wrapper, whose margins
+            // `lo-orthogonal` and `lo-flip-roots` read in the parent's.
+            if wrap >= 0 {
+                if ((bx_at(boxes, wrap, bf_el()) < 0) && (bx_at(boxes, wrap, bf_inner()) == it_flow_root())) && ((bm_ortho_mode(model, wrap) < 0) && (bm_flip_mode(model, wrap) < 0)) {
+                    af_set(facts, wrap, af_dir(), lo_dir(wmd, tel));
+                }
+            }
         }
         b += 1;
     }
@@ -2281,7 +2335,7 @@ pub fn lo_layout_facts_present(boxes: &mut crate::port::Cells, kids: &mut crate:
     }
     lo_orthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, root_box, facts, model);
     lo_flip_roots(boxes, nodes, imgs, t, rows, lens, wmd, parents, root_box, facts, model);
-    lo_table_dirs(t, rows, wmd, boxes, parents, facts);
+    lo_table_dirs(t, rows, wmd, boxes, parents, facts, model);
     lo_cell_pct_blocks(t, rows, imgs, boxes, parents, facts, model);
     // A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
     // its column sets are. Each anonymous child of one -- every child

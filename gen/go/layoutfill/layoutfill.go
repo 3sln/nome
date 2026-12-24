@@ -979,6 +979,40 @@ func LoJustifySelf(w int32) int32 {
 	return flexcross.CaStretch()
 }
 
+func loJustifyWordDir(w int32, omode int32, odir int32, cmode int32, cdir int32) int32 {
+	// D1878: a `kwt-justify` word with the item's and its container's
+	// modes and directions in it, before `lo-justify-self` reads it as the
+	// container's start or end (css-align-3 4.2, 4.3): `self-start` and
+	// `self-end` are the ITEM's own sides along the container's inline axis
+	// -- its inline ones, or an orthogonal item's block ones -- the
+	// container's end and start where they are on its other side; `left`
+	// and `right` the container's line-left and line-right, its end and
+	// start when it is `rtl`. All four read as an `ltr` start and end
+	// before D1878 (Chrome x 80 for `dir=rtl` and `justify-self:
+	// self-start` in a 200px `ltr` column; nome 0).
+	var term int32 = wm.LgInlineStart()
+	if ortho.OrPerpendicular(omode, cmode) == 1 {
+		term = wm.LgBlockStart()
+	}
+	if wm.WmPhysical(term, omode, odir) == wm.WmPhysical(wm.LgInlineEnd(), cmode, cdir) {
+		if w == 2 {
+			return 4
+		}
+		if w == 6 {
+			return 0
+		}
+	}
+	if cdir == wm.WmRtl() {
+		if w == 3 {
+			return 4
+		}
+		if w == 7 {
+			return 0
+		}
+	}
+	return w
+}
+
 func LoGridFlow(t []byte, rows *port.Cells, el int32) int32 {
 	// `grid-auto-flow` as two bits (D969): 1 `dense`, 2 `column`.
 	// D1526: a text that is one keyword is that word alone.
@@ -1359,6 +1393,9 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 		} else {
 			js = -1
 		}
+	}
+	if pel >= 0 {
+		js = loJustifyWordDir(js, LoMode(wmd, el), LoDir(wmd, el), LoMode(wmd, pel), LoDir(wmd, pel))
 	}
 	blocklayout.BmSetJustifySelf(model, row, LoJustifySelf(js))
 	blocklayout.BmSetGridFlow(model, row, LoGridFlow(t, rows, el))
@@ -1966,13 +2003,31 @@ func loOofFacts(t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, b
 	return 0
 }
 
-func loTableDirs(t []byte, rows *port.Cells, wmd *port.Cells, boxes *port.Cells, parents *port.Cells, facts *port.Cells) int32 {
+func loTableDirs(t []byte, rows *port.Cells, wmd *port.Cells, boxes *port.Cells, parents *port.Cells, facts *port.Cells, model *port.Cells) int32 {
 	parentsV := parents.V
 	var n int32 = boxtree.BxCount(boxes)
 	var b int32 = 0
 	for b < n {
 		if (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTable()) && (boxtree.BxAt(boxes, b, boxtree.BfEl()) >= 0) {
-			adjoin.AfSet(facts, b, adjoin.AfDir(), loTableDir(t, rows, wmd, boxtree.BxAt(boxes, b, boxtree.BfEl())))
+			var tel int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+			var wrap int32 = parentsV[b]
+			adjoin.AfSet(facts, b, adjoin.AfDir(), loTableDir(t, rows, wmd, tel))
+			// D1879: AND ITS anonymous WRAPPER, the box that takes the
+			// table's margins (`tl-part`) and is placed in the parent's
+			// flow (css-tables-3 2.2.1), its inherited properties the
+			// table element's: the direction its margins were read in
+			// (the element's own, `lo-dir`), so `bl-flip` and the
+			// float, absolute, atomic and flex or grid item paths swap
+			// them for a parent of the other direction. The wrapper had
+			// no element and took `ltr`: an `rtl` table's `margin-left`
+			// was on its right, on an `ltr` page and an `rtl` one alike.
+			// Not an orthogonal or parallel root's wrapper, whose margins
+			// `lo-orthogonal` and `lo-flip-roots` read in the parent's.
+			if wrap >= 0 {
+				if ((boxtree.BxAt(boxes, wrap, boxtree.BfEl()) < 0) && (boxtree.BxAt(boxes, wrap, boxtree.BfInner()) == display.ItFlowRoot())) && ((blocklayout.BmOrthoMode(model, wrap) < 0) && (blocklayout.BmFlipMode(model, wrap) < 0)) {
+					adjoin.AfSet(facts, wrap, adjoin.AfDir(), LoDir(wmd, tel))
+				}
+			}
 		}
 		b += 1
 	}
@@ -2358,7 +2413,7 @@ func LoLayoutFactsPresent(boxes *port.Cells, kids *port.Cells, nodes *port.Cells
 	}
 	loOrthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model)
 	loFlipRoots(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model)
-	loTableDirs(t, rows, wmd, boxes, parents, facts)
+	loTableDirs(t, rows, wmd, boxes, parents, facts, model)
 	loCellPctBlocks(t, rows, imgs, boxes, parents, facts, model)
 	// A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
 	// its column sets are. Each anonymous child of one -- every child

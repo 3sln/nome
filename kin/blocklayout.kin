@@ -2164,7 +2164,7 @@
     (return 0))
   (return (lu-clamp v)))
 
-(defn ^:pub ^I32 bl-flip [^Cells facts ^I32 parent ^I32 kid]
+(defn ^:pub ^I32 bl-flip [^Cells facts ^Cells model ^I32 parent ^I32 kid]
   (comment "1 when `kid`'s own `direction` is not its containing block's")
   (comment "(`af-dir`, D997), else 0 -- what `bl-inline-offset` takes (D1007).")
   (comment "The box model's margins are LOGICAL IN THE BOX'S OWN DIRECTION")
@@ -2172,6 +2172,16 @@
   (comment "direction), and a box is placed in its PARENT's: so an `ltr`")
   (comment "child of an `rtl` container has its own start margin on the")
   (comment "container's end side.")
+  (comment "D1878: A FLEX OR GRID ITEM's too (css-flexbox-1 8.1, css-grid-2 11),")
+  (comment "read by `bl-flex-row` (`bl-main-flip`), `bl-col-line`, the grid's")
+  (comment "placement and `rd-grid-widths`: `<div dir=rtl style=\"margin-left:10px\">`")
+  (comment "in an `ltr` flex row or grid sat flush left (Chrome x 10). And")
+  (comment "NOT AN ORTHOGONAL OR PARALLEL FLOW ROOT (`bm-ortho-mode`,")
+  (comment "`bm-flip-mode`), whose margins `lo-orthogonal` and `lo-flip-roots`")
+  (comment "re-read in the PARENT's mode and direction: a `dir=rtl` `vertical-lr`")
+  (comment "block on a `vertical-rl` page with `margin-top:10px` sat at y 0.")
+  (if (>= (bm-ortho-mode model kid) 0) (return 0))
+  (if (>= (bm-flip-mode model kid) 0) (return 0))
   (if (== (af-at facts parent (af-dir)) (af-at facts kid (af-dir)))
     (return 0))
   (return 1))
@@ -5300,12 +5310,31 @@
     (return (lu-none)))
   (return (- room content)))
 
-(defn ^I32 bl-flip-start [^I32 flip]
+(defn ^:pub ^I32 bl-flip-start [^I32 flip]
   (comment "The box-model field of a child's inline margin on its PARENT's")
   (comment "start side: its own start one, or its end one when `bl-flip` says")
   (comment "its `direction` is not the parent's (D1873).")
   (if (== flip 1) (return (bm-margin-inline-end)))
   (return (bm-margin-inline-start)))
+
+(defn ^:pub ^I32 bl-flip-end [^I32 flip]
+  (comment "`bl-flip-start`'s other half: the field of the child's inline")
+  (comment "margin on its PARENT's end side (D1878).")
+  (if (== flip 1) (return (bm-margin-inline-start)))
+  (return (bm-margin-inline-end)))
+
+(defn ^I32 bl-main-flip [^Cells facts ^Cells model ^I32 parent ^I32 kid ^I32 reverse]
+  (comment "D1878: which of a row item's own inline margins is on its line's")
+  (comment "MAIN-START side, as `bl-flip-start` reads it: the container's start")
+  (comment "side for `row`, its end side for `row-reverse` (css-flexbox-1 5.1),")
+  (comment "and each swapped again for an item of the other direction")
+  (comment "(`bl-flip`). `nome.flexmain` lays the line out from main-start,")
+  (comment "its auto flags in that order, and `bl-flex-row` mirrors a reversed")
+  (comment "line after: before D1878 a reversed line's lead was the item's own")
+  (comment "start margin, so `margin-right` on a `row-reverse` item was taken on")
+  (comment "its left and `margin-right:auto` pushed it the wrong way.")
+  (if (== (bl-flip facts model parent kid) reverse) (return 0))
+  (return 1))
 
 (defn ^I32 bl-float-at [^Cells frags ^:mut ^Cells kidbuf
                         ^Cells model ^:mut ^Cells flts ^I32 box ^I32 kid
@@ -5507,8 +5536,9 @@
                         0)
                   (do (comment "Placed with no room, so never deferred: it fits.")
                       (bl-float-strip frags boxes tokens kid g natural)
-                      (bl-float-at frags kidbuf model flts box kid g avail fat fmbs
-                                   (lu-none) pageroom (bl-flip facts box kid))
+                      (let [^I32 gflip (bl-flip facts model box kid)]
+                        (bl-float-at frags kidbuf model flts box kid g avail fat fmbs
+                                     (lu-none) pageroom gflip))
                       (if (!= (fr-at frags g (ff-break)) (fr-complete))
                         (return -2))
                       (return g)))
@@ -5524,8 +5554,9 @@
                                     dir)))))))
     (if (>= (bl-token-at tokens kid) 0)
       (bl-float-strip frags boxes tokens kid f natural))
-    (let [^I32 got (bl-float-at frags kidbuf model flts box kid f avail
-                                fat fmbs room pageroom (bl-flip facts box kid))]
+    (let [^I32 fflip (bl-flip facts model box kid)
+          ^I32 got (bl-float-at frags kidbuf model flts box kid f avail
+                                fat fmbs room pageroom fflip)]
       (if (< got 0)
         (do (bl-float-marker frags links results kidbuf fm lm rm bm kid mode)
             (return -1)))
@@ -5668,13 +5699,14 @@
   (comment "into the paragraph's frame and back, as `bl-kid` moves it, and")
   (comment "what was buffered against the paragraph's border box is moved")
   (comment "into `box`'s. Answers how many it placed.")
-  (let [^I32 qin (bl-kid-inline model para pavail (bl-flip facts box para))
+  (let [^I32 pflip (bl-flip facts model box para)
+        ^I32 qin (bl-kid-inline model para pavail pflip)
         ^I32 bmark (cells-len kidbuf)
         ^I32 psize (bl-inline-size model para pavail dir)
         ^I32 cavail (bl-content-avail model para psize)
         ^I32 total (bl-line-count lines para)
         ^I32 koff (+ (lu-clamp (bm-at model box (bm-edges-inline-start)))
-                     (bl-inline-offset model para pavail (bl-flip facts box para)))
+                     (bl-inline-offset model para pavail pflip))
         ^:mut ^I32 at bmark]
     (fl-shift flts 0 qin top)
     (let [^I32 placed (bl-inline-floats frags links results struts kidbuf boxes
@@ -6355,8 +6387,9 @@
               (while (< a count)
                 (do (let [^I32 f (cells-at kidbuf (+ kmark (* a 3)))
                           ^I32 kb (fr-at frags f (ff-box))
-                          ^I32 ms (bm-at model kb (bm-margin-inline-start))
-                          ^I32 me (bm-at model kb (bm-margin-inline-end))]
+                          ^I32 mflip (bl-main-flip facts model box kb reverse)
+                          ^I32 ms (bm-at model kb (bl-flip-start mflip))
+                          ^I32 me (bm-at model kb (bl-flip-end mflip))]
                       (comment "D1407: a strut, laid out at its first")
                       (comment "layout's width for its cross size, takes no")
                       (comment "room along the line.")
@@ -6381,8 +6414,8 @@
                   (do (let [^I32 fm (cells-at kidbuf (+ kmark (* j 3)))
                             ^I32 km (fr-at frags fm (ff-box))]
                         (if (== (bm-at model km (bm-flex-line)) ln)
-                          (let [^I32 lead (* (bl-margin (bm-at model km
-                                                               (bm-margin-inline-start)))
+                          (let [^I32 lflip (bl-main-flip facts model box km reverse)
+                                ^I32 lead (* (bl-margin (bm-at model km (bl-flip-start lflip)))
                                              (- 1 (ar-collapsed model km)))
                                 ^I32 rel (+ (cells-at kidbuf (+ rmb idx))
                                             (+ lead (* gap idx)))
@@ -7448,13 +7481,17 @@
 ;; content box, as `bl-flex-row` mirrors a `wrap-reverse` row's from the foot.
 ;; Until D1452 the lines were stacked from the start edge, as `wrap`'s.
 (defn ^I32 bl-col-wrap-reverse [^Cells frags ^:mut ^Cells kidbuf ^Cells model
+                                ^Cells facts ^I32 box
                                 ^I32 kmark ^I32 placed ^I32 eis ^I32 inner]
+  (comment "D1878: `left` and `right` are the item's margins on the container's")
+  (comment "inline-start and -end sides (`bl-flip`).")
   (let [^:mut ^I32 r 0]
     (while (< r placed)
       (do (let [^I32 fr (cells-at kidbuf (+ kmark (* r 3)))
                 ^I32 kb (fr-at frags fr (ff-box))
-                ^I32 left (bl-margin (bm-at model kb (bm-margin-inline-start)))
-                ^I32 right (bl-margin (bm-at model kb (bm-margin-inline-end)))
+                ^I32 wflip (bl-flip facts model box kb)
+                ^I32 left (bl-margin (bm-at model kb (bl-flip-start wflip)))
+                ^I32 right (bl-margin (bm-at model kb (bl-flip-end wflip)))
                 ^I32 rel (- (cells-at kidbuf (+ (+ kmark (* r 3)) 1)) eis)]
             (cells-set kidbuf (+ (+ kmark (* r 3)) 1)
                        (+ eis (+ (- inner (+ rel (+ (fr-at frags fr (ff-inline-size))
@@ -7574,8 +7611,9 @@
       (while (< c le)
         (do (let [^I32 fc (cells-at kidbuf (+ kmark (* c 3)))
                   ^I32 kc (fr-at frags fc (ff-box))
-                  ^I32 cs (bm-at model kc (bm-margin-inline-start))
-                  ^I32 ce (bm-at model kc (bm-margin-inline-end))
+                  ^I32 cflip (bl-flip facts model box kc)
+                  ^I32 cs (bm-at model kc (bl-flip-start cflip))
+                  ^I32 ce (bm-at model kc (bl-flip-end cflip))
                   ^:mut ^I32 auto (sz-is-auto cs)]
               (if (== (sz-is-auto ce) 1)
                 (set auto 1))
@@ -7593,14 +7631,15 @@
       (while (< q le)
         (do (let [^I32 fq (cells-at kidbuf (+ kmark (* q 3)))
                   ^I32 kq (fr-at frags fq (ff-box))
-                  ^I32 left (bl-margin (bm-at model kq (bm-margin-inline-start)))
-                  ^I32 right (bl-margin (bm-at model kq (bm-margin-inline-end)))
+                  ^I32 qflip (bl-flip facts model box kq)
+                  ^I32 left (bl-margin (bm-at model kq (bl-flip-start qflip)))
+                  ^I32 right (bl-margin (bm-at model kq (bl-flip-end qflip)))
                   ^I32 used (ca-outer cands (- q ls))
                   ^I32 across (+ eis (+ xoff (+ left (+ (ca-offset cands (- q ls) lw
                                                                    used 0)
                                                         (ca-auto-offset lw used
-                                                                        (sz-is-auto (bm-at model kq (bm-margin-inline-start)))
-                                                                        (sz-is-auto (bm-at model kq (bm-margin-inline-end))))))))]
+                                                                        (sz-is-auto (bm-at model kq (bl-flip-start qflip)))
+                                                                        (sz-is-auto (bm-at model kq (bl-flip-end qflip))))))))]
               (comment "CD18: an auto cross margin centres or ends the item")
               (comment "(§9.6 step 1), which `ca-offset` leaves to it.")
               (comment "A STRETCHED ITEM IN A WRAPPING COLUMN IS ITS LINE'S")
@@ -9920,7 +9959,7 @@
           (if (== stop (fr-complete))
             (return -1)))
         (if (== wrap 2)
-          (bl-col-wrap-reverse frags kidbuf model kmark placed eis inner))
+          (bl-col-wrap-reverse frags kidbuf model facts box kmark placed eis inner))
         (let [^I32 span (bl-flush links kidbuf kmark frags facts box isize)
               ;; D1542: a column that broke fills its fragmentainer (css-break-3 5.3).
               ^I32 cfill (bl-container-fill boxes facts model tokens box room stop cut
@@ -13743,10 +13782,10 @@
                                           (+ top bot)))
                     ^I32 al (bl-grid-block-align model kq)]
                 (set y (+ y (bl-grid-block-shift model kq al spare))))
-              (cells-set kidbuf (+ (+ ibase (* q 3)) 1)
-                         (+ eis (+ (bl-grid-cell model box kq (bm-grid-x))
-                                   (bl-margin (bm-at model kq
-                                                     (bm-margin-inline-start))))))
+              (let [^I32 gqflip (bl-flip facts model box kq)]
+                (cells-set kidbuf (+ (+ ibase (* q 3)) 1)
+                           (+ eis (+ (bl-grid-cell model box kq (bm-grid-x))
+                                     (bl-margin (bm-at model kq (bl-flip-start gqflip)))))))
               (cells-set kidbuf (+ (+ ibase (* q 3)) 2)
                          (+ ebs (+ (- y shift) top))))
             (set q (+ q 1)))))
@@ -13974,11 +14013,11 @@
                   (if (== stretched 1)
                     (do (cells-push held linked) (cells-push held yin)))
                   (bl-grid-ortho-stretch frags model kid f)
-                  (bl-buffer kidbuf f
-                             (+ eis (+ (bl-grid-cell model box kid (bm-grid-x))
-                                       (bl-margin (bm-at model kid
-                                                         (bm-margin-inline-start)))))
-                             (- ebs yin))
+                  (let [^I32 grflip (bl-flip facts model box kid)]
+                    (bl-buffer kidbuf f
+                               (+ eis (+ (bl-grid-cell model box kid (bm-grid-x))
+                                         (bl-margin (bm-at model kid (bl-flip-start grflip)))))
+                               (- ebs yin)))
                   (if (== (bl-row-stops frags f) 1)
                     (set out (bl-grid-cut-token)))
                   (if (> r reach)
@@ -18445,7 +18484,7 @@
         ^I32 f (bl-isolated frags links results struts kidbuf boxes kids facts cands
                             model flts brk lines fresh intr heights kid avail (lu-none)
                             -1 -1 mode dir)
-        ^I32 flip (bl-flip facts box kid)
+        ^I32 flip (bl-flip facts model box kid)
         ^I32 x (+ (lu-clamp (bm-at model box (bm-edges-inline-start)))
                   (bl-placed-offset model frags kid f avail flip))]
     (bl-buffer kidbuf f x at)
@@ -18892,8 +18931,8 @@
                                     (set flsplit 1)))
                                 (set floated (+ floated pn))))
                             (if (== pway 1)
-                              (let [^I32 pq (bl-kid-inline model pkid pavail
-                                                           (bl-flip facts box pkid))
+                              (let [^I32 pkflip (bl-flip facts model box pkid)
+                                    ^I32 pq (bl-kid-inline model pkid pavail pkflip)
                                     ^I32 pf (bl-kid frags links results struts
                                                     kidbuf boxes kids facts
                                                     cands model flts brk lines
@@ -18907,7 +18946,7 @@
                                                  (bm-at model box
                                                         (bm-edges-inline-start)))
                                                (bl-placed-offset model frags pkid pf
-                                                                 pavail (bl-flip facts box pkid)))
+                                                                 pavail pkflip))
                                     ^I32 pzs (fr-at frags pf (ff-block-size))]
                                 (bl-buffer kidbuf pf po content)
                                 (set floated (+ floated 1))
@@ -19046,7 +19085,8 @@
                         ^I32 bmark (cells-len kidbuf)
                         ^I32 qmark (cells-len flts)
                         ^:mut ^I32 illegal 0
-                        ^I32 qin (bl-kid-inline model kid inner-avail (bl-flip facts box kid))
+                        ^I32 kflip (bl-flip facts model box kid)
+                        ^I32 qin (bl-kid-inline model kid inner-avail kflip)
                         ^:mut ^I32 qtop (bl-not-above
                                           (bl-top-of struts inner content
                                                      escaping 0
@@ -19080,7 +19120,7 @@
                           ^:mut ^I32 koff (+ (lu-clamp (bm-at model box
                                                               (bm-edges-inline-start)))
                                              (bl-placed-offset model frags kid kidfrag
-                                                               inner-avail (bl-flip facts box kid)))
+                                                               inner-avail kflip))
                           ^:mut ^I32 kavail inner-avail]
                       ;; CLEARANCE FIRST, because it decides whether the
                       ;; child's margins collapse with what is above at
@@ -19259,7 +19299,7 @@
                                 (let [^I32 bfedge (lu-clamp (bm-at model box
                                                                    (bm-edges-inline-start)))
                                       ^I32 bfnormal (- koff bfedge)
-                                      ^I32 bfflip (bl-flip facts box kid)]
+                                      ^I32 bfflip (bl-flip facts model box kid)]
                                   (set koff
                                        (+ bfedge
                                           (bl-bfc-offset model frags kid kidfrag

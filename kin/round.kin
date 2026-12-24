@@ -84,7 +84,7 @@
                                       bm-flex-dir bm-col-gap bm-cross-gap bm-min-inline-size
                                       bm-max-inline-size bl-margin
                                       bm-align-self bm-flex-line bm-flex-wrap
-                                      bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk bm-grid-flow bm-grid-rowtab bm-set-grid-placed bl-gx-build
+                                      bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk bm-grid-flow bm-grid-rowtab bm-set-grid-placed bl-gx-build bl-flip bl-flip-start bl-flip-end
                                       bm-grid-w bm-float bl-line-count
                                       bl-line-first bl-lines-span bl-line-height-at
                                       bl-lines-stride bl-edge-start bl-decoration bl-tok-set
@@ -5350,8 +5350,9 @@
                                                   (+ (bl-margin (bm-at model kid (bm-margin-inline-start)))
                                                      (bl-margin (bm-at model kid (bm-margin-inline-end))))))
                                 ^I32 auto (sz-is-auto (bm-inline-of model kid))
-                                ^I32 am-s (sz-is-auto (bm-at model kid (bm-margin-inline-start)))
-                                ^I32 am-e (sz-is-auto (bm-at model kid (bm-margin-inline-end)))
+                                ^I32 gflip (bl-flip facts model b kid)
+                                ^I32 am-s (sz-is-auto (bm-at model kid (bl-flip-start gflip)))
+                                ^I32 am-e (sz-is-auto (bm-at model kid (bl-flip-end gflip)))
                                 ^:mut ^I32 js (bm-at model kid (bm-justify-self))
                                 ^:mut ^I32 used fill]
                             (comment "D1414: AN `auto` MARGIN ALONG THE ROW (css-grid-2")
@@ -6602,6 +6603,16 @@
                 (set gone (cells-at shix gone)))))))))
   (return 0))
 
+(defn ^I32 rd-para-line-left [^Cells facts ^Cells model ^I32 para]
+  (comment "D1879: a paragraph's border and padding on its LINE-LEFT side,")
+  (comment "where its content box starts from its border box's left as the text")
+  (comment "pass sets its lines (`tp-line-left`): its own inline-end ones when")
+  (comment "it is `rtl`, the box model's edges being logical in its own")
+  (comment "direction. The bands beside its floats are measured from there.")
+  (if (== (af-at facts para (af-dir)) (wm-rtl))
+    (return (bm-at model para (bm-edges-inline-end))))
+  (return (bm-at model para (bm-edges-inline-start))))
+
 (defn ^I32 rd-para-bands-at [^Cells frags ^Cells placed ^Cells boxes
                             ^Cells kids ^Cells facts ^Cells model
                             ^Cells windows ^Cells shapes ^:mut ^Cells shix ^I32 para ^I32 pp
@@ -6625,7 +6636,7 @@
         ^I32 pbx (rd-fp-at placed pp (rd-fp-inline))
         ^I32 pby (rd-fp-at placed pp (rd-fp-block))
         ^I32 eb (bm-at model para (bm-edges-block-start))
-        ^I32 pcx (+ (+ pbx (bm-at model para (bm-edges-inline-start)))
+        ^I32 pcx (+ (+ pbx (rd-para-line-left facts model para))
                       (rd-lw-inline windows pp))
         ^I32 pcy (+ (+ pby (rd-lw-at windows pp (rd-lw-shift))) eb)
         ^I32 pwidth (rd-lw-width windows pp
@@ -6748,7 +6759,7 @@
           ^I32 last (- (rd-bix-placed-hi ix para) 1)
           ^I32 pp (rd-bix-placed ix last)
           ^I32 pf (rd-fp-at placed pp (rd-fp-frag))
-          ^I32 x (+ (rd-fp-at placed pp (rd-fp-inline)) (bm-at model para (bm-edges-inline-start)))
+          ^I32 x (+ (rd-fp-at placed pp (rd-fp-inline)) (rd-para-line-left facts model para))
           ^I32 y (+ (rd-fp-at placed pp (rd-fp-block)) (bm-at model para (bm-edges-block-start)))
           ^I32 w (- (fr-at frags pf (ff-inline-size))
                     (+ (bm-at model para (bm-edges-inline-start)) (bm-at model para (bm-edges-inline-end))))

@@ -5380,8 +5380,9 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     if bm_ortho_mode(model, kid) < 0 {
                         let fill: i32 = w - ((bm_at(model, kid, bm_edges_inline_start()) + bm_at(model, kid, bm_edges_inline_end())) + (bl_margin(bm_at(model, kid, bm_margin_inline_start())) + bl_margin(bm_at(model, kid, bm_margin_inline_end()))));
                         let auto: i32 = sz_is_auto(bm_inline_of(model, kid));
-                        let am_s: i32 = sz_is_auto(bm_at(model, kid, bm_margin_inline_start()));
-                        let am_e: i32 = sz_is_auto(bm_at(model, kid, bm_margin_inline_end()));
+                        let gflip: i32 = bl_flip(facts, model, b, kid);
+                        let am_s: i32 = sz_is_auto(bm_at(model, kid, bl_flip_start(gflip)));
+                        let am_e: i32 = sz_is_auto(bm_at(model, kid, bl_flip_end(gflip)));
                         let mut js: i32 = bm_at(model, kid, bm_justify_self());
                         let mut used: i32 = fill;
                         // D1414: AN `auto` MARGIN ALONG THE ROW (css-grid-2
@@ -6766,6 +6767,17 @@ pub(crate) fn rd_strips_memo(shapes: &mut crate::port::Cells, mut shix: &mut cra
     }
     return 0;
 }
+pub(crate) fn rd_para_line_left(facts: &mut crate::port::Cells, model: &mut crate::port::Cells, para: i32) -> i32 {
+    // D1879: a paragraph's border and padding on its LINE-LEFT side,
+    // where its content box starts from its border box's left as the text
+    // pass sets its lines (`tp-line-left`): its own inline-end ones when
+    // it is `rtl`, the box model's edges being logical in its own
+    // direction. The bands beside its floats are measured from there.
+    if af_at(facts, para, af_dir()) == wm_rtl() {
+        return bm_at(model, para, bm_edges_inline_end());
+    }
+    return bm_at(model, para, bm_edges_inline_start());
+}
 pub(crate) fn rd_para_bands_at(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, windows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut shix: &mut crate::port::Cells, para: i32, pp: i32, pbfc: i32, ix: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // The rows one PLACEMENT `pp` of paragraph `para` contributes: the
     // floats on its own page, read in its own frame and translated into
@@ -6786,7 +6798,7 @@ pub(crate) fn rd_para_bands_at(frags: &mut crate::port::Cells, placed: &mut crat
     let pbx: i32 = rd_fp_at(placed, pp, rd_fp_inline());
     let pby: i32 = rd_fp_at(placed, pp, rd_fp_block());
     let eb: i32 = bm_at(model, para, bm_edges_block_start());
-    let pcx: i32 = (pbx + bm_at(model, para, bm_edges_inline_start())) + rd_lw_inline(windows, pp);
+    let pcx: i32 = (pbx + rd_para_line_left(facts, model, para)) + rd_lw_inline(windows, pp);
     let pcy: i32 = (pby + rd_lw_at(windows, pp, rd_lw_shift())) + eb;
     let pwidth: i32 = rd_lw_width(windows, pp, fr_at(frags, pfrag, ff_inline_size()) - (bm_at(model, para, bm_edges_inline_start()) + bm_at(model, para, bm_edges_inline_end())));
     let windowed: i32 = rd_lw_at(windows, pp, rd_lw_to());
@@ -6920,7 +6932,7 @@ pub fn rd_blocking_float(frags: &mut crate::port::Cells, placed: &mut crate::por
     let last: i32 = rd_bix_placed_hi(ix, para) - 1;
     let pp: i32 = rd_bix_placed(ix, last);
     let pf: i32 = rd_fp_at(placed, pp, rd_fp_frag());
-    let x: i32 = rd_fp_at(placed, pp, rd_fp_inline()) + bm_at(model, para, bm_edges_inline_start());
+    let x: i32 = rd_fp_at(placed, pp, rd_fp_inline()) + rd_para_line_left(facts, model, para);
     let y: i32 = rd_fp_at(placed, pp, rd_fp_block()) + bm_at(model, para, bm_edges_block_start());
     let w: i32 = fr_at(frags, pf, ff_inline_size()) - (bm_at(model, para, bm_edges_inline_start()) + bm_at(model, para, bm_edges_inline_end()));
     let hi: i32 = rd_bix_floats_hi(ix, page);

@@ -2316,6 +2316,22 @@ func tpInlineRel(nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells
 	return sum
 }
 
+func tpLineLeft(model *port.Cells, b int32, rtl int32) int32 {
+	// D1879: how far a paragraph's content box starts from its border
+	// box's LINE-LEFT edge, which its lines are set from (in visual
+	// order, bidi S3): the border and padding on that side, its own
+	// inline-END ones for an `rtl` paragraph -- the box model's edges are
+	// logical in the box's own direction (CSS 2.1 8.3; each host maps
+	// `padding-left` by it). Before D1879 this was its inline-start ones
+	// whatever its direction, so an `rtl` paragraph with `padding-left:10px;
+	// padding-right:30px` set its text 20px right of its content box
+	// (Chrome flush with the 30px).
+	if rtl == 1 {
+		return blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineEnd())
+	}
+	return blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
+}
+
 func tpDefiniteBlock(model *port.Cells, auto *port.Cells, b int32) int32 {
 	autoV := auto.V
 	// D1447: box `b`'s content block size where it is definite -- a
@@ -2363,7 +2379,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	var annot int32 = ruby.RbAnnotation(boxes, up, b)
 	var metaMode int32 = featureMode + annot
 	var rtl int32 = usedtext.UtRtl(t, rows, el)
-	var x0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
+	var x0 int32 = tpLineLeft(model, b, rtl)
 	var y0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
 	var run *port.Cells = &__scratchParagraphRuns.Cells[0]
 	var vis *port.Cells = &__scratchParagraphRuns.Cells[1]
@@ -3864,7 +3880,7 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	hang.HgLines(cps, buf, hangable, out, bavail, indent, usedtext.UtRtl(t, rows, el))
 	TpParaAnchors(facts, model, cps, buf, out, owner, indent)
 	var align int32 = ruby.RbLineAlignment(t, rows, nodes, boxes, up, b, el)
-	var x0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
+	var x0 int32 = tpLineLeft(model, b, prtl)
 	var y0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
 	var arow0 int32 = port.CellsLen(atomics)
 	para.PaPlaceAtomicsV(cps, buf, out, owner, lmetrics, boxes, model, facts, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, port.NewCells(), port.NewCells(), lbs, port.NewCells(), atomics)
@@ -3935,10 +3951,10 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 		port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmBlockSize(), held+pending)
 	}
 	if (traced > 0) || ((port.CellsLen(rects) > 0) && (port.CellsAt(rects, 0) == inlinerect.IrImageMarker())) {
-		var irx int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
+		var irRtl int32 = usedtext.UtRtl(t, rows, el)
+		var irx int32 = tpLineLeft(model, b, irRtl)
 		var iry int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
 		var irAlign int32 = ruby.RbLineAlignment(t, rows, nodes, boxes, up, b, el)
-		var irRtl int32 = usedtext.UtRtl(t, rows, el)
 		var irOnly int32 = 1
 		// A TRACE (the cursor) keeps every inline box's rows; a pass
 		// that wants only the painted ones keeps those (R4).

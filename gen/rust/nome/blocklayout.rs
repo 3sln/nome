@@ -2313,7 +2313,7 @@ pub fn bl_margin(v: i32) -> i32 {
     }
     return lu_clamp(v);
 }
-pub fn bl_flip(facts: &mut crate::port::Cells, parent: i32, kid: i32) -> i32 {
+pub fn bl_flip(facts: &mut crate::port::Cells, model: &mut crate::port::Cells, parent: i32, kid: i32) -> i32 {
     // 1 when `kid`'s own `direction` is not its containing block's
     // (`af-dir`, D997), else 0 -- what `bl-inline-offset` takes (D1007).
     // The box model's margins are LOGICAL IN THE BOX'S OWN DIRECTION
@@ -2321,6 +2321,20 @@ pub fn bl_flip(facts: &mut crate::port::Cells, parent: i32, kid: i32) -> i32 {
     // direction), and a box is placed in its PARENT's: so an `ltr`
     // child of an `rtl` container has its own start margin on the
     // container's end side.
+    // D1878: A FLEX OR GRID ITEM's too (css-flexbox-1 8.1, css-grid-2 11),
+    // read by `bl-flex-row` (`bl-main-flip`), `bl-col-line`, the grid's
+    // placement and `rd-grid-widths`: `<div dir=rtl style="margin-left:10px">`
+    // in an `ltr` flex row or grid sat flush left (Chrome x 10). And
+    // NOT AN ORTHOGONAL OR PARALLEL FLOW ROOT (`bm-ortho-mode`,
+    // `bm-flip-mode`), whose margins `lo-orthogonal` and `lo-flip-roots`
+    // re-read in the PARENT's mode and direction: a `dir=rtl` `vertical-lr`
+    // block on a `vertical-rl` page with `margin-top:10px` sat at y 0.
+    if bm_ortho_mode(model, kid) >= 0 {
+        return 0;
+    }
+    if bm_flip_mode(model, kid) >= 0 {
+        return 0;
+    }
     if af_at(facts, parent, af_dir()) == af_at(facts, kid, af_dir()) {
         return 0;
     }
@@ -5436,7 +5450,7 @@ pub(crate) fn bl_pend_room(room: i32, content: i32) -> i32 {
     }
     return room - content;
 }
-pub(crate) fn bl_flip_start(flip: i32) -> i32 {
+pub fn bl_flip_start(flip: i32) -> i32 {
     // The box-model field of a child's inline margin on its PARENT's
     // start side: its own start one, or its end one when `bl-flip` says
     // its `direction` is not the parent's (D1873).
@@ -5444,6 +5458,29 @@ pub(crate) fn bl_flip_start(flip: i32) -> i32 {
         return bm_margin_inline_end();
     }
     return bm_margin_inline_start();
+}
+pub fn bl_flip_end(flip: i32) -> i32 {
+    // `bl-flip-start`'s other half: the field of the child's inline
+    // margin on its PARENT's end side (D1878).
+    if flip == 1 {
+        return bm_margin_inline_start();
+    }
+    return bm_margin_inline_end();
+}
+pub(crate) fn bl_main_flip(facts: &mut crate::port::Cells, model: &mut crate::port::Cells, parent: i32, kid: i32, reverse: i32) -> i32 {
+    // D1878: which of a row item's own inline margins is on its line's
+    // MAIN-START side, as `bl-flip-start` reads it: the container's start
+    // side for `row`, its end side for `row-reverse` (css-flexbox-1 5.1),
+    // and each swapped again for an item of the other direction
+    // (`bl-flip`). `nome.flexmain` lays the line out from main-start,
+    // its auto flags in that order, and `bl-flex-row` mirrors a reversed
+    // line after: before D1878 a reversed line's lead was the item's own
+    // start margin, so `margin-right` on a `row-reverse` item was taken on
+    // its left and `margin-right:auto` pushed it the wrong way.
+    if bl_flip(facts, model, parent, kid) == reverse {
+        return 0;
+    }
+    return 1;
 }
 pub(crate) fn bl_float_at(frags: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, r#box: i32, kid: i32, f: i32, avail: i32, at: i32, mbs: i32, room: i32, pageroom: i32, flip: i32) -> i32 {
     // A float ALREADY LAID OUT as fragment `f`, kept in the arena: its
@@ -5619,7 +5656,8 @@ pub(crate) fn bl_float_kid(mut frags: &mut crate::port::Cells, mut links: &mut c
             if bl_float_whole(frags, boxes, brk, lines, tokens, kid, fm / fr_stride(), g, fh, pageroom, kind) == 0 {
                 // Placed with no room, so never deferred: it fits.
                 bl_float_strip(frags, boxes, tokens, kid, g, natural);
-                bl_float_at(frags, kidbuf, model, flts, r#box, kid, g, avail, fat, fmbs, lu_none(), pageroom, bl_flip(facts, r#box, kid));
+                let gflip: i32 = bl_flip(facts, model, r#box, kid);
+                bl_float_at(frags, kidbuf, model, flts, r#box, kid, g, avail, fat, fmbs, lu_none(), pageroom, gflip);
                 if fr_at(frags, g, ff_break()) != fr_complete() {
                     return -2;
                 }
@@ -5637,7 +5675,8 @@ pub(crate) fn bl_float_kid(mut frags: &mut crate::port::Cells, mut links: &mut c
     if bl_token_at(tokens, kid) >= 0 {
         bl_float_strip(frags, boxes, tokens, kid, f, natural);
     }
-    let got: i32 = bl_float_at(frags, kidbuf, model, flts, r#box, kid, f, avail, fat, fmbs, room, pageroom, bl_flip(facts, r#box, kid));
+    let fflip: i32 = bl_flip(facts, model, r#box, kid);
+    let got: i32 = bl_float_at(frags, kidbuf, model, flts, r#box, kid, f, avail, fat, fmbs, room, pageroom, fflip);
     if got < 0 {
         bl_float_marker(frags, links, results, kidbuf, fm, lm, rm, bm, kid, mode);
         return -1;
@@ -5730,12 +5769,13 @@ pub(crate) fn bl_pend_para(mut frags: &mut crate::port::Cells, mut links: &mut c
     // into the paragraph's frame and back, as `bl-kid` moves it, and
     // what was buffered against the paragraph's border box is moved
     // into `box`'s. Answers how many it placed.
-    let qin: i32 = bl_kid_inline(model, para, pavail, bl_flip(facts, r#box, para));
+    let pflip: i32 = bl_flip(facts, model, r#box, para);
+    let qin: i32 = bl_kid_inline(model, para, pavail, pflip);
     let bmark: i32 = crate::port::cells_len(kidbuf);
     let psize: i32 = bl_inline_size(model, para, pavail, dir);
     let cavail: i32 = bl_content_avail(model, para, psize);
     let total: i32 = bl_line_count(lines, para);
-    let koff: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start())) + bl_inline_offset(model, para, pavail, bl_flip(facts, r#box, para));
+    let koff: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start())) + bl_inline_offset(model, para, pavail, pflip);
     let mut at: i32 = bmark;
     fl_shift(flts, 0, qin, top);
     let placed: i32 = bl_inline_floats(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, para, cavail, 0, total, 0, room, pageroom, kind, mode, dir);
@@ -6458,8 +6498,9 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
         while a < count {
             let f: i32 = crate::port::cells_at(kidbuf, kmark + (a * 3));
             let kb: i32 = fr_at(frags, f, ff_box());
-            let ms: i32 = bm_at(model, kb, bm_margin_inline_start());
-            let me: i32 = bm_at(model, kb, bm_margin_inline_end());
+            let mflip: i32 = bl_main_flip(facts, model, r#box, kb, reverse);
+            let ms: i32 = bm_at(model, kb, bl_flip_start(mflip));
+            let me: i32 = bm_at(model, kb, bl_flip_end(mflip));
             // D1407: a strut, laid out at its first
             // layout's width for its cross size, takes no
             // room along the line.
@@ -6486,7 +6527,8 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
             let fm: i32 = crate::port::cells_at(kidbuf, kmark + (j * 3));
             let km: i32 = fr_at(frags, fm, ff_box());
             if bm_at(model, km, bm_flex_line()) == ln {
-                let lead: i32 = bl_margin(bm_at(model, km, bm_margin_inline_start())) * (1 - ar_collapsed(model, km));
+                let lflip: i32 = bl_main_flip(facts, model, r#box, km, reverse);
+                let lead: i32 = bl_margin(bm_at(model, km, bl_flip_start(lflip))) * (1 - ar_collapsed(model, km));
                 let rel: i32 = crate::port::cells_at(kidbuf, rmb + idx) + (lead + (gap * idx));
                 let mut at: i32 = eis + rel;
                 // `row-reverse` (D948) MIRRORS THE LINE:
@@ -7550,13 +7592,16 @@ pub(crate) fn bl_col_lines_moved(total: i32, nlines: i32, inner: i32, align: i32
     }
     return 0;
 }
-pub(crate) fn bl_col_wrap_reverse(frags: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, model: &mut crate::port::Cells, kmark: i32, placed: i32, eis: i32, inner: i32) -> i32 {
+pub(crate) fn bl_col_wrap_reverse(frags: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, r#box: i32, kmark: i32, placed: i32, eis: i32, inner: i32) -> i32 {
+    // D1878: `left` and `right` are the item's margins on the container's
+    // inline-start and -end sides (`bl-flip`).
     let mut r: i32 = 0;
     while r < placed {
         let fr: i32 = crate::port::cells_at(kidbuf, kmark + (r * 3));
         let kb: i32 = fr_at(frags, fr, ff_box());
-        let left: i32 = bl_margin(bm_at(model, kb, bm_margin_inline_start()));
-        let right: i32 = bl_margin(bm_at(model, kb, bm_margin_inline_end()));
+        let wflip: i32 = bl_flip(facts, model, r#box, kb);
+        let left: i32 = bl_margin(bm_at(model, kb, bl_flip_start(wflip)));
+        let right: i32 = bl_margin(bm_at(model, kb, bl_flip_end(wflip)));
         let rel: i32 = crate::port::cells_at(kidbuf, (kmark + (r * 3)) + 1) - eis;
         crate::port::cells_set(kidbuf, (kmark + (r * 3)) + 1, eis + ((inner - (rel + (fr_at(frags, fr, ff_inline_size()) + right))) + left));
         r += 1;
@@ -7682,8 +7727,9 @@ pub(crate) fn bl_col_line(mut frags: &mut crate::port::Cells, links: &mut crate:
     while c < le {
         let fc: i32 = crate::port::cells_at(kidbuf, kmark + (c * 3));
         let kc: i32 = fr_at(frags, fc, ff_box());
-        let cs: i32 = bm_at(model, kc, bm_margin_inline_start());
-        let ce: i32 = bm_at(model, kc, bm_margin_inline_end());
+        let cflip: i32 = bl_flip(facts, model, r#box, kc);
+        let cs: i32 = bm_at(model, kc, bl_flip_start(cflip));
+        let ce: i32 = bm_at(model, kc, bl_flip_end(cflip));
         let mut auto: i32 = sz_is_auto(cs);
         if sz_is_auto(ce) == 1 {
             auto = 1;
@@ -7703,10 +7749,11 @@ pub(crate) fn bl_col_line(mut frags: &mut crate::port::Cells, links: &mut crate:
     while q < le {
         let fq: i32 = crate::port::cells_at(kidbuf, kmark + (q * 3));
         let kq: i32 = fr_at(frags, fq, ff_box());
-        let left: i32 = bl_margin(bm_at(model, kq, bm_margin_inline_start()));
-        let right: i32 = bl_margin(bm_at(model, kq, bm_margin_inline_end()));
+        let qflip: i32 = bl_flip(facts, model, r#box, kq);
+        let left: i32 = bl_margin(bm_at(model, kq, bl_flip_start(qflip)));
+        let right: i32 = bl_margin(bm_at(model, kq, bl_flip_end(qflip)));
         let used: i32 = ca_outer(cands, q - ls);
-        let across: i32 = eis + (xoff + (left + (ca_offset(cands, q - ls, lw, used, 0) + ca_auto_offset(lw, used, sz_is_auto(bm_at(model, kq, bm_margin_inline_start())), sz_is_auto(bm_at(model, kq, bm_margin_inline_end()))))));
+        let across: i32 = eis + (xoff + (left + (ca_offset(cands, q - ls, lw, used, 0) + ca_auto_offset(lw, used, sz_is_auto(bm_at(model, kq, bl_flip_start(qflip))), sz_is_auto(bm_at(model, kq, bl_flip_end(qflip)))))));
         // CD18: an auto cross margin centres or ends the item
         // (§9.6 step 1), which `ca-offset` leaves to it.
         // A STRETCHED ITEM IN A WRAPPING COLUMN IS ITS LINE'S
@@ -10075,7 +10122,7 @@ pub(crate) fn bl_flex_col_run(mut frags: &mut crate::port::Cells, mut links: &mu
         }
     }
     if wrap == 2 {
-        bl_col_wrap_reverse(frags, kidbuf, model, kmark, placed, eis, inner);
+        bl_col_wrap_reverse(frags, kidbuf, model, facts, r#box, kmark, placed, eis, inner);
     }
     let span: i32 = bl_flush(links, kidbuf, kmark, frags, facts, r#box, isize);
     let cfill: i32 = bl_container_fill(boxes, facts, model, tokens, r#box, room, stop, cut, (wcons + ocut) + (wrap / 2), total);
@@ -14113,7 +14160,8 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
         let spare: i32 = area - (fr_at(frags, fq, ff_block_size()) + (top + bot));
         let al: i32 = bl_grid_block_align(model, kq);
         y += bl_grid_block_shift(model, kq, al, spare);
-        crate::port::cells_set(kidbuf, (ibase + (q * 3)) + 1, eis + (bl_grid_cell(model, r#box, kq, bm_grid_x()) + bl_margin(bm_at(model, kq, bm_margin_inline_start()))));
+        let gqflip: i32 = bl_flip(facts, model, r#box, kq);
+        crate::port::cells_set(kidbuf, (ibase + (q * 3)) + 1, eis + (bl_grid_cell(model, r#box, kq, bm_grid_x()) + bl_margin(bm_at(model, kq, bl_flip_start(gqflip)))));
         crate::port::cells_set(kidbuf, (ibase + (q * 3)) + 2, ebs + ((y - shift) + top));
         q += 1;
     }
@@ -14373,7 +14421,8 @@ pub(crate) fn bl_grid_rest_run(mut frags: &mut crate::port::Cells, mut links: &m
                     crate::port::cells_push(held, yin);
                 }
                 bl_grid_ortho_stretch(frags, model, kid, f);
-                bl_buffer(kidbuf, f, eis + (bl_grid_cell(model, r#box, kid, bm_grid_x()) + bl_margin(bm_at(model, kid, bm_margin_inline_start()))), ebs - yin);
+                let grflip: i32 = bl_flip(facts, model, r#box, kid);
+                bl_buffer(kidbuf, f, eis + (bl_grid_cell(model, r#box, kid, bm_grid_x()) + bl_margin(bm_at(model, kid, bl_flip_start(grflip)))), ebs - yin);
                 if bl_row_stops(frags, f) == 1 {
                     out = bl_grid_cut_token();
                 }
@@ -19118,7 +19167,7 @@ pub(crate) fn bl_cp_has_grid(frags: &mut crate::port::Cells, kidbuf: &mut crate:
 pub(crate) fn bl_cp_place(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, kid: i32, avail: i32, at: i32, mode: i32, dir: i32) -> i32 {
     let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let f: i32 = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fresh, intr, heights, kid, avail, lu_none(), -1, -1, mode, dir);
-    let flip: i32 = bl_flip(facts, r#box, kid);
+    let flip: i32 = bl_flip(facts, model, r#box, kid);
     let x: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start())) + bl_placed_offset(model, frags, kid, f, avail, flip);
     bl_buffer(kidbuf, f, x, at);
     return f;
@@ -19476,9 +19525,10 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                                 floated += pn;
                             }
                             if pway == 1 {
-                                let pq: i32 = bl_kid_inline(model, pkid, pavail, bl_flip(facts, r#box, pkid));
+                                let pkflip: i32 = bl_flip(facts, model, r#box, pkid);
+                                let pq: i32 = bl_kid_inline(model, pkid, pavail, pkflip);
                                 let pf: i32 = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, pkid, pavail, bl_pend_room(kidroom, content), -1, kind, mode, dir, pq, content);
-                                let po: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start())) + bl_placed_offset(model, frags, pkid, pf, pavail, bl_flip(facts, r#box, pkid));
+                                let po: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start())) + bl_placed_offset(model, frags, pkid, pf, pavail, pkflip);
                                 let pzs: i32 = fr_at(frags, pf, ff_block_size());
                                 bl_buffer(kidbuf, pf, po, content);
                                 floated += 1;
@@ -19577,7 +19627,8 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                     let bmark: i32 = crate::port::cells_len(kidbuf);
                     let qmark: i32 = crate::port::cells_len(flts);
                     let mut illegal: i32 = 0;
-                    let qin: i32 = bl_kid_inline(model, kid, inner_avail, bl_flip(facts, r#box, kid));
+                    let kflip: i32 = bl_flip(facts, model, r#box, kid);
+                    let qin: i32 = bl_kid_inline(model, kid, inner_avail, kflip);
                     let mut qtop: i32 = bl_not_above(bl_top_of(struts, inner, content, escaping, 0, bl_after_break(bl_margin(bm_at(model, kid, bm_margin_block_start())), resumed, attached, entry_forced)), resumed);
                     let mut kcap: i32 = bl_kid_cap_in(boxes, kids, facts, model, tokens, r#box, kid, k, resumed, capbase, content, fl_n(flts));
                     let mut kidfrag: i32 = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner_avail, lu_none(), bl_cap_upto(kcap), kind, mode, dir, qin, qtop);
@@ -19585,7 +19636,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                     let mut kend: i32 = br_at(results, kidfrag, br_margin_end());
                     let mut kthrough: i32 = br_at(results, kidfrag, br_through());
                     let mut ksize: i32 = fr_at(frags, kidfrag, ff_block_size());
-                    let mut koff: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start())) + bl_placed_offset(model, frags, kid, kidfrag, inner_avail, bl_flip(facts, r#box, kid));
+                    let mut koff: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start())) + bl_placed_offset(model, frags, kid, kidfrag, inner_avail, kflip);
                     let mut kavail: i32 = inner_avail;
                     let cw: i32 = af_at(facts, kid, af_clear());
                     let mut cleared: i32 = 0;
@@ -19689,7 +19740,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                             if ((bfs > 0) || (bfw < inner_avail)) || (kavail != inner_avail) {
                                 let bfedge: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start()));
                                 let bfnormal: i32 = koff - bfedge;
-                                let bfflip: i32 = bl_flip(facts, r#box, kid);
+                                let bfflip: i32 = bl_flip(facts, model, r#box, kid);
                                 koff = bfedge + bl_bfc_offset(model, frags, kid, kidfrag, bfs, bfw, inner_avail, bfflip, bffills, bfnormal);
                             }
                         }

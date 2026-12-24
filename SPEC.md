@@ -6185,9 +6185,20 @@ model's margins are logical in the box's own `direction`: a box whose
 `direction` is `rtl` has its `margin-left` as its inline-end margin, so the
 ladder reads its margins swapped (`rd-fx-margin`), as a float placed in a
 parent of the other direction (`bl-float-at`, `bl-flip`) and an atomic inline
-on its line (`pa-line-left-margin`) do (D1873). A flex item, a grid item and a
-table whose `direction` is not their container's still take their own start
-margin on the container's start side.
+on its line (`pa-line-left-margin`) do (D1873). So do a flex or grid item
+(`bl-flip`, read by the row and column flex lines, the grid's placement and
+`rd-grid-widths`), whose margin on a `row-reverse` line's main-start side is
+the one on the container's end side (`bl-main-flip`); `justify-self:
+self-start`/`self-end` are the item's own sides along the grid's inline axis
+(an orthogonal item's block ones) and `left`/`right` the grid's line-left and
+line-right (`lo-justify-word-dir`); an orthogonal or parallel flow root, whose
+margins are read in its parent's mode and direction, is never flipped (D1878).
+A table's anonymous wrapper, which takes the table's margins, has the table
+element's `direction` (`lo-table-dirs`); a paragraph's lines are set from its
+content box's line-left edge, past its border and padding on that side -- its
+inline-END ones when it is `rtl` (`tp-line-left`), and the bands beside its
+floats are measured from there (`rd-para-line-left`) (D1879). A flex item's
+`align-self: self-start`/`self-end` still read as the container's start/end.
 
 An atomic inline (a picture, an inline `<svg>`, `<math>`, a form control or an
 inline-block) is placed from the placement of the paragraph whose line holds it

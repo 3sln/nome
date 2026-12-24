@@ -2165,6 +2165,21 @@ pub(crate) fn tp_inline_rel(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut
     }
     return sum;
 }
+pub(crate) fn tp_line_left(model: &mut crate::port::Cells, b: i32, rtl: i32) -> i32 {
+    // D1879: how far a paragraph's content box starts from its border
+    // box's LINE-LEFT edge, which its lines are set from (in visual
+    // order, bidi S3): the border and padding on that side, its own
+    // inline-END ones for an `rtl` paragraph -- the box model's edges are
+    // logical in the box's own direction (CSS 2.1 8.3; each host maps
+    // `padding-left` by it). Before D1879 this was its inline-start ones
+    // whatever its direction, so an `rtl` paragraph with `padding-left:10px;
+    // padding-right:30px` set its text 20px right of its content box
+    // (Chrome flush with the 30px).
+    if rtl == 1 {
+        return bm_at(model, b, bm_edges_inline_end());
+    }
+    return bm_at(model, b, bm_edges_inline_start());
+}
 pub(crate) fn tp_definite_block(model: &mut crate::port::Cells, auto: &mut crate::port::Cells, b: i32) -> i32 {
     // D1447: box `b`'s content block size where it is definite -- a
     // height the text pass did not write (`auto`) -- else -1.
@@ -2194,7 +2209,7 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     let annot: i32 = rb_annotation(boxes, up, b);
     let meta_mode: i32 = feature_mode + annot;
     let rtl: i32 = ut_rtl(t, rows, el);
-    let x0: i32 = bm_at(model, b, bm_edges_inline_start());
+    let x0: i32 = tp_line_left(model, b, rtl);
     let y0: i32 = bm_at(model, b, bm_edges_block_start());
     let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let vis: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -3651,7 +3666,7 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     hg_lines(cps, buf, hangable, out, bavail, indent, ut_rtl(t, rows, el));
     tp_para_anchors(facts, model, cps, buf, out, owner, indent);
     let align: i32 = rb_line_alignment(t, rows, nodes, boxes, up, b, el);
-    let x0: i32 = bm_at(model, b, bm_edges_inline_start());
+    let x0: i32 = tp_line_left(model, b, prtl);
     let y0: i32 = bm_at(model, b, bm_edges_block_start());
     let arow0: i32 = crate::port::cells_len(atomics);
     pa_place_atomics_v(cps, buf, out, owner, lmetrics, boxes, model, facts, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), lbs, &mut crate::port::Cells::new(), atomics);
@@ -3722,10 +3737,10 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
         crate::port::cells_set(model, (b * bm_stride()) + bm_block_size(), held + pending);
     }
     if (traced > 0) || ((crate::port::cells_len(rects) > 0) && (crate::port::cells_at(rects, 0) == ir_image_marker())) {
-        let irx: i32 = bm_at(model, b, bm_edges_inline_start());
+        let ir_rtl: i32 = ut_rtl(t, rows, el);
+        let irx: i32 = tp_line_left(model, b, ir_rtl);
         let iry: i32 = bm_at(model, b, bm_edges_block_start());
         let ir_align: i32 = rb_line_alignment(t, rows, nodes, boxes, up, b, el);
-        let ir_rtl: i32 = ut_rtl(t, rows, el);
         let mut ir_only: i32 = 1;
         // A TRACE (the cursor) keeps every inline box's rows; a pass
         // that wants only the painted ones keeps those (R4).

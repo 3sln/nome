@@ -5711,8 +5711,9 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					if blocklayout.BmOrthoMode(model, kid) < 0 {
 						var fill int32 = w - ((blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineEnd())) + (blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart())) + blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineEnd()))))
 						var auto int32 = sizing.SzIsAuto(blocklayout.BmInlineOf(model, kid))
-						var amS int32 = sizing.SzIsAuto(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart()))
-						var amE int32 = sizing.SzIsAuto(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineEnd()))
+						var gflip int32 = blocklayout.BlFlip(facts, model, b, kid)
+						var amS int32 = sizing.SzIsAuto(blocklayout.BmAt(model, kid, blocklayout.BlFlipStart(gflip)))
+						var amE int32 = sizing.SzIsAuto(blocklayout.BmAt(model, kid, blocklayout.BlFlipEnd(gflip)))
 						var js int32 = blocklayout.BmAt(model, kid, blocklayout.BmJustifySelf())
 						var used int32 = fill
 						// D1414: AN `auto` MARGIN ALONG THE ROW (css-grid-2
@@ -7180,6 +7181,18 @@ func rdStripsMemo(shapes *port.Cells, shix *port.Cells, ord int32, at int32, mod
 	return 0
 }
 
+func rdParaLineLeft(facts *port.Cells, model *port.Cells, para int32) int32 {
+	// D1879: a paragraph's border and padding on its LINE-LEFT side,
+	// where its content box starts from its border box's left as the text
+	// pass sets its lines (`tp-line-left`): its own inline-end ones when
+	// it is `rtl`, the box model's edges being logical in its own
+	// direction. The bands beside its floats are measured from there.
+	if adjoin.AfAt(facts, para, adjoin.AfDir()) == wm.WmRtl() {
+		return blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineEnd())
+	}
+	return blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineStart())
+}
+
 func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, windows *port.Cells, shapes *port.Cells, shix *port.Cells, para int32, pp int32, pbfc int32, ix *port.Cells, out *port.Cells) int32 {
 	// The rows one PLACEMENT `pp` of paragraph `para` contributes: the
 	// floats on its own page, read in its own frame and translated into
@@ -7200,7 +7213,7 @@ func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kid
 	var pbx int32 = RdFpAt(placed, pp, RdFpInline())
 	var pby int32 = RdFpAt(placed, pp, RdFpBlock())
 	var eb int32 = blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockStart())
-	var pcx int32 = (pbx + blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineStart())) + RdLwInline(windows, pp)
+	var pcx int32 = (pbx + rdParaLineLeft(facts, model, para)) + RdLwInline(windows, pp)
 	var pcy int32 = (pby + RdLwAt(windows, pp, RdLwShift())) + eb
 	var pwidth int32 = RdLwWidth(windows, pp, fragment.FrAt(frags, pfrag, fragment.FfInlineSize())-(blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineStart())+blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineEnd())))
 	var windowed int32 = RdLwAt(windows, pp, RdLwTo())
@@ -7336,7 +7349,7 @@ func RdBlockingFloat(frags *port.Cells, placed *port.Cells, boxes *port.Cells, f
 	var last int32 = RdBixPlacedHi(ix, para) - 1
 	var pp int32 = RdBixPlaced(ix, last)
 	var pf int32 = RdFpAt(placed, pp, RdFpFrag())
-	var x int32 = RdFpAt(placed, pp, RdFpInline()) + blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineStart())
+	var x int32 = RdFpAt(placed, pp, RdFpInline()) + rdParaLineLeft(facts, model, para)
 	var y int32 = RdFpAt(placed, pp, RdFpBlock()) + blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockStart())
 	var w int32 = fragment.FrAt(frags, pf, fragment.FfInlineSize()) - (blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineEnd()))
 	var hi int32 = RdBixFloatsHi(ix, page)

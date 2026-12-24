@@ -902,6 +902,39 @@ final class Layoutfill {
         }
         return Flexcross.caStretch();
     }
+    public static int loJustifyWordDir(int w, int omode, int odir, int cmode, int cdir) {
+        // D1878: a `kwt-justify` word with the item's and its container's
+        // modes and directions in it, before `lo-justify-self` reads it as the
+        // container's start or end (css-align-3 4.2, 4.3): `self-start` and
+        // `self-end` are the ITEM's own sides along the container's inline axis
+        // -- its inline ones, or an orthogonal item's block ones -- the
+        // container's end and start where they are on its other side; `left`
+        // and `right` the container's line-left and line-right, its end and
+        // start when it is `rtl`. All four read as an `ltr` start and end
+        // before D1878 (Chrome x 80 for `dir=rtl` and `justify-self:
+        // self-start` in a 200px `ltr` column; nome 0).
+        int term = Wm.lgInlineStart();
+        if (Ortho.orPerpendicular(omode, cmode) == 1) {
+            term = Wm.lgBlockStart();
+        }
+        if (Wm.wmPhysical(term, omode, odir) == Wm.wmPhysical(Wm.lgInlineEnd(), cmode, cdir)) {
+            if (w == 2) {
+                return 4;
+            }
+            if (w == 6) {
+                return 0;
+            }
+        }
+        if (cdir == Wm.wmRtl()) {
+            if (w == 3) {
+                return 4;
+            }
+            if (w == 7) {
+                return 0;
+            }
+        }
+        return w;
+    }
     public static int loGridFlow(byte[] t, Port.Cells rows, int el) {
         // `grid-auto-flow` as two bits (D969): 1 `dense`, 2 `column`.
         // D1526: a text that is one keyword is that word alone.
@@ -1275,6 +1308,9 @@ final class Layoutfill {
             } else {
                 js = -1;
             }
+        }
+        if (pel >= 0) {
+            js = loJustifyWordDir(js, loMode(wmd, el), loDir(wmd, el), loMode(wmd, pel), loDir(wmd, pel));
         }
         Blocklayout.bmSetJustifySelf(model, row, loJustifySelf(js));
         Blocklayout.bmSetGridFlow(model, row, loGridFlow(t, rows, el));
@@ -1870,12 +1906,30 @@ final class Layoutfill {
         }
         return 0;
     }
-    public static int loTableDirs(byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells boxes, Port.Cells parents, Port.Cells facts) {
+    public static int loTableDirs(byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells boxes, Port.Cells parents, Port.Cells facts, Port.Cells model) {
         int n = Boxtree.bxCount(boxes);
         int b = 0;
         while (b < n) {
             if ((Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTable()) && (Boxtree.bxAt(boxes, b, Boxtree.bfEl()) >= 0)) {
-                Adjoin.afSet(facts, b, Adjoin.afDir(), loTableDir(t, rows, wmd, Boxtree.bxAt(boxes, b, Boxtree.bfEl())));
+                int tel = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+                int wrap = Port.cellsAt(parents, b);
+                Adjoin.afSet(facts, b, Adjoin.afDir(), loTableDir(t, rows, wmd, tel));
+                // D1879: AND ITS anonymous WRAPPER, the box that takes the
+                // table's margins (`tl-part`) and is placed in the parent's
+                // flow (css-tables-3 2.2.1), its inherited properties the
+                // table element's: the direction its margins were read in
+                // (the element's own, `lo-dir`), so `bl-flip` and the
+                // float, absolute, atomic and flex or grid item paths swap
+                // them for a parent of the other direction. The wrapper had
+                // no element and took `ltr`: an `rtl` table's `margin-left`
+                // was on its right, on an `ltr` page and an `rtl` one alike.
+                // Not an orthogonal or parallel root's wrapper, whose margins
+                // `lo-orthogonal` and `lo-flip-roots` read in the parent's.
+                if (wrap >= 0) {
+                    if (((Boxtree.bxAt(boxes, wrap, Boxtree.bfEl()) < 0) && (Boxtree.bxAt(boxes, wrap, Boxtree.bfInner()) == Display.itFlowRoot())) && ((Blocklayout.bmOrthoMode(model, wrap) < 0) && (Blocklayout.bmFlipMode(model, wrap) < 0))) {
+                        Adjoin.afSet(facts, wrap, Adjoin.afDir(), loDir(wmd, tel));
+                    }
+                }
             }
             b += 1;
         }
@@ -2245,7 +2299,7 @@ final class Layoutfill {
         }
         loOrthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model);
         loFlipRoots(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model);
-        loTableDirs(t, rows, wmd, boxes, parents, facts);
+        loTableDirs(t, rows, wmd, boxes, parents, facts, model);
         loCellPctBlocks(t, rows, imgs, boxes, parents, facts, model);
         // A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
         // its column sets are. Each anonymous child of one -- every child
