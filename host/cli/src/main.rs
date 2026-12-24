@@ -78,9 +78,30 @@ fn part_path(output: &std::path::Path) -> PathBuf {
 
 /// Renders once; the file, when one is emitted, goes straight to `part`
 /// through `Engine::emit_to` (BG1a) and is never held whole in memory.
-fn render_once(cfg: &mut Config, source: &Input, packs: Option<&packs::Packs>, part: &std::path::Path, window: bool) -> Result<Rendered, String> {
+fn render_once(cfg: &mut Config, source: &Input, packs: Option<&packs::Packs>, part: &std::path::Path, window: bool, eager: bool) -> Result<Rendered, String> {
     let engine = Engine::new(cfg);
     if let Input::Html(s) = source {
+        // EW2 (D1885): an eager ledger above `eager-window-pages` renders a
+        // page window at a time, as `Engine::render` does (D1876), with the
+        // staged path's missing-glyph warning joined over its windows. Where
+        // the windows cannot answer as the whole render would -- or the
+        // document is not windowed -- the part file is discarded and the
+        // staged render below is the one the CLI always made.
+        if eager {
+            let file = fs::File::create(part).map_err(|e| format!("{}: {e}", part.display()))?;
+            let mut w = std::io::BufWriter::with_capacity(1 << 20, file);
+            let medium = Medium { inline: 794*64, first_room: 1123*64, next_room: 1123*64, mode: 0, dir: 0 };
+            match engine.try_render_eager(&mut w, s, medium, packs.is_some()).map_err(said) {
+                Ok(Some((count, words))) => {
+                    std::io::Write::flush(&mut w).map_err(|e| format!("{}: {e}", part.display()))?;
+                    let glyphs = if count > 0 {
+                        Some(format!("nome: warning: missing-glyphs: {} character(s) no font has: {}", count, words))
+                    } else { None };
+                    return Ok((true, glyphs, Default::default(), String::new(), 0, String::new()));
+                }
+                result => { drop(w); let _ = fs::remove_file(part); result?; }
+            }
+        }
         if window {
             let file = fs::File::create(part).map_err(|e| format!("{}: {e}", part.display()))?;
             let mut w = std::io::BufWriter::with_capacity(1 << 20, file);
@@ -482,9 +503,10 @@ fn run() -> Result<(), String> {
     rows::register(&mut cfg, &generators);
     let part = part_path(&output);
     let window = !lazy_report && generators.len() == 1 && matches!(generators[0].source, rows::Source::File(_));
-    let (mut emitted, mut glyphs, mut missing, prince, answered, mut lazy) = render_once(&mut cfg, &source, packs.as_ref(), &part, window)?;
+    let eager = !lazy_report && generators.is_empty();
+    let (mut emitted, mut glyphs, mut missing, prince, answered, mut lazy) = render_once(&mut cfg, &source, packs.as_ref(), &part, window, eager)?;
     if answered > 0 {
-        (emitted, glyphs, missing, _, _, lazy) = render_once(&mut cfg, &source, None, &part, false)?;
+        (emitted, glyphs, missing, _, _, lazy) = render_once(&mut cfg, &source, None, &part, false, false)?;
     }
     if lazy_report {
         for line in lazy.lines() {

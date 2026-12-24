@@ -1094,7 +1094,10 @@
                                   texts runs mode geo prog pages pictures svgprepared bgbase faces uni boxes nodes
                                   attrs text t rows baseurl links tags out limit-budget preferences job kids pgen
                                   gcx state recipe font-sizes lens cursor-state index sizes psheet fxref pics kseen pairs cmap)]
-    (ef-sink-rest out)
+    (comment "D1884: but not a held file's prefix after a window that is not the")
+    (comment "last; the next window appends to it.")
+    (if (or (== (cells-len cursor-state) 0) (or (== (pl-last cursor-state) 1) (== (pd-streams-file job) 1)))
+      (ef-sink-rest out))
     (return answer)))
 
 (defn ^I32 ef-emit-held [^Cells steps ^Cells colours ^Cells borders ^Cells radii
@@ -1164,8 +1167,13 @@
                   zout ztmp zst zhead zprev zbest ztoks uni cursor-state kseen pairs))
       (if (> (cells-len cursor-state) 0)
         (do (ef-merge-map cmap uni cursor-state)
+            (comment "D1884: a window that is not the last hands what it wrote to the")
+            (comment "sink only when the file streams (`pd-streams-file`). A held file")
+            (comment "(object streams, encryption, PDF/X, a PDF/A or UA claim) stays in")
+            (comment "`out`, which the host carries to the next window as it carries")
+            (comment "`fxref`: the end repacks or rewrites the whole file by offset.")
             (if (== (pl-last cursor-state) 0)
-              (do (pw-flush out fxref) (return 1))))
+              (do (if (== (pd-streams-file job) 1) (pw-flush out fxref)) (return 1))))
         (return (ef-file-early faces keeps kspan uni streams index sizes alphas imgbytes images patterns
                       gforms gbytes boxes nodes attrs text t rows baseurl placed windows links
                       geo prog tags out preferences fields job kids pgen gcx state psheet svgprepared frags

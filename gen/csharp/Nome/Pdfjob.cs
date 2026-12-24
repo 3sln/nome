@@ -870,6 +870,33 @@ internal static class Pdfjob {
         }
         return 0;
     }
+    public static int JbWindowed(Port.Cells job) {
+        // 1 when every record of the job is one the windows carry.
+        int at = 0;
+        while (at < Port.CellsLen(job)) {
+            int rec = Port.CellsAt(job, at);
+            if (rec == 1) {
+                int kind = Port.CellsAt(job, at + 1);
+                if (kind == JbFacturX()) {
+                    return 0;
+                }
+                if (kind > JbObjectStreams()) {
+                    if (kind < JbRenderingIntent()) {
+                        return 0;
+                    }
+                }
+                if (kind > JbBlackPointCompensation()) {
+                    return 0;
+                }
+            } else if (rec != 2) {
+                if (rec != 5) {
+                    return 0;
+                }
+            }
+            at = JbNext(job, at);
+        }
+        return 1;
+    }
     public static int JbPdfx(Port.Cells job) {
         // The PDF/X claim: 0 none, 1 PDF/X-1a:2003, 3 PDF/X-3:2003, 4 PDF/X-4.
         int at = JbTextAt(job, JbPdfX());

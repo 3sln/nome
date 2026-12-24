@@ -3551,7 +3551,17 @@ func (e *Engine) emitStage(p *Projection, d *Document, sink *streamSink) int32 {
 		pdfjob.JbWithProfiles(job, d.profiles, own)
 		job = own
 	}
-	job = e.cfg.withEntropy(job)
+	if w := d.gens; w != nil && w.window != nil {
+		// D1884: ONE DRAW A RENDER. The windows' file is one file, so its
+		// keys and identifier come from one draw of the entropy port, made
+		// by the first write window and kept for the rest.
+		if w.window.job == nil {
+			w.window.job = e.cfg.withEntropy(job)
+		}
+		job = w.window.job
+	} else {
+		job = e.cfg.withEntropy(job)
+	}
 	spill, closeSpill := e.openSpill()
 	defer closeSpill()
 	emission := &port.Emission{Sink: sink.put, Spill: spill}
@@ -3576,8 +3586,11 @@ func (e *Engine) emitStage(p *Projection, d *Document, sink *streamSink) int32 {
 	var ctl port.Cells
 	var arenas [8]port.Cells
 	st, pdf := &ctl, &arenas
-	if d.gens != nil && d.gens.window != nil {
-		st, pdf = &d.gens.window.st, &d.gens.window.pdf
+	windowed := d.gens != nil && d.gens.window != nil
+	if windowed {
+		// D1884: and the held file's prefix, which kin leaves in `out`
+		// after a window that is not the last when the file is held.
+		st, pdf, out = &d.gens.window.st, &d.gens.window.pdf, &d.gens.window.held
 	}
 	answer := emitfile.EfStep(paint.steps, paint.colours, paint.borders, paint.radii,
 		paint.images, paint.lattice, paint.index, p.placed, p.windows, p.frags,
@@ -3585,8 +3598,9 @@ func (e *Engine) emitStage(p *Projection, d *Document, sink *streamSink) int32 {
 		p.uni, d.boxes, d.Nodes, d.Attrs, d.Text, t, r, []byte(d.baseURL()), d.linkRows, paint.tags, out, rasterBudget, d.cw[8], job,
 		d.boxKids, d.pgen, d.gcx, p.state, paint.plan, d.utSizes, d.utLens, st, &pdf[0], &pdf[1], &pdf[2], &pdf[3], &pdf[4], &pdf[5], &pdf[6], &pdf[7])
 	// With no execution frame the port installed nothing and the file is
-	// still in `out`.
-	if n := port.CellsLen(out); n > 0 {
+	// still in `out`. A window's `out` is the held prefix kin keeps for the
+	// next window (D1884): the last one's `ef-sink-rest` drains it.
+	if n := port.CellsLen(out); n > 0 && !windowed {
 		file := make([]byte, n)
 		for i := range file {
 			file[i] = byte(port.CellsAt(out, int32(i)))

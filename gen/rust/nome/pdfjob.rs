@@ -871,6 +871,33 @@ pub fn jb_profile_table(job: &mut crate::port::Cells, mut out: &mut crate::port:
     }
     return 0;
 }
+pub fn jb_windowed(job: &mut crate::port::Cells) -> i32 {
+    // 1 when every record of the job is one the windows carry.
+    let mut at: i32 = 0;
+    while at < crate::port::cells_len(job) {
+        let rec: i32 = crate::port::cells_at(job, at);
+        if rec == 1 {
+            let kind: i32 = crate::port::cells_at(job, at + 1);
+            if kind == jb_factur_x() {
+                return 0;
+            }
+            if kind > jb_object_streams() {
+                if kind < jb_rendering_intent() {
+                    return 0;
+                }
+            }
+            if kind > jb_black_point_compensation() {
+                return 0;
+            }
+        } else if rec != 2 {
+            if rec != 5 {
+                return 0;
+            }
+        }
+        at = jb_next(job, at);
+    }
+    return 1;
+}
 pub fn jb_pdfx(job: &mut crate::port::Cells) -> i32 {
     // The PDF/X claim: 0 none, 1 PDF/X-1a:2003, 3 PDF/X-3:2003, 4 PDF/X-4.
     let at: i32 = jb_text_at(job, jb_pdf_x());

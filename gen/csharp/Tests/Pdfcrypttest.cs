@@ -247,4 +247,59 @@ public static class Pdfcrypttest {
         Port.AssertThrows("thirty-one bytes: entropy-unavailable", () => { _ = Pdfcrypt.PcSeed(@short, id, st); });
         Port.AssertNoThrow("thirty-two bytes key the generator", () => { _ = Pdfcrypt.PcSeed(whole, id, st); });
     }
+    [Xunit.Fact]
+    public static void TestWindowedJobInputs() {
+        Port.Cells none = Port.NewCells();
+        Port.Cells held = Port.NewCells();
+        Port.Cells own = Port.NewCells();
+        Port.Cells prof = Port.NewCells();
+        Port.Cells withprof = Port.NewCells();
+        Port.Cells numeric = Port.NewCells();
+        Port.Cells sheet = Port.NewCells();
+        Port.Cells sig = Port.NewCells();
+        Port.Cells creep = Port.NewCells();
+        Port.Cells conv = Port.NewCells();
+        Port.Cells pdfx = Port.NewCells();
+        Port.Cells cond = Port.NewCells();
+        Port.Cells fx = Port.NewCells();
+        Port.Cells intent = Port.NewCells();
+        Port.Cells after = Port.NewCells();
+        Port.AssertEq(Pdfjob.JbWindowed(none), 1, "an empty job");
+        Pdfjob.JbSet(held, Pdfjob.JbObjectStreams(), Port.TextBlob("on"));
+        Pdfjob.JbSet(held, Pdfjob.JbEncryption(), Port.TextBlob("aes-256"));
+        Pdfjob.JbSet(held, Pdfjob.JbUserPassword(), Port.TextBlob("u"));
+        Pdfjob.JbSet(held, Pdfjob.JbOwnerPassword(), Port.TextBlob("o"));
+        Pdfjob.JbSet(held, Pdfjob.JbPermissions(), Port.TextBlob("print"));
+        Pdfjob.JbSet(held, Pdfjob.JbRenderingIntent(), Port.TextBlob("perceptual"));
+        Pdfjob.JbSet(held, Pdfjob.JbBlackPointCompensation(), Port.TextBlob("on"));
+        Pdfjob.JbAttach(held, Port.TextBlob("a.txt"), Port.TextBlob("x"), Port.TextBlob(""), Port.TextBlob(""), Port.TextBlob(""), Port.TextBlob(""));
+        Port.AssertEq(Pdfjob.JbWindowed(held), 1, "object streams, encryption, attachments, the colour words");
+        Pdfjob.JbWithEntropy(held, Port.TextBlob("0123456789abcdef0123456789abcdef"), own);
+        Port.AssertEq(Pdfjob.JbWindowed(own), 1, "and the engine's random bytes");
+        Port.CellsPush(prof, 7);
+        Pdfjob.JbWithProfiles(held, prof, withprof);
+        Port.AssertEq(Pdfjob.JbWindowed(withprof), 0, "a document's colour profiles");
+        Pdfjob.JbPutOption(numeric, 3, 1);
+        Port.AssertEq(Pdfjob.JbWindowed(numeric), 0, "a numeric output choice");
+        Pdfjob.JbSet(sheet, Pdfjob.JbSheetSize(), Port.TextBlob("A3"));
+        Port.AssertEq(Pdfjob.JbWindowed(sheet), 0, "a chosen sheet: imposed");
+        Pdfjob.JbSet(sig, Pdfjob.JbSignature(), Port.TextBlob("4"));
+        Port.AssertEq(Pdfjob.JbWindowed(sig), 0, "a signature: imposed");
+        Pdfjob.JbSet(creep, Pdfjob.JbCreep(), Port.TextBlob("1pt"));
+        Port.AssertEq(Pdfjob.JbWindowed(creep), 0, "creep: imposed");
+        Pdfjob.JbSet(conv, Pdfjob.JbColorConversion(), Port.TextBlob("cmyk"));
+        Port.AssertEq(Pdfjob.JbWindowed(conv), 0, "a colour conversion");
+        Pdfjob.JbSet(pdfx, Pdfjob.JbPdfX(), Port.TextBlob("PDF/X-4"));
+        Port.AssertEq(Pdfjob.JbWindowed(pdfx), 0, "a PDF/X claim");
+        Pdfjob.JbSet(cond, Pdfjob.JbOutputCondition(), Port.TextBlob("FOGRA39"));
+        Port.AssertEq(Pdfjob.JbWindowed(cond), 0, "an output condition");
+        Pdfjob.JbSet(fx, Pdfjob.JbFacturX(), Port.TextBlob("MINIMUM"));
+        Port.AssertEq(Pdfjob.JbWindowed(fx), 0, "Factur-X");
+        Pdfjob.JbIntent(intent, Port.TextBlob("icc"));
+        Port.AssertEq(Pdfjob.JbWindowed(intent), 0, "an output intent");
+        Pdfjob.JbSet(after, Pdfjob.JbObjectStreams(), Port.TextBlob("on"));
+        Pdfjob.JbAttach(after, Port.TextBlob("a.txt"), Port.TextBlob("x"), Port.TextBlob(""), Port.TextBlob(""), Port.TextBlob(""), Port.TextBlob(""));
+        Pdfjob.JbSet(after, Pdfjob.JbSheetSize(), Port.TextBlob("A3"));
+        Port.AssertEq(Pdfjob.JbWindowed(after), 0, "a refused input after carried ones");
+    }
 }

@@ -1270,7 +1270,11 @@ final class Emitfile {
         // file's last bytes handed to the host's sink (BG1a): a host that
         // installed one finds `out` empty and every byte in its sink.
         int answer = efEmitHeld(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, job, kids, pgen, gcx, state, recipe, fontSizes, lens, cursorState, index, sizes, psheet, fxref, pics, kseen, pairs, cmap);
-        efSinkRest(out);
+        // D1884: but not a held file's prefix after a window that is not the
+        // last; the next window appends to it.
+        if ((Port.cellsLen(cursorState) == 0) || ((Pull.plLast(cursorState) == 1) || (Pdfdl.pdStreamsFile(job) == 1))) {
+            efSinkRest(out);
+        }
         return answer;
     }
     public static int efEmitHeld(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells out, Port.Cells limitBudget, Port.Cells preferences, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells recipe, Port.Cells fontSizes, Port.Cells lens, Port.Cells cursorState, Port.Cells index, Port.Cells sizes, Port.Cells psheet, Port.Cells fxref, Port.Cells pics, Port.Cells kseen, Port.Cells pairs, Port.Cells cmap) {
@@ -1346,8 +1350,15 @@ final class Emitfile {
         Emitloop.epPagesFile(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, efWrapOneUp(job), out, fxref, Pdfdl.pdStreamsFile(job), pics, plan, recipe, boxes, kids, nodes, attrs, text, t, rows, fontSizes, lens, zout, ztmp, zst, zhead, zprev, zbest, ztoks, uni, cursorState, kseen, pairs);
         if (Port.cellsLen(cursorState) > 0) {
             efMergeMap(cmap, uni, cursorState);
+            // D1884: a window that is not the last hands what it wrote to the
+            // sink only when the file streams (`pd-streams-file`). A held file
+            // (object streams, encryption, PDF/X, a PDF/A or UA claim) stays in
+            // `out`, which the host carries to the next window as it carries
+            // `fxref`: the end repacks or rewrites the whole file by offset.
             if (Pull.plLast(cursorState) == 0) {
-                Pdfwrite.pwFlush(out, fxref);
+                if (Pdfdl.pdStreamsFile(job) == 1) {
+                    Pdfwrite.pwFlush(out, fxref);
+                }
                 return 1;
             }
         } else {

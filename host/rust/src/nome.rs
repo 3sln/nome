@@ -1663,6 +1663,12 @@ struct GenWindow {
     st: port::Cells,
     summary: port::Cells,
     pdf: [port::Cells; 8],
+    // The file's bytes so far when it is held to the end (object streams,
+    // encryption, PDF/X, a claim: `pd-streams-file` 0), which the next window
+    // appends to (D1884). Empty while the file streams.
+    held: port::Cells,
+    // The job with the render's one entropy draw, from the first write window.
+    job: Option<port::Cells>,
     account: port::Cells,
     closer: GenCloser,
     frame: Frame,
@@ -1676,6 +1682,25 @@ struct GenWindow {
     streamed: bool,
     // The chunk of this pass a decline names.
     at: i32,
+}
+
+/// What a windowed eager render reports of its write windows' projections
+/// (D1885; `Engine::try_render_eager`).
+#[derive(Default)]
+struct EagerReport {
+    packs: bool,
+    joined: port::Cells,
+}
+
+impl EagerReport {
+    /// One write window's warnings; false where the joined ones could not be
+    /// the whole render's.
+    fn take(&mut self, p: &mut Projection) -> bool {
+        if !p.missing_hyphenation.is_empty() || !p.missing_segmentation.is_empty() || !p.prince_compat.is_empty() { return false; }
+        if p.missing == 0 { return true; }
+        if self.packs { return false; }
+        projloop::pj_missing_join(&mut self.joined, &mut p.missing_pairs, p.missing_more) == 0
+    }
 }
 
 impl GenWindow {
@@ -2162,6 +2187,10 @@ pub struct Projection {
     /// The same characters as a pack request reads them, each CJK one with
     /// its content language's region (D1473).
     missing_wants: String,
+    /// The same characters portable across documents (D1885,
+    /// `pj-missing-pairs`): a windowed render joins its windows' lists.
+    missing_pairs: port::Cells,
+    missing_more: i32,
     missing_hyphenation: String,
     missing_segmentation: String,
     prince_compat: String,
@@ -3021,6 +3050,29 @@ impl Engine {
         guarded(|| { let _scope = self.scope(); self.gens.values().all(|g| g.replayable) && self.render_windows(w, false, source, m, &mut GenMemo::default()) })
     }
 
+    /// The CLI's eager route (EW2, D1885): `render`'s windowed form of an
+    /// eager ledger (D1876) into `w`, answering the warnings the staged path
+    /// would have printed -- the missing-glyph count and words, joined over
+    /// the windows (`pj-missing-join`) -- or `None` when the document is not
+    /// windowed, in which case `w` may hold a prefix the caller discards
+    /// before it renders the staged way. Declines (`None`) where the windows
+    /// cannot answer as the whole render does: a missing-hyphenation or
+    /// -segmentation warning, a missing glyph under `packs` (the caller's
+    /// pack answer reads the whole projection), a join `pj-missing-join`
+    /// refuses.
+    #[doc(hidden)]
+    pub fn try_render_eager(&self, w: &mut dyn std::io::Write, source: &str, m: Medium, packs: bool) -> std::result::Result<Option<(i32, String)>, Error> {
+        guarded(|| {
+            let _scope = self.scope();
+            let mut r = EagerReport { packs, ..Default::default() };
+            if !self.render_eager(w, false, source, m, Some(&mut r)) { return None; }
+            if port::cells_len(&r.joined) == 0 { return Some((0, String::new())); }
+            let mut words = Vec::new();
+            let count = projloop::pj_pairs_text(&mut r.joined, 0, &mut words);
+            Some((count, String::from_utf8_lossy(&words).into_owned()))
+        })
+    }
+
     fn window_source(&self, source: &str, tag: &str) -> bool {
         self.cfg.expanders.len() == 1 && self.cfg.expanders[0].name == tag
             && self.cfg.packs_answer.is_none() && self.only_window_setting()
@@ -3129,10 +3181,9 @@ impl Engine {
     /// No setting but `eager-window-pages`, which only picks the route (EW2,
     /// D1876); any other keeps the whole path, as the generator's windows do.
     fn only_window_setting(&self) -> bool {
-        // Nor any of the job's non-numeric settings and attachments, whose
-        // writer state the windows do not carry (D1876: `object-streams`
-        // crashed a windowed write pass).
-        port::cells_len(&self.cfg.job) == 0 && self.cfg.settings.iter().all(|&(k, _)| k == crate::nome::settings::sk_eager_window_pages())
+        // Nor a job input the windows' writer does not carry (`jb-windowed`,
+        // D1884: object streams, encryption and attachments it does).
+        crate::nome::pdfjob::jb_windowed(&mut self.cfg.job.clone()) == 1 && self.cfg.settings.iter().all(|&(k, _)| k == crate::nome::settings::sk_eager_window_pages())
     }
 
     /// BG2b-4b EW2 (D1876; see the Go host's eagerwin.go): an eager document
@@ -3142,7 +3193,7 @@ impl Engine {
     /// rows it holds and the tail expanded as a small document. The resident
     /// rows are one byte range [lo, hi) of the rows. false before any byte:
     /// the caller renders the document whole.
-    fn render_eager(&self, w: &mut dyn std::io::Write, streamed: bool, source: &str, m: Medium) -> bool {
+    fn render_eager(&self, w: &mut dyn std::io::Write, streamed: bool, source: &str, m: Medium, mut report: Option<&mut EagerReport>) -> bool {
         if !self.gens.is_empty() || !self.cfg.expanders.is_empty() || self.cfg.packs_answer.is_some()
             || self.cfg.sheets.len() > 1 || !self.only_window_setting() { return false; }
         let src = source.as_bytes();
@@ -3201,6 +3252,12 @@ impl Engine {
                     }
                     if pull::pl_phase(&mut ctl.st) == 2 {
                         if let Some(mut p) = projection {
+                            if let Some(r) = report.as_deref_mut() {
+                                if !r.take(&mut p) {
+                                    win = d.gens.window.take().unwrap();
+                                    return win.eager_decline();
+                                }
+                            }
                             self.emit_to_unguarded(w, &mut p, &mut d, true);
                         }
                     }
@@ -3222,7 +3279,7 @@ impl Engine {
     /// `Packs` answer runs again shares it.
     fn render_to_with(&self, w: &mut dyn std::io::Write, source: &str, m: Medium, mut memo: GenMemo) {
         let _scope=self.scope();
-        if self.render_windows(w, true, source, m, &mut memo) || self.render_eager(w, true, source, m) { return; }
+        if self.render_windows(w, true, source, m, &mut memo) || self.render_eager(w, true, source, m, None) { return; }
         let mut d = self.expand_with(source, true, memo);
         d.render_owned = true;
         d.resolve_unguarded(self);
@@ -3303,7 +3360,12 @@ impl Engine {
         // D1405: the document's profiles ride in its own copy of the job.
         let mut job=self.cfg.job.clone();
         if port::cells_len(&d.profiles) > 0 { let mut own=port::Cells::new(); crate::nome::pdfjob::jb_with_profiles(&mut job,&mut d.profiles,&mut own); job=own; }
-        let mut job=self.cfg.with_entropy(job);
+        // D1884: ONE ENTROPY DRAW A RENDER. The windows' file is one file, so
+        // its keys and identifier come from the first write window's draw.
+        let mut job = match d.gens.window.as_mut() {
+            Some(win) => win.job.get_or_insert_with(|| self.cfg.with_entropy(job)).clone(),
+            None => self.cfg.with_entropy(job),
+        };
         let mut spill: Box<dyn Spill> = match &self.cfg.spill {
             None => Box::new(MemorySpill::default()),
             Some(open) => match open() {
@@ -3314,22 +3376,26 @@ impl Engine {
         let mut put = |b: &[u8]| sink.put(b);
         let scope = port::EmissionScope::enter(port::Emission::new(&mut put, &mut *spill));
         let mut scratch: (port::Cells, [port::Cells; 8]) = Default::default();
-        let (st, [index, sizes, sheets, xref, pics, seen, pairs, cmap]) = match d.gens.window.as_mut() {
-            Some(win) => (&mut win.st, &mut win.pdf),
-            None => { let (ctl, pdf) = &mut scratch; (ctl, pdf) },
+        // D1884: a window's `out` is its held file's prefix, which kin keeps
+        // after a window that is not the last when the file is held; the
+        // last window's `ef-sink-rest` drains it.
+        let windowed = d.gens.window.is_some();
+        let (st, [index, sizes, sheets, xref, pics, seen, pairs, cmap], out) = match d.gens.window.as_mut() {
+            Some(win) => (&mut win.st, &mut win.pdf, &mut win.held),
+            None => { let (ctl, pdf) = &mut scratch; (ctl, pdf, &mut out) },
         };
         let answer = emitfile::ef_step(&mut paint.steps, &mut paint.colours, &mut paint.borders,
             &mut paint.radii, &mut paint.images, &mut paint.lattice, &mut paint.index,
             &mut p.placed, &mut p.windows, &mut p.frags, &mut p.texts, &mut p.runs,
             p.mode, &mut p.geo, p.prog, pages, &pb, &mut p.svg, bg_base, &fb, &mut p.uni,
             &mut boxes, &mut d.nodes, &mut d.attrs, &mut d.text, &d.ut_text, &mut d.ut_rows,
-            baseurl.as_bytes(), &mut d.link_rows, &mut paint.tags, &mut out, &mut raster_budget, &mut d.cw[8],
+            baseurl.as_bytes(), &mut d.link_rows, &mut paint.tags, out, &mut raster_budget, &mut d.cw[8],
             &mut job, &mut kids, d.pgen.as_mut().unwrap(), &mut d.gcx, &mut p.state,
             &mut paint.plan, &mut d.ut_sizes, &mut d.ut_lens, st, index, sizes, sheets, xref, pics, seen, pairs, cmap);
         drop(scope);
         d.boxes = Some((boxes, kids, root));
         // Anything the port left in `out` (none while an emission is installed).
-        if port::cells_len(&out) > 0 {
+        if !windowed && port::cells_len(&out) > 0 {
             let file: Vec<u8> = (0..port::cells_len(&out)).map(|i| port::cells_at(&out, i) as u8).collect();
             if let Err(e) = put(&file) {
                 panic!("sink-failed: the output writer refused the file's bytes: {}", e);
@@ -3360,7 +3426,7 @@ impl Engine {
         if self.render_windows(&mut file, false, source, m, &mut memo) { return file; }
         // EW2 (D1876): an eager ledger above `eager-window-pages`.
         let mut file = Vec::new();
-        if self.render_eager(&mut file, false, source, m) { return file; }
+        if self.render_eager(&mut file, false, source, m, None) { return file; }
         let mut d = self.expand_with(source, true, memo);
         d.render_owned = true;
         d.resolve_unguarded(self);
@@ -3524,6 +3590,8 @@ impl Engine {
             missing: port::cells_at(&info, projloop::pj_info_missing()),
             missing_text: String::new(),
             missing_wants: String::new(),
+            missing_pairs: port::Cells::new(),
+            missing_more: 0,
             missing_hyphenation: String::new(),
             missing_segmentation: String::new(),
             prince_compat: String::new(),
@@ -3555,6 +3623,8 @@ impl Engine {
             let mut msg = Vec::new();
             projloop::pj_missing_text(&mut info, &d.ut_text, &mut d.ut_rows, &mut msg);
             projection.missing_text = String::from_utf8_lossy(&msg).to_string();
+            projloop::pj_missing_pairs(&mut info, &d.ut_text, &mut d.ut_rows, &mut projection.missing_pairs);
+            projection.missing_more = port::cells_at(&info, projloop::pj_info_missing_more());
             let mut wants = Vec::new();
             projloop::pj_missing_wants(&mut info, &mut d.nodes, &mut d.attrs, &mut d.text, &mut wants);
             projection.missing_wants = String::from_utf8_lossy(&wants).to_string();

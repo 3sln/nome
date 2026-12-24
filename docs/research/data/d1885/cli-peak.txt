@@ -1,0 +1,43 @@
+# D1885: the CLI on financial.py --pages 2000 (1,977 pages), one run each, one at a time, loaded machine (load ~50).
+# /usr/bin/time -l; whole = the same binary with --setting eager-window-pages=1000000 (the staged path, as before D1885); --offline.
+# sha256 of both PDFs:
+41105df6f405879530a41276e11ecf80d9429a2e3860814c9d2b051a707dffc8  whole.pdf
+41105df6f405879530a41276e11ecf80d9429a2e3860814c9d2b051a707dffc8  win.pdf
+## whole
+      203.92 real        36.27 user         1.79 sys
+          1530576896  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              249924  page reclaims
+                   0  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  34  voluntary context switches
+               91528  involuntary context switches
+        355457123739  instructions retired
+         74158488075  cycles elapsed
+          1266864896  peak memory footprint
+## windowed (default threshold)
+      632.38 real        82.29 user         4.42 sys
+           290275328  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              171405  page reclaims
+                   0  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  21  voluntary context switches
+              406048  involuntary context switches
+        803975187998  instructions retired
+        169968162850  cycles elapsed
+            97290240  peak memory footprint

@@ -1,0 +1,121 @@
+;; D1885: the missing-glyph warning of a windowed render. `pj-pairs-text` words
+;; a portable list (character, family text) as `pj-missing-text` always has --
+;; D1299's own example is the first law -- and `pj-missing-join` joins the
+;; windows' lists into the whole render's, or answers 1 where it cannot.
+(ns nome.missingjointest
+  (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-blob bytes-len bytes-at]]
+            [nome.port :refer [cells-push cells-len cells-at blob-len blob-u8]]
+            [nome.test :refer [deftest assert-eq text-blob]]
+            [nome.projloop :refer [pj-pairs-text pj-missing-join]]
+            [nome.textfaces :refer [tf-missing-cap]]
+            [kin.lang :refer [defn return let set while if do comment + < == !=]]))
+
+(defn ^I32 entry [^:mut ^Cells out ^I32 cp ^Blob family]
+  (comment "One list entry: the character and its family text's bytes.")
+  (cells-push out cp)
+  (cells-push out (blob-len family))
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len family)) (do (cells-push out (blob-u8 family i)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 bare [^:mut ^Cells out ^I32 cp]
+  (comment "An entry whose element computes no family text.")
+  (cells-push out cp)
+  (cells-push out -1)
+  (return 0))
+
+(defn ^I32 same-words [^Bytes got ^Blob want]
+  (if (!= (bytes-len got) (blob-len want)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (bytes-len got))
+      (do (if (!= (bytes-at got i) (blob-u8 want i)) (return 0)) (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 worded [^Cells pairs ^I32 more ^Blob want]
+  (let [^Bytes out (new-bytes)]
+    (pj-pairs-text pairs more out)
+    (return (same-words out want))))
+
+(defn ^I32 same-text [^Cells a ^Cells b]
+  (comment "1 when two lists word to the same warning.")
+  (let [^Bytes x (new-bytes) ^Bytes y (new-bytes)]
+    (pj-pairs-text a 0 x)
+    (pj-pairs-text b 0 y)
+    (if (!= (bytes-len x) (bytes-len y)) (return 0))
+    (let [^:mut ^I32 i 0]
+      (while (< i (bytes-len x))
+        (do (if (!= (bytes-at x i) (bytes-at y i)) (return 0)) (set i (+ i 1)))))
+    (return 1)))
+
+;; D1299's example, from the met order 4E2E, 4E2D, 6587: sorted, the
+;; consecutive pair a range, one family list after the group.
+(deftest test-pairs-text-words-d1299s-example
+  (let [^Cells l (new-cells)]
+    (entry l 20014 (text-blob "Inter, sans-serif"))
+    (entry l 20013 (text-blob "Inter, sans-serif"))
+    (entry l 25991 (text-blob "Inter, sans-serif"))
+    (assert-eq (worded l 0 (text-blob "U+4E2D-U+4E2E U+6587 (font-family: Inter, sans-serif)")) 1
+               "sorted, ranged, one family list")
+    (assert-eq (worded l 1 (text-blob "U+4E2D-U+4E2E U+6587 (font-family: Inter, sans-serif); and more")) 1
+               "a full list says so")))
+
+(deftest test-pairs-text-groups-by-family
+  (let [^Cells l (new-cells) ^Cells m (new-cells)]
+    (entry l 66 (text-blob "B"))
+    (entry l 65 (text-blob "A"))
+    (assert-eq (worded l 0 (text-blob "U+0041 (font-family: A); U+0042 (font-family: B)")) 1
+               "consecutive characters of two families are two groups")
+    (bare m 65)
+    (bare m 66)
+    (entry m 67 (text-blob "C"))
+    (assert-eq (worded m 0 (text-blob "U+0041-U+0042 (font-family: ); U+0043 (font-family: C)")) 1
+               "no family text is a family of its own")))
+
+;; THE JOIN IS THE WHOLE LIST: a list cut into windows that overlap (each
+;; holds the frame's characters, and a carried row is in two) joins to what
+;; the whole list words to.
+(deftest test-join-of-windows-is-the-whole-list
+  (let [^Cells whole (new-cells) ^Cells w1 (new-cells) ^Cells w2 (new-cells) ^Cells w3 (new-cells)
+        ^Cells joined (new-cells)]
+    (entry whole 74 (text-blob "F"))
+    (entry whole 65 (text-blob "R"))
+    (entry whole 66 (text-blob "R"))
+    (entry whole 90 (text-blob "T"))
+    (entry whole 67 (text-blob "R"))
+    (comment "the frame's J, rows' A and B, the tail's Z")
+    (entry w1 74 (text-blob "F")) (entry w1 65 (text-blob "R")) (entry w1 90 (text-blob "T"))
+    (comment "the frame, a carried row's A, a new row's B and C, the tail")
+    (entry w2 74 (text-blob "F")) (entry w2 65 (text-blob "R")) (entry w2 66 (text-blob "R"))
+    (entry w2 67 (text-blob "R")) (entry w2 90 (text-blob "T"))
+    (entry w3 90 (text-blob "T")) (entry w3 74 (text-blob "F"))
+    (assert-eq (pj-missing-join joined w1 0) 0 "the first window")
+    (assert-eq (pj-missing-join joined w2 0) 0 "the second, overlapping it")
+    (assert-eq (pj-missing-join joined w3 0) 0 "the third, met in another order")
+    (assert-eq (same-text joined whole) 1 "the windows' join words as the whole list")
+    (assert-eq (worded joined 0 (text-blob "U+0041-U+0043 (font-family: R); U+004A (font-family: F); U+005A (font-family: T)")) 1
+               "and that is the warning")))
+
+;; WHERE THE JOIN CANNOT BE THE WHOLE LIST it says so.
+(deftest test-join-refuses-what-the-whole-render-decides
+  (let [^Cells joined (new-cells) ^Cells a (new-cells) ^Cells b (new-cells) ^Cells c (new-cells)
+        ^Cells d (new-cells) ^Cells e (new-cells)]
+    (entry a 65 (text-blob "R"))
+    (entry b 65 (text-blob "T"))
+    (bare c 65)
+    (entry d 65 (text-blob "R"))
+    (assert-eq (pj-missing-join joined a 0) 0 "a first window")
+    (assert-eq (pj-missing-join joined b 0) 1 "one character met in two families: which came first is the whole render's")
+    (assert-eq (pj-missing-join joined c 0) 1 "and a family against none")
+    (assert-eq (pj-missing-join joined d 0) 0 "the same family again joins")
+    (assert-eq (pj-missing-join joined e 1) 1 "a window whose own list was full")
+    (assert-eq (cells-len joined) 3 "the refused windows left the join as it was")))
+
+(deftest test-join-refuses-past-the-cap
+  (let [^Cells joined (new-cells) ^Cells a (new-cells) ^Cells b (new-cells) ^Cells c (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i (tf-missing-cap)) (do (entry a (+ 256 i) (text-blob "R")) (set i (+ i 1))))
+    (entry b 256 (text-blob "R"))
+    (entry c 100000 (text-blob "R"))
+    (assert-eq (pj-missing-join joined a 0) 0 "a list at the cap")
+    (assert-eq (pj-missing-join joined b 0) 0 "a character already there adds nothing")
+    (assert-eq (pj-missing-join joined c 0) 1 "one more than the whole render lists")))

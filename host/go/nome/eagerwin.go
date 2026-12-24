@@ -17,19 +17,21 @@ package nome
 import (
 	"io"
 
+	"nome/pdfjob"
 	"nome/port"
 	"nome/pull"
 	"nome/settings"
 )
 
-// onlyWindowSetting: no job setting but `eager-window-pages` itself, which
-// only decides the route. Any other (PDF/UA, PDF/A, forms, imposition ...)
-// keeps the whole path, as the generator's windows do; so does any of the
-// job's non-numeric settings and attachments (encryption, object streams,
-// Factur-X, an output intent), whose writer state the windows do not carry
-// (D1876: `object-streams` crashed a windowed write pass).
+// onlyWindowSetting: no setting but `eager-window-pages` itself, which only
+// decides the route. Any other (PDF/UA, PDF/A, forms, imposition ...) keeps
+// the whole path, as the generator's windows do; so does a job input the
+// windows' writer does not carry (`jb-windowed`, D1884: it carries object
+// streams, encryption and attachments -- a held file stays in the window's
+// `out` to the end and the render draws entropy once -- and not imposition,
+// the colour job or Factur-X).
 func (c *Config) onlyWindowSetting() bool {
-	if c.job != nil && port.CellsLen(c.job) > 0 {
+	if c.job != nil && pdfjob.JbWindowed(c.job) == 0 {
 		return false
 	}
 	for k := range c.settings {

@@ -171,51 +171,108 @@ internal static class Projloop {
         }
         return 1;
     }
-    public static int PjMissingText(Port.Cells info, byte[] t, Port.Cells rows, Port.Bytes @out) {
-        // D1299: the missing-glyph warning in words, for a host to log:
-        // `U+4E2D-U+4E2E U+6587 (font-family: Inter, sans-serif)` -- the
-        // characters no face had in order, a run of consecutive ones as a
-        // range, each group followed by the family list its elements tried,
-        // then `and more` when the list was full. Empty when none.
+    public static int PjMissingPairs(Port.Cells info, byte[] t, Port.Cells rows, Port.Cells @out) {
+        // The listed characters in the order they were met, each as
+        // (character, n, the n bytes of the `font-family` text its element
+        // computes), n -1 when it computes none. Answers how many.
         if (Port.CellsLen(info) <= PjInfoMissingList()) {
             return 0;
         }
         int n = Port.CellsAt(info, PjInfoMissing());
-        Port.Cells cps = Port.NewCells();
-        Port.Cells els = Port.NewCells();
         int i = 0;
         while (i < n) {
             int cp = Port.CellsAt(info, PjInfoMissingList() + (i * 2));
-            int el0 = Port.CellsAt(info, (PjInfoMissingList() + (i * 2)) + 1);
-            int j = Port.CellsLen(cps);
-            Port.CellsPush(cps, cp);
-            Port.CellsPush(els, el0);
-            while ((j > 0) && (Port.CellsAt(cps, j - 1) > cp)) {
-                Port.CellsSet(cps, j, Port.CellsAt(cps, j - 1));
-                Port.CellsSet(els, j, Port.CellsAt(els, j - 1));
-                Port.CellsSet(cps, j - 1, cp);
-                Port.CellsSet(els, j - 1, el0);
-                j -= 1;
+            int el = Port.CellsAt(info, (PjInfoMissingList() + (i * 2)) + 1);
+            int from = Usedtext.UtFrom(t, rows, el, Usedtext.UsFontFamily());
+            int to = Usedtext.UtTo(t, rows, el, Usedtext.UsFontFamily());
+            Port.CellsPush(@out, cp);
+            if (from < 0) {
+                Port.CellsPush(@out, -1);
+            } else {
+                int b = from;
+                Port.CellsPush(@out, to - from);
+                while (b < to) {
+                    Port.CellsPush(@out, Port.BlobU8(t, b));
+                    b += 1;
+                }
             }
             i += 1;
         }
-        i = 0;
+        return n;
+    }
+    internal static int PjPairNext(Port.Cells pairs, int at) {
+        // Where the entry after the one at `at` starts.
+        if (Port.CellsAt(pairs, at + 1) < 0) {
+            return at + 2;
+        }
+        return (at + 2) + Port.CellsAt(pairs, at + 1);
+    }
+    internal static int PjPairSame(Port.Cells pairs, int a, int b) {
+        // 1 when entries `a` and `b` name the same family text (both none
+        // is the same), as `pj-same-family` answers for their elements.
+        int an = Port.CellsAt(pairs, a + 1);
+        if (an != Port.CellsAt(pairs, b + 1)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < an) {
+            if (Port.CellsAt(pairs, (a + 2) + i) != Port.CellsAt(pairs, (b + 2) + i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    internal static int PjPairAcross(Port.Cells xs, int a, Port.Cells ys, int b) {
+        // `pj-pair-same` for an entry of each of two lists.
+        int xn = Port.CellsAt(xs, a + 1);
+        if (xn != Port.CellsAt(ys, b + 1)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < xn) {
+            if (Port.CellsAt(xs, (a + 2) + i) != Port.CellsAt(ys, (b + 2) + i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int PjPairsText(Port.Cells pairs, int more, Port.Bytes @out) {
+        // D1299: the missing-glyph warning in words, for a host to log:
+        // `U+4E2D-U+4E2E U+6587 (font-family: Inter, sans-serif)` -- the
+        // characters no face had in order, a run of consecutive ones as a
+        // range, each group followed by the family list its elements tried,
+        // then `and more` when the list was full (`more` 1). Answers how many.
+        Port.Cells order = Port.NewCells();
+        int at = 0;
+        while (at < Port.CellsLen(pairs)) {
+            int j = Port.CellsLen(order);
+            Port.CellsPush(order, at);
+            while ((j > 0) && (Port.CellsAt(pairs, Port.CellsAt(order, j - 1)) > Port.CellsAt(pairs, at))) {
+                Port.CellsSet(order, j, Port.CellsAt(order, j - 1));
+                Port.CellsSet(order, j - 1, at);
+                j -= 1;
+            }
+            at = PjPairNext(pairs, at);
+        }
+        int n = Port.CellsLen(order);
+        int i = 0;
         while (i < n) {
-            int first = Port.CellsAt(cps, i);
+            int e = Port.CellsAt(order, i);
             int last = i;
-            while (((last + 1) < n) && ((Port.CellsAt(cps, last + 1) == (Port.CellsAt(cps, last) + 1)) && (PjSameFamily(t, rows, Port.CellsAt(els, i), Port.CellsAt(els, last + 1)) == 1))) {
+            while (((last + 1) < n) && ((Port.CellsAt(pairs, Port.CellsAt(order, last + 1)) == (Port.CellsAt(pairs, Port.CellsAt(order, last)) + 1)) && (PjPairSame(pairs, e, Port.CellsAt(order, last + 1)) == 1))) {
                 last += 1;
             }
-            PjHex(@out, first);
+            PjHex(@out, Port.CellsAt(pairs, e));
             if (last > i) {
                 Port.BytesPush(@out, 45);
-                PjHex(@out, Port.CellsAt(cps, last));
+                PjHex(@out, Port.CellsAt(pairs, Port.CellsAt(order, last)));
             }
-            if (((last + 1) == n) || (PjSameFamily(t, rows, Port.CellsAt(els, i), Port.CellsAt(els, last + 1)) == 0)) {
-                int el = Port.CellsAt(els, i);
-                int from = Usedtext.UtFrom(t, rows, el, Usedtext.UsFontFamily());
-                int to = Usedtext.UtTo(t, rows, el, Usedtext.UsFontFamily());
+            if (((last + 1) == n) || (PjPairSame(pairs, e, Port.CellsAt(order, last + 1)) == 0)) {
+                int fam = Port.CellsAt(pairs, e + 1);
                 int k = 0;
+                int c = 0;
                 //  (font-family: 
                 Port.BytesPush(@out, 32);
                 Port.BytesPush(@out, 40);
@@ -223,12 +280,9 @@ internal static class Projloop {
                     Port.BytesPush(@out, PjLabel(k));
                     k += 1;
                 }
-                if (from >= 0) {
-                    int b = from;
-                    while (b < to) {
-                        Port.BytesPush(@out, Port.BlobU8(t, b));
-                        b += 1;
-                    }
+                while (c < fam) {
+                    Port.BytesPush(@out, Port.CellsAt(pairs, (e + 2) + c));
+                    c += 1;
                 }
                 Port.BytesPush(@out, 41);
                 if ((last + 1) < n) {
@@ -240,7 +294,7 @@ internal static class Projloop {
             }
             i = last + 1;
         }
-        if (Port.CellsAt(info, PjInfoMissingMore()) == 1) {
+        if (more == 1) {
             Port.BytesPush(@out, 59);
             Port.BytesPush(@out, 32);
             Port.BytesPush(@out, 97);
@@ -253,6 +307,62 @@ internal static class Projloop {
             Port.BytesPush(@out, 101);
         }
         return n;
+    }
+    public static int PjMissingText(Port.Cells info, byte[] t, Port.Cells rows, Port.Bytes @out) {
+        // The projection's own warning: its list made portable, then worded.
+        if (Port.CellsLen(info) <= PjInfoMissingList()) {
+            return 0;
+        }
+        Port.Cells pairs = Port.NewCells();
+        PjMissingPairs(info, t, rows, pairs);
+        return PjPairsText(pairs, Port.CellsAt(info, PjInfoMissingMore()), @out);
+    }
+    public static int PjMissingJoin(Port.Cells joined, Port.Cells pairs, int more) {
+        // D1885: one window's list (`pj-missing-pairs`) added to the windows'
+        // before it, a character already there kept where it is. The whole
+        // render lists every character any window does (each text is in some
+        // window) and words them by character, so the join is its list unless
+        // which element met a character first decides its family, or the cap
+        // cut the list. Answers 1 for those, and the caller renders whole: a
+        // window that listed more than it holds (`more` 1), a join past
+        // `tf-missing-cap`, a character two windows met in different families
+        // (every window holds the frame and the tail, so a character there and
+        // in a row is seen by both). Else 0.
+        if (more == 1) {
+            return 1;
+        }
+        int at = 0;
+        int count = 0;
+        while (at < Port.CellsLen(joined)) {
+            count += 1;
+            at = PjPairNext(joined, at);
+        }
+        at = 0;
+        while (at < Port.CellsLen(pairs)) {
+            int cp = Port.CellsAt(pairs, at);
+            int seen = 0;
+            int found = -1;
+            while ((seen < Port.CellsLen(joined)) && (found < 0)) {
+                if (Port.CellsAt(joined, seen) == cp) {
+                    found = seen;
+                }
+                seen = PjPairNext(joined, seen);
+            }
+            if (found >= 0) {
+                if (PjPairAcross(joined, found, pairs, at) == 0) {
+                    return 1;
+                }
+            } else {
+                int next = PjPairNext(pairs, at);
+                Port.CellsAppend(joined, pairs, at, next - at);
+                count += 1;
+                if (count > Textfaces.TfMissingCap()) {
+                    return 1;
+                }
+            }
+            at = PjPairNext(pairs, at);
+        }
+        return 0;
     }
     public static int PjMissingWants(Port.Cells info, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Bytes @out) {
         // D1473: the missing characters as a pack request reads them

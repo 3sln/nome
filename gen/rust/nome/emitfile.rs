@@ -1329,7 +1329,11 @@ pub fn ef_step(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells,
     // file's last bytes handed to the host's sink (BG1a): a host that
     // installed one finds `out` empty and every byte in its sink.
     let answer: i32 = ef_emit_held(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limit_budget, preferences, job, kids, pgen, gcx, state, recipe, font_sizes, lens, cursor_state, index, sizes, psheet, fxref, pics, kseen, pairs, cmap);
-    ef_sink_rest(out);
+    // D1884: but not a held file's prefix after a window that is not the
+    // last; the next window appends to it.
+    if (crate::port::cells_len(cursor_state) == 0) || ((pl_last(cursor_state) == 1) || (pd_streams_file(job) == 1)) {
+        ef_sink_rest(out);
+    }
     return answer;
 }
 pub(crate) fn ef_emit_held(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], uni: &mut crate::port::Cells, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, baseurl: &[u8], links: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, preferences: &mut crate::port::Cells, job: &mut crate::port::Cells, kids: &mut crate::port::Cells, pgen: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, recipe: &mut crate::port::Cells, font_sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells, mut index: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut psheet: &mut crate::port::Cells, mut fxref: &mut crate::port::Cells, mut pics: &mut crate::port::Cells, mut kseen: &mut crate::port::Cells, mut pairs: &mut crate::port::Cells, mut cmap: &mut crate::port::Cells) -> i32 {
@@ -1405,8 +1409,15 @@ pub(crate) fn ef_emit_held(steps: &mut crate::port::Cells, colours: &mut crate::
     ep_pages_file(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limit_budget, fields, xform, psheet, ef_wrap_one_up(job), out, fxref, pd_streams_file(job), pics, plan, recipe, boxes, kids, nodes, attrs, text, t, rows, font_sizes, lens, zout, ztmp, zst, zhead, zprev, zbest, ztoks, uni, cursor_state, kseen, pairs);
     if crate::port::cells_len(cursor_state) > 0 {
         ef_merge_map(cmap, uni, cursor_state);
+        // D1884: a window that is not the last hands what it wrote to the
+        // sink only when the file streams (`pd-streams-file`). A held file
+        // (object streams, encryption, PDF/X, a PDF/A or UA claim) stays in
+        // `out`, which the host carries to the next window as it carries
+        // `fxref`: the end repacks or rewrites the whole file by offset.
         if pl_last(cursor_state) == 0 {
-            pw_flush(out, fxref);
+            if pd_streams_file(job) == 1 {
+                pw_flush(out, fxref);
+            }
             return 1;
         }
     } else {

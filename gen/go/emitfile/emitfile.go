@@ -1391,7 +1391,11 @@ func EfStep(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *
 	// file's last bytes handed to the host's sink (BG1a): a host that
 	// installed one finds `out` empty and every byte in its sink.
 	var answer int32 = efEmitHeld(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, job, kids, pgen, gcx, state, recipe, fontSizes, lens, cursorState, index, sizes, psheet, fxref, pics, kseen, pairs, cmap)
-	efSinkRest(out)
+	// D1884: but not a held file's prefix after a window that is not the
+	// last; the next window appends to it.
+	if (port.CellsLen(cursorState) == 0) || ((pull.PlLast(cursorState) == 1) || (pdfdl.PdStreamsFile(job) == 1)) {
+		efSinkRest(out)
+	}
 	return answer
 }
 
@@ -1469,8 +1473,15 @@ func efEmitHeld(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 	emitloop.EpPagesFile(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, efWrapOneUp(job), out, fxref, pdfdl.PdStreamsFile(job), pics, plan, recipe, boxes, kids, nodes, attrs, text, t, rows, fontSizes, lens, zout, ztmp, zst, zhead, zprev, zbest, ztoks, uni, cursorState, kseen, pairs)
 	if int32(len(cursorStateV)) > 0 {
 		efMergeMap(cmap, uni, cursorState)
+		// D1884: a window that is not the last hands what it wrote to the
+		// sink only when the file streams (`pd-streams-file`). A held file
+		// (object streams, encryption, PDF/X, a PDF/A or UA claim) stays in
+		// `out`, which the host carries to the next window as it carries
+		// `fxref`: the end repacks or rewrites the whole file by offset.
 		if pull.PlLast(cursorState) == 0 {
-			pdfwrite.PwFlush(out, fxref)
+			if pdfdl.PdStreamsFile(job) == 1 {
+				pdfwrite.PwFlush(out, fxref)
+			}
 			return 1
 		}
 	} else {

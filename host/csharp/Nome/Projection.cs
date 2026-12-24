@@ -170,7 +170,10 @@ public sealed class Projection {
             Nome.Port.Cells boxes, Nome.Port.Cells nodes, Nome.Port.Cells attrs, Nome.Port.Cells text,
             byte[] t, Nome.Port.Cells rows, byte[] baseurl, Nome.Port.Cells links, Nome.Port.Cells output, Nome.Port.Cells sourceBudget, Nome.Port.Cells preferences, Nome.Port.Cells job,
             Nome.Port.Cells kids, Nome.Port.Cells pgen, Nome.Port.Cells gcx, Nome.Port.Cells sizes, Nome.Port.Cells lens, Nome.Engine.GenWindow win) {
-        if (win == null) win = new Nome.Engine.GenWindow();
+        // D1884: a window writes into its held file's prefix, which kin keeps
+        // after a window that is not the last when the file is held; the last
+        // window's `EfSinkRest` drains it. The caller's `output` stays empty.
+        if (win == null) win = new Nome.Engine.GenWindow(); else output = win.held;
         Nome.Port.Cells rasterBudget=Nome.Port.NewCells();Nome.Limits.LkBudgetCopy(sourceBudget,rasterBudget);
         return Nome.Emitfile.EfStep(pin.Steps, pin.Colours, pin.Borders, pin.Radii,
             pin.Images, pin.Lattice, pin.Index, placed, windows, frags, texts, runs,

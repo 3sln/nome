@@ -247,3 +247,58 @@ fn test_too_few_random_bytes_are_refused() {
     crate::port::assert_throws("thirty-one bytes: entropy-unavailable", || { pc_seed(short, id, st); });
     crate::port::assert_no_throw("thirty-two bytes key the generator", || { pc_seed(whole, id, st); });
 }
+#[test]
+fn test_windowed_job_inputs() {
+    let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let held: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let own: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let withprof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let numeric: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sheet: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sig: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let creep: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let conv: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pdfx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cond: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intent: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let after: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(jb_windowed(none), 1, "an empty job");
+    jb_set(held, jb_object_streams(), &crate::port::text_blob("on")[..]);
+    jb_set(held, jb_encryption(), &crate::port::text_blob("aes-256")[..]);
+    jb_set(held, jb_user_password(), &crate::port::text_blob("u")[..]);
+    jb_set(held, jb_owner_password(), &crate::port::text_blob("o")[..]);
+    jb_set(held, jb_permissions(), &crate::port::text_blob("print")[..]);
+    jb_set(held, jb_rendering_intent(), &crate::port::text_blob("perceptual")[..]);
+    jb_set(held, jb_black_point_compensation(), &crate::port::text_blob("on")[..]);
+    jb_attach(held, &crate::port::text_blob("a.txt")[..], &crate::port::text_blob("x")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("")[..]);
+    crate::port::assert_eq(jb_windowed(held), 1, "object streams, encryption, attachments, the colour words");
+    jb_with_entropy(held, &crate::port::text_blob("0123456789abcdef0123456789abcdef")[..], own);
+    crate::port::assert_eq(jb_windowed(own), 1, "and the engine's random bytes");
+    crate::port::cells_push(prof, 7);
+    jb_with_profiles(held, prof, withprof);
+    crate::port::assert_eq(jb_windowed(withprof), 0, "a document's colour profiles");
+    jb_put_option(numeric, 3, 1);
+    crate::port::assert_eq(jb_windowed(numeric), 0, "a numeric output choice");
+    jb_set(sheet, jb_sheet_size(), &crate::port::text_blob("A3")[..]);
+    crate::port::assert_eq(jb_windowed(sheet), 0, "a chosen sheet: imposed");
+    jb_set(sig, jb_signature(), &crate::port::text_blob("4")[..]);
+    crate::port::assert_eq(jb_windowed(sig), 0, "a signature: imposed");
+    jb_set(creep, jb_creep(), &crate::port::text_blob("1pt")[..]);
+    crate::port::assert_eq(jb_windowed(creep), 0, "creep: imposed");
+    jb_set(conv, jb_color_conversion(), &crate::port::text_blob("cmyk")[..]);
+    crate::port::assert_eq(jb_windowed(conv), 0, "a colour conversion");
+    jb_set(pdfx, jb_pdf_x(), &crate::port::text_blob("PDF/X-4")[..]);
+    crate::port::assert_eq(jb_windowed(pdfx), 0, "a PDF/X claim");
+    jb_set(cond, jb_output_condition(), &crate::port::text_blob("FOGRA39")[..]);
+    crate::port::assert_eq(jb_windowed(cond), 0, "an output condition");
+    jb_set(fx, jb_factur_x(), &crate::port::text_blob("MINIMUM")[..]);
+    crate::port::assert_eq(jb_windowed(fx), 0, "Factur-X");
+    jb_intent(intent, &crate::port::text_blob("icc")[..]);
+    crate::port::assert_eq(jb_windowed(intent), 0, "an output intent");
+    jb_set(after, jb_object_streams(), &crate::port::text_blob("on")[..]);
+    jb_attach(after, &crate::port::text_blob("a.txt")[..], &crate::port::text_blob("x")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("")[..]);
+    jb_set(after, jb_sheet_size(), &crate::port::text_blob("A3")[..]);
+    crate::port::assert_eq(jb_windowed(after), 0, "a refused input after carried ones");
+}

@@ -661,6 +661,43 @@ func financialOracle() {
 			panic(fmt.Sprintf("financial %s: %d opens, %d measure windows, %d writes; want 2, 0, more than 1", name, opens, measures, writes))
 		}
 		fmt.Printf("  ok generator financial %s: %d opens, %d measure windows, %d emissions, %d bytes identical to the drained and plain ledger\n", name, opens, measures, writes, len(got))
+		// D1884: THE GENERATOR'S WINDOWS UNDER THE JOB INPUTS THEY NOW
+		// ADMIT (`jb-windowed` guards both routes): object streams and
+		// encryption (a counting entropy source, one draw a render) windowed
+		// = the plain ledger's whole render under the same job.
+		for _, job := range [][]string{{"object-streams", "on"}, {"object-streams", "on", "encryption", "aes-256", "user-password", "ledger"}} {
+			jobbed := func(gen bool) ([]byte, int) {
+				cfg := nome.NewConfig()
+				for i := 0; i+1 < len(job); i += 2 {
+					cfg.Setting(job[i], job[i+1])
+				}
+				cfg.Entropy(&countingSource{next: 3})
+				src := plain
+				if gen {
+					src = report
+					cfg.Generator("x-ledger", func(*nome.Context) (nome.Frame, nome.Generator, error) {
+						rows, err := openCSV(dir, template)
+						return nome.Frame{Head: head, Tail: tail}, rows, err
+					}, nome.GenOptions{Replayable: true})
+				} else {
+					cfg.Setting("eager-window-pages", "1000000")
+				}
+				writes := 0
+				nome.ObserveWindow(func(buf []byte, cut, phase int32) {
+					if phase == 2 {
+						writes++
+					}
+				})
+				defer nome.ObserveWindow(nil)
+				return mustBytes(mustEngine(cfg).Render(src, m)), writes
+			}
+			ref, w0 := jobbed(false)
+			win, w1 := jobbed(true)
+			if w0 != 0 || w1 < 2 || !bytes.Equal(win, ref) {
+				panic(fmt.Sprintf("financial %s with %v: %d windows written, %d vs %d bytes", name, job, w1, len(win), len(ref)))
+			}
+			fmt.Printf("  ok generator financial %s with %s: windowed (%d writes) = the plain ledger's whole render, %d bytes\n", name, strings.Join(job, " "), w1, len(ref))
+		}
 	}
 }
 
@@ -686,7 +723,20 @@ func eagerOracle() {
 			cfg.Setting("eager-window-pages", pages)
 		}
 		for i := 0; i+1 < len(also); i += 2 {
-			cfg.Setting(also[i], also[i+1])
+			switch also[i] {
+			case "attach":
+				cfg.Attach(nome.Attachment{Name: also[i+1], Data: []byte("ledger,total\n"), MIME: "text/csv", Relationship: "Data"})
+			case "entropy":
+				// A counting source: an encrypting render's file is then a
+				// function of its input, so windowed = whole is a byte
+				// comparison, and a second draw reads other bytes than the
+				// first -- the windows must draw once (D1884), as the whole
+				// render does. (`FixedEntropy` answers every draw alike.)
+				seed, _ := strconv.Atoi(also[i+1])
+				cfg.Entropy(&countingSource{next: byte(seed)})
+			default:
+				cfg.Setting(also[i], also[i+1])
+			}
 		}
 		writes := 0
 		nome.ObserveWindow(func(buf []byte, cut, phase int32) {
@@ -714,12 +764,41 @@ func eagerOracle() {
 			panic(fmt.Sprintf("eager %s: the default threshold wrote %d windows, want %s", name, w2, want))
 		}
 		fmt.Printf("  ok eager %s: windowed (%d writes forced, %d at the default) = whole, %d bytes\n", name, w1, w2, len(whole))
-		// ANY OTHER SETTING KEEPS THE WHOLE PATH, forced or not: a job's
-		// own (object streams, whose writer state the windows do not
-		// carry: windowed, the write pass crashed) and an installed one
-		// (PDF/UA's structure tree is a whole-document record, EW9).
-		if want == "-" && strings.Contains(name, "auto") {
-			for _, job := range [][]string{{"object-streams", "on"}, {"pdf-ua", "yes"}} {
+		if want != "-" {
+			continue
+		}
+		// THE JOB INPUTS THE WINDOWS' WRITER CARRIES (D1884, `jb-windowed`),
+		// in each width form: a held file -- object streams repack it,
+		// encryption rewrites it, with the render's one entropy draw -- stays
+		// in the window's `out` to the end; attachments and the colour words
+		// a conversion would read. Forced windowed (>= 2 writes) = whole:
+		// the held files in every width form, the rest in the auto one.
+		// Before D1884 the object-streams render crashed (index out of range
+		// in the xref: each window handed its part of a held file to the
+		// sink, so the pack read offsets past what was left).
+		jobs := [][]string{
+			{"object-streams", "on"},
+			{"encryption", "aes-256", "user-password", "ledger", "permissions", "print", "entropy", "7"},
+		}
+		if strings.Contains(name, "auto") {
+			jobs = append(jobs,
+				[]string{"object-streams", "on", "encryption", "aes-256", "owner-password", "ledger", "entropy", "11"},
+				[]string{"attach", "ledger.csv"},
+				[]string{"rendering-intent", "perceptual", "black-point-compensation", "on"})
+		}
+		for _, job := range jobs {
+			ref, _ := render(src, "1000000", job...)
+			got, w := render(src, "0", job...)
+			if w < 2 || !bytes.Equal(got, ref) {
+				panic(fmt.Sprintf("eager %s with %v: %d windows written, %d vs %d bytes", name, job, w, len(got), len(ref)))
+			}
+			fmt.Printf("  ok eager %s with %s: windowed (%d writes) = whole, %d bytes\n", name, strings.Join(job, " "), w, len(ref))
+		}
+		// ANY OTHER KEEPS THE WHOLE PATH, forced or not: an imposed job
+		// (its pages read back from the spill as sheets) and an installed
+		// setting (PDF/UA's structure tree is a whole-document record, EW9).
+		if strings.Contains(name, "auto") {
+			for _, job := range [][]string{{"sheet-size", "A3 landscape"}, {"pdf-ua", "yes"}} {
 				ref, _ := render(src, "1000000", job...)
 				got, w := render(src, "0", job...)
 				if w != 0 || !bytes.Equal(got, ref) {
@@ -757,6 +836,17 @@ func eagerOracle() {
 		}
 	}
 	fmt.Printf("  ok eager: %d of %d tracked inputs pass the byte screen, each forced windowed = whole\n", screened, total)
+}
+
+// countingSource reads 0, 1, 2 ... from its seed, a different block each draw.
+type countingSource struct{ next byte }
+
+func (c *countingSource) Read(b []byte) (int, error) {
+	for i := range b {
+		b[i] = c.next
+		c.next++
+	}
+	return len(b), nil
 }
 
 func mustEngine(c *nome.Config) *nome.Engine {

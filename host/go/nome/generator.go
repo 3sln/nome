@@ -231,13 +231,20 @@ func size32(n int) int32 {
 type genWindow struct {
 	st, summary port.Cells
 	pdf         [8]port.Cells
-	frame       Frame
-	rows        Generator
-	account     *port.Cells
-	buf         []byte
-	index       int32
-	invalid     bool
-	once        bool
+	// held: the file's bytes so far when it is held to the end -- object
+	// streams, encryption, PDF/X or a claim (`pd-streams-file` 0) -- which
+	// the next window appends to (D1884). Empty while the file streams.
+	held port.Cells
+	// job: the job with the render's one entropy draw, from the first write
+	// window (D1884).
+	job     *port.Cells
+	frame   Frame
+	rows    Generator
+	account *port.Cells
+	buf     []byte
+	index   int32
+	invalid bool
+	once    bool
 	// streamed: the write pass goes straight to the embedder's writer, so a
 	// decline after its first window cannot fall back (B37).
 	streamed bool

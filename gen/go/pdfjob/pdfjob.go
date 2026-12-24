@@ -950,6 +950,35 @@ func JbProfileTable(job *port.Cells, out *port.Cells) int32 {
 	return 0
 }
 
+func JbWindowed(job *port.Cells) int32 {
+	jobV := job.V
+	// 1 when every record of the job is one the windows carry.
+	var at int32 = 0
+	for at < int32(len(jobV)) {
+		var rec int32 = jobV[at]
+		if rec == 1 {
+			var kind int32 = jobV[at+1]
+			if kind == JbFacturX() {
+				return 0
+			}
+			if kind > JbObjectStreams() {
+				if kind < JbRenderingIntent() {
+					return 0
+				}
+			}
+			if kind > JbBlackPointCompensation() {
+				return 0
+			}
+		} else if rec != 2 {
+			if rec != 5 {
+				return 0
+			}
+		}
+		at = jbNext(job, at)
+	}
+	return 1
+}
+
 func JbPdfx(job *port.Cells) int32 {
 	jobV := job.V
 	// The PDF/X claim: 0 none, 1 PDF/X-1a:2003, 3 PDF/X-3:2003, 4 PDF/X-4.

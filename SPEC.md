@@ -720,10 +720,16 @@ tree made must be numbered after everything that outlives it.
   `pl-safe` refuses), the bytes between it and the last `</tbody></table>` pass
   `pl-chunk` (plain `tr`/`td` rows of text), and the rest after it passes
   `pl-safe`. The engine must have no expander or generator, no `Packs`, at most
-  one user sheet, no setting but `eager-window-pages`, and an empty job (no
-  encryption, object streams, Factur-X, attachment or output intent -- with
-  object streams the windowed write pass is not the whole one's, D1876; the
-  rule guards the generator's windows too). The document is
+  one user sheet, no setting but `eager-window-pages`, and a job of inputs the
+  windows' writer carries (`jb-windowed`, `nome.pdfjob`, D1884): object
+  streams, encryption with its passwords and permissions, attachments, the
+  rendering intent and black point compensation, and nothing else (no
+  imposition, colour conversion, PDF/X, output intent or Factur-X). A HELD
+  FILE (`pd-streams-file` 0: object streams, encryption) stays in the
+  window's `out` from one write window to the next, the host carrying it as
+  it carries the writer's arenas, and is repacked or rewritten whole at the
+  last; an encrypting render draws its entropy once, at its first write
+  window. The rule guards the generator's windows too. The document is
   windowed only when its rows exceed `eager-window-pages` pages (§5.5's
   settings, default 128 = two windows of `pw-pages`, 0 = every admitted
   document) at `gr-rows-guess` rows a page (`pl-over`; owner, 2026-12-24: only
@@ -735,7 +741,15 @@ tree made must be numbered after everything that outlives it.
   byte for byte (`bb bglazy`). A decline before the write pass's first byte
   renders the document whole; one after it under `RenderTo` is
   `emit-incomplete`. The staged stages (`Expand`, `Project`, `Emit`) are
-  unchanged and always whole.
+  unchanged and always whole. THE CLI (D1885) takes the route for an HTML
+  input with no generator: the Rust engine's `try_render_eager` answers the
+  write windows' missing-glyph list joined (`pj-missing-join`, `nome.projloop`:
+  each window's characters with their `font-family` text, worded by the
+  whole render's own `pj-pairs-text`), and declines -- the CLI then renders
+  the staged way -- where that cannot be the whole render's warning: a
+  missing-hyphenation or -segmentation warning, a missing glyph while a
+  `Packs` could answer it, a window whose list was full, a join past the cap,
+  or one character met in two windows in different families.
 * **General shadow windows (planned, BG2b-4b).** Layout reaching a held host materialises its
   shadow tree a page window at a time (its top-level children
   that fill the window): the nodes appended above the node mark, cascaded with

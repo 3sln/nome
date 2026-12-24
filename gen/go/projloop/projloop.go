@@ -251,52 +251,118 @@ func pjSameFamily(t []byte, rows *port.Cells, a int32, b int32) int32 {
 	return 1
 }
 
-func PjMissingText(info *port.Cells, t []byte, rows *port.Cells, out *port.Bytes) int32 {
+func PjMissingPairs(info *port.Cells, t []byte, rows *port.Cells, out *port.Cells) int32 {
 	infoV := info.V
-	// D1299: the missing-glyph warning in words, for a host to log:
-	// `U+4E2D-U+4E2E U+6587 (font-family: Inter, sans-serif)` -- the
-	// characters no face had in order, a run of consecutive ones as a
-	// range, each group followed by the family list its elements tried,
-	// then `and more` when the list was full. Empty when none.
+	// The listed characters in the order they were met, each as
+	// (character, n, the n bytes of the `font-family` text its element
+	// computes), n -1 when it computes none. Answers how many.
 	if int32(len(infoV)) <= PjInfoMissingList() {
 		return 0
 	}
 	var n int32 = infoV[PjInfoMissing()]
-	var cps *port.Cells = port.NewCells()
-	var els *port.Cells = port.NewCells()
 	var i int32 = 0
 	for i < n {
 		var cp int32 = infoV[PjInfoMissingList()+(i*2)]
-		var el0 int32 = infoV[(PjInfoMissingList()+(i*2))+1]
-		var j int32 = port.CellsLen(cps)
-		port.CellsPush(cps, cp)
-		port.CellsPush(els, el0)
-		for (j > 0) && (port.CellsAt(cps, j-1) > cp) {
-			port.CellsSet(cps, j, port.CellsAt(cps, j-1))
-			port.CellsSet(els, j, port.CellsAt(els, j-1))
-			port.CellsSet(cps, j-1, cp)
-			port.CellsSet(els, j-1, el0)
-			j -= 1
+		var el int32 = infoV[(PjInfoMissingList()+(i*2))+1]
+		var from int32 = usedtext.UtFrom(t, rows, el, usedtext.UsFontFamily())
+		var to int32 = usedtext.UtTo(t, rows, el, usedtext.UsFontFamily())
+		port.CellsPush(out, cp)
+		if from < 0 {
+			port.CellsPush(out, -1)
+		} else {
+			var b int32 = from
+			port.CellsPush(out, to-from)
+			for b < to {
+				port.CellsPush(out, port.BlobU8(t, b))
+				b += 1
+			}
 		}
 		i += 1
 	}
-	i = 0
+	return n
+}
+
+func pjPairNext(pairs *port.Cells, at int32) int32 {
+	pairsV := pairs.V
+	// Where the entry after the one at `at` starts.
+	if pairsV[at+1] < 0 {
+		return at + 2
+	}
+	return (at + 2) + pairsV[at+1]
+}
+
+func pjPairSame(pairs *port.Cells, a int32, b int32) int32 {
+	pairsV := pairs.V
+	// 1 when entries `a` and `b` name the same family text (both none
+	// is the same), as `pj-same-family` answers for their elements.
+	var an int32 = pairsV[a+1]
+	if an != pairsV[b+1] {
+		return 0
+	}
+	var i int32 = 0
+	for i < an {
+		if pairsV[(a+2)+i] != pairsV[(b+2)+i] {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func pjPairAcross(xs *port.Cells, a int32, ys *port.Cells, b int32) int32 {
+	xsV := xs.V
+	ysV := ys.V
+	// `pj-pair-same` for an entry of each of two lists.
+	var xn int32 = xsV[a+1]
+	if xn != ysV[b+1] {
+		return 0
+	}
+	var i int32 = 0
+	for i < xn {
+		if xsV[(a+2)+i] != ysV[(b+2)+i] {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func PjPairsText(pairs *port.Cells, more int32, out *port.Bytes) int32 {
+	pairsV := pairs.V
+	// D1299: the missing-glyph warning in words, for a host to log:
+	// `U+4E2D-U+4E2E U+6587 (font-family: Inter, sans-serif)` -- the
+	// characters no face had in order, a run of consecutive ones as a
+	// range, each group followed by the family list its elements tried,
+	// then `and more` when the list was full (`more` 1). Answers how many.
+	var order *port.Cells = port.NewCells()
+	var at int32 = 0
+	for at < int32(len(pairsV)) {
+		var j int32 = port.CellsLen(order)
+		port.CellsPush(order, at)
+		for (j > 0) && (pairsV[port.CellsAt(order, j-1)] > pairsV[at]) {
+			port.CellsSet(order, j, port.CellsAt(order, j-1))
+			port.CellsSet(order, j-1, at)
+			j -= 1
+		}
+		at = pjPairNext(pairs, at)
+	}
+	var n int32 = port.CellsLen(order)
+	var i int32 = 0
 	for i < n {
-		var first int32 = port.CellsAt(cps, i)
+		var e int32 = port.CellsAt(order, i)
 		var last int32 = i
-		for ((last + 1) < n) && ((port.CellsAt(cps, last+1) == (port.CellsAt(cps, last) + 1)) && (pjSameFamily(t, rows, port.CellsAt(els, i), port.CellsAt(els, last+1)) == 1)) {
+		for ((last + 1) < n) && ((pairsV[port.CellsAt(order, last+1)] == (pairsV[port.CellsAt(order, last)] + 1)) && (pjPairSame(pairs, e, port.CellsAt(order, last+1)) == 1)) {
 			last += 1
 		}
-		pjHex(out, first)
+		pjHex(out, pairsV[e])
 		if last > i {
 			port.BytesPush(out, 45)
-			pjHex(out, port.CellsAt(cps, last))
+			pjHex(out, pairsV[port.CellsAt(order, last)])
 		}
-		if ((last + 1) == n) || (pjSameFamily(t, rows, port.CellsAt(els, i), port.CellsAt(els, last+1)) == 0) {
-			var el int32 = port.CellsAt(els, i)
-			var from int32 = usedtext.UtFrom(t, rows, el, usedtext.UsFontFamily())
-			var to int32 = usedtext.UtTo(t, rows, el, usedtext.UsFontFamily())
+		if ((last + 1) == n) || (pjPairSame(pairs, e, port.CellsAt(order, last+1)) == 0) {
+			var fam int32 = pairsV[e+1]
 			var k int32 = 0
+			var c int32 = 0
 			//  (font-family:
 			port.BytesPush(out, 32)
 			port.BytesPush(out, 40)
@@ -304,12 +370,9 @@ func PjMissingText(info *port.Cells, t []byte, rows *port.Cells, out *port.Bytes
 				port.BytesPush(out, pjLabel(k))
 				k += 1
 			}
-			if from >= 0 {
-				var b int32 = from
-				for b < to {
-					port.BytesPush(out, port.BlobU8(t, b))
-					b += 1
-				}
+			for c < fam {
+				port.BytesPush(out, pairsV[(e+2)+c])
+				c += 1
 			}
 			port.BytesPush(out, 41)
 			if (last + 1) < n {
@@ -321,7 +384,7 @@ func PjMissingText(info *port.Cells, t []byte, rows *port.Cells, out *port.Bytes
 		}
 		i = last + 1
 	}
-	if infoV[PjInfoMissingMore()] == 1 {
+	if more == 1 {
 		port.BytesPush(out, 59)
 		port.BytesPush(out, 32)
 		port.BytesPush(out, 97)
@@ -334,6 +397,65 @@ func PjMissingText(info *port.Cells, t []byte, rows *port.Cells, out *port.Bytes
 		port.BytesPush(out, 101)
 	}
 	return n
+}
+
+func PjMissingText(info *port.Cells, t []byte, rows *port.Cells, out *port.Bytes) int32 {
+	infoV := info.V
+	// The projection's own warning: its list made portable, then worded.
+	if int32(len(infoV)) <= PjInfoMissingList() {
+		return 0
+	}
+	var pairs *port.Cells = port.NewCells()
+	PjMissingPairs(info, t, rows, pairs)
+	return PjPairsText(pairs, infoV[PjInfoMissingMore()], out)
+}
+
+func PjMissingJoin(joined *port.Cells, pairs *port.Cells, more int32) int32 {
+	// D1885: one window's list (`pj-missing-pairs`) added to the windows'
+	// before it, a character already there kept where it is. The whole
+	// render lists every character any window does (each text is in some
+	// window) and words them by character, so the join is its list unless
+	// which element met a character first decides its family, or the cap
+	// cut the list. Answers 1 for those, and the caller renders whole: a
+	// window that listed more than it holds (`more` 1), a join past
+	// `tf-missing-cap`, a character two windows met in different families
+	// (every window holds the frame and the tail, so a character there and
+	// in a row is seen by both). Else 0.
+	if more == 1 {
+		return 1
+	}
+	var at int32 = 0
+	var count int32 = 0
+	for at < port.CellsLen(joined) {
+		count += 1
+		at = pjPairNext(joined, at)
+	}
+	at = 0
+	for at < port.CellsLen(pairs) {
+		var cp int32 = port.CellsAt(pairs, at)
+		var seen int32 = 0
+		var found int32 = -1
+		for (seen < port.CellsLen(joined)) && (found < 0) {
+			if port.CellsAt(joined, seen) == cp {
+				found = seen
+			}
+			seen = pjPairNext(joined, seen)
+		}
+		if found >= 0 {
+			if pjPairAcross(joined, found, pairs, at) == 0 {
+				return 1
+			}
+		} else {
+			var next int32 = pjPairNext(pairs, at)
+			port.CellsAppend(joined, pairs, at, next-at)
+			count += 1
+			if count > textfaces.TfMissingCap() {
+				return 1
+			}
+		}
+		at = pjPairNext(pairs, at)
+	}
+	return 0
 }
 
 func PjMissingWants(info *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.Bytes) int32 {

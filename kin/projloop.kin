@@ -58,7 +58,7 @@
                                    us-border-top-left-radius us-border-top-right-radius
                                    us-border-bottom-right-radius
                                    us-border-bottom-left-radius]]
-            [nome.textfaces :refer [tf-missing-listed tf-missing-more tf-missing-at tf-box-parents]]
+            [nome.textfaces :refer [tf-missing-listed tf-missing-more tf-missing-at tf-box-parents tf-missing-cap]]
             [nome.exclusion :refer [ex-parse-outside ex-rec-fn ex-rec-count ex-fn-box
                                     ex-push-image]]
             [nome.unitfaces :refer [uf-viewport-fill]]
@@ -202,52 +202,133 @@
             (set i (+ i 1)))))
     (return 1)))
 
-(defn ^:pub ^I32 pj-missing-text [^Cells info ^Blob t ^Cells rows ^:mut ^Bytes out]
+;; D1885: THE MISSING-GLYPH WARNING OF A WINDOWED RENDER. Each window's
+;; projection lists what its own text missed; the CLI words the whole render's
+;; list. So the list is first made portable -- each character with its element's
+;; `font-family` text rather than the element, whose number is the window's --
+;; and both the whole render's warning and the windows' joined one are worded
+;; from that form by one function, `pj-pairs-text`.
+(defn ^:pub ^I32 pj-missing-pairs [^Cells info ^Blob t ^Cells rows ^:mut ^Cells out]
+  (comment "The listed characters in the order they were met, each as")
+  (comment "(character, n, the n bytes of the `font-family` text its element")
+  (comment "computes), n -1 when it computes none. Answers how many.")
+  (if (<= (cells-len info) (pj-info-missing-list)) (return 0))
+  (let [^I32 n (cells-at info (pj-info-missing)) ^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^I32 cp (cells-at info (+ (pj-info-missing-list) (* i 2)))
+            ^I32 el (cells-at info (+ (+ (pj-info-missing-list) (* i 2)) 1))
+            ^I32 from (ut-from t rows el (us-font-family))
+            ^I32 to (ut-to t rows el (us-font-family))]
+        (cells-push out cp)
+        (if (< from 0)
+          (cells-push out -1)
+          (let [^:mut ^I32 b from]
+            (cells-push out (- to from))
+            (while (< b to) (do (cells-push out (blob-u8 t b)) (set b (+ b 1))))))
+        (set i (+ i 1))))
+    (return n)))
+
+(defn ^I32 pj-pair-next [^Cells pairs ^I32 at]
+  (comment "Where the entry after the one at `at` starts.")
+  (if (< (cells-at pairs (+ at 1)) 0) (return (+ at 2)))
+  (return (+ (+ at 2) (cells-at pairs (+ at 1)))))
+
+(defn ^I32 pj-pair-same [^Cells pairs ^I32 a ^I32 b]
+  (comment "1 when entries `a` and `b` name the same family text (both none")
+  (comment "is the same), as `pj-same-family` answers for their elements.")
+  (let [^I32 an (cells-at pairs (+ a 1))]
+    (if (!= an (cells-at pairs (+ b 1))) (return 0))
+    (let [^:mut ^I32 i 0]
+      (while (< i an)
+        (do (if (!= (cells-at pairs (+ (+ a 2) i)) (cells-at pairs (+ (+ b 2) i))) (return 0))
+            (set i (+ i 1))))))
+  (return 1))
+
+(defn ^I32 pj-pair-across [^Cells xs ^I32 a ^Cells ys ^I32 b]
+  (comment "`pj-pair-same` for an entry of each of two lists.")
+  (let [^I32 xn (cells-at xs (+ a 1))]
+    (if (!= xn (cells-at ys (+ b 1))) (return 0))
+    (let [^:mut ^I32 i 0]
+      (while (< i xn)
+        (do (if (!= (cells-at xs (+ (+ a 2) i)) (cells-at ys (+ (+ b 2) i))) (return 0))
+            (set i (+ i 1))))))
+  (return 1))
+
+(defn ^:pub ^I32 pj-pairs-text [^Cells pairs ^I32 more ^:mut ^Bytes out]
   (comment "D1299: the missing-glyph warning in words, for a host to log:")
   (comment "`U+4E2D-U+4E2E U+6587 (font-family: Inter, sans-serif)` -- the")
   (comment "characters no face had in order, a run of consecutive ones as a")
   (comment "range, each group followed by the family list its elements tried,")
-  (comment "then `and more` when the list was full. Empty when none.")
-  (if (<= (cells-len info) (pj-info-missing-list)) (return 0))
-  (let [^I32 n (cells-at info (pj-info-missing)) ^Cells cps (new-cells) ^Cells els (new-cells)
-        ^:mut ^I32 i 0]
-    (while (< i n)
-      (let [^I32 cp (cells-at info (+ (pj-info-missing-list) (* i 2)))
-            ^I32 el0 (cells-at info (+ (+ (pj-info-missing-list) (* i 2)) 1))
-            ^:mut ^I32 j (cells-len cps)]
-        (cells-push cps cp) (cells-push els el0)
-        (while (and (> j 0) (> (cells-at cps (- j 1)) cp))
-          (do (cells-set cps j (cells-at cps (- j 1))) (cells-set els j (cells-at els (- j 1)))
-              (cells-set cps (- j 1) cp) (cells-set els (- j 1) el0)
+  (comment "then `and more` when the list was full (`more` 1). Answers how many.")
+  (let [^Cells order (new-cells) ^:mut ^I32 at 0]
+    (while (< at (cells-len pairs))
+      (let [^:mut ^I32 j (cells-len order)]
+        (cells-push order at)
+        (while (and (> j 0) (> (cells-at pairs (cells-at order (- j 1))) (cells-at pairs at)))
+          (do (cells-set order j (cells-at order (- j 1)))
+              (cells-set order (- j 1) at)
               (set j (- j 1))))
-        (set i (+ i 1))))
-    (set i 0)
-    (while (< i n)
-      (let [^I32 first (cells-at cps i) ^:mut ^I32 last i]
-        (while (and (< (+ last 1) n)
-                    (and (== (cells-at cps (+ last 1)) (+ (cells-at cps last) 1))
-                         (== (pj-same-family t rows (cells-at els i) (cells-at els (+ last 1))) 1)))
-          (set last (+ last 1)))
-        (pj-hex out first)
-        (if (> last i) (do (bytes-push out 45) (pj-hex out (cells-at cps last))))
-        (if (or (== (+ last 1) n) (== (pj-same-family t rows (cells-at els i) (cells-at els (+ last 1))) 0))
-          (let [^I32 el (cells-at els i) ^I32 from (ut-from t rows el (us-font-family))
-                ^I32 to (ut-to t rows el (us-font-family)) ^:mut ^I32 k 0]
-            (comment " (font-family: ")
-            (bytes-push out 32) (bytes-push out 40)
-            (while (< k 13) (do (bytes-push out (pj-label k)) (set k (+ k 1))))
-            (if (>= from 0)
-              (let [^:mut ^I32 b from]
-                (while (< b to) (do (bytes-push out (blob-u8 t b)) (set b (+ b 1))))))
-            (bytes-push out 41)
-            (if (< (+ last 1) n) (do (bytes-push out 59) (bytes-push out 32))))
-          (bytes-push out 32))
-        (set i (+ last 1))))
-    (if (== (cells-at info (pj-info-missing-more)) 1)
-      (do (bytes-push out 59) (bytes-push out 32)
-          (bytes-push out 97) (bytes-push out 110) (bytes-push out 100) (bytes-push out 32)
-          (bytes-push out 109) (bytes-push out 111) (bytes-push out 114) (bytes-push out 101)))
-    (return n)))
+        (set at (pj-pair-next pairs at))))
+    (let [^I32 n (cells-len order) ^:mut ^I32 i 0]
+      (while (< i n)
+        (let [^I32 e (cells-at order i) ^:mut ^I32 last i]
+          (while (and (< (+ last 1) n)
+                      (and (== (cells-at pairs (cells-at order (+ last 1))) (+ (cells-at pairs (cells-at order last)) 1))
+                           (== (pj-pair-same pairs e (cells-at order (+ last 1))) 1)))
+            (set last (+ last 1)))
+          (pj-hex out (cells-at pairs e))
+          (if (> last i) (do (bytes-push out 45) (pj-hex out (cells-at pairs (cells-at order last)))))
+          (if (or (== (+ last 1) n) (== (pj-pair-same pairs e (cells-at order (+ last 1))) 0))
+            (let [^I32 fam (cells-at pairs (+ e 1)) ^:mut ^I32 k 0 ^:mut ^I32 c 0]
+              (comment " (font-family: ")
+              (bytes-push out 32) (bytes-push out 40)
+              (while (< k 13) (do (bytes-push out (pj-label k)) (set k (+ k 1))))
+              (while (< c fam) (do (bytes-push out (cells-at pairs (+ (+ e 2) c))) (set c (+ c 1))))
+              (bytes-push out 41)
+              (if (< (+ last 1) n) (do (bytes-push out 59) (bytes-push out 32))))
+            (bytes-push out 32))
+          (set i (+ last 1))))
+      (if (== more 1)
+        (do (bytes-push out 59) (bytes-push out 32)
+            (bytes-push out 97) (bytes-push out 110) (bytes-push out 100) (bytes-push out 32)
+            (bytes-push out 109) (bytes-push out 111) (bytes-push out 114) (bytes-push out 101)))
+      (return n))))
+
+(defn ^:pub ^I32 pj-missing-text [^Cells info ^Blob t ^Cells rows ^:mut ^Bytes out]
+  (comment "The projection's own warning: its list made portable, then worded.")
+  (if (<= (cells-len info) (pj-info-missing-list)) (return 0))
+  (let [^Cells pairs (new-cells)]
+    (pj-missing-pairs info t rows pairs)
+    (return (pj-pairs-text pairs (cells-at info (pj-info-missing-more)) out))))
+
+(defn ^:pub ^I32 pj-missing-join [^:mut ^Cells joined ^Cells pairs ^I32 more]
+  (comment "D1885: one window's list (`pj-missing-pairs`) added to the windows'")
+  (comment "before it, a character already there kept where it is. The whole")
+  (comment "render lists every character any window does (each text is in some")
+  (comment "window) and words them by character, so the join is its list unless")
+  (comment "which element met a character first decides its family, or the cap")
+  (comment "cut the list. Answers 1 for those, and the caller renders whole: a")
+  (comment "window that listed more than it holds (`more` 1), a join past")
+  (comment "`tf-missing-cap`, a character two windows met in different families")
+  (comment "(every window holds the frame and the tail, so a character there and")
+  (comment "in a row is seen by both). Else 0.")
+  (if (== more 1) (return 1))
+  (let [^:mut ^I32 at 0 ^:mut ^I32 count 0]
+    (while (< at (cells-len joined)) (do (set count (+ count 1)) (set at (pj-pair-next joined at))))
+    (set at 0)
+    (while (< at (cells-len pairs))
+      (let [^I32 cp (cells-at pairs at) ^:mut ^I32 seen 0 ^:mut ^I32 found -1]
+        (while (and (< seen (cells-len joined)) (< found 0))
+          (do (if (== (cells-at joined seen) cp) (set found seen))
+              (set seen (pj-pair-next joined seen))))
+        (if (>= found 0)
+          (if (== (pj-pair-across joined found pairs at) 0) (return 1))
+          (let [^I32 next (pj-pair-next pairs at)]
+            (cells-append joined pairs at (- next at))
+            (set count (+ count 1))
+            (if (> count (tf-missing-cap)) (return 1))))
+        (set at (pj-pair-next pairs at)))))
+  (return 0))
 
 (defn ^:pub ^I32 pj-missing-wants [^Cells info ^Cells nodes ^Cells attrs ^Cells text ^:mut ^Bytes out]
   (comment "D1473: the missing characters as a pack request reads them")

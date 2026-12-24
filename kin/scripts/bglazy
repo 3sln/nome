@@ -187,37 +187,44 @@ echo "  bglazy four hosts: $ok of $cases"
 # whole document (about 81,000 nodes) breaches and a window (at most about
 # 2,100 rows) does not, and the same Render with the threshold out of reach
 # must breach it.
+# AND WITH THE JOB INPUTS THE WINDOWS' WRITER CARRIES (D1884): object streams
+# and encryption (a fixed entropy source, NOME_FIXED_ENTROPY), whose held file
+# stays in the window's `out` to the end, in every width form, the route again
+# seen under the bound.
 eok=0; ecases=0
 for widths in auto fixed declared; do
+ for job in "" "object-streams=on" "encryption=aes-256;user-password=ledger;permissions=print"; do
   f="$work/eager/l3000-$widths.html"
+  tag="$widths${job:+-$(printf '%s' "$job" | cut -d= -f1)}"
   ecases=$((ecases+1))
   bad=""
   for a in go rust csharp java; do
     bin="$drv/driver-$a"; [ "$a" = java ] && bin="$drv/render-java"
-    [ -x "$bin" ] || { echo "  SKIP eager $widths: no $a driver"; continue; }
-    NOME_LIMIT_NODES=70000 NOME_SETTING_EAGER_WINDOW_PAGES=0 NOME_RENDER_LAZY=1 \
-      "$nome_cap" 900 "$bin" --stage=render "$f" > "$work/eager/$widths.$a.win" 2> "$work/eager/$widths.$a.win.err" \
-      || { bad="$bad $a-windowed-refused"; head -3 "$work/eager/$widths.$a.win.err" | sed 's/^/      /'; }
-    NOME_SETTING_EAGER_WINDOW_PAGES=1000000 NOME_RENDER_LAZY=1 \
-      "$nome_cap" 900 "$bin" --stage=render "$f" > "$work/eager/$widths.$a.whole" 2> "$work/eager/$widths.$a.whole.err" \
+    [ -x "$bin" ] || { echo "  SKIP eager $tag: no $a driver"; continue; }
+    NOME_JOB_SETTINGS="$job" NOME_FIXED_ENTROPY=7 NOME_LIMIT_NODES=70000 NOME_SETTING_EAGER_WINDOW_PAGES=0 NOME_RENDER_LAZY=1 \
+      "$nome_cap" 900 "$bin" --stage=render "$f" > "$work/eager/$tag.$a.win" 2> "$work/eager/$tag.$a.win.err" \
+      || { bad="$bad $a-windowed-refused"; head -3 "$work/eager/$tag.$a.win.err" | sed 's/^/      /'; }
+    NOME_JOB_SETTINGS="$job" NOME_FIXED_ENTROPY=7 NOME_SETTING_EAGER_WINDOW_PAGES=1000000 NOME_RENDER_LAZY=1 \
+      "$nome_cap" 900 "$bin" --stage=render "$f" > "$work/eager/$tag.$a.whole" 2> "$work/eager/$tag.$a.whole.err" \
       || bad="$bad $a-whole-refused"
-    cmp -s "$work/eager/$widths.$a.win" "$work/eager/$widths.$a.whole" || bad="$bad $a-windowed-not-whole"
-    cmp -s "$work/eager/$widths.$a.win" "$work/eager/$widths.go.win" || bad="$bad $a-not-go"
-    if [ "$widths" = auto ]; then
+    cmp -s "$work/eager/$tag.$a.win" "$work/eager/$tag.$a.whole" || bad="$bad $a-windowed-not-whole"
+    cmp -s "$work/eager/$tag.$a.win" "$work/eager/$tag.go.win" || bad="$bad $a-not-go"
+    if [ "$widths" = auto ] && [ -z "$job" ]; then
       if NOME_LIMIT_NODES=70000 NOME_SETTING_EAGER_WINDOW_PAGES=1000000 NOME_RENDER_LAZY=1 \
-           "$nome_cap" 900 "$bin" --stage=render "$f" > /dev/null 2> "$work/eager/$widths.$a.bound.err"; then
+           "$nome_cap" 900 "$bin" --stage=render "$f" > /dev/null 2> "$work/eager/$tag.$a.bound.err"; then
         bad="$bad $a-whole-under-the-bound"
-      elif ! grep -q "nodes" "$work/eager/$widths.$a.bound.err"; then
+      elif ! grep -q "nodes" "$work/eager/$tag.$a.bound.err"; then
         bad="$bad $a-not-a-nodes-breach"
       fi
     fi
   done
   if [ -n "$bad" ]; then
-    echo "  FAIL eager $widths:$bad"
+    echo "  FAIL eager $tag:$bad"
   else
     eok=$((eok+1))
-    echo "  ok   eager $widths: four hosts, windowed under a bound the whole document breaches == whole, every host the Go driver's"
+    echo "  ok   eager $tag: four hosts, windowed under a bound the whole document breaches == whole, every host the Go driver's"
   fi
+ done
 done
 echo "  bglazy eager four hosts: $eok of $ecases"
 [ "$eok" = "$ecases" ] || fails=$((fails+1))

@@ -764,7 +764,9 @@ the automatic ledger is read three times (measure, count, write).
   `project`, `emit`) for its warnings and its lazy report. Only a file
   generator goes through `try_render_windows`, so a ledger file given to
   the CLI still renders whole. Routing it means carrying the
-  missing-glyph warning out of a windowed render.
+  missing-glyph warning out of a windowed render. DONE D1885 (§13.3).
+* The job rule. DONE D1884 (§13.1, §13.2): the windowed writer now
+  carries a held file, and the rule admits what it carries.
 * The source string stays resident (0.0065 MiB a page in Rust). A
   streamed source would need a reader port, which no SDK has.
 
@@ -1133,3 +1135,112 @@ agree on every one ([inventory-summary.json](data/d1888/inventory-summary.json),
   cell (a class number into a run table) if the row numbers were the
   run's. They are not: every cascade order and `sv-find` caller holds
   rows by number.
+## 13. The rest of EW2 (D1884, D1885)
+
+### 13.1 The crash under `object-streams`
+
+With `object-streams: on` and the job rule lifted, the forced windowed
+render of the 3,000-row automatic ledger panicked in the write pass:
+`index out of range [897881] with length 890637`, in `pd-pack-rest`.
+The cause is in `ef-emit-held` (`nome.emitfile`). A write window that is
+not the last ended with `pw-flush out fxref` unconditionally, handing the
+bytes it wrote to the sink. That is right for a file that streams, and
+wrong for a HELD file (`pd-streams-file` 0: object streams, encryption,
+PDF/X, a PDF/A or UA claim), which the end reads back whole by offset:
+`pd-pack-rest` moves every non-stream object into object streams by its
+xref offset, `pc-pass` rewrites the file for encryption. After the first
+window the offsets were the file's and `out` held only the last window's
+bytes, so the pack indexed past its end. The writer's arenas (`fxref`,
+the page index, the font state) were carried; the file itself was not.
+
+The fix has two halves. Kin: a window that is not the last flushes only
+when the file streams, and `ef-step` drains `out` to the sink only when
+the file streams or the window is the last. Hosts (plumbing): a window's
+`out` is the window's own `held` arena, which the host carries from one
+write window to the next as it carries the eight writer arenas (Go
+`genWindow.held`, Rust `GenWindow::held`, Java and C# `GenWindow.held`);
+the host's trailing put of what the port left in `out` skips a window,
+whose last `ef-sink-rest` drains it. A held windowed file is in memory
+until its end, as the whole render's is.
+
+Encryption then still differed: each write window's emission drew its own
+entropy (`withEntropy`), so with a source that gives other bytes each draw
+the last window's keys were not the whole render's. The render now draws
+once, at its first write window, and keeps that job for the rest (four
+hosts). `FixedEntropy` answers every draw alike, so the Go arm of `bb
+bglazy` uses a counting source.
+
+### 13.2 What the job rule admits
+
+`jb-windowed` (`nome.pdfjob`) replaces the empty-job rule in
+`onlyWindowSetting` / `only_window_setting`, so it guards D1818's
+generator windows too. Measured on the automatic 3,000-row ledger, forced
+windowed against whole (the Go host, the rule lifted in scratch):
+
+| Job input | Windowed = whole |
+|---|---|
+| `object-streams: on` | crashed before; equal after |
+| `encryption: aes-256` with a password, `permissions` | differed (entropy per window); equal after |
+| `object-streams` and `encryption` together | equal |
+| an attachment | equal |
+| `rendering-intent`, `black-point-compensation` | equal (inert without a conversion) |
+| `pdf-ua: yes` (a setting) | differs: 3,474,901 bytes against 5,028,382 |
+
+Admitted: object streams, encryption with its passwords and permissions,
+attachments, the rendering intent and black point compensation, and the
+engine's entropy record. Kept whole: imposition (`signature`, `creep`,
+`sheet-size`: its pages are read back from the spill as sheets), the
+colour conversion, PDF/X, the output intent and its condition (not
+checked; they need a press profile), Factur-X (its PDF/A-3 claim is a
+setting the windows refuse anyway), numeric output choices and a
+document's colour profile table. PDF/UA stays declined: its structure
+tree is a whole-document record, EW7(f)/EW9's.
+
+### 13.3 The CLI and the other entry points
+
+The CLI's HTML render (no generator, no `--lazy-report`) now tries the
+Rust engine's hidden `try_render_eager` first. Its write windows' warnings
+are taken as the staged path would print them:
+
+* the missing-glyph warning, joined. `pj-missing-pairs` makes a
+  projection's list portable (each character with its element's
+  `font-family` text); `pj-missing-join` adds a window's list to the
+  render's; `pj-pairs-text` words it -- and `pj-missing-text`, the whole
+  render's own warning, is now those two calls, so the windowed and the
+  whole words come from one function. The whole render lists every
+  character a window does, and words them by character, so the join is its
+  list except where the render's met order decides: two windows naming one
+  character in different families, a full window list, a join past
+  `tf-missing-cap`. Those decline.
+* missing hyphenation or segmentation, and (with prince-compat a setting
+  the windows refuse) the Prince warning: any of them in a window
+  declines.
+* a missing glyph while the CLI has a `Packs` to ask (no lockfile): the
+  pack answer reads the whole projection, so the windows decline.
+
+A decline after bytes reached the part file is harmless: the CLI discards
+it and renders the staged way, so its output never changes.
+
+FOUND HERE: today the join only ever joins empty lists on a real ledger. A
+row with a character no face draws (Cherokee, say) or text that shapes
+(Devanagari) is layout feedback for the windows: `pj-text-final-ok` answers
+0 for the window, and the cursor declines in its count pass
+(`pl-layout-feedback`, reason 4), before the write pass takes any warning;
+the document renders whole. A missing glyph in a margin box is in neither
+render's warning. So `bb cli` checks the CLI's file and warning against the
+whole render's on a Cherokee ledger with and without a lockfile, and the
+join is the kin laws' (`missingjointest`) until a window keeps such text.
+
+CLI peak on the 2,000-page ledger (1,977 pages; one run each, one at a
+time, the loaded machine; "whole" is the same binary at
+`eager-window-pages=1000000`, which takes the staged path the CLI always
+took; [data/d1885/cli-peak.txt](data/d1885/cli-peak.txt)): maximum
+resident set 1,459.7 -> 276.8 MiB, peak memory footprint 1,208.2 -> 92.8
+MiB, CPU 38.06 -> 86.71 s (2.28x), one SHA-256. The C ABI
+(`nome_render`, `nome_render_to`), Dart (over the C ABI), the pod and
+WebAssembly's synchronous `nome_render` call `Engine::render`/`render_to`
+and take the route. The JavaScript SDK renders the staged way
+asynchronously (fonts and assets are supplied between rounds) and does
+not; routing it needs an async window loop like the generator's
+`nome_window_open`.
+

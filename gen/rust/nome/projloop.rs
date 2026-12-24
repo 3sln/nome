@@ -224,51 +224,108 @@ pub(crate) fn pj_same_family(t: &[u8], rows: &mut crate::port::Cells, a: i32, b:
     }
     return 1;
 }
-pub fn pj_missing_text(info: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut out: &mut Vec<u8>) -> i32 {
-    // D1299: the missing-glyph warning in words, for a host to log:
-    // `U+4E2D-U+4E2E U+6587 (font-family: Inter, sans-serif)` -- the
-    // characters no face had in order, a run of consecutive ones as a
-    // range, each group followed by the family list its elements tried,
-    // then `and more` when the list was full. Empty when none.
+pub fn pj_missing_pairs(info: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // The listed characters in the order they were met, each as
+    // (character, n, the n bytes of the `font-family` text its element
+    // computes), n -1 when it computes none. Answers how many.
     if crate::port::cells_len(info) <= pj_info_missing_list() {
         return 0;
     }
     let n: i32 = crate::port::cells_at(info, pj_info_missing());
-    let cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let els: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
     while i < n {
         let cp: i32 = crate::port::cells_at(info, pj_info_missing_list() + (i * 2));
-        let el0: i32 = crate::port::cells_at(info, (pj_info_missing_list() + (i * 2)) + 1);
-        let mut j: i32 = crate::port::cells_len(cps);
-        crate::port::cells_push(cps, cp);
-        crate::port::cells_push(els, el0);
-        while (j > 0) && (crate::port::cells_at(cps, j - 1) > cp) {
-            crate::port::cells_set(cps, j, crate::port::cells_at(cps, j - 1));
-            crate::port::cells_set(els, j, crate::port::cells_at(els, j - 1));
-            crate::port::cells_set(cps, j - 1, cp);
-            crate::port::cells_set(els, j - 1, el0);
-            j -= 1;
+        let el: i32 = crate::port::cells_at(info, (pj_info_missing_list() + (i * 2)) + 1);
+        let from: i32 = ut_from(t, rows, el, us_font_family());
+        let to: i32 = ut_to(t, rows, el, us_font_family());
+        crate::port::cells_push(out, cp);
+        if from < 0 {
+            crate::port::cells_push(out, -1);
+        } else {
+            let mut b: i32 = from;
+            crate::port::cells_push(out, to - from);
+            while b < to {
+                crate::port::cells_push(out, crate::port::blob_u8(t, b));
+                b += 1;
+            }
         }
         i += 1;
     }
-    i = 0;
+    return n;
+}
+pub(crate) fn pj_pair_next(pairs: &mut crate::port::Cells, at: i32) -> i32 {
+    // Where the entry after the one at `at` starts.
+    if crate::port::cells_at(pairs, at + 1) < 0 {
+        return at + 2;
+    }
+    return (at + 2) + crate::port::cells_at(pairs, at + 1);
+}
+pub(crate) fn pj_pair_same(pairs: &mut crate::port::Cells, a: i32, b: i32) -> i32 {
+    // 1 when entries `a` and `b` name the same family text (both none
+    // is the same), as `pj-same-family` answers for their elements.
+    let an: i32 = crate::port::cells_at(pairs, a + 1);
+    if an != crate::port::cells_at(pairs, b + 1) {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < an {
+        if crate::port::cells_at(pairs, (a + 2) + i) != crate::port::cells_at(pairs, (b + 2) + i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn pj_pair_across(xs: &mut crate::port::Cells, a: i32, ys: &mut crate::port::Cells, b: i32) -> i32 {
+    // `pj-pair-same` for an entry of each of two lists.
+    let xn: i32 = crate::port::cells_at(xs, a + 1);
+    if xn != crate::port::cells_at(ys, b + 1) {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < xn {
+        if crate::port::cells_at(xs, (a + 2) + i) != crate::port::cells_at(ys, (b + 2) + i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub fn pj_pairs_text(pairs: &mut crate::port::Cells, more: i32, mut out: &mut Vec<u8>) -> i32 {
+    // D1299: the missing-glyph warning in words, for a host to log:
+    // `U+4E2D-U+4E2E U+6587 (font-family: Inter, sans-serif)` -- the
+    // characters no face had in order, a run of consecutive ones as a
+    // range, each group followed by the family list its elements tried,
+    // then `and more` when the list was full (`more` 1). Answers how many.
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut at: i32 = 0;
+    while at < crate::port::cells_len(pairs) {
+        let mut j: i32 = crate::port::cells_len(order);
+        crate::port::cells_push(order, at);
+        while (j > 0) && (crate::port::cells_at(pairs, crate::port::cells_at(order, j - 1)) > crate::port::cells_at(pairs, at)) {
+            crate::port::cells_set(order, j, crate::port::cells_at(order, j - 1));
+            crate::port::cells_set(order, j - 1, at);
+            j -= 1;
+        }
+        at = pj_pair_next(pairs, at);
+    }
+    let n: i32 = crate::port::cells_len(order);
+    let mut i: i32 = 0;
     while i < n {
-        let first: i32 = crate::port::cells_at(cps, i);
+        let e: i32 = crate::port::cells_at(order, i);
         let mut last: i32 = i;
-        while ((last + 1) < n) && ((crate::port::cells_at(cps, last + 1) == (crate::port::cells_at(cps, last) + 1)) && (pj_same_family(t, rows, crate::port::cells_at(els, i), crate::port::cells_at(els, last + 1)) == 1)) {
+        while ((last + 1) < n) && ((crate::port::cells_at(pairs, crate::port::cells_at(order, last + 1)) == (crate::port::cells_at(pairs, crate::port::cells_at(order, last)) + 1)) && (pj_pair_same(pairs, e, crate::port::cells_at(order, last + 1)) == 1)) {
             last += 1;
         }
-        pj_hex(out, first);
+        pj_hex(out, crate::port::cells_at(pairs, e));
         if last > i {
             crate::port::bytes_push(out, 45);
-            pj_hex(out, crate::port::cells_at(cps, last));
+            pj_hex(out, crate::port::cells_at(pairs, crate::port::cells_at(order, last)));
         }
-        if ((last + 1) == n) || (pj_same_family(t, rows, crate::port::cells_at(els, i), crate::port::cells_at(els, last + 1)) == 0) {
-            let el: i32 = crate::port::cells_at(els, i);
-            let from: i32 = ut_from(t, rows, el, us_font_family());
-            let to: i32 = ut_to(t, rows, el, us_font_family());
+        if ((last + 1) == n) || (pj_pair_same(pairs, e, crate::port::cells_at(order, last + 1)) == 0) {
+            let fam: i32 = crate::port::cells_at(pairs, e + 1);
             let mut k: i32 = 0;
+            let mut c: i32 = 0;
             //  (font-family: 
             crate::port::bytes_push(out, 32);
             crate::port::bytes_push(out, 40);
@@ -276,12 +333,9 @@ pub fn pj_missing_text(info: &mut crate::port::Cells, t: &[u8], rows: &mut crate
                 crate::port::bytes_push(out, pj_label(k));
                 k += 1;
             }
-            if from >= 0 {
-                let mut b: i32 = from;
-                while b < to {
-                    crate::port::bytes_push(out, crate::port::blob_u8(t, b));
-                    b += 1;
-                }
+            while c < fam {
+                crate::port::bytes_push(out, crate::port::cells_at(pairs, (e + 2) + c));
+                c += 1;
             }
             crate::port::bytes_push(out, 41);
             if (last + 1) < n {
@@ -293,7 +347,7 @@ pub fn pj_missing_text(info: &mut crate::port::Cells, t: &[u8], rows: &mut crate
         }
         i = last + 1;
     }
-    if crate::port::cells_at(info, pj_info_missing_more()) == 1 {
+    if more == 1 {
         crate::port::bytes_push(out, 59);
         crate::port::bytes_push(out, 32);
         crate::port::bytes_push(out, 97);
@@ -306,6 +360,62 @@ pub fn pj_missing_text(info: &mut crate::port::Cells, t: &[u8], rows: &mut crate
         crate::port::bytes_push(out, 101);
     }
     return n;
+}
+pub fn pj_missing_text(info: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut out: &mut Vec<u8>) -> i32 {
+    // The projection's own warning: its list made portable, then worded.
+    if crate::port::cells_len(info) <= pj_info_missing_list() {
+        return 0;
+    }
+    let pairs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    pj_missing_pairs(info, t, rows, pairs);
+    return pj_pairs_text(pairs, crate::port::cells_at(info, pj_info_missing_more()), out);
+}
+pub fn pj_missing_join(mut joined: &mut crate::port::Cells, pairs: &mut crate::port::Cells, more: i32) -> i32 {
+    // D1885: one window's list (`pj-missing-pairs`) added to the windows'
+    // before it, a character already there kept where it is. The whole
+    // render lists every character any window does (each text is in some
+    // window) and words them by character, so the join is its list unless
+    // which element met a character first decides its family, or the cap
+    // cut the list. Answers 1 for those, and the caller renders whole: a
+    // window that listed more than it holds (`more` 1), a join past
+    // `tf-missing-cap`, a character two windows met in different families
+    // (every window holds the frame and the tail, so a character there and
+    // in a row is seen by both). Else 0.
+    if more == 1 {
+        return 1;
+    }
+    let mut at: i32 = 0;
+    let mut count: i32 = 0;
+    while at < crate::port::cells_len(joined) {
+        count += 1;
+        at = pj_pair_next(joined, at);
+    }
+    at = 0;
+    while at < crate::port::cells_len(pairs) {
+        let cp: i32 = crate::port::cells_at(pairs, at);
+        let mut seen: i32 = 0;
+        let mut found: i32 = -1;
+        while (seen < crate::port::cells_len(joined)) && (found < 0) {
+            if crate::port::cells_at(joined, seen) == cp {
+                found = seen;
+            }
+            seen = pj_pair_next(joined, seen);
+        }
+        if found >= 0 {
+            if pj_pair_across(joined, found, pairs, at) == 0 {
+                return 1;
+            }
+        } else {
+            let next: i32 = pj_pair_next(pairs, at);
+            crate::port::cells_append(joined, pairs, at, next - at);
+            count += 1;
+            if count > tf_missing_cap() {
+                return 1;
+            }
+        }
+        at = pj_pair_next(pairs, at);
+    }
+    return 0;
 }
 pub fn pj_missing_wants(info: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut out: &mut Vec<u8>) -> i32 {
     // D1473: the missing characters as a pack request reads them

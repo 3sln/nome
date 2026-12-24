@@ -269,6 +269,50 @@ else:
               f'the guide\'s financial report from a CSV file: 2,000 rows, {pages} pages, its DSD document\'s bytes',
               (m.stderr + c.stderr + d.stderr)[-800:] + f' rows={len(recs)} same={got == want}')
 
+# --- EW2 (D1885): the CLI routes an eager ledger through the windows ----------
+# The plain 3,000-row ledger (`financial.py`, no generator), forced windowed
+# (`eager-window-pages=0`) and whole (1000000): one PDF, one stderr. THE ROUTE
+# IS SEEN under a `nodes` limit (70,000) a window keeps and the whole document
+# (about 81,000 nodes) breaches. With Cherokee no font draws in rows of two
+# windows (U+13A0-U+13A1 early, U+13A2-U+13A3 in the last rows), with a
+# lockfile (no pack to ask) and without: the file and the missing-glyph
+# warning are the whole render's. (Today such a row is layout feedback for
+# the windows -- `pj-text-final-ok` -- so they decline in their count pass and
+# the staged render answers; the joined warning, `pj-missing-join`, is the
+# kin laws' to check until a window keeps one.)
+with tempfile.TemporaryDirectory(prefix='nome-cli-eager-') as tmp:
+    app = Path(tmp)
+    subprocess.run([sys.executable, str(ROOT / 'bench/stress/financial.py'), '--rows', '3000', '-o', str(app / 'ledger.html')], check=True)
+    plain = (app / 'ledger.html').read_text(encoding='utf-8')
+    late = plain.rindex('Northern Ltd')
+    (app / 'chr.html').write_text((plain[:late] + 'Northern \u13a2\u13a3' + plain[late + len('Northern Ltd'):])
+                                  .replace('Atlantic Inc', 'Atlantic \u13a0\u13a1', 3), encoding='utf-8')
+
+    def eager(doc, pages, *more, lock=False):
+        cwd = app / ('locked' if lock else 'open'); cwd.mkdir(exist_ok=True)
+        if lock: (cwd / 'nome-resources.lock').write_text('# nome-resources.lock v1\n')
+        out = cwd / 'out.pdf'
+        if out.exists(): out.unlink()
+        r = subprocess.run([binary, str(app / doc), '-o', str(out), '--offline', '--setting', f'eager-window-pages={pages}', *more],
+                           cwd=cwd, capture_output=True, text=True)
+        return r, (out.read_bytes() if out.exists() else b'')
+
+    rw, win = eager('ledger.html', 0)
+    rh, whole = eager('ledger.html', 1000000)
+    rb, bound = eager('ledger.html', 0, '--limit', 'nodes=70000')
+    rx, _ = eager('ledger.html', 1000000, '--limit', 'nodes=70000')
+    check(rw.returncode == 0 and win == whole and win[:5] == b'%PDF-' and rw.stderr == rh.stderr,
+          'a plain ledger: the CLI\'s windowed render is its whole one, file and stderr', rw.stderr + rh.stderr)
+    check(rb.returncode == 0 and bound == whole and rx.returncode != 0 and 'nodes' in rx.stderr,
+          'and it is windowed: it keeps a nodes limit the whole document breaches', rb.stderr + rx.stderr)
+    for lock in [True, False]:
+        rw, win = eager('chr.html', 0, lock=lock)
+        rh, whole = eager('chr.html', 1000000, lock=lock)
+        check(rw.returncode == 0 and win == whole and rw.stderr == rh.stderr
+              and 'missing-glyphs: 4 character(s) no font has: U+13A0-U+13A3 (font-family: ' in rw.stderr,
+              f'missing glyphs in two windows{" with a lockfile" if lock else ", packs to ask"}: the whole render\'s file and warning',
+              f'{rw.stderr!r} {rh.stderr!r}')
+
 # --- the packaged CLI's argument checks -------------------------------------
 with tempfile.TemporaryDirectory(prefix='nome-cli-') as tmp:
     app = Path(tmp); package.put(ROOT / 'examples/invoice/index.html', app / 'invoice.html')

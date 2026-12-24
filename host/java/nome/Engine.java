@@ -771,7 +771,13 @@ public final class Engine {
             pics = Port.newCells(),
             seen = Port.newCells(),
             pairs = Port.newCells(),
-            map = Port.newCells();
+            map = Port.newCells(),
+            // The file's bytes so far when it is held to the end (object
+            // streams, encryption, PDF/X, a claim: `pdStreamsFile` 0), which
+            // the next window appends to (D1884).
+            held = Port.newCells();
+        // The job with the render's one entropy draw, from the first write window.
+        Port.Cells job;
         Frame frame;
         Port.Cells account;
         StringBuilder buf = new StringBuilder();
@@ -924,10 +930,9 @@ public final class Engine {
     /// No job setting but {@code eager-window-pages}, which only picks the
     /// route (EW2, D1876); any other keeps the whole path.
     private boolean onlyWindowSetting() {
-        // Nor any of the job's non-numeric settings and attachments, whose
-        // writer state the windows do not carry (D1876: object-streams
-        // crashed a windowed write pass).
-        if (Port.cellsLen(job) != 0) return false;
+        // Nor a job input the windows' writer does not carry (`jbWindowed`,
+        // D1884: object streams, encryption and attachments it does).
+        if (Pdfjob.jbWindowed(job) == 0) return false;
         for (int k : cfg.settings.keySet()) if (k != Settings.skEagerWindowPages()) return false;
         return true;
     }
@@ -1501,7 +1506,13 @@ public final class Engine {
         d.requireResolved();
         byte[][] pictures = d.emissionPictures(this, keys, p.geoCells());
         int bgBase = Emitfile.efBgBase(keys);
-        Port.Cells emitJob = withEntropy(job);
+        // D1884: ONE ENTROPY DRAW A RENDER. The windows' file is one file, so
+        // its keys and identifier come from the first write window's draw.
+        Port.Cells emitJob;
+        if (d.gens.window != null) {
+            if (d.gens.window.job == null) d.gens.window.job = withEntropy(job);
+            emitJob = d.gens.window.job;
+        } else emitJob = withEntropy(job);
         Spill s = openSpill();
         int answer;
         try (s) {

@@ -554,6 +554,34 @@
           (set at (jb-next job at)))))
   (return 0))
 
+;; D1884: WHAT A WINDOWED RENDER'S WRITER CARRIES. EW2's windows (and
+;; D1818's) write one file a window at a time, the writer's state carried
+;; between them; a held file (`pd-streams-file` 0) stays in the window's
+;; `out` to the end, where it is repacked or rewritten whole, and the render
+;; draws entropy once. So the windows write the whole render's bytes under
+;; object streams, encryption (passwords, permissions), attachments, and the
+;; rendering intent and black point compensation (which only a conversion
+;; reads), each checked byte for byte (`bb bglazy`'s eager oracle). Every
+;; other job input keeps the whole path: an imposed job (`signature`, `creep`,
+;; `sheet-size`) reads its pages back from the spill as sheets; the colour
+;; conversion, PDF/X, the output intent and its condition, and Factur-X
+;; (whose PDF/A-3 claim is a setting the windows refuse) were not checked; a
+;; numeric output choice (raster or SVG output) is not a PDF.
+(defn ^:pub ^I32 jb-windowed [^Cells job]
+  (comment "1 when every record of the job is one the windows carry.")
+  (let [^:mut ^I32 at 0]
+    (while (< at (cells-len job))
+      (let [^I32 rec (cells-at job at)]
+        (if (== rec 1)
+          (let [^I32 kind (cells-at job (+ at 1))]
+            (if (== kind (jb-factur-x)) (return 0))
+            (if (> kind (jb-object-streams))
+              (if (< kind (jb-rendering-intent)) (return 0)))
+            (if (> kind (jb-black-point-compensation)) (return 0)))
+          (if (!= rec 2) (if (!= rec 5) (return 0))))
+        (set at (jb-next job at)))))
+  (return 1))
+
 (defn ^:pub ^I32 jb-pdfx [^Cells job]
   (comment "The PDF/X claim: 0 none, 1 PDF/X-1a:2003, 3 PDF/X-3:2003, 4 PDF/X-4.")
   (let [^I32 at (jb-text-at job (jb-pdf-x))]

@@ -1008,7 +1008,13 @@ public sealed class Engine {
             pics = Nome.Port.NewCells(),
             seen = Nome.Port.NewCells(),
             pairs = Nome.Port.NewCells(),
-            map = Nome.Port.NewCells();
+            map = Nome.Port.NewCells(),
+            // The file's bytes so far when it is held to the end (object
+            // streams, encryption, PDF/X, a claim: `PdStreamsFile` 0), which
+            // the next window appends to (D1884).
+            held = Nome.Port.NewCells();
+        // The job with the render's one entropy draw, from the first write window.
+        internal Nome.Port.Cells job;
         internal Nome.Frame frame;
         internal Nome.Port.Cells account;
         internal System.Text.StringBuilder buf = new System.Text.StringBuilder();
@@ -1159,10 +1165,9 @@ public sealed class Engine {
     // No job setting but `eager-window-pages`, which only picks the route
     // (EW2, D1876); any other keeps the whole path.
     private bool OnlyWindowSetting() {
-        // Nor any of the job's non-numeric settings and attachments, whose
-        // writer state the windows do not carry (D1876: object-streams
-        // crashed a windowed write pass).
-        if (Nome.Port.CellsLen(job) != 0) return false;
+        // Nor a job input the windows' writer does not carry (`JbWindowed`,
+        // D1884: object streams, encryption and attachments it does).
+        if (Nome.Pdfjob.JbWindowed(job) == 0) return false;
         foreach (int k in cfg.Settings.Keys) if (k != Nome.Settings.SkEagerWindowPages()) return false;
         return true;
     }
@@ -1599,7 +1604,13 @@ public sealed class Engine {
         d.RequireResolved();
         byte[][] pictures = d.EmissionPictures(this, keys, p.GeoCells());
         int bgBase = Nome.Emitfile.EfBgBase(keys);
-        var emitJob = WithEntropy(job);
+        // D1884: ONE ENTROPY DRAW A RENDER. The windows' file is one file, so
+        // its keys and identifier come from the first write window's draw.
+        Nome.Port.Cells emitJob;
+        if (d.Gens.window != null) {
+            if (d.Gens.window.job == null) d.Gens.window.job = WithEntropy(job);
+            emitJob = d.Gens.window.job;
+        } else emitJob = WithEntropy(job);
         using var spill = OpenSpill();
         var emission = new Nome.Port.Emission(sink, new Nome.SpillAdapter(spill));
         var was = Nome.Port.InstallEmission(emission);

@@ -148,11 +148,26 @@ are laid out once per pass, and an automatic-layout table takes three passes
 known column widths two. A layout the windows cannot reproduce (more than one
 table grid, a cell spanning rows or columns, a cell width hint in an
 automatic table, layout that feeds back across a cut, a window that makes no
-progress) is found before the first byte and rendered whole. Any other setting (PDF/A,
-PDF/UA, forms, imposition), any job setting (encryption, object streams,
-Factur-X, attachments, an output intent), a second user stylesheet, an
-expander or a generator also keeps the whole render. `Render` and `RenderTo` take the route
-(the CLI's staged render does not yet).
+progress) is found before the first byte and rendered whole. The windows
+also carry these job settings, each windowed = whole byte for byte:
+`object-streams`, `encryption` with its passwords and `permissions` (the
+file is held to its end either way; the render draws its entropy once),
+attachments, `rendering-intent` and `black-point-compensation`. Any other
+setting (PDF/A, PDF/UA, forms, imposition), any other job setting
+(`sheet-size`, `signature`, `creep`, `color-conversion`, `pdf-x`,
+`output-condition`, `factur-x`, an output intent), a second user stylesheet,
+an expander or a generator keeps the whole render. `Render` and `RenderTo`
+take the route in the four libraries, and so do the C ABI, Dart, the pod and
+WebAssembly's synchronous `nome_render` (the JavaScript SDK's asynchronous
+render is the staged one and does not). The CLI takes it for an HTML input
+with no generator, and its warnings are the whole render's: a missing-glyph
+warning is joined over the windows, and where the windows cannot give the
+whole render's warnings (a missing hyphenation dictionary or word list, a
+missing glyph a font pack could answer, two windows naming one missing
+character in different font families) it renders the staged way instead, so
+its output never changes. (Today a row with a character no font draws, or
+with text that needs complex shaping, is layout the windows cannot
+reproduce, so such a ledger renders whole anyway.)
 
 ## SVG page output
 

@@ -11,7 +11,10 @@
                                  jb-fx-level jb-packed jb-attach jb-attachments jb-attachment
                                  jb-relationship jb-copy jb-name jb-data jb-encryption
                                  jb-permissions jb-factur-x jb-object-streams jb-user-password
-                                 jb-with-entropy jb-entropy-of jb-option jb-put-option]]
+                                 jb-with-entropy jb-entropy-of jb-option jb-put-option
+                                 jb-windowed jb-with-profiles jb-rendering-intent jb-black-point-compensation
+                                 jb-sheet-size jb-signature jb-creep jb-color-conversion jb-pdf-x
+                                 jb-output-condition jb-intent jb-owner-password]]
             [nome.pdfattach :refer [pa-invoice pa-order pa-utf8]]
             [kin.lang :refer [defn return let set while if do comment + - * < >= == !=]]))
 
@@ -184,3 +187,51 @@
     (assert-throws (pc-seed job id st) "no bytes: entropy-unavailable")
     (assert-throws (pc-seed short id st) "thirty-one bytes: entropy-unavailable")
     (assert-no-throw (pc-seed whole id st) "thirty-two bytes key the generator")))
+
+;; D1884: WHICH JOB INPUTS A WINDOWED RENDER'S WRITER CARRIES (`jb-windowed`):
+;; object streams, encryption, attachments and the inert colour words -- each
+;; seen windowed = whole in `bb bglazy` -- and the engine's entropy record; a
+;; job with anything else keeps the whole path, wherever in the job it is.
+(deftest test-windowed-job-inputs
+  (let [^Cells none (new-cells) ^Cells held (new-cells) ^Cells own (new-cells)
+        ^Cells prof (new-cells) ^Cells withprof (new-cells) ^Cells numeric (new-cells)
+        ^Cells sheet (new-cells) ^Cells sig (new-cells) ^Cells creep (new-cells)
+        ^Cells conv (new-cells) ^Cells pdfx (new-cells) ^Cells cond (new-cells)
+        ^Cells fx (new-cells) ^Cells intent (new-cells) ^Cells after (new-cells)]
+    (assert-eq (jb-windowed none) 1 "an empty job")
+    (jb-set held (jb-object-streams) (text-blob "on"))
+    (jb-set held (jb-encryption) (text-blob "aes-256"))
+    (jb-set held (jb-user-password) (text-blob "u"))
+    (jb-set held (jb-owner-password) (text-blob "o"))
+    (jb-set held (jb-permissions) (text-blob "print"))
+    (jb-set held (jb-rendering-intent) (text-blob "perceptual"))
+    (jb-set held (jb-black-point-compensation) (text-blob "on"))
+    (jb-attach held (text-blob "a.txt") (text-blob "x") (text-blob "") (text-blob "") (text-blob "") (text-blob ""))
+    (assert-eq (jb-windowed held) 1 "object streams, encryption, attachments, the colour words")
+    (jb-with-entropy held (text-blob "0123456789abcdef0123456789abcdef") own)
+    (assert-eq (jb-windowed own) 1 "and the engine's random bytes")
+    (cells-push prof 7)
+    (jb-with-profiles held prof withprof)
+    (assert-eq (jb-windowed withprof) 0 "a document's colour profiles")
+    (jb-put-option numeric 3 1)
+    (assert-eq (jb-windowed numeric) 0 "a numeric output choice")
+    (jb-set sheet (jb-sheet-size) (text-blob "A3"))
+    (assert-eq (jb-windowed sheet) 0 "a chosen sheet: imposed")
+    (jb-set sig (jb-signature) (text-blob "4"))
+    (assert-eq (jb-windowed sig) 0 "a signature: imposed")
+    (jb-set creep (jb-creep) (text-blob "1pt"))
+    (assert-eq (jb-windowed creep) 0 "creep: imposed")
+    (jb-set conv (jb-color-conversion) (text-blob "cmyk"))
+    (assert-eq (jb-windowed conv) 0 "a colour conversion")
+    (jb-set pdfx (jb-pdf-x) (text-blob "PDF/X-4"))
+    (assert-eq (jb-windowed pdfx) 0 "a PDF/X claim")
+    (jb-set cond (jb-output-condition) (text-blob "FOGRA39"))
+    (assert-eq (jb-windowed cond) 0 "an output condition")
+    (jb-set fx (jb-factur-x) (text-blob "MINIMUM"))
+    (assert-eq (jb-windowed fx) 0 "Factur-X")
+    (jb-intent intent (text-blob "icc"))
+    (assert-eq (jb-windowed intent) 0 "an output intent")
+    (jb-set after (jb-object-streams) (text-blob "on"))
+    (jb-attach after (text-blob "a.txt") (text-blob "x") (text-blob "") (text-blob "") (text-blob "") (text-blob ""))
+    (jb-set after (jb-sheet-size) (text-blob "A3"))
+    (assert-eq (jb-windowed after) 0 "a refused input after carried ones")))
