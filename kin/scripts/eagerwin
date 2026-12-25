@@ -92,7 +92,7 @@ done
 # --loop's block documents (D1897, kin/scripts/blockdoc.py): a block spine
 # cut at its units' edges, which no tracked input is big enough to be.
 if [ "$mode" = "--loop" ]; then
-  for v in div div-page div-total div-glyph div-end-margin p section forced strings strings-sparse outline links; do
+  for v in div div-page div-total div-glyph div-end-margin p section forced strings strings-sparse outline links long tall forced-margin; do
     python3 kin/scripts/blockdoc.py $v > "$in/block-$v.html"
     printf 'block/%s\t%s\t%s\n' $v "$in/block-$v.html" "$repo/test" >> "$list"
   done

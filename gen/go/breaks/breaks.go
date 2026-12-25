@@ -55,6 +55,10 @@ func BkRegion() int32 {
 	return 11
 }
 
+func BkResume() int32 {
+	return 12
+}
+
 func BkSlice() int32 {
 	return 0
 }
@@ -88,6 +92,9 @@ func BkForces(value int32, kind int32) int32 {
 		if value == BkPage() {
 			return 1
 		}
+		if value == BkResume() {
+			return 1
+		}
 		if value == BkLeft() {
 			return 1
 		}
@@ -107,6 +114,9 @@ func BkForces(value int32, kind int32) int32 {
 			return 1
 		}
 		if value == BkPage() {
+			return 1
+		}
+		if value == BkResume() {
 			return 1
 		}
 		if value == BkLeft() {
@@ -183,6 +193,11 @@ func BkCombine(earlier int32, later int32) int32 {
 	}
 	if later == BkPage() {
 		return BkPage()
+	}
+	// EW6 (D1904): a resume break meets only a value that forces
+	// nothing (the loop writes `page` where the document forced one).
+	if (earlier == BkResume()) || (later == BkResume()) {
+		return BkResume()
 	}
 	if earlier == BkColumn() {
 		return BkColumn()

@@ -16222,6 +16222,12 @@ func blLeadingForced(boxes *port.Cells, kids *port.Cells, facts *port.Cells, brk
 		if slot < boxtree.BxAt(boxes, box, boxtree.BfCount()) {
 			var first int32 = boxtree.BxKid(boxes, kids, box, slot)
 			if BlTokenAt(tokens, first) < 0 {
+				// EW6 (D1904): a window's resume break forces the page
+				// where the whole render broke unforced, so its margin
+				// is truncated (css-break-3 5.2) as that break's was.
+				if BlBreakAt(brk, first, BlBefore()) == breaks.BkResume() {
+					return 0
+				}
 				return blMcForced(boxes, kids, facts, brk, lines, tokens, box, kind)
 			}
 		}

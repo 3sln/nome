@@ -25,6 +25,7 @@ import (
 	"nome/paintfill"
 	"nome/pjwindow"
 	"nome/port"
+	"nome/pull"
 	"nome/round"
 	"nome/running"
 	"nome/sizing"
@@ -1622,21 +1623,12 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 								port.CellsPush(splits, page+1)
 							}
 						}
-						// EW5 (D1897): a block spine, written -2 - box. Two cells
-						// a page end: the next page, and the spine's child it starts
-						// with from that child's beginning, or -1 where it starts
-						// inside one (or outside the spine).
+						// EW5 (D1897), EW6 (D1904): a block spine, written -2 - box.
+						// Each page end's portable break token (`pl-token-push`): the
+						// next page, the spine's child it starts in, the break kind and
+						// the path below that child with its consumed sizes.
 						if watchedGrid < -1 {
-							var ewSp int32 = -2 - watchedGrid
-							var ewAt int32 = blocklayout.BlTokenAt(tokens, ewSp)
-							var ewFresh int32 = ewAt
-							if (ewAt < 0) || ((ewAt >= blocklayout.BlSplitBase()) || (ewAt >= boxtree.BxAt(boxes, ewSp, boxtree.BfCount()))) {
-								ewFresh = -1
-							} else if blocklayout.BlTokenAt(tokens, boxtree.BxKid(boxes, kids, ewSp, ewAt)) != fragment.FrComplete() {
-								ewFresh = -1
-							}
-							port.CellsPush(splits, page+1)
-							port.CellsPush(splits, ewFresh)
+							pull.PlTokenPush(boxes, kids, lines, tokens, brk, -2-watchedGrid, page+1, splits)
 						}
 						if tracks == 0 {
 							round.RdPendSummary(frags, tokens, boxes, kids, mark, root, tlog, transformed)

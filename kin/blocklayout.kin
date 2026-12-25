@@ -81,7 +81,7 @@
                                 st-drop-to st-count st-with st-collapse]]
             [nome.breaks :refer [bk-auto bk-class-a bk-class-b bk-must bk-no
                                  bk-avoids bk-clone bk-type-page bk-combine
-                                 bk-type-column bk-forces]]
+                                 bk-type-column bk-forces bk-resume]]
             [nome.earlybreak :refer [eb-class-a eb-forced eb-best
                                      eb-offset]]
             [nome.fragment :refer [fr-push ff-padding ff-border fr-attach fr-complete
@@ -15146,7 +15146,11 @@
       (if (< slot (bx-at boxes box (bf-count)))
         (let [^I32 first (bx-kid boxes kids box slot)]
           (if (< (bl-token-at tokens first) 0)
-            (return (bl-mc-forced boxes kids facts brk lines tokens box kind)))))))
+            (do (comment "EW6 (D1904): a window's resume break forces the page")
+                (comment "where the whole render broke unforced, so its margin")
+                (comment "is truncated (css-break-3 5.2) as that break's was.")
+                (if (== (bl-break-at brk first (bl-before)) (bk-resume)) (return 0))
+                (return (bl-mc-forced boxes kids facts brk lines tokens box kind))))))))
   (return 0))
 
 (defn ^I32 bl-mc-path [^Cells boxes ^Cells kids ^Cells lines ^Cells tokens

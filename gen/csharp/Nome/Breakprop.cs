@@ -21,6 +21,9 @@ internal static class Breakprop {
         if (value == Breaks.BkPage()) {
             return Breaks.BkTypePage();
         }
+        if (value == Breaks.BkResume()) {
+            return Breaks.BkTypePage();
+        }
         if (value == Breaks.BkLeft()) {
             return Breaks.BkTypePage();
         }

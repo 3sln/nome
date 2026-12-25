@@ -101,6 +101,12 @@
 ;; --loop` found each (21 line-clamp tests, webkit-line-clamp-027-ref's
 ;; legend, css-break's root-margin-001-print).
 (defn ^:pub ^I32 eb-flow [] (return 4096))
+;; EW6 (D1905): a box that clips its overflow (`overflow-x` or `overflow-y`
+;; not `visible`). On the spine or above it, it paints and clips as one box
+;; whatever page it is on (acceptance's tall-overflow-hidden drew its border
+;; to the box's whole height on its first page), so a window holding only some
+;; of its units draws it otherwise: `er-flow`. In a unit it is the unit's own.
+(defn ^:pub ^I32 eb-clip [] (return 8192))
 
 ;; Document flags, host-filled: `ed-margin-pages` is a `counter(pages)` in a
 ;; margin box, which held pages answer (owner decision 2) and which is NOT
@@ -401,6 +407,7 @@
     (if (> (bit-and b (eb-form)) 0) (set why (bit-or why (er-structure))))
     (if (> (bit-and b (eb-container)) 0) (set why (bit-or why (er-container))))
     (if (> (bit-and b (eb-flow)) 0) (set why (bit-or why (er-flow))))
+    (if (and (> (bit-and b (eb-clip)) 0) (== (ew-on-spine tree spine i) 1)) (set why (bit-or why (er-flow))))
     (if (> (bit-and b (eb-fixed)) 0) (set why (bit-or why (er-positioned))))
     (if (> (bit-and b (eb-abs)) 0)
       (let [^I32 cb (ew-cb tree i)]

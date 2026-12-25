@@ -2258,6 +2258,11 @@ internal static class Emitloop {
                 // what goes ahead of the operators: the shift, or the sheet's
                 // opening and the shift -- made before the page is lowered, so
                 // a held body starts with it (D1769).
+                // EW6 (D1905): the page a picture's name and the page's uses are
+                // recorded under (`pics`, D1651) is the document's page, `gpg`, as
+                // `pd-pics-uses` reads it: a window past the first recorded its
+                // pictures under its own page numbers, out of the arena's page order,
+                // and the pages after lost their `/Resources`.
                 Port.Cells subs = Port.NewCells();
                 Port.Cells sidx = Port.NewCells();
                 int left = EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft());
@@ -2267,6 +2272,7 @@ internal static class Emitloop {
                 int sbleed = Pagectx.PcxPageSheet(geo, pg, 1);
                 int hold = EpHoldFor(hmode);
                 int sheeted = 0;
+                int gpg = pageOffset + pg;
                 if (Acroform.AfWidgets(fields) > 0) {
                     EpFormSplit(tape, fields, radii, pg, subs, sidx);
                 }
@@ -2291,19 +2297,19 @@ internal static class Emitloop {
                     int si = 0;
                     EpOracleSplits(tape, split, osplits);
                     while (si < Port.CellsLen(osplits)) {
-                        EpSplitOracle(tape, Port.CellsAt(osplits, si), head, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, gforms, gbytes, left, kseen, tags, xform, pics);
+                        EpSplitOracle(tape, Port.CellsAt(osplits, si), head, EpFlip(geo, prog, pg), imgrows, bgbase, gpg, patterns, gforms, gbytes, left, kseen, tags, xform, pics);
                         si += 1;
                     }
                 }
                 hpics = EpPicsRows(pics);
                 if (split >= 0) {
-                    EpLowerParts(tape, split, lbody, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics, lst, lctm, head, held, hold);
+                    EpLowerParts(tape, split, lbody, EpFlip(geo, prog, pg), imgrows, bgbase, gpg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics, lst, lctm, head, held, hold);
                 } else {
                     Port.CellsDrop(held, 0);
-                    Pdfdl.PdColourOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics);
+                    Pdfdl.PdColourOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, gpg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics);
                 }
                 if (Port.CellsLen(sidx) > 0) {
-                    EpFormAps(subs, sidx, radii, imgrows, bgbase, pg, left, patterns, gforms, gbytes, kseen, fields, pics);
+                    EpFormAps(subs, sidx, radii, imgrows, bgbase, gpg, left, patterns, gforms, gbytes, kseen, fields, pics);
                 }
                 if (sheeted == 1) {
                     Sheetplan.IpSheetClose(ops, bw, bh, sbleed, smarks);

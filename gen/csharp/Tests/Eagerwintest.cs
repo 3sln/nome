@@ -472,6 +472,33 @@ public static class Eagerwintest {
         Port.AssertEq(Port.CellsAt(@out, 1), 0, "a block spine is none");
     }
     [Xunit.Fact]
+    public static void TestAClippingBoxOnTheSpineIsASkeletonReason() {
+        // EW6 (D1905): a body that clips its overflow paints as one box, so
+        // it is `er-flow` on the spine; a unit that clips is the unit's own.
+        Port.Cells tt = Port.NewCells();
+        Port.Cells sums = Port.NewCells();
+        Port.Cells units = Port.NewCells();
+        Port.Cells skel = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        Port.Cells t2 = Port.NewCells();
+        int html = Eagerwin.EwPush(tt, -1, Eagerwin.EcBlock(), 0, 0);
+        int body = Eagerwin.EwPush(tt, html, Eagerwin.EcBlock(), Eagerwin.EbClip(), 0);
+        int b = 0;
+        while (b < 6) {
+            int p = Eagerwin.EwPush(tt, body, Eagerwin.EcBlock(), 0, 0);
+            Eagerwin.EwPush(tt, p, Eagerwin.EcText(), 0, 60);
+            b += 1;
+        }
+        Eagerwin.EwClose(tt);
+        Port.AssertEq(Census(tt, sums, units, skel, @out, 0, 10000, 0), body, "the clipping body is the spine");
+        Port.AssertEq(Port.CellsAt(@out, 1), Eagerwin.ErFlow(), "the spine clips: the named flow's difference");
+        Port.AssertEq(Port.CellsAt(@out, 0), 0, "which is not a unit reason");
+        Book(t2, 6, 2, Eagerwin.EbClip());
+        Census(t2, sums, units, skel, @out, 0, 10000, 0);
+        Port.AssertEq(Port.CellsAt(@out, 0), 0, "a unit that clips is none");
+        Port.AssertEq(Port.CellsAt(@out, 1), 0, "nor is it the skeleton's");
+    }
+    [Xunit.Fact]
     public static void TestBigUnitAndSmallDocument() {
         // A unit heavier than a window is 1024; a document lighter than
         // two windows is 2. The windows are chosen from the weights the

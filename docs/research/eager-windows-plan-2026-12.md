@@ -1875,6 +1875,224 @@ tables -- red, the named-string ledger held and 3,138 bytes off.
   (`mkeys`), so the held route does not touch it.
 
 
+## 18. EW6: the portable break token (D1904, D1905)
+
+EW5's block windows were cut only before a unit that starts a page whole
+with zero start margins, because the window put a forced page break before
+the unit it resumed at, and a forced break keeps the margin an unforced one
+truncates (css-break-3 5.2). A `p`-unit document never cut, and a unit
+longer than a window grew the window and then declined. EW6 carries the
+cut's fragmentation state from one window to the next as a token in the
+terms every window shares.
+
+### 18.1 What the fragmentation already carries
+
+Nothing below is new. The design reads it.
+
+* **The flow's break token** (`nome.blocklayout`, SPEC 2.2; D690). The
+  token is an arena with one cell a box. It holds the path from the root to
+  the deepest stop: a box's cell is the child it resumes at, or a line
+  index at a box of lines, or `bl-split-base` plus a row inside a split row.
+  Every box off the path holds `fr-complete`. `rd-tokens-in`
+  (round.kin:1404) writes it off each accepted page, and the next page's
+  layout is a pure call with it. Past the boxes sit three page cells and
+  then the **consumed region**, one cell a box (D1215, `bl-consumed-cell`).
+  It holds the content extent the box's earlier fragments took, so a box of
+  definite size resumes with only what is left. After that come the path
+  summary (D1629), the grid reach cells and the float cells (D1802). Rows
+  of a split row, flex lines and grid rows are parallel flows, so each item
+  keeps its own cell.
+* **The break kind** is derived, not stored. A forced stop happens exactly
+  before a child whose `break-before` (or whose predecessor's
+  `break-after`) forces one, so `bl-leading-forced` asks `brk` about the
+  child the token names. `bl-after-break` truncates a resumed fragment's
+  first child's margin unless that answer is forced.
+* **The round and continuation machinery** in `fl-run` (footflow.kin:940)
+  re-lays a page from `current-tokens`, retries reservations, transforms a
+  token for a new page geometry (`fl-progress-carry`) and keeps the frame
+  model across geometries. It assumes the flow starts at page 0 from an
+  empty token. Several of its arenas are only right after a whole run of
+  earlier pages: the carry, the progress extents, the lent source and the
+  root's first-fragment rule (`fl-root-first`).
+* **D1818's cursor**. A window never starts inside a row. `pl-pages` backs
+  up through a chain of split pages (`splits`, the grid token past
+  `bl-split-base`) to a whole row. The next window carries one or two
+  predecessor rows and skips their pages, which also gives its first page
+  the box a forced break followed (D1735: the poison oracle found that the
+  first page reads the page before it).
+* **D1735's poison oracle** (`fl-poison-window`, `pj-flow-replay`). Under
+  `rn-bg-oracle` the named-page flow is laid out again with every box the
+  window plan released poisoned from each window's first page. It must place
+  every fragment, page and page size as the clean run does. This is the
+  claim a window has to meet: what it reads from before its first page is
+  the page before it, and nothing earlier.
+
+### 18.2 The token (D1904)
+
+At each page end `fl-run` writes a record into `splits`
+(`pl-token-push`, `nome.pull`). It does this for a block window only
+(`pl-watched` < -1, the spine's box). The record has five parts:
+
+| field | what | from |
+|---|---|---|
+| next page | the page the record starts | the page loop |
+| unit | the spine's child index the token stops in, or -1 (outside the spine, or past its children) | the spine's cell |
+| break kind | 0 inside a unit; 1 an unforced break before a unit begun whole; 2 a forced one | `bl-forced` over the spine's previous block child and the unit; the loop's `bk-resume` counts as 1 |
+| depth | levels below the spine: 0 a unit begun whole, -1 not portable (past `pl-tok-depth`, 8, or a stop no window can resume: pushed, unstarted) | the walk |
+| path | one (cell, consumed) pair a level: the child index the box resumes at, or the line index at a box of lines, which ends the path; the box's consumed block size | the token arena and its consumed region |
+
+Box numbers differ between windows, but the fields do not. A unit's boxes
+are the same boxes in every window that holds it, because EW4 copies its
+nodes and their cascade output. So the cursor maps the spine's child to a
+resident unit (its index in the window's suffix) and keeps the rest as it
+is. The cursor holds the carried token in cells 29-47 (`pl-tok-at`), above
+D1902's two (25-26). The replay is cell 27 and the anchor's break kind is
+cell 28. The cut writes the NEXT window's replay, kind and token 21 cells
+above them (48-68, `pl-tok-next`), and the commit (`pl-unit-advance`) moves
+them down, so `pl-unit-pages` reads only what it does not write. A window
+projected twice then reads the same cells both times. D1902's held pages
+project a window again (letter-inline-fragments: the first window's second
+projection took its own replay as its start), which the loop found on the
+rebase. `pl-head` is now 69.
+
+**Resume.** A window does not seed `fl-run` with the token. The
+continuation machinery above is a whole-run fixpoint, and so are the root's
+first fragment and the frame model. Making all of it start at an arbitrary
+page is its own L-sized slice (§18.5). Instead the window **anchors** at
+the unit of the latest page at or before the cut that a unit starts whole.
+It lays that unit out after one carried predecessor, as EW5 did, and skips
+the predecessor's pages and the pages it lays out again up to the cut (the
+replay). The token is then a **check**, not an input. The first page the
+window commits must start at the token it carries, field for field: the
+same unit, kind, depth, child and line indices, and consumed sizes. A
+window that does not reach it declines (`pl-token-mismatch`). The internal
+`EwLoopRender`/`ew_loop_render` report that as an error, so the oracle
+fails on it rather than taking the whole render's fallback. So the oracle
+checks the claim D1735's oracle checks (a window reads nothing before its
+anchor but the predecessor) at every cut, against an independent layout
+of the same pages.
+
+**The break kind at the anchor** is load-bearing. `pl-unit-prepare`
+writes `page` before the anchored unit where the whole render's break there
+was forced, and the new **resume break** `bk-resume` (12, `nome.breaks`)
+where it was unforced. `bk-resume` forces the page for every reader of a
+forced break (`bk-forces` for page and column, `bk-combine`, `pr-target`).
+Only `bl-leading-forced` tells it apart: it answers unforced, so the unit's
+start margins, and those that collapse through its zero edges, are
+truncated as the whole render's unforced break truncated them. This is what
+lifts EW5's zero-start rule (`pl-zero-start` is gone).
+
+### 18.3 The cut (D1905)
+
+`pl-unit-pages` takes the first of these that exists:
+
+1. the latest page within the window's pages that a unit starts whole, with
+   any start margins;
+2. otherwise its last page within them, inside a unit, but not the last
+   page laid out, which is speculative. The next window anchors at the
+   latest unit edge at or before that page (its own anchor, or the
+   document's start) and replays the pages in between, at most twice
+   `pw-pages`;
+3. otherwise the first page after the window's pages that a unit starts
+   whole;
+4. otherwise `pl-grow`, as in EW5.
+
+`pl-unit-advance` rebases the token's unit onto the next suffix. A window
+that commits no whole unit keeps the last rate, or takes the census's page
+weight. The next target holds its pages, its replay and two more pages
+(one more for the test-only window).
+
+**The test-only window** (cell 22, `EwLoopRender`'s pages) now starts at
+the smallest target, one unit's weight. `pl-grow` doubles that until the
+window holds a page past its first. So every admitted document longer than
+a page is cut, not only those whose census weight passes three pages.
+
+### 18.4 Results
+
+**What now cuts.** `bb eagerwin --loop` (data/d1904/eagerwin-loop.txt) forces
+1- and 2-page windows on every admitted input. D1899's run cut no tracked
+input (0/0); EW5's own targets cut one (textcomplete's tall-block). Now 16
+tracked inputs cut (49/32 cuts; 814 of 1,527 admitted, 177 windowed, on
+main dcca6d343, whose EW9 admits link documents), each equal to the whole
+render: imposition/pages, woff2/woff2, acceptance counterinput/values,
+letter-inline-fragments and stickyinput/initial, chromediff page-break-avoid
+and page-string-set, hyphen/bundled, the flex and grid fragmentation
+reftest references, textcomplete tall-block (4/3) and tall-clipped-box, and
+four css-break WPT print tests. They are short documents of `p` units with
+start margins, or units longer than a page. The other admitted tracked
+inputs and all 200 small documents are one page. The block documents gain
+`long` (units of 3-11 paragraphs, longer than a page: cuts inside a unit
+with two-level tokens), `tall` (units of a definite height up to 370 mm:
+the consumed size) and `forced-margin` (start margins after forced breaks:
+the forced kind keeps them). With D1899's three and D1906's `links`, all 15 block documents cut
+(`p` 17/17 windows; it cut once under EW5, now 16 cuts at unit edges with
+margins) and are the whole render byte for byte at both sizes, Go and Rust.
+
+**What the oracle found.** Three EW5 faults that whole-unit cuts never
+reached:
+
+* *Pictures across windows.* `pd-pics-uses` looks a picture's name up by
+  global page while the write loop recorded it under the window's page
+  (`ep-pages-file`), so a window's later pages lost their resources. Fixed:
+  the loop records the global page (`gpg`). Even then, a window numbers its
+  pictures by its own document, and the writer's carried picture names
+  (D1651) match them through that window's rows. So a picture an earlier
+  window wrote is taken for another one (acceptance renderinput/values:
+  /Im9 drawn as an earlier window's /Im2). A document with any resolved
+  picture or CSS image stays on the whole path (`ewPictures`, host-side).
+  Numbering pictures as the whole render does is left to EW9.
+* *A clipping box on the spine.* A body or wrapper with `overflow` other
+  than `visible` paints and clips as one box. A window holding only some of
+  its units drew its border to the window's height (textcomplete
+  tall-overflow-hidden). The new census bit `eb-clip` is `er-flow` on the
+  spine or above it, and a unit's own business inside one.
+* *A monolithic unit sliced over pages* (D1870) reads `fr-complete` on every
+  page it fills. Its later pages looked like unit edges (tall-clipped-box
+  overran the page limit). A depth-0 record is an edge only on the page
+  where its unit starts.
+
+**Mutants** (each committed first, run through the real gate): the
+consumed size dropped from a level (`bb unit`: the token law, Go index out
+of range); the consumed size off by one (`bb
+unit`, the token law; the loop cannot see it, because the carried token and
+the check are both built by `pl-token-push`); the resume break's margin
+truncation removed from `bl-leading-forced` (`bb eagerwin --loop block/`: p,
+tall and forced-margin unequal, Go and Rust); a case-2 cut resumed from the
+token's unit instead of its anchor (28 FAILs, `pl-token-mismatch` reported
+as an error, Go and Rust).
+
+**book96** is still refused: floats (EW7 (c)); links no longer since D1906. Its units
+are chapters of headings and `p`s. The token covers that shape, and no new
+reason comes from EW6. The ~60 MiB projection stays unmeasured until the
+census admits it. D1901 held the machine's one measurement slot.
+
+### 18.5 What is left of EW6
+
+* **`er-big-unit` stays a refusal.** It is the census's reason that §7 gave
+  to EW6 (1024: 2 tracked documents in D1899's census). A window still holds
+  its units whole, and a cut inside a unit replays at most twice
+  `pw-pages`. A unit heavier than a window would make the window grow to
+  hold it and then decline, which is correct but takes no memory off. To
+  lift the reason, the flow must be seeded from the token (below) and EW4's
+  builder must cut inside a unit.
+* **Seeding the flow from the token.** The replay re-lays the pages from
+  the anchor to the cut. For a unit longer than twice `pw-pages` that bound
+  declines (`pl-grow`'s bound). A window that started `fl-run` at the token
+  would need a token arena built from the record (each box on the path and
+  its consumed cell), the root's and spine's continuation fragments on its
+  first page (`fl-root-first`), the carry and progress extents for a
+  geometry change, and the D1818 foreseen pass's body-glyph mark from inside
+  a unit. It would also still hold the whole unit in the window document,
+  because EW4's builder cuts at unit edges. Doing it would save CPU, not
+  memory.
+* **Parallel flows.** The token is a path, so a page that starts inside a
+  split table row, a flex line or a grid row (several items resuming) is
+  not portable at the item level. Its record carries the container's
+  `bl-split-base` cell and the path stops there. Such a page is never an
+  anchor, but it can be the cut of case 2: the next window replays it from
+  the unit edge before it.
+
+
 ## 19. EW9: links and destinations by window (D1906, D1907)
 
 The census's reason 8 (D1869, §10.3) was an element with a `#` href: after

@@ -15410,6 +15410,12 @@ internal static class Blocklayout {
             if (slot < Boxtree.BxAt(boxes, box, Boxtree.BfCount())) {
                 int first = Boxtree.BxKid(boxes, kids, box, slot);
                 if (BlTokenAt(tokens, first) < 0) {
+                    // EW6 (D1904): a window's resume break forces the page
+                    // where the whole render broke unforced, so its margin
+                    // is truncated (css-break-3 5.2) as that break's was.
+                    if (BlBreakAt(brk, first, BlBefore()) == Breaks.BkResume()) {
+                        return 0;
+                    }
                     return BlMcForced(boxes, kids, facts, brk, lines, tokens, box, kind);
                 }
             }

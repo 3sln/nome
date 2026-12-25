@@ -15410,6 +15410,12 @@ final class Blocklayout {
             if (slot < Boxtree.bxAt(boxes, box, Boxtree.bfCount())) {
                 int first = Boxtree.bxKid(boxes, kids, box, slot);
                 if (blTokenAt(tokens, first) < 0) {
+                    // EW6 (D1904): a window's resume break forces the page
+                    // where the whole render broke unforced, so its margin
+                    // is truncated (css-break-3 5.2) as that break's was.
+                    if (blBreakAt(brk, first, blBefore()) == Breaks.bkResume()) {
+                        return 0;
+                    }
                     return blMcForced(boxes, kids, facts, brk, lines, tokens, box, kind);
                 }
             }

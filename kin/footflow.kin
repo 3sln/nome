@@ -52,6 +52,7 @@
                                 rd-lead-blanks rd-table-blank-before rd-place-out
                                 rd-token-pages rd-out-pages]]
             [nome.breaks :refer [bk-type-page]]
+            [nome.pull :refer [pl-token-push]]
             [nome.sizing :refer [sz-auto sz-is-auto sz-no-max]]
             [nome.lu :refer [lu-none lu-max lu-min lu-scale]]
             [nome.limits :refer [lk-pages lk-work lk-bound lk-work-charge]]
@@ -1291,19 +1292,12 @@
                             (if (>= watched-grid 0)
                               (if (>= (bl-token-at tokens watched-grid) (bl-split-base))
                                 (cells-push splits (+ page 1))))
-                            (comment "EW5 (D1897): a block spine, written -2 - box. Two cells")
-                            (comment "a page end: the next page, and the spine's child it starts")
-                            (comment "with from that child's beginning, or -1 where it starts")
-                            (comment "inside one (or outside the spine).")
+                            (comment "EW5 (D1897), EW6 (D1904): a block spine, written -2 - box.")
+                            (comment "Each page end's portable break token (`pl-token-push`): the")
+                            (comment "next page, the spine's child it starts in, the break kind and")
+                            (comment "the path below that child with its consumed sizes.")
                             (if (< watched-grid -1)
-                              (let [^I32 ew-sp (- -2 watched-grid) ^I32 ew-at (bl-token-at tokens ew-sp)
-                                    ^:mut ^I32 ew-fresh ew-at]
-                                (if (or (< ew-at 0) (or (>= ew-at (bl-split-base)) (>= ew-at (bx-at boxes ew-sp (bf-count)))))
-                                  (set ew-fresh -1)
-                                  (if (!= (bl-token-at tokens (bx-kid boxes kids ew-sp ew-at)) (fr-complete))
-                                    (set ew-fresh -1)))
-                                (cells-push splits (+ page 1))
-                                (cells-push splits ew-fresh)))
+                              (pl-token-push boxes kids lines tokens brk (- -2 watched-grid) (+ page 1) splits))
                             (if (== tracks 0)
                               (rd-pend-summary frags tokens boxes kids mark root tlog transformed))
                             (if (and (== transformed 0) (== borrow 0))

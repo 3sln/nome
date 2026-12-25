@@ -1493,21 +1493,12 @@ final class Footflow {
                                     Port.cellsPush(splits, page + 1);
                                 }
                             }
-                            // EW5 (D1897): a block spine, written -2 - box. Two cells
-                            // a page end: the next page, and the spine's child it starts
-                            // with from that child's beginning, or -1 where it starts
-                            // inside one (or outside the spine).
+                            // EW5 (D1897), EW6 (D1904): a block spine, written -2 - box.
+                            // Each page end's portable break token (`pl-token-push`): the
+                            // next page, the spine's child it starts in, the break kind and
+                            // the path below that child with its consumed sizes.
                             if (watchedGrid < -1) {
-                                int ewSp = -2 - watchedGrid;
-                                int ewAt = Blocklayout.blTokenAt(tokens, ewSp);
-                                int ewFresh = ewAt;
-                                if ((ewAt < 0) || ((ewAt >= Blocklayout.blSplitBase()) || (ewAt >= Boxtree.bxAt(boxes, ewSp, Boxtree.bfCount())))) {
-                                    ewFresh = -1;
-                                } else if (Blocklayout.blTokenAt(tokens, Boxtree.bxKid(boxes, kids, ewSp, ewAt)) != Fragment.frComplete()) {
-                                    ewFresh = -1;
-                                }
-                                Port.cellsPush(splits, page + 1);
-                                Port.cellsPush(splits, ewFresh);
+                                Pull.plTokenPush(boxes, kids, lines, tokens, brk, -2 - watchedGrid, page + 1, splits);
                             }
                             if (tracks == 0) {
                                 Round.rdPendSummary(frags, tokens, boxes, kids, mark, root, tlog, transformed);

@@ -19,6 +19,9 @@ pub fn pr_target(value: i32) -> i32 {
     if value == bk_page() {
         return bk_type_page();
     }
+    if value == bk_resume() {
+        return bk_type_page();
+    }
     if value == bk_left() {
         return bk_type_page();
     }

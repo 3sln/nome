@@ -25,6 +25,9 @@ func PrTarget(value int32) int32 {
 	if value == breaks.BkPage() {
 		return breaks.BkTypePage()
 	}
+	if value == breaks.BkResume() {
+		return breaks.BkTypePage()
+	}
 	if value == breaks.BkLeft() {
 		return breaks.BkTypePage()
 	}

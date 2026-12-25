@@ -4,8 +4,14 @@
 package ewlooptest
 
 import (
+	"nome/blocklayout"
+	"nome/boxtree"
+	"nome/breakprop"
+	"nome/breaks"
+	"nome/display"
 	"nome/eagerwin"
 	"nome/emitfile"
+	"nome/fragment"
 	"nome/link"
 	"nome/margin"
 	"nome/pjwindow"
@@ -37,13 +43,16 @@ func TestTheThresholdIsPagesOfWeightAndNeverAtTheMost(t *testing.T) {
 
 func TestABlockWindowDoublesUntilTwiceAProductionWindow(t *testing.T) {
 	var st *port.Cells = port.NewCells()
-	var start int32 = pull.PlUnitStart(1)
+	var start int32 = 1
 	var bound int32 = 2 * pull.PlUnitStart(pjwindow.PwPages())
 	var want int32 = start
 	var grows int32 = 0
 	var ok int32 = 1
 	pull.PlOpenUnits(st, 2, 1)
-	port.AssertEq(t, pull.PlTarget(st), start, "a one-page window starts at one page and two more")
+	port.AssertEq(t, pull.PlTarget(st), start, "a test window starts at the smallest target (EW6)")
+	var prod *port.Cells = port.NewCells()
+	pull.PlOpenUnits(prod, 2, 0)
+	port.AssertEq(t, pull.PlTarget(prod), pull.PlUnitStart(pjwindow.PwPages()), "a production window at its pages and two more")
 	for ok == 1 {
 		port.CellsSet(st, 8, pull.PlGrow())
 		ok = pull.PlGrowWindow(st)
@@ -57,7 +66,7 @@ func TestABlockWindowDoublesUntilTwiceAProductionWindow(t *testing.T) {
 	port.AssertEq(t, pull.PlTarget(st), want, "the declined doubling leaves the target")
 	port.AssertEq(t, atMost(want, bound), 1, "every accepted target within the bound")
 	port.AssertEq(t, atMost(want*2, bound), 0, "the declined one past it")
-	port.AssertEq(t, atMost(grows, 4), 0, "a one-page window may grow past a few pages")
+	port.AssertEq(t, atMost(grows, 12), 0, "a test window may grow past a few pages")
 }
 
 func TestACommittedBlockWindowCarriesOnePredecessor(t *testing.T) {
@@ -73,7 +82,7 @@ func TestACommittedBlockWindowCarriesOnePredecessor(t *testing.T) {
 	port.AssertEq(t, pull.PlUnitAdvance(st, 3000), 4, "five units used, the fifth carried")
 	port.AssertEq(t, port.CellsAt(st, 2), 3, "pages 1 to 4 written: three")
 	port.AssertEq(t, port.CellsAt(st, 4), 1, "the next window's carried prefix")
-	port.AssertEq(t, pull.PlTarget(st), 3*(1+(3000/4)), "(one page and two) at the rate of 3000 over four")
+	port.AssertEq(t, pull.PlTarget(st), 2*(1+(3000/4)), "(one page and one) at the rate of 3000 over four")
 	port.AssertEq(t, pull.PlResident(st), 0, "the window's suffix dropped")
 	port.CellsSet(st, 5, 1)
 	port.CellsSet(st, 6, 3)
@@ -83,7 +92,7 @@ func TestACommittedBlockWindowCarriesOnePredecessor(t *testing.T) {
 	port.AssertEq(t, pull.PlPhase(st), 2, "the write pass")
 	port.AssertEq(t, pull.PlTotal(st), 5, "three pages and two")
 	port.AssertEq(t, port.CellsAt(st, 2), 0, "the write pass counts from the first page")
-	port.AssertEq(t, pull.PlTarget(st), pull.PlUnitStart(1), "and starts at the first target again")
+	port.AssertEq(t, pull.PlTarget(st), 1, "and starts at the first target again")
 }
 
 func verdict(uni *port.Cells, cut int32, force int32, raw int32) int32 {
@@ -370,4 +379,212 @@ func TestNoWindowsNoLinks(t *testing.T) {
 	marker(wl, wb, 0)
 	nameRow(wl, wb, 2, 0, 700, 0, 97, 0)
 	port.AssertEq(t, emitfile.EfLinksHeld(wl, wb, annots, abytes, tags), 0, "a destination alone writes no annotation")
+}
+
+func tkBox(boxes *port.Cells, b int32, first int32, count int32) int32 {
+	boxesV := boxes.V
+	boxesV[(b*boxtree.BoxStride())+boxtree.BfOuter()] = display.OtBlock()
+	boxesV[(b*boxtree.BoxStride())+boxtree.BfFirst()] = first
+	boxesV[(b*boxtree.BoxStride())+boxtree.BfCount()] = count
+	return 0
+}
+
+func tkTree(boxes *port.Cells, kids *port.Cells, lines *port.Cells) int32 {
+	var i int32 = 0
+	for i < (15 * boxtree.BoxStride()) {
+		port.CellsPush(boxes, 0)
+		i += 1
+	}
+	i = 0
+	for i < (15 * blocklayout.BlLinesStride()) {
+		port.CellsPush(lines, 0)
+		i += 1
+	}
+	// kids: 0 -> 1 2 3; 2 -> 4 5; 3 -> 6; 6 -> 7 ... 13 -> 14
+	port.CellsPush(kids, 1)
+	port.CellsPush(kids, 2)
+	port.CellsPush(kids, 3)
+	port.CellsPush(kids, 4)
+	port.CellsPush(kids, 5)
+	tkBox(boxes, 0, 0, 3)
+	tkBox(boxes, 1, 0, 0)
+	tkBox(boxes, 2, 3, 2)
+	tkBox(boxes, 4, 0, 0)
+	tkBox(boxes, 5, 0, 0)
+	port.CellsPush(kids, 6)
+	tkBox(boxes, 3, 5, 1)
+	i = 7
+	for i < 15 {
+		port.CellsPush(kids, i)
+		tkBox(boxes, i-1, port.CellsLen(kids)-1, 1)
+		i += 1
+	}
+	tkBox(boxes, 14, 0, 0)
+	port.CellsSet(lines, 5*blocklayout.BlLinesStride(), 5)
+	return 0
+}
+
+func tkTokens(tokens *port.Cells, boxes *port.Cells) int32 {
+	// Every box `fr-complete`, the three page cells, a consumed cell a box.
+	var i int32 = 0
+	for i < 15 {
+		port.CellsPush(tokens, fragment.FrComplete())
+		i += 1
+	}
+	port.CellsPush(tokens, 0)
+	port.CellsPush(tokens, -1)
+	port.CellsPush(tokens, 0)
+	i = 0
+	for i < 15 {
+		port.CellsPush(tokens, 0)
+		i += 1
+	}
+	return 0
+}
+
+func tkAt(out *port.Cells, i int32) int32 {
+	outV := out.V
+	return outV[i]
+}
+
+func TestTheTokenIsThePathBelowTheSpineWithItsConsumedSizes(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	tkTree(boxes, kids, lines)
+	tkTokens(tokens, boxes)
+	// Stopped in unit 2 (the spine's child 1), at its paragraph 5
+	// (child 1), at that paragraph's line 3.
+	port.CellsSet(tokens, 0, 1)
+	port.CellsSet(tokens, 2, 1)
+	port.CellsSet(tokens, 5, 3)
+	port.CellsSet(tokens, blocklayout.BlConsumedCell(boxes, 2), 120)
+	port.CellsSet(tokens, blocklayout.BlConsumedCell(boxes, 5), 41)
+	pull.PlTokenPush(boxes, kids, lines, tokens, brk, 0, 7, out)
+	port.AssertEq(t, port.CellsLen(out), 8, "page, child, kind, depth and two levels")
+	port.AssertEq(t, tkAt(out, 0), 7, "the page it starts")
+	port.AssertEq(t, tkAt(out, 1), 1, "the spine's child it stops in")
+	port.AssertEq(t, tkAt(out, 2), pull.PlTokInside(), "a break inside a unit")
+	port.AssertEq(t, tkAt(out, 3), 2, "two levels: the unit, then its paragraph")
+	port.AssertEq(t, tkAt(out, 4), 1, "the unit resumes at its child 1")
+	port.AssertEq(t, tkAt(out, 5), 120, "with 120 of it consumed")
+	port.AssertEq(t, tkAt(out, 6), 3, "the paragraph at its line 3, a box of lines ends the path")
+	port.AssertEq(t, tkAt(out, 7), 41, "with 41 of it consumed")
+}
+
+func TestAUnitBegunWholeCarriesItsBreakKind(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var i int32 = 0
+	tkTree(boxes, kids, lines)
+	tkTokens(tokens, boxes)
+	for i < (15 * blocklayout.BlStride()) {
+		port.CellsPush(brk, breaks.BkAuto())
+		i += 1
+	}
+	port.CellsSet(tokens, 0, 2)
+	pull.PlTokenPush(boxes, kids, lines, tokens, brk, 0, 4, out)
+	port.AssertEq(t, tkAt(out, 1), 2, "unit 3 begun whole")
+	port.AssertEq(t, tkAt(out, 2), pull.PlTokUnforced(), "after an unforced break")
+	port.AssertEq(t, tkAt(out, 3), 0, "no path below it")
+	port.AssertEq(t, port.CellsLen(out), 4, "and no levels")
+	port.CellsSet(brk, (3*blocklayout.BlStride())+blocklayout.BlBefore(), breaks.BkPage())
+	pull.PlTokenPush(boxes, kids, lines, tokens, brk, 0, 4, out)
+	port.AssertEq(t, tkAt(out, 6), pull.PlTokForced(), "a break-before: page forces it")
+	port.CellsSet(brk, (3*blocklayout.BlStride())+blocklayout.BlBefore(), breaks.BkResume())
+	pull.PlTokenPush(boxes, kids, lines, tokens, brk, 0, 4, out)
+	port.AssertEq(t, tkAt(out, 10), pull.PlTokUnforced(), "a window's resume break stands for the unforced one")
+	port.CellsSet(tokens, 0, fragment.FrComplete())
+	pull.PlTokenPush(boxes, kids, lines, tokens, brk, 0, 4, out)
+	port.AssertEq(t, tkAt(out, 13), -1, "a page outside the spine: no child")
+	port.AssertEq(t, tkAt(out, 15), -1, "and no portable path")
+}
+
+func TestAPathPastTheDepthBoundIsNotPortable(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var b int32 = 3
+	tkTree(boxes, kids, lines)
+	tkTokens(tokens, boxes)
+	port.CellsSet(tokens, 0, 2)
+	// Unit 3 and its chain each resume at their only child: 11 levels.
+	for b < 14 {
+		port.CellsSet(tokens, b, 0)
+		b += 1
+	}
+	port.CellsSet(tokens, 14, 2)
+	pull.PlTokenPush(boxes, kids, lines, tokens, brk, 0, 9, out)
+	port.AssertEq(t, tkAt(out, 3), -1, "deeper than the bound: no cut takes it")
+	port.AssertEq(t, port.CellsLen(out), 4, "and its levels are not kept")
+	port.AssertEq(t, atMost(pull.PlTokDepth(), 10), 1, "the bound is below the chain")
+	port.CellsSet(tokens, 13, fragment.FrComplete())
+	pull.PlTokenPush(boxes, kids, lines, tokens, brk, 0, 9, out)
+	port.AssertEq(t, tkAt(out, 7), 8, "unit 3 and 6 .. 12 resuming, 13 begun whole: eight levels, the bound")
+	port.AssertEq(t, port.CellsLen(out), 8+16, "eight pairs kept")
+}
+
+func TestTheResumeBreakForcesAPage(t *testing.T) {
+	port.AssertEq(t, breaks.BkForces(breaks.BkResume(), breaks.BkTypePage()), 1, "a page break")
+	port.AssertEq(t, breaks.BkForces(breaks.BkResume(), breaks.BkTypeColumn()), 1, "and so a column break")
+	port.AssertEq(t, breaks.BkCombine(breaks.BkAuto(), breaks.BkResume()), breaks.BkResume(), "kept against auto, later")
+	port.AssertEq(t, breaks.BkCombine(breaks.BkResume(), breaks.BkAuto()), breaks.BkResume(), "and earlier")
+	port.AssertEq(t, breaks.BkCombine(breaks.BkResume(), breaks.BkPage()), breaks.BkPage(), "a forced page wins")
+	port.AssertEq(t, breakprop.PrTarget(breaks.BkResume()), breaks.BkTypePage(), "it targets a page")
+}
+
+func TestACutInsideAUnitAnchorsTheNextWindow(t *testing.T) {
+	var st *port.Cells = port.NewCells()
+	pull.PlOpenUnits(st, 2, 1)
+	pull.PlPushUnit(st, 7)
+	pull.PlPushUnit(st, 8)
+	pull.PlPushUnit(st, 9)
+	pull.PlPushUnit(st, 10)
+	port.CellsSet(st, 4, 1)
+	port.CellsSet(st, 9, 500)
+	// Pages 3 .. 4 committed; the anchor is unit 1 (the window's own),
+	// the token in unit 2, three pages of replay.
+	port.CellsSet(st, 5, 3)
+	port.CellsSet(st, 6, 5)
+	port.CellsSet(st, 7, 1)
+	port.CellsSet(st, 48, 3)
+	port.CellsSet(st, 50, 2)
+	port.AssertEq(t, pull.PlUnitAdvance(st, 0), 0, "the same units: the anchor's predecessor carried again")
+	port.AssertEq(t, port.CellsAt(st, 4), 1, "one predecessor")
+	port.AssertEq(t, port.CellsAt(st, 29), 2, "the token's unit unchanged")
+	port.AssertEq(t, port.CellsAt(st, 9), 500, "no whole unit: the last rate")
+	port.AssertEq(t, pull.PlTarget(st), ((1+1)+3)*500, "one page, the replay and one more (a test window)")
+	pull.PlPushUnit(st, 7)
+	pull.PlPushUnit(st, 8)
+	pull.PlPushUnit(st, 9)
+	pull.PlPushUnit(st, 10)
+	port.CellsSet(st, 5, 4)
+	port.CellsSet(st, 6, 6)
+	port.CellsSet(st, 7, 3)
+	port.CellsSet(st, 50, 3)
+	port.CellsSet(st, 48, 1)
+	port.AssertEq(t, pull.PlUnitAdvance(st, 4000), 2, "anchored at unit 3: two units past")
+	port.AssertEq(t, port.CellsAt(st, 29), 1, "the token's unit rebased")
+	pull.PlOpenUnits(st, 2, 1)
+	pull.PlPushUnit(st, 7)
+	pull.PlPushUnit(st, 8)
+	port.CellsSet(st, 5, 0)
+	port.CellsSet(st, 6, 2)
+	port.CellsSet(st, 7, 0)
+	port.CellsSet(st, 48, 2)
+	port.CellsSet(st, 50, 1)
+	port.AssertEq(t, pull.PlUnitAdvance(st, 0), 0, "anchored at the document's start")
+	port.AssertEq(t, port.CellsAt(st, 4), 0, "nothing carried")
+	port.AssertEq(t, port.CellsAt(st, 29), 1, "the token's unit as it was")
+	port.AssertEq(t, port.CellsAt(st, 9), eagerwin.EwPageWeight(), "no rate yet: the census's page weight")
 }

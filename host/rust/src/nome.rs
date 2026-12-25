@@ -7413,6 +7413,10 @@ impl Document {
         if el == self.document_element() && !matches!(self.ew_value(rows, el, "margin-top").as_str(), "" | "0" | "0px") {
             b |= ew::eb_flow();
         }
+        // EW6 (D1905): a box that clips its overflow (see the Go host).
+        if set(&self.ew_value(rows, el, "overflow-x"), "visible") || set(&self.ew_value(rows, el, "overflow-y"), "visible") {
+            b |= ew::eb_clip();
+        }
         b
     }
 
@@ -7448,9 +7452,9 @@ impl Document {
     }
 }
 
-const EW_PROPS: [&str; 14] = ["position", "transform", "float", "float-reference",
+const EW_PROPS: [&str; 16] = ["position", "transform", "float", "float-reference",
     "content", "container-type", "page", "break-before", "break-after", "column-count", "column-width",
-    "max-lines", "continue", "margin-top"];
+    "max-lines", "continue", "margin-top", "overflow-x", "overflow-y"];
 
 /// CSS escapes decoded (css-syntax-3 4.3.7): up to six hex digits and one
 /// white space after them, or the next character itself.
@@ -7483,14 +7487,19 @@ impl Engine {
     }
 
     /// EW5's window loop into `w` (see the Go host's `renderUnits`): whether
-    /// it rendered, the windows it wrote, and the prepared document when it
+    /// it rendered, the windows it wrote (minus `pl-token-mismatch` where a
+    /// resumed window missed its token, EW6), and the prepared document when it
     /// did not and no window has touched it.
     fn render_units(&self, w: &mut dyn std::io::Write, streamed: bool, source: &str, m: Medium, pages: i32, force: bool)
         -> (bool, i32, Option<Document>) {
         use crate::nome::eagerwin as ew;
         use crate::nome::ewslice as ews;
         let mut d = self.ew_prepare_unguarded(source, m);
-        if !d.ew_cuttable() || d.projects_again() { return (false, 0, Some(d)); }
+        // EW6 (D1905): a document with a picture is not windowed (see the Go
+        // host's `ewPictures`).
+        if !d.ew_cuttable() || d.projects_again() || !d.images.is_empty() || !d.css_images.is_empty() {
+            return (false, 0, Some(d));
+        }
         let (mut tree, mut ids, mut units, mut res, spine, n) = d.ew_census(self);
         let stride = ew::ew_unit_stride();
         let kind = if spine < 0 || n < 2 { 0 } else {
@@ -7597,6 +7606,14 @@ impl Engine {
                     if pull::pl_grow_window(&mut win.st) == 0 { win.eager_decline(); return (false, 0, false); }
                     continue;
                 }
+                if why == pull::pl_token_mismatch() {
+                    // EW6 (D1904): the window laid out again from its anchor
+                    // did not reach its token; production renders whole and
+                    // the loop's oracle is told (see the Go host).
+                    d.ew_restore(wd);
+                    win.eager_decline();
+                    return (false, -why, false);
+                }
                 if why != 0 {
                     d.ew_restore(wd);
                     win.eager_decline();
@@ -7680,8 +7697,9 @@ impl Engine {
             let _scope = self.scope();
             let mut file = Vec::new();
             let (ok, n, _) = self.render_units(&mut file, false, source, m, pages, true);
-            if ok { Some((file, n)) } else { None }
-        })
+            if n < 0 { return Err(Error::diagnosed(&format!("nome: a resumed window did not reach its token (reason {})", -n))); }
+            Ok(if ok { Some((file, n)) } else { None })
+        })?
     }
 
     /// `ew_loop_render` into `w`, as `render_to` writes; the windows written,
@@ -7691,7 +7709,8 @@ impl Engine {
         guarded(|| {
             let _scope = self.scope();
             let (ok, n, _) = self.render_units(w, true, source, m, pages, true);
-            if ok { n } else { 0 }
-        })
+            if n < 0 { return Err(Error::diagnosed(&format!("nome: a resumed window did not reach its token (reason {})", -n))); }
+            Ok(if ok { n } else { 0 })
+        })?
     }
 }

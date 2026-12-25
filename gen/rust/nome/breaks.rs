@@ -37,6 +37,9 @@ pub fn bk_avoid_region() -> i32 {
 pub fn bk_region() -> i32 {
     return 11;
 }
+pub fn bk_resume() -> i32 {
+    return 12;
+}
 pub fn bk_slice() -> i32 {
     return 0;
 }
@@ -65,6 +68,9 @@ pub fn bk_forces(value: i32, kind: i32) -> i32 {
         if value == bk_page() {
             return 1;
         }
+        if value == bk_resume() {
+            return 1;
+        }
         if value == bk_left() {
             return 1;
         }
@@ -84,6 +90,9 @@ pub fn bk_forces(value: i32, kind: i32) -> i32 {
             return 1;
         }
         if value == bk_page() {
+            return 1;
+        }
+        if value == bk_resume() {
             return 1;
         }
         if value == bk_left() {
@@ -158,6 +167,11 @@ pub fn bk_combine(earlier: i32, later: i32) -> i32 {
     }
     if later == bk_page() {
         return bk_page();
+    }
+    // EW6 (D1904): a resume break meets only a value that forces
+    // nothing (the loop writes `page` where the document forced one).
+    if (earlier == bk_resume()) || (later == bk_resume()) {
+        return bk_resume();
     }
     if earlier == bk_column() {
         return bk_column();

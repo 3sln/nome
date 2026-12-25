@@ -89,6 +89,9 @@ final class Eagerwin {
     public static int ebFlow() {
         return 4096;
     }
+    public static int ebClip() {
+        return 8192;
+    }
     public static int edNotOwned() {
         return 1;
     }
@@ -565,6 +568,9 @@ final class Eagerwin {
             why |= erContainer();
         }
         if ((b & ebFlow()) > 0) {
+            why |= erFlow();
+        }
+        if (((b & ebClip()) > 0) && (ewOnSpine(tree, spine, i) == 1)) {
             why |= erFlow();
         }
         if ((b & ebFixed()) > 0) {

@@ -25,13 +25,16 @@ public static class Ewlooptest {
     [Xunit.Fact]
     public static void TestABlockWindowDoublesUntilTwiceAProductionWindow() {
         Port.Cells st = Port.NewCells();
-        int start = Pull.PlUnitStart(1);
+        int start = 1;
         int bound = 2 * Pull.PlUnitStart(Pjwindow.PwPages());
         int want = start;
         int grows = 0;
         int ok = 1;
         Pull.PlOpenUnits(st, 2, 1);
-        Port.AssertEq(Pull.PlTarget(st), start, "a one-page window starts at one page and two more");
+        Port.AssertEq(Pull.PlTarget(st), start, "a test window starts at the smallest target (EW6)");
+        Port.Cells prod = Port.NewCells();
+        Pull.PlOpenUnits(prod, 2, 0);
+        Port.AssertEq(Pull.PlTarget(prod), Pull.PlUnitStart(Pjwindow.PwPages()), "a production window at its pages and two more");
         while (ok == 1) {
             Port.CellsSet(st, 8, Pull.PlGrow());
             ok = Pull.PlGrowWindow(st);
@@ -45,7 +48,7 @@ public static class Ewlooptest {
         Port.AssertEq(Pull.PlTarget(st), want, "the declined doubling leaves the target");
         Port.AssertEq(AtMost(want, bound), 1, "every accepted target within the bound");
         Port.AssertEq(AtMost(want * 2, bound), 0, "the declined one past it");
-        Port.AssertEq(AtMost(grows, 4), 0, "a one-page window may grow past a few pages");
+        Port.AssertEq(AtMost(grows, 12), 0, "a test window may grow past a few pages");
     }
     [Xunit.Fact]
     public static void TestACommittedBlockWindowCarriesOnePredecessor() {
@@ -61,7 +64,7 @@ public static class Ewlooptest {
         Port.AssertEq(Pull.PlUnitAdvance(st, 3000), 4, "five units used, the fifth carried");
         Port.AssertEq(Port.CellsAt(st, 2), 3, "pages 1 to 4 written: three");
         Port.AssertEq(Port.CellsAt(st, 4), 1, "the next window's carried prefix");
-        Port.AssertEq(Pull.PlTarget(st), 3 * (1 + (3000 / 4)), "(one page and two) at the rate of 3000 over four");
+        Port.AssertEq(Pull.PlTarget(st), 2 * (1 + (3000 / 4)), "(one page and one) at the rate of 3000 over four");
         Port.AssertEq(Pull.PlResident(st), 0, "the window's suffix dropped");
         Port.CellsSet(st, 5, 1);
         Port.CellsSet(st, 6, 3);
@@ -71,7 +74,7 @@ public static class Ewlooptest {
         Port.AssertEq(Pull.PlPhase(st), 2, "the write pass");
         Port.AssertEq(Pull.PlTotal(st), 5, "three pages and two");
         Port.AssertEq(Port.CellsAt(st, 2), 0, "the write pass counts from the first page");
-        Port.AssertEq(Pull.PlTarget(st), Pull.PlUnitStart(1), "and starts at the first target again");
+        Port.AssertEq(Pull.PlTarget(st), 1, "and starts at the first target again");
     }
     internal static int Verdict(Port.Cells uni, int cut, int force, int raw) {
         Port.Cells keys = Port.NewCells();
@@ -345,5 +348,207 @@ public static class Ewlooptest {
         Marker(wl, wb, 0);
         NameRow(wl, wb, 2, 0, 700, 0, 97, 0);
         Port.AssertEq(Emitfile.EfLinksHeld(wl, wb, annots, abytes, tags), 0, "a destination alone writes no annotation");
+    }
+    internal static int TkBox(Port.Cells boxes, int b, int first, int count) {
+        Port.CellsSet(boxes, (b * Boxtree.BoxStride()) + Boxtree.BfOuter(), Display.OtBlock());
+        Port.CellsSet(boxes, (b * Boxtree.BoxStride()) + Boxtree.BfFirst(), first);
+        Port.CellsSet(boxes, (b * Boxtree.BoxStride()) + Boxtree.BfCount(), count);
+        return 0;
+    }
+    internal static int TkTree(Port.Cells boxes, Port.Cells kids, Port.Cells lines) {
+        int i = 0;
+        while (i < (15 * Boxtree.BoxStride())) {
+            Port.CellsPush(boxes, 0);
+            i += 1;
+        }
+        i = 0;
+        while (i < (15 * Blocklayout.BlLinesStride())) {
+            Port.CellsPush(lines, 0);
+            i += 1;
+        }
+        // kids: 0 -> 1 2 3; 2 -> 4 5; 3 -> 6; 6 -> 7 ... 13 -> 14
+        Port.CellsPush(kids, 1);
+        Port.CellsPush(kids, 2);
+        Port.CellsPush(kids, 3);
+        Port.CellsPush(kids, 4);
+        Port.CellsPush(kids, 5);
+        TkBox(boxes, 0, 0, 3);
+        TkBox(boxes, 1, 0, 0);
+        TkBox(boxes, 2, 3, 2);
+        TkBox(boxes, 4, 0, 0);
+        TkBox(boxes, 5, 0, 0);
+        Port.CellsPush(kids, 6);
+        TkBox(boxes, 3, 5, 1);
+        i = 7;
+        while (i < 15) {
+            Port.CellsPush(kids, i);
+            TkBox(boxes, i - 1, Port.CellsLen(kids) - 1, 1);
+            i += 1;
+        }
+        TkBox(boxes, 14, 0, 0);
+        Port.CellsSet(lines, 5 * Blocklayout.BlLinesStride(), 5);
+        return 0;
+    }
+    internal static int TkTokens(Port.Cells tokens, Port.Cells boxes) {
+        // Every box `fr-complete`, the three page cells, a consumed cell a box.
+        int i = 0;
+        while (i < 15) {
+            Port.CellsPush(tokens, Fragment.FrComplete());
+            i += 1;
+        }
+        Port.CellsPush(tokens, 0);
+        Port.CellsPush(tokens, -1);
+        Port.CellsPush(tokens, 0);
+        i = 0;
+        while (i < 15) {
+            Port.CellsPush(tokens, 0);
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int TkAt(Port.Cells @out, int i) {
+        return Port.CellsAt(@out, i);
+    }
+    [Xunit.Fact]
+    public static void TestTheTokenIsThePathBelowTheSpineWithItsConsumedSizes() {
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells kids = Port.NewCells();
+        Port.Cells lines = Port.NewCells();
+        Port.Cells tokens = Port.NewCells();
+        Port.Cells brk = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        TkTree(boxes, kids, lines);
+        TkTokens(tokens, boxes);
+        // Stopped in unit 2 (the spine's child 1), at its paragraph 5
+        // (child 1), at that paragraph's line 3.
+        Port.CellsSet(tokens, 0, 1);
+        Port.CellsSet(tokens, 2, 1);
+        Port.CellsSet(tokens, 5, 3);
+        Port.CellsSet(tokens, Blocklayout.BlConsumedCell(boxes, 2), 120);
+        Port.CellsSet(tokens, Blocklayout.BlConsumedCell(boxes, 5), 41);
+        Pull.PlTokenPush(boxes, kids, lines, tokens, brk, 0, 7, @out);
+        Port.AssertEq(Port.CellsLen(@out), 8, "page, child, kind, depth and two levels");
+        Port.AssertEq(TkAt(@out, 0), 7, "the page it starts");
+        Port.AssertEq(TkAt(@out, 1), 1, "the spine's child it stops in");
+        Port.AssertEq(TkAt(@out, 2), Pull.PlTokInside(), "a break inside a unit");
+        Port.AssertEq(TkAt(@out, 3), 2, "two levels: the unit, then its paragraph");
+        Port.AssertEq(TkAt(@out, 4), 1, "the unit resumes at its child 1");
+        Port.AssertEq(TkAt(@out, 5), 120, "with 120 of it consumed");
+        Port.AssertEq(TkAt(@out, 6), 3, "the paragraph at its line 3, a box of lines ends the path");
+        Port.AssertEq(TkAt(@out, 7), 41, "with 41 of it consumed");
+    }
+    [Xunit.Fact]
+    public static void TestAUnitBegunWholeCarriesItsBreakKind() {
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells kids = Port.NewCells();
+        Port.Cells lines = Port.NewCells();
+        Port.Cells tokens = Port.NewCells();
+        Port.Cells brk = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        int i = 0;
+        TkTree(boxes, kids, lines);
+        TkTokens(tokens, boxes);
+        while (i < (15 * Blocklayout.BlStride())) {
+            Port.CellsPush(brk, Breaks.BkAuto());
+            i += 1;
+        }
+        Port.CellsSet(tokens, 0, 2);
+        Pull.PlTokenPush(boxes, kids, lines, tokens, brk, 0, 4, @out);
+        Port.AssertEq(TkAt(@out, 1), 2, "unit 3 begun whole");
+        Port.AssertEq(TkAt(@out, 2), Pull.PlTokUnforced(), "after an unforced break");
+        Port.AssertEq(TkAt(@out, 3), 0, "no path below it");
+        Port.AssertEq(Port.CellsLen(@out), 4, "and no levels");
+        Port.CellsSet(brk, (3 * Blocklayout.BlStride()) + Blocklayout.BlBefore(), Breaks.BkPage());
+        Pull.PlTokenPush(boxes, kids, lines, tokens, brk, 0, 4, @out);
+        Port.AssertEq(TkAt(@out, 6), Pull.PlTokForced(), "a break-before: page forces it");
+        Port.CellsSet(brk, (3 * Blocklayout.BlStride()) + Blocklayout.BlBefore(), Breaks.BkResume());
+        Pull.PlTokenPush(boxes, kids, lines, tokens, brk, 0, 4, @out);
+        Port.AssertEq(TkAt(@out, 10), Pull.PlTokUnforced(), "a window's resume break stands for the unforced one");
+        Port.CellsSet(tokens, 0, Fragment.FrComplete());
+        Pull.PlTokenPush(boxes, kids, lines, tokens, brk, 0, 4, @out);
+        Port.AssertEq(TkAt(@out, 13), -1, "a page outside the spine: no child");
+        Port.AssertEq(TkAt(@out, 15), -1, "and no portable path");
+    }
+    [Xunit.Fact]
+    public static void TestAPathPastTheDepthBoundIsNotPortable() {
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells kids = Port.NewCells();
+        Port.Cells lines = Port.NewCells();
+        Port.Cells tokens = Port.NewCells();
+        Port.Cells brk = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        int b = 3;
+        TkTree(boxes, kids, lines);
+        TkTokens(tokens, boxes);
+        Port.CellsSet(tokens, 0, 2);
+        // Unit 3 and its chain each resume at their only child: 11 levels.
+        while (b < 14) {
+            Port.CellsSet(tokens, b, 0);
+            b += 1;
+        }
+        Port.CellsSet(tokens, 14, 2);
+        Pull.PlTokenPush(boxes, kids, lines, tokens, brk, 0, 9, @out);
+        Port.AssertEq(TkAt(@out, 3), -1, "deeper than the bound: no cut takes it");
+        Port.AssertEq(Port.CellsLen(@out), 4, "and its levels are not kept");
+        Port.AssertEq(AtMost(Pull.PlTokDepth(), 10), 1, "the bound is below the chain");
+        Port.CellsSet(tokens, 13, Fragment.FrComplete());
+        Pull.PlTokenPush(boxes, kids, lines, tokens, brk, 0, 9, @out);
+        Port.AssertEq(TkAt(@out, 7), 8, "unit 3 and 6 .. 12 resuming, 13 begun whole: eight levels, the bound");
+        Port.AssertEq(Port.CellsLen(@out), 8 + 16, "eight pairs kept");
+    }
+    [Xunit.Fact]
+    public static void TestTheResumeBreakForcesAPage() {
+        Port.AssertEq(Breaks.BkForces(Breaks.BkResume(), Breaks.BkTypePage()), 1, "a page break");
+        Port.AssertEq(Breaks.BkForces(Breaks.BkResume(), Breaks.BkTypeColumn()), 1, "and so a column break");
+        Port.AssertEq(Breaks.BkCombine(Breaks.BkAuto(), Breaks.BkResume()), Breaks.BkResume(), "kept against auto, later");
+        Port.AssertEq(Breaks.BkCombine(Breaks.BkResume(), Breaks.BkAuto()), Breaks.BkResume(), "and earlier");
+        Port.AssertEq(Breaks.BkCombine(Breaks.BkResume(), Breaks.BkPage()), Breaks.BkPage(), "a forced page wins");
+        Port.AssertEq(Breakprop.PrTarget(Breaks.BkResume()), Breaks.BkTypePage(), "it targets a page");
+    }
+    [Xunit.Fact]
+    public static void TestACutInsideAUnitAnchorsTheNextWindow() {
+        Port.Cells st = Port.NewCells();
+        Pull.PlOpenUnits(st, 2, 1);
+        Pull.PlPushUnit(st, 7);
+        Pull.PlPushUnit(st, 8);
+        Pull.PlPushUnit(st, 9);
+        Pull.PlPushUnit(st, 10);
+        Port.CellsSet(st, 4, 1);
+        Port.CellsSet(st, 9, 500);
+        // Pages 3 .. 4 committed; the anchor is unit 1 (the window's own),
+        // the token in unit 2, three pages of replay.
+        Port.CellsSet(st, 5, 3);
+        Port.CellsSet(st, 6, 5);
+        Port.CellsSet(st, 7, 1);
+        Port.CellsSet(st, 48, 3);
+        Port.CellsSet(st, 50, 2);
+        Port.AssertEq(Pull.PlUnitAdvance(st, 0), 0, "the same units: the anchor's predecessor carried again");
+        Port.AssertEq(Port.CellsAt(st, 4), 1, "one predecessor");
+        Port.AssertEq(Port.CellsAt(st, 29), 2, "the token's unit unchanged");
+        Port.AssertEq(Port.CellsAt(st, 9), 500, "no whole unit: the last rate");
+        Port.AssertEq(Pull.PlTarget(st), ((1 + 1) + 3) * 500, "one page, the replay and one more (a test window)");
+        Pull.PlPushUnit(st, 7);
+        Pull.PlPushUnit(st, 8);
+        Pull.PlPushUnit(st, 9);
+        Pull.PlPushUnit(st, 10);
+        Port.CellsSet(st, 5, 4);
+        Port.CellsSet(st, 6, 6);
+        Port.CellsSet(st, 7, 3);
+        Port.CellsSet(st, 50, 3);
+        Port.CellsSet(st, 48, 1);
+        Port.AssertEq(Pull.PlUnitAdvance(st, 4000), 2, "anchored at unit 3: two units past");
+        Port.AssertEq(Port.CellsAt(st, 29), 1, "the token's unit rebased");
+        Pull.PlOpenUnits(st, 2, 1);
+        Pull.PlPushUnit(st, 7);
+        Pull.PlPushUnit(st, 8);
+        Port.CellsSet(st, 5, 0);
+        Port.CellsSet(st, 6, 2);
+        Port.CellsSet(st, 7, 0);
+        Port.CellsSet(st, 48, 2);
+        Port.CellsSet(st, 50, 1);
+        Port.AssertEq(Pull.PlUnitAdvance(st, 0), 0, "anchored at the document's start");
+        Port.AssertEq(Port.CellsAt(st, 4), 0, "nothing carried");
+        Port.AssertEq(Port.CellsAt(st, 29), 1, "the token's unit as it was");
+        Port.AssertEq(Port.CellsAt(st, 9), Eagerwin.EwPageWeight(), "no rate yet: the census's page weight");
     }
 }

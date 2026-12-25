@@ -5,8 +5,10 @@
 
 A body (or one `div.main`) of block units -- the census's block spine and its
 children -- in the shapes a block window cuts and carries: units with no start
-margin (a window may end before any of them), units with start margins (no
-cut: the window grows), forced page breaks, sectioned units with borders,
+margin (a window may end before any of them), units with start margins (EW6, D1904: cut,
+the margin truncated as the whole render's unforced break truncates it),
+units longer than a page (cut inside a unit) or of a definite size taller
+than one, forced page breaks, sectioned units with borders,
 page-margin boxes with `counter(page)` and `counter(pages)` (the count pass's
 total), a margin glyph that is also a body glyph (D1898's plain verdict),
 `@page` geometry, and (EW7, D1899/D1900) named strings read with every keyword
@@ -162,11 +164,33 @@ def variant(name, units):
         # links' windows too.
         return doc(PAGE_TOTAL + " h1 { font: bold 14pt serif } body{margin:0} div{font:10pt serif}",
                    "".join(out))
+    # EW6 (D1904): units longer than a page (a window cut inside a unit, its
+    # token two levels deep: the div, then a paragraph's line), units of a
+    # definite block size taller than a page (the consumed size), and units
+    # with start margins after forced breaks (the forced kind keeps them).
+    if name == "long":
+        body = "".join(
+            "<div class=u>%s</div>\n" % "".join("<p>%s</p>" % words(i * 7 + k, 50 + (i + k) % 40)
+                                               for k in range(3 + i % 9))
+            for i in range(units // 4))
+        return doc(PAGE_NUM + " body{margin:0} .u{font:10pt serif;border-top:1px solid}"
+                   " p{margin:6px 0 4px}", body)
+    if name == "tall":
+        body = "".join(
+            "<div style='height:%dmm;border:1px solid;margin-top:%dpx'>%s</div>\n"
+            % (90 + i % 5 * 70, i % 4 * 5, words(i, 200)) for i in range(units // 3))
+        return doc(PAGE + " body{margin:0} div{font:10pt serif}", body)
+    if name == "forced-margin":
+        body = "".join(
+            "<p%s>%s</p>\n" % (" style='break-before:page;margin-top:%dpx'" % (8 + i % 3 * 10)
+                               if i % 7 == 3 else "", words(i, 30 + i % 50))
+            for i in range(units))
+        return doc(PAGE_NUM + " p{font:10pt serif;margin:12px 0}", body)
     raise SystemExit("blockdoc: unknown variant " + name)
 
 
 VARIANTS = ["div", "div-page", "div-total", "div-glyph", "div-end-margin", "p", "section", "forced",
-            "strings", "strings-sparse", "outline", "links"]
+            "strings", "strings-sparse", "outline", "links", "long", "tall", "forced-margin"]
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in VARIANTS:

@@ -154,7 +154,7 @@ internal static class Pull {
         return PlSafe(lower);
     }
     internal static int PlHead() {
-        return 27;
+        return 69;
     }
     public static int PlOpen(Port.Cells st) {
         Port.CellsDrop(st, 0);
@@ -640,6 +640,25 @@ internal static class Pull {
         // the census's estimated weight, before a page has been measured.
         return (pages + 2) * Eagerwin.EwPageWeight();
     }
+    public static int PlUnitFirst(Port.Cells st) {
+        // A block pass's first weight target: `pl-unit-start` of a production
+        // window, and for the test-only window (cell 22, EW6 D1905) the
+        // smallest, one, which `pl-grow` doubles until the window holds a
+        // page past its first: so even a document of a few pages is cut.
+        if (Port.CellsAt(st, 22) > 0) {
+            return 1;
+        }
+        return PlUnitStart(PlWindow(st));
+    }
+    internal static int PlUnitSpare(Port.Cells st) {
+        // The pages a block window's target holds past its own and its
+        // replay: two, or one for the test-only window (the fewest a cut
+        // needs: the speculative last).
+        if (Port.CellsAt(st, 22) > 0) {
+            return 1;
+        }
+        return 2;
+    }
     public static int PlOpenUnits(Port.Cells st, int kind, int pages) {
         // The cursor of a resident document's units: kind 1 a table's rows
         // (measured as the generator's are), 2 a block's units (nothing to
@@ -650,9 +669,10 @@ internal static class Pull {
         int wp = PlWindow(st);
         Port.CellsSet(st, 12, wp * Bulkgen.GrRowsGuess());
         if (kind == 2) {
+            int first = PlUnitFirst(st);
             Port.CellsSet(st, 20, 3);
             Port.CellsSet(st, 0, 1);
-            Port.CellsSet(st, 12, PlUnitStart(wp));
+            Port.CellsSet(st, 12, first);
         }
         return 0;
     }
@@ -768,26 +788,6 @@ internal static class Pull {
         }
         return 1;
     }
-    internal static int PlZeroStart(Port.Cells boxes, Port.Cells kids, Port.Cells model, int box) {
-        // Are the start margins a break before `box` adjoins all zero: its
-        // own and, through every zero start edge, its first child's?
-        int b = box;
-        int going = 1;
-        while (going == 1) {
-            if (Blocklayout.BmAt(model, b, Blocklayout.BmMarginBlockStart()) != 0) {
-                return 0;
-            }
-            going = 0;
-            if ((Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockStart()) == 0) && (Boxtree.BxAt(boxes, b, Boxtree.BfCount()) > 0)) {
-                int c = Boxtree.BxKid(boxes, kids, b, 0);
-                if ((c >= 0) && (Boxtree.BxAt(boxes, c, Boxtree.BfOuter()) == Display.OtBlock())) {
-                    b = c;
-                    going = 1;
-                }
-            }
-        }
-        return 1;
-    }
     public static int PlWatched(Port.Cells st, Port.Cells boxes) {
         // The box whose break token the flow watches for pages that start
         // inside a unit (`splits`): the one table's grid for rows, and for a
@@ -818,11 +818,168 @@ internal static class Pull {
         Port.CellsSet(st, 8, 0);
         return 1;
     }
+    public static int PlTokDepth() {
+        return 8;
+    }
+    public static int PlTokInside() {
+        return 0;
+    }
+    public static int PlTokUnforced() {
+        return 1;
+    }
+    public static int PlTokForced() {
+        return 2;
+    }
+    public static int PlTokenPush(Port.Cells boxes, Port.Cells kids, Port.Cells lines, Port.Cells tokens, Port.Cells brk, int spine, int page, Port.Cells @out) {
+        // Push one page end's portable token onto `out` (the record above).
+        int at = Blocklayout.BlTokenAt(tokens, spine);
+        int n = Boxtree.BxAt(boxes, spine, Boxtree.BfCount());
+        Port.CellsPush(@out, page);
+        if ((at < 0) || ((at >= Blocklayout.BlSplitBase()) || (at >= n))) {
+            Port.CellsPush(@out, -1);
+            Port.CellsPush(@out, PlTokInside());
+            Port.CellsPush(@out, -1);
+            return 0;
+        }
+        Port.CellsPush(@out, at);
+        int kid = Boxtree.BxKid(boxes, kids, spine, at);
+        int kindAt = Port.CellsLen(@out);
+        int b = kid;
+        int depth = 0;
+        int going = 1;
+        Port.CellsPush(@out, PlTokInside());
+        Port.CellsPush(@out, 0);
+        while (going == 1) {
+            int ps = Blocklayout.BlTokenAt(tokens, b);
+            going = 0;
+            // The path ends at a child begun whole (`fr-complete`).
+            if (ps != Fragment.FrComplete()) {
+                if ((ps < 0) || (depth >= PlTokDepth())) {
+                    depth = -1;
+                } else {
+                    Port.CellsPush(@out, ps);
+                    Port.CellsPush(@out, Blocklayout.BlConsumedAt(tokens, boxes, b));
+                    depth += 1;
+                    if ((ps < Boxtree.BxAt(boxes, b, Boxtree.BfCount())) && (Blocklayout.BlLineCount(lines, b) == 0)) {
+                        b = Boxtree.BxKid(boxes, kids, b, ps);
+                        going = 1;
+                    }
+                }
+            }
+        }
+        if (depth < 0) {
+            Port.CellsDrop(@out, kindAt + 2);
+        }
+        Port.CellsSet(@out, kindAt + 1, depth);
+        // A unit begun whole: after a forced break or an unforced one.
+        // A window's own resume break is the unforced break it stands
+        // for (`bk-resume`).
+        if (depth == 0) {
+            int p = at - 1;
+            int prev = -1;
+            int kind = PlTokUnforced();
+            while (p >= 0) {
+                int pk = Boxtree.BxKid(boxes, kids, spine, p);
+                if (Boxtree.BxAt(boxes, pk, Boxtree.BfOuter()) == Display.OtBlock()) {
+                    prev = pk;
+                    p = 0;
+                }
+                p -= 1;
+            }
+            if ((prev >= 0) && (Blocklayout.BlForced(brk, spine, prev, kid, Breaks.BkTypePage()) == 1)) {
+                if (Blocklayout.BlBreakAt(brk, kid, Blocklayout.BlBefore()) != Breaks.BkResume()) {
+                    kind = PlTokForced();
+                }
+            }
+            Port.CellsSet(@out, kindAt, kind);
+        }
+        return 0;
+    }
+    internal static int PlRecNext(Port.Cells splits, int at) {
+        // The record after the one at `at`.
+        int depth = Port.CellsAt(splits, at + 3);
+        if (depth > 0) {
+            return (at + 4) + (depth * 2);
+        }
+        return at + 4;
+    }
+    internal static int PlRecOf(Port.Cells splits, int page) {
+        // The record of the page end that `page` starts after, or -1.
+        int at = 0;
+        while ((at + 3) < Port.CellsLen(splits)) {
+            if (Port.CellsAt(splits, at) == page) {
+                return at;
+            }
+            at = PlRecNext(splits, at);
+        }
+        return -1;
+    }
+    internal static int PlTokAt() {
+        return 29;
+    }
+    internal static int PlTokNext() {
+        return 21;
+    }
+    internal static int PlTokMatches(Port.Cells st, Port.Cells splits, int rec, Port.Cells boxes, Port.Cells kids, int sb, Port.Cells ub) {
+        // Does the record at `rec` hold the carried token: the same unit, the
+        // same break kind, the same path cell for cell, consumed sizes and
+        // all? A window that lays its units out again from its anchor must
+        // reach the token the window before it cut at, at the page it expects.
+        if (rec < 0) {
+            return 0;
+        }
+        int t = PlTokAt();
+        int unit = Port.CellsAt(st, t);
+        int at = Port.CellsAt(splits, rec + 1);
+        int depth = Port.CellsAt(st, t + 2);
+        int i = 0;
+        if ((unit < 0) || (unit >= Port.CellsLen(ub))) {
+            return 0;
+        }
+        if ((at < 0) || (Boxtree.BxKid(boxes, kids, sb, at) != Port.CellsAt(ub, unit))) {
+            return 0;
+        }
+        if (Port.CellsAt(splits, rec + 2) != Port.CellsAt(st, t + 1)) {
+            return 0;
+        }
+        if (Port.CellsAt(splits, rec + 3) != depth) {
+            return 0;
+        }
+        while (i < (depth * 2)) {
+            if (Port.CellsAt(splits, (rec + 4) + i) != Port.CellsAt(st, (t + 3) + i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    internal static int PlTokCarry(Port.Cells st, Port.Cells splits, int rec, int unit) {
+        // Carry the record at `rec` as the next window's token, its unit
+        // the suffix index `unit`.
+        int t = PlTokAt() + PlTokNext();
+        int depth = Port.CellsAt(splits, rec + 3);
+        int i = 0;
+        Port.CellsSet(st, t, unit);
+        Port.CellsSet(st, t + 1, Port.CellsAt(splits, rec + 2));
+        Port.CellsSet(st, t + 2, depth);
+        while (i < (depth * 2)) {
+            Port.CellsSet(st, (t + 3) + i, Port.CellsAt(splits, (rec + 4) + i));
+            i += 1;
+        }
+        return 0;
+    }
+    public static int PlTokenMismatch() {
+        return 9;
+    }
     internal static int PlUnitPrepare(Port.Cells st, Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells brk) {
         // A block window before its layout: every unit has a box; the
-        // first live unit (after the carried predecessor) starts a page;
-        // the text pass's reverse walk marks the window's body glyphs once
-        // it has passed the first unit's box (the generator's cell 13).
+        // first live unit (after the carried predecessor) starts a page,
+        // after the break kind its anchor's token carries: `page` where the
+        // whole render's break there was forced, else `bk-resume`, which
+        // truncates its start margins as the whole render's unforced break
+        // did (css-break-3 5.2); the text pass's reverse walk marks the
+        // window's body glyphs once it has passed the first unit's box (the
+        // generator's cell 13).
         Port.Cells ub = Port.NewCells();
         int prefix = Port.CellsAt(st, 4);
         if (PlUnitBoxes(st, boxes, ub) == 0) {
@@ -836,24 +993,35 @@ internal static class Pull {
         }
         if (prefix > 0) {
             int live = Port.CellsAt(ub, prefix);
+            int value = Breaks.BkResume();
             if (Boxtree.BxAt(boxes, live, Boxtree.BfOuter()) != Display.OtBlock()) {
                 return PlUnitShape();
             }
-            Port.CellsSet(brk, (live * Blocklayout.BlStride()) + Blocklayout.BlBefore(), Breaks.BkPage());
+            if (Port.CellsAt(st, 28) == PlTokForced()) {
+                value = Breaks.BkPage();
+            }
+            Port.CellsSet(brk, (live * Blocklayout.BlStride()) + Blocklayout.BlBefore(), value);
         }
         return 0;
     }
     internal static int PlUnitPages(Port.Cells st, Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells state, int pages, Port.Cells splits) {
-        // A block window's committed pages [start, stop) and units. The
-        // last window commits every page. Another ends at a page s that a
-        // unit starts whole: the flow began page s at that unit's box, a
-        // child of the spine, from its beginning (`splits`' pairs, the
-        // flow's own break token), and its start margins are zero. The latest
-        // such s within the window's pages, else the first after; none asks
-        // for a bigger window (`pl-grow`).
+        // A block window's committed pages [start, stop) and the unit the
+        // next window anchors at. The window laid its units out from its
+        // anchor (the carried predecessor's successor, page A, or the first
+        // unit at page 0) and commits from A plus the replay, where its page
+        // must start at the carried token (else `pl-token-mismatch`). The
+        // last window commits every page. Another ends at, in order:
+        // (1) the latest page within its pages that a unit starts whole
+        // (any start margin: the next window's break carries its kind);
+        // (2) else its last page within them before its speculative last,
+        // inside a unit, the next window anchoring at the latest page at or
+        // before it that a unit starts whole and laying out again from there
+        // (at most twice `pw-pages`); (3) else the first page after them a
+        // unit starts whole; (4) else it asks for a bigger window (`pl-grow`).
         Port.Cells ub = Port.NewCells();
         int prefix = Port.CellsAt(st, 4);
         int n = PlResident(st);
+        int anchor = 0;
         int start = 0;
         int stop = pages;
         int r = n;
@@ -862,62 +1030,129 @@ internal static class Pull {
             return 0;
         }
         if (prefix > 0) {
-            start = Port.CellsAt(state, Port.CellsAt(ub, prefix));
+            anchor = Port.CellsAt(state, Port.CellsAt(ub, prefix));
         }
-        if (start < 0) {
+        if (anchor < 0) {
             Port.CellsSet(st, 8, PlNoProgress());
             return 0;
         }
-        if (PlLast(st) == 0) {
-            int sb = PlBoxOf(boxes, Port.CellsAt(st, 23));
-            int limit = start + PlWindow(st);
-            Port.Cells fresh = Port.NewCells();
-            int best = -1;
-            int bestR = -1;
-            int after = -1;
-            int afterR = -1;
-            int k = 0;
-            int i = prefix + 1;
-            if (sb < 0) {
-                Port.CellsSet(st, 8, PlUnitShape());
+        start = anchor + Port.CellsAt(st, 27);
+        int sb = PlBoxOf(boxes, Port.CellsAt(st, 23));
+        if (sb < 0) {
+            Port.CellsSet(st, 8, PlUnitShape());
+            return 0;
+        }
+        if ((prefix > 0) || (start > 0)) {
+            int rec = PlRecOf(splits, start);
+            if (PlTokMatches(st, splits, rec, boxes, kids, sb, ub) == 0) {
+                Port.CellsSet(st, 8, PlTokenMismatch());
                 return 0;
             }
-            // The box each page starts with whole, from the pairs.
-            Port.CellsFill(fresh, pages + 1, -1);
-            while ((k + 1) < Port.CellsLen(splits)) {
+        }
+        if (PlLast(st) == 0) {
+            int limit = start + PlWindow(st);
+            Port.Cells ofbox = Port.NewCells();
+            int best = -1;
+            int bestR = -1;
+            int bestRec = -1;
+            int after = -1;
+            int afterR = -1;
+            int afterRec = -1;
+            int edge = anchor;
+            int edgeR = prefix;
+            int edgeRec = -1;
+            int inside = -1;
+            int insideRec = -1;
+            int insideR = -1;
+            int ia = -1;
+            int iaR = -1;
+            int iaRec = -1;
+            int lastFinal = pages - 1;
+            int k = 0;
+            int i = 0;
+            Port.CellsFill(ofbox, Boxtree.BxCount(boxes), -1);
+            while (i < n) {
+                Port.CellsSet(ofbox, Port.CellsAt(ub, i), i);
+                i += 1;
+            }
+            // The records in page order: the unit edges after the start
+            // (1, 3) and, for (2), the latest edge at or before each page.
+            while ((k + 3) < Port.CellsLen(splits)) {
                 int p = Port.CellsAt(splits, k);
                 int at = Port.CellsAt(splits, k + 1);
-                if ((at >= 0) && ((p > 0) && (p <= pages))) {
-                    Port.CellsSet(fresh, p, Boxtree.BxKid(boxes, kids, sb, at));
+                int depth = Port.CellsAt(splits, k + 3);
+                int u = -1;
+                if ((at >= 0) && (p > 0)) {
+                    u = Port.CellsAt(ofbox, Boxtree.BxKid(boxes, kids, sb, at));
                 }
-                k += 2;
-            }
-            while (i < n) {
-                int c = Port.CellsAt(ub, i);
-                int sc = Port.CellsAt(state, c);
-                if ((sc > start) && (sc < pages)) {
-                    if ((Port.CellsAt(fresh, sc) == c) && (PlZeroStart(boxes, kids, model, c) == 1)) {
-                        if (sc <= limit) {
-                            best = sc;
-                            bestR = i;
-                        } else if (after < 0) {
-                            after = sc;
-                            afterR = i;
+                // A unit begun whole starts on that page: a monolithic unit
+                // sliced over pages (D1870) reads `fr-complete` on each, and
+                // no cut takes its later pages (`tall-clipped-box`).
+                if ((depth == 0) && (u >= 0)) {
+                    if (Port.CellsAt(state, Port.CellsAt(ub, u)) != p) {
+                        depth = -1;
+                    }
+                }
+                if ((depth == 0) && (u >= prefix)) {
+                    if ((p > anchor) && (p <= lastFinal)) {
+                        if (p > start) {
+                            if (p <= limit) {
+                                best = p;
+                                bestR = u;
+                                bestRec = k;
+                            } else if (after < 0) {
+                                after = p;
+                                afterR = u;
+                                afterRec = k;
+                            }
+                        }
+                        if (p <= limit) {
+                            edge = p;
+                            edgeR = u;
+                            edgeRec = k;
                         }
                     }
                 }
-                i += 1;
+                if ((p > start) && ((p <= limit) && (p <= lastFinal))) {
+                    if ((depth > 0) && (u >= prefix)) {
+                        inside = p;
+                        insideRec = k;
+                        insideR = u;
+                        ia = edge;
+                        iaR = edgeR;
+                        iaRec = edgeRec;
+                    }
+                }
+                k = PlRecNext(splits, k);
             }
-            if (best < 0) {
-                best = after;
-                bestR = afterR;
-            }
-            if (best < 0) {
+            if (best >= 0) {
+                stop = best;
+                r = bestR;
+                Port.CellsSet(st, 48, 0);
+                Port.CellsSet(st, 49, Port.CellsAt(splits, bestRec + 2));
+                PlTokCarry(st, splits, bestRec, r);
+            } else if ((inside >= 0) && ((inside - ia) <= (2 * Pjwindow.PwPages()))) {
+                stop = inside;
+                r = iaR;
+                Port.CellsSet(st, 48, inside - ia);
+                // No edge record: the anchor is this window's own, its kind
+                // the one this window was laid out after.
+                int own = Port.CellsAt(st, 28);
+                Port.CellsSet(st, 49, own);
+                if (iaRec >= 0) {
+                    Port.CellsSet(st, 49, Port.CellsAt(splits, iaRec + 2));
+                }
+                PlTokCarry(st, splits, insideRec, insideR);
+            } else if (after >= 0) {
+                stop = after;
+                r = afterR;
+                Port.CellsSet(st, 48, 0);
+                Port.CellsSet(st, 49, Port.CellsAt(splits, afterRec + 2));
+                PlTokCarry(st, splits, afterRec, r);
+            } else {
                 Port.CellsSet(st, 8, PlGrow());
                 return 0;
             }
-            stop = best;
-            r = bestR;
             int retries = PlRetries(st) + 1;
             Port.CellsSet(st, 11, retries);
         }
@@ -928,9 +1163,12 @@ internal static class Pull {
     }
     public static int PlUnitAdvance(Port.Cells st, int weight) {
         // Commit a block window. Answer how many units the next window
-        // starts past (all but the carried predecessor), or -1 to reopen.
-        // `weight` is the committed live units' census weight, from which the
-        // next window's target is its pages and two more at this rate.
+        // starts past (all but the carried predecessor of its anchor), or
+        // -1 to reopen. `weight` is the committed live units' census weight,
+        // from which the next window's target is its pages, its replay and
+        // two more (one for the test window) at this rate (the last rate, or the census's page weight,
+        // where the window committed no whole unit). The token's unit is
+        // rebased onto the next window's suffix.
         int phase = PlPhase(st);
         int pages = PlStop(st) - PlSkip(st);
         int allPages = Port.CellsAt(st, 2) + pages;
@@ -956,19 +1194,48 @@ internal static class Pull {
             Port.CellsSet(st, 6, 0);
             Port.CellsSet(st, 7, 0);
             Port.CellsSet(st, 9, 0);
-            int wp = PlWindow(st);
-            Port.CellsSet(st, 12, PlUnitStart(wp));
+            int first = PlUnitFirst(st);
+            Port.CellsSet(st, 12, first);
             Port.CellsDrop(st, PlHead());
+            int c = 27;
+            while (c < PlHead()) {
+                Port.CellsSet(st, c, 0);
+                c += 1;
+            }
             return -1;
         }
         int used = Port.CellsAt(st, 7);
-        int rate = 1 + (weight / (pages + 1));
-        Port.CellsSet(st, 4, 1);
+        int prefix = Port.CellsAt(st, 4);
+        int rate = Port.CellsAt(st, 9);
+        int t = PlTokAt();
+        int skip = 0;
+        int carried = 0;
+        if (used > prefix) {
+            rate = 1 + (weight / (pages + 1));
+        }
+        if (rate <= 0) {
+            rate = Eagerwin.EwPageWeight();
+        }
+        if (used > 0) {
+            skip = used - 1;
+            carried = 1;
+        }
+        int k = 27;
+        while (k < 48) {
+            int v = Port.CellsAt(st, k + PlTokNext());
+            Port.CellsSet(st, k, v);
+            k += 1;
+        }
+        Port.CellsSet(st, 4, carried);
         Port.CellsSet(st, 9, rate);
         int wp2 = PlWindow(st);
-        Port.CellsSet(st, 12, (wp2 + 2) * rate);
+        int replay = Port.CellsAt(st, 27);
+        int spare = PlUnitSpare(st);
+        Port.CellsSet(st, 12, ((wp2 + spare) + replay) * rate);
+        int tu = Port.CellsAt(st, t) - skip;
+        Port.CellsSet(st, t, tu);
         Port.CellsDrop(st, PlHead());
-        return used - 1;
+        return skip;
     }
     public static int PlMeasure(Port.Cells st, Port.Cells summary, Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells intr, Port.Cells brk, int eligible) {
         // A block window (kind 2) that the foreseen last text pass does not

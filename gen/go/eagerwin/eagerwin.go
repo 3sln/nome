@@ -123,6 +123,10 @@ func EbFlow() int32 {
 	return 4096
 }
 
+func EbClip() int32 {
+	return 8192
+}
+
 func EdNotOwned() int32 {
 	return 1
 }
@@ -653,6 +657,9 @@ func EwNodeReasons(tree *port.Cells, sums *port.Cells, spine int32, i int32) int
 		why |= ErContainer()
 	}
 	if (b & EbFlow()) > 0 {
+		why |= ErFlow()
+	}
+	if ((b & EbClip()) > 0) && (ewOnSpine(tree, spine, i) == 1) {
 		why |= ErFlow()
 	}
 	if (b & EbFixed()) > 0 {

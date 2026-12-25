@@ -21,6 +21,9 @@ final class Breakprop {
         if (value == Breaks.bkPage()) {
             return Breaks.bkTypePage();
         }
+        if (value == Breaks.bkResume()) {
+            return Breaks.bkTypePage();
+        }
         if (value == Breaks.bkLeft()) {
             return Breaks.bkTypePage();
         }

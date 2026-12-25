@@ -15433,6 +15433,12 @@ pub(crate) fn bl_leading_forced(boxes: &mut crate::port::Cells, kids: &mut crate
         if slot < bx_at(boxes, r#box, bf_count()) {
             let first: i32 = bx_kid(boxes, kids, r#box, slot);
             if bl_token_at(tokens, first) < 0 {
+                // EW6 (D1904): a window's resume break forces the page
+                // where the whole render broke unforced, so its margin
+                // is truncated (css-break-3 5.2) as that break's was.
+                if bl_break_at(brk, first, bl_before()) == bk_resume() {
+                    return 0;
+                }
                 return bl_mc_forced(boxes, kids, facts, brk, lines, tokens, r#box, kind);
             }
         }

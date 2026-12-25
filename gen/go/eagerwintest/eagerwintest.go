@@ -492,6 +492,33 @@ func TestIntrinsicSpineIsASkeletonReason(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(out, 1), 0, "a block spine is none")
 }
 
+func TestAClippingBoxOnTheSpineIsASkeletonReason(t *testing.T) {
+	// EW6 (D1905): a body that clips its overflow paints as one box, so
+	// it is `er-flow` on the spine; a unit that clips is the unit's own.
+	var tt *port.Cells = port.NewCells()
+	var sums *port.Cells = port.NewCells()
+	var units *port.Cells = port.NewCells()
+	var skel *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var t2 *port.Cells = port.NewCells()
+	var html int32 = eagerwin.EwPush(tt, -1, eagerwin.EcBlock(), 0, 0)
+	var body int32 = eagerwin.EwPush(tt, html, eagerwin.EcBlock(), eagerwin.EbClip(), 0)
+	var b int32 = 0
+	for b < 6 {
+		var p int32 = eagerwin.EwPush(tt, body, eagerwin.EcBlock(), 0, 0)
+		eagerwin.EwPush(tt, p, eagerwin.EcText(), 0, 60)
+		b += 1
+	}
+	eagerwin.EwClose(tt)
+	port.AssertEq(t, census(tt, sums, units, skel, out, 0, 10000, 0), body, "the clipping body is the spine")
+	port.AssertEq(t, port.CellsAt(out, 1), eagerwin.ErFlow(), "the spine clips: the named flow's difference")
+	port.AssertEq(t, port.CellsAt(out, 0), 0, "which is not a unit reason")
+	book(t2, 6, 2, eagerwin.EbClip())
+	census(t2, sums, units, skel, out, 0, 10000, 0)
+	port.AssertEq(t, port.CellsAt(out, 0), 0, "a unit that clips is none")
+	port.AssertEq(t, port.CellsAt(out, 1), 0, "nor is it the skeleton's")
+}
+
 func TestBigUnitAndSmallDocument(t *testing.T) {
 	// A unit heavier than a window is 1024; a document lighter than
 	// two windows is 2. The windows are chosen from the weights the

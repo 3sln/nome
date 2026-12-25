@@ -1,0 +1,9 @@
+# bb eagerwin --slice on the D1904/D1905 tree rebased onto dcca6d343, Go then Rust; rc=0, no FAIL
+  tracked  inputs 814, skipped map[], one window = Render 814, windows 2587, rows equal in 2587
+  small    inputs 200, skipped map[], one window = Render 200, windows 1000, rows equal in 1000
+  ledger   inputs 4, skipped map[], one window = Render 4, windows 54, rows equal in 54
+  book     inputs 9, skipped map[], one window = Render 9, windows 74, rows equal in 74
+  tracked  inputs 814, one window = Render 814, windows 2587, rows equal in 2587
+  small    inputs 200, one window = Render 200, windows 1000, rows equal in 1000
+  ledger   inputs 4, one window = Render 4, windows 54, rows equal in 54
+  book     inputs 9, one window = Render 9, windows 74, rows equal in 74

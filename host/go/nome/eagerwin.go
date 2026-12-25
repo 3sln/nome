@@ -16,6 +16,7 @@ package nome
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"strings"
 	"unicode/utf8"
@@ -259,6 +260,18 @@ func (d *Document) ewCuttable() bool {
 		d.boxBuilt || d.pgen == nil)
 }
 
+// ewPictures is EW6's finding (D1905): a document with a picture (an img,
+// inline svg or object, a CSS image) is not windowed. A window's pictures are
+// numbered by its own document, and the writer's carried picture names
+// (`pics`, D1651) compare them through that window's image rows, so a
+// picture an earlier window wrote is taken for another (`bb eagerwin
+// --loop`, acceptance renderinput: /Im9 drawn as an earlier window's /Im2).
+// It stays on the whole path until the writer numbers pictures as the whole
+// render does. Host-side because the resolved pictures are the host's.
+func (d *Document) ewPictures() bool {
+	return len(d.images) > 0 || len(d.cssImages) > 0
+}
+
 func (d *Document) ewWindow(idx *port.Cells, a, b int32) (w *Document, kept *port.Cells) {
 	kept = port.NewCells()
 	ewslice.EwsKept(idx, a, b, kept, port.NewCells())
@@ -446,7 +459,7 @@ func (d *Document) EwFeatures(e *Engine) *port.Cells {
 
 var ewProps = []string{"position", "transform", "float", "float-reference",
 	"content", "container-type", "page", "break-before", "break-after", "column-count", "column-width",
-	"max-lines", "continue", "margin-top"}
+	"max-lines", "continue", "margin-top", "overflow-x", "overflow-y"}
 
 var ewForward = []string{"counter(pages", "counters(pages", "target-counter", "target-text"}
 
@@ -614,6 +627,11 @@ func (d *Document) ewBits(e *Engine, el int32, forward bool, rows map[string]int
 	if el == d.DocumentElement() && !ewZero(value("margin-top")) {
 		b |= eagerwin.EbFlow()
 	}
+	// EW6 (D1905): a box that clips its overflow, which on the spine paints
+	// as one box (`eb-clip`).
+	if ewSet(value("overflow-x"), "visible") || ewSet(value("overflow-y"), "visible") {
+		b |= eagerwin.EbClip()
+	}
 	return b
 }
 
@@ -691,12 +709,13 @@ func (e *Engine) unitsScreen(source string) bool {
 
 // renderUnits renders the document through EW5's window loop into writer,
 // `pages` a window's pages (0: `pw-pages`), past the threshold unless force.
-// It answers whether it did, how many windows it wrote, and, when it did not
+// It answers whether it did, how many windows it wrote (minus
+// `pl-token-mismatch` where a resumed window missed its token, EW6), and, when it did not
 // and nothing has touched the prepared document yet, that document, which
 // the whole path projects instead of expanding the source again.
 func (e *Engine) renderUnits(writer io.Writer, streamed bool, source string, m Medium, pages int32, force bool) (bool, int32, *Document) {
 	d := e.ewPrepare(source, m)
-	if !d.ewCuttable() || d.projectsAgain() {
+	if !d.ewCuttable() || d.projectsAgain() || d.ewPictures() {
 		return false, 0, d
 	}
 	c := d.ewCensusOf(e)
@@ -812,6 +831,12 @@ func (e *Engine) unitsWindows(writer io.Writer, streamed bool, d *Document, c *e
 					return decline()
 				}
 				continue
+			} else if why == pull.PlTokenMismatch() {
+				// EW6 (D1904): the window laid out again from its anchor
+				// did not reach the token the window before it cut at.
+				// Production renders whole; the loop's oracle is told.
+				gw.eagerDecline()
+				return false, -why, false
 			} else if why != 0 {
 				return decline()
 			}
@@ -886,7 +911,8 @@ func (e *Engine) unitsPlain(d *Document, idx *port.Cells, m Medium, snap, sum, c
 // EwLoopRender renders the document through EW5's window loop with windows
 // of `pages` pages, whatever its size and the byte route (the oracle and the
 // measurements force the general path with it). windows is 0 and pdf nil
-// where the loop declined the document.
+// where the loop declined the document, and err says so where a resumed
+// window did not reach the break token it resumes at (EW6), which is a fault.
 //
 // Internal: for nome's own gates and tests, not part of the supported API;
 // it may change or go away in any release (D1571).
@@ -896,6 +922,9 @@ func (e *Engine) EwLoopRender(source string, m Medium, pages int32) (pdf []byte,
 	defer leave()
 	var buf bytes.Buffer
 	ok, n, _ := e.renderUnits(&buf, false, source, m, pages, true)
+	if n < 0 {
+		return nil, 0, fmt.Errorf("nome: a resumed window did not reach its token (reason %d)", -n)
+	}
 	if !ok {
 		return nil, 0, nil
 	}
@@ -911,6 +940,9 @@ func (e *Engine) EwLoopRenderTo(w io.Writer, source string, m Medium, pages int3
 	leave := e.cfg.execution.Enter()
 	defer leave()
 	ok, n, _ := e.renderUnits(w, true, source, m, pages, true)
+	if n < 0 {
+		return 0, fmt.Errorf("nome: a resumed window did not reach its token (reason %d)", -n)
+	}
 	if !ok {
 		return 0, nil
 	}

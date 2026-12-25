@@ -2307,6 +2307,11 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
             // what goes ahead of the operators: the shift, or the sheet's
             // opening and the shift -- made before the page is lowered, so
             // a held body starts with it (D1769).
+            // EW6 (D1905): the page a picture's name and the page's uses are
+            // recorded under (`pics`, D1651) is the document's page, `gpg`, as
+            // `pd-pics-uses` reads it: a window past the first recorded its
+            // pictures under its own page numbers, out of the arena's page order,
+            // and the pages after lost their `/Resources`.
             let subs: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let sidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let left: i32 = ep_page_geo(geo, prog, pg, pcx_geo_area_left());
@@ -2316,6 +2321,7 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
             let sbleed: i32 = pcx_page_sheet(geo, pg, 1);
             let hold: i32 = ep_hold_for(hmode);
             let mut sheeted: i32 = 0;
+            let gpg: i32 = page_offset + pg;
             if af_widgets(fields) > 0 {
                 ep_form_split(tape, fields, radii, pg, subs, sidx);
             }
@@ -2340,19 +2346,19 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
                 let mut si: i32 = 0;
                 ep_oracle_splits(tape, split, osplits);
                 while si < crate::port::cells_len(osplits) {
-                    ep_split_oracle(tape, crate::port::cells_at(osplits, si), head, ep_flip(geo, prog, pg), imgrows, bgbase, pg, patterns, gforms, gbytes, left, kseen, tags, xform, pics);
+                    ep_split_oracle(tape, crate::port::cells_at(osplits, si), head, ep_flip(geo, prog, pg), imgrows, bgbase, gpg, patterns, gforms, gbytes, left, kseen, tags, xform, pics);
                     si += 1;
                 }
             }
             hpics = ep_pics_rows(pics);
             if split >= 0 {
-                ep_lower_parts(tape, split, lbody, ep_flip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics, lst, lctm, head, held, hold);
+                ep_lower_parts(tape, split, lbody, ep_flip(geo, prog, pg), imgrows, bgbase, gpg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics, lst, lctm, head, held, hold);
             } else {
                 crate::port::cells_drop(held, 0);
-                pd_colour_ops(tape, ep_flip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics);
+                pd_colour_ops(tape, ep_flip(geo, prog, pg), imgrows, bgbase, gpg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics);
             }
             if crate::port::cells_len(sidx) > 0 {
-                ep_form_aps(subs, sidx, radii, imgrows, bgbase, pg, left, patterns, gforms, gbytes, kseen, fields, pics);
+                ep_form_aps(subs, sidx, radii, imgrows, bgbase, gpg, left, patterns, gforms, gbytes, kseen, fields, pics);
             }
             if sheeted == 1 {
                 ip_sheet_close(ops, bw, bh, sbleed, smarks);

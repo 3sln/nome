@@ -769,13 +769,30 @@ tree made must be numbered after everything that outlives it.
   the skeleton, the window's units, renumbered, the cascade output copied by
   class), projected with D1818's cursor (`nome.pull`) and, in the write pass,
   emitted; then dropped. Table rows are cut as D1818's rows. A block window
-  takes the named-page flow and ends at the latest page within its pages
-  that a unit starts whole with zero start margins (a cut keeps a forced
-  break's margin where an unforced one truncates it, css-break-3 5.2), else
-  the first such page after them; with none it grows, doubling its weight
-  target up to twice a production window's, and then declines. The next
-  window lays that unit out after one carried predecessor with a forced
-  page break before it and skips the predecessor's pages. `counter(pages)`
+  takes the named-page flow. Each page end's PORTABLE BREAK TOKEN (EW6,
+  D1904, `pl-token-push`, `nome.pull`) is the flow's break token in the terms
+  every window shares: the spine's child it stops in (a unit), the break
+  kind (inside a unit, unforced or forced before one), and the path below
+  that child, one (child or line index, consumed block size) pair a level.
+  A block window ends (D1905), in order, at the latest page within its pages
+  that a unit starts whole, whatever its start margins; else at its last
+  page within them before its speculative last, inside a unit; else at the
+  first page after them a unit starts whole; with none it grows, doubling
+  its weight target up to twice a production window's, and then declines.
+  The next window anchors at the unit of the latest page at or before the
+  cut that a unit starts whole, lays that unit out after one carried
+  predecessor with a break before it that forces the page and is of the
+  whole render's kind there -- `page` where that break was forced, else the
+  resume break `bk-resume` (`nome.breaks`), which truncates the unit's start
+  margins as the unforced break did (css-break-3 5.2) -- skips the
+  predecessor's pages and those it lays out again up to the cut (at most
+  twice `pw-pages`), and must start the first page it commits at the token
+  it carries, field for field; a window that does not declines
+  (`pl-token-mismatch`; the internal `EwLoopRender` reports it as an
+  error, a fault for the oracle). A document with a resolved picture or CSS
+  image is not windowed (a window numbers its pictures by its own document,
+  D1905), nor one whose spine, or a box above it, clips its overflow
+  (`eb-clip`, `er-flow`). `counter(pages)`
   comes from the held pages (D1902, below) or, where they refuse, the count
   pass. NAMED STRINGS ACROSS A CUT (EW7 (a), D1899):
   every pass carries one entry a name -- the whole document's exit value at

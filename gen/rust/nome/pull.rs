@@ -7,6 +7,7 @@ use crate::nome::breaks::*;
 use crate::nome::bulkgen::*;
 use crate::nome::display::*;
 use crate::nome::eagerwin::*;
+use crate::nome::fragment::*;
 use crate::nome::limits::*;
 use crate::nome::pjwindow::*;
 use crate::nome::settings::*;
@@ -163,7 +164,7 @@ pub fn pl_frame(lower: &[u8], tail: &[u8]) -> i32 {
     return pl_safe(lower);
 }
 pub(crate) fn pl_head() -> i32 {
-    return 27;
+    return 69;
 }
 pub fn pl_open(mut st: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(st, 0);
@@ -649,6 +650,25 @@ pub fn pl_unit_start(pages: i32) -> i32 {
     // the census's estimated weight, before a page has been measured.
     return (pages + 2) * ew_page_weight();
 }
+pub fn pl_unit_first(st: &mut crate::port::Cells) -> i32 {
+    // A block pass's first weight target: `pl-unit-start` of a production
+    // window, and for the test-only window (cell 22, EW6 D1905) the
+    // smallest, one, which `pl-grow` doubles until the window holds a
+    // page past its first: so even a document of a few pages is cut.
+    if crate::port::cells_at(st, 22) > 0 {
+        return 1;
+    }
+    return pl_unit_start(pl_window(st));
+}
+pub(crate) fn pl_unit_spare(st: &mut crate::port::Cells) -> i32 {
+    // The pages a block window's target holds past its own and its
+    // replay: two, or one for the test-only window (the fewest a cut
+    // needs: the speculative last).
+    if crate::port::cells_at(st, 22) > 0 {
+        return 1;
+    }
+    return 2;
+}
 pub fn pl_open_units(mut st: &mut crate::port::Cells, kind: i32, pages: i32) -> i32 {
     // The cursor of a resident document's units: kind 1 a table's rows
     // (measured as the generator's are), 2 a block's units (nothing to
@@ -659,9 +679,10 @@ pub fn pl_open_units(mut st: &mut crate::port::Cells, kind: i32, pages: i32) -> 
     let wp: i32 = pl_window(st);
     crate::port::cells_set(st, 12, wp * gr_rows_guess());
     if kind == 2 {
+        let first: i32 = pl_unit_first(st);
         crate::port::cells_set(st, 20, 3);
         crate::port::cells_set(st, 0, 1);
-        crate::port::cells_set(st, 12, pl_unit_start(wp));
+        crate::port::cells_set(st, 12, first);
     }
     return 0;
 }
@@ -777,26 +798,6 @@ pub(crate) fn pl_unit_boxes(st: &mut crate::port::Cells, boxes: &mut crate::port
     }
     return 1;
 }
-pub(crate) fn pl_zero_start(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32) -> i32 {
-    // Are the start margins a break before `box` adjoins all zero: its
-    // own and, through every zero start edge, its first child's?
-    let mut b: i32 = r#box;
-    let mut going: i32 = 1;
-    while going == 1 {
-        if bm_at(model, b, bm_margin_block_start()) != 0 {
-            return 0;
-        }
-        going = 0;
-        if (bm_at(model, b, bm_edges_block_start()) == 0) && (bx_at(boxes, b, bf_count()) > 0) {
-            let c: i32 = bx_kid(boxes, kids, b, 0);
-            if (c >= 0) && (bx_at(boxes, c, bf_outer()) == ot_block()) {
-                b = c;
-                going = 1;
-            }
-        }
-    }
-    return 1;
-}
 pub fn pl_watched(st: &mut crate::port::Cells, boxes: &mut crate::port::Cells) -> i32 {
     // The box whose break token the flow watches for pages that start
     // inside a unit (`splits`): the one table's grid for rows, and for a
@@ -827,11 +828,168 @@ pub fn pl_grow_window(mut st: &mut crate::port::Cells) -> i32 {
     crate::port::cells_set(st, 8, 0);
     return 1;
 }
+pub fn pl_tok_depth() -> i32 {
+    return 8;
+}
+pub fn pl_tok_inside() -> i32 {
+    return 0;
+}
+pub fn pl_tok_unforced() -> i32 {
+    return 1;
+}
+pub fn pl_tok_forced() -> i32 {
+    return 2;
+}
+pub fn pl_token_push(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, brk: &mut crate::port::Cells, spine: i32, page: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Push one page end's portable token onto `out` (the record above).
+    let at: i32 = bl_token_at(tokens, spine);
+    let n: i32 = bx_at(boxes, spine, bf_count());
+    crate::port::cells_push(out, page);
+    if (at < 0) || ((at >= bl_split_base()) || (at >= n)) {
+        crate::port::cells_push(out, -1);
+        crate::port::cells_push(out, pl_tok_inside());
+        crate::port::cells_push(out, -1);
+        return 0;
+    }
+    crate::port::cells_push(out, at);
+    let kid: i32 = bx_kid(boxes, kids, spine, at);
+    let kind_at: i32 = crate::port::cells_len(out);
+    let mut b: i32 = kid;
+    let mut depth: i32 = 0;
+    let mut going: i32 = 1;
+    crate::port::cells_push(out, pl_tok_inside());
+    crate::port::cells_push(out, 0);
+    while going == 1 {
+        let ps: i32 = bl_token_at(tokens, b);
+        going = 0;
+        // The path ends at a child begun whole (`fr-complete`).
+        if ps != fr_complete() {
+            if (ps < 0) || (depth >= pl_tok_depth()) {
+                depth = -1;
+            } else {
+                crate::port::cells_push(out, ps);
+                crate::port::cells_push(out, bl_consumed_at(tokens, boxes, b));
+                depth += 1;
+                if (ps < bx_at(boxes, b, bf_count())) && (bl_line_count(lines, b) == 0) {
+                    b = bx_kid(boxes, kids, b, ps);
+                    going = 1;
+                }
+            }
+        }
+    }
+    if depth < 0 {
+        crate::port::cells_drop(out, kind_at + 2);
+    }
+    crate::port::cells_set(out, kind_at + 1, depth);
+    // A unit begun whole: after a forced break or an unforced one.
+    // A window's own resume break is the unforced break it stands
+    // for (`bk-resume`).
+    if depth == 0 {
+        let mut p: i32 = at - 1;
+        let mut prev: i32 = -1;
+        let mut kind: i32 = pl_tok_unforced();
+        while p >= 0 {
+            let pk: i32 = bx_kid(boxes, kids, spine, p);
+            if bx_at(boxes, pk, bf_outer()) == ot_block() {
+                prev = pk;
+                p = 0;
+            }
+            p -= 1;
+        }
+        if (prev >= 0) && (bl_forced(brk, spine, prev, kid, bk_type_page()) == 1) {
+            if bl_break_at(brk, kid, bl_before()) != bk_resume() {
+                kind = pl_tok_forced();
+            }
+        }
+        crate::port::cells_set(out, kind_at, kind);
+    }
+    return 0;
+}
+pub(crate) fn pl_rec_next(splits: &mut crate::port::Cells, at: i32) -> i32 {
+    // The record after the one at `at`.
+    let depth: i32 = crate::port::cells_at(splits, at + 3);
+    if depth > 0 {
+        return (at + 4) + (depth * 2);
+    }
+    return at + 4;
+}
+pub(crate) fn pl_rec_of(splits: &mut crate::port::Cells, page: i32) -> i32 {
+    // The record of the page end that `page` starts after, or -1.
+    let mut at: i32 = 0;
+    while (at + 3) < crate::port::cells_len(splits) {
+        if crate::port::cells_at(splits, at) == page {
+            return at;
+        }
+        at = pl_rec_next(splits, at);
+    }
+    return -1;
+}
+pub(crate) fn pl_tok_at() -> i32 {
+    return 29;
+}
+pub(crate) fn pl_tok_next() -> i32 {
+    return 21;
+}
+pub(crate) fn pl_tok_matches(st: &mut crate::port::Cells, splits: &mut crate::port::Cells, rec: i32, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, sb: i32, ub: &mut crate::port::Cells) -> i32 {
+    // Does the record at `rec` hold the carried token: the same unit, the
+    // same break kind, the same path cell for cell, consumed sizes and
+    // all? A window that lays its units out again from its anchor must
+    // reach the token the window before it cut at, at the page it expects.
+    if rec < 0 {
+        return 0;
+    }
+    let t: i32 = pl_tok_at();
+    let unit: i32 = crate::port::cells_at(st, t);
+    let at: i32 = crate::port::cells_at(splits, rec + 1);
+    let depth: i32 = crate::port::cells_at(st, t + 2);
+    let mut i: i32 = 0;
+    if (unit < 0) || (unit >= crate::port::cells_len(ub)) {
+        return 0;
+    }
+    if (at < 0) || (bx_kid(boxes, kids, sb, at) != crate::port::cells_at(ub, unit)) {
+        return 0;
+    }
+    if crate::port::cells_at(splits, rec + 2) != crate::port::cells_at(st, t + 1) {
+        return 0;
+    }
+    if crate::port::cells_at(splits, rec + 3) != depth {
+        return 0;
+    }
+    while i < (depth * 2) {
+        if crate::port::cells_at(splits, (rec + 4) + i) != crate::port::cells_at(st, (t + 3) + i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn pl_tok_carry(mut st: &mut crate::port::Cells, splits: &mut crate::port::Cells, rec: i32, unit: i32) -> i32 {
+    // Carry the record at `rec` as the next window's token, its unit
+    // the suffix index `unit`.
+    let t: i32 = pl_tok_at() + pl_tok_next();
+    let depth: i32 = crate::port::cells_at(splits, rec + 3);
+    let mut i: i32 = 0;
+    crate::port::cells_set(st, t, unit);
+    crate::port::cells_set(st, t + 1, crate::port::cells_at(splits, rec + 2));
+    crate::port::cells_set(st, t + 2, depth);
+    while i < (depth * 2) {
+        crate::port::cells_set(st, (t + 3) + i, crate::port::cells_at(splits, (rec + 4) + i));
+        i += 1;
+    }
+    return 0;
+}
+pub fn pl_token_mismatch() -> i32 {
+    return 9;
+}
 pub(crate) fn pl_unit_prepare(mut st: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells) -> i32 {
     // A block window before its layout: every unit has a box; the
-    // first live unit (after the carried predecessor) starts a page;
-    // the text pass's reverse walk marks the window's body glyphs once
-    // it has passed the first unit's box (the generator's cell 13).
+    // first live unit (after the carried predecessor) starts a page,
+    // after the break kind its anchor's token carries: `page` where the
+    // whole render's break there was forced, else `bk-resume`, which
+    // truncates its start margins as the whole render's unforced break
+    // did (css-break-3 5.2); the text pass's reverse walk marks the
+    // window's body glyphs once it has passed the first unit's box (the
+    // generator's cell 13).
     let ub: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let prefix: i32 = crate::port::cells_at(st, 4);
     if pl_unit_boxes(st, boxes, ub) == 0 {
@@ -845,24 +1003,35 @@ pub(crate) fn pl_unit_prepare(mut st: &mut crate::port::Cells, boxes: &mut crate
     }
     if prefix > 0 {
         let live: i32 = crate::port::cells_at(ub, prefix);
+        let mut value: i32 = bk_resume();
         if bx_at(boxes, live, bf_outer()) != ot_block() {
             return pl_unit_shape();
         }
-        crate::port::cells_set(brk, (live * bl_stride()) + bl_before(), bk_page());
+        if crate::port::cells_at(st, 28) == pl_tok_forced() {
+            value = bk_page();
+        }
+        crate::port::cells_set(brk, (live * bl_stride()) + bl_before(), value);
     }
     return 0;
 }
 pub(crate) fn pl_unit_pages(mut st: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, splits: &mut crate::port::Cells) -> i32 {
-    // A block window's committed pages [start, stop) and units. The
-    // last window commits every page. Another ends at a page s that a
-    // unit starts whole: the flow began page s at that unit's box, a
-    // child of the spine, from its beginning (`splits`' pairs, the
-    // flow's own break token), and its start margins are zero. The latest
-    // such s within the window's pages, else the first after; none asks
-    // for a bigger window (`pl-grow`).
+    // A block window's committed pages [start, stop) and the unit the
+    // next window anchors at. The window laid its units out from its
+    // anchor (the carried predecessor's successor, page A, or the first
+    // unit at page 0) and commits from A plus the replay, where its page
+    // must start at the carried token (else `pl-token-mismatch`). The
+    // last window commits every page. Another ends at, in order:
+    // (1) the latest page within its pages that a unit starts whole
+    // (any start margin: the next window's break carries its kind);
+    // (2) else its last page within them before its speculative last,
+    // inside a unit, the next window anchoring at the latest page at or
+    // before it that a unit starts whole and laying out again from there
+    // (at most twice `pw-pages`); (3) else the first page after them a
+    // unit starts whole; (4) else it asks for a bigger window (`pl-grow`).
     let ub: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let prefix: i32 = crate::port::cells_at(st, 4);
     let n: i32 = pl_resident(st);
+    let mut anchor: i32 = 0;
     let mut start: i32 = 0;
     let mut stop: i32 = pages;
     let mut r: i32 = n;
@@ -871,62 +1040,129 @@ pub(crate) fn pl_unit_pages(mut st: &mut crate::port::Cells, boxes: &mut crate::
         return 0;
     }
     if prefix > 0 {
-        start = crate::port::cells_at(state, crate::port::cells_at(ub, prefix));
+        anchor = crate::port::cells_at(state, crate::port::cells_at(ub, prefix));
     }
-    if start < 0 {
+    if anchor < 0 {
         crate::port::cells_set(st, 8, pl_no_progress());
         return 0;
     }
-    if pl_last(st) == 0 {
-        let sb: i32 = pl_box_of(boxes, crate::port::cells_at(st, 23));
-        let limit: i32 = start + pl_window(st);
-        let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let mut best: i32 = -1;
-        let mut best_r: i32 = -1;
-        let mut after: i32 = -1;
-        let mut after_r: i32 = -1;
-        let mut k: i32 = 0;
-        let mut i: i32 = prefix + 1;
-        if sb < 0 {
-            crate::port::cells_set(st, 8, pl_unit_shape());
+    start = anchor + crate::port::cells_at(st, 27);
+    let sb: i32 = pl_box_of(boxes, crate::port::cells_at(st, 23));
+    if sb < 0 {
+        crate::port::cells_set(st, 8, pl_unit_shape());
+        return 0;
+    }
+    if (prefix > 0) || (start > 0) {
+        let rec: i32 = pl_rec_of(splits, start);
+        if pl_tok_matches(st, splits, rec, boxes, kids, sb, ub) == 0 {
+            crate::port::cells_set(st, 8, pl_token_mismatch());
             return 0;
         }
-        // The box each page starts with whole, from the pairs.
-        crate::port::cells_fill(fresh, pages + 1, -1);
-        while (k + 1) < crate::port::cells_len(splits) {
+    }
+    if pl_last(st) == 0 {
+        let limit: i32 = start + pl_window(st);
+        let ofbox: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut best: i32 = -1;
+        let mut best_r: i32 = -1;
+        let mut best_rec: i32 = -1;
+        let mut after: i32 = -1;
+        let mut after_r: i32 = -1;
+        let mut after_rec: i32 = -1;
+        let mut edge: i32 = anchor;
+        let mut edge_r: i32 = prefix;
+        let mut edge_rec: i32 = -1;
+        let mut inside: i32 = -1;
+        let mut inside_rec: i32 = -1;
+        let mut inside_r: i32 = -1;
+        let mut ia: i32 = -1;
+        let mut ia_r: i32 = -1;
+        let mut ia_rec: i32 = -1;
+        let last_final: i32 = pages - 1;
+        let mut k: i32 = 0;
+        let mut i: i32 = 0;
+        crate::port::cells_fill(ofbox, bx_count(boxes), -1);
+        while i < n {
+            crate::port::cells_set(ofbox, crate::port::cells_at(ub, i), i);
+            i += 1;
+        }
+        // The records in page order: the unit edges after the start
+        // (1, 3) and, for (2), the latest edge at or before each page.
+        while (k + 3) < crate::port::cells_len(splits) {
             let p: i32 = crate::port::cells_at(splits, k);
             let at: i32 = crate::port::cells_at(splits, k + 1);
-            if (at >= 0) && ((p > 0) && (p <= pages)) {
-                crate::port::cells_set(fresh, p, bx_kid(boxes, kids, sb, at));
+            let mut depth: i32 = crate::port::cells_at(splits, k + 3);
+            let mut u: i32 = -1;
+            if (at >= 0) && (p > 0) {
+                u = crate::port::cells_at(ofbox, bx_kid(boxes, kids, sb, at));
             }
-            k += 2;
-        }
-        while i < n {
-            let c: i32 = crate::port::cells_at(ub, i);
-            let sc: i32 = crate::port::cells_at(state, c);
-            if (sc > start) && (sc < pages) {
-                if (crate::port::cells_at(fresh, sc) == c) && (pl_zero_start(boxes, kids, model, c) == 1) {
-                    if sc <= limit {
-                        best = sc;
-                        best_r = i;
-                    } else if after < 0 {
-                        after = sc;
-                        after_r = i;
+            // A unit begun whole starts on that page: a monolithic unit
+            // sliced over pages (D1870) reads `fr-complete` on each, and
+            // no cut takes its later pages (`tall-clipped-box`).
+            if (depth == 0) && (u >= 0) {
+                if crate::port::cells_at(state, crate::port::cells_at(ub, u)) != p {
+                    depth = -1;
+                }
+            }
+            if (depth == 0) && (u >= prefix) {
+                if (p > anchor) && (p <= last_final) {
+                    if p > start {
+                        if p <= limit {
+                            best = p;
+                            best_r = u;
+                            best_rec = k;
+                        } else if after < 0 {
+                            after = p;
+                            after_r = u;
+                            after_rec = k;
+                        }
+                    }
+                    if p <= limit {
+                        edge = p;
+                        edge_r = u;
+                        edge_rec = k;
                     }
                 }
             }
-            i += 1;
+            if (p > start) && ((p <= limit) && (p <= last_final)) {
+                if (depth > 0) && (u >= prefix) {
+                    inside = p;
+                    inside_rec = k;
+                    inside_r = u;
+                    ia = edge;
+                    ia_r = edge_r;
+                    ia_rec = edge_rec;
+                }
+            }
+            k = pl_rec_next(splits, k);
         }
-        if best < 0 {
-            best = after;
-            best_r = after_r;
-        }
-        if best < 0 {
+        if best >= 0 {
+            stop = best;
+            r = best_r;
+            crate::port::cells_set(st, 48, 0);
+            crate::port::cells_set(st, 49, crate::port::cells_at(splits, best_rec + 2));
+            pl_tok_carry(st, splits, best_rec, r);
+        } else if (inside >= 0) && ((inside - ia) <= (2 * pw_pages())) {
+            stop = inside;
+            r = ia_r;
+            crate::port::cells_set(st, 48, inside - ia);
+            // No edge record: the anchor is this window's own, its kind
+            // the one this window was laid out after.
+            let own: i32 = crate::port::cells_at(st, 28);
+            crate::port::cells_set(st, 49, own);
+            if ia_rec >= 0 {
+                crate::port::cells_set(st, 49, crate::port::cells_at(splits, ia_rec + 2));
+            }
+            pl_tok_carry(st, splits, inside_rec, inside_r);
+        } else if after >= 0 {
+            stop = after;
+            r = after_r;
+            crate::port::cells_set(st, 48, 0);
+            crate::port::cells_set(st, 49, crate::port::cells_at(splits, after_rec + 2));
+            pl_tok_carry(st, splits, after_rec, r);
+        } else {
             crate::port::cells_set(st, 8, pl_grow());
             return 0;
         }
-        stop = best;
-        r = best_r;
         let retries: i32 = pl_retries(st) + 1;
         crate::port::cells_set(st, 11, retries);
     }
@@ -937,9 +1173,12 @@ pub(crate) fn pl_unit_pages(mut st: &mut crate::port::Cells, boxes: &mut crate::
 }
 pub fn pl_unit_advance(mut st: &mut crate::port::Cells, weight: i32) -> i32 {
     // Commit a block window. Answer how many units the next window
-    // starts past (all but the carried predecessor), or -1 to reopen.
-    // `weight` is the committed live units' census weight, from which the
-    // next window's target is its pages and two more at this rate.
+    // starts past (all but the carried predecessor of its anchor), or
+    // -1 to reopen. `weight` is the committed live units' census weight,
+    // from which the next window's target is its pages, its replay and
+    // two more (one for the test window) at this rate (the last rate, or the census's page weight,
+    // where the window committed no whole unit). The token's unit is
+    // rebased onto the next window's suffix.
     let phase: i32 = pl_phase(st);
     let pages: i32 = pl_stop(st) - pl_skip(st);
     let all_pages: i32 = crate::port::cells_at(st, 2) + pages;
@@ -965,19 +1204,48 @@ pub fn pl_unit_advance(mut st: &mut crate::port::Cells, weight: i32) -> i32 {
         crate::port::cells_set(st, 6, 0);
         crate::port::cells_set(st, 7, 0);
         crate::port::cells_set(st, 9, 0);
-        let wp: i32 = pl_window(st);
-        crate::port::cells_set(st, 12, pl_unit_start(wp));
+        let first: i32 = pl_unit_first(st);
+        crate::port::cells_set(st, 12, first);
         crate::port::cells_drop(st, pl_head());
+        let mut c: i32 = 27;
+        while c < pl_head() {
+            crate::port::cells_set(st, c, 0);
+            c += 1;
+        }
         return -1;
     }
     let used: i32 = crate::port::cells_at(st, 7);
-    let rate: i32 = 1 + (weight / (pages + 1));
-    crate::port::cells_set(st, 4, 1);
+    let prefix: i32 = crate::port::cells_at(st, 4);
+    let mut rate: i32 = crate::port::cells_at(st, 9);
+    let t: i32 = pl_tok_at();
+    let mut skip: i32 = 0;
+    let mut carried: i32 = 0;
+    if used > prefix {
+        rate = 1 + (weight / (pages + 1));
+    }
+    if rate <= 0 {
+        rate = ew_page_weight();
+    }
+    if used > 0 {
+        skip = used - 1;
+        carried = 1;
+    }
+    let mut k: i32 = 27;
+    while k < 48 {
+        let v: i32 = crate::port::cells_at(st, k + pl_tok_next());
+        crate::port::cells_set(st, k, v);
+        k += 1;
+    }
+    crate::port::cells_set(st, 4, carried);
     crate::port::cells_set(st, 9, rate);
     let wp2: i32 = pl_window(st);
-    crate::port::cells_set(st, 12, (wp2 + 2) * rate);
+    let replay: i32 = crate::port::cells_at(st, 27);
+    let spare: i32 = pl_unit_spare(st);
+    crate::port::cells_set(st, 12, ((wp2 + spare) + replay) * rate);
+    let tu: i32 = crate::port::cells_at(st, t) - skip;
+    crate::port::cells_set(st, t, tu);
     crate::port::cells_drop(st, pl_head());
-    return used - 1;
+    return skip;
 }
 pub fn pl_measure(mut st: &mut crate::port::Cells, mut summary: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, eligible: i32) -> i32 {
     // A block window (kind 2) that the foreseen last text pass does not

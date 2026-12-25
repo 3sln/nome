@@ -90,6 +90,9 @@ pub fn eb_multicol() -> i32 {
 pub fn eb_flow() -> i32 {
     return 4096;
 }
+pub fn eb_clip() -> i32 {
+    return 8192;
+}
 pub fn ed_not_owned() -> i32 {
     return 1;
 }
@@ -566,6 +569,9 @@ pub fn ew_node_reasons(tree: &mut crate::port::Cells, sums: &mut crate::port::Ce
         why |= er_container();
     }
     if (b & eb_flow()) > 0 {
+        why |= er_flow();
+    }
+    if ((b & eb_clip()) > 0) && (ew_on_spine(tree, spine, i) == 1) {
         why |= er_flow();
     }
     if (b & eb_fixed()) > 0 {

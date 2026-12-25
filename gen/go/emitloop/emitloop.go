@@ -2445,6 +2445,11 @@ func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 			// what goes ahead of the operators: the shift, or the sheet's
 			// opening and the shift -- made before the page is lowered, so
 			// a held body starts with it (D1769).
+			// EW6 (D1905): the page a picture's name and the page's uses are
+			// recorded under (`pics`, D1651) is the document's page, `gpg`, as
+			// `pd-pics-uses` reads it: a window past the first recorded its
+			// pictures under its own page numbers, out of the arena's page order,
+			// and the pages after lost their `/Resources`.
 			var subs *port.Cells = port.NewCells()
 			var sidx *port.Cells = port.NewCells()
 			var left int32 = EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft())
@@ -2454,6 +2459,7 @@ func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 			var sbleed int32 = pagectx.PcxPageSheet(geo, pg, 1)
 			var hold int32 = epHoldFor(hmode)
 			var sheeted int32 = 0
+			var gpg int32 = pageOffset + pg
 			if acroform.AfWidgets(fields) > 0 {
 				EpFormSplit(tape, fields, radii, pg, subs, sidx)
 			}
@@ -2478,19 +2484,19 @@ func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 				var si int32 = 0
 				EpOracleSplits(tape, split, osplits)
 				for si < port.CellsLen(osplits) {
-					EpSplitOracle(tape, port.CellsAt(osplits, si), head, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, gforms, gbytes, left, kseen, tags, xform, pics)
+					EpSplitOracle(tape, port.CellsAt(osplits, si), head, EpFlip(geo, prog, pg), imgrows, bgbase, gpg, patterns, gforms, gbytes, left, kseen, tags, xform, pics)
 					si += 1
 				}
 			}
 			hpics = epPicsRows(pics)
 			if split >= 0 {
-				EpLowerParts(tape, split, lbody, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics, lst, lctm, head, held, hold)
+				EpLowerParts(tape, split, lbody, EpFlip(geo, prog, pg), imgrows, bgbase, gpg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics, lst, lctm, head, held, hold)
 			} else {
 				port.CellsDrop(held, 0)
-				pdfdl.PdColourOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics)
+				pdfdl.PdColourOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, gpg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics)
 			}
 			if port.CellsLen(sidx) > 0 {
-				EpFormAps(subs, sidx, radii, imgrows, bgbase, pg, left, patterns, gforms, gbytes, kseen, fields, pics)
+				EpFormAps(subs, sidx, radii, imgrows, bgbase, gpg, left, patterns, gforms, gbytes, kseen, fields, pics)
 			}
 			if sheeted == 1 {
 				sheetplan.IpSheetClose(ops, bw, bh, sbleed, smarks)

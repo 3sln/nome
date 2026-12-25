@@ -1,0 +1,52 @@
+# D1904/D1905 mutants, each on the committed tree, emitted fresh, through the named gate; tree restored with git checkout after each. Run before the rebase onto D1902, where `pl-token-mismatch` was 8; it is 9 since (8 is `pl-held-refused`).
+
+== m1-field-dropped
+                  got  3
+                  got  6
+                  want 120
+                  want 8
+    --- FAIL: TestTheTokenIsThePathBelowTheSpineWithItsConsumedSizes (0.00s)
+    FAIL
+    FAIL	nome/ewlooptest	0.410s
+  FAIL go
+rc=1
+
+== m2-consumed-off
+                  got  121
+                  got  42
+                  want 120
+                  want 41
+    --- FAIL: TestTheTokenIsThePathBelowTheSpineWithItsConsumedSizes (0.00s)
+    FAIL
+    FAIL	nome/ewlooptest	0.246s
+  FAIL go
+rc=1
+
+== m3-margin-kept
+FAIL block/forced-margin: the 1-page windows' PDF is not Render's
+FAIL block/p: the 1-page windows' PDF is not Render's
+FAIL block/p: the 2-page windows' PDF is not Render's
+FAIL block/tall: the 1-page windows' PDF is not Render's
+FAIL block/tall: the 2-page windows' PDF is not Render's
+FAIL rust block/forced-margin: the 1-page windows' PDF is not render's
+FAIL rust block/p: the 1-page windows' PDF is not render's
+FAIL rust block/p: the 2-page windows' PDF is not render's
+FAIL rust block/tall: the 1-page windows' PDF is not render's
+FAIL rust block/tall: the 2-page windows' PDF is not render's
+rc=1
+
+== m4-wrong-child
+FAIL block/div-end-margin: loop 1: nome: a resumed window did not reach its token (reason 8)
+FAIL block/div-glyph: loop 1: nome: a resumed window did not reach its token (reason 8)
+FAIL block/div-page: loop 1: nome: a resumed window did not reach its token (reason 8)
+FAIL block/div-total: loop 1: nome: a resumed window did not reach its token (reason 8)
+FAIL block/div: loop 1: nome: a resumed window did not reach its token (reason 8)
+FAIL block/forced-margin: loop 1: nome: a resumed window did not reach its token (reason 8)
+FAIL block/forced: loop 1: nome: a resumed window did not reach its token (reason 8)
+FAIL block/long: loop 1: nome: a resumed window did not reach its token (reason 8)
+FAIL block/outline: loop 1: nome: a resumed window did not reach its token (reason 8)
+FAIL block/p: loop 1: nome: a resumed window did not reach its token (reason 8)
+FAIL block/section: loop 1: nome: a resumed window did not reach its token (reason 8)
+FAIL block/strings-sparse: loop 1: nome: a resumed window did not reach its token (reason 8)
+FAIL block/strings: loop 1: nome: a resumed window did not reach its token (reason 8)
+FAIL block/tall: loop 1: nome: a resumed window did not reach its token (reason 8)

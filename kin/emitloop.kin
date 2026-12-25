@@ -1876,13 +1876,19 @@
           (comment "what goes ahead of the operators: the shift, or the sheet's")
           (comment "opening and the shift -- made before the page is lowered, so")
           (comment "a held body starts with it (D1769).")
+          (comment "EW6 (D1905): the page a picture's name and the page's uses are")
+          (comment "recorded under (`pics`, D1651) is the document's page, `gpg`, as")
+          (comment "`pd-pics-uses` reads it: a window past the first recorded its")
+          (comment "pictures under its own page numbers, out of the arena's page order,")
+          (comment "and the pages after lost their `/Resources`.")
           (let [^Cells subs (new-cells) ^Cells sidx (new-cells)
                 ^I32 left (ep-page-geo geo prog pg (pcx-geo-area-left))
                 ^I32 bw (ep-page-geo geo prog pg (pcx-geo-box-width))
                 ^I32 bh (ep-page-geo geo prog pg (pcx-geo-box-height))
                 ^I32 smarks (pcx-page-sheet geo pg 0) ^I32 sbleed (pcx-page-sheet geo pg 1)
                 ^I32 hold (ep-hold-for hmode)
-                ^:mut ^I32 sheeted 0]
+                ^:mut ^I32 sheeted 0
+                ^I32 gpg (+ page-offset pg)]
             (if (> (af-widgets fields) 0) (ep-form-split tape fields radii pg subs sidx))
             (pd-shift shift left)
             (if (>= smarks 0)
@@ -1900,18 +1906,18 @@
                 (let [^:mut ^I32 si 0]
                   (ep-oracle-splits tape split osplits)
                   (while (< si (cells-len osplits))
-                    (do (ep-split-oracle tape (cells-at osplits si) head (ep-flip geo prog pg) imgrows bgbase pg
+                    (do (ep-split-oracle tape (cells-at osplits si) head (ep-flip geo prog pg) imgrows bgbase gpg
                                          patterns gforms gbytes left kseen tags xform pics)
                         (set si (+ si 1))))))
               (set hpics (ep-pics-rows pics))
               (if (>= split 0)
-                (ep-lower-parts tape split lbody (ep-flip geo prog pg) imgrows bgbase pg patterns ops
+                (ep-lower-parts tape split lbody (ep-flip geo prog pg) imgrows bgbase gpg patterns ops
                                 gforms gbytes left kseen tags xform pics lst lctm head held hold)
                 (do (cells-drop held 0)
-                    (pd-colour-ops tape (ep-flip geo prog pg) imgrows bgbase pg patterns ops
+                    (pd-colour-ops tape (ep-flip geo prog pg) imgrows bgbase gpg patterns ops
                                    gforms gbytes left kseen tags xform pics)))
               (if (> (cells-len sidx) 0)
-                (ep-form-aps subs sidx radii imgrows bgbase pg left patterns gforms gbytes kseen fields pics))
+                (ep-form-aps subs sidx radii imgrows bgbase gpg left patterns gforms gbytes kseen fields pics))
               (if (== sheeted 1) (ip-sheet-close ops bw bh sbleed smarks))
               (comment "D1769: the held body finished with the margin boxes'")
               (comment "operators (and a sheet's close) is the stream the window")

@@ -472,6 +472,33 @@ fn test_intrinsic_spine_is_a_skeleton_reason() {
     crate::port::assert_eq(crate::port::cells_at(out, 1), 0, "a block spine is none");
 }
 #[test]
+fn test_a_clipping_box_on_the_spine_is_a_skeleton_reason() {
+    // EW6 (D1905): a body that clips its overflow paints as one box, so
+    // it is `er-flow` on the spine; a unit that clips is the unit's own.
+    let tt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sums: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let units: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let skel: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let t2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let html: i32 = ew_push(tt, -1, ec_block(), 0, 0);
+    let body: i32 = ew_push(tt, html, ec_block(), eb_clip(), 0);
+    let mut b: i32 = 0;
+    while b < 6 {
+        let p: i32 = ew_push(tt, body, ec_block(), 0, 0);
+        ew_push(tt, p, ec_text(), 0, 60);
+        b += 1;
+    }
+    ew_close(tt);
+    crate::port::assert_eq(census(tt, sums, units, skel, out, 0, 10000, 0), body, "the clipping body is the spine");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), er_flow(), "the spine clips: the named flow's difference");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 0, "which is not a unit reason");
+    book(t2, 6, 2, eb_clip());
+    census(t2, sums, units, skel, out, 0, 10000, 0);
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 0, "a unit that clips is none");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 0, "nor is it the skeleton's");
+}
+#[test]
 fn test_big_unit_and_small_document() {
     // A unit heavier than a window is 1024; a document lighter than
     // two windows is 2. The windows are chosen from the weights the

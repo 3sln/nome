@@ -18,7 +18,7 @@
   (:require [nome.lang :refer [I32 Blob]]
             [nome.port :refer [blob-u8 blob-len]]
             [kin.lang :refer [defn defdata return let set while if comment do
-                              and bit-or + - * < > <= >= == !=]]))
+                              and or bit-or + - * < > <= >= == !=]]))
 
 ;; ---------------------------------------------------------- the values
 ;;
@@ -38,6 +38,15 @@
 (defn ^:pub ^I32 bk-column [] (return 9))
 (defn ^:pub ^I32 bk-avoid-region [] (return 10))
 (defn ^:pub ^I32 bk-region [] (return 11))
+
+;; EW6 (D1904): A WINDOW'S RESUME BREAK. Not a CSS value: the eager window
+;; loop writes it before the unit a window resumes at, where the whole
+;; render broke there UNFORCED. It forces the page as `page` does (every
+;; reader below takes it as `page`), and only the margin rule tells it apart:
+;; css-break-3 5.2 truncates the margins adjoining an unforced break, so the
+;; resumed unit's start margin is truncated as the whole render's was
+;; (`bl-leading-forced`), where `page` would keep it.
+(defn ^:pub ^I32 bk-resume [] (return 12))
 
 ;; `box-decoration-break`, css-break-3 §4.3, which is not a break value at all
 ;; but is the other property in the same specification that layout has to read:
@@ -69,6 +78,7 @@
   (comment "not true, which is why this is a table and not a comparison.")
   (if (== kind (bk-type-page))
     (do (if (== value (bk-page)) (return 1))
+        (if (== value (bk-resume)) (return 1))
         (if (== value (bk-left)) (return 1))
         (if (== value (bk-right)) (return 1))
         (if (== value (bk-recto)) (return 1))
@@ -77,6 +87,7 @@
   (if (== kind (bk-type-column))
     (do (if (== value (bk-column)) (return 1))
         (if (== value (bk-page)) (return 1))
+        (if (== value (bk-resume)) (return 1))
         (if (== value (bk-left)) (return 1))
         (if (== value (bk-right)) (return 1))
         (if (== value (bk-recto)) (return 1))
@@ -126,6 +137,10 @@
       (return (bk-page)))
     (if (== later (bk-page))
       (return (bk-page)))
+    (comment "EW6 (D1904): a resume break meets only a value that forces")
+    (comment "nothing (the loop writes `page` where the document forced one).")
+    (if (or (== earlier (bk-resume)) (== later (bk-resume)))
+      (return (bk-resume)))
     (if (== earlier (bk-column))
       (return (bk-column)))
     (if (== later (bk-column))

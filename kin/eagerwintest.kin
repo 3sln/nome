@@ -15,7 +15,7 @@
                                   ec-none ec-text ec-block ec-table ec-group ec-header ec-row ec-other
                                   ec-intrinsic
                                   eb-cb eb-abs eb-fixed eb-float eb-page-float eb-strings eb-forward eb-link
-                                  eb-form eb-container eb-page eb-multicol eb-flow
+                                  eb-form eb-container eb-page eb-multicol eb-flow eb-clip
                                   ed-not-owned ed-page-sides ed-tagged ed-margin-pages
                                   er-not-owned er-small er-forward er-link er-page-float er-float er-strings
                                   er-intrinsic er-positioned er-page er-big-unit er-structure er-container er-flow
@@ -369,6 +369,24 @@
     (book t2 6 -1 0)
     (census t2 sums units skel out 0 10000 0)
     (assert-eq (cells-at out 1) 0 "a block spine is none")))
+
+(deftest test-a-clipping-box-on-the-spine-is-a-skeleton-reason
+  (comment "EW6 (D1905): a body that clips its overflow paints as one box, so")
+  (comment "it is `er-flow` on the spine; a unit that clips is the unit's own.")
+  (let [^Cells tt (new-cells) ^Cells sums (new-cells) ^Cells units (new-cells) ^Cells skel (new-cells)
+        ^Cells out (new-cells) ^Cells t2 (new-cells)
+        ^I32 html (ew-push tt -1 (ec-block) 0 0) ^I32 body (ew-push tt html (ec-block) (eb-clip) 0) ^:mut ^I32 b 0]
+    (while (< b 6)
+      (let [^I32 p (ew-push tt body (ec-block) 0 0)]
+        (ew-push tt p (ec-text) 0 60) (set b (+ b 1))))
+    (ew-close tt)
+    (assert-eq (census tt sums units skel out 0 10000 0) body "the clipping body is the spine")
+    (assert-eq (cells-at out 1) (er-flow) "the spine clips: the named flow's difference")
+    (assert-eq (cells-at out 0) 0 "which is not a unit reason")
+    (book t2 6 2 (eb-clip))
+    (census t2 sums units skel out 0 10000 0)
+    (assert-eq (cells-at out 0) 0 "a unit that clips is none")
+    (assert-eq (cells-at out 1) 0 "nor is it the skeleton's")))
 
 (deftest test-big-unit-and-small-document
   (comment "A unit heavier than a window is 1024; a document lighter than")

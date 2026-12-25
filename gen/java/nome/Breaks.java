@@ -40,6 +40,9 @@ final class Breaks {
     public static int bkRegion() {
         return 11;
     }
+    public static int bkResume() {
+        return 12;
+    }
     public static int bkSlice() {
         return 0;
     }
@@ -68,6 +71,9 @@ final class Breaks {
             if (value == bkPage()) {
                 return 1;
             }
+            if (value == bkResume()) {
+                return 1;
+            }
             if (value == bkLeft()) {
                 return 1;
             }
@@ -87,6 +93,9 @@ final class Breaks {
                 return 1;
             }
             if (value == bkPage()) {
+                return 1;
+            }
+            if (value == bkResume()) {
                 return 1;
             }
             if (value == bkLeft()) {
@@ -161,6 +170,11 @@ final class Breaks {
         }
         if (later == bkPage()) {
             return bkPage();
+        }
+        // EW6 (D1904): a resume break meets only a value that forces
+        // nothing (the loop writes `page` where the document forced one).
+        if ((earlier == bkResume()) || (later == bkResume())) {
+            return bkResume();
         }
         if (earlier == bkColumn()) {
             return bkColumn();

@@ -11,9 +11,11 @@
            [nome.sizing :refer [sz-is-auto]]
            [nome.boxtree :refer [bx-count bx-at bx-kid bx-rank bx-ranked bf-el bf-outer bf-inner bf-count]]
            [nome.display :refer [it-table ot-block]]
-           [nome.breaks :refer [bk-page]]
+           [nome.breaks :refer [bk-page bk-resume bk-type-page]]
+           [nome.fragment :refer [fr-complete]]
            [nome.blocklayout :refer [bl-stride bl-before bl-in-stride bl-in-min bl-in-max
-                                     bm-at bm-margin-block-start bm-edges-block-start]]
+                                     bl-token-at bl-consumed-at bl-line-count bl-split-base
+                                     bl-forced bl-break-at]]
            [nome.eagerwin :refer [ew-page-weight]]
            [nome.limits :refer [lk-pages]]
            [nome.settings :refer [sk-of sk-eager-window-pages]]
@@ -109,10 +111,15 @@
 ;; (EW5's block units). Then EW5's three (D1897): the kind of source (0
 ;; byte rows, D1818 and EW2; 1 a resident table's rows, 2 a resident
 ;; block's units), the window's pages (0 for `pw-pages`), and the window
-;; document's spine node. Then D1902's two: whether the render holds its
-;; pages for `counter(pages)` (1; `pl-hold`) and the digest of the page
-;; context its first window's margin boxes read (0 until one is taken).
-(defn ^I32 pl-head [] (return 27))
+;; document's spine node; 24 D1898's plain verdict. Then D1902's two:
+;; 25 whether the render holds its pages for `counter(pages)` (1; `pl-hold`)
+;; and 26 the digest of the page context its first window's margin boxes
+;; read (0 until one is taken). Then EW6's (D1904), a block window's: 27 the
+;; replay, 28 the anchor's break kind, 29 the token's unit, 30 its break
+;; kind, 31 its depth, 32-47 its `pl-tok-depth` pairs (`pl-tok-at`); then
+;; 48-68 the same for the next window (`pl-tok-next`), which a commit moves
+;; down (`pl-unit-advance`).
+(defn ^I32 pl-head [] (return 69))
 (defn ^:pub ^I32 pl-open [^:mut ^Cells st]
   (cells-drop st 0)
   (cells-fill st (pl-head) 0)
@@ -442,6 +449,21 @@
   (comment "the census's estimated weight, before a page has been measured.")
   (return (* (+ pages 2) (ew-page-weight))))
 
+(defn ^:pub ^I32 pl-unit-first [^Cells st]
+  (comment "A block pass's first weight target: `pl-unit-start` of a production")
+  (comment "window, and for the test-only window (cell 22, EW6 D1905) the")
+  (comment "smallest, one, which `pl-grow` doubles until the window holds a")
+  (comment "page past its first: so even a document of a few pages is cut.")
+  (if (> (cells-at st 22) 0) (return 1))
+  (return (pl-unit-start (pl-window st))))
+
+(defn ^I32 pl-unit-spare [^Cells st]
+  (comment "The pages a block window's target holds past its own and its")
+  (comment "replay: two, or one for the test-only window (the fewest a cut")
+  (comment "needs: the speculative last).")
+  (if (> (cells-at st 22) 0) (return 1))
+  (return 2))
+
 (defn ^:pub ^I32 pl-open-units [^:mut ^Cells st ^I32 kind ^I32 pages]
   (comment "The cursor of a resident document's units: kind 1 a table's rows")
   (comment "(measured as the generator's are), 2 a block's units (nothing to")
@@ -452,8 +474,9 @@
   (let [^I32 wp (pl-window st)]
     (cells-set st 12 (* wp (gr-rows-guess)))
     (if (== kind 2)
-      (do (cells-set st 20 3) (cells-set st 0 1)
-          (cells-set st 12 (pl-unit-start wp)))))
+      (let [^I32 first (pl-unit-first st)]
+        (cells-set st 20 3) (cells-set st 0 1)
+        (cells-set st 12 first))))
   (return 0))
 
 (defn ^:pub ^I32 pl-push-unit [^:mut ^Cells st ^I32 v]
@@ -531,19 +554,6 @@
           (set i (+ i 1))))
     (return 1)))
 
-(defn ^I32 pl-zero-start [^Cells boxes ^Cells kids ^Cells model ^I32 box]
-  (comment "Are the start margins a break before `box` adjoins all zero: its")
-  (comment "own and, through every zero start edge, its first child's?")
-  (let [^:mut ^I32 b box ^:mut ^I32 going 1]
-    (while (== going 1)
-      (do (if (!= (bm-at model b (bm-margin-block-start)) 0) (return 0))
-          (set going 0)
-          (if (and (== (bm-at model b (bm-edges-block-start)) 0) (> (bx-at boxes b (bf-count)) 0))
-            (let [^I32 c (bx-kid boxes kids b 0)]
-              (if (and (>= c 0) (== (bx-at boxes c (bf-outer)) (ot-block)))
-                (do (set b c) (set going 1)))))))
-    (return 1)))
-
 (defn ^:pub ^I32 pl-watched [^Cells st ^Cells boxes]
   (comment "The box whose break token the flow watches for pages that start")
   (comment "inside a unit (`splits`): the one table's grid for rows, and for a")
@@ -569,68 +579,240 @@
     (cells-set st 8 0))
   (return 1))
 
+;; EW6 (D1904; eager-windows-plan §16): THE PORTABLE BREAK TOKEN. Where a page
+;; ends, the flow's own break token (`nome.blocklayout`'s arena, one cell a box,
+;; the path from the root to the deepest stop, and beside it each box's
+;; consumed block size, D1215) is written in the terms a window document
+;; shares with every other: the spine's child it stops in (as a child index of
+;; the spine, which the cursor maps to a resident unit), the kind of break the
+;; page starts after, and the path below that child -- one (cell, consumed)
+;; pair a level, the cell a child index or, at a box of lines, a line index
+;; (`fr-complete` ends the path at a child begun whole). Box numbers differ
+;; between windows; unit, child indices, line indices and consumed sizes do
+;; not, because a unit's boxes are the same boxes in every window that holds
+;; it (EW4's window document copies its nodes and their cascade output).
+;;
+;; A RECORD in `splits` (a block window's, `pl-watched` < -1): the next page,
+;; the spine's child index or -1 (outside the spine, or past its children),
+;; the break kind (0 inside a unit, 1 an unforced break before a unit, 2 a
+;; forced one), the depth (0 a unit begun whole, -1 a path deeper than
+;; `pl-tok-depth` or a stop no window can resume, which no cut takes), then
+;; the pairs.
+(defn ^:pub ^I32 pl-tok-depth [] (return 8))
+(defn ^:pub ^I32 pl-tok-inside [] (return 0))
+(defn ^:pub ^I32 pl-tok-unforced [] (return 1))
+(defn ^:pub ^I32 pl-tok-forced [] (return 2))
+
+(defn ^:pub ^I32 pl-token-push [^Cells boxes ^Cells kids ^Cells lines ^Cells tokens ^Cells brk
+                                ^I32 spine ^I32 page ^:mut ^Cells out]
+  (comment "Push one page end's portable token onto `out` (the record above).")
+  (let [^I32 at (bl-token-at tokens spine) ^I32 n (bx-at boxes spine (bf-count))]
+    (cells-push out page)
+    (if (or (< at 0) (or (>= at (bl-split-base)) (>= at n)))
+      (do (cells-push out -1) (cells-push out (pl-tok-inside)) (cells-push out -1) (return 0)))
+    (cells-push out at)
+    (let [^I32 kid (bx-kid boxes kids spine at) ^I32 kind-at (cells-len out)
+          ^:mut ^I32 b kid ^:mut ^I32 depth 0 ^:mut ^I32 going 1]
+      (cells-push out (pl-tok-inside))
+      (cells-push out 0)
+      (while (== going 1)
+        (let [^I32 ps (bl-token-at tokens b)]
+          (set going 0)
+          (comment "The path ends at a child begun whole (`fr-complete`).")
+          (if (!= ps (fr-complete))
+            (if (or (< ps 0) (>= depth (pl-tok-depth)))
+              (set depth -1)
+              (do (cells-push out ps)
+                  (cells-push out (bl-consumed-at tokens boxes b))
+                  (set depth (+ depth 1))
+                  (if (and (< ps (bx-at boxes b (bf-count))) (== (bl-line-count lines b) 0))
+                    (do (set b (bx-kid boxes kids b ps)) (set going 1))))))))
+      (if (< depth 0) (cells-drop out (+ kind-at 2)))
+      (cells-set out (+ kind-at 1) depth)
+      (comment "A unit begun whole: after a forced break or an unforced one.")
+      (comment "A window's own resume break is the unforced break it stands")
+      (comment "for (`bk-resume`).")
+      (if (== depth 0)
+        (let [^:mut ^I32 p (- at 1) ^:mut ^I32 prev -1 ^:mut ^I32 kind (pl-tok-unforced)]
+          (while (>= p 0)
+            (let [^I32 pk (bx-kid boxes kids spine p)]
+              (if (== (bx-at boxes pk (bf-outer)) (ot-block)) (do (set prev pk) (set p 0)))
+              (set p (- p 1))))
+          (if (and (>= prev 0) (== (bl-forced brk spine prev kid (bk-type-page)) 1))
+            (if (!= (bl-break-at brk kid (bl-before)) (bk-resume)) (set kind (pl-tok-forced))))
+          (cells-set out kind-at kind)))))
+  (return 0))
+
+(defn ^I32 pl-rec-next [^Cells splits ^I32 at]
+  (comment "The record after the one at `at`.")
+  (let [^I32 depth (cells-at splits (+ at 3))]
+    (if (> depth 0) (return (+ (+ at 4) (* depth 2))))
+    (return (+ at 4))))
+
+(defn ^I32 pl-rec-of [^Cells splits ^I32 page]
+  (comment "The record of the page end that `page` starts after, or -1.")
+  (let [^:mut ^I32 at 0]
+    (while (< (+ at 3) (cells-len splits))
+      (do (if (== (cells-at splits at) page) (return at))
+          (set at (pl-rec-next splits at))))
+    (return -1)))
+
+;; THE CURSOR'S TOKEN CELLS (kind 2): 27 the replay (pages the window lays out
+;; again past its anchor's page before the first page it commits), 28 the
+;; anchor's break kind, then the token the window resumes at: 29 its unit (an
+;; index into the suffix, rebased as the window advances), 30 its break kind,
+;; 31 its depth, and `pl-tok-depth` pairs from 32.
+(defn ^I32 pl-tok-at [] (return 29))
+;; The next window's replay, anchor kind and token, 21 cells past the
+;; window's own: `pl-unit-pages` writes only these, so a window projected
+;; again (the held pages' last window, a grown one) reads the cells it was
+;; first projected with (D1905, the held pages' letter-inline-fragments).
+(defn ^I32 pl-tok-next [] (return 21))
+
+(defn ^I32 pl-tok-matches [^Cells st ^Cells splits ^I32 rec ^Cells boxes ^Cells kids ^I32 sb ^Cells ub]
+  (comment "Does the record at `rec` hold the carried token: the same unit, the")
+  (comment "same break kind, the same path cell for cell, consumed sizes and")
+  (comment "all? A window that lays its units out again from its anchor must")
+  (comment "reach the token the window before it cut at, at the page it expects.")
+  (if (< rec 0) (return 0))
+  (let [^I32 t (pl-tok-at) ^I32 unit (cells-at st t) ^I32 at (cells-at splits (+ rec 1))
+        ^I32 depth (cells-at st (+ t 2)) ^:mut ^I32 i 0]
+    (if (or (< unit 0) (>= unit (cells-len ub))) (return 0))
+    (if (or (< at 0) (!= (bx-kid boxes kids sb at) (cells-at ub unit))) (return 0))
+    (if (!= (cells-at splits (+ rec 2)) (cells-at st (+ t 1))) (return 0))
+    (if (!= (cells-at splits (+ rec 3)) depth) (return 0))
+    (while (< i (* depth 2))
+      (do (if (!= (cells-at splits (+ (+ rec 4) i)) (cells-at st (+ (+ t 3) i))) (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 pl-tok-carry [^:mut ^Cells st ^Cells splits ^I32 rec ^I32 unit]
+  (comment "Carry the record at `rec` as the next window's token, its unit")
+  (comment "the suffix index `unit`.")
+  (let [^I32 t (+ (pl-tok-at) (pl-tok-next)) ^I32 depth (cells-at splits (+ rec 3)) ^:mut ^I32 i 0]
+    (cells-set st t unit)
+    (cells-set st (+ t 1) (cells-at splits (+ rec 2)))
+    (cells-set st (+ t 2) depth)
+    (while (< i (* depth 2))
+      (do (cells-set st (+ (+ t 3) i) (cells-at splits (+ (+ rec 4) i)))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 pl-token-mismatch [] (return 9))
+
 (defn ^I32 pl-unit-prepare [^:mut ^Cells st ^Cells boxes ^Cells kids ^Cells model ^:mut ^Cells brk]
   (comment "A block window before its layout: every unit has a box; the")
-  (comment "first live unit (after the carried predecessor) starts a page;")
-  (comment "the text pass's reverse walk marks the window's body glyphs once")
-  (comment "it has passed the first unit's box (the generator's cell 13).")
+  (comment "first live unit (after the carried predecessor) starts a page,")
+  (comment "after the break kind its anchor's token carries: `page` where the")
+  (comment "whole render's break there was forced, else `bk-resume`, which")
+  (comment "truncates its start margins as the whole render's unforced break")
+  (comment "did (css-break-3 5.2); the text pass's reverse walk marks the")
+  (comment "window's body glyphs once it has passed the first unit's box (the")
+  (comment "generator's cell 13).")
   (let [^Cells ub (new-cells) ^I32 prefix (cells-at st 4)]
     (if (== (pl-unit-boxes st boxes ub) 0) (return (pl-unit-shape)))
     (let [^I32 r0 (bx-rank boxes (cells-at ub 0))]
       (if (> r0 0) (cells-set st 13 (bx-ranked boxes (- r0 1))) (cells-set st 13 -1)))
     (if (> prefix 0)
-      (let [^I32 live (cells-at ub prefix)]
+      (let [^I32 live (cells-at ub prefix) ^:mut ^I32 value (bk-resume)]
         (if (!= (bx-at boxes live (bf-outer)) (ot-block)) (return (pl-unit-shape)))
-        (cells-set brk (+ (* live (bl-stride)) (bl-before)) (bk-page)))))
+        (if (== (cells-at st 28) (pl-tok-forced)) (set value (bk-page)))
+        (cells-set brk (+ (* live (bl-stride)) (bl-before)) value))))
   (return 0))
 
 (defn ^I32 pl-unit-pages [^:mut ^Cells st ^Cells boxes ^Cells kids ^Cells model ^Cells state
                           ^I32 pages ^Cells splits]
-  (comment "A block window's committed pages [start, stop) and units. The")
-  (comment "last window commits every page. Another ends at a page s that a")
-  (comment "unit starts whole: the flow began page s at that unit's box, a")
-  (comment "child of the spine, from its beginning (`splits`' pairs, the")
-  (comment "flow's own break token), and its start margins are zero. The latest")
-  (comment "such s within the window's pages, else the first after; none asks")
-  (comment "for a bigger window (`pl-grow`).")
+  (comment "A block window's committed pages [start, stop) and the unit the")
+  (comment "next window anchors at. The window laid its units out from its")
+  (comment "anchor (the carried predecessor's successor, page A, or the first")
+  (comment "unit at page 0) and commits from A plus the replay, where its page")
+  (comment "must start at the carried token (else `pl-token-mismatch`). The")
+  (comment "last window commits every page. Another ends at, in order:")
+  (comment "(1) the latest page within its pages that a unit starts whole")
+  (comment "(any start margin: the next window's break carries its kind);")
+  (comment "(2) else its last page within them before its speculative last,")
+  (comment "inside a unit, the next window anchoring at the latest page at or")
+  (comment "before it that a unit starts whole and laying out again from there")
+  (comment "(at most twice `pw-pages`); (3) else the first page after them a")
+  (comment "unit starts whole; (4) else it asks for a bigger window (`pl-grow`).")
   (let [^Cells ub (new-cells) ^I32 prefix (cells-at st 4) ^I32 n (pl-resident st)
-        ^:mut ^I32 start 0 ^:mut ^I32 stop pages ^:mut ^I32 r n]
+        ^:mut ^I32 anchor 0 ^:mut ^I32 start 0 ^:mut ^I32 stop pages ^:mut ^I32 r n]
     (if (== (pl-unit-boxes st boxes ub) 0) (do (cells-set st 8 (pl-unit-shape)) (return 0)))
-    (if (> prefix 0) (set start (cells-at state (cells-at ub prefix))))
-    (if (< start 0) (do (cells-set st 8 (pl-no-progress)) (return 0)))
-    (if (== (pl-last st) 0)
-      (let [^I32 sb (pl-box-of boxes (cells-at st 23)) ^I32 limit (+ start (pl-window st))
-            ^Cells fresh (new-cells)
-            ^:mut ^I32 best -1 ^:mut ^I32 best-r -1 ^:mut ^I32 after -1 ^:mut ^I32 after-r -1
-            ^:mut ^I32 k 0 ^:mut ^I32 i (+ prefix 1)]
-        (if (< sb 0) (do (cells-set st 8 (pl-unit-shape)) (return 0)))
-        (comment "The box each page starts with whole, from the pairs.")
-        (cells-fill fresh (+ pages 1) -1)
-        (while (< (+ k 1) (cells-len splits))
-          (let [^I32 p (cells-at splits k) ^I32 at (cells-at splits (+ k 1))]
-            (if (and (>= at 0) (and (> p 0) (<= p pages)))
-              (cells-set fresh p (bx-kid boxes kids sb at)))
-            (set k (+ k 2))))
-        (while (< i n)
-          (let [^I32 c (cells-at ub i) ^I32 sc (cells-at state c)]
-            (if (and (> sc start) (< sc pages))
-              (if (and (== (cells-at fresh sc) c) (== (pl-zero-start boxes kids model c) 1))
-                (if (<= sc limit)
-                  (do (set best sc) (set best-r i))
-                  (if (< after 0) (do (set after sc) (set after-r i))))))
-            (set i (+ i 1))))
-        (if (< best 0) (do (set best after) (set best-r after-r)))
-        (if (< best 0) (do (cells-set st 8 (pl-grow)) (return 0)))
-        (set stop best) (set r best-r)
-        (let [^I32 retries (+ (pl-retries st) 1)] (cells-set st 11 retries))))
+    (if (> prefix 0) (set anchor (cells-at state (cells-at ub prefix))))
+    (if (< anchor 0) (do (cells-set st 8 (pl-no-progress)) (return 0)))
+    (set start (+ anchor (cells-at st 27)))
+    (let [^I32 sb (pl-box-of boxes (cells-at st 23))]
+      (if (< sb 0) (do (cells-set st 8 (pl-unit-shape)) (return 0)))
+      (if (or (> prefix 0) (> start 0))
+        (let [^I32 rec (pl-rec-of splits start)]
+          (if (== (pl-tok-matches st splits rec boxes kids sb ub) 0)
+            (do (cells-set st 8 (pl-token-mismatch)) (return 0)))))
+      (if (== (pl-last st) 0)
+        (let [^I32 limit (+ start (pl-window st)) ^Cells ofbox (new-cells)
+              ^:mut ^I32 best -1 ^:mut ^I32 best-r -1 ^:mut ^I32 best-rec -1
+              ^:mut ^I32 after -1 ^:mut ^I32 after-r -1 ^:mut ^I32 after-rec -1
+              ^:mut ^I32 edge anchor ^:mut ^I32 edge-r prefix ^:mut ^I32 edge-rec -1
+              ^:mut ^I32 inside -1 ^:mut ^I32 inside-rec -1 ^:mut ^I32 inside-r -1
+              ^:mut ^I32 ia -1 ^:mut ^I32 ia-r -1 ^:mut ^I32 ia-rec -1
+              ^I32 last-final (- pages 1)
+              ^:mut ^I32 k 0 ^:mut ^I32 i 0]
+          (cells-fill ofbox (bx-count boxes) -1)
+          (while (< i n) (do (cells-set ofbox (cells-at ub i) i) (set i (+ i 1))))
+          (comment "The records in page order: the unit edges after the start")
+          (comment "(1, 3) and, for (2), the latest edge at or before each page.")
+          (while (< (+ k 3) (cells-len splits))
+            (let [^I32 p (cells-at splits k) ^I32 at (cells-at splits (+ k 1))
+                  ^:mut ^I32 depth (cells-at splits (+ k 3)) ^:mut ^I32 u -1]
+              (if (and (>= at 0) (> p 0)) (set u (cells-at ofbox (bx-kid boxes kids sb at))))
+              (comment "A unit begun whole starts on that page: a monolithic unit")
+              (comment "sliced over pages (D1870) reads `fr-complete` on each, and")
+              (comment "no cut takes its later pages (`tall-clipped-box`).")
+              (if (and (== depth 0) (>= u 0))
+                (if (!= (cells-at state (cells-at ub u)) p) (set depth -1)))
+              (if (and (== depth 0) (>= u prefix))
+                (if (and (> p anchor) (<= p last-final))
+                  (do (if (> p start)
+                        (if (<= p limit)
+                          (do (set best p) (set best-r u) (set best-rec k))
+                          (if (< after 0) (do (set after p) (set after-r u) (set after-rec k)))))
+                      (if (<= p limit)
+                        (do (set edge p) (set edge-r u) (set edge-rec k))))))
+              (if (and (> p start) (and (<= p limit) (<= p last-final)))
+                (if (and (> depth 0) (>= u prefix))
+                  (do (set inside p) (set inside-rec k) (set inside-r u)
+                      (set ia edge) (set ia-r edge-r) (set ia-rec edge-rec))))
+              (set k (pl-rec-next splits k))))
+          (if (>= best 0)
+            (do (set stop best) (set r best-r)
+                (cells-set st 48 0)
+                (cells-set st 49 (cells-at splits (+ best-rec 2)))
+                (pl-tok-carry st splits best-rec r))
+            (if (and (>= inside 0) (<= (- inside ia) (* 2 (pw-pages))))
+              (do (set stop inside) (set r ia-r)
+                  (cells-set st 48 (- inside ia))
+                  (comment "No edge record: the anchor is this window's own, its kind")
+                  (comment "the one this window was laid out after.")
+                  (let [^I32 own (cells-at st 28)] (cells-set st 49 own))
+                  (if (>= ia-rec 0) (cells-set st 49 (cells-at splits (+ ia-rec 2))))
+                  (pl-tok-carry st splits inside-rec inside-r))
+              (if (>= after 0)
+                (do (set stop after) (set r after-r)
+                    (cells-set st 48 0)
+                    (cells-set st 49 (cells-at splits (+ after-rec 2)))
+                    (pl-tok-carry st splits after-rec r))
+                (do (cells-set st 8 (pl-grow)) (return 0)))))
+          (let [^I32 retries (+ (pl-retries st) 1)] (cells-set st 11 retries)))))
     (cells-set st 5 start) (cells-set st 6 stop) (cells-set st 7 r))
   (return 1))
 
 (defn ^:pub ^I32 pl-unit-advance [^:mut ^Cells st ^I32 weight]
   (comment "Commit a block window. Answer how many units the next window")
-  (comment "starts past (all but the carried predecessor), or -1 to reopen.")
-  (comment "`weight` is the committed live units' census weight, from which the")
-  (comment "next window's target is its pages and two more at this rate.")
+  (comment "starts past (all but the carried predecessor of its anchor), or")
+  (comment "-1 to reopen. `weight` is the committed live units' census weight,")
+  (comment "from which the next window's target is its pages, its replay and")
+  (comment "two more (one for the test window) at this rate (the last rate, or the census's page weight,")
+  (comment "where the window committed no whole unit). The token's unit is")
+  (comment "rebased onto the next window's suffix.")
   (let [^I32 phase (pl-phase st) ^I32 pages (- (pl-stop st) (pl-skip st))
         ^I32 all-pages (+ (cells-at st 2) pages)]
     (if (> all-pages (limit-of (lk-pages))) (limit-breach (lk-pages) all-pages))
@@ -642,15 +824,26 @@
             (cells-set st 0 (+ phase 1)))
           (cells-set st 1 0) (cells-set st 2 0) (cells-set st 4 0)
           (cells-set st 5 0) (cells-set st 6 0) (cells-set st 7 0) (cells-set st 9 0)
-          (let [^I32 wp (pl-window st)] (cells-set st 12 (pl-unit-start wp)))
+          (let [^I32 first (pl-unit-first st)] (cells-set st 12 first))
           (cells-drop st (pl-head))
+          (let [^:mut ^I32 c 27]
+            (while (< c (pl-head)) (do (cells-set st c 0) (set c (+ c 1)))))
           (return -1)))
-    (let [^I32 used (cells-at st 7) ^I32 rate (+ 1 (quot weight (+ pages 1)))]
-      (cells-set st 4 1)
+    (let [^I32 used (cells-at st 7) ^I32 prefix (cells-at st 4) ^:mut ^I32 rate (cells-at st 9)
+          ^I32 t (pl-tok-at) ^:mut ^I32 skip 0 ^:mut ^I32 carried 0]
+      (if (> used prefix) (set rate (+ 1 (quot weight (+ pages 1)))))
+      (if (<= rate 0) (set rate (ew-page-weight)))
+      (if (> used 0) (do (set skip (- used 1)) (set carried 1)))
+      (let [^:mut ^I32 k 27]
+        (while (< k 48)
+          (let [^I32 v (cells-at st (+ k (pl-tok-next)))] (cells-set st k v) (set k (+ k 1)))))
+      (cells-set st 4 carried)
       (cells-set st 9 rate)
-      (let [^I32 wp2 (pl-window st)] (cells-set st 12 (* (+ wp2 2) rate)))
+      (let [^I32 wp2 (pl-window st) ^I32 replay (cells-at st 27) ^I32 spare (pl-unit-spare st)]
+        (cells-set st 12 (* (+ (+ wp2 spare) replay) rate)))
+      (let [^I32 tu (- (cells-at st t) skip)] (cells-set st t tu))
       (cells-drop st (pl-head))
-      (return (- used 1)))))
+      (return skip))))
 
 (defn ^:pub ^I32 pl-measure [^:mut ^Cells st ^:mut ^Cells summary ^Cells boxes ^Cells kids
                              ^Cells model ^:mut ^Cells intr ^:mut ^Cells brk ^I32 eligible]
