@@ -1873,3 +1873,130 @@ tables -- red, the named-string ledger held and 3,138 bytes off.
   `background-image` is not byte-identical through EW5's loop on main
   either (forced, 4,054,127 vs 4,100,349 bytes). The held pages refuse it
   (`mkeys`), so the held route does not touch it.
+
+
+## 19. EW9: links and destinations by window (D1906, D1907)
+
+The census's reason 8 (D1869, §10.3) was an element with a `#` href: after
+D1899/D1900 it was in 71 tracked documents' units (1,472 units), two
+tracked skeletons and all nine books (503 units). EW9 carries an HTML
+`<a>`'s `#name` link across a cut (D1906), and the same records carry the
+URI links, which every windowed render lost before (D1907, found here).
+
+### 19.1 What one render writes
+
+A link is an annotation dictionary, one object a row of `annots`
+(`pd-annot-stride`: page, kind, rectangle, two cells), written with the page
+tree and the pages that name them when the file ends
+(`pd-forms-document-body`), after every content stream. A `#name` link is a
+GoTo with an explicit destination, `/Dest [page /XYZ null top null]`
+(`lk-tagged-annot-goto`, D957), the page's object named by the page's index
+in the file; nome writes no `/Dests` name tree and no named destination, so
+nothing names a destination but the link. The target is the first element
+in rank order with that id (`ef-anchor-index`, D1667) and its place the
+first placement of its first box or of its nearest placed ancestor
+(`rd-anchor-places`), a footnote body's source geometry first
+(`fpd-anchor`). The rows' order is the text pass's link rows' order, which
+walks the boxes in REVERSE rank order (the last paragraph's links first),
+then the inline SVGs' `<a>` rows by page, then the form widgets.
+
+### 19.2 The records (D1906)
+
+Every write window of every windowed render (`ef-emit-held` with a cursor)
+runs `ef-links-window` (`nome.emitfile`) after `ef-bookmarks-window`:
+
+* its links through `ef-links-by` with `deferred` 1: a URI is resolved as
+  always; a `#name` is a GoTo row whose bytes are the name, since its
+  target may be in another window;
+* the rows whose page is a committed one [`pl-skip`, `pl-stop`), page plus
+  `pl-offset`, appended to the render's `wlinks`/`wlbytes` (nine cells a
+  row: part, page, kind, rectangle, the bytes' start and length) after a
+  window marker (part 3), part 0 a box's link and part 1 an inline SVG's
+  (`ef-links-by`'s `split`);
+* a destination (part 2) for every id whose window winner
+  (`ef-anchor-index` over the window) is placed on a committed page: the
+  file's page and the top, the id's code points as its bytes.
+
+The last window's file (`ef-file-early`'s `held-links`) writes
+`ef-links-held`'s rows instead of its own: each name's FIRST destination
+record (a window records an id only where it first lays it out, and in the
+block and row flows the loop admits an element is laid out first in the
+window that commits its page, so the first window to record a name has the
+whole document's winner); the boxes' links a window at a time from the last
+window to the first (the text pass's reverse walk, restricted to a window,
+is the whole's restricted to its pages), then the SVGs' links in window
+order; a GoTo whose name has no record is dropped, as `ef-anchor` drops it.
+A URI's bytes go to `abytes` in that order, as one render's do. The host
+gives the two arenas a render (Go `genWindow.links`/`lbytes`, Rust's, Java's
+and C#'s `GenWindow`); EW5's loop empties them each pass.
+
+The census (`ewBits`, Go and Rust) no longer sets `eb-link` for an HTML
+`<a>`. It still does for any other `#` reference -- an SVG `<use>` or
+paint server resolves against the whole document, which a window document
+is not -- and for an SVG `<a>`, whose picture no windowed render draws as
+the whole does yet (§19.6).
+
+### 19.3 URI links in every windowed render (D1907)
+
+FOUND: before this, `ef-file-early` ran `ef-links` over the LAST window
+alone, so a windowed render wrote only the last window's links. A block
+document of 300 units with a URI link in each (11 windows at a 1-page
+window) kept 44 of its 321 `/URI` annotations; a 200-page ledger with a URI
+link in each row's first cell renders through EW2's byte route at the
+production threshold (`<a ` is refused only in the frame's head and tail,
+not in `pl-chunk`'s rows) and lost every link but the last window's. Both are
+now the whole render byte for byte, because the URI rows take the same
+records; D1818's generator windows too.
+
+### 19.4 The census
+
+Over the same 1,740 documents ([before](data/d1906/census-before.txt),
+[after](data/d1906/census-after.txt)): reason 8 in units tracked 71 -> 13
+(1,472 -> 27 units), in the skeleton 2 -> 0, books 9 -> 0 (503 -> 0); the
+13 left are SVG documents (`<use>`, SVG `<a>`: blendinput, svg-masks,
+svginput, svgout's textpath, vectorpath's geometry). EW5 admits tracked
+799 -> 817 (2,779 -> 3,724 units), small 200 (unchanged); ledgers 0 (their
+skeleton's named page, EW7 (b)). Books: still none, because in-flow floats
+(reason 32) are in all nine; with EW7 (c) seven would be admitted (the
+other two need EW8's forward facts), where before EW9 none would.
+
+### 19.5 The oracle, laws and mutants
+
+`bb eagerwin --loop` ([data](data/d1906/eagerwin-loop.txt), Go and Rust,
+rebased on D1902's held pages): the new block document `links` (an id on
+every unit and on a span, links forward and back by 41-90 units across two
+to four windows, to the skeleton's heading, to an id given twice, to no
+element, to an empty name, URI and relative links, `counter(pages)` in a
+margin box) cuts 10 / 11 times at 1- / 2-page windows and is the whole
+render byte for byte; tracked 817 admitted (180 windowed), small 200 (100),
+the ledgers (1,299 cuts), the 12 block documents (168 / 148 cuts) equal,
+and every input at `eager-window-pages` 0 the whole render. The inventory
+(run 51830775821, [summary](data/d1906/inventory-summary.json)): 1,834
+byte-identical. Laws (`kin/ewlooptest.kin`): two windows' rows resolve as
+one render writes them. Mutants, each red through `bb eagerwin --loop
+block/links` (Go and Rust) and, where a law reaches it, `bb unit`: a
+destination's page not shifted by `pl-offset`; a forward link dropped; a
+name resolved to its last record; the boxes' links in window order; links
+on skipped pages kept; the last window's own links instead of the
+records (D1907's bug).
+
+### 19.6 What is left
+
+* SVG: an SVG `<a>`'s `#` link and every other `#` reference stay
+  `er-link` (13 tracked documents). FOUND: a block document whose units hold
+  inline SVGs (`display: block`) is windowed and is NOT the whole render:
+  the windows' pages name the SVG pictures' XObjects differently (`/Im50`
+  in a page's resources; the windows' image objects numbered apart), with
+  or without links -- a picture-sharing difference of EW5's windows, not of
+  the links, and outside the oracle until now because no tracked input
+  with SVG pictures is bigger than one window. Units with inline SVGs in a
+  line decline in the loop.
+* The structure tree, ParentTree and forms by window (`er-structure`): a
+  tagged document's link annotations are structure children
+  (`st-annotation`), which the records do not carry; refused.
+* `target-counter()`/`target-text()` are EW8 (`er-forward`).
+* EW2's byte screen still refuses a document with `id=`-bearing rows and
+  `#` links; it could take them now.
+* A window records every id it lays out first (nine cells and the id's code
+  points), whether or not a link names it: about 50 bytes an id, small for
+  books, a few MB for a ledger with an id on every row.

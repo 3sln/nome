@@ -776,7 +776,11 @@ public final class Engine {
             // The file's bytes so far when it is held to the end (object
             // streams, encryption, PDF/X, a claim: `pdStreamsFile` 0), which
             // the next window appends to (D1884).
-            held = Port.newCells();
+            held = Port.newCells(),
+            // Every windowed render's link and destination records by
+            // window (EW9, D1906, D1907).
+            links = Port.newCells(),
+            lbytes = Port.newCells();
         // The job with the render's one entropy draw, from the first write window.
         Port.Cells job;
         Frame frame;

@@ -329,7 +329,7 @@ internal static class Emitfile {
         }
         return 0;
     }
-    internal static int EfLinkTo(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] @base, Port.Cells placed, Port.Cells geo, int prog, int pg, Port.Cells rect, int el, int at, int end, Port.Cells state, Port.Cells ids, Port.Cells anchors, Port.Cells annots, Port.Cells data, Port.Cells tags) {
+    internal static int EfLinkTo(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] @base, Port.Cells placed, Port.Cells geo, int prog, int pg, Port.Cells rect, int el, int at, int end, Port.Cells state, Port.Cells ids, Port.Cells anchors, Port.Cells annots, Port.Cells data, Port.Cells tags, int deferred) {
         int from = at;
         int to = end;
         while ((from < to) && (EfWhite(Port.CellsAt(text, from)) == 1)) {
@@ -337,6 +337,14 @@ internal static class Emitfile {
         }
         while ((to > from) && (EfWhite(Port.CellsAt(text, to - 1)) == 1)) {
             to -= 1;
+        }
+        if (((from < to) && (Port.CellsAt(text, from) == 35)) && (deferred == 1)) {
+            int n = (to - from) - 1;
+            if (n > 0) {
+                Emitloop.EpLinkRow(pg, Link.LkGoto(), rect, Port.CellsLen(data), n, el, annots, tags);
+                Port.CellsAppend(data, text, from + 1, n);
+            }
+            return 0;
         }
         if ((from < to) && (Port.CellsAt(text, from) == 35)) {
             if (Port.CellsAt(state, 0) == 0) {
@@ -386,8 +394,13 @@ internal static class Emitfile {
         return Link.LkClipBleed(rect, Emitloop.EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxWidth()), Emitloop.EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxHeight()), b);
     }
     public static int EfLinks(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] @base, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells links, Port.Cells geo, int prog, Port.Cells svgprepared, Port.Cells annots, Port.Cells data, Port.Cells tags, Port.Cells paintimages, Port.Cells borders, int bleeds) {
+        return EfLinksBy(boxes, nodes, attrs, text, @base, frags, placed, windows, links, geo, prog, svgprepared, annots, data, tags, paintimages, borders, bleeds, 0, Port.NewCells());
+    }
+    public static int EfLinksBy(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] @base, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells links, Port.Cells geo, int prog, Port.Cells svgprepared, Port.Cells annots, Port.Cells data, Port.Cells tags, Port.Cells paintimages, Port.Cells borders, int bleeds, int deferred, Port.Cells split) {
         // `paintimages` and `borders` are paint's (`ep-paint-inputs`); empty,
-        // a link is cut by no ancestor's clip.
+        // a link is cut by no ancestor's clip. `deferred` 1: a window's, its
+        // `#name` links unresolved (`ef-link-to`); `split` takes the rows the
+        // boxes' links wrote before the inline SVGs' (EW9, D1906).
         Port.Cells pl = Port.NewCells();
         Port.Cells ids = Port.NewCells();
         Port.Cells anchors = Port.NewCells();
@@ -444,10 +457,11 @@ internal static class Emitfile {
             if ((a >= 0) && (EfLinkClip(geo, prog, pg, bleeds, rect) == 1)) {
                 int from = Dom.AttrAt(attrs, a, Dom.AfValue());
                 int to = from + Dom.AttrAt(attrs, a, Dom.AfValueSpan());
-                EfLinkTo(boxes, nodes, attrs, text, @base, placed, geo, prog, pg, rect, el, from, to, state, ids, anchors, annots, data, tags);
+                EfLinkTo(boxes, nodes, attrs, text, @base, placed, geo, prog, pg, rect, el, from, to, state, ids, anchors, annots, data, tags, deferred);
             }
             i += Round.RdLinkStride();
         }
+        Port.CellsPush(split, Port.CellsLen(annots) / Pdfdl.PdAnnotStride());
         // B17 (D1396): AND THE INLINE SVGs' `<a>` boxes, which the pictures
         // carry in their prepared table (`nome.svglink`): the box's element
         // is the inline root, the ordinal its `<a>`.
@@ -474,7 +488,7 @@ internal static class Emitfile {
                                     int upto = from + Dom.AttrAt(attrs, a, Dom.AfValueSpan());
                                     Link.LkFlip(rect, Port.CellsAt(svgprepared, at + 5) + Emitloop.EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()), Port.CellsAt(svgprepared, at + 6), Port.CellsAt(svgprepared, at + 7), Port.CellsAt(svgprepared, at + 8), Emitloop.EpFlip(geo, prog, pg));
                                     if (EfLinkClip(geo, prog, pg, bleeds, rect) == 1) {
-                                        EfLinkTo(boxes, nodes, attrs, text, @base, placed, geo, prog, pg, rect, el, from, upto, state, ids, anchors, annots, data, tags);
+                                        EfLinkTo(boxes, nodes, attrs, text, @base, placed, geo, prog, pg, rect, el, from, upto, state, ids, anchors, annots, data, tags, deferred);
                                     }
                                 }
                             }
@@ -823,6 +837,220 @@ internal static class Emitfile {
         }
         return Port.CellsLen(wmarks) / 6;
     }
+    public static int EfWlStride() {
+        return 9;
+    }
+    public static int EfWlRow(Port.Cells wlinks, Port.Cells wlbytes, int part, int page, int kind, Port.Cells rect, int rat, Port.Cells src, int at, int n) {
+        int c = 0;
+        Port.CellsPush(wlinks, part);
+        Port.CellsPush(wlinks, page);
+        Port.CellsPush(wlinks, kind);
+        while (c < 4) {
+            if ((rat + c) < Port.CellsLen(rect)) {
+                Port.CellsPush(wlinks, Port.CellsAt(rect, rat + c));
+            } else {
+                Port.CellsPush(wlinks, 0);
+            }
+            c += 1;
+        }
+        Port.CellsPush(wlinks, Port.CellsLen(wlbytes));
+        Port.CellsPush(wlinks, n);
+        if (n > 0) {
+            Port.CellsAppend(wlbytes, src, at, n);
+        }
+        return 0;
+    }
+    public static int EfDestsWindow(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells placed, Port.Cells geo, int prog, int skip, int stop, int off, Port.Cells wlinks, Port.Cells wlbytes) {
+        // Every id this window lays out first on a committed page, where a
+        // link to it lands (`ef-link-to`'s: a footnote body's source geometry,
+        // else the first placement of the element or its nearest placed
+        // ancestor), the id the window's own winner (`ef-anchor-index`, the first
+        // in rank order). Answers the destinations it added.
+        Port.Cells ids = Port.NewCells();
+        Port.Cells anchors = Port.NewCells();
+        Port.Cells none = Port.NewCells();
+        int slot = 0;
+        int added = 0;
+        EfAnchorIndex(boxes, nodes, attrs, text, ids);
+        Round.RdAnchorPlaces(boxes, nodes, placed, anchors);
+        while (slot < Port.CellsLen(ids)) {
+            int el = Port.CellsAt(ids, slot);
+            if (el >= 0) {
+                Port.Cells foot = Port.NewCells();
+                int tp = -1;
+                int top = 0;
+                if (Footpayload.FpdAnchor(geo, el, foot) == 1) {
+                    tp = Port.CellsAt(foot, 0);
+                    top = Emitloop.EpFlip(geo, prog, Port.CellsAt(foot, 0)) - Port.CellsAt(foot, 2);
+                } else {
+                    int q = Port.CellsAt(anchors, el);
+                    if (q >= 0) {
+                        tp = Round.RdFpAt(placed, q, Round.RdFpPage());
+                        top = Emitloop.EpFlip(geo, prog, tp) - Round.RdFpAt(placed, q, Round.RdFpBlock());
+                    }
+                }
+                if ((tp >= skip) && (tp < stop)) {
+                    int a = EfIdAttr(nodes, attrs, text, el);
+                    EfWlRow(wlinks, wlbytes, 2, tp + off, top, none, 0, text, Dom.AttrAt(attrs, a, Dom.AfValue()), Dom.AttrAt(attrs, a, Dom.AfValueSpan()));
+                    added += 1;
+                }
+            }
+            slot += 1;
+        }
+        return added;
+    }
+    public static int EfLinksWindow(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] @base, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells links, Port.Cells geo, int prog, Port.Cells svgprepared, Port.Cells paintimages, Port.Cells borders, Port.Cells job, Port.Cells cursorState, Port.Cells wlinks, Port.Cells wlbytes) {
+        // This window's links and destinations into the render's. Answers the
+        // links it added.
+        Port.Cells annots = Port.NewCells();
+        Port.Cells data = Port.NewCells();
+        Port.Cells tags = Port.NewCells();
+        Port.Cells split = Port.NewCells();
+        int skip = Pull.PlSkip(cursorState);
+        int stop = Pull.PlStop(cursorState);
+        int off = Pull.PlOffset(cursorState);
+        int bleeds = 1;
+        int r = 0;
+        int added = 0;
+        if (Pdfjob.JbSheetOf(job, 0) > 0) {
+            bleeds = 0;
+        }
+        EfWlRow(wlinks, wlbytes, 3, off, 0, tags, 0, data, 0, 0);
+        EfLinksBy(boxes, nodes, attrs, text, @base, frags, placed, windows, links, geo, prog, svgprepared, annots, data, tags, paintimages, borders, bleeds, 1, split);
+        int n = Port.CellsLen(annots) / Pdfdl.PdAnnotStride();
+        int boxed = Port.CellsAt(split, 0);
+        while (r < n) {
+            int at = r * Pdfdl.PdAnnotStride();
+            int pg = Port.CellsAt(annots, at);
+            if ((pg >= skip) && (pg < stop)) {
+                int part = 0;
+                if (r >= boxed) {
+                    part = 1;
+                }
+                EfWlRow(wlinks, wlbytes, part, pg + off, Port.CellsAt(annots, at + 1), annots, at + 2, data, Port.CellsAt(annots, at + 6), Port.CellsAt(annots, at + 7));
+                added += 1;
+            }
+            r += 1;
+        }
+        EfDestsWindow(boxes, nodes, attrs, text, placed, geo, prog, skip, stop, off, wlinks, wlbytes);
+        return added;
+    }
+    internal static int EfDestFind(Port.Cells table, Port.Cells wlinks, Port.Cells wlbytes, int at, int n) {
+        // The destination row named by `wlbytes`[at, at+n), or -1.
+        if ((n <= 0) || (Port.CellsLen(table) == 0)) {
+            return -1;
+        }
+        int slots = Port.CellsLen(table);
+        int slot = EfTextHash(wlbytes, at, n) % slots;
+        while (Port.CellsAt(table, slot) >= 0) {
+            int d = Port.CellsAt(table, slot) * EfWlStride();
+            if (Dom.TextEq(wlbytes, at, n, Port.CellsAt(wlinks, d + 7), Port.CellsAt(wlinks, d + 8)) == 1) {
+                return Port.CellsAt(table, slot);
+            }
+            slot = (slot + 1) % slots;
+        }
+        return -1;
+    }
+    internal static int EfLinksTake(Port.Cells table, Port.Cells wlinks, Port.Cells wlbytes, int part, int from, int to, Port.Cells annots, Port.Cells abytes, Port.Cells tags) {
+        // The rows of `part` among rows [from, to) into the file's: a URI's
+        // bytes, a GoTo resolved by name or dropped.
+        int stride = EfWlStride();
+        int r = from;
+        while (r < to) {
+            int at = r * stride;
+            if (Port.CellsAt(wlinks, at) == part) {
+                Port.Cells rect = Port.NewCells();
+                int kind = Port.CellsAt(wlinks, at + 2);
+                int p = Port.CellsAt(wlinks, at + 7);
+                int k = Port.CellsAt(wlinks, at + 8);
+                int c = 0;
+                while (c < 4) {
+                    Port.CellsPush(rect, Port.CellsAt(wlinks, at + 3 + c));
+                    c += 1;
+                }
+                if (kind == Link.LkGoto()) {
+                    int d = EfDestFind(table, wlinks, wlbytes, p, k);
+                    if (d >= 0) {
+                        Emitloop.EpLinkRow(Port.CellsAt(wlinks, at + 1), kind, rect, Port.CellsAt(wlinks, (d * stride) + 1), Port.CellsAt(wlinks, (d * stride) + 2), -1, annots, tags);
+                    }
+                } else {
+                    Emitloop.EpLinkRow(Port.CellsAt(wlinks, at + 1), kind, rect, Port.CellsLen(abytes), k, -1, annots, tags);
+                    Port.CellsAppend(abytes, wlbytes, p, k);
+                }
+            }
+            r += 1;
+        }
+        return 0;
+    }
+    public static int EfLinksHeld(Port.Cells wlinks, Port.Cells wlbytes, Port.Cells annots, Port.Cells abytes, Port.Cells tags) {
+        // The file's link rows from the windows' (`ef-links-window`), as one
+        // render's `ef-links` writes them: the boxes' links then the inline
+        // SVGs', each in window order; a GoTo to the place of the first
+        // window's destination of its name (a window records an id only where
+        // it lays it out first, so its first record is the whole document's
+        // place), dropped where none has one, as `ef-anchor` drops it.
+        int stride = EfWlStride();
+        int n = Port.CellsLen(wlinks) / stride;
+        Port.Cells table = Port.NewCells();
+        int r = 0;
+        int dests = 0;
+        while (r < n) {
+            if (Port.CellsAt(wlinks, r * stride) == 2) {
+                dests += 1;
+            }
+            r += 1;
+        }
+        if (dests > 0) {
+            Port.CellsFill(table, (dests * 2) + 1, -1);
+        }
+        r = 0;
+        while (r < n) {
+            int at = r * stride;
+            if (Port.CellsAt(wlinks, at) == 2) {
+                int p = Port.CellsAt(wlinks, at + 7);
+                int k = Port.CellsAt(wlinks, at + 8);
+                if (k > 0) {
+                    int slots = Port.CellsLen(table);
+                    int slot = EfTextHash(wlbytes, p, k) % slots;
+                    int search = 1;
+                    while (search == 1) {
+                        int had = Port.CellsAt(table, slot);
+                        if (had < 0) {
+                            Port.CellsSet(table, slot, r);
+                            search = 0;
+                        } else {
+                            int hat = had * stride;
+                            if (Dom.TextEq(wlbytes, p, k, Port.CellsAt(wlinks, hat + 7), Port.CellsAt(wlinks, hat + 8)) == 1) {
+                                search = 0;
+                            } else {
+                                slot = (slot + 1) % slots;
+                            }
+                        }
+                    }
+                }
+            }
+            r += 1;
+        }
+        // The boxes' links a window at a time, the last window first.
+        Port.Cells starts = Port.NewCells();
+        int w = 0;
+        r = 0;
+        while (r < n) {
+            if (Port.CellsAt(wlinks, r * stride) == 3) {
+                Port.CellsPush(starts, r);
+            }
+            r += 1;
+        }
+        Port.CellsPush(starts, n);
+        w = Port.CellsLen(starts) - 2;
+        while (w >= 0) {
+            EfLinksTake(table, wlinks, wlbytes, 0, Port.CellsAt(starts, w), Port.CellsAt(starts, w + 1), annots, abytes, tags);
+            w -= 1;
+        }
+        // Then the inline SVGs' in window order.
+        EfLinksTake(table, wlinks, wlbytes, 1, 0, n, annots, abytes, tags);
+        return Port.CellsLen(annots) / Pdfdl.PdAnnotStride();
+    }
     public static int EfWidgets(Port.Cells geo, int prog, Port.Cells fields, Port.Cells annots, Port.Cells tags) {
         // Each form widget's annotation row (`nome.acroform`), after the
         // links: its border box flipped into the file's space the way a
@@ -849,9 +1077,9 @@ internal static class Emitfile {
     }
     public static int EfFileSheeted(byte[][] faces, Port.Cells keeps, Port.Cells kspan, Port.Cells uni, Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells placed, Port.Cells windows, Port.Cells links, Port.Cells geo, int prog, Port.Cells tags, Port.Cells @out, Port.Cells preferences, Port.Cells fields, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells psheet, Port.Cells svgprepared, Port.Cells frags, Port.Cells paintimages, Port.Cells borders) {
         // `ef-file-job` with P6.6's sheeting rows (`ip-sheet-stride` a page).
-        return EfFileEarly(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, @out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), 0);
+        return EfFileEarly(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, @out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), 0, Port.NewCells(), Port.NewCells(), 0);
     }
-    public static int EfFileEarly(byte[][] faces, Port.Cells keeps, Port.Cells kspan, Port.Cells uni, Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells placed, Port.Cells windows, Port.Cells links, Port.Cells geo, int prog, Port.Cells tags, Port.Cells @out, Port.Cells preferences, Port.Cells fields, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells psheet, Port.Cells svgprepared, Port.Cells frags, Port.Cells paintimages, Port.Cells borders, Port.Cells xref, Port.Cells pics, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells wmarks, Port.Cells wmbytes, int heldMarks) {
+    public static int EfFileEarly(byte[][] faces, Port.Cells keeps, Port.Cells kspan, Port.Cells uni, Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells placed, Port.Cells windows, Port.Cells links, Port.Cells geo, int prog, Port.Cells tags, Port.Cells @out, Port.Cells preferences, Port.Cells fields, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells psheet, Port.Cells svgprepared, Port.Cells frags, Port.Cells paintimages, Port.Cells borders, Port.Cells xref, Port.Cells pics, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells wmarks, Port.Cells wmbytes, int heldMarks, Port.Cells wlinks, Port.Cells wlbytes, int heldLinks) {
         // `ef-file-sheeted` into a file `ep-pages-file` may have begun (D1630:
         // `xref` holds the header's object zero and the content streams).
         if (Pdfdl.PdPages(index) <= 0) {
@@ -927,7 +1155,12 @@ internal static class Emitfile {
         if (Pdfjob.JbSheetOf(job, 0) > 0) {
             bleeds = 0;
         }
-        EfLinks(boxes, nodes, attrs, text, baseurl, frags, placed, windows, links, geo, prog, svgprepared, annots, abytes, tags, paintimages, borders, bleeds);
+        // EW9 (D1906, D1907): a windowed render's links, gathered by window.
+        if (heldLinks == 1) {
+            EfLinksHeld(wlinks, wlbytes, annots, abytes, tags);
+        } else {
+            EfLinks(boxes, nodes, attrs, text, baseurl, frags, placed, windows, links, geo, prog, svgprepared, annots, abytes, tags, paintimages, borders, bleeds);
+        }
         if (Acroform.AfWidgets(fields) > 0) {
             EfWidgets(geo, prog, fields, annots, tags);
         }
@@ -1330,7 +1563,7 @@ internal static class Emitfile {
         return -1;
     }
     public static int EfEmitJob(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells @out, Port.Cells limitBudget, Port.Cells preferences, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells recipe, Port.Cells fontSizes, Port.Cells lens) {
-        return EfStep(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, @out, limitBudget, preferences, job, kids, pgen, gcx, state, recipe, fontSizes, lens, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
+        return EfStep(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, @out, limitBudget, preferences, job, kids, pgen, gcx, state, recipe, fontSizes, lens, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
     internal static int EfHeldMarks(Port.Cells pcarry) {
         // 1 when EW5's loop gathered the bookmark records by window (D1900).
@@ -1358,11 +1591,11 @@ internal static class Emitfile {
         }
         return Pdfdl.PdStreamsFile(job);
     }
-    public static int EfStep(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells @out, Port.Cells limitBudget, Port.Cells preferences, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells recipe, Port.Cells fontSizes, Port.Cells lens, Port.Cells cursorState, Port.Cells index, Port.Cells sizes, Port.Cells psheet, Port.Cells fxref, Port.Cells pics, Port.Cells kseen, Port.Cells pairs, Port.Cells cmap, Port.Cells pcarry, Port.Cells wmarks, Port.Cells wmbytes, Port.Cells hs) {
+    public static int EfStep(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells @out, Port.Cells limitBudget, Port.Cells preferences, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells recipe, Port.Cells fontSizes, Port.Cells lens, Port.Cells cursorState, Port.Cells index, Port.Cells sizes, Port.Cells psheet, Port.Cells fxref, Port.Cells pics, Port.Cells kseen, Port.Cells pairs, Port.Cells cmap, Port.Cells pcarry, Port.Cells wmarks, Port.Cells wmbytes, Port.Cells hs, Port.Cells wlinks, Port.Cells wlbytes) {
         // `ef-emit-budget` with the job's inputs (`nome.pdfjob`), and the
         // file's last bytes handed to the host's sink (BG1a): a host that
         // installed one finds `out` empty and every byte in its sink.
-        int answer = EfEmitHeld(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, @out, limitBudget, preferences, job, kids, pgen, gcx, state, recipe, fontSizes, lens, cursorState, index, sizes, psheet, fxref, pics, kseen, pairs, cmap, pcarry, wmarks, wmbytes, hs);
+        int answer = EfEmitHeld(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, @out, limitBudget, preferences, job, kids, pgen, gcx, state, recipe, fontSizes, lens, cursorState, index, sizes, psheet, fxref, pics, kseen, pairs, cmap, pcarry, wmarks, wmbytes, hs, wlinks, wlbytes);
         // D1884: but not a held file's prefix after a window that is not the
         // last; the next window appends to it (`ef-sinks`).
         if (EfSinks(cursorState, job) == 1) {
@@ -1370,7 +1603,7 @@ internal static class Emitfile {
         }
         return answer;
     }
-    internal static int EfEmitHeld(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells @out, Port.Cells limitBudget, Port.Cells preferences, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells recipe, Port.Cells fontSizes, Port.Cells lens, Port.Cells cursorState, Port.Cells index, Port.Cells sizes, Port.Cells psheet, Port.Cells fxref, Port.Cells pics, Port.Cells kseen, Port.Cells pairs, Port.Cells cmap, Port.Cells pcarry, Port.Cells wmarks, Port.Cells wmbytes, Port.Cells hs) {
+    internal static int EfEmitHeld(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells @out, Port.Cells limitBudget, Port.Cells preferences, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells recipe, Port.Cells fontSizes, Port.Cells lens, Port.Cells cursorState, Port.Cells index, Port.Cells sizes, Port.Cells psheet, Port.Cells fxref, Port.Cells pics, Port.Cells kseen, Port.Cells pairs, Port.Cells cmap, Port.Cells pcarry, Port.Cells wmarks, Port.Cells wmbytes, Port.Cells hs, Port.Cells wlinks, Port.Cells wlbytes) {
         // `ef-emit-job`'s file, held in `out` but for what `pw-flush` handed over.
         Port.Cells profiles = Port.NewCells();
         Pdfjob.JbProfileTable(job, profiles);
@@ -1463,6 +1696,9 @@ internal static class Emitfile {
             if (Port.CellsLen(pcarry) > 0) {
                 EfBookmarksWindow(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, pcarry, cursorState, wmarks, wmbytes);
             }
+            // EW9 (D1906, D1907): and its links and destinations, in every
+            // windowed render (D1818's, EW2's and EW5's).
+            EfLinksWindow(boxes, nodes, attrs, text, baseurl, frags, placed, windows, links, geo, prog, svgprepared, paintimages, borders, job, cursorState, wlinks, wlbytes);
             // D1884: a window that is not the last hands what it wrote to the
             // sink only when the file streams (`pd-streams-file`). A held file
             // (object streams, encryption, PDF/X, a PDF/A or UA claim) stays in
@@ -1475,9 +1711,9 @@ internal static class Emitfile {
                 return 1;
             }
         } else {
-            return EfFileEarly(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, @out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, fxref, pics, zout, ztmp, zst, zhead, zprev, zbest, ztoks, Port.NewCells(), Port.NewCells(), 0);
+            return EfFileEarly(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, @out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, fxref, pics, zout, ztmp, zst, zhead, zprev, zbest, ztoks, Port.NewCells(), Port.NewCells(), 0, Port.NewCells(), Port.NewCells(), 0);
         }
-        return EfFileEarly(faces, keeps, kspan, cmap, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, @out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, fxref, pics, zout, ztmp, zst, zhead, zprev, zbest, ztoks, wmarks, wmbytes, EfHeldMarks(pcarry));
+        return EfFileEarly(faces, keeps, kspan, cmap, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, @out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, fxref, pics, zout, ztmp, zst, zhead, zprev, zbest, ztoks, wmarks, wmbytes, EfHeldMarks(pcarry), wlinks, wlbytes, 1);
     }
     public static int EfEmit(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells @out) {
         return EfEmitBudget(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, @out, Port.NewCells(), Port.NewCells());

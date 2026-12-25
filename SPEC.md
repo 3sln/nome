@@ -827,6 +827,23 @@ tree made must be numbered after everything that outlives it.
   renders the document again through the count pass. The generator windows
   keep the count pass. `bb bglazy` checks the held route takes no count
   pass and holds at most 8,192 cells a page (D1903).
+* **Links by window (EW9, D1906, D1907).** In every windowed render (the
+  generator windows, EW2's and EW5's), link annotations are end-only
+  records: the annotations, the page tree and the pages naming them are
+  written when the file ends, and a GoTo's `/Dest` names its target page's
+  object by the page's index in the file (`[page /XYZ null top null]`, no
+  `/Dests` name tree). Each write window adds, for its committed pages
+  numbered in the file's pages, its links' rows -- a URI resolved, a `#name`
+  by its name (`ef-link-to`'s `deferred`) -- and the place (page, top) of
+  every id whose element it lays out first there (`ef-links-window`,
+  `nome.emitfile`); the last window's file resolves each `#name` to the first
+  window's place of that id (a GoTo to none is dropped, as one render drops
+  it) and writes the rows in one render's order, the boxes' links a window
+  at a time from the last window to the first (the text pass walks the boxes
+  in reverse rank order) and then the inline SVGs' by page
+  (`ef-links-held`). A link's target may be in a later window or an earlier
+  one. The census no longer counts an HTML `<a>`'s `#` link; any other `#`
+  reference (an SVG `<use>`'s, an SVG `<a>`'s) is still `er-link`.
 * **General shadow windows (planned, BG2b-4b).** Layout reaching a held host materialises its
   shadow tree a page window at a time (its top-level children
   that fill the window): the nodes appended above the node mark, cascaded with

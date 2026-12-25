@@ -10,7 +10,8 @@ cut: the window grows), forced page breaks, sectioned units with borders,
 page-margin boxes with `counter(page)` and `counter(pages)` (the count pass's
 total), a margin glyph that is also a body glyph (D1898's plain verdict),
 `@page` geometry, and (EW7, D1899/D1900) named strings read with every keyword
-and headings at three outline levels, which the cuts must carry. Deterministic: the words come from a fixed linear
+and headings at three outline levels, and (EW9, D1906/D1907) links whose
+targets are in other windows and URI links, which the cuts must carry. Deterministic: the words come from a fixed linear
 congruential sequence, so the same variant is the same bytes on every run.
 """
 import sys
@@ -133,11 +134,39 @@ def variant(name, units):
                    " string-set: chapter content(); bookmark-label: counter(ch) '. ' content() }"
                    " h2.closed { bookmark-state: closed } h3 { bookmark-label: string(chapter) ': ' content() }"
                    " div{font:10pt serif}", "".join(out))
+    # EW9 (D1906, D1907): links across the cuts. Every unit has an id; links
+    # go forward and back by up to 90 units (several windows), to an inline
+    # span's id, to a heading in the skeleton, to an id given twice (the first
+    # wins), to no element and to an empty name; and URI links, so the
+    # annotations' order and the URIs' bytes are the whole render's.
+    if name == "links":
+        out = ["<h1 id=top style='margin:0'>Links <a href='#u%d'>to the end</a></h1>\n" % (units - 1)]
+        for i in range(units):
+            t = ""
+            if i % 7 == 3:
+                t = " <a href='#u%d'>forward %d</a>" % (min(i + 41 + i % 50, units - 1), i)
+            elif i % 11 == 5:
+                t = " <a href=' #u%d '>back %d</a>" % (max(i - 90 + i % 13, 0), i)
+            elif i % 13 == 6:
+                t = " <a href='#s%d'>span %d</a> <a href='#top'>top</a>" % ((i * 3) % units, i)
+            elif i % 17 == 8:
+                t = " <a href='#dup'>dup</a> <a href='#missing'>missing</a> <a href='#'>empty</a>"
+            elif i % 5 == 1:
+                t = " <a href='https://example.org/u%d?q=%d'>uri %d</a>" % (i, i * 7, i)
+            elif i % 19 == 9:
+                t = " <a href='page%d.html#u%d'>relative %d</a>" % (i, i, i)
+            dup = " <span id=dup>first</span>" if i in (units // 3, units // 2) else ""
+            out.append("<div id='u%d'>%s <span id='s%d'>here</span>%s%s</div>\n"
+                       % (i, words(i, 30 + i % 45), i, t, dup))
+        # `counter(pages)` in a margin box: the held pages (D1902) carry the
+        # links' windows too.
+        return doc(PAGE_TOTAL + " h1 { font: bold 14pt serif } body{margin:0} div{font:10pt serif}",
+                   "".join(out))
     raise SystemExit("blockdoc: unknown variant " + name)
 
 
 VARIANTS = ["div", "div-page", "div-total", "div-glyph", "div-end-margin", "p", "section", "forced",
-            "strings", "strings-sparse", "outline"]
+            "strings", "strings-sparse", "outline", "links"]
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in VARIANTS:

@@ -6,6 +6,7 @@ package ewlooptest
 import (
 	"nome/eagerwin"
 	"nome/emitfile"
+	"nome/link"
 	"nome/margin"
 	"nome/pjwindow"
 	"nome/port"
@@ -295,4 +296,78 @@ func TestACarriedWindowAnswersEveryKeywordAsTheWhole(t *testing.T) {
 	port.AssertEq(t, bare, 0, "the window's own rows alone are not")
 	port.AssertEq(t, pick(s2, n2, v2, 97, 1, 0), 68, "page 5 enters with the last assignment of page 3")
 	port.AssertEq(t, pick(s2, n2, v2, 98, 1, 0), 69, "and the skipped page's own")
+}
+
+func nameRow(wl *port.Cells, wb *port.Cells, part int32, page int32, kind int32, x int32, c1 int32, c2 int32) int32 {
+	var rect *port.Cells = port.NewCells()
+	var nm *port.Cells = port.NewCells()
+	port.CellsPush(rect, x)
+	port.CellsPush(rect, 10)
+	port.CellsPush(rect, x+50)
+	port.CellsPush(rect, 20)
+	port.CellsPush(nm, c1)
+	if c2 > 0 {
+		port.CellsPush(nm, c2)
+	}
+	return emitfile.EfWlRow(wl, wb, part, page, kind, rect, 0, nm, 0, port.CellsLen(nm))
+}
+
+func marker(wl *port.Cells, wb *port.Cells, off int32) int32 {
+	var rect *port.Cells = port.NewCells()
+	var nm *port.Cells = port.NewCells()
+	return emitfile.EfWlRow(wl, wb, 3, off, 0, rect, 0, nm, 0, 0)
+}
+
+func annot(annots *port.Cells, r int32, c int32) int32 {
+	annotsV := annots.V
+	return annotsV[(r*8)+c]
+}
+
+func TestTheWindowsLinksResolveAtTheEndAsOneRenderWritesThem(t *testing.T) {
+	var wl *port.Cells = port.NewCells()
+	var wb *port.Cells = port.NewCells()
+	var annots *port.Cells = port.NewCells()
+	var abytes *port.Cells = port.NewCells()
+	var tags *port.Cells = port.NewCells()
+	marker(wl, wb, 0)
+	nameRow(wl, wb, 0, 0, link.LkUri(), 1, 117, 0)
+	nameRow(wl, wb, 0, 1, link.LkGoto(), 2, 98, 0)
+	nameRow(wl, wb, 0, 1, link.LkGoto(), 3, 122, 122)
+	nameRow(wl, wb, 1, 2, link.LkUri(), 4, 118, 0)
+	nameRow(wl, wb, 2, 0, 700, 0, 97, 0)
+	marker(wl, wb, 3)
+	nameRow(wl, wb, 0, 3, link.LkGoto(), 5, 97, 0)
+	nameRow(wl, wb, 2, 4, 500, 0, 98, 0)
+	nameRow(wl, wb, 2, 5, 900, 0, 97, 0)
+	nameRow(wl, wb, 1, 5, link.LkGoto(), 6, 98, 0)
+	port.AssertEq(t, emitfile.EfLinksHeld(wl, wb, annots, abytes, tags), 5, "five links: the one to no element dropped")
+	// The boxes' links, the last window's first (the text pass walks the
+	// boxes in reverse), then the inline SVGs' by page.
+	port.AssertEq(t, annot(annots, 0, 0), 3, "first the second window's back link, on page 3")
+	port.AssertEq(t, annot(annots, 0, 6), 0, "to `a`'s page in the first window, not the later record's")
+	port.AssertEq(t, annot(annots, 0, 7), 700, "at its top")
+	port.AssertEq(t, annot(annots, 1, 1), link.LkUri(), "then the first window's URI")
+	port.AssertEq(t, annot(annots, 1, 6), 0, "its bytes the file's first")
+	port.AssertEq(t, port.CellsAt(abytes, 0), 117, "the URI's")
+	port.AssertEq(t, annot(annots, 2, 0), 1, "then the forward link on page 1")
+	port.AssertEq(t, annot(annots, 2, 6), 4, "to `b` on the second window's page 4")
+	port.AssertEq(t, annot(annots, 2, 7), 500, "at its top")
+	port.AssertEq(t, annot(annots, 2, 2), 2, "the rectangle kept")
+	port.AssertEq(t, annot(annots, 3, 0), 2, "the SVGs' after every box's, the first window's first")
+	port.AssertEq(t, annot(annots, 3, 6), 1, "its URI's bytes after the first")
+	port.AssertEq(t, port.CellsAt(abytes, 1), 118, "the SVG URI's")
+	port.AssertEq(t, annot(annots, 4, 0), 5, "then the second window's SVG link")
+	port.AssertEq(t, annot(annots, 4, 6), 4, "back across no cut to `b` on page 4")
+	port.AssertEq(t, port.CellsLen(abytes), 2, "no name's bytes in the file's")
+}
+
+func TestNoWindowsNoLinks(t *testing.T) {
+	var wl *port.Cells = port.NewCells()
+	var wb *port.Cells = port.NewCells()
+	var annots *port.Cells = port.NewCells()
+	var abytes *port.Cells = port.NewCells()
+	var tags *port.Cells = port.NewCells()
+	marker(wl, wb, 0)
+	nameRow(wl, wb, 2, 0, 700, 0, 97, 0)
+	port.AssertEq(t, emitfile.EfLinksHeld(wl, wb, annots, abytes, tags), 0, "a destination alone writes no annotation")
 }

@@ -1690,6 +1690,10 @@ struct GenWindow {
     carry: port::Cells,
     marks: port::Cells,
     mbytes: port::Cells,
+    // Every windowed render's link and destination records by window
+    // (EW9, D1906, D1907).
+    links: port::Cells,
+    lbytes: port::Cells,
 }
 
 /// What a windowed eager render reports of its write windows' projections
@@ -3420,14 +3424,14 @@ impl Engine {
         };
         let mut put = |b: &[u8]| sink.put(b);
         let scope = port::EmissionScope::enter(port::Emission::new(&mut put, &mut *spill));
-        let mut scratch: (port::Cells, [port::Cells; 9], [port::Cells; 3]) = Default::default();
+        let mut scratch: (port::Cells, [port::Cells; 9], [port::Cells; 5]) = Default::default();
         // D1884: a window's `out` is its held file's prefix, which kin keeps
         // after a window that is not the last when the file is held; the
         // last window's `ef-sink-rest` drains it.
         let windowed = d.gens.window.is_some();
-        let (st, [index, sizes, sheets, xref, pics, seen, pairs, cmap, hs], out, carry, marks, mbytes) = match d.gens.window.as_mut() {
-            Some(win) => (&mut win.st, &mut win.pdf, &mut win.held, &mut win.carry, &mut win.marks, &mut win.mbytes),
-            None => { let (ctl, pdf, [c, mk, mb]) = &mut scratch; (ctl, pdf, &mut out, c, mk, mb) },
+        let (st, [index, sizes, sheets, xref, pics, seen, pairs, cmap, hs], out, carry, marks, mbytes, links, lbytes) = match d.gens.window.as_mut() {
+            Some(win) => (&mut win.st, &mut win.pdf, &mut win.held, &mut win.carry, &mut win.marks, &mut win.mbytes, &mut win.links, &mut win.lbytes),
+            None => { let (ctl, pdf, [c, mk, mb, lk, lb]) = &mut scratch; (ctl, pdf, &mut out, c, mk, mb, lk, lb) },
         };
         let answer = emitfile::ef_step(&mut paint.steps, &mut paint.colours, &mut paint.borders,
             &mut paint.radii, &mut paint.images, &mut paint.lattice, &mut paint.index,
@@ -3437,7 +3441,7 @@ impl Engine {
             baseurl.as_bytes(), &mut d.link_rows, &mut paint.tags, out, &mut raster_budget, &mut d.cw[8],
             &mut job, &mut kids, d.pgen.as_mut().unwrap(), &mut d.gcx, &mut p.state,
             &mut paint.plan, &mut d.ut_sizes, &mut d.ut_lens, st, index, sizes, sheets, xref, pics, seen, pairs, cmap,
-            carry, marks, mbytes, hs);
+            carry, marks, mbytes, hs, links, lbytes);
         drop(scope);
         d.boxes = Some((boxes, kids, root));
         // Anything the port left in `out` (none while an emission is installed).
@@ -7378,8 +7382,17 @@ impl Document {
                 b |= ew::eb_forward();
             }
         }
-        for a in ["href", "xlink:href"] {
-            if self.attr(el, a).trim().starts_with('#') { b |= ew::eb_link(); }
+        // EW9 (D1906): an HTML `<a>`'s `#name` link is carried across a cut
+        // (its rows and every window's destinations, `ef-links-window`): no
+        // reason. Any other `#` reference (an SVG `<use>`'s) resolves against
+        // the whole document, which a window document is not, and an SVG
+        // `<a>`'s is in a picture no windowed render has yet drawn as the
+        // whole does (D1906): both stay one.
+        let ns = dom::node_at(&mut self.nodes, el, dom::nf_ns());
+        if self.tag_name(el) != "a" || ns != 0 {
+            for a in ["href", "xlink:href"] {
+                if self.attr(el, a).trim().starts_with('#') { b |= ew::eb_link(); }
+            }
         }
         if matches!(self.tag_name(el).as_str(), "input" | "select" | "textarea" | "button") { b |= ew::eb_form(); }
         if set(&self.ew_value(rows, el, "container-type"), "normal") { b |= ew::eb_container(); }
@@ -7541,6 +7554,8 @@ impl Engine {
             crate::nome::margin::mg_carry_open(&mut win.carry);
             win.marks = port::Cells::new();
             win.mbytes = port::Cells::new();
+            win.links = port::Cells::new();
+            win.lbytes = port::Cells::new();
             loop {
                 if kind == 2 {
                     while hi < n && (weight(lo, hi) < pull::pl_target(&mut win.st) || hi < lo + 2) { hi += 1; }

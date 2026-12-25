@@ -276,4 +276,74 @@ public static class Ewlooptest {
         Port.AssertEq(Pick(s2, n2, v2, 97, 1, 0), 68, "page 5 enters with the last assignment of page 3");
         Port.AssertEq(Pick(s2, n2, v2, 98, 1, 0), 69, "and the skipped page's own");
     }
+    internal static int NameRow(Port.Cells wl, Port.Cells wb, int part, int page, int kind, int x, int c1, int c2) {
+        Port.Cells rect = Port.NewCells();
+        Port.Cells nm = Port.NewCells();
+        Port.CellsPush(rect, x);
+        Port.CellsPush(rect, 10);
+        Port.CellsPush(rect, x + 50);
+        Port.CellsPush(rect, 20);
+        Port.CellsPush(nm, c1);
+        if (c2 > 0) {
+            Port.CellsPush(nm, c2);
+        }
+        return Emitfile.EfWlRow(wl, wb, part, page, kind, rect, 0, nm, 0, Port.CellsLen(nm));
+    }
+    internal static int Marker(Port.Cells wl, Port.Cells wb, int off) {
+        Port.Cells rect = Port.NewCells();
+        Port.Cells nm = Port.NewCells();
+        return Emitfile.EfWlRow(wl, wb, 3, off, 0, rect, 0, nm, 0, 0);
+    }
+    internal static int Annot(Port.Cells annots, int r, int c) {
+        return Port.CellsAt(annots, (r * 8) + c);
+    }
+    [Xunit.Fact]
+    public static void TestTheWindowsLinksResolveAtTheEndAsOneRenderWritesThem() {
+        Port.Cells wl = Port.NewCells();
+        Port.Cells wb = Port.NewCells();
+        Port.Cells annots = Port.NewCells();
+        Port.Cells abytes = Port.NewCells();
+        Port.Cells tags = Port.NewCells();
+        Marker(wl, wb, 0);
+        NameRow(wl, wb, 0, 0, Link.LkUri(), 1, 117, 0);
+        NameRow(wl, wb, 0, 1, Link.LkGoto(), 2, 98, 0);
+        NameRow(wl, wb, 0, 1, Link.LkGoto(), 3, 122, 122);
+        NameRow(wl, wb, 1, 2, Link.LkUri(), 4, 118, 0);
+        NameRow(wl, wb, 2, 0, 700, 0, 97, 0);
+        Marker(wl, wb, 3);
+        NameRow(wl, wb, 0, 3, Link.LkGoto(), 5, 97, 0);
+        NameRow(wl, wb, 2, 4, 500, 0, 98, 0);
+        NameRow(wl, wb, 2, 5, 900, 0, 97, 0);
+        NameRow(wl, wb, 1, 5, Link.LkGoto(), 6, 98, 0);
+        Port.AssertEq(Emitfile.EfLinksHeld(wl, wb, annots, abytes, tags), 5, "five links: the one to no element dropped");
+        // The boxes' links, the last window's first (the text pass walks the
+        // boxes in reverse), then the inline SVGs' by page.
+        Port.AssertEq(Annot(annots, 0, 0), 3, "first the second window's back link, on page 3");
+        Port.AssertEq(Annot(annots, 0, 6), 0, "to `a`'s page in the first window, not the later record's");
+        Port.AssertEq(Annot(annots, 0, 7), 700, "at its top");
+        Port.AssertEq(Annot(annots, 1, 1), Link.LkUri(), "then the first window's URI");
+        Port.AssertEq(Annot(annots, 1, 6), 0, "its bytes the file's first");
+        Port.AssertEq(Port.CellsAt(abytes, 0), 117, "the URI's");
+        Port.AssertEq(Annot(annots, 2, 0), 1, "then the forward link on page 1");
+        Port.AssertEq(Annot(annots, 2, 6), 4, "to `b` on the second window's page 4");
+        Port.AssertEq(Annot(annots, 2, 7), 500, "at its top");
+        Port.AssertEq(Annot(annots, 2, 2), 2, "the rectangle kept");
+        Port.AssertEq(Annot(annots, 3, 0), 2, "the SVGs' after every box's, the first window's first");
+        Port.AssertEq(Annot(annots, 3, 6), 1, "its URI's bytes after the first");
+        Port.AssertEq(Port.CellsAt(abytes, 1), 118, "the SVG URI's");
+        Port.AssertEq(Annot(annots, 4, 0), 5, "then the second window's SVG link");
+        Port.AssertEq(Annot(annots, 4, 6), 4, "back across no cut to `b` on page 4");
+        Port.AssertEq(Port.CellsLen(abytes), 2, "no name's bytes in the file's");
+    }
+    [Xunit.Fact]
+    public static void TestNoWindowsNoLinks() {
+        Port.Cells wl = Port.NewCells();
+        Port.Cells wb = Port.NewCells();
+        Port.Cells annots = Port.NewCells();
+        Port.Cells abytes = Port.NewCells();
+        Port.Cells tags = Port.NewCells();
+        Marker(wl, wb, 0);
+        NameRow(wl, wb, 2, 0, 700, 0, 97, 0);
+        Port.AssertEq(Emitfile.EfLinksHeld(wl, wb, annots, abytes, tags), 0, "a destination alone writes no annotation");
+    }
 }

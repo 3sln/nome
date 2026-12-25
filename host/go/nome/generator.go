@@ -256,6 +256,9 @@ type genWindow struct {
 	// on every other windowed render; marks, mbytes: its bookmark records
 	// gathered by window for the file's end (D1900).
 	carry, marks, mbytes port.Cells
+	// links, lbytes: a windowed render's link and destination records
+	// gathered by window for the file's end (EW9, D1906, D1907).
+	links, lbytes port.Cells
 }
 
 func (w *genWindow) close(tag string, report bool) {

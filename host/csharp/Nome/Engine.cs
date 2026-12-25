@@ -1013,7 +1013,11 @@ public sealed class Engine {
             // The file's bytes so far when it is held to the end (object
             // streams, encryption, PDF/X, a claim: `PdStreamsFile` 0), which
             // the next window appends to (D1884).
-            held = Nome.Port.NewCells();
+            held = Nome.Port.NewCells(),
+            // Every windowed render's link and destination records by
+            // window (EW9, D1906, D1907).
+            links = Nome.Port.NewCells(),
+            lbytes = Nome.Port.NewCells();
         // The job with the render's one entropy draw, from the first write window.
         internal Nome.Port.Cells job;
         internal Nome.Frame frame;

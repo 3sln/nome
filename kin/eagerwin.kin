@@ -84,6 +84,11 @@
 ;; running elements' alone.
 (defn ^:pub ^I32 eb-strings [] (return 32))
 (defn ^:pub ^I32 eb-forward [] (return 64))
+;; `eb-link`: a `#` reference a window document cannot resolve -- an SVG
+;; `<use>`'s, any non-`<a>` element's, and an SVG `<a>`'s (a picture no
+;; windowed render draws as the whole does yet). EW9 (D1906) carries an HTML
+;; `<a>`'s `#name` link across a cut (`ef-links-window`), so the hosts no
+;; longer set it for one (it was every `#` href, D1869).
 (defn ^:pub ^I32 eb-link [] (return 128))
 (defn ^:pub ^I32 eb-form [] (return 256))
 (defn ^:pub ^I32 eb-container [] (return 512))

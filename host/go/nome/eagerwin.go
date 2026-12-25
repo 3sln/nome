@@ -568,9 +568,17 @@ func (d *Document) ewBits(e *Engine, el int32, forward bool, rows map[string]int
 			}
 		}
 	}
-	for _, a := range []string{"href", "xlink:href"} {
-		if strings.HasPrefix(strings.TrimSpace(d.Attr(el, a)), "#") {
-			b |= eagerwin.EbLink()
+	// EW9 (D1906): an HTML `<a>`'s `#name` link is carried across a cut
+	// (its rows and every window's destinations, `ef-links-window`): no
+	// reason. Any other `#` reference (an SVG `<use>`'s) resolves against
+	// the whole document, which a window document is not, and an SVG
+	// `<a>`'s is in a picture no windowed render has yet drawn as the whole
+	// does (D1906): both stay one.
+	if d.TagName(el) != "a" || dom.NodeAt(d.Nodes, el, dom.NfNs()) != 0 {
+		for _, a := range []string{"href", "xlink:href"} {
+			if strings.HasPrefix(strings.TrimSpace(d.Attr(el, a)), "#") {
+				b |= eagerwin.EbLink()
+			}
 		}
 	}
 	switch d.TagName(el) {
@@ -759,6 +767,7 @@ func (e *Engine) unitsWindows(writer io.Writer, streamed bool, d *Document, c *e
 		// empty table, and the write pass gathers the bookmark records.
 		margin.MgCarryOpen(&gw.carry)
 		gw.marks, gw.mbytes = port.Cells{}, port.Cells{}
+		gw.links, gw.lbytes = port.Cells{}, port.Cells{}
 		for {
 			if kind == 2 {
 				for hi < c.n && (weight(lo, hi) < pull.PlTarget(&gw.st) || hi < lo+2) {

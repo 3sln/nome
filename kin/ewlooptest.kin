@@ -3,7 +3,8 @@
 ;; window's cut through the plain-glyph index (`nome.textpass`'s
 ;; `tp-plain-index`), and the merge of the windows' glyph pairs that gives the
 ;; write pass the whole document's verdict (`nome.emitfile`'s
-;; `ef-plain-body-last`, `ef-plain-collision`).
+;; `ef-plain-body-last`, `ef-plain-collision`); and (EW9, D1906/D1907) the
+;; links gathered by window, resolved when the file ends (`ef-links-held`).
 (ns nome.ewlooptest
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq new-cells]]
@@ -12,7 +13,8 @@
             [nome.pull :refer [pl-open pl-open-units pl-unit-start pl-target pl-grow pl-grow-window pl-reason
                                pl-unit-advance pl-end pl-phase pl-total pl-push-unit pl-resident]]
             [nome.textpass :refer [tp-plain-index tp-uni-key tp-uni-slot]]
-            [nome.emitfile :refer [ef-plain-body-last ef-plain-collision]]
+            [nome.emitfile :refer [ef-plain-body-last ef-plain-collision ef-wl-row ef-links-held]]
+            [nome.link :refer [lk-goto lk-uri]]
             [nome.eagerwin :refer [ew-over-pages ew-page-weight]]
             [nome.margin :refer [mg-str-stride mg-carry-open mg-carry-commit mg-carry-in-end mg-carry-entries
                                  mg-strings-carried mg-strings-exit]]
@@ -221,3 +223,64 @@
     (assert-eq bare 0 "the window's own rows alone are not")
     (assert-eq (pick s2 n2 v2 97 1 0) 68 "page 5 enters with the last assignment of page 3")
     (assert-eq (pick s2 n2 v2 98 1 0) 69 "and the skipped page's own")))
+
+;; EW9 (D1906, D1907): THE LINKS BY WINDOW, as the file's end takes them. Two
+;; windows' rows as `ef-links-window` writes them (pages already the file's):
+;; window 1 (pages 0-2) a URI on page 0, a GoTo to `b` on page 1 (forward:
+;; `b` is window 2's, page 4), a GoTo to `zz` (no element has the id), an
+;; inline SVG's URI on page 2, the destination `a` (page 0, top 700);
+;; window 2 (pages 3-5) a GoTo to `a` on page 3 (back), the destinations `b`
+;; (page 4, top 500) and `a` again (page 5: a later window's record of a
+;; name is not its place), an inline SVG's GoTo to `b` on page 5.
+(defn ^I32 name-row [^:mut ^Cells wl ^:mut ^Cells wb ^I32 part ^I32 page ^I32 kind ^I32 x ^I32 c1 ^I32 c2]
+  (let [^Cells rect (new-cells) ^Cells nm (new-cells)]
+    (cells-push rect x) (cells-push rect 10) (cells-push rect (+ x 50)) (cells-push rect 20)
+    (cells-push nm c1)
+    (if (> c2 0) (cells-push nm c2))
+    (return (ef-wl-row wl wb part page kind rect 0 nm 0 (cells-len nm)))))
+
+(defn ^I32 marker [^:mut ^Cells wl ^:mut ^Cells wb ^I32 off]
+  (let [^Cells rect (new-cells) ^Cells nm (new-cells)] (return (ef-wl-row wl wb 3 off 0 rect 0 nm 0 0))))
+
+(defn ^I32 annot [^Cells annots ^I32 r ^I32 c] (return (cells-at annots (+ (* r 8) c))))
+
+(deftest test-the-windows-links-resolve-at-the-end-as-one-render-writes-them
+  (let [^Cells wl (new-cells) ^Cells wb (new-cells) ^Cells annots (new-cells) ^Cells abytes (new-cells)
+        ^Cells tags (new-cells)]
+    (marker wl wb 0)
+    (name-row wl wb 0 0 (lk-uri) 1 117 0)
+    (name-row wl wb 0 1 (lk-goto) 2 98 0)
+    (name-row wl wb 0 1 (lk-goto) 3 122 122)
+    (name-row wl wb 1 2 (lk-uri) 4 118 0)
+    (name-row wl wb 2 0 700 0 97 0)
+    (marker wl wb 3)
+    (name-row wl wb 0 3 (lk-goto) 5 97 0)
+    (name-row wl wb 2 4 500 0 98 0)
+    (name-row wl wb 2 5 900 0 97 0)
+    (name-row wl wb 1 5 (lk-goto) 6 98 0)
+    (assert-eq (ef-links-held wl wb annots abytes tags) 5 "five links: the one to no element dropped")
+    (comment "The boxes' links, the last window's first (the text pass walks the")
+    (comment "boxes in reverse), then the inline SVGs' by page.")
+    (assert-eq (annot annots 0 0) 3 "first the second window's back link, on page 3")
+    (assert-eq (annot annots 0 6) 0 "to `a`'s page in the first window, not the later record's")
+    (assert-eq (annot annots 0 7) 700 "at its top")
+    (assert-eq (annot annots 1 1) (lk-uri) "then the first window's URI")
+    (assert-eq (annot annots 1 6) 0 "its bytes the file's first")
+    (assert-eq (cells-at abytes 0) 117 "the URI's")
+    (assert-eq (annot annots 2 0) 1 "then the forward link on page 1")
+    (assert-eq (annot annots 2 6) 4 "to `b` on the second window's page 4")
+    (assert-eq (annot annots 2 7) 500 "at its top")
+    (assert-eq (annot annots 2 2) 2 "the rectangle kept")
+    (assert-eq (annot annots 3 0) 2 "the SVGs' after every box's, the first window's first")
+    (assert-eq (annot annots 3 6) 1 "its URI's bytes after the first")
+    (assert-eq (cells-at abytes 1) 118 "the SVG URI's")
+    (assert-eq (annot annots 4 0) 5 "then the second window's SVG link")
+    (assert-eq (annot annots 4 6) 4 "back across no cut to `b` on page 4")
+    (assert-eq (cells-len abytes) 2 "no name's bytes in the file's")))
+
+(deftest test-no-windows-no-links
+  (let [^Cells wl (new-cells) ^Cells wb (new-cells) ^Cells annots (new-cells) ^Cells abytes (new-cells)
+        ^Cells tags (new-cells)]
+    (marker wl wb 0)
+    (name-row wl wb 2 0 700 0 97 0)
+    (assert-eq (ef-links-held wl wb annots abytes tags) 0 "a destination alone writes no annotation")))

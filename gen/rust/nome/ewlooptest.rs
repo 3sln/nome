@@ -3,6 +3,7 @@
 
 use crate::nome::eagerwin::*;
 use crate::nome::emitfile::*;
+use crate::nome::link::*;
 use crate::nome::margin::*;
 use crate::nome::pjwindow::*;
 use crate::nome::pull::*;
@@ -280,4 +281,74 @@ fn test_a_carried_window_answers_every_keyword_as_the_whole() {
     crate::port::assert_eq(bare, 0, "the window's own rows alone are not");
     crate::port::assert_eq(pick(s2, n2, v2, 97, 1, 0), 68, "page 5 enters with the last assignment of page 3");
     crate::port::assert_eq(pick(s2, n2, v2, 98, 1, 0), 69, "and the skipped page's own");
+}
+pub(crate) fn name_row(mut wl: &mut crate::port::Cells, mut wb: &mut crate::port::Cells, part: i32, page: i32, kind: i32, x: i32, c1: i32, c2: i32) -> i32 {
+    let rect: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(rect, x);
+    crate::port::cells_push(rect, 10);
+    crate::port::cells_push(rect, x + 50);
+    crate::port::cells_push(rect, 20);
+    crate::port::cells_push(nm, c1);
+    if c2 > 0 {
+        crate::port::cells_push(nm, c2);
+    }
+    return ef_wl_row(wl, wb, part, page, kind, rect, 0, nm, 0, crate::port::cells_len(nm));
+}
+pub(crate) fn marker(mut wl: &mut crate::port::Cells, mut wb: &mut crate::port::Cells, off: i32) -> i32 {
+    let rect: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    return ef_wl_row(wl, wb, 3, off, 0, rect, 0, nm, 0, 0);
+}
+pub(crate) fn annot(annots: &mut crate::port::Cells, r: i32, c: i32) -> i32 {
+    return crate::port::cells_at(annots, (r * 8) + c);
+}
+#[test]
+fn test_the_windows_links_resolve_at_the_end_as_one_render_writes_them() {
+    let wl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let annots: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let abytes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    marker(wl, wb, 0);
+    name_row(wl, wb, 0, 0, lk_uri(), 1, 117, 0);
+    name_row(wl, wb, 0, 1, lk_goto(), 2, 98, 0);
+    name_row(wl, wb, 0, 1, lk_goto(), 3, 122, 122);
+    name_row(wl, wb, 1, 2, lk_uri(), 4, 118, 0);
+    name_row(wl, wb, 2, 0, 700, 0, 97, 0);
+    marker(wl, wb, 3);
+    name_row(wl, wb, 0, 3, lk_goto(), 5, 97, 0);
+    name_row(wl, wb, 2, 4, 500, 0, 98, 0);
+    name_row(wl, wb, 2, 5, 900, 0, 97, 0);
+    name_row(wl, wb, 1, 5, lk_goto(), 6, 98, 0);
+    crate::port::assert_eq(ef_links_held(wl, wb, annots, abytes, tags), 5, "five links: the one to no element dropped");
+    // The boxes' links, the last window's first (the text pass walks the
+    // boxes in reverse), then the inline SVGs' by page.
+    crate::port::assert_eq(annot(annots, 0, 0), 3, "first the second window's back link, on page 3");
+    crate::port::assert_eq(annot(annots, 0, 6), 0, "to `a`'s page in the first window, not the later record's");
+    crate::port::assert_eq(annot(annots, 0, 7), 700, "at its top");
+    crate::port::assert_eq(annot(annots, 1, 1), lk_uri(), "then the first window's URI");
+    crate::port::assert_eq(annot(annots, 1, 6), 0, "its bytes the file's first");
+    crate::port::assert_eq(crate::port::cells_at(abytes, 0), 117, "the URI's");
+    crate::port::assert_eq(annot(annots, 2, 0), 1, "then the forward link on page 1");
+    crate::port::assert_eq(annot(annots, 2, 6), 4, "to `b` on the second window's page 4");
+    crate::port::assert_eq(annot(annots, 2, 7), 500, "at its top");
+    crate::port::assert_eq(annot(annots, 2, 2), 2, "the rectangle kept");
+    crate::port::assert_eq(annot(annots, 3, 0), 2, "the SVGs' after every box's, the first window's first");
+    crate::port::assert_eq(annot(annots, 3, 6), 1, "its URI's bytes after the first");
+    crate::port::assert_eq(crate::port::cells_at(abytes, 1), 118, "the SVG URI's");
+    crate::port::assert_eq(annot(annots, 4, 0), 5, "then the second window's SVG link");
+    crate::port::assert_eq(annot(annots, 4, 6), 4, "back across no cut to `b` on page 4");
+    crate::port::assert_eq(crate::port::cells_len(abytes), 2, "no name's bytes in the file's");
+}
+#[test]
+fn test_no_windows_no_links() {
+    let wl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let annots: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let abytes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    marker(wl, wb, 0);
+    name_row(wl, wb, 2, 0, 700, 0, 97, 0);
+    crate::port::assert_eq(ef_links_held(wl, wb, annots, abytes, tags), 0, "a destination alone writes no annotation");
 }

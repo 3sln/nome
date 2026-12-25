@@ -61,7 +61,7 @@
             [nome.imagecodec :refer [ic-image-row ic-image-row-plain]]
             [nome.svgimage :refer [si-project si-needed]]
             [nome.svgasset :refer [sa-decode sa-copy]]
-            [nome.pdfdl :refer [pd-kind-svg-source pd-image-stride pd-kind-jpeg pd-png-decode pd-pages pd-forms-document-body pd-transform pd-streams-file pd-early-file pd-pics-begin]]
+            [nome.pdfdl :refer [pd-kind-svg-source pd-image-stride pd-kind-jpeg pd-png-decode pd-pages pd-forms-document-body pd-transform pd-streams-file pd-early-file pd-pics-begin pd-annot-stride]]
             [nome.pdfwrite :refer [pw-begin pw-flush pw-reserve]]
             [nome.pdfprofile :refer [pm-refuse]]
             [nome.round :refer [rd-place-links rd-place-link-rows rd-link-stride rd-anchor-places rd-fp-at rd-fp-page rd-fp-block rd-first-placement]]
@@ -310,13 +310,23 @@
 ;; ONE LINK'S TARGET (P5.11): `from`..`to` is the href's trimmed span in
 ;; `text`. A `#name` is a GoTo to its element's place (built once, `state`
 ;; cell 0 says whether), anything else a URI resolved against the base.
+;; EW9 (D1906): a window of a windowed render (`deferred` 1) cannot know the
+;; place of a target in another window, so its `#name` is a GoTo row whose
+;; `at`..`span` is the name's code points in `data`, resolved when the file
+;; ends (`ef-links-held`).
 (defn ^I32 ef-link-to [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text ^Blob base ^Cells placed
                        ^Cells geo ^I32 prog ^I32 pg ^Cells rect ^I32 el ^I32 at ^I32 end
                        ^:mut ^Cells state ^:mut ^Cells ids ^:mut ^Cells anchors
-                       ^:mut ^Cells annots ^:mut ^Cells data ^:mut ^Cells tags]
+                       ^:mut ^Cells annots ^:mut ^Cells data ^:mut ^Cells tags ^I32 deferred]
   (let [^:mut ^I32 from at ^:mut ^I32 to end]
     (while (and (< from to) (== (ef-white (cells-at text from)) 1)) (set from (+ from 1)))
     (while (and (> to from) (== (ef-white (cells-at text (- to 1))) 1)) (set to (- to 1)))
+    (if (and (and (< from to) (== (cells-at text from) 35)) (== deferred 1))
+      (let [^I32 n (- (- to from) 1)]
+        (if (> n 0)
+          (do (ep-link-row pg (lk-goto) rect (cells-len data) n el annots tags)
+              (cells-append data text (+ from 1) n)))
+        (return 0)))
     (if (and (< from to) (== (cells-at text from) 35))
       (do (if (== (cells-at state 0) 0)
             (do (ef-anchor-index boxes nodes attrs text ids)
@@ -352,12 +362,24 @@
     (return (lk-clip-bleed rect (ep-page-geo geo prog pg (pcx-geo-box-width))
                            (ep-page-geo geo prog pg (pcx-geo-box-height)) b))))
 
+(declarefn ef-links-by)
+
 (defn ^:pub ^I32 ef-links [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
                            ^Blob base ^Cells frags ^Cells placed ^Cells windows ^Cells links
                            ^Cells geo ^I32 prog ^Cells svgprepared ^:mut ^Cells annots ^:mut ^Cells data
                            ^:mut ^Cells tags ^Cells paintimages ^Cells borders ^I32 bleeds]
+  (return (ef-links-by boxes nodes attrs text base frags placed windows links geo prog svgprepared
+                       annots data tags paintimages borders bleeds 0 (new-cells))))
+
+(defn ^:pub ^I32 ef-links-by [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
+                              ^Blob base ^Cells frags ^Cells placed ^Cells windows ^Cells links
+                              ^Cells geo ^I32 prog ^Cells svgprepared ^:mut ^Cells annots ^:mut ^Cells data
+                              ^:mut ^Cells tags ^Cells paintimages ^Cells borders ^I32 bleeds
+                              ^I32 deferred ^:mut ^Cells split]
   (comment "`paintimages` and `borders` are paint's (`ep-paint-inputs`); empty,")
-  (comment "a link is cut by no ancestor's clip.")
+  (comment "a link is cut by no ancestor's clip. `deferred` 1: a window's, its")
+  (comment "`#name` links unresolved (`ef-link-to`); `split` takes the rows the")
+  (comment "boxes' links wrote before the inline SVGs' (EW9, D1906).")
   (let [^Cells pl (new-cells) ^Cells ids (new-cells) ^Cells anchors (new-cells)
         ^Cells state (new-cells) ^:mut ^I32 i 0 ^Cells fomaps (new-cells)
         ^Cells which (new-cells) ^:mut ^I32 xf 1]
@@ -401,8 +423,9 @@
             (if (and (>= a 0) (== (ef-link-clip geo prog pg bleeds rect) 1))
               (let [^I32 from (attr-at attrs a (af-value)) ^I32 to (+ from (attr-at attrs a (af-value-span)))]
                 (ef-link-to boxes nodes attrs text base placed geo prog pg rect el from
-                            to state ids anchors annots data tags))))
+                            to state ids anchors annots data tags deferred))))
           (set i (+ i (rd-link-stride)))))
+    (cells-push split (quot (cells-len annots) (pd-annot-stride)))
     (comment "B17 (D1396): AND THE INLINE SVGs' `<a>` boxes, which the pictures")
     (comment "carry in their prepared table (`nome.svglink`): the box's element")
     (comment "is the inline root, the ordinal its `<a>`.")
@@ -426,7 +449,7 @@
                                            (cells-at svgprepared (+ at 8)) (ep-flip geo prog pg))
                                   (if (== (ef-link-clip geo prog pg bleeds rect) 1)
                                     (ef-link-to boxes nodes attrs text base placed geo prog pg rect el from
-                                                upto state ids anchors annots data tags))))))))))
+                                                upto state ids anchors annots data tags deferred))))))))))
                   (set at (+ at 3 count)))))))))
   (return 0))
 
@@ -708,6 +731,174 @@
         (set i (+ i 6))))
     (return (quot (cells-len wmarks) 6))))
 
+;; EW9 (D1906, D1907): THE LINKS BY WINDOW. A link annotation and the place
+;; a `#name` link goes to are end-only records too: the annotations, the page
+;; tree and the pages that name them are written when the file ends
+;; (`pd-forms-document-body`), a GoTo's `/Dest` naming its target page's
+;; object by the page's index in the file. So each window of a windowed
+;; render's write pass adds, for its committed pages [`pl-skip`, `pl-stop`)
+;; numbered in the file's pages (`pl-offset`), the rows of its links (a URI
+;; resolved, a `#name` by name, `ef-link-to`'s `deferred`) and the place of
+;; every id it lays out first there, to the render's `wlinks`/`wlbytes`; the
+;; last window's file resolves the names and takes the rows instead of its
+;; own (`ef-links-held`). A row (`ef-wl-stride` cells): its part (0 a box's
+;; link, 1 an inline SVG's, 2 a destination, 3 a window's first row), the
+;; page, the link's kind (a destination's top), the rectangle (four cells),
+;; and where its bytes are in `wlbytes` and how many: a URI's, a GoTo's or a
+;; destination's name. ORDER: one render writes the boxes' links in the text
+;; pass's order, which walks the boxes in reverse rank order (so the last
+;; paragraph's first), and the inline SVGs' by page; a window's are the same
+;; restricted to its pages, so the file takes the boxes' links a window at a
+;; time from the last window to the first, and the SVGs' from the first.
+(defn ^:pub ^I32 ef-wl-stride [] (return 9))
+
+(defn ^:pub ^I32 ef-wl-row [^:mut ^Cells wlinks ^:mut ^Cells wlbytes ^I32 part ^I32 page ^I32 kind
+                      ^Cells rect ^I32 rat ^Cells src ^I32 at ^I32 n]
+  (let [^:mut ^I32 c 0]
+    (cells-push wlinks part) (cells-push wlinks page) (cells-push wlinks kind)
+    (while (< c 4)
+      (do (if (< (+ rat c) (cells-len rect)) (cells-push wlinks (cells-at rect (+ rat c))) (cells-push wlinks 0))
+          (set c (+ c 1))))
+    (cells-push wlinks (cells-len wlbytes)) (cells-push wlinks n)
+    (if (> n 0) (cells-append wlbytes src at n))
+    (return 0)))
+
+(defn ^:pub ^I32 ef-dests-window [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text ^Cells placed
+                                  ^Cells geo ^I32 prog ^I32 skip ^I32 stop ^I32 off
+                                  ^:mut ^Cells wlinks ^:mut ^Cells wlbytes]
+  (comment "Every id this window lays out first on a committed page, where a")
+  (comment "link to it lands (`ef-link-to`'s: a footnote body's source geometry,")
+  (comment "else the first placement of the element or its nearest placed")
+  (comment "ancestor), the id the window's own winner (`ef-anchor-index`, the first")
+  (comment "in rank order). Answers the destinations it added.")
+  (let [^Cells ids (new-cells) ^Cells anchors (new-cells) ^Cells none (new-cells)
+        ^:mut ^I32 slot 0 ^:mut ^I32 added 0]
+    (ef-anchor-index boxes nodes attrs text ids)
+    (rd-anchor-places boxes nodes placed anchors)
+    (while (< slot (cells-len ids))
+      (let [^I32 el (cells-at ids slot)]
+        (if (>= el 0)
+          (let [^Cells foot (new-cells) ^:mut ^I32 tp -1 ^:mut ^I32 top 0]
+            (if (== (fpd-anchor geo el foot) 1)
+              (do (set tp (cells-at foot 0))
+                  (set top (- (ep-flip geo prog (cells-at foot 0)) (cells-at foot 2))))
+              (let [^I32 q (cells-at anchors el)]
+                (if (>= q 0)
+                  (do (set tp (rd-fp-at placed q (rd-fp-page)))
+                      (set top (- (ep-flip geo prog tp) (rd-fp-at placed q (rd-fp-block))))))))
+            (if (and (>= tp skip) (< tp stop))
+              (let [^I32 a (ef-id-attr nodes attrs text el)]
+                (ef-wl-row wlinks wlbytes 2 (+ tp off) top none 0 text
+                           (attr-at attrs a (af-value)) (attr-at attrs a (af-value-span)))
+                (set added (+ added 1))))))
+        (set slot (+ slot 1))))
+    (return added)))
+
+(defn ^:pub ^I32 ef-links-window [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
+                                  ^Blob base ^Cells frags ^Cells placed ^Cells windows ^Cells links
+                                  ^Cells geo ^I32 prog ^Cells svgprepared ^Cells paintimages ^Cells borders
+                                  ^Cells job ^Cells cursor-state ^:mut ^Cells wlinks ^:mut ^Cells wlbytes]
+  (comment "This window's links and destinations into the render's. Answers the")
+  (comment "links it added.")
+  (let [^Cells annots (new-cells) ^Cells data (new-cells) ^Cells tags (new-cells) ^Cells split (new-cells)
+        ^I32 skip (pl-skip cursor-state) ^I32 stop (pl-stop cursor-state) ^I32 off (pl-offset cursor-state)
+        ^:mut ^I32 bleeds 1 ^:mut ^I32 r 0 ^:mut ^I32 added 0]
+    (if (> (jb-sheet-of job 0) 0) (set bleeds 0))
+    (ef-wl-row wlinks wlbytes 3 off 0 tags 0 data 0 0)
+    (ef-links-by boxes nodes attrs text base frags placed windows links geo prog svgprepared
+                 annots data tags paintimages borders bleeds 1 split)
+    (let [^I32 n (quot (cells-len annots) (pd-annot-stride)) ^I32 boxed (cells-at split 0)]
+      (while (< r n)
+        (let [^I32 at (* r (pd-annot-stride)) ^I32 pg (cells-at annots at)]
+          (if (and (>= pg skip) (< pg stop))
+            (let [^:mut ^I32 part 0]
+              (if (>= r boxed) (set part 1))
+              (ef-wl-row wlinks wlbytes part (+ pg off) (cells-at annots (+ at 1)) annots (+ at 2)
+                         data (cells-at annots (+ at 6)) (cells-at annots (+ at 7)))
+              (set added (+ added 1))))
+          (set r (+ r 1)))))
+    (ef-dests-window boxes nodes attrs text placed geo prog skip stop off wlinks wlbytes)
+    (return added)))
+
+(defn ^I32 ef-dest-find [^Cells table ^Cells wlinks ^Cells wlbytes ^I32 at ^I32 n]
+  (comment "The destination row named by `wlbytes`[at, at+n), or -1.")
+  (if (or (<= n 0) (== (cells-len table) 0)) (return -1))
+  (let [^I32 slots (cells-len table) ^:mut ^I32 slot (rem (ef-text-hash wlbytes at n) slots)]
+    (while (>= (cells-at table slot) 0)
+      (let [^I32 d (* (cells-at table slot) (ef-wl-stride))]
+        (if (== (text-eq wlbytes at n (cells-at wlinks (+ d 7)) (cells-at wlinks (+ d 8))) 1)
+          (return (cells-at table slot)))
+        (set slot (rem (+ slot 1) slots)))))
+  (return -1))
+
+(defn ^I32 ef-links-take [^Cells table ^Cells wlinks ^Cells wlbytes ^I32 part ^I32 from ^I32 to
+                          ^:mut ^Cells annots ^:mut ^Cells abytes ^:mut ^Cells tags]
+  (comment "The rows of `part` among rows [from, to) into the file's: a URI's")
+  (comment "bytes, a GoTo resolved by name or dropped.")
+  (let [^I32 stride (ef-wl-stride) ^:mut ^I32 r from]
+    (while (< r to)
+      (let [^I32 at (* r stride)]
+        (if (== (cells-at wlinks at) part)
+          (let [^Cells rect (new-cells) ^I32 kind (cells-at wlinks (+ at 2))
+                ^I32 p (cells-at wlinks (+ at 7)) ^I32 k (cells-at wlinks (+ at 8))
+                ^:mut ^I32 c 0]
+            (while (< c 4) (do (cells-push rect (cells-at wlinks (+ at 3 c))) (set c (+ c 1))))
+            (if (== kind (lk-goto))
+              (let [^I32 d (ef-dest-find table wlinks wlbytes p k)]
+                (if (>= d 0)
+                  (ep-link-row (cells-at wlinks (+ at 1)) kind rect (cells-at wlinks (+ (* d stride) 1))
+                               (cells-at wlinks (+ (* d stride) 2)) -1 annots tags)))
+              (do (ep-link-row (cells-at wlinks (+ at 1)) kind rect (cells-len abytes) k -1 annots tags)
+                  (cells-append abytes wlbytes p k)))))
+        (set r (+ r 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 ef-links-held [^Cells wlinks ^Cells wlbytes ^:mut ^Cells annots ^:mut ^Cells abytes
+                                ^:mut ^Cells tags]
+  (comment "The file's link rows from the windows' (`ef-links-window`), as one")
+  (comment "render's `ef-links` writes them: the boxes' links then the inline")
+  (comment "SVGs', each in window order; a GoTo to the place of the first")
+  (comment "window's destination of its name (a window records an id only where")
+  (comment "it lays it out first, so its first record is the whole document's")
+  (comment "place), dropped where none has one, as `ef-anchor` drops it.")
+  (let [^I32 stride (ef-wl-stride) ^I32 n (quot (cells-len wlinks) stride)
+        ^Cells table (new-cells) ^:mut ^I32 r 0 ^:mut ^I32 dests 0]
+    (while (< r n)
+      (do (if (== (cells-at wlinks (* r stride)) 2) (set dests (+ dests 1)))
+          (set r (+ r 1))))
+    (if (> dests 0) (cells-fill table (+ (* dests 2) 1) -1))
+    (set r 0)
+    (while (< r n)
+      (let [^I32 at (* r stride)]
+        (if (== (cells-at wlinks at) 2)
+          (let [^I32 p (cells-at wlinks (+ at 7)) ^I32 k (cells-at wlinks (+ at 8))]
+            (if (> k 0)
+              (let [^I32 slots (cells-len table) ^:mut ^I32 slot (rem (ef-text-hash wlbytes p k) slots)
+                    ^:mut ^I32 search 1]
+                (while (== search 1)
+                  (let [^I32 had (cells-at table slot)]
+                    (if (< had 0)
+                      (do (cells-set table slot r) (set search 0))
+                      (let [^I32 hat (* had stride)]
+                        (if (== (text-eq wlbytes p k (cells-at wlinks (+ hat 7)) (cells-at wlinks (+ hat 8))) 1)
+                          (set search 0)
+                          (set slot (rem (+ slot 1) slots)))))))))))
+        (set r (+ r 1))))
+    (comment "The boxes' links a window at a time, the last window first.")
+    (let [^Cells starts (new-cells) ^:mut ^I32 w 0]
+      (set r 0)
+      (while (< r n)
+        (do (if (== (cells-at wlinks (* r stride)) 3) (cells-push starts r))
+            (set r (+ r 1))))
+      (cells-push starts n)
+      (set w (- (cells-len starts) 2))
+      (while (>= w 0)
+        (do (ef-links-take table wlinks wlbytes 0 (cells-at starts w) (cells-at starts (+ w 1)) annots abytes tags)
+            (set w (- w 1)))))
+    (comment "Then the inline SVGs' in window order.")
+    (ef-links-take table wlinks wlbytes 1 0 n annots abytes tags)
+    (return (quot (cells-len annots) (pd-annot-stride)))))
+
 (defn ^:pub ^I32 ef-widgets [^Cells geo ^I32 prog ^:mut ^Cells fields ^:mut ^Cells annots ^:mut ^Cells tags]
   (comment "Each form widget's annotation row (`nome.acroform`), after the")
   (comment "links: its border box flipped into the file's space the way a")
@@ -770,7 +961,7 @@
   (return (ef-file-early faces keeps kspan uni streams index sizes alphas imgbytes images patterns gforms gbytes
                          boxes nodes attrs text t rows baseurl placed windows links geo prog tags out preferences
                          fields job kids pgen gcx state psheet svgprepared frags paintimages borders (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
-                         (new-cells) (new-cells) 0)))
+                         (new-cells) (new-cells) 0 (new-cells) (new-cells) 0)))
 
 (defn ^:pub ^I32 ef-file-early [^Blobs faces ^Cells keeps ^Cells kspan ^Cells uni
                           ^Cells streams ^Cells index ^Cells sizes ^Cells alphas
@@ -782,7 +973,8 @@
                           ^Cells frags ^Cells paintimages ^Cells borders ^:mut ^Cells xref ^Cells pics
         ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst ^:mut ^Cells zhead
         ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks
-        ^Cells wmarks ^Cells wmbytes ^I32 held-marks]
+        ^Cells wmarks ^Cells wmbytes ^I32 held-marks
+        ^Cells wlinks ^Cells wlbytes ^I32 held-links]
   (comment "`ef-file-sheeted` into a file `ep-pages-file` may have begun (D1630:")
   (comment "`xref` holds the header's object zero and the content streams).")
   (if (<= (pd-pages index) 0) (return -1))
@@ -832,8 +1024,11 @@
     (if (== (pd-streams-file job) 1) (pw-flush out xref))
     (let [^:mut ^I32 bleeds 1]
       (if (> (jb-sheet-of job 0) 0) (set bleeds 0))
-      (ef-links boxes nodes attrs text baseurl frags placed windows links geo prog svgprepared annots abytes tags
-                paintimages borders bleeds))
+      (comment "EW9 (D1906, D1907): a windowed render's links, gathered by window.")
+      (if (== held-links 1)
+        (ef-links-held wlinks wlbytes annots abytes tags)
+        (ef-links boxes nodes attrs text baseurl frags placed windows links geo prog svgprepared annots abytes tags
+                  paintimages borders bleeds)))
     (if (> (af-widgets fields) 0) (ef-widgets geo prog fields annots tags))
     (comment "EW7 (f) (D1900): a windowed render's records, gathered by window.")
     (if (== held-marks 1)
@@ -1145,7 +1340,7 @@
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state
                           ^Cells recipe ^Cells font-sizes ^Cells lens]
   (return (ef-step steps colours borders radii paintimages lattice paintindex placed windows frags texts runs mode geo prog pages pictures svgprepared bgbase faces uni boxes nodes attrs text t rows baseurl links tags out limit-budget preferences job kids pgen gcx state recipe font-sizes lens (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
-                 (new-cells) (new-cells) (new-cells) (new-cells))))
+                 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
 
 (defn ^I32 ef-held-marks [^Cells pcarry]
   (comment "1 when EW5's loop gathered the bookmark records by window (D1900).")
@@ -1173,7 +1368,8 @@
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state
                           ^Cells recipe ^Cells font-sizes ^Cells lens
                           ^:mut ^Cells cursor-state ^:mut ^Cells index ^:mut ^Cells sizes ^:mut ^Cells psheet ^:mut ^Cells fxref ^:mut ^Cells pics ^:mut ^Cells kseen ^:mut ^Cells pairs ^:mut ^Cells cmap
-                          ^Cells pcarry ^:mut ^Cells wmarks ^:mut ^Cells wmbytes ^:mut ^Cells hs]
+                          ^Cells pcarry ^:mut ^Cells wmarks ^:mut ^Cells wmbytes ^:mut ^Cells hs
+                          ^:mut ^Cells wlinks ^:mut ^Cells wlbytes]
   (comment "`ef-emit-budget` with the job's inputs (`nome.pdfjob`), and the")
   (comment "file's last bytes handed to the host's sink (BG1a): a host that")
   (comment "installed one finds `out` empty and every byte in its sink.")
@@ -1181,7 +1377,7 @@
                                   texts runs mode geo prog pages pictures svgprepared bgbase faces uni boxes nodes
                                   attrs text t rows baseurl links tags out limit-budget preferences job kids pgen
                                   gcx state recipe font-sizes lens cursor-state index sizes psheet fxref pics kseen pairs cmap
-                                  pcarry wmarks wmbytes hs)]
+                                  pcarry wmarks wmbytes hs wlinks wlbytes)]
     (comment "D1884: but not a held file's prefix after a window that is not the")
     (comment "last; the next window appends to it (`ef-sinks`).")
     (if (== (ef-sinks cursor-state job) 1)
@@ -1198,7 +1394,8 @@
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state
                           ^Cells recipe ^Cells font-sizes ^Cells lens
                           ^:mut ^Cells cursor-state ^:mut ^Cells index ^:mut ^Cells sizes ^:mut ^Cells psheet ^:mut ^Cells fxref ^:mut ^Cells pics ^:mut ^Cells kseen ^:mut ^Cells pairs ^:mut ^Cells cmap
-                          ^Cells pcarry ^:mut ^Cells wmarks ^:mut ^Cells wmbytes ^:mut ^Cells hs]
+                          ^Cells pcarry ^:mut ^Cells wmarks ^:mut ^Cells wmbytes ^:mut ^Cells hs
+                          ^:mut ^Cells wlinks ^:mut ^Cells wlbytes]
   (comment "`ef-emit-job`'s file, held in `out` but for what `pw-flush` handed over.")
   (let [^Cells profiles (new-cells)]
     (jb-profile-table job profiles)
@@ -1271,6 +1468,10 @@
             (if (> (cells-len pcarry) 0)
               (ef-bookmarks-window boxes nodes attrs text t rows placed geo prog pages kids pgen gcx state
                                    pcarry cursor-state wmarks wmbytes))
+            (comment "EW9 (D1906, D1907): and its links and destinations, in every")
+            (comment "windowed render (D1818's, EW2's and EW5's).")
+            (ef-links-window boxes nodes attrs text baseurl frags placed windows links geo prog svgprepared
+                             paintimages borders job cursor-state wlinks wlbytes)
             (comment "D1884: a window that is not the last hands what it wrote to the")
             (comment "sink only when the file streams (`pd-streams-file`). A held file")
             (comment "(object streams, encryption, PDF/X, a PDF/A or UA claim) stays in")
@@ -1283,12 +1484,12 @@
                       gforms gbytes boxes nodes attrs text t rows baseurl placed windows links
                       geo prog tags out preferences fields job kids pgen gcx state psheet svgprepared frags
                       paintimages borders fxref pics zout ztmp zst zhead zprev zbest ztoks
-                      (new-cells) (new-cells) 0)))
+                      (new-cells) (new-cells) 0 (new-cells) (new-cells) 0)))
       (return (ef-file-early faces keeps kspan cmap streams index sizes alphas imgbytes images patterns
                       gforms gbytes boxes nodes attrs text t rows baseurl placed windows links
                       geo prog tags out preferences fields job kids pgen gcx state psheet svgprepared frags
                       paintimages borders fxref pics zout ztmp zst zhead zprev zbest ztoks
-                      wmarks wmbytes (ef-held-marks pcarry))))))
+                      wmarks wmbytes (ef-held-marks pcarry) wlinks wlbytes 1)))))
 
 (defn ^:pub ^I32 ef-emit [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                           ^Cells paintimages ^Cells lattice ^Cells paintindex
