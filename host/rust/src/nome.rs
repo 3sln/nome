@@ -3124,6 +3124,8 @@ impl Engine {
         if self.gens.len() != 1 || !memo.takes.is_empty() { return false; }
         let tag = self.gens.keys().next().unwrap();
         if !self.window_source(source, tag) { return false; }
+        // D1895: the windows' arenas are pages of their own, given back whole.
+        let _mapped = port::mapped_arenas();
         let mut win = Box::<GenWindow>::default();
         win.once = !self.gens[tag].replayable;
         win.streamed = streamed;
@@ -3206,6 +3208,8 @@ impl Engine {
         }
         let rows = pull::pl_resident(&mut ends);
         if pull::pl_over(rows) == 0 { return false; }
+        // D1895: the windows' arenas are pages of their own, given back whole.
+        let _mapped = port::mapped_arenas();
         let (a, b) = (port::cells_at(&span, 0) as usize, port::cells_at(&span, 1) as usize);
         let (head, tail) = (&source[..a], &source[b..]);
         let end = |ends: &mut port::Cells, r: i32| -> usize {

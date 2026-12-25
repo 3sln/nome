@@ -1179,3 +1179,134 @@ cli win; the fixed and declared forms at 10,000 (rust win/whole, go win).
 Then `--pages 100000` windowed (Rust) if the 50,000 run's ~26 min of CPU
 holds. The 30,312-page whole Rust run settles whether whole Rust fits
 under 12 GB; the ~76,000-page windowed runs settle the RSS growth of §15.3.
+
+## 16. Rust's windowed RSS: the cause and the fix (D1895, D1896, 2026-12-25)
+
+§15.3 found the Rust process's maximum RSS growing 0.189 MiB a page on the
+default eager route while its live heap stayed flat. This section finds
+the cause, fixes it and guards it. Probes, scripts and raw lines are in
+[data/d1895](data/d1895/). The probe is D1876's Rust probe with a sampler
+line after every window (live heap, RSS, footprint, the pages macOS
+counts *reusable*, malloc zone statistics), on main `02c630786`. The
+ledger is `financial.py --pages 2000` (1,977 pages) and `--pages 10000`
+(10,724), one render a process, with the PDF streamed to a FIFO.
+
+### 16.1 The cause
+
+* **The reusable pages are MEDIUM-zone pages.** At the window boundaries of
+  a 1,977-page render the live heap is 14-21 MiB. RSS climbs from 113 to
+  431 MiB. The footprint stays at 32-54 MiB, and the *reusable* pages
+  (freed, `MADV_FREE_REUSABLE`, still counted resident) climb from 66 to
+  364. `vmmap` late in the run shows `MALLOC_MEDIUM` 218 MiB plus 1.0 GiB
+  of empty medium regions, 344 MiB resident and 5.6 MiB dirty. The large
+  zone holds 21 MiB and small/tiny/nano under 10.
+* **What fills them:** the window arenas. A size histogram in the counting
+  allocator (`peakhist.rs`) counts 93,853 allocations of 32 KiB to 8 MiB
+  with 4-byte alignment (Cells), 25.0 GB in all, in one 1,977-page render.
+  That is about 2,000 a window step against a window peak of ~106 MiB.
+  Byte-aligned allocations (strings, Bytes) are 325 of them, 0.2 GB.
+* **Why freed blocks are not reused:** macOS malloc serves medium blocks
+  from a magazine per CPU core. The single render thread moves between
+  cores on this loaded machine. A window's frees go back to the regions'
+  own magazines, and the next window allocates from whichever core it runs
+  on. Each magazine ends up keeping a window's worth of pages. The
+  libmalloc knobs settle it (main, 1,977 pages, the same bytes):
+
+| Run | Max RSS MiB | Footprint MiB | Live MiB |
+|---|---:|---:|---:|
+| main | 386.0 | 70.9 | 119.2 |
+| `MallocMaxMagazines=1` (tiny/small only) | 488.4 | 87.7 | 119.2 |
+| `MallocMediumSpaceEfficient=1` | 337.8 | 70.3 | 119.2 |
+| `MallocMaxMediumMagazines=1` | **155.5** | 76.2 | 119.2 |
+| `MallocMediumZone=0` (medium sizes to the large zone, mmap) | **147.0** | 122.7 | 119.2 |
+
+  `malloc_zone_pressure_relief` after every window gave back 0 bytes.
+  These are not the arenas' growth patterns. The arena pool's bound,
+  D1884's held writer and the source string do not cause it either: the
+  live heap measures all of those flat.
+* **Recycling in the host did not fix it** (`stat1`-`stat7`):
+  * A per-thread cache of the dropped large Cells buffers, by power-of-two
+    class, taken by growth instead of `realloc`. It cut medium allocations
+    93,853 -> 8,700 but left RSS at 344-609 MiB. Released and trimmed
+    arenas, and the growth past 16 MiB, leak buffers out of the cache, and
+    the misses still reach every magazine.
+  * The same cache with exact quarter-octave classes took demand only in
+    its own class and kept 1 GiB of the wrong classes: live 1,126 MiB.
+  * Taking up to 8x the room gave small arenas big buffers: live 639 MiB.
+  
+  Any free-and-allocate of window size in the medium range reproduces
+  the retention.
+
+### 16.2 The fix (D1895)
+
+A windowed render (EW2's `render_eager`, BG2b-4's `render_windows`) holds
+`port::MappedArenas` for its window loop. While it is held, a Cells arena
+that grows to 32 KiB or more gets fresh pages straight from the system
+(`mmap`, rounded to 16 KiB). It gives them back whole (`munmap`) when it
+is dropped, grows again, trims or is released, so no allocator keeps a
+window's arenas for the next one. Smaller arenas, and every arena
+outside a windowed render, stay the heap `Vec` storage they were. Hosts
+without `mmap` (Windows, wasm) keep the heap. A Cells now holds a `Buf`
+(a `Vec<i32>`'s parts, or mapped pages) instead of a `Vec<i32>`. Storage
+changes only in `grow_to`, `shrink_to_fit` and `release`; the cells and
+their order do not, so the output is the same bytes. `port::mapped_bytes`
+reports the mapped bytes, now and at their peak, for any measurement
+whose heap counter cannot see them. The fix lives in the host because it
+is about the platform's allocator. Go, Java and C# grow through a
+collector whose heap the next window reuses (Go stayed within 1.4x its
+live heap, §15.3).
+
+Measured (Rust probe, 5-20 ms sampler for the joint heap + mapped peak;
+D1894's 10,724-page main row for the before):
+
+| Pages | Build | SHA-256 | Max RSS MiB | Footprint MiB | Live MiB (heap / mapped / joint) | RSS / live | CPU s | Instr G |
+|---:|---|---|---:|---:|---:|---:|---:|---:|
+| 1,977 | main | `41105df6...` | 386.0 | 70.9 | 119.2 / — / 119.2 | 3.24x | 50.6 | 819.2 |
+| 1,977 | D1895 | `41105df6...` | 171.2 | 132.5 | 28.7 / 109.7 / 125.5 | 1.36x | 54.7 | 842.2 |
+| 10,724 | main (D1894) | `6503765b...` | 2,025 | 446 | 162.1 | 12.5x | 222.4 | 3,743 |
+| 10,724 | D1895 | `6503765b...` | 255.1 | 153.8 | 129.2 / 95.8 / 157.2 | 1.62x | 250.7 | 3,849.5 |
+
+* **RSS:** -56% at 1,977 pages and -87% at 10,724. The marginal is
+  0.0096 MiB a page (was 0.189), next to a joint-live marginal of 0.0036.
+  At the window boundaries of the 10,724-page run RSS levels off, from
+  141 to 180 MiB over 430 window steps, while the live heap holds the
+  60 MiB source. What remains above live is the heap's own medium use
+  (the window and parse strings, ~1 MB each a window step) plus the
+  resident source. RSS/live is 1.36x at 1,977 pages and 1.62x at 10,724,
+  near the ~1.5x target but a little over it at 10,724.
+* **Footprint:** 446 -> 154 MiB at 10,724 pages (0.98x live). At 1,977
+  pages it rises 71 -> 133 MiB, because mapped pages are dirty while held
+  where the medium zone's were reusable. It is the window's peak and
+  stays flat.
+* **CPU:** +2.8% instructions on both sizes (a page fault for each fresh
+  16 KiB and an `mmap`/`munmap` pair for each large arena, where the
+  medium zone reused warm pages).
+* **Projected:** at the measured marginal, ~76,000 windowed pages hold
+  ~0.9 GB RSS for ~480 MiB live, not ~14 GB (§15.4). Not run: 30,312
+  pages (the disk stayed at 2.8-4.3 GiB free).
+* **Bytes:** the probe's hashes equal D1894's at both sizes. The four-host
+  inventory is in the D1895 row.
+
+### 16.3 The guard (D1896)
+
+`bb limits`' `window-rss` row (`window_rss_scenario` in
+`kin/scripts/limits.rs`, Rust) renders ~300- and ~1,200-page ledgers on
+the default windowed route, each in a fresh process. Each process reports
+the heap's peak (the harness's counting allocator), the mapped arenas'
+peak and the maximum resident set. The row fails in two cases:
+
+* RSS grows from the smaller to the larger by more than 1.5x the live
+  growth plus 32 MiB;
+* the larger's RSS is over 1.5x its live data plus 64 MiB.
+
+The 1,200-page ledger has four times the windows. On this machine:
+
+| Tree | RSS 300 -> 1,200 MiB | Live MiB | Verdict |
+|---|---:|---:|---|
+| D1895 | 157 -> 158 (also 158 -> 160) | 144 -> 119 | ok (grew 1, at most 32; 1.32x live) |
+| `mapped_arenas` never maps (main's storage) | 301 -> 394 | 110 -> 105 | FAIL |
+
+The mutants are in the D1896 row. Allocators that reuse a freed window
+(Linux glibc's single arena) pass either way. The no-mapping mutant
+stays green on Linux (154 -> 132 MiB, 1.25x live), so the row guards the
+hosts whose allocator does not reuse the window (macOS).

@@ -2121,7 +2121,7 @@
     "pub fn zlib_each(raw: &Cells, spans: &Cells, streams: &mut Cells, lens: &mut Cells) -> i32",
     "pub merge: fn(&[u8]",
     "pub struct Cells",
-    "pub struct Cells { v: Vec<i32>, }",
+    "pub struct Cells { v: Buf, }",
     "pub struct Emission<'a>",
     "pub struct Emission<'a> { sink: &'a mut dyn FnMut(&[u8]) -> std::io::Result<()>, spill: &'a mut dyn SpillStore, written: u64, spilled: u64, buf: Vec<u8>, }",
     "pub struct EmissionScope<'a>",

@@ -1,0 +1,3 @@
+no-mapping rc=1 RED FAIL window-rss: the process kept what its windows freed -- resident 309 -> 456 MiB for live 111 -> 105 MiB (4x the windows; grew 147, at most 32; the larger 4.33x live)
+no-munmap rc=1 RED FAIL window-rss: the process kept what its windows freed -- resident 4286 -> 9744 MiB for live 144 -> 119 MiB (4x the windows; grew 5457, at most 32; the larger 81.55x live)
+eager-route-unguarded rc=1 RED FAIL window-rss: the process kept what its windows freed -- resident 343 -> 513 MiB for live 111 -> 105 MiB (4x the windows; grew 171, at most 32; the larger 4.87x live)

@@ -352,6 +352,46 @@ if [ -z "$selection" ] || [ "$selection" = memory ]; then
     *) echo "  FAIL memory-arenas: $arenas"; exit 1 ;;
   esac
 fi
+# D1896: A WINDOWED RENDER'S PROCESS DOES NOT GROW WITH ITS WINDOWS, on Rust.
+# D1894 found the default eager route's live data flat (one window and the
+# source) while the process's resident set grew 0.19 MiB a page: each window's
+# arenas, freed into macOS malloc's per-core medium magazines, were not reused
+# by the next window, which allocated from another core's (D1895 maps them
+# instead, `port::MappedArenas`). Two financial ledgers, ~300 and ~1,200 pages
+# (four times the windows), each through `window_rss_scenario` in a fresh
+# process: the maximum resident set may grow from the smaller to the larger by
+# 1.5x what the live data grew (the heap's peak plus the mapped arenas' peak:
+# the source's bytes, a window's size) plus 32 MiB, and the larger's resident
+# set must stay within 1.5x its live data plus 64 MiB (the program, its fonts
+# and the heap's own slack). Main before D1895 held 301 -> 394 MiB for ~110 MiB
+# live on macOS (+93 MiB for 4x the windows); D1895 158 -> 160 for ~120-144.
+# Allocators that reuse a freed window (Linux glibc) pass either way; the row
+# guards the hosts where they do not.
+if [ -z "$selection" ] || [ "$selection" = window-rss ]; then
+  for n in 300 1200; do
+    python3 bench/stress/financial.py --pages $n -o "$work/window-rss-$n.html" 2> /dev/null
+  done
+  w1=$(cd "$work/rust" && "$nome_cap" 600 ./prog window-rss "$work/window-rss-300.html")
+  w2=$(cd "$work/rust" && "$nome_cap" 900 ./prog window-rss "$work/window-rss-1200.html")
+  if python3 - "$w1" "$w2" <<'PY'
+import re, sys
+def parse(s):
+    kv = dict(re.findall(r'(\w+)=(\d+)', s))
+    if not all(k in kv for k in ('bytes', 'heap', 'mapped', 'rss')) or int(kv['bytes']) == 0:
+        print('  FAIL window-rss: no render: %s' % s); sys.exit(1)
+    return int(kv['heap']) + int(kv['mapped']), int(kv['rss'])
+M = 1048576.0
+(l1, r1), (l2, r2) = parse(sys.argv[1]), parse(sys.argv[2])
+grow, allowed = (r2 - r1) / M, 1.5 * max(l2 - l1, 0) / M + 32
+ratio_ok = r2 / M <= 1.5 * l2 / M + 64
+msg = 'resident %.0f -> %.0f MiB for live %.0f -> %.0f MiB (4x the windows; grew %.0f, at most %.0f; the larger %.2fx live)' % (
+    r1 / M, r2 / M, l1 / M, l2 / M, grow, allowed, r2 / max(l2, 1))
+if grow > allowed or not ratio_ok:
+    print('  FAIL window-rss: the process kept what its windows freed -- ' + msg); sys.exit(1)
+print('  ok   window-rss: a windowed render keeps none of its windows -- ' + msg)
+PY
+  then :; else exit 1; fi
+fi
 if [ -z "$selection" ]; then
 for scenario in prod-tree-100k prod-template-100k; do
  run_all "$scenario"

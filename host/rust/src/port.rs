@@ -72,6 +72,264 @@ pub fn blob_i16(b: &[u8], i: i32) -> i32 {
 // mutably and then immutably while that borrow lives. Bind the read to a
 // `let` first. The generated Rust is compiled by the identity gate, so this
 // is caught at the gate rather than in somebody's build.
+// THE WINDOWS' ARENAS ARE PAGES OF THEIR OWN (D1895). A windowed render (EW2's
+// eager windows, BG2b-4's generator windows) builds every window as a fresh
+// small document and drops it: some two thousand arenas a window grow past
+// 32 KiB, through 16 MiB -- macOS malloc's MEDIUM range, whose blocks come
+// from a magazine per CPU core. The render thread moves between cores on a
+// loaded machine, so window n+1 allocates from a magazine whose regions
+// window n's frees did not reach (those went back to their regions' own
+// magazines, marked reusable and still counted resident): the process kept
+// 0.19 MiB of RSS a page while its live heap stayed flat (D1894: 2,025 MiB
+// RSS for 162 MiB live at 10,724 pages; `MallocMaxMediumMagazines=1` alone
+// held 1,977 pages to 1.3x live, D1895). While a windowed render runs
+// (`MappedArenas`), an arena that grows to 32 KiB or more takes its storage
+// straight from the system (`mmap`) and gives it back whole when it is
+// dropped or grows again (`munmap`): no allocator holds it between windows.
+// NOT LOGIC: no cell changes, only where the cells are stored (the output is
+// the same bytes; `bb limits`' `window-rss` row holds the RSS to the live
+// heap). Off a windowed render, and where there is no `mmap` (Windows,
+// wasm), an arena is the heap's `Vec` storage it always was. Go, Java and C#
+// grow through a collector whose heap the next window reuses (Go stayed
+// within 1.4x its live heap in D1894).
+const MAP_MIN_BYTES: usize = 32 << 10;
+const MAP_GRAIN: usize = 16 << 10;
+
+#[cfg(unix)]
+mod pages {
+    extern "C" {
+        fn mmap(addr: *mut u8, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut u8;
+        fn munmap(addr: *mut u8, len: usize) -> i32;
+    }
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
+    const MAP_ANON: i32 = 0x1000;
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
+    const MAP_ANON: i32 = 0x20;
+    /// `bytes` of fresh zeroed pages (PROT_READ | PROT_WRITE, MAP_PRIVATE |
+    /// MAP_ANON), or None: the caller takes the heap instead.
+    pub(crate) fn map(bytes: usize) -> Option<*mut i32> {
+        let p = unsafe { mmap(std::ptr::null_mut(), bytes, 1 | 2, 2 | MAP_ANON, -1, 0) };
+        if p.is_null() || p as isize == -1 { None } else { Some(p as *mut i32) }
+    }
+    pub(crate) fn unmap(p: *mut i32, bytes: usize) {
+        unsafe { munmap(p as *mut u8, bytes); }
+    }
+}
+#[cfg(not(unix))]
+mod pages {
+    pub(crate) fn map(_bytes: usize) -> Option<*mut i32> { None }
+    pub(crate) fn unmap(_p: *mut i32, _bytes: usize) {}
+}
+
+thread_local! {
+    static MAPPING: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+static MAPPED_LIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static MAPPED_PEAK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The bytes of arena storage mapped now, and the most since the last
+/// `mapped_reset`: what a heap counter does not see of a windowed render.
+pub(crate) fn mapped_bytes() -> (usize, usize) {
+    use std::sync::atomic::Ordering::Relaxed;
+    (MAPPED_LIVE.load(Relaxed), MAPPED_PEAK.load(Relaxed))
+}
+
+pub(crate) fn mapped_reset() {
+    use std::sync::atomic::Ordering::Relaxed;
+    MAPPED_PEAK.store(MAPPED_LIVE.load(Relaxed), Relaxed);
+}
+
+fn mapping() -> bool {
+    MAPPING.try_with(|m| m.get() > 0).unwrap_or(false)
+}
+
+/// While held, the thread's arenas of 32 KiB or more are mapped pages of
+/// their own (see `MAP_MIN_BYTES`); nested holds are one.
+pub(crate) struct MappedArenas(());
+
+pub(crate) fn mapped_arenas() -> MappedArenas {
+    let _ = MAPPING.try_with(|m| m.set(m.get() + 1));
+    MappedArenas(())
+}
+
+impl Drop for MappedArenas {
+    fn drop(&mut self) {
+        let _ = MAPPING.try_with(|m| m.set(m.get().saturating_sub(1)));
+    }
+}
+
+/// An arena's storage: a heap `Vec<i32>`'s parts, or mapped pages
+/// (`mapped`). Storage changes only in `grow_to`, `shrink_to_fit` and
+/// `release`.
+pub(crate) struct Buf {
+    ptr: std::ptr::NonNull<i32>,
+    len: usize,
+    cap: usize,
+    mapped: bool,
+}
+
+// SAFETY: a Buf owns its storage as a Vec<i32> does.
+unsafe impl Send for Buf {}
+unsafe impl Sync for Buf {}
+
+impl Default for Buf {
+    fn default() -> Buf {
+        Buf { ptr: std::ptr::NonNull::dangling(), len: 0, cap: 0, mapped: false }
+    }
+}
+
+impl Buf {
+    fn from_vec(v: Vec<i32>) -> Buf {
+        let mut v = std::mem::ManuallyDrop::new(v);
+        let (len, cap) = (v.len(), v.capacity());
+        Buf { ptr: std::ptr::NonNull::new(v.as_mut_ptr()).unwrap(), len, cap, mapped: false }
+    }
+
+    /// The heap-held storage as the Vec it is; whoever takes it gives the
+    /// parts back through `set`.
+    unsafe fn as_vec(&self) -> std::mem::ManuallyDrop<Vec<i32>> {
+        std::mem::ManuallyDrop::new(Vec::from_raw_parts(self.ptr.as_ptr(), self.len, self.cap))
+    }
+
+    // These parts, the old ones neither freed nor dropped.
+    fn set(&mut self, b: Buf) {
+        let b = std::mem::ManuallyDrop::new(b);
+        self.ptr = b.ptr;
+        self.len = b.len;
+        self.cap = b.cap;
+        self.mapped = b.mapped;
+    }
+
+    // The storage given back; the Buf is empty.
+    fn release(&mut self) {
+        if self.mapped {
+            pages::unmap(self.ptr.as_ptr(), self.cap * 4);
+            MAPPED_LIVE.fetch_sub(self.cap * 4, std::sync::atomic::Ordering::Relaxed);
+        } else if self.cap > 0 {
+            unsafe { drop(std::mem::ManuallyDrop::into_inner(self.as_vec())); }
+        }
+        self.set(Buf::default());
+    }
+
+    /// A header over the same storage, for a `ManuallyDrop` view only.
+    unsafe fn alias(&self) -> Buf {
+        Buf { ptr: self.ptr, len: self.len, cap: self.cap, mapped: self.mapped }
+    }
+
+    pub(crate) fn len(&self) -> usize { self.len }
+    pub(crate) fn capacity(&self) -> usize { self.cap }
+    pub(crate) fn as_ptr(&self) -> *const i32 { self.ptr.as_ptr() }
+    pub(crate) fn as_mut_ptr(&mut self) -> *mut i32 { self.ptr.as_ptr() }
+    pub(crate) unsafe fn set_len(&mut self, n: usize) { self.len = n; }
+    pub(crate) fn clear(&mut self) { self.len = 0; }
+    pub(crate) fn truncate(&mut self, n: usize) { if n < self.len { self.len = n; } }
+
+    // Empty storage for `cap` cells: pages while the thread holds
+    // `MappedArenas` and the room is MAP_MIN_BYTES or more, else the heap.
+    fn fresh(cap: usize) -> Buf {
+        if cap * 4 >= MAP_MIN_BYTES && mapping() {
+            let bytes = (cap * 4 + MAP_GRAIN - 1) / MAP_GRAIN * MAP_GRAIN;
+            if let Some(p) = pages::map(bytes) {
+                use std::sync::atomic::Ordering::Relaxed;
+                let now = MAPPED_LIVE.fetch_add(bytes, Relaxed) + bytes;
+                MAPPED_PEAK.fetch_max(now, Relaxed);
+                return Buf { ptr: std::ptr::NonNull::new(p).unwrap(), len: 0, cap: bytes / 4, mapped: true };
+            }
+        }
+        Buf::from_vec(Vec::with_capacity(cap))
+    }
+
+    // Room for `cap` cells in all, the cells kept.
+    fn grow_to(&mut self, cap: usize) {
+        if cap <= self.cap { return; }
+        if !self.mapped && !(cap * 4 >= MAP_MIN_BYTES && mapping()) {
+            // The heap's own `realloc`, as before D1895.
+            let mut v = unsafe { self.as_vec() };
+            let len = v.len();
+            v.reserve_exact(cap - len);
+            self.set(Buf::from_vec(std::mem::ManuallyDrop::into_inner(v)));
+            return;
+        }
+        let mut b = Buf::fresh(cap);
+        unsafe { std::ptr::copy_nonoverlapping(self.ptr.as_ptr(), b.ptr.as_ptr(), self.len); }
+        b.len = self.len;
+        self.release();
+        self.set(b);
+    }
+
+    pub(crate) fn reserve_exact(&mut self, n: usize) {
+        if self.len + n > self.cap { self.grow_to(self.len + n); }
+    }
+
+    // `Vec`'s own amortised growth, for the pushes that do not ask first.
+    fn reserve(&mut self, n: usize) {
+        if self.len + n > self.cap { self.grow_to((self.len + n).max(self.cap * 2).max(8)); }
+    }
+
+    pub(crate) fn push(&mut self, v: i32) {
+        if self.len == self.cap { self.reserve(1); }
+        unsafe { self.ptr.as_ptr().add(self.len).write(v); }
+        self.len += 1;
+    }
+
+    pub(crate) fn extend_from_slice(&mut self, s: &[i32]) {
+        self.reserve(s.len());
+        unsafe { std::ptr::copy_nonoverlapping(s.as_ptr(), self.ptr.as_ptr().add(self.len), s.len()); }
+        self.len += s.len();
+    }
+
+    pub(crate) fn resize(&mut self, n: usize, v: i32) {
+        if n > self.len {
+            self.reserve(n - self.len);
+            for i in self.len..n { unsafe { self.ptr.as_ptr().add(i).write(v); } }
+        }
+        self.len = n;
+    }
+
+    pub(crate) fn shrink_to_fit(&mut self) {
+        if self.cap == self.len { return; }
+        if !self.mapped {
+            let mut v = unsafe { self.as_vec() };
+            v.shrink_to_fit();
+            self.set(Buf::from_vec(std::mem::ManuallyDrop::into_inner(v)));
+            return;
+        }
+        let mut b = Buf::fresh(self.len);
+        if b.cap >= self.cap { return; }
+        unsafe { std::ptr::copy_nonoverlapping(self.ptr.as_ptr(), b.ptr.as_ptr(), self.len); }
+        b.len = self.len;
+        self.release();
+        self.set(b);
+    }
+}
+
+impl Extend<i32> for Buf {
+    fn extend<I: IntoIterator<Item = i32>>(&mut self, it: I) {
+        for v in it { self.push(v); }
+    }
+}
+
+impl Drop for Buf {
+    fn drop(&mut self) { self.release(); }
+}
+
+impl Clone for Buf {
+    fn clone(&self) -> Buf {
+        let mut b = Buf::fresh(self.len);
+        b.extend_from_slice(self);
+        b
+    }
+}
+
+impl std::ops::Deref for Buf {
+    type Target = [i32];
+    fn deref(&self) -> &[i32] { unsafe { std::slice::from_raw_parts(self.ptr.as_ptr(), self.len) } }
+}
+
+impl std::ops::DerefMut for Buf {
+    fn deref_mut(&mut self) -> &mut [i32] { unsafe { std::slice::from_raw_parts_mut(self.ptr.as_ptr(), self.len) } }
+}
+
 /// CLONEABLE, which Rust needs and the other three get for nothing: SPEC
 /// §5.3 rule 7 puts one parsed stylesheet in two positions of the cascade,
 /// and a host that cannot alias the arenas has to copy them. What is saved
@@ -79,7 +337,7 @@ pub fn blob_i16(b: &[u8], i: i32) -> i32 {
 /// which is what the rule is about.
 #[derive(Clone)]
 pub struct Cells {
-    v: Vec<i32>,
+    v: Buf,
 }
 
 // A SCRATCH POOL (`path-to-10x.md` K4, track CP S-A). The engine makes a
@@ -97,7 +355,7 @@ const POOL_MAX: usize = 256;
 const POOL_CELLS: usize = 1 << 12;
 
 thread_local! {
-    static POOL: std::cell::RefCell<Vec<Vec<i32>>> =
+    static POOL: std::cell::RefCell<Vec<Buf>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -157,7 +415,7 @@ pub fn cells_set(c: &mut Cells, i: i32, v: i32) {
 pub fn cells_push(c: &mut Cells, v: i32) -> i32 {
     let len = c.v.len();
     if len == c.v.capacity() {
-        arena_reserve(&mut c.v, 1);
+        buf_reserve(&mut c.v, 1);
     }
     // D1691: `Vec::push` less its own capacity check, which the line above
     // has made (and grown through `arena_reserve`, so the ceiling holds):
@@ -183,7 +441,7 @@ pub fn cells_drop(c: &mut Cells, n: i32) {
 // capacity. The buffer is not offered to the scratch pool: the arenas this
 // is for are far past its bound.
 pub fn cells_release(c: &mut Cells) {
-    c.v = Vec::new();
+    c.v = Buf::default();
 }
 
 // @kin:link:form:cells-swap: {:template "crate::port::cells_swap({0}, {1})" :arity 2}
@@ -201,7 +459,7 @@ pub fn cells_fill(c: &mut Cells, n: i32, v: i32) -> i32 {
     if n > 0 {
         let len = c.v.len() + n as usize;
         if len > c.v.capacity() {
-            arena_reserve(&mut c.v, n as usize);
+            buf_reserve(&mut c.v, n as usize);
         }
         c.v.resize(len, v);
     }
@@ -215,7 +473,7 @@ pub fn cells_fill(c: &mut Cells, n: i32, v: i32) -> i32 {
 pub fn cells_append(c: &mut Cells, from: &Cells, at: i32, n: i32) -> i32 {
     if n > 0 {
         if c.v.len() + n as usize > c.v.capacity() {
-            arena_reserve(&mut c.v, n as usize);
+            buf_reserve(&mut c.v, n as usize);
         }
         c.v.extend_from_slice(&from.v[at as usize..(at as usize + n as usize)]);
     }
@@ -263,6 +521,22 @@ pub fn arena_reserve<T>(v: &mut Vec<T>, n: usize) {
         v.reserve_exact(want - len);
     }
 }
+
+// `arena_reserve` for a Cells' storage (D1895): the same ceiling and rule.
+#[cold]
+#[inline(never)]
+fn buf_reserve(v: &mut Buf, n: usize) {
+    let (len, cap) = (v.len(), v.capacity());
+    if len + n > ARENA_CEILING {
+        arena_refused((len + n) as i64);
+    }
+    if len + n > cap {
+        let step = if cap >= ARENA_GROW_SLOW { cap + cap / 4 } else { cap.saturating_mul(2) };
+        let want = (len + n).max(step).max(8).min(ARENA_CEILING);
+        v.reserve_exact(want - len);
+    }
+}
+
 
 // D1758: where an arena's growth turns from doubling to a quarter more (in
 // cells or bytes): 1,048,576, 4 MiB of cells. The four hosts' one number.
@@ -972,7 +1246,7 @@ thread_local! {
 pub fn zlib_each(raw: &Cells, spans: &Cells, streams: &mut Cells, lens: &mut Cells) -> i32 {
     let Some(zlib) = ZLIB.get().copied() else { return 0 };
     let n = spans.v.len() / 2;
-    let outs: Vec<std::sync::Mutex<Vec<i32>>> = (0..n).map(|_| std::sync::Mutex::new(Vec::new())).collect();
+    let outs: Vec<std::sync::Mutex<Buf>> = (0..n).map(|_| std::sync::Mutex::new(Buf::default())).collect();
     par_for(n, &|i| {
         let (at, len) = (spans.v[2 * i] as usize, spans.v[2 * i + 1] as usize);
         let out = ZLIB_SCRATCH.with(|s| {
@@ -988,7 +1262,7 @@ pub fn zlib_each(raw: &Cells, spans: &Cells, streams: &mut Cells, lens: &mut Cel
     for o in outs {
         let o = o.into_inner().unwrap_or_else(|p| p.into_inner());
         lens.v.push(o.len() as i32);
-        arena_reserve(&mut streams.v, o.len());
+        buf_reserve(&mut streams.v, o.len());
         streams.v.extend_from_slice(&o);
     }
     1
@@ -1018,7 +1292,7 @@ thread_local! {
 /// (`TestPageTapeJobsGiveKinsBytes`). K-PAR (parallel-pages.md §7) would let
 /// the generated job take `&Cells` and retire this.
 fn shared_view(c: &Cells) -> std::mem::ManuallyDrop<Cells> {
-    std::mem::ManuallyDrop::new(Cells { v: unsafe { Vec::from_raw_parts(c.v.as_ptr() as *mut i32, c.v.len(), c.v.capacity()) } })
+    std::mem::ManuallyDrop::new(Cells { v: unsafe { c.v.alias() } })
 }
 
 thread_local! {
@@ -1055,7 +1329,7 @@ pub fn tape_each(lattice: &Cells, first: i32, end: i32, mode: i32, index: &Cells
     // borrows, immediately before this call; nothing writes them.
     let inp: Vec<&Cells> = inputs.iter().map(|p| unsafe { &**p }).collect();
     let n = (end - first).max(0) as usize;
-    let outs: Vec<std::sync::Mutex<Vec<i32>>> = (0..n).map(|_| std::sync::Mutex::new(Vec::new())).collect();
+    let outs: Vec<std::sync::Mutex<Buf>> = (0..n).map(|_| std::sync::Mutex::new(Buf::default())).collect();
     par_for(n, &|i| {
         let mut v: Vec<std::mem::ManuallyDrop<Cells>> = inp.iter().map(|c| shared_view(c)).collect();
         let (mut la, mut ix, mut ge, mut ta) = (shared_view(lattice), shared_view(index), shared_view(geo), shared_view(tags));
@@ -1074,7 +1348,7 @@ pub fn tape_each(lattice: &Cells, first: i32, end: i32, mode: i32, index: &Cells
         let o = o.into_inner().unwrap_or_else(|p| p.into_inner());
         spans.v.push(tapes.v.len() as i32);
         spans.v.push(o.len() as i32);
-        arena_reserve(&mut tapes.v, o.len());
+        buf_reserve(&mut tapes.v, o.len());
         tapes.v.extend_from_slice(&o);
     }
     1
@@ -1103,7 +1377,7 @@ pub fn font_each(faces: &[&[u8]], keeps: &Cells, kspan: &Cells, uni: &Cells, fla
                  recs: &mut Cells, rspans: &mut Cells) -> i32 {
     let Some(job) = FONT_JOB.get().copied() else { return 0 };
     let n = faces.len();
-    let outs: Vec<std::sync::Mutex<Vec<i32>>> = (0..n).map(|_| std::sync::Mutex::new(Vec::new())).collect();
+    let outs: Vec<std::sync::Mutex<Buf>> = (0..n).map(|_| std::sync::Mutex::new(Buf::default())).collect();
     par_for(n, &|i| {
         let (mut ke, mut ks, mut un) = (shared_view(keeps), shared_view(kspan), shared_view(uni));
         let mut rec = Cells::new();
@@ -1117,8 +1391,8 @@ pub fn font_each(faces: &[&[u8]], keeps: &Cells, kspan: &Cells, uni: &Cells, fla
     });
     // D1758: `recs` held at every unit's rows summed, at once, not grown a
     // unit at a time past them.
-    let outs: Vec<Vec<i32>> = outs.into_iter().map(|o| o.into_inner().unwrap_or_else(|p| p.into_inner())).collect();
-    arena_reserve(&mut recs.v, outs.iter().map(|o| o.len()).sum());
+    let outs: Vec<Buf> = outs.into_iter().map(|o| o.into_inner().unwrap_or_else(|p| p.into_inner())).collect();
+    buf_reserve(&mut recs.v, outs.iter().map(|o| o.len()).sum());
     for o in outs {
         rspans.v.push(recs.v.len() as i32);
         rspans.v.push(o.len() as i32);
@@ -1149,7 +1423,7 @@ pub fn raster_each(tapes: &Cells, spans: &Cells, faces: &[&[u8]], data: &Cells, 
                    dpi: i32, n: i32, outs: &mut Cells, ospans: &mut Cells) -> i32 {
     let Some(job) = RASTER_JOB.get().copied() else { return 0 };
     let n = n.max(0) as usize;
-    let res: Vec<std::sync::Mutex<Vec<i32>>> = (0..n).map(|_| std::sync::Mutex::new(Vec::new())).collect();
+    let res: Vec<std::sync::Mutex<Buf>> = (0..n).map(|_| std::sync::Mutex::new(Buf::default())).collect();
     par_for(n, &|i| {
         let (mut ta, mut sp, mut da, mut ro) = (shared_view(tapes), shared_view(spans), shared_view(data), shared_view(rows));
         let mut out = Cells::new();
@@ -1160,7 +1434,7 @@ pub fn raster_each(tapes: &Cells, spans: &Cells, faces: &[&[u8]], data: &Cells, 
         let o = o.into_inner().unwrap_or_else(|p| p.into_inner());
         ospans.v.push(outs.v.len() as i32);
         ospans.v.push(o.len() as i32);
-        arena_reserve(&mut outs.v, o.len());
+        buf_reserve(&mut outs.v, o.len());
         outs.v.extend_from_slice(&o);
     }
     1
@@ -1256,7 +1530,7 @@ pub fn raster_backend_failed(name: &str, w: i32, h: i32, why: &str) -> ! {
 pub fn raster_backend_draw(stream: &Cells, w: i32, h: i32, dpi: i32, space: i32, out: &mut Cells) -> i32 {
     let Some(r) = current_raster() else { raster_backend_failed("", w, h, "no raster backend is installed") };
     let mut bytes = Vec::with_capacity(stream.v.len() * 4);
-    for &v in &stream.v { bytes.extend_from_slice(&(v as u32).to_le_bytes()); }
+    for &v in stream.v.iter() { bytes.extend_from_slice(&(v as u32).to_le_bytes()); }
     let cs = if space == 1 { "linear-srgb" } else { "srgb" };
     let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         r.backend.render(&bytes, w.max(0) as u32, h.max(0) as u32, dpi.max(0) as u32, cs)
@@ -1276,7 +1550,7 @@ pub fn raster_backend_draw(stream: &Cells, w: i32, h: i32, dpi: i32, space: i32,
         raster_backend_failed(r.backend.name(), w, h,
             &format!("it answered {} bytes, not {} (width x height x 4 premultiplied RGBA)", px.len(), want));
     }
-    arena_reserve(&mut out.v, px.len());
+    buf_reserve(&mut out.v, px.len());
     out.v.extend(px.iter().map(|&b| b as i32));
     0
 }
@@ -1347,7 +1621,7 @@ fn shared_view_mut(c: *mut Cells) -> std::mem::ManuallyDrop<Cells> {
     // SAFETY: `c` came from a live `&mut Cells` in the kin function that
     // called `text_inputs` and then `text_each`, which is still running.
     let c = unsafe { &*c };
-    std::mem::ManuallyDrop::new(Cells { v: unsafe { Vec::from_raw_parts(c.v.as_ptr() as *mut i32, c.v.len(), c.v.capacity()) } })
+    std::mem::ManuallyDrop::new(Cells { v: unsafe { c.v.alias() } })
 }
 
 // @kin:link:form:text-each: {:template "crate::port::text_each({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7})" :arity 8}
@@ -1374,7 +1648,7 @@ pub fn text_each(lifted: &Cells, t: &[u8], faces: &[&[u8]], root: i32, rmode: i3
     impl Ptrs { fn all(&self) -> &[*mut Cells] { &self.0 } }
     let ptrs = Ptrs(inputs);
     let n = units.max(0) as usize;
-    let res: Vec<std::sync::Mutex<Vec<i32>>> = (0..n).map(|_| std::sync::Mutex::new(Vec::new())).collect();
+    let res: Vec<std::sync::Mutex<Buf>> = (0..n).map(|_| std::sync::Mutex::new(Buf::default())).collect();
     par_for(n, &|i| {
         let mut v: Vec<std::mem::ManuallyDrop<Cells>> = ptrs.all().iter().map(|&c| shared_view_mut(c)).collect();
         let mut li = shared_view(lifted);
@@ -1401,7 +1675,7 @@ pub fn text_each(lifted: &Cells, t: &[u8], faces: &[&[u8]], root: i32, rmode: i3
         let o = o.into_inner().unwrap_or_else(|p| p.into_inner());
         ospans.v.push(outs.v.len() as i32);
         ospans.v.push(o.len() as i32);
-        arena_reserve(&mut outs.v, o.len());
+        buf_reserve(&mut outs.v, o.len());
         outs.v.extend_from_slice(&o);
     }
     1
@@ -1429,7 +1703,7 @@ pub fn rows_each(boxes: &Cells, nodes: &Cells, t: &[u8], rows: &Cells, sizes: &C
                  units: i32, recs: &mut Cells, rspans: &mut Cells) -> i32 {
     let Some(job) = ROWS_JOB.get().copied() else { return 0 };
     let n = units.max(0) as usize;
-    let outs: Vec<std::sync::Mutex<Vec<i32>>> = (0..n).map(|_| std::sync::Mutex::new(Vec::new())).collect();
+    let outs: Vec<std::sync::Mutex<Buf>> = (0..n).map(|_| std::sync::Mutex::new(Buf::default())).collect();
     par_for(n, &|i| {
         let (mut bo, mut no, mut ro) = (shared_view(boxes), shared_view(nodes), shared_view(rows));
         let (mut si, mut le, mut di) = (shared_view(sizes), shared_view(lens), shared_view(dims));
@@ -1439,8 +1713,8 @@ pub fn rows_each(boxes: &Cells, nodes: &Cells, t: &[u8], rows: &Cells, sizes: &C
     });
     // D1758: `recs` held at every unit's rows summed, at once, not grown a
     // unit at a time past them.
-    let outs: Vec<Vec<i32>> = outs.into_iter().map(|o| o.into_inner().unwrap_or_else(|p| p.into_inner())).collect();
-    arena_reserve(&mut recs.v, outs.iter().map(|o| o.len()).sum());
+    let outs: Vec<Buf> = outs.into_iter().map(|o| o.into_inner().unwrap_or_else(|p| p.into_inner())).collect();
+    buf_reserve(&mut recs.v, outs.iter().map(|o| o.len()).sum());
     for o in outs {
         rspans.v.push(recs.v.len() as i32);
         rspans.v.push(o.len() as i32);
@@ -1498,7 +1772,7 @@ pub fn facts_each(parents: &Cells, t: &[u8], dims: &Cells, units: i32, recs: &mu
     // borrows, immediately before this call; nothing writes them.
     let inp: Vec<&Cells> = inputs.iter().map(|p| unsafe { &**p }).collect();
     let n = units.max(0) as usize;
-    let outs: Vec<std::sync::Mutex<Vec<i32>>> = (0..n).map(|_| std::sync::Mutex::new(Vec::new())).collect();
+    let outs: Vec<std::sync::Mutex<Buf>> = (0..n).map(|_| std::sync::Mutex::new(Buf::default())).collect();
     par_for(n, &|i| {
         let mut v: Vec<std::mem::ManuallyDrop<Cells>> = inp.iter().map(|c| shared_view(c)).collect();
         let (mut pa, mut di) = (shared_view(parents), shared_view(dims));
@@ -1509,8 +1783,8 @@ pub fn facts_each(parents: &Cells, t: &[u8], dims: &Cells, units: i32, recs: &mu
     });
     // D1758: `recs` held at every unit's rows summed, at once, not grown a
     // unit at a time past them.
-    let outs: Vec<Vec<i32>> = outs.into_iter().map(|o| o.into_inner().unwrap_or_else(|p| p.into_inner())).collect();
-    arena_reserve(&mut recs.v, outs.iter().map(|o| o.len()).sum());
+    let outs: Vec<Buf> = outs.into_iter().map(|o| o.into_inner().unwrap_or_else(|p| p.into_inner())).collect();
+    buf_reserve(&mut recs.v, outs.iter().map(|o| o.len()).sum());
     for o in outs {
         rspans.v.push(recs.v.len() as i32);
         rspans.v.push(o.len() as i32);

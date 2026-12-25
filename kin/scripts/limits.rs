@@ -238,6 +238,7 @@ fn main() {
         "generators" => generators_scenario(&std::env::args().nth(2).unwrap()),
         "replay" => replay_scenario(false),
         "replay-cli" => replay_scenario(true),
+        "window-rss" => window_rss_scenario(&std::env::args().nth(2).unwrap()),
         "widths" => widths_scenario(),
         "generated-bytes" => generated_bytes_scenario(),
         _ => caught(|| {
@@ -1011,4 +1012,38 @@ fn raster_scenario() -> String {
         _ => out.push("not-reused".into()),
     }
     out.join(" ")
+}
+
+/// D1896: ONE WINDOWED RENDER'S MEMORY, for `limits`' `window-rss` row: the
+/// document at `path` (a `financial.py` ledger, windowed by the default
+/// eager route) rendered to a sink, then the most the heap held (the
+/// counting allocator), the most the windows' arenas held in mapped pages
+/// (`port::mapped_bytes`, D1895) and the process's maximum resident set, in
+/// bytes (getrusage: bytes on Darwin, KiB elsewhere). The shell compares two
+/// sizes in fresh processes: what the process keeps must not grow with the
+/// windows while what it holds live does not.
+fn window_rss_scenario(path: &str) -> String {
+    #[repr(C)]
+    struct Rusage { times: [i64; 4], maxrss: i64, rest: [i64; 13] }
+    extern "C" { fn getrusage(who: i32, r: *mut Rusage) -> i32; }
+    let src = std::fs::read_to_string(path).unwrap();
+    let e = nome_api::Engine::new(&nome_api::Config::new());
+    let before = peak_reset();
+    port::mapped_reset();
+    let mut out = CountingSink(0);
+    if let Err(x) = e.render_to(&mut out, &src, nome_api::Medium { inline: 794 * 64, first_room: 1123 * 64, next_room: 1123 * 64, mode: 0, dir: 0 }) {
+        return format!("render-failed({})", x);
+    }
+    let heap = PEAK.load(Ordering::Relaxed) - before;
+    let mapped = port::mapped_bytes().1;
+    let mut r = Rusage { times: [0; 4], maxrss: 0, rest: [0; 13] };
+    unsafe { getrusage(0, &mut r); }
+    let rss = if cfg!(target_os = "macos") { r.maxrss } else { r.maxrss * 1024 };
+    format!("bytes={} heap={} mapped={} rss={}", out.0, heap, mapped, rss)
+}
+
+struct CountingSink(usize);
+impl std::io::Write for CountingSink {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> { self.0 += b.len(); Ok(b.len()) }
+    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
 }
