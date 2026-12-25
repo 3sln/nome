@@ -92,10 +92,14 @@ done
 # --loop's block documents (D1897, kin/scripts/blockdoc.py): a block spine
 # cut at its units' edges, which no tracked input is big enough to be.
 if [ "$mode" = "--loop" ]; then
-  for v in div div-page div-total div-glyph div-end-margin p section forced strings strings-sparse outline links long tall forced-margin; do
+  for v in div div-page div-total div-glyph div-end-margin p section forced strings strings-sparse outline links long tall forced-margin long-links floats floats-tall floats-aside; do
     python3 kin/scripts/blockdoc.py $v > "$in/block-$v.html"
     printf 'block/%s\t%s\t%s\n' $v "$in/block-$v.html" "$repo/test" >> "$list"
   done
+  # EW7 (c) (D1908): the 24-chapter bench book with a page declared, so its
+  # `.aside` floats are carried (a book declaring none keeps `er-float`).
+  python3 kin/scripts/benchbook.py 24 | sed 's|</style></head>|body { page: book }</style></head>|' > "$in/block-book-named.html"
+  printf 'block/book-named\t%s\t%s\n' "$in/block-book-named.html" "$repo/test" >> "$list"
 fi
 if [ -n "$1" ]; then
   grep -F -- "$1" "$list" > "$list.f" || true

@@ -420,11 +420,83 @@ func TestARunningElementIsAReasonOutOfTheFlow(t *testing.T) {
 	port.AssertEq(t, unitWhy(u2, 0), 0, "a hidden element without one is no reason")
 }
 
+func floatDoc(tt *port.Cells, bodyBits int32, sideFloat int32) int32 {
+	// html > body > [a block, main > 40 blocks, the eighth with a float]:
+	// the body's bits `body-bits`, the block beside main a float where
+	// `side-float` is 1. Answers main.
+	var html int32 = eagerwin.EwPush(tt, -1, eagerwin.EcBlock(), 0, 0)
+	var body int32 = eagerwin.EwPush(tt, html, eagerwin.EcBlock(), bodyBits, 0)
+	var sb int32 = 0
+	var b int32 = 0
+	if sideFloat == 1 {
+		sb = eagerwin.EbFloat()
+	}
+	var side int32 = eagerwin.EwPush(tt, body, eagerwin.EcBlock(), sb, 0)
+	eagerwin.EwPush(tt, side, eagerwin.EcText(), 0, 40)
+	var main int32 = eagerwin.EwPush(tt, body, eagerwin.EcBlock(), 0, 0)
+	for b < 40 {
+		var p int32 = eagerwin.EwPush(tt, main, eagerwin.EcBlock(), 0, 0)
+		if b == 7 {
+			var f int32 = eagerwin.EwPush(tt, p, eagerwin.EcBlock(), eagerwin.EbFloat(), 0)
+			eagerwin.EwPush(tt, f, eagerwin.EcText(), 0, 50)
+		}
+		eagerwin.EwPush(tt, p, eagerwin.EcText(), 0, 300)
+		b += 1
+	}
+	eagerwin.EwClose(tt)
+	return main
+}
+
+func TestAFloatIsCarriedInAUnitAndNotInTheSkeleton(t *testing.T) {
+	// EW7 (c) (D1908): a float in one of main's units is no reason where
+	// the skeleton declares a page (the whole render on the named-page
+	// flow, as a block window is); the float beside main is the
+	// skeleton's, laid out in every window: it stays `er-float` and the
+	// document is not admitted.
+	var tt *port.Cells = port.NewCells()
+	var sums *port.Cells = port.NewCells()
+	var units *port.Cells = port.NewCells()
+	var skel *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var main int32 = floatDoc(tt, eagerwin.EbPage(), 1)
+	port.AssertEq(t, census(tt, sums, units, skel, out, 0, 10000, 0), main, "the spine is main")
+	port.AssertEq(t, port.CellsAt(out, 0), 0, "no unit reason: unit 7's float is carried")
+	port.AssertEq(t, port.CellsAt(out, 1), eagerwin.ErFloat()+eagerwin.ErPage(), "the skeleton's float is a reason")
+	port.AssertEq(t, eagerwin.EwAdmits(out), 0, "so the document stays whole")
+}
+
+func TestAFloatInAUnitIsCarriedOnlyUnderADeclaredPage(t *testing.T) {
+	// EW7 (c) (D1908): with a page declared in the skeleton and no float
+	// beside main the document is admitted; with none declared the whole
+	// render is not on the named-page flow a block window is on, which
+	// paginates a paragraph beside a float otherwise (the bench book's
+	// `.aside`), so the unit's float stays `er-float`.
+	var tt *port.Cells = port.NewCells()
+	var sums *port.Cells = port.NewCells()
+	var units *port.Cells = port.NewCells()
+	var skel *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var main int32 = floatDoc(tt, eagerwin.EbPage(), 0)
+	port.AssertEq(t, census(tt, sums, units, skel, out, 0, 10000, 0), main, "the spine is main")
+	port.AssertEq(t, port.CellsAt(out, 0), 0, "no unit reason under a declared page")
+	port.AssertEq(t, eagerwin.EwAdmits(out), 1, "admitted")
+	var t2 *port.Cells = port.NewCells()
+	var sums2 *port.Cells = port.NewCells()
+	var units2 *port.Cells = port.NewCells()
+	var skel2 *port.Cells = port.NewCells()
+	var out2 *port.Cells = port.NewCells()
+	var main2 int32 = floatDoc(t2, 0, 0)
+	port.AssertEq(t, census(t2, sums2, units2, skel2, out2, 0, 10000, 0), main2, "the spine is main")
+	port.AssertEq(t, port.CellsAt(out2, 0), eagerwin.ErFloat(), "no page declared: the unit's float is a reason")
+	port.AssertEq(t, port.CellsAt(units2, (7*eagerwin.EwUnitStride())+2), eagerwin.ErFloat(), "unit 7's own")
+	port.AssertEq(t, eagerwin.EwAdmits(out2), 0, "not admitted")
+}
+
 func TestEachFeatureReasonFiresInItsUnitAlone(t *testing.T) {
 	port.AssertEq(t, feature(eagerwin.EbForward(), 3), eagerwin.ErForward(), "counter(pages) or target-*() in content")
 	port.AssertEq(t, feature(eagerwin.EbLink(), 3), eagerwin.ErLink(), "an internal link")
 	port.AssertEq(t, feature(eagerwin.EbPageFloat(), 3), eagerwin.ErPageFloat(), "a page float or footnote")
-	port.AssertEq(t, feature(eagerwin.EbFloat(), 3), eagerwin.ErFloat(), "an in-flow float")
+	port.AssertEq(t, feature(eagerwin.EbFloat(), 3), eagerwin.ErFloat(), "an in-flow float, no page declared (EW7 (c), D1908)")
 	port.AssertEq(t, feature(eagerwin.EbStrings(), 3), eagerwin.ErStrings(), "string-set, running or bookmark")
 	port.AssertEq(t, feature(eagerwin.EbPage(), 3), eagerwin.ErPage(), "a named page")
 	port.AssertEq(t, feature(eagerwin.EbForm(), 3), eagerwin.ErStructure(), "a form control")

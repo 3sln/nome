@@ -1497,8 +1497,10 @@ internal static class Footflow {
                             // Each page end's portable break token (`pl-token-push`): the
                             // next page, the spine's child it starts in, the break kind and
                             // the path below that child with its consumed sizes.
+                            // EW7 (c) (D1908): and the floats live beside the path.
                             if (watchedGrid < -1) {
                                 Pull.PlTokenPush(boxes, kids, lines, tokens, brk, -2 - watchedGrid, page + 1, splits);
+                                Pull.PlTokenFloats(boxes, kids, lines, tokens, -2 - watchedGrid, splits);
                             }
                             if (tracks == 0) {
                                 Round.RdPendSummary(frags, tokens, boxes, kids, mark, root, tlog, transformed);

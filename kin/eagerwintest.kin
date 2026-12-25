@@ -20,7 +20,7 @@
                                   er-not-owned er-small er-forward er-link er-page-float er-float er-strings
                                   er-intrinsic er-positioned er-page er-big-unit er-structure er-container er-flow
                                   ew-tree ew-sums ew-spine ew-units ew-unit-stride ew-reasons ew-ew2-shape
-                                  ew-lifted]]
+                                  ew-lifted ew-admits]]
            [kin.lang :refer [defn return let set while if do comment
                              + - * < > <= >= == != and or quot bit-and]]))
 
@@ -316,11 +316,60 @@
     (census t2 s2 u2 k2 o2 0 10000 0)
     (assert-eq (unit-why u2 0) 0 "a hidden element without one is no reason")))
 
+(defn ^I32 float-doc [^:mut ^Cells tt ^I32 body-bits ^I32 side-float]
+  (comment "html > body > [a block, main > 40 blocks, the eighth with a float]:")
+  (comment "the body's bits `body-bits`, the block beside main a float where")
+  (comment "`side-float` is 1. Answers main.")
+  (let [^I32 html (ew-push tt -1 (ec-block) 0 0) ^I32 body (ew-push tt html (ec-block) body-bits 0)
+        ^:mut ^I32 sb 0 ^:mut ^I32 b 0]
+    (if (== side-float 1) (set sb (eb-float)))
+    (let [^I32 side (ew-push tt body (ec-block) sb 0)] (ew-push tt side (ec-text) 0 40))
+    (let [^I32 main (ew-push tt body (ec-block) 0 0)]
+      (while (< b 40)
+        (let [^I32 p (ew-push tt main (ec-block) 0 0)]
+          (if (== b 7)
+            (let [^I32 f (ew-push tt p (ec-block) (eb-float) 0)] (ew-push tt f (ec-text) 0 50)))
+          (ew-push tt p (ec-text) 0 300)
+          (set b (+ b 1))))
+      (ew-close tt)
+      (return main))))
+
+(deftest test-a-float-is-carried-in-a-unit-and-not-in-the-skeleton
+  (comment "EW7 (c) (D1908): a float in one of main's units is no reason where")
+  (comment "the skeleton declares a page (the whole render on the named-page")
+  (comment "flow, as a block window is); the float beside main is the")
+  (comment "skeleton's, laid out in every window: it stays `er-float` and the")
+  (comment "document is not admitted.")
+  (let [^Cells tt (new-cells) ^Cells sums (new-cells) ^Cells units (new-cells) ^Cells skel (new-cells)
+        ^Cells out (new-cells) ^I32 main (float-doc tt (eb-page) 1)]
+    (assert-eq (census tt sums units skel out 0 10000 0) main "the spine is main")
+    (assert-eq (cells-at out 0) 0 "no unit reason: unit 7's float is carried")
+    (assert-eq (cells-at out 1) (+ (er-float) (er-page)) "the skeleton's float is a reason")
+    (assert-eq (ew-admits out) 0 "so the document stays whole")))
+
+(deftest test-a-float-in-a-unit-is-carried-only-under-a-declared-page
+  (comment "EW7 (c) (D1908): with a page declared in the skeleton and no float")
+  (comment "beside main the document is admitted; with none declared the whole")
+  (comment "render is not on the named-page flow a block window is on, which")
+  (comment "paginates a paragraph beside a float otherwise (the bench book's")
+  (comment "`.aside`), so the unit's float stays `er-float`.")
+  (let [^Cells tt (new-cells) ^Cells sums (new-cells) ^Cells units (new-cells) ^Cells skel (new-cells)
+        ^Cells out (new-cells) ^I32 main (float-doc tt (eb-page) 0)]
+    (assert-eq (census tt sums units skel out 0 10000 0) main "the spine is main")
+    (assert-eq (cells-at out 0) 0 "no unit reason under a declared page")
+    (assert-eq (ew-admits out) 1 "admitted"))
+  (let [^Cells t2 (new-cells) ^Cells sums2 (new-cells) ^Cells units2 (new-cells) ^Cells skel2 (new-cells)
+        ^Cells out2 (new-cells) ^I32 main2 (float-doc t2 0 0)]
+    (assert-eq (census t2 sums2 units2 skel2 out2 0 10000 0) main2 "the spine is main")
+    (assert-eq (cells-at out2 0) (er-float) "no page declared: the unit's float is a reason")
+    (assert-eq (cells-at units2 (+ (* 7 (ew-unit-stride)) 2)) (er-float) "unit 7's own")
+    (assert-eq (ew-admits out2) 0 "not admitted")))
+
 (deftest test-each-feature-reason-fires-in-its-unit-alone
   (assert-eq (feature (eb-forward) 3) (er-forward) "counter(pages) or target-*() in content")
   (assert-eq (feature (eb-link) 3) (er-link) "an internal link")
   (assert-eq (feature (eb-page-float) 3) (er-page-float) "a page float or footnote")
-  (assert-eq (feature (eb-float) 3) (er-float) "an in-flow float")
+  (assert-eq (feature (eb-float) 3) (er-float) "an in-flow float, no page declared (EW7 (c), D1908)")
   (assert-eq (feature (eb-strings) 3) (er-strings) "string-set, running or bookmark")
   (assert-eq (feature (eb-page) 3) (er-page) "a named page")
   (assert-eq (feature (eb-form) 3) (er-structure) "a form control")

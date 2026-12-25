@@ -1627,8 +1627,10 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 						// Each page end's portable break token (`pl-token-push`): the
 						// next page, the spine's child it starts in, the break kind and
 						// the path below that child with its consumed sizes.
+						// EW7 (c) (D1908): and the floats live beside the path.
 						if watchedGrid < -1 {
 							pull.PlTokenPush(boxes, kids, lines, tokens, brk, -2-watchedGrid, page+1, splits)
+							pull.PlTokenFloats(boxes, kids, lines, tokens, -2-watchedGrid, splits)
 						}
 						if tracks == 0 {
 							round.RdPendSummary(frags, tokens, boxes, kids, mark, root, tlog, transformed)

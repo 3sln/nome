@@ -1,0 +1,10 @@
+summary: inputs checked, skipped (why), one-window PDFs equal to Render's, windows whose every per-node row is the resident one
+  tracked  inputs 814, skipped map[], one window = Render 814, windows 2587, rows equal in 2587
+  small    inputs 200, skipped map[], one window = Render 200, windows 1000, rows equal in 1000
+  ledger   inputs 4, skipped map[], one window = Render 4, windows 54, rows equal in 54
+  book     inputs 9, skipped map[], one window = Render 9, windows 74, rows equal in 74
+summary (Rust): inputs, one-window PDFs equal to Render's, windows, windows whose every per-node row is the resident one
+  tracked  inputs 814, one window = Render 814, windows 2587, rows equal in 2587
+  small    inputs 200, one window = Render 200, windows 1000, rows equal in 1000
+  ledger   inputs 4, one window = Render 4, windows 54, rows equal in 54
+  book     inputs 9, one window = Render 9, windows 74, rows equal in 74

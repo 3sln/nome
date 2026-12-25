@@ -418,6 +418,25 @@
 
 (defn ^:pub ^I32 ew-reasons-stride [] (return 4))
 
+;; EW7 (c) (D1908, D1909): THE REASONS A UNIT'S OWN BOXES NO LONGER GIVE. An
+;; in-flow float in a unit (`float: left`, `right`, `inline-start`,
+;; `inline-end`) is laid out by the window that holds its unit: a block window
+;; lays out its own rounds (`pj-window-ok`), a cut is taken only at a page
+;; whose top no float from an earlier page holds or, inside one, replayed from
+;; an edge where none does, and the next window must reach the same floats
+;; (`pl-token-floats`). A float in the skeleton is laid out in every window
+;; and stays a reason (`er-float`), as do page floats and footnotes (EW7 (d),
+;; (e)) and float shapes (the projection's `pj-text-final-ok` -3). ONLY
+;; WHERE THE SKELETON DECLARES A PAGE (`er-page` there): a block window is on
+;; the named-page flow (`pl-named`) and a whole render of a document that
+;; declares no page is not (`pj-flow`), and the two paginate a paragraph
+;; beside a float differently -- the bench book's `.aside`: the round's form
+;; breaks a paragraph beside a float that ended 4|1, its widows rule dropped
+;; (D1764's cycle), the named-page flow 3|2 -- so the window would not be the
+;; whole render's (FOUND by book-24, every window size). A document that
+;; declares none keeps `er-float`.
+(defn ^:pub ^I32 ew-unit-carried [] (return (er-float)))
+
 (defn ^:pub ^I32 ew-reasons [^Cells tree ^Cells sums ^I32 spine ^:mut ^Cells units ^Cells skel
                              ^I32 doc ^I32 window ^I32 windows ^:mut ^Cells out]
   (comment "Each unit's reasons and weight into `units`; `out` the union of")
@@ -428,6 +447,13 @@
   (cells-drop out 0)
   (let [^I32 k (quot (cells-len units) (ew-unit-stride)) ^:mut ^I32 u 0 ^:mut ^I32 all 0
         ^:mut ^I32 total 0 ^:mut ^I32 sk 0 ^:mut ^I32 dw 0]
+    (let [^I32 m (cells-len skel) ^:mut ^I32 r 0]
+      (while (< r m)
+        (let [^:mut ^I32 j (cells-at skel r) ^I32 je (cells-at skel (+ r 1))]
+          (while (< j je)
+            (do (set sk (bit-or sk (ew-node-reasons tree sums spine j)))
+                (set j (+ j 1))))
+          (set r (+ r 2)))))
     (while (< u k)
       (let [^I32 ub (* u (ew-unit-stride)) ^I32 f (cells-at units ub) ^I32 e (cells-at units (+ ub 1))
             ^:mut ^I32 i f ^:mut ^I32 why 0 ^:mut ^I32 w 0]
@@ -439,18 +465,16 @@
           (do (set why (bit-or why (ew-node-reasons tree sums spine i)))
               (set i (+ i 1))))
         (if (> w window) (set why (bit-or why (er-big-unit))))
+        (comment "EW7 (c) (D1908): an in-flow float in a unit is carried across")
+        (comment "a cut (`ew-unit-carried`) where the whole render is on the")
+        (comment "named-page flow too, a page declared in the skeleton; one in")
+        (comment "the skeleton is not.")
+        (if (> (bit-and sk (er-page)) 0) (set why (bit-and why (- -1 (ew-unit-carried)))))
         (cells-set units (+ ub 2) why)
         (cells-set units (+ ub 3) w)
         (set all (bit-or all why))
         (set total (+ total w))
         (set u (+ u 1))))
-    (let [^I32 m (cells-len skel) ^:mut ^I32 r 0]
-      (while (< r m)
-        (let [^:mut ^I32 j (cells-at skel r) ^I32 je (cells-at skel (+ r 1))]
-          (while (< j je)
-            (do (set sk (bit-or sk (ew-node-reasons tree sums spine j)))
-                (set j (+ j 1))))
-          (set r (+ r 2)))))
     (if (> (bit-and doc (ed-not-owned)) 0) (set dw (bit-or dw (er-not-owned))))
     (if (< total (* window windows)) (set dw (bit-or dw (er-small))))
     (if (> (bit-and doc (ed-page-sides)) 0) (set dw (bit-or dw (er-page))))

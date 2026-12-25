@@ -396,6 +396,14 @@ func loopMain(rows []row, list [][3]string) {
 				adm++
 			}
 			for i := 0; i < 2; i++ {
+				// EW7 (c) (D1908): a block document is built to be cut, so
+				// one the loop declined is a fault, not a pass: a decline
+				// (a refusal the census missed, a layout feedback) would
+				// otherwise hide a whole document from the comparison.
+				if g == "block" && s.windows[i] < 2 {
+					fmt.Printf("FAIL %s: the %d-page windows declined or did not cut (%d windows)\n", s.name, i+1, s.windows[i])
+					bad++
+				}
 				if s.windows[i] > 0 {
 					win[i]++
 					cuts[i] += int(s.windows[i]) - 1

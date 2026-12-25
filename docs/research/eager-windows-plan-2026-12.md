@@ -2218,3 +2218,136 @@ records (D1907's bug).
 * A window records every id it lays out first (nine cells and the id's code
   points), whether or not a link names it: about 50 bytes an id, small for
   books, a few MB for a ledger with an id on every row.
+
+## 20. EW7 (c): floats across window cuts (D1908, D1909)
+
+### 20.1 What crosses the cut (D1908)
+
+A float placed and finished on a page is that page's alone (the exclusion
+bands are per page), so nothing of it crosses a cut. What a cut must keep
+is a float the page before left live: one deferred whole to the next page
+(`fr-deferred`, its parent not finished while it waits) or broken and
+resuming there (a float of definite size, D1801, `bl-float-carries`). Each
+page end's portable token (D1904) now also records that state
+(`pl-token-floats`, `nome.pull`): a depth-first walk of the spine's units
+from the token's child counts every live box beside the token's path and
+digests it -- its unit relative to the token's (so a window that holds more
+units before it digests it the same), its pre-order place in its unit, its
+token and its consumed size. A live box outside the spine's units makes the
+count -1: that page is no cut. The window's cursor carries the two cells
+(`pl-head` 69/70 the window's, 71/72 the next one's) and `pl-tok-matches`
+compares them with the rest of the token, so a window that does not reach
+the carried float state declines with `pl-token-mismatch` (an error under
+the internal `EwLoopRender`, a fault for the oracle).
+
+The cut rule is the one D1905 chose, with the float state in it: a page
+that a unit starts whole is an EDGE only where no float is live; with one
+live (`pl-tok-floated`) it is a cut INSIDE, replayed from the latest edge
+where none is. So a window never starts with a float it did not lay out
+itself, and clearance (a unit that clears a float from an earlier page) is
+computed in the window that laid the float out. Nothing about exclusion
+areas crosses a cut but what the token's float state pins.
+
+A window with floats now lays out its own rounds: `pj-text-final-ok`'s -8
+(floats) became the loop's decline 58 before; `pj-window-ok` passes it, the
+final cursor check no longer asks such a window for exactly one layout, and
+every incremental text pass now marks the window's body glyph pairs (cursor
+cell 14; `tp-text-pass-inc-changes` and `tp-text-pass-inc` thread the
+cursor through, where they passed a fresh one, so a re-fitted paragraph's
+glyphs were left out of the window's merge -- FOUND by floats-tall).
+
+### 20.2 Only under a declared page
+
+A block window is on the named-page flow (`pl-named`); a whole render of a
+document that declares no page is not (`pj-flow`: flow 0 there). Without
+floats the two agree on every block document; with them they do not. The
+bench book's `.aside` (a 30% right float of 9 pt type) ends near a page's
+foot beside a paragraph of five lines: the round's form (flow 0) breaks it
+4|1, its widows rule dropped by D1764's cycle relaxation, the named-page
+flow 3|2 (FOUND: book-24 differs at pages 114-115 at every window size,
+production's included; a one-chapter cut of it, `in/one.html`, at page 1's
+foot). The window cannot follow flow 0 without changing the whole render,
+and the whole render cannot change (byte identity), so `ew-reasons` lifts
+`er-float` in a unit only where the skeleton declares a page (`er-page`
+there, which EW5 already carries): the whole render is then on the
+named-page flow too. A document declaring none keeps `er-float`; a float in
+the skeleton is laid out in every window and stays `er-float` everywhere.
+
+### 20.3 Links through a cut inside a unit (D1909)
+
+FOUND while checking the books: D1906's file writes the boxes' links a
+window at a time from the last window, which is one render's order (the
+text pass walks the boxes in reverse rank order, each paragraph's links
+forward) only while no box writes links on both sides of a cut. D1905's cut
+inside a unit goes through the paragraph its token ends at, so that
+paragraph's links after the cut were written before its links before it:
+two annotation objects swapped (blockdoc's new `long-links`, at every
+window size, and the declared-page book). On main this is reachable by any
+admitted block document whose paragraphs are longer than a page's rest and
+hold links. `pl-link-split` (`nome.pull`) makes such a page no cut: the
+box the token resumes inside (the path's last box) holds a link
+(`pj-link-boxes`, `nome.projloop`, from the text pass's link rows), or a
+float is live and a float of the window holds one. The window ends at an
+edge instead, grows, or declines.
+
+### 20.4 The census
+
+Over the same 1,740 documents ([census](data/d1908/census.txt), byte for
+byte the report main gives): unchanged. Reason 32 in units stays
+tracked 76 (142 units), books 9 (497 units), because no tracked input and
+no book declares a page; EW5 admits tracked 814, small 200, books 0. With
+the float lifted regardless of the page (the first cut of this slice) EW5
+admitted tracked 866 and the books would follow -- and book-24 was not the
+whole render. So NO BOOK IS ADMITTED, and book96 was not measured (the
+task's condition). The 24-chapter book with `body { page: book }` is
+windowed (111 / 85 windows at 1- / 2-page windows) and is the whole render
+byte for byte; it is now one of `--loop`'s block documents
+(`block/book-named`).
+
+### 20.5 The oracle, laws and mutants
+
+`bb eagerwin --loop` ([data](data/d1908/eagerwin-loop.txt), GitHub run
+51858433160 and book-named locally): the
+new block documents `floats` (left and right floats in units, some taller
+than the rest of a page, `clear: left` and `both`, a float as its own unit,
+floats after forced breaks), `floats-tall` (right floats of 120-240 mm
+beside short units, `clear: right`), `floats-aside` (the book's aside in
+sections of indented paragraphs), `long-links` (D1909) and `book-named`
+cut and are the whole render, Go and Rust (block 19 documents, 664 / 447
+cuts before book-named); tracked 814 admitted, 177 windowed, cuts 29 / 32
+(D1905's 49 / 32: D1909 takes no cut through a linked paragraph), small 200
+(100), the ledgers (1,299 cuts), the books (declined) equal, and every input
+at `eager-window-pages` 0 the whole render; `--slice`
+([data](data/d1908/eagerwin-slice.txt)) one window = Render on tracked 814,
+small 200, ledgers 4, books 9. The inventory (same run,
+[summary](data/d1908/inventory-summary.json)): 1,834 byte-identical. Every
+block document now FAILs when it is not windowed at both sizes (it was a
+silent pass). Whole-render CPU ([perf](data/d1908/perf.txt), Go, main
+against HEAD interleaved): 40 small documents 1.929 / 1.911 s, book-24
+1.720 / 1.725 s -- no difference past the noise. Laws:
+`kin/eagerwintest.kin` (a unit's float carried under a declared page,
+refused without one, the skeleton's refused); `kin/ewlooptest.kin` (the
+float state: none, broken, deferred, the digest the same with more units
+before, another consumed size another digest, the path's own box not
+counted, a live box outside the spine; the cursor's 71/72 to 69/70;
+`pl-link-split` on the token's last box, between children, at an edge,
+with and without a live float). Mutants, each red through the real gate:
+the float count always 0 (floats, floats-tall: a resumed window did not
+reach its token, Go and Rust); the cell-14 mark not threaded through the
+incremental text pass (floats-tall unequal); `fr-deferred` ignored (floats
+unequal); the consumed size dropped from the digest (`bb unit`, three
+languages); a page with a float live taken as an edge (floats,
+floats-tall: reason 9, Go and Rust); the float lifted without a declared
+page (`bb unit`, three languages); `pl-link-split` never refusing
+(long-links unequal at both sizes, Go and Rust).
+
+### 20.6 What is left
+
+* The books: a document that declares no page keeps `er-float` until the
+  named-page flow paginates a paragraph beside a float as the round's form
+  does (D1764's widows relaxation in `pj-page-cands-x` has no counterpart
+  in `fl-run`), or a block window can take flow 0.
+* Floats in the skeleton (`er-float`), page floats (EW7 (d)), footnotes
+  (EW7 (e)), float shapes (`pj-text-final-ok` -3) stay refused.
+* A paragraph longer than a window with links in it now has no cut inside
+  it: such a window grows, and past twice a production window declines.

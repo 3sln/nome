@@ -562,4 +562,154 @@ fn test_a_cut_inside_a_unit_anchors_the_next_window() {
     crate::port::assert_eq(crate::port::cells_at(st, 4), 0, "nothing carried");
     crate::port::assert_eq(crate::port::cells_at(st, 29), 1, "the token's unit as it was");
     crate::port::assert_eq(crate::port::cells_at(st, 9), ew_page_weight(), "no rate yet: the census's page weight");
+    // EW7 (c) (D1908): the next window's float state (71, 72) moves down
+    // with the token, to the cells its check reads (69, 70).
+    pl_push_unit(st, 7);
+    pl_push_unit(st, 8);
+    crate::port::cells_set(st, 5, 0);
+    crate::port::cells_set(st, 6, 2);
+    crate::port::cells_set(st, 7, 1);
+    crate::port::cells_set(st, 50, 1);
+    crate::port::cells_set(st, 71, 2);
+    crate::port::cells_set(st, 72, 1234);
+    pl_unit_advance(st, 0);
+    crate::port::assert_eq(crate::port::cells_at(st, 69), 2, "the carried count of live floats");
+    crate::port::assert_eq(crate::port::cells_at(st, 70), 1234, "and their digest");
+}
+pub(crate) fn ft_tree(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, lead: i32) -> i32 {
+    let nb: i32 = lead + 7;
+    let mut i: i32 = 0;
+    while i < (nb * box_stride()) {
+        crate::port::cells_push(boxes, 0);
+        i += 1;
+    }
+    i = 0;
+    while i < (nb * bl_lines_stride()) {
+        crate::port::cells_push(lines, 0);
+        i += 1;
+    }
+    i = 1;
+    while i <= (lead + 3) {
+        crate::port::cells_push(kids, i);
+        i += 1;
+    }
+    crate::port::cells_push(kids, lead + 4);
+    crate::port::cells_push(kids, lead + 5);
+    tk_box(boxes, 0, 0, lead + 3);
+    i = 1;
+    while i < nb {
+        tk_box(boxes, i, 0, 0);
+        i += 1;
+    }
+    tk_box(boxes, lead + 2, lead + 3, 2);
+    i = 0;
+    while i < nb {
+        crate::port::cells_push(tokens, fr_complete());
+        i += 1;
+    }
+    crate::port::cells_push(tokens, 0);
+    crate::port::cells_push(tokens, -1);
+    crate::port::cells_push(tokens, 0);
+    i = 0;
+    while i < nb {
+        crate::port::cells_push(tokens, 0);
+        i += 1;
+    }
+    return nb;
+}
+pub(crate) fn ft_state(lead: i32, b2: i32, consumed: i32, at_b: i32, b1: i32, outside: i32, want: i32) -> i32 {
+    // The float state with C begun whole (`at-b` 0) or the page inside
+    // B at B2 (`at-b` 1), B2's cell `b2` and consumed size, B1's cell,
+    // the outside box's cell; `want` 0 the count, 1 the digest.
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ft_tree(boxes, kids, lines, tokens, lead);
+    if at_b == 1 {
+        crate::port::cells_set(tokens, 0, lead + 1);
+        crate::port::cells_set(tokens, lead + 2, 1);
+    } else {
+        crate::port::cells_set(tokens, 0, lead + 2);
+    }
+    crate::port::cells_set(tokens, lead + 5, b2);
+    crate::port::cells_set(tokens, bl_consumed_cell(boxes, lead + 5), consumed);
+    crate::port::cells_set(tokens, lead + 4, b1);
+    crate::port::cells_set(tokens, lead + 6, outside);
+    pl_token_floats(boxes, kids, lines, tokens, 0, out);
+    if crate::port::cells_len(out) != 2 {
+        return -100;
+    }
+    return crate::port::cells_at(out, want);
+}
+pub(crate) fn ft_differ(a: i32, b: i32) -> i32 {
+    if a != b {
+        return 1;
+    }
+    return 0;
+}
+#[test]
+fn test_the_float_state_is_what_lives_beside_the_path_in_every_window() {
+    let c: i32 = fr_complete();
+    let d: i32 = fr_deferred();
+    crate::port::assert_eq(ft_state(0, c, 0, 0, c, c, 0), 0, "nothing live: no float");
+    crate::port::assert_eq(ft_state(0, c, 0, 0, c, c, 1), 0, "and no digest");
+    crate::port::assert_eq(ft_state(0, 0, 30, 0, c, c, 0), 1, "a float of B broken over the page, C begun whole");
+    crate::port::assert_eq(ft_state(2, 0, 30, 0, c, c, 0), 1, "and in a window that holds two units more");
+    crate::port::assert_eq(ft_state(2, 0, 30, 0, c, c, 1), ft_state(0, 0, 30, 0, c, c, 1), "whose digest is the same: units counted from the token's, boxes from their unit's");
+    crate::port::assert_eq(ft_differ(ft_state(0, 0, 31, 0, c, c, 1), ft_state(0, 0, 30, 0, c, c, 1)), 1, "another consumed size, another digest");
+    crate::port::assert_eq(ft_differ(ft_state(0, d, 0, 0, c, c, 1), ft_state(0, 0, 0, 0, c, c, 1)), 1, "a float deferred whole is not one broken");
+    crate::port::assert_eq(ft_state(0, 0, 30, 1, c, c, 0), 0, "the box the path resumes at is no float");
+    crate::port::assert_eq(ft_state(0, 0, 30, 1, d, c, 0), 1, "a deferred one beside it is");
+    crate::port::assert_eq(ft_state(0, c, 0, 0, c, 0, 0), -1, "a live box outside the spine's units: no window names it");
+}
+pub(crate) fn ls_split(depth: i32, marked: i32, floated: i32, floats: i32) -> i32 {
+    // `pl-link-split` over `ft-tree`'s boxes (lead 0: the spine 0 over
+    // 1, B 2 and 3; B over B1 4 and B2 5), a record whose page resumes
+    // inside B2's lines (`depth` 2) or inside B between its children
+    // (1), or begins B whole (0); `marked` the box whose lines hold a
+    // link (-1 none), `floated` 1 where a float writes one.
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let splits: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lbox: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nb: i32 = ft_tree(boxes, kids, lines, tokens, 0);
+    crate::port::cells_fill(lbox, nb + 1, 0);
+    if marked >= 0 {
+        crate::port::cells_set(lbox, marked, 1);
+    }
+    crate::port::cells_set(lbox, nb, floated);
+    crate::port::cells_push(splits, 3);
+    crate::port::cells_push(splits, 1);
+    crate::port::cells_push(splits, 1);
+    crate::port::cells_push(splits, depth);
+    if depth > 0 {
+        crate::port::cells_push(splits, 1);
+        crate::port::cells_push(splits, 0);
+    }
+    if depth > 1 {
+        crate::port::cells_push(splits, 3);
+        crate::port::cells_push(splits, 0);
+    }
+    return pl_link_split(boxes, kids, splits, 0, 0, floats, lbox);
+}
+#[test]
+fn test_a_cut_inside_a_unit_is_none_through_a_box_with_links() {
+    // EW9 by the token (D1909): one render writes a paragraph's links
+    // forward and the boxes in reverse rank, a windowed one the windows'
+    // from the last; so a page inside a unit is no cut through a box
+    // whose lines hold a link, nor, with a float live, where a float
+    // writes one.
+    crate::port::assert_eq(ls_split(2, 5, 0, 0), 1, "the page resumes inside B2's lines, which hold a link");
+    crate::port::assert_eq(ls_split(2, 4, 0, 0), 0, "B1's links are all before the cut");
+    crate::port::assert_eq(ls_split(2, -1, 0, 0), 0, "no link anywhere");
+    crate::port::assert_eq(ls_split(1, 5, 0, 0), 0, "between B's children: B2 begins whole after the cut");
+    crate::port::assert_eq(ls_split(1, 2, 0, 0), 1, "B itself holds the link and resumes");
+    crate::port::assert_eq(ls_split(0, 2, 0, 0), 0, "B begun whole: an edge");
+    crate::port::assert_eq(ls_split(2, -1, 1, 1), 1, "a float live at the cut and a float's link");
+    crate::port::assert_eq(ls_split(2, -1, 1, 0), 0, "a float's link but none live");
+    crate::port::assert_eq(ls_split(2, -1, 0, 1), 0, "a float live, none with a link");
 }

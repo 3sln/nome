@@ -4769,7 +4769,7 @@
                             (new-cells) (new-cells) (new-cells) (new-cells)
                             (new-cells) (new-cells) (new-cells) (new-cells)
                             (new-cells) (new-cells) (new-cells) (new-cells)
-                            (new-cells) (new-cells) broot inline dir root -1)))
+                            (new-cells) (new-cells) broot inline dir root -1 (new-cells))))
 
 ;; Anonymous grouping allocates parents after their children. Vector-generated
 ;; atomics therefore need real child-before-parent order, not allocation order.
@@ -5614,14 +5614,16 @@
                                    ^:mut ^Cells pd
                                    ^:mut ^Cells wc ^I32 broot ^I32 inline ^I32 dir ^I32 root
                                    ^I32 reuse ^:mut ^Cells changes ^:mut ^Cells kept
-                                   ^:mut ^Cells lmpost ^:mut ^Cells lbpost]
+                                   ^:mut ^Cells lmpost ^:mut ^Cells lbpost ^:mut ^Cells cursor-state]
   (comment "`tp-text-pass-lift` with the host's paragraph jobs, where it has")
-  (comment "them (PP4).")
+  (comment "them (PP4). EW7 (c) (D1908): `cursor-state` a window's cursor, whose")
+  (comment "body glyphs every pass marks (cell 14: a window with floats lays out")
+  (comment "rounds, and its last pass is the one whose map stands), or empty.")
   (return (tp-text-pass-lift boxes kids nodes attrs text t rows sizes lens wmd imgs
                              faces fdesc fspan facts model lns heights texts runs uni
                              atomics intr bands auto links tc tdata tdirty tsnap tstat
                              ff fnm ftx cover ranges memo lmemo pd wc broot inline dir
-                             root reuse changes kept lmpost lbpost 1 0 1 0 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
+                             root reuse changes kept lmpost lbpost 1 0 1 0 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) cursor-state)))
 
 ;; B21 BA10a' (D1470, docs/research/break-in-layout.md §8.6): A ROUND'S TEXT
 ;; RE-FITS ONLY WHAT CHANGED. A round after the first on the page path
@@ -5908,12 +5910,12 @@
                                    ^:mut ^Cells memo ^:mut ^Cells lmemo
                                    ^:mut ^Cells pd
                                    ^:mut ^Cells wc ^I32 broot ^I32 inline ^I32 dir ^I32 root
-                                   ^I32 reuse]
+                                   ^I32 reuse ^:mut ^Cells cursor-state]
   (return (tp-text-pass-inc-changes boxes kids nodes attrs text t rows sizes lens wmd imgs
             faces fdesc fspan facts model lns heights texts runs uni atomics
             intr bands auto links tc tdata tdirty tsnap tstat ff fnm
             ftx cover ranges memo lmemo pd wc broot inline dir root reuse (new-cells) (new-cells)
-            (new-cells) (new-cells))))
+            (new-cells) (new-cells) cursor-state)))
 
 (defn ^:pub ^I32 tp-text-pass-defer [^Cells boxes ^Cells kids ^Cells nodes
                                      ^Cells attrs ^Cells text ^Blob t

@@ -591,6 +591,9 @@ pub fn ew_node_reasons(tree: &mut crate::port::Cells, sums: &mut crate::port::Ce
 pub fn ew_reasons_stride() -> i32 {
     return 4;
 }
+pub fn ew_unit_carried() -> i32 {
+    return er_float();
+}
 pub fn ew_reasons(tree: &mut crate::port::Cells, sums: &mut crate::port::Cells, spine: i32, mut units: &mut crate::port::Cells, skel: &mut crate::port::Cells, doc: i32, window: i32, windows: i32, mut out: &mut crate::port::Cells) -> i32 {
     // Each unit's reasons and weight into `units`; `out` the union of
     // the units' reasons, the skeleton's, the document's, and the
@@ -604,6 +607,17 @@ pub fn ew_reasons(tree: &mut crate::port::Cells, sums: &mut crate::port::Cells, 
     let mut total: i32 = 0;
     let mut sk: i32 = 0;
     let mut dw: i32 = 0;
+    let m: i32 = crate::port::cells_len(skel);
+    let mut r: i32 = 0;
+    while r < m {
+        let mut j: i32 = crate::port::cells_at(skel, r);
+        let je: i32 = crate::port::cells_at(skel, r + 1);
+        while j < je {
+            sk |= ew_node_reasons(tree, sums, spine, j);
+            j += 1;
+        }
+        r += 2;
+    }
     while u < k {
         let ub: i32 = u * ew_unit_stride();
         let f: i32 = crate::port::cells_at(units, ub);
@@ -623,22 +637,18 @@ pub fn ew_reasons(tree: &mut crate::port::Cells, sums: &mut crate::port::Cells, 
         if w > window {
             why |= er_big_unit();
         }
+        // EW7 (c) (D1908): an in-flow float in a unit is carried across
+        // a cut (`ew-unit-carried`) where the whole render is on the
+        // named-page flow too, a page declared in the skeleton; one in
+        // the skeleton is not.
+        if (sk & er_page()) > 0 {
+            why &= -1 - ew_unit_carried();
+        }
         crate::port::cells_set(units, ub + 2, why);
         crate::port::cells_set(units, ub + 3, w);
         all |= why;
         total += w;
         u += 1;
-    }
-    let m: i32 = crate::port::cells_len(skel);
-    let mut r: i32 = 0;
-    while r < m {
-        let mut j: i32 = crate::port::cells_at(skel, r);
-        let je: i32 = crate::port::cells_at(skel, r + 1);
-        while j < je {
-            sk |= ew_node_reasons(tree, sums, spine, j);
-            j += 1;
-        }
-        r += 2;
     }
     if (doc & ed_not_owned()) > 0 {
         dw |= er_not_owned();

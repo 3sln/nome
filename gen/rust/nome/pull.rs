@@ -177,7 +177,7 @@ pub fn pl_frame(lower: &[u8], tail: &[u8]) -> i32 {
     return pl_safe(lower);
 }
 pub(crate) fn pl_head() -> i32 {
-    return 69;
+    return 73;
 }
 pub fn pl_open(mut st: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(st, 0);
@@ -855,6 +855,9 @@ pub fn pl_tok_unforced() -> i32 {
 pub fn pl_tok_forced() -> i32 {
     return 2;
 }
+pub(crate) fn pl_tok_floated() -> i32 {
+    return -2;
+}
 pub fn pl_token_push(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, brk: &mut crate::port::Cells, spine: i32, page: i32, mut out: &mut crate::port::Cells) -> i32 {
     // Push one page end's portable token onto `out` (the record above).
     let at: i32 = bl_token_at(tokens, spine);
@@ -920,13 +923,102 @@ pub fn pl_token_push(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     }
     return 0;
 }
-pub(crate) fn pl_rec_next(splits: &mut crate::port::Cells, at: i32) -> i32 {
-    // The record after the one at `at`.
+pub fn pl_tok_mix(h: i32, v: i32) -> i32 {
+    // The float digest's step: kept below 262,139, so no product of an
+    // I32 overflows in any host.
+    return ((h * 8191) + ((v % 65536) + 65536)) % 262139;
+}
+pub fn pl_token_floats(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, spine: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Push the float state of the page `pl-token-push` just recorded:
+    // the count of live boxes beside the path and their digest.
+    let nb: i32 = bx_count(boxes);
+    let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut b: i32 = bx_ranked(boxes, 0);
+    let mut going: i32 = 1;
+    let mut count: i32 = 0;
+    let mut h: i32 = 0;
+    let mut c: i32 = 0;
+    let mut i: i32 = 0;
+    let mut base: i32 = 0;
+    crate::port::cells_fill(seen, nb, 0);
+    let at: i32 = bl_token_at(tokens, spine);
+    if (at >= 0) && (at < bx_at(boxes, spine, bf_count())) {
+        base = at;
+    }
+    // The path from the root: 2. The spine's subtree: 1.
+    while (going == 1) && ((b >= 0) && (b < nb)) {
+        let t: i32 = bl_token_at(tokens, b);
+        crate::port::cells_set(seen, b, 2);
+        going = 0;
+        if ((t >= 0) && (t < bx_at(boxes, b, bf_count()))) && (bl_line_count(lines, b) == 0) {
+            b = bx_kid(boxes, kids, b, t);
+            going = 1;
+        }
+    }
+    while c < bx_at(boxes, spine, bf_count()) {
+        let unit: i32 = bx_kid(boxes, kids, spine, c);
+        let mut idx: i32 = 0;
+        crate::port::cells_drop(stack, 0);
+        if unit >= 0 {
+            crate::port::cells_push(stack, unit);
+        }
+        while crate::port::cells_len(stack) > 0 {
+            let top: i32 = crate::port::cells_len(stack) - 1;
+            let x: i32 = crate::port::cells_at(stack, top);
+            let t: i32 = bl_token_at(tokens, x);
+            let mut k: i32 = bx_at(boxes, x, bf_count()) - 1;
+            crate::port::cells_drop(stack, top);
+            if ((t == fr_deferred()) || (t >= 0)) && (crate::port::cells_at(seen, x) != 2) {
+                count += 1;
+                h = pl_tok_mix(h, c - base);
+                h = pl_tok_mix(h, idx);
+                h = pl_tok_mix(h, t);
+                h = pl_tok_mix(h, bl_consumed_at(tokens, boxes, x));
+            }
+            if crate::port::cells_at(seen, x) == 0 {
+                crate::port::cells_set(seen, x, 1);
+            }
+            idx += 1;
+            while k >= 0 {
+                let kid: i32 = bx_kid(boxes, kids, x, k);
+                if (kid >= 0) && (kid < nb) {
+                    crate::port::cells_push(stack, kid);
+                }
+                k -= 1;
+            }
+        }
+        c += 1;
+    }
+    crate::port::cells_set(seen, spine, 1);
+    while i < nb {
+        if crate::port::cells_at(seen, i) == 0 {
+            let t: i32 = bl_token_at(tokens, i);
+            if (t == fr_deferred()) || (t >= 0) {
+                count = -1;
+            }
+        }
+        i += 1;
+    }
+    crate::port::cells_push(out, count);
+    if count < 0 {
+        crate::port::cells_push(out, 0);
+    } else {
+        crate::port::cells_push(out, h);
+    }
+    return 0;
+}
+pub(crate) fn pl_rec_floats(splits: &mut crate::port::Cells, at: i32) -> i32 {
+    // Where the record at `at` keeps its float state (D1908).
     let depth: i32 = crate::port::cells_at(splits, at + 3);
     if depth > 0 {
         return (at + 4) + (depth * 2);
     }
     return at + 4;
+}
+pub(crate) fn pl_rec_next(splits: &mut crate::port::Cells, at: i32) -> i32 {
+    // The record after the one at `at`.
+    return pl_rec_floats(splits, at) + 2;
 }
 pub(crate) fn pl_rec_of(splits: &mut crate::port::Cells, page: i32) -> i32 {
     // The record of the page end that `page` starts after, or -1.
@@ -976,6 +1068,14 @@ pub(crate) fn pl_tok_matches(st: &mut crate::port::Cells, splits: &mut crate::po
         }
         i += 1;
     }
+    // EW7 (c) (D1908): and the same floats live beside the path.
+    let fa: i32 = pl_rec_floats(splits, rec);
+    if crate::port::cells_at(splits, fa) != crate::port::cells_at(st, 69) {
+        return 0;
+    }
+    if crate::port::cells_at(splits, fa + 1) != crate::port::cells_at(st, 70) {
+        return 0;
+    }
     return 1;
 }
 pub(crate) fn pl_tok_carry(mut st: &mut crate::port::Cells, splits: &mut crate::port::Cells, rec: i32, unit: i32) -> i32 {
@@ -991,6 +1091,9 @@ pub(crate) fn pl_tok_carry(mut st: &mut crate::port::Cells, splits: &mut crate::
         crate::port::cells_set(st, (t + 3) + i, crate::port::cells_at(splits, (rec + 4) + i));
         i += 1;
     }
+    let fa: i32 = pl_rec_floats(splits, rec);
+    crate::port::cells_set(st, 71, crate::port::cells_at(splits, fa));
+    crate::port::cells_set(st, 72, crate::port::cells_at(splits, fa + 1));
     return 0;
 }
 pub fn pl_token_mismatch() -> i32 {
@@ -1029,7 +1132,60 @@ pub(crate) fn pl_unit_prepare(mut st: &mut crate::port::Cells, boxes: &mut crate
     }
     return 0;
 }
-pub(crate) fn pl_unit_pages(mut st: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, splits: &mut crate::port::Cells) -> i32 {
+pub fn pl_subtree_marked(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, root: i32, marks: &mut crate::port::Cells) -> i32 {
+    // 1 when `root` or a box under it has 1 in `marks` (one cell a box).
+    let nb: i32 = bx_count(boxes);
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(stack, root);
+    while crate::port::cells_len(stack) > 0 {
+        let top: i32 = crate::port::cells_len(stack) - 1;
+        let x: i32 = crate::port::cells_at(stack, top);
+        let mut k: i32 = 0;
+        crate::port::cells_drop(stack, top);
+        if (x < crate::port::cells_len(marks)) && (crate::port::cells_at(marks, x) == 1) {
+            return 1;
+        }
+        while k < bx_at(boxes, x, bf_count()) {
+            let kid: i32 = bx_kid(boxes, kids, x, k);
+            if (kid >= 0) && (kid < nb) {
+                crate::port::cells_push(stack, kid);
+            }
+            k += 1;
+        }
+    }
+    return 0;
+}
+pub fn pl_link_split(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, splits: &mut crate::port::Cells, rec: i32, sb: i32, floats: i32, lbox: &mut crate::port::Cells) -> i32 {
+    // 1 when the record at `rec`, a page inside a unit, cuts a box's links.
+    let nb: i32 = bx_count(boxes);
+    let depth: i32 = crate::port::cells_at(splits, rec + 3);
+    let at: i32 = crate::port::cells_at(splits, rec + 1);
+    let mut b: i32 = -1;
+    let mut i: i32 = 0;
+    if crate::port::cells_len(lbox) < (nb + 1) {
+        return 0;
+    }
+    if (floats > 0) && (crate::port::cells_at(lbox, nb) == 1) {
+        return 1;
+    }
+    if (depth <= 0) || (at < 0) {
+        return 0;
+    }
+    b = bx_kid(boxes, kids, sb, at);
+    // The path's boxes: each level's cell the child the next one is,
+    // the last level's box the one the page resumes inside.
+    while (b >= 0) && (i < (depth - 1)) {
+        b = bx_kid(boxes, kids, b, crate::port::cells_at(splits, (rec + 4) + (i * 2)));
+        i += 1;
+    }
+    if (b >= 0) && (b < nb) {
+        if crate::port::cells_at(lbox, b) == 1 {
+            return 1;
+        }
+    }
+    return 0;
+}
+pub(crate) fn pl_unit_pages(mut st: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, splits: &mut crate::port::Cells, lbox: &mut crate::port::Cells) -> i32 {
     // A block window's committed pages [start, stop) and the unit the
     // next window anchors at. The window laid its units out from its
     // anchor (the carried predecessor's successor, page A, or the first
@@ -1107,6 +1263,8 @@ pub(crate) fn pl_unit_pages(mut st: &mut crate::port::Cells, boxes: &mut crate::
             let at: i32 = crate::port::cells_at(splits, k + 1);
             let mut depth: i32 = crate::port::cells_at(splits, k + 3);
             let mut u: i32 = -1;
+            let fat: i32 = pl_rec_floats(splits, k);
+            let floats: i32 = crate::port::cells_at(splits, fat);
             if (at >= 0) && (p > 0) {
                 u = crate::port::cells_at(ofbox, bx_kid(boxes, kids, sb, at));
             }
@@ -1117,6 +1275,16 @@ pub(crate) fn pl_unit_pages(mut st: &mut crate::port::Cells, boxes: &mut crate::
                 if crate::port::cells_at(state, crate::port::cells_at(ub, u)) != p {
                     depth = -1;
                 }
+            }
+            // EW7 (c) (D1908): a float the page before left live is no
+            // window's to start without, so an edge is one only where
+            // none is; a page with one is cut inside (2), replayed from an
+            // edge with none; one outside the units no cut takes.
+            if floats < 0 {
+                depth = -1;
+            }
+            if (depth == 0) && (floats > 0) {
+                depth = pl_tok_floated();
             }
             if (depth == 0) && (u >= prefix) {
                 if (p > anchor) && (p <= last_final) {
@@ -1138,8 +1306,15 @@ pub(crate) fn pl_unit_pages(mut st: &mut crate::port::Cells, boxes: &mut crate::
                     }
                 }
             }
+            // EW9 by the token (D1909): a page inside a unit is no cut where
+            // a box would write links on both sides of it (`pl-link-split`).
+            if (depth > 0) || (depth == pl_tok_floated()) {
+                if pl_link_split(boxes, kids, splits, k, sb, floats, lbox) == 1 {
+                    depth = -1;
+                }
+            }
             if (p > start) && ((p <= limit) && (p <= last_final)) {
-                if (depth > 0) && (u >= prefix) {
+                if ((depth > 0) || (depth == pl_tok_floated())) && (u >= prefix) {
                     inside = p;
                     inside_rec = k;
                     inside_r = u;
@@ -1251,6 +1426,10 @@ pub fn pl_unit_advance(mut st: &mut crate::port::Cells, weight: i32) -> i32 {
         crate::port::cells_set(st, k, v);
         k += 1;
     }
+    let f0: i32 = crate::port::cells_at(st, 71);
+    let f1: i32 = crate::port::cells_at(st, 72);
+    crate::port::cells_set(st, 69, f0);
+    crate::port::cells_set(st, 70, f1);
     crate::port::cells_set(st, 4, carried);
     crate::port::cells_set(st, 9, rate);
     let wp2: i32 = pl_window(st);
@@ -1268,12 +1447,13 @@ pub fn pl_measure(mut st: &mut crate::port::Cells, mut summary: &mut crate::port
     // negative answer: 51 not the named flow, 52 varying page geometry,
     // 53 a float shape, 54 a page reference, 55 a footnote, 56 an
     // absolutely positioned or fixed box, 57 a page float, 58 a float,
-    // 59 an atomic inline).
+    // 59 an atomic inline). EW7 (c) (D1908): `eligible` 2 is a block
+    // window with in-flow floats, which lays out its own rounds.
     let mut why: i32 = pl_layout_feedback();
     if pl_kind(st) == 2 {
         why = 50 - eligible;
     }
-    if (eligible == 1) && (pl_kind(st) == 2) {
+    if ((eligible == 1) || (eligible == 2)) && (pl_kind(st) == 2) {
         why = pl_unit_prepare(st, boxes, kids, model, brk);
         crate::port::cells_set(st, 8, why);
         if why > 0 {
@@ -1298,12 +1478,13 @@ pub fn pl_measure(mut st: &mut crate::port::Cells, mut summary: &mut crate::port
     }
     return 0;
 }
-pub fn pl_pages(mut st: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, splits: &mut crate::port::Cells) -> i32 {
+pub fn pl_pages(mut st: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, splits: &mut crate::port::Cells, lbox: &mut crate::port::Cells) -> i32 {
     // The last page is speculative until EOF. Its rows are retried
     // with the next fetch. Keep one predecessor for collapsed edges,
     // or two so that the discarded prefix has even length (zebra).
+    // `lbox` (D1909): `pl-link-boxes`'s marks, for a block window.
     if pl_kind(st) == 2 {
-        return pl_unit_pages(st, boxes, kids, model, state, pages, splits);
+        return pl_unit_pages(st, boxes, kids, model, state, pages, splits, lbox);
     }
     let grid: i32 = pl_grid(boxes);
     let rp: i32 = td_at(model, grid, td_rows()) + 1;

@@ -550,5 +550,155 @@ public static class Ewlooptest {
         Port.AssertEq(Port.CellsAt(st, 4), 0, "nothing carried");
         Port.AssertEq(Port.CellsAt(st, 29), 1, "the token's unit as it was");
         Port.AssertEq(Port.CellsAt(st, 9), Eagerwin.EwPageWeight(), "no rate yet: the census's page weight");
+        // EW7 (c) (D1908): the next window's float state (71, 72) moves down
+        // with the token, to the cells its check reads (69, 70).
+        Pull.PlPushUnit(st, 7);
+        Pull.PlPushUnit(st, 8);
+        Port.CellsSet(st, 5, 0);
+        Port.CellsSet(st, 6, 2);
+        Port.CellsSet(st, 7, 1);
+        Port.CellsSet(st, 50, 1);
+        Port.CellsSet(st, 71, 2);
+        Port.CellsSet(st, 72, 1234);
+        Pull.PlUnitAdvance(st, 0);
+        Port.AssertEq(Port.CellsAt(st, 69), 2, "the carried count of live floats");
+        Port.AssertEq(Port.CellsAt(st, 70), 1234, "and their digest");
+    }
+    internal static int FtTree(Port.Cells boxes, Port.Cells kids, Port.Cells lines, Port.Cells tokens, int lead) {
+        int nb = lead + 7;
+        int i = 0;
+        while (i < (nb * Boxtree.BoxStride())) {
+            Port.CellsPush(boxes, 0);
+            i += 1;
+        }
+        i = 0;
+        while (i < (nb * Blocklayout.BlLinesStride())) {
+            Port.CellsPush(lines, 0);
+            i += 1;
+        }
+        i = 1;
+        while (i <= (lead + 3)) {
+            Port.CellsPush(kids, i);
+            i += 1;
+        }
+        Port.CellsPush(kids, lead + 4);
+        Port.CellsPush(kids, lead + 5);
+        TkBox(boxes, 0, 0, lead + 3);
+        i = 1;
+        while (i < nb) {
+            TkBox(boxes, i, 0, 0);
+            i += 1;
+        }
+        TkBox(boxes, lead + 2, lead + 3, 2);
+        i = 0;
+        while (i < nb) {
+            Port.CellsPush(tokens, Fragment.FrComplete());
+            i += 1;
+        }
+        Port.CellsPush(tokens, 0);
+        Port.CellsPush(tokens, -1);
+        Port.CellsPush(tokens, 0);
+        i = 0;
+        while (i < nb) {
+            Port.CellsPush(tokens, 0);
+            i += 1;
+        }
+        return nb;
+    }
+    internal static int FtState(int lead, int b2, int consumed, int atB, int b1, int outside, int want) {
+        // The float state with C begun whole (`at-b` 0) or the page inside
+        // B at B2 (`at-b` 1), B2's cell `b2` and consumed size, B1's cell,
+        // the outside box's cell; `want` 0 the count, 1 the digest.
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells kids = Port.NewCells();
+        Port.Cells lines = Port.NewCells();
+        Port.Cells tokens = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        FtTree(boxes, kids, lines, tokens, lead);
+        if (atB == 1) {
+            Port.CellsSet(tokens, 0, lead + 1);
+            Port.CellsSet(tokens, lead + 2, 1);
+        } else {
+            Port.CellsSet(tokens, 0, lead + 2);
+        }
+        Port.CellsSet(tokens, lead + 5, b2);
+        Port.CellsSet(tokens, Blocklayout.BlConsumedCell(boxes, lead + 5), consumed);
+        Port.CellsSet(tokens, lead + 4, b1);
+        Port.CellsSet(tokens, lead + 6, outside);
+        Pull.PlTokenFloats(boxes, kids, lines, tokens, 0, @out);
+        if (Port.CellsLen(@out) != 2) {
+            return -100;
+        }
+        return Port.CellsAt(@out, want);
+    }
+    internal static int FtDiffer(int a, int b) {
+        if (a != b) {
+            return 1;
+        }
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestTheFloatStateIsWhatLivesBesideThePathInEveryWindow() {
+        int c = Fragment.FrComplete();
+        int d = Fragment.FrDeferred();
+        Port.AssertEq(FtState(0, c, 0, 0, c, c, 0), 0, "nothing live: no float");
+        Port.AssertEq(FtState(0, c, 0, 0, c, c, 1), 0, "and no digest");
+        Port.AssertEq(FtState(0, 0, 30, 0, c, c, 0), 1, "a float of B broken over the page, C begun whole");
+        Port.AssertEq(FtState(2, 0, 30, 0, c, c, 0), 1, "and in a window that holds two units more");
+        Port.AssertEq(FtState(2, 0, 30, 0, c, c, 1), FtState(0, 0, 30, 0, c, c, 1), "whose digest is the same: units counted from the token's, boxes from their unit's");
+        Port.AssertEq(FtDiffer(FtState(0, 0, 31, 0, c, c, 1), FtState(0, 0, 30, 0, c, c, 1)), 1, "another consumed size, another digest");
+        Port.AssertEq(FtDiffer(FtState(0, d, 0, 0, c, c, 1), FtState(0, 0, 0, 0, c, c, 1)), 1, "a float deferred whole is not one broken");
+        Port.AssertEq(FtState(0, 0, 30, 1, c, c, 0), 0, "the box the path resumes at is no float");
+        Port.AssertEq(FtState(0, 0, 30, 1, d, c, 0), 1, "a deferred one beside it is");
+        Port.AssertEq(FtState(0, c, 0, 0, c, 0, 0), -1, "a live box outside the spine's units: no window names it");
+    }
+    internal static int LsSplit(int depth, int marked, int floated, int floats) {
+        // `pl-link-split` over `ft-tree`'s boxes (lead 0: the spine 0 over
+        // 1, B 2 and 3; B over B1 4 and B2 5), a record whose page resumes
+        // inside B2's lines (`depth` 2) or inside B between its children
+        // (1), or begins B whole (0); `marked` the box whose lines hold a
+        // link (-1 none), `floated` 1 where a float writes one.
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells kids = Port.NewCells();
+        Port.Cells lines = Port.NewCells();
+        Port.Cells tokens = Port.NewCells();
+        Port.Cells splits = Port.NewCells();
+        Port.Cells lbox = Port.NewCells();
+        int nb = FtTree(boxes, kids, lines, tokens, 0);
+        Port.CellsFill(lbox, nb + 1, 0);
+        if (marked >= 0) {
+            Port.CellsSet(lbox, marked, 1);
+        }
+        Port.CellsSet(lbox, nb, floated);
+        Port.CellsPush(splits, 3);
+        Port.CellsPush(splits, 1);
+        Port.CellsPush(splits, 1);
+        Port.CellsPush(splits, depth);
+        if (depth > 0) {
+            Port.CellsPush(splits, 1);
+            Port.CellsPush(splits, 0);
+        }
+        if (depth > 1) {
+            Port.CellsPush(splits, 3);
+            Port.CellsPush(splits, 0);
+        }
+        return Pull.PlLinkSplit(boxes, kids, splits, 0, 0, floats, lbox);
+    }
+    [Xunit.Fact]
+    public static void TestACutInsideAUnitIsNoneThroughABoxWithLinks() {
+        // EW9 by the token (D1909): one render writes a paragraph's links
+        // forward and the boxes in reverse rank, a windowed one the windows'
+        // from the last; so a page inside a unit is no cut through a box
+        // whose lines hold a link, nor, with a float live, where a float
+        // writes one.
+        Port.AssertEq(LsSplit(2, 5, 0, 0), 1, "the page resumes inside B2's lines, which hold a link");
+        Port.AssertEq(LsSplit(2, 4, 0, 0), 0, "B1's links are all before the cut");
+        Port.AssertEq(LsSplit(2, -1, 0, 0), 0, "no link anywhere");
+        Port.AssertEq(LsSplit(1, 5, 0, 0), 0, "between B's children: B2 begins whole after the cut");
+        Port.AssertEq(LsSplit(1, 2, 0, 0), 1, "B itself holds the link and resumes");
+        Port.AssertEq(LsSplit(0, 2, 0, 0), 0, "B begun whole: an edge");
+        Port.AssertEq(LsSplit(2, -1, 1, 1), 1, "a float live at the cut and a float's link");
+        Port.AssertEq(LsSplit(2, -1, 1, 0), 0, "a float's link but none live");
+        Port.AssertEq(LsSplit(2, -1, 0, 1), 0, "a float live, none with a link");
     }
 }

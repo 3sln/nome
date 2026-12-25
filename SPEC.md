@@ -797,7 +797,21 @@ tree made must be numbered after everything that outlives it.
   error, a fault for the oracle). A document with a resolved picture or CSS
   image is not windowed (a window numbers its pictures by its own document,
   D1905), nor one whose spine, or a box above it, clips its overflow
-  (`eb-clip`, `er-flow`). `counter(pages)`
+  (`eb-clip`, `er-flow`). FLOATS ACROSS A CUT (EW7 (c), D1908): an in-flow
+  float in a unit is no reason where the skeleton declares a page (the whole
+  render is then on the named-page flow a block window takes; without one
+  the two flows break a paragraph beside a float differently, so such a
+  document keeps `er-float`); a float in the skeleton stays `er-float`. A
+  window with floats lays out its own rounds (`pj-window-ok`,
+  `nome.projloop`). Each page's token also records the float state
+  (`pl-token-floats`): the floats live beside the token's path -- deferred
+  whole or broken and resuming -- counted and digested by their unit
+  relative to the token's, their pre-order place in it and their consumed
+  size; one live outside the spine's units makes the page no cut. A page
+  that a unit starts whole with a float live is no edge: a cut there is a
+  cut inside, replayed from an edge where none is, so a window never starts
+  with a float it did not lay out, and the next window must reach the
+  carried float state with the rest of the token. `counter(pages)`
   comes from the held pages (D1902, below) or, where they refuse, the count
   pass. NAMED STRINGS ACROSS A CUT (EW7 (a), D1899):
   every pass carries one entry a name -- the whole document's exit value at
@@ -863,8 +877,11 @@ tree made must be numbered after everything that outlives it.
   it) and writes the rows in one render's order, the boxes' links a window
   at a time from the last window to the first (the text pass walks the boxes
   in reverse rank order) and then the inline SVGs' by page
-  (`ef-links-held`). A link's target may be in a later window or an earlier
-  one. The census no longer counts an HTML `<a>`'s `#` link; any other `#`
+  (`ef-links-held`). That order is one render's only while no box writes
+  links on both sides of a cut, so a page inside a unit is no cut where the
+  box the token resumes inside holds a link, or where a float is live and a
+  float of the window holds one (`pl-link-split`, `nome.pull`, D1909). A
+  link's target may be in a later window or an earlier one. The census no longer counts an HTML `<a>`'s `#` link; any other `#`
   reference (an SVG `<use>`'s, an SVG `<a>`'s) is still `er-link`.
 * **General shadow windows (planned, BG2b-4b).** Layout reaching a held host materialises its
   shadow tree a page window at a time (its top-level children

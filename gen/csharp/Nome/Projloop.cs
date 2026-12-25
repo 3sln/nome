@@ -2362,6 +2362,63 @@ internal static class Projloop {
         }
         return 1;
     }
+    internal static int PjWindowOk(Port.Cells boxes, Port.Cells model, Port.Cells rows, Port.Cells shapes, Port.Cells xsave, Port.Cells notes, Port.Cells pabs, Port.Cells pfixed, int flow, int pvary) {
+        // EW7 (c) (D1908): what a block window's projection takes --
+        // `pj-text-final-ok`'s answer, but in-flow floats are no refusal: a
+        // window with floats answers 2 and lays out its own rounds (the
+        // bands a float makes are its page's, css-break-3 5.1, and a float
+        // pushes forward only), every text pass marking the window's body
+        // glyphs (cell 14); an atomic inline still answers -9.
+        int ok = PjTextFinalOk(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary);
+        if (ok != -8) {
+            return ok;
+        }
+        int b = 0;
+        while (b < Boxtree.BxCount(boxes)) {
+            if ((Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) && (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItFlow())) {
+                return -9;
+            }
+            b += 1;
+        }
+        return 2;
+    }
+    internal static int PjLinkBoxes(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells links, Port.Cells @out) {
+        // EW9 by the token (D1909, `pl-link-split`): 1 for each box whose
+        // lines hold a link (the text pass's link rows name their paragraph),
+        // one cell a box, then 1 where a float or a box inside one does.
+        int nb = Boxtree.BxCount(boxes);
+        int r = 0;
+        int b = 0;
+        int floated = 0;
+        Port.CellsDrop(@out, 0);
+        Port.CellsFill(@out, nb + 1, 0);
+        while ((r + 1) < Port.CellsLen(links)) {
+            int para = Port.CellsAt(links, r + 1);
+            if ((para >= 0) && (para < nb)) {
+                Port.CellsSet(@out, para, 1);
+            }
+            r += Round.RdLinkStride();
+        }
+        while ((b < nb) && (floated == 0)) {
+            if (Blocklayout.BmAt(model, b, Blocklayout.BmFloat()) != 0) {
+                floated = Pull.PlSubtreeMarked(boxes, kids, b, @out);
+            }
+            b += 1;
+        }
+        Port.CellsSet(@out, nb, floated);
+        return floated;
+    }
+    internal static int PjWindowFloats(Port.Cells boxes, Port.Cells model) {
+        // 1 when a window's boxes hold an in-flow float (`pj-window-ok`'s 2).
+        int b = 0;
+        while (b < Boxtree.BxCount(boxes)) {
+            if (Blocklayout.BmAt(model, b, Blocklayout.BmFloat()) != 0) {
+                return 1;
+            }
+            b += 1;
+        }
+        return 0;
+    }
     public static int PjTextFinal(Port.Cells info) {
         return PjLayoutWork(info, 11);
     }
@@ -2809,7 +2866,7 @@ internal static class Projloop {
         if ((broot >= 0) && (tables > 0)) {
             deferred = Textpass.TpTextPassDefer(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root);
         } else {
-            Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
+            Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1, cursorState);
         }
         if (broot >= 0) {
             Port.Cells pfixed = Port.NewCells();
@@ -2847,7 +2904,7 @@ internal static class Projloop {
             orthow = Round.RdOrthoWidths(model, boxes, kids, intr, Port.NewCells(), auto, inline, firstRoom, mode);
             if (orthow > 0) {
                 PjClearText(lines, heights, texts, runs, uni, atomics);
-                Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
+                Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1, cursorState);
                 Intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot);
                 Round.RdOrthoTurn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline);
             } else {
@@ -2905,7 +2962,7 @@ internal static class Projloop {
             }
             int tabled = 0;
             if (Port.CellsLen(cursorState) > 0) {
-                int ok = PjTextFinalOk(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary);
+                int ok = PjWindowOk(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary);
                 if (Pull.PlMeasure(cursorState, summary, boxes, kids, model, intr, brk, ok) == 1) {
                     Pageref.XpEnd(nodes, text, xsave);
                     return 0;
@@ -2937,7 +2994,7 @@ internal static class Projloop {
                         encoded = 0;
                         finalMissed += 1;
                     }
-                    Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
+                    Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1, cursorState);
                 }
                 Intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot);
                 Round.RdOrthoTurn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline);
@@ -2977,7 +3034,7 @@ internal static class Projloop {
                     finalMissed += 1;
                 }
                 PjClearText(lines, heights, texts, runs, uni, atomics);
-                Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
+                Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1, cursorState);
                 Intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot);
                 Round.RdOrthoTurn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline);
                 Round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, Port.NewCells(), broot, inline, dir);
@@ -3005,7 +3062,7 @@ internal static class Projloop {
                 finalMissed += 1;
             }
             PjClearText(lines, heights, texts, runs, uni, atomics);
-            Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
+            Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1, cursorState);
             Intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot);
         }
         // D1627: AND A TABLE STRETCHED AS A FLEX OR GRID ITEM is that tall
@@ -3236,7 +3293,7 @@ internal static class Projloop {
                         // BA10a' (D1470): only the changed paragraphs, where
                         // the last round's pass left what that needs.
                         if (Textpass.TpRefit(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lines, heights, roundIntr, tbands, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, changedParagraphs) < 0) {
-                            Textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, roundIntr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 3, changedParagraphs, tkept, tlmpost, tlbpost);
+                            Textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, roundIntr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 3, changedParagraphs, tkept, tlmpost, tlbpost, cursorState);
                         }
                         Intrinsic.InReplaceChanged(intrParents, roundIntr, changedParagraphs, intr, intrDirty);
                         Intrinsic.InFillChanged(boxes, kids, facts, model, intr, t, rows, intrDirty, broot);
@@ -3255,11 +3312,11 @@ internal static class Projloop {
                             if (Port.CellsLen(intrParents) == 0) {
                                 Textfaces.TfBoxParents(boxes, kids, intrParents);
                             }
-                            Textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, roundIntr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs, tkept, tlmpost, tlbpost);
+                            Textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, roundIntr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs, tkept, tlmpost, tlbpost, cursorState);
                             Port.CellsDrop(intr, 0);
                             Port.CellsAppend(intr, roundIntr, 0, Port.CellsLen(roundIntr));
                         } else {
-                            Textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs, Port.NewCells(), Port.NewCells(), Port.NewCells());
+                            Textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs, Port.NewCells(), Port.NewCells(), Port.NewCells(), cursorState);
                         }
                     }
                     if ((broot >= 0) && ((flow == 1) || (rounds == 1))) {
@@ -3305,11 +3362,15 @@ internal static class Projloop {
             c += 1;
         }
         if (Port.CellsLen(cursorState) > 0) {
-            if (((layouts != 1) || (textFinal == 0)) || ((tracks > 0) || ((finalMissed > 0) || (Textfaces.TfMissingListed(tmemo) > 0)))) {
+            // EW7 (c) (D1908): a window with floats lays out its own rounds
+            // (`pj-window-ok`), its body glyphs marked by every text pass.
+            if ((((layouts != 1) || (textFinal == 0)) && (PjWindowFloats(boxes, model) == 0)) || ((tracks > 0) || ((finalMissed > 0) || (Textfaces.TfMissingListed(tmemo) > 0)))) {
                 Port.CellsSet(cursorState, 8, Pull.PlLayoutFeedback());
                 return 0;
             }
-            if (Pull.PlPages(cursorState, boxes, kids, model, @out, Port.CellsLen(pagefrags), splits) == 0) {
+            Port.Cells lbox = Port.NewCells();
+            PjLinkBoxes(boxes, kids, model, tlinks, lbox);
+            if (Pull.PlPages(cursorState, boxes, kids, model, @out, Port.CellsLen(pagefrags), splits, lbox) == 0) {
                 return 0;
             }
             // EW7 (a) (D1899): the named strings' exit values at the window's

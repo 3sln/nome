@@ -23,7 +23,7 @@
 ;; And the page-margin boxes' tape (D1110), from the cascade's `@page`
 ;; candidates and kept texts, appended to the page geometry rows `geo`.
 (ns nome.projloop
-  (:require [nome.pull :refer [pl-measure pl-pages pl-phase pl-layout-feedback pl-watched pl-named pl-plain-cut pl-plain-force pl-held]] [nome.formlayout :refer [fl-resolve]]
+  (:require [nome.pull :refer [pl-subtree-marked pl-measure pl-pages pl-phase pl-layout-feedback pl-watched pl-named pl-plain-cut pl-plain-force pl-held]] [nome.formlayout :refer [fl-resolve]]
             [nome.fragment :refer [fr-sliced-count fr-box-state fr-is-complete fr-band-out]]
             [nome.stickyposition :refer [sp-resolve]]
             [nome.modelmeta :refer [mm-row-count]]
@@ -85,7 +85,7 @@
             [nome.limits :refer [lk-rounds]]
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-rounds se-winner se-holds se-cycle-length]]
-            [nome.round :refer [rd-is-first rd-line-windows-core rd-repeat-begin rd-repeat-batch rd-blocking-float rd-follow-float rd-page-room rd-block-flow-chain rd-bands-merge rd-bix-parents rd-para-bands-of rd-para-bands-of-x rd-para-bands-x rd-place-page-in rd-is-float rd-pages-open rd-pages-step rd-pages-close rd-page-mark rd-page-unwind rd-pst-log rd-bands-stride rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-stretch-tables rd-stretch-atomic rd-stretch-written rd-unwritten-hide rd-unwritten-show rd-abs-widths rd-printed-break rd-printed-frags-reusing rd-line-windows-x
+            [nome.round :refer [rd-link-stride rd-is-first rd-line-windows-core rd-repeat-begin rd-repeat-batch rd-blocking-float rd-follow-float rd-page-room rd-block-flow-chain rd-bands-merge rd-bix-parents rd-para-bands-of rd-para-bands-of-x rd-para-bands-x rd-place-page-in rd-is-float rd-pages-open rd-pages-step rd-pages-close rd-page-mark rd-page-unwind rd-pst-log rd-bands-stride rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-stretch-tables rd-stretch-atomic rd-stretch-written rd-unwritten-hide rd-unwritten-show rd-abs-widths rd-printed-break rd-printed-frags-reusing rd-line-windows-x
                                 rd-segment-plan rd-token-pages rd-placements rd-placements-in rd-line-windows
                                 rd-para-bands rd-bands-begin rd-bands-step
                                 rd-bands-same rd-push-band-digests
@@ -2011,6 +2011,50 @@
           (set b (+ b 1)))))
   (return 1))
 
+(defn ^I32 pj-window-ok [^Cells boxes ^Cells model ^Cells rows ^Cells shapes ^Cells xsave
+                         ^Cells notes ^Cells pabs ^Cells pfixed ^I32 flow ^I32 pvary]
+  (comment "EW7 (c) (D1908): what a block window's projection takes --")
+  (comment "`pj-text-final-ok`'s answer, but in-flow floats are no refusal: a")
+  (comment "window with floats answers 2 and lays out its own rounds (the")
+  (comment "bands a float makes are its page's, css-break-3 5.1, and a float")
+  (comment "pushes forward only), every text pass marking the window's body")
+  (comment "glyphs (cell 14); an atomic inline still answers -9.")
+  (let [^I32 ok (pj-text-final-ok boxes model rows shapes xsave notes pabs pfixed flow pvary)]
+    (if (!= ok -8) (return ok))
+    (let [^:mut ^I32 b 0]
+      (while (< b (bx-count boxes))
+        (do (if (and (== (bx-at boxes b (bf-outer)) (ot-inline))
+                     (!= (bx-at boxes b (bf-inner)) (it-flow)))
+              (return -9))
+            (set b (+ b 1)))))
+    (return 2)))
+
+(defn ^I32 pj-link-boxes [^Cells boxes ^Cells kids ^Cells model ^Cells links ^:mut ^Cells out]
+  (comment "EW9 by the token (D1909, `pl-link-split`): 1 for each box whose")
+  (comment "lines hold a link (the text pass's link rows name their paragraph),")
+  (comment "one cell a box, then 1 where a float or a box inside one does.")
+  (let [^I32 nb (bx-count boxes)
+        ^:mut ^I32 r 0 ^:mut ^I32 b 0 ^:mut ^I32 floated 0]
+    (cells-drop out 0)
+    (cells-fill out (+ nb 1) 0)
+    (while (< (+ r 1) (cells-len links))
+      (let [^I32 para (cells-at links (+ r 1))]
+        (if (and (>= para 0) (< para nb)) (cells-set out para 1))
+        (set r (+ r (rd-link-stride)))))
+    (while (and (< b nb) (== floated 0))
+      (do (if (!= (bm-at model b (bm-float)) 0) (set floated (pl-subtree-marked boxes kids b out)))
+          (set b (+ b 1))))
+    (cells-set out nb floated)
+    (return floated)))
+
+(defn ^I32 pj-window-floats [^Cells boxes ^Cells model]
+  (comment "1 when a window's boxes hold an in-flow float (`pj-window-ok`'s 2).")
+  (let [^:mut ^I32 b 0]
+    (while (< b (bx-count boxes))
+      (do (if (!= (bm-at model b (bm-float)) 0) (return 1))
+          (set b (+ b 1)))))
+  (return 0))
+
 (defn ^:pub ^I32 pj-text-final [^Cells info]
   (return (pj-layout-work info 11)))
 
@@ -2406,7 +2450,7 @@
                         faces fdesc fspan facts model lines heights texts runs uni
                         atomics intr tbands auto tlinks tc tdata tdirty tsnap
                         tstat tff tfnm tftx tcover tranges tmemo tlmemo tpd twc broot
-                        inline dir root 1))
+                        inline dir root 1 cursor-state))
     (if (>= broot 0)
       (let [^Cells pfixed (new-cells) ^Cells pabs (new-cells) ^Cells pposn (new-cells) ^Cells prel (new-cells)
             ^:mut ^I32 moved 0
@@ -2442,7 +2486,7 @@
                                 heights texts runs uni atomics intr tbands auto
                                 tlinks tc tdata tdirty tsnap tstat tff tfnm
                                 tftx tcover tranges tmemo tlmemo tpd twc broot inline
-                                dir root 1)
+                                dir root 1 cursor-state)
               (in-fill-c boxes kids facts model intr t rows broot)
               (rd-ortho-turn intr boxes kids facts model brk lines heights t rows inline))
           (do (comment "D1867: AND ONE WHOSE INLINE SIZE IS ITS OWN (a `height`")
@@ -2508,7 +2552,7 @@
           (if (== flow 1) (set tracks (+ (+ flexed gridded) gridflexed)))
           (let [^:mut ^I32 tabled 0]
             (if (> (cells-len cursor-state) 0)
-              (let [^I32 ok (pj-text-final-ok boxes model rows shapes xsave notes pabs pfixed flow pvary)]
+              (let [^I32 ok (pj-window-ok boxes model rows shapes xsave notes pabs pfixed flow pvary)]
                 (if (== (pl-measure cursor-state summary boxes kids model intr brk ok) 1)
                   (do (xp-end nodes text xsave) (return 0)))))
             (if (> tables 0) (set tabled (tl-widths boxes kids facts intr broot inline dir model)))
@@ -2538,7 +2582,7 @@
                                       heights texts runs uni atomics intr tbands auto
                                       tlinks tc tdata tdirty tsnap tstat tff tfnm
                                       tftx tcover tranges tmemo tlmemo tpd twc broot inline
-                                      dir root 1)))
+                                      dir root 1 cursor-state)))
               (in-fill-c boxes kids facts model intr t rows broot)
               (rd-ortho-turn intr boxes kids facts model brk lines heights t rows inline)
               (set moved (rd-shrink-inline-blocks model boxes kids facts intr
@@ -2578,7 +2622,7 @@
                                 heights texts runs uni atomics intr tbands auto
                                 tlinks tc tdata tdirty tsnap tstat tff tfnm
                                 tftx tcover tranges tmemo tlmemo tpd twc broot inline
-                                dir root 1)
+                                dir root 1 cursor-state)
               (in-fill-c boxes kids facts model intr t rows broot)
               (rd-ortho-turn intr boxes kids facts model brk lines heights t rows inline)
               (rd-shrink-inline-blocks model boxes kids facts intr (new-cells) broot
@@ -2608,7 +2652,7 @@
                               heights texts runs uni atomics intr tbands auto
                               tlinks tc tdata tdirty tsnap tstat tff tfnm
                               tftx tcover tranges tmemo tlmemo tpd twc broot inline
-                              dir root 1)
+                              dir root 1 cursor-state)
             (in-fill-c boxes kids facts model intr t rows broot))))
     (comment "D1627: AND A TABLE STRETCHED AS A FLEX OR GRID ITEM is that tall")
     (comment "(`rd-stretch-tables`).")
@@ -2817,7 +2861,7 @@
                                       heights texts runs uni atomics round-intr tbands
                                       auto tlinks tc tdata tdirty tsnap tstat tff
                                       tfnm tftx tcover tranges tmemo tlmemo tpd twc broot
-                                      inline dir root 3 changed-paragraphs tkept tlmpost tlbpost))
+                                      inline dir root 3 changed-paragraphs tkept tlmpost tlbpost cursor-state))
                       (in-replace-changed intr-parents round-intr changed-paragraphs intr intr-dirty)
                       (in-fill-changed boxes kids facts model intr t rows intr-dirty broot))
                   (let [^:mut ^I32 pass-mode 1]
@@ -2835,7 +2879,7 @@
                                       auto tlinks tc tdata tdirty tsnap tstat tff
                                       tfnm tftx tcover tranges tmemo tlmemo tpd twc broot
                                       inline dir root pass-mode changed-paragraphs tkept
-                                      tlmpost tlbpost)
+                                      tlmpost tlbpost cursor-state)
                           (cells-drop intr 0)
                           (cells-append intr round-intr 0 (cells-len round-intr)))
                       (tp-text-pass-inc-changes boxes kids nodes attrs text t rows sizes lens
@@ -2844,7 +2888,7 @@
                                       auto tlinks tc tdata tdirty tsnap tstat tff
                                       tfnm tftx tcover tranges tmemo tlmemo tpd twc broot
                                       inline dir root pass-mode changed-paragraphs (new-cells)
-                                      (new-cells) (new-cells)))))
+                                      (new-cells) (new-cells) cursor-state))))
                 (if (and (>= broot 0) (or (== flow 1) (== rounds 1)))
                   (do (if (and (or (> tracks 0) (> tables 0)) (> xchanged 0))
                         (do (fg-raw intr track-intr)
@@ -2873,10 +2917,15 @@
         (do (cells-push out (cells-at history (+ (* won width) c)))
             (set c (+ c 1)))))
     (if (> (cells-len cursor-state) 0)
-      (do (if (or (or (!= layouts 1) (== text-final 0))
+      (do (comment "EW7 (c) (D1908): a window with floats lays out its own rounds")
+          (comment "(`pj-window-ok`), its body glyphs marked by every text pass.")
+          (if (or (and (or (!= layouts 1) (== text-final 0)) (== (pj-window-floats boxes model) 0))
                   (or (> tracks 0) (or (> final-missed 0) (> (tf-missing-listed tmemo) 0))))
             (do (cells-set cursor-state 8 (pl-layout-feedback)) (return 0)))
-          (if (== (pl-pages cursor-state boxes kids model out (cells-len pagefrags) splits) 0) (return 0))
+          (let [^Cells lbox (new-cells)]
+            (pj-link-boxes boxes kids model tlinks lbox)
+            (if (== (pl-pages cursor-state boxes kids model out (cells-len pagefrags) splits lbox) 0)
+              (return 0)))
           (comment "EW7 (a) (D1899): the named strings' exit values at the window's")
           (comment "last committed page, which enter the next window (`mg-carry-out`).")
           (mg-carry-out boxes kids nodes attrs text gcx t rows out (cells-len pagefrags) tsparse

@@ -12,7 +12,7 @@
            [nome.boxtree :refer [bx-count bx-at bx-kid bx-rank bx-ranked bf-el bf-outer bf-inner bf-count]]
            [nome.display :refer [it-table ot-block]]
            [nome.breaks :refer [bk-page bk-resume bk-type-page]]
-           [nome.fragment :refer [fr-complete]]
+           [nome.fragment :refer [fr-complete fr-deferred]]
            [nome.blocklayout :refer [bl-stride bl-before bl-in-stride bl-in-min bl-in-max
                                      bl-token-at bl-consumed-at bl-line-count bl-split-base
                                      bl-forced bl-break-at]]
@@ -129,8 +129,10 @@
 ;; replay, 28 the anchor's break kind, 29 the token's unit, 30 its break
 ;; kind, 31 its depth, 32-47 its `pl-tok-depth` pairs (`pl-tok-at`); then
 ;; 48-68 the same for the next window (`pl-tok-next`), which a commit moves
-;; down (`pl-unit-advance`).
-(defn ^I32 pl-head [] (return 69))
+;; down (`pl-unit-advance`). Then EW7 (c)'s (D1908): 69 and 70 the token's
+;; float state (`pl-token-floats`: how many boxes beside the path are live at
+;; the page's top, and their digest), 71 and 72 the next window's.
+(defn ^I32 pl-head [] (return 73))
 (defn ^:pub ^I32 pl-open [^:mut ^Cells st]
   (cells-drop st 0)
   (cells-fill st (pl-head) 0)
@@ -615,6 +617,9 @@
 (defn ^:pub ^I32 pl-tok-inside [] (return 0))
 (defn ^:pub ^I32 pl-tok-unforced [] (return 1))
 (defn ^:pub ^I32 pl-tok-forced [] (return 2))
+;; EW7 (c) (D1908): a unit begun whole on a page a float still holds -- no
+;; edge, a cut inside (`pl-unit-pages`'s own reading of a depth-0 record).
+(defn ^I32 pl-tok-floated [] (return -2))
 
 (defn ^:pub ^I32 pl-token-push [^Cells boxes ^Cells kids ^Cells lines ^Cells tokens ^Cells brk
                                 ^I32 spine ^I32 page ^:mut ^Cells out]
@@ -656,11 +661,84 @@
           (cells-set out kind-at kind)))))
   (return 0))
 
-(defn ^I32 pl-rec-next [^Cells splits ^I32 at]
-  (comment "The record after the one at `at`.")
+;; EW7 (c) (D1908): THE FLOAT STATE AT A PAGE'S TOP. A float that the page
+;; before could not finish -- one of a definite size broken over the page end
+;; (D1801, `bl-float-carries`: its cell a resume point) or one deferred whole
+;; to the next page (`fr-deferred`, P3.13 b-lite) -- is live in the token
+;; BESIDE the path: its parent resumes past it, at another child, or has
+;; finished. The next page places it first (`bl-pending`), and every band it
+;; makes there narrows that page's lines, so a window that starts at that page
+;; without it lays the page out otherwise (blockdoc's floats-tall: a 240 mm
+;; float's continuation lost at the cut). Floats placed and finished are not
+;; carried: a float's exclusion is its fragmentainer's alone (css-break-3 5.1,
+;; CSS 2.1 9.5), and clearance reads the floats of its own page. So the record
+;; ends with two cells: how many boxes beside the path are live (-1 where one
+;; is outside the spine's units, which no window can name), and a digest of
+;; each one's unit (the spine's child, counted from the one the page's token
+;; stops in: a window numbers the spine's children from its own first unit),
+;; its place in the unit's subtree in tree order, its cell and its consumed
+;; size -- the same in every window that holds those units (EW4 copies their
+;; nodes and their cascade output).
+(defn ^:pub ^I32 pl-tok-mix [^I32 h ^I32 v]
+  (comment "The float digest's step: kept below 262,139, so no product of an")
+  (comment "I32 overflows in any host.")
+  (return (rem (+ (* h 8191) (+ (rem v 65536) 65536)) 262139)))
+
+(defn ^:pub ^I32 pl-token-floats [^Cells boxes ^Cells kids ^Cells lines ^Cells tokens
+                                  ^I32 spine ^:mut ^Cells out]
+  (comment "Push the float state of the page `pl-token-push` just recorded:")
+  (comment "the count of live boxes beside the path and their digest.")
+  (let [^I32 nb (bx-count boxes) ^Cells seen (new-cells) ^Cells stack (new-cells)
+        ^:mut ^I32 b (bx-ranked boxes 0) ^:mut ^I32 going 1
+        ^:mut ^I32 count 0 ^:mut ^I32 h 0 ^:mut ^I32 c 0 ^:mut ^I32 i 0 ^:mut ^I32 base 0]
+    (cells-fill seen nb 0)
+    (let [^I32 at (bl-token-at tokens spine)]
+      (if (and (>= at 0) (< at (bx-at boxes spine (bf-count)))) (set base at)))
+    (comment "The path from the root: 2. The spine's subtree: 1.")
+    (while (and (== going 1) (and (>= b 0) (< b nb)))
+      (let [^I32 t (bl-token-at tokens b)]
+        (cells-set seen b 2)
+        (set going 0)
+        (if (and (and (>= t 0) (< t (bx-at boxes b (bf-count)))) (== (bl-line-count lines b) 0))
+          (do (set b (bx-kid boxes kids b t)) (set going 1)))))
+    (while (< c (bx-at boxes spine (bf-count)))
+      (let [^I32 unit (bx-kid boxes kids spine c) ^:mut ^I32 idx 0]
+        (cells-drop stack 0)
+        (if (>= unit 0) (cells-push stack unit))
+        (while (> (cells-len stack) 0)
+          (let [^I32 top (- (cells-len stack) 1) ^I32 x (cells-at stack top)
+                ^I32 t (bl-token-at tokens x) ^:mut ^I32 k (- (bx-at boxes x (bf-count)) 1)]
+            (cells-drop stack top)
+            (if (and (or (== t (fr-deferred)) (>= t 0)) (!= (cells-at seen x) 2))
+              (do (set count (+ count 1))
+                  (set h (pl-tok-mix h (- c base))) (set h (pl-tok-mix h idx)) (set h (pl-tok-mix h t))
+                  (set h (pl-tok-mix h (bl-consumed-at tokens boxes x)))))
+            (if (== (cells-at seen x) 0) (cells-set seen x 1))
+            (set idx (+ idx 1))
+            (while (>= k 0)
+              (let [^I32 kid (bx-kid boxes kids x k)]
+                (if (and (>= kid 0) (< kid nb)) (cells-push stack kid))
+                (set k (- k 1))))))
+        (set c (+ c 1))))
+    (cells-set seen spine 1)
+    (while (< i nb)
+      (do (if (== (cells-at seen i) 0)
+            (let [^I32 t (bl-token-at tokens i)]
+              (if (or (== t (fr-deferred)) (>= t 0)) (set count -1))))
+          (set i (+ i 1))))
+    (cells-push out count)
+    (if (< count 0) (cells-push out 0) (cells-push out h)))
+  (return 0))
+
+(defn ^I32 pl-rec-floats [^Cells splits ^I32 at]
+  (comment "Where the record at `at` keeps its float state (D1908).")
   (let [^I32 depth (cells-at splits (+ at 3))]
     (if (> depth 0) (return (+ (+ at 4) (* depth 2))))
     (return (+ at 4))))
+
+(defn ^I32 pl-rec-next [^Cells splits ^I32 at]
+  (comment "The record after the one at `at`.")
+  (return (+ (pl-rec-floats splits at) 2)))
 
 (defn ^I32 pl-rec-of [^Cells splits ^I32 page]
   (comment "The record of the page end that `page` starts after, or -1.")
@@ -697,6 +775,10 @@
     (while (< i (* depth 2))
       (do (if (!= (cells-at splits (+ (+ rec 4) i)) (cells-at st (+ (+ t 3) i))) (return 0))
           (set i (+ i 1))))
+    (comment "EW7 (c) (D1908): and the same floats live beside the path.")
+    (let [^I32 fa (pl-rec-floats splits rec)]
+      (if (!= (cells-at splits fa) (cells-at st 69)) (return 0))
+      (if (!= (cells-at splits (+ fa 1)) (cells-at st 70)) (return 0)))
     (return 1)))
 
 (defn ^I32 pl-tok-carry [^:mut ^Cells st ^Cells splits ^I32 rec ^I32 unit]
@@ -708,7 +790,10 @@
     (cells-set st (+ t 2) depth)
     (while (< i (* depth 2))
       (do (cells-set st (+ (+ t 3) i) (cells-at splits (+ (+ rec 4) i)))
-          (set i (+ i 1)))))
+          (set i (+ i 1))))
+    (let [^I32 fa (pl-rec-floats splits rec)]
+      (cells-set st 71 (cells-at splits fa))
+      (cells-set st 72 (cells-at splits (+ fa 1)))))
   (return 0))
 
 (defn ^:pub ^I32 pl-token-mismatch [] (return 9))
@@ -733,8 +818,55 @@
         (cells-set brk (+ (* live (bl-stride)) (bl-before)) value))))
   (return 0))
 
+(defn ^:pub ^I32 pl-subtree-marked [^Cells boxes ^Cells kids ^I32 root ^Cells marks]
+  (comment "1 when `root` or a box under it has 1 in `marks` (one cell a box).")
+  (let [^I32 nb (bx-count boxes) ^Cells stack (new-cells)]
+    (cells-push stack root)
+    (while (> (cells-len stack) 0)
+      (let [^I32 top (- (cells-len stack) 1) ^I32 x (cells-at stack top) ^:mut ^I32 k 0]
+        (cells-drop stack top)
+        (if (and (< x (cells-len marks)) (== (cells-at marks x) 1)) (return 1))
+        (while (< k (bx-at boxes x (bf-count)))
+          (let [^I32 kid (bx-kid boxes kids x k)]
+            (if (and (>= kid 0) (< kid nb)) (cells-push stack kid))
+            (set k (+ k 1))))))
+    (return 0)))
+
+;; EW9 BY THE TOKEN (D1909): THE LINKS OF A BOX A CUT GOES THROUGH. One render
+;; writes the boxes' links in the text pass's order -- the boxes in reverse
+;; rank, each paragraph's links forward -- and a windowed render the windows'
+;; from the last window to the first (D1906, `ef-links-held`): the same order
+;; only while no box has links on both sides of a cut. A cut inside a unit
+;; (D1905) goes through the paragraph its token ends at, so that paragraph's
+;; links after the cut were written before its links before it (FOUND by the
+;; float books and blockdoc's long-links: two annotations' objects
+;; swapped); and a float live at the cut (D1908) is laid out on both sides of
+;; it, or wholly after content that follows it in the tree. So such a page is
+;; no cut where the token's last box writes a link, or where a float is live
+;; and a float of the window writes one: the window ends at an edge instead,
+;; or grows, or declines. `lbox` (`pj-link-boxes`, `nome.projloop`): 1 a box
+;; whose lines hold a link, one cell a box, then 1 where a float or a box
+;; inside one does.
+(defn ^:pub ^I32 pl-link-split [^Cells boxes ^Cells kids ^Cells splits ^I32 rec ^I32 sb ^I32 floats
+                                ^Cells lbox]
+  (comment "1 when the record at `rec`, a page inside a unit, cuts a box's links.")
+  (let [^I32 nb (bx-count boxes) ^I32 depth (cells-at splits (+ rec 3)) ^I32 at (cells-at splits (+ rec 1))
+        ^:mut ^I32 b -1 ^:mut ^I32 i 0]
+    (if (< (cells-len lbox) (+ nb 1)) (return 0))
+    (if (and (> floats 0) (== (cells-at lbox nb) 1)) (return 1))
+    (if (or (<= depth 0) (< at 0)) (return 0))
+    (set b (bx-kid boxes kids sb at))
+    (comment "The path's boxes: each level's cell the child the next one is,")
+    (comment "the last level's box the one the page resumes inside.")
+    (while (and (>= b 0) (< i (- depth 1)))
+      (do (set b (bx-kid boxes kids b (cells-at splits (+ (+ rec 4) (* i 2)))))
+          (set i (+ i 1))))
+    (if (and (>= b 0) (< b nb))
+      (if (== (cells-at lbox b) 1) (return 1)))
+    (return 0)))
+
 (defn ^I32 pl-unit-pages [^:mut ^Cells st ^Cells boxes ^Cells kids ^Cells model ^Cells state
-                          ^I32 pages ^Cells splits]
+                          ^I32 pages ^Cells splits ^Cells lbox]
   (comment "A block window's committed pages [start, stop) and the unit the")
   (comment "next window anchors at. The window laid its units out from its")
   (comment "anchor (the carried predecessor's successor, page A, or the first")
@@ -775,13 +907,20 @@
           (comment "(1, 3) and, for (2), the latest edge at or before each page.")
           (while (< (+ k 3) (cells-len splits))
             (let [^I32 p (cells-at splits k) ^I32 at (cells-at splits (+ k 1))
-                  ^:mut ^I32 depth (cells-at splits (+ k 3)) ^:mut ^I32 u -1]
+                  ^:mut ^I32 depth (cells-at splits (+ k 3)) ^:mut ^I32 u -1
+                  ^I32 fat (pl-rec-floats splits k) ^I32 floats (cells-at splits fat)]
               (if (and (>= at 0) (> p 0)) (set u (cells-at ofbox (bx-kid boxes kids sb at))))
               (comment "A unit begun whole starts on that page: a monolithic unit")
               (comment "sliced over pages (D1870) reads `fr-complete` on each, and")
               (comment "no cut takes its later pages (`tall-clipped-box`).")
               (if (and (== depth 0) (>= u 0))
                 (if (!= (cells-at state (cells-at ub u)) p) (set depth -1)))
+              (comment "EW7 (c) (D1908): a float the page before left live is no")
+              (comment "window's to start without, so an edge is one only where")
+              (comment "none is; a page with one is cut inside (2), replayed from an")
+              (comment "edge with none; one outside the units no cut takes.")
+              (if (< floats 0) (set depth -1))
+              (if (and (== depth 0) (> floats 0)) (set depth (pl-tok-floated)))
               (if (and (== depth 0) (>= u prefix))
                 (if (and (> p anchor) (<= p last-final))
                   (do (if (> p start)
@@ -790,8 +929,12 @@
                           (if (< after 0) (do (set after p) (set after-r u) (set after-rec k)))))
                       (if (<= p limit)
                         (do (set edge p) (set edge-r u) (set edge-rec k))))))
+              (comment "EW9 by the token (D1909): a page inside a unit is no cut where")
+              (comment "a box would write links on both sides of it (`pl-link-split`).")
+              (if (or (> depth 0) (== depth (pl-tok-floated)))
+                (if (== (pl-link-split boxes kids splits k sb floats lbox) 1) (set depth -1)))
               (if (and (> p start) (and (<= p limit) (<= p last-final)))
-                (if (and (> depth 0) (>= u prefix))
+                (if (and (or (> depth 0) (== depth (pl-tok-floated))) (>= u prefix))
                   (do (set inside p) (set inside-rec k) (set inside-r u)
                       (set ia edge) (set ia-r edge-r) (set ia-rec edge-rec))))
               (set k (pl-rec-next splits k))))
@@ -850,6 +993,8 @@
       (let [^:mut ^I32 k 27]
         (while (< k 48)
           (let [^I32 v (cells-at st (+ k (pl-tok-next)))] (cells-set st k v) (set k (+ k 1)))))
+      (let [^I32 f0 (cells-at st 71) ^I32 f1 (cells-at st 72)]
+        (cells-set st 69 f0) (cells-set st 70 f1))
       (cells-set st 4 carried)
       (cells-set st 9 rate)
       (let [^I32 wp2 (pl-window st) ^I32 replay (cells-at st 27) ^I32 spare (pl-unit-spare st)]
@@ -865,10 +1010,11 @@
   (comment "negative answer: 51 not the named flow, 52 varying page geometry,")
   (comment "53 a float shape, 54 a page reference, 55 a footnote, 56 an")
   (comment "absolutely positioned or fixed box, 57 a page float, 58 a float,")
-  (comment "59 an atomic inline).")
+  (comment "59 an atomic inline). EW7 (c) (D1908): `eligible` 2 is a block")
+  (comment "window with in-flow floats, which lays out its own rounds.")
   (let [^:mut ^I32 why (pl-layout-feedback)]
     (if (== (pl-kind st) 2) (set why (- 50 eligible)))
-    (if (and (== eligible 1) (== (pl-kind st) 2))
+    (if (and (or (== eligible 1) (== eligible 2)) (== (pl-kind st) 2))
       (do (set why (pl-unit-prepare st boxes kids model brk))
           (cells-set st 8 why)
           (if (> why 0) (return 1))
@@ -882,11 +1028,13 @@
     (if (== (pl-phase st) 0) (return 1)))
   (return 0))
 
-(defn ^:pub ^I32 pl-pages [^:mut ^Cells st ^Cells boxes ^Cells kids ^Cells model ^Cells state ^I32 pages ^Cells splits]
+(defn ^:pub ^I32 pl-pages [^:mut ^Cells st ^Cells boxes ^Cells kids ^Cells model ^Cells state ^I32 pages ^Cells splits
+                           ^Cells lbox]
   (comment "The last page is speculative until EOF. Its rows are retried")
   (comment "with the next fetch. Keep one predecessor for collapsed edges,")
   (comment "or two so that the discarded prefix has even length (zebra).")
-  (if (== (pl-kind st) 2) (return (pl-unit-pages st boxes kids model state pages splits)))
+  (comment "`lbox` (D1909): `pl-link-boxes`'s marks, for a block window.")
+  (if (== (pl-kind st) 2) (return (pl-unit-pages st boxes kids model state pages splits lbox)))
   (let [^I32 grid (pl-grid boxes) ^I32 rp (+ (td-at model grid (td-rows)) 1)
         ^I32 prefix (cells-at st 4) ^:mut ^I32 start 0 ^:mut ^I32 stop pages
         ^:mut ^I32 r prefix ^I32 n (pl-resident st)]

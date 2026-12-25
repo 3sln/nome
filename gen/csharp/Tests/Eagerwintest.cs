@@ -399,12 +399,83 @@ public static class Eagerwintest {
         Census(t2, s2, u2, k2, o2, 0, 10000, 0);
         Port.AssertEq(UnitWhy(u2, 0), 0, "a hidden element without one is no reason");
     }
+    internal static int FloatDoc(Port.Cells tt, int bodyBits, int sideFloat) {
+        // html > body > [a block, main > 40 blocks, the eighth with a float]:
+        // the body's bits `body-bits`, the block beside main a float where
+        // `side-float` is 1. Answers main.
+        int html = Eagerwin.EwPush(tt, -1, Eagerwin.EcBlock(), 0, 0);
+        int body = Eagerwin.EwPush(tt, html, Eagerwin.EcBlock(), bodyBits, 0);
+        int sb = 0;
+        int b = 0;
+        if (sideFloat == 1) {
+            sb = Eagerwin.EbFloat();
+        }
+        int side = Eagerwin.EwPush(tt, body, Eagerwin.EcBlock(), sb, 0);
+        Eagerwin.EwPush(tt, side, Eagerwin.EcText(), 0, 40);
+        int main = Eagerwin.EwPush(tt, body, Eagerwin.EcBlock(), 0, 0);
+        while (b < 40) {
+            int p = Eagerwin.EwPush(tt, main, Eagerwin.EcBlock(), 0, 0);
+            if (b == 7) {
+                int f = Eagerwin.EwPush(tt, p, Eagerwin.EcBlock(), Eagerwin.EbFloat(), 0);
+                Eagerwin.EwPush(tt, f, Eagerwin.EcText(), 0, 50);
+            }
+            Eagerwin.EwPush(tt, p, Eagerwin.EcText(), 0, 300);
+            b += 1;
+        }
+        Eagerwin.EwClose(tt);
+        return main;
+    }
+    [Xunit.Fact]
+    public static void TestAFloatIsCarriedInAUnitAndNotInTheSkeleton() {
+        // EW7 (c) (D1908): a float in one of main's units is no reason where
+        // the skeleton declares a page (the whole render on the named-page
+        // flow, as a block window is); the float beside main is the
+        // skeleton's, laid out in every window: it stays `er-float` and the
+        // document is not admitted.
+        Port.Cells tt = Port.NewCells();
+        Port.Cells sums = Port.NewCells();
+        Port.Cells units = Port.NewCells();
+        Port.Cells skel = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        int main = FloatDoc(tt, Eagerwin.EbPage(), 1);
+        Port.AssertEq(Census(tt, sums, units, skel, @out, 0, 10000, 0), main, "the spine is main");
+        Port.AssertEq(Port.CellsAt(@out, 0), 0, "no unit reason: unit 7's float is carried");
+        Port.AssertEq(Port.CellsAt(@out, 1), Eagerwin.ErFloat() + Eagerwin.ErPage(), "the skeleton's float is a reason");
+        Port.AssertEq(Eagerwin.EwAdmits(@out), 0, "so the document stays whole");
+    }
+    [Xunit.Fact]
+    public static void TestAFloatInAUnitIsCarriedOnlyUnderADeclaredPage() {
+        // EW7 (c) (D1908): with a page declared in the skeleton and no float
+        // beside main the document is admitted; with none declared the whole
+        // render is not on the named-page flow a block window is on, which
+        // paginates a paragraph beside a float otherwise (the bench book's
+        // `.aside`), so the unit's float stays `er-float`.
+        Port.Cells tt = Port.NewCells();
+        Port.Cells sums = Port.NewCells();
+        Port.Cells units = Port.NewCells();
+        Port.Cells skel = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        int main = FloatDoc(tt, Eagerwin.EbPage(), 0);
+        Port.AssertEq(Census(tt, sums, units, skel, @out, 0, 10000, 0), main, "the spine is main");
+        Port.AssertEq(Port.CellsAt(@out, 0), 0, "no unit reason under a declared page");
+        Port.AssertEq(Eagerwin.EwAdmits(@out), 1, "admitted");
+        Port.Cells t2 = Port.NewCells();
+        Port.Cells sums2 = Port.NewCells();
+        Port.Cells units2 = Port.NewCells();
+        Port.Cells skel2 = Port.NewCells();
+        Port.Cells out2 = Port.NewCells();
+        int main2 = FloatDoc(t2, 0, 0);
+        Port.AssertEq(Census(t2, sums2, units2, skel2, out2, 0, 10000, 0), main2, "the spine is main");
+        Port.AssertEq(Port.CellsAt(out2, 0), Eagerwin.ErFloat(), "no page declared: the unit's float is a reason");
+        Port.AssertEq(Port.CellsAt(units2, (7 * Eagerwin.EwUnitStride()) + 2), Eagerwin.ErFloat(), "unit 7's own");
+        Port.AssertEq(Eagerwin.EwAdmits(out2), 0, "not admitted");
+    }
     [Xunit.Fact]
     public static void TestEachFeatureReasonFiresInItsUnitAlone() {
         Port.AssertEq(Feature(Eagerwin.EbForward(), 3), Eagerwin.ErForward(), "counter(pages) or target-*() in content");
         Port.AssertEq(Feature(Eagerwin.EbLink(), 3), Eagerwin.ErLink(), "an internal link");
         Port.AssertEq(Feature(Eagerwin.EbPageFloat(), 3), Eagerwin.ErPageFloat(), "a page float or footnote");
-        Port.AssertEq(Feature(Eagerwin.EbFloat(), 3), Eagerwin.ErFloat(), "an in-flow float");
+        Port.AssertEq(Feature(Eagerwin.EbFloat(), 3), Eagerwin.ErFloat(), "an in-flow float, no page declared (EW7 (c), D1908)");
         Port.AssertEq(Feature(Eagerwin.EbStrings(), 3), Eagerwin.ErStrings(), "string-set, running or bookmark");
         Port.AssertEq(Feature(Eagerwin.EbPage(), 3), Eagerwin.ErPage(), "a named page");
         Port.AssertEq(Feature(Eagerwin.EbForm(), 3), Eagerwin.ErStructure(), "a form control");

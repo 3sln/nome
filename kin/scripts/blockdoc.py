@@ -13,7 +13,10 @@ page-margin boxes with `counter(page)` and `counter(pages)` (the count pass's
 total), a margin glyph that is also a body glyph (D1898's plain verdict),
 `@page` geometry, and (EW7, D1899/D1900) named strings read with every keyword
 and headings at three outline levels, and (EW9, D1906/D1907) links whose
-targets are in other windows and URI links, which the cuts must carry. Deterministic: the words come from a fixed linear
+targets are in other windows and URI links, which the cuts must carry, and
+(EW7 (c), D1908/D1909) in-flow floats left and right, cleared, taller than
+what is left of a page or than a page, as units of their own and before
+forced breaks, whose state a cut must carry. Deterministic: the words come from a fixed linear
 congruential sequence, so the same variant is the same bytes on every run.
 """
 import sys
@@ -186,11 +189,83 @@ def variant(name, units):
                                if i % 7 == 3 else "", words(i, 30 + i % 50))
             for i in range(units))
         return doc(PAGE_NUM + " p{font:10pt serif;margin:12px 0}", body)
+    # EW9 by the token (D1909): `long` with links in its paragraphs, so a
+    # cut inside a paragraph would write its links in two windows' order.
+    if name == "long-links":
+        body = "".join(
+            "<div class=u>%s</div>\n" % "".join(
+                "<p>%s <a href='https://example.org/%d/%d'>a %d</a> %s <a href='#u%d'>back</a> %s</p>"
+                % (words(i * 7 + k, 20 + (i + k) % 20), i, k, k, words(i * 5 + k, 20), max(i - 3, 0),
+                   words(i * 3 + k, 20)) for k in range(3 + i % 5))
+            .replace("<p>", "<p id=u%d>" % i, 1)
+            for i in range(units // 4))
+        return doc(PAGE_NUM + " body{margin:0} .u{font:10pt serif;border-top:1px solid}"
+                   " p{margin:6px 0 4px}", body)
+    # EW7 (c) (D1908, D1909): in-flow floats across the cuts. The documents
+    # declare a page (`body{page}`): a float in a unit is carried only where
+    # the whole render is on the named-page flow too (`ew-reasons`). Floats left
+    # and right inside units, some taller than what is left of a page (the
+    # whole render defers them to the next page or breaks them), units that
+    # clear them, floats as units of their own, and floats before forced
+    # breaks, so a cut meets a page whose top a float from an earlier unit
+    # still holds and one where none does.
+    if name == "floats":
+        out = []
+        for i in range(units):
+            k = i % 10
+            if k == 2:
+                out.append("<div><div class=fr style='height:%dmm'>%s</div>%s</div>\n"
+                           % (20 + i % 7 * 15, words(i + 1, 12), words(i, 60 + i % 40)))
+            elif k == 5:
+                out.append("<div><div class=fl style='height:%dmm'>%s</div>%s</div>\n"
+                           % (30 + i % 5 * 25, words(i + 3, 10), words(i, 40)))
+            elif k == 6:
+                out.append("<div style='clear:%s'>%s</div>\n"
+                           % ("both" if i % 20 == 6 else "left", words(i, 30 + i % 30)))
+            elif k == 8:
+                out.append("<div class=fr style='height:%dmm'>%s</div>\n" % (15 + i % 4 * 20, words(i, 8)))
+            elif i % 23 == 9:
+                out.append("<div style='break-before:page'><div class=fl style='height:40mm'>%s</div>%s</div>\n"
+                           % (words(i + 5, 6), words(i, 50)))
+            else:
+                out.append("<div>%s</div>\n" % words(i, 30 + i % 60))
+        return doc(PAGE_NUM + " body{margin:0;page:flow} div{font:10pt serif}"
+                   " .fr{float:right;width:35%;margin-left:4mm;border:1px solid}"
+                   " .fl{float:left;width:30%;margin-right:4mm;background:#eee}", "".join(out))
+    if name == "floats-tall":
+        # Floats taller than a page beside short units, and floats of a
+        # definite height that a page breaks (D1801), so a float continues
+        # past the page a unit starts on.
+        out = []
+        for i in range(units // 2):
+            if i % 6 == 1:
+                out.append("<div><div class=fr style='height:%dmm'>%s</div>%s</div>\n"
+                           % (120 + i % 3 * 60, words(i + 2, 20), words(i, 40)))
+            elif i % 6 == 4:
+                out.append("<div style='clear:right'>%s</div>\n" % words(i, 50))
+            else:
+                out.append("<div>%s</div>\n" % words(i, 30 + i % 50))
+        return doc(PAGE_NUM + " body{margin:0;page:flow} div{font:10pt serif}"
+                   " .fr{float:right;width:40%;margin-left:3mm;border:1px solid}", "".join(out))
+    if name == "floats-aside":
+        # The bench book's `.aside` (D1908): a narrow right float of small
+        # type in a section of indented paragraphs, so a paragraph beside a
+        # float that ends near a page's foot breaks there (widows).
+        out = []
+        for i in range(units // 3):
+            ps = "".join("<p>%s</p>" % words(i * 5 + k, 40 + (i + k) % 50) for k in range(3 + i % 4))
+            if i % 2 == 1:
+                ps = ("<p>%s</p><div class=aside>%s</div>" % (words(i, 30), words(i + 9, 25 + i % 30))) + ps
+            out.append("<section><h2>%s</h2>%s</section>\n" % (words(i, 3), ps))
+        return doc(PAGE_NUM + " body{margin:0;page:flow;font:11pt/1.4 serif} h2{font-size:15pt;margin:18pt 0 6pt}"
+                   " section>p{text-indent:1.5em;margin:0}"
+                   " .aside{float:right;width:30%;margin-left:8pt;font-size:9pt}", "".join(out))
     raise SystemExit("blockdoc: unknown variant " + name)
 
 
 VARIANTS = ["div", "div-page", "div-total", "div-glyph", "div-end-margin", "p", "section", "forced",
-            "strings", "strings-sparse", "outline", "links", "long", "tall", "forced-margin"]
+            "strings", "strings-sparse", "outline", "links", "long", "tall", "forced-margin",
+            "long-links", "floats", "floats-tall", "floats-aside"]
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in VARIANTS:

@@ -681,6 +681,10 @@ func EwReasonsStride() int32 {
 	return 4
 }
 
+func EwUnitCarried() int32 {
+	return ErFloat()
+}
+
 func EwReasons(tree *port.Cells, sums *port.Cells, spine int32, units *port.Cells, skel *port.Cells, doc int32, window int32, windows int32, out *port.Cells) int32 {
 	unitsV := units.V
 	skelV := skel.V
@@ -696,6 +700,17 @@ func EwReasons(tree *port.Cells, sums *port.Cells, spine int32, units *port.Cell
 	var total int32 = 0
 	var sk int32 = 0
 	var dw int32 = 0
+	var m int32 = int32(len(skelV))
+	var r int32 = 0
+	for r < m {
+		var j int32 = skelV[r]
+		var je int32 = skelV[r+1]
+		for j < je {
+			sk |= EwNodeReasons(tree, sums, spine, j)
+			j += 1
+		}
+		r += 2
+	}
 	for u < k {
 		var ub int32 = u * EwUnitStride()
 		var f int32 = unitsV[ub]
@@ -715,22 +730,18 @@ func EwReasons(tree *port.Cells, sums *port.Cells, spine int32, units *port.Cell
 		if w > window {
 			why |= ErBigUnit()
 		}
+		// EW7 (c) (D1908): an in-flow float in a unit is carried across
+		// a cut (`ew-unit-carried`) where the whole render is on the
+		// named-page flow too, a page declared in the skeleton; one in
+		// the skeleton is not.
+		if (sk & ErPage()) > 0 {
+			why &= -1 - EwUnitCarried()
+		}
 		unitsV[ub+2] = why
 		unitsV[ub+3] = w
 		all |= why
 		total += w
 		u += 1
-	}
-	var m int32 = int32(len(skelV))
-	var r int32 = 0
-	for r < m {
-		var j int32 = skelV[r]
-		var je int32 = skelV[r+1]
-		for j < je {
-			sk |= EwNodeReasons(tree, sums, spine, j)
-			j += 1
-		}
-		r += 2
 	}
 	if (doc & EdNotOwned()) > 0 {
 		dw |= ErNotOwned()

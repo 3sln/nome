@@ -195,7 +195,7 @@ func PlFrame(lower []byte, tail []byte) int32 {
 }
 
 func plHead() int32 {
-	return 69
+	return 73
 }
 
 func PlOpen(st *port.Cells) int32 {
@@ -973,6 +973,10 @@ func PlTokForced() int32 {
 	return 2
 }
 
+func plTokFloated() int32 {
+	return -2
+}
+
 func PlTokenPush(boxes *port.Cells, kids *port.Cells, lines *port.Cells, tokens *port.Cells, brk *port.Cells, spine int32, page int32, out *port.Cells) int32 {
 	// Push one page end's portable token onto `out` (the record above).
 	var at int32 = blocklayout.BlTokenAt(tokens, spine)
@@ -1039,14 +1043,106 @@ func PlTokenPush(boxes *port.Cells, kids *port.Cells, lines *port.Cells, tokens 
 	return 0
 }
 
-func plRecNext(splits *port.Cells, at int32) int32 {
+func PlTokMix(h int32, v int32) int32 {
+	// The float digest's step: kept below 262,139, so no product of an
+	// I32 overflows in any host.
+	return ((h * 8191) + ((v % 65536) + 65536)) % 262139
+}
+
+func PlTokenFloats(boxes *port.Cells, kids *port.Cells, lines *port.Cells, tokens *port.Cells, spine int32, out *port.Cells) int32 {
+	// Push the float state of the page `pl-token-push` just recorded:
+	// the count of live boxes beside the path and their digest.
+	var nb int32 = boxtree.BxCount(boxes)
+	var seen *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var b int32 = boxtree.BxRanked(boxes, 0)
+	var going int32 = 1
+	var count int32 = 0
+	var h int32 = 0
+	var c int32 = 0
+	var i int32 = 0
+	var base int32 = 0
+	port.CellsFill(seen, nb, 0)
+	var at int32 = blocklayout.BlTokenAt(tokens, spine)
+	if (at >= 0) && (at < boxtree.BxAt(boxes, spine, boxtree.BfCount())) {
+		base = at
+	}
+	// The path from the root: 2. The spine's subtree: 1.
+	for (going == 1) && ((b >= 0) && (b < nb)) {
+		var t int32 = blocklayout.BlTokenAt(tokens, b)
+		port.CellsSet(seen, b, 2)
+		going = 0
+		if ((t >= 0) && (t < boxtree.BxAt(boxes, b, boxtree.BfCount()))) && (blocklayout.BlLineCount(lines, b) == 0) {
+			b = boxtree.BxKid(boxes, kids, b, t)
+			going = 1
+		}
+	}
+	for c < boxtree.BxAt(boxes, spine, boxtree.BfCount()) {
+		var unit int32 = boxtree.BxKid(boxes, kids, spine, c)
+		var idx int32 = 0
+		port.CellsDrop(stack, 0)
+		if unit >= 0 {
+			port.CellsPush(stack, unit)
+		}
+		for port.CellsLen(stack) > 0 {
+			var top int32 = port.CellsLen(stack) - 1
+			var x int32 = port.CellsAt(stack, top)
+			var t int32 = blocklayout.BlTokenAt(tokens, x)
+			var k int32 = boxtree.BxAt(boxes, x, boxtree.BfCount()) - 1
+			port.CellsDrop(stack, top)
+			if ((t == fragment.FrDeferred()) || (t >= 0)) && (port.CellsAt(seen, x) != 2) {
+				count += 1
+				h = PlTokMix(h, c-base)
+				h = PlTokMix(h, idx)
+				h = PlTokMix(h, t)
+				h = PlTokMix(h, blocklayout.BlConsumedAt(tokens, boxes, x))
+			}
+			if port.CellsAt(seen, x) == 0 {
+				port.CellsSet(seen, x, 1)
+			}
+			idx += 1
+			for k >= 0 {
+				var kid int32 = boxtree.BxKid(boxes, kids, x, k)
+				if (kid >= 0) && (kid < nb) {
+					port.CellsPush(stack, kid)
+				}
+				k -= 1
+			}
+		}
+		c += 1
+	}
+	port.CellsSet(seen, spine, 1)
+	for i < nb {
+		if port.CellsAt(seen, i) == 0 {
+			var t int32 = blocklayout.BlTokenAt(tokens, i)
+			if (t == fragment.FrDeferred()) || (t >= 0) {
+				count = -1
+			}
+		}
+		i += 1
+	}
+	port.CellsPush(out, count)
+	if count < 0 {
+		port.CellsPush(out, 0)
+	} else {
+		port.CellsPush(out, h)
+	}
+	return 0
+}
+
+func plRecFloats(splits *port.Cells, at int32) int32 {
 	splitsV := splits.V
-	// The record after the one at `at`.
+	// Where the record at `at` keeps its float state (D1908).
 	var depth int32 = splitsV[at+3]
 	if depth > 0 {
 		return (at + 4) + (depth * 2)
 	}
 	return at + 4
+}
+
+func plRecNext(splits *port.Cells, at int32) int32 {
+	// The record after the one at `at`.
+	return plRecFloats(splits, at) + 2
 }
 
 func plRecOf(splits *port.Cells, page int32) int32 {
@@ -1104,6 +1200,14 @@ func plTokMatches(st *port.Cells, splits *port.Cells, rec int32, boxes *port.Cel
 		}
 		i += 1
 	}
+	// EW7 (c) (D1908): and the same floats live beside the path.
+	var fa int32 = plRecFloats(splits, rec)
+	if splitsV[fa] != stV[69] {
+		return 0
+	}
+	if splitsV[fa+1] != stV[70] {
+		return 0
+	}
 	return 1
 }
 
@@ -1122,6 +1226,9 @@ func plTokCarry(st *port.Cells, splits *port.Cells, rec int32, unit int32) int32
 		stV[(t+3)+i] = splitsV[(rec+4)+i]
 		i += 1
 	}
+	var fa int32 = plRecFloats(splits, rec)
+	stV[71] = splitsV[fa]
+	stV[72] = splitsV[fa+1]
 	return 0
 }
 
@@ -1165,7 +1272,65 @@ func plUnitPrepare(st *port.Cells, boxes *port.Cells, kids *port.Cells, model *p
 	return 0
 }
 
-func plUnitPages(st *port.Cells, boxes *port.Cells, kids *port.Cells, model *port.Cells, state *port.Cells, pages int32, splits *port.Cells) int32 {
+func PlSubtreeMarked(boxes *port.Cells, kids *port.Cells, root int32, marks *port.Cells) int32 {
+	marksV := marks.V
+	// 1 when `root` or a box under it has 1 in `marks` (one cell a box).
+	var nb int32 = boxtree.BxCount(boxes)
+	var stack *port.Cells = port.NewCells()
+	port.CellsPush(stack, root)
+	for port.CellsLen(stack) > 0 {
+		var top int32 = port.CellsLen(stack) - 1
+		var x int32 = port.CellsAt(stack, top)
+		var k int32 = 0
+		port.CellsDrop(stack, top)
+		if (x < int32(len(marksV))) && (marksV[x] == 1) {
+			return 1
+		}
+		for k < boxtree.BxAt(boxes, x, boxtree.BfCount()) {
+			var kid int32 = boxtree.BxKid(boxes, kids, x, k)
+			if (kid >= 0) && (kid < nb) {
+				port.CellsPush(stack, kid)
+			}
+			k += 1
+		}
+	}
+	return 0
+}
+
+func PlLinkSplit(boxes *port.Cells, kids *port.Cells, splits *port.Cells, rec int32, sb int32, floats int32, lbox *port.Cells) int32 {
+	splitsV := splits.V
+	lboxV := lbox.V
+	// 1 when the record at `rec`, a page inside a unit, cuts a box's links.
+	var nb int32 = boxtree.BxCount(boxes)
+	var depth int32 = splitsV[rec+3]
+	var at int32 = splitsV[rec+1]
+	var b int32 = -1
+	var i int32 = 0
+	if int32(len(lboxV)) < (nb + 1) {
+		return 0
+	}
+	if (floats > 0) && (lboxV[nb] == 1) {
+		return 1
+	}
+	if (depth <= 0) || (at < 0) {
+		return 0
+	}
+	b = boxtree.BxKid(boxes, kids, sb, at)
+	// The path's boxes: each level's cell the child the next one is,
+	// the last level's box the one the page resumes inside.
+	for (b >= 0) && (i < (depth - 1)) {
+		b = boxtree.BxKid(boxes, kids, b, splitsV[(rec+4)+(i*2)])
+		i += 1
+	}
+	if (b >= 0) && (b < nb) {
+		if lboxV[b] == 1 {
+			return 1
+		}
+	}
+	return 0
+}
+
+func plUnitPages(st *port.Cells, boxes *port.Cells, kids *port.Cells, model *port.Cells, state *port.Cells, pages int32, splits *port.Cells, lbox *port.Cells) int32 {
 	stV := st.V
 	stateV := state.V
 	splitsV := splits.V
@@ -1246,6 +1411,8 @@ func plUnitPages(st *port.Cells, boxes *port.Cells, kids *port.Cells, model *por
 			var at int32 = splitsV[k+1]
 			var depth int32 = splitsV[k+3]
 			var u int32 = -1
+			var fat int32 = plRecFloats(splits, k)
+			var floats int32 = splitsV[fat]
 			if (at >= 0) && (p > 0) {
 				u = port.CellsAt(ofbox, boxtree.BxKid(boxes, kids, sb, at))
 			}
@@ -1256,6 +1423,16 @@ func plUnitPages(st *port.Cells, boxes *port.Cells, kids *port.Cells, model *por
 				if stateV[port.CellsAt(ub, u)] != p {
 					depth = -1
 				}
+			}
+			// EW7 (c) (D1908): a float the page before left live is no
+			// window's to start without, so an edge is one only where
+			// none is; a page with one is cut inside (2), replayed from an
+			// edge with none; one outside the units no cut takes.
+			if floats < 0 {
+				depth = -1
+			}
+			if (depth == 0) && (floats > 0) {
+				depth = plTokFloated()
 			}
 			if (depth == 0) && (u >= prefix) {
 				if (p > anchor) && (p <= lastFinal) {
@@ -1277,8 +1454,15 @@ func plUnitPages(st *port.Cells, boxes *port.Cells, kids *port.Cells, model *por
 					}
 				}
 			}
+			// EW9 by the token (D1909): a page inside a unit is no cut where
+			// a box would write links on both sides of it (`pl-link-split`).
+			if (depth > 0) || (depth == plTokFloated()) {
+				if PlLinkSplit(boxes, kids, splits, k, sb, floats, lbox) == 1 {
+					depth = -1
+				}
+			}
 			if (p > start) && ((p <= limit) && (p <= lastFinal)) {
-				if (depth > 0) && (u >= prefix) {
+				if ((depth > 0) || (depth == plTokFloated())) && (u >= prefix) {
 					inside = p
 					insideRec = k
 					insideR = u
@@ -1391,6 +1575,10 @@ func PlUnitAdvance(st *port.Cells, weight int32) int32 {
 		port.CellsSet(st, k, v)
 		k += 1
 	}
+	var f0 int32 = port.CellsAt(st, 71)
+	var f1 int32 = port.CellsAt(st, 72)
+	port.CellsSet(st, 69, f0)
+	port.CellsSet(st, 70, f1)
 	port.CellsSet(st, 4, carried)
 	port.CellsSet(st, 9, rate)
 	var wp2 int32 = PlWindow(st)
@@ -1411,12 +1599,13 @@ func PlMeasure(st *port.Cells, summary *port.Cells, boxes *port.Cells, kids *por
 	// negative answer: 51 not the named flow, 52 varying page geometry,
 	// 53 a float shape, 54 a page reference, 55 a footnote, 56 an
 	// absolutely positioned or fixed box, 57 a page float, 58 a float,
-	// 59 an atomic inline).
+	// 59 an atomic inline). EW7 (c) (D1908): `eligible` 2 is a block
+	// window with in-flow floats, which lays out its own rounds.
 	var why int32 = PlLayoutFeedback()
 	if PlKind(st) == 2 {
 		why = 50 - eligible
 	}
-	if (eligible == 1) && (PlKind(st) == 2) {
+	if ((eligible == 1) || (eligible == 2)) && (PlKind(st) == 2) {
 		why = plUnitPrepare(st, boxes, kids, model, brk)
 		stV[8] = why
 		if why > 0 {
@@ -1442,7 +1631,7 @@ func PlMeasure(st *port.Cells, summary *port.Cells, boxes *port.Cells, kids *por
 	return 0
 }
 
-func PlPages(st *port.Cells, boxes *port.Cells, kids *port.Cells, model *port.Cells, state *port.Cells, pages int32, splits *port.Cells) int32 {
+func PlPages(st *port.Cells, boxes *port.Cells, kids *port.Cells, model *port.Cells, state *port.Cells, pages int32, splits *port.Cells, lbox *port.Cells) int32 {
 	stV := st.V
 	modelV := model.V
 	stateV := state.V
@@ -1450,8 +1639,9 @@ func PlPages(st *port.Cells, boxes *port.Cells, kids *port.Cells, model *port.Ce
 	// The last page is speculative until EOF. Its rows are retried
 	// with the next fetch. Keep one predecessor for collapsed edges,
 	// or two so that the discarded prefix has even length (zebra).
+	// `lbox` (D1909): `pl-link-boxes`'s marks, for a block window.
 	if PlKind(st) == 2 {
-		return plUnitPages(st, boxes, kids, model, state, pages, splits)
+		return plUnitPages(st, boxes, kids, model, state, pages, splits, lbox)
 	}
 	var grid int32 = PlGrid(boxes)
 	var rp int32 = tabledata.TdAt(model, grid, tabledata.TdRows()) + 1

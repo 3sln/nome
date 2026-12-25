@@ -590,6 +590,9 @@ final class Eagerwin {
     public static int ewReasonsStride() {
         return 4;
     }
+    public static int ewUnitCarried() {
+        return erFloat();
+    }
     public static int ewReasons(Port.Cells tree, Port.Cells sums, int spine, Port.Cells units, Port.Cells skel, int doc, int window, int windows, Port.Cells out) {
         // Each unit's reasons and weight into `units`; `out` the union of
         // the units' reasons, the skeleton's, the document's, and the
@@ -603,6 +606,17 @@ final class Eagerwin {
         int total = 0;
         int sk = 0;
         int dw = 0;
+        int m = Port.cellsLen(skel);
+        int r = 0;
+        while (r < m) {
+            int j = Port.cellsAt(skel, r);
+            int je = Port.cellsAt(skel, r + 1);
+            while (j < je) {
+                sk |= ewNodeReasons(tree, sums, spine, j);
+                j += 1;
+            }
+            r += 2;
+        }
         while (u < k) {
             int ub = u * ewUnitStride();
             int f = Port.cellsAt(units, ub);
@@ -622,22 +636,18 @@ final class Eagerwin {
             if (w > window) {
                 why |= erBigUnit();
             }
+            // EW7 (c) (D1908): an in-flow float in a unit is carried across
+            // a cut (`ew-unit-carried`) where the whole render is on the
+            // named-page flow too, a page declared in the skeleton; one in
+            // the skeleton is not.
+            if ((sk & erPage()) > 0) {
+                why &= -1 - ewUnitCarried();
+            }
             Port.cellsSet(units, ub + 2, why);
             Port.cellsSet(units, ub + 3, w);
             all |= why;
             total += w;
             u += 1;
-        }
-        int m = Port.cellsLen(skel);
-        int r = 0;
-        while (r < m) {
-            int j = Port.cellsAt(skel, r);
-            int je = Port.cellsAt(skel, r + 1);
-            while (j < je) {
-                sk |= ewNodeReasons(tree, sums, spine, j);
-                j += 1;
-            }
-            r += 2;
         }
         if ((doc & edNotOwned()) > 0) {
             dw |= erNotOwned();

@@ -2584,6 +2584,67 @@ func pjTextFinalOk(boxes *port.Cells, model *port.Cells, rows *port.Cells, shape
 	return 1
 }
 
+func pjWindowOk(boxes *port.Cells, model *port.Cells, rows *port.Cells, shapes *port.Cells, xsave *port.Cells, notes *port.Cells, pabs *port.Cells, pfixed *port.Cells, flow int32, pvary int32) int32 {
+	// EW7 (c) (D1908): what a block window's projection takes --
+	// `pj-text-final-ok`'s answer, but in-flow floats are no refusal: a
+	// window with floats answers 2 and lays out its own rounds (the
+	// bands a float makes are its page's, css-break-3 5.1, and a float
+	// pushes forward only), every text pass marking the window's body
+	// glyphs (cell 14); an atomic inline still answers -9.
+	var ok int32 = pjTextFinalOk(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary)
+	if ok != -8 {
+		return ok
+	}
+	var b int32 = 0
+	for b < boxtree.BxCount(boxes) {
+		if (boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) && (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow()) {
+			return -9
+		}
+		b += 1
+	}
+	return 2
+}
+
+func pjLinkBoxes(boxes *port.Cells, kids *port.Cells, model *port.Cells, links *port.Cells, out *port.Cells) int32 {
+	linksV := links.V
+	// EW9 by the token (D1909, `pl-link-split`): 1 for each box whose
+	// lines hold a link (the text pass's link rows name their paragraph),
+	// one cell a box, then 1 where a float or a box inside one does.
+	var nb int32 = boxtree.BxCount(boxes)
+	var r int32 = 0
+	var b int32 = 0
+	var floated int32 = 0
+	port.CellsDrop(out, 0)
+	port.CellsFill(out, nb+1, 0)
+	for (r + 1) < int32(len(linksV)) {
+		var para int32 = linksV[r+1]
+		if (para >= 0) && (para < nb) {
+			port.CellsSet(out, para, 1)
+		}
+		r += round.RdLinkStride()
+	}
+	for (b < nb) && (floated == 0) {
+		if blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0 {
+			floated = pull.PlSubtreeMarked(boxes, kids, b, out)
+		}
+		b += 1
+	}
+	port.CellsSet(out, nb, floated)
+	return floated
+}
+
+func pjWindowFloats(boxes *port.Cells, model *port.Cells) int32 {
+	// 1 when a window's boxes hold an in-flow float (`pj-window-ok`'s 2).
+	var b int32 = 0
+	for b < boxtree.BxCount(boxes) {
+		if blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0 {
+			return 1
+		}
+		b += 1
+	}
+	return 0
+}
+
 func PjTextFinal(info *port.Cells) int32 {
 	return pjLayoutWork(info, 11)
 }
@@ -3058,7 +3119,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	if (broot >= 0) && (tables > 0) {
 		deferred = textpass.TpTextPassDefer(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root)
 	} else {
-		textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1)
+		textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1, cursorState)
 	}
 	if broot >= 0 {
 		var pfixed *port.Cells = port.NewCells()
@@ -3096,7 +3157,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		orthow = round.RdOrthoWidths(model, boxes, kids, intr, port.NewCells(), auto, inline, firstRoom, mode)
 		if orthow > 0 {
 			pjClearText(lines, heights, texts, runs, uni, atomics)
-			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1)
+			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1, cursorState)
 			intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot)
 			round.RdOrthoTurn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline)
 		} else {
@@ -3154,7 +3215,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		}
 		var tabled int32 = 0
 		if int32(len(cursorStateV)) > 0 {
-			var ok int32 = pjTextFinalOk(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary)
+			var ok int32 = pjWindowOk(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary)
 			if pull.PlMeasure(cursorState, summary, boxes, kids, model, intr, brk, ok) == 1 {
 				pageref.XpEnd(nodes, text, xsave)
 				return 0
@@ -3186,7 +3247,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 					encoded = 0
 					finalMissed += 1
 				}
-				textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1)
+				textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1, cursorState)
 			}
 			intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot)
 			round.RdOrthoTurn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline)
@@ -3226,7 +3287,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 				finalMissed += 1
 			}
 			pjClearText(lines, heights, texts, runs, uni, atomics)
-			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1)
+			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1, cursorState)
 			intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot)
 			round.RdOrthoTurn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline)
 			round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, port.NewCells(), broot, inline, dir)
@@ -3254,7 +3315,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			finalMissed += 1
 		}
 		pjClearText(lines, heights, texts, runs, uni, atomics)
-		textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1)
+		textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1, cursorState)
 		intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot)
 	}
 	// D1627: AND A TABLE STRETCHED AS A FLEX OR GRID ITEM is that tall
@@ -3485,7 +3546,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 					// BA10a' (D1470): only the changed paragraphs, where
 					// the last round's pass left what that needs.
 					if textpass.TpRefit(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lines, heights, roundIntr, tbands, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, changedParagraphs) < 0 {
-						textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, roundIntr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 3, changedParagraphs, tkept, tlmpost, tlbpost)
+						textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, roundIntr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 3, changedParagraphs, tkept, tlmpost, tlbpost, cursorState)
 					}
 					intrinsic.InReplaceChanged(intrParents, roundIntr, changedParagraphs, intr, intrDirty)
 					intrinsic.InFillChanged(boxes, kids, facts, model, intr, t, rows, intrDirty, broot)
@@ -3504,11 +3565,11 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 						if port.CellsLen(intrParents) == 0 {
 							textfaces.TfBoxParents(boxes, kids, intrParents)
 						}
-						textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, roundIntr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs, tkept, tlmpost, tlbpost)
+						textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, roundIntr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs, tkept, tlmpost, tlbpost, cursorState)
 						port.CellsDrop(intr, 0)
 						port.CellsAppend(intr, roundIntr, 0, port.CellsLen(roundIntr))
 					} else {
-						textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs, port.NewCells(), port.NewCells(), port.NewCells())
+						textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs, port.NewCells(), port.NewCells(), port.NewCells(), cursorState)
 					}
 				}
 				if (broot >= 0) && ((flow == 1) || (rounds == 1)) {
@@ -3554,11 +3615,15 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		c += 1
 	}
 	if int32(len(cursorStateV)) > 0 {
-		if ((layouts != 1) || (textFinal == 0)) || ((tracks > 0) || ((finalMissed > 0) || (textfaces.TfMissingListed(tmemo) > 0))) {
+		// EW7 (c) (D1908): a window with floats lays out its own rounds
+		// (`pj-window-ok`), its body glyphs marked by every text pass.
+		if (((layouts != 1) || (textFinal == 0)) && (pjWindowFloats(boxes, model) == 0)) || ((tracks > 0) || ((finalMissed > 0) || (textfaces.TfMissingListed(tmemo) > 0))) {
 			cursorStateV[8] = pull.PlLayoutFeedback()
 			return 0
 		}
-		if pull.PlPages(cursorState, boxes, kids, model, out, port.CellsLen(pagefrags), splits) == 0 {
+		var lbox *port.Cells = port.NewCells()
+		pjLinkBoxes(boxes, kids, model, tlinks, lbox)
+		if pull.PlPages(cursorState, boxes, kids, model, out, port.CellsLen(pagefrags), splits, lbox) == 0 {
 			return 0
 		}
 		// EW7 (a) (D1899): the named strings' exit values at the window's

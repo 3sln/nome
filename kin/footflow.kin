@@ -52,7 +52,7 @@
                                 rd-lead-blanks rd-table-blank-before rd-place-out
                                 rd-token-pages rd-out-pages]]
             [nome.breaks :refer [bk-type-page]]
-            [nome.pull :refer [pl-token-push]]
+            [nome.pull :refer [pl-token-push pl-token-floats]]
             [nome.sizing :refer [sz-auto sz-is-auto sz-no-max]]
             [nome.lu :refer [lu-none lu-max lu-min lu-scale]]
             [nome.limits :refer [lk-pages lk-work lk-bound lk-work-charge]]
@@ -1296,8 +1296,10 @@
                             (comment "Each page end's portable break token (`pl-token-push`): the")
                             (comment "next page, the spine's child it starts in, the break kind and")
                             (comment "the path below that child with its consumed sizes.")
+                            (comment "EW7 (c) (D1908): and the floats live beside the path.")
                             (if (< watched-grid -1)
-                              (pl-token-push boxes kids lines tokens brk (- -2 watched-grid) (+ page 1) splits))
+                              (do (pl-token-push boxes kids lines tokens brk (- -2 watched-grid) (+ page 1) splits)
+                                  (pl-token-floats boxes kids lines tokens (- -2 watched-grid) splits)))
                             (if (== tracks 0)
                               (rd-pend-summary frags tokens boxes kids mark root tlog transformed))
                             (if (and (== transformed 0) (== borrow 0))

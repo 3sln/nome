@@ -1521,8 +1521,10 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                         // Each page end's portable break token (`pl-token-push`): the
                         // next page, the spine's child it starts in, the break kind and
                         // the path below that child with its consumed sizes.
+                        // EW7 (c) (D1908): and the floats live beside the path.
                         if watched_grid < -1 {
                             pl_token_push(boxes, kids, lines, tokens, brk, -2 - watched_grid, page + 1, splits);
+                            pl_token_floats(boxes, kids, lines, tokens, -2 - watched_grid, splits);
                         }
                         if tracks == 0 {
                             rd_pend_summary(frags, tokens, boxes, kids, mark, root, tlog, transformed);

@@ -2415,6 +2415,63 @@ pub(crate) fn pj_text_final_ok(boxes: &mut crate::port::Cells, model: &mut crate
     }
     return 1;
 }
+pub(crate) fn pj_window_ok(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, rows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, xsave: &mut crate::port::Cells, notes: &mut crate::port::Cells, pabs: &mut crate::port::Cells, pfixed: &mut crate::port::Cells, flow: i32, pvary: i32) -> i32 {
+    // EW7 (c) (D1908): what a block window's projection takes --
+    // `pj-text-final-ok`'s answer, but in-flow floats are no refusal: a
+    // window with floats answers 2 and lays out its own rounds (the
+    // bands a float makes are its page's, css-break-3 5.1, and a float
+    // pushes forward only), every text pass marking the window's body
+    // glyphs (cell 14); an atomic inline still answers -9.
+    let ok: i32 = pj_text_final_ok(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary);
+    if ok != -8 {
+        return ok;
+    }
+    let mut b: i32 = 0;
+    while b < bx_count(boxes) {
+        if (bx_at(boxes, b, bf_outer()) == ot_inline()) && (bx_at(boxes, b, bf_inner()) != it_flow()) {
+            return -9;
+        }
+        b += 1;
+    }
+    return 2;
+}
+pub(crate) fn pj_link_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, links: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // EW9 by the token (D1909, `pl-link-split`): 1 for each box whose
+    // lines hold a link (the text pass's link rows name their paragraph),
+    // one cell a box, then 1 where a float or a box inside one does.
+    let nb: i32 = bx_count(boxes);
+    let mut r: i32 = 0;
+    let mut b: i32 = 0;
+    let mut floated: i32 = 0;
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_fill(out, nb + 1, 0);
+    while (r + 1) < crate::port::cells_len(links) {
+        let para: i32 = crate::port::cells_at(links, r + 1);
+        if (para >= 0) && (para < nb) {
+            crate::port::cells_set(out, para, 1);
+        }
+        r += rd_link_stride();
+    }
+    while (b < nb) && (floated == 0) {
+        if bm_at(model, b, bm_float()) != 0 {
+            floated = pl_subtree_marked(boxes, kids, b, out);
+        }
+        b += 1;
+    }
+    crate::port::cells_set(out, nb, floated);
+    return floated;
+}
+pub(crate) fn pj_window_floats(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells) -> i32 {
+    // 1 when a window's boxes hold an in-flow float (`pj-window-ok`'s 2).
+    let mut b: i32 = 0;
+    while b < bx_count(boxes) {
+        if bm_at(model, b, bm_float()) != 0 {
+            return 1;
+        }
+        b += 1;
+    }
+    return 0;
+}
 pub fn pj_text_final(info: &mut crate::port::Cells) -> i32 {
     return pj_layout_work(info, 11);
 }
@@ -2862,7 +2919,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     if (broot >= 0) && (tables > 0) {
         deferred = tp_text_pass_defer(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root);
     } else {
-        tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
+        tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1, cursor_state);
     }
     if broot >= 0 {
         let pfixed: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -2900,7 +2957,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         orthow = rd_ortho_widths(model, boxes, kids, intr, &mut crate::port::Cells::new(), auto, inline, first_room, mode);
         if orthow > 0 {
             pj_clear_text(lines, heights, texts, runs, uni, atomics);
-            tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
+            tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1, cursor_state);
             in_fill_c(boxes, kids, facts, model, intr, t, rows, broot);
             rd_ortho_turn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline);
         } else {
@@ -2958,7 +3015,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         }
         let mut tabled: i32 = 0;
         if crate::port::cells_len(cursor_state) > 0 {
-            let ok: i32 = pj_text_final_ok(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary);
+            let ok: i32 = pj_window_ok(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary);
             if pl_measure(cursor_state, summary, boxes, kids, model, intr, brk, ok) == 1 {
                 xp_end(nodes, text, xsave);
                 return 0;
@@ -2990,7 +3047,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
                     encoded = 0;
                     final_missed += 1;
                 }
-                tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
+                tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1, cursor_state);
             }
             in_fill_c(boxes, kids, facts, model, intr, t, rows, broot);
             rd_ortho_turn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline);
@@ -3030,7 +3087,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
                 final_missed += 1;
             }
             pj_clear_text(lines, heights, texts, runs, uni, atomics);
-            tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
+            tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1, cursor_state);
             in_fill_c(boxes, kids, facts, model, intr, t, rows, broot);
             rd_ortho_turn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline);
             rd_shrink_inline_blocks(model, boxes, kids, facts, intr, &mut crate::port::Cells::new(), broot, inline, dir);
@@ -3058,7 +3115,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             final_missed += 1;
         }
         pj_clear_text(lines, heights, texts, runs, uni, atomics);
-        tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
+        tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1, cursor_state);
         in_fill_c(boxes, kids, facts, model, intr, t, rows, broot);
     }
     // D1627: AND A TABLE STRETCHED AS A FLEX OR GRID ITEM is that tall
@@ -3289,7 +3346,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
                     // BA10a' (D1470): only the changed paragraphs, where
                     // the last round's pass left what that needs.
                     if tp_refit(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lines, heights, round_intr, tbands, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, changed_paragraphs) < 0 {
-                        tp_text_pass_inc_changes(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, round_intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 3, changed_paragraphs, tkept, tlmpost, tlbpost);
+                        tp_text_pass_inc_changes(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, round_intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 3, changed_paragraphs, tkept, tlmpost, tlbpost, cursor_state);
                     }
                     in_replace_changed(intr_parents, round_intr, changed_paragraphs, intr, intr_dirty);
                     in_fill_changed(boxes, kids, facts, model, intr, t, rows, intr_dirty, broot);
@@ -3308,11 +3365,11 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
                         if crate::port::cells_len(intr_parents) == 0 {
                             tf_box_parents(boxes, kids, intr_parents);
                         }
-                        tp_text_pass_inc_changes(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, round_intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, pass_mode, changed_paragraphs, tkept, tlmpost, tlbpost);
+                        tp_text_pass_inc_changes(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, round_intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, pass_mode, changed_paragraphs, tkept, tlmpost, tlbpost, cursor_state);
                         crate::port::cells_drop(intr, 0);
                         crate::port::cells_append(intr, round_intr, 0, crate::port::cells_len(round_intr));
                     } else {
-                        tp_text_pass_inc_changes(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, pass_mode, changed_paragraphs, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+                        tp_text_pass_inc_changes(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, pass_mode, changed_paragraphs, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), cursor_state);
                     }
                 }
                 if (broot >= 0) && ((flow == 1) || (rounds == 1)) {
@@ -3358,11 +3415,15 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         c += 1;
     }
     if crate::port::cells_len(cursor_state) > 0 {
-        if ((layouts != 1) || (text_final == 0)) || ((tracks > 0) || ((final_missed > 0) || (tf_missing_listed(tmemo) > 0))) {
+        // EW7 (c) (D1908): a window with floats lays out its own rounds
+        // (`pj-window-ok`), its body glyphs marked by every text pass.
+        if (((layouts != 1) || (text_final == 0)) && (pj_window_floats(boxes, model) == 0)) || ((tracks > 0) || ((final_missed > 0) || (tf_missing_listed(tmemo) > 0))) {
             crate::port::cells_set(cursor_state, 8, pl_layout_feedback());
             return 0;
         }
-        if pl_pages(cursor_state, boxes, kids, model, out, crate::port::cells_len(pagefrags), splits) == 0 {
+        let lbox: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        pj_link_boxes(boxes, kids, model, tlinks, lbox);
+        if pl_pages(cursor_state, boxes, kids, model, out, crate::port::cells_len(pagefrags), splits, lbox) == 0 {
             return 0;
         }
         // EW7 (a) (D1899): the named strings' exit values at the window's

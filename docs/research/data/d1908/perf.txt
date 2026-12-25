@@ -1,0 +1,13 @@
+D1908/D1909 whole-render CPU, Go, main (ae1813cca) vs HEAD, interleaved, process
+CPU seconds (getrusage), one Engine, Render (no window: eager-window-pages default,
+these documents are below the threshold or refused). Machine shared with other work.
+
+40 smalldoc.py documents (0..39) x 3 reps, three interleaved rounds:
+  main 1.929 1.972 1.861   median 1.929
+  head 1.969 1.911 1.788   median 1.911
+benchbook.py 24, one render, three interleaved rounds:
+  main 1.656 1.720 1.749   median 1.720
+  head 1.673 1.779 1.725   median 1.725
+No difference past the noise: the whole render's only changed code is the
+cursor threaded through the incremental text pass (empty there) and
+pj-window-ok (pj-text-final-ok's answer for a whole render).

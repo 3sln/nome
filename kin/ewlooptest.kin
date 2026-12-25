@@ -8,14 +8,15 @@
 (ns nome.ewlooptest
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq new-cells]]
-            [nome.port :refer [cells-at cells-push cells-set cells-len]]
+            [nome.port :refer [cells-at cells-push cells-set cells-len cells-fill]]
             [nome.pjwindow :refer [pw-pages]]
             [nome.pull :refer [pl-open pl-open-units pl-unit-start pl-target pl-grow pl-grow-window pl-reason
                                pl-unit-advance pl-end pl-phase pl-total pl-push-unit pl-resident
-                               pl-token-push pl-tok-depth pl-tok-inside pl-tok-unforced pl-tok-forced]]
+                               pl-token-push pl-tok-depth pl-tok-inside pl-tok-unforced pl-tok-forced
+                               pl-token-floats pl-link-split]]
             [nome.boxtree :refer [box-stride bf-outer bf-first bf-count]]
             [nome.display :refer [ot-block]]
-            [nome.fragment :refer [fr-complete]]
+            [nome.fragment :refer [fr-complete fr-deferred]]
             [nome.breaks :refer [bk-page bk-resume bk-auto bk-forces bk-combine bk-type-page bk-type-column]]
             [nome.breakprop :refer [pr-target]]
             [nome.blocklayout :refer [bl-stride bl-before bl-lines-stride bl-consumed-cell]]
@@ -440,4 +441,105 @@
     (assert-eq (pl-unit-advance st 0) 0 "anchored at the document's start")
     (assert-eq (cells-at st 4) 0 "nothing carried")
     (assert-eq (cells-at st 29) 1 "the token's unit as it was")
-    (assert-eq (cells-at st 9) (ew-page-weight) "no rate yet: the census's page weight")))
+    (assert-eq (cells-at st 9) (ew-page-weight) "no rate yet: the census's page weight")
+    (comment "EW7 (c) (D1908): the next window's float state (71, 72) moves down")
+    (comment "with the token, to the cells its check reads (69, 70).")
+    (pl-push-unit st 7) (pl-push-unit st 8)
+    (cells-set st 5 0) (cells-set st 6 2) (cells-set st 7 1) (cells-set st 50 1)
+    (cells-set st 71 2) (cells-set st 72 1234)
+    (pl-unit-advance st 0)
+    (assert-eq (cells-at st 69) 2 "the carried count of live floats")
+    (assert-eq (cells-at st 70) 1234 "and their digest")))
+
+;; EW7 (c) (D1908): THE FLOAT STATE A PAGE STARTS WITH. A spine (box 0) of
+;; `lead` empty units, then A, B (B1, B2) and C; one more box outside the
+;; spine. Every box `fr-complete` but what each case sets.
+(defn ^I32 ft-tree [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells lines ^:mut ^Cells tokens ^I32 lead]
+  (let [^I32 nb (+ lead 7) ^:mut ^I32 i 0]
+    (while (< i (* nb (box-stride))) (do (cells-push boxes 0) (set i (+ i 1))))
+    (set i 0)
+    (while (< i (* nb (bl-lines-stride))) (do (cells-push lines 0) (set i (+ i 1))))
+    (set i 1)
+    (while (<= i (+ lead 3)) (do (cells-push kids i) (set i (+ i 1))))
+    (cells-push kids (+ lead 4)) (cells-push kids (+ lead 5))
+    (tk-box boxes 0 0 (+ lead 3))
+    (set i 1)
+    (while (< i nb) (do (tk-box boxes i 0 0) (set i (+ i 1))))
+    (tk-box boxes (+ lead 2) (+ lead 3) 2)
+    (set i 0)
+    (while (< i nb) (do (cells-push tokens (fr-complete)) (set i (+ i 1))))
+    (cells-push tokens 0) (cells-push tokens -1) (cells-push tokens 0)
+    (set i 0)
+    (while (< i nb) (do (cells-push tokens 0) (set i (+ i 1))))
+    (return nb)))
+
+(defn ^I32 ft-state [^I32 lead ^I32 b2 ^I32 consumed ^I32 at-b ^I32 b1 ^I32 outside ^I32 want]
+  (comment "The float state with C begun whole (`at-b` 0) or the page inside")
+  (comment "B at B2 (`at-b` 1), B2's cell `b2` and consumed size, B1's cell,")
+  (comment "the outside box's cell; `want` 0 the count, 1 the digest.")
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells lines (new-cells)
+        ^Cells tokens (new-cells) ^Cells out (new-cells)]
+    (ft-tree boxes kids lines tokens lead)
+    (if (== at-b 1)
+      (do (cells-set tokens 0 (+ lead 1)) (cells-set tokens (+ lead 2) 1))
+      (cells-set tokens 0 (+ lead 2)))
+    (cells-set tokens (+ lead 5) b2)
+    (cells-set tokens (bl-consumed-cell boxes (+ lead 5)) consumed)
+    (cells-set tokens (+ lead 4) b1)
+    (cells-set tokens (+ lead 6) outside)
+    (pl-token-floats boxes kids lines tokens 0 out)
+    (if (!= (cells-len out) 2) (return -100))
+    (return (cells-at out want))))
+
+(defn ^I32 ft-differ [^I32 a ^I32 b]
+  (if (!= a b) (return 1))
+  (return 0))
+
+(deftest test-the-float-state-is-what-lives-beside-the-path-in-every-window
+  (let [^I32 c (fr-complete) ^I32 d (fr-deferred)]
+    (assert-eq (ft-state 0 c 0 0 c c 0) 0 "nothing live: no float")
+    (assert-eq (ft-state 0 c 0 0 c c 1) 0 "and no digest")
+    (assert-eq (ft-state 0 0 30 0 c c 0) 1 "a float of B broken over the page, C begun whole")
+    (assert-eq (ft-state 2 0 30 0 c c 0) 1 "and in a window that holds two units more")
+    (assert-eq (ft-state 2 0 30 0 c c 1) (ft-state 0 0 30 0 c c 1)
+               "whose digest is the same: units counted from the token's, boxes from their unit's")
+    (assert-eq (ft-differ (ft-state 0 0 31 0 c c 1) (ft-state 0 0 30 0 c c 1)) 1
+               "another consumed size, another digest")
+    (assert-eq (ft-differ (ft-state 0 d 0 0 c c 1) (ft-state 0 0 0 0 c c 1)) 1
+               "a float deferred whole is not one broken")
+    (assert-eq (ft-state 0 0 30 1 c c 0) 0 "the box the path resumes at is no float")
+    (assert-eq (ft-state 0 0 30 1 d c 0) 1 "a deferred one beside it is")
+    (assert-eq (ft-state 0 c 0 0 c 0 0) -1 "a live box outside the spine's units: no window names it")))
+
+(defn ^I32 ls-split [^I32 depth ^I32 marked ^I32 floated ^I32 floats]
+  (comment "`pl-link-split` over `ft-tree`'s boxes (lead 0: the spine 0 over")
+  (comment "1, B 2 and 3; B over B1 4 and B2 5), a record whose page resumes")
+  (comment "inside B2's lines (`depth` 2) or inside B between its children")
+  (comment "(1), or begins B whole (0); `marked` the box whose lines hold a")
+  (comment "link (-1 none), `floated` 1 where a float writes one.")
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells lines (new-cells)
+        ^Cells tokens (new-cells) ^Cells splits (new-cells) ^Cells lbox (new-cells)
+        ^I32 nb (ft-tree boxes kids lines tokens 0)]
+    (cells-fill lbox (+ nb 1) 0)
+    (if (>= marked 0) (cells-set lbox marked 1))
+    (cells-set lbox nb floated)
+    (cells-push splits 3) (cells-push splits 1) (cells-push splits 1) (cells-push splits depth)
+    (if (> depth 0) (do (cells-push splits 1) (cells-push splits 0)))
+    (if (> depth 1) (do (cells-push splits 3) (cells-push splits 0)))
+    (return (pl-link-split boxes kids splits 0 0 floats lbox))))
+
+(deftest test-a-cut-inside-a-unit-is-none-through-a-box-with-links
+  (comment "EW9 by the token (D1909): one render writes a paragraph's links")
+  (comment "forward and the boxes in reverse rank, a windowed one the windows'")
+  (comment "from the last; so a page inside a unit is no cut through a box")
+  (comment "whose lines hold a link, nor, with a float live, where a float")
+  (comment "writes one.")
+  (assert-eq (ls-split 2 5 0 0) 1 "the page resumes inside B2's lines, which hold a link")
+  (assert-eq (ls-split 2 4 0 0) 0 "B1's links are all before the cut")
+  (assert-eq (ls-split 2 -1 0 0) 0 "no link anywhere")
+  (assert-eq (ls-split 1 5 0 0) 0 "between B's children: B2 begins whole after the cut")
+  (assert-eq (ls-split 1 2 0 0) 1 "B itself holds the link and resumes")
+  (assert-eq (ls-split 0 2 0 0) 0 "B begun whole: an edge")
+  (assert-eq (ls-split 2 -1 1 1) 1 "a float live at the cut and a float's link")
+  (assert-eq (ls-split 2 -1 1 0) 0 "a float's link but none live")
+  (assert-eq (ls-split 2 -1 0 1) 0 "a float live, none with a link"))
