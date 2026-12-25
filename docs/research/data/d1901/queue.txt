@@ -1,0 +1,47 @@
+gen 10000 auto
+run l10000-auto go whole $S/in/l10000-auto.html
+run l10000-auto cli win $S/in/l10000-auto.html
+run l10000-auto cli whole $S/in/l10000-auto.html
+run l10000-auto rust win $S/in/l10000-auto.html
+run l10000-auto rust whole $S/in/l10000-auto.html
+gen 20000 auto
+run l20000-auto rust win $S/in/l20000-auto.html
+run l20000-auto rust whole $S/in/l20000-auto.html
+run l20000-auto go win $S/in/l20000-auto.html
+run l20000-auto go whole $S/in/l20000-auto.html
+run l20000-auto cli win $S/in/l20000-auto.html
+del $S/in/l20000-auto.html
+gen 50000 auto
+run l50000-auto rust win $S/in/l50000-auto.html
+run l50000-auto cli win $S/in/l50000-auto.html
+gen 10000 fixed
+run l10000-fixed rust win $S/in/l10000-fixed.html
+run l10000-fixed rust whole $S/in/l10000-fixed.html
+run l10000-fixed go win $S/in/l10000-fixed.html
+del $S/in/l10000-fixed.html
+gen 10000 declared
+run l10000-declared rust win $S/in/l10000-declared.html
+run l10000-declared rust whole $S/in/l10000-declared.html
+run l10000-declared go win $S/in/l10000-declared.html
+del $S/in/l10000-declared.html
+run l50000-auto go win $S/in/l50000-auto.html
+del $S/in/l50000-auto.html
+gen 100000 auto
+run l100000-auto rust win $S/in/l100000-auto.html
+run l100000-auto go win $S/in/l100000-auto.html
+del $S/in/l100000-auto.html
+run l50000-auto go win $S/in/l50000-auto.html
+del $S/in/l50000-auto.html
+run l10000-fixed rust win $S/in/l10000-fixed.html
+run l10000-fixed rust whole $S/in/l10000-fixed.html
+run l10000-fixed go win $S/in/l10000-fixed.html
+del $S/in/l10000-fixed.html
+gen 10000 declared
+run l10000-declared rust win $S/in/l10000-declared.html
+run l10000-declared rust whole $S/in/l10000-declared.html
+run l10000-declared go win $S/in/l10000-declared.html
+del $S/in/l10000-declared.html
+gen 100000 auto
+run l100000-auto rust win $S/in/l100000-auto.html
+run l100000-auto go win $S/in/l100000-auto.html
+del $S/in/l100000-auto.html

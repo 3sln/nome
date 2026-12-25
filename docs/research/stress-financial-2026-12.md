@@ -1310,3 +1310,147 @@ The mutants are in the D1896 row. Allocators that reuse a freed window
 (Linux glibc's single arena) pass either way. The no-mapping mutant
 stays green on Linux (154 -> 132 MiB, 1.25x live), so the row guards the
 hosts whose allocator does not reuse the window (macOS).
+
+## 17. ST7 at 30,312 and 75,758 pages (D1901, 2026-12-25)
+
+This section runs §15.6's queue on main `5dc087cd3` (after D1895's mapped
+arenas and D1897's window loop, before D1902's held pages). The ledger
+still takes EW2's byte route. The probes are D1894's Go probe and D1895's
+Rust probe (counting allocator plus a 20 ms sampler of heap + mapped
+arenas, the *live* column). The CLI is built as `bb cli` builds it. One
+render ran at a time, each PDF streamed into a hasher or deleted after
+hashing. Scripts and raw lines: [data/d1901](data/d1901/) (`build.sh`,
+`run.sh`, `queue.sh` over `queue.txt`, `table.py`). The machine was loaded
+(load 7-78). Ratios below are by retired instructions.
+
+### 17.1 Measurements
+
+| Request | Host | Route | Pages | CPU s | ms/page | Pages/CPU-s | Instr G/page | Live MiB | Live MB/page | Footprint MiB | Max RSS MiB | RSS MB/page | SHA-256 |
+|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 10,000 | Rust | windowed | 10,724 | 286.1 | 26.7 | 37 | 0.359 | 156.1 | 0.015 | 202 | 244 | 0.024 | `6503765b8c22b98c` |
+| 10,000 | Rust | whole | 10,724 | 130.7 | 12.2 | 82 | 0.156 | 3,516.2 | 0.344 | 2,749 | 3,923 | 0.384 | `6503765b8c22b98c` |
+| 10,000 | Go | whole | 10,724 | 280.8 | 26.2 | 38 | 0.299 | 4,614.0 | 0.451 | 5,138 | 5,203 | 0.509 | `6503765b8c22b98c` |
+| 10,000 | CLI | windowed | 10,724 | 337.8 | 31.5 | 32 | 0.363 | — | — | 154 | 258 | 0.025 | `6503765b8c22b98c` |
+| 10,000 | CLI | whole | 10,724 | 141.4 | 13.2 | 76 | 0.156 | — | — | 4,270 | 5,976 | 0.584 | `6503765b8c22b98c` |
+| 20,000 | Rust | windowed | 30,312 | 647.0 | 21.3 | 47 | 0.258 | 253.2 | 0.009 | 282 | 297 | 0.010 | `d7dc510fbe7b8f2a` |
+| 20,000 | Rust | whole | 30,312 | 271.1 | 8.9 | 112 | 0.114 | 6,979.1 | 0.241 | 5,768 | 7,391 | 0.256 | `d7dc510fbe7b8f2a` |
+| 20,000 | Go | windowed | 30,312 | 1,076.8 | 35.5 | 28 | 0.485 | 527.2 | 0.018 | 637 | 678 | 0.023 | `d7dc510fbe7b8f2a` |
+| 20,000 | Go | whole | 30,312 | 509.1 | 16.8 | 60 | 0.220 | 8,684.8 | 0.300 | 10,757 | 11,400 | 0.394 | `d7dc510fbe7b8f2a` |
+| 20,000 | CLI | windowed | 30,312 | 677.8 | 22.4 | 45 | 0.260 | — | — | 241 | 257 | 0.009 | `d7dc510fbe7b8f2a` |
+| 50,000 | Rust | windowed | 75,758 | 1,734.3 | 22.9 | 44 | 0.257 | 626.0 | 0.009 | 661 | 669 | 0.009 | `58114521b20984fd` |
+| 50,000 | CLI | windowed | 75,758 | 1,767.8 | 23.3 | 43 | 0.260 | — | — | 630 | 638 | 0.009 | `58114521b20984fd` |
+
+D1894's Go windowed row at 10,724 pages (631.8 s, 266.5 MiB) is the Go
+windowed point at that size. Every route that ran at a size wrote one
+file: windowed = whole = CLI, Rust = Go. The 30,312-page hash is D1786's
+(`d7dc510f…`). The 75,758-page hash is new (`58114521…`, 959,987,446
+bytes). No run reached the RSS stop. Go whole at 30,312 pages came within
+44 MiB of it (11,400 of 11,444 MiB).
+
+**Pages per row change with the request.** `--pages 10000` writes 193,400
+rows on 10,724 pages (18.0 a page), `--pages 20000` 386,800 on 30,312 and
+`--pages 50000` 966,998 on 75,758 (12.8 a page). So the per-page columns
+fall between 10,724 and 30,312 pages. Per row the cost is flat: Rust
+windowed 19.9, 20.2 and 20.2 M instructions a row, and Rust whole 8.6 and
+9.0. Memory scales the same way. Ceilings below are by rows, at the larger
+sizes' 12.8 rows a page.
+
+### 17.2 What binds
+
+* **Whole path, memory.** Rust RSS grows 0.0179 MiB a row (3,923 -> 7,391
+  between 193,400 and 386,800 rows), so the 12 GB stop (11,444 MiB) comes
+  near 613,000 rows, **~48,000 pages**. D1894 projected ~35,000 from a
+  per-page marginal that mixed the two row densities. Go grows 0.0320 MiB
+  a row (5,203 -> 11,400), so its stop is **~30,300 pages**: 30,312 fits
+  by 44 MiB (D1894: ~28,000). Neither fits `--pages 50000` (projected RSS: Rust
+  ~17,800 MiB, Go ~30,000). Live MB a page at 30,312 pages: 0.241 Rust,
+  0.300 Go, 2.4x and 3.0x over 0.1.
+* **The CLI's whole path holds more.** When the CLI does not window, it
+  renders through the staged path (`expand`, `resolve`, `project`, then
+  emit; `host/cli/src/main.rs` `render_once`), not `render_to`. At
+  10,724 pages that is 5,976 MiB RSS and 4,270 footprint against the
+  probe's 3,923 and 2,749 (+52% / +55%), at the same instructions. D1894
+  saw the same at 1,977 pages (1,423 against 1,031). This costs nothing
+  on the windowed route. A CLI document that is not windowed (below the
+  threshold, or one the windows decline) pays it (parking lot).
+* **Windowed, memory: the source.** Rust live is 156.1, 253.2 and 626.0
+  MiB at 10,724, 30,312 and 75,758 pages. The sources are 57.4, 115.1 and
+  287.9 MiB. At 30,312 and 75,758 pages the joint peak equals the heap's
+  own peak: the mapped arenas, which hold each window (85.5 MiB at their
+  peak), were empty at that moment. So the peak comes before the window
+  loop, at about twice the source plus 23-50 MiB. This is inferred from
+  those figures and the code, not traced. `render_eager` builds
+  `pl_lower`'s lowercased copy of the whole source next to the source to
+  find the document's rows. At 10,724 pages the window (source + ~99
+  MiB) is still the larger peak. Above about 25,000 pages the copy is.
+  Without it the 75,758-page peak would be about source + window, ~375
+  MiB (an estimate). The Go probe holds the source twice itself (`[]byte`
+  and `string`), and its 527.2 MiB at 30,312 pages is consistent with three
+  copies plus the window (parking lot). Even so, live is 0.009 MB a page (Rust),
+  11x under 0.1 and falling.
+* **Windowed, process size.** D1895's fix holds at scale: Rust RSS is 297
+  MiB at 30,312 pages and 669 MiB at 75,758, 1.07x live (D1895 projected
+  ~0.9 GB at ~76,000). The footprint is 661 MiB. The CLI matches the
+  probe (638 MiB RSS). Process MB a page is 0.009, 11x under 0.1.
+* **Windowed, CPU.** Windowed costs 2.31x whole at 10,724 pages and 2.25x
+  at 30,312 (Rust instructions), and 2.20x (Go, 30,312). That is the
+  three reads: measure, count, write. Rust 21-23 ms a page (44-47 pages a
+  CPU second) and Go 35.5 at the larger sizes. The 75,758-page render
+  took 29 min of CPU. D1902 (on main after these runs) drops the count
+  read: -32% instructions at 2,000 and 10,724 pages. At the same ratio
+  the 75,758-page render would be ~20 min, ~15.6 ms a page.
+
+### 17.3 Against 0.1 MB a page and 1k pages a CPU second
+
+| Pages | Route | Live MB/page (Rust / Go) | RSS MB/page (Rust) | Pages/CPU-s (Rust / Go) | Short of 1k pages/s |
+|---:|---|---:|---:|---:|---|
+| 10,724 | windowed | 0.015 / 0.026 | 0.024 | 37 / 17 | 27x / 59x |
+| 10,724 | whole | 0.344 / 0.451 | 0.384 | 82 / 38 | 12x / 26x |
+| 30,312 | windowed | 0.009 / 0.018 | 0.010 | 47 / 28 | 21x / 36x |
+| 30,312 | whole | 0.241 / 0.300 | 0.256 | 112 / 60 | 9x / 17x |
+| 75,758 | windowed | 0.009 / not run | 0.009 | 44 / not run | 23x |
+
+* **0.1 MB a page:** met by the windowed route at every size, live and
+  process, on both hosts (6-11x under). Missed by the whole path
+  (2.4-4.5x over), which no longer serves a ledger this size by default.
+* **1k pages a CPU second:** missed everywhere. The best single-thread
+  route is Rust whole at 30,312 pages, 112 pages a second (9x short). The
+  default (windowed) route is 21-27x short on Rust. Held pages (D1902)
+  bring that to ~14-18x (estimate). The rest needs per-page work (Rust
+  whole runs 114 M instructions a page at 12.8 rows, ~9 M a row) and
+  per-window parallelism: every write window already knows its page
+  offset.
+
+### 17.4 Not run, and why
+
+The queue stopped at 11:26 when `/` fell to 3 GiB free, under the 8 GiB
+floor every run checks. Other sessions filled the disk: this worker's
+scratch was under 1 GB and its caches were cleared. `/` then stayed at
+3.6-5.7 GiB for an hour. Left, in [queue.txt](data/d1901/queue.txt)'s order:
+
+* Go windowed at 75,758 pages (`--pages 50000`). Projected from the
+  measured per-row rates: ~2,700 s CPU (pre-D1902) and ~1.0 GB live.
+* The fixed and declared forms at `--pages 10000`: Rust windowed and
+  whole, Go windowed.
+* `--pages 100000` windowed, Rust and Go (~151,000 pages at 12.8 rows a
+  page). Projected for Rust: ~1.2 GB live with the prelude copy, ~3,500 s
+  CPU before D1902.
+
+All of them should now run on main after D1902, where the windowed CPU
+is lower by the count read.
+
+### 17.5 Levers, in order
+
+1. **Held pages** (D1902, landed): drops the count read, about -32% of
+   windowed instructions. Re-measure the windowed rows above on it.
+2. **The prelude's lowercased copy** (`pl_lower` in `render_eager`):
+   above ~25,000 pages it sets the windowed live peak (about 2x the
+   source). A case-folding scan without the copy, or a copy of only the
+   head, puts the peak back at source + window: ~-250 MiB at 75,758 pages.
+3. **Per-page work and per-window parallelism** for 1k pages a second:
+   single-thread Rust is 9x short on the whole path. Windows are
+   independent once the offsets are known.
+4. **A streamed source**: then live is one window, flat at ~100 MiB.
+5. **The CLI's staged whole path**: render through `render_to` when the
+   CLI needs nothing the staged path gives (+52% RSS at 10,724 pages
+   today).
