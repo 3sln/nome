@@ -47,7 +47,7 @@
                                        tg-subgrid-key tg-has
                                        tg-area-span tg-auto-repeat
                                        tg-repeats tg-expand]]
-            [nome.subgrid :refer [sg-translate]]
+            [nome.subgrid :refer [sg-translate sg-clamp-span]]
             [nome.gridplace :refer [gp-place gp-columns gp-placed-col gp-placed-row
                                     gp-col-span gp-row-span]]
             [nome.gridtrack :refer [gt-auto gt-length gt-resolve gt-definite gt-size gt-base
@@ -4887,7 +4887,9 @@
 
 (defn ^I32 rd-sub-lead [^Cells model ^I32 kid]
   (comment "A subgrid's inline-start margin, border and padding: §9.3's")
-  (comment "extra layer on the items at that edge.")
+  (comment "extra layer on the items at that edge -- its OWN start, which is")
+  (comment "on its parent's end side when its direction is not the parent's")
+  (comment "(`bl-flip`; D1893, the callers mirror it).")
   (return (+ (bm-at model kid (bm-edges-inline-start))
              (bl-margin (bm-at model kid (bm-margin-inline-start))))))
 
@@ -4905,12 +4907,19 @@
 
 (defn ^I32 rd-subgrid-items [^Cells model ^Cells boxes ^Cells kids ^Cells facts
                              ^Cells intr ^Cells gridcols ^I32 kid ^I32 start
-                             ^I32 span ^I32 pgap ^:mut ^Cells gitems]
+                             ^I32 span ^I32 pgap ^I32 flip ^:mut ^Cells gitems]
   (comment "A column subgrid's items as its PARENT's track sizing sees them:")
   (comment "placed in the subgrid's own `span` columns (§9.2's clamp is")
   (comment "`sg-clamp-span`'s), each contributing its min-content and")
   (comment "max-content widths with its own edges and margins, translated by")
   (comment "`sg-translate` from line `start`. Answers how many.")
+  (comment "D1893: css-grid-2 9.2, a subgrid whose direction is not its")
+  (comment "parent's (`flip` 1) numbers its columns from the parent's END:")
+  (comment "an item's local column is mirrored across the span, and the")
+  (comment "subgrid's own start edges (`rd-sub-lead`) face the parent's last")
+  (comment "track, so lead and trail change places. Before D1893 an `rtl`")
+  (comment "subgrid's items and edges sized the parent's tracks as if `ltr`")
+  (comment "(`padding-left:13px` added to the item in the parent's last column).")
   (let [^Cells sgp (new-cells)
         ^Cells sgo (new-cells)
         ^Cells sgg (new-cells)
@@ -4944,16 +4953,24 @@
                                   (bl-margin (bm-at model c (bm-margin-inline-end)))))
                   ^I32 lo (bl-in-at intr c (bl-in-min))
                   ^I32 hi (bl-in-at intr c (bl-in-max))]
-              (cells-push local (- (gp-placed-col sgo i) 1))
-              (cells-push local (gp-col-span sgp i))
+              (let [^I32 at0 (- (gp-placed-col sgo i) 1)
+                    ^I32 wide0 (sg-clamp-span span at0 (gp-col-span sgp i))]
+                (if (== flip 1)
+                  (do (cells-push local (- span (+ at0 wide0)))
+                      (cells-push local wide0))
+                  (do (cells-push local at0)
+                      (cells-push local (gp-col-span sgp i)))))
               (cells-push local (+ lo edge))
               (cells-push local (+ lo edge))
               (cells-push local (+ hi edge)))
             (set i (+ i 1)))))
-    (let [^I32 lead (rd-sub-lead model kid)
-          ^I32 trail (rd-sub-trail model kid)
+    (let [^:mut ^I32 lead (rd-sub-lead model kid)
+          ^:mut ^I32 trail (rd-sub-trail model kid)
           ^I32 sgap (rd-sub-gap model kid pgap)
           ^:mut ^I32 c2 0]
+      (if (== flip 1)
+        (do (set lead (rd-sub-trail model kid))
+            (set trail (rd-sub-lead model kid))))
       (sg-translate local start span lead trail sgap pgap moved)
       (while (< c2 (cells-len moved))
         (do (cells-push gitems (cells-at moved c2))
@@ -4962,14 +4979,19 @@
 
 (defn ^I32 rd-subgrid-record [^:mut ^Cells subcols ^:mut ^Cells model
                               ^Cells sizes ^I32 kid ^I32 start ^I32 span
-                              ^I32 pgap]
+                              ^I32 pgap ^I32 flip]
   (comment "The parent's sized columns over a subgrid's span, as the")
   (comment "subgrid's own fixed tracks (§9: they ARE the parent's), less the")
   (comment "subgrid's edges on its first and last and half its gutter")
   (comment "difference on each side that faces one -- so an item's area lines")
   (comment "up with the parent's track. Recorded under `kid` in")
   (comment "`tg-record`'s shape; the subgrid's gutter is set to the one it")
-  (comment "lays out with.")
+  (comment "lays out with. D1893: in the SUBGRID's order, which is the")
+  (comment "parent's reversed when `flip` (`bl-flip`) says its direction is")
+  (comment "not the parent's: it lays its tracks out from its own start, so")
+  (comment "its first is the parent's last over the span (before D1893 an")
+  (comment "`rtl` subgrid over `50px 100px 150px` set its first item 50px wide")
+  (comment "at the right, Chrome 150).")
   (let [^I32 lead (rd-sub-lead model kid)
         ^I32 trail (rd-sub-trail model kid)
         ^I32 sgap (rd-sub-gap model kid pgap)
@@ -4980,6 +5002,8 @@
     (cells-push subcols span)
     (while (< j span)
       (do (let [^:mut ^I32 w (gt-base sizes (+ (- start 1) j))]
+            (if (== flip 1)
+              (set w (gt-base sizes (+ (- start 1) (- (- span 1) j)))))
             (if (== j 0)
               (set w (- w lead)))
             (if (== j (- span 1))
@@ -5294,9 +5318,10 @@
                           (comment "A COLUMN SUBGRID CONTRIBUTES ITS ITEMS AND NOT")
                           (comment "ITSELF (D1322, §9.4).")
                           (if (== (rd-col-subgrid gridcols boxes kid) 1)
-                            (rd-subgrid-items model boxes kids facts intr gridcols kid
-                                              (gp-placed-col gpout i)
-                                              (gp-col-span gpitems i) gap gitems)
+                            (let [^I32 sflip (bl-flip facts model b kid)]
+                              (rd-subgrid-items model boxes kids facts intr gridcols kid
+                                                (gp-placed-col gpout i)
+                                                (gp-col-span gpitems i) gap sflip gitems))
                             (do (cells-push gitems (- (gp-placed-col gpout i) 1))
                                 (cells-push gitems (gp-col-span gpitems i))
                                 (cells-push gitems (+ lo edge))
@@ -5422,7 +5447,8 @@
                             (if (and (== js (ca-center)) (or (> fill used) (== (+ am-s am-e) 0)))
                               (set x (+ x (quot (- fill used) 2))))))
                           (if (== (rd-col-subgrid gridcols boxes kid) 1)
-                            (rd-subgrid-record subcols model sizes kid (+ col 1) span gap))
+                            (let [^I32 rflip (bl-flip facts model b kid)]
+                              (rd-subgrid-record subcols model sizes kid (+ col 1) span gap rflip)))
                           (cells-set model (+ at (bm-grid-x)) x)
                           (cells-set model (+ at (bm-grid-row))
                                      (- (gp-placed-row gpout i) 1))

@@ -4860,7 +4860,9 @@ final class Round {
     }
     public static int rdSubLead(Port.Cells model, int kid) {
         // A subgrid's inline-start margin, border and padding: §9.3's
-        // extra layer on the items at that edge.
+        // extra layer on the items at that edge -- its OWN start, which is
+        // on its parent's end side when its direction is not the parent's
+        // (`bl-flip`; D1893, the callers mirror it).
         return Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineStart()));
     }
     public static int rdSubTrail(Port.Cells model, int kid) {
@@ -4875,12 +4877,19 @@ final class Round {
         }
         return own;
     }
-    public static int rdSubgridItems(Port.Cells model, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells intr, Port.Cells gridcols, int kid, int start, int span, int pgap, Port.Cells gitems) {
+    public static int rdSubgridItems(Port.Cells model, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells intr, Port.Cells gridcols, int kid, int start, int span, int pgap, int flip, Port.Cells gitems) {
         // A column subgrid's items as its PARENT's track sizing sees them:
         // placed in the subgrid's own `span` columns (§9.2's clamp is
         // `sg-clamp-span`'s), each contributing its min-content and
         // max-content widths with its own edges and margins, translated by
         // `sg-translate` from line `start`. Answers how many.
+        // D1893: css-grid-2 9.2, a subgrid whose direction is not its
+        // parent's (`flip` 1) numbers its columns from the parent's END:
+        // an item's local column is mirrored across the span, and the
+        // subgrid's own start edges (`rd-sub-lead`) face the parent's last
+        // track, so lead and trail change places. Before D1893 an `rtl`
+        // subgrid's items and edges sized the parent's tracks as if `ltr`
+        // (`padding-left:13px` added to the item in the parent's last column).
         Port.Cells sgp = Port.newCells();
         Port.Cells sgo = Port.newCells();
         Port.Cells sgg = Port.newCells();
@@ -4912,8 +4921,15 @@ final class Round {
             int edge = (Blocklayout.bmAt(model, c, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, c, Blocklayout.bmEdgesInlineEnd())) + (Blocklayout.blMargin(Blocklayout.bmAt(model, c, Blocklayout.bmMarginInlineStart())) + Blocklayout.blMargin(Blocklayout.bmAt(model, c, Blocklayout.bmMarginInlineEnd())));
             int lo = Blocklayout.blInAt(intr, c, Blocklayout.blInMin());
             int hi = Blocklayout.blInAt(intr, c, Blocklayout.blInMax());
-            Port.cellsPush(local, Gridplace.gpPlacedCol(sgo, i) - 1);
-            Port.cellsPush(local, Gridplace.gpColSpan(sgp, i));
+            int at0 = Gridplace.gpPlacedCol(sgo, i) - 1;
+            int wide0 = Subgrid.sgClampSpan(span, at0, Gridplace.gpColSpan(sgp, i));
+            if (flip == 1) {
+                Port.cellsPush(local, span - (at0 + wide0));
+                Port.cellsPush(local, wide0);
+            } else {
+                Port.cellsPush(local, at0);
+                Port.cellsPush(local, Gridplace.gpColSpan(sgp, i));
+            }
             Port.cellsPush(local, lo + edge);
             Port.cellsPush(local, lo + edge);
             Port.cellsPush(local, hi + edge);
@@ -4923,6 +4939,10 @@ final class Round {
         int trail = rdSubTrail(model, kid);
         int sgap = rdSubGap(model, kid, pgap);
         int c2 = 0;
+        if (flip == 1) {
+            lead = rdSubTrail(model, kid);
+            trail = rdSubLead(model, kid);
+        }
         Subgrid.sgTranslate(local, start, span, lead, trail, sgap, pgap, moved);
         while (c2 < Port.cellsLen(moved)) {
             Port.cellsPush(gitems, Port.cellsAt(moved, c2));
@@ -4930,14 +4950,19 @@ final class Round {
         }
         return got;
     }
-    public static int rdSubgridRecord(Port.Cells subcols, Port.Cells model, Port.Cells sizes, int kid, int start, int span, int pgap) {
+    public static int rdSubgridRecord(Port.Cells subcols, Port.Cells model, Port.Cells sizes, int kid, int start, int span, int pgap, int flip) {
         // The parent's sized columns over a subgrid's span, as the
         // subgrid's own fixed tracks (§9: they ARE the parent's), less the
         // subgrid's edges on its first and last and half its gutter
         // difference on each side that faces one -- so an item's area lines
         // up with the parent's track. Recorded under `kid` in
         // `tg-record`'s shape; the subgrid's gutter is set to the one it
-        // lays out with.
+        // lays out with. D1893: in the SUBGRID's order, which is the
+        // parent's reversed when `flip` (`bl-flip`) says its direction is
+        // not the parent's: it lays its tracks out from its own start, so
+        // its first is the parent's last over the span (before D1893 an
+        // `rtl` subgrid over `50px 100px 150px` set its first item 50px wide
+        // at the right, Chrome 150).
         int lead = rdSubLead(model, kid);
         int trail = rdSubTrail(model, kid);
         int sgap = rdSubGap(model, kid, pgap);
@@ -4948,6 +4973,9 @@ final class Round {
         Port.cellsPush(subcols, span);
         while (j < span) {
             int w = Gridtrack.gtBase(sizes, (start - 1) + j);
+            if (flip == 1) {
+                w = Gridtrack.gtBase(sizes, (start - 1) + ((span - 1) - j));
+            }
             if (j == 0) {
                 w -= lead;
             }
@@ -5283,7 +5311,8 @@ final class Round {
                         // A COLUMN SUBGRID CONTRIBUTES ITS ITEMS AND NOT
                         // ITSELF (D1322, §9.4).
                         if (rdColSubgrid(gridcols, boxes, kid) == 1) {
-                            rdSubgridItems(model, boxes, kids, facts, intr, gridcols, kid, Gridplace.gpPlacedCol(gpout, i), Gridplace.gpColSpan(gpitems, i), gap, gitems);
+                            int sflip = Blocklayout.blFlip(facts, model, b, kid);
+                            rdSubgridItems(model, boxes, kids, facts, intr, gridcols, kid, Gridplace.gpPlacedCol(gpout, i), Gridplace.gpColSpan(gpitems, i), gap, sflip, gitems);
                         } else {
                             Port.cellsPush(gitems, Gridplace.gpPlacedCol(gpout, i) - 1);
                             Port.cellsPush(gitems, Gridplace.gpColSpan(gpitems, i));
@@ -5432,7 +5461,8 @@ final class Round {
                             }
                         }
                         if (rdColSubgrid(gridcols, boxes, kid) == 1) {
-                            rdSubgridRecord(subcols, model, sizes, kid, col + 1, span, gap);
+                            int rflip = Blocklayout.blFlip(facts, model, b, kid);
+                            rdSubgridRecord(subcols, model, sizes, kid, col + 1, span, gap, rflip);
                         }
                         Port.cellsSet(model, at + Blocklayout.bmGridX(), x);
                         Port.cellsSet(model, at + Blocklayout.bmGridRow(), Gridplace.gpPlacedRow(gpout, i) - 1);

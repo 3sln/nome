@@ -4893,7 +4893,9 @@ pub(crate) fn rd_row_subgrid(gridcols: &mut crate::port::Cells, boxes: &mut crat
 }
 pub(crate) fn rd_sub_lead(model: &mut crate::port::Cells, kid: i32) -> i32 {
     // A subgrid's inline-start margin, border and padding: §9.3's
-    // extra layer on the items at that edge.
+    // extra layer on the items at that edge -- its OWN start, which is
+    // on its parent's end side when its direction is not the parent's
+    // (`bl-flip`; D1893, the callers mirror it).
     return bm_at(model, kid, bm_edges_inline_start()) + bl_margin(bm_at(model, kid, bm_margin_inline_start()));
 }
 pub(crate) fn rd_sub_trail(model: &mut crate::port::Cells, kid: i32) -> i32 {
@@ -4908,12 +4910,19 @@ pub(crate) fn rd_sub_gap(model: &mut crate::port::Cells, kid: i32, pgap: i32) ->
     }
     return own;
 }
-pub(crate) fn rd_subgrid_items(model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, kid: i32, start: i32, span: i32, pgap: i32, mut gitems: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rd_subgrid_items(model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, kid: i32, start: i32, span: i32, pgap: i32, flip: i32, mut gitems: &mut crate::port::Cells) -> i32 {
     // A column subgrid's items as its PARENT's track sizing sees them:
     // placed in the subgrid's own `span` columns (§9.2's clamp is
     // `sg-clamp-span`'s), each contributing its min-content and
     // max-content widths with its own edges and margins, translated by
     // `sg-translate` from line `start`. Answers how many.
+    // D1893: css-grid-2 9.2, a subgrid whose direction is not its
+    // parent's (`flip` 1) numbers its columns from the parent's END:
+    // an item's local column is mirrored across the span, and the
+    // subgrid's own start edges (`rd-sub-lead`) face the parent's last
+    // track, so lead and trail change places. Before D1893 an `rtl`
+    // subgrid's items and edges sized the parent's tracks as if `ltr`
+    // (`padding-left:13px` added to the item in the parent's last column).
     let sgp: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let sgo: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let sgg: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -4945,17 +4954,28 @@ pub(crate) fn rd_subgrid_items(model: &mut crate::port::Cells, boxes: &mut crate
         let edge: i32 = (bm_at(model, c, bm_edges_inline_start()) + bm_at(model, c, bm_edges_inline_end())) + (bl_margin(bm_at(model, c, bm_margin_inline_start())) + bl_margin(bm_at(model, c, bm_margin_inline_end())));
         let lo: i32 = bl_in_at(intr, c, bl_in_min());
         let hi: i32 = bl_in_at(intr, c, bl_in_max());
-        crate::port::cells_push(local, gp_placed_col(sgo, i) - 1);
-        crate::port::cells_push(local, gp_col_span(sgp, i));
+        let at0: i32 = gp_placed_col(sgo, i) - 1;
+        let wide0: i32 = sg_clamp_span(span, at0, gp_col_span(sgp, i));
+        if flip == 1 {
+            crate::port::cells_push(local, span - (at0 + wide0));
+            crate::port::cells_push(local, wide0);
+        } else {
+            crate::port::cells_push(local, at0);
+            crate::port::cells_push(local, gp_col_span(sgp, i));
+        }
         crate::port::cells_push(local, lo + edge);
         crate::port::cells_push(local, lo + edge);
         crate::port::cells_push(local, hi + edge);
         i += 1;
     }
-    let lead: i32 = rd_sub_lead(model, kid);
-    let trail: i32 = rd_sub_trail(model, kid);
+    let mut lead: i32 = rd_sub_lead(model, kid);
+    let mut trail: i32 = rd_sub_trail(model, kid);
     let sgap: i32 = rd_sub_gap(model, kid, pgap);
     let mut c2: i32 = 0;
+    if flip == 1 {
+        lead = rd_sub_trail(model, kid);
+        trail = rd_sub_lead(model, kid);
+    }
     sg_translate(local, start, span, lead, trail, sgap, pgap, moved);
     while c2 < crate::port::cells_len(moved) {
         crate::port::cells_push(gitems, crate::port::cells_at(moved, c2));
@@ -4963,14 +4983,19 @@ pub(crate) fn rd_subgrid_items(model: &mut crate::port::Cells, boxes: &mut crate
     }
     return got;
 }
-pub(crate) fn rd_subgrid_record(mut subcols: &mut crate::port::Cells, mut model: &mut crate::port::Cells, sizes: &mut crate::port::Cells, kid: i32, start: i32, span: i32, pgap: i32) -> i32 {
+pub(crate) fn rd_subgrid_record(mut subcols: &mut crate::port::Cells, mut model: &mut crate::port::Cells, sizes: &mut crate::port::Cells, kid: i32, start: i32, span: i32, pgap: i32, flip: i32) -> i32 {
     // The parent's sized columns over a subgrid's span, as the
     // subgrid's own fixed tracks (§9: they ARE the parent's), less the
     // subgrid's edges on its first and last and half its gutter
     // difference on each side that faces one -- so an item's area lines
     // up with the parent's track. Recorded under `kid` in
     // `tg-record`'s shape; the subgrid's gutter is set to the one it
-    // lays out with.
+    // lays out with. D1893: in the SUBGRID's order, which is the
+    // parent's reversed when `flip` (`bl-flip`) says its direction is
+    // not the parent's: it lays its tracks out from its own start, so
+    // its first is the parent's last over the span (before D1893 an
+    // `rtl` subgrid over `50px 100px 150px` set its first item 50px wide
+    // at the right, Chrome 150).
     let lead: i32 = rd_sub_lead(model, kid);
     let trail: i32 = rd_sub_trail(model, kid);
     let sgap: i32 = rd_sub_gap(model, kid, pgap);
@@ -4981,6 +5006,9 @@ pub(crate) fn rd_subgrid_record(mut subcols: &mut crate::port::Cells, mut model:
     crate::port::cells_push(subcols, span);
     while j < span {
         let mut w: i32 = gt_base(sizes, (start - 1) + j);
+        if flip == 1 {
+            w = gt_base(sizes, (start - 1) + ((span - 1) - j));
+        }
         if j == 0 {
             w -= lead;
         }
@@ -5316,7 +5344,8 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     // A COLUMN SUBGRID CONTRIBUTES ITS ITEMS AND NOT
                     // ITSELF (D1322, §9.4).
                     if rd_col_subgrid(gridcols, boxes, kid) == 1 {
-                        rd_subgrid_items(model, boxes, kids, facts, intr, gridcols, kid, gp_placed_col(gpout, i), gp_col_span(gpitems, i), gap, gitems);
+                        let sflip: i32 = bl_flip(facts, model, b, kid);
+                        rd_subgrid_items(model, boxes, kids, facts, intr, gridcols, kid, gp_placed_col(gpout, i), gp_col_span(gpitems, i), gap, sflip, gitems);
                     } else {
                         crate::port::cells_push(gitems, gp_placed_col(gpout, i) - 1);
                         crate::port::cells_push(gitems, gp_col_span(gpitems, i));
@@ -5465,7 +5494,8 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                         }
                     }
                     if rd_col_subgrid(gridcols, boxes, kid) == 1 {
-                        rd_subgrid_record(subcols, model, sizes, kid, col + 1, span, gap);
+                        let rflip: i32 = bl_flip(facts, model, b, kid);
+                        rd_subgrid_record(subcols, model, sizes, kid, col + 1, span, gap, rflip);
                     }
                     crate::port::cells_set(model, at + bm_grid_x(), x);
                     crate::port::cells_set(model, at + bm_grid_row(), gp_placed_row(gpout, i) - 1);

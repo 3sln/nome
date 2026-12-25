@@ -76,7 +76,7 @@ fn test_flex_cells() {
     elements(nodes);
     bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-    lo_flex_cells(txt, rows, lens, nodes, 0, 0, model);
+    lo_flex_cells(txt, rows, lens, nodes, &mut crate::port::Cells::new(), 0, 0, model);
     crate::port::assert_eq(bm_at(model, 0, bm_flex_grow()), 2000, "flex-grow 2, in thousandths");
     crate::port::assert_eq(bm_at(model, 0, bm_flex_shrink()), 500, "flex-shrink 0.5");
     crate::port::assert_eq(bm_at(model, 0, bm_flex_basis()), sz_auto(), "a percentage basis is not a length");
@@ -85,7 +85,7 @@ fn test_flex_cells() {
     crate::port::assert_eq(bm_at(model, 0, bm_justify()), mn_space_around(), "SPACE-AROUND folds");
     crate::port::assert_eq(bm_at(model, 0, bm_flex_wrap()), 2, "wrap-reverse");
     crate::port::assert_eq(bm_at(model, 0, bm_align_content()), ca_flex_end(), "end");
-    lo_flex_cells(txt, rows, lens, nodes, 1, 1, model);
+    lo_flex_cells(txt, rows, lens, nodes, &mut crate::port::Cells::new(), 1, 1, model);
     crate::port::assert_eq(bm_at(model, 1, bm_flex_shrink()), 1000, "a blank flex-shrink is the initial 1");
     crate::port::assert_eq(bm_at(model, 1, bm_flex_basis()), sz_auto(), "and the basis auto");
     crate::port::assert_eq(bm_at(model, 1, bm_flex_dir()), 0, "the direction row");

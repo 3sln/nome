@@ -113,7 +113,118 @@ pub fn lo_align_content(w: i32) -> i32 {
     }
     return ca_stretch();
 }
-pub(crate) fn lo_flex_item_cells(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32, row: i32, mut model: &mut crate::port::Cells) -> i32 {
+pub fn lo_mode(wmd: &mut crate::port::Cells, el: i32) -> i32 {
+    // The writing mode the cascade gave node `el`.
+    if el < 0 {
+        return 0;
+    }
+    if ((el * 2) + 1) >= crate::port::cells_len(wmd) {
+        return 0;
+    }
+    return crate::port::cells_at(wmd, el * 2);
+}
+pub fn lo_dir(wmd: &mut crate::port::Cells, el: i32) -> i32 {
+    // The direction the cascade gave node `el`.
+    if el < 0 {
+        return 0;
+    }
+    if ((el * 2) + 1) >= crate::port::cells_len(wmd) {
+        return 0;
+    }
+    return crate::port::cells_at(wmd, (el * 2) + 1);
+}
+pub(crate) fn lo_align_word_dir(w: i32, omode: i32, odir: i32, cmode: i32, cdir: i32, column: i32, reverse: i32) -> i32 {
+    // D1892: a `kwt-flex-align` word with the item's and its container's
+    // modes and directions in it, as `flex-start` (0) or `flex-end` (3),
+    // which `ut-flex-align-word` reads as the cross-start and cross-end
+    // sides. css-align-3 4.2/4.3: `start` and `end` are the CONTAINER's
+    // own sides along the cross axis -- its block axis for a flex row or a
+    // grid, its inline axis for a flex column (`column` 1) -- and
+    // `self-start`/`self-end` the ITEM's own: its inline ones where its
+    // inline axis is the cross axis, its block ones where it is not. Only
+    // `flex-start`/`flex-end` follow cross-start, which `wrap-reverse`
+    // (`reverse` 1, css-flexbox-1 5.2) puts on the axis's end side. All
+    // four read as `flex-start`/`flex-end` before D1892 (a `dir=rtl` item's
+    // `align-self: self-start` in a column at x 0, Chrome 280; `start` in
+    // a `wrap-reverse` column at 280, Chrome 0). Other words as they are.
+    if (w == 0) || (w == 3) || (w < 0) || (w > 5) {
+        return w;
+    }
+    let mut term: i32 = lg_block_start();
+    let mut own: i32 = lg_block_start();
+    let mut vertical: i32 = 1 - wm_vertical(cmode);
+    if column == 1 {
+        term = lg_inline_start();
+        vertical = wm_vertical(cmode);
+    }
+    if wm_vertical(omode) == vertical {
+        own = lg_inline_start();
+    }
+    let mut cross_start: i32 = wm_physical(term, cmode, cdir);
+    let mut side: i32 = wm_physical(term, cmode, cdir);
+    if reverse == 1 {
+        cross_start = wm_physical(term + 1, cmode, cdir);
+    }
+    if w == 4 {
+        side = wm_physical(term + 1, cmode, cdir);
+    }
+    if w == 2 {
+        side = wm_physical(own, omode, odir);
+    }
+    if w == 5 {
+        side = wm_physical(own + 1, omode, odir);
+    }
+    if side == cross_start {
+        return 0;
+    }
+    return 3;
+}
+pub(crate) fn lo_align_dir(t: &[u8], rows: &mut crate::port::Cells, wmd: &mut crate::port::Cells, code: i32, w: i32, oel: i32, p: i32) -> i32 {
+    // D1892: `ut-flex-align`'s answer `code`, read from word `w`, for an
+    // item with element `oel`'s mode and direction in container element
+    // `p`: a start or end word through `lo-align-word-dir`. A grid's
+    // cross axis is its block axis, never reversed; a flex container's
+    // is its block axis for a row and its inline axis for a column, and
+    // a legacy box is a row that does not wrap (as `lo-flex-cells`).
+    if (code != ca_flex_start()) && (code != ca_flex_end()) {
+        return code;
+    }
+    if (p < 0) || (w < 0) {
+        return code;
+    }
+    let mut column: i32 = 0;
+    let mut reverse: i32 = 0;
+    if ut_word(t, rows, p, us_display(), kwt_flex_or_grid()) < 2 {
+        if ut_legacy_flexbox(t, rows, p) == 0 {
+            if ut_word(t, rows, p, us_flex_direction(), kwt_flex_direction()) >= 2 {
+                column = 1;
+            }
+            if ut_word(t, rows, p, us_flex_wrap(), kwt_flex_wrap()) == 2 {
+                reverse = 1;
+            }
+        }
+    }
+    return ut_flex_align_word(lo_align_word_dir(w, lo_mode(wmd, oel), lo_dir(wmd, oel), lo_mode(wmd, p), lo_dir(wmd, p), column, reverse));
+}
+pub(crate) fn lo_align_self(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, wmd: &mut crate::port::Cells, el: i32) -> i32 {
+    // D1892: `ut-flex-align`, its start and end words through
+    // `lo-align-dir` -- the item's own `align-self`, or for `auto` its
+    // parent's `align-items`, which is where `ut-flex-align` read it.
+    let code: i32 = ut_flex_align(t, rows, nodes, el);
+    let p: i32 = flat_parent(nodes, el);
+    let mut w: i32 = ut_word(t, rows, el, us_align_self(), kwt_flex_align());
+    if p < 0 {
+        return code;
+    }
+    if node_at(nodes, p, nf_kind()) != nk_element() {
+        return code;
+    }
+    if w < 0 {
+        w = ut_word(t, rows, p, us_align_items(), kwt_flex_align());
+    }
+    return lo_align_dir(t, rows, wmd, code, w, el, p);
+}
+pub(crate) fn lo_flex_item_cells(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, nodes: &mut crate::port::Cells, wmd: &mut crate::port::Cells, el: i32, row: i32, mut model: &mut crate::port::Cells) -> i32 {
     // `lo-flex-cells`' ITEM half: element `el`'s `flex-grow`,
     // `flex-shrink`, `flex-basis` (a percentage is the container's and
     // layout resolves it, D962; `auto` and `content` are `sz-auto`) and
@@ -135,13 +246,13 @@ pub(crate) fn lo_flex_item_cells(t: &[u8], rows: &mut crate::port::Cells, lens: 
     // `-webkit-box-flex` is nought, which nome does not read -- and
     // its own `flex-direction` and `flex-wrap` are not its orient's.
     if ut_legacy_flexbox(t, rows, flat_parent(nodes, el)) == 1 {
-        bm_set_flex_item(model, row, 0, 0, basis, ut_flex_align(t, rows, nodes, el));
+        bm_set_flex_item(model, row, 0, 0, basis, lo_align_self(t, rows, nodes, wmd, el));
     } else {
-        bm_set_flex_item(model, row, lo_number(t, rows, el, us_flex_grow(), 0), lo_number(t, rows, el, us_flex_shrink(), 1000), basis, ut_flex_align(t, rows, nodes, el));
+        bm_set_flex_item(model, row, lo_number(t, rows, el, us_flex_grow(), 0), lo_number(t, rows, el, us_flex_shrink(), 1000), basis, lo_align_self(t, rows, nodes, wmd, el));
     }
     return row;
 }
-pub fn lo_flex_cells(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32, row: i32, mut model: &mut crate::port::Cells) -> i32 {
+pub fn lo_flex_cells(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, nodes: &mut crate::port::Cells, wmd: &mut crate::port::Cells, el: i32, row: i32, mut model: &mut crate::port::Cells) -> i32 {
     // One box's flex cells (D946): as an ITEM, `lo-flex-item-cells`;
     // as a CONTAINER, `flex-direction`,
     // `justify-content`, the main axis's gap (`column-gap` along a row,
@@ -149,7 +260,7 @@ pub fn lo_flex_cells(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::
     // `align-content` (D960). `ul-length` is nought for anything that
     // is not a length -- `normal`, a percentage gap -- as every host's
     // guard was.
-    lo_flex_item_cells(t, rows, lens, nodes, el, row, model);
+    lo_flex_item_cells(t, rows, lens, nodes, wmd, el, row, model);
     let mut dir: i32 = ut_word(t, rows, el, us_flex_direction(), kwt_flex_direction());
     let mut wrap: i32 = ut_word(t, rows, el, us_flex_wrap(), kwt_flex_wrap());
     let mut main: i32 = ul_column_gap();
@@ -644,26 +755,6 @@ pub fn lo_grid_columns(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crat
         b += 1;
     }
     return 0;
-}
-pub fn lo_mode(wmd: &mut crate::port::Cells, el: i32) -> i32 {
-    // The writing mode the cascade gave node `el`.
-    if el < 0 {
-        return 0;
-    }
-    if ((el * 2) + 1) >= crate::port::cells_len(wmd) {
-        return 0;
-    }
-    return crate::port::cells_at(wmd, el * 2);
-}
-pub fn lo_dir(wmd: &mut crate::port::Cells, el: i32) -> i32 {
-    // The direction the cascade gave node `el`.
-    if el < 0 {
-        return 0;
-    }
-    if ((el * 2) + 1) >= crate::port::cells_len(wmd) {
-        return 0;
-    }
-    return crate::port::cells_at(wmd, (el * 2) + 1);
 }
 pub(crate) fn lo_inset(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32, px: i32) -> i32 {
     // A physical inset, `px` being `nome.wm`'s side: a length, or
@@ -1315,7 +1406,7 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     if ut_word(t, rows, el, us_visibility(), kwt_visibility()) == 1 {
         ar_set_collapsed(model, row);
     }
-    lo_flex_cells(t, rows, lens, nodes, el, row, model);
+    lo_flex_cells(t, rows, lens, nodes, wmd, el, row, model);
     let multicol: i32 = lo_multicol_cells(t, rows, sizes, lens, el, bx_at(boxes, b, bf_inner()), bx_at(boxes, b, bf_outer()), row, root, model);
     let cs: i32 = lo_grid_line(t, rows, toks, names, text, el, us_grid_column_start(), 0);
     let ce: i32 = lo_grid_line(t, rows, toks, names, text, el, us_grid_column_end(), 1);
@@ -1560,7 +1651,7 @@ pub(crate) fn lo_picture_deferred(t: &[u8], rows: &mut crate::port::Cells, lens:
     }
     return 0;
 }
-pub(crate) fn lo_anon_item(t: &[u8], rows: &mut crate::port::Cells, pel: i32, row: i32, mut model: &mut crate::port::Cells) -> i32 {
+pub(crate) fn lo_anon_item(t: &[u8], rows: &mut crate::port::Cells, wmd: &mut crate::port::Cells, pel: i32, row: i32, mut model: &mut crate::port::Cells) -> i32 {
     // An ANONYMOUS flex or grid item's cells (D1224) -- a run of text
     // in its container, which `nome.boxtree` wrapped: css-flexbox-1 4
     // and css-grid-2 6 make it an item whose non-inherited properties
@@ -1568,7 +1659,13 @@ pub(crate) fn lo_anon_item(t: &[u8], rows: &mut crate::port::Cells, pel: i32, ro
     // auto` are its container `pel`'s `align-items`/`justify-items`, as
     // an element item's are. The bare row said `flex-shrink: 0` and
     // `stretch` whatever the container asked.
-    bm_set_flex_item(model, row, 0, 1000, sz_auto(), ut_items_align(t, rows, pel));
+    // D1892: in its container's mode and direction, so `start` and
+    // `end` through `lo-align-dir` (a `wrap-reverse` one's are not its
+    // cross-start and cross-end).
+    let icode: i32 = ut_items_align(t, rows, pel);
+    let iword: i32 = ut_word(t, rows, pel, us_align_items(), kwt_flex_align());
+    let ialign: i32 = lo_align_dir(t, rows, wmd, icode, iword, pel, pel);
+    bm_set_flex_item(model, row, 0, 1000, sz_auto(), ialign);
     bm_set_justify_self(model, row, lo_justify_self(ut_word(t, rows, pel, us_justify_items(), kwt_justify())));
     return row;
 }
@@ -2051,7 +2148,7 @@ pub fn lo_facts_box(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
             if bx_at(boxes, up, bf_inner()) >= it_flex() {
                 if bx_at(boxes, up, bf_inner()) <= it_grid() {
                     if bx_at(boxes, up, bf_el()) >= 0 {
-                        lo_anon_item(t, rows, bx_at(boxes, up, bf_el()), b - first, model);
+                        lo_anon_item(t, rows, wmd, bx_at(boxes, up, bf_el()), b - first, model);
                     }
                 }
             }
@@ -2073,9 +2170,9 @@ pub fn lo_facts_box(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
                 let tel: i32 = bx_at(boxes, tg, bf_el());
                 if tel >= 0 {
                     if bx_at(boxes, tup, bf_inner()) == it_flex() {
-                        lo_flex_item_cells(t, rows, lens, nodes, tel, b - first, model);
+                        lo_flex_item_cells(t, rows, lens, nodes, wmd, tel, b - first, model);
                     }
-                    td_cold_put(model, (b - first) * bm_stride(), bm_align_self(), ut_flex_align(t, rows, nodes, tel));
+                    td_cold_put(model, (b - first) * bm_stride(), bm_align_self(), lo_align_self(t, rows, nodes, wmd, tel));
                 }
             }
         }

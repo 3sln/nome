@@ -109,7 +109,7 @@
     (elements nodes)
     (bm-push model 0 0 0 0 0 0 0 0 0 0)
     (bm-push model 0 0 0 0 0 0 0 0 0 0)
-    (lo-flex-cells txt rows lens nodes 0 0 model)
+    (lo-flex-cells txt rows lens nodes (new-cells) 0 0 model)
     (assert-eq (bm-at model 0 (bm-flex-grow)) 2000 "flex-grow 2, in thousandths")
     (assert-eq (bm-at model 0 (bm-flex-shrink)) 500 "flex-shrink 0.5")
     (assert-eq (bm-at model 0 (bm-flex-basis)) (sz-auto)
@@ -121,7 +121,7 @@
                "SPACE-AROUND folds")
     (assert-eq (bm-at model 0 (bm-flex-wrap)) 2 "wrap-reverse")
     (assert-eq (bm-at model 0 (bm-align-content)) (ca-flex-end) "end")
-    (lo-flex-cells txt rows lens nodes 1 1 model)
+    (lo-flex-cells txt rows lens nodes (new-cells) 1 1 model)
     (assert-eq (bm-at model 1 (bm-flex-shrink)) 1000
                "a blank flex-shrink is the initial 1")
     (assert-eq (bm-at model 1 (bm-flex-basis)) (sz-auto) "and the basis auto")

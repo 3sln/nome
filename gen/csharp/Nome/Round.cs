@@ -4860,7 +4860,9 @@ internal static class Round {
     }
     internal static int RdSubLead(Port.Cells model, int kid) {
         // A subgrid's inline-start margin, border and padding: §9.3's
-        // extra layer on the items at that edge.
+        // extra layer on the items at that edge -- its OWN start, which is
+        // on its parent's end side when its direction is not the parent's
+        // (`bl-flip`; D1893, the callers mirror it).
         return Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineStart()));
     }
     internal static int RdSubTrail(Port.Cells model, int kid) {
@@ -4875,12 +4877,19 @@ internal static class Round {
         }
         return own;
     }
-    internal static int RdSubgridItems(Port.Cells model, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells intr, Port.Cells gridcols, int kid, int start, int span, int pgap, Port.Cells gitems) {
+    internal static int RdSubgridItems(Port.Cells model, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells intr, Port.Cells gridcols, int kid, int start, int span, int pgap, int flip, Port.Cells gitems) {
         // A column subgrid's items as its PARENT's track sizing sees them:
         // placed in the subgrid's own `span` columns (§9.2's clamp is
         // `sg-clamp-span`'s), each contributing its min-content and
         // max-content widths with its own edges and margins, translated by
         // `sg-translate` from line `start`. Answers how many.
+        // D1893: css-grid-2 9.2, a subgrid whose direction is not its
+        // parent's (`flip` 1) numbers its columns from the parent's END:
+        // an item's local column is mirrored across the span, and the
+        // subgrid's own start edges (`rd-sub-lead`) face the parent's last
+        // track, so lead and trail change places. Before D1893 an `rtl`
+        // subgrid's items and edges sized the parent's tracks as if `ltr`
+        // (`padding-left:13px` added to the item in the parent's last column).
         Port.Cells sgp = Port.NewCells();
         Port.Cells sgo = Port.NewCells();
         Port.Cells sgg = Port.NewCells();
@@ -4912,8 +4921,15 @@ internal static class Round {
             int edge = (Blocklayout.BmAt(model, c, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, c, Blocklayout.BmEdgesInlineEnd())) + (Blocklayout.BlMargin(Blocklayout.BmAt(model, c, Blocklayout.BmMarginInlineStart())) + Blocklayout.BlMargin(Blocklayout.BmAt(model, c, Blocklayout.BmMarginInlineEnd())));
             int lo = Blocklayout.BlInAt(intr, c, Blocklayout.BlInMin());
             int hi = Blocklayout.BlInAt(intr, c, Blocklayout.BlInMax());
-            Port.CellsPush(local, Gridplace.GpPlacedCol(sgo, i) - 1);
-            Port.CellsPush(local, Gridplace.GpColSpan(sgp, i));
+            int at0 = Gridplace.GpPlacedCol(sgo, i) - 1;
+            int wide0 = Subgrid.SgClampSpan(span, at0, Gridplace.GpColSpan(sgp, i));
+            if (flip == 1) {
+                Port.CellsPush(local, span - (at0 + wide0));
+                Port.CellsPush(local, wide0);
+            } else {
+                Port.CellsPush(local, at0);
+                Port.CellsPush(local, Gridplace.GpColSpan(sgp, i));
+            }
             Port.CellsPush(local, lo + edge);
             Port.CellsPush(local, lo + edge);
             Port.CellsPush(local, hi + edge);
@@ -4923,6 +4939,10 @@ internal static class Round {
         int trail = RdSubTrail(model, kid);
         int sgap = RdSubGap(model, kid, pgap);
         int c2 = 0;
+        if (flip == 1) {
+            lead = RdSubTrail(model, kid);
+            trail = RdSubLead(model, kid);
+        }
         Subgrid.SgTranslate(local, start, span, lead, trail, sgap, pgap, moved);
         while (c2 < Port.CellsLen(moved)) {
             Port.CellsPush(gitems, Port.CellsAt(moved, c2));
@@ -4930,14 +4950,19 @@ internal static class Round {
         }
         return got;
     }
-    internal static int RdSubgridRecord(Port.Cells subcols, Port.Cells model, Port.Cells sizes, int kid, int start, int span, int pgap) {
+    internal static int RdSubgridRecord(Port.Cells subcols, Port.Cells model, Port.Cells sizes, int kid, int start, int span, int pgap, int flip) {
         // The parent's sized columns over a subgrid's span, as the
         // subgrid's own fixed tracks (§9: they ARE the parent's), less the
         // subgrid's edges on its first and last and half its gutter
         // difference on each side that faces one -- so an item's area lines
         // up with the parent's track. Recorded under `kid` in
         // `tg-record`'s shape; the subgrid's gutter is set to the one it
-        // lays out with.
+        // lays out with. D1893: in the SUBGRID's order, which is the
+        // parent's reversed when `flip` (`bl-flip`) says its direction is
+        // not the parent's: it lays its tracks out from its own start, so
+        // its first is the parent's last over the span (before D1893 an
+        // `rtl` subgrid over `50px 100px 150px` set its first item 50px wide
+        // at the right, Chrome 150).
         int lead = RdSubLead(model, kid);
         int trail = RdSubTrail(model, kid);
         int sgap = RdSubGap(model, kid, pgap);
@@ -4948,6 +4973,9 @@ internal static class Round {
         Port.CellsPush(subcols, span);
         while (j < span) {
             int w = Gridtrack.GtBase(sizes, (start - 1) + j);
+            if (flip == 1) {
+                w = Gridtrack.GtBase(sizes, (start - 1) + ((span - 1) - j));
+            }
             if (j == 0) {
                 w -= lead;
             }
@@ -5283,7 +5311,8 @@ internal static class Round {
                         // A COLUMN SUBGRID CONTRIBUTES ITS ITEMS AND NOT
                         // ITSELF (D1322, §9.4).
                         if (RdColSubgrid(gridcols, boxes, kid) == 1) {
-                            RdSubgridItems(model, boxes, kids, facts, intr, gridcols, kid, Gridplace.GpPlacedCol(gpout, i), Gridplace.GpColSpan(gpitems, i), gap, gitems);
+                            int sflip = Blocklayout.BlFlip(facts, model, b, kid);
+                            RdSubgridItems(model, boxes, kids, facts, intr, gridcols, kid, Gridplace.GpPlacedCol(gpout, i), Gridplace.GpColSpan(gpitems, i), gap, sflip, gitems);
                         } else {
                             Port.CellsPush(gitems, Gridplace.GpPlacedCol(gpout, i) - 1);
                             Port.CellsPush(gitems, Gridplace.GpColSpan(gpitems, i));
@@ -5432,7 +5461,8 @@ internal static class Round {
                             }
                         }
                         if (RdColSubgrid(gridcols, boxes, kid) == 1) {
-                            RdSubgridRecord(subcols, model, sizes, kid, col + 1, span, gap);
+                            int rflip = Blocklayout.BlFlip(facts, model, b, kid);
+                            RdSubgridRecord(subcols, model, sizes, kid, col + 1, span, gap, rflip);
                         }
                         Port.CellsSet(model, at + Blocklayout.BmGridX(), x);
                         Port.CellsSet(model, at + Blocklayout.BmGridRow(), Gridplace.GpPlacedRow(gpout, i) - 1);

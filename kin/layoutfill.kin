@@ -39,7 +39,7 @@
             [nome.geom :refer [gm-block-size gm-inline-size]]
             [nome.adjoin :refer [af-push af-set af-at af-dir af-overflow af-replaced af-oof af-oof-top af-oof-bottom af-bfc af-flow aj-new-bfc af-height-auto af-height-zero af-stride]]
             [nome.usedtext :refer [ut-row-kw ut-text-orientation ut-clamp-continue us-visibility ut-legacy-flexbox ut-container-type ut-word ut-from ut-to ut-blank ut-has-byte
-                                   us-min-height us-min-width us-max-width ut-integer ut-writer ut-flex-align ut-items-align
+                                   us-min-height us-min-width us-max-width ut-integer ut-writer ut-flex-align ut-items-align ut-flex-align-word us-align-self us-align-items
                                    us-flex-grow us-flex-shrink us-flex-basis
                                    us-flex-direction us-justify-content
                                    us-flex-wrap us-align-content
@@ -73,7 +73,7 @@
                                   kwt-positioned kwt-justify kwt-grid-flow
                                   kwt-box-length kwt-box-sizing kwt-overflow kwt-clear
                                   kwt-out-of-flow kwt-float-side
-                                  kwt-flex-or-grid kw-trim-left kw-word-end
+                                  kwt-flex-or-grid kwt-flex-align kw-trim-left kw-word-end
                                   kw-index kw-of-id kw-index-cells kwt-display-word
                                   kwt-replaced-attr]]
             [nome.cssvalues :refer [number-value ctx-fill]]
@@ -170,8 +170,110 @@
   (if (== w 7) (return (ca-space-evenly)))
   (return (ca-stretch)))
 
+;; THE SECOND PRIMITIVE HK.2 NEEDED (SPEC §5.6): `wmd`, two cells a node,
+;; the writing mode and the direction the CASCADE folded logical properties
+;; with (D561) -- each host's `wmOf`/`dirOf`, decided mid-cascade from a
+;; declaration's own bytes before any node has a computed-text row. It is
+;; the host's until the cascade is kin's (HK.6), so it is handed in; a node
+;; past the rows is horizontal and left-to-right, as every host's map read a
+;; missing key.
+
+(defn ^:pub ^I32 lo-mode [^Cells wmd ^I32 el]
+  (comment "The writing mode the cascade gave node `el`.")
+  (if (< el 0)
+    (return 0))
+  (if (>= (+ (* el 2) 1) (cells-len wmd))
+    (return 0))
+  (return (cells-at wmd (* el 2))))
+
+(defn ^:pub ^I32 lo-dir [^Cells wmd ^I32 el]
+  (comment "The direction the cascade gave node `el`.")
+  (if (< el 0)
+    (return 0))
+  (if (>= (+ (* el 2) 1) (cells-len wmd))
+    (return 0))
+  (return (cells-at wmd (+ (* el 2) 1))))
+
+(defn ^I32 lo-align-word-dir [^I32 w ^I32 omode ^I32 odir ^I32 cmode ^I32 cdir
+                              ^I32 column ^I32 reverse]
+  (comment "D1892: a `kwt-flex-align` word with the item's and its container's")
+  (comment "modes and directions in it, as `flex-start` (0) or `flex-end` (3),")
+  (comment "which `ut-flex-align-word` reads as the cross-start and cross-end")
+  (comment "sides. css-align-3 4.2/4.3: `start` and `end` are the CONTAINER's")
+  (comment "own sides along the cross axis -- its block axis for a flex row or a")
+  (comment "grid, its inline axis for a flex column (`column` 1) -- and")
+  (comment "`self-start`/`self-end` the ITEM's own: its inline ones where its")
+  (comment "inline axis is the cross axis, its block ones where it is not. Only")
+  (comment "`flex-start`/`flex-end` follow cross-start, which `wrap-reverse`")
+  (comment "(`reverse` 1, css-flexbox-1 5.2) puts on the axis's end side. All")
+  (comment "four read as `flex-start`/`flex-end` before D1892 (a `dir=rtl` item's")
+  (comment "`align-self: self-start` in a column at x 0, Chrome 280; `start` in")
+  (comment "a `wrap-reverse` column at 280, Chrome 0). Other words as they are.")
+  (if (or (== w 0) (== w 3) (< w 0) (> w 5))
+    (return w))
+  (let [^:mut ^I32 term (lg-block-start)
+        ^:mut ^I32 own (lg-block-start)
+        ^:mut ^I32 vertical (- 1 (wm-vertical cmode))]
+    (if (== column 1)
+      (do (set term (lg-inline-start))
+          (set vertical (wm-vertical cmode))))
+    (if (== (wm-vertical omode) vertical)
+      (set own (lg-inline-start)))
+    (let [^:mut ^I32 cross-start (wm-physical term cmode cdir)
+          ^:mut ^I32 side (wm-physical term cmode cdir)]
+      (if (== reverse 1)
+        (set cross-start (wm-physical (+ term 1) cmode cdir)))
+      (if (== w 4)
+        (set side (wm-physical (+ term 1) cmode cdir)))
+      (if (== w 2)
+        (set side (wm-physical own omode odir)))
+      (if (== w 5)
+        (set side (wm-physical (+ own 1) omode odir)))
+      (if (== side cross-start)
+        (return 0))
+      (return 3))))
+
+(defn ^I32 lo-align-dir [^Blob t ^Cells rows ^Cells wmd ^I32 code ^I32 w
+                         ^I32 oel ^I32 p]
+  (comment "D1892: `ut-flex-align`'s answer `code`, read from word `w`, for an")
+  (comment "item with element `oel`'s mode and direction in container element")
+  (comment "`p`: a start or end word through `lo-align-word-dir`. A grid's")
+  (comment "cross axis is its block axis, never reversed; a flex container's")
+  (comment "is its block axis for a row and its inline axis for a column, and")
+  (comment "a legacy box is a row that does not wrap (as `lo-flex-cells`).")
+  (if (and (!= code (ca-flex-start)) (!= code (ca-flex-end)))
+    (return code))
+  (if (or (< p 0) (< w 0))
+    (return code))
+  (let [^:mut ^I32 column 0
+        ^:mut ^I32 reverse 0]
+    (if (< (ut-word t rows p (us-display) (kwt-flex-or-grid)) 2)
+      (if (== (ut-legacy-flexbox t rows p) 0)
+        (do (if (>= (ut-word t rows p (us-flex-direction) (kwt-flex-direction)) 2)
+              (set column 1))
+            (if (== (ut-word t rows p (us-flex-wrap) (kwt-flex-wrap)) 2)
+              (set reverse 1)))))
+    (return (ut-flex-align-word
+             (lo-align-word-dir w (lo-mode wmd oel) (lo-dir wmd oel)
+                                (lo-mode wmd p) (lo-dir wmd p) column reverse)))))
+
+(defn ^I32 lo-align-self [^Blob t ^Cells rows ^Cells nodes ^Cells wmd ^I32 el]
+  (comment "D1892: `ut-flex-align`, its start and end words through")
+  (comment "`lo-align-dir` -- the item's own `align-self`, or for `auto` its")
+  (comment "parent's `align-items`, which is where `ut-flex-align` read it.")
+  (let [^I32 code (ut-flex-align t rows nodes el)
+        ^I32 p (flat-parent nodes el)
+        ^:mut ^I32 w (ut-word t rows el (us-align-self) (kwt-flex-align))]
+    (if (< p 0)
+      (return code))
+    (if (!= (node-at nodes p (nf-kind)) (nk-element))
+      (return code))
+    (if (< w 0)
+      (set w (ut-word t rows p (us-align-items) (kwt-flex-align))))
+    (return (lo-align-dir t rows wmd code w el p))))
+
 (defn ^I32 lo-flex-item-cells [^Blob t ^Cells rows ^Cells lens ^Cells nodes
-                               ^I32 el ^I32 row ^:mut ^Cells model]
+                               ^Cells wmd ^I32 el ^I32 row ^:mut ^Cells model]
   (comment "`lo-flex-cells`' ITEM half: element `el`'s `flex-grow`,")
   (comment "`flex-shrink`, `flex-basis` (a percentage is the container's and")
   (comment "layout resolves it, D962; `auto` and `content` are `sz-auto`) and")
@@ -188,14 +290,14 @@
     (comment "`-webkit-box-flex` is nought, which nome does not read -- and")
     (comment "its own `flex-direction` and `flex-wrap` are not its orient's.")
     (if (== (ut-legacy-flexbox t rows (flat-parent nodes el)) 1)
-      (bm-set-flex-item model row 0 0 basis (ut-flex-align t rows nodes el))
+      (bm-set-flex-item model row 0 0 basis (lo-align-self t rows nodes wmd el))
       (bm-set-flex-item model row (lo-number t rows el (us-flex-grow) 0)
                         (lo-number t rows el (us-flex-shrink) 1000) basis
-                        (ut-flex-align t rows nodes el))))
+                        (lo-align-self t rows nodes wmd el))))
   (return row))
 
 (defn ^:pub ^I32 lo-flex-cells [^Blob t ^Cells rows ^Cells lens ^Cells nodes
-                                ^I32 el ^I32 row ^:mut ^Cells model]
+                                ^Cells wmd ^I32 el ^I32 row ^:mut ^Cells model]
   (comment "One box's flex cells (D946): as an ITEM, `lo-flex-item-cells`;")
   (comment "as a CONTAINER, `flex-direction`,")
   (comment "`justify-content`, the main axis's gap (`column-gap` along a row,")
@@ -203,7 +305,7 @@
   (comment "`align-content` (D960). `ul-length` is nought for anything that")
   (comment "is not a length -- `normal`, a percentage gap -- as every host's")
   (comment "guard was.")
-  (lo-flex-item-cells t rows lens nodes el row model)
+  (lo-flex-item-cells t rows lens nodes wmd el row model)
   (let [^:mut ^I32 dir (ut-word t rows el (us-flex-direction)
                                 (kwt-flex-direction))
         ^:mut ^I32 wrap (ut-word t rows el (us-flex-wrap) (kwt-flex-wrap))
@@ -642,29 +744,6 @@
 
 ;; ------------------------------------------------- the writing-mode table
 ;;
-;; THE SECOND PRIMITIVE HK.2 NEEDED (SPEC §5.6): `wmd`, two cells a node,
-;; the writing mode and the direction the CASCADE folded logical properties
-;; with (D561) -- each host's `wmOf`/`dirOf`, decided mid-cascade from a
-;; declaration's own bytes before any node has a computed-text row. It is
-;; the host's until the cascade is kin's (HK.6), so it is handed in; a node
-;; past the rows is horizontal and left-to-right, as every host's map read a
-;; missing key.
-
-(defn ^:pub ^I32 lo-mode [^Cells wmd ^I32 el]
-  (comment "The writing mode the cascade gave node `el`.")
-  (if (< el 0)
-    (return 0))
-  (if (>= (+ (* el 2) 1) (cells-len wmd))
-    (return 0))
-  (return (cells-at wmd (* el 2))))
-
-(defn ^:pub ^I32 lo-dir [^Cells wmd ^I32 el]
-  (comment "The direction the cascade gave node `el`.")
-  (if (< el 0)
-    (return 0))
-  (if (>= (+ (* el 2) 1) (cells-len wmd))
-    (return 0))
-  (return (cells-at wmd (+ (* el 2) 1))))
 
 ;; ----------------------------------------------------- positioned boxes
 
@@ -1184,7 +1263,7 @@
       (comment "B24: `visibility: collapse` (a flex item's strut, css-flexbox-1 4.4).")
       (if (== (ut-word t rows el (us-visibility) (kwt-visibility)) 1)
         (ar-set-collapsed model row))
-      (lo-flex-cells t rows lens nodes el row model)
+      (lo-flex-cells t rows lens nodes wmd el row model)
       (let [^I32 multicol (lo-multicol-cells t rows sizes lens el
                                              (bx-at boxes b (bf-inner))
                                              (bx-at boxes b (bf-outer)) row
@@ -1370,7 +1449,7 @@
   (if (or (> (ul-min t rows lens el (ul-min-width)) 0) (> (ul-min t rows lens el (ul-min-height)) 0)) (return 1))
   (if (or (!= (ul-max t rows lens el (ul-max-width)) (sz-no-max)) (!= (ul-max t rows lens el (ul-max-height)) (sz-no-max))) (return 1))
   (return 0))
-(defn ^I32 lo-anon-item [^Blob t ^Cells rows ^I32 pel ^I32 row
+(defn ^I32 lo-anon-item [^Blob t ^Cells rows ^Cells wmd ^I32 pel ^I32 row
                          ^:mut ^Cells model]
   (comment "An ANONYMOUS flex or grid item's cells (D1224) -- a run of text")
   (comment "in its container, which `nome.boxtree` wrapped: css-flexbox-1 4")
@@ -1379,7 +1458,13 @@
   (comment "auto` are its container `pel`'s `align-items`/`justify-items`, as")
   (comment "an element item's are. The bare row said `flex-shrink: 0` and")
   (comment "`stretch` whatever the container asked.")
-  (bm-set-flex-item model row 0 1000 (sz-auto) (ut-items-align t rows pel))
+  (comment "D1892: in its container's mode and direction, so `start` and")
+  (comment "`end` through `lo-align-dir` (a `wrap-reverse` one's are not its")
+  (comment "cross-start and cross-end).")
+  (let [^I32 icode (ut-items-align t rows pel)
+        ^I32 iword (ut-word t rows pel (us-align-items) (kwt-flex-align))
+        ^I32 ialign (lo-align-dir t rows wmd icode iword pel pel)]
+    (bm-set-flex-item model row 0 1000 (sz-auto) ialign))
   (bm-set-justify-self model row
                        (lo-justify-self (ut-word t rows pel (us-justify-items)
                                                  (kwt-justify))))
@@ -1795,7 +1880,7 @@
               (if (>= (bx-at boxes up (bf-inner)) (it-flex))
                 (if (<= (bx-at boxes up (bf-inner)) (it-grid))
                   (if (>= (bx-at boxes up (bf-el)) 0)
-                    (lo-anon-item t rows (bx-at boxes up (bf-el)) (- b first)
+                    (lo-anon-item t rows wmd (bx-at boxes up (bf-el)) (- b first)
                                   model))))))
           (comment "D1627: A TABLE WRAPPER ITEM takes its table's `align-self`")
           (comment "(css-flexbox-1 4: the wrapper `becomes the flex item, and the")
@@ -1814,8 +1899,8 @@
                 (let [^I32 tel (bx-at boxes tg (bf-el))]
                   (if (>= tel 0)
                     (do (if (== (bx-at boxes tup (bf-inner)) (it-flex))
-                          (lo-flex-item-cells t rows lens nodes tel (- b first) model))
-                        (td-cold-put model (* (- b first) (bm-stride)) (bm-align-self) (ut-flex-align t rows nodes tel)))))))))
+                          (lo-flex-item-cells t rows lens nodes wmd tel (- b first) model))
+                        (td-cold-put model (* (- b first) (bm-stride)) (bm-align-self) (lo-align-self t rows nodes wmd tel)))))))))
       (lo-facts-row boxes nodes source present t rows sizes lens imgs wmd names text
                     toks b el isroot root facts model)))
   (return b))

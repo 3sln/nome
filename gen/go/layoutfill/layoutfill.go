@@ -122,7 +122,125 @@ func LoAlignContent(w int32) int32 {
 	return flexcross.CaStretch()
 }
 
-func loFlexItemCells(t []byte, rows *port.Cells, lens *port.Cells, nodes *port.Cells, el int32, row int32, model *port.Cells) int32 {
+func LoMode(wmd *port.Cells, el int32) int32 {
+	wmdV := wmd.V
+	// The writing mode the cascade gave node `el`.
+	if el < 0 {
+		return 0
+	}
+	if ((el * 2) + 1) >= int32(len(wmdV)) {
+		return 0
+	}
+	return wmdV[el*2]
+}
+
+func LoDir(wmd *port.Cells, el int32) int32 {
+	wmdV := wmd.V
+	// The direction the cascade gave node `el`.
+	if el < 0 {
+		return 0
+	}
+	if ((el * 2) + 1) >= int32(len(wmdV)) {
+		return 0
+	}
+	return wmdV[(el*2)+1]
+}
+
+func loAlignWordDir(w int32, omode int32, odir int32, cmode int32, cdir int32, column int32, reverse int32) int32 {
+	// D1892: a `kwt-flex-align` word with the item's and its container's
+	// modes and directions in it, as `flex-start` (0) or `flex-end` (3),
+	// which `ut-flex-align-word` reads as the cross-start and cross-end
+	// sides. css-align-3 4.2/4.3: `start` and `end` are the CONTAINER's
+	// own sides along the cross axis -- its block axis for a flex row or a
+	// grid, its inline axis for a flex column (`column` 1) -- and
+	// `self-start`/`self-end` the ITEM's own: its inline ones where its
+	// inline axis is the cross axis, its block ones where it is not. Only
+	// `flex-start`/`flex-end` follow cross-start, which `wrap-reverse`
+	// (`reverse` 1, css-flexbox-1 5.2) puts on the axis's end side. All
+	// four read as `flex-start`/`flex-end` before D1892 (a `dir=rtl` item's
+	// `align-self: self-start` in a column at x 0, Chrome 280; `start` in
+	// a `wrap-reverse` column at 280, Chrome 0). Other words as they are.
+	if (w == 0) || (w == 3) || (w < 0) || (w > 5) {
+		return w
+	}
+	var term int32 = wm.LgBlockStart()
+	var own int32 = wm.LgBlockStart()
+	var vertical int32 = 1 - wm.WmVertical(cmode)
+	if column == 1 {
+		term = wm.LgInlineStart()
+		vertical = wm.WmVertical(cmode)
+	}
+	if wm.WmVertical(omode) == vertical {
+		own = wm.LgInlineStart()
+	}
+	var crossStart int32 = wm.WmPhysical(term, cmode, cdir)
+	var side int32 = wm.WmPhysical(term, cmode, cdir)
+	if reverse == 1 {
+		crossStart = wm.WmPhysical(term+1, cmode, cdir)
+	}
+	if w == 4 {
+		side = wm.WmPhysical(term+1, cmode, cdir)
+	}
+	if w == 2 {
+		side = wm.WmPhysical(own, omode, odir)
+	}
+	if w == 5 {
+		side = wm.WmPhysical(own+1, omode, odir)
+	}
+	if side == crossStart {
+		return 0
+	}
+	return 3
+}
+
+func loAlignDir(t []byte, rows *port.Cells, wmd *port.Cells, code int32, w int32, oel int32, p int32) int32 {
+	// D1892: `ut-flex-align`'s answer `code`, read from word `w`, for an
+	// item with element `oel`'s mode and direction in container element
+	// `p`: a start or end word through `lo-align-word-dir`. A grid's
+	// cross axis is its block axis, never reversed; a flex container's
+	// is its block axis for a row and its inline axis for a column, and
+	// a legacy box is a row that does not wrap (as `lo-flex-cells`).
+	if (code != flexcross.CaFlexStart()) && (code != flexcross.CaFlexEnd()) {
+		return code
+	}
+	if (p < 0) || (w < 0) {
+		return code
+	}
+	var column int32 = 0
+	var reverse int32 = 0
+	if usedtext.UtWord(t, rows, p, usedtext.UsDisplay(), kwtable.KwtFlexOrGrid()) < 2 {
+		if usedtext.UtLegacyFlexbox(t, rows, p) == 0 {
+			if usedtext.UtWord(t, rows, p, usedtext.UsFlexDirection(), kwtable.KwtFlexDirection()) >= 2 {
+				column = 1
+			}
+			if usedtext.UtWord(t, rows, p, usedtext.UsFlexWrap(), kwtable.KwtFlexWrap()) == 2 {
+				reverse = 1
+			}
+		}
+	}
+	return usedtext.UtFlexAlignWord(loAlignWordDir(w, LoMode(wmd, oel), LoDir(wmd, oel), LoMode(wmd, p), LoDir(wmd, p), column, reverse))
+}
+
+func loAlignSelf(t []byte, rows *port.Cells, nodes *port.Cells, wmd *port.Cells, el int32) int32 {
+	// D1892: `ut-flex-align`, its start and end words through
+	// `lo-align-dir` -- the item's own `align-self`, or for `auto` its
+	// parent's `align-items`, which is where `ut-flex-align` read it.
+	var code int32 = usedtext.UtFlexAlign(t, rows, nodes, el)
+	var p int32 = dom.FlatParent(nodes, el)
+	var w int32 = usedtext.UtWord(t, rows, el, usedtext.UsAlignSelf(), kwtable.KwtFlexAlign())
+	if p < 0 {
+		return code
+	}
+	if dom.NodeAt(nodes, p, dom.NfKind()) != dom.NkElement() {
+		return code
+	}
+	if w < 0 {
+		w = usedtext.UtWord(t, rows, p, usedtext.UsAlignItems(), kwtable.KwtFlexAlign())
+	}
+	return loAlignDir(t, rows, wmd, code, w, el, p)
+}
+
+func loFlexItemCells(t []byte, rows *port.Cells, lens *port.Cells, nodes *port.Cells, wmd *port.Cells, el int32, row int32, model *port.Cells) int32 {
 	// `lo-flex-cells`' ITEM half: element `el`'s `flex-grow`,
 	// `flex-shrink`, `flex-basis` (a percentage is the container's and
 	// layout resolves it, D962; `auto` and `content` are `sz-auto`) and
@@ -144,14 +262,14 @@ func loFlexItemCells(t []byte, rows *port.Cells, lens *port.Cells, nodes *port.C
 	// `-webkit-box-flex` is nought, which nome does not read -- and
 	// its own `flex-direction` and `flex-wrap` are not its orient's.
 	if usedtext.UtLegacyFlexbox(t, rows, dom.FlatParent(nodes, el)) == 1 {
-		blocklayout.BmSetFlexItem(model, row, 0, 0, basis, usedtext.UtFlexAlign(t, rows, nodes, el))
+		blocklayout.BmSetFlexItem(model, row, 0, 0, basis, loAlignSelf(t, rows, nodes, wmd, el))
 	} else {
-		blocklayout.BmSetFlexItem(model, row, LoNumber(t, rows, el, usedtext.UsFlexGrow(), 0), LoNumber(t, rows, el, usedtext.UsFlexShrink(), 1000), basis, usedtext.UtFlexAlign(t, rows, nodes, el))
+		blocklayout.BmSetFlexItem(model, row, LoNumber(t, rows, el, usedtext.UsFlexGrow(), 0), LoNumber(t, rows, el, usedtext.UsFlexShrink(), 1000), basis, loAlignSelf(t, rows, nodes, wmd, el))
 	}
 	return row
 }
 
-func LoFlexCells(t []byte, rows *port.Cells, lens *port.Cells, nodes *port.Cells, el int32, row int32, model *port.Cells) int32 {
+func LoFlexCells(t []byte, rows *port.Cells, lens *port.Cells, nodes *port.Cells, wmd *port.Cells, el int32, row int32, model *port.Cells) int32 {
 	// One box's flex cells (D946): as an ITEM, `lo-flex-item-cells`;
 	// as a CONTAINER, `flex-direction`,
 	// `justify-content`, the main axis's gap (`column-gap` along a row,
@@ -159,7 +277,7 @@ func LoFlexCells(t []byte, rows *port.Cells, lens *port.Cells, nodes *port.Cells
 	// `align-content` (D960). `ul-length` is nought for anything that
 	// is not a length -- `normal`, a percentage gap -- as every host's
 	// guard was.
-	loFlexItemCells(t, rows, lens, nodes, el, row, model)
+	loFlexItemCells(t, rows, lens, nodes, wmd, el, row, model)
 	var dir int32 = usedtext.UtWord(t, rows, el, usedtext.UsFlexDirection(), kwtable.KwtFlexDirection())
 	var wrap int32 = usedtext.UtWord(t, rows, el, usedtext.UsFlexWrap(), kwtable.KwtFlexWrap())
 	var main int32 = usedlen.UlColumnGap()
@@ -665,30 +783,6 @@ func LoGridColumns(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.Ce
 		b += 1
 	}
 	return 0
-}
-
-func LoMode(wmd *port.Cells, el int32) int32 {
-	wmdV := wmd.V
-	// The writing mode the cascade gave node `el`.
-	if el < 0 {
-		return 0
-	}
-	if ((el * 2) + 1) >= int32(len(wmdV)) {
-		return 0
-	}
-	return wmdV[el*2]
-}
-
-func LoDir(wmd *port.Cells, el int32) int32 {
-	wmdV := wmd.V
-	// The direction the cascade gave node `el`.
-	if el < 0 {
-		return 0
-	}
-	if ((el * 2) + 1) >= int32(len(wmdV)) {
-		return 0
-	}
-	return wmdV[(el*2)+1]
 }
 
 func loInset(t []byte, rows *port.Cells, lens *port.Cells, el int32, px int32) int32 {
@@ -1364,7 +1458,7 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 	if usedtext.UtWord(t, rows, el, usedtext.UsVisibility(), kwtable.KwtVisibility()) == 1 {
 		aspectratio.ArSetCollapsed(model, row)
 	}
-	LoFlexCells(t, rows, lens, nodes, el, row, model)
+	LoFlexCells(t, rows, lens, nodes, wmd, el, row, model)
 	var multicol int32 = LoMulticolCells(t, rows, sizes, lens, el, boxtree.BxAt(boxes, b, boxtree.BfInner()), boxtree.BxAt(boxes, b, boxtree.BfOuter()), row, root, model)
 	var cs int32 = LoGridLine(t, rows, toks, names, text, el, usedtext.UsGridColumnStart(), 0)
 	var ce int32 = LoGridLine(t, rows, toks, names, text, el, usedtext.UsGridColumnEnd(), 1)
@@ -1611,7 +1705,7 @@ func loPictureDeferred(t []byte, rows *port.Cells, lens *port.Cells, el int32) i
 	return 0
 }
 
-func loAnonItem(t []byte, rows *port.Cells, pel int32, row int32, model *port.Cells) int32 {
+func loAnonItem(t []byte, rows *port.Cells, wmd *port.Cells, pel int32, row int32, model *port.Cells) int32 {
 	// An ANONYMOUS flex or grid item's cells (D1224) -- a run of text
 	// in its container, which `nome.boxtree` wrapped: css-flexbox-1 4
 	// and css-grid-2 6 make it an item whose non-inherited properties
@@ -1619,7 +1713,13 @@ func loAnonItem(t []byte, rows *port.Cells, pel int32, row int32, model *port.Ce
 	// auto` are its container `pel`'s `align-items`/`justify-items`, as
 	// an element item's are. The bare row said `flex-shrink: 0` and
 	// `stretch` whatever the container asked.
-	blocklayout.BmSetFlexItem(model, row, 0, 1000, sizing.SzAuto(), usedtext.UtItemsAlign(t, rows, pel))
+	// D1892: in its container's mode and direction, so `start` and
+	// `end` through `lo-align-dir` (a `wrap-reverse` one's are not its
+	// cross-start and cross-end).
+	var icode int32 = usedtext.UtItemsAlign(t, rows, pel)
+	var iword int32 = usedtext.UtWord(t, rows, pel, usedtext.UsAlignItems(), kwtable.KwtFlexAlign())
+	var ialign int32 = loAlignDir(t, rows, wmd, icode, iword, pel, pel)
+	blocklayout.BmSetFlexItem(model, row, 0, 1000, sizing.SzAuto(), ialign)
 	blocklayout.BmSetJustifySelf(model, row, LoJustifySelf(usedtext.UtWord(t, rows, pel, usedtext.UsJustifyItems(), kwtable.KwtJustify())))
 	return row
 }
@@ -2119,7 +2219,7 @@ func LoFactsBox(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *
 			if boxtree.BxAt(boxes, up, boxtree.BfInner()) >= display.ItFlex() {
 				if boxtree.BxAt(boxes, up, boxtree.BfInner()) <= display.ItGrid() {
 					if boxtree.BxAt(boxes, up, boxtree.BfEl()) >= 0 {
-						loAnonItem(t, rows, boxtree.BxAt(boxes, up, boxtree.BfEl()), b-first, model)
+						loAnonItem(t, rows, wmd, boxtree.BxAt(boxes, up, boxtree.BfEl()), b-first, model)
 					}
 				}
 			}
@@ -2141,9 +2241,9 @@ func LoFactsBox(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *
 				var tel int32 = boxtree.BxAt(boxes, tg, boxtree.BfEl())
 				if tel >= 0 {
 					if boxtree.BxAt(boxes, tup, boxtree.BfInner()) == display.ItFlex() {
-						loFlexItemCells(t, rows, lens, nodes, tel, b-first, model)
+						loFlexItemCells(t, rows, lens, nodes, wmd, tel, b-first, model)
 					}
-					tabledata.TdColdPut(model, (b-first)*blocklayout.BmStride(), blocklayout.BmAlignSelf(), usedtext.UtFlexAlign(t, rows, nodes, tel))
+					tabledata.TdColdPut(model, (b-first)*blocklayout.BmStride(), blocklayout.BmAlignSelf(), loAlignSelf(t, rows, nodes, wmd, tel))
 				}
 			}
 		}

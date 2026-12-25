@@ -1,0 +1,513 @@
+D1892, D1893 probes: local headless Chrome (print-to-pdf, pdftoppm 96 dpi, colour bounds in px x,y,w,h) against nome before (30ce931c3) and after, through a copy of engine.go's vis (px, page count first). 400x200px pages, font 20px/30px monospace; mode hz (horizontal-tb ltr), hzr (html{direction:rtl}), vrl, vlr, slr (sideways-lr) html writing-mode.
+Differences that remain, before and after alike: glyph boxes (s-p-*) 3.67 vs 3 px (font metrics); an inline-flex sits 2px higher (baseline metrics); fills are listed in another order; grid-tbl-vrl-ss (Chrome lays a vertical-rl table in a grid 400px wide over three pages); sgu-ltr-auto-span2 and sgu-rtl-auto-span2's first two tracks (a spanning item's growth split 60/60, Chrome 70/50 -- not direction, the ltr mirror alike); sgu-nest-auto(-ltr) (a nested subgrid's items do not size the grandparent's auto tracks, ltr alike); sg-vlr-in-vrl (LEFT: a vertical-lr row subgrid in a vertical-rl grid keeps its parent's block order); sgv-rtl draws nothing in either (a bad probe).
+
+col-rtl-ss (hz)
+  html   <div style="display:flex;flex-direction:column"><div class=y dir=rtl style="align-self:self-start;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y280,0,120,10]
+  after  1 p0 [Y280,0,120,10]
+  before 1 p0 [Y0,0,120,10]
+col-rtl-se (hz)
+  html   <div style="display:flex;flex-direction:column"><div class=y dir=rtl style="align-self:self-end;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y0,0,120,10]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y280,0,120,10]
+col-ltr-on-rtl-ss (hzr)
+  html   <div style="display:flex;flex-direction:column"><div class=y dir=ltr style="align-self:self-start;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y0,0,120,10]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y280,0,120,10]
+col-ltr-on-rtl-se (hzr)
+  html   <div style="display:flex;flex-direction:column"><div class=y dir=ltr style="align-self:self-end;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y280,0,120,10]
+  after  1 p0 [Y280,0,120,10]
+  before 1 p0 [Y0,0,120,10]
+col-ai-ss (hz)
+  html   <div style="display:flex;flex-direction:column;align-items:self-start"><div class=y dir=rtl style="width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y280,0,120,10]
+  after  1 p0 [Y280,0,120,10]
+  before 1 p0 [Y0,0,120,10]
+col-ai-se (hz)
+  html   <div style="display:flex;flex-direction:column;align-items:self-end"><div class=y dir=rtl style="width:120px;height:10px"></div><div class=r style="width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y0,0,120,10 R280,10,120,10]
+  after  1 p0 [Y0,0,120,10 R280,10,120,10]
+  before 1 p0 [Y280,0,120,10 R280,10,120,10]
+col-rtl-ss-ctl (hz)
+  html   <div style="display:flex;flex-direction:column"><div class=y style="align-self:self-start;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y0,0,120,10]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y0,0,120,10]
+col-wr-rtl-ss (hz)
+  html   <div style="display:flex;flex-direction:column;flex-wrap:wrap-reverse"><div class=y dir=rtl style="align-self:self-start;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y280,0,120,10]
+  after  1 p0 [Y280,0,120,10]
+  before 1 p0 [Y280,0,120,10]
+col-wr-ltr-ss (hz)
+  html   <div style="display:flex;flex-direction:column;flex-wrap:wrap-reverse"><div class=y style="align-self:self-start;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y0,0,120,10]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y280,0,120,10]
+col-wr-start (hz)
+  html   <div style="display:flex;flex-direction:column;flex-wrap:wrap-reverse"><div class=y style="align-self:start;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y0,0,120,10]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y280,0,120,10]
+col-wr-fstart (hz)
+  html   <div style="display:flex;flex-direction:column;flex-wrap:wrap-reverse"><div class=y style="align-self:flex-start;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y280,0,120,10]
+  after  1 p0 [Y280,0,120,10]
+  before 1 p0 [Y280,0,120,10]
+col-wr-end (hz)
+  html   <div style="display:flex;flex-direction:column;flex-wrap:wrap-reverse"><div class=y style="align-self:end;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y280,0,120,10]
+  after  1 p0 [Y280,0,120,10]
+  before 1 p0 [Y0,0,120,10]
+row-wr-start (hz)
+  html   <div style="display:flex;flex-wrap:wrap-reverse;height:100px"><div class=y style="align-self:start;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y0,0,120,10]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y0,90,120,10]
+row-wr-fstart (hz)
+  html   <div style="display:flex;flex-wrap:wrap-reverse;height:100px"><div class=y style="align-self:flex-start;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y0,90,120,10]
+  after  1 p0 [Y0,90,120,10]
+  before 1 p0 [Y0,90,120,10]
+row-wr-ss (hz)
+  html   <div style="display:flex;flex-wrap:wrap-reverse;height:100px"><div class=y style="align-self:self-start;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y0,0,120,10]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y0,90,120,10]
+row-vrl-rtl-ss (hz)
+  html   <div style="display:flex;height:100px"><div class=y dir=rtl style="writing-mode:vertical-rl;align-self:self-start;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y0,70,10,30]
+  after  1 p0 [Y0,70,10,30]
+  before 1 p0 [Y0,0,10,30]
+row-vrl-ss (hz)
+  html   <div style="display:flex;height:100px"><div class=y style="writing-mode:vertical-rl;align-self:self-start;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y0,0,10,30]
+  after  1 p0 [Y0,0,10,30]
+  before 1 p0 [Y0,0,10,30]
+row-vlr-rtl-se (hz)
+  html   <div style="display:flex;height:100px"><div class=y dir=rtl style="writing-mode:vertical-lr;align-self:self-end;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y0,0,10,30]
+  after  1 p0 [Y0,0,10,30]
+  before 1 p0 [Y0,70,10,30]
+row-rtl-ss-ctl (hz)
+  html   <div style="display:flex;height:100px"><div class=y dir=rtl style="align-self:self-start;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y0,0,120,10]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y0,0,120,10]
+row-rtl-se-ctl (hz)
+  html   <div style="display:flex;height:100px"><div class=y dir=rtl style="align-self:self-end;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y0,90,120,10]
+  after  1 p0 [Y0,90,120,10]
+  before 1 p0 [Y0,90,120,10]
+v-row-vlr-ss (vrl)
+  html   <div style="display:flex;width:100px"><div class=y style="writing-mode:vertical-lr;align-self:self-start;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y300,0,10,30]
+  after  1 p0 [Y300,0,10,30]
+  before 1 p0 [Y390,0,10,30]
+v-row-vlr-se (vrl)
+  html   <div style="display:flex;width:100px"><div class=y style="writing-mode:vertical-lr;align-self:self-end;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y390,0,10,30]
+  after  1 p0 [Y390,0,10,30]
+  before 1 p0 [Y300,0,10,30]
+v-row-hz-ss (vrl)
+  html   <div style="display:flex;width:100px"><div class=y style="writing-mode:horizontal-tb;align-self:self-start;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y300,0,10,30]
+  after  1 p0 [Y300,0,10,30]
+  before 1 p0 [Y390,0,10,30]
+v-row-hzrtl-ss (vrl)
+  html   <div style="display:flex;width:100px"><div class=y dir=rtl style="writing-mode:horizontal-tb;align-self:self-start;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y390,0,10,30]
+  after  1 p0 [Y390,0,10,30]
+  before 1 p0 [Y390,0,10,30]
+v-col-rtl-ss (vrl)
+  html   <div style="display:flex;flex-direction:column"><div class=y dir=rtl style="align-self:self-start;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y390,170,10,30]
+  after  1 p0 [Y390,170,10,30]
+  before 1 p0 [Y390,0,10,30]
+v-col-rtl-se (vrl)
+  html   <div style="display:flex;flex-direction:column"><div class=y dir=rtl style="align-self:self-end;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y390,0,10,30]
+  after  1 p0 [Y390,0,10,30]
+  before 1 p0 [Y390,170,10,30]
+vl-col-rtl-ss (vlr)
+  html   <div style="display:flex;flex-direction:column"><div class=y dir=rtl style="align-self:self-start;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y0,170,10,30]
+  after  1 p0 [Y0,170,10,30]
+  before 1 p0 [Y0,0,10,30]
+s-col-start (slr)
+  html   <div style="display:flex;flex-direction:column"><div class=y style="align-self:start;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y0,170,10,30]
+  after  1 p0 [Y0,170,10,30]
+  before 1 p0 [Y0,170,10,30]
+s-col-rtl-ss (slr)
+  html   <div style="display:flex;flex-direction:column"><div class=y dir=rtl style="align-self:self-start;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y0,0,10,30]
+  after  1 p0 [Y0,0,10,30]
+  before 1 p0 [Y0,170,10,30]
+s-col-vrl-ss (slr)
+  html   <div style="display:flex;flex-direction:column"><div class=y style="writing-mode:vertical-rl;align-self:self-start;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y0,0,10,30]
+  after  1 p0 [Y0,0,10,30]
+  before 1 p0 [Y0,170,10,30]
+s-row-vrl-ss (slr)
+  html   <div style="display:flex;width:100px"><div class=y style="writing-mode:vertical-rl;align-self:self-start;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y90,170,10,30]
+  after  1 p0 [Y90,170,10,30]
+  before 1 p0 [Y0,170,10,30]
+grid-vrl-rtl-ass (hz)
+  html   <div style="display:grid;grid-template-rows:100px"><div class=y dir=rtl style="writing-mode:vertical-rl;align-self:self-start;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y0,70,10,30]
+  after  1 p0 [Y0,70,10,30]
+  before 1 p0 [Y0,0,10,30]
+grid-vrl-rtl-ase (hz)
+  html   <div style="display:grid;grid-template-rows:100px"><div class=y dir=rtl style="writing-mode:vertical-rl;align-self:self-end;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y0,0,10,30]
+  after  1 p0 [Y0,0,10,30]
+  before 1 p0 [Y0,70,10,30]
+grid-vrl-ass (hz)
+  html   <div style="display:grid;grid-template-rows:100px"><div class=y style="writing-mode:vertical-rl;align-self:self-start;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y0,0,10,30]
+  after  1 p0 [Y0,0,10,30]
+  before 1 p0 [Y0,0,10,30]
+grid-ai-vrl-rtl-ss (hz)
+  html   <div style="display:grid;grid-template-rows:100px;align-items:self-start"><div class=y dir=rtl style="writing-mode:vertical-rl;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y0,70,10,30]
+  after  1 p0 [Y0,70,10,30]
+  before 1 p0 [Y0,0,10,30]
+v-grid-vlr-ass (vrl)
+  html   <div style="display:grid;grid-template-columns:100px"><div class=y style="writing-mode:vertical-lr;align-self:self-start;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y300,0,10,30]
+  after  1 p0 [Y300,0,10,30]
+  before 1 p0 [Y390,0,10,30]
+v-grid-vlr-ase (vrl)
+  html   <div style="display:grid;grid-template-columns:100px"><div class=y style="writing-mode:vertical-lr;align-self:self-end;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y390,0,10,30]
+  after  1 p0 [Y390,0,10,30]
+  before 1 p0 [Y300,0,10,30]
+grid-rtl-ass-ctl (hz)
+  html   <div style="display:grid;grid-template-rows:100px"><div class=y dir=rtl style="align-self:self-start;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y0,0,120,10]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y0,0,120,10]
+s-grid-jleft (slr)
+  html   <div style="display:grid;grid-template-columns:100px"><div class=y style="justify-self:left;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y0,170,10,30]
+  after  1 p0 [Y0,170,10,30]
+  before 1 p0 [Y0,170,10,30]
+s-grid-jright (slr)
+  html   <div style="display:grid;grid-template-columns:100px"><div class=y style="justify-self:right;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y0,100,10,30]
+  after  1 p0 [Y0,100,10,30]
+  before 1 p0 [Y0,100,10,30]
+s-grid-jstart (slr)
+  html   <div style="display:grid"><div class=y style="justify-self:start;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y0,170,10,30]
+  after  1 p0 [Y0,170,10,30]
+  before 1 p0 [Y0,170,10,30]
+s-grid-rtl-jleft (slr)
+  html   <div dir=rtl style="display:grid"><div class=y style="justify-self:left;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y0,170,10,30]
+  after  1 p0 [Y0,170,10,30]
+  before 1 p0 [Y0,170,10,30]
+s-p-rtl-pad (slr)
+  html   <p class=y dir=rtl style="padding-top:10px;padding-bottom:30px;height:150px"><span class=r>xx</span></p>
+  chrome 1 p0 [Y0,10,30,190 R3,20,24,24]
+  after  1 p0 [Y0,10,30,190 R3.67,20,22.66,24]
+  before 1 p0 [Y0,10,30,190 R3.67,20,22.66,24]
+s-p-pad (slr)
+  html   <p class=y style="padding-top:10px;padding-bottom:30px;height:150px"><span class=r>xx</span></p>
+  chrome 1 p0 [Y0,10,30,190 R3,146,24,24]
+  after  1 p0 [Y0,10,30,190 R3.67,146,22.66,24]
+  before 1 p0 [Y0,10,30,190 R3.67,146,22.66,24]
+s-p-left (slr)
+  html   <p class=y style="text-align:left;height:150px"><span class=r>xx</span></p>
+  chrome 1 p0 [Y0,50,30,150 R3,176,24,24]
+  after  1 p0 [Y0,50,30,150 R3.67,176,22.66,24]
+  before 1 p0 [Y0,50,30,150 R3.67,176,22.66,24]
+s-p-rtl-left (slr)
+  html   <p class=y dir=rtl style="text-align:left;height:150px"><span class=r>xx</span></p>
+  chrome 1 p0 [Y0,50,30,150 R3,176,24,24]
+  after  1 p0 [Y0,50,30,150 R3.67,176,22.66,24]
+  before 1 p0 [Y0,50,30,150 R3.67,176,22.66,24]
+s-p-rtl-right (slr)
+  html   <p class=y dir=rtl style="text-align:right;height:150px"><span class=r>xx</span></p>
+  chrome 1 p0 [Y0,50,30,150 R3,50,24,24]
+  after  1 p0 [Y0,50,30,150 R3.67,50,22.66,24]
+  before 1 p0 [Y0,50,30,150 R3.67,50,22.66,24]
+s-flex-rtl-ml (slr)
+  html   <div style="display:flex;flex-direction:column"><div class=y dir=rtl style="margin-top:10px;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y0,170,10,30]
+  after  1 p0 [Y0,170,10,30]
+  before 1 p0 [Y0,170,10,30]
+s-tbl-rtl (slr)
+  html   <table dir=rtl style="margin-top:10px;border-spacing:0"><tr><td class=y style="padding:0;width:10px;height:30px"></td></tr></table>
+  chrome 1 p0 [Y0,170,10,30]
+  after  1 p0 [Y0,170,10,30]
+  before 1 p0 [Y0,170,10,30]
+v-grid-vlr-ass (vrl)
+  html   <div style="display:grid;grid-template-rows:100px"><div class=y style="writing-mode:vertical-lr;align-self:self-start;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y300,0,10,30]
+  after  1 p0 [Y300,0,10,30]
+  before 1 p0 [Y390,0,10,30]
+v-grid-vlr-ase (vrl)
+  html   <div style="display:grid;grid-template-rows:100px"><div class=y style="writing-mode:vertical-lr;align-self:self-end;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y390,0,10,30]
+  after  1 p0 [Y390,0,10,30]
+  before 1 p0 [Y300,0,10,30]
+v-grid-hz-ass (vrl)
+  html   <div style="display:grid;grid-template-rows:100px"><div class=y style="writing-mode:horizontal-tb;align-self:self-start;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y300,0,10,30]
+  after  1 p0 [Y300,0,10,30]
+  before 1 p0 [Y390,0,10,30]
+col-tbl-rtl-ss (hz)
+  html   <div style="display:flex;flex-direction:column"><table dir=rtl style="align-self:self-start;border-spacing:0"><tr><td class=y style="padding:0;width:120px;height:10px"></td></tr></table></div>
+  chrome 1 p0 [Y280,0,120,10]
+  after  1 p0 [Y280,0,120,10]
+  before 1 p0 [Y0,0,120,10]
+col-tbl-rtl-se (hz)
+  html   <div style="display:flex;flex-direction:column"><table dir=rtl style="align-self:self-end;border-spacing:0"><tr><td class=y style="padding:0;width:120px;height:10px"></td></tr></table></div>
+  chrome 1 p0 [Y0,0,120,10]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y280,0,120,10]
+col-tbl-wr-start (hz)
+  html   <div style="display:flex;flex-direction:column;flex-wrap:wrap-reverse"><table style="align-self:start;border-spacing:0"><tr><td class=y style="padding:0;width:120px;height:10px"></td></tr></table></div>
+  chrome 1 p0 [Y0,0,120,10]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y280,0,120,10]
+grid-tbl-vrl-ss (hz)
+  html   <div style="display:grid;grid-template-rows:100px"><table dir=rtl style="writing-mode:vertical-rl;align-self:self-start;border-spacing:0"><tr><td class=y style="padding:0;width:10px;height:30px"></td></tr></table></div>
+  chrome 3 p0 [Y0,70,400,30] p1 [] p2 []
+  after  1 p0 [Y370,70,30,30]
+  before 1 p0 [Y370,0,30,30]
+col-rtlp-ai-se (hzr)
+  html   <div style="display:flex;flex-direction:column;align-items:self-end"><div class=y dir=ltr style="width:120px;height:10px"></div><div class=r style="width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y280,0,120,10 R0,10,120,10]
+  after  1 p0 [Y280,0,120,10 R0,10,120,10]
+  before 1 p0 [Y0,0,120,10 R0,10,120,10]
+col-wr-ai-start (hz)
+  html   <div style="display:flex;flex-direction:column;flex-wrap:wrap-reverse;align-items:start"><div class=y style="width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y0,0,120,10]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y280,0,120,10]
+col-wr-ai-end-rtl (hzr)
+  html   <div style="display:flex;flex-direction:column;flex-wrap:wrap-reverse;align-items:end"><div class=y style="width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y0,0,120,10]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y280,0,120,10]
+row-wr-end (hz)
+  html   <div style="display:flex;flex-wrap:wrap-reverse;height:100px"><div class=y style="align-self:end;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y0,90,120,10]
+  after  1 p0 [Y0,90,120,10]
+  before 1 p0 [Y0,0,120,10]
+row-wr-se (hz)
+  html   <div style="display:flex;flex-wrap:wrap-reverse;height:100px"><div class=y style="align-self:self-end;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y0,90,120,10]
+  after  1 p0 [Y0,90,120,10]
+  before 1 p0 [Y0,0,120,10]
+col-wr2-start (hz)
+  html   <div style="display:flex;flex-direction:column;flex-wrap:wrap-reverse;height:20px;align-content:stretch"><div class=y style="align-self:start;width:60px;height:10px"></div><div class=r style="align-self:start;width:60px;height:10px"></div><div class=b style="align-self:start;width:60px;height:10px"></div></div>
+  chrome 1 p0 [B0,0,60,10 Y200,0,60,10 R200,10,60,10]
+  after  1 p0 [Y200,0,60,10 R200,10,60,10 B0,0,60,10]
+  before 1 p0 [Y340,0,60,10 R340,10,60,10 B140,0,60,10]
+legacy-ss (hz)
+  html   <div style="display:-webkit-box;-webkit-box-orient:vertical;height:100px"><div class=y dir=rtl style="align-self:self-start;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y0,0,120,10]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y0,0,120,10]
+ifx-col-rtl-ss (hz)
+  html   <div style="display:inline-flex;flex-direction:column;width:300px"><div class=y dir=rtl style="align-self:self-start;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y180,12,120,10]
+  after  1 p0 [Y180,10.33,120,10]
+  before 1 p0 [Y0,10.33,120,10]
+grid-col-dir (hz)
+  html   <div style="display:grid;flex-direction:column;grid-template-rows:100px"><div class=y dir=rtl style="align-self:self-start;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y0,0,120,10]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y0,0,120,10]
+col-rtl-ss-ml (hz)
+  html   <div style="display:flex;flex-direction:column"><div class=y dir=rtl style="align-self:self-start;margin-left:10px;margin-right:30px;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y250,0,120,10]
+  after  1 p0 [Y250,0,120,10]
+  before 1 p0 [Y10,0,120,10]
+sgu-rtl (hz)
+  html   <div style="display:grid;grid-template-columns:50px 100px 150px"><div dir=rtl style="grid-column:1/4;display:grid;grid-template-columns:subgrid"><div class=y style="height:10px"></div><div class=r style="height:10px"></div><div class=b style="height:10px"></div></div></div>
+  chrome 1 p0 [B0,0,50,10 R50,0,100,10 Y150,0,150,10]
+  after  1 p0 [Y150,0,150,10 R50,0,100,10 B0,0,50,10]
+  before 1 p0 [Y250,0,50,10 R150,0,100,10 B0,0,150,10]
+sgu-rtl-ml (hz)
+  html   <div style="display:grid;grid-template-columns:50px 100px 150px"><div dir=rtl style="grid-column:1/4;display:grid;grid-template-columns:subgrid;margin-left:10px"><div class=y style="height:10px"></div><div class=r style="height:10px"></div><div class=b style="height:10px"></div></div></div>
+  chrome 1 p0 [B10,0,40,10 R50,0,100,10 Y150,0,150,10]
+  after  1 p0 [Y150,0,150,10 R50,0,100,10 B10,0,40,10]
+  before 1 p0 [Y250,0,50,10 R150,0,100,10 B10,0,140,10]
+sgu-rtl-pr (hz)
+  html   <div style="display:grid;grid-template-columns:50px 100px 150px"><div dir=rtl style="grid-column:1/4;display:grid;grid-template-columns:subgrid;padding-right:20px"><div class=y style="height:10px"></div><div class=r style="height:10px"></div><div class=b style="height:10px"></div></div></div>
+  chrome 1 p0 [B0,0,50,10 R50,0,100,10 Y150,0,130,10]
+  after  1 p0 [Y150,0,130,10 R50,0,100,10 B0,0,50,10]
+  before 1 p0 [Y250,0,30,10 R150,0,100,10 B0,0,150,10]
+sgu-rtl-gap (hz)
+  html   <div style="display:grid;grid-template-columns:50px 100px 150px;column-gap:0"><div dir=rtl style="grid-column:1/4;display:grid;grid-template-columns:subgrid;column-gap:20px"><div class=y style="height:10px"></div><div class=r style="height:10px"></div><div class=b style="height:10px"></div></div></div>
+  chrome 1 p0 [B0,0,40,10 R60,0,80,10 Y160,0,140,10]
+  after  1 p0 [Y160,0,140,10 R60,0,80,10 B0,0,40,10]
+  before 1 p0 [Y260,0,40,10 R160,0,80,10 B0,0,140,10]
+sgu-ltr-on-rtl-ml (hzr)
+  html   <div style="display:grid;grid-template-columns:50px 100px 150px"><div dir=ltr style="grid-column:1/4;display:grid;grid-template-columns:subgrid;margin-left:10px"><div class=y style="height:10px"></div><div class=r style="height:10px"></div><div class=b style="height:10px"></div></div></div>
+  chrome 1 p0 [Y110,0,140,10 R250,0,100,10 B350,0,50,10]
+  after  1 p0 [Y110,0,140,10 R250,0,100,10 B350,0,50,10]
+  before 1 p0 [Y110,0,40,10 R150,0,100,10 B250,0,150,10]
+sgu-rtl-auto-pr (hz)
+  html   <div style="display:grid;grid-template-columns:auto auto;justify-content:start"><div dir=rtl style="grid-column:1/3;display:grid;grid-template-columns:subgrid;padding-right:50px"><div class=y style="width:60px;height:10px"></div><div class=r style="width:60px;height:10px"></div></div><div class=b style="height:10px"></div><div class=k style="height:10px"></div></div>
+  chrome 1 p0 [R0,0,60,10 Y60,0,60,10 B0,10,60,10 K60,10,110,10]
+  after  1 p0 [Y60,0,60,10 R0,0,60,10 B0,10,60,10 K60,10,110,10]
+  before 1 p0 [Y60,0,60,10 R0,0,60,10 B0,10,110,10 K110,10,60,10]
+sgu-rtl-auto-span (hz)
+  html   <div style="display:grid;grid-template-columns:auto auto auto;justify-content:start"><div dir=rtl style="grid-column:1/4;display:grid;grid-template-columns:subgrid"><div class=y style="width:60px;height:10px"></div><div class=r style="width:30px;height:10px"></div><div class=b style="width:90px;height:10px"></div></div></div>
+  chrome 1 p0 [B0,0,90,10 R90,0,30,10 Y120,0,60,10]
+  after  1 p0 [Y120,0,60,10 R90,0,30,10 B0,0,90,10]
+  before 1 p0 [Y120,0,60,10 R90,0,30,10 B0,0,90,10]
+sgu-rtl-auto-mixed (hz)
+  html   <div style="display:grid;grid-template-columns:auto auto auto;justify-content:start"><div dir=rtl style="grid-column:1/4;display:grid;grid-template-columns:subgrid;margin-right:7px;padding-left:13px"><div class=y style="width:60px;height:10px"></div><div class=r style="width:30px;height:10px"></div><div class=b style="width:90px;height:10px"></div></div><div class=k style="height:10px;grid-column:1"></div></div>
+  chrome 1 p0 [B13,0,90,10 R103,0,30,10 Y133,0,60,10 K0,10,103,10]
+  after  1 p0 [Y133,0,60,10 R103,0,30,10 B13,0,90,10 K0,10,103,10]
+  before 1 p0 [Y133,0,60,10 R103,0,30,10 B13,0,90,10 K0,10,67,10]
+sgv-rtl (vrl)
+  html   <div style="display:grid;grid-template-columns:50px 100px 150px"><div dir=rtl style="grid-column:1/4;display:grid;grid-template-columns:subgrid;margin-top:10px"><div class=y style="height:10px"></div><div class=r style="height:10px"></div><div class=b style="height:10px"></div></div></div>
+  chrome 1 p0 []
+  after  1 p0 []
+  before 1 p0 []
+sg-vlr-in-vrl (vrl)
+  html   <div style="display:grid;grid-template-rows:50px 100px 150px"><div style="grid-row:1/4;display:grid;grid-template-rows:subgrid;writing-mode:vertical-lr;margin-right:10px"><div class=y style="height:10px"></div><div class=r style="height:10px"></div><div class=b style="height:10px"></div></div></div>
+  chrome 1 p0 [Y100,0,150,10 R250,0,100,10 B350,0,40,10]
+  after  1 p0 [Y100,0,40,10 R140,0,100,10 B240,0,150,10]
+  before 1 p0 [Y100,0,40,10 R140,0,100,10 B240,0,150,10]
+sg-ctl (hz)
+  html   <div style="display:grid;grid-template-columns:100px 100px 100px"><div style="grid-column:1/4;display:grid;grid-template-columns:subgrid;margin-left:10px"><div class=y style="height:10px"></div><div class=r style="height:10px"></div><div class=b style="height:10px"></div></div></div>
+  chrome 1 p0 [Y10,0,90,10 R100,0,100,10 B200,0,100,10]
+  after  1 p0 [Y10,0,90,10 R100,0,100,10 B200,0,100,10]
+  before 1 p0 [Y10,0,90,10 R100,0,100,10 B200,0,100,10]
+sg-rtl (hz)
+  html   <div style="display:grid;grid-template-columns:100px 100px 100px"><div dir=rtl style="grid-column:1/4;display:grid;grid-template-columns:subgrid"><div class=y style="height:10px"></div><div class=r style="height:10px"></div><div class=b style="height:10px"></div></div></div>
+  chrome 1 p0 [B0,0,100,10 R100,0,100,10 Y200,0,100,10]
+  after  1 p0 [Y200,0,100,10 R100,0,100,10 B0,0,100,10]
+  before 1 p0 [Y200,0,100,10 R100,0,100,10 B0,0,100,10]
+sg-rtl-ml (hz)
+  html   <div style="display:grid;grid-template-columns:100px 100px 100px"><div dir=rtl style="grid-column:1/4;display:grid;grid-template-columns:subgrid;margin-left:10px"><div class=y style="height:10px"></div><div class=r style="height:10px"></div><div class=b style="height:10px"></div></div></div>
+  chrome 1 p0 [B10,0,90,10 R100,0,100,10 Y200,0,100,10]
+  after  1 p0 [Y200,0,100,10 R100,0,100,10 B10,0,90,10]
+  before 1 p0 [Y200,0,100,10 R100,0,100,10 B10,0,90,10]
+sg-rtl-mr (hz)
+  html   <div style="display:grid;grid-template-columns:100px 100px 100px"><div dir=rtl style="grid-column:1/4;display:grid;grid-template-columns:subgrid;margin-right:10px"><div class=y style="height:10px"></div><div class=r style="height:10px"></div><div class=b style="height:10px"></div></div></div>
+  chrome 1 p0 [B0,0,100,10 R100,0,100,10 Y200,0,90,10]
+  after  1 p0 [Y200,0,90,10 R100,0,100,10 B0,0,100,10]
+  before 1 p0 [Y200,0,90,10 R100,0,100,10 B0,0,100,10]
+sg-rtl-pl (hz)
+  html   <div style="display:grid;grid-template-columns:100px 100px 100px"><div dir=rtl style="grid-column:1/4;display:grid;grid-template-columns:subgrid;padding-left:10px;border-left:5px solid black"><div class=y style="height:10px"></div><div class=r style="height:10px"></div><div class=b style="height:10px"></div></div></div>
+  chrome 1 p0 [K0,0,5,10 B15,0,85,10 R100,0,100,10 Y200,0,100,10]
+  after  1 p0 [K0,0,5,10 Y200,0,100,10 R100,0,100,10 B15,0,85,10]
+  before 1 p0 [K0,0,5,10 Y200,0,100,10 R100,0,100,10 B15,0,85,10]
+sg-rtl-pr (hz)
+  html   <div style="display:grid;grid-template-columns:100px 100px 100px"><div dir=rtl style="grid-column:1/4;display:grid;grid-template-columns:subgrid;padding-right:10px"><div class=y style="height:10px"></div><div class=r style="height:10px"></div><div class=b style="height:10px"></div></div></div>
+  chrome 1 p0 [B0,0,100,10 R100,0,100,10 Y200,0,90,10]
+  after  1 p0 [Y200,0,90,10 R100,0,100,10 B0,0,100,10]
+  before 1 p0 [Y200,0,90,10 R100,0,100,10 B0,0,100,10]
+sg-ltr-on-rtl-ml (hzr)
+  html   <div style="display:grid;grid-template-columns:100px 100px 100px"><div dir=ltr style="grid-column:1/4;display:grid;grid-template-columns:subgrid;margin-left:10px"><div class=y style="height:10px"></div><div class=r style="height:10px"></div><div class=b style="height:10px"></div></div></div>
+  chrome 1 p0 [Y110,0,90,10 R200,0,100,10 B300,0,100,10]
+  after  1 p0 [Y110,0,90,10 R200,0,100,10 B300,0,100,10]
+  before 1 p0 [Y110,0,90,10 R200,0,100,10 B300,0,100,10]
+sg-ltr-on-rtl-mr (hzr)
+  html   <div style="display:grid;grid-template-columns:100px 100px 100px"><div dir=ltr style="grid-column:1/4;display:grid;grid-template-columns:subgrid;margin-right:10px"><div class=y style="height:10px"></div><div class=r style="height:10px"></div><div class=b style="height:10px"></div></div></div>
+  chrome 1 p0 [Y100,0,100,10 R200,0,100,10 B300,0,90,10]
+  after  1 p0 [Y100,0,100,10 R200,0,100,10 B300,0,90,10]
+  before 1 p0 [Y100,0,100,10 R200,0,100,10 B300,0,90,10]
+sg-ltr-on-rtl (hzr)
+  html   <div style="display:grid;grid-template-columns:100px 100px 100px"><div dir=ltr style="grid-column:1/4;display:grid;grid-template-columns:subgrid"><div class=y style="height:10px"></div><div class=r style="height:10px"></div><div class=b style="height:10px"></div></div></div>
+  chrome 1 p0 [Y100,0,100,10 R200,0,100,10 B300,0,100,10]
+  after  1 p0 [Y100,0,100,10 R200,0,100,10 B300,0,100,10]
+  before 1 p0 [Y100,0,100,10 R200,0,100,10 B300,0,100,10]
+sg-rtl-auto-pl (hz)
+  html   <div style="display:grid;grid-template-columns:auto auto;justify-content:start"><div dir=rtl style="grid-column:1/3;display:grid;grid-template-columns:subgrid;padding-left:50px"><div class=y style="width:60px;height:10px"></div><div class=r style="width:60px;height:10px"></div></div><div class=b style="height:10px"></div><div class=k style="height:10px"></div></div>
+  chrome 1 p0 [R50,0,60,10 Y110,0,60,10 B0,10,110,10 K110,10,60,10]
+  after  1 p0 [Y110,0,60,10 R50,0,60,10 B0,10,110,10 K110,10,60,10]
+  before 1 p0 [Y110,0,60,10 R50,0,60,10 B0,10,60,10 K60,10,110,10]
+sg-rtl-auto-pl-ctl (hz)
+  html   <div style="display:grid;grid-template-columns:auto auto;justify-content:start"><div style="grid-column:1/3;display:grid;grid-template-columns:subgrid;padding-left:50px"><div class=y style="width:60px;height:10px"></div><div class=r style="width:60px;height:10px"></div></div><div class=b style="height:10px"></div><div class=k style="height:10px"></div></div>
+  chrome 1 p0 [Y50,0,60,10 R110,0,60,10 B0,10,110,10 K110,10,60,10]
+  after  1 p0 [Y50,0,60,10 R110,0,60,10 B0,10,110,10 K110,10,60,10]
+  before 1 p0 [Y50,0,60,10 R110,0,60,10 B0,10,110,10 K110,10,60,10]
+sg-rtl-part (hz)
+  html   <div style="display:grid;grid-template-columns:100px 100px 100px"><div dir=rtl style="grid-column:2/4;display:grid;grid-template-columns:subgrid;margin-left:10px"><div class=y style="height:10px"></div><div class=r style="height:10px"></div></div></div>
+  chrome 1 p0 [R110,0,90,10 Y200,0,100,10]
+  after  1 p0 [Y200,0,100,10 R110,0,90,10]
+  before 1 p0 [Y200,0,100,10 R110,0,90,10]
+sg-rtl-gap (hz)
+  html   <div style="display:grid;grid-template-columns:100px 100px 100px;column-gap:0"><div dir=rtl style="grid-column:1/4;display:grid;grid-template-columns:subgrid;column-gap:20px"><div class=y style="height:10px"></div><div class=r style="height:10px"></div><div class=b style="height:10px"></div></div></div>
+  chrome 1 p0 [B0,0,90,10 R110,0,80,10 Y210,0,90,10]
+  after  1 p0 [Y210,0,90,10 R110,0,80,10 B0,0,90,10]
+  before 1 p0 [Y210,0,90,10 R110,0,80,10 B0,0,90,10]
+sgu-rtl-place (hz)
+  html   <div style="display:grid;grid-template-columns:50px 100px 150px"><div dir=rtl style="grid-column:1/4;display:grid;grid-template-columns:subgrid"><div class=y style="grid-column:2/span 2;height:10px"></div><div class=r style="grid-column:1;height:10px"></div></div></div>
+  chrome 1 p0 [Y0,0,150,10 R150,10,150,10]
+  after  1 p0 [Y0,0,150,10 R150,10,150,10]
+  before 1 p0 [Y0,0,250,10 R250,10,50,10]
+sgu-rtl-auto-span2 (hz)
+  html   <div style="display:grid;grid-template-columns:auto auto auto;justify-content:start"><div dir=rtl style="grid-column:1/4;display:grid;grid-template-columns:subgrid;padding-left:20px"><div class=y style="grid-column:2/span 2;width:100px;height:10px"></div><div class=r style="grid-column:1;width:30px;height:10px"></div></div><div class=g style="grid-row:2;grid-column:3;height:10px"></div></div>
+  chrome 1 p0 [Y20,0,100,10 R120,10,30,10 Gr120,20,30,10]
+  after  1 p0 [Y20,0,100,10 R120,10,30,10 Gr120,20,30,10]
+  before 1 p0 [Y20,0,100,10 R120,10,30,10]
+sgu-nest (hz)
+  html   <div style="display:grid;grid-template-columns:50px 100px 150px"><div style="grid-column:1/4;display:grid;grid-template-columns:subgrid;padding-left:5px"><div dir=rtl style="grid-column:1/4;display:grid;grid-template-columns:subgrid;margin-right:10px"><div class=y style="height:10px"></div><div class=r style="height:10px"></div><div class=b style="height:10px"></div></div></div></div>
+  chrome 1 p0 [B5,0,45,10 R50,0,100,10 Y150,0,140,10]
+  after  1 p0 [Y150,0,140,10 R50,0,100,10 B5,0,45,10]
+  before 1 p0 [Y255,0,35,10 R155,0,100,10 B5,0,150,10]
+sgu-nest-auto (hz)
+  html   <div style="display:grid;grid-template-columns:auto auto;justify-content:start"><div style="grid-column:1/3;display:grid;grid-template-columns:subgrid"><div dir=rtl style="grid-column:1/3;display:grid;grid-template-columns:subgrid;padding-right:40px"><div class=y style="width:60px;height:10px"></div><div class=r style="width:30px;height:10px"></div></div></div><div class=k style="grid-row:2;grid-column:1;height:10px"></div><div class=b style="grid-row:2;grid-column:2;height:10px"></div></div>
+  chrome 1 p0 [R0,0,30,10 Y30,0,60,10 K0,10,30,10 B30,10,100,10]
+  after  1 p0 [Y0,0,60,10 R20,0,30,10 K0,10,50,10 B50,10,50,10]
+  before 1 p0 [Y0,0,60,10 R20,0,30,10 K0,10,50,10 B50,10,50,10]
+sgu-rtl-on-rtl-ml (hzr)
+  html   <div style="display:grid;grid-template-columns:50px 100px 150px"><div dir=rtl style="grid-column:1/4;display:grid;grid-template-columns:subgrid;margin-left:10px"><div class=y style="height:10px"></div><div class=r style="height:10px"></div><div class=b style="height:10px"></div></div></div>
+  chrome 1 p0 [B110,0,140,10 R250,0,100,10 Y350,0,50,10]
+  after  1 p0 [Y350,0,50,10 R250,0,100,10 B110,0,140,10]
+  before 1 p0 [Y350,0,50,10 R250,0,100,10 B110,0,140,10]
+sgu-nest-auto-ltr (hz)
+  html   <div style="display:grid;grid-template-columns:auto auto;justify-content:start"><div style="grid-column:1/3;display:grid;grid-template-columns:subgrid"><div style="grid-column:1/3;display:grid;grid-template-columns:subgrid;padding-left:40px"><div class=y style="width:60px;height:10px"></div><div class=r style="width:30px;height:10px"></div></div></div><div class=k style="grid-row:2;grid-column:1;height:10px"></div><div class=b style="grid-row:2;grid-column:2;height:10px"></div></div>
+  chrome 1 p0 [Y40,0,60,10 R100,0,30,10 K0,10,100,10 B100,10,30,10]
+  after  1 p0 [Y40,0,60,10 R50,0,30,10 K0,10,50,10 B50,10,50,10]
+  before 1 p0 [Y40,0,60,10 R50,0,30,10 K0,10,50,10 B50,10,50,10]
+sgu-ltr-auto-span2 (hz)
+  html   <div style="display:grid;grid-template-columns:auto auto auto;justify-content:start"><div style="grid-column:1/4;display:grid;grid-template-columns:subgrid;padding-right:20px"><div class=y style="grid-column:2/span 2;width:100px;height:10px"></div><div class=r style="grid-column:1;width:30px;height:10px"></div></div><div class=k style="grid-row:2;grid-column:1;height:10px"></div><div class=b style="grid-row:2;grid-column:2;height:10px"></div><div class=g style="grid-row:2;grid-column:3;height:10px"></div></div>
+  chrome 1 p0 [Y30,0,100,10 R0,10,30,10 K0,20,30,10 B30,20,50,10 Gr80,20,70,10]
+  after  1 p0 [Y30,0,100,10 R0,10,30,10 K0,20,30,10 B30,20,60,10 Gr90,20,60,10]
+  before 1 p0 [Y30,0,100,10 R0,10,30,10 K0,20,30,10 B30,20,60,10 Gr90,20,60,10]
+grid-rtl-automr (hz)
+  html   <div style="display:grid;grid-template-columns:200px"><div class=y dir=rtl style="margin-right:auto;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y0,0,120,10]
+  after  1 p0 [Y0,0,120,10]
+  before 1 p0 [Y0,0,120,10]
+grid-ltr-on-rtl-automl (hzr)
+  html   <div style="display:grid;grid-template-columns:200px"><div class=y dir=ltr style="margin-left:auto;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y280,0,120,10]
+  after  1 p0 [Y280,0,120,10]
+  before 1 p0 [Y280,0,120,10]
+grid-ltr-on-rtl-automr (hzr)
+  html   <div style="display:grid;grid-template-columns:200px"><div class=y dir=ltr style="margin-right:auto;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y200,0,120,10]
+  after  1 p0 [Y200,0,120,10]
+  before 1 p0 [Y200,0,120,10]
+grid-rtl-automl-mr (hz)
+  html   <div style="display:grid;grid-template-columns:200px"><div class=y dir=rtl style="margin-left:auto;margin-right:10px;width:120px;height:10px"></div></div>
+  chrome 1 p0 [Y70,0,120,10]
+  after  1 p0 [Y70,0,120,10]
+  before 1 p0 [Y70,0,120,10]
+v-grid-rtl-automt (vrl)
+  html   <div style="display:grid;grid-template-columns:200px"><div class=y dir=rtl style="margin-top:auto;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y390,170,10,30]
+  after  1 p0 [Y390,170,10,30]
+  before 1 p0 [Y390,170,10,30]
+v-grid-rtl-automb (vrl)
+  html   <div style="display:grid;grid-template-columns:200px"><div class=y dir=rtl style="margin-bottom:auto;width:10px;height:30px"></div></div>
+  chrome 1 p0 [Y390,0,10,30]
+  after  1 p0 [Y390,0,10,30]
+  before 1 p0 [Y390,0,10,30]

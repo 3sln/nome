@@ -64,7 +64,7 @@ public static class Layoutfilltest {
         Elements(nodes);
         Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        Layoutfill.LoFlexCells(txt, rows, lens, nodes, 0, 0, model);
+        Layoutfill.LoFlexCells(txt, rows, lens, nodes, Port.NewCells(), 0, 0, model);
         Port.AssertEq(Blocklayout.BmAt(model, 0, Blocklayout.BmFlexGrow()), 2000, "flex-grow 2, in thousandths");
         Port.AssertEq(Blocklayout.BmAt(model, 0, Blocklayout.BmFlexShrink()), 500, "flex-shrink 0.5");
         Port.AssertEq(Blocklayout.BmAt(model, 0, Blocklayout.BmFlexBasis()), Sizing.SzAuto(), "a percentage basis is not a length");
@@ -73,7 +73,7 @@ public static class Layoutfilltest {
         Port.AssertEq(Blocklayout.BmAt(model, 0, Blocklayout.BmJustify()), Flexmain.MnSpaceAround(), "SPACE-AROUND folds");
         Port.AssertEq(Blocklayout.BmAt(model, 0, Blocklayout.BmFlexWrap()), 2, "wrap-reverse");
         Port.AssertEq(Blocklayout.BmAt(model, 0, Blocklayout.BmAlignContent()), Flexcross.CaFlexEnd(), "end");
-        Layoutfill.LoFlexCells(txt, rows, lens, nodes, 1, 1, model);
+        Layoutfill.LoFlexCells(txt, rows, lens, nodes, Port.NewCells(), 1, 1, model);
         Port.AssertEq(Blocklayout.BmAt(model, 1, Blocklayout.BmFlexShrink()), 1000, "a blank flex-shrink is the initial 1");
         Port.AssertEq(Blocklayout.BmAt(model, 1, Blocklayout.BmFlexBasis()), Sizing.SzAuto(), "and the basis auto");
         Port.AssertEq(Blocklayout.BmAt(model, 1, Blocklayout.BmFlexDir()), 0, "the direction row");

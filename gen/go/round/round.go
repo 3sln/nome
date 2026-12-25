@@ -5216,7 +5216,9 @@ func rdRowSubgrid(gridcols *port.Cells, boxes *port.Cells, kid int32) int32 {
 
 func rdSubLead(model *port.Cells, kid int32) int32 {
 	// A subgrid's inline-start margin, border and padding: §9.3's
-	// extra layer on the items at that edge.
+	// extra layer on the items at that edge -- its OWN start, which is
+	// on its parent's end side when its direction is not the parent's
+	// (`bl-flip`; D1893, the callers mirror it).
 	return blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineStart()) + blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart()))
 }
 
@@ -5234,12 +5236,19 @@ func rdSubGap(model *port.Cells, kid int32, pgap int32) int32 {
 	return own
 }
 
-func rdSubgridItems(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, gridcols *port.Cells, kid int32, start int32, span int32, pgap int32, gitems *port.Cells) int32 {
+func rdSubgridItems(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, gridcols *port.Cells, kid int32, start int32, span int32, pgap int32, flip int32, gitems *port.Cells) int32 {
 	// A column subgrid's items as its PARENT's track sizing sees them:
 	// placed in the subgrid's own `span` columns (§9.2's clamp is
 	// `sg-clamp-span`'s), each contributing its min-content and
 	// max-content widths with its own edges and margins, translated by
 	// `sg-translate` from line `start`. Answers how many.
+	// D1893: css-grid-2 9.2, a subgrid whose direction is not its
+	// parent's (`flip` 1) numbers its columns from the parent's END:
+	// an item's local column is mirrored across the span, and the
+	// subgrid's own start edges (`rd-sub-lead`) face the parent's last
+	// track, so lead and trail change places. Before D1893 an `rtl`
+	// subgrid's items and edges sized the parent's tracks as if `ltr`
+	// (`padding-left:13px` added to the item in the parent's last column).
 	var sgp *port.Cells = port.NewCells()
 	var sgo *port.Cells = port.NewCells()
 	var sgg *port.Cells = port.NewCells()
@@ -5271,8 +5280,15 @@ func rdSubgridItems(model *port.Cells, boxes *port.Cells, kids *port.Cells, fact
 		var edge int32 = (blocklayout.BmAt(model, c, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, c, blocklayout.BmEdgesInlineEnd())) + (blocklayout.BlMargin(blocklayout.BmAt(model, c, blocklayout.BmMarginInlineStart())) + blocklayout.BlMargin(blocklayout.BmAt(model, c, blocklayout.BmMarginInlineEnd())))
 		var lo int32 = blocklayout.BlInAt(intr, c, blocklayout.BlInMin())
 		var hi int32 = blocklayout.BlInAt(intr, c, blocklayout.BlInMax())
-		port.CellsPush(local, gridplace.GpPlacedCol(sgo, i)-1)
-		port.CellsPush(local, gridplace.GpColSpan(sgp, i))
+		var at0 int32 = gridplace.GpPlacedCol(sgo, i) - 1
+		var wide0 int32 = subgrid.SgClampSpan(span, at0, gridplace.GpColSpan(sgp, i))
+		if flip == 1 {
+			port.CellsPush(local, span-(at0+wide0))
+			port.CellsPush(local, wide0)
+		} else {
+			port.CellsPush(local, at0)
+			port.CellsPush(local, gridplace.GpColSpan(sgp, i))
+		}
 		port.CellsPush(local, lo+edge)
 		port.CellsPush(local, lo+edge)
 		port.CellsPush(local, hi+edge)
@@ -5282,6 +5298,10 @@ func rdSubgridItems(model *port.Cells, boxes *port.Cells, kids *port.Cells, fact
 	var trail int32 = rdSubTrail(model, kid)
 	var sgap int32 = rdSubGap(model, kid, pgap)
 	var c2 int32 = 0
+	if flip == 1 {
+		lead = rdSubTrail(model, kid)
+		trail = rdSubLead(model, kid)
+	}
 	subgrid.SgTranslate(local, start, span, lead, trail, sgap, pgap, moved)
 	for c2 < port.CellsLen(moved) {
 		port.CellsPush(gitems, port.CellsAt(moved, c2))
@@ -5290,14 +5310,19 @@ func rdSubgridItems(model *port.Cells, boxes *port.Cells, kids *port.Cells, fact
 	return got
 }
 
-func rdSubgridRecord(subcols *port.Cells, model *port.Cells, sizes *port.Cells, kid int32, start int32, span int32, pgap int32) int32 {
+func rdSubgridRecord(subcols *port.Cells, model *port.Cells, sizes *port.Cells, kid int32, start int32, span int32, pgap int32, flip int32) int32 {
 	// The parent's sized columns over a subgrid's span, as the
 	// subgrid's own fixed tracks (§9: they ARE the parent's), less the
 	// subgrid's edges on its first and last and half its gutter
 	// difference on each side that faces one -- so an item's area lines
 	// up with the parent's track. Recorded under `kid` in
 	// `tg-record`'s shape; the subgrid's gutter is set to the one it
-	// lays out with.
+	// lays out with. D1893: in the SUBGRID's order, which is the
+	// parent's reversed when `flip` (`bl-flip`) says its direction is
+	// not the parent's: it lays its tracks out from its own start, so
+	// its first is the parent's last over the span (before D1893 an
+	// `rtl` subgrid over `50px 100px 150px` set its first item 50px wide
+	// at the right, Chrome 150).
 	var lead int32 = rdSubLead(model, kid)
 	var trail int32 = rdSubTrail(model, kid)
 	var sgap int32 = rdSubGap(model, kid, pgap)
@@ -5308,6 +5333,9 @@ func rdSubgridRecord(subcols *port.Cells, model *port.Cells, sizes *port.Cells, 
 	port.CellsPush(subcols, span)
 	for j < span {
 		var w int32 = gridtrack.GtBase(sizes, (start-1)+j)
+		if flip == 1 {
+			w = gridtrack.GtBase(sizes, (start-1)+((span-1)-j))
+		}
 		if j == 0 {
 			w -= lead
 		}
@@ -5647,7 +5675,8 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					// A COLUMN SUBGRID CONTRIBUTES ITS ITEMS AND NOT
 					// ITSELF (D1322, §9.4).
 					if rdColSubgrid(gridcols, boxes, kid) == 1 {
-						rdSubgridItems(model, boxes, kids, facts, intr, gridcols, kid, gridplace.GpPlacedCol(gpout, i), gridplace.GpColSpan(gpitems, i), gap, gitems)
+						var sflip int32 = blocklayout.BlFlip(facts, model, b, kid)
+						rdSubgridItems(model, boxes, kids, facts, intr, gridcols, kid, gridplace.GpPlacedCol(gpout, i), gridplace.GpColSpan(gpitems, i), gap, sflip, gitems)
 					} else {
 						port.CellsPush(gitems, gridplace.GpPlacedCol(gpout, i)-1)
 						port.CellsPush(gitems, gridplace.GpColSpan(gpitems, i))
@@ -5796,7 +5825,8 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 						}
 					}
 					if rdColSubgrid(gridcols, boxes, kid) == 1 {
-						rdSubgridRecord(subcols, model, sizes, kid, col+1, span, gap)
+						var rflip int32 = blocklayout.BlFlip(facts, model, b, kid)
+						rdSubgridRecord(subcols, model, sizes, kid, col+1, span, gap, rflip)
 					}
 					port.CellsSet(model, at+blocklayout.BmGridX(), x)
 					port.CellsSet(model, at+blocklayout.BmGridRow(), gridplace.GpPlacedRow(gpout, i)-1)

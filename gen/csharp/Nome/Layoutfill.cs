@@ -77,7 +77,118 @@ internal static class Layoutfill {
         }
         return Flexcross.CaStretch();
     }
-    internal static int LoFlexItemCells(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells nodes, int el, int row, Port.Cells model) {
+    public static int LoMode(Port.Cells wmd, int el) {
+        // The writing mode the cascade gave node `el`.
+        if (el < 0) {
+            return 0;
+        }
+        if (((el * 2) + 1) >= Port.CellsLen(wmd)) {
+            return 0;
+        }
+        return Port.CellsAt(wmd, el * 2);
+    }
+    public static int LoDir(Port.Cells wmd, int el) {
+        // The direction the cascade gave node `el`.
+        if (el < 0) {
+            return 0;
+        }
+        if (((el * 2) + 1) >= Port.CellsLen(wmd)) {
+            return 0;
+        }
+        return Port.CellsAt(wmd, (el * 2) + 1);
+    }
+    internal static int LoAlignWordDir(int w, int omode, int odir, int cmode, int cdir, int column, int reverse) {
+        // D1892: a `kwt-flex-align` word with the item's and its container's
+        // modes and directions in it, as `flex-start` (0) or `flex-end` (3),
+        // which `ut-flex-align-word` reads as the cross-start and cross-end
+        // sides. css-align-3 4.2/4.3: `start` and `end` are the CONTAINER's
+        // own sides along the cross axis -- its block axis for a flex row or a
+        // grid, its inline axis for a flex column (`column` 1) -- and
+        // `self-start`/`self-end` the ITEM's own: its inline ones where its
+        // inline axis is the cross axis, its block ones where it is not. Only
+        // `flex-start`/`flex-end` follow cross-start, which `wrap-reverse`
+        // (`reverse` 1, css-flexbox-1 5.2) puts on the axis's end side. All
+        // four read as `flex-start`/`flex-end` before D1892 (a `dir=rtl` item's
+        // `align-self: self-start` in a column at x 0, Chrome 280; `start` in
+        // a `wrap-reverse` column at 280, Chrome 0). Other words as they are.
+        if ((w == 0) || (w == 3) || (w < 0) || (w > 5)) {
+            return w;
+        }
+        int term = Wm.LgBlockStart();
+        int own = Wm.LgBlockStart();
+        int vertical = 1 - Wm.WmVertical(cmode);
+        if (column == 1) {
+            term = Wm.LgInlineStart();
+            vertical = Wm.WmVertical(cmode);
+        }
+        if (Wm.WmVertical(omode) == vertical) {
+            own = Wm.LgInlineStart();
+        }
+        int crossStart = Wm.WmPhysical(term, cmode, cdir);
+        int side = Wm.WmPhysical(term, cmode, cdir);
+        if (reverse == 1) {
+            crossStart = Wm.WmPhysical(term + 1, cmode, cdir);
+        }
+        if (w == 4) {
+            side = Wm.WmPhysical(term + 1, cmode, cdir);
+        }
+        if (w == 2) {
+            side = Wm.WmPhysical(own, omode, odir);
+        }
+        if (w == 5) {
+            side = Wm.WmPhysical(own + 1, omode, odir);
+        }
+        if (side == crossStart) {
+            return 0;
+        }
+        return 3;
+    }
+    internal static int LoAlignDir(byte[] t, Port.Cells rows, Port.Cells wmd, int code, int w, int oel, int p) {
+        // D1892: `ut-flex-align`'s answer `code`, read from word `w`, for an
+        // item with element `oel`'s mode and direction in container element
+        // `p`: a start or end word through `lo-align-word-dir`. A grid's
+        // cross axis is its block axis, never reversed; a flex container's
+        // is its block axis for a row and its inline axis for a column, and
+        // a legacy box is a row that does not wrap (as `lo-flex-cells`).
+        if ((code != Flexcross.CaFlexStart()) && (code != Flexcross.CaFlexEnd())) {
+            return code;
+        }
+        if ((p < 0) || (w < 0)) {
+            return code;
+        }
+        int column = 0;
+        int reverse = 0;
+        if (Usedtext.UtWord(t, rows, p, Usedtext.UsDisplay(), Kwtable.KwtFlexOrGrid()) < 2) {
+            if (Usedtext.UtLegacyFlexbox(t, rows, p) == 0) {
+                if (Usedtext.UtWord(t, rows, p, Usedtext.UsFlexDirection(), Kwtable.KwtFlexDirection()) >= 2) {
+                    column = 1;
+                }
+                if (Usedtext.UtWord(t, rows, p, Usedtext.UsFlexWrap(), Kwtable.KwtFlexWrap()) == 2) {
+                    reverse = 1;
+                }
+            }
+        }
+        return Usedtext.UtFlexAlignWord(LoAlignWordDir(w, LoMode(wmd, oel), LoDir(wmd, oel), LoMode(wmd, p), LoDir(wmd, p), column, reverse));
+    }
+    internal static int LoAlignSelf(byte[] t, Port.Cells rows, Port.Cells nodes, Port.Cells wmd, int el) {
+        // D1892: `ut-flex-align`, its start and end words through
+        // `lo-align-dir` -- the item's own `align-self`, or for `auto` its
+        // parent's `align-items`, which is where `ut-flex-align` read it.
+        int code = Usedtext.UtFlexAlign(t, rows, nodes, el);
+        int p = Dom.FlatParent(nodes, el);
+        int w = Usedtext.UtWord(t, rows, el, Usedtext.UsAlignSelf(), Kwtable.KwtFlexAlign());
+        if (p < 0) {
+            return code;
+        }
+        if (Dom.NodeAt(nodes, p, Dom.NfKind()) != Dom.NkElement()) {
+            return code;
+        }
+        if (w < 0) {
+            w = Usedtext.UtWord(t, rows, p, Usedtext.UsAlignItems(), Kwtable.KwtFlexAlign());
+        }
+        return LoAlignDir(t, rows, wmd, code, w, el, p);
+    }
+    internal static int LoFlexItemCells(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells nodes, Port.Cells wmd, int el, int row, Port.Cells model) {
         // `lo-flex-cells`' ITEM half: element `el`'s `flex-grow`,
         // `flex-shrink`, `flex-basis` (a percentage is the container's and
         // layout resolves it, D962; `auto` and `content` are `sz-auto`) and
@@ -99,13 +210,13 @@ internal static class Layoutfill {
         // `-webkit-box-flex` is nought, which nome does not read -- and
         // its own `flex-direction` and `flex-wrap` are not its orient's.
         if (Usedtext.UtLegacyFlexbox(t, rows, Dom.FlatParent(nodes, el)) == 1) {
-            Blocklayout.BmSetFlexItem(model, row, 0, 0, basis, Usedtext.UtFlexAlign(t, rows, nodes, el));
+            Blocklayout.BmSetFlexItem(model, row, 0, 0, basis, LoAlignSelf(t, rows, nodes, wmd, el));
         } else {
-            Blocklayout.BmSetFlexItem(model, row, LoNumber(t, rows, el, Usedtext.UsFlexGrow(), 0), LoNumber(t, rows, el, Usedtext.UsFlexShrink(), 1000), basis, Usedtext.UtFlexAlign(t, rows, nodes, el));
+            Blocklayout.BmSetFlexItem(model, row, LoNumber(t, rows, el, Usedtext.UsFlexGrow(), 0), LoNumber(t, rows, el, Usedtext.UsFlexShrink(), 1000), basis, LoAlignSelf(t, rows, nodes, wmd, el));
         }
         return row;
     }
-    public static int LoFlexCells(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells nodes, int el, int row, Port.Cells model) {
+    public static int LoFlexCells(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells nodes, Port.Cells wmd, int el, int row, Port.Cells model) {
         // One box's flex cells (D946): as an ITEM, `lo-flex-item-cells`;
         // as a CONTAINER, `flex-direction`,
         // `justify-content`, the main axis's gap (`column-gap` along a row,
@@ -113,7 +224,7 @@ internal static class Layoutfill {
         // `align-content` (D960). `ul-length` is nought for anything that
         // is not a length -- `normal`, a percentage gap -- as every host's
         // guard was.
-        LoFlexItemCells(t, rows, lens, nodes, el, row, model);
+        LoFlexItemCells(t, rows, lens, nodes, wmd, el, row, model);
         int dir = Usedtext.UtWord(t, rows, el, Usedtext.UsFlexDirection(), Kwtable.KwtFlexDirection());
         int wrap = Usedtext.UtWord(t, rows, el, Usedtext.UsFlexWrap(), Kwtable.KwtFlexWrap());
         int main = Usedlen.UlColumnGap();
@@ -608,26 +719,6 @@ internal static class Layoutfill {
             b += 1;
         }
         return 0;
-    }
-    public static int LoMode(Port.Cells wmd, int el) {
-        // The writing mode the cascade gave node `el`.
-        if (el < 0) {
-            return 0;
-        }
-        if (((el * 2) + 1) >= Port.CellsLen(wmd)) {
-            return 0;
-        }
-        return Port.CellsAt(wmd, el * 2);
-    }
-    public static int LoDir(Port.Cells wmd, int el) {
-        // The direction the cascade gave node `el`.
-        if (el < 0) {
-            return 0;
-        }
-        if (((el * 2) + 1) >= Port.CellsLen(wmd)) {
-            return 0;
-        }
-        return Port.CellsAt(wmd, (el * 2) + 1);
     }
     internal static int LoInset(byte[] t, Port.Cells rows, Port.Cells lens, int el, int px) {
         // A physical inset, `px` being `nome.wm`'s side: a length, or
@@ -1279,7 +1370,7 @@ internal static class Layoutfill {
         if (Usedtext.UtWord(t, rows, el, Usedtext.UsVisibility(), Kwtable.KwtVisibility()) == 1) {
             Aspectratio.ArSetCollapsed(model, row);
         }
-        LoFlexCells(t, rows, lens, nodes, el, row, model);
+        LoFlexCells(t, rows, lens, nodes, wmd, el, row, model);
         int multicol = LoMulticolCells(t, rows, sizes, lens, el, Boxtree.BxAt(boxes, b, Boxtree.BfInner()), Boxtree.BxAt(boxes, b, Boxtree.BfOuter()), row, root, model);
         int cs = LoGridLine(t, rows, toks, names, text, el, Usedtext.UsGridColumnStart(), 0);
         int ce = LoGridLine(t, rows, toks, names, text, el, Usedtext.UsGridColumnEnd(), 1);
@@ -1524,7 +1615,7 @@ internal static class Layoutfill {
         }
         return 0;
     }
-    internal static int LoAnonItem(byte[] t, Port.Cells rows, int pel, int row, Port.Cells model) {
+    internal static int LoAnonItem(byte[] t, Port.Cells rows, Port.Cells wmd, int pel, int row, Port.Cells model) {
         // An ANONYMOUS flex or grid item's cells (D1224) -- a run of text
         // in its container, which `nome.boxtree` wrapped: css-flexbox-1 4
         // and css-grid-2 6 make it an item whose non-inherited properties
@@ -1532,7 +1623,13 @@ internal static class Layoutfill {
         // auto` are its container `pel`'s `align-items`/`justify-items`, as
         // an element item's are. The bare row said `flex-shrink: 0` and
         // `stretch` whatever the container asked.
-        Blocklayout.BmSetFlexItem(model, row, 0, 1000, Sizing.SzAuto(), Usedtext.UtItemsAlign(t, rows, pel));
+        // D1892: in its container's mode and direction, so `start` and
+        // `end` through `lo-align-dir` (a `wrap-reverse` one's are not its
+        // cross-start and cross-end).
+        int icode = Usedtext.UtItemsAlign(t, rows, pel);
+        int iword = Usedtext.UtWord(t, rows, pel, Usedtext.UsAlignItems(), Kwtable.KwtFlexAlign());
+        int ialign = LoAlignDir(t, rows, wmd, icode, iword, pel, pel);
+        Blocklayout.BmSetFlexItem(model, row, 0, 1000, Sizing.SzAuto(), ialign);
         Blocklayout.BmSetJustifySelf(model, row, LoJustifySelf(Usedtext.UtWord(t, rows, pel, Usedtext.UsJustifyItems(), Kwtable.KwtJustify())));
         return row;
     }
@@ -2015,7 +2112,7 @@ internal static class Layoutfill {
                 if (Boxtree.BxAt(boxes, up, Boxtree.BfInner()) >= Display.ItFlex()) {
                     if (Boxtree.BxAt(boxes, up, Boxtree.BfInner()) <= Display.ItGrid()) {
                         if (Boxtree.BxAt(boxes, up, Boxtree.BfEl()) >= 0) {
-                            LoAnonItem(t, rows, Boxtree.BxAt(boxes, up, Boxtree.BfEl()), b - first, model);
+                            LoAnonItem(t, rows, wmd, Boxtree.BxAt(boxes, up, Boxtree.BfEl()), b - first, model);
                         }
                     }
                 }
@@ -2037,9 +2134,9 @@ internal static class Layoutfill {
                     int tel = Boxtree.BxAt(boxes, tg, Boxtree.BfEl());
                     if (tel >= 0) {
                         if (Boxtree.BxAt(boxes, tup, Boxtree.BfInner()) == Display.ItFlex()) {
-                            LoFlexItemCells(t, rows, lens, nodes, tel, b - first, model);
+                            LoFlexItemCells(t, rows, lens, nodes, wmd, tel, b - first, model);
                         }
-                        Tabledata.TdColdPut(model, (b - first) * Blocklayout.BmStride(), Blocklayout.BmAlignSelf(), Usedtext.UtFlexAlign(t, rows, nodes, tel));
+                        Tabledata.TdColdPut(model, (b - first) * Blocklayout.BmStride(), Blocklayout.BmAlignSelf(), LoAlignSelf(t, rows, nodes, wmd, tel));
                     }
                 }
             }

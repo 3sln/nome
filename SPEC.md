@@ -6230,8 +6230,19 @@ A table's anonymous wrapper, which takes the table's margins, has the table
 element's `direction` (`lo-table-dirs`); a paragraph's lines are set from its
 content box's line-left edge, past its border and padding on that side -- its
 inline-END ones when it is `rtl` (`tp-line-left`), and the bands beside its
-floats are measured from there (`rd-para-line-left`) (D1879). A flex item's
-`align-self: self-start`/`self-end` still read as the container's start/end.
+floats are measured from there (`rd-para-line-left`) (D1879). A flex or grid
+item's `align-self` (or its container's `align-items`) `self-start`/`self-end`
+are the item's own sides along the cross axis -- its inline ones where its
+inline axis is the cross axis, its block ones where it is not -- and
+`start`/`end` the container's own sides, which a `wrap-reverse` container's
+cross-start is not: only `flex-start`/`flex-end` follow cross-start
+(`lo-align-word-dir`, `lo-align-dir`). A column subgrid whose `direction` is
+not its parent's numbers its columns from the parent's end: its first track is
+the parent's last over its span (`rd-subgrid-record`), its own start edges face
+that track, and its items size the parent's tracks they sit in, mirrored across
+the span (`rd-subgrid-items`) (D1892, D1893). A row subgrid whose block
+direction is not its parent's (a `vertical-lr` subgrid in a `vertical-rl` grid)
+still keeps its parent's order.
 
 An atomic inline (a picture, an inline `<svg>`, `<math>`, a form control or an
 inline-block) is placed from the placement of the paragraph whose line holds it

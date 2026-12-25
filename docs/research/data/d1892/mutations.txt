@@ -1,0 +1,98 @@
+D1892, D1893 mutants, each baked into its own working-tree snapshot and run through bb engine remotely (kin/scripts/remote-gates engine; .emit-stamp deleted before the emit, the mutant confirmed in gen/, gen/ restored with git checkout -- gen).
+M1 lo-align-word-dir: self-start read as the container's start side; M2 lo-align-word-dir ignores wrap-reverse; M3 the item's axis test made constant (did not compile: Go 'vertical declared and not used'), replaced by M3b the item's side always its block one; M4 lo-align-dir reads a column as a row; M5 a flex item table's wrapper keeps ut-flex-align; M6 rd-subgrid-record in the parent's order; M7 rd-subgrid-items does not mirror the local columns; M8 rd-subgrid-items does not swap lead and trail; M9 lo-align-dir reads a grid as a flex container; M10 (D1878's M3, strengthened) rd-grid-widths' gflip forced 0.
+M1 runs/51730840011 engine: 7862 of 7880 (99.8%)
+    FAIL D1892 a column flex item's align-self: self-start is its own start side
+    FAIL D1892 an ltr item's self-start on an rtl page
+    FAIL D1892 align-items: self-start
+    FAIL D1892 self-start with its margins on its own sides
+    FAIL D1892 an rtl vertical-rl item's self-start in a row is its bottom
+    FAIL D1892 a grid's align-self: self-start for an rtl vertical-rl item
+    FAIL D1892 a grid's align-items: self-start
+    FAIL D1892 vertical-rl: a horizontal item's self-start in a row is its left
+    FAIL D1892 vertical-rl: a vertical-lr item's self-start in a row
+    FAIL D1892 vertical-rl: an rtl item's self-start in a column is its bottom
+    FAIL D1892 vertical-lr: an rtl item's self-start in a column
+    FAIL D1892 sideways-lr: an rtl item's self-start in a column is its top
+    FAIL D1892 sideways-lr: a vertical-rl item's self-start in a column
+    FAIL D1892 sideways-lr: a vertical-rl item's self-start in a row is its right
+    FAIL D1892 vertical-rl: a grid's self-start for a horizontal item
+    FAIL D1892 vertical-rl: a grid's self-start for a vertical-lr item
+    FAIL D1892 an rtl table's self-start in a column
+    FAIL D1892 (control) an rtl item's self-start in a wrap-reverse column
+M2 runs/51731339268 engine: 7869 of 7880 (99.9%)
+    FAIL D1892 a wrap-reverse column's start is the container's start
+    FAIL D1892 and its end the container's end
+    FAIL D1892 an ltr item's self-start in a wrap-reverse column
+    FAIL D1892 align-items: start in a wrap-reverse column
+    FAIL D1892 align-items: end in an rtl page's wrap-reverse column
+    FAIL D1892 a wrap-reverse row's start is the top
+    FAIL D1892 and its end the bottom
+    FAIL D1892 a wrap-reverse row's self-start
+    FAIL D1892 and a wrap-reverse row's self-end
+    FAIL D1892 a table's start in a wrap-reverse column
+    FAIL D1892 (control) an rtl item's self-start in a wrap-reverse column
+M3 runs/51731532286 did not compile: layoutfill/layoutfill.go:168:6: vertical declared and not used
+M3b runs/51733494131 engine: 7867 of 7880 (99.8%)
+    FAIL D1892 and self-end its own end side
+    FAIL D1892 and its self-end there
+    FAIL D1892 align-items: self-end, an rtl item and an ltr one
+    FAIL D1892 align-items: self-end on an rtl page
+    FAIL D1892 an rtl vertical-lr item's self-end in a row is its top
+    FAIL D1892 and self-end
+    FAIL D1892 and its self-end its top
+    FAIL D1892 and the rtl table's self-end
+    FAIL D1892 (control) an ltr item's self-start
+    FAIL D1892 (control) an rtl item's self-start in a wrap-reverse column
+    FAIL D1892 (control) a vertical-rl item's self-start in a row
+    FAIL D1892 (control) a grid's self-start for a vertical-rl item
+    FAIL D1892 (control) vertical-rl: an rtl horizontal item's self-start
+M4 runs/51731723904 engine: 7865 of 7880 (99.8%)
+    FAIL D1892 a column flex item's align-self: self-start is its own start side
+    FAIL D1892 and self-end its own end side
+    FAIL D1892 an ltr item's self-start on an rtl page
+    FAIL D1892 and its self-end there
+    FAIL D1892 align-items: self-start
+    FAIL D1892 align-items: self-end, an rtl item and an ltr one
+    FAIL D1892 align-items: self-end on an rtl page
+    FAIL D1892 self-start with its margins on its own sides
+    FAIL D1892 vertical-rl: an rtl item's self-start in a column is its bottom
+    FAIL D1892 and its self-end its top
+    FAIL D1892 vertical-lr: an rtl item's self-start in a column
+    FAIL D1892 sideways-lr: an rtl item's self-start in a column is its top
+    FAIL D1892 an rtl table's self-start in a column
+    FAIL D1892 and the rtl table's self-end
+    FAIL D1892 (control) an rtl item's self-start in a wrap-reverse column
+M5 runs/51731905943 engine: 7877 of 7880 (100.0%)
+    FAIL D1892 an rtl table's self-start in a column
+    FAIL D1892 and the rtl table's self-end
+    FAIL D1892 a table's start in a wrap-reverse column
+M6 runs/51732088224 engine: 7869 of 7880 (99.9%)
+    FAIL D1893 an rtl subgrid's first track is its parent's last
+    FAIL D1893 and its margin-left is on its parent's first track
+    FAIL D1893 and its padding-right on its first track
+    FAIL D1893 an rtl subgrid's own column-gap
+    FAIL D1893 an rtl subgrid's items placed from its own start
+    FAIL D1893 an ltr subgrid on an rtl page
+    FAIL D1893 an rtl subgrid in an ltr subgrid
+    FAIL D1893 an rtl subgrid's padding-right sizes its parent's auto first track
+    FAIL D1893 and its edges size the tracks they face
+    FAIL D1893 an rtl subgrid's padding-left with a spanning item
+    FAIL D1893 (control) an rtl subgrid's auto tracks
+M7 runs/51732269167 engine: 7877 of 7880 (100.0%)
+    FAIL D1893 and its edges size the tracks they face
+    FAIL D1893 an rtl subgrid's padding-left with a spanning item
+    FAIL D1893 (control) an rtl subgrid's auto tracks
+M8 runs/51732480667 engine: 7877 of 7880 (100.0%)
+    FAIL D1893 an rtl subgrid's padding-right sizes its parent's auto first track
+    FAIL D1893 and its edges size the tracks they face
+    FAIL D1893 an rtl subgrid's padding-left with a spanning item
+M9 runs/51732687354 engine: 7879 of 7880 (100.0%)
+    FAIL D1892 (control) a grid's flex-direction is not read
+M10 runs/51735814189 engine: 7873 of 7880 (99.9%)
+    FAIL D1878 and margin-left:auto
+    FAIL D1892 (control, D1878 M3) an rtl grid item's margin-right: auto
+    FAIL D1892 (control, D1878 M3) an ltr grid item's margin-left: auto on an rtl page
+    FAIL D1892 (control, D1878 M3) and its margin-right: auto
+    FAIL D1892 (control, D1878 M3) an rtl grid item's margin-left: auto with margin-right
+    FAIL D1892 (control, D1878 M3) vertical-rl: an rtl grid item's margin-top: auto
+    FAIL D1892 (control, D1878 M3) and its margin-bottom: auto

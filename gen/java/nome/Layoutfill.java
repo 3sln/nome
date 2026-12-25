@@ -77,7 +77,118 @@ final class Layoutfill {
         }
         return Flexcross.caStretch();
     }
-    public static int loFlexItemCells(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells nodes, int el, int row, Port.Cells model) {
+    public static int loMode(Port.Cells wmd, int el) {
+        // The writing mode the cascade gave node `el`.
+        if (el < 0) {
+            return 0;
+        }
+        if (((el * 2) + 1) >= Port.cellsLen(wmd)) {
+            return 0;
+        }
+        return Port.cellsAt(wmd, el * 2);
+    }
+    public static int loDir(Port.Cells wmd, int el) {
+        // The direction the cascade gave node `el`.
+        if (el < 0) {
+            return 0;
+        }
+        if (((el * 2) + 1) >= Port.cellsLen(wmd)) {
+            return 0;
+        }
+        return Port.cellsAt(wmd, (el * 2) + 1);
+    }
+    public static int loAlignWordDir(int w, int omode, int odir, int cmode, int cdir, int column, int reverse) {
+        // D1892: a `kwt-flex-align` word with the item's and its container's
+        // modes and directions in it, as `flex-start` (0) or `flex-end` (3),
+        // which `ut-flex-align-word` reads as the cross-start and cross-end
+        // sides. css-align-3 4.2/4.3: `start` and `end` are the CONTAINER's
+        // own sides along the cross axis -- its block axis for a flex row or a
+        // grid, its inline axis for a flex column (`column` 1) -- and
+        // `self-start`/`self-end` the ITEM's own: its inline ones where its
+        // inline axis is the cross axis, its block ones where it is not. Only
+        // `flex-start`/`flex-end` follow cross-start, which `wrap-reverse`
+        // (`reverse` 1, css-flexbox-1 5.2) puts on the axis's end side. All
+        // four read as `flex-start`/`flex-end` before D1892 (a `dir=rtl` item's
+        // `align-self: self-start` in a column at x 0, Chrome 280; `start` in
+        // a `wrap-reverse` column at 280, Chrome 0). Other words as they are.
+        if ((w == 0) || (w == 3) || (w < 0) || (w > 5)) {
+            return w;
+        }
+        int term = Wm.lgBlockStart();
+        int own = Wm.lgBlockStart();
+        int vertical = 1 - Wm.wmVertical(cmode);
+        if (column == 1) {
+            term = Wm.lgInlineStart();
+            vertical = Wm.wmVertical(cmode);
+        }
+        if (Wm.wmVertical(omode) == vertical) {
+            own = Wm.lgInlineStart();
+        }
+        int crossStart = Wm.wmPhysical(term, cmode, cdir);
+        int side = Wm.wmPhysical(term, cmode, cdir);
+        if (reverse == 1) {
+            crossStart = Wm.wmPhysical(term + 1, cmode, cdir);
+        }
+        if (w == 4) {
+            side = Wm.wmPhysical(term + 1, cmode, cdir);
+        }
+        if (w == 2) {
+            side = Wm.wmPhysical(own, omode, odir);
+        }
+        if (w == 5) {
+            side = Wm.wmPhysical(own + 1, omode, odir);
+        }
+        if (side == crossStart) {
+            return 0;
+        }
+        return 3;
+    }
+    public static int loAlignDir(byte[] t, Port.Cells rows, Port.Cells wmd, int code, int w, int oel, int p) {
+        // D1892: `ut-flex-align`'s answer `code`, read from word `w`, for an
+        // item with element `oel`'s mode and direction in container element
+        // `p`: a start or end word through `lo-align-word-dir`. A grid's
+        // cross axis is its block axis, never reversed; a flex container's
+        // is its block axis for a row and its inline axis for a column, and
+        // a legacy box is a row that does not wrap (as `lo-flex-cells`).
+        if ((code != Flexcross.caFlexStart()) && (code != Flexcross.caFlexEnd())) {
+            return code;
+        }
+        if ((p < 0) || (w < 0)) {
+            return code;
+        }
+        int column = 0;
+        int reverse = 0;
+        if (Usedtext.utWord(t, rows, p, Usedtext.usDisplay(), Kwtable.kwtFlexOrGrid()) < 2) {
+            if (Usedtext.utLegacyFlexbox(t, rows, p) == 0) {
+                if (Usedtext.utWord(t, rows, p, Usedtext.usFlexDirection(), Kwtable.kwtFlexDirection()) >= 2) {
+                    column = 1;
+                }
+                if (Usedtext.utWord(t, rows, p, Usedtext.usFlexWrap(), Kwtable.kwtFlexWrap()) == 2) {
+                    reverse = 1;
+                }
+            }
+        }
+        return Usedtext.utFlexAlignWord(loAlignWordDir(w, loMode(wmd, oel), loDir(wmd, oel), loMode(wmd, p), loDir(wmd, p), column, reverse));
+    }
+    public static int loAlignSelf(byte[] t, Port.Cells rows, Port.Cells nodes, Port.Cells wmd, int el) {
+        // D1892: `ut-flex-align`, its start and end words through
+        // `lo-align-dir` -- the item's own `align-self`, or for `auto` its
+        // parent's `align-items`, which is where `ut-flex-align` read it.
+        int code = Usedtext.utFlexAlign(t, rows, nodes, el);
+        int p = Dom.flatParent(nodes, el);
+        int w = Usedtext.utWord(t, rows, el, Usedtext.usAlignSelf(), Kwtable.kwtFlexAlign());
+        if (p < 0) {
+            return code;
+        }
+        if (Dom.nodeAt(nodes, p, Dom.nfKind()) != Dom.nkElement()) {
+            return code;
+        }
+        if (w < 0) {
+            w = Usedtext.utWord(t, rows, p, Usedtext.usAlignItems(), Kwtable.kwtFlexAlign());
+        }
+        return loAlignDir(t, rows, wmd, code, w, el, p);
+    }
+    public static int loFlexItemCells(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells nodes, Port.Cells wmd, int el, int row, Port.Cells model) {
         // `lo-flex-cells`' ITEM half: element `el`'s `flex-grow`,
         // `flex-shrink`, `flex-basis` (a percentage is the container's and
         // layout resolves it, D962; `auto` and `content` are `sz-auto`) and
@@ -99,13 +210,13 @@ final class Layoutfill {
         // `-webkit-box-flex` is nought, which nome does not read -- and
         // its own `flex-direction` and `flex-wrap` are not its orient's.
         if (Usedtext.utLegacyFlexbox(t, rows, Dom.flatParent(nodes, el)) == 1) {
-            Blocklayout.bmSetFlexItem(model, row, 0, 0, basis, Usedtext.utFlexAlign(t, rows, nodes, el));
+            Blocklayout.bmSetFlexItem(model, row, 0, 0, basis, loAlignSelf(t, rows, nodes, wmd, el));
         } else {
-            Blocklayout.bmSetFlexItem(model, row, loNumber(t, rows, el, Usedtext.usFlexGrow(), 0), loNumber(t, rows, el, Usedtext.usFlexShrink(), 1000), basis, Usedtext.utFlexAlign(t, rows, nodes, el));
+            Blocklayout.bmSetFlexItem(model, row, loNumber(t, rows, el, Usedtext.usFlexGrow(), 0), loNumber(t, rows, el, Usedtext.usFlexShrink(), 1000), basis, loAlignSelf(t, rows, nodes, wmd, el));
         }
         return row;
     }
-    public static int loFlexCells(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells nodes, int el, int row, Port.Cells model) {
+    public static int loFlexCells(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells nodes, Port.Cells wmd, int el, int row, Port.Cells model) {
         // One box's flex cells (D946): as an ITEM, `lo-flex-item-cells`;
         // as a CONTAINER, `flex-direction`,
         // `justify-content`, the main axis's gap (`column-gap` along a row,
@@ -113,7 +224,7 @@ final class Layoutfill {
         // `align-content` (D960). `ul-length` is nought for anything that
         // is not a length -- `normal`, a percentage gap -- as every host's
         // guard was.
-        loFlexItemCells(t, rows, lens, nodes, el, row, model);
+        loFlexItemCells(t, rows, lens, nodes, wmd, el, row, model);
         int dir = Usedtext.utWord(t, rows, el, Usedtext.usFlexDirection(), Kwtable.kwtFlexDirection());
         int wrap = Usedtext.utWord(t, rows, el, Usedtext.usFlexWrap(), Kwtable.kwtFlexWrap());
         int main = Usedlen.ulColumnGap();
@@ -608,26 +719,6 @@ final class Layoutfill {
             b += 1;
         }
         return 0;
-    }
-    public static int loMode(Port.Cells wmd, int el) {
-        // The writing mode the cascade gave node `el`.
-        if (el < 0) {
-            return 0;
-        }
-        if (((el * 2) + 1) >= Port.cellsLen(wmd)) {
-            return 0;
-        }
-        return Port.cellsAt(wmd, el * 2);
-    }
-    public static int loDir(Port.Cells wmd, int el) {
-        // The direction the cascade gave node `el`.
-        if (el < 0) {
-            return 0;
-        }
-        if (((el * 2) + 1) >= Port.cellsLen(wmd)) {
-            return 0;
-        }
-        return Port.cellsAt(wmd, (el * 2) + 1);
     }
     public static int loInset(byte[] t, Port.Cells rows, Port.Cells lens, int el, int px) {
         // A physical inset, `px` being `nome.wm`'s side: a length, or
@@ -1279,7 +1370,7 @@ final class Layoutfill {
         if (Usedtext.utWord(t, rows, el, Usedtext.usVisibility(), Kwtable.kwtVisibility()) == 1) {
             Aspectratio.arSetCollapsed(model, row);
         }
-        loFlexCells(t, rows, lens, nodes, el, row, model);
+        loFlexCells(t, rows, lens, nodes, wmd, el, row, model);
         int multicol = loMulticolCells(t, rows, sizes, lens, el, Boxtree.bxAt(boxes, b, Boxtree.bfInner()), Boxtree.bxAt(boxes, b, Boxtree.bfOuter()), row, root, model);
         int cs = loGridLine(t, rows, toks, names, text, el, Usedtext.usGridColumnStart(), 0);
         int ce = loGridLine(t, rows, toks, names, text, el, Usedtext.usGridColumnEnd(), 1);
@@ -1524,7 +1615,7 @@ final class Layoutfill {
         }
         return 0;
     }
-    public static int loAnonItem(byte[] t, Port.Cells rows, int pel, int row, Port.Cells model) {
+    public static int loAnonItem(byte[] t, Port.Cells rows, Port.Cells wmd, int pel, int row, Port.Cells model) {
         // An ANONYMOUS flex or grid item's cells (D1224) -- a run of text
         // in its container, which `nome.boxtree` wrapped: css-flexbox-1 4
         // and css-grid-2 6 make it an item whose non-inherited properties
@@ -1532,7 +1623,13 @@ final class Layoutfill {
         // auto` are its container `pel`'s `align-items`/`justify-items`, as
         // an element item's are. The bare row said `flex-shrink: 0` and
         // `stretch` whatever the container asked.
-        Blocklayout.bmSetFlexItem(model, row, 0, 1000, Sizing.szAuto(), Usedtext.utItemsAlign(t, rows, pel));
+        // D1892: in its container's mode and direction, so `start` and
+        // `end` through `lo-align-dir` (a `wrap-reverse` one's are not its
+        // cross-start and cross-end).
+        int icode = Usedtext.utItemsAlign(t, rows, pel);
+        int iword = Usedtext.utWord(t, rows, pel, Usedtext.usAlignItems(), Kwtable.kwtFlexAlign());
+        int ialign = loAlignDir(t, rows, wmd, icode, iword, pel, pel);
+        Blocklayout.bmSetFlexItem(model, row, 0, 1000, Sizing.szAuto(), ialign);
         Blocklayout.bmSetJustifySelf(model, row, loJustifySelf(Usedtext.utWord(t, rows, pel, Usedtext.usJustifyItems(), Kwtable.kwtJustify())));
         return row;
     }
@@ -2015,7 +2112,7 @@ final class Layoutfill {
                 if (Boxtree.bxAt(boxes, up, Boxtree.bfInner()) >= Display.itFlex()) {
                     if (Boxtree.bxAt(boxes, up, Boxtree.bfInner()) <= Display.itGrid()) {
                         if (Boxtree.bxAt(boxes, up, Boxtree.bfEl()) >= 0) {
-                            loAnonItem(t, rows, Boxtree.bxAt(boxes, up, Boxtree.bfEl()), b - first, model);
+                            loAnonItem(t, rows, wmd, Boxtree.bxAt(boxes, up, Boxtree.bfEl()), b - first, model);
                         }
                     }
                 }
@@ -2037,9 +2134,9 @@ final class Layoutfill {
                     int tel = Boxtree.bxAt(boxes, tg, Boxtree.bfEl());
                     if (tel >= 0) {
                         if (Boxtree.bxAt(boxes, tup, Boxtree.bfInner()) == Display.itFlex()) {
-                            loFlexItemCells(t, rows, lens, nodes, tel, b - first, model);
+                            loFlexItemCells(t, rows, lens, nodes, wmd, tel, b - first, model);
                         }
-                        Tabledata.tdColdPut(model, (b - first) * Blocklayout.bmStride(), Blocklayout.bmAlignSelf(), Usedtext.utFlexAlign(t, rows, nodes, tel));
+                        Tabledata.tdColdPut(model, (b - first) * Blocklayout.bmStride(), Blocklayout.bmAlignSelf(), loAlignSelf(t, rows, nodes, wmd, tel));
                     }
                 }
             }
