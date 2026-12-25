@@ -9031,6 +9031,26 @@ pub(crate) fn bl_col_split(mut frags: &mut crate::port::Cells, mut links: &mut c
                 }
                 return bl_col_child(boxes, kids, r#box, kb);
             }
+            // D1886 (B25 (36) r11): THE FIRST ONE, crossing the
+            // room below leading alignment space, in a column laid
+            // out from its unfragmented layout or at a flexed size
+            // (D1816's break, for one starting at or below the room):
+            // the column breaks in that space before it (css-break-3
+            // 4.1's class C point), the item whole on the next page
+            // where the column's offsets put it. Coming back
+            // complete, a continuation drew a centred paragraph cut
+            // at the page's foot and lost its rest and the column's.
+            if ((ufc == 1) || (lead == 1)) && (keep == 0) {
+                let cedge: i32 = bl_edge_start(model, brk, r#box, bl_resumed(tokens, r#box));
+                let cmargin: i32 = bl_margin(bm_at(model, kb, bm_margin_block_start()));
+                if (reverse == 0) && ((y - lu_max(0, cmargin)) > cedge) {
+                    crate::port::cells_drop(frags, gmark_f);
+                    crate::port::cells_drop(links, gmark_l);
+                    crate::port::cells_drop(results, gmark_r);
+                    crate::port::cells_drop(kidbuf, kmark);
+                    return bl_col_child(boxes, kids, r#box, kb);
+                }
+            }
             return fr_complete();
         }
         v += 1;
@@ -15115,6 +15135,23 @@ pub(crate) fn bl_flex_slices(mut frags: &mut crate::port::Cells, mut links: &mut
     bl_tok_undo(tokens, mt);
     return ok;
 }
+pub(crate) fn bl_row_col_breaks(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, kid: i32) -> i32 {
+    // D1886: whether row item `kid`, a flex container laid out at its
+    // stretched size, breaks inside rather than being sliced: a
+    // single-line `flex-direction: column` whose items do not grow, so
+    // a break keeps its progress (`bl-col-lead`) and its continuation
+    // goes on from its unfragmented layout (D1881).
+    if bm_at(model, kid, bm_flex_dir()) != 2 {
+        return 0;
+    }
+    if bm_at(model, kid, bm_flex_wrap()) != 0 {
+        return 0;
+    }
+    if bl_col_grows(boxes, kids, facts, model, kid) == 1 {
+        return 0;
+    }
+    return 1;
+}
 pub(crate) fn bl_row_item_at(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, kid: i32, avail: i32, room: i32, forced: i32, mode: i32, dir: i32) -> i32 {
     // D1603 (B25 leftovers (53)): item `kid` starting on this fragment of
     // a split row, laid out at its stretched content size `forced` (CD11,
@@ -15144,6 +15181,28 @@ pub(crate) fn bl_row_item_at(mut frags: &mut crate::port::Cells, mut links: &mut
     // holding it moved whole (36row: Chrome slices it, the paragraph
     // 15px down the next page).
     if bl_flex_slices(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, forced, mode, dir) == 1 {
+        // D1886 (B25 (36) r11): a column whose items do not grow
+        // (`bl-row-col-breaks`) is laid out at that size against the room
+        // and kept where it breaks (D1881's class C break in its leading
+        // space, its progress kept), its whole size on the fragment
+        // (`fr-whole-set`) for its continuation (`bl-row-item-rest`):
+        // sliced, a line taller than two pages banded its centred
+        // paragraph across a page break.
+        if bl_row_col_breaks(boxes, kids, facts, model, kid) == 1 {
+            let cmf: i32 = crate::port::cells_len(frags);
+            let cml: i32 = crate::port::cells_len(links);
+            let cmr: i32 = crate::port::cells_len(results);
+            let cmt: i32 = crate::port::cells_len(tokens);
+            let cf: i32 = bl_flex_again(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, forced, room, mode, dir);
+            if fr_at(frags, cf, ff_break()) != fr_complete() {
+                fr_whole_set(frags, cf, forced + (lu_clamp(bm_at(model, kid, bm_edges_block_start())) + lu_clamp(bm_at(model, kid, bm_edges_block_end()))));
+                return cf;
+            }
+            crate::port::cells_drop(frags, cmf);
+            crate::port::cells_drop(links, cml);
+            crate::port::cells_drop(results, cmr);
+            bl_tok_undo(tokens, cmt);
+        }
         return bl_flex_again(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, forced, lu_none(), mode, dir);
     }
     return bl_row_item(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, 0, mode, dir);
@@ -15220,6 +15279,54 @@ pub(crate) fn bl_stretched_flex(model: &mut crate::port::Cells, facts: &mut crat
     }
     return 1;
 }
+pub(crate) fn bl_row_col_rest(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, tokens: &mut crate::port::Cells, kid: i32) -> i32 {
+    // D1886: whether row item `kid` is a stretched column flex container
+    // an earlier fragment broke inside at its stretched size
+    // (`bl-row-item-at`), keeping its progress (D1881's lead break).
+    if bm_at(model, kid, bm_flex_dir()) != 2 {
+        return 0;
+    }
+    if bm_at(model, kid, bm_align_self()) != ca_stretch() {
+        return 0;
+    }
+    if bx_at(boxes, kid, bf_inner()) != it_flex() {
+        return 0;
+    }
+    if af_at(facts, kid, af_height_auto()) != 1 {
+        return 0;
+    }
+    if bl_col_clamp_progress(tokens, boxes, kid) < 0 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn bl_row_item_rest(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, kid: i32, avail: i32, room: i32, inside: i32, mode: i32, dir: i32) -> i32 {
+    // D1886 (B25 (36) r11): `bl-row-item`, but a continuation of a
+    // stretched column item an earlier page broke inside at its
+    // stretched size (`bl-row-col-rest`) is laid out at its rest -- its
+    // whole size (`bl-slice-whole-cell`, `fr-whole`) less its edges and
+    // its progress -- against the room, so it continues from its
+    // unfragmented layout (D1881's `wforced`) and breaks again where that
+    // crosses the room. Content-sized, its centred paragraph was drawn
+    // at the continuation's top; banded at the line's size instead, it
+    // was cut across a page break (css-break-3 4.4).
+    if inside == 1 {
+        if bl_row_col_rest(model, facts, boxes, tokens, kid) == 1 {
+            let rwhole: i32 = bl_slice_whole_at(tokens, boxes, kid);
+            let redges: i32 = lu_clamp(bm_at(model, kid, bm_edges_block_start())) + lu_clamp(bm_at(model, kid, bm_edges_block_end()));
+            let rprog: i32 = bl_col_clamp_progress(tokens, boxes, kid);
+            let rforced: i32 = (rwhole - redges) - rprog;
+            if (rwhole > 0) && (rforced > 0) {
+                let rf: i32 = bl_flex_again(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, rforced, room, mode, dir);
+                if fr_at(frags, rf, ff_break()) != fr_complete() {
+                    fr_whole_set(frags, rf, rwhole);
+                }
+                return rf;
+            }
+        }
+    }
+    return bl_row_item(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, inside, mode, dir);
+}
 pub(crate) fn bl_row_item_cut_at(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, kid: i32, avail: i32, room: i32, inside: i32, held: i32, forced: i32, mode: i32, dir: i32) -> i32 {
     // D1603: `bl-row-item-cut`, a flex container item that is laid out
     // again at a definite content size `forced` (not `lu-none`; CD11's
@@ -15259,7 +15366,7 @@ pub(crate) fn bl_row_item_cut_at(mut frags: &mut crate::port::Cells, mut links: 
     if (inside == 0) && (forced != lu_none()) {
         f = bl_row_item_at(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, forced, mode, dir);
     } else {
-        f = bl_row_item(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, inside, mode, dir);
+        f = bl_row_item_rest(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, inside, mode, dir);
     }
     let pageroom: i32 = bl_page_room(tokens, boxes);
     let size: i32 = fr_at(frags, f, ff_block_size());
@@ -15999,6 +16106,14 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
                     }
                     if crate::port::cells_at(tokens, gxcell) != gxvalue {
                         bl_tok_set(tokens, gxcell, gxvalue);
+                    }
+                    // D1886: and a broken fragment's whole size.
+                    if (rs >= 0) && (fr_whole(frags, r) > 0) {
+                        let fwc: i32 = bl_slice_whole_cell(nb, rb);
+                        let fwv: i32 = fr_whole(frags, r);
+                        if crate::port::cells_at(tokens, fwc) != fwv {
+                            bl_tok_set(tokens, fwc, fwv);
+                        }
                     }
                 }
             }

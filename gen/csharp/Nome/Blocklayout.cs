@@ -9008,6 +9008,26 @@ internal static class Blocklayout {
                     }
                     return BlColChild(boxes, kids, box, kb);
                 }
+                // D1886 (B25 (36) r11): THE FIRST ONE, crossing the
+                // room below leading alignment space, in a column laid
+                // out from its unfragmented layout or at a flexed size
+                // (D1816's break, for one starting at or below the room):
+                // the column breaks in that space before it (css-break-3
+                // 4.1's class C point), the item whole on the next page
+                // where the column's offsets put it. Coming back
+                // complete, a continuation drew a centred paragraph cut
+                // at the page's foot and lost its rest and the column's.
+                if (((ufc == 1) || (lead == 1)) && (keep == 0)) {
+                    int cedge = BlEdgeStart(model, brk, box, BlResumed(tokens, box));
+                    int cmargin = BlMargin(BmAt(model, kb, BmMarginBlockStart()));
+                    if ((reverse == 0) && ((y - Lu.LuMax(0, cmargin)) > cedge)) {
+                        Port.CellsDrop(frags, gmarkF);
+                        Port.CellsDrop(links, gmarkL);
+                        Port.CellsDrop(results, gmarkR);
+                        Port.CellsDrop(kidbuf, kmark);
+                        return BlColChild(boxes, kids, box, kb);
+                    }
+                }
                 return Fragment.FrComplete();
             }
             v += 1;
@@ -15092,6 +15112,23 @@ internal static class Blocklayout {
         BlTokUndo(tokens, mt);
         return ok;
     }
+    internal static int BlRowColBreaks(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int kid) {
+        // D1886: whether row item `kid`, a flex container laid out at its
+        // stretched size, breaks inside rather than being sliced: a
+        // single-line `flex-direction: column` whose items do not grow, so
+        // a break keeps its progress (`bl-col-lead`) and its continuation
+        // goes on from its unfragmented layout (D1881).
+        if (BmAt(model, kid, BmFlexDir()) != 2) {
+            return 0;
+        }
+        if (BmAt(model, kid, BmFlexWrap()) != 0) {
+            return 0;
+        }
+        if (BlColGrows(boxes, kids, facts, model, kid) == 1) {
+            return 0;
+        }
+        return 1;
+    }
     internal static int BlRowItemAt(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int kid, int avail, int room, int forced, int mode, int dir) {
         // D1603 (B25 leftovers (53)): item `kid` starting on this fragment of
         // a split row, laid out at its stretched content size `forced` (CD11,
@@ -15121,6 +15158,28 @@ internal static class Blocklayout {
         // holding it moved whole (36row: Chrome slices it, the paragraph
         // 15px down the next page).
         if (BlFlexSlices(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, forced, mode, dir) == 1) {
+            // D1886 (B25 (36) r11): a column whose items do not grow
+            // (`bl-row-col-breaks`) is laid out at that size against the room
+            // and kept where it breaks (D1881's class C break in its leading
+            // space, its progress kept), its whole size on the fragment
+            // (`fr-whole-set`) for its continuation (`bl-row-item-rest`):
+            // sliced, a line taller than two pages banded its centred
+            // paragraph across a page break.
+            if (BlRowColBreaks(boxes, kids, facts, model, kid) == 1) {
+                int cmf = Port.CellsLen(frags);
+                int cml = Port.CellsLen(links);
+                int cmr = Port.CellsLen(results);
+                int cmt = Port.CellsLen(tokens);
+                int cf = BlFlexAgain(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, forced, room, mode, dir);
+                if (Fragment.FrAt(frags, cf, Fragment.FfBreak()) != Fragment.FrComplete()) {
+                    Fragment.FrWholeSet(frags, cf, forced + (Lu.LuClamp(BmAt(model, kid, BmEdgesBlockStart())) + Lu.LuClamp(BmAt(model, kid, BmEdgesBlockEnd()))));
+                    return cf;
+                }
+                Port.CellsDrop(frags, cmf);
+                Port.CellsDrop(links, cml);
+                Port.CellsDrop(results, cmr);
+                BlTokUndo(tokens, cmt);
+            }
             return BlFlexAgain(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, forced, Lu.LuNone(), mode, dir);
         }
         return BlRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, 0, mode, dir);
@@ -15197,6 +15256,54 @@ internal static class Blocklayout {
         }
         return 1;
     }
+    internal static int BlRowColRest(Port.Cells model, Port.Cells facts, Port.Cells boxes, Port.Cells tokens, int kid) {
+        // D1886: whether row item `kid` is a stretched column flex container
+        // an earlier fragment broke inside at its stretched size
+        // (`bl-row-item-at`), keeping its progress (D1881's lead break).
+        if (BmAt(model, kid, BmFlexDir()) != 2) {
+            return 0;
+        }
+        if (BmAt(model, kid, BmAlignSelf()) != Flexcross.CaStretch()) {
+            return 0;
+        }
+        if (Boxtree.BxAt(boxes, kid, Boxtree.BfInner()) != Display.ItFlex()) {
+            return 0;
+        }
+        if (Adjoin.AfAt(facts, kid, Adjoin.AfHeightAuto()) != 1) {
+            return 0;
+        }
+        if (BlColClampProgress(tokens, boxes, kid) < 0) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int BlRowItemRest(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int kid, int avail, int room, int inside, int mode, int dir) {
+        // D1886 (B25 (36) r11): `bl-row-item`, but a continuation of a
+        // stretched column item an earlier page broke inside at its
+        // stretched size (`bl-row-col-rest`) is laid out at its rest -- its
+        // whole size (`bl-slice-whole-cell`, `fr-whole`) less its edges and
+        // its progress -- against the room, so it continues from its
+        // unfragmented layout (D1881's `wforced`) and breaks again where that
+        // crosses the room. Content-sized, its centred paragraph was drawn
+        // at the continuation's top; banded at the line's size instead, it
+        // was cut across a page break (css-break-3 4.4).
+        if (inside == 1) {
+            if (BlRowColRest(model, facts, boxes, tokens, kid) == 1) {
+                int rwhole = BlSliceWholeAt(tokens, boxes, kid);
+                int redges = Lu.LuClamp(BmAt(model, kid, BmEdgesBlockStart())) + Lu.LuClamp(BmAt(model, kid, BmEdgesBlockEnd()));
+                int rprog = BlColClampProgress(tokens, boxes, kid);
+                int rforced = (rwhole - redges) - rprog;
+                if ((rwhole > 0) && (rforced > 0)) {
+                    int rf = BlFlexAgain(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, rforced, room, mode, dir);
+                    if (Fragment.FrAt(frags, rf, Fragment.FfBreak()) != Fragment.FrComplete()) {
+                        Fragment.FrWholeSet(frags, rf, rwhole);
+                    }
+                    return rf;
+                }
+            }
+        }
+        return BlRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, inside, mode, dir);
+    }
     internal static int BlRowItemCutAt(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int kid, int avail, int room, int inside, int held, int forced, int mode, int dir) {
         // D1603: `bl-row-item-cut`, a flex container item that is laid out
         // again at a definite content size `forced` (not `lu-none`; CD11's
@@ -15236,7 +15343,7 @@ internal static class Blocklayout {
         if ((inside == 0) && (forced != Lu.LuNone())) {
             f = BlRowItemAt(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, forced, mode, dir);
         } else {
-            f = BlRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, inside, mode, dir);
+            f = BlRowItemRest(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, inside, mode, dir);
         }
         int pageroom = BlPageRoom(tokens, boxes);
         int size = Fragment.FrAt(frags, f, Fragment.FfBlockSize());
@@ -15976,6 +16083,14 @@ internal static class Blocklayout {
                         }
                         if (Port.CellsAt(tokens, gxcell) != gxvalue) {
                             BlTokSet(tokens, gxcell, gxvalue);
+                        }
+                        // D1886: and a broken fragment's whole size.
+                        if ((rs >= 0) && (Fragment.FrWhole(frags, r) > 0)) {
+                            int fwc = BlSliceWholeCell(nb, rb);
+                            int fwv = Fragment.FrWhole(frags, r);
+                            if (Port.CellsAt(tokens, fwc) != fwv) {
+                                BlTokSet(tokens, fwc, fwv);
+                            }
                         }
                     }
                 }

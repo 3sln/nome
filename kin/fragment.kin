@@ -157,6 +157,24 @@
         (return end))
       (return 0))))
 
+;; D1886 (B25 (36) r11): A BROKEN FRAGMENT'S WHOLE SIZE. A fragment that is
+;; not a slice (`ff-band-size` -1) has no band start, so that cell carries the
+;; unfragmented block size of a box laid out at a size its continuation cannot
+;; see (a stretched column flex item of a row line taller than a page, broken
+;; inside): `nome.round` copies it beside the break token
+;; (`bl-slice-whole-cell`), and the row's continuation lays the item out at
+;; its rest again. Nought (every other row) is none.
+(defn ^:pub ^I32 fr-whole-set [^:mut ^Cells frags ^I32 frag ^I32 whole]
+  (if (>= (fr-at frags frag (ff-band-size)) 0)
+    (return 0))
+  (cells-set frags (+ (* frag (fr-stride)) (ff-band-start)) whole)
+  (return 0))
+
+(defn ^:pub ^I32 fr-whole [^Cells frags ^I32 frag]
+  (if (>= (fr-at frags frag (ff-band-size)) 0)
+    (return 0))
+  (return (fr-at frags frag (ff-band-start))))
+
 (defn ^:pub ^I32 fr-sliced-count [^Cells frags]
   (comment "How many fragments show only part of themselves: the slices of")
   (comment "monolithic boxes too tall for their page, and their content.")

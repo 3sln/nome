@@ -1283,6 +1283,13 @@ final class Round {
                         rdTokPut(tokens, sc + 1, Fragment.frAt(frags, r, Fragment.ffStripOffset()) + Fragment.frAt(frags, r, Fragment.ffBlockSize()), log, logon);
                     }
                     rdTokPut(tokens, Blocklayout.blGridReachCell(boxes, box), Fragment.frAt(frags, r, Fragment.ffGridReach()), log, logon);
+                    // D1886: and a broken fragment's whole size
+                    // (`fr-whole`), its continuation's to lay out again.
+                    if (Fragment.frWhole(frags, r) > 0) {
+                        if (Port.cellsLen(tokens) >= Blocklayout.blPendAt(boxes)) {
+                            rdTokPut(tokens, Blocklayout.blSliceWholeCell(boxes, box), Fragment.frWhole(frags, r), log, logon);
+                        }
+                    }
                 }
             }
             // AND A ROW THAT FINISHED UNDOES AN EARLIER ONE THAT

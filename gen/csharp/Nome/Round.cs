@@ -1283,6 +1283,13 @@ internal static class Round {
                         RdTokPut(tokens, sc + 1, Fragment.FrAt(frags, r, Fragment.FfStripOffset()) + Fragment.FrAt(frags, r, Fragment.FfBlockSize()), log, logon);
                     }
                     RdTokPut(tokens, Blocklayout.BlGridReachCell(boxes, box), Fragment.FrAt(frags, r, Fragment.FfGridReach()), log, logon);
+                    // D1886: and a broken fragment's whole size
+                    // (`fr-whole`), its continuation's to lay out again.
+                    if (Fragment.FrWhole(frags, r) > 0) {
+                        if (Port.CellsLen(tokens) >= Blocklayout.BlPendAt(boxes)) {
+                            RdTokPut(tokens, Blocklayout.BlSliceWholeCell(boxes, box), Fragment.FrWhole(frags, r), log, logon);
+                        }
+                    }
                 }
             }
             // AND A ROW THAT FINISHED UNDOES AN EARLIER ONE THAT

@@ -1387,6 +1387,13 @@ func RdTokensIn(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int3
 					RdTokPut(tokens, sc+1, fragment.FrAt(frags, r, fragment.FfStripOffset())+fragment.FrAt(frags, r, fragment.FfBlockSize()), log, logon)
 				}
 				RdTokPut(tokens, blocklayout.BlGridReachCell(boxes, box), fragment.FrAt(frags, r, fragment.FfGridReach()), log, logon)
+				// D1886: and a broken fragment's whole size
+				// (`fr-whole`), its continuation's to lay out again.
+				if fragment.FrWhole(frags, r) > 0 {
+					if port.CellsLen(tokens) >= blocklayout.BlPendAt(boxes) {
+						RdTokPut(tokens, blocklayout.BlSliceWholeCell(boxes, box), fragment.FrWhole(frags, r), log, logon)
+					}
+				}
 			}
 		}
 		// AND A ROW THAT FINISHED UNDOES AN EARLIER ONE THAT

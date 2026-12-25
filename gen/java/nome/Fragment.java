@@ -102,6 +102,19 @@ final class Fragment {
         }
         return 0;
     }
+    public static int frWholeSet(Port.Cells frags, int frag, int whole) {
+        if (frAt(frags, frag, ffBandSize()) >= 0) {
+            return 0;
+        }
+        Port.cellsSet(frags, (frag * frStride()) + ffBandStart(), whole);
+        return 0;
+    }
+    public static int frWhole(Port.Cells frags, int frag) {
+        if (frAt(frags, frag, ffBandSize()) >= 0) {
+            return 0;
+        }
+        return frAt(frags, frag, ffBandStart());
+    }
     public static int frSlicedCount(Port.Cells frags) {
         // How many fragments show only part of themselves: the slices of
         // monolithic boxes too tall for their page, and their content.

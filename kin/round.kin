@@ -108,7 +108,7 @@
                              wm-sideways-lr wm-sideways-rl wm-horizontal-tb wm-physical
                              lg-block-start lg-block-end lg-inline-start lg-inline-end
                              px-top px-right px-bottom px-left]]
-            [nome.fragment :refer [fr-has-baseline fr-at fr-count fl-count fr-append fr-child fr-box-state fr-band-out ff-band-size ff-band-start
+            [nome.fragment :refer [fr-has-baseline fr-at fr-count fl-count fr-append fr-child fr-box-state fr-band-out fr-whole ff-band-size ff-band-start
                                    fr-first-of fr-child-inline fr-child-block
                                    ff-baseline-first ff-box ff-block-size ff-count ff-break
                                    ff-inline-size ff-padding ff-border
@@ -1472,7 +1472,13 @@
                         (rd-tok-put tokens (+ sc 1) (+ (fr-at frags r (ff-strip-offset))
                                                       (fr-at frags r (ff-block-size))) log logon)))
                     (rd-tok-put tokens (bl-grid-reach-cell boxes box)
-                                (fr-at frags r (ff-grid-reach)) log logon))))
+                                (fr-at frags r (ff-grid-reach)) log logon)
+                    (comment "D1886: and a broken fragment's whole size")
+                    (comment "(`fr-whole`), its continuation's to lay out again.")
+                    (if (> (fr-whole frags r) 0)
+                      (if (>= (cells-len tokens) (bl-pend-at boxes))
+                        (rd-tok-put tokens (bl-slice-whole-cell boxes box)
+                                    (fr-whole frags r) log logon))))))
             (comment "AND A ROW THAT FINISHED UNDOES AN EARLIER ONE THAT")
             (comment "STOPPED (D1013): a paragraph that broke at the foot of")
             (comment "one column and ended in the next has both on this page,")

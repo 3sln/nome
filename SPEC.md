@@ -3634,8 +3634,21 @@ again -- the slice's whole size travels beside the band's end in the token
 arena (`bl-slice-whole-cell`) -- and shown from the band's end: a centred
 paragraph 65px down a 160px item whose line starts 50px above the page's
 foot is drawn 15px down the next page, as local headless Chrome draws it (it
-moved whole, D1591's guard). Any other keeps the content-sized layout (and a
-wrapping line moves whole). And a flex row continued past its last line (a finished
+moved whole, D1591's guard). Since D1886 such an item that is a single-line
+`flex-direction: column` whose items do not grow (`bl-row-col-breaks`) is
+not sliced but laid out at that size against the room and kept where it
+breaks (D1881's class C break in its leading alignment space, below, its
+progress kept); its whole size travels in the same cell (`fr-whole`, the
+band start of a fragment that is not a slice), and its continuation is laid
+out at its rest -- that size less its edges and its progress -- against the
+room (`bl-row-item-rest`), so it continues from its unfragmented layout and
+breaks again where that crosses the room: in a row line taller than two
+pages a centred paragraph crossing the second page's foot goes whole to the
+third, where sliced on every page it was cut across the break (local
+headless Chrome draws it whole there too, above it an empty 15px fragment
+of the paragraph's background, which nome does not: no break point lies
+between a box's top and its first line, css-break-3 §4.1). Any other keeps
+the content-sized layout (and a wrapping line moves whole). And a flex row continued past its last line (a finished
 item of a split row laid out from past its end, its token the child count)
 answers its end edge alone (`bl-end-frag`): it read its line table past the
 end, an index panic. Since D1608 an item the split row stretches past its
@@ -3791,7 +3804,13 @@ Leading alignment space can itself span pages (D1816, css-flexbox-1
 the column consumes its available content height and resumes before
 the first item in visual order. This item's offset and those of its
 siblings are reduced by the space already consumed. An item pushed
-whole after earlier items still starts at the next page's top.
+whole after earlier items still starts at the next page's top. Since D1886
+a first item that crosses the room below leading space and cannot break
+there is a class C break before it too, in a column laid out from its
+unfragmented layout or at a flexed size: the item goes whole to the next
+page where the column's offsets put it. Coming back complete, a 500px
+centred column's continuation drew its paragraph cut at the page's foot
+and lost the paragraph's rest and the column's last page.
 A forced break between two items -- the later one's `break-before` or the earlier
 one's `break-after`, as its line reads them (a nested flex container's
 first or last items' included) -- cuts it there whether it fits or not

@@ -1,0 +1,11 @@
+D1886 mutants, each baked into kin on the tree rebased onto af4cd1687, .emit-stamp deleted and
+emitted (the change confirmed in gen/go), then `bb engine` run remotely (kin/scripts/remote-gates
+engine, the whole engine, 7,802 rows), the tree restored with `git checkout -- kin gen`.
+M1 bl-row-col-breaks never answers (the stretched item sliced again)        RED 6   run 51695967016
+M2 bl-row-item-rest never lays a continuation out at its rest                RED 13  run 51696401143
+   (also D1603 e53g/e53i, D1871's three 36row rows, CD11's wrapping row: the
+   broken path now carries them, and content-sized their paragraph moves)
+M3 bl-col-split's leading-space break before a crossing first item off       RED 8   run 51696794845
+M4 nome.round does not copy fr-whole beside the token (pages)                RED 12  run 51697191453
+M5 the multicol column overlay does not copy fr-whole (columns)              RED 1   run 51697568685
+No survivor.

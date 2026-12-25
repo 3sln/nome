@@ -100,6 +100,19 @@ pub fn fr_band_out(frags: &mut crate::port::Cells, frag: i32) -> i32 {
     }
     return 0;
 }
+pub fn fr_whole_set(mut frags: &mut crate::port::Cells, frag: i32, whole: i32) -> i32 {
+    if fr_at(frags, frag, ff_band_size()) >= 0 {
+        return 0;
+    }
+    crate::port::cells_set(frags, (frag * fr_stride()) + ff_band_start(), whole);
+    return 0;
+}
+pub fn fr_whole(frags: &mut crate::port::Cells, frag: i32) -> i32 {
+    if fr_at(frags, frag, ff_band_size()) >= 0 {
+        return 0;
+    }
+    return fr_at(frags, frag, ff_band_start());
+}
 pub fn fr_sliced_count(frags: &mut crate::port::Cells) -> i32 {
     // How many fragments show only part of themselves: the slices of
     // monolithic boxes too tall for their page, and their content.

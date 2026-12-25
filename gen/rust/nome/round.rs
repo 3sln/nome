@@ -1316,6 +1316,13 @@ pub fn rd_tokens_in(frags: &mut crate::port::Cells, mut tokens: &mut crate::port
                     rd_tok_put(tokens, sc + 1, fr_at(frags, r, ff_strip_offset()) + fr_at(frags, r, ff_block_size()), log, logon);
                 }
                 rd_tok_put(tokens, bl_grid_reach_cell(boxes, r#box), fr_at(frags, r, ff_grid_reach()), log, logon);
+                // D1886: and a broken fragment's whole size
+                // (`fr-whole`), its continuation's to lay out again.
+                if fr_whole(frags, r) > 0 {
+                    if crate::port::cells_len(tokens) >= bl_pend_at(boxes) {
+                        rd_tok_put(tokens, bl_slice_whole_cell(boxes, r#box), fr_whole(frags, r), log, logon);
+                    }
+                }
             }
         }
         // AND A ROW THAT FINISHED UNDOES AN EARLIER ONE THAT

@@ -134,6 +134,21 @@ func FrBandOut(frags *port.Cells, frag int32) int32 {
 	return 0
 }
 
+func FrWholeSet(frags *port.Cells, frag int32, whole int32) int32 {
+	if FrAt(frags, frag, FfBandSize()) >= 0 {
+		return 0
+	}
+	port.CellsSet(frags, (frag*FrStride())+FfBandStart(), whole)
+	return 0
+}
+
+func FrWhole(frags *port.Cells, frag int32) int32 {
+	if FrAt(frags, frag, FfBandSize()) >= 0 {
+		return 0
+	}
+	return FrAt(frags, frag, FfBandStart())
+}
+
 func FrSlicedCount(frags *port.Cells) int32 {
 	// How many fragments show only part of themselves: the slices of
 	// monolithic boxes too tall for their page, and their content.
