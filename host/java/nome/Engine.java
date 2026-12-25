@@ -772,6 +772,7 @@ public final class Engine {
             seen = Port.newCells(),
             pairs = Port.newCells(),
             map = Port.newCells(),
+            hs = Port.newCells(),
             // The file's bytes so far when it is held to the end (object
             // streams, encryption, PDF/X, a claim: `pdStreamsFile` 0), which
             // the next window appends to (D1884).
@@ -957,10 +958,24 @@ public final class Engine {
         int rows = Pull.plResident(ends);
         if (Pull.plOver(rows) == 0) return false;
         int a = Port.cellsAt(span, 0), b = Port.cellsAt(span, 1);
+        // D1902: the pages held for `counter(pages)` (no count pass), and the
+        // count pass where the held pages refuse (`pl-held-refused`): nothing
+        // has reached the writer then, so the render runs again.
+        for (int pass = 0; pass < 2; pass++) {
+            int got = eagerWindows(source, medium, file, streamed, src, ends, rows, a, b, pass == 0);
+            if (got >= 0) return got == 1;
+        }
+        return false;
+    }
+
+    /// The eager window loop, the pages held or counted: 1 rendered, 0
+    /// declined, -1 the held pages refused before any byte (D1902).
+    private int eagerWindows(String source, Medium medium, java.io.OutputStream file, boolean streamed, byte[] src, Port.Cells ends, int rows, int a, int b, boolean held) {
         var memo = new GenMemo();
         var w = new GenWindow();
         memo.window = w;
         Pull.plOpen(w.st);
+        if (held) Pull.plHold(w.st);
         while (Pull.plPhase(w.st) < 3) {
             int lo = 0, hi = 0, r = 0;
             while (true) {
@@ -973,7 +988,7 @@ public final class Engine {
                     }
                     int next = Math.min(r + want, rows);
                     int stop = next == rows ? b - a : Pull.plRowEnd(ends, next - 1);
-                    if (Pull.plChunkIn(w.st, src, a + hi, a + stop, hi - lo) != 0) return eagerDecline(w, streamed);
+                    if (Pull.plChunkIn(w.st, src, a + hi, a + stop, hi - lo) != 0) return eagerDecline(w, streamed) ? 1 : 0;
                     hi = stop;
                     r = next;
                 }
@@ -986,17 +1001,21 @@ public final class Engine {
                     d.renderOwned = true;
                     d.resolve(this);
                     d.fillFaces();
-                    if (d.containerRules()) return eagerDecline(w, streamed);
+                    if (d.containerRules()) return eagerDecline(w, streamed) ? 1 : 0;
                     var page = project(d, medium);
-                    if (Pull.plReason(w.st) != 0) return eagerDecline(w, streamed);
-                    if (Pull.plPhase(w.st) == 2 && page != null) emitTo(page, d, file);
-                } else if (Port.cellsLen(w.summary) == 0) return eagerDecline(w, streamed);
+                    if (Pull.plReason(w.st) == Pull.plHeldRefused()) return -1;
+                    if (Pull.plReason(w.st) != 0) return eagerDecline(w, streamed) ? 1 : 0;
+                    if (Pull.plPhase(w.st) == 2 && page != null) {
+                        emitTo(page, d, file);
+                        if (Pull.plReason(w.st) == Pull.plHeldRefused()) return -1;
+                    }
+                } else if (Port.cellsLen(w.summary) == 0) return eagerDecline(w, streamed) ? 1 : 0;
                 int cut = Pull.plAdvance(w.st);
                 if (cut < 0) break;
                 lo += cut;
             }
         }
-        return true;
+        return 1;
     }
 
     /// A layout decline on the eager route: the whole path renders the

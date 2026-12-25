@@ -2470,6 +2470,23 @@
     (cells-set pics 1 (+ (cells-at pics 1) n))
     (return n)))
 
+(defn ^:pub ^I32 pd-pics-held-uses [^:mut ^Cells pics ^I32 page ^Cells body ^Cells ops]
+  (comment "D1902: `pd-pics-uses` for a held page, whose body's names were read")
+  (comment "when it was held (`body`, tidied pairs) and whose margin boxes'")
+  (comment "operators are `ops`: a margin part starts at an operator, so the")
+  (comment "names of the two read apart, tidied together, are the stream's.")
+  (if (< (cells-len pics) 2) (return 0))
+  (let [^Cells uses (new-cells) ^:mut ^I32 k 0]
+    (cells-append uses body 0 (cells-len body))
+    (let [^I32 n (pd-stream-uses ops 0 (cells-len ops) uses)]
+      (while (< k n)
+        (do (cells-push pics page)
+            (cells-push pics (- -2 (cells-at uses (* k 2))))
+            (cells-push pics (cells-at uses (+ (* k 2) 1)))
+            (set k (+ k 1))))
+      (cells-set pics 1 (+ (cells-at pics 1) n))
+      (return n))))
+
 (defn ^I32 pd-pics-page-uses [^Cells pics ^I32 page ^:mut ^Cells uses]
   (comment "Page `page`'s pairs off its rows, in their order (tidy already).")
   (let [^:mut ^I32 r (pd-pics-first pics page)]

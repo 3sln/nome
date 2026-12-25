@@ -1726,3 +1726,150 @@ The inventory (run 51802352359, [summary](data/d1899/inventory-summary.json)):
   element in the skeleton is laid out in every window and is admitted as
   before.
 * EW7 (b)-(e) and EW9's other end-only records.
+## 17. Held pages for `counter(pages)` (D1902, D1903)
+
+Owner decision 2 (2026-12-24): `counter(pages)` by held pages, with a count
+pass only where body content reads a later page. A windowed render no
+longer projects every window twice to learn the total. The page total
+cannot change the page area (D1110: nothing in a margin box moves the
+body), so a window lays out and lowers its body without the total, holds
+each page compactly, and the last window -- where the total is known --
+lays out every page's margin boxes, finishes the held pages and writes
+them. This is D1761-D1769's slice 4 (`dz-hold`, the two-part lowering) put
+into the window writer.
+
+### 17.1 What is held and how it is finished
+
+* **The cursor** (`pl-hold`, cells 25-26; `pl-head` is now 27). A held
+  cursor goes from the measure pass (automatic widths) straight to the
+  write pass, or starts in it (known widths, EW5's block windows):
+  `pl-count-phase` is 2 for a held cursor and 1 otherwise. Cell 24 (the
+  D1898 plain verdict) is set to "cut, no force" -- with no count pass
+  there is no verdict to take, and the last window checks the collision
+  itself (below). `pl-written` is 0 while held: nothing reaches the
+  writer before the last window, so a refusal can re-render.
+* **A window that is not the last** (`mg-held-pass`): no margin box is
+  laid out. The window's page context is checked against the first
+  window's (`pl-held-context`): the geometry rows, the `@page` candidates,
+  the root's writing mode, font size and viewport, the page frames (a head
+  of frames and one body frame repeated), and the running elements and
+  named strings the window's document assigns -- and a window after the
+  first may assign them only on pages it does not write (the head every
+  EW2 window repeats). Its pages are lowered as the first part of D1768's
+  two-part lowering (`pd-lower-run` over the body, state `st` and the ctm
+  stack kept) and deflated with `dz-hold` -- the settled deflate prefix,
+  packed four bytes a cell (`ep-held-pack`) -- into one record a page on
+  the window's ninth writer arena `hs` (`ep-held-store`: the document's
+  page, the flip height, the area's left, the box size, the range of
+  `pairs` its body drew, the lowering state, the ctm stack, the body's
+  resource uses, the packed prefix). No content stream object is written.
+* **The last window** lays out the margin boxes of all T pages with the
+  total known, numbered from the document's first page, into one tape
+  (`mg-pass` on a copy of the cursor with no page accepted before, none
+  skipped, T written, over the page view `mg-held-view` builds for T
+  pages); its own pages take their slice of it, and the held pages' slice
+  goes after the window's geometry behind `pcx-held-margin-marker`. Its
+  emission (`ep-held-finish`, before its own pages) replays each held
+  page in order: the body's first-drawn glyphs into the window's glyph
+  order, the margin tape scanned for glyphs and alphas, the margin boxes
+  lowered from the state the body left, the page's resource uses joined
+  (`pd-pics-held-uses`), `dz-finish` on the held prefix plus the margin's
+  ops, and the content stream object written. The held pages are the
+  file's first content streams, in page order, as in the whole render, so
+  object numbers, the xref, object streams and encryption (one draw, at
+  the end) are the whole render's. The ToUnicode pairs are the whole
+  render's because the margin pairs come from one pass over all T pages.
+  The D1898 collision (the plain glyph where body and margin pairs meet)
+  is checked at the last window against the window's map.
+* **Refusals** (`pl-refuse-held`, reason 8): a page context that differs
+  between windows, a named string or running element a later window
+  assigns on a page it writes, a margin box with a background image or
+  gradient (`mkeys`), an assignment that reaches back (`lag`), a footnote
+  flow, an imposed or sheeted file, a held page whose pictures changed,
+  a held record count that does not match the tape, or the D1898
+  collision. Nothing has reached the writer, so the host renders the
+  document again through the count pass (Go `eagerWindows`/`unitsWindows`,
+  Rust `eager_windows`/`units_windows`, Java/C# `eagerWindows`/
+  `EagerWindows`, each run first held, then counted).
+
+### 17.2 When the count pass still runs
+
+* Where the held pages refuse (above), as the fallback: e.g. a ledger whose
+  subtotal rows set `string-set: statement content()` takes the held route
+  for its measure pass and first window, refuses, and renders through the
+  count pass, byte-identical. So do EW5's documents whose units assign the
+  named strings D1899 carries across a cut (§16): the last window's margin
+  pass would need every window's assignments, which it does not hold.
+* The generator windows (`render_windows`, BG3) keep the count pass: the
+  held route is the eager routes' (EW2's byte route and EW5's loop).
+* Body content that reads a later page (`counter(pages)` in content,
+  `target-*()`) never reaches a window: EW2's byte screen and EW5's census
+  (`er-forward`) refuse it, so it takes the whole path (EW8's pass form).
+
+### 17.3 Bytes
+
+Windowed = whole, byte for byte, on Go: the 3,000-row ledgers in the three
+width forms and the 200-page one, each with object streams, AES-256
+encryption (one counting entropy source), both, an attachment and the
+colour words (`bb bglazy`'s eager rows); the four hosts through `bb
+bglazy`'s driver arm (the ledgers windowed under a node bound the whole
+document breaches, with object streams and encryption); `bb eagerwin
+--loop` on Go and Rust over its 1,751 inputs, D1899's figures unchanged
+([data](data/d1902/eagerwin-loop.txt)); `bb eagerwin --slice`
+([data](data/d1902/eagerwin-slice.txt)); the inventory, 1,834 of 1,834
+byte-identical ([summary](data/d1902/inventory-summary.json)); and the
+measurements below (one SHA-256 a size, main and this change).
+
+### 17.4 CPU and memory
+
+One at a time ([data](data/d1902/measurements.txt); D1897's probes, main
+5dc087cd3 (before D1899) against this change; D1901's stress runs
+overlapped some rows, so instructions are the comparable figure). The
+production route (EW2's byte route), automatic widths:
+
+| | instructions G main | this change | | held store |
+|---|---:|---:|---:|---|
+| Rust 1,977 pages | 842.1 | 570.1 | -32.3% | +33.4 MiB mapped (0.017 MB a page) |
+| Go 1,977 pages | 1,600.2 | 1,081.1 | -32.4% | +23.8 MiB live |
+| Rust 10,724 pages | 3,851.1 | 2,610.4 | -32.2% | +253.4 MiB mapped (0.024 MB a page) |
+| Go 10,724 pages | 7,278.9 | 4,938.3 | -32.2% | +307.0 MiB live |
+| Rust EW5 loop, 1,977 pages | 808.2 | 575.1 | -28.8% | +33.6 MiB mapped |
+
+The cut is the count pass's projection of every window (the plan's
+-33%). The held store is a ledger page's record, 16.8-22.3 KB, on one
+arena that doubles as it grows, so its peak at 10,724 pages is 1.25x
+(Rust's mapped arenas) to 1.5x (Go's slices) the records: 0.024-0.029 MB a
+page against the 0.017 estimated. Storing the records in a byte arena
+sized from the window's page count would take the doubling off.
+
+### 17.5 The guard (D1903)
+
+`bb bglazy`'s eager rows (`kin/scripts/bglazy.go`, `nome.ObserveHeld`):
+every ledger, forced windowed, in every job form, must take the held route
+with no window of phase 1 (the count pass), and the held store at its
+largest must stay under 8,192 cells a held page (a ledger page's record is
+4,200-5,600 cells, 16.8-22.3 KB); EW5's loop over the 200-page ledger the
+same; the named-string ledger must refuse the held pages and render
+through the count pass, = whole.
+
+Mutants, each through `bb bglazy` with the tree committed first: a held
+cursor taking the count pass (`pl-count-phase` answering 1) -- red, the
+plain ledger's render crashes; the Go host never holding EW2's cursor --
+red, two count-pass windows, the bytes still identical; 20,000 cells of
+padding on each held record -- red, 1,636,924 cells for 64 pages, the
+bytes still identical; `mg-held-tables` skipping the string and running
+tables -- red, the named-string ledger held and 3,138 bytes off.
+
+### 17.6 What is left
+
+* The held store's doubling (§17.4): records in a byte arena sized from the
+  window's page count.
+* The generator windows (BG3) still take the count pass; the held route
+  is the eager routes'.
+* A refused held attempt costs its measure pass and the windows before the
+  refusal (the named-string ledger: 3 measure and 1 write window before
+  the count route's 9); a refusal the census could see would skip them.
+* Found, not fixed: an eager ledger whose margin box has a gradient
+  `background-image` is not byte-identical through EW5's loop on main
+  either (forced, 4,054,127 vs 4,100,349 bytes). The held pages refuse it
+  (`mkeys`), so the held route does not touch it.

@@ -1274,6 +1274,9 @@ pub fn pcx_page_count_marker() -> i32 {
 pub fn pcx_page_border_marker() -> i32 {
     return -1149;
 }
+pub fn pcx_held_margin_marker() -> i32 {
+    return -1150;
+}
 pub fn pcx_page_border_stride() -> i32 {
     return 20;
 }

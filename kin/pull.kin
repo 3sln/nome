@@ -109,8 +109,10 @@
 ;; (EW5's block units). Then EW5's three (D1897): the kind of source (0
 ;; byte rows, D1818 and EW2; 1 a resident table's rows, 2 a resident
 ;; block's units), the window's pages (0 for `pw-pages`), and the window
-;; document's spine node.
-(defn ^I32 pl-head [] (return 25))
+;; document's spine node. Then D1902's two: whether the render holds its
+;; pages for `counter(pages)` (1; `pl-hold`) and the digest of the page
+;; context its first window's margin boxes read (0 until one is taken).
+(defn ^I32 pl-head [] (return 27))
 (defn ^:pub ^I32 pl-open [^:mut ^Cells st]
   (cells-drop st 0)
   (cells-fill st (pl-head) 0)
@@ -133,10 +135,22 @@
   (comment "sets to force a cut at every unit edge (D1897).")
   (if (> (cells-at st 22) 0) (return (cells-at st 22)))
   (return (pw-pages)))
+(defn ^:pub ^I32 pl-held [^Cells st]
+  (comment "D1902: 1 when the render holds its pages for `counter(pages)`:")
+  (comment "no count pass, the write pass follows the measure pass (or is the")
+  (comment "first), and its pages are finished when the last window is known.")
+  (if (< (cells-len st) (pl-head)) (return 0))
+  (return (cells-at st 25)))
+(defn ^:pub ^I32 pl-count-phase [^Cells st]
+  (comment "The pass after the measure pass: count (1), or write (2) when the")
+  (comment "pages are held (D1902).")
+  (if (== (pl-held st) 1) (return 2))
+  (return 1))
 (defn ^I32 pl-first [^Cells st]
   (comment "The pass that reads the source: measure, or count where the")
-  (comment "column widths are known before the first row (BG3b 4a).")
-  (if (> (pl-known st) 0) (return 1))
+  (comment "column widths are known before the first row (BG3b 4a), or write")
+  (comment "where the pages are held as well (D1902).")
+  (if (> (pl-known st) 0) (return (pl-count-phase st)))
   (return 0))
 (defn ^:pub ^I32 pl-replays [^Cells st]
   (comment "Does this pass read rows an earlier pass of this render read?")
@@ -160,9 +174,56 @@
 
 (defn ^:pub ^I32 pl-written [^Cells st]
   (comment "Has the write pass committed a window? Its bytes may then be")
-  (comment "with the embedder, so a decline can no longer fall back.")
+  (comment "with the embedder, so a decline can no longer fall back. Never")
+  (comment "while the pages are held (D1902): the file reaches the sink only")
+  (comment "in the last window's emission, which nothing declines after.")
+  (if (== (pl-held st) 1) (return 0))
   (if (and (== (pl-phase st) 2) (> (cells-at st 2) 0)) (return 1))
   (return 0))
+
+(defn ^:pub ^I32 pl-hold [^:mut ^Cells st]
+  (comment "D1902 (owner decision 2, 2026-12-24): THE PAGES HELD FOR")
+  (comment "`counter(pages)`, called by the host right after it opens the")
+  (comment "cursor. The page total is then the only forward fact the windows")
+  (comment "read -- in their margin boxes, never the page area (D1110) -- so")
+  (comment "there is no count pass: each write window's pages are held as")
+  (comment "their bodies' settled deflate prefixes, and the last window, which")
+  (comment "knows the total, lays out every page's margin boxes and finishes")
+  (comment "them. The plain-glyph verdict is the whole's with no forced glyph")
+  (comment "(D1898's cut, `pl-set-plain` -1); a collision is checked at the")
+  (comment "end (`ef-emit-held`), where the render falls back to the count")
+  (comment "pass (`pl-held-refused`).")
+  (cells-set st 25 1)
+  (cells-set st 24 1)
+  (if (== (pl-phase st) 1) (cells-set st 0 2))
+  (return 0))
+
+(defn ^:pub ^I32 pl-held-refused [] (return 8))
+
+(defn ^:pub ^I32 pl-refuse-held [^:mut ^Cells st]
+  (comment "D1902: something the held pages cannot carry (`pl-held-refused`);")
+  (comment "nothing has reached the sink, so the host renders again with the")
+  (comment "count pass.")
+  (cells-set st 8 (pl-held-refused))
+  (return 0))
+
+(defn ^:pub ^I32 pl-held-context [^:mut ^Cells st ^I32 digest]
+  (comment "D1902: the margin boxes of every held page are laid out in the last")
+  (comment "window's page context, so every window's must be its: the first")
+  (comment "window's digest is kept, a later one that differs refuses. Answers")
+  (comment "1 while they agree.")
+  (let [^I32 d (+ 1 (rem digest 16777000))]
+    (if (== (cells-at st 26) 0) (do (cells-set st 26 d) (return 1)))
+    (if (!= (cells-at st 26) d) (do (pl-refuse-held st) (return 0))))
+  (return 1))
+
+(defn ^:pub ^I32 pl-held-total [^:mut ^Cells st]
+  (comment "D1902: in the last held window, the page total -- the pages the")
+  (comment "earlier windows wrote and this one's -- kept as the count pass")
+  (comment "would have kept it (`pl-total`).")
+  (let [^I32 t (+ (cells-at st 2) (- (pl-stop st) (pl-skip st)))]
+    (cells-set st 3 t)
+    (return t)))
 
 (defn ^I32 pl-fold [^:mut ^Cells st ^Blob chunk ^I32 from ^I32 n]
   (let [^:mut ^I32 h (cells-at st 16) ^:mut ^I32 i from]
@@ -334,7 +395,7 @@
             (if (== fixed 1)
               (set known 1)
               (if (== (pl-declared boxes kids model intr grid n) 1) (set known 2)))
-            (if (> known 0) (do (cells-set st 20 known) (cells-set st 0 1)))))
+            (if (> known 0) (let [^I32 kphase (pl-count-phase st)] (cells-set st 20 known) (cells-set st 0 kphase)))))
       (if (!= cols (tm-columns summary)) (return (pl-table-shape)))
       (while (< r n)
         (let [^I32 rb (cells-at model (+ rp r)) ^:mut ^I32 c 0]
@@ -576,7 +637,9 @@
     (cells-set st 2 all-pages)
     (if (== (pl-last st) 1)
       (do (if (== phase 1) (let [^I32 total (cells-at st 2)] (cells-set st 3 total)))
-          (cells-set st 0 (+ phase 1))
+          (if (== phase 0)
+            (let [^I32 next (pl-count-phase st)] (cells-set st 0 next))
+            (cells-set st 0 (+ phase 1)))
           (cells-set st 1 0) (cells-set st 2 0) (cells-set st 4 0)
           (cells-set st 5 0) (cells-set st 6 0) (cells-set st 7 0) (cells-set st 9 0)
           (let [^I32 wp (pl-window st)] (cells-set st 12 (pl-unit-start wp)))
@@ -650,7 +713,9 @@
         (cells-set st 2 all-pages)))
     (if (== (pl-last st) 1)
       (do (if (== phase 1) (let [^I32 total (cells-at st 2)] (cells-set st 3 total)))
-          (cells-set st 0 (+ phase 1))
+          (if (== phase 0)
+            (let [^I32 next (pl-count-phase st)] (cells-set st 0 next))
+            (cells-set st 0 (+ phase 1)))
           (cells-set st 1 0) (cells-set st 2 0) (cells-set st 4 0)
           (cells-set st 5 0) (cells-set st 6 0) (cells-set st 9 0)
           (let [^I32 wp (pl-window st)] (cells-set st 12 (* wp (gr-rows-guess))))

@@ -1009,6 +1009,7 @@ public sealed class Engine {
             seen = Nome.Port.NewCells(),
             pairs = Nome.Port.NewCells(),
             map = Nome.Port.NewCells(),
+            hs = Nome.Port.NewCells(),
             // The file's bytes so far when it is held to the end (object
             // streams, encryption, PDF/X, a claim: `PdStreamsFile` 0), which
             // the next window appends to (D1884).
@@ -1192,10 +1193,24 @@ public sealed class Engine {
         int rows = Nome.Pull.PlResident(ends);
         if (Nome.Pull.PlOver(rows) == 0) return false;
         int a = Nome.Port.CellsAt(span, 0), b = Nome.Port.CellsAt(span, 1);
+        // D1902: the pages held for `counter(pages)` (no count pass), and the
+        // count pass where the held pages refuse (`pl-held-refused`): nothing
+        // has reached the writer then, so the render runs again.
+        for (int pass = 0; pass < 2; pass++) {
+            int got = EagerWindows(source, medium, file, streamed, src, ends, rows, a, b, pass == 0);
+            if (got >= 0) return got == 1;
+        }
+        return false;
+    }
+
+    /// The eager window loop, the pages held or counted: 1 rendered, 0
+    /// declined, -1 the held pages refused before any byte (D1902).
+    private int EagerWindows(string source, Nome.Medium medium, System.IO.Stream file, bool streamed, byte[] src, Nome.Port.Cells ends, int rows, int a, int b, bool held) {
         var memo = new GenMemo();
         var w = new GenWindow();
         memo.window = w;
         Nome.Pull.PlOpen(w.st);
+        if (held) Nome.Pull.PlHold(w.st);
         while (Nome.Pull.PlPhase(w.st) < 3) {
             int lo = 0, hi = 0, r = 0;
             while (true) {
@@ -1208,7 +1223,7 @@ public sealed class Engine {
                     }
                     int next = System.Math.Min(r + want, rows);
                     int stop = next == rows ? b - a : Nome.Pull.PlRowEnd(ends, next - 1);
-                    if (Nome.Pull.PlChunkIn(w.st, src, a + hi, a + stop, hi - lo) != 0) return EagerDecline(w, streamed);
+                    if (Nome.Pull.PlChunkIn(w.st, src, a + hi, a + stop, hi - lo) != 0) return EagerDecline(w, streamed) ? 1 : 0;
                     hi = stop;
                     r = next;
                 }
@@ -1221,17 +1236,21 @@ public sealed class Engine {
                     d.RenderOwned = true;
                     d.Resolve(this);
                     d.FillFaces();
-                    if (d.ContainerRules()) return EagerDecline(w, streamed);
+                    if (d.ContainerRules()) return EagerDecline(w, streamed) ? 1 : 0;
                     var page = Project(d, medium);
-                    if (Nome.Pull.PlReason(w.st) != 0) return EagerDecline(w, streamed);
-                    if (Nome.Pull.PlPhase(w.st) == 2 && page != null) EmitTo(page, d, file);
-                } else if (Nome.Port.CellsLen(w.summary) == 0) return EagerDecline(w, streamed);
+                    if (Nome.Pull.PlReason(w.st) == Nome.Pull.PlHeldRefused()) return -1;
+                    if (Nome.Pull.PlReason(w.st) != 0) return EagerDecline(w, streamed) ? 1 : 0;
+                    if (Nome.Pull.PlPhase(w.st) == 2 && page != null) {
+                        EmitTo(page, d, file);
+                        if (Nome.Pull.PlReason(w.st) == Nome.Pull.PlHeldRefused()) return -1;
+                    }
+                } else if (Nome.Port.CellsLen(w.summary) == 0) return EagerDecline(w, streamed) ? 1 : 0;
                 int cut = Nome.Pull.PlAdvance(w.st);
                 if (cut < 0) break;
                 lo += cut;
             }
         }
-        return true;
+        return 1;
     }
 
     // A layout decline on the eager route: the whole path renders the

@@ -1662,7 +1662,7 @@ pub(crate) struct GenMemo {
 struct GenWindow {
     st: port::Cells,
     summary: port::Cells,
-    pdf: [port::Cells; 8],
+    pdf: [port::Cells; 9],
     // The file's bytes so far when it is held to the end (object streams,
     // encryption, PDF/X, a claim: `pd-streams-file` 0), which the next window
     // appends to (D1884). Empty while the file streams.
@@ -3219,6 +3219,23 @@ impl Engine {
         // D1895: the windows' arenas are pages of their own, given back whole.
         let _mapped = port::mapped_arenas();
         let (a, b) = (port::cells_at(&span, 0) as usize, port::cells_at(&span, 1) as usize);
+        // D1902: the pages held for `counter(pages)` (no count pass), and the
+        // count pass where the held pages refuse (`pl-held-refused`): nothing
+        // has reached the writer then, so the render runs again.
+        for held in [true, false] {
+            if let Some(r) = report.as_deref_mut() { port::cells_drop(&mut r.joined, 0); }
+            let (ok, again) = self.eager_windows(w, streamed, source, m, report.as_deref_mut(), &mut ends, rows, a, b, held);
+            if !again { return ok; }
+        }
+        false
+    }
+
+    /// render_eager's window loop, the pages held or counted; again where the
+    /// held pages refused before any byte (D1902).
+    #[allow(clippy::too_many_arguments)]
+    fn eager_windows(&self, w: &mut dyn std::io::Write, streamed: bool, source: &str, m: Medium, mut report: Option<&mut EagerReport>,
+                     ends: &mut port::Cells, rows: i32, a: usize, b: usize, held: bool) -> (bool, bool) {
+        let src = source.as_bytes();
         let (head, tail) = (&source[..a], &source[b..]);
         let end = |ends: &mut port::Cells, r: i32| -> usize {
             if r == rows { b - a } else { pull::pl_row_end(ends, r - 1) as usize }
@@ -3226,6 +3243,8 @@ impl Engine {
         let mut win = Box::<GenWindow>::default();
         win.streamed = streamed;
         pull::pl_open(&mut win.st);
+        if held { pull::pl_hold(&mut win.st); }
+        let refused = |st: &mut port::Cells| pull::pl_reason(st) == pull::pl_held_refused();
         while pull::pl_phase(&mut win.st) < 3 {
             let (mut lo, mut hi, mut r) = (0usize, 0usize, 0i32);
             loop {
@@ -3238,10 +3257,10 @@ impl Engine {
                         break;
                     }
                     let next = (r + want).min(rows);
-                    let stop = end(&mut ends, next);
+                    let stop = end(ends, next);
                     let base = (hi - lo) as i32;
                     if pull::pl_chunk_in(&mut win.st, src, (a + hi) as i32, (a + stop) as i32, base) != 0 {
-                        return win.eager_decline();
+                        return (win.eager_decline(), false);
                     }
                     hi = stop;
                     r = next;
@@ -3254,33 +3273,35 @@ impl Engine {
                     d.fill_wanted(-1);
                     if d.projects_again() {
                         win = d.gens.window.take().unwrap();
-                        return win.eager_decline();
+                        return (win.eager_decline(), false);
                     }
                     let projection = { let _clock = StageClock::start(); self.project_step(&mut d, m) };
                     let ctl = d.gens.window.as_mut().unwrap();
+                    if refused(&mut ctl.st) { return (false, true); }
                     if pull::pl_reason(&mut ctl.st) != 0 {
                         win = d.gens.window.take().unwrap();
-                        return win.eager_decline();
+                        return (win.eager_decline(), false);
                     }
                     if pull::pl_phase(&mut ctl.st) == 2 {
                         if let Some(mut p) = projection {
                             if let Some(r) = report.as_deref_mut() {
                                 if !r.take(&mut p) {
                                     win = d.gens.window.take().unwrap();
-                                    return win.eager_decline();
+                                    return (win.eager_decline(), false);
                                 }
                             }
                             self.emit_to_unguarded(w, &mut p, &mut d, true);
                         }
                     }
                     win = d.gens.window.take().unwrap();
-                } else if port::cells_len(&win.summary) == 0 { return win.eager_decline(); }
+                    if refused(&mut win.st) { return (false, true); }
+                } else if port::cells_len(&win.summary) == 0 { return (win.eager_decline(), false); }
                 let cut = pull::pl_advance(&mut win.st);
                 if cut < 0 { break; }
                 lo += cut as usize;
             }
         }
-        true
+        (true, false)
     }
 
     fn render_to_unguarded(&self, w: &mut dyn std::io::Write, source: &str, m: Medium) {
@@ -3399,12 +3420,12 @@ impl Engine {
         };
         let mut put = |b: &[u8]| sink.put(b);
         let scope = port::EmissionScope::enter(port::Emission::new(&mut put, &mut *spill));
-        let mut scratch: (port::Cells, [port::Cells; 8], [port::Cells; 3]) = Default::default();
+        let mut scratch: (port::Cells, [port::Cells; 9], [port::Cells; 3]) = Default::default();
         // D1884: a window's `out` is its held file's prefix, which kin keeps
         // after a window that is not the last when the file is held; the
         // last window's `ef-sink-rest` drains it.
         let windowed = d.gens.window.is_some();
-        let (st, [index, sizes, sheets, xref, pics, seen, pairs, cmap], out, carry, marks, mbytes) = match d.gens.window.as_mut() {
+        let (st, [index, sizes, sheets, xref, pics, seen, pairs, cmap, hs], out, carry, marks, mbytes) = match d.gens.window.as_mut() {
             Some(win) => (&mut win.st, &mut win.pdf, &mut win.held, &mut win.carry, &mut win.marks, &mut win.mbytes),
             None => { let (ctl, pdf, [c, mk, mb]) = &mut scratch; (ctl, pdf, &mut out, c, mk, mb) },
         };
@@ -3416,7 +3437,7 @@ impl Engine {
             baseurl.as_bytes(), &mut d.link_rows, &mut paint.tags, out, &mut raster_budget, &mut d.cw[8],
             &mut job, &mut kids, d.pgen.as_mut().unwrap(), &mut d.gcx, &mut p.state,
             &mut paint.plan, &mut d.ut_sizes, &mut d.ut_lens, st, index, sizes, sheets, xref, pics, seen, pairs, cmap,
-            carry, marks, mbytes);
+            carry, marks, mbytes, hs);
         drop(scope);
         d.boxes = Some((boxes, kids, root));
         // Anything the port left in `out` (none while an emission is installed).
@@ -7480,14 +7501,37 @@ impl Engine {
         let node = |u: i32| port::cells_at(&ids, port::cells_at(&units, u * stride));
         let weight = |a: i32, b: i32| (a..b).map(|u| port::cells_at(&units, u * stride + 3)).sum::<i32>();
         let spine_node = port::cells_at(&ids, spine);
+        // D1902: held pages, and the count pass where they refuse (see the Go
+        // host's `renderUnits`).
+        for held in [true, false] {
+            let (ok, windows, again) = self.units_windows(w, streamed, &mut d, &mut idx, &ids, &units, n, kind, pages, spine_node, m, held);
+            if !again { return (ok, windows, None); }
+        }
+        (false, 0, None)
+    }
+
+    /// render_units' window loop over the prepared document, the pages held
+    /// or counted; again where the held pages refused before any byte (D1902).
+    #[allow(clippy::too_many_arguments)]
+    fn units_windows(&self, w: &mut dyn std::io::Write, streamed: bool, d: &mut Document, idx: &mut port::Cells,
+                     ids: &port::Cells, units: &port::Cells, n: i32, kind: i32, pages: i32, spine_node: i32, m: Medium,
+                     held: bool) -> (bool, i32, bool) {
+        use crate::nome::eagerwin as ew;
+        use crate::nome::ewslice as ews;
+        let stride = ew::ew_unit_stride();
+        let node = |u: i32| port::cells_at(ids, port::cells_at(units, u * stride));
+        let weight = |a: i32, b: i32| (a..b).map(|u| port::cells_at(units, u * stride + 3)).sum::<i32>();
         let mut win = Box::<GenWindow>::default();
         win.streamed = streamed;
         pull::pl_open_units(&mut win.st, kind, pages);
+        if held { pull::pl_hold(&mut win.st); }
         let mut windows = 0;
         // D1898: the glyph where the whole document's body and margin pairs
         // meet (see the Go host's `renderUnits`).
         let mut sim = port::Cells::new();
         let (mut body, mut plain) = (-2i32, -2i32);
+        // The held pages' verdict: no forced glyph (`pl-hold`).
+        if held { plain = -1; }
         let (mut snap, mut snap_sum, mut snap_carry) = (port::Cells::new(), port::Cells::new(), port::Cells::new());
         let (mut snap_lo, mut snap_hi) = (0i32, 0i32);
         while pull::pl_phase(&mut win.st) < 3 {
@@ -7511,7 +7555,7 @@ impl Engine {
                         hi = next;
                     }
                 }
-                let (mut wd, mut kept) = d.ew_window_unguarded(&mut idx, lo, hi);
+                let (mut wd, mut kept) = d.ew_window_unguarded(idx, lo, hi);
                 if kind == 2 {
                     let sp = ews::ews_new(&mut kept, spine_node);
                     pull::pl_units_reset(&mut win.st, sp);
@@ -7532,15 +7576,16 @@ impl Engine {
                 let projection = { let _clock = StageClock::start(); self.project_step(&mut wd, m) };
                 win = wd.gens.window.take().unwrap();
                 let why = pull::pl_reason(&mut win.st);
+                if why == pull::pl_held_refused() { d.ew_restore(wd); return (false, 0, true); }
                 if why == pull::pl_grow() {
                     d.ew_restore(wd);
-                    if pull::pl_grow_window(&mut win.st) == 0 { win.eager_decline(); return (false, 0, None); }
+                    if pull::pl_grow_window(&mut win.st) == 0 { win.eager_decline(); return (false, 0, false); }
                     continue;
                 }
                 if why != 0 {
                     d.ew_restore(wd);
                     win.eager_decline();
-                    return (false, 0, None);
+                    return (false, 0, false);
                 }
                 if pull::pl_phase(&mut win.st) == 1 {
                     let mut u = match projection { Some(p) => p.uni, None => std::mem::take(&mut win.uni) };
@@ -7550,12 +7595,14 @@ impl Engine {
                         let got = emitfile::ef_plain_collision(&mut sim, &mut p.uni, &mut win.st);
                         if got > -2 && got != plain {
                             d.ew_restore(wd);
+                            if held { return (false, 0, true); }
                             win.eager_decline();
-                            return (false, 0, None);
+                            return (false, 0, false);
                         }
                         wd.gens = GenMemo { window: Some(win), ..Default::default() };
                         self.emit_to_unguarded(w, &mut p, &mut wd, true);
                         win = wd.gens.window.take().unwrap();
+                        if pull::pl_reason(&mut win.st) == pull::pl_held_refused() { d.ew_restore(wd); return (false, 0, true); }
                         windows += 1;
                     }
                 }
@@ -7575,12 +7622,12 @@ impl Engine {
             }
             if pull::pl_phase(&mut win.st) == 2 && plain == -2 {
                 let total = pull::pl_total(&mut win.st);
-                plain = self.units_plain(&mut d, &mut idx, m, &snap, &snap_sum, &snap_carry, snap_lo, snap_hi, body, total);
+                plain = self.units_plain(d, idx, m, &snap, &snap_sum, &snap_carry, snap_lo, snap_hi, body, total);
                 pull::pl_set_plain(&mut win.st, plain);
                 sim = port::Cells::new();
             }
         }
-        (true, windows, None)
+        (true, windows, false)
     }
 
     /// D1898's verdict for the write pass (see the Go host's `unitsPlain`):

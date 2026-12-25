@@ -2961,6 +2961,27 @@ pub fn pd_pics_uses(mut pics: &mut crate::port::Cells, page: i32, ops: &mut crat
     crate::port::cells_set(pics, 1, crate::port::cells_at(pics, 1) + n);
     return n;
 }
+pub fn pd_pics_held_uses(mut pics: &mut crate::port::Cells, page: i32, body: &mut crate::port::Cells, ops: &mut crate::port::Cells) -> i32 {
+    // D1902: `pd-pics-uses` for a held page, whose body's names were read
+    // when it was held (`body`, tidied pairs) and whose margin boxes'
+    // operators are `ops`: a margin part starts at an operator, so the
+    // names of the two read apart, tidied together, are the stream's.
+    if crate::port::cells_len(pics) < 2 {
+        return 0;
+    }
+    let uses: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut k: i32 = 0;
+    crate::port::cells_append(uses, body, 0, crate::port::cells_len(body));
+    let n: i32 = pd_stream_uses(ops, 0, crate::port::cells_len(ops), uses);
+    while k < n {
+        crate::port::cells_push(pics, page);
+        crate::port::cells_push(pics, -2 - crate::port::cells_at(uses, k * 2));
+        crate::port::cells_push(pics, crate::port::cells_at(uses, (k * 2) + 1));
+        k += 1;
+    }
+    crate::port::cells_set(pics, 1, crate::port::cells_at(pics, 1) + n);
+    return n;
+}
 pub(crate) fn pd_pics_page_uses(pics: &mut crate::port::Cells, page: i32, mut uses: &mut crate::port::Cells) -> i32 {
     // Page `page`'s pairs off its rows, in their order (tidy already).
     let mut r: i32 = pd_pics_first(pics, page);

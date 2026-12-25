@@ -21,7 +21,7 @@
 ;; them, so the glyphs and alphas are read off each tape as it is made --
 ;; the same tapes, read in the same order, so the same lists.
 (ns nome.emitloop
-  (:require [nome.pull :refer [pl-skip pl-stop pl-offset pl-plain-cut pl-plain-force]] [nome.formpaint :refer [fp-build fp-shells fp-fields fp-field-of fp-alternate]]
+  (:require [nome.pull :refer [pl-skip pl-stop pl-offset pl-plain-cut pl-plain-force pl-held pl-last pl-refuse-held]] [nome.formpaint :refer [fp-build fp-shells fp-fields fp-field-of fp-alternate]]
             [nome.layoutfill :refer [lo-order-ranks]]
             [nome.acroform :refer [af-widgets af-w af-w-set af-button afw-page afw-el afw-kind afw-x afw-y afw-w afw-h afw-box
                                    afw-cur-at afw-cur-len afw-alt-at afw-alt-len afw-da-size afw-da-colour afw-da-font af-margin]]
@@ -69,7 +69,7 @@
                                       dl-glyph-count dl-glyph-id dl-glyph-size dl-owner dl-arg dl-put-fill dl-put-tile
                                       dl-clip-push dl-clip-pop dl-curve-clip dl-transform dl-untransform]]
             [nome.raster :refer [ra-nonzero]]
-            [nome.pdfdl :refer [pd-draws-nothing pd-image-stride pd-kind-vector pd-vector-kind pd-tagged-ops pd-colour-ops pd-shift pd-alpha pd-width-span pd-annot-stride pd-index-zlib pd-pattern-stride pd-font-prepare pd-stream-dict pd-flush-most pd-pics-uses
+            [nome.pdfdl :refer [pd-draws-nothing pd-image-stride pd-kind-vector pd-vector-kind pd-tagged-ops pd-colour-ops pd-shift pd-alpha pd-width-span pd-annot-stride pd-index-zlib pd-pattern-stride pd-font-prepare pd-stream-dict pd-flush-most pd-pics-uses pd-pics-held-uses pd-stream-uses
                                 pd-lower-begin pd-lower-run pd-lower-end pd-lower-head pd-open-form]]
             [nome.deflate :refer [dz-zlib dz-hold dz-finish dz-held-head dz-held-unwind]]
             [nome.running :refer [rn-bg-oracle]]
@@ -77,7 +77,7 @@
             [nome.tagged :refer [st-build st-owner st-annotation st-enabled]]
             [nome.para :refer [pa-uni-face]]
             [nome.pdfwrite :refer [pw-int pw-open pw-close pw-stream pw-flush-over]]
-            [nome.pagectx :refer [pcx-geo-stride pcx-geo-box-width
+            [nome.pagectx :refer [pcx-held-margin-marker pcx-geo-stride pcx-geo-box-width
                                   pcx-geo-box-height pcx-geo-area-left
                                   pcx-geo-area-top pcx-geo-area-width pcx-geo-area-height pcx-footnote-tape-marker
                                   pcx-geo-base pcx-page-bg pcx-page-bgi-start pcx-page-bgi-stride
@@ -1358,6 +1358,260 @@
                       (panic "D1768 oracle: a page's body lowered alone leaves another budget or picture index"))))))))))
     (return svg)))
 
+;; D1902 (owner decision 2, 2026-12-24): HELD PAGES FOR `counter(pages)`. A
+;; windowed render whose only forward fact is the page total in its margin
+;; boxes (`pl-hold`) has no count pass: a write window that is not the last
+;; lays out no margin box (`mg-held-pass`) and keeps each page instead of
+;; writing it -- its body's settled deflate prefix (D1762's `dz-hold`, the
+;; window behind the cut unwound at the finish, D1763), packed four bytes a
+;; cell, and the few cells the page's margin boxes continue from: the
+;; lowering state at the cut (D1768's `st` and transform stack), the resource
+;; names the body uses (`pd-stream-uses`, tidied), the page's numbers and box,
+;; and which glyphs its body first drew. The last window, which knows the
+;; total, lays out every page's margin boxes (the held ones in a section of
+;; `geo` of their own) and finishes the held pages before its own: each
+;; margin part scanned, lowered from the carried state, `dz-finish`ed onto
+;; the prefix -- `dz-zlib` of the page's whole stream, which D1769 proved on
+;; every page -- and written as the content stream object it would have been,
+;; in page order, so the object numbers, the xref, an object stream and an
+;; encryption are the whole render's. The glyphs' first-use order is the
+;; whole render's too: the held bodies' first draws and the margin boxes'
+;; are merged page by page (`ep-scan-held`).
+
+(defn ^:pub ^I32 ep-held-mode [^Cells cursor-state]
+  (comment "0: the pages are not held; 1: held, a window that keeps its pages;")
+  (comment "2: held, the last window, which finishes them (D1902).")
+  (if (== (pl-held cursor-state) 0) (return 0))
+  (if (== (pl-last cursor-state) 1) (return 2))
+  (return 1))
+
+(defn ^I32 ep-hold-for [^I32 hmode]
+  (comment "Whether a page's body is held as it is lowered: always while a held")
+  (comment "render keeps its pages, else D1769's switch.")
+  (if (== hmode 1) (return 1))
+  (return (ep-hold-on)))
+
+(defn ^I32 ep-pics-rows [^Cells pics]
+  (if (< (cells-len pics) 2) (return 0))
+  (return (cells-at pics 1)))
+
+(defn ^:pub ^I32 ep-held-pack [^Cells held ^:mut ^Cells out]
+  (comment "`dz-hold`'s record onto `out`: its cell count, its header cells as")
+  (comment "they are, then its bytes four a cell -- the top byte less 128 times")
+  (comment "2^24 plus the three below it, which is every I32 exactly once.")
+  (let [^I32 hdr (dz-held-head) ^I32 n (cells-len held) ^:mut ^I32 i hdr]
+    (cells-push out n)
+    (cells-append out held 0 hdr)
+    (while (< i n)
+      (let [^I32 b0 (cells-at held i)
+            ^:mut ^I32 b1 0 ^:mut ^I32 b2 0 ^:mut ^I32 b3 0]
+        (if (< (+ i 1) n) (set b1 (cells-at held (+ i 1))))
+        (if (< (+ i 2) n) (set b2 (cells-at held (+ i 2))))
+        (if (< (+ i 3) n) (set b3 (cells-at held (+ i 3))))
+        (cells-push out (+ (* (- b3 128) 16777216) (+ (* b2 65536) (+ (* b1 256) b0))))
+        (set i (+ i 4))))
+    (return (+ 1 (+ hdr (quot (+ (- n hdr) 3) 4))))))
+
+(defn ^I32 ep-byte-low [^I32 v]
+  (let [^:mut ^I32 r (rem v 256)]
+    (if (< r 0) (set r (+ r 256)))
+    (return r)))
+
+(defn ^:pub ^I32 ep-held-unpack [^Cells src ^I32 at ^:mut ^Cells held]
+  (comment "`ep-held-pack`'s record at `at` back into `held`. Answers the")
+  (comment "cells it read.")
+  (cells-drop held 0)
+  (let [^I32 hdr (dz-held-head) ^I32 n (cells-at src at) ^:mut ^I32 i hdr
+        ^:mut ^I32 j (+ (+ at 1) hdr)]
+    (cells-append held src (+ at 1) hdr)
+    (while (< i n)
+      (let [^I32 v (cells-at src j) ^I32 b0 (ep-byte-low v)
+            ^I32 v1 (quot (- v b0) 256) ^I32 b1 (ep-byte-low v1)
+            ^I32 v2 (quot (- v1 b1) 256) ^I32 b2 (ep-byte-low v2)
+            ^I32 b3 (+ (quot (- v2 b2) 256) 128)]
+        (cells-push held b0)
+        (if (< (+ i 1) n) (cells-push held b1))
+        (if (< (+ i 2) n) (cells-push held b2))
+        (if (< (+ i 3) n) (cells-push held b3))
+        (set i (+ i 4))
+        (set j (+ j 1))))
+    (return (- j at))))
+
+;; A held page's record in `hs` (cell 0 counts them): its length, the
+;; document's page number, the window's, the flip height, the area's left,
+;; the box's width and height, the range of `pairs` its body first drew, the
+;; lowering state (`pd-lower-head` cells), the transform stack (its length
+;; first), the body's resource names (likewise), then the packed prefix.
+(defn ^I32 ep-hr-dpage [] (return 1))
+(defn ^I32 ep-hr-page [] (return 2))
+(defn ^I32 ep-hr-flip [] (return 3))
+(defn ^I32 ep-hr-left [] (return 4))
+(defn ^I32 ep-hr-bw [] (return 5))
+(defn ^I32 ep-hr-bh [] (return 6))
+(defn ^I32 ep-hr-pa [] (return 7))
+(defn ^I32 ep-hr-pb [] (return 8))
+(defn ^I32 ep-hr-st [] (return 9))
+
+(defn ^:pub ^I32 ep-held-store [^:mut ^Cells hs ^Cells held ^Cells st ^Cells ctm ^Cells uses
+                                ^I32 dpage ^I32 page ^I32 flip ^I32 left ^I32 bw ^I32 bh
+                                ^I32 pa ^I32 pb]
+  (comment "One held page's record onto `hs` (above). Answers its length.")
+  (if (== (cells-len hs) 0) (cells-push hs 0))
+  (let [^I32 at (cells-len hs) ^:mut ^I32 k 0]
+    (cells-push hs 0)
+    (cells-push hs dpage) (cells-push hs page) (cells-push hs flip) (cells-push hs left)
+    (cells-push hs bw) (cells-push hs bh) (cells-push hs pa) (cells-push hs pb)
+    (while (< k (pd-lower-head)) (do (cells-push hs (cells-at st k)) (set k (+ k 1))))
+    (cells-push hs (cells-len ctm)) (cells-append hs ctm 0 (cells-len ctm))
+    (cells-push hs (cells-len uses)) (cells-append hs uses 0 (cells-len uses))
+    (ep-held-pack held hs)
+    (cells-set hs at (- (cells-len hs) at))
+    (cells-set hs 0 (+ (cells-at hs 0) 1))
+    (return (cells-at hs at))))
+
+(defn ^:pub ^I32 ep-held-base [^Cells geo]
+  (comment "Where the held pages' margin tape starts in `geo` (after")
+  (comment "`pcx-held-margin-marker`, `pj-held-section`), or -1: no held page")
+  (comment "has a margin box.")
+  (let [^I32 n (cells-len geo)]
+    (if (< n 2) (return -1))
+    (let [^I32 at (cells-at geo (- n 1))]
+      (if (or (< at 0) (>= at (- n 1))) (return -1))
+      (if (!= (cells-at geo at) (pcx-held-margin-marker)) (return -1))
+      (return (+ at 1)))))
+
+(defn ^I32 ep-scan-held [^Cells tape ^I32 first ^I32 stop ^Blobs faces ^I32 gspan
+                         ^:mut ^Cells alphas ^:mut ^Cells aseen ^:mut ^Cells mseen
+                         ^:mut ^Cells kseen ^:mut ^Cells rseen ^:mut ^Cells order]
+  (comment "`ep-scan-page` over a held page's margin boxes at the finish, its")
+  (comment "glyphs also noted in the replayed first-use `order` (`rseen`): a")
+  (comment "glyph a later held body drew first is this page's first use.")
+  (let [^I32 nfaces (blobs-len faces) ^:mut ^I32 at first]
+    (while (< at stop)
+      (do (let [^I32 op (dl-op tape at)]
+            (if (== op (dl-mask-push))
+              (ep-note-mask alphas mseen (- 0 (+ (* (dl-arg tape at 0) 2) (dl-arg tape at 1) 1))))
+            (if (and (== op (dl-fill)) (== (pd-draws-nothing tape at) 0))
+              (ep-note-alpha alphas aseen (pd-alpha (dl-fill-colour tape at))))
+            (if (== op (dl-group))
+              (let [^I32 ga (rem (dl-group-alpha tape at) 256)]
+                (if (< ga 0)
+                  (ep-note-alpha alphas aseen (+ ga 256))
+                  (ep-note-alpha alphas aseen ga))))
+            (if (or (== op (dl-glyphs)) (== op 29))
+              (let [^I32 gf (dl-glyph-font tape at)
+                    ^I32 ng (dl-glyph-count tape at)
+                    ^:mut ^I32 g 0]
+                (ep-note-alpha alphas aseen (pd-alpha (dl-glyph-colour tape at)))
+                (if (and (>= gf 0) (< gf nfaces))
+                  (while (< g ng)
+                    (do (let [^I32 id (dl-glyph-id tape at g)]
+                          (if (and (>= id 0) (< id gspan))
+                            (let [^I32 key (+ (* gf gspan) id)]
+                              (if (== (cells-at kseen key) 0)
+                                (let [^Blob face (blobs-at faces gf)]
+                                  (cells-set kseen key (+ (pf-width face id) 1))))
+                              (if (== (cells-at rseen key) 0)
+                                (do (cells-set rseen key 1)
+                                    (cells-push order gf)
+                                    (cells-push order id))))))
+                        (set g (+ g 1))))))))
+          (set at (dl-next tape at)))))
+  (return 0))
+
+(defn ^:pub ^I32 ep-held-check [^Cells hs ^Cells geo ^Cells pairs ^Cells xref]
+  (comment "Can the last window finish the held pages? Every record's glyph")
+  (comment "range follows the one before it and they cover `pairs` (nothing")
+  (comment "else drew a glyph, as an SVG form's would), the held margin tape")
+  (comment "has a page each, and the file is begun. 1 or 0.")
+  (let [^I32 n (cells-at hs 0) ^I32 base (ep-held-base geo) ^:mut ^I32 r 1
+        ^:mut ^I32 k 0 ^:mut ^I32 next 0]
+    (if (== (cells-len xref) 0) (return 0))
+    (if (and (>= base 0) (!= (cells-at geo base) n)) (return 0))
+    (while (< k n)
+      (do (if (!= (cells-at hs (+ r (ep-hr-pa))) next) (return 0))
+          (set next (cells-at hs (+ r (ep-hr-pb))))
+          (set r (+ r (cells-at hs r)))
+          (set k (+ k 1))))
+    (if (!= next (cells-len pairs)) (return 0)))
+  (return 1))
+
+(defn ^:pub ^I32 ep-held-finish [^Cells hs ^Cells geo ^Blobs faces ^I32 gspan
+                                 ^:mut ^Cells alphas ^:mut ^Cells aseen ^:mut ^Cells mseen
+                                 ^:mut ^Cells kseen ^:mut ^Cells pairs
+                                 ^Cells imgrows ^I32 bgbase ^:mut ^Cells patterns
+                                 ^:mut ^Cells gforms ^:mut ^Cells gbytes ^:mut ^Cells tags
+                                 ^:mut ^Cells xform ^:mut ^Cells pics ^:mut ^Cells pindex
+                                 ^:mut ^Cells psizes ^:mut ^Cells out ^:mut ^Cells xref ^I32 flush
+                                 ^:mut ^Cells cursor-state]
+  (comment "The held pages (`hs`) finished and written, in page order, before")
+  (comment "the last window's own (above). Answers 1, or 0 having refused the")
+  (comment "held pages (`ep-held-check`) before writing a byte.")
+  (if (== (ep-held-check hs geo pairs xref) 0)
+    (do (pl-refuse-held cursor-state) (return 0)))
+  (let [^I32 n (cells-at hs 0) ^I32 base (ep-held-base geo) ^I32 nfaces (blobs-len faces)
+        ^Cells rseen (new-cells) ^Cells order (new-cells) ^Cells mt (new-cells)
+        ^Cells st (new-cells) ^Cells ctm (new-cells) ^Cells body (new-cells)
+        ^Cells mops (new-cells) ^Cells held (new-cells) ^Cells fin (new-cells)
+        ^:mut ^I32 r 1 ^:mut ^I32 k 0]
+    (cells-fill rseen (* nfaces gspan) 0)
+    (while (< k n)
+      (let [^I32 dpage (cells-at hs (+ r (ep-hr-dpage))) ^I32 page (cells-at hs (+ r (ep-hr-page)))
+            ^I32 flip (cells-at hs (+ r (ep-hr-flip))) ^I32 left (cells-at hs (+ r (ep-hr-left)))
+            ^I32 pa (cells-at hs (+ r (ep-hr-pa))) ^I32 pb (cells-at hs (+ r (ep-hr-pb)))
+            ^I32 cat (+ (+ r (ep-hr-st)) (pd-lower-head))
+            ^I32 ncm (cells-at hs cat) ^I32 uat (+ (+ cat 1) ncm) ^I32 nus (cells-at hs uat)
+            ^:mut ^I32 i pa]
+        (comment "The glyphs this page's body drew first, then its margin boxes'.")
+        (while (< i pb)
+          (let [^I32 key (+ (* (cells-at pairs i) gspan) (cells-at pairs (+ i 1)))]
+            (if (== (cells-at rseen key) 0)
+              (do (cells-set rseen key 1)
+                  (cells-push order (cells-at pairs i))
+                  (cells-push order (cells-at pairs (+ i 1)))))
+            (set i (+ i 2))))
+        (cells-drop mt 0)
+        (if (>= base 0)
+          (let [^I32 m0 (+ base (cells-at geo (+ (+ base k) 1)))
+                ^I32 m1 (+ base (cells-at geo (+ (+ base k) 2)))]
+            (cells-append mt geo m0 (- m1 m0))))
+        (ep-scan-held mt 0 (cells-len mt) faces gspan alphas aseen mseen kseen rseen order)
+        (comment "The margin boxes lowered from the state the body left.")
+        (cells-drop st 0)
+        (cells-append st hs (+ r (ep-hr-st)) (pd-lower-head))
+        (cells-drop ctm 0)
+        (cells-append ctm hs (+ cat 1) ncm)
+        (cells-drop body 0)
+        (cells-append body hs (+ uat 1) nus)
+        (cells-drop mops 0)
+        (pd-lower-run mt 0 (cells-len mt) flip imgrows bgbase page patterns mops gforms
+                      gbytes left kseen tags xform pics st ctm)
+        (pd-lower-end gforms gbytes mops st)
+        (pd-pics-held-uses pics dpage body mops)
+        (ep-held-unpack hs (+ (+ uat 1) nus) held)
+        (let [^Cells win (new-cells) ^Cells zst (new-cells) ^Cells hd (new-cells)
+              ^Cells prev (new-cells) ^Cells best (new-cells) ^Cells toks (new-cells)
+              ^Cells res (new-cells) ^Cells tab (new-cells)]
+          (cells-drop fin 0)
+          (if (!= (dz-finish held mops fin win zst hd prev best toks res tab) 0)
+            (panic "held pages: a held page's prefix does not finish")))
+        (comment "The page's content stream object, as `ep-flush-window-file`")
+        (comment "writes one into a begun file.")
+        (let [^I32 slen (cells-len fin) ^I32 obj (pw-open out xref)]
+          (pd-stream-dict out slen 1)
+          (pw-stream out fin)
+          (pw-close out)
+          (if (== flush 1) (pw-flush-over out xref (pd-flush-most)))
+          (cells-push pindex (- -1 obj))
+          (cells-push pindex (pd-index-zlib slen)))
+        (cells-push psizes (cells-at hs (+ r (ep-hr-bw))))
+        (cells-push psizes (cells-at hs (+ r (ep-hr-bh))))
+        (set r (+ r (cells-at hs r)))
+        (set k (+ k 1))))
+    (cells-drop pairs 0)
+    (cells-append pairs order 0 (cells-len order))
+    (return 1)))
+
 (defn ^:pub ^I32 ep-pages-fields [^Cells steps ^Cells colours ^Cells borders
                            ^Cells radii ^Cells images ^Cells lattice
                            ^Cells index ^Cells placed ^Cells windows
@@ -1392,7 +1646,7 @@
                          limit-budget fields xform psheet wrap (new-cells) (new-cells) 0 (new-cells) (new-cells)
                          (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
                          (bytes-blob (new-bytes)) (new-cells) (new-cells) (new-cells)
-                         (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
+                         (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
 
 (defn ^I32 ep-project-tapes [^Cells steps ^Cells index ^Cells shapes ^Cells bands
                              ^Cells texts ^Cells packed ^Cells active ^Cells keys ^Cells vals ^Cells colours ^Cells borders
@@ -1451,7 +1705,7 @@
                            ^Blob t ^Cells rows ^Cells font-sizes ^Cells lens
         ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst ^:mut ^Cells zhead
         ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks ^Cells uni
-        ^Cells cursor-state ^:mut ^Cells kseen ^:mut ^Cells pairs]
+        ^:mut ^Cells cursor-state ^:mut ^Cells kseen ^:mut ^Cells pairs ^:mut ^Cells hs]
   (comment "`ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each")
   (comment "window's content streams written into it as the window flushes.")
   (comment "Every page's display list as a content stream: the area moved")
@@ -1506,7 +1760,8 @@
         ^Cells otexts (new-cells) ^Cells opacked (new-cells)
         ^:mut ^I32 replay 0 ^:mut ^I32 first-row 0
         ^I32 dims (- (cells-len recipe) 3) ^:mut ^I32 base 0
-        ^:mut ^I32 pg 0]
+        ^:mut ^I32 pg 0
+        ^I32 hmode (ep-held-mode cursor-state) ^:mut ^I32 hpa 0 ^:mut ^I32 hpics 0]
     (comment "Both tables cleared in one growth each (`cells-fill`): `kseen` is")
     (comment "a face's whole glyph span, ~1M cells for fourteen faces, and a")
     (comment "push a cell was the largest allocation a small document made.")
@@ -1533,6 +1788,14 @@
         (set base (cells-len wix))
         (cells-fill wix (bx-count boxes) -1)
         (cells-push wix base) (cells-push wix (db-slot-marker))))
+    (comment "D1902: THE HELD PAGES FINISHED FIRST, in the last window of a render")
+    (comment "that holds them, before this window's own: their streams are the")
+    (comment "file's first objects, in page order (`ep-held-finish`).")
+    (if (and (== hmode 2) (> (cells-len hs) 0))
+      (if (== (ep-held-finish hs geo faces gspan alphas aseen mseen kseen pairs imgrows bgbase
+                              patterns gforms gbytes tags xform pics pindex psizes out xref flush
+                              cursor-state) 0)
+        (return pages)))
     (while (< pg pages)
       (do
         (if (== (rem pg (ep-window-pages)) 0)
@@ -1596,6 +1859,7 @@
           (if (<= mlen (cells-len tape)) (cells-append msuf tape (- (cells-len tape) mlen) mlen))
           (set svg (ep-lower-page-parts tape mlen radii images geo prog pg pidbase bgbase faces
                                         svgprepared svg imgrows imgbytes page-budget (sk-of (sk-filter-dpi)) vidx pidx zout ztmp zst zhead zprev zbest ztoks))
+          (set hpa (cells-len pairs))
           (let [^I32 b0 (ep-margin-split tape mlen msuf)]
             (if (>= b0 0)
               (do (si-picture-refs tape 0 b0 bgbase live)
@@ -1617,7 +1881,7 @@
                 ^I32 bw (ep-page-geo geo prog pg (pcx-geo-box-width))
                 ^I32 bh (ep-page-geo geo prog pg (pcx-geo-box-height))
                 ^I32 smarks (pcx-page-sheet geo pg 0) ^I32 sbleed (pcx-page-sheet geo pg 1)
-                ^I32 hold (ep-hold-on)
+                ^I32 hold (ep-hold-for hmode)
                 ^:mut ^I32 sheeted 0]
             (if (> (af-widgets fields) 0) (ep-form-split tape fields radii pg subs sidx))
             (pd-shift shift left)
@@ -1639,6 +1903,7 @@
                     (do (ep-split-oracle tape (cells-at osplits si) head (ep-flip geo prog pg) imgrows bgbase pg
                                          patterns gforms gbytes left kseen tags xform pics)
                         (set si (+ si 1))))))
+              (set hpics (ep-pics-rows pics))
               (if (>= split 0)
                 (ep-lower-parts tape split lbody (ep-flip geo prog pg) imgrows bgbase pg patterns ops
                                 gforms gbytes left kseen tags xform pics lst lctm head held hold)
@@ -1651,23 +1916,35 @@
               (comment "D1769: the held body finished with the margin boxes'")
               (comment "operators (and a sheet's close) is the stream the window")
               (comment "is about to deflate, or the oracle stops here.")
-              (if (> (cells-len held) 0)
+              (if (and (> (cells-len held) 0) (!= hmode 1))
                 (let [^I32 count (cells-len held) ^I32 offset (ep-held-spill held)]
                   (if (>= offset 0)
                     (do (cells-release held)
                         (ep-held-reload offset count held)))
                   (if (!= (ep-hold-finish head ops (cells-at lst (pd-lower-head)) held) 0)
                     (panic "held-page oracle: a page's held body finished with its margin boxes is not the page's stream"))))
-              (if (>= (ep-page-window head ops win wspans) (ep-window-pages))
-                (ep-flush-window-file win wspans streams pindex whole zout ztmp zst zhead zprev zbest ztoks out xref flush))
-              (if (== sheeted 1)
-                (do (cells-push psizes (im-sheet-width (im-cut) 1 bw sbleed smarks))
-                    (cells-push psizes (im-sheet-height (im-cut) 1 bh sbleed smarks)))
-                (do (cells-push psizes bw)
-                    (cells-push psizes bh))))))
+              (comment "D1902: a held render's page that is not the last window's is")
+              (comment "kept, not written: its body's settled deflate prefix, the")
+              (comment "lowering state the margin boxes continue from, the names its")
+              (comment "body uses and the glyphs it first drew (`ep-held-store`).")
+              (if (== hmode 1)
+                (let [^Cells uses (new-cells)]
+                  (if (or (or (== (cells-len held) 0) (== sheeted 1))
+                          (or (> (cells-len sidx) 0) (!= (ep-pics-rows pics) hpics)))
+                    (pl-refuse-held cursor-state))
+                  (pd-stream-uses ops 0 (cells-len ops) uses)
+                  (ep-held-store hs held lst lctm uses (+ page-offset pg) pg (ep-flip geo prog pg)
+                                 left bw bh hpa (cells-len pairs)))
+                (do (if (>= (ep-page-window head ops win wspans) (ep-window-pages))
+                      (ep-flush-window-file win wspans streams pindex whole zout ztmp zst zhead zprev zbest ztoks out xref flush))
+                    (if (== sheeted 1)
+                      (do (cells-push psizes (im-sheet-width (im-cut) 1 bw sbleed smarks))
+                          (cells-push psizes (im-sheet-height (im-cut) 1 bh sbleed smarks)))
+                      (do (cells-push psizes bw)
+                          (cells-push psizes bh))))))))
         (comment "D1756: the names the page's finished operators use, which are")
         (comment "its `/Resources` (`pd-pics-uses`).")
-        (pd-pics-uses pics (+ page-offset pg) ops)))
+        (if (!= hmode 1) (pd-pics-uses pics (+ page-offset pg) ops))))
         (set pg (+ pg 1))))
     (if (> (cells-len wspans) 0)
       (ep-flush-window-file win wspans streams pindex whole zout ztmp zst zhead zprev zbest ztoks out xref flush))

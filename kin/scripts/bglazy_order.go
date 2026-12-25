@@ -759,3 +759,7 @@ func init() {
 
 // Only the bglazy build can inspect the host's actual row storage.
 func ObserveWindow(f func([]byte, int32, int32)) { windowProbe = f }
+
+// ObserveHeld sets heldProbe (D1903): each eager window loop that renders,
+// whether it held its pages, and the held store's largest pages and cells.
+func ObserveHeld(f func(bool, int32, int32)) { heldProbe = f }

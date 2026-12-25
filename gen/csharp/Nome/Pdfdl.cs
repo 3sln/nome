@@ -2923,6 +2923,27 @@ internal static class Pdfdl {
         Port.CellsSet(pics, 1, Port.CellsAt(pics, 1) + n);
         return n;
     }
+    public static int PdPicsHeldUses(Port.Cells pics, int page, Port.Cells body, Port.Cells ops) {
+        // D1902: `pd-pics-uses` for a held page, whose body's names were read
+        // when it was held (`body`, tidied pairs) and whose margin boxes'
+        // operators are `ops`: a margin part starts at an operator, so the
+        // names of the two read apart, tidied together, are the stream's.
+        if (Port.CellsLen(pics) < 2) {
+            return 0;
+        }
+        Port.Cells uses = Port.NewCells();
+        int k = 0;
+        Port.CellsAppend(uses, body, 0, Port.CellsLen(body));
+        int n = PdStreamUses(ops, 0, Port.CellsLen(ops), uses);
+        while (k < n) {
+            Port.CellsPush(pics, page);
+            Port.CellsPush(pics, -2 - Port.CellsAt(uses, k * 2));
+            Port.CellsPush(pics, Port.CellsAt(uses, (k * 2) + 1));
+            k += 1;
+        }
+        Port.CellsSet(pics, 1, Port.CellsAt(pics, 1) + n);
+        return n;
+    }
     internal static int PdPicsPageUses(Port.Cells pics, int page, Port.Cells uses) {
         // Page `page`'s pairs off its rows, in their order (tidy already).
         int r = PdPicsFirst(pics, page);

@@ -3584,7 +3584,7 @@ func (e *Engine) emitStage(p *Projection, d *Document, sink *streamSink) int32 {
 		}
 	}
 	var ctl, pcarry, wmarks, wmbytes port.Cells
-	var arenas [8]port.Cells
+	var arenas [9]port.Cells
 	st, pdf := &ctl, &arenas
 	carry, marks, mbytes := &pcarry, &wmarks, &wmbytes
 	windowed := d.gens != nil && d.gens.window != nil
@@ -3600,7 +3600,7 @@ func (e *Engine) emitStage(p *Projection, d *Document, sink *streamSink) int32 {
 		p.texts, p.runs, p.mode, p.geo, p.prog, p.Pages(), pictures, p.svg, bgBase, faces,
 		p.uni, d.boxes, d.Nodes, d.Attrs, d.Text, t, r, []byte(d.baseURL()), d.linkRows, paint.tags, out, rasterBudget, d.cw[8], job,
 		d.boxKids, d.pgen, d.gcx, p.state, paint.plan, d.utSizes, d.utLens, st, &pdf[0], &pdf[1], &pdf[2], &pdf[3], &pdf[4], &pdf[5], &pdf[6], &pdf[7],
-		carry, marks, mbytes)
+		carry, marks, mbytes, &pdf[8])
 	// With no execution frame the port installed nothing and the file is
 	// still in `out`. A window's `out` is the held prefix kin keeps for the
 	// next window (D1884): the last one's `ef-sink-rest` drains it.

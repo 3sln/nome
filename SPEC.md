@@ -737,7 +737,8 @@ tree made must be numbered after everything that outlives it.
   cursor holds (one byte range of the source's rows, its carried prefix
   included) and its tail, expanded as a document of its own; the cursor, its
   passes, its cuts and its declines are D1818's, `counter(pages)` in a margin
-  box comes from the count pass (`pl-total`), and the PDF is the whole render's
+  box comes from the held pages (D1902, below) or, where they refuse, the
+  count pass (`pl-total`), and the PDF is the whole render's
   byte for byte (`bb bglazy`). A decline before the write pass's first byte
   renders the document whole; one after it under `RenderTo` is
   `emit-incomplete`. The staged stages (`Expand`, `Project`, `Emit`) are
@@ -775,7 +776,8 @@ tree made must be numbered after everything that outlives it.
   target up to twice a production window's, and then declines. The next
   window lays that unit out after one carried predecessor with a forced
   page break before it and skips the predecessor's pages. `counter(pages)`
-  comes from the count pass. NAMED STRINGS ACROSS A CUT (EW7 (a), D1899):
+  comes from the held pages (D1902, below) or, where they refuse, the count
+  pass. NAMED STRINGS ACROSS A CUT (EW7 (a), D1899):
   every pass carries one entry a name -- the whole document's exit value at
   the window's last committed page (`mg-carry-out`, `nome.margin`) -- into
   the next window, whose assignment table is that entry at page -1 and its
@@ -800,6 +802,31 @@ tree made must be numbered after everything that outlives it.
   one after the write pass's first byte under `RenderTo` is
   `emit-incomplete`. Java and C# keep the whole path (no window builder
   there), and so do the staged stages and the CLI's staged render.
+* **Held pages for `counter(pages)` (D1902, D1903).** EW2's byte route (four
+  engines) and EW5's loop (Go, Rust) take no count pass: the cursor is held
+  (`pl-hold`, `nome.pull`), so it goes from the measure pass (automatic
+  widths) to the write pass, or starts there. A window that is not the last
+  lays out no margin box (the total moves nothing in the page area, D1110);
+  it lowers its pages' bodies (`pd-lower-run`, D1768) and holds each page as
+  its settled deflate prefix (`dz-hold`) with the lowering state, the ctm
+  stack and the body's resource uses (`ep-held-store`, `nome.emitloop`, a
+  ninth writer arena), writing no content stream. The last window lays out
+  every page's margin boxes with the total known, numbered from the first
+  page (`mg-held-pass`, `nome.margin`), and its emission finishes the held
+  pages first, in page order (`ep-held-finish`: the margin boxes lowered from
+  the body's state, `dz-finish`, the stream objects), so object numbers,
+  glyph order, ToUnicode, object streams and encryption are the whole
+  render's. Nothing reaches the writer before the last window. The held
+  pages refuse (`pl-refuse-held`, reason 8) where a window's page context
+  differs from the first's (`pl-held-context`: geometry rows, `@page`
+  candidates, writing mode, root font size, viewport, page frames, the
+  running elements and named strings), where a window after the first
+  assigns a named string or running element on a page it writes, a margin
+  box has a background image, an assignment reaches back, the flow has
+  footnotes, the file is imposed, or the D1898 glyph collides; the host then
+  renders the document again through the count pass. The generator windows
+  keep the count pass. `bb bglazy` checks the held route takes no count
+  pass and holds at most 8,192 cells a page (D1903).
 * **General shadow windows (planned, BG2b-4b).** Layout reaching a held host materialises its
   shadow tree a page window at a time (its top-level children
   that fill the window): the nodes appended above the node mark, cascaded with

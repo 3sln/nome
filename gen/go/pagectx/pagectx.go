@@ -1341,6 +1341,10 @@ func PcxPageBorderMarker() int32 {
 	return -1149
 }
 
+func PcxHeldMarginMarker() int32 {
+	return -1150
+}
+
 func PcxPageBorderStride() int32 {
 	return 20
 }

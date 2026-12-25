@@ -1,0 +1,13 @@
+summary: inputs, admitted, windowed (1-page / 2-page windows), cuts (windows - 1, summed), PDFs equal; production route (threshold 0) equal to whole
+  tracked  inputs 1527, admitted 799, windowed 176 / 176, cuts 0 / 0, equal 176 / 176, routed equal 1527
+  small    inputs 200, admitted 200, windowed 100 / 100, cuts 0 / 0, equal 100 / 100, routed equal 200
+  ledger   inputs 4, admitted 4, windowed 0 / 4, cuts 0 / 1299, equal 0 / 4, routed equal 4
+  book     inputs 9, admitted 9, windowed 0 / 0, cuts 0 / 0, equal 0 / 0, routed equal 9
+  block    inputs 11, admitted 11, windowed 11 / 11, cuts 158 / 137, equal 11 / 11, routed equal 11
+summary (Rust): inputs, admitted, windowed (1-page / 2-page windows), PDFs equal; production route (threshold 0) equal to whole
+  tracked  inputs 1527, admitted 799, windowed 176 / 176, equal 176 / 176, routed equal 1527
+  small    inputs 200, admitted 200, windowed 100 / 100, equal 100 / 100, routed equal 200
+  ledger   inputs 4, admitted 4, windowed 0 / 4, equal 0 / 4, routed equal 4
+  book     inputs 9, admitted 9, windowed 0 / 0, equal 0 / 0, routed equal 9
+  block    inputs 11, admitted 11, windowed 11 / 11, equal 11 / 11, routed equal 11
+exit 0

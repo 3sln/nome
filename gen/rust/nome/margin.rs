@@ -3984,3 +3984,242 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
     }
     return drawn;
 }
+pub(crate) fn mg_held_fold(h: i32, v: i32) -> i32 {
+    let r: i32 = (((h % 65536) * 31) + (v % 1000003)) % 16777213;
+    if r < 0 {
+        return r + 16777213;
+    }
+    return r;
+}
+pub(crate) fn mg_held_fold_cells(h0: i32, c: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    let mut h: i32 = mg_held_fold(h0, to - from);
+    let mut i: i32 = from;
+    while i < to {
+        h = mg_held_fold(h, crate::port::cells_at(c, i));
+        i += 1;
+    }
+    return h;
+}
+pub(crate) fn mg_held_frames(view: &mut crate::port::Cells) -> i32 {
+    // Where the frames start in `fpd-frame-view`'s view (its three rows,
+    // the footnote tape's header, the payload's, then the frames' marker
+    // and length), or -1 without frames.
+    let at: i32 = 3 * pcx_geo_stride();
+    if crate::port::cells_len(view) <= (at + 8) {
+        return -1;
+    }
+    if crate::port::cells_at(view, at) != pcx_footnote_tape_marker() {
+        return -1;
+    }
+    return at + 8;
+}
+pub(crate) fn mg_held_head(view: &mut crate::port::Cells, at: i32) -> i32 {
+    // How many frames a window's head is: the frames before the run of
+    // frames equal to its last that ends it.
+    let fs: i32 = fpd_frame_stride();
+    let n: i32 = crate::port::cells_at(view, at - 1) / fs;
+    let mut k: i32 = n - 1;
+    if n <= 0 {
+        return 0;
+    }
+    while k > 0 {
+        let mut c: i32 = 0;
+        let mut same: i32 = 1;
+        while c < fs {
+            if crate::port::cells_at(view, at + (((k - 1) * fs) + c)) != crate::port::cells_at(view, at + (((n - 1) * fs) + c)) {
+                same = 0;
+            }
+            c += 1;
+        }
+        if same == 0 {
+            return k;
+        }
+        k -= 1;
+    }
+    return 0;
+}
+pub(crate) fn mg_held_digest(view: &mut crate::port::Cells, cpg: &mut crate::port::Cells, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32) -> i32 {
+    // What a window's margin boxes read of the page context (above),
+    // folded as `pl-fold` folds a source.
+    let mut h: i32 = mg_held_fold_cells(7, view, 0, 3 * pcx_geo_stride());
+    let at: i32 = mg_held_frames(view);
+    h = mg_held_fold_cells(h, cpg, 0, crate::port::cells_len(cpg));
+    h = mg_held_fold(mg_held_fold(mg_held_fold(h, mode), dir), prog);
+    h = mg_held_fold(mg_held_fold(mg_held_fold(h, root), vw), vh);
+    if at >= 0 {
+        let fs: i32 = fpd_frame_stride();
+        let k: i32 = mg_held_head(view, at);
+        let n: i32 = crate::port::cells_at(view, at - 1) / fs;
+        h = mg_held_fold_cells(h, view, at, at + (k * fs));
+        if n > 0 {
+            h = mg_held_fold_cells(h, view, at + ((n - 1) * fs), at + (n * fs));
+        }
+    }
+    return h;
+}
+pub(crate) fn mg_held_view(view: &mut crate::port::Cells, pages: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // The view of the document's `pages` pages: the window's three rows
+    // and headers, its head's frames, then its body frame for the rest.
+    crate::port::cells_drop(out, 0);
+    let at: i32 = mg_held_frames(view);
+    if at < 0 {
+        crate::port::cells_append(out, view, 0, crate::port::cells_len(view));
+        return 0;
+    }
+    let fs: i32 = fpd_frame_stride();
+    let k: i32 = mg_held_head(view, at);
+    let n: i32 = crate::port::cells_at(view, at - 1) / fs;
+    let mut p: i32 = 0;
+    crate::port::cells_append(out, view, 0, at - 1);
+    crate::port::cells_push(out, pages * fs);
+    while p < pages {
+        if p < k {
+            crate::port::cells_append(out, view, at + (p * fs), fs);
+        } else {
+            crate::port::cells_append(out, view, at + ((n - 1) * fs), fs);
+        }
+        p += 1;
+    }
+    crate::port::cells_push(out, 0);
+    return 1;
+}
+pub(crate) fn mg_held_tables(cpg: &mut crate::port::Cells, geo: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut dtext: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, sp: &mut crate::port::Cells, h0: i32, first: i32, skip: i32) -> i32 {
+    // The digest `h0` with this window's running elements and named
+    // strings folded in, as `mg-pass` builds their tables, or -1 when a
+    // window after the `first` assigns one on a page it writes (above).
+    // The text arena is left as it was.
+    if mg_frame_has_any(cpg, geo) == 0 {
+        return h0;
+    }
+    if wm_vertical(mode) == 1 {
+        return h0;
+    }
+    if rel < 0 {
+        return h0;
+    }
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rnames: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let str: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let snames: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let svals: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tlen: i32 = crate::port::cells_len(dtext);
+    let mut h: i32 = h0;
+    let mut i: i32 = 0;
+    mg_running_table(dboxes, dnodes, t, rows, state, pages, sp, run, rnames);
+    mg_string_table(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, str, snames, svals);
+    crate::port::cells_drop(dtext, tlen);
+    if first > 0 {
+        while i < crate::port::cells_len(run) {
+            if crate::port::cells_at(run, i + 1) >= skip {
+                return -1;
+            }
+            i += mg_run_stride();
+        }
+        i = 0;
+        while i < crate::port::cells_len(str) {
+            if crate::port::cells_at(str, i + 1) >= skip {
+                return -1;
+            }
+            i += mg_str_stride();
+        }
+    }
+    h = mg_held_fold_cells(h, run, 0, crate::port::cells_len(run));
+    h = mg_held_fold_cells(h, rnames, 0, crate::port::cells_len(rnames));
+    h = mg_held_fold_cells(h, str, 0, crate::port::cells_len(str));
+    h = mg_held_fold_cells(h, snames, 0, crate::port::cells_len(snames));
+    h = mg_held_fold_cells(h, svals, 0, crate::port::cells_len(svals));
+    return h;
+}
+pub fn mg_tape_slice(all: &mut crate::port::Cells, first: i32, count: i32, skip: i32, stop: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `count` pages of an `mtape` (the format above) from the tape `all`'s
+    // page `first` on: page i is `all`'s page `first + i` where skip <= i
+    // < stop, else empty. Empty when no page of it has a command, as
+    // `mg-pass` leaves a window whose pages have no margin box.
+    crate::port::cells_drop(out, 0);
+    if crate::port::cells_len(all) == 0 {
+        return 0;
+    }
+    let np: i32 = crate::port::cells_at(all, 0);
+    let mut any: i32 = 0;
+    let mut i: i32 = skip;
+    while i < stop {
+        let q: i32 = first + i;
+        if (q >= 0) && (q < np) {
+            if crate::port::cells_at(all, q + 2) > crate::port::cells_at(all, q + 1) {
+                any = 1;
+            }
+        }
+        i += 1;
+    }
+    if any == 0 {
+        return 0;
+    }
+    crate::port::cells_push(out, count);
+    i = 0;
+    while i <= count {
+        crate::port::cells_push(out, 0);
+        i += 1;
+    }
+    i = 0;
+    while i < count {
+        crate::port::cells_set(out, i + 1, crate::port::cells_len(out));
+        let q: i32 = first + i;
+        if ((i >= skip) && (i < stop)) && ((q >= 0) && (q < np)) {
+            crate::port::cells_append(out, all, crate::port::cells_at(all, q + 1), crate::port::cells_at(all, q + 2) - crate::port::cells_at(all, q + 1));
+        }
+        i += 1;
+    }
+    crate::port::cells_set(out, count + 1, crate::port::cells_len(out));
+    return 1;
+}
+pub fn mg_held_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, mboxes: &mut crate::port::Cells, mkids: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut dtext: &mut crate::port::Cells, dpgen: &mut crate::port::Cells, dpimg: &mut crate::port::Cells, dimgs: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, mut held: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells, mut mkeys: &mut crate::port::Cells, sp: &mut crate::port::Cells, mut lag: &mut crate::port::Cells, mut cursor_state: &mut crate::port::Cells) -> i32 {
+    // `mg-pass` for a render whose pages are held (D1902, above): in a
+    // window that is not the last, nothing but the checks; in the last,
+    // every page's margin boxes with the total known, this window's pages
+    // into `mtape` as `mg-pass` writes them, the held pages' (the
+    // document's pages before this window's) into `held`. Answers 1, or
+    // 0 having refused the held pages.
+    crate::port::cells_drop(mtape, 0);
+    crate::port::cells_drop(held, 0);
+    crate::port::cells_drop(lag, 0);
+    crate::port::cells_push(lag, 0);
+    let h0: i32 = mg_held_digest(geo, cpg, mode, dir, prog, root, vw, vh);
+    let hbefore: i32 = crate::port::cells_at(cursor_state, 2);
+    let hskip: i32 = pl_skip(cursor_state);
+    let h: i32 = mg_held_tables(cpg, geo, dboxes, dkids, dnodes, attrs, dtext, gcx, state, t, rows, rel, pages, mode, sp, h0, hbefore, hskip);
+    if h < 0 {
+        pl_refuse_held(cursor_state);
+        return 0;
+    }
+    if pl_held_context(cursor_state, h) == 0 {
+        return 0;
+    }
+    if pl_last(cursor_state) == 0 {
+        return 1;
+    }
+    let before: i32 = crate::port::cells_at(cursor_state, 2);
+    let total: i32 = pl_held_total(cursor_state);
+    let hc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let all: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let view: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut c: i32 = 0;
+    while c < crate::port::cells_len(cursor_state) {
+        crate::port::cells_push(hc, crate::port::cells_at(cursor_state, c));
+        c += 1;
+    }
+    // The whole document's pages, as one projection numbers them: none
+    // accepted before, none skipped, every one written.
+    crate::port::cells_set(hc, 2, 0);
+    crate::port::cells_set(hc, 5, 0);
+    crate::port::cells_set(hc, 6, total);
+    crate::port::cells_set(hc, 3, total);
+    mg_held_view(geo, total, view);
+    mg_pass(cpg, cdt, cdx, cdb, view, mboxes, mkids, dboxes, dkids, dnodes, attrs, dtext, dpgen, dpimg, dimgs, gcx, state, dsizes, dlens, t, rows, faces, fdesc, fspan, uni, all, rel, total, mode, dir, prog, root, vw, vh, cimg, mkeys, sp, lag, hc, &mut crate::port::Cells::new());
+    if (crate::port::cells_len(mkeys) > 0) || (crate::port::cells_at(lag, 0) > 0) {
+        pl_refuse_held(cursor_state);
+        return 0;
+    }
+    mg_tape_slice(all, pl_offset(cursor_state), pages, pl_skip(cursor_state), pl_stop(cursor_state), mtape);
+    mg_tape_slice(all, 0, before, 0, before, held);
+    return 1;
+}

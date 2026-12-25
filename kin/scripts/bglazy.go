@@ -711,12 +711,23 @@ func financialOracle() {
 // windows it (`+`) or not (`-`). Then every tracked input whose bytes pass the
 // screen is rendered forced and whole (none passes today: census §10.4), so a
 // fixture that starts to pass is checked the day it does.
+// heldRun is one eager window loop's report to `nome.ObserveHeld` (D1903).
+type heldRun struct {
+	ran, held    bool
+	pages, cells int32
+}
+
+// heldBound is the held store's bound, in cells a held page (D1903).
+const heldBound = 8192
+
 func eagerOracle() {
 	list := os.Getenv("NOME_BGLAZY_EAGER")
 	if list == "" {
 		return
 	}
 	m := nome.Medium{Inline: 794 * 64, FirstRoom: 1123 * 64, NextRoom: 1123 * 64}
+	var held heldRun
+	counts := 0
 	render := func(src, pages string, also ...string) ([]byte, int) {
 		cfg := nome.NewConfig()
 		if pages != "" {
@@ -743,9 +754,31 @@ func eagerOracle() {
 			if phase == 2 {
 				writes++
 			}
+			if phase == 1 {
+				counts++
+			}
 		})
 		defer nome.ObserveWindow(nil)
+		held = heldRun{}
+		nome.ObserveHeld(func(h bool, pages, cells int32) { held = heldRun{true, h, pages, cells} })
+		defer nome.ObserveHeld(nil)
+		counts = 0
 		return mustBytes(mustEngine(cfg).Render(src, m)), writes
+	}
+	// THE HELD PAGES (D1902, D1903): a ledger's only forward fact is the page
+	// total in its margin boxes, so its windows hold their pages for
+	// `counter(pages)` and take no count pass -- no window of phase 1 -- and
+	// the held store stays under heldBound cells a held page (a page's
+	// content stream, deflated, packed four bytes a cell: ~17-22 KB a ledger
+	// page). Where the held pages refuse (a named string its rows assign on
+	// the pages a later window writes), the count pass renders, = whole.
+	check := func(name, what string) {
+		if !held.ran || !held.held || counts != 0 {
+			panic(fmt.Sprintf("eager %s%s: held=%v (ran %v), %d count-pass windows; want the held pages and none", name, what, held.held, held.ran, counts))
+		}
+		if held.pages < 1 || held.cells > heldBound*held.pages {
+			panic(fmt.Sprintf("eager %s%s: the held store at its largest is %d cells for %d pages, bound %d a page", name, what, held.cells, held.pages, heldBound))
+		}
 	}
 	for _, item := range strings.Split(list, ",") {
 		path, want, _ := strings.Cut(item, ":")
@@ -764,6 +797,35 @@ func eagerOracle() {
 			panic(fmt.Sprintf("eager %s: the default threshold wrote %d windows, want %s", name, w2, want))
 		}
 		fmt.Printf("  ok eager %s: windowed (%d writes forced, %d at the default) = whole, %d bytes\n", name, w1, w2, len(whole))
+		forced, _ = render(src, "0")
+		check(name, "")
+		fmt.Printf("  ok eager %s held: no count pass, the held store %d cells at %d pages (bound %d a page)\n", name, held.cells, held.pages, heldBound)
+		if strings.Contains(name, "l200") {
+			// EW5's loop over the same document (D1897), its pages held too.
+			e := mustEngine(nome.NewConfig())
+			held = heldRun{}
+			nome.ObserveHeld(func(h bool, pages, cells int32) { held = heldRun{true, h, pages, cells} })
+			loop, n, err := e.EwLoopRender(src, m, 2)
+			nome.ObserveHeld(nil)
+			if err != nil || n < 2 || !bytes.Equal(loop, whole) {
+				panic(fmt.Sprintf("eager %s loop: %d windows, %v, %d vs %d bytes", name, n, err, len(loop), len(whole)))
+			}
+			counts = 0
+			check(name, " (EW5's loop)")
+			fmt.Printf("  ok eager %s loop held: %d windows = whole, the held store %d cells at %d pages\n", name, n, held.cells, held.pages)
+			// A named string the rows assign: the held pages refuse, the count
+			// pass renders, = whole.
+			str := strings.Replace(src, "td.n { color: #b00020; }", "td.n { color: #b00020; }\ntr.sub td.d { string-set: statement content(); }", 1)
+			if str == src {
+				panic("eager " + name + ": the named-string variant did not apply")
+			}
+			ref, _ := render(str, "1000000")
+			got, w := render(str, "0")
+			if w < 2 || held.held || counts == 0 || !bytes.Equal(got, ref) {
+				panic(fmt.Sprintf("eager %s named strings: %d writes, held=%v, %d count-pass windows, %d vs %d bytes; want the count pass", name, w, held.held, counts, len(got), len(ref)))
+			}
+			fmt.Printf("  ok eager %s named strings: the held pages refuse, the count pass (%d windows) = whole\n", name, counts)
+		}
 		if want != "-" {
 			continue
 		}
@@ -792,6 +854,7 @@ func eagerOracle() {
 			if w < 2 || !bytes.Equal(got, ref) {
 				panic(fmt.Sprintf("eager %s with %v: %d windows written, %d vs %d bytes", name, job, w, len(got), len(ref)))
 			}
+			check(name, fmt.Sprintf(" with %v", job))
 			fmt.Printf("  ok eager %s with %s: windowed (%d writes) = whole, %d bytes\n", name, strings.Join(job, " "), w, len(ref))
 		}
 		// ANY OTHER KEEPS THE WHOLE PATH, forced or not: an imposed job

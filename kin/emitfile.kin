@@ -2,7 +2,7 @@
 ;; at the keys ef-picture-keys requests and the existing SPEC 5.6 tables.
 ;; Codecs, URL parsing, resource ordering and the whole PDF sequence are kin's.
 (ns nome.emitfile
-  (:require [nome.pull :refer [pl-last pl-skip pl-stop pl-offset]] [nome.sheetplan :refer [ip-check]]
+  (:require [nome.pull :refer [pl-last pl-skip pl-stop pl-offset pl-held pl-reason pl-held-refused pl-refuse-held]] [nome.sheetplan :refer [ip-check]]
             [nome.pjwindow :refer [pw-plan pw-pages]]
             [nome.running :refer [rn-bg-oracle]]
             [nome.settings :refer [sk-of sk-mode sk-up sk-forms-on sk-output-format sk-raster-dpi sk-svg-text sk-filter-dpi]]
@@ -67,7 +67,7 @@
             [nome.round :refer [rd-place-links rd-place-link-rows rd-link-stride rd-anchor-places rd-fp-at rd-fp-page rd-fp-block rd-first-placement]]
             [nome.link :refer [lk-flip lk-clip lk-clip-bleed lk-goto lk-uri lk-widget]]
             [nome.url :refer [clean parse field serialize uf-valid]]
-            [nome.emitloop :refer [ep-page-bg-keys ep-page-bg-images ep-tagged-page-tape ep-lower-page ep-pages ep-pages-fields ep-pages-colour ep-pages-file ep-one-up ep-copy ep-font-inputs ep-font-records ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
+            [nome.emitloop :refer [ep-held-mode ep-page-bg-keys ep-page-bg-images ep-tagged-page-tape ep-lower-page ep-pages ep-pages-fields ep-pages-colour ep-pages-file ep-one-up ep-copy ep-font-inputs ep-font-records ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
             [nome.footpayload :refer [fpd-links fpd-anchor]]
             [nome.pagectx :refer [pcx-page-sheet pcx-geo-area-left pcx-geo-area-top pcx-geo-box-width pcx-geo-box-height
                                   pcx-page-counter]]
@@ -1145,12 +1145,23 @@
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state
                           ^Cells recipe ^Cells font-sizes ^Cells lens]
   (return (ef-step steps colours borders radii paintimages lattice paintindex placed windows frags texts runs mode geo prog pages pictures svgprepared bgbase faces uni boxes nodes attrs text t rows baseurl links tags out limit-budget preferences job kids pgen gcx state recipe font-sizes lens (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
-                 (new-cells) (new-cells) (new-cells))))
+                 (new-cells) (new-cells) (new-cells) (new-cells))))
 
 (defn ^I32 ef-held-marks [^Cells pcarry]
   (comment "1 when EW5's loop gathered the bookmark records by window (D1900).")
   (if (> (cells-len pcarry) 0) (return 1))
   (return 0))
+
+(defn ^I32 ef-sinks [^Cells cursor-state ^Cells job]
+  (comment "Does this emission hand what is left in `out` to the sink? Always")
+  (comment "outside windows; a window's when it is the last or the file streams")
+  (comment "(D1884), but never a held render's window that is not the last, nor")
+  (comment "one that refused the held pages (D1902: the host renders again).")
+  (if (== (cells-len cursor-state) 0) (return 1))
+  (if (== (pl-reason cursor-state) (pl-held-refused)) (return 0))
+  (if (== (pl-last cursor-state) 1) (return 1))
+  (if (== (pl-held cursor-state) 1) (return 0))
+  (return (pd-streams-file job)))
 
 (defn ^:pub ^I32 ef-step [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                           ^Cells paintimages ^Cells lattice ^Cells paintindex
@@ -1161,8 +1172,8 @@
                           ^:mut ^Cells tags ^:mut ^Cells out ^:mut ^Cells limit-budget ^Cells preferences
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state
                           ^Cells recipe ^Cells font-sizes ^Cells lens
-                          ^Cells cursor-state ^:mut ^Cells index ^:mut ^Cells sizes ^:mut ^Cells psheet ^:mut ^Cells fxref ^:mut ^Cells pics ^:mut ^Cells kseen ^:mut ^Cells pairs ^:mut ^Cells cmap
-                          ^Cells pcarry ^:mut ^Cells wmarks ^:mut ^Cells wmbytes]
+                          ^:mut ^Cells cursor-state ^:mut ^Cells index ^:mut ^Cells sizes ^:mut ^Cells psheet ^:mut ^Cells fxref ^:mut ^Cells pics ^:mut ^Cells kseen ^:mut ^Cells pairs ^:mut ^Cells cmap
+                          ^Cells pcarry ^:mut ^Cells wmarks ^:mut ^Cells wmbytes ^:mut ^Cells hs]
   (comment "`ef-emit-budget` with the job's inputs (`nome.pdfjob`), and the")
   (comment "file's last bytes handed to the host's sink (BG1a): a host that")
   (comment "installed one finds `out` empty and every byte in its sink.")
@@ -1170,10 +1181,10 @@
                                   texts runs mode geo prog pages pictures svgprepared bgbase faces uni boxes nodes
                                   attrs text t rows baseurl links tags out limit-budget preferences job kids pgen
                                   gcx state recipe font-sizes lens cursor-state index sizes psheet fxref pics kseen pairs cmap
-                                  pcarry wmarks wmbytes)]
+                                  pcarry wmarks wmbytes hs)]
     (comment "D1884: but not a held file's prefix after a window that is not the")
-    (comment "last; the next window appends to it.")
-    (if (or (== (cells-len cursor-state) 0) (or (== (pl-last cursor-state) 1) (== (pd-streams-file job) 1)))
+    (comment "last; the next window appends to it (`ef-sinks`).")
+    (if (== (ef-sinks cursor-state job) 1)
       (ef-sink-rest out))
     (return answer)))
 
@@ -1186,8 +1197,8 @@
                           ^:mut ^Cells tags ^:mut ^Cells out ^:mut ^Cells limit-budget ^Cells preferences
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state
                           ^Cells recipe ^Cells font-sizes ^Cells lens
-                          ^Cells cursor-state ^:mut ^Cells index ^:mut ^Cells sizes ^:mut ^Cells psheet ^:mut ^Cells fxref ^:mut ^Cells pics ^:mut ^Cells kseen ^:mut ^Cells pairs ^:mut ^Cells cmap
-                          ^Cells pcarry ^:mut ^Cells wmarks ^:mut ^Cells wmbytes]
+                          ^:mut ^Cells cursor-state ^:mut ^Cells index ^:mut ^Cells sizes ^:mut ^Cells psheet ^:mut ^Cells fxref ^:mut ^Cells pics ^:mut ^Cells kseen ^:mut ^Cells pairs ^:mut ^Cells cmap
+                          ^Cells pcarry ^:mut ^Cells wmarks ^:mut ^Cells wmbytes ^:mut ^Cells hs]
   (comment "`ef-emit-job`'s file, held in `out` but for what `pw-flush` handed over.")
   (let [^Cells profiles (new-cells)]
     (jb-profile-table job profiles)
@@ -1201,6 +1212,16 @@
                             bgbase faces uni (ef-job-setting job (sk-svg-text)) boxes nodes attrs text baseurl links
                             t rows tags out limit-budget profiles))))
   (ip-check (sk-of (sk-mode)) (sk-of (sk-up)) (st-enabled))
+  (comment "D1902: the last window of a render that holds its pages first asks")
+  (comment "whether the whole document's map has a glyph where its body and")
+  (comment "margin pairs meet (D1898: the windows drew it as the whole would")
+  (comment "not), and whether the file is begun as its pages are written; either")
+  (comment "refuses the held pages before a byte is written.")
+  (if (== (ep-held-mode cursor-state) 2)
+    (let [^Cells sim (new-cells)]
+      (cells-append sim cmap 0 (cells-len cmap))
+      (if (or (!= (ef-plain-collision sim uni cursor-state) -1) (== (pd-early-file job) 0))
+        (do (pl-refuse-held cursor-state) (return 0)))))
   (let [^Cells imgbytes (new-cells) ^Cells images (new-cells)
         ^Cells streams (new-cells)
         ^Cells patterns (new-cells) ^Cells gforms (new-cells) ^Cells gbytes (new-cells)
@@ -1242,9 +1263,10 @@
                   frags texts runs mode geo prog pages images imgbytes svgprepared bgbase faces streams index sizes
                   patterns gforms gbytes alphas keeps kspan tags limit-budget fields xform psheet
                   (ef-wrap-one-up job) out fxref (pd-streams-file job) pics plan recipe boxes kids nodes attrs text t rows font-sizes lens
-                  zout ztmp zst zhead zprev zbest ztoks uni cursor-state kseen pairs))
+                  zout ztmp zst zhead zprev zbest ztoks uni cursor-state kseen pairs hs))
       (if (> (cells-len cursor-state) 0)
-        (do (ef-merge-map cmap uni cursor-state)
+        (do (if (== (pl-reason cursor-state) (pl-held-refused)) (return 0))
+            (ef-merge-map cmap uni cursor-state)
             (comment "EW7 (f) (D1900): every window's bookmark records, by window.")
             (if (> (cells-len pcarry) 0)
               (ef-bookmarks-window boxes nodes attrs text t rows placed geo prog pages kids pgen gcx state
@@ -1255,7 +1277,8 @@
             (comment "`out`, which the host carries to the next window as it carries")
             (comment "`fxref`: the end repacks or rewrites the whole file by offset.")
             (if (== (pl-last cursor-state) 0)
-              (do (if (== (pd-streams-file job) 1) (pw-flush out fxref)) (return 1))))
+              (do (if (and (== (pd-streams-file job) 1) (== (pl-held cursor-state) 0)) (pw-flush out fxref))
+                  (return 1))))
         (return (ef-file-early faces keeps kspan uni streams index sizes alphas imgbytes images patterns
                       gforms gbytes boxes nodes attrs text t rows baseurl placed windows links
                       geo prog tags out preferences fields job kids pgen gcx state psheet svgprepared frags

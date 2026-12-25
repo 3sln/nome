@@ -2815,6 +2815,22 @@ func pjBlankRecheck(frags *port.Cells, links *port.Cells, results *port.Cells, s
 	return made
 }
 
+func pjHeldSection(geo *port.Cells, held *port.Cells) int32 {
+	heldV := held.V
+	if int32(len(heldV)) == 0 {
+		return 0
+	}
+	var at int32 = port.CellsLen(geo)
+	var i int32 = 0
+	port.CellsPush(geo, pagectx.PcxHeldMarginMarker())
+	for i < int32(len(heldV)) {
+		port.CellsPush(geo, heldV[i])
+		i += 1
+	}
+	port.CellsPush(geo, at)
+	return 1
+}
+
 func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, share *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, shapes *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32, cimg *port.Cells, carry int32, owned int32, cursorState *port.Cells, summary *port.Cells, pcarry *port.Cells) int32 {
 	cursorStateV := cursorState.V
 	// SPEC 2.2's loop over a document already cascaded and boxed:
@@ -2897,6 +2913,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var hkeys *port.Cells = port.NewCells()
 	var hvals *port.Cells = port.NewCells()
 	var pview *port.Cells = port.NewCells()
+	var hmtape *port.Cells = port.NewCells()
 	var pfirst int32 = 0
 	var pvary int32 = 0
 	var pwidth int32 = 0
@@ -3851,7 +3868,16 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	if int32(len(cursorStateV)) > 0 {
 		cursorStateV[15] = port.CellsLen(uni)
 	}
-	margin.MgPass(cpg, cdt, cdx, cdb, pview, port.NewCells(), port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, port.CellsLen(pagefrags), mode, dir, round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState, pcarry)
+	// D1902: a render whose pages are held lays out its margin boxes
+	// only in its last window, every page's (`mg-held-pass`).
+	if pull.PlHeld(cursorState) == 1 {
+		if margin.MgHeldPass(cpg, cdt, cdx, cdb, pview, port.NewCells(), port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, hmtape, relem, port.CellsLen(pagefrags), mode, dir, round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState) == 0 {
+			pageref.XpEnd(nodes, text, xsave)
+			return 0
+		}
+	} else {
+		margin.MgPass(cpg, cdt, cdx, cdb, pview, port.NewCells(), port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, port.CellsLen(pagefrags), mode, dir, round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState, pcarry)
+	}
 	pjLagMax(bglag, port.CellsAt(mlag, 0))
 	port.CellsDrop(geo, 3*pagectx.PcxGeoStride())
 	// P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),
@@ -3988,6 +4014,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		footflow.FlBodyMask(boxes, kids, notes, pmask)
 		footpayload.FpdFrames(geo, pframes, pmask)
 	}
+	// D1902: AND THE HELD PAGES' MARGIN BOXES, in the last held window,
+	// after everything (`ep-held-base` finds them by the last cell).
+	pjHeldSection(geo, hmtape)
 	// AND WHICH FEATURE CLUSTERS THE TOUNICODE MAP ALREADY NAMES (R3),
 	// once every pair the projection makes is made.
 	if (batch == 1) && (running.RnBgOracle() == 0) {

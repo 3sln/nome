@@ -1268,6 +1268,9 @@ internal static class Pagectx {
     public static int PcxPageBorderMarker() {
         return -1149;
     }
+    public static int PcxHeldMarginMarker() {
+        return -1150;
+    }
     public static int PcxPageBorderStride() {
         return 20;
     }

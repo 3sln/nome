@@ -74,6 +74,20 @@ func (e *Engine) renderEager(writer io.Writer, streamed bool, source string, m M
 		return false
 	}
 	a, b := port.CellsAt(span, 0), port.CellsAt(span, 1)
+	// D1902: the pages held for `counter(pages)` (no count pass), and the
+	// count pass where the held pages refuse (`pl-held-refused`): nothing
+	// has reached the writer then, so the render runs again.
+	for _, held := range []bool{true, false} {
+		if ok, again := e.eagerWindows(writer, streamed, source, m, src, ends, rows, a, b, held); !again {
+			return ok
+		}
+	}
+	return false
+}
+
+// eagerWindows is renderEager's window loop, the pages held or counted;
+// again is true where the held pages refused before any byte (D1902).
+func (e *Engine) eagerWindows(writer io.Writer, streamed bool, source string, m Medium, src []byte, ends *port.Cells, rows, a, b int32, held bool) (ok, again bool) {
 	head, tail := source[:a], source[b:]
 	// The resident rows are always one range of the source's rows: [lo, hi)
 	// from a, the carried prefix and the rows read since.
@@ -85,6 +99,11 @@ func (e *Engine) renderEager(writer io.Writer, streamed bool, source string, m M
 	}
 	w := &genWindow{streamed: streamed}
 	pull.PlOpen(&w.st)
+	if held {
+		pull.PlHold(&w.st)
+	}
+	refused := func() bool { return pull.PlReason(&w.st) == pull.PlHeldRefused() }
+	var hpages, hcells int32
 	for pull.PlPhase(&w.st) < 3 {
 		var lo, hi, r int32
 		for {
@@ -98,7 +117,7 @@ func (e *Engine) renderEager(writer io.Writer, streamed bool, source string, m M
 				}
 				next := min(r+want, rows)
 				if pull.PlChunkIn(&w.st, src, a+hi, a+end(next), hi-lo) != 0 {
-					return w.eagerDecline()
+					return w.eagerDecline(), false
 				}
 				hi, r = end(next), next
 			}
@@ -108,17 +127,24 @@ func (e *Engine) renderEager(writer io.Writer, streamed bool, source string, m M
 				d.resolve(e)
 				d.fillFaces()
 				if d.projectsAgain() {
-					return w.eagerDecline()
+					return w.eagerDecline(), false
 				}
 				p := e.project(d, m)
+				if refused() {
+					return false, true
+				}
 				if pull.PlReason(&w.st) != 0 {
-					return w.eagerDecline()
+					return w.eagerDecline(), false
 				}
 				if pull.PlPhase(&w.st) == 2 {
 					e.emitTo(p, d, writer, true)
+					if refused() {
+						return false, true
+					}
+					heldPeak(&w.pdf[8], &hpages, &hcells)
 				}
 			} else if port.CellsLen(&w.summary) == 0 {
-				return w.eagerDecline()
+				return w.eagerDecline(), false
 			}
 			phase := pull.PlPhase(&w.st)
 			cut := pull.PlAdvance(&w.st)
@@ -131,7 +157,10 @@ func (e *Engine) renderEager(writer io.Writer, streamed bool, source string, m M
 			lo += cut
 		}
 	}
-	return true
+	if heldProbe != nil {
+		heldProbe(pull.PlHeld(&w.st) == 1, hpages, hcells)
+	}
+	return true, false
 }
 
 // eagerDecline is a layout decline (`pl-reason`): the whole path renders the
@@ -678,8 +707,28 @@ func (e *Engine) renderUnits(writer io.Writer, streamed bool, source string, m M
 		return w
 	}
 	spine := port.CellsAt(c.ids, c.spine)
+	// D1902: held pages, and the count pass where they refuse (renderEager).
+	for _, held := range []bool{true, false} {
+		ok, windows, again := e.unitsWindows(writer, streamed, d, c, idx, m, kind, pages, spine, node, weight, held)
+		if !again {
+			return ok, windows, nil
+		}
+	}
+	return false, 0, nil
+}
+
+// unitsWindows is renderUnits' window loop over the prepared document, the
+// pages held or counted; again is true where the held pages refused before
+// any byte (D1902).
+func (e *Engine) unitsWindows(writer io.Writer, streamed bool, d *Document, c *ewCensus, idx *port.Cells, m Medium,
+	kind, pages, spine int32, node func(int32) int32, weight func(int32, int32) int32, held bool) (bool, int32, bool) {
 	gw := &genWindow{streamed: streamed}
 	pull.PlOpenUnits(&gw.st, kind, pages)
+	if held {
+		pull.PlHold(&gw.st)
+	}
+	refused := func() bool { return pull.PlReason(&gw.st) == pull.PlHeldRefused() }
+	var hpages, hcells int32
 	windows := int32(0)
 	// D1898: THE GLYPH WHERE THE WHOLE DOCUMENT'S BODY AND MARGIN PAIRS
 	// MEET, which a whole render reads as one glyph of two characters and
@@ -689,15 +738,20 @@ func (e *Engine) renderUnits(writer io.Writer, streamed bool, source string, m M
 	// pass marks with the whole's verdict and checks it at its last window.
 	var sim port.Cells
 	body, plain := int32(-2), int32(-2)
+	if held {
+		// The held pages' verdict: no forced glyph (`pl-hold`), checked at
+		// the last window.
+		plain = -1
+	}
 	var snap, snapSum, snapCarry port.Cells
 	var snapLo, snapHi int32
 	clone := func(to, from *port.Cells) {
 		*to = port.Cells{}
 		port.CellsAppend(to, from, 0, port.CellsLen(from))
 	}
-	decline := func() (bool, int32, *Document) {
+	decline := func() (bool, int32, bool) {
 		gw.eagerDecline()
-		return false, 0, nil
+		return false, 0, false
 	}
 	for pull.PlPhase(&gw.st) < 3 {
 		var lo, hi int32
@@ -741,6 +795,9 @@ func (e *Engine) renderUnits(writer io.Writer, streamed bool, source string, m M
 			}
 			wd.gens = &genMemo{window: gw}
 			p := e.project(wd, m)
+			if refused() {
+				return false, 0, true
+			}
 			if why := pull.PlReason(&gw.st); why == pull.PlGrow() {
 				if pull.PlGrowWindow(&gw.st) == 0 {
 					return decline()
@@ -754,9 +811,16 @@ func (e *Engine) renderUnits(writer io.Writer, streamed bool, source string, m M
 				body = emitfile.EfPlainBodyLast(&sim, gw.uni, &gw.st)
 			case 2:
 				if got := emitfile.EfPlainCollision(&sim, p.uni, &gw.st); got > -2 && got != plain {
+					if held {
+						return false, 0, true
+					}
 					return decline()
 				}
 				e.emitTo(p, wd, writer, true)
+				if refused() {
+					return false, 0, true
+				}
+				heldPeak(&gw.pdf[8], &hpages, &hcells)
 				windows++
 			}
 			var cut int32
@@ -779,7 +843,10 @@ func (e *Engine) renderUnits(writer io.Writer, streamed bool, source string, m M
 			sim = port.Cells{}
 		}
 	}
-	return true, windows, nil
+	if heldProbe != nil {
+		heldProbe(pull.PlHeld(&gw.st) == 1, hpages, hcells)
+	}
+	return true, windows, false
 }
 
 // unitsPlain is D1898's verdict for the write pass: the count pass's last

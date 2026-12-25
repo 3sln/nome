@@ -3166,6 +3166,29 @@ func PdPicsUses(pics *port.Cells, page int32, ops *port.Cells) int32 {
 	return n
 }
 
+func PdPicsHeldUses(pics *port.Cells, page int32, body *port.Cells, ops *port.Cells) int32 {
+	opsV := ops.V
+	// D1902: `pd-pics-uses` for a held page, whose body's names were read
+	// when it was held (`body`, tidied pairs) and whose margin boxes'
+	// operators are `ops`: a margin part starts at an operator, so the
+	// names of the two read apart, tidied together, are the stream's.
+	if port.CellsLen(pics) < 2 {
+		return 0
+	}
+	var uses *port.Cells = port.NewCells()
+	var k int32 = 0
+	port.CellsAppend(uses, body, 0, port.CellsLen(body))
+	var n int32 = PdStreamUses(ops, 0, int32(len(opsV)), uses)
+	for k < n {
+		port.CellsPush(pics, page)
+		port.CellsPush(pics, -2-port.CellsAt(uses, k*2))
+		port.CellsPush(pics, port.CellsAt(uses, (k*2)+1))
+		k += 1
+	}
+	port.CellsSet(pics, 1, port.CellsAt(pics, 1)+n)
+	return n
+}
+
 func pdPicsPageUses(pics *port.Cells, page int32, uses *port.Cells) int32 {
 	picsV := pics.V
 	// Page `page`'s pairs off its rows, in their order (tidy already).

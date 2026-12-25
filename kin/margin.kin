@@ -31,11 +31,11 @@
 ;; :blank page selection; backgrounds on running clones. Running subtrees
 ;; retain their generated slots, replaced pictures, and resolved lengths.
 (ns nome.margin
-  (:require [nome.pull :refer [pl-offset pl-total pl-skip pl-stop]] [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes
+  (:require [nome.pull :refer [pl-offset pl-total pl-skip pl-stop pl-last pl-held-context pl-held-total pl-refuse-held]] [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes
                               bytes-len bytes-at bytes-push bytes-drop
                               bytes-blob]]
             [nome.pagenames :refer [pn-context pn-span pn-code]]
-            [nome.footpayload :refer [fpd-page-name]]
+            [nome.footpayload :refer [fpd-page-name fpd-frame-stride]]
             [nome.tagged :refer [st-enabled]]
             [nome.displaylist :refer [dl-op dl-next dl-owner dl-arg dl-srgb]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-append
@@ -104,7 +104,7 @@
             [nome.fragment :refer [fr-at ff-block-size]]
             [nome.sizing :refer [sz-auto sz-is-auto sz-no-max]]
             [nome.pagebox :refer [pb-resolve pb-position pb-fixed pb-auto]]
-            [nome.pagectx :refer [pcx-boxes pcx-geo-box-width pcx-geo-box-height
+            [nome.pagectx :refer [pcx-geo-stride pcx-footnote-tape-marker pcx-boxes pcx-geo-box-width pcx-geo-box-height
                                   pcx-geo-area-left pcx-geo-area-top
                                   pcx-geo-area-width pcx-geo-area-height
                                   pcx-page-bgi-stride pcx-page-item
@@ -3361,4 +3361,202 @@
             (panic "BG1c oracle: the windowed margin boxes differ from the whole document's"))))
       (return drawn))))
 
+;; D1902 (owner decision 2): THE MARGIN BOXES OF HELD PAGES. A render that
+;; holds its pages for `counter(pages)` (`pl-hold`) lays out no margin box in a
+;; window that is not the last -- the total is not known there, and nothing a
+;; margin box holds moves the page area (D1110) -- and the last window lays out
+;; EVERY page's, numbered from the document's first, as one `mg-pass` over the
+;; whole document's pages would: page i is the document's page i, the pages
+;; before this window's are the held ones, which its emission finishes. That
+;; is the whole render's margin tape and ToUnicode pairs where what a margin
+;; box reads is the same in every window:
+;;
+;; * THE PAGE CONTEXT -- the geometry rows, the `@page` candidates, the root's
+;;   writing mode, font size and viewport -- and THE PAGES' FRAMES (the named
+;;   page flow's, D1818): a window's frames are a head (the pages before its
+;;   frames turn uniform: a cover, say) and one body frame repeated, and
+;;   every window's head and body frame are the first's, so the document's
+;;   page i has the head's frame i, or the body frame;
+;; * THE RUNNING ELEMENTS AND NAMED STRINGS a window's document assigns
+;;   (`mg-running-table`, `mg-string-table`): every window's are the first's,
+;;   and every window after the first assigns them only on pages it does not
+;;   write -- the head every window repeats (an EW2 window is the document's
+;;   head, rows and tail), which stands on the same pages in the document.
+;;
+;; Each window's digest of these is checked against the first's
+;; (`pl-held-context`); anything else refuses (`pl-refuse-held`), as do a
+;; margin box with a picture or an assignment that reaches back, and the
+;; render then takes the count pass.
 
+(defn ^I32 mg-held-fold [^I32 h ^I32 v]
+  (let [^I32 r (rem (+ (* (rem h 65536) 31) (rem v 1000003)) 16777213)]
+    (if (< r 0) (return (+ r 16777213)))
+    (return r)))
+
+(defn ^I32 mg-held-fold-cells [^I32 h0 ^Cells c ^I32 from ^I32 to]
+  (let [^:mut ^I32 h (mg-held-fold h0 (- to from)) ^:mut ^I32 i from]
+    (while (< i to) (do (set h (mg-held-fold h (cells-at c i))) (set i (+ i 1))))
+    (return h)))
+
+(defn ^I32 mg-held-frames [^Cells view]
+  (comment "Where the frames start in `fpd-frame-view`'s view (its three rows,")
+  (comment "the footnote tape's header, the payload's, then the frames' marker")
+  (comment "and length), or -1 without frames.")
+  (let [^I32 at (* 3 (pcx-geo-stride))]
+    (if (<= (cells-len view) (+ at 8)) (return -1))
+    (if (!= (cells-at view at) (pcx-footnote-tape-marker)) (return -1))
+    (return (+ at 8))))
+
+(defn ^I32 mg-held-head [^Cells view ^I32 at]
+  (comment "How many frames a window's head is: the frames before the run of")
+  (comment "frames equal to its last that ends it.")
+  (let [^I32 fs (fpd-frame-stride) ^I32 n (quot (cells-at view (- at 1)) fs)
+        ^:mut ^I32 k (- n 1)]
+    (if (<= n 0) (return 0))
+    (while (> k 0)
+      (let [^:mut ^I32 c 0 ^:mut ^I32 same 1]
+        (while (< c fs)
+          (do (if (!= (cells-at view (+ at (+ (* (- k 1) fs) c))) (cells-at view (+ at (+ (* (- n 1) fs) c))))
+                (set same 0))
+              (set c (+ c 1))))
+        (if (== same 0) (return k))
+        (set k (- k 1))))
+    (return 0)))
+
+(defn ^I32 mg-held-digest [^Cells view ^Cells cpg ^I32 mode ^I32 dir ^I32 prog
+                           ^I32 root ^I32 vw ^I32 vh]
+  (comment "What a window's margin boxes read of the page context (above),")
+  (comment "folded as `pl-fold` folds a source.")
+  (let [^:mut ^I32 h (mg-held-fold-cells 7 view 0 (* 3 (pcx-geo-stride))) ^I32 at (mg-held-frames view)]
+    (set h (mg-held-fold-cells h cpg 0 (cells-len cpg)))
+    (set h (mg-held-fold (mg-held-fold (mg-held-fold h mode) dir) prog))
+    (set h (mg-held-fold (mg-held-fold (mg-held-fold h root) vw) vh))
+    (if (>= at 0)
+      (let [^I32 fs (fpd-frame-stride) ^I32 k (mg-held-head view at)
+            ^I32 n (quot (cells-at view (- at 1)) fs)]
+        (set h (mg-held-fold-cells h view at (+ at (* k fs))))
+        (if (> n 0) (set h (mg-held-fold-cells h view (+ at (* (- n 1) fs)) (+ at (* n fs)))))))
+    (return h)))
+
+(defn ^I32 mg-held-view [^Cells view ^I32 pages ^:mut ^Cells out]
+  (comment "The view of the document's `pages` pages: the window's three rows")
+  (comment "and headers, its head's frames, then its body frame for the rest.")
+  (cells-drop out 0)
+  (let [^I32 at (mg-held-frames view)]
+    (if (< at 0)
+      (do (cells-append out view 0 (cells-len view)) (return 0)))
+    (let [^I32 fs (fpd-frame-stride) ^I32 k (mg-held-head view at)
+          ^I32 n (quot (cells-at view (- at 1)) fs) ^:mut ^I32 p 0]
+      (cells-append out view 0 (- at 1))
+      (cells-push out (* pages fs))
+      (while (< p pages)
+        (do (if (< p k)
+              (cells-append out view (+ at (* p fs)) fs)
+              (cells-append out view (+ at (* (- n 1) fs)) fs))
+            (set p (+ p 1))))
+      (cells-push out 0)
+      (return 1))))
+
+(defn ^I32 mg-held-tables [^Cells cpg ^Cells geo ^Cells dboxes ^Cells dkids ^Cells dnodes
+                           ^Cells attrs ^:mut ^Cells dtext ^Cells gcx ^Cells state ^Blob t
+                           ^Cells rows ^I32 rel ^I32 pages ^I32 mode ^Cells sp ^I32 h0
+                           ^I32 first ^I32 skip]
+  (comment "The digest `h0` with this window's running elements and named")
+  (comment "strings folded in, as `mg-pass` builds their tables, or -1 when a")
+  (comment "window after the `first` assigns one on a page it writes (above).")
+  (comment "The text arena is left as it was.")
+  (if (== (mg-frame-has-any cpg geo) 0) (return h0))
+  (if (== (wm-vertical mode) 1) (return h0))
+  (if (< rel 0) (return h0))
+  (let [^Cells run (new-cells) ^Cells rnames (new-cells) ^Cells str (new-cells)
+        ^Cells snames (new-cells) ^Cells svals (new-cells) ^I32 tlen (cells-len dtext)
+        ^:mut ^I32 h h0 ^:mut ^I32 i 0]
+    (mg-running-table dboxes dnodes t rows state pages sp run rnames)
+    (mg-string-table dboxes dkids dnodes attrs dtext gcx t rows state pages sp str
+                     snames svals)
+    (cells-drop dtext tlen)
+    (if (> first 0)
+      (do (while (< i (cells-len run))
+            (do (if (>= (cells-at run (+ i 1)) skip) (return -1)) (set i (+ i (mg-run-stride)))))
+          (set i 0)
+          (while (< i (cells-len str))
+            (do (if (>= (cells-at str (+ i 1)) skip) (return -1)) (set i (+ i (mg-str-stride)))))))
+    (set h (mg-held-fold-cells h run 0 (cells-len run)))
+    (set h (mg-held-fold-cells h rnames 0 (cells-len rnames)))
+    (set h (mg-held-fold-cells h str 0 (cells-len str)))
+    (set h (mg-held-fold-cells h snames 0 (cells-len snames)))
+    (set h (mg-held-fold-cells h svals 0 (cells-len svals)))
+    (return h)))
+
+(defn ^:pub ^I32 mg-tape-slice [^Cells all ^I32 first ^I32 count ^I32 skip ^I32 stop
+                                ^:mut ^Cells out]
+  (comment "`count` pages of an `mtape` (the format above) from the tape `all`'s")
+  (comment "page `first` on: page i is `all`'s page `first + i` where skip <= i")
+  (comment "< stop, else empty. Empty when no page of it has a command, as")
+  (comment "`mg-pass` leaves a window whose pages have no margin box.")
+  (cells-drop out 0)
+  (if (== (cells-len all) 0) (return 0))
+  (let [^I32 np (cells-at all 0) ^:mut ^I32 any 0 ^:mut ^I32 i skip]
+    (while (< i stop)
+      (let [^I32 q (+ first i)]
+        (if (and (>= q 0) (< q np))
+          (if (> (cells-at all (+ q 2)) (cells-at all (+ q 1))) (set any 1)))
+        (set i (+ i 1))))
+    (if (== any 0) (return 0))
+    (cells-push out count)
+    (set i 0)
+    (while (<= i count) (do (cells-push out 0) (set i (+ i 1))))
+    (set i 0)
+    (while (< i count)
+      (do (cells-set out (+ i 1) (cells-len out))
+          (let [^I32 q (+ first i)]
+            (if (and (and (>= i skip) (< i stop)) (and (>= q 0) (< q np)))
+              (cells-append out all (cells-at all (+ q 1)) (- (cells-at all (+ q 2)) (cells-at all (+ q 1))))))
+          (set i (+ i 1))))
+    (cells-set out (+ count 1) (cells-len out))
+    (return 1)))
+
+(defn ^:pub ^I32 mg-held-pass [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                               ^Cells geo ^Cells mboxes ^Cells mkids
+                               ^Cells dboxes ^Cells dkids ^Cells dnodes ^Cells attrs
+                               ^:mut ^Cells dtext ^Cells dpgen ^Cells dpimg ^Cells dimgs
+                               ^Cells gcx ^Cells state
+                               ^Cells dsizes
+                               ^Cells dlens ^Blob t
+                               ^Cells rows ^Blobs faces ^Blob fdesc ^Cells fspan
+                               ^:mut ^Cells uni ^:mut ^Cells mtape ^:mut ^Cells held ^I32 rel
+                               ^I32 pages ^I32 mode ^I32 dir ^I32 prog
+                               ^I32 root ^I32 vw ^I32 vh ^Cells cimg ^:mut ^Cells mkeys
+                               ^Cells sp ^:mut ^Cells lag ^:mut ^Cells cursor-state]
+  (comment "`mg-pass` for a render whose pages are held (D1902, above): in a")
+  (comment "window that is not the last, nothing but the checks; in the last,")
+  (comment "every page's margin boxes with the total known, this window's pages")
+  (comment "into `mtape` as `mg-pass` writes them, the held pages' (the")
+  (comment "document's pages before this window's) into `held`. Answers 1, or")
+  (comment "0 having refused the held pages.")
+  (cells-drop mtape 0)
+  (cells-drop held 0)
+  (cells-drop lag 0)
+  (cells-push lag 0)
+  (let [^I32 h0 (mg-held-digest geo cpg mode dir prog root vw vh)
+        ^I32 hbefore (cells-at cursor-state 2) ^I32 hskip (pl-skip cursor-state)
+        ^I32 h (mg-held-tables cpg geo dboxes dkids dnodes attrs dtext gcx state t rows rel pages mode sp
+                               h0 hbefore hskip)]
+    (if (< h 0) (do (pl-refuse-held cursor-state) (return 0)))
+    (if (== (pl-held-context cursor-state h) 0) (return 0)))
+  (if (== (pl-last cursor-state) 0) (return 1))
+  (let [^I32 before (cells-at cursor-state 2) ^I32 total (pl-held-total cursor-state)
+        ^Cells hc (new-cells) ^Cells all (new-cells) ^Cells view (new-cells) ^:mut ^I32 c 0]
+    (while (< c (cells-len cursor-state)) (do (cells-push hc (cells-at cursor-state c)) (set c (+ c 1))))
+    (comment "The whole document's pages, as one projection numbers them: none")
+    (comment "accepted before, none skipped, every one written.")
+    (cells-set hc 2 0) (cells-set hc 5 0) (cells-set hc 6 total) (cells-set hc 3 total)
+    (mg-held-view geo total view)
+    (mg-pass cpg cdt cdx cdb view mboxes mkids dboxes dkids dnodes attrs dtext dpgen dpimg dimgs
+             gcx state dsizes dlens t rows faces fdesc fspan uni all rel total mode dir prog
+             root vw vh cimg mkeys sp lag hc (new-cells))
+    (if (or (> (cells-len mkeys) 0) (> (cells-at lag 0) 0))
+      (do (pl-refuse-held cursor-state) (return 0)))
+    (mg-tape-slice all (pl-offset cursor-state) pages (pl-skip cursor-state) (pl-stop cursor-state) mtape)
+    (mg-tape-slice all 0 before 0 before held)
+    (return 1)))

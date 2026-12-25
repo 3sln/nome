@@ -4182,3 +4182,257 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 	}
 	return drawn
 }
+
+func mgHeldFold(h int32, v int32) int32 {
+	var r int32 = (((h % 65536) * 31) + (v % 1000003)) % 16777213
+	if r < 0 {
+		return r + 16777213
+	}
+	return r
+}
+
+func mgHeldFoldCells(h0 int32, c *port.Cells, from int32, to int32) int32 {
+	cV := c.V
+	var h int32 = mgHeldFold(h0, to-from)
+	var i int32 = from
+	for i < to {
+		h = mgHeldFold(h, cV[i])
+		i += 1
+	}
+	return h
+}
+
+func mgHeldFrames(view *port.Cells) int32 {
+	viewV := view.V
+	// Where the frames start in `fpd-frame-view`'s view (its three rows,
+	// the footnote tape's header, the payload's, then the frames' marker
+	// and length), or -1 without frames.
+	var at int32 = 3 * pagectx.PcxGeoStride()
+	if int32(len(viewV)) <= (at + 8) {
+		return -1
+	}
+	if viewV[at] != pagectx.PcxFootnoteTapeMarker() {
+		return -1
+	}
+	return at + 8
+}
+
+func mgHeldHead(view *port.Cells, at int32) int32 {
+	viewV := view.V
+	// How many frames a window's head is: the frames before the run of
+	// frames equal to its last that ends it.
+	var fs int32 = footpayload.FpdFrameStride()
+	var n int32 = viewV[at-1] / fs
+	var k int32 = n - 1
+	if n <= 0 {
+		return 0
+	}
+	for k > 0 {
+		var c int32 = 0
+		var same int32 = 1
+		for c < fs {
+			if viewV[at+(((k-1)*fs)+c)] != viewV[at+(((n-1)*fs)+c)] {
+				same = 0
+			}
+			c += 1
+		}
+		if same == 0 {
+			return k
+		}
+		k -= 1
+	}
+	return 0
+}
+
+func mgHeldDigest(view *port.Cells, cpg *port.Cells, mode int32, dir int32, prog int32, root int32, vw int32, vh int32) int32 {
+	viewV := view.V
+	cpgV := cpg.V
+	// What a window's margin boxes read of the page context (above),
+	// folded as `pl-fold` folds a source.
+	var h int32 = mgHeldFoldCells(7, view, 0, 3*pagectx.PcxGeoStride())
+	var at int32 = mgHeldFrames(view)
+	h = mgHeldFoldCells(h, cpg, 0, int32(len(cpgV)))
+	h = mgHeldFold(mgHeldFold(mgHeldFold(h, mode), dir), prog)
+	h = mgHeldFold(mgHeldFold(mgHeldFold(h, root), vw), vh)
+	if at >= 0 {
+		var fs int32 = footpayload.FpdFrameStride()
+		var k int32 = mgHeldHead(view, at)
+		var n int32 = viewV[at-1] / fs
+		h = mgHeldFoldCells(h, view, at, at+(k*fs))
+		if n > 0 {
+			h = mgHeldFoldCells(h, view, at+((n-1)*fs), at+(n*fs))
+		}
+	}
+	return h
+}
+
+func mgHeldView(view *port.Cells, pages int32, out *port.Cells) int32 {
+	// The view of the document's `pages` pages: the window's three rows
+	// and headers, its head's frames, then its body frame for the rest.
+	port.CellsDrop(out, 0)
+	var at int32 = mgHeldFrames(view)
+	if at < 0 {
+		port.CellsAppend(out, view, 0, port.CellsLen(view))
+		return 0
+	}
+	var fs int32 = footpayload.FpdFrameStride()
+	var k int32 = mgHeldHead(view, at)
+	var n int32 = port.CellsAt(view, at-1) / fs
+	var p int32 = 0
+	port.CellsAppend(out, view, 0, at-1)
+	port.CellsPush(out, pages*fs)
+	for p < pages {
+		if p < k {
+			port.CellsAppend(out, view, at+(p*fs), fs)
+		} else {
+			port.CellsAppend(out, view, at+((n-1)*fs), fs)
+		}
+		p += 1
+	}
+	port.CellsPush(out, 0)
+	return 1
+}
+
+func mgHeldTables(cpg *port.Cells, geo *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, gcx *port.Cells, state *port.Cells, t []byte, rows *port.Cells, rel int32, pages int32, mode int32, sp *port.Cells, h0 int32, first int32, skip int32) int32 {
+	// The digest `h0` with this window's running elements and named
+	// strings folded in, as `mg-pass` builds their tables, or -1 when a
+	// window after the `first` assigns one on a page it writes (above).
+	// The text arena is left as it was.
+	if mgFrameHasAny(cpg, geo) == 0 {
+		return h0
+	}
+	if wm.WmVertical(mode) == 1 {
+		return h0
+	}
+	if rel < 0 {
+		return h0
+	}
+	var run *port.Cells = port.NewCells()
+	var rnames *port.Cells = port.NewCells()
+	var str *port.Cells = port.NewCells()
+	var snames *port.Cells = port.NewCells()
+	var svals *port.Cells = port.NewCells()
+	var tlen int32 = port.CellsLen(dtext)
+	var h int32 = h0
+	var i int32 = 0
+	MgRunningTable(dboxes, dnodes, t, rows, state, pages, sp, run, rnames)
+	MgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, str, snames, svals)
+	port.CellsDrop(dtext, tlen)
+	if first > 0 {
+		for i < port.CellsLen(run) {
+			if port.CellsAt(run, i+1) >= skip {
+				return -1
+			}
+			i += MgRunStride()
+		}
+		i = 0
+		for i < port.CellsLen(str) {
+			if port.CellsAt(str, i+1) >= skip {
+				return -1
+			}
+			i += MgStrStride()
+		}
+	}
+	h = mgHeldFoldCells(h, run, 0, port.CellsLen(run))
+	h = mgHeldFoldCells(h, rnames, 0, port.CellsLen(rnames))
+	h = mgHeldFoldCells(h, str, 0, port.CellsLen(str))
+	h = mgHeldFoldCells(h, snames, 0, port.CellsLen(snames))
+	h = mgHeldFoldCells(h, svals, 0, port.CellsLen(svals))
+	return h
+}
+
+func MgTapeSlice(all *port.Cells, first int32, count int32, skip int32, stop int32, out *port.Cells) int32 {
+	// `count` pages of an `mtape` (the format above) from the tape `all`'s
+	// page `first` on: page i is `all`'s page `first + i` where skip <= i
+	// < stop, else empty. Empty when no page of it has a command, as
+	// `mg-pass` leaves a window whose pages have no margin box.
+	port.CellsDrop(out, 0)
+	if port.CellsLen(all) == 0 {
+		return 0
+	}
+	var np int32 = port.CellsAt(all, 0)
+	var any int32 = 0
+	var i int32 = skip
+	for i < stop {
+		var q int32 = first + i
+		if (q >= 0) && (q < np) {
+			if port.CellsAt(all, q+2) > port.CellsAt(all, q+1) {
+				any = 1
+			}
+		}
+		i += 1
+	}
+	if any == 0 {
+		return 0
+	}
+	port.CellsPush(out, count)
+	i = 0
+	for i <= count {
+		port.CellsPush(out, 0)
+		i += 1
+	}
+	i = 0
+	for i < count {
+		port.CellsSet(out, i+1, port.CellsLen(out))
+		var q int32 = first + i
+		if ((i >= skip) && (i < stop)) && ((q >= 0) && (q < np)) {
+			port.CellsAppend(out, all, port.CellsAt(all, q+1), port.CellsAt(all, q+2)-port.CellsAt(all, q+1))
+		}
+		i += 1
+	}
+	port.CellsSet(out, count+1, port.CellsLen(out))
+	return 1
+}
+
+func MgHeldPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, state *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, held *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, sp *port.Cells, lag *port.Cells, cursorState *port.Cells) int32 {
+	cursorStateV := cursorState.V
+	// `mg-pass` for a render whose pages are held (D1902, above): in a
+	// window that is not the last, nothing but the checks; in the last,
+	// every page's margin boxes with the total known, this window's pages
+	// into `mtape` as `mg-pass` writes them, the held pages' (the
+	// document's pages before this window's) into `held`. Answers 1, or
+	// 0 having refused the held pages.
+	port.CellsDrop(mtape, 0)
+	port.CellsDrop(held, 0)
+	port.CellsDrop(lag, 0)
+	port.CellsPush(lag, 0)
+	var h0 int32 = mgHeldDigest(geo, cpg, mode, dir, prog, root, vw, vh)
+	var hbefore int32 = cursorStateV[2]
+	var hskip int32 = pull.PlSkip(cursorState)
+	var h int32 = mgHeldTables(cpg, geo, dboxes, dkids, dnodes, attrs, dtext, gcx, state, t, rows, rel, pages, mode, sp, h0, hbefore, hskip)
+	if h < 0 {
+		pull.PlRefuseHeld(cursorState)
+		return 0
+	}
+	if pull.PlHeldContext(cursorState, h) == 0 {
+		return 0
+	}
+	if pull.PlLast(cursorState) == 0 {
+		return 1
+	}
+	var before int32 = cursorStateV[2]
+	var total int32 = pull.PlHeldTotal(cursorState)
+	var hc *port.Cells = port.NewCells()
+	var all *port.Cells = port.NewCells()
+	var view *port.Cells = port.NewCells()
+	var c int32 = 0
+	for c < int32(len(cursorStateV)) {
+		port.CellsPush(hc, cursorStateV[c])
+		c += 1
+	}
+	// The whole document's pages, as one projection numbers them: none
+	// accepted before, none skipped, every one written.
+	port.CellsSet(hc, 2, 0)
+	port.CellsSet(hc, 5, 0)
+	port.CellsSet(hc, 6, total)
+	port.CellsSet(hc, 3, total)
+	mgHeldView(geo, total, view)
+	MgPass(cpg, cdt, cdx, cdb, view, mboxes, mkids, dboxes, dkids, dnodes, attrs, dtext, dpgen, dpimg, dimgs, gcx, state, dsizes, dlens, t, rows, faces, fdesc, fspan, uni, all, rel, total, mode, dir, prog, root, vw, vh, cimg, mkeys, sp, lag, hc, port.NewCells())
+	if (port.CellsLen(mkeys) > 0) || (port.CellsAt(lag, 0) > 0) {
+		pull.PlRefuseHeld(cursorState)
+		return 0
+	}
+	MgTapeSlice(all, pull.PlOffset(cursorState), pages, pull.PlSkip(cursorState), pull.PlStop(cursorState), mtape)
+	MgTapeSlice(all, 0, before, 0, before, held)
+	return 1
+}

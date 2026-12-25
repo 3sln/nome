@@ -163,7 +163,7 @@ pub fn pl_frame(lower: &[u8], tail: &[u8]) -> i32 {
     return pl_safe(lower);
 }
 pub(crate) fn pl_head() -> i32 {
-    return 25;
+    return 27;
 }
 pub fn pl_open(mut st: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(st, 0);
@@ -215,11 +215,29 @@ pub fn pl_window(st: &mut crate::port::Cells) -> i32 {
     }
     return pw_pages();
 }
+pub fn pl_held(st: &mut crate::port::Cells) -> i32 {
+    // D1902: 1 when the render holds its pages for `counter(pages)`:
+    // no count pass, the write pass follows the measure pass (or is the
+    // first), and its pages are finished when the last window is known.
+    if crate::port::cells_len(st) < pl_head() {
+        return 0;
+    }
+    return crate::port::cells_at(st, 25);
+}
+pub fn pl_count_phase(st: &mut crate::port::Cells) -> i32 {
+    // The pass after the measure pass: count (1), or write (2) when the
+    // pages are held (D1902).
+    if pl_held(st) == 1 {
+        return 2;
+    }
+    return 1;
+}
 pub(crate) fn pl_first(st: &mut crate::port::Cells) -> i32 {
     // The pass that reads the source: measure, or count where the
-    // column widths are known before the first row (BG3b 4a).
+    // column widths are known before the first row (BG3b 4a), or write
+    // where the pages are held as well (D1902).
     if pl_known(st) > 0 {
-        return 1;
+        return pl_count_phase(st);
     }
     return 0;
 }
@@ -256,11 +274,69 @@ pub fn pl_end(mut st: &mut crate::port::Cells) -> i32 {
 }
 pub fn pl_written(st: &mut crate::port::Cells) -> i32 {
     // Has the write pass committed a window? Its bytes may then be
-    // with the embedder, so a decline can no longer fall back.
+    // with the embedder, so a decline can no longer fall back. Never
+    // while the pages are held (D1902): the file reaches the sink only
+    // in the last window's emission, which nothing declines after.
+    if pl_held(st) == 1 {
+        return 0;
+    }
     if (pl_phase(st) == 2) && (crate::port::cells_at(st, 2) > 0) {
         return 1;
     }
     return 0;
+}
+pub fn pl_hold(mut st: &mut crate::port::Cells) -> i32 {
+    // D1902 (owner decision 2, 2026-12-24): THE PAGES HELD FOR
+    // `counter(pages)`, called by the host right after it opens the
+    // cursor. The page total is then the only forward fact the windows
+    // read -- in their margin boxes, never the page area (D1110) -- so
+    // there is no count pass: each write window's pages are held as
+    // their bodies' settled deflate prefixes, and the last window, which
+    // knows the total, lays out every page's margin boxes and finishes
+    // them. The plain-glyph verdict is the whole's with no forced glyph
+    // (D1898's cut, `pl-set-plain` -1); a collision is checked at the
+    // end (`ef-emit-held`), where the render falls back to the count
+    // pass (`pl-held-refused`).
+    crate::port::cells_set(st, 25, 1);
+    crate::port::cells_set(st, 24, 1);
+    if pl_phase(st) == 1 {
+        crate::port::cells_set(st, 0, 2);
+    }
+    return 0;
+}
+pub fn pl_held_refused() -> i32 {
+    return 8;
+}
+pub fn pl_refuse_held(mut st: &mut crate::port::Cells) -> i32 {
+    // D1902: something the held pages cannot carry (`pl-held-refused`);
+    // nothing has reached the sink, so the host renders again with the
+    // count pass.
+    crate::port::cells_set(st, 8, pl_held_refused());
+    return 0;
+}
+pub fn pl_held_context(mut st: &mut crate::port::Cells, digest: i32) -> i32 {
+    // D1902: the margin boxes of every held page are laid out in the last
+    // window's page context, so every window's must be its: the first
+    // window's digest is kept, a later one that differs refuses. Answers
+    // 1 while they agree.
+    let d: i32 = 1 + (digest % 16777000);
+    if crate::port::cells_at(st, 26) == 0 {
+        crate::port::cells_set(st, 26, d);
+        return 1;
+    }
+    if crate::port::cells_at(st, 26) != d {
+        pl_refuse_held(st);
+        return 0;
+    }
+    return 1;
+}
+pub fn pl_held_total(mut st: &mut crate::port::Cells) -> i32 {
+    // D1902: in the last held window, the page total -- the pages the
+    // earlier windows wrote and this one's -- kept as the count pass
+    // would have kept it (`pl-total`).
+    let t: i32 = crate::port::cells_at(st, 2) + (pl_stop(st) - pl_skip(st));
+    crate::port::cells_set(st, 3, t);
+    return t;
 }
 pub(crate) fn pl_fold(mut st: &mut crate::port::Cells, chunk: &[u8], from: i32, n: i32) -> i32 {
     let mut h: i32 = crate::port::cells_at(st, 16);
@@ -521,8 +597,9 @@ pub(crate) fn pl_prepare(mut st: &mut crate::port::Cells, mut summary: &mut crat
             known = 2;
         }
         if known > 0 {
+            let kphase: i32 = pl_count_phase(st);
             crate::port::cells_set(st, 20, known);
-            crate::port::cells_set(st, 0, 1);
+            crate::port::cells_set(st, 0, kphase);
         }
     }
     if cols != tm_columns(summary) {
@@ -875,7 +952,12 @@ pub fn pl_unit_advance(mut st: &mut crate::port::Cells, weight: i32) -> i32 {
             let total: i32 = crate::port::cells_at(st, 2);
             crate::port::cells_set(st, 3, total);
         }
-        crate::port::cells_set(st, 0, phase + 1);
+        if phase == 0 {
+            let next: i32 = pl_count_phase(st);
+            crate::port::cells_set(st, 0, next);
+        } else {
+            crate::port::cells_set(st, 0, phase + 1);
+        }
         crate::port::cells_set(st, 1, 0);
         crate::port::cells_set(st, 2, 0);
         crate::port::cells_set(st, 4, 0);
@@ -1003,7 +1085,12 @@ pub fn pl_advance(mut st: &mut crate::port::Cells) -> i32 {
             let total: i32 = crate::port::cells_at(st, 2);
             crate::port::cells_set(st, 3, total);
         }
-        crate::port::cells_set(st, 0, phase + 1);
+        if phase == 0 {
+            let next: i32 = pl_count_phase(st);
+            crate::port::cells_set(st, 0, next);
+        } else {
+            crate::port::cells_set(st, 0, phase + 1);
+        }
         crate::port::cells_set(st, 1, 0);
         crate::port::cells_set(st, 2, 0);
         crate::port::cells_set(st, 4, 0);

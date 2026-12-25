@@ -1,0 +1,10 @@
+-main l2k-main rust win l2000-auto.html
+-new l2k-new rust win l2000-auto.html
+-main l2k-main go win l2000-auto.html
+-new l2k-new go win l2000-auto.html
+-main l10k-main rust win l10000-auto.html
+-new l10k-new rust win l10000-auto.html
+-main l10k-main go win l10000-auto.html
+-new l10k-new go win l10000-auto.html
+-main l2k-main rust loop l2000-auto.html
+-new l2k-new rust loop l2000-auto.html

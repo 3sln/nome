@@ -154,7 +154,7 @@ internal static class Pull {
         return PlSafe(lower);
     }
     internal static int PlHead() {
-        return 25;
+        return 27;
     }
     public static int PlOpen(Port.Cells st) {
         Port.CellsDrop(st, 0);
@@ -206,11 +206,29 @@ internal static class Pull {
         }
         return Pjwindow.PwPages();
     }
+    public static int PlHeld(Port.Cells st) {
+        // D1902: 1 when the render holds its pages for `counter(pages)`:
+        // no count pass, the write pass follows the measure pass (or is the
+        // first), and its pages are finished when the last window is known.
+        if (Port.CellsLen(st) < PlHead()) {
+            return 0;
+        }
+        return Port.CellsAt(st, 25);
+    }
+    public static int PlCountPhase(Port.Cells st) {
+        // The pass after the measure pass: count (1), or write (2) when the
+        // pages are held (D1902).
+        if (PlHeld(st) == 1) {
+            return 2;
+        }
+        return 1;
+    }
     internal static int PlFirst(Port.Cells st) {
         // The pass that reads the source: measure, or count where the
-        // column widths are known before the first row (BG3b 4a).
+        // column widths are known before the first row (BG3b 4a), or write
+        // where the pages are held as well (D1902).
         if (PlKnown(st) > 0) {
-            return 1;
+            return PlCountPhase(st);
         }
         return 0;
     }
@@ -247,11 +265,69 @@ internal static class Pull {
     }
     public static int PlWritten(Port.Cells st) {
         // Has the write pass committed a window? Its bytes may then be
-        // with the embedder, so a decline can no longer fall back.
+        // with the embedder, so a decline can no longer fall back. Never
+        // while the pages are held (D1902): the file reaches the sink only
+        // in the last window's emission, which nothing declines after.
+        if (PlHeld(st) == 1) {
+            return 0;
+        }
         if ((PlPhase(st) == 2) && (Port.CellsAt(st, 2) > 0)) {
             return 1;
         }
         return 0;
+    }
+    public static int PlHold(Port.Cells st) {
+        // D1902 (owner decision 2, 2026-12-24): THE PAGES HELD FOR
+        // `counter(pages)`, called by the host right after it opens the
+        // cursor. The page total is then the only forward fact the windows
+        // read -- in their margin boxes, never the page area (D1110) -- so
+        // there is no count pass: each write window's pages are held as
+        // their bodies' settled deflate prefixes, and the last window, which
+        // knows the total, lays out every page's margin boxes and finishes
+        // them. The plain-glyph verdict is the whole's with no forced glyph
+        // (D1898's cut, `pl-set-plain` -1); a collision is checked at the
+        // end (`ef-emit-held`), where the render falls back to the count
+        // pass (`pl-held-refused`).
+        Port.CellsSet(st, 25, 1);
+        Port.CellsSet(st, 24, 1);
+        if (PlPhase(st) == 1) {
+            Port.CellsSet(st, 0, 2);
+        }
+        return 0;
+    }
+    public static int PlHeldRefused() {
+        return 8;
+    }
+    public static int PlRefuseHeld(Port.Cells st) {
+        // D1902: something the held pages cannot carry (`pl-held-refused`);
+        // nothing has reached the sink, so the host renders again with the
+        // count pass.
+        Port.CellsSet(st, 8, PlHeldRefused());
+        return 0;
+    }
+    public static int PlHeldContext(Port.Cells st, int digest) {
+        // D1902: the margin boxes of every held page are laid out in the last
+        // window's page context, so every window's must be its: the first
+        // window's digest is kept, a later one that differs refuses. Answers
+        // 1 while they agree.
+        int d = 1 + (digest % 16777000);
+        if (Port.CellsAt(st, 26) == 0) {
+            Port.CellsSet(st, 26, d);
+            return 1;
+        }
+        if (Port.CellsAt(st, 26) != d) {
+            PlRefuseHeld(st);
+            return 0;
+        }
+        return 1;
+    }
+    public static int PlHeldTotal(Port.Cells st) {
+        // D1902: in the last held window, the page total -- the pages the
+        // earlier windows wrote and this one's -- kept as the count pass
+        // would have kept it (`pl-total`).
+        int t = Port.CellsAt(st, 2) + (PlStop(st) - PlSkip(st));
+        Port.CellsSet(st, 3, t);
+        return t;
     }
     internal static int PlFold(Port.Cells st, byte[] chunk, int from, int n) {
         int h = Port.CellsAt(st, 16);
@@ -512,8 +588,9 @@ internal static class Pull {
                 known = 2;
             }
             if (known > 0) {
+                int kphase = PlCountPhase(st);
                 Port.CellsSet(st, 20, known);
-                Port.CellsSet(st, 0, 1);
+                Port.CellsSet(st, 0, kphase);
             }
         }
         if (cols != Tablemeasure.TmColumns(summary)) {
@@ -866,7 +943,12 @@ internal static class Pull {
                 int total = Port.CellsAt(st, 2);
                 Port.CellsSet(st, 3, total);
             }
-            Port.CellsSet(st, 0, phase + 1);
+            if (phase == 0) {
+                int next = PlCountPhase(st);
+                Port.CellsSet(st, 0, next);
+            } else {
+                Port.CellsSet(st, 0, phase + 1);
+            }
             Port.CellsSet(st, 1, 0);
             Port.CellsSet(st, 2, 0);
             Port.CellsSet(st, 4, 0);
@@ -994,7 +1076,12 @@ internal static class Pull {
                 int total = Port.CellsAt(st, 2);
                 Port.CellsSet(st, 3, total);
             }
-            Port.CellsSet(st, 0, phase + 1);
+            if (phase == 0) {
+                int next = PlCountPhase(st);
+                Port.CellsSet(st, 0, next);
+            } else {
+                Port.CellsSet(st, 0, phase + 1);
+            }
             Port.CellsSet(st, 1, 0);
             Port.CellsSet(st, 2, 0);
             Port.CellsSet(st, 4, 0);

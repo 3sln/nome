@@ -3938,4 +3938,243 @@ final class Margin {
         }
         return drawn;
     }
+    public static int mgHeldFold(int h, int v) {
+        int r = (((h % 65536) * 31) + (v % 1000003)) % 16777213;
+        if (r < 0) {
+            return r + 16777213;
+        }
+        return r;
+    }
+    public static int mgHeldFoldCells(int h0, Port.Cells c, int from, int to) {
+        int h = mgHeldFold(h0, to - from);
+        int i = from;
+        while (i < to) {
+            h = mgHeldFold(h, Port.cellsAt(c, i));
+            i += 1;
+        }
+        return h;
+    }
+    public static int mgHeldFrames(Port.Cells view) {
+        // Where the frames start in `fpd-frame-view`'s view (its three rows,
+        // the footnote tape's header, the payload's, then the frames' marker
+        // and length), or -1 without frames.
+        int at = 3 * Pagectx.pcxGeoStride();
+        if (Port.cellsLen(view) <= (at + 8)) {
+            return -1;
+        }
+        if (Port.cellsAt(view, at) != Pagectx.pcxFootnoteTapeMarker()) {
+            return -1;
+        }
+        return at + 8;
+    }
+    public static int mgHeldHead(Port.Cells view, int at) {
+        // How many frames a window's head is: the frames before the run of
+        // frames equal to its last that ends it.
+        int fs = Footpayload.fpdFrameStride();
+        int n = Port.cellsAt(view, at - 1) / fs;
+        int k = n - 1;
+        if (n <= 0) {
+            return 0;
+        }
+        while (k > 0) {
+            int c = 0;
+            int same = 1;
+            while (c < fs) {
+                if (Port.cellsAt(view, at + (((k - 1) * fs) + c)) != Port.cellsAt(view, at + (((n - 1) * fs) + c))) {
+                    same = 0;
+                }
+                c += 1;
+            }
+            if (same == 0) {
+                return k;
+            }
+            k -= 1;
+        }
+        return 0;
+    }
+    public static int mgHeldDigest(Port.Cells view, Port.Cells cpg, int mode, int dir, int prog, int root, int vw, int vh) {
+        // What a window's margin boxes read of the page context (above),
+        // folded as `pl-fold` folds a source.
+        int h = mgHeldFoldCells(7, view, 0, 3 * Pagectx.pcxGeoStride());
+        int at = mgHeldFrames(view);
+        h = mgHeldFoldCells(h, cpg, 0, Port.cellsLen(cpg));
+        h = mgHeldFold(mgHeldFold(mgHeldFold(h, mode), dir), prog);
+        h = mgHeldFold(mgHeldFold(mgHeldFold(h, root), vw), vh);
+        if (at >= 0) {
+            int fs = Footpayload.fpdFrameStride();
+            int k = mgHeldHead(view, at);
+            int n = Port.cellsAt(view, at - 1) / fs;
+            h = mgHeldFoldCells(h, view, at, at + (k * fs));
+            if (n > 0) {
+                h = mgHeldFoldCells(h, view, at + ((n - 1) * fs), at + (n * fs));
+            }
+        }
+        return h;
+    }
+    public static int mgHeldView(Port.Cells view, int pages, Port.Cells out) {
+        // The view of the document's `pages` pages: the window's three rows
+        // and headers, its head's frames, then its body frame for the rest.
+        Port.cellsDrop(out, 0);
+        int at = mgHeldFrames(view);
+        if (at < 0) {
+            Port.cellsAppend(out, view, 0, Port.cellsLen(view));
+            return 0;
+        }
+        int fs = Footpayload.fpdFrameStride();
+        int k = mgHeldHead(view, at);
+        int n = Port.cellsAt(view, at - 1) / fs;
+        int p = 0;
+        Port.cellsAppend(out, view, 0, at - 1);
+        Port.cellsPush(out, pages * fs);
+        while (p < pages) {
+            if (p < k) {
+                Port.cellsAppend(out, view, at + (p * fs), fs);
+            } else {
+                Port.cellsAppend(out, view, at + ((n - 1) * fs), fs);
+            }
+            p += 1;
+        }
+        Port.cellsPush(out, 0);
+        return 1;
+    }
+    public static int mgHeldTables(Port.Cells cpg, Port.Cells geo, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells gcx, Port.Cells state, byte[] t, Port.Cells rows, int rel, int pages, int mode, Port.Cells sp, int h0, int first, int skip) {
+        // The digest `h0` with this window's running elements and named
+        // strings folded in, as `mg-pass` builds their tables, or -1 when a
+        // window after the `first` assigns one on a page it writes (above).
+        // The text arena is left as it was.
+        if (mgFrameHasAny(cpg, geo) == 0) {
+            return h0;
+        }
+        if (Wm.wmVertical(mode) == 1) {
+            return h0;
+        }
+        if (rel < 0) {
+            return h0;
+        }
+        Port.Cells run = Port.newCells();
+        Port.Cells rnames = Port.newCells();
+        Port.Cells str = Port.newCells();
+        Port.Cells snames = Port.newCells();
+        Port.Cells svals = Port.newCells();
+        int tlen = Port.cellsLen(dtext);
+        int h = h0;
+        int i = 0;
+        mgRunningTable(dboxes, dnodes, t, rows, state, pages, sp, run, rnames);
+        mgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, str, snames, svals);
+        Port.cellsDrop(dtext, tlen);
+        if (first > 0) {
+            while (i < Port.cellsLen(run)) {
+                if (Port.cellsAt(run, i + 1) >= skip) {
+                    return -1;
+                }
+                i += mgRunStride();
+            }
+            i = 0;
+            while (i < Port.cellsLen(str)) {
+                if (Port.cellsAt(str, i + 1) >= skip) {
+                    return -1;
+                }
+                i += mgStrStride();
+            }
+        }
+        h = mgHeldFoldCells(h, run, 0, Port.cellsLen(run));
+        h = mgHeldFoldCells(h, rnames, 0, Port.cellsLen(rnames));
+        h = mgHeldFoldCells(h, str, 0, Port.cellsLen(str));
+        h = mgHeldFoldCells(h, snames, 0, Port.cellsLen(snames));
+        h = mgHeldFoldCells(h, svals, 0, Port.cellsLen(svals));
+        return h;
+    }
+    public static int mgTapeSlice(Port.Cells all, int first, int count, int skip, int stop, Port.Cells out) {
+        // `count` pages of an `mtape` (the format above) from the tape `all`'s
+        // page `first` on: page i is `all`'s page `first + i` where skip <= i
+        // < stop, else empty. Empty when no page of it has a command, as
+        // `mg-pass` leaves a window whose pages have no margin box.
+        Port.cellsDrop(out, 0);
+        if (Port.cellsLen(all) == 0) {
+            return 0;
+        }
+        int np = Port.cellsAt(all, 0);
+        int any = 0;
+        int i = skip;
+        while (i < stop) {
+            int q = first + i;
+            if ((q >= 0) && (q < np)) {
+                if (Port.cellsAt(all, q + 2) > Port.cellsAt(all, q + 1)) {
+                    any = 1;
+                }
+            }
+            i += 1;
+        }
+        if (any == 0) {
+            return 0;
+        }
+        Port.cellsPush(out, count);
+        i = 0;
+        while (i <= count) {
+            Port.cellsPush(out, 0);
+            i += 1;
+        }
+        i = 0;
+        while (i < count) {
+            Port.cellsSet(out, i + 1, Port.cellsLen(out));
+            int q = first + i;
+            if (((i >= skip) && (i < stop)) && ((q >= 0) && (q < np))) {
+                Port.cellsAppend(out, all, Port.cellsAt(all, q + 1), Port.cellsAt(all, q + 2) - Port.cellsAt(all, q + 1));
+            }
+            i += 1;
+        }
+        Port.cellsSet(out, count + 1, Port.cellsLen(out));
+        return 1;
+    }
+    public static int mgHeldPass(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells mboxes, Port.Cells mkids, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells state, Port.Cells dsizes, Port.Cells dlens, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, Port.Cells held, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells sp, Port.Cells lag, Port.Cells cursorState) {
+        // `mg-pass` for a render whose pages are held (D1902, above): in a
+        // window that is not the last, nothing but the checks; in the last,
+        // every page's margin boxes with the total known, this window's pages
+        // into `mtape` as `mg-pass` writes them, the held pages' (the
+        // document's pages before this window's) into `held`. Answers 1, or
+        // 0 having refused the held pages.
+        Port.cellsDrop(mtape, 0);
+        Port.cellsDrop(held, 0);
+        Port.cellsDrop(lag, 0);
+        Port.cellsPush(lag, 0);
+        int h0 = mgHeldDigest(geo, cpg, mode, dir, prog, root, vw, vh);
+        int hbefore = Port.cellsAt(cursorState, 2);
+        int hskip = Pull.plSkip(cursorState);
+        int h = mgHeldTables(cpg, geo, dboxes, dkids, dnodes, attrs, dtext, gcx, state, t, rows, rel, pages, mode, sp, h0, hbefore, hskip);
+        if (h < 0) {
+            Pull.plRefuseHeld(cursorState);
+            return 0;
+        }
+        if (Pull.plHeldContext(cursorState, h) == 0) {
+            return 0;
+        }
+        if (Pull.plLast(cursorState) == 0) {
+            return 1;
+        }
+        int before = Port.cellsAt(cursorState, 2);
+        int total = Pull.plHeldTotal(cursorState);
+        Port.Cells hc = Port.newCells();
+        Port.Cells all = Port.newCells();
+        Port.Cells view = Port.newCells();
+        int c = 0;
+        while (c < Port.cellsLen(cursorState)) {
+            Port.cellsPush(hc, Port.cellsAt(cursorState, c));
+            c += 1;
+        }
+        // The whole document's pages, as one projection numbers them: none
+        // accepted before, none skipped, every one written.
+        Port.cellsSet(hc, 2, 0);
+        Port.cellsSet(hc, 5, 0);
+        Port.cellsSet(hc, 6, total);
+        Port.cellsSet(hc, 3, total);
+        mgHeldView(geo, total, view);
+        mgPass(cpg, cdt, cdx, cdb, view, mboxes, mkids, dboxes, dkids, dnodes, attrs, dtext, dpgen, dpimg, dimgs, gcx, state, dsizes, dlens, t, rows, faces, fdesc, fspan, uni, all, rel, total, mode, dir, prog, root, vw, vh, cimg, mkeys, sp, lag, hc, Port.newCells());
+        if ((Port.cellsLen(mkeys) > 0) || (Port.cellsAt(lag, 0) > 0)) {
+            Pull.plRefuseHeld(cursorState);
+            return 0;
+        }
+        mgTapeSlice(all, Pull.plOffset(cursorState), pages, Pull.plSkip(cursorState), Pull.plStop(cursorState), mtape);
+        mgTapeSlice(all, 0, before, 0, before, held);
+        return 1;
+    }
 }

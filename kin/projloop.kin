@@ -23,7 +23,7 @@
 ;; And the page-margin boxes' tape (D1110), from the cascade's `@page`
 ;; candidates and kept texts, appended to the page geometry rows `geo`.
 (ns nome.projloop
-  (:require [nome.pull :refer [pl-measure pl-pages pl-phase pl-layout-feedback pl-watched pl-named pl-plain-cut pl-plain-force]] [nome.formlayout :refer [fl-resolve]]
+  (:require [nome.pull :refer [pl-measure pl-pages pl-phase pl-layout-feedback pl-watched pl-named pl-plain-cut pl-plain-force pl-held]] [nome.formlayout :refer [fl-resolve]]
             [nome.fragment :refer [fr-sliced-count fr-box-state fr-is-complete fr-band-out]]
             [nome.stickyposition :refer [sp-resolve]]
             [nome.modelmeta :refer [mm-row-count]]
@@ -98,12 +98,12 @@
                                 rd-line-windows-whole rd-table-repeat-windows-whole
                                 rd-absolute-paged rd-abs-lag rd-fixed-lag]]
             [nome.running :refer [rn-bg-oracle]]
-            [nome.margin :refer [mg-page-sheeting mg-page-bg-images mg-page-backgrounds mg-page-borders mg-pass mg-carry-out mg-page-counters mg-page-counters-frames mg-footnote-resets
+            [nome.margin :refer [mg-page-sheeting mg-page-bg-images mg-page-backgrounds mg-page-borders mg-pass mg-held-pass mg-carry-out mg-page-counters mg-page-counters-frames mg-footnote-resets
                                  mg-page-counter-values]]
             [nome.pageref :refer [xp-begin-indexed xp-count xp-prepare xp-apply-plan xp-end
                                   xp-footnote-values]]
             [nome.pagesel :refer [pm-nth-conds pm-cond-unblank]]
-            [nome.pagectx :refer [pcx-geo-stride pcx-geo-area-width pcx-geo-area-height pcx-geo-area-left pcx-geo-area-top pcx-geo-box-width pcx-geo-box-height
+            [nome.pagectx :refer [pcx-held-margin-marker pcx-geo-stride pcx-geo-area-width pcx-geo-area-height pcx-geo-area-left pcx-geo-area-top pcx-geo-box-width pcx-geo-box-height
                                   pcx-geo-inline-field pcx-geo-room-field
                                   pcx-footnote-tape-marker pcx-page-bg-marker pcx-page-bgi-marker pcx-page-bgi-stride pcx-page-border-marker pcx-page-border-stride
                                   pcx-page-bg-stride pcx-page-sheet-marker pcx-page-sheet-stride
@@ -2203,6 +2203,16 @@
         (set at (+ at stride))))
     (return made)))
 
+;; D1902: the held pages' margin tape (`mg-held-pass`) after everything else
+;; in `geo`: its marker, the tape, and the marker's place as the last cell.
+(defn ^I32 pj-held-section [^:mut ^Cells geo ^Cells held]
+  (if (== (cells-len held) 0) (return 0))
+  (let [^I32 at (cells-len geo) ^:mut ^I32 i 0]
+    (cells-push geo (pcx-held-margin-marker))
+    (while (< i (cells-len held)) (do (cells-push geo (cells-at held i)) (set i (+ i 1))))
+    (cells-push geo at)
+    (return 1)))
+
 (defn ^I32 pj-run [^Cells boxes ^Cells kids ^:mut ^Cells nodes
                              ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows ^Cells share
                              ^Cells sizes ^Cells lens ^Cells wmd ^Cells imgs
@@ -2283,7 +2293,7 @@
         ^Cells pcache (new-cells) ^Cells pgroups (new-cells) ^Cells pmetrics (new-cells) ^Cells pframes (new-cells) ^Cells palt (new-cells) ^Cells pbudget (new-cells) ^Cells praw (new-cells) ^Cells pmask (new-cells)
         ^Cells pinsets (new-cells)
         ^Cells hkeys (new-cells) ^Cells hvals (new-cells)
-        ^Cells pview (new-cells) ^:mut ^I32 pfirst 0 ^:mut ^I32 pvary 0 ^:mut ^I32 pwidth 0
+        ^Cells pview (new-cells) ^Cells hmtape (new-cells) ^:mut ^I32 pfirst 0 ^:mut ^I32 pvary 0 ^:mut ^I32 pwidth 0
         ^Cells gridcols (new-cells) ^Cells track-intr (new-cells) ^:mut ^I32 tracks 0
         ^:mut ^I32 tables 0
         ^:mut ^I32 deferred 0
@@ -3113,11 +3123,20 @@
           ^Cells mlag (new-cells)]
       (fpd-frame-view geo pframes pview)
       (if (> (cells-len cursor-state) 0) (cells-set cursor-state 15 (cells-len uni)))
-      (mg-pass cpg cdt cdx cdb pview (new-cells) (new-cells) boxes kids nodes attrs
-               text pgen pimg imgs gcx out sizes lens t rows faces fdesc
-               fspan uni mtape relem (cells-len pagefrags) mode dir
-               (rd-projection-progression brk broot mode dir) root vw vh cimg mkeys
-               tsparse mlag cursor-state pcarry)
+      (comment "D1902: a render whose pages are held lays out its margin boxes")
+      (comment "only in its last window, every page's (`mg-held-pass`).")
+      (if (== (pl-held cursor-state) 1)
+        (if (== (mg-held-pass cpg cdt cdx cdb pview (new-cells) (new-cells) boxes kids nodes attrs
+                              text pgen pimg imgs gcx out sizes lens t rows faces fdesc
+                              fspan uni mtape hmtape relem (cells-len pagefrags) mode dir
+                              (rd-projection-progression brk broot mode dir) root vw vh cimg mkeys
+                              tsparse mlag cursor-state) 0)
+          (do (xp-end nodes text xsave) (return 0)))
+        (mg-pass cpg cdt cdx cdb pview (new-cells) (new-cells) boxes kids nodes attrs
+                 text pgen pimg imgs gcx out sizes lens t rows faces fdesc
+                 fspan uni mtape relem (cells-len pagefrags) mode dir
+                 (rd-projection-progression brk broot mode dir) root vw vh cimg mkeys
+                 tsparse mlag cursor-state pcarry))
       (pj-lag-max bglag (cells-at mlag 0))
       (cells-drop geo (* 3 (pcx-geo-stride)))
       (comment "P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),")
@@ -3209,6 +3228,9 @@
         (if (> (cells-len footer) 0) (cells-push geo 1) (cells-push geo 0))
         (fl-body-mask boxes kids notes pmask)
         (fpd-frames geo pframes pmask)))
+    (comment "D1902: AND THE HELD PAGES' MARGIN BOXES, in the last held window,")
+    (comment "after everything (`ep-held-base` finds them by the last cell).")
+    (pj-held-section geo hmtape)
     (comment "AND WHICH FEATURE CLUSTERS THE TOUNICODE MAP ALREADY NAMES (R3),")
     (comment "once every pair the projection makes is made.")
     (if (and (== batch 1) (== (rn-bg-oracle) 0))

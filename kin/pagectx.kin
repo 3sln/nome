@@ -975,6 +975,8 @@
 ;; a page (`mg-page-borders`). Written only when some page box has a border
 ;; or padding.
 (defn ^:pub ^I32 pcx-page-border-marker [] (return -1149))
+;; D1902: the held pages' margin tape, after every other section (`pj-held-section`).
+(defn ^:pub ^I32 pcx-held-margin-marker [] (return -1150))
 (defn ^:pub ^I32 pcx-page-border-stride [] (return 20))
 (defn ^:pub ^I32 pcx-page-bgi-start [^Cells geo]
   (comment "Where the image section's marker is, or -1 when it has none.")

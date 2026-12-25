@@ -230,7 +230,7 @@ func size32(n int) int32 {
 // row cursor and table summary. The rest belong to one open PDF file.
 type genWindow struct {
 	st, summary port.Cells
-	pdf         [8]port.Cells
+	pdf         [9]port.Cells
 	// held: the file's bytes so far when it is held to the end -- object
 	// streams, encryption, PDF/X or a claim (`pd-streams-file` 0) -- which
 	// the next window appends to (D1884). Empty while the file streams.
@@ -270,6 +270,18 @@ func (w *genWindow) close(tag string, report bool) {
 
 // Test seam. Observe the actual buffer and the cut at the host boundary.
 var windowProbe func([]byte, int32, int32)
+
+// heldProbe, when set, sees each eager window loop that renders (D1903):
+// whether its pages were held for `counter(pages)` (no count pass), and the
+// held store at its largest, its pages and its cells.
+var heldProbe func(held bool, pages, cells int32)
+
+// heldPeak is heldProbe's measure of the held store `hs` after a window.
+func heldPeak(hs *port.Cells, pages, cells *int32) {
+	if n := port.CellsLen(hs); n > *cells {
+		*cells, *pages = n, port.CellsAt(hs, 0)
+	}
+}
 
 func (w *genWindow) replaying() bool { return w.once && pull.PlReplays(&w.st) != 0 }
 

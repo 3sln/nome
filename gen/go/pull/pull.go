@@ -179,7 +179,7 @@ func PlFrame(lower []byte, tail []byte) int32 {
 }
 
 func plHead() int32 {
-	return 25
+	return 27
 }
 
 func PlOpen(st *port.Cells) int32 {
@@ -259,11 +259,32 @@ func PlWindow(st *port.Cells) int32 {
 	return pjwindow.PwPages()
 }
 
+func PlHeld(st *port.Cells) int32 {
+	stV := st.V
+	// D1902: 1 when the render holds its pages for `counter(pages)`:
+	// no count pass, the write pass follows the measure pass (or is the
+	// first), and its pages are finished when the last window is known.
+	if int32(len(stV)) < plHead() {
+		return 0
+	}
+	return stV[25]
+}
+
+func PlCountPhase(st *port.Cells) int32 {
+	// The pass after the measure pass: count (1), or write (2) when the
+	// pages are held (D1902).
+	if PlHeld(st) == 1 {
+		return 2
+	}
+	return 1
+}
+
 func plFirst(st *port.Cells) int32 {
 	// The pass that reads the source: measure, or count where the
-	// column widths are known before the first row (BG3b 4a).
+	// column widths are known before the first row (BG3b 4a), or write
+	// where the pages are held as well (D1902).
 	if PlKnown(st) > 0 {
-		return 1
+		return PlCountPhase(st)
 	}
 	return 0
 }
@@ -307,11 +328,78 @@ func PlEnd(st *port.Cells) int32 {
 func PlWritten(st *port.Cells) int32 {
 	stV := st.V
 	// Has the write pass committed a window? Its bytes may then be
-	// with the embedder, so a decline can no longer fall back.
+	// with the embedder, so a decline can no longer fall back. Never
+	// while the pages are held (D1902): the file reaches the sink only
+	// in the last window's emission, which nothing declines after.
+	if PlHeld(st) == 1 {
+		return 0
+	}
 	if (PlPhase(st) == 2) && (stV[2] > 0) {
 		return 1
 	}
 	return 0
+}
+
+func PlHold(st *port.Cells) int32 {
+	stV := st.V
+	// D1902 (owner decision 2, 2026-12-24): THE PAGES HELD FOR
+	// `counter(pages)`, called by the host right after it opens the
+	// cursor. The page total is then the only forward fact the windows
+	// read -- in their margin boxes, never the page area (D1110) -- so
+	// there is no count pass: each write window's pages are held as
+	// their bodies' settled deflate prefixes, and the last window, which
+	// knows the total, lays out every page's margin boxes and finishes
+	// them. The plain-glyph verdict is the whole's with no forced glyph
+	// (D1898's cut, `pl-set-plain` -1); a collision is checked at the
+	// end (`ef-emit-held`), where the render falls back to the count
+	// pass (`pl-held-refused`).
+	stV[25] = 1
+	stV[24] = 1
+	if PlPhase(st) == 1 {
+		stV[0] = 2
+	}
+	return 0
+}
+
+func PlHeldRefused() int32 {
+	return 8
+}
+
+func PlRefuseHeld(st *port.Cells) int32 {
+	stV := st.V
+	// D1902: something the held pages cannot carry (`pl-held-refused`);
+	// nothing has reached the sink, so the host renders again with the
+	// count pass.
+	stV[8] = PlHeldRefused()
+	return 0
+}
+
+func PlHeldContext(st *port.Cells, digest int32) int32 {
+	stV := st.V
+	// D1902: the margin boxes of every held page are laid out in the last
+	// window's page context, so every window's must be its: the first
+	// window's digest is kept, a later one that differs refuses. Answers
+	// 1 while they agree.
+	var d int32 = 1 + (digest % 16777000)
+	if stV[26] == 0 {
+		stV[26] = d
+		return 1
+	}
+	if stV[26] != d {
+		PlRefuseHeld(st)
+		return 0
+	}
+	return 1
+}
+
+func PlHeldTotal(st *port.Cells) int32 {
+	stV := st.V
+	// D1902: in the last held window, the page total -- the pages the
+	// earlier windows wrote and this one's -- kept as the count pass
+	// would have kept it (`pl-total`).
+	var t int32 = stV[2] + (PlStop(st) - PlSkip(st))
+	stV[3] = t
+	return t
 }
 
 func plFold(st *port.Cells, chunk []byte, from int32, n int32) int32 {
@@ -593,8 +681,9 @@ func plPrepare(st *port.Cells, summary *port.Cells, boxes *port.Cells, kids *por
 			known = 2
 		}
 		if known > 0 {
+			var kphase int32 = PlCountPhase(st)
 			stV[20] = known
-			stV[0] = 1
+			stV[0] = kphase
 		}
 	}
 	if cols != tablemeasure.TmColumns(summary) {
@@ -979,7 +1068,12 @@ func PlUnitAdvance(st *port.Cells, weight int32) int32 {
 			var total int32 = port.CellsAt(st, 2)
 			port.CellsSet(st, 3, total)
 		}
-		port.CellsSet(st, 0, phase+1)
+		if phase == 0 {
+			var next int32 = PlCountPhase(st)
+			port.CellsSet(st, 0, next)
+		} else {
+			port.CellsSet(st, 0, phase+1)
+		}
 		port.CellsSet(st, 1, 0)
 		port.CellsSet(st, 2, 0)
 		port.CellsSet(st, 4, 0)
@@ -1116,7 +1210,12 @@ func PlAdvance(st *port.Cells) int32 {
 			var total int32 = port.CellsAt(st, 2)
 			port.CellsSet(st, 3, total)
 		}
-		port.CellsSet(st, 0, phase+1)
+		if phase == 0 {
+			var next int32 = PlCountPhase(st)
+			port.CellsSet(st, 0, next)
+		} else {
+			port.CellsSet(st, 0, phase+1)
+		}
 		port.CellsSet(st, 1, 0)
 		port.CellsSet(st, 2, 0)
 		port.CellsSet(st, 4, 0)

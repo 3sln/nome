@@ -2923,6 +2923,27 @@ final class Pdfdl {
         Port.cellsSet(pics, 1, Port.cellsAt(pics, 1) + n);
         return n;
     }
+    public static int pdPicsHeldUses(Port.Cells pics, int page, Port.Cells body, Port.Cells ops) {
+        // D1902: `pd-pics-uses` for a held page, whose body's names were read
+        // when it was held (`body`, tidied pairs) and whose margin boxes'
+        // operators are `ops`: a margin part starts at an operator, so the
+        // names of the two read apart, tidied together, are the stream's.
+        if (Port.cellsLen(pics) < 2) {
+            return 0;
+        }
+        Port.Cells uses = Port.newCells();
+        int k = 0;
+        Port.cellsAppend(uses, body, 0, Port.cellsLen(body));
+        int n = pdStreamUses(ops, 0, Port.cellsLen(ops), uses);
+        while (k < n) {
+            Port.cellsPush(pics, page);
+            Port.cellsPush(pics, -2 - Port.cellsAt(uses, k * 2));
+            Port.cellsPush(pics, Port.cellsAt(uses, (k * 2) + 1));
+            k += 1;
+        }
+        Port.cellsSet(pics, 1, Port.cellsAt(pics, 1) + n);
+        return n;
+    }
     public static int pdPicsPageUses(Port.Cells pics, int page, Port.Cells uses) {
         // Page `page`'s pairs off its rows, in their order (tidy already).
         int r = pdPicsFirst(pics, page);

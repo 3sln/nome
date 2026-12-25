@@ -1624,11 +1624,352 @@ internal static class Emitloop {
         }
         return svg;
     }
+    public static int EpHeldMode(Port.Cells cursorState) {
+        // 0: the pages are not held; 1: held, a window that keeps its pages;
+        // 2: held, the last window, which finishes them (D1902).
+        if (Pull.PlHeld(cursorState) == 0) {
+            return 0;
+        }
+        if (Pull.PlLast(cursorState) == 1) {
+            return 2;
+        }
+        return 1;
+    }
+    internal static int EpHoldFor(int hmode) {
+        // Whether a page's body is held as it is lowered: always while a held
+        // render keeps its pages, else D1769's switch.
+        if (hmode == 1) {
+            return 1;
+        }
+        return EpHoldOn();
+    }
+    internal static int EpPicsRows(Port.Cells pics) {
+        if (Port.CellsLen(pics) < 2) {
+            return 0;
+        }
+        return Port.CellsAt(pics, 1);
+    }
+    public static int EpHeldPack(Port.Cells held, Port.Cells @out) {
+        // `dz-hold`'s record onto `out`: its cell count, its header cells as
+        // they are, then its bytes four a cell -- the top byte less 128 times
+        // 2^24 plus the three below it, which is every I32 exactly once.
+        int hdr = Deflate.DzHeldHead();
+        int n = Port.CellsLen(held);
+        int i = hdr;
+        Port.CellsPush(@out, n);
+        Port.CellsAppend(@out, held, 0, hdr);
+        while (i < n) {
+            int b0 = Port.CellsAt(held, i);
+            int b1 = 0;
+            int b2 = 0;
+            int b3 = 0;
+            if ((i + 1) < n) {
+                b1 = Port.CellsAt(held, i + 1);
+            }
+            if ((i + 2) < n) {
+                b2 = Port.CellsAt(held, i + 2);
+            }
+            if ((i + 3) < n) {
+                b3 = Port.CellsAt(held, i + 3);
+            }
+            Port.CellsPush(@out, ((b3 - 128) * 16777216) + ((b2 * 65536) + ((b1 * 256) + b0)));
+            i += 4;
+        }
+        return 1 + (hdr + (((n - hdr) + 3) / 4));
+    }
+    internal static int EpByteLow(int v) {
+        int r = v % 256;
+        if (r < 0) {
+            r += 256;
+        }
+        return r;
+    }
+    public static int EpHeldUnpack(Port.Cells src, int at, Port.Cells held) {
+        // `ep-held-pack`'s record at `at` back into `held`. Answers the
+        // cells it read.
+        Port.CellsDrop(held, 0);
+        int hdr = Deflate.DzHeldHead();
+        int n = Port.CellsAt(src, at);
+        int i = hdr;
+        int j = (at + 1) + hdr;
+        Port.CellsAppend(held, src, at + 1, hdr);
+        while (i < n) {
+            int v = Port.CellsAt(src, j);
+            int b0 = EpByteLow(v);
+            int v1 = (v - b0) / 256;
+            int b1 = EpByteLow(v1);
+            int v2 = (v1 - b1) / 256;
+            int b2 = EpByteLow(v2);
+            int b3 = ((v2 - b2) / 256) + 128;
+            Port.CellsPush(held, b0);
+            if ((i + 1) < n) {
+                Port.CellsPush(held, b1);
+            }
+            if ((i + 2) < n) {
+                Port.CellsPush(held, b2);
+            }
+            if ((i + 3) < n) {
+                Port.CellsPush(held, b3);
+            }
+            i += 4;
+            j += 1;
+        }
+        return j - at;
+    }
+    internal static int EpHrDpage() {
+        return 1;
+    }
+    internal static int EpHrPage() {
+        return 2;
+    }
+    internal static int EpHrFlip() {
+        return 3;
+    }
+    internal static int EpHrLeft() {
+        return 4;
+    }
+    internal static int EpHrBw() {
+        return 5;
+    }
+    internal static int EpHrBh() {
+        return 6;
+    }
+    internal static int EpHrPa() {
+        return 7;
+    }
+    internal static int EpHrPb() {
+        return 8;
+    }
+    internal static int EpHrSt() {
+        return 9;
+    }
+    public static int EpHeldStore(Port.Cells hs, Port.Cells held, Port.Cells st, Port.Cells ctm, Port.Cells uses, int dpage, int page, int flip, int left, int bw, int bh, int pa, int pb) {
+        // One held page's record onto `hs` (above). Answers its length.
+        if (Port.CellsLen(hs) == 0) {
+            Port.CellsPush(hs, 0);
+        }
+        int at = Port.CellsLen(hs);
+        int k = 0;
+        Port.CellsPush(hs, 0);
+        Port.CellsPush(hs, dpage);
+        Port.CellsPush(hs, page);
+        Port.CellsPush(hs, flip);
+        Port.CellsPush(hs, left);
+        Port.CellsPush(hs, bw);
+        Port.CellsPush(hs, bh);
+        Port.CellsPush(hs, pa);
+        Port.CellsPush(hs, pb);
+        while (k < Pdfdl.PdLowerHead()) {
+            Port.CellsPush(hs, Port.CellsAt(st, k));
+            k += 1;
+        }
+        Port.CellsPush(hs, Port.CellsLen(ctm));
+        Port.CellsAppend(hs, ctm, 0, Port.CellsLen(ctm));
+        Port.CellsPush(hs, Port.CellsLen(uses));
+        Port.CellsAppend(hs, uses, 0, Port.CellsLen(uses));
+        EpHeldPack(held, hs);
+        Port.CellsSet(hs, at, Port.CellsLen(hs) - at);
+        Port.CellsSet(hs, 0, Port.CellsAt(hs, 0) + 1);
+        return Port.CellsAt(hs, at);
+    }
+    public static int EpHeldBase(Port.Cells geo) {
+        // Where the held pages' margin tape starts in `geo` (after
+        // `pcx-held-margin-marker`, `pj-held-section`), or -1: no held page
+        // has a margin box.
+        int n = Port.CellsLen(geo);
+        if (n < 2) {
+            return -1;
+        }
+        int at = Port.CellsAt(geo, n - 1);
+        if ((at < 0) || (at >= (n - 1))) {
+            return -1;
+        }
+        if (Port.CellsAt(geo, at) != Pagectx.PcxHeldMarginMarker()) {
+            return -1;
+        }
+        return at + 1;
+    }
+    internal static int EpScanHeld(Port.Cells tape, int first, int stop, byte[][] faces, int gspan, Port.Cells alphas, Port.Cells aseen, Port.Cells mseen, Port.Cells kseen, Port.Cells rseen, Port.Cells order) {
+        // `ep-scan-page` over a held page's margin boxes at the finish, its
+        // glyphs also noted in the replayed first-use `order` (`rseen`): a
+        // glyph a later held body drew first is this page's first use.
+        int nfaces = (faces).Length;
+        int at = first;
+        while (at < stop) {
+            int op = Displaylist.DlOp(tape, at);
+            if (op == Displaylist.DlMaskPush()) {
+                EpNoteMask(alphas, mseen, 0 - ((Displaylist.DlArg(tape, at, 0) * 2) + Displaylist.DlArg(tape, at, 1) + 1));
+            }
+            if ((op == Displaylist.DlFill()) && (Pdfdl.PdDrawsNothing(tape, at) == 0)) {
+                EpNoteAlpha(alphas, aseen, Pdfdl.PdAlpha(Displaylist.DlFillColour(tape, at)));
+            }
+            if (op == Displaylist.DlGroup()) {
+                int ga = Displaylist.DlGroupAlpha(tape, at) % 256;
+                if (ga < 0) {
+                    EpNoteAlpha(alphas, aseen, ga + 256);
+                } else {
+                    EpNoteAlpha(alphas, aseen, ga);
+                }
+            }
+            if ((op == Displaylist.DlGlyphs()) || (op == 29)) {
+                int gf = Displaylist.DlGlyphFont(tape, at);
+                int ng = Displaylist.DlGlyphCount(tape, at);
+                int g = 0;
+                EpNoteAlpha(alphas, aseen, Pdfdl.PdAlpha(Displaylist.DlGlyphColour(tape, at)));
+                if ((gf >= 0) && (gf < nfaces)) {
+                    while (g < ng) {
+                        int id = Displaylist.DlGlyphId(tape, at, g);
+                        if ((id >= 0) && (id < gspan)) {
+                            int key = (gf * gspan) + id;
+                            if (Port.CellsAt(kseen, key) == 0) {
+                                byte[] face = (faces)[gf];
+                                Port.CellsSet(kseen, key, Pdffont.PfWidth(face, id) + 1);
+                            }
+                            if (Port.CellsAt(rseen, key) == 0) {
+                                Port.CellsSet(rseen, key, 1);
+                                Port.CellsPush(order, gf);
+                                Port.CellsPush(order, id);
+                            }
+                        }
+                        g += 1;
+                    }
+                }
+            }
+            at = Displaylist.DlNext(tape, at);
+        }
+        return 0;
+    }
+    public static int EpHeldCheck(Port.Cells hs, Port.Cells geo, Port.Cells pairs, Port.Cells xref) {
+        // Can the last window finish the held pages? Every record's glyph
+        // range follows the one before it and they cover `pairs` (nothing
+        // else drew a glyph, as an SVG form's would), the held margin tape
+        // has a page each, and the file is begun. 1 or 0.
+        int n = Port.CellsAt(hs, 0);
+        int @base = EpHeldBase(geo);
+        int r = 1;
+        int k = 0;
+        int next = 0;
+        if (Port.CellsLen(xref) == 0) {
+            return 0;
+        }
+        if ((@base >= 0) && (Port.CellsAt(geo, @base) != n)) {
+            return 0;
+        }
+        while (k < n) {
+            if (Port.CellsAt(hs, r + EpHrPa()) != next) {
+                return 0;
+            }
+            next = Port.CellsAt(hs, r + EpHrPb());
+            r += Port.CellsAt(hs, r);
+            k += 1;
+        }
+        if (next != Port.CellsLen(pairs)) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int EpHeldFinish(Port.Cells hs, Port.Cells geo, byte[][] faces, int gspan, Port.Cells alphas, Port.Cells aseen, Port.Cells mseen, Port.Cells kseen, Port.Cells pairs, Port.Cells imgrows, int bgbase, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells tags, Port.Cells xform, Port.Cells pics, Port.Cells pindex, Port.Cells psizes, Port.Cells @out, Port.Cells xref, int flush, Port.Cells cursorState) {
+        // The held pages (`hs`) finished and written, in page order, before
+        // the last window's own (above). Answers 1, or 0 having refused the
+        // held pages (`ep-held-check`) before writing a byte.
+        if (EpHeldCheck(hs, geo, pairs, xref) == 0) {
+            Pull.PlRefuseHeld(cursorState);
+            return 0;
+        }
+        int n = Port.CellsAt(hs, 0);
+        int @base = EpHeldBase(geo);
+        int nfaces = (faces).Length;
+        Port.Cells rseen = Port.NewCells();
+        Port.Cells order = Port.NewCells();
+        Port.Cells mt = Port.NewCells();
+        Port.Cells st = Port.NewCells();
+        Port.Cells ctm = Port.NewCells();
+        Port.Cells body = Port.NewCells();
+        Port.Cells mops = Port.NewCells();
+        Port.Cells held = Port.NewCells();
+        Port.Cells fin = Port.NewCells();
+        int r = 1;
+        int k = 0;
+        Port.CellsFill(rseen, nfaces * gspan, 0);
+        while (k < n) {
+            int dpage = Port.CellsAt(hs, r + EpHrDpage());
+            int page = Port.CellsAt(hs, r + EpHrPage());
+            int flip = Port.CellsAt(hs, r + EpHrFlip());
+            int left = Port.CellsAt(hs, r + EpHrLeft());
+            int pa = Port.CellsAt(hs, r + EpHrPa());
+            int pb = Port.CellsAt(hs, r + EpHrPb());
+            int cat = (r + EpHrSt()) + Pdfdl.PdLowerHead();
+            int ncm = Port.CellsAt(hs, cat);
+            int uat = (cat + 1) + ncm;
+            int nus = Port.CellsAt(hs, uat);
+            int i = pa;
+            // The glyphs this page's body drew first, then its margin boxes'.
+            while (i < pb) {
+                int key = (Port.CellsAt(pairs, i) * gspan) + Port.CellsAt(pairs, i + 1);
+                if (Port.CellsAt(rseen, key) == 0) {
+                    Port.CellsSet(rseen, key, 1);
+                    Port.CellsPush(order, Port.CellsAt(pairs, i));
+                    Port.CellsPush(order, Port.CellsAt(pairs, i + 1));
+                }
+                i += 2;
+            }
+            Port.CellsDrop(mt, 0);
+            if (@base >= 0) {
+                int m0 = @base + Port.CellsAt(geo, (@base + k) + 1);
+                int m1 = @base + Port.CellsAt(geo, (@base + k) + 2);
+                Port.CellsAppend(mt, geo, m0, m1 - m0);
+            }
+            EpScanHeld(mt, 0, Port.CellsLen(mt), faces, gspan, alphas, aseen, mseen, kseen, rseen, order);
+            // The margin boxes lowered from the state the body left.
+            Port.CellsDrop(st, 0);
+            Port.CellsAppend(st, hs, r + EpHrSt(), Pdfdl.PdLowerHead());
+            Port.CellsDrop(ctm, 0);
+            Port.CellsAppend(ctm, hs, cat + 1, ncm);
+            Port.CellsDrop(body, 0);
+            Port.CellsAppend(body, hs, uat + 1, nus);
+            Port.CellsDrop(mops, 0);
+            Pdfdl.PdLowerRun(mt, 0, Port.CellsLen(mt), flip, imgrows, bgbase, page, patterns, mops, gforms, gbytes, left, kseen, tags, xform, pics, st, ctm);
+            Pdfdl.PdLowerEnd(gforms, gbytes, mops, st);
+            Pdfdl.PdPicsHeldUses(pics, dpage, body, mops);
+            EpHeldUnpack(hs, (uat + 1) + nus, held);
+            Port.Cells win = Port.NewCells();
+            Port.Cells zst = Port.NewCells();
+            Port.Cells hd = Port.NewCells();
+            Port.Cells prev = Port.NewCells();
+            Port.Cells best = Port.NewCells();
+            Port.Cells toks = Port.NewCells();
+            Port.Cells res = Port.NewCells();
+            Port.Cells tab = Port.NewCells();
+            Port.CellsDrop(fin, 0);
+            if (Deflate.DzFinish(held, mops, fin, win, zst, hd, prev, best, toks, res, tab) != 0) {
+                throw new System.ArgumentException("held pages: a held page's prefix does not finish");
+            }
+            // The page's content stream object, as `ep-flush-window-file`
+            // writes one into a begun file.
+            int slen = Port.CellsLen(fin);
+            int obj = Pdfwrite.PwOpen(@out, xref);
+            Pdfdl.PdStreamDict(@out, slen, 1);
+            Pdfwrite.PwStream(@out, fin);
+            Pdfwrite.PwClose(@out);
+            if (flush == 1) {
+                Pdfwrite.PwFlushOver(@out, xref, Pdfdl.PdFlushMost());
+            }
+            Port.CellsPush(pindex, -1 - obj);
+            Port.CellsPush(pindex, Pdfdl.PdIndexZlib(slen));
+            Port.CellsPush(psizes, Port.CellsAt(hs, r + EpHrBw()));
+            Port.CellsPush(psizes, Port.CellsAt(hs, r + EpHrBh()));
+            r += Port.CellsAt(hs, r);
+            k += 1;
+        }
+        Port.CellsDrop(pairs, 0);
+        Port.CellsAppend(pairs, order, 0, Port.CellsLen(order));
+        return 1;
+    }
     public static int EpPagesFields(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget, Port.Cells fields) {
         return EpPagesColour(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, Port.NewCells(), Port.NewCells(), EpOneUp());
     }
     public static int EpPagesColour(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget, Port.Cells fields, Port.Cells xform, Port.Cells psheet, int wrap) {
-        return EpPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, Port.NewCells(), Port.NewCells(), 0, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.BytesBlob(Port.NewBytes()), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
+        return EpPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, Port.NewCells(), Port.NewCells(), 0, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.BytesBlob(Port.NewBytes()), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
     internal static int EpProjectTapes(Port.Cells steps, Port.Cells index, Port.Cells shapes, Port.Cells bands, Port.Cells texts, Port.Cells packed, Port.Cells active, Port.Cells keys, Port.Cells vals, Port.Cells colours, Port.Cells borders, Port.Cells radii, int first, int pg, int end, int mode, Port.Cells ix, Port.Cells geo, Port.Cells tags, Port.Cells tapes, Port.Cells spans, Port.Cells path, Port.Cells quad, Port.Cells tape) {
         // Only indexed documents enter here, so occurrences are in page
@@ -1685,7 +2026,7 @@ internal static class Emitloop {
         Pjwindow.PwEncode(copyRows, runs, packed);
         return 1;
     }
-    public static int EpPagesFile(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget, Port.Cells fields, Port.Cells xform, Port.Cells psheet, int wrap, Port.Cells @out, Port.Cells xref, int flush, Port.Cells pics, Port.Cells plan, Port.Cells recipe, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells fontSizes, Port.Cells lens, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells uni, Port.Cells cursorState, Port.Cells kseen, Port.Cells pairs) {
+    public static int EpPagesFile(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget, Port.Cells fields, Port.Cells xform, Port.Cells psheet, int wrap, Port.Cells @out, Port.Cells xref, int flush, Port.Cells pics, Port.Cells plan, Port.Cells recipe, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells fontSizes, Port.Cells lens, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells uni, Port.Cells cursorState, Port.Cells kseen, Port.Cells pairs, Port.Cells hs) {
         // `ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each
         // window's content streams written into it as the window flushes.
         // Every page's display list as a content stream: the area moved
@@ -1781,6 +2122,9 @@ internal static class Emitloop {
         int dims = Port.CellsLen(recipe) - 3;
         int @base = 0;
         int pg = 0;
+        int hmode = EpHeldMode(cursorState);
+        int hpa = 0;
+        int hpics = 0;
         // Both tables cleared in one growth each (`cells-fill`): `kseen` is
         // a face's whole glyph span, ~1M cells for fourteen faces, and a
         // push a cell was the largest allocation a small document made.
@@ -1816,6 +2160,14 @@ internal static class Emitloop {
             Port.CellsFill(wix, Boxtree.BxCount(boxes), -1);
             Port.CellsPush(wix, @base);
             Port.CellsPush(wix, Dlbuild.DbSlotMarker());
+        }
+        // D1902: THE HELD PAGES FINISHED FIRST, in the last window of a render
+        // that holds them, before this window's own: their streams are the
+        // file's first objects, in page order (`ep-held-finish`).
+        if ((hmode == 2) && (Port.CellsLen(hs) > 0)) {
+            if (EpHeldFinish(hs, geo, faces, gspan, alphas, aseen, mseen, kseen, pairs, imgrows, bgbase, patterns, gforms, gbytes, tags, xform, pics, pindex, psizes, @out, xref, flush, cursorState) == 0) {
+                return pages;
+            }
         }
         while (pg < pages) {
             if ((pg % EpWindowPages()) == 0) {
@@ -1887,6 +2239,7 @@ internal static class Emitloop {
                     Port.CellsAppend(msuf, tape, Port.CellsLen(tape) - mlen, mlen);
                 }
                 svg = EpLowerPageParts(tape, mlen, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, pageBudget, Settings.SkOf(Settings.SkFilterDpi()), vidx, pidx, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                hpa = Port.CellsLen(pairs);
                 int b0 = EpMarginSplit(tape, mlen, msuf);
                 if (b0 >= 0) {
                     Svgimage.SiPictureRefs(tape, 0, b0, bgbase, live);
@@ -1912,7 +2265,7 @@ internal static class Emitloop {
                 int bh = EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxHeight());
                 int smarks = Pagectx.PcxPageSheet(geo, pg, 0);
                 int sbleed = Pagectx.PcxPageSheet(geo, pg, 1);
-                int hold = EpHoldOn();
+                int hold = EpHoldFor(hmode);
                 int sheeted = 0;
                 if (Acroform.AfWidgets(fields) > 0) {
                     EpFormSplit(tape, fields, radii, pg, subs, sidx);
@@ -1942,6 +2295,7 @@ internal static class Emitloop {
                         si += 1;
                     }
                 }
+                hpics = EpPicsRows(pics);
                 if (split >= 0) {
                     EpLowerParts(tape, split, lbody, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics, lst, lctm, head, held, hold);
                 } else {
@@ -1957,7 +2311,7 @@ internal static class Emitloop {
                 // D1769: the held body finished with the margin boxes'
                 // operators (and a sheet's close) is the stream the window
                 // is about to deflate, or the oracle stops here.
-                if (Port.CellsLen(held) > 0) {
+                if ((Port.CellsLen(held) > 0) && (hmode != 1)) {
                     int count = Port.CellsLen(held);
                     int offset = EpHeldSpill(held);
                     if (offset >= 0) {
@@ -1968,19 +2322,34 @@ internal static class Emitloop {
                         throw new System.ArgumentException("held-page oracle: a page's held body finished with its margin boxes is not the page's stream");
                     }
                 }
-                if (EpPageWindow(head, ops, win, wspans) >= EpWindowPages()) {
-                    EpFlushWindowFile(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, @out, xref, flush);
-                }
-                if (sheeted == 1) {
-                    Port.CellsPush(psizes, Impose.ImSheetWidth(Impose.ImCut(), 1, bw, sbleed, smarks));
-                    Port.CellsPush(psizes, Impose.ImSheetHeight(Impose.ImCut(), 1, bh, sbleed, smarks));
+                // D1902: a held render's page that is not the last window's is
+                // kept, not written: its body's settled deflate prefix, the
+                // lowering state the margin boxes continue from, the names its
+                // body uses and the glyphs it first drew (`ep-held-store`).
+                if (hmode == 1) {
+                    Port.Cells uses = Port.NewCells();
+                    if (((Port.CellsLen(held) == 0) || (sheeted == 1)) || ((Port.CellsLen(sidx) > 0) || (EpPicsRows(pics) != hpics))) {
+                        Pull.PlRefuseHeld(cursorState);
+                    }
+                    Pdfdl.PdStreamUses(ops, 0, Port.CellsLen(ops), uses);
+                    EpHeldStore(hs, held, lst, lctm, uses, pageOffset + pg, pg, EpFlip(geo, prog, pg), left, bw, bh, hpa, Port.CellsLen(pairs));
                 } else {
-                    Port.CellsPush(psizes, bw);
-                    Port.CellsPush(psizes, bh);
+                    if (EpPageWindow(head, ops, win, wspans) >= EpWindowPages()) {
+                        EpFlushWindowFile(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, @out, xref, flush);
+                    }
+                    if (sheeted == 1) {
+                        Port.CellsPush(psizes, Impose.ImSheetWidth(Impose.ImCut(), 1, bw, sbleed, smarks));
+                        Port.CellsPush(psizes, Impose.ImSheetHeight(Impose.ImCut(), 1, bh, sbleed, smarks));
+                    } else {
+                        Port.CellsPush(psizes, bw);
+                        Port.CellsPush(psizes, bh);
+                    }
                 }
                 // D1756: the names the page's finished operators use, which are
                 // its `/Resources` (`pd-pics-uses`).
-                Pdfdl.PdPicsUses(pics, pageOffset + pg, ops);
+                if (hmode != 1) {
+                    Pdfdl.PdPicsUses(pics, pageOffset + pg, ops);
+                }
             }
             pg += 1;
         }

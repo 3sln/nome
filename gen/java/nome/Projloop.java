@@ -2569,6 +2569,20 @@ final class Projloop {
         }
         return made;
     }
+    public static int pjHeldSection(Port.Cells geo, Port.Cells held) {
+        if (Port.cellsLen(held) == 0) {
+            return 0;
+        }
+        int at = Port.cellsLen(geo);
+        int i = 0;
+        Port.cellsPush(geo, Pagectx.pcxHeldMarginMarker());
+        while (i < Port.cellsLen(held)) {
+            Port.cellsPush(geo, Port.cellsAt(held, i));
+            i += 1;
+        }
+        Port.cellsPush(geo, at);
+        return 1;
+    }
     public static int pjRun(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells shapes, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh, Port.Cells cimg, int carry, int owned, Port.Cells cursorState, Port.Cells summary, Port.Cells pcarry) {
         // SPEC 2.2's loop over a document already cascaded and boxed:
         // the text, the shrink passes, then rounds until `nome.settle`
@@ -2650,6 +2664,7 @@ final class Projloop {
         Port.Cells hkeys = Port.newCells();
         Port.Cells hvals = Port.newCells();
         Port.Cells pview = Port.newCells();
+        Port.Cells hmtape = Port.newCells();
         int pfirst = 0;
         int pvary = 0;
         int pwidth = 0;
@@ -3604,7 +3619,16 @@ final class Projloop {
         if (Port.cellsLen(cursorState) > 0) {
             Port.cellsSet(cursorState, 15, Port.cellsLen(uni));
         }
-        Margin.mgPass(cpg, cdt, cdx, cdb, pview, Port.newCells(), Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, Port.cellsLen(pagefrags), mode, dir, Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState, pcarry);
+        // D1902: a render whose pages are held lays out its margin boxes
+        // only in its last window, every page's (`mg-held-pass`).
+        if (Pull.plHeld(cursorState) == 1) {
+            if (Margin.mgHeldPass(cpg, cdt, cdx, cdb, pview, Port.newCells(), Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, hmtape, relem, Port.cellsLen(pagefrags), mode, dir, Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState) == 0) {
+                Pageref.xpEnd(nodes, text, xsave);
+                return 0;
+            }
+        } else {
+            Margin.mgPass(cpg, cdt, cdx, cdb, pview, Port.newCells(), Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, Port.cellsLen(pagefrags), mode, dir, Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState, pcarry);
+        }
         pjLagMax(bglag, Port.cellsAt(mlag, 0));
         Port.cellsDrop(geo, 3 * Pagectx.pcxGeoStride());
         // P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),
@@ -3741,6 +3765,9 @@ final class Projloop {
             Footflow.flBodyMask(boxes, kids, notes, pmask);
             Footpayload.fpdFrames(geo, pframes, pmask);
         }
+        // D1902: AND THE HELD PAGES' MARGIN BOXES, in the last held window,
+        // after everything (`ep-held-base` finds them by the last cell).
+        pjHeldSection(geo, hmtape);
         // AND WHICH FEATURE CLUSTERS THE TOUNICODE MAP ALREADY NAMES (R3),
         // once every pair the projection makes is made.
         if ((batch == 1) && (Running.rnBgOracle() == 0)) {
