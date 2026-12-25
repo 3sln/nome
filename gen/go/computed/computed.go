@@ -144,20 +144,12 @@ func svBucket(el int32, prop int32, buckets int32) int32 {
 	return ((el * 31) + prop) & (buckets - 1)
 }
 
-func SvIndex(style *port.Cells, index *port.Cells) int32 {
-	// Build the chains. The caller passes the same arena to every
-	// reader afterwards; passing an empty one instead is the scan.
-	port.CellsDrop(index, 0)
-	var n int32 = SvCount(style)
-	if n == 0 {
-		return 0
-	}
-	// A POWER OF TWO AT LEAST AS BIG AS THE ARENA, and bounded
-	// rather than open: seventeen doublings from sixteen is two
-	// million buckets, and a style arena past that gets a fuller
-	// chain rather than an overflowed multiply. The loop runs a
-	// fixed number of times so there is no size that makes it
-	// wrong.
+func svIxBuckets(n int32) int32 {
+	// A POWER OF TWO AT LEAST AS BIG AS `n`, and bounded rather than
+	// open: seventeen doublings from sixteen is two million buckets, and
+	// an arena past that gets a fuller chain rather than an overflowed
+	// multiply. The loop runs a fixed number of times so there is no
+	// size that makes it wrong.
 	var buckets int32 = 16
 	var k int32 = 0
 	for k < 17 {
@@ -166,6 +158,44 @@ func SvIndex(style *port.Cells, index *port.Cells) int32 {
 		}
 		k += 1
 	}
+	return buckets
+}
+
+func SvIxMagic() int32 {
+	return -1883001
+}
+
+func SvIxHead() int32 {
+	return 4
+}
+
+func SvIxRanged(index *port.Cells) int32 {
+	indexV := index.V
+	// 1 when `index` is the element-range form.
+	if int32(len(indexV)) < SvIxHead() {
+		return 0
+	}
+	if indexV[0] == SvIxMagic() {
+		return 1
+	}
+	return 0
+}
+
+func svIxHeads(index *port.Cells) int32 {
+	indexV := index.V
+	// Where a ranged index's chain heads start.
+	return (SvIxHead() + indexV[1]) + 1
+}
+
+func svIxLinks(index *port.Cells) int32 {
+	indexV := index.V
+	// Where a ranged index's links start: one a row past the covered.
+	return svIxHeads(index) + indexV[3]
+}
+
+func svIndexChains(style *port.Cells, index *port.Cells, n int32) int32 {
+	// The chains over every row (the form before D1883).
+	var buckets int32 = svIxBuckets(n)
 	port.CellsPush(index, buckets)
 	var i int32 = 0
 	for i < (buckets + n) {
@@ -189,6 +219,106 @@ func SvIndex(style *port.Cells, index *port.Cells) int32 {
 	return 0
 }
 
+func SvIndex(style *port.Cells, index *port.Cells) int32 {
+	// Build the index: by element range where the rows allow it
+	// (D1883), else the chains. The caller passes the same arena to
+	// every reader afterwards; passing an empty one instead is the scan.
+	port.CellsDrop(index, 0)
+	var n int32 = SvCount(style)
+	var covered int32 = 0
+	var last int32 = 0
+	var stop int32 = 0
+	if n == 0 {
+		return 0
+	}
+	for (covered < n) && (stop == 0) {
+		var e int32 = SvAt(style, covered, VfEl())
+		if e < last {
+			stop = 1
+		} else {
+			last = e
+			covered += 1
+		}
+	}
+	if (covered == 0) || ((last + 2) > covered) {
+		return svIndexChains(style, index, n)
+	}
+	var elements int32 = last + 1
+	var tail int32 = n - covered
+	var room int32 = covered / 16
+	var at int32 = 0
+	var r int32 = 0
+	if room < tail {
+		room = tail
+	}
+	var buckets int32 = svIxBuckets(room)
+	port.CellsPush(index, SvIxMagic())
+	port.CellsPush(index, elements)
+	port.CellsPush(index, covered)
+	port.CellsPush(index, buckets)
+	// start(e): the first covered row whose element is e or later.
+	for r < covered {
+		var e int32 = SvAt(style, r, VfEl())
+		for at <= e {
+			port.CellsPush(index, r)
+			at += 1
+		}
+		r += 1
+	}
+	for at <= elements {
+		port.CellsPush(index, covered)
+		at += 1
+	}
+	var i int32 = 0
+	for i < (buckets + tail) {
+		port.CellsPush(index, -1)
+		i += 1
+	}
+	// The chained rows backwards, so each chain is in arena order.
+	var hb int32 = svIxHeads(index)
+	var lb int32 = hb + buckets
+	var q int32 = n - 1
+	for q >= covered {
+		var h int32 = hb + svBucket(SvAt(style, q, VfEl()), SvAt(style, q, VfProp()), buckets)
+		port.CellsSet(index, lb+(q-covered), port.CellsAt(index, h))
+		port.CellsSet(index, h, q)
+		q -= 1
+	}
+	return 0
+}
+
+func svIndexMoreRanged(style *port.Cells, index *port.Cells, n int32) int32 {
+	// `sv-index-more` for the ranged form: the rows past the covered
+	// prefix linked at their chains' ends, or the index built again when
+	// the tail has outgrown its buckets (its own function: C# refuses
+	// the chain form's names in a sibling scope).
+	var covered int32 = port.CellsAt(index, 2)
+	var buckets int32 = port.CellsAt(index, 3)
+	var hb int32 = svIxHeads(index)
+	var lb int32 = svIxLinks(index)
+	var have int32 = port.CellsLen(index) - lb
+	var tail int32 = n - covered
+	if (buckets < tail) || (have > tail) {
+		return SvIndex(style, index)
+	}
+	var r int32 = covered + have
+	for r < n {
+		var h int32 = hb + svBucket(SvAt(style, r, VfEl()), SvAt(style, r, VfProp()), buckets)
+		port.CellsPush(index, -1)
+		if port.CellsAt(index, h) < 0 {
+			port.CellsSet(index, h, r)
+		} else {
+			var at int32 = port.CellsAt(index, h)
+			for port.CellsAt(index, lb+(at-covered)) >= 0 {
+				at = port.CellsAt(index, lb+(at-covered))
+			}
+			port.CellsSet(index, lb+(at-covered), r)
+		}
+		r += 1
+	}
+	return 0
+}
+
 func SvIndexMore(style *port.Cells, index *port.Cells) int32 {
 	// The chains extended to the rows added since they were built
 	// (D1683: generated content adds rows a host block at a time) --
@@ -199,6 +329,9 @@ func SvIndexMore(style *port.Cells, index *port.Cells) int32 {
 	var n int32 = SvCount(style)
 	if port.CellsLen(index) == 0 {
 		return SvIndex(style, index)
+	}
+	if SvIxRanged(index) == 1 {
+		return svIndexMoreRanged(style, index, n)
 	}
 	var buckets int32 = port.CellsAt(index, 0)
 	var have int32 = port.CellsLen(index) - (buckets + 1)
@@ -233,17 +366,43 @@ func svFirst(style *port.Cells, index *port.Cells, el int32, prop int32) int32 {
 		}
 		return 0
 	}
+	if SvIxRanged(index) == 1 {
+		if (el >= 0) && (el < indexV[1]) {
+			var at int32 = SvIxHead() + el
+			var from int32 = indexV[at]
+			if from < indexV[at+1] {
+				return from
+			}
+		}
+		var hb int32 = svIxHeads(index)
+		var b int32 = svBucket(el, prop, indexV[3])
+		return indexV[hb+b]
+	}
 	return indexV[svBucket(el, prop, indexV[0])+1]
 }
 
-func svStep(style *port.Cells, index *port.Cells, r int32) int32 {
+func svStep(style *port.Cells, index *port.Cells, r int32, el int32, prop int32) int32 {
 	indexV := index.V
-	// And the next one.
+	// And the next one, for the same key: in a ranged index the next
+	// row of the element's range, then its chain past the covered rows.
 	if int32(len(indexV)) == 0 {
 		if (r + 1) >= SvCount(style) {
 			return -1
 		}
 		return r + 1
+	}
+	if SvIxRanged(index) == 1 {
+		var covered int32 = indexV[2]
+		var hb int32 = svIxHeads(index)
+		var lb int32 = svIxLinks(index)
+		if r < covered {
+			if (r + 1) < indexV[(SvIxHead()+el)+1] {
+				return r + 1
+			}
+			var b int32 = svBucket(el, prop, indexV[3])
+			return indexV[hb+b]
+		}
+		return indexV[lb+(r-covered)]
 	}
 	return indexV[(indexV[0]+1)+r]
 }
@@ -274,7 +433,7 @@ func SvFind(style *port.Cells, index *port.Cells, el int32, prop int32, origin i
 				}
 			}
 		}
-		r = svStep(style, index, r)
+		r = svStep(style, index, r, el, prop)
 	}
 	return -1
 }
@@ -463,7 +622,7 @@ func layerBelow(style *port.Cells, index *port.Cells, el int32, prop int32, rank
 				}
 			}
 		}
-		i = svStep(style, index, i)
+		i = svStep(style, index, i, el, prop)
 	}
 	return best
 }

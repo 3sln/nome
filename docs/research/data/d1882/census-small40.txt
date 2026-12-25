@@ -1,0 +1,30 @@
+nodes 4260 classes 1140
+style                  len_mib 0.000 B/node 0.00 not_class_fn -1 distinct -1 rows=34646 elements=2083 distinct_runs=500
+style_index            len_mib 0.000 B/node 0.00 not_class_fn -1 distinct -1 buckets=50496 links=34646
+ut_rows                len_mib 2.000 B/node 492.29 not_class_fn 0 distinct 800 blocks=1140 sparse_rows=0
+ut_sparse              len_mib 0.000 B/node 0.00 not_class_fn 0 distinct 40 
+disp                   len_mib 0.114 B/node 28.00 not_class_fn 0 distinct 280 rows=4260
+pgen(packed)           len_mib 0.016 B/node 4.00 not_class_fn 0 distinct 40 rows=4180
+cw6                    len_mib 0.065 B/node 16.00 not_class_fn 0 distinct 40 rows=4260
+slot_of                len_mib 0.016 B/node 4.00 not_class_fn 0 distinct 40 rows=4260
+ut_sizes               len_mib 0.016 B/node 4.00 not_class_fn 0 distinct 140 rows=4260
+ut_lens                len_mib 0.865 B/node 212.85 not_class_fn -1 distinct -1 
+ut_share1(nodes-sy)    len_mib 0.033 B/node 8.00 not_class_fn 0 distinct 1140 rows=4260
+ut_share0(byel)        len_mib 0.149 B/node 36.61 not_class_fn -1 distinct -1 
+ut_share2(classes)     len_mib 0.574 B/node 141.30 not_class_fn -1 distinct -1 
+ut_share3(buckets)     len_mib 0.010 B/node 2.44 not_class_fn -1 distinct -1 
+ut_share4(key)         len_mib 0.002 B/node 0.41 not_class_fn -1 distinct -1 
+ut_seen                len_mib 0.664 B/node 163.38 not_class_fn -1 distinct -1 
+ut_text_mib            len_mib 0.000 B/node 0.00 not_class_fn -1 distinct -1 
+pimg                   len_mib 0.000 B/node 0.00 not_class_fn -1 distinct -1 
+gcx                    len_mib 0.000 B/node 0.00 not_class_fn -1 distinct -1 
+cw0                    len_mib 0.000 B/node 0.00 not_class_fn -1 distinct -1 
+cw1                    len_mib 0.000 B/node 0.00 not_class_fn -1 distinct -1 
+cw2                    len_mib 0.651 B/node 160.19 not_class_fn -1 distinct -1 
+cw3                    len_mib 0.987 B/node 242.93 not_class_fn -1 distinct -1 
+cw4                    len_mib 0.000 B/node 0.11 not_class_fn -1 distinct -1 
+cw5                    len_mib 0.155 B/node 38.23 not_class_fn -1 distinct -1 
+cw7                    len_mib 0.000 B/node 0.00 not_class_fn -1 distinct -1 
+cw8                    len_mib 0.000 B/node 0.00 not_class_fn -1 distinct -1 
+cw9                    len_mib 0.000 B/node 0.00 not_class_fn -1 distinct -1 
+cw10                   len_mib 0.000 B/node 0.00 not_class_fn -1 distinct -1 

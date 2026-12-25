@@ -68,7 +68,7 @@
                                   cc-winner-at cand-count cand-at cf-prop
                                   cf-rank cf-origin or-ua or-user or-author]]
             [nome.computed :refer [sv-add sv-count sv-at vf-prop sv-pack sv-unpack sv-index
-                                   sv-find sv-stride sv-packed]]
+                                   sv-find sv-stride sv-packed sv-index-more sv-ix-ranged]]
             [nome.values :refer [wk-revert wk-revert-layer]]
             [nome.cascadeloop :refer [cw-begin cw-el-at cw-doc-el
                                       cw-pos-of cw-prop-add cw-prop-pos
@@ -84,7 +84,7 @@
             [nome.layers :refer [ly-scan ly-order]]
 
             [kin.lang :refer [defn return let set while if do comment or
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot rem]]))
 
 (defn ^I32 lt-doc [^Cells nodes]
   (comment "0 document > 1 comment, 2 html > 3 body > 4 p, 5 text, 6 div;")
@@ -1037,3 +1037,66 @@
     (cw-begin cel cmt cdr cdx cdb cpp cwm cor (new-bytes) (new-cells) kp kn
               nodes (new-cells) (new-cells) 0)
     (assert-eq (cells-len kp) 0 "so the next cascade matches every sheet again")))
+
+
+(defn ^I32 ix-mismatches [^Cells style ^Cells index ^I32 els ^I32 props]
+  (comment "Lookups the index answers differently from the scan (an empty")
+  (comment "index), over every element, property, origin and kind asked.")
+  (let [^Cells blank (new-cells) ^:mut ^I32 bad 0 ^:mut ^I32 el -1]
+    (while (< el els)
+      (let [^:mut ^I32 p 0]
+        (while (< p props)
+          (let [^:mut ^I32 o 0]
+            (while (< o 3)
+              (let [^:mut ^I32 k 0]
+                (while (< k 3)
+                  (do (if (!= (sv-find style index el p o k) (sv-find style blank el p o k))
+                        (set bad (+ bad 1)))
+                      (set k (+ k 1))))
+                (set o (+ o 1))))
+            (set p (+ p 1))))
+        (set el (+ el 1))))
+    (return bad)))
+
+(deftest test-the-element-range-index-answers-what-the-scan-does
+  (comment "D1883: rows grouped by element in element order, as a cascade")
+  (comment "adds them, are indexed by a start a node instead of a link a row;")
+  (comment "every lookup answers the scan's row -- an element's own rows, then")
+  (comment "rows appended later in its chain (`sv-index-more`), in arena order")
+  (comment "-- and an arena whose few rows sit on far elements keeps the chains.")
+  (let [^Cells style (new-cells) ^Cells index (new-cells)
+        ^:mut ^I32 el 0 ^:mut ^I32 n 0]
+    (while (< el 40)
+      (do (if (!= (rem el 3) 2)
+            (let [^:mut ^I32 p 0]
+              (while (< p (+ 2 (rem el 5)))
+                (do (sv-add style el (+ p (rem el 2)) 2 1 0 (+ (* el 10) p) -1 7180)
+                    (if (== (rem p 2) 0) (sv-add style el (+ p (rem el 2)) 1 0 0 (+ (* el 10) p) -1 6000))
+                    (set p (+ p 1))))))
+          (set el (+ el 1))))
+    (set n (sv-count style))
+    (sv-index style index)
+    (assert-eq (sv-ix-ranged index) 1 "rows in element order: the range form")
+    (assert-that (< (cells-len index) (+ n 16)) "a start a node, no link a row")
+    (assert-eq (ix-mismatches style index 42 9) 0 "every lookup the scan's row")
+    (comment "Rows appended after indexing: one on an element already covered")
+    (comment "(its own winner for a property it had none for, and a second")
+    (comment "row for a key it has, which the scan meets second), one far on.")
+    (sv-add style 4 8 2 1 0 999 -1 7180)
+    (sv-add style 4 0 2 1 0 998 -1 7180)
+    (sv-add style 39 3 2 1 0 997 -1 7180)
+    (sv-add style 1 1 2 1 0 996 -1 7180)
+    (sv-index-more style index)
+    (assert-eq (sv-ix-ranged index) 1 "still the range form")
+    (assert-eq (sv-find style index 4 8 2 1) n "an appended row is found")
+    (assert-eq (ix-mismatches style index 42 9) 0 "and every lookup is still the scan's")
+    (sv-index style index)
+    (assert-eq (ix-mismatches style index 42 9) 0 "built again, the same")
+    (comment "A few rows on far elements: the starts would outnumber the rows.")
+    (let [^Cells few (new-cells) ^Cells fi (new-cells)]
+      (sv-add few 5000 1 2 1 0 1 -1 7180)
+      (sv-add few 5000 2 2 1 0 2 -1 7180)
+      (sv-add few 6000 1 2 1 0 3 -1 7180)
+      (sv-index few fi)
+      (assert-eq (sv-ix-ranged fi) 0 "the chains")
+      (assert-eq (sv-find few fi 6000 1 2 1) 2 "found by chain"))))

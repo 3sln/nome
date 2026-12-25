@@ -2044,3 +2044,47 @@ compared the rebased change with a5da6ad1c in 32 shards. All 1,834 PDFs
 matched and the four hosts agreed on every input.
 [Archived verdict](data/d1854/inventory-summary.json).
 [Local and remote gates and mutants](data/d1854/gates.txt).
+
+## 24. ST42 for the cascade's output: what the class gives back (D1882, D1883)
+
+### What was counted
+
+ST42's method from §23, applied to the per-node cascade arenas instead
+of the layout row. A patched Rust driver
+([census.py](data/d1882/census.py)) printed every per-node cascade arena
+of the Document at `project-doc` and `emit-doc`. For each it gave bytes
+a node, distinct rows, and whether each node's row is a function of its
+style class (`nome.styleshare`). On the 2,000-page ledger (1,199,311
+nodes, 65 classes), every per-node arena is a function of the class. So
+it is on 40 small documents (4,260 nodes, 1,140 classes) and on book96
+(103,037 nodes, 171 classes), except book96's generated content in pgen.
+The full table is in eager-windows-plan §12.1.
+
+### What moved
+
+Three arenas had no reader after their phase. They are freed, not
+packed:
+
+* the classification's rows by element (31 B a node), once `su-fill`
+  has the whole table;
+* `su-fill`'s footer key's copy of the sparse rows (20 B a node). It is
+  kept only when a text holds the mixed mark, which is the only case
+  `ul-settle` rewrites a footer row in place;
+* the display arena (28 B a node), after a box tree that is not lazy.
+
+Rust also stops cloning disp, the dense pgen and the writing modes into
+the box tree and `pj-step`. One index changed form (D1883): the style
+index is now a start per element plus chained tail rows, 34 to 5.7 B a
+node on the ledger.
+
+On the 2,000-page ledger the Rust peak goes from 991.1 to 855.5 MiB, and
+every phase drops by 126-207 MiB. Go goes from 1,246.8 to 1,092.3. At
+10,000 pages Rust goes from 4,479.9 to 3,878.2. `lk-node-ceiling` is not
+moved: no dense per-box stride changed.
+
+### What is left
+
+The style rows (54.6 B a node) and the computed-text sparse footer
+(19 B a node) are class functions with readers to the end of the render.
+Packing them needs an accessor in front of every raw reader. EW3's rest
+(ROADMAP) names them.

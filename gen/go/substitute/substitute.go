@@ -1407,6 +1407,10 @@ func SuFooterKept(style *port.Cells, index *port.Cells, nodes *port.Cells, cname
 	// from arenas of these lengths and is these cells. The call it
 	// skips would drop that footer, classify nothing new and rebuild
 	// it from the same inputs.
+	// D1882: `key` is the head, then 0 when no text of the table held
+	// `ut-mixed-mark` as the footer was built -- so `ul-settle`, the one
+	// writer of a footer row after `su-fill`, had none to rewrite, and the
+	// footer is still the cells it built -- or 1 and the footer's copy.
 	var end int32 = int32(len(rowsV))
 	var dense int32 = suDenseEnd(rows)
 	var head *port.Cells = port.NewCells()
@@ -1418,7 +1422,7 @@ func SuFooterKept(style *port.Cells, index *port.Cells, nodes *port.Cells, cname
 	}
 	var hl int32 = suKeyHead(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, head)
 	var i int32 = 0
-	if int32(len(keyV)) != (hl + (end - dense)) {
+	if int32(len(keyV)) < (hl + 1) {
 		return 0
 	}
 	for i < hl {
@@ -1427,9 +1431,19 @@ func SuFooterKept(style *port.Cells, index *port.Cells, nodes *port.Cells, cname
 		}
 		i += 1
 	}
+	if keyV[hl] == 0 {
+		if int32(len(keyV)) == (hl + 1) {
+			return 1
+		} else {
+			return 0
+		}
+	}
+	if int32(len(keyV)) != ((hl + 1) + (end - dense)) {
+		return 0
+	}
 	i = dense
 	for i < end {
-		if keyV[hl+(i-dense)] != rowsV[i] {
+		if keyV[(hl+1)+(i-dense)] != rowsV[i] {
 			return 0
 		}
 		i += 1
@@ -1437,21 +1451,36 @@ func SuFooterKept(style *port.Cells, index *port.Cells, nodes *port.Cells, cname
 	return 1
 }
 
-func suFooterKey(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, rows *port.Cells, seen *port.Cells, profiles *port.Cells, key *port.Cells) int32 {
+func suFooterKey(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, table *port.Bytes, rows *port.Cells, seen *port.Cells, profiles *port.Cells, key *port.Cells) int32 {
 	rowsV := rows.V
 	// `key` for the rows as a full call leaves them: empty when the
 	// dense rows are not complete, which `su-footer-kept` never keeps.
+	// D1882: the footer is copied only when a text holds a mixed mark;
+	// a copy was 20 bytes a node on a ledger whose every cell inherits
+	// `font-variant-numeric` (one sparse row a node).
 	port.CellsDrop(key, 0)
 	var end int32 = int32(len(rowsV))
 	var dense int32 = suDenseEnd(rows)
+	var tn int32 = port.BytesLen(table)
+	var mixed int32 = 0
+	var b int32 = 0
 	if suDenseComplete(rows, nodes) == 0 {
 		return 0
 	}
 	suKeyHead(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key)
-	var i int32 = dense
-	for i < end {
-		port.CellsPush(key, rowsV[i])
-		i += 1
+	for (b < tn) && (mixed == 0) {
+		if port.BytesAt(table, b) == usedtext.UtMixedMark() {
+			mixed = 1
+		}
+		b += 1
+	}
+	port.CellsPush(key, mixed)
+	if mixed == 1 {
+		var i int32 = dense
+		for i < end {
+			port.CellsPush(key, rowsV[i])
+			i += 1
+		}
 	}
 	return port.CellsLen(key)
 }
@@ -1674,7 +1703,16 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 			port.CellsPush(rows, -1156001)
 		}
 	}
-	suFooterKey(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key)
+	suFooterKey(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, profiles, key)
+	// D1882: the rows by element (`sy-index`) are working state of the
+	// classification, 31 bytes a node on a ledger, and a function of the
+	// style arena and the nodes: given back once every node is filled.
+	// `sy-classify` builds them again when a later call has nodes to
+	// classify, as it does when the style arena has grown.
+	if suDenseComplete(rows, nodes) == 1 {
+		port.CellsDrop(byel, 0)
+		port.CellsTrim(byel)
+	}
 	return resolved
 }
 

@@ -116,20 +116,12 @@ pub(crate) fn sv_bucket(el: i32, prop: i32, buckets: i32) -> i32 {
     // count is a power of two rather than a prime.
     return ((el * 31) + prop) & (buckets - 1);
 }
-pub fn sv_index(style: &mut crate::port::Cells, mut index: &mut crate::port::Cells) -> i32 {
-    // Build the chains. The caller passes the same arena to every
-    // reader afterwards; passing an empty one instead is the scan.
-    crate::port::cells_drop(index, 0);
-    let n: i32 = sv_count(style);
-    if n == 0 {
-        return 0;
-    }
-    // A POWER OF TWO AT LEAST AS BIG AS THE ARENA, and bounded
-    // rather than open: seventeen doublings from sixteen is two
-    // million buckets, and a style arena past that gets a fuller
-    // chain rather than an overflowed multiply. The loop runs a
-    // fixed number of times so there is no size that makes it
-    // wrong.
+pub(crate) fn sv_ix_buckets(n: i32) -> i32 {
+    // A POWER OF TWO AT LEAST AS BIG AS `n`, and bounded rather than
+    // open: seventeen doublings from sixteen is two million buckets, and
+    // an arena past that gets a fuller chain rather than an overflowed
+    // multiply. The loop runs a fixed number of times so there is no
+    // size that makes it wrong.
     let mut buckets: i32 = 16;
     let mut k: i32 = 0;
     while k < 17 {
@@ -138,6 +130,35 @@ pub fn sv_index(style: &mut crate::port::Cells, mut index: &mut crate::port::Cel
         }
         k += 1;
     }
+    return buckets;
+}
+pub fn sv_ix_magic() -> i32 {
+    return -1883001;
+}
+pub fn sv_ix_head() -> i32 {
+    return 4;
+}
+pub fn sv_ix_ranged(index: &mut crate::port::Cells) -> i32 {
+    // 1 when `index` is the element-range form.
+    if crate::port::cells_len(index) < sv_ix_head() {
+        return 0;
+    }
+    if crate::port::cells_at(index, 0) == sv_ix_magic() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn sv_ix_heads(index: &mut crate::port::Cells) -> i32 {
+    // Where a ranged index's chain heads start.
+    return (sv_ix_head() + crate::port::cells_at(index, 1)) + 1;
+}
+pub(crate) fn sv_ix_links(index: &mut crate::port::Cells) -> i32 {
+    // Where a ranged index's links start: one a row past the covered.
+    return sv_ix_heads(index) + crate::port::cells_at(index, 3);
+}
+pub(crate) fn sv_index_chains(style: &mut crate::port::Cells, mut index: &mut crate::port::Cells, n: i32) -> i32 {
+    // The chains over every row (the form before D1883).
+    let buckets: i32 = sv_ix_buckets(n);
     crate::port::cells_push(index, buckets);
     let mut i: i32 = 0;
     while i < (buckets + n) {
@@ -160,6 +181,104 @@ pub fn sv_index(style: &mut crate::port::Cells, mut index: &mut crate::port::Cel
     }
     return 0;
 }
+pub fn sv_index(style: &mut crate::port::Cells, mut index: &mut crate::port::Cells) -> i32 {
+    // Build the index: by element range where the rows allow it
+    // (D1883), else the chains. The caller passes the same arena to
+    // every reader afterwards; passing an empty one instead is the scan.
+    crate::port::cells_drop(index, 0);
+    let n: i32 = sv_count(style);
+    let mut covered: i32 = 0;
+    let mut last: i32 = 0;
+    let mut stop: i32 = 0;
+    if n == 0 {
+        return 0;
+    }
+    while (covered < n) && (stop == 0) {
+        let e: i32 = sv_at(style, covered, vf_el());
+        if e < last {
+            stop = 1;
+        } else {
+            last = e;
+            covered += 1;
+        }
+    }
+    if (covered == 0) || ((last + 2) > covered) {
+        return sv_index_chains(style, index, n);
+    }
+    let elements: i32 = last + 1;
+    let tail: i32 = n - covered;
+    let mut room: i32 = covered / 16;
+    let mut at: i32 = 0;
+    let mut r: i32 = 0;
+    if room < tail {
+        room = tail;
+    }
+    let buckets: i32 = sv_ix_buckets(room);
+    crate::port::cells_push(index, sv_ix_magic());
+    crate::port::cells_push(index, elements);
+    crate::port::cells_push(index, covered);
+    crate::port::cells_push(index, buckets);
+    // start(e): the first covered row whose element is e or later.
+    while r < covered {
+        let e: i32 = sv_at(style, r, vf_el());
+        while at <= e {
+            crate::port::cells_push(index, r);
+            at += 1;
+        }
+        r += 1;
+    }
+    while at <= elements {
+        crate::port::cells_push(index, covered);
+        at += 1;
+    }
+    let mut i: i32 = 0;
+    while i < (buckets + tail) {
+        crate::port::cells_push(index, -1);
+        i += 1;
+    }
+    // The chained rows backwards, so each chain is in arena order.
+    let hb: i32 = sv_ix_heads(index);
+    let lb: i32 = hb + buckets;
+    let mut q: i32 = n - 1;
+    while q >= covered {
+        let h: i32 = hb + sv_bucket(sv_at(style, q, vf_el()), sv_at(style, q, vf_prop()), buckets);
+        crate::port::cells_set(index, lb + (q - covered), crate::port::cells_at(index, h));
+        crate::port::cells_set(index, h, q);
+        q -= 1;
+    }
+    return 0;
+}
+pub(crate) fn sv_index_more_ranged(style: &mut crate::port::Cells, mut index: &mut crate::port::Cells, n: i32) -> i32 {
+    // `sv-index-more` for the ranged form: the rows past the covered
+    // prefix linked at their chains' ends, or the index built again when
+    // the tail has outgrown its buckets (its own function: C# refuses
+    // the chain form's names in a sibling scope).
+    let covered: i32 = crate::port::cells_at(index, 2);
+    let buckets: i32 = crate::port::cells_at(index, 3);
+    let hb: i32 = sv_ix_heads(index);
+    let lb: i32 = sv_ix_links(index);
+    let have: i32 = crate::port::cells_len(index) - lb;
+    let tail: i32 = n - covered;
+    if (buckets < tail) || (have > tail) {
+        return sv_index(style, index);
+    }
+    let mut r: i32 = covered + have;
+    while r < n {
+        let h: i32 = hb + sv_bucket(sv_at(style, r, vf_el()), sv_at(style, r, vf_prop()), buckets);
+        crate::port::cells_push(index, -1);
+        if crate::port::cells_at(index, h) < 0 {
+            crate::port::cells_set(index, h, r);
+        } else {
+            let mut at: i32 = crate::port::cells_at(index, h);
+            while crate::port::cells_at(index, lb + (at - covered)) >= 0 {
+                at = crate::port::cells_at(index, lb + (at - covered));
+            }
+            crate::port::cells_set(index, lb + (at - covered), r);
+        }
+        r += 1;
+    }
+    return 0;
+}
 pub fn sv_index_more(style: &mut crate::port::Cells, mut index: &mut crate::port::Cells) -> i32 {
     // The chains extended to the rows added since they were built
     // (D1683: generated content adds rows a host block at a time) --
@@ -170,6 +289,9 @@ pub fn sv_index_more(style: &mut crate::port::Cells, mut index: &mut crate::port
     let n: i32 = sv_count(style);
     if crate::port::cells_len(index) == 0 {
         return sv_index(style, index);
+    }
+    if sv_ix_ranged(index) == 1 {
+        return sv_index_more_ranged(style, index, n);
     }
     let buckets: i32 = crate::port::cells_at(index, 0);
     let have: i32 = crate::port::cells_len(index) - (buckets + 1);
@@ -202,15 +324,41 @@ pub(crate) fn sv_first(style: &mut crate::port::Cells, index: &mut crate::port::
         }
         return 0;
     }
+    if sv_ix_ranged(index) == 1 {
+        if (el >= 0) && (el < crate::port::cells_at(index, 1)) {
+            let at: i32 = sv_ix_head() + el;
+            let from: i32 = crate::port::cells_at(index, at);
+            if from < crate::port::cells_at(index, at + 1) {
+                return from;
+            }
+        }
+        let hb: i32 = sv_ix_heads(index);
+        let b: i32 = sv_bucket(el, prop, crate::port::cells_at(index, 3));
+        return crate::port::cells_at(index, hb + b);
+    }
     return crate::port::cells_at(index, sv_bucket(el, prop, crate::port::cells_at(index, 0)) + 1);
 }
-pub(crate) fn sv_step(style: &mut crate::port::Cells, index: &mut crate::port::Cells, r: i32) -> i32 {
-    // And the next one.
+pub(crate) fn sv_step(style: &mut crate::port::Cells, index: &mut crate::port::Cells, r: i32, el: i32, prop: i32) -> i32 {
+    // And the next one, for the same key: in a ranged index the next
+    // row of the element's range, then its chain past the covered rows.
     if crate::port::cells_len(index) == 0 {
         if (r + 1) >= sv_count(style) {
             return -1;
         }
         return r + 1;
+    }
+    if sv_ix_ranged(index) == 1 {
+        let covered: i32 = crate::port::cells_at(index, 2);
+        let hb: i32 = sv_ix_heads(index);
+        let lb: i32 = sv_ix_links(index);
+        if r < covered {
+            if (r + 1) < crate::port::cells_at(index, (sv_ix_head() + el) + 1) {
+                return r + 1;
+            }
+            let b: i32 = sv_bucket(el, prop, crate::port::cells_at(index, 3));
+            return crate::port::cells_at(index, hb + b);
+        }
+        return crate::port::cells_at(index, lb + (r - covered));
     }
     return crate::port::cells_at(index, (crate::port::cells_at(index, 0) + 1) + r);
 }
@@ -240,7 +388,7 @@ pub fn sv_find(style: &mut crate::port::Cells, index: &mut crate::port::Cells, e
                 }
             }
         }
-        r = sv_step(style, index, r);
+        r = sv_step(style, index, r, el, prop);
     }
     return -1;
 }
@@ -419,7 +567,7 @@ pub(crate) fn layer_below(style: &mut crate::port::Cells, index: &mut crate::por
                 }
             }
         }
-        i = sv_step(style, index, i);
+        i = sv_step(style, index, i, el, prop);
     }
     return best;
 }

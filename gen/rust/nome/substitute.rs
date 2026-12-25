@@ -1339,6 +1339,10 @@ pub fn su_footer_kept(style: &mut crate::port::Cells, index: &mut crate::port::C
     // from arenas of these lengths and is these cells. The call it
     // skips would drop that footer, classify nothing new and rebuild
     // it from the same inputs.
+    // D1882: `key` is the head, then 0 when no text of the table held
+    // `ut-mixed-mark` as the footer was built -- so `ul-settle`, the one
+    // writer of a footer row after `su-fill`, had none to rewrite, and the
+    // footer is still the cells it built -- or 1 and the footer's copy.
     let end: i32 = crate::port::cells_len(rows);
     let dense: i32 = su_dense_end(rows);
     let head: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1350,7 +1354,7 @@ pub fn su_footer_kept(style: &mut crate::port::Cells, index: &mut crate::port::C
     }
     let hl: i32 = su_key_head(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, head);
     let mut i: i32 = 0;
-    if crate::port::cells_len(key) != (hl + (end - dense)) {
+    if crate::port::cells_len(key) < (hl + 1) {
         return 0;
     }
     while i < hl {
@@ -1359,29 +1363,54 @@ pub fn su_footer_kept(style: &mut crate::port::Cells, index: &mut crate::port::C
         }
         i += 1;
     }
+    if crate::port::cells_at(key, hl) == 0 {
+        if crate::port::cells_len(key) == (hl + 1) {
+            return 1;
+        } else {
+            return 0;
+        }
+    }
+    if crate::port::cells_len(key) != ((hl + 1) + (end - dense)) {
+        return 0;
+    }
     i = dense;
     while i < end {
-        if crate::port::cells_at(key, hl + (i - dense)) != crate::port::cells_at(rows, i) {
+        if crate::port::cells_at(key, (hl + 1) + (i - dense)) != crate::port::cells_at(rows, i) {
             return 0;
         }
         i += 1;
     }
     return 1;
 }
-pub(crate) fn su_footer_key(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, rows: &mut crate::port::Cells, seen: &mut crate::port::Cells, profiles: &mut crate::port::Cells, mut key: &mut crate::port::Cells) -> i32 {
+pub(crate) fn su_footer_key(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, table: &mut Vec<u8>, rows: &mut crate::port::Cells, seen: &mut crate::port::Cells, profiles: &mut crate::port::Cells, mut key: &mut crate::port::Cells) -> i32 {
     // `key` for the rows as a full call leaves them: empty when the
     // dense rows are not complete, which `su-footer-kept` never keeps.
+    // D1882: the footer is copied only when a text holds a mixed mark;
+    // a copy was 20 bytes a node on a ledger whose every cell inherits
+    // `font-variant-numeric` (one sparse row a node).
     crate::port::cells_drop(key, 0);
     let end: i32 = crate::port::cells_len(rows);
     let dense: i32 = su_dense_end(rows);
+    let tn: i32 = (table).len() as i32;
+    let mut mixed: i32 = 0;
+    let mut b: i32 = 0;
     if su_dense_complete(rows, nodes) == 0 {
         return 0;
     }
     su_key_head(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key);
-    let mut i: i32 = dense;
-    while i < end {
-        crate::port::cells_push(key, crate::port::cells_at(rows, i));
-        i += 1;
+    while (b < tn) && (mixed == 0) {
+        if ((table)[(b) as usize] as i32) == ut_mixed_mark() {
+            mixed = 1;
+        }
+        b += 1;
+    }
+    crate::port::cells_push(key, mixed);
+    if mixed == 1 {
+        let mut i: i32 = dense;
+        while i < end {
+            crate::port::cells_push(key, crate::port::cells_at(rows, i));
+            i += 1;
+        }
     }
     return crate::port::cells_len(key);
 }
@@ -1603,7 +1632,16 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
             crate::port::cells_push(rows, -1156001);
         }
     }
-    su_footer_key(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key);
+    su_footer_key(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, profiles, key);
+    // D1882: the rows by element (`sy-index`) are working state of the
+    // classification, 31 bytes a node on a ledger, and a function of the
+    // style arena and the nodes: given back once every node is filled.
+    // `sy-classify` builds them again when a later call has nodes to
+    // classify, as it does when the style arena has grown.
+    if su_dense_complete(rows, nodes) == 1 {
+        crate::port::cells_drop(byel, 0);
+        crate::port::cells_trim(byel);
+    }
     return resolved;
 }
 pub fn su_url_props(style: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {

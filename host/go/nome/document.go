@@ -1930,6 +1930,12 @@ func (d *Document) BoxTree(e *Engine) int32 {
 	// D1702: `pgen` packed, one cell a node and a row a node with generated
 	// content; everything after the box tree reads it through `pg-cell`.
 	boxtree.PgPack(pgen)
+	// D1882: nothing after the box tree reads the display arena but the
+	// lazy render's cut (`lz-cut-dead`); `Display` makes it again for a
+	// caller that asks. 28 bytes a node.
+	if d.lazyMarks == nil || d.xr == nil {
+		d.disp = nil
+	}
 	d.boxBuilt = true
 	return d.boxRoot
 }
@@ -2172,6 +2178,34 @@ func (d *Document) Radii(e *Engine, out *port.Cells) int32 {
 	return paintfill.PfRadii(d.boxes, d.Nodes, t, r, sz, l, port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), d.cfg.RootFontSize, cssvalues.VpWidth(d.vp, d.cfg.ViewportWidth), cssvalues.VpHeight(d.vp, d.cfg.ViewportHeight), out)
+}
+
+// CascadeArenas is how many cells each per-node arena of the cascade's
+// output the document holds now, by name (D1882's census names; a nil arena
+// holds none): what `bb limits memory` reads to keep an arena whose rows are
+// a function of the style class from growing with the nodes again.
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
+func (d *Document) CascadeArenas() map[string]int64 {
+	n := func(c *port.Cells) int64 {
+		if c == nil {
+			return 0
+		}
+		return int64(port.CellsLen(c))
+	}
+	rows := int32(0)
+	if d.style != nil {
+		rows = computed.SvCount(d.style)
+	}
+	return map[string]int64{
+		"style": n(d.style), "style-index": n(d.styleIndex), "rows": n(d.utRows),
+		"style-rows": int64(rows),
+		"share-nodes": n(d.utShare[1]), "share-byel": n(d.utShare[0]),
+		"share-classes": n(d.utShare[2]), "share-buckets": n(d.utShare[3]),
+		"share-key": n(d.utShare[4]), "disp": n(d.disp), "pgen": n(d.pgen),
+		"wm": n(d.cw[6]), "slot-of": n(d.SlotOf), "sizes": n(d.utSizes), "lens": n(d.utLens),
+	}
 }
 
 // BoxCount is how many boxes the tree has.

@@ -271,7 +271,7 @@
         ^Bytes table (new-bytes) ^Cells rows (new-cells) ^Cells seen (new-cells)
         ^Cells byel (new-cells) ^Cells share (new-cells) ^Cells classes (new-cells)
         ^Cells buckets (new-cells) ^Cells profiles (new-cells) ^Cells key (new-cells)
-        ^Cells built (new-cells) ^Cells fresh (new-cells)]
+        ^Cells built (new-cells) ^Cells fresh (new-cells) ^Cells none-key (new-cells)]
     (st-sheet (text-blob "div { border-image-source: url(a.png); color: red }")
               rules decls cnames ctext cdt cdx cdb)
     (let [^I32 html (new-node nodes (nk-element) 0 0)
@@ -300,12 +300,24 @@
         (assert-eq (st-cells-same rows built) 1
                    "and rebuilds the footer cell for cell")
         (assert-eq (st-cells-same none fresh) 1 "and writes the same key"))
-      (comment "A footer rewritten in place (as `ul-settle` rewrites one) is")
-      (comment "not the footer the key was built from: rebuilt.")
+      (comment "D1882: no text of the table holds a mixed mark, so nothing can")
+      (comment "rewrite a footer row in place (`ul-settle` rewrites only a mixed")
+      (comment "one) and the key keeps no copy of it: its head and a nought.")
+      (assert-eq (cells-at key (- (cells-len key) 1)) 0 "no mixed text, no copy")
+      (comment "A table holding a registered length's mixed mark: the key, built")
+      (comment "again, copies the footer, and a footer rewritten in place (as")
+      (comment "`ul-settle` rewrites one) is not the footer it was built from:")
+      (comment "rebuilt.")
+      (bytes-push table 255)
+      (su-fill style index nodes cnames ctext cdt cdx cdb table rows seen
+               byel share classes buckets profiles none-key)
+      (assert-eq (st-cells-same rows built) 1 "built again, the same footer")
+      (assert-that (> (cells-len none-key) (cells-len key)) "and the key copies it")
       (cells-set rows (- (cells-len rows) 4) 77)
       (su-fill style index nodes cnames ctext cdt cdx cdb table rows seen
-               byel share classes buckets profiles key)
+               byel share classes buckets profiles none-key)
       (assert-eq (st-cells-same rows built) 1 "a rewritten footer is rebuilt")
+      (st-copy none-key key)
       (comment "A style row added for an element that has rows (the style")
       (comment "arena's length moved, the DOM's did not): the footer is rebuilt")
       (comment "and now holds the html's border-image rows too.")

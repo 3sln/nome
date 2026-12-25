@@ -261,6 +261,7 @@ fn test_a_footer_kept_is_the_footer_rebuilt() {
     let key: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let built: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let none_key: &mut crate::port::Cells = &mut crate::port::Cells::new();
     st_sheet(&crate::port::text_blob("div { border-image-source: url(a.png); color: red }")[..], rules, decls, cnames, ctext, cdt, cdx, cdb);
     let html: i32 = new_node(nodes, nk_element(), 0, 0);
     let div: i32 = new_node(nodes, nk_element(), 0, 0);
@@ -280,11 +281,22 @@ fn test_a_footer_kept_is_the_footer_rebuilt() {
     crate::port::assert_eq(su_fill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, none), 0, "the rebuilding call resolves nothing either");
     crate::port::assert_eq(st_cells_same(rows, built), 1, "and rebuilds the footer cell for cell");
     crate::port::assert_eq(st_cells_same(none, fresh), 1, "and writes the same key");
-    // A footer rewritten in place (as `ul-settle` rewrites one) is
-    // not the footer the key was built from: rebuilt.
+    // D1882: no text of the table holds a mixed mark, so nothing can
+    // rewrite a footer row in place (`ul-settle` rewrites only a mixed
+    // one) and the key keeps no copy of it: its head and a nought.
+    crate::port::assert_eq(crate::port::cells_at(key, crate::port::cells_len(key) - 1), 0, "no mixed text, no copy");
+    // A table holding a registered length's mixed mark: the key, built
+    // again, copies the footer, and a footer rewritten in place (as
+    // `ul-settle` rewrites one) is not the footer it was built from:
+    // rebuilt.
+    crate::port::bytes_push(table, 255);
+    su_fill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, none_key);
+    crate::port::assert_eq(st_cells_same(rows, built), 1, "built again, the same footer");
+    crate::port::assert_that(crate::port::cells_len(none_key) > crate::port::cells_len(key), "and the key copies it");
     crate::port::cells_set(rows, crate::port::cells_len(rows) - 4, 77);
-    su_fill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key);
+    su_fill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, none_key);
     crate::port::assert_eq(st_cells_same(rows, built), 1, "a rewritten footer is rebuilt");
+    st_copy(none_key, key);
     // A style row added for an element that has rows (the style
     // arena's length moved, the DOM's did not): the footer is rebuilt
     // and now holds the html's border-image rows too.

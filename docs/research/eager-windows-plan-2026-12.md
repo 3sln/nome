@@ -767,3 +767,219 @@ the automatic ledger is read three times (measure, count, write).
   missing-glyph warning out of a windowed render.
 * The source string stays resident (0.0065 MiB a page in Rust). A
   streamed source would need a reader port, which no SDK has.
+
+## 12. EW3: the cascade output census and what it gave back (D1882, D1883)
+
+### 12.1 The census
+
+The tool is [census.py](data/d1882/census.py). It patches the Rust
+driver the way D1866's inventory does and, at `project-doc` and
+`emit-doc`, prints every per-node cascade arena of the Document cell by
+cell. For each arena it reports the bytes a node, how many distinct rows
+it holds, and whether each row is a function of the node's style class
+(`nome.styleshare`: parent class, node kind, own style rows; `ut_share[1]`
+holds each node's class). The tree is main b9d64081b. The output hashes
+are D1866's (`3803f3cde4944480` for the ledger, `f3396b90da77b209` for
+book96). Raw data: [census-ledger2000.txt](data/d1882/census-ledger2000.txt),
+[census-book96.txt](data/d1882/census-book96.txt), and the 40 small
+documents summed in [census-small40.txt](data/d1882/census-small40.txt).
+
+Ledger, 2,000 pages (1,977 actual): 1,199,311 nodes and 65 classes.
+
+| Arena | MiB | B/node | Distinct rows | Function of the class | Readers after `su-fill` / the box tree |
+| --- | ---: | ---: | ---: | --- | --- |
+| style (D1624 packed) | 62.4 | 54.6 | 27 runs over 601,933 elements, 6.82 rows a node | runs repeat by class; rows contiguous by element | every `sv-*` reader to the end of the render |
+| style_index (chains) | 39.2 | 34.3 | 2,097,152 buckets + 8,180,796 links | no | `sv-first`/`sv-step` (computed.kin only) |
+| ut_rows (computed text) | 32.1 | 28.1 | 65 blocks (44 distinct), 1,199,287 sparse rows, all `font-variant-numeric` | yes, 0 nodes not | many readers of the sparse footer |
+| ut_share0 (`sy-index`, rows by element) | 35.8 | 31.3 | | | none after the table is complete |
+| ut_share4 (`su-fill`'s footer key) | 22.9 | 20.0 | a copy of the sparse footer | | `su-footer-kept` only |
+| disp (dp-size 7) | 32.0 | 28.0 | 8 | yes, 0 not | the box tree; the lazy order and cut |
+| cw6 (writing modes) | 9.2 | 8.0 | 1 | yes | `pj-step` |
+| share1 (class, rep) | 9.2 | 8.0 | 65 | | the classification |
+| pgen (packed) | 4.6 | 4.0 | 1 | yes | `pg-cell` |
+| slot_of, ut_sizes, ut_lens | 4.6 each | 4.0 | 1, 4, - | yes, yes, - | the computed-text readers |
+
+book96 (103,037 nodes, 171 classes) has the same shape at a smaller
+scale. Its style rows are 2.86 a node and still contiguous by element,
+with 4,292 tail rows from generated content. It has 5,182 sparse rows.
+pgen is the one arena that is not a class function there: 6,354 distinct
+rows on 10,056 nodes of generated content. Over the 40 small documents
+(4,260 nodes, 1,140 classes), no node of any per-node arena breaks the
+class function.
+
+### 12.2 What was given back
+
+Not every arena that is a function of the class has to become a class
+index. Three of them had no reader left once their phase was over, so
+D1882 frees them instead of packing them:
+
+* **`sy-index` (ut_share0), 35.8 MiB.** It is the classification's rows by
+  element. Once the dense table is complete, `su-fill` drops it
+  (`cells-drop`, `cells-trim`). `sy-classify` already rebuilds it whenever
+  it is empty or the style row count has moved, so a later DOM growth
+  (generated content, D1683) still finds it.
+* **`su-fill`'s footer key (ut_share4), 22.9 MiB.** D1500's key was the
+  head plus a copy of the sparse footer, so a footer rewritten in place
+  would be rebuilt. The one writer that rewrites footer rows in place
+  (`ul-settle`) acts only on a text holding `ut-mixed-mark`. So the key is
+  now the head, a flag, and the copy only when the table holds that mark.
+  The ledger holds none.
+* **disp, 32.0 MiB.** The four hosts drop it after `pg-pack` in the box
+  tree, unless the box tree is lazy (a held unit's lazy order and cut
+  read it again). `Display` rebuilds it if a caller asks.
+* **Rust's copies.** `box_tree` now lends the Document's disp and dense
+  pgen to `bt-build`/`lz-box-tree` instead of cloning them (both copies
+  were transient at the input phase, which is why D1882's input peak
+  fell 168.5 MiB and its prelude 102.9), and `project_step` lends `cw[6]` to
+  `pj-step` instead of cloning it (`wm_table`, 9.2 MiB). Go shared these
+  pointers already.
+
+D1883 replaces the one real index:
+
+* **The style index by element range.** The cascade writes an element's
+  rows together and in element order, so the candidates for (el, prop)
+  are a range of rows. The new form is `[magic E covered B][E+1 starts][B
+  heads][links for the rows past covered]`. It is used when the longest
+  prefix of rows whose element does not go down covers more than the
+  elements. Rows past that prefix (generated content, a host block at a
+  time) are chained as before, in buckets sized to at least a sixteenth of
+  the prefix, so `sv-index-more` appends without a rebuild. `sv-first`
+  starts at the element's range. `sv-step` walks the range, then the tail
+  chain. An arena that does not meet the condition keeps the chain form.
+  Every answer is the scan's, which kin/cascadelooptest.kin's new law
+  checks over every (element, property, origin, kind) of a 40-element
+  fixture, after appends, after a rebuild, and with a far-element arena
+  that keeps chains. The ledger's index goes from 39.2 MiB to 6.6.
+
+Left as they are: style (62.4 MiB) and the computed-text table. Their
+rows repeat by class, but they have readers to the end of the render
+in kin modules that read them raw (eight read the sparse footer
+directly). Packing them means a class indirection in every one of those
+readers. That is §12.7's rest.
+
+### 12.3 Peak, Rust and Go
+
+The method is D1866's (§1.1) for Rust: the counting allocator and the
+inventory marks ([inventory.py](data/d1882/inventory.py), re-anchored
+for the borrowed `wmd`, built by [invbuild.sh](data/d1882/invbuild.sh)).
+For Go it is D1854's sampler (GOGC=20, live heap objects every 5 ms).
+Each render was run once, one at a time, on the whole path
+(`NOME_RENDER_LAZY=1 --stage=render`, base b9d64081b; the driver's
+`--stage=render` does not take EW2's route). Base is main, D1882 is the
+first commit, and EW3 is both. All hashes are equal in each row. Raw:
+[ledger2000-main.inv](data/d1882/ledger2000-main.inv),
+[ledger2000-a1.inv](data/d1882/ledger2000-a1.inv),
+[ledger2000-a2.inv](data/d1882/ledger2000-a2.inv) and
+[heap.txt](data/d1882/heap.txt).
+
+Rust, ledger 2,000, by phase (peak / live after, MiB):
+
+| Phase | Base | D1882 | EW3 (D1882 + D1883) | Change |
+| --- | ---: | ---: | ---: | ---: |
+| parse and cascade (`before-boxes`) | 522.7 / 514.7 | 522.7 / 514.7 | 484.0 / 476.0 | -38.7 |
+| box tree, used values (`project-doc`) | 947.0 / 706.9 | 778.5 / 604.6 | 739.7 / 565.8 | -207.3 |
+| `pj-step` entry | 880.4 / 598.1 | 777.5 / 495.2 | 744.9 / 462.6 | -135.5 |
+| **prelude** (`prelude-end`) | **991.1** / 806.5 | **888.2** / 703.6 | **855.5** / 671.0 | **-135.6** |
+| rounds (`loop-end`) | 912.5 / 856.7 | 809.6 / 753.8 | 776.9 / 721.2 | -135.6 |
+| post-round placements | 879.0 / 640.2 | 776.1 / 537.3 | 743.5 / 504.7 | -135.5 |
+| emission setup (`emit-doc`) | 689.3 / 556.6 | 586.4 / 462.9 | 553.8 / 430.3 | -135.5 |
+| page writer (`ep-pages-flushed`) | 937.2 / 909.6 | 843.5 / 815.8 | 810.8 / 783.2 | -126.4 |
+
+Every phase gives back between 126 and 207 MiB, inside the plan's -135 to -240.
+The prelude is still the peak, now 0.433 MiB a page instead of 0.501.
+The input phase gives back the most because the two Rust clones were
+transient there.
+
+Whole-run peaks:
+
+| Input | Host | Base | EW3 | Change | MiB a page, base -> EW3 |
+| --- | --- | ---: | ---: | ---: | --- |
+| ledger 2,000 (1,977 pages) | Rust | 991.1 | 855.5 | -135.6 (-13.7%) | 0.501 -> 0.433 |
+| ledger 2,000 | Go | 1,246.8 | 1,092.3 | -154.5 (-12.4%) | 0.631 -> 0.553 |
+| ledger 10,000 (10,724 pages) | Rust | 4,479.9 | 3,878.2 | -601.7 (-13.4%) | 0.418 -> 0.362 |
+| ledger 10,000 | Go | 5,363.3 | 4,769.4 | -593.9 (-11.1%) | 0.500 -> 0.445 |
+| book96 (675 pages) | Rust | 240.6 | 232.1 | -8.5 (-3.5%) | 0.356 -> 0.344 |
+| book96 | Go | 330.4 | 323.6 | -6.8 (-2.1%) | 0.489 -> 0.479 |
+
+D1882 alone was 888.2
+(Rust) and 1,129.6 (Go) on the 2,000-page ledger, and 234.8 and 329.2 on
+book96. The book gains little because its cascade output is small next to
+its text cache (§1.4).
+
+### 12.4 CPU
+
+Interleaved base/EW3 pairs, alternating which goes first, five pairs a
+row, on the loaded machine. CPU is user plus system time, and
+instructions are retired instructions, both from `/usr/bin/time -lp`.
+The minimum of the five is shown. Raw: [cpu.txt](data/d1882/cpu.txt),
+[cpu.sh](data/d1882/cpu.sh).
+
+| Input | Host | CPU s base / EW3 | Instructions G base / EW3 | Instructions |
+| --- | --- | ---: | ---: | ---: |
+| ledger 2,000 | Rust | 32.98 / 33.65 | 366.08 / 372.58 | +1.78% |
+| ledger 2,000 | Go | 53.82 / 54.24 | 703.07 / 714.03 | +1.56% |
+| book96 | Rust | 2.94 / 3.29 | 33.99 / 34.61 | +1.83% |
+| book96 | Go | 5.73 / 5.78 | 64.66 / 65.78 | +1.74% |
+
+D1882 alone costs nothing. On Rust, D1882 by itself retires 365.10 G on
+the ledger (-0.27%, with the clones gone) and 34.08 G on book96. The
+1.6-1.8% belongs to D1883. A ranged lookup walks every row of the
+element, 6.82 a node on the ledger, where a bucket chain walked only the
+rows that hashed with (el, prop). That is the price of 32.6 MiB (3.3% of
+the peak). A per-element property mask would win most of it back, but at
+a cell a node. CPU time moves within the machine's noise (the book's
+Rust minimum, 2.94 s, is one fast run).
+
+### 12.5 The guard
+
+`bb limits memory` has a new row. It projects the table document at 200
+and 800 rows (24 classes in both) and reads the new internal accessor
+`Document.CascadeArenas`. Between the two documents, the footer key, the
+rows by element, the classes, their buckets and the display arena must
+each grow by less than one cell per added node. The style index must grow
+by fewer cells than the style rows added. Today the five arenas add 0
+cells over 8,070 nodes, and the index adds 14,214 cells for 66,630 rows.
+Each of the four mutants turns it RED
+([mutants.txt](data/d1882/mutants.txt)):
+
+| Mutant | Gate | Says |
+| --- | --- | --- |
+| the rows by element kept (no `cells-drop`) | `bb limits memory` | per-node share-byel: 74,700 cells over 8,070 nodes |
+| the key always copies the footer | `bb limits memory` | per-node share-key: 40,200 cells |
+| disp kept after the box tree (Go) | `bb limits memory` | per-node disp: 56,490 cells |
+| the style index always chains | `bb limits memory` | style index: 164,934 cells for 66,630 rows |
+| `sv-step` walks one row past the range | `kin/scripts/unit go` | RED |
+| `sv-first` ignores the range | `kin/scripts/unit go` | the scan's row: 387 lookups differ |
+
+No stride changed (dp-size 7, pg-stride 21, ut-stride, tc-stride 26). So
+`lk-node-ceiling` (arena ceiling / tc-stride) and docs/limits.md stand
+as they are.
+
+### 12.6 Bytes
+
+No PDF changed. The ledger at 2,000 pages and book96 have main's hashes
+on Go and Rust. The 40 small documents and book96 have main's hashes on
+all four hosts ([identity.txt](data/d1882/identity.txt)). Remote
+inventory run 51696519794, rebased on af4cd1687, found 1,834 of 1,834
+PDFs byte-identical, and the four hosts agree on every one
+([inventory-summary.json](data/d1882/inventory-summary.json),
+[gates.txt](data/d1882/gates.txt)).
+
+### 12.7 What is left of EW3
+
+* **Style rows by class** (62.4 MiB on the ledger, 0.033 MB a page): a
+  class's run once, plus an element-to-class cell. Every `sv-at` reader
+  goes through the run. The run directory (D1624's blocks) is already
+  nearly that. What is missing is the element's own row number, which
+  the cascade's origin/specificity order and `sv-find` both return.
+* **The computed-text table by class** (32.1 MiB): the block index is
+  already one block a class (65 blocks, 44 distinct contents). The sparse
+  footer has 1,199,287 rows, one a node, all of one slot. It is read raw
+  by eight modules (cssbreak, filtervalue, fontfeatures, htmltransform,
+  margin, shadowvalue, unitfaces, usedlen). Packing it needs one accessor
+  for all of them first.
+* **cw6, slot_of, ut_sizes and the packed pgen** (about 23 MiB together,
+  each with 1-4 distinct rows on the ledger): small class indices. Each
+  is worth about 1/40 of the peak.
+* The guard reads Go's arenas. Rust's clones in `box_tree` are covered by
+  the Rust peak above, not by a row.

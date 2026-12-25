@@ -114,20 +114,12 @@ final class Computed {
         // count is a power of two rather than a prime.
         return ((el * 31) + prop) & (buckets - 1);
     }
-    public static int svIndex(Port.Cells style, Port.Cells index) {
-        // Build the chains. The caller passes the same arena to every
-        // reader afterwards; passing an empty one instead is the scan.
-        Port.cellsDrop(index, 0);
-        int n = svCount(style);
-        if (n == 0) {
-            return 0;
-        }
-        // A POWER OF TWO AT LEAST AS BIG AS THE ARENA, and bounded
-        // rather than open: seventeen doublings from sixteen is two
-        // million buckets, and a style arena past that gets a fuller
-        // chain rather than an overflowed multiply. The loop runs a
-        // fixed number of times so there is no size that makes it
-        // wrong.
+    public static int svIxBuckets(int n) {
+        // A POWER OF TWO AT LEAST AS BIG AS `n`, and bounded rather than
+        // open: seventeen doublings from sixteen is two million buckets, and
+        // an arena past that gets a fuller chain rather than an overflowed
+        // multiply. The loop runs a fixed number of times so there is no
+        // size that makes it wrong.
         int buckets = 16;
         int k = 0;
         while (k < 17) {
@@ -136,6 +128,35 @@ final class Computed {
             }
             k += 1;
         }
+        return buckets;
+    }
+    public static int svIxMagic() {
+        return -1883001;
+    }
+    public static int svIxHead() {
+        return 4;
+    }
+    public static int svIxRanged(Port.Cells index) {
+        // 1 when `index` is the element-range form.
+        if (Port.cellsLen(index) < svIxHead()) {
+            return 0;
+        }
+        if (Port.cellsAt(index, 0) == svIxMagic()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int svIxHeads(Port.Cells index) {
+        // Where a ranged index's chain heads start.
+        return (svIxHead() + Port.cellsAt(index, 1)) + 1;
+    }
+    public static int svIxLinks(Port.Cells index) {
+        // Where a ranged index's links start: one a row past the covered.
+        return svIxHeads(index) + Port.cellsAt(index, 3);
+    }
+    public static int svIndexChains(Port.Cells style, Port.Cells index, int n) {
+        // The chains over every row (the form before D1883).
+        int buckets = svIxBuckets(n);
         Port.cellsPush(index, buckets);
         int i = 0;
         while (i < (buckets + n)) {
@@ -158,6 +179,104 @@ final class Computed {
         }
         return 0;
     }
+    public static int svIndex(Port.Cells style, Port.Cells index) {
+        // Build the index: by element range where the rows allow it
+        // (D1883), else the chains. The caller passes the same arena to
+        // every reader afterwards; passing an empty one instead is the scan.
+        Port.cellsDrop(index, 0);
+        int n = svCount(style);
+        int covered = 0;
+        int last = 0;
+        int stop = 0;
+        if (n == 0) {
+            return 0;
+        }
+        while ((covered < n) && (stop == 0)) {
+            int e = svAt(style, covered, vfEl());
+            if (e < last) {
+                stop = 1;
+            } else {
+                last = e;
+                covered += 1;
+            }
+        }
+        if ((covered == 0) || ((last + 2) > covered)) {
+            return svIndexChains(style, index, n);
+        }
+        int elements = last + 1;
+        int tail = n - covered;
+        int room = covered / 16;
+        int at = 0;
+        int r = 0;
+        if (room < tail) {
+            room = tail;
+        }
+        int buckets = svIxBuckets(room);
+        Port.cellsPush(index, svIxMagic());
+        Port.cellsPush(index, elements);
+        Port.cellsPush(index, covered);
+        Port.cellsPush(index, buckets);
+        // start(e): the first covered row whose element is e or later.
+        while (r < covered) {
+            int e = svAt(style, r, vfEl());
+            while (at <= e) {
+                Port.cellsPush(index, r);
+                at += 1;
+            }
+            r += 1;
+        }
+        while (at <= elements) {
+            Port.cellsPush(index, covered);
+            at += 1;
+        }
+        int i = 0;
+        while (i < (buckets + tail)) {
+            Port.cellsPush(index, -1);
+            i += 1;
+        }
+        // The chained rows backwards, so each chain is in arena order.
+        int hb = svIxHeads(index);
+        int lb = hb + buckets;
+        int q = n - 1;
+        while (q >= covered) {
+            int h = hb + svBucket(svAt(style, q, vfEl()), svAt(style, q, vfProp()), buckets);
+            Port.cellsSet(index, lb + (q - covered), Port.cellsAt(index, h));
+            Port.cellsSet(index, h, q);
+            q -= 1;
+        }
+        return 0;
+    }
+    public static int svIndexMoreRanged(Port.Cells style, Port.Cells index, int n) {
+        // `sv-index-more` for the ranged form: the rows past the covered
+        // prefix linked at their chains' ends, or the index built again when
+        // the tail has outgrown its buckets (its own function: C# refuses
+        // the chain form's names in a sibling scope).
+        int covered = Port.cellsAt(index, 2);
+        int buckets = Port.cellsAt(index, 3);
+        int hb = svIxHeads(index);
+        int lb = svIxLinks(index);
+        int have = Port.cellsLen(index) - lb;
+        int tail = n - covered;
+        if ((buckets < tail) || (have > tail)) {
+            return svIndex(style, index);
+        }
+        int r = covered + have;
+        while (r < n) {
+            int h = hb + svBucket(svAt(style, r, vfEl()), svAt(style, r, vfProp()), buckets);
+            Port.cellsPush(index, -1);
+            if (Port.cellsAt(index, h) < 0) {
+                Port.cellsSet(index, h, r);
+            } else {
+                int at = Port.cellsAt(index, h);
+                while (Port.cellsAt(index, lb + (at - covered)) >= 0) {
+                    at = Port.cellsAt(index, lb + (at - covered));
+                }
+                Port.cellsSet(index, lb + (at - covered), r);
+            }
+            r += 1;
+        }
+        return 0;
+    }
     public static int svIndexMore(Port.Cells style, Port.Cells index) {
         // The chains extended to the rows added since they were built
         // (D1683: generated content adds rows a host block at a time) --
@@ -168,6 +287,9 @@ final class Computed {
         int n = svCount(style);
         if (Port.cellsLen(index) == 0) {
             return svIndex(style, index);
+        }
+        if (svIxRanged(index) == 1) {
+            return svIndexMoreRanged(style, index, n);
         }
         int buckets = Port.cellsAt(index, 0);
         int have = Port.cellsLen(index) - (buckets + 1);
@@ -200,15 +322,41 @@ final class Computed {
             }
             return 0;
         }
+        if (svIxRanged(index) == 1) {
+            if ((el >= 0) && (el < Port.cellsAt(index, 1))) {
+                int at = svIxHead() + el;
+                int from = Port.cellsAt(index, at);
+                if (from < Port.cellsAt(index, at + 1)) {
+                    return from;
+                }
+            }
+            int hb = svIxHeads(index);
+            int b = svBucket(el, prop, Port.cellsAt(index, 3));
+            return Port.cellsAt(index, hb + b);
+        }
         return Port.cellsAt(index, svBucket(el, prop, Port.cellsAt(index, 0)) + 1);
     }
-    public static int svStep(Port.Cells style, Port.Cells index, int r) {
-        // And the next one.
+    public static int svStep(Port.Cells style, Port.Cells index, int r, int el, int prop) {
+        // And the next one, for the same key: in a ranged index the next
+        // row of the element's range, then its chain past the covered rows.
         if (Port.cellsLen(index) == 0) {
             if ((r + 1) >= svCount(style)) {
                 return -1;
             }
             return r + 1;
+        }
+        if (svIxRanged(index) == 1) {
+            int covered = Port.cellsAt(index, 2);
+            int hb = svIxHeads(index);
+            int lb = svIxLinks(index);
+            if (r < covered) {
+                if ((r + 1) < Port.cellsAt(index, (svIxHead() + el) + 1)) {
+                    return r + 1;
+                }
+                int b = svBucket(el, prop, Port.cellsAt(index, 3));
+                return Port.cellsAt(index, hb + b);
+            }
+            return Port.cellsAt(index, lb + (r - covered));
         }
         return Port.cellsAt(index, (Port.cellsAt(index, 0) + 1) + r);
     }
@@ -238,7 +386,7 @@ final class Computed {
                     }
                 }
             }
-            r = svStep(style, index, r);
+            r = svStep(style, index, r, el, prop);
         }
         return -1;
     }
@@ -417,7 +565,7 @@ final class Computed {
                     }
                 }
             }
-            i = svStep(style, index, i);
+            i = svStep(style, index, i, el, prop);
         }
         return best;
     }

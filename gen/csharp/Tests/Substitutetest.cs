@@ -252,6 +252,7 @@ public static class Substitutetest {
         Port.Cells key = Port.NewCells();
         Port.Cells built = Port.NewCells();
         Port.Cells fresh = Port.NewCells();
+        Port.Cells noneKey = Port.NewCells();
         StSheet(Port.TextBlob("div { border-image-source: url(a.png); color: red }"), rules, decls, cnames, ctext, cdt, cdx, cdb);
         int html = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
         int div = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
@@ -271,11 +272,22 @@ public static class Substitutetest {
         Port.AssertEq(Substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, none), 0, "the rebuilding call resolves nothing either");
         Port.AssertEq(StCellsSame(rows, built), 1, "and rebuilds the footer cell for cell");
         Port.AssertEq(StCellsSame(none, fresh), 1, "and writes the same key");
-        // A footer rewritten in place (as `ul-settle` rewrites one) is
-        // not the footer the key was built from: rebuilt.
+        // D1882: no text of the table holds a mixed mark, so nothing can
+        // rewrite a footer row in place (`ul-settle` rewrites only a mixed
+        // one) and the key keeps no copy of it: its head and a nought.
+        Port.AssertEq(Port.CellsAt(key, Port.CellsLen(key) - 1), 0, "no mixed text, no copy");
+        // A table holding a registered length's mixed mark: the key, built
+        // again, copies the footer, and a footer rewritten in place (as
+        // `ul-settle` rewrites one) is not the footer it was built from:
+        // rebuilt.
+        Port.BytesPush(table, 255);
+        Substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, noneKey);
+        Port.AssertEq(StCellsSame(rows, built), 1, "built again, the same footer");
+        Port.AssertThat(Port.CellsLen(noneKey) > Port.CellsLen(key), "and the key copies it");
         Port.CellsSet(rows, Port.CellsLen(rows) - 4, 77);
-        Substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key);
+        Substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, noneKey);
         Port.AssertEq(StCellsSame(rows, built), 1, "a rewritten footer is rebuilt");
+        StCopy(noneKey, key);
         // A style row added for an element that has rows (the style
         // arena's length moved, the DOM's did not): the footer is rebuilt
         // and now holds the html's border-image rows too.

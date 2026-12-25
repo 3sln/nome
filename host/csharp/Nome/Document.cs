@@ -770,6 +770,10 @@ public sealed class Document {
         }
         // D1702: pgen packed, one cell a node; see the Go host.
         Nome.Boxtree.PgPack(g);
+        // D1882: disp kept only for the lazy render's cut; see the Go host.
+        if (!(LazyMark >= 0 && Nome.Port.CellsLen(Xr) > 0)) {
+            disp = null;
+        }
         boxBuilt = true;
         return boxRoot;
     }

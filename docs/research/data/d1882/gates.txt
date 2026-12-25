@@ -1,0 +1,41 @@
+# D1882/D1883 gates on the final tree (rebased on af4cd1687)
+local: bb engine (NOME_REQUIRE_TOOLS=1): engine: 7811 of 7811 (100.0%), EXIT 0, no FAIL
+local, before the rebase: kin/scripts/unit (go rust csharp, 1854 laws each) EXIT 0; bb limits memory ok; api-diff (after --write), seams, release-check, gen kin/hello.kin, tables, research-index EXIT 0
+local: bb docs --check: every step before bb package ok; bb package refused, disk free below 10 GiB (other sessions' use)
+remote run 51696519794 (the docs row: cargo --offline cannot resolve tiny-skia on the runner, before any nome code; known):
+  gate            result   duration
+  absolute        PASS     351s     
+  bg-stream       PASS     895s     
+  bglazy          PASS     931s     
+  cascade         PASS     309s     
+  computed        PASS     279s     
+  harnesses       PASS     583s     
+  shape           PASS     177s     
+  unit            PASS     396s     
+  identity        PASS     470s     
+  limits          PASS     671s     
+  driver          PASS     473s     
+  driverdocs:cascade PASS     451s     
+  driverdocs:computed PASS     323s     
+  check           PASS     360s     
+  ua              PASS     277s     
+  settings        PASS     1424s    
+  eagerwin        PASS     456s     
+  drift           PASS     379s     
+  wpt             PASS     1519s    
+  reftest         PASS     450s     
+  fuzz-replay     PASS     844s     
+  repeat          PASS     696s     
+  api-diff        PASS     175s     
+  seams           PASS     213s     
+  release-check   PASS     185s     
+  tables          PASS     182s     
+  research-index  PASS     222s     
+  docs            FAIL     718s     (FAIL in output)
+  docs:--lint     PASS     200s     
+  acceptance:--verify PASS     275s     
+
+  inventory: build 395s, render 740s, merge 15s
+  inventory 1834 inputs in 32 shards; 1834 byte-identical; the four hosts agree on every PDF ; changes: []
+  VERDICT PASS 1834 inputs, 0 changed (expect identical)
+earlier remote run 51689795902 (rebased on a651c735e): the same 22 gates PASS, inventory 1834 of 1834 identical

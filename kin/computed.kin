@@ -200,47 +200,167 @@
   (comment "count is a power of two rather than a prime.")
   (return (bit-and (+ (* el 31) prop) (- buckets 1))))
 
+(defn ^I32 sv-ix-buckets [^I32 n]
+  (comment "A POWER OF TWO AT LEAST AS BIG AS `n`, and bounded rather than")
+  (comment "open: seventeen doublings from sixteen is two million buckets, and")
+  (comment "an arena past that gets a fuller chain rather than an overflowed")
+  (comment "multiply. The loop runs a fixed number of times so there is no")
+  (comment "size that makes it wrong.")
+  (let [^:mut ^I32 buckets 16
+        ^:mut ^I32 k 0]
+    (while (< k 17)
+      (do (if (< buckets n)
+            (set buckets (* buckets 2)))
+          (set k (+ k 1))))
+    (return buckets)))
+
+;; D1883 (EW3): THE INDEX BY ELEMENT RANGE. D1882's census of the 2,000-page
+;; ledger found 8.2M style rows over 1.2M nodes, every element's rows one
+;; run in element order (the cascade adds them an element at a time), and
+;; the chains above 39.2 MiB -- a head a bucket and a link a row, 34 bytes a
+;; node. Where the arena's rows ARE grouped so, an element's candidates are
+;; simply its rows, and a start a node finds them:
+;;
+;;     [magic E C B]    E elements, C rows covered, B buckets
+;;     E + 1 starts     element e's rows are start(e) .. start(e + 1)
+;;     B heads          chains over the rows past C, as above
+;;     links            one a row past C
+;;
+;; The covered rows are the arena's longest prefix whose elements never
+;; decrease, so a covered element's rows precede every chained row and a
+;; candidate still comes in ARENA ORDER: its range, then its chain. The form
+;; is taken only when the starts are no more cells than the rows they cover
+;; (a pseudo-element's arena of a few rows on nodes far into the document
+;; keeps the chains). The chains past C have room for a sixteenth of C, so
+;; rows appended a block at a time (`sv-index-more`) rebuild the index at
+;; most once every C / 16 of them, each rebuild covering them again.
+(defn ^:pub ^I32 sv-ix-magic [] (return -1883001))
+(defn ^:pub ^I32 sv-ix-head [] (return 4))
+
+(defn ^:pub ^I32 sv-ix-ranged [^Cells index]
+  (comment "1 when `index` is the element-range form.")
+  (if (< (cells-len index) (sv-ix-head)) (return 0))
+  (if (== (cells-at index 0) (sv-ix-magic)) (return 1))
+  (return 0))
+
+(defn ^I32 sv-ix-heads [^Cells index]
+  (comment "Where a ranged index's chain heads start.")
+  (return (+ (+ (sv-ix-head) (cells-at index 1)) 1)))
+
+(defn ^I32 sv-ix-links [^Cells index]
+  (comment "Where a ranged index's links start: one a row past the covered.")
+  (return (+ (sv-ix-heads index) (cells-at index 3))))
+
+(defn ^I32 sv-index-chains [^Cells style ^:mut ^Cells index ^I32 n]
+  (comment "The chains over every row (the form before D1883).")
+  (let [^I32 buckets (sv-ix-buckets n)]
+    (cells-push index buckets)
+    (let [^:mut ^I32 i 0]
+      (while (< i (+ buckets n))
+        (do (cells-push index -1)
+            (set i (+ i 1)))))
+    (comment "BACKWARDS, so the chain comes out in ARENA ORDER. Every")
+    (comment "insertion is at the head, so walking the rows from the last")
+    (comment "to the first leaves the smallest row index at the front --")
+    (comment "and a reader that meets two rows with the same key meets")
+    (comment "them in the order a scan would. Nothing should ever add two")
+    (comment "rows with the same key, but \"should\" is not a reason for")
+    (comment "the two traversals to differ.")
+    (let [^:mut ^I32 r (- n 1)]
+      (while (>= r 0)
+        (do (let [^I32 h (+ (sv-bucket (sv-at style r (vf-el))
+                                       (sv-at style r (vf-prop))
+                                       buckets)
+                            1)]
+              (cells-set index (+ (+ buckets 1) r) (cells-at index h))
+              (cells-set index h r))
+            (set r (- r 1))))))
+  (return 0))
+
 (defn ^:pub ^I32 sv-index [^Cells style ^:mut ^Cells index]
-  (comment "Build the chains. The caller passes the same arena to every")
-  (comment "reader afterwards; passing an empty one instead is the scan.")
+  (comment "Build the index: by element range where the rows allow it")
+  (comment "(D1883), else the chains. The caller passes the same arena to")
+  (comment "every reader afterwards; passing an empty one instead is the scan.")
   (cells-drop index 0)
-  (let [^I32 n (sv-count style)]
+  (let [^I32 n (sv-count style)
+        ^:mut ^I32 covered 0
+        ^:mut ^I32 last 0
+        ^:mut ^I32 stop 0]
     (if (== n 0)
       (return 0))
-    (comment "A POWER OF TWO AT LEAST AS BIG AS THE ARENA, and bounded")
-    (comment "rather than open: seventeen doublings from sixteen is two")
-    (comment "million buckets, and a style arena past that gets a fuller")
-    (comment "chain rather than an overflowed multiply. The loop runs a")
-    (comment "fixed number of times so there is no size that makes it")
-    (comment "wrong.")
-    (let [^:mut ^I32 buckets 16
-          ^:mut ^I32 k 0]
-      (while (< k 17)
-        (do (if (< buckets n)
-              (set buckets (* buckets 2)))
-            (set k (+ k 1))))
-      (cells-push index buckets)
-      (let [^:mut ^I32 i 0]
-        (while (< i (+ buckets n))
-          (do (cells-push index -1)
-              (set i (+ i 1)))))
-      (comment "BACKWARDS, so the chain comes out in ARENA ORDER. Every")
-      (comment "insertion is at the head, so walking the rows from the last")
-      (comment "to the first leaves the smallest row index at the front --")
-      (comment "and a reader that meets two rows with the same key meets")
-      (comment "them in the order a scan would. Nothing should ever add two")
-      (comment "rows with the same key, but \"should\" is not a reason for")
-      (comment "the two traversals to differ.")
-      (let [^:mut ^I32 r (- n 1)]
-        (while (>= r 0)
-          (do (let [^I32 h (+ (sv-bucket (sv-at style r (vf-el))
-                                         (sv-at style r (vf-prop))
-                                         buckets)
-                              1)]
-                (cells-set index (+ (+ buckets 1) r) (cells-at index h))
-                (cells-set index h r))
-              (set r (- r 1)))))))
+    (while (and (< covered n) (== stop 0))
+      (let [^I32 e (sv-at style covered (vf-el))]
+        (if (< e last)
+          (set stop 1)
+          (do (set last e)
+              (set covered (+ covered 1))))))
+    (if (or (== covered 0) (> (+ last 2) covered))
+      (return (sv-index-chains style index n)))
+    (let [^I32 elements (+ last 1)
+          ^I32 tail (- n covered)
+          ^:mut ^I32 room (quot covered 16)
+          ^:mut ^I32 at 0
+          ^:mut ^I32 r 0]
+      (if (< room tail) (set room tail))
+      (let [^I32 buckets (sv-ix-buckets room)]
+        (cells-push index (sv-ix-magic))
+        (cells-push index elements)
+        (cells-push index covered)
+        (cells-push index buckets)
+        (comment "start(e): the first covered row whose element is e or later.")
+        (while (< r covered)
+          (let [^I32 e (sv-at style r (vf-el))]
+            (while (<= at e)
+              (do (cells-push index r)
+                  (set at (+ at 1))))
+            (set r (+ r 1))))
+        (while (<= at elements)
+          (do (cells-push index covered)
+              (set at (+ at 1))))
+        (let [^:mut ^I32 i 0]
+          (while (< i (+ buckets tail))
+            (do (cells-push index -1)
+                (set i (+ i 1)))))
+        (comment "The chained rows backwards, so each chain is in arena order.")
+        (let [^I32 hb (sv-ix-heads index)
+              ^I32 lb (+ hb buckets)
+              ^:mut ^I32 q (- n 1)]
+          (while (>= q covered)
+            (do (let [^I32 h (+ hb (sv-bucket (sv-at style q (vf-el))
+                                              (sv-at style q (vf-prop))
+                                              buckets))]
+                  (cells-set index (+ lb (- q covered)) (cells-at index h))
+                  (cells-set index h q))
+                (set q (- q 1))))))))
   (return 0))
+
+(defn ^I32 sv-index-more-ranged [^Cells style ^:mut ^Cells index ^I32 n]
+  (comment "`sv-index-more` for the ranged form: the rows past the covered")
+  (comment "prefix linked at their chains' ends, or the index built again when")
+  (comment "the tail has outgrown its buckets (its own function: C# refuses")
+  (comment "the chain form's names in a sibling scope).")
+  (let [^I32 covered (cells-at index 2)
+        ^I32 buckets (cells-at index 3)
+        ^I32 hb (sv-ix-heads index)
+        ^I32 lb (sv-ix-links index)
+        ^I32 have (- (cells-len index) lb)
+        ^I32 tail (- n covered)]
+    (if (or (< buckets tail) (> have tail))
+      (return (sv-index style index)))
+    (let [^:mut ^I32 r (+ covered have)]
+      (while (< r n)
+        (let [^I32 h (+ hb (sv-bucket (sv-at style r (vf-el))
+                                      (sv-at style r (vf-prop))
+                                      buckets))]
+          (cells-push index -1)
+          (if (< (cells-at index h) 0)
+            (cells-set index h r)
+            (let [^:mut ^I32 at (cells-at index h)]
+              (while (>= (cells-at index (+ lb (- at covered))) 0)
+                (set at (cells-at index (+ lb (- at covered)))))
+              (cells-set index (+ lb (- at covered)) r)))
+          (set r (+ r 1)))))
+    (return 0)))
 
 (defn ^:pub ^I32 sv-index-more [^Cells style ^:mut ^Cells index]
   (comment "The chains extended to the rows added since they were built")
@@ -252,6 +372,8 @@
   (let [^I32 n (sv-count style)]
     (if (== (cells-len index) 0)
       (return (sv-index style index)))
+    (if (== (sv-ix-ranged index) 1)
+      (return (sv-index-more-ranged style index n)))
     (let [^I32 buckets (cells-at index 0)
           ^I32 have (- (cells-len index) (+ buckets 1))]
       (if (or (< buckets n) (> have n))
@@ -279,14 +401,34 @@
     (do (if (== (sv-count style) 0)
           (return -1))
         (return 0)))
+  (if (== (sv-ix-ranged index) 1)
+    (do (if (and (>= el 0) (< el (cells-at index 1)))
+          (let [^I32 at (+ (sv-ix-head) el)
+                ^I32 from (cells-at index at)]
+            (if (< from (cells-at index (+ at 1)))
+              (return from))))
+        (let [^I32 hb (sv-ix-heads index)
+              ^I32 b (sv-bucket el prop (cells-at index 3))]
+          (return (cells-at index (+ hb b))))))
   (return (cells-at index (+ (sv-bucket el prop (cells-at index 0)) 1))))
 
-(defn ^I32 sv-step [^Cells style ^Cells index ^I32 r]
-  (comment "And the next one.")
+(defn ^I32 sv-step [^Cells style ^Cells index ^I32 r ^I32 el ^I32 prop]
+  (comment "And the next one, for the same key: in a ranged index the next")
+  (comment "row of the element's range, then its chain past the covered rows.")
   (if (== (cells-len index) 0)
     (do (if (>= (+ r 1) (sv-count style))
           (return -1))
         (return (+ r 1))))
+  (if (== (sv-ix-ranged index) 1)
+    (let [^I32 covered (cells-at index 2)
+          ^I32 hb (sv-ix-heads index)
+          ^I32 lb (sv-ix-links index)]
+      (if (< r covered)
+        (do (if (< (+ r 1) (cells-at index (+ (+ (sv-ix-head) el) 1)))
+              (return (+ r 1)))
+            (let [^I32 b (sv-bucket el prop (cells-at index 3))]
+              (return (cells-at index (+ hb b))))))
+      (return (cells-at index (+ lb (- r covered))))))
   (return (cells-at index (+ (+ (cells-at index 0) 1) r))))
 
 (defn ^:pub ^I32 sv-find [^Cells style ^Cells index ^I32 el ^I32 prop
@@ -312,7 +454,7 @@
                   (return r)
                   (if (== (sv-at style r (vf-origin)) origin)
                     (return r))))))
-          (set r (sv-step style index r))))
+          (set r (sv-step style index r el prop))))
     (return -1)))
 
 (defn ^I32 sv-pk-same [^Cells style ^I32 block ^Cells dense ^I32 start ^I32 k]
@@ -465,7 +607,7 @@
                         (if (> l seen)
                           (do (set seen l)
                               (set best i))))))))))
-          (set i (sv-step style index i))))
+          (set i (sv-step style index i el prop))))
     (return best)))
 
 (defn ^I32 pick [^Cells style ^Cells index ^I32 el ^I32 prop ^I32 ceiling

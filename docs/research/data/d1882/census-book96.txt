@@ -1,0 +1,46 @@
+census project-doc nodes 103037 classes 171
+census project-doc style packed rows 294206 rows/node 2.86 dir_mib 2.2 blocks_cells 1974 blocks_mib 0.01 tail_rows 4292 elements 37804 distinct_runs 31 rows_contiguous_by_el true len_mib 2.4 cap_mib 4.0
+census project-doc style_index buckets 524288 links 298498 len_mib 3.1 cap_mib 4.0
+census project-doc ut_rows indexed cap 103037 filled 103037 index_mib 0.8 blocks 171 blocks_mib 0.3 distinct_block_contents 84 nodes_with_block_not_class_fn 0 dense_end 291748 sparse_rows 5182 sparse_mib 0.1 footer_cells 25976 len_mib 1.2 cap_mib 2.0
+census project-doc ut_sparse by_slot [(139, 5182)] nodes_with_sparse 5182 writer_self 2591 writer_ancestor 5182 writer_far 0 distinct_node_sets 3 nodes_not_class_fn 0
+census project-doc disp stride 7 rows 103037 len 721259 cap_mib 2.8 len_mib 2.8 B/node 28.00 distinct 8 classes 171 not_class_fn 0 not_class_tag_fn 0 field_not_class_fn [0, 0, 0, 0, 0, 0, 0] field_distinct [3, 6, 2, 1, 1, 1, 1]
+census project-doc pgen(packed) stride 1 rows 103037 len 211562 cap_mib 1.4 len_mib 0.8 B/node 8.21 distinct 6354 classes 171 not_class_fn 10056 not_class_tag_fn 10056 field_not_class_fn [10056] field_distinct [6354]
+census project-doc cw6 stride 2 rows 103037 len 206074 cap_mib 1.0 len_mib 0.8 B/node 8.00 distinct 1 classes 171 not_class_fn 0 not_class_tag_fn 0 field_not_class_fn [0, 0] field_distinct [1, 1]
+census project-doc slot_of stride 1 rows 93205 len 93205 cap_mib 0.5 len_mib 0.4 B/node 3.62 distinct 1 classes 150 not_class_fn 0 not_class_tag_fn 0 field_not_class_fn [0] field_distinct [1]
+census project-doc ut_sizes stride 1 rows 103037 len 103037 cap_mib 0.7 len_mib 0.4 B/node 4.00 distinct 9 classes 171 not_class_fn 0 not_class_tag_fn 0 field_not_class_fn [0] field_distinct [9]
+census project-doc ut_lens len 136385 cap_mib 1.0 len_mib 0.5 B/node 5.29
+census project-doc ut_share1(nodes-sy) stride 2 rows 103037 len 206074 cap_mib 1.0 len_mib 0.8 B/node 8.00 distinct 171 classes 171 not_class_fn 0 not_class_tag_fn 0 field_not_class_fn [0, 0] field_distinct [171, 171]
+census project-doc ut_share0(byel) len 401537 cap_mib 2.0 len_mib 1.5 B/node 15.59
+census project-doc ut_share2(classes) len 22572 cap_mib 0.1 len_mib 0.1 B/node 0.88
+census project-doc ut_share3(buckets) len 129 cap_mib 0.0 len_mib 0.0 B/node 0.01
+census project-doc ut_share4(key) len 25987 cap_mib 0.1 len_mib 0.1 B/node 1.01
+census project-doc ut_seen len 4456 cap_mib 0.0 len_mib 0.0 B/node 0.17
+census project-doc ut_text_mib 0.0
+census project-doc cw2 len 4505 cap_mib 0.0 len_mib 0.0 B/node 0.17
+census project-doc cw3 len 6798 cap_mib 0.0 len_mib 0.0 B/node 0.26
+census project-doc cw4 len 3 cap_mib 0.0 len_mib 0.0 B/node 0.00
+census project-doc cw5 len 1018 cap_mib 0.0 len_mib 0.0 B/node 0.04
+census project-doc cw6 len 206074 cap_mib 1.0 len_mib 0.8 B/node 8.00
+census emit-doc nodes 103037 classes 171
+census emit-doc style packed rows 294206 rows/node 2.86 dir_mib 2.2 blocks_cells 1974 blocks_mib 0.01 tail_rows 4292 elements 37804 distinct_runs 31 rows_contiguous_by_el true len_mib 2.4 cap_mib 2.4
+census emit-doc style_index buckets 524288 links 298498 len_mib 3.1 cap_mib 3.1
+census emit-doc ut_rows indexed cap 103037 filled 103037 index_mib 0.8 blocks 171 blocks_mib 0.3 distinct_block_contents 84 nodes_with_block_not_class_fn 0 dense_end 291748 sparse_rows 5182 sparse_mib 0.1 footer_cells 25976 len_mib 1.2 cap_mib 1.2
+census emit-doc ut_sparse by_slot [(139, 5182)] nodes_with_sparse 5182 writer_self 2591 writer_ancestor 5182 writer_far 0 distinct_node_sets 3 nodes_not_class_fn 0
+census emit-doc disp stride 7 rows 103037 len 721259 cap_mib 2.8 len_mib 2.8 B/node 28.00 distinct 8 classes 171 not_class_fn 0 not_class_tag_fn 0 field_not_class_fn [0, 0, 0, 0, 0, 0, 0] field_distinct [3, 6, 2, 1, 1, 1, 1]
+census emit-doc pgen(packed) stride 1 rows 103037 len 211562 cap_mib 1.4 len_mib 0.8 B/node 8.21 distinct 6354 classes 171 not_class_fn 10056 not_class_tag_fn 10056 field_not_class_fn [10056] field_distinct [6354]
+census emit-doc cw6 stride 2 rows 103037 len 206074 cap_mib 1.0 len_mib 0.8 B/node 8.00 distinct 1 classes 171 not_class_fn 0 not_class_tag_fn 0 field_not_class_fn [0, 0] field_distinct [1, 1]
+census emit-doc slot_of stride 1 rows 93205 len 93205 cap_mib 0.5 len_mib 0.4 B/node 3.62 distinct 1 classes 150 not_class_fn 0 not_class_tag_fn 0 field_not_class_fn [0] field_distinct [1]
+census emit-doc ut_sizes stride 1 rows 103037 len 103037 cap_mib 0.4 len_mib 0.4 B/node 4.00 distinct 9 classes 171 not_class_fn 0 not_class_tag_fn 0 field_not_class_fn [0] field_distinct [9]
+census emit-doc ut_lens len 136385 cap_mib 0.5 len_mib 0.5 B/node 5.29
+census emit-doc ut_share1(nodes-sy) stride 2 rows 103037 len 206074 cap_mib 0.8 len_mib 0.8 B/node 8.00 distinct 171 classes 171 not_class_fn 0 not_class_tag_fn 0 field_not_class_fn [0, 0] field_distinct [171, 171]
+census emit-doc ut_share0(byel) len 401537 cap_mib 2.0 len_mib 1.5 B/node 15.59
+census emit-doc ut_share2(classes) len 22572 cap_mib 0.1 len_mib 0.1 B/node 0.88
+census emit-doc ut_share3(buckets) len 129 cap_mib 0.0 len_mib 0.0 B/node 0.01
+census emit-doc ut_share4(key) len 25987 cap_mib 0.1 len_mib 0.1 B/node 1.01
+census emit-doc ut_seen len 4456 cap_mib 0.0 len_mib 0.0 B/node 0.17
+census emit-doc ut_text_mib 0.0
+census emit-doc cw2 len 4505 cap_mib 0.0 len_mib 0.0 B/node 0.17
+census emit-doc cw3 len 6798 cap_mib 0.0 len_mib 0.0 B/node 0.26
+census emit-doc cw4 len 3 cap_mib 0.0 len_mib 0.0 B/node 0.00
+census emit-doc cw5 len 1018 cap_mib 0.0 len_mib 0.0 B/node 0.04
+census emit-doc cw6 len 206074 cap_mib 1.0 len_mib 0.8 B/node 8.00

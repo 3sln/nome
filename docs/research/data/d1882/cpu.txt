@@ -1,0 +1,22 @@
+rust ledger2000 pair 0 main 34.72 367.153G a2 36.50 374.357G
+rust ledger2000 pair 1 main 37.24 368.343G a2 37.02 376.561G
+rust ledger2000 pair 2 main 36.45 366.931G a2 35.03 373.284G
+rust ledger2000 pair 3 main 32.98 366.079G a2 33.65 372.579G
+rust ledger2000 pair 4 main 34.02 367.015G a2 33.80 373.245G
+go ledger2000 pair 0 main 62.88 707.975G a2 66.88 718.237G
+go ledger2000 pair 1 main 65.49 705.171G a2 62.11 715.128G
+go ledger2000 pair 2 main 63.08 704.030G a2 62.97 715.086G
+go ledger2000 pair 3 main 54.03 703.321G a2 56.57 714.029G
+go ledger2000 pair 4 main 53.82 703.068G a2 54.24 714.262G
+rust book96 pair 0 main 2.94 34.011G a2 3.43 34.689G
+rust book96 pair 1 main 3.40 33.989G a2 3.39 34.637G
+rust book96 pair 2 main 3.34 33.989G a2 3.29 34.625G
+rust book96 pair 3 main 3.67 33.999G a2 3.41 34.649G
+rust book96 pair 4 main 3.61 34.027G a2 3.54 34.611G
+go book96 pair 0 main 6.26 64.724G a2 5.78 65.849G
+go book96 pair 1 main 5.88 64.663G a2 6.58 66.194G
+go book96 pair 2 main 5.73 64.683G a2 6.98 66.219G
+go book96 pair 3 main 6.56 64.709G a2 6.85 66.186G
+go book96 pair 4 main 5.95 64.658G a2 6.10 65.782G
+rust book96 a1 3.67 34.075G
+rust ledger2000 a1 32.00 365.099G

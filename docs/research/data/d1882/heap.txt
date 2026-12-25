@@ -1,0 +1,16 @@
+ledger2000 rust main	rc=0	heap=991.1MB	fp=2MB	cpu=39.56	ins=0.02G	sha=3803f3cde4944480
+ledger2000 go main	rc=0	heap=1246.8MB	fp=2MB	cpu=78.10	ins=0.02G	sha=3803f3cde4944480
+ledger2000 rust a1	rc=0	heap=888.2MB	fp=1MB	cpu=38.95	ins=0.02G	sha=3803f3cde4944480
+ledger2000 go a1	rc=0	heap=1129.6MB	fp=1MB	cpu=77.39	ins=0.01G	sha=3803f3cde4944480
+book96 rust main	rc=0	heap=240.6MB	fp=1MB	cpu=4.32	ins=0.02G	sha=f3396b90da77b209
+book96 rust a1	rc=0	heap=234.8MB	fp=1MB	cpu=4.23	ins=0.02G	sha=f3396b90da77b209
+book96 rust a2	rc=0	heap=232.1MB	fp=2MB	cpu=4.31	ins=0.02G	sha=f3396b90da77b209
+book96 go a2	rc=0	heap=323.6MB	fp=1MB	cpu=8.40	ins=0.02G	sha=f3396b90da77b209
+ledger2000 rust a2	rc=0	heap=855.5MB	fp=2MB	cpu=40.04	ins=0.02G	sha=3803f3cde4944480
+ledger2000 go a2	rc=0	heap=1092.3MB	fp=2MB	cpu=83.02	ins=0.02G	sha=3803f3cde4944480
+ledger10000 rust main	rc=0	heap=4479.9MB	fp=2MB	cpu=192.58	ins=0.02G	sha=9e63b2a6d28e89cb
+ledger10000 go main	rc=0	heap=5363.3MB	fp=2MB	cpu=403.39	ins=0.02G	sha=9e63b2a6d28e89cb
+ledger10000 rust a2	rc=0	heap=3878.2MB	fp=1MB	cpu=205.20	ins=0.02G	sha=9e63b2a6d28e89cb
+ledger10000 go a2	rc=0	heap=4769.4MB	fp=2MB	cpu=393.86	ins=0.02G	sha=9e63b2a6d28e89cb
+book96 go main	rc=0	heap=330.4MB	sha=f3396b90da77b209
+book96 go a1	rc=0	heap=329.2MB	sha=f3396b90da77b209

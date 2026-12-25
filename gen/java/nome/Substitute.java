@@ -1325,6 +1325,10 @@ final class Substitute {
         // from arenas of these lengths and is these cells. The call it
         // skips would drop that footer, classify nothing new and rebuild
         // it from the same inputs.
+        // D1882: `key` is the head, then 0 when no text of the table held
+        // `ut-mixed-mark` as the footer was built -- so `ul-settle`, the one
+        // writer of a footer row after `su-fill`, had none to rewrite, and the
+        // footer is still the cells it built -- or 1 and the footer's copy.
         int end = Port.cellsLen(rows);
         int dense = suDenseEnd(rows);
         Port.Cells head = Port.newCells();
@@ -1336,7 +1340,7 @@ final class Substitute {
         }
         int hl = suKeyHead(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, head);
         int i = 0;
-        if (Port.cellsLen(key) != (hl + (end - dense))) {
+        if (Port.cellsLen(key) < (hl + 1)) {
             return 0;
         }
         while (i < hl) {
@@ -1345,29 +1349,54 @@ final class Substitute {
             }
             i += 1;
         }
+        if (Port.cellsAt(key, hl) == 0) {
+            if (Port.cellsLen(key) == (hl + 1)) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+        if (Port.cellsLen(key) != ((hl + 1) + (end - dense))) {
+            return 0;
+        }
         i = dense;
         while (i < end) {
-            if (Port.cellsAt(key, hl + (i - dense)) != Port.cellsAt(rows, i)) {
+            if (Port.cellsAt(key, (hl + 1) + (i - dense)) != Port.cellsAt(rows, i)) {
                 return 0;
             }
             i += 1;
         }
         return 1;
     }
-    public static int suFooterKey(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells rows, Port.Cells seen, Port.Cells profiles, Port.Cells key) {
+    public static int suFooterKey(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Bytes table, Port.Cells rows, Port.Cells seen, Port.Cells profiles, Port.Cells key) {
         // `key` for the rows as a full call leaves them: empty when the
         // dense rows are not complete, which `su-footer-kept` never keeps.
+        // D1882: the footer is copied only when a text holds a mixed mark;
+        // a copy was 20 bytes a node on a ledger whose every cell inherits
+        // `font-variant-numeric` (one sparse row a node).
         Port.cellsDrop(key, 0);
         int end = Port.cellsLen(rows);
         int dense = suDenseEnd(rows);
+        int tn = Port.bytesLen(table);
+        int mixed = 0;
+        int b = 0;
         if (suDenseComplete(rows, nodes) == 0) {
             return 0;
         }
         suKeyHead(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key);
-        int i = dense;
-        while (i < end) {
-            Port.cellsPush(key, Port.cellsAt(rows, i));
-            i += 1;
+        while ((b < tn) && (mixed == 0)) {
+            if (Port.bytesAt(table, b) == Usedtext.utMixedMark()) {
+                mixed = 1;
+            }
+            b += 1;
+        }
+        Port.cellsPush(key, mixed);
+        if (mixed == 1) {
+            int i = dense;
+            while (i < end) {
+                Port.cellsPush(key, Port.cellsAt(rows, i));
+                i += 1;
+            }
         }
         return Port.cellsLen(key);
     }
@@ -1589,7 +1618,16 @@ final class Substitute {
                 Port.cellsPush(rows, -1156001);
             }
         }
-        suFooterKey(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key);
+        suFooterKey(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, profiles, key);
+        // D1882: the rows by element (`sy-index`) are working state of the
+        // classification, 31 bytes a node on a ledger, and a function of the
+        // style arena and the nodes: given back once every node is filled.
+        // `sy-classify` builds them again when a later call has nodes to
+        // classify, as it does when the style arena has grown.
+        if (suDenseComplete(rows, nodes) == 1) {
+            Port.cellsDrop(byel, 0);
+            Port.cellsTrim(byel);
+        }
         return resolved;
     }
     public static int suUrlProps(Port.Cells style, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells out) {

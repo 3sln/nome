@@ -1048,3 +1048,82 @@ func TestARenderGivesBackOnlyTheWorkingArenas(t *testing.T) {
 	cascadeloop.CwBegin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, port.NewBytes(), port.NewCells(), kp, kn, nodes, port.NewCells(), port.NewCells(), 0)
 	port.AssertEq(t, port.CellsLen(kp), 0, "so the next cascade matches every sheet again")
 }
+
+func ixMismatches(style *port.Cells, index *port.Cells, els int32, props int32) int32 {
+	// Lookups the index answers differently from the scan (an empty
+	// index), over every element, property, origin and kind asked.
+	var blank *port.Cells = port.NewCells()
+	var bad int32 = 0
+	var el int32 = -1
+	for el < els {
+		var p int32 = 0
+		for p < props {
+			var o int32 = 0
+			for o < 3 {
+				var k int32 = 0
+				for k < 3 {
+					if computed.SvFind(style, index, el, p, o, k) != computed.SvFind(style, blank, el, p, o, k) {
+						bad += 1
+					}
+					k += 1
+				}
+				o += 1
+			}
+			p += 1
+		}
+		el += 1
+	}
+	return bad
+}
+
+func TestTheElementRangeIndexAnswersWhatTheScanDoes(t *testing.T) {
+	// D1883: rows grouped by element in element order, as a cascade
+	// adds them, are indexed by a start a node instead of a link a row;
+	// every lookup answers the scan's row -- an element's own rows, then
+	// rows appended later in its chain (`sv-index-more`), in arena order
+	// -- and an arena whose few rows sit on far elements keeps the chains.
+	var style *port.Cells = port.NewCells()
+	var index *port.Cells = port.NewCells()
+	var el int32 = 0
+	var n int32 = 0
+	for el < 40 {
+		if (el % 3) != 2 {
+			var p int32 = 0
+			for p < (2 + (el % 5)) {
+				computed.SvAdd(style, el, p+(el%2), 2, 1, 0, (el*10)+p, -1, 7180)
+				if (p % 2) == 0 {
+					computed.SvAdd(style, el, p+(el%2), 1, 0, 0, (el*10)+p, -1, 6000)
+				}
+				p += 1
+			}
+		}
+		el += 1
+	}
+	n = computed.SvCount(style)
+	computed.SvIndex(style, index)
+	port.AssertEq(t, computed.SvIxRanged(index), 1, "rows in element order: the range form")
+	port.AssertThat(t, port.CellsLen(index) < (n+16), "a start a node, no link a row")
+	port.AssertEq(t, ixMismatches(style, index, 42, 9), 0, "every lookup the scan's row")
+	// Rows appended after indexing: one on an element already covered
+	// (its own winner for a property it had none for, and a second
+	// row for a key it has, which the scan meets second), one far on.
+	computed.SvAdd(style, 4, 8, 2, 1, 0, 999, -1, 7180)
+	computed.SvAdd(style, 4, 0, 2, 1, 0, 998, -1, 7180)
+	computed.SvAdd(style, 39, 3, 2, 1, 0, 997, -1, 7180)
+	computed.SvAdd(style, 1, 1, 2, 1, 0, 996, -1, 7180)
+	computed.SvIndexMore(style, index)
+	port.AssertEq(t, computed.SvIxRanged(index), 1, "still the range form")
+	port.AssertEq(t, computed.SvFind(style, index, 4, 8, 2, 1), n, "an appended row is found")
+	port.AssertEq(t, ixMismatches(style, index, 42, 9), 0, "and every lookup is still the scan's")
+	computed.SvIndex(style, index)
+	port.AssertEq(t, ixMismatches(style, index, 42, 9), 0, "built again, the same")
+	// A few rows on far elements: the starts would outnumber the rows.
+	var few *port.Cells = port.NewCells()
+	var fi *port.Cells = port.NewCells()
+	computed.SvAdd(few, 5000, 1, 2, 1, 0, 1, -1, 7180)
+	computed.SvAdd(few, 5000, 2, 2, 1, 0, 2, -1, 7180)
+	computed.SvAdd(few, 6000, 1, 2, 1, 0, 3, -1, 7180)
+	computed.SvIndex(few, fi)
+	port.AssertEq(t, computed.SvIxRanged(fi), 0, "the chains")
+	port.AssertEq(t, computed.SvFind(few, fi, 6000, 1, 2, 1), 2, "found by chain")
+}

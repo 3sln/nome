@@ -1029,3 +1029,81 @@ fn test_a_render_gives_back_only_the_working_arenas() {
     cw_begin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, &mut Vec::<u8>::new(), &mut crate::port::Cells::new(), kp, kn, nodes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0);
     crate::port::assert_eq(crate::port::cells_len(kp), 0, "so the next cascade matches every sheet again");
 }
+pub(crate) fn ix_mismatches(style: &mut crate::port::Cells, index: &mut crate::port::Cells, els: i32, props: i32) -> i32 {
+    // Lookups the index answers differently from the scan (an empty
+    // index), over every element, property, origin and kind asked.
+    let blank: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut bad: i32 = 0;
+    let mut el: i32 = -1;
+    while el < els {
+        let mut p: i32 = 0;
+        while p < props {
+            let mut o: i32 = 0;
+            while o < 3 {
+                let mut k: i32 = 0;
+                while k < 3 {
+                    if sv_find(style, index, el, p, o, k) != sv_find(style, blank, el, p, o, k) {
+                        bad += 1;
+                    }
+                    k += 1;
+                }
+                o += 1;
+            }
+            p += 1;
+        }
+        el += 1;
+    }
+    return bad;
+}
+#[test]
+fn test_the_element_range_index_answers_what_the_scan_does() {
+    // D1883: rows grouped by element in element order, as a cascade
+    // adds them, are indexed by a start a node instead of a link a row;
+    // every lookup answers the scan's row -- an element's own rows, then
+    // rows appended later in its chain (`sv-index-more`), in arena order
+    // -- and an arena whose few rows sit on far elements keeps the chains.
+    let style: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut el: i32 = 0;
+    let mut n: i32 = 0;
+    while el < 40 {
+        if (el % 3) != 2 {
+            let mut p: i32 = 0;
+            while p < (2 + (el % 5)) {
+                sv_add(style, el, p + (el % 2), 2, 1, 0, (el * 10) + p, -1, 7180);
+                if (p % 2) == 0 {
+                    sv_add(style, el, p + (el % 2), 1, 0, 0, (el * 10) + p, -1, 6000);
+                }
+                p += 1;
+            }
+        }
+        el += 1;
+    }
+    n = sv_count(style);
+    sv_index(style, index);
+    crate::port::assert_eq(sv_ix_ranged(index), 1, "rows in element order: the range form");
+    crate::port::assert_that(crate::port::cells_len(index) < (n + 16), "a start a node, no link a row");
+    crate::port::assert_eq(ix_mismatches(style, index, 42, 9), 0, "every lookup the scan's row");
+    // Rows appended after indexing: one on an element already covered
+    // (its own winner for a property it had none for, and a second
+    // row for a key it has, which the scan meets second), one far on.
+    sv_add(style, 4, 8, 2, 1, 0, 999, -1, 7180);
+    sv_add(style, 4, 0, 2, 1, 0, 998, -1, 7180);
+    sv_add(style, 39, 3, 2, 1, 0, 997, -1, 7180);
+    sv_add(style, 1, 1, 2, 1, 0, 996, -1, 7180);
+    sv_index_more(style, index);
+    crate::port::assert_eq(sv_ix_ranged(index), 1, "still the range form");
+    crate::port::assert_eq(sv_find(style, index, 4, 8, 2, 1), n, "an appended row is found");
+    crate::port::assert_eq(ix_mismatches(style, index, 42, 9), 0, "and every lookup is still the scan's");
+    sv_index(style, index);
+    crate::port::assert_eq(ix_mismatches(style, index, 42, 9), 0, "built again, the same");
+    // A few rows on far elements: the starts would outnumber the rows.
+    let few: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fi: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    sv_add(few, 5000, 1, 2, 1, 0, 1, -1, 7180);
+    sv_add(few, 5000, 2, 2, 1, 0, 2, -1, 7180);
+    sv_add(few, 6000, 1, 2, 1, 0, 3, -1, 7180);
+    sv_index(few, fi);
+    crate::port::assert_eq(sv_ix_ranged(fi), 0, "the chains");
+    crate::port::assert_eq(sv_find(few, fi, 6000, 1, 2, 1), 2, "found by chain");
+}

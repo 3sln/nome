@@ -3461,7 +3461,9 @@ impl Engine {
         let mut model = port::Cells::new();
         d.layout_facts(self, &mut facts, &mut model);
         let root_box = d.box_tree(self);
-        let mut wmd = d.wm_table();
+        // D1882: the writing modes are the cascade's own arena, lent and not
+        // copied (8 bytes a node); `pj-step` only reads them.
+        cascadeloop::cw_wm_grow(&mut d.cw[6], &mut d.nodes);
         let mut imgs = d.image_table();
         d.used();
         d.derive_faces();
@@ -3480,7 +3482,7 @@ impl Engine {
         let (mut skeys, spic) = d.shape_pictures();
         let spics: Vec<&[u8]> = spic.iter().map(|b| &b[..]).collect();
         let fb: Vec<&[u8]> = d.faces.iter().chain(d.derived.iter()).map(|f| &f.sfnt[..]).collect();
-        let [_, _, _, cw_dx, cw_db, _, _, _, cpg, _, _] = &mut d.cw;
+        let [_, _, _, cw_dx, cw_db, _, wmd, _, cpg, _, _] = &mut d.cw;
         let mut scratch = (port::Cells::new(), port::Cells::new());
         let (st, summary) = match d.gens.window.as_mut() {
             Some(win) => (&mut win.st, &mut win.summary),
@@ -3488,7 +3490,7 @@ impl Engine {
         };
         projloop::pj_step(&mut boxes, &mut kids, &mut d.nodes, &mut d.attrs,
             &mut d.text, &d.ut_text, &mut d.ut_rows, &mut d.ut_sizes, &mut d.ut_lens,
-            &mut wmd, &mut imgs, &fb, &fdesc, &mut fspan, &mut facts, &mut model,
+            wmd, &mut imgs, &fb, &fdesc, &mut fspan, &mut facts, &mut model,
             &mut brk, &mut d.grid_names, &mut d.grid_text,
             &mut d.auto_block, &mut d.link_rows, &mut frags, &mut placed,
             &mut windows, &mut texts, &mut runs, &mut uni, &mut out, &mut info, cpg,
@@ -4996,11 +4998,17 @@ impl Document {
     /// `res` table (SPEC §5.6) and the content pass's image nodes.
     #[doc(hidden)]
     pub fn display(&mut self, e: &Engine) -> port::Cells {
+        self.display_fill(e);
+        self.disp.clone().unwrap()
+    }
+
+    /// `display` made and kept, with no copy handed out (D1882).
+    fn display_fill(&mut self, e: &Engine) {
         let _scope=e.scope();
-        if let Some(p) = &self.disp {
-            return p.clone();
+        if self.disp.is_some() {
+            return;
         }
-        self.generated(e);
+        self.generated_fill(e);
         self.used();
         let mut res = port::Cells::new();
         for el in 0..dom::node_count(&mut self.nodes) {
@@ -5015,8 +5023,7 @@ impl Document {
             &self.ut_text, &mut self.ut_rows, &mut res, if self.resolved { 1 } else { 0 },
             self.root, &mut self.pimg, &mut port::Cells::new(), &mut port::Cells::new(),
             &mut disp);
-        self.disp = Some(disp.clone());
-        disp
+        self.disp = Some(disp);
     }
 
     /// The `pgen` arena the box tree takes: what the cascade decided is in each
@@ -5051,11 +5058,15 @@ impl Document {
         if let Some((_, _, root)) = &self.boxes {
             return *root;
         }
-        let mut disp = self.display(e);
-        let mut pgen = self.generated(e);
-        if self.lazy_mark >= 0 && port::cells_len(&self.xr) > 0 && self.block_order() {
-            disp = self.disp.clone().unwrap();
-            pgen = self.pgen.clone().unwrap();
+        // D1882: the display and `pgen` arenas are lent, not copied -- each
+        // copy was the arena again while the boxes are built (`pgen` dense,
+        // `pg-stride` cells a node) -- and `disp` is kept only where the lazy
+        // render's cut reads it again.
+        self.display_fill(e);
+        self.generated_fill(e);
+        let lazy = self.lazy_mark >= 0 && port::cells_len(&self.xr) > 0;
+        if lazy {
+            self.block_order();
         }
         let mut boxes = port::Cells::new();
         let mut kids = port::Cells::new();
@@ -5065,8 +5076,8 @@ impl Document {
             // host's boxes built after every other box, by kin's host loop.
             self.used();
             lazy::lz_box_tree(&mut boxes, &mut kids, &mut self.nodes,
-                              &mut self.slot_of, &mut self.text, &mut disp,
-                              &mut pgen, doc_el, &mut self.xr, &mut self.attrs,
+                              &mut self.slot_of, &mut self.text, self.disp.as_mut().unwrap(),
+                              self.pgen.as_mut().unwrap(), doc_el, &mut self.xr, &mut self.attrs,
                               &self.ut_text, &mut self.ut_rows,
                               &mut self.box_marks)
         } else {
@@ -5075,8 +5086,8 @@ impl Document {
                               &mut port::Cells::new(),
                               &mut port::Cells::new(),
                               &mut self.nodes, &mut self.slot_of,
-                              &mut self.text, &mut disp, &mut pgen,
-                              doc_el)
+                              &mut self.text, self.disp.as_mut().unwrap(),
+                              self.pgen.as_mut().unwrap(), doc_el)
         };
         // A multicol container's own text moves into an anonymous block (D1016).
         self.used();
@@ -5088,8 +5099,10 @@ impl Document {
             lazyorder::lz_box_block_order(&mut boxes, &mut kids, &mut self.box_marks, root)
         } else { root };
         // D1702: `pgen` packed, one cell a node; see the Go host.
-        drop(pgen);
         if let Some(p) = self.pgen.as_mut() { boxtree::pg_pack(p); }
+        // D1882: nothing after the box tree reads `disp` but the lazy cut;
+        // `display` makes it again for a caller that asks.
+        if !lazy { self.disp = None; }
         self.boxes = Some((boxes, kids, root));
         root
     }
@@ -5492,9 +5505,15 @@ impl Document {
     }
 
     #[doc(hidden)]
-    pub fn generated(&mut self, _e: &Engine) -> port::Cells {
-        if let Some(p) = &self.pgen {
-            return p.clone();
+    pub fn generated(&mut self, e: &Engine) -> port::Cells {
+        self.generated_fill(e);
+        self.pgen.clone().unwrap()
+    }
+
+    /// `generated` made and kept, with no copy handed out (D1882).
+    fn generated_fill(&mut self, _e: &Engine) {
+        if self.pgen.is_some() {
+            return;
         }
         self.used();
         let mut cimg = self.css_image_table();
@@ -5521,8 +5540,7 @@ impl Document {
             self.img_density.insert(port::cells_at(&keys,a),self.css_density.get(&k).copied().unwrap_or(0));
         }
         self.pimg = pimg;
-        self.pgen = Some(pgen.clone());
-        pgen
+        self.pgen = Some(pgen);
     }
 
     /// D1299: the derived faces the text asks for and the face table lacks,

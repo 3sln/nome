@@ -668,6 +668,10 @@ public final class Document {
         }
         // D1702: pgen packed, one cell a node; see the Go host.
         Boxtree.pgPack(g);
+        // D1882: disp kept only for the lazy render's cut; see the Go host.
+        if (!(lazyMark >= 0 && Port.cellsLen(xr) > 0)) {
+            disp = null;
+        }
         boxBuilt = true;
         return boxRoot;
     }}

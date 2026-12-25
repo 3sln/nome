@@ -1019,4 +1019,82 @@ public static class Cascadelooptest {
         Cascadeloop.CwBegin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, Port.NewBytes(), Port.NewCells(), kp, kn, nodes, Port.NewCells(), Port.NewCells(), 0);
         Port.AssertEq(Port.CellsLen(kp), 0, "so the next cascade matches every sheet again");
     }
+    internal static int IxMismatches(Port.Cells style, Port.Cells index, int els, int props) {
+        // Lookups the index answers differently from the scan (an empty
+        // index), over every element, property, origin and kind asked.
+        Port.Cells blank = Port.NewCells();
+        int bad = 0;
+        int el = -1;
+        while (el < els) {
+            int p = 0;
+            while (p < props) {
+                int o = 0;
+                while (o < 3) {
+                    int k = 0;
+                    while (k < 3) {
+                        if (Computed.SvFind(style, index, el, p, o, k) != Computed.SvFind(style, blank, el, p, o, k)) {
+                            bad += 1;
+                        }
+                        k += 1;
+                    }
+                    o += 1;
+                }
+                p += 1;
+            }
+            el += 1;
+        }
+        return bad;
+    }
+    [Xunit.Fact]
+    public static void TestTheElementRangeIndexAnswersWhatTheScanDoes() {
+        // D1883: rows grouped by element in element order, as a cascade
+        // adds them, are indexed by a start a node instead of a link a row;
+        // every lookup answers the scan's row -- an element's own rows, then
+        // rows appended later in its chain (`sv-index-more`), in arena order
+        // -- and an arena whose few rows sit on far elements keeps the chains.
+        Port.Cells style = Port.NewCells();
+        Port.Cells index = Port.NewCells();
+        int el = 0;
+        int n = 0;
+        while (el < 40) {
+            if ((el % 3) != 2) {
+                int p = 0;
+                while (p < (2 + (el % 5))) {
+                    Computed.SvAdd(style, el, p + (el % 2), 2, 1, 0, (el * 10) + p, -1, 7180);
+                    if ((p % 2) == 0) {
+                        Computed.SvAdd(style, el, p + (el % 2), 1, 0, 0, (el * 10) + p, -1, 6000);
+                    }
+                    p += 1;
+                }
+            }
+            el += 1;
+        }
+        n = Computed.SvCount(style);
+        Computed.SvIndex(style, index);
+        Port.AssertEq(Computed.SvIxRanged(index), 1, "rows in element order: the range form");
+        Port.AssertThat(Port.CellsLen(index) < (n + 16), "a start a node, no link a row");
+        Port.AssertEq(IxMismatches(style, index, 42, 9), 0, "every lookup the scan's row");
+        // Rows appended after indexing: one on an element already covered
+        // (its own winner for a property it had none for, and a second
+        // row for a key it has, which the scan meets second), one far on.
+        Computed.SvAdd(style, 4, 8, 2, 1, 0, 999, -1, 7180);
+        Computed.SvAdd(style, 4, 0, 2, 1, 0, 998, -1, 7180);
+        Computed.SvAdd(style, 39, 3, 2, 1, 0, 997, -1, 7180);
+        Computed.SvAdd(style, 1, 1, 2, 1, 0, 996, -1, 7180);
+        Computed.SvIndexMore(style, index);
+        Port.AssertEq(Computed.SvIxRanged(index), 1, "still the range form");
+        Port.AssertEq(Computed.SvFind(style, index, 4, 8, 2, 1), n, "an appended row is found");
+        Port.AssertEq(IxMismatches(style, index, 42, 9), 0, "and every lookup is still the scan's");
+        Computed.SvIndex(style, index);
+        Port.AssertEq(IxMismatches(style, index, 42, 9), 0, "built again, the same");
+        // A few rows on far elements: the starts would outnumber the rows.
+        Port.Cells few = Port.NewCells();
+        Port.Cells fi = Port.NewCells();
+        Computed.SvAdd(few, 5000, 1, 2, 1, 0, 1, -1, 7180);
+        Computed.SvAdd(few, 5000, 2, 2, 1, 0, 2, -1, 7180);
+        Computed.SvAdd(few, 6000, 1, 2, 1, 0, 3, -1, 7180);
+        Computed.SvIndex(few, fi);
+        Port.AssertEq(Computed.SvIxRanged(fi), 0, "the chains");
+        Port.AssertEq(Computed.SvFind(few, fi, 6000, 1, 2, 1), 2, "found by chain");
+    }
 }

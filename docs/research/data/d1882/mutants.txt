@@ -1,0 +1,26 @@
+== L1-byel-kept rc=1 RED
+  FAIL memory: per-node share-byel: 74700 cells kept over 8070 nodes added, rows of a style class held once a node
+== L2-key-copies rc=1 RED
+  FAIL memory: per-node share-key: 40200 cells kept over 8070 nodes added, rows of a style class held once a node
+== L3-disp-kept rc=1 RED
+  FAIL memory: per-node disp: 56490 cells kept over 8070 nodes added, rows of a style class held once a node
+== L4-index-chains rc=1 RED
+  FAIL memory: style index: 164934 cells added for 66630 rows added, a link a row
+== U1-step-past-range rc=1 RED
+  FAIL go
+    --- FAIL: TestAPackedStyleArenaAnswersWhatTheDenseOneDid (0.00s)
+    FAIL	nome/cascadelooptest	1.622s
+    FAIL
+== U2-first-ignores-range rc=1 RED
+  FAIL go
+        assert.go:43: and is found
+                  want 168
+                  got  -1
+    --- FAIL: TestAPackedStyleArenaAnswersWhatTheDenseOneDid (0.00s)
+        assert.go:43: every lookup the scan's row
+                  want 0
+                  got  387
+        assert.go:43: and every lookup is still the scan's
+                  want 0
+                  got  387
+        assert.go:43: built again, the same

@@ -21,6 +21,7 @@ import (
 	"nome/resources"
 	"nome/round"
 	"nome/settings"
+	"nome/styleshare"
 	"nome/textpass"
 	"nome/tree"
 	"nome/usedtext"
@@ -648,6 +649,61 @@ func memoryScenario() string {
 		}
 		modelNote = fmt.Sprintf("; layout model %d cells over %d boxes added, within the widest other per-box arena (%d a box)", cl-cs, bl-bs, widest)
 	}
+	// D1882 (EW3): AN ARENA WHOSE ROWS ARE A FUNCTION OF THE STYLE CLASS
+	// DOES NOT GROW WITH THE NODES. D1882's census of the 2,000-page ledger
+	// (1.2M nodes, 65 classes) found every per-node row of the display
+	// arena, the sparse computed rows and the style runs repeated by class.
+	// After projection the classification's rows by element (`sy-index`,
+	// 31 bytes a node there), `su-fill`'s footer key (its copy of the sparse
+	// rows, 20) and the box tree's display arena (28) are kept no more: the
+	// first two are given back when the table is complete, the third once
+	// the box tree is built. So between two documents of the same classes
+	// each of these, and the classes and their buckets, must grow by less
+	// than one cell a node added -- an arena kept a cell or more a node is
+	// one of them back. The difference of two documents cancels the root's.
+	classNote := ""
+	{
+		arenas := func(rows int) (map[string]int64, int64) {
+			e := mustNome(nome.New(nome.NewConfig().Setting("pdf-ua", "no")))
+			d := mustNome(e.Expand(doc(rows)))
+			if _, err := d.Resolve(e); err != nil {
+				panic(err)
+			}
+			mustNome(e.Project(d, nome.Medium{Inline: 794 * 64, FirstRoom: 1123 * 64, NextRoom: 1123 * 64}))
+			return d.CascadeArenas(), int64(dom.NodeCount(d.Nodes))
+		}
+		as, ns := arenas(200)
+		al, nl := arenas(800)
+		stride := int64(styleshare.SyClassStride())
+		if nl <= ns || al["share-nodes"] <= as["share-nodes"] {
+			return fmt.Sprintf("no cascade growth: %d nodes, then %d", ns, nl)
+		}
+		if as["share-classes"]/stride != al["share-classes"]/stride {
+			return fmt.Sprintf("the guard's documents differ in classes: %d and %d", as["share-classes"]/stride, al["share-classes"]/stride)
+		}
+		added := int64(0)
+		for _, k := range []string{"share-byel", "share-key", "share-classes", "share-buckets", "disp"} {
+			if al[k]-as[k] >= nl-ns {
+				return fmt.Sprintf("per-node %s: %d cells kept over %d nodes added, rows of a style class held once a node", k, al[k]-as[k], nl-ns)
+			}
+			added += al[k] - as[k]
+		}
+		// D1883: AND THE STYLE INDEX IS A START A NODE, NOT A LINK A ROW. The
+		// cascade adds an element's rows together, in element order, so the
+		// index finds an element's candidates by its range; it grows by a
+		// start a node added (and a sixteenth of the rows in chain heads),
+		// which is less than the rows the document added. The chains (a link
+		// a row and a head a bucket) are at least as many.
+		dr, dx := al["style-rows"]-as["style-rows"], al["style-index"]-as["style-index"]
+		if dr <= 0 {
+			return fmt.Sprintf("no style rows added: %d, then %d", as["style-rows"], al["style-rows"])
+		}
+		if dx >= dr {
+			return fmt.Sprintf("style index: %d cells added for %d rows added, a link a row", dx, dr)
+		}
+		classNote = fmt.Sprintf("; class arenas %d cells over %d nodes added (%d classes); style index %d cells for %d rows added",
+			added, nl-ns, al["share-classes"]/stride, dx, dr)
+	}
 	small, ns := retained(200)
 	large, nl := retained(800)
 	if nl <= ns || large <= small {
@@ -658,7 +714,7 @@ func memoryScenario() string {
 	if per >= row {
 		return fmt.Sprintf("dense: %d bytes kept a node added, one dense computed row is %d", per, row)
 	}
-	return fmt.Sprintf("lean: %d bytes kept a node added, under one dense computed row (%d)%s", per, row, modelNote)
+	return fmt.Sprintf("lean: %d bytes kept a node added, under one dense computed row (%d)%s%s", per, row, modelNote, classNote)
 }
 
 // ---------------------------------------------------------- D1698 (BG3a)
