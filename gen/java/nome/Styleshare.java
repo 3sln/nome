@@ -89,14 +89,17 @@ final class Styleshare {
         // counting sort, so O(rows + nodes), keeping each element's rows in
         // ARENA ORDER -- which is the order the equality check compares.
         Port.cellsDrop(byel, 0);
+        // D1888: each row's element from the row before's (`sv-el-near`).
         int rows = Computed.svCount(style);
         int n = Dom.nodeCount(nodes);
+        int hint = -1;
         int r = 0;
         // AN ELEMENT PAST THE NODES is not expected, but an arena that
         // names one must not have its rows dropped on the floor: they
         // would make it look row-less, and row-less is a class.
         while (r < rows) {
-            int ea = Computed.svAt(style, r, Computed.vfEl());
+            int ea = Computed.svElNear(style, r, hint);
+            hint = ea;
             if (ea >= n) {
                 n = ea + 1;
             }
@@ -109,8 +112,10 @@ final class Styleshare {
             i += 1;
         }
         r = 0;
+        hint = -1;
         while (r < rows) {
-            int eb = Computed.svAt(style, r, Computed.vfEl());
+            int eb = Computed.svElNear(style, r, hint);
+            hint = eb;
             if (eb >= 0) {
                 Port.cellsSet(byel, eb + 2, Port.cellsAt(byel, eb + 2) + 1);
             }
@@ -135,8 +140,10 @@ final class Styleshare {
             k += 1;
         }
         r = 0;
+        hint = -1;
         while (r < rows) {
-            int ec = Computed.svAt(style, r, Computed.vfEl());
+            int ec = Computed.svElNear(style, r, hint);
+            hint = ec;
             if (ec >= 0) {
                 int pos = Port.cellsAt(cur, ec);
                 Port.cellsSet(byel, base + pos, r);
@@ -172,11 +179,15 @@ final class Styleshare {
         // The hash of a key: the parent class, the kind, and every field
         // of every row in [from, to) of `byel` but the element's.
         int h = syFold(syFold(17, pc + 2), kind);
+        int el = -1;
         int i = from;
         h = syFold(h, to - from);
+        if (from < to) {
+            el = Computed.svElNear(style, Port.cellsAt(byel, from), -1);
+        }
         while (i < to) {
             int r = Port.cellsAt(byel, i);
-            int rb = Computed.svRowBase(style, r);
+            int rb = Computed.svRowBaseOf(style, r, el);
             int f = Computed.vfProp();
             while (f <= Computed.vfRank()) {
                 h = syFold(h, Port.cellsAt(style, rb + (f - Computed.vfProp())));
@@ -198,8 +209,8 @@ final class Styleshare {
         }
         int i = 0;
         while (i < (at - af)) {
-            int ra = Computed.svRowBase(style, Port.cellsAt(byel, af + i));
-            int rb = Computed.svRowBase(style, Port.cellsAt(byel, bf + i));
+            int ra = Computed.svRowBaseOf(style, Port.cellsAt(byel, af + i), a);
+            int rb = Computed.svRowBaseOf(style, Port.cellsAt(byel, bf + i), b);
             int f = 0;
             while (f <= (Computed.vfRank() - Computed.vfProp())) {
                 if (Port.cellsAt(style, ra + f) != Port.cellsAt(style, rb + f)) {

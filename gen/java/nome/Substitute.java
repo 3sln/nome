@@ -1295,13 +1295,11 @@ final class Substitute {
     public static int suDenseEnd(Port.Cells rows) {
         // Where the rows' dense part ends: the footer's start, or the
         // rows' length when they end in no footer.
-        int end = Port.cellsLen(rows);
-        if (end >= 3) {
-            if (Port.cellsAt(rows, end - 1) == -1156001) {
-                return Port.cellsAt(rows, end - 3);
-            }
+        int h = Usedtext.utSparseHead(rows);
+        if (h >= 0) {
+            return h;
         }
-        return end;
+        return Port.cellsLen(rows);
     }
     public static int suDenseComplete(Port.Cells rows, Port.Cells nodes) {
         // 1 when the dense rows (an indexed table's blocks, D1616) are
@@ -1368,6 +1366,19 @@ final class Substitute {
         }
         return 1;
     }
+    public static int suTableMixed(Port.Bytes table) {
+        // 1 when a text of the table holds `ut-mixed-mark`: the one case
+        // `ul-settle` rewrites a footer row in place, for its node alone.
+        int tn = Port.bytesLen(table);
+        int b = 0;
+        while (b < tn) {
+            if (Port.bytesAt(table, b) == Usedtext.utMixedMark()) {
+                return 1;
+            }
+            b += 1;
+        }
+        return 0;
+    }
     public static int suFooterKey(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Bytes table, Port.Cells rows, Port.Cells seen, Port.Cells profiles, Port.Cells key) {
         // `key` for the rows as a full call leaves them: empty when the
         // dense rows are not complete, which `su-footer-kept` never keeps.
@@ -1377,19 +1388,11 @@ final class Substitute {
         Port.cellsDrop(key, 0);
         int end = Port.cellsLen(rows);
         int dense = suDenseEnd(rows);
-        int tn = Port.bytesLen(table);
-        int mixed = 0;
-        int b = 0;
+        int mixed = suTableMixed(table);
         if (suDenseComplete(rows, nodes) == 0) {
             return 0;
         }
         suKeyHead(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key);
-        while ((b < tn) && (mixed == 0)) {
-            if (Port.bytesAt(table, b) == Usedtext.utMixedMark()) {
-                mixed = 1;
-            }
-            b += 1;
-        }
         Port.cellsPush(key, mixed);
         if (mixed == 1) {
             int i = dense;
@@ -1414,12 +1417,9 @@ final class Substitute {
         }
         // Discard the sparse MathML footer before style sharing extends
         // the dense arena after DOM growth; rebuild it below.
-        int end = Port.cellsLen(rows);
-        if (end >= 3) {
-            if (Port.cellsAt(rows, end - 1) == -1156001) {
-                int dense = Port.cellsAt(rows, end - 3);
-                Port.cellsDrop(rows, dense);
-            }
+        int dense = Usedtext.utSparseHead(rows);
+        if (dense >= 0) {
+            Port.cellsDrop(rows, dense);
         }
         Port.Bytes v = Port.newBytes();
         Port.Cells info = Port.newCells();
@@ -1504,6 +1504,7 @@ final class Substitute {
             Port.Cells borderNodes = Port.newCells();
             Port.Cells extra = Port.newCells();
             int sr = 0;
+            int shint = -1;
             while (sr < Dom.nodeCount(nodes)) {
                 Port.cellsPush(borderNodes, 0);
                 sr += 1;
@@ -1515,19 +1516,21 @@ final class Substitute {
             }
             sr = 0;
             while (sr < Computed.svCount(style)) {
-                int prop = Computed.svAt(style, sr, Computed.vfProp());
+                int se = Computed.svElNear(style, sr, shint);
+                int prop = Computed.svAtOf(style, sr, se, Computed.vfProp());
                 int ef = Usedtext.utExtraField(prop);
+                shint = se;
                 if (ef >= 0) {
                     if (ef < 3) {
                         Port.cellsSet(extra, ef, 1);
-                    } else if (Cascadeloop.cwTextLen(cdx, cdb, Computed.svAt(style, sr, Computed.vfSheet()), Computed.svAt(style, sr, Computed.vfDecl())) > 0) {
+                    } else if (Cascadeloop.cwTextLen(cdx, cdb, Computed.svAtOf(style, sr, se, Computed.vfSheet()), Computed.svAtOf(style, sr, se, Computed.vfDecl())) > 0) {
                         Port.cellsSet(extra, ef, 1);
                     }
                 }
                 if (prop == Props.propBorderImageSource()) {
-                    int owner = Computed.svAt(style, sr, Computed.vfEl());
+                    int owner = se;
                     if ((owner >= 0) && (owner < Dom.nodeCount(nodes))) {
-                        if (Cascadeloop.cwTextLen(cdx, cdb, Computed.svAt(style, sr, Computed.vfSheet()), Computed.svAt(style, sr, Computed.vfDecl())) > 0) {
+                        if (Cascadeloop.cwTextLen(cdx, cdb, Computed.svAtOf(style, sr, se, Computed.vfSheet()), Computed.svAtOf(style, sr, se, Computed.vfDecl())) > 0) {
                             Port.cellsSet(borderNodes, owner, 1);
                         }
                     }
@@ -1617,6 +1620,10 @@ final class Substitute {
                 Port.cellsPush(rows, count);
                 Port.cellsPush(rows, -1156001);
             }
+            // D1889: the rows by block where a table holds no mixed text.
+            if (suTableMixed(table) == 0) {
+                Usedtext.utSparseClassify(rows);
+            }
         }
         suFooterKey(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, profiles, key);
         // D1882: the rows by element (`sy-index`) are working state of the
@@ -1639,11 +1646,13 @@ final class Substitute {
         // handed in (`cw-sheet-texts`). Answers how many.
         Port.cellsDrop(out, 0);
         int r = 0;
+        int uh = -1;
         while (r < Computed.svCount(style)) {
-            if (Computed.svAt(style, r, Computed.vfOverall()) == 1) {
-                int prop = Computed.svAt(style, r, Computed.vfProp());
-                int which = Computed.svAt(style, r, Computed.vfSheet());
-                int decl = Computed.svAt(style, r, Computed.vfDecl());
+            uh = Computed.svElNear(style, r, uh);
+            if (Computed.svAtOf(style, r, uh, Computed.vfOverall()) == 1) {
+                int prop = Computed.svAtOf(style, r, uh, Computed.vfProp());
+                int which = Computed.svAtOf(style, r, uh, Computed.vfSheet());
+                int decl = Computed.svAtOf(style, r, uh, Computed.vfDecl());
                 int seen = 0;
                 int k = 0;
                 while (k < Port.cellsLen(out)) {

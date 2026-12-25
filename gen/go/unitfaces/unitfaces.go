@@ -477,14 +477,15 @@ func UfSettleWanted(t []byte, rows *port.Cells, sizes *port.Cells, nodes *port.C
 	if rl < 3 {
 		return 0
 	}
-	if rowsV[rl-1] != -1156001 {
+	if usedtext.UtSparseHead(rows) < 0 {
 		return 0
 	}
-	var start int32 = rowsV[rl-3]
-	var count int32 = rowsV[rl-2]
+	var start int32 = usedtext.UtSparseHead(rows)
+	var count int32 = usedtext.UtSparseN(rows)
+	var st int32 = usedtext.UtSparseStep(rows)
 	var q int32 = 0
 	for q < count {
-		var i int32 = (start + (q * 5)) + 2
+		var i int32 = (start + (q * st)) + 2
 		var mx int32 = usedtext.UtMixedAt(t, rows, i)
 		if mx >= 0 {
 			if port.BlobU8(t, mx) == usedtext.UtMixedMark() {

@@ -44,13 +44,29 @@ final class Computed {
     public static int svPkWidth() {
         return svStride() - 1;
     }
+    public static int svClMagic() {
+        return -1888001;
+    }
     public static int svPacked(Port.Cells style) {
-        // 1 when `style` is packed. A dense arena's first cell is an
-        // element, never negative.
+        // 1 when `style` is packed, either directory. A dense arena's first
+        // cell is an element, never negative.
         if (Port.cellsLen(style) < svPkHead()) {
             return 0;
         }
         if (Port.cellsAt(style, 0) == svPkMagic()) {
+            return 1;
+        }
+        if (Port.cellsAt(style, 0) == svClMagic()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int svByClass(Port.Cells style) {
+        // 1 when `style` holds the directory an element (D1888).
+        if (Port.cellsLen(style) < svPkHead()) {
+            return 0;
+        }
+        if (Port.cellsAt(style, 0) == svClMagic()) {
             return 1;
         }
         return 0;
@@ -61,19 +77,155 @@ final class Computed {
         }
         return Port.cellsLen(style) / svStride();
     }
+    public static int svClStart(Port.Cells style, int e) {
+        return Port.cellsAt(style, svPkHead() + (e * 2));
+    }
+    public static int svClEl(Port.Cells style, int r) {
+        // The element of packed row r (r below R): the last element whose
+        // start is at most r. Element 0 starts at row 0. The guess is where
+        // an even spread puts it, then a gallop and a halving, so a document
+        // of like elements finds it in a read or two.
+        int n = Port.cellsAt(style, 1);
+        int e = Port.cellsAt(style, 3);
+        int g = (int) ((((long) r) * ((long) e)) / ((long) n));
+        int lo = 0;
+        int hi = e;
+        int step = 1;
+        if (g >= e) {
+            g = e - 1;
+        }
+        if (svClStart(style, g) <= r) {
+            lo = g;
+            while (((lo + step) < e) && (svClStart(style, lo + step) <= r)) {
+                lo += step;
+                step *= 2;
+            }
+            hi = lo + step;
+            if (hi > e) {
+                hi = e;
+            }
+        } else {
+            hi = g;
+            while (((hi - step) >= 0) && (svClStart(style, hi - step) > r)) {
+                hi -= step;
+                step *= 2;
+            }
+            lo = hi - step;
+            if (lo < 0) {
+                lo = 0;
+            }
+        }
+        while ((hi - lo) > 1) {
+            int mid = (lo + hi) / 2;
+            if (svClStart(style, mid) <= r) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        return lo;
+    }
+    public static int svClCell(Port.Cells style, int r, int e) {
+        // Where packed row r's `vf-prop` cell is, r being element e's.
+        int at = svPkHead() + (e * 2);
+        return Port.cellsAt(style, at + 1) + ((r - Port.cellsAt(style, at)) * svPkWidth());
+    }
     public static int svAt(Port.Cells style, int r, int f) {
-        if (svPacked(style) == 1) {
-            int n = Port.cellsAt(style, 1);
-            if (r >= n) {
-                return Port.cellsAt(style, (Port.cellsAt(style, 2) + ((r - n) * svStride())) + f);
+        if (Port.cellsLen(style) >= svPkHead()) {
+            int m = Port.cellsAt(style, 0);
+            if (m == svClMagic()) {
+                int rn = Port.cellsAt(style, 1);
+                if (r >= rn) {
+                    return Port.cellsAt(style, (Port.cellsAt(style, 2) + ((r - rn) * svStride())) + f);
+                }
+                int e = svClEl(style, r);
+                if (f == vfEl()) {
+                    return e;
+                }
+                int c = svClCell(style, r, e);
+                return Port.cellsAt(style, c + (f - 1));
             }
-            int at = svPkHead() + (r * 2);
-            if (f == vfEl()) {
-                return Port.cellsAt(style, at);
+            if (m == svPkMagic()) {
+                int n = Port.cellsAt(style, 1);
+                if (r >= n) {
+                    return Port.cellsAt(style, (Port.cellsAt(style, 2) + ((r - n) * svStride())) + f);
+                }
+                int at = svPkHead() + (r * 2);
+                if (f == vfEl()) {
+                    return Port.cellsAt(style, at);
+                }
+                return Port.cellsAt(style, Port.cellsAt(style, at + 1) + (f - 1));
             }
-            return Port.cellsAt(style, Port.cellsAt(style, at + 1) + (f - 1));
         }
         return Port.cellsAt(style, (r * svStride()) + f);
+    }
+    public static int svAtOf(Port.Cells style, int r, int el, int f) {
+        // `sv-at`, from a reader that expects row r to be element el's (the
+        // walk, which asked for el's rows): no search when it is. The
+        // answer is `sv-at`'s either way.
+        if (svByClass(style) == 1) {
+            int rn = Port.cellsAt(style, 1);
+            int ne = Port.cellsAt(style, 3);
+            if ((r < rn) && ((el >= 0) && (el < ne))) {
+                int s0 = svClStart(style, el);
+                int s1 = rn;
+                if ((el + 1) < ne) {
+                    s1 = svClStart(style, el + 1);
+                }
+                if ((r >= s0) && (r < s1)) {
+                    if (f == vfEl()) {
+                        return el;
+                    }
+                    int c = svClCell(style, r, el);
+                    return Port.cellsAt(style, c + (f - 1));
+                }
+            }
+        }
+        return svAt(style, r, f);
+    }
+    public static int svElNear(Port.Cells style, int r, int hint) {
+        // Row r's element (`sv-at`'s `vf-el`), `hint` a guess -- the
+        // element of the row before, for a reader walking the rows in order:
+        // no search when it or one of the next eight elements is it.
+        if (svByClass(style) == 1) {
+            int rn = Port.cellsAt(style, 1);
+            int ne = Port.cellsAt(style, 3);
+            if ((r < rn) && ((hint >= 0) && (hint < ne))) {
+                int e = hint;
+                int k = 0;
+                while ((k < 8) && (((e + 1) < ne) && (svClStart(style, e + 1) <= r))) {
+                    e += 1;
+                    k += 1;
+                }
+                if (svClStart(style, e) <= r) {
+                    if ((e + 1) == ne) {
+                        return e;
+                    }
+                    if (svClStart(style, e + 1) > r) {
+                        return e;
+                    }
+                }
+            }
+        }
+        return svAt(style, r, vfEl());
+    }
+    public static int svRowBaseOf(Port.Cells style, int r, int el) {
+        // `sv-row-base`, from a reader that expects row r to be element el's.
+        if (svByClass(style) == 1) {
+            int rn = Port.cellsAt(style, 1);
+            int ne = Port.cellsAt(style, 3);
+            if ((r < rn) && ((el >= 0) && (el < ne))) {
+                int s0 = svClStart(style, el);
+                int s1 = rn;
+                if ((el + 1) < ne) {
+                    s1 = svClStart(style, el + 1);
+                }
+                if ((r >= s0) && (r < s1)) {
+                    return svClCell(style, r, el);
+                }
+            }
+        }
+        return svRowBase(style, r);
     }
     public static int svRowBase(Port.Cells style, int r) {
         // Where row r's `vf-prop` cell is: field f of the row is the cell
@@ -84,9 +236,136 @@ final class Computed {
             if (r >= n) {
                 return (Port.cellsAt(style, 2) + ((r - n) * svStride())) + vfProp();
             }
+            if (svByClass(style) == 1) {
+                int e = svClEl(style, r);
+                return svClCell(style, r, e);
+            }
             return Port.cellsAt(style, (svPkHead() + (r * 2)) + 1);
         }
         return (r * svStride()) + vfProp();
+    }
+    public static int svClRows(Port.Cells style) {
+        // An arena with the directory an element (being packed, its blocks
+        // still apart and T nought; or finished) given D1624's directory a
+        // row instead, every row's number and fields as they were. Answers
+        // the rows.
+        if (svByClass(style) == 0) {
+            return 0;
+        }
+        Port.Cells out = Port.newCells();
+        int h = svPkHead();
+        int w = svPkWidth();
+        int n = Port.cellsAt(style, 1);
+        int t = Port.cellsAt(style, 2);
+        int ne = (Port.cellsLen(style) - h) / 2;
+        int shift = 0;
+        int x = 0;
+        if (t > 0) {
+            ne = Port.cellsAt(style, 3);
+            shift = (n * 2) - (ne * 2);
+        }
+        Port.cellsPush(out, svPkMagic());
+        if (t > 0) {
+            Port.cellsPush(out, n);
+            Port.cellsPush(out, t + shift);
+        } else {
+            Port.cellsPush(out, 0);
+            Port.cellsPush(out, 0);
+        }
+        Port.cellsPush(out, 0);
+        while (x < ne) {
+            int s0 = svClStart(style, x);
+            int blk = Port.cellsAt(style, (h + (x * 2)) + 1);
+            int s1 = n;
+            int j = 0;
+            if ((x + 1) < ne) {
+                s1 = svClStart(style, x + 1);
+            }
+            while (j < (s1 - s0)) {
+                Port.cellsPush(out, x);
+                Port.cellsPush(out, (blk + (j * w)) + shift);
+                j += 1;
+            }
+            x += 1;
+        }
+        if (t > 0) {
+            int from = h + (ne * 2);
+            Port.cellsAppend(out, style, from, Port.cellsLen(style) - from);
+        }
+        Port.cellsSwap(style, out);
+        Port.cellsRelease(out);
+        return n;
+    }
+    public static int svClCompact(Port.Cells style) {
+        // A finished arena with D1624's directory given the directory an
+        // element where its rows allow it (above): every row's number and
+        // fields as they were, so an index over it stands. Answers 1 when
+        // it changed form.
+        if (Port.cellsLen(style) < svPkHead()) {
+            return 0;
+        }
+        if (Port.cellsAt(style, 0) != svPkMagic()) {
+            return 0;
+        }
+        int h = svPkHead();
+        int w = svPkWidth();
+        int n = Port.cellsAt(style, 1);
+        int t = Port.cellsAt(style, 2);
+        int r = 1;
+        int ok = 1;
+        if (n == 0) {
+            return 0;
+        }
+        if (Port.cellsAt(style, h) < 0) {
+            return 0;
+        }
+        while ((r < n) && (ok == 1)) {
+            int e0 = Port.cellsAt(style, h + ((r - 1) * 2));
+            int e1 = Port.cellsAt(style, h + (r * 2));
+            if (e1 < e0) {
+                ok = 0;
+            }
+            if (e1 == e0) {
+                if (Port.cellsAt(style, (h + (r * 2)) + 1) != (Port.cellsAt(style, (h + ((r - 1) * 2)) + 1) + w)) {
+                    ok = 0;
+                }
+            }
+            r += 1;
+        }
+        if (ok == 0) {
+            return 0;
+        }
+        int ne = Port.cellsAt(style, h + ((n - 1) * 2)) + 1;
+        if (ne > n) {
+            return 0;
+        }
+        Port.Cells out = Port.newCells();
+        int shift = (ne * 2) - (n * 2);
+        int from = h + (n * 2);
+        int at = 0;
+        int q = 0;
+        Port.cellsPush(out, svClMagic());
+        Port.cellsPush(out, n);
+        Port.cellsPush(out, t + shift);
+        Port.cellsPush(out, ne);
+        while (q < n) {
+            int e = Port.cellsAt(style, h + (q * 2));
+            if ((q == 0) || (e != Port.cellsAt(style, h + ((q - 1) * 2)))) {
+                while (at < e) {
+                    Port.cellsPush(out, q);
+                    Port.cellsPush(out, 0);
+                    at += 1;
+                }
+                Port.cellsPush(out, q);
+                Port.cellsPush(out, Port.cellsAt(style, (h + (q * 2)) + 1) + shift);
+                at += 1;
+            }
+            q += 1;
+        }
+        Port.cellsAppend(out, style, from, Port.cellsLen(style) - from);
+        Port.cellsSwap(style, out);
+        Port.cellsRelease(out);
+        return 1;
     }
     public static int svAdd(Port.Cells style, int el, int prop, int origin, int overall, int which, int decl, int wide, int rank) {
         // One row. The caller adds them in whatever order it likes: this
@@ -136,19 +415,63 @@ final class Computed {
     public static int svIxHead() {
         return 4;
     }
+    public static int svIxSharedMagic() {
+        return -1888002;
+    }
+    public static int svIxBit(int prop) {
+        // A property's bit of a run's mask: 30 of them, by its low bits.
+        int k = prop & 31;
+        if (k >= 30) {
+            k -= 30;
+        }
+        return (int) (((long) 1) << k);
+    }
     public static int svIxRanged(Port.Cells index) {
-        // 1 when `index` is the element-range form.
+        // 1 when `index` is the element-range form, its own starts or the
+        // arena's.
         if (Port.cellsLen(index) < svIxHead()) {
             return 0;
         }
         if (Port.cellsAt(index, 0) == svIxMagic()) {
             return 1;
         }
+        if (Port.cellsAt(index, 0) == svIxSharedMagic()) {
+            return 1;
+        }
         return 0;
     }
     public static int svIxHeads(Port.Cells index) {
         // Where a ranged index's chain heads start.
+        if (Port.cellsAt(index, 0) == svIxSharedMagic()) {
+            return (svIxHead() + 1) + Port.cellsAt(index, 4);
+        }
         return (svIxHead() + Port.cellsAt(index, 1)) + 1;
+    }
+    public static int svIxStart(Port.Cells style, Port.Cells index, int e) {
+        // start(e) of a ranged index, e from 0 to E: the first covered row
+        // whose element is e or later.
+        if (Port.cellsAt(index, 0) == svIxSharedMagic()) {
+            if (e < Port.cellsAt(index, 1)) {
+                return svClStart(style, e);
+            }
+            return Port.cellsAt(index, 2);
+        }
+        return Port.cellsAt(index, svIxHead() + e);
+    }
+    public static int svIxHolds(Port.Cells style, Port.Cells index, int el, int prop) {
+        // 0 when element el's run (it has rows) holds no row of `prop`, by
+        // its mask; 1 when it may, and for an index without masks.
+        if (Port.cellsAt(index, 0) != svIxSharedMagic()) {
+            return 1;
+        }
+        int s0 = svClStart(style, el);
+        int c = svClCell(style, s0, el);
+        int bstart = svPkHead() + (Port.cellsAt(style, 3) * 2);
+        int m = Port.cellsAt(index, (svIxHead() + 1) + ((c - bstart) / svPkWidth()));
+        if ((m & svIxBit(prop)) == 0) {
+            return 0;
+        }
+        return 1;
     }
     public static int svIxLinks(Port.Cells index) {
         // Where a ranged index's links start: one a row past the covered.
@@ -179,6 +502,75 @@ final class Computed {
         }
         return 0;
     }
+    public static int svIndexShared(Port.Cells style, Port.Cells index, int n) {
+        // `sv-index` over the directory an element: the arena's starts, the
+        // chains over its tail; the chains alone where the starts would be
+        // more cells than the rows they cover, as in `sv-index`.
+        int covered = Port.cellsAt(style, 1);
+        int elements = Port.cellsAt(style, 3);
+        int tail = n - covered;
+        int room = covered / 16;
+        if ((covered == 0) || ((elements + 1) > covered)) {
+            return svIndexChains(style, index, n);
+        }
+        if (room < tail) {
+            room = tail;
+        }
+        int buckets = svIxBuckets(room);
+        int w = svPkWidth();
+        int bstart = svPkHead() + (elements * 2);
+        int nm = (Port.cellsAt(style, 2) - bstart) / w;
+        int mb = svIxHead() + 1;
+        Port.Cells done = Port.newCells();
+        int x = 0;
+        int i = 0;
+        Port.cellsPush(index, svIxSharedMagic());
+        Port.cellsPush(index, elements);
+        Port.cellsPush(index, covered);
+        Port.cellsPush(index, buckets);
+        Port.cellsPush(index, nm);
+        Port.cellsFill(index, nm, 0);
+        Port.cellsFill(done, nm, 0);
+        // Each run's mask at its first block row; a run met again with
+        // no more rows than before adds nothing.
+        while (x < elements) {
+            int s0 = svClStart(style, x);
+            int s1 = covered;
+            if ((x + 1) < elements) {
+                s1 = svClStart(style, x + 1);
+            }
+            if (s1 > s0) {
+                int c = svClCell(style, s0, x);
+                int slot = (c - bstart) / w;
+                int k = s1 - s0;
+                if (k > Port.cellsAt(done, slot)) {
+                    int j = 0;
+                    int m = Port.cellsAt(index, mb + slot);
+                    while (j < k) {
+                        m |= svIxBit(Port.cellsAt(style, c + (j * w)));
+                        j += 1;
+                    }
+                    Port.cellsSet(index, mb + slot, m);
+                    Port.cellsSet(done, slot, k);
+                }
+            }
+            x += 1;
+        }
+        while (i < (buckets + tail)) {
+            Port.cellsPush(index, -1);
+            i += 1;
+        }
+        int hb = svIxHeads(index);
+        int lb = hb + buckets;
+        int q = n - 1;
+        while (q >= covered) {
+            int h = hb + svBucket(svAt(style, q, vfEl()), svAt(style, q, vfProp()), buckets);
+            Port.cellsSet(index, lb + (q - covered), Port.cellsAt(index, h));
+            Port.cellsSet(index, h, q);
+            q -= 1;
+        }
+        return 0;
+    }
     public static int svIndex(Port.Cells style, Port.Cells index) {
         // Build the index: by element range where the rows allow it
         // (D1883), else the chains. The caller passes the same arena to
@@ -190,6 +582,9 @@ final class Computed {
         int stop = 0;
         if (n == 0) {
             return 0;
+        }
+        if (svByClass(style) == 1) {
+            return svIndexShared(style, index, n);
         }
         while ((covered < n) && (stop == 0)) {
             int e = svAt(style, covered, vfEl());
@@ -324,10 +719,11 @@ final class Computed {
         }
         if (svIxRanged(index) == 1) {
             if ((el >= 0) && (el < Port.cellsAt(index, 1))) {
-                int at = svIxHead() + el;
-                int from = Port.cellsAt(index, at);
-                if (from < Port.cellsAt(index, at + 1)) {
-                    return from;
+                int from = svIxStart(style, index, el);
+                if (from < svIxStart(style, index, el + 1)) {
+                    if (svIxHolds(style, index, el, prop) == 1) {
+                        return from;
+                    }
                 }
             }
             int hb = svIxHeads(index);
@@ -350,7 +746,7 @@ final class Computed {
             int hb = svIxHeads(index);
             int lb = svIxLinks(index);
             if (r < covered) {
-                if ((r + 1) < Port.cellsAt(index, (svIxHead() + el) + 1)) {
+                if ((r + 1) < svIxStart(style, index, el + 1)) {
                     return r + 1;
                 }
                 int b = svBucket(el, prop, Port.cellsAt(index, 3));
@@ -359,6 +755,61 @@ final class Computed {
             return Port.cellsAt(index, lb + (r - covered));
         }
         return Port.cellsAt(index, (Port.cellsAt(index, 0) + 1) + r);
+    }
+    public static int svIxRunOf(Port.Cells index, int el) {
+        // 1 when the index takes the arena's starts (D1888) and has el.
+        if (Port.cellsLen(index) < svIxHead()) {
+            return 0;
+        }
+        if (Port.cellsAt(index, 0) != svIxSharedMagic()) {
+            return 0;
+        }
+        if ((el >= 0) && (el < Port.cellsAt(index, 1))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int svIxChain(Port.Cells index, int el, int prop) {
+        // The first chained row past the covered ones for (el, prop), or -1.
+        int hb = svIxHeads(index);
+        int nb = Port.cellsAt(index, 3);
+        int b = svBucket(el, prop, nb);
+        return Port.cellsAt(index, hb + b);
+    }
+    public static int svFindRun(Port.Cells style, Port.Cells index, int el, int prop, int origin, int overall) {
+        // `sv-find` over element el's own rows, read in its run's block
+        // (fields after the element at `vf-prop` - 1 on): the row, or -1.
+        int s0 = svClStart(style, el);
+        int ne = Port.cellsAt(index, 1);
+        int s1 = Port.cellsAt(index, 2);
+        if ((el + 1) < ne) {
+            s1 = svClStart(style, el + 1);
+        }
+        if (s0 >= s1) {
+            return -1;
+        }
+        if (svIxHolds(style, index, el, prop) == 0) {
+            return -1;
+        }
+        int w = svPkWidth();
+        int fo = vfOverall() - vfProp();
+        int fg = vfOrigin() - vfProp();
+        int c = svClCell(style, s0, el);
+        int r = s0;
+        while (r < s1) {
+            if (Port.cellsAt(style, c) == prop) {
+                if (Port.cellsAt(style, c + fo) == overall) {
+                    if (overall == 1) {
+                        return r;
+                    } else if (Port.cellsAt(style, c + fg) == origin) {
+                        return r;
+                    }
+                }
+            }
+            r += 1;
+            c += w;
+        }
+        return -1;
     }
     public static int svFind(Port.Cells style, Port.Cells index, int el, int prop, int origin, int overall) {
         // The row for this element, property, origin and kind, or -1.
@@ -373,14 +824,25 @@ final class Computed {
         // THE MATCH IS UNIQUE, which is why the order does not matter:
         // the caller adds at most one row per (element, property) for the
         // cascade's winner, one per origin, and one per rank.
-        int r = svFirst(style, index, el, prop);
+        // D1888: an element's own rows read in its run's block, the tail
+        // past them by the chain as before (`sv-find-run`).
+        int r = -1;
+        if (svIxRunOf(index, el) == 1) {
+            int hit = svFindRun(style, index, el, prop, origin, overall);
+            if (hit >= 0) {
+                return hit;
+            }
+            r = svIxChain(index, el, prop);
+        } else {
+            r = svFirst(style, index, el, prop);
+        }
         while (r >= 0) {
-            if (svAt(style, r, vfEl()) == el) {
-                if (svAt(style, r, vfProp()) == prop) {
-                    if (svAt(style, r, vfOverall()) == overall) {
+            if (svAtOf(style, r, el, vfEl()) == el) {
+                if (svAtOf(style, r, el, vfProp()) == prop) {
+                    if (svAtOf(style, r, el, vfOverall()) == overall) {
                         if (overall == 1) {
                             return r;
-                        } else if (svAt(style, r, vfOrigin()) == origin) {
+                        } else if (svAtOf(style, r, el, vfOrigin()) == origin) {
                             return r;
                         }
                     }
@@ -409,8 +871,10 @@ final class Computed {
         return 1;
     }
     public static int svPackStart(Port.Cells style, Port.Cells heads, int runs) {
+        // D1888: the directory an element first; `sv-pk-dir` turns it into
+        // D1624's the first time the rows are not grouped so.
         Port.cellsDrop(style, 0);
-        Port.cellsPush(style, svPkMagic());
+        Port.cellsPush(style, svClMagic());
         Port.cellsFill(style, 3, 0);
         int buckets = 16;
         while ((buckets < runs) && (buckets < 16777216)) {
@@ -418,6 +882,38 @@ final class Computed {
         }
         Port.cellsDrop(heads, 0);
         return Port.cellsFill(heads, buckets, -1);
+    }
+    public static int svPkDir(Port.Cells style, int e, int found, int k) {
+        // Element e's k rows, whose run is the block at `found`, entered in
+        // the directory being packed: as a start and a block where e comes
+        // after every element so far (D1888), else a cell pair a row.
+        if (Port.cellsAt(style, 0) == svClMagic()) {
+            int have = (Port.cellsLen(style) - svPkHead()) / 2;
+            if ((e < have) || (e < 0)) {
+                svClRows(style);
+            }
+        }
+        if (Port.cellsAt(style, 0) == svClMagic()) {
+            int r0 = Port.cellsAt(style, 1);
+            int at = (Port.cellsLen(style) - svPkHead()) / 2;
+            while (at < e) {
+                Port.cellsPush(style, r0);
+                Port.cellsPush(style, 0);
+                at += 1;
+            }
+            Port.cellsPush(style, r0);
+            Port.cellsPush(style, found);
+            Port.cellsSet(style, 1, r0 + k);
+            return k;
+        }
+        int w = svPkWidth();
+        int j = 0;
+        while (j < k) {
+            Port.cellsPush(style, e);
+            Port.cellsPush(style, found + (j * w));
+            j += 1;
+        }
+        return k;
     }
     public static int svPackBatch(Port.Cells dense, Port.Cells style, Port.Cells blocks, Port.Cells heads, Port.Cells chain) {
         // A batch ends between elements. Each chain entry holds a block's
@@ -468,17 +964,36 @@ final class Computed {
                 Port.cellsPush(chain, Port.cellsAt(heads, b));
                 Port.cellsSet(heads, b, link);
             }
-            int j3 = 0;
-            while (j3 < k) {
-                Port.cellsPush(style, e);
-                Port.cellsPush(style, found + (j3 * w));
-                j3 += 1;
-            }
+            svPkDir(style, e, found, k);
             r += k;
         }
         return n;
     }
+    public static int svClEnd(Port.Cells style, Port.Cells blocks, Port.Cells index) {
+        // `sv-pack-end` for the directory an element: the blocks appended,
+        // each element's block offset moved past the directory; D1624's
+        // directory instead when it is no larger (more elements than rows).
+        int base = Port.cellsLen(style);
+        int ne = (base - svPkHead()) / 2;
+        int n = Port.cellsAt(style, 1);
+        int at = svPkHead() + 1;
+        int tail = Port.cellsAppend(style, blocks, 0, Port.cellsLen(blocks));
+        Port.cellsSet(style, 2, tail);
+        Port.cellsSet(style, 3, ne);
+        while (at < base) {
+            Port.cellsSet(style, at, base + Port.cellsAt(style, at));
+            at += 2;
+        }
+        if ((ne > n) || (n == 0)) {
+            svClRows(style);
+        }
+        svIndex(style, index);
+        return n;
+    }
     public static int svPackEnd(Port.Cells style, Port.Cells blocks, Port.Cells index) {
+        if (svByClass(style) == 1) {
+            return svClEnd(style, blocks, index);
+        }
         int base = Port.cellsLen(style);
         int n = (base - svPkHead()) / 2;
         int at = svPkHead() + 1;
@@ -549,10 +1064,10 @@ final class Computed {
         int best = -1;
         int seen = -1;
         while (i >= 0) {
-            if (svAt(style, i, vfOverall()) == 2) {
-                if (svAt(style, i, vfEl()) == el) {
-                    if (svAt(style, i, vfProp()) == prop) {
-                        int k = svAt(style, i, vfRank());
+            if (svAtOf(style, i, el, vfOverall()) == 2) {
+                if (svAtOf(style, i, el, vfEl()) == el) {
+                    if (svAtOf(style, i, el, vfProp()) == prop) {
+                        int k = svAtOf(style, i, el, vfRank());
                         if (Cascade.ccRankAbove(k) == above) {
                             int l = Cascade.ccRankLayer(k);
                             if (l < lay) {
@@ -649,7 +1164,7 @@ final class Computed {
                 ceiling = -1;
                 lrank = -1;
             } else {
-                int w = svAt(style, row, vfWide());
+                int w = svAtOf(style, row, at, vfWide());
                 if (w < 0) {
                     return row;
                 }
@@ -657,11 +1172,11 @@ final class Computed {
                     return cvInitial();
                 }
                 if (w == Values.wkRevertLayer()) {
-                    int k = svAt(style, row, vfRank());
+                    int k = svAtOf(style, row, at, vfRank());
                     if (layerBelow(style, index, at, prop, k) >= 0) {
                         lrank = k;
                     } else {
-                        int o = svAt(style, row, vfOrigin());
+                        int o = svAtOf(style, row, at, vfOrigin());
                         if (below(o, ceiling) == 1) {
                             ceiling = o;
                             lrank = -1;
@@ -676,7 +1191,7 @@ final class Computed {
                     }
                 }
                 if (w == Values.wkRevert()) {
-                    int o = svAt(style, row, vfOrigin());
+                    int o = svAtOf(style, row, at, vfOrigin());
                     if (below(o, ceiling) == 1) {
                         ceiling = o;
                         lrank = -1;

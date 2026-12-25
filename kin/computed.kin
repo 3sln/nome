@@ -27,9 +27,10 @@
 ;; That also means the CSS-wide keyword is decoded once, when the row is
 ;; added, and this file never sees a `Blob`.
 (ns nome.computed
-  (:require [nome.lang :refer [I32 I64 Cells new-cells i64 i32 mul64 shr64]]
+  (:require [nome.lang :refer [I32 I64 Cells new-cells i64 i32 mul64 shr64 shl64]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
-                               cells-drop cells-append cells-fill]]
+                               cells-drop cells-append cells-fill
+                               cells-swap cells-release]]
             [nome.dom :refer [nf-parent node-at node-stride flat-parent]]
             [nome.propname :refer [inherits]]
             [nome.cascade :refer [cc-rank-layer cc-rank-above]]
@@ -38,9 +39,10 @@
                                  wk-revert-layer]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot bit-and bit-xor
-                              and or]]))
+                              bit-or and or]]))
 
 (declarefn sv-at)
+(declarefn sv-row-base)
 (declarefn sv-count)
 (declarefn pick)
 (declarefn below)
@@ -116,12 +118,48 @@
 (defn ^:pub ^I32 sv-pk-head [] (return 4))
 (defn ^:pub ^I32 sv-pk-width [] (return (- (sv-stride) 1)))
 
+;; D1888 (EW3): THE ELEMENT'S RUN BY ITS CLASS, NOT A CELL PAIR A ROW. The
+;; directory above is two cells a ROW: D1882's census of the 2,000-page
+;; ledger found 8.2M rows (6.82 a node) and 27 distinct runs, so the
+;; directory was 62.4 MiB of a 0.43 MiB-a-page peak while the blocks were 11
+;; KiB. Where the cascade wrote each element's rows together and in element
+;; order (it does: `cw-cascade` adds an element at a time), an element's
+;; rows are a range and its run is one block, so the directory is two cells
+;; an ELEMENT:
+;;
+;;     [magic R T E]   R packed rows, T the dense tail, E elements
+;;     E x 2 cells     element e's first row and its run's block; e's rows
+;;                     are start(e) .. start(e + 1) (R for the last), and an
+;;                     element with no rows has the next one's start
+;;     the blocks      as above
+;;     the tail        as above
+;;
+;; A ROW STILL KEEPS ITS NUMBER: row r's element is the last whose start is
+;; at most r, found by a search that starts where an even spread of rows
+;; would put it, so every reader of `sv-at` reads what it did. A reader that
+;; knows the row's element (`sv-at-of`: the walk below, which has just asked
+;; for that element's rows) skips the search. An arena whose rows are not so
+;; grouped -- an element twice, an element going down, more elements than
+;; rows -- keeps D1624's directory (`sv-cl-rows`), so the form is an
+;; optimisation of that one and nothing else.
+(defn ^:pub ^I32 sv-cl-magic [] (return -1888001))
+
 (defn ^:pub ^I32 sv-packed [^Cells style]
-  (comment "1 when `style` is packed. A dense arena's first cell is an")
-  (comment "element, never negative.")
+  (comment "1 when `style` is packed, either directory. A dense arena's first")
+  (comment "cell is an element, never negative.")
   (if (< (cells-len style) (sv-pk-head))
     (return 0))
   (if (== (cells-at style 0) (sv-pk-magic))
+    (return 1))
+  (if (== (cells-at style 0) (sv-cl-magic))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 sv-by-class [^Cells style]
+  (comment "1 when `style` holds the directory an element (D1888).")
+  (if (< (cells-len style) (sv-pk-head))
+    (return 0))
+  (if (== (cells-at style 0) (sv-cl-magic))
     (return 1))
   (return 0))
 
@@ -131,16 +169,121 @@
                (quot (- (cells-len style) (cells-at style 2)) (sv-stride)))))
   (return (quot (cells-len style) (sv-stride))))
 
+(defn ^I32 sv-cl-start [^Cells style ^I32 e]
+  (return (cells-at style (+ (sv-pk-head) (* e 2)))))
+
+(defn ^I32 sv-cl-el [^Cells style ^I32 r]
+  (comment "The element of packed row r (r below R): the last element whose")
+  (comment "start is at most r. Element 0 starts at row 0. The guess is where")
+  (comment "an even spread puts it, then a gallop and a halving, so a document")
+  (comment "of like elements finds it in a read or two.")
+  (let [^I32 n (cells-at style 1)
+        ^I32 e (cells-at style 3)
+        ^:mut ^I32 g (i32 (quot (* (i64 r) (i64 e)) (i64 n)))
+        ^:mut ^I32 lo 0
+        ^:mut ^I32 hi e
+        ^:mut ^I32 step 1]
+    (if (>= g e) (set g (- e 1)))
+    (if (<= (sv-cl-start style g) r)
+      (do (set lo g)
+          (while (and (< (+ lo step) e) (<= (sv-cl-start style (+ lo step)) r))
+            (do (set lo (+ lo step))
+                (set step (* step 2))))
+          (set hi (+ lo step))
+          (if (> hi e) (set hi e)))
+      (do (set hi g)
+          (while (and (>= (- hi step) 0) (> (sv-cl-start style (- hi step)) r))
+            (do (set hi (- hi step))
+                (set step (* step 2))))
+          (set lo (- hi step))
+          (if (< lo 0) (set lo 0))))
+    (while (> (- hi lo) 1)
+      (let [^I32 mid (quot (+ lo hi) 2)]
+        (if (<= (sv-cl-start style mid) r)
+          (set lo mid)
+          (set hi mid))))
+    (return lo)))
+
+(defn ^I32 sv-cl-cell [^Cells style ^I32 r ^I32 e]
+  (comment "Where packed row r's `vf-prop` cell is, r being element e's.")
+  (let [^I32 at (+ (sv-pk-head) (* e 2))]
+    (return (+ (cells-at style (+ at 1))
+               (* (- r (cells-at style at)) (sv-pk-width))))))
+
 (defn ^:pub ^I32 sv-at [^Cells style ^I32 r ^I32 f]
-  (if (== (sv-packed style) 1)
-    (let [^I32 n (cells-at style 1)]
-      (if (>= r n)
-        (return (cells-at style (+ (+ (cells-at style 2) (* (- r n) (sv-stride))) f))))
-      (let [^I32 at (+ (sv-pk-head) (* r 2))]
-        (if (== f (vf-el))
-          (return (cells-at style at)))
-        (return (cells-at style (+ (cells-at style (+ at 1)) (- f 1)))))))
+  (if (>= (cells-len style) (sv-pk-head))
+    (let [^I32 m (cells-at style 0)]
+      (if (== m (sv-cl-magic))
+        (let [^I32 rn (cells-at style 1)]
+          (if (>= r rn)
+            (return (cells-at style (+ (+ (cells-at style 2) (* (- r rn) (sv-stride))) f))))
+          (let [^I32 e (sv-cl-el style r)]
+            (if (== f (vf-el))
+              (return e))
+            (let [^I32 c (sv-cl-cell style r e)]
+              (return (cells-at style (+ c (- f 1))))))))
+      (if (== m (sv-pk-magic))
+        (let [^I32 n (cells-at style 1)]
+          (if (>= r n)
+            (return (cells-at style (+ (+ (cells-at style 2) (* (- r n) (sv-stride))) f))))
+          (let [^I32 at (+ (sv-pk-head) (* r 2))]
+            (if (== f (vf-el))
+              (return (cells-at style at)))
+            (return (cells-at style (+ (cells-at style (+ at 1)) (- f 1)))))))))
   (return (cells-at style (+ (* r (sv-stride)) f))))
+
+(defn ^:pub ^I32 sv-at-of [^Cells style ^I32 r ^I32 el ^I32 f]
+  (comment "`sv-at`, from a reader that expects row r to be element el's (the")
+  (comment "walk, which asked for el's rows): no search when it is. The")
+  (comment "answer is `sv-at`'s either way.")
+  (if (== (sv-by-class style) 1)
+    (let [^I32 rn (cells-at style 1)
+          ^I32 ne (cells-at style 3)]
+      (if (and (< r rn) (and (>= el 0) (< el ne)))
+        (let [^I32 s0 (sv-cl-start style el)
+              ^:mut ^I32 s1 rn]
+          (if (< (+ el 1) ne)
+            (set s1 (sv-cl-start style (+ el 1))))
+          (if (and (>= r s0) (< r s1))
+            (do (if (== f (vf-el))
+                  (return el))
+                (let [^I32 c (sv-cl-cell style r el)]
+                  (return (cells-at style (+ c (- f 1)))))))))))
+  (return (sv-at style r f)))
+
+(defn ^:pub ^I32 sv-el-near [^Cells style ^I32 r ^I32 hint]
+  (comment "Row r's element (`sv-at`'s `vf-el`), `hint` a guess -- the")
+  (comment "element of the row before, for a reader walking the rows in order:")
+  (comment "no search when it or one of the next eight elements is it.")
+  (if (== (sv-by-class style) 1)
+    (let [^I32 rn (cells-at style 1)
+          ^I32 ne (cells-at style 3)]
+      (if (and (< r rn) (and (>= hint 0) (< hint ne)))
+        (let [^:mut ^I32 e hint
+              ^:mut ^I32 k 0]
+          (while (and (< k 8) (and (< (+ e 1) ne) (<= (sv-cl-start style (+ e 1)) r)))
+            (do (set e (+ e 1))
+                (set k (+ k 1))))
+          (if (<= (sv-cl-start style e) r)
+            (do (if (== (+ e 1) ne)
+                  (return e))
+                (if (> (sv-cl-start style (+ e 1)) r)
+                  (return e))))))))
+  (return (sv-at style r (vf-el))))
+
+(defn ^:pub ^I32 sv-row-base-of [^Cells style ^I32 r ^I32 el]
+  (comment "`sv-row-base`, from a reader that expects row r to be element el's.")
+  (if (== (sv-by-class style) 1)
+    (let [^I32 rn (cells-at style 1)
+          ^I32 ne (cells-at style 3)]
+      (if (and (< r rn) (and (>= el 0) (< el ne)))
+        (let [^I32 s0 (sv-cl-start style el)
+              ^:mut ^I32 s1 rn]
+          (if (< (+ el 1) ne)
+            (set s1 (sv-cl-start style (+ el 1))))
+          (if (and (>= r s0) (< r s1))
+            (return (sv-cl-cell style r el)))))))
+  (return (sv-row-base style r)))
 
 (defn ^:pub ^I32 sv-row-base [^Cells style ^I32 r]
   (comment "Where row r's `vf-prop` cell is: field f of the row is the cell")
@@ -150,8 +293,114 @@
     (let [^I32 n (cells-at style 1)]
       (if (>= r n)
         (return (+ (+ (cells-at style 2) (* (- r n) (sv-stride))) (vf-prop))))
+      (if (== (sv-by-class style) 1)
+        (let [^I32 e (sv-cl-el style r)]
+          (return (sv-cl-cell style r e))))
       (return (cells-at style (+ (+ (sv-pk-head) (* r 2)) 1)))))
   (return (+ (* r (sv-stride)) (vf-prop))))
+
+(defn ^:pub ^I32 sv-cl-rows [^:mut ^Cells style]
+  (comment "An arena with the directory an element (being packed, its blocks")
+  (comment "still apart and T nought; or finished) given D1624's directory a")
+  (comment "row instead, every row's number and fields as they were. Answers")
+  (comment "the rows.")
+  (if (== (sv-by-class style) 0)
+    (return 0))
+  (let [^Cells out (new-cells)
+        ^I32 h (sv-pk-head)
+        ^I32 w (sv-pk-width)
+        ^I32 n (cells-at style 1)
+        ^I32 t (cells-at style 2)
+        ^:mut ^I32 ne (quot (- (cells-len style) h) 2)
+        ^:mut ^I32 shift 0
+        ^:mut ^I32 x 0]
+    (if (> t 0)
+      (do (set ne (cells-at style 3))
+          (set shift (- (* n 2) (* ne 2)))))
+    (cells-push out (sv-pk-magic))
+    (if (> t 0)
+      (do (cells-push out n)
+          (cells-push out (+ t shift)))
+      (do (cells-push out 0)
+          (cells-push out 0)))
+    (cells-push out 0)
+    (while (< x ne)
+      (let [^I32 s0 (sv-cl-start style x)
+            ^I32 blk (cells-at style (+ (+ h (* x 2)) 1))
+            ^:mut ^I32 s1 n
+            ^:mut ^I32 j 0]
+        (if (< (+ x 1) ne)
+          (set s1 (sv-cl-start style (+ x 1))))
+        (while (< j (- s1 s0))
+          (do (cells-push out x)
+              (cells-push out (+ (+ blk (* j w)) shift))
+              (set j (+ j 1))))
+        (set x (+ x 1))))
+    (if (> t 0)
+      (let [^I32 from (+ h (* ne 2))]
+        (cells-append out style from (- (cells-len style) from))))
+    (cells-swap style out)
+    (cells-release out)
+    (return n)))
+
+(defn ^:pub ^I32 sv-cl-compact [^:mut ^Cells style]
+  (comment "A finished arena with D1624's directory given the directory an")
+  (comment "element where its rows allow it (above): every row's number and")
+  (comment "fields as they were, so an index over it stands. Answers 1 when")
+  (comment "it changed form.")
+  (if (< (cells-len style) (sv-pk-head))
+    (return 0))
+  (if (!= (cells-at style 0) (sv-pk-magic))
+    (return 0))
+  (let [^I32 h (sv-pk-head)
+        ^I32 w (sv-pk-width)
+        ^I32 n (cells-at style 1)
+        ^I32 t (cells-at style 2)
+        ^:mut ^I32 r 1
+        ^:mut ^I32 ok 1]
+    (if (== n 0)
+      (return 0))
+    (if (< (cells-at style h) 0)
+      (return 0))
+    (while (and (< r n) (== ok 1))
+      (let [^I32 e0 (cells-at style (+ h (* (- r 1) 2)))
+            ^I32 e1 (cells-at style (+ h (* r 2)))]
+        (if (< e1 e0)
+          (set ok 0))
+        (if (== e1 e0)
+          (if (!= (cells-at style (+ (+ h (* r 2)) 1))
+                  (+ (cells-at style (+ (+ h (* (- r 1) 2)) 1)) w))
+            (set ok 0)))
+        (set r (+ r 1))))
+    (if (== ok 0)
+      (return 0))
+    (let [^I32 ne (+ (cells-at style (+ h (* (- n 1) 2))) 1)]
+      (if (> ne n)
+        (return 0))
+      (let [^Cells out (new-cells)
+            ^I32 shift (- (* ne 2) (* n 2))
+            ^I32 from (+ h (* n 2))
+            ^:mut ^I32 at 0
+            ^:mut ^I32 q 0]
+        (cells-push out (sv-cl-magic))
+        (cells-push out n)
+        (cells-push out (+ t shift))
+        (cells-push out ne)
+        (while (< q n)
+          (let [^I32 e (cells-at style (+ h (* q 2)))]
+            (if (or (== q 0) (!= e (cells-at style (+ h (* (- q 1) 2)))))
+              (do (while (< at e)
+                    (do (cells-push out q)
+                        (cells-push out 0)
+                        (set at (+ at 1))))
+                  (cells-push out q)
+                  (cells-push out (+ (cells-at style (+ (+ h (* q 2)) 1)) shift))
+                  (set at (+ at 1))))
+            (set q (+ q 1))))
+        (cells-append out style from (- (cells-len style) from))
+        (cells-swap style out)
+        (cells-release out)
+        (return 1)))))
 
 (defn ^:pub ^I32 sv-add [^:mut ^Cells style ^I32 el ^I32 prop ^I32 origin
                          ^I32 overall ^I32 which ^I32 decl ^I32 wide
@@ -237,15 +486,61 @@
 (defn ^:pub ^I32 sv-ix-magic [] (return -1883001))
 (defn ^:pub ^I32 sv-ix-head [] (return 4))
 
+(defn ^:pub ^I32 sv-ix-shared-magic [] (return -1888002))
+
+;; D1888: AN ARENA WITH THE DIRECTORY AN ELEMENT ALREADY HOLDS THE STARTS, so
+;; its index is `[magic E C B M]`, M masks, the heads and the links: start(e)
+;; is the arena's (`sv-ix-start`), C its packed rows R. It stands while the
+;; arena keeps that directory; `sv-cl-rows` on a finished arena is followed by
+;; `sv-index` wherever it is called.
+;;
+;; A MASK A BLOCK ROW, the CPU D1883's range cost back (it walks an element's
+;; 6.82 rows where a chain walked its bucket's): bit `sv-ix-bit` of each
+;; property an element's run holds, at the run's first block row. A lookup
+;; whose bit its element's run does not hold skips the range for the chain
+;; past C, which is where the scan finds it too. M is the blocks' rows (27
+;; runs, 399 rows on the 2,000-page ledger), not the elements.
+(defn ^I32 sv-ix-bit [^I32 prop]
+  (comment "A property's bit of a run's mask: 30 of them, by its low bits.")
+  (let [^:mut ^I32 k (bit-and prop 31)]
+    (if (>= k 30) (set k (- k 30)))
+    (return (i32 (shl64 (i64 1) k)))))
+
 (defn ^:pub ^I32 sv-ix-ranged [^Cells index]
-  (comment "1 when `index` is the element-range form.")
+  (comment "1 when `index` is the element-range form, its own starts or the")
+  (comment "arena's.")
   (if (< (cells-len index) (sv-ix-head)) (return 0))
   (if (== (cells-at index 0) (sv-ix-magic)) (return 1))
+  (if (== (cells-at index 0) (sv-ix-shared-magic)) (return 1))
   (return 0))
 
 (defn ^I32 sv-ix-heads [^Cells index]
   (comment "Where a ranged index's chain heads start.")
+  (if (== (cells-at index 0) (sv-ix-shared-magic))
+    (return (+ (+ (sv-ix-head) 1) (cells-at index 4))))
   (return (+ (+ (sv-ix-head) (cells-at index 1)) 1)))
+
+(defn ^I32 sv-ix-start [^Cells style ^Cells index ^I32 e]
+  (comment "start(e) of a ranged index, e from 0 to E: the first covered row")
+  (comment "whose element is e or later.")
+  (if (== (cells-at index 0) (sv-ix-shared-magic))
+    (do (if (< e (cells-at index 1))
+          (return (sv-cl-start style e)))
+        (return (cells-at index 2))))
+  (return (cells-at index (+ (sv-ix-head) e))))
+
+(defn ^I32 sv-ix-holds [^Cells style ^Cells index ^I32 el ^I32 prop]
+  (comment "0 when element el's run (it has rows) holds no row of `prop`, by")
+  (comment "its mask; 1 when it may, and for an index without masks.")
+  (if (!= (cells-at index 0) (sv-ix-shared-magic))
+    (return 1))
+  (let [^I32 s0 (sv-cl-start style el)
+        ^I32 c (sv-cl-cell style s0 el)
+        ^I32 bstart (+ (sv-pk-head) (* (cells-at style 3) 2))
+        ^I32 m (cells-at index (+ (+ (sv-ix-head) 1) (quot (- c bstart) (sv-pk-width))))]
+    (if (== (bit-and m (sv-ix-bit prop)) 0)
+      (return 0))
+    (return 1)))
 
 (defn ^I32 sv-ix-links [^Cells index]
   (comment "Where a ranged index's links start: one a row past the covered.")
@@ -277,6 +572,66 @@
             (set r (- r 1))))))
   (return 0))
 
+(defn ^I32 sv-index-shared [^Cells style ^:mut ^Cells index ^I32 n]
+  (comment "`sv-index` over the directory an element: the arena's starts, the")
+  (comment "chains over its tail; the chains alone where the starts would be")
+  (comment "more cells than the rows they cover, as in `sv-index`.")
+  (let [^I32 covered (cells-at style 1)
+        ^I32 elements (cells-at style 3)
+        ^I32 tail (- n covered)
+        ^:mut ^I32 room (quot covered 16)]
+    (if (or (== covered 0) (> (+ elements 1) covered))
+      (return (sv-index-chains style index n)))
+    (if (< room tail) (set room tail))
+    (let [^I32 buckets (sv-ix-buckets room)
+          ^I32 w (sv-pk-width)
+          ^I32 bstart (+ (sv-pk-head) (* elements 2))
+          ^I32 nm (quot (- (cells-at style 2) bstart) w)
+          ^I32 mb (+ (sv-ix-head) 1)
+          ^Cells done (new-cells)
+          ^:mut ^I32 x 0
+          ^:mut ^I32 i 0]
+      (cells-push index (sv-ix-shared-magic))
+      (cells-push index elements)
+      (cells-push index covered)
+      (cells-push index buckets)
+      (cells-push index nm)
+      (cells-fill index nm 0)
+      (cells-fill done nm 0)
+      (comment "Each run's mask at its first block row; a run met again with")
+      (comment "no more rows than before adds nothing.")
+      (while (< x elements)
+        (let [^I32 s0 (sv-cl-start style x)
+              ^:mut ^I32 s1 covered]
+          (if (< (+ x 1) elements)
+            (set s1 (sv-cl-start style (+ x 1))))
+          (if (> s1 s0)
+            (let [^I32 c (sv-cl-cell style s0 x)
+                  ^I32 slot (quot (- c bstart) w)
+                  ^I32 k (- s1 s0)]
+              (if (> k (cells-at done slot))
+                (let [^:mut ^I32 j 0 ^:mut ^I32 m (cells-at index (+ mb slot))]
+                  (while (< j k)
+                    (do (set m (bit-or m (sv-ix-bit (cells-at style (+ c (* j w))))))
+                        (set j (+ j 1))))
+                  (cells-set index (+ mb slot) m)
+                  (cells-set done slot k)))))
+          (set x (+ x 1))))
+      (while (< i (+ buckets tail))
+        (do (cells-push index -1)
+            (set i (+ i 1))))
+      (let [^I32 hb (sv-ix-heads index)
+            ^I32 lb (+ hb buckets)
+            ^:mut ^I32 q (- n 1)]
+        (while (>= q covered)
+          (do (let [^I32 h (+ hb (sv-bucket (sv-at style q (vf-el))
+                                            (sv-at style q (vf-prop))
+                                            buckets))]
+                (cells-set index (+ lb (- q covered)) (cells-at index h))
+                (cells-set index h q))
+              (set q (- q 1)))))
+      (return 0))))
+
 (defn ^:pub ^I32 sv-index [^Cells style ^:mut ^Cells index]
   (comment "Build the index: by element range where the rows allow it")
   (comment "(D1883), else the chains. The caller passes the same arena to")
@@ -288,6 +643,8 @@
         ^:mut ^I32 stop 0]
     (if (== n 0)
       (return 0))
+    (if (== (sv-by-class style) 1)
+      (return (sv-index-shared style index n)))
     (while (and (< covered n) (== stop 0))
       (let [^I32 e (sv-at style covered (vf-el))]
         (if (< e last)
@@ -403,10 +760,10 @@
         (return 0)))
   (if (== (sv-ix-ranged index) 1)
     (do (if (and (>= el 0) (< el (cells-at index 1)))
-          (let [^I32 at (+ (sv-ix-head) el)
-                ^I32 from (cells-at index at)]
-            (if (< from (cells-at index (+ at 1)))
-              (return from))))
+          (let [^I32 from (sv-ix-start style index el)]
+            (if (< from (sv-ix-start style index (+ el 1)))
+              (if (== (sv-ix-holds style index el prop) 1)
+                (return from)))))
         (let [^I32 hb (sv-ix-heads index)
               ^I32 b (sv-bucket el prop (cells-at index 3))]
           (return (cells-at index (+ hb b))))))
@@ -424,12 +781,58 @@
           ^I32 hb (sv-ix-heads index)
           ^I32 lb (sv-ix-links index)]
       (if (< r covered)
-        (do (if (< (+ r 1) (cells-at index (+ (+ (sv-ix-head) el) 1)))
+        (do (if (< (+ r 1) (sv-ix-start style index (+ el 1)))
               (return (+ r 1)))
             (let [^I32 b (sv-bucket el prop (cells-at index 3))]
               (return (cells-at index (+ hb b))))))
       (return (cells-at index (+ lb (- r covered))))))
   (return (cells-at index (+ (+ (cells-at index 0) 1) r))))
+
+(defn ^I32 sv-ix-run-of [^Cells index ^I32 el]
+  (comment "1 when the index takes the arena's starts (D1888) and has el.")
+  (if (< (cells-len index) (sv-ix-head))
+    (return 0))
+  (if (!= (cells-at index 0) (sv-ix-shared-magic))
+    (return 0))
+  (if (and (>= el 0) (< el (cells-at index 1)))
+    (return 1))
+  (return 0))
+
+(defn ^I32 sv-ix-chain [^Cells index ^I32 el ^I32 prop]
+  (comment "The first chained row past the covered ones for (el, prop), or -1.")
+  (let [^I32 hb (sv-ix-heads index)
+        ^I32 nb (cells-at index 3)
+        ^I32 b (sv-bucket el prop nb)]
+    (return (cells-at index (+ hb b)))))
+
+(defn ^I32 sv-find-run [^Cells style ^Cells index ^I32 el ^I32 prop
+                        ^I32 origin ^I32 overall]
+  (comment "`sv-find` over element el's own rows, read in its run's block")
+  (comment "(fields after the element at `vf-prop` - 1 on): the row, or -1.")
+  (let [^I32 s0 (sv-cl-start style el)
+        ^I32 ne (cells-at index 1)
+        ^:mut ^I32 s1 (cells-at index 2)]
+    (if (< (+ el 1) ne)
+      (set s1 (sv-cl-start style (+ el 1))))
+    (if (>= s0 s1)
+      (return -1))
+    (if (== (sv-ix-holds style index el prop) 0)
+      (return -1))
+    (let [^I32 w (sv-pk-width)
+          ^I32 fo (- (vf-overall) (vf-prop))
+          ^I32 fg (- (vf-origin) (vf-prop))
+          ^:mut ^I32 c (sv-cl-cell style s0 el)
+          ^:mut ^I32 r s0]
+      (while (< r s1)
+        (do (if (== (cells-at style c) prop)
+              (if (== (cells-at style (+ c fo)) overall)
+                (if (== overall 1)
+                  (return r)
+                  (if (== (cells-at style (+ c fg)) origin)
+                    (return r)))))
+            (set r (+ r 1))
+            (set c (+ c w))))
+      (return -1))))
 
 (defn ^:pub ^I32 sv-find [^Cells style ^Cells index ^I32 el ^I32 prop
                           ^I32 origin ^I32 overall]
@@ -445,14 +848,22 @@
   (comment "THE MATCH IS UNIQUE, which is why the order does not matter:")
   (comment "the caller adds at most one row per (element, property) for the")
   (comment "cascade's winner, one per origin, and one per rank.")
-  (let [^:mut ^I32 r (sv-first style index el prop)]
+  (comment "D1888: an element's own rows read in its run's block, the tail")
+  (comment "past them by the chain as before (`sv-find-run`).")
+  (let [^:mut ^I32 r -1]
+    (if (== (sv-ix-run-of index el) 1)
+      (let [^I32 hit (sv-find-run style index el prop origin overall)]
+        (if (>= hit 0)
+          (return hit))
+        (set r (sv-ix-chain index el prop)))
+      (set r (sv-first style index el prop)))
     (while (>= r 0)
-      (do (if (== (sv-at style r (vf-el)) el)
-            (if (== (sv-at style r (vf-prop)) prop)
-              (if (== (sv-at style r (vf-overall)) overall)
+      (do (if (== (sv-at-of style r el (vf-el)) el)
+            (if (== (sv-at-of style r el (vf-prop)) prop)
+              (if (== (sv-at-of style r el (vf-overall)) overall)
                 (if (== overall 1)
                   (return r)
-                  (if (== (sv-at style r (vf-origin)) origin)
+                  (if (== (sv-at-of style r el (vf-origin)) origin)
                     (return r))))))
           (set r (sv-step style index r el prop))))
     (return -1)))
@@ -473,14 +884,43 @@
     (return 1)))
 
 (defn ^:pub ^I32 sv-pack-start [^:mut ^Cells style ^:mut ^Cells heads ^I32 runs]
+  (comment "D1888: the directory an element first; `sv-pk-dir` turns it into")
+  (comment "D1624's the first time the rows are not grouped so.")
   (cells-drop style 0)
-  (cells-push style (sv-pk-magic))
+  (cells-push style (sv-cl-magic))
   (cells-fill style 3 0)
   (let [^:mut ^I32 buckets 16]
     (while (and (< buckets runs) (< buckets 16777216))
       (set buckets (* buckets 2)))
     (cells-drop heads 0)
     (return (cells-fill heads buckets -1))))
+
+(defn ^I32 sv-pk-dir [^:mut ^Cells style ^I32 e ^I32 found ^I32 k]
+  (comment "Element e's k rows, whose run is the block at `found`, entered in")
+  (comment "the directory being packed: as a start and a block where e comes")
+  (comment "after every element so far (D1888), else a cell pair a row.")
+  (if (== (cells-at style 0) (sv-cl-magic))
+    (let [^I32 have (quot (- (cells-len style) (sv-pk-head)) 2)]
+      (if (or (< e have) (< e 0))
+        (sv-cl-rows style))))
+  (if (== (cells-at style 0) (sv-cl-magic))
+    (let [^I32 r0 (cells-at style 1)
+          ^:mut ^I32 at (quot (- (cells-len style) (sv-pk-head)) 2)]
+      (while (< at e)
+        (do (cells-push style r0)
+            (cells-push style 0)
+            (set at (+ at 1))))
+      (cells-push style r0)
+      (cells-push style found)
+      (cells-set style 1 (+ r0 k))
+      (return k)))
+  (let [^I32 w (sv-pk-width)
+        ^:mut ^I32 j 0]
+    (while (< j k)
+      (do (cells-push style e)
+          (cells-push style (+ found (* j w)))
+          (set j (+ j 1)))))
+  (return k))
 
 (defn ^:pub ^I32 sv-pack-batch [^Cells dense ^:mut ^Cells style ^:mut ^Cells blocks
                                 ^:mut ^Cells heads ^:mut ^Cells chain]
@@ -522,15 +962,32 @@
                   (cells-push chain k)
                   (cells-push chain (cells-at heads b))
                   (cells-set heads b link)))))
-        (let [^:mut ^I32 j3 0]
-          (while (< j3 k)
-            (do (cells-push style e)
-                (cells-push style (+ found (* j3 w)))
-                (set j3 (+ j3 1)))))
+        (sv-pk-dir style e found k)
         (set r (+ r k))))
     (return n)))
 
+(defn ^I32 sv-cl-end [^:mut ^Cells style ^Cells blocks ^:mut ^Cells index]
+  (comment "`sv-pack-end` for the directory an element: the blocks appended,")
+  (comment "each element's block offset moved past the directory; D1624's")
+  (comment "directory instead when it is no larger (more elements than rows).")
+  (let [^I32 base (cells-len style)
+        ^I32 ne (quot (- base (sv-pk-head)) 2)
+        ^I32 n (cells-at style 1)
+        ^:mut ^I32 at (+ (sv-pk-head) 1)]
+    (let [^I32 tail (cells-append style blocks 0 (cells-len blocks))]
+      (cells-set style 2 tail)
+      (cells-set style 3 ne))
+    (while (< at base)
+      (do (cells-set style at (+ base (cells-at style at)))
+          (set at (+ at 2))))
+    (if (or (> ne n) (== n 0))
+      (sv-cl-rows style))
+    (sv-index style index)
+    (return n)))
+
 (defn ^:pub ^I32 sv-pack-end [^:mut ^Cells style ^Cells blocks ^:mut ^Cells index]
+  (if (== (sv-by-class style) 1)
+    (return (sv-cl-end style blocks index)))
   (let [^I32 base (cells-len style) ^I32 n (quot (- base (sv-pk-head)) 2)
         ^:mut ^I32 at (+ (sv-pk-head) 1)]
     (comment "Append before adding offsets so the port checks the total first.")
@@ -597,10 +1054,10 @@
         ^:mut ^I32 best -1
         ^:mut ^I32 seen -1]
     (while (>= i 0)
-      (do (if (== (sv-at style i (vf-overall)) 2)
-            (if (== (sv-at style i (vf-el)) el)
-              (if (== (sv-at style i (vf-prop)) prop)
-                (let [^I32 k (sv-at style i (vf-rank))]
+      (do (if (== (sv-at-of style i el (vf-overall)) 2)
+            (if (== (sv-at-of style i el (vf-el)) el)
+              (if (== (sv-at-of style i el (vf-prop)) prop)
+                (let [^I32 k (sv-at-of style i el (vf-rank))]
                   (if (== (cc-rank-above k) above)
                     (let [^I32 l (cc-rank-layer k)]
                       (if (< l lay)
@@ -686,7 +1143,7 @@
                   (set at (flat-parent nodes at))
                   (set ceiling -1)
                   (set lrank -1))
-              (let [^I32 w (sv-at style row (vf-wide))]
+              (let [^I32 w (sv-at-of style row at (vf-wide))]
                 (if (< w 0)
                   (return row))
                 (if (== w (wk-initial))
@@ -702,10 +1159,10 @@
                   ;; next turn of the loop because the answer decides which
                   ;; of the two moves this is, and the row that named the
                   ;; origin is in hand only now.
-                  (let [^I32 k (sv-at style row (vf-rank))]
+                  (let [^I32 k (sv-at-of style row at (vf-rank))]
                     (if (>= (layer-below style index at prop k) 0)
                       (set lrank k)
-                      (let [^I32 o (sv-at style row (vf-origin))]
+                      (let [^I32 o (sv-at-of style row at (vf-origin))]
                         (if (== (below o ceiling) 1)
                           (do (set ceiling o)
                               (set lrank -1))
@@ -728,7 +1185,7 @@
                   ;; a mutation, the gate did not go red, it HUNG. A gate
                   ;; that hangs says less than one that fails, so the
                   ;; invariant is checked rather than assumed.
-                  (let [^I32 o (sv-at style row (vf-origin))]
+                  (let [^I32 o (sv-at-of style row at (vf-origin))]
                     (if (== (below o ceiling) 1)
                       (do (set ceiling o)
                           (set lrank -1))

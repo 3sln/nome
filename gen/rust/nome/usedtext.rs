@@ -1672,15 +1672,54 @@ pub fn ut_sparse_base() -> i32 {
 pub fn ut_sparse_width() -> i32 {
     return 63;
 }
-pub fn ut_sparse_end(rows: &mut crate::port::Cells) -> i32 {
+pub fn ut_sparse_class_magic() -> i32 {
+    return -1889001;
+}
+pub fn ut_sparse_head(rows: &mut crate::port::Cells) -> i32 {
     let n: i32 = crate::port::cells_len(rows);
     if n < 3 {
         return -1;
     }
-    if crate::port::cells_at(rows, n - 1) != -1156001 {
+    let m: i32 = crate::port::cells_at(rows, n - 1);
+    if (m == -1156001) || (m == ut_sparse_class_magic()) {
+        return crate::port::cells_at(rows, n - 3);
+    }
+    return -1;
+}
+pub fn ut_sparse_by_class(rows: &mut crate::port::Cells) -> i32 {
+    let n: i32 = crate::port::cells_len(rows);
+    if n < 3 {
+        return 0;
+    }
+    if crate::port::cells_at(rows, n - 1) == ut_sparse_class_magic() {
+        return 1;
+    }
+    return 0;
+}
+pub fn ut_sparse_step(rows: &mut crate::port::Cells) -> i32 {
+    if ut_sparse_by_class(rows) == 1 {
+        return 6;
+    }
+    return 5;
+}
+pub fn ut_sparse_n(rows: &mut crate::port::Cells) -> i32 {
+    if ut_sparse_head(rows) < 0 {
+        return 0;
+    }
+    return crate::port::cells_at(rows, crate::port::cells_len(rows) - 2);
+}
+pub fn ut_sparse_node(rows: &mut crate::port::Cells, at: i32) -> i32 {
+    if ut_sparse_by_class(rows) == 1 {
+        return crate::port::cells_at(rows, at + 5);
+    }
+    return crate::port::cells_at(rows, at);
+}
+pub fn ut_sparse_end(rows: &mut crate::port::Cells) -> i32 {
+    let h: i32 = ut_sparse_head(rows);
+    if h < 0 {
         return -1;
     }
-    return crate::port::cells_at(rows, n - 3) + (crate::port::cells_at(rows, n - 2) * 5);
+    return h + (ut_sparse_n(rows) * ut_sparse_step(rows));
 }
 pub fn ut_sparse_push_presence(mut rows: &mut crate::port::Cells, start: i32, count: i32) -> i32 {
     let at: i32 = crate::port::cells_len(rows);
@@ -1796,26 +1835,25 @@ pub fn ut_sparse_any(rows: &mut crate::port::Cells, slot: i32) -> i32 {
         }
     }
     let end: i32 = ut_sparse_end(rows);
+    let st: i32 = ut_sparse_step(rows);
     if end < 0 {
         return 0;
     }
-    let mut at: i32 = crate::port::cells_at(rows, crate::port::cells_len(rows) - 3);
+    let mut at: i32 = ut_sparse_head(rows);
     while at < end {
         if crate::port::cells_at(rows, at + 1) == slot {
             return 1;
         }
-        at += 5;
+        at += st;
     }
     return 0;
 }
 pub fn ut_dense_len(rows: &mut crate::port::Cells) -> i32 {
-    let n: i32 = crate::port::cells_len(rows);
-    if n >= 3 {
-        if crate::port::cells_at(rows, n - 1) == -1156001 {
-            return crate::port::cells_at(rows, n - 3);
-        }
+    let h: i32 = ut_sparse_head(rows);
+    if h >= 0 {
+        return h;
     }
-    return n;
+    return crate::port::cells_len(rows);
 }
 pub fn ut_index_magic() -> i32 {
     return -1157001;
@@ -1902,6 +1940,60 @@ pub fn ut_writer_code(rows: &mut crate::port::Cells, el: i32, w: i32) -> i32 {
     }
     return w;
 }
+pub fn ut_sparse_key(rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // The key node `el`'s sparse rows are under: `el`, or by block its
+    // block (-1 when the index gives it none).
+    if ut_sparse_by_class(rows) == 1 {
+        return ut_node_block(rows, el);
+    }
+    return el;
+}
+pub fn ut_sparse_mine(rows: &mut crate::port::Cells, at: i32, el: i32) -> i32 {
+    // 1 when the sparse row at `at` is one of node `el`'s.
+    let key: i32 = ut_sparse_key(rows, el);
+    if key < 0 {
+        return 0;
+    }
+    if crate::port::cells_at(rows, at) == key {
+        return 1;
+    }
+    return 0;
+}
+pub fn ut_sparse_lower(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
+    // Where node `el`'s first sparse row of `slot` or a later slot is,
+    // or -1 when it has none: the rows are by key, then slot.
+    let start: i32 = ut_sparse_head(rows);
+    let key: i32 = ut_sparse_key(rows, el);
+    let st: i32 = ut_sparse_step(rows);
+    let count: i32 = ut_sparse_n(rows);
+    let mut lo: i32 = 0;
+    let mut hi: i32 = count;
+    if (start < 0) || (key < 0) {
+        return -1;
+    }
+    while lo < hi {
+        let mid: i32 = (lo + hi) / 2;
+        let at: i32 = start + (mid * st);
+        let owner: i32 = crate::port::cells_at(rows, at);
+        if (owner < key) || ((owner == key) && (crate::port::cells_at(rows, at + 1) < slot)) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if lo < count {
+        let at: i32 = start + (lo * st);
+        if crate::port::cells_at(rows, at) == key {
+            return at;
+        }
+    }
+    return -1;
+}
+pub fn ut_sparse_writer(rows: &mut crate::port::Cells, at: i32, el: i32) -> i32 {
+    // The writer cell of node `el`'s sparse row at `at` as the node
+    // rows held it: a node, or -1.
+    return ut_writer_cell(rows, at + 2, el);
+}
 pub fn ut_node_count(rows: &mut crate::port::Cells) -> i32 {
     if ut_indexed(rows) == 1 {
         return crate::port::cells_at(rows, 2);
@@ -1912,15 +2004,19 @@ pub(crate) fn ut_at_sparse(rows: &mut crate::port::Cells, el: i32, slot: i32) ->
     // `ut-at` for a slot past the dense 125: the sparse rows' search.
     // D1517: its own function, so `ut-at`'s dense read stays small.
     let sparse_length: i32 = crate::port::cells_len(rows);
+    let mut st: i32 = 5;
     if sparse_length < 3 {
         return -1;
     }
-    if crate::port::cells_at(rows, sparse_length - 1) != -1156001 {
+    let magic: i32 = crate::port::cells_at(rows, sparse_length - 1);
+    if magic == ut_sparse_class_magic() {
+        st = 6;
+    } else if magic != -1156001 {
         return -1;
     }
     let start: i32 = crate::port::cells_at(rows, sparse_length - 3);
     let records: i32 = crate::port::cells_at(rows, sparse_length - 2);
-    let table: i32 = start + (records * 5);
+    let table: i32 = start + (records * st);
     let width: i32 = (sparse_length - 3) - table;
     let overlay: i32 = ut_overlay_presence(rows);
     let k: i32 = slot - ut_sparse_base();
@@ -1948,15 +2044,22 @@ pub(crate) fn ut_at_sparse(rows: &mut crate::port::Cells, el: i32, slot: i32) ->
             return -1;
         }
     }
+    let mut key: i32 = el;
+    if st == 6 {
+        key = ut_node_block(rows, el);
+    }
+    if key < 0 {
+        return -1;
+    }
     while lo <= hi {
         let mid: i32 = (lo + hi) / 2;
-        let rec: i32 = start + (mid * 5);
+        let rec: i32 = start + (mid * st);
         let node: i32 = crate::port::cells_at(rows, rec);
         let field: i32 = crate::port::cells_at(rows, rec + 1);
-        if (node == el) && (field == slot) {
+        if (node == key) && (field == slot) {
             return rec + 2;
         }
-        if (node < el) || ((node == el) && (field < slot)) {
+        if (node < key) || ((node == key) && (field < slot)) {
             lo = mid + 1;
         } else {
             hi = mid - 1;
@@ -2038,6 +2141,150 @@ pub fn ut_local_empty(mut out: &mut crate::port::Cells) -> i32 {
         s += 1;
     }
     return first;
+}
+pub fn ut_sparse_unclass(rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // D1889: `rows`' sparse rows by block pushed onto `out` as the node
+    // rows they stand for -- each filled node its block's rows, the
+    // writers as nodes again -- then the presence table and the start;
+    // the caller pushes the trailer's magic. Answers the rows' count.
+    let tail: i32 = crate::port::cells_len(out);
+    let end: i32 = ut_sparse_end(rows);
+    let nn: i32 = ut_node_count(rows);
+    let mut count: i32 = 0;
+    let mut el: i32 = 0;
+    while el < nn {
+        let mut at: i32 = ut_sparse_lower(rows, el, 0);
+        if at >= 0 {
+            let key: i32 = crate::port::cells_at(rows, at);
+            while (at < end) && (crate::port::cells_at(rows, at) == key) {
+                crate::port::cells_push(out, el);
+                crate::port::cells_push(out, crate::port::cells_at(rows, at + 1));
+                crate::port::cells_push(out, crate::port::cells_at(rows, at + 2));
+                crate::port::cells_push(out, crate::port::cells_at(rows, at + 3));
+                crate::port::cells_push(out, ut_sparse_writer(rows, at, el));
+                count += 1;
+                at += 6;
+            }
+        }
+        el += 1;
+    }
+    let mut i: i32 = end;
+    while i < (crate::port::cells_len(rows) - 3) {
+        crate::port::cells_push(out, crate::port::cells_at(rows, i));
+        i += 1;
+    }
+    crate::port::cells_push(out, tail);
+    return count;
+}
+pub fn ut_sparse_classify(mut rows: &mut crate::port::Cells) -> i32 {
+    // D1889: an indexed table's node rows keyed by block instead, where
+    // every node of a block has the same rows, writers as distances
+    // (above); else nothing changes. The caller keeps a table with a
+    // mixed text by node (`ul-settle` rewrites such a row for its node).
+    // Answers 1 when the rows were keyed by block.
+    if ut_indexed(rows) == 0 {
+        return 0;
+    }
+    if ut_sparse_by_class(rows) == 1 {
+        return 0;
+    }
+    let h: i32 = ut_sparse_head(rows);
+    if h < 0 {
+        return 0;
+    }
+    let count: i32 = ut_sparse_n(rows);
+    let end: i32 = h + (count * 5);
+    let nn: i32 = ut_node_count(rows);
+    let bstart: i32 = ut_blocks_start(rows);
+    let bsize: i32 = ut_block_size();
+    let nb: i32 = (h - bstart) / bsize;
+    let first: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let many: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut q: i32 = h;
+    let mut el: i32 = 0;
+    let mut last: i32 = -1;
+    let mut ok: i32 = 1;
+    if (nb * bsize) != (h - bstart) {
+        return 0;
+    }
+    crate::port::cells_fill(first, nb, -1);
+    crate::port::cells_fill(many, nb, 0);
+    while (el < nn) && (ok == 1) {
+        let b: i32 = ut_node_block(rows, el);
+        let mut q2: i32 = q;
+        while (q2 < end) && (crate::port::cells_at(rows, q2) == el) {
+            q2 += 5;
+        }
+        if b < 0 {
+            ok = 0;
+        } else {
+            let k: i32 = ((b - 1) - bstart) / bsize;
+            let own: i32 = (q2 - q) / 5;
+            if crate::port::cells_at(first, k) < 0 {
+                if b <= last {
+                    ok = 0;
+                }
+                last = b;
+                crate::port::cells_set(first, k, crate::port::cells_len(out) / 6);
+                crate::port::cells_set(many, k, own);
+                let mut r: i32 = q;
+                while r < q2 {
+                    crate::port::cells_push(out, b);
+                    crate::port::cells_push(out, crate::port::cells_at(rows, r + 1));
+                    crate::port::cells_push(out, crate::port::cells_at(rows, r + 2));
+                    crate::port::cells_push(out, crate::port::cells_at(rows, r + 3));
+                    crate::port::cells_push(out, ut_writer_code(rows, el, crate::port::cells_at(rows, r + 4)));
+                    crate::port::cells_push(out, el);
+                    r += 5;
+                }
+            } else if crate::port::cells_at(many, k) != own {
+                ok = 0;
+            } else {
+                let mut r2: i32 = q;
+                let mut o: i32 = crate::port::cells_at(first, k) * 6;
+                while (r2 < q2) && (ok == 1) {
+                    if (crate::port::cells_at(out, o + 1) != crate::port::cells_at(rows, r2 + 1)) || ((crate::port::cells_at(out, o + 2) != crate::port::cells_at(rows, r2 + 2)) || (crate::port::cells_at(out, o + 3) != crate::port::cells_at(rows, r2 + 3))) {
+                        ok = 0;
+                    }
+                    if crate::port::cells_at(out, o + 4) != ut_writer_code(rows, el, crate::port::cells_at(rows, r2 + 4)) {
+                        ok = 0;
+                    }
+                    r2 += 5;
+                    o += 6;
+                }
+            }
+        }
+        q = q2;
+        el += 1;
+    }
+    if q != end {
+        ok = 0;
+    }
+    if ok == 0 {
+        return 0;
+    }
+    let presence: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = end;
+    while i < (crate::port::cells_len(rows) - 3) {
+        crate::port::cells_push(presence, crate::port::cells_at(rows, i));
+        i += 1;
+    }
+    crate::port::cells_drop(rows, h);
+    i = 0;
+    while i < crate::port::cells_len(out) {
+        crate::port::cells_push(rows, crate::port::cells_at(out, i));
+        i += 1;
+    }
+    i = 0;
+    while i < crate::port::cells_len(presence) {
+        crate::port::cells_push(rows, crate::port::cells_at(presence, i));
+        i += 1;
+    }
+    crate::port::cells_push(rows, h);
+    crate::port::cells_push(rows, crate::port::cells_len(out) / 6);
+    crate::port::cells_push(rows, ut_sparse_class_magic());
+    return 1;
 }
 pub fn ut_local(rows: &mut crate::port::Cells, count: i32, own: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // `rows` for `count` nodes as an indexed table on `out`, each node
@@ -2144,16 +2391,23 @@ pub fn ut_local(rows: &mut crate::port::Cells, count: i32, own: &mut crate::port
         }
         k += 1;
     }
-    // The sparse rows and their trailer, the start moved.
+    // The sparse rows and their trailer, the start moved; rows by
+    // block (D1889) given back a node's own, as the copy's readers
+    // and its private blocks need.
     if dense < crate::port::cells_len(rows) {
         let tail: i32 = crate::port::cells_len(out);
-        let mut i: i32 = dense;
-        while i < (crate::port::cells_len(rows) - 3) {
-            crate::port::cells_push(out, crate::port::cells_at(rows, i));
-            i += 1;
+        if ut_sparse_by_class(rows) == 1 {
+            let cnt: i32 = ut_sparse_unclass(rows, out);
+            crate::port::cells_push(out, cnt);
+        } else {
+            let mut i: i32 = dense;
+            while i < (crate::port::cells_len(rows) - 3) {
+                crate::port::cells_push(out, crate::port::cells_at(rows, i));
+                i += 1;
+            }
+            crate::port::cells_push(out, tail);
+            crate::port::cells_push(out, crate::port::cells_at(rows, crate::port::cells_len(rows) - 2));
         }
-        crate::port::cells_push(out, tail);
-        crate::port::cells_push(out, crate::port::cells_at(rows, crate::port::cells_len(rows) - 2));
         crate::port::cells_push(out, -1156001);
     }
     return crate::port::cells_len(out) - crate::port::cells_len(rows);
@@ -4286,24 +4540,22 @@ pub fn ut_any_clip(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
     if cached >= 0 {
         return cached;
     }
-    let n: i32 = crate::port::cells_len(rows);
-    if n < 3 {
-        return 0;
-    }
-    if crate::port::cells_at(rows, n - 1) != -1156001 {
+    let st: i32 = ut_sparse_step(rows);
+    if ut_sparse_head(rows) < 0 {
         return 0;
     }
     if ut_sparse_count(rows, us_clip_path()) == 0 {
         return 0;
     }
-    let mut at: i32 = crate::port::cells_at(rows, n - 3);
+    let mut at: i32 = ut_sparse_head(rows);
     while at < ut_sparse_end(rows) {
+        let owner: i32 = ut_sparse_node(rows, at);
         if crate::port::cells_at(rows, at + 1) == us_clip_path() {
-            if ut_clip_active(t, rows, crate::port::cells_at(rows, at)) == 1 {
+            if ut_clip_active(t, rows, owner) == 1 {
                 return 1;
             }
         }
-        at += 5;
+        at += st;
     }
     return 0;
 }
@@ -4344,11 +4596,8 @@ pub fn ut_any_mask(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
     if cached >= 0 {
         return cached;
     }
-    let n: i32 = crate::port::cells_len(rows);
-    if n < 3 {
-        return 0;
-    }
-    if crate::port::cells_at(rows, n - 1) != -1156001 {
+    let st: i32 = ut_sparse_step(rows);
+    if ut_sparse_head(rows) < 0 {
         return 0;
     }
     if ut_sparse_count(rows, us_mask_image()) == 0 {
@@ -4356,19 +4605,20 @@ pub fn ut_any_mask(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
             return 0;
         }
     }
-    let mut at: i32 = crate::port::cells_at(rows, n - 3);
+    let mut at: i32 = ut_sparse_head(rows);
     while at < ut_sparse_end(rows) {
+        let owner: i32 = ut_sparse_node(rows, at);
         if crate::port::cells_at(rows, at + 1) == us_mask_image() {
-            if ut_mask_image_active(t, rows, crate::port::cells_at(rows, at)) == 1 {
+            if ut_mask_image_active(t, rows, owner) == 1 {
                 return 1;
             }
         }
         if crate::port::cells_at(rows, at + 1) == us_mask_border_source() {
-            if ut_mask_border_active(t, rows, crate::port::cells_at(rows, at)) == 1 {
+            if ut_mask_border_active(t, rows, owner) == 1 {
                 return 1;
             }
         }
-        at += 5;
+        at += st;
     }
     return 0;
 }
@@ -4398,21 +4648,18 @@ pub fn ut_any_blend(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
     if cached >= 0 {
         return cached;
     }
-    let n: i32 = crate::port::cells_len(rows);
-    if n < 3 {
-        return 0;
-    }
-    if crate::port::cells_at(rows, n - 1) != -1156001 {
+    let st: i32 = ut_sparse_step(rows);
+    if ut_sparse_head(rows) < 0 {
         return 0;
     }
     if (ut_sparse_count(rows, us_mix_blend_mode()) == 0) && (ut_sparse_count(rows, us_isolation()) == 0) {
         return 0;
     }
-    let mut at: i32 = crate::port::cells_at(rows, n - 3);
+    let mut at: i32 = ut_sparse_head(rows);
     let end: i32 = ut_sparse_end(rows);
     while at < end {
         let slot: i32 = crate::port::cells_at(rows, at + 1);
-        let el: i32 = crate::port::cells_at(rows, at);
+        let el: i32 = ut_sparse_node(rows, at);
         if slot == us_mix_blend_mode() {
             if ut_blend_mode(t, rows, el) > 0 {
                 return 1;
@@ -4423,7 +4670,7 @@ pub fn ut_any_blend(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
                 return 1;
             }
         }
-        at += 5;
+        at += st;
     }
     return 0;
 }
@@ -4444,11 +4691,7 @@ pub fn ut_image_plain(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
 pub fn ut_any_image_plain(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
     // B23: 0 when no element has an `image-orientation` row at all, so
     // emission need not ask each picture's element (`ut-image-plain`).
-    let n: i32 = crate::port::cells_len(rows);
-    if n < 3 {
-        return 0;
-    }
-    if crate::port::cells_at(rows, n - 1) != -1156001 {
+    if ut_sparse_head(rows) < 0 {
         return 0;
     }
     if ut_sparse_count(rows, us_image_orientation()) == 0 {

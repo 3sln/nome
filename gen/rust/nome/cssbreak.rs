@@ -34,11 +34,7 @@ pub fn cb_chain_needed(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crat
     return 0;
 }
 pub fn cb_optional(rows: &mut crate::port::Cells) -> i32 {
-    let n: i32 = crate::port::cells_len(rows);
-    if n < 3 {
-        return 0;
-    }
-    if crate::port::cells_at(rows, n - 1) != -1156001 {
+    if ut_sparse_head(rows) < 0 {
         return 0;
     }
     let c133: i32 = ut_sparse_count(rows, 133);
@@ -49,15 +45,16 @@ pub fn cb_optional(rows: &mut crate::port::Cells) -> i32 {
             return 0;
         }
     }
-    let mut at: i32 = crate::port::cells_at(rows, n - 3);
-    let count: i32 = crate::port::cells_at(rows, n - 2);
+    let mut at: i32 = ut_sparse_head(rows);
+    let count: i32 = ut_sparse_n(rows);
+    let st: i32 = ut_sparse_step(rows);
     let mut i: i32 = 0;
     while i < count {
         let slot: i32 = crate::port::cells_at(rows, at + 1);
         if (slot >= 133) && (slot <= 135) {
             return 1;
         }
-        at += 5;
+        at += st;
         i += 1;
     }
     return 0;

@@ -413,7 +413,7 @@ func loGcx(gcx *port.Cells, newid *port.Cells, nn int32) int32 {
 	return 1
 }
 
-func loStyle(style *port.Cells, index *port.Cells, own *port.Cells, newid *port.Cells, nn int32, groups int32, rstart *port.Cells) int32 {
+func loStyleRows(style *port.Cells, index *port.Cells, own *port.Cells, newid *port.Cells, nn int32, groups int32, rstart *port.Cells) int32 {
 	ownV := own.V
 	newidV := newid.V
 	// The style arena: every row's element renumbered and the rows
@@ -535,6 +535,18 @@ func loStyle(style *port.Cells, index *port.Cells, own *port.Cells, newid *port.
 		r += 1
 	}
 	computed.SvPack(dense2, style, index)
+	return n
+}
+
+func loStyle(style *port.Cells, index *port.Cells, own *port.Cells, newid *port.Cells, nn int32, groups int32, rstart *port.Cells) int32 {
+	// `lo-style-rows` over D1624's directory a row: an arena with the
+	// directory an element (D1888) is given that one first and gets its
+	// own back after, where the new order allows, with its index.
+	computed.SvClRows(style)
+	var n int32 = loStyleRows(style, index, own, newid, nn, groups, rstart)
+	if computed.SvClCompact(style) == 1 {
+		computed.SvIndex(style, index)
+	}
 	return n
 }
 
@@ -1246,7 +1258,7 @@ func loCutPrefix(arena *port.Cells, keep int32) int32 {
 	return n - keep
 }
 
-func loCutStyle(style *port.Cells, index *port.Cells, r0 int32) int32 {
+func loCutStyleRows(style *port.Cells, index *port.Cells, r0 int32) int32 {
 	// The style arena cut to its first `r0` rows -- packed (D1624): the
 	// head, the index's first `r0` entries and the shared blocks they
 	// name, which come before every later row's (the block order) -- and
@@ -1303,6 +1315,21 @@ func loCutStyle(style *port.Cells, index *port.Cells, r0 int32) int32 {
 	port.CellsRelease(kept)
 	port.CellsRelease(index)
 	computed.SvIndex(style, index)
+	return before - (port.CellsLen(style) + port.CellsLen(index))
+}
+
+func loCutStyle(style *port.Cells, index *port.Cells, r0 int32) int32 {
+	// `lo-cut-style-rows`, as `lo-style` wraps `lo-style-rows` (D1888).
+	// Answers the cells given back, against the arena as it came.
+	var before int32 = port.CellsLen(style) + port.CellsLen(index)
+	if r0 >= computed.SvCount(style) {
+		return 0
+	}
+	computed.SvClRows(style)
+	loCutStyleRows(style, index, r0)
+	if computed.SvClCompact(style) == 1 {
+		computed.SvIndex(style, index)
+	}
 	return before - (port.CellsLen(style) + port.CellsLen(index))
 }
 

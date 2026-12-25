@@ -2290,8 +2290,7 @@ func mgCloneSparse(dnodes *port.Cells, t []byte, rows *port.Cells, nodes *port.C
 	if dend < 0 {
 		return 0
 	}
-	var dstart int32 = rowsV[int32(len(rowsV))-3]
-	var drecs int32 = rowsV[int32(len(rowsV))-2]
+	var dst int32 = usedtext.UtSparseStep(rows)
 	var n int32 = int32(len(pairsV)) / 2
 	var start int32 = port.CellsLen(mrows)
 	var mark *port.Cells = port.NewCells()
@@ -2313,19 +2312,9 @@ func mgCloneSparse(dnodes *port.Cells, t []byte, rows *port.Cells, nodes *port.C
 	for i < n {
 		var o int32 = pairsV[i*2]
 		var c int32 = pairsV[(i*2)+1]
-		var lo int32 = 0
-		var hi int32 = drecs
-		// The first of `o`'s rows: they are by node, then slot.
-		for lo < hi {
-			var mid int32 = (lo + hi) / 2
-			if rowsV[dstart+(mid*5)] < o {
-				lo = mid + 1
-			} else {
-				hi = mid
-			}
-		}
-		for (lo < drecs) && (rowsV[dstart+(lo*5)] == o) {
-			var rec int32 = dstart + (lo * 5)
+		var rec int32 = usedtext.UtSparseLower(rows, o, 0)
+		// The first of `o`'s rows: they are by node (or block), then slot.
+		for (rec >= 0) && ((rec < dend) && (usedtext.UtSparseMine(rows, rec, o) == 1)) {
 			var from int32 = rowsV[rec+2]
 			var tlen int32 = rowsV[rec+3]
 			var at int32 = port.BytesLen(mt)
@@ -2338,9 +2327,9 @@ func mgCloneSparse(dnodes *port.Cells, t []byte, rows *port.Cells, nodes *port.C
 			port.CellsPush(mrows, rowsV[rec+1])
 			port.CellsPush(mrows, at)
 			port.CellsPush(mrows, tlen)
-			port.CellsPush(mrows, mgCloneWriter(dnodes, nodes, mark, o, c, rowsV[rec+4]))
+			port.CellsPush(mrows, mgCloneWriter(dnodes, nodes, mark, o, c, usedtext.UtSparseWriter(rows, rec, o)))
 			count += 1
-			lo += 1
+			rec += dst
 		}
 		i += 1
 	}

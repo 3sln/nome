@@ -2088,3 +2088,30 @@ The style rows (54.6 B a node) and the computed-text sparse footer
 (19 B a node) are class functions with readers to the end of the render.
 Packing them needs an accessor in front of every raw reader. EW3's rest
 (ROADMAP) names them.
+
+## 25. The two class functions with readers to the end (D1888, D1889)
+
+§24 left the style rows (54.6 B a node) and the computed-text sparse
+footer (19 B a node). Both are functions of the style class and are read
+to the end of the render, so packing them meant moving their readers
+behind an accessor first.
+
+* **Style rows.** The packed arena now holds two cells an element (the
+  element's first row and its class's run) instead of two a row. Row
+  numbers do not change, so nothing that holds a row by number moves.
+  Readers that know the element, or walk the rows in order, read without
+  a search.
+* **Sparse footer.** Its records are keyed by block (one block a class)
+  instead of by node, when every node of a block has the same rows. Its
+  eight raw readers now share one set of accessors.
+
+On the 2,000-page ledger the Rust peak goes from 855.5 to 774.8 MiB
+(0.433 -> 0.392 a page), and Go goes from 1,051.7 to 956.8. At 10,000
+pages Rust goes from 3,878.2 to 3,515.2. No PDF changed, and retired
+instructions are below main's (eager-windows-plan §12.8).
+
+What is left is about 23 MiB of small per-node arenas (cw6, slot_of,
+ut_sizes and the packed pgen), each with 1-4 distinct rows on the
+ledger. ut_sizes is read across the text modules. There is also the
+element directory's second cell (9.2 MiB). It goes only if rows are
+numbered by run, which every cascade order would have to follow.

@@ -288,13 +288,14 @@ func SvTextEnabled(rows *port.Cells) int32 {
 		}
 	}
 	if n >= 3 {
-		if rowsV[n-1] == -1156001 {
-			var at int32 = rowsV[n-3]
+		if usedtext.UtSparseHead(rows) >= 0 {
+			var at int32 = usedtext.UtSparseHead(rows)
+			var st int32 = usedtext.UtSparseStep(rows)
 			for at < usedtext.UtSparseEnd(rows) {
 				if rowsV[at+1] == usedtext.UsTextShadow() {
 					return 1
 				}
-				at += 5
+				at += st
 			}
 		}
 	}
@@ -398,13 +399,14 @@ func SvEnabled(rows *port.Cells) int32 {
 		}
 	}
 	if n >= 3 {
-		if rowsV[n-1] == -1156001 {
-			var at int32 = rowsV[n-3]
+		if usedtext.UtSparseHead(rows) >= 0 {
+			var at int32 = usedtext.UtSparseHead(rows)
+			var st int32 = usedtext.UtSparseStep(rows)
 			for at < usedtext.UtSparseEnd(rows) {
 				if (rowsV[at+1] == usedtext.UsOutlineStyle()) || ((rowsV[at+1] == usedtext.UsBoxShadow()) || (rowsV[at+1] == usedtext.UsTextShadow())) {
 					return 1
 				}
-				at += 5
+				at += st
 			}
 		}
 	}

@@ -2615,10 +2615,12 @@ final class Generated {
         // Intern counters from computed bookmark labels before resolving
         // the counter tree. Only a declaration can name a counter.
         Port.Cells toks = Port.newCells();
+        int hint = -1;
         int r = 0;
         while (r < Computed.svCount(style)) {
-            if (Computed.svAt(style, r, Computed.vfProp()) == Props.propBookmarkLabel()) {
-                int el = Computed.svAt(style, r, Computed.vfEl());
+            hint = Computed.svElNear(style, r, hint);
+            if (Computed.svAtOf(style, r, hint, Computed.vfProp()) == Props.propBookmarkLabel()) {
+                int el = hint;
                 int at = Usedtext.utAt(rows, el, Usedtext.usBookmarkLabel());
                 if (at >= 0) {
                     int from = Port.cellsAt(rows, at);

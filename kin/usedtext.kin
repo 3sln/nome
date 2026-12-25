@@ -826,12 +826,65 @@
 (defn ^:pub ^I32 ut-sparse-base [] (return 128))
 (defn ^:pub ^I32 ut-sparse-width [] (return 63))
 
-(defn ^:pub ^I32 ut-sparse-end [^Cells rows]
-  ;; One past the last sparse row, or -1 when the arena has no sparse part.
+;; D1889 (EW3): THE SPARSE ROWS BY CLASS. D1882's census of the 2,000-page
+;; ledger found 1,199,287 sparse rows, one a node (every cell inherits
+;; `font-variant-numeric`), each a function of the node's style class: 22.9
+;; MiB of a 0.43 MiB-a-page peak. In an indexed table (D1616) the nodes of a
+;; class share a block, so `su-fill` keys the rows by the BLOCK where every
+;; node of a block has the same rows, their writers as distances up the
+;; index's parents (`ut-writer-code`) -- six cells a row, the last a node
+;; of the block (its REP), behind a `[start count -1889001]` trailer:
+;;
+;;     [block slot from length writer rep] x count, by block then slot
+;;     the presence table, as the node rows' (it counts NODE rows)
+;;     [start count -1889001]
+;;
+;; Every reader goes through `ut-sparse-head`, `ut-sparse-step`, `ut-sparse-n`
+;; and `ut-sparse-end` for the rows; one that asks of a node uses
+;; `ut-sparse-lower` / `ut-sparse-mine` / `ut-sparse-writer`, and one that
+;; walks every row asking of its node uses `ut-sparse-node` (the rep, whose
+;; answer is every node of the block's). A table with a mixed text, an
+;; absolute writer or two nodes of one block with different rows keeps the
+;; node rows, which every reader reads as before.
+(defn ^:pub ^I32 ut-sparse-class-magic [] (return -1889001))
+
+(defn ^:pub ^I32 ut-sparse-head [^Cells rows]
+  ;; Where the sparse rows start, or -1 when the arena has no sparse part.
   (let [^I32 n (cells-len rows)]
     (if (< n 3) (return -1))
-    (if (!= (cells-at rows (- n 1)) -1156001) (return -1))
-    (return (+ (cells-at rows (- n 3)) (* (cells-at rows (- n 2)) 5)))))
+    (let [^I32 m (cells-at rows (- n 1))]
+      (if (or (== m -1156001) (== m (ut-sparse-class-magic)))
+        (return (cells-at rows (- n 3)))))
+    (return -1)))
+
+(defn ^:pub ^I32 ut-sparse-by-class [^Cells rows]
+  ;; 1 when the sparse rows are keyed by block (D1889).
+  (let [^I32 n (cells-len rows)]
+    (if (< n 3) (return 0))
+    (if (== (cells-at rows (- n 1)) (ut-sparse-class-magic)) (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 ut-sparse-step [^Cells rows]
+  ;; A sparse row's cells: five by node, six by block.
+  (if (== (ut-sparse-by-class rows) 1) (return 6))
+  (return 5))
+
+(defn ^:pub ^I32 ut-sparse-n [^Cells rows]
+  ;; How many sparse rows the arena holds (by block: one a block's slot).
+  (if (< (ut-sparse-head rows) 0) (return 0))
+  (return (cells-at rows (- (cells-len rows) 2))))
+
+(defn ^:pub ^I32 ut-sparse-node [^Cells rows ^I32 at]
+  ;; The node of the sparse row at `at`: by block, the block's rep, whose
+  ;; answer for the row's slot is every node of the block's.
+  (if (== (ut-sparse-by-class rows) 1) (return (cells-at rows (+ at 5))))
+  (return (cells-at rows at)))
+
+(defn ^:pub ^I32 ut-sparse-end [^Cells rows]
+  ;; One past the last sparse row, or -1 when the arena has no sparse part.
+  (let [^I32 h (ut-sparse-head rows)]
+    (if (< h 0) (return -1))
+    (return (+ h (* (ut-sparse-n rows) (ut-sparse-step rows))))))
 
 (defn ^:pub ^I32 ut-sparse-push-presence [^:mut ^Cells rows ^I32 start ^I32 count]
   ;; Appends the table over the `count` rows at `start`.
@@ -914,20 +967,18 @@
   ;; B14's emphasis slots; asked once a pass, not once a paragraph).
   (let [^I32 counted (ut-sparse-count rows slot)]
     (if (>= counted 0) (if (> counted 0) (return 1) (return 0)))
-    (let [^I32 end (ut-sparse-end rows)]
+    (let [^I32 end (ut-sparse-end rows) ^I32 st (ut-sparse-step rows)]
       (if (< end 0) (return 0))
-      (let [^:mut ^I32 at (cells-at rows (- (cells-len rows) 3))]
+      (let [^:mut ^I32 at (ut-sparse-head rows)]
         (while (< at end)
           (do (if (== (cells-at rows (+ at 1)) slot) (return 1))
-              (set at (+ at 5))))
+              (set at (+ at st))))
         (return 0)))))
 
 (defn ^:pub ^I32 ut-dense-len [^Cells rows]
-  (let [^I32 n (cells-len rows)]
-    (if (>= n 3)
-      (if (== (cells-at rows (- n 1)) -1156001)
-        (return (cells-at rows (- n 3)))))
-    (return n)))
+  (let [^I32 h (ut-sparse-head rows)]
+    (if (>= h 0) (return h))
+    (return (cells-len rows))))
 
 ;; D1616 (B21 ST4 (a)): ONE BLOCK A STYLE, NOT A ROW A NODE. The dense rows
 ;; were `ut-slot-count` x `ut-stride` cells for EVERY node -- 2,000 bytes a
@@ -1009,6 +1060,44 @@
           (set d (+ d 1))))
     (return w)))
 
+;; D1889: a node's sparse rows, by node or by block (above).
+(defn ^:pub ^I32 ut-sparse-key [^Cells rows ^I32 el]
+  (comment "The key node `el`'s sparse rows are under: `el`, or by block its")
+  (comment "block (-1 when the index gives it none).")
+  (if (== (ut-sparse-by-class rows) 1) (return (ut-node-block rows el)))
+  (return el))
+
+(defn ^:pub ^I32 ut-sparse-mine [^Cells rows ^I32 at ^I32 el]
+  (comment "1 when the sparse row at `at` is one of node `el`'s.")
+  (let [^I32 key (ut-sparse-key rows el)]
+    (if (< key 0) (return 0))
+    (if (== (cells-at rows at) key) (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 ut-sparse-lower [^Cells rows ^I32 el ^I32 slot]
+  (comment "Where node `el`'s first sparse row of `slot` or a later slot is,")
+  (comment "or -1 when it has none: the rows are by key, then slot.")
+  (let [^I32 start (ut-sparse-head rows)
+        ^I32 key (ut-sparse-key rows el)
+        ^I32 st (ut-sparse-step rows)
+        ^I32 count (ut-sparse-n rows)
+        ^:mut ^I32 lo 0 ^:mut ^I32 hi count]
+    (if (or (< start 0) (< key 0)) (return -1))
+    (while (< lo hi)
+      (let [^I32 mid (quot (+ lo hi) 2) ^I32 at (+ start (* mid st))
+            ^I32 owner (cells-at rows at)]
+        (if (or (< owner key) (and (== owner key) (< (cells-at rows (+ at 1)) slot)))
+          (set lo (+ mid 1)) (set hi mid))))
+    (if (< lo count)
+      (let [^I32 at (+ start (* lo st))]
+        (if (== (cells-at rows at) key) (return at))))
+    (return -1)))
+
+(defn ^:pub ^I32 ut-sparse-writer [^Cells rows ^I32 at ^I32 el]
+  (comment "The writer cell of node `el`'s sparse row at `at` as the node")
+  (comment "rows held it: a node, or -1.")
+  (return (ut-writer-cell rows (+ at 2) el)))
+
 (defn ^:pub ^I32 ut-node-count [^Cells rows]
   (if (== (ut-indexed rows) 1) (return (cells-at rows 2)))
   (return (quot (ut-dense-len rows) (* (ut-slot-count) (ut-stride)))))
@@ -1016,12 +1105,16 @@
 (defn ^I32 ut-at-sparse [^Cells rows ^I32 el ^I32 slot]
   (comment "`ut-at` for a slot past the dense 125: the sparse rows' search.")
   (comment "D1517: its own function, so `ut-at`'s dense read stays small.")
-  (let [^I32 sparse-length (cells-len rows)]
+  (let [^I32 sparse-length (cells-len rows)
+        ^:mut ^I32 st 5]
     (if (< sparse-length 3) (return -1))
-    (if (!= (cells-at rows (- sparse-length 1)) -1156001) (return -1))
+    (let [^I32 magic (cells-at rows (- sparse-length 1))]
+      (if (== magic (ut-sparse-class-magic))
+        (set st 6)
+        (if (!= magic -1156001) (return -1))))
     (let [^I32 start (cells-at rows (- sparse-length 3))
           ^I32 records (cells-at rows (- sparse-length 2))
-          ^I32 table (+ start (* records 5))
+          ^I32 table (+ start (* records st))
           ^I32 width (- (- sparse-length 3) table)
           ^I32 overlay (ut-overlay-presence rows)
           ^I32 k (- slot (ut-sparse-base))
@@ -1040,12 +1133,15 @@
                 (if (== (cells-at rows (+ table k)) 0) (return -1)))
               (if (and (== width (ut-sparse-width)) (== slot (us-backdrop-filter)))
                 (return -1)))))
-      (while (<= lo hi)
-        (let [^I32 mid (quot (+ lo hi) 2) ^I32 rec (+ start (* mid 5))
+      (let [^:mut ^I32 key el]
+       (if (== st 6) (set key (ut-node-block rows el)))
+       (if (< key 0) (return -1))
+       (while (<= lo hi)
+        (let [^I32 mid (quot (+ lo hi) 2) ^I32 rec (+ start (* mid st))
               ^I32 node (cells-at rows rec) ^I32 field (cells-at rows (+ rec 1))]
-          (if (and (== node el) (== field slot)) (return (+ rec 2)))
-          (if (or (< node el) (and (== node el) (< field slot)))
-            (set lo (+ mid 1)) (set hi (- mid 1))))))
+          (if (and (== node key) (== field slot)) (return (+ rec 2)))
+          (if (or (< node key) (and (== node key) (< field slot)))
+            (set lo (+ mid 1)) (set hi (- mid 1)))))))
     (return -1)))
 
 (defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]
@@ -1122,6 +1218,118 @@
           (set s (+ s 1))))
     (return first)))
 
+(defn ^:pub ^I32 ut-sparse-unclass [^Cells rows ^:mut ^Cells out]
+  (comment "D1889: `rows`' sparse rows by block pushed onto `out` as the node")
+  (comment "rows they stand for -- each filled node its block's rows, the")
+  (comment "writers as nodes again -- then the presence table and the start;")
+  (comment "the caller pushes the trailer's magic. Answers the rows' count.")
+  (let [^I32 tail (cells-len out)
+        ^I32 end (ut-sparse-end rows)
+        ^I32 nn (ut-node-count rows)
+        ^:mut ^I32 count 0
+        ^:mut ^I32 el 0]
+    (while (< el nn)
+      (let [^:mut ^I32 at (ut-sparse-lower rows el 0)]
+        (if (>= at 0)
+          (let [^I32 key (cells-at rows at)]
+            (while (and (< at end) (== (cells-at rows at) key))
+              (do (cells-push out el)
+                  (cells-push out (cells-at rows (+ at 1)))
+                  (cells-push out (cells-at rows (+ at 2)))
+                  (cells-push out (cells-at rows (+ at 3)))
+                  (cells-push out (ut-sparse-writer rows at el))
+                  (set count (+ count 1))
+                  (set at (+ at 6))))))
+        (set el (+ el 1))))
+    (let [^:mut ^I32 i end]
+      (while (< i (- (cells-len rows) 3))
+        (do (cells-push out (cells-at rows i)) (set i (+ i 1)))))
+    (cells-push out tail)
+    (return count)))
+
+(defn ^:pub ^I32 ut-sparse-classify [^:mut ^Cells rows]
+  (comment "D1889: an indexed table's node rows keyed by block instead, where")
+  (comment "every node of a block has the same rows, writers as distances")
+  (comment "(above); else nothing changes. The caller keeps a table with a")
+  (comment "mixed text by node (`ul-settle` rewrites such a row for its node).")
+  (comment "Answers 1 when the rows were keyed by block.")
+  (if (== (ut-indexed rows) 0) (return 0))
+  (if (== (ut-sparse-by-class rows) 1) (return 0))
+  (let [^I32 h (ut-sparse-head rows)]
+    (if (< h 0) (return 0))
+    (let [^I32 count (ut-sparse-n rows)
+          ^I32 end (+ h (* count 5))
+          ^I32 nn (ut-node-count rows)
+          ^I32 bstart (ut-blocks-start rows)
+          ^I32 bsize (ut-block-size)
+          ^I32 nb (quot (- h bstart) bsize)
+          ^Cells first (new-cells)
+          ^Cells many (new-cells)
+          ^Cells out (new-cells)
+          ^:mut ^I32 q h
+          ^:mut ^I32 el 0
+          ^:mut ^I32 last -1
+          ^:mut ^I32 ok 1]
+      (if (!= (* nb bsize) (- h bstart)) (return 0))
+      (cells-fill first nb -1)
+      (cells-fill many nb 0)
+      (while (and (< el nn) (== ok 1))
+        (let [^I32 b (ut-node-block rows el)
+              ^:mut ^I32 q2 q]
+          (while (and (< q2 end) (== (cells-at rows q2) el))
+            (set q2 (+ q2 5)))
+          (if (< b 0)
+            (set ok 0)
+            (let [^I32 k (quot (- (- b 1) bstart) bsize)
+                  ^I32 own (quot (- q2 q) 5)]
+              (if (< (cells-at first k) 0)
+                (do (if (<= b last) (set ok 0))
+                    (set last b)
+                    (cells-set first k (quot (cells-len out) 6))
+                    (cells-set many k own)
+                    (let [^:mut ^I32 r q]
+                      (while (< r q2)
+                        (do (cells-push out b)
+                            (cells-push out (cells-at rows (+ r 1)))
+                            (cells-push out (cells-at rows (+ r 2)))
+                            (cells-push out (cells-at rows (+ r 3)))
+                            (cells-push out (ut-writer-code rows el (cells-at rows (+ r 4))))
+                            (cells-push out el)
+                            (set r (+ r 5))))))
+                (if (!= (cells-at many k) own)
+                  (set ok 0)
+                  (let [^:mut ^I32 r2 q
+                        ^:mut ^I32 o (* (cells-at first k) 6)]
+                    (while (and (< r2 q2) (== ok 1))
+                      (do (if (or (!= (cells-at out (+ o 1)) (cells-at rows (+ r2 1)))
+                                  (or (!= (cells-at out (+ o 2)) (cells-at rows (+ r2 2)))
+                                      (!= (cells-at out (+ o 3)) (cells-at rows (+ r2 3)))))
+                            (set ok 0))
+                          (if (!= (cells-at out (+ o 4))
+                                  (ut-writer-code rows el (cells-at rows (+ r2 4))))
+                            (set ok 0))
+                          (set r2 (+ r2 5))
+                          (set o (+ o 6)))))))))
+          (set q q2)
+          (set el (+ el 1))))
+      (if (!= q end) (set ok 0))
+      (if (== ok 0) (return 0))
+      (let [^Cells presence (new-cells)
+            ^:mut ^I32 i end]
+        (while (< i (- (cells-len rows) 3))
+          (do (cells-push presence (cells-at rows i)) (set i (+ i 1))))
+        (cells-drop rows h)
+        (set i 0)
+        (while (< i (cells-len out))
+          (do (cells-push rows (cells-at out i)) (set i (+ i 1))))
+        (set i 0)
+        (while (< i (cells-len presence))
+          (do (cells-push rows (cells-at presence i)) (set i (+ i 1))))
+        (cells-push rows h)
+        (cells-push rows (quot (cells-len out) 6))
+        (cells-push rows (ut-sparse-class-magic))
+        (return 1)))))
+
 (defn ^:pub ^I32 ut-local [^Cells rows ^I32 count ^Cells own ^:mut ^Cells out]
   (comment "`rows` for `count` nodes as an indexed table on `out`, each node")
   (comment "in `own` (below `count`) with a block of its own. Answers the")
@@ -1193,13 +1401,19 @@
                         (set s (+ s 1))))
                     (cells-set out (+ (ut-index-base) (* 2 o)) to)))))
             (set k (+ k 1)))))
-      (comment "The sparse rows and their trailer, the start moved.")
+      (comment "The sparse rows and their trailer, the start moved; rows by")
+      (comment "block (D1889) given back a node's own, as the copy's readers")
+      (comment "and its private blocks need.")
       (if (< dense (cells-len rows))
-        (let [^I32 tail (cells-len out) ^:mut ^I32 i dense]
-          (while (< i (- (cells-len rows) 3))
-            (do (cells-push out (cells-at rows i)) (set i (+ i 1))))
-          (cells-push out tail)
-          (cells-push out (cells-at rows (- (cells-len rows) 2)))
+        (let [^I32 tail (cells-len out)]
+          (if (== (ut-sparse-by-class rows) 1)
+            (let [^I32 cnt (ut-sparse-unclass rows out)]
+              (cells-push out cnt))
+            (let [^:mut ^I32 i dense]
+              (while (< i (- (cells-len rows) 3))
+                (do (cells-push out (cells-at rows i)) (set i (+ i 1))))
+              (cells-push out tail)
+              (cells-push out (cells-at rows (- (cells-len rows) 2)))))
           (cells-push out -1156001))))
     (return (- (cells-len out) (cells-len rows)))))
 
@@ -2767,15 +2981,15 @@
 (defn ^:pub ^I32 ut-any-clip [^Blob t ^Cells rows]
   (let [^I32 cached (ut-overlay-flag rows 3)]
     (if (>= cached 0) (return cached)))
-  (let [^I32 n (cells-len rows)]
-    (if (< n 3) (return 0))
-    (if (!= (cells-at rows (- n 1)) -1156001) (return 0))
+  (let [^I32 st (ut-sparse-step rows)]
+    (if (< (ut-sparse-head rows) 0) (return 0))
     (if (== (ut-sparse-count rows (us-clip-path)) 0) (return 0))
-    (let [^:mut ^I32 at (cells-at rows (- n 3))]
+    (let [^:mut ^I32 at (ut-sparse-head rows)]
       (while (< at (ut-sparse-end rows))
-        (do (if (== (cells-at rows (+ at 1)) (us-clip-path))
-              (if (== (ut-clip-active t rows (cells-at rows at)) 1) (return 1)))
-            (set at (+ at 5))))))
+        (let [^I32 owner (ut-sparse-node rows at)]
+          (if (== (cells-at rows (+ at 1)) (us-clip-path))
+            (if (== (ut-clip-active t rows owner) 1) (return 1)))
+          (set at (+ at st))))))
   (return 0))
 
 ;; All-none mask lists have no effect; an unavailable non-none layer remains
@@ -2805,17 +3019,18 @@
 (defn ^:pub ^I32 ut-any-mask [^Blob t ^Cells rows]
   (let [^I32 cached (ut-overlay-flag rows 0)]
     (if (>= cached 0) (return cached)))
- (let [^I32 n (cells-len rows)]
-  (if (< n 3) (return 0)) (if (!= (cells-at rows (- n 1)) -1156001) (return 0))
+ (let [^I32 st (ut-sparse-step rows)]
+  (if (< (ut-sparse-head rows) 0) (return 0))
   (if (== (ut-sparse-count rows (us-mask-image)) 0)
     (if (== (ut-sparse-any rows (us-mask-border-source)) 0) (return 0)))
-  (let [^:mut ^I32 at (cells-at rows (- n 3))]
+  (let [^:mut ^I32 at (ut-sparse-head rows)]
    (while (< at (ut-sparse-end rows))
-    (do (if (== (cells-at rows (+ at 1)) (us-mask-image))
-          (if (== (ut-mask-image-active t rows (cells-at rows at)) 1) (return 1)))
+    (let [^I32 owner (ut-sparse-node rows at)]
+        (if (== (cells-at rows (+ at 1)) (us-mask-image))
+          (if (== (ut-mask-image-active t rows owner) 1) (return 1)))
         (if (== (cells-at rows (+ at 1)) (us-mask-border-source))
-          (if (== (ut-mask-border-active t rows (cells-at rows at)) 1) (return 1)))
-        (set at (+ at 5)))))) (return 0))
+          (if (== (ut-mask-border-active t rows owner) 1) (return 1)))
+        (set at (+ at st)))))) (return 0))
 
 (defn ^:pub ^I32 ut-blend-mode [^Blob t ^Cells rows ^I32 el]
  (let [^I32 at (ut-at rows el (us-mix-blend-mode))]
@@ -2830,16 +3045,15 @@
 (defn ^:pub ^I32 ut-any-blend [^Blob t ^Cells rows]
   (let [^I32 cached (ut-overlay-flag rows 1)]
     (if (>= cached 0) (return cached)))
- (let [^I32 n (cells-len rows)]
-  (if (< n 3) (return 0))
-  (if (!= (cells-at rows (- n 1)) -1156001) (return 0))
+ (let [^I32 st (ut-sparse-step rows)]
+  (if (< (ut-sparse-head rows) 0) (return 0))
   (if (and (== (ut-sparse-count rows (us-mix-blend-mode)) 0) (== (ut-sparse-count rows (us-isolation)) 0)) (return 0))
-  (let [^:mut ^I32 at (cells-at rows (- n 3)) ^I32 end (ut-sparse-end rows)]
+  (let [^:mut ^I32 at (ut-sparse-head rows) ^I32 end (ut-sparse-end rows)]
    (while (< at end)
-    (let [^I32 slot (cells-at rows (+ at 1)) ^I32 el (cells-at rows at)]
+    (let [^I32 slot (cells-at rows (+ at 1)) ^I32 el (ut-sparse-node rows at)]
      (if (== slot (us-mix-blend-mode)) (if (> (ut-blend-mode t rows el) 0) (return 1)))
      (if (== slot (us-isolation)) (if (== (ut-isolation t rows el) 1) (return 1)))
-     (set at (+ at 5)))))) (return 0))
+     (set at (+ at st)))))) (return 0))
 
 (defn ^:pub ^I32 ut-image-plain [^Blob t ^Cells rows ^I32 el]
   (comment "B23: 1 when the element's `image-orientation` is `none` --")
@@ -2854,10 +3068,8 @@
 (defn ^:pub ^I32 ut-any-image-plain [^Blob t ^Cells rows]
   (comment "B23: 0 when no element has an `image-orientation` row at all, so")
   (comment "emission need not ask each picture's element (`ut-image-plain`).")
-  (let [^I32 n (cells-len rows)]
-    (if (< n 3) (return 0))
-    (if (!= (cells-at rows (- n 1)) -1156001) (return 0))
-    (if (== (ut-sparse-count rows (us-image-orientation)) 0) (return 0)))
+  (if (< (ut-sparse-head rows) 0) (return 0))
+  (if (== (ut-sparse-count rows (us-image-orientation)) 0) (return 0))
   (return 1))
 
 ;; D1407: A VALUE WITH TWO WRITERS. `calc(var(--w) + 1em)`, where `--w` is a

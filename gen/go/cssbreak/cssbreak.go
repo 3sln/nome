@@ -42,11 +42,7 @@ func CbChainNeeded(t []byte, rows *port.Cells, nodes *port.Cells, el int32, stop
 
 func CbOptional(rows *port.Cells) int32 {
 	rowsV := rows.V
-	var n int32 = int32(len(rowsV))
-	if n < 3 {
-		return 0
-	}
-	if rowsV[n-1] != -1156001 {
+	if usedtext.UtSparseHead(rows) < 0 {
 		return 0
 	}
 	var c133 int32 = usedtext.UtSparseCount(rows, 133)
@@ -57,15 +53,16 @@ func CbOptional(rows *port.Cells) int32 {
 			return 0
 		}
 	}
-	var at int32 = rowsV[n-3]
-	var count int32 = rowsV[n-2]
+	var at int32 = usedtext.UtSparseHead(rows)
+	var count int32 = usedtext.UtSparseN(rows)
+	var st int32 = usedtext.UtSparseStep(rows)
 	var i int32 = 0
 	for i < count {
 		var slot int32 = rowsV[at+1]
 		if (slot >= 133) && (slot <= 135) {
 			return 1
 		}
-		at += 5
+		at += st
 		i += 1
 	}
 	return 0

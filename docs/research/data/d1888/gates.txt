@@ -1,0 +1,44 @@
+# D1888/D1889 gates on the final tree (base main 47a6a1200, which did not move; no rebase needed)
+local: bb engine (NOME_REQUIRE_TOOLS=1): engine: 7811 of 7811 (100.0%), EXIT 0, no FAIL
+local: kin/scripts/unit go and rust (1863 laws each, before the e2 rename) EXIT 0; bb api-diff --write (Rust Document::cascade_arenas, hidden), seams, tables, research-index, release-check, gen kin/hello.kin EXIT 0 (gen's first call in a loop returned 1 with no FAIL and no error text; rerun twice EXIT 0); bb drift EXIT 0 'no drift' on the committed tree (one earlier call exited 1 with every line ok, under 2 GiB free; rerun green)
+local: bb docs --lint and --check refused: disk free below 10 GiB (other sessions' use)
+remote run 51717799272 (the tree before the last law's local rename):
+  gate            result   duration
+  absolute        PASS     246s     
+  bg-stream       PASS     1351s    
+  bglazy          PASS     892s     
+  cascade         PASS     283s     
+  computed        PASS     246s     
+  harnesses       PASS     567s     
+  shape           PASS     159s     
+  unit            FAIL     462s     (FAIL in output)
+  identity        PASS     477s     
+  limits          PASS     952s     
+  driver          PASS     620s     
+  driverdocs:cascade PASS     384s     
+  driverdocs:computed PASS     314s     
+  check           PASS     328s     
+  ua              PASS     340s     
+  settings        PASS     1619s    
+  eagerwin        PASS     427s     
+  drift           PASS     405s     
+  wpt             PASS     1023s    
+  reftest         PASS     487s     
+  fuzz-replay     PASS     827s     
+  repeat          PASS     751s     
+  api-diff        PASS     124s     
+  seams           PASS     187s     
+  release-check   PASS     228s     
+  tables          PASS     232s     
+  research-index  PASS     164s     
+  docs            FAIL     844s     (FAIL in output)
+  docs:--lint     PASS     198s     
+  acceptance:--verify PASS     264s     
+
+  inventory: build 404s, render 693s, merge 13s
+  inventory 1834 inputs in 32 shards; 1834 byte-identical; the four hosts agree on every PDF ; changes: []
+  VERDICT PASS 1834 inputs, 0 changed (expect identical)
+  unit FAIL above: C# CS0136 (the new law's two sibling lets named el); renamed e2, remote run 51719047258: unit PASS (go, rust, csharp)
+  docs FAIL above: bb package -- cargo --offline: no matching package named tiny-skia on the runner, before any nome code (as D1883); docs --lint PASS
+earlier remote run 51708603408 (before the walk hint): limits identity driver check harnesses cascade computed ua bglazy bg-stream eagerwin settings PASS; inventory 1834/1834 identical
+local bb limits memory (before the walk hint) ok, including memory-arenas (Rust)

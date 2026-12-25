@@ -1373,13 +1373,11 @@ func suDenseEnd(rows *port.Cells) int32 {
 	rowsV := rows.V
 	// Where the rows' dense part ends: the footer's start, or the
 	// rows' length when they end in no footer.
-	var end int32 = int32(len(rowsV))
-	if end >= 3 {
-		if rowsV[end-1] == -1156001 {
-			return rowsV[end-3]
-		}
+	var h int32 = usedtext.UtSparseHead(rows)
+	if h >= 0 {
+		return h
 	}
-	return end
+	return int32(len(rowsV))
 }
 
 func suDenseComplete(rows *port.Cells, nodes *port.Cells) int32 {
@@ -1451,6 +1449,20 @@ func SuFooterKept(style *port.Cells, index *port.Cells, nodes *port.Cells, cname
 	return 1
 }
 
+func suTableMixed(table *port.Bytes) int32 {
+	// 1 when a text of the table holds `ut-mixed-mark`: the one case
+	// `ul-settle` rewrites a footer row in place, for its node alone.
+	var tn int32 = port.BytesLen(table)
+	var b int32 = 0
+	for b < tn {
+		if port.BytesAt(table, b) == usedtext.UtMixedMark() {
+			return 1
+		}
+		b += 1
+	}
+	return 0
+}
+
 func suFooterKey(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, table *port.Bytes, rows *port.Cells, seen *port.Cells, profiles *port.Cells, key *port.Cells) int32 {
 	rowsV := rows.V
 	// `key` for the rows as a full call leaves them: empty when the
@@ -1461,19 +1473,11 @@ func suFooterKey(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames
 	port.CellsDrop(key, 0)
 	var end int32 = int32(len(rowsV))
 	var dense int32 = suDenseEnd(rows)
-	var tn int32 = port.BytesLen(table)
-	var mixed int32 = 0
-	var b int32 = 0
+	var mixed int32 = suTableMixed(table)
 	if suDenseComplete(rows, nodes) == 0 {
 		return 0
 	}
 	suKeyHead(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key)
-	for (b < tn) && (mixed == 0) {
-		if port.BytesAt(table, b) == usedtext.UtMixedMark() {
-			mixed = 1
-		}
-		b += 1
-	}
 	port.CellsPush(key, mixed)
 	if mixed == 1 {
 		var i int32 = dense
@@ -1499,12 +1503,9 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 	}
 	// Discard the sparse MathML footer before style sharing extends
 	// the dense arena after DOM growth; rebuild it below.
-	var end int32 = port.CellsLen(rows)
-	if end >= 3 {
-		if port.CellsAt(rows, end-1) == -1156001 {
-			var dense int32 = port.CellsAt(rows, end-3)
-			port.CellsDrop(rows, dense)
-		}
+	var dense int32 = usedtext.UtSparseHead(rows)
+	if dense >= 0 {
+		port.CellsDrop(rows, dense)
 	}
 	var v *port.Bytes = port.NewBytes()
 	var info *port.Cells = port.NewCells()
@@ -1589,6 +1590,7 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 		var borderNodes *port.Cells = port.NewCells()
 		var extra *port.Cells = port.NewCells()
 		var sr int32 = 0
+		var shint int32 = -1
 		for sr < dom.NodeCount(nodes) {
 			port.CellsPush(borderNodes, 0)
 			sr += 1
@@ -1600,19 +1602,21 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 		}
 		sr = 0
 		for sr < computed.SvCount(style) {
-			var prop int32 = computed.SvAt(style, sr, computed.VfProp())
+			var se int32 = computed.SvElNear(style, sr, shint)
+			var prop int32 = computed.SvAtOf(style, sr, se, computed.VfProp())
 			var ef int32 = usedtext.UtExtraField(prop)
+			shint = se
 			if ef >= 0 {
 				if ef < 3 {
 					port.CellsSet(extra, ef, 1)
-				} else if cascadeloop.CwTextLen(cdx, cdb, computed.SvAt(style, sr, computed.VfSheet()), computed.SvAt(style, sr, computed.VfDecl())) > 0 {
+				} else if cascadeloop.CwTextLen(cdx, cdb, computed.SvAtOf(style, sr, se, computed.VfSheet()), computed.SvAtOf(style, sr, se, computed.VfDecl())) > 0 {
 					port.CellsSet(extra, ef, 1)
 				}
 			}
 			if prop == props.PropBorderImageSource() {
-				var owner int32 = computed.SvAt(style, sr, computed.VfEl())
+				var owner int32 = se
 				if (owner >= 0) && (owner < dom.NodeCount(nodes)) {
-					if cascadeloop.CwTextLen(cdx, cdb, computed.SvAt(style, sr, computed.VfSheet()), computed.SvAt(style, sr, computed.VfDecl())) > 0 {
+					if cascadeloop.CwTextLen(cdx, cdb, computed.SvAtOf(style, sr, se, computed.VfSheet()), computed.SvAtOf(style, sr, se, computed.VfDecl())) > 0 {
 						port.CellsSet(borderNodes, owner, 1)
 					}
 				}
@@ -1702,6 +1706,10 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 			port.CellsPush(rows, count)
 			port.CellsPush(rows, -1156001)
 		}
+		// D1889: the rows by block where a table holds no mixed text.
+		if suTableMixed(table) == 0 {
+			usedtext.UtSparseClassify(rows)
+		}
 	}
 	suFooterKey(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, profiles, key)
 	// D1882: the rows by element (`sy-index`) are working state of the
@@ -1725,11 +1733,13 @@ func SuUrlProps(style *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.C
 	// handed in (`cw-sheet-texts`). Answers how many.
 	port.CellsDrop(out, 0)
 	var r int32 = 0
+	var uh int32 = -1
 	for r < computed.SvCount(style) {
-		if computed.SvAt(style, r, computed.VfOverall()) == 1 {
-			var prop int32 = computed.SvAt(style, r, computed.VfProp())
-			var which int32 = computed.SvAt(style, r, computed.VfSheet())
-			var decl int32 = computed.SvAt(style, r, computed.VfDecl())
+		uh = computed.SvElNear(style, r, uh)
+		if computed.SvAtOf(style, r, uh, computed.VfOverall()) == 1 {
+			var prop int32 = computed.SvAtOf(style, r, uh, computed.VfProp())
+			var which int32 = computed.SvAtOf(style, r, uh, computed.VfSheet())
+			var decl int32 = computed.SvAtOf(style, r, uh, computed.VfDecl())
 			var seen int32 = 0
 			var k int32 = 0
 			for k < port.CellsLen(out) {

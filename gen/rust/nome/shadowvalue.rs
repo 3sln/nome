@@ -264,13 +264,14 @@ pub fn sv_text_enabled(rows: &mut crate::port::Cells) -> i32 {
         }
     }
     if n >= 3 {
-        if crate::port::cells_at(rows, n - 1) == -1156001 {
-            let mut at: i32 = crate::port::cells_at(rows, n - 3);
+        if ut_sparse_head(rows) >= 0 {
+            let mut at: i32 = ut_sparse_head(rows);
+            let st: i32 = ut_sparse_step(rows);
             while at < ut_sparse_end(rows) {
                 if crate::port::cells_at(rows, at + 1) == us_text_shadow() {
                     return 1;
                 }
-                at += 5;
+                at += st;
             }
         }
     }
@@ -367,13 +368,14 @@ pub fn sv_enabled(rows: &mut crate::port::Cells) -> i32 {
         }
     }
     if n >= 3 {
-        if crate::port::cells_at(rows, n - 1) == -1156001 {
-            let mut at: i32 = crate::port::cells_at(rows, n - 3);
+        if ut_sparse_head(rows) >= 0 {
+            let mut at: i32 = ut_sparse_head(rows);
+            let st: i32 = ut_sparse_step(rows);
             while at < ut_sparse_end(rows) {
                 if (crate::port::cells_at(rows, at + 1) == us_outline_style()) || ((crate::port::cells_at(rows, at + 1) == us_box_shadow()) || (crate::port::cells_at(rows, at + 1) == us_text_shadow())) {
                     return 1;
                 }
-                at += 5;
+                at += st;
             }
         }
     }

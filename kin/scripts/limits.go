@@ -701,8 +701,28 @@ func memoryScenario() string {
 		if dx >= dr {
 			return fmt.Sprintf("style index: %d cells added for %d rows added, a link a row", dx, dr)
 		}
-		classNote = fmt.Sprintf("; class arenas %d cells over %d nodes added (%d classes); style index %d cells for %d rows added",
-			added, nl-ns, al["share-classes"]/stride, dx, dr)
+		// D1888, D1889 (EW3): AND THE STYLE ROWS AND THE SPARSE COMPUTED ROWS
+		// ARE KEPT A CLASS AT A TIME. The style arena's directory is a start
+		// and a block an element (two cells a node id), not an element and a
+		// block a row (two cells a row, 8.3 rows a node here); its index has no
+		// starts of its own (the arena's), so past its chain heads it grows
+		// by none a node; and the computed-text table's sparse rows (every
+		// node under a table inherits `font-variant-numeric`, five cells a
+		// row by node) are a block's, so the table grows by its index (a block
+		// and a parent a node) and no row a node. Each bound is a cell a node
+		// above what the class form holds and below the form it replaced.
+		dn := nl - ns
+		if ds := al["style"] - as["style"]; ds >= 3*dn {
+			return fmt.Sprintf("style rows by row: %d cells over %d nodes added, a directory cell pair a row", ds, dn)
+		}
+		if dh := dx - (al["style-index-buckets"] - as["style-index-buckets"]); dh >= dn {
+			return fmt.Sprintf("style index starts of its own: %d cells past its chain heads over %d nodes added", dh, dn)
+		}
+		if dt := al["rows"] - as["rows"]; dt >= 3*dn {
+			return fmt.Sprintf("sparse rows by node: the computed-text table %d cells over %d nodes added", dt, dn)
+		}
+		classNote = fmt.Sprintf("; class arenas %d cells over %d nodes added (%d classes); style index %d cells for %d rows added; style %d cells, computed text %d cells over the nodes added",
+			added, nl-ns, al["share-classes"]/stride, dx, dr, al["style"]-as["style"], al["rows"]-as["rows"])
 	}
 	small, ns := retained(200)
 	large, nl := retained(800)

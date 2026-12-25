@@ -64,14 +64,33 @@ func SvPkWidth() int32 {
 	return SvStride() - 1
 }
 
+func SvClMagic() int32 {
+	return -1888001
+}
+
 func SvPacked(style *port.Cells) int32 {
 	styleV := style.V
-	// 1 when `style` is packed. A dense arena's first cell is an
-	// element, never negative.
+	// 1 when `style` is packed, either directory. A dense arena's first
+	// cell is an element, never negative.
 	if int32(len(styleV)) < SvPkHead() {
 		return 0
 	}
 	if styleV[0] == SvPkMagic() {
+		return 1
+	}
+	if styleV[0] == SvClMagic() {
+		return 1
+	}
+	return 0
+}
+
+func SvByClass(style *port.Cells) int32 {
+	styleV := style.V
+	// 1 when `style` holds the directory an element (D1888).
+	if int32(len(styleV)) < SvPkHead() {
+		return 0
+	}
+	if styleV[0] == SvClMagic() {
 		return 1
 	}
 	return 0
@@ -85,20 +104,167 @@ func SvCount(style *port.Cells) int32 {
 	return int32(len(styleV)) / SvStride()
 }
 
+func svClStart(style *port.Cells, e int32) int32 {
+	styleV := style.V
+	return styleV[SvPkHead()+(e*2)]
+}
+
+func svClEl(style *port.Cells, r int32) int32 {
+	styleV := style.V
+	// The element of packed row r (r below R): the last element whose
+	// start is at most r. Element 0 starts at row 0. The guess is where
+	// an even spread puts it, then a gallop and a halving, so a document
+	// of like elements finds it in a read or two.
+	var n int32 = styleV[1]
+	var e int32 = styleV[3]
+	var g int32 = int32((int64(r) * int64(e)) / int64(n))
+	var lo int32 = 0
+	var hi int32 = e
+	var step int32 = 1
+	if g >= e {
+		g = e - 1
+	}
+	if svClStart(style, g) <= r {
+		lo = g
+		for ((lo + step) < e) && (svClStart(style, lo+step) <= r) {
+			lo += step
+			step *= 2
+		}
+		hi = lo + step
+		if hi > e {
+			hi = e
+		}
+	} else {
+		hi = g
+		for ((hi - step) >= 0) && (svClStart(style, hi-step) > r) {
+			hi -= step
+			step *= 2
+		}
+		lo = hi - step
+		if lo < 0 {
+			lo = 0
+		}
+	}
+	for (hi - lo) > 1 {
+		var mid int32 = (lo + hi) / 2
+		if svClStart(style, mid) <= r {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	return lo
+}
+
+func svClCell(style *port.Cells, r int32, e int32) int32 {
+	styleV := style.V
+	// Where packed row r's `vf-prop` cell is, r being element e's.
+	var at int32 = SvPkHead() + (e * 2)
+	return styleV[at+1] + ((r - styleV[at]) * SvPkWidth())
+}
+
 func SvAt(style *port.Cells, r int32, f int32) int32 {
 	styleV := style.V
-	if SvPacked(style) == 1 {
-		var n int32 = styleV[1]
-		if r >= n {
-			return styleV[(styleV[2]+((r-n)*SvStride()))+f]
+	if int32(len(styleV)) >= SvPkHead() {
+		var m int32 = styleV[0]
+		if m == SvClMagic() {
+			var rn int32 = styleV[1]
+			if r >= rn {
+				return styleV[(styleV[2]+((r-rn)*SvStride()))+f]
+			}
+			var e int32 = svClEl(style, r)
+			if f == VfEl() {
+				return e
+			}
+			var c int32 = svClCell(style, r, e)
+			return styleV[c+(f-1)]
 		}
-		var at int32 = SvPkHead() + (r * 2)
-		if f == VfEl() {
-			return styleV[at]
+		if m == SvPkMagic() {
+			var n int32 = styleV[1]
+			if r >= n {
+				return styleV[(styleV[2]+((r-n)*SvStride()))+f]
+			}
+			var at int32 = SvPkHead() + (r * 2)
+			if f == VfEl() {
+				return styleV[at]
+			}
+			return styleV[styleV[at+1]+(f-1)]
 		}
-		return styleV[styleV[at+1]+(f-1)]
 	}
 	return styleV[(r*SvStride())+f]
+}
+
+func SvAtOf(style *port.Cells, r int32, el int32, f int32) int32 {
+	styleV := style.V
+	// `sv-at`, from a reader that expects row r to be element el's (the
+	// walk, which asked for el's rows): no search when it is. The
+	// answer is `sv-at`'s either way.
+	if SvByClass(style) == 1 {
+		var rn int32 = styleV[1]
+		var ne int32 = styleV[3]
+		if (r < rn) && ((el >= 0) && (el < ne)) {
+			var s0 int32 = svClStart(style, el)
+			var s1 int32 = rn
+			if (el + 1) < ne {
+				s1 = svClStart(style, el+1)
+			}
+			if (r >= s0) && (r < s1) {
+				if f == VfEl() {
+					return el
+				}
+				var c int32 = svClCell(style, r, el)
+				return styleV[c+(f-1)]
+			}
+		}
+	}
+	return SvAt(style, r, f)
+}
+
+func SvElNear(style *port.Cells, r int32, hint int32) int32 {
+	styleV := style.V
+	// Row r's element (`sv-at`'s `vf-el`), `hint` a guess -- the
+	// element of the row before, for a reader walking the rows in order:
+	// no search when it or one of the next eight elements is it.
+	if SvByClass(style) == 1 {
+		var rn int32 = styleV[1]
+		var ne int32 = styleV[3]
+		if (r < rn) && ((hint >= 0) && (hint < ne)) {
+			var e int32 = hint
+			var k int32 = 0
+			for (k < 8) && (((e + 1) < ne) && (svClStart(style, e+1) <= r)) {
+				e += 1
+				k += 1
+			}
+			if svClStart(style, e) <= r {
+				if (e + 1) == ne {
+					return e
+				}
+				if svClStart(style, e+1) > r {
+					return e
+				}
+			}
+		}
+	}
+	return SvAt(style, r, VfEl())
+}
+
+func SvRowBaseOf(style *port.Cells, r int32, el int32) int32 {
+	// `sv-row-base`, from a reader that expects row r to be element el's.
+	if SvByClass(style) == 1 {
+		var rn int32 = port.CellsAt(style, 1)
+		var ne int32 = port.CellsAt(style, 3)
+		if (r < rn) && ((el >= 0) && (el < ne)) {
+			var s0 int32 = svClStart(style, el)
+			var s1 int32 = rn
+			if (el + 1) < ne {
+				s1 = svClStart(style, el+1)
+			}
+			if (r >= s0) && (r < s1) {
+				return svClCell(style, r, el)
+			}
+		}
+	}
+	return SvRowBase(style, r)
 }
 
 func SvRowBase(style *port.Cells, r int32) int32 {
@@ -111,9 +277,138 @@ func SvRowBase(style *port.Cells, r int32) int32 {
 		if r >= n {
 			return (styleV[2] + ((r - n) * SvStride())) + VfProp()
 		}
+		if SvByClass(style) == 1 {
+			var e int32 = svClEl(style, r)
+			return svClCell(style, r, e)
+		}
 		return styleV[(SvPkHead()+(r*2))+1]
 	}
 	return (r * SvStride()) + VfProp()
+}
+
+func SvClRows(style *port.Cells) int32 {
+	// An arena with the directory an element (being packed, its blocks
+	// still apart and T nought; or finished) given D1624's directory a
+	// row instead, every row's number and fields as they were. Answers
+	// the rows.
+	if SvByClass(style) == 0 {
+		return 0
+	}
+	var out *port.Cells = port.NewCells()
+	var h int32 = SvPkHead()
+	var w int32 = SvPkWidth()
+	var n int32 = port.CellsAt(style, 1)
+	var t int32 = port.CellsAt(style, 2)
+	var ne int32 = (port.CellsLen(style) - h) / 2
+	var shift int32 = 0
+	var x int32 = 0
+	if t > 0 {
+		ne = port.CellsAt(style, 3)
+		shift = (n * 2) - (ne * 2)
+	}
+	port.CellsPush(out, SvPkMagic())
+	if t > 0 {
+		port.CellsPush(out, n)
+		port.CellsPush(out, t+shift)
+	} else {
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+	}
+	port.CellsPush(out, 0)
+	for x < ne {
+		var s0 int32 = svClStart(style, x)
+		var blk int32 = port.CellsAt(style, (h+(x*2))+1)
+		var s1 int32 = n
+		var j int32 = 0
+		if (x + 1) < ne {
+			s1 = svClStart(style, x+1)
+		}
+		for j < (s1 - s0) {
+			port.CellsPush(out, x)
+			port.CellsPush(out, (blk+(j*w))+shift)
+			j += 1
+		}
+		x += 1
+	}
+	if t > 0 {
+		var from int32 = h + (ne * 2)
+		port.CellsAppend(out, style, from, port.CellsLen(style)-from)
+	}
+	port.CellsSwap(style, out)
+	port.CellsRelease(out)
+	return n
+}
+
+func SvClCompact(style *port.Cells) int32 {
+	// A finished arena with D1624's directory given the directory an
+	// element where its rows allow it (above): every row's number and
+	// fields as they were, so an index over it stands. Answers 1 when
+	// it changed form.
+	if port.CellsLen(style) < SvPkHead() {
+		return 0
+	}
+	if port.CellsAt(style, 0) != SvPkMagic() {
+		return 0
+	}
+	var h int32 = SvPkHead()
+	var w int32 = SvPkWidth()
+	var n int32 = port.CellsAt(style, 1)
+	var t int32 = port.CellsAt(style, 2)
+	var r int32 = 1
+	var ok int32 = 1
+	if n == 0 {
+		return 0
+	}
+	if port.CellsAt(style, h) < 0 {
+		return 0
+	}
+	for (r < n) && (ok == 1) {
+		var e0 int32 = port.CellsAt(style, h+((r-1)*2))
+		var e1 int32 = port.CellsAt(style, h+(r*2))
+		if e1 < e0 {
+			ok = 0
+		}
+		if e1 == e0 {
+			if port.CellsAt(style, (h+(r*2))+1) != (port.CellsAt(style, (h+((r-1)*2))+1) + w) {
+				ok = 0
+			}
+		}
+		r += 1
+	}
+	if ok == 0 {
+		return 0
+	}
+	var ne int32 = port.CellsAt(style, h+((n-1)*2)) + 1
+	if ne > n {
+		return 0
+	}
+	var out *port.Cells = port.NewCells()
+	var shift int32 = (ne * 2) - (n * 2)
+	var from int32 = h + (n * 2)
+	var at int32 = 0
+	var q int32 = 0
+	port.CellsPush(out, SvClMagic())
+	port.CellsPush(out, n)
+	port.CellsPush(out, t+shift)
+	port.CellsPush(out, ne)
+	for q < n {
+		var e int32 = port.CellsAt(style, h+(q*2))
+		if (q == 0) || (e != port.CellsAt(style, h+((q-1)*2))) {
+			for at < e {
+				port.CellsPush(out, q)
+				port.CellsPush(out, 0)
+				at += 1
+			}
+			port.CellsPush(out, q)
+			port.CellsPush(out, port.CellsAt(style, (h+(q*2))+1)+shift)
+			at += 1
+		}
+		q += 1
+	}
+	port.CellsAppend(out, style, from, port.CellsLen(style)-from)
+	port.CellsSwap(style, out)
+	port.CellsRelease(out)
+	return 1
 }
 
 func SvAdd(style *port.Cells, el int32, prop int32, origin int32, overall int32, which int32, decl int32, wide int32, rank int32) int32 {
@@ -169,13 +464,30 @@ func SvIxHead() int32 {
 	return 4
 }
 
+func SvIxSharedMagic() int32 {
+	return -1888002
+}
+
+func svIxBit(prop int32) int32 {
+	// A property's bit of a run's mask: 30 of them, by its low bits.
+	var k int32 = prop & 31
+	if k >= 30 {
+		k -= 30
+	}
+	return int32(int64(uint64(int64(1)) << uint(k)))
+}
+
 func SvIxRanged(index *port.Cells) int32 {
 	indexV := index.V
-	// 1 when `index` is the element-range form.
+	// 1 when `index` is the element-range form, its own starts or the
+	// arena's.
 	if int32(len(indexV)) < SvIxHead() {
 		return 0
 	}
 	if indexV[0] == SvIxMagic() {
+		return 1
+	}
+	if indexV[0] == SvIxSharedMagic() {
 		return 1
 	}
 	return 0
@@ -184,7 +496,41 @@ func SvIxRanged(index *port.Cells) int32 {
 func svIxHeads(index *port.Cells) int32 {
 	indexV := index.V
 	// Where a ranged index's chain heads start.
+	if indexV[0] == SvIxSharedMagic() {
+		return (SvIxHead() + 1) + indexV[4]
+	}
 	return (SvIxHead() + indexV[1]) + 1
+}
+
+func svIxStart(style *port.Cells, index *port.Cells, e int32) int32 {
+	indexV := index.V
+	// start(e) of a ranged index, e from 0 to E: the first covered row
+	// whose element is e or later.
+	if indexV[0] == SvIxSharedMagic() {
+		if e < indexV[1] {
+			return svClStart(style, e)
+		}
+		return indexV[2]
+	}
+	return indexV[SvIxHead()+e]
+}
+
+func svIxHolds(style *port.Cells, index *port.Cells, el int32, prop int32) int32 {
+	styleV := style.V
+	indexV := index.V
+	// 0 when element el's run (it has rows) holds no row of `prop`, by
+	// its mask; 1 when it may, and for an index without masks.
+	if indexV[0] != SvIxSharedMagic() {
+		return 1
+	}
+	var s0 int32 = svClStart(style, el)
+	var c int32 = svClCell(style, s0, el)
+	var bstart int32 = SvPkHead() + (styleV[3] * 2)
+	var m int32 = indexV[(SvIxHead()+1)+((c-bstart)/SvPkWidth())]
+	if (m & svIxBit(prop)) == 0 {
+		return 0
+	}
+	return 1
 }
 
 func svIxLinks(index *port.Cells) int32 {
@@ -219,6 +565,77 @@ func svIndexChains(style *port.Cells, index *port.Cells, n int32) int32 {
 	return 0
 }
 
+func svIndexShared(style *port.Cells, index *port.Cells, n int32) int32 {
+	styleV := style.V
+	// `sv-index` over the directory an element: the arena's starts, the
+	// chains over its tail; the chains alone where the starts would be
+	// more cells than the rows they cover, as in `sv-index`.
+	var covered int32 = styleV[1]
+	var elements int32 = styleV[3]
+	var tail int32 = n - covered
+	var room int32 = covered / 16
+	if (covered == 0) || ((elements + 1) > covered) {
+		return svIndexChains(style, index, n)
+	}
+	if room < tail {
+		room = tail
+	}
+	var buckets int32 = svIxBuckets(room)
+	var w int32 = SvPkWidth()
+	var bstart int32 = SvPkHead() + (elements * 2)
+	var nm int32 = (styleV[2] - bstart) / w
+	var mb int32 = SvIxHead() + 1
+	var done *port.Cells = port.NewCells()
+	var x int32 = 0
+	var i int32 = 0
+	port.CellsPush(index, SvIxSharedMagic())
+	port.CellsPush(index, elements)
+	port.CellsPush(index, covered)
+	port.CellsPush(index, buckets)
+	port.CellsPush(index, nm)
+	port.CellsFill(index, nm, 0)
+	port.CellsFill(done, nm, 0)
+	// Each run's mask at its first block row; a run met again with
+	// no more rows than before adds nothing.
+	for x < elements {
+		var s0 int32 = svClStart(style, x)
+		var s1 int32 = covered
+		if (x + 1) < elements {
+			s1 = svClStart(style, x+1)
+		}
+		if s1 > s0 {
+			var c int32 = svClCell(style, s0, x)
+			var slot int32 = (c - bstart) / w
+			var k int32 = s1 - s0
+			if k > port.CellsAt(done, slot) {
+				var j int32 = 0
+				var m int32 = port.CellsAt(index, mb+slot)
+				for j < k {
+					m |= svIxBit(styleV[c+(j*w)])
+					j += 1
+				}
+				port.CellsSet(index, mb+slot, m)
+				port.CellsSet(done, slot, k)
+			}
+		}
+		x += 1
+	}
+	for i < (buckets + tail) {
+		port.CellsPush(index, -1)
+		i += 1
+	}
+	var hb int32 = svIxHeads(index)
+	var lb int32 = hb + buckets
+	var q int32 = n - 1
+	for q >= covered {
+		var h int32 = hb + svBucket(SvAt(style, q, VfEl()), SvAt(style, q, VfProp()), buckets)
+		port.CellsSet(index, lb+(q-covered), port.CellsAt(index, h))
+		port.CellsSet(index, h, q)
+		q -= 1
+	}
+	return 0
+}
+
 func SvIndex(style *port.Cells, index *port.Cells) int32 {
 	// Build the index: by element range where the rows allow it
 	// (D1883), else the chains. The caller passes the same arena to
@@ -230,6 +647,9 @@ func SvIndex(style *port.Cells, index *port.Cells) int32 {
 	var stop int32 = 0
 	if n == 0 {
 		return 0
+	}
+	if SvByClass(style) == 1 {
+		return svIndexShared(style, index, n)
 	}
 	for (covered < n) && (stop == 0) {
 		var e int32 = SvAt(style, covered, VfEl())
@@ -368,10 +788,11 @@ func svFirst(style *port.Cells, index *port.Cells, el int32, prop int32) int32 {
 	}
 	if SvIxRanged(index) == 1 {
 		if (el >= 0) && (el < indexV[1]) {
-			var at int32 = SvIxHead() + el
-			var from int32 = indexV[at]
-			if from < indexV[at+1] {
-				return from
+			var from int32 = svIxStart(style, index, el)
+			if from < svIxStart(style, index, el+1) {
+				if svIxHolds(style, index, el, prop) == 1 {
+					return from
+				}
 			}
 		}
 		var hb int32 = svIxHeads(index)
@@ -396,7 +817,7 @@ func svStep(style *port.Cells, index *port.Cells, r int32, el int32, prop int32)
 		var hb int32 = svIxHeads(index)
 		var lb int32 = svIxLinks(index)
 		if r < covered {
-			if (r + 1) < indexV[(SvIxHead()+el)+1] {
+			if (r + 1) < svIxStart(style, index, el+1) {
 				return r + 1
 			}
 			var b int32 = svBucket(el, prop, indexV[3])
@@ -405,6 +826,68 @@ func svStep(style *port.Cells, index *port.Cells, r int32, el int32, prop int32)
 		return indexV[lb+(r-covered)]
 	}
 	return indexV[(indexV[0]+1)+r]
+}
+
+func svIxRunOf(index *port.Cells, el int32) int32 {
+	indexV := index.V
+	// 1 when the index takes the arena's starts (D1888) and has el.
+	if int32(len(indexV)) < SvIxHead() {
+		return 0
+	}
+	if indexV[0] != SvIxSharedMagic() {
+		return 0
+	}
+	if (el >= 0) && (el < indexV[1]) {
+		return 1
+	}
+	return 0
+}
+
+func svIxChain(index *port.Cells, el int32, prop int32) int32 {
+	indexV := index.V
+	// The first chained row past the covered ones for (el, prop), or -1.
+	var hb int32 = svIxHeads(index)
+	var nb int32 = indexV[3]
+	var b int32 = svBucket(el, prop, nb)
+	return indexV[hb+b]
+}
+
+func svFindRun(style *port.Cells, index *port.Cells, el int32, prop int32, origin int32, overall int32) int32 {
+	styleV := style.V
+	indexV := index.V
+	// `sv-find` over element el's own rows, read in its run's block
+	// (fields after the element at `vf-prop` - 1 on): the row, or -1.
+	var s0 int32 = svClStart(style, el)
+	var ne int32 = indexV[1]
+	var s1 int32 = indexV[2]
+	if (el + 1) < ne {
+		s1 = svClStart(style, el+1)
+	}
+	if s0 >= s1 {
+		return -1
+	}
+	if svIxHolds(style, index, el, prop) == 0 {
+		return -1
+	}
+	var w int32 = SvPkWidth()
+	var fo int32 = VfOverall() - VfProp()
+	var fg int32 = VfOrigin() - VfProp()
+	var c int32 = svClCell(style, s0, el)
+	var r int32 = s0
+	for r < s1 {
+		if styleV[c] == prop {
+			if styleV[c+fo] == overall {
+				if overall == 1 {
+					return r
+				} else if styleV[c+fg] == origin {
+					return r
+				}
+			}
+		}
+		r += 1
+		c += w
+	}
+	return -1
 }
 
 func SvFind(style *port.Cells, index *port.Cells, el int32, prop int32, origin int32, overall int32) int32 {
@@ -420,14 +903,25 @@ func SvFind(style *port.Cells, index *port.Cells, el int32, prop int32, origin i
 	// THE MATCH IS UNIQUE, which is why the order does not matter:
 	// the caller adds at most one row per (element, property) for the
 	// cascade's winner, one per origin, and one per rank.
-	var r int32 = svFirst(style, index, el, prop)
+	// D1888: an element's own rows read in its run's block, the tail
+	// past them by the chain as before (`sv-find-run`).
+	var r int32 = -1
+	if svIxRunOf(index, el) == 1 {
+		var hit int32 = svFindRun(style, index, el, prop, origin, overall)
+		if hit >= 0 {
+			return hit
+		}
+		r = svIxChain(index, el, prop)
+	} else {
+		r = svFirst(style, index, el, prop)
+	}
 	for r >= 0 {
-		if SvAt(style, r, VfEl()) == el {
-			if SvAt(style, r, VfProp()) == prop {
-				if SvAt(style, r, VfOverall()) == overall {
+		if SvAtOf(style, r, el, VfEl()) == el {
+			if SvAtOf(style, r, el, VfProp()) == prop {
+				if SvAtOf(style, r, el, VfOverall()) == overall {
 					if overall == 1 {
 						return r
-					} else if SvAt(style, r, VfOrigin()) == origin {
+					} else if SvAtOf(style, r, el, VfOrigin()) == origin {
 						return r
 					}
 				}
@@ -460,8 +954,10 @@ func svPkSame(style *port.Cells, block int32, dense *port.Cells, start int32, k 
 }
 
 func SvPackStart(style *port.Cells, heads *port.Cells, runs int32) int32 {
+	// D1888: the directory an element first; `sv-pk-dir` turns it into
+	// D1624's the first time the rows are not grouped so.
 	port.CellsDrop(style, 0)
-	port.CellsPush(style, SvPkMagic())
+	port.CellsPush(style, SvClMagic())
 	port.CellsFill(style, 3, 0)
 	var buckets int32 = 16
 	for (buckets < runs) && (buckets < 16777216) {
@@ -469,6 +965,39 @@ func SvPackStart(style *port.Cells, heads *port.Cells, runs int32) int32 {
 	}
 	port.CellsDrop(heads, 0)
 	return port.CellsFill(heads, buckets, -1)
+}
+
+func svPkDir(style *port.Cells, e int32, found int32, k int32) int32 {
+	// Element e's k rows, whose run is the block at `found`, entered in
+	// the directory being packed: as a start and a block where e comes
+	// after every element so far (D1888), else a cell pair a row.
+	if port.CellsAt(style, 0) == SvClMagic() {
+		var have int32 = (port.CellsLen(style) - SvPkHead()) / 2
+		if (e < have) || (e < 0) {
+			SvClRows(style)
+		}
+	}
+	if port.CellsAt(style, 0) == SvClMagic() {
+		var r0 int32 = port.CellsAt(style, 1)
+		var at int32 = (port.CellsLen(style) - SvPkHead()) / 2
+		for at < e {
+			port.CellsPush(style, r0)
+			port.CellsPush(style, 0)
+			at += 1
+		}
+		port.CellsPush(style, r0)
+		port.CellsPush(style, found)
+		port.CellsSet(style, 1, r0+k)
+		return k
+	}
+	var w int32 = SvPkWidth()
+	var j int32 = 0
+	for j < k {
+		port.CellsPush(style, e)
+		port.CellsPush(style, found+(j*w))
+		j += 1
+	}
+	return k
 }
 
 func SvPackBatch(dense *port.Cells, style *port.Cells, blocks *port.Cells, heads *port.Cells, chain *port.Cells) int32 {
@@ -521,18 +1050,38 @@ func SvPackBatch(dense *port.Cells, style *port.Cells, blocks *port.Cells, heads
 			port.CellsPush(chain, headsV[b])
 			headsV[b] = link
 		}
-		var j3 int32 = 0
-		for j3 < k {
-			port.CellsPush(style, e)
-			port.CellsPush(style, found+(j3*w))
-			j3 += 1
-		}
+		svPkDir(style, e, found, k)
 		r += k
 	}
 	return n
 }
 
+func svClEnd(style *port.Cells, blocks *port.Cells, index *port.Cells) int32 {
+	// `sv-pack-end` for the directory an element: the blocks appended,
+	// each element's block offset moved past the directory; D1624's
+	// directory instead when it is no larger (more elements than rows).
+	var base int32 = port.CellsLen(style)
+	var ne int32 = (base - SvPkHead()) / 2
+	var n int32 = port.CellsAt(style, 1)
+	var at int32 = SvPkHead() + 1
+	var tail int32 = port.CellsAppend(style, blocks, 0, port.CellsLen(blocks))
+	port.CellsSet(style, 2, tail)
+	port.CellsSet(style, 3, ne)
+	for at < base {
+		port.CellsSet(style, at, base+port.CellsAt(style, at))
+		at += 2
+	}
+	if (ne > n) || (n == 0) {
+		SvClRows(style)
+	}
+	SvIndex(style, index)
+	return n
+}
+
 func SvPackEnd(style *port.Cells, blocks *port.Cells, index *port.Cells) int32 {
+	if SvByClass(style) == 1 {
+		return svClEnd(style, blocks, index)
+	}
 	var base int32 = port.CellsLen(style)
 	var n int32 = (base - SvPkHead()) / 2
 	var at int32 = SvPkHead() + 1
@@ -606,10 +1155,10 @@ func layerBelow(style *port.Cells, index *port.Cells, el int32, prop int32, rank
 	var best int32 = -1
 	var seen int32 = -1
 	for i >= 0 {
-		if SvAt(style, i, VfOverall()) == 2 {
-			if SvAt(style, i, VfEl()) == el {
-				if SvAt(style, i, VfProp()) == prop {
-					var k int32 = SvAt(style, i, VfRank())
+		if SvAtOf(style, i, el, VfOverall()) == 2 {
+			if SvAtOf(style, i, el, VfEl()) == el {
+				if SvAtOf(style, i, el, VfProp()) == prop {
+					var k int32 = SvAtOf(style, i, el, VfRank())
 					if cascade.CcRankAbove(k) == above {
 						var l int32 = cascade.CcRankLayer(k)
 						if l < lay {
@@ -708,7 +1257,7 @@ func CvSpecified(style *port.Cells, index *port.Cells, reg *port.Cells, nodes *p
 			ceiling = -1
 			lrank = -1
 		} else {
-			var w int32 = SvAt(style, row, VfWide())
+			var w int32 = SvAtOf(style, row, at, VfWide())
 			if w < 0 {
 				return row
 			}
@@ -716,11 +1265,11 @@ func CvSpecified(style *port.Cells, index *port.Cells, reg *port.Cells, nodes *p
 				return CvInitial()
 			}
 			if w == values.WkRevertLayer() {
-				var k int32 = SvAt(style, row, VfRank())
+				var k int32 = SvAtOf(style, row, at, VfRank())
 				if layerBelow(style, index, at, prop, k) >= 0 {
 					lrank = k
 				} else {
-					var o int32 = SvAt(style, row, VfOrigin())
+					var o int32 = SvAtOf(style, row, at, VfOrigin())
 					if below(o, ceiling) == 1 {
 						ceiling = o
 						lrank = -1
@@ -735,7 +1284,7 @@ func CvSpecified(style *port.Cells, index *port.Cells, reg *port.Cells, nodes *p
 				}
 			}
 			if w == values.WkRevert() {
-				var o int32 = SvAt(style, row, VfOrigin())
+				var o int32 = SvAtOf(style, row, at, VfOrigin())
 				if below(o, ceiling) == 1 {
 					ceiling = o
 					lrank = -1

@@ -116,13 +116,14 @@ pub(crate) fn fv_enabled_slot(rows: &mut crate::port::Cells, field: i32) -> i32 
         }
     }
     if n >= 3 {
-        if crate::port::cells_at(rows, n - 1) == -1156001 {
-            let mut p: i32 = crate::port::cells_at(rows, n - 3);
+        if ut_sparse_head(rows) >= 0 {
+            let mut p: i32 = ut_sparse_head(rows);
+            let st: i32 = ut_sparse_step(rows);
             while p < ut_sparse_end(rows) {
                 if crate::port::cells_at(rows, p + 1) == field {
                     return 1;
                 }
-                p += 5;
+                p += st;
             }
         }
     }

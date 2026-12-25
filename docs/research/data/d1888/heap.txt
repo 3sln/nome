@@ -1,0 +1,23 @@
+# D1888/D1889 whole-path peaks (heaprun.sh; Rust counting allocator, Go sampler GOGC=20). base = main 47a6a1200, new = D1888 only, new2 = D1888+D1889 first build, new3 = final
+ledger2000 rust base	rc=0	heap=855.5MB	fp=2MB	cpu=31.73	ins=0.02G	sha=3803f3cde4944480
+ledger2000 go base	rc=0	heap=1051.7MB	fp=1MB	cpu=67.01	ins=0.02G	sha=3803f3cde4944480
+book96 rust base	rc=0	heap=232.1MB	fp=1MB	cpu=3.61	ins=0.01G	sha=f3396b90da77b209
+book96 go base	rc=0	heap=324.9MB	fp=1MB	cpu=7.05	ins=0.01G	sha=f3396b90da77b209
+ledger2000 rust new	rc=0	heap=797.7MB	fp=2MB	cpu=35.92	ins=0.02G	sha=3803f3cde4944480
+ledger2000 go new	rc=0	heap=1001.9MB	fp=1MB	cpu=67.87	ins=0.01G	sha=3803f3cde4944480
+book96 rust new	rc=0	heap=230.2MB	fp=1MB	cpu=3.64	ins=0.01G	sha=f3396b90da77b209
+book96 go new	rc=0	heap=324.0MB	fp=1MB	cpu=6.68	ins=0.02G	sha=f3396b90da77b209
+ledger10000 rust base	rc=0	heap=3878.2MB	fp=2MB	cpu=143.36	ins=0.02G	sha=9e63b2a6d28e89cb
+ledger10000 go base	rc=0	heap=4769.8MB	fp=2MB	cpu=272.49	ins=0.02G	sha=9e63b2a6d28e89cb
+ledger2000 rust new2	rc=0	heap=774.8MB	fp=2MB	cpu=32.82	ins=0.02G	sha=3803f3cde4944480
+ledger2000 go new2	rc=0	heap=959.6MB	fp=2MB	cpu=59.55	ins=0.02G	sha=3803f3cde4944480
+book96 rust new2	rc=0	heap=230.1MB	fp=1MB	cpu=3.74	ins=0.02G	sha=f3396b90da77b209
+book96 go new2	rc=0	heap=323.3MB	fp=2MB	cpu=6.48	ins=0.02G	sha=f3396b90da77b209
+ledger10000 rust new2	rc=0	heap=3515.2MB	fp=2MB	cpu=132.55	ins=0.01G	sha=9e63b2a6d28e89cb
+ledger10000 go new2	rc=0	heap=4611.9MB	fp=1MB	cpu=255.84	ins=0.01G	sha=9e63b2a6d28e89cb
+ledger2000 rust new3	rc=0	heap=774.8MB	fp=1MB	cpu=30.57	ins=0.01G	sha=3803f3cde4944480
+ledger2000 go new3	rc=0	heap=956.8MB	fp=1MB	cpu=52.56	ins=0.01G	sha=3803f3cde4944480
+book96 rust new3	rc=0	heap=230.1MB	fp=1MB	cpu=3.00	ins=0.01G	sha=f3396b90da77b209
+book96 go new3	rc=0	heap=323.1MB	fp=1MB	cpu=5.60	ins=0.01G	sha=f3396b90da77b209
+ledger10000 rust new3	rc=0	heap=3515.2MB	fp=1MB	cpu=122.35	ins=0.02G	sha=9e63b2a6d28e89cb
+ledger10000 go new3	rc=0	heap=4612.3MB	fp=2MB	cpu=272.04	ins=0.02G	sha=9e63b2a6d28e89cb

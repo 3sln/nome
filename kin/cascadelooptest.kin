@@ -67,8 +67,10 @@
             [nome.cascade :refer [cc-add cc-rank cc-winner cc-winner-in
                                   cc-winner-at cand-count cand-at cf-prop
                                   cf-rank cf-origin or-ua or-user or-author]]
-            [nome.computed :refer [sv-add sv-count sv-at vf-prop sv-pack sv-unpack sv-index
-                                   sv-find sv-stride sv-packed sv-index-more sv-ix-ranged]]
+            [nome.computed :refer [vf-el sv-el-near sv-row-base-of sv-add sv-count sv-at vf-prop sv-pack sv-unpack sv-index
+                                   sv-find sv-stride sv-packed sv-index-more sv-ix-ranged
+                                   sv-by-class sv-cl-rows sv-cl-compact sv-pk-head
+                                   sv-pk-width]]
             [nome.values :refer [wk-revert wk-revert-layer]]
             [nome.cascadeloop :refer [cw-begin cw-el-at cw-doc-el
                                       cw-pos-of cw-prop-add cw-prop-pos
@@ -1100,3 +1102,135 @@
       (sv-index few fi)
       (assert-eq (sv-ix-ranged fi) 0 "the chains")
       (assert-eq (sv-find few fi 6000 1 2 1) 2 "found by chain"))))
+
+(defn ^I32 cl-field-mismatches [^Cells a ^Cells b]
+  (comment "Fields of rows two arenas answer differently, over every row.")
+  (let [^:mut ^I32 bad 0 ^:mut ^I32 r 0]
+    (if (!= (sv-count a) (sv-count b))
+      (return 1000000))
+    (while (< r (sv-count a))
+      (let [^:mut ^I32 f 0]
+        (while (< f (sv-stride))
+          (do (if (!= (sv-at a r f) (sv-at b r f)) (set bad (+ bad 1)))
+              (set f (+ f 1))))
+        (set r (+ r 1))))
+    (return bad)))
+
+(deftest test-the-directory-an-element-answers-what-the-row-directory-did
+  (comment "D1888: rows grouped by element in element order are packed as a")
+  (comment "start and a run's block an ELEMENT, not an element and a block a")
+  (comment "row: every field of every row and every lookup answers as the dense")
+  (comment "arena did; the index takes the arena's starts; the row directory")
+  (comment "and back changes no cell; rows not so grouped keep the row")
+  (comment "directory; rows appended after packing are read and found.")
+  (let [^Cells dense (new-cells) ^Cells didx (new-cells)
+        ^Cells style (new-cells) ^Cells index (new-cells)
+        ^Cells twin (new-cells)
+        ^I32 n (lt-pack-fixture dense)
+        ^:mut ^I32 r 0]
+    (sv-index dense didx)
+    (sv-pack dense style index)
+    (assert-eq (sv-by-class style) 1 "grouped rows: the directory an element")
+    (comment "Forty elements, four distinct runs of 5, 6, 3 and 4 rows.")
+    (assert-that (<= (cells-len style) (+ (+ (sv-pk-head) (* 2 40)) (* 18 (sv-pk-width))))
+                 "two cells an element and a block a run")
+    (assert-that (< (cells-len index) 40) "the index holds no start of its own")
+    (assert-eq (cl-field-mismatches style dense) 0 "every field of every row")
+    (assert-eq (ix-mismatches style index 42 45) 0 "every lookup the scan's row")
+    (let [^:mut ^I32 bad 0 ^:mut ^I32 el 0]
+      (while (< el 42)
+        (let [^:mut ^I32 p 0]
+          (while (< p 45)
+            (do (if (!= (sv-find style index el p 2 1) (sv-find dense didx el p 2 1))
+                  (set bad (+ bad 1)))
+                (set p (+ p 1))))
+          (set el (+ el 1))))
+      (assert-eq bad 0 "every lookup the dense arena's row"))
+    (while (< r (cells-len style))
+      (do (cells-push twin (cells-at style r))
+          (set r (+ r 1))))
+    (sv-cl-rows twin)
+    (assert-eq (sv-by-class twin) 0 "the row directory")
+    (assert-eq (sv-packed twin) 1 "still packed")
+    (assert-eq (cl-field-mismatches twin dense) 0 "the row directory: every field")
+    (assert-eq (sv-cl-compact twin) 1 "and back")
+    (assert-eq (cells-len twin) (cells-len style) "as long")
+    (set r 0)
+    (let [^:mut ^I32 bad2 0]
+      (while (< r (cells-len style))
+        (do (if (!= (cells-at twin r) (cells-at style r)) (set bad2 (+ bad2 1)))
+            (set r (+ r 1))))
+      (assert-eq bad2 0 "cell for cell"))
+    (comment "Rows pushed after packing: read, and found through the index.")
+    (sv-add style 50 7 2 1 0 300 -1 7180)
+    (sv-add style 3 44 2 1 0 301 -1 7180)
+    (sv-index-more style index)
+    (assert-eq (sv-at style n 5) 300 "a pushed row reads")
+    (assert-eq (sv-find style index 50 7 2 1) n "and is found")
+    (assert-eq (sv-find style index 3 44 2 1) (+ n 1) "on an element of the directory too")
+    (assert-eq (ix-mismatches style index 52 45) 0 "every lookup still the scan's")
+    (comment "An element going down, and one in two places: the row directory.")
+    (let [^Cells down (new-cells) ^Cells dp (new-cells) ^Cells dx (new-cells)
+          ^Cells split (new-cells) ^Cells sp (new-cells) ^Cells sx (new-cells)]
+      (sv-add down 3 1 2 1 0 1 -1 7180)
+      (sv-add down 3 2 2 1 0 2 -1 7180)
+      (sv-add down 1 1 2 1 0 3 -1 7180)
+      (sv-add down 4 1 2 1 0 4 -1 7180)
+      (sv-pack down dp dx)
+      (assert-eq (sv-by-class dp) 0 "going down: the row directory")
+      (assert-eq (cl-field-mismatches dp down) 0 "and every field")
+      (assert-eq (ix-mismatches dp dx 6 4) 0 "and every lookup")
+      (sv-add split 1 1 2 1 0 1 -1 7180)
+      (sv-add split 2 1 2 1 0 2 -1 7180)
+      (sv-add split 1 2 2 1 0 3 -1 7180)
+      (sv-add split 3 1 2 1 0 4 -1 7180)
+      (sv-pack split sp sx)
+      (assert-eq (sv-by-class sp) 0 "an element in two places: the row directory")
+      (assert-eq (cl-field-mismatches sp split) 0 "and every field")
+      (assert-eq (ix-mismatches sp sx 5 4) 0 "and every lookup"))))
+
+(deftest test-an-uneven-directory-finds-each-rows-element
+  (comment "D1888: one element of forty rows, then forty of one, with")
+  (comment "row-less elements between the last: the guess lands far off and the")
+  (comment "halving meets a start equal to the row, so `sv-cl-el` must take the")
+  (comment "LAST element starting at or before it; the walk's hint, right,")
+  (comment "behind or ahead, answers the same; every lookup is the dense one's.")
+  (let [^Cells dense (new-cells) ^Cells didx (new-cells)
+        ^Cells style (new-cells) ^Cells index (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i 40)
+      (do (sv-add dense 0 i 2 1 0 (+ 100 i) -1 7180)
+          (set i (+ i 1))))
+    (set i 1)
+    (while (<= i 40)
+      (do (sv-add dense i 1 2 1 0 1 -1 7180)
+          (set i (+ i 1))))
+    (sv-add dense 42 3 2 1 0 2 -1 7180)
+    (sv-add dense 44 3 2 1 0 2 -1 7180)
+    (sv-index dense didx)
+    (sv-pack dense style index)
+    (assert-eq (sv-by-class style) 1 "grouped: the directory an element")
+    (assert-eq (cl-field-mismatches style dense) 0 "every field of every row")
+    (assert-eq (ix-mismatches style index 46 41) 0 "every lookup the scan's row")
+    (let [^:mut ^I32 bad 0 ^:mut ^I32 hint -1 ^:mut ^I32 r 0]
+      (while (< r (sv-count style))
+        (let [^I32 el (sv-at dense r (vf-el))
+              ^I32 rb (sv-row-base-of style r el)]
+          (if (!= (sv-el-near style r hint) el) (set bad (+ bad 1)))
+          (if (!= (sv-el-near style r -1) el) (set bad (+ bad 1)))
+          (if (!= (sv-el-near style r (+ el 3)) el) (set bad (+ bad 1)))
+          (if (!= (sv-el-near style r 0) el) (set bad (+ bad 1)))
+          (if (!= (cells-at style rb) (sv-at dense r (vf-prop)))
+            (set bad (+ bad 1)))
+          (set hint el)
+          (set r (+ r 1))))
+      (assert-eq bad 0 "the walk's element and row base, from any hint"))
+    (let [^:mut ^I32 bad2 0 ^:mut ^I32 e2 0]
+      (while (< e2 46)
+        (let [^:mut ^I32 p 0]
+          (while (< p 41)
+            (do (if (!= (sv-find style index e2 p 2 1) (sv-find dense didx e2 p 2 1))
+                  (set bad2 (+ bad2 1)))
+                (set p (+ p 1))))
+          (set e2 (+ e2 1))))
+      (assert-eq bad2 0 "every lookup the dense arena's row"))))

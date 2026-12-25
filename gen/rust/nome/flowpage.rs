@@ -72,8 +72,10 @@ pub(crate) fn fg_specified(nodes: &mut crate::port::Cells, style: &mut crate::po
 }
 pub fn fg_declared(style: &mut crate::port::Cells) -> i32 {
     let mut r: i32 = 0;
+    let mut e: i32 = -1;
     while r < sv_count(style) {
-        if (sv_at(style, r, vf_overall()) == 1) && (sv_at(style, r, vf_prop()) == prop_page()) {
+        e = sv_el_near(style, r, e);
+        if (sv_at_of(style, r, e, vf_overall()) == 1) && (sv_at_of(style, r, e, vf_prop()) == prop_page()) {
             return 1;
         }
         r += 1;

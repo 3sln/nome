@@ -1654,15 +1654,54 @@ internal static class Usedtext {
     public static int UtSparseWidth() {
         return 63;
     }
-    public static int UtSparseEnd(Port.Cells rows) {
+    public static int UtSparseClassMagic() {
+        return -1889001;
+    }
+    public static int UtSparseHead(Port.Cells rows) {
         int n = Port.CellsLen(rows);
         if (n < 3) {
             return -1;
         }
-        if (Port.CellsAt(rows, n - 1) != -1156001) {
+        int m = Port.CellsAt(rows, n - 1);
+        if ((m == -1156001) || (m == UtSparseClassMagic())) {
+            return Port.CellsAt(rows, n - 3);
+        }
+        return -1;
+    }
+    public static int UtSparseByClass(Port.Cells rows) {
+        int n = Port.CellsLen(rows);
+        if (n < 3) {
+            return 0;
+        }
+        if (Port.CellsAt(rows, n - 1) == UtSparseClassMagic()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int UtSparseStep(Port.Cells rows) {
+        if (UtSparseByClass(rows) == 1) {
+            return 6;
+        }
+        return 5;
+    }
+    public static int UtSparseN(Port.Cells rows) {
+        if (UtSparseHead(rows) < 0) {
+            return 0;
+        }
+        return Port.CellsAt(rows, Port.CellsLen(rows) - 2);
+    }
+    public static int UtSparseNode(Port.Cells rows, int at) {
+        if (UtSparseByClass(rows) == 1) {
+            return Port.CellsAt(rows, at + 5);
+        }
+        return Port.CellsAt(rows, at);
+    }
+    public static int UtSparseEnd(Port.Cells rows) {
+        int h = UtSparseHead(rows);
+        if (h < 0) {
             return -1;
         }
-        return Port.CellsAt(rows, n - 3) + (Port.CellsAt(rows, n - 2) * 5);
+        return h + (UtSparseN(rows) * UtSparseStep(rows));
     }
     public static int UtSparsePushPresence(Port.Cells rows, int start, int count) {
         int at = Port.CellsLen(rows);
@@ -1778,26 +1817,25 @@ internal static class Usedtext {
             }
         }
         int end = UtSparseEnd(rows);
+        int st = UtSparseStep(rows);
         if (end < 0) {
             return 0;
         }
-        int at = Port.CellsAt(rows, Port.CellsLen(rows) - 3);
+        int at = UtSparseHead(rows);
         while (at < end) {
             if (Port.CellsAt(rows, at + 1) == slot) {
                 return 1;
             }
-            at += 5;
+            at += st;
         }
         return 0;
     }
     public static int UtDenseLen(Port.Cells rows) {
-        int n = Port.CellsLen(rows);
-        if (n >= 3) {
-            if (Port.CellsAt(rows, n - 1) == -1156001) {
-                return Port.CellsAt(rows, n - 3);
-            }
+        int h = UtSparseHead(rows);
+        if (h >= 0) {
+            return h;
         }
-        return n;
+        return Port.CellsLen(rows);
     }
     public static int UtIndexMagic() {
         return -1157001;
@@ -1884,6 +1922,60 @@ internal static class Usedtext {
         }
         return w;
     }
+    public static int UtSparseKey(Port.Cells rows, int el) {
+        // The key node `el`'s sparse rows are under: `el`, or by block its
+        // block (-1 when the index gives it none).
+        if (UtSparseByClass(rows) == 1) {
+            return UtNodeBlock(rows, el);
+        }
+        return el;
+    }
+    public static int UtSparseMine(Port.Cells rows, int at, int el) {
+        // 1 when the sparse row at `at` is one of node `el`'s.
+        int key = UtSparseKey(rows, el);
+        if (key < 0) {
+            return 0;
+        }
+        if (Port.CellsAt(rows, at) == key) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int UtSparseLower(Port.Cells rows, int el, int slot) {
+        // Where node `el`'s first sparse row of `slot` or a later slot is,
+        // or -1 when it has none: the rows are by key, then slot.
+        int start = UtSparseHead(rows);
+        int key = UtSparseKey(rows, el);
+        int st = UtSparseStep(rows);
+        int count = UtSparseN(rows);
+        int lo = 0;
+        int hi = count;
+        if ((start < 0) || (key < 0)) {
+            return -1;
+        }
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            int at = start + (mid * st);
+            int owner = Port.CellsAt(rows, at);
+            if ((owner < key) || ((owner == key) && (Port.CellsAt(rows, at + 1) < slot))) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        if (lo < count) {
+            int at = start + (lo * st);
+            if (Port.CellsAt(rows, at) == key) {
+                return at;
+            }
+        }
+        return -1;
+    }
+    public static int UtSparseWriter(Port.Cells rows, int at, int el) {
+        // The writer cell of node `el`'s sparse row at `at` as the node
+        // rows held it: a node, or -1.
+        return UtWriterCell(rows, at + 2, el);
+    }
     public static int UtNodeCount(Port.Cells rows) {
         if (UtIndexed(rows) == 1) {
             return Port.CellsAt(rows, 2);
@@ -1894,15 +1986,19 @@ internal static class Usedtext {
         // `ut-at` for a slot past the dense 125: the sparse rows' search.
         // D1517: its own function, so `ut-at`'s dense read stays small.
         int sparseLength = Port.CellsLen(rows);
+        int st = 5;
         if (sparseLength < 3) {
             return -1;
         }
-        if (Port.CellsAt(rows, sparseLength - 1) != -1156001) {
+        int magic = Port.CellsAt(rows, sparseLength - 1);
+        if (magic == UtSparseClassMagic()) {
+            st = 6;
+        } else if (magic != -1156001) {
             return -1;
         }
         int start = Port.CellsAt(rows, sparseLength - 3);
         int records = Port.CellsAt(rows, sparseLength - 2);
-        int table = start + (records * 5);
+        int table = start + (records * st);
         int width = (sparseLength - 3) - table;
         int overlay = UtOverlayPresence(rows);
         int k = slot - UtSparseBase();
@@ -1930,15 +2026,22 @@ internal static class Usedtext {
                 return -1;
             }
         }
+        int key = el;
+        if (st == 6) {
+            key = UtNodeBlock(rows, el);
+        }
+        if (key < 0) {
+            return -1;
+        }
         while (lo <= hi) {
             int mid = (lo + hi) / 2;
-            int rec = start + (mid * 5);
+            int rec = start + (mid * st);
             int node = Port.CellsAt(rows, rec);
             int field = Port.CellsAt(rows, rec + 1);
-            if ((node == el) && (field == slot)) {
+            if ((node == key) && (field == slot)) {
                 return rec + 2;
             }
-            if ((node < el) || ((node == el) && (field < slot))) {
+            if ((node < key) || ((node == key) && (field < slot))) {
                 lo = mid + 1;
             } else {
                 hi = mid - 1;
@@ -2020,6 +2123,150 @@ internal static class Usedtext {
             s += 1;
         }
         return first;
+    }
+    public static int UtSparseUnclass(Port.Cells rows, Port.Cells @out) {
+        // D1889: `rows`' sparse rows by block pushed onto `out` as the node
+        // rows they stand for -- each filled node its block's rows, the
+        // writers as nodes again -- then the presence table and the start;
+        // the caller pushes the trailer's magic. Answers the rows' count.
+        int tail = Port.CellsLen(@out);
+        int end = UtSparseEnd(rows);
+        int nn = UtNodeCount(rows);
+        int count = 0;
+        int el = 0;
+        while (el < nn) {
+            int at = UtSparseLower(rows, el, 0);
+            if (at >= 0) {
+                int key = Port.CellsAt(rows, at);
+                while ((at < end) && (Port.CellsAt(rows, at) == key)) {
+                    Port.CellsPush(@out, el);
+                    Port.CellsPush(@out, Port.CellsAt(rows, at + 1));
+                    Port.CellsPush(@out, Port.CellsAt(rows, at + 2));
+                    Port.CellsPush(@out, Port.CellsAt(rows, at + 3));
+                    Port.CellsPush(@out, UtSparseWriter(rows, at, el));
+                    count += 1;
+                    at += 6;
+                }
+            }
+            el += 1;
+        }
+        int i = end;
+        while (i < (Port.CellsLen(rows) - 3)) {
+            Port.CellsPush(@out, Port.CellsAt(rows, i));
+            i += 1;
+        }
+        Port.CellsPush(@out, tail);
+        return count;
+    }
+    public static int UtSparseClassify(Port.Cells rows) {
+        // D1889: an indexed table's node rows keyed by block instead, where
+        // every node of a block has the same rows, writers as distances
+        // (above); else nothing changes. The caller keeps a table with a
+        // mixed text by node (`ul-settle` rewrites such a row for its node).
+        // Answers 1 when the rows were keyed by block.
+        if (UtIndexed(rows) == 0) {
+            return 0;
+        }
+        if (UtSparseByClass(rows) == 1) {
+            return 0;
+        }
+        int h = UtSparseHead(rows);
+        if (h < 0) {
+            return 0;
+        }
+        int count = UtSparseN(rows);
+        int end = h + (count * 5);
+        int nn = UtNodeCount(rows);
+        int bstart = UtBlocksStart(rows);
+        int bsize = UtBlockSize();
+        int nb = (h - bstart) / bsize;
+        Port.Cells first = Port.NewCells();
+        Port.Cells many = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        int q = h;
+        int el = 0;
+        int last = -1;
+        int ok = 1;
+        if ((nb * bsize) != (h - bstart)) {
+            return 0;
+        }
+        Port.CellsFill(first, nb, -1);
+        Port.CellsFill(many, nb, 0);
+        while ((el < nn) && (ok == 1)) {
+            int b = UtNodeBlock(rows, el);
+            int q2 = q;
+            while ((q2 < end) && (Port.CellsAt(rows, q2) == el)) {
+                q2 += 5;
+            }
+            if (b < 0) {
+                ok = 0;
+            } else {
+                int k = ((b - 1) - bstart) / bsize;
+                int own = (q2 - q) / 5;
+                if (Port.CellsAt(first, k) < 0) {
+                    if (b <= last) {
+                        ok = 0;
+                    }
+                    last = b;
+                    Port.CellsSet(first, k, Port.CellsLen(@out) / 6);
+                    Port.CellsSet(many, k, own);
+                    int r = q;
+                    while (r < q2) {
+                        Port.CellsPush(@out, b);
+                        Port.CellsPush(@out, Port.CellsAt(rows, r + 1));
+                        Port.CellsPush(@out, Port.CellsAt(rows, r + 2));
+                        Port.CellsPush(@out, Port.CellsAt(rows, r + 3));
+                        Port.CellsPush(@out, UtWriterCode(rows, el, Port.CellsAt(rows, r + 4)));
+                        Port.CellsPush(@out, el);
+                        r += 5;
+                    }
+                } else if (Port.CellsAt(many, k) != own) {
+                    ok = 0;
+                } else {
+                    int r2 = q;
+                    int o = Port.CellsAt(first, k) * 6;
+                    while ((r2 < q2) && (ok == 1)) {
+                        if ((Port.CellsAt(@out, o + 1) != Port.CellsAt(rows, r2 + 1)) || ((Port.CellsAt(@out, o + 2) != Port.CellsAt(rows, r2 + 2)) || (Port.CellsAt(@out, o + 3) != Port.CellsAt(rows, r2 + 3)))) {
+                            ok = 0;
+                        }
+                        if (Port.CellsAt(@out, o + 4) != UtWriterCode(rows, el, Port.CellsAt(rows, r2 + 4))) {
+                            ok = 0;
+                        }
+                        r2 += 5;
+                        o += 6;
+                    }
+                }
+            }
+            q = q2;
+            el += 1;
+        }
+        if (q != end) {
+            ok = 0;
+        }
+        if (ok == 0) {
+            return 0;
+        }
+        Port.Cells presence = Port.NewCells();
+        int i = end;
+        while (i < (Port.CellsLen(rows) - 3)) {
+            Port.CellsPush(presence, Port.CellsAt(rows, i));
+            i += 1;
+        }
+        Port.CellsDrop(rows, h);
+        i = 0;
+        while (i < Port.CellsLen(@out)) {
+            Port.CellsPush(rows, Port.CellsAt(@out, i));
+            i += 1;
+        }
+        i = 0;
+        while (i < Port.CellsLen(presence)) {
+            Port.CellsPush(rows, Port.CellsAt(presence, i));
+            i += 1;
+        }
+        Port.CellsPush(rows, h);
+        Port.CellsPush(rows, Port.CellsLen(@out) / 6);
+        Port.CellsPush(rows, UtSparseClassMagic());
+        return 1;
     }
     public static int UtLocal(Port.Cells rows, int count, Port.Cells own, Port.Cells @out) {
         // `rows` for `count` nodes as an indexed table on `out`, each node
@@ -2126,16 +2373,23 @@ internal static class Usedtext {
             }
             k += 1;
         }
-        // The sparse rows and their trailer, the start moved.
+        // The sparse rows and their trailer, the start moved; rows by
+        // block (D1889) given back a node's own, as the copy's readers
+        // and its private blocks need.
         if (dense < Port.CellsLen(rows)) {
             int tail = Port.CellsLen(@out);
-            int i = dense;
-            while (i < (Port.CellsLen(rows) - 3)) {
-                Port.CellsPush(@out, Port.CellsAt(rows, i));
-                i += 1;
+            if (UtSparseByClass(rows) == 1) {
+                int cnt = UtSparseUnclass(rows, @out);
+                Port.CellsPush(@out, cnt);
+            } else {
+                int i = dense;
+                while (i < (Port.CellsLen(rows) - 3)) {
+                    Port.CellsPush(@out, Port.CellsAt(rows, i));
+                    i += 1;
+                }
+                Port.CellsPush(@out, tail);
+                Port.CellsPush(@out, Port.CellsAt(rows, Port.CellsLen(rows) - 2));
             }
-            Port.CellsPush(@out, tail);
-            Port.CellsPush(@out, Port.CellsAt(rows, Port.CellsLen(rows) - 2));
             Port.CellsPush(@out, -1156001);
         }
         return Port.CellsLen(@out) - Port.CellsLen(rows);
@@ -4268,24 +4522,22 @@ internal static class Usedtext {
         if (cached >= 0) {
             return cached;
         }
-        int n = Port.CellsLen(rows);
-        if (n < 3) {
-            return 0;
-        }
-        if (Port.CellsAt(rows, n - 1) != -1156001) {
+        int st = UtSparseStep(rows);
+        if (UtSparseHead(rows) < 0) {
             return 0;
         }
         if (UtSparseCount(rows, UsClipPath()) == 0) {
             return 0;
         }
-        int at = Port.CellsAt(rows, n - 3);
+        int at = UtSparseHead(rows);
         while (at < UtSparseEnd(rows)) {
+            int owner = UtSparseNode(rows, at);
             if (Port.CellsAt(rows, at + 1) == UsClipPath()) {
-                if (UtClipActive(t, rows, Port.CellsAt(rows, at)) == 1) {
+                if (UtClipActive(t, rows, owner) == 1) {
                     return 1;
                 }
             }
-            at += 5;
+            at += st;
         }
         return 0;
     }
@@ -4326,11 +4578,8 @@ internal static class Usedtext {
         if (cached >= 0) {
             return cached;
         }
-        int n = Port.CellsLen(rows);
-        if (n < 3) {
-            return 0;
-        }
-        if (Port.CellsAt(rows, n - 1) != -1156001) {
+        int st = UtSparseStep(rows);
+        if (UtSparseHead(rows) < 0) {
             return 0;
         }
         if (UtSparseCount(rows, UsMaskImage()) == 0) {
@@ -4338,19 +4587,20 @@ internal static class Usedtext {
                 return 0;
             }
         }
-        int at = Port.CellsAt(rows, n - 3);
+        int at = UtSparseHead(rows);
         while (at < UtSparseEnd(rows)) {
+            int owner = UtSparseNode(rows, at);
             if (Port.CellsAt(rows, at + 1) == UsMaskImage()) {
-                if (UtMaskImageActive(t, rows, Port.CellsAt(rows, at)) == 1) {
+                if (UtMaskImageActive(t, rows, owner) == 1) {
                     return 1;
                 }
             }
             if (Port.CellsAt(rows, at + 1) == UsMaskBorderSource()) {
-                if (UtMaskBorderActive(t, rows, Port.CellsAt(rows, at)) == 1) {
+                if (UtMaskBorderActive(t, rows, owner) == 1) {
                     return 1;
                 }
             }
-            at += 5;
+            at += st;
         }
         return 0;
     }
@@ -4380,21 +4630,18 @@ internal static class Usedtext {
         if (cached >= 0) {
             return cached;
         }
-        int n = Port.CellsLen(rows);
-        if (n < 3) {
-            return 0;
-        }
-        if (Port.CellsAt(rows, n - 1) != -1156001) {
+        int st = UtSparseStep(rows);
+        if (UtSparseHead(rows) < 0) {
             return 0;
         }
         if ((UtSparseCount(rows, UsMixBlendMode()) == 0) && (UtSparseCount(rows, UsIsolation()) == 0)) {
             return 0;
         }
-        int at = Port.CellsAt(rows, n - 3);
+        int at = UtSparseHead(rows);
         int end = UtSparseEnd(rows);
         while (at < end) {
             int slot = Port.CellsAt(rows, at + 1);
-            int el = Port.CellsAt(rows, at);
+            int el = UtSparseNode(rows, at);
             if (slot == UsMixBlendMode()) {
                 if (UtBlendMode(t, rows, el) > 0) {
                     return 1;
@@ -4405,7 +4652,7 @@ internal static class Usedtext {
                     return 1;
                 }
             }
-            at += 5;
+            at += st;
         }
         return 0;
     }
@@ -4426,11 +4673,7 @@ internal static class Usedtext {
     public static int UtAnyImagePlain(byte[] t, Port.Cells rows) {
         // B23: 0 when no element has an `image-orientation` row at all, so
         // emission need not ask each picture's element (`ut-image-plain`).
-        int n = Port.CellsLen(rows);
-        if (n < 3) {
-            return 0;
-        }
-        if (Port.CellsAt(rows, n - 1) != -1156001) {
+        if (UtSparseHead(rows) < 0) {
             return 0;
         }
         if (UtSparseCount(rows, UsImageOrientation()) == 0) {

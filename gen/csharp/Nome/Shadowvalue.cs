@@ -259,13 +259,14 @@ internal static class Shadowvalue {
             }
         }
         if (n >= 3) {
-            if (Port.CellsAt(rows, n - 1) == -1156001) {
-                int at = Port.CellsAt(rows, n - 3);
+            if (Usedtext.UtSparseHead(rows) >= 0) {
+                int at = Usedtext.UtSparseHead(rows);
+                int st = Usedtext.UtSparseStep(rows);
                 while (at < Usedtext.UtSparseEnd(rows)) {
                     if (Port.CellsAt(rows, at + 1) == Usedtext.UsTextShadow()) {
                         return 1;
                     }
-                    at += 5;
+                    at += st;
                 }
             }
         }
@@ -362,13 +363,14 @@ internal static class Shadowvalue {
             }
         }
         if (n >= 3) {
-            if (Port.CellsAt(rows, n - 1) == -1156001) {
-                int at = Port.CellsAt(rows, n - 3);
+            if (Usedtext.UtSparseHead(rows) >= 0) {
+                int at = Usedtext.UtSparseHead(rows);
+                int st = Usedtext.UtSparseStep(rows);
                 while (at < Usedtext.UtSparseEnd(rows)) {
                     if ((Port.CellsAt(rows, at + 1) == Usedtext.UsOutlineStyle()) || ((Port.CellsAt(rows, at + 1) == Usedtext.UsBoxShadow()) || (Port.CellsAt(rows, at + 1) == Usedtext.UsTextShadow()))) {
                         return 1;
                     }
-                    at += 5;
+                    at += st;
                 }
             }
         }

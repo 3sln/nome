@@ -1533,11 +1533,12 @@ func UlSettle(tb *port.Bytes, rows *port.Cells, nodes *port.Cells, sizes *port.C
 		}
 		el += 1
 	}
+	// D1889: rows keyed by block hold no mixed text, so none to settle.
 	var rl int32 = port.CellsLen(rows)
 	if rl >= 3 {
-		if port.CellsAt(rows, rl-1) == -1156001 {
-			var start int32 = port.CellsAt(rows, rl-3)
-			var count int32 = port.CellsAt(rows, rl-2)
+		if (usedtext.UtSparseHead(rows) >= 0) && (usedtext.UtSparseByClass(rows) == 0) {
+			var start int32 = usedtext.UtSparseHead(rows)
+			var count int32 = usedtext.UtSparseN(rows)
 			var q int32 = 0
 			for q < count {
 				var rec int32 = start + (q * 5)

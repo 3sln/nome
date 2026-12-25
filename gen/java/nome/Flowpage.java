@@ -44,8 +44,10 @@ final class Flowpage {
     }
     public static int fgDeclared(Port.Cells style) {
         int r = 0;
+        int e = -1;
         while (r < Computed.svCount(style)) {
-            if ((Computed.svAt(style, r, Computed.vfOverall()) == 1) && (Computed.svAt(style, r, Computed.vfProp()) == Props.propPage())) {
+            e = Computed.svElNear(style, r, e);
+            if ((Computed.svAtOf(style, r, e, Computed.vfOverall()) == 1) && (Computed.svAtOf(style, r, e, Computed.vfProp()) == Props.propPage())) {
                 return 1;
             }
             r += 1;

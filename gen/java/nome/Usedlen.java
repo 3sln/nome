@@ -1420,11 +1420,12 @@ final class Usedlen {
             }
             el += 1;
         }
+        // D1889: rows keyed by block hold no mixed text, so none to settle.
         int rl = Port.cellsLen(rows);
         if (rl >= 3) {
-            if (Port.cellsAt(rows, rl - 1) == -1156001) {
-                int start = Port.cellsAt(rows, rl - 3);
-                int count = Port.cellsAt(rows, rl - 2);
+            if ((Usedtext.utSparseHead(rows) >= 0) && (Usedtext.utSparseByClass(rows) == 0)) {
+                int start = Usedtext.utSparseHead(rows);
+                int count = Usedtext.utSparseN(rows);
                 int q = 0;
                 while (q < count) {
                     int rec = start + (q * 5);

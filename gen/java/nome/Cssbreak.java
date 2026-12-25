@@ -30,11 +30,7 @@ final class Cssbreak {
         return 0;
     }
     public static int cbOptional(Port.Cells rows) {
-        int n = Port.cellsLen(rows);
-        if (n < 3) {
-            return 0;
-        }
-        if (Port.cellsAt(rows, n - 1) != -1156001) {
+        if (Usedtext.utSparseHead(rows) < 0) {
             return 0;
         }
         int c133 = Usedtext.utSparseCount(rows, 133);
@@ -45,15 +41,16 @@ final class Cssbreak {
                 return 0;
             }
         }
-        int at = Port.cellsAt(rows, n - 3);
-        int count = Port.cellsAt(rows, n - 2);
+        int at = Usedtext.utSparseHead(rows);
+        int count = Usedtext.utSparseN(rows);
+        int st = Usedtext.utSparseStep(rows);
         int i = 0;
         while (i < count) {
             int slot = Port.cellsAt(rows, at + 1);
             if ((slot >= 133) && (slot <= 135)) {
                 return 1;
             }
-            at += 5;
+            at += st;
             i += 1;
         }
         return 0;

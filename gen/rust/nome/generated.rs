@@ -2648,10 +2648,12 @@ pub(crate) fn gn_bookmark_names(style: &mut crate::port::Cells, t: &[u8], rows: 
     // Intern counters from computed bookmark labels before resolving
     // the counter tree. Only a declaration can name a counter.
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut hint: i32 = -1;
     let mut r: i32 = 0;
     while r < sv_count(style) {
-        if sv_at(style, r, vf_prop()) == prop_bookmark_label() {
-            let el: i32 = sv_at(style, r, vf_el());
+        hint = sv_el_near(style, r, hint);
+        if sv_at_of(style, r, hint, vf_prop()) == prop_bookmark_label() {
+            let el: i32 = hint;
             let at: i32 = ut_at(rows, el, us_bookmark_label());
             if at >= 0 {
                 let from: i32 = crate::port::cells_at(rows, at);

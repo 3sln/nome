@@ -382,7 +382,7 @@ pub(crate) fn lo_gcx(mut gcx: &mut crate::port::Cells, newid: &mut crate::port::
     }
     return 1;
 }
-pub(crate) fn lo_style(mut style: &mut crate::port::Cells, mut index: &mut crate::port::Cells, own: &mut crate::port::Cells, newid: &mut crate::port::Cells, nn: i32, groups: i32, mut rstart: &mut crate::port::Cells) -> i32 {
+pub(crate) fn lo_style_rows(mut style: &mut crate::port::Cells, mut index: &mut crate::port::Cells, own: &mut crate::port::Cells, newid: &mut crate::port::Cells, nn: i32, groups: i32, mut rstart: &mut crate::port::Cells) -> i32 {
     // The style arena: every row's element renumbered and the rows
     // sorted by their element's unit, stably (an element's rows keep
     // their order), and indexed again. A packed arena (D1624) is
@@ -502,6 +502,17 @@ pub(crate) fn lo_style(mut style: &mut crate::port::Cells, mut index: &mut crate
         r += 1;
     }
     sv_pack(dense2, style, index);
+    return n;
+}
+pub(crate) fn lo_style(mut style: &mut crate::port::Cells, mut index: &mut crate::port::Cells, own: &mut crate::port::Cells, newid: &mut crate::port::Cells, nn: i32, groups: i32, mut rstart: &mut crate::port::Cells) -> i32 {
+    // `lo-style-rows` over D1624's directory a row: an arena with the
+    // directory an element (D1888) is given that one first and gets its
+    // own back after, where the new order allows, with its index.
+    sv_cl_rows(style);
+    let n: i32 = lo_style_rows(style, index, own, newid, nn, groups, rstart);
+    if sv_cl_compact(style) == 1 {
+        sv_index(style, index);
+    }
     return n;
 }
 pub fn lz_block_order(mut nodes: &mut crate::port::Cells, mut xr: &mut crate::port::Cells, mut marks: &mut crate::port::Cells, mut bm: &mut crate::port::Cells, mut slotof: &mut crate::port::Cells, mut style: &mut crate::port::Cells, mut index: &mut crate::port::Cells, mut cel: &mut crate::port::Cells, mut cwm: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, mut gcx: &mut crate::port::Cells, mut disp: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, hsum: &mut crate::port::Cells, cq: &mut crate::port::Cells, mark: i32, mut newid: &mut crate::port::Cells) -> i32 {
@@ -1178,7 +1189,7 @@ pub(crate) fn lo_cut_prefix(mut arena: &mut crate::port::Cells, keep: i32) -> i3
     crate::port::cells_release(kept);
     return n - keep;
 }
-pub(crate) fn lo_cut_style(mut style: &mut crate::port::Cells, mut index: &mut crate::port::Cells, r0: i32) -> i32 {
+pub(crate) fn lo_cut_style_rows(mut style: &mut crate::port::Cells, mut index: &mut crate::port::Cells, r0: i32) -> i32 {
     // The style arena cut to its first `r0` rows -- packed (D1624): the
     // head, the index's first `r0` entries and the shared blocks they
     // name, which come before every later row's (the block order) -- and
@@ -1235,6 +1246,20 @@ pub(crate) fn lo_cut_style(mut style: &mut crate::port::Cells, mut index: &mut c
     crate::port::cells_release(kept);
     crate::port::cells_release(index);
     sv_index(style, index);
+    return before - (crate::port::cells_len(style) + crate::port::cells_len(index));
+}
+pub(crate) fn lo_cut_style(mut style: &mut crate::port::Cells, mut index: &mut crate::port::Cells, r0: i32) -> i32 {
+    // `lo-cut-style-rows`, as `lo-style` wraps `lo-style-rows` (D1888).
+    // Answers the cells given back, against the arena as it came.
+    let before: i32 = crate::port::cells_len(style) + crate::port::cells_len(index);
+    if r0 >= sv_count(style) {
+        return 0;
+    }
+    sv_cl_rows(style);
+    lo_cut_style_rows(style, index, r0);
+    if sv_cl_compact(style) == 1 {
+        sv_index(style, index);
+    }
     return before - (crate::port::cells_len(style) + crate::port::cells_len(index));
 }
 pub fn lz_cut_dead(bm: &mut crate::port::Cells, mut style: &mut crate::port::Cells, mut index: &mut crate::port::Cells, mut disp: &mut crate::port::Cells, mut cwm: &mut crate::port::Cells, mut slotof: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells) -> i32 {

@@ -768,7 +768,7 @@ the automatic ledger is read three times (measure, count, write).
 * The source string stays resident (0.0065 MiB a page in Rust). A
   streamed source would need a reader port, which no SDK has.
 
-## 12. EW3: the cascade output census and what it gave back (D1882, D1883)
+## 12. EW3: the cascade output census and what it gave back (D1882, D1883, D1888, D1889)
 
 ### 12.1 The census
 
@@ -965,7 +965,10 @@ PDFs byte-identical, and the four hosts agree on every one
 ([inventory-summary.json](data/d1882/inventory-summary.json),
 [gates.txt](data/d1882/gates.txt)).
 
-### 12.7 What is left of EW3
+### 12.7 What was left of EW3 after D1883
+
+The first two items below were done by D1888 and D1889 (§12.8); §12.8.6
+is what is left now.
 
 * **Style rows by class** (62.4 MiB on the ledger, 0.033 MB a page): a
   class's run once, plus an element-to-class cell. Every `sv-at` reader
@@ -983,3 +986,150 @@ PDFs byte-identical, and the four hosts agree on every one
   is worth about 1/40 of the peak.
 * The guard reads Go's arenas. Rust's clones in `box_tree` are covered by
   the Rust peak above, not by a row.
+
+### 12.8 The style rows and the sparse footer by class (D1888, D1889)
+
+#### 12.8.1 What changed form
+
+**The style arena: a directory an element (D1888).** D1624's packed
+arena kept a row directory: two cells a row (the element, and the
+offset of the row in a block of seven-cell rows shared by every run
+with the same content). On the ledger the cascade writes each element's
+rows together and in element order, and every element of a class has
+the same run. So kin/computed.kin now packs such an arena as
+`[magic -1888001 R T E][E pairs (start, block)][blocks][dense tail]`:
+two cells an ELEMENT, not two cells a row. Row numbers do not change,
+so the index, the cascade's origin and specificity order and
+`sv-find`'s answer are the same rows. The element of row r is the last
+element whose start is at most r (`sv-cl-el`: an interpolation guess,
+a gallop, then halving). A reader that already knows the element skips
+the search (`sv-at-of`, `sv-row-base-of`), and a reader walking the rows
+in order passes the element of the row before (`sv-el-near`), which is
+almost always the answer or one of the next few. `styleshare`'s
+`sy-index`, `sy-hash` and `sy-rows-same`, `su-fill`'s two row walks,
+`fg-declared`, `gn-bookmark-names`, `sv-find`, `layer-below` and
+`cv-specified` were moved to these. An arena whose rows are not so
+grouped (an element going down, or one element in two places) keeps
+D1624's row directory, as does the lazy order while it edits rows: it
+converts to the row directory (`sv-cl-rows`), works, and converts back
+(`sv-cl-compact`) when the result is grouped.
+
+**The style index takes the arena's starts (D1888).** D1883's ranged
+index held its own E+1 starts. The new form (`[magic -1888002 E C B
+M][M masks][B heads][links]`) reads them from the arena, and adds one
+mask a block row: bit `(prop & 31) mod 30` of each property the run
+holds. A lookup whose bit is not in its element's run skips the range.
+`sv-find` reads an element's own rows in its run's block, without a
+directory read a row (`sv-find-run`), then the chain past the covered
+rows as before. M is the blocks' rows (399 on the ledger), not the
+elements.
+
+**The computed-text footer by block (D1889).** The sparse footer had one
+record a node and slot (`[node slot from len writer]`, 1,199,287 rows on
+the ledger, all of one slot). Its nodes already have one block a class.
+kin/usedtext.kin now keys it by block (`[block slot from len writer-code
+rep]`, trailer -1889001) when no text holds `ut-mixed-mark` and every
+node of a block has the same rows; the writer is kept as a distance
+(`ut-writer-code`), so it is the same for every node of the block. The
+presence table still counts node rows, so `ut-sparse-count` answers as
+before. Eight modules read the footer raw. They now go through one set of
+accessors (`ut-sparse-head`, `-step`, `-node`, `-lower`, `-mine`,
+`-writer`, `ut-sparse-end`): cssbreak, filtervalue, fontfeatures,
+htmltransform, margin, shadowvalue, unitfaces and usedlen. `ut-local`
+expands a block-keyed footer to node rows before it edits one.
+
+#### 12.8.2 Peak
+
+Same method as §12.3: Rust's counting allocator, Go's sampler at
+GOGC=20, one render at a time, the whole path
+(`NOME_RENDER_LAZY=1 --stage=render`), with EW2's window route turned
+off (`NOME_SETTING_EAGER_WINDOW_PAGES=1000000`; without it the ledger
+takes D1877's route and peaks at 133 MiB). Base is main 47a6a1200. All
+hashes are equal in each row. Raw: [heap.txt](data/d1888/heap.txt).
+
+| Input | Host | Base | D1888 | D1888 + D1889 | Change | MiB a page |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| ledger 2,000 (1,977 pages) | Rust | 855.5 | 797.7 | 774.8 | -80.7 (-9.4%) | 0.433 -> 0.392 |
+| ledger 2,000 | Go | 1,051.7 | 1,001.9 | 956.8 | -94.9 (-9.0%) | 0.532 -> 0.484 |
+| ledger 10,000 (10,724 pages) | Rust | 3,878.2 | -- | 3,515.2 | -363.0 (-9.4%) | 0.362 -> 0.328 |
+| ledger 10,000 | Go | 4,769.8 | -- | 4,612.3 | -157.5 (-3.3%) | 0.445 -> 0.430 |
+| book96 (675 pages) | Rust | 232.1 | 230.2 | 230.1 | -2.0 (-0.9%) | 0.344 -> 0.341 |
+| book96 | Go | 324.9 | 324.0 | 323.1 | -1.8 (-0.6%) | 0.481 -> 0.479 |
+
+The census put 94.5 MiB on the two arenas. The Rust peak gives back
+80.7: what stays is the element directory itself, two cells a node
+(9.2 MiB), and the footer's block records. This Go base (1,051.7) is
+lower than §12.3's (1,092.3), measured on another tree and machine
+load. Go's sampler sees the 10,000-page peak in a phase where the
+packed arenas are a smaller share.
+
+#### 12.8.3 CPU
+
+Interleaved base/new pairs as §12.4, five a row, minimum shown. Raw:
+[cpu.txt](data/d1888/cpu.txt).
+
+| Input | Host | CPU s base / new | Instructions G base / new | Instructions |
+| --- | --- | ---: | ---: | ---: |
+| ledger 2,000 | Rust | 27.61 / 28.49 | 373.32 / 370.92 | -0.64% |
+| ledger 2,000 | Go | 50.39 / 49.80 | 716.00 / 707.84 | -1.14% |
+| book96 | Rust | 3.15 / 3.05 | 34.70 / 34.53 | -0.48% |
+| book96 | Go | 5.58 / 6.12 | 66.04 / 65.53 | -0.78% |
+
+The first build of D1888 + D1889 (every reader through the search)
+retired more: +5.4% on the Rust ledger (373.0 -> 393.0 G), +3.1% Go,
++3.5% / +1.7% on book96. The run mask was then worth 1.5% on its own
+(399.5 G without it, 393.5 with it, one interleaved pair; it is kept).
+A profile put the rest in `sv-cl-el` called from walks over every row
+(`sy-index`, `su-fill`, `gn-generate`). The walk's hint and the
+in-block `sv-find` turned it into a gain of 0.5-1.1%, which wins back
+about half of D1883's 1.6-1.8%. CPU time moves within the machine's
+noise.
+
+#### 12.8.4 The guard
+
+`bb limits memory`'s D1882 row now also bounds the packed arenas
+between the 200- and 800-row table documents. The style arena must grow
+by fewer than three cells a node added: two today, 16,140 over 8,070
+nodes. The style index past its chain heads must grow by less than a
+cell a node: 0 today. The computed-text table must grow by fewer than
+three cells a node: 16,140. Rust has the same row (`kin/scripts/limits.rs`
+scenario `memory-arenas`, through a hidden `Document::cascade_arenas`).
+Mutants ([mutants.txt](data/d1888/mutants.txt)):
+
+| Mutant | Gate | Says |
+| --- | --- | --- |
+| style packed by row (D1624's magic) | `bb limits` | style rows by row: 133,260 cells over 8,070 nodes |
+| `su-fill` never keys the footer by block | `bb limits` | sparse rows by node: 56,340 cells |
+| the index never takes the arena's starts | `bb limits` | 8,070 cells past its chain heads |
+| `sv-cl-el`'s halving takes `<` for `<=` | `kin/scripts/unit` | RED (see below) |
+| `ut-sparse-classify` ignores a row's length | `kin/scripts/unit` | RED |
+| a run's mask from its first row only | `kin/scripts/unit` | RED, two laws |
+| the walk's hint taken unchecked | `kin/scripts/unit` | RED |
+| `sv-find-run` reads a run one row short | `kin/scripts/unit` | RED, three laws |
+
+The `sv-cl-el` mutant SURVIVED the first laws: their fixture's elements
+were even, so the guess was always right and the halving never met a
+start equal to the row. kin/cascadelooptest.kin
+`test-an-uneven-directory-finds-each-rows-element` (one element of forty
+rows, forty of one, row-less elements at the end, every hint) turns it
+RED.
+
+#### 12.8.5 Bytes
+
+No PDF changed. The ledger at 2,000 and 10,000 pages and book96 have
+main's hashes on Go and Rust (heap.txt). Remote inventory run
+51717799272 (base 47a6a1200) found 1,834 of 1,834 PDFs byte-identical, and the four hosts
+agree on every one ([inventory-summary.json](data/d1888/inventory-summary.json),
+[gates.txt](data/d1888/gates.txt)).
+
+#### 12.8.6 What is left of EW3
+
+* **cw6, slot_of, ut_sizes and the packed pgen** (about 23 MiB on the
+  ledger, each with 1-4 distinct rows): small class indices. Not done:
+  `ut_sizes` alone has readers in most of the text modules, and none of
+  the four is a clean single-accessor change like the footer was.
+  book96's pgen must stay per element (generated content).
+* **The element directory** (9.2 MiB, two cells a node) could be one
+  cell (a class number into a run table) if the row numbers were the
+  run's. They are not: every cascade order and `sv-find` caller holds
+  rows by number.

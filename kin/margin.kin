@@ -72,7 +72,7 @@
             [nome.propname :refer [inherits]]
             [nome.props :refer [prop-content prop-counter-reset prop-background-color prop-background-attachment
                                 prop-counter-increment prop-background-image]]
-            [nome.usedtext :refer [ut-slot-count ut-slot-row ut-at ut-writer
+            [nome.usedtext :refer [ut-sparse-step ut-sparse-lower ut-sparse-mine ut-sparse-writer ut-slot-count ut-slot-row ut-at ut-writer
                                    us-display us-text-align us-vertical-align
                                    us-position us-float us-string-set
                                    us-background-color us-background-position us-border-top-color]]
@@ -1810,8 +1810,7 @@
   (let [^I32 dend (ut-sparse-end rows)]
     (if (< dend 0)
       (return 0))
-    (let [^I32 dstart (cells-at rows (- (cells-len rows) 3))
-          ^I32 drecs (cells-at rows (- (cells-len rows) 2))
+    (let [^I32 dst (ut-sparse-step rows)
           ^I32 n (quot (cells-len pairs) 2)
           ^I32 start (cells-len mrows)
           ^Cells mark (new-cells)
@@ -1829,17 +1828,10 @@
       (while (< i n)
         (let [^I32 o (cells-at pairs (* i 2))
               ^I32 c (cells-at pairs (+ (* i 2) 1))
-              ^:mut ^I32 lo 0
-              ^:mut ^I32 hi drecs]
-          (comment "The first of `o`'s rows: they are by node, then slot.")
-          (while (< lo hi)
-            (let [^I32 mid (quot (+ lo hi) 2)]
-              (if (< (cells-at rows (+ dstart (* mid 5))) o)
-                (set lo (+ mid 1))
-                (set hi mid))))
-          (while (and (< lo drecs) (== (cells-at rows (+ dstart (* lo 5))) o))
-            (let [^I32 rec (+ dstart (* lo 5))
-                  ^I32 from (cells-at rows (+ rec 2))
+              ^:mut ^I32 rec (ut-sparse-lower rows o 0)]
+          (comment "The first of `o`'s rows: they are by node (or block), then slot.")
+          (while (and (>= rec 0) (and (< rec dend) (== (ut-sparse-mine rows rec o) 1)))
+            (let [^I32 from (cells-at rows (+ rec 2))
                   ^I32 tlen (cells-at rows (+ rec 3))
                   ^I32 at (bytes-len mt)
                   ^:mut ^I32 k from]
@@ -1851,9 +1843,9 @@
               (cells-push mrows at)
               (cells-push mrows tlen)
               (cells-push mrows (mg-clone-writer dnodes nodes mark o c
-                                                 (cells-at rows (+ rec 4))))
+                                                 (ut-sparse-writer rows rec o)))
               (set count (+ count 1))
-              (set lo (+ lo 1))))
+              (set rec (+ rec dst))))
           (set i (+ i 1))))
       (if (== count 0)
         (return 0))

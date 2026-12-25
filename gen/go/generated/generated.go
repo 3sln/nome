@@ -2833,10 +2833,12 @@ func gnBookmarkNames(style *port.Cells, t []byte, rows *port.Cells, cnm *port.Ce
 	// Intern counters from computed bookmark labels before resolving
 	// the counter tree. Only a declaration can name a counter.
 	var toks *port.Cells = port.NewCells()
+	var hint int32 = -1
 	var r int32 = 0
 	for r < computed.SvCount(style) {
-		if computed.SvAt(style, r, computed.VfProp()) == props.PropBookmarkLabel() {
-			var el int32 = computed.SvAt(style, r, computed.VfEl())
+		hint = computed.SvElNear(style, r, hint)
+		if computed.SvAtOf(style, r, hint, computed.VfProp()) == props.PropBookmarkLabel() {
+			var el int32 = hint
 			var at int32 = usedtext.UtAt(rows, el, usedtext.UsBookmarkLabel())
 			if at >= 0 {
 				var from int32 = rowsV[at]

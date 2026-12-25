@@ -38,7 +38,7 @@
             [nome.styleshare :refer [sy-rep-of]]
             [nome.lengthplans :refer [lp-detach lp-attach lp-attach-area lp-footer lp-alias lp-save lp-branch
                                       lp-find lp-is-branch lp-eval lp-dense-size]]
-            [nome.usedtext :refer [ut-word us-position ut-at ut-writer-cell ut-row-word ut-writer ut-mixed-at ut-mixed-mark ut-settled-mark ut-magic-len ut-magic-at ut-sparse-count us-hyphenate-limit-zone ut-slot-count ut-stride ut-node-count
+            [nome.usedtext :refer [ut-sparse-head ut-sparse-n ut-sparse-by-class ut-word us-position ut-at ut-writer-cell ut-row-word ut-writer ut-mixed-at ut-mixed-mark ut-settled-mark ut-magic-len ut-magic-at ut-sparse-count us-hyphenate-limit-zone ut-slot-count ut-stride ut-node-count
                                    us-font-size us-line-height
                                    us-letter-spacing us-word-spacing
                                    us-tab-size us-vertical-align us-opacity
@@ -1326,11 +1326,12 @@
                 (set done (+ done did)))
               (set s (+ s 1))))
           (set el (+ el 1))))
+      (comment "D1889: rows keyed by block hold no mixed text, so none to settle.")
       (let [^I32 rl (cells-len rows)]
         (if (>= rl 3)
-          (if (== (cells-at rows (- rl 1)) -1156001)
-            (let [^I32 start (cells-at rows (- rl 3))
-                  ^I32 count (cells-at rows (- rl 2))
+          (if (and (>= (ut-sparse-head rows) 0) (== (ut-sparse-by-class rows) 0))
+            (let [^I32 start (ut-sparse-head rows)
+                  ^I32 count (ut-sparse-n rows)
                   ^:mut ^I32 q 0]
               (while (< q count)
                 (let [^I32 rec (+ start (* q 5))

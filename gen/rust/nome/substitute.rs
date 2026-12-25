@@ -1309,13 +1309,11 @@ pub(crate) fn su_key_head(style: &mut crate::port::Cells, index: &mut crate::por
 pub(crate) fn su_dense_end(rows: &mut crate::port::Cells) -> i32 {
     // Where the rows' dense part ends: the footer's start, or the
     // rows' length when they end in no footer.
-    let end: i32 = crate::port::cells_len(rows);
-    if end >= 3 {
-        if crate::port::cells_at(rows, end - 1) == -1156001 {
-            return crate::port::cells_at(rows, end - 3);
-        }
+    let h: i32 = ut_sparse_head(rows);
+    if h >= 0 {
+        return h;
     }
-    return end;
+    return crate::port::cells_len(rows);
 }
 pub(crate) fn su_dense_complete(rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells) -> i32 {
     // 1 when the dense rows (an indexed table's blocks, D1616) are
@@ -1382,6 +1380,19 @@ pub fn su_footer_kept(style: &mut crate::port::Cells, index: &mut crate::port::C
     }
     return 1;
 }
+pub(crate) fn su_table_mixed(table: &mut Vec<u8>) -> i32 {
+    // 1 when a text of the table holds `ut-mixed-mark`: the one case
+    // `ul-settle` rewrites a footer row in place, for its node alone.
+    let tn: i32 = (table).len() as i32;
+    let mut b: i32 = 0;
+    while b < tn {
+        if ((table)[(b) as usize] as i32) == ut_mixed_mark() {
+            return 1;
+        }
+        b += 1;
+    }
+    return 0;
+}
 pub(crate) fn su_footer_key(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, table: &mut Vec<u8>, rows: &mut crate::port::Cells, seen: &mut crate::port::Cells, profiles: &mut crate::port::Cells, mut key: &mut crate::port::Cells) -> i32 {
     // `key` for the rows as a full call leaves them: empty when the
     // dense rows are not complete, which `su-footer-kept` never keeps.
@@ -1391,19 +1402,11 @@ pub(crate) fn su_footer_key(style: &mut crate::port::Cells, index: &mut crate::p
     crate::port::cells_drop(key, 0);
     let end: i32 = crate::port::cells_len(rows);
     let dense: i32 = su_dense_end(rows);
-    let tn: i32 = (table).len() as i32;
-    let mut mixed: i32 = 0;
-    let mut b: i32 = 0;
+    let mixed: i32 = su_table_mixed(table);
     if su_dense_complete(rows, nodes) == 0 {
         return 0;
     }
     su_key_head(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key);
-    while (b < tn) && (mixed == 0) {
-        if ((table)[(b) as usize] as i32) == ut_mixed_mark() {
-            mixed = 1;
-        }
-        b += 1;
-    }
     crate::port::cells_push(key, mixed);
     if mixed == 1 {
         let mut i: i32 = dense;
@@ -1428,12 +1431,9 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
     }
     // Discard the sparse MathML footer before style sharing extends
     // the dense arena after DOM growth; rebuild it below.
-    let end: i32 = crate::port::cells_len(rows);
-    if end >= 3 {
-        if crate::port::cells_at(rows, end - 1) == -1156001 {
-            let dense: i32 = crate::port::cells_at(rows, end - 3);
-            crate::port::cells_drop(rows, dense);
-        }
+    let dense: i32 = ut_sparse_head(rows);
+    if dense >= 0 {
+        crate::port::cells_drop(rows, dense);
     }
     let v: &mut Vec<u8> = &mut Vec::<u8>::new();
     let info: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1518,6 +1518,7 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
         let border_nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let extra: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut sr: i32 = 0;
+        let mut shint: i32 = -1;
         while sr < node_count(nodes) {
             crate::port::cells_push(border_nodes, 0);
             sr += 1;
@@ -1529,19 +1530,21 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
         }
         sr = 0;
         while sr < sv_count(style) {
-            let prop: i32 = sv_at(style, sr, vf_prop());
+            let se: i32 = sv_el_near(style, sr, shint);
+            let prop: i32 = sv_at_of(style, sr, se, vf_prop());
             let ef: i32 = ut_extra_field(prop);
+            shint = se;
             if ef >= 0 {
                 if ef < 3 {
                     crate::port::cells_set(extra, ef, 1);
-                } else if cw_text_len(cdx, cdb, sv_at(style, sr, vf_sheet()), sv_at(style, sr, vf_decl())) > 0 {
+                } else if cw_text_len(cdx, cdb, sv_at_of(style, sr, se, vf_sheet()), sv_at_of(style, sr, se, vf_decl())) > 0 {
                     crate::port::cells_set(extra, ef, 1);
                 }
             }
             if prop == prop_border_image_source() {
-                let owner: i32 = sv_at(style, sr, vf_el());
+                let owner: i32 = se;
                 if (owner >= 0) && (owner < node_count(nodes)) {
-                    if cw_text_len(cdx, cdb, sv_at(style, sr, vf_sheet()), sv_at(style, sr, vf_decl())) > 0 {
+                    if cw_text_len(cdx, cdb, sv_at_of(style, sr, se, vf_sheet()), sv_at_of(style, sr, se, vf_decl())) > 0 {
                         crate::port::cells_set(border_nodes, owner, 1);
                     }
                 }
@@ -1631,6 +1634,10 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
             crate::port::cells_push(rows, count);
             crate::port::cells_push(rows, -1156001);
         }
+        // D1889: the rows by block where a table holds no mixed text.
+        if su_table_mixed(table) == 0 {
+            ut_sparse_classify(rows);
+        }
     }
     su_footer_key(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, profiles, key);
     // D1882: the rows by element (`sy-index`) are working state of the
@@ -1653,11 +1660,13 @@ pub fn su_url_props(style: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut
     // handed in (`cw-sheet-texts`). Answers how many.
     crate::port::cells_drop(out, 0);
     let mut r: i32 = 0;
+    let mut uh: i32 = -1;
     while r < sv_count(style) {
-        if sv_at(style, r, vf_overall()) == 1 {
-            let prop: i32 = sv_at(style, r, vf_prop());
-            let which: i32 = sv_at(style, r, vf_sheet());
-            let decl: i32 = sv_at(style, r, vf_decl());
+        uh = sv_el_near(style, r, uh);
+        if sv_at_of(style, r, uh, vf_overall()) == 1 {
+            let prop: i32 = sv_at_of(style, r, uh, vf_prop());
+            let which: i32 = sv_at_of(style, r, uh, vf_sheet());
+            let decl: i32 = sv_at_of(style, r, uh, vf_decl());
             let mut seen: i32 = 0;
             let mut k: i32 = 0;
             while k < crate::port::cells_len(out) {

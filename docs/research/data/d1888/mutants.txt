@@ -1,0 +1,21 @@
+D1888/D1889 guard and law mutants (applied by mutants.py NAME on the kin tree,
+.emit-stamp deleted, gen re-emitted by the remote gate from the snapshot; each
+snapshot checked to hold the mutant before reading its verdict). All RED.
+
+mutant                        gate (remote run)                    says
+M1 style by row               bb limits (51709323146)              FAIL memory: style rows by row: 133260 cells over 8070 nodes added, a directory cell pair a row
+   (sv-pack-start pushes D1624's row-directory magic)
+M2 sparse rows by node        bb limits (51709339620)              FAIL memory: sparse rows by node: the computed-text table 56340 cells over 8070 nodes added
+   (su-fill never calls ut-sparse-classify)
+M3 index starts of its own    bb limits (51709349824)              FAIL memory: style index starts of its own: 8070 cells past its chain heads over 8070 nodes added
+   (sv-index never takes the shared form)
+M4 sv-cl-el halving <          kin/scripts/unit (51713278589)       go: TestAnUnevenDirectoryFindsEachRowsElement FAIL
+   (first run 51709361312, before the uneven-directory law existed: go/csharp GREEN -- a survivor;
+    the law was added for it)
+M5 classify ignores a length  kin/scripts/unit (51709372095)       go: TestTheSparseRowsByBlockAnswerWhatTheNodeRowsDid FAIL
+M6 mask from a run's first row kin/scripts/unit (51709380304)      go: TestAPackedStyleArenaAnswersWhatTheDenseOneDid, TestTheDirectoryAnElementAnswersWhatTheRowDirectoryDid FAIL
+M7 the walk's hint unchecked  kin/scripts/unit (51713290968)       go: TestAnUnevenDirectoryFindsEachRowsElement FAIL
+M8 a run read one row short   kin/scripts/unit (51713300419)       go: three directory laws FAIL
+
+(The Rust arm of the M4-M8 runs did not compile: a nested borrow in the new
+laws, fixed afterwards; the Go arm is the verdict.)

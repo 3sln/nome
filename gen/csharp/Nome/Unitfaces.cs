@@ -442,14 +442,15 @@ internal static class Unitfaces {
         if (rl < 3) {
             return 0;
         }
-        if (Port.CellsAt(rows, rl - 1) != -1156001) {
+        if (Usedtext.UtSparseHead(rows) < 0) {
             return 0;
         }
-        int start = Port.CellsAt(rows, rl - 3);
-        int count = Port.CellsAt(rows, rl - 2);
+        int start = Usedtext.UtSparseHead(rows);
+        int count = Usedtext.UtSparseN(rows);
+        int st = Usedtext.UtSparseStep(rows);
         int q = 0;
         while (q < count) {
-            int i = (start + (q * 5)) + 2;
+            int i = (start + (q * st)) + 2;
             int mx = Usedtext.UtMixedAt(t, rows, i);
             if (mx >= 0) {
                 if (Port.BlobU8(t, mx) == Usedtext.UtMixedMark()) {

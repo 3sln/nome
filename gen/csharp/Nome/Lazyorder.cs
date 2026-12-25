@@ -378,7 +378,7 @@ internal static class Lazyorder {
         }
         return 1;
     }
-    internal static int LoStyle(Port.Cells style, Port.Cells index, Port.Cells own, Port.Cells newid, int nn, int groups, Port.Cells rstart) {
+    internal static int LoStyleRows(Port.Cells style, Port.Cells index, Port.Cells own, Port.Cells newid, int nn, int groups, Port.Cells rstart) {
         // The style arena: every row's element renumbered and the rows
         // sorted by their element's unit, stably (an element's rows keep
         // their order), and indexed again. A packed arena (D1624) is
@@ -498,6 +498,17 @@ internal static class Lazyorder {
             r += 1;
         }
         Computed.SvPack(dense2, style, index);
+        return n;
+    }
+    internal static int LoStyle(Port.Cells style, Port.Cells index, Port.Cells own, Port.Cells newid, int nn, int groups, Port.Cells rstart) {
+        // `lo-style-rows` over D1624's directory a row: an arena with the
+        // directory an element (D1888) is given that one first and gets its
+        // own back after, where the new order allows, with its index.
+        Computed.SvClRows(style);
+        int n = LoStyleRows(style, index, own, newid, nn, groups, rstart);
+        if (Computed.SvClCompact(style) == 1) {
+            Computed.SvIndex(style, index);
+        }
         return n;
     }
     public static int LzBlockOrder(Port.Cells nodes, Port.Cells xr, Port.Cells marks, Port.Cells bm, Port.Cells slotof, Port.Cells style, Port.Cells index, Port.Cells cel, Port.Cells cwm, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells disp, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells hsum, Port.Cells cq, int mark, Port.Cells newid) {
@@ -1174,7 +1185,7 @@ internal static class Lazyorder {
         Port.CellsRelease(kept);
         return n - keep;
     }
-    internal static int LoCutStyle(Port.Cells style, Port.Cells index, int r0) {
+    internal static int LoCutStyleRows(Port.Cells style, Port.Cells index, int r0) {
         // The style arena cut to its first `r0` rows -- packed (D1624): the
         // head, the index's first `r0` entries and the shared blocks they
         // name, which come before every later row's (the block order) -- and
@@ -1231,6 +1242,20 @@ internal static class Lazyorder {
         Port.CellsRelease(kept);
         Port.CellsRelease(index);
         Computed.SvIndex(style, index);
+        return before - (Port.CellsLen(style) + Port.CellsLen(index));
+    }
+    internal static int LoCutStyle(Port.Cells style, Port.Cells index, int r0) {
+        // `lo-cut-style-rows`, as `lo-style` wraps `lo-style-rows` (D1888).
+        // Answers the cells given back, against the arena as it came.
+        int before = Port.CellsLen(style) + Port.CellsLen(index);
+        if (r0 >= Computed.SvCount(style)) {
+            return 0;
+        }
+        Computed.SvClRows(style);
+        LoCutStyleRows(style, index, r0);
+        if (Computed.SvClCompact(style) == 1) {
+            Computed.SvIndex(style, index);
+        }
         return before - (Port.CellsLen(style) + Port.CellsLen(index));
     }
     public static int LzCutDead(Port.Cells bm, Port.Cells style, Port.Cells index, Port.Cells disp, Port.Cells cwm, Port.Cells slotof, Port.Cells sizes) {

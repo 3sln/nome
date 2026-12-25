@@ -442,14 +442,15 @@ final class Unitfaces {
         if (rl < 3) {
             return 0;
         }
-        if (Port.cellsAt(rows, rl - 1) != -1156001) {
+        if (Usedtext.utSparseHead(rows) < 0) {
             return 0;
         }
-        int start = Port.cellsAt(rows, rl - 3);
-        int count = Port.cellsAt(rows, rl - 2);
+        int start = Usedtext.utSparseHead(rows);
+        int count = Usedtext.utSparseN(rows);
+        int st = Usedtext.utSparseStep(rows);
         int q = 0;
         while (q < count) {
-            int i = (start + (q * 5)) + 2;
+            int i = (start + (q * st)) + 2;
             int mx = Usedtext.utMixedAt(t, rows, i);
             if (mx >= 0) {
                 if (Port.blobU8(t, mx) == Usedtext.utMixedMark()) {

@@ -49,18 +49,15 @@ final class Htmltransform {
         if (cached >= 0) {
             return cached;
         }
-        int n = Port.cellsLen(rows);
-        if (n < 3) {
-            return 0;
-        }
-        if (Port.cellsAt(rows, n - 1) != -1156001) {
+        if (Usedtext.utSparseHead(rows) < 0) {
             return 0;
         }
         if (Usedtext.utSparseCount(rows, Usedtext.usTransform()) == 0) {
             return 0;
         }
-        int p = Port.cellsAt(rows, n - 3);
+        int p = Usedtext.utSparseHead(rows);
         int end = Usedtext.utSparseEnd(rows);
+        int st = Usedtext.utSparseStep(rows);
         while (p < end) {
             if (Port.cellsAt(rows, p + 1) == Usedtext.usTransform()) {
                 int from = Port.cellsAt(rows, p + 2);
@@ -69,7 +66,7 @@ final class Htmltransform {
                     return 1;
                 }
             }
-            p += 5;
+            p += st;
         }
         return 0;
     }

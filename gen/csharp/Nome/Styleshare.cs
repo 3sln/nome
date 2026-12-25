@@ -89,14 +89,17 @@ internal static class Styleshare {
         // counting sort, so O(rows + nodes), keeping each element's rows in
         // ARENA ORDER -- which is the order the equality check compares.
         Port.CellsDrop(byel, 0);
+        // D1888: each row's element from the row before's (`sv-el-near`).
         int rows = Computed.SvCount(style);
         int n = Dom.NodeCount(nodes);
+        int hint = -1;
         int r = 0;
         // AN ELEMENT PAST THE NODES is not expected, but an arena that
         // names one must not have its rows dropped on the floor: they
         // would make it look row-less, and row-less is a class.
         while (r < rows) {
-            int ea = Computed.SvAt(style, r, Computed.VfEl());
+            int ea = Computed.SvElNear(style, r, hint);
+            hint = ea;
             if (ea >= n) {
                 n = ea + 1;
             }
@@ -109,8 +112,10 @@ internal static class Styleshare {
             i += 1;
         }
         r = 0;
+        hint = -1;
         while (r < rows) {
-            int eb = Computed.SvAt(style, r, Computed.VfEl());
+            int eb = Computed.SvElNear(style, r, hint);
+            hint = eb;
             if (eb >= 0) {
                 Port.CellsSet(byel, eb + 2, Port.CellsAt(byel, eb + 2) + 1);
             }
@@ -135,8 +140,10 @@ internal static class Styleshare {
             k += 1;
         }
         r = 0;
+        hint = -1;
         while (r < rows) {
-            int ec = Computed.SvAt(style, r, Computed.VfEl());
+            int ec = Computed.SvElNear(style, r, hint);
+            hint = ec;
             if (ec >= 0) {
                 int pos = Port.CellsAt(cur, ec);
                 Port.CellsSet(byel, @base + pos, r);
@@ -172,11 +179,15 @@ internal static class Styleshare {
         // The hash of a key: the parent class, the kind, and every field
         // of every row in [from, to) of `byel` but the element's.
         int h = SyFold(SyFold(17, pc + 2), kind);
+        int el = -1;
         int i = from;
         h = SyFold(h, to - from);
+        if (from < to) {
+            el = Computed.SvElNear(style, Port.CellsAt(byel, from), -1);
+        }
         while (i < to) {
             int r = Port.CellsAt(byel, i);
-            int rb = Computed.SvRowBase(style, r);
+            int rb = Computed.SvRowBaseOf(style, r, el);
             int f = Computed.VfProp();
             while (f <= Computed.VfRank()) {
                 h = SyFold(h, Port.CellsAt(style, rb + (f - Computed.VfProp())));
@@ -198,8 +209,8 @@ internal static class Styleshare {
         }
         int i = 0;
         while (i < (at - af)) {
-            int ra = Computed.SvRowBase(style, Port.CellsAt(byel, af + i));
-            int rb = Computed.SvRowBase(style, Port.CellsAt(byel, bf + i));
+            int ra = Computed.SvRowBaseOf(style, Port.CellsAt(byel, af + i), a);
+            int rb = Computed.SvRowBaseOf(style, Port.CellsAt(byel, bf + i), b);
             int f = 0;
             while (f <= (Computed.VfRank() - Computed.VfProp())) {
                 if (Port.CellsAt(style, ra + f) != Port.CellsAt(style, rb + f)) {

@@ -408,11 +408,7 @@ internal static class Fontfeatures {
         return 0;
     }
     public static int FfStyleActive(Port.Cells rows) {
-        int n = Port.CellsLen(rows);
-        if (n < 3) {
-            return 0;
-        }
-        if (Port.CellsAt(rows, n - 1) != -1156001) {
+        if (Usedtext.UtSparseHead(rows) < 0) {
             return 0;
         }
         if (Usedtext.UtSparseCount(rows, 136) >= 0) {
@@ -425,44 +421,26 @@ internal static class Fontfeatures {
             }
             return 0;
         }
-        int at = Port.CellsAt(rows, n - 3);
-        int count = Port.CellsAt(rows, n - 2);
+        int at = Usedtext.UtSparseHead(rows);
+        int count = Usedtext.UtSparseN(rows);
+        int st = Usedtext.UtSparseStep(rows);
         int i = 0;
         while (i < count) {
             if ((Port.CellsAt(rows, at + 1) >= 136) && (Port.CellsAt(rows, at + 1) < Usedtext.UsTransform())) {
                 return 1;
             }
-            at += 5;
+            at += st;
             i += 1;
         }
         return 0;
     }
     internal static int FfStyledFirst(Port.Cells rows, int el) {
-        int n = Port.CellsLen(rows);
-        if ((el < 0) || (n < 3)) {
+        if (el < 0) {
             return -1;
         }
-        if (Port.CellsAt(rows, n - 1) != -1156001) {
-            return -1;
-        }
-        int start = Port.CellsAt(rows, n - 3);
-        int count = Port.CellsAt(rows, n - 2);
-        int lo = 0;
-        int hi = count;
-        while (lo < hi) {
-            int mid = (lo + hi) / 2;
-            int at = start + (mid * 5);
-            int owner = Port.CellsAt(rows, at);
-            int slot = Port.CellsAt(rows, at + 1);
-            if ((owner < el) || ((owner == el) && (slot < 136))) {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        if (lo < count) {
-            int at = start + (lo * 5);
-            if ((Port.CellsAt(rows, at) == el) && (Port.CellsAt(rows, at + 1) <= 143)) {
+        int at = Usedtext.UtSparseLower(rows, el, 136);
+        if (at >= 0) {
+            if (Port.CellsAt(rows, at + 1) <= 143) {
                 return at;
             }
         }
@@ -592,10 +570,10 @@ internal static class Fontfeatures {
         int lfrom = -1;
         int lto = -1;
         if (first >= 0) {
-            int n = Port.CellsLen(rows);
-            int end = Port.CellsAt(rows, n - 3) + (5 * Port.CellsAt(rows, n - 2));
+            int end = Usedtext.UtSparseEnd(rows);
+            int st = Usedtext.UtSparseStep(rows);
             int r = first;
-            while ((r < end) && ((Port.CellsAt(rows, r) == el) && (Port.CellsAt(rows, r + 1) <= 143))) {
+            while ((r < end) && ((Usedtext.UtSparseMine(rows, r, el) == 1) && (Port.CellsAt(rows, r + 1) <= 143))) {
                 int slot = Port.CellsAt(rows, r + 1);
                 int raw = Port.CellsAt(rows, r + 2);
                 int rawto = raw + Port.CellsAt(rows, r + 3);
@@ -607,7 +585,7 @@ internal static class Fontfeatures {
                 } else {
                     FfVariantMemo(t, from, to, FfSlotKind(slot), wc, key, delta, want);
                 }
-                r += 5;
+                r += st;
             }
         }
         if (spacing != 0) {

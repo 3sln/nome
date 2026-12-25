@@ -270,7 +270,8 @@ fn test_a_footer_kept_is_the_footer_rebuilt() {
     st_row(style, decls, div, 1);
     sv_index(style, index);
     crate::port::assert_eq(su_fill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key), 2, "the first call resolves both nodes");
-    crate::port::assert_eq(crate::port::cells_at(rows, crate::port::cells_len(rows) - 1), -1156001, "and ends the rows in a footer: the border-image rows");
+    crate::port::assert_that(ut_sparse_head(rows) >= 0, "and ends the rows in a footer: the border-image rows");
+    crate::port::assert_eq(ut_sparse_by_class(rows), 1, "keyed by block: no mixed text (D1889)");
     crate::port::assert_that(crate::port::cells_len(key) > 0, "and keeps what it was built from");
     st_copy(rows, built);
     crate::port::assert_eq(su_fill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key), 0, "a call with nothing new resolves nothing");
@@ -291,7 +292,8 @@ fn test_a_footer_kept_is_the_footer_rebuilt() {
     // rebuilt.
     crate::port::bytes_push(table, 255);
     su_fill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, none_key);
-    crate::port::assert_eq(st_cells_same(rows, built), 1, "built again, the same footer");
+    crate::port::assert_eq(ut_sparse_by_class(rows), 0, "a mixed table keeps the node rows (D1889)");
+    st_copy(rows, built);
     crate::port::assert_that(crate::port::cells_len(none_key) > crate::port::cells_len(key), "and the key copies it");
     crate::port::cells_set(rows, crate::port::cells_len(rows) - 4, 77);
     su_fill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, none_key);
@@ -448,4 +450,106 @@ fn test_the_margin_root_rows_hold_their_keyword_ids() {
     crate::port::assert_eq(ut_ids_wrong(&(mt)[..], rows), 0, "every margin row's id is its text's, the cached initial values' too");
     crate::port::assert_eq(ut_word(&(mt)[..], rows, 1, us_overflow_x(), kwt_overflow()), 0, "a cached initial visible is the overflow table's first");
     crate::port::assert_eq(ut_word(&(mt)[..], rows, 0, us_display(), kwt_layout_word()), -1, "and block is no layout word");
+}
+#[test]
+fn test_the_sparse_rows_by_block_answer_what_the_node_rows_did() {
+    let rules: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let decls: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cnames: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctext: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdt: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let cdx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let style: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let table: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let byel: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let share: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let classes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buckets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let profiles: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let key: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let twin: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    st_sheet(&crate::port::text_blob("div { font-variant-numeric: tabular-nums } p { border-image-source: url(a.png) }")[..], rules, decls, cnames, ctext, cdt, cdx, cdb);
+    let div: i32 = new_node(nodes, nk_element(), 0, 0);
+    let p0: i32 = new_node(nodes, nk_element(), 0, 0);
+    let p1: i32 = new_node(nodes, nk_element(), 0, 0);
+    let p2: i32 = new_node(nodes, nk_element(), 0, 0);
+    let mut wrong: i32 = 0;
+    let mut found: i32 = 0;
+    let mut el: i32 = 0;
+    append_child(nodes, div, p0);
+    append_child(nodes, div, p1);
+    append_child(nodes, div, p2);
+    st_row(style, decls, div, 0);
+    st_row(style, decls, p0, 1);
+    st_row(style, decls, p1, 1);
+    st_row(style, decls, p2, 1);
+    sv_index(style, index);
+    su_fill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key);
+    crate::port::assert_eq(ut_sparse_by_class(rows), 1, "the rows by block");
+    ut_local(rows, 4, &mut crate::port::Cells::new(), twin);
+    crate::port::assert_eq(ut_sparse_by_class(twin), 0, "the copy's are by node");
+    while el < 4 {
+        let mut s: i32 = 125;
+        while s < 192 {
+            let a: i32 = ut_at(rows, el, s);
+            let b: i32 = ut_at(twin, el, s);
+            let mut ha: i32 = 0;
+            let mut hb: i32 = 0;
+            if a >= 0 {
+                ha = 1;
+            }
+            if b >= 0 {
+                hb = 1;
+            }
+            if ha != hb {
+                wrong += 1;
+            } else if a >= 0 {
+                found += 1;
+                if crate::port::cells_at(rows, a) != crate::port::cells_at(twin, b) {
+                    wrong += 1;
+                }
+                if crate::port::cells_at(rows, a + 1) != crate::port::cells_at(twin, b + 1) {
+                    wrong += 1;
+                }
+                if ut_writer(rows, el, s) != ut_writer(twin, el, s) {
+                    wrong += 1;
+                }
+            }
+            s += 1;
+        }
+        el += 1;
+    }
+    crate::port::assert_eq(wrong, 0, "every node's every sparse slot as the node rows'");
+    crate::port::assert_eq(found, 19, "the div's numeric row, each paragraph's and its five border rows");
+    crate::port::assert_eq(ut_writer(rows, p2, 129), p2, "a paragraph's border row is its own");
+    crate::port::assert_eq(ut_writer(rows, p2, 137), div, "and its numeric row the div's");
+    let mut s2: i32 = 128;
+    let mut bad: i32 = 0;
+    while s2 < 191 {
+        if ut_sparse_count(rows, s2) != ut_sparse_count(twin, s2) {
+            bad += 1;
+        }
+        s2 += 1;
+    }
+    crate::port::assert_eq(bad, 0, "every presence count a count of node rows");
+    crate::port::assert_that((crate::port::cells_len(rows) - ut_sparse_head(rows)) < (crate::port::cells_len(twin) - ut_sparse_head(twin)), "fewer cells than the node rows");
+    let first: i32 = ut_sparse_lower(rows, p1, 0);
+    crate::port::assert_eq(ut_sparse_mine(rows, first, p0), 1, "p1's rows are p0's block's");
+    crate::port::assert_eq(ut_sparse_mine(rows, first, div), 0, "not the div's");
+    // A paragraph whose numeric row differs from its block-mates'.
+    let odd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let r: i32 = ut_sparse_lower(twin, p1, 137);
+    st_copy(twin, odd);
+    crate::port::assert_eq(ut_sparse_classify(twin), 1, "the copy keyed by block again");
+    let ta: i32 = ut_at(twin, p2, 137);
+    let ra: i32 = ut_at(rows, p2, 137);
+    crate::port::assert_eq(crate::port::cells_at(twin, ta + 1), crate::port::cells_at(rows, ra + 1), "to the same text");
+    crate::port::cells_set(odd, r + 3, 0);
+    crate::port::assert_eq(ut_sparse_classify(odd), 0, "a node unlike its block keeps the node rows");
+    crate::port::assert_eq(ut_sparse_by_class(odd), 0, "by node");
 }

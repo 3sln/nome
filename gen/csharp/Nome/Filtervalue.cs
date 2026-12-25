@@ -106,13 +106,14 @@ internal static class Filtervalue {
             }
         }
         if (n >= 3) {
-            if (Port.CellsAt(rows, n - 1) == -1156001) {
-                int p = Port.CellsAt(rows, n - 3);
+            if (Usedtext.UtSparseHead(rows) >= 0) {
+                int p = Usedtext.UtSparseHead(rows);
+                int st = Usedtext.UtSparseStep(rows);
                 while (p < Usedtext.UtSparseEnd(rows)) {
                     if (Port.CellsAt(rows, p + 1) == field) {
                         return 1;
                     }
-                    p += 5;
+                    p += st;
                 }
             }
         }

@@ -106,13 +106,14 @@ final class Filtervalue {
             }
         }
         if (n >= 3) {
-            if (Port.cellsAt(rows, n - 1) == -1156001) {
-                int p = Port.cellsAt(rows, n - 3);
+            if (Usedtext.utSparseHead(rows) >= 0) {
+                int p = Usedtext.utSparseHead(rows);
+                int st = Usedtext.utSparseStep(rows);
                 while (p < Usedtext.utSparseEnd(rows)) {
                     if (Port.cellsAt(rows, p + 1) == field) {
                         return 1;
                     }
-                    p += 5;
+                    p += st;
                 }
             }
         }

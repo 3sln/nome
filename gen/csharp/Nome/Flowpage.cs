@@ -44,8 +44,10 @@ internal static class Flowpage {
     }
     public static int FgDeclared(Port.Cells style) {
         int r = 0;
+        int e = -1;
         while (r < Computed.SvCount(style)) {
-            if ((Computed.SvAt(style, r, Computed.VfOverall()) == 1) && (Computed.SvAt(style, r, Computed.VfProp()) == Props.PropPage())) {
+            e = Computed.SvElNear(style, r, e);
+            if ((Computed.SvAtOf(style, r, e, Computed.VfOverall()) == 1) && (Computed.SvAtOf(style, r, e, Computed.VfProp()) == Props.PropPage())) {
                 return 1;
             }
             r += 1;

@@ -448,14 +448,15 @@ pub fn uf_settle_wanted(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut cra
     if rl < 3 {
         return 0;
     }
-    if crate::port::cells_at(rows, rl - 1) != -1156001 {
+    if ut_sparse_head(rows) < 0 {
         return 0;
     }
-    let start: i32 = crate::port::cells_at(rows, rl - 3);
-    let count: i32 = crate::port::cells_at(rows, rl - 2);
+    let start: i32 = ut_sparse_head(rows);
+    let count: i32 = ut_sparse_n(rows);
+    let st: i32 = ut_sparse_step(rows);
     let mut q: i32 = 0;
     while q < count {
-        let i: i32 = (start + (q * 5)) + 2;
+        let i: i32 = (start + (q * st)) + 2;
         let mx: i32 = ut_mixed_at(t, rows, i);
         if mx >= 0 {
             if crate::port::blob_u8(t, mx) == ut_mixed_mark() {

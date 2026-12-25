@@ -1127,3 +1127,177 @@ func TestTheElementRangeIndexAnswersWhatTheScanDoes(t *testing.T) {
 	port.AssertEq(t, computed.SvIxRanged(fi), 0, "the chains")
 	port.AssertEq(t, computed.SvFind(few, fi, 6000, 1, 2, 1), 2, "found by chain")
 }
+
+func clFieldMismatches(a *port.Cells, b *port.Cells) int32 {
+	// Fields of rows two arenas answer differently, over every row.
+	var bad int32 = 0
+	var r int32 = 0
+	if computed.SvCount(a) != computed.SvCount(b) {
+		return 1000000
+	}
+	for r < computed.SvCount(a) {
+		var f int32 = 0
+		for f < computed.SvStride() {
+			if computed.SvAt(a, r, f) != computed.SvAt(b, r, f) {
+				bad += 1
+			}
+			f += 1
+		}
+		r += 1
+	}
+	return bad
+}
+
+func TestTheDirectoryAnElementAnswersWhatTheRowDirectoryDid(t *testing.T) {
+	// D1888: rows grouped by element in element order are packed as a
+	// start and a run's block an ELEMENT, not an element and a block a
+	// row: every field of every row and every lookup answers as the dense
+	// arena did; the index takes the arena's starts; the row directory
+	// and back changes no cell; rows not so grouped keep the row
+	// directory; rows appended after packing are read and found.
+	var dense *port.Cells = port.NewCells()
+	var didx *port.Cells = port.NewCells()
+	var style *port.Cells = port.NewCells()
+	var index *port.Cells = port.NewCells()
+	var twin *port.Cells = port.NewCells()
+	var n int32 = ltPackFixture(dense)
+	var r int32 = 0
+	computed.SvIndex(dense, didx)
+	computed.SvPack(dense, style, index)
+	port.AssertEq(t, computed.SvByClass(style), 1, "grouped rows: the directory an element")
+	// Forty elements, four distinct runs of 5, 6, 3 and 4 rows.
+	port.AssertThat(t, port.CellsLen(style) <= ((computed.SvPkHead()+(2*40))+(18*computed.SvPkWidth())), "two cells an element and a block a run")
+	port.AssertThat(t, port.CellsLen(index) < 40, "the index holds no start of its own")
+	port.AssertEq(t, clFieldMismatches(style, dense), 0, "every field of every row")
+	port.AssertEq(t, ixMismatches(style, index, 42, 45), 0, "every lookup the scan's row")
+	var bad int32 = 0
+	var el int32 = 0
+	for el < 42 {
+		var p int32 = 0
+		for p < 45 {
+			if computed.SvFind(style, index, el, p, 2, 1) != computed.SvFind(dense, didx, el, p, 2, 1) {
+				bad += 1
+			}
+			p += 1
+		}
+		el += 1
+	}
+	port.AssertEq(t, bad, 0, "every lookup the dense arena's row")
+	for r < port.CellsLen(style) {
+		port.CellsPush(twin, port.CellsAt(style, r))
+		r += 1
+	}
+	computed.SvClRows(twin)
+	port.AssertEq(t, computed.SvByClass(twin), 0, "the row directory")
+	port.AssertEq(t, computed.SvPacked(twin), 1, "still packed")
+	port.AssertEq(t, clFieldMismatches(twin, dense), 0, "the row directory: every field")
+	port.AssertEq(t, computed.SvClCompact(twin), 1, "and back")
+	port.AssertEq(t, port.CellsLen(twin), port.CellsLen(style), "as long")
+	r = 0
+	var bad2 int32 = 0
+	for r < port.CellsLen(style) {
+		if port.CellsAt(twin, r) != port.CellsAt(style, r) {
+			bad2 += 1
+		}
+		r += 1
+	}
+	port.AssertEq(t, bad2, 0, "cell for cell")
+	// Rows pushed after packing: read, and found through the index.
+	computed.SvAdd(style, 50, 7, 2, 1, 0, 300, -1, 7180)
+	computed.SvAdd(style, 3, 44, 2, 1, 0, 301, -1, 7180)
+	computed.SvIndexMore(style, index)
+	port.AssertEq(t, computed.SvAt(style, n, 5), 300, "a pushed row reads")
+	port.AssertEq(t, computed.SvFind(style, index, 50, 7, 2, 1), n, "and is found")
+	port.AssertEq(t, computed.SvFind(style, index, 3, 44, 2, 1), n+1, "on an element of the directory too")
+	port.AssertEq(t, ixMismatches(style, index, 52, 45), 0, "every lookup still the scan's")
+	// An element going down, and one in two places: the row directory.
+	var down *port.Cells = port.NewCells()
+	var dp *port.Cells = port.NewCells()
+	var dx *port.Cells = port.NewCells()
+	var split *port.Cells = port.NewCells()
+	var sp *port.Cells = port.NewCells()
+	var sx *port.Cells = port.NewCells()
+	computed.SvAdd(down, 3, 1, 2, 1, 0, 1, -1, 7180)
+	computed.SvAdd(down, 3, 2, 2, 1, 0, 2, -1, 7180)
+	computed.SvAdd(down, 1, 1, 2, 1, 0, 3, -1, 7180)
+	computed.SvAdd(down, 4, 1, 2, 1, 0, 4, -1, 7180)
+	computed.SvPack(down, dp, dx)
+	port.AssertEq(t, computed.SvByClass(dp), 0, "going down: the row directory")
+	port.AssertEq(t, clFieldMismatches(dp, down), 0, "and every field")
+	port.AssertEq(t, ixMismatches(dp, dx, 6, 4), 0, "and every lookup")
+	computed.SvAdd(split, 1, 1, 2, 1, 0, 1, -1, 7180)
+	computed.SvAdd(split, 2, 1, 2, 1, 0, 2, -1, 7180)
+	computed.SvAdd(split, 1, 2, 2, 1, 0, 3, -1, 7180)
+	computed.SvAdd(split, 3, 1, 2, 1, 0, 4, -1, 7180)
+	computed.SvPack(split, sp, sx)
+	port.AssertEq(t, computed.SvByClass(sp), 0, "an element in two places: the row directory")
+	port.AssertEq(t, clFieldMismatches(sp, split), 0, "and every field")
+	port.AssertEq(t, ixMismatches(sp, sx, 5, 4), 0, "and every lookup")
+}
+
+func TestAnUnevenDirectoryFindsEachRowsElement(t *testing.T) {
+	// D1888: one element of forty rows, then forty of one, with
+	// row-less elements between the last: the guess lands far off and the
+	// halving meets a start equal to the row, so `sv-cl-el` must take the
+	// LAST element starting at or before it; the walk's hint, right,
+	// behind or ahead, answers the same; every lookup is the dense one's.
+	var dense *port.Cells = port.NewCells()
+	var didx *port.Cells = port.NewCells()
+	var style *port.Cells = port.NewCells()
+	var index *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < 40 {
+		computed.SvAdd(dense, 0, i, 2, 1, 0, 100+i, -1, 7180)
+		i += 1
+	}
+	i = 1
+	for i <= 40 {
+		computed.SvAdd(dense, i, 1, 2, 1, 0, 1, -1, 7180)
+		i += 1
+	}
+	computed.SvAdd(dense, 42, 3, 2, 1, 0, 2, -1, 7180)
+	computed.SvAdd(dense, 44, 3, 2, 1, 0, 2, -1, 7180)
+	computed.SvIndex(dense, didx)
+	computed.SvPack(dense, style, index)
+	port.AssertEq(t, computed.SvByClass(style), 1, "grouped: the directory an element")
+	port.AssertEq(t, clFieldMismatches(style, dense), 0, "every field of every row")
+	port.AssertEq(t, ixMismatches(style, index, 46, 41), 0, "every lookup the scan's row")
+	var bad int32 = 0
+	var hint int32 = -1
+	var r int32 = 0
+	for r < computed.SvCount(style) {
+		var el int32 = computed.SvAt(dense, r, computed.VfEl())
+		var rb int32 = computed.SvRowBaseOf(style, r, el)
+		if computed.SvElNear(style, r, hint) != el {
+			bad += 1
+		}
+		if computed.SvElNear(style, r, -1) != el {
+			bad += 1
+		}
+		if computed.SvElNear(style, r, el+3) != el {
+			bad += 1
+		}
+		if computed.SvElNear(style, r, 0) != el {
+			bad += 1
+		}
+		if port.CellsAt(style, rb) != computed.SvAt(dense, r, computed.VfProp()) {
+			bad += 1
+		}
+		hint = el
+		r += 1
+	}
+	port.AssertEq(t, bad, 0, "the walk's element and row base, from any hint")
+	var bad2 int32 = 0
+	var e2 int32 = 0
+	for e2 < 46 {
+		var p int32 = 0
+		for p < 41 {
+			if computed.SvFind(style, index, e2, p, 2, 1) != computed.SvFind(dense, didx, e2, p, 2, 1) {
+				bad2 += 1
+			}
+			p += 1
+		}
+		e2 += 1
+	}
+	port.AssertEq(t, bad2, 0, "every lookup the dense arena's row")
+}

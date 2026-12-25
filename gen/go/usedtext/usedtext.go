@@ -1900,16 +1900,64 @@ func UtSparseWidth() int32 {
 	return 63
 }
 
-func UtSparseEnd(rows *port.Cells) int32 {
+func UtSparseClassMagic() int32 {
+	return -1889001
+}
+
+func UtSparseHead(rows *port.Cells) int32 {
 	rowsV := rows.V
 	var n int32 = int32(len(rowsV))
 	if n < 3 {
 		return -1
 	}
-	if rowsV[n-1] != -1156001 {
+	var m int32 = rowsV[n-1]
+	if (m == -1156001) || (m == UtSparseClassMagic()) {
+		return rowsV[n-3]
+	}
+	return -1
+}
+
+func UtSparseByClass(rows *port.Cells) int32 {
+	rowsV := rows.V
+	var n int32 = int32(len(rowsV))
+	if n < 3 {
+		return 0
+	}
+	if rowsV[n-1] == UtSparseClassMagic() {
+		return 1
+	}
+	return 0
+}
+
+func UtSparseStep(rows *port.Cells) int32 {
+	if UtSparseByClass(rows) == 1 {
+		return 6
+	}
+	return 5
+}
+
+func UtSparseN(rows *port.Cells) int32 {
+	rowsV := rows.V
+	if UtSparseHead(rows) < 0 {
+		return 0
+	}
+	return rowsV[int32(len(rowsV))-2]
+}
+
+func UtSparseNode(rows *port.Cells, at int32) int32 {
+	rowsV := rows.V
+	if UtSparseByClass(rows) == 1 {
+		return rowsV[at+5]
+	}
+	return rowsV[at]
+}
+
+func UtSparseEnd(rows *port.Cells) int32 {
+	var h int32 = UtSparseHead(rows)
+	if h < 0 {
 		return -1
 	}
-	return rowsV[n-3] + (rowsV[n-2] * 5)
+	return h + (UtSparseN(rows) * UtSparseStep(rows))
 }
 
 func UtSparsePushPresence(rows *port.Cells, start int32, count int32) int32 {
@@ -2036,28 +2084,27 @@ func UtSparseAny(rows *port.Cells, slot int32) int32 {
 		}
 	}
 	var end int32 = UtSparseEnd(rows)
+	var st int32 = UtSparseStep(rows)
 	if end < 0 {
 		return 0
 	}
-	var at int32 = rowsV[int32(len(rowsV))-3]
+	var at int32 = UtSparseHead(rows)
 	for at < end {
 		if rowsV[at+1] == slot {
 			return 1
 		}
-		at += 5
+		at += st
 	}
 	return 0
 }
 
 func UtDenseLen(rows *port.Cells) int32 {
 	rowsV := rows.V
-	var n int32 = int32(len(rowsV))
-	if n >= 3 {
-		if rowsV[n-1] == -1156001 {
-			return rowsV[n-3]
-		}
+	var h int32 = UtSparseHead(rows)
+	if h >= 0 {
+		return h
 	}
-	return n
+	return int32(len(rowsV))
 }
 
 func UtIndexMagic() int32 {
@@ -2164,6 +2211,66 @@ func UtWriterCode(rows *port.Cells, el int32, w int32) int32 {
 	return w
 }
 
+func UtSparseKey(rows *port.Cells, el int32) int32 {
+	// The key node `el`'s sparse rows are under: `el`, or by block its
+	// block (-1 when the index gives it none).
+	if UtSparseByClass(rows) == 1 {
+		return UtNodeBlock(rows, el)
+	}
+	return el
+}
+
+func UtSparseMine(rows *port.Cells, at int32, el int32) int32 {
+	rowsV := rows.V
+	// 1 when the sparse row at `at` is one of node `el`'s.
+	var key int32 = UtSparseKey(rows, el)
+	if key < 0 {
+		return 0
+	}
+	if rowsV[at] == key {
+		return 1
+	}
+	return 0
+}
+
+func UtSparseLower(rows *port.Cells, el int32, slot int32) int32 {
+	rowsV := rows.V
+	// Where node `el`'s first sparse row of `slot` or a later slot is,
+	// or -1 when it has none: the rows are by key, then slot.
+	var start int32 = UtSparseHead(rows)
+	var key int32 = UtSparseKey(rows, el)
+	var st int32 = UtSparseStep(rows)
+	var count int32 = UtSparseN(rows)
+	var lo int32 = 0
+	var hi int32 = count
+	if (start < 0) || (key < 0) {
+		return -1
+	}
+	for lo < hi {
+		var mid int32 = (lo + hi) / 2
+		var at int32 = start + (mid * st)
+		var owner int32 = rowsV[at]
+		if (owner < key) || ((owner == key) && (rowsV[at+1] < slot)) {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	if lo < count {
+		var at int32 = start + (lo * st)
+		if rowsV[at] == key {
+			return at
+		}
+	}
+	return -1
+}
+
+func UtSparseWriter(rows *port.Cells, at int32, el int32) int32 {
+	// The writer cell of node `el`'s sparse row at `at` as the node
+	// rows held it: a node, or -1.
+	return UtWriterCell(rows, at+2, el)
+}
+
 func UtNodeCount(rows *port.Cells) int32 {
 	rowsV := rows.V
 	if UtIndexed(rows) == 1 {
@@ -2177,15 +2284,19 @@ func utAtSparse(rows *port.Cells, el int32, slot int32) int32 {
 	// `ut-at` for a slot past the dense 125: the sparse rows' search.
 	// D1517: its own function, so `ut-at`'s dense read stays small.
 	var sparseLength int32 = int32(len(rowsV))
+	var st int32 = 5
 	if sparseLength < 3 {
 		return -1
 	}
-	if rowsV[sparseLength-1] != -1156001 {
+	var magic int32 = rowsV[sparseLength-1]
+	if magic == UtSparseClassMagic() {
+		st = 6
+	} else if magic != -1156001 {
 		return -1
 	}
 	var start int32 = rowsV[sparseLength-3]
 	var records int32 = rowsV[sparseLength-2]
-	var table int32 = start + (records * 5)
+	var table int32 = start + (records * st)
 	var width int32 = (sparseLength - 3) - table
 	var overlay int32 = utOverlayPresence(rows)
 	var k int32 = slot - UtSparseBase()
@@ -2213,15 +2324,22 @@ func utAtSparse(rows *port.Cells, el int32, slot int32) int32 {
 			return -1
 		}
 	}
+	var key int32 = el
+	if st == 6 {
+		key = UtNodeBlock(rows, el)
+	}
+	if key < 0 {
+		return -1
+	}
 	for lo <= hi {
 		var mid int32 = (lo + hi) / 2
-		var rec int32 = start + (mid * 5)
+		var rec int32 = start + (mid * st)
 		var node int32 = rowsV[rec]
 		var field int32 = rowsV[rec+1]
-		if (node == el) && (field == slot) {
+		if (node == key) && (field == slot) {
 			return rec + 2
 		}
-		if (node < el) || ((node == el) && (field < slot)) {
+		if (node < key) || ((node == key) && (field < slot)) {
 			lo = mid + 1
 		} else {
 			hi = mid - 1
@@ -2308,6 +2426,153 @@ func UtLocalEmpty(out *port.Cells) int32 {
 		s += 1
 	}
 	return first
+}
+
+func UtSparseUnclass(rows *port.Cells, out *port.Cells) int32 {
+	rowsV := rows.V
+	// D1889: `rows`' sparse rows by block pushed onto `out` as the node
+	// rows they stand for -- each filled node its block's rows, the
+	// writers as nodes again -- then the presence table and the start;
+	// the caller pushes the trailer's magic. Answers the rows' count.
+	var tail int32 = port.CellsLen(out)
+	var end int32 = UtSparseEnd(rows)
+	var nn int32 = UtNodeCount(rows)
+	var count int32 = 0
+	var el int32 = 0
+	for el < nn {
+		var at int32 = UtSparseLower(rows, el, 0)
+		if at >= 0 {
+			var key int32 = rowsV[at]
+			for (at < end) && (rowsV[at] == key) {
+				port.CellsPush(out, el)
+				port.CellsPush(out, rowsV[at+1])
+				port.CellsPush(out, rowsV[at+2])
+				port.CellsPush(out, rowsV[at+3])
+				port.CellsPush(out, UtSparseWriter(rows, at, el))
+				count += 1
+				at += 6
+			}
+		}
+		el += 1
+	}
+	var i int32 = end
+	for i < (int32(len(rowsV)) - 3) {
+		port.CellsPush(out, rowsV[i])
+		i += 1
+	}
+	port.CellsPush(out, tail)
+	return count
+}
+
+func UtSparseClassify(rows *port.Cells) int32 {
+	// D1889: an indexed table's node rows keyed by block instead, where
+	// every node of a block has the same rows, writers as distances
+	// (above); else nothing changes. The caller keeps a table with a
+	// mixed text by node (`ul-settle` rewrites such a row for its node).
+	// Answers 1 when the rows were keyed by block.
+	if UtIndexed(rows) == 0 {
+		return 0
+	}
+	if UtSparseByClass(rows) == 1 {
+		return 0
+	}
+	var h int32 = UtSparseHead(rows)
+	if h < 0 {
+		return 0
+	}
+	var count int32 = UtSparseN(rows)
+	var end int32 = h + (count * 5)
+	var nn int32 = UtNodeCount(rows)
+	var bstart int32 = UtBlocksStart(rows)
+	var bsize int32 = UtBlockSize()
+	var nb int32 = (h - bstart) / bsize
+	var first *port.Cells = port.NewCells()
+	var many *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var q int32 = h
+	var el int32 = 0
+	var last int32 = -1
+	var ok int32 = 1
+	if (nb * bsize) != (h - bstart) {
+		return 0
+	}
+	port.CellsFill(first, nb, -1)
+	port.CellsFill(many, nb, 0)
+	for (el < nn) && (ok == 1) {
+		var b int32 = UtNodeBlock(rows, el)
+		var q2 int32 = q
+		for (q2 < end) && (port.CellsAt(rows, q2) == el) {
+			q2 += 5
+		}
+		if b < 0 {
+			ok = 0
+		} else {
+			var k int32 = ((b - 1) - bstart) / bsize
+			var own int32 = (q2 - q) / 5
+			if port.CellsAt(first, k) < 0 {
+				if b <= last {
+					ok = 0
+				}
+				last = b
+				port.CellsSet(first, k, port.CellsLen(out)/6)
+				port.CellsSet(many, k, own)
+				var r int32 = q
+				for r < q2 {
+					port.CellsPush(out, b)
+					port.CellsPush(out, port.CellsAt(rows, r+1))
+					port.CellsPush(out, port.CellsAt(rows, r+2))
+					port.CellsPush(out, port.CellsAt(rows, r+3))
+					port.CellsPush(out, UtWriterCode(rows, el, port.CellsAt(rows, r+4)))
+					port.CellsPush(out, el)
+					r += 5
+				}
+			} else if port.CellsAt(many, k) != own {
+				ok = 0
+			} else {
+				var r2 int32 = q
+				var o int32 = port.CellsAt(first, k) * 6
+				for (r2 < q2) && (ok == 1) {
+					if (port.CellsAt(out, o+1) != port.CellsAt(rows, r2+1)) || ((port.CellsAt(out, o+2) != port.CellsAt(rows, r2+2)) || (port.CellsAt(out, o+3) != port.CellsAt(rows, r2+3))) {
+						ok = 0
+					}
+					if port.CellsAt(out, o+4) != UtWriterCode(rows, el, port.CellsAt(rows, r2+4)) {
+						ok = 0
+					}
+					r2 += 5
+					o += 6
+				}
+			}
+		}
+		q = q2
+		el += 1
+	}
+	if q != end {
+		ok = 0
+	}
+	if ok == 0 {
+		return 0
+	}
+	var presence *port.Cells = port.NewCells()
+	var i int32 = end
+	for i < (port.CellsLen(rows) - 3) {
+		port.CellsPush(presence, port.CellsAt(rows, i))
+		i += 1
+	}
+	port.CellsDrop(rows, h)
+	i = 0
+	for i < port.CellsLen(out) {
+		port.CellsPush(rows, port.CellsAt(out, i))
+		i += 1
+	}
+	i = 0
+	for i < port.CellsLen(presence) {
+		port.CellsPush(rows, port.CellsAt(presence, i))
+		i += 1
+	}
+	port.CellsPush(rows, h)
+	port.CellsPush(rows, port.CellsLen(out)/6)
+	port.CellsPush(rows, UtSparseClassMagic())
+	return 1
 }
 
 func UtLocal(rows *port.Cells, count int32, own *port.Cells, out *port.Cells) int32 {
@@ -2417,16 +2682,23 @@ func UtLocal(rows *port.Cells, count int32, own *port.Cells, out *port.Cells) in
 		}
 		k += 1
 	}
-	// The sparse rows and their trailer, the start moved.
+	// The sparse rows and their trailer, the start moved; rows by
+	// block (D1889) given back a node's own, as the copy's readers
+	// and its private blocks need.
 	if dense < int32(len(rowsV)) {
 		var tail int32 = port.CellsLen(out)
-		var i int32 = dense
-		for i < (int32(len(rowsV)) - 3) {
-			port.CellsPush(out, rowsV[i])
-			i += 1
+		if UtSparseByClass(rows) == 1 {
+			var cnt int32 = UtSparseUnclass(rows, out)
+			port.CellsPush(out, cnt)
+		} else {
+			var i int32 = dense
+			for i < (int32(len(rowsV)) - 3) {
+				port.CellsPush(out, rowsV[i])
+				i += 1
+			}
+			port.CellsPush(out, tail)
+			port.CellsPush(out, rowsV[int32(len(rowsV))-2])
 		}
-		port.CellsPush(out, tail)
-		port.CellsPush(out, rowsV[int32(len(rowsV))-2])
 		port.CellsPush(out, -1156001)
 	}
 	return port.CellsLen(out) - int32(len(rowsV))
@@ -4699,24 +4971,22 @@ func UtAnyClip(t []byte, rows *port.Cells) int32 {
 	if cached >= 0 {
 		return cached
 	}
-	var n int32 = int32(len(rowsV))
-	if n < 3 {
-		return 0
-	}
-	if rowsV[n-1] != -1156001 {
+	var st int32 = UtSparseStep(rows)
+	if UtSparseHead(rows) < 0 {
 		return 0
 	}
 	if UtSparseCount(rows, UsClipPath()) == 0 {
 		return 0
 	}
-	var at int32 = rowsV[n-3]
+	var at int32 = UtSparseHead(rows)
 	for at < UtSparseEnd(rows) {
+		var owner int32 = UtSparseNode(rows, at)
 		if rowsV[at+1] == UsClipPath() {
-			if UtClipActive(t, rows, rowsV[at]) == 1 {
+			if UtClipActive(t, rows, owner) == 1 {
 				return 1
 			}
 		}
-		at += 5
+		at += st
 	}
 	return 0
 }
@@ -4762,11 +5032,8 @@ func UtAnyMask(t []byte, rows *port.Cells) int32 {
 	if cached >= 0 {
 		return cached
 	}
-	var n int32 = int32(len(rowsV))
-	if n < 3 {
-		return 0
-	}
-	if rowsV[n-1] != -1156001 {
+	var st int32 = UtSparseStep(rows)
+	if UtSparseHead(rows) < 0 {
 		return 0
 	}
 	if UtSparseCount(rows, UsMaskImage()) == 0 {
@@ -4774,19 +5041,20 @@ func UtAnyMask(t []byte, rows *port.Cells) int32 {
 			return 0
 		}
 	}
-	var at int32 = rowsV[n-3]
+	var at int32 = UtSparseHead(rows)
 	for at < UtSparseEnd(rows) {
+		var owner int32 = UtSparseNode(rows, at)
 		if rowsV[at+1] == UsMaskImage() {
-			if UtMaskImageActive(t, rows, rowsV[at]) == 1 {
+			if UtMaskImageActive(t, rows, owner) == 1 {
 				return 1
 			}
 		}
 		if rowsV[at+1] == UsMaskBorderSource() {
-			if UtMaskBorderActive(t, rows, rowsV[at]) == 1 {
+			if UtMaskBorderActive(t, rows, owner) == 1 {
 				return 1
 			}
 		}
-		at += 5
+		at += st
 	}
 	return 0
 }
@@ -4822,21 +5090,18 @@ func UtAnyBlend(t []byte, rows *port.Cells) int32 {
 	if cached >= 0 {
 		return cached
 	}
-	var n int32 = int32(len(rowsV))
-	if n < 3 {
-		return 0
-	}
-	if rowsV[n-1] != -1156001 {
+	var st int32 = UtSparseStep(rows)
+	if UtSparseHead(rows) < 0 {
 		return 0
 	}
 	if (UtSparseCount(rows, UsMixBlendMode()) == 0) && (UtSparseCount(rows, UsIsolation()) == 0) {
 		return 0
 	}
-	var at int32 = rowsV[n-3]
+	var at int32 = UtSparseHead(rows)
 	var end int32 = UtSparseEnd(rows)
 	for at < end {
 		var slot int32 = rowsV[at+1]
-		var el int32 = rowsV[at]
+		var el int32 = UtSparseNode(rows, at)
 		if slot == UsMixBlendMode() {
 			if UtBlendMode(t, rows, el) > 0 {
 				return 1
@@ -4847,7 +5112,7 @@ func UtAnyBlend(t []byte, rows *port.Cells) int32 {
 				return 1
 			}
 		}
-		at += 5
+		at += st
 	}
 	return 0
 }
@@ -4868,14 +5133,9 @@ func UtImagePlain(t []byte, rows *port.Cells, el int32) int32 {
 }
 
 func UtAnyImagePlain(t []byte, rows *port.Cells) int32 {
-	rowsV := rows.V
 	// B23: 0 when no element has an `image-orientation` row at all, so
 	// emission need not ask each picture's element (`ut-image-plain`).
-	var n int32 = int32(len(rowsV))
-	if n < 3 {
-		return 0
-	}
-	if rowsV[n-1] != -1156001 {
+	if UtSparseHead(rows) < 0 {
 		return 0
 	}
 	if UtSparseCount(rows, UsImageOrientation()) == 0 {

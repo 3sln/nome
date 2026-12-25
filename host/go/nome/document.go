@@ -2198,9 +2198,15 @@ func (d *Document) CascadeArenas() map[string]int64 {
 	if d.style != nil {
 		rows = computed.SvCount(d.style)
 	}
+	// D1888: a ranged index's chain heads (its fourth cell), the part of it
+	// that grows with the rows rather than the elements.
+	buckets := int64(0)
+	if d.styleIndex != nil && computed.SvIxRanged(d.styleIndex) == 1 {
+		buckets = int64(port.CellsAt(d.styleIndex, 3))
+	}
 	return map[string]int64{
 		"style": n(d.style), "style-index": n(d.styleIndex), "rows": n(d.utRows),
-		"style-rows": int64(rows),
+		"style-rows": int64(rows), "style-index-buckets": buckets,
 		"share-nodes": n(d.utShare[1]), "share-byel": n(d.utShare[0]),
 		"share-classes": n(d.utShare[2]), "share-buckets": n(d.utShare[3]),
 		"share-key": n(d.utShare[4]), "disp": n(d.disp), "pgen": n(d.pgen),

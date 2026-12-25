@@ -1724,6 +1724,7 @@
     "pub fn builtin_catalogue() -> Vec<u8>",
     "pub fn cache_dir(mut self, dir: Option<PathBuf>) -> Packs",
     "pub fn cache_limit(self, bytes: u64) -> Packs",
+    "pub fn cascade_arenas(&mut self) -> Vec<(&'static str, i64)>",
     "pub fn catalogue(mut self, tsv: Vec<u8>) -> Packs",
     "pub fn child_text(&mut self, el: i32) -> String",
     "pub fn child_text_of(&mut self, n: i32) -> String",

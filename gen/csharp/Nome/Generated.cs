@@ -2615,10 +2615,12 @@ internal static class Generated {
         // Intern counters from computed bookmark labels before resolving
         // the counter tree. Only a declaration can name a counter.
         Port.Cells toks = Port.NewCells();
+        int hint = -1;
         int r = 0;
         while (r < Computed.SvCount(style)) {
-            if (Computed.SvAt(style, r, Computed.VfProp()) == Props.PropBookmarkLabel()) {
-                int el = Computed.SvAt(style, r, Computed.VfEl());
+            hint = Computed.SvElNear(style, r, hint);
+            if (Computed.SvAtOf(style, r, hint, Computed.VfProp()) == Props.PropBookmarkLabel()) {
+                int el = hint;
                 int at = Usedtext.UtAt(rows, el, Usedtext.UsBookmarkLabel());
                 if (at >= 0) {
                     int from = Port.CellsAt(rows, at);

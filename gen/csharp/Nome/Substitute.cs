@@ -1295,13 +1295,11 @@ internal static class Substitute {
     internal static int SuDenseEnd(Port.Cells rows) {
         // Where the rows' dense part ends: the footer's start, or the
         // rows' length when they end in no footer.
-        int end = Port.CellsLen(rows);
-        if (end >= 3) {
-            if (Port.CellsAt(rows, end - 1) == -1156001) {
-                return Port.CellsAt(rows, end - 3);
-            }
+        int h = Usedtext.UtSparseHead(rows);
+        if (h >= 0) {
+            return h;
         }
-        return end;
+        return Port.CellsLen(rows);
     }
     internal static int SuDenseComplete(Port.Cells rows, Port.Cells nodes) {
         // 1 when the dense rows (an indexed table's blocks, D1616) are
@@ -1368,6 +1366,19 @@ internal static class Substitute {
         }
         return 1;
     }
+    internal static int SuTableMixed(Port.Bytes table) {
+        // 1 when a text of the table holds `ut-mixed-mark`: the one case
+        // `ul-settle` rewrites a footer row in place, for its node alone.
+        int tn = Port.BytesLen(table);
+        int b = 0;
+        while (b < tn) {
+            if (Port.BytesAt(table, b) == Usedtext.UtMixedMark()) {
+                return 1;
+            }
+            b += 1;
+        }
+        return 0;
+    }
     internal static int SuFooterKey(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Bytes table, Port.Cells rows, Port.Cells seen, Port.Cells profiles, Port.Cells key) {
         // `key` for the rows as a full call leaves them: empty when the
         // dense rows are not complete, which `su-footer-kept` never keeps.
@@ -1377,19 +1388,11 @@ internal static class Substitute {
         Port.CellsDrop(key, 0);
         int end = Port.CellsLen(rows);
         int dense = SuDenseEnd(rows);
-        int tn = Port.BytesLen(table);
-        int mixed = 0;
-        int b = 0;
+        int mixed = SuTableMixed(table);
         if (SuDenseComplete(rows, nodes) == 0) {
             return 0;
         }
         SuKeyHead(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key);
-        while ((b < tn) && (mixed == 0)) {
-            if (Port.BytesAt(table, b) == Usedtext.UtMixedMark()) {
-                mixed = 1;
-            }
-            b += 1;
-        }
         Port.CellsPush(key, mixed);
         if (mixed == 1) {
             int i = dense;
@@ -1414,12 +1417,9 @@ internal static class Substitute {
         }
         // Discard the sparse MathML footer before style sharing extends
         // the dense arena after DOM growth; rebuild it below.
-        int end = Port.CellsLen(rows);
-        if (end >= 3) {
-            if (Port.CellsAt(rows, end - 1) == -1156001) {
-                int dense = Port.CellsAt(rows, end - 3);
-                Port.CellsDrop(rows, dense);
-            }
+        int dense = Usedtext.UtSparseHead(rows);
+        if (dense >= 0) {
+            Port.CellsDrop(rows, dense);
         }
         Port.Bytes v = Port.NewBytes();
         Port.Cells info = Port.NewCells();
@@ -1504,6 +1504,7 @@ internal static class Substitute {
             Port.Cells borderNodes = Port.NewCells();
             Port.Cells extra = Port.NewCells();
             int sr = 0;
+            int shint = -1;
             while (sr < Dom.NodeCount(nodes)) {
                 Port.CellsPush(borderNodes, 0);
                 sr += 1;
@@ -1515,19 +1516,21 @@ internal static class Substitute {
             }
             sr = 0;
             while (sr < Computed.SvCount(style)) {
-                int prop = Computed.SvAt(style, sr, Computed.VfProp());
+                int se = Computed.SvElNear(style, sr, shint);
+                int prop = Computed.SvAtOf(style, sr, se, Computed.VfProp());
                 int ef = Usedtext.UtExtraField(prop);
+                shint = se;
                 if (ef >= 0) {
                     if (ef < 3) {
                         Port.CellsSet(extra, ef, 1);
-                    } else if (Cascadeloop.CwTextLen(cdx, cdb, Computed.SvAt(style, sr, Computed.VfSheet()), Computed.SvAt(style, sr, Computed.VfDecl())) > 0) {
+                    } else if (Cascadeloop.CwTextLen(cdx, cdb, Computed.SvAtOf(style, sr, se, Computed.VfSheet()), Computed.SvAtOf(style, sr, se, Computed.VfDecl())) > 0) {
                         Port.CellsSet(extra, ef, 1);
                     }
                 }
                 if (prop == Props.PropBorderImageSource()) {
-                    int owner = Computed.SvAt(style, sr, Computed.VfEl());
+                    int owner = se;
                     if ((owner >= 0) && (owner < Dom.NodeCount(nodes))) {
-                        if (Cascadeloop.CwTextLen(cdx, cdb, Computed.SvAt(style, sr, Computed.VfSheet()), Computed.SvAt(style, sr, Computed.VfDecl())) > 0) {
+                        if (Cascadeloop.CwTextLen(cdx, cdb, Computed.SvAtOf(style, sr, se, Computed.VfSheet()), Computed.SvAtOf(style, sr, se, Computed.VfDecl())) > 0) {
                             Port.CellsSet(borderNodes, owner, 1);
                         }
                     }
@@ -1617,6 +1620,10 @@ internal static class Substitute {
                 Port.CellsPush(rows, count);
                 Port.CellsPush(rows, -1156001);
             }
+            // D1889: the rows by block where a table holds no mixed text.
+            if (SuTableMixed(table) == 0) {
+                Usedtext.UtSparseClassify(rows);
+            }
         }
         SuFooterKey(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, profiles, key);
         // D1882: the rows by element (`sy-index`) are working state of the
@@ -1639,11 +1646,13 @@ internal static class Substitute {
         // handed in (`cw-sheet-texts`). Answers how many.
         Port.CellsDrop(@out, 0);
         int r = 0;
+        int uh = -1;
         while (r < Computed.SvCount(style)) {
-            if (Computed.SvAt(style, r, Computed.VfOverall()) == 1) {
-                int prop = Computed.SvAt(style, r, Computed.VfProp());
-                int which = Computed.SvAt(style, r, Computed.VfSheet());
-                int decl = Computed.SvAt(style, r, Computed.VfDecl());
+            uh = Computed.SvElNear(style, r, uh);
+            if (Computed.SvAtOf(style, r, uh, Computed.VfOverall()) == 1) {
+                int prop = Computed.SvAtOf(style, r, uh, Computed.VfProp());
+                int which = Computed.SvAtOf(style, r, uh, Computed.VfSheet());
+                int decl = Computed.SvAtOf(style, r, uh, Computed.VfDecl());
                 int seen = 0;
                 int k = 0;
                 while (k < Port.CellsLen(@out)) {

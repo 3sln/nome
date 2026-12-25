@@ -444,11 +444,7 @@ func FfFaceIndex(fdesc []byte, fspan *port.Cells, memo *port.Cells) int32 {
 
 func FfStyleActive(rows *port.Cells) int32 {
 	rowsV := rows.V
-	var n int32 = int32(len(rowsV))
-	if n < 3 {
-		return 0
-	}
-	if rowsV[n-1] != -1156001 {
+	if usedtext.UtSparseHead(rows) < 0 {
 		return 0
 	}
 	if usedtext.UtSparseCount(rows, 136) >= 0 {
@@ -461,14 +457,15 @@ func FfStyleActive(rows *port.Cells) int32 {
 		}
 		return 0
 	}
-	var at int32 = rowsV[n-3]
-	var count int32 = rowsV[n-2]
+	var at int32 = usedtext.UtSparseHead(rows)
+	var count int32 = usedtext.UtSparseN(rows)
+	var st int32 = usedtext.UtSparseStep(rows)
 	var i int32 = 0
 	for i < count {
 		if (rowsV[at+1] >= 136) && (rowsV[at+1] < usedtext.UsTransform()) {
 			return 1
 		}
-		at += 5
+		at += st
 		i += 1
 	}
 	return 0
@@ -476,31 +473,12 @@ func FfStyleActive(rows *port.Cells) int32 {
 
 func ffStyledFirst(rows *port.Cells, el int32) int32 {
 	rowsV := rows.V
-	var n int32 = int32(len(rowsV))
-	if (el < 0) || (n < 3) {
+	if el < 0 {
 		return -1
 	}
-	if rowsV[n-1] != -1156001 {
-		return -1
-	}
-	var start int32 = rowsV[n-3]
-	var count int32 = rowsV[n-2]
-	var lo int32 = 0
-	var hi int32 = count
-	for lo < hi {
-		var mid int32 = (lo + hi) / 2
-		var at int32 = start + (mid * 5)
-		var owner int32 = rowsV[at]
-		var slot int32 = rowsV[at+1]
-		if (owner < el) || ((owner == el) && (slot < 136)) {
-			lo = mid + 1
-		} else {
-			hi = mid
-		}
-	}
-	if lo < count {
-		var at int32 = start + (lo * 5)
-		if (rowsV[at] == el) && (rowsV[at+1] <= 143) {
+	var at int32 = usedtext.UtSparseLower(rows, el, 136)
+	if at >= 0 {
+		if rowsV[at+1] <= 143 {
 			return at
 		}
 	}
@@ -638,10 +616,10 @@ func FfStyleMemo(t []byte, rows *port.Cells, memo *port.Cells, face int32, el in
 	var lfrom int32 = -1
 	var lto int32 = -1
 	if first >= 0 {
-		var n int32 = int32(len(rowsV))
-		var end int32 = rowsV[n-3] + (5 * rowsV[n-2])
+		var end int32 = usedtext.UtSparseEnd(rows)
+		var st int32 = usedtext.UtSparseStep(rows)
 		var r int32 = first
-		for (r < end) && ((rowsV[r] == el) && (rowsV[r+1] <= 143)) {
+		for (r < end) && ((usedtext.UtSparseMine(rows, r, el) == 1) && (rowsV[r+1] <= 143)) {
 			var slot int32 = rowsV[r+1]
 			var raw int32 = rowsV[r+2]
 			var rawto int32 = raw + rowsV[r+3]
@@ -653,7 +631,7 @@ func FfStyleMemo(t []byte, rows *port.Cells, memo *port.Cells, face int32, el in
 			} else {
 				FfVariantMemo(t, from, to, FfSlotKind(slot), wc, key, delta, want)
 			}
-			r += 5
+			r += st
 		}
 	}
 	if spacing != 0 {

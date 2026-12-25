@@ -231,6 +231,7 @@ fn main() {
         // here catches a panic, so one that escaped would end the program.
         "isolated" => isolated_scenario(),
         "memory-peak" => memory_peak_scenario(),
+        "memory-arenas" => memory_arenas_scenario(),
         "errors" => errors_scenario(&std::env::args().nth(2).unwrap()),
         "sink" => sink_scenario(),
         "raster" => raster_scenario(),
@@ -457,6 +458,64 @@ fn memory_peak_scenario() -> String {
         return format!("held: render's peak holds {} bytes a table row fewer than a caller's document's, the cascade's working arenas are over {} a row (halved)", gone, bound);
     }
     format!("lean: the projection's peak holds {} bytes a box added beyond what it keeps, under 3 widest dense rows ({}); render's peak {} bytes a table row under a caller's document's, the cascade's working arenas given back (over {})", per, row * 3, gone, bound)
+}
+
+/// D1888, D1889 (EW3): the Go `memory` scenario's class-arena bounds, on the
+/// Rust host's own arenas: between the 200- and 800-row table documents (the
+/// same classes) the style arena grows by under three cells a node added (a
+/// start and a block an element, not two cells a row), its index past its
+/// chain heads by under one (no starts of its own), and the computed-text
+/// table by under three (a block and a parent a node; the sparse rows, five
+/// cells a node by node, kept a block's).
+fn memory_arenas_scenario() -> String {
+    let doc = |rows: usize| -> String {
+        let mut b = String::from(concat!(
+            "<!doctype html><html lang=\"en\"><head><title>t</title><style>\n",
+            "table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums }\n",
+            "th, td { padding: 1px 4px; border-bottom: 0.25pt solid #ccc; white-space: nowrap }\n",
+            "td.n { text-align: right } tr:nth-child(even) td { background: #f6f6f6 }\n",
+            "</style></head><body>"));
+        for r in 0..rows {
+            if r % 40 == 0 {
+                if r > 0 { b.push_str("</tbody></table>"); }
+                b.push_str(&format!("<h3>Ledger {}</h3><table><thead><tr><th>Account<th>Q1<th>Q2<th>Q3<th>Q4<th>Total</thead><tbody>", r / 40));
+            }
+            b.push_str(&format!("<tr><td>Account {}", r));
+            for c in 0..5 {
+                b.push_str(&format!("<td class=\"n\">{},{:03}.{:02}", (r * 7 + c) % 97, (r * 131 + c * 17) % 1000, (r + c) % 100));
+            }
+        }
+        b.push_str("</tbody></table></body></html>");
+        b
+    };
+    let run = |rows: usize| -> std::collections::HashMap<&'static str, i64> {
+        let mut c = nome_api::Config::new();
+        ok(c.setting("pdf-ua", "no"));
+        let e = nome_api::Engine::new(&c);
+        let mut d = ok(e.expand(&doc(rows)));
+        ok(d.resolve(&e));
+        let p = ok(e.project(&mut d, nome_api::Medium { inline: 794 * 64, first_room: 1123 * 64, next_room: 1123 * 64, mode: 0, dir: 0 }));
+        drop(p);
+        d.cascade_arenas().into_iter().collect()
+    };
+    let (a, b) = (run(200), run(800));
+    let dn = b["nodes"] - a["nodes"];
+    if dn <= 0 || b["style-rows"] <= a["style-rows"] {
+        return format!("no growth: {} nodes {} rows, then {} nodes {} rows", a["nodes"], a["style-rows"], b["nodes"], b["style-rows"]);
+    }
+    let ds = b["style"] - a["style"];
+    if ds >= 3 * dn {
+        return format!("style rows by row: {} cells over {} nodes added, a directory cell pair a row", ds, dn);
+    }
+    let dh = (b["style-index"] - a["style-index"]) - (b["style-index-buckets"] - a["style-index-buckets"]);
+    if dh >= dn {
+        return format!("style index starts of its own: {} cells past its chain heads over {} nodes added", dh, dn);
+    }
+    let dt = b["rows"] - a["rows"];
+    if dt >= 3 * dn {
+        return format!("sparse rows by node: the computed-text table {} cells over {} nodes added", dt, dn);
+    }
+    format!("lean: over {} nodes added the style arena {} cells, its index past its heads {}, the computed-text table {}", dn, ds, dh, dt)
 }
 
 /// nome's entry points answer `Result`s (D1484); a harness raises the error as

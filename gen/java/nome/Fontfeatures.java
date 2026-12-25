@@ -408,11 +408,7 @@ final class Fontfeatures {
         return 0;
     }
     public static int ffStyleActive(Port.Cells rows) {
-        int n = Port.cellsLen(rows);
-        if (n < 3) {
-            return 0;
-        }
-        if (Port.cellsAt(rows, n - 1) != -1156001) {
+        if (Usedtext.utSparseHead(rows) < 0) {
             return 0;
         }
         if (Usedtext.utSparseCount(rows, 136) >= 0) {
@@ -425,44 +421,26 @@ final class Fontfeatures {
             }
             return 0;
         }
-        int at = Port.cellsAt(rows, n - 3);
-        int count = Port.cellsAt(rows, n - 2);
+        int at = Usedtext.utSparseHead(rows);
+        int count = Usedtext.utSparseN(rows);
+        int st = Usedtext.utSparseStep(rows);
         int i = 0;
         while (i < count) {
             if ((Port.cellsAt(rows, at + 1) >= 136) && (Port.cellsAt(rows, at + 1) < Usedtext.usTransform())) {
                 return 1;
             }
-            at += 5;
+            at += st;
             i += 1;
         }
         return 0;
     }
     public static int ffStyledFirst(Port.Cells rows, int el) {
-        int n = Port.cellsLen(rows);
-        if ((el < 0) || (n < 3)) {
+        if (el < 0) {
             return -1;
         }
-        if (Port.cellsAt(rows, n - 1) != -1156001) {
-            return -1;
-        }
-        int start = Port.cellsAt(rows, n - 3);
-        int count = Port.cellsAt(rows, n - 2);
-        int lo = 0;
-        int hi = count;
-        while (lo < hi) {
-            int mid = (lo + hi) / 2;
-            int at = start + (mid * 5);
-            int owner = Port.cellsAt(rows, at);
-            int slot = Port.cellsAt(rows, at + 1);
-            if ((owner < el) || ((owner == el) && (slot < 136))) {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        if (lo < count) {
-            int at = start + (lo * 5);
-            if ((Port.cellsAt(rows, at) == el) && (Port.cellsAt(rows, at + 1) <= 143)) {
+        int at = Usedtext.utSparseLower(rows, el, 136);
+        if (at >= 0) {
+            if (Port.cellsAt(rows, at + 1) <= 143) {
                 return at;
             }
         }
@@ -592,10 +570,10 @@ final class Fontfeatures {
         int lfrom = -1;
         int lto = -1;
         if (first >= 0) {
-            int n = Port.cellsLen(rows);
-            int end = Port.cellsAt(rows, n - 3) + (5 * Port.cellsAt(rows, n - 2));
+            int end = Usedtext.utSparseEnd(rows);
+            int st = Usedtext.utSparseStep(rows);
             int r = first;
-            while ((r < end) && ((Port.cellsAt(rows, r) == el) && (Port.cellsAt(rows, r + 1) <= 143))) {
+            while ((r < end) && ((Usedtext.utSparseMine(rows, r, el) == 1) && (Port.cellsAt(rows, r + 1) <= 143))) {
                 int slot = Port.cellsAt(rows, r + 1);
                 int raw = Port.cellsAt(rows, r + 2);
                 int rawto = raw + Port.cellsAt(rows, r + 3);
@@ -607,7 +585,7 @@ final class Fontfeatures {
                 } else {
                     ffVariantMemo(t, from, to, ffSlotKind(slot), wc, key, delta, want);
                 }
-                r += 5;
+                r += st;
             }
         }
         if (spacing != 0) {

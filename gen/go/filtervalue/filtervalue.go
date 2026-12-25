@@ -131,13 +131,14 @@ func fvEnabledSlot(rows *port.Cells, field int32) int32 {
 		}
 	}
 	if n >= 3 {
-		if rowsV[n-1] == -1156001 {
-			var p int32 = rowsV[n-3]
+		if usedtext.UtSparseHead(rows) >= 0 {
+			var p int32 = usedtext.UtSparseHead(rows)
+			var st int32 = usedtext.UtSparseStep(rows)
 			for p < usedtext.UtSparseEnd(rows) {
 				if rowsV[p+1] == field {
 					return 1
 				}
-				p += 5
+				p += st
 			}
 		}
 	}

@@ -49,18 +49,15 @@ internal static class Htmltransform {
         if (cached >= 0) {
             return cached;
         }
-        int n = Port.CellsLen(rows);
-        if (n < 3) {
-            return 0;
-        }
-        if (Port.CellsAt(rows, n - 1) != -1156001) {
+        if (Usedtext.UtSparseHead(rows) < 0) {
             return 0;
         }
         if (Usedtext.UtSparseCount(rows, Usedtext.UsTransform()) == 0) {
             return 0;
         }
-        int p = Port.CellsAt(rows, n - 3);
+        int p = Usedtext.UtSparseHead(rows);
         int end = Usedtext.UtSparseEnd(rows);
+        int st = Usedtext.UtSparseStep(rows);
         while (p < end) {
             if (Port.CellsAt(rows, p + 1) == Usedtext.UsTransform()) {
                 int from = Port.CellsAt(rows, p + 2);
@@ -69,7 +66,7 @@ internal static class Htmltransform {
                     return 1;
                 }
             }
-            p += 5;
+            p += st;
         }
         return 0;
     }

@@ -283,7 +283,8 @@ func TestAFooterKeptIsTheFooterRebuilt(t *testing.T) {
 	stRow(style, decls, div, 1)
 	computed.SvIndex(style, index)
 	port.AssertEq(t, substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key), 2, "the first call resolves both nodes")
-	port.AssertEq(t, port.CellsAt(rows, port.CellsLen(rows)-1), -1156001, "and ends the rows in a footer: the border-image rows")
+	port.AssertThat(t, usedtext.UtSparseHead(rows) >= 0, "and ends the rows in a footer: the border-image rows")
+	port.AssertEq(t, usedtext.UtSparseByClass(rows), 1, "keyed by block: no mixed text (D1889)")
 	port.AssertThat(t, port.CellsLen(key) > 0, "and keeps what it was built from")
 	stCopy(rows, built)
 	port.AssertEq(t, substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key), 0, "a call with nothing new resolves nothing")
@@ -304,7 +305,8 @@ func TestAFooterKeptIsTheFooterRebuilt(t *testing.T) {
 	// rebuilt.
 	port.BytesPush(table, 255)
 	substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, noneKey)
-	port.AssertEq(t, stCellsSame(rows, built), 1, "built again, the same footer")
+	port.AssertEq(t, usedtext.UtSparseByClass(rows), 0, "a mixed table keeps the node rows (D1889)")
+	stCopy(rows, built)
 	port.AssertThat(t, port.CellsLen(noneKey) > port.CellsLen(key), "and the key copies it")
 	port.CellsSet(rows, port.CellsLen(rows)-4, 77)
 	substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, noneKey)
@@ -461,4 +463,106 @@ func TestTheMarginRootRowsHoldTheirKeywordIds(t *testing.T) {
 	port.AssertEq(t, usedtext.UtIdsWrong(port.BytesBlob(mt), rows), 0, "every margin row's id is its text's, the cached initial values' too")
 	port.AssertEq(t, usedtext.UtWord(port.BytesBlob(mt), rows, 1, usedtext.UsOverflowX(), kwtable.KwtOverflow()), 0, "a cached initial visible is the overflow table's first")
 	port.AssertEq(t, usedtext.UtWord(port.BytesBlob(mt), rows, 0, usedtext.UsDisplay(), kwtable.KwtLayoutWord()), -1, "and block is no layout word")
+}
+
+func TestTheSparseRowsByBlockAnswerWhatTheNodeRowsDid(t *testing.T) {
+	var rules *port.Cells = port.NewCells()
+	var decls *port.Cells = port.NewCells()
+	var cnames *port.Cells = port.NewCells()
+	var ctext *port.Cells = port.NewCells()
+	var cdt *port.Bytes = port.NewBytes()
+	var cdx *port.Cells = port.NewCells()
+	var cdb *port.Cells = port.NewCells()
+	var style *port.Cells = port.NewCells()
+	var index *port.Cells = port.NewCells()
+	var nodes *port.Cells = port.NewCells()
+	var table *port.Bytes = port.NewBytes()
+	var rows *port.Cells = port.NewCells()
+	var seen *port.Cells = port.NewCells()
+	var byel *port.Cells = port.NewCells()
+	var share *port.Cells = port.NewCells()
+	var classes *port.Cells = port.NewCells()
+	var buckets *port.Cells = port.NewCells()
+	var profiles *port.Cells = port.NewCells()
+	var key *port.Cells = port.NewCells()
+	var twin *port.Cells = port.NewCells()
+	stSheet(port.TextBlob("div { font-variant-numeric: tabular-nums } p { border-image-source: url(a.png) }"), rules, decls, cnames, ctext, cdt, cdx, cdb)
+	var div int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var p0 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var p1 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var p2 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var wrong int32 = 0
+	var found int32 = 0
+	var el int32 = 0
+	dom.AppendChild(nodes, div, p0)
+	dom.AppendChild(nodes, div, p1)
+	dom.AppendChild(nodes, div, p2)
+	stRow(style, decls, div, 0)
+	stRow(style, decls, p0, 1)
+	stRow(style, decls, p1, 1)
+	stRow(style, decls, p2, 1)
+	computed.SvIndex(style, index)
+	substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key)
+	port.AssertEq(t, usedtext.UtSparseByClass(rows), 1, "the rows by block")
+	usedtext.UtLocal(rows, 4, port.NewCells(), twin)
+	port.AssertEq(t, usedtext.UtSparseByClass(twin), 0, "the copy's are by node")
+	for el < 4 {
+		var s int32 = 125
+		for s < 192 {
+			var a int32 = usedtext.UtAt(rows, el, s)
+			var b int32 = usedtext.UtAt(twin, el, s)
+			var ha int32 = 0
+			var hb int32 = 0
+			if a >= 0 {
+				ha = 1
+			}
+			if b >= 0 {
+				hb = 1
+			}
+			if ha != hb {
+				wrong += 1
+			} else if a >= 0 {
+				found += 1
+				if port.CellsAt(rows, a) != port.CellsAt(twin, b) {
+					wrong += 1
+				}
+				if port.CellsAt(rows, a+1) != port.CellsAt(twin, b+1) {
+					wrong += 1
+				}
+				if usedtext.UtWriter(rows, el, s) != usedtext.UtWriter(twin, el, s) {
+					wrong += 1
+				}
+			}
+			s += 1
+		}
+		el += 1
+	}
+	port.AssertEq(t, wrong, 0, "every node's every sparse slot as the node rows'")
+	port.AssertEq(t, found, 19, "the div's numeric row, each paragraph's and its five border rows")
+	port.AssertEq(t, usedtext.UtWriter(rows, p2, 129), p2, "a paragraph's border row is its own")
+	port.AssertEq(t, usedtext.UtWriter(rows, p2, 137), div, "and its numeric row the div's")
+	var s2 int32 = 128
+	var bad int32 = 0
+	for s2 < 191 {
+		if usedtext.UtSparseCount(rows, s2) != usedtext.UtSparseCount(twin, s2) {
+			bad += 1
+		}
+		s2 += 1
+	}
+	port.AssertEq(t, bad, 0, "every presence count a count of node rows")
+	port.AssertThat(t, (port.CellsLen(rows)-usedtext.UtSparseHead(rows)) < (port.CellsLen(twin)-usedtext.UtSparseHead(twin)), "fewer cells than the node rows")
+	var first int32 = usedtext.UtSparseLower(rows, p1, 0)
+	port.AssertEq(t, usedtext.UtSparseMine(rows, first, p0), 1, "p1's rows are p0's block's")
+	port.AssertEq(t, usedtext.UtSparseMine(rows, first, div), 0, "not the div's")
+	// A paragraph whose numeric row differs from its block-mates'.
+	var odd *port.Cells = port.NewCells()
+	var r int32 = usedtext.UtSparseLower(twin, p1, 137)
+	stCopy(twin, odd)
+	port.AssertEq(t, usedtext.UtSparseClassify(twin), 1, "the copy keyed by block again")
+	var ta int32 = usedtext.UtAt(twin, p2, 137)
+	var ra int32 = usedtext.UtAt(rows, p2, 137)
+	port.AssertEq(t, port.CellsAt(twin, ta+1), port.CellsAt(rows, ra+1), "to the same text")
+	port.CellsSet(odd, r+3, 0)
+	port.AssertEq(t, usedtext.UtSparseClassify(odd), 0, "a node unlike its block keeps the node rows")
+	port.AssertEq(t, usedtext.UtSparseByClass(odd), 0, "by node")
 }

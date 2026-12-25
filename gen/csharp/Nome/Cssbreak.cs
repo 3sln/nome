@@ -30,11 +30,7 @@ internal static class Cssbreak {
         return 0;
     }
     public static int CbOptional(Port.Cells rows) {
-        int n = Port.CellsLen(rows);
-        if (n < 3) {
-            return 0;
-        }
-        if (Port.CellsAt(rows, n - 1) != -1156001) {
+        if (Usedtext.UtSparseHead(rows) < 0) {
             return 0;
         }
         int c133 = Usedtext.UtSparseCount(rows, 133);
@@ -45,15 +41,16 @@ internal static class Cssbreak {
                 return 0;
             }
         }
-        int at = Port.CellsAt(rows, n - 3);
-        int count = Port.CellsAt(rows, n - 2);
+        int at = Usedtext.UtSparseHead(rows);
+        int count = Usedtext.UtSparseN(rows);
+        int st = Usedtext.UtSparseStep(rows);
         int i = 0;
         while (i < count) {
             int slot = Port.CellsAt(rows, at + 1);
             if ((slot >= 133) && (slot <= 135)) {
                 return 1;
             }
-            at += 5;
+            at += st;
             i += 1;
         }
         return 0;

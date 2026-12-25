@@ -55,18 +55,15 @@ pub fn ht_any(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
     if cached >= 0 {
         return cached;
     }
-    let n: i32 = crate::port::cells_len(rows);
-    if n < 3 {
-        return 0;
-    }
-    if crate::port::cells_at(rows, n - 1) != -1156001 {
+    if ut_sparse_head(rows) < 0 {
         return 0;
     }
     if ut_sparse_count(rows, us_transform()) == 0 {
         return 0;
     }
-    let mut p: i32 = crate::port::cells_at(rows, n - 3);
+    let mut p: i32 = ut_sparse_head(rows);
     let end: i32 = ut_sparse_end(rows);
+    let st: i32 = ut_sparse_step(rows);
     while p < end {
         if crate::port::cells_at(rows, p + 1) == us_transform() {
             let from: i32 = crate::port::cells_at(rows, p + 2);
@@ -75,7 +72,7 @@ pub fn ht_any(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
                 return 1;
             }
         }
-        p += 5;
+        p += st;
     }
     return 0;
 }

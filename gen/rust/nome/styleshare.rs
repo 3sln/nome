@@ -89,14 +89,17 @@ pub fn sy_index(style: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
     // counting sort, so O(rows + nodes), keeping each element's rows in
     // ARENA ORDER -- which is the order the equality check compares.
     crate::port::cells_drop(byel, 0);
+    // D1888: each row's element from the row before's (`sv-el-near`).
     let rows: i32 = sv_count(style);
     let mut n: i32 = node_count(nodes);
+    let mut hint: i32 = -1;
     let mut r: i32 = 0;
     // AN ELEMENT PAST THE NODES is not expected, but an arena that
     // names one must not have its rows dropped on the floor: they
     // would make it look row-less, and row-less is a class.
     while r < rows {
-        let ea: i32 = sv_at(style, r, vf_el());
+        let ea: i32 = sv_el_near(style, r, hint);
+        hint = ea;
         if ea >= n {
             n = ea + 1;
         }
@@ -109,8 +112,10 @@ pub fn sy_index(style: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
         i += 1;
     }
     r = 0;
+    hint = -1;
     while r < rows {
-        let eb: i32 = sv_at(style, r, vf_el());
+        let eb: i32 = sv_el_near(style, r, hint);
+        hint = eb;
         if eb >= 0 {
             crate::port::cells_set(byel, eb + 2, crate::port::cells_at(byel, eb + 2) + 1);
         }
@@ -135,8 +140,10 @@ pub fn sy_index(style: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
         k += 1;
     }
     r = 0;
+    hint = -1;
     while r < rows {
-        let ec: i32 = sv_at(style, r, vf_el());
+        let ec: i32 = sv_el_near(style, r, hint);
+        hint = ec;
         if ec >= 0 {
             let pos: i32 = crate::port::cells_at(cur, ec);
             crate::port::cells_set(byel, base + pos, r);
@@ -172,11 +179,15 @@ pub(crate) fn sy_hash(style: &mut crate::port::Cells, byel: &mut crate::port::Ce
     // The hash of a key: the parent class, the kind, and every field
     // of every row in [from, to) of `byel` but the element's.
     let mut h: i32 = sy_fold(sy_fold(17, pc + 2), kind);
+    let mut el: i32 = -1;
     let mut i: i32 = from;
     h = sy_fold(h, to - from);
+    if from < to {
+        el = sv_el_near(style, crate::port::cells_at(byel, from), -1);
+    }
     while i < to {
         let r: i32 = crate::port::cells_at(byel, i);
-        let rb: i32 = sv_row_base(style, r);
+        let rb: i32 = sv_row_base_of(style, r, el);
         let mut f: i32 = vf_prop();
         while f <= vf_rank() {
             h = sy_fold(h, crate::port::cells_at(style, rb + (f - vf_prop())));
@@ -198,8 +209,8 @@ pub fn sy_rows_same(style: &mut crate::port::Cells, byel: &mut crate::port::Cell
     }
     let mut i: i32 = 0;
     while i < (at - af) {
-        let ra: i32 = sv_row_base(style, crate::port::cells_at(byel, af + i));
-        let rb: i32 = sv_row_base(style, crate::port::cells_at(byel, bf + i));
+        let ra: i32 = sv_row_base_of(style, crate::port::cells_at(byel, af + i), a);
+        let rb: i32 = sv_row_base_of(style, crate::port::cells_at(byel, bf + i), b);
         let mut f: i32 = 0;
         while f <= (vf_rank() - vf_prop()) {
             if crate::port::cells_at(style, ra + f) != crate::port::cells_at(style, rb + f) {

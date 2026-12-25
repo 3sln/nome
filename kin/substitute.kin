@@ -41,7 +41,7 @@
             [nome.props :refer [prop-font-size prop-line-height prop-text-align prop-math-style prop-math-depth prop-text-transform prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat]]
             [nome.csstokens :refer [css-tokenize css-tokenize-range ct-whitespace ct-dimension]]
             [nome.cssvalues :refer [dim-kind-of is-cq lk-em lk-ex lk-ch lk-cap lk-ic lk-lh lk-rem lk-rlh]]
-            [nome.computed :refer [cv-specified sv-at sv-find vf-el vf-sheet vf-origin
+            [nome.computed :refer [sv-el-near sv-at-of cv-specified sv-at sv-find vf-el vf-sheet vf-origin
                                    vf-decl vf-prop vf-wide vf-overall
                                    sv-count]]
             [nome.custom :refer [cp-is-custom cp-index cp-key cn-count cn-at
@@ -58,7 +58,7 @@
             [nome.styleshare :refer [sy-fill sy-block-open]]
             [nome.grammar :refer [api-ty-length api-ty-length-percentage]]
             [nome.colorprofile :refer [cp-rewrite cp-active]]
-            [nome.usedtext :refer [ut-slot-count ut-stride ut-slot-row ut-extra-count ut-extra-prop ut-extra-field ut-sparse-push-presence
+            [nome.usedtext :refer [ut-sparse-head ut-sparse-classify ut-slot-count ut-stride ut-slot-row ut-extra-count ut-extra-prop ut-extra-field ut-sparse-push-presence
                                     ut-mixed-mark ut-magic-len ut-magic-at
                                     ut-indexed ut-node-count ut-writer-code ut-bf-mixed ut-bf-absolute]]
             [kin.lang :refer [defn declarefn return let set while if do
@@ -1146,11 +1146,9 @@
 (defn ^I32 su-dense-end [^Cells rows]
   (comment "Where the rows' dense part ends: the footer's start, or the")
   (comment "rows' length when they end in no footer.")
-  (let [^I32 end (cells-len rows)]
-    (if (>= end 3)
-      (if (== (cells-at rows (- end 1)) -1156001)
-        (return (cells-at rows (- end 3)))))
-    (return end)))
+  (let [^I32 h (ut-sparse-head rows)]
+    (if (>= h 0) (return h))
+    (return (cells-len rows))))
 
 (defn ^I32 su-dense-complete [^Cells rows ^Cells nodes]
   (comment "1 when the dense rows (an indexed table's blocks, D1616) are")
@@ -1196,6 +1194,16 @@
             (set i (+ i 1))))
       (return 1))))
 
+(defn ^I32 su-table-mixed [^Bytes table]
+  (comment "1 when a text of the table holds `ut-mixed-mark`: the one case")
+  (comment "`ul-settle` rewrites a footer row in place, for its node alone.")
+  (let [^I32 tn (bytes-len table)
+        ^:mut ^I32 b 0]
+    (while (< b tn)
+      (do (if (== (bytes-at table b) (ut-mixed-mark)) (return 1))
+          (set b (+ b 1))))
+    (return 0)))
+
 (defn ^I32 su-footer-key [^Cells style ^Cells index ^Cells nodes ^Cells cnames
                           ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb
                           ^Bytes table ^Cells rows ^Cells seen ^Cells profiles
@@ -1208,14 +1216,9 @@
   (cells-drop key 0)
   (let [^I32 end (cells-len rows)
         ^I32 dense (su-dense-end rows)
-        ^I32 tn (bytes-len table)
-        ^:mut ^I32 mixed 0
-        ^:mut ^I32 b 0]
+        ^I32 mixed (su-table-mixed table)]
     (if (== (su-dense-complete rows nodes) 0) (return 0))
     (su-key-head style index nodes cnames ctext cdt cdx cdb rows seen profiles key)
-    (while (and (< b tn) (== mixed 0))
-      (do (if (== (bytes-at table b) (ut-mixed-mark)) (set mixed 1))
-          (set b (+ b 1))))
     (cells-push key mixed)
     (if (== mixed 1)
       (let [^:mut ^I32 i dense]
@@ -1243,11 +1246,9 @@
     (return 0))
   (comment "Discard the sparse MathML footer before style sharing extends")
   (comment "the dense arena after DOM growth; rebuild it below.")
-  (let [^I32 end (cells-len rows)]
-    (if (>= end 3)
-      (if (== (cells-at rows (- end 1)) -1156001)
-        (let [^I32 dense (cells-at rows (- end 3))]
-          (cells-drop rows dense)))))
+  (let [^I32 dense (ut-sparse-head rows)]
+    (if (>= dense 0)
+      (cells-drop rows dense)))
   (let [^Bytes v (new-bytes)
         ^Cells info (new-cells)
         ^Cells marks (new-cells)
@@ -1313,7 +1314,8 @@
           (set el (sy-fill style nodes rows byel share classes buckets))))
     (if (== (su-dense-complete rows nodes) 1)
       (let [^I32 start (cells-len rows) ^:mut ^I32 node 0 ^:mut ^I32 count 0
-            ^Cells border-nodes (new-cells) ^Cells extra (new-cells) ^:mut ^I32 sr 0]
+            ^Cells border-nodes (new-cells) ^Cells extra (new-cells) ^:mut ^I32 sr 0
+            ^:mut ^I32 shint -1]
         ;; Sparse extension: only nodes with a border image declaration pay
         ;; for these five computed values. Dense HTML tables stay unchanged.
         (while (< sr (node-count nodes)) (do (cells-push border-nodes 0) (set sr (+ sr 1))))
@@ -1321,15 +1323,17 @@
         (while (< sr (ut-extra-count)) (do (cells-push extra 0) (set sr (+ sr 1))))
         (set sr 0)
         (while (< sr (sv-count style))
-          (do (let [^I32 prop (sv-at style sr (vf-prop)) ^I32 ef (ut-extra-field prop)]
+          (do (let [^I32 se (sv-el-near style sr shint)
+                    ^I32 prop (sv-at-of style sr se (vf-prop)) ^I32 ef (ut-extra-field prop)]
+                (set shint se)
                 (if (>= ef 0)
                   (if (< ef 3) (cells-set extra ef 1)
-                    (if (> (cw-text-len cdx cdb (sv-at style sr (vf-sheet)) (sv-at style sr (vf-decl))) 0)
+                    (if (> (cw-text-len cdx cdb (sv-at-of style sr se (vf-sheet)) (sv-at-of style sr se (vf-decl))) 0)
                       (cells-set extra ef 1))))
                 (if (== prop (prop-border-image-source))
-                  (let [^I32 owner (sv-at style sr (vf-el))]
+                  (let [^I32 owner se]
                     (if (and (>= owner 0) (< owner (node-count nodes)))
-                      (if (> (cw-text-len cdx cdb (sv-at style sr (vf-sheet)) (sv-at style sr (vf-decl))) 0)
+                      (if (> (cw-text-len cdx cdb (sv-at-of style sr se (vf-sheet)) (sv-at-of style sr se (vf-decl))) 0)
                         (cells-set border-nodes owner 1))))))
               (set sr (+ sr 1))))
         ;; Compact enabled fields once. Ordinary documents do no per-node
@@ -1379,7 +1383,10 @@
                       (set xf (+ xf 1)))))
               (set node (+ node 1))))
         (if (> count 0) (do (ut-sparse-push-presence rows start count)
-                             (cells-push rows start) (cells-push rows count) (cells-push rows -1156001)))))
+                             (cells-push rows start) (cells-push rows count) (cells-push rows -1156001)))
+        (comment "D1889: the rows by block where a table holds no mixed text.")
+        (if (== (su-table-mixed table) 0)
+          (ut-sparse-classify rows))))
     (su-footer-key style index nodes cnames ctext cdt cdx cdb table rows seen profiles key)
     (comment "D1882: the rows by element (`sy-index`) are working state of the")
     (comment "classification, 31 bytes a node on a ledger, and a function of the")
@@ -1401,12 +1408,13 @@
   (comment "custom property. The text's facts were asked when its sheet was")
   (comment "handed in (`cw-sheet-texts`). Answers how many.")
   (cells-drop out 0)
-  (let [^:mut ^I32 r 0]
+  (let [^:mut ^I32 r 0 ^:mut ^I32 uh -1]
     (while (< r (sv-count style))
-      (do (if (== (sv-at style r (vf-overall)) 1)
-            (let [^I32 prop (sv-at style r (vf-prop))
-                  ^I32 which (sv-at style r (vf-sheet))
-                  ^I32 decl (sv-at style r (vf-decl))
+      (do (set uh (sv-el-near style r uh))
+          (if (== (sv-at-of style r uh (vf-overall)) 1)
+            (let [^I32 prop (sv-at-of style r uh (vf-prop))
+                  ^I32 which (sv-at-of style r uh (vf-sheet))
+                  ^I32 decl (sv-at-of style r uh (vf-decl))
                   ^:mut ^I32 seen 0
                   ^:mut ^I32 k 0]
               (while (< k (cells-len out))

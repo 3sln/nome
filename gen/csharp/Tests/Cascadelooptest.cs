@@ -1097,4 +1097,177 @@ public static class Cascadelooptest {
         Port.AssertEq(Computed.SvIxRanged(fi), 0, "the chains");
         Port.AssertEq(Computed.SvFind(few, fi, 6000, 1, 2, 1), 2, "found by chain");
     }
+    internal static int ClFieldMismatches(Port.Cells a, Port.Cells b) {
+        // Fields of rows two arenas answer differently, over every row.
+        int bad = 0;
+        int r = 0;
+        if (Computed.SvCount(a) != Computed.SvCount(b)) {
+            return 1000000;
+        }
+        while (r < Computed.SvCount(a)) {
+            int f = 0;
+            while (f < Computed.SvStride()) {
+                if (Computed.SvAt(a, r, f) != Computed.SvAt(b, r, f)) {
+                    bad += 1;
+                }
+                f += 1;
+            }
+            r += 1;
+        }
+        return bad;
+    }
+    [Xunit.Fact]
+    public static void TestTheDirectoryAnElementAnswersWhatTheRowDirectoryDid() {
+        // D1888: rows grouped by element in element order are packed as a
+        // start and a run's block an ELEMENT, not an element and a block a
+        // row: every field of every row and every lookup answers as the dense
+        // arena did; the index takes the arena's starts; the row directory
+        // and back changes no cell; rows not so grouped keep the row
+        // directory; rows appended after packing are read and found.
+        Port.Cells dense = Port.NewCells();
+        Port.Cells didx = Port.NewCells();
+        Port.Cells style = Port.NewCells();
+        Port.Cells index = Port.NewCells();
+        Port.Cells twin = Port.NewCells();
+        int n = LtPackFixture(dense);
+        int r = 0;
+        Computed.SvIndex(dense, didx);
+        Computed.SvPack(dense, style, index);
+        Port.AssertEq(Computed.SvByClass(style), 1, "grouped rows: the directory an element");
+        // Forty elements, four distinct runs of 5, 6, 3 and 4 rows.
+        Port.AssertThat(Port.CellsLen(style) <= ((Computed.SvPkHead() + (2 * 40)) + (18 * Computed.SvPkWidth())), "two cells an element and a block a run");
+        Port.AssertThat(Port.CellsLen(index) < 40, "the index holds no start of its own");
+        Port.AssertEq(ClFieldMismatches(style, dense), 0, "every field of every row");
+        Port.AssertEq(IxMismatches(style, index, 42, 45), 0, "every lookup the scan's row");
+        int bad = 0;
+        int el = 0;
+        while (el < 42) {
+            int p = 0;
+            while (p < 45) {
+                if (Computed.SvFind(style, index, el, p, 2, 1) != Computed.SvFind(dense, didx, el, p, 2, 1)) {
+                    bad += 1;
+                }
+                p += 1;
+            }
+            el += 1;
+        }
+        Port.AssertEq(bad, 0, "every lookup the dense arena's row");
+        while (r < Port.CellsLen(style)) {
+            Port.CellsPush(twin, Port.CellsAt(style, r));
+            r += 1;
+        }
+        Computed.SvClRows(twin);
+        Port.AssertEq(Computed.SvByClass(twin), 0, "the row directory");
+        Port.AssertEq(Computed.SvPacked(twin), 1, "still packed");
+        Port.AssertEq(ClFieldMismatches(twin, dense), 0, "the row directory: every field");
+        Port.AssertEq(Computed.SvClCompact(twin), 1, "and back");
+        Port.AssertEq(Port.CellsLen(twin), Port.CellsLen(style), "as long");
+        r = 0;
+        int bad2 = 0;
+        while (r < Port.CellsLen(style)) {
+            if (Port.CellsAt(twin, r) != Port.CellsAt(style, r)) {
+                bad2 += 1;
+            }
+            r += 1;
+        }
+        Port.AssertEq(bad2, 0, "cell for cell");
+        // Rows pushed after packing: read, and found through the index.
+        Computed.SvAdd(style, 50, 7, 2, 1, 0, 300, -1, 7180);
+        Computed.SvAdd(style, 3, 44, 2, 1, 0, 301, -1, 7180);
+        Computed.SvIndexMore(style, index);
+        Port.AssertEq(Computed.SvAt(style, n, 5), 300, "a pushed row reads");
+        Port.AssertEq(Computed.SvFind(style, index, 50, 7, 2, 1), n, "and is found");
+        Port.AssertEq(Computed.SvFind(style, index, 3, 44, 2, 1), n + 1, "on an element of the directory too");
+        Port.AssertEq(IxMismatches(style, index, 52, 45), 0, "every lookup still the scan's");
+        // An element going down, and one in two places: the row directory.
+        Port.Cells down = Port.NewCells();
+        Port.Cells dp = Port.NewCells();
+        Port.Cells dx = Port.NewCells();
+        Port.Cells split = Port.NewCells();
+        Port.Cells sp = Port.NewCells();
+        Port.Cells sx = Port.NewCells();
+        Computed.SvAdd(down, 3, 1, 2, 1, 0, 1, -1, 7180);
+        Computed.SvAdd(down, 3, 2, 2, 1, 0, 2, -1, 7180);
+        Computed.SvAdd(down, 1, 1, 2, 1, 0, 3, -1, 7180);
+        Computed.SvAdd(down, 4, 1, 2, 1, 0, 4, -1, 7180);
+        Computed.SvPack(down, dp, dx);
+        Port.AssertEq(Computed.SvByClass(dp), 0, "going down: the row directory");
+        Port.AssertEq(ClFieldMismatches(dp, down), 0, "and every field");
+        Port.AssertEq(IxMismatches(dp, dx, 6, 4), 0, "and every lookup");
+        Computed.SvAdd(split, 1, 1, 2, 1, 0, 1, -1, 7180);
+        Computed.SvAdd(split, 2, 1, 2, 1, 0, 2, -1, 7180);
+        Computed.SvAdd(split, 1, 2, 2, 1, 0, 3, -1, 7180);
+        Computed.SvAdd(split, 3, 1, 2, 1, 0, 4, -1, 7180);
+        Computed.SvPack(split, sp, sx);
+        Port.AssertEq(Computed.SvByClass(sp), 0, "an element in two places: the row directory");
+        Port.AssertEq(ClFieldMismatches(sp, split), 0, "and every field");
+        Port.AssertEq(IxMismatches(sp, sx, 5, 4), 0, "and every lookup");
+    }
+    [Xunit.Fact]
+    public static void TestAnUnevenDirectoryFindsEachRowsElement() {
+        // D1888: one element of forty rows, then forty of one, with
+        // row-less elements between the last: the guess lands far off and the
+        // halving meets a start equal to the row, so `sv-cl-el` must take the
+        // LAST element starting at or before it; the walk's hint, right,
+        // behind or ahead, answers the same; every lookup is the dense one's.
+        Port.Cells dense = Port.NewCells();
+        Port.Cells didx = Port.NewCells();
+        Port.Cells style = Port.NewCells();
+        Port.Cells index = Port.NewCells();
+        int i = 0;
+        while (i < 40) {
+            Computed.SvAdd(dense, 0, i, 2, 1, 0, 100 + i, -1, 7180);
+            i += 1;
+        }
+        i = 1;
+        while (i <= 40) {
+            Computed.SvAdd(dense, i, 1, 2, 1, 0, 1, -1, 7180);
+            i += 1;
+        }
+        Computed.SvAdd(dense, 42, 3, 2, 1, 0, 2, -1, 7180);
+        Computed.SvAdd(dense, 44, 3, 2, 1, 0, 2, -1, 7180);
+        Computed.SvIndex(dense, didx);
+        Computed.SvPack(dense, style, index);
+        Port.AssertEq(Computed.SvByClass(style), 1, "grouped: the directory an element");
+        Port.AssertEq(ClFieldMismatches(style, dense), 0, "every field of every row");
+        Port.AssertEq(IxMismatches(style, index, 46, 41), 0, "every lookup the scan's row");
+        int bad = 0;
+        int hint = -1;
+        int r = 0;
+        while (r < Computed.SvCount(style)) {
+            int el = Computed.SvAt(dense, r, Computed.VfEl());
+            int rb = Computed.SvRowBaseOf(style, r, el);
+            if (Computed.SvElNear(style, r, hint) != el) {
+                bad += 1;
+            }
+            if (Computed.SvElNear(style, r, -1) != el) {
+                bad += 1;
+            }
+            if (Computed.SvElNear(style, r, el + 3) != el) {
+                bad += 1;
+            }
+            if (Computed.SvElNear(style, r, 0) != el) {
+                bad += 1;
+            }
+            if (Port.CellsAt(style, rb) != Computed.SvAt(dense, r, Computed.VfProp())) {
+                bad += 1;
+            }
+            hint = el;
+            r += 1;
+        }
+        Port.AssertEq(bad, 0, "the walk's element and row base, from any hint");
+        int bad2 = 0;
+        int e2 = 0;
+        while (e2 < 46) {
+            int p = 0;
+            while (p < 41) {
+                if (Computed.SvFind(style, index, e2, p, 2, 1) != Computed.SvFind(dense, didx, e2, p, 2, 1)) {
+                    bad2 += 1;
+                }
+                p += 1;
+            }
+            e2 += 1;
+        }
+        Port.AssertEq(bad2, 0, "every lookup the dense arena's row");
+    }
 }

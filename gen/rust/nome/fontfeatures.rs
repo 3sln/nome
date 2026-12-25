@@ -411,11 +411,7 @@ pub fn ff_face_index(fdesc: &[u8], fspan: &mut crate::port::Cells, mut memo: &mu
     return 0;
 }
 pub fn ff_style_active(rows: &mut crate::port::Cells) -> i32 {
-    let n: i32 = crate::port::cells_len(rows);
-    if n < 3 {
-        return 0;
-    }
-    if crate::port::cells_at(rows, n - 1) != -1156001 {
+    if ut_sparse_head(rows) < 0 {
         return 0;
     }
     if ut_sparse_count(rows, 136) >= 0 {
@@ -428,44 +424,26 @@ pub fn ff_style_active(rows: &mut crate::port::Cells) -> i32 {
         }
         return 0;
     }
-    let mut at: i32 = crate::port::cells_at(rows, n - 3);
-    let count: i32 = crate::port::cells_at(rows, n - 2);
+    let mut at: i32 = ut_sparse_head(rows);
+    let count: i32 = ut_sparse_n(rows);
+    let st: i32 = ut_sparse_step(rows);
     let mut i: i32 = 0;
     while i < count {
         if (crate::port::cells_at(rows, at + 1) >= 136) && (crate::port::cells_at(rows, at + 1) < us_transform()) {
             return 1;
         }
-        at += 5;
+        at += st;
         i += 1;
     }
     return 0;
 }
 pub(crate) fn ff_styled_first(rows: &mut crate::port::Cells, el: i32) -> i32 {
-    let n: i32 = crate::port::cells_len(rows);
-    if (el < 0) || (n < 3) {
+    if el < 0 {
         return -1;
     }
-    if crate::port::cells_at(rows, n - 1) != -1156001 {
-        return -1;
-    }
-    let start: i32 = crate::port::cells_at(rows, n - 3);
-    let count: i32 = crate::port::cells_at(rows, n - 2);
-    let mut lo: i32 = 0;
-    let mut hi: i32 = count;
-    while lo < hi {
-        let mid: i32 = (lo + hi) / 2;
-        let at: i32 = start + (mid * 5);
-        let owner: i32 = crate::port::cells_at(rows, at);
-        let slot: i32 = crate::port::cells_at(rows, at + 1);
-        if (owner < el) || ((owner == el) && (slot < 136)) {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    if lo < count {
-        let at: i32 = start + (lo * 5);
-        if (crate::port::cells_at(rows, at) == el) && (crate::port::cells_at(rows, at + 1) <= 143) {
+    let at: i32 = ut_sparse_lower(rows, el, 136);
+    if at >= 0 {
+        if crate::port::cells_at(rows, at + 1) <= 143 {
             return at;
         }
     }
@@ -595,10 +573,10 @@ pub fn ff_style_memo(t: &[u8], rows: &mut crate::port::Cells, memo: &mut crate::
     let mut lfrom: i32 = -1;
     let mut lto: i32 = -1;
     if first >= 0 {
-        let n: i32 = crate::port::cells_len(rows);
-        let end: i32 = crate::port::cells_at(rows, n - 3) + (5 * crate::port::cells_at(rows, n - 2));
+        let end: i32 = ut_sparse_end(rows);
+        let st: i32 = ut_sparse_step(rows);
         let mut r: i32 = first;
-        while (r < end) && ((crate::port::cells_at(rows, r) == el) && (crate::port::cells_at(rows, r + 1) <= 143)) {
+        while (r < end) && ((ut_sparse_mine(rows, r, el) == 1) && (crate::port::cells_at(rows, r + 1) <= 143)) {
             let slot: i32 = crate::port::cells_at(rows, r + 1);
             let raw: i32 = crate::port::cells_at(rows, r + 2);
             let rawto: i32 = raw + crate::port::cells_at(rows, r + 3);
@@ -610,7 +588,7 @@ pub fn ff_style_memo(t: &[u8], rows: &mut crate::port::Cells, memo: &mut crate::
             } else {
                 ff_variant_memo(t, from, to, ff_slot_kind(slot), wc, key, delta, want);
             }
-            r += 5;
+            r += st;
         }
     }
     if spacing != 0 {

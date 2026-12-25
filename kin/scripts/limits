@@ -343,6 +343,14 @@ if [ -z "$selection" ] || [ "$selection" = memory ]; then
     lean:*) echo "  ok   memory-peak -- $peak" ;;
     *) echo "  FAIL memory-peak: $peak"; exit 1 ;;
   esac
+  # D1888, D1889: AND THE STYLE ROWS AND SPARSE COMPUTED ROWS A CLASS AT A
+  # TIME on Rust's arenas too (`memory_arenas_scenario`; the Go row above
+  # weighs Go's).
+  arenas=$(cd "$work/rust" && "$nome_cap" 300 ./prog memory-arenas)
+  case "$arenas" in
+    lean:*) echo "  ok   memory-arenas -- $arenas" ;;
+    *) echo "  FAIL memory-arenas: $arenas"; exit 1 ;;
+  esac
 fi
 if [ -z "$selection" ]; then
 for scenario in prod-tree-100k prod-template-100k; do

@@ -2141,8 +2141,7 @@ final class Margin {
         if (dend < 0) {
             return 0;
         }
-        int dstart = Port.cellsAt(rows, Port.cellsLen(rows) - 3);
-        int drecs = Port.cellsAt(rows, Port.cellsLen(rows) - 2);
+        int dst = Usedtext.utSparseStep(rows);
         int n = Port.cellsLen(pairs) / 2;
         int start = Port.cellsLen(mrows);
         Port.Cells mark = Port.newCells();
@@ -2164,19 +2163,9 @@ final class Margin {
         while (i < n) {
             int o = Port.cellsAt(pairs, i * 2);
             int c = Port.cellsAt(pairs, (i * 2) + 1);
-            int lo = 0;
-            int hi = drecs;
-            // The first of `o`'s rows: they are by node, then slot.
-            while (lo < hi) {
-                int mid = (lo + hi) / 2;
-                if (Port.cellsAt(rows, dstart + (mid * 5)) < o) {
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
-                }
-            }
-            while ((lo < drecs) && (Port.cellsAt(rows, dstart + (lo * 5)) == o)) {
-                int rec = dstart + (lo * 5);
+            int rec = Usedtext.utSparseLower(rows, o, 0);
+            // The first of `o`'s rows: they are by node (or block), then slot.
+            while ((rec >= 0) && ((rec < dend) && (Usedtext.utSparseMine(rows, rec, o) == 1))) {
                 int from = Port.cellsAt(rows, rec + 2);
                 int tlen = Port.cellsAt(rows, rec + 3);
                 int at = Port.bytesLen(mt);
@@ -2189,9 +2178,9 @@ final class Margin {
                 Port.cellsPush(mrows, Port.cellsAt(rows, rec + 1));
                 Port.cellsPush(mrows, at);
                 Port.cellsPush(mrows, tlen);
-                Port.cellsPush(mrows, mgCloneWriter(dnodes, nodes, mark, o, c, Port.cellsAt(rows, rec + 4)));
+                Port.cellsPush(mrows, mgCloneWriter(dnodes, nodes, mark, o, c, Usedtext.utSparseWriter(rows, rec, o)));
                 count += 1;
-                lo += 1;
+                rec += dst;
             }
             i += 1;
         }

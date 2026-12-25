@@ -46,13 +46,29 @@ pub fn sv_pk_head() -> i32 {
 pub fn sv_pk_width() -> i32 {
     return sv_stride() - 1;
 }
+pub fn sv_cl_magic() -> i32 {
+    return -1888001;
+}
 pub fn sv_packed(style: &mut crate::port::Cells) -> i32 {
-    // 1 when `style` is packed. A dense arena's first cell is an
-    // element, never negative.
+    // 1 when `style` is packed, either directory. A dense arena's first
+    // cell is an element, never negative.
     if crate::port::cells_len(style) < sv_pk_head() {
         return 0;
     }
     if crate::port::cells_at(style, 0) == sv_pk_magic() {
+        return 1;
+    }
+    if crate::port::cells_at(style, 0) == sv_cl_magic() {
+        return 1;
+    }
+    return 0;
+}
+pub fn sv_by_class(style: &mut crate::port::Cells) -> i32 {
+    // 1 when `style` holds the directory an element (D1888).
+    if crate::port::cells_len(style) < sv_pk_head() {
+        return 0;
+    }
+    if crate::port::cells_at(style, 0) == sv_cl_magic() {
         return 1;
     }
     return 0;
@@ -63,19 +79,155 @@ pub fn sv_count(style: &mut crate::port::Cells) -> i32 {
     }
     return crate::port::cells_len(style) / sv_stride();
 }
+pub(crate) fn sv_cl_start(style: &mut crate::port::Cells, e: i32) -> i32 {
+    return crate::port::cells_at(style, sv_pk_head() + (e * 2));
+}
+pub(crate) fn sv_cl_el(style: &mut crate::port::Cells, r: i32) -> i32 {
+    // The element of packed row r (r below R): the last element whose
+    // start is at most r. Element 0 starts at row 0. The guess is where
+    // an even spread puts it, then a gallop and a halving, so a document
+    // of like elements finds it in a read or two.
+    let n: i32 = crate::port::cells_at(style, 1);
+    let e: i32 = crate::port::cells_at(style, 3);
+    let mut g: i32 = (((r as i64) * (e as i64)) / (n as i64)) as i32;
+    let mut lo: i32 = 0;
+    let mut hi: i32 = e;
+    let mut step: i32 = 1;
+    if g >= e {
+        g = e - 1;
+    }
+    if sv_cl_start(style, g) <= r {
+        lo = g;
+        while ((lo + step) < e) && (sv_cl_start(style, lo + step) <= r) {
+            lo += step;
+            step *= 2;
+        }
+        hi = lo + step;
+        if hi > e {
+            hi = e;
+        }
+    } else {
+        hi = g;
+        while ((hi - step) >= 0) && (sv_cl_start(style, hi - step) > r) {
+            hi -= step;
+            step *= 2;
+        }
+        lo = hi - step;
+        if lo < 0 {
+            lo = 0;
+        }
+    }
+    while (hi - lo) > 1 {
+        let mid: i32 = (lo + hi) / 2;
+        if sv_cl_start(style, mid) <= r {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+pub(crate) fn sv_cl_cell(style: &mut crate::port::Cells, r: i32, e: i32) -> i32 {
+    // Where packed row r's `vf-prop` cell is, r being element e's.
+    let at: i32 = sv_pk_head() + (e * 2);
+    return crate::port::cells_at(style, at + 1) + ((r - crate::port::cells_at(style, at)) * sv_pk_width());
+}
 pub fn sv_at(style: &mut crate::port::Cells, r: i32, f: i32) -> i32 {
-    if sv_packed(style) == 1 {
-        let n: i32 = crate::port::cells_at(style, 1);
-        if r >= n {
-            return crate::port::cells_at(style, (crate::port::cells_at(style, 2) + ((r - n) * sv_stride())) + f);
+    if crate::port::cells_len(style) >= sv_pk_head() {
+        let m: i32 = crate::port::cells_at(style, 0);
+        if m == sv_cl_magic() {
+            let rn: i32 = crate::port::cells_at(style, 1);
+            if r >= rn {
+                return crate::port::cells_at(style, (crate::port::cells_at(style, 2) + ((r - rn) * sv_stride())) + f);
+            }
+            let e: i32 = sv_cl_el(style, r);
+            if f == vf_el() {
+                return e;
+            }
+            let c: i32 = sv_cl_cell(style, r, e);
+            return crate::port::cells_at(style, c + (f - 1));
         }
-        let at: i32 = sv_pk_head() + (r * 2);
-        if f == vf_el() {
-            return crate::port::cells_at(style, at);
+        if m == sv_pk_magic() {
+            let n: i32 = crate::port::cells_at(style, 1);
+            if r >= n {
+                return crate::port::cells_at(style, (crate::port::cells_at(style, 2) + ((r - n) * sv_stride())) + f);
+            }
+            let at: i32 = sv_pk_head() + (r * 2);
+            if f == vf_el() {
+                return crate::port::cells_at(style, at);
+            }
+            return crate::port::cells_at(style, crate::port::cells_at(style, at + 1) + (f - 1));
         }
-        return crate::port::cells_at(style, crate::port::cells_at(style, at + 1) + (f - 1));
     }
     return crate::port::cells_at(style, (r * sv_stride()) + f);
+}
+pub fn sv_at_of(style: &mut crate::port::Cells, r: i32, el: i32, f: i32) -> i32 {
+    // `sv-at`, from a reader that expects row r to be element el's (the
+    // walk, which asked for el's rows): no search when it is. The
+    // answer is `sv-at`'s either way.
+    if sv_by_class(style) == 1 {
+        let rn: i32 = crate::port::cells_at(style, 1);
+        let ne: i32 = crate::port::cells_at(style, 3);
+        if (r < rn) && ((el >= 0) && (el < ne)) {
+            let s0: i32 = sv_cl_start(style, el);
+            let mut s1: i32 = rn;
+            if (el + 1) < ne {
+                s1 = sv_cl_start(style, el + 1);
+            }
+            if (r >= s0) && (r < s1) {
+                if f == vf_el() {
+                    return el;
+                }
+                let c: i32 = sv_cl_cell(style, r, el);
+                return crate::port::cells_at(style, c + (f - 1));
+            }
+        }
+    }
+    return sv_at(style, r, f);
+}
+pub fn sv_el_near(style: &mut crate::port::Cells, r: i32, hint: i32) -> i32 {
+    // Row r's element (`sv-at`'s `vf-el`), `hint` a guess -- the
+    // element of the row before, for a reader walking the rows in order:
+    // no search when it or one of the next eight elements is it.
+    if sv_by_class(style) == 1 {
+        let rn: i32 = crate::port::cells_at(style, 1);
+        let ne: i32 = crate::port::cells_at(style, 3);
+        if (r < rn) && ((hint >= 0) && (hint < ne)) {
+            let mut e: i32 = hint;
+            let mut k: i32 = 0;
+            while (k < 8) && (((e + 1) < ne) && (sv_cl_start(style, e + 1) <= r)) {
+                e += 1;
+                k += 1;
+            }
+            if sv_cl_start(style, e) <= r {
+                if (e + 1) == ne {
+                    return e;
+                }
+                if sv_cl_start(style, e + 1) > r {
+                    return e;
+                }
+            }
+        }
+    }
+    return sv_at(style, r, vf_el());
+}
+pub fn sv_row_base_of(style: &mut crate::port::Cells, r: i32, el: i32) -> i32 {
+    // `sv-row-base`, from a reader that expects row r to be element el's.
+    if sv_by_class(style) == 1 {
+        let rn: i32 = crate::port::cells_at(style, 1);
+        let ne: i32 = crate::port::cells_at(style, 3);
+        if (r < rn) && ((el >= 0) && (el < ne)) {
+            let s0: i32 = sv_cl_start(style, el);
+            let mut s1: i32 = rn;
+            if (el + 1) < ne {
+                s1 = sv_cl_start(style, el + 1);
+            }
+            if (r >= s0) && (r < s1) {
+                return sv_cl_cell(style, r, el);
+            }
+        }
+    }
+    return sv_row_base(style, r);
 }
 pub fn sv_row_base(style: &mut crate::port::Cells, r: i32) -> i32 {
     // Where row r's `vf-prop` cell is: field f of the row is the cell
@@ -86,9 +238,136 @@ pub fn sv_row_base(style: &mut crate::port::Cells, r: i32) -> i32 {
         if r >= n {
             return (crate::port::cells_at(style, 2) + ((r - n) * sv_stride())) + vf_prop();
         }
+        if sv_by_class(style) == 1 {
+            let e: i32 = sv_cl_el(style, r);
+            return sv_cl_cell(style, r, e);
+        }
         return crate::port::cells_at(style, (sv_pk_head() + (r * 2)) + 1);
     }
     return (r * sv_stride()) + vf_prop();
+}
+pub fn sv_cl_rows(mut style: &mut crate::port::Cells) -> i32 {
+    // An arena with the directory an element (being packed, its blocks
+    // still apart and T nought; or finished) given D1624's directory a
+    // row instead, every row's number and fields as they were. Answers
+    // the rows.
+    if sv_by_class(style) == 0 {
+        return 0;
+    }
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let h: i32 = sv_pk_head();
+    let w: i32 = sv_pk_width();
+    let n: i32 = crate::port::cells_at(style, 1);
+    let t: i32 = crate::port::cells_at(style, 2);
+    let mut ne: i32 = (crate::port::cells_len(style) - h) / 2;
+    let mut shift: i32 = 0;
+    let mut x: i32 = 0;
+    if t > 0 {
+        ne = crate::port::cells_at(style, 3);
+        shift = (n * 2) - (ne * 2);
+    }
+    crate::port::cells_push(out, sv_pk_magic());
+    if t > 0 {
+        crate::port::cells_push(out, n);
+        crate::port::cells_push(out, t + shift);
+    } else {
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 0);
+    }
+    crate::port::cells_push(out, 0);
+    while x < ne {
+        let s0: i32 = sv_cl_start(style, x);
+        let blk: i32 = crate::port::cells_at(style, (h + (x * 2)) + 1);
+        let mut s1: i32 = n;
+        let mut j: i32 = 0;
+        if (x + 1) < ne {
+            s1 = sv_cl_start(style, x + 1);
+        }
+        while j < (s1 - s0) {
+            crate::port::cells_push(out, x);
+            crate::port::cells_push(out, (blk + (j * w)) + shift);
+            j += 1;
+        }
+        x += 1;
+    }
+    if t > 0 {
+        let from: i32 = h + (ne * 2);
+        crate::port::cells_append(out, style, from, crate::port::cells_len(style) - from);
+    }
+    crate::port::cells_swap(style, out);
+    crate::port::cells_release(out);
+    return n;
+}
+pub fn sv_cl_compact(mut style: &mut crate::port::Cells) -> i32 {
+    // A finished arena with D1624's directory given the directory an
+    // element where its rows allow it (above): every row's number and
+    // fields as they were, so an index over it stands. Answers 1 when
+    // it changed form.
+    if crate::port::cells_len(style) < sv_pk_head() {
+        return 0;
+    }
+    if crate::port::cells_at(style, 0) != sv_pk_magic() {
+        return 0;
+    }
+    let h: i32 = sv_pk_head();
+    let w: i32 = sv_pk_width();
+    let n: i32 = crate::port::cells_at(style, 1);
+    let t: i32 = crate::port::cells_at(style, 2);
+    let mut r: i32 = 1;
+    let mut ok: i32 = 1;
+    if n == 0 {
+        return 0;
+    }
+    if crate::port::cells_at(style, h) < 0 {
+        return 0;
+    }
+    while (r < n) && (ok == 1) {
+        let e0: i32 = crate::port::cells_at(style, h + ((r - 1) * 2));
+        let e1: i32 = crate::port::cells_at(style, h + (r * 2));
+        if e1 < e0 {
+            ok = 0;
+        }
+        if e1 == e0 {
+            if crate::port::cells_at(style, (h + (r * 2)) + 1) != (crate::port::cells_at(style, (h + ((r - 1) * 2)) + 1) + w) {
+                ok = 0;
+            }
+        }
+        r += 1;
+    }
+    if ok == 0 {
+        return 0;
+    }
+    let ne: i32 = crate::port::cells_at(style, h + ((n - 1) * 2)) + 1;
+    if ne > n {
+        return 0;
+    }
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shift: i32 = (ne * 2) - (n * 2);
+    let from: i32 = h + (n * 2);
+    let mut at: i32 = 0;
+    let mut q: i32 = 0;
+    crate::port::cells_push(out, sv_cl_magic());
+    crate::port::cells_push(out, n);
+    crate::port::cells_push(out, t + shift);
+    crate::port::cells_push(out, ne);
+    while q < n {
+        let e: i32 = crate::port::cells_at(style, h + (q * 2));
+        if (q == 0) || (e != crate::port::cells_at(style, h + ((q - 1) * 2))) {
+            while at < e {
+                crate::port::cells_push(out, q);
+                crate::port::cells_push(out, 0);
+                at += 1;
+            }
+            crate::port::cells_push(out, q);
+            crate::port::cells_push(out, crate::port::cells_at(style, (h + (q * 2)) + 1) + shift);
+            at += 1;
+        }
+        q += 1;
+    }
+    crate::port::cells_append(out, style, from, crate::port::cells_len(style) - from);
+    crate::port::cells_swap(style, out);
+    crate::port::cells_release(out);
+    return 1;
 }
 pub fn sv_add(mut style: &mut crate::port::Cells, el: i32, prop: i32, origin: i32, overall: i32, which: i32, decl: i32, wide: i32, rank: i32) -> i32 {
     // One row. The caller adds them in whatever order it likes: this
@@ -138,19 +417,63 @@ pub fn sv_ix_magic() -> i32 {
 pub fn sv_ix_head() -> i32 {
     return 4;
 }
+pub fn sv_ix_shared_magic() -> i32 {
+    return -1888002;
+}
+pub(crate) fn sv_ix_bit(prop: i32) -> i32 {
+    // A property's bit of a run's mask: 30 of them, by its low bits.
+    let mut k: i32 = prop & 31;
+    if k >= 30 {
+        k -= 30;
+    }
+    return (((1 as i64) as u64) << (k)) as i64 as i32;
+}
 pub fn sv_ix_ranged(index: &mut crate::port::Cells) -> i32 {
-    // 1 when `index` is the element-range form.
+    // 1 when `index` is the element-range form, its own starts or the
+    // arena's.
     if crate::port::cells_len(index) < sv_ix_head() {
         return 0;
     }
     if crate::port::cells_at(index, 0) == sv_ix_magic() {
         return 1;
     }
+    if crate::port::cells_at(index, 0) == sv_ix_shared_magic() {
+        return 1;
+    }
     return 0;
 }
 pub(crate) fn sv_ix_heads(index: &mut crate::port::Cells) -> i32 {
     // Where a ranged index's chain heads start.
+    if crate::port::cells_at(index, 0) == sv_ix_shared_magic() {
+        return (sv_ix_head() + 1) + crate::port::cells_at(index, 4);
+    }
     return (sv_ix_head() + crate::port::cells_at(index, 1)) + 1;
+}
+pub(crate) fn sv_ix_start(style: &mut crate::port::Cells, index: &mut crate::port::Cells, e: i32) -> i32 {
+    // start(e) of a ranged index, e from 0 to E: the first covered row
+    // whose element is e or later.
+    if crate::port::cells_at(index, 0) == sv_ix_shared_magic() {
+        if e < crate::port::cells_at(index, 1) {
+            return sv_cl_start(style, e);
+        }
+        return crate::port::cells_at(index, 2);
+    }
+    return crate::port::cells_at(index, sv_ix_head() + e);
+}
+pub(crate) fn sv_ix_holds(style: &mut crate::port::Cells, index: &mut crate::port::Cells, el: i32, prop: i32) -> i32 {
+    // 0 when element el's run (it has rows) holds no row of `prop`, by
+    // its mask; 1 when it may, and for an index without masks.
+    if crate::port::cells_at(index, 0) != sv_ix_shared_magic() {
+        return 1;
+    }
+    let s0: i32 = sv_cl_start(style, el);
+    let c: i32 = sv_cl_cell(style, s0, el);
+    let bstart: i32 = sv_pk_head() + (crate::port::cells_at(style, 3) * 2);
+    let m: i32 = crate::port::cells_at(index, (sv_ix_head() + 1) + ((c - bstart) / sv_pk_width()));
+    if (m & sv_ix_bit(prop)) == 0 {
+        return 0;
+    }
+    return 1;
 }
 pub(crate) fn sv_ix_links(index: &mut crate::port::Cells) -> i32 {
     // Where a ranged index's links start: one a row past the covered.
@@ -181,6 +504,75 @@ pub(crate) fn sv_index_chains(style: &mut crate::port::Cells, mut index: &mut cr
     }
     return 0;
 }
+pub(crate) fn sv_index_shared(style: &mut crate::port::Cells, mut index: &mut crate::port::Cells, n: i32) -> i32 {
+    // `sv-index` over the directory an element: the arena's starts, the
+    // chains over its tail; the chains alone where the starts would be
+    // more cells than the rows they cover, as in `sv-index`.
+    let covered: i32 = crate::port::cells_at(style, 1);
+    let elements: i32 = crate::port::cells_at(style, 3);
+    let tail: i32 = n - covered;
+    let mut room: i32 = covered / 16;
+    if (covered == 0) || ((elements + 1) > covered) {
+        return sv_index_chains(style, index, n);
+    }
+    if room < tail {
+        room = tail;
+    }
+    let buckets: i32 = sv_ix_buckets(room);
+    let w: i32 = sv_pk_width();
+    let bstart: i32 = sv_pk_head() + (elements * 2);
+    let nm: i32 = (crate::port::cells_at(style, 2) - bstart) / w;
+    let mb: i32 = sv_ix_head() + 1;
+    let done: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut x: i32 = 0;
+    let mut i: i32 = 0;
+    crate::port::cells_push(index, sv_ix_shared_magic());
+    crate::port::cells_push(index, elements);
+    crate::port::cells_push(index, covered);
+    crate::port::cells_push(index, buckets);
+    crate::port::cells_push(index, nm);
+    crate::port::cells_fill(index, nm, 0);
+    crate::port::cells_fill(done, nm, 0);
+    // Each run's mask at its first block row; a run met again with
+    // no more rows than before adds nothing.
+    while x < elements {
+        let s0: i32 = sv_cl_start(style, x);
+        let mut s1: i32 = covered;
+        if (x + 1) < elements {
+            s1 = sv_cl_start(style, x + 1);
+        }
+        if s1 > s0 {
+            let c: i32 = sv_cl_cell(style, s0, x);
+            let slot: i32 = (c - bstart) / w;
+            let k: i32 = s1 - s0;
+            if k > crate::port::cells_at(done, slot) {
+                let mut j: i32 = 0;
+                let mut m: i32 = crate::port::cells_at(index, mb + slot);
+                while j < k {
+                    m |= sv_ix_bit(crate::port::cells_at(style, c + (j * w)));
+                    j += 1;
+                }
+                crate::port::cells_set(index, mb + slot, m);
+                crate::port::cells_set(done, slot, k);
+            }
+        }
+        x += 1;
+    }
+    while i < (buckets + tail) {
+        crate::port::cells_push(index, -1);
+        i += 1;
+    }
+    let hb: i32 = sv_ix_heads(index);
+    let lb: i32 = hb + buckets;
+    let mut q: i32 = n - 1;
+    while q >= covered {
+        let h: i32 = hb + sv_bucket(sv_at(style, q, vf_el()), sv_at(style, q, vf_prop()), buckets);
+        crate::port::cells_set(index, lb + (q - covered), crate::port::cells_at(index, h));
+        crate::port::cells_set(index, h, q);
+        q -= 1;
+    }
+    return 0;
+}
 pub fn sv_index(style: &mut crate::port::Cells, mut index: &mut crate::port::Cells) -> i32 {
     // Build the index: by element range where the rows allow it
     // (D1883), else the chains. The caller passes the same arena to
@@ -192,6 +584,9 @@ pub fn sv_index(style: &mut crate::port::Cells, mut index: &mut crate::port::Cel
     let mut stop: i32 = 0;
     if n == 0 {
         return 0;
+    }
+    if sv_by_class(style) == 1 {
+        return sv_index_shared(style, index, n);
     }
     while (covered < n) && (stop == 0) {
         let e: i32 = sv_at(style, covered, vf_el());
@@ -326,10 +721,11 @@ pub(crate) fn sv_first(style: &mut crate::port::Cells, index: &mut crate::port::
     }
     if sv_ix_ranged(index) == 1 {
         if (el >= 0) && (el < crate::port::cells_at(index, 1)) {
-            let at: i32 = sv_ix_head() + el;
-            let from: i32 = crate::port::cells_at(index, at);
-            if from < crate::port::cells_at(index, at + 1) {
-                return from;
+            let from: i32 = sv_ix_start(style, index, el);
+            if from < sv_ix_start(style, index, el + 1) {
+                if sv_ix_holds(style, index, el, prop) == 1 {
+                    return from;
+                }
             }
         }
         let hb: i32 = sv_ix_heads(index);
@@ -352,7 +748,7 @@ pub(crate) fn sv_step(style: &mut crate::port::Cells, index: &mut crate::port::C
         let hb: i32 = sv_ix_heads(index);
         let lb: i32 = sv_ix_links(index);
         if r < covered {
-            if (r + 1) < crate::port::cells_at(index, (sv_ix_head() + el) + 1) {
+            if (r + 1) < sv_ix_start(style, index, el + 1) {
                 return r + 1;
             }
             let b: i32 = sv_bucket(el, prop, crate::port::cells_at(index, 3));
@@ -361,6 +757,61 @@ pub(crate) fn sv_step(style: &mut crate::port::Cells, index: &mut crate::port::C
         return crate::port::cells_at(index, lb + (r - covered));
     }
     return crate::port::cells_at(index, (crate::port::cells_at(index, 0) + 1) + r);
+}
+pub(crate) fn sv_ix_run_of(index: &mut crate::port::Cells, el: i32) -> i32 {
+    // 1 when the index takes the arena's starts (D1888) and has el.
+    if crate::port::cells_len(index) < sv_ix_head() {
+        return 0;
+    }
+    if crate::port::cells_at(index, 0) != sv_ix_shared_magic() {
+        return 0;
+    }
+    if (el >= 0) && (el < crate::port::cells_at(index, 1)) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn sv_ix_chain(index: &mut crate::port::Cells, el: i32, prop: i32) -> i32 {
+    // The first chained row past the covered ones for (el, prop), or -1.
+    let hb: i32 = sv_ix_heads(index);
+    let nb: i32 = crate::port::cells_at(index, 3);
+    let b: i32 = sv_bucket(el, prop, nb);
+    return crate::port::cells_at(index, hb + b);
+}
+pub(crate) fn sv_find_run(style: &mut crate::port::Cells, index: &mut crate::port::Cells, el: i32, prop: i32, origin: i32, overall: i32) -> i32 {
+    // `sv-find` over element el's own rows, read in its run's block
+    // (fields after the element at `vf-prop` - 1 on): the row, or -1.
+    let s0: i32 = sv_cl_start(style, el);
+    let ne: i32 = crate::port::cells_at(index, 1);
+    let mut s1: i32 = crate::port::cells_at(index, 2);
+    if (el + 1) < ne {
+        s1 = sv_cl_start(style, el + 1);
+    }
+    if s0 >= s1 {
+        return -1;
+    }
+    if sv_ix_holds(style, index, el, prop) == 0 {
+        return -1;
+    }
+    let w: i32 = sv_pk_width();
+    let fo: i32 = vf_overall() - vf_prop();
+    let fg: i32 = vf_origin() - vf_prop();
+    let mut c: i32 = sv_cl_cell(style, s0, el);
+    let mut r: i32 = s0;
+    while r < s1 {
+        if crate::port::cells_at(style, c) == prop {
+            if crate::port::cells_at(style, c + fo) == overall {
+                if overall == 1 {
+                    return r;
+                } else if crate::port::cells_at(style, c + fg) == origin {
+                    return r;
+                }
+            }
+        }
+        r += 1;
+        c += w;
+    }
+    return -1;
 }
 pub fn sv_find(style: &mut crate::port::Cells, index: &mut crate::port::Cells, el: i32, prop: i32, origin: i32, overall: i32) -> i32 {
     // The row for this element, property, origin and kind, or -1.
@@ -375,14 +826,25 @@ pub fn sv_find(style: &mut crate::port::Cells, index: &mut crate::port::Cells, e
     // THE MATCH IS UNIQUE, which is why the order does not matter:
     // the caller adds at most one row per (element, property) for the
     // cascade's winner, one per origin, and one per rank.
-    let mut r: i32 = sv_first(style, index, el, prop);
+    // D1888: an element's own rows read in its run's block, the tail
+    // past them by the chain as before (`sv-find-run`).
+    let mut r: i32 = -1;
+    if sv_ix_run_of(index, el) == 1 {
+        let hit: i32 = sv_find_run(style, index, el, prop, origin, overall);
+        if hit >= 0 {
+            return hit;
+        }
+        r = sv_ix_chain(index, el, prop);
+    } else {
+        r = sv_first(style, index, el, prop);
+    }
     while r >= 0 {
-        if sv_at(style, r, vf_el()) == el {
-            if sv_at(style, r, vf_prop()) == prop {
-                if sv_at(style, r, vf_overall()) == overall {
+        if sv_at_of(style, r, el, vf_el()) == el {
+            if sv_at_of(style, r, el, vf_prop()) == prop {
+                if sv_at_of(style, r, el, vf_overall()) == overall {
                     if overall == 1 {
                         return r;
-                    } else if sv_at(style, r, vf_origin()) == origin {
+                    } else if sv_at_of(style, r, el, vf_origin()) == origin {
                         return r;
                     }
                 }
@@ -411,8 +873,10 @@ pub(crate) fn sv_pk_same(style: &mut crate::port::Cells, block: i32, dense: &mut
     return 1;
 }
 pub fn sv_pack_start(mut style: &mut crate::port::Cells, mut heads: &mut crate::port::Cells, runs: i32) -> i32 {
+    // D1888: the directory an element first; `sv-pk-dir` turns it into
+    // D1624's the first time the rows are not grouped so.
     crate::port::cells_drop(style, 0);
-    crate::port::cells_push(style, sv_pk_magic());
+    crate::port::cells_push(style, sv_cl_magic());
     crate::port::cells_fill(style, 3, 0);
     let mut buckets: i32 = 16;
     while (buckets < runs) && (buckets < 16777216) {
@@ -420,6 +884,38 @@ pub fn sv_pack_start(mut style: &mut crate::port::Cells, mut heads: &mut crate::
     }
     crate::port::cells_drop(heads, 0);
     return crate::port::cells_fill(heads, buckets, -1);
+}
+pub(crate) fn sv_pk_dir(mut style: &mut crate::port::Cells, e: i32, found: i32, k: i32) -> i32 {
+    // Element e's k rows, whose run is the block at `found`, entered in
+    // the directory being packed: as a start and a block where e comes
+    // after every element so far (D1888), else a cell pair a row.
+    if crate::port::cells_at(style, 0) == sv_cl_magic() {
+        let have: i32 = (crate::port::cells_len(style) - sv_pk_head()) / 2;
+        if (e < have) || (e < 0) {
+            sv_cl_rows(style);
+        }
+    }
+    if crate::port::cells_at(style, 0) == sv_cl_magic() {
+        let r0: i32 = crate::port::cells_at(style, 1);
+        let mut at: i32 = (crate::port::cells_len(style) - sv_pk_head()) / 2;
+        while at < e {
+            crate::port::cells_push(style, r0);
+            crate::port::cells_push(style, 0);
+            at += 1;
+        }
+        crate::port::cells_push(style, r0);
+        crate::port::cells_push(style, found);
+        crate::port::cells_set(style, 1, r0 + k);
+        return k;
+    }
+    let w: i32 = sv_pk_width();
+    let mut j: i32 = 0;
+    while j < k {
+        crate::port::cells_push(style, e);
+        crate::port::cells_push(style, found + (j * w));
+        j += 1;
+    }
+    return k;
 }
 pub fn sv_pack_batch(dense: &mut crate::port::Cells, mut style: &mut crate::port::Cells, mut blocks: &mut crate::port::Cells, mut heads: &mut crate::port::Cells, mut chain: &mut crate::port::Cells) -> i32 {
     // A batch ends between elements. Each chain entry holds a block's
@@ -470,17 +966,36 @@ pub fn sv_pack_batch(dense: &mut crate::port::Cells, mut style: &mut crate::port
             crate::port::cells_push(chain, crate::port::cells_at(heads, b));
             crate::port::cells_set(heads, b, link);
         }
-        let mut j3: i32 = 0;
-        while j3 < k {
-            crate::port::cells_push(style, e);
-            crate::port::cells_push(style, found + (j3 * w));
-            j3 += 1;
-        }
+        sv_pk_dir(style, e, found, k);
         r += k;
     }
     return n;
 }
+pub(crate) fn sv_cl_end(mut style: &mut crate::port::Cells, blocks: &mut crate::port::Cells, mut index: &mut crate::port::Cells) -> i32 {
+    // `sv-pack-end` for the directory an element: the blocks appended,
+    // each element's block offset moved past the directory; D1624's
+    // directory instead when it is no larger (more elements than rows).
+    let base: i32 = crate::port::cells_len(style);
+    let ne: i32 = (base - sv_pk_head()) / 2;
+    let n: i32 = crate::port::cells_at(style, 1);
+    let mut at: i32 = sv_pk_head() + 1;
+    let tail: i32 = crate::port::cells_append(style, blocks, 0, crate::port::cells_len(blocks));
+    crate::port::cells_set(style, 2, tail);
+    crate::port::cells_set(style, 3, ne);
+    while at < base {
+        crate::port::cells_set(style, at, base + crate::port::cells_at(style, at));
+        at += 2;
+    }
+    if (ne > n) || (n == 0) {
+        sv_cl_rows(style);
+    }
+    sv_index(style, index);
+    return n;
+}
 pub fn sv_pack_end(mut style: &mut crate::port::Cells, blocks: &mut crate::port::Cells, mut index: &mut crate::port::Cells) -> i32 {
+    if sv_by_class(style) == 1 {
+        return sv_cl_end(style, blocks, index);
+    }
     let base: i32 = crate::port::cells_len(style);
     let n: i32 = (base - sv_pk_head()) / 2;
     let mut at: i32 = sv_pk_head() + 1;
@@ -551,10 +1066,10 @@ pub(crate) fn layer_below(style: &mut crate::port::Cells, index: &mut crate::por
     let mut best: i32 = -1;
     let mut seen: i32 = -1;
     while i >= 0 {
-        if sv_at(style, i, vf_overall()) == 2 {
-            if sv_at(style, i, vf_el()) == el {
-                if sv_at(style, i, vf_prop()) == prop {
-                    let k: i32 = sv_at(style, i, vf_rank());
+        if sv_at_of(style, i, el, vf_overall()) == 2 {
+            if sv_at_of(style, i, el, vf_el()) == el {
+                if sv_at_of(style, i, el, vf_prop()) == prop {
+                    let k: i32 = sv_at_of(style, i, el, vf_rank());
                     if cc_rank_above(k) == above {
                         let l: i32 = cc_rank_layer(k);
                         if l < lay {
@@ -651,7 +1166,7 @@ pub fn cv_specified(style: &mut crate::port::Cells, index: &mut crate::port::Cel
             ceiling = -1;
             lrank = -1;
         } else {
-            let w: i32 = sv_at(style, row, vf_wide());
+            let w: i32 = sv_at_of(style, row, at, vf_wide());
             if w < 0 {
                 return row;
             }
@@ -659,11 +1174,11 @@ pub fn cv_specified(style: &mut crate::port::Cells, index: &mut crate::port::Cel
                 return cv_initial();
             }
             if w == wk_revert_layer() {
-                let k: i32 = sv_at(style, row, vf_rank());
+                let k: i32 = sv_at_of(style, row, at, vf_rank());
                 if layer_below(style, index, at, prop, k) >= 0 {
                     lrank = k;
                 } else {
-                    let o: i32 = sv_at(style, row, vf_origin());
+                    let o: i32 = sv_at_of(style, row, at, vf_origin());
                     if below(o, ceiling) == 1 {
                         ceiling = o;
                         lrank = -1;
@@ -678,7 +1193,7 @@ pub fn cv_specified(style: &mut crate::port::Cells, index: &mut crate::port::Cel
                 }
             }
             if w == wk_revert() {
-                let o: i32 = sv_at(style, row, vf_origin());
+                let o: i32 = sv_at_of(style, row, at, vf_origin());
                 if below(o, ceiling) == 1 {
                     ceiling = o;
                     lrank = -1;

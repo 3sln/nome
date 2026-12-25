@@ -1420,11 +1420,12 @@ internal static class Usedlen {
             }
             el += 1;
         }
+        // D1889: rows keyed by block hold no mixed text, so none to settle.
         int rl = Port.CellsLen(rows);
         if (rl >= 3) {
-            if (Port.CellsAt(rows, rl - 1) == -1156001) {
-                int start = Port.CellsAt(rows, rl - 3);
-                int count = Port.CellsAt(rows, rl - 2);
+            if ((Usedtext.UtSparseHead(rows) >= 0) && (Usedtext.UtSparseByClass(rows) == 0)) {
+                int start = Usedtext.UtSparseHead(rows);
+                int count = Usedtext.UtSparseN(rows);
                 int q = 0;
                 while (q < count) {
                     int rec = start + (q * 5);

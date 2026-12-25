@@ -1432,11 +1432,12 @@ pub fn ul_settle(mut tb: &mut Vec<u8>, mut rows: &mut crate::port::Cells, nodes:
         }
         el += 1;
     }
+    // D1889: rows keyed by block hold no mixed text, so none to settle.
     let rl: i32 = crate::port::cells_len(rows);
     if rl >= 3 {
-        if crate::port::cells_at(rows, rl - 1) == -1156001 {
-            let start: i32 = crate::port::cells_at(rows, rl - 3);
-            let count: i32 = crate::port::cells_at(rows, rl - 2);
+        if (ut_sparse_head(rows) >= 0) && (ut_sparse_by_class(rows) == 0) {
+            let start: i32 = ut_sparse_head(rows);
+            let count: i32 = ut_sparse_n(rows);
             let mut q: i32 = 0;
             while q < count {
                 let rec: i32 = start + (q * 5);

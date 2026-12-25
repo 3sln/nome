@@ -1107,3 +1107,176 @@ fn test_the_element_range_index_answers_what_the_scan_does() {
     crate::port::assert_eq(sv_ix_ranged(fi), 0, "the chains");
     crate::port::assert_eq(sv_find(few, fi, 6000, 1, 2, 1), 2, "found by chain");
 }
+pub(crate) fn cl_field_mismatches(a: &mut crate::port::Cells, b: &mut crate::port::Cells) -> i32 {
+    // Fields of rows two arenas answer differently, over every row.
+    let mut bad: i32 = 0;
+    let mut r: i32 = 0;
+    if sv_count(a) != sv_count(b) {
+        return 1000000;
+    }
+    while r < sv_count(a) {
+        let mut f: i32 = 0;
+        while f < sv_stride() {
+            if sv_at(a, r, f) != sv_at(b, r, f) {
+                bad += 1;
+            }
+            f += 1;
+        }
+        r += 1;
+    }
+    return bad;
+}
+#[test]
+fn test_the_directory_an_element_answers_what_the_row_directory_did() {
+    // D1888: rows grouped by element in element order are packed as a
+    // start and a run's block an ELEMENT, not an element and a block a
+    // row: every field of every row and every lookup answers as the dense
+    // arena did; the index takes the arena's starts; the row directory
+    // and back changes no cell; rows not so grouped keep the row
+    // directory; rows appended after packing are read and found.
+    let dense: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let didx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let style: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let twin: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = lt_pack_fixture(dense);
+    let mut r: i32 = 0;
+    sv_index(dense, didx);
+    sv_pack(dense, style, index);
+    crate::port::assert_eq(sv_by_class(style), 1, "grouped rows: the directory an element");
+    // Forty elements, four distinct runs of 5, 6, 3 and 4 rows.
+    crate::port::assert_that(crate::port::cells_len(style) <= ((sv_pk_head() + (2 * 40)) + (18 * sv_pk_width())), "two cells an element and a block a run");
+    crate::port::assert_that(crate::port::cells_len(index) < 40, "the index holds no start of its own");
+    crate::port::assert_eq(cl_field_mismatches(style, dense), 0, "every field of every row");
+    crate::port::assert_eq(ix_mismatches(style, index, 42, 45), 0, "every lookup the scan's row");
+    let mut bad: i32 = 0;
+    let mut el: i32 = 0;
+    while el < 42 {
+        let mut p: i32 = 0;
+        while p < 45 {
+            if sv_find(style, index, el, p, 2, 1) != sv_find(dense, didx, el, p, 2, 1) {
+                bad += 1;
+            }
+            p += 1;
+        }
+        el += 1;
+    }
+    crate::port::assert_eq(bad, 0, "every lookup the dense arena's row");
+    while r < crate::port::cells_len(style) {
+        crate::port::cells_push(twin, crate::port::cells_at(style, r));
+        r += 1;
+    }
+    sv_cl_rows(twin);
+    crate::port::assert_eq(sv_by_class(twin), 0, "the row directory");
+    crate::port::assert_eq(sv_packed(twin), 1, "still packed");
+    crate::port::assert_eq(cl_field_mismatches(twin, dense), 0, "the row directory: every field");
+    crate::port::assert_eq(sv_cl_compact(twin), 1, "and back");
+    crate::port::assert_eq(crate::port::cells_len(twin), crate::port::cells_len(style), "as long");
+    r = 0;
+    let mut bad2: i32 = 0;
+    while r < crate::port::cells_len(style) {
+        if crate::port::cells_at(twin, r) != crate::port::cells_at(style, r) {
+            bad2 += 1;
+        }
+        r += 1;
+    }
+    crate::port::assert_eq(bad2, 0, "cell for cell");
+    // Rows pushed after packing: read, and found through the index.
+    sv_add(style, 50, 7, 2, 1, 0, 300, -1, 7180);
+    sv_add(style, 3, 44, 2, 1, 0, 301, -1, 7180);
+    sv_index_more(style, index);
+    crate::port::assert_eq(sv_at(style, n, 5), 300, "a pushed row reads");
+    crate::port::assert_eq(sv_find(style, index, 50, 7, 2, 1), n, "and is found");
+    crate::port::assert_eq(sv_find(style, index, 3, 44, 2, 1), n + 1, "on an element of the directory too");
+    crate::port::assert_eq(ix_mismatches(style, index, 52, 45), 0, "every lookup still the scan's");
+    // An element going down, and one in two places: the row directory.
+    let down: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let split: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    sv_add(down, 3, 1, 2, 1, 0, 1, -1, 7180);
+    sv_add(down, 3, 2, 2, 1, 0, 2, -1, 7180);
+    sv_add(down, 1, 1, 2, 1, 0, 3, -1, 7180);
+    sv_add(down, 4, 1, 2, 1, 0, 4, -1, 7180);
+    sv_pack(down, dp, dx);
+    crate::port::assert_eq(sv_by_class(dp), 0, "going down: the row directory");
+    crate::port::assert_eq(cl_field_mismatches(dp, down), 0, "and every field");
+    crate::port::assert_eq(ix_mismatches(dp, dx, 6, 4), 0, "and every lookup");
+    sv_add(split, 1, 1, 2, 1, 0, 1, -1, 7180);
+    sv_add(split, 2, 1, 2, 1, 0, 2, -1, 7180);
+    sv_add(split, 1, 2, 2, 1, 0, 3, -1, 7180);
+    sv_add(split, 3, 1, 2, 1, 0, 4, -1, 7180);
+    sv_pack(split, sp, sx);
+    crate::port::assert_eq(sv_by_class(sp), 0, "an element in two places: the row directory");
+    crate::port::assert_eq(cl_field_mismatches(sp, split), 0, "and every field");
+    crate::port::assert_eq(ix_mismatches(sp, sx, 5, 4), 0, "and every lookup");
+}
+#[test]
+fn test_an_uneven_directory_finds_each_rows_element() {
+    // D1888: one element of forty rows, then forty of one, with
+    // row-less elements between the last: the guess lands far off and the
+    // halving meets a start equal to the row, so `sv-cl-el` must take the
+    // LAST element starting at or before it; the walk's hint, right,
+    // behind or ahead, answers the same; every lookup is the dense one's.
+    let dense: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let didx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let style: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < 40 {
+        sv_add(dense, 0, i, 2, 1, 0, 100 + i, -1, 7180);
+        i += 1;
+    }
+    i = 1;
+    while i <= 40 {
+        sv_add(dense, i, 1, 2, 1, 0, 1, -1, 7180);
+        i += 1;
+    }
+    sv_add(dense, 42, 3, 2, 1, 0, 2, -1, 7180);
+    sv_add(dense, 44, 3, 2, 1, 0, 2, -1, 7180);
+    sv_index(dense, didx);
+    sv_pack(dense, style, index);
+    crate::port::assert_eq(sv_by_class(style), 1, "grouped: the directory an element");
+    crate::port::assert_eq(cl_field_mismatches(style, dense), 0, "every field of every row");
+    crate::port::assert_eq(ix_mismatches(style, index, 46, 41), 0, "every lookup the scan's row");
+    let mut bad: i32 = 0;
+    let mut hint: i32 = -1;
+    let mut r: i32 = 0;
+    while r < sv_count(style) {
+        let el: i32 = sv_at(dense, r, vf_el());
+        let rb: i32 = sv_row_base_of(style, r, el);
+        if sv_el_near(style, r, hint) != el {
+            bad += 1;
+        }
+        if sv_el_near(style, r, -1) != el {
+            bad += 1;
+        }
+        if sv_el_near(style, r, el + 3) != el {
+            bad += 1;
+        }
+        if sv_el_near(style, r, 0) != el {
+            bad += 1;
+        }
+        if crate::port::cells_at(style, rb) != sv_at(dense, r, vf_prop()) {
+            bad += 1;
+        }
+        hint = el;
+        r += 1;
+    }
+    crate::port::assert_eq(bad, 0, "the walk's element and row base, from any hint");
+    let mut bad2: i32 = 0;
+    let mut e2: i32 = 0;
+    while e2 < 46 {
+        let mut p: i32 = 0;
+        while p < 41 {
+            if sv_find(style, index, e2, p, 2, 1) != sv_find(dense, didx, e2, p, 2, 1) {
+                bad2 += 1;
+            }
+            p += 1;
+        }
+        e2 += 1;
+    }
+    crate::port::assert_eq(bad2, 0, "every lookup the dense arena's row");
+}

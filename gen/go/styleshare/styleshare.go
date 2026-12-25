@@ -116,14 +116,17 @@ func SyIndex(style *port.Cells, nodes *port.Cells, byel *port.Cells) int32 {
 	// counting sort, so O(rows + nodes), keeping each element's rows in
 	// ARENA ORDER -- which is the order the equality check compares.
 	port.CellsDrop(byel, 0)
+	// D1888: each row's element from the row before's (`sv-el-near`).
 	var rows int32 = computed.SvCount(style)
 	var n int32 = dom.NodeCount(nodes)
+	var hint int32 = -1
 	var r int32 = 0
 	// AN ELEMENT PAST THE NODES is not expected, but an arena that
 	// names one must not have its rows dropped on the floor: they
 	// would make it look row-less, and row-less is a class.
 	for r < rows {
-		var ea int32 = computed.SvAt(style, r, computed.VfEl())
+		var ea int32 = computed.SvElNear(style, r, hint)
+		hint = ea
 		if ea >= n {
 			n = ea + 1
 		}
@@ -136,8 +139,10 @@ func SyIndex(style *port.Cells, nodes *port.Cells, byel *port.Cells) int32 {
 		i += 1
 	}
 	r = 0
+	hint = -1
 	for r < rows {
-		var eb int32 = computed.SvAt(style, r, computed.VfEl())
+		var eb int32 = computed.SvElNear(style, r, hint)
+		hint = eb
 		if eb >= 0 {
 			port.CellsSet(byel, eb+2, port.CellsAt(byel, eb+2)+1)
 		}
@@ -162,8 +167,10 @@ func SyIndex(style *port.Cells, nodes *port.Cells, byel *port.Cells) int32 {
 		k += 1
 	}
 	r = 0
+	hint = -1
 	for r < rows {
-		var ec int32 = computed.SvAt(style, r, computed.VfEl())
+		var ec int32 = computed.SvElNear(style, r, hint)
+		hint = ec
 		if ec >= 0 {
 			var pos int32 = port.CellsAt(cur, ec)
 			port.CellsSet(byel, base+pos, r)
@@ -202,19 +209,22 @@ func syFold(h int32, v int32) int32 {
 }
 
 func syHash(style *port.Cells, byel *port.Cells, pc int32, kind int32, from int32, to int32) int32 {
-	styleV := style.V
 	byelV := byel.V
 	// The hash of a key: the parent class, the kind, and every field
 	// of every row in [from, to) of `byel` but the element's.
 	var h int32 = syFold(syFold(17, pc+2), kind)
+	var el int32 = -1
 	var i int32 = from
 	h = syFold(h, to-from)
+	if from < to {
+		el = computed.SvElNear(style, byelV[from], -1)
+	}
 	for i < to {
 		var r int32 = byelV[i]
-		var rb int32 = computed.SvRowBase(style, r)
+		var rb int32 = computed.SvRowBaseOf(style, r, el)
 		var f int32 = computed.VfProp()
 		for f <= computed.VfRank() {
-			h = syFold(h, styleV[rb+(f-computed.VfProp())])
+			h = syFold(h, port.CellsAt(style, rb+(f-computed.VfProp())))
 			f += 1
 		}
 		i += 1
@@ -223,7 +233,6 @@ func syHash(style *port.Cells, byel *port.Cells, pc int32, kind int32, from int3
 }
 
 func SyRowsSame(style *port.Cells, byel *port.Cells, a int32, b int32) int32 {
-	styleV := style.V
 	byelV := byel.V
 	// Do elements `a` and `b` have the same rows, field for field but
 	// the element, in the same order? 1 for yes.
@@ -236,11 +245,11 @@ func SyRowsSame(style *port.Cells, byel *port.Cells, a int32, b int32) int32 {
 	}
 	var i int32 = 0
 	for i < (at - af) {
-		var ra int32 = computed.SvRowBase(style, byelV[af+i])
-		var rb int32 = computed.SvRowBase(style, byelV[bf+i])
+		var ra int32 = computed.SvRowBaseOf(style, byelV[af+i], a)
+		var rb int32 = computed.SvRowBaseOf(style, byelV[bf+i], b)
 		var f int32 = 0
 		for f <= (computed.VfRank() - computed.VfProp()) {
-			if styleV[ra+f] != styleV[rb+f] {
+			if port.CellsAt(style, ra+f) != port.CellsAt(style, rb+f) {
 				return 0
 			}
 			f += 1

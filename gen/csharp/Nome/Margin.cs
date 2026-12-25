@@ -2141,8 +2141,7 @@ internal static class Margin {
         if (dend < 0) {
             return 0;
         }
-        int dstart = Port.CellsAt(rows, Port.CellsLen(rows) - 3);
-        int drecs = Port.CellsAt(rows, Port.CellsLen(rows) - 2);
+        int dst = Usedtext.UtSparseStep(rows);
         int n = Port.CellsLen(pairs) / 2;
         int start = Port.CellsLen(mrows);
         Port.Cells mark = Port.NewCells();
@@ -2164,19 +2163,9 @@ internal static class Margin {
         while (i < n) {
             int o = Port.CellsAt(pairs, i * 2);
             int c = Port.CellsAt(pairs, (i * 2) + 1);
-            int lo = 0;
-            int hi = drecs;
-            // The first of `o`'s rows: they are by node, then slot.
-            while (lo < hi) {
-                int mid = (lo + hi) / 2;
-                if (Port.CellsAt(rows, dstart + (mid * 5)) < o) {
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
-                }
-            }
-            while ((lo < drecs) && (Port.CellsAt(rows, dstart + (lo * 5)) == o)) {
-                int rec = dstart + (lo * 5);
+            int rec = Usedtext.UtSparseLower(rows, o, 0);
+            // The first of `o`'s rows: they are by node (or block), then slot.
+            while ((rec >= 0) && ((rec < dend) && (Usedtext.UtSparseMine(rows, rec, o) == 1))) {
                 int from = Port.CellsAt(rows, rec + 2);
                 int tlen = Port.CellsAt(rows, rec + 3);
                 int at = Port.BytesLen(mt);
@@ -2189,9 +2178,9 @@ internal static class Margin {
                 Port.CellsPush(mrows, Port.CellsAt(rows, rec + 1));
                 Port.CellsPush(mrows, at);
                 Port.CellsPush(mrows, tlen);
-                Port.CellsPush(mrows, MgCloneWriter(dnodes, nodes, mark, o, c, Port.CellsAt(rows, rec + 4)));
+                Port.CellsPush(mrows, MgCloneWriter(dnodes, nodes, mark, o, c, Usedtext.UtSparseWriter(rows, rec, o)));
                 count += 1;
-                lo += 1;
+                rec += dst;
             }
             i += 1;
         }

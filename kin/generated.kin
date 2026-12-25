@@ -51,7 +51,7 @@
             [nome.counterwords :refer [ck-decode]]
             [nome.counterdata :refer [cr-count cr-scope cr-sheet-scope cr-lookup cr-attach cr-detach]]
             [nome.counterformat :refer [cf-text cf-marker]]
-            [nome.computed :refer [cv-specified vf-wide sv-find sv-at sv-index sv-index-more sv-count sv-stride vf-el vf-prop vf-sheet vf-decl]]
+            [nome.computed :refer [sv-el-near sv-at-of cv-specified vf-wide sv-find sv-at sv-index sv-index-more sv-count sv-stride vf-el vf-prop vf-sheet vf-decl]]
             [nome.substitute :refer [su-value su-text su-decl-text su-trimmed
                                      su-blank su-append su-pseudo-value]]
             [nome.cascadeloop :refer [cw-el-count cw-el-at cw-pos-of
@@ -2427,10 +2427,12 @@
   (comment "Intern counters from computed bookmark labels before resolving")
   (comment "the counter tree. Only a declaration can name a counter.")
   (let [^Cells toks (new-cells)
+        ^:mut ^I32 hint -1
         ^:mut ^I32 r 0]
     (while (< r (sv-count style))
-      (do (if (== (sv-at style r (vf-prop)) (prop-bookmark-label))
-            (let [^I32 el (sv-at style r (vf-el))
+      (do (set hint (sv-el-near style r hint))
+          (if (== (sv-at-of style r hint (vf-prop)) (prop-bookmark-label))
+            (let [^I32 el hint
                   ^I32 at (ut-at rows el (us-bookmark-label))]
               (if (>= at 0)
                 (let [^I32 from (cells-at rows at)

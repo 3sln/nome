@@ -259,13 +259,14 @@ final class Shadowvalue {
             }
         }
         if (n >= 3) {
-            if (Port.cellsAt(rows, n - 1) == -1156001) {
-                int at = Port.cellsAt(rows, n - 3);
+            if (Usedtext.utSparseHead(rows) >= 0) {
+                int at = Usedtext.utSparseHead(rows);
+                int st = Usedtext.utSparseStep(rows);
                 while (at < Usedtext.utSparseEnd(rows)) {
                     if (Port.cellsAt(rows, at + 1) == Usedtext.usTextShadow()) {
                         return 1;
                     }
-                    at += 5;
+                    at += st;
                 }
             }
         }
@@ -362,13 +363,14 @@ final class Shadowvalue {
             }
         }
         if (n >= 3) {
-            if (Port.cellsAt(rows, n - 1) == -1156001) {
-                int at = Port.cellsAt(rows, n - 3);
+            if (Usedtext.utSparseHead(rows) >= 0) {
+                int at = Usedtext.utSparseHead(rows);
+                int st = Usedtext.utSparseStep(rows);
                 while (at < Usedtext.utSparseEnd(rows)) {
                     if ((Port.cellsAt(rows, at + 1) == Usedtext.usOutlineStyle()) || ((Port.cellsAt(rows, at + 1) == Usedtext.usBoxShadow()) || (Port.cellsAt(rows, at + 1) == Usedtext.usTextShadow()))) {
                         return 1;
                     }
-                    at += 5;
+                    at += st;
                 }
             }
         }

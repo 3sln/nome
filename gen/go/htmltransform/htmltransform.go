@@ -64,18 +64,15 @@ func HtAny(t []byte, rows *port.Cells) int32 {
 	if cached >= 0 {
 		return cached
 	}
-	var n int32 = int32(len(rowsV))
-	if n < 3 {
-		return 0
-	}
-	if rowsV[n-1] != -1156001 {
+	if usedtext.UtSparseHead(rows) < 0 {
 		return 0
 	}
 	if usedtext.UtSparseCount(rows, usedtext.UsTransform()) == 0 {
 		return 0
 	}
-	var p int32 = rowsV[n-3]
+	var p int32 = usedtext.UtSparseHead(rows)
 	var end int32 = usedtext.UtSparseEnd(rows)
+	var st int32 = usedtext.UtSparseStep(rows)
 	for p < end {
 		if rowsV[p+1] == usedtext.UsTransform() {
 			var from int32 = rowsV[p+2]
@@ -84,7 +81,7 @@ func HtAny(t []byte, rows *port.Cells) int32 {
 				return 1
 			}
 		}
-		p += 5
+		p += st
 	}
 	return 0
 }

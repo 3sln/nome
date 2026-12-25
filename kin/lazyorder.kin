@@ -62,7 +62,7 @@
             [nome.display :refer [dp-size]]
             [nome.computed :refer [sv-count sv-stride sv-pack sv-unpack vf-el
                                    sv-packed sv-pk-head sv-pk-width sv-index
-                                   sv-pk-magic sv-at]]
+                                   sv-pk-magic sv-at sv-cl-rows sv-cl-compact]]
             [nome.boxtree :refer [pg-stride pg-size pg-wrappers bt-mark-stride
                                   bx-count bx-at bf-first bf-count box-stride
                                   bt-permute]]
@@ -405,8 +405,8 @@
       (lo-registry gcx old base (- (- (cells-len old) 3) base) newid nn))
     (return 1)))
 
-(defn ^I32 lo-style [^:mut ^Cells style ^:mut ^Cells index ^Cells own
-                     ^Cells newid ^I32 nn ^I32 groups ^:mut ^Cells rstart]
+(defn ^I32 lo-style-rows [^:mut ^Cells style ^:mut ^Cells index ^Cells own
+                          ^Cells newid ^I32 nn ^I32 groups ^:mut ^Cells rstart]
   (comment "The style arena: every row's element renumbered and the rows")
   (comment "sorted by their element's unit, stably (an element's rows keep")
   (comment "their order), and indexed again. A packed arena (D1624) is")
@@ -510,6 +510,17 @@
           (set r (+ r 1))))
       (sv-pack dense2 style index)
       (return n))))
+
+(defn ^I32 lo-style [^:mut ^Cells style ^:mut ^Cells index ^Cells own
+                     ^Cells newid ^I32 nn ^I32 groups ^:mut ^Cells rstart]
+  (comment "`lo-style-rows` over D1624's directory a row: an arena with the")
+  (comment "directory an element (D1888) is given that one first and gets its")
+  (comment "own back after, where the new order allows, with its index.")
+  (sv-cl-rows style)
+  (let [^I32 n (lo-style-rows style index own newid nn groups rstart)]
+    (if (== (sv-cl-compact style) 1)
+      (sv-index style index))
+    (return n)))
 
 (defn ^:pub ^I32 lz-block-order [^:mut ^Cells nodes ^:mut ^Cells xr
                                  ^:mut ^Cells marks ^:mut ^Cells bm
@@ -1133,7 +1144,7 @@
       (cells-release kept)
       (return (- n keep)))))
 
-(defn ^I32 lo-cut-style [^:mut ^Cells style ^:mut ^Cells index ^I32 r0]
+(defn ^I32 lo-cut-style-rows [^:mut ^Cells style ^:mut ^Cells index ^I32 r0]
   (comment "The style arena cut to its first `r0` rows -- packed (D1624): the")
   (comment "head, the index's first `r0` entries and the shared blocks they")
   (comment "name, which come before every later row's (the block order) -- and")
@@ -1184,6 +1195,18 @@
         (cells-release index)
         (sv-index style index)
         (return (- before (+ (cells-len style) (cells-len index))))))))
+
+(defn ^I32 lo-cut-style [^:mut ^Cells style ^:mut ^Cells index ^I32 r0]
+  (comment "`lo-cut-style-rows`, as `lo-style` wraps `lo-style-rows` (D1888).")
+  (comment "Answers the cells given back, against the arena as it came.")
+  (let [^I32 before (+ (cells-len style) (cells-len index))]
+    (if (>= r0 (sv-count style))
+      (return 0))
+    (sv-cl-rows style)
+    (lo-cut-style-rows style index r0)
+    (if (== (sv-cl-compact style) 1)
+      (sv-index style index))
+    (return (- before (+ (cells-len style) (cells-len index))))))
 
 (defn ^:pub ^I32 lz-cut-dead [^Cells bm ^:mut ^Cells style ^:mut ^Cells index
                               ^:mut ^Cells disp ^:mut ^Cells cwm

@@ -79,8 +79,10 @@ func fgSpecified(nodes *port.Cells, style *port.Cells, index *port.Cells, cnames
 
 func FgDeclared(style *port.Cells) int32 {
 	var r int32 = 0
+	var e int32 = -1
 	for r < computed.SvCount(style) {
-		if (computed.SvAt(style, r, computed.VfOverall()) == 1) && (computed.SvAt(style, r, computed.VfProp()) == props.PropPage()) {
+		e = computed.SvElNear(style, r, e)
+		if (computed.SvAtOf(style, r, e, computed.VfOverall()) == 1) && (computed.SvAtOf(style, r, e, computed.VfProp()) == props.PropPage()) {
 			return 1
 		}
 		r += 1

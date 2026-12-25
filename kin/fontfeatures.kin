@@ -6,7 +6,7 @@
             [nome.featuretags :refer [ft-read ft-keyword ft-sig]]
             [nome.csstokens :refer [css-tokenize-range ct-ident ct-colon ct-semicolon]]
             [nome.shape :refer [sh-default-features sh-feature-supported sh-feature-marker sh-table sh-tag-arab]]
-            [nome.usedtext :refer [ut-from ut-to us-transform ut-sparse-count]]
+            [nome.usedtext :refer [ut-sparse-head ut-sparse-n ut-sparse-step ut-sparse-lower ut-sparse-mine ut-sparse-end ut-from ut-to us-transform ut-sparse-count]]
             [nome.kwtable :refer [kw-trim-left kw-trim-right]]
             [nome.wordcache :refer [wc-memo-find wc-memo-put wc-memo-count wc-memo-vals]]
             [kin.lang :refer [defn return let set while if do comment and or + - * < > <= >= == != quot]]))
@@ -203,23 +203,22 @@
   (return 0))
 
 (defn ^:pub ^I32 ff-style-active [^Cells rows]
-  (let [^I32 n (cells-len rows)]
-    (if (< n 3) (return 0))
-    (if (!= (cells-at rows (- n 1)) -1156001) (return 0))
-    (if (>= (ut-sparse-count rows 136) 0)
-      (let [^:mut ^I32 s 136]
-        (while (< s (us-transform))
-          (do (if (> (ut-sparse-count rows s) 0) (return 1))
-              (set s (+ s 1))))
-        (return 0)))
-    (let [^:mut ^I32 at (cells-at rows (- n 3)) ^I32 count (cells-at rows (- n 2))
-          ^:mut ^I32 i 0]
-      (while (< i count)
-        (do ;; Preserve the pre-extension text path through slot 144, but
-            ;; transform/origin/box slots cannot select a font-feature plan.
-            (if (and (>= (cells-at rows (+ at 1)) 136)
-                     (< (cells-at rows (+ at 1)) (us-transform))) (return 1))
-            (set at (+ at 5)) (set i (+ i 1))))))
+  (if (< (ut-sparse-head rows) 0) (return 0))
+  (if (>= (ut-sparse-count rows 136) 0)
+    (let [^:mut ^I32 s 136]
+      (while (< s (us-transform))
+        (do (if (> (ut-sparse-count rows s) 0) (return 1))
+            (set s (+ s 1))))
+      (return 0)))
+  (let [^:mut ^I32 at (ut-sparse-head rows) ^I32 count (ut-sparse-n rows)
+        ^I32 st (ut-sparse-step rows)
+        ^:mut ^I32 i 0]
+    (while (< i count)
+      (do ;; Preserve the pre-extension text path through slot 144, but
+          ;; transform/origin/box slots cannot select a font-feature plan.
+          (if (and (>= (cells-at rows (+ at 1)) 136)
+                   (< (cells-at rows (+ at 1)) (us-transform))) (return 1))
+          (set at (+ at st)) (set i (+ i 1)))))
   (return 0))
 
 (defn ^I32 ff-styled-first [^Cells rows ^I32 el]
@@ -227,21 +226,11 @@
   ;; (element, slot), so one hit is enough to know where CSS has a plan:
   ;; the offset of `el`'s first sparse row at slot 136 or later when that
   ;; row's slot is a font control's (143 or under), else -1.
-  (let [^I32 n (cells-len rows)]
-    (if (or (< el 0) (< n 3)) (return -1))
-    (if (!= (cells-at rows (- n 1)) -1156001) (return -1))
-    (let [^I32 start (cells-at rows (- n 3))
-          ^I32 count (cells-at rows (- n 2))
-          ^:mut ^I32 lo 0 ^:mut ^I32 hi count]
-      (while (< lo hi)
-        (let [^I32 mid (quot (+ lo hi) 2) ^I32 at (+ start (* mid 5))
-              ^I32 owner (cells-at rows at) ^I32 slot (cells-at rows (+ at 1))]
-          (if (or (< owner el) (and (== owner el) (< slot 136)))
-            (set lo (+ mid 1)) (set hi mid))))
-      (if (< lo count)
-        (let [^I32 at (+ start (* lo 5))]
-          (if (and (== (cells-at rows at) el) (<= (cells-at rows (+ at 1)) 143))
-            (return at))))))
+  (if (< el 0) (return -1))
+  (let [^I32 at (ut-sparse-lower rows el 136)]
+    (if (>= at 0)
+      (if (<= (cells-at rows (+ at 1)) 143)
+        (return at))))
   (return -1))
 
 (defn ^I32 ff-styled-owner [^Cells rows ^I32 el]
@@ -355,17 +344,17 @@
   (ff-face-apply memo face want)
   (let [^I32 first (ff-styled-first rows el) ^:mut ^I32 lfrom -1 ^:mut ^I32 lto -1]
     (if (>= first 0)
-      (let [^I32 n (cells-len rows)
-            ^I32 end (+ (cells-at rows (- n 3)) (* 5 (cells-at rows (- n 2))))
+      (let [^I32 end (ut-sparse-end rows)
+            ^I32 st (ut-sparse-step rows)
             ^:mut ^I32 r first]
-        (while (and (< r end) (and (== (cells-at rows r) el) (<= (cells-at rows (+ r 1)) 143)))
+        (while (and (< r end) (and (== (ut-sparse-mine rows r el) 1) (<= (cells-at rows (+ r 1)) 143)))
           (let [^I32 slot (cells-at rows (+ r 1)) ^I32 raw (cells-at rows (+ r 2))
                 ^I32 rawto (+ raw (cells-at rows (+ r 3)))
                 ^I32 from (kw-trim-left t raw rawto) ^I32 to (kw-trim-right t raw rawto)]
             (if (== slot 141)
               (do (set lfrom from) (set lto to))
               (ff-variant-memo t from to (ff-slot-kind slot) wc key delta want))
-            (set r (+ r 5))))))
+            (set r (+ r st))))))
     (if (!= spacing 0) (do (ff-set want 1818847073 0) (ff-set want 1668049255 0)))
     (if (>= first 0)
       (do (ff-low t lfrom lto want) (return 1))))

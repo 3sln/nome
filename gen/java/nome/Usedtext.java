@@ -1654,15 +1654,54 @@ final class Usedtext {
     public static int utSparseWidth() {
         return 63;
     }
-    public static int utSparseEnd(Port.Cells rows) {
+    public static int utSparseClassMagic() {
+        return -1889001;
+    }
+    public static int utSparseHead(Port.Cells rows) {
         int n = Port.cellsLen(rows);
         if (n < 3) {
             return -1;
         }
-        if (Port.cellsAt(rows, n - 1) != -1156001) {
+        int m = Port.cellsAt(rows, n - 1);
+        if ((m == -1156001) || (m == utSparseClassMagic())) {
+            return Port.cellsAt(rows, n - 3);
+        }
+        return -1;
+    }
+    public static int utSparseByClass(Port.Cells rows) {
+        int n = Port.cellsLen(rows);
+        if (n < 3) {
+            return 0;
+        }
+        if (Port.cellsAt(rows, n - 1) == utSparseClassMagic()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int utSparseStep(Port.Cells rows) {
+        if (utSparseByClass(rows) == 1) {
+            return 6;
+        }
+        return 5;
+    }
+    public static int utSparseN(Port.Cells rows) {
+        if (utSparseHead(rows) < 0) {
+            return 0;
+        }
+        return Port.cellsAt(rows, Port.cellsLen(rows) - 2);
+    }
+    public static int utSparseNode(Port.Cells rows, int at) {
+        if (utSparseByClass(rows) == 1) {
+            return Port.cellsAt(rows, at + 5);
+        }
+        return Port.cellsAt(rows, at);
+    }
+    public static int utSparseEnd(Port.Cells rows) {
+        int h = utSparseHead(rows);
+        if (h < 0) {
             return -1;
         }
-        return Port.cellsAt(rows, n - 3) + (Port.cellsAt(rows, n - 2) * 5);
+        return h + (utSparseN(rows) * utSparseStep(rows));
     }
     public static int utSparsePushPresence(Port.Cells rows, int start, int count) {
         int at = Port.cellsLen(rows);
@@ -1778,26 +1817,25 @@ final class Usedtext {
             }
         }
         int end = utSparseEnd(rows);
+        int st = utSparseStep(rows);
         if (end < 0) {
             return 0;
         }
-        int at = Port.cellsAt(rows, Port.cellsLen(rows) - 3);
+        int at = utSparseHead(rows);
         while (at < end) {
             if (Port.cellsAt(rows, at + 1) == slot) {
                 return 1;
             }
-            at += 5;
+            at += st;
         }
         return 0;
     }
     public static int utDenseLen(Port.Cells rows) {
-        int n = Port.cellsLen(rows);
-        if (n >= 3) {
-            if (Port.cellsAt(rows, n - 1) == -1156001) {
-                return Port.cellsAt(rows, n - 3);
-            }
+        int h = utSparseHead(rows);
+        if (h >= 0) {
+            return h;
         }
-        return n;
+        return Port.cellsLen(rows);
     }
     public static int utIndexMagic() {
         return -1157001;
@@ -1884,6 +1922,60 @@ final class Usedtext {
         }
         return w;
     }
+    public static int utSparseKey(Port.Cells rows, int el) {
+        // The key node `el`'s sparse rows are under: `el`, or by block its
+        // block (-1 when the index gives it none).
+        if (utSparseByClass(rows) == 1) {
+            return utNodeBlock(rows, el);
+        }
+        return el;
+    }
+    public static int utSparseMine(Port.Cells rows, int at, int el) {
+        // 1 when the sparse row at `at` is one of node `el`'s.
+        int key = utSparseKey(rows, el);
+        if (key < 0) {
+            return 0;
+        }
+        if (Port.cellsAt(rows, at) == key) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int utSparseLower(Port.Cells rows, int el, int slot) {
+        // Where node `el`'s first sparse row of `slot` or a later slot is,
+        // or -1 when it has none: the rows are by key, then slot.
+        int start = utSparseHead(rows);
+        int key = utSparseKey(rows, el);
+        int st = utSparseStep(rows);
+        int count = utSparseN(rows);
+        int lo = 0;
+        int hi = count;
+        if ((start < 0) || (key < 0)) {
+            return -1;
+        }
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            int at = start + (mid * st);
+            int owner = Port.cellsAt(rows, at);
+            if ((owner < key) || ((owner == key) && (Port.cellsAt(rows, at + 1) < slot))) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        if (lo < count) {
+            int at = start + (lo * st);
+            if (Port.cellsAt(rows, at) == key) {
+                return at;
+            }
+        }
+        return -1;
+    }
+    public static int utSparseWriter(Port.Cells rows, int at, int el) {
+        // The writer cell of node `el`'s sparse row at `at` as the node
+        // rows held it: a node, or -1.
+        return utWriterCell(rows, at + 2, el);
+    }
     public static int utNodeCount(Port.Cells rows) {
         if (utIndexed(rows) == 1) {
             return Port.cellsAt(rows, 2);
@@ -1894,15 +1986,19 @@ final class Usedtext {
         // `ut-at` for a slot past the dense 125: the sparse rows' search.
         // D1517: its own function, so `ut-at`'s dense read stays small.
         int sparseLength = Port.cellsLen(rows);
+        int st = 5;
         if (sparseLength < 3) {
             return -1;
         }
-        if (Port.cellsAt(rows, sparseLength - 1) != -1156001) {
+        int magic = Port.cellsAt(rows, sparseLength - 1);
+        if (magic == utSparseClassMagic()) {
+            st = 6;
+        } else if (magic != -1156001) {
             return -1;
         }
         int start = Port.cellsAt(rows, sparseLength - 3);
         int records = Port.cellsAt(rows, sparseLength - 2);
-        int table = start + (records * 5);
+        int table = start + (records * st);
         int width = (sparseLength - 3) - table;
         int overlay = utOverlayPresence(rows);
         int k = slot - utSparseBase();
@@ -1930,15 +2026,22 @@ final class Usedtext {
                 return -1;
             }
         }
+        int key = el;
+        if (st == 6) {
+            key = utNodeBlock(rows, el);
+        }
+        if (key < 0) {
+            return -1;
+        }
         while (lo <= hi) {
             int mid = (lo + hi) / 2;
-            int rec = start + (mid * 5);
+            int rec = start + (mid * st);
             int node = Port.cellsAt(rows, rec);
             int field = Port.cellsAt(rows, rec + 1);
-            if ((node == el) && (field == slot)) {
+            if ((node == key) && (field == slot)) {
                 return rec + 2;
             }
-            if ((node < el) || ((node == el) && (field < slot))) {
+            if ((node < key) || ((node == key) && (field < slot))) {
                 lo = mid + 1;
             } else {
                 hi = mid - 1;
@@ -2020,6 +2123,150 @@ final class Usedtext {
             s += 1;
         }
         return first;
+    }
+    public static int utSparseUnclass(Port.Cells rows, Port.Cells out) {
+        // D1889: `rows`' sparse rows by block pushed onto `out` as the node
+        // rows they stand for -- each filled node its block's rows, the
+        // writers as nodes again -- then the presence table and the start;
+        // the caller pushes the trailer's magic. Answers the rows' count.
+        int tail = Port.cellsLen(out);
+        int end = utSparseEnd(rows);
+        int nn = utNodeCount(rows);
+        int count = 0;
+        int el = 0;
+        while (el < nn) {
+            int at = utSparseLower(rows, el, 0);
+            if (at >= 0) {
+                int key = Port.cellsAt(rows, at);
+                while ((at < end) && (Port.cellsAt(rows, at) == key)) {
+                    Port.cellsPush(out, el);
+                    Port.cellsPush(out, Port.cellsAt(rows, at + 1));
+                    Port.cellsPush(out, Port.cellsAt(rows, at + 2));
+                    Port.cellsPush(out, Port.cellsAt(rows, at + 3));
+                    Port.cellsPush(out, utSparseWriter(rows, at, el));
+                    count += 1;
+                    at += 6;
+                }
+            }
+            el += 1;
+        }
+        int i = end;
+        while (i < (Port.cellsLen(rows) - 3)) {
+            Port.cellsPush(out, Port.cellsAt(rows, i));
+            i += 1;
+        }
+        Port.cellsPush(out, tail);
+        return count;
+    }
+    public static int utSparseClassify(Port.Cells rows) {
+        // D1889: an indexed table's node rows keyed by block instead, where
+        // every node of a block has the same rows, writers as distances
+        // (above); else nothing changes. The caller keeps a table with a
+        // mixed text by node (`ul-settle` rewrites such a row for its node).
+        // Answers 1 when the rows were keyed by block.
+        if (utIndexed(rows) == 0) {
+            return 0;
+        }
+        if (utSparseByClass(rows) == 1) {
+            return 0;
+        }
+        int h = utSparseHead(rows);
+        if (h < 0) {
+            return 0;
+        }
+        int count = utSparseN(rows);
+        int end = h + (count * 5);
+        int nn = utNodeCount(rows);
+        int bstart = utBlocksStart(rows);
+        int bsize = utBlockSize();
+        int nb = (h - bstart) / bsize;
+        Port.Cells first = Port.newCells();
+        Port.Cells many = Port.newCells();
+        Port.Cells out = Port.newCells();
+        int q = h;
+        int el = 0;
+        int last = -1;
+        int ok = 1;
+        if ((nb * bsize) != (h - bstart)) {
+            return 0;
+        }
+        Port.cellsFill(first, nb, -1);
+        Port.cellsFill(many, nb, 0);
+        while ((el < nn) && (ok == 1)) {
+            int b = utNodeBlock(rows, el);
+            int q2 = q;
+            while ((q2 < end) && (Port.cellsAt(rows, q2) == el)) {
+                q2 += 5;
+            }
+            if (b < 0) {
+                ok = 0;
+            } else {
+                int k = ((b - 1) - bstart) / bsize;
+                int own = (q2 - q) / 5;
+                if (Port.cellsAt(first, k) < 0) {
+                    if (b <= last) {
+                        ok = 0;
+                    }
+                    last = b;
+                    Port.cellsSet(first, k, Port.cellsLen(out) / 6);
+                    Port.cellsSet(many, k, own);
+                    int r = q;
+                    while (r < q2) {
+                        Port.cellsPush(out, b);
+                        Port.cellsPush(out, Port.cellsAt(rows, r + 1));
+                        Port.cellsPush(out, Port.cellsAt(rows, r + 2));
+                        Port.cellsPush(out, Port.cellsAt(rows, r + 3));
+                        Port.cellsPush(out, utWriterCode(rows, el, Port.cellsAt(rows, r + 4)));
+                        Port.cellsPush(out, el);
+                        r += 5;
+                    }
+                } else if (Port.cellsAt(many, k) != own) {
+                    ok = 0;
+                } else {
+                    int r2 = q;
+                    int o = Port.cellsAt(first, k) * 6;
+                    while ((r2 < q2) && (ok == 1)) {
+                        if ((Port.cellsAt(out, o + 1) != Port.cellsAt(rows, r2 + 1)) || ((Port.cellsAt(out, o + 2) != Port.cellsAt(rows, r2 + 2)) || (Port.cellsAt(out, o + 3) != Port.cellsAt(rows, r2 + 3)))) {
+                            ok = 0;
+                        }
+                        if (Port.cellsAt(out, o + 4) != utWriterCode(rows, el, Port.cellsAt(rows, r2 + 4))) {
+                            ok = 0;
+                        }
+                        r2 += 5;
+                        o += 6;
+                    }
+                }
+            }
+            q = q2;
+            el += 1;
+        }
+        if (q != end) {
+            ok = 0;
+        }
+        if (ok == 0) {
+            return 0;
+        }
+        Port.Cells presence = Port.newCells();
+        int i = end;
+        while (i < (Port.cellsLen(rows) - 3)) {
+            Port.cellsPush(presence, Port.cellsAt(rows, i));
+            i += 1;
+        }
+        Port.cellsDrop(rows, h);
+        i = 0;
+        while (i < Port.cellsLen(out)) {
+            Port.cellsPush(rows, Port.cellsAt(out, i));
+            i += 1;
+        }
+        i = 0;
+        while (i < Port.cellsLen(presence)) {
+            Port.cellsPush(rows, Port.cellsAt(presence, i));
+            i += 1;
+        }
+        Port.cellsPush(rows, h);
+        Port.cellsPush(rows, Port.cellsLen(out) / 6);
+        Port.cellsPush(rows, utSparseClassMagic());
+        return 1;
     }
     public static int utLocal(Port.Cells rows, int count, Port.Cells own, Port.Cells out) {
         // `rows` for `count` nodes as an indexed table on `out`, each node
@@ -2126,16 +2373,23 @@ final class Usedtext {
             }
             k += 1;
         }
-        // The sparse rows and their trailer, the start moved.
+        // The sparse rows and their trailer, the start moved; rows by
+        // block (D1889) given back a node's own, as the copy's readers
+        // and its private blocks need.
         if (dense < Port.cellsLen(rows)) {
             int tail = Port.cellsLen(out);
-            int i = dense;
-            while (i < (Port.cellsLen(rows) - 3)) {
-                Port.cellsPush(out, Port.cellsAt(rows, i));
-                i += 1;
+            if (utSparseByClass(rows) == 1) {
+                int cnt = utSparseUnclass(rows, out);
+                Port.cellsPush(out, cnt);
+            } else {
+                int i = dense;
+                while (i < (Port.cellsLen(rows) - 3)) {
+                    Port.cellsPush(out, Port.cellsAt(rows, i));
+                    i += 1;
+                }
+                Port.cellsPush(out, tail);
+                Port.cellsPush(out, Port.cellsAt(rows, Port.cellsLen(rows) - 2));
             }
-            Port.cellsPush(out, tail);
-            Port.cellsPush(out, Port.cellsAt(rows, Port.cellsLen(rows) - 2));
             Port.cellsPush(out, -1156001);
         }
         return Port.cellsLen(out) - Port.cellsLen(rows);
@@ -4268,24 +4522,22 @@ final class Usedtext {
         if (cached >= 0) {
             return cached;
         }
-        int n = Port.cellsLen(rows);
-        if (n < 3) {
-            return 0;
-        }
-        if (Port.cellsAt(rows, n - 1) != -1156001) {
+        int st = utSparseStep(rows);
+        if (utSparseHead(rows) < 0) {
             return 0;
         }
         if (utSparseCount(rows, usClipPath()) == 0) {
             return 0;
         }
-        int at = Port.cellsAt(rows, n - 3);
+        int at = utSparseHead(rows);
         while (at < utSparseEnd(rows)) {
+            int owner = utSparseNode(rows, at);
             if (Port.cellsAt(rows, at + 1) == usClipPath()) {
-                if (utClipActive(t, rows, Port.cellsAt(rows, at)) == 1) {
+                if (utClipActive(t, rows, owner) == 1) {
                     return 1;
                 }
             }
-            at += 5;
+            at += st;
         }
         return 0;
     }
@@ -4326,11 +4578,8 @@ final class Usedtext {
         if (cached >= 0) {
             return cached;
         }
-        int n = Port.cellsLen(rows);
-        if (n < 3) {
-            return 0;
-        }
-        if (Port.cellsAt(rows, n - 1) != -1156001) {
+        int st = utSparseStep(rows);
+        if (utSparseHead(rows) < 0) {
             return 0;
         }
         if (utSparseCount(rows, usMaskImage()) == 0) {
@@ -4338,19 +4587,20 @@ final class Usedtext {
                 return 0;
             }
         }
-        int at = Port.cellsAt(rows, n - 3);
+        int at = utSparseHead(rows);
         while (at < utSparseEnd(rows)) {
+            int owner = utSparseNode(rows, at);
             if (Port.cellsAt(rows, at + 1) == usMaskImage()) {
-                if (utMaskImageActive(t, rows, Port.cellsAt(rows, at)) == 1) {
+                if (utMaskImageActive(t, rows, owner) == 1) {
                     return 1;
                 }
             }
             if (Port.cellsAt(rows, at + 1) == usMaskBorderSource()) {
-                if (utMaskBorderActive(t, rows, Port.cellsAt(rows, at)) == 1) {
+                if (utMaskBorderActive(t, rows, owner) == 1) {
                     return 1;
                 }
             }
-            at += 5;
+            at += st;
         }
         return 0;
     }
@@ -4380,21 +4630,18 @@ final class Usedtext {
         if (cached >= 0) {
             return cached;
         }
-        int n = Port.cellsLen(rows);
-        if (n < 3) {
-            return 0;
-        }
-        if (Port.cellsAt(rows, n - 1) != -1156001) {
+        int st = utSparseStep(rows);
+        if (utSparseHead(rows) < 0) {
             return 0;
         }
         if ((utSparseCount(rows, usMixBlendMode()) == 0) && (utSparseCount(rows, usIsolation()) == 0)) {
             return 0;
         }
-        int at = Port.cellsAt(rows, n - 3);
+        int at = utSparseHead(rows);
         int end = utSparseEnd(rows);
         while (at < end) {
             int slot = Port.cellsAt(rows, at + 1);
-            int el = Port.cellsAt(rows, at);
+            int el = utSparseNode(rows, at);
             if (slot == usMixBlendMode()) {
                 if (utBlendMode(t, rows, el) > 0) {
                     return 1;
@@ -4405,7 +4652,7 @@ final class Usedtext {
                     return 1;
                 }
             }
-            at += 5;
+            at += st;
         }
         return 0;
     }
@@ -4426,11 +4673,7 @@ final class Usedtext {
     public static int utAnyImagePlain(byte[] t, Port.Cells rows) {
         // B23: 0 when no element has an `image-orientation` row at all, so
         // emission need not ask each picture's element (`ut-image-plain`).
-        int n = Port.cellsLen(rows);
-        if (n < 3) {
-            return 0;
-        }
-        if (Port.cellsAt(rows, n - 1) != -1156001) {
+        if (utSparseHead(rows) < 0) {
             return 0;
         }
         if (utSparseCount(rows, usImageOrientation()) == 0) {

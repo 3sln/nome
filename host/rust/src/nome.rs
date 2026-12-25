@@ -4422,6 +4422,27 @@ impl Document {
         self.render_owned = true;
     }
 
+    /// D1888, D1889: how many cells the style arena, its index (and that
+    /// index's chain heads) and the computed-text table hold now, the style
+    /// rows and the nodes -- the Go host's `CascadeArenas` -- for
+    /// `bb limits memory-arenas`. Not part of the supported API.
+    #[doc(hidden)]
+    pub fn cascade_arenas(&mut self) -> Vec<(&'static str, i64)> {
+        let buckets = if computed::sv_ix_ranged(&mut self.style_index) == 1 {
+            port::cells_at(&mut self.style_index, 3) as i64
+        } else {
+            0
+        };
+        vec![
+            ("style", port::cells_len(&mut self.style) as i64),
+            ("style-index", port::cells_len(&mut self.style_index) as i64),
+            ("style-index-buckets", buckets),
+            ("style-rows", computed::sv_count(&mut self.style) as i64),
+            ("rows", port::cells_len(&mut self.ut_rows) as i64),
+            ("nodes", dom::node_count(&mut self.nodes) as i64),
+        ]
+    }
+
     /// D1702: the cascade's working arenas given back once the box tree is
     /// built (kin's `cw-release-working`); see the Go host.
     fn release_cascade(&mut self) {

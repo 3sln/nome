@@ -37,7 +37,9 @@
             [nome.margin :refer [mg-root-rows]]
             [nome.usedtext :refer [ut-slot-count ut-ids-wrong ut-word us-float us-border-top-style us-display us-position us-overflow-x
                                    ut-node-block ut-writer ut-dense-len ut-blocks-start ut-block-size us-color
-                                   ut-local ut-legacy ut-at ut-node-count]]
+                                   ut-local ut-legacy ut-at ut-node-count
+                                   ut-sparse-by-class ut-sparse-head ut-sparse-end ut-sparse-count
+                                   ut-sparse-classify ut-sparse-lower ut-sparse-mine]]
             [nome.kwtable :refer [kwt-float-side kwt-border-style kwt-flex-or-grid kwt-positioned kwt-overflow kwt-layout-word]]
             [nome.substitute :refer [su-text su-value su-pseudo-value
                                      su-initial-text su-intern su-url-props
@@ -283,8 +285,9 @@
       (assert-eq (su-fill style index nodes cnames ctext cdt cdx cdb table rows seen
                           byel share classes buckets profiles key)
                  2 "the first call resolves both nodes")
-      (assert-eq (cells-at rows (- (cells-len rows) 1)) -1156001
+      (assert-that (>= (ut-sparse-head rows) 0)
                  "and ends the rows in a footer: the border-image rows")
+      (assert-eq (ut-sparse-by-class rows) 1 "keyed by block: no mixed text (D1889)")
       (assert-that (> (cells-len key) 0) "and keeps what it was built from")
       (st-copy rows built)
       (assert-eq (su-fill style index nodes cnames ctext cdt cdx cdb table rows seen
@@ -311,7 +314,8 @@
       (bytes-push table 255)
       (su-fill style index nodes cnames ctext cdt cdx cdb table rows seen
                byel share classes buckets profiles none-key)
-      (assert-eq (st-cells-same rows built) 1 "built again, the same footer")
+      (assert-eq (ut-sparse-by-class rows) 0 "a mixed table keeps the node rows (D1889)")
+      (st-copy rows built)
       (assert-that (> (cells-len none-key) (cells-len key)) "and the key copies it")
       (cells-set rows (- (cells-len rows) 4) 77)
       (su-fill style index nodes cnames ctext cdt cdx cdb table rows seen
@@ -452,3 +456,79 @@
                "a cached initial visible is the overflow table's first")
     (assert-eq (ut-word (bytes-blob mt) rows 0 (us-display) (kwt-layout-word)) -1
                "and block is no layout word")))
+
+;; D1889 (EW3): THE SPARSE ROWS BY BLOCK. Three paragraphs of one style
+;; class under a div that declares `font-variant-numeric` (so every node has
+;; an inherited row of it) and each paragraph a border image (five rows
+;; written on itself): `su-fill` keys the rows by the paragraphs' shared
+;; block, and every node answers every sparse slot -- found or not, its text
+;; and its writer -- and every presence count as the node rows did
+;; (`ut-local`'s copy gives them back); the rows by block are fewer cells; a
+;; node whose rows differ from its block's keeps the node rows.
+(deftest test-the-sparse-rows-by-block-answer-what-the-node-rows-did
+  (let [^Cells rules (new-cells) ^Cells decls (new-cells)
+        ^Cells cnames (new-cells) ^Cells ctext (new-cells)
+        ^Bytes cdt (new-bytes) ^Cells cdx (new-cells) ^Cells cdb (new-cells)
+        ^Cells style (new-cells) ^Cells index (new-cells) ^Cells nodes (new-cells)
+        ^Bytes table (new-bytes) ^Cells rows (new-cells) ^Cells seen (new-cells)
+        ^Cells byel (new-cells) ^Cells share (new-cells) ^Cells classes (new-cells)
+        ^Cells buckets (new-cells) ^Cells profiles (new-cells) ^Cells key (new-cells)
+        ^Cells twin (new-cells)]
+    (st-sheet (text-blob "div { font-variant-numeric: tabular-nums } p { border-image-source: url(a.png) }")
+              rules decls cnames ctext cdt cdx cdb)
+    (let [^I32 div (new-node nodes (nk-element) 0 0)
+          ^I32 p0 (new-node nodes (nk-element) 0 0)
+          ^I32 p1 (new-node nodes (nk-element) 0 0)
+          ^I32 p2 (new-node nodes (nk-element) 0 0)
+          ^:mut ^I32 wrong 0 ^:mut ^I32 found 0 ^:mut ^I32 el 0]
+      (append-child nodes div p0)
+      (append-child nodes div p1)
+      (append-child nodes div p2)
+      (st-row style decls div 0)
+      (st-row style decls p0 1) (st-row style decls p1 1) (st-row style decls p2 1)
+      (sv-index style index)
+      (su-fill style index nodes cnames ctext cdt cdx cdb table rows seen
+               byel share classes buckets profiles key)
+      (assert-eq (ut-sparse-by-class rows) 1 "the rows by block")
+      (ut-local rows 4 (new-cells) twin)
+      (assert-eq (ut-sparse-by-class twin) 0 "the copy's are by node")
+      (while (< el 4)
+        (let [^:mut ^I32 s 125]
+          (while (< s 192)
+            (let [^I32 a (ut-at rows el s) ^I32 b (ut-at twin el s)
+                  ^:mut ^I32 ha 0 ^:mut ^I32 hb 0]
+              (if (>= a 0) (set ha 1))
+              (if (>= b 0) (set hb 1))
+              (if (!= ha hb)
+                (set wrong (+ wrong 1))
+                (if (>= a 0)
+                  (do (set found (+ found 1))
+                      (if (!= (cells-at rows a) (cells-at twin b)) (set wrong (+ wrong 1)))
+                      (if (!= (cells-at rows (+ a 1)) (cells-at twin (+ b 1))) (set wrong (+ wrong 1)))
+                      (if (!= (ut-writer rows el s) (ut-writer twin el s)) (set wrong (+ wrong 1))))))
+              (set s (+ s 1))))
+          (set el (+ el 1))))
+      (assert-eq wrong 0 "every node's every sparse slot as the node rows'")
+      (assert-eq found 19 "the div's numeric row, each paragraph's and its five border rows")
+      (assert-eq (ut-writer rows p2 129) p2 "a paragraph's border row is its own")
+      (assert-eq (ut-writer rows p2 137) div "and its numeric row the div's")
+      (let [^:mut ^I32 s2 128 ^:mut ^I32 bad 0]
+        (while (< s2 191)
+          (do (if (!= (ut-sparse-count rows s2) (ut-sparse-count twin s2)) (set bad (+ bad 1)))
+              (set s2 (+ s2 1))))
+        (assert-eq bad 0 "every presence count a count of node rows"))
+      (assert-that (< (- (cells-len rows) (ut-sparse-head rows))
+                      (- (cells-len twin) (ut-sparse-head twin)))
+                   "fewer cells than the node rows")
+      (let [^I32 first (ut-sparse-lower rows p1 0)]
+        (assert-eq (ut-sparse-mine rows first p0) 1 "p1's rows are p0's block's")
+        (assert-eq (ut-sparse-mine rows first div) 0 "not the div's"))
+      (comment "A paragraph whose numeric row differs from its block-mates'.")
+      (let [^Cells odd (new-cells) ^I32 r (ut-sparse-lower twin p1 137)]
+        (st-copy twin odd)
+        (assert-eq (ut-sparse-classify twin) 1 "the copy keyed by block again")
+        (let [^I32 ta (ut-at twin p2 137) ^I32 ra (ut-at rows p2 137)]
+          (assert-eq (cells-at twin (+ ta 1)) (cells-at rows (+ ra 1)) "to the same text"))
+        (cells-set odd (+ r 3) 0)
+        (assert-eq (ut-sparse-classify odd) 0 "a node unlike its block keeps the node rows")
+        (assert-eq (ut-sparse-by-class odd) 0 "by node")))))

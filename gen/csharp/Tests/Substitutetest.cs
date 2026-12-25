@@ -261,7 +261,8 @@ public static class Substitutetest {
         StRow(style, decls, div, 1);
         Computed.SvIndex(style, index);
         Port.AssertEq(Substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key), 2, "the first call resolves both nodes");
-        Port.AssertEq(Port.CellsAt(rows, Port.CellsLen(rows) - 1), -1156001, "and ends the rows in a footer: the border-image rows");
+        Port.AssertThat(Usedtext.UtSparseHead(rows) >= 0, "and ends the rows in a footer: the border-image rows");
+        Port.AssertEq(Usedtext.UtSparseByClass(rows), 1, "keyed by block: no mixed text (D1889)");
         Port.AssertThat(Port.CellsLen(key) > 0, "and keeps what it was built from");
         StCopy(rows, built);
         Port.AssertEq(Substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key), 0, "a call with nothing new resolves nothing");
@@ -282,7 +283,8 @@ public static class Substitutetest {
         // rebuilt.
         Port.BytesPush(table, 255);
         Substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, noneKey);
-        Port.AssertEq(StCellsSame(rows, built), 1, "built again, the same footer");
+        Port.AssertEq(Usedtext.UtSparseByClass(rows), 0, "a mixed table keeps the node rows (D1889)");
+        StCopy(rows, built);
         Port.AssertThat(Port.CellsLen(noneKey) > Port.CellsLen(key), "and the key copies it");
         Port.CellsSet(rows, Port.CellsLen(rows) - 4, 77);
         Substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, noneKey);
@@ -439,5 +441,107 @@ public static class Substitutetest {
         Port.AssertEq(Usedtext.UtIdsWrong(Port.BytesBlob(mt), rows), 0, "every margin row's id is its text's, the cached initial values' too");
         Port.AssertEq(Usedtext.UtWord(Port.BytesBlob(mt), rows, 1, Usedtext.UsOverflowX(), Kwtable.KwtOverflow()), 0, "a cached initial visible is the overflow table's first");
         Port.AssertEq(Usedtext.UtWord(Port.BytesBlob(mt), rows, 0, Usedtext.UsDisplay(), Kwtable.KwtLayoutWord()), -1, "and block is no layout word");
+    }
+    [Xunit.Fact]
+    public static void TestTheSparseRowsByBlockAnswerWhatTheNodeRowsDid() {
+        Port.Cells rules = Port.NewCells();
+        Port.Cells decls = Port.NewCells();
+        Port.Cells cnames = Port.NewCells();
+        Port.Cells ctext = Port.NewCells();
+        Port.Bytes cdt = Port.NewBytes();
+        Port.Cells cdx = Port.NewCells();
+        Port.Cells cdb = Port.NewCells();
+        Port.Cells style = Port.NewCells();
+        Port.Cells index = Port.NewCells();
+        Port.Cells nodes = Port.NewCells();
+        Port.Bytes table = Port.NewBytes();
+        Port.Cells rows = Port.NewCells();
+        Port.Cells seen = Port.NewCells();
+        Port.Cells byel = Port.NewCells();
+        Port.Cells share = Port.NewCells();
+        Port.Cells classes = Port.NewCells();
+        Port.Cells buckets = Port.NewCells();
+        Port.Cells profiles = Port.NewCells();
+        Port.Cells key = Port.NewCells();
+        Port.Cells twin = Port.NewCells();
+        StSheet(Port.TextBlob("div { font-variant-numeric: tabular-nums } p { border-image-source: url(a.png) }"), rules, decls, cnames, ctext, cdt, cdx, cdb);
+        int div = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int p0 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int p1 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int p2 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int wrong = 0;
+        int found = 0;
+        int el = 0;
+        Dom.AppendChild(nodes, div, p0);
+        Dom.AppendChild(nodes, div, p1);
+        Dom.AppendChild(nodes, div, p2);
+        StRow(style, decls, div, 0);
+        StRow(style, decls, p0, 1);
+        StRow(style, decls, p1, 1);
+        StRow(style, decls, p2, 1);
+        Computed.SvIndex(style, index);
+        Substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key);
+        Port.AssertEq(Usedtext.UtSparseByClass(rows), 1, "the rows by block");
+        Usedtext.UtLocal(rows, 4, Port.NewCells(), twin);
+        Port.AssertEq(Usedtext.UtSparseByClass(twin), 0, "the copy's are by node");
+        while (el < 4) {
+            int s = 125;
+            while (s < 192) {
+                int a = Usedtext.UtAt(rows, el, s);
+                int b = Usedtext.UtAt(twin, el, s);
+                int ha = 0;
+                int hb = 0;
+                if (a >= 0) {
+                    ha = 1;
+                }
+                if (b >= 0) {
+                    hb = 1;
+                }
+                if (ha != hb) {
+                    wrong += 1;
+                } else if (a >= 0) {
+                    found += 1;
+                    if (Port.CellsAt(rows, a) != Port.CellsAt(twin, b)) {
+                        wrong += 1;
+                    }
+                    if (Port.CellsAt(rows, a + 1) != Port.CellsAt(twin, b + 1)) {
+                        wrong += 1;
+                    }
+                    if (Usedtext.UtWriter(rows, el, s) != Usedtext.UtWriter(twin, el, s)) {
+                        wrong += 1;
+                    }
+                }
+                s += 1;
+            }
+            el += 1;
+        }
+        Port.AssertEq(wrong, 0, "every node's every sparse slot as the node rows'");
+        Port.AssertEq(found, 19, "the div's numeric row, each paragraph's and its five border rows");
+        Port.AssertEq(Usedtext.UtWriter(rows, p2, 129), p2, "a paragraph's border row is its own");
+        Port.AssertEq(Usedtext.UtWriter(rows, p2, 137), div, "and its numeric row the div's");
+        int s2 = 128;
+        int bad = 0;
+        while (s2 < 191) {
+            if (Usedtext.UtSparseCount(rows, s2) != Usedtext.UtSparseCount(twin, s2)) {
+                bad += 1;
+            }
+            s2 += 1;
+        }
+        Port.AssertEq(bad, 0, "every presence count a count of node rows");
+        Port.AssertThat((Port.CellsLen(rows) - Usedtext.UtSparseHead(rows)) < (Port.CellsLen(twin) - Usedtext.UtSparseHead(twin)), "fewer cells than the node rows");
+        int first = Usedtext.UtSparseLower(rows, p1, 0);
+        Port.AssertEq(Usedtext.UtSparseMine(rows, first, p0), 1, "p1's rows are p0's block's");
+        Port.AssertEq(Usedtext.UtSparseMine(rows, first, div), 0, "not the div's");
+        // A paragraph whose numeric row differs from its block-mates'.
+        Port.Cells odd = Port.NewCells();
+        int r = Usedtext.UtSparseLower(twin, p1, 137);
+        StCopy(twin, odd);
+        Port.AssertEq(Usedtext.UtSparseClassify(twin), 1, "the copy keyed by block again");
+        int ta = Usedtext.UtAt(twin, p2, 137);
+        int ra = Usedtext.UtAt(rows, p2, 137);
+        Port.AssertEq(Port.CellsAt(twin, ta + 1), Port.CellsAt(rows, ra + 1), "to the same text");
+        Port.CellsSet(odd, r + 3, 0);
+        Port.AssertEq(Usedtext.UtSparseClassify(odd), 0, "a node unlike its block keeps the node rows");
+        Port.AssertEq(Usedtext.UtSparseByClass(odd), 0, "by node");
     }
 }

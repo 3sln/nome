@@ -2187,8 +2187,7 @@ pub(crate) fn mg_clone_sparse(dnodes: &mut crate::port::Cells, t: &[u8], rows: &
     if dend < 0 {
         return 0;
     }
-    let dstart: i32 = crate::port::cells_at(rows, crate::port::cells_len(rows) - 3);
-    let drecs: i32 = crate::port::cells_at(rows, crate::port::cells_len(rows) - 2);
+    let dst: i32 = ut_sparse_step(rows);
     let n: i32 = crate::port::cells_len(pairs) / 2;
     let start: i32 = crate::port::cells_len(mrows);
     let mark: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -2210,19 +2209,9 @@ pub(crate) fn mg_clone_sparse(dnodes: &mut crate::port::Cells, t: &[u8], rows: &
     while i < n {
         let o: i32 = crate::port::cells_at(pairs, i * 2);
         let c: i32 = crate::port::cells_at(pairs, (i * 2) + 1);
-        let mut lo: i32 = 0;
-        let mut hi: i32 = drecs;
-        // The first of `o`'s rows: they are by node, then slot.
-        while lo < hi {
-            let mid: i32 = (lo + hi) / 2;
-            if crate::port::cells_at(rows, dstart + (mid * 5)) < o {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        while (lo < drecs) && (crate::port::cells_at(rows, dstart + (lo * 5)) == o) {
-            let rec: i32 = dstart + (lo * 5);
+        let mut rec: i32 = ut_sparse_lower(rows, o, 0);
+        // The first of `o`'s rows: they are by node (or block), then slot.
+        while (rec >= 0) && ((rec < dend) && (ut_sparse_mine(rows, rec, o) == 1)) {
             let from: i32 = crate::port::cells_at(rows, rec + 2);
             let tlen: i32 = crate::port::cells_at(rows, rec + 3);
             let at: i32 = (mt).len() as i32;
@@ -2235,9 +2224,9 @@ pub(crate) fn mg_clone_sparse(dnodes: &mut crate::port::Cells, t: &[u8], rows: &
             crate::port::cells_push(mrows, crate::port::cells_at(rows, rec + 1));
             crate::port::cells_push(mrows, at);
             crate::port::cells_push(mrows, tlen);
-            crate::port::cells_push(mrows, mg_clone_writer(dnodes, nodes, mark, o, c, crate::port::cells_at(rows, rec + 4)));
+            crate::port::cells_push(mrows, mg_clone_writer(dnodes, nodes, mark, o, c, ut_sparse_writer(rows, rec, o)));
             count += 1;
-            lo += 1;
+            rec += dst;
         }
         i += 1;
     }
