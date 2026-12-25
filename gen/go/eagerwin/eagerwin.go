@@ -8,6 +8,7 @@ import (
 	"nome/dom"
 	"nome/pjwindow"
 	"nome/port"
+	"nome/settings"
 )
 
 func EwStride() int32 {
@@ -118,6 +119,10 @@ func EbMulticol() int32 {
 	return 2048
 }
 
+func EbFlow() int32 {
+	return 4096
+}
+
 func EdNotOwned() int32 {
 	return 1
 }
@@ -186,8 +191,12 @@ func ErContainer() int32 {
 	return 4096
 }
 
+func ErFlow() int32 {
+	return 8192
+}
+
 func ErLast() int32 {
-	return 4096
+	return 8192
 }
 
 func EwSlice(reason int32) int32 {
@@ -635,6 +644,9 @@ func EwNodeReasons(tree *port.Cells, sums *port.Cells, spine int32, i int32) int
 	if (b & EbContainer()) > 0 {
 		why |= ErContainer()
 	}
+	if (b & EbFlow()) > 0 {
+		why |= ErFlow()
+	}
 	if (b & EbFixed()) > 0 {
 		why |= ErPositioned()
 	}
@@ -748,4 +760,109 @@ func EwEw2Shape(tree *port.Cells, spine int32, units *port.Cells, out *port.Cell
 		u += 1
 	}
 	return 1
+}
+
+func EwSkeletonCarried() int32 {
+	return ErStrings() | ErPage()
+}
+
+func EwAdmits(out *port.Cells) int32 {
+	outV := out.V
+	// `out` is `ew-reasons`'s: 1 when EW5's loop takes the document,
+	// the threshold apart (`ew-over`).
+	if int32(len(outV)) < 4 {
+		return 0
+	}
+	if outV[0] != 0 {
+		return 0
+	}
+	if (outV[1] & (-1 - EwSkeletonCarried())) != 0 {
+		return 0
+	}
+	if (outV[2] & (-1 - ErSmall())) != 0 {
+		return 0
+	}
+	return 1
+}
+
+func EwOverPages(weight int32, pages int32) int32 {
+	// Is `weight` above `pages` pages of census weight. A threshold past
+	// what an I32 weight can reach (the setting's most, 1,000,000 pages,
+	// is 2.9e9 of weight) is never passed: the product would wrap
+	// negative and window every document (D1897).
+	if pages > (2147483647 / EwPageWeight()) {
+		return 0
+	}
+	if weight > (pages * EwPageWeight()) {
+		return 1
+	}
+	return 0
+}
+
+func EwOver(weight int32) int32 {
+	// Owner decision 1 (2026-12-24): above `eager-window-pages` pages of
+	// census weight; the setting 0 windows every admitted document.
+	return EwOverPages(weight, settings.SkOf(settings.SkEagerWindowPages()))
+}
+
+func ewAtWord(b []byte, i int32, w0 int32, w1 int32, w2 int32, w3 int32, w4 int32, n int32) int32 {
+	// The first n (at most five) of the bytes w0.. at i.
+	if (i + n) > port.BlobLen(b) {
+		return 0
+	}
+	if (n > 0) && (port.BlobU8(b, i) != w0) {
+		return 0
+	}
+	if (n > 1) && (port.BlobU8(b, i+1) != w1) {
+		return 0
+	}
+	if (n > 2) && (port.BlobU8(b, i+2) != w2) {
+		return 0
+	}
+	if (n > 3) && (port.BlobU8(b, i+3) != w3) {
+		return 0
+	}
+	if (n > 4) && (port.BlobU8(b, i+4) != w4) {
+		return 0
+	}
+	return 1
+}
+
+func EwPageSides(lower []byte) int32 {
+	// `ed-page-sides`: an `@page` prelude (up to its `{` or `;`) in
+	// ASCII-lowered style text naming `:left`, `:right`, `:blank` or
+	// `:nth(` -- a page's side or number would then be the window's,
+	// not the document's.
+	var n int32 = port.BlobLen(lower)
+	var i int32 = 0
+	for i < n {
+		if ewAtWord(lower, i, 64, 112, 97, 103, 101, 5) == 1 {
+			var j int32 = i + 5
+			var going int32 = 1
+			for (going == 1) && (j < n) {
+				var ch int32 = port.BlobU8(lower, j)
+				if (ch == 123) || (ch == 59) {
+					going = 0
+				} else {
+					if ch == 58 {
+						if ewAtWord(lower, j+1, 108, 101, 102, 116, 0, 4) == 1 {
+							return 1
+						}
+						if ewAtWord(lower, j+1, 114, 105, 103, 104, 116, 5) == 1 {
+							return 1
+						}
+						if ewAtWord(lower, j+1, 98, 108, 97, 110, 107, 5) == 1 {
+							return 1
+						}
+						if ewAtWord(lower, j+1, 110, 116, 104, 40, 0, 4) == 1 {
+							return 1
+						}
+					}
+					j += 1
+				}
+			}
+		}
+		i += 1
+	}
+	return 0
 }

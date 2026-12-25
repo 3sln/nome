@@ -249,6 +249,9 @@ type genWindow struct {
 	// decline after its first window cannot fall back (B37).
 	streamed bool
 	fields   [][]byte
+	// uni: the last projection's glyph pairs, which EW5's loop merges as
+	// the writer will (D1898).
+	uni *port.Cells
 }
 
 func (w *genWindow) close(tag string, report bool) {

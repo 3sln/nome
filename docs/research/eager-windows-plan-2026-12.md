@@ -1460,3 +1460,150 @@ work.
 * **Nodes out of the tree** could be dropped from every window. That is
   safe only once a render is checked byte for byte, because node numbers
   reach structure IDs.
+
+## 15. EW5: the window loop over a resident document (D1897, D1898)
+
+EW5 renders an eager document a window at a time from one resident DOM and
+cascade. The document is prepared once (`ewPrepare`/`ew_prepare_unguarded`:
+expanded, resolved, `@media` taken, the page medium and viewport guess,
+generated content, the display arena), the census cuts its flow into units
+once, and each window is EW4's window document over units [lo, hi),
+projected with D1818's cursor and, in the write pass, emitted, then
+dropped. Java and C# keep the whole path (they have no window builder).
+
+### 15.1 The loop and the route
+
+* **The route** (`unitsScreen`, `renderUnits`; Rust `units_screen`,
+  `render_units`). After the generator windows and EW2's byte route
+  decline, an eager document on an engine with no expander or generator, no
+  `Packs`, at most one user sheet and no setting but `eager-window-pages`,
+  whose source is longer than `eager-window-pages` pages of census weight
+  (`ew-over` on the byte length: a source's bytes are at least its census
+  weight), is prepared and censused. It is windowed when `ew-admits` takes
+  the census (owner decision 1: only above the threshold), the spine is a
+  row group of rows (kind 1) or a block container (kind 2), and the units'
+  weight is over the threshold. A document the census refuses is projected
+  from the document the route prepared, so a refused document is expanded
+  once; a decline inside the loop renders it whole from the source.
+* **The cursor** (`pl-open-units`): cell 21 the kind, 22 the test-only
+  window pages (0 = `pw-pages`), 23 the window document's spine, 24 the plain
+  verdict (§15.3); `pl-head` is now 25. A table's rows (kind 1) are D1818's
+  rows: the suffix is each resident row's count from the window's first, so
+  `pl-prepare`, `pl-pages` and `pl-advance` read them unchanged and a cut is
+  a number of units. A block's units (kind 2) have no measure pass: the
+  first pass is the count pass, and the suffix is each unit's element in the
+  window document, written again for every window (`pl-units-reset`,
+  `pl-push-unit`).
+* **A block window** (`pl-unit-prepare`, `pl-unit-pages`,
+  `pl-unit-advance`) takes the named-page flow (`pj-page-geometry`'s new
+  `named`, from `pl-named`), because D1818's machinery -- the split pages,
+  the one-layout proof, the foreseen last text pass that marks the window's
+  body glyphs -- is that flow's; one that the foreseen pass does not take
+  declines (reason 50 + `pj-text-final-ok`'s refusal). The window ends at
+  the latest page within its pages that a unit starts whole -- the flow
+  began the page at that unit's box, a child of the spine, from its
+  beginning (footflow now records each page end's next page and the spine
+  child it starts with) -- with zero start margins, else the first such page
+  after; with none it asks for more units (`pl-grow`): the host doubles the
+  weight target (`pl-grow-window`) up to twice a production window's, then
+  declines. The next window carries that unit's predecessor with a forced
+  page break before it (`bk-page`) and skips the predecessor's pages; the
+  forced break keeps the unit's start margin where the whole render's
+  unforced break truncates it (css-break-3 5.2), which is why a cut is taken
+  only before a unit whose start margins are zero. Its weight target is its
+  pages and two more at the committed units' rate. `pl-box-of` takes an
+  element's first box in tree order.
+
+### 15.2 What the census refuses for it
+
+Forcing the named-page flow on every tracked input's whole render changed
+27 of 1,113 inputs. The loop oracle (§15.4) found the same ones windowed and
+unequal once its reference was truly whole, and `er-flow` (8192, from the new
+feature bit `eb-flow`) refuses them: a line clamp (`max-lines` or `continue`
+set: `line-clamp` and `-webkit-line-clamp`'s longhands; 21 css-overflow
+tests), a fieldset or legend (webkit-line-clamp-027-ref; chromediff's
+form-application and legend-select-width are refused already as forms), and
+the root's block-start margin (css-break's root-margin-001-print, a margin
+taller than the page; constructed probes with a 10in root margin differed,
+3in did not; any non-zero one is refused). invoice-flex-header is refused
+by the census and invoice-bootstrap declined by the loop, so neither takes
+a window. No slice
+lifts `er-flow` yet: it is the named-page flow's own difference.
+
+FOUND HERE: `ew-over` multiplied the setting by `ew-page-weight` in I32, so
+the setting's most (1,000,000 pages, what callers and the oracles use for
+"never window") wrapped negative and windowed every document. A threshold
+past what an I32 weight can reach is now never passed (`ew-over-pages`).
+
+The census is now paid by every eager document over the threshold, so its
+cost matters: reading each element's pseudo-elements' computed `content`
+was a sixth of book96's render and `propRow` per element and property two
+thirds of the rest. The pseudo-elements are read only where a sheet or style
+attribute names `pages` or `target-` (CSS escapes decoded), and the rows
+are looked up once. Book96 (480 pages, refused: links, floats, strings) on
+the production route against `eager-window-pages` 1,000,000: Rust 33.5 G
+instructions against 32.5 (+3.1%, before 47.7: +47%), Go 64.8 against 64.0
+(+1.3%, before 86.3), the same bytes, the same peaks.
+
+### 15.3 The plain glyph where the windows' maps meet (D1898)
+
+A whole render reads the glyph map of the whole document: the body pairs
+(text visits rows in reverse) then the margin pairs, and a glyph whose run
+of pairs spans two characters is no plain glyph (`tp-plain-index`). A
+window's map ends its body and begins its margin boxes at its own cut, so
+the run where the whole's last body pair and first margin pair are the same
+glyph is split across windows, and the window would mark a glyph plain that
+the whole draws under ActualText. `tp-plain-index` takes `cut` (the pair
+index where the window's margin pairs start, which no run crosses) and
+`force` (a raw glyph that takes the whole's verdict, -2); whole renders pass
+-1 and -1. The count pass merges its windows' body pairs as the writer
+merges them (`ef-plain-body-last`, over `ef-merge-map`); its last window is
+projected once more as the write pass will (its cursor copied, the total
+known) for the document's first margin pair (`unitsPlain`); where the two
+are one glyph that glyph is forced (`pl-set-plain`). The write pass merges
+again and checks the verdict at its last window (`ef-plain-collision`); a
+mismatch declines.
+
+### 15.4 The oracle (`bb eagerwin --loop`)
+
+`bb eagerwin --loop [filter]` (kin/scripts/ewslice.go's `loopMain`, then
+kin/scripts/ewloop.rs): every input the census admits (as `--slice` admits
+them), every ledger and book, and eight block documents
+(kin/scripts/blockdoc.py: zero-margin divs, `counter(page)` and
+`counter(pages)` margin boxes, a margin glyph that is a body glyph, end
+margins, `p` units with start margins, bordered sections, forced breaks) is
+rendered through the loop (`EwLoopRender`, the byte route and the threshold
+set aside) with windows of one and of two pages and must be `Render` at
+`eager-window-pages` 1,000,000 byte for byte wherever the loop took it; and
+every input rendered at `eager-window-pages` 0 (every admitted document
+windowed in production windows, every refused one projected from the
+prepared document) must be the whole render. The Rust arm checks the same
+and that its loop wrote the windows Go's did. The tracked inputs and the
+small documents each fit one window even at one page (a `p` unit has a
+start margin, so a window grows past it), so the block documents are what
+cut kind-2 windows; the ledgers cut kind 1. Results: §15.6.
+
+### 15.5 Peaks and CPU
+
+The 2,000-page ledger (1,977 pages) forced onto the general path
+(`EwLoopRenderTo`, production windows: 31), against the whole render and
+EW2's byte route, one measurement at a time
+([data](data/d1897/measurements.txt); probes `gpeak.go`, `rpeak.rs`,
+`run.sh`; Go GOGC=20). The same SHA-256 (41105df6...) in every row:
+
+| | live heap MiB | mapped MiB | RSS MiB | footprint MiB | instructions G | CPU s |
+|---|---|---|---|---|---|---|
+| Rust whole | 775.8 | 0 | 1,079.3 | 635.0 | 367.4 | 24.5 |
+| Rust EW5 loop | 667.0 | 113.2 | 759.8 | 635.0 | 837.7 | 57.4 |
+| Rust EW2 bytes | 28.5 | 109.7 | 170.1 | 132.9 | 843.2 | 55.7 |
+| Go whole | 956.3 | | 1,240.9 | 1,166.8 | 703.6 | 44.0 |
+| Go EW5 loop | 919.9 | | 1,118.0 | 1,026.9 | 1,566.1 | 95.9 |
+
+The loop's peak is the resident's preparation (the DOM, the style rows,
+`pgen` and the cascade's working arenas, §12): the windows are
+window-sized, so it saves only the whole layout (Rust -14% live, -30% RSS)
+at 2.28x the instructions (Go 2.23x), the windowed render's cost (§11,
+D1894). The ledger keeps EW2's byte route, which never holds the resident.
+EW10 (the cascade's working arenas) is what makes the general path's peak
+small. Book96 is refused, so it is measured as the route's cost (§15.2).
+

@@ -5633,7 +5633,7 @@ func tpInitTexts(texts *port.Cells, n int32) int32 {
 	return 0
 }
 
-func tpUniKey(key int32) int32 {
+func TpUniKey(key int32) int32 {
 	// A pair's or a run's glyph key with its face always above the id:
 	// a bare id is face nought's.
 	if key < para.PaFaceKey() {
@@ -5642,7 +5642,7 @@ func tpUniKey(key int32) int32 {
 	return key
 }
 
-func tpUniSlot(keys *port.Cells, key int32) int32 {
+func TpUniSlot(keys *port.Cells, key int32) int32 {
 	keysV := keys.V
 	// Where `key` is in the open-addressed table, or the empty slot
 	// where it would go. The table is a power of two, never full.
@@ -6865,11 +6865,16 @@ func TpTextPassCursor(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, at
 	return TpTextPassLift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, 0, 1, 0, port.NewCells(), consumed, trace, rects, counts, port.NewCells())
 }
 
-func TpPlainIndex(uni *port.Cells, keys *port.Cells, vals *port.Cells) int32 {
+func TpPlainIndex(uni *port.Cells, keys *port.Cells, vals *port.Cells, cut int32, force int32) int32 {
 	uniV := uni.V
 	// Build once after margin layout. A window marks its own runs.
 	// A glyph named twice, or as several characters,
 	// or by two different characters, is no glyph's to mark.
+	// EW5 (D1898): `cut`, a pair index or -1, is where a window's body
+	// pairs end and its margin boxes' begin, which no run crosses; and
+	// `force`, a raw glyph or -1, the one whose body and margin pairs
+	// meet in the whole document's map, which a whole render reads as
+	// one glyph of two characters: a window takes the whole's verdict.
 	var pairs int32 = int32(len(uniV)) / 2
 	var size int32 = 16
 	var i int32 = 0
@@ -6891,14 +6896,14 @@ func TpPlainIndex(uni *port.Cells, keys *port.Cells, vals *port.Cells) int32 {
 		var raw int32 = uniV[i*2]
 		var e int32 = i + 1
 		var v int32 = -2
-		for (e < pairs) && (uniV[e*2] == raw) {
+		for ((e < pairs) && (e != cut)) && (uniV[e*2] == raw) {
 			e += 1
 		}
 		if (e - i) == 1 {
 			v = uniV[(i*2)+1]
 		}
-		var key int32 = tpUniKey(raw)
-		var slot int32 = tpUniSlot(keys, key)
+		var key int32 = TpUniKey(raw)
+		var slot int32 = TpUniSlot(keys, key)
 		if slot >= 0 {
 			if port.CellsAt(keys, slot) == -1 {
 				port.CellsSet(keys, slot, key)
@@ -6908,6 +6913,12 @@ func TpPlainIndex(uni *port.Cells, keys *port.Cells, vals *port.Cells) int32 {
 			}
 		}
 		i = e
+	}
+	if force >= 0 {
+		var fslot int32 = TpUniSlot(keys, TpUniKey(force))
+		if (fslot >= 0) && (port.CellsAt(keys, fslot) == TpUniKey(force)) {
+			port.CellsSet(vals, fslot, -2)
+		}
 	}
 	return pairs
 }
@@ -6959,7 +6970,7 @@ func TpPlainMark(texts *port.Cells, runs *port.Cells, keys *port.Cells, vals *po
 						if raw < para.PaFaceKey() {
 							key = raw + ((font + 1) * para.PaFaceKey())
 						}
-						var slot int32 = tpUniSlot(keys, key)
+						var slot int32 = TpUniSlot(keys, key)
 						if slot >= 0 {
 							if keysV[slot] == key {
 								if valsV[slot] == runsV[meta+2] {
@@ -6981,9 +6992,9 @@ func TpPlainMark(texts *port.Cells, runs *port.Cells, keys *port.Cells, vals *po
 	return marked
 }
 
-func TpPlainClusters(texts *port.Cells, runs *port.Cells, uni *port.Cells, n int32) int32 {
+func TpPlainClusters(texts *port.Cells, runs *port.Cells, uni *port.Cells, n int32, cut int32, force int32) int32 {
 	var keys *port.Cells = port.NewCells()
 	var vals *port.Cells = port.NewCells()
-	TpPlainIndex(uni, keys, vals)
+	TpPlainIndex(uni, keys, vals, cut, force)
 	return TpPlainMark(texts, runs, keys, vals, n)
 }

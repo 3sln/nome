@@ -24,7 +24,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -52,77 +51,9 @@ func resolver(root string) func(string) resources.Outcome {
 	}
 }
 
-var forward = []string{"counter(pages", "counters(pages", "target-counter", "target-text"}
-
-func hasAny(v string, keys []string) bool {
-	for _, k := range keys {
-		if strings.Contains(v, k) {
-			return true
-		}
-	}
-	return false
-}
-
-func set(v string, none string) bool { return v != "" && v != none }
-
-// bits are `nome.eagerwin`'s `eb-*` for one element, from its computed values.
-func bits(e *nomeapi.Engine, d *nomeapi.Document, el int32) int32 {
-	b := int32(0)
-	switch pos := d.Value(el, "position"); {
-	case pos == "absolute":
-		b |= eagerwin.EbAbs() | eagerwin.EbCb()
-	case pos == "fixed":
-		b |= eagerwin.EbFixed() | eagerwin.EbCb()
-	case pos == "relative" || pos == "sticky":
-		b |= eagerwin.EbCb()
-	case strings.HasPrefix(pos, "running("):
-		b |= eagerwin.EbStrings()
-	}
-	if set(d.Value(el, "transform"), "none") {
-		b |= eagerwin.EbCb()
-	}
-	switch f := d.Value(el, "float"); f {
-	case "", "none":
-	case "left", "right", "inline-start", "inline-end":
-		b |= eagerwin.EbFloat()
-	default:
-		b |= eagerwin.EbPageFloat()
-	}
-	if r := d.Value(el, "float-reference"); r == "page" || r == "column" {
-		b |= eagerwin.EbPageFloat()
-	}
-	if set(d.Value(el, "string-set"), "none") || set(d.Value(el, "bookmark-level"), "none") {
-		b |= eagerwin.EbStrings()
-	}
-	content := d.Value(el, "content")
-	for _, ps := range []string{"before", "after", "marker"} {
-		content += " " + d.PseudoValue(e, el, ps, "content")
-	}
-	if hasAny(content, forward) {
-		b |= eagerwin.EbForward()
-	}
-	for _, a := range []string{"href", "xlink:href"} {
-		if strings.HasPrefix(strings.TrimSpace(d.Attr(el, a)), "#") {
-			b |= eagerwin.EbLink()
-		}
-	}
-	switch d.TagName(el) {
-	case "input", "select", "textarea", "button":
-		b |= eagerwin.EbForm()
-	}
-	if set(d.Value(el, "container-type"), "normal") {
-		b |= eagerwin.EbContainer()
-	}
-	if set(d.Value(el, "page"), "auto") {
-		b |= eagerwin.EbPage()
-	}
-	if set(d.Value(el, "column-count"), "auto") || set(d.Value(el, "column-width"), "auto") {
-		b |= eagerwin.EbMulticol()
-	}
-	return b
-}
-
-var sides = regexp.MustCompile(`@page[^{;]*:(left|right|blank|nth\()`)
+// bits are `nome.eagerwin`'s `eb-*` for one element: the host's own
+// (`Document.EwFeatures`, which EW5's route reads, D1897).
+func bits(e *nomeapi.Engine, d *nomeapi.Document) *port.Cells { return d.EwFeatures(e) }
 
 // ew2Bytes is EW2's byte screen, the render path's own (`pl-document`, D1876):
 // the document's bytes as a D1818 frame (up to its one `<tbody>`), plain rows,
@@ -206,22 +137,14 @@ func census(name, path, root string) row {
 		return out
 	}
 	disp := d.Display(e)
-	feats := port.NewCells()
-	n := dom.NodeCount(d.Nodes)
-	for i := int32(0); i < n; i++ {
-		port.CellsPush(feats, 0)
-	}
+	feats := bits(e, d)
 	for _, el := range d.Elements() {
-		port.CellsSet(feats, el, bits(e, d, el))
 		if dom.NodeAt(d.Nodes, el, dom.NfShadow()) >= 0 {
 			out.shadow = true
 		}
 	}
 	low := strings.ToLower(src)
-	doc := int32(0)
-	if sides.MatchString(low) {
-		doc |= eagerwin.EdPageSides()
-	}
+	doc := d.EwDocFlags()
 	if strings.Contains(low, "counter(pages") {
 		doc |= eagerwin.EdMarginPages()
 		out.margin = true
@@ -289,7 +212,8 @@ func slice(mask int32) int32 {
 func main() {
 	args := os.Args[1:]
 	sliceMode := len(args) > 0 && args[0] == "--slice"
-	if sliceMode {
+	loopMode := len(args) > 0 && args[0] == "--loop"
+	if sliceMode || loopMode {
 		args = args[1:]
 	}
 	fh, err := os.Open(args[0])
@@ -308,7 +232,7 @@ func main() {
 		r := census(f[0], f[1], f[2])
 		rows = append(rows, r)
 		list = append(list, [3]string{f[0], f[1], f[2]})
-		if sliceMode {
+		if sliceMode || loopMode {
 			continue
 		}
 		pages := float64(r.weight) / float64(eagerwin.EwPageWeight())
@@ -318,6 +242,10 @@ func main() {
 	}
 	if sliceMode {
 		sliceMain(rows, list)
+		return
+	}
+	if loopMode {
+		loopMain(rows, list)
 		return
 	}
 	summary(rows)
@@ -337,6 +265,8 @@ func group(name string) string {
 		return "book"
 	case strings.HasPrefix(name, "small/"):
 		return "small"
+	case strings.HasPrefix(name, "block/"):
+		return "block"
 	}
 	return "tracked"
 }

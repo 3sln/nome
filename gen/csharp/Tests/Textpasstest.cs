@@ -274,7 +274,7 @@ public static class Textpasstest {
         Port.CellsPush(uni, 122);
         Port.CellsPush(uni, f2 + 11);
         Port.CellsPush(uni, 99);
-        Port.AssertEq(Textpass.TpPlainClusters(texts, runs, uni, 2), 1, "one cluster is plain");
+        Port.AssertEq(Textpass.TpPlainClusters(texts, runs, uni, 2, -1, -1), 1, "one cluster is plain");
         int m = Port.CellsAt(texts, Dlbuild.TxStride() + 10) - 1;
         Port.AssertEq(Port.CellsAt(runs, m), -1, "a: its pair says a");
         Port.AssertEq(Port.CellsAt(runs, m + 3), 0, "not b: another pair says c");
@@ -282,6 +282,6 @@ public static class Textpasstest {
         Port.AssertEq(Port.CellsAt(runs, m + 9), 0, "not a ligature");
         Port.AssertEq(Port.CellsAt(runs, m + 13), 0, "not a cluster of two glyphs");
         Port.AssertEq(Port.CellsAt(runs, m + 18), 0, "not x: its face's pair says z");
-        Port.AssertEq(Textpass.TpPlainClusters(texts, runs, Port.NewCells(), 2), 0, "and with no pairs, none");
+        Port.AssertEq(Textpass.TpPlainClusters(texts, runs, Port.NewCells(), 2, -1, -1), 0, "and with no pairs, none");
     }
 }

@@ -9,6 +9,7 @@ import (
 	"nome/breaks"
 	"nome/bulkgen"
 	"nome/display"
+	"nome/eagerwin"
 	"nome/limits"
 	"nome/pjwindow"
 	"nome/port"
@@ -178,7 +179,7 @@ func PlFrame(lower []byte, tail []byte) int32 {
 }
 
 func plHead() int32 {
-	return 21
+	return 25
 }
 
 func PlOpen(st *port.Cells) int32 {
@@ -241,6 +242,21 @@ func PlRetries(st *port.Cells) int32 {
 func PlKnown(st *port.Cells) int32 {
 	stV := st.V
 	return stV[20]
+}
+
+func PlKind(st *port.Cells) int32 {
+	stV := st.V
+	return stV[21]
+}
+
+func PlWindow(st *port.Cells) int32 {
+	stV := st.V
+	// A window's pages: `pw-pages`, or the test-only size EW5's oracle
+	// sets to force a cut at every unit edge (D1897).
+	if stV[22] > 0 {
+		return stV[22]
+	}
+	return pjwindow.PwPages()
 }
 
 func plFirst(st *port.Cells) int32 {
@@ -624,10 +640,389 @@ func plPrepare(st *port.Cells, summary *port.Cells, boxes *port.Cells, kids *por
 	return 0
 }
 
+func PlUnitStart(pages int32) int32 {
+	// A block window's first weight target: its pages and two more of
+	// the census's estimated weight, before a page has been measured.
+	return (pages + 2) * eagerwin.EwPageWeight()
+}
+
+func PlOpenUnits(st *port.Cells, kind int32, pages int32) int32 {
+	// The cursor of a resident document's units: kind 1 a table's rows
+	// (measured as the generator's are), 2 a block's units (nothing to
+	// measure: the first pass is the count pass). `pages` 0 is `pw-pages`.
+	PlOpen(st)
+	port.CellsSet(st, 21, kind)
+	port.CellsSet(st, 22, pages)
+	var wp int32 = PlWindow(st)
+	port.CellsSet(st, 12, wp*bulkgen.GrRowsGuess())
+	if kind == 2 {
+		port.CellsSet(st, 20, 3)
+		port.CellsSet(st, 0, 1)
+		port.CellsSet(st, 12, PlUnitStart(wp))
+	}
+	return 0
+}
+
+func PlPushUnit(st *port.Cells, v int32) int32 {
+	// One resident unit's suffix cell (its count for rows, its window
+	// element for block units).
+	port.CellsPush(st, v)
+	if PlResident(st) > PlPeak(st) {
+		var live int32 = PlResident(st)
+		port.CellsSet(st, 10, live)
+	}
+	return 0
+}
+
+func PlUnitsReset(st *port.Cells, spine int32) int32 {
+	// A block window's suffix, written again for each window document:
+	// dropped here, then one `pl-push-unit` a resident unit.
+	port.CellsDrop(st, plHead())
+	port.CellsSet(st, 23, spine)
+	return 0
+}
+
+func PlTarget(st *port.Cells) int32 {
+	stV := st.V
+	return stV[12]
+}
+
+func PlPlainCut(st *port.Cells) int32 {
+	stV := st.V
+	// The pair index a window's margin pairs start at, for
+	// `tp-plain-index`, once the loop has said the whole's verdict
+	// (cell 24, `pl-set-plain`); -1 otherwise.
+	if int32(len(stV)) < plHead() {
+		return -1
+	}
+	if stV[24] == 0 {
+		return -1
+	}
+	return stV[15] / 2
+}
+
+func PlPlainForce(st *port.Cells) int32 {
+	stV := st.V
+	if int32(len(stV)) < plHead() {
+		return -1
+	}
+	if stV[24] < 2 {
+		return -1
+	}
+	return stV[24] - 2
+}
+
+func PlSetPlain(st *port.Cells, raw int32) int32 {
+	stV := st.V
+	// EW5 (D1898): the raw glyph whose body and margin pairs meet in
+	// the whole document's map, or -1 for none (`ef-plain-collision`).
+	stV[24] = (raw + 2)
+	return 0
+}
+
+func PlNamed(st *port.Cells) int32 {
+	stV := st.V
+	// 1 when the projection takes the named-page flow for a block
+	// window (`pj-page-geometry`'s `named`): D1818's machinery -- the
+	// split pages, the one-layout proof, the foreseen last text pass
+	// that marks the window's body glyphs -- is that flow's.
+	if int32(len(stV)) < plHead() {
+		return 0
+	}
+	if PlKind(st) == 2 {
+		return 1
+	}
+	return 0
+}
+
+func plBoxOf(boxes *port.Cells, el int32) int32 {
+	// An element's principal box: the first of its boxes in tree order
+	// (by rank: an anonymous box inside it names it too, D1667).
+	var b int32 = 0
+	var best int32 = -1
+	for b < boxtree.BxCount(boxes) {
+		if boxtree.BxAt(boxes, b, boxtree.BfEl()) == el {
+			if (best < 0) || (boxtree.BxRank(boxes, b) < boxtree.BxRank(boxes, best)) {
+				best = b
+			}
+		}
+		b += 1
+	}
+	return best
+}
+
+func plUnitBoxes(st *port.Cells, boxes *port.Cells, out *port.Cells) int32 {
+	stV := st.V
+	// Each resident unit's principal box (its element's first box in
+	// tree order), or -1: one pass over the boxes, the units' elements
+	// ascending.
+	var n int32 = PlResident(st)
+	var i int32 = 0
+	var b int32 = 0
+	port.CellsDrop(out, 0)
+	port.CellsFill(out, n, -1)
+	for b < boxtree.BxCount(boxes) {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var lo int32 = 0
+		var hi int32 = n
+		for lo < hi {
+			var mid int32 = (lo + hi) / 2
+			if stV[plHead()+mid] < el {
+				lo = mid + 1
+			} else {
+				hi = mid
+			}
+		}
+		if (lo < n) && (stV[plHead()+lo] == el) {
+			var had int32 = port.CellsAt(out, lo)
+			if (had < 0) || (boxtree.BxRank(boxes, b) < boxtree.BxRank(boxes, had)) {
+				port.CellsSet(out, lo, b)
+			}
+		}
+		b += 1
+	}
+	for i < n {
+		if port.CellsAt(out, i) < 0 {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func plZeroStart(boxes *port.Cells, kids *port.Cells, model *port.Cells, box int32) int32 {
+	// Are the start margins a break before `box` adjoins all zero: its
+	// own and, through every zero start edge, its first child's?
+	var b int32 = box
+	var going int32 = 1
+	for going == 1 {
+		if blocklayout.BmAt(model, b, blocklayout.BmMarginBlockStart()) != 0 {
+			return 0
+		}
+		going = 0
+		if (blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart()) == 0) && (boxtree.BxAt(boxes, b, boxtree.BfCount()) > 0) {
+			var c int32 = boxtree.BxKid(boxes, kids, b, 0)
+			if (c >= 0) && (boxtree.BxAt(boxes, c, boxtree.BfOuter()) == display.OtBlock()) {
+				b = c
+				going = 1
+			}
+		}
+	}
+	return 1
+}
+
+func PlWatched(st *port.Cells, boxes *port.Cells) int32 {
+	stV := st.V
+	// The box whose break token the flow watches for pages that start
+	// inside a unit (`splits`): the one table's grid for rows, and for a
+	// block's units the spine's box, written -2 - box; -1 for none.
+	if PlKind(st) == 2 {
+		var sb int32 = plBoxOf(boxes, stV[23])
+		if sb < 0 {
+			return -1
+		}
+		return -2 - sb
+	}
+	return PlGrid(boxes)
+}
+
+func PlUnitShape() int32 {
+	return 6
+}
+
+func PlGrow() int32 {
+	return 7
+}
+
+func PlGrowWindow(st *port.Cells) int32 {
+	stV := st.V
+	// Double the weight target after `pl-grow`: 1, else 0 past twice a
+	// production window's weight (the render declines).
+	var t int32 = stV[12] * 2
+	if t > (2 * PlUnitStart(pjwindow.PwPages())) {
+		return 0
+	}
+	stV[12] = t
+	stV[8] = 0
+	return 1
+}
+
+func plUnitPrepare(st *port.Cells, boxes *port.Cells, kids *port.Cells, model *port.Cells, brk *port.Cells) int32 {
+	stV := st.V
+	brkV := brk.V
+	// A block window before its layout: every unit has a box; the
+	// first live unit (after the carried predecessor) starts a page;
+	// the text pass's reverse walk marks the window's body glyphs once
+	// it has passed the first unit's box (the generator's cell 13).
+	var ub *port.Cells = port.NewCells()
+	var prefix int32 = stV[4]
+	if plUnitBoxes(st, boxes, ub) == 0 {
+		return PlUnitShape()
+	}
+	var r0 int32 = boxtree.BxRank(boxes, port.CellsAt(ub, 0))
+	if r0 > 0 {
+		stV[13] = boxtree.BxRanked(boxes, r0-1)
+	} else {
+		stV[13] = -1
+	}
+	if prefix > 0 {
+		var live int32 = port.CellsAt(ub, prefix)
+		if boxtree.BxAt(boxes, live, boxtree.BfOuter()) != display.OtBlock() {
+			return PlUnitShape()
+		}
+		brkV[(live*blocklayout.BlStride())+blocklayout.BlBefore()] = breaks.BkPage()
+	}
+	return 0
+}
+
+func plUnitPages(st *port.Cells, boxes *port.Cells, kids *port.Cells, model *port.Cells, state *port.Cells, pages int32, splits *port.Cells) int32 {
+	stV := st.V
+	stateV := state.V
+	splitsV := splits.V
+	// A block window's committed pages [start, stop) and units. The
+	// last window commits every page. Another ends at a page s that a
+	// unit starts whole: the flow began page s at that unit's box, a
+	// child of the spine, from its beginning (`splits`' pairs, the
+	// flow's own break token), and its start margins are zero. The latest
+	// such s within the window's pages, else the first after; none asks
+	// for a bigger window (`pl-grow`).
+	var ub *port.Cells = port.NewCells()
+	var prefix int32 = stV[4]
+	var n int32 = PlResident(st)
+	var start int32 = 0
+	var stop int32 = pages
+	var r int32 = n
+	if plUnitBoxes(st, boxes, ub) == 0 {
+		stV[8] = PlUnitShape()
+		return 0
+	}
+	if prefix > 0 {
+		start = stateV[port.CellsAt(ub, prefix)]
+	}
+	if start < 0 {
+		stV[8] = plNoProgress()
+		return 0
+	}
+	if PlLast(st) == 0 {
+		var sb int32 = plBoxOf(boxes, stV[23])
+		var limit int32 = start + PlWindow(st)
+		var fresh *port.Cells = port.NewCells()
+		var best int32 = -1
+		var bestR int32 = -1
+		var after int32 = -1
+		var afterR int32 = -1
+		var k int32 = 0
+		var i int32 = prefix + 1
+		if sb < 0 {
+			stV[8] = PlUnitShape()
+			return 0
+		}
+		// The box each page starts with whole, from the pairs.
+		port.CellsFill(fresh, pages+1, -1)
+		for (k + 1) < int32(len(splitsV)) {
+			var p int32 = splitsV[k]
+			var at int32 = splitsV[k+1]
+			if (at >= 0) && ((p > 0) && (p <= pages)) {
+				port.CellsSet(fresh, p, boxtree.BxKid(boxes, kids, sb, at))
+			}
+			k += 2
+		}
+		for i < n {
+			var c int32 = port.CellsAt(ub, i)
+			var sc int32 = stateV[c]
+			if (sc > start) && (sc < pages) {
+				if (port.CellsAt(fresh, sc) == c) && (plZeroStart(boxes, kids, model, c) == 1) {
+					if sc <= limit {
+						best = sc
+						bestR = i
+					} else if after < 0 {
+						after = sc
+						afterR = i
+					}
+				}
+			}
+			i += 1
+		}
+		if best < 0 {
+			best = after
+			bestR = afterR
+		}
+		if best < 0 {
+			stV[8] = PlGrow()
+			return 0
+		}
+		stop = best
+		r = bestR
+		var retries int32 = PlRetries(st) + 1
+		stV[11] = retries
+	}
+	stV[5] = start
+	stV[6] = stop
+	stV[7] = r
+	return 1
+}
+
+func PlUnitAdvance(st *port.Cells, weight int32) int32 {
+	// Commit a block window. Answer how many units the next window
+	// starts past (all but the carried predecessor), or -1 to reopen.
+	// `weight` is the committed live units' census weight, from which the
+	// next window's target is its pages and two more at this rate.
+	var phase int32 = PlPhase(st)
+	var pages int32 = PlStop(st) - PlSkip(st)
+	var allPages int32 = port.CellsAt(st, 2) + pages
+	if allPages > port.LimitOf(limits.LkPages()) {
+		port.LimitBreach(limits.LkPages(), allPages)
+	}
+	port.CellsSet(st, 2, allPages)
+	if PlLast(st) == 1 {
+		if phase == 1 {
+			var total int32 = port.CellsAt(st, 2)
+			port.CellsSet(st, 3, total)
+		}
+		port.CellsSet(st, 0, phase+1)
+		port.CellsSet(st, 1, 0)
+		port.CellsSet(st, 2, 0)
+		port.CellsSet(st, 4, 0)
+		port.CellsSet(st, 5, 0)
+		port.CellsSet(st, 6, 0)
+		port.CellsSet(st, 7, 0)
+		port.CellsSet(st, 9, 0)
+		var wp int32 = PlWindow(st)
+		port.CellsSet(st, 12, PlUnitStart(wp))
+		port.CellsDrop(st, plHead())
+		return -1
+	}
+	var used int32 = port.CellsAt(st, 7)
+	var rate int32 = 1 + (weight / (pages + 1))
+	port.CellsSet(st, 4, 1)
+	port.CellsSet(st, 9, rate)
+	var wp2 int32 = PlWindow(st)
+	port.CellsSet(st, 12, (wp2+2)*rate)
+	port.CellsDrop(st, plHead())
+	return used - 1
+}
+
 func PlMeasure(st *port.Cells, summary *port.Cells, boxes *port.Cells, kids *port.Cells, model *port.Cells, intr *port.Cells, brk *port.Cells, eligible int32) int32 {
 	stV := st.V
 	modelV := model.V
+	// A block window (kind 2) that the foreseen last text pass does not
+	// take declines with 50 plus that refusal (`pj-text-final-ok`'s
+	// negative answer: 51 not the named flow, 52 varying page geometry,
+	// 53 a float shape, 54 a page reference, 55 a footnote, 56 an
+	// absolutely positioned or fixed box, 57 a page float, 58 a float,
+	// 59 an atomic inline).
 	var why int32 = PlLayoutFeedback()
+	if PlKind(st) == 2 {
+		why = 50 - eligible
+	}
+	if (eligible == 1) && (PlKind(st) == 2) {
+		why = plUnitPrepare(st, boxes, kids, model, brk)
+		stV[8] = why
+		if why > 0 {
+			return 1
+		}
+		return 0
+	}
 	if eligible == 1 {
 		why = plPrepare(st, summary, boxes, kids, model, intr, brk)
 	}
@@ -646,7 +1041,7 @@ func PlMeasure(st *port.Cells, summary *port.Cells, boxes *port.Cells, kids *por
 	return 0
 }
 
-func PlPages(st *port.Cells, boxes *port.Cells, model *port.Cells, state *port.Cells, pages int32, splits *port.Cells) int32 {
+func PlPages(st *port.Cells, boxes *port.Cells, kids *port.Cells, model *port.Cells, state *port.Cells, pages int32, splits *port.Cells) int32 {
 	stV := st.V
 	modelV := model.V
 	stateV := state.V
@@ -654,6 +1049,9 @@ func PlPages(st *port.Cells, boxes *port.Cells, model *port.Cells, state *port.C
 	// The last page is speculative until EOF. Its rows are retried
 	// with the next fetch. Keep one predecessor for collapsed edges,
 	// or two so that the discarded prefix has even length (zebra).
+	if PlKind(st) == 2 {
+		return plUnitPages(st, boxes, kids, model, state, pages, splits)
+	}
 	var grid int32 = PlGrid(boxes)
 	var rp int32 = tabledata.TdAt(model, grid, tabledata.TdRows()) + 1
 	var prefix int32 = stV[4]
@@ -670,8 +1068,8 @@ func PlPages(st *port.Cells, boxes *port.Cells, model *port.Cells, state *port.C
 	}
 	if PlLast(st) == 0 {
 		stop = pages - 1
-		if stop > (start + pjwindow.PwPages()) {
-			stop = start + pjwindow.PwPages()
+		if stop > (start + PlWindow(st)) {
+			stop = start + PlWindow(st)
 		}
 		// Never start a new window in the middle of a cell.
 		// Back up through a chain of split pages to a whole row.
@@ -725,7 +1123,8 @@ func PlAdvance(st *port.Cells) int32 {
 		port.CellsSet(st, 5, 0)
 		port.CellsSet(st, 6, 0)
 		port.CellsSet(st, 9, 0)
-		port.CellsSet(st, 12, pjwindow.PwPages()*bulkgen.GrRowsGuess())
+		var wp int32 = PlWindow(st)
+		port.CellsSet(st, 12, wp*bulkgen.GrRowsGuess())
 		port.CellsSet(st, 16, 0)
 		port.CellsSet(st, 17, 0)
 		port.CellsDrop(st, plHead())
@@ -737,7 +1136,8 @@ func PlAdvance(st *port.Cells) int32 {
 		var rate int32 = 1 + ((used - port.CellsAt(st, 4)) / pages)
 		port.CellsSet(st, 4, carry)
 		port.CellsSet(st, 9, rate)
-		port.CellsSet(st, 12, (pjwindow.PwPages()+1)*rate)
+		var wp1 int32 = PlWindow(st)
+		port.CellsSet(st, 12, (wp1+1)*rate)
 		dropRows = used - carry
 	}
 	var cut int32 = port.CellsAt(st, plHead()+(dropRows-1))

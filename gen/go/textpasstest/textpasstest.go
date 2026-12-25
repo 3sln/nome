@@ -286,7 +286,7 @@ func TestAClusterTheTounicodeMapNamesIsPlain(t *testing.T) {
 	port.CellsPush(uni, 122)
 	port.CellsPush(uni, f2+11)
 	port.CellsPush(uni, 99)
-	port.AssertEq(t, textpass.TpPlainClusters(texts, runs, uni, 2), 1, "one cluster is plain")
+	port.AssertEq(t, textpass.TpPlainClusters(texts, runs, uni, 2, -1, -1), 1, "one cluster is plain")
 	var m int32 = port.CellsAt(texts, dlbuild.TxStride()+10) - 1
 	port.AssertEq(t, port.CellsAt(runs, m), -1, "a: its pair says a")
 	port.AssertEq(t, port.CellsAt(runs, m+3), 0, "not b: another pair says c")
@@ -294,5 +294,5 @@ func TestAClusterTheTounicodeMapNamesIsPlain(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(runs, m+9), 0, "not a ligature")
 	port.AssertEq(t, port.CellsAt(runs, m+13), 0, "not a cluster of two glyphs")
 	port.AssertEq(t, port.CellsAt(runs, m+18), 0, "not x: its face's pair says z")
-	port.AssertEq(t, textpass.TpPlainClusters(texts, runs, port.NewCells(), 2), 0, "and with no pairs, none")
+	port.AssertEq(t, textpass.TpPlainClusters(texts, runs, port.NewCells(), 2, -1, -1), 0, "and with no pairs, none")
 }

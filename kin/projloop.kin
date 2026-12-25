@@ -23,7 +23,7 @@
 ;; And the page-margin boxes' tape (D1110), from the cascade's `@page`
 ;; candidates and kept texts, appended to the page geometry rows `geo`.
 (ns nome.projloop
-  (:require [nome.pull :refer [pl-measure pl-pages pl-phase pl-layout-feedback pl-grid]] [nome.formlayout :refer [fl-resolve]]
+  (:require [nome.pull :refer [pl-measure pl-pages pl-phase pl-layout-feedback pl-watched pl-named pl-plain-cut pl-plain-force]] [nome.formlayout :refer [fl-resolve]]
             [nome.fragment :refer [fr-sliced-count fr-box-state fr-is-complete fr-band-out]]
             [nome.stickyposition :refer [sp-resolve]]
             [nome.modelmeta :refer [mm-row-count]]
@@ -563,7 +563,7 @@
                                    ^:mut ^Cells geo
                                    ^I32 broot ^I32 inline ^I32 first-room
                                    ^I32 next-room ^I32 mode ^I32 dir ^I32 root
-                                   ^I32 carry]
+                                   ^I32 carry ^I32 named]
   (comment "The page geometry rows a projection takes (D1124): the break")
   (comment "values, carried to where they can happen (D1068: a first child's")
   (comment "`break-before` and a last child's `break-after` are its")
@@ -581,6 +581,10 @@
     (lb-fill boxes kids nodes t rows brk)
     (fl-init boxes nodes text pgen t rows facts notes)
     (set flow (pj-flow notes style cpg brk))
+    (comment "EW5 (D1897): `named` 1 takes the named-page flow whatever the")
+    (comment "document declares -- a block window's, whose cuts, carried glyph")
+    (comment "order and one-layout proof are that flow's (D1818).")
+    (if (== named 1) (set flow 1))
     (lb-blank-blocks boxes kids nodes text t rows blank)
     (cells-drop pgroups 0)
     (if (== flow 1)
@@ -676,7 +680,7 @@
     (pj-page-geometry boxes kids nodes text t rows vfacts model pgen cpg cdt
                       cdx cdb style sindex cnames ctext vbrk vnotes vptext
                       vpnames vpused vpcache vpgroups vgeo broot inline first-room
-                      next-room mode dir root carry)
+                      next-room mode dir root carry 0)
     (pj-first-area vgeo mode varea)
     (if (or (!= (vp-width vp vw) (cells-at varea 0))
             (!= (vp-height vp vh) (cells-at varea 1)))
@@ -1991,19 +1995,19 @@
 ;; those (`pj-text-final-missed`), which the BG oracle refuses.
 (defn ^I32 pj-text-final-ok [^Cells boxes ^Cells model ^Cells rows ^Cells shapes ^Cells xsave
                              ^Cells notes ^Cells pabs ^Cells pfixed ^I32 flow ^I32 pvary]
-  (if (!= flow 1) (return 0))
-  (if (!= pvary 0) (return 0))
-  (if (> (cells-len shapes) 0) (return 0))
-  (if (> (xp-count xsave) 0) (return 0))
-  (if (> (fn-record-count notes) 0) (return 0))
-  (if (or (> (cells-len pabs) 0) (> (cells-len pfixed) 0)) (return 0))
-  (if (> (ut-sparse-count rows (us-float-reference)) 0) (return 0))
+  (if (!= flow 1) (return -1))
+  (if (!= pvary 0) (return -2))
+  (if (> (cells-len shapes) 0) (return -3))
+  (if (> (xp-count xsave) 0) (return -4))
+  (if (> (fn-record-count notes) 0) (return -5))
+  (if (or (> (cells-len pabs) 0) (> (cells-len pfixed) 0)) (return -6))
+  (if (> (ut-sparse-count rows (us-float-reference)) 0) (return -7))
   (let [^:mut ^I32 b 0]
     (while (< b (bx-count boxes))
-      (do (if (!= (bm-at model b (bm-float)) 0) (return 0))
+      (do (if (!= (bm-at model b (bm-float)) 0) (return -8))
           (if (and (== (bx-at boxes b (bf-outer)) (ot-inline))
                    (!= (bx-at boxes b (bf-inner)) (it-flow)))
-            (return 0))
+            (return -9))
           (set b (+ b 1)))))
   (return 1))
 
@@ -2320,7 +2324,8 @@
     (set pfirst (pj-page-geometry boxes kids nodes text t rows facts model pgen
                                   cpg cdt cdx cdb style sindex cnames ctext brk
                                   notes ptext pnames pused pcache pgroups geo broot
-                                  inline first-room next-room mode dir root carry))
+                                  inline first-room next-room mode dir root carry
+                                  (pl-named cursor-state)))
     (if (> (cells-len pcache) 0) (set flow 1))
     (let [^I32 prog (rd-projection-progression brk broot mode dir)]
       (if (== flow 1)
@@ -2530,6 +2535,27 @@
                                                   dir))
               (set moved (+ moved (pj-abs-widths model boxes kids intr pfixed pabs pposn broot inline dir)))
               (set pass (+ pass 1))))
+        (comment "EW5 (D1897): A BLOCK WINDOW WITH NO PASS AFTER THE FIRST runs")
+        (comment "the foreseen last pass once more, the one that marks the")
+        (comment "window's body glyphs for the writer (D1818's cell 14). It breaks")
+        (comment "every paragraph as the first did (D1743: a foreseen pass costs")
+        (comment "time, never bytes); only a window's projection takes it.")
+        (if (and (and (== text-final 0) (== pass 0)) (== (pl-named cursor-state) 1))
+          (if (== (pj-text-final-ok boxes model rows shapes xsave notes pabs pfixed flow pvary) 1)
+            (let [^Cells wstream (new-cells)]
+              (pj-clear-text lines heights texts runs uni atomics)
+              (tp-text-pass-final boxes kids nodes attrs text t rows sizes lens
+                                  wmd imgs faces fdesc fspan facts model lines
+                                  heights texts runs uni atomics intr tbands auto
+                                  tlinks tc tdata tdirty tsnap tstat tff tfnm
+                                  tftx tcover tranges tmemo tlmemo tpd twc broot inline
+                                  dir root owned wstream cursor-state)
+              (if (> (cells-len wstream) 0)
+                (do (cells-swap runs wstream) (cells-release wstream)
+                    (cells-trim runs) (set encoded 1)
+                    (if (== (rn-bg-oracle) 1)
+                      (do (pw-restore texts runs) (set encoded 0)))))
+              (set text-final 1))))
         (comment "AND A PERCENTAGE UNDER A SHRUNK BOX IS OF ITS WIDTH NOW (D1258,")
         (comment "CD25): settled once the widths are, and the text measured again")
         (comment "-- one more pass of the loop's body -- only when one moved.")
@@ -2602,7 +2628,7 @@
         (pw-encode texts runs stream)
         (cells-swap runs stream) (cells-release stream) (cells-trim runs)
         (set encoded 1)))
-    (if (> (cells-len cursor-state) 0) (set watched-grid (pl-grid boxes)))
+    (if (> (cells-len cursor-state) 0) (set watched-grid (pl-watched cursor-state boxes)))
     (rd-bands-begin hist hix)
     (while (== going 1)
       (do (set layouts (+ layouts 1))
@@ -2839,8 +2865,11 @@
       (do (if (or (or (!= layouts 1) (== text-final 0))
                   (or (> tracks 0) (or (> final-missed 0) (> (tf-missing-listed tmemo) 0))))
             (do (cells-set cursor-state 8 (pl-layout-feedback)) (return 0)))
-          (if (== (pl-pages cursor-state boxes model out (cells-len pagefrags) splits) 0) (return 0))
-          (if (== (pl-phase cursor-state) 1) (return (cells-len pagefrags)))))
+          (if (== (pl-pages cursor-state boxes kids model out (cells-len pagefrags) splits) 0) (return 0))
+          (comment "EW5 (D1898): a count pass's glyph pairs are its body's alone,")
+          (comment "which the loop merges as the writer will (`ef-plain-body-last`).")
+          (if (== (pl-phase cursor-state) 1)
+            (do (cells-set cursor-state 15 (cells-len uni)) (return (cells-len pagefrags))))))
     (comment "D1758: THE ROUNDS' OWN ARENAS GIVEN BACK HERE, which nothing below")
     (comment "reads (the states, bands and pins, the page-local fit's and the")
     (comment "sections' records, the text pass's per-round caches) -- held to the")
@@ -3182,7 +3211,8 @@
         (let [^Cells packed (new-cells)]
           (pw-encode texts runs packed)
           (cells-swap runs packed) (cells-release packed) (cells-trim runs)))
-      (tp-plain-clusters texts runs uni (bx-count boxes)))
+      (tp-plain-clusters texts runs uni (bx-count boxes) (pl-plain-cut cursor-state)
+                         (pl-plain-force cursor-state)))
     (comment "AND THE DOCUMENT'S TEXT AS THE PROJECTION FOUND IT (D1113).")
     (xp-end nodes text xsave)
     (cells-drop info 0)

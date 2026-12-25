@@ -1260,7 +1260,46 @@ final class Emitfile {
             Port.cellsPush(cmap, cut + 1);
             Port.cellsAppend(cmap, joined, 0, Port.cellsLen(joined));
         }
-        return 0;
+        return cut;
+    }
+    public static int efPlainCollision(Port.Cells sim, Port.Cells uni, Port.Cells cursorState) {
+        // EW5 (D1898): the window's pairs merged into `sim` as the writer
+        // merges them (`ef-merge-map`); at the last window, the raw glyph
+        // whose last body pair and first margin pair meet in the whole
+        // document's map -- one run of two characters to `tp-plain-index`,
+        // so no plain glyph -- or -1. Earlier windows answer -2.
+        int cut = efMergeMap(sim, uni, cursorState);
+        if (Pull.plLast(cursorState) == 0) {
+            return -2;
+        }
+        if ((cut >= 2) && (cut < Port.cellsLen(sim))) {
+            if (Port.cellsAt(sim, cut - 2) == Port.cellsAt(sim, cut)) {
+                return Port.cellsAt(sim, cut);
+            }
+        }
+        return -1;
+    }
+    public static int efPlainBodyLast(Port.Cells sim, Port.Cells uni, Port.Cells cursorState) {
+        // EW5 (D1898): a count pass's window pairs (its body's: cell 15 is
+        // their end) merged into `sim`; at the last window, the raw glyph of
+        // the whole document's last body pair, or -1. Earlier windows -2.
+        int cut = efMergeMap(sim, uni, cursorState);
+        if (Pull.plLast(cursorState) == 0) {
+            return -2;
+        }
+        if (cut >= 2) {
+            return Port.cellsAt(sim, cut - 2);
+        }
+        return -1;
+    }
+    public static int efPlainMarginFirst(Port.Cells uni, Port.Cells cursorState) {
+        // EW5 (D1898): the raw glyph of a window's first margin pair (the
+        // whole document's, for its last window), or -1.
+        int at = Port.cellsAt(cursorState, 15);
+        if ((at >= 0) && (at < Port.cellsLen(uni))) {
+            return Port.cellsAt(uni, at);
+        }
+        return -1;
     }
     public static int efEmitJob(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells out, Port.Cells limitBudget, Port.Cells preferences, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells recipe, Port.Cells fontSizes, Port.Cells lens) {
         return efStep(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, job, kids, pgen, gcx, state, recipe, fontSizes, lens, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells());

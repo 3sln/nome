@@ -750,6 +750,43 @@ tree made must be numbered after everything that outlives it.
   missing-hyphenation or -segmentation warning, a missing glyph while a
   `Packs` could answer it, a window whose list was full, a join past the cap,
   or one character met in two windows in different families.
+* **Eager windows over a resident document (EW5, D1897, D1898).** `Render`
+  and `RenderTo` on the Go and Rust engines (and the SDKs over them), for an
+  eager document the routes above decline, under the same engine conditions
+  as EW2 and with a source longer than `eager-window-pages` pages of census
+  weight (`ew-over`, `nome.eagerwin`: `ew-page-weight` a page, decided on the
+  source's length before any parse): the document is expanded, resolved and
+  cascaded once, its generated content and display arena made, and the
+  census (`nome.eagerwin`) cuts its flow into units. It is windowed when the
+  census admits it (`ew-admits`: no reason in a unit or the document, none in
+  the skeleton but a `string-set`, running element or named page; `er-flow`
+  refuses a line clamp, a fieldset or legend and a root block-start margin,
+  which the named-page flow lays out otherwise), its spine is a row group of
+  rows or a block container, and its units' weight is over the threshold.
+  Each window is EW4's window document over units [lo, hi) (`nome.ewslice`:
+  the skeleton, the window's units, renumbered, the cascade output copied by
+  class), projected with D1818's cursor (`nome.pull`) and, in the write pass,
+  emitted; then dropped. Table rows are cut as D1818's rows. A block window
+  takes the named-page flow and ends at the latest page within its pages
+  that a unit starts whole with zero start margins (a cut keeps a forced
+  break's margin where an unforced one truncates it, css-break-3 5.2), else
+  the first such page after them; with none it grows, doubling its weight
+  target up to twice a production window's, and then declines. The next
+  window lays that unit out after one carried predecessor with a forced
+  page break before it and skips the predecessor's pages. `counter(pages)`
+  comes from the count pass. THE PLAIN GLYPH WHERE THE BODY AND MARGIN
+  PAIRS MEET (D1898): the count pass merges its windows' body glyph pairs as
+  the writer will (`ef-plain-body-last`, `nome.emitfile`), its last window is
+  projected once more for the document's first margin pair, and the write
+  pass gives every window the whole document's verdict for that glyph
+  (`tp-plain-index`'s `cut` and `force`, `nome.textpass`) and checks it
+  (`ef-plain-collision`), declining on a mismatch. The PDF is the whole
+  render's byte for byte (`bb eagerwin --loop`). A document the census
+  refuses is projected from the document the route prepared (no second
+  expansion); a decline inside the loop renders it whole from its source;
+  one after the write pass's first byte under `RenderTo` is
+  `emit-incomplete`. Java and C# keep the whole path (no window builder
+  there), and so do the staged stages and the CLI's staged render.
 * **General shadow windows (planned, BG2b-4b).** Layout reaching a held host materialises its
   shadow tree a page window at a time (its top-level children
   that fill the window): the nodes appended above the node mark, cascaded with

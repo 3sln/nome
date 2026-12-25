@@ -15,11 +15,16 @@ package nome
 // the window documents, which kin cannot do.
 
 import (
+	"bytes"
 	"io"
+	"strings"
+	"unicode/utf8"
 
 	"nome/computed"
 	"nome/display"
+	"nome/dom"
 	"nome/eagerwin"
+	"nome/emitfile"
 	"nome/ewslice"
 	"nome/pdfjob"
 	"nome/port"
@@ -162,7 +167,11 @@ func (e *Engine) EwPrepare(source string, m Medium) (d *Document, err error) {
 	defer recovered(&err)
 	leave := e.cfg.execution.Enter()
 	defer leave()
-	d = e.expandAs(source, true, newGenMemo())
+	return e.ewPrepare(source, m), nil
+}
+
+func (e *Engine) ewPrepare(source string, m Medium) *Document {
+	d := e.expandAs(source, true, newGenMemo())
 	d.renderOwned = true
 	d.resolve(e)
 	d.withFaces(func() {
@@ -175,7 +184,7 @@ func (e *Engine) EwPrepare(source string, m Medium) (d *Document, err error) {
 			pm.FirstRoom, pm.NextRoom, pm.Mode, pm.Dir, d.cfg.RootFontSize, d.vp)
 		d.Display(e)
 	})
-	return d, nil
+	return d
 }
 
 // EwGroups is the resident's nodes grouped by owner (`ews-owners`,
@@ -206,10 +215,21 @@ func (d *Document) EwWindow(e *Engine, idx *port.Cells, a, b int32) (w *Document
 	defer recovered(&err)
 	leave := e.cfg.execution.Enter()
 	defer leave()
-	if (d.lazyMarks != nil && port.CellsLen(d.lazyMarks) > 0) || (d.cq != nil && port.CellsLen(d.cq) > 0) ||
-		d.boxBuilt || d.pgen == nil {
+	if !d.ewCuttable() {
 		return nil, nil, errNoWindow
 	}
+	w, kept = d.ewWindow(idx, a, b)
+	return w, kept, nil
+}
+
+// ewCuttable: the builder takes the document (no lazy host's marks, no
+// measured container-query table, no box tree yet).
+func (d *Document) ewCuttable() bool {
+	return !((d.lazyMarks != nil && port.CellsLen(d.lazyMarks) > 0) || (d.cq != nil && port.CellsLen(d.cq) > 0) ||
+		d.boxBuilt || d.pgen == nil)
+}
+
+func (d *Document) ewWindow(idx *port.Cells, a, b int32) (w *Document, kept *port.Cells) {
 	kept = port.NewCells()
 	ewslice.EwsKept(idx, a, b, kept, port.NewCells())
 	nw := *d
@@ -286,7 +306,7 @@ func (d *Document) EwWindow(e *Engine, idx *port.Cells, a, b int32) (w *Document
 	w.cq = nil
 	w.acquired, w.run = nil, nil
 	w.renderOwned = true
-	return w, kept, nil
+	return w, kept
 }
 
 // EwDiff is the per-node oracle over a window document (EW4, D1890): how
@@ -348,4 +368,464 @@ func (e *Engine) EwRender(d *Document, m Medium) (pdf []byte, err error) {
 // it may change or go away in any release (D1571).
 func (d *Document) EwDiffTree(w *Document, kept, tree, ids, units *port.Cells, spine, a, b int32) int32 {
 	return ewslice.EwsDiffTree(d.Nodes, d.Root, tree, ids, units, spine, a, b, w.Nodes, w.Root, kept)
+}
+
+// BG2b-4b EW5 (D1897; docs/research/eager-windows-plan-2026-12.md §15): THE
+// WINDOW LOOP OVER A RESIDENT DOCUMENT. The document is expanded, resolved and
+// cascaded once (`ewPrepare`), the census cuts its flow into units, and each
+// window is EW4's window document over units [lo, hi) -- the skeleton laid
+// out again, one carried predecessor, the window's own units -- projected
+// and, in the write pass, emitted; then dropped. D1818's cursor (`nome.pull`)
+// carries the page offset, the page total, the column summary and the writer
+// state from one window to the next and runs the measure (a table's rows
+// only), count and write passes. A cut falls only at a unit's edge.
+//
+// WHAT IS KIN'S: the census (`nome.eagerwin`) and its admission
+// (`ew-admits`, `ew-over`), the builder (`nome.ewslice`), every cut and
+// every pass (`pl-unit-*`, `pl-*`). What is here: the feature bits from the
+// computed values (strings, as `bb eagerwin` always read them), the
+// Document values a window is, and the loop that hands kin unit ranges.
+
+// EwFeatures is the census's `eb-*` bits a DOM node (0 for a non-element),
+// read from the computed values.
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
+func (d *Document) EwFeatures(e *Engine) *port.Cells {
+	feats := port.NewCells()
+	n := port.CellsLen(d.Nodes) / dom.NodeStride()
+	for i := int32(0); i < n; i++ {
+		port.CellsPush(feats, 0)
+	}
+	leave := d.cfg.execution.Enter()
+	defer leave()
+	forward := d.ewForwardText(e)
+	// The rows looked up once: `propRow` per element and property was two
+	// thirds of the census (D1897).
+	rows := map[string]int32{}
+	for _, p := range ewProps {
+		rows[p] = d.propRow(p)
+	}
+	for _, el := range d.Elements() {
+		if el < n {
+			port.CellsSet(feats, el, d.ewBits(e, el, forward, rows))
+		}
+	}
+	return feats
+}
+
+var ewProps = []string{"position", "transform", "float", "float-reference", "string-set", "bookmark-level",
+	"content", "container-type", "page", "break-before", "break-after", "column-count", "column-width",
+	"max-lines", "continue", "margin-top"}
+
+var ewForward = []string{"counter(pages", "counters(pages", "target-counter", "target-text"}
+
+// ewForwardText is whether any author or user sheet, or a style attribute,
+// could name a forward reference: `pages` or `target-` in its text, its CSS
+// escapes decoded (`ewUnescape`), without case. Where none does, no
+// element's content needs its pseudo-elements' computed `content` read,
+// which was a sixth of a book's render (D1897).
+func (d *Document) ewForwardText(e *Engine) bool {
+	has := func(b []byte) bool {
+		if bytes.IndexByte(b, '\\') >= 0 {
+			b = ewUnescape(b)
+		}
+		l := bytes.ToLower(b)
+		return bytes.Contains(l, []byte("pages")) || bytes.Contains(l, []byte("target-"))
+	}
+	for _, s := range d.sheets {
+		if s != nil && has(s.Src) {
+			return true
+		}
+	}
+	for _, c := range e.cfg.sheets {
+		if has([]byte(c.css)) {
+			return true
+		}
+	}
+	for _, el := range d.Elements() {
+		if v := d.Attr(el, "style"); v != "" && has([]byte(v)) {
+			return true
+		}
+	}
+	return false
+}
+
+func ewSet(v, none string) bool { return v != "" && v != none }
+
+// ewUnescape decodes CSS escapes (css-syntax-3 4.3.7): up to six hex digits
+// and one white space after them, or the next character itself.
+func ewUnescape(b []byte) []byte {
+	out := make([]byte, 0, len(b))
+	for i := 0; i < len(b); i++ {
+		if b[i] != '\\' || i+1 >= len(b) {
+			out = append(out, b[i])
+			continue
+		}
+		j, v := i+1, rune(0)
+		for j < len(b) && j < i+7 && strings.IndexByte("0123456789abcdefABCDEF", b[j]) >= 0 {
+			c := b[j]
+			switch {
+			case c <= '9':
+				v = v*16 + rune(c-'0')
+			case c >= 'a':
+				v = v*16 + rune(c-'a'+10)
+			default:
+				v = v*16 + rune(c-'A'+10)
+			}
+			j++
+		}
+		if j == i+1 {
+			out = append(out, b[j])
+			i = j
+			continue
+		}
+		out = utf8.AppendRune(out, v)
+		if j < len(b) && (b[j] == ' ' || b[j] == '\t' || b[j] == '\n') {
+			j++
+		}
+		i = j - 1
+	}
+	return out
+}
+
+// ewBits is one element's `eb-*` bits.
+func (d *Document) ewBits(e *Engine, el int32, forward bool, rows map[string]int32) int32 {
+	value := func(p string) string {
+		if r, ok := rows[p]; ok && r != noRow {
+			return d.valueRow(el, r)
+		}
+		return ""
+	}
+	b := int32(0)
+	switch pos := value("position"); {
+	case pos == "absolute":
+		b |= eagerwin.EbAbs() | eagerwin.EbCb()
+	case pos == "fixed":
+		b |= eagerwin.EbFixed() | eagerwin.EbCb()
+	case pos == "relative" || pos == "sticky":
+		b |= eagerwin.EbCb()
+	case strings.HasPrefix(pos, "running("):
+		b |= eagerwin.EbStrings()
+	}
+	if ewSet(value("transform"), "none") {
+		b |= eagerwin.EbCb()
+	}
+	switch f := value("float"); f {
+	case "", "none":
+	case "left", "right", "inline-start", "inline-end":
+		b |= eagerwin.EbFloat()
+	default:
+		b |= eagerwin.EbPageFloat()
+	}
+	if r := value("float-reference"); r == "page" || r == "column" {
+		b |= eagerwin.EbPageFloat()
+	}
+	if ewSet(value("string-set"), "none") || ewSet(value("bookmark-level"), "none") {
+		b |= eagerwin.EbStrings()
+	}
+	if forward {
+		content := value("content")
+		for _, ps := range []string{"before", "after", "marker"} {
+			content += " " + d.PseudoValue(e, el, ps, "content")
+		}
+		for _, k := range ewForward {
+			if strings.Contains(content, k) {
+				b |= eagerwin.EbForward()
+				break
+			}
+		}
+	}
+	for _, a := range []string{"href", "xlink:href"} {
+		if strings.HasPrefix(strings.TrimSpace(d.Attr(el, a)), "#") {
+			b |= eagerwin.EbLink()
+		}
+	}
+	switch d.TagName(el) {
+	case "input", "select", "textarea", "button":
+		b |= eagerwin.EbForm()
+	}
+	if ewSet(value("container-type"), "normal") {
+		b |= eagerwin.EbContainer()
+	}
+	if ewSet(value("page"), "auto") {
+		b |= eagerwin.EbPage()
+	}
+	// EW5 (D1897): a forced break to a side makes a blank page by the
+	// page's parity, which is the window's, not the document's.
+	for _, side := range []string{"break-before", "break-after"} {
+		switch value(side) {
+		case "left", "right", "recto", "verso":
+			b |= eagerwin.EbPage()
+		}
+	}
+	if ewSet(value("column-count"), "auto") || ewSet(value("column-width"), "auto") {
+		b |= eagerwin.EbMulticol()
+	}
+	// EW5 (D1897): what the named-page flow a block window takes lays out
+	// otherwise -- a line clamp, a fieldset's legend, the root's block-start
+	// margin.
+	if ewSet(value("max-lines"), "none") || ewSet(value("continue"), "auto") {
+		b |= eagerwin.EbFlow()
+	}
+	if tag := d.TagName(el); tag == "fieldset" || tag == "legend" {
+		b |= eagerwin.EbFlow()
+	}
+	if el == d.DocumentElement() && !ewZero(value("margin-top")) {
+		b |= eagerwin.EbFlow()
+	}
+	return b
+}
+
+// ewZero: a computed length that is zero.
+func ewZero(v string) bool { return v == "" || v == "0" || v == "0px" }
+
+// EwDocFlags is the census's document flags from the author sheets:
+// `ed-page-sides` where an `@page` prelude names a side, `:blank` or `:nth()`.
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
+func (d *Document) EwDocFlags() int32 {
+	flags := int32(0)
+	for _, s := range d.sheets {
+		if s == nil {
+			continue
+		}
+		lower := port.NewBytes()
+		pull.PlLower(s.Src, lower)
+		if eagerwin.EwPageSides(port.BytesBlob(lower)) == 1 {
+			flags |= eagerwin.EdPageSides()
+		}
+	}
+	return flags
+}
+
+// ewCensus is the census of a prepared document (`nome.eagerwin`).
+type ewCensus struct {
+	tree, ids, sums, units, skel, res *port.Cells
+	spine, n                          int32
+}
+
+func (d *Document) ewCensusOf(e *Engine) *ewCensus {
+	c := &ewCensus{tree: port.NewCells(), ids: port.NewCells(), sums: port.NewCells(),
+		units: port.NewCells(), skel: port.NewCells(), res: port.NewCells()}
+	feats := d.EwFeatures(e)
+	eagerwin.EwTreeIds(d.Nodes, d.Display(e), feats, d.DocumentElement(), c.tree, c.ids)
+	eagerwin.EwSums(c.tree, c.sums)
+	c.spine = eagerwin.EwSpine(c.tree, c.sums)
+	c.n = eagerwin.EwUnits(c.tree, c.sums, c.spine, c.units, c.skel)
+	eagerwin.EwReasons(c.tree, c.sums, c.spine, c.units, c.skel, d.EwDocFlags(),
+		eagerwin.EwWindowWeight(), 2, c.res)
+	return c
+}
+
+// kind is the cursor's source kind for the census's spine (`pl-open-units`):
+// 1 a row group of rows, 2 a block container, 0 neither.
+func (c *ewCensus) kind() int32 {
+	if c.spine < 0 || c.n < 2 {
+		return 0
+	}
+	switch eagerwin.EwAt(c.tree, c.spine, eagerwin.EwFClass()) {
+	case eagerwin.EcGroup():
+		for u := int32(0); u < c.n; u++ {
+			if eagerwin.EwAt(c.tree, port.CellsAt(c.units, u*eagerwin.EwUnitStride()), eagerwin.EwFClass()) != eagerwin.EcRow() {
+				return 0
+			}
+		}
+		return 1
+	case eagerwin.EcBlock():
+		return 2
+	}
+	return 0
+}
+
+// unitsScreen is the route's test on the source alone, before any parse: the
+// configuration the windows carry, and a source past the threshold (its
+// bytes are at least its census weight).
+func (e *Engine) unitsScreen(source string) bool {
+	if len(e.gens) != 0 || len(e.cfg.expanders) != 0 || e.cfg.answer != nil || len(e.cfg.sheets) > 1 || !e.cfg.onlyWindowSetting() {
+		return false
+	}
+	return eagerwin.EwOver(size32(len(source))) == 1
+}
+
+// renderUnits renders the document through EW5's window loop into writer,
+// `pages` a window's pages (0: `pw-pages`), past the threshold unless force.
+// It answers whether it did, how many windows it wrote, and, when it did not
+// and nothing has touched the prepared document yet, that document, which
+// the whole path projects instead of expanding the source again.
+func (e *Engine) renderUnits(writer io.Writer, streamed bool, source string, m Medium, pages int32, force bool) (bool, int32, *Document) {
+	d := e.ewPrepare(source, m)
+	if !d.ewCuttable() || d.projectsAgain() {
+		return false, 0, d
+	}
+	c := d.ewCensusOf(e)
+	kind := c.kind()
+	if kind == 0 || eagerwin.EwAdmits(c.res) == 0 || (!force && eagerwin.EwOver(port.CellsAt(c.res, 3)) == 0) {
+		return false, 0, d
+	}
+	idx := d.EwGroups(c.ids, c.units)
+	stride := eagerwin.EwUnitStride()
+	node := func(u int32) int32 { return port.CellsAt(c.ids, port.CellsAt(c.units, u*stride)) }
+	weight := func(a, b int32) int32 {
+		w := int32(0)
+		for u := a; u < b; u++ {
+			w += port.CellsAt(c.units, u*stride+3)
+		}
+		return w
+	}
+	spine := port.CellsAt(c.ids, c.spine)
+	gw := &genWindow{streamed: streamed}
+	pull.PlOpenUnits(&gw.st, kind, pages)
+	windows := int32(0)
+	// D1898: THE GLYPH WHERE THE WHOLE DOCUMENT'S BODY AND MARGIN PAIRS
+	// MEET, which a whole render reads as one glyph of two characters and
+	// draws under ActualText. The count pass merges its windows' body pairs
+	// as the writer will (`ef-plain-body-last`); its last window, projected
+	// once as the write pass will, gives the first margin pair; the write
+	// pass marks with the whole's verdict and checks it at its last window.
+	var sim port.Cells
+	body, plain := int32(-2), int32(-2)
+	var snap, snapSum port.Cells
+	var snapLo, snapHi int32
+	clone := func(to, from *port.Cells) {
+		*to = port.Cells{}
+		port.CellsAppend(to, from, 0, port.CellsLen(from))
+	}
+	decline := func() (bool, int32, *Document) {
+		gw.eagerDecline()
+		return false, 0, nil
+	}
+	for pull.PlPhase(&gw.st) < 3 {
+		var lo, hi int32
+		for {
+			if kind == 2 {
+				for hi < c.n && (weight(lo, hi) < pull.PlTarget(&gw.st) || hi < lo+2) {
+					hi++
+				}
+				if hi == c.n && pull.PlLast(&gw.st) == 0 {
+					pull.PlEnd(&gw.st)
+				}
+			} else {
+				for want := pull.PlWant(&gw.st); want > 0; want = pull.PlWant(&gw.st) {
+					if hi == c.n {
+						pull.PlEnd(&gw.st)
+						break
+					}
+					next := min(hi+want, c.n)
+					for u := hi; u < next; u++ {
+						pull.PlPushUnit(&gw.st, u-lo+1)
+					}
+					hi = next
+				}
+			}
+			wd, kept := d.ewWindow(idx, lo, hi)
+			if kind == 2 {
+				pull.PlUnitsReset(&gw.st, ewslice.EwsNew(kept, spine))
+				for u := lo; u < hi; u++ {
+					pull.PlPushUnit(&gw.st, ewslice.EwsNew(kept, node(u)))
+				}
+			}
+			if pull.PlPhase(&gw.st) == 1 {
+				clone(&snap, &gw.st)
+				clone(&snapSum, &gw.summary)
+				snapLo, snapHi = lo, hi
+			}
+			wd.gens = &genMemo{window: gw}
+			p := e.project(wd, m)
+			if why := pull.PlReason(&gw.st); why == pull.PlGrow() {
+				if pull.PlGrowWindow(&gw.st) == 0 {
+					return decline()
+				}
+				continue
+			} else if why != 0 {
+				return decline()
+			}
+			switch pull.PlPhase(&gw.st) {
+			case 1:
+				body = emitfile.EfPlainBodyLast(&sim, gw.uni, &gw.st)
+			case 2:
+				if got := emitfile.EfPlainCollision(&sim, p.uni, &gw.st); got > -2 && got != plain {
+					return decline()
+				}
+				e.emitTo(p, wd, writer, true)
+				windows++
+			}
+			var cut int32
+			if kind == 2 {
+				prefix, used := port.CellsAt(&gw.st, 4), port.CellsAt(&gw.st, 7)
+				cut = pull.PlUnitAdvance(&gw.st, weight(lo+prefix, lo+used))
+			} else {
+				cut = pull.PlAdvance(&gw.st)
+			}
+			if cut < 0 {
+				break
+			}
+			lo += cut
+		}
+		if pull.PlPhase(&gw.st) == 2 && plain == -2 {
+			plain = e.unitsPlain(d, idx, m, &snap, &snapSum, snapLo, snapHi, body, pull.PlTotal(&gw.st))
+			pull.PlSetPlain(&gw.st, plain)
+			sim = port.Cells{}
+		}
+	}
+	return true, windows, nil
+}
+
+// unitsPlain is D1898's verdict for the write pass: the count pass's last
+// window projected again as the write pass will (its cursor copied, the
+// phase the write pass's, the total known) for the whole document's first
+// margin pair; the glyph when it is the whole's last body pair, else -1.
+func (e *Engine) unitsPlain(d *Document, idx *port.Cells, m Medium, snap, sum *port.Cells, lo, hi, body, total int32) int32 {
+	if body < 0 {
+		return -1
+	}
+	tmp := &genWindow{}
+	port.CellsAppend(&tmp.st, snap, 0, port.CellsLen(snap))
+	port.CellsAppend(&tmp.summary, sum, 0, port.CellsLen(sum))
+	port.CellsSet(&tmp.st, 0, 2)
+	port.CellsSet(&tmp.st, 3, total)
+	wd, _ := d.ewWindow(idx, lo, hi)
+	wd.gens = &genMemo{window: tmp}
+	if e.project(wd, m) == nil || tmp.uni == nil {
+		return -1
+	}
+	if emitfile.EfPlainMarginFirst(tmp.uni, &tmp.st) == body {
+		return body
+	}
+	return -1
+}
+
+// EwLoopRender renders the document through EW5's window loop with windows
+// of `pages` pages, whatever its size and the byte route (the oracle and the
+// measurements force the general path with it). windows is 0 and pdf nil
+// where the loop declined the document.
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
+func (e *Engine) EwLoopRender(source string, m Medium, pages int32) (pdf []byte, windows int32, err error) {
+	defer recovered(&err)
+	leave := e.cfg.execution.Enter()
+	defer leave()
+	var buf bytes.Buffer
+	ok, n, _ := e.renderUnits(&buf, false, source, m, pages, true)
+	if !ok {
+		return nil, 0, nil
+	}
+	return buf.Bytes(), n, nil
+}
+
+// EwLoopRenderTo is EwLoopRender into w, as RenderTo writes.
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
+func (e *Engine) EwLoopRenderTo(w io.Writer, source string, m Medium, pages int32) (windows int32, err error) {
+	defer recovered(&err)
+	leave := e.cfg.execution.Enter()
+	defer leave()
+	ok, n, _ := e.renderUnits(w, true, source, m, pages, true)
+	if !ok {
+		return 0, nil
+	}
+	return n, nil
 }

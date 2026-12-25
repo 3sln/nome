@@ -110,19 +110,7 @@ func sliceOne(name, path, root string, admitted bool) (out sliceRow) {
 		return
 	}
 	disp := d.Display(e)
-	feats := port.NewCells()
-	n := int32(0)
-	for _, el := range d.Elements() {
-		if el >= n {
-			n = el + 1
-		}
-	}
-	for i := int32(0); i < n; i++ {
-		port.CellsPush(feats, 0)
-	}
-	for _, el := range d.Elements() {
-		port.CellsSet(feats, el, bits(e, d, el))
-	}
+	feats := bits(e, d)
 	tree, ids, sums, units, skel := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
 	eagerwin.EwTreeIds(d.Nodes, disp, feats, d.DocumentElement(), tree, ids)
 	eagerwin.EwSums(tree, sums)
@@ -281,6 +269,153 @@ func sliceMain(rows []row, list [][3]string) {
 			}
 		}
 		fmt.Printf("  %-8s inputs %d, skipped %v, one window = Render %d, windows %d, rows equal in %d\n", g, n, skipped, same, windows, clean)
+	}
+	if bad > 0 {
+		os.Exit(1)
+	}
+}
+
+// THE EW5 ORACLE (D1897): `bb eagerwin --loop [filter]`. For every input the
+// census admits to the general path (as `--slice` admits them) and every
+// ledger, book and block document (kin/scripts/blockdoc.py), the document is rendered through EW5's window loop
+// (`Engine.EwLoopRender`, the byte route and the size threshold set aside)
+// with windows of one and of two pages, which cuts it at every unit edge a
+// page starts with, and its PDF must be `Render`'s byte for byte wherever
+// the loop took it. And for every input, `Render` with `eager-window-pages`
+// 0 (every admitted document windowed in production windows, every refused
+// one projected from the document the route prepared) must be `Render`
+// with the threshold out of reach. One line an input, then a summary.
+// NOME_EWSLICE_ADMITTED names the list the Rust arm (kin/scripts/ewloop.rs)
+// checks the same way on its host.
+type loopRow struct {
+	name                   string
+	admitted               bool
+	windows                [2]int32
+	equal                  [2]bool
+	routed, routedEqual    bool
+	err                    string
+}
+
+func loopOne(name, path, root string, admitted bool) (out loopRow) {
+	out = loopRow{name: name, admitted: admitted}
+	defer func() {
+		if r := recover(); r != nil {
+			out.err = fmt.Sprint(r)
+		}
+	}()
+	srcb, err := os.ReadFile(path)
+	if err != nil {
+		out.err = err.Error()
+		return
+	}
+	src := string(srcb)
+	engine := func(pages string) *nomeapi.Engine {
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = base
+		cfg.Resolver("https", resolver(root))
+		if pages != "" {
+			cfg.Setting("eager-window-pages", pages)
+		}
+		e, err := nomeapi.New(cfg)
+		if err != nil {
+			panic(err)
+		}
+		return e
+	}
+	whole, err := engine("1000000").Render(src, sliceMedium)
+	if err != nil {
+		out.err = "render: " + err.Error()
+		return
+	}
+	if admitted {
+		e := engine("")
+		for i, pages := range []int32{1, 2} {
+			pdf, n, err := e.EwLoopRender(src, sliceMedium, pages)
+			if err != nil {
+				out.err = fmt.Sprintf("loop %d: %v", pages, err)
+				return
+			}
+			out.windows[i] = n
+			out.equal[i] = n == 0 || bytes.Equal(pdf, whole)
+		}
+	}
+	routed, err := engine("0").Render(src, sliceMedium)
+	if err != nil {
+		out.err = "routed: " + err.Error()
+		return
+	}
+	out.routed = true
+	out.routedEqual = bytes.Equal(routed, whole)
+	return out
+}
+
+func loopMain(rows []row, list [][3]string) {
+	var out []loopRow
+	// The Rust arm's list (kin/scripts/ewloop.rs): every input, whether the
+	// census admitted it, and the windows the Go loop wrote at one and two
+	// pages, which the Rust loop must write too.
+	var loopList bytes.Buffer
+	for i, f := range list {
+		r := rows[i]
+		g := group(f[0])
+		admitted := g == "ledger" || g == "book" || g == "block" ||
+			(r.err == "" && slice(r.unit|r.skel|r.doc) == 5)
+		s := loopOne(f[0], f[1], f[2], admitted)
+		out = append(out, s)
+		fmt.Printf("loop\t%s\tadmitted=%v\twindows1=%d\twindows2=%d\tequal=%v,%v\trouted=%v\t%s\n",
+			s.name, s.admitted, s.windows[0], s.windows[1], s.equal[0], s.equal[1], s.routedEqual, s.err)
+		adm := 0
+		if s.admitted {
+			adm = 1
+		}
+		fmt.Fprintf(&loopList, "%s\t%s\t%s\t%d\t%d\t%d\n", f[0], f[1], f[2], adm, s.windows[0], s.windows[1])
+	}
+	if p := os.Getenv("NOME_EWSLICE_ADMITTED"); p != "" {
+		if err := os.WriteFile(p, loopList.Bytes(), 0o644); err != nil {
+			fmt.Printf("FAIL the admitted list: %v\n", err)
+			os.Exit(1)
+		}
+	}
+	fmt.Println()
+	fmt.Println("summary: inputs, admitted, windowed (1-page / 2-page windows), cuts (windows - 1, summed), PDFs equal; production route (threshold 0) equal to whole")
+	bad := 0
+	for _, g := range []string{"tracked", "small", "ledger", "book", "block"} {
+		n, adm, routedOK := 0, 0, 0
+		var win, cuts, same [2]int
+		for _, s := range out {
+			if group(s.name) != g {
+				continue
+			}
+			n++
+			if s.err != "" {
+				fmt.Printf("FAIL %s: %s\n", s.name, s.err)
+				bad++
+				continue
+			}
+			if s.admitted {
+				adm++
+			}
+			for i := 0; i < 2; i++ {
+				if s.windows[i] > 0 {
+					win[i]++
+					cuts[i] += int(s.windows[i]) - 1
+					if s.equal[i] {
+						same[i]++
+					} else {
+						fmt.Printf("FAIL %s: the %d-page windows' PDF is not Render's\n", s.name, i+1)
+						bad++
+					}
+				}
+			}
+			if s.routedEqual {
+				routedOK++
+			} else {
+				fmt.Printf("FAIL %s: Render at eager-window-pages 0 is not the whole render\n", s.name)
+				bad++
+			}
+		}
+		fmt.Printf("  %-8s inputs %d, admitted %d, windowed %d / %d, cuts %d / %d, equal %d / %d, routed equal %d\n",
+			g, n, adm, win[0], win[1], cuts[0], cuts[1], same[0], same[1], routedOK)
 	}
 	if bad > 0 {
 		os.Exit(1)

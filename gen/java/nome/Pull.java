@@ -154,7 +154,7 @@ final class Pull {
         return plSafe(lower);
     }
     public static int plHead() {
-        return 21;
+        return 25;
     }
     public static int plOpen(Port.Cells st) {
         Port.cellsDrop(st, 0);
@@ -194,6 +194,17 @@ final class Pull {
     }
     public static int plKnown(Port.Cells st) {
         return Port.cellsAt(st, 20);
+    }
+    public static int plKind(Port.Cells st) {
+        return Port.cellsAt(st, 21);
+    }
+    public static int plWindow(Port.Cells st) {
+        // A window's pages: `pw-pages`, or the test-only size EW5's oracle
+        // sets to force a cut at every unit edge (D1897).
+        if (Port.cellsAt(st, 22) > 0) {
+            return Port.cellsAt(st, 22);
+        }
+        return Pjwindow.pwPages();
     }
     public static int plFirst(Port.Cells st) {
         // The pass that reads the source: measure, or count where the
@@ -547,8 +558,355 @@ final class Pull {
         }
         return 0;
     }
+    public static int plUnitStart(int pages) {
+        // A block window's first weight target: its pages and two more of
+        // the census's estimated weight, before a page has been measured.
+        return (pages + 2) * Eagerwin.ewPageWeight();
+    }
+    public static int plOpenUnits(Port.Cells st, int kind, int pages) {
+        // The cursor of a resident document's units: kind 1 a table's rows
+        // (measured as the generator's are), 2 a block's units (nothing to
+        // measure: the first pass is the count pass). `pages` 0 is `pw-pages`.
+        plOpen(st);
+        Port.cellsSet(st, 21, kind);
+        Port.cellsSet(st, 22, pages);
+        int wp = plWindow(st);
+        Port.cellsSet(st, 12, wp * Bulkgen.grRowsGuess());
+        if (kind == 2) {
+            Port.cellsSet(st, 20, 3);
+            Port.cellsSet(st, 0, 1);
+            Port.cellsSet(st, 12, plUnitStart(wp));
+        }
+        return 0;
+    }
+    public static int plPushUnit(Port.Cells st, int v) {
+        // One resident unit's suffix cell (its count for rows, its window
+        // element for block units).
+        Port.cellsPush(st, v);
+        if (plResident(st) > plPeak(st)) {
+            int live = plResident(st);
+            Port.cellsSet(st, 10, live);
+        }
+        return 0;
+    }
+    public static int plUnitsReset(Port.Cells st, int spine) {
+        // A block window's suffix, written again for each window document:
+        // dropped here, then one `pl-push-unit` a resident unit.
+        Port.cellsDrop(st, plHead());
+        Port.cellsSet(st, 23, spine);
+        return 0;
+    }
+    public static int plTarget(Port.Cells st) {
+        return Port.cellsAt(st, 12);
+    }
+    public static int plPlainCut(Port.Cells st) {
+        // The pair index a window's margin pairs start at, for
+        // `tp-plain-index`, once the loop has said the whole's verdict
+        // (cell 24, `pl-set-plain`); -1 otherwise.
+        if (Port.cellsLen(st) < plHead()) {
+            return -1;
+        }
+        if (Port.cellsAt(st, 24) == 0) {
+            return -1;
+        }
+        return Port.cellsAt(st, 15) / 2;
+    }
+    public static int plPlainForce(Port.Cells st) {
+        if (Port.cellsLen(st) < plHead()) {
+            return -1;
+        }
+        if (Port.cellsAt(st, 24) < 2) {
+            return -1;
+        }
+        return Port.cellsAt(st, 24) - 2;
+    }
+    public static int plSetPlain(Port.Cells st, int raw) {
+        // EW5 (D1898): the raw glyph whose body and margin pairs meet in
+        // the whole document's map, or -1 for none (`ef-plain-collision`).
+        Port.cellsSet(st, 24, raw + 2);
+        return 0;
+    }
+    public static int plNamed(Port.Cells st) {
+        // 1 when the projection takes the named-page flow for a block
+        // window (`pj-page-geometry`'s `named`): D1818's machinery -- the
+        // split pages, the one-layout proof, the foreseen last text pass
+        // that marks the window's body glyphs -- is that flow's.
+        if (Port.cellsLen(st) < plHead()) {
+            return 0;
+        }
+        if (plKind(st) == 2) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int plBoxOf(Port.Cells boxes, int el) {
+        // An element's principal box: the first of its boxes in tree order
+        // (by rank: an anonymous box inside it names it too, D1667).
+        int b = 0;
+        int best = -1;
+        while (b < Boxtree.bxCount(boxes)) {
+            if (Boxtree.bxAt(boxes, b, Boxtree.bfEl()) == el) {
+                if ((best < 0) || (Boxtree.bxRank(boxes, b) < Boxtree.bxRank(boxes, best))) {
+                    best = b;
+                }
+            }
+            b += 1;
+        }
+        return best;
+    }
+    public static int plUnitBoxes(Port.Cells st, Port.Cells boxes, Port.Cells out) {
+        // Each resident unit's principal box (its element's first box in
+        // tree order), or -1: one pass over the boxes, the units' elements
+        // ascending.
+        int n = plResident(st);
+        int i = 0;
+        int b = 0;
+        Port.cellsDrop(out, 0);
+        Port.cellsFill(out, n, -1);
+        while (b < Boxtree.bxCount(boxes)) {
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int lo = 0;
+            int hi = n;
+            while (lo < hi) {
+                int mid = (lo + hi) / 2;
+                if (Port.cellsAt(st, plHead() + mid) < el) {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            if ((lo < n) && (Port.cellsAt(st, plHead() + lo) == el)) {
+                int had = Port.cellsAt(out, lo);
+                if ((had < 0) || (Boxtree.bxRank(boxes, b) < Boxtree.bxRank(boxes, had))) {
+                    Port.cellsSet(out, lo, b);
+                }
+            }
+            b += 1;
+        }
+        while (i < n) {
+            if (Port.cellsAt(out, i) < 0) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int plZeroStart(Port.Cells boxes, Port.Cells kids, Port.Cells model, int box) {
+        // Are the start margins a break before `box` adjoins all zero: its
+        // own and, through every zero start edge, its first child's?
+        int b = box;
+        int going = 1;
+        while (going == 1) {
+            if (Blocklayout.bmAt(model, b, Blocklayout.bmMarginBlockStart()) != 0) {
+                return 0;
+            }
+            going = 0;
+            if ((Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart()) == 0) && (Boxtree.bxAt(boxes, b, Boxtree.bfCount()) > 0)) {
+                int c = Boxtree.bxKid(boxes, kids, b, 0);
+                if ((c >= 0) && (Boxtree.bxAt(boxes, c, Boxtree.bfOuter()) == Display.otBlock())) {
+                    b = c;
+                    going = 1;
+                }
+            }
+        }
+        return 1;
+    }
+    public static int plWatched(Port.Cells st, Port.Cells boxes) {
+        // The box whose break token the flow watches for pages that start
+        // inside a unit (`splits`): the one table's grid for rows, and for a
+        // block's units the spine's box, written -2 - box; -1 for none.
+        if (plKind(st) == 2) {
+            int sb = plBoxOf(boxes, Port.cellsAt(st, 23));
+            if (sb < 0) {
+                return -1;
+            }
+            return -2 - sb;
+        }
+        return plGrid(boxes);
+    }
+    public static int plUnitShape() {
+        return 6;
+    }
+    public static int plGrow() {
+        return 7;
+    }
+    public static int plGrowWindow(Port.Cells st) {
+        // Double the weight target after `pl-grow`: 1, else 0 past twice a
+        // production window's weight (the render declines).
+        int t = Port.cellsAt(st, 12) * 2;
+        if (t > (2 * plUnitStart(Pjwindow.pwPages()))) {
+            return 0;
+        }
+        Port.cellsSet(st, 12, t);
+        Port.cellsSet(st, 8, 0);
+        return 1;
+    }
+    public static int plUnitPrepare(Port.Cells st, Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells brk) {
+        // A block window before its layout: every unit has a box; the
+        // first live unit (after the carried predecessor) starts a page;
+        // the text pass's reverse walk marks the window's body glyphs once
+        // it has passed the first unit's box (the generator's cell 13).
+        Port.Cells ub = Port.newCells();
+        int prefix = Port.cellsAt(st, 4);
+        if (plUnitBoxes(st, boxes, ub) == 0) {
+            return plUnitShape();
+        }
+        int r0 = Boxtree.bxRank(boxes, Port.cellsAt(ub, 0));
+        if (r0 > 0) {
+            Port.cellsSet(st, 13, Boxtree.bxRanked(boxes, r0 - 1));
+        } else {
+            Port.cellsSet(st, 13, -1);
+        }
+        if (prefix > 0) {
+            int live = Port.cellsAt(ub, prefix);
+            if (Boxtree.bxAt(boxes, live, Boxtree.bfOuter()) != Display.otBlock()) {
+                return plUnitShape();
+            }
+            Port.cellsSet(brk, (live * Blocklayout.blStride()) + Blocklayout.blBefore(), Breaks.bkPage());
+        }
+        return 0;
+    }
+    public static int plUnitPages(Port.Cells st, Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells state, int pages, Port.Cells splits) {
+        // A block window's committed pages [start, stop) and units. The
+        // last window commits every page. Another ends at a page s that a
+        // unit starts whole: the flow began page s at that unit's box, a
+        // child of the spine, from its beginning (`splits`' pairs, the
+        // flow's own break token), and its start margins are zero. The latest
+        // such s within the window's pages, else the first after; none asks
+        // for a bigger window (`pl-grow`).
+        Port.Cells ub = Port.newCells();
+        int prefix = Port.cellsAt(st, 4);
+        int n = plResident(st);
+        int start = 0;
+        int stop = pages;
+        int r = n;
+        if (plUnitBoxes(st, boxes, ub) == 0) {
+            Port.cellsSet(st, 8, plUnitShape());
+            return 0;
+        }
+        if (prefix > 0) {
+            start = Port.cellsAt(state, Port.cellsAt(ub, prefix));
+        }
+        if (start < 0) {
+            Port.cellsSet(st, 8, plNoProgress());
+            return 0;
+        }
+        if (plLast(st) == 0) {
+            int sb = plBoxOf(boxes, Port.cellsAt(st, 23));
+            int limit = start + plWindow(st);
+            Port.Cells fresh = Port.newCells();
+            int best = -1;
+            int bestR = -1;
+            int after = -1;
+            int afterR = -1;
+            int k = 0;
+            int i = prefix + 1;
+            if (sb < 0) {
+                Port.cellsSet(st, 8, plUnitShape());
+                return 0;
+            }
+            // The box each page starts with whole, from the pairs.
+            Port.cellsFill(fresh, pages + 1, -1);
+            while ((k + 1) < Port.cellsLen(splits)) {
+                int p = Port.cellsAt(splits, k);
+                int at = Port.cellsAt(splits, k + 1);
+                if ((at >= 0) && ((p > 0) && (p <= pages))) {
+                    Port.cellsSet(fresh, p, Boxtree.bxKid(boxes, kids, sb, at));
+                }
+                k += 2;
+            }
+            while (i < n) {
+                int c = Port.cellsAt(ub, i);
+                int sc = Port.cellsAt(state, c);
+                if ((sc > start) && (sc < pages)) {
+                    if ((Port.cellsAt(fresh, sc) == c) && (plZeroStart(boxes, kids, model, c) == 1)) {
+                        if (sc <= limit) {
+                            best = sc;
+                            bestR = i;
+                        } else if (after < 0) {
+                            after = sc;
+                            afterR = i;
+                        }
+                    }
+                }
+                i += 1;
+            }
+            if (best < 0) {
+                best = after;
+                bestR = afterR;
+            }
+            if (best < 0) {
+                Port.cellsSet(st, 8, plGrow());
+                return 0;
+            }
+            stop = best;
+            r = bestR;
+            int retries = plRetries(st) + 1;
+            Port.cellsSet(st, 11, retries);
+        }
+        Port.cellsSet(st, 5, start);
+        Port.cellsSet(st, 6, stop);
+        Port.cellsSet(st, 7, r);
+        return 1;
+    }
+    public static int plUnitAdvance(Port.Cells st, int weight) {
+        // Commit a block window. Answer how many units the next window
+        // starts past (all but the carried predecessor), or -1 to reopen.
+        // `weight` is the committed live units' census weight, from which the
+        // next window's target is its pages and two more at this rate.
+        int phase = plPhase(st);
+        int pages = plStop(st) - plSkip(st);
+        int allPages = Port.cellsAt(st, 2) + pages;
+        if (allPages > Port.limitOf(Limits.lkPages())) {
+            Port.limitBreach(Limits.lkPages(), allPages);
+        }
+        Port.cellsSet(st, 2, allPages);
+        if (plLast(st) == 1) {
+            if (phase == 1) {
+                int total = Port.cellsAt(st, 2);
+                Port.cellsSet(st, 3, total);
+            }
+            Port.cellsSet(st, 0, phase + 1);
+            Port.cellsSet(st, 1, 0);
+            Port.cellsSet(st, 2, 0);
+            Port.cellsSet(st, 4, 0);
+            Port.cellsSet(st, 5, 0);
+            Port.cellsSet(st, 6, 0);
+            Port.cellsSet(st, 7, 0);
+            Port.cellsSet(st, 9, 0);
+            int wp = plWindow(st);
+            Port.cellsSet(st, 12, plUnitStart(wp));
+            Port.cellsDrop(st, plHead());
+            return -1;
+        }
+        int used = Port.cellsAt(st, 7);
+        int rate = 1 + (weight / (pages + 1));
+        Port.cellsSet(st, 4, 1);
+        Port.cellsSet(st, 9, rate);
+        int wp2 = plWindow(st);
+        Port.cellsSet(st, 12, (wp2 + 2) * rate);
+        Port.cellsDrop(st, plHead());
+        return used - 1;
+    }
     public static int plMeasure(Port.Cells st, Port.Cells summary, Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells intr, Port.Cells brk, int eligible) {
+        // A block window (kind 2) that the foreseen last text pass does not
+        // take declines with 50 plus that refusal (`pj-text-final-ok`'s
+        // negative answer: 51 not the named flow, 52 varying page geometry,
+        // 53 a float shape, 54 a page reference, 55 a footnote, 56 an
+        // absolutely positioned or fixed box, 57 a page float, 58 a float,
+        // 59 an atomic inline).
         int why = plLayoutFeedback();
+        if (plKind(st) == 2) {
+            why = 50 - eligible;
+        }
+        if ((eligible == 1) && (plKind(st) == 2)) {
+            why = plUnitPrepare(st, boxes, kids, model, brk);
+            Port.cellsSet(st, 8, why);
+            if (why > 0) {
+                return 1;
+            }
+            return 0;
+        }
         if (eligible == 1) {
             why = plPrepare(st, summary, boxes, kids, model, intr, brk);
         }
@@ -566,10 +924,13 @@ final class Pull {
         }
         return 0;
     }
-    public static int plPages(Port.Cells st, Port.Cells boxes, Port.Cells model, Port.Cells state, int pages, Port.Cells splits) {
+    public static int plPages(Port.Cells st, Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells state, int pages, Port.Cells splits) {
         // The last page is speculative until EOF. Its rows are retried
         // with the next fetch. Keep one predecessor for collapsed edges,
         // or two so that the discarded prefix has even length (zebra).
+        if (plKind(st) == 2) {
+            return plUnitPages(st, boxes, kids, model, state, pages, splits);
+        }
         int grid = plGrid(boxes);
         int rp = Tabledata.tdAt(model, grid, Tabledata.tdRows()) + 1;
         int prefix = Port.cellsAt(st, 4);
@@ -586,8 +947,8 @@ final class Pull {
         }
         if (plLast(st) == 0) {
             stop = pages - 1;
-            if (stop > (start + Pjwindow.pwPages())) {
-                stop = start + Pjwindow.pwPages();
+            if (stop > (start + plWindow(st))) {
+                stop = start + plWindow(st);
             }
             // Never start a new window in the middle of a cell.
             // Back up through a chain of split pages to a whole row.
@@ -640,7 +1001,8 @@ final class Pull {
             Port.cellsSet(st, 5, 0);
             Port.cellsSet(st, 6, 0);
             Port.cellsSet(st, 9, 0);
-            Port.cellsSet(st, 12, Pjwindow.pwPages() * Bulkgen.grRowsGuess());
+            int wp = plWindow(st);
+            Port.cellsSet(st, 12, wp * Bulkgen.grRowsGuess());
             Port.cellsSet(st, 16, 0);
             Port.cellsSet(st, 17, 0);
             Port.cellsDrop(st, plHead());
@@ -652,7 +1014,8 @@ final class Pull {
             int rate = 1 + ((used - Port.cellsAt(st, 4)) / pages);
             Port.cellsSet(st, 4, carry);
             Port.cellsSet(st, 9, rate);
-            Port.cellsSet(st, 12, (Pjwindow.pwPages() + 1) * rate);
+            int wp1 = plWindow(st);
+            Port.cellsSet(st, 12, (wp1 + 1) * rate);
             dropRows = used - carry;
         }
         int cut = Port.cellsAt(st, plHead() + (dropRows - 1));

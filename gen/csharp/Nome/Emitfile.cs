@@ -1260,7 +1260,46 @@ internal static class Emitfile {
             Port.CellsPush(cmap, cut + 1);
             Port.CellsAppend(cmap, joined, 0, Port.CellsLen(joined));
         }
-        return 0;
+        return cut;
+    }
+    public static int EfPlainCollision(Port.Cells sim, Port.Cells uni, Port.Cells cursorState) {
+        // EW5 (D1898): the window's pairs merged into `sim` as the writer
+        // merges them (`ef-merge-map`); at the last window, the raw glyph
+        // whose last body pair and first margin pair meet in the whole
+        // document's map -- one run of two characters to `tp-plain-index`,
+        // so no plain glyph -- or -1. Earlier windows answer -2.
+        int cut = EfMergeMap(sim, uni, cursorState);
+        if (Pull.PlLast(cursorState) == 0) {
+            return -2;
+        }
+        if ((cut >= 2) && (cut < Port.CellsLen(sim))) {
+            if (Port.CellsAt(sim, cut - 2) == Port.CellsAt(sim, cut)) {
+                return Port.CellsAt(sim, cut);
+            }
+        }
+        return -1;
+    }
+    public static int EfPlainBodyLast(Port.Cells sim, Port.Cells uni, Port.Cells cursorState) {
+        // EW5 (D1898): a count pass's window pairs (its body's: cell 15 is
+        // their end) merged into `sim`; at the last window, the raw glyph of
+        // the whole document's last body pair, or -1. Earlier windows -2.
+        int cut = EfMergeMap(sim, uni, cursorState);
+        if (Pull.PlLast(cursorState) == 0) {
+            return -2;
+        }
+        if (cut >= 2) {
+            return Port.CellsAt(sim, cut - 2);
+        }
+        return -1;
+    }
+    public static int EfPlainMarginFirst(Port.Cells uni, Port.Cells cursorState) {
+        // EW5 (D1898): the raw glyph of a window's first margin pair (the
+        // whole document's, for its last window), or -1.
+        int at = Port.CellsAt(cursorState, 15);
+        if ((at >= 0) && (at < Port.CellsLen(uni))) {
+            return Port.CellsAt(uni, at);
+        }
+        return -1;
     }
     public static int EfEmitJob(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells @out, Port.Cells limitBudget, Port.Cells preferences, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells recipe, Port.Cells fontSizes, Port.Cells lens) {
         return EfStep(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, @out, limitBudget, preferences, job, kids, pgen, gcx, state, recipe, fontSizes, lens, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());

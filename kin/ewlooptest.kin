@@ -1,0 +1,146 @@
+;; Laws for EW5's window loop (BG2b-4b, D1897/D1898): the block cursor's
+;; growth and commit (`nome.pull`'s `pl-grow-window`, `pl-unit-advance`), the
+;; window's cut through the plain-glyph index (`nome.textpass`'s
+;; `tp-plain-index`), and the merge of the windows' glyph pairs that gives the
+;; write pass the whole document's verdict (`nome.emitfile`'s
+;; `ef-plain-body-last`, `ef-plain-collision`).
+(ns nome.ewlooptest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-at cells-push cells-set cells-len]]
+            [nome.pjwindow :refer [pw-pages]]
+            [nome.pull :refer [pl-open pl-open-units pl-unit-start pl-target pl-grow pl-grow-window pl-reason
+                               pl-unit-advance pl-end pl-phase pl-total pl-push-unit pl-resident]]
+            [nome.textpass :refer [tp-plain-index tp-uni-key tp-uni-slot]]
+            [nome.emitfile :refer [ef-plain-body-last ef-plain-collision]]
+            [nome.eagerwin :refer [ew-over-pages ew-page-weight]]
+            [nome.settings :refer [sk-most sk-eager-window-pages]]
+            [kin.lang :refer [defn let set while if do return + - * quot < > <= == !=]]))
+
+(defn ^I32 at-most [^I32 a ^I32 b]
+  (if (<= a b) (return 1))
+  (return 0))
+
+;; THE THRESHOLD: above `pages` pages of census weight, and never at the
+;; setting's most (1,000,000 pages, which callers use for "never window"),
+;; whatever the weight -- its product with the page weight is past an I32.
+(deftest test-the-threshold-is-pages-of-weight-and-never-at-the-most
+  (let [^I32 most (sk-most (sk-eager-window-pages)) ^I32 w (* 128 (ew-page-weight))]
+    (assert-eq (ew-over-pages w 128) 0 "at the threshold: the whole path")
+    (assert-eq (ew-over-pages (+ w 1) 128) 1 "one above it: windowed")
+    (assert-eq (ew-over-pages 1 0) 1 "the setting 0 windows any weight")
+    (assert-eq (ew-over-pages 2147483647 most) 0 "the most never windows")
+    (assert-eq (ew-over-pages 2147483647 (+ (quot 2147483647 (ew-page-weight)) 1)) 0 "nor one page past what a weight can reach")
+    (assert-eq (ew-over-pages 2147483647 (quot 2147483647 (* 2 (ew-page-weight)))) 1 "a threshold an I32 weight can pass")))
+
+;; A WINDOW WITH NO PAGE THAT STARTS AT A WHOLE UNIT GROWS: each `pl-grow`
+;; doubles the census-weight target and clears the reason, until the next
+;; doubling would pass twice a production window's first target, which
+;; declines and leaves the target as it was.
+(deftest test-a-block-window-doubles-until-twice-a-production-window
+  (let [^Cells st (new-cells) ^I32 start (pl-unit-start 1) ^I32 bound (* 2 (pl-unit-start (pw-pages)))
+        ^:mut ^I32 want start ^:mut ^I32 grows 0 ^:mut ^I32 ok 1]
+    (pl-open-units st 2 1)
+    (assert-eq (pl-target st) start "a one-page window starts at one page and two more")
+    (while (== ok 1)
+      (do (cells-set st 8 (pl-grow))
+          (set ok (pl-grow-window st))
+          (if (== ok 1)
+            (do (set want (* want 2)) (set grows (+ grows 1))
+                (assert-eq (pl-target st) want "doubled")
+                (assert-eq (pl-reason st) 0 "the reason cleared")))))
+    (assert-eq (pl-target st) want "the declined doubling leaves the target")
+    (assert-eq (at-most want bound) 1 "every accepted target within the bound")
+    (assert-eq (at-most (* want 2) bound) 0 "the declined one past it")
+    (assert-eq (at-most grows 4) 0 "a one-page window may grow past a few pages")))
+
+;; A COMMITTED BLOCK WINDOW: its pages (skip to stop) are counted, the next
+;; window starts past every used unit but the carried predecessor, and its
+;; target is its pages and two more at the committed units' rate. The last
+;; window ends the pass: the count pass's total is every window's pages, and
+;; the write pass opens at the first unit.
+(deftest test-a-committed-block-window-carries-one-predecessor
+  (let [^Cells st (new-cells)]
+    (pl-open-units st 2 1)
+    (assert-eq (pl-phase st) 1 "a block's first pass is the count pass")
+    (pl-push-unit st 7) (pl-push-unit st 8) (pl-push-unit st 9)
+    (cells-set st 5 1) (cells-set st 6 4) (cells-set st 7 5)
+    (assert-eq (pl-unit-advance st 3000) 4 "five units used, the fifth carried")
+    (assert-eq (cells-at st 2) 3 "pages 1 to 4 written: three")
+    (assert-eq (cells-at st 4) 1 "the next window's carried prefix")
+    (assert-eq (pl-target st) (* 3 (+ 1 (quot 3000 4))) "(one page and two) at the rate of 3000 over four")
+    (assert-eq (pl-resident st) 0 "the window's suffix dropped")
+    (cells-set st 5 1) (cells-set st 6 3) (cells-set st 7 2)
+    (pl-end st)
+    (assert-eq (pl-unit-advance st 1000) -1 "the last window reopens")
+    (assert-eq (pl-phase st) 2 "the write pass")
+    (assert-eq (pl-total st) 5 "three pages and two")
+    (assert-eq (cells-at st 2) 0 "the write pass counts from the first page")
+    (assert-eq (pl-target st) (pl-unit-start 1) "and starts at the first target again")))
+
+(defn ^I32 verdict [^Cells uni ^I32 cut ^I32 force ^I32 raw]
+  (let [^Cells keys (new-cells) ^Cells vals (new-cells)]
+    (tp-plain-index uni keys vals cut force)
+    (let [^I32 key (tp-uni-key raw) ^I32 slot (tp-uni-slot keys key)]
+      (if (< slot 0) (return -3))
+      (if (!= (cells-at keys slot) key) (return -3))
+      (return (cells-at vals slot)))))
+
+(defn ^I32 pair [^:mut ^Cells uni ^I32 raw ^I32 ch]
+  (cells-push uni raw)
+  (cells-push uni ch)
+  (return 0))
+
+;; THE CUT: a run of one glyph over two pairs is one glyph of two characters,
+;; no plain glyph's; a window's body and margin pairs meet at its cut, which no
+;; run crosses, so the two pairs are the same glyph named once each. The
+;; force is the whole document's verdict where its body and margin pairs met.
+(deftest test-no-run-crosses-the-cut-and-the-force-is-the-wholes
+  (let [^Cells uni (new-cells)]
+    (pair uni 7 97) (pair uni 7 97) (pair uni 9 98)
+    (assert-eq (verdict uni -1 -1 7) -2 "one run of two pairs: two characters")
+    (assert-eq (verdict uni -1 -1 9) 98 "a glyph of one character")
+    (assert-eq (verdict uni 1 -1 7) 97 "cut between them: the glyph named twice as one character")
+    (assert-eq (verdict uni 1 7 7) -2 "the whole's verdict forced")
+    (assert-eq (verdict uni 1 7 9) 98 "the force is the one glyph's")
+    (assert-eq (verdict uni 2 -1 7) -2 "a cut after the run")))
+
+(defn ^I32 cursor [^:mut ^Cells st ^I32 last ^I32 body ^I32 margin]
+  (pl-open st)
+  (cells-set st 1 last)
+  (cells-set st 14 body)
+  (cells-set st 15 margin)
+  (return 0))
+
+;; THE MERGE IS THE WHOLE'S MAP: the writer prepends each newer window's body
+;; pairs and its margin pairs, so two windows merged give the glyph a single
+;; window holding both bodies (newer first) and both margins gives -- the last
+;; body pair and, where the first margin pair is the same glyph, the
+;; collision. Earlier windows answer -2.
+(deftest test-two-windows-merged-are-one-window-of-both
+  (let [^Cells a (new-cells) ^Cells b (new-cells) ^Cells one (new-cells)
+        ^Cells sim (new-cells) ^Cells sim1 (new-cells) ^Cells st (new-cells)]
+    (pair a 5 97) (pair a 8 100)
+    (pair b 6 98) (pair b 5 99)
+    (pair one 6 98) (pair one 5 97) (pair one 5 99) (pair one 8 100)
+    (cursor st 0 2 2)
+    (assert-eq (ef-plain-body-last sim a st) -2 "not the last window")
+    (cursor st 1 2 2)
+    (let [^I32 two (ef-plain-body-last sim b st)]
+      (cursor st 1 4 4)
+      (assert-eq (ef-plain-body-last sim1 one st) two "the merged body's last pair is the one window's")
+      (assert-eq two 5 "the earlier window's body is after the newer's"))
+    (let [^Cells c (new-cells) ^Cells sim2 (new-cells) ^Cells sim3 (new-cells)]
+      (cursor st 0 2 2)
+      (ef-plain-collision sim2 a st)
+      (cursor st 1 2 2)
+      (let [^I32 got (ef-plain-collision sim2 b st)]
+        (cursor st 1 4 4)
+        (assert-eq (ef-plain-collision sim3 one st) got "the collision is the one window's")
+        (assert-eq got 5 "glyph 5 ends the bodies and starts the margins"))
+      (pair c 6 98) (pair c 6 99)
+      (let [^Cells sim4 (new-cells)]
+        (cursor st 0 2 2)
+        (ef-plain-collision sim4 a st)
+        (cursor st 1 2 2)
+        (assert-eq (ef-plain-collision sim4 c st) -1 "the bodies end with 5, the margins start with 6")))))

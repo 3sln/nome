@@ -390,6 +390,7 @@ func TestEachFeatureReasonFiresInItsUnitAlone(t *testing.T) {
 	port.AssertEq(t, feature(eagerwin.EbPage(), 3), eagerwin.ErPage(), "a named page")
 	port.AssertEq(t, feature(eagerwin.EbForm(), 3), eagerwin.ErStructure(), "a form control")
 	port.AssertEq(t, feature(eagerwin.EbContainer(), 3), eagerwin.ErContainer(), "a query container")
+	port.AssertEq(t, feature(eagerwin.EbFlow(), 3), eagerwin.ErFlow(), "a line clamp or a root block-start margin")
 	port.AssertEq(t, feature(eagerwin.EbFixed(), 3), eagerwin.ErPositioned(), "a fixed box")
 	port.AssertEq(t, feature(eagerwin.EbAbs(), 3), eagerwin.ErPositioned(), "an absolute box with the initial containing block")
 	port.AssertEq(t, feature(eagerwin.EbAbs()+eagerwin.EbCb(), 3), eagerwin.ErPositioned(), "an absolute box that is its own containing block still has the initial one")

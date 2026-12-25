@@ -1622,6 +1622,22 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 								port.CellsPush(splits, page+1)
 							}
 						}
+						// EW5 (D1897): a block spine, written -2 - box. Two cells
+						// a page end: the next page, and the spine's child it starts
+						// with from that child's beginning, or -1 where it starts
+						// inside one (or outside the spine).
+						if watchedGrid < -1 {
+							var ewSp int32 = -2 - watchedGrid
+							var ewAt int32 = blocklayout.BlTokenAt(tokens, ewSp)
+							var ewFresh int32 = ewAt
+							if (ewAt < 0) || ((ewAt >= blocklayout.BlSplitBase()) || (ewAt >= boxtree.BxAt(boxes, ewSp, boxtree.BfCount()))) {
+								ewFresh = -1
+							} else if blocklayout.BlTokenAt(tokens, boxtree.BxKid(boxes, kids, ewSp, ewAt)) != fragment.FrComplete() {
+								ewFresh = -1
+							}
+							port.CellsPush(splits, page+1)
+							port.CellsPush(splits, ewFresh)
+						}
 						if tracks == 0 {
 							round.RdPendSummary(frags, tokens, boxes, kids, mark, root, tlog, transformed)
 						}

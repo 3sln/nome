@@ -4,6 +4,7 @@
 use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::pjwindow::*;
+use crate::nome::settings::*;
 
 pub fn ew_stride() -> i32 {
     return 5;
@@ -86,6 +87,9 @@ pub fn eb_page() -> i32 {
 pub fn eb_multicol() -> i32 {
     return 2048;
 }
+pub fn eb_flow() -> i32 {
+    return 4096;
+}
 pub fn ed_not_owned() -> i32 {
     return 1;
 }
@@ -137,8 +141,11 @@ pub fn er_structure() -> i32 {
 pub fn er_container() -> i32 {
     return 4096;
 }
+pub fn er_flow() -> i32 {
+    return 8192;
+}
 pub fn er_last() -> i32 {
-    return 4096;
+    return 8192;
 }
 pub fn ew_slice(reason: i32) -> i32 {
     // The slice of BG2b-4b that lifts a reason (D1866 §5), 0 where none
@@ -550,6 +557,9 @@ pub fn ew_node_reasons(tree: &mut crate::port::Cells, sums: &mut crate::port::Ce
     if (b & eb_container()) > 0 {
         why |= er_container();
     }
+    if (b & eb_flow()) > 0 {
+        why |= er_flow();
+    }
     if (b & eb_fixed()) > 0 {
         why |= er_positioned();
     }
@@ -656,4 +666,102 @@ pub fn ew_ew2_shape(tree: &mut crate::port::Cells, spine: i32, units: &mut crate
         u += 1;
     }
     return 1;
+}
+pub fn ew_skeleton_carried() -> i32 {
+    return er_strings() | er_page();
+}
+pub fn ew_admits(out: &mut crate::port::Cells) -> i32 {
+    // `out` is `ew-reasons`'s: 1 when EW5's loop takes the document,
+    // the threshold apart (`ew-over`).
+    if crate::port::cells_len(out) < 4 {
+        return 0;
+    }
+    if crate::port::cells_at(out, 0) != 0 {
+        return 0;
+    }
+    if (crate::port::cells_at(out, 1) & (-1 - ew_skeleton_carried())) != 0 {
+        return 0;
+    }
+    if (crate::port::cells_at(out, 2) & (-1 - er_small())) != 0 {
+        return 0;
+    }
+    return 1;
+}
+pub fn ew_over_pages(weight: i32, pages: i32) -> i32 {
+    // Is `weight` above `pages` pages of census weight. A threshold past
+    // what an I32 weight can reach (the setting's most, 1,000,000 pages,
+    // is 2.9e9 of weight) is never passed: the product would wrap
+    // negative and window every document (D1897).
+    if pages > (2147483647 / ew_page_weight()) {
+        return 0;
+    }
+    if weight > (pages * ew_page_weight()) {
+        return 1;
+    }
+    return 0;
+}
+pub fn ew_over(weight: i32) -> i32 {
+    // Owner decision 1 (2026-12-24): above `eager-window-pages` pages of
+    // census weight; the setting 0 windows every admitted document.
+    return ew_over_pages(weight, sk_of(sk_eager_window_pages()));
+}
+pub(crate) fn ew_at_word(b: &[u8], i: i32, w0: i32, w1: i32, w2: i32, w3: i32, w4: i32, n: i32) -> i32 {
+    // The first n (at most five) of the bytes w0.. at i.
+    if (i + n) > crate::port::blob_len(b) {
+        return 0;
+    }
+    if (n > 0) && (crate::port::blob_u8(b, i) != w0) {
+        return 0;
+    }
+    if (n > 1) && (crate::port::blob_u8(b, i + 1) != w1) {
+        return 0;
+    }
+    if (n > 2) && (crate::port::blob_u8(b, i + 2) != w2) {
+        return 0;
+    }
+    if (n > 3) && (crate::port::blob_u8(b, i + 3) != w3) {
+        return 0;
+    }
+    if (n > 4) && (crate::port::blob_u8(b, i + 4) != w4) {
+        return 0;
+    }
+    return 1;
+}
+pub fn ew_page_sides(lower: &[u8]) -> i32 {
+    // `ed-page-sides`: an `@page` prelude (up to its `{` or `;`) in
+    // ASCII-lowered style text naming `:left`, `:right`, `:blank` or
+    // `:nth(` -- a page's side or number would then be the window's,
+    // not the document's.
+    let n: i32 = crate::port::blob_len(lower);
+    let mut i: i32 = 0;
+    while i < n {
+        if ew_at_word(lower, i, 64, 112, 97, 103, 101, 5) == 1 {
+            let mut j: i32 = i + 5;
+            let mut going: i32 = 1;
+            while (going == 1) && (j < n) {
+                let ch: i32 = crate::port::blob_u8(lower, j);
+                if (ch == 123) || (ch == 59) {
+                    going = 0;
+                } else {
+                    if ch == 58 {
+                        if ew_at_word(lower, j + 1, 108, 101, 102, 116, 0, 4) == 1 {
+                            return 1;
+                        }
+                        if ew_at_word(lower, j + 1, 114, 105, 103, 104, 116, 5) == 1 {
+                            return 1;
+                        }
+                        if ew_at_word(lower, j + 1, 98, 108, 97, 110, 107, 5) == 1 {
+                            return 1;
+                        }
+                        if ew_at_word(lower, j + 1, 110, 116, 104, 40, 0, 4) == 1 {
+                            return 1;
+                        }
+                    }
+                    j += 1;
+                }
+            }
+        }
+        i += 1;
+    }
+    return 0;
 }

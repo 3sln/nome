@@ -34,8 +34,9 @@
 ;; screen is the units' and the document's: skeleton-held cases are D1818's
 ;; frame screen's to judge, as they are for the generator's frame.
 (ns nome.eagerwin
- (:require [nome.lang :refer [I32 Cells new-cells]]
-           [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
+ (:require [nome.lang :refer [I32 Cells Blob new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-u8 blob-len]]
+           [nome.settings :refer [sk-of sk-eager-window-pages]]
            [nome.dom :refer [node-at node-count first-child nf-kind nf-next nf-parent nf-span
                              nk-element nk-text]]
            [nome.display :refer [dp-size dp-outer dp-inner ot-none ot-block
@@ -84,6 +85,13 @@
 (defn ^:pub ^I32 eb-container [] (return 512))
 (defn ^:pub ^I32 eb-page [] (return 1024))
 (defn ^:pub ^I32 eb-multicol [] (return 2048))
+;; EW5 (D1897): a box the named-page flow, which a block window takes
+;; (`pl-named`), lays out otherwise than a document's own unnamed flow: a
+;; line clamp (`max-lines` or `continue` set, `line-clamp`'s longhands), a
+;; fieldset or its legend, or the root's block-start margin. `bb eagerwin
+;; --loop` found each (21 line-clamp tests, webkit-line-clamp-027-ref's
+;; legend, css-break's root-margin-001-print).
+(defn ^:pub ^I32 eb-flow [] (return 4096))
 
 ;; Document flags, host-filled: `ed-margin-pages` is a `counter(pages)` in a
 ;; margin box, which held pages answer (owner decision 2) and which is NOT
@@ -107,7 +115,8 @@
 (defn ^:pub ^I32 er-big-unit [] (return 1024))
 (defn ^:pub ^I32 er-structure [] (return 2048))
 (defn ^:pub ^I32 er-container [] (return 4096))
-(defn ^:pub ^I32 er-last [] (return 4096))
+(defn ^:pub ^I32 er-flow [] (return 8192))
+(defn ^:pub ^I32 er-last [] (return 8192))
 
 (defn ^:pub ^I32 ew-slice [^I32 reason]
   (comment "The slice of BG2b-4b that lifts a reason (D1866 §5), 0 where none")
@@ -375,6 +384,7 @@
     (if (> (bit-and b (eb-page)) 0) (set why (bit-or why (er-page))))
     (if (> (bit-and b (eb-form)) 0) (set why (bit-or why (er-structure))))
     (if (> (bit-and b (eb-container)) 0) (set why (bit-or why (er-container))))
+    (if (> (bit-and b (eb-flow)) 0) (set why (bit-or why (er-flow))))
     (if (> (bit-and b (eb-fixed)) 0) (set why (bit-or why (er-positioned))))
     (if (> (bit-and b (eb-abs)) 0)
       (let [^I32 cb (ew-cb tree i)]
@@ -440,3 +450,69 @@
       (do (if (!= (ew-at tree (cells-at units (* u (ew-unit-stride))) (ew-f-class)) (ec-row)) (return 0))
           (set u (+ u 1))))
     (return 1)))
+
+;; ------------------------------------------------- EW5's admission (D1897)
+;; THE GENERAL PATH'S RULE (owner decision 1: windowed only above the size
+;; threshold). A document goes through EW5's window loop when its units have
+;; no reason, its document no reason but the size estimate, and its skeleton
+;; none but the two that a skeleton laid out again in every window carries
+;; the same way the generator's frame does (D1818): a `string-set` or running
+;; element there, and a named page there. Above the threshold: the units'
+;; census weight past `eager-window-pages` pages of `ew-page-weight`.
+
+(defn ^:pub ^I32 ew-skeleton-carried [] (return (bit-or (er-strings) (er-page))))
+
+(defn ^:pub ^I32 ew-admits [^Cells out]
+  (comment "`out` is `ew-reasons`'s: 1 when EW5's loop takes the document,")
+  (comment "the threshold apart (`ew-over`).")
+  (if (< (cells-len out) 4) (return 0))
+  (if (!= (cells-at out 0) 0) (return 0))
+  (if (!= (bit-and (cells-at out 1) (- -1 (ew-skeleton-carried))) 0) (return 0))
+  (if (!= (bit-and (cells-at out 2) (- -1 (er-small))) 0) (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 ew-over-pages [^I32 weight ^I32 pages]
+  (comment "Is `weight` above `pages` pages of census weight. A threshold past")
+  (comment "what an I32 weight can reach (the setting's most, 1,000,000 pages,")
+  (comment "is 2.9e9 of weight) is never passed: the product would wrap")
+  (comment "negative and window every document (D1897).")
+  (if (> pages (quot 2147483647 (ew-page-weight))) (return 0))
+  (if (> weight (* pages (ew-page-weight))) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ew-over [^I32 weight]
+  (comment "Owner decision 1 (2026-12-24): above `eager-window-pages` pages of")
+  (comment "census weight; the setting 0 windows every admitted document.")
+  (return (ew-over-pages weight (sk-of (sk-eager-window-pages)))))
+
+(defn ^I32 ew-at-word [^Blob b ^I32 i ^I32 w0 ^I32 w1 ^I32 w2 ^I32 w3 ^I32 w4 ^I32 n]
+  (comment "The first n (at most five) of the bytes w0.. at i.")
+  (if (> (+ i n) (blob-len b)) (return 0))
+  (if (and (> n 0) (!= (blob-u8 b i) w0)) (return 0))
+  (if (and (> n 1) (!= (blob-u8 b (+ i 1)) w1)) (return 0))
+  (if (and (> n 2) (!= (blob-u8 b (+ i 2)) w2)) (return 0))
+  (if (and (> n 3) (!= (blob-u8 b (+ i 3)) w3)) (return 0))
+  (if (and (> n 4) (!= (blob-u8 b (+ i 4)) w4)) (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 ew-page-sides [^Blob lower]
+  (comment "`ed-page-sides`: an `@page` prelude (up to its `{` or `;`) in")
+  (comment "ASCII-lowered style text naming `:left`, `:right`, `:blank` or")
+  (comment "`:nth(` -- a page's side or number would then be the window's,")
+  (comment "not the document's.")
+  (let [^I32 n (blob-len lower) ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (ew-at-word lower i 64 112 97 103 101 5) 1)
+            (let [^:mut ^I32 j (+ i 5) ^:mut ^I32 going 1]
+              (while (and (== going 1) (< j n))
+                (let [^I32 ch (blob-u8 lower j)]
+                  (if (or (== ch 123) (== ch 59))
+                    (set going 0)
+                    (do (if (== ch 58)
+                          (do (if (== (ew-at-word lower (+ j 1) 108 101 102 116 0 4) 1) (return 1))
+                              (if (== (ew-at-word lower (+ j 1) 114 105 103 104 116 5) 1) (return 1))
+                              (if (== (ew-at-word lower (+ j 1) 98 108 97 110 107 5) 1) (return 1))
+                              (if (== (ew-at-word lower (+ j 1) 110 116 104 40 0 4) 1) (return 1))))
+                        (set j (+ j 1))))))))
+          (set i (+ i 1))))
+    (return 0)))

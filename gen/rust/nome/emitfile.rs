@@ -1319,7 +1319,46 @@ pub(crate) fn ef_merge_map(mut cmap: &mut crate::port::Cells, uni: &mut crate::p
         crate::port::cells_push(cmap, cut + 1);
         crate::port::cells_append(cmap, joined, 0, crate::port::cells_len(joined));
     }
-    return 0;
+    return cut;
+}
+pub fn ef_plain_collision(mut sim: &mut crate::port::Cells, uni: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells) -> i32 {
+    // EW5 (D1898): the window's pairs merged into `sim` as the writer
+    // merges them (`ef-merge-map`); at the last window, the raw glyph
+    // whose last body pair and first margin pair meet in the whole
+    // document's map -- one run of two characters to `tp-plain-index`,
+    // so no plain glyph -- or -1. Earlier windows answer -2.
+    let cut: i32 = ef_merge_map(sim, uni, cursor_state);
+    if pl_last(cursor_state) == 0 {
+        return -2;
+    }
+    if (cut >= 2) && (cut < crate::port::cells_len(sim)) {
+        if crate::port::cells_at(sim, cut - 2) == crate::port::cells_at(sim, cut) {
+            return crate::port::cells_at(sim, cut);
+        }
+    }
+    return -1;
+}
+pub fn ef_plain_body_last(mut sim: &mut crate::port::Cells, uni: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells) -> i32 {
+    // EW5 (D1898): a count pass's window pairs (its body's: cell 15 is
+    // their end) merged into `sim`; at the last window, the raw glyph of
+    // the whole document's last body pair, or -1. Earlier windows -2.
+    let cut: i32 = ef_merge_map(sim, uni, cursor_state);
+    if pl_last(cursor_state) == 0 {
+        return -2;
+    }
+    if cut >= 2 {
+        return crate::port::cells_at(sim, cut - 2);
+    }
+    return -1;
+}
+pub fn ef_plain_margin_first(uni: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells) -> i32 {
+    // EW5 (D1898): the raw glyph of a window's first margin pair (the
+    // whole document's, for its last window), or -1.
+    let at: i32 = crate::port::cells_at(cursor_state, 15);
+    if (at >= 0) && (at < crate::port::cells_len(uni)) {
+        return crate::port::cells_at(uni, at);
+    }
+    return -1;
 }
 pub fn ef_emit_job(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], uni: &mut crate::port::Cells, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, baseurl: &[u8], links: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, preferences: &mut crate::port::Cells, job: &mut crate::port::Cells, kids: &mut crate::port::Cells, pgen: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, recipe: &mut crate::port::Cells, font_sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells) -> i32 {
     return ef_step(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limit_budget, preferences, job, kids, pgen, gcx, state, recipe, font_sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());

@@ -1060,8 +1060,36 @@
     (if (== (pl-last cursor-state) 1)
       (cells-swap joined cmap)
       (do (cells-drop cmap 0) (cells-push cmap (+ cut 1))
-          (cells-append cmap joined 0 (cells-len joined)))))
-  (return 0))
+          (cells-append cmap joined 0 (cells-len joined))))
+    (return cut)))
+
+(defn ^:pub ^I32 ef-plain-collision [^:mut ^Cells sim ^Cells uni ^Cells cursor-state]
+  (comment "EW5 (D1898): the window's pairs merged into `sim` as the writer")
+  (comment "merges them (`ef-merge-map`); at the last window, the raw glyph")
+  (comment "whose last body pair and first margin pair meet in the whole")
+  (comment "document's map -- one run of two characters to `tp-plain-index`,")
+  (comment "so no plain glyph -- or -1. Earlier windows answer -2.")
+  (let [^I32 cut (ef-merge-map sim uni cursor-state)]
+    (if (== (pl-last cursor-state) 0) (return -2))
+    (if (and (>= cut 2) (< cut (cells-len sim)))
+      (if (== (cells-at sim (- cut 2)) (cells-at sim cut)) (return (cells-at sim cut))))
+    (return -1)))
+
+(defn ^:pub ^I32 ef-plain-body-last [^:mut ^Cells sim ^Cells uni ^Cells cursor-state]
+  (comment "EW5 (D1898): a count pass's window pairs (its body's: cell 15 is")
+  (comment "their end) merged into `sim`; at the last window, the raw glyph of")
+  (comment "the whole document's last body pair, or -1. Earlier windows -2.")
+  (let [^I32 cut (ef-merge-map sim uni cursor-state)]
+    (if (== (pl-last cursor-state) 0) (return -2))
+    (if (>= cut 2) (return (cells-at sim (- cut 2))))
+    (return -1)))
+
+(defn ^:pub ^I32 ef-plain-margin-first [^Cells uni ^Cells cursor-state]
+  (comment "EW5 (D1898): the raw glyph of a window's first margin pair (the")
+  (comment "whole document's, for its last window), or -1.")
+  (let [^I32 at (cells-at cursor-state 15)]
+    (if (and (>= at 0) (< at (cells-len uni))) (return (cells-at uni at)))
+    (return -1)))
 
 (declarefn ef-emit-held)
 

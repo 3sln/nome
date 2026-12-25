@@ -3647,9 +3647,23 @@ func (e *Engine) renderWith(source string, m Medium, memo *genMemo) []byte {
 	if e.renderEager(&windowed, false, source, m) {
 		return windowed.Bytes()
 	}
-	d := e.expandAs(source, true, memo)
-	d.renderOwned = true
-	d.resolve(e)
+	// EW5 (D1897): any other eager document above the threshold that the
+	// census admits, a window at a time from one resident DOM. One it
+	// refuses is projected from the document it prepared.
+	var d *Document
+	if e.unitsScreen(source) {
+		var units bytes.Buffer
+		ok, _, prepared := e.renderUnits(&units, false, source, m, 0, false)
+		if ok {
+			return units.Bytes()
+		}
+		d = prepared
+	}
+	if d == nil {
+		d = e.expandAs(source, true, memo)
+		d.renderOwned = true
+		d.resolve(e)
+	}
 	p := e.project(d, m)
 	// D1462: what a `Packs` obtained for this render's warnings, registered
 	// on a copy of the config, and the document rendered again by it. With
@@ -3799,6 +3813,9 @@ func (e *Engine) projectOnce(d *Document, m Medium) *Projection {
 		placed, windows, texts, runs, uni, out, info, d.cw[8], d.cdt, d.cw[3],
 		d.cw[4], d.pgen, d.pimg, d.gcx, d.style, d.styleIndex, d.cnames, d.ctext, geo, rootBox, m.Inline, m.FirstRoom, m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize,
 		d.utShare[1], d.cfg.ViewportWidth, d.cfg.ViewportHeight, d.vp, d.cssImageTable(), skeys, spics, owned, st, sum)
+	if d.gens != nil && d.gens.window != nil {
+		d.gens.window.uni = uni
+	}
 	if port.CellsLen(info) == 0 {
 		return nil
 	}
@@ -3933,9 +3950,19 @@ func (e *Engine) renderTo(w io.Writer, source string, m Medium, memo *genMemo) {
 	if e.renderWindows(w, true, source, m, memo) || e.renderEager(w, true, source, m) {
 		return
 	}
-	d := e.expandAs(source, true, memo)
-	d.renderOwned = true
-	d.resolve(e)
+	var d *Document
+	if e.unitsScreen(source) {
+		ok, _, prepared := e.renderUnits(w, true, source, m, 0, false)
+		if ok {
+			return
+		}
+		d = prepared
+	}
+	if d == nil {
+		d = e.expandAs(source, true, memo)
+		d.renderOwned = true
+		d.resolve(e)
+	}
 	p := e.project(d, m)
 	if next := e.packed(p); next != nil {
 		next.renderTo(w, source, m, memo)

@@ -15,10 +15,10 @@
                                   ec-none ec-text ec-block ec-table ec-group ec-header ec-row ec-other
                                   ec-intrinsic
                                   eb-cb eb-abs eb-fixed eb-float eb-page-float eb-strings eb-forward eb-link
-                                  eb-form eb-container eb-page eb-multicol
+                                  eb-form eb-container eb-page eb-multicol eb-flow
                                   ed-not-owned ed-page-sides ed-tagged ed-margin-pages
                                   er-not-owned er-small er-forward er-link er-page-float er-float er-strings
-                                  er-intrinsic er-positioned er-page er-big-unit er-structure er-container
+                                  er-intrinsic er-positioned er-page er-big-unit er-structure er-container er-flow
                                   ew-tree ew-sums ew-spine ew-units ew-unit-stride ew-reasons ew-ew2-shape
                                   ew-lifted]]
            [kin.lang :refer [defn return let set while if do comment
@@ -296,6 +296,7 @@
   (assert-eq (feature (eb-page) 3) (er-page) "a named page")
   (assert-eq (feature (eb-form) 3) (er-structure) "a form control")
   (assert-eq (feature (eb-container) 3) (er-container) "a query container")
+  (assert-eq (feature (eb-flow) 3) (er-flow) "a line clamp or a root block-start margin")
   (assert-eq (feature (eb-fixed) 3) (er-positioned) "a fixed box")
   (assert-eq (feature (eb-abs) 3) (er-positioned) "an absolute box with the initial containing block")
   (assert-eq (feature (+ (eb-abs) (eb-cb)) 3) (er-positioned)

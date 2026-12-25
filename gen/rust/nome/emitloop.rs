@@ -1849,7 +1849,7 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
             replay = ep_project_oracle(placed, frags, windows, texts, runs, odir, oshapes, obands, otexts, opacked);
         }
         if (replay == 1) || (rd_indexed(placed) == 1) {
-            tp_plain_index(uni, ckeys, cvals);
+            tp_plain_index(uni, ckeys, cvals, pl_plain_cut(cursor_state), pl_plain_force(cursor_state));
         }
         pw_buckets(recipe, boxes, buckets);
         pf_paint_boxes(boxes, kids, nodes, t, rows, lens, &mut crate::port::Cells::new(), order);

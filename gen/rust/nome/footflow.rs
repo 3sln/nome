@@ -1516,6 +1516,22 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                                 crate::port::cells_push(splits, page + 1);
                             }
                         }
+                        // EW5 (D1897): a block spine, written -2 - box. Two cells
+                        // a page end: the next page, and the spine's child it starts
+                        // with from that child's beginning, or -1 where it starts
+                        // inside one (or outside the spine).
+                        if watched_grid < -1 {
+                            let ew_sp: i32 = -2 - watched_grid;
+                            let ew_at: i32 = bl_token_at(tokens, ew_sp);
+                            let mut ew_fresh: i32 = ew_at;
+                            if (ew_at < 0) || ((ew_at >= bl_split_base()) || (ew_at >= bx_at(boxes, ew_sp, bf_count()))) {
+                                ew_fresh = -1;
+                            } else if bl_token_at(tokens, bx_kid(boxes, kids, ew_sp, ew_at)) != fr_complete() {
+                                ew_fresh = -1;
+                            }
+                            crate::port::cells_push(splits, page + 1);
+                            crate::port::cells_push(splits, ew_fresh);
+                        }
                         if tracks == 0 {
                             rd_pend_summary(frags, tokens, boxes, kids, mark, root, tlog, transformed);
                         }

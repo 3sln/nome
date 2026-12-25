@@ -695,7 +695,7 @@ func pjCarryRoot(brk *port.Cells, broot int32, carry int32) int32 {
 	return 1
 }
 
-func PjPageGeometry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, model *port.Cells, pgen *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, brk *port.Cells, notes *port.Cells, ptext *port.Bytes, pnames *port.Cells, pused *port.Cells, pcache *port.Cells, pgroups *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, carry int32) int32 {
+func PjPageGeometry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, model *port.Cells, pgen *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, brk *port.Cells, notes *port.Cells, ptext *port.Bytes, pnames *port.Cells, pused *port.Cells, pcache *port.Cells, pgroups *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, carry int32, named int32) int32 {
 	// The page geometry rows a projection takes (D1124): the break
 	// values, carried to where they can happen (D1068: a first child's
 	// `break-before` and a last child's `break-after` are its
@@ -713,6 +713,12 @@ func PjPageGeometry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text
 	layoutbreak.LbFill(boxes, kids, nodes, t, rows, brk)
 	footflow.FlInit(boxes, nodes, text, pgen, t, rows, facts, notes)
 	flow = PjFlow(notes, style, cpg, brk)
+	// EW5 (D1897): `named` 1 takes the named-page flow whatever the
+	// document declares -- a block window's, whose cuts, carried glyph
+	// order and one-layout proof are that flow's (D1818).
+	if named == 1 {
+		flow = 1
+	}
 	layoutbreak.LbBlankBlocks(boxes, kids, nodes, text, t, rows, blank)
 	port.CellsDrop(pgroups, 0)
 	if flow == 1 {
@@ -797,7 +803,7 @@ func PjViewport(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *po
 		port.CellsPush(vfacts, factsV[c])
 		c += 1
 	}
-	PjPageGeometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vpgroups, vgeo, broot, inline, firstRoom, nextRoom, mode, dir, root, carry)
+	PjPageGeometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vpgroups, vgeo, broot, inline, firstRoom, nextRoom, mode, dir, root, carry, 0)
 	PjFirstArea(vgeo, mode, varea)
 	if (cssvalues.VpWidth(vp, vw) != port.CellsAt(varea, 0)) || (cssvalues.VpHeight(vp, vh) != port.CellsAt(varea, 1)) {
 		changed = 1
@@ -2545,33 +2551,33 @@ func pjTextFinalOk(boxes *port.Cells, model *port.Cells, rows *port.Cells, shape
 	pabsV := pabs.V
 	pfixedV := pfixed.V
 	if flow != 1 {
-		return 0
+		return -1
 	}
 	if pvary != 0 {
-		return 0
+		return -2
 	}
 	if int32(len(shapesV)) > 0 {
-		return 0
+		return -3
 	}
 	if pageref.XpCount(xsave) > 0 {
-		return 0
+		return -4
 	}
 	if footnote.FnRecordCount(notes) > 0 {
-		return 0
+		return -5
 	}
 	if (int32(len(pabsV)) > 0) || (int32(len(pfixedV)) > 0) {
-		return 0
+		return -6
 	}
 	if usedtext.UtSparseCount(rows, usedtext.UsFloatReference()) > 0 {
-		return 0
+		return -7
 	}
 	var b int32 = 0
 	for b < boxtree.BxCount(boxes) {
 		if blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0 {
-			return 0
+			return -8
 		}
 		if (boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) && (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow()) {
-			return 0
+			return -9
 		}
 		b += 1
 	}
@@ -2953,7 +2959,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	if broot >= 0 {
 		relem = boxtree.BxAt(boxes, broot, boxtree.BfEl())
 	}
-	pfirst = PjPageGeometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, pgroups, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, carry)
+	pfirst = PjPageGeometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, pgroups, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, carry, pull.PlNamed(cursorState))
 	if port.CellsLen(pcache) > 0 {
 		flow = 1
 	}
@@ -3171,6 +3177,29 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			moved += pjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir)
 			pass += 1
 		}
+		// EW5 (D1897): A BLOCK WINDOW WITH NO PASS AFTER THE FIRST runs
+		// the foreseen last pass once more, the one that marks the
+		// window's body glyphs for the writer (D1818's cell 14). It breaks
+		// every paragraph as the first did (D1743: a foreseen pass costs
+		// time, never bytes); only a window's projection takes it.
+		if ((textFinal == 0) && (pass == 0)) && (pull.PlNamed(cursorState) == 1) {
+			if pjTextFinalOk(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary) == 1 {
+				var wstream *port.Cells = port.NewCells()
+				pjClearText(lines, heights, texts, runs, uni, atomics)
+				textpass.TpTextPassFinal(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, owned, wstream, cursorState)
+				if port.CellsLen(wstream) > 0 {
+					port.CellsSwap(runs, wstream)
+					port.CellsRelease(wstream)
+					port.CellsTrim(runs)
+					encoded = 1
+					if running.RnBgOracle() == 1 {
+						pjwindow.PwRestore(texts, runs)
+						encoded = 0
+					}
+				}
+				textFinal = 1
+			}
+		}
 		// AND A PERCENTAGE UNDER A SHRUNK BOX IS OF ITS WIDTH NOW (D1258,
 		// CD25): settled once the widths are, and the text measured again
 		// -- one more pass of the loop's body -- only when one moved.
@@ -3249,7 +3278,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		encoded = 1
 	}
 	if int32(len(cursorStateV)) > 0 {
-		watchedGrid = pull.PlGrid(boxes)
+		watchedGrid = pull.PlWatched(cursorState, boxes)
 	}
 	round.RdBandsBegin(hist, hix)
 	for going == 1 {
@@ -3512,10 +3541,13 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			cursorStateV[8] = pull.PlLayoutFeedback()
 			return 0
 		}
-		if pull.PlPages(cursorState, boxes, model, out, port.CellsLen(pagefrags), splits) == 0 {
+		if pull.PlPages(cursorState, boxes, kids, model, out, port.CellsLen(pagefrags), splits) == 0 {
 			return 0
 		}
+		// EW5 (D1898): a count pass's glyph pairs are its body's alone,
+		// which the loop merges as the writer will (`ef-plain-body-last`).
 		if pull.PlPhase(cursorState) == 1 {
+			cursorStateV[15] = port.CellsLen(uni)
 			return port.CellsLen(pagefrags)
 		}
 	}
@@ -3964,7 +3996,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			port.CellsTrim(runs)
 		}
 	} else {
-		textpass.TpPlainClusters(texts, runs, uni, boxtree.BxCount(boxes))
+		textpass.TpPlainClusters(texts, runs, uni, boxtree.BxCount(boxes), pull.PlPlainCut(cursorState), pull.PlPlainForce(cursorState))
 	}
 	// AND THE DOCUMENT'S TEXT AS THE PROJECTION FOUND IT (D1113).
 	pageref.XpEnd(nodes, text, xsave)

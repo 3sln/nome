@@ -21,7 +21,7 @@
 ;; them, so the glyphs and alphas are read off each tape as it is made --
 ;; the same tapes, read in the same order, so the same lists.
 (ns nome.emitloop
-  (:require [nome.pull :refer [pl-skip pl-stop pl-offset]] [nome.formpaint :refer [fp-build fp-shells fp-fields fp-field-of fp-alternate]]
+  (:require [nome.pull :refer [pl-skip pl-stop pl-offset pl-plain-cut pl-plain-force]] [nome.formpaint :refer [fp-build fp-shells fp-fields fp-field-of fp-alternate]]
             [nome.layoutfill :refer [lo-order-ranks]]
             [nome.acroform :refer [af-widgets af-w af-w-set af-button afw-page afw-el afw-kind afw-x afw-y afw-w afw-h afw-box
                                    afw-cur-at afw-cur-len afw-alt-at afw-alt-len afw-da-size afw-da-colour afw-da-font af-margin]]
@@ -1518,7 +1518,7 @@
       (let [^Cells order (new-cells) ^Cells ranks (new-cells)]
         (if (== (rn-bg-oracle) 1)
           (set replay (ep-project-oracle placed frags windows texts runs odir oshapes obands otexts opacked)))
-        (if (or (== replay 1) (== (rd-indexed placed) 1)) (tp-plain-index uni ckeys cvals))
+        (if (or (== replay 1) (== (rd-indexed placed) 1)) (tp-plain-index uni ckeys cvals (pl-plain-cut cursor-state) (pl-plain-force cursor-state)))
         (pw-buckets recipe boxes buckets)
         (pf-paint-boxes boxes kids nodes t rows lens (new-cells) order)
         (lo-order-ranks boxes kids t rows ranks)

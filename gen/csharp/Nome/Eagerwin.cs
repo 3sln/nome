@@ -86,6 +86,9 @@ internal static class Eagerwin {
     public static int EbMulticol() {
         return 2048;
     }
+    public static int EbFlow() {
+        return 4096;
+    }
     public static int EdNotOwned() {
         return 1;
     }
@@ -137,8 +140,11 @@ internal static class Eagerwin {
     public static int ErContainer() {
         return 4096;
     }
+    public static int ErFlow() {
+        return 8192;
+    }
     public static int ErLast() {
-        return 4096;
+        return 8192;
     }
     public static int EwSlice(int reason) {
         // The slice of BG2b-4b that lifts a reason (D1866 §5), 0 where none
@@ -550,6 +556,9 @@ internal static class Eagerwin {
         if ((b & EbContainer()) > 0) {
             why |= ErContainer();
         }
+        if ((b & EbFlow()) > 0) {
+            why |= ErFlow();
+        }
         if ((b & EbFixed()) > 0) {
             why |= ErPositioned();
         }
@@ -656,5 +665,103 @@ internal static class Eagerwin {
             u += 1;
         }
         return 1;
+    }
+    public static int EwSkeletonCarried() {
+        return ErStrings() | ErPage();
+    }
+    public static int EwAdmits(Port.Cells @out) {
+        // `out` is `ew-reasons`'s: 1 when EW5's loop takes the document,
+        // the threshold apart (`ew-over`).
+        if (Port.CellsLen(@out) < 4) {
+            return 0;
+        }
+        if (Port.CellsAt(@out, 0) != 0) {
+            return 0;
+        }
+        if ((Port.CellsAt(@out, 1) & (-1 - EwSkeletonCarried())) != 0) {
+            return 0;
+        }
+        if ((Port.CellsAt(@out, 2) & (-1 - ErSmall())) != 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int EwOverPages(int weight, int pages) {
+        // Is `weight` above `pages` pages of census weight. A threshold past
+        // what an I32 weight can reach (the setting's most, 1,000,000 pages,
+        // is 2.9e9 of weight) is never passed: the product would wrap
+        // negative and window every document (D1897).
+        if (pages > (2147483647 / EwPageWeight())) {
+            return 0;
+        }
+        if (weight > (pages * EwPageWeight())) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int EwOver(int weight) {
+        // Owner decision 1 (2026-12-24): above `eager-window-pages` pages of
+        // census weight; the setting 0 windows every admitted document.
+        return EwOverPages(weight, Settings.SkOf(Settings.SkEagerWindowPages()));
+    }
+    internal static int EwAtWord(byte[] b, int i, int w0, int w1, int w2, int w3, int w4, int n) {
+        // The first n (at most five) of the bytes w0.. at i.
+        if ((i + n) > Port.BlobLen(b)) {
+            return 0;
+        }
+        if ((n > 0) && (Port.BlobU8(b, i) != w0)) {
+            return 0;
+        }
+        if ((n > 1) && (Port.BlobU8(b, i + 1) != w1)) {
+            return 0;
+        }
+        if ((n > 2) && (Port.BlobU8(b, i + 2) != w2)) {
+            return 0;
+        }
+        if ((n > 3) && (Port.BlobU8(b, i + 3) != w3)) {
+            return 0;
+        }
+        if ((n > 4) && (Port.BlobU8(b, i + 4) != w4)) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int EwPageSides(byte[] lower) {
+        // `ed-page-sides`: an `@page` prelude (up to its `{` or `;`) in
+        // ASCII-lowered style text naming `:left`, `:right`, `:blank` or
+        // `:nth(` -- a page's side or number would then be the window's,
+        // not the document's.
+        int n = Port.BlobLen(lower);
+        int i = 0;
+        while (i < n) {
+            if (EwAtWord(lower, i, 64, 112, 97, 103, 101, 5) == 1) {
+                int j = i + 5;
+                int going = 1;
+                while ((going == 1) && (j < n)) {
+                    int ch = Port.BlobU8(lower, j);
+                    if ((ch == 123) || (ch == 59)) {
+                        going = 0;
+                    } else {
+                        if (ch == 58) {
+                            if (EwAtWord(lower, j + 1, 108, 101, 102, 116, 0, 4) == 1) {
+                                return 1;
+                            }
+                            if (EwAtWord(lower, j + 1, 114, 105, 103, 104, 116, 5) == 1) {
+                                return 1;
+                            }
+                            if (EwAtWord(lower, j + 1, 98, 108, 97, 110, 107, 5) == 1) {
+                                return 1;
+                            }
+                            if (EwAtWord(lower, j + 1, 110, 116, 104, 40, 0, 4) == 1) {
+                                return 1;
+                            }
+                        }
+                        j += 1;
+                    }
+                }
+            }
+            i += 1;
+        }
+        return 0;
     }
 }

@@ -632,7 +632,7 @@ pub(crate) fn pj_carry_root(mut brk: &mut crate::port::Cells, broot: i32, carry:
     crate::port::cells_set(brk, at, carry);
     return 1;
 }
-pub fn pj_page_geometry(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, model: &mut crate::port::Cells, pgen: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut notes: &mut crate::port::Cells, mut ptext: &mut Vec<u8>, mut pnames: &mut crate::port::Cells, mut pused: &mut crate::port::Cells, mut pcache: &mut crate::port::Cells, mut pgroups: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32, carry: i32) -> i32 {
+pub fn pj_page_geometry(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, model: &mut crate::port::Cells, pgen: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut notes: &mut crate::port::Cells, mut ptext: &mut Vec<u8>, mut pnames: &mut crate::port::Cells, mut pused: &mut crate::port::Cells, mut pcache: &mut crate::port::Cells, mut pgroups: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32, carry: i32, named: i32) -> i32 {
     // The page geometry rows a projection takes (D1124): the break
     // values, carried to where they can happen (D1068: a first child's
     // `break-before` and a last child's `break-after` are its
@@ -650,6 +650,12 @@ pub fn pj_page_geometry(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     lb_fill(boxes, kids, nodes, t, rows, brk);
     fl_init(boxes, nodes, text, pgen, t, rows, facts, notes);
     flow = pj_flow(notes, style, cpg, brk);
+    // EW5 (D1897): `named` 1 takes the named-page flow whatever the
+    // document declares -- a block window's, whose cuts, carried glyph
+    // order and one-layout proof are that flow's (D1818).
+    if named == 1 {
+        flow = 1;
+    }
     lb_blank_blocks(boxes, kids, nodes, text, t, rows, blank);
     crate::port::cells_drop(pgroups, 0);
     if flow == 1 {
@@ -731,7 +737,7 @@ pub fn pj_viewport(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells
         crate::port::cells_push(vfacts, crate::port::cells_at(facts, c));
         c += 1;
     }
-    pj_page_geometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vpgroups, vgeo, broot, inline, first_room, next_room, mode, dir, root, carry);
+    pj_page_geometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vpgroups, vgeo, broot, inline, first_room, next_room, mode, dir, root, carry, 0);
     pj_first_area(vgeo, mode, varea);
     if (vp_width(vp, vw) != crate::port::cells_at(varea, 0)) || (vp_height(vp, vh) != crate::port::cells_at(varea, 1)) {
         changed = 1;
@@ -2377,33 +2383,33 @@ pub(crate) fn pj_one_layout(boxes: &mut crate::port::Cells, model: &mut crate::p
 }
 pub(crate) fn pj_text_final_ok(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, rows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, xsave: &mut crate::port::Cells, notes: &mut crate::port::Cells, pabs: &mut crate::port::Cells, pfixed: &mut crate::port::Cells, flow: i32, pvary: i32) -> i32 {
     if flow != 1 {
-        return 0;
+        return -1;
     }
     if pvary != 0 {
-        return 0;
+        return -2;
     }
     if crate::port::cells_len(shapes) > 0 {
-        return 0;
+        return -3;
     }
     if xp_count(xsave) > 0 {
-        return 0;
+        return -4;
     }
     if fn_record_count(notes) > 0 {
-        return 0;
+        return -5;
     }
     if (crate::port::cells_len(pabs) > 0) || (crate::port::cells_len(pfixed) > 0) {
-        return 0;
+        return -6;
     }
     if ut_sparse_count(rows, us_float_reference()) > 0 {
-        return 0;
+        return -7;
     }
     let mut b: i32 = 0;
     while b < bx_count(boxes) {
         if bm_at(model, b, bm_float()) != 0 {
-            return 0;
+            return -8;
         }
         if (bx_at(boxes, b, bf_outer()) == ot_inline()) && (bx_at(boxes, b, bf_inner()) != it_flow()) {
-            return 0;
+            return -9;
         }
         b += 1;
     }
@@ -2759,7 +2765,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     if broot >= 0 {
         relem = bx_at(boxes, broot, bf_el());
     }
-    pfirst = pj_page_geometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, pgroups, geo, broot, inline, first_room, next_room, mode, dir, root, carry);
+    pfirst = pj_page_geometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, pgroups, geo, broot, inline, first_room, next_room, mode, dir, root, carry, pl_named(cursor_state));
     if crate::port::cells_len(pcache) > 0 {
         flow = 1;
     }
@@ -2977,6 +2983,29 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             moved += pj_abs_widths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
             pass += 1;
         }
+        // EW5 (D1897): A BLOCK WINDOW WITH NO PASS AFTER THE FIRST runs
+        // the foreseen last pass once more, the one that marks the
+        // window's body glyphs for the writer (D1818's cell 14). It breaks
+        // every paragraph as the first did (D1743: a foreseen pass costs
+        // time, never bytes); only a window's projection takes it.
+        if ((text_final == 0) && (pass == 0)) && (pl_named(cursor_state) == 1) {
+            if pj_text_final_ok(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary) == 1 {
+                let wstream: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                pj_clear_text(lines, heights, texts, runs, uni, atomics);
+                tp_text_pass_final(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, owned, wstream, cursor_state);
+                if crate::port::cells_len(wstream) > 0 {
+                    crate::port::cells_swap(runs, wstream);
+                    crate::port::cells_release(wstream);
+                    crate::port::cells_trim(runs);
+                    encoded = 1;
+                    if rn_bg_oracle() == 1 {
+                        pw_restore(texts, runs);
+                        encoded = 0;
+                    }
+                }
+                text_final = 1;
+            }
+        }
         // AND A PERCENTAGE UNDER A SHRUNK BOX IS OF ITS WIDTH NOW (D1258,
         // CD25): settled once the widths are, and the text measured again
         // -- one more pass of the loop's body -- only when one moved.
@@ -3055,7 +3084,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         encoded = 1;
     }
     if crate::port::cells_len(cursor_state) > 0 {
-        watched_grid = pl_grid(boxes);
+        watched_grid = pl_watched(cursor_state, boxes);
     }
     rd_bands_begin(hist, hix);
     while going == 1 {
@@ -3318,10 +3347,13 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             crate::port::cells_set(cursor_state, 8, pl_layout_feedback());
             return 0;
         }
-        if pl_pages(cursor_state, boxes, model, out, crate::port::cells_len(pagefrags), splits) == 0 {
+        if pl_pages(cursor_state, boxes, kids, model, out, crate::port::cells_len(pagefrags), splits) == 0 {
             return 0;
         }
+        // EW5 (D1898): a count pass's glyph pairs are its body's alone,
+        // which the loop merges as the writer will (`ef-plain-body-last`).
         if pl_phase(cursor_state) == 1 {
+            crate::port::cells_set(cursor_state, 15, crate::port::cells_len(uni));
             return crate::port::cells_len(pagefrags);
         }
     }
@@ -3770,7 +3802,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             crate::port::cells_trim(runs);
         }
     } else {
-        tp_plain_clusters(texts, runs, uni, bx_count(boxes));
+        tp_plain_clusters(texts, runs, uni, bx_count(boxes), pl_plain_cut(cursor_state), pl_plain_force(cursor_state));
     }
     // AND THE DOCUMENT'S TEXT AS THE PROJECTION FOUND IT (D1113).
     xp_end(nodes, text, xsave);

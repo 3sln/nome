@@ -4864,13 +4864,13 @@
           (set b (+ b 1)))))
   (return 0))
 
-(defn ^I32 tp-uni-key [^I32 key]
+(defn ^:pub ^I32 tp-uni-key [^I32 key]
   (comment "A pair's or a run's glyph key with its face always above the id:")
   (comment "a bare id is face nought's.")
   (if (< key (pa-face-key)) (return (+ key (pa-face-key))))
   (return key))
 
-(defn ^I32 tp-uni-slot [^Cells keys ^I32 key]
+(defn ^:pub ^I32 tp-uni-slot [^Cells keys ^I32 key]
   (comment "Where `key` is in the open-addressed table, or the empty slot")
   (comment "where it would go. The table is a power of two, never full.")
   (let [^I32 size (cells-len keys)
@@ -6064,10 +6064,16 @@
 ;; code -1) and drawn as a document without features draws it; every other
 ;; cluster keeps its span.
 
-(defn ^:pub ^I32 tp-plain-index [^Cells uni ^:mut ^Cells keys ^:mut ^Cells vals]
+(defn ^:pub ^I32 tp-plain-index [^Cells uni ^:mut ^Cells keys ^:mut ^Cells vals
+                                 ^I32 cut ^I32 force]
   (comment "Build once after margin layout. A window marks its own runs.")
   (comment "A glyph named twice, or as several characters,")
   (comment "or by two different characters, is no glyph's to mark.")
+  (comment "EW5 (D1898): `cut`, a pair index or -1, is where a window's body")
+  (comment "pairs end and its margin boxes' begin, which no run crosses; and")
+  (comment "`force`, a raw glyph or -1, the one whose body and margin pairs")
+  (comment "meet in the whole document's map, which a whole render reads as")
+  (comment "one glyph of two characters: a window takes the whole's verdict.")
   (let [^I32 pairs (quot (cells-len uni) 2)
         ^:mut ^I32 size 16 ^:mut ^I32 i 0]
     (if (== pairs 0) (return 0))
@@ -6078,7 +6084,7 @@
     (set i 0)
     (while (< i pairs)
       (let [^I32 raw (cells-at uni (* i 2)) ^:mut ^I32 e (+ i 1) ^:mut ^I32 v -2]
-        (while (and (< e pairs) (== (cells-at uni (* e 2)) raw)) (set e (+ e 1)))
+        (while (and (and (< e pairs) (!= e cut)) (== (cells-at uni (* e 2)) raw)) (set e (+ e 1)))
         (if (== (- e i) 1) (set v (cells-at uni (+ (* i 2) 1))))
         (let [^I32 key (tp-uni-key raw) ^I32 slot (tp-uni-slot keys key)]
           (if (>= slot 0)
@@ -6086,6 +6092,10 @@
               (do (cells-set keys slot key) (cells-set vals slot v))
               (if (!= (cells-at vals slot) v) (cells-set vals slot -2)))))
         (set i e)))
+    (if (>= force 0)
+      (let [^I32 fslot (tp-uni-slot keys (tp-uni-key force))]
+        (if (and (>= fslot 0) (== (cells-at keys fslot) (tp-uni-key force)))
+          (cells-set vals fslot -2))))
     (return pairs)))
 
 (defn ^:pub ^I32 tp-plain-mark [^Cells texts ^:mut ^Cells runs ^Cells keys ^Cells vals ^I32 n]
@@ -6130,7 +6140,8 @@
       (set b (+ b 1)))
     (return marked)))
 
-(defn ^:pub ^I32 tp-plain-clusters [^Cells texts ^:mut ^Cells runs ^Cells uni ^I32 n]
+(defn ^:pub ^I32 tp-plain-clusters [^Cells texts ^:mut ^Cells runs ^Cells uni ^I32 n
+                                    ^I32 cut ^I32 force]
   (let [^Cells keys (new-cells) ^Cells vals (new-cells)]
-    (tp-plain-index uni keys vals)
+    (tp-plain-index uni keys vals cut force)
     (return (tp-plain-mark texts runs keys vals n))))

@@ -5271,7 +5271,7 @@ pub(crate) fn tp_init_texts(mut texts: &mut crate::port::Cells, n: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn tp_uni_key(key: i32) -> i32 {
+pub fn tp_uni_key(key: i32) -> i32 {
     // A pair's or a run's glyph key with its face always above the id:
     // a bare id is face nought's.
     if key < pa_face_key() {
@@ -5279,7 +5279,7 @@ pub(crate) fn tp_uni_key(key: i32) -> i32 {
     }
     return key;
 }
-pub(crate) fn tp_uni_slot(keys: &mut crate::port::Cells, key: i32) -> i32 {
+pub fn tp_uni_slot(keys: &mut crate::port::Cells, key: i32) -> i32 {
     // Where `key` is in the open-addressed table, or the empty slot
     // where it would go. The table is a power of two, never full.
     let size: i32 = crate::port::cells_len(keys);
@@ -6440,10 +6440,15 @@ pub fn tp_text_pass_cursor(boxes: &mut crate::port::Cells, kids: &mut crate::por
     crate::port::cells_drop(rects, 0);
     return tp_text_pass_lift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 0, 1, 0, &mut crate::port::Cells::new(), consumed, trace, rects, counts, &mut crate::port::Cells::new());
 }
-pub fn tp_plain_index(uni: &mut crate::port::Cells, mut keys: &mut crate::port::Cells, mut vals: &mut crate::port::Cells) -> i32 {
+pub fn tp_plain_index(uni: &mut crate::port::Cells, mut keys: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, cut: i32, force: i32) -> i32 {
     // Build once after margin layout. A window marks its own runs.
     // A glyph named twice, or as several characters,
     // or by two different characters, is no glyph's to mark.
+    // EW5 (D1898): `cut`, a pair index or -1, is where a window's body
+    // pairs end and its margin boxes' begin, which no run crosses; and
+    // `force`, a raw glyph or -1, the one whose body and margin pairs
+    // meet in the whole document's map, which a whole render reads as
+    // one glyph of two characters: a window takes the whole's verdict.
     let pairs: i32 = crate::port::cells_len(uni) / 2;
     let mut size: i32 = 16;
     let mut i: i32 = 0;
@@ -6465,7 +6470,7 @@ pub fn tp_plain_index(uni: &mut crate::port::Cells, mut keys: &mut crate::port::
         let raw: i32 = crate::port::cells_at(uni, i * 2);
         let mut e: i32 = i + 1;
         let mut v: i32 = -2;
-        while (e < pairs) && (crate::port::cells_at(uni, e * 2) == raw) {
+        while ((e < pairs) && (e != cut)) && (crate::port::cells_at(uni, e * 2) == raw) {
             e += 1;
         }
         if (e - i) == 1 {
@@ -6482,6 +6487,12 @@ pub fn tp_plain_index(uni: &mut crate::port::Cells, mut keys: &mut crate::port::
             }
         }
         i = e;
+    }
+    if force >= 0 {
+        let fslot: i32 = tp_uni_slot(keys, tp_uni_key(force));
+        if (fslot >= 0) && (crate::port::cells_at(keys, fslot) == tp_uni_key(force)) {
+            crate::port::cells_set(vals, fslot, -2);
+        }
     }
     return pairs;
 }
@@ -6549,9 +6560,9 @@ pub fn tp_plain_mark(texts: &mut crate::port::Cells, mut runs: &mut crate::port:
     }
     return marked;
 }
-pub fn tp_plain_clusters(texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, uni: &mut crate::port::Cells, n: i32) -> i32 {
+pub fn tp_plain_clusters(texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, uni: &mut crate::port::Cells, n: i32, cut: i32, force: i32) -> i32 {
     let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let vals: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    tp_plain_index(uni, keys, vals);
+    tp_plain_index(uni, keys, vals, cut, force);
     return tp_plain_mark(texts, runs, keys, vals, n);
 }

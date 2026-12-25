@@ -1379,7 +1379,51 @@ func efMergeMap(cmap *port.Cells, uni *port.Cells, cursorState *port.Cells) int3
 		port.CellsPush(cmap, cut+1)
 		port.CellsAppend(cmap, joined, 0, port.CellsLen(joined))
 	}
-	return 0
+	return cut
+}
+
+func EfPlainCollision(sim *port.Cells, uni *port.Cells, cursorState *port.Cells) int32 {
+	// EW5 (D1898): the window's pairs merged into `sim` as the writer
+	// merges them (`ef-merge-map`); at the last window, the raw glyph
+	// whose last body pair and first margin pair meet in the whole
+	// document's map -- one run of two characters to `tp-plain-index`,
+	// so no plain glyph -- or -1. Earlier windows answer -2.
+	var cut int32 = efMergeMap(sim, uni, cursorState)
+	if pull.PlLast(cursorState) == 0 {
+		return -2
+	}
+	if (cut >= 2) && (cut < port.CellsLen(sim)) {
+		if port.CellsAt(sim, cut-2) == port.CellsAt(sim, cut) {
+			return port.CellsAt(sim, cut)
+		}
+	}
+	return -1
+}
+
+func EfPlainBodyLast(sim *port.Cells, uni *port.Cells, cursorState *port.Cells) int32 {
+	// EW5 (D1898): a count pass's window pairs (its body's: cell 15 is
+	// their end) merged into `sim`; at the last window, the raw glyph of
+	// the whole document's last body pair, or -1. Earlier windows -2.
+	var cut int32 = efMergeMap(sim, uni, cursorState)
+	if pull.PlLast(cursorState) == 0 {
+		return -2
+	}
+	if cut >= 2 {
+		return port.CellsAt(sim, cut-2)
+	}
+	return -1
+}
+
+func EfPlainMarginFirst(uni *port.Cells, cursorState *port.Cells) int32 {
+	uniV := uni.V
+	cursorStateV := cursorState.V
+	// EW5 (D1898): the raw glyph of a window's first margin pair (the
+	// whole document's, for its last window), or -1.
+	var at int32 = cursorStateV[15]
+	if (at >= 0) && (at < int32(len(uniV))) {
+		return uniV[at]
+	}
+	return -1
 }
 
 func EfEmitJob(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, recipe *port.Cells, fontSizes *port.Cells, lens *port.Cells) int32 {

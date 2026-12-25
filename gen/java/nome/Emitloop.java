@@ -1800,7 +1800,7 @@ final class Emitloop {
                 replay = epProjectOracle(placed, frags, windows, texts, runs, odir, oshapes, obands, otexts, opacked);
             }
             if ((replay == 1) || (Round.rdIndexed(placed) == 1)) {
-                Textpass.tpPlainIndex(uni, ckeys, cvals);
+                Textpass.tpPlainIndex(uni, ckeys, cvals, Pull.plPlainCut(cursorState), Pull.plPlainForce(cursorState));
             }
             Pjwindow.pwBuckets(recipe, boxes, buckets);
             Paintfill.pfPaintBoxes(boxes, kids, nodes, t, rows, lens, Port.newCells(), order);

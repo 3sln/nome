@@ -579,7 +579,7 @@ final class Projloop {
         Port.cellsSet(brk, at, carry);
         return 1;
     }
-    public static int pjPageGeometry(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells facts, Port.Cells model, Port.Cells pgen, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells brk, Port.Cells notes, Port.Bytes ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pcache, Port.Cells pgroups, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int carry) {
+    public static int pjPageGeometry(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells facts, Port.Cells model, Port.Cells pgen, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells brk, Port.Cells notes, Port.Bytes ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pcache, Port.Cells pgroups, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int carry, int named) {
         // The page geometry rows a projection takes (D1124): the break
         // values, carried to where they can happen (D1068: a first child's
         // `break-before` and a last child's `break-after` are its
@@ -597,6 +597,12 @@ final class Projloop {
         Layoutbreak.lbFill(boxes, kids, nodes, t, rows, brk);
         Footflow.flInit(boxes, nodes, text, pgen, t, rows, facts, notes);
         flow = pjFlow(notes, style, cpg, brk);
+        // EW5 (D1897): `named` 1 takes the named-page flow whatever the
+        // document declares -- a block window's, whose cuts, carried glyph
+        // order and one-layout proof are that flow's (D1818).
+        if (named == 1) {
+            flow = 1;
+        }
         Layoutbreak.lbBlankBlocks(boxes, kids, nodes, text, t, rows, blank);
         Port.cellsDrop(pgroups, 0);
         if (flow == 1) {
@@ -678,7 +684,7 @@ final class Projloop {
             Port.cellsPush(vfacts, Port.cellsAt(facts, c));
             c += 1;
         }
-        pjPageGeometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vpgroups, vgeo, broot, inline, firstRoom, nextRoom, mode, dir, root, carry);
+        pjPageGeometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vpgroups, vgeo, broot, inline, firstRoom, nextRoom, mode, dir, root, carry, 0);
         pjFirstArea(vgeo, mode, varea);
         if ((Cssvalues.vpWidth(vp, vw) != Port.cellsAt(varea, 0)) || (Cssvalues.vpHeight(vp, vh) != Port.cellsAt(varea, 1))) {
             changed = 1;
@@ -2324,33 +2330,33 @@ final class Projloop {
     }
     public static int pjTextFinalOk(Port.Cells boxes, Port.Cells model, Port.Cells rows, Port.Cells shapes, Port.Cells xsave, Port.Cells notes, Port.Cells pabs, Port.Cells pfixed, int flow, int pvary) {
         if (flow != 1) {
-            return 0;
+            return -1;
         }
         if (pvary != 0) {
-            return 0;
+            return -2;
         }
         if (Port.cellsLen(shapes) > 0) {
-            return 0;
+            return -3;
         }
         if (Pageref.xpCount(xsave) > 0) {
-            return 0;
+            return -4;
         }
         if (Footnote.fnRecordCount(notes) > 0) {
-            return 0;
+            return -5;
         }
         if ((Port.cellsLen(pabs) > 0) || (Port.cellsLen(pfixed) > 0)) {
-            return 0;
+            return -6;
         }
         if (Usedtext.utSparseCount(rows, Usedtext.usFloatReference()) > 0) {
-            return 0;
+            return -7;
         }
         int b = 0;
         while (b < Boxtree.bxCount(boxes)) {
             if (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) != 0) {
-                return 0;
+                return -8;
             }
             if ((Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) && (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itFlow())) {
-                return 0;
+                return -9;
             }
             b += 1;
         }
@@ -2706,7 +2712,7 @@ final class Projloop {
         if (broot >= 0) {
             relem = Boxtree.bxAt(boxes, broot, Boxtree.bfEl());
         }
-        pfirst = pjPageGeometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, pgroups, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, carry);
+        pfirst = pjPageGeometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, pgroups, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, carry, Pull.plNamed(cursorState));
         if (Port.cellsLen(pcache) > 0) {
             flow = 1;
         }
@@ -2924,6 +2930,29 @@ final class Projloop {
                 moved += pjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
                 pass += 1;
             }
+            // EW5 (D1897): A BLOCK WINDOW WITH NO PASS AFTER THE FIRST runs
+            // the foreseen last pass once more, the one that marks the
+            // window's body glyphs for the writer (D1818's cell 14). It breaks
+            // every paragraph as the first did (D1743: a foreseen pass costs
+            // time, never bytes); only a window's projection takes it.
+            if (((textFinal == 0) && (pass == 0)) && (Pull.plNamed(cursorState) == 1)) {
+                if (pjTextFinalOk(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary) == 1) {
+                    Port.Cells wstream = Port.newCells();
+                    pjClearText(lines, heights, texts, runs, uni, atomics);
+                    Textpass.tpTextPassFinal(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, owned, wstream, cursorState);
+                    if (Port.cellsLen(wstream) > 0) {
+                        Port.cellsSwap(runs, wstream);
+                        Port.cellsRelease(wstream);
+                        Port.cellsTrim(runs);
+                        encoded = 1;
+                        if (Running.rnBgOracle() == 1) {
+                            Pjwindow.pwRestore(texts, runs);
+                            encoded = 0;
+                        }
+                    }
+                    textFinal = 1;
+                }
+            }
             // AND A PERCENTAGE UNDER A SHRUNK BOX IS OF ITS WIDTH NOW (D1258,
             // CD25): settled once the widths are, and the text measured again
             // -- one more pass of the loop's body -- only when one moved.
@@ -3002,7 +3031,7 @@ final class Projloop {
             encoded = 1;
         }
         if (Port.cellsLen(cursorState) > 0) {
-            watchedGrid = Pull.plGrid(boxes);
+            watchedGrid = Pull.plWatched(cursorState, boxes);
         }
         Round.rdBandsBegin(hist, hix);
         while (going == 1) {
@@ -3265,10 +3294,13 @@ final class Projloop {
                 Port.cellsSet(cursorState, 8, Pull.plLayoutFeedback());
                 return 0;
             }
-            if (Pull.plPages(cursorState, boxes, model, out, Port.cellsLen(pagefrags), splits) == 0) {
+            if (Pull.plPages(cursorState, boxes, kids, model, out, Port.cellsLen(pagefrags), splits) == 0) {
                 return 0;
             }
+            // EW5 (D1898): a count pass's glyph pairs are its body's alone,
+            // which the loop merges as the writer will (`ef-plain-body-last`).
             if (Pull.plPhase(cursorState) == 1) {
+                Port.cellsSet(cursorState, 15, Port.cellsLen(uni));
                 return Port.cellsLen(pagefrags);
             }
         }
@@ -3717,7 +3749,7 @@ final class Projloop {
                 Port.cellsTrim(runs);
             }
         } else {
-            Textpass.tpPlainClusters(texts, runs, uni, Boxtree.bxCount(boxes));
+            Textpass.tpPlainClusters(texts, runs, uni, Boxtree.bxCount(boxes), Pull.plPlainCut(cursorState), Pull.plPlainForce(cursorState));
         }
         // AND THE DOCUMENT'S TEXT AS THE PROJECTION FOUND IT (D1113).
         Pageref.xpEnd(nodes, text, xsave);

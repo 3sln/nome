@@ -1493,6 +1493,22 @@ final class Footflow {
                                     Port.cellsPush(splits, page + 1);
                                 }
                             }
+                            // EW5 (D1897): a block spine, written -2 - box. Two cells
+                            // a page end: the next page, and the spine's child it starts
+                            // with from that child's beginning, or -1 where it starts
+                            // inside one (or outside the spine).
+                            if (watchedGrid < -1) {
+                                int ewSp = -2 - watchedGrid;
+                                int ewAt = Blocklayout.blTokenAt(tokens, ewSp);
+                                int ewFresh = ewAt;
+                                if ((ewAt < 0) || ((ewAt >= Blocklayout.blSplitBase()) || (ewAt >= Boxtree.bxAt(boxes, ewSp, Boxtree.bfCount())))) {
+                                    ewFresh = -1;
+                                } else if (Blocklayout.blTokenAt(tokens, Boxtree.bxKid(boxes, kids, ewSp, ewAt)) != Fragment.frComplete()) {
+                                    ewFresh = -1;
+                                }
+                                Port.cellsPush(splits, page + 1);
+                                Port.cellsPush(splits, ewFresh);
+                            }
                             if (tracks == 0) {
                                 Round.rdPendSummary(frags, tokens, boxes, kids, mark, root, tlog, transformed);
                             }

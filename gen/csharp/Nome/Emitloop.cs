@@ -1800,7 +1800,7 @@ internal static class Emitloop {
                 replay = EpProjectOracle(placed, frags, windows, texts, runs, odir, oshapes, obands, otexts, opacked);
             }
             if ((replay == 1) || (Round.RdIndexed(placed) == 1)) {
-                Textpass.TpPlainIndex(uni, ckeys, cvals);
+                Textpass.TpPlainIndex(uni, ckeys, cvals, Pull.PlPlainCut(cursorState), Pull.PlPlainForce(cursorState));
             }
             Pjwindow.PwBuckets(recipe, boxes, buckets);
             Paintfill.PfPaintBoxes(boxes, kids, nodes, t, rows, lens, Port.NewCells(), order);

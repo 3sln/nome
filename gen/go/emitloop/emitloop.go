@@ -1958,7 +1958,7 @@ func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 			replay = epProjectOracle(placed, frags, windows, texts, runs, odir, oshapes, obands, otexts, opacked)
 		}
 		if (replay == 1) || (round.RdIndexed(placed) == 1) {
-			textpass.TpPlainIndex(uni, ckeys, cvals)
+			textpass.TpPlainIndex(uni, ckeys, cvals, pull.PlPlainCut(cursorState), pull.PlPlainForce(cursorState))
 		}
 		pjwindow.PwBuckets(recipe, boxes, buckets)
 		paintfill.PfPaintBoxes(boxes, kids, nodes, t, rows, lens, port.NewCells(), order)

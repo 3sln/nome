@@ -276,7 +276,7 @@ fn test_a_cluster_the_tounicode_map_names_is_plain() {
     crate::port::cells_push(uni, 122);
     crate::port::cells_push(uni, f2 + 11);
     crate::port::cells_push(uni, 99);
-    crate::port::assert_eq(tp_plain_clusters(texts, runs, uni, 2), 1, "one cluster is plain");
+    crate::port::assert_eq(tp_plain_clusters(texts, runs, uni, 2, -1, -1), 1, "one cluster is plain");
     let m: i32 = crate::port::cells_at(texts, tx_stride() + 10) - 1;
     crate::port::assert_eq(crate::port::cells_at(runs, m), -1, "a: its pair says a");
     crate::port::assert_eq(crate::port::cells_at(runs, m + 3), 0, "not b: another pair says c");
@@ -284,5 +284,5 @@ fn test_a_cluster_the_tounicode_map_names_is_plain() {
     crate::port::assert_eq(crate::port::cells_at(runs, m + 9), 0, "not a ligature");
     crate::port::assert_eq(crate::port::cells_at(runs, m + 13), 0, "not a cluster of two glyphs");
     crate::port::assert_eq(crate::port::cells_at(runs, m + 18), 0, "not x: its face's pair says z");
-    crate::port::assert_eq(tp_plain_clusters(texts, runs, &mut crate::port::Cells::new(), 2), 0, "and with no pairs, none");
+    crate::port::assert_eq(tp_plain_clusters(texts, runs, &mut crate::port::Cells::new(), 2, -1, -1), 0, "and with no pairs, none");
 }

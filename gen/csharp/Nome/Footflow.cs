@@ -1493,6 +1493,22 @@ internal static class Footflow {
                                     Port.CellsPush(splits, page + 1);
                                 }
                             }
+                            // EW5 (D1897): a block spine, written -2 - box. Two cells
+                            // a page end: the next page, and the spine's child it starts
+                            // with from that child's beginning, or -1 where it starts
+                            // inside one (or outside the spine).
+                            if (watchedGrid < -1) {
+                                int ewSp = -2 - watchedGrid;
+                                int ewAt = Blocklayout.BlTokenAt(tokens, ewSp);
+                                int ewFresh = ewAt;
+                                if ((ewAt < 0) || ((ewAt >= Blocklayout.BlSplitBase()) || (ewAt >= Boxtree.BxAt(boxes, ewSp, Boxtree.BfCount())))) {
+                                    ewFresh = -1;
+                                } else if (Blocklayout.BlTokenAt(tokens, Boxtree.BxKid(boxes, kids, ewSp, ewAt)) != Fragment.FrComplete()) {
+                                    ewFresh = -1;
+                                }
+                                Port.CellsPush(splits, page + 1);
+                                Port.CellsPush(splits, ewFresh);
+                            }
                             if (tracks == 0) {
                                 Round.RdPendSummary(frags, tokens, boxes, kids, mark, root, tlog, transformed);
                             }

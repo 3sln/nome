@@ -370,6 +370,7 @@ fn test_each_feature_reason_fires_in_its_unit_alone() {
     crate::port::assert_eq(feature(eb_page(), 3), er_page(), "a named page");
     crate::port::assert_eq(feature(eb_form(), 3), er_structure(), "a form control");
     crate::port::assert_eq(feature(eb_container(), 3), er_container(), "a query container");
+    crate::port::assert_eq(feature(eb_flow(), 3), er_flow(), "a line clamp or a root block-start margin");
     crate::port::assert_eq(feature(eb_fixed(), 3), er_positioned(), "a fixed box");
     crate::port::assert_eq(feature(eb_abs(), 3), er_positioned(), "an absolute box with the initial containing block");
     crate::port::assert_eq(feature(eb_abs() + eb_cb(), 3), er_positioned(), "an absolute box that is its own containing block still has the initial one");

@@ -5212,7 +5212,7 @@ internal static class Textpass {
         }
         return 0;
     }
-    internal static int TpUniKey(int key) {
+    public static int TpUniKey(int key) {
         // A pair's or a run's glyph key with its face always above the id:
         // a bare id is face nought's.
         if (key < Para.PaFaceKey()) {
@@ -5220,7 +5220,7 @@ internal static class Textpass {
         }
         return key;
     }
-    internal static int TpUniSlot(Port.Cells keys, int key) {
+    public static int TpUniSlot(Port.Cells keys, int key) {
         // Where `key` is in the open-addressed table, or the empty slot
         // where it would go. The table is a power of two, never full.
         int size = Port.CellsLen(keys);
@@ -6381,10 +6381,15 @@ internal static class Textpass {
         Port.CellsDrop(rects, 0);
         return TpTextPassLift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), 0, 0, 1, 0, Port.NewCells(), consumed, trace, rects, counts, Port.NewCells());
     }
-    public static int TpPlainIndex(Port.Cells uni, Port.Cells keys, Port.Cells vals) {
+    public static int TpPlainIndex(Port.Cells uni, Port.Cells keys, Port.Cells vals, int cut, int force) {
         // Build once after margin layout. A window marks its own runs.
         // A glyph named twice, or as several characters,
         // or by two different characters, is no glyph's to mark.
+        // EW5 (D1898): `cut`, a pair index or -1, is where a window's body
+        // pairs end and its margin boxes' begin, which no run crosses; and
+        // `force`, a raw glyph or -1, the one whose body and margin pairs
+        // meet in the whole document's map, which a whole render reads as
+        // one glyph of two characters: a window takes the whole's verdict.
         int pairs = Port.CellsLen(uni) / 2;
         int size = 16;
         int i = 0;
@@ -6406,7 +6411,7 @@ internal static class Textpass {
             int raw = Port.CellsAt(uni, i * 2);
             int e = i + 1;
             int v = -2;
-            while ((e < pairs) && (Port.CellsAt(uni, e * 2) == raw)) {
+            while (((e < pairs) && (e != cut)) && (Port.CellsAt(uni, e * 2) == raw)) {
                 e += 1;
             }
             if ((e - i) == 1) {
@@ -6423,6 +6428,12 @@ internal static class Textpass {
                 }
             }
             i = e;
+        }
+        if (force >= 0) {
+            int fslot = TpUniSlot(keys, TpUniKey(force));
+            if ((fslot >= 0) && (Port.CellsAt(keys, fslot) == TpUniKey(force))) {
+                Port.CellsSet(vals, fslot, -2);
+            }
         }
         return pairs;
     }
@@ -6490,10 +6501,10 @@ internal static class Textpass {
         }
         return marked;
     }
-    public static int TpPlainClusters(Port.Cells texts, Port.Cells runs, Port.Cells uni, int n) {
+    public static int TpPlainClusters(Port.Cells texts, Port.Cells runs, Port.Cells uni, int n, int cut, int force) {
         Port.Cells keys = Port.NewCells();
         Port.Cells vals = Port.NewCells();
-        TpPlainIndex(uni, keys, vals);
+        TpPlainIndex(uni, keys, vals, cut, force);
         return TpPlainMark(texts, runs, keys, vals, n);
     }
 }

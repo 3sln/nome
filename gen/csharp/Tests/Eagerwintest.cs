@@ -370,6 +370,7 @@ public static class Eagerwintest {
         Port.AssertEq(Feature(Eagerwin.EbPage(), 3), Eagerwin.ErPage(), "a named page");
         Port.AssertEq(Feature(Eagerwin.EbForm(), 3), Eagerwin.ErStructure(), "a form control");
         Port.AssertEq(Feature(Eagerwin.EbContainer(), 3), Eagerwin.ErContainer(), "a query container");
+        Port.AssertEq(Feature(Eagerwin.EbFlow(), 3), Eagerwin.ErFlow(), "a line clamp or a root block-start margin");
         Port.AssertEq(Feature(Eagerwin.EbFixed(), 3), Eagerwin.ErPositioned(), "a fixed box");
         Port.AssertEq(Feature(Eagerwin.EbAbs(), 3), Eagerwin.ErPositioned(), "an absolute box with the initial containing block");
         Port.AssertEq(Feature(Eagerwin.EbAbs() + Eagerwin.EbCb(), 3), Eagerwin.ErPositioned(), "an absolute box that is its own containing block still has the initial one");

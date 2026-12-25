@@ -6,6 +6,7 @@ use crate::nome::boxtree::*;
 use crate::nome::breaks::*;
 use crate::nome::bulkgen::*;
 use crate::nome::display::*;
+use crate::nome::eagerwin::*;
 use crate::nome::limits::*;
 use crate::nome::pjwindow::*;
 use crate::nome::settings::*;
@@ -162,7 +163,7 @@ pub fn pl_frame(lower: &[u8], tail: &[u8]) -> i32 {
     return pl_safe(lower);
 }
 pub(crate) fn pl_head() -> i32 {
-    return 21;
+    return 25;
 }
 pub fn pl_open(mut st: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(st, 0);
@@ -202,6 +203,17 @@ pub fn pl_retries(st: &mut crate::port::Cells) -> i32 {
 }
 pub fn pl_known(st: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_at(st, 20);
+}
+pub fn pl_kind(st: &mut crate::port::Cells) -> i32 {
+    return crate::port::cells_at(st, 21);
+}
+pub fn pl_window(st: &mut crate::port::Cells) -> i32 {
+    // A window's pages: `pw-pages`, or the test-only size EW5's oracle
+    // sets to force a cut at every unit edge (D1897).
+    if crate::port::cells_at(st, 22) > 0 {
+        return crate::port::cells_at(st, 22);
+    }
+    return pw_pages();
 }
 pub(crate) fn pl_first(st: &mut crate::port::Cells) -> i32 {
     // The pass that reads the source: measure, or count where the
@@ -555,8 +567,355 @@ pub(crate) fn pl_prepare(mut st: &mut crate::port::Cells, mut summary: &mut crat
     }
     return 0;
 }
+pub fn pl_unit_start(pages: i32) -> i32 {
+    // A block window's first weight target: its pages and two more of
+    // the census's estimated weight, before a page has been measured.
+    return (pages + 2) * ew_page_weight();
+}
+pub fn pl_open_units(mut st: &mut crate::port::Cells, kind: i32, pages: i32) -> i32 {
+    // The cursor of a resident document's units: kind 1 a table's rows
+    // (measured as the generator's are), 2 a block's units (nothing to
+    // measure: the first pass is the count pass). `pages` 0 is `pw-pages`.
+    pl_open(st);
+    crate::port::cells_set(st, 21, kind);
+    crate::port::cells_set(st, 22, pages);
+    let wp: i32 = pl_window(st);
+    crate::port::cells_set(st, 12, wp * gr_rows_guess());
+    if kind == 2 {
+        crate::port::cells_set(st, 20, 3);
+        crate::port::cells_set(st, 0, 1);
+        crate::port::cells_set(st, 12, pl_unit_start(wp));
+    }
+    return 0;
+}
+pub fn pl_push_unit(mut st: &mut crate::port::Cells, v: i32) -> i32 {
+    // One resident unit's suffix cell (its count for rows, its window
+    // element for block units).
+    crate::port::cells_push(st, v);
+    if pl_resident(st) > pl_peak(st) {
+        let live: i32 = pl_resident(st);
+        crate::port::cells_set(st, 10, live);
+    }
+    return 0;
+}
+pub fn pl_units_reset(mut st: &mut crate::port::Cells, spine: i32) -> i32 {
+    // A block window's suffix, written again for each window document:
+    // dropped here, then one `pl-push-unit` a resident unit.
+    crate::port::cells_drop(st, pl_head());
+    crate::port::cells_set(st, 23, spine);
+    return 0;
+}
+pub fn pl_target(st: &mut crate::port::Cells) -> i32 {
+    return crate::port::cells_at(st, 12);
+}
+pub fn pl_plain_cut(st: &mut crate::port::Cells) -> i32 {
+    // The pair index a window's margin pairs start at, for
+    // `tp-plain-index`, once the loop has said the whole's verdict
+    // (cell 24, `pl-set-plain`); -1 otherwise.
+    if crate::port::cells_len(st) < pl_head() {
+        return -1;
+    }
+    if crate::port::cells_at(st, 24) == 0 {
+        return -1;
+    }
+    return crate::port::cells_at(st, 15) / 2;
+}
+pub fn pl_plain_force(st: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(st) < pl_head() {
+        return -1;
+    }
+    if crate::port::cells_at(st, 24) < 2 {
+        return -1;
+    }
+    return crate::port::cells_at(st, 24) - 2;
+}
+pub fn pl_set_plain(mut st: &mut crate::port::Cells, raw: i32) -> i32 {
+    // EW5 (D1898): the raw glyph whose body and margin pairs meet in
+    // the whole document's map, or -1 for none (`ef-plain-collision`).
+    crate::port::cells_set(st, 24, raw + 2);
+    return 0;
+}
+pub fn pl_named(st: &mut crate::port::Cells) -> i32 {
+    // 1 when the projection takes the named-page flow for a block
+    // window (`pj-page-geometry`'s `named`): D1818's machinery -- the
+    // split pages, the one-layout proof, the foreseen last text pass
+    // that marks the window's body glyphs -- is that flow's.
+    if crate::port::cells_len(st) < pl_head() {
+        return 0;
+    }
+    if pl_kind(st) == 2 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn pl_box_of(boxes: &mut crate::port::Cells, el: i32) -> i32 {
+    // An element's principal box: the first of its boxes in tree order
+    // (by rank: an anonymous box inside it names it too, D1667).
+    let mut b: i32 = 0;
+    let mut best: i32 = -1;
+    while b < bx_count(boxes) {
+        if bx_at(boxes, b, bf_el()) == el {
+            if (best < 0) || (bx_rank(boxes, b) < bx_rank(boxes, best)) {
+                best = b;
+            }
+        }
+        b += 1;
+    }
+    return best;
+}
+pub(crate) fn pl_unit_boxes(st: &mut crate::port::Cells, boxes: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // Each resident unit's principal box (its element's first box in
+    // tree order), or -1: one pass over the boxes, the units' elements
+    // ascending.
+    let n: i32 = pl_resident(st);
+    let mut i: i32 = 0;
+    let mut b: i32 = 0;
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_fill(out, n, -1);
+    while b < bx_count(boxes) {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        let mut lo: i32 = 0;
+        let mut hi: i32 = n;
+        while lo < hi {
+            let mid: i32 = (lo + hi) / 2;
+            if crate::port::cells_at(st, pl_head() + mid) < el {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        if (lo < n) && (crate::port::cells_at(st, pl_head() + lo) == el) {
+            let had: i32 = crate::port::cells_at(out, lo);
+            if (had < 0) || (bx_rank(boxes, b) < bx_rank(boxes, had)) {
+                crate::port::cells_set(out, lo, b);
+            }
+        }
+        b += 1;
+    }
+    while i < n {
+        if crate::port::cells_at(out, i) < 0 {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn pl_zero_start(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Are the start margins a break before `box` adjoins all zero: its
+    // own and, through every zero start edge, its first child's?
+    let mut b: i32 = r#box;
+    let mut going: i32 = 1;
+    while going == 1 {
+        if bm_at(model, b, bm_margin_block_start()) != 0 {
+            return 0;
+        }
+        going = 0;
+        if (bm_at(model, b, bm_edges_block_start()) == 0) && (bx_at(boxes, b, bf_count()) > 0) {
+            let c: i32 = bx_kid(boxes, kids, b, 0);
+            if (c >= 0) && (bx_at(boxes, c, bf_outer()) == ot_block()) {
+                b = c;
+                going = 1;
+            }
+        }
+    }
+    return 1;
+}
+pub fn pl_watched(st: &mut crate::port::Cells, boxes: &mut crate::port::Cells) -> i32 {
+    // The box whose break token the flow watches for pages that start
+    // inside a unit (`splits`): the one table's grid for rows, and for a
+    // block's units the spine's box, written -2 - box; -1 for none.
+    if pl_kind(st) == 2 {
+        let sb: i32 = pl_box_of(boxes, crate::port::cells_at(st, 23));
+        if sb < 0 {
+            return -1;
+        }
+        return -2 - sb;
+    }
+    return pl_grid(boxes);
+}
+pub fn pl_unit_shape() -> i32 {
+    return 6;
+}
+pub fn pl_grow() -> i32 {
+    return 7;
+}
+pub fn pl_grow_window(mut st: &mut crate::port::Cells) -> i32 {
+    // Double the weight target after `pl-grow`: 1, else 0 past twice a
+    // production window's weight (the render declines).
+    let t: i32 = crate::port::cells_at(st, 12) * 2;
+    if t > (2 * pl_unit_start(pw_pages())) {
+        return 0;
+    }
+    crate::port::cells_set(st, 12, t);
+    crate::port::cells_set(st, 8, 0);
+    return 1;
+}
+pub(crate) fn pl_unit_prepare(mut st: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells) -> i32 {
+    // A block window before its layout: every unit has a box; the
+    // first live unit (after the carried predecessor) starts a page;
+    // the text pass's reverse walk marks the window's body glyphs once
+    // it has passed the first unit's box (the generator's cell 13).
+    let ub: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prefix: i32 = crate::port::cells_at(st, 4);
+    if pl_unit_boxes(st, boxes, ub) == 0 {
+        return pl_unit_shape();
+    }
+    let r0: i32 = bx_rank(boxes, crate::port::cells_at(ub, 0));
+    if r0 > 0 {
+        crate::port::cells_set(st, 13, bx_ranked(boxes, r0 - 1));
+    } else {
+        crate::port::cells_set(st, 13, -1);
+    }
+    if prefix > 0 {
+        let live: i32 = crate::port::cells_at(ub, prefix);
+        if bx_at(boxes, live, bf_outer()) != ot_block() {
+            return pl_unit_shape();
+        }
+        crate::port::cells_set(brk, (live * bl_stride()) + bl_before(), bk_page());
+    }
+    return 0;
+}
+pub(crate) fn pl_unit_pages(mut st: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, splits: &mut crate::port::Cells) -> i32 {
+    // A block window's committed pages [start, stop) and units. The
+    // last window commits every page. Another ends at a page s that a
+    // unit starts whole: the flow began page s at that unit's box, a
+    // child of the spine, from its beginning (`splits`' pairs, the
+    // flow's own break token), and its start margins are zero. The latest
+    // such s within the window's pages, else the first after; none asks
+    // for a bigger window (`pl-grow`).
+    let ub: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prefix: i32 = crate::port::cells_at(st, 4);
+    let n: i32 = pl_resident(st);
+    let mut start: i32 = 0;
+    let mut stop: i32 = pages;
+    let mut r: i32 = n;
+    if pl_unit_boxes(st, boxes, ub) == 0 {
+        crate::port::cells_set(st, 8, pl_unit_shape());
+        return 0;
+    }
+    if prefix > 0 {
+        start = crate::port::cells_at(state, crate::port::cells_at(ub, prefix));
+    }
+    if start < 0 {
+        crate::port::cells_set(st, 8, pl_no_progress());
+        return 0;
+    }
+    if pl_last(st) == 0 {
+        let sb: i32 = pl_box_of(boxes, crate::port::cells_at(st, 23));
+        let limit: i32 = start + pl_window(st);
+        let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut best: i32 = -1;
+        let mut best_r: i32 = -1;
+        let mut after: i32 = -1;
+        let mut after_r: i32 = -1;
+        let mut k: i32 = 0;
+        let mut i: i32 = prefix + 1;
+        if sb < 0 {
+            crate::port::cells_set(st, 8, pl_unit_shape());
+            return 0;
+        }
+        // The box each page starts with whole, from the pairs.
+        crate::port::cells_fill(fresh, pages + 1, -1);
+        while (k + 1) < crate::port::cells_len(splits) {
+            let p: i32 = crate::port::cells_at(splits, k);
+            let at: i32 = crate::port::cells_at(splits, k + 1);
+            if (at >= 0) && ((p > 0) && (p <= pages)) {
+                crate::port::cells_set(fresh, p, bx_kid(boxes, kids, sb, at));
+            }
+            k += 2;
+        }
+        while i < n {
+            let c: i32 = crate::port::cells_at(ub, i);
+            let sc: i32 = crate::port::cells_at(state, c);
+            if (sc > start) && (sc < pages) {
+                if (crate::port::cells_at(fresh, sc) == c) && (pl_zero_start(boxes, kids, model, c) == 1) {
+                    if sc <= limit {
+                        best = sc;
+                        best_r = i;
+                    } else if after < 0 {
+                        after = sc;
+                        after_r = i;
+                    }
+                }
+            }
+            i += 1;
+        }
+        if best < 0 {
+            best = after;
+            best_r = after_r;
+        }
+        if best < 0 {
+            crate::port::cells_set(st, 8, pl_grow());
+            return 0;
+        }
+        stop = best;
+        r = best_r;
+        let retries: i32 = pl_retries(st) + 1;
+        crate::port::cells_set(st, 11, retries);
+    }
+    crate::port::cells_set(st, 5, start);
+    crate::port::cells_set(st, 6, stop);
+    crate::port::cells_set(st, 7, r);
+    return 1;
+}
+pub fn pl_unit_advance(mut st: &mut crate::port::Cells, weight: i32) -> i32 {
+    // Commit a block window. Answer how many units the next window
+    // starts past (all but the carried predecessor), or -1 to reopen.
+    // `weight` is the committed live units' census weight, from which the
+    // next window's target is its pages and two more at this rate.
+    let phase: i32 = pl_phase(st);
+    let pages: i32 = pl_stop(st) - pl_skip(st);
+    let all_pages: i32 = crate::port::cells_at(st, 2) + pages;
+    if all_pages > crate::port::limit_of(lk_pages()) {
+        crate::port::limit_breach(lk_pages(), all_pages);
+    }
+    crate::port::cells_set(st, 2, all_pages);
+    if pl_last(st) == 1 {
+        if phase == 1 {
+            let total: i32 = crate::port::cells_at(st, 2);
+            crate::port::cells_set(st, 3, total);
+        }
+        crate::port::cells_set(st, 0, phase + 1);
+        crate::port::cells_set(st, 1, 0);
+        crate::port::cells_set(st, 2, 0);
+        crate::port::cells_set(st, 4, 0);
+        crate::port::cells_set(st, 5, 0);
+        crate::port::cells_set(st, 6, 0);
+        crate::port::cells_set(st, 7, 0);
+        crate::port::cells_set(st, 9, 0);
+        let wp: i32 = pl_window(st);
+        crate::port::cells_set(st, 12, pl_unit_start(wp));
+        crate::port::cells_drop(st, pl_head());
+        return -1;
+    }
+    let used: i32 = crate::port::cells_at(st, 7);
+    let rate: i32 = 1 + (weight / (pages + 1));
+    crate::port::cells_set(st, 4, 1);
+    crate::port::cells_set(st, 9, rate);
+    let wp2: i32 = pl_window(st);
+    crate::port::cells_set(st, 12, (wp2 + 2) * rate);
+    crate::port::cells_drop(st, pl_head());
+    return used - 1;
+}
 pub fn pl_measure(mut st: &mut crate::port::Cells, mut summary: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, eligible: i32) -> i32 {
+    // A block window (kind 2) that the foreseen last text pass does not
+    // take declines with 50 plus that refusal (`pj-text-final-ok`'s
+    // negative answer: 51 not the named flow, 52 varying page geometry,
+    // 53 a float shape, 54 a page reference, 55 a footnote, 56 an
+    // absolutely positioned or fixed box, 57 a page float, 58 a float,
+    // 59 an atomic inline).
     let mut why: i32 = pl_layout_feedback();
+    if pl_kind(st) == 2 {
+        why = 50 - eligible;
+    }
+    if (eligible == 1) && (pl_kind(st) == 2) {
+        why = pl_unit_prepare(st, boxes, kids, model, brk);
+        crate::port::cells_set(st, 8, why);
+        if why > 0 {
+            return 1;
+        }
+        return 0;
+    }
     if eligible == 1 {
         why = pl_prepare(st, summary, boxes, kids, model, intr, brk);
     }
@@ -574,10 +933,13 @@ pub fn pl_measure(mut st: &mut crate::port::Cells, mut summary: &mut crate::port
     }
     return 0;
 }
-pub fn pl_pages(mut st: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, splits: &mut crate::port::Cells) -> i32 {
+pub fn pl_pages(mut st: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, splits: &mut crate::port::Cells) -> i32 {
     // The last page is speculative until EOF. Its rows are retried
     // with the next fetch. Keep one predecessor for collapsed edges,
     // or two so that the discarded prefix has even length (zebra).
+    if pl_kind(st) == 2 {
+        return pl_unit_pages(st, boxes, kids, model, state, pages, splits);
+    }
     let grid: i32 = pl_grid(boxes);
     let rp: i32 = td_at(model, grid, td_rows()) + 1;
     let prefix: i32 = crate::port::cells_at(st, 4);
@@ -594,8 +956,8 @@ pub fn pl_pages(mut st: &mut crate::port::Cells, boxes: &mut crate::port::Cells,
     }
     if pl_last(st) == 0 {
         stop = pages - 1;
-        if stop > (start + pw_pages()) {
-            stop = start + pw_pages();
+        if stop > (start + pl_window(st)) {
+            stop = start + pl_window(st);
         }
         // Never start a new window in the middle of a cell.
         // Back up through a chain of split pages to a whole row.
@@ -648,7 +1010,8 @@ pub fn pl_advance(mut st: &mut crate::port::Cells) -> i32 {
         crate::port::cells_set(st, 5, 0);
         crate::port::cells_set(st, 6, 0);
         crate::port::cells_set(st, 9, 0);
-        crate::port::cells_set(st, 12, pw_pages() * gr_rows_guess());
+        let wp: i32 = pl_window(st);
+        crate::port::cells_set(st, 12, wp * gr_rows_guess());
         crate::port::cells_set(st, 16, 0);
         crate::port::cells_set(st, 17, 0);
         crate::port::cells_drop(st, pl_head());
@@ -660,7 +1023,8 @@ pub fn pl_advance(mut st: &mut crate::port::Cells) -> i32 {
         let rate: i32 = 1 + ((used - crate::port::cells_at(st, 4)) / pages);
         crate::port::cells_set(st, 4, carry);
         crate::port::cells_set(st, 9, rate);
-        crate::port::cells_set(st, 12, (pw_pages() + 1) * rate);
+        let wp1: i32 = pl_window(st);
+        crate::port::cells_set(st, 12, (wp1 + 1) * rate);
         drop_rows = used - carry;
     }
     let cut: i32 = crate::port::cells_at(st, pl_head() + (drop_rows - 1));

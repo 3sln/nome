@@ -9,6 +9,13 @@
 #                                      kin/scripts/ewslice.go, then .rs) over
 #                                      the inputs the census admits, the
 #                                      ledgers, the books; Go and Rust
+#     kin/scripts/eagerwin --loop [f]  EW5's window-loop oracle (D1897,
+#                                      ewslice.go's loopMain, then
+#                                      ewloop.rs): windowed = Render on every
+#                                      admitted input with 1- and 2-page
+#                                      windows, and Render at
+#                                      eager-window-pages 0 = the whole render
+#                                      on every input; Go and Rust
 #
 # A REPORT, NOT A GATE (it is in the skip lists of kin/scripts/gates and
 # tools/ci.clj): it prints one line a document, the reason histogram, the
@@ -16,7 +23,8 @@
 # (docs/research/eager-windows-plan-2026-12.md §10). It exits non-zero only
 # when a document's units and skeleton do not tile it (the partition law on
 # real inputs), or when it cannot run. `--slice` exits non-zero on any
-# difference either arm finds (about 12 minutes; in the same skip lists).
+# difference either arm finds (about 12 minutes; in the same skip lists), and
+# so does `--loop`.
 
 nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
@@ -42,8 +50,8 @@ printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 cp kin/scripts/eagerwin.go "$work/main.go"
 cp kin/scripts/ewslice.go "$work/ewslice.go"
 mode=""
-if [ "$1" = "--slice" ]; then
-  mode="--slice"
+if [ "$1" = "--slice" ] || [ "$1" = "--loop" ]; then
+  mode="$1"
   shift
 fi
 
@@ -81,6 +89,14 @@ for n in 24 96; do
   python3 kin/scripts/benchbook.py --realistic $n > "$in/realistic-$n.html"
   printf 'realistic/%s\t%s\t%s\n' $n "$in/realistic-$n.html" "$repo/test" >> "$list"
 done
+# --loop's block documents (D1897, kin/scripts/blockdoc.py): a block spine
+# cut at its units' edges, which no tracked input is big enough to be.
+if [ "$mode" = "--loop" ]; then
+  for v in div div-page div-total div-glyph div-end-margin p section forced; do
+    python3 kin/scripts/blockdoc.py $v > "$in/block-$v.html"
+    printf 'block/%s\t%s\t%s\n' $v "$in/block-$v.html" "$repo/test" >> "$list"
+  done
+fi
 if [ -n "$1" ]; then
   grep -F -- "$1" "$list" > "$list.f" || true
   mv "$list.f" "$list"
@@ -90,10 +106,10 @@ if [ -z "$mode" ]; then
   cd "$work" && "$nome_cap" 3600 go run . "$list"
   exit $?
 fi
-
 # THE ORACLE'S TWO ARMS: Go (kin/scripts/ewslice.go) admits the inputs and
-# writes them with their unit counts; Rust (kin/scripts/ewslice.rs) checks the
-# same windows on its host. Either failing fails the run.
+# writes them (with their unit counts for --slice, the windows its loop
+# wrote for --loop); Rust (kin/scripts/ewslice.rs, kin/scripts/ewloop.rs)
+# checks the same on its host. Either failing fails the run.
 command -v rustc > /dev/null || { echo "  FAIL rustc not on PATH (the oracle's Rust arm)"; exit 1; }
 rs="$work/rust"
 mkdir -p "$rs/nome"
@@ -102,11 +118,25 @@ cp host/rust/src/port.rs host/rust/src/resources.rs host/rust/src/fontbytes.inc 
 ./kin/scripts/font-assets "$rs/fonts"
 cp host/rust/src/nome.rs "$rs/nome_api.rs"
 ( for f in gen/rust/nome/*.rs; do echo "pub mod $(basename "$f" .rs);"; done ) > "$rs/nome.rs"
-cp kin/scripts/ewslice.rs "$rs/main.rs"
+if [ "$mode" = "--loop" ]; then
+  cp kin/scripts/ewloop.rs "$rs/main.rs"
+else
+  cp kin/scripts/ewslice.rs "$rs/main.rs"
+fi
 status=0
-(cd "$work" && NOME_EWSLICE_ADMITTED="$work/admitted.tsv" "$nome_cap" 3600 go run . --slice "$list") || status=1
+# --loop renders every input three or four times in each arm (about 90
+# minutes for Go's on this machine), so its arms get four hours.
+if [ "$mode" = "--loop" ]; then
+  (cd "$work" && NOME_EWSLICE_ADMITTED="$work/admitted.tsv" "$nome_cap" 14400 go run . "$mode" "$list") || status=1
+else
+  (cd "$work" && NOME_EWSLICE_ADMITTED="$work/admitted.tsv" "$nome_cap" 3600 go run . "$mode" "$list") || status=1
+fi
 if out=$(cd "$rs" && rustc -O -A warnings -o prog main.rs 2>&1); then
-  "$nome_cap" 3600 "$rs/prog" "$work/admitted.tsv" || status=1
+  if [ "$mode" = "--loop" ]; then
+    "$nome_cap" 14400 "$rs/prog" "$work/admitted.tsv" || status=1
+  else
+    "$nome_cap" 3600 "$rs/prog" "$work/admitted.tsv" || status=1
+  fi
 else
   echo "  FAIL rust refused the oracle:"; printf '%s\n' "$out" | sed 's/^/    /' | head -60
   status=1

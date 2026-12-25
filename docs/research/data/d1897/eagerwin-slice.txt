@@ -1,0 +1,12 @@
+bb eagerwin --slice on the D1897 tree (Go then Rust):
+summary: inputs checked, skipped (why), one-window PDFs equal to Render's, windows whose every per-node row is the resident one
+  tracked  inputs 714, skipped map[], one window = Render 714, windows 2101, rows equal in 2101
+  small    inputs 100, skipped map[], one window = Render 100, windows 500, rows equal in 500
+  ledger   inputs 4, skipped map[], one window = Render 4, windows 54, rows equal in 54
+  book     inputs 9, skipped map[], one window = Render 9, windows 74, rows equal in 74
+summary (Rust): inputs, one-window PDFs equal to Render's, windows, windows whose every per-node row is the resident one
+  tracked  inputs 714, one window = Render 714, windows 2101, rows equal in 2101
+  small    inputs 100, one window = Render 100, windows 500, rows equal in 500
+  ledger   inputs 4, one window = Render 4, windows 54, rows equal in 54
+  book     inputs 9, one window = Render 9, windows 74, rows equal in 74
+exit 0

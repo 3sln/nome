@@ -1682,6 +1682,9 @@ struct GenWindow {
     streamed: bool,
     // The chunk of this pass a decline names.
     at: i32,
+    // A count pass's projection's glyph pairs, which EW5's loop merges as the
+    // writer will (D1898).
+    uni: port::Cells,
 }
 
 /// What a windowed eager render reports of its write windows' projections
@@ -3284,9 +3287,21 @@ impl Engine {
     fn render_to_with(&self, w: &mut dyn std::io::Write, source: &str, m: Medium, mut memo: GenMemo) {
         let _scope=self.scope();
         if self.render_windows(w, true, source, m, &mut memo) || self.render_eager(w, true, source, m, None) { return; }
-        let mut d = self.expand_with(source, true, memo);
-        d.render_owned = true;
-        d.resolve_unguarded(self);
+        let mut prepared = None;
+        if self.units_screen(source) {
+            let (ok, _, d) = self.render_units(w, true, source, m, 0, false);
+            if ok { return; }
+            prepared = d;
+        }
+        let mut d = match prepared {
+            Some(d) => d,
+            None => {
+                let mut d = self.expand_with(source, true, memo);
+                d.render_owned = true;
+                d.resolve_unguarded(self);
+                d
+            }
+        };
         let mut p = self.project_unguarded(&mut d, m);
         if let Some(ps) = self.cfg.packs_answer.clone() {
             if ps.get_mode() != packs::Mode::Never || ps.get_required() {
@@ -3431,9 +3446,24 @@ impl Engine {
         // EW2 (D1876): an eager ledger above `eager-window-pages`.
         let mut file = Vec::new();
         if self.render_eager(&mut file, false, source, m, None) { return file; }
-        let mut d = self.expand_with(source, true, memo);
-        d.render_owned = true;
-        d.resolve_unguarded(self);
+        // EW5 (D1897): any other eager document above the threshold that the
+        // census admits; one it refuses is projected from the prepared document.
+        let mut prepared = None;
+        if self.units_screen(source) {
+            let mut file = Vec::new();
+            let (ok, _, d) = self.render_units(&mut file, false, source, m, 0, false);
+            if ok { return file; }
+            prepared = d;
+        }
+        let mut d = match prepared {
+            Some(d) => d,
+            None => {
+                let mut d = self.expand_with(source, true, memo);
+                d.render_owned = true;
+                d.resolve_unguarded(self);
+                d
+            }
+        };
         let mut p = self.project_unguarded(&mut d, m);
         // D1462: what the config's `Packs` obtained for this render's
         // warnings, registered on a copy and rendered again; with none, or
@@ -3570,7 +3600,10 @@ impl Engine {
             d.cfg.viewport_height, &mut d.vp, &mut cimg, &mut skeys, &spics, d.render_owned as i32, st, summary);
         drop(fb);
         d.boxes = Some((boxes, kids, root_box));
-        if port::cells_len(&info) == 0 { return None; }
+        if port::cells_len(&info) == 0 {
+            if let Some(win) = d.gens.window.as_mut() { win.uni = uni; }
+            return None;
+        }
         let mut projection=Projection {
             svg:port::Cells::new(),
             state: out,
@@ -6219,22 +6252,24 @@ impl Engine {
     /// display arena filled.
     #[doc(hidden)]
     pub fn ew_prepare(&self, source: &str, m: Medium) -> std::result::Result<Document, Error> {
-        guarded(|| {
-            let _scope = self.scope();
-            let mut d = self.expand_with(source, true, GenMemo::default());
-            d.render_owned = true;
-            d.resolve_unguarded(self);
-            if d.pending_faces() == 0 {
+        guarded(|| self.ew_prepare_unguarded(source, m))
+    }
+
+    fn ew_prepare_unguarded(&self, source: &str, m: Medium) -> Document {
+        let _scope = self.scope();
+        let mut d = self.expand_with(source, true, GenMemo::default());
+        d.render_owned = true;
+        d.resolve_unguarded(self);
+        if d.pending_faces() == 0 {
+            self.ew_prefix(&mut d, m);
+        } else {
+            loop {
+                let before = port::face_wants();
                 self.ew_prefix(&mut d, m);
-            } else {
-                loop {
-                    let before = port::face_wants();
-                    self.ew_prefix(&mut d, m);
-                    if port::face_wants() == before || !d.refill_faces(before) { break; }
-                }
+                if port::face_wants() == before || !d.refill_faces(before) { break; }
             }
-            d
-        })
+        }
+        d
     }
 
     fn ew_prefix(&self, d: &mut Document, m: Medium) {
@@ -6287,13 +6322,25 @@ impl Document {
     #[doc(hidden)]
     pub fn ew_window(&mut self, e: &Engine, idx: &mut port::Cells, a: i32, b: i32)
         -> std::result::Result<(Document, port::Cells), Error> {
-        use crate::nome::ewslice as ews;
-        if port::cells_len(&self.lazy_marks) > 0 || port::cells_len(&self.cq) > 0
-            || self.boxes.is_some() || self.pgen.is_none() {
+        if !self.ew_cuttable() {
             return Err(Error::config("ew-window: this document cannot be cut into window documents"));
         }
         guarded(|| {
             let _scope = e.scope();
+            self.ew_window_unguarded(idx, a, b)
+        })
+    }
+
+    /// The builder takes the document: no lazy host's marks, no measured
+    /// container-query table, no box tree yet.
+    fn ew_cuttable(&self) -> bool {
+        !(port::cells_len(&self.lazy_marks) > 0 || port::cells_len(&self.cq) > 0
+            || self.boxes.is_some() || self.pgen.is_none())
+    }
+
+    fn ew_window_unguarded(&mut self, idx: &mut port::Cells, a: i32, b: i32) -> (Document, port::Cells) {
+        use crate::nome::ewslice as ews;
+        {
             let mut kept = port::Cells::new();
             ews::ews_kept(idx, a, b, &mut kept, &mut port::Cells::new());
             let mut w = Document::empty(self.cfg.clone());
@@ -6360,7 +6407,7 @@ impl Document {
             w.resolved = self.resolved;
             w.render_owned = true;
             (w, kept)
-        })
+        }
     }
 
     /// The arenas `ew_window` moved into a window, given back.
@@ -7221,3 +7268,353 @@ fn xhtml_compile(source: &[u8]) -> std::result::Result<TreeBuilder, TreeError> {
 fn xhtml_compiler() -> Option<Box<dyn Compiler>> { Some(Box::new(XhtmlCompiler)) }
 #[cfg(feature = "noxhtml")]
 fn xhtml_compiler() -> Option<Box<dyn Compiler>> { None }
+
+/// BG2b-4b EW5 (D1897): THE WINDOW LOOP OVER A RESIDENT DOCUMENT -- the Go
+/// host's `eagerwin.go` has the account. The census's feature bits come from
+/// the computed values here (host plumbing); the admission, every cut and
+/// every pass are kin's (`ew-admits`, `ew-over`, `pl-unit-*`). A window is
+/// `ew_window`'s document over units [lo, hi), its shared arenas moved in and
+/// given back (`ew_restore`) after it is projected and, in the write pass,
+/// emitted.
+impl Document {
+    /// The census's `eb-*` bits a DOM node (0 for a non-element).
+    #[doc(hidden)]
+    pub fn ew_features(&mut self, e: &Engine) -> port::Cells {
+        let n = port::cells_len(&self.nodes) / dom::node_stride();
+        let mut feats = port::Cells::new();
+        for _ in 0..n { port::cells_push(&mut feats, 0); }
+        let forward = self.ew_forward_text(e);
+        // The rows looked up once (see the Go host's `EwFeatures`).
+        let rows: Vec<(&'static str, i32)> = EW_PROPS.iter().map(|p| (*p, self.prop_row(p))).collect();
+        for el in self.elements() {
+            if el < n {
+                let b = self.ew_bits(e, el, forward, &rows);
+                port::cells_set(&mut feats, el, b);
+            }
+        }
+        feats
+    }
+
+    fn ew_value(&mut self, rows: &[(&'static str, i32)], el: i32, p: &str) -> String {
+        match rows.iter().find(|(n, _)| *n == p) {
+            Some(&(_, r)) if r != i32::MIN => self.value_row(el, r),
+            _ => String::new(),
+        }
+    }
+
+    /// Whether any author or user sheet, or a style attribute, could name a
+    /// forward reference (see the Go host's `ewForwardText`): `pages` or
+    /// `target-` in its text, its CSS escapes decoded, without case.
+    fn ew_forward_text(&mut self, e: &Engine) -> bool {
+        fn has(b: &[u8]) -> bool {
+            let d;
+            let b = if b.contains(&b'\\') { d = ew_unescape(b); &d[..] } else { b };
+            let l = b.to_ascii_lowercase();
+            l.windows(5).any(|w| w == b"pages") || l.windows(7).any(|w| w == b"target-")
+        }
+        if self.sheets.iter().any(|s| has(&s.src)) { return true; }
+        if e.cfg.sheets.iter().any(|(css, _)| has(css.as_bytes())) { return true; }
+        for el in self.elements() {
+            let v = self.attr(el, "style");
+            if !v.is_empty() && has(v.as_bytes()) { return true; }
+        }
+        false
+    }
+
+    fn ew_bits(&mut self, e: &Engine, el: i32, forward: bool, rows: &[(&'static str, i32)]) -> i32 {
+        use crate::nome::eagerwin as ew;
+        let set = |v: &str, none: &str| !v.is_empty() && v != none;
+        let mut b = 0;
+        let pos = self.ew_value(rows, el, "position");
+        if pos == "absolute" { b |= ew::eb_abs() | ew::eb_cb(); }
+        else if pos == "fixed" { b |= ew::eb_fixed() | ew::eb_cb(); }
+        else if pos == "relative" || pos == "sticky" { b |= ew::eb_cb(); }
+        else if pos.starts_with("running(") { b |= ew::eb_strings(); }
+        if set(&self.ew_value(rows, el, "transform"), "none") { b |= ew::eb_cb(); }
+        match self.ew_value(rows, el, "float").as_str() {
+            "" | "none" => {}
+            "left" | "right" | "inline-start" | "inline-end" => b |= ew::eb_float(),
+            _ => b |= ew::eb_page_float(),
+        }
+        let r = self.ew_value(rows, el, "float-reference");
+        if r == "page" || r == "column" { b |= ew::eb_page_float(); }
+        if set(&self.ew_value(rows, el, "string-set"), "none") || set(&self.ew_value(rows, el, "bookmark-level"), "none") {
+            b |= ew::eb_strings();
+        }
+        if forward {
+            let mut content = self.ew_value(rows, el, "content");
+            for ps in ["before", "after", "marker"] {
+                content.push(' ');
+                content.push_str(&self.pseudo_value(e, el, ps, "content"));
+            }
+            if ["counter(pages", "counters(pages", "target-counter", "target-text"].iter().any(|k| content.contains(k)) {
+                b |= ew::eb_forward();
+            }
+        }
+        for a in ["href", "xlink:href"] {
+            if self.attr(el, a).trim().starts_with('#') { b |= ew::eb_link(); }
+        }
+        if matches!(self.tag_name(el).as_str(), "input" | "select" | "textarea" | "button") { b |= ew::eb_form(); }
+        if set(&self.ew_value(rows, el, "container-type"), "normal") { b |= ew::eb_container(); }
+        if set(&self.ew_value(rows, el, "page"), "auto") { b |= ew::eb_page(); }
+        for side in ["break-before", "break-after"] {
+            if matches!(self.ew_value(rows, el, side).as_str(), "left" | "right" | "recto" | "verso") { b |= ew::eb_page(); }
+        }
+        if set(&self.ew_value(rows, el, "column-count"), "auto") || set(&self.ew_value(rows, el, "column-width"), "auto") {
+            b |= ew::eb_multicol();
+        }
+        // EW5 (D1897): what the named-page flow a block window takes lays out
+        // otherwise -- a line clamp, a fieldset's legend, the root's
+        // block-start margin.
+        if set(&self.ew_value(rows, el, "max-lines"), "none") || set(&self.ew_value(rows, el, "continue"), "auto") {
+            b |= ew::eb_flow();
+        }
+        if matches!(self.tag_name(el).as_str(), "fieldset" | "legend") { b |= ew::eb_flow(); }
+        if el == self.document_element() && !matches!(self.ew_value(rows, el, "margin-top").as_str(), "" | "0" | "0px") {
+            b |= ew::eb_flow();
+        }
+        b
+    }
+
+    /// The census's document flags from the author sheets (`ed-page-sides`).
+    #[doc(hidden)]
+    pub fn ew_doc_flags(&mut self) -> i32 {
+        let mut flags = 0;
+        for s in &self.sheets {
+            let mut lower = Vec::new();
+            pull::pl_lower(&s.src, &mut lower);
+            if crate::nome::eagerwin::ew_page_sides(&lower) == 1 { flags |= crate::nome::eagerwin::ed_page_sides(); }
+        }
+        flags
+    }
+
+    /// The census of a prepared document: (tree, ids, units, reasons, spine,
+    /// unit count).
+    fn ew_census(&mut self, e: &Engine) -> (port::Cells, port::Cells, port::Cells, port::Cells, i32, i32) {
+        use crate::nome::eagerwin as ew;
+        let mut feats = self.ew_features(e);
+        let flags = self.ew_doc_flags();
+        self.display_fill(e);
+        let (mut tree, mut ids, mut sums, mut units, mut skel, mut res) = (port::Cells::new(), port::Cells::new(),
+            port::Cells::new(), port::Cells::new(), port::Cells::new(), port::Cells::new());
+        let de = self.document_element();
+        ew::ew_tree_ids(&mut self.nodes, self.disp.as_mut().unwrap(), &mut feats, de, &mut tree, &mut ids);
+        ew::ew_sums(&mut tree, &mut sums);
+        let spine = ew::ew_spine(&mut tree, &mut sums);
+        let n = ew::ew_units(&mut tree, &mut sums, spine, &mut units, &mut skel);
+        let ww = ew::ew_window_weight();
+        ew::ew_reasons(&mut tree, &mut sums, spine, &mut units, &mut skel, flags, ww, 2, &mut res);
+        (tree, ids, units, res, spine, n)
+    }
+}
+
+const EW_PROPS: [&str; 16] = ["position", "transform", "float", "float-reference", "string-set", "bookmark-level",
+    "content", "container-type", "page", "break-before", "break-after", "column-count", "column-width",
+    "max-lines", "continue", "margin-top"];
+
+/// CSS escapes decoded (css-syntax-3 4.3.7): up to six hex digits and one
+/// white space after them, or the next character itself.
+fn ew_unescape(b: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] != b'\\' || i + 1 >= b.len() { out.push(b[i]); i += 1; continue; }
+        let (mut j, mut v) = (i + 1, 0u32);
+        while j < b.len() && j < i + 7 && b[j].is_ascii_hexdigit() {
+            v = v * 16 + (b[j] as char).to_digit(16).unwrap();
+            j += 1;
+        }
+        if j == i + 1 { out.push(b[j]); i = j + 1; continue; }
+        let c = char::from_u32(v).unwrap_or('\u{FFFD}');
+        let mut buf = [0u8; 4];
+        out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+        if j < b.len() && matches!(b[j], b' ' | b'\t' | b'\n') { j += 1; }
+        i = j;
+    }
+    out
+}
+
+impl Engine {
+    /// The route's test on the source alone (see the Go host's `unitsScreen`).
+    fn units_screen(&self, source: &str) -> bool {
+        self.gens.is_empty() && self.cfg.expanders.is_empty() && self.cfg.packs_answer.is_none()
+            && self.cfg.sheets.len() <= 1 && self.only_window_setting()
+            && crate::nome::eagerwin::ew_over(size32(source.len())) == 1
+    }
+
+    /// EW5's window loop into `w` (see the Go host's `renderUnits`): whether
+    /// it rendered, the windows it wrote, and the prepared document when it
+    /// did not and no window has touched it.
+    fn render_units(&self, w: &mut dyn std::io::Write, streamed: bool, source: &str, m: Medium, pages: i32, force: bool)
+        -> (bool, i32, Option<Document>) {
+        use crate::nome::eagerwin as ew;
+        use crate::nome::ewslice as ews;
+        let mut d = self.ew_prepare_unguarded(source, m);
+        if !d.ew_cuttable() || d.projects_again() { return (false, 0, Some(d)); }
+        let (mut tree, mut ids, mut units, mut res, spine, n) = d.ew_census(self);
+        let stride = ew::ew_unit_stride();
+        let kind = if spine < 0 || n < 2 { 0 } else {
+            let class = ew::ew_at(&mut tree, spine, ew::ew_f_class());
+            if class == ew::ec_group() {
+                let mut rows = true;
+                for u in 0..n {
+                    let first = port::cells_at(&units, u * stride);
+                    if ew::ew_at(&mut tree, first, ew::ew_f_class()) != ew::ec_row() { rows = false; }
+                }
+                if rows { 1 } else { 0 }
+            } else if class == ew::ec_block() { 2 } else { 0 }
+        };
+        let total = port::cells_at(&res, 3);
+        if kind == 0 || ew::ew_admits(&mut res) == 0 || (!force && ew::ew_over(total) == 0) {
+            return (false, 0, Some(d));
+        }
+        // D1895: the windows' arenas are pages of their own, given back whole.
+        let _mapped = port::mapped_arenas();
+        let mut idx = d.ew_groups(&mut ids, &mut units);
+        let node = |u: i32| port::cells_at(&ids, port::cells_at(&units, u * stride));
+        let weight = |a: i32, b: i32| (a..b).map(|u| port::cells_at(&units, u * stride + 3)).sum::<i32>();
+        let spine_node = port::cells_at(&ids, spine);
+        let mut win = Box::<GenWindow>::default();
+        win.streamed = streamed;
+        pull::pl_open_units(&mut win.st, kind, pages);
+        let mut windows = 0;
+        // D1898: the glyph where the whole document's body and margin pairs
+        // meet (see the Go host's `renderUnits`).
+        let mut sim = port::Cells::new();
+        let (mut body, mut plain) = (-2i32, -2i32);
+        let (mut snap, mut snap_sum) = (port::Cells::new(), port::Cells::new());
+        let (mut snap_lo, mut snap_hi) = (0i32, 0i32);
+        while pull::pl_phase(&mut win.st) < 3 {
+            let (mut lo, mut hi) = (0i32, 0i32);
+            loop {
+                if kind == 2 {
+                    while hi < n && (weight(lo, hi) < pull::pl_target(&mut win.st) || hi < lo + 2) { hi += 1; }
+                    if hi == n && pull::pl_last(&mut win.st) == 0 { pull::pl_end(&mut win.st); }
+                } else {
+                    loop {
+                        let want = pull::pl_want(&mut win.st);
+                        if want == 0 { break; }
+                        if hi == n { pull::pl_end(&mut win.st); break; }
+                        let next = (hi + want).min(n);
+                        for u in hi..next { pull::pl_push_unit(&mut win.st, u - lo + 1); }
+                        hi = next;
+                    }
+                }
+                let (mut wd, mut kept) = d.ew_window_unguarded(&mut idx, lo, hi);
+                if kind == 2 {
+                    let sp = ews::ews_new(&mut kept, spine_node);
+                    pull::pl_units_reset(&mut win.st, sp);
+                    for u in lo..hi {
+                        let v = ews::ews_new(&mut kept, node(u));
+                        pull::pl_push_unit(&mut win.st, v);
+                    }
+                }
+                if pull::pl_phase(&mut win.st) == 1 {
+                    snap = win.st.clone();
+                    snap_sum = win.summary.clone();
+                    snap_lo = lo;
+                    snap_hi = hi;
+                }
+                wd.gens = GenMemo { window: Some(win), ..Default::default() };
+                wd.fill_wanted(-1);
+                let projection = { let _clock = StageClock::start(); self.project_step(&mut wd, m) };
+                win = wd.gens.window.take().unwrap();
+                let why = pull::pl_reason(&mut win.st);
+                if why == pull::pl_grow() {
+                    d.ew_restore(wd);
+                    if pull::pl_grow_window(&mut win.st) == 0 { win.eager_decline(); return (false, 0, None); }
+                    continue;
+                }
+                if why != 0 {
+                    d.ew_restore(wd);
+                    win.eager_decline();
+                    return (false, 0, None);
+                }
+                if pull::pl_phase(&mut win.st) == 1 {
+                    let mut u = match projection { Some(p) => p.uni, None => std::mem::take(&mut win.uni) };
+                    body = emitfile::ef_plain_body_last(&mut sim, &mut u, &mut win.st);
+                } else if pull::pl_phase(&mut win.st) == 2 {
+                    if let Some(mut p) = projection {
+                        let got = emitfile::ef_plain_collision(&mut sim, &mut p.uni, &mut win.st);
+                        if got > -2 && got != plain {
+                            d.ew_restore(wd);
+                            win.eager_decline();
+                            return (false, 0, None);
+                        }
+                        wd.gens = GenMemo { window: Some(win), ..Default::default() };
+                        self.emit_to_unguarded(w, &mut p, &mut wd, true);
+                        win = wd.gens.window.take().unwrap();
+                        windows += 1;
+                    }
+                }
+                d.ew_restore(wd);
+                let cut = if kind == 2 {
+                    let prefix = port::cells_at(&win.st, 4);
+                    let used = port::cells_at(&win.st, 7);
+                    let wt = weight(lo + prefix, lo + used);
+                    pull::pl_unit_advance(&mut win.st, wt)
+                } else {
+                    pull::pl_advance(&mut win.st)
+                };
+                if cut < 0 { break; }
+                lo += cut;
+            }
+            if pull::pl_phase(&mut win.st) == 2 && plain == -2 {
+                let total = pull::pl_total(&mut win.st);
+                plain = self.units_plain(&mut d, &mut idx, m, &snap, &snap_sum, snap_lo, snap_hi, body, total);
+                pull::pl_set_plain(&mut win.st, plain);
+                sim = port::Cells::new();
+            }
+        }
+        (true, windows, None)
+    }
+
+    /// D1898's verdict for the write pass (see the Go host's `unitsPlain`):
+    /// the count pass's last window projected again as the write pass will
+    /// for the whole document's first margin pair; the glyph when it is the
+    /// whole's last body pair, else -1.
+    #[allow(clippy::too_many_arguments)]
+    fn units_plain(&self, d: &mut Document, idx: &mut port::Cells, m: Medium, snap: &port::Cells,
+                   sum: &port::Cells, lo: i32, hi: i32, body: i32, total: i32) -> i32 {
+        if body < 0 { return -1; }
+        let mut tmp = Box::<GenWindow>::default();
+        tmp.st = snap.clone();
+        tmp.summary = sum.clone();
+        port::cells_set(&mut tmp.st, 0, 2);
+        port::cells_set(&mut tmp.st, 3, total);
+        let (mut wd, _kept) = d.ew_window_unguarded(idx, lo, hi);
+        wd.gens = GenMemo { window: Some(tmp), ..Default::default() };
+        wd.fill_wanted(-1);
+        let projection = { let _clock = StageClock::start(); self.project_step(&mut wd, m) };
+        let mut tmp = wd.gens.window.take().unwrap();
+        d.ew_restore(wd);
+        match projection {
+            Some(mut p) => if emitfile::ef_plain_margin_first(&mut p.uni, &mut tmp.st) == body { body } else { -1 },
+            None => -1,
+        }
+    }
+
+    /// EW5's window loop with windows of `pages` pages, whatever the size and
+    /// the byte route (see the Go host's `EwLoopRender`): the PDF and the
+    /// windows written, `None` where the loop declined the document.
+    #[doc(hidden)]
+    pub fn ew_loop_render(&self, source: &str, m: Medium, pages: i32) -> std::result::Result<Option<(Vec<u8>, i32)>, Error> {
+        guarded(|| {
+            let _scope = self.scope();
+            let mut file = Vec::new();
+            let (ok, n, _) = self.render_units(&mut file, false, source, m, pages, true);
+            if ok { Some((file, n)) } else { None }
+        })
+    }
+
+    /// `ew_loop_render` into `w`, as `render_to` writes; the windows written,
+    /// 0 where the loop declined.
+    #[doc(hidden)]
+    pub fn ew_loop_render_to(&self, w: &mut dyn std::io::Write, source: &str, m: Medium, pages: i32) -> std::result::Result<i32, Error> {
+        guarded(|| {
+            let _scope = self.scope();
+            let (ok, n, _) = self.render_units(w, true, source, m, pages, true);
+            if ok { n } else { 0 }
+        })
+    }
+}

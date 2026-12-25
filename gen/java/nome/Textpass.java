@@ -6381,10 +6381,15 @@ final class Textpass {
         Port.cellsDrop(rects, 0);
         return tpTextPassLift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), 0, 0, 1, 0, Port.newCells(), consumed, trace, rects, counts, Port.newCells());
     }
-    public static int tpPlainIndex(Port.Cells uni, Port.Cells keys, Port.Cells vals) {
+    public static int tpPlainIndex(Port.Cells uni, Port.Cells keys, Port.Cells vals, int cut, int force) {
         // Build once after margin layout. A window marks its own runs.
         // A glyph named twice, or as several characters,
         // or by two different characters, is no glyph's to mark.
+        // EW5 (D1898): `cut`, a pair index or -1, is where a window's body
+        // pairs end and its margin boxes' begin, which no run crosses; and
+        // `force`, a raw glyph or -1, the one whose body and margin pairs
+        // meet in the whole document's map, which a whole render reads as
+        // one glyph of two characters: a window takes the whole's verdict.
         int pairs = Port.cellsLen(uni) / 2;
         int size = 16;
         int i = 0;
@@ -6406,7 +6411,7 @@ final class Textpass {
             int raw = Port.cellsAt(uni, i * 2);
             int e = i + 1;
             int v = -2;
-            while ((e < pairs) && (Port.cellsAt(uni, e * 2) == raw)) {
+            while (((e < pairs) && (e != cut)) && (Port.cellsAt(uni, e * 2) == raw)) {
                 e += 1;
             }
             if ((e - i) == 1) {
@@ -6423,6 +6428,12 @@ final class Textpass {
                 }
             }
             i = e;
+        }
+        if (force >= 0) {
+            int fslot = tpUniSlot(keys, tpUniKey(force));
+            if ((fslot >= 0) && (Port.cellsAt(keys, fslot) == tpUniKey(force))) {
+                Port.cellsSet(vals, fslot, -2);
+            }
         }
         return pairs;
     }
@@ -6490,10 +6501,10 @@ final class Textpass {
         }
         return marked;
     }
-    public static int tpPlainClusters(Port.Cells texts, Port.Cells runs, Port.Cells uni, int n) {
+    public static int tpPlainClusters(Port.Cells texts, Port.Cells runs, Port.Cells uni, int n, int cut, int force) {
         Port.Cells keys = Port.newCells();
         Port.Cells vals = Port.newCells();
-        tpPlainIndex(uni, keys, vals);
+        tpPlainIndex(uni, keys, vals, cut, force);
         return tpPlainMark(texts, runs, keys, vals, n);
     }
 }
