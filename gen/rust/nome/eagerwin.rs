@@ -275,7 +275,8 @@ pub(crate) fn ew_kept(nodes: &mut crate::port::Cells, n: i32) -> i32 {
     }
     return -1;
 }
-pub(crate) fn ew_put(mut tree: &mut crate::port::Cells, nodes: &mut crate::port::Cells, disp: &mut crate::port::Cells, feats: &mut crate::port::Cells, n: i32, parent: i32) -> i32 {
+pub(crate) fn ew_put(mut tree: &mut crate::port::Cells, mut ids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, disp: &mut crate::port::Cells, feats: &mut crate::port::Cells, n: i32, parent: i32) -> i32 {
+    crate::port::cells_push(ids, n);
     if node_at(nodes, n, nf_kind()) == nk_text() {
         return ew_push(tree, parent, ec_text(), 0, node_at(nodes, n, nf_span()));
     }
@@ -285,22 +286,22 @@ pub(crate) fn ew_put(mut tree: &mut crate::port::Cells, nodes: &mut crate::port:
     }
     return ew_push(tree, parent, ew_class(disp, n, bits), bits, 0);
 }
-pub fn ew_tree(nodes: &mut crate::port::Cells, disp: &mut crate::port::Cells, feats: &mut crate::port::Cells, root: i32, mut tree: &mut crate::port::Cells) -> i32 {
-    // The census tree of the light tree under `root` (the root
-    // element): element and text nodes in preorder. `feats` holds one
-    // cell of `eb-*` bits a DOM node. Answers the node count.
+pub fn ew_tree_ids(nodes: &mut crate::port::Cells, disp: &mut crate::port::Cells, feats: &mut crate::port::Cells, root: i32, mut tree: &mut crate::port::Cells, mut ids: &mut crate::port::Cells) -> i32 {
+    // `ew-tree`, and each ordinal's DOM node into `ids` (EW4's
+    // builder takes the units to nodes through it, D1890).
     crate::port::cells_drop(tree, 0);
+    crate::port::cells_drop(ids, 0);
     if (root < 0) || (root >= node_count(nodes)) {
         return 0;
     }
     let mut cur: i32 = root;
-    let mut ord: i32 = ew_put(tree, nodes, disp, feats, root, -1);
+    let mut ord: i32 = ew_put(tree, ids, nodes, disp, feats, root, -1);
     let mut going: i32 = 1;
     while going == 1 {
         let fc: i32 = first_child(nodes, cur);
         let c: i32 = ew_kept(nodes, fc);
         if c >= 0 {
-            ord = ew_put(tree, nodes, disp, feats, c, ord);
+            ord = ew_put(tree, ids, nodes, disp, feats, c, ord);
             cur = c;
         } else {
             let mut climbing: i32 = 1;
@@ -313,7 +314,7 @@ pub fn ew_tree(nodes: &mut crate::port::Cells, disp: &mut crate::port::Cells, fe
                     let s: i32 = ew_kept(nodes, nx);
                     let up: i32 = ew_at(tree, ord, ew_f_parent());
                     if s >= 0 {
-                        ord = ew_put(tree, nodes, disp, feats, s, up);
+                        ord = ew_put(tree, ids, nodes, disp, feats, s, up);
                         cur = s;
                         climbing = 0;
                     } else {
@@ -325,6 +326,13 @@ pub fn ew_tree(nodes: &mut crate::port::Cells, disp: &mut crate::port::Cells, fe
         }
     }
     return ew_close(tree);
+}
+pub fn ew_tree(nodes: &mut crate::port::Cells, disp: &mut crate::port::Cells, feats: &mut crate::port::Cells, root: i32, mut tree: &mut crate::port::Cells) -> i32 {
+    // The census tree of the light tree under `root` (the root
+    // element): element and text nodes in preorder. `feats` holds one
+    // cell of `eb-*` bits a DOM node. Answers the node count.
+    let ids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    return ew_tree_ids(nodes, disp, feats, root, tree, ids);
 }
 pub fn ew_element_weight() -> i32 {
     return 1;

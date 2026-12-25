@@ -5,13 +5,18 @@
 #
 #     kin/scripts/eagerwin             everything
 #     kin/scripts/eagerwin ledger      only inputs whose name contains that
+#     kin/scripts/eagerwin --slice [f] EW4's window-document oracle (D1890,
+#                                      kin/scripts/ewslice.go, then .rs) over
+#                                      the inputs the census admits, the
+#                                      ledgers, the books; Go and Rust
 #
 # A REPORT, NOT A GATE (it is in the skip lists of kin/scripts/gates and
 # tools/ci.clj): it prints one line a document, the reason histogram, the
 # admissions by slice and what EW2 alone would admit
 # (docs/research/eager-windows-plan-2026-12.md §10). It exits non-zero only
 # when a document's units and skeleton do not tile it (the partition law on
-# real inputs), or when it cannot run.
+# real inputs), or when it cannot run. `--slice` exits non-zero on any
+# difference either arm finds (about 12 minutes; in the same skip lists).
 
 nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
@@ -35,6 +40,12 @@ for h in host/go/*/; do
 done
 printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 cp kin/scripts/eagerwin.go "$work/main.go"
+cp kin/scripts/ewslice.go "$work/ewslice.go"
+mode=""
+if [ "$1" = "--slice" ]; then
+  mode="--slice"
+  shift
+fi
 
 # THE INPUTS, as the inventory takes them (kin/scripts/overflow-inventory):
 # every tracked test/ HTML file under its resolver root, then the generated
@@ -75,4 +86,29 @@ if [ -n "$1" ]; then
   mv "$list.f" "$list"
 fi
 
-cd "$work" && "$nome_cap" 3600 go run . "$list"
+if [ -z "$mode" ]; then
+  cd "$work" && "$nome_cap" 3600 go run . "$list"
+  exit $?
+fi
+
+# THE ORACLE'S TWO ARMS: Go (kin/scripts/ewslice.go) admits the inputs and
+# writes them with their unit counts; Rust (kin/scripts/ewslice.rs) checks the
+# same windows on its host. Either failing fails the run.
+command -v rustc > /dev/null || { echo "  FAIL rustc not on PATH (the oracle's Rust arm)"; exit 1; }
+rs="$work/rust"
+mkdir -p "$rs/nome"
+cp gen/rust/nome/*.rs "$rs/nome/"
+cp host/rust/src/port.rs host/rust/src/resources.rs host/rust/src/fontbytes.inc "$rs/"
+./kin/scripts/font-assets "$rs/fonts"
+cp host/rust/src/nome.rs "$rs/nome_api.rs"
+( for f in gen/rust/nome/*.rs; do echo "pub mod $(basename "$f" .rs);"; done ) > "$rs/nome.rs"
+cp kin/scripts/ewslice.rs "$rs/main.rs"
+status=0
+(cd "$work" && NOME_EWSLICE_ADMITTED="$work/admitted.tsv" "$nome_cap" 3600 go run . --slice "$list") || status=1
+if out=$(cd "$rs" && rustc -O -A warnings -o prog main.rs 2>&1); then
+  "$nome_cap" 3600 "$rs/prog" "$work/admitted.tsv" || status=1
+else
+  echo "  FAIL rust refused the oracle:"; printf '%s\n' "$out" | sed 's/^/    /' | head -60
+  status=1
+fi
+exit $status

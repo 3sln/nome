@@ -1244,3 +1244,219 @@ asynchronously (fonts and assets are supplied between rounds) and does
 not; routing it needs an async window loop like the generator's
 `nome_window_open`.
 
+
+## 14. EW4: the window document builder (D1890, D1891)
+
+EW4 builds the small document a window projects. It takes a resident
+document as `Render` holds it just before the box tree, and the census's
+units (§9), and makes the document of the skeleton plus units [a, b): its
+nodes renumbered, its cascade output copied by class from the resident
+arenas, no cascade run again. Nothing renders through it yet. EW5's window
+loop is the first user.
+
+### 14.1 The builder (`nome.ewslice`)
+
+`nome.eagerwin` already has an `ew-slice` (a reason mask to its slice,
+§10), so the builder is the sibling module `nome.ewslice` and its names
+are `ews-*`.
+
+* **Owners** (`ews-owners`). A census ordinal's DOM node is recorded by
+  the walk that makes the tree (`ew-tree-ids`, the same walk as `ew-tree`).
+  Units' nodes take their unit, the census's other nodes (above the spine,
+  the spine's header, attached text) the skeleton. Then the nodes the census
+  does not see: a detached generated node (`::before`, `::marker`, a
+  wrapper) takes the owner of the element whose `pgen` names it, a shadow
+  root its host's (it hangs by `nf-shadow`, not by a parent), and every
+  other node its parent's, up to the first owned node. A node with nothing
+  above it is the skeleton's.
+* **Groups** (`ews-index`): the nodes by owner, ascending, the skeleton
+  group first: one pass, two cells a node.
+* **Kept** (`ews-kept`): group 0 and groups a+1 .. b, merged in order.
+  `ews-new` is a binary search over it.
+* **Nodes** (`ews-nodes`): every kept record, its parent, flat parent and
+  shadow renumbered; a sibling or child link to a dropped node is carried
+  to the next kept node that way (the spine's first child in a window that
+  drops unit 0 is the first kept child after it). The text and attribute
+  spans are unchanged, so a window shares the resident's text and
+  attribute arenas.
+* **Per-node tables** (`ews-per-node`, `ews-pgen`, `ews-pimg`, `ews-gcx`):
+  the slots, the writing modes (two cells a node), `pgen` (each node cell
+  renumbered, 0 where the named node is dropped), the generated image
+  nodes, and the resolved counters (the head, one row a kept node, the
+  sections by counter row unchanged, the counter-style registry's node
+  vectors renumbered).
+* **Style rows by class** (`ews-style`). On D1888's class form a window
+  arena has one directory entry a kept element and copies each class block
+  a kept element names once, plus the kept elements' tail rows. A row
+  directory arena (not by class) is copied row by row. The index is built
+  again (`sv-index`).
+
+The hosts' halves are internal (`Internal:` in Go, `#[doc(hidden)]` in
+Rust; docs/guide/go.md and rust.md list them): `Engine.EwPrepare` runs
+`Render`'s path up to the box tree (expand, resolve, `@media`, the page
+medium, the viewport guess, generated content, the display arena);
+`Document.EwGroups`, `EwWindow`, `EwRender` (project and emit), `EwDiff`
+and `EwDiffTree` (§14.2). A window document shares the resident's
+attribute and text arenas, sheets, declaration rows and texts, `@page`
+rules, faces and decoded images. It makes its own computed-text table
+(`su-fill`, from the copied style rows), display arena and box tree.
+The cascade's working arenas by element are empty. Rust owns its
+arenas, so `ew_window` moves the shared ones into the window and
+`ew_restore` gives them back. Nothing is copied.
+
+### 14.2 The oracle (`bb eagerwin --slice`)
+
+`bb eagerwin --slice [filter]` (kin/scripts/ewslice.go, then
+kin/scripts/ewslice.rs) prepares each input, groups it by its census
+units and checks two things:
+
+1. **One window over every unit** renders `Render`'s PDF byte for byte.
+2. **Every window** of a partition has every per-node row equal to the
+   resident row of the node it stands for (renumbered), and its tree is the
+   resident tree with the other units taken out. The partition is three
+   windows for a tracked input and a window's weight of units (64 estimated
+   pages) for a ledger or a book, plus the first and the last unit alone.
+   The rows checked: the style rows (through `sv-at-of`, both forms), the
+   computed text (every dense and sparse slot's text and writer), the
+   display arena, the font sizes, `pgen`, the writing modes, the slots and
+   the counter rows. The tree check (`ews-diff-tree`) does not use the
+   builder's owners. It walks the census tree, drops the spine-level nodes
+   of the other units with everything under them, and compares that
+   preorder with the window's (kind, text span, attributes, tag).
+
+The Go arm admits the inputs: every tracked input the EW1 census gives no
+reason but the size threshold (slice 5, §10), the small documents it
+admits, and every ledger and book, whatever their reasons. It writes them
+with their unit counts. The Rust arm checks the same windows, and checks
+that its census finds the same number of units.
+
+Result, both arms, one run each (main 30ce931c3 + this work; [data/d1890/oracle.txt](data/d1890/oracle.txt)):
+
+| inputs | checked | one window = `Render` | windows | rows and tree equal |
+|---|---:|---:|---:|---:|
+| tracked (census slice 5) | 793 | 793 | 2,338 | 2,338 |
+| small | 100 | 100 | 500 | 500 |
+| ledgers (200 x3 widths, 2,000) | 4 | 4 | 54 | 54 |
+| books (3-192, realistic 24, 96) | 9 | 9 | 74 | 74 |
+
+The whole run took 708 s wall for both arms. Its peak was 3.0 GiB maximum
+RSS, from the 2,000-page ledger held whole next to its `Render`. The ledger
+has 1,199,311 nodes in 42,992 units, and its largest window keeps 35,593.
+book96 has 103,037 nodes in 97 units, and its largest window keeps 10,833.
+
+FOUND HERE (each is an oracle or a builder fix; no render changed):
+
+* **The sparse extra fields go to slot 222.** `ut-sparse-width` (63) is the
+  presence table's width. `su-fill-text` writes an extra field at 133 +
+  field, up to `-webkit-box-ordinal-group` at 222. The oracle reads every
+  sparse slot, and `ews-slot-prop` names its property (a dense slot's
+  `ut-slot-row`, which answers `caption-side` for any slot it does not
+  know, is not that).
+* **An absent sparse row is a row of the initial value.** `su-fill-text`
+  writes an extra field's rows only when some node of the table declares
+  it. line-clamp-024's resident has a `max-lines: none` row on every node,
+  and a window none of whose nodes declare it has no row. The readers
+  answer the same.
+* **A node out of the tree keeps a stale row.** `::first-letter` replaces
+  a text node with its wrappers and leaves the old node detached. That
+  node's computed row was filled while it still had a parent (12px from
+  the body), and in a window it is filled with no parent (`medium`). No box
+  reads it. The oracle skips the computed text of nodes it does not reach
+  (`ews-reached`), and the builder still keeps them (they are the
+  skeleton's).
+* **Shadow roots** take their host's owner. The 3 tracked inputs with one
+  were skipped until then and now pass.
+* **The `pgen` check first used the builder's own renumbering**
+  (`ews-pg-new`), so mutant M2 left it at 0 and only the bytes went red. It
+  now reads each node cell back through `kept` (window node v - 1 is
+  resident node kept[v - 1]).
+
+### 14.3 Laws and mutants
+
+`kin/ewslicetest.kin` (in `bb unit`, three languages) builds a document
+with a table of eight rows, a comment between two of them, a `display:
+none` head and a detached `::before` node. The laws:
+
+* the owners and the group sizes;
+* one window over every unit is the document cell for cell;
+* window [1, 3) keeps the skeleton and units 1-2 and nothing else, with
+  its links carried past the dropped rows;
+* renumbering keeps order;
+* `pgen` names the renumbered node, and `ews-diff-pgen` sees the node
+  before it;
+* the style rows by class equal the resident ones. The window's arena
+  length is the head, one directory entry an element, and only the blocks
+  the window names. A window holding tr1 copies tr1's run and the
+  generated tail row;
+* the counter rows are the kept nodes';
+* a node out of the tree is not reached;
+* the tree and table checks see a cut link, a window one unit wider and a
+  changed cell.
+
+Four named mutants of `nome.ewslice`, each RED in `bb unit` (Go) and in
+`bb eagerwin --slice book/24` (Go and Rust):
+
+| mutant | `bb unit` | oracle |
+|---|---|---|
+| M1 dropped unit (`<= grp b` -> `< grp b` in `ews-kept`) | one window is not the document | bytes differ; tree 2,902 |
+| M2 off-by-one renumber (`ews-pg-new` answers y, not y + 1) | `pgen` names the renumbered node | bytes differ; pgen 2,383 |
+| M3 wrong class row (a directory entry one row into its block) | style rows by class | the one-window render divides by zero (Go and Rust) |
+| M4 skeleton node missing (group 0's last node not kept) | one window is not the document | tree 24,275 (bytes equal: the missing node draws nothing) |
+
+M2 first survived the `pgen` row check (bytes red, `pgen=0`), and that
+is how the check above was found.
+
+### 14.4 The window document's memory (D1891)
+
+`NOME_EWSLICE_MEM=1 bb eagerwin --slice <filter>` prints each window
+document's arenas in cells next to the resident document's. It also
+prints the window's own Go heap: `HeapAlloc` after a collection, once
+the window's display arena and computed text are made, minus the same
+just before the window was built, with the resident still alive. One
+run each, Go, one at a time ([data/d1890/window-memory.txt](data/d1890/window-memory.txt)):
+
+| document | resident heap | windows | kept nodes a window | window heap | a kept node |
+|---|---:|---:|---:|---:|---:|
+| ledger, 2,000 pages (1,199,311 nodes) | 690.6 MiB | 34 (about 1,269 units each) | 35,285-35,593 | 9.62 MiB (last 8.37) | 284 B |
+| book96 (103,037 nodes) | 81.5 MiB | 10 (ten chapters each) | 10,700-10,833 | 3.07 MiB (last 2.14) | 300 B |
+
+A window document's own memory is proportional to the nodes it keeps,
+and it does not depend on the document's length. Each of the ledger's 34
+windows is 9.62 MiB at any position, about 1.4% of the resident heap.
+One unit alone is 0.22 MiB on the ledger: its skeleton (109 nodes, the
+`@page` and header rows) and the fixed part of a computed-text table.
+On book96 it is 0.84 MiB. The style rows a window copies are the
+resident's divided by the windows: on the ledger, 73.6 k cells a window
+x 34 = 2.50 M against the resident's 2.40 M. The skeleton is in every
+window, and two classes' blocks are copied into each.
+
+FOUND HERE: `pgen` is 43% of a ledger window's cells (35% on book96). It
+is dense, 21 cells a node, because `ews-pgen` writes the dense form. So
+is the resident's: 25.2 M cells, about 96 MiB on the 2,000-page ledger,
+the largest per-node arena in the census above. D1702's packed form is
+not what the eager path keeps. For EW5 the window's `pgen` can be written
+packed (about 3 MiB less a ledger window). The resident's is EW3/EW10
+work.
+
+### 14.5 What EW5 needs
+
+* **The loop.** Prepare once, then for each window build, project, write
+  and drop: measure, count and write passes over window documents,
+  carrying the page offset, the column summary and the writer state
+  (D1818's `pl-*` and `ef-*` carry most of it, §4). A window document
+  owns its computed text, display arena and box tree. Those are freed with
+  it. The resident keeps the DOM, the style rows and `pgen`.
+* **Cuts at a unit's edge.** A window ends where its last unit ends,
+  so EW5's test-only 1-2 page window forces a cut at every unit edge of
+  every admitted input. Cuts inside a unit are EW6.
+* **What a window may not see.** Running elements, `string-set` and
+  bookmarks are carried from the windows before (§3). Every admitted
+  input has none, because those are reasons and the admission is slice 5
+  (no reason). Counters already reach a window resolved (`gcx`, built
+  once over the whole document).
+* **The resident's cascade working arenas** still bind (EW10). The window
+  documents are window-sized (§14.4), so the general path's peak is the
+  resident's.
+* **Nodes out of the tree** could be dropped from every window. That is
+  safe only once a render is checked byte for byte, because node numbers
+  reach structure IDs.

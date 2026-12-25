@@ -6199,6 +6199,231 @@ pub fn unmarshal(text: &str) -> Option<Document> {
     Some(d)
 }
 
+/// BG2b-4b EW4 (D1890): THE WINDOW DOCUMENT BUILDER's host half -- the Go
+/// host's `eagerwin.go` has the account. Kin's `nome.ewslice` picks the kept
+/// nodes and copies the node records, the per-node tables and the style rows
+/// by class; here is the Document value. Rust owns its arenas, so the arenas a
+/// window SHARES with the resident document (attributes, text, sheets,
+/// declaration texts, `@page` rules, faces, images) are moved into the window
+/// and moved back by `ew_restore`: no copy, as Go shares the pointers. No
+/// render calls these; `bb eagerwin --slice`'s Rust arm does. Not part of the
+/// supported API.
+impl Engine {
+    /// The document as `render` holds it where the projection would build the
+    /// box tree: expanded and resolved as the render does, `@media` marked,
+    /// the page medium and the viewport guess made, generated content and the
+    /// display arena filled.
+    #[doc(hidden)]
+    pub fn ew_prepare(&self, source: &str, m: Medium) -> std::result::Result<Document, Error> {
+        guarded(|| {
+            let _scope = self.scope();
+            let mut d = self.expand_with(source, true, GenMemo::default());
+            d.render_owned = true;
+            d.resolve_unguarded(self);
+            if d.pending_faces() == 0 {
+                self.ew_prefix(&mut d, m);
+            } else {
+                loop {
+                    let before = port::face_wants();
+                    self.ew_prefix(&mut d, m);
+                    if port::face_wants() == before || !d.refill_faces(before) { break; }
+                }
+            }
+            d
+        })
+    }
+
+    fn ew_prefix(&self, d: &mut Document, m: Medium) {
+        self.media(d, m);
+        let m = {
+            cascadeloop::cw_wm_grow(&mut d.cw[6], &mut d.nodes);
+            let mut used = port::Cells::new();
+            projloop::pj_page_medium(&mut d.cw[6], &mut d.nodes, m.inline, m.first_room,
+                m.next_room, m.mode, m.dir, &mut used);
+            Medium { inline: port::cells_at(&used, 0), first_room: port::cells_at(&used, 1),
+                     next_room: port::cells_at(&used, 2), mode: port::cells_at(&used, 3),
+                     dir: port::cells_at(&used, 4) }
+        };
+        {
+            let [_, _, _, cw_dx, cw_db, _, _, _, cpg, _, _] = &mut d.cw;
+            projloop::pj_viewport_guess(cpg, &mut d.cdt, cw_dx, cw_db, m.inline,
+                m.first_room, m.next_room, m.mode, m.dir, d.cfg.root_font_size, &mut d.vp);
+        }
+        d.display_fill(self);
+    }
+
+    /// `render`'s tail on a document: project, then emit.
+    #[doc(hidden)]
+    pub fn ew_render(&self, d: &mut Document, m: Medium) -> std::result::Result<Vec<u8>, Error> {
+        guarded(|| {
+            let mut p = self.project_unguarded(d, m);
+            self.emit_unguarded(&mut p, d)
+        })
+    }
+}
+
+impl Document {
+    /// The nodes grouped by owner (`ews-owners`, `ews-index`) over the
+    /// census's units; see the Go host's `EwGroups`.
+    #[doc(hidden)]
+    pub fn ew_groups(&mut self, ids: &mut port::Cells, units: &mut port::Cells) -> port::Cells {
+        let mut own = port::Cells::new();
+        let mut idx = port::Cells::new();
+        let mut pgen = self.pgen.take().unwrap_or_default();
+        crate::nome::ewslice::ews_owners(&mut self.nodes, &mut pgen, ids, units, &mut own);
+        self.pgen = Some(pgen);
+        let k = port::cells_len(units) / crate::nome::eagerwin::ew_unit_stride();
+        crate::nome::ewslice::ews_index(&mut own, k, &mut idx);
+        idx
+    }
+
+    /// The window document over units [a, b) and the resident node each of
+    /// its nodes is; see the Go host's `EwWindow`. The shared arenas move into
+    /// the window: give them back with `ew_restore` before the next window.
+    #[doc(hidden)]
+    pub fn ew_window(&mut self, e: &Engine, idx: &mut port::Cells, a: i32, b: i32)
+        -> std::result::Result<(Document, port::Cells), Error> {
+        use crate::nome::ewslice as ews;
+        if port::cells_len(&self.lazy_marks) > 0 || port::cells_len(&self.cq) > 0
+            || self.boxes.is_some() || self.pgen.is_none() {
+            return Err(Error::config("ew-window: this document cannot be cut into window documents"));
+        }
+        guarded(|| {
+            let _scope = e.scope();
+            let mut kept = port::Cells::new();
+            ews::ews_kept(idx, a, b, &mut kept, &mut port::Cells::new());
+            let mut w = Document::empty(self.cfg.clone());
+            ews::ews_nodes(&mut self.nodes, &mut kept, &mut w.nodes);
+            w.root = ews::ews_new(&mut kept, self.root);
+            if port::cells_len(&self.slot_of) > 0 {
+                ews::ews_per_node(&mut self.slot_of, &mut kept, 1, 1, &mut w.slot_of);
+            }
+            ews::ews_style(&mut self.style, &mut kept, &mut w.style);
+            computed::sv_index(&mut w.style, &mut w.style_index);
+            cascadeloop::cw_wm_grow(&mut self.cw[6], &mut self.nodes);
+            ews::ews_per_node(&mut self.cw[6], &mut kept, 2, 0, &mut w.cw[6]);
+            for i in [2usize, 3, 4, 5, 8] {
+                w.cw[i] = std::mem::take(&mut self.cw[i]);
+            }
+            let mut pgen = port::Cells::new();
+            ews::ews_pgen(self.pgen.as_mut().unwrap(), &mut kept, &mut pgen);
+            w.pgen = Some(pgen);
+            ews::ews_pimg(&mut self.pimg, &mut kept, &mut w.pimg);
+            ews::ews_gcx(&mut self.gcx, &mut kept, &mut w.gcx);
+            w.vp = self.vp.clone();
+            for (el, v) in &self.images {
+                let to = ews::ews_new(&mut kept, *el);
+                if to >= 0 { w.images.insert(to, *v); }
+            }
+            for (el, v) in &self.img_density {
+                let to = ews::ews_new(&mut kept, *el);
+                if to >= 0 { w.img_density.insert(to, *v); }
+            }
+            for (el, v) in &self.objects {
+                let to = ews::ews_new(&mut kept, *el);
+                if to >= 0 { w.objects.insert(to, *v); }
+            }
+            for (k, v) in &self.css_images {
+                let to = ews::ews_new(&mut kept, k.0);
+                if to >= 0 { w.css_images.insert((to, k.1, k.2, k.3), *v); }
+            }
+            for (k, v) in &self.css_density {
+                let to = ews::ews_new(&mut kept, k.0);
+                if to >= 0 { w.css_density.insert((to, k.1, k.2, k.3), *v); }
+            }
+            w.attrs = std::mem::take(&mut self.attrs);
+            w.text = std::mem::take(&mut self.text);
+            w.sheets = std::mem::take(&mut self.sheets);
+            w.inline = std::mem::take(&mut self.inline);
+            w.cdt = std::mem::take(&mut self.cdt);
+            w.cnames = std::mem::take(&mut self.cnames);
+            w.ctext = std::mem::take(&mut self.ctext);
+            w.pcseen = std::mem::take(&mut self.pcseen);
+            w.lys = std::mem::take(&mut self.lys);
+            w.ly_text = std::mem::take(&mut self.ly_text);
+            w.ords = std::mem::take(&mut self.ords);
+            w.imgs = std::mem::take(&mut self.imgs);
+            w.img_by_url = std::mem::take(&mut self.img_by_url);
+            w.faces = std::mem::take(&mut self.faces);
+            w.face_by_url = std::mem::take(&mut self.face_by_url);
+            w.profiles = std::mem::take(&mut self.profiles);
+            w.was = std::mem::take(&mut self.was);
+            w.res = self.res.take();
+            w.derived = std::mem::take(&mut self.derived);
+            w.limit_counters = self.limit_counters.clone();
+            w.res_bytes = self.res_bytes;
+            w.quirks = self.quirks;
+            w.resolved = self.resolved;
+            w.render_owned = true;
+            (w, kept)
+        })
+    }
+
+    /// The arenas `ew_window` moved into a window, given back.
+    #[doc(hidden)]
+    pub fn ew_restore(&mut self, mut w: Document) {
+        for i in [2usize, 3, 4, 5, 8] {
+            self.cw[i] = std::mem::take(&mut w.cw[i]);
+        }
+        self.attrs = std::mem::take(&mut w.attrs);
+        self.text = std::mem::take(&mut w.text);
+        self.sheets = std::mem::take(&mut w.sheets);
+        self.inline = std::mem::take(&mut w.inline);
+        self.cdt = std::mem::take(&mut w.cdt);
+        self.cnames = std::mem::take(&mut w.cnames);
+        self.ctext = std::mem::take(&mut w.ctext);
+        self.pcseen = std::mem::take(&mut w.pcseen);
+        self.lys = std::mem::take(&mut w.lys);
+        self.ly_text = std::mem::take(&mut w.ly_text);
+        self.ords = std::mem::take(&mut w.ords);
+        self.imgs = std::mem::take(&mut w.imgs);
+        self.img_by_url = std::mem::take(&mut w.img_by_url);
+        self.faces = std::mem::take(&mut w.faces);
+        self.derived = std::mem::take(&mut w.derived);
+        self.face_by_url = std::mem::take(&mut w.face_by_url);
+        self.profiles = std::mem::take(&mut w.profiles);
+        self.was = std::mem::take(&mut w.was);
+        self.res = w.res.take();
+    }
+
+    /// The per-node oracle over a window (before `ew_restore`); see the Go
+    /// host's `EwDiff`. The resident's tables are read as `ew_prepare` left
+    /// them.
+    #[doc(hidden)]
+    pub fn ew_diff(&mut self, e: &Engine, w: &mut Document, kept: &mut port::Cells)
+        -> std::result::Result<Vec<(&'static str, i32)>, Error> {
+        use crate::nome::ewslice as ews;
+        guarded(|| {
+            let _scope = e.scope();
+            w.display_fill(e);
+            w.used();
+            cascadeloop::cw_wm_grow(&mut w.cw[6], &mut w.nodes);
+            let style = ews::ews_diff_style(&mut self.style, &mut w.style, kept);
+            let mut reached = port::Cells::new();
+            ews::ews_reached(&mut w.nodes, w.pgen.as_mut().unwrap(), &mut reached);
+            let text = ews::ews_diff_text(&self.ut_text, &mut self.ut_rows, &w.ut_text, &mut w.ut_rows, kept, &mut reached);
+            let display = ews::ews_diff_cells(self.disp.as_mut().unwrap(), w.disp.as_mut().unwrap(), kept,
+                crate::nome::display::dp_size(), 0, 0);
+            let pgen = ews::ews_diff_pgen(self.pgen.as_mut().unwrap(), w.pgen.as_mut().unwrap(), kept);
+            let wm = ews::ews_diff_cells(&mut self.cw[6], &mut w.cw[6], kept, 2, 0, 0);
+            let slot = ews::ews_diff_cells(&mut self.slot_of, &mut w.slot_of, kept, 1, 1, -1);
+            let counters = ews::ews_diff_gcx(&mut self.gcx, &mut w.gcx, kept);
+            let sizes = ews::ews_diff_cells(&mut self.ut_sizes, &mut w.ut_sizes, kept, 1, 0, 0);
+            vec![("style", style), ("text", text), ("display", display), ("pgen", pgen), ("wm", wm),
+                 ("slot", slot), ("counters", counters), ("sizes", sizes)]
+        })
+    }
+
+    /// The structural half of the oracle (`ews-diff-tree`); see the Go host.
+    #[doc(hidden)]
+    pub fn ew_diff_tree(&mut self, w: &mut Document, kept: &mut port::Cells, tree: &mut port::Cells,
+                        ids: &mut port::Cells, units: &mut port::Cells, spine: i32, a: i32, b: i32) -> i32 {
+        let (root, wroot) = (self.root, w.root);
+        crate::nome::ewslice::ews_diff_tree(&mut self.nodes, root, tree, ids, units, spine, a, b,
+            &mut w.nodes, wroot, kept)
+    }
+}
+
 /// PACK REQUESTS (B15, D1462): emon's pack SDK, mirrored -- the Go host's
 /// `packs.go` has the whole account. Kin (`nome.packreq`) says what a render's
 /// warnings need, which action a hook's answer comes to, which URLs a fetcher

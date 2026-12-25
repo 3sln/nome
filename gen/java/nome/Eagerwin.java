@@ -275,7 +275,8 @@ final class Eagerwin {
         }
         return -1;
     }
-    public static int ewPut(Port.Cells tree, Port.Cells nodes, Port.Cells disp, Port.Cells feats, int n, int parent) {
+    public static int ewPut(Port.Cells tree, Port.Cells ids, Port.Cells nodes, Port.Cells disp, Port.Cells feats, int n, int parent) {
+        Port.cellsPush(ids, n);
         if (Dom.nodeAt(nodes, n, Dom.nfKind()) == Dom.nkText()) {
             return ewPush(tree, parent, ecText(), 0, Dom.nodeAt(nodes, n, Dom.nfSpan()));
         }
@@ -285,22 +286,22 @@ final class Eagerwin {
         }
         return ewPush(tree, parent, ewClass(disp, n, bits), bits, 0);
     }
-    public static int ewTree(Port.Cells nodes, Port.Cells disp, Port.Cells feats, int root, Port.Cells tree) {
-        // The census tree of the light tree under `root` (the root
-        // element): element and text nodes in preorder. `feats` holds one
-        // cell of `eb-*` bits a DOM node. Answers the node count.
+    public static int ewTreeIds(Port.Cells nodes, Port.Cells disp, Port.Cells feats, int root, Port.Cells tree, Port.Cells ids) {
+        // `ew-tree`, and each ordinal's DOM node into `ids` (EW4's
+        // builder takes the units to nodes through it, D1890).
         Port.cellsDrop(tree, 0);
+        Port.cellsDrop(ids, 0);
         if ((root < 0) || (root >= Dom.nodeCount(nodes))) {
             return 0;
         }
         int cur = root;
-        int ord = ewPut(tree, nodes, disp, feats, root, -1);
+        int ord = ewPut(tree, ids, nodes, disp, feats, root, -1);
         int going = 1;
         while (going == 1) {
             int fc = Dom.firstChild(nodes, cur);
             int c = ewKept(nodes, fc);
             if (c >= 0) {
-                ord = ewPut(tree, nodes, disp, feats, c, ord);
+                ord = ewPut(tree, ids, nodes, disp, feats, c, ord);
                 cur = c;
             } else {
                 int climbing = 1;
@@ -313,7 +314,7 @@ final class Eagerwin {
                         int s = ewKept(nodes, nx);
                         int up = ewAt(tree, ord, ewFParent());
                         if (s >= 0) {
-                            ord = ewPut(tree, nodes, disp, feats, s, up);
+                            ord = ewPut(tree, ids, nodes, disp, feats, s, up);
                             cur = s;
                             climbing = 0;
                         } else {
@@ -325,6 +326,13 @@ final class Eagerwin {
             }
         }
         return ewClose(tree);
+    }
+    public static int ewTree(Port.Cells nodes, Port.Cells disp, Port.Cells feats, int root, Port.Cells tree) {
+        // The census tree of the light tree under `root` (the root
+        // element): element and text nodes in preorder. `feats` holds one
+        // cell of `eb-*` bits a DOM node. Answers the node count.
+        Port.Cells ids = Port.newCells();
+        return ewTreeIds(nodes, disp, feats, root, tree, ids);
     }
     public static int ewElementWeight() {
         return 1;

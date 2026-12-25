@@ -337,8 +337,9 @@ func ewKept(nodes *port.Cells, n int32) int32 {
 	return -1
 }
 
-func ewPut(tree *port.Cells, nodes *port.Cells, disp *port.Cells, feats *port.Cells, n int32, parent int32) int32 {
+func ewPut(tree *port.Cells, ids *port.Cells, nodes *port.Cells, disp *port.Cells, feats *port.Cells, n int32, parent int32) int32 {
 	featsV := feats.V
+	port.CellsPush(ids, n)
 	if dom.NodeAt(nodes, n, dom.NfKind()) == dom.NkText() {
 		return EwPush(tree, parent, EcText(), 0, dom.NodeAt(nodes, n, dom.NfSpan()))
 	}
@@ -349,22 +350,22 @@ func ewPut(tree *port.Cells, nodes *port.Cells, disp *port.Cells, feats *port.Ce
 	return EwPush(tree, parent, EwClass(disp, n, bits), bits, 0)
 }
 
-func EwTree(nodes *port.Cells, disp *port.Cells, feats *port.Cells, root int32, tree *port.Cells) int32 {
-	// The census tree of the light tree under `root` (the root
-	// element): element and text nodes in preorder. `feats` holds one
-	// cell of `eb-*` bits a DOM node. Answers the node count.
+func EwTreeIds(nodes *port.Cells, disp *port.Cells, feats *port.Cells, root int32, tree *port.Cells, ids *port.Cells) int32 {
+	// `ew-tree`, and each ordinal's DOM node into `ids` (EW4's
+	// builder takes the units to nodes through it, D1890).
 	port.CellsDrop(tree, 0)
+	port.CellsDrop(ids, 0)
 	if (root < 0) || (root >= dom.NodeCount(nodes)) {
 		return 0
 	}
 	var cur int32 = root
-	var ord int32 = ewPut(tree, nodes, disp, feats, root, -1)
+	var ord int32 = ewPut(tree, ids, nodes, disp, feats, root, -1)
 	var going int32 = 1
 	for going == 1 {
 		var fc int32 = dom.FirstChild(nodes, cur)
 		var c int32 = ewKept(nodes, fc)
 		if c >= 0 {
-			ord = ewPut(tree, nodes, disp, feats, c, ord)
+			ord = ewPut(tree, ids, nodes, disp, feats, c, ord)
 			cur = c
 		} else {
 			var climbing int32 = 1
@@ -377,7 +378,7 @@ func EwTree(nodes *port.Cells, disp *port.Cells, feats *port.Cells, root int32, 
 					var s int32 = ewKept(nodes, nx)
 					var up int32 = EwAt(tree, ord, EwFParent())
 					if s >= 0 {
-						ord = ewPut(tree, nodes, disp, feats, s, up)
+						ord = ewPut(tree, ids, nodes, disp, feats, s, up)
 						cur = s
 						climbing = 0
 					} else {
@@ -389,6 +390,14 @@ func EwTree(nodes *port.Cells, disp *port.Cells, feats *port.Cells, root int32, 
 		}
 	}
 	return EwClose(tree)
+}
+
+func EwTree(nodes *port.Cells, disp *port.Cells, feats *port.Cells, root int32, tree *port.Cells) int32 {
+	// The census tree of the light tree under `root` (the root
+	// element): element and text nodes in preorder. `feats` holds one
+	// cell of `eb-*` bits a DOM node. Answers the node count.
+	var ids *port.Cells = port.NewCells()
+	return EwTreeIds(nodes, disp, feats, root, tree, ids)
 }
 
 func EwElementWeight() int32 {

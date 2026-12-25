@@ -275,7 +275,8 @@ internal static class Eagerwin {
         }
         return -1;
     }
-    internal static int EwPut(Port.Cells tree, Port.Cells nodes, Port.Cells disp, Port.Cells feats, int n, int parent) {
+    internal static int EwPut(Port.Cells tree, Port.Cells ids, Port.Cells nodes, Port.Cells disp, Port.Cells feats, int n, int parent) {
+        Port.CellsPush(ids, n);
         if (Dom.NodeAt(nodes, n, Dom.NfKind()) == Dom.NkText()) {
             return EwPush(tree, parent, EcText(), 0, Dom.NodeAt(nodes, n, Dom.NfSpan()));
         }
@@ -285,22 +286,22 @@ internal static class Eagerwin {
         }
         return EwPush(tree, parent, EwClass(disp, n, bits), bits, 0);
     }
-    public static int EwTree(Port.Cells nodes, Port.Cells disp, Port.Cells feats, int root, Port.Cells tree) {
-        // The census tree of the light tree under `root` (the root
-        // element): element and text nodes in preorder. `feats` holds one
-        // cell of `eb-*` bits a DOM node. Answers the node count.
+    public static int EwTreeIds(Port.Cells nodes, Port.Cells disp, Port.Cells feats, int root, Port.Cells tree, Port.Cells ids) {
+        // `ew-tree`, and each ordinal's DOM node into `ids` (EW4's
+        // builder takes the units to nodes through it, D1890).
         Port.CellsDrop(tree, 0);
+        Port.CellsDrop(ids, 0);
         if ((root < 0) || (root >= Dom.NodeCount(nodes))) {
             return 0;
         }
         int cur = root;
-        int ord = EwPut(tree, nodes, disp, feats, root, -1);
+        int ord = EwPut(tree, ids, nodes, disp, feats, root, -1);
         int going = 1;
         while (going == 1) {
             int fc = Dom.FirstChild(nodes, cur);
             int c = EwKept(nodes, fc);
             if (c >= 0) {
-                ord = EwPut(tree, nodes, disp, feats, c, ord);
+                ord = EwPut(tree, ids, nodes, disp, feats, c, ord);
                 cur = c;
             } else {
                 int climbing = 1;
@@ -313,7 +314,7 @@ internal static class Eagerwin {
                         int s = EwKept(nodes, nx);
                         int up = EwAt(tree, ord, EwFParent());
                         if (s >= 0) {
-                            ord = EwPut(tree, nodes, disp, feats, s, up);
+                            ord = EwPut(tree, ids, nodes, disp, feats, s, up);
                             cur = s;
                             climbing = 0;
                         } else {
@@ -325,6 +326,13 @@ internal static class Eagerwin {
             }
         }
         return EwClose(tree);
+    }
+    public static int EwTree(Port.Cells nodes, Port.Cells disp, Port.Cells feats, int root, Port.Cells tree) {
+        // The census tree of the light tree under `root` (the root
+        // element): element and text nodes in preorder. `feats` holds one
+        // cell of `eb-*` bits a DOM node. Answers the node count.
+        Port.Cells ids = Port.NewCells();
+        return EwTreeIds(nodes, disp, feats, root, tree, ids);
     }
     public static int EwElementWeight() {
         return 1;

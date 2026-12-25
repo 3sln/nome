@@ -727,6 +727,14 @@
     "type Sheet struct { Src []byte Rules, Decls, Sels, Toks *port.Cells Owner, Applies *port.Cells Origin int32 Tree int32 Ctx int32 Inline bool at int32 Href string Loaded bool Layer int32 Media string Scanned bool Chain []string Base string URL string }",
     "type Spill interface { io.Writer io.ReaderAt }"
   ],
+  "host/go/nome/eagerwin.go": [
+    "func (d *Document) EwDiff(e *Engine, w *Document, kept *port.Cells) (out map[string]int32, err error)",
+    "func (d *Document) EwDiffTree(w *Document, kept, tree, ids, units *port.Cells, spine, a, b int32) int32",
+    "func (d *Document) EwGroups(ids, units *port.Cells) *port.Cells",
+    "func (d *Document) EwWindow(e *Engine, idx *port.Cells, a, b int32) (w *Document, kept *port.Cells, err error)",
+    "func (e *Engine) EwPrepare(source string, m Medium) (d *Document, err error)",
+    "func (e *Engine) EwRender(d *Document, m Medium) (pdf []byte, err error)"
+  ],
   "host/go/nome/errors.go": [
     "ErrConfig = errors.New(\"nome: config\")",
     "ErrExecutor = errors.New(\"nome: executor\")",
@@ -1749,6 +1757,13 @@
     "pub fn emit_to(&self, w: &mut dyn std::io::Write, p: &mut Projection, d: &mut Document) -> std::result::Result<(), Error>",
     "pub fn entropy<F>(&mut self, f: F) where F: Fn(&mut [u8]) -> std::result::Result<(), String> + 'static",
     "pub fn evict_cache(root: &std::path::Path, limit: u64, keep: &str) -> usize",
+    "pub fn ew_diff(&mut self, e: &Engine, w: &mut Document, kept: &mut port::Cells) -> std::result::Result<Vec<(&'static str, i32)>, Error>",
+    "pub fn ew_diff_tree(&mut self, w: &mut Document, kept: &mut port::Cells, tree: &mut port::Cells, ids: &mut port::Cells, units: &mut port::Cells, spine: i32, a: i32, b: i32) -> i32",
+    "pub fn ew_groups(&mut self, ids: &mut port::Cells, units: &mut port::Cells) -> port::Cells",
+    "pub fn ew_prepare(&self, source: &str, m: Medium) -> std::result::Result<Document, Error>",
+    "pub fn ew_render(&self, d: &mut Document, m: Medium) -> std::result::Result<Vec<u8>, Error>",
+    "pub fn ew_restore(&mut self, mut w: Document)",
+    "pub fn ew_window(&mut self, e: &Engine, idx: &mut port::Cells, a: i32, b: i32) -> std::result::Result<(Document, port::Cells), Error>",
     "pub fn executor(&mut self, e: Option<std::sync::Arc<dyn Executor>>)",
     "pub fn expand(&mut self, node: i32) -> Result",
     "pub fn expand(&self, source: &str) -> std::result::Result<Document, Error>",

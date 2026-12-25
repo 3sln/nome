@@ -34,7 +34,7 @@
 ;; screen is the units' and the document's: skeleton-held cases are D1818's
 ;; frame screen's to judge, as they are for the generator's frame.
 (ns nome.eagerwin
- (:require [nome.lang :refer [I32 Cells]]
+ (:require [nome.lang :refer [I32 Cells new-cells]]
            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
            [nome.dom :refer [node-at node-count first-child nf-kind nf-next nf-parent nf-span
                              nk-element nk-text]]
@@ -199,24 +199,25 @@
         (set at (node-at nodes at (nf-next)))))
     (return -1)))
 
-(defn ^I32 ew-put [^:mut ^Cells tree ^Cells nodes ^Cells disp ^Cells feats ^I32 n ^I32 parent]
+(defn ^I32 ew-put [^:mut ^Cells tree ^:mut ^Cells ids ^Cells nodes ^Cells disp ^Cells feats ^I32 n ^I32 parent]
+  (cells-push ids n)
   (if (== (node-at nodes n (nf-kind)) (nk-text))
     (return (ew-push tree parent (ec-text) 0 (node-at nodes n (nf-span)))))
   (let [^:mut ^I32 bits 0]
     (if (< n (cells-len feats)) (set bits (cells-at feats n)))
     (return (ew-push tree parent (ew-class disp n bits) bits 0))))
 
-(defn ^:pub ^I32 ew-tree [^Cells nodes ^Cells disp ^Cells feats ^I32 root ^:mut ^Cells tree]
-  (comment "The census tree of the light tree under `root` (the root")
-  (comment "element): element and text nodes in preorder. `feats` holds one")
-  (comment "cell of `eb-*` bits a DOM node. Answers the node count.")
+(defn ^:pub ^I32 ew-tree-ids [^Cells nodes ^Cells disp ^Cells feats ^I32 root ^:mut ^Cells tree ^:mut ^Cells ids]
+  (comment "`ew-tree`, and each ordinal's DOM node into `ids` (EW4's")
+  (comment "builder takes the units to nodes through it, D1890).")
   (cells-drop tree 0)
+  (cells-drop ids 0)
   (if (or (< root 0) (>= root (node-count nodes))) (return 0))
-  (let [^:mut ^I32 cur root ^:mut ^I32 ord (ew-put tree nodes disp feats root -1) ^:mut ^I32 going 1]
+  (let [^:mut ^I32 cur root ^:mut ^I32 ord (ew-put tree ids nodes disp feats root -1) ^:mut ^I32 going 1]
     (while (== going 1)
       (let [^I32 fc (first-child nodes cur) ^I32 c (ew-kept nodes fc)]
         (if (>= c 0)
-          (do (set ord (ew-put tree nodes disp feats c ord)) (set cur c))
+          (do (set ord (ew-put tree ids nodes disp feats c ord)) (set cur c))
           (let [^:mut ^I32 climbing 1]
             (while (== climbing 1)
               (if (== ord 0)
@@ -224,11 +225,18 @@
                 (let [^I32 nx (node-at nodes cur (nf-next)) ^I32 s (ew-kept nodes nx)
                       ^I32 up (ew-at tree ord (ew-f-parent))]
                   (if (>= s 0)
-                    (do (set ord (ew-put tree nodes disp feats s up))
+                    (do (set ord (ew-put tree ids nodes disp feats s up))
                         (set cur s) (set climbing 0))
                     (do (set cur (node-at nodes cur (nf-parent)))
                         (set ord (ew-at tree ord (ew-f-parent))))))))))))
     (return (ew-close tree))))
+
+(defn ^:pub ^I32 ew-tree [^Cells nodes ^Cells disp ^Cells feats ^I32 root ^:mut ^Cells tree]
+  (comment "The census tree of the light tree under `root` (the root")
+  (comment "element): element and text nodes in preorder. `feats` holds one")
+  (comment "cell of `eb-*` bits a DOM node. Answers the node count.")
+  (let [^Cells ids (new-cells)]
+    (return (ew-tree-ids nodes disp feats root tree ids))))
 
 ;; ------------------------------------------------------------- weights
 ;; WHAT A PAGE HOLDS, ESTIMATED from the DOM alone: a rendered element is

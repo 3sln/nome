@@ -1,0 +1,309 @@
+;; Laws for `nome.ewslice` (D1890, BG2b-4b EW4): the owners put every node in
+;; the skeleton or one unit; one window over every unit is the document node
+;; for node; a window over units [a, b) keeps every skeleton node and those
+;; units' nodes and nothing else, renumbered in order, its links carried past
+;; the dropped units; its style rows are the kept elements' rows by class,
+;; copying only the blocks the window names; `pgen` and the counter rows name
+;; the renumbered nodes; and the oracle's tree and table checks see a wrong
+;; window.
+(ns nome.ewslicetest
+ (:require [nome.lang :refer [I32 Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set cells-fill]]
+           [nome.test :refer [deftest assert-eq assert-that]]
+           [nome.dom :refer [new-node append-child node-at node-count node-stride nk-document nk-element nk-text nk-comment
+                             nf-parent nf-first nf-last nf-next nf-prev]]
+           [nome.display :refer [dp-size dp-outer dp-inner ot-none ot-block it-flow it-table it-table-row
+                                 it-table-row-group it-table-header-group it-table-footer-group]]
+           [nome.boxtree :refer [pg-stride pg-before pg-size pg-cell]]
+           [nome.computed :refer [sv-add sv-pack sv-count sv-at sv-by-class sv-pk-head sv-pk-width sv-stride vf-el]]
+           [nome.generated :refer [gx-build gx-erow]]
+           [nome.eagerwin :refer [ew-tree-ids ew-sums ew-spine ew-units ew-unit-stride]]
+           [nome.ewslice :refer [ews-owners ews-index ews-group-count ews-kept ews-new ews-nodes ews-per-node
+                                 ews-pgen ews-gcx ews-style ews-diff-cells ews-diff-tree ews-diff-pgen ews-reached]]
+           [kin.lang :refer [defn return let set while if do comment
+                             + - * < > <= >= == != and or quot]]))
+
+;; ------------------------------------------------------------ the fixture
+;; doc > html > [head (display: none), body > table > [thead, tbody > [tr0,
+;; comment, tr1 .. tr7], tfoot]], each tr holding one text node; and one
+;; detached generated text node, tr1's `::before` content. Node numbers are
+;; creation order: doc 0, html 1, head 2, body 3, table 4, thead 5, tbody 6,
+;; tr0 7, its text 8, the comment 9, tr1 10, its text 11, tr2 12 ... tr7 22,
+;; its text 23, tfoot 24, the generated node 25.
+(defn ^I32 fx-gen [] (return 25))
+(defn ^I32 fx-tr [^I32 u]
+  (if (== u 0) (return 7))
+  (return (+ 10 (* (- u 1) 2))))
+
+(defn ^I32 fx-disp [^:mut ^Cells disp ^I32 n ^I32 outer ^I32 inner]
+  (cells-set disp (+ (* n (dp-size)) (dp-outer)) outer)
+  (cells-set disp (+ (* n (dp-size)) (dp-inner)) inner)
+  (return n))
+
+(defn ^I32 fixture [^:mut ^Cells nodes ^:mut ^Cells disp]
+  (let [^I32 doc (new-node nodes (nk-document) 0 0) ^I32 html (new-node nodes (nk-element) 0 4)
+        ^I32 head (new-node nodes (nk-element) 0 4) ^I32 body (new-node nodes (nk-element) 0 4)
+        ^I32 table (new-node nodes (nk-element) 0 5) ^I32 thead (new-node nodes (nk-element) 0 5)
+        ^I32 tbody (new-node nodes (nk-element) 0 5) ^:mut ^I32 r 0]
+    (append-child nodes doc html) (append-child nodes html head) (append-child nodes html body)
+    (append-child nodes body table) (append-child nodes table thead) (append-child nodes table tbody)
+    (while (< r 8)
+      (let [^I32 tr (new-node nodes (nk-element) 0 2) ^I32 t (new-node nodes (nk-text) 0 9)]
+        (append-child nodes tbody tr) (append-child nodes tr t)
+        (if (== r 0)
+          (let [^I32 note (new-node nodes (nk-comment) 0 3)]
+            (append-child nodes tbody note)))
+        (set r (+ r 1))))
+    (let [^I32 tfoot (new-node nodes (nk-element) 0 5) ^I32 g (new-node nodes (nk-text) 0 1) ^:mut ^I32 i 0]
+      (append-child nodes table tfoot)
+      (cells-fill disp (* (node-count nodes) (dp-size)) 0)
+      (fx-disp disp html (ot-block) (it-flow)) (fx-disp disp head (ot-none) (it-flow))
+      (fx-disp disp body (ot-block) (it-flow)) (fx-disp disp table (ot-block) (it-table))
+      (fx-disp disp thead (ot-block) (it-table-header-group)) (fx-disp disp tbody (ot-block) (it-table-row-group))
+      (fx-disp disp tfoot (ot-block) (it-table-footer-group))
+      (while (< i 8)
+        (do (fx-disp disp (fx-tr i) (ot-block) (it-table-row))
+            (set i (+ i 1))))
+      (return g))))
+
+(defn ^I32 fx-census [^Cells nodes ^Cells disp ^:mut ^Cells tree ^:mut ^Cells ids ^:mut ^Cells units]
+  (comment "The census over the fixture; answers the spine's ordinal.")
+  (let [^Cells feats (new-cells) ^Cells sums (new-cells) ^Cells skel (new-cells)]
+    (cells-fill feats (node-count nodes) 0)
+    (ew-tree-ids nodes disp feats 1 tree ids)
+    (ew-sums tree sums)
+    (let [^I32 s (ew-spine tree sums)]
+      (ew-units tree sums s units skel)
+      (return s))))
+
+(defn ^I32 fx-pgen [^Cells nodes ^:mut ^Cells pgen]
+  (comment "tr1's `::before` names the generated node, plus one.")
+  (cells-fill pgen (* (node-count nodes) (pg-stride)) 0)
+  (cells-set pgen (+ (+ (* (fx-tr 1) (pg-stride)) (* (pg-before) (pg-size))) 2) (+ (fx-gen) 1))
+  (return 1))
+
+(defn ^I32 fx-window [^Cells nodes ^Cells disp ^Cells pgen ^I32 a ^I32 b ^:mut ^Cells own ^:mut ^Cells kept]
+  (let [^Cells tree (new-cells) ^Cells ids (new-cells) ^Cells units (new-cells) ^Cells idx (new-cells)]
+    (fx-census nodes disp tree ids units)
+    (ews-owners nodes pgen ids units own)
+    (ews-index own (quot (cells-len units) (ew-unit-stride)) idx)
+    (return (ews-kept idx a b kept (new-cells)))))
+
+;; ------------------------------------------------------------ owners
+(deftest test-owners-put-each-node-in-the-skeleton-or-one-unit
+  (comment "The census's eight rows are the units; the table's head and foot,")
+  (comment "the comment between rows and everything above the spine are the")
+  (comment "skeleton; a row's text is its row's; the detached generated node")
+  (comment "is the unit of the element whose `pgen` names it.")
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells) ^Cells pgen (new-cells)
+        ^Cells tree (new-cells) ^Cells ids (new-cells) ^Cells units (new-cells) ^Cells own (new-cells)
+        ^Cells idx (new-cells)]
+    (fixture nodes disp)
+    (fx-pgen nodes pgen)
+    (fx-census nodes disp tree ids units)
+    (assert-eq (quot (cells-len units) (ew-unit-stride)) 8 "eight units")
+    (assert-eq (ews-owners nodes pgen ids units own) 26 "every node")
+    (assert-eq (cells-at own 0) -1 "the document node")
+    (assert-eq (cells-at own 5) -1 "thead")
+    (assert-eq (cells-at own 6) -1 "the spine")
+    (assert-eq (cells-at own 9) -1 "the comment among the rows")
+    (assert-eq (cells-at own 24) -1 "tfoot")
+    (assert-eq (cells-at own 7) 0 "tr0")
+    (assert-eq (cells-at own 23) 7 "tr7's text")
+    (assert-eq (cells-at own (fx-gen)) 1 "the generated node, tr1's")
+    (assert-eq (ews-index own 8 idx) 9 "nine groups")
+    (assert-eq (ews-group-count idx 0) 9 "the skeleton's nine nodes")
+    (assert-eq (ews-group-count idx 2) 3 "unit 1: its row, its text, its generated node")
+    (assert-eq (ews-group-count idx 8) 2 "unit 7")))
+
+;; ------------------------------------------------------------ windows
+(deftest test-one-window-over-every-unit-is-the-document
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells) ^Cells pgen (new-cells) ^Cells own (new-cells)
+        ^Cells kept (new-cells) ^Cells out (new-cells) ^:mut ^I32 c 0 ^:mut ^I32 same 1]
+    (fixture nodes disp)
+    (fx-pgen nodes pgen)
+    (assert-eq (fx-window nodes disp pgen 0 8 own kept) 26 "every node kept")
+    (ews-nodes nodes kept out)
+    (assert-eq (cells-len out) (cells-len nodes) "as many records")
+    (while (< c (cells-len nodes))
+      (do (if (!= (cells-at out c) (cells-at nodes c)) (set same 0))
+          (set c (+ c 1))))
+    (assert-eq same 1 "cell for cell")))
+
+(deftest test-a-window-keeps-the-skeleton-and-its-units-only
+  (comment "Units [1, 3): every skeleton node and rows 1 and 2 with their")
+  (comment "nodes; the other rows gone; the spine's children are the comment,")
+  (comment "tr1 and tr2, linked past what was dropped.")
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells) ^Cells pgen (new-cells) ^Cells own (new-cells)
+        ^Cells kept (new-cells) ^Cells out (new-cells) ^:mut ^I32 n 0 ^:mut ^I32 lost 0 ^:mut ^I32 extra 0]
+    (fixture nodes disp)
+    (fx-pgen nodes pgen)
+    (assert-eq (fx-window nodes disp pgen 1 3 own kept) (+ 9 (+ 3 2)) "the skeleton's nine, unit 1's three, unit 2's two")
+    (while (< n (node-count nodes))
+      (let [^I32 o (cells-at own n) ^I32 y (ews-new kept n)]
+        (if (and (or (== o -1) (and (>= o 1) (< o 3))) (< y 0)) (set lost (+ lost 1)))
+        (if (and (>= o 0) (and (or (< o 1) (>= o 3)) (>= y 0))) (set extra (+ extra 1)))
+        (set n (+ n 1))))
+    (assert-eq lost 0 "no skeleton or window node is missing")
+    (assert-eq extra 0 "no other unit's node is kept")
+    (ews-nodes nodes kept out)
+    (let [^I32 tb (ews-new kept 6) ^I32 note (ews-new kept 9) ^I32 r1 (ews-new kept (fx-tr 1)) ^I32 r2 (ews-new kept (fx-tr 2))]
+      (assert-eq (node-at out tb (nf-first)) note "the spine's first child: the comment, tr0 dropped")
+      (assert-eq (node-at out note (nf-prev)) -1 "nothing before it")
+      (assert-eq (node-at out note (nf-next)) r1 "then tr1")
+      (assert-eq (node-at out r2 (nf-next)) -1 "tr2 is the last, tr3 .. tr7 dropped")
+      (assert-eq (node-at out tb (nf-last)) r2 "the spine's last child")
+      (assert-eq (node-at out r1 (nf-parent)) tb "tr1's parent, renumbered")
+      (assert-eq (node-at out (ews-new kept 4) (nf-last)) (ews-new kept 24) "the table still ends in its tfoot"))))
+
+(deftest test-renumbering-keeps-the-order
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells) ^Cells pgen (new-cells) ^Cells own (new-cells)
+        ^Cells kept (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 bad 0]
+    (fixture nodes disp)
+    (fx-pgen nodes pgen)
+    (fx-window nodes disp pgen 4 8 own kept)
+    (while (< i (cells-len kept))
+      (do (if (!= (ews-new kept (cells-at kept i)) i) (set bad (+ bad 1)))
+          (if (and (> i 0) (<= (cells-at kept i) (cells-at kept (- i 1)))) (set bad (+ bad 1)))
+          (set i (+ i 1))))
+    (assert-eq bad 0 "window node i is the i-th kept node, ascending")
+    (assert-eq (ews-new kept (fx-tr 0)) -1 "a dropped node has no number")
+    (assert-eq (ews-new kept 0) 0 "the document node is node 0")))
+
+(deftest test-pgen-names-the-renumbered-node
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells) ^Cells pgen (new-cells) ^Cells own (new-cells)
+        ^Cells kept (new-cells) ^Cells out (new-cells)]
+    (fixture nodes disp)
+    (fx-pgen nodes pgen)
+    (fx-window nodes disp pgen 1 2 own kept)
+    (ews-pgen pgen kept out)
+    (assert-that (>= (ews-new kept (fx-gen)) 0) "the generated node is kept with tr1")
+    (assert-eq (pg-cell out (ews-new kept (fx-tr 1)) (pg-before) 2) (+ (ews-new kept (fx-gen)) 1)
+               "tr1's `::before` names it, plus one")
+    (assert-eq (ews-diff-pgen pgen out kept) 0 "the oracle: the same node")
+    (let [^I32 cell (+ (+ (* (ews-new kept (fx-tr 1)) (pg-stride)) (* (pg-before) (pg-size))) 2)]
+      (cells-set out cell (ews-new kept (fx-gen)))
+      (assert-eq (ews-diff-pgen pgen out kept) 1 "and not the node before it"))))
+
+;; ------------------------------------------------------------ style rows
+(defn ^I32 fx-style [^:mut ^Cells dense]
+  (comment "Element rows in element order: the skeleton's elements two rows")
+  (comment "(properties 3, 4), tr1 three (10, 12, 13), every other row two")
+  (comment "(10, 11) -- more rows than elements, so the arena packs by class.")
+  (comment "Answers how many.")
+  (let [^:mut ^I32 el 1]
+    (while (< el 25)
+      (do (if (or (<= el 6) (== el 24))
+            (do (sv-add dense el 3 1 0 0 1 0 0) (sv-add dense el 4 1 0 0 8 0 0)))
+          (if (== el (fx-tr 1))
+            (do (sv-add dense el 10 1 0 0 2 0 0) (sv-add dense el 12 1 0 0 3 0 0) (sv-add dense el 13 1 0 0 4 0 0)))
+          (if (and (!= el (fx-tr 1)) (or (== el 7) (and (>= el 12) (and (<= el 22) (== (- el (* (quot el 2) 2)) 0)))))
+            (do (sv-add dense el 10 1 0 0 5 0 0) (sv-add dense el 11 1 0 0 6 0 0)))
+          (set el (+ el 1))))
+    (return (sv-count dense))))
+
+(defn ^I32 fx-rows-match [^Cells style ^Cells out ^Cells kept]
+  (comment "How many window rows do not answer, field by field through")
+  (comment "`sv-at`, the resident row of the element they stand for, taken")
+  (comment "in the resident row order of the kept elements.")
+  (let [^:mut ^I32 r 0 ^:mut ^I32 w 0 ^:mut ^I32 bad 0]
+    (while (< r (sv-count style))
+      (let [^I32 y (ews-new kept (sv-at style r (vf-el)))]
+        (if (>= y 0)
+          (let [^:mut ^I32 f 1]
+            (if (>= w (sv-count out)) (set bad (+ bad 1))
+              (do (if (!= (sv-at out w (vf-el)) y) (set bad (+ bad 1)))
+                  (while (< f (sv-stride))
+                    (do (if (!= (sv-at out w f) (sv-at style r f)) (set bad (+ bad 1)))
+                        (set f (+ f 1))))))
+            (set w (+ w 1))))
+        (set r (+ r 1))))
+    (if (!= w (sv-count out)) (set bad (+ bad 1)))
+    (return bad)))
+
+(deftest test-style-rows-by-class
+  (comment "The window's arena is D1888's: a directory entry a kept element,")
+  (comment "the blocks its elements name copied once each -- not tr1's run")
+  (comment "when tr1 is dropped -- and the generated node's tail row when its")
+  (comment "unit is kept, renumbered.")
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells) ^Cells pgen (new-cells) ^Cells own (new-cells)
+        ^Cells kept (new-cells) ^Cells dense (new-cells) ^Cells style (new-cells) ^Cells index (new-cells)
+        ^Cells out (new-cells)]
+    (fixture nodes disp)
+    (fx-pgen nodes pgen)
+    (fx-style dense)
+    (sv-pack dense style index)
+    (assert-eq (sv-by-class style) 1 "the resident arena is by class")
+    (sv-add style (fx-gen) 20 1 0 0 7 0 0)
+    (fx-window nodes disp pgen 2 4 own kept)
+    (ews-style style kept out)
+    (assert-eq (sv-by-class out) 1 "so is the window's")
+    (assert-eq (fx-rows-match style out kept) 0 "every row the resident one, renumbered")
+    (comment "Two runs named: the skeleton's two rows and a plain row's two;")
+    (comment "the directory reaches the last kept element below tfoot.")
+    (assert-eq (cells-len out) (+ (+ (sv-pk-head) (* 2 (+ (ews-new kept 24) 1))) (* 4 (sv-pk-width)))
+               "the head, a directory entry an element up to tfoot, and two blocks of two rows")
+    (fx-window nodes disp pgen 1 2 own kept)
+    (ews-style style kept out)
+    (assert-eq (fx-rows-match style out kept) 0 "with tr1's run and the generated row")
+    (let [^I32 last (- (sv-count out) 1)]
+      (assert-eq (sv-at out last (vf-el)) (ews-new kept (fx-gen)) "the tail row's element renumbered"))))
+
+;; ------------------------------------------------------------ counters
+(deftest test-counter-rows-are-the-kept-nodes
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells) ^Cells pgen (new-cells) ^Cells own (new-cells)
+        ^Cells kept (new-cells) ^Cells erow (new-cells) ^Cells gcx (new-cells) ^Cells out (new-cells)
+        ^Cells cidx (new-cells) ^Cells csets (new-cells) ^Cells cnm (new-cells) ^Cells cno (new-cells)
+        ^:mut ^I32 n 0 ^:mut ^I32 bad 0]
+    (fixture nodes disp)
+    (fx-pgen nodes pgen)
+    (while (< n 26)
+      (do (cells-push erow (- (quot n 3) 1))
+          (set n (+ n 1))))
+    (gx-build 8 erow cidx csets cnm cno gcx)
+    (fx-window nodes disp pgen 3 6 own kept)
+    (ews-gcx gcx kept out)
+    (set n 0)
+    (while (< n (cells-len kept))
+      (do (if (!= (gx-erow out n) (gx-erow gcx (cells-at kept n))) (set bad (+ bad 1)))
+          (set n (+ n 1))))
+    (assert-eq bad 0 "each kept node's counter row")
+    (assert-eq (cells-len out) (- (cells-len gcx) (- 26 (cells-len kept))) "a cell a dropped node fewer")))
+
+;; ------------------------------------------------------------ the oracle
+(deftest test-the-oracle-sees-a-wrong-window
+  (comment "The tree check passes the built window and fails it with a link")
+  (comment "cut or a unit too many; the table check fails a changed cell.")
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells) ^Cells pgen (new-cells) ^Cells own (new-cells)
+        ^Cells kept (new-cells) ^Cells out (new-cells) ^Cells tree (new-cells) ^Cells ids (new-cells)
+        ^Cells units (new-cells) ^Cells wm (new-cells) ^Cells wwm (new-cells)]
+    (fixture nodes disp)
+    (fx-pgen nodes pgen)
+    (let [^I32 sp (fx-census nodes disp tree ids units)]
+      (fx-window nodes disp pgen 1 3 own kept)
+      (ews-nodes nodes kept out)
+      (assert-eq (ews-diff-tree nodes 0 tree ids units sp 1 3 out 0 kept) 0 "the window")
+      (assert-that (> (ews-diff-tree nodes 0 tree ids units sp 1 4 out 0 kept) 0) "against a window one unit wider")
+      (cells-set out (+ (* (ews-new kept (fx-tr 1)) (node-stride)) (nf-next)) -1)
+      (assert-that (> (ews-diff-tree nodes 0 tree ids units sp 1 3 out 0 kept) 0) "a link cut"))
+    (cells-fill wm (* 26 2) 0)
+    (cells-set wm (* (fx-tr 2) 2) 1)
+    (ews-per-node wm kept 2 0 wwm)
+    (assert-eq (ews-diff-cells wm wwm kept 2 0 0) 0 "the table copied")
+    (cells-set wwm (* (ews-new kept (fx-tr 2)) 2) 0)
+    (assert-eq (ews-diff-cells wm wwm kept 2 0 0) 1 "one cell changed")))
+
+(deftest test-a-node-out-of-the-tree-is-not-reached
+  (comment "The generated node, detached but named by tr1's `pgen`, is")
+  (comment "reached; a text node taken out of the tree is not, and nothing")
+  (comment "under it is.")
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells) ^Cells pgen (new-cells) ^Cells out (new-cells)]
+    (fixture nodes disp)
+    (fx-pgen nodes pgen)
+    (let [^I32 gone (new-node nodes (nk-element) 0 1) ^I32 under (new-node nodes (nk-text) 0 1)]
+      (append-child nodes gone under)
+      (assert-eq (ews-reached nodes pgen out) 26 "every node of the fixture")
+      (assert-eq (cells-at out (fx-gen)) 1 "the generated node")
+      (assert-eq (cells-at out gone) 0 "the node out of the tree")
+      (assert-eq (cells-at out under) 0 "and its child")
+      (assert-eq (cells-at out 23) 1 "tr7's text"))))

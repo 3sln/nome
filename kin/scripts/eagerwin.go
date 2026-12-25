@@ -287,12 +287,18 @@ func slice(mask int32) int32 {
 }
 
 func main() {
-	fh, err := os.Open(os.Args[1])
+	args := os.Args[1:]
+	sliceMode := len(args) > 0 && args[0] == "--slice"
+	if sliceMode {
+		args = args[1:]
+	}
+	fh, err := os.Open(args[0])
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
 	var rows []row
+	var list [][3]string
 	sc := bufio.NewScanner(fh)
 	for sc.Scan() {
 		f := strings.Split(sc.Text(), "\t")
@@ -301,10 +307,18 @@ func main() {
 		}
 		r := census(f[0], f[1], f[2])
 		rows = append(rows, r)
+		list = append(list, [3]string{f[0], f[1], f[2]})
+		if sliceMode {
+			continue
+		}
 		pages := float64(r.weight) / float64(eagerwin.EwPageWeight())
 		fmt.Printf("doc\t%s\tnodes=%d\telements=%d\tchars=%d\tspine=%d\tclass=%d\tunits=%d\testpages=%.1f\tunit=%d\tskel=%d\tdoc=%d\tslice=%d\tew2shape=%v\tew2bytes=%v\tmarginpages=%v\tshadow=%v\t%s\n",
 			r.name, r.nodes, r.elems, r.chars, r.spine, r.spineClass, r.units, pages, r.unit, r.skel, r.doc,
 			slice(r.unit|r.skel|r.doc), r.shape, r.byteScreen, r.margin, r.shadow, r.err)
+	}
+	if sliceMode {
+		sliceMain(rows, list)
+		return
 	}
 	summary(rows)
 	for _, r := range rows {

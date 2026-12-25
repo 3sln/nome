@@ -1,0 +1,857 @@
+;; BG2b-4b EW4 (D1890): THE WINDOW DOCUMENT BUILDER -- from a resident DOM and
+;; its cascade output, a small document holding the skeleton and units
+;; [a, b) of `nome.eagerwin`'s census, renumbered, its cascade output taken
+;; from the resident arenas by class and never cascaded again
+;; (docs/research/eager-windows-plan-2026-12.md §4.1 step 3, §14).
+;;
+;; NO RENDER CALLS IT: an oracle and laws do (EW5 will). It runs where the
+;; render's projection would build the box tree: after the cascade, the
+;; `@media` marks, the viewport guess and generated content, so counters,
+;; quotes, list values and every sibling or ancestor selector are settled
+;; over the whole document before a window is cut (§2).
+;;
+;; OWNERS. Every node of the DOM belongs to the skeleton (-1) or to one unit:
+;; a census node by its ordinal's range, any other (a comment, a processing
+;; instruction, a generated node) by the node above it -- its parent, or,
+;; for a generated node that nothing appends (`new-node`'s detached node: a
+;; content chain), the element whose `pgen` row names it. `ews-index` groups
+;; the nodes by owner, each group in node order: the one doc-sized structure,
+;; a cell a node, built once.
+;;
+;; A WINDOW keeps the skeleton's group and units a .. b-1's: `ews-kept`, the
+;; kept nodes ascending (K). Node K[i] is window node i, so the renumbering
+;; keeps every node's order (numbers carry no order, D1660, but the walks
+;; that make generated content and rows do). A link to a dropped node goes on
+;; to the next kept one in its direction: a spine's first child is the first
+;; kept unit's, a kept unit's previous sibling the skeleton's or the last
+;; dropped unit's kept neighbour.
+;;
+;; WHAT IS COPIED, A WINDOW'S SIZE: the node records; the per-node tables
+;; (slot assignment, writing modes, `pgen`, the generated image nodes, the
+;; resolved counters' element rows and counter-style scopes); and the style
+;; arena BY CLASS -- in D1888's form a kept element's directory entry points
+;; at its run's block, and only the blocks the window's elements name are
+;; copied (`ews-style`), plus the dense tail's kept rows (generated content).
+;; WHAT IS SHARED, by the host: the attribute and text arenas (a node's
+;; spans stay where they are), the sheets, the declaration texts, the custom
+;; property names, the `@page` rules, the faces and images. WHAT THE WINDOW
+;; MAKES AGAIN, from those: the computed-text table (`su-fill`, a class at a
+;; time), the display arena, the box tree and everything after. Those are
+;; what the oracle compares (`ews-diff-*`): every kept node's computed
+;; values, display row, `pgen` row, writing mode, slot and counter row equal
+;; the resident document's, renumbered.
+(ns nome.ewslice
+ (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-fill blob-u8]]
+           [nome.dom :refer [node-at node-count node-stride nf-kind nf-parent nf-first nf-last nf-next nf-prev
+                             nf-shadow nf-flat-parent nf-start nf-span nf-attrs nf-tag nk-element]]
+           [nome.lazy :refer [lz-container]]
+           [nome.boxtree :refer [pg-stride pg-size pg-wrappers pg-cell pg-row-count]]
+           [nome.computed :refer [sv-stride sv-count sv-at sv-at-of sv-by-class sv-pk-head sv-pk-width
+                                  sv-cl-magic vf-el]]
+           [nome.counterdata :refer [cr-base cr-stride]]
+           [nome.generated :refer [gx-erow]]
+           [nome.usedtext :refer [ut-at ut-writer ut-slot-count ut-slot-row ut-sparse-base ut-extra-count ut-extra-prop]]
+           [nome.props :refer [prop-border-image-source prop-border-image-slice prop-border-image-width
+                               prop-border-image-outset prop-border-image-repeat]]
+           [nome.propname :refer [initial-at initial-len initial-char]]
+           [nome.eagerwin :refer [ew-unit-stride ew-at ew-f-end]]
+           [kin.lang :refer [defn return let set while if do comment
+                             + - * < > <= >= == != and or quot]]))
+
+;; ------------------------------------------------------------ owners
+(defn ^I32 ews-up [^Cells nodes ^Cells own ^I32 x]
+  (comment "The node above `x`: a generated node's hinted element, else its")
+  (comment "parent.")
+  (let [^I32 o (cells-at own x)]
+    (if (<= o -3) (return (- -3 o)))
+    (return (node-at nodes x (nf-parent)))))
+
+(defn ^I32 ews-pg-ref [^I32 slot ^I32 f]
+  (comment "Does `pgen` cell (slot, f) name a node (plus one)? Each")
+  (comment "pseudo-element slot's third cell, and every wrapper cell.")
+  (if (== slot (pg-wrappers)) (return 1))
+  (if (== f 2) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ews-owners [^Cells nodes ^Cells pgen ^Cells ids ^Cells units ^:mut ^Cells own]
+  (comment "Each DOM node's owner into `own`: -1 the skeleton, u unit u.")
+  (comment "`ids` is the census tree's DOM node an ordinal (`ew-tree-ids`),")
+  (comment "`units` the census's units. Answers the node count.")
+  (let [^I32 nn (node-count nodes) ^I32 m (cells-len ids)
+        ^I32 k (quot (cells-len units) (ew-unit-stride)) ^:mut ^I32 i 0]
+    (cells-drop own 0)
+    (cells-fill own nn -2)
+    (while (< i m)
+      (do (cells-set own (cells-at ids i) -1)
+          (set i (+ i 1))))
+    (let [^:mut ^I32 u 0]
+      (while (< u k)
+        (let [^I32 uf (cells-at units (* u (ew-unit-stride)))
+              ^I32 ue (cells-at units (+ (* u (ew-unit-stride)) 1))
+              ^:mut ^I32 o uf]
+          (while (< o ue)
+            (do (cells-set own (cells-at ids o) u)
+                (set o (+ o 1))))
+          (set u (+ u 1)))))
+    (comment "A detached generated node is its naming element's: the hint is")
+    (comment "-3 - the element, so the walk below reads it as a parent.")
+    (let [^I32 rows (pg-row-count pgen) ^:mut ^I32 el 0]
+      (while (< el rows)
+        (let [^:mut ^I32 slot 0]
+          (while (<= slot (pg-wrappers))
+            (let [^:mut ^I32 f 0]
+              (while (< f (pg-size))
+                (do (if (== (ews-pg-ref slot f) 1)
+                      (let [^I32 v (pg-cell pgen el slot f)]
+                        (if (> v 0)
+                          (let [^:mut ^I32 x (- v 1) ^:mut ^I32 hops 0]
+                            (while (and (>= x 0) (and (< x nn) (< hops nn)))
+                              (if (and (== (cells-at own x) -2) (< (node-at nodes x (nf-parent)) 0))
+                                (do (cells-set own x (- -3 el))
+                                    (set x (node-at nodes x (nf-next)))
+                                    (set hops (+ hops 1)))
+                                (set hops nn)))))))
+                    (set f (+ f 1)))))
+            (set slot (+ slot 1))))
+        (set el (+ el 1))))
+    (comment "A shadow root, which hangs off its host by `nf-shadow` and not")
+    (comment "by a parent, is its host's: hinted the same way.")
+    (let [^:mut ^I32 h 0]
+      (while (< h nn)
+        (do (if (== (node-at nodes h (nf-kind)) (nk-element))
+              (let [^I32 sr (node-at nodes h (nf-shadow))]
+                (if (and (>= sr 0) (< sr nn))
+                  (if (and (== (cells-at own sr) -2) (< (node-at nodes sr (nf-parent)) 0))
+                    (cells-set own sr (- -3 h))))))
+            (set h (+ h 1)))))
+    (comment "Every other node takes its owner from above; a node with none")
+    (comment "above it is the skeleton's.")
+    (set i 0)
+    (while (< i nn)
+      (do (if (<= (cells-at own i) -2)
+            (let [^:mut ^I32 val -1 ^:mut ^I32 p i ^:mut ^I32 steps 0]
+              (while (< steps nn)
+                (let [^I32 got (cells-at own p)]
+                  (if (>= got -1)
+                    (do (set val got) (set steps nn))
+                    (let [^I32 q (ews-up nodes own p)]
+                      (if (or (< q 0) (>= q nn))
+                        (set steps nn)
+                        (do (set p q) (set steps (+ steps 1))))))))
+              (set p i)
+              (set steps 0)
+              (while (< steps nn)
+                (if (<= (cells-at own p) -2)
+                  (let [^I32 q2 (ews-up nodes own p)]
+                    (cells-set own p val)
+                    (if (or (< q2 0) (>= q2 nn))
+                      (set steps nn)
+                      (do (set p q2) (set steps (+ steps 1)))))
+                  (set steps nn)))))
+          (set i (+ i 1))))
+    (return nn)))
+
+(defn ^:pub ^I32 ews-index [^Cells own ^I32 units ^:mut ^Cells idx]
+  (comment "The nodes grouped by owner, each group ascending:")
+  (comment "[G][G+1 starts][the nodes], G = units + 1, group 0 the")
+  (comment "skeleton's, group u + 1 unit u's; a start is an offset into the")
+  (comment "nodes. Answers G.")
+  (cells-drop idx 0)
+  (let [^I32 g (+ units 1) ^I32 nn (cells-len own) ^I32 base (+ g 2) ^:mut ^I32 i 0]
+    (cells-push idx g)
+    (cells-fill idx (+ base nn) 0)
+    (while (< i nn)
+      (let [^I32 o (+ (cells-at own i) 1)]
+        (cells-set idx (+ 2 o) (+ (cells-at idx (+ 2 o)) 1))
+        (set i (+ i 1))))
+    (set i 1)
+    (while (<= i g)
+      (do (cells-set idx (+ 1 i) (+ (cells-at idx (+ 1 i)) (cells-at idx i)))
+          (set i (+ i 1))))
+    (comment "Fill each group from its start; the starts move to the ends and")
+    (comment "are moved back after.")
+    (set i 0)
+    (while (< i nn)
+      (let [^I32 o2 (+ (cells-at own i) 1) ^I32 at (cells-at idx (+ 1 o2))]
+        (cells-set idx (+ base at) i)
+        (cells-set idx (+ 1 o2) (+ at 1))
+        (set i (+ i 1))))
+    (set i g)
+    (while (> i 0)
+      (do (cells-set idx (+ 1 i) (cells-at idx i))
+          (set i (- i 1))))
+    (cells-set idx 1 0)
+    (return g)))
+
+(defn ^:pub ^I32 ews-group-count [^Cells idx ^I32 g]
+  (return (- (cells-at idx (+ 2 g)) (cells-at idx (+ 1 g)))))
+
+;; ------------------------------------------------------------ the kept nodes
+(defn ^I32 ews-sort [^:mut ^Cells a ^:mut ^Cells tmp]
+  (comment "`a` ascending: a bottom-up merge sort through `tmp`.")
+  (let [^I32 n (cells-len a) ^:mut ^I32 w 1 ^:mut ^I32 sorted 1 ^:mut ^I32 i 1]
+    (while (and (< i n) (== sorted 1))
+      (do (if (< (cells-at a i) (cells-at a (- i 1))) (set sorted 0))
+          (set i (+ i 1))))
+    (if (== sorted 1) (return n))
+    (cells-drop tmp 0)
+    (cells-fill tmp n 0)
+    (while (< w n)
+      (let [^:mut ^I32 lo 0]
+        (while (< lo n)
+          (let [^:mut ^I32 mid (+ lo w) ^:mut ^I32 hi (+ lo (* w 2))]
+            (if (> mid n) (set mid n))
+            (if (> hi n) (set hi n))
+            (let [^:mut ^I32 x lo ^:mut ^I32 y mid ^:mut ^I32 o lo]
+              (while (< o hi)
+                (do (if (and (< x mid) (or (>= y hi) (<= (cells-at a x) (cells-at a y))))
+                      (do (cells-set tmp o (cells-at a x)) (set x (+ x 1)))
+                      (do (cells-set tmp o (cells-at a y)) (set y (+ y 1))))
+                    (set o (+ o 1)))))
+            (set lo hi)))
+        (set i 0)
+        (while (< i n)
+          (do (cells-set a i (cells-at tmp i))
+              (set i (+ i 1))))
+        (set w (* w 2))))
+    (return n)))
+
+(defn ^:pub ^I32 ews-kept [^Cells idx ^I32 a ^I32 b ^:mut ^Cells kept ^:mut ^Cells tmp]
+  (comment "The kept nodes of the window over units [a, b), ascending:")
+  (comment "the skeleton's group and each unit's. Answers how many.")
+  (cells-drop kept 0)
+  (let [^I32 g (cells-at idx 0) ^I32 base (+ g 2) ^:mut ^I32 grp 0]
+    (while (< grp g)
+      (do (if (or (== grp 0) (and (> grp a) (<= grp b)))
+            (let [^:mut ^I32 j (cells-at idx (+ 1 grp)) ^I32 e (cells-at idx (+ 2 grp))]
+              (while (< j e)
+                (do (cells-push kept (cells-at idx (+ base j)))
+                    (set j (+ j 1))))))
+          (set grp (+ grp 1))))
+    (return (ews-sort kept tmp))))
+
+(defn ^:pub ^I32 ews-new [^Cells kept ^I32 v]
+  (comment "Resident node v's window number, -1 when it is not kept (and v")
+  (comment "itself when negative: not a node).")
+  (if (< v 0) (return v))
+  (let [^:mut ^I32 lo 0 ^:mut ^I32 hi (- (cells-len kept) 1)]
+    (while (<= lo hi)
+      (let [^I32 mid (quot (+ lo hi) 2) ^I32 at (cells-at kept mid)]
+        (if (== at v) (return mid))
+        (if (< at v) (set lo (+ mid 1)) (set hi (- mid 1)))))
+    (return -1)))
+
+(defn ^I32 ews-sib [^Cells nodes ^Cells kept ^I32 from ^I32 dir]
+  (comment "The first kept node from `from` on, following field `dir`.")
+  (let [^I32 nn (node-count nodes) ^:mut ^I32 x from]
+    (while (and (>= x 0) (< x nn))
+      (let [^I32 y (ews-new kept x)]
+        (if (>= y 0) (return y))
+        (set x (node-at nodes x dir))))
+    (return -1)))
+
+(defn ^:pub ^I32 ews-nodes [^Cells nodes ^Cells kept ^:mut ^Cells out]
+  (comment "The window's node arena: each kept node's record, its links")
+  (comment "renumbered, a link to a dropped node carried on to the next kept")
+  (comment "one. Text and attribute fields are unchanged: the window shares")
+  (comment "the resident arenas. Answers the node count.")
+  (cells-drop out 0)
+  (let [^I32 n (cells-len kept) ^I32 stride (node-stride) ^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^I32 old (cells-at kept i) ^I32 at (* i stride) ^I32 kind (node-at nodes old (nf-kind))
+            ^:mut ^I32 f 0]
+        (while (< f stride)
+          (do (cells-push out (cells-at nodes (+ (* old stride) f)))
+              (set f (+ f 1))))
+        (comment "Each link read into a local first: Rust lends `nodes` once a call.")
+        (let [^I32 lp (node-at nodes old (nf-parent)) ^I32 ln (node-at nodes old (nf-next))
+              ^I32 lv (node-at nodes old (nf-prev)) ^I32 lf (node-at nodes old (nf-flat-parent))
+              ^I32 l1 (node-at nodes old (nf-first)) ^I32 l2 (node-at nodes old (nf-last))]
+          (cells-set out (+ at (nf-parent)) (ews-new kept lp))
+          (cells-set out (+ at (nf-next)) (ews-sib nodes kept ln (nf-next)))
+          (cells-set out (+ at (nf-prev)) (ews-sib nodes kept lv (nf-prev)))
+          (cells-set out (+ at (nf-flat-parent)) (ews-new kept lf))
+          (if (== (lz-container kind) 1)
+            (do (cells-set out (+ at (nf-first)) (ews-sib nodes kept l1 (nf-next)))
+                (cells-set out (+ at (nf-last)) (ews-sib nodes kept l2 (nf-prev))))))
+        (if (== kind (nk-element))
+          (cells-set out (+ at (nf-shadow)) (ews-new kept (node-at nodes old (nf-shadow)))))
+        (set i (+ i 1))))
+    (return n)))
+
+;; ------------------------------------------------------------ per-node tables
+(defn ^:pub ^I32 ews-per-node [^Cells from ^Cells kept ^I32 width ^I32 renum ^:mut ^Cells out]
+  (comment "A table of `width` cells a node: the kept nodes' rows, in window")
+  (comment "order, as far as the resident table reaches (a node past its end")
+  (comment "reads as the table's default, in both); with `renum` 1 every")
+  (comment "cell a node, renumbered. Answers the rows.")
+  (cells-drop out 0)
+  (let [^I32 rows (quot (cells-len from) width) ^I32 n (cells-len kept) ^:mut ^I32 i 0]
+    (while (and (< i n) (< (cells-at kept i) rows))
+      (let [^I32 at (* (cells-at kept i) width) ^:mut ^I32 f 0]
+        (while (< f width)
+          (let [^:mut ^I32 v (cells-at from (+ at f))]
+            (if (== renum 1) (set v (ews-new kept v)))
+            (cells-push out v)
+            (set f (+ f 1))))
+        (set i (+ i 1))))
+    (return i)))
+
+(defn ^I32 ews-pg-new [^Cells kept ^I32 v]
+  (comment "A `pgen` node cell (node plus one; 0 and -1 are not nodes).")
+  (if (> v 0)
+    (let [^I32 y (ews-new kept (- v 1))]
+      (if (< y 0) (return 0))
+      (return (+ y 1))))
+  (return v))
+
+(defn ^:pub ^I32 ews-pgen [^Cells pgen ^Cells kept ^:mut ^Cells out]
+  (comment "The window's `pgen`, dense: each kept node's row, the nodes it")
+  (comment "names renumbered. Reads either form (`pg-cell`).")
+  (cells-drop out 0)
+  (let [^I32 rows (pg-row-count pgen) ^I32 n (cells-len kept) ^:mut ^I32 i 0]
+    (while (and (< i n) (< (cells-at kept i) rows))
+      (let [^I32 old (cells-at kept i) ^:mut ^I32 slot 0]
+        (while (<= slot (pg-wrappers))
+          (let [^:mut ^I32 f 0]
+            (while (< f (pg-size))
+              (let [^:mut ^I32 v (pg-cell pgen old slot f)]
+                (if (== (ews-pg-ref slot f) 1) (set v (ews-pg-new kept v)))
+                (cells-push out v)
+                (set f (+ f 1)))))
+          (set slot (+ slot 1)))
+        (set i (+ i 1))))
+    (return i)))
+
+(defn ^:pub ^I32 ews-pimg [^Cells pimg ^Cells kept ^:mut ^Cells out]
+  (comment "The generated image nodes the window keeps, renumbered.")
+  (cells-drop out 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len pimg))
+      (let [^I32 y (ews-new kept (cells-at pimg i))]
+        (if (>= y 0) (cells-push out y))
+        (set i (+ i 1))))
+    (return (cells-len out))))
+
+(defn ^I32 ews-prefix [^Cells kept ^I32 limit]
+  (comment "How many kept nodes are below `limit` (they are a prefix).")
+  (let [^:mut ^I32 lo 0 ^:mut ^I32 hi (cells-len kept)]
+    (while (< lo hi)
+      (let [^I32 mid (quot (+ lo hi) 2)]
+        (if (< (cells-at kept mid) limit) (set lo (+ mid 1)) (set hi mid))))
+    (return lo)))
+
+(defn ^I32 ews-registry [^:mut ^Cells out ^Cells gcx ^I32 base ^I32 length ^Cells kept]
+  (comment "A counter-style registry (`nome.counterdata`) at `base` of `gcx`")
+  (comment "onto `out`: its two node vectors cut to the kept nodes and")
+  (comment "renumbered, its sheets' scopes renumbered, the trailer after.")
+  (let [^I32 at (cells-len out)
+        ^I32 count (cells-at gcx (+ base 1))
+        ^I32 nodes (cells-at gcx (+ base 2))
+        ^I32 pool (cells-at gcx (+ base 4))
+        ^I32 sheets (cells-at gcx (+ base 5))
+        ^I32 sheet-at (cells-at gcx (+ base 6))
+        ^I32 end (+ 7 (* count (cr-stride)))
+        ^:mut ^I32 nodes2 0
+        ^:mut ^I32 c 0]
+    (if (> nodes 0) (set nodes2 (ews-prefix kept nodes)))
+    (cells-push out (cells-at gcx base))
+    (cells-push out count)
+    (cells-push out nodes2)
+    (cells-push out 7)
+    (cells-push out (+ (+ end (* nodes2 2)) sheets))
+    (cells-push out sheets)
+    (cells-push out (+ end (* nodes2 2)))
+    (set c 7)
+    (while (< c end)
+      (do (cells-push out (cells-at gcx (+ base c)))
+          (set c (+ c 1))))
+    (set c 0)
+    (while (< c nodes2)
+      (do (cells-push out (ews-new kept (cells-at gcx (+ (+ base end) (cells-at kept c)))))
+          (set c (+ c 1))))
+    (set c 0)
+    (while (< c nodes2)
+      (do (cells-push out (ews-new kept (cells-at gcx (+ (+ (+ base end) nodes) (cells-at kept c)))))
+          (set c (+ c 1))))
+    (set c 0)
+    (while (< c sheets)
+      (do (cells-push out (ews-new kept (cells-at gcx (+ (+ base sheet-at) c))))
+          (set c (+ c 1))))
+    (set c pool)
+    (while (< c length)
+      (do (cells-push out (cells-at gcx (+ base c)))
+          (set c (+ c 1))))
+    (let [^I32 len2 (- (cells-len out) at)]
+      (cells-push out at)
+      (cells-push out len2)
+      (cells-push out -1180003))
+    (return (cells-len out))))
+
+(defn ^:pub ^I32 ews-gcx [^Cells gcx ^Cells kept ^:mut ^Cells out]
+  (comment "The resolved counters (`gx-build`) for the window: the element")
+  (comment "rows of the kept nodes, the sections after them shifted and")
+  (comment "copied (they are by counter row, the document's), and a")
+  (comment "counter-style registry after them cut (`ews-registry`).")
+  (cells-drop out 0)
+  (let [^I32 n (cells-len gcx) ^I32 base (cr-base gcx) ^:mut ^I32 gx-end n ^:mut ^I32 c 0]
+    (if (< n 8)
+      (do (while (< c n)
+            (do (cells-push out (cells-at gcx c))
+                (set c (+ c 1))))
+          (return n)))
+    (if (>= base 0) (set gx-end base))
+    (if (== base 0)
+      (do (ews-registry out gcx 0 n kept)
+          (comment "A registry alone is found at nought, not by its trailer.")
+          (cells-drop out (- (cells-len out) 3))
+          (return (cells-len out))))
+    (let [^I32 ne (cells-at gcx 3) ^I32 oe (cells-at gcx 2)]
+      (if (and (> ne 0) (== oe 8))
+        (let [^I32 ne2 (ews-prefix kept ne) ^I32 d (- ne2 ne) ^:mut ^I32 f 4 ^:mut ^I32 i 0]
+          (cells-push out (cells-at gcx 0))
+          (cells-push out (cells-at gcx 1))
+          (cells-push out 8)
+          (cells-push out ne2)
+          (while (< f 8)
+            (do (cells-push out (+ (cells-at gcx f) d))
+                (set f (+ f 1))))
+          (while (< i ne2)
+            (do (cells-push out (cells-at gcx (+ 8 (cells-at kept i))))
+                (set i (+ i 1))))
+          (set c (+ 8 ne))
+          (while (< c gx-end)
+            (do (cells-push out (cells-at gcx c))
+                (set c (+ c 1)))))
+        (while (< c gx-end)
+          (do (cells-push out (cells-at gcx c))
+              (set c (+ c 1))))))
+    (if (> base 0)
+      (ews-registry out gcx base (- (- n 3) base) kept))
+    (return (cells-len out))))
+
+;; ------------------------------------------------------------ the style rows
+(defn ^I32 ews-find [^Cells sorted ^I32 v]
+  (let [^:mut ^I32 lo 0 ^:mut ^I32 hi (- (cells-len sorted) 1)]
+    (while (<= lo hi)
+      (let [^I32 mid (quot (+ lo hi) 2) ^I32 at (cells-at sorted mid)]
+        (if (== at v) (return mid))
+        (if (< at v) (set lo (+ mid 1)) (set hi (- mid 1)))))
+    (return -1)))
+
+(defn ^I32 ews-cl-start [^Cells style ^I32 e]
+  (return (cells-at style (+ (sv-pk-head) (* e 2)))))
+(defn ^I32 ews-cl-block [^Cells style ^I32 e]
+  (return (cells-at style (+ (+ (sv-pk-head) (* e 2)) 1))))
+(defn ^I32 ews-cl-end [^Cells style ^I32 e]
+  (comment "One past element e's last packed row.")
+  (if (< (+ e 1) (cells-at style 3)) (return (ews-cl-start style (+ e 1))))
+  (return (cells-at style 1)))
+
+(defn ^I32 ews-tail [^Cells style ^Cells kept ^:mut ^Cells out]
+  (comment "The dense tail's rows (past the packed ones) of kept elements,")
+  (comment "their element renumbered, onto `out`.")
+  (let [^I32 rn (cells-at style 1) ^I32 t (cells-at style 2) ^I32 all (sv-count style)
+        ^:mut ^I32 r rn]
+    (while (< r all)
+      (let [^I32 at (+ t (* (- r rn) (sv-stride))) ^I32 y (ews-new kept (cells-at style at))]
+        (if (>= y 0)
+          (let [^:mut ^I32 f 1]
+            (cells-push out y)
+            (while (< f (sv-stride))
+              (do (cells-push out (cells-at style (+ at f)))
+                  (set f (+ f 1))))))
+        (set r (+ r 1))))
+    (return (cells-len out))))
+
+(defn ^I32 ews-style-class [^Cells style ^Cells kept ^:mut ^Cells out]
+  (comment "D1888's form for the window: a directory entry a kept element,")
+  (comment "each pointing at its run's block; the blocks the window names,")
+  (comment "copied once each; the tail's kept rows. 0 when no kept element")
+  (comment "has a packed row (the caller writes the rows dense).")
+  (let [^I32 h (sv-pk-head) ^I32 w (sv-pk-width) ^I32 ne (cells-at style 3)
+        ^I32 ne2 (ews-prefix kept ne)
+        ^Cells blocks (new-cells) ^Cells tmp (new-cells) ^Cells blen (new-cells) ^Cells dest (new-cells)
+        ^:mut ^I32 i 0 ^:mut ^I32 rows 0]
+    (while (< i ne2)
+      (let [^I32 e (cells-at kept i)]
+        (if (> (ews-cl-end style e) (ews-cl-start style e))
+          (cells-push blocks (ews-cl-block style e)))
+        (set i (+ i 1))))
+    (ews-sort blocks tmp)
+    (comment "The distinct blocks, each one's length (its run's cells) and")
+    (comment "where it lands.")
+    (let [^Cells uniq (new-cells) ^:mut ^I32 j 0]
+      (while (< j (cells-len blocks))
+        (do (if (or (== j 0) (!= (cells-at blocks j) (cells-at blocks (- j 1))))
+              (do (cells-push uniq (cells-at blocks j)) (cells-push blen 0)))
+            (set j (+ j 1))))
+      (set i 0)
+      (while (< i ne2)
+        (let [^I32 e2 (cells-at kept i) ^I32 clen (* (- (ews-cl-end style e2) (ews-cl-start style e2)) w)]
+          (if (> clen 0)
+            (let [^I32 u (ews-find uniq (ews-cl-block style e2))]
+              (if (> clen (cells-at blen u)) (cells-set blen u clen))
+              (set rows (+ rows (quot clen w)))))
+          (set i (+ i 1))))
+      (if (== rows 0) (return 0))
+      (let [^:mut ^I32 off (+ h (* ne2 2)) ^:mut ^I32 u2 0]
+        (while (< u2 (cells-len uniq))
+          (do (cells-push dest off)
+              (set off (+ off (cells-at blen u2)))
+              (set u2 (+ u2 1))))
+        (cells-drop out 0)
+        (cells-push out (sv-cl-magic))
+        (cells-push out rows)
+        (cells-push out off)
+        (cells-push out ne2)
+        (let [^:mut ^I32 start 0]
+          (set i 0)
+          (while (< i ne2)
+            (let [^I32 e3 (cells-at kept i) ^I32 k (- (ews-cl-end style e3) (ews-cl-start style e3))]
+              (cells-push out start)
+              (if (> k 0)
+                (cells-push out (cells-at dest (ews-find uniq (ews-cl-block style e3))))
+                (cells-push out 0))
+              (set start (+ start k))
+              (set i (+ i 1)))))
+        (set u2 0)
+        (while (< u2 (cells-len uniq))
+          (let [^I32 from (cells-at uniq u2) ^:mut ^I32 c 0]
+            (while (< c (cells-at blen u2))
+              (do (cells-push out (cells-at style (+ from c)))
+                  (set c (+ c 1))))
+            (set u2 (+ u2 1))))
+        (ews-tail style kept out)
+        (return rows)))))
+
+(defn ^:pub ^I32 ews-style [^Cells style ^Cells kept ^:mut ^Cells out]
+  (comment "The window's style arena. By class where the resident arena is")
+  (comment "(D1888); else every kept element's rows dense, in the resident")
+  (comment "order, their element renumbered. The caller indexes it")
+  (comment "(`sv-index`). Answers the rows.")
+  (cells-drop out 0)
+  (if (== (sv-by-class style) 1)
+    (if (> (ews-style-class style kept out) 0)
+      (return (sv-count out))))
+  (cells-drop out 0)
+  (let [^I32 all (sv-count style) ^:mut ^I32 r 0]
+    (while (< r all)
+      (let [^I32 y (ews-new kept (sv-at style r (vf-el)))]
+        (if (>= y 0)
+          (let [^:mut ^I32 f 1]
+            (cells-push out y)
+            (while (< f (sv-stride))
+              (do (cells-push out (sv-at style r f))
+                  (set f (+ f 1))))))
+        (set r (+ r 1))))
+    (return (quot (cells-len out) (sv-stride)))))
+
+;; ------------------------------------------------------------ the oracle
+;; Each answers how many cells (rows, slots) differ between the resident
+;; document's table, renumbered, and the window's own.
+
+(defn ^:pub ^I32 ews-diff-cells [^Cells a ^Cells b ^Cells kept ^I32 width ^I32 renum ^I32 fill]
+  (comment "A table of `width` cells a node; a node past a table's end")
+  (comment "reads `fill`.")
+  (let [^I32 ra (quot (cells-len a) width) ^I32 rb (quot (cells-len b) width)
+        ^I32 n (cells-len kept) ^:mut ^I32 i 0 ^:mut ^I32 bad 0]
+    (while (< i n)
+      (let [^I32 old (cells-at kept i) ^:mut ^I32 f 0]
+        (while (< f width)
+          (let [^:mut ^I32 va fill ^:mut ^I32 vb fill]
+            (if (< old ra) (set va (cells-at a (+ (* old width) f))))
+            (if (== renum 1) (set va (ews-new kept va)))
+            (if (< i rb) (set vb (cells-at b (+ (* i width) f))))
+            (if (!= va vb) (set bad (+ bad 1)))
+            (set f (+ f 1))))
+        (set i (+ i 1))))
+    (return bad)))
+
+(defn ^:pub ^I32 ews-diff-pgen [^Cells a ^Cells b ^Cells kept]
+  (comment "Each kept element's `pgen` row: a node cell names the same node")
+  (comment "(or 0 where the resident's is dropped), every other cell equal.")
+  (let [^I32 n (cells-len kept) ^:mut ^I32 i 0 ^:mut ^I32 bad 0]
+    (while (< i n)
+      (let [^:mut ^I32 slot 0]
+        (while (<= slot (pg-wrappers))
+          (let [^:mut ^I32 f 0]
+            (while (< f (pg-size))
+              (let [^I32 va (pg-cell a (cells-at kept i) slot f) ^I32 vb (pg-cell b i slot f)]
+                (comment "A node cell is read back through `kept`, not")
+                (comment "`ews-pg-new`: the window's node v - 1 is resident node")
+                (comment "kept[v - 1]; a window 0 is right where that node is dropped.")
+                (if (== (ews-pg-ref slot f) 1)
+                  (if (> vb 0)
+                    (if (or (>= (- vb 1) n) (!= (+ (cells-at kept (- vb 1)) 1) va)) (set bad (+ bad 1)))
+                    (if (and (> va 0) (>= (ews-new kept (- va 1)) 0))
+                      (set bad (+ bad 1))
+                      (if (and (<= va 0) (!= va vb)) (set bad (+ bad 1)))))
+                  (if (!= va vb) (set bad (+ bad 1))))
+                (set f (+ f 1)))))
+          (set slot (+ slot 1)))
+        (set i (+ i 1))))
+    (return bad)))
+
+(defn ^I32 ews-slot-prop [^I32 slot]
+  (comment "The property row a computed-text slot holds: a dense slot's")
+  (comment "`ut-slot-row`; the five border-image rows from 128; an extra")
+  (comment "field's from 133 (`su-fill-text`).")
+  (if (< slot (ut-slot-count)) (return (ut-slot-row slot)))
+  (if (== slot 128) (return (prop-border-image-source)))
+  (if (== slot 129) (return (prop-border-image-slice)))
+  (if (== slot 130) (return (prop-border-image-width)))
+  (if (== slot 131) (return (prop-border-image-outset)))
+  (if (== slot 132) (return (prop-border-image-repeat)))
+  (if (>= slot 133) (return (ut-extra-prop (- slot 133))))
+  (return -1))
+
+(defn ^I32 ews-initial [^Blob t ^Cells rows ^I32 slot ^I32 p]
+  (comment "1 when the row at p holds the slot's property's initial value:")
+  (comment "what a node of a table with no row for the slot has, as no")
+  (comment "node of it declared the property (`su-fill-text` writes an")
+  (comment "extra field's rows only where some node declares it).")
+  (let [^I32 row (ews-slot-prop slot) ^:mut ^I32 c 0]
+    (if (< row 0) (return 0))
+    (let [^I32 il (initial-len row) ^I32 ia (initial-at row) ^I32 from (cells-at rows p)]
+      (if (!= (cells-at rows (+ p 1)) il) (return 0))
+      (while (< c il)
+        (do (if (!= (blob-u8 t (+ from c)) (initial-char (+ ia c))) (return 0))
+            (set c (+ c 1))))
+      (return 1))))
+
+(defn ^I32 ews-diff-slot [^Blob ta ^Cells ra ^Blob tb ^Cells rb ^Cells kept ^I32 i ^I32 slot]
+  (let [^I32 old (cells-at kept i) ^I32 pa (ut-at ra old slot) ^I32 pb (ut-at rb i slot)]
+    (if (and (< pa 0) (< pb 0)) (return 0))
+    (if (< pa 0)
+      (if (== (ews-initial tb rb slot pb) 1) (return 0) (return 1)))
+    (if (< pb 0)
+      (if (== (ews-initial ta ra slot pa) 1) (return 0) (return 1)))
+    (let [^I32 la (cells-at ra (+ pa 1)) ^I32 fa (cells-at ra pa) ^I32 fb (cells-at rb pb)
+          ^:mut ^I32 c 0]
+      (if (!= la (cells-at rb (+ pb 1))) (return 1))
+      (while (< c la)
+        (do (if (!= (blob-u8 ta (+ fa c)) (blob-u8 tb (+ fb c))) (return 1))
+            (set c (+ c 1))))
+      (if (!= (ews-new kept (ut-writer ra old slot)) (ut-writer rb i slot)) (return 1))
+      (return 0))))
+
+(defn ^:pub ^I32 ews-reached [^Cells nodes ^Cells pgen ^:mut ^Cells out]
+  (comment "1 for each node reached from the document node -- up its")
+  (comment "parents, a detached generated node through the element whose")
+  (comment "`pgen` names it, a shadow root through its host -- else 0: a node taken out of the tree (the text")
+  (comment "a `::first-letter` split replaced) is no box's and its computed")
+  (comment "row is never read. Answers how many are reached.")
+  (let [^I32 nn (node-count nodes) ^Cells hint (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 got 0]
+    (cells-drop out 0)
+    (cells-fill out nn -1)
+    (cells-fill hint nn -1)
+    (if (> nn 0) (cells-set out 0 1))
+    (let [^I32 rows (pg-row-count pgen) ^:mut ^I32 el 0]
+      (while (< el rows)
+        (let [^:mut ^I32 slot 0]
+          (while (<= slot (pg-wrappers))
+            (let [^:mut ^I32 f 0]
+              (while (< f (pg-size))
+                (do (if (== (ews-pg-ref slot f) 1)
+                      (let [^I32 v (pg-cell pgen el slot f)]
+                        (if (> v 0)
+                          (let [^:mut ^I32 x (- v 1) ^:mut ^I32 hops 0]
+                            (while (and (>= x 0) (and (< x nn) (< hops nn)))
+                              (if (and (< (cells-at hint x) 0) (< (node-at nodes x (nf-parent)) 0))
+                                (do (cells-set hint x el)
+                                    (set x (node-at nodes x (nf-next)))
+                                    (set hops (+ hops 1)))
+                                (set hops nn)))))))
+                    (set f (+ f 1)))))
+            (set slot (+ slot 1))))
+        (set el (+ el 1))))
+    (let [^:mut ^I32 hs 0]
+      (while (< hs nn)
+        (do (if (== (node-at nodes hs (nf-kind)) (nk-element))
+              (let [^I32 sr (node-at nodes hs (nf-shadow))]
+                (if (and (>= sr 0) (< sr nn))
+                  (if (and (< (cells-at hint sr) 0) (< (node-at nodes sr (nf-parent)) 0))
+                    (cells-set hint sr hs)))))
+            (set hs (+ hs 1)))))
+    (while (< i nn)
+      (do (if (< (cells-at out i) 0)
+            (let [^:mut ^I32 val 0 ^:mut ^I32 x i ^:mut ^I32 steps 0]
+              (while (< steps nn)
+                (let [^I32 known (cells-at out x)]
+                  (if (>= known 0)
+                    (do (set val known) (set steps nn))
+                    (let [^I32 up (node-at nodes x (nf-parent)) ^I32 h (cells-at hint x)]
+                      (if (and (< up 0) (>= h 0))
+                        (do (set x h) (set steps (+ steps 1)))
+                        (if (or (< up 0) (>= up nn))
+                          (set steps nn)
+                          (do (set x up) (set steps (+ steps 1)))))))))
+              (set x i)
+              (set steps 0)
+              (while (< steps nn)
+                (if (< (cells-at out x) 0)
+                  (let [^I32 up2 (node-at nodes x (nf-parent)) ^I32 h2 (cells-at hint x)]
+                    (cells-set out x val)
+                    (if (and (< up2 0) (>= h2 0))
+                      (do (set x h2) (set steps (+ steps 1)))
+                      (if (or (< up2 0) (>= up2 nn))
+                        (set steps nn)
+                        (do (set x up2) (set steps (+ steps 1))))))
+                  (set steps nn)))))
+          (if (== (cells-at out i) 1) (set got (+ got 1)))
+          (set i (+ i 1))))
+    (return got)))
+
+(defn ^:pub ^I32 ews-diff-text [^Blob ta ^Cells ra ^Blob tb ^Cells rb ^Cells kept ^Cells reached]
+  (comment "The computed-text table: every kept node's answer for every")
+  (comment "dense and sparse slot -- its text and the element it was written")
+  (comment "on, renumbered; an absent row equals a row holding the property's")
+  (comment "initial value (a sparse slot no node of one table declares).")
+  (comment "A node the window does not reach (`ews-reached`, 0) is skipped.")
+  (let [^I32 n (cells-len kept) ^:mut ^I32 i 0 ^:mut ^I32 bad 0]
+    (while (< i n)
+      (let [^:mut ^I32 slot 0]
+        (if (== (cells-at reached i) 1)
+          (do (while (< slot (ut-slot-count))
+                (do (set bad (+ bad (ews-diff-slot ta ra tb rb kept i slot)))
+                    (set slot (+ slot 1))))
+              (set slot (ut-sparse-base))
+              (while (< slot (+ 133 (ut-extra-count)))
+                (do (set bad (+ bad (ews-diff-slot ta ra tb rb kept i slot)))
+                    (set slot (+ slot 1))))))
+        (set i (+ i 1))))
+    (return bad)))
+
+(defn ^:pub ^I32 ews-diff-gcx [^Cells a ^Cells b ^Cells kept]
+  (comment "Each kept element's counter row.")
+  (let [^I32 n (cells-len kept) ^:mut ^I32 i 0 ^:mut ^I32 bad 0]
+    (while (< i n)
+      (do (if (!= (gx-erow a (cells-at kept i)) (gx-erow b i)) (set bad (+ bad 1)))
+          (set i (+ i 1))))
+    (return bad)))
+
+(defn ^I32 ews-expect-rows [^Cells style ^Cells kept ^:mut ^Cells out]
+  (comment "The rows a window's style arena must answer, in its row order,")
+  (comment "read from the resident arena through `sv-at-of`: each kept")
+  (comment "element's packed rows in turn, then the tail's kept rows -- or,")
+  (comment "for an arena not by class, its kept rows in order.")
+  (cells-drop out 0)
+  (if (== (sv-by-class style) 1)
+    (let [^I32 ne2 (ews-prefix kept (cells-at style 3)) ^:mut ^I32 i 0]
+      (while (< i ne2)
+        (let [^I32 e (cells-at kept i) ^:mut ^I32 r (ews-cl-start style e) ^I32 end (ews-cl-end style e)]
+          (while (< r end)
+            (let [^:mut ^I32 f 1]
+              (cells-push out i)
+              (while (< f (sv-stride))
+                (do (cells-push out (sv-at-of style r e f))
+                    (set f (+ f 1))))
+              (set r (+ r 1))))
+          (set i (+ i 1))))
+      (if (> (cells-len out) 0)
+        (do (ews-tail style kept out)
+            (return (quot (cells-len out) (sv-stride)))))))
+  (cells-drop out 0)
+  (let [^I32 all (sv-count style) ^:mut ^I32 r2 0]
+    (while (< r2 all)
+      (let [^I32 y (ews-new kept (sv-at style r2 (vf-el)))]
+        (if (>= y 0)
+          (let [^:mut ^I32 f2 1]
+            (cells-push out y)
+            (while (< f2 (sv-stride))
+              (do (cells-push out (sv-at style r2 f2))
+                  (set f2 (+ f2 1))))))
+        (set r2 (+ r2 1))))
+    (return (quot (cells-len out) (sv-stride)))))
+
+(defn ^:pub ^I32 ews-diff-style [^Cells a ^Cells b ^Cells kept]
+  (comment "The window's style rows (read through `sv-at`, its own")
+  (comment "directory) against the resident rows they stand for. A row count")
+  (comment "that differs is one difference a missing or extra row.")
+  (let [^Cells want (new-cells) ^I32 n (ews-expect-rows a kept want) ^I32 m (sv-count b)
+        ^:mut ^I32 bad 0 ^:mut ^I32 r 0]
+    (if (!= n m)
+      (if (> n m) (set bad (- n m)) (set bad (- m n))))
+    (while (and (< r n) (< r m))
+      (let [^:mut ^I32 f 0 ^:mut ^I32 same 1]
+        (while (< f (sv-stride))
+          (do (if (!= (cells-at want (+ (* r (sv-stride)) f)) (sv-at b r f)) (set same 0))
+              (set f (+ f 1))))
+        (if (== same 0) (set bad (+ bad 1)))
+        (set r (+ r 1))))
+    (return bad)))
+
+(defn ^I32 ews-preorder [^Cells nodes ^I32 root ^:mut ^Cells out]
+  (comment "Every node the tree under `root` reaches by its child links, in")
+  (comment "preorder, onto `out`.")
+  (cells-drop out 0)
+  (if (or (< root 0) (>= root (node-count nodes))) (return 0))
+  (let [^:mut ^I32 cur root ^:mut ^I32 going 1]
+    (cells-push out root)
+    (while (== going 1)
+      (let [^:mut ^I32 c -1]
+        (if (== (lz-container (node-at nodes cur (nf-kind))) 1)
+          (set c (node-at nodes cur (nf-first))))
+        (if (>= c 0)
+          (do (cells-push out c) (set cur c))
+          (let [^:mut ^I32 climbing 1]
+            (while (== climbing 1)
+              (if (== cur root)
+                (do (set climbing 0) (set going 0))
+                (let [^I32 nx (node-at nodes cur (nf-next))]
+                  (if (>= nx 0)
+                    (do (cells-push out nx) (set cur nx) (set climbing 0))
+                    (set cur (node-at nodes cur (nf-parent)))))))))))
+    (return (cells-len out))))
+
+(defn ^:pub ^I32 ews-diff-tree [^Cells nodes ^I32 root ^Cells tree ^Cells ids ^Cells units ^I32 spine
+                                ^I32 a ^I32 b ^Cells wnodes ^I32 wroot ^Cells kept]
+  (comment "The window's tree against the resident one with the other units")
+  (comment "taken out, found from the census alone (not from the owners):")
+  (comment "both walked in preorder by their child links, the resident walk")
+  (comment "leaving out every spine child in a unit outside [a, b) and its")
+  (comment "subtree. Each pair must be the same node renumbered, of the same")
+  (comment "kind and spans; each node missing or extra is a difference.")
+  (let [^I32 nn (node-count nodes) ^Cells uof (new-cells) ^Cells gonef (new-cells)
+        ^Cells pre (new-cells) ^Cells wpre (new-cells) ^Cells want (new-cells)
+        ^I32 k (quot (cells-len units) (ew-unit-stride)) ^:mut ^I32 u 0 ^:mut ^I32 sp -1
+        ^:mut ^I32 bad 0]
+    (cells-fill uof nn -1)
+    (cells-fill gonef nn 0)
+    (if (>= spine 0) (set sp (cells-at ids spine)))
+    (while (< u k)
+      (let [^:mut ^I32 o (cells-at units (* u (ew-unit-stride))) ^I32 oe (cells-at units (+ (* u (ew-unit-stride)) 1))]
+        (while (< o oe)
+          (do (cells-set uof (cells-at ids o) u)
+              (set o (ew-at tree o (ew-f-end)))))
+        (set u (+ u 1))))
+    (ews-preorder nodes root pre)
+    (let [^:mut ^I32 i 0]
+      (while (< i (cells-len pre))
+        (let [^I32 n (cells-at pre i) ^I32 p (node-at nodes n (nf-parent)) ^:mut ^I32 gone 0]
+          (if (and (>= p 0) (== (cells-at gonef p) 1)) (set gone 1))
+          (if (and (== p sp) (>= (cells-at uof n) 0))
+            (if (or (< (cells-at uof n) a) (>= (cells-at uof n) b)) (set gone 1)))
+          (cells-set gonef n gone)
+          (if (== gone 0) (cells-push want n))
+          (set i (+ i 1)))))
+    (ews-preorder wnodes wroot wpre)
+    (if (!= (cells-len want) (cells-len wpre))
+      (if (> (cells-len want) (cells-len wpre))
+        (set bad (- (cells-len want) (cells-len wpre)))
+        (set bad (- (cells-len wpre) (cells-len want)))))
+    (let [^:mut ^I32 j 0]
+      (while (and (< j (cells-len want)) (< j (cells-len wpre)))
+        (let [^I32 r (cells-at want j) ^I32 x (cells-at wpre j) ^:mut ^I32 same 1]
+          (if (!= (ews-new kept r) x) (set same 0))
+          (if (!= (node-at nodes r (nf-kind)) (node-at wnodes x (nf-kind))) (set same 0))
+          (if (!= (node-at nodes r (nf-start)) (node-at wnodes x (nf-start))) (set same 0))
+          (if (!= (node-at nodes r (nf-span)) (node-at wnodes x (nf-span))) (set same 0))
+          (if (== (node-at nodes r (nf-kind)) (nk-element))
+            (do (if (!= (node-at nodes r (nf-attrs)) (node-at wnodes x (nf-attrs))) (set same 0))
+                (if (!= (node-at nodes r (nf-tag)) (node-at wnodes x (nf-tag))) (set same 0))))
+          (if (== same 0) (set bad (+ bad 1)))
+          (set j (+ j 1)))))
+    (return bad)))

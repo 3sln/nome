@@ -1,0 +1,37 @@
+# bb eagerwin --slice (Go, then Rust) on D1890 rebased onto 75e54e7c7: the ledgers and books line by line, then each arm's summary over all 906 inputs (the full per-input listing is 355 KB and not kept)
+slice	ledger/200-auto	nodes=139893	units=5012	windows=6	keptmax=35507	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice	ledger/200-fixed	nodes=139893	units=5012	windows=6	keptmax=35507	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice	ledger/200-declared	nodes=139893	units=5012	windows=6	keptmax=35507	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice	ledger/2000-auto	nodes=1199311	units=42992	windows=36	keptmax=35593	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice	book/3	nodes=3268	units=4	windows=3	keptmax=3268	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice	book/6	nodes=6529	units=7	windows=3	keptmax=6529	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice	book/12	nodes=12985	units=13	windows=4	keptmax=10833	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice	book/24	nodes=25838	units=25	windows=5	keptmax=10833	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice	book/48	nodes=51563	units=49	windows=7	keptmax=10833	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice	book/96	nodes=103037	units=97	windows=12	keptmax=10833	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice	book/192	nodes=205609	units=193	windows=22	keptmax=10833	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice	realistic/24	nodes=28898	units=26	windows=5	keptmax=11885	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice	realistic/96	nodes=114985	units=98	windows=13	keptmax=11916	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice-rust	ledger/200-auto	nodes=139893	units=5012	windows=6	keptmax=35507	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice-rust	ledger/200-fixed	nodes=139893	units=5012	windows=6	keptmax=35507	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice-rust	ledger/200-declared	nodes=139893	units=5012	windows=6	keptmax=35507	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice-rust	ledger/2000-auto	nodes=1199311	units=42992	windows=36	keptmax=35593	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice-rust	book/3	nodes=3268	units=4	windows=3	keptmax=3268	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice-rust	book/6	nodes=6529	units=7	windows=3	keptmax=6529	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice-rust	book/12	nodes=12985	units=13	windows=4	keptmax=10833	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice-rust	book/24	nodes=25838	units=25	windows=5	keptmax=10833	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice-rust	book/48	nodes=51563	units=49	windows=7	keptmax=10833	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice-rust	book/96	nodes=103037	units=97	windows=12	keptmax=10833	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice-rust	book/192	nodes=205609	units=193	windows=22	keptmax=10833	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice-rust	realistic/24	nodes=28898	units=26	windows=5	keptmax=11885	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+slice-rust	realistic/96	nodes=114985	units=98	windows=13	keptmax=11916	bytes=true	diffs=counters=0,display=0,pgen=0,sizes=0,slot=0,style=0,text=0,tree=0,wm=0	skipped=	
+summary: inputs checked, skipped (why), one-window PDFs equal to Render's, windows whose every per-node row is the resident one
+  tracked  inputs 793, skipped map[], one window = Render 793, windows 2338, rows equal in 2338
+  small    inputs 100, skipped map[], one window = Render 100, windows 500, rows equal in 500
+  ledger   inputs 4, skipped map[], one window = Render 4, windows 54, rows equal in 54
+  book     inputs 9, skipped map[], one window = Render 9, windows 74, rows equal in 74
+summary (Rust): inputs, one-window PDFs equal to Render's, windows, windows whose every per-node row is the resident one
+  tracked  inputs 793, one window = Render 793, windows 2338, rows equal in 2338
+  small    inputs 100, one window = Render 100, windows 500, rows equal in 500
+  ledger   inputs 4, one window = Render 4, windows 54, rows equal in 54
+  book     inputs 9, one window = Render 9, windows 74, rows equal in 74
