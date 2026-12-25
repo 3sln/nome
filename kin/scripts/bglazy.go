@@ -886,9 +886,7 @@ func eagerOracle() {
 			panic(err)
 		}
 		total++
-		lower := port.NewBytes()
-		pull.PlLower(b, lower)
-		if pull.PlDocument(port.BytesBlob(lower), b, port.NewCells(), port.NewCells()) == 0 {
+		if pull.PlDocument(b, port.NewCells(), port.NewCells()) == 0 {
 			continue
 		}
 		screened++

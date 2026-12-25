@@ -11,9 +11,7 @@
   [kin.lang :refer [let * + return defn]]))
 
 (defn ^I32 screen [^Blob src ^:mut ^Cells span ^:mut ^Cells ends]
- (let [^Bytes low (new-bytes)]
-  (pl-lower src low)
-  (return (pl-document (bytes-blob low) src span ends))))
+ (return (pl-document src span ends)))
 
 (defn ^I32 admits [^Blob src]
  (let [^Cells span (new-cells) ^Cells ends (new-cells)]
@@ -39,7 +37,10 @@
 ;; a plain row (`pl-chunk` reads `tr` and `td`), so it keeps the whole path.
 (deftest test-the-frame-is-read-without-case-and-the-rows-with-it
  (assert-eq (admits (text-blob "<TABLE><THEAD><tr><th>A</th></tr></THEAD><TFOOT><tr><td>T</td></tr></TFOOT><TBODY><tr><td>1</td></tr></TBODY></TABLE>")) 1 "an upper-case frame")
- (assert-eq (admits (text-blob "<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><TR><TD>1</TD></TR></tbody></table>")) 0 "upper-case rows"))
+ (assert-eq (admits (text-blob "<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><TR><TD>1</TD></TR></tbody></table>")) 0 "upper-case rows")
+ (assert-eq (admits (text-blob "<DIV STYLE=\"POSITION:ABSOLUTE\"></DIV><TABLE><THEAD><tr><th>A</th></tr></THEAD><TFOOT><tr><td>T</td></tr></TFOOT><TBODY><tr><td>1</td></tr></TBODY></TABLE>")) 0 "an upper-case head pl-safe refuses")
+ (assert-eq (admits (text-blob "<TABLE><THEAD><tr><th>A</th></tr></THEAD><TFOOT><tr><td>T</td></tr></TFOOT><TBODY><tr><td>1</td></tr></TBODY></TABLE><SCRIPT></SCRIPT>")) 0 "an upper-case rest pl-safe refuses")
+ (assert-eq (admits (text-blob "<TABLE><TFOOT><tr><td>T</td></tr></TFOOT><TBODY><tr><td>1</td></tr></TBODY></TABLE>")) 0 "an upper-case frame without its header"))
 
 ;; EXACTLY ONE `<tbody`, A `<thead>` AND A `<tfoot>` BEFORE IT, plain rows,
 ;; and nothing `pl-safe` refuses before or after the table: each one missing

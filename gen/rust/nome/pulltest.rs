@@ -6,9 +6,7 @@ use crate::nome::pull::*;
 use crate::nome::settings::*;
 
 pub(crate) fn screen(src: &[u8], mut span: &mut crate::port::Cells, mut ends: &mut crate::port::Cells) -> i32 {
-    let low: &mut Vec<u8> = &mut Vec::<u8>::new();
-    pl_lower(src, low);
-    return pl_document(&(low)[..], src, span, ends);
+    return pl_document(src, span, ends);
 }
 pub(crate) fn admits(src: &[u8]) -> i32 {
     let span: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -33,6 +31,9 @@ fn test_a_frame_and_plain_rows_are_admitted_with_their_row_ends() {
 fn test_the_frame_is_read_without_case_and_the_rows_with_it() {
     crate::port::assert_eq(admits(&crate::port::text_blob("<TABLE><THEAD><tr><th>A</th></tr></THEAD><TFOOT><tr><td>T</td></tr></TFOOT><TBODY><tr><td>1</td></tr></TBODY></TABLE>")[..]), 1, "an upper-case frame");
     crate::port::assert_eq(admits(&crate::port::text_blob("<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><TR><TD>1</TD></TR></tbody></table>")[..]), 0, "upper-case rows");
+    crate::port::assert_eq(admits(&crate::port::text_blob("<DIV STYLE=\"POSITION:ABSOLUTE\"></DIV><TABLE><THEAD><tr><th>A</th></tr></THEAD><TFOOT><tr><td>T</td></tr></TFOOT><TBODY><tr><td>1</td></tr></TBODY></TABLE>")[..]), 0, "an upper-case head pl-safe refuses");
+    crate::port::assert_eq(admits(&crate::port::text_blob("<TABLE><THEAD><tr><th>A</th></tr></THEAD><TFOOT><tr><td>T</td></tr></TFOOT><TBODY><tr><td>1</td></tr></TBODY></TABLE><SCRIPT></SCRIPT>")[..]), 0, "an upper-case rest pl-safe refuses");
+    crate::port::assert_eq(admits(&crate::port::text_blob("<TABLE><TFOOT><tr><td>T</td></tr></TFOOT><TBODY><tr><td>1</td></tr></TBODY></TABLE>")[..]), 0, "an upper-case frame without its header");
 }
 #[test]
 fn test_each_part_of_the_screen_refuses_on_its_own() {

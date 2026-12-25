@@ -1189,11 +1189,8 @@ public sealed class Engine {
         byte[] src = Utf8(source);
         var span = Nome.Port.NewCells();
         var ends = Nome.Port.NewCells();
-        {
-            var lower = Nome.Port.NewBytes();
-            Nome.Pull.PlLower(src, lower);
-            if (Nome.Pull.PlDocument(Nome.Port.BytesBlob(lower), src, span, ends) == 0) return false;
-        }
+        // D1910: the screen reads the source's lowering in place (no lowered copy).
+        if (Nome.Pull.PlDocument(src, span, ends) == 0) return false;
         int rows = Nome.Pull.PlResident(ends);
         if (Nome.Pull.PlOver(rows) == 0) return false;
         int a = Nome.Port.CellsAt(span, 0), b = Nome.Port.CellsAt(span, 1);

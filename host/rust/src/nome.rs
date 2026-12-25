@@ -3213,11 +3213,9 @@ impl Engine {
         let src = source.as_bytes();
         let mut span = port::Cells::new();
         let mut ends = port::Cells::new();
-        {
-            let mut lower = Vec::new();
-            pull::pl_lower(src, &mut lower);
-            if pull::pl_document(&lower, src, &mut span, &mut ends) == 0 { return false; }
-        }
+        // D1910: the screen reads the source's lowering in place; a lowered
+        // copy of the whole source was the windowed live peak's larger part.
+        if pull::pl_document(src, &mut span, &mut ends) == 0 { return false; }
         let rows = pull::pl_resident(&mut ends);
         if pull::pl_over(rows) == 0 { return false; }
         // D1895: the windows' arenas are pages of their own, given back whole.

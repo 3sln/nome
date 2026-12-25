@@ -87,15 +87,22 @@ func plTagLen(k int32) int32 {
 	return plTags[2+(k*2)]
 }
 
-func plMatchN(b []byte, i int32, k int32, n int32, to int32) int32 {
-	// The first n bytes of tag k at i, all before to: n, else 0.
+func plMatchF(b []byte, i int32, k int32, n int32, to int32, fold int32) int32 {
+	// The first n bytes of tag k at i, all before to: n, else 0. With
+	// fold 1 an ASCII capital in b matches its small letter: every tag
+	// is lower case, so this is the match in b's ASCII lowering, read in
+	// place (D1910: no lowered copy of a whole document).
 	var start int32 = plTags[1+(k*2)]
 	var j int32 = 0
 	if (i + n) > to {
 		return 0
 	}
 	for j < n {
-		if port.BlobU8(b, i+j) != plTags[start+j] {
+		var ch int32 = port.BlobU8(b, i+j)
+		if (fold == 1) && ((ch >= 65) && (ch <= 90)) {
+			ch += 32
+		}
+		if ch != plTags[start+j] {
 			return 0
 		}
 		j += 1
@@ -103,18 +110,26 @@ func plMatchN(b []byte, i int32, k int32, n int32, to int32) int32 {
 	return n
 }
 
+func plMatchN(b []byte, i int32, k int32, n int32, to int32) int32 {
+	return plMatchF(b, i, k, n, to, 0)
+}
+
 func plMatchIn(b []byte, i int32, k int32, to int32) int32 {
 	return plMatchN(b, i, k, plTagLen(k), to)
+}
+
+func plFoldIn(b []byte, i int32, k int32, to int32, fold int32) int32 {
+	return plMatchF(b, i, k, plTagLen(k), to, fold)
 }
 
 func plMatch(b []byte, i int32, k int32) int32 {
 	return plMatchIn(b, i, k, port.BlobLen(b))
 }
 
-func plHasIn(b []byte, k int32, from int32, to int32) int32 {
+func plHasIn(b []byte, k int32, from int32, to int32, fold int32) int32 {
 	var i int32 = from
 	for i < to {
-		if plMatchIn(b, i, k, to) > 0 {
+		if plFoldIn(b, i, k, to, fold) > 0 {
 			return 1
 		}
 		i += 1
@@ -123,22 +138,22 @@ func plHasIn(b []byte, k int32, from int32, to int32) int32 {
 }
 
 func plHas(b []byte, k int32) int32 {
-	return plHasIn(b, k, 0, port.BlobLen(b))
+	return plHasIn(b, k, 0, port.BlobLen(b), 0)
 }
 
-func plSafeIn(lower []byte, from int32, to int32) int32 {
+func plSafeIn(lower []byte, from int32, to int32, fold int32) int32 {
 	// Conservative screen before a replayable trial. Skip the two
 	// parity selectors, whose phase is restored at every cut.
 	var i int32 = from
 	for i < to {
-		var even int32 = plMatchIn(lower, i, 6, to)
-		var odd int32 = plMatchIn(lower, i, 7, to)
+		var even int32 = plFoldIn(lower, i, 6, to, fold)
+		var odd int32 = plFoldIn(lower, i, 7, to, fold)
 		var k int32 = 9
 		if (even + odd) > 0 {
 			i += even + odd
 		} else {
 			for k < plTags[0] {
-				if plMatchIn(lower, i, k, to) > 0 {
+				if plFoldIn(lower, i, k, to, fold) > 0 {
 					return 0
 				}
 				k += 1
@@ -150,7 +165,7 @@ func plSafeIn(lower []byte, from int32, to int32) int32 {
 }
 
 func PlSafe(lower []byte) int32 {
-	return plSafeIn(lower, 0, port.BlobLen(lower))
+	return plSafeIn(lower, 0, port.BlobLen(lower), 0)
 }
 
 func PlSource(lower []byte) int32 {
@@ -504,24 +519,26 @@ func PlLower(src []byte, out *port.Bytes) int32 {
 	return 0
 }
 
-func PlDocument(lower []byte, src []byte, span *port.Cells, ends *port.Cells) int32 {
+func PlDocument(src []byte, span *port.Cells, ends *port.Cells) int32 {
 	// 1 when the document passes the screen: span is then the rows'
 	// byte range [a, b) and ends a cursor (`pl-open`) holding every row's
 	// end, relative to a (`pl-row-end`), so `pl-resident` counts them.
-	var n int32 = port.BlobLen(lower)
+	// The tags are matched in src's ASCII lowering, read in place
+	// (`pl-match-f`'s fold); the rows' grammar reads src as it is.
+	var n int32 = port.BlobLen(src)
 	var body int32 = plTagLen(3)
 	var shut int32 = plTagLen(4)
 	var i int32 = 0
 	var at int32 = -1
 	var last int32 = -1
 	for i < n {
-		if plMatchN(lower, i, 3, body-1, n) > 0 {
+		if plMatchF(src, i, 3, body-1, n, 1) > 0 {
 			if at >= 0 {
 				return 0
 			}
 			at = i
 		}
-		if plMatchIn(lower, i, 4, n) > 0 {
+		if plFoldIn(src, i, 4, n, 1) > 0 {
 			last = i
 		}
 		i += 1
@@ -529,17 +546,17 @@ func PlDocument(lower []byte, src []byte, span *port.Cells, ends *port.Cells) in
 	if at < 0 {
 		return 0
 	}
-	if plMatchIn(lower, at, 3, n) == 0 {
+	if plFoldIn(src, at, 3, n, 1) == 0 {
 		return 0
 	}
 	var head int32 = at + body
 	if last < head {
 		return 0
 	}
-	if (plHasIn(lower, 1, 0, head) == 0) || ((plHasIn(lower, 2, 0, head) == 0) || (plHasIn(lower, 8, 0, head) == 0)) {
+	if (plHasIn(src, 1, 0, head, 1) == 0) || ((plHasIn(src, 2, 0, head, 1) == 0) || (plHasIn(src, 8, 0, head, 1) == 0)) {
 		return 0
 	}
-	if (plSafeIn(lower, 0, head) == 0) || (plSafeIn(lower, last+shut, n) == 0) {
+	if (plSafeIn(src, 0, head, 1) == 0) || (plSafeIn(src, last+shut, n, 1) == 0) {
 		return 0
 	}
 	PlOpen(ends)

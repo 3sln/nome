@@ -1039,7 +1039,7 @@ fn window_rss_scenario(path: &str) -> String {
     let mut r = Rusage { times: [0; 4], maxrss: 0, rest: [0; 13] };
     unsafe { getrusage(0, &mut r); }
     let rss = if cfg!(target_os = "macos") { r.maxrss } else { r.maxrss * 1024 };
-    format!("bytes={} heap={} mapped={} rss={}", out.0, heap, mapped, rss)
+    format!("bytes={} heap={} mapped={} rss={} src={}", out.0, heap, mapped, rss, src.len())
 }
 
 struct CountingSink(usize);

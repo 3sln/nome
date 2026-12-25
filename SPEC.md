@@ -715,7 +715,8 @@ tree made must be numbered after everything that outlives it.
   `RenderTo` on the four native engines (and the SDKs over them) take the
   generator windows' route for an EAGER document whose bytes are a generator
   frame and plain rows, decided on the bytes before any parse (`pl-document`,
-  `nome.pull`): exactly one `<tbody`, at which the document splits; the head
+  `nome.pull`, which matches its tags in the bytes' ASCII lowering read in
+  place, with no lowered copy of the document, D1910): exactly one `<tbody`, at which the document splits; the head
   before it passes `pl-frame` (a `<table>`, `<thead>` and `<tfoot>`, and nothing
   `pl-safe` refuses), the bytes between it and the last `</tbody></table>` pass
   `pl-chunk` (plain `tr`/`td` rows of text), and the rest after it passes
@@ -750,7 +751,11 @@ tree made must be numbered after everything that outlives it.
   the staged way -- where that cannot be the whole render's warning: a
   missing-hyphenation or -segmentation warning, a missing glyph while a
   `Packs` could answer it, a window whose list was full, a join past the cap,
-  or one character met in two windows in different families.
+  or one character met in two windows in different families. The staged
+  render it falls back to marks its document as `render`'s own
+  (`own_as_render`, D1911): it reads nothing of the document after the emit,
+  so the cascade's working arenas go back and the pages are written in
+  batches as under `RenderTo`, and it peaks where `RenderTo` does (`bb cli`).
 * **Eager windows over a resident document (EW5, D1897, D1898).** `Render`
   and `RenderTo` on the Go and Rust engines (and the SDKs over them), for an
   eager document the routes above decline, under the same engine conditions

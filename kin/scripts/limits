@@ -379,9 +379,21 @@ def parse(s):
     kv = dict(re.findall(r'(\w+)=(\d+)', s))
     if not all(k in kv for k in ('bytes', 'heap', 'mapped', 'rss')) or int(kv['bytes']) == 0:
         print('  FAIL window-rss: no render: %s' % s); sys.exit(1)
-    return int(kv['heap']) + int(kv['mapped']), int(kv['rss'])
+    return int(kv['heap']) + int(kv['mapped']), int(kv['rss']), int(kv['heap']), int(kv.get('src', 0))
 M = 1048576.0
-(l1, r1), (l2, r2) = parse(sys.argv[1]), parse(sys.argv[2])
+(l1, r1, h1, s1), (l2, r2, h2, s2) = parse(sys.argv[1]), parse(sys.argv[2])
+# D1910: NO COPY OF THE SOURCE. The heap's peak (the caller's source not
+# counted: it is read before the count starts) may grow from the smaller
+# ledger to the larger by under half what the source grew. What does grow
+# with the rows is a cell a row (`pl-document`'s row ends, 4 bytes against
+# a row's ~300 source bytes); the windows' arenas are mapped, not heap.
+# Main before D1910 lowered a copy of the whole source for the screen
+# (`pl-lower`): a heap growth of at least the source's.
+if s2 <= s1 or h2 - h1 >= (s2 - s1) / 2:
+    print('  FAIL window-rss: the windowed render holds a copy of its source -- heap peak %.1f -> %.1f MiB for a source of %.1f -> %.1f MiB' % (
+        h1 / M, h2 / M, s1 / M, s2 / M)); sys.exit(1)
+print('  ok   window-rss: no copy of the source -- heap peak %.1f -> %.1f MiB for a source of %.1f -> %.1f MiB (under half its growth)' % (
+    h1 / M, h2 / M, s1 / M, s2 / M))
 grow, allowed = (r2 - r1) / M, 1.5 * max(l2 - l1, 0) / M + 32
 ratio_ok = r2 / M <= 1.5 * l2 / M + 64
 msg = 'resident %.0f -> %.0f MiB for live %.0f -> %.0f MiB (4x the windows; grew %.0f, at most %.0f; the larger %.2fx live)' % (

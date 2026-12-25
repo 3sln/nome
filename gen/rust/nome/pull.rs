@@ -80,31 +80,44 @@ pub(crate) static PL_TAGS: [i32; 959] = [
 pub(crate) fn pl_tag_len(k: i32) -> i32 {
     return PL_TAGS[(2 + (k * 2)) as usize];
 }
-pub(crate) fn pl_match_n(b: &[u8], i: i32, k: i32, n: i32, to: i32) -> i32 {
-    // The first n bytes of tag k at i, all before to: n, else 0.
+pub(crate) fn pl_match_f(b: &[u8], i: i32, k: i32, n: i32, to: i32, fold: i32) -> i32 {
+    // The first n bytes of tag k at i, all before to: n, else 0. With
+    // fold 1 an ASCII capital in b matches its small letter: every tag
+    // is lower case, so this is the match in b's ASCII lowering, read in
+    // place (D1910: no lowered copy of a whole document).
     let start: i32 = PL_TAGS[(1 + (k * 2)) as usize];
     let mut j: i32 = 0;
     if (i + n) > to {
         return 0;
     }
     while j < n {
-        if crate::port::blob_u8(b, i + j) != PL_TAGS[(start + j) as usize] {
+        let mut ch: i32 = crate::port::blob_u8(b, i + j);
+        if (fold == 1) && ((ch >= 65) && (ch <= 90)) {
+            ch += 32;
+        }
+        if ch != PL_TAGS[(start + j) as usize] {
             return 0;
         }
         j += 1;
     }
     return n;
 }
+pub(crate) fn pl_match_n(b: &[u8], i: i32, k: i32, n: i32, to: i32) -> i32 {
+    return pl_match_f(b, i, k, n, to, 0);
+}
 pub(crate) fn pl_match_in(b: &[u8], i: i32, k: i32, to: i32) -> i32 {
     return pl_match_n(b, i, k, pl_tag_len(k), to);
+}
+pub(crate) fn pl_fold_in(b: &[u8], i: i32, k: i32, to: i32, fold: i32) -> i32 {
+    return pl_match_f(b, i, k, pl_tag_len(k), to, fold);
 }
 pub(crate) fn pl_match(b: &[u8], i: i32, k: i32) -> i32 {
     return pl_match_in(b, i, k, crate::port::blob_len(b));
 }
-pub(crate) fn pl_has_in(b: &[u8], k: i32, from: i32, to: i32) -> i32 {
+pub(crate) fn pl_has_in(b: &[u8], k: i32, from: i32, to: i32, fold: i32) -> i32 {
     let mut i: i32 = from;
     while i < to {
-        if pl_match_in(b, i, k, to) > 0 {
+        if pl_fold_in(b, i, k, to, fold) > 0 {
             return 1;
         }
         i += 1;
@@ -112,21 +125,21 @@ pub(crate) fn pl_has_in(b: &[u8], k: i32, from: i32, to: i32) -> i32 {
     return 0;
 }
 pub(crate) fn pl_has(b: &[u8], k: i32) -> i32 {
-    return pl_has_in(b, k, 0, crate::port::blob_len(b));
+    return pl_has_in(b, k, 0, crate::port::blob_len(b), 0);
 }
-pub(crate) fn pl_safe_in(lower: &[u8], from: i32, to: i32) -> i32 {
+pub(crate) fn pl_safe_in(lower: &[u8], from: i32, to: i32, fold: i32) -> i32 {
     // Conservative screen before a replayable trial. Skip the two
     // parity selectors, whose phase is restored at every cut.
     let mut i: i32 = from;
     while i < to {
-        let even: i32 = pl_match_in(lower, i, 6, to);
-        let odd: i32 = pl_match_in(lower, i, 7, to);
+        let even: i32 = pl_fold_in(lower, i, 6, to, fold);
+        let odd: i32 = pl_fold_in(lower, i, 7, to, fold);
         let mut k: i32 = 9;
         if (even + odd) > 0 {
             i += even + odd;
         } else {
             while k < PL_TAGS[(0) as usize] {
-                if pl_match_in(lower, i, k, to) > 0 {
+                if pl_fold_in(lower, i, k, to, fold) > 0 {
                     return 0;
                 }
                 k += 1;
@@ -137,7 +150,7 @@ pub(crate) fn pl_safe_in(lower: &[u8], from: i32, to: i32) -> i32 {
     return 1;
 }
 pub fn pl_safe(lower: &[u8]) -> i32 {
-    return pl_safe_in(lower, 0, crate::port::blob_len(lower));
+    return pl_safe_in(lower, 0, crate::port::blob_len(lower), 0);
 }
 pub fn pl_source(lower: &[u8]) -> i32 {
     if pl_has(lower, 0) == 0 {
@@ -435,24 +448,26 @@ pub fn pl_lower(src: &[u8], mut out: &mut Vec<u8>) -> i32 {
     }
     return 0;
 }
-pub fn pl_document(lower: &[u8], src: &[u8], mut span: &mut crate::port::Cells, mut ends: &mut crate::port::Cells) -> i32 {
+pub fn pl_document(src: &[u8], mut span: &mut crate::port::Cells, mut ends: &mut crate::port::Cells) -> i32 {
     // 1 when the document passes the screen: span is then the rows'
     // byte range [a, b) and ends a cursor (`pl-open`) holding every row's
     // end, relative to a (`pl-row-end`), so `pl-resident` counts them.
-    let n: i32 = crate::port::blob_len(lower);
+    // The tags are matched in src's ASCII lowering, read in place
+    // (`pl-match-f`'s fold); the rows' grammar reads src as it is.
+    let n: i32 = crate::port::blob_len(src);
     let body: i32 = pl_tag_len(3);
     let shut: i32 = pl_tag_len(4);
     let mut i: i32 = 0;
     let mut at: i32 = -1;
     let mut last: i32 = -1;
     while i < n {
-        if pl_match_n(lower, i, 3, body - 1, n) > 0 {
+        if pl_match_f(src, i, 3, body - 1, n, 1) > 0 {
             if at >= 0 {
                 return 0;
             }
             at = i;
         }
-        if pl_match_in(lower, i, 4, n) > 0 {
+        if pl_fold_in(src, i, 4, n, 1) > 0 {
             last = i;
         }
         i += 1;
@@ -460,17 +475,17 @@ pub fn pl_document(lower: &[u8], src: &[u8], mut span: &mut crate::port::Cells, 
     if at < 0 {
         return 0;
     }
-    if pl_match_in(lower, at, 3, n) == 0 {
+    if pl_fold_in(src, at, 3, n, 1) == 0 {
         return 0;
     }
     let head: i32 = at + body;
     if last < head {
         return 0;
     }
-    if (pl_has_in(lower, 1, 0, head) == 0) || ((pl_has_in(lower, 2, 0, head) == 0) || (pl_has_in(lower, 8, 0, head) == 0)) {
+    if (pl_has_in(src, 1, 0, head, 1) == 0) || ((pl_has_in(src, 2, 0, head, 1) == 0) || (pl_has_in(src, 8, 0, head, 1) == 0)) {
         return 0;
     }
-    if (pl_safe_in(lower, 0, head) == 0) || (pl_safe_in(lower, last + shut, n) == 0) {
+    if (pl_safe_in(src, 0, head, 1) == 0) || (pl_safe_in(src, last + shut, n, 1) == 0) {
         return 0;
     }
     pl_open(ends);

@@ -53,6 +53,21 @@ for step in [['build', '--release', '--offline', '--quiet'], ['test', '--release
           '\n    '.join(l for l in out.splitlines() if re.match(r'(error|test |---- |thread |  left|  right|failures)', l))[-3000:])
     if r.returncode: sys.exit(1)
 binary = WORK / 'target/release' / ('nome.exe' if os.name == 'nt' else 'nome')
+# D1911: the CLI's whole render (a document no window takes) peaks where
+# `render_to` does -- `render_once`'s staged stages over a document that is
+# `render`'s own. A ~300-page ledger (past the projection's 64-page batch),
+# the heap counted by the test binary's allocator, so the one test runs alone.
+with tempfile.TemporaryDirectory(prefix='nome-cli-peak-') as tmp:
+    ledger = Path(tmp) / 'ledger.html'
+    subprocess.run([sys.executable, str(ROOT / 'bench/stress/financial.py'), '--pages', '300', '-o', str(ledger)],
+                   check=True, capture_output=True)
+    r = subprocess.run(['cargo', 'test', '--release', '--offline', '--quiet', '--', '--ignored', '--exact',
+                        'peak::staged_whole_render_peaks_as_render_to', '--test-threads=1', '--nocapture'],
+                       cwd=stage / 'cli', env=dict(env, NOME_CLI_PEAK_DOC=str(ledger)), capture_output=True, text=True)
+    out = r.stdout + r.stderr
+    said = re.search(r'cli-peak: (.*)', out)
+    check(r.returncode == 0 and '1 passed' in out, "the CLI's whole render peaks as render_to's" + (f' -- {said[1]}' if said else ''),
+          '\n    '.join(l for l in out.splitlines() if re.search(r'panicked|over 1\.1x|cli-peak|error|is a whole', l))[-2000:])
 # B15: the slim CLI, without the bundled dictionaries (`--features slim`).
 slim_env = dict(env, CARGO_TARGET_DIR=str(WORK / 'target-slim'))
 r = subprocess.run(['cargo', 'build', '--release', '--offline', '--quiet', '--features', 'slim'], cwd=stage / 'cli',

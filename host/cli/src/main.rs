@@ -121,6 +121,13 @@ fn render_once(cfg: &mut Config, source: &Input, packs: Option<&packs::Packs>, p
             .expect("checked before the first render"), b).map_err(said)?),
     }.map_err(said)?;
     doc.resolve(&engine).map_err(said)?;
+    // D1911: the CLI reads nothing of the document after its emission, so it
+    // is `render`'s own (`own_as_render`): the cascade's working arenas go
+    // back once the box tree is built and the projection writes its pages in
+    // batches, as `render_to`'s do. The staged stages stay for what only
+    // they answer here: the warnings and `--lazy-report` read before the
+    // emit, and a pack answer that renders again instead of emitting.
+    doc.own_as_render();
     // BG2a (D1642): which expanded shadow hosts could be laid out lazily, and why
     // each other one goes eager -- printed with `--lazy-report`.
     let lazy = doc.lazy_eligibility(&engine);
@@ -828,4 +835,83 @@ fn raster_backend_named(name: &str, report: bool) -> Result<Option<std::sync::Ar
         other => return Err(format!("--raster-backend {other}: builtin, builtin-tape or tiny-skia")),
     };
     Ok(Some(std::sync::Arc::new(Reported(b, report))))
+}
+
+/// D1911: THE CLI'S WHOLE RENDER HOLDS WHAT `render_to` HOLDS. A document the
+/// windows do not take goes through `render_once`'s staged stages; they must
+/// peak where `Engine::render_to` peaks on the same document, the document
+/// `render`'s own (`own_as_render`: the cascade's working arenas given back,
+/// the pages written in batches). Main before D1911 held about 1.5x (5,976
+/// MiB RSS against 3,923 at 10,724 ledger pages, D1901). The heap is counted
+/// by a global allocator, so this runs alone: `kin/scripts/cli` runs it by
+/// name with `--ignored --test-threads=1` on a ledger it writes
+/// (`NOME_CLI_PEAK_DOC`, `bench/stress/financial.py`).
+#[cfg(test)]
+mod peak {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static LIVE: AtomicUsize = AtomicUsize::new(0);
+    static PEAK: AtomicUsize = AtomicUsize::new(0);
+    struct Counting;
+    fn up(n: usize) { let v = LIVE.fetch_add(n, Ordering::Relaxed) + n; PEAK.fetch_max(v, Ordering::Relaxed); }
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, l: Layout) -> *mut u8 { let p = System.alloc(l); if !p.is_null() { up(l.size()); } p }
+        unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 { let p = System.alloc_zeroed(l); if !p.is_null() { up(l.size()); } p }
+        unsafe fn dealloc(&self, p: *mut u8, l: Layout) { System.dealloc(p, l); LIVE.fetch_sub(l.size(), Ordering::Relaxed); }
+        unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
+            let q = System.realloc(p, l, n);
+            if !q.is_null() { if n > l.size() { up(n - l.size()); } else { LIVE.fetch_sub(l.size() - n, Ordering::Relaxed); } }
+            q
+        }
+    }
+    #[global_allocator]
+    static A: Counting = Counting;
+    /// The file's FNV-1a hash and length, written as it is made.
+    struct Fnv(u64, usize);
+    impl std::io::Write for Fnv {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            for &x in b { self.0 = (self.0 ^ x as u64).wrapping_mul(0x100000001b3); }
+            self.1 += b.len(); Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+    }
+    fn reset() -> usize { let now = LIVE.load(Ordering::Relaxed); PEAK.store(now, Ordering::Relaxed); now }
+
+    #[test]
+    #[ignore]
+    fn staged_whole_render_peaks_as_render_to() {
+        let path = std::env::var("NOME_CLI_PEAK_DOC").expect("NOME_CLI_PEAK_DOC: a ledger kin/scripts/cli writes");
+        let src = std::fs::read_to_string(&path).unwrap();
+        let mut cfg = nome::Config::new();
+        // The whole path: no window takes the ledger.
+        cfg.setting("eager-window-pages", "1000000").unwrap();
+        let part = std::env::temp_dir().join(format!("nome-cli-peak-{}.pdf", std::process::id()));
+        let medium = nome::Medium { inline: 794*64, first_room: 1123*64, next_room: 1123*64, mode: 0, dir: 0 };
+        let input = super::Input::Html(src.clone());
+        let mut runs: Vec<(bool, usize, (u64, usize))> = Vec::new();
+        // Both orders, so what a first run leaves warm favours neither.
+        for staged in [true, false, false, true] {
+            let before = reset();
+            let mut sink = Fnv(0xcbf29ce484222325, 0);
+            if staged {
+                let r = super::render_once(&mut cfg, &input, None, &part, false, false).unwrap();
+                assert!(r.0, "the staged render emitted");
+            } else {
+                nome::Engine::new(&cfg).render_to(&mut sink, &src, medium).unwrap();
+            }
+            let peak = PEAK.load(Ordering::Relaxed) - before;
+            if staged {
+                std::io::Write::write_all(&mut sink, &std::fs::read(&part).unwrap()).unwrap();
+                let _ = std::fs::remove_file(&part);
+            }
+            runs.push((staged, peak, (sink.0, sink.1)));
+        }
+        let m = |x: usize| x as f64 / 1048576.0;
+        let (s, r): (Vec<&(bool, usize, (u64, usize))>, Vec<_>) = runs.iter().partition(|x| x.0);
+        assert!(runs.iter().all(|x| x.2 == runs[0].2), "the staged file is render_to's");
+        let (staged, whole) = (s.iter().map(|x| x.1).min().unwrap(), r.iter().map(|x| x.1).min().unwrap());
+        eprintln!("cli-peak: staged {:.1} MiB, render_to {:.1} MiB, a {}-byte file", m(staged), m(whole), runs[0].2.1);
+        assert!(whole > 4 * src.len(), "render_to's peak ({:.1} MiB) is a whole render's", m(whole));
+        assert!(staged * 10 <= whole * 11, "the staged whole render peaks at {:.1} MiB, over 1.1x render_to's {:.1}", m(staged), m(whole));
+    }
 }

@@ -6,9 +6,7 @@ namespace Nome;
 
 public static class Pulltest {
     internal static int Screen(byte[] src, Port.Cells span, Port.Cells ends) {
-        Port.Bytes low = Port.NewBytes();
-        Pull.PlLower(src, low);
-        return Pull.PlDocument(Port.BytesBlob(low), src, span, ends);
+        return Pull.PlDocument(src, span, ends);
     }
     internal static int Admits(byte[] src) {
         Port.Cells span = Port.NewCells();
@@ -33,6 +31,9 @@ public static class Pulltest {
     public static void TestTheFrameIsReadWithoutCaseAndTheRowsWithIt() {
         Port.AssertEq(Admits(Port.TextBlob("<TABLE><THEAD><tr><th>A</th></tr></THEAD><TFOOT><tr><td>T</td></tr></TFOOT><TBODY><tr><td>1</td></tr></TBODY></TABLE>")), 1, "an upper-case frame");
         Port.AssertEq(Admits(Port.TextBlob("<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><TR><TD>1</TD></TR></tbody></table>")), 0, "upper-case rows");
+        Port.AssertEq(Admits(Port.TextBlob("<DIV STYLE=\"POSITION:ABSOLUTE\"></DIV><TABLE><THEAD><tr><th>A</th></tr></THEAD><TFOOT><tr><td>T</td></tr></TFOOT><TBODY><tr><td>1</td></tr></TBODY></TABLE>")), 0, "an upper-case head pl-safe refuses");
+        Port.AssertEq(Admits(Port.TextBlob("<TABLE><THEAD><tr><th>A</th></tr></THEAD><TFOOT><tr><td>T</td></tr></TFOOT><TBODY><tr><td>1</td></tr></TBODY></TABLE><SCRIPT></SCRIPT>")), 0, "an upper-case rest pl-safe refuses");
+        Port.AssertEq(Admits(Port.TextBlob("<TABLE><TFOOT><tr><td>T</td></tr></TFOOT><TBODY><tr><td>1</td></tr></TBODY></TABLE>")), 0, "an upper-case frame without its header");
     }
     [Xunit.Fact]
     public static void TestEachPartOfTheScreenRefusesOnItsOwn() {

@@ -59,9 +59,7 @@ func bits(e *nomeapi.Engine, d *nomeapi.Document) *port.Cells { return d.EwFeatu
 // the document's bytes as a D1818 frame (up to its one `<tbody>`), plain rows,
 // and `</tbody></table>` then a safe rest.
 func ew2Bytes(src string) bool {
-	lower := port.NewBytes()
-	pull.PlLower([]byte(src), lower)
-	return pull.PlDocument(port.BytesBlob(lower), []byte(src), port.NewCells(), port.NewCells()) == 1
+	return pull.PlDocument([]byte(src), port.NewCells(), port.NewCells()) == 1
 }
 
 // covers is the partition law over a real document: unit and skeleton

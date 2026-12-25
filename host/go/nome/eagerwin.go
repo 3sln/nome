@@ -20,6 +20,7 @@ import (
 	"io"
 	"strings"
 	"unicode/utf8"
+	"unsafe"
 
 	"nome/computed"
 	"nome/display"
@@ -61,14 +62,14 @@ func (e *Engine) renderEager(writer io.Writer, streamed bool, source string, m M
 	if len(e.gens) != 0 || len(e.cfg.expanders) != 0 || e.cfg.answer != nil || len(e.cfg.sheets) > 1 || !e.cfg.onlyWindowSetting() {
 		return false
 	}
-	src := []byte(source)
+	// D1910: the source's own bytes, not a copy of them (every read of src
+	// is kin's, and a Blob is never written), and the screen reads their
+	// lowering in place: no lowered copy either. Each was a whole source
+	// held beside the caller's for the whole render.
+	src := unsafe.Slice(unsafe.StringData(source), len(source))
 	span, ends := port.NewCells(), port.NewCells()
-	{
-		lower := port.NewBytes()
-		pull.PlLower(src, lower)
-		if pull.PlDocument(port.BytesBlob(lower), src, span, ends) == 0 {
-			return false
-		}
+	if pull.PlDocument(src, span, ends) == 0 {
+		return false
 	}
 	rows := pull.PlResident(ends)
 	if pull.PlOver(rows) == 0 {

@@ -48,47 +48,58 @@
 
 (defn ^I32 pl-tag-len [^I32 k] (return (pl-at 0 (+ 2 (* k 2)))))
 
-(defn ^I32 pl-match-n [^Blob b ^I32 i ^I32 k ^I32 n ^I32 to]
-  (comment "The first n bytes of tag k at i, all before to: n, else 0.")
+(defn ^I32 pl-match-f [^Blob b ^I32 i ^I32 k ^I32 n ^I32 to ^I32 fold]
+  (comment "The first n bytes of tag k at i, all before to: n, else 0. With")
+  (comment "fold 1 an ASCII capital in b matches its small letter: every tag")
+  (comment "is lower case, so this is the match in b's ASCII lowering, read in")
+  (comment "place (D1910: no lowered copy of a whole document).")
   (let [^I32 start (pl-at 0 (+ 1 (* k 2))) ^:mut ^I32 j 0]
     (if (> (+ i n) to) (return 0))
     (while (< j n)
-      (do (if (!= (blob-u8 b (+ i j)) (pl-at 0 (+ start j))) (return 0))
-          (set j (+ j 1))))
+      (let [^:mut ^I32 ch (blob-u8 b (+ i j))]
+        (if (and (== fold 1) (and (>= ch 65) (<= ch 90))) (set ch (+ ch 32)))
+        (if (!= ch (pl-at 0 (+ start j))) (return 0))
+        (set j (+ j 1))))
     (return n)))
+
+(defn ^I32 pl-match-n [^Blob b ^I32 i ^I32 k ^I32 n ^I32 to]
+  (return (pl-match-f b i k n to 0)))
 
 (defn ^I32 pl-match-in [^Blob b ^I32 i ^I32 k ^I32 to]
   (return (pl-match-n b i k (pl-tag-len k) to)))
 
+(defn ^I32 pl-fold-in [^Blob b ^I32 i ^I32 k ^I32 to ^I32 fold]
+  (return (pl-match-f b i k (pl-tag-len k) to fold)))
+
 (defn ^I32 pl-match [^Blob b ^I32 i ^I32 k]
   (return (pl-match-in b i k (blob-len b))))
 
-(defn ^I32 pl-has-in [^Blob b ^I32 k ^I32 from ^I32 to]
+(defn ^I32 pl-has-in [^Blob b ^I32 k ^I32 from ^I32 to ^I32 fold]
   (let [^:mut ^I32 i from]
     (while (< i to)
-      (do (if (> (pl-match-in b i k to) 0) (return 1))
+      (do (if (> (pl-fold-in b i k to fold) 0) (return 1))
           (set i (+ i 1)))))
   (return 0))
 
 (defn ^I32 pl-has [^Blob b ^I32 k]
-  (return (pl-has-in b k 0 (blob-len b))))
+  (return (pl-has-in b k 0 (blob-len b) 0)))
 
-(defn ^I32 pl-safe-in [^Blob lower ^I32 from ^I32 to]
+(defn ^I32 pl-safe-in [^Blob lower ^I32 from ^I32 to ^I32 fold]
   (comment "Conservative screen before a replayable trial. Skip the two")
   (comment "parity selectors, whose phase is restored at every cut.")
   (let [^:mut ^I32 i from]
     (while (< i to)
-      (let [^I32 even (pl-match-in lower i 6 to) ^I32 odd (pl-match-in lower i 7 to) ^:mut ^I32 k 9]
+      (let [^I32 even (pl-fold-in lower i 6 to fold) ^I32 odd (pl-fold-in lower i 7 to fold) ^:mut ^I32 k 9]
         (if (> (+ even odd) 0)
           (set i (+ i (+ even odd)))
           (do (while (< k (pl-at 0 0))
-                (do (if (> (pl-match-in lower i k to) 0) (return 0))
+                (do (if (> (pl-fold-in lower i k to fold) 0) (return 0))
                     (set k (+ k 1))))
               (set i (+ i 1)))))))
   (return 1))
 
 (defn ^:pub ^I32 pl-safe [^Blob lower]
-  (return (pl-safe-in lower 0 (blob-len lower))))
+  (return (pl-safe-in lower 0 (blob-len lower) 0)))
 
 (defn ^:pub ^I32 pl-source [^Blob lower]
   (if (== (pl-has lower 0) 0) (return 0))
@@ -299,24 +310,26 @@
         (set i (+ i 1)))))
   (return 0))
 
-(defn ^:pub ^I32 pl-document [^Blob lower ^Blob src ^:mut ^Cells span ^:mut ^Cells ends]
+(defn ^:pub ^I32 pl-document [^Blob src ^:mut ^Cells span ^:mut ^Cells ends]
   (comment "1 when the document passes the screen: span is then the rows'")
   (comment "byte range [a, b) and ends a cursor (`pl-open`) holding every row's")
   (comment "end, relative to a (`pl-row-end`), so `pl-resident` counts them.")
-  (let [^I32 n (blob-len lower) ^I32 body (pl-tag-len 3) ^I32 shut (pl-tag-len 4)
+  (comment "The tags are matched in src's ASCII lowering, read in place")
+  (comment "(`pl-match-f`'s fold); the rows' grammar reads src as it is.")
+  (let [^I32 n (blob-len src) ^I32 body (pl-tag-len 3) ^I32 shut (pl-tag-len 4)
         ^:mut ^I32 i 0 ^:mut ^I32 at -1 ^:mut ^I32 last -1]
     (while (< i n)
-      (do (if (> (pl-match-n lower i 3 (- body 1) n) 0)
+      (do (if (> (pl-match-f src i 3 (- body 1) n 1) 0)
             (do (if (>= at 0) (return 0)) (set at i)))
-          (if (> (pl-match-in lower i 4 n) 0) (set last i))
+          (if (> (pl-fold-in src i 4 n 1) 0) (set last i))
           (set i (+ i 1))))
     (if (< at 0) (return 0))
-    (if (== (pl-match-in lower at 3 n) 0) (return 0))
+    (if (== (pl-fold-in src at 3 n 1) 0) (return 0))
     (let [^I32 head (+ at body)]
       (if (< last head) (return 0))
-      (if (or (== (pl-has-in lower 1 0 head) 0)
-              (or (== (pl-has-in lower 2 0 head) 0) (== (pl-has-in lower 8 0 head) 0))) (return 0))
-      (if (or (== (pl-safe-in lower 0 head) 0) (== (pl-safe-in lower (+ last shut) n) 0)) (return 0))
+      (if (or (== (pl-has-in src 1 0 head 1) 0)
+              (or (== (pl-has-in src 2 0 head 1) 0) (== (pl-has-in src 8 0 head 1) 0))) (return 0))
+      (if (or (== (pl-safe-in src 0 head 1) 0) (== (pl-safe-in src (+ last shut) n 1) 0)) (return 0))
       (pl-open ends)
       (if (!= (pl-chunk-in ends src head last 0) 0) (return 0))
       (cells-drop span 0)

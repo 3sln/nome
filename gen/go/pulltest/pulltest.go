@@ -12,9 +12,7 @@ import (
 )
 
 func screen(src []byte, span *port.Cells, ends *port.Cells) int32 {
-	var low *port.Bytes = port.NewBytes()
-	pull.PlLower(src, low)
-	return pull.PlDocument(port.BytesBlob(low), src, span, ends)
+	return pull.PlDocument(src, span, ends)
 }
 
 func admits(src []byte) int32 {
@@ -40,6 +38,9 @@ func TestAFrameAndPlainRowsAreAdmittedWithTheirRowEnds(t *testing.T) {
 func TestTheFrameIsReadWithoutCaseAndTheRowsWithIt(t *testing.T) {
 	port.AssertEq(t, admits(port.TextBlob("<TABLE><THEAD><tr><th>A</th></tr></THEAD><TFOOT><tr><td>T</td></tr></TFOOT><TBODY><tr><td>1</td></tr></TBODY></TABLE>")), 1, "an upper-case frame")
 	port.AssertEq(t, admits(port.TextBlob("<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><TR><TD>1</TD></TR></tbody></table>")), 0, "upper-case rows")
+	port.AssertEq(t, admits(port.TextBlob("<DIV STYLE=\"POSITION:ABSOLUTE\"></DIV><TABLE><THEAD><tr><th>A</th></tr></THEAD><TFOOT><tr><td>T</td></tr></TFOOT><TBODY><tr><td>1</td></tr></TBODY></TABLE>")), 0, "an upper-case head pl-safe refuses")
+	port.AssertEq(t, admits(port.TextBlob("<TABLE><THEAD><tr><th>A</th></tr></THEAD><TFOOT><tr><td>T</td></tr></TFOOT><TBODY><tr><td>1</td></tr></TBODY></TABLE><SCRIPT></SCRIPT>")), 0, "an upper-case rest pl-safe refuses")
+	port.AssertEq(t, admits(port.TextBlob("<TABLE><TFOOT><tr><td>T</td></tr></TFOOT><TBODY><tr><td>1</td></tr></TBODY></TABLE>")), 0, "an upper-case frame without its header")
 }
 
 func TestEachPartOfTheScreenRefusesOnItsOwn(t *testing.T) {

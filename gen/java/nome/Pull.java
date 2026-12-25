@@ -70,31 +70,44 @@ final class Pull {
     public static int plTagLen(int k) {
         return PL_TAGS[2 + (k * 2)];
     }
-    public static int plMatchN(byte[] b, int i, int k, int n, int to) {
-        // The first n bytes of tag k at i, all before to: n, else 0.
+    public static int plMatchF(byte[] b, int i, int k, int n, int to, int fold) {
+        // The first n bytes of tag k at i, all before to: n, else 0. With
+        // fold 1 an ASCII capital in b matches its small letter: every tag
+        // is lower case, so this is the match in b's ASCII lowering, read in
+        // place (D1910: no lowered copy of a whole document).
         int start = PL_TAGS[1 + (k * 2)];
         int j = 0;
         if ((i + n) > to) {
             return 0;
         }
         while (j < n) {
-            if (Port.blobU8(b, i + j) != PL_TAGS[start + j]) {
+            int ch = Port.blobU8(b, i + j);
+            if ((fold == 1) && ((ch >= 65) && (ch <= 90))) {
+                ch += 32;
+            }
+            if (ch != PL_TAGS[start + j]) {
                 return 0;
             }
             j += 1;
         }
         return n;
     }
+    public static int plMatchN(byte[] b, int i, int k, int n, int to) {
+        return plMatchF(b, i, k, n, to, 0);
+    }
     public static int plMatchIn(byte[] b, int i, int k, int to) {
         return plMatchN(b, i, k, plTagLen(k), to);
+    }
+    public static int plFoldIn(byte[] b, int i, int k, int to, int fold) {
+        return plMatchF(b, i, k, plTagLen(k), to, fold);
     }
     public static int plMatch(byte[] b, int i, int k) {
         return plMatchIn(b, i, k, Port.blobLen(b));
     }
-    public static int plHasIn(byte[] b, int k, int from, int to) {
+    public static int plHasIn(byte[] b, int k, int from, int to, int fold) {
         int i = from;
         while (i < to) {
-            if (plMatchIn(b, i, k, to) > 0) {
+            if (plFoldIn(b, i, k, to, fold) > 0) {
                 return 1;
             }
             i += 1;
@@ -102,21 +115,21 @@ final class Pull {
         return 0;
     }
     public static int plHas(byte[] b, int k) {
-        return plHasIn(b, k, 0, Port.blobLen(b));
+        return plHasIn(b, k, 0, Port.blobLen(b), 0);
     }
-    public static int plSafeIn(byte[] lower, int from, int to) {
+    public static int plSafeIn(byte[] lower, int from, int to, int fold) {
         // Conservative screen before a replayable trial. Skip the two
         // parity selectors, whose phase is restored at every cut.
         int i = from;
         while (i < to) {
-            int even = plMatchIn(lower, i, 6, to);
-            int odd = plMatchIn(lower, i, 7, to);
+            int even = plFoldIn(lower, i, 6, to, fold);
+            int odd = plFoldIn(lower, i, 7, to, fold);
             int k = 9;
             if ((even + odd) > 0) {
                 i += even + odd;
             } else {
                 while (k < PL_TAGS[0]) {
-                    if (plMatchIn(lower, i, k, to) > 0) {
+                    if (plFoldIn(lower, i, k, to, fold) > 0) {
                         return 0;
                     }
                     k += 1;
@@ -127,7 +140,7 @@ final class Pull {
         return 1;
     }
     public static int plSafe(byte[] lower) {
-        return plSafeIn(lower, 0, Port.blobLen(lower));
+        return plSafeIn(lower, 0, Port.blobLen(lower), 0);
     }
     public static int plSource(byte[] lower) {
         if (plHas(lower, 0) == 0) {
@@ -425,24 +438,26 @@ final class Pull {
         }
         return 0;
     }
-    public static int plDocument(byte[] lower, byte[] src, Port.Cells span, Port.Cells ends) {
+    public static int plDocument(byte[] src, Port.Cells span, Port.Cells ends) {
         // 1 when the document passes the screen: span is then the rows'
         // byte range [a, b) and ends a cursor (`pl-open`) holding every row's
         // end, relative to a (`pl-row-end`), so `pl-resident` counts them.
-        int n = Port.blobLen(lower);
+        // The tags are matched in src's ASCII lowering, read in place
+        // (`pl-match-f`'s fold); the rows' grammar reads src as it is.
+        int n = Port.blobLen(src);
         int body = plTagLen(3);
         int shut = plTagLen(4);
         int i = 0;
         int at = -1;
         int last = -1;
         while (i < n) {
-            if (plMatchN(lower, i, 3, body - 1, n) > 0) {
+            if (plMatchF(src, i, 3, body - 1, n, 1) > 0) {
                 if (at >= 0) {
                     return 0;
                 }
                 at = i;
             }
-            if (plMatchIn(lower, i, 4, n) > 0) {
+            if (plFoldIn(src, i, 4, n, 1) > 0) {
                 last = i;
             }
             i += 1;
@@ -450,17 +465,17 @@ final class Pull {
         if (at < 0) {
             return 0;
         }
-        if (plMatchIn(lower, at, 3, n) == 0) {
+        if (plFoldIn(src, at, 3, n, 1) == 0) {
             return 0;
         }
         int head = at + body;
         if (last < head) {
             return 0;
         }
-        if ((plHasIn(lower, 1, 0, head) == 0) || ((plHasIn(lower, 2, 0, head) == 0) || (plHasIn(lower, 8, 0, head) == 0))) {
+        if ((plHasIn(src, 1, 0, head, 1) == 0) || ((plHasIn(src, 2, 0, head, 1) == 0) || (plHasIn(src, 8, 0, head, 1) == 0))) {
             return 0;
         }
-        if ((plSafeIn(lower, 0, head) == 0) || (plSafeIn(lower, last + shut, n) == 0)) {
+        if ((plSafeIn(src, 0, head, 1) == 0) || (plSafeIn(src, last + shut, n, 1) == 0)) {
             return 0;
         }
         plOpen(ends);

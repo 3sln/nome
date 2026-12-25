@@ -1,0 +1,16 @@
+l20000-base rust win rc=0 killed=0 watch_rss_MiB=610 sha256=d7dc510fbe7b8f2a8ebc2db2aef63fe1bc6adb958134c21f3475891ccf8e4bc6 bytes=384428620 pages=30312 cpu_s=498.59 real_s=1031.69 peak_heap_MiB=253.8 mapped_MiB=696.6 both_MiB=816.2 maxrss_MiB=735.9 footprint_MiB=849.1 instr_G=5366.3 load=31.81 ok=true
+  l20000-base rust win mark eager-start phase_peak_before 116.1 live 116.1
+  l20000-base rust win mark screened phase_peak_before 253.8 live 118.2
+  l20000-base rust win mark exit phase_peak_before 120.6 live 0.0
+l20000-new rust win rc=0 killed=0 watch_rss_MiB=616 sha256=d7dc510fbe7b8f2a8ebc2db2aef63fe1bc6adb958134c21f3475891ccf8e4bc6 bytes=384428620 pages=30312 cpu_s=489.34 real_s=727.65 peak_heap_MiB=120.6 mapped_MiB=696.6 both_MiB=816.2 maxrss_MiB=818.8 footprint_MiB=788.8 instr_G=5362.7 load=15.21 ok=true
+  l20000-new rust win mark eager-start phase_peak_before 116.1 live 116.1
+  l20000-new rust win mark screened phase_peak_before 118.2 live 118.2
+  l20000-new rust win mark exit phase_peak_before 120.6 live 0.0
+l10000-clibase cli whole rc=0 killed=0 watch_rss_MiB=6022 sha256=6503765b8c22b98ce562ada86a79efa6c3c597c9e17fa09036125545d8f16b9d bytes=170594314 pages=10724 cpu_s=108.77 real_s=114.92 peak_heap_MiB=na mapped_MiB=na both_MiB=na maxrss_MiB=6032.6 footprint_MiB=4378.7 instr_G=1675.1 load=8.10 
+l10000-clinew cli whole rc=0 killed=0 watch_rss_MiB=3999 sha256=6503765b8c22b98ce562ada86a79efa6c3c597c9e17fa09036125545d8f16b9d bytes=170594314 pages=10724 cpu_s=121.68 real_s=133.44 peak_heap_MiB=na mapped_MiB=na both_MiB=na maxrss_MiB=4020.1 footprint_MiB=3165.1 instr_G=1687.7 load=8.63 
+l50000-new rust win rc=0 killed=0 watch_rss_MiB=1535 sha256=58114521b20984fdc829f3e3384aa9b0ccde3e6cf1d0506715323235169b5127 bytes=959987446 pages=75758 cpu_s=979.85 real_s=1054.22 peak_heap_MiB=296.9 mapped_MiB=1682.1 both_MiB=1976.4 maxrss_MiB=1971.7 footprint_MiB=1930.9 instr_G=13408.0 load=9.84 ok=true
+  l50000-new rust win mark eager-start phase_peak_before 288.9 live 288.9
+  l50000-new rust win mark screened phase_peak_before 293.2 live 293.2
+  l50000-new rust win mark exit phase_peak_before 296.9 live 0.0
+l20000-gobase go win rc=0 killed=0 watch_rss_MiB=1242 sha256=d7dc510fbe7b8f2a8ebc2db2aef63fe1bc6adb958134c21f3475891ccf8e4bc6 bytes=384428620 pages=30312 cpu_s=776.70 real_s=970.60 peak_heap_MiB=1083.2 mapped_MiB=na both_MiB=na maxrss_MiB=1242.0 footprint_MiB=1320.8 instr_G=10123.4 load=11.63 err=<nil> sha256=d7dc510fbe7b8f2a peak_heap_MiB=1083.2
+l20000-gonew go win rc=0 killed=0 watch_rss_MiB=1132 sha256=d7dc510fbe7b8f2a8ebc2db2aef63fe1bc6adb958134c21f3475891ccf8e4bc6 bytes=384428620 pages=30312 cpu_s=946.10 real_s=2008.60 peak_heap_MiB=942.3 mapped_MiB=na both_MiB=na maxrss_MiB=1132.3 footprint_MiB=1175.8 instr_G=10172.4 load=76.43 err=<nil> sha256=d7dc510fbe7b8f2a peak_heap_MiB=942.3

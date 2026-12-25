@@ -954,11 +954,8 @@ public final class Engine {
         byte[] src = utf8(source);
         var span = Port.newCells();
         var ends = Port.newCells();
-        {
-            var lower = Port.newBytes();
-            Pull.plLower(src, lower);
-            if (Pull.plDocument(Port.bytesBlob(lower), src, span, ends) == 0) return false;
-        }
+        // D1910: the screen reads the source's lowering in place (no lowered copy).
+        if (Pull.plDocument(src, span, ends) == 0) return false;
         int rows = Pull.plResident(ends);
         if (Pull.plOver(rows) == 0) return false;
         int a = Port.cellsAt(span, 0), b = Port.cellsAt(span, 1);

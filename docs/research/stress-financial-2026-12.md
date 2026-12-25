@@ -1454,3 +1454,113 @@ is lower by the count read.
 5. **The CLI's staged whole path**: render through `render_to` when the
    CLI needs nothing the staged path gives (+52% RSS at 10,724 pages
    today).
+
+## 18. The prelude's copy and the CLI's staged path (D1910, D1911, 2026-12-25)
+
+§17.5's levers 2 and 5, on main `ae1813cc` (after D1902's held pages,
+D1904-D1907). The probes are §17's: D1895's Rust probe (counting allocator
+plus the 20 ms heap + mapped sampler) with three phase marks added in
+`render_eager` (the heap's most live bytes before the screen, in it, and in
+the window loop), D1894's Go probe, and the CLI built as `bb cli` builds it.
+One render at a time, each PDF streamed into a hasher. Scripts and raw
+lines: [data/d1910](data/d1910/). The machine was loaded (load 8-32), so the
+ratios are by instructions.
+
+### 18.1 The trace: the screen's copy
+
+`render_eager` lowered the whole source into a second buffer (`pl_lower`)
+for `pl-document` to find the rows. The phase marks at 30,312 pages (`--pages
+20000`, a 115.1 MiB source) on main:
+
+| Phase | Heap peak in the phase MiB | Live at its end MiB |
+|---|---:|---:|
+| before the screen (the source read) | 116.1 | 116.1 |
+| the screen (`pl_lower`, `pl-document`) | **253.8** | 118.2 |
+| the window loop and the file | 120.6 | 0.0 |
+
+So D1901's inference holds: the heap's peak is the screen, 137.7 MiB over
+the source (the lowered copy grown to 128 MiB of capacity, plus the row
+ends), and the loop never comes near it. **The fix (D1910).**
+`pl-document` takes the source alone and matches its tags in the source's
+ASCII lowering read in place: `pl-match-f` folds a capital in the source
+before it compares it with the tag, and every tag is lower case, so each
+answer is the one the copy gave. The rows' grammar still reads the source as
+it is. The Go host also passes the source's own bytes
+(`unsafe.Slice(unsafe.StringData(source), …)`, which kin's Blob reads only)
+instead of `[]byte(source)`, a second copy of its own. Java and C# need
+their UTF-8 bytes anyway, so they lose only the lowered copy.
+
+### 18.2 Before and after
+
+| Pages | Host | Route | Tree | CPU s | Instr G | Heap peak MiB | Mapped peak MiB | Live (joint) MiB | Max RSS MiB | Footprint MiB | SHA-256 |
+|---:|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| 30,312 | Rust | windowed | main | 498.6 | 5,366.3 | 253.8 | 696.6 | 816.2 | 735.9 | 849.1 | `d7dc510fbe7b8f2a` |
+| 30,312 | Rust | windowed | D1910 | 489.3 | 5,362.7 | 120.6 | 696.6 | 816.2 | 818.8 | 788.8 | `d7dc510fbe7b8f2a` |
+| 75,758 | Rust | windowed | D1910 | 979.9 | 13,408.0 | 296.9 | 1,682.1 | 1,976.4 | 1,971.7 | 1,930.9 | `58114521b20984fd` |
+| 30,312 | Go | windowed | main | 776.7 | 10,123.4 | 1,083.2 | — | 1,083.2 | 1,242.0 | 1,320.8 | `d7dc510fbe7b8f2a` |
+| 30,312 | Go | windowed | D1910 | 946.1 | 10,172.4 | 942.3 | — | 942.3 | 1,132.3 | 1,175.8 | `d7dc510fbe7b8f2a` |
+| 10,724 | CLI | whole | main | 108.8 | 1,675.1 | — | — | — | 6,032.6 | 4,378.7 | `6503765b8c22b98c` |
+| 10,724 | CLI | whole | D1911 | 121.7 | 1,687.7 | — | — | — | 4,020.1 | 3,165.1 | `6503765b8c22b98c` |
+
+Every row writes §17's file for its size. The 75,758-page main row was not
+run: its heap peak is the screen's, about twice the 287.9 MiB source (§17),
+under its window loop's joint peak.
+
+* **The heap peak falls to the source and a window.** -133.2 MiB at
+  30,312 pages (253.8 -> 120.6), the screen's phase now its live (118.2).
+  At 75,758 pages the heap peaks at 296.9 MiB for a 287.9 MiB source.
+  Instructions are -0.07% (the fold against the copy's pass).
+* **The joint peak does not move, because since D1902 it is not the
+  screen.** D1902's held pages (every page body held for `counter(pages)`
+  until the last window) live in the mapped arenas. Those are empty between
+  windows until the write pass, then grow in ~1.24x steps to 351.6-360.0 MiB
+  at 30,312 pages and 872.9 MiB at 75,758 (window starts; ~0.012 MB a page).
+  The mapped peak is about twice that, 696.6 and 1,682.1 MiB: a regrowth or
+  the finish holds two copies at once (not traced). So the windowed live peak
+  is 816.2 and 1,976.4 MiB (0.027 and 0.026 MB a page). D1901 measured 253.2 and
+  626.0 before held pages. Held pages bought -31% instructions (13,408 G
+  against D1901's ~19,470 at 75,758 pages, 979.9 s CPU against 1,734.3) for
+  3.2x the live peak. That is still 4x under 0.1 MB a page (parking lot).
+  RSS and footprint at 30,312 pages moved in opposite directions (+83 /
+  -60 MiB) with the same joint peak; neither is traced.
+* **Go loses its second copy as well.** Go holds the held pages on its heap
+  (no mapped arenas), so its heap peak is the end of the write pass, where
+  the `[]byte(source)` copy was still live: 1,083.2 -> 942.3 MiB (-141),
+  RSS 1,242.0 -> 1,132.3, footprint 1,320.8 -> 1,175.8, at +0.5%
+  instructions (the after run met load 76). D1901's Go windowed peak before
+  held pages was 527.2 MiB.
+
+### 18.3 The CLI's whole path (D1911)
+
+The CLI keeps the staged stages for what only they give it: the
+missing-glyph, -hyphenation and -segmentation warnings, `--lazy-report` (read
+from the document before the projection), and a pack answer that renders
+again instead of emitting. What `render_to` had and the CLI lacked was the
+document marked as the render's own (`own_as_render`, D1702): the cascade's
+working arenas given back once the box tree is built, and the projection's
+pages written in batches once there are more than 64 (`pj-batch-reason`'s
+`owned`). The
+CLI reads nothing of the document after the emit, so it now marks it. At
+10,724 pages forced whole (`--setting eager-window-pages=1000000`) RSS falls
+from 6,032.6 to 4,020.1 MiB (-33%) and footprint from 4,378.7 to 3,165.1
+(-28%), the same file and +0.8% instructions. §17's `render_to` probe held
+3,923 / 2,749 at this size; the CLI's remaining +2.5% RSS / +15% footprint
+is not traced (its unit test below measures the two equal on the heap).
+
+### 18.4 Guards
+
+* `bb limits` `window-rss` (D1896's two ledgers, ~300 and ~1,200 pages,
+  windowed through `render_to` in fresh processes) now also requires the
+  heap's peak, the caller's source not counted, to grow by under half what
+  the source grew: 2.4 -> 2.7 MiB for 2.1 -> 8.0 MiB. With the Rust host
+  lowering a copy again (`src.to_ascii_lowercase()` into `pl_document`) it is
+  2.4 -> 8.1 and the row is red.
+* `bb cli` runs a CLI unit test, `peak::staged_whole_render_peaks_as_render_to`,
+  alone (`--ignored --test-threads=1`) under a counting allocator on a
+  300-page ledger forced whole: `render_once`'s staged render must write
+  `render_to`'s file and peak at most 1.1x its peak, in both orders: 210.4
+  against 209.4 MiB. Without `own_as_render` it is 271.5 against 209.6 (1.30x),
+  red.
+* `pulltest`'s case laws: an upper-case frame admitted, and an upper-case head
+  or rest that `pl-safe` refuses, refused. A fold dropped from the `<tbody>`
+  scan, or from `pl-safe-in`, turns `bb unit` red on every host.

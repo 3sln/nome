@@ -70,31 +70,44 @@ internal static class Pull {
     internal static int PlTagLen(int k) {
         return PlTags[2 + (k * 2)];
     }
-    internal static int PlMatchN(byte[] b, int i, int k, int n, int to) {
-        // The first n bytes of tag k at i, all before to: n, else 0.
+    internal static int PlMatchF(byte[] b, int i, int k, int n, int to, int fold) {
+        // The first n bytes of tag k at i, all before to: n, else 0. With
+        // fold 1 an ASCII capital in b matches its small letter: every tag
+        // is lower case, so this is the match in b's ASCII lowering, read in
+        // place (D1910: no lowered copy of a whole document).
         int start = PlTags[1 + (k * 2)];
         int j = 0;
         if ((i + n) > to) {
             return 0;
         }
         while (j < n) {
-            if (Port.BlobU8(b, i + j) != PlTags[start + j]) {
+            int ch = Port.BlobU8(b, i + j);
+            if ((fold == 1) && ((ch >= 65) && (ch <= 90))) {
+                ch += 32;
+            }
+            if (ch != PlTags[start + j]) {
                 return 0;
             }
             j += 1;
         }
         return n;
     }
+    internal static int PlMatchN(byte[] b, int i, int k, int n, int to) {
+        return PlMatchF(b, i, k, n, to, 0);
+    }
     internal static int PlMatchIn(byte[] b, int i, int k, int to) {
         return PlMatchN(b, i, k, PlTagLen(k), to);
+    }
+    internal static int PlFoldIn(byte[] b, int i, int k, int to, int fold) {
+        return PlMatchF(b, i, k, PlTagLen(k), to, fold);
     }
     internal static int PlMatch(byte[] b, int i, int k) {
         return PlMatchIn(b, i, k, Port.BlobLen(b));
     }
-    internal static int PlHasIn(byte[] b, int k, int from, int to) {
+    internal static int PlHasIn(byte[] b, int k, int from, int to, int fold) {
         int i = from;
         while (i < to) {
-            if (PlMatchIn(b, i, k, to) > 0) {
+            if (PlFoldIn(b, i, k, to, fold) > 0) {
                 return 1;
             }
             i += 1;
@@ -102,21 +115,21 @@ internal static class Pull {
         return 0;
     }
     internal static int PlHas(byte[] b, int k) {
-        return PlHasIn(b, k, 0, Port.BlobLen(b));
+        return PlHasIn(b, k, 0, Port.BlobLen(b), 0);
     }
-    internal static int PlSafeIn(byte[] lower, int from, int to) {
+    internal static int PlSafeIn(byte[] lower, int from, int to, int fold) {
         // Conservative screen before a replayable trial. Skip the two
         // parity selectors, whose phase is restored at every cut.
         int i = from;
         while (i < to) {
-            int even = PlMatchIn(lower, i, 6, to);
-            int odd = PlMatchIn(lower, i, 7, to);
+            int even = PlFoldIn(lower, i, 6, to, fold);
+            int odd = PlFoldIn(lower, i, 7, to, fold);
             int k = 9;
             if ((even + odd) > 0) {
                 i += even + odd;
             } else {
                 while (k < PlTags[0]) {
-                    if (PlMatchIn(lower, i, k, to) > 0) {
+                    if (PlFoldIn(lower, i, k, to, fold) > 0) {
                         return 0;
                     }
                     k += 1;
@@ -127,7 +140,7 @@ internal static class Pull {
         return 1;
     }
     public static int PlSafe(byte[] lower) {
-        return PlSafeIn(lower, 0, Port.BlobLen(lower));
+        return PlSafeIn(lower, 0, Port.BlobLen(lower), 0);
     }
     public static int PlSource(byte[] lower) {
         if (PlHas(lower, 0) == 0) {
@@ -425,24 +438,26 @@ internal static class Pull {
         }
         return 0;
     }
-    public static int PlDocument(byte[] lower, byte[] src, Port.Cells span, Port.Cells ends) {
+    public static int PlDocument(byte[] src, Port.Cells span, Port.Cells ends) {
         // 1 when the document passes the screen: span is then the rows'
         // byte range [a, b) and ends a cursor (`pl-open`) holding every row's
         // end, relative to a (`pl-row-end`), so `pl-resident` counts them.
-        int n = Port.BlobLen(lower);
+        // The tags are matched in src's ASCII lowering, read in place
+        // (`pl-match-f`'s fold); the rows' grammar reads src as it is.
+        int n = Port.BlobLen(src);
         int body = PlTagLen(3);
         int shut = PlTagLen(4);
         int i = 0;
         int at = -1;
         int last = -1;
         while (i < n) {
-            if (PlMatchN(lower, i, 3, body - 1, n) > 0) {
+            if (PlMatchF(src, i, 3, body - 1, n, 1) > 0) {
                 if (at >= 0) {
                     return 0;
                 }
                 at = i;
             }
-            if (PlMatchIn(lower, i, 4, n) > 0) {
+            if (PlFoldIn(src, i, 4, n, 1) > 0) {
                 last = i;
             }
             i += 1;
@@ -450,17 +465,17 @@ internal static class Pull {
         if (at < 0) {
             return 0;
         }
-        if (PlMatchIn(lower, at, 3, n) == 0) {
+        if (PlFoldIn(src, at, 3, n, 1) == 0) {
             return 0;
         }
         int head = at + body;
         if (last < head) {
             return 0;
         }
-        if ((PlHasIn(lower, 1, 0, head) == 0) || ((PlHasIn(lower, 2, 0, head) == 0) || (PlHasIn(lower, 8, 0, head) == 0))) {
+        if ((PlHasIn(src, 1, 0, head, 1) == 0) || ((PlHasIn(src, 2, 0, head, 1) == 0) || (PlHasIn(src, 8, 0, head, 1) == 0))) {
             return 0;
         }
-        if ((PlSafeIn(lower, 0, head) == 0) || (PlSafeIn(lower, last + shut, n) == 0)) {
+        if ((PlSafeIn(src, 0, head, 1) == 0) || (PlSafeIn(src, last + shut, n, 1) == 0)) {
             return 0;
         }
         PlOpen(ends);
