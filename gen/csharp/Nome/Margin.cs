@@ -1649,6 +1649,173 @@ internal static class Margin {
         // `mg-string-of-in` with no group index.
         return MgStringOfIn(b, toks, t, page, str, snames, svals, Port.NewCells(), Port.NewCells(), @out, Port.NewCells());
     }
+    public static int MgCarryOpen(Port.Cells carry) {
+        // A render's carry, empty: the loop opens one at each pass.
+        Port.CellsDrop(carry, 0);
+        Port.CellsPush(carry, 1);
+        Port.CellsPush(carry, 0);
+        return 0;
+    }
+    public static int MgCarryInEnd(Port.Cells carry) {
+        return 2 + Port.CellsAt(carry, 1);
+    }
+    public static int MgCarryCommit(Port.Cells carry) {
+        // What left the committed window enters the next one.
+        if (Port.CellsLen(carry) < 2) {
+            return 0;
+        }
+        int at = MgCarryInEnd(carry);
+        int n = Port.CellsLen(carry) - at;
+        Port.Cells tmp = Port.NewCells();
+        Port.CellsAppend(tmp, carry, at, n);
+        Port.CellsDrop(carry, 2);
+        Port.CellsAppend(carry, tmp, 0, n);
+        Port.CellsSet(carry, 1, n);
+        return n;
+    }
+    public static int MgCarryEntries(Port.Cells carry, int from, int to) {
+        // How many entries cells [from, to) hold (-1 when they do not
+        // parse: a law's check).
+        int i = from;
+        int n = 0;
+        while (i < to) {
+            int nl = Port.CellsAt(carry, i + 1);
+            if ((nl < 0) || ((i + (2 + nl)) > to)) {
+                return -1;
+            }
+            int vi = i + (2 + nl);
+            int vl = Port.CellsAt(carry, vi);
+            if ((vl < 0) || ((vi + (1 + vl)) > to)) {
+                return -1;
+            }
+            i = vi + (1 + vl);
+            n += 1;
+        }
+        return n;
+    }
+    public static int MgStringsCarried(Port.Cells carry, int skip, Port.Cells str, Port.Cells snames, Port.Cells svals) {
+        // A window's assignment table as the whole document's for its
+        // committed pages (above): the carried rows at page -1, then the
+        // window's rows on page `skip` and after. Answers the rows.
+        if (Port.CellsLen(carry) == 0) {
+            return Port.CellsLen(str) / MgStrStride();
+        }
+        Port.Cells nstr = Port.NewCells();
+        int inend = MgCarryInEnd(carry);
+        int i = 2;
+        int nr = Port.CellsLen(str) / MgStrStride();
+        int r = 0;
+        while (i < inend) {
+            int kind = Port.CellsAt(carry, i);
+            int nl = Port.CellsAt(carry, i + 1);
+            int nat = Port.CellsLen(snames);
+            int vi = i + (2 + nl);
+            int vl = Port.CellsAt(carry, vi);
+            int vat = Port.CellsLen(svals);
+            if (kind == 0) {
+                Port.CellsAppend(snames, carry, i + 2, nl);
+                Port.CellsAppend(svals, carry, vi + 1, vl);
+                Port.CellsPush(nstr, -1);
+                Port.CellsPush(nstr, -1);
+                Port.CellsPush(nstr, 0);
+                Port.CellsPush(nstr, nat);
+                Port.CellsPush(nstr, nl);
+                Port.CellsPush(nstr, vat);
+                Port.CellsPush(nstr, vl);
+            }
+            i = vi + (1 + vl);
+        }
+        while (r < nr) {
+            if (Port.CellsAt(str, (r * MgStrStride()) + 1) >= skip) {
+                Port.CellsAppend(nstr, str, r * MgStrStride(), MgStrStride());
+            }
+            r += 1;
+        }
+        Port.CellsDrop(str, 0);
+        Port.CellsAppend(str, nstr, 0, Port.CellsLen(nstr));
+        return Port.CellsLen(str) / MgStrStride();
+    }
+    internal static int MgSameName(Port.Cells str, Port.Cells snames, int a, int b) {
+        int aat = Port.CellsAt(str, (a * MgStrStride()) + 3);
+        int al = Port.CellsAt(str, (a * MgStrStride()) + 4);
+        int bat = Port.CellsAt(str, (b * MgStrStride()) + 3);
+        int bl = Port.CellsAt(str, (b * MgStrStride()) + 4);
+        int q = 0;
+        if (al != bl) {
+            return 0;
+        }
+        while (q < al) {
+            if (Port.CellsAt(snames, aat + q) != Port.CellsAt(snames, bat + q)) {
+                return 0;
+            }
+            q += 1;
+        }
+        return 1;
+    }
+    public static int MgStringsExit(Port.Cells str, Port.Cells snames, Port.Cells svals, int last, Port.Cells carry) {
+        // The OUT section: each name's exit value at page `last` (the last
+        // assignment in table order on it or before), in the order the
+        // names first appear. Answers the entries.
+        int nr = Port.CellsLen(str) / MgStrStride();
+        Port.Cells firsts = Port.NewCells();
+        Port.Cells lasts = Port.NewCells();
+        int inend = MgCarryInEnd(carry);
+        int r = 0;
+        int g = 0;
+        Port.CellsDrop(carry, inend);
+        while (r < nr) {
+            if (Port.CellsAt(str, (r * MgStrStride()) + 1) <= last) {
+                int found = -1;
+                int k = 0;
+                while ((k < Port.CellsLen(firsts)) && (found < 0)) {
+                    if (MgSameName(str, snames, Port.CellsAt(firsts, k), r) == 1) {
+                        found = k;
+                    }
+                    k += 1;
+                }
+                if (found < 0) {
+                    Port.CellsPush(firsts, r);
+                    Port.CellsPush(lasts, r);
+                } else {
+                    Port.CellsSet(lasts, found, r);
+                }
+            }
+            r += 1;
+        }
+        while (g < Port.CellsLen(lasts)) {
+            int @base = Port.CellsAt(lasts, g) * MgStrStride();
+            int nl = Port.CellsAt(str, @base + 4);
+            int vl = Port.CellsAt(str, @base + 6);
+            Port.CellsPush(carry, 0);
+            Port.CellsPush(carry, nl);
+            Port.CellsAppend(carry, snames, Port.CellsAt(str, @base + 3), nl);
+            Port.CellsPush(carry, vl);
+            Port.CellsAppend(carry, svals, Port.CellsAt(str, @base + 5), vl);
+            g += 1;
+        }
+        return Port.CellsLen(lasts);
+    }
+    public static int MgStringCarried(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells gcx, byte[] t, Port.Cells rows, Port.Cells state, int pages, Port.Cells sp, Port.Cells carry, Port.Cells cursorState, Port.Cells str, Port.Cells snames, Port.Cells svals) {
+        // `mg-string-table`, as the whole document's for a window's
+        // committed pages when the loop carries (`mg-strings-carried`).
+        MgStringTable(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, sp, str, snames, svals);
+        if ((Port.CellsLen(carry) == 0) || (Port.CellsLen(cursorState) == 0)) {
+            return Port.CellsLen(str) / MgStrStride();
+        }
+        return MgStringsCarried(carry, Pull.PlSkip(cursorState), str, snames, svals);
+    }
+    public static int MgCarryOut(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells gcx, byte[] t, Port.Cells rows, Port.Cells state, int pages, Port.Cells sp, Port.Cells carry, Port.Cells cursorState) {
+        // A window's OUT section once its pages are known: what enters the
+        // next window, the exit values at its last committed page.
+        if ((Port.CellsLen(carry) == 0) || (Port.CellsLen(cursorState) == 0)) {
+            return 0;
+        }
+        Port.Cells str = Port.NewCells();
+        Port.Cells snames = Port.NewCells();
+        Port.Cells svals = Port.NewCells();
+        MgStringCarried(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, sp, carry, cursorState, str, snames, svals);
+        return MgStringsExit(str, snames, svals, Pull.PlStop(cursorState) - 1, carry);
+    }
     internal static int MgCounterText(byte[] b, Port.Cells toks, int t, int detail, int page, int total, Port.Cells pgc, Port.Cells @out, Port.Cells gcx) {
         // A `counter()` or `counters()` item's text onto `out`: the page
         // counter's value or the page total, in the style its last
@@ -3680,7 +3847,7 @@ internal static class Margin {
         }
         return drawn;
     }
-    public static int MgPass(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells mboxes, Port.Cells mkids, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells state, Port.Cells dsizes, Port.Cells dlens, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells sp, Port.Cells lag, Port.Cells cursorState) {
+    public static int MgPass(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells mboxes, Port.Cells mkids, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells state, Port.Cells dsizes, Port.Cells dlens, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells sp, Port.Cells lag, Port.Cells cursorState, Port.Cells pcarry) {
         // Every page's margin boxes, laid out and painted into `mtape`; the
         // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
         // the root element (the main document's), `rows` and `t` its
@@ -3731,7 +3898,8 @@ internal static class Margin {
             total = Pull.PlTotal(cursorState);
         }
         MgRunningTable(dboxes, dnodes, t, rows, state, pages, sp, run, rnames);
-        MgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, str, snames, svals);
+        // EW7 (a) (D1899): a window's named strings carried across its cut.
+        MgStringCarried(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, pcarry, cursorState, str, snames, svals);
         MgNameGroups(run, MgRunStride(), rnames, 0, rx);
         MgNameGroups(str, MgStrStride(), snames, 1, sx);
         Running.RnCursorBegin(rc, Port.CellsAt(rx, 0));

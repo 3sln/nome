@@ -528,7 +528,15 @@ pub(crate) fn ew_cb(tree: &mut crate::port::Cells, i: i32) -> i32 {
 }
 pub fn ew_node_reasons(tree: &mut crate::port::Cells, sums: &mut crate::port::Cells, spine: i32, i: i32) -> i32 {
     // One rendered node's reasons, wherever it is.
+    // EW7 (D1899): A RUNNING ELEMENT generates no box in the flow, so
+    // the display arena has it `none` and it is not live, but a margin
+    // box draws it: its `eb-strings` is its reason all the same (the
+    // census missed every one until now: D1869's reason 64 was the
+    // headings' bookmarks and `string-set`s alone).
     if ew_live(sums, i) == 0 {
+        if (ew_at(tree, i, ew_f_bits()) & eb_strings()) > 0 {
+            return er_strings();
+        }
         return 0;
     }
     let b: i32 = ew_at(tree, i, ew_f_bits());

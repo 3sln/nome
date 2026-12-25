@@ -26,6 +26,7 @@ import (
 	"nome/eagerwin"
 	"nome/emitfile"
 	"nome/ewslice"
+	"nome/margin"
 	"nome/pdfjob"
 	"nome/port"
 	"nome/projloop"
@@ -414,7 +415,7 @@ func (d *Document) EwFeatures(e *Engine) *port.Cells {
 	return feats
 }
 
-var ewProps = []string{"position", "transform", "float", "float-reference", "string-set", "bookmark-level",
+var ewProps = []string{"position", "transform", "float", "float-reference",
 	"content", "container-type", "page", "break-before", "break-after", "column-count", "column-width",
 	"max-lines", "continue", "margin-top"}
 
@@ -521,9 +522,11 @@ func (d *Document) ewBits(e *Engine, el int32, forward bool, rows map[string]int
 	if r := value("float-reference"); r == "page" || r == "column" {
 		b |= eagerwin.EbPageFloat()
 	}
-	if ewSet(value("string-set"), "none") || ewSet(value("bookmark-level"), "none") {
-		b |= eagerwin.EbStrings()
-	}
+	// EW7 (D1899, D1900): a `string-set` and a bookmark (the UA's headings'
+	// `bookmark-level`) are carried across a window's cut -- the named
+	// strings' exit values (`mg-carry-out`) and the outline's records by
+	// window (`ef-bookmarks-window`) -- so neither is a reason; a running
+	// element still is.
 	if forward {
 		content := value("content")
 		for _, ps := range []string{"before", "after", "marker"} {
@@ -686,7 +689,7 @@ func (e *Engine) renderUnits(writer io.Writer, streamed bool, source string, m M
 	// pass marks with the whole's verdict and checks it at its last window.
 	var sim port.Cells
 	body, plain := int32(-2), int32(-2)
-	var snap, snapSum port.Cells
+	var snap, snapSum, snapCarry port.Cells
 	var snapLo, snapHi int32
 	clone := func(to, from *port.Cells) {
 		*to = port.Cells{}
@@ -698,6 +701,10 @@ func (e *Engine) renderUnits(writer io.Writer, streamed bool, source string, m M
 	}
 	for pull.PlPhase(&gw.st) < 3 {
 		var lo, hi int32
+		// EW7 (D1899, D1900): each pass carries the named strings from an
+		// empty table, and the write pass gathers the bookmark records.
+		margin.MgCarryOpen(&gw.carry)
+		gw.marks, gw.mbytes = port.Cells{}, port.Cells{}
 		for {
 			if kind == 2 {
 				for hi < c.n && (weight(lo, hi) < pull.PlTarget(&gw.st) || hi < lo+2) {
@@ -729,6 +736,7 @@ func (e *Engine) renderUnits(writer io.Writer, streamed bool, source string, m M
 			if pull.PlPhase(&gw.st) == 1 {
 				clone(&snap, &gw.st)
 				clone(&snapSum, &gw.summary)
+				clone(&snapCarry, &gw.carry)
 				snapLo, snapHi = lo, hi
 			}
 			wd.gens = &genMemo{window: gw}
@@ -761,10 +769,12 @@ func (e *Engine) renderUnits(writer io.Writer, streamed bool, source string, m M
 			if cut < 0 {
 				break
 			}
+			// What left the committed window enters the next (D1899).
+			margin.MgCarryCommit(&gw.carry)
 			lo += cut
 		}
 		if pull.PlPhase(&gw.st) == 2 && plain == -2 {
-			plain = e.unitsPlain(d, idx, m, &snap, &snapSum, snapLo, snapHi, body, pull.PlTotal(&gw.st))
+			plain = e.unitsPlain(d, idx, m, &snap, &snapSum, &snapCarry, snapLo, snapHi, body, pull.PlTotal(&gw.st))
 			pull.PlSetPlain(&gw.st, plain)
 			sim = port.Cells{}
 		}
@@ -776,13 +786,14 @@ func (e *Engine) renderUnits(writer io.Writer, streamed bool, source string, m M
 // window projected again as the write pass will (its cursor copied, the
 // phase the write pass's, the total known) for the whole document's first
 // margin pair; the glyph when it is the whole's last body pair, else -1.
-func (e *Engine) unitsPlain(d *Document, idx *port.Cells, m Medium, snap, sum *port.Cells, lo, hi, body, total int32) int32 {
+func (e *Engine) unitsPlain(d *Document, idx *port.Cells, m Medium, snap, sum, carry *port.Cells, lo, hi, body, total int32) int32 {
 	if body < 0 {
 		return -1
 	}
 	tmp := &genWindow{}
 	port.CellsAppend(&tmp.st, snap, 0, port.CellsLen(snap))
 	port.CellsAppend(&tmp.summary, sum, 0, port.CellsLen(sum))
+	port.CellsAppend(&tmp.carry, carry, 0, port.CellsLen(carry))
 	port.CellsSet(&tmp.st, 0, 2)
 	port.CellsSet(&tmp.st, 3, total)
 	wd, _ := d.ewWindow(idx, lo, hi)

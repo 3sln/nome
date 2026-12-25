@@ -98,7 +98,7 @@
                                 rd-line-windows-whole rd-table-repeat-windows-whole
                                 rd-absolute-paged rd-abs-lag rd-fixed-lag]]
             [nome.running :refer [rn-bg-oracle]]
-            [nome.margin :refer [mg-page-sheeting mg-page-bg-images mg-page-backgrounds mg-page-borders mg-pass mg-page-counters mg-page-counters-frames mg-footnote-resets
+            [nome.margin :refer [mg-page-sheeting mg-page-bg-images mg-page-backgrounds mg-page-borders mg-pass mg-carry-out mg-page-counters mg-page-counters-frames mg-footnote-resets
                                  mg-page-counter-values]]
             [nome.pageref :refer [xp-begin-indexed xp-count xp-prepare xp-apply-plan xp-end
                                   xp-footnote-values]]
@@ -2221,7 +2221,8 @@
                              ^:mut ^Cells geo
                              ^I32 broot ^:mut ^I32 inline ^:mut ^I32 first-room
                              ^:mut ^I32 next-room ^I32 mode ^I32 dir ^I32 root
-                             ^I32 vw ^I32 vh ^Cells cimg ^I32 carry ^I32 owned ^:mut ^Cells cursor-state ^:mut ^Cells summary]
+                             ^I32 vw ^I32 vh ^Cells cimg ^I32 carry ^I32 owned ^:mut ^Cells cursor-state ^:mut ^Cells summary
+                             ^:mut ^Cells pcarry]
   (comment "SPEC 2.2's loop over a document already cascaded and boxed:")
   (comment "the text, the shrink passes, then rounds until `nome.settle`")
   (comment "says the state settled or cycled, then every placement the")
@@ -2866,6 +2867,10 @@
                   (or (> tracks 0) (or (> final-missed 0) (> (tf-missing-listed tmemo) 0))))
             (do (cells-set cursor-state 8 (pl-layout-feedback)) (return 0)))
           (if (== (pl-pages cursor-state boxes kids model out (cells-len pagefrags) splits) 0) (return 0))
+          (comment "EW7 (a) (D1899): the named strings' exit values at the window's")
+          (comment "last committed page, which enter the next window (`mg-carry-out`).")
+          (mg-carry-out boxes kids nodes attrs text gcx t rows out (cells-len pagefrags) tsparse
+                        pcarry cursor-state)
           (comment "EW5 (D1898): a count pass's glyph pairs are its body's alone,")
           (comment "which the loop merges as the writer will (`ef-plain-body-last`).")
           (if (== (pl-phase cursor-state) 1)
@@ -3112,7 +3117,7 @@
                text pgen pimg imgs gcx out sizes lens t rows faces fdesc
                fspan uni mtape relem (cells-len pagefrags) mode dir
                (rd-projection-progression brk broot mode dir) root vw vh cimg mkeys
-               tsparse mlag cursor-state)
+               tsparse mlag cursor-state pcarry)
       (pj-lag-max bglag (cells-at mlag 0))
       (cells-drop geo (* 3 (pcx-geo-stride)))
       (comment "P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),")
@@ -3325,7 +3330,7 @@
                              ^I32 next-room ^I32 mode ^I32 dir ^I32 root
                              ^Cells share ^I32 vw ^I32 vh ^:mut ^Cells vp
                              ^Cells cimg ^Cells skeys ^Blobs spics ^I32 owned]
-  (return (pj-step boxes kids nodes attrs text t rows sizes lens wmd imgs faces fdesc fspan facts model brk gnames gtext auto tlinks frags placed windows texts runs uni out info cpg cdt cdx cdb pgen pimg gcx style sindex cnames ctext geo broot inline first-room next-room mode dir root share vw vh vp cimg skeys spics owned (new-cells) (new-cells))))
+  (return (pj-step boxes kids nodes attrs text t rows sizes lens wmd imgs faces fdesc fspan facts model brk gnames gtext auto tlinks frags placed windows texts runs uni out info cpg cdt cdx cdb pgen pimg gcx style sindex cnames ctext geo broot inline first-room next-room mode dir root share vw vh vp cimg skeys spics owned (new-cells) (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 pj-step [^Cells boxes ^Cells kids ^:mut ^Cells nodes
                              ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
@@ -3347,7 +3352,7 @@
                              ^I32 next-room ^I32 mode ^I32 dir ^I32 root
                              ^Cells share ^I32 vw ^I32 vh ^:mut ^Cells vp
                              ^Cells cimg ^Cells skeys ^Blobs spics ^I32 owned
-                          ^:mut ^Cells cursor-state ^:mut ^Cells summary]
+                          ^:mut ^Cells cursor-state ^:mut ^Cells summary ^:mut ^Cells pcarry]
   (comment "SPEC 2.2's loop, every host's one call (D1226). The host filled")
   (comment "`sizes`, `lens`, `facts` and `model` against `vp`'s viewport, the")
   (comment "`pj-viewport-guess` it made before the box tree (`vw` by `vh`,")
@@ -3388,7 +3393,7 @@
                              fdesc fspan facts model brk shapes gnames gtext auto tlinks
                              frags placed windows texts runs uni out info cpg cdt cdx cdb
                              pgen pimg gcx style sindex cnames ctext geo broot inline
-                             first-room next-room mode dir root w h cimg carry owned cursor-state summary))
+                             first-room next-room mode dir root w h cimg carry owned cursor-state summary pcarry))
             (if (< got 0) (set carry (cells-at info 0))))
           (set tries (+ tries 1))))
     (return got)))

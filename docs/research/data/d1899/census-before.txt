@@ -1,0 +1,41 @@
+
+summary: documents per group (errors are documents the census could not read)
+  tracked  documents 1527, errors 0, units 8793, above two windows 0, above eight windows 0
+  small    documents 200, errors 0, units 1673, above two windows 0, above eight windows 0
+  ledger   documents 4, errors 0, units 58028, above two windows 4, above eight windows 1
+  book     documents 9, errors 0, units 512, above two windows 6, above eight windows 3
+
+reasons: documents with the reason in their units / skeleton / document mask, and units with it, per group
+     1 (none)  tracked 0/0/0 u0  small 0/0/0 u0  ledger 0/0/0 u0  book 0/0/0 u0
+     2 (none)  tracked 0/0/1527 u0  small 0/0/200 u0  ledger 0/0/0 u0  book 0/0/3 u0
+     4 (EW8)  tracked 4/0/0 u14  small 0/0/0 u0  ledger 0/0/0 u0  book 2/0/0 u122
+     8 (EW9)  tracked 71/2/0 u1472  small 0/0/0 u0  ledger 0/0/0 u0  book 9/0/0 u503
+    16 (EW7)  tracked 4/0/0 u14  small 0/0/0 u0  ledger 0/0/0 u0  book 2/0/0 u120
+    32 (EW7)  tracked 76/1/0 u142  small 0/0/0 u0  ledger 0/0/0 u0  book 9/0/0 u497
+    64 (EW7)  tracked 199/23/0 u1301  small 85/15/0 u85  ledger 0/4/0 u0  book 9/0/0 u503
+   128 (none)  tracked 0/39/0 u0  small 0/0/0 u0  ledger 0/0/0 u0  book 0/0/0 u0
+   256 (none)  tracked 474/10/0 u1045  small 0/0/0 u0  ledger 0/0/0 u0  book 0/0/0 u0
+   512 (EW7)  tracked 10/2/5 u16  small 0/0/0 u0  ledger 0/4/0 u0  book 2/0/0 u120
+  1024 (EW6)  tracked 2/0/0 u2  small 0/0/0 u0  ledger 0/0/0 u0  book 0/0/0 u0
+  2048 (EW9)  tracked 56/0/0 u103  small 0/0/0 u0  ledger 0/0/0 u0  book 0/0/0 u0
+  4096 (none)  tracked 7/0/0 u7  small 0/0/0 u0  ledger 0/0/0 u0  book 0/0/0 u0
+  8192 (none)  tracked 68/27/0 u72  small 0/0/0 u0  ledger 0/0/0 u0  book 0/0/0 u0
+
+admission, general path: documents (units) whose every reason but the size threshold is lifted by slice k; [above] also above two windows
+  EW5   tracked 714 (1789) [0 (0)]  small 100 (955) [0 (0)]  ledger 0 (0) [0 (0)]  book 0 (0) [0 (0)]
+  EW6   tracked 714 (1789) [0 (0)]  small 100 (955) [0 (0)]  ledger 0 (0) [0 (0)]  book 0 (0) [0 (0)]
+  EW7   tracked 854 (3110) [0 (0)]  small 200 (1673) [0 (0)]  ledger 4 (58028) [4 (58028)]  book 0 (0) [0 (0)]
+  EW8   tracked 854 (3110) [0 (0)]  small 200 (1673) [0 (0)]  ledger 4 (58028) [4 (58028)]  book 0 (0) [0 (0)]
+  EW9   tracked 911 (6192) [0 (0)]  small 200 (1673) [0 (0)]  ledger 4 (58028) [4 (58028)]  book 9 (512) [6 (488)]
+  EW10  tracked 911 (6192) [0 (0)]  small 200 (1673) [0 (0)]  ledger 4 (58028) [4 (58028)]  book 9 (512) [6 (488)]
+
+EW2 alone: no unit or document reasons, a row-group spine of rows (the shape), and D1818's byte screen
+  tracked  shape 0 (27 were it long enough), and the byte screen 0: 
+  tracked  the screen and the shape disagree on 0: 
+  small    shape 0 (15 were it long enough), and the byte screen 0: 
+  small    the screen and the shape disagree on 0: 
+  ledger   shape 4 (4 were it long enough), and the byte screen 4: ledger/200-auto ledger/200-fixed ledger/200-declared ledger/2000-auto
+  ledger   the screen and the shape disagree on 0: 
+  book     shape 0 (0 were it long enough), and the byte screen 0: 
+  book     the screen and the shape disagree on 0: 
+rc=0

@@ -381,6 +381,45 @@ func feature(bits int32, k int32) int32 {
 	return unitWhy(units, k+1)
 }
 
+func TestARunningElementIsAReasonOutOfTheFlow(t *testing.T) {
+	// EW7 (D1899): a running element is `none` in the display arena
+	// (no box in the flow) and rides with the unit before it, whose
+	// reason it is; a `display: none` element without one is none.
+	var tt *port.Cells = port.NewCells()
+	var sums *port.Cells = port.NewCells()
+	var units *port.Cells = port.NewCells()
+	var skel *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var t2 *port.Cells = port.NewCells()
+	var s2 *port.Cells = port.NewCells()
+	var u2 *port.Cells = port.NewCells()
+	var k2 *port.Cells = port.NewCells()
+	var o2 *port.Cells = port.NewCells()
+	var html int32 = eagerwin.EwPush(tt, -1, eagerwin.EcBlock(), 0, 0)
+	var body int32 = eagerwin.EwPush(tt, html, eagerwin.EcBlock(), 0, 0)
+	var a int32 = eagerwin.EwPush(tt, body, eagerwin.EcBlock(), 0, 0)
+	eagerwin.EwPush(tt, a, eagerwin.EcText(), 0, 300)
+	var run int32 = eagerwin.EwPush(tt, body, eagerwin.EcNone(), eagerwin.EbStrings(), 0)
+	eagerwin.EwPush(tt, run, eagerwin.EcText(), 0, 20)
+	var b int32 = eagerwin.EwPush(tt, body, eagerwin.EcBlock(), 0, 0)
+	eagerwin.EwPush(tt, b, eagerwin.EcText(), 0, 300)
+	eagerwin.EwClose(tt)
+	census(tt, sums, units, skel, out, 0, 10000, 0)
+	port.AssertEq(t, port.CellsLen(units)/eagerwin.EwUnitStride(), 2, "the running element starts no unit")
+	port.AssertEq(t, unitWhy(units, 0), eagerwin.ErStrings(), "it is the reason of the unit it rides with")
+	port.AssertEq(t, unitWhy(units, 1), 0, "and not the next one's")
+	var html2 int32 = eagerwin.EwPush(t2, -1, eagerwin.EcBlock(), 0, 0)
+	var body2 int32 = eagerwin.EwPush(t2, html2, eagerwin.EcBlock(), 0, 0)
+	var a2 int32 = eagerwin.EwPush(t2, body2, eagerwin.EcBlock(), 0, 0)
+	eagerwin.EwPush(t2, a2, eagerwin.EcText(), 0, 300)
+	eagerwin.EwPush(t2, body2, eagerwin.EcNone(), 0, 0)
+	var b2 int32 = eagerwin.EwPush(t2, body2, eagerwin.EcBlock(), 0, 0)
+	eagerwin.EwPush(t2, b2, eagerwin.EcText(), 0, 300)
+	eagerwin.EwClose(t2)
+	census(t2, s2, u2, k2, o2, 0, 10000, 0)
+	port.AssertEq(t, unitWhy(u2, 0), 0, "a hidden element without one is no reason")
+}
+
 func TestEachFeatureReasonFiresInItsUnitAlone(t *testing.T) {
 	port.AssertEq(t, feature(eagerwin.EbForward(), 3), eagerwin.ErForward(), "counter(pages) or target-*() in content")
 	port.AssertEq(t, feature(eagerwin.EbLink(), 3), eagerwin.ErLink(), "an internal link")

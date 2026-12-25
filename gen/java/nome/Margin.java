@@ -1649,6 +1649,173 @@ final class Margin {
         // `mg-string-of-in` with no group index.
         return mgStringOfIn(b, toks, t, page, str, snames, svals, Port.newCells(), Port.newCells(), out, Port.newCells());
     }
+    public static int mgCarryOpen(Port.Cells carry) {
+        // A render's carry, empty: the loop opens one at each pass.
+        Port.cellsDrop(carry, 0);
+        Port.cellsPush(carry, 1);
+        Port.cellsPush(carry, 0);
+        return 0;
+    }
+    public static int mgCarryInEnd(Port.Cells carry) {
+        return 2 + Port.cellsAt(carry, 1);
+    }
+    public static int mgCarryCommit(Port.Cells carry) {
+        // What left the committed window enters the next one.
+        if (Port.cellsLen(carry) < 2) {
+            return 0;
+        }
+        int at = mgCarryInEnd(carry);
+        int n = Port.cellsLen(carry) - at;
+        Port.Cells tmp = Port.newCells();
+        Port.cellsAppend(tmp, carry, at, n);
+        Port.cellsDrop(carry, 2);
+        Port.cellsAppend(carry, tmp, 0, n);
+        Port.cellsSet(carry, 1, n);
+        return n;
+    }
+    public static int mgCarryEntries(Port.Cells carry, int from, int to) {
+        // How many entries cells [from, to) hold (-1 when they do not
+        // parse: a law's check).
+        int i = from;
+        int n = 0;
+        while (i < to) {
+            int nl = Port.cellsAt(carry, i + 1);
+            if ((nl < 0) || ((i + (2 + nl)) > to)) {
+                return -1;
+            }
+            int vi = i + (2 + nl);
+            int vl = Port.cellsAt(carry, vi);
+            if ((vl < 0) || ((vi + (1 + vl)) > to)) {
+                return -1;
+            }
+            i = vi + (1 + vl);
+            n += 1;
+        }
+        return n;
+    }
+    public static int mgStringsCarried(Port.Cells carry, int skip, Port.Cells str, Port.Cells snames, Port.Cells svals) {
+        // A window's assignment table as the whole document's for its
+        // committed pages (above): the carried rows at page -1, then the
+        // window's rows on page `skip` and after. Answers the rows.
+        if (Port.cellsLen(carry) == 0) {
+            return Port.cellsLen(str) / mgStrStride();
+        }
+        Port.Cells nstr = Port.newCells();
+        int inend = mgCarryInEnd(carry);
+        int i = 2;
+        int nr = Port.cellsLen(str) / mgStrStride();
+        int r = 0;
+        while (i < inend) {
+            int kind = Port.cellsAt(carry, i);
+            int nl = Port.cellsAt(carry, i + 1);
+            int nat = Port.cellsLen(snames);
+            int vi = i + (2 + nl);
+            int vl = Port.cellsAt(carry, vi);
+            int vat = Port.cellsLen(svals);
+            if (kind == 0) {
+                Port.cellsAppend(snames, carry, i + 2, nl);
+                Port.cellsAppend(svals, carry, vi + 1, vl);
+                Port.cellsPush(nstr, -1);
+                Port.cellsPush(nstr, -1);
+                Port.cellsPush(nstr, 0);
+                Port.cellsPush(nstr, nat);
+                Port.cellsPush(nstr, nl);
+                Port.cellsPush(nstr, vat);
+                Port.cellsPush(nstr, vl);
+            }
+            i = vi + (1 + vl);
+        }
+        while (r < nr) {
+            if (Port.cellsAt(str, (r * mgStrStride()) + 1) >= skip) {
+                Port.cellsAppend(nstr, str, r * mgStrStride(), mgStrStride());
+            }
+            r += 1;
+        }
+        Port.cellsDrop(str, 0);
+        Port.cellsAppend(str, nstr, 0, Port.cellsLen(nstr));
+        return Port.cellsLen(str) / mgStrStride();
+    }
+    public static int mgSameName(Port.Cells str, Port.Cells snames, int a, int b) {
+        int aat = Port.cellsAt(str, (a * mgStrStride()) + 3);
+        int al = Port.cellsAt(str, (a * mgStrStride()) + 4);
+        int bat = Port.cellsAt(str, (b * mgStrStride()) + 3);
+        int bl = Port.cellsAt(str, (b * mgStrStride()) + 4);
+        int q = 0;
+        if (al != bl) {
+            return 0;
+        }
+        while (q < al) {
+            if (Port.cellsAt(snames, aat + q) != Port.cellsAt(snames, bat + q)) {
+                return 0;
+            }
+            q += 1;
+        }
+        return 1;
+    }
+    public static int mgStringsExit(Port.Cells str, Port.Cells snames, Port.Cells svals, int last, Port.Cells carry) {
+        // The OUT section: each name's exit value at page `last` (the last
+        // assignment in table order on it or before), in the order the
+        // names first appear. Answers the entries.
+        int nr = Port.cellsLen(str) / mgStrStride();
+        Port.Cells firsts = Port.newCells();
+        Port.Cells lasts = Port.newCells();
+        int inend = mgCarryInEnd(carry);
+        int r = 0;
+        int g = 0;
+        Port.cellsDrop(carry, inend);
+        while (r < nr) {
+            if (Port.cellsAt(str, (r * mgStrStride()) + 1) <= last) {
+                int found = -1;
+                int k = 0;
+                while ((k < Port.cellsLen(firsts)) && (found < 0)) {
+                    if (mgSameName(str, snames, Port.cellsAt(firsts, k), r) == 1) {
+                        found = k;
+                    }
+                    k += 1;
+                }
+                if (found < 0) {
+                    Port.cellsPush(firsts, r);
+                    Port.cellsPush(lasts, r);
+                } else {
+                    Port.cellsSet(lasts, found, r);
+                }
+            }
+            r += 1;
+        }
+        while (g < Port.cellsLen(lasts)) {
+            int base = Port.cellsAt(lasts, g) * mgStrStride();
+            int nl = Port.cellsAt(str, base + 4);
+            int vl = Port.cellsAt(str, base + 6);
+            Port.cellsPush(carry, 0);
+            Port.cellsPush(carry, nl);
+            Port.cellsAppend(carry, snames, Port.cellsAt(str, base + 3), nl);
+            Port.cellsPush(carry, vl);
+            Port.cellsAppend(carry, svals, Port.cellsAt(str, base + 5), vl);
+            g += 1;
+        }
+        return Port.cellsLen(lasts);
+    }
+    public static int mgStringCarried(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells gcx, byte[] t, Port.Cells rows, Port.Cells state, int pages, Port.Cells sp, Port.Cells carry, Port.Cells cursorState, Port.Cells str, Port.Cells snames, Port.Cells svals) {
+        // `mg-string-table`, as the whole document's for a window's
+        // committed pages when the loop carries (`mg-strings-carried`).
+        mgStringTable(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, sp, str, snames, svals);
+        if ((Port.cellsLen(carry) == 0) || (Port.cellsLen(cursorState) == 0)) {
+            return Port.cellsLen(str) / mgStrStride();
+        }
+        return mgStringsCarried(carry, Pull.plSkip(cursorState), str, snames, svals);
+    }
+    public static int mgCarryOut(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells gcx, byte[] t, Port.Cells rows, Port.Cells state, int pages, Port.Cells sp, Port.Cells carry, Port.Cells cursorState) {
+        // A window's OUT section once its pages are known: what enters the
+        // next window, the exit values at its last committed page.
+        if ((Port.cellsLen(carry) == 0) || (Port.cellsLen(cursorState) == 0)) {
+            return 0;
+        }
+        Port.Cells str = Port.newCells();
+        Port.Cells snames = Port.newCells();
+        Port.Cells svals = Port.newCells();
+        mgStringCarried(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, sp, carry, cursorState, str, snames, svals);
+        return mgStringsExit(str, snames, svals, Pull.plStop(cursorState) - 1, carry);
+    }
     public static int mgCounterText(byte[] b, Port.Cells toks, int t, int detail, int page, int total, Port.Cells pgc, Port.Cells out, Port.Cells gcx) {
         // A `counter()` or `counters()` item's text onto `out`: the page
         // counter's value or the page total, in the style its last
@@ -3680,7 +3847,7 @@ final class Margin {
         }
         return drawn;
     }
-    public static int mgPass(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells mboxes, Port.Cells mkids, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells state, Port.Cells dsizes, Port.Cells dlens, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells sp, Port.Cells lag, Port.Cells cursorState) {
+    public static int mgPass(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells mboxes, Port.Cells mkids, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells state, Port.Cells dsizes, Port.Cells dlens, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells sp, Port.Cells lag, Port.Cells cursorState, Port.Cells pcarry) {
         // Every page's margin boxes, laid out and painted into `mtape`; the
         // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
         // the root element (the main document's), `rows` and `t` its
@@ -3731,7 +3898,8 @@ final class Margin {
             total = Pull.plTotal(cursorState);
         }
         mgRunningTable(dboxes, dnodes, t, rows, state, pages, sp, run, rnames);
-        mgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, str, snames, svals);
+        // EW7 (a) (D1899): a window's named strings carried across its cut.
+        mgStringCarried(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, pcarry, cursorState, str, snames, svals);
         mgNameGroups(run, mgRunStride(), rnames, 0, rx);
         mgNameGroups(str, mgStrStride(), snames, 1, sx);
         Running.rnCursorBegin(rc, Port.cellsAt(rx, 0));

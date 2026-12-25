@@ -527,7 +527,15 @@ final class Eagerwin {
     }
     public static int ewNodeReasons(Port.Cells tree, Port.Cells sums, int spine, int i) {
         // One rendered node's reasons, wherever it is.
+        // EW7 (D1899): A RUNNING ELEMENT generates no box in the flow, so
+        // the display arena has it `none` and it is not live, but a margin
+        // box draws it: its `eb-strings` is its reason all the same (the
+        // census missed every one until now: D1869's reason 64 was the
+        // headings' bookmarks and `string-set`s alone).
         if (ewLive(sums, i) == 0) {
+            if ((ewAt(tree, i, ewFBits()) & ebStrings()) > 0) {
+                return erStrings();
+            }
             return 0;
         }
         int b = ewAt(tree, i, ewFBits());

@@ -1685,6 +1685,11 @@ struct GenWindow {
     // A count pass's projection's glyph pairs, which EW5's loop merges as the
     // writer will (D1898).
     uni: port::Cells,
+    // EW5's named strings across a cut (D1899, `mg-carry-*`), empty on every
+    // other windowed render; its bookmark records by window (D1900).
+    carry: port::Cells,
+    marks: port::Cells,
+    mbytes: port::Cells,
 }
 
 /// What a windowed eager render reports of its write windows' projections
@@ -3394,14 +3399,14 @@ impl Engine {
         };
         let mut put = |b: &[u8]| sink.put(b);
         let scope = port::EmissionScope::enter(port::Emission::new(&mut put, &mut *spill));
-        let mut scratch: (port::Cells, [port::Cells; 8]) = Default::default();
+        let mut scratch: (port::Cells, [port::Cells; 8], [port::Cells; 3]) = Default::default();
         // D1884: a window's `out` is its held file's prefix, which kin keeps
         // after a window that is not the last when the file is held; the
         // last window's `ef-sink-rest` drains it.
         let windowed = d.gens.window.is_some();
-        let (st, [index, sizes, sheets, xref, pics, seen, pairs, cmap], out) = match d.gens.window.as_mut() {
-            Some(win) => (&mut win.st, &mut win.pdf, &mut win.held),
-            None => { let (ctl, pdf) = &mut scratch; (ctl, pdf, &mut out) },
+        let (st, [index, sizes, sheets, xref, pics, seen, pairs, cmap], out, carry, marks, mbytes) = match d.gens.window.as_mut() {
+            Some(win) => (&mut win.st, &mut win.pdf, &mut win.held, &mut win.carry, &mut win.marks, &mut win.mbytes),
+            None => { let (ctl, pdf, [c, mk, mb]) = &mut scratch; (ctl, pdf, &mut out, c, mk, mb) },
         };
         let answer = emitfile::ef_step(&mut paint.steps, &mut paint.colours, &mut paint.borders,
             &mut paint.radii, &mut paint.images, &mut paint.lattice, &mut paint.index,
@@ -3410,7 +3415,8 @@ impl Engine {
             &mut boxes, &mut d.nodes, &mut d.attrs, &mut d.text, &d.ut_text, &mut d.ut_rows,
             baseurl.as_bytes(), &mut d.link_rows, &mut paint.tags, out, &mut raster_budget, &mut d.cw[8],
             &mut job, &mut kids, d.pgen.as_mut().unwrap(), &mut d.gcx, &mut p.state,
-            &mut paint.plan, &mut d.ut_sizes, &mut d.ut_lens, st, index, sizes, sheets, xref, pics, seen, pairs, cmap);
+            &mut paint.plan, &mut d.ut_sizes, &mut d.ut_lens, st, index, sizes, sheets, xref, pics, seen, pairs, cmap,
+            carry, marks, mbytes);
         drop(scope);
         d.boxes = Some((boxes, kids, root));
         // Anything the port left in `out` (none while an emission is installed).
@@ -3583,10 +3589,10 @@ impl Engine {
         let spics: Vec<&[u8]> = spic.iter().map(|b| &b[..]).collect();
         let fb: Vec<&[u8]> = d.faces.iter().chain(d.derived.iter()).map(|f| &f.sfnt[..]).collect();
         let [_, _, _, cw_dx, cw_db, _, wmd, _, cpg, _, _] = &mut d.cw;
-        let mut scratch = (port::Cells::new(), port::Cells::new());
-        let (st, summary) = match d.gens.window.as_mut() {
-            Some(win) => (&mut win.st, &mut win.summary),
-            None => (&mut scratch.0, &mut scratch.1),
+        let mut scratch = (port::Cells::new(), port::Cells::new(), port::Cells::new());
+        let (st, summary, carry) = match d.gens.window.as_mut() {
+            Some(win) => (&mut win.st, &mut win.summary, &mut win.carry),
+            None => (&mut scratch.0, &mut scratch.1, &mut scratch.2),
         };
         projloop::pj_step(&mut boxes, &mut kids, &mut d.nodes, &mut d.attrs,
             &mut d.text, &d.ut_text, &mut d.ut_rows, &mut d.ut_sizes, &mut d.ut_lens,
@@ -3597,7 +3603,7 @@ impl Engine {
             &mut d.cdt, cw_dx, cw_db, d.pgen.as_mut().unwrap(), &mut d.pimg,
             &mut d.gcx, &mut d.style, &mut d.style_index, &mut d.cnames, &mut d.ctext, &mut geo, root_box, m.inline, m.first_room, m.next_room, m.mode, m.dir,
             d.cfg.root_font_size, &mut d.ut_share[1], d.cfg.viewport_width,
-            d.cfg.viewport_height, &mut d.vp, &mut cimg, &mut skeys, &spics, d.render_owned as i32, st, summary);
+            d.cfg.viewport_height, &mut d.vp, &mut cimg, &mut skeys, &spics, d.render_owned as i32, st, summary, carry);
         drop(fb);
         d.boxes = Some((boxes, kids, root_box));
         if port::cells_len(&info) == 0 {
@@ -7338,9 +7344,9 @@ impl Document {
         }
         let r = self.ew_value(rows, el, "float-reference");
         if r == "page" || r == "column" { b |= ew::eb_page_float(); }
-        if set(&self.ew_value(rows, el, "string-set"), "none") || set(&self.ew_value(rows, el, "bookmark-level"), "none") {
-            b |= ew::eb_strings();
-        }
+        // EW7 (D1899, D1900): `string-set` and bookmarks cross a cut (the
+        // named strings' exit values, the outline's records by window): no
+        // reason; a running element still is.
         if forward {
             let mut content = self.ew_value(rows, el, "content");
             for ps in ["before", "after", "marker"] {
@@ -7408,7 +7414,7 @@ impl Document {
     }
 }
 
-const EW_PROPS: [&str; 16] = ["position", "transform", "float", "float-reference", "string-set", "bookmark-level",
+const EW_PROPS: [&str; 14] = ["position", "transform", "float", "float-reference",
     "content", "container-type", "page", "break-before", "break-after", "column-count", "column-width",
     "max-lines", "continue", "margin-top"];
 
@@ -7482,10 +7488,15 @@ impl Engine {
         // meet (see the Go host's `renderUnits`).
         let mut sim = port::Cells::new();
         let (mut body, mut plain) = (-2i32, -2i32);
-        let (mut snap, mut snap_sum) = (port::Cells::new(), port::Cells::new());
+        let (mut snap, mut snap_sum, mut snap_carry) = (port::Cells::new(), port::Cells::new(), port::Cells::new());
         let (mut snap_lo, mut snap_hi) = (0i32, 0i32);
         while pull::pl_phase(&mut win.st) < 3 {
             let (mut lo, mut hi) = (0i32, 0i32);
+            // EW7 (D1899, D1900): each pass carries the named strings from an
+            // empty table, and the write pass gathers the bookmark records.
+            crate::nome::margin::mg_carry_open(&mut win.carry);
+            win.marks = port::Cells::new();
+            win.mbytes = port::Cells::new();
             loop {
                 if kind == 2 {
                     while hi < n && (weight(lo, hi) < pull::pl_target(&mut win.st) || hi < lo + 2) { hi += 1; }
@@ -7512,6 +7523,7 @@ impl Engine {
                 if pull::pl_phase(&mut win.st) == 1 {
                     snap = win.st.clone();
                     snap_sum = win.summary.clone();
+                    snap_carry = win.carry.clone();
                     snap_lo = lo;
                     snap_hi = hi;
                 }
@@ -7557,11 +7569,13 @@ impl Engine {
                     pull::pl_advance(&mut win.st)
                 };
                 if cut < 0 { break; }
+                // What left the committed window enters the next (D1899).
+                crate::nome::margin::mg_carry_commit(&mut win.carry);
                 lo += cut;
             }
             if pull::pl_phase(&mut win.st) == 2 && plain == -2 {
                 let total = pull::pl_total(&mut win.st);
-                plain = self.units_plain(&mut d, &mut idx, m, &snap, &snap_sum, snap_lo, snap_hi, body, total);
+                plain = self.units_plain(&mut d, &mut idx, m, &snap, &snap_sum, &snap_carry, snap_lo, snap_hi, body, total);
                 pull::pl_set_plain(&mut win.st, plain);
                 sim = port::Cells::new();
             }
@@ -7575,11 +7589,12 @@ impl Engine {
     /// whole's last body pair, else -1.
     #[allow(clippy::too_many_arguments)]
     fn units_plain(&self, d: &mut Document, idx: &mut port::Cells, m: Medium, snap: &port::Cells,
-                   sum: &port::Cells, lo: i32, hi: i32, body: i32, total: i32) -> i32 {
+                   sum: &port::Cells, carry: &port::Cells, lo: i32, hi: i32, body: i32, total: i32) -> i32 {
         if body < 0 { return -1; }
         let mut tmp = Box::<GenWindow>::default();
         tmp.st = snap.clone();
         tmp.summary = sum.clone();
+        tmp.carry = carry.clone();
         port::cells_set(&mut tmp.st, 0, 2);
         port::cells_set(&mut tmp.st, 3, total);
         let (mut wd, _kept) = d.ew_window_unguarded(idx, lo, hi);

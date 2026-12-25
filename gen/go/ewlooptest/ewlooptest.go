@@ -6,9 +6,11 @@ package ewlooptest
 import (
 	"nome/eagerwin"
 	"nome/emitfile"
+	"nome/margin"
 	"nome/pjwindow"
 	"nome/port"
 	"nome/pull"
+	"nome/running"
 	"nome/settings"
 	"nome/textpass"
 	"testing"
@@ -164,4 +166,133 @@ func TestTwoWindowsMergedAreOneWindowOfBoth(t *testing.T) {
 	emitfile.EfPlainCollision(sim4, a, st)
 	cursor(st, 1, 2, 2)
 	port.AssertEq(t, emitfile.EfPlainCollision(sim4, c, st), -1, "the bodies end with 5, the margins start with 6")
+}
+
+func srow(str *port.Cells, snames *port.Cells, svals *port.Cells, page int32, leads int32, name int32, v int32) int32 {
+	port.CellsPush(str, 0)
+	port.CellsPush(str, page)
+	port.CellsPush(str, leads)
+	port.CellsPush(str, port.CellsLen(snames))
+	port.CellsPush(str, 1)
+	port.CellsPush(str, port.CellsLen(svals))
+	port.CellsPush(str, 1)
+	port.CellsPush(snames, name)
+	port.CellsPush(svals, v)
+	return 0
+}
+
+func wholeRows(str *port.Cells, snames *port.Cells, svals *port.Cells, from int32, to int32, shift int32) int32 {
+	// The whole document's rows on pages [from, to], their pages less `shift`.
+	var w *port.Cells = port.NewCells()
+	var i int32 = 0
+	port.CellsPush(w, 0)
+	port.CellsPush(w, 1)
+	port.CellsPush(w, 97)
+	port.CellsPush(w, 65)
+	port.CellsPush(w, 1)
+	port.CellsPush(w, 0)
+	port.CellsPush(w, 98)
+	port.CellsPush(w, 66)
+	port.CellsPush(w, 3)
+	port.CellsPush(w, 1)
+	port.CellsPush(w, 97)
+	port.CellsPush(w, 67)
+	port.CellsPush(w, 3)
+	port.CellsPush(w, 0)
+	port.CellsPush(w, 97)
+	port.CellsPush(w, 68)
+	port.CellsPush(w, 4)
+	port.CellsPush(w, 0)
+	port.CellsPush(w, 98)
+	port.CellsPush(w, 69)
+	port.CellsPush(w, 6)
+	port.CellsPush(w, 1)
+	port.CellsPush(w, 97)
+	port.CellsPush(w, 70)
+	port.CellsPush(w, 6)
+	port.CellsPush(w, 0)
+	port.CellsPush(w, 98)
+	port.CellsPush(w, 71)
+	port.CellsPush(w, 8)
+	port.CellsPush(w, 1)
+	port.CellsPush(w, 98)
+	port.CellsPush(w, 72)
+	for i < port.CellsLen(w) {
+		var pg int32 = port.CellsAt(w, i)
+		if (pg >= from) && (pg <= to) {
+			srow(str, snames, svals, pg-shift, port.CellsAt(w, i+1), port.CellsAt(w, i+2), port.CellsAt(w, i+3))
+		}
+		i += 4
+	}
+	return port.CellsLen(str) / margin.MgStrStride()
+}
+
+func pick(str *port.Cells, snames *port.Cells, svals *port.Cells, name int32, page int32, which int32) int32 {
+	strV := str.V
+	snamesV := snames.V
+	svalsV := svals.V
+	// `rn-of` among name's rows: the value's code point, -1 for none.
+	var tab *port.Cells = port.NewCells()
+	var r int32 = 0
+	var n int32 = int32(len(strV)) / margin.MgStrStride()
+	for r < n {
+		var b int32 = r * margin.MgStrStride()
+		if (strV[b+4] == 1) && (snamesV[strV[b+3]] == name) {
+			port.CellsPush(tab, strV[b+1])
+			port.CellsPush(tab, strV[b+2])
+			port.CellsPush(tab, svalsV[strV[b+5]])
+		}
+		r += 1
+	}
+	return running.RnOf(tab, page, which)
+}
+
+func TestACarriedWindowAnswersEveryKeywordAsTheWhole(t *testing.T) {
+	var ws *port.Cells = port.NewCells()
+	var wn *port.Cells = port.NewCells()
+	var wv *port.Cells = port.NewCells()
+	var s1 *port.Cells = port.NewCells()
+	var n1 *port.Cells = port.NewCells()
+	var v1 *port.Cells = port.NewCells()
+	var s2 *port.Cells = port.NewCells()
+	var n2 *port.Cells = port.NewCells()
+	var v2 *port.Cells = port.NewCells()
+	var r2 *port.Cells = port.NewCells()
+	var rn2 *port.Cells = port.NewCells()
+	var rv2 *port.Cells = port.NewCells()
+	var carry *port.Cells = port.NewCells()
+	var p int32 = 1
+	var same int32 = 1
+	var bare int32 = 1
+	wholeRows(ws, wn, wv, 0, 9, 0)
+	margin.MgCarryOpen(carry)
+	wholeRows(s1, n1, v1, 0, 6, 0)
+	port.AssertEq(t, margin.MgStringsCarried(carry, 0, s1, n1, v1), 7, "an empty IN: window 1 keeps its rows")
+	port.AssertEq(t, margin.MgStringsExit(s1, n1, v1, 4, carry), 2, "both names leave window 1")
+	margin.MgCarryCommit(carry)
+	var inend int32 = margin.MgCarryInEnd(carry)
+	port.AssertEq(t, margin.MgCarryEntries(carry, 2, inend), 2, "and enter window 2")
+	wholeRows(s2, n2, v2, 4, 9, 4)
+	wholeRows(r2, rn2, rv2, 4, 9, 4)
+	margin.MgStringsCarried(carry, 1, s2, n2, v2)
+	for p < 6 {
+		var w int32 = 0
+		for w < 4 {
+			if pick(s2, n2, v2, 97, p, w) != pick(ws, wn, wv, 97, p+4, w) {
+				same = 0
+			}
+			if pick(s2, n2, v2, 98, p, w) != pick(ws, wn, wv, 98, p+4, w) {
+				same = 0
+			}
+			if pick(r2, rn2, rv2, 97, p, w) != pick(ws, wn, wv, 97, p+4, w) {
+				bare = 0
+			}
+			w += 1
+		}
+		p += 1
+	}
+	port.AssertEq(t, same, 1, "every keyword on every committed page: the whole's")
+	port.AssertEq(t, bare, 0, "the window's own rows alone are not")
+	port.AssertEq(t, pick(s2, n2, v2, 97, 1, 0), 68, "page 5 enters with the last assignment of page 3")
+	port.AssertEq(t, pick(s2, n2, v2, 98, 1, 0), 69, "and the skipped page's own")
 }

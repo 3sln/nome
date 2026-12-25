@@ -14,8 +14,11 @@
             [nome.textpass :refer [tp-plain-index tp-uni-key tp-uni-slot]]
             [nome.emitfile :refer [ef-plain-body-last ef-plain-collision]]
             [nome.eagerwin :refer [ew-over-pages ew-page-weight]]
+            [nome.margin :refer [mg-str-stride mg-carry-open mg-carry-commit mg-carry-in-end mg-carry-entries
+                                 mg-strings-carried mg-strings-exit]]
+            [nome.running :refer [rn-of]]
             [nome.settings :refer [sk-most sk-eager-window-pages]]
-            [kin.lang :refer [defn let set while if do return + - * quot < > <= == !=]]))
+            [kin.lang :refer [defn let set while if do return and comment + - * quot < > <= >= == !=]]))
 
 (defn ^I32 at-most [^I32 a ^I32 b]
   (if (<= a b) (return 1))
@@ -144,3 +147,77 @@
         (ef-plain-collision sim4 a st)
         (cursor st 1 2 2)
         (assert-eq (ef-plain-collision sim4 c st) -1 "the bodies end with 5, the margins start with 6")))))
+
+
+;; EW7 (a) (D1899): A NAMED STRING ACROSS A CUT. A whole document's
+;; assignments (`mg-str-stride` rows: element, page, leads, name, value, one
+;; code point each) over pages 0-9; window 1 lays out pages 0-6 and commits
+;; [0, 5); window 2 lays out global pages 4-9 as its pages 0-5, page 0 the
+;; carried predecessor's (skipped). Window 2's table, carried
+;; (`mg-strings-carried` over what `mg-strings-exit` left window 1 with),
+;; answers every keyword on every committed page as the whole table does;
+;; without the carry it does not.
+(defn ^I32 srow [^:mut ^Cells str ^:mut ^Cells snames ^:mut ^Cells svals ^I32 page ^I32 leads ^I32 name ^I32 v]
+  (cells-push str 0) (cells-push str page) (cells-push str leads)
+  (cells-push str (cells-len snames)) (cells-push str 1) (cells-push str (cells-len svals)) (cells-push str 1)
+  (cells-push snames name) (cells-push svals v)
+  (return 0))
+
+(defn ^I32 whole-rows [^:mut ^Cells str ^:mut ^Cells snames ^:mut ^Cells svals ^I32 from ^I32 to ^I32 shift]
+  (comment "The whole document's rows on pages [from, to], their pages less `shift`.")
+  (let [^Cells w (new-cells) ^:mut ^I32 i 0]
+    (cells-push w 0) (cells-push w 1) (cells-push w 97) (cells-push w 65)
+    (cells-push w 1) (cells-push w 0) (cells-push w 98) (cells-push w 66)
+    (cells-push w 3) (cells-push w 1) (cells-push w 97) (cells-push w 67)
+    (cells-push w 3) (cells-push w 0) (cells-push w 97) (cells-push w 68)
+    (cells-push w 4) (cells-push w 0) (cells-push w 98) (cells-push w 69)
+    (cells-push w 6) (cells-push w 1) (cells-push w 97) (cells-push w 70)
+    (cells-push w 6) (cells-push w 0) (cells-push w 98) (cells-push w 71)
+    (cells-push w 8) (cells-push w 1) (cells-push w 98) (cells-push w 72)
+    (while (< i (cells-len w))
+      (let [^I32 pg (cells-at w i)]
+        (if (and (>= pg from) (<= pg to))
+          (srow str snames svals (- pg shift) (cells-at w (+ i 1)) (cells-at w (+ i 2)) (cells-at w (+ i 3))))
+        (set i (+ i 4))))
+    (return (quot (cells-len str) (mg-str-stride)))))
+
+(defn ^I32 pick [^Cells str ^Cells snames ^Cells svals ^I32 name ^I32 page ^I32 which]
+  (comment "`rn-of` among name's rows: the value's code point, -1 for none.")
+  (let [^Cells tab (new-cells) ^:mut ^I32 r 0 ^I32 n (quot (cells-len str) (mg-str-stride))]
+    (while (< r n)
+      (let [^I32 b (* r (mg-str-stride))]
+        (if (and (== (cells-at str (+ b 4)) 1) (== (cells-at snames (cells-at str (+ b 3))) name))
+          (do (cells-push tab (cells-at str (+ b 1))) (cells-push tab (cells-at str (+ b 2)))
+              (cells-push tab (cells-at svals (cells-at str (+ b 5))))))
+        (set r (+ r 1))))
+    (return (rn-of tab page which))))
+
+(deftest test-a-carried-window-answers-every-keyword-as-the-whole
+  (let [^Cells ws (new-cells) ^Cells wn (new-cells) ^Cells wv (new-cells)
+        ^Cells s1 (new-cells) ^Cells n1 (new-cells) ^Cells v1 (new-cells)
+        ^Cells s2 (new-cells) ^Cells n2 (new-cells) ^Cells v2 (new-cells)
+        ^Cells r2 (new-cells) ^Cells rn2 (new-cells) ^Cells rv2 (new-cells)
+        ^Cells carry (new-cells) ^:mut ^I32 p 1 ^:mut ^I32 same 1 ^:mut ^I32 bare 1]
+    (whole-rows ws wn wv 0 9 0)
+    (mg-carry-open carry)
+    (whole-rows s1 n1 v1 0 6 0)
+    (assert-eq (mg-strings-carried carry 0 s1 n1 v1) 7 "an empty IN: window 1 keeps its rows")
+    (assert-eq (mg-strings-exit s1 n1 v1 4 carry) 2 "both names leave window 1")
+    (mg-carry-commit carry)
+    (let [^I32 inend (mg-carry-in-end carry)]
+      (assert-eq (mg-carry-entries carry 2 inend) 2 "and enter window 2"))
+    (whole-rows s2 n2 v2 4 9 4)
+    (whole-rows r2 rn2 rv2 4 9 4)
+    (mg-strings-carried carry 1 s2 n2 v2)
+    (while (< p 6)
+      (let [^:mut ^I32 w 0]
+        (while (< w 4)
+          (do (if (!= (pick s2 n2 v2 97 p w) (pick ws wn wv 97 (+ p 4) w)) (set same 0))
+              (if (!= (pick s2 n2 v2 98 p w) (pick ws wn wv 98 (+ p 4) w)) (set same 0))
+              (if (!= (pick r2 rn2 rv2 97 p w) (pick ws wn wv 97 (+ p 4) w)) (set bare 0))
+              (set w (+ w 1))))
+        (set p (+ p 1))))
+    (assert-eq same 1 "every keyword on every committed page: the whole's")
+    (assert-eq bare 0 "the window's own rows alone are not")
+    (assert-eq (pick s2 n2 v2 97 1 0) 68 "page 5 enters with the last assignment of page 3")
+    (assert-eq (pick s2 n2 v2 98 1 0) 69 "and the skipped page's own")))

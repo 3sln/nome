@@ -759,7 +759,8 @@ tree made must be numbered after everything that outlives it.
   cascaded once, its generated content and display arena made, and the
   census (`nome.eagerwin`) cuts its flow into units. It is windowed when the
   census admits it (`ew-admits`: no reason in a unit or the document, none in
-  the skeleton but a `string-set`, running element or named page; `er-flow`
+  the skeleton but a running element or named page -- a `string-set` and a
+  bookmark are no reason anywhere since EW7, D1899/D1900; `er-flow`
   refuses a line clamp, a fieldset or legend and a root block-start margin,
   which the named-page flow lays out otherwise), its spine is a row group of
   rows or a block container, and its units' weight is over the threshold.
@@ -774,7 +775,19 @@ tree made must be numbered after everything that outlives it.
   target up to twice a production window's, and then declines. The next
   window lays that unit out after one carried predecessor with a forced
   page break before it and skips the predecessor's pages. `counter(pages)`
-  comes from the count pass. THE PLAIN GLYPH WHERE THE BODY AND MARGIN
+  comes from the count pass. NAMED STRINGS ACROSS A CUT (EW7 (a), D1899):
+  every pass carries one entry a name -- the whole document's exit value at
+  the window's last committed page (`mg-carry-out`, `nome.margin`) -- into
+  the next window, whose assignment table is that entry at page -1 and its
+  own assignments on its committed pages and after (`mg-string-carried`), so
+  each of css-gcpm-3 1.1.2's keywords answers in a margin box or a bookmark
+  label as in the whole document. Running elements are not carried: one in
+  a unit keeps the document whole (`er-strings`). THE OUTLINE BY WINDOW (EW7
+  (f), D1900): each write window adds the bookmark records of the headings
+  whose first box is on one of its committed pages, numbered in the file's
+  pages, to the render's (`ef-bookmarks-window`, `nome.emitfile`), and the
+  file's end builds the outline from them as the whole render does; no open
+  level crosses a cut. THE PLAIN GLYPH WHERE THE BODY AND MARGIN
   PAIRS MEET (D1898): the count pass merges its windows' body glyph pairs as
   the writer will (`ef-plain-body-last`, `nome.emitfile`), its last window is
   projected once more for the document's first margin pair, and the write

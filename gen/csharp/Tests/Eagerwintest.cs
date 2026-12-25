@@ -361,6 +361,45 @@ public static class Eagerwintest {
         return UnitWhy(units, k + 1);
     }
     [Xunit.Fact]
+    public static void TestARunningElementIsAReasonOutOfTheFlow() {
+        // EW7 (D1899): a running element is `none` in the display arena
+        // (no box in the flow) and rides with the unit before it, whose
+        // reason it is; a `display: none` element without one is none.
+        Port.Cells tt = Port.NewCells();
+        Port.Cells sums = Port.NewCells();
+        Port.Cells units = Port.NewCells();
+        Port.Cells skel = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        Port.Cells t2 = Port.NewCells();
+        Port.Cells s2 = Port.NewCells();
+        Port.Cells u2 = Port.NewCells();
+        Port.Cells k2 = Port.NewCells();
+        Port.Cells o2 = Port.NewCells();
+        int html = Eagerwin.EwPush(tt, -1, Eagerwin.EcBlock(), 0, 0);
+        int body = Eagerwin.EwPush(tt, html, Eagerwin.EcBlock(), 0, 0);
+        int a = Eagerwin.EwPush(tt, body, Eagerwin.EcBlock(), 0, 0);
+        Eagerwin.EwPush(tt, a, Eagerwin.EcText(), 0, 300);
+        int run = Eagerwin.EwPush(tt, body, Eagerwin.EcNone(), Eagerwin.EbStrings(), 0);
+        Eagerwin.EwPush(tt, run, Eagerwin.EcText(), 0, 20);
+        int b = Eagerwin.EwPush(tt, body, Eagerwin.EcBlock(), 0, 0);
+        Eagerwin.EwPush(tt, b, Eagerwin.EcText(), 0, 300);
+        Eagerwin.EwClose(tt);
+        Census(tt, sums, units, skel, @out, 0, 10000, 0);
+        Port.AssertEq(Port.CellsLen(units) / Eagerwin.EwUnitStride(), 2, "the running element starts no unit");
+        Port.AssertEq(UnitWhy(units, 0), Eagerwin.ErStrings(), "it is the reason of the unit it rides with");
+        Port.AssertEq(UnitWhy(units, 1), 0, "and not the next one's");
+        int html2 = Eagerwin.EwPush(t2, -1, Eagerwin.EcBlock(), 0, 0);
+        int body2 = Eagerwin.EwPush(t2, html2, Eagerwin.EcBlock(), 0, 0);
+        int a2 = Eagerwin.EwPush(t2, body2, Eagerwin.EcBlock(), 0, 0);
+        Eagerwin.EwPush(t2, a2, Eagerwin.EcText(), 0, 300);
+        Eagerwin.EwPush(t2, body2, Eagerwin.EcNone(), 0, 0);
+        int b2 = Eagerwin.EwPush(t2, body2, Eagerwin.EcBlock(), 0, 0);
+        Eagerwin.EwPush(t2, b2, Eagerwin.EcText(), 0, 300);
+        Eagerwin.EwClose(t2);
+        Census(t2, s2, u2, k2, o2, 0, 10000, 0);
+        Port.AssertEq(UnitWhy(u2, 0), 0, "a hidden element without one is no reason");
+    }
+    [Xunit.Fact]
     public static void TestEachFeatureReasonFiresInItsUnitAlone() {
         Port.AssertEq(Feature(Eagerwin.EbForward(), 3), Eagerwin.ErForward(), "counter(pages) or target-*() in content");
         Port.AssertEq(Feature(Eagerwin.EbLink(), 3), Eagerwin.ErLink(), "an internal link");

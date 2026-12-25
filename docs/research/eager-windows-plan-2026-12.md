@@ -1607,3 +1607,122 @@ D1894). The ledger keeps EW2's byte route, which never holds the resident.
 EW10 (the cascade's working arenas) is what makes the general path's peak
 small. Book96 is refused, so it is measured as the route's cost (§15.2).
 
+
+## 16. EW7 (a) and (f): named strings and the outline across a cut (D1899, D1900)
+
+The census's reason 64 (D1869, §10.3) was in 199 tracked documents' units,
+85 small documents' and every book's, almost all of it the UA's headings'
+`bookmark-level` (SPEC 2.3), the rest `string-set`. EW7 (a) carries the named
+strings across a window's cut and EW7 (f) gathers the outline's records by
+window, so neither is a reason any longer. Running elements are not
+carried (§16.5).
+
+### 16.1 The named strings (D1899)
+
+css-gcpm-3 1.1.2's four keywords read a page's own assignments and its ENTRY
+value, the previous page's exit value (`nome.running`'s `rn-of`). A window
+document holds the skeleton and its own units, so its assignment table
+(`mg-string-table`) misses the units before it and holds again the carried
+predecessor's and the skeleton's assignments on its skipped pages. An
+assignment stands where the first box at or after it is (`mg-assigned`),
+which in the block flow the loop admits is never before an earlier
+assignment's page; so the whole table's rows of the pages before a window's
+first committed page are summed up by one row a name -- the exit value at
+the page before -- and the rows of its committed pages are its own.
+
+* **The carry** (`pcarry`, the host's `genWindow.carry`, one a render;
+  `mg-carry-open`, `mg-carry-commit`, `nome.margin`): cell 0 is 1 (EW5's loop
+  carries; every other render passes an empty arena and keeps its table as it
+  was), cell 1 the IN section's length, then IN (what entered the window),
+  then OUT (what leaves it). An entry is a kind (0 a named string), a name's
+  code points and a value's, so a value is text, not a node.
+* **In** (`mg-string-carried`, over `mg-strings-carried`): the window's table
+  is IN's rows at page -1 (not leading), then its own rows on page `pl-skip`
+  and after, in document order. Both the margin pass (`mg-pass`) and a
+  bookmark label's `string()` (`ef-label`) read it.
+* **Out** (`mg-carry-out`, over `mg-strings-exit`): once the window's pages
+  are known (after `pl-pages`, in the count pass and the write pass alike),
+  each name's exit value at the window's last committed page (`pl-stop` - 1)
+  from that same table. The host commits OUT to IN when the window is
+  committed, so a window laid out again after it grew (`pl-grow`) reads the
+  same IN; each pass opens an empty carry; D1898's foreseen last window
+  (`unitsPlain`) takes the carry its count-pass window entered with.
+
+### 16.2 The outline (D1900)
+
+A bookmark is an end-only record (level, state, page, top, label) and the
+outline's tree is built from the records in document order when the file
+ends (`pd-outlines`); the open levels are that build's, so no outline stack
+has to cross a cut -- the records do. Each write window adds the records of
+the headings whose first box is on one of its committed pages
+[`pl-skip`, `pl-stop`), numbered in the file's pages (`pl-offset`), to the
+render's `marks`/`mbytes` (`ef-bookmarks-window`, `nome.emitfile`); a
+heading laid out again on a skipped page, or past the last committed one, is
+another window's. The last window's file takes those records instead of its
+own (`ef-file-early`'s `held-marks`). A heading's `top` is its page's, so it
+is the window's. Before this, a windowed render's outline was the last
+window's alone, which was right only where every heading was the skeleton's
+on page 0 (the ledgers' cover and statement headings, D1818's frame).
+
+This is EW9's "end-only emission records by window" for the outline; links,
+named destinations, the structure tree and forms are still EW9's.
+
+### 16.3 The census
+
+The hosts no longer set `eb-strings` for `string-set` or `bookmark-level`.
+FOUND HERE: the census never saw a running element. `position: running()`
+takes the element out of the flow, so the display arena has it `none`, its
+census node is not live, and `ew-node-reasons` answered nothing for it; D1869's
+reason 64 was the bookmarks and `string-set`s alone, and EW5 (D1897) would
+have windowed a document with a running element in a unit. A node that is
+not live now answers `er-strings` when its `eb-strings` is set (the running
+element rides with the unit before it, as a `display: none` sibling does).
+
+Over the same 1,740 documents ([before](data/d1899/census-before.txt),
+[after](data/d1899/census-after.txt)): reason 64 in units 199 tracked / 85
+small / 9 books -> 0 / 0 / 0, in the skeleton 23 tracked / 15 small / 4
+ledgers -> 4 / 0 / 0 (letter-running-header, and the driver's invoice,
+report and tagged documents: running elements outside the spine, which
+`ew-admits` carries as the skeleton). Admitted by EW5 (no reason but the
+size threshold): tracked 714 -> 799 (+85), small 100 -> 200 (+100, every
+one); books 0 -> 0 (internal links 8 and in-flow floats 32 in all nine,
+EW9 and EW7 (c)); ledgers unchanged (EW7's line, by their skeleton's named
+page).
+
+### 16.4 The oracle, laws and mutants
+
+`bb eagerwin --loop` ([data](data/d1899/eagerwin-loop.txt), Go and Rust):
+three new block documents from `kin/scripts/blockdoc.py` whose cuts happen --
+`strings` (an h2 and h3 setter in zero-margin units, all four keywords and
+`string()` with a counter in margin boxes; 9 / 8 windows at 1- / 2-page
+windows), `strings-sparse` (a setter every 37 units, a hidden setter, the
+body's own string; 16 / 15) and `outline` (h1-h3 units, a closed level,
+labels from counters and `string()`; 9 / 10) -- and the formerly refused
+`div` and `section` (headings: 12 / 10, 18 / 16) are the whole render byte
+for byte; block 158 / 137 cuts in all; tracked admitted 799 (176 windowed),
+small 200; the production route equal to whole for every input. `--slice`
+([data](data/d1899/eagerwin-slice.txt)): 799 / 200 / 4 / 9 one window =
+Render, every window's rows the resident ones.
+
+Laws: `kin/ewlooptest.kin` -- a carried window answers every keyword on every
+committed page as the whole table does, and its own rows alone do not;
+`kin/eagerwintest.kin` -- a running element out of the flow is its unit's
+reason, a hidden element without one is none. Mutants, each through the
+real gate and each red: no carried rows (strings, strings-sparse), the exit
+value at `pl-stop` (same), a record's page left the window's and records
+past `pl-stop` kept (section, strings, strings-sparse, outline; Go and Rust
+for all four), a running element no reason (`bb unit`, Go, Rust, C#).
+The inventory (run 51802352359, [summary](data/d1899/inventory-summary.json)):
+1,834 byte-identical, so every render off the loop is unchanged.
+
+### 16.5 What is left
+
+* **Running elements in a unit** (`er-strings`, 0 tracked documents today).
+  The value an earlier window assigned is an element, and a window document
+  has only its own units: the carried element would have to be in the window
+  document without the rest of its unit (EW4's builder takes whole units:
+  a ghost of the element's subtree, kept out of the window's cut units, and
+  its assignment row pinned to page -1 as a named string's is). A running
+  element in the skeleton is laid out in every window and is admitted as
+  before.
+* EW7 (b)-(e) and EW9's other end-only records.

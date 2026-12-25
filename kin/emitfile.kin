@@ -2,7 +2,7 @@
 ;; at the keys ef-picture-keys requests and the existing SPEC 5.6 tables.
 ;; Codecs, URL parsing, resource ordering and the whole PDF sequence are kin's.
 (ns nome.emitfile
-  (:require [nome.pull :refer [pl-last]] [nome.sheetplan :refer [ip-check]]
+  (:require [nome.pull :refer [pl-last pl-skip pl-stop pl-offset]] [nome.sheetplan :refer [ip-check]]
             [nome.pjwindow :refer [pw-plan pw-pages]]
             [nome.running :refer [rn-bg-oracle]]
             [nome.settings :refer [sk-of sk-mode sk-up sk-forms-on sk-output-format sk-raster-dpi sk-svg-text sk-filter-dpi]]
@@ -42,7 +42,7 @@
             [nome.contentlist :refer [cl-read cl-count cl-kind cl-token cl-detail
                                       ci-string ci-contents ci-content-fn ci-attr ci-counter ci-string-fn ci-quote ci-leader ci-target]]
             [nome.sheet :refer [ref-decode]]
-            [nome.margin :refer [mg-string-table mg-string-of]]
+            [nome.margin :refer [mg-string-carried mg-string-of]]
             [nome.paintfill :refer [pf-bg-pictures pf-has-vector pf-cimg-vector pf-mask-border-picture]]
             [nome.props :refer [prop-mask-image prop-mask-border-source prop-background-image prop-border-image-source]]
             [nome.usedtext :refer [ut-at ut-integer ut-from ut-to ut-word ut-floats ut-out-of-flow
@@ -532,7 +532,8 @@
                      ^Blob t ^Cells rows ^Cells pgen ^Cells gcx ^Cells state
                      ^I32 pages ^I32 page ^I32 el ^Cells geo ^:mut ^Cells pindex
                      ^:mut ^Cells strings-read ^:mut ^Cells strings
-                     ^:mut ^Cells names ^:mut ^Cells values ^:mut ^Cells data]
+                     ^:mut ^Cells names ^:mut ^Cells values ^:mut ^Cells data
+                     ^Cells pcarry ^Cells cursor-state]
   (comment "CSS Content 3 3.2: evaluate a label at the originating element,")
   (comment "using the same counter tree and page strings as generated content.")
   (let [^I32 from (ut-from t rows el (us-bookmark-label))
@@ -630,8 +631,9 @@
                   (if (== kind (ci-string-fn))
                     (do (if (== (cells-len strings-read) 0)
                           (do (if (> (cells-len kids) 0)
-                                (mg-string-table boxes kids nodes attrs text gcx t rows
-                                                 state pages (new-cells) strings names values))
+                                (mg-string-carried boxes kids nodes attrs text gcx t rows
+                                                   state pages (new-cells) pcarry cursor-state
+                                                   strings names values))
                               (cells-push strings-read 1)))
                         (mg-string-of t toks token page strings names values label))))
                 (set i (+ i 1)))))))
@@ -643,7 +645,8 @@
 (defn ^:pub ^I32 ef-bookmarks [^Cells boxes ^Cells nodes ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
                                ^Cells placed ^Cells geo ^I32 prog ^I32 pages
                                ^Cells kids ^Cells pgen ^Cells gcx ^Cells state
-                               ^:mut ^Cells marks ^:mut ^Cells data]
+                               ^:mut ^Cells marks ^:mut ^Cells data
+                               ^Cells pcarry ^Cells cursor-state]
   (let [^Cells seen (new-cells) ^Cells strings-read (new-cells) ^Cells pindex (new-cells)
         ^Cells strings (new-cells) ^Cells names (new-cells) ^Cells values (new-cells)
         ^:mut ^I32 b 0 ^:mut ^I32 rb 0]
@@ -668,10 +671,42 @@
                                 (set mark-state (bo-closed)))
                               (let [^I32 at (cells-len data)
                                     ^I32 n (ef-label boxes kids nodes attrs text t rows pgen gcx state
-                                                     pages tp el geo pindex strings-read strings names values data)]
+                                                     pages tp el geo pindex strings-read strings names values data
+                                                     pcarry cursor-state)]
                                 (ep-bookmark-row (i32 level) mark-state tp top at n marks)))))))))))
           (set rb (+ rb 1)))))
   (return 0))
+
+;; EW7 (f) (D1900): THE OUTLINE BY WINDOW. A bookmark is an end-only record
+;; (level, state, page, top, label), and the outline's tree is built from the
+;; records in document order when the file ends (`pd-outlines`), so nothing
+;; of it -- the open levels included -- has to cross a cut but the records.
+;; Each window of EW5's write pass adds the records of the headings whose
+;; first box is on one of its committed pages, its page numbered in the
+;; file's (`pl-offset`), to the render's `wmarks`/`wmbytes`; a heading the
+;; window lays out again on a skipped page, or past its last committed one,
+;; is another window's. The last window's file takes those records instead of
+;; its own (`ef-file-early`'s `held-marks`).
+(defn ^:pub ^I32 ef-bookmarks-window [^Cells boxes ^Cells nodes ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
+                                      ^Cells placed ^Cells geo ^I32 prog ^I32 pages
+                                      ^Cells kids ^Cells pgen ^Cells gcx ^Cells state
+                                      ^Cells pcarry ^Cells cursor-state
+                                      ^:mut ^Cells wmarks ^:mut ^Cells wmbytes]
+  (comment "This window's records into the render's. Answers their count.")
+  (let [^Cells marks (new-cells) ^Cells mbytes (new-cells)
+        ^I32 skip (pl-skip cursor-state) ^I32 stop (pl-stop cursor-state) ^I32 off (pl-offset cursor-state)
+        ^:mut ^I32 i 0]
+    (ef-bookmarks boxes nodes attrs text t rows placed geo prog pages kids pgen gcx state marks mbytes
+                  pcarry cursor-state)
+    (while (< (+ i 5) (cells-len marks))
+      (let [^I32 pg (cells-at marks (+ i 2))]
+        (if (and (>= pg skip) (< pg stop))
+          (let [^I32 at (cells-at marks (+ i 4)) ^I32 n (cells-at marks (+ i 5)) ^I32 wat (cells-len wmbytes)]
+            (cells-append wmbytes mbytes at n)
+            (ep-bookmark-row (cells-at marks i) (cells-at marks (+ i 1)) (+ pg off) (cells-at marks (+ i 3))
+                             wat n wmarks)))
+        (set i (+ i 6))))
+    (return (quot (cells-len wmarks) 6))))
 
 (defn ^:pub ^I32 ef-widgets [^Cells geo ^I32 prog ^:mut ^Cells fields ^:mut ^Cells annots ^:mut ^Cells tags]
   (comment "Each form widget's annotation row (`nome.acroform`), after the")
@@ -734,7 +769,8 @@
   (comment "`ef-file-job` with P6.6's sheeting rows (`ip-sheet-stride` a page).")
   (return (ef-file-early faces keeps kspan uni streams index sizes alphas imgbytes images patterns gforms gbytes
                          boxes nodes attrs text t rows baseurl placed windows links geo prog tags out preferences
-                         fields job kids pgen gcx state psheet svgprepared frags paintimages borders (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
+                         fields job kids pgen gcx state psheet svgprepared frags paintimages borders (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
+                         (new-cells) (new-cells) 0)))
 
 (defn ^:pub ^I32 ef-file-early [^Blobs faces ^Cells keeps ^Cells kspan ^Cells uni
                           ^Cells streams ^Cells index ^Cells sizes ^Cells alphas
@@ -745,7 +781,8 @@
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state ^Cells psheet ^Cells svgprepared
                           ^Cells frags ^Cells paintimages ^Cells borders ^:mut ^Cells xref ^Cells pics
         ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst ^:mut ^Cells zhead
-        ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks]
+        ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks
+        ^Cells wmarks ^Cells wmbytes ^I32 held-marks]
   (comment "`ef-file-sheeted` into a file `ep-pages-file` may have begun (D1630:")
   (comment "`xref` holds the header's object zero and the content streams).")
   (if (<= (pd-pages index) 0) (return -1))
@@ -798,8 +835,12 @@
       (ef-links boxes nodes attrs text baseurl frags placed windows links geo prog svgprepared annots abytes tags
                 paintimages borders bleeds))
     (if (> (af-widgets fields) 0) (ef-widgets geo prog fields annots tags))
-    (ef-bookmarks boxes nodes attrs text t rows placed geo prog (pd-pages index)
-                  kids pgen gcx state marks mbytes)
+    (comment "EW7 (f) (D1900): a windowed render's records, gathered by window.")
+    (if (== held-marks 1)
+      (do (cells-append marks wmarks 0 (cells-len wmarks))
+          (cells-append mbytes wmbytes 0 (cells-len wmbytes)))
+      (ef-bookmarks boxes nodes attrs text t rows placed geo prog (pd-pages index)
+                    kids pgen gcx state marks mbytes (new-cells) (new-cells)))
     (if (< (pd-forms-document-body streams index sizes fonts alphas imgbytes images
                 (new-cells) (new-cells) (new-cells) out xref 1 zout ztmp zst zhead zprev zbest ztoks
                 patterns (new-cells) gforms gbytes annots abytes marks mbytes tags nodes attrs text preferences fields job psheet
@@ -1103,7 +1144,13 @@
                           ^:mut ^Cells tags ^:mut ^Cells out ^:mut ^Cells limit-budget ^Cells preferences
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state
                           ^Cells recipe ^Cells font-sizes ^Cells lens]
-  (return (ef-step steps colours borders radii paintimages lattice paintindex placed windows frags texts runs mode geo prog pages pictures svgprepared bgbase faces uni boxes nodes attrs text t rows baseurl links tags out limit-budget preferences job kids pgen gcx state recipe font-sizes lens (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
+  (return (ef-step steps colours borders radii paintimages lattice paintindex placed windows frags texts runs mode geo prog pages pictures svgprepared bgbase faces uni boxes nodes attrs text t rows baseurl links tags out limit-budget preferences job kids pgen gcx state recipe font-sizes lens (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
+                 (new-cells) (new-cells) (new-cells))))
+
+(defn ^I32 ef-held-marks [^Cells pcarry]
+  (comment "1 when EW5's loop gathered the bookmark records by window (D1900).")
+  (if (> (cells-len pcarry) 0) (return 1))
+  (return 0))
 
 (defn ^:pub ^I32 ef-step [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                           ^Cells paintimages ^Cells lattice ^Cells paintindex
@@ -1114,14 +1161,16 @@
                           ^:mut ^Cells tags ^:mut ^Cells out ^:mut ^Cells limit-budget ^Cells preferences
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state
                           ^Cells recipe ^Cells font-sizes ^Cells lens
-                          ^Cells cursor-state ^:mut ^Cells index ^:mut ^Cells sizes ^:mut ^Cells psheet ^:mut ^Cells fxref ^:mut ^Cells pics ^:mut ^Cells kseen ^:mut ^Cells pairs ^:mut ^Cells cmap]
+                          ^Cells cursor-state ^:mut ^Cells index ^:mut ^Cells sizes ^:mut ^Cells psheet ^:mut ^Cells fxref ^:mut ^Cells pics ^:mut ^Cells kseen ^:mut ^Cells pairs ^:mut ^Cells cmap
+                          ^Cells pcarry ^:mut ^Cells wmarks ^:mut ^Cells wmbytes]
   (comment "`ef-emit-budget` with the job's inputs (`nome.pdfjob`), and the")
   (comment "file's last bytes handed to the host's sink (BG1a): a host that")
   (comment "installed one finds `out` empty and every byte in its sink.")
   (let [^I32 answer (ef-emit-held steps colours borders radii paintimages lattice paintindex placed windows frags
                                   texts runs mode geo prog pages pictures svgprepared bgbase faces uni boxes nodes
                                   attrs text t rows baseurl links tags out limit-budget preferences job kids pgen
-                                  gcx state recipe font-sizes lens cursor-state index sizes psheet fxref pics kseen pairs cmap)]
+                                  gcx state recipe font-sizes lens cursor-state index sizes psheet fxref pics kseen pairs cmap
+                                  pcarry wmarks wmbytes)]
     (comment "D1884: but not a held file's prefix after a window that is not the")
     (comment "last; the next window appends to it.")
     (if (or (== (cells-len cursor-state) 0) (or (== (pl-last cursor-state) 1) (== (pd-streams-file job) 1)))
@@ -1137,7 +1186,8 @@
                           ^:mut ^Cells tags ^:mut ^Cells out ^:mut ^Cells limit-budget ^Cells preferences
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state
                           ^Cells recipe ^Cells font-sizes ^Cells lens
-                          ^Cells cursor-state ^:mut ^Cells index ^:mut ^Cells sizes ^:mut ^Cells psheet ^:mut ^Cells fxref ^:mut ^Cells pics ^:mut ^Cells kseen ^:mut ^Cells pairs ^:mut ^Cells cmap]
+                          ^Cells cursor-state ^:mut ^Cells index ^:mut ^Cells sizes ^:mut ^Cells psheet ^:mut ^Cells fxref ^:mut ^Cells pics ^:mut ^Cells kseen ^:mut ^Cells pairs ^:mut ^Cells cmap
+                          ^Cells pcarry ^:mut ^Cells wmarks ^:mut ^Cells wmbytes]
   (comment "`ef-emit-job`'s file, held in `out` but for what `pw-flush` handed over.")
   (let [^Cells profiles (new-cells)]
     (jb-profile-table job profiles)
@@ -1195,6 +1245,10 @@
                   zout ztmp zst zhead zprev zbest ztoks uni cursor-state kseen pairs))
       (if (> (cells-len cursor-state) 0)
         (do (ef-merge-map cmap uni cursor-state)
+            (comment "EW7 (f) (D1900): every window's bookmark records, by window.")
+            (if (> (cells-len pcarry) 0)
+              (ef-bookmarks-window boxes nodes attrs text t rows placed geo prog pages kids pgen gcx state
+                                   pcarry cursor-state wmarks wmbytes))
             (comment "D1884: a window that is not the last hands what it wrote to the")
             (comment "sink only when the file streams (`pd-streams-file`). A held file")
             (comment "(object streams, encryption, PDF/X, a PDF/A or UA claim) stays in")
@@ -1205,11 +1259,13 @@
         (return (ef-file-early faces keeps kspan uni streams index sizes alphas imgbytes images patterns
                       gforms gbytes boxes nodes attrs text t rows baseurl placed windows links
                       geo prog tags out preferences fields job kids pgen gcx state psheet svgprepared frags
-                      paintimages borders fxref pics zout ztmp zst zhead zprev zbest ztoks)))
+                      paintimages borders fxref pics zout ztmp zst zhead zprev zbest ztoks
+                      (new-cells) (new-cells) 0)))
       (return (ef-file-early faces keeps kspan cmap streams index sizes alphas imgbytes images patterns
                       gforms gbytes boxes nodes attrs text t rows baseurl placed windows links
                       geo prog tags out preferences fields job kids pgen gcx state psheet svgprepared frags
-                      paintimages borders fxref pics zout ztmp zst zhead zprev zbest ztoks)))))
+                      paintimages borders fxref pics zout ztmp zst zhead zprev zbest ztoks
+                      wmarks wmbytes (ef-held-marks pcarry))))))
 
 (defn ^:pub ^I32 ef-emit [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                           ^Cells paintimages ^Cells lattice ^Cells paintindex

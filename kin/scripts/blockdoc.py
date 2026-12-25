@@ -8,8 +8,9 @@ children -- in the shapes a block window cuts and carries: units with no start
 margin (a window may end before any of them), units with start margins (no
 cut: the window grows), forced page breaks, sectioned units with borders,
 page-margin boxes with `counter(page)` and `counter(pages)` (the count pass's
-total), a margin glyph that is also a body glyph (D1898's plain verdict), and
-`@page` geometry. Deterministic: the words come from a fixed linear
+total), a margin glyph that is also a body glyph (D1898's plain verdict),
+`@page` geometry, and (EW7, D1899/D1900) named strings read with every keyword
+and headings at three outline levels, which the cuts must carry. Deterministic: the words come from a fixed linear
 congruential sequence, so the same variant is the same bytes on every run.
 """
 import sys
@@ -37,6 +38,14 @@ PAGE_TOTAL = ('@page { size: A5; margin: 15mm; @bottom-right { content: "p " cou
 # two pairs, which D1898's verdict carries into every window.
 PAGE_GLYPH = ('@page { size: A5; margin: 15mm; @bottom-right { content: "e"; '
               'font: bold 24pt serif } }')
+
+
+# The margin boxes read the named strings with each of css-gcpm-3 1.1.2's
+# keywords and the page number, so a value carried into a window is drawn.
+STRINGS = ('@page { size: A5; margin: 15mm; @top-left { content: string(chapter) }'
+           ' @top-center { content: string(part, first-except) } @top-right { content: string(part, start) }'
+           ' @bottom-left { content: string(chapter, last) " / " string(sub) }'
+           ' @bottom-center { content: string(title) } @bottom-right { content: counter(page) } }')
 
 
 def doc(head, body):
@@ -79,10 +88,56 @@ def variant(name, units):
             "<div%s>%s</div>\n" % (" style='break-before:page'" if i % 9 == 4 else "", words(i, 60))
             for i in range(units))
         return doc(PAGE_NUM + " body{margin:0}", body)
+    # EW7 (D1899, D1900): named strings, running heads and the outline across
+    # the cuts. Every unit starts with zero margins, so a window may end
+    # before any of them; headings carry the UA's `bookmark-level`.
+    if name == "strings":
+        # A chapter head every eleventh unit, read by all four keywords, so
+        # pages with none, one and two assignments meet a cut.
+        body = "".join(
+            ("<div><h2 class=c>Chapter %d</h2>%s</div>\n" % (i // 11, words(i, 50))) if i % 11 == 0
+            else ("<div><h3 class=s>Part %d.%d</h3>%s</div>\n" % (i // 11, i % 11, words(i, 40)))
+            if i % 4 == 1 else "<div>%s</div>\n" % words(i, 30 + i % 60)
+            for i in range(units))
+        return doc(STRINGS + " h2, h3 { margin: 0; font: bold 11pt serif } h2 { string-set: chapter content() }"
+                   " h3 { string-set: part content(), sub 'p' attr(class) } body{margin:0} div{font:10pt serif}",
+                   body)
+    if name == "strings-sparse":
+        # One assignment every 37 units: windows with none carry the value
+        # through; a hidden setter rides with the unit before it; the body's
+        # own string is the skeleton's, set before any unit.
+        body = "".join(
+            ("<div><h2 class=c>Book %d</h2>%s</div>\n" % (i // 37, words(i, 40))) if i % 37 == 5
+            else ("<div style='display:none' class=h>%d</div>\n" % i) if i % 37 == 20
+            else "<div>%s</div>\n" % words(i, 30 + i % 50)
+            for i in range(units))
+        return doc(STRINGS + " body { margin: 0; string-set: title 'The Title' }"
+                   " h2 { margin: 0; font: bold 11pt serif; string-set: chapter content(), part '' }"
+                   " .h { string-set: part 'hidden ' content() } div{font:10pt serif}", body)
+    if name == "outline":
+        # Three heading levels as units of their own, a closed one, labels
+        # from content(), counters and a named string, the counter numbering
+        # the chapters.
+        out = []
+        for i in range(units):
+            if i % 13 == 0:
+                out.append("<h1>Chapter %d</h1>\n" % (i // 13))
+            elif i % 5 == 2:
+                out.append("<h2 class=%s>Section %d</h2>\n" % ("closed" if i % 3 == 0 else "open", i))
+            elif i % 7 == 3:
+                out.append("<h3>Point %d</h3>\n" % i)
+            else:
+                out.append("<div>%s</div>\n" % words(i, 30 + i % 50))
+        return doc(STRINGS + " h1, h2, h3 { margin: 0; font: bold 11pt serif }"
+                   " body { margin: 0; counter-reset: ch } h1 { counter-increment: ch;"
+                   " string-set: chapter content(); bookmark-label: counter(ch) '. ' content() }"
+                   " h2.closed { bookmark-state: closed } h3 { bookmark-label: string(chapter) ': ' content() }"
+                   " div{font:10pt serif}", "".join(out))
     raise SystemExit("blockdoc: unknown variant " + name)
 
 
-VARIANTS = ["div", "div-page", "div-total", "div-glyph", "div-end-margin", "p", "section", "forced"]
+VARIANTS = ["div", "div-page", "div-total", "div-glyph", "div-end-margin", "p", "section", "forced",
+            "strings", "strings-sparse", "outline"]
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in VARIANTS:

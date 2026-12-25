@@ -361,6 +361,45 @@ pub(crate) fn feature(bits: i32, k: i32) -> i32 {
     return unit_why(units, k + 1);
 }
 #[test]
+fn test_a_running_element_is_a_reason_out_of_the_flow() {
+    // EW7 (D1899): a running element is `none` in the display arena
+    // (no box in the flow) and rides with the unit before it, whose
+    // reason it is; a `display: none` element without one is none.
+    let tt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sums: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let units: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let skel: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let t2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let s2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let u2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let k2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let o2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let html: i32 = ew_push(tt, -1, ec_block(), 0, 0);
+    let body: i32 = ew_push(tt, html, ec_block(), 0, 0);
+    let a: i32 = ew_push(tt, body, ec_block(), 0, 0);
+    ew_push(tt, a, ec_text(), 0, 300);
+    let run: i32 = ew_push(tt, body, ec_none(), eb_strings(), 0);
+    ew_push(tt, run, ec_text(), 0, 20);
+    let b: i32 = ew_push(tt, body, ec_block(), 0, 0);
+    ew_push(tt, b, ec_text(), 0, 300);
+    ew_close(tt);
+    census(tt, sums, units, skel, out, 0, 10000, 0);
+    crate::port::assert_eq(crate::port::cells_len(units) / ew_unit_stride(), 2, "the running element starts no unit");
+    crate::port::assert_eq(unit_why(units, 0), er_strings(), "it is the reason of the unit it rides with");
+    crate::port::assert_eq(unit_why(units, 1), 0, "and not the next one's");
+    let html2: i32 = ew_push(t2, -1, ec_block(), 0, 0);
+    let body2: i32 = ew_push(t2, html2, ec_block(), 0, 0);
+    let a2: i32 = ew_push(t2, body2, ec_block(), 0, 0);
+    ew_push(t2, a2, ec_text(), 0, 300);
+    ew_push(t2, body2, ec_none(), 0, 0);
+    let b2: i32 = ew_push(t2, body2, ec_block(), 0, 0);
+    ew_push(t2, b2, ec_text(), 0, 300);
+    ew_close(t2);
+    census(t2, s2, u2, k2, o2, 0, 10000, 0);
+    crate::port::assert_eq(unit_why(u2, 0), 0, "a hidden element without one is no reason");
+}
+#[test]
 fn test_each_feature_reason_fires_in_its_unit_alone() {
     crate::port::assert_eq(feature(eb_forward(), 3), er_forward(), "counter(pages) or target-*() in content");
     crate::port::assert_eq(feature(eb_link(), 3), er_link(), "an internal link");

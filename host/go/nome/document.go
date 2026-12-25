@@ -3583,20 +3583,24 @@ func (e *Engine) emitStage(p *Projection, d *Document, sink *streamSink) int32 {
 			cutProbe(d, freed)
 		}
 	}
-	var ctl port.Cells
+	var ctl, pcarry, wmarks, wmbytes port.Cells
 	var arenas [8]port.Cells
 	st, pdf := &ctl, &arenas
+	carry, marks, mbytes := &pcarry, &wmarks, &wmbytes
 	windowed := d.gens != nil && d.gens.window != nil
 	if windowed {
 		// D1884: and the held file's prefix, which kin leaves in `out`
 		// after a window that is not the last when the file is held.
 		st, pdf, out = &d.gens.window.st, &d.gens.window.pdf, &d.gens.window.held
+		// D1899, D1900: EW5's carried strings and its bookmark records.
+		carry, marks, mbytes = &d.gens.window.carry, &d.gens.window.marks, &d.gens.window.mbytes
 	}
 	answer := emitfile.EfStep(paint.steps, paint.colours, paint.borders, paint.radii,
 		paint.images, paint.lattice, paint.index, p.placed, p.windows, p.frags,
 		p.texts, p.runs, p.mode, p.geo, p.prog, p.Pages(), pictures, p.svg, bgBase, faces,
 		p.uni, d.boxes, d.Nodes, d.Attrs, d.Text, t, r, []byte(d.baseURL()), d.linkRows, paint.tags, out, rasterBudget, d.cw[8], job,
-		d.boxKids, d.pgen, d.gcx, p.state, paint.plan, d.utSizes, d.utLens, st, &pdf[0], &pdf[1], &pdf[2], &pdf[3], &pdf[4], &pdf[5], &pdf[6], &pdf[7])
+		d.boxKids, d.pgen, d.gcx, p.state, paint.plan, d.utSizes, d.utLens, st, &pdf[0], &pdf[1], &pdf[2], &pdf[3], &pdf[4], &pdf[5], &pdf[6], &pdf[7],
+		carry, marks, mbytes)
 	// With no execution frame the port installed nothing and the file is
 	// still in `out`. A window's `out` is the held prefix kin keeps for the
 	// next window (D1884): the last one's `ef-sink-rest` drains it.
@@ -3802,17 +3806,17 @@ func (e *Engine) projectOnce(d *Document, m Medium) *Projection {
 	if d.renderOwned {
 		owned = 1
 	}
-	var ctl, summary port.Cells
-	st, sum := &ctl, &summary
+	var ctl, summary, pcarry port.Cells
+	st, sum, carry := &ctl, &summary, &pcarry
 	if d.gens != nil && d.gens.window != nil {
-		st, sum = &d.gens.window.st, &d.gens.window.summary
+		st, sum, carry = &d.gens.window.st, &d.gens.window.summary, &d.gens.window.carry
 	}
 	projloop.PjStep(d.boxes, d.boxKids, d.Nodes, d.Attrs, d.Text, t, r, sz, l,
 		d.wmTable(), imgs, faces, fdesc, fspan, facts, model, brk,
 		names, gtext, d.autoBlock, d.linkRows, frags,
 		placed, windows, texts, runs, uni, out, info, d.cw[8], d.cdt, d.cw[3],
 		d.cw[4], d.pgen, d.pimg, d.gcx, d.style, d.styleIndex, d.cnames, d.ctext, geo, rootBox, m.Inline, m.FirstRoom, m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize,
-		d.utShare[1], d.cfg.ViewportWidth, d.cfg.ViewportHeight, d.vp, d.cssImageTable(), skeys, spics, owned, st, sum)
+		d.utShare[1], d.cfg.ViewportWidth, d.cfg.ViewportHeight, d.vp, d.cssImageTable(), skeys, spics, owned, st, sum, carry)
 	if d.gens != nil && d.gens.window != nil {
 		d.gens.window.uni = uni
 	}

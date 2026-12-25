@@ -178,7 +178,8 @@ public final class Projection {
             in.images, in.lattice, in.index, placed, windows, frags, texts, runs,
             mode, geo, prog, pages, pictures, svg, bgBase, faces, uni, boxes, nodes, attrs, text,
             t, rows, baseurl, links, in.tags, out, rasterBudget, preferences, job, kids, pgen, gcx, state, in.plan, sizes, lens,
-            win.st, win.index, win.sizes, win.sheets, win.xref, win.pics, win.seen, win.pairs, win.map);
+            win.st, win.index, win.sizes, win.sheets, win.xref, win.pics, win.seen, win.pairs, win.map,
+            Port.newCells(), Port.newCells(), Port.newCells());
     }
 
     void prepareSVG(Engine e,Document d) {

@@ -287,6 +287,35 @@
     (if (!= (unit-why units k) 0) (return -1))
     (return (unit-why units (+ k 1)))))
 
+(deftest test-a-running-element-is-a-reason-out-of-the-flow
+  (comment "EW7 (D1899): a running element is `none` in the display arena")
+  (comment "(no box in the flow) and rides with the unit before it, whose")
+  (comment "reason it is; a `display: none` element without one is none.")
+  (let [^Cells tt (new-cells) ^Cells sums (new-cells) ^Cells units (new-cells) ^Cells skel (new-cells)
+        ^Cells out (new-cells) ^Cells t2 (new-cells) ^Cells s2 (new-cells) ^Cells u2 (new-cells)
+        ^Cells k2 (new-cells) ^Cells o2 (new-cells)]
+    (let [^I32 html (ew-push tt -1 (ec-block) 0 0) ^I32 body (ew-push tt html (ec-block) 0 0)
+          ^I32 a (ew-push tt body (ec-block) 0 0)]
+      (ew-push tt a (ec-text) 0 300)
+      (let [^I32 run (ew-push tt body (ec-none) (eb-strings) 0)]
+        (ew-push tt run (ec-text) 0 20))
+      (let [^I32 b (ew-push tt body (ec-block) 0 0)]
+        (ew-push tt b (ec-text) 0 300))
+      (ew-close tt))
+    (census tt sums units skel out 0 10000 0)
+    (assert-eq (quot (cells-len units) (ew-unit-stride)) 2 "the running element starts no unit")
+    (assert-eq (unit-why units 0) (er-strings) "it is the reason of the unit it rides with")
+    (assert-eq (unit-why units 1) 0 "and not the next one's")
+    (let [^I32 html2 (ew-push t2 -1 (ec-block) 0 0) ^I32 body2 (ew-push t2 html2 (ec-block) 0 0)
+          ^I32 a2 (ew-push t2 body2 (ec-block) 0 0)]
+      (ew-push t2 a2 (ec-text) 0 300)
+      (ew-push t2 body2 (ec-none) 0 0)
+      (let [^I32 b2 (ew-push t2 body2 (ec-block) 0 0)]
+        (ew-push t2 b2 (ec-text) 0 300))
+      (ew-close t2))
+    (census t2 s2 u2 k2 o2 0 10000 0)
+    (assert-eq (unit-why u2 0) 0 "a hidden element without one is no reason")))
+
 (deftest test-each-feature-reason-fires-in-its-unit-alone
   (assert-eq (feature (eb-forward) 3) (er-forward) "counter(pages) or target-*() in content")
   (assert-eq (feature (eb-link) 3) (er-link) "an internal link")

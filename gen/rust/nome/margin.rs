@@ -1695,6 +1695,173 @@ pub fn mg_string_of(b: &[u8], toks: &mut crate::port::Cells, t: i32, page: i32, 
     // `mg-string-of-in` with no group index.
     return mg_string_of_in(b, toks, t, page, str, snames, svals, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), out, &mut crate::port::Cells::new());
 }
+pub fn mg_carry_open(mut carry: &mut crate::port::Cells) -> i32 {
+    // A render's carry, empty: the loop opens one at each pass.
+    crate::port::cells_drop(carry, 0);
+    crate::port::cells_push(carry, 1);
+    crate::port::cells_push(carry, 0);
+    return 0;
+}
+pub fn mg_carry_in_end(carry: &mut crate::port::Cells) -> i32 {
+    return 2 + crate::port::cells_at(carry, 1);
+}
+pub fn mg_carry_commit(mut carry: &mut crate::port::Cells) -> i32 {
+    // What left the committed window enters the next one.
+    if crate::port::cells_len(carry) < 2 {
+        return 0;
+    }
+    let at: i32 = mg_carry_in_end(carry);
+    let n: i32 = crate::port::cells_len(carry) - at;
+    let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_append(tmp, carry, at, n);
+    crate::port::cells_drop(carry, 2);
+    crate::port::cells_append(carry, tmp, 0, n);
+    crate::port::cells_set(carry, 1, n);
+    return n;
+}
+pub fn mg_carry_entries(carry: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // How many entries cells [from, to) hold (-1 when they do not
+    // parse: a law's check).
+    let mut i: i32 = from;
+    let mut n: i32 = 0;
+    while i < to {
+        let nl: i32 = crate::port::cells_at(carry, i + 1);
+        if (nl < 0) || ((i + (2 + nl)) > to) {
+            return -1;
+        }
+        let vi: i32 = i + (2 + nl);
+        let vl: i32 = crate::port::cells_at(carry, vi);
+        if (vl < 0) || ((vi + (1 + vl)) > to) {
+            return -1;
+        }
+        i = vi + (1 + vl);
+        n += 1;
+    }
+    return n;
+}
+pub fn mg_strings_carried(carry: &mut crate::port::Cells, skip: i32, mut str: &mut crate::port::Cells, mut snames: &mut crate::port::Cells, mut svals: &mut crate::port::Cells) -> i32 {
+    // A window's assignment table as the whole document's for its
+    // committed pages (above): the carried rows at page -1, then the
+    // window's rows on page `skip` and after. Answers the rows.
+    if crate::port::cells_len(carry) == 0 {
+        return crate::port::cells_len(str) / mg_str_stride();
+    }
+    let nstr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let inend: i32 = mg_carry_in_end(carry);
+    let mut i: i32 = 2;
+    let nr: i32 = crate::port::cells_len(str) / mg_str_stride();
+    let mut r: i32 = 0;
+    while i < inend {
+        let kind: i32 = crate::port::cells_at(carry, i);
+        let nl: i32 = crate::port::cells_at(carry, i + 1);
+        let nat: i32 = crate::port::cells_len(snames);
+        let vi: i32 = i + (2 + nl);
+        let vl: i32 = crate::port::cells_at(carry, vi);
+        let vat: i32 = crate::port::cells_len(svals);
+        if kind == 0 {
+            crate::port::cells_append(snames, carry, i + 2, nl);
+            crate::port::cells_append(svals, carry, vi + 1, vl);
+            crate::port::cells_push(nstr, -1);
+            crate::port::cells_push(nstr, -1);
+            crate::port::cells_push(nstr, 0);
+            crate::port::cells_push(nstr, nat);
+            crate::port::cells_push(nstr, nl);
+            crate::port::cells_push(nstr, vat);
+            crate::port::cells_push(nstr, vl);
+        }
+        i = vi + (1 + vl);
+    }
+    while r < nr {
+        if crate::port::cells_at(str, (r * mg_str_stride()) + 1) >= skip {
+            crate::port::cells_append(nstr, str, r * mg_str_stride(), mg_str_stride());
+        }
+        r += 1;
+    }
+    crate::port::cells_drop(str, 0);
+    crate::port::cells_append(str, nstr, 0, crate::port::cells_len(nstr));
+    return crate::port::cells_len(str) / mg_str_stride();
+}
+pub(crate) fn mg_same_name(str: &mut crate::port::Cells, snames: &mut crate::port::Cells, a: i32, b: i32) -> i32 {
+    let aat: i32 = crate::port::cells_at(str, (a * mg_str_stride()) + 3);
+    let al: i32 = crate::port::cells_at(str, (a * mg_str_stride()) + 4);
+    let bat: i32 = crate::port::cells_at(str, (b * mg_str_stride()) + 3);
+    let bl: i32 = crate::port::cells_at(str, (b * mg_str_stride()) + 4);
+    let mut q: i32 = 0;
+    if al != bl {
+        return 0;
+    }
+    while q < al {
+        if crate::port::cells_at(snames, aat + q) != crate::port::cells_at(snames, bat + q) {
+            return 0;
+        }
+        q += 1;
+    }
+    return 1;
+}
+pub fn mg_strings_exit(str: &mut crate::port::Cells, snames: &mut crate::port::Cells, svals: &mut crate::port::Cells, last: i32, mut carry: &mut crate::port::Cells) -> i32 {
+    // The OUT section: each name's exit value at page `last` (the last
+    // assignment in table order on it or before), in the order the
+    // names first appear. Answers the entries.
+    let nr: i32 = crate::port::cells_len(str) / mg_str_stride();
+    let firsts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lasts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let inend: i32 = mg_carry_in_end(carry);
+    let mut r: i32 = 0;
+    let mut g: i32 = 0;
+    crate::port::cells_drop(carry, inend);
+    while r < nr {
+        if crate::port::cells_at(str, (r * mg_str_stride()) + 1) <= last {
+            let mut found: i32 = -1;
+            let mut k: i32 = 0;
+            while (k < crate::port::cells_len(firsts)) && (found < 0) {
+                if mg_same_name(str, snames, crate::port::cells_at(firsts, k), r) == 1 {
+                    found = k;
+                }
+                k += 1;
+            }
+            if found < 0 {
+                crate::port::cells_push(firsts, r);
+                crate::port::cells_push(lasts, r);
+            } else {
+                crate::port::cells_set(lasts, found, r);
+            }
+        }
+        r += 1;
+    }
+    while g < crate::port::cells_len(lasts) {
+        let base: i32 = crate::port::cells_at(lasts, g) * mg_str_stride();
+        let nl: i32 = crate::port::cells_at(str, base + 4);
+        let vl: i32 = crate::port::cells_at(str, base + 6);
+        crate::port::cells_push(carry, 0);
+        crate::port::cells_push(carry, nl);
+        crate::port::cells_append(carry, snames, crate::port::cells_at(str, base + 3), nl);
+        crate::port::cells_push(carry, vl);
+        crate::port::cells_append(carry, svals, crate::port::cells_at(str, base + 5), vl);
+        g += 1;
+    }
+    return crate::port::cells_len(lasts);
+}
+pub fn mg_string_carried(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, gcx: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, sp: &mut crate::port::Cells, carry: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells, mut str: &mut crate::port::Cells, mut snames: &mut crate::port::Cells, mut svals: &mut crate::port::Cells) -> i32 {
+    // `mg-string-table`, as the whole document's for a window's
+    // committed pages when the loop carries (`mg-strings-carried`).
+    mg_string_table(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, sp, str, snames, svals);
+    if (crate::port::cells_len(carry) == 0) || (crate::port::cells_len(cursor_state) == 0) {
+        return crate::port::cells_len(str) / mg_str_stride();
+    }
+    return mg_strings_carried(carry, pl_skip(cursor_state), str, snames, svals);
+}
+pub fn mg_carry_out(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, gcx: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, sp: &mut crate::port::Cells, mut carry: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells) -> i32 {
+    // A window's OUT section once its pages are known: what enters the
+    // next window, the exit values at its last committed page.
+    if (crate::port::cells_len(carry) == 0) || (crate::port::cells_len(cursor_state) == 0) {
+        return 0;
+    }
+    let str: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let snames: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let svals: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    mg_string_carried(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, sp, carry, cursor_state, str, snames, svals);
+    return mg_strings_exit(str, snames, svals, pl_stop(cursor_state) - 1, carry);
+}
 pub(crate) fn mg_counter_text(b: &[u8], toks: &mut crate::port::Cells, t: i32, detail: i32, page: i32, total: i32, pgc: &mut crate::port::Cells, mut out: &mut crate::port::Cells, gcx: &mut crate::port::Cells) -> i32 {
     // A `counter()` or `counters()` item's text onto `out`: the page
     // counter's value or the page total, in the style its last
@@ -3726,7 +3893,7 @@ pub(crate) fn mg_pass_run(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: 
     }
     return drawn;
 }
-pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, mboxes: &mut crate::port::Cells, mkids: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut dtext: &mut crate::port::Cells, dpgen: &mut crate::port::Cells, dpimg: &mut crate::port::Cells, dimgs: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells, mut mkeys: &mut crate::port::Cells, sp: &mut crate::port::Cells, mut lag: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells) -> i32 {
+pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, mboxes: &mut crate::port::Cells, mkids: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut dtext: &mut crate::port::Cells, dpgen: &mut crate::port::Cells, dpimg: &mut crate::port::Cells, dimgs: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells, mut mkeys: &mut crate::port::Cells, sp: &mut crate::port::Cells, mut lag: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells, pcarry: &mut crate::port::Cells) -> i32 {
     // Every page's margin boxes, laid out and painted into `mtape`; the
     // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
     // the root element (the main document's), `rows` and `t` its
@@ -3777,7 +3944,8 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
         total = pl_total(cursor_state);
     }
     mg_running_table(dboxes, dnodes, t, rows, state, pages, sp, run, rnames);
-    mg_string_table(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, str, snames, svals);
+    // EW7 (a) (D1899): a window's named strings carried across its cut.
+    mg_string_carried(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, pcarry, cursor_state, str, snames, svals);
     mg_name_groups(run, mg_run_stride(), rnames, 0, rx);
     mg_name_groups(str, mg_str_stride(), snames, 1, sx);
     rn_cursor_begin(rc, crate::port::cells_at(rx, 0));

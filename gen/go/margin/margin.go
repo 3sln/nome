@@ -1774,6 +1774,189 @@ func MgStringOf(b []byte, toks *port.Cells, t int32, page int32, str *port.Cells
 	return MgStringOfIn(b, toks, t, page, str, snames, svals, port.NewCells(), port.NewCells(), out, port.NewCells())
 }
 
+func MgCarryOpen(carry *port.Cells) int32 {
+	// A render's carry, empty: the loop opens one at each pass.
+	port.CellsDrop(carry, 0)
+	port.CellsPush(carry, 1)
+	port.CellsPush(carry, 0)
+	return 0
+}
+
+func MgCarryInEnd(carry *port.Cells) int32 {
+	carryV := carry.V
+	return 2 + carryV[1]
+}
+
+func MgCarryCommit(carry *port.Cells) int32 {
+	// What left the committed window enters the next one.
+	if port.CellsLen(carry) < 2 {
+		return 0
+	}
+	var at int32 = MgCarryInEnd(carry)
+	var n int32 = port.CellsLen(carry) - at
+	var tmp *port.Cells = port.NewCells()
+	port.CellsAppend(tmp, carry, at, n)
+	port.CellsDrop(carry, 2)
+	port.CellsAppend(carry, tmp, 0, n)
+	port.CellsSet(carry, 1, n)
+	return n
+}
+
+func MgCarryEntries(carry *port.Cells, from int32, to int32) int32 {
+	carryV := carry.V
+	// How many entries cells [from, to) hold (-1 when they do not
+	// parse: a law's check).
+	var i int32 = from
+	var n int32 = 0
+	for i < to {
+		var nl int32 = carryV[i+1]
+		if (nl < 0) || ((i + (2 + nl)) > to) {
+			return -1
+		}
+		var vi int32 = i + (2 + nl)
+		var vl int32 = carryV[vi]
+		if (vl < 0) || ((vi + (1 + vl)) > to) {
+			return -1
+		}
+		i = vi + (1 + vl)
+		n += 1
+	}
+	return n
+}
+
+func MgStringsCarried(carry *port.Cells, skip int32, str *port.Cells, snames *port.Cells, svals *port.Cells) int32 {
+	// A window's assignment table as the whole document's for its
+	// committed pages (above): the carried rows at page -1, then the
+	// window's rows on page `skip` and after. Answers the rows.
+	if port.CellsLen(carry) == 0 {
+		return port.CellsLen(str) / MgStrStride()
+	}
+	var nstr *port.Cells = port.NewCells()
+	var inend int32 = MgCarryInEnd(carry)
+	var i int32 = 2
+	var nr int32 = port.CellsLen(str) / MgStrStride()
+	var r int32 = 0
+	for i < inend {
+		var kind int32 = port.CellsAt(carry, i)
+		var nl int32 = port.CellsAt(carry, i+1)
+		var nat int32 = port.CellsLen(snames)
+		var vi int32 = i + (2 + nl)
+		var vl int32 = port.CellsAt(carry, vi)
+		var vat int32 = port.CellsLen(svals)
+		if kind == 0 {
+			port.CellsAppend(snames, carry, i+2, nl)
+			port.CellsAppend(svals, carry, vi+1, vl)
+			port.CellsPush(nstr, -1)
+			port.CellsPush(nstr, -1)
+			port.CellsPush(nstr, 0)
+			port.CellsPush(nstr, nat)
+			port.CellsPush(nstr, nl)
+			port.CellsPush(nstr, vat)
+			port.CellsPush(nstr, vl)
+		}
+		i = vi + (1 + vl)
+	}
+	for r < nr {
+		if port.CellsAt(str, (r*MgStrStride())+1) >= skip {
+			port.CellsAppend(nstr, str, r*MgStrStride(), MgStrStride())
+		}
+		r += 1
+	}
+	port.CellsDrop(str, 0)
+	port.CellsAppend(str, nstr, 0, port.CellsLen(nstr))
+	return port.CellsLen(str) / MgStrStride()
+}
+
+func mgSameName(str *port.Cells, snames *port.Cells, a int32, b int32) int32 {
+	strV := str.V
+	snamesV := snames.V
+	var aat int32 = strV[(a*MgStrStride())+3]
+	var al int32 = strV[(a*MgStrStride())+4]
+	var bat int32 = strV[(b*MgStrStride())+3]
+	var bl int32 = strV[(b*MgStrStride())+4]
+	var q int32 = 0
+	if al != bl {
+		return 0
+	}
+	for q < al {
+		if snamesV[aat+q] != snamesV[bat+q] {
+			return 0
+		}
+		q += 1
+	}
+	return 1
+}
+
+func MgStringsExit(str *port.Cells, snames *port.Cells, svals *port.Cells, last int32, carry *port.Cells) int32 {
+	strV := str.V
+	// The OUT section: each name's exit value at page `last` (the last
+	// assignment in table order on it or before), in the order the
+	// names first appear. Answers the entries.
+	var nr int32 = int32(len(strV)) / MgStrStride()
+	var firsts *port.Cells = port.NewCells()
+	var lasts *port.Cells = port.NewCells()
+	var inend int32 = MgCarryInEnd(carry)
+	var r int32 = 0
+	var g int32 = 0
+	port.CellsDrop(carry, inend)
+	for r < nr {
+		if strV[(r*MgStrStride())+1] <= last {
+			var found int32 = -1
+			var k int32 = 0
+			for (k < port.CellsLen(firsts)) && (found < 0) {
+				if mgSameName(str, snames, port.CellsAt(firsts, k), r) == 1 {
+					found = k
+				}
+				k += 1
+			}
+			if found < 0 {
+				port.CellsPush(firsts, r)
+				port.CellsPush(lasts, r)
+			} else {
+				port.CellsSet(lasts, found, r)
+			}
+		}
+		r += 1
+	}
+	for g < port.CellsLen(lasts) {
+		var base int32 = port.CellsAt(lasts, g) * MgStrStride()
+		var nl int32 = strV[base+4]
+		var vl int32 = strV[base+6]
+		port.CellsPush(carry, 0)
+		port.CellsPush(carry, nl)
+		port.CellsAppend(carry, snames, strV[base+3], nl)
+		port.CellsPush(carry, vl)
+		port.CellsAppend(carry, svals, strV[base+5], vl)
+		g += 1
+	}
+	return port.CellsLen(lasts)
+}
+
+func MgStringCarried(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, gcx *port.Cells, t []byte, rows *port.Cells, state *port.Cells, pages int32, sp *port.Cells, carry *port.Cells, cursorState *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells) int32 {
+	cursorStateV := cursorState.V
+	// `mg-string-table`, as the whole document's for a window's
+	// committed pages when the loop carries (`mg-strings-carried`).
+	MgStringTable(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, sp, str, snames, svals)
+	if (port.CellsLen(carry) == 0) || (int32(len(cursorStateV)) == 0) {
+		return port.CellsLen(str) / MgStrStride()
+	}
+	return MgStringsCarried(carry, pull.PlSkip(cursorState), str, snames, svals)
+}
+
+func MgCarryOut(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, gcx *port.Cells, t []byte, rows *port.Cells, state *port.Cells, pages int32, sp *port.Cells, carry *port.Cells, cursorState *port.Cells) int32 {
+	cursorStateV := cursorState.V
+	// A window's OUT section once its pages are known: what enters the
+	// next window, the exit values at its last committed page.
+	if (port.CellsLen(carry) == 0) || (int32(len(cursorStateV)) == 0) {
+		return 0
+	}
+	var str *port.Cells = port.NewCells()
+	var snames *port.Cells = port.NewCells()
+	var svals *port.Cells = port.NewCells()
+	MgStringCarried(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, sp, carry, cursorState, str, snames, svals)
+	return MgStringsExit(str, snames, svals, pull.PlStop(cursorState)-1, carry)
+}
+
 func mgCounterText(b []byte, toks *port.Cells, t int32, detail int32, page int32, total int32, pgc *port.Cells, out *port.Cells, gcx *port.Cells) int32 {
 	toksV := toks.V
 	// A `counter()` or `counters()` item's text onto `out`: the page
@@ -3907,7 +4090,7 @@ func mgPassRun(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cell
 	return drawn
 }
 
-func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, state *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, sp *port.Cells, lag *port.Cells, cursorState *port.Cells) int32 {
+func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, state *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, sp *port.Cells, lag *port.Cells, cursorState *port.Cells, pcarry *port.Cells) int32 {
 	cursorStateV := cursorState.V
 	// Every page's margin boxes, laid out and painted into `mtape`; the
 	// ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
@@ -3959,7 +4142,8 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 		total = pull.PlTotal(cursorState)
 	}
 	MgRunningTable(dboxes, dnodes, t, rows, state, pages, sp, run, rnames)
-	MgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, str, snames, svals)
+	// EW7 (a) (D1899): a window's named strings carried across its cut.
+	MgStringCarried(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, pcarry, cursorState, str, snames, svals)
 	MgNameGroups(run, MgRunStride(), rnames, 0, rx)
 	MgNameGroups(str, MgStrStride(), snames, 1, sx)
 	running.RnCursorBegin(rc, port.CellsAt(rx, 0))

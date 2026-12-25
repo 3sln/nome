@@ -153,4 +153,127 @@ public static class Ewlooptest {
         Cursor(st, 1, 2, 2);
         Port.AssertEq(Emitfile.EfPlainCollision(sim4, c, st), -1, "the bodies end with 5, the margins start with 6");
     }
+    internal static int Srow(Port.Cells str, Port.Cells snames, Port.Cells svals, int page, int leads, int name, int v) {
+        Port.CellsPush(str, 0);
+        Port.CellsPush(str, page);
+        Port.CellsPush(str, leads);
+        Port.CellsPush(str, Port.CellsLen(snames));
+        Port.CellsPush(str, 1);
+        Port.CellsPush(str, Port.CellsLen(svals));
+        Port.CellsPush(str, 1);
+        Port.CellsPush(snames, name);
+        Port.CellsPush(svals, v);
+        return 0;
+    }
+    internal static int WholeRows(Port.Cells str, Port.Cells snames, Port.Cells svals, int from, int to, int shift) {
+        // The whole document's rows on pages [from, to], their pages less `shift`.
+        Port.Cells w = Port.NewCells();
+        int i = 0;
+        Port.CellsPush(w, 0);
+        Port.CellsPush(w, 1);
+        Port.CellsPush(w, 97);
+        Port.CellsPush(w, 65);
+        Port.CellsPush(w, 1);
+        Port.CellsPush(w, 0);
+        Port.CellsPush(w, 98);
+        Port.CellsPush(w, 66);
+        Port.CellsPush(w, 3);
+        Port.CellsPush(w, 1);
+        Port.CellsPush(w, 97);
+        Port.CellsPush(w, 67);
+        Port.CellsPush(w, 3);
+        Port.CellsPush(w, 0);
+        Port.CellsPush(w, 97);
+        Port.CellsPush(w, 68);
+        Port.CellsPush(w, 4);
+        Port.CellsPush(w, 0);
+        Port.CellsPush(w, 98);
+        Port.CellsPush(w, 69);
+        Port.CellsPush(w, 6);
+        Port.CellsPush(w, 1);
+        Port.CellsPush(w, 97);
+        Port.CellsPush(w, 70);
+        Port.CellsPush(w, 6);
+        Port.CellsPush(w, 0);
+        Port.CellsPush(w, 98);
+        Port.CellsPush(w, 71);
+        Port.CellsPush(w, 8);
+        Port.CellsPush(w, 1);
+        Port.CellsPush(w, 98);
+        Port.CellsPush(w, 72);
+        while (i < Port.CellsLen(w)) {
+            int pg = Port.CellsAt(w, i);
+            if ((pg >= from) && (pg <= to)) {
+                Srow(str, snames, svals, pg - shift, Port.CellsAt(w, i + 1), Port.CellsAt(w, i + 2), Port.CellsAt(w, i + 3));
+            }
+            i += 4;
+        }
+        return Port.CellsLen(str) / Margin.MgStrStride();
+    }
+    internal static int Pick(Port.Cells str, Port.Cells snames, Port.Cells svals, int name, int page, int which) {
+        // `rn-of` among name's rows: the value's code point, -1 for none.
+        Port.Cells tab = Port.NewCells();
+        int r = 0;
+        int n = Port.CellsLen(str) / Margin.MgStrStride();
+        while (r < n) {
+            int b = r * Margin.MgStrStride();
+            if ((Port.CellsAt(str, b + 4) == 1) && (Port.CellsAt(snames, Port.CellsAt(str, b + 3)) == name)) {
+                Port.CellsPush(tab, Port.CellsAt(str, b + 1));
+                Port.CellsPush(tab, Port.CellsAt(str, b + 2));
+                Port.CellsPush(tab, Port.CellsAt(svals, Port.CellsAt(str, b + 5)));
+            }
+            r += 1;
+        }
+        return Running.RnOf(tab, page, which);
+    }
+    [Xunit.Fact]
+    public static void TestACarriedWindowAnswersEveryKeywordAsTheWhole() {
+        Port.Cells ws = Port.NewCells();
+        Port.Cells wn = Port.NewCells();
+        Port.Cells wv = Port.NewCells();
+        Port.Cells s1 = Port.NewCells();
+        Port.Cells n1 = Port.NewCells();
+        Port.Cells v1 = Port.NewCells();
+        Port.Cells s2 = Port.NewCells();
+        Port.Cells n2 = Port.NewCells();
+        Port.Cells v2 = Port.NewCells();
+        Port.Cells r2 = Port.NewCells();
+        Port.Cells rn2 = Port.NewCells();
+        Port.Cells rv2 = Port.NewCells();
+        Port.Cells carry = Port.NewCells();
+        int p = 1;
+        int same = 1;
+        int bare = 1;
+        WholeRows(ws, wn, wv, 0, 9, 0);
+        Margin.MgCarryOpen(carry);
+        WholeRows(s1, n1, v1, 0, 6, 0);
+        Port.AssertEq(Margin.MgStringsCarried(carry, 0, s1, n1, v1), 7, "an empty IN: window 1 keeps its rows");
+        Port.AssertEq(Margin.MgStringsExit(s1, n1, v1, 4, carry), 2, "both names leave window 1");
+        Margin.MgCarryCommit(carry);
+        int inend = Margin.MgCarryInEnd(carry);
+        Port.AssertEq(Margin.MgCarryEntries(carry, 2, inend), 2, "and enter window 2");
+        WholeRows(s2, n2, v2, 4, 9, 4);
+        WholeRows(r2, rn2, rv2, 4, 9, 4);
+        Margin.MgStringsCarried(carry, 1, s2, n2, v2);
+        while (p < 6) {
+            int w = 0;
+            while (w < 4) {
+                if (Pick(s2, n2, v2, 97, p, w) != Pick(ws, wn, wv, 97, p + 4, w)) {
+                    same = 0;
+                }
+                if (Pick(s2, n2, v2, 98, p, w) != Pick(ws, wn, wv, 98, p + 4, w)) {
+                    same = 0;
+                }
+                if (Pick(r2, rn2, rv2, 97, p, w) != Pick(ws, wn, wv, 97, p + 4, w)) {
+                    bare = 0;
+                }
+                w += 1;
+            }
+            p += 1;
+        }
+        Port.AssertEq(same, 1, "every keyword on every committed page: the whole's");
+        Port.AssertEq(bare, 0, "the window's own rows alone are not");
+        Port.AssertEq(Pick(s2, n2, v2, 97, 1, 0), 68, "page 5 enters with the last assignment of page 3");
+        Port.AssertEq(Pick(s2, n2, v2, 98, 1, 0), 69, "and the skipped page's own");
+    }
 }

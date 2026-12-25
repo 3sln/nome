@@ -78,6 +78,10 @@
 (defn ^:pub ^I32 eb-fixed [] (return 4))
 (defn ^:pub ^I32 eb-float [] (return 8))
 (defn ^:pub ^I32 eb-page-float [] (return 16))
+;; `eb-strings`: a running element (`position: running()`). EW7 (D1899,
+;; D1900) carries a `string-set` and a bookmark across a cut, so the hosts no
+;; longer set it for them (it was all three, D1869); `er-strings` is now the
+;; running elements' alone.
 (defn ^:pub ^I32 eb-strings [] (return 32))
 (defn ^:pub ^I32 eb-forward [] (return 64))
 (defn ^:pub ^I32 eb-link [] (return 128))
@@ -374,7 +378,14 @@
 
 (defn ^:pub ^I32 ew-node-reasons [^Cells tree ^Cells sums ^I32 spine ^I32 i]
   (comment "One rendered node's reasons, wherever it is.")
-  (if (== (ew-live sums i) 0) (return 0))
+  (comment "EW7 (D1899): A RUNNING ELEMENT generates no box in the flow, so")
+  (comment "the display arena has it `none` and it is not live, but a margin")
+  (comment "box draws it: its `eb-strings` is its reason all the same (the")
+  (comment "census missed every one until now: D1869's reason 64 was the")
+  (comment "headings' bookmarks and `string-set`s alone).")
+  (if (== (ew-live sums i) 0)
+    (do (if (> (bit-and (ew-at tree i (ew-f-bits)) (eb-strings)) 0) (return (er-strings)))
+        (return 0)))
   (let [^I32 b (ew-at tree i (ew-f-bits)) ^:mut ^I32 why 0]
     (if (> (bit-and b (eb-forward)) 0) (set why (bit-or why (er-forward))))
     (if (> (bit-and b (eb-link)) 0) (set why (bit-or why (er-link))))

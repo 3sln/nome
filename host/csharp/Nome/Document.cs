@@ -1018,7 +1018,8 @@ public sealed class Document {
             windows, texts, runs, uni, outp, info, cw[8], cdt, cw[3], cw[4], pgen, pimg, gcx, Style, StyleIndex, Cnames, Ctext, geo, boxRoot, m.Inline, m.FirstRoom,
             m.NextRoom, m.Mode, m.Dir, Cfg.RootFontSize, utShare[1], Cfg.ViewportWidth,
             Cfg.ViewportHeight, vp, CssImageTable(), shapeKeys, ShapePictures(shapeKeys), RenderOwned ? 1 : 0,
-            win == null ? Nome.Port.NewCells() : win.st, win == null ? Nome.Port.NewCells() : win.summary);
+            win == null ? Nome.Port.NewCells() : win.st, win == null ? Nome.Port.NewCells() : win.summary,
+            Nome.Port.NewCells());
         return Nome.Emitfile.EfSvgRequest(imgs,CssImageTable());
     }
 

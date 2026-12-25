@@ -252,6 +252,10 @@ type genWindow struct {
 	// uni: the last projection's glyph pairs, which EW5's loop merges as
 	// the writer will (D1898).
 	uni *port.Cells
+	// carry: EW5's named strings across a cut (D1899, `mg-carry-*`), empty
+	// on every other windowed render; marks, mbytes: its bookmark records
+	// gathered by window for the file's end (D1900).
+	carry, marks, mbytes port.Cells
 }
 
 func (w *genWindow) close(tag string, report bool) {

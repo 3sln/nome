@@ -615,7 +615,15 @@ func ewCb(tree *port.Cells, i int32) int32 {
 
 func EwNodeReasons(tree *port.Cells, sums *port.Cells, spine int32, i int32) int32 {
 	// One rendered node's reasons, wherever it is.
+	// EW7 (D1899): A RUNNING ELEMENT generates no box in the flow, so
+	// the display arena has it `none` and it is not live, but a margin
+	// box draws it: its `eb-strings` is its reason all the same (the
+	// census missed every one until now: D1869's reason 64 was the
+	// headings' bookmarks and `string-set`s alone).
 	if EwLive(sums, i) == 0 {
+		if (EwAt(tree, i, EwFBits()) & EbStrings()) > 0 {
+			return ErStrings()
+		}
 		return 0
 	}
 	var b int32 = EwAt(tree, i, EwFBits())

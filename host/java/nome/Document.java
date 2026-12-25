@@ -925,7 +925,8 @@ public final class Document {
             windows, texts, runs, uni, out, info, cw[8], cdt, cw[3], cw[4], pgen, pimg, gcx, style, styleIndex, cnames, ctext, geo, boxRoot, m.inline, m.firstRoom,
             m.nextRoom, m.mode, m.dir, cfg.rootFontSize, utShare[1], cfg.viewportWidth,
             cfg.viewportHeight, vp, cssImageTable(), shapeKeys, shapePictures(shapeKeys), renderOwned ? 1 : 0,
-            win == null ? Port.newCells() : win.st, win == null ? Port.newCells() : win.summary);
+            win == null ? Port.newCells() : win.st, win == null ? Port.newCells() : win.summary,
+            Port.newCells());
         return Emitfile.efSvgRequest(imgs,cssImageTable());
     }
 

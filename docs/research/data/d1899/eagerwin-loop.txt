@@ -1,0 +1,65 @@
+summary: inputs, admitted, windowed (1-page / 2-page windows), cuts (windows - 1, summed), PDFs equal; production route (threshold 0) equal to whole
+  tracked  inputs 1527, admitted 799, windowed 176 / 176, cuts 0 / 0, equal 176 / 176, routed equal 1527
+  small    inputs 200, admitted 200, windowed 100 / 100, cuts 0 / 0, equal 100 / 100, routed equal 200
+  ledger   inputs 4, admitted 4, windowed 0 / 4, cuts 0 / 1299, equal 0 / 4, routed equal 4
+  book     inputs 9, admitted 9, windowed 0 / 0, cuts 0 / 0, equal 0 / 0, routed equal 9
+  block    inputs 11, admitted 11, windowed 11 / 11, cuts 158 / 137, equal 11 / 11, routed equal 11
+loop-rust	test/acceptance/aligninput/values.html	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true	
+summary (Rust): inputs, admitted, windowed (1-page / 2-page windows), PDFs equal; production route (threshold 0) equal to whole
+  tracked  inputs 1527, admitted 799, windowed 176 / 176, equal 176 / 176, routed equal 1527
+  small    inputs 200, admitted 200, windowed 100 / 100, equal 100 / 100, routed equal 200
+  ledger   inputs 4, admitted 4, windowed 0 / 4, equal 0 / 4, routed equal 4
+  book     inputs 9, admitted 9, windowed 0 / 0, equal 0 / 0, routed equal 9
+  block    inputs 11, admitted 11, windowed 11 / 11, equal 11 / 11, routed equal 11
+rc=0
+exit 0
+
+rows (ledger, book, block; both arms):
+loop	ledger/200-auto	admitted=true	windows1=0	windows2=83	equal=true,true	routed=true
+loop	ledger/200-fixed	admitted=true	windows1=0	windows2=113	equal=true,true	routed=true
+loop	ledger/200-declared	admitted=true	windows1=0	windows2=119	equal=true,true	routed=true
+loop	ledger/2000-auto	admitted=true	windows1=0	windows2=988	equal=true,true	routed=true
+loop	book/3	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true
+loop	book/6	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true
+loop	book/12	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true
+loop	book/24	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true
+loop	book/48	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true
+loop	book/96	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true
+loop	book/192	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true
+loop	realistic/24	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true
+loop	realistic/96	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true
+loop	block/div	admitted=true	windows1=12	windows2=10	equal=true,true	routed=true
+loop	block/div-page	admitted=true	windows1=16	windows2=15	equal=true,true	routed=true
+loop	block/div-total	admitted=true	windows1=13	windows2=14	equal=true,true	routed=true
+loop	block/div-glyph	admitted=true	windows1=13	windows2=14	equal=true,true	routed=true
+loop	block/div-end-margin	admitted=true	windows1=11	windows2=11	equal=true,true	routed=true
+loop	block/p	admitted=true	windows1=1	windows2=1	equal=true,true	routed=true
+loop	block/section	admitted=true	windows1=18	windows2=16	equal=true,true	routed=true
+loop	block/forced	admitted=true	windows1=51	windows2=34	equal=true,true	routed=true
+loop	block/strings	admitted=true	windows1=9	windows2=8	equal=true,true	routed=true
+loop	block/strings-sparse	admitted=true	windows1=16	windows2=15	equal=true,true	routed=true
+loop	block/outline	admitted=true	windows1=9	windows2=10	equal=true,true	routed=true
+loop-rust	ledger/200-auto	admitted=true	windows1=0	windows2=83	equal=true,true	routed=true
+loop-rust	ledger/200-fixed	admitted=true	windows1=0	windows2=113	equal=true,true	routed=true
+loop-rust	ledger/200-declared	admitted=true	windows1=0	windows2=119	equal=true,true	routed=true
+loop-rust	ledger/2000-auto	admitted=true	windows1=0	windows2=988	equal=true,true	routed=true
+loop-rust	book/3	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true
+loop-rust	book/6	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true
+loop-rust	book/12	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true
+loop-rust	book/24	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true
+loop-rust	book/48	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true
+loop-rust	book/96	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true
+loop-rust	book/192	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true
+loop-rust	realistic/24	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true
+loop-rust	realistic/96	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true
+loop-rust	block/div	admitted=true	windows1=12	windows2=10	equal=true,true	routed=true
+loop-rust	block/div-page	admitted=true	windows1=16	windows2=15	equal=true,true	routed=true
+loop-rust	block/div-total	admitted=true	windows1=13	windows2=14	equal=true,true	routed=true
+loop-rust	block/div-glyph	admitted=true	windows1=13	windows2=14	equal=true,true	routed=true
+loop-rust	block/div-end-margin	admitted=true	windows1=11	windows2=11	equal=true,true	routed=true
+loop-rust	block/p	admitted=true	windows1=1	windows2=1	equal=true,true	routed=true
+loop-rust	block/section	admitted=true	windows1=18	windows2=16	equal=true,true	routed=true
+loop-rust	block/forced	admitted=true	windows1=51	windows2=34	equal=true,true	routed=true
+loop-rust	block/strings	admitted=true	windows1=9	windows2=8	equal=true,true	routed=true
+loop-rust	block/strings-sparse	admitted=true	windows1=16	windows2=15	equal=true,true	routed=true
+loop-rust	block/outline	admitted=true	windows1=9	windows2=10	equal=true,true	routed=true

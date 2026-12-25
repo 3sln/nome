@@ -3,8 +3,10 @@
 
 use crate::nome::eagerwin::*;
 use crate::nome::emitfile::*;
+use crate::nome::margin::*;
 use crate::nome::pjwindow::*;
 use crate::nome::pull::*;
+use crate::nome::running::*;
 use crate::nome::settings::*;
 use crate::nome::textpass::*;
 
@@ -155,4 +157,127 @@ fn test_two_windows_merged_are_one_window_of_both() {
     ef_plain_collision(sim4, a, st);
     cursor(st, 1, 2, 2);
     crate::port::assert_eq(ef_plain_collision(sim4, c, st), -1, "the bodies end with 5, the margins start with 6");
+}
+pub(crate) fn srow(mut str: &mut crate::port::Cells, mut snames: &mut crate::port::Cells, mut svals: &mut crate::port::Cells, page: i32, leads: i32, name: i32, v: i32) -> i32 {
+    crate::port::cells_push(str, 0);
+    crate::port::cells_push(str, page);
+    crate::port::cells_push(str, leads);
+    crate::port::cells_push(str, crate::port::cells_len(snames));
+    crate::port::cells_push(str, 1);
+    crate::port::cells_push(str, crate::port::cells_len(svals));
+    crate::port::cells_push(str, 1);
+    crate::port::cells_push(snames, name);
+    crate::port::cells_push(svals, v);
+    return 0;
+}
+pub(crate) fn whole_rows(mut str: &mut crate::port::Cells, mut snames: &mut crate::port::Cells, mut svals: &mut crate::port::Cells, from: i32, to: i32, shift: i32) -> i32 {
+    // The whole document's rows on pages [from, to], their pages less `shift`.
+    let w: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    crate::port::cells_push(w, 0);
+    crate::port::cells_push(w, 1);
+    crate::port::cells_push(w, 97);
+    crate::port::cells_push(w, 65);
+    crate::port::cells_push(w, 1);
+    crate::port::cells_push(w, 0);
+    crate::port::cells_push(w, 98);
+    crate::port::cells_push(w, 66);
+    crate::port::cells_push(w, 3);
+    crate::port::cells_push(w, 1);
+    crate::port::cells_push(w, 97);
+    crate::port::cells_push(w, 67);
+    crate::port::cells_push(w, 3);
+    crate::port::cells_push(w, 0);
+    crate::port::cells_push(w, 97);
+    crate::port::cells_push(w, 68);
+    crate::port::cells_push(w, 4);
+    crate::port::cells_push(w, 0);
+    crate::port::cells_push(w, 98);
+    crate::port::cells_push(w, 69);
+    crate::port::cells_push(w, 6);
+    crate::port::cells_push(w, 1);
+    crate::port::cells_push(w, 97);
+    crate::port::cells_push(w, 70);
+    crate::port::cells_push(w, 6);
+    crate::port::cells_push(w, 0);
+    crate::port::cells_push(w, 98);
+    crate::port::cells_push(w, 71);
+    crate::port::cells_push(w, 8);
+    crate::port::cells_push(w, 1);
+    crate::port::cells_push(w, 98);
+    crate::port::cells_push(w, 72);
+    while i < crate::port::cells_len(w) {
+        let pg: i32 = crate::port::cells_at(w, i);
+        if (pg >= from) && (pg <= to) {
+            srow(str, snames, svals, pg - shift, crate::port::cells_at(w, i + 1), crate::port::cells_at(w, i + 2), crate::port::cells_at(w, i + 3));
+        }
+        i += 4;
+    }
+    return crate::port::cells_len(str) / mg_str_stride();
+}
+pub(crate) fn pick(str: &mut crate::port::Cells, snames: &mut crate::port::Cells, svals: &mut crate::port::Cells, name: i32, page: i32, which: i32) -> i32 {
+    // `rn-of` among name's rows: the value's code point, -1 for none.
+    let tab: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut r: i32 = 0;
+    let n: i32 = crate::port::cells_len(str) / mg_str_stride();
+    while r < n {
+        let b: i32 = r * mg_str_stride();
+        if (crate::port::cells_at(str, b + 4) == 1) && (crate::port::cells_at(snames, crate::port::cells_at(str, b + 3)) == name) {
+            crate::port::cells_push(tab, crate::port::cells_at(str, b + 1));
+            crate::port::cells_push(tab, crate::port::cells_at(str, b + 2));
+            crate::port::cells_push(tab, crate::port::cells_at(svals, crate::port::cells_at(str, b + 5)));
+        }
+        r += 1;
+    }
+    return rn_of(tab, page, which);
+}
+#[test]
+fn test_a_carried_window_answers_every_keyword_as_the_whole() {
+    let ws: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wn: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wv: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let s1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let v1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let s2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let v2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let r2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rn2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rv2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let carry: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut p: i32 = 1;
+    let mut same: i32 = 1;
+    let mut bare: i32 = 1;
+    whole_rows(ws, wn, wv, 0, 9, 0);
+    mg_carry_open(carry);
+    whole_rows(s1, n1, v1, 0, 6, 0);
+    crate::port::assert_eq(mg_strings_carried(carry, 0, s1, n1, v1), 7, "an empty IN: window 1 keeps its rows");
+    crate::port::assert_eq(mg_strings_exit(s1, n1, v1, 4, carry), 2, "both names leave window 1");
+    mg_carry_commit(carry);
+    let inend: i32 = mg_carry_in_end(carry);
+    crate::port::assert_eq(mg_carry_entries(carry, 2, inend), 2, "and enter window 2");
+    whole_rows(s2, n2, v2, 4, 9, 4);
+    whole_rows(r2, rn2, rv2, 4, 9, 4);
+    mg_strings_carried(carry, 1, s2, n2, v2);
+    while p < 6 {
+        let mut w: i32 = 0;
+        while w < 4 {
+            if pick(s2, n2, v2, 97, p, w) != pick(ws, wn, wv, 97, p + 4, w) {
+                same = 0;
+            }
+            if pick(s2, n2, v2, 98, p, w) != pick(ws, wn, wv, 98, p + 4, w) {
+                same = 0;
+            }
+            if pick(r2, rn2, rv2, 97, p, w) != pick(ws, wn, wv, 97, p + 4, w) {
+                bare = 0;
+            }
+            w += 1;
+        }
+        p += 1;
+    }
+    crate::port::assert_eq(same, 1, "every keyword on every committed page: the whole's");
+    crate::port::assert_eq(bare, 0, "the window's own rows alone are not");
+    crate::port::assert_eq(pick(s2, n2, v2, 97, 1, 0), 68, "page 5 enters with the last assignment of page 3");
+    crate::port::assert_eq(pick(s2, n2, v2, 98, 1, 0), 69, "and the skipped page's own");
 }
