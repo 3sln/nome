@@ -63,6 +63,9 @@ pub fn op_levels() -> i32 {
 pub(crate) fn op_implicit() -> i32 {
     return 17;
 }
+pub fn op_nth_of() -> i32 {
+    return 18;
+}
 pub fn at_exists() -> i32 {
     return 0;
 }
@@ -230,6 +233,9 @@ pub(crate) fn op_width(prog: &mut crate::port::Cells, at: i32) -> i32 {
     }
     if op == op_nth() {
         return 4;
+    }
+    if op == op_nth_of() {
+        return 5 + crate::port::cells_at(prog, at + 4);
     }
     if op == op_sub() {
         return 3 + crate::port::cells_at(prog, at + 2);
@@ -1188,6 +1194,12 @@ pub fn pseudo(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port
     if shut < 0 {
         return -1;
     }
+    if (fcode == ps_nth_child()) || (fcode == ps_nth_last_child()) {
+        let of: i32 = nth_of_at(b, toks, i + 3, shut);
+        if of >= 0 {
+            return nth_of_arg(out, b, toks, i + 3, of, shut, fcode, depth);
+        }
+    }
     if takes_nth(fcode) == 1 {
         return nth_arg(out, b, toks, i + 3, shut, fcode);
     }
@@ -1879,6 +1891,47 @@ pub fn nth_arg(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::por
         return finish_anb(out, b, toks, first_at + 3, shut, code, av);
     }
     return -1;
+}
+pub(crate) fn nth_of_at(b: &[u8], toks: &mut crate::port::Cells, i: i32, shut: i32) -> i32 {
+    // The `of` keyword in an `:nth-child()` argument, or -1. No An+B
+    // token is the identifier `of` (`3of` is a dimension, `nof` a name
+    // the An+B refuses), so the first one ends the An+B.
+    let mut j: i32 = i;
+    while j < shut {
+        if crate::port::cells_at(toks, j) == ct_ident() {
+            if name_is(b, toks, j, 2, 111, 102, -1, -1, -1, -1, -1, -1) == 1 {
+                return j;
+            }
+        }
+        j += 3;
+    }
+    return -1;
+}
+pub(crate) fn nth_of_arg(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, of: i32, shut: i32, code: i32, depth: i32) -> i32 {
+    // `An+B of S`: the An+B before `of` as `nth-arg` reads it, its
+    // `op-nth` turned into `op-nth-of`, then S's length and program.
+    // Answers past the `)`, or -1.
+    if depth_of(depth) >= 16 {
+        return -1;
+    }
+    let mark: i32 = crate::port::cells_len(out);
+    if nth_arg(out, b, toks, i, of, code) < 0 {
+        return -1;
+    }
+    crate::port::cells_set(out, mark, op_nth_of());
+    let slot: i32 = crate::port::cells_len(out);
+    crate::port::cells_push(out, 0);
+    if selector_list(out, b, toks, of + 3, shut, depth + 1) < 0 {
+        return -1;
+    }
+    if holds_element(out, slot + 1, crate::port::cells_len(out)) == 1 {
+        return -1;
+    }
+    crate::port::cells_set(out, slot, crate::port::cells_len(out) - (slot + 1));
+    if shut >= crate::port::cells_len(toks) {
+        return shut;
+    }
+    return shut + 3;
 }
 pub(crate) fn combinator(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     // The combinator at `i`, or -1. Whitespace is one too -- the
@@ -3540,6 +3593,9 @@ pub(crate) fn simple_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::
     if op == op_nth() {
         return nth_op(nodes, text, prog, i, el, sibs);
     }
+    if op == op_nth_of() {
+        return nth_of_op(nodes, attrs, text, b, toks, prog, bounds, sibs, i, el, root, slotof, reg, scope);
+    }
     if op == op_lang() {
         return lang_matches(nodes, attrs, text, b, toks, el, crate::port::cells_at(prog, i + 1));
     }
@@ -3575,6 +3631,34 @@ pub(crate) fn flag_fold(flag: i32) -> i32 {
         return 1;
     }
     return 0;
+}
+pub(crate) fn nth_of_op(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, mut sibs: &mut crate::port::Cells, i: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32) -> i32 {
+    // `:nth-child(An+B of S)` (D1929): `el` matches S and is the
+    // An+B-th of its siblings that match S, counted from the start or,
+    // for `:nth-last-child`, the end. S is matched as `:is()`'s list is,
+    // in the same tree; a sibling outside the DOM's element children
+    // (text, comments) is not one.
+    let code: i32 = crate::port::cells_at(prog, i + 1);
+    let a: i32 = crate::port::cells_at(prog, i + 2);
+    let bb: i32 = crate::port::cells_at(prog, i + 3);
+    let from: i32 = i + 5;
+    let stop: i32 = (i + 5) + crate::port::cells_at(prog, i + 4);
+    let mut from_end: i32 = 0;
+    if code == ps_nth_last_child() {
+        from_end = 1;
+    }
+    if match_list_in(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, el, root, slotof, reg, scope, -1) == 0 {
+        return 0;
+    }
+    let mut s: i32 = start_side(nodes, el, from_end);
+    let mut k: i32 = 1;
+    while s >= 0 {
+        if match_list_in(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, s, root, slotof, reg, scope, -1) == 1 {
+            k += 1;
+        }
+        s = step_side(nodes, s, from_end);
+    }
+    return nth_matches(a, bb, k);
 }
 pub(crate) fn nth_op(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, prog: &mut crate::port::Cells, i: i32, el: i32, mut sibs: &mut crate::port::Cells) -> i32 {
     let code: i32 = crate::port::cells_at(prog, i + 1);
@@ -4817,7 +4901,7 @@ pub(crate) fn specificity_to(prog: &mut crate::port::Cells, at: i32, stop: i32) 
                         classes += 1;
                     }
                 }
-                if op == op_sub() {
+                if (op == op_sub()) || (op == op_nth_of()) {
                     ids += sub_ids(prog, i);
                     classes += sub_classes(prog, i);
                     types += sub_types(prog, i);
@@ -4833,9 +4917,17 @@ pub(crate) fn sub_best(prog: &mut crate::port::Cells, i: i32) -> i32 {
     // a packed triple -- which is what `:is()`, `:not()` and `:has()`
     // all take. `:where()` takes NOTHING, which is the whole point of
     // it, so it answers zero.
+    // D1929: AND `:nth-child(An+B of S)` IS A PSEUDO-CLASS PLUS ITS
+    // MOST SPECIFIC MEMBER (Selectors 4 §17): S follows its four
+    // operands and a length, not `op-sub`'s two.
+    let op: i32 = crate::port::cells_at(prog, i);
     let code: i32 = crate::port::cells_at(prog, i + 1);
-    let from: i32 = i + 3;
-    let stop: i32 = from + crate::port::cells_at(prog, i + 2);
+    let mut from: i32 = i + 3;
+    let mut stop: i32 = (i + 3) + crate::port::cells_at(prog, i + 2);
+    if op == op_nth_of() {
+        from = i + 5;
+        stop = (i + 5) + crate::port::cells_at(prog, i + 4);
+    }
     if code == ps_where() {
         return 0;
     }
@@ -4847,6 +4939,9 @@ pub(crate) fn sub_best(prog: &mut crate::port::Cells, i: i32) -> i32 {
             best = s;
         }
         j = past_one(prog, j, stop);
+    }
+    if op == op_nth_of() {
+        return best + spec_pack(0, 1, 0);
     }
     if code == ps_slotted() {
         return best + spec_pack(0, 0, 1);

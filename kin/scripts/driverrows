@@ -1529,7 +1529,7 @@
 ;; question and stays in Go.
 
 (def sel-files ["shadow" "nested" "parts" "pseudoelements" "defined"
-                "definedscoped" "has" "hasbasic" "forgiving"])
+                "definedscoped" "has" "hasbasic" "forgiving" "nthof"])
 
 (defn reg-spec [entries]
   (str/join (for [e entries

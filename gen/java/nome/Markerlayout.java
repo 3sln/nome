@@ -10,9 +10,12 @@ final class Markerlayout {
         int n = Boxtree.bxCount(boxes);
         if ((c >= 0) && (c < Port.cellsLen(owner))) {
             int b = Port.cellsAt(owner, c);
-            while ((b >= 0) && ((b < n) && (b != paragraph))) {
+            while ((b >= 0) && (b < n)) {
                 if ((Boxtree.bxAt(boxes, b, Boxtree.bfEl()) == Boxtree.bxMarker()) && (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) != Display.otInline())) {
                     return b;
+                }
+                if (b == paragraph) {
+                    return -1;
                 }
                 b = Port.cellsAt(parents, b) - 1;
             }
@@ -20,7 +23,11 @@ final class Markerlayout {
         return -1;
     }
     public static int mlPosition(Port.Cells boxes, Port.Cells parents, Port.Cells owner, int paragraph, int rtl, Port.Cells cps, Port.Cells levels, Port.Cells buf, Port.Cells precision) {
-        if (Boxtree.bxAt(boxes, paragraph, Boxtree.bfMarker()) == 0) {
+        // D1928: AND A MARKER THAT IS ITS OWN PARAGRAPH -- an empty item's,
+        // or one before a nested list or an empty block (`marker-target`
+        // -1) -- hangs too: 3.5 places it outside the principal box
+        // whatever the item holds. It was set at the content edge.
+        if ((Boxtree.bxAt(boxes, paragraph, Boxtree.bfMarker()) == 0) && ((Boxtree.bxAt(boxes, paragraph, Boxtree.bfEl()) != Boxtree.bxMarker()) || (Boxtree.bxAt(boxes, paragraph, Boxtree.bfOuter()) == Display.otInline()))) {
             return 0;
         }
         int n = Shape.shBufferLen(buf);
@@ -32,6 +39,9 @@ final class Markerlayout {
         Port.cellsPush(line, 0);
         Port.cellsPush(line, Port.cellsLen(cps));
         Port.cellsPush(line, 0);
+        Port.cellsPush(line, Port.cellsLen(cps));
+        Port.cellsPush(line, -1170002);
+        Port.cellsPush(line, 1);
         Para.paVisualGlyphs(buf, cps, line, 0, levels, glevels, vis);
         while (i < n) {
             int marker = mlOwner(boxes, parents, owner, buf, i, paragraph);

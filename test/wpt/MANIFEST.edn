@@ -1153,14 +1153,200 @@
    :expect "pass"}
   {:test "css/selectors/has-style-sharing-pseudo-008.html",
    :suite "selectors",
-   :expect "fail",
-   :reason
-   "marker placement, not :has() (D1922): the second item's `:has(> span)::marker { content: '' }` removes its marker as the reference's `.no-marker::marker` does, but the first item's outside Ahem marker sits 15px (one marker width) further right for an EMPTY `li` than for the reference's `li` holding an empty `span` -- a 30x15 difference at the marker, everything else equal."}
+   :expect "pass"}
   {:test "css/selectors/has-visited.html",
+   :suite "selectors",
+   :expect "pass"}
+  {:test "css/selectors/nth-child-of-classname.html",
+   :suite "selectors",
+   :expect "pass"}
+  {:test "css/selectors/nth-child-of-complex-selector.html",
+   :suite "selectors",
+   :expect "pass"}
+  {:test "css/selectors/nth-child-of-complex-selector-many-children.html",
+   :suite "selectors",
+   :expect "pass"}
+  {:test "css/selectors/nth-child-of-complex-selector-many-children-2.html",
+   :suite "selectors",
+   :expect "pass"}
+  {:test "css/selectors/nth-child-of-compound-selector.html",
+   :suite "selectors",
+   :expect "pass"}
+  {:test "css/selectors/nth-child-of-nesting.html",
+   :suite "selectors",
+   :expect "pass"}
+  {:test "css/selectors/nth-child-of-no-space-after-of.html",
+   :suite "selectors",
+   :expect "pass"}
+  {:test "css/selectors/nth-child-of-pseudo.html",
+   :suite "selectors",
+   :expect "pass"}
+  {:test "css/selectors/nth-child-of-tagname.html",
+   :suite "selectors",
+   :expect "pass"}
+  {:test "css/selectors/nth-child-specificity-1.html",
+   :suite "selectors",
+   :expect "pass",
+   :tolerance {:max-difference 1, :pixels 16},
+   :tolerance-reason
+   "nome's own, not upstream (D1929): the cascade is the reference's element for element (`d.Value` over both documents), and the test's `* { background-color: white }` paints a white box under every element where the reference paints none, so Poppler composites the anti-aliased edges of the red boxes and blue borders over a painted white rectangle in one and over the page in the other -- 4-8 pixels one channel level apart (darwin pin), nothing else."}
+  {:test "css/selectors/nth-child-specificity-2.html",
+   :suite "selectors",
+   :expect "pass",
+   :tolerance {:max-difference 1, :pixels 16},
+   :tolerance-reason
+   "nome's own, not upstream (D1929): the cascade is the reference's element for element (`d.Value` over both documents), and the test's first and fifth `target` are transparent where the reference paints them white, so Poppler composites the anti-aliased edges of the red boxes and blue borders over a painted white rectangle in one and over the page in the other -- 4-8 pixels one channel level apart (darwin pin), nothing else."}
+  {:test "css/selectors/nth-child-specificity-3.html",
+   :suite "selectors",
+   :expect "pass"}
+  {:test "css/selectors/nth-child-specificity-4.html",
+   :suite "selectors",
+   :expect "pass"}
+  {:test "css/selectors/nth-last-child-of-classname.html",
+   :suite "selectors",
+   :expect "pass"}
+  {:test "css/selectors/nth-last-child-of-complex-selector.html",
+   :suite "selectors",
+   :expect "pass"}
+  {:test "css/selectors/nth-last-child-of-compound-selector.html",
+   :suite "selectors",
+   :expect "pass"}
+  {:test "css/selectors/nth-last-child-of-nesting.html",
+   :suite "selectors",
+   :expect "pass"}
+  {:test "css/selectors/nth-last-child-of-no-space-after-of.html",
+   :suite "selectors",
+   :expect "pass"}
+  {:test "css/selectors/nth-last-child-of-style-sharing-1.html",
+   :suite "selectors",
+   :expect "pass"}
+  {:test "css/selectors/nth-last-child-of-style-sharing-2.html",
+   :suite "selectors",
+   :expect "pass"}
+  {:test "css/selectors/nth-last-child-of-tagname.html",
+   :suite "selectors",
+   :expect "pass"}
+  {:test "css/selectors/nth-last-child-specificity-1.html",
+   :suite "selectors",
+   :expect "pass",
+   :tolerance {:max-difference 1, :pixels 16},
+   :tolerance-reason
+   "nome's own, not upstream (D1929): the cascade is the reference's element for element (`d.Value` over both documents), and the test's `* { background-color: white }` paints a white box under every element where the reference paints none, so Poppler composites the anti-aliased edges of the red boxes and blue borders over a painted white rectangle in one and over the page in the other -- 4-8 pixels one channel level apart (darwin pin), nothing else."}
+  {:test "css/selectors/nth-last-child-specificity-2.html",
+   :suite "selectors",
+   :expect "pass",
+   :tolerance {:max-difference 1, :pixels 16},
+   :tolerance-reason
+   "nome's own, not upstream (D1929): the cascade is the reference's element for element (`d.Value` over both documents), and the test's first and fifth `target` are transparent where the reference paints them white, so Poppler composites the anti-aliased edges of the red boxes and blue borders over a painted white rectangle in one and over the page in the other -- 4-8 pixels one channel level apart (darwin pin), nothing else."}
+  {:test "css/selectors/nth-last-child-specificity-3.html",
+   :suite "selectors",
+   :expect "pass"}
+  {:test "css/selectors/nth-last-child-specificity-4.html",
+   :suite "selectors",
+   :expect "pass"}
+  {:test "css/selectors/nth-of-selector-before.html",
    :suite "selectors",
    :expect "pass"}],
  :files
  {
+ "css/selectors/nth-child-of-classname-ref.html"
+  "669fb61ef50aeecc087acaeaa93cc97d62ccd75b8d911270eaa162afc99cb8c6",
+ "css/selectors/nth-child-of-classname.html"
+  "4d14f9015a0979c6a75edf0d600c31e683fd9a86f8fb08876f67a8812e844cca",
+ "css/selectors/nth-child-of-complex-selector-many-children-2-ref.html"
+  "549479df3c7bc0c31a87e46f35f2efa173b681b89c4f9739d6218c1ff90de2e8",
+ "css/selectors/nth-child-of-complex-selector-many-children-2.html"
+  "787fc34fa95d4b924c5417ba700809c43b3fc90ca3d0aa3b256d4dd3bcd2150d",
+ "css/selectors/nth-child-of-complex-selector-many-children-ref.html"
+  "a9e8d1ad141659c0bf08c2fdd696460ed868fba4a00b2eede2e07d3a8e3ac549",
+ "css/selectors/nth-child-of-complex-selector-many-children.html"
+  "555c2ca9b54a2322af4485ea22934b5cd8e5d691d5957194fec0f42f88d85ed4",
+ "css/selectors/nth-child-of-complex-selector-ref.html"
+  "c988732c9d6504c5ae782733a8936fbba68141b78079aa3efd75d14ce6744f1b",
+ "css/selectors/nth-child-of-complex-selector.html"
+  "edcd3c14a664c1ef7f764ea281cc38e96ef7d36263e85c5f04ae53ea08569c99",
+ "css/selectors/nth-child-of-compound-selector-ref.html"
+  "af4db26671264000e9c8a9b7c70990e15a02e71cc4d11529cc061047bf1597fe",
+ "css/selectors/nth-child-of-compound-selector.html"
+  "c7f979676b238ac945d6379950ffb270eb1bd4c5ab407cff0252158d4f2f1d44",
+ "css/selectors/nth-child-of-nesting-ref.html"
+  "6c912361a686b70bca6b221738a93e4d2463dab1d1ceac7d0a8079722fb67f93",
+ "css/selectors/nth-child-of-nesting.html"
+  "a98f681d860e33e4e98a195c3c594a217f98fcd00527d39d97ee9669d20a5fdb",
+ "css/selectors/nth-child-of-no-space-after-of-ref.html"
+  "eabba42412fe6a741439c63c3f19037c7ed876b22c5259d69dac120c0f3747e9",
+ "css/selectors/nth-child-of-no-space-after-of.html"
+  "549e2770bb30520c4876b7abaf354c2bfc8de60c13e6fcdea39768aa4e29f9c6",
+ "css/selectors/nth-child-of-pseudo-ref.html"
+  "0c81bcb00390cd478a1bbb535f192294c94c0ffe27b197f99c7c3e9e44c7660e",
+ "css/selectors/nth-child-of-pseudo.html"
+  "ee8805f99a93f84e4bfa745ec860eae199cc77a7d197130c63abea0a3ec54c47",
+ "css/selectors/nth-child-of-tagname-ref.html"
+  "ac460b8ea8b50f9b8049b71f094ffb43a70a0068fbe9e29bb085787ece92f8c0",
+ "css/selectors/nth-child-of-tagname.html"
+  "bbf875fd7ba2843747a4f899a0f83fab2ccf352aa34b44d034259bafa95c71e5",
+ "css/selectors/nth-child-specificity-1-ref.html"
+  "bdbd506e489f3f0d45484de025989e69513129e9a40f01a1949a692a1e7a3278",
+ "css/selectors/nth-child-specificity-1.html"
+  "ded76212ba4d6669602c5cf22f1feffba853e82ca35f3f8e4111dcb010b0527a",
+ "css/selectors/nth-child-specificity-2-ref.html"
+  "f2d66038eb13836796078f8381feae3c54a2ab798bfb9a41cde87506eecf2330",
+ "css/selectors/nth-child-specificity-2.html"
+  "940188d3b5e3ee7fd16c801ff8f02ae462dfa0e87eb697be90ab54c64cb1e7ff",
+ "css/selectors/nth-child-specificity-3-ref.html"
+  "4ebf13297f37e08a1d1b6a50b67614505ed187eaecfe69d3e4d7631ad4cc57e0",
+ "css/selectors/nth-child-specificity-3.html"
+  "a26ffffaf98c827cbaba98afc349736f6d674402abaa92b51d75b57d681c3161",
+ "css/selectors/nth-child-specificity-4-ref.html"
+  "765dc4072b54a0a1b0f2454268eb9c83c8b0d52778cc103a33ea24e11ca67f6d",
+ "css/selectors/nth-child-specificity-4.html"
+  "c9791561bf7713d5eb91164d25132f2a18dd4f633f874121a9c2d71e2d24775a",
+ "css/selectors/nth-last-child-of-classname-ref.html"
+  "c84b06f99f6d528e09c4801ed6b80198c20553b46fc895decf4e74c344c786bb",
+ "css/selectors/nth-last-child-of-classname.html"
+  "145c9da2f9a3695f877aad639cfe2ab46f10cca2e04783a49e753d85c27100b0",
+ "css/selectors/nth-last-child-of-complex-selector-ref.html"
+  "66ec9e02ad6db4f75a4ae34fa705b38eb9113212edd1e20e3c898138278ec427",
+ "css/selectors/nth-last-child-of-complex-selector.html"
+  "a06eb3545d85f81c6251149f75c47c369569a774d2c27643bfc7a72d66a91ae7",
+ "css/selectors/nth-last-child-of-compound-selector-ref.html"
+  "e902daede7db95126abb0500fbf91c9e0385f5524a6fb8c5f8585ca4627ed6cd",
+ "css/selectors/nth-last-child-of-compound-selector.html"
+  "9537bed1b6eac9cac129f1315c498fd3ab7771b51fd6ceee39f91e01448ef5d1",
+ "css/selectors/nth-last-child-of-nesting.html"
+  "6feb2bbd3307bd29d2fe4a8d36b4cf6d8bc06ef499dd5e6e5e1ec87f7c5e1057",
+ "css/selectors/nth-last-child-of-no-space-after-of.html"
+  "1bf653ff8d0805635ca5d59a250c7e30013b51936f7505be1dee12208db65c3d",
+ "css/selectors/nth-last-child-of-style-sharing-1-ref.html"
+  "d7ac6e877c12453a9b6ccddd6f6e042bd3c1bf7d2fe6bf3936666974e32d91a7",
+ "css/selectors/nth-last-child-of-style-sharing-1.html"
+  "9e5698a032d62383e641f817c1412611db6efee832b9aa73adac4ec36293aa1f",
+ "css/selectors/nth-last-child-of-style-sharing-2-ref.html"
+  "e3884d96ac5eb79a54cba0bfef9b04ee08963d91647f46c237bd10b298b1992f",
+ "css/selectors/nth-last-child-of-style-sharing-2.html"
+  "34cdf2c4cbc97527d8d40cf4a72c81f1dffc8e09bcca98ea1e0b9662ccadc4f8",
+ "css/selectors/nth-last-child-of-tagname-ref.html"
+  "a001e454eec5ad29a8544690bb7a0e89cac21d3aa7066ed8e5342afe978d3d48",
+ "css/selectors/nth-last-child-of-tagname.html"
+  "08d15621d98852fe108c01dd3fb2d9044de8fce45286aacac06752e0eb3c5501",
+ "css/selectors/nth-last-child-specificity-1-ref.html"
+  "e350667f4301a1ad592749db1acf46abc6372a2a8040343b68519b03223baeea",
+ "css/selectors/nth-last-child-specificity-1.html"
+  "473ef0390637010778e557fa6a6518faa7a27663ca07288f3d02e774f721bf88",
+ "css/selectors/nth-last-child-specificity-2-ref.html"
+  "cd4b432c4e44ea45f085f09516c7e89532995379ee5633ae3ab17a99ef70685e",
+ "css/selectors/nth-last-child-specificity-2.html"
+  "e291c0056ad7642340296e76f437db27dc855f999590ad240d1fb429cfe8e918",
+ "css/selectors/nth-last-child-specificity-3-ref.html"
+  "42ac3c3eea4edd01d8fe1c4973155dc1fce4de1f04bb58cdfd27226d3b100347",
+ "css/selectors/nth-last-child-specificity-3.html"
+  "c5ac52bed0bb48d1244d9d5d5a359fb57099606da96122626d59ec37bc9460b8",
+ "css/selectors/nth-last-child-specificity-4-ref.html"
+  "7cc790c5b7861f7bec2e906a06218693378f69af02faf8abee348b794ea9c0ca",
+ "css/selectors/nth-last-child-specificity-4.html"
+  "36f6aeceaa80cc2c4f989a82a2d2c3a9c7793571456b5e62eaf9df190fc24c79",
+ "css/selectors/nth-of-selector-before.html"
+  "df71dce5dd37121c2ebad5f026548e00db4c8a5b2423733d66cef98a47b306cf",
  "css/selectors/has-visited-ref.html"
   "02f72c4a277d6842f2d9a4b3235c49011888ac7a2816f784cad16d1baaacc1c9",
  "css/selectors/has-visited.html"

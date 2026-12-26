@@ -1030,6 +1030,91 @@ func TpLangDflt() int32 {
 	return 1684434036
 }
 
+func tpHungMarker(boxes *port.Cells, kids *port.Cells, b int32) int32 {
+	// The outside marker box paragraph `b` hangs (`ml-position`), or
+	// -1: `b` itself when the marker keeps a line of its own (an empty
+	// item, D1928), else its first child when `b` carries the marker.
+	if (boxtree.BxAt(boxes, b, boxtree.BfEl()) == boxtree.BxMarker()) && (boxtree.BxAt(boxes, b, boxtree.BfOuter()) != display.OtInline()) {
+		return b
+	}
+	if boxtree.BxAt(boxes, b, boxtree.BfMarker()) == 0 {
+		return -1
+	}
+	if boxtree.BxAt(boxes, b, boxtree.BfCount()) == 0 {
+		return -1
+	}
+	var k int32 = boxtree.BxKid(boxes, kids, b, 0)
+	if (boxtree.BxAt(boxes, k, boxtree.BfEl()) == boxtree.BxMarker()) && (boxtree.BxAt(boxes, k, boxtree.BfOuter()) != display.OtInline()) {
+		return k
+	}
+	return -1
+}
+
+func tpHungChars(boxes *port.Cells, kids *port.Cells, rawown *port.Cells, b int32) int32 {
+	rawownV := rawown.V
+	// How many of the gathered characters, from the first, are the
+	// hung marker's: its own or its contents' (a text run, an image).
+	var m int32 = tpHungMarker(boxes, kids, b)
+	var i int32 = 0
+	if m < 0 {
+		return 0
+	}
+	for i < int32(len(rawownV)) {
+		var o int32 = rawownV[i]
+		var inm int32 = 0
+		var j int32 = 0
+		if o == m {
+			inm = 1
+		}
+		for (inm == 0) && (j < boxtree.BxAt(boxes, m, boxtree.BfCount())) {
+			if boxtree.BxKid(boxes, kids, m, j) == o {
+				inm = 1
+			}
+			j += 1
+		}
+		if inm == 0 {
+			return i
+		}
+		i += 1
+	}
+	return i
+}
+
+func tpCellsBehead(c *port.Cells, n int32) int32 {
+	// `c` less its first `n` cells, in place.
+	var clen int32 = port.CellsLen(c)
+	var k int32 = n
+	for k < clen {
+		port.CellsSet(c, k-n, port.CellsAt(c, k))
+		k += 1
+	}
+	port.CellsDrop(c, clen-n)
+	return 0
+}
+
+func tpCellsPrefix(c *port.Cells, head *port.Cells) int32 {
+	headV := head.V
+	// `head`'s cells put before `c`'s, in place.
+	var n int32 = int32(len(headV))
+	var clen int32 = port.CellsLen(c)
+	var k int32 = 0
+	for k < n {
+		port.CellsPush(c, 0)
+		k += 1
+	}
+	k = clen - 1
+	for k >= 0 {
+		port.CellsSet(c, k+n, port.CellsAt(c, k))
+		k -= 1
+	}
+	k = 0
+	for k < n {
+		port.CellsSet(c, k, headV[k])
+		k += 1
+	}
+	return 0
+}
+
 func tpParaTextOf(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, model *port.Cells, b int32, el int32, raw *port.Cells, rawown *port.Cells, cps *port.Cells, owner *port.Cells) int32 {
 	// Paragraph `b`'s characters and the box each belongs to: gathered
 	// (an EMPTY gather is not skipped, D1019), its white space
@@ -1083,10 +1168,30 @@ func tpParaTextOf(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs 
 	// D1599: an out-of-flow box's placeholder is transparent to white
 	// space as a private edge is, so either takes the path that
 	// collapses around it; only edges set `marked`.
+	// D1928: the hung marker's characters are set aside first and
+	// put back as they were (`tp-hung-marker` above).
+	var hung int32 = tpHungChars(boxes, kids, rawown, b)
+	var hraw *port.Cells = port.NewCells()
+	var hown *port.Cells = port.NewCells()
+	var h int32 = 0
+	for h < hung {
+		port.CellsPush(hraw, port.CellsAt(raw, h))
+		port.CellsPush(hown, port.CellsAt(rawown, h))
+		h += 1
+	}
+	if hung > 0 {
+		tpCellsBehead(raw, hung)
+		tpCellsBehead(rawown, hung)
+		tpCellsBehead(modes, hung)
+	}
 	if transparent == 1 {
 		para.PaWhiteSpaceInline(boxes, nodes, facts, model, modes, raw, rawown)
 	} else {
 		para.PaWhiteSpace(modes, raw, rawown, collapsed, from, collapsedOwners)
+	}
+	if hung > 0 {
+		tpCellsPrefix(raw, hraw)
+		tpCellsPrefix(rawown, hown)
 	}
 	if para.PaSettle(boxes, kids, facts, model, nodes, raw, rawown, b) == 0 {
 		return 0

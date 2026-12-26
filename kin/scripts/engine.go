@@ -9069,6 +9069,18 @@ func main() {
         }
         check("nested list marker: on the item's first line, before a nested list",gl(`<ol><li>a<ol><li>b</li></ol></li></ol>`,`<ul><li>a<ul><li>b</li></ul></li></ul>`),"[69@5120,2048 20@4096,2048 17@4608,2048 3@4864,2048 20@1536,913 17@2048,913 3@2304,913 68@2560,913] [69@5120,2048 404@4501,2048 3@4864,2048 135@1945,913 3@2304,913 68@2560,913]")
         check("nested list marker: before a div, and a plain item unchanged",gl(`<ol><li>a<div>b</div></li></ol>`,`<ol><li>a</li></ol>`),"[69@2560,2048 20@1536,913 17@2048,913 3@2304,913 68@2560,913] [68@2560,913 20@1536,913 17@2048,913 3@2304,913]")
+        // D1928 (CSS Lists 3 3.5, CSS 2.1 12.5.1, the UA sheet's `::marker
+        // { white-space: pre }`): an outside marker hangs outside the
+        // principal box whatever the item holds, its suffix space with it.
+        // `<li>a</li>` puts the bullet at 2560-615 = 1945 (bullet 359 and
+        // space 256 ending at the content edge), and an EMPTY item -- whose
+        // marker is a paragraph of its own -- sat at 2560, inside; an item
+        // holding an empty span, whose marker ended the paragraph, had its
+        // space trimmed and sat at 2201. Every one is 1945 now, the nested
+        // item's outer marker too, and an RTL list mirrors it: the content
+        // edge 25600-2560 = 23040, the space 23040-23296, the bullet after.
+        check("D1928 an empty item's outside marker hangs where a full item's does",gl(`<ul><li></li></ul>`,`<ul><li><span></span></li></ul>`,`<ul><li><div></div></li></ul>`,`<ul><li><br>a</li></ul>`,`<ul><li><ul><li>a</li></ul></li></ul>`),"[135@1945,913] [135@1945,913] [135@1945,913] [68@2560,2048 135@1945,913] [68@5120,2048 404@4501,2048 3@4864,2048 135@1945,913]")
+        check("D1928 an empty item's decimal marker and an RTL one",gl(`<ol><li></li></ol>`,`<ul style="direction:rtl;padding:0 40px 0 0"><li></li><li>a</li></ul>`),"[20@1536,913 17@2048,913] [135@23296,913 68@22585,2048 3@23040,2048 135@23296,2048]")
     }
 
     // D1225: a floated picture with no line box after it is drawn. Inline

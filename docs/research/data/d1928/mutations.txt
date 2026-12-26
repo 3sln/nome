@@ -1,0 +1,14 @@
+D1928/D1929 mutants (each emitted with .emit-stamp deleted, confirmed in gen/go, run remotely through the real gates on the committed tree, gen/ and the kin file restored with git checkout)
+== m1 markerlayout ml-position: the early return back to (== bf-marker 0) -- the empty item's marker not hung: https://github.com/3sln/nome/actions/runs/51923365302
+  engine FAIL:  FAIL D1928 an empty item's outside marker hangs where a full item's does; FAIL D1928 an empty item's decimal marker and an RTL one
+  wpt FAIL: has-style-sharing-pseudo-008 REGRESSION (the nth-specificity-1/2 regressions in that run were the pre-tolerance tree, see below)
+== m2 textpass tp-hung-chars: (< m 0) -> (>= m -9) -- no marker chars set aside from the collapse: https://github.com/3sln/nome/actions/runs/52438385033
+  engine FAIL:  FAIL D1928 an empty item's outside marker hangs where a full item's does; FAIL D1928 an empty item's decimal marker and an RTL one
+== m3 selectors nth-of-op: every sibling counted, S ignored: https://github.com/3sln/nome/actions/runs/52440298312
+   cascade: 741 of 745 (99.5%); selectors: 526 of 541 (97.2%) -- both gates FAIL
+== m4 selectors sub-best: op-nth-of adds no pseudo-class of its own (spec-pack 0 0 0): https://github.com/3sln/nome/actions/runs/52440551600
+  selectors FAIL ( specificity: 13 of 14 (92.9%)); cascade PASS (its D1929 cases do not hang on the +1; specificitytest's law and WPT nth-*-specificity-* do)
+== m5 selectors nth-of-arg: holds-element refusal removed: https://github.com/3sln/nome/actions/runs/52440811036
+  selectors FAIL ( selectors: 538 of 541 (99.4%)); cascade PASS
+== m6 markerlayout ml-position: the visible-end footer dropped: https://github.com/3sln/nome/actions/runs/52441073746
+  engine FAIL:  FAIL D1928 an empty item's decimal marker and an RTL one

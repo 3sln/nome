@@ -68,4 +68,16 @@ public static class Specificitytest {
         Port.AssertEq(SpecOf(Port.TextBlob(":not(#a:foo, .b)")), -1, "`:not()` forgives nothing");
         Port.AssertEq(SpecOf(Port.TextBlob(":not(::before)")), -1, "and refuses a pseudo-element");
     }
+    [Xunit.Fact]
+    public static void TestNthOfCountsItsMostSpecificMember() {
+        Port.AssertEq(SpecOf(Port.TextBlob(":nth-child(even of .foo, #bar, target)")), Selectors.SpecPack(1, 1, 0), "WPT nth-child-specificity-2's (1, 1, 0)");
+        Port.AssertEq(SpecOf(Port.TextBlob(":nth-last-child(2n of target.foo, .foo#bar, target.foo#bar)")), Selectors.SpecPack(1, 2, 1), "WPT nth-last-child-specificity-3's (1, 2, 1)");
+        Port.AssertEq(SpecOf(Port.TextBlob("li:nth-child(2 of .a > b) + p")), Selectors.SpecPack(0, 2, 3), "the member's combinators step over, and the count stops at its end");
+        Port.AssertEq(SpecOf(Port.TextBlob(":nth-child(2 of :nth-child(3 of #x))")), Selectors.SpecPack(1, 2, 0), "nested, each level adds its pseudo-class");
+        Port.AssertEq(SpecOf(Port.TextBlob(":nth-child(2)")), Selectors.SpecPack(0, 1, 0), "and without `of` it is one pseudo-class");
+        Port.AssertEq(SpecOf(Port.TextBlob(":nth-child(2 of a, :foo)")), -1, "S forgives nothing");
+        Port.AssertEq(SpecOf(Port.TextBlob(":nth-child(2 of a::before)")), -1, "and refuses a pseudo-element");
+        Port.AssertEq(SpecOf(Port.TextBlob(":nth-of-type(2 of a)")), -1, "and only `:nth-child()` and `:nth-last-child()` take it");
+        Port.AssertEq(SpecOf(Port.TextBlob(":has(:nth-child(1 of :has(a)))")), -1, "`:has()` in S in a `:has()` is still within a `:has()`");
+    }
 }

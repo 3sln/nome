@@ -10,9 +10,12 @@ internal static class Markerlayout {
         int n = Boxtree.BxCount(boxes);
         if ((c >= 0) && (c < Port.CellsLen(owner))) {
             int b = Port.CellsAt(owner, c);
-            while ((b >= 0) && ((b < n) && (b != paragraph))) {
+            while ((b >= 0) && (b < n)) {
                 if ((Boxtree.BxAt(boxes, b, Boxtree.BfEl()) == Boxtree.BxMarker()) && (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) != Display.OtInline())) {
                     return b;
+                }
+                if (b == paragraph) {
+                    return -1;
                 }
                 b = Port.CellsAt(parents, b) - 1;
             }
@@ -20,7 +23,11 @@ internal static class Markerlayout {
         return -1;
     }
     public static int MlPosition(Port.Cells boxes, Port.Cells parents, Port.Cells owner, int paragraph, int rtl, Port.Cells cps, Port.Cells levels, Port.Cells buf, Port.Cells precision) {
-        if (Boxtree.BxAt(boxes, paragraph, Boxtree.BfMarker()) == 0) {
+        // D1928: AND A MARKER THAT IS ITS OWN PARAGRAPH -- an empty item's,
+        // or one before a nested list or an empty block (`marker-target`
+        // -1) -- hangs too: 3.5 places it outside the principal box
+        // whatever the item holds. It was set at the content edge.
+        if ((Boxtree.BxAt(boxes, paragraph, Boxtree.BfMarker()) == 0) && ((Boxtree.BxAt(boxes, paragraph, Boxtree.BfEl()) != Boxtree.BxMarker()) || (Boxtree.BxAt(boxes, paragraph, Boxtree.BfOuter()) == Display.OtInline()))) {
             return 0;
         }
         int n = Shape.ShBufferLen(buf);
@@ -32,6 +39,9 @@ internal static class Markerlayout {
         Port.CellsPush(line, 0);
         Port.CellsPush(line, Port.CellsLen(cps));
         Port.CellsPush(line, 0);
+        Port.CellsPush(line, Port.CellsLen(cps));
+        Port.CellsPush(line, -1170002);
+        Port.CellsPush(line, 1);
         Para.PaVisualGlyphs(buf, cps, line, 0, levels, glevels, vis);
         while (i < n) {
             int marker = MlOwner(boxes, parents, owner, buf, i, paragraph);

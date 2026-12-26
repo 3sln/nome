@@ -18,9 +18,12 @@ func mlOwner(boxes *port.Cells, parents *port.Cells, owner *port.Cells, buf *por
 	var n int32 = boxtree.BxCount(boxes)
 	if (c >= 0) && (c < int32(len(ownerV))) {
 		var b int32 = ownerV[c]
-		for (b >= 0) && ((b < n) && (b != paragraph)) {
+		for (b >= 0) && (b < n) {
 			if (boxtree.BxAt(boxes, b, boxtree.BfEl()) == boxtree.BxMarker()) && (boxtree.BxAt(boxes, b, boxtree.BfOuter()) != display.OtInline()) {
 				return b
+			}
+			if b == paragraph {
+				return -1
 			}
 			b = parentsV[b] - 1
 		}
@@ -31,7 +34,11 @@ func mlOwner(boxes *port.Cells, parents *port.Cells, owner *port.Cells, buf *por
 func MlPosition(boxes *port.Cells, parents *port.Cells, owner *port.Cells, paragraph int32, rtl int32, cps *port.Cells, levels *port.Cells, buf *port.Cells, precision *port.Cells) int32 {
 	cpsV := cps.V
 	precisionV := precision.V
-	if boxtree.BxAt(boxes, paragraph, boxtree.BfMarker()) == 0 {
+	// D1928: AND A MARKER THAT IS ITS OWN PARAGRAPH -- an empty item's,
+	// or one before a nested list or an empty block (`marker-target`
+	// -1) -- hangs too: 3.5 places it outside the principal box
+	// whatever the item holds. It was set at the content edge.
+	if (boxtree.BxAt(boxes, paragraph, boxtree.BfMarker()) == 0) && ((boxtree.BxAt(boxes, paragraph, boxtree.BfEl()) != boxtree.BxMarker()) || (boxtree.BxAt(boxes, paragraph, boxtree.BfOuter()) == display.OtInline())) {
 		return 0
 	}
 	var n int32 = shape.ShBufferLen(buf)
@@ -43,6 +50,9 @@ func MlPosition(boxes *port.Cells, parents *port.Cells, owner *port.Cells, parag
 	port.CellsPush(line, 0)
 	port.CellsPush(line, int32(len(cpsV)))
 	port.CellsPush(line, 0)
+	port.CellsPush(line, int32(len(cpsV)))
+	port.CellsPush(line, -1170002)
+	port.CellsPush(line, 1)
 	para.PaVisualGlyphs(buf, cps, line, 0, levels, glevels, vis)
 	for i < n {
 		var marker int32 = mlOwner(boxes, parents, owner, buf, i, paragraph)

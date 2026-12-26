@@ -335,20 +335,13 @@ func specificityPass(dir, filter, verbose string) (int, int) {
 		fmt.Println("  SKIP specificity.json unreadable")
 		return 0, 0
 	}
-	// SELECTORS §17 WORKS AN EXAMPLE NOME REFUSES, and refusing it is the
-	// right answer: `An+B of S` is valid Selectors 4 and `op-nth` is
-	// `[code a b]` with nowhere to put the list, so the selector is
-	// invalid and its rule is lost -- which is what Selectors asks of an
-	// unsupported argument. Ignoring the `of` clause, which nome did until
-	// this pass was written, loses the author's meaning instead.
-	//
-	// Listed BOTH WAYS, as in `bb ua`: a refused row that is not listed
-	// fails, and a listed row that parses fails, so the list cannot
-	// outlive its cause.
-	deferred := map[string]string{
-		":nth-child(even of li, .item)": "`An+B of S` -- `op-nth` is " +
-			"`[code a b]` and has nowhere to put a selector list",
-	}
+	// SELECTORS §17 WORKS `:nth-child(even of li, .item)`, which nome
+	// refused until D1929 gave `An+B of S` an op of its own (`op-nth-of`);
+	// it counts now, so nothing is deferred. A row listed here would be
+	// refused-and-expected: listed BOTH WAYS, as in `bb ua`, a refused row
+	// that is not listed fails, and a listed row that parses fails, so the
+	// list cannot outlive its cause.
+	deferred := map[string]string{}
 	type row struct {
 		sel     string
 		a, b, c int32
@@ -564,7 +557,7 @@ func main() {
 	// asks its questions through `querySelectorAll`.
 	for _, own := range []string{"shadow.json", "nested.json", "parts.json",
 		"pseudoelements.json", "defined.json", "definedscoped.json",
-		"has.json", "hasbasic.json", "forgiving.json", "expand.json"} {
+		"has.json", "hasbasic.json", "forgiving.json", "nthof.json", "expand.json"} {
 		raw, err := os.ReadFile(filepath.Join(dir, own))
 		if err != nil {
 			continue

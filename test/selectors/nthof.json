@@ -1,0 +1,215 @@
+{
+ "note": "nome's own (D1929), with WPT css/selectors nth-child-of-attribute, -classname-002, -has, -not, -nth-child, -universal-selector, -nesting and nth-last-child-of-nesting (whose references are the shared ref-filled-green-100px-square.xht or whose selectors are transcribed as queries) and nth-of-invalid's 21 refusals at the pinned commit: :nth-child(An+B of S) and :nth-last-child(An+B of S), Selectors 4 14.4. See README.md.",
+ "document": "<main><div id=att><div id=att1></div><div id=att2 align=left></div><div id=att3 class=test align=left></div><div id=att4 align=left></div><div id=att5 align=left></div><div id=att6></div><div id=att7 class=test align=left></div><div id=att8 align=left></div><div id=att9 align=left></div><div id=att10 class=test align=left></div></div><div id=cls><div id=cls1></div><div id=cls2 class=test></div><div id=cls3></div><div id=cls4 class=test></div><div id=cls5></div><div id=cls6></div><div id=cls7></div><div id=cls8 class=test></div><div id=cls9></div><div id=cls10></div></div><div id=hs><div id=hs1></div><div id=hs2><span></span></div><div id=hs3></div><div id=hs4><span></span></div><div id=hs5></div><div id=hs6><span></span></div><div id=hs7></div><div id=hs8><span></span></div><div id=hs9></div><div id=hs10><span></span></div></div><div id=nt><div id=nt1 class=reference></div><div id=nt2 class=\"test fallback\"></div><div id=nt3 class=reference></div><div id=nt4 class=test></div><div id=nt5 class=\"test fallback\"></div><div id=nt6 class=reference></div><div id=nt7 class=reference></div><div id=nt8 class=test></div><div id=nt9 class=\"test fallback\"></div><div id=nt10 class=reference></div></div><div id=nn><div id=nn1></div><div id=nn2></div><div id=nn3></div><div id=nn4></div><div id=nn5></div><div id=nn6></div><div id=nn7></div><div id=nn8></div><div id=nn9></div><div id=nn10></div></div><div id=un><div id=un1></div><div id=un2></div><div id=un3></div><div id=un4></div><div id=un5></div><div id=un6></div><div id=un7></div><div id=un8></div><div id=un9></div><div id=un10></div></div><section id=nest><p id=nest1></p><p id=nest2 class=target></p><p id=nest3></p><p id=nest4 class=target></p><p id=nest5></p><p id=nest6 class=target></p><p id=nest7></p><p id=nest8 class=target></p><p id=nest9></p><p id=nest10 class=target></p><p id=nest11></p><p id=nest12 class=target></p></section><ol id=sib><li id=sib1 class=a></li><li id=sib2 class=b></li><li id=sib3 class=a></li><li id=sib4 class=b></li><li id=sib5 class=b></li><li id=sib6 class=a></li><li id=sib7 class=b></li></ol></main>",
+ "invalid": [
+  "div:nth-child(1 of)",
+  "div:nth-last-child(n of)",
+  "div:nth-child(even of)",
+  "div:nth-child(even .test)",
+  "div:nth-last-child(of)",
+  "div:nth-child(of )",
+  "div:nth-last-child(of .)",
+  "div:nth-child(of .test)",
+  "div:nth-last-child(n + of )",
+  "div:nth-child(n - of )",
+  "div:nth-last-child(n + 1of)",
+  "div:nth-child(+ of .test)",
+  "div:nth-last-child(1 + of .test)",
+  "div:nth-child(1 - of .test)",
+  "div:nth-last-child(1 n)",
+  "div:nth-child(\"1\" of div)",
+  "div:nth-last-child(1 \"of\" div)",
+  "div:nth-child(1 of \"\" div)",
+  "div:nth-last-child(n-1of div)",
+  "div:nth-of-type(n of div)",
+  "div:nth-last-of-type(n of div)",
+  ":nth-child(1 of ::before)",
+  ":nth-child(1 of a, ::before)",
+  ":nth-child(1 of a::before)",
+  ":nth-child(1 of .a,)",
+  ":nth-child(1 of > a)",
+  ":nth-child(1 of :foo)",
+  ":nth-child(1 of :foo, a)",
+  ":has(:nth-child(1 of :has(a)))",
+  ":has(:nth-child(1 of a::before))"
+ ],
+ "rows": [
+  {
+   "selector": "div:nth-child(3n-1 of [align])",
+   "scope": "",
+   "expect": [
+    "att3",
+    "att7",
+    "att10"
+   ]
+  },
+  {
+   "selector": "div:nth-child(-n+3 of .test)",
+   "scope": "",
+   "expect": [
+    "att3",
+    "att7",
+    "att10",
+    "cls2",
+    "cls4",
+    "cls8",
+    "nt2",
+    "nt4",
+    "nt5"
+   ]
+  },
+  {
+   "selector": "#cls > div:nth-child(-n+3 of .test)",
+   "scope": "",
+   "expect": [
+    "cls2",
+    "cls4",
+    "cls8"
+   ]
+  },
+  {
+   "selector": "div:nth-child(even of :has(span))",
+   "scope": "",
+   "expect": [
+    "hs4",
+    "hs8"
+   ]
+  },
+  {
+   "selector": "#nt > div:nth-child(even of :not(.reference))",
+   "scope": "",
+   "expect": [
+    "nt4",
+    "nt8"
+   ]
+  },
+  {
+   "selector": "#nn > div:nth-child(even of :nth-child(even))",
+   "scope": "",
+   "expect": [
+    "nn4",
+    "nn8"
+   ]
+  },
+  {
+   "selector": "#un > div:nth-child(even of *|*)",
+   "scope": "",
+   "expect": [
+    "un2",
+    "un4",
+    "un6",
+    "un8",
+    "un10"
+   ]
+  },
+  {
+   "selector": "div:nth-last-child(even of even)",
+   "scope": "",
+   "expect": []
+  },
+  {
+   "selector": ":nth-child(2n + 1 of :nth-child(n of .target))",
+   "scope": "",
+   "expect": [
+    "nest2",
+    "nest6",
+    "nest10"
+   ]
+  },
+  {
+   "selector": ":nth-last-child(2n - 2 of :nth-last-child(n of .target))",
+   "scope": "",
+   "expect": [
+    "nest2",
+    "nest6",
+    "nest10"
+   ]
+  },
+  {
+   "selector": "#cls > :nth-child(1 of .test)",
+   "scope": "",
+   "expect": [
+    "cls2"
+   ]
+  },
+  {
+   "selector": "#cls > :nth-last-child(1 of .test)",
+   "scope": "",
+   "expect": [
+    "cls8"
+   ]
+  },
+  {
+   "selector": "#cls > :nth-last-child(-n+2 of .test)",
+   "scope": "",
+   "expect": [
+    "cls4",
+    "cls8"
+   ]
+  },
+  {
+   "selector": "#cls > :nth-child(2 of.test)",
+   "scope": "",
+   "expect": [
+    "cls4"
+   ]
+  },
+  {
+   "selector": "#cls > :nth-last-child(2 of.test)",
+   "scope": "",
+   "expect": [
+    "cls4"
+   ]
+  },
+  {
+   "selector": "#un > :nth-child(2 OF div)",
+   "scope": "",
+   "expect": [
+    "un2"
+   ]
+  },
+  {
+   "selector": "#cls > :nth-child(odd of .test, #cls1)",
+   "scope": "",
+   "expect": [
+    "cls1",
+    "cls4"
+   ]
+  },
+  {
+   "selector": "#sib > :nth-child(2 of .a + .b)",
+   "scope": "",
+   "expect": [
+    "sib4"
+   ]
+  },
+  {
+   "selector": "#sib > :nth-child(odd of .b ~ .a)",
+   "scope": "",
+   "expect": [
+    "sib3"
+   ]
+  },
+  {
+   "selector": "#sib > :nth-last-child(1 of .a + .b, .b + .b)",
+   "scope": "",
+   "expect": [
+    "sib7"
+   ]
+  },
+  {
+   "selector": ":has(> :nth-child(3 of [align]))",
+   "scope": "",
+   "expect": [
+    "att"
+   ]
+  },
+  {
+   "selector": ":is(:nth-child(1 of ::before), #un1)",
+   "scope": "",
+   "expect": [
+    "un1"
+   ]
+  }
+ ]
+}

@@ -979,6 +979,85 @@ pub fn tp_lang_dflt() -> i32 {
     // OpenType's `dflt` language tag.
     return 1684434036;
 }
+pub(crate) fn tp_hung_marker(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, b: i32) -> i32 {
+    // The outside marker box paragraph `b` hangs (`ml-position`), or
+    // -1: `b` itself when the marker keeps a line of its own (an empty
+    // item, D1928), else its first child when `b` carries the marker.
+    if (bx_at(boxes, b, bf_el()) == bx_marker()) && (bx_at(boxes, b, bf_outer()) != ot_inline()) {
+        return b;
+    }
+    if bx_at(boxes, b, bf_marker()) == 0 {
+        return -1;
+    }
+    if bx_at(boxes, b, bf_count()) == 0 {
+        return -1;
+    }
+    let k: i32 = bx_kid(boxes, kids, b, 0);
+    if (bx_at(boxes, k, bf_el()) == bx_marker()) && (bx_at(boxes, k, bf_outer()) != ot_inline()) {
+        return k;
+    }
+    return -1;
+}
+pub(crate) fn tp_hung_chars(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, rawown: &mut crate::port::Cells, b: i32) -> i32 {
+    // How many of the gathered characters, from the first, are the
+    // hung marker's: its own or its contents' (a text run, an image).
+    let m: i32 = tp_hung_marker(boxes, kids, b);
+    let mut i: i32 = 0;
+    if m < 0 {
+        return 0;
+    }
+    while i < crate::port::cells_len(rawown) {
+        let o: i32 = crate::port::cells_at(rawown, i);
+        let mut inm: i32 = 0;
+        let mut j: i32 = 0;
+        if o == m {
+            inm = 1;
+        }
+        while (inm == 0) && (j < bx_at(boxes, m, bf_count())) {
+            if bx_kid(boxes, kids, m, j) == o {
+                inm = 1;
+            }
+            j += 1;
+        }
+        if inm == 0 {
+            return i;
+        }
+        i += 1;
+    }
+    return i;
+}
+pub(crate) fn tp_cells_behead(mut c: &mut crate::port::Cells, n: i32) -> i32 {
+    // `c` less its first `n` cells, in place.
+    let clen: i32 = crate::port::cells_len(c);
+    let mut k: i32 = n;
+    while k < clen {
+        crate::port::cells_set(c, k - n, crate::port::cells_at(c, k));
+        k += 1;
+    }
+    crate::port::cells_drop(c, clen - n);
+    return 0;
+}
+pub(crate) fn tp_cells_prefix(mut c: &mut crate::port::Cells, head: &mut crate::port::Cells) -> i32 {
+    // `head`'s cells put before `c`'s, in place.
+    let n: i32 = crate::port::cells_len(head);
+    let clen: i32 = crate::port::cells_len(c);
+    let mut k: i32 = 0;
+    while k < n {
+        crate::port::cells_push(c, 0);
+        k += 1;
+    }
+    k = clen - 1;
+    while k >= 0 {
+        crate::port::cells_set(c, k + n, crate::port::cells_at(c, k));
+        k -= 1;
+    }
+    k = 0;
+    while k < n {
+        crate::port::cells_set(c, k, crate::port::cells_at(head, k));
+        k += 1;
+    }
+    return 0;
+}
 pub(crate) fn tp_para_text_of(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32, el: i32, mut raw: &mut crate::port::Cells, mut rawown: &mut crate::port::Cells, mut cps: &mut crate::port::Cells, mut owner: &mut crate::port::Cells) -> i32 {
     // Paragraph `b`'s characters and the box each belongs to: gathered
     // (an EMPTY gather is not skipped, D1019), its white space
@@ -1030,10 +1109,30 @@ pub(crate) fn tp_para_text_of(boxes: &mut crate::port::Cells, kids: &mut crate::
     // D1599: an out-of-flow box's placeholder is transparent to white
     // space as a private edge is, so either takes the path that
     // collapses around it; only edges set `marked`.
+    // D1928: the hung marker's characters are set aside first and
+    // put back as they were (`tp-hung-marker` above).
+    let hung: i32 = tp_hung_chars(boxes, kids, rawown, b);
+    let hraw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hown: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut h: i32 = 0;
+    while h < hung {
+        crate::port::cells_push(hraw, crate::port::cells_at(raw, h));
+        crate::port::cells_push(hown, crate::port::cells_at(rawown, h));
+        h += 1;
+    }
+    if hung > 0 {
+        tp_cells_behead(raw, hung);
+        tp_cells_behead(rawown, hung);
+        tp_cells_behead(modes, hung);
+    }
     if transparent == 1 {
         pa_white_space_inline(boxes, nodes, facts, model, modes, raw, rawown);
     } else {
         pa_white_space(modes, raw, rawown, collapsed, from, collapsed_owners);
+    }
+    if hung > 0 {
+        tp_cells_prefix(raw, hraw);
+        tp_cells_prefix(rawown, hown);
     }
     if pa_settle(boxes, kids, facts, model, nodes, raw, rawown, b) == 0 {
         return 0;

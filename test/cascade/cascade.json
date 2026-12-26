@@ -5275,6 +5275,102 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "D1929 :nth-child(even of .foo, #t2, t) is a pseudo-class plus its most specific member, 1,1,0 (WPT nth-child-specificity-2)",
+   "html": "<html><body><div><t id=t1></t><t id=t2></t><t id=t3 class=foo></t><t id=t4 class=foo></t></div><ol><li class=x id=l1><li id=l2><li class=x id=l3><li id=l4></ol></body></html>",
+   "sheets": [
+    {
+     "css": ":nth-child(even of .foo, #t2, t) { color: red; margin-left: 1px } t.foo { color: green } .foo.foo { margin-left: 2px } :nth-last-child(1 of .foo) { margin-top: 3px } li:nth-child(2 of .x) { margin-left: 5px } li:nth-last-child(2 of .x) { margin-right: 6px } li:nth-child(1 of li:not(.x)) { margin-top: 7px } li:nth-child(2 of ::before) { margin-bottom: 9px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "t4",
+   "want": {
+    "color": "red",
+    "margin-left": "1px",
+    "margin-top": "3px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1929 and the odd one of S loses to t.foo and .foo.foo",
+   "html": "<html><body><div><t id=t1></t><t id=t2></t><t id=t3 class=foo></t><t id=t4 class=foo></t></div><ol><li class=x id=l1><li id=l2><li class=x id=l3><li id=l4></ol></body></html>",
+   "sheets": [
+    {
+     "css": ":nth-child(even of .foo, #t2, t) { color: red; margin-left: 1px } t.foo { color: green } .foo.foo { margin-left: 2px } :nth-last-child(1 of .foo) { margin-top: 3px } li:nth-child(2 of .x) { margin-left: 5px } li:nth-last-child(2 of .x) { margin-right: 6px } li:nth-child(1 of li:not(.x)) { margin-top: 7px } li:nth-child(2 of ::before) { margin-bottom: 9px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "t3",
+   "want": {
+    "color": "green",
+    "margin-left": "2px",
+    "margin-top": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1929 li:nth-child(2 of .x) counts only the .x siblings",
+   "html": "<html><body><div><t id=t1></t><t id=t2></t><t id=t3 class=foo></t><t id=t4 class=foo></t></div><ol><li class=x id=l1><li id=l2><li class=x id=l3><li id=l4></ol></body></html>",
+   "sheets": [
+    {
+     "css": ":nth-child(even of .foo, #t2, t) { color: red; margin-left: 1px } t.foo { color: green } .foo.foo { margin-left: 2px } :nth-last-child(1 of .foo) { margin-top: 3px } li:nth-child(2 of .x) { margin-left: 5px } li:nth-last-child(2 of .x) { margin-right: 6px } li:nth-child(1 of li:not(.x)) { margin-top: 7px } li:nth-child(2 of ::before) { margin-bottom: 9px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "l3",
+   "want": {
+    "margin-left": "5px",
+    "margin-right": "",
+    "margin-top": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1929 li:nth-last-child(2 of .x) counts them from the end",
+   "html": "<html><body><div><t id=t1></t><t id=t2></t><t id=t3 class=foo></t><t id=t4 class=foo></t></div><ol><li class=x id=l1><li id=l2><li class=x id=l3><li id=l4></ol></body></html>",
+   "sheets": [
+    {
+     "css": ":nth-child(even of .foo, #t2, t) { color: red; margin-left: 1px } t.foo { color: green } .foo.foo { margin-left: 2px } :nth-last-child(1 of .foo) { margin-top: 3px } li:nth-child(2 of .x) { margin-left: 5px } li:nth-last-child(2 of .x) { margin-right: 6px } li:nth-child(1 of li:not(.x)) { margin-top: 7px } li:nth-child(2 of ::before) { margin-bottom: 9px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "l1",
+   "want": {
+    "margin-left": "",
+    "margin-right": "6px",
+    "margin-top": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1929 li:nth-child(1 of li:not(.x)) and a refused pseudo-element argument",
+   "html": "<html><body><div><t id=t1></t><t id=t2></t><t id=t3 class=foo></t><t id=t4 class=foo></t></div><ol><li class=x id=l1><li id=l2><li class=x id=l3><li id=l4></ol></body></html>",
+   "sheets": [
+    {
+     "css": ":nth-child(even of .foo, #t2, t) { color: red; margin-left: 1px } t.foo { color: green } .foo.foo { margin-left: 2px } :nth-last-child(1 of .foo) { margin-top: 3px } li:nth-child(2 of .x) { margin-left: 5px } li:nth-last-child(2 of .x) { margin-right: 6px } li:nth-child(1 of li:not(.x)) { margin-top: 7px } li:nth-child(2 of ::before) { margin-bottom: 9px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "l2",
+   "want": {
+    "margin-left": "",
+    "margin-right": "",
+    "margin-top": "7px",
+    "margin-bottom": ""
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

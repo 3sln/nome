@@ -59,6 +59,9 @@ internal static class Selectors {
     internal static int OpImplicit() {
         return 17;
     }
+    public static int OpNthOf() {
+        return 18;
+    }
     public static int AtExists() {
         return 0;
     }
@@ -226,6 +229,9 @@ internal static class Selectors {
         }
         if (op == OpNth()) {
             return 4;
+        }
+        if (op == OpNthOf()) {
+            return 5 + Port.CellsAt(prog, at + 4);
         }
         if (op == OpSub()) {
             return 3 + Port.CellsAt(prog, at + 2);
@@ -1184,6 +1190,12 @@ internal static class Selectors {
         if (shut < 0) {
             return -1;
         }
+        if ((fcode == PsNthChild()) || (fcode == PsNthLastChild())) {
+            int of = NthOfAt(b, toks, i + 3, shut);
+            if (of >= 0) {
+                return NthOfArg(@out, b, toks, i + 3, of, shut, fcode, depth);
+            }
+        }
         if (TakesNth(fcode) == 1) {
             return NthArg(@out, b, toks, i + 3, shut, fcode);
         }
@@ -1875,6 +1887,47 @@ internal static class Selectors {
             return FinishAnb(@out, b, toks, firstAt + 3, shut, code, av);
         }
         return -1;
+    }
+    internal static int NthOfAt(byte[] b, Port.Cells toks, int i, int shut) {
+        // The `of` keyword in an `:nth-child()` argument, or -1. No An+B
+        // token is the identifier `of` (`3of` is a dimension, `nof` a name
+        // the An+B refuses), so the first one ends the An+B.
+        int j = i;
+        while (j < shut) {
+            if (Port.CellsAt(toks, j) == Csstokens.CtIdent()) {
+                if (NameIs(b, toks, j, 2, 111, 102, -1, -1, -1, -1, -1, -1) == 1) {
+                    return j;
+                }
+            }
+            j += 3;
+        }
+        return -1;
+    }
+    internal static int NthOfArg(Port.Cells @out, byte[] b, Port.Cells toks, int i, int of, int shut, int code, int depth) {
+        // `An+B of S`: the An+B before `of` as `nth-arg` reads it, its
+        // `op-nth` turned into `op-nth-of`, then S's length and program.
+        // Answers past the `)`, or -1.
+        if (DepthOf(depth) >= 16) {
+            return -1;
+        }
+        int mark = Port.CellsLen(@out);
+        if (NthArg(@out, b, toks, i, of, code) < 0) {
+            return -1;
+        }
+        Port.CellsSet(@out, mark, OpNthOf());
+        int slot = Port.CellsLen(@out);
+        Port.CellsPush(@out, 0);
+        if (SelectorList(@out, b, toks, of + 3, shut, depth + 1) < 0) {
+            return -1;
+        }
+        if (HoldsElement(@out, slot + 1, Port.CellsLen(@out)) == 1) {
+            return -1;
+        }
+        Port.CellsSet(@out, slot, Port.CellsLen(@out) - (slot + 1));
+        if (shut >= Port.CellsLen(toks)) {
+            return shut;
+        }
+        return shut + 3;
     }
     internal static int Combinator(byte[] b, Port.Cells toks, int i) {
         // The combinator at `i`, or -1. Whitespace is one too -- the
@@ -3536,6 +3589,9 @@ internal static class Selectors {
         if (op == OpNth()) {
             return NthOp(nodes, text, prog, i, el, sibs);
         }
+        if (op == OpNthOf()) {
+            return NthOfOp(nodes, attrs, text, b, toks, prog, bounds, sibs, i, el, root, slotof, reg, scope);
+        }
         if (op == OpLang()) {
             return LangMatches(nodes, attrs, text, b, toks, el, Port.CellsAt(prog, i + 1));
         }
@@ -3571,6 +3627,34 @@ internal static class Selectors {
             return 1;
         }
         return 0;
+    }
+    internal static int NthOfOp(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] b, Port.Cells toks, Port.Cells prog, Port.Cells bounds, Port.Cells sibs, int i, int el, int root, Port.Cells slotof, Port.Cells reg, int scope) {
+        // `:nth-child(An+B of S)` (D1929): `el` matches S and is the
+        // An+B-th of its siblings that match S, counted from the start or,
+        // for `:nth-last-child`, the end. S is matched as `:is()`'s list is,
+        // in the same tree; a sibling outside the DOM's element children
+        // (text, comments) is not one.
+        int code = Port.CellsAt(prog, i + 1);
+        int a = Port.CellsAt(prog, i + 2);
+        int bb = Port.CellsAt(prog, i + 3);
+        int from = i + 5;
+        int stop = (i + 5) + Port.CellsAt(prog, i + 4);
+        int fromEnd = 0;
+        if (code == PsNthLastChild()) {
+            fromEnd = 1;
+        }
+        if (MatchListIn(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, el, root, slotof, reg, scope, -1) == 0) {
+            return 0;
+        }
+        int s = StartSide(nodes, el, fromEnd);
+        int k = 1;
+        while (s >= 0) {
+            if (MatchListIn(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, s, root, slotof, reg, scope, -1) == 1) {
+                k += 1;
+            }
+            s = StepSide(nodes, s, fromEnd);
+        }
+        return NthMatches(a, bb, k);
     }
     internal static int NthOp(Port.Cells nodes, Port.Cells text, Port.Cells prog, int i, int el, Port.Cells sibs) {
         int code = Port.CellsAt(prog, i + 1);
@@ -4813,7 +4897,7 @@ internal static class Selectors {
                             classes += 1;
                         }
                     }
-                    if (op == OpSub()) {
+                    if ((op == OpSub()) || (op == OpNthOf())) {
                         ids += SubIds(prog, i);
                         classes += SubClasses(prog, i);
                         types += SubTypes(prog, i);
@@ -4829,9 +4913,17 @@ internal static class Selectors {
         // a packed triple -- which is what `:is()`, `:not()` and `:has()`
         // all take. `:where()` takes NOTHING, which is the whole point of
         // it, so it answers zero.
+        // D1929: AND `:nth-child(An+B of S)` IS A PSEUDO-CLASS PLUS ITS
+        // MOST SPECIFIC MEMBER (Selectors 4 §17): S follows its four
+        // operands and a length, not `op-sub`'s two.
+        int op = Port.CellsAt(prog, i);
         int code = Port.CellsAt(prog, i + 1);
         int from = i + 3;
-        int stop = from + Port.CellsAt(prog, i + 2);
+        int stop = (i + 3) + Port.CellsAt(prog, i + 2);
+        if (op == OpNthOf()) {
+            from = i + 5;
+            stop = (i + 5) + Port.CellsAt(prog, i + 4);
+        }
         if (code == PsWhere()) {
             return 0;
         }
@@ -4843,6 +4935,9 @@ internal static class Selectors {
                 best = s;
             }
             j = PastOne(prog, j, stop);
+        }
+        if (op == OpNthOf()) {
+            return best + SpecPack(0, 1, 0);
         }
         if (code == PsSlotted()) {
             return best + SpecPack(0, 0, 1);

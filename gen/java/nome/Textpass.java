@@ -920,6 +920,85 @@ final class Textpass {
         // OpenType's `dflt` language tag.
         return 1684434036;
     }
+    public static int tpHungMarker(Port.Cells boxes, Port.Cells kids, int b) {
+        // The outside marker box paragraph `b` hangs (`ml-position`), or
+        // -1: `b` itself when the marker keeps a line of its own (an empty
+        // item, D1928), else its first child when `b` carries the marker.
+        if ((Boxtree.bxAt(boxes, b, Boxtree.bfEl()) == Boxtree.bxMarker()) && (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) != Display.otInline())) {
+            return b;
+        }
+        if (Boxtree.bxAt(boxes, b, Boxtree.bfMarker()) == 0) {
+            return -1;
+        }
+        if (Boxtree.bxAt(boxes, b, Boxtree.bfCount()) == 0) {
+            return -1;
+        }
+        int k = Boxtree.bxKid(boxes, kids, b, 0);
+        if ((Boxtree.bxAt(boxes, k, Boxtree.bfEl()) == Boxtree.bxMarker()) && (Boxtree.bxAt(boxes, k, Boxtree.bfOuter()) != Display.otInline())) {
+            return k;
+        }
+        return -1;
+    }
+    public static int tpHungChars(Port.Cells boxes, Port.Cells kids, Port.Cells rawown, int b) {
+        // How many of the gathered characters, from the first, are the
+        // hung marker's: its own or its contents' (a text run, an image).
+        int m = tpHungMarker(boxes, kids, b);
+        int i = 0;
+        if (m < 0) {
+            return 0;
+        }
+        while (i < Port.cellsLen(rawown)) {
+            int o = Port.cellsAt(rawown, i);
+            int inm = 0;
+            int j = 0;
+            if (o == m) {
+                inm = 1;
+            }
+            while ((inm == 0) && (j < Boxtree.bxAt(boxes, m, Boxtree.bfCount()))) {
+                if (Boxtree.bxKid(boxes, kids, m, j) == o) {
+                    inm = 1;
+                }
+                j += 1;
+            }
+            if (inm == 0) {
+                return i;
+            }
+            i += 1;
+        }
+        return i;
+    }
+    public static int tpCellsBehead(Port.Cells c, int n) {
+        // `c` less its first `n` cells, in place.
+        int clen = Port.cellsLen(c);
+        int k = n;
+        while (k < clen) {
+            Port.cellsSet(c, k - n, Port.cellsAt(c, k));
+            k += 1;
+        }
+        Port.cellsDrop(c, clen - n);
+        return 0;
+    }
+    public static int tpCellsPrefix(Port.Cells c, Port.Cells head) {
+        // `head`'s cells put before `c`'s, in place.
+        int n = Port.cellsLen(head);
+        int clen = Port.cellsLen(c);
+        int k = 0;
+        while (k < n) {
+            Port.cellsPush(c, 0);
+            k += 1;
+        }
+        k = clen - 1;
+        while (k >= 0) {
+            Port.cellsSet(c, k + n, Port.cellsAt(c, k));
+            k -= 1;
+        }
+        k = 0;
+        while (k < n) {
+            Port.cellsSet(c, k, Port.cellsAt(head, k));
+            k += 1;
+        }
+        return 0;
+    }
     public static int tpParaTextOf(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells facts, Port.Cells model, int b, int el, Port.Cells raw, Port.Cells rawown, Port.Cells cps, Port.Cells owner) {
         // Paragraph `b`'s characters and the box each belongs to: gathered
         // (an EMPTY gather is not skipped, D1019), its white space
@@ -971,10 +1050,30 @@ final class Textpass {
         // D1599: an out-of-flow box's placeholder is transparent to white
         // space as a private edge is, so either takes the path that
         // collapses around it; only edges set `marked`.
+        // D1928: the hung marker's characters are set aside first and
+        // put back as they were (`tp-hung-marker` above).
+        int hung = tpHungChars(boxes, kids, rawown, b);
+        Port.Cells hraw = Port.newCells();
+        Port.Cells hown = Port.newCells();
+        int h = 0;
+        while (h < hung) {
+            Port.cellsPush(hraw, Port.cellsAt(raw, h));
+            Port.cellsPush(hown, Port.cellsAt(rawown, h));
+            h += 1;
+        }
+        if (hung > 0) {
+            tpCellsBehead(raw, hung);
+            tpCellsBehead(rawown, hung);
+            tpCellsBehead(modes, hung);
+        }
         if (transparent == 1) {
             Para.paWhiteSpaceInline(boxes, nodes, facts, model, modes, raw, rawown);
         } else {
             Para.paWhiteSpace(modes, raw, rawown, collapsed, from, collapsedOwners);
+        }
+        if (hung > 0) {
+            tpCellsPrefix(raw, hraw);
+            tpCellsPrefix(rawown, hown);
         }
         if (Para.paSettle(boxes, kids, facts, model, nodes, raw, rawown, b) == 0) {
             return 0;

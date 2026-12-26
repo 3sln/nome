@@ -9,25 +9,39 @@
             [nome.shape :refer [sh-buffer-len sh-cluster-at sh-advance-at
                                 sh-x-offset-at sh-set-advance sh-set-x-offset]]
             [nome.para :refer [pa-visual-glyphs]]
-            [kin.lang :refer [defn return let while set if do and + - < >= == !=]]))
+            [kin.lang :refer [defn return let while set if do and or comment + - < >= == !=]]))
 (defn ^I32 ml-owner [^Cells boxes ^Cells parents ^Cells owner ^Cells buf
                       ^I32 glyph ^I32 paragraph]
   (let [^I32 c (sh-cluster-at buf glyph) ^I32 n (bx-count boxes)]
     (if (and (>= c 0) (< c (cells-len owner)))
       (let [^:mut ^I32 b (cells-at owner c)]
-        (while (and (>= b 0) (and (< b n) (!= b paragraph)))
+        (while (and (>= b 0) (< b n))
           (do (if (and (== (bx-at boxes b (bf-el)) (bx-marker))
                        (!= (bx-at boxes b (bf-outer)) (ot-inline)))
                 (return b))
+              (if (== b paragraph) (return -1))
               (set b (- (cells-at parents b) 1)))))))
   (return -1))
 (defn ^:pub ^I32 ml-position [^Cells boxes ^Cells parents ^Cells owner
                                ^I32 paragraph ^I32 rtl ^Cells cps ^Cells levels ^:mut ^Cells buf
                                ^:mut ^Cells precision]
-  (if (== (bx-at boxes paragraph (bf-marker)) 0) (return 0))
+  (comment "D1928: AND A MARKER THAT IS ITS OWN PARAGRAPH -- an empty item's,")
+  (comment "or one before a nested list or an empty block (`marker-target`")
+  (comment "-1) -- hangs too: 3.5 places it outside the principal box")
+  (comment "whatever the item holds. It was set at the content edge.")
+  (if (and (== (bx-at boxes paragraph (bf-marker)) 0)
+           (or (!= (bx-at boxes paragraph (bf-el)) (bx-marker))
+               (== (bx-at boxes paragraph (bf-outer)) (ot-inline))))
+    (return 0))
   (let [^I32 n (sh-buffer-len buf) ^:mut ^I32 i 0 ^:mut ^I32 count 0
         ^Cells line (new-cells) ^Cells vis (new-cells) ^Cells glevels (new-cells)]
     (cells-push line 0) (cells-push line (cells-len cps)) (cells-push line 0)
+    ;; D1928: THE WHOLE TEXT IS VISIBLE HERE (`nome.lines`' visible-end
+    ;; footer, -1170002 and a count): a marker's suffix space at the
+    ;; paragraph's end -- an empty item's -- is part of the marker, hung and
+    ;; reordered with it, not a line's trailing space. Left out, an RTL empty
+    ;; item's bullet sat against the content edge with no space before it.
+    (cells-push line (cells-len cps)) (cells-push line -1170002) (cells-push line 1)
     (pa-visual-glyphs buf cps line 0 levels glevels vis)
     (while (< i n)
       (do (let [^I32 marker (ml-owner boxes parents owner buf i paragraph)]

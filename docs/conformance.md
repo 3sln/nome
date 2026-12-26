@@ -340,10 +340,29 @@ D1922 a leading combinator made the rule invalid: the six element cases with
 one failed, `has-style-sharing-007` (`:not(:has(span))`) passed, and the
 eight pseudo-element cases rendered a blank page, which the runner refuses.
 After it 15 of the 16 match on the canonical Linux pin (run 51911770575);
-`has-style-sharing-pseudo-008` is a documented failure for marker placement,
-not `:has()`: an EMPTY `li`'s outside marker sits one marker width further
-right than the reference's, whose `li` holds an empty `span`. WPT's `:has()` testharness files are transcribed into
-`bb selectors` instead (`test/selectors/README.md`).
+`has-style-sharing-pseudo-008` was a failure for marker placement, not
+`:has()` -- an EMPTY `li`'s outside marker sat at the content edge where the
+reference's, whose `li` holds an empty `span`, hung with its suffix space
+trimmed -- until D1928 hung every outside marker with its space (16 of 16).
+WPT's `:has()` testharness files are transcribed into `bb selectors` instead
+(`test/selectors/README.md`).
+
+D1929 added WPT's 26 static `:nth-child(An+B of S)` and
+`:nth-last-child(An+B of S)` match reftests with their own references to the
+same suite: `nth-child-of-*` and `nth-last-child-of-*` (class name, tag
+name, compound and complex selectors, many children, nesting, no space after
+`of`, a pseudo-element on the subject, style sharing), `nth-child-specificity-1`
+to `4` and `nth-last-child-specificity-1` to `4`, and `nth-of-selector-before`.
+Before D1929 nome refused the selector. The cases whose reference is the
+shared XHTML green square (`nth-child-of-attribute`, `-classname-002`,
+`-has`, `-not`, `-nth-child`, `-universal-selector`, `nth-of-invalid`) are
+transcribed into `bb selectors` (`test/selectors/nthof.json`) instead, since
+that reference renders blank here (see angle-units-001). The four
+`*-specificity-1`/`-2` rows carry nome's own tolerance (one channel level,
+16 pixels): their cascade is the reference's element for element, but the
+test paints white boxes where the reference paints none, so Poppler blends
+the anti-aliased edges of the red boxes and blue borders over different
+backdrops (4-8 pixels one level apart).
 
 ## Verification receipts
 

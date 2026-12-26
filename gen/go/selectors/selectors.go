@@ -86,6 +86,10 @@ func opImplicit() int32 {
 	return 17
 }
 
+func OpNthOf() int32 {
+	return 18
+}
+
 func AtExists() int32 {
 	return 0
 }
@@ -299,6 +303,9 @@ func opWidth(prog *port.Cells, at int32) int32 {
 	}
 	if op == OpNth() {
 		return 4
+	}
+	if op == OpNthOf() {
+		return 5 + progV[at+4]
 	}
 	if op == OpSub() {
 		return 3 + progV[at+2]
@@ -1316,6 +1323,12 @@ func Pseudo(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, depth
 	if shut < 0 {
 		return -1
 	}
+	if (fcode == PsNthChild()) || (fcode == PsNthLastChild()) {
+		var of int32 = nthOfAt(b, toks, i+3, shut)
+		if of >= 0 {
+			return nthOfArg(out, b, toks, i+3, of, shut, fcode, depth)
+		}
+	}
 	if takesNth(fcode) == 1 {
 		return NthArg(out, b, toks, i+3, shut, fcode)
 	}
@@ -2043,6 +2056,50 @@ func NthArg(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32, co
 		return finishAnb(out, b, toks, firstAt+3, shut, code, av)
 	}
 	return -1
+}
+
+func nthOfAt(b []byte, toks *port.Cells, i int32, shut int32) int32 {
+	toksV := toks.V
+	// The `of` keyword in an `:nth-child()` argument, or -1. No An+B
+	// token is the identifier `of` (`3of` is a dimension, `nof` a name
+	// the An+B refuses), so the first one ends the An+B.
+	var j int32 = i
+	for j < shut {
+		if toksV[j] == csstokens.CtIdent() {
+			if nameIs(b, toks, j, 2, 111, 102, -1, -1, -1, -1, -1, -1) == 1 {
+				return j
+			}
+		}
+		j += 3
+	}
+	return -1
+}
+
+func nthOfArg(out *port.Cells, b []byte, toks *port.Cells, i int32, of int32, shut int32, code int32, depth int32) int32 {
+	// `An+B of S`: the An+B before `of` as `nth-arg` reads it, its
+	// `op-nth` turned into `op-nth-of`, then S's length and program.
+	// Answers past the `)`, or -1.
+	if depthOf(depth) >= 16 {
+		return -1
+	}
+	var mark int32 = port.CellsLen(out)
+	if NthArg(out, b, toks, i, of, code) < 0 {
+		return -1
+	}
+	port.CellsSet(out, mark, OpNthOf())
+	var slot int32 = port.CellsLen(out)
+	port.CellsPush(out, 0)
+	if SelectorList(out, b, toks, of+3, shut, depth+1) < 0 {
+		return -1
+	}
+	if holdsElement(out, slot+1, port.CellsLen(out)) == 1 {
+		return -1
+	}
+	port.CellsSet(out, slot, port.CellsLen(out)-(slot+1))
+	if shut >= port.CellsLen(toks) {
+		return shut
+	}
+	return shut + 3
 }
 
 func combinator(b []byte, toks *port.Cells, i int32) int32 {
@@ -3807,6 +3864,9 @@ func simpleMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 	if op == OpNth() {
 		return nthOp(nodes, text, prog, i, el, sibs)
 	}
+	if op == OpNthOf() {
+		return nthOfOp(nodes, attrs, text, b, toks, prog, bounds, sibs, i, el, root, slotof, reg, scope)
+	}
 	if op == OpLang() {
 		return langMatches(nodes, attrs, text, b, toks, el, port.CellsAt(prog, i+1))
 	}
@@ -3845,6 +3905,35 @@ func flagFold(flag int32) int32 {
 		return 1
 	}
 	return 0
+}
+
+func nthOfOp(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, sibs *port.Cells, i int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32) int32 {
+	// `:nth-child(An+B of S)` (D1929): `el` matches S and is the
+	// An+B-th of its siblings that match S, counted from the start or,
+	// for `:nth-last-child`, the end. S is matched as `:is()`'s list is,
+	// in the same tree; a sibling outside the DOM's element children
+	// (text, comments) is not one.
+	var code int32 = port.CellsAt(prog, i+1)
+	var a int32 = port.CellsAt(prog, i+2)
+	var bb int32 = port.CellsAt(prog, i+3)
+	var from int32 = i + 5
+	var stop int32 = (i + 5) + port.CellsAt(prog, i+4)
+	var fromEnd int32 = 0
+	if code == PsNthLastChild() {
+		fromEnd = 1
+	}
+	if MatchListIn(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, el, root, slotof, reg, scope, -1) == 0 {
+		return 0
+	}
+	var s int32 = startSide(nodes, el, fromEnd)
+	var k int32 = 1
+	for s >= 0 {
+		if MatchListIn(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, s, root, slotof, reg, scope, -1) == 1 {
+			k += 1
+		}
+		s = stepSide(nodes, s, fromEnd)
+	}
+	return NthMatches(a, bb, k)
 }
 
 func nthOp(nodes *port.Cells, text *port.Cells, prog *port.Cells, i int32, el int32, sibs *port.Cells) int32 {
@@ -5170,7 +5259,7 @@ func specificityTo(prog *port.Cells, at int32, stop int32) int32 {
 						classes += 1
 					}
 				}
-				if op == OpSub() {
+				if (op == OpSub()) || (op == OpNthOf()) {
 					ids += subIds(prog, i)
 					classes += subClasses(prog, i)
 					types += subTypes(prog, i)
@@ -5187,9 +5276,17 @@ func subBest(prog *port.Cells, i int32) int32 {
 	// a packed triple -- which is what `:is()`, `:not()` and `:has()`
 	// all take. `:where()` takes NOTHING, which is the whole point of
 	// it, so it answers zero.
+	// D1929: AND `:nth-child(An+B of S)` IS A PSEUDO-CLASS PLUS ITS
+	// MOST SPECIFIC MEMBER (Selectors 4 §17): S follows its four
+	// operands and a length, not `op-sub`'s two.
+	var op int32 = port.CellsAt(prog, i)
 	var code int32 = port.CellsAt(prog, i+1)
 	var from int32 = i + 3
-	var stop int32 = from + port.CellsAt(prog, i+2)
+	var stop int32 = (i + 3) + port.CellsAt(prog, i+2)
+	if op == OpNthOf() {
+		from = i + 5
+		stop = (i + 5) + port.CellsAt(prog, i+4)
+	}
 	if code == PsWhere() {
 		return 0
 	}
@@ -5201,6 +5298,9 @@ func subBest(prog *port.Cells, i int32) int32 {
 			best = s
 		}
 		j = pastOne(prog, j, stop)
+	}
+	if op == OpNthOf() {
+		return best + SpecPack(0, 1, 0)
 	}
 	if code == PsSlotted() {
 		return best + SpecPack(0, 0, 1)

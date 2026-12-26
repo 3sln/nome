@@ -67,3 +67,15 @@ fn test_a_dropped_member_counts_nothing() {
     crate::port::assert_eq(spec_of(&crate::port::text_blob(":not(#a:foo, .b)")[..]), -1, "`:not()` forgives nothing");
     crate::port::assert_eq(spec_of(&crate::port::text_blob(":not(::before)")[..]), -1, "and refuses a pseudo-element");
 }
+#[test]
+fn test_nth_of_counts_its_most_specific_member() {
+    crate::port::assert_eq(spec_of(&crate::port::text_blob(":nth-child(even of .foo, #bar, target)")[..]), spec_pack(1, 1, 0), "WPT nth-child-specificity-2's (1, 1, 0)");
+    crate::port::assert_eq(spec_of(&crate::port::text_blob(":nth-last-child(2n of target.foo, .foo#bar, target.foo#bar)")[..]), spec_pack(1, 2, 1), "WPT nth-last-child-specificity-3's (1, 2, 1)");
+    crate::port::assert_eq(spec_of(&crate::port::text_blob("li:nth-child(2 of .a > b) + p")[..]), spec_pack(0, 2, 3), "the member's combinators step over, and the count stops at its end");
+    crate::port::assert_eq(spec_of(&crate::port::text_blob(":nth-child(2 of :nth-child(3 of #x))")[..]), spec_pack(1, 2, 0), "nested, each level adds its pseudo-class");
+    crate::port::assert_eq(spec_of(&crate::port::text_blob(":nth-child(2)")[..]), spec_pack(0, 1, 0), "and without `of` it is one pseudo-class");
+    crate::port::assert_eq(spec_of(&crate::port::text_blob(":nth-child(2 of a, :foo)")[..]), -1, "S forgives nothing");
+    crate::port::assert_eq(spec_of(&crate::port::text_blob(":nth-child(2 of a::before)")[..]), -1, "and refuses a pseudo-element");
+    crate::port::assert_eq(spec_of(&crate::port::text_blob(":nth-of-type(2 of a)")[..]), -1, "and only `:nth-child()` and `:nth-last-child()` take it");
+    crate::port::assert_eq(spec_of(&crate::port::text_blob(":has(:nth-child(1 of :has(a)))")[..]), -1, "`:has()` in S in a `:has()` is still within a `:has()`");
+}

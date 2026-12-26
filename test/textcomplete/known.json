@@ -1248,5 +1248,12 @@
    "ab",
    "cd"
   ]
+ },
+ "test/wpt/css/selectors/nth-child-of-pseudo.html": {
+  "missing": 2,
+  "reason": "reader: `div:nth-child(odd of .b)::before { content: \"x\" }` puts an x against the first and third `b` (D1929), which read back as the one word `xb`",
+  "sample": [
+   "b"
+  ]
  }
 }

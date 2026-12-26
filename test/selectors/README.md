@@ -24,7 +24,7 @@ its result is the artefact.
     bb selectors nth -v      # and the first few failures
     bb selectors =div\\>p     # compile one selector and print its result
 
-**489 of 489, and a gate**, 236 of them nome's own or transcribed (below), plus **24 of 24
+**541 of 541, and a gate**, 288 of them nome's own or transcribed (below), plus **24 of 24
 specificity rows** — Selectors 4 §17's fourteen and ten of nome's own. Two filters and one exclusions file,
 all three stated on every run:
 
@@ -44,9 +44,9 @@ all three stated on every run:
 
 ## nome's own fixtures — transcribed, not vendored
 
-Nine files: `shadow.json`, `nested.json`, `parts.json`,
+Ten files: `shadow.json`, `nested.json`, `parts.json`,
 `pseudoelements.json`, `defined.json`, `has.json`, `hasbasic.json`,
-`forgiving.json` and `expand.json`. All have the same shape — one
+`forgiving.json`, `nthof.json` and `expand.json`. All have the same shape — one
 document, an optional list of selectors that must be REFUSED, then rows of
 selector, scope and expected ids — and the harness counts them separately from
 the vendored rows and says so on every run. That is weaker evidence than a
@@ -194,6 +194,23 @@ stand. A list can end up empty, and `:is()` is then valid and matches nothing.
 pseudo-element in it is a refusal: before D1923 `p:not(::before)` parsed and
 matched every `p`. `@supports selector()` parses with nothing forgiven, so
 `selector(:is(:foo))` stays false -- `bb supports` holds that.
+
+### `nthof.json` — `:nth-child(An+B of S)` (D1929)
+
+Selectors 4 §13.3.1 and §13.3.2: `:nth-child()` and `:nth-last-child()` take
+`An+B of S`, and count only the inclusive siblings that match S, a
+`<complex-real-selector-list>` (unforgiving, no pseudo-element). Transcribed
+from WPT at the pin: `nth-child-of-attribute`, `-classname-002`, `-has`,
+`-not`, `-nth-child` and `-universal-selector` (each a green-square reftest
+whose reference is the shared XHTML file nome renders blank, so their
+selectors are asked here as queries over the same children),
+`nth-child-of-nesting` and `nth-last-child-of-nesting`, and all 21 of
+`nth-of-invalid`'s refusals (`:nth-child(1 of)`, `:nth-child(n-1of div)`,
+`:nth-of-type(n of div)`, ...). nome's own: siblings related by `+` and `~`
+in S, no space after `of`, `OF` in capitals, a `:has()` in S inside a
+`:has()` refused, a pseudo-element in S refused (and dropped from a
+forgiving `:is()`), and an unknown pseudo-class in S refusing the whole
+selector. Before D1929 every query row was refused (520 of 541).
 
 ### `pseudoelements.json`
 

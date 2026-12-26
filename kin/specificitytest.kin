@@ -136,3 +136,30 @@
              "`:not()` forgives nothing")
   (assert-eq (spec-of (text-blob ":not(::before)")) -1
              "and refuses a pseudo-element"))
+
+;; `:nth-child(An+B of S)` IS A PSEUDO-CLASS AND ITS MOST SPECIFIC MEMBER
+;; (D1929, Selectors 4 §15: "the specificity of an :nth-child() or :nth-last-child()
+;; selector is the specificity of the pseudo-class itself (counting as one
+;; pseudo-class selector) plus the specificity of the most specific complex
+;; selector in its selector list argument"), whichever member matches; a
+;; plain `:nth-child(2)` stays one pseudo-class. S is unforgiving and holds
+;; no pseudo-element.
+(deftest test-nth-of-counts-its-most-specific-member
+  (assert-eq (spec-of (text-blob ":nth-child(even of .foo, #bar, target)")) (spec-pack 1 1 0)
+             "WPT nth-child-specificity-2's (1, 1, 0)")
+  (assert-eq (spec-of (text-blob ":nth-last-child(2n of target.foo, .foo#bar, target.foo#bar)")) (spec-pack 1 2 1)
+             "WPT nth-last-child-specificity-3's (1, 2, 1)")
+  (assert-eq (spec-of (text-blob "li:nth-child(2 of .a > b) + p")) (spec-pack 0 2 3)
+             "the member's combinators step over, and the count stops at its end")
+  (assert-eq (spec-of (text-blob ":nth-child(2 of :nth-child(3 of #x))")) (spec-pack 1 2 0)
+             "nested, each level adds its pseudo-class")
+  (assert-eq (spec-of (text-blob ":nth-child(2)")) (spec-pack 0 1 0)
+             "and without `of` it is one pseudo-class")
+  (assert-eq (spec-of (text-blob ":nth-child(2 of a, :foo)")) -1
+             "S forgives nothing")
+  (assert-eq (spec-of (text-blob ":nth-child(2 of a::before)")) -1
+             "and refuses a pseudo-element")
+  (assert-eq (spec-of (text-blob ":nth-of-type(2 of a)")) -1
+             "and only `:nth-child()` and `:nth-last-child()` take it")
+  (assert-eq (spec-of (text-blob ":has(:nth-child(1 of :has(a)))")) -1
+             "`:has()` in S in a `:has()` is still within a `:has()`"))

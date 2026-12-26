@@ -11,9 +11,12 @@ pub(crate) fn ml_owner(boxes: &mut crate::port::Cells, parents: &mut crate::port
     let n: i32 = bx_count(boxes);
     if (c >= 0) && (c < crate::port::cells_len(owner)) {
         let mut b: i32 = crate::port::cells_at(owner, c);
-        while (b >= 0) && ((b < n) && (b != paragraph)) {
+        while (b >= 0) && (b < n) {
             if (bx_at(boxes, b, bf_el()) == bx_marker()) && (bx_at(boxes, b, bf_outer()) != ot_inline()) {
                 return b;
+            }
+            if b == paragraph {
+                return -1;
             }
             b = crate::port::cells_at(parents, b) - 1;
         }
@@ -21,7 +24,11 @@ pub(crate) fn ml_owner(boxes: &mut crate::port::Cells, parents: &mut crate::port
     return -1;
 }
 pub fn ml_position(boxes: &mut crate::port::Cells, parents: &mut crate::port::Cells, owner: &mut crate::port::Cells, paragraph: i32, rtl: i32, cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut precision: &mut crate::port::Cells) -> i32 {
-    if bx_at(boxes, paragraph, bf_marker()) == 0 {
+    // D1928: AND A MARKER THAT IS ITS OWN PARAGRAPH -- an empty item's,
+    // or one before a nested list or an empty block (`marker-target`
+    // -1) -- hangs too: 3.5 places it outside the principal box
+    // whatever the item holds. It was set at the content edge.
+    if (bx_at(boxes, paragraph, bf_marker()) == 0) && ((bx_at(boxes, paragraph, bf_el()) != bx_marker()) || (bx_at(boxes, paragraph, bf_outer()) == ot_inline())) {
         return 0;
     }
     let n: i32 = sh_buffer_len(buf);
@@ -33,6 +40,9 @@ pub fn ml_position(boxes: &mut crate::port::Cells, parents: &mut crate::port::Ce
     crate::port::cells_push(line, 0);
     crate::port::cells_push(line, crate::port::cells_len(cps));
     crate::port::cells_push(line, 0);
+    crate::port::cells_push(line, crate::port::cells_len(cps));
+    crate::port::cells_push(line, -1170002);
+    crate::port::cells_push(line, 1);
     pa_visual_glyphs(buf, cps, line, 0, levels, glevels, vis);
     while i < n {
         let marker: i32 = ml_owner(boxes, parents, owner, buf, i, paragraph);

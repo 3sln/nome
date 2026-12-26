@@ -73,3 +73,15 @@ func TestADroppedMemberCountsNothing(t *testing.T) {
 	port.AssertEq(t, specOf(port.TextBlob(":not(#a:foo, .b)")), -1, "`:not()` forgives nothing")
 	port.AssertEq(t, specOf(port.TextBlob(":not(::before)")), -1, "and refuses a pseudo-element")
 }
+
+func TestNthOfCountsItsMostSpecificMember(t *testing.T) {
+	port.AssertEq(t, specOf(port.TextBlob(":nth-child(even of .foo, #bar, target)")), selectors.SpecPack(1, 1, 0), "WPT nth-child-specificity-2's (1, 1, 0)")
+	port.AssertEq(t, specOf(port.TextBlob(":nth-last-child(2n of target.foo, .foo#bar, target.foo#bar)")), selectors.SpecPack(1, 2, 1), "WPT nth-last-child-specificity-3's (1, 2, 1)")
+	port.AssertEq(t, specOf(port.TextBlob("li:nth-child(2 of .a > b) + p")), selectors.SpecPack(0, 2, 3), "the member's combinators step over, and the count stops at its end")
+	port.AssertEq(t, specOf(port.TextBlob(":nth-child(2 of :nth-child(3 of #x))")), selectors.SpecPack(1, 2, 0), "nested, each level adds its pseudo-class")
+	port.AssertEq(t, specOf(port.TextBlob(":nth-child(2)")), selectors.SpecPack(0, 1, 0), "and without `of` it is one pseudo-class")
+	port.AssertEq(t, specOf(port.TextBlob(":nth-child(2 of a, :foo)")), -1, "S forgives nothing")
+	port.AssertEq(t, specOf(port.TextBlob(":nth-child(2 of a::before)")), -1, "and refuses a pseudo-element")
+	port.AssertEq(t, specOf(port.TextBlob(":nth-of-type(2 of a)")), -1, "and only `:nth-child()` and `:nth-last-child()` take it")
+	port.AssertEq(t, specOf(port.TextBlob(":has(:nth-child(1 of :has(a)))")), -1, "`:has()` in S in a `:has()` is still within a `:has()`")
+}

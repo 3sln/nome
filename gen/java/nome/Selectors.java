@@ -59,6 +59,9 @@ final class Selectors {
     public static int opImplicit() {
         return 17;
     }
+    public static int opNthOf() {
+        return 18;
+    }
     public static int atExists() {
         return 0;
     }
@@ -226,6 +229,9 @@ final class Selectors {
         }
         if (op == opNth()) {
             return 4;
+        }
+        if (op == opNthOf()) {
+            return 5 + Port.cellsAt(prog, at + 4);
         }
         if (op == opSub()) {
             return 3 + Port.cellsAt(prog, at + 2);
@@ -1184,6 +1190,12 @@ final class Selectors {
         if (shut < 0) {
             return -1;
         }
+        if ((fcode == psNthChild()) || (fcode == psNthLastChild())) {
+            int of = nthOfAt(b, toks, i + 3, shut);
+            if (of >= 0) {
+                return nthOfArg(out, b, toks, i + 3, of, shut, fcode, depth);
+            }
+        }
         if (takesNth(fcode) == 1) {
             return nthArg(out, b, toks, i + 3, shut, fcode);
         }
@@ -1875,6 +1887,47 @@ final class Selectors {
             return finishAnb(out, b, toks, firstAt + 3, shut, code, av);
         }
         return -1;
+    }
+    public static int nthOfAt(byte[] b, Port.Cells toks, int i, int shut) {
+        // The `of` keyword in an `:nth-child()` argument, or -1. No An+B
+        // token is the identifier `of` (`3of` is a dimension, `nof` a name
+        // the An+B refuses), so the first one ends the An+B.
+        int j = i;
+        while (j < shut) {
+            if (Port.cellsAt(toks, j) == Csstokens.ctIdent()) {
+                if (nameIs(b, toks, j, 2, 111, 102, -1, -1, -1, -1, -1, -1) == 1) {
+                    return j;
+                }
+            }
+            j += 3;
+        }
+        return -1;
+    }
+    public static int nthOfArg(Port.Cells out, byte[] b, Port.Cells toks, int i, int of, int shut, int code, int depth) {
+        // `An+B of S`: the An+B before `of` as `nth-arg` reads it, its
+        // `op-nth` turned into `op-nth-of`, then S's length and program.
+        // Answers past the `)`, or -1.
+        if (depthOf(depth) >= 16) {
+            return -1;
+        }
+        int mark = Port.cellsLen(out);
+        if (nthArg(out, b, toks, i, of, code) < 0) {
+            return -1;
+        }
+        Port.cellsSet(out, mark, opNthOf());
+        int slot = Port.cellsLen(out);
+        Port.cellsPush(out, 0);
+        if (selectorList(out, b, toks, of + 3, shut, depth + 1) < 0) {
+            return -1;
+        }
+        if (holdsElement(out, slot + 1, Port.cellsLen(out)) == 1) {
+            return -1;
+        }
+        Port.cellsSet(out, slot, Port.cellsLen(out) - (slot + 1));
+        if (shut >= Port.cellsLen(toks)) {
+            return shut;
+        }
+        return shut + 3;
     }
     public static int combinator(byte[] b, Port.Cells toks, int i) {
         // The combinator at `i`, or -1. Whitespace is one too -- the
@@ -3536,6 +3589,9 @@ final class Selectors {
         if (op == opNth()) {
             return nthOp(nodes, text, prog, i, el, sibs);
         }
+        if (op == opNthOf()) {
+            return nthOfOp(nodes, attrs, text, b, toks, prog, bounds, sibs, i, el, root, slotof, reg, scope);
+        }
         if (op == opLang()) {
             return langMatches(nodes, attrs, text, b, toks, el, Port.cellsAt(prog, i + 1));
         }
@@ -3571,6 +3627,34 @@ final class Selectors {
             return 1;
         }
         return 0;
+    }
+    public static int nthOfOp(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] b, Port.Cells toks, Port.Cells prog, Port.Cells bounds, Port.Cells sibs, int i, int el, int root, Port.Cells slotof, Port.Cells reg, int scope) {
+        // `:nth-child(An+B of S)` (D1929): `el` matches S and is the
+        // An+B-th of its siblings that match S, counted from the start or,
+        // for `:nth-last-child`, the end. S is matched as `:is()`'s list is,
+        // in the same tree; a sibling outside the DOM's element children
+        // (text, comments) is not one.
+        int code = Port.cellsAt(prog, i + 1);
+        int a = Port.cellsAt(prog, i + 2);
+        int bb = Port.cellsAt(prog, i + 3);
+        int from = i + 5;
+        int stop = (i + 5) + Port.cellsAt(prog, i + 4);
+        int fromEnd = 0;
+        if (code == psNthLastChild()) {
+            fromEnd = 1;
+        }
+        if (matchListIn(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, el, root, slotof, reg, scope, -1) == 0) {
+            return 0;
+        }
+        int s = startSide(nodes, el, fromEnd);
+        int k = 1;
+        while (s >= 0) {
+            if (matchListIn(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, s, root, slotof, reg, scope, -1) == 1) {
+                k += 1;
+            }
+            s = stepSide(nodes, s, fromEnd);
+        }
+        return nthMatches(a, bb, k);
     }
     public static int nthOp(Port.Cells nodes, Port.Cells text, Port.Cells prog, int i, int el, Port.Cells sibs) {
         int code = Port.cellsAt(prog, i + 1);
@@ -4813,7 +4897,7 @@ final class Selectors {
                             classes += 1;
                         }
                     }
-                    if (op == opSub()) {
+                    if ((op == opSub()) || (op == opNthOf())) {
                         ids += subIds(prog, i);
                         classes += subClasses(prog, i);
                         types += subTypes(prog, i);
@@ -4829,9 +4913,17 @@ final class Selectors {
         // a packed triple -- which is what `:is()`, `:not()` and `:has()`
         // all take. `:where()` takes NOTHING, which is the whole point of
         // it, so it answers zero.
+        // D1929: AND `:nth-child(An+B of S)` IS A PSEUDO-CLASS PLUS ITS
+        // MOST SPECIFIC MEMBER (Selectors 4 §17): S follows its four
+        // operands and a length, not `op-sub`'s two.
+        int op = Port.cellsAt(prog, i);
         int code = Port.cellsAt(prog, i + 1);
         int from = i + 3;
-        int stop = from + Port.cellsAt(prog, i + 2);
+        int stop = (i + 3) + Port.cellsAt(prog, i + 2);
+        if (op == opNthOf()) {
+            from = i + 5;
+            stop = (i + 5) + Port.cellsAt(prog, i + 4);
+        }
         if (code == psWhere()) {
             return 0;
         }
@@ -4843,6 +4935,9 @@ final class Selectors {
                 best = s;
             }
             j = pastOne(prog, j, stop);
+        }
+        if (op == opNthOf()) {
+            return best + specPack(0, 1, 0);
         }
         if (code == psSlotted()) {
             return best + specPack(0, 0, 1);

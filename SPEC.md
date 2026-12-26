@@ -1302,9 +1302,11 @@ and Wasm module, Maven profile `noxhtml`, `NOME_NOXHTML` for C#); then
   and is not forgiving. `:is()` and `:where()` take a forgiving list (§16.1,
   D1923): a member that fails is dropped with no specificity, and an empty list
   matches nothing; `:not()` forgives nothing and refuses a pseudo-element, and
-  `@supports selector()` parses with nothing forgiven. Not supported, and so
-  refused rather than half-read: `:nth-child(An+B of S)` and the column
-  combinator `||`. The pseudo-classes about interaction or navigation
+  `@supports selector()` parses with nothing forgiven. `:nth-child()` and
+  `:nth-last-child()` take `An+B of S` (§13.3.1, D1929): only the siblings that
+  match S, an unforgiving list with no pseudo-element, are counted, and the
+  pseudo-class is one class plus its most specific member. Not supported,
+  and so refused rather than half-read: the column combinator `||`. The pseudo-classes about interaction or navigation
   (`:hover`, `:visited`, `:target`, …) parse and are never true in print.
 * **The DOM is immutable and arena-allocated.** Nodes are indices into typed
   arenas, not pointers. This is what lets four languages hold the same shape
@@ -8466,6 +8468,12 @@ and an inside one is an inline box at the start of the contents. An outside
 marker opens the run of the list item's first line box: the anonymous block
 holding its first inline run (D1243) or, when the item starts with a block, the
 first `flow` block down its first children that holds inline content (D1254).
+An item with no such line -- empty, or opening with an empty block, a table or a
+nested list -- keeps its marker as a paragraph of its own, and that marker hangs
+outside the principal box all the same (D1928). Wherever it hangs, the marker's
+characters are set aside from the line's white-space processing and kept as
+written (the UA sheet's `::marker { white-space: pre }`), so its suffix space is
+never trimmed as a line's trailing space.
 
 **So the arena has three provenances and one rule.** A value parsed from
 `display`; an answer from `nome.tags` and from what the element represents, which

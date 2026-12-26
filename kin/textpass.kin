@@ -39,7 +39,7 @@
             [nome.port :refer [hyphenation-pack cells-at cells-len cells-push cells-drop
                                cells-set cells-append cells-fill cells-release blob-u8 text-inputs text-each]]
             [nome.boxtree :refer [ruby-mode-el bx-marker bx-count bx-at bx-kid bf-el bf-outer
-                                  bf-inner bf-count bx-rank bx-ranked]]
+                                  bf-inner bf-count bf-marker bx-rank bx-ranked]]
             [nome.running :refer [rn-bg-oracle]]
             [nome.pjwindow :refer [pw-flush-text]]
             [nome.dom :refer [node-at flat-parent node-count nf-kind nf-parent nf-prev nf-first nf-start nf-span
@@ -940,6 +940,66 @@
   (comment "OpenType's `dflt` language tag.")
   (return 1684434036))
 
+;; D1928: AN OUTSIDE MARKER'S TEXT IS NOT THE LINE'S. CSS Lists 3 3.5 puts the
+;; marker box outside the principal box (CSS 2.1 12.5.1), and its UA sheet
+;; (Appendix A) gives `::marker` `white-space: pre`: so its characters keep
+;; their spaces, and the line's own white space is collapsed and trimmed as if
+;; the marker were not there. Collapsed with the line, a marker's suffix space
+;; at the paragraph's end -- an item with no text, `<li><span></span></li>` --
+;; was trimmed and the bullet hung a space's width right of the one beside
+;; `<li>a</li>`.
+(defn ^I32 tp-hung-marker [^Cells boxes ^Cells kids ^I32 b]
+  (comment "The outside marker box paragraph `b` hangs (`ml-position`), or")
+  (comment "-1: `b` itself when the marker keeps a line of its own (an empty")
+  (comment "item, D1928), else its first child when `b` carries the marker.")
+  (if (and (== (bx-at boxes b (bf-el)) (bx-marker)) (!= (bx-at boxes b (bf-outer)) (ot-inline)))
+    (return b))
+  (if (== (bx-at boxes b (bf-marker)) 0) (return -1))
+  (if (== (bx-at boxes b (bf-count)) 0) (return -1))
+  (let [^I32 k (bx-kid boxes kids b 0)]
+    (if (and (== (bx-at boxes k (bf-el)) (bx-marker)) (!= (bx-at boxes k (bf-outer)) (ot-inline)))
+      (return k)))
+  (return -1))
+
+(defn ^I32 tp-hung-chars [^Cells boxes ^Cells kids ^Cells rawown ^I32 b]
+  (comment "How many of the gathered characters, from the first, are the")
+  (comment "hung marker's: its own or its contents' (a text run, an image).")
+  (let [^I32 m (tp-hung-marker boxes kids b) ^:mut ^I32 i 0]
+    (if (< m 0) (return 0))
+    (while (< i (cells-len rawown))
+      (let [^I32 o (cells-at rawown i) ^:mut ^I32 inm 0 ^:mut ^I32 j 0]
+        (if (== o m) (set inm 1))
+        (while (and (== inm 0) (< j (bx-at boxes m (bf-count))))
+          (do (if (== (bx-kid boxes kids m j) o) (set inm 1))
+              (set j (+ j 1))))
+        (if (== inm 0) (return i))
+        (set i (+ i 1))))
+    (return i)))
+
+(defn ^I32 tp-cells-behead [^:mut ^Cells c ^I32 n]
+  (comment "`c` less its first `n` cells, in place.")
+  (let [^I32 clen (cells-len c) ^:mut ^I32 k n]
+    (while (< k clen)
+      (do (cells-set c (- k n) (cells-at c k))
+          (set k (+ k 1))))
+    (cells-drop c (- clen n))
+    (return 0)))
+
+(defn ^I32 tp-cells-prefix [^:mut ^Cells c ^Cells head]
+  (comment "`head`'s cells put before `c`'s, in place.")
+  (let [^I32 n (cells-len head) ^I32 clen (cells-len c) ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (cells-push c 0) (set k (+ k 1))))
+    (set k (- clen 1))
+    (while (>= k 0)
+      (do (cells-set c (+ k n) (cells-at c k))
+          (set k (- k 1))))
+    (set k 0)
+    (while (< k n)
+      (do (cells-set c k (cells-at head k))
+          (set k (+ k 1))))
+    (return 0)))
+
 (defn ^I32 tp-para-text-of [^Cells boxes ^Cells kids ^Cells nodes
                             ^Cells attrs ^Cells text ^Blob t ^Cells rows
                             ^Cells facts ^Cells model ^I32 b ^I32 el
@@ -980,9 +1040,24 @@
     (comment "D1599: an out-of-flow box's placeholder is transparent to white")
     (comment "space as a private edge is, so either takes the path that")
     (comment "collapses around it; only edges set `marked`.")
-    (if (== transparent 1)
-      (pa-white-space-inline boxes nodes facts model modes raw rawown)
-      (pa-white-space modes raw rawown collapsed from collapsed-owners))
+    (comment "D1928: the hung marker's characters are set aside first and")
+    (comment "put back as they were (`tp-hung-marker` above).")
+    (let [^I32 hung (tp-hung-chars boxes kids rawown b)
+          ^Cells hraw (new-cells) ^Cells hown (new-cells) ^:mut ^I32 h 0]
+      (while (< h hung)
+        (do (cells-push hraw (cells-at raw h))
+            (cells-push hown (cells-at rawown h))
+            (set h (+ h 1))))
+      (if (> hung 0)
+        (do (tp-cells-behead raw hung)
+            (tp-cells-behead rawown hung)
+            (tp-cells-behead modes hung)))
+      (if (== transparent 1)
+        (pa-white-space-inline boxes nodes facts model modes raw rawown)
+        (pa-white-space modes raw rawown collapsed from collapsed-owners))
+      (if (> hung 0)
+        (do (tp-cells-prefix raw hraw)
+            (tp-cells-prefix rawown hown))))
     (if (== (pa-settle boxes kids facts model nodes raw rawown b) 0)
       (return 0))
     (let-scratch paragraph-transform [^Cells tts (new-cells)
