@@ -926,7 +926,7 @@ public final class Document {
             m.nextRoom, m.mode, m.dir, cfg.rootFontSize, utShare[1], cfg.viewportWidth,
             cfg.viewportHeight, vp, cssImageTable(), shapeKeys, shapePictures(shapeKeys), renderOwned ? 1 : 0,
             win == null ? Port.newCells() : win.st, win == null ? Port.newCells() : win.summary,
-            Port.newCells());
+            Port.newCells(), Port.newCells());
         return Emitfile.efSvgRequest(imgs,cssImageTable());
     }
 

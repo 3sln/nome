@@ -156,6 +156,96 @@ public static class Ewlooptest {
         Cursor(st, 1, 2, 2);
         Port.AssertEq(Emitfile.EfPlainCollision(sim4, c, st), -1, "the bodies end with 5, the margins start with 6");
     }
+    internal static int ReadOf(Port.Cells uni, Port.Cells wplain, int cut, int raw) {
+        Port.Cells keys = Port.NewCells();
+        Port.Cells vals = Port.NewCells();
+        Textpass.TpPlainIndexOf(uni, wplain, keys, vals, cut, -1);
+        return Textpass.TpPlainVal(keys, vals, Textpass.TpUniKey(raw));
+    }
+    [Xunit.Fact]
+    public static void TestAWriteWindowReadsTheWholeBodyMap() {
+        Port.Cells uni = Port.NewCells();
+        Port.Cells whole = Port.NewCells();
+        Port.Cells none = Port.NewCells();
+        Port.Cells clash = Port.NewCells();
+        Pair(uni, 5, 67);
+        Pair(uni, 8, 100);
+        Pair(uni, 6, 120);
+        Pair(whole, 8, 100);
+        Pair(whole, 5, 99);
+        Port.AssertEq(ReadOf(uni, none, 2, 5), 67, "its own pairs: the window's `C`");
+        Port.AssertEq(ReadOf(uni, whole, 2, 5), 99, "the whole's body map: `c`");
+        Port.AssertEq(ReadOf(uni, whole, 2, 6), 120, "its margin pair after the cut");
+        Port.AssertEq(ReadOf(uni, whole, 2, 9), -2, "a glyph no pair names");
+        Pair(clash, 5, 67);
+        Pair(clash, 5, 67);
+        Port.AssertEq(ReadOf(clash, whole, 1, 5), -2, "a margin pair naming glyph 5 otherwise");
+        Port.AssertEq(ReadOf(clash, none, 1, 5), 67, "and alone, the window's both pairs one character");
+    }
+    [Xunit.Fact]
+    public static void TestTwoWindowsReadingTwoEntriesForAGlyphClash() {
+        Port.Cells st = Port.NewCells();
+        Port.Cells notes = Port.NewCells();
+        Port.Cells none = Port.NewCells();
+        Port.Cells a = Port.NewCells();
+        Port.Cells b = Port.NewCells();
+        Port.Cells c = Port.NewCells();
+        Cursor(st, 0, 2, 2);
+        Pull.PlSetPlain(st, -1);
+        Pair(a, 5, 67);
+        Pair(b, 5, 99);
+        Pair(c, 5, 67);
+        Pair(c, 7, 98);
+        Port.AssertEq(Emitfile.EfPlainNote(notes, none, a, st), 0, "the first window notes `C`");
+        Port.AssertEq(Emitfile.EfPlainNote(notes, none, c, st), 0, "another reading `C` again, and glyph 7");
+        Port.AssertEq(Emitfile.EfPlainNote(notes, none, b, st), 1, "a window reading `c` for it clashes");
+    }
+    [Xunit.Fact]
+    public static void TestTheLastWindowChecksEveryNoteAgainstTheWhole() {
+        Port.Cells st = Port.NewCells();
+        Port.Cells notes = Port.NewCells();
+        Port.Cells none = Port.NewCells();
+        Port.Cells a = Port.NewCells();
+        Port.Cells right = Port.NewCells();
+        Port.Cells wrong = Port.NewCells();
+        Port.Cells run = Port.NewCells();
+        Cursor(st, 0, 2, 2);
+        Pull.PlSetPlain(st, -1);
+        Pair(a, 5, 67);
+        Pair(a, 7, 98);
+        Emitfile.EfPlainNote(notes, none, a, st);
+        Pair(right, 7, 98);
+        Pair(right, 5, 67);
+        Port.AssertEq(Emitfile.EfPlainCheck(notes, right), 0, "the whole names both as the windows read them");
+        Pair(wrong, 7, 98);
+        Pair(wrong, 5, 99);
+        Port.AssertEq(Emitfile.EfPlainCheck(notes, wrong), 1, "the whole's map names glyph 5 `c`");
+        Pair(run, 5, 67);
+        Pair(run, 5, 67);
+        Pair(run, 7, 98);
+        Port.AssertEq(Emitfile.EfPlainCheck(notes, run), 1, "a run of two pairs: the whole draws it under ActualText");
+        Port.AssertEq(Emitfile.EfPlainCheck(Port.NewCells(), wrong), 0, "no notes, nothing to check");
+    }
+    [Xunit.Fact]
+    public static void TestTheNotesGrowAndKeepEveryEntry() {
+        Port.Cells notes = Port.NewCells();
+        int i = 0;
+        int same = 0;
+        int other = 0;
+        while (i < 100) {
+            Emitfile.EfNotePut(notes, 1000 + (i * 7), i);
+            i += 1;
+        }
+        i = 0;
+        while (i < 100) {
+            same += Emitfile.EfNotePut(notes, 1000 + (i * 7), i);
+            other += Emitfile.EfNotePut(notes, 1000 + (i * 7), i + 1);
+            i += 1;
+        }
+        Port.AssertEq(same, 0, "each key's own entry again: no clash");
+        Port.AssertEq(other, 100, "each key with another entry: a clash");
+        Port.AssertEq(Port.CellsAt(notes, 0), 100, "a hundred entries");
+    }
     internal static int Srow(Port.Cells str, Port.Cells snames, Port.Cells svals, int page, int leads, int name, int v) {
         Port.CellsPush(str, 0);
         Port.CellsPush(str, page);

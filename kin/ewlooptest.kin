@@ -13,15 +13,15 @@
             [nome.pull :refer [pl-open pl-open-units pl-unit-start pl-target pl-grow pl-grow-window pl-reason
                                pl-unit-advance pl-end pl-phase pl-total pl-push-unit pl-resident
                                pl-token-push pl-tok-depth pl-tok-inside pl-tok-unforced pl-tok-forced
-                               pl-token-floats pl-link-split]]
+                               pl-token-floats pl-link-split pl-set-plain]]
             [nome.boxtree :refer [box-stride bf-outer bf-first bf-count]]
             [nome.display :refer [ot-block]]
             [nome.fragment :refer [fr-complete fr-deferred]]
             [nome.breaks :refer [bk-page bk-resume bk-auto bk-forces bk-combine bk-type-page bk-type-column]]
             [nome.breakprop :refer [pr-target]]
             [nome.blocklayout :refer [bl-stride bl-before bl-lines-stride bl-consumed-cell]]
-            [nome.textpass :refer [tp-plain-index tp-uni-key tp-uni-slot]]
-            [nome.emitfile :refer [ef-plain-body-last ef-plain-collision ef-wl-row ef-links-held]]
+            [nome.textpass :refer [tp-plain-index tp-plain-index-of tp-plain-val tp-uni-key tp-uni-slot]]
+            [nome.emitfile :refer [ef-plain-body-last ef-plain-collision ef-plain-note ef-plain-check ef-note-put ef-wl-row ef-links-held]]
             [nome.link :refer [lk-goto lk-uri]]
             [nome.eagerwin :refer [ew-over-pages ew-page-weight]]
             [nome.margin :refer [mg-str-stride mg-carry-open mg-carry-commit mg-carry-in-end mg-carry-entries
@@ -161,6 +161,72 @@
         (cursor st 1 2 2)
         (assert-eq (ef-plain-collision sim4 c st) -1 "the bodies end with 5, the margins start with 6")))))
 
+
+;; D1920: A WRITE WINDOW READS THE WHOLE DOCUMENT'S BODY MAP. Its own pairs
+;; name glyph 5 as `C` (67), the whole's body map as `c` (99) -- the bench
+;; book's bold `C`, which the whole meets first as a small-caps `c` -- so the
+;; window's verdict is the whole's; its own margin pairs (from the cut) still
+;; count, a margin pair naming glyph 5 otherwise makes it no plain glyph, and
+;; with no map the window reads its own pairs (the held pages, D1902).
+(defn ^I32 read-of [^Cells uni ^Cells wplain ^I32 cut ^I32 raw]
+  (let [^Cells keys (new-cells) ^Cells vals (new-cells)]
+    (tp-plain-index-of uni wplain keys vals cut -1)
+    (return (tp-plain-val keys vals (tp-uni-key raw)))))
+
+(deftest test-a-write-window-reads-the-whole-body-map
+  (let [^Cells uni (new-cells) ^Cells whole (new-cells) ^Cells none (new-cells) ^Cells clash (new-cells)]
+    (pair uni 5 67) (pair uni 8 100) (pair uni 6 120)
+    (pair whole 8 100) (pair whole 5 99)
+    (assert-eq (read-of uni none 2 5) 67 "its own pairs: the window's `C`")
+    (assert-eq (read-of uni whole 2 5) 99 "the whole's body map: `c`")
+    (assert-eq (read-of uni whole 2 6) 120 "its margin pair after the cut")
+    (assert-eq (read-of uni whole 2 9) -2 "a glyph no pair names")
+    (pair clash 5 67) (pair clash 5 67)
+    (assert-eq (read-of clash whole 1 5) -2 "a margin pair naming glyph 5 otherwise")
+    (assert-eq (read-of clash none 1 5) 67 "and alone, the window's both pairs one character")))
+
+;; D1920: THE NOTES. Each write window notes the entry its verdict read for
+;; every glyph its pairs name; a second window reading another entry for one
+;; glyph clashes (the two cannot both be the whole's), and at the last window
+;; a note the whole document's map does not give fails the check. The table
+;; grows past its first slots and keeps every entry.
+(deftest test-two-windows-reading-two-entries-for-a-glyph-clash
+  (let [^Cells st (new-cells) ^Cells notes (new-cells) ^Cells none (new-cells)
+        ^Cells a (new-cells) ^Cells b (new-cells) ^Cells c (new-cells)]
+    (cursor st 0 2 2)
+    (pl-set-plain st -1)
+    (pair a 5 67) (pair b 5 99) (pair c 5 67) (pair c 7 98)
+    (assert-eq (ef-plain-note notes none a st) 0 "the first window notes `C`")
+    (assert-eq (ef-plain-note notes none c st) 0 "another reading `C` again, and glyph 7")
+    (assert-eq (ef-plain-note notes none b st) 1 "a window reading `c` for it clashes")))
+
+(deftest test-the-last-window-checks-every-note-against-the-whole
+  (let [^Cells st (new-cells) ^Cells notes (new-cells) ^Cells none (new-cells)
+        ^Cells a (new-cells) ^Cells right (new-cells) ^Cells wrong (new-cells) ^Cells run (new-cells)]
+    (cursor st 0 2 2)
+    (pl-set-plain st -1)
+    (pair a 5 67) (pair a 7 98)
+    (ef-plain-note notes none a st)
+    (pair right 7 98) (pair right 5 67)
+    (assert-eq (ef-plain-check notes right) 0 "the whole names both as the windows read them")
+    (pair wrong 7 98) (pair wrong 5 99)
+    (assert-eq (ef-plain-check notes wrong) 1 "the whole's map names glyph 5 `c`")
+    (pair run 5 67) (pair run 5 67) (pair run 7 98)
+    (assert-eq (ef-plain-check notes run) 1 "a run of two pairs: the whole draws it under ActualText")
+    (assert-eq (ef-plain-check (new-cells) wrong) 0 "no notes, nothing to check")))
+
+(deftest test-the-notes-grow-and-keep-every-entry
+  (let [^Cells notes (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 same 0 ^:mut ^I32 other 0]
+    (while (< i 100)
+      (do (ef-note-put notes (+ 1000 (* i 7)) i) (set i (+ i 1))))
+    (set i 0)
+    (while (< i 100)
+      (do (set same (+ same (ef-note-put notes (+ 1000 (* i 7)) i)))
+          (set other (+ other (ef-note-put notes (+ 1000 (* i 7)) (+ i 1))))
+          (set i (+ i 1))))
+    (assert-eq same 0 "each key's own entry again: no clash")
+    (assert-eq other 100 "each key with another entry: a clash")
+    (assert-eq (cells-at notes 0) 100 "a hundred entries")))
 
 ;; EW7 (a) (D1899): A NAMED STRING ACROSS A CUT. A whole document's
 ;; assignments (`mg-str-stride` rows: element, page, leads, name, value, one

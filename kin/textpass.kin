@@ -6147,3 +6147,41 @@
   (let [^Cells keys (new-cells) ^Cells vals (new-cells)]
     (tp-plain-index uni keys vals cut force)
     (return (tp-plain-mark texts runs keys vals n))))
+
+;; EW5 (D1920): A WRITE WINDOW READS THE WHOLE DOCUMENT'S BODY MAP. A window's
+;; own pairs end its body at its own units, and the whole document's map can
+;; name a glyph otherwise: the bench book's bold `C` is the `Chapter ` of every
+;; heading and the capital a small-caps `c` draws, and the whole's map (first
+;; use, the text pass visiting the rows in reverse, `tp-uni-settle`) keeps the
+;; one it meets first, so a window with a heading and no small-caps `c` marked
+;; the glyph plain where the whole draws it under ActualText (book96, pages
+;; 545 and 553). `wplain` is the count pass's merged body map (the writer's
+;; merge, `ef-merge-map`, over every window's body pairs: the whole's), or
+;; empty; with it the verdict is read from that map then the window's own
+;; margin pairs (from pair `cut`, D1898), which no run crosses.
+(defn ^:pub ^I32 tp-plain-index-of [^Cells uni ^Cells wplain ^:mut ^Cells keys ^:mut ^Cells vals
+                                    ^I32 cut ^I32 force]
+  (if (== (cells-len wplain) 0) (return (tp-plain-index uni keys vals cut force)))
+  (let [^Cells joined (new-cells) ^:mut ^I32 from (cells-len uni)]
+    (if (>= cut 0) (set from (* cut 2)))
+    (if (> from (cells-len uni)) (set from (cells-len uni)))
+    (cells-append joined wplain 0 (cells-len wplain))
+    (cells-append joined uni from (- (cells-len uni) from))
+    (let [^I32 got (tp-plain-index joined keys vals (quot (cells-len wplain) 2) force)]
+      (cells-release joined)
+      (return got))))
+
+(defn ^:pub ^I32 tp-plain-clusters-of [^Cells texts ^:mut ^Cells runs ^Cells uni ^Cells wplain ^I32 n
+                                       ^I32 cut ^I32 force]
+  (let [^Cells keys (new-cells) ^Cells vals (new-cells)]
+    (tp-plain-index-of uni wplain keys vals cut force)
+    (return (tp-plain-mark texts runs keys vals n))))
+
+(defn ^:pub ^I32 tp-plain-val [^Cells keys ^Cells vals ^I32 key]
+  (comment "The verdict's entry for a glyph key (`tp-uni-key`): its one")
+  (comment "character, or -2 for none (several, a run, or not in the map).")
+  (if (== (cells-len keys) 0) (return -2))
+  (let [^I32 slot (tp-uni-slot keys key)]
+    (if (< slot 0) (return -2))
+    (if (!= (cells-at keys slot) key) (return -2))
+    (return (cells-at vals slot))))

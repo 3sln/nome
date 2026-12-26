@@ -399,8 +399,10 @@ func loopMain(rows []row, list [][3]string) {
 				// EW7 (c) (D1908): a block document is built to be cut, so
 				// one the loop declined is a fault, not a pass: a decline
 				// (a refusal the census missed, a layout feedback) would
-				// otherwise hide a whole document from the comparison.
-				if g == "block" && s.windows[i] < 2 {
+				// otherwise hide a whole document from the comparison. And
+				// since D1920 a bench book (`book/`, not the realistic ones,
+				// whose footnotes stay refused), which the census admits.
+				if (g == "block" || strings.HasPrefix(s.name, "book/")) && s.windows[i] < 2 {
 					fmt.Printf("FAIL %s: the %d-page windows declined or did not cut (%d windows)\n", s.name, i+1, s.windows[i])
 					bad++
 				}

@@ -6568,3 +6568,42 @@ pub fn tp_plain_clusters(texts: &mut crate::port::Cells, mut runs: &mut crate::p
     tp_plain_index(uni, keys, vals, cut, force);
     return tp_plain_mark(texts, runs, keys, vals, n);
 }
+pub fn tp_plain_index_of(uni: &mut crate::port::Cells, wplain: &mut crate::port::Cells, mut keys: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, cut: i32, force: i32) -> i32 {
+    if crate::port::cells_len(wplain) == 0 {
+        return tp_plain_index(uni, keys, vals, cut, force);
+    }
+    let joined: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut from: i32 = crate::port::cells_len(uni);
+    if cut >= 0 {
+        from = cut * 2;
+    }
+    if from > crate::port::cells_len(uni) {
+        from = crate::port::cells_len(uni);
+    }
+    crate::port::cells_append(joined, wplain, 0, crate::port::cells_len(wplain));
+    crate::port::cells_append(joined, uni, from, crate::port::cells_len(uni) - from);
+    let got: i32 = tp_plain_index(joined, keys, vals, crate::port::cells_len(wplain) / 2, force);
+    crate::port::cells_release(joined);
+    return got;
+}
+pub fn tp_plain_clusters_of(texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, uni: &mut crate::port::Cells, wplain: &mut crate::port::Cells, n: i32, cut: i32, force: i32) -> i32 {
+    let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let vals: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    tp_plain_index_of(uni, wplain, keys, vals, cut, force);
+    return tp_plain_mark(texts, runs, keys, vals, n);
+}
+pub fn tp_plain_val(keys: &mut crate::port::Cells, vals: &mut crate::port::Cells, key: i32) -> i32 {
+    // The verdict's entry for a glyph key (`tp-uni-key`): its one
+    // character, or -2 for none (several, a run, or not in the map).
+    if crate::port::cells_len(keys) == 0 {
+        return -2;
+    }
+    let slot: i32 = tp_uni_slot(keys, key);
+    if slot < 0 {
+        return -2;
+    }
+    if crate::port::cells_at(keys, slot) != key {
+        return -2;
+    }
+    return crate::port::cells_at(vals, slot);
+}

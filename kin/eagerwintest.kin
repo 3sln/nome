@@ -347,12 +347,12 @@
     (assert-eq (cells-at out 1) (+ (er-float) (er-page)) "the skeleton's float is a reason")
     (assert-eq (ew-admits out) 0 "so the document stays whole")))
 
-(deftest test-a-float-in-a-unit-is-carried-only-under-a-declared-page
-  (comment "EW7 (c) (D1908): with a page declared in the skeleton and no float")
-  (comment "beside main the document is admitted; with none declared the whole")
-  (comment "render is not on the named-page flow a block window is on, which")
-  (comment "paginates a paragraph beside a float otherwise (the bench book's")
-  (comment "`.aside`), so the unit's float stays `er-float`.")
+(deftest test-a-float-in-a-unit-is-carried-whatever-the-page
+  (comment "EW7 (c) (D1908, D1920): with no float beside main the document is")
+  (comment "admitted, a page declared in the skeleton or not -- D1908 kept")
+  (comment "`er-float` where none was declared until the named-page flow a")
+  (comment "block window is on and flow 0 agreed beside a float (D1916, D1921)")
+  (comment "and every write window took the whole's plain-glyph verdict (D1920).")
   (let [^Cells tt (new-cells) ^Cells sums (new-cells) ^Cells units (new-cells) ^Cells skel (new-cells)
         ^Cells out (new-cells) ^I32 main (float-doc tt (eb-page) 0)]
     (assert-eq (census tt sums units skel out 0 10000 0) main "the spine is main")
@@ -361,15 +361,15 @@
   (let [^Cells t2 (new-cells) ^Cells sums2 (new-cells) ^Cells units2 (new-cells) ^Cells skel2 (new-cells)
         ^Cells out2 (new-cells) ^I32 main2 (float-doc t2 0 0)]
     (assert-eq (census t2 sums2 units2 skel2 out2 0 10000 0) main2 "the spine is main")
-    (assert-eq (cells-at out2 0) (er-float) "no page declared: the unit's float is a reason")
-    (assert-eq (cells-at units2 (+ (* 7 (ew-unit-stride)) 2)) (er-float) "unit 7's own")
-    (assert-eq (ew-admits out2) 0 "not admitted")))
+    (assert-eq (cells-at out2 0) 0 "no page declared: the unit's float is carried too")
+    (assert-eq (cells-at units2 (+ (* 7 (ew-unit-stride)) 2)) 0 "unit 7's own")
+    (assert-eq (ew-admits out2) 1 "admitted")))
 
 (deftest test-each-feature-reason-fires-in-its-unit-alone
   (assert-eq (feature (eb-forward) 3) (er-forward) "counter(pages) or target-*() in content")
   (assert-eq (feature (eb-link) 3) (er-link) "an internal link")
   (assert-eq (feature (eb-page-float) 3) (er-page-float) "a page float or footnote")
-  (assert-eq (feature (eb-float) 3) (er-float) "an in-flow float, no page declared (EW7 (c), D1908)")
+  (assert-eq (feature (eb-float) 3) 0 "an in-flow float is carried, no page declared (EW7 (c), D1920)")
   (assert-eq (feature (eb-strings) 3) (er-strings) "string-set, running or bookmark")
   (assert-eq (feature (eb-page) 3) (er-page) "a named page")
   (assert-eq (feature (eb-form) 3) (er-structure) "a form control")

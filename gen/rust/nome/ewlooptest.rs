@@ -168,6 +168,96 @@ fn test_two_windows_merged_are_one_window_of_both() {
     cursor(st, 1, 2, 2);
     crate::port::assert_eq(ef_plain_collision(sim4, c, st), -1, "the bodies end with 5, the margins start with 6");
 }
+pub(crate) fn read_of(uni: &mut crate::port::Cells, wplain: &mut crate::port::Cells, cut: i32, raw: i32) -> i32 {
+    let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let vals: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    tp_plain_index_of(uni, wplain, keys, vals, cut, -1);
+    return tp_plain_val(keys, vals, tp_uni_key(raw));
+}
+#[test]
+fn test_a_write_window_reads_the_whole_body_map() {
+    let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let whole: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let clash: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    pair(uni, 5, 67);
+    pair(uni, 8, 100);
+    pair(uni, 6, 120);
+    pair(whole, 8, 100);
+    pair(whole, 5, 99);
+    crate::port::assert_eq(read_of(uni, none, 2, 5), 67, "its own pairs: the window's `C`");
+    crate::port::assert_eq(read_of(uni, whole, 2, 5), 99, "the whole's body map: `c`");
+    crate::port::assert_eq(read_of(uni, whole, 2, 6), 120, "its margin pair after the cut");
+    crate::port::assert_eq(read_of(uni, whole, 2, 9), -2, "a glyph no pair names");
+    pair(clash, 5, 67);
+    pair(clash, 5, 67);
+    crate::port::assert_eq(read_of(clash, whole, 1, 5), -2, "a margin pair naming glyph 5 otherwise");
+    crate::port::assert_eq(read_of(clash, none, 1, 5), 67, "and alone, the window's both pairs one character");
+}
+#[test]
+fn test_two_windows_reading_two_entries_for_a_glyph_clash() {
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let notes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let a: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let b: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let c: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    cursor(st, 0, 2, 2);
+    pl_set_plain(st, -1);
+    pair(a, 5, 67);
+    pair(b, 5, 99);
+    pair(c, 5, 67);
+    pair(c, 7, 98);
+    crate::port::assert_eq(ef_plain_note(notes, none, a, st), 0, "the first window notes `C`");
+    crate::port::assert_eq(ef_plain_note(notes, none, c, st), 0, "another reading `C` again, and glyph 7");
+    crate::port::assert_eq(ef_plain_note(notes, none, b, st), 1, "a window reading `c` for it clashes");
+}
+#[test]
+fn test_the_last_window_checks_every_note_against_the_whole() {
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let notes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let a: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let right: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wrong: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    cursor(st, 0, 2, 2);
+    pl_set_plain(st, -1);
+    pair(a, 5, 67);
+    pair(a, 7, 98);
+    ef_plain_note(notes, none, a, st);
+    pair(right, 7, 98);
+    pair(right, 5, 67);
+    crate::port::assert_eq(ef_plain_check(notes, right), 0, "the whole names both as the windows read them");
+    pair(wrong, 7, 98);
+    pair(wrong, 5, 99);
+    crate::port::assert_eq(ef_plain_check(notes, wrong), 1, "the whole's map names glyph 5 `c`");
+    pair(run, 5, 67);
+    pair(run, 5, 67);
+    pair(run, 7, 98);
+    crate::port::assert_eq(ef_plain_check(notes, run), 1, "a run of two pairs: the whole draws it under ActualText");
+    crate::port::assert_eq(ef_plain_check(&mut crate::port::Cells::new(), wrong), 0, "no notes, nothing to check");
+}
+#[test]
+fn test_the_notes_grow_and_keep_every_entry() {
+    let notes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let mut same: i32 = 0;
+    let mut other: i32 = 0;
+    while i < 100 {
+        ef_note_put(notes, 1000 + (i * 7), i);
+        i += 1;
+    }
+    i = 0;
+    while i < 100 {
+        same += ef_note_put(notes, 1000 + (i * 7), i);
+        other += ef_note_put(notes, 1000 + (i * 7), i + 1);
+        i += 1;
+    }
+    crate::port::assert_eq(same, 0, "each key's own entry again: no clash");
+    crate::port::assert_eq(other, 100, "each key with another entry: a clash");
+    crate::port::assert_eq(crate::port::cells_at(notes, 0), 100, "a hundred entries");
+}
 pub(crate) fn srow(mut str: &mut crate::port::Cells, mut snames: &mut crate::port::Cells, mut svals: &mut crate::port::Cells, page: i32, leads: i32, name: i32, v: i32) -> i32 {
     crate::port::cells_push(str, 0);
     crate::port::cells_push(str, page);

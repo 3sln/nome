@@ -444,12 +444,12 @@ fn test_a_float_is_carried_in_a_unit_and_not_in_the_skeleton() {
     crate::port::assert_eq(ew_admits(out), 0, "so the document stays whole");
 }
 #[test]
-fn test_a_float_in_a_unit_is_carried_only_under_a_declared_page() {
-    // EW7 (c) (D1908): with a page declared in the skeleton and no float
-    // beside main the document is admitted; with none declared the whole
-    // render is not on the named-page flow a block window is on, which
-    // paginates a paragraph beside a float otherwise (the bench book's
-    // `.aside`), so the unit's float stays `er-float`.
+fn test_a_float_in_a_unit_is_carried_whatever_the_page() {
+    // EW7 (c) (D1908, D1920): with no float beside main the document is
+    // admitted, a page declared in the skeleton or not -- D1908 kept
+    // `er-float` where none was declared until the named-page flow a
+    // block window is on and flow 0 agreed beside a float (D1916, D1921)
+    // and every write window took the whole's plain-glyph verdict (D1920).
     let tt: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let sums: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let units: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -466,16 +466,16 @@ fn test_a_float_in_a_unit_is_carried_only_under_a_declared_page() {
     let out2: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let main2: i32 = float_doc(t2, 0, 0);
     crate::port::assert_eq(census(t2, sums2, units2, skel2, out2, 0, 10000, 0), main2, "the spine is main");
-    crate::port::assert_eq(crate::port::cells_at(out2, 0), er_float(), "no page declared: the unit's float is a reason");
-    crate::port::assert_eq(crate::port::cells_at(units2, (7 * ew_unit_stride()) + 2), er_float(), "unit 7's own");
-    crate::port::assert_eq(ew_admits(out2), 0, "not admitted");
+    crate::port::assert_eq(crate::port::cells_at(out2, 0), 0, "no page declared: the unit's float is carried too");
+    crate::port::assert_eq(crate::port::cells_at(units2, (7 * ew_unit_stride()) + 2), 0, "unit 7's own");
+    crate::port::assert_eq(ew_admits(out2), 1, "admitted");
 }
 #[test]
 fn test_each_feature_reason_fires_in_its_unit_alone() {
     crate::port::assert_eq(feature(eb_forward(), 3), er_forward(), "counter(pages) or target-*() in content");
     crate::port::assert_eq(feature(eb_link(), 3), er_link(), "an internal link");
     crate::port::assert_eq(feature(eb_page_float(), 3), er_page_float(), "a page float or footnote");
-    crate::port::assert_eq(feature(eb_float(), 3), er_float(), "an in-flow float, no page declared (EW7 (c), D1908)");
+    crate::port::assert_eq(feature(eb_float(), 3), 0, "an in-flow float is carried, no page declared (EW7 (c), D1920)");
     crate::port::assert_eq(feature(eb_strings(), 3), er_strings(), "string-set, running or bookmark");
     crate::port::assert_eq(feature(eb_page(), 3), er_page(), "a named page");
     crate::port::assert_eq(feature(eb_form(), 3), er_structure(), "a form control");

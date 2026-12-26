@@ -180,7 +180,7 @@ public sealed class Projection {
             mode, geo, prog, pages, pictures, svg, bgBase, faces, uni, boxes, nodes, attrs, text,
             t, rows, baseurl, links, pin.Tags, output, rasterBudget, preferences, job, kids, pgen, gcx, state, pin.Plan, sizes, lens,
             win.st, win.index, win.sizes, win.sheets, win.xref, win.pics, win.seen, win.pairs, win.map,
-            Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), win.hs, win.links, win.lbytes);
+            Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), win.hs, win.links, win.lbytes, Nome.Port.NewCells());
     }
 
     internal void PrepareSVG(Nome.Engine e,Nome.Document d) {

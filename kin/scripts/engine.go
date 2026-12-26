@@ -8370,6 +8370,22 @@ func main() {
         // cycle to the union (page two's line at 100px, past the left float
         // that is on page one only: 2|2). Now 3|1, flow 0's answer exactly.
         check("D1916 widows no consistent break meets, under a declared page: rule 3 dropped as on flow 0",orth(`<style>@page n {} body{page:n}</style>`+sp52+`<div style="float:left;width:100px;height:50px"></div><div style="float:right;width:100px;height:80px"></div><div>`+wd64+`</div>`),"p0 [6400,21760,1280,1280 8960,21760,1280,1280 11520,21760,1280,1280 14080,21760,1280,1280 16640,21760,1280,1280 6400,23040,1280,1280 8960,23040,1280,1280 11520,23040,1280,1280 14080,23040,1280,1280 16640,23040,1280,1280 6400,24320,1280,1280 8960,24320,1280,1280 11520,24320,1280,1280 14080,24320,1280,1280 16640,24320,1280,1280] p1 [0,0,1280,1280 2560,0,1280,1280]")
+        // D1921: A CYCLE'S NEW PIN IS READ BY A ROUND BEFORE THE LOOP STOPS.
+        // A 20px left float beside a one-word paragraph at the top, then
+        // 340px, a 100px-by-40px right float and the seventeen words (two
+        // lines unbanded, three beside the float: 2|1 and 1|2 break neither
+        // widows nor orphans, so the paragraph goes to page two whole).
+        // Round 1 lays it out unbanded (beside the float), round 2 banded (on
+        // page two), round 3 unbanded again: a cycle whose union is round
+        // 1's rows, pinned at once to round 1's bands, so the state was round
+        // 1's and the frame path stopped there -- one page, the paragraph's
+        // two lines at full width under the float. Flow 0's page-local fit
+        // settles inside the round. Now the round after the pin reads it.
+        syn21:=`<div style="float:left;width:100px;height:20px"></div><div><span style="width:20px;height:20px;vertical-align:top;background:blue"></span></div>`+sp52+`<div style="float:right;width:100px;height:40px"></div><div>`+wd64+`</div>`
+        check("D1921 a cycle's new pin is read before the loop stops, under a declared page: flow 0's pages",orth(`<style>@page n {} body{page:n}</style>`+syn21),orth(syn21))
+        // Flow 0: the paragraph on page two, its lines narrowed by the pin's
+        // rows there too (D1069's union: 8, 8 and 1 of the 40px words).
+        check("D1921 a cycle's new pin is read before the loop stops: (control) flow 0, the paragraph on page two",orth(syn21),"p0 [6400,0,1280,1280] p1 [0,0,1280,1280 2560,0,1280,1280 5120,0,1280,1280 7680,0,1280,1280 10240,0,1280,1280 12800,0,1280,1280 15360,0,1280,1280 17920,0,1280,1280 0,1280,1280,1280 2560,1280,1280,1280 5120,1280,1280,1280 7680,1280,1280,1280 10240,1280,1280,1280 12800,1280,1280,1280 15360,1280,1280,1280 17920,1280,1280,1280 0,2560,1280,1280]")
         // D1917 (css-page-3 8.1): A BOX'S USED PAGE VALUE IS ITS NEAREST
         // NAMING ANCESTOR'S, WHATEVER ITS RANK. A column set's anonymous box,
         // allocated after the boxes it wraps, ranks past them (D1667), and

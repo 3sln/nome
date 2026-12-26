@@ -7000,3 +7000,47 @@ func TpPlainClusters(texts *port.Cells, runs *port.Cells, uni *port.Cells, n int
 	TpPlainIndex(uni, keys, vals, cut, force)
 	return TpPlainMark(texts, runs, keys, vals, n)
 }
+
+func TpPlainIndexOf(uni *port.Cells, wplain *port.Cells, keys *port.Cells, vals *port.Cells, cut int32, force int32) int32 {
+	if port.CellsLen(wplain) == 0 {
+		return TpPlainIndex(uni, keys, vals, cut, force)
+	}
+	var joined *port.Cells = port.NewCells()
+	var from int32 = port.CellsLen(uni)
+	if cut >= 0 {
+		from = cut * 2
+	}
+	if from > port.CellsLen(uni) {
+		from = port.CellsLen(uni)
+	}
+	port.CellsAppend(joined, wplain, 0, port.CellsLen(wplain))
+	port.CellsAppend(joined, uni, from, port.CellsLen(uni)-from)
+	var got int32 = TpPlainIndex(joined, keys, vals, port.CellsLen(wplain)/2, force)
+	port.CellsRelease(joined)
+	return got
+}
+
+func TpPlainClustersOf(texts *port.Cells, runs *port.Cells, uni *port.Cells, wplain *port.Cells, n int32, cut int32, force int32) int32 {
+	var keys *port.Cells = port.NewCells()
+	var vals *port.Cells = port.NewCells()
+	TpPlainIndexOf(uni, wplain, keys, vals, cut, force)
+	return TpPlainMark(texts, runs, keys, vals, n)
+}
+
+func TpPlainVal(keys *port.Cells, vals *port.Cells, key int32) int32 {
+	keysV := keys.V
+	valsV := vals.V
+	// The verdict's entry for a glyph key (`tp-uni-key`): its one
+	// character, or -2 for none (several, a run, or not in the map).
+	if int32(len(keysV)) == 0 {
+		return -2
+	}
+	var slot int32 = TpUniSlot(keys, key)
+	if slot < 0 {
+		return -2
+	}
+	if keysV[slot] != key {
+		return -2
+	}
+	return valsV[slot]
+}

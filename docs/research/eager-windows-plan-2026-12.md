@@ -2882,3 +2882,209 @@ are within 0.5% either way (the sheets' indexes are built once a batch:
   change's; a ROADMAP item.
 * The loop's peak is now elsewhere in the resident's preparation (the box
   tree and layout facts of the resident, §15.5).
+
+## 24. The books admitted (D1920, D1921)
+
+§22.3 left the books out for two window-loop faults. Both are fixed here
+and `er-float` in a unit is lifted whatever the document declares: the
+census admits all 7 bench books.
+
+### 24.1 Every write window reads the whole's plain-glyph verdict (D1920)
+
+A cluster of one character and one glyph is drawn without ActualText only
+where the whole document's glyph map names its glyph as that character
+(`tp-plain-index`, R3). The map is first use: the text pass visits the rows
+in reverse and keeps a glyph's first pairs (`tp-uni-settle`), the margin
+pairs on their own after them. A window decided from its own pairs. The
+bench book's bold face draws `C` for the `Chapter ` before every heading and
+for a synthesized small-caps `c` (`span.term`), and the whole meets the
+small-caps one first, so its map names the glyph `c` and the whole draws all
+96 heading `C`s under ActualText. A window holding a heading and no
+small-caps `c` named it `C` and drew it plain (book96 at 2-page windows,
+pages 545 and 553; book192 too). D1898 forced the whole's verdict on one
+glyph only, the one where the body and margin pairs meet.
+
+The fix generalises D1898 in two halves.
+
+* THE COUNT PASS'S MERGE IS THE WHOLE'S BODY MAP. The count pass already
+  merges its windows' body pairs as the writer will (`ef-merge-map`, the
+  hosts' `sim`). At its end that merge is the whole document's body map,
+  and the hosts keep it (`genWindow.plain`, `GenWindow.plain`) for the write
+  pass. Every write window's verdict, in the projection
+  (`tp-plain-clusters-of`) and in emission where a replayed paragraph is
+  marked (`ep-pages-file`), reads that map and then the window's own margin
+  pairs (`tp-plain-index-of`, `nome.textpass`), with D1898's cut and force
+  still on the junction. The map reaches kin as a new last arena of
+  `pj-step` and `ef-step` (Java and C# pass an empty one, so their windows
+  read their own pairs as before).
+* THE HELD PAGES CANNOT KNOW IT. D1902 holds every page as its settled
+  deflate prefix, so a window's ActualText is decided when it is lowered,
+  and the whole's map needs every later window. So each write window notes
+  the entry its verdict read for every glyph its own pairs name
+  (`ef-plain-note`, `nome.emitfile`: an open-addressed table over the
+  render that grows). Two windows that read two entries for one glyph
+  cannot both be the whole's, so the held pages refuse at once. At the last
+  window, before its emission writes a byte, every note is checked against
+  the whole document's map, the writer's merge (`ef-plain-check`). Either
+  failure refuses the held pages (reason 8, the count pass renders again,
+  now giving the write pass the whole's body map). A counted render whose
+  notes still fail (a margin box naming a glyph otherwise than every body)
+  declines.
+
+The held route stays where the windows agree. Book96 at production windows
+(A4, no fonts, 9 windows; or with the bold face resolved at the oracle's
+637.5 x 825 px pages, 14 windows) is held and checked with no clash. Only
+the oracle's 1- and 2-page windows, which hold a few chapters each, clash
+and take the count pass.
+
+### 24.2 A cycle's new pin is read (D1921)
+
+Book96 at A4 with no fonts, at production windows, laid chapter 64's
+paragraph after an `.aside` at full width over the float on page 324
+(window 6, global pages 270-329, its units 53-66). The whole render pushes
+the paragraph to page 325 and narrows its first lines beside the rest of
+the float. The windowed bytes were 6,475,427 against 6,475,372.
+
+The window did nothing wrong. The window's document (chapters 53-66) has
+the same paragraph wrong when rendered whole, and so has chapter 64 alone
+(5 pages, `settled false`, 3 rounds, 1 pin). Chapters 63-66 and 60-66
+settle and are right. It is a fault of the frame path, which every block
+window takes. With the page undeclared, chapter 64 alone is right (flow 0
+settles inside the round through the page-local fit).
+
+The trace of chapter 64 alone on the frame path:
+
+* Round 1 lays the paragraph out at full width beside the float, and its
+  bands carry the float row (30 cells).
+* Round 2 reads them. Narrowed, the paragraph cannot break, so it goes to
+  the next page, and the float row is gone (24 cells).
+* Round 3 reads that and lays it out at full width again (30 cells). The
+  repeat is a cycle, and the paragraph's union of rows is round 1's rows
+  (D1916: no relaxation, a pin at once).
+
+So `next`, with the pin, is round 1's bands again, and the state digests
+them. The history then said cycling, and the winner held the state, so the
+loop stopped on round 3. Round 3 read round 2's bands, so the paragraph is
+at full width under the float its pin keeps. The book's whole render was
+still changing elsewhere at that round, so it ran on and read the pin.
+
+The fix is in `pj-run`: a round whose `rd-bands-step-x` adds a pin drops
+the state history, as a D1916 relaxation already does. The round after a
+pin then reads it. Chapter 64 alone settles in round 5, byte for byte the
+flow-0 render. The engine rows "D1921 a cycle's new pin is read before the
+loop stops" use the same shape at 400 px pages: a one-word paragraph beside
+a float at the top, then 340 px, a 100 x 40 px right float and seventeen
+40 px words, which break neither 2|1 nor 1|2. Under a declared page it was
+one page with the paragraph's two lines under the float. Now it is flow
+0's two pages, and the paragraph is narrowed by the pin's rows on page two
+too (8, 8 and 1 words). The inventory has 1,834 inputs, all byte-identical
+(no tracked input, small document or book met a member-union pin on a
+round that otherwise repeated).
+
+### 24.3 The lift and the census
+
+`ew-reasons` now clears `ew-unit-carried` in every unit, a page declared
+or not ([census](data/d1920/census.txt), against
+[D1908's](data/d1908/census.txt)):
+
+* Reason 32 in units falls from 76 tracked inputs to 0 (the one skeleton
+  float stays), and from 9 books to 0.
+* EW5 admits 866 tracked inputs (was 814), 200 small documents and 7 books
+  (was 0). The 7 are books 3-192. The two realistic books stay refused by
+  their units' reasons 532: footnotes (16, EW7 (e)), `target-counter()`
+  (4, EW8) and `article { page: chapter }` (512, EW7 (b)).
+
+### 24.4 Book96 measured
+
+This is book96 at A4 with no fonts resolved, on the production route. Its
+9 windows are held. The whole render is at `eager-window-pages` 1,000,000.
+The runs were one at a time, rebased over D1912's cascade by batch
+([data](data/d1920/measurements.txt), which also has the rows from before
+the rebase). Both PDFs are the same SHA-256 (d166ce6c..., 6,475,372 bytes,
+480 pages).
+
+| | live heap MiB | mapped MiB | RSS MiB | footprint MiB | instructions G |
+|---|---|---|---|---|---|
+| Rust windowed | 47.9 | 51.4 | 121.3 | 86.8 | 55.4 |
+| Rust whole | 230.9 | 0 | 278.2 | 173.3 | 32.5 |
+| Go windowed | 101.3 | -- | 156.9 | 123.3 | 108.6 |
+| Go whole | 318.7 | -- | 435.8 | 358.7 | 63.9 |
+
+Rust's live heap is 21% of the whole render's, heap plus mapped 40%
+(sampled together, 91.5 MiB), and RSS 44%. Go's live heap is 32% and its
+RSS 36%. Before the rebase, Rust windowed was 56.5 MiB live and Go 115.5.
+D1912's batches took the rest of the resident cascade out of the window
+peak. Windowing costs 1.70x the instructions on both hosts. Each window
+lays its own rounds out, and the resident's preparation binds (EW10). The
+plan's projected ~60 MiB holds for Rust's live heap.
+
+### 24.5 The oracle, laws, mutants
+
+`bb eagerwin --loop` now requires every `book/` input to be windowed at
+both sizes, as every block document already was (`ewslice.go`). A decline
+is a FAIL, not a silent pass. The books are its permanent cover for both
+faults: D1920's by book96 and book192 at 2-page windows, D1921's by the
+engine rows (the oracle's pages are not A4). On GitHub, run 51904861908
+on the rebased tree ([loop](data/d1920/eagerwin-loop.txt), 41 minutes
+for both arms; 51897068792 before the rebase gave the same counts):
+
+* Books 3-192 are windowed at 1- and 2-page windows (7/9, 9/14, 32/47,
+  92/103, 199/205, 453/400 and 928/797 windows), and each is the whole
+  render byte for byte, Go and Rust. The two realistic books are declined
+  by the census.
+* Of 1,527 tracked inputs, 866 are admitted and 202 windowed (was 177),
+  cuts 29/32, all equal. Small documents: 200 (100 windowed). Ledgers
+  1,299 cuts. Block documents: 20, 755/549 cuts. All equal.
+* Every input at threshold 0 is the whole render.
+* `--slice` ([data](data/d1920/eagerwin-slice.txt)): one window is Render
+  on tracked 866, small 200, ledgers 4 and books 9.
+* `--flows` ([data](data/d1920/eagerwin-flows.txt)): tracked 1,497 of
+  1,527 equal plus the 30 listed, small 200/200, ledgers 4/4, books 9/9.
+
+Laws in `kin/ewlooptest.kin`:
+
+* A write window reads the whole's body map: its own `C`, the whole's `c`,
+  its margin pairs after the cut, and a margin pair naming the glyph
+  otherwise.
+* Two windows reading two entries for a glyph clash.
+* The last window checks every note against the whole: a `c`, or a run of
+  two pairs, fails.
+* The notes grow and keep every entry.
+
+`kin/eagerwintest.kin`: a unit's float is carried with or without a
+declared page.
+
+Mutants, each emitted with the stamp deleted, confirmed in gen/ and run on
+GitHub:
+
+* m1, the window verdict local again (`tp-plain-index-of` ignoring the
+  map): `bb unit` RED in Go, Rust and C# (the body-map law); run
+  51898154740.
+* m2, the fault-2 carry dropped (no history drop on a new pin): engine RED
+  on "D1921 ... under a declared page" (one page, the lines under the
+  float); run 51898430885.
+* m3, the notes and the check never failing (the held pages keep their
+  own verdicts): book96 at 2-page windows is not Render's, Go and Rust RED;
+  run 51898711468.
+* m4, the lift back under a declared page: `bb unit` RED (the
+  eagerwintest laws), and book-24 declined at both sizes, which `--loop`
+  now FAILs; run 51899045524.
+
+The inventory ([summary](data/d1920/inventory-summary.json), run 51904861908
+against main fa728a978, expected identical; 51897068792 against 52f50ddf7
+the same) has 1,834 inputs, all byte-identical, and the four hosts agree.
+
+### 24.6 What is left
+
+* EW2's generator windows (four hosts) still read their own pairs, with
+  D1898's junction checked and nothing else. No generator input names a
+  glyph two ways. The notes would carry over as they are.
+* A counted render whose notes fail at the last window declines after its
+  first bytes under `RenderTo` (`emit-incomplete`), as D1898's collision
+  did. That needs a margin box naming a glyph as no body does.
+* The held route clashes at small windows on the books and pays the count
+  pass there (the oracle's 1- and 2-page windows). Production windows hold
+  whole chapters and agree.
+* Floats in the skeleton, page floats (EW7 (d)), footnotes (EW7 (e)) and
+  float shapes stay refused. So does the border-box table cell on the
+  frame model (D1917, open).

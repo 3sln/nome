@@ -1562,8 +1562,118 @@ final class Emitfile {
         }
         return -1;
     }
+    public static int efNoteSize(Port.Cells notes) {
+        return (Port.cellsLen(notes) - 1) / 2;
+    }
+    public static int efNoteSlot(Port.Cells notes, int key) {
+        int size = efNoteSize(notes);
+        int at = key % size;
+        int steps = 0;
+        while (steps < size) {
+            int k = Port.cellsAt(notes, 1 + (at * 2));
+            if (k == -1) {
+                return at;
+            }
+            if (k == key) {
+                return at;
+            }
+            at = (at + 1) % size;
+            steps += 1;
+        }
+        return -1;
+    }
+    public static int efNoteGrow(Port.Cells notes, int size) {
+        // The table again at `size` slots (a power of two), every entry kept.
+        Port.Cells old = Port.newCells();
+        int n = efNoteSize(notes);
+        int i = 0;
+        Port.cellsAppend(old, notes, 0, Port.cellsLen(notes));
+        Port.cellsDrop(notes, 0);
+        Port.cellsPush(notes, Port.cellsAt(old, 0));
+        Port.cellsFill(notes, size * 2, -1);
+        while (i < n) {
+            int k = Port.cellsAt(old, 1 + (i * 2));
+            if (k != -1) {
+                int at = efNoteSlot(notes, k);
+                Port.cellsSet(notes, 1 + (at * 2), k);
+                Port.cellsSet(notes, 2 + (at * 2), Port.cellsAt(old, 2 + (i * 2)));
+            }
+            i += 1;
+        }
+        Port.cellsRelease(old);
+        return size;
+    }
+    public static int efNotePut(Port.Cells notes, int key, int val) {
+        // Note glyph `key`'s entry; 1 when it was noted with another.
+        if (Port.cellsLen(notes) == 0) {
+            Port.cellsPush(notes, 0);
+            Port.cellsFill(notes, 32, -1);
+        }
+        int slots = efNoteSize(notes);
+        if (((Port.cellsAt(notes, 0) + 1) * 2) > slots) {
+            efNoteGrow(notes, slots * 2);
+        }
+        int at = efNoteSlot(notes, key);
+        if (Port.cellsAt(notes, 1 + (at * 2)) == key) {
+            if (Port.cellsAt(notes, 2 + (at * 2)) != val) {
+                return 1;
+            }
+            return 0;
+        }
+        Port.cellsSet(notes, 1 + (at * 2), key);
+        Port.cellsSet(notes, 2 + (at * 2), val);
+        Port.cellsSet(notes, 0, Port.cellsAt(notes, 0) + 1);
+        return 0;
+    }
+    public static int efPlainNote(Port.Cells notes, Port.Cells wplain, Port.Cells uni, Port.Cells cursorState) {
+        // A write window's verdict, as its projection and emission read it
+        // (`tp-plain-index-of` at the cursor's cut and force), noted for
+        // every glyph its pairs name; 1 when an earlier window noted one of
+        // them otherwise.
+        Port.Cells keys = Port.newCells();
+        Port.Cells vals = Port.newCells();
+        int n = Port.cellsLen(uni) / 2;
+        int i = 0;
+        int clash = 0;
+        Textpass.tpPlainIndexOf(uni, wplain, keys, vals, Pull.plPlainCut(cursorState), Pull.plPlainForce(cursorState));
+        while (i < n) {
+            int key = Textpass.tpUniKey(Port.cellsAt(uni, i * 2));
+            if (efNotePut(notes, key, Textpass.tpPlainVal(keys, vals, key)) == 1) {
+                clash = 1;
+            }
+            i += 1;
+        }
+        Port.cellsRelease(keys);
+        Port.cellsRelease(vals);
+        return clash;
+    }
+    public static int efPlainCheck(Port.Cells notes, Port.Cells sim) {
+        // At the last window, `sim` the whole document's map (the writer's
+        // merge): 1 when a note is not the whole's verdict for its glyph.
+        if (Port.cellsLen(notes) == 0) {
+            return 0;
+        }
+        Port.Cells keys = Port.newCells();
+        Port.Cells vals = Port.newCells();
+        int n = efNoteSize(notes);
+        int i = 0;
+        int bad = 0;
+        Textpass.tpPlainIndex(sim, keys, vals, -1, -1);
+        while ((i < n) && (bad == 0)) {
+            int k = Port.cellsAt(notes, 1 + (i * 2));
+            if (k != -1) {
+                if (Textpass.tpPlainVal(keys, vals, k) != Port.cellsAt(notes, 2 + (i * 2))) {
+                    bad = 1;
+                }
+            }
+            i += 1;
+        }
+        Port.cellsRelease(keys);
+        Port.cellsRelease(vals);
+        return bad;
+    }
     public static int efEmitJob(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells out, Port.Cells limitBudget, Port.Cells preferences, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells recipe, Port.Cells fontSizes, Port.Cells lens) {
-        return efStep(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, job, kids, pgen, gcx, state, recipe, fontSizes, lens, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells());
+        return efStep(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, job, kids, pgen, gcx, state, recipe, fontSizes, lens, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells());
     }
     public static int efHeldMarks(Port.Cells pcarry) {
         // 1 when EW5's loop gathered the bookmark records by window (D1900).
@@ -1591,11 +1701,11 @@ final class Emitfile {
         }
         return Pdfdl.pdStreamsFile(job);
     }
-    public static int efStep(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells out, Port.Cells limitBudget, Port.Cells preferences, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells recipe, Port.Cells fontSizes, Port.Cells lens, Port.Cells cursorState, Port.Cells index, Port.Cells sizes, Port.Cells psheet, Port.Cells fxref, Port.Cells pics, Port.Cells kseen, Port.Cells pairs, Port.Cells cmap, Port.Cells pcarry, Port.Cells wmarks, Port.Cells wmbytes, Port.Cells hs, Port.Cells wlinks, Port.Cells wlbytes) {
+    public static int efStep(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells out, Port.Cells limitBudget, Port.Cells preferences, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells recipe, Port.Cells fontSizes, Port.Cells lens, Port.Cells cursorState, Port.Cells index, Port.Cells sizes, Port.Cells psheet, Port.Cells fxref, Port.Cells pics, Port.Cells kseen, Port.Cells pairs, Port.Cells cmap, Port.Cells pcarry, Port.Cells wmarks, Port.Cells wmbytes, Port.Cells hs, Port.Cells wlinks, Port.Cells wlbytes, Port.Cells wplain) {
         // `ef-emit-budget` with the job's inputs (`nome.pdfjob`), and the
         // file's last bytes handed to the host's sink (BG1a): a host that
         // installed one finds `out` empty and every byte in its sink.
-        int answer = efEmitHeld(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, job, kids, pgen, gcx, state, recipe, fontSizes, lens, cursorState, index, sizes, psheet, fxref, pics, kseen, pairs, cmap, pcarry, wmarks, wmbytes, hs, wlinks, wlbytes);
+        int answer = efEmitHeld(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, job, kids, pgen, gcx, state, recipe, fontSizes, lens, cursorState, index, sizes, psheet, fxref, pics, kseen, pairs, cmap, pcarry, wmarks, wmbytes, hs, wlinks, wlbytes, wplain);
         // D1884: but not a held file's prefix after a window that is not the
         // last; the next window appends to it (`ef-sinks`).
         if (efSinks(cursorState, job) == 1) {
@@ -1603,7 +1713,7 @@ final class Emitfile {
         }
         return answer;
     }
-    public static int efEmitHeld(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells out, Port.Cells limitBudget, Port.Cells preferences, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells recipe, Port.Cells fontSizes, Port.Cells lens, Port.Cells cursorState, Port.Cells index, Port.Cells sizes, Port.Cells psheet, Port.Cells fxref, Port.Cells pics, Port.Cells kseen, Port.Cells pairs, Port.Cells cmap, Port.Cells pcarry, Port.Cells wmarks, Port.Cells wmbytes, Port.Cells hs, Port.Cells wlinks, Port.Cells wlbytes) {
+    public static int efEmitHeld(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells out, Port.Cells limitBudget, Port.Cells preferences, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells recipe, Port.Cells fontSizes, Port.Cells lens, Port.Cells cursorState, Port.Cells index, Port.Cells sizes, Port.Cells psheet, Port.Cells fxref, Port.Cells pics, Port.Cells kseen, Port.Cells pairs, Port.Cells cmap, Port.Cells pcarry, Port.Cells wmarks, Port.Cells wmbytes, Port.Cells hs, Port.Cells wlinks, Port.Cells wlbytes, Port.Cells wplain) {
         // `ef-emit-job`'s file, held in `out` but for what `pw-flush` handed over.
         Port.Cells profiles = Port.newCells();
         Pdfjob.jbProfileTable(job, profiles);
@@ -1686,7 +1796,7 @@ final class Emitfile {
         if (Running.rnBgOracle() == 1) {
             Pjwindow.pwPlan(boxes, kids, placed, pages, Pjwindow.pwPages(), plan);
         }
-        Emitloop.epPagesFile(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, efWrapOneUp(job), out, fxref, Pdfdl.pdStreamsFile(job), pics, plan, recipe, boxes, kids, nodes, attrs, text, t, rows, fontSizes, lens, zout, ztmp, zst, zhead, zprev, zbest, ztoks, uni, cursorState, kseen, pairs, hs);
+        Emitloop.epPagesFile(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, efWrapOneUp(job), out, fxref, Pdfdl.pdStreamsFile(job), pics, plan, recipe, boxes, kids, nodes, attrs, text, t, rows, fontSizes, lens, zout, ztmp, zst, zhead, zprev, zbest, ztoks, uni, cursorState, kseen, pairs, hs, wplain);
         if (Port.cellsLen(cursorState) > 0) {
             if (Pull.plReason(cursorState) == Pull.plHeldRefused()) {
                 return 0;

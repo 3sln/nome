@@ -61,7 +61,7 @@
             [nome.paintfill :refer [pf-image-width pf-frame pf-layer-count pf-paint-boxes pf-set-rules pf-canvas-fixed
                                     pf-box-rows pf-images pf-lattices pf-hidden]]
             [nome.footpayload :refer [fpd-after fpd-page-geo fpd-page-name fpd-body]]
-            [nome.textpass :refer [tp-plain-index tp-plain-mark]]
+            [nome.textpass :refer [tp-plain-index-of tp-plain-mark]]
             [nome.pjwindow :refer [pw-retire pw-directory-open pw-record pw-directory-close pw-expand pw-simple-text pw-encode pw-decode pw-scrub pw-poison pw-plan pw-pages pw-first pw-last pw-buckets pw-select pw-carried-most]]
             [nome.dlbuild :refer [db-slot db-slot-marker db-window-padding bg-space bg-colour bg-none bg-stride bs-stride bs-side-stride bs-width bg-group-param bg-opacity db-resolved-edges db-index db-page-ix db-page-area db-page-area-owned tx-stride tx-deco-colour db-page-border]]
             [nome.displaylist :refer [dl-op dl-next dl-fill dl-fill-colour
@@ -1663,7 +1663,7 @@
                          limit-budget fields xform psheet wrap (new-cells) (new-cells) 0 (new-cells) (new-cells)
                          (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
                          (bytes-blob (new-bytes)) (new-cells) (new-cells) (new-cells)
-                         (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
+                         (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
 
 (defn ^I32 ep-project-tapes [^Cells steps ^Cells index ^Cells shapes ^Cells bands
                              ^Cells texts ^Cells packed ^Cells active ^Cells keys ^Cells vals ^Cells colours ^Cells borders
@@ -1722,7 +1722,7 @@
                            ^Blob t ^Cells rows ^Cells font-sizes ^Cells lens
         ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst ^:mut ^Cells zhead
         ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks ^Cells uni
-        ^:mut ^Cells cursor-state ^:mut ^Cells kseen ^:mut ^Cells pairs ^:mut ^Cells hs]
+        ^:mut ^Cells cursor-state ^:mut ^Cells kseen ^:mut ^Cells pairs ^:mut ^Cells hs ^Cells wplain]
   (comment "`ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each")
   (comment "window's content streams written into it as the window flushes.")
   (comment "Every page's display list as a content stream: the area moved")
@@ -1790,7 +1790,7 @@
       (let [^Cells order (new-cells) ^Cells ranks (new-cells)]
         (if (== (rn-bg-oracle) 1)
           (set replay (ep-project-oracle placed frags windows texts runs odir oshapes obands otexts opacked)))
-        (if (or (== replay 1) (== (rd-indexed placed) 1)) (tp-plain-index uni ckeys cvals (pl-plain-cut cursor-state) (pl-plain-force cursor-state)))
+        (if (or (== replay 1) (== (rd-indexed placed) 1)) (tp-plain-index-of uni wplain ckeys cvals (pl-plain-cut cursor-state) (pl-plain-force cursor-state)))
         (pw-buckets recipe boxes buckets)
         (pf-paint-boxes boxes kids nodes t rows lens (new-cells) order)
         (lo-order-ranks boxes kids t rows ranks)

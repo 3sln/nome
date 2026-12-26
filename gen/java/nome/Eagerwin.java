@@ -636,13 +636,9 @@ final class Eagerwin {
             if (w > window) {
                 why |= erBigUnit();
             }
-            // EW7 (c) (D1908): an in-flow float in a unit is carried across
-            // a cut (`ew-unit-carried`) where the whole render is on the
-            // named-page flow too, a page declared in the skeleton; one in
-            // the skeleton is not.
-            if ((sk & erPage()) > 0) {
-                why &= -1 - ewUnitCarried();
-            }
+            // EW7 (c) (D1908, D1920): an in-flow float in a unit is carried
+            // across a cut (`ew-unit-carried`); one in the skeleton is not.
+            why &= -1 - ewUnitCarried();
             Port.cellsSet(units, ub + 2, why);
             Port.cellsSet(units, ub + 3, w);
             all |= why;

@@ -776,6 +776,13 @@ func (e *Engine) unitsWindows(writer io.Writer, streamed bool, d *Document, c *e
 	// pass marks with the whole's verdict and checks it at its last window.
 	var sim port.Cells
 	body, plain := int32(-2), int32(-2)
+	// D1920: and every other glyph -- each write window notes the verdict
+	// it read for every glyph its pairs name (`ef-plain-note`); two windows
+	// that read two, or a note the whole document's map does not give at
+	// the last window (`ef-plain-check`), refuse the held pages (the count
+	// pass then gives the write pass the whole's body map, gw.plain) or,
+	// counted, decline.
+	var notes port.Cells
 	if held {
 		// The held pages' verdict: no forced glyph (`pl-hold`), checked at
 		// the last window.
@@ -855,7 +862,9 @@ func (e *Engine) unitsWindows(writer io.Writer, streamed bool, d *Document, c *e
 			case 1:
 				body = emitfile.EfPlainBodyLast(&sim, gw.uni, &gw.st)
 			case 2:
-				if got := emitfile.EfPlainCollision(&sim, p.uni, &gw.st); got > -2 && got != plain {
+				clash := emitfile.EfPlainNote(&notes, &gw.plain, p.uni, &gw.st) == 1
+				if got := emitfile.EfPlainCollision(&sim, p.uni, &gw.st); clash || (got > -2 && got != plain) ||
+					(pull.PlLast(&gw.st) == 1 && emitfile.EfPlainCheck(&notes, &sim) == 1) {
 					if held {
 						return false, 0, true
 					}
@@ -885,7 +894,8 @@ func (e *Engine) unitsWindows(writer io.Writer, streamed bool, d *Document, c *e
 		if pull.PlPhase(&gw.st) == 2 && plain == -2 {
 			plain = e.unitsPlain(d, idx, m, &snap, &snapSum, &snapCarry, snapLo, snapHi, body, pull.PlTotal(&gw.st))
 			pull.PlSetPlain(&gw.st, plain)
-			sim = port.Cells{}
+			// D1920: the count pass's merged body map, the whole's.
+			gw.plain, sim = sim, port.Cells{}
 		}
 	}
 	if heldProbe != nil {

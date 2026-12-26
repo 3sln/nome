@@ -111,7 +111,7 @@
             [nome.pagesize :refer [pz-used-bleed]]
             [nome.cascadeloop :refer [cw-page-geometry-progression cw-root-el]]
             [nome.wm :refer [wm-vertical]]
-            [nome.textpass :refer [tp-text-pass-inc tp-text-pass-defer tp-text-pass-final tp-text-pass-inc-changes tp-refit tp-refit-in tp-refit-can tp-band-index-sorted tp-pack-text tp-plain-clusters tc-stat-broken
+            [nome.textpass :refer [tp-text-pass-inc tp-text-pass-defer tp-text-pass-final tp-text-pass-inc-changes tp-refit tp-refit-in tp-refit-can tp-band-index-sorted tp-pack-text tp-plain-clusters-of tc-stat-broken
                                    tc-stat-replayed tc-stat-forgot]]
             [kin.lang :refer [declarefn defn return let set while if do comment quot rem panic
                               + - * < > <= >= == != and or]]))
@@ -2273,7 +2273,7 @@
                              ^I32 broot ^:mut ^I32 inline ^:mut ^I32 first-room
                              ^:mut ^I32 next-room ^I32 mode ^I32 dir ^I32 root
                              ^I32 vw ^I32 vh ^Cells cimg ^I32 carry ^I32 owned ^:mut ^Cells cursor-state ^:mut ^Cells summary
-                             ^:mut ^Cells pcarry]
+                             ^:mut ^Cells pcarry ^Cells wplain]
   (comment "SPEC 2.2's loop over a document already cascaded and boxed:")
   (comment "the text, the shrink passes, then rounds until `nome.settle`")
   (comment "says the state settled or cycled, then every placement the")
@@ -2760,9 +2760,19 @@
           (comment "D1916: a paragraph whose cycle rule 3 dropped (`relaxed` grew)")
           (comment "starts the state history again, as a pin's changed bands do:")
           (comment "its next layout is a different round map's.")
-          (let [^I32 relaxed0 (cells-len relaxed)]
+          (comment "D1921: AND SO DOES A NEW PIN. A cycle whose union is one")
+          (comment "member's rows pins at once to that member's bands, so `next` and")
+          (comment "the state's digest of it are an earlier round's again, the")
+          (comment "history said cycling and the loop stopped on the round that")
+          (comment "read the other member's bands: the paragraph laid out at full")
+          (comment "width beside the float the pin keeps (the bench book's `.aside`")
+          (comment "at a page's foot, chapter 64 alone or among 14 under a declared")
+          (comment "page -- every window of book96 at A4 that held it -- where flow")
+          (comment "0's page-local fit settles inside the round). The round after a")
+          (comment "pin reads it.")
+          (let [^I32 relaxed0 (cells-len relaxed) ^I32 pins0 (cells-len pins)]
             (rd-bands-step-x boxes bands hist hix pins next frame-cycles brk relaxed)
-            (if (> (cells-len relaxed) relaxed0) (cells-drop history 0)))
+            (if (or (> (cells-len relaxed) relaxed0) (> (cells-len pins) pins0)) (cells-drop history 0)))
           (rd-push-band-digests next (bx-count boxes) state)
           (comment "THE PAGE REFERENCES THE NEXT ROUND READS (D1113), from this")
           (comment "round's pages: a round is a pure function of its bands AND of")
@@ -3289,8 +3299,8 @@
         (let [^Cells packed (new-cells)]
           (pw-encode texts runs packed)
           (cells-swap runs packed) (cells-release packed) (cells-trim runs)))
-      (tp-plain-clusters texts runs uni (bx-count boxes) (pl-plain-cut cursor-state)
-                         (pl-plain-force cursor-state)))
+      (tp-plain-clusters-of texts runs uni wplain (bx-count boxes) (pl-plain-cut cursor-state)
+                            (pl-plain-force cursor-state)))
     (comment "AND THE DOCUMENT'S TEXT AS THE PROJECTION FOUND IT (D1113).")
     (xp-end nodes text xsave)
     (cells-drop info 0)
@@ -3403,7 +3413,7 @@
                              ^I32 next-room ^I32 mode ^I32 dir ^I32 root
                              ^Cells share ^I32 vw ^I32 vh ^:mut ^Cells vp
                              ^Cells cimg ^Cells skeys ^Blobs spics ^I32 owned]
-  (return (pj-step boxes kids nodes attrs text t rows sizes lens wmd imgs faces fdesc fspan facts model brk gnames gtext auto tlinks frags placed windows texts runs uni out info cpg cdt cdx cdb pgen pimg gcx style sindex cnames ctext geo broot inline first-room next-room mode dir root share vw vh vp cimg skeys spics owned (new-cells) (new-cells) (new-cells))))
+  (return (pj-step boxes kids nodes attrs text t rows sizes lens wmd imgs faces fdesc fspan facts model brk gnames gtext auto tlinks frags placed windows texts runs uni out info cpg cdt cdx cdb pgen pimg gcx style sindex cnames ctext geo broot inline first-room next-room mode dir root share vw vh vp cimg skeys spics owned (new-cells) (new-cells) (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 pj-step [^Cells boxes ^Cells kids ^:mut ^Cells nodes
                              ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
@@ -3425,7 +3435,7 @@
                              ^I32 next-room ^I32 mode ^I32 dir ^I32 root
                              ^Cells share ^I32 vw ^I32 vh ^:mut ^Cells vp
                              ^Cells cimg ^Cells skeys ^Blobs spics ^I32 owned
-                          ^:mut ^Cells cursor-state ^:mut ^Cells summary ^:mut ^Cells pcarry]
+                          ^:mut ^Cells cursor-state ^:mut ^Cells summary ^:mut ^Cells pcarry ^Cells wplain]
   (comment "SPEC 2.2's loop, every host's one call (D1226). The host filled")
   (comment "`sizes`, `lens`, `facts` and `model` against `vp`'s viewport, the")
   (comment "`pj-viewport-guess` it made before the box tree (`vw` by `vh`,")
@@ -3466,7 +3476,7 @@
                              fdesc fspan facts model brk shapes gnames gtext auto tlinks
                              frags placed windows texts runs uni out info cpg cdt cdx cdb
                              pgen pimg gcx style sindex cnames ctext geo broot inline
-                             first-room next-room mode dir root w h cimg carry owned cursor-state summary pcarry))
+                             first-room next-room mode dir root w h cimg carry owned cursor-state summary pcarry wplain))
             (if (< got 0) (set carry (cells-at info 0))))
           (set tries (+ tries 1))))
     (return got)))

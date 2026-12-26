@@ -6509,4 +6509,43 @@ final class Textpass {
         tpPlainIndex(uni, keys, vals, cut, force);
         return tpPlainMark(texts, runs, keys, vals, n);
     }
+    public static int tpPlainIndexOf(Port.Cells uni, Port.Cells wplain, Port.Cells keys, Port.Cells vals, int cut, int force) {
+        if (Port.cellsLen(wplain) == 0) {
+            return tpPlainIndex(uni, keys, vals, cut, force);
+        }
+        Port.Cells joined = Port.newCells();
+        int from = Port.cellsLen(uni);
+        if (cut >= 0) {
+            from = cut * 2;
+        }
+        if (from > Port.cellsLen(uni)) {
+            from = Port.cellsLen(uni);
+        }
+        Port.cellsAppend(joined, wplain, 0, Port.cellsLen(wplain));
+        Port.cellsAppend(joined, uni, from, Port.cellsLen(uni) - from);
+        int got = tpPlainIndex(joined, keys, vals, Port.cellsLen(wplain) / 2, force);
+        Port.cellsRelease(joined);
+        return got;
+    }
+    public static int tpPlainClustersOf(Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells wplain, int n, int cut, int force) {
+        Port.Cells keys = Port.newCells();
+        Port.Cells vals = Port.newCells();
+        tpPlainIndexOf(uni, wplain, keys, vals, cut, force);
+        return tpPlainMark(texts, runs, keys, vals, n);
+    }
+    public static int tpPlainVal(Port.Cells keys, Port.Cells vals, int key) {
+        // The verdict's entry for a glyph key (`tp-uni-key`): its one
+        // character, or -2 for none (several, a run, or not in the map).
+        if (Port.cellsLen(keys) == 0) {
+            return -2;
+        }
+        int slot = tpUniSlot(keys, key);
+        if (slot < 0) {
+            return -2;
+        }
+        if (Port.cellsAt(keys, slot) != key) {
+            return -2;
+        }
+        return Port.cellsAt(vals, slot);
+    }
 }

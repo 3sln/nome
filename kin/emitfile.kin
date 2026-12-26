@@ -2,7 +2,7 @@
 ;; at the keys ef-picture-keys requests and the existing SPEC 5.6 tables.
 ;; Codecs, URL parsing, resource ordering and the whole PDF sequence are kin's.
 (ns nome.emitfile
-  (:require [nome.pull :refer [pl-last pl-skip pl-stop pl-offset pl-held pl-reason pl-held-refused pl-refuse-held]] [nome.sheetplan :refer [ip-check]]
+  (:require [nome.pull :refer [pl-last pl-skip pl-stop pl-offset pl-held pl-reason pl-held-refused pl-refuse-held pl-plain-cut pl-plain-force]] [nome.sheetplan :refer [ip-check]]
             [nome.pjwindow :refer [pw-plan pw-pages]]
             [nome.running :refer [rn-bg-oracle]]
             [nome.settings :refer [sk-of sk-mode sk-up sk-forms-on sk-output-format sk-raster-dpi sk-svg-text sk-filter-dpi]]
@@ -23,7 +23,7 @@
             [nome.dlbuild :refer [im-id im-stride]]
             [nome.lang :refer [I32 I64 Blob Blobs Cells Bytes new-cells new-bytes
                               bytes-push bytes-blob blobs-at blobs-len i32 i64]]
-            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-swap cells-append cells-fill blob-len blob-u8 sink-put raster-each]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-swap cells-append cells-fill cells-release blob-len blob-u8 sink-put raster-each]]
             [nome.limits :refer [lk-budget-copy]]
             [nome.dom :refer [node-count node-at nf-kind nk-element nk-text nf-start nf-span nf-next nf-attrs nf-parent nf-tag first-child
                               attr-at af-name af-name-span af-next af-value af-value-span text-eq]]
@@ -67,6 +67,7 @@
             [nome.round :refer [rd-place-links rd-place-link-rows rd-link-stride rd-anchor-places rd-fp-at rd-fp-page rd-fp-block rd-first-placement]]
             [nome.link :refer [lk-flip lk-clip lk-clip-bleed lk-goto lk-uri lk-widget]]
             [nome.url :refer [clean parse field serialize uf-valid]]
+            [nome.textpass :refer [tp-plain-index tp-plain-index-of tp-plain-val tp-uni-key]]
             [nome.emitloop :refer [ep-held-mode ep-page-bg-keys ep-page-bg-images ep-tagged-page-tape ep-lower-page ep-pages ep-pages-fields ep-pages-colour ep-pages-file ep-one-up ep-copy ep-font-inputs ep-font-records ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
             [nome.footpayload :refer [fpd-links fpd-anchor]]
             [nome.pagectx :refer [pcx-page-sheet pcx-geo-area-left pcx-geo-area-top pcx-geo-box-width pcx-geo-box-height
@@ -1327,6 +1328,96 @@
     (if (and (>= at 0) (< at (cells-len uni))) (return (cells-at uni at)))
     (return -1)))
 
+;; EW5 (D1920): EVERY WRITE WINDOW'S VERDICT IS THE WHOLE'S, OR THE LOOP SAYS
+;; SO. D1898 forced the whole's verdict on one glyph, the one where the body
+;; and margin pairs meet; a window decides every other glyph from what it
+;; reads (`tp-plain-index-of`: its own pairs, or the count pass's merged body
+;; map), and the whole document's map can name a glyph otherwise than a
+;; window's (the bench book's bold `C`, from `C` and a small-caps `c`). So
+;; each write window notes, for every glyph its pairs name, the entry its
+;; verdict read (`ef-plain-note`, a table over the render: cell 0 the entries,
+;; then key and entry a slot); two windows that read two entries for one
+;; glyph cannot both be the whole's (answers 1 at once), and at the last
+;; window every note is checked against the whole document's map, the
+;; writer's merge (`ef-plain-check`). The held pages (D1902) read their own
+;; pairs, so a book they draw otherwise than the whole refuses them and the
+;; count pass gives the write pass the whole's body map; a count pass whose
+;; write pass still differs (a margin box naming a glyph as no body does)
+;; declines.
+(defn ^I32 ef-note-size [^Cells notes] (return (quot (- (cells-len notes) 1) 2)))
+
+(defn ^I32 ef-note-slot [^Cells notes ^I32 key]
+  (let [^I32 size (ef-note-size notes) ^:mut ^I32 at (rem key size) ^:mut ^I32 steps 0]
+    (while (< steps size)
+      (let [^I32 k (cells-at notes (+ 1 (* at 2)))]
+        (if (== k -1) (return at))
+        (if (== k key) (return at))
+        (set at (rem (+ at 1) size))
+        (set steps (+ steps 1))))
+    (return -1)))
+
+(defn ^I32 ef-note-grow [^:mut ^Cells notes ^I32 size]
+  (comment "The table again at `size` slots (a power of two), every entry kept.")
+  (let [^Cells old (new-cells) ^I32 n (ef-note-size notes) ^:mut ^I32 i 0]
+    (cells-append old notes 0 (cells-len notes))
+    (cells-drop notes 0)
+    (cells-push notes (cells-at old 0))
+    (cells-fill notes (* size 2) -1)
+    (while (< i n)
+      (let [^I32 k (cells-at old (+ 1 (* i 2)))]
+        (if (!= k -1)
+          (let [^I32 at (ef-note-slot notes k)]
+            (cells-set notes (+ 1 (* at 2)) k)
+            (cells-set notes (+ 2 (* at 2)) (cells-at old (+ 2 (* i 2))))))
+        (set i (+ i 1))))
+    (cells-release old)
+    (return size)))
+
+(defn ^:pub ^I32 ef-note-put [^:mut ^Cells notes ^I32 key ^I32 val]
+  (comment "Note glyph `key`'s entry; 1 when it was noted with another.")
+  (if (== (cells-len notes) 0) (do (cells-push notes 0) (cells-fill notes 32 -1)))
+  (let [^I32 slots (ef-note-size notes)]
+    (if (> (* (+ (cells-at notes 0) 1) 2) slots)
+      (ef-note-grow notes (* slots 2))))
+  (let [^I32 at (ef-note-slot notes key)]
+    (if (== (cells-at notes (+ 1 (* at 2))) key)
+      (do (if (!= (cells-at notes (+ 2 (* at 2))) val) (return 1))
+          (return 0)))
+    (cells-set notes (+ 1 (* at 2)) key)
+    (cells-set notes (+ 2 (* at 2)) val)
+    (cells-set notes 0 (+ (cells-at notes 0) 1))
+    (return 0)))
+
+(defn ^:pub ^I32 ef-plain-note [^:mut ^Cells notes ^Cells wplain ^Cells uni ^Cells cursor-state]
+  (comment "A write window's verdict, as its projection and emission read it")
+  (comment "(`tp-plain-index-of` at the cursor's cut and force), noted for")
+  (comment "every glyph its pairs name; 1 when an earlier window noted one of")
+  (comment "them otherwise.")
+  (let [^Cells keys (new-cells) ^Cells vals (new-cells) ^I32 n (quot (cells-len uni) 2)
+        ^:mut ^I32 i 0 ^:mut ^I32 clash 0]
+    (tp-plain-index-of uni wplain keys vals (pl-plain-cut cursor-state) (pl-plain-force cursor-state))
+    (while (< i n)
+      (let [^I32 key (tp-uni-key (cells-at uni (* i 2)))]
+        (if (== (ef-note-put notes key (tp-plain-val keys vals key)) 1) (set clash 1))
+        (set i (+ i 1))))
+    (cells-release keys) (cells-release vals)
+    (return clash)))
+
+(defn ^:pub ^I32 ef-plain-check [^Cells notes ^Cells sim]
+  (comment "At the last window, `sim` the whole document's map (the writer's")
+  (comment "merge): 1 when a note is not the whole's verdict for its glyph.")
+  (if (== (cells-len notes) 0) (return 0))
+  (let [^Cells keys (new-cells) ^Cells vals (new-cells) ^I32 n (ef-note-size notes)
+        ^:mut ^I32 i 0 ^:mut ^I32 bad 0]
+    (tp-plain-index sim keys vals -1 -1)
+    (while (and (< i n) (== bad 0))
+      (let [^I32 k (cells-at notes (+ 1 (* i 2)))]
+        (if (!= k -1)
+          (if (!= (tp-plain-val keys vals k) (cells-at notes (+ 2 (* i 2)))) (set bad 1)))
+        (set i (+ i 1))))
+    (cells-release keys) (cells-release vals)
+    (return bad)))
+
 (declarefn ef-emit-held)
 
 (declarefn ef-step)
@@ -1340,7 +1431,7 @@
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state
                           ^Cells recipe ^Cells font-sizes ^Cells lens]
   (return (ef-step steps colours borders radii paintimages lattice paintindex placed windows frags texts runs mode geo prog pages pictures svgprepared bgbase faces uni boxes nodes attrs text t rows baseurl links tags out limit-budget preferences job kids pgen gcx state recipe font-sizes lens (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
-                 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
+                 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
 
 (defn ^I32 ef-held-marks [^Cells pcarry]
   (comment "1 when EW5's loop gathered the bookmark records by window (D1900).")
@@ -1369,7 +1460,7 @@
                           ^Cells recipe ^Cells font-sizes ^Cells lens
                           ^:mut ^Cells cursor-state ^:mut ^Cells index ^:mut ^Cells sizes ^:mut ^Cells psheet ^:mut ^Cells fxref ^:mut ^Cells pics ^:mut ^Cells kseen ^:mut ^Cells pairs ^:mut ^Cells cmap
                           ^Cells pcarry ^:mut ^Cells wmarks ^:mut ^Cells wmbytes ^:mut ^Cells hs
-                          ^:mut ^Cells wlinks ^:mut ^Cells wlbytes]
+                          ^:mut ^Cells wlinks ^:mut ^Cells wlbytes ^Cells wplain]
   (comment "`ef-emit-budget` with the job's inputs (`nome.pdfjob`), and the")
   (comment "file's last bytes handed to the host's sink (BG1a): a host that")
   (comment "installed one finds `out` empty and every byte in its sink.")
@@ -1377,7 +1468,7 @@
                                   texts runs mode geo prog pages pictures svgprepared bgbase faces uni boxes nodes
                                   attrs text t rows baseurl links tags out limit-budget preferences job kids pgen
                                   gcx state recipe font-sizes lens cursor-state index sizes psheet fxref pics kseen pairs cmap
-                                  pcarry wmarks wmbytes hs wlinks wlbytes)]
+                                  pcarry wmarks wmbytes hs wlinks wlbytes wplain)]
     (comment "D1884: but not a held file's prefix after a window that is not the")
     (comment "last; the next window appends to it (`ef-sinks`).")
     (if (== (ef-sinks cursor-state job) 1)
@@ -1395,7 +1486,7 @@
                           ^Cells recipe ^Cells font-sizes ^Cells lens
                           ^:mut ^Cells cursor-state ^:mut ^Cells index ^:mut ^Cells sizes ^:mut ^Cells psheet ^:mut ^Cells fxref ^:mut ^Cells pics ^:mut ^Cells kseen ^:mut ^Cells pairs ^:mut ^Cells cmap
                           ^Cells pcarry ^:mut ^Cells wmarks ^:mut ^Cells wmbytes ^:mut ^Cells hs
-                          ^:mut ^Cells wlinks ^:mut ^Cells wlbytes]
+                          ^:mut ^Cells wlinks ^:mut ^Cells wlbytes ^Cells wplain]
   (comment "`ef-emit-job`'s file, held in `out` but for what `pw-flush` handed over.")
   (let [^Cells profiles (new-cells)]
     (jb-profile-table job profiles)
@@ -1460,7 +1551,7 @@
                   frags texts runs mode geo prog pages images imgbytes svgprepared bgbase faces streams index sizes
                   patterns gforms gbytes alphas keeps kspan tags limit-budget fields xform psheet
                   (ef-wrap-one-up job) out fxref (pd-streams-file job) pics plan recipe boxes kids nodes attrs text t rows font-sizes lens
-                  zout ztmp zst zhead zprev zbest ztoks uni cursor-state kseen pairs hs))
+                  zout ztmp zst zhead zprev zbest ztoks uni cursor-state kseen pairs hs wplain))
       (if (> (cells-len cursor-state) 0)
         (do (if (== (pl-reason cursor-state) (pl-held-refused)) (return 0))
             (ef-merge-map cmap uni cursor-state)

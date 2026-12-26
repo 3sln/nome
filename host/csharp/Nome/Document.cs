@@ -1027,7 +1027,7 @@ public sealed class Document {
             m.NextRoom, m.Mode, m.Dir, Cfg.RootFontSize, utShare[1], Cfg.ViewportWidth,
             Cfg.ViewportHeight, vp, CssImageTable(), shapeKeys, ShapePictures(shapeKeys), RenderOwned ? 1 : 0,
             win == null ? Nome.Port.NewCells() : win.st, win == null ? Nome.Port.NewCells() : win.summary,
-            Nome.Port.NewCells());
+            Nome.Port.NewCells(), Nome.Port.NewCells());
         return Nome.Emitfile.EfSvgRequest(imgs,CssImageTable());
     }
 

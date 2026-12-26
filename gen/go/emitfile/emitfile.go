@@ -62,6 +62,7 @@ import (
 	"nome/tagged"
 	"nome/tags"
 	"nome/textfaces"
+	"nome/textpass"
 	"nome/transformpaint"
 	"nome/url"
 	"nome/usedtext"
@@ -1700,8 +1701,127 @@ func EfPlainMarginFirst(uni *port.Cells, cursorState *port.Cells) int32 {
 	return -1
 }
 
+func efNoteSize(notes *port.Cells) int32 {
+	notesV := notes.V
+	return (int32(len(notesV)) - 1) / 2
+}
+
+func efNoteSlot(notes *port.Cells, key int32) int32 {
+	notesV := notes.V
+	var size int32 = efNoteSize(notes)
+	var at int32 = key % size
+	var steps int32 = 0
+	for steps < size {
+		var k int32 = notesV[1+(at*2)]
+		if k == -1 {
+			return at
+		}
+		if k == key {
+			return at
+		}
+		at = (at + 1) % size
+		steps += 1
+	}
+	return -1
+}
+
+func efNoteGrow(notes *port.Cells, size int32) int32 {
+	// The table again at `size` slots (a power of two), every entry kept.
+	var old *port.Cells = port.NewCells()
+	var n int32 = efNoteSize(notes)
+	var i int32 = 0
+	port.CellsAppend(old, notes, 0, port.CellsLen(notes))
+	port.CellsDrop(notes, 0)
+	port.CellsPush(notes, port.CellsAt(old, 0))
+	port.CellsFill(notes, size*2, -1)
+	for i < n {
+		var k int32 = port.CellsAt(old, 1+(i*2))
+		if k != -1 {
+			var at int32 = efNoteSlot(notes, k)
+			port.CellsSet(notes, 1+(at*2), k)
+			port.CellsSet(notes, 2+(at*2), port.CellsAt(old, 2+(i*2)))
+		}
+		i += 1
+	}
+	port.CellsRelease(old)
+	return size
+}
+
+func EfNotePut(notes *port.Cells, key int32, val int32) int32 {
+	// Note glyph `key`'s entry; 1 when it was noted with another.
+	if port.CellsLen(notes) == 0 {
+		port.CellsPush(notes, 0)
+		port.CellsFill(notes, 32, -1)
+	}
+	var slots int32 = efNoteSize(notes)
+	if ((port.CellsAt(notes, 0) + 1) * 2) > slots {
+		efNoteGrow(notes, slots*2)
+	}
+	var at int32 = efNoteSlot(notes, key)
+	if port.CellsAt(notes, 1+(at*2)) == key {
+		if port.CellsAt(notes, 2+(at*2)) != val {
+			return 1
+		}
+		return 0
+	}
+	port.CellsSet(notes, 1+(at*2), key)
+	port.CellsSet(notes, 2+(at*2), val)
+	port.CellsSet(notes, 0, port.CellsAt(notes, 0)+1)
+	return 0
+}
+
+func EfPlainNote(notes *port.Cells, wplain *port.Cells, uni *port.Cells, cursorState *port.Cells) int32 {
+	// A write window's verdict, as its projection and emission read it
+	// (`tp-plain-index-of` at the cursor's cut and force), noted for
+	// every glyph its pairs name; 1 when an earlier window noted one of
+	// them otherwise.
+	var keys *port.Cells = port.NewCells()
+	var vals *port.Cells = port.NewCells()
+	var n int32 = port.CellsLen(uni) / 2
+	var i int32 = 0
+	var clash int32 = 0
+	textpass.TpPlainIndexOf(uni, wplain, keys, vals, pull.PlPlainCut(cursorState), pull.PlPlainForce(cursorState))
+	for i < n {
+		var key int32 = textpass.TpUniKey(port.CellsAt(uni, i*2))
+		if EfNotePut(notes, key, textpass.TpPlainVal(keys, vals, key)) == 1 {
+			clash = 1
+		}
+		i += 1
+	}
+	port.CellsRelease(keys)
+	port.CellsRelease(vals)
+	return clash
+}
+
+func EfPlainCheck(notes *port.Cells, sim *port.Cells) int32 {
+	notesV := notes.V
+	// At the last window, `sim` the whole document's map (the writer's
+	// merge): 1 when a note is not the whole's verdict for its glyph.
+	if int32(len(notesV)) == 0 {
+		return 0
+	}
+	var keys *port.Cells = port.NewCells()
+	var vals *port.Cells = port.NewCells()
+	var n int32 = efNoteSize(notes)
+	var i int32 = 0
+	var bad int32 = 0
+	textpass.TpPlainIndex(sim, keys, vals, -1, -1)
+	for (i < n) && (bad == 0) {
+		var k int32 = notesV[1+(i*2)]
+		if k != -1 {
+			if textpass.TpPlainVal(keys, vals, k) != notesV[2+(i*2)] {
+				bad = 1
+			}
+		}
+		i += 1
+	}
+	port.CellsRelease(keys)
+	port.CellsRelease(vals)
+	return bad
+}
+
 func EfEmitJob(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, recipe *port.Cells, fontSizes *port.Cells, lens *port.Cells) int32 {
-	return EfStep(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, job, kids, pgen, gcx, state, recipe, fontSizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	return EfStep(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, job, kids, pgen, gcx, state, recipe, fontSizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 }
 
 func efHeldMarks(pcarry *port.Cells) int32 {
@@ -1734,11 +1854,11 @@ func efSinks(cursorState *port.Cells, job *port.Cells) int32 {
 	return pdfdl.PdStreamsFile(job)
 }
 
-func EfStep(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, recipe *port.Cells, fontSizes *port.Cells, lens *port.Cells, cursorState *port.Cells, index *port.Cells, sizes *port.Cells, psheet *port.Cells, fxref *port.Cells, pics *port.Cells, kseen *port.Cells, pairs *port.Cells, cmap *port.Cells, pcarry *port.Cells, wmarks *port.Cells, wmbytes *port.Cells, hs *port.Cells, wlinks *port.Cells, wlbytes *port.Cells) int32 {
+func EfStep(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, recipe *port.Cells, fontSizes *port.Cells, lens *port.Cells, cursorState *port.Cells, index *port.Cells, sizes *port.Cells, psheet *port.Cells, fxref *port.Cells, pics *port.Cells, kseen *port.Cells, pairs *port.Cells, cmap *port.Cells, pcarry *port.Cells, wmarks *port.Cells, wmbytes *port.Cells, hs *port.Cells, wlinks *port.Cells, wlbytes *port.Cells, wplain *port.Cells) int32 {
 	// `ef-emit-budget` with the job's inputs (`nome.pdfjob`), and the
 	// file's last bytes handed to the host's sink (BG1a): a host that
 	// installed one finds `out` empty and every byte in its sink.
-	var answer int32 = efEmitHeld(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, job, kids, pgen, gcx, state, recipe, fontSizes, lens, cursorState, index, sizes, psheet, fxref, pics, kseen, pairs, cmap, pcarry, wmarks, wmbytes, hs, wlinks, wlbytes)
+	var answer int32 = efEmitHeld(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, job, kids, pgen, gcx, state, recipe, fontSizes, lens, cursorState, index, sizes, psheet, fxref, pics, kseen, pairs, cmap, pcarry, wmarks, wmbytes, hs, wlinks, wlbytes, wplain)
 	// D1884: but not a held file's prefix after a window that is not the
 	// last; the next window appends to it (`ef-sinks`).
 	if efSinks(cursorState, job) == 1 {
@@ -1747,7 +1867,7 @@ func EfStep(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *
 	return answer
 }
 
-func efEmitHeld(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, recipe *port.Cells, fontSizes *port.Cells, lens *port.Cells, cursorState *port.Cells, index *port.Cells, sizes *port.Cells, psheet *port.Cells, fxref *port.Cells, pics *port.Cells, kseen *port.Cells, pairs *port.Cells, cmap *port.Cells, pcarry *port.Cells, wmarks *port.Cells, wmbytes *port.Cells, hs *port.Cells, wlinks *port.Cells, wlbytes *port.Cells) int32 {
+func efEmitHeld(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, recipe *port.Cells, fontSizes *port.Cells, lens *port.Cells, cursorState *port.Cells, index *port.Cells, sizes *port.Cells, psheet *port.Cells, fxref *port.Cells, pics *port.Cells, kseen *port.Cells, pairs *port.Cells, cmap *port.Cells, pcarry *port.Cells, wmarks *port.Cells, wmbytes *port.Cells, hs *port.Cells, wlinks *port.Cells, wlbytes *port.Cells, wplain *port.Cells) int32 {
 	cursorStateV := cursorState.V
 	// `ef-emit-job`'s file, held in `out` but for what `pw-flush` handed over.
 	var profiles *port.Cells = port.NewCells()
@@ -1831,7 +1951,7 @@ func efEmitHeld(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 	if running.RnBgOracle() == 1 {
 		pjwindow.PwPlan(boxes, kids, placed, pages, pjwindow.PwPages(), plan)
 	}
-	emitloop.EpPagesFile(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, efWrapOneUp(job), out, fxref, pdfdl.PdStreamsFile(job), pics, plan, recipe, boxes, kids, nodes, attrs, text, t, rows, fontSizes, lens, zout, ztmp, zst, zhead, zprev, zbest, ztoks, uni, cursorState, kseen, pairs, hs)
+	emitloop.EpPagesFile(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, efWrapOneUp(job), out, fxref, pdfdl.PdStreamsFile(job), pics, plan, recipe, boxes, kids, nodes, attrs, text, t, rows, fontSizes, lens, zout, ztmp, zst, zhead, zprev, zbest, ztoks, uni, cursorState, kseen, pairs, hs, wplain)
 	if int32(len(cursorStateV)) > 0 {
 		if pull.PlReason(cursorState) == pull.PlHeldRefused() {
 			return 0

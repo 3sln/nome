@@ -262,6 +262,10 @@ type genWindow struct {
 	// links, lbytes: a windowed render's link and destination records
 	// gathered by window for the file's end (EW9, D1906, D1907).
 	links, lbytes port.Cells
+	// plain: EW5's count pass's merged body glyph map, which every write
+	// window's plain-glyph verdict reads (D1920, `tp-plain-index-of`);
+	// empty while the pages are held and on every other windowed render.
+	plain port.Cells
 }
 
 func (w *genWindow) close(tag string, report bool) {

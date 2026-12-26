@@ -637,13 +637,9 @@ pub fn ew_reasons(tree: &mut crate::port::Cells, sums: &mut crate::port::Cells, 
         if w > window {
             why |= er_big_unit();
         }
-        // EW7 (c) (D1908): an in-flow float in a unit is carried across
-        // a cut (`ew-unit-carried`) where the whole render is on the
-        // named-page flow too, a page declared in the skeleton; one in
-        // the skeleton is not.
-        if (sk & er_page()) > 0 {
-            why &= -1 - ew_unit_carried();
-        }
+        // EW7 (c) (D1908, D1920): an in-flow float in a unit is carried
+        // across a cut (`ew-unit-carried`); one in the skeleton is not.
+        why &= -1 - ew_unit_carried();
         crate::port::cells_set(units, ub + 2, why);
         crate::port::cells_set(units, ub + 3, w);
         all |= why;

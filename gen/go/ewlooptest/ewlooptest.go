@@ -178,6 +178,97 @@ func TestTwoWindowsMergedAreOneWindowOfBoth(t *testing.T) {
 	port.AssertEq(t, emitfile.EfPlainCollision(sim4, c, st), -1, "the bodies end with 5, the margins start with 6")
 }
 
+func readOf(uni *port.Cells, wplain *port.Cells, cut int32, raw int32) int32 {
+	var keys *port.Cells = port.NewCells()
+	var vals *port.Cells = port.NewCells()
+	textpass.TpPlainIndexOf(uni, wplain, keys, vals, cut, -1)
+	return textpass.TpPlainVal(keys, vals, textpass.TpUniKey(raw))
+}
+
+func TestAWriteWindowReadsTheWholeBodyMap(t *testing.T) {
+	var uni *port.Cells = port.NewCells()
+	var whole *port.Cells = port.NewCells()
+	var none *port.Cells = port.NewCells()
+	var clash *port.Cells = port.NewCells()
+	pair(uni, 5, 67)
+	pair(uni, 8, 100)
+	pair(uni, 6, 120)
+	pair(whole, 8, 100)
+	pair(whole, 5, 99)
+	port.AssertEq(t, readOf(uni, none, 2, 5), 67, "its own pairs: the window's `C`")
+	port.AssertEq(t, readOf(uni, whole, 2, 5), 99, "the whole's body map: `c`")
+	port.AssertEq(t, readOf(uni, whole, 2, 6), 120, "its margin pair after the cut")
+	port.AssertEq(t, readOf(uni, whole, 2, 9), -2, "a glyph no pair names")
+	pair(clash, 5, 67)
+	pair(clash, 5, 67)
+	port.AssertEq(t, readOf(clash, whole, 1, 5), -2, "a margin pair naming glyph 5 otherwise")
+	port.AssertEq(t, readOf(clash, none, 1, 5), 67, "and alone, the window's both pairs one character")
+}
+
+func TestTwoWindowsReadingTwoEntriesForAGlyphClash(t *testing.T) {
+	var st *port.Cells = port.NewCells()
+	var notes *port.Cells = port.NewCells()
+	var none *port.Cells = port.NewCells()
+	var a *port.Cells = port.NewCells()
+	var b *port.Cells = port.NewCells()
+	var c *port.Cells = port.NewCells()
+	cursor(st, 0, 2, 2)
+	pull.PlSetPlain(st, -1)
+	pair(a, 5, 67)
+	pair(b, 5, 99)
+	pair(c, 5, 67)
+	pair(c, 7, 98)
+	port.AssertEq(t, emitfile.EfPlainNote(notes, none, a, st), 0, "the first window notes `C`")
+	port.AssertEq(t, emitfile.EfPlainNote(notes, none, c, st), 0, "another reading `C` again, and glyph 7")
+	port.AssertEq(t, emitfile.EfPlainNote(notes, none, b, st), 1, "a window reading `c` for it clashes")
+}
+
+func TestTheLastWindowChecksEveryNoteAgainstTheWhole(t *testing.T) {
+	var st *port.Cells = port.NewCells()
+	var notes *port.Cells = port.NewCells()
+	var none *port.Cells = port.NewCells()
+	var a *port.Cells = port.NewCells()
+	var right *port.Cells = port.NewCells()
+	var wrong *port.Cells = port.NewCells()
+	var run *port.Cells = port.NewCells()
+	cursor(st, 0, 2, 2)
+	pull.PlSetPlain(st, -1)
+	pair(a, 5, 67)
+	pair(a, 7, 98)
+	emitfile.EfPlainNote(notes, none, a, st)
+	pair(right, 7, 98)
+	pair(right, 5, 67)
+	port.AssertEq(t, emitfile.EfPlainCheck(notes, right), 0, "the whole names both as the windows read them")
+	pair(wrong, 7, 98)
+	pair(wrong, 5, 99)
+	port.AssertEq(t, emitfile.EfPlainCheck(notes, wrong), 1, "the whole's map names glyph 5 `c`")
+	pair(run, 5, 67)
+	pair(run, 5, 67)
+	pair(run, 7, 98)
+	port.AssertEq(t, emitfile.EfPlainCheck(notes, run), 1, "a run of two pairs: the whole draws it under ActualText")
+	port.AssertEq(t, emitfile.EfPlainCheck(port.NewCells(), wrong), 0, "no notes, nothing to check")
+}
+
+func TestTheNotesGrowAndKeepEveryEntry(t *testing.T) {
+	var notes *port.Cells = port.NewCells()
+	var i int32 = 0
+	var same int32 = 0
+	var other int32 = 0
+	for i < 100 {
+		emitfile.EfNotePut(notes, 1000+(i*7), i)
+		i += 1
+	}
+	i = 0
+	for i < 100 {
+		same += emitfile.EfNotePut(notes, 1000+(i*7), i)
+		other += emitfile.EfNotePut(notes, 1000+(i*7), i+1)
+		i += 1
+	}
+	port.AssertEq(t, same, 0, "each key's own entry again: no clash")
+	port.AssertEq(t, other, 100, "each key with another entry: a clash")
+	port.AssertEq(t, port.CellsAt(notes, 0), 100, "a hundred entries")
+}
+
 func srow(str *port.Cells, snames *port.Cells, svals *port.Cells, page int32, leads int32, name int32, v int32) int32 {
 	port.CellsPush(str, 0)
 	port.CellsPush(str, page)

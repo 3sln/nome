@@ -418,31 +418,26 @@
 
 (defn ^:pub ^I32 ew-reasons-stride [] (return 4))
 
-;; EW7 (c) (D1908, D1909): THE REASONS A UNIT'S OWN BOXES NO LONGER GIVE. An
-;; in-flow float in a unit (`float: left`, `right`, `inline-start`,
-;; `inline-end`) is laid out by the window that holds its unit: a block window
-;; lays out its own rounds (`pj-window-ok`), a cut is taken only at a page
-;; whose top no float from an earlier page holds or, inside one, replayed from
-;; an edge where none does, and the next window must reach the same floats
-;; (`pl-token-floats`). A float in the skeleton is laid out in every window
-;; and stays a reason (`er-float`), as do page floats and footnotes (EW7 (d),
-;; (e)) and float shapes (the projection's `pj-text-final-ok` -3). ONLY
-;; WHERE THE SKELETON DECLARES A PAGE (`er-page` there): a block window is on
-;; the named-page flow (`pl-named`) and a whole render of a document that
-;; declares no page is not (`pj-flow`), and the two paginate a paragraph
-;; beside a float differently -- the bench book's `.aside`: the round's form
-;; breaks a paragraph beside a float that ended 4|1, its widows rule dropped
-;; (D1764's cycle), the named-page flow 3|2 -- so the window would not be the
-;; whole render's (FOUND by book-24, every window size). A document that
-;; declares none keeps `er-float`. D1916 made the two flows agree (rule 3
-;; before the pin on the frame path, `rd-bands-step-x`; D1917's `bb eagerwin
-;; --flows`: every book and small document the same bytes both ways), but the
-;; lift waits on a window's plain-glyph verdict: a window marks a glyph plain
-;; from its own pairs, and the whole document maps the bench book's bold `C`
-;; from `C` and from a small-caps `c`, so a window holding a heading and no
-;; small-caps `c` drew `C` without the ActualText the whole render draws it
-;; under (book96 and book192 at 2-page windows; under a declared page on main
-;; too).
+;; EW7 (c) (D1908, D1909, D1920, D1921): THE REASONS A UNIT'S OWN BOXES NO
+;; LONGER GIVE. An in-flow float in a unit (`float: left`, `right`,
+;; `inline-start`, `inline-end`) is laid out by the window that holds its unit:
+;; a block window lays out its own rounds (`pj-window-ok`), a cut is taken only
+;; at a page whose top no float from an earlier page holds or, inside one,
+;; replayed from an edge where none does, and the next window must reach the
+;; same floats (`pl-token-floats`). A float in the skeleton is laid out in every
+;; window and stays a reason (`er-float`), as do page floats and footnotes (EW7
+;; (d), (e)) and float shapes (the projection's `pj-text-final-ok` -3).
+;; WHATEVER THE DOCUMENT DECLARES (D1920, D1921): D1908 lifted it only under a
+;; declared page, because a block window is on the named-page flow
+;; (`pl-named`) and a whole render of a document that declares no page is not
+;; (`pj-flow`), and the two paginated a paragraph beside a float differently
+;; (book-24's `.aside`). D1916 made the two flows agree (rule 3 before the pin
+;; on the frame path, `rd-bands-step-x`; D1917's `bb eagerwin --flows`); D1920
+;; gave every write window the whole document's plain-glyph verdict (the bench
+;; book's bold `C`, mapped from `C` and a small-caps `c`); D1921 made a cycle's
+;; new pin read by a round before the loop stops (`pj-run`: the frame path had
+;; stopped on a paragraph laid out at full width beside the float its pin
+;; keeps -- chapter 64 of book96 in its window at A4, and alone).
 (defn ^:pub ^I32 ew-unit-carried [] (return (er-float)))
 
 (defn ^:pub ^I32 ew-reasons [^Cells tree ^Cells sums ^I32 spine ^:mut ^Cells units ^Cells skel
@@ -473,11 +468,9 @@
           (do (set why (bit-or why (ew-node-reasons tree sums spine i)))
               (set i (+ i 1))))
         (if (> w window) (set why (bit-or why (er-big-unit))))
-        (comment "EW7 (c) (D1908): an in-flow float in a unit is carried across")
-        (comment "a cut (`ew-unit-carried`) where the whole render is on the")
-        (comment "named-page flow too, a page declared in the skeleton; one in")
-        (comment "the skeleton is not.")
-        (if (> (bit-and sk (er-page)) 0) (set why (bit-and why (- -1 (ew-unit-carried)))))
+        (comment "EW7 (c) (D1908, D1920): an in-flow float in a unit is carried")
+        (comment "across a cut (`ew-unit-carried`); one in the skeleton is not.")
+        (set why (bit-and why (- -1 (ew-unit-carried))))
         (cells-set units (+ ub 2) why)
         (cells-set units (+ ub 3) w)
         (set all (bit-or all why))

@@ -1696,6 +1696,10 @@ struct GenWindow {
     // (EW9, D1906, D1907).
     links: port::Cells,
     lbytes: port::Cells,
+    // EW5's count pass's merged body glyph map, which every write window's
+    // plain-glyph verdict reads (D1920, `tp-plain-index-of`); empty while
+    // the pages are held and on every other windowed render.
+    plain: port::Cells,
     // The render's held pages (D1914; on the embedder's spill, D1915), put on
     // each window's emission.
     held_store: Option<std::rc::Rc<std::cell::RefCell<port::HeldStore>>>,
@@ -3439,14 +3443,14 @@ impl Engine {
             std::rc::Rc::new(std::cell::RefCell::new(port::HeldStore::new(open)))
         }).clone());
         let scope = port::EmissionScope::enter(port::Emission::new(&mut put, &mut *spill).with_held(held_store));
-        let mut scratch: (port::Cells, [port::Cells; 9], [port::Cells; 5]) = Default::default();
+        let mut scratch: (port::Cells, [port::Cells; 9], [port::Cells; 6]) = Default::default();
         // D1884: a window's `out` is its held file's prefix, which kin keeps
         // after a window that is not the last when the file is held; the
         // last window's `ef-sink-rest` drains it.
         let windowed = d.gens.window.is_some();
-        let (st, [index, sizes, sheets, xref, pics, seen, pairs, cmap, hs], out, carry, marks, mbytes, links, lbytes) = match d.gens.window.as_mut() {
-            Some(win) => (&mut win.st, &mut win.pdf, &mut win.held, &mut win.carry, &mut win.marks, &mut win.mbytes, &mut win.links, &mut win.lbytes),
-            None => { let (ctl, pdf, [c, mk, mb, lk, lb]) = &mut scratch; (ctl, pdf, &mut out, c, mk, mb, lk, lb) },
+        let (st, [index, sizes, sheets, xref, pics, seen, pairs, cmap, hs], out, carry, marks, mbytes, links, lbytes, plain) = match d.gens.window.as_mut() {
+            Some(win) => (&mut win.st, &mut win.pdf, &mut win.held, &mut win.carry, &mut win.marks, &mut win.mbytes, &mut win.links, &mut win.lbytes, &mut win.plain),
+            None => { let (ctl, pdf, [c, mk, mb, lk, lb, pl]) = &mut scratch; (ctl, pdf, &mut out, c, mk, mb, lk, lb, pl) },
         };
         let answer = emitfile::ef_step(&mut paint.steps, &mut paint.colours, &mut paint.borders,
             &mut paint.radii, &mut paint.images, &mut paint.lattice, &mut paint.index,
@@ -3456,7 +3460,7 @@ impl Engine {
             baseurl.as_bytes(), &mut d.link_rows, &mut paint.tags, out, &mut raster_budget, &mut d.cw[8],
             &mut job, &mut kids, d.pgen.as_mut().unwrap(), &mut d.gcx, &mut p.state,
             &mut paint.plan, &mut d.ut_sizes, &mut d.ut_lens, st, index, sizes, sheets, xref, pics, seen, pairs, cmap,
-            carry, marks, mbytes, hs, links, lbytes);
+            carry, marks, mbytes, hs, links, lbytes, plain);
         drop(scope);
         d.boxes = Some((boxes, kids, root));
         // Anything the port left in `out` (none while an emission is installed).
@@ -3629,10 +3633,10 @@ impl Engine {
         let spics: Vec<&[u8]> = spic.iter().map(|b| &b[..]).collect();
         let fb: Vec<&[u8]> = d.faces.iter().chain(d.derived.iter()).map(|f| &f.sfnt[..]).collect();
         let [_, _, _, cw_dx, cw_db, _, wmd, _, cpg, _, _] = &mut d.cw;
-        let mut scratch = (port::Cells::new(), port::Cells::new(), port::Cells::new());
-        let (st, summary, carry) = match d.gens.window.as_mut() {
-            Some(win) => (&mut win.st, &mut win.summary, &mut win.carry),
-            None => (&mut scratch.0, &mut scratch.1, &mut scratch.2),
+        let mut scratch = (port::Cells::new(), port::Cells::new(), port::Cells::new(), port::Cells::new());
+        let (st, summary, carry, plain) = match d.gens.window.as_mut() {
+            Some(win) => (&mut win.st, &mut win.summary, &mut win.carry, &mut win.plain),
+            None => (&mut scratch.0, &mut scratch.1, &mut scratch.2, &mut scratch.3),
         };
         projloop::pj_step(&mut boxes, &mut kids, &mut d.nodes, &mut d.attrs,
             &mut d.text, &d.ut_text, &mut d.ut_rows, &mut d.ut_sizes, &mut d.ut_lens,
@@ -3643,7 +3647,7 @@ impl Engine {
             &mut d.cdt, cw_dx, cw_db, d.pgen.as_mut().unwrap(), &mut d.pimg,
             &mut d.gcx, &mut d.style, &mut d.style_index, &mut d.cnames, &mut d.ctext, &mut geo, root_box, m.inline, m.first_room, m.next_room, m.mode, m.dir,
             d.cfg.root_font_size, &mut d.ut_share[1], d.cfg.viewport_width,
-            d.cfg.viewport_height, &mut d.vp, &mut cimg, &mut skeys, &spics, d.render_owned as i32, st, summary, carry);
+            d.cfg.viewport_height, &mut d.vp, &mut cimg, &mut skeys, &spics, d.render_owned as i32, st, summary, carry, plain);
         drop(fb);
         d.boxes = Some((boxes, kids, root_box));
         if port::cells_len(&info) == 0 {
@@ -7636,6 +7640,9 @@ impl Engine {
         // meet (see the Go host's `renderUnits`).
         let mut sim = port::Cells::new();
         let (mut body, mut plain) = (-2i32, -2i32);
+        // D1920: each write window's verdict for every glyph it names (see
+        // the Go host's `unitsWindows`).
+        let mut notes = port::Cells::new();
         // The held pages' verdict: no forced glyph (`pl-hold`).
         if held { plain = -1; }
         let (mut snap, mut snap_sum, mut snap_carry) = (port::Cells::new(), port::Cells::new(), port::Cells::new());
@@ -7708,8 +7715,10 @@ impl Engine {
                     body = emitfile::ef_plain_body_last(&mut sim, &mut u, &mut win.st);
                 } else if pull::pl_phase(&mut win.st) == 2 {
                     if let Some(mut p) = projection {
+                        let clash = emitfile::ef_plain_note(&mut notes, &mut win.plain, &mut p.uni, &mut win.st) == 1;
                         let got = emitfile::ef_plain_collision(&mut sim, &mut p.uni, &mut win.st);
-                        if got > -2 && got != plain {
+                        let last = pull::pl_last(&mut win.st) == 1;
+                        if clash || (got > -2 && got != plain) || (last && emitfile::ef_plain_check(&mut notes, &mut sim) == 1) {
                             d.ew_restore(wd);
                             if held { return (false, 0, true); }
                             win.eager_decline();
@@ -7740,7 +7749,8 @@ impl Engine {
                 let total = pull::pl_total(&mut win.st);
                 plain = self.units_plain(d, idx, m, &snap, &snap_sum, &snap_carry, snap_lo, snap_hi, body, total);
                 pull::pl_set_plain(&mut win.st, plain);
-                sim = port::Cells::new();
+                // D1920: the count pass's merged body map, the whole's.
+                win.plain = std::mem::take(&mut sim);
             }
         }
         (true, windows, false)

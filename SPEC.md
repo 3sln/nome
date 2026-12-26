@@ -797,11 +797,12 @@ tree made must be numbered after everything that outlives it.
   error, a fault for the oracle). A document with a resolved picture or CSS
   image is not windowed (a window numbers its pictures by its own document,
   D1905), nor one whose spine, or a box above it, clips its overflow
-  (`eb-clip`, `er-flow`). FLOATS ACROSS A CUT (EW7 (c), D1908): an in-flow
-  float in a unit is no reason where the skeleton declares a page (the whole
-  render is then on the named-page flow a block window takes; without one
-  the two flows break a paragraph beside a float differently, so such a
-  document keeps `er-float`); a float in the skeleton stays `er-float`. A
+  (`eb-clip`, `er-flow`). FLOATS ACROSS A CUT (EW7 (c), D1908, D1920): an
+  in-flow float in a unit is no reason, whatever the document declares
+  (D1908 lifted it only under a declared page, while a block window's
+  named-page flow and a whole render's flow 0 broke a paragraph beside a
+  float differently; D1916 and D1921 made them agree); a float in the
+  skeleton stays `er-float`. A
   window with floats lays out its own rounds (`pj-window-ok`,
   `nome.projloop`). Each page's token also records the float state
   (`pl-token-floats`): the floats live beside the token's path -- deferred
@@ -825,13 +826,22 @@ tree made must be numbered after everything that outlives it.
   whose first box is on one of its committed pages, numbered in the file's
   pages, to the render's (`ef-bookmarks-window`, `nome.emitfile`), and the
   file's end builds the outline from them as the whole render does; no open
-  level crosses a cut. THE PLAIN GLYPH WHERE THE BODY AND MARGIN
-  PAIRS MEET (D1898): the count pass merges its windows' body glyph pairs as
-  the writer will (`ef-plain-body-last`, `nome.emitfile`), its last window is
-  projected once more for the document's first margin pair, and the write
-  pass gives every window the whole document's verdict for that glyph
-  (`tp-plain-index`'s `cut` and `force`, `nome.textpass`) and checks it
-  (`ef-plain-collision`), declining on a mismatch. The PDF is the whole
+  level crosses a cut. THE PLAIN GLYPHS ARE THE WHOLE DOCUMENT'S (D1898,
+  D1920): a cluster is drawn without ActualText only where every pair of the
+  whole document's map names its glyph as its one character, and a window's
+  own pairs can name a glyph otherwise (the bench book's bold `C`, from `C`
+  and a small-caps `c`). The count pass merges its windows' body glyph pairs
+  as the writer will (`ef-plain-body-last`, `nome.emitfile`) and that merge,
+  the whole's body map, is what every write window's verdict reads, then its
+  own margin pairs (`tp-plain-index-of`, `nome.textpass`); its last window is
+  projected once more for the document's first margin pair, whose glyph the
+  write pass forces where the body and margin pairs meet (`tp-plain-index`'s
+  `cut` and `force`). Each write window notes the entry its verdict read for
+  every glyph its pairs name (`ef-plain-note`); two windows reading two for
+  one glyph, or a note the whole document's map (the writer's merge at the
+  last window) does not give (`ef-plain-check`), or the D1898 glyph's
+  collision (`ef-plain-collision`), refuse the held pages before a byte
+  (below) or decline a counted render. The PDF is the whole
   render's byte for byte (`bb eagerwin --loop`). A document the census
   refuses is projected from the document the route prepared (no second
   expansion); a decline inside the loop renders it whole from its source;
@@ -859,7 +869,10 @@ tree made must be numbered after everything that outlives it.
   running elements and named strings), where a window after the first
   assigns a named string or running element on a page it writes, a margin
   box has a background image, an assignment reaches back, the flow has
-  footnotes, the file is imposed, or the D1898 glyph collides; the host then
+  footnotes, the file is imposed, or the D1898 glyph collides or a window's
+  plain-glyph verdict is not the whole document's (D1920: the held windows
+  read their own pairs; the count pass gives the write pass the whole's
+  body map); the host then
   renders the document again through the count pass. The generator windows
   keep the count pass. `bb bglazy` checks the held route takes no count
   pass and holds at most 8,192 cells a page (D1903).
@@ -3303,6 +3316,12 @@ pinning it, and it is pinned only if it comes back again -- so the two
 paths paginate a paragraph beside a float alike (D1908 found the frame path
 pinning the bench book's 4|1 to 3|2; `bb eagerwin --flows`, D1917, renders
 every input as it is and with a page declared on its root, and compares).
+A round whose cycle ADDS A PIN starts the state history again, as a
+relaxation does (D1921): a cycle whose union is one member's rows pins the
+paragraph to that member's bands at once, so the round's state was that
+member's again and the loop stopped on the round that read the other
+member's -- a paragraph laid out at full width beside the float its pin
+keeps; the round after a pin reads it.
 
 D1792 preserves a post-order text walk and its inverse in the kept pass so
 each refit measures changed boxes and their ancestors in that same order.
