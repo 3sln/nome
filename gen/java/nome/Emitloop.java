@@ -1743,34 +1743,46 @@ final class Emitloop {
     public static int epHrSt() {
         return 9;
     }
+    public static int epHxStride() {
+        return 3;
+    }
     public static int epHeldStore(Port.Cells hs, Port.Cells held, Port.Cells st, Port.Cells ctm, Port.Cells uses, int dpage, int page, int flip, int left, int bw, int bh, int pa, int pb) {
-        // One held page's record onto `hs` (above). Answers its length.
+        // One held page's record (above) to the render's held store and its
+        // entry onto the index `hs`. Answers the record's length, or -1: the
+        // host has no held store here, and the caller refuses the held pages.
         if (Port.cellsLen(hs) == 0) {
             Port.cellsPush(hs, 0);
         }
-        int at = Port.cellsLen(hs);
+        Port.Cells rec = Port.newCells();
         int k = 0;
-        Port.cellsPush(hs, 0);
-        Port.cellsPush(hs, dpage);
-        Port.cellsPush(hs, page);
-        Port.cellsPush(hs, flip);
-        Port.cellsPush(hs, left);
-        Port.cellsPush(hs, bw);
-        Port.cellsPush(hs, bh);
-        Port.cellsPush(hs, pa);
-        Port.cellsPush(hs, pb);
+        Port.cellsPush(rec, 0);
+        Port.cellsPush(rec, dpage);
+        Port.cellsPush(rec, page);
+        Port.cellsPush(rec, flip);
+        Port.cellsPush(rec, left);
+        Port.cellsPush(rec, bw);
+        Port.cellsPush(rec, bh);
+        Port.cellsPush(rec, pa);
+        Port.cellsPush(rec, pb);
         while (k < Pdfdl.pdLowerHead()) {
-            Port.cellsPush(hs, Port.cellsAt(st, k));
+            Port.cellsPush(rec, Port.cellsAt(st, k));
             k += 1;
         }
-        Port.cellsPush(hs, Port.cellsLen(ctm));
-        Port.cellsAppend(hs, ctm, 0, Port.cellsLen(ctm));
-        Port.cellsPush(hs, Port.cellsLen(uses));
-        Port.cellsAppend(hs, uses, 0, Port.cellsLen(uses));
-        epHeldPack(held, hs);
-        Port.cellsSet(hs, at, Port.cellsLen(hs) - at);
+        Port.cellsPush(rec, Port.cellsLen(ctm));
+        Port.cellsAppend(rec, ctm, 0, Port.cellsLen(ctm));
+        Port.cellsPush(rec, Port.cellsLen(uses));
+        Port.cellsAppend(rec, uses, 0, Port.cellsLen(uses));
+        epHeldPack(held, rec);
+        Port.cellsSet(rec, 0, Port.cellsLen(rec));
+        int id = Port.heldPut(rec, 0, Port.cellsLen(rec));
+        if (id < 0) {
+            return -1;
+        }
+        Port.cellsPush(hs, id);
+        Port.cellsPush(hs, pa);
+        Port.cellsPush(hs, pb);
         Port.cellsSet(hs, 0, Port.cellsAt(hs, 0) + 1);
-        return Port.cellsAt(hs, at);
+        return Port.cellsLen(rec);
     }
     public static int epHeldBase(Port.Cells geo) {
         // Where the held pages' margin tape starts in `geo` (after
@@ -1846,7 +1858,6 @@ final class Emitloop {
         // has a page each, and the file is begun. 1 or 0.
         int n = Port.cellsAt(hs, 0);
         int base = epHeldBase(geo);
-        int r = 1;
         int k = 0;
         int next = 0;
         if (Port.cellsLen(xref) == 0) {
@@ -1855,12 +1866,15 @@ final class Emitloop {
         if ((base >= 0) && (Port.cellsAt(geo, base) != n)) {
             return 0;
         }
+        if (Port.cellsLen(hs) != (1 + (n * epHxStride()))) {
+            return 0;
+        }
         while (k < n) {
-            if (Port.cellsAt(hs, r + epHrPa()) != next) {
+            int x = 1 + (k * epHxStride());
+            if (Port.cellsAt(hs, x + 1) != next) {
                 return 0;
             }
-            next = Port.cellsAt(hs, r + epHrPb());
-            r += Port.cellsAt(hs, r);
+            next = Port.cellsAt(hs, x + 2);
             k += 1;
         }
         if (next != Port.cellsLen(pairs)) {
@@ -1868,15 +1882,15 @@ final class Emitloop {
         }
         return 1;
     }
-    public static int epHeldFinish(Port.Cells hs, Port.Cells geo, byte[][] faces, int gspan, Port.Cells alphas, Port.Cells aseen, Port.Cells mseen, Port.Cells kseen, Port.Cells pairs, Port.Cells imgrows, int bgbase, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells tags, Port.Cells xform, Port.Cells pics, Port.Cells pindex, Port.Cells psizes, Port.Cells out, Port.Cells xref, int flush, Port.Cells cursorState) {
-        // The held pages (`hs`) finished and written, in page order, before
+    public static int epHeldFinish(Port.Cells hx, Port.Cells geo, byte[][] faces, int gspan, Port.Cells alphas, Port.Cells aseen, Port.Cells mseen, Port.Cells kseen, Port.Cells pairs, Port.Cells imgrows, int bgbase, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells tags, Port.Cells xform, Port.Cells pics, Port.Cells pindex, Port.Cells psizes, Port.Cells out, Port.Cells xref, int flush, Port.Cells cursorState) {
+        // The held pages (index `hx`) finished and written, in page order, before
         // the last window's own (above). Answers 1, or 0 having refused the
         // held pages (`ep-held-check`) before writing a byte.
-        if (epHeldCheck(hs, geo, pairs, xref) == 0) {
+        if (epHeldCheck(hx, geo, pairs, xref) == 0) {
             Pull.plRefuseHeld(cursorState);
             return 0;
         }
-        int n = Port.cellsAt(hs, 0);
+        int n = Port.cellsAt(hx, 0);
         int base = epHeldBase(geo);
         int nfaces = (faces).length;
         Port.Cells rseen = Port.newCells();
@@ -1888,20 +1902,25 @@ final class Emitloop {
         Port.Cells mops = Port.newCells();
         Port.Cells held = Port.newCells();
         Port.Cells fin = Port.newCells();
-        int r = 1;
+        Port.Cells rec = Port.newCells();
+        int r = 0;
         int k = 0;
         Port.cellsFill(rseen, nfaces * gspan, 0);
         while (k < n) {
-            int dpage = Port.cellsAt(hs, r + epHrDpage());
-            int page = Port.cellsAt(hs, r + epHrPage());
-            int flip = Port.cellsAt(hs, r + epHrFlip());
-            int left = Port.cellsAt(hs, r + epHrLeft());
-            int pa = Port.cellsAt(hs, r + epHrPa());
-            int pb = Port.cellsAt(hs, r + epHrPb());
+            Port.cellsDrop(rec, 0);
+            if (Port.heldGet(Port.cellsAt(hx, 1 + (k * epHxStride())), rec) <= epHrSt()) {
+                throw new IllegalArgumentException("held pages: a held page's record was not kept");
+            }
+            int dpage = Port.cellsAt(rec, r + epHrDpage());
+            int page = Port.cellsAt(rec, r + epHrPage());
+            int flip = Port.cellsAt(rec, r + epHrFlip());
+            int left = Port.cellsAt(rec, r + epHrLeft());
+            int pa = Port.cellsAt(rec, r + epHrPa());
+            int pb = Port.cellsAt(rec, r + epHrPb());
             int cat = (r + epHrSt()) + Pdfdl.pdLowerHead();
-            int ncm = Port.cellsAt(hs, cat);
+            int ncm = Port.cellsAt(rec, cat);
             int uat = (cat + 1) + ncm;
-            int nus = Port.cellsAt(hs, uat);
+            int nus = Port.cellsAt(rec, uat);
             int i = pa;
             // The glyphs this page's body drew first, then its margin boxes'.
             while (i < pb) {
@@ -1922,16 +1941,16 @@ final class Emitloop {
             epScanHeld(mt, 0, Port.cellsLen(mt), faces, gspan, alphas, aseen, mseen, kseen, rseen, order);
             // The margin boxes lowered from the state the body left.
             Port.cellsDrop(st, 0);
-            Port.cellsAppend(st, hs, r + epHrSt(), Pdfdl.pdLowerHead());
+            Port.cellsAppend(st, rec, r + epHrSt(), Pdfdl.pdLowerHead());
             Port.cellsDrop(ctm, 0);
-            Port.cellsAppend(ctm, hs, cat + 1, ncm);
+            Port.cellsAppend(ctm, rec, cat + 1, ncm);
             Port.cellsDrop(body, 0);
-            Port.cellsAppend(body, hs, uat + 1, nus);
+            Port.cellsAppend(body, rec, uat + 1, nus);
             Port.cellsDrop(mops, 0);
             Pdfdl.pdLowerRun(mt, 0, Port.cellsLen(mt), flip, imgrows, bgbase, page, patterns, mops, gforms, gbytes, left, kseen, tags, xform, pics, st, ctm);
             Pdfdl.pdLowerEnd(gforms, gbytes, mops, st);
             Pdfdl.pdPicsHeldUses(pics, dpage, body, mops);
-            epHeldUnpack(hs, (uat + 1) + nus, held);
+            epHeldUnpack(rec, (uat + 1) + nus, held);
             Port.Cells win = Port.newCells();
             Port.Cells zst = Port.newCells();
             Port.Cells hd = Port.newCells();
@@ -1956,9 +1975,8 @@ final class Emitloop {
             }
             Port.cellsPush(pindex, -1 - obj);
             Port.cellsPush(pindex, Pdfdl.pdIndexZlib(slen));
-            Port.cellsPush(psizes, Port.cellsAt(hs, r + epHrBw()));
-            Port.cellsPush(psizes, Port.cellsAt(hs, r + epHrBh()));
-            r += Port.cellsAt(hs, r);
+            Port.cellsPush(psizes, Port.cellsAt(rec, r + epHrBw()));
+            Port.cellsPush(psizes, Port.cellsAt(rec, r + epHrBh()));
             k += 1;
         }
         Port.cellsDrop(pairs, 0);
@@ -2338,7 +2356,9 @@ final class Emitloop {
                         Pull.plRefuseHeld(cursorState);
                     }
                     Pdfdl.pdStreamUses(ops, 0, Port.cellsLen(ops), uses);
-                    epHeldStore(hs, held, lst, lctm, uses, pageOffset + pg, pg, epFlip(geo, prog, pg), left, bw, bh, hpa, Port.cellsLen(pairs));
+                    if (epHeldStore(hs, held, lst, lctm, uses, pageOffset + pg, pg, epFlip(geo, prog, pg), left, bw, bh, hpa, Port.cellsLen(pairs)) < 0) {
+                        Pull.plRefuseHeld(cursorState);
+                    }
                 } else {
                     if (epPageWindow(head, ops, win, wspans) >= epWindowPages()) {
                         epFlushWindowFile(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, out, xref, flush);

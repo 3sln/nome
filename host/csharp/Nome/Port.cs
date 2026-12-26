@@ -1209,10 +1209,11 @@ internal static class Port {
         void ReadAt(long at, System.Span<byte> into);
     }
 
-    /// One emission's sink and spill.
+    /// One emission's sink and spill, and, in a windowed render, the render's held pages (D1914).
     internal sealed class Emission {
         internal readonly System.IO.Stream Sink;
         internal readonly ISpillStore Spill;
+        internal HeldStore Held;
         internal long Written;
         internal long Spilled;
         internal byte[] Buf = System.Array.Empty<byte>();
@@ -1282,5 +1283,118 @@ internal static class Port {
         }
         for (int i = 0; i < n; i++) CellsPush(dst, e.Buf[i]);
         return n;
+    }
+
+    // ------------------------------------- the held pages' store (D1914, D1915)
+    //
+    // A windowed render that holds its pages for `counter(pages)` (D1902)
+    // keeps each page's record, which kin builds (`ep-held-store`), until its
+    // last window finishes them: one store a render, on the window loop's
+    // state, put on each window's emission. In memory (the default) the
+    // records go into pieces of HeldPiece cells that are never moved or
+    // copied, so the store grows by its records alone: kin's one arena grew
+    // by a quarter a step, the old and the new storage both live at the step,
+    // about twice the records at the peak (D1910). NOT LOGIC: no cell
+    // changes, only where the records are kept. Given an opener (the
+    // embedder's `Config.Spill`, D1915), the records go to one spill it opens
+    // for the render at the first record, four little-endian bytes a cell,
+    // and only their offsets stay in memory.
+
+    internal const int HeldPiece = 1 << 20;
+
+    /// A render's held pages.
+    internal sealed class HeldStore : System.IDisposable {
+        private readonly System.Func<ISpillStore> open;
+        private ISpillStore spill;
+        private readonly System.Collections.Generic.List<int[]> pieces = new System.Collections.Generic.List<int[]>();
+        private int fill;
+        private long[] at = new long[64];
+        private int[] len = new int[64];
+        private int count;
+        private long end, cells;
+        private byte[] buf = System.Array.Empty<byte>();
+
+        /// In memory with `open` null, else on the spill it answers at the first record.
+        internal HeldStore(System.Func<ISpillStore> open) { this.open = open; }
+
+        internal long Cells => cells;
+
+        public void Dispose() {
+            (spill as System.IDisposable)?.Dispose();
+            spill = null;
+            pieces.Clear();
+        }
+
+        internal int Put(Cells src, int from, int n) {
+            if (spill == null && open != null) {
+                try { spill = open(); }
+                catch (System.Exception x) { throw new System.InvalidOperationException("spill-failed: the held pages' spill could not be opened: " + x.Message, x); }
+                if (spill == null) throw new System.InvalidOperationException("spill-failed: the held pages' spill could not be opened: the opener answered null");
+            }
+            if (count == at.Length) {
+                System.Array.Resize(ref at, count * 2);
+                System.Array.Resize(ref len, count * 2);
+            }
+            if (spill != null) {
+                if (buf.Length < 4 * n) buf = new byte[4 * n];
+                for (int i = 0; i < n; i++) {
+                    int v = src.V[from + i];
+                    buf[4 * i] = (byte) v; buf[4 * i + 1] = (byte) (v >> 8);
+                    buf[4 * i + 2] = (byte) (v >> 16); buf[4 * i + 3] = (byte) (v >> 24);
+                }
+                try { spill.Write(new System.ReadOnlySpan<byte>(buf, 0, 4 * n)); }
+                catch (System.Exception x) { throw new System.InvalidOperationException("spill-failed: the spill refused a held page of " + (4 * n) + " bytes: " + x.Message, x); }
+                at[count] = end;
+                end += 4L * n;
+            } else {
+                if (pieces.Count == 0 || pieces[pieces.Count - 1].Length - fill < n) {
+                    pieces.Add(new int[System.Math.Max(n, HeldPiece)]);
+                    fill = 0;
+                }
+                int k = pieces.Count - 1;
+                System.Array.Copy(src.V, from, pieces[k], fill, n);
+                at[count] = ((long) k << 32) | (uint) fill;
+                fill += n;
+            }
+            len[count] = n;
+            cells += n;
+            return count++;
+        }
+
+        internal int Get(int k, Cells dst) {
+            if (k < 0 || k >= count) return 0;
+            int n = len[k];
+            CellsReserve(dst, n);
+            if (spill == null) {
+                System.Array.Copy(pieces[(int) (at[k] >> 32)], (int) (at[k] & 0xffffffffL), dst.V, dst.N, n);
+            } else {
+                if (buf.Length < 4 * n) buf = new byte[4 * n];
+                try { spill.ReadAt(at[k], new System.Span<byte>(buf, 0, 4 * n)); }
+                catch (System.Exception x) {
+                    throw new System.InvalidOperationException("spill-failed: the spill could not read back a held page of " + (4 * n)
+                        + " bytes at " + at[k] + ": " + x.Message, x);
+                }
+                for (int i = 0; i < n; i++)
+                    dst.V[dst.N + i] = buf[4 * i] | buf[4 * i + 1] << 8 | buf[4 * i + 2] << 16 | buf[4 * i + 3] << 24;
+            }
+            dst.N += n;
+            return n;
+        }
+    }
+
+    // @kin:link:form:held-put: {:template "Port.HeldPut({0}, {1}, {2})" :arity 3}
+    /// `src`'s cells from..from+n kept as the render's next held record: its number, or -1 with no held store.
+    public static int HeldPut(Cells src, int from, int n) {
+        var e = emission;
+        if (e == null || e.Held == null) return -1;
+        return e.Held.Put(src, from, n);
+    }
+
+    // @kin:link:form:held-get: {:template "Port.HeldGet({0}, {1})" :arity 2}
+    /// Held record k's cells appended to `dst`: their count, 0 with no held store or no such record.
+    public static int HeldGet(int k, Cells dst) {
+        var e = emission;
+        if (e == null || e.Held == null) return 0;
+        return e.Held.Get(k, dst);
     }
 }

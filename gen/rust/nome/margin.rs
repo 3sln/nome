@@ -4142,11 +4142,14 @@ pub fn mg_tape_slice(all: &mut crate::port::Cells, first: i32, count: i32, skip:
     let np: i32 = crate::port::cells_at(all, 0);
     let mut any: i32 = 0;
     let mut i: i32 = skip;
+    let mut room: i32 = count + 2;
     while i < stop {
         let q: i32 = first + i;
         if (q >= 0) && (q < np) {
-            if crate::port::cells_at(all, q + 2) > crate::port::cells_at(all, q + 1) {
+            let n: i32 = crate::port::cells_at(all, q + 2) - crate::port::cells_at(all, q + 1);
+            if n > 0 {
                 any = 1;
+                room += n;
             }
         }
         i += 1;
@@ -4154,6 +4157,10 @@ pub fn mg_tape_slice(all: &mut crate::port::Cells, first: i32, count: i32, skip:
     if any == 0 {
         return 0;
     }
+    // D1914: the room it takes, held at once: the held pages' tape is
+    // every page's margin boxes, and growing it a quarter at a time copied
+    // it at each step beside the whole tape it is cut from.
+    { let __want: i32 = room; crate::port::cells_reserve(out, __want); };
     crate::port::cells_push(out, count);
     i = 0;
     while i <= count {
@@ -4221,5 +4228,6 @@ pub fn mg_held_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut c
     }
     mg_tape_slice(all, pl_offset(cursor_state), pages, pl_skip(cursor_state), pl_stop(cursor_state), mtape);
     mg_tape_slice(all, 0, before, 0, before, held);
+    crate::port::cells_release(all);
     return 1;
 }

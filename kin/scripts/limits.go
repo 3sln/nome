@@ -199,6 +199,8 @@ func main() {
 		msg = errorsScenario(os.Args[2])
 	case "sink":
 		msg = sinkScenario()
+	case "held-spill":
+		msg = heldSpillScenario(os.Args[2])
 	case "raster":
 		msg = rasterScenario()
 	case "generators":
@@ -432,6 +434,57 @@ func (s *countingSpill) Write(p []byte) (int, error) {
 func (s *countingSpill) ReadAt(p []byte, off int64) (int, error) {
 	s.reads++
 	return copy(p, s.b[off:]), nil
+}
+
+// heldSpillScenario is D1915: a windowed render's held pages on the
+// embedder's spill. A ledger forced windowed holds its pages for
+// `counter(pages)` (D1902); in memory by default, and with a spill opener
+// every held page goes to one spill opened for the render and is read back
+// once at the last window, the whole render's bytes either way; a spill that
+// fails is `spill-failed`, an error and not a panic. Same words in every host.
+func heldSpillScenario(cases string) string {
+	b, err := os.ReadFile(cases + "/held-ledger.html")
+	if err != nil {
+		return "no-ledger(" + err.Error() + ")"
+	}
+	src := string(b)
+	m := nome.Medium{Inline: 794 * 64, FirstRoom: 1123 * 64, NextRoom: 1123 * 64}
+	var out []string
+	windowed := func(pages string) *nome.Config { return nome.NewConfig().Setting("eager-window-pages", pages) }
+	whole, _ := mustNome(nome.New(windowed("1000000"))).Render(src, m)
+	if got, err := mustNome(nome.New(windowed("0"))).Render(src, m); err == nil && len(got) > 0 && bytes.Equal(got, whole) {
+		out = append(out, "held-same")
+	} else {
+		out = append(out, fmt.Sprintf("held-differs(%v %d %d)", err, len(got), len(whole)))
+	}
+	writes, reads := 0, 0
+	var opened []*countingSpill
+	sc := windowed("0").Spill(func() (nome.Spill, error) {
+		s := &countingSpill{}
+		opened = append(opened, s)
+		return s, nil
+	})
+	got, err := mustNome(nome.New(sc)).Render(src, m)
+	for _, s := range opened {
+		writes, reads = writes+s.writes, reads+s.reads
+	}
+	if err == nil && bytes.Equal(got, whole) && writes > 0 && reads == writes {
+		out = append(out, "held-spilled")
+	} else {
+		out = append(out, fmt.Sprintf("held-not-spilled(%v writes=%d reads=%d)", err, writes, reads))
+	}
+	fc := windowed("0").Spill(func() (nome.Spill, error) { return &countingSpill{fail: true}, nil })
+	if _, err := mustNome(nome.New(fc)).Render(src, m); err != nil {
+		var e *nome.Error
+		if errors.As(err, &e) {
+			out = append(out, string(e.Kind)+":"+e.Name)
+		} else {
+			out = append(out, fmt.Sprintf("no-kind(%v)", err))
+		}
+	} else {
+		out = append(out, "no-error")
+	}
+	return strings.Join(out, " ")
 }
 
 // sinkScenario is BG1a (D1623): the writer path's bytes are the bytes path's,

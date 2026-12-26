@@ -2631,13 +2631,11 @@ internal static class Projloop {
             return 0;
         }
         int at = Port.CellsLen(geo);
-        int i = 0;
+        Port.CellsReserveTo(geo, (at + Port.CellsLen(held)) + 2);
         Port.CellsPush(geo, Pagectx.PcxHeldMarginMarker());
-        while (i < Port.CellsLen(held)) {
-            Port.CellsPush(geo, Port.CellsAt(held, i));
-            i += 1;
-        }
+        Port.CellsAppend(geo, held, 0, Port.CellsLen(held));
         Port.CellsPush(geo, at);
+        Port.CellsRelease(held);
         return 1;
     }
     internal static int PjRun(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells shapes, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells @out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh, Port.Cells cimg, int carry, int owned, Port.Cells cursorState, Port.Cells summary, Port.Cells pcarry) {

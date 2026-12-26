@@ -1182,7 +1182,9 @@ impl Config {
 
     /// Where each emission parks its page streams (BG1a): `open` is called
     /// once an emission and answers a fresh [`Spill`]; an `Err` fails the
-    /// render with `spill-failed`. Unset, the default is [`MemorySpill`].
+    /// render with `spill-failed`. Unset, the default is [`MemorySpill`]. A
+    /// windowed render's held pages (D1915) go to one more spill it answers,
+    /// opened at the first held page and dropped when the render ends.
     pub fn spill<F>(&mut self, open: F)
     where F: Fn() -> std::io::Result<Box<dyn Spill>> + 'static {
         self.spill = Some(Rc::new(open));
@@ -1694,6 +1696,9 @@ struct GenWindow {
     // (EW9, D1906, D1907).
     links: port::Cells,
     lbytes: port::Cells,
+    // The render's held pages (D1914; on the embedder's spill, D1915), put on
+    // each window's emission.
+    held_store: Option<std::rc::Rc<std::cell::RefCell<port::HeldStore>>>,
 }
 
 /// What a windowed eager render reports of its write windows' projections
@@ -3421,7 +3426,13 @@ impl Engine {
             },
         };
         let mut put = |b: &[u8]| sink.put(b);
-        let scope = port::EmissionScope::enter(port::Emission::new(&mut put, &mut *spill));
+        // D1914: a windowed render's held pages are the render's, kept across
+        // its windows' emissions; on the embedder's spill when it gave one.
+        let held_store = d.gens.window.as_mut().map(|win| win.held_store.get_or_insert_with(|| {
+            let open = self.cfg.spill.clone().map(|o| Box::new(move || o()) as port::HeldOpener);
+            std::rc::Rc::new(std::cell::RefCell::new(port::HeldStore::new(open)))
+        }).clone());
+        let scope = port::EmissionScope::enter(port::Emission::new(&mut put, &mut *spill).with_held(held_store));
         let mut scratch: (port::Cells, [port::Cells; 9], [port::Cells; 5]) = Default::default();
         // D1884: a window's `out` is its held file's prefix, which kin keeps
         // after a window that is not the last when the file is held; the

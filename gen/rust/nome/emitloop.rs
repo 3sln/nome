@@ -1792,34 +1792,46 @@ pub(crate) fn ep_hr_pb() -> i32 {
 pub(crate) fn ep_hr_st() -> i32 {
     return 9;
 }
+pub(crate) fn ep_hx_stride() -> i32 {
+    return 3;
+}
 pub fn ep_held_store(mut hs: &mut crate::port::Cells, held: &mut crate::port::Cells, st: &mut crate::port::Cells, ctm: &mut crate::port::Cells, uses: &mut crate::port::Cells, dpage: i32, page: i32, flip: i32, left: i32, bw: i32, bh: i32, pa: i32, pb: i32) -> i32 {
-    // One held page's record onto `hs` (above). Answers its length.
+    // One held page's record (above) to the render's held store and its
+    // entry onto the index `hs`. Answers the record's length, or -1: the
+    // host has no held store here, and the caller refuses the held pages.
     if crate::port::cells_len(hs) == 0 {
         crate::port::cells_push(hs, 0);
     }
-    let at: i32 = crate::port::cells_len(hs);
+    let rec: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut k: i32 = 0;
-    crate::port::cells_push(hs, 0);
-    crate::port::cells_push(hs, dpage);
-    crate::port::cells_push(hs, page);
-    crate::port::cells_push(hs, flip);
-    crate::port::cells_push(hs, left);
-    crate::port::cells_push(hs, bw);
-    crate::port::cells_push(hs, bh);
-    crate::port::cells_push(hs, pa);
-    crate::port::cells_push(hs, pb);
+    crate::port::cells_push(rec, 0);
+    crate::port::cells_push(rec, dpage);
+    crate::port::cells_push(rec, page);
+    crate::port::cells_push(rec, flip);
+    crate::port::cells_push(rec, left);
+    crate::port::cells_push(rec, bw);
+    crate::port::cells_push(rec, bh);
+    crate::port::cells_push(rec, pa);
+    crate::port::cells_push(rec, pb);
     while k < pd_lower_head() {
-        crate::port::cells_push(hs, crate::port::cells_at(st, k));
+        crate::port::cells_push(rec, crate::port::cells_at(st, k));
         k += 1;
     }
-    crate::port::cells_push(hs, crate::port::cells_len(ctm));
-    crate::port::cells_append(hs, ctm, 0, crate::port::cells_len(ctm));
-    crate::port::cells_push(hs, crate::port::cells_len(uses));
-    crate::port::cells_append(hs, uses, 0, crate::port::cells_len(uses));
-    ep_held_pack(held, hs);
-    crate::port::cells_set(hs, at, crate::port::cells_len(hs) - at);
+    crate::port::cells_push(rec, crate::port::cells_len(ctm));
+    crate::port::cells_append(rec, ctm, 0, crate::port::cells_len(ctm));
+    crate::port::cells_push(rec, crate::port::cells_len(uses));
+    crate::port::cells_append(rec, uses, 0, crate::port::cells_len(uses));
+    ep_held_pack(held, rec);
+    crate::port::cells_set(rec, 0, crate::port::cells_len(rec));
+    let id: i32 = crate::port::held_put(rec, 0, crate::port::cells_len(rec));
+    if id < 0 {
+        return -1;
+    }
+    crate::port::cells_push(hs, id);
+    crate::port::cells_push(hs, pa);
+    crate::port::cells_push(hs, pb);
     crate::port::cells_set(hs, 0, crate::port::cells_at(hs, 0) + 1);
-    return crate::port::cells_at(hs, at);
+    return crate::port::cells_len(rec);
 }
 pub fn ep_held_base(geo: &mut crate::port::Cells) -> i32 {
     // Where the held pages' margin tape starts in `geo` (after
@@ -1895,7 +1907,6 @@ pub fn ep_held_check(hs: &mut crate::port::Cells, geo: &mut crate::port::Cells, 
     // has a page each, and the file is begun. 1 or 0.
     let n: i32 = crate::port::cells_at(hs, 0);
     let base: i32 = ep_held_base(geo);
-    let mut r: i32 = 1;
     let mut k: i32 = 0;
     let mut next: i32 = 0;
     if crate::port::cells_len(xref) == 0 {
@@ -1904,12 +1915,15 @@ pub fn ep_held_check(hs: &mut crate::port::Cells, geo: &mut crate::port::Cells, 
     if (base >= 0) && (crate::port::cells_at(geo, base) != n) {
         return 0;
     }
+    if crate::port::cells_len(hs) != (1 + (n * ep_hx_stride())) {
+        return 0;
+    }
     while k < n {
-        if crate::port::cells_at(hs, r + ep_hr_pa()) != next {
+        let x: i32 = 1 + (k * ep_hx_stride());
+        if crate::port::cells_at(hs, x + 1) != next {
             return 0;
         }
-        next = crate::port::cells_at(hs, r + ep_hr_pb());
-        r += crate::port::cells_at(hs, r);
+        next = crate::port::cells_at(hs, x + 2);
         k += 1;
     }
     if next != crate::port::cells_len(pairs) {
@@ -1917,15 +1931,15 @@ pub fn ep_held_check(hs: &mut crate::port::Cells, geo: &mut crate::port::Cells, 
     }
     return 1;
 }
-pub fn ep_held_finish(hs: &mut crate::port::Cells, geo: &mut crate::port::Cells, faces: &[&[u8]], gspan: i32, mut alphas: &mut crate::port::Cells, mut aseen: &mut crate::port::Cells, mut mseen: &mut crate::port::Cells, mut kseen: &mut crate::port::Cells, mut pairs: &mut crate::port::Cells, imgrows: &mut crate::port::Cells, bgbase: i32, mut patterns: &mut crate::port::Cells, mut gforms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut xform: &mut crate::port::Cells, mut pics: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut psizes: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flush: i32, mut cursor_state: &mut crate::port::Cells) -> i32 {
-    // The held pages (`hs`) finished and written, in page order, before
+pub fn ep_held_finish(hx: &mut crate::port::Cells, geo: &mut crate::port::Cells, faces: &[&[u8]], gspan: i32, mut alphas: &mut crate::port::Cells, mut aseen: &mut crate::port::Cells, mut mseen: &mut crate::port::Cells, mut kseen: &mut crate::port::Cells, mut pairs: &mut crate::port::Cells, imgrows: &mut crate::port::Cells, bgbase: i32, mut patterns: &mut crate::port::Cells, mut gforms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut xform: &mut crate::port::Cells, mut pics: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut psizes: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flush: i32, mut cursor_state: &mut crate::port::Cells) -> i32 {
+    // The held pages (index `hx`) finished and written, in page order, before
     // the last window's own (above). Answers 1, or 0 having refused the
     // held pages (`ep-held-check`) before writing a byte.
-    if ep_held_check(hs, geo, pairs, xref) == 0 {
+    if ep_held_check(hx, geo, pairs, xref) == 0 {
         pl_refuse_held(cursor_state);
         return 0;
     }
-    let n: i32 = crate::port::cells_at(hs, 0);
+    let n: i32 = crate::port::cells_at(hx, 0);
     let base: i32 = ep_held_base(geo);
     let nfaces: i32 = (faces).len() as i32;
     let rseen: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1937,20 +1951,25 @@ pub fn ep_held_finish(hs: &mut crate::port::Cells, geo: &mut crate::port::Cells,
     let mops: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let held: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let fin: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut r: i32 = 1;
+    let rec: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let r: i32 = 0;
     let mut k: i32 = 0;
     crate::port::cells_fill(rseen, nfaces * gspan, 0);
     while k < n {
-        let dpage: i32 = crate::port::cells_at(hs, r + ep_hr_dpage());
-        let page: i32 = crate::port::cells_at(hs, r + ep_hr_page());
-        let flip: i32 = crate::port::cells_at(hs, r + ep_hr_flip());
-        let left: i32 = crate::port::cells_at(hs, r + ep_hr_left());
-        let pa: i32 = crate::port::cells_at(hs, r + ep_hr_pa());
-        let pb: i32 = crate::port::cells_at(hs, r + ep_hr_pb());
+        crate::port::cells_drop(rec, 0);
+        if crate::port::held_get(crate::port::cells_at(hx, 1 + (k * ep_hx_stride())), rec) <= ep_hr_st() {
+            panic!("{}", "held pages: a held page's record was not kept");
+        }
+        let dpage: i32 = crate::port::cells_at(rec, r + ep_hr_dpage());
+        let page: i32 = crate::port::cells_at(rec, r + ep_hr_page());
+        let flip: i32 = crate::port::cells_at(rec, r + ep_hr_flip());
+        let left: i32 = crate::port::cells_at(rec, r + ep_hr_left());
+        let pa: i32 = crate::port::cells_at(rec, r + ep_hr_pa());
+        let pb: i32 = crate::port::cells_at(rec, r + ep_hr_pb());
         let cat: i32 = (r + ep_hr_st()) + pd_lower_head();
-        let ncm: i32 = crate::port::cells_at(hs, cat);
+        let ncm: i32 = crate::port::cells_at(rec, cat);
         let uat: i32 = (cat + 1) + ncm;
-        let nus: i32 = crate::port::cells_at(hs, uat);
+        let nus: i32 = crate::port::cells_at(rec, uat);
         let mut i: i32 = pa;
         // The glyphs this page's body drew first, then its margin boxes'.
         while i < pb {
@@ -1971,16 +1990,16 @@ pub fn ep_held_finish(hs: &mut crate::port::Cells, geo: &mut crate::port::Cells,
         ep_scan_held(mt, 0, crate::port::cells_len(mt), faces, gspan, alphas, aseen, mseen, kseen, rseen, order);
         // The margin boxes lowered from the state the body left.
         crate::port::cells_drop(st, 0);
-        crate::port::cells_append(st, hs, r + ep_hr_st(), pd_lower_head());
+        crate::port::cells_append(st, rec, r + ep_hr_st(), pd_lower_head());
         crate::port::cells_drop(ctm, 0);
-        crate::port::cells_append(ctm, hs, cat + 1, ncm);
+        crate::port::cells_append(ctm, rec, cat + 1, ncm);
         crate::port::cells_drop(body, 0);
-        crate::port::cells_append(body, hs, uat + 1, nus);
+        crate::port::cells_append(body, rec, uat + 1, nus);
         crate::port::cells_drop(mops, 0);
         pd_lower_run(mt, 0, crate::port::cells_len(mt), flip, imgrows, bgbase, page, patterns, mops, gforms, gbytes, left, kseen, tags, xform, pics, st, ctm);
         pd_lower_end(gforms, gbytes, mops, st);
         pd_pics_held_uses(pics, dpage, body, mops);
-        ep_held_unpack(hs, (uat + 1) + nus, held);
+        ep_held_unpack(rec, (uat + 1) + nus, held);
         let win: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let zst: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let hd: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -2005,9 +2024,8 @@ pub fn ep_held_finish(hs: &mut crate::port::Cells, geo: &mut crate::port::Cells,
         }
         crate::port::cells_push(pindex, -1 - obj);
         crate::port::cells_push(pindex, pd_index_zlib(slen));
-        crate::port::cells_push(psizes, crate::port::cells_at(hs, r + ep_hr_bw()));
-        crate::port::cells_push(psizes, crate::port::cells_at(hs, r + ep_hr_bh()));
-        r += crate::port::cells_at(hs, r);
+        crate::port::cells_push(psizes, crate::port::cells_at(rec, r + ep_hr_bw()));
+        crate::port::cells_push(psizes, crate::port::cells_at(rec, r + ep_hr_bh()));
         k += 1;
     }
     crate::port::cells_drop(pairs, 0);
@@ -2387,7 +2405,9 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
                     pl_refuse_held(cursor_state);
                 }
                 pd_stream_uses(ops, 0, crate::port::cells_len(ops), uses);
-                ep_held_store(hs, held, lst, lctm, uses, page_offset + pg, pg, ep_flip(geo, prog, pg), left, bw, bh, hpa, crate::port::cells_len(pairs));
+                if ep_held_store(hs, held, lst, lctm, uses, page_offset + pg, pg, ep_flip(geo, prog, pg), left, bw, bh, hpa, crate::port::cells_len(pairs)) < 0 {
+                    pl_refuse_held(cursor_state);
+                }
             } else {
                 if ep_page_window(head, ops, win, wspans) >= ep_window_pages() {
                     ep_flush_window_file(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, out, xref, flush);

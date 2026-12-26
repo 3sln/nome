@@ -1909,35 +1909,48 @@ func epHrSt() int32 {
 	return 9
 }
 
+func epHxStride() int32 {
+	return 3
+}
+
 func EpHeldStore(hs *port.Cells, held *port.Cells, st *port.Cells, ctm *port.Cells, uses *port.Cells, dpage int32, page int32, flip int32, left int32, bw int32, bh int32, pa int32, pb int32) int32 {
 	stV := st.V
-	// One held page's record onto `hs` (above). Answers its length.
+	// One held page's record (above) to the render's held store and its
+	// entry onto the index `hs`. Answers the record's length, or -1: the
+	// host has no held store here, and the caller refuses the held pages.
 	if port.CellsLen(hs) == 0 {
 		port.CellsPush(hs, 0)
 	}
-	var at int32 = port.CellsLen(hs)
+	var rec *port.Cells = port.NewCells()
 	var k int32 = 0
-	port.CellsPush(hs, 0)
-	port.CellsPush(hs, dpage)
-	port.CellsPush(hs, page)
-	port.CellsPush(hs, flip)
-	port.CellsPush(hs, left)
-	port.CellsPush(hs, bw)
-	port.CellsPush(hs, bh)
-	port.CellsPush(hs, pa)
-	port.CellsPush(hs, pb)
+	port.CellsPush(rec, 0)
+	port.CellsPush(rec, dpage)
+	port.CellsPush(rec, page)
+	port.CellsPush(rec, flip)
+	port.CellsPush(rec, left)
+	port.CellsPush(rec, bw)
+	port.CellsPush(rec, bh)
+	port.CellsPush(rec, pa)
+	port.CellsPush(rec, pb)
 	for k < pdfdl.PdLowerHead() {
-		port.CellsPush(hs, stV[k])
+		port.CellsPush(rec, stV[k])
 		k += 1
 	}
-	port.CellsPush(hs, port.CellsLen(ctm))
-	port.CellsAppend(hs, ctm, 0, port.CellsLen(ctm))
-	port.CellsPush(hs, port.CellsLen(uses))
-	port.CellsAppend(hs, uses, 0, port.CellsLen(uses))
-	EpHeldPack(held, hs)
-	port.CellsSet(hs, at, port.CellsLen(hs)-at)
+	port.CellsPush(rec, port.CellsLen(ctm))
+	port.CellsAppend(rec, ctm, 0, port.CellsLen(ctm))
+	port.CellsPush(rec, port.CellsLen(uses))
+	port.CellsAppend(rec, uses, 0, port.CellsLen(uses))
+	EpHeldPack(held, rec)
+	port.CellsSet(rec, 0, port.CellsLen(rec))
+	var id int32 = port.HeldPut(rec, 0, port.CellsLen(rec))
+	if id < 0 {
+		return -1
+	}
+	port.CellsPush(hs, id)
+	port.CellsPush(hs, pa)
+	port.CellsPush(hs, pb)
 	port.CellsSet(hs, 0, port.CellsAt(hs, 0)+1)
-	return port.CellsAt(hs, at)
+	return port.CellsLen(rec)
 }
 
 func EpHeldBase(geo *port.Cells) int32 {
@@ -2023,7 +2036,6 @@ func EpHeldCheck(hs *port.Cells, geo *port.Cells, pairs *port.Cells, xref *port.
 	// has a page each, and the file is begun. 1 or 0.
 	var n int32 = hsV[0]
 	var base int32 = EpHeldBase(geo)
-	var r int32 = 1
 	var k int32 = 0
 	var next int32 = 0
 	if int32(len(xrefV)) == 0 {
@@ -2032,12 +2044,15 @@ func EpHeldCheck(hs *port.Cells, geo *port.Cells, pairs *port.Cells, xref *port.
 	if (base >= 0) && (geoV[base] != n) {
 		return 0
 	}
+	if int32(len(hsV)) != (1 + (n * epHxStride())) {
+		return 0
+	}
 	for k < n {
-		if hsV[r+epHrPa()] != next {
+		var x int32 = 1 + (k * epHxStride())
+		if hsV[x+1] != next {
 			return 0
 		}
-		next = hsV[r+epHrPb()]
-		r += hsV[r]
+		next = hsV[x+2]
 		k += 1
 	}
 	if next != int32(len(pairsV)) {
@@ -2046,15 +2061,16 @@ func EpHeldCheck(hs *port.Cells, geo *port.Cells, pairs *port.Cells, xref *port.
 	return 1
 }
 
-func EpHeldFinish(hs *port.Cells, geo *port.Cells, faces [][]byte, gspan int32, alphas *port.Cells, aseen *port.Cells, mseen *port.Cells, kseen *port.Cells, pairs *port.Cells, imgrows *port.Cells, bgbase int32, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, tags *port.Cells, xform *port.Cells, pics *port.Cells, pindex *port.Cells, psizes *port.Cells, out *port.Cells, xref *port.Cells, flush int32, cursorState *port.Cells) int32 {
-	// The held pages (`hs`) finished and written, in page order, before
+func EpHeldFinish(hx *port.Cells, geo *port.Cells, faces [][]byte, gspan int32, alphas *port.Cells, aseen *port.Cells, mseen *port.Cells, kseen *port.Cells, pairs *port.Cells, imgrows *port.Cells, bgbase int32, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, tags *port.Cells, xform *port.Cells, pics *port.Cells, pindex *port.Cells, psizes *port.Cells, out *port.Cells, xref *port.Cells, flush int32, cursorState *port.Cells) int32 {
+	hxV := hx.V
+	// The held pages (index `hx`) finished and written, in page order, before
 	// the last window's own (above). Answers 1, or 0 having refused the
 	// held pages (`ep-held-check`) before writing a byte.
-	if EpHeldCheck(hs, geo, pairs, xref) == 0 {
+	if EpHeldCheck(hx, geo, pairs, xref) == 0 {
 		pull.PlRefuseHeld(cursorState)
 		return 0
 	}
-	var n int32 = port.CellsAt(hs, 0)
+	var n int32 = hxV[0]
 	var base int32 = EpHeldBase(geo)
 	var nfaces int32 = int32(len(faces))
 	var rseen *port.Cells = port.NewCells()
@@ -2066,20 +2082,25 @@ func EpHeldFinish(hs *port.Cells, geo *port.Cells, faces [][]byte, gspan int32, 
 	var mops *port.Cells = port.NewCells()
 	var held *port.Cells = port.NewCells()
 	var fin *port.Cells = port.NewCells()
-	var r int32 = 1
+	var rec *port.Cells = port.NewCells()
+	var r int32 = 0
 	var k int32 = 0
 	port.CellsFill(rseen, nfaces*gspan, 0)
 	for k < n {
-		var dpage int32 = port.CellsAt(hs, r+epHrDpage())
-		var page int32 = port.CellsAt(hs, r+epHrPage())
-		var flip int32 = port.CellsAt(hs, r+epHrFlip())
-		var left int32 = port.CellsAt(hs, r+epHrLeft())
-		var pa int32 = port.CellsAt(hs, r+epHrPa())
-		var pb int32 = port.CellsAt(hs, r+epHrPb())
+		port.CellsDrop(rec, 0)
+		if port.HeldGet(hxV[1+(k*epHxStride())], rec) <= epHrSt() {
+			panic("held pages: a held page's record was not kept")
+		}
+		var dpage int32 = port.CellsAt(rec, r+epHrDpage())
+		var page int32 = port.CellsAt(rec, r+epHrPage())
+		var flip int32 = port.CellsAt(rec, r+epHrFlip())
+		var left int32 = port.CellsAt(rec, r+epHrLeft())
+		var pa int32 = port.CellsAt(rec, r+epHrPa())
+		var pb int32 = port.CellsAt(rec, r+epHrPb())
 		var cat int32 = (r + epHrSt()) + pdfdl.PdLowerHead()
-		var ncm int32 = port.CellsAt(hs, cat)
+		var ncm int32 = port.CellsAt(rec, cat)
 		var uat int32 = (cat + 1) + ncm
-		var nus int32 = port.CellsAt(hs, uat)
+		var nus int32 = port.CellsAt(rec, uat)
 		var i int32 = pa
 		// The glyphs this page's body drew first, then its margin boxes'.
 		for i < pb {
@@ -2100,16 +2121,16 @@ func EpHeldFinish(hs *port.Cells, geo *port.Cells, faces [][]byte, gspan int32, 
 		epScanHeld(mt, 0, port.CellsLen(mt), faces, gspan, alphas, aseen, mseen, kseen, rseen, order)
 		// The margin boxes lowered from the state the body left.
 		port.CellsDrop(st, 0)
-		port.CellsAppend(st, hs, r+epHrSt(), pdfdl.PdLowerHead())
+		port.CellsAppend(st, rec, r+epHrSt(), pdfdl.PdLowerHead())
 		port.CellsDrop(ctm, 0)
-		port.CellsAppend(ctm, hs, cat+1, ncm)
+		port.CellsAppend(ctm, rec, cat+1, ncm)
 		port.CellsDrop(body, 0)
-		port.CellsAppend(body, hs, uat+1, nus)
+		port.CellsAppend(body, rec, uat+1, nus)
 		port.CellsDrop(mops, 0)
 		pdfdl.PdLowerRun(mt, 0, port.CellsLen(mt), flip, imgrows, bgbase, page, patterns, mops, gforms, gbytes, left, kseen, tags, xform, pics, st, ctm)
 		pdfdl.PdLowerEnd(gforms, gbytes, mops, st)
 		pdfdl.PdPicsHeldUses(pics, dpage, body, mops)
-		EpHeldUnpack(hs, (uat+1)+nus, held)
+		EpHeldUnpack(rec, (uat+1)+nus, held)
 		var win *port.Cells = port.NewCells()
 		var zst *port.Cells = port.NewCells()
 		var hd *port.Cells = port.NewCells()
@@ -2134,9 +2155,8 @@ func EpHeldFinish(hs *port.Cells, geo *port.Cells, faces [][]byte, gspan int32, 
 		}
 		port.CellsPush(pindex, -1-obj)
 		port.CellsPush(pindex, pdfdl.PdIndexZlib(slen))
-		port.CellsPush(psizes, port.CellsAt(hs, r+epHrBw()))
-		port.CellsPush(psizes, port.CellsAt(hs, r+epHrBh()))
-		r += port.CellsAt(hs, r)
+		port.CellsPush(psizes, port.CellsAt(rec, r+epHrBw()))
+		port.CellsPush(psizes, port.CellsAt(rec, r+epHrBh()))
 		k += 1
 	}
 	port.CellsDrop(pairs, 0)
@@ -2525,7 +2545,9 @@ func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 					pull.PlRefuseHeld(cursorState)
 				}
 				pdfdl.PdStreamUses(ops, 0, port.CellsLen(ops), uses)
-				EpHeldStore(hs, held, lst, lctm, uses, pageOffset+pg, pg, EpFlip(geo, prog, pg), left, bw, bh, hpa, port.CellsLen(pairs))
+				if EpHeldStore(hs, held, lst, lctm, uses, pageOffset+pg, pg, EpFlip(geo, prog, pg), left, bw, bh, hpa, port.CellsLen(pairs)) < 0 {
+					pull.PlRefuseHeld(cursorState)
+				}
 			} else {
 				if EpPageWindow(head, ops, win, wspans) >= EpWindowPages() {
 					EpFlushWindowFile(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, out, xref, flush)

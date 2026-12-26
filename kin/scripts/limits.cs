@@ -101,6 +101,36 @@ static string Sink() {
     return string.Join(" ", output);
 }
 
+// D1915: a windowed render's held pages on the embedder's spill, as the Go
+// arm's `heldSpillScenario` (same words).
+static string HeldSpill(string cases) {
+    string src = System.IO.File.ReadAllText(System.IO.Path.Combine(cases, "held-ledger.html"));
+    var m = new Nome.Medium(794 * 64, 1123 * 64, 1123 * 64, 0, 0);
+    var output = new System.Collections.Generic.List<string>();
+    string word(System.Action a) {
+        try { a(); return "no-error"; } catch (Nome.NomeException x) { return x.Kind + ":" + x.Name; }
+    }
+    byte[] whole = new Nome.Engine(Nome.Engine.NewConfig().Setting("eager-window-pages", "1000000")).Render(src, m);
+    byte[] held = new Nome.Engine(Nome.Engine.NewConfig().Setting("eager-window-pages", "0")).Render(src, m);
+    output.Add(held.Length > 0 && System.Linq.Enumerable.SequenceEqual(held, whole) ? "held-same" : "held-differs(" + held.Length + " " + whole.Length + ")");
+    var opened = new System.Collections.Generic.List<CountingSpill>();
+    var spilled = new Nome.Engine(Nome.Engine.NewConfig().Setting("eager-window-pages", "0").Spill(() => {
+        var s = new CountingSpill(false);
+        opened.Add(s);
+        return s;
+    }));
+    byte[] got = null;
+    string failed = "";
+    try { got = spilled.Render(src, m); } catch (Nome.NomeException x) { failed = x.Kind + ":" + x.Name + " "; }
+    int writes = 0, reads = 0;
+    foreach (var s in opened) { writes += s.Writes; reads += s.Reads; }
+    output.Add(got != null && System.Linq.Enumerable.SequenceEqual(got, whole) && writes > 0 && reads == writes ? "held-spilled"
+               : "held-not-spilled(" + failed + "writes=" + writes + " reads=" + reads + ")");
+    var failing = new Nome.Engine(Nome.Engine.NewConfig().Setting("eager-window-pages", "0").Spill(() => new CountingSpill(true)));
+    output.Add(word(() => failing.Render(src, m)));
+    return string.Join(" ", output);
+}
+
 // D1728 (B27 RQ8): THE RASTER PORT, as the Go arm's `rasterScenario` (same words).
 static string Raster() {
     const string doc = "<style>@page{size:120px 60px;margin:0}body{margin:0}div{height:60px}.a{background:#08f}.b{background:linear-gradient(red,blue)}</style><div class=a></div><div class=b style=\"break-before:page\"></div>";
@@ -357,6 +387,9 @@ switch (which) {
         break;
     case "sink":
         msg = Sink();
+        break;
+    case "held-spill":
+        msg = HeldSpill(System.Environment.GetCommandLineArgs()[2]);
         break;
     case "raster":
         msg = Raster();

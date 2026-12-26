@@ -761,5 +761,7 @@ func init() {
 func ObserveWindow(f func([]byte, int32, int32)) { windowProbe = f }
 
 // ObserveHeld sets heldProbe (D1903): each eager window loop that renders,
-// whether it held its pages, and the held store's largest pages and cells.
-func ObserveHeld(f func(bool, int32, int32)) { heldProbe = f }
+// whether it held its pages, and the held pages at their largest: the pages,
+// all their cells, and the cells of the window's own arena among them (the
+// index alone since D1914).
+func ObserveHeld(f func(bool, int32, int32, int32)) { heldProbe = f }

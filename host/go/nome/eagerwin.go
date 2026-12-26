@@ -105,7 +105,12 @@ func (e *Engine) eagerWindows(writer io.Writer, streamed bool, source string, m 
 		pull.PlHold(&w.st)
 	}
 	refused := func() bool { return pull.PlReason(&w.st) == pull.PlHeldRefused() }
-	var hpages, hcells int32
+	var hpages, hcells, hindex int32
+	defer func() {
+		if w.heldStore != nil {
+			w.heldStore.Close()
+		}
+	}()
 	for pull.PlPhase(&w.st) < 3 {
 		var lo, hi, r int32
 		for {
@@ -143,7 +148,7 @@ func (e *Engine) eagerWindows(writer io.Writer, streamed bool, source string, m 
 					if refused() {
 						return false, true
 					}
-					heldPeak(&w.pdf[8], &hpages, &hcells)
+					heldPeak(w, &hpages, &hcells, &hindex)
 				}
 			} else if port.CellsLen(&w.summary) == 0 {
 				return w.eagerDecline(), false
@@ -160,7 +165,7 @@ func (e *Engine) eagerWindows(writer io.Writer, streamed bool, source string, m 
 		}
 	}
 	if heldProbe != nil {
-		heldProbe(pull.PlHeld(&w.st) == 1, hpages, hcells)
+		heldProbe(pull.PlHeld(&w.st) == 1, hpages, hcells, hindex)
 	}
 	return true, false
 }
@@ -756,7 +761,12 @@ func (e *Engine) unitsWindows(writer io.Writer, streamed bool, d *Document, c *e
 		pull.PlHold(&gw.st)
 	}
 	refused := func() bool { return pull.PlReason(&gw.st) == pull.PlHeldRefused() }
-	var hpages, hcells int32
+	var hpages, hcells, hindex int32
+	defer func() {
+		if gw.heldStore != nil {
+			gw.heldStore.Close()
+		}
+	}()
 	windows := int32(0)
 	// D1898: THE GLYPH WHERE THE WHOLE DOCUMENT'S BODY AND MARGIN PAIRS
 	// MEET, which a whole render reads as one glyph of two characters and
@@ -855,7 +865,7 @@ func (e *Engine) unitsWindows(writer io.Writer, streamed bool, d *Document, c *e
 				if refused() {
 					return false, 0, true
 				}
-				heldPeak(&gw.pdf[8], &hpages, &hcells)
+				heldPeak(gw, &hpages, &hcells, &hindex)
 				windows++
 			}
 			var cut int32
@@ -879,7 +889,7 @@ func (e *Engine) unitsWindows(writer io.Writer, streamed bool, d *Document, c *e
 		}
 	}
 	if heldProbe != nil {
-		heldProbe(pull.PlHeld(&gw.st) == 1, hpages, hcells)
+		heldProbe(pull.PlHeld(&gw.st) == 1, hpages, hcells, hindex)
 	}
 	return true, windows, false
 }

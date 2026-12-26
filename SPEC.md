@@ -863,6 +863,22 @@ tree made must be numbered after everything that outlives it.
   renders the document again through the count pass. The generator windows
   keep the count pass. `bb bglazy` checks the held route takes no count
   pass and holds at most 8,192 cells a page (D1903).
+* **The held pages' store (D1914, D1915).** The held records are the
+  render's, not a window arena's: kin hands each to the host (`held-put`,
+  `held-get`, `nome.port`) and keeps only an index (a record number and a
+  glyph range a page) in the ninth arena. The host keeps them for the render
+  -- one store on the window loop's state, put on each window's emission --
+  in pieces of 2^20 cells that never move, so the store grows by its records
+  alone (one arena that grew by a quarter copied every record at each step,
+  the old and the new storage live at once: twice the records at the peak).
+  WITH A SPILL OPENER ON THE CONFIG (BG1a's, below) the records go to ONE
+  spill the opener answers for the render, opened at its first held page and
+  closed (dropped, disposed) when the render ends, four little-endian bytes
+  a cell, and only their offsets (12-16 bytes a page) stay in memory; each is
+  read back once, at the last window. With none they stay in memory: the
+  library still never writes to disk unprompted. The bytes are the same
+  either way; a spill that fails is `spill-failed`. A host with no held
+  store refuses the held pages (the count pass renders).
 * **Links by window (EW9, D1906, D1907).** In every windowed render (the
   generator windows, EW2's and EW5's), link annotations are end-only
   records: the annotations, the page tree and the pages naming them are
@@ -6636,7 +6652,9 @@ is the gate), and render-to-bytes is the same path into a buffer.
   embedder supplies on the config (Go `Config.Spill`, Rust `Config::spill`,
   Java `Config.spill`, C# `Config.Spill`): opened once an emission, closed
   (dropped, disposed) when it ends. Later BG slices park more there
-  (memoised generator chunks, per-page records).
+  (memoised generator chunks, per-page records). A windowed render's held
+  pages (D1915, above) go to one more spill the same opener answers, opened
+  once a render at its first held page and closed when the render ends.
 * **The held-page oracle exercises the byte spill** (D1783). Each
   `dz-hold` header field is written as a little-endian 32-bit value and
   the DEFLATE payload follows byte for byte. The spill offset and

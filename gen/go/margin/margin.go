@@ -4353,11 +4353,14 @@ func MgTapeSlice(all *port.Cells, first int32, count int32, skip int32, stop int
 	var np int32 = port.CellsAt(all, 0)
 	var any int32 = 0
 	var i int32 = skip
+	var room int32 = count + 2
 	for i < stop {
 		var q int32 = first + i
 		if (q >= 0) && (q < np) {
-			if port.CellsAt(all, q+2) > port.CellsAt(all, q+1) {
+			var n int32 = port.CellsAt(all, q+2) - port.CellsAt(all, q+1)
+			if n > 0 {
 				any = 1
+				room += n
 			}
 		}
 		i += 1
@@ -4365,6 +4368,10 @@ func MgTapeSlice(all *port.Cells, first int32, count int32, skip int32, stop int
 	if any == 0 {
 		return 0
 	}
+	// D1914: the room it takes, held at once: the held pages' tape is
+	// every page's margin boxes, and growing it a quarter at a time copied
+	// it at each step beside the whole tape it is cut from.
+	port.CellsReserve(out, room)
 	port.CellsPush(out, count)
 	i = 0
 	for i <= count {
@@ -4434,5 +4441,6 @@ func MgHeldPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cel
 	}
 	MgTapeSlice(all, pull.PlOffset(cursorState), pages, pull.PlSkip(cursorState), pull.PlStop(cursorState), mtape)
 	MgTapeSlice(all, 0, before, 0, before, held)
+	port.CellsRelease(all)
 	return 1
 }

@@ -4096,11 +4096,14 @@ final class Margin {
         int np = Port.cellsAt(all, 0);
         int any = 0;
         int i = skip;
+        int room = count + 2;
         while (i < stop) {
             int q = first + i;
             if ((q >= 0) && (q < np)) {
-                if (Port.cellsAt(all, q + 2) > Port.cellsAt(all, q + 1)) {
+                int n = Port.cellsAt(all, q + 2) - Port.cellsAt(all, q + 1);
+                if (n > 0) {
                     any = 1;
+                    room += n;
                 }
             }
             i += 1;
@@ -4108,6 +4111,10 @@ final class Margin {
         if (any == 0) {
             return 0;
         }
+        // D1914: the room it takes, held at once: the held pages' tape is
+        // every page's margin boxes, and growing it a quarter at a time copied
+        // it at each step beside the whole tape it is cut from.
+        Port.cellsReserveTo(out, room);
         Port.cellsPush(out, count);
         i = 0;
         while (i <= count) {
@@ -4175,6 +4182,7 @@ final class Margin {
         }
         mgTapeSlice(all, Pull.plOffset(cursorState), pages, Pull.plSkip(cursorState), Pull.plStop(cursorState), mtape);
         mgTapeSlice(all, 0, before, 0, before, held);
+        Port.cellsRelease(all);
         return 1;
     }
 }

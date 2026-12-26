@@ -23,10 +23,12 @@ type SpillStore interface {
 	ReadAt(p []byte, off int64) (int, error)
 }
 
-// Emission is one emission's sink and spill.
+// Emission is one emission's sink and spill, and, in a windowed render, the
+// render's held pages (D1914).
 type Emission struct {
 	Sink    func([]byte) error
 	Spill   SpillStore
+	Held    *HeldStore
 	Written int64
 	spilled int64
 	buf     []byte
@@ -136,4 +138,139 @@ func SpillGet(at, n int32, dst *Cells) int32 {
 		dst.V = append(dst.V, int32(v))
 	}
 	return n
+}
+
+// THE HELD PAGES' STORE (D1914, D1915). A windowed render that holds its
+// pages for `counter(pages)` (D1902) keeps each page's record, which kin
+// builds (`ep-held-store`), until its last window finishes them: one store a
+// render, on the window loop's state, put on each window's emission. In
+// memory (the default) the records go into pieces of heldPiece cells that
+// are never moved or copied, so the store grows by its records alone: kin's
+// one arena grew by a quarter a step, the old and the new storage both live
+// at the step, about twice the records at the peak (D1910). NOT LOGIC: no
+// cell changes, only where the records are kept. Given an opener (the
+// embedder's `Config.Spill`, D1915), the records go to one spill it opens
+// for the render at the first record, four little-endian bytes a cell, and
+// only their offsets stay in memory.
+type HeldStore struct {
+	open   func() (SpillStore, error)
+	spill  SpillStore
+	pieces [][]int32
+	at     []heldAt
+	end    int64
+	cells  int64
+	buf    []byte
+}
+
+type heldAt struct {
+	at int64
+	n  int32
+}
+
+const heldPiece = 1 << 20
+
+// NewHeldStore is a render's held store: in memory with open nil, else on
+// the spill open answers (closed by Close when it can be).
+func NewHeldStore(open func() (SpillStore, error)) *HeldStore {
+	return &HeldStore{open: open}
+}
+
+// Cells is the cells the records hold.
+func (h *HeldStore) Cells() int64 { return h.cells }
+
+// Close gives back the store, the spill closed if it is an io.Closer.
+func (h *HeldStore) Close() {
+	if c, ok := h.spill.(io.Closer); ok {
+		c.Close()
+	}
+	h.spill, h.pieces, h.at = nil, nil, nil
+}
+
+func (h *HeldStore) put(src []int32) int32 {
+	n := int64(len(src))
+	if h.open != nil && h.spill == nil {
+		s, err := h.open()
+		if err != nil {
+			panic(&PortFailure{Message: "spill-failed: the held pages' spill could not be opened: " + err.Error(), Err: err})
+		}
+		h.spill = s
+	}
+	if h.spill != nil {
+		b := h.buf[:0]
+		for _, v := range src {
+			b = append(b, byte(v), byte(v>>8), byte(v>>16), byte(v>>24))
+		}
+		h.buf = b
+		if _, err := h.spill.Write(b); err != nil {
+			panic(&PortFailure{Message: "spill-failed: the spill refused a held page of " +
+				strconv.Itoa(len(b)) + " bytes: " + err.Error(), Err: err})
+		}
+		h.at = append(h.at, heldAt{h.end, int32(n)})
+		h.end += 4 * n
+	} else {
+		last := len(h.pieces) - 1
+		if last < 0 || int64(cap(h.pieces[last])-len(h.pieces[last])) < n {
+			size := int64(heldPiece)
+			if n > size {
+				size = n
+			}
+			h.pieces = append(h.pieces, make([]int32, 0, size))
+			last++
+		}
+		h.at = append(h.at, heldAt{int64(last)<<32 | int64(len(h.pieces[last])), int32(n)})
+		h.pieces[last] = append(h.pieces[last], src...)
+	}
+	h.cells += n
+	return int32(len(h.at) - 1)
+}
+
+func (h *HeldStore) get(k int32, dst *Cells) int32 {
+	r := h.at[k]
+	if h.spill == nil {
+		piece := h.pieces[r.at>>32]
+		off := int(r.at & 0xffffffff)
+		dst.V = append(dst.V, piece[off:off+int(r.n)]...)
+		return r.n
+	}
+	if cap(h.buf) < 4*int(r.n) {
+		h.buf = make([]byte, 4*int(r.n))
+	}
+	b := h.buf[:4*int(r.n)]
+	if got, err := h.spill.ReadAt(b, r.at); got < len(b) {
+		if err == nil {
+			err = io.ErrUnexpectedEOF
+		}
+		panic(&PortFailure{Message: "spill-failed: the spill could not read back a held page of " +
+			strconv.Itoa(len(b)) + " bytes at " + strconv.FormatInt(r.at, 10) + ": " + err.Error(), Err: err})
+	}
+	for i := 0; i < len(b); i += 4 {
+		dst.V = append(dst.V, int32(uint32(b[i])|uint32(b[i+1])<<8|uint32(b[i+2])<<16|uint32(b[i+3])<<24))
+	}
+	return r.n
+}
+
+// @kin:link:form:held-put: {:template "port.HeldPut({0}, {1}, {2})" :import "nome/port" :arity 3}
+//
+// HeldPut keeps `src`'s cells from..from+n as the render's next held record
+// and answers its number, or -1 with no held store installed (the caller
+// refuses the held pages). A spill that fails stops the render with
+// `spill-failed`.
+func HeldPut(src *Cells, from, n int32) int32 {
+	e := currentEmission()
+	if e == nil || e.Held == nil {
+		return -1
+	}
+	return e.Held.put(src.V[from : from+n])
+}
+
+// @kin:link:form:held-get: {:template "port.HeldGet({0}, {1})" :import "nome/port" :arity 2}
+//
+// HeldGet appends held record k's cells to `dst` and answers their count; 0
+// with no held store or no such record.
+func HeldGet(k int32, dst *Cells) int32 {
+	e := currentEmission()
+	if e == nil || e.Held == nil || k < 0 || int(k) >= len(e.Held.at) {
+		return 0
+	}
+	return e.Held.get(k, dst)
 }

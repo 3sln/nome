@@ -1,0 +1,127 @@
+t10000-main rust win rc=0 killed=0 watch_rss_MiB=283 sha256=6503765b8c22b98ce562ada86a79efa6c3c597c9e17fa09036125545d8f16b9d bytes=170594314 pages=10724 cpu_s=238.58 real_s=450.63 peak_heap_MiB=61.8 mapped_MiB=349.1 both_MiB=409.9 maxrss_MiB=378.0 footprint_MiB=377.3 instr_G=2615.1 load=33.44 ok=true
+  t10000-main rust win mark eager-start phase_peak_before 58.5 live 58.5
+  t10000-main rust win mark screened phase_peak_before 59.6 live 59.6
+  t10000-main rust win mark exit phase_peak_before 61.8 live 0.0
+sample win live=59.7 mapped=0.0 rss=75.7 fp=63.9
+sample win live=59.8 mapped=0.0 rss=77.8 fp=66.0
+sample win live=59.9 mapped=0.0 rss=79.2 fp=67.5
+  t10000-main rust win grow old_cap_mb=37.3 new_cap_mb=46.7 len_mb=37.3 mapped_live_mb=111.7 mapped_peak_mb=111.7
+  t10000-main rust win grow old_cap_mb=46.7 new_cap_mb=58.4 len_mb=46.7 mapped_live_mb=135.1 mapped_peak_mb=135.1
+  t10000-main rust win grow old_cap_mb=58.4 new_cap_mb=73.0 len_mb=58.4 mapped_live_mb=160.4 mapped_peak_mb=160.4
+  t10000-main rust win grow old_cap_mb=73.0 new_cap_mb=91.2 len_mb=73.0 mapped_live_mb=193.2 mapped_peak_mb=193.2
+  t10000-main rust win grow old_cap_mb=91.2 new_cap_mb=114.0 len_mb=91.2 mapped_live_mb=234.3 mapped_peak_mb=234.3
+  t10000-main rust win grow old_cap_mb=114.0 new_cap_mb=142.5 len_mb=114.0 mapped_live_mb=285.8 mapped_peak_mb=285.8
+  t10000-main rust win grow old_cap_mb=142.5 new_cap_mb=178.2 len_mb=142.5 mapped_live_mb=349.1 mapped_peak_mb=349.1
+  t10000-main rust win sample win live=60.0 mapped=181.8 rss=223.8 fp=220.2
+  t10000-main rust win sample win live=60.1 mapped=186.2 rss=229.3 fp=224.9
+t10000-new rust win rc=0 killed=0 watch_rss_MiB=337 sha256=6503765b8c22b98ce562ada86a79efa6c3c597c9e17fa09036125545d8f16b9d bytes=170594314 pages=10724 cpu_s=215.38 real_s=240.97 peak_heap_MiB=61.8 mapped_MiB=280.2 both_MiB=334.1 maxrss_MiB=383.2 footprint_MiB=343.0 instr_G=2610.1 load=18.60 ok=true
+  t10000-new rust win mark eager-start phase_peak_before 58.5 live 58.5
+  t10000-new rust win mark screened phase_peak_before 59.6 live 59.6
+  t10000-new rust win mark exit phase_peak_before 61.8 live 0.0
+sample win live=59.7 mapped=0.0 rss=75.7 fp=63.8
+sample win live=59.8 mapped=0.0 rss=76.9 fp=65.1
+sample win live=59.9 mapped=0.0 rss=78.9 fp=65.9
+  t10000-new rust win sample win live=60.3 mapped=155.8 rss=260.9 fp=220.7
+  t10000-new rust win sample win live=60.3 mapped=160.2 rss=266.2 fp=225.6
+t20000-main rust win rc=0 killed=0 watch_rss_MiB=624 sha256=d7dc510fbe7b8f2a8ebc2db2aef63fe1bc6adb958134c21f3475891ccf8e4bc6 bytes=384428620 pages=30312 cpu_s=456.13 real_s=494.41 peak_heap_MiB=120.6 mapped_MiB=696.6 both_MiB=816.2 maxrss_MiB=827.5 footprint_MiB=788.6 instr_G=5350.1 load=39.72 ok=true
+  t20000-main rust win mark eager-start phase_peak_before 116.1 live 116.1
+  t20000-main rust win mark screened phase_peak_before 118.2 live 118.2
+  t20000-main rust win mark exit phase_peak_before 120.6 live 0.0
+sample win live=118.4 mapped=0.0 rss=134.4 fp=122.6
+sample win live=118.5 mapped=0.0 rss=135.9 fp=124.0
+sample win live=118.5 mapped=0.0 rss=137.8 fp=125.9
+  t20000-main rust win grow old_cap_mb=37.3 new_cap_mb=46.7 len_mb=37.3 mapped_live_mb=107.1 mapped_peak_mb=107.1
+  t20000-main rust win grow old_cap_mb=46.7 new_cap_mb=58.4 len_mb=46.7 mapped_live_mb=128.0 mapped_peak_mb=128.0
+  t20000-main rust win grow old_cap_mb=58.4 new_cap_mb=73.0 len_mb=58.4 mapped_live_mb=155.3 mapped_peak_mb=155.3
+  t20000-main rust win grow old_cap_mb=73.0 new_cap_mb=91.2 len_mb=73.0 mapped_live_mb=188.3 mapped_peak_mb=188.3
+  t20000-main rust win grow old_cap_mb=91.2 new_cap_mb=114.0 len_mb=91.2 mapped_live_mb=228.4 mapped_peak_mb=228.4
+  t20000-main rust win grow old_cap_mb=114.0 new_cap_mb=142.5 len_mb=114.0 mapped_live_mb=279.5 mapped_peak_mb=279.5
+  t20000-main rust win grow old_cap_mb=142.5 new_cap_mb=178.2 len_mb=142.5 mapped_live_mb=344.7 mapped_peak_mb=344.7
+  t20000-main rust win grow old_cap_mb=178.2 new_cap_mb=222.7 len_mb=178.2 mapped_live_mb=423.8 mapped_peak_mb=423.8
+  t20000-main rust win grow old_cap_mb=222.7 new_cap_mb=278.4 len_mb=222.7 mapped_live_mb=525.3 mapped_peak_mb=525.3
+  t20000-main rust win grow old_cap_mb=278.4 new_cap_mb=348.0 len_mb=278.4 mapped_live_mb=649.9 mapped_peak_mb=649.9
+  t20000-main rust win grow old_cap_mb=35.8 new_cap_mb=44.8 len_mb=35.8 mapped_live_mb=450.6 mapped_peak_mb=649.9
+  t20000-main rust win grow old_cap_mb=44.8 new_cap_mb=56.0 len_mb=44.8 mapped_live_mb=470.8 mapped_peak_mb=649.9
+  t20000-main rust win grow old_cap_mb=56.0 new_cap_mb=70.0 len_mb=56.0 mapped_live_mb=496.2 mapped_peak_mb=649.9
+  t20000-main rust win grow old_cap_mb=70.0 new_cap_mb=87.5 len_mb=70.0 mapped_live_mb=527.9 mapped_peak_mb=649.9
+  t20000-main rust win grow old_cap_mb=87.5 new_cap_mb=109.4 len_mb=87.5 mapped_live_mb=567.4 mapped_peak_mb=649.9
+  t20000-main rust win grow old_cap_mb=37.3 new_cap_mb=46.7 len_mb=37.3 mapped_live_mb=558.0 mapped_peak_mb=649.9
+  t20000-main rust win grow old_cap_mb=46.7 new_cap_mb=58.4 len_mb=46.7 mapped_live_mb=579.0 mapped_peak_mb=649.9
+  t20000-main rust win grow old_cap_mb=58.4 new_cap_mb=73.0 len_mb=58.4 mapped_live_mb=605.2 mapped_peak_mb=649.9
+  t20000-main rust win grow old_cap_mb=73.0 new_cap_mb=91.2 len_mb=73.0 mapped_live_mb=638.1 mapped_peak_mb=649.9
+  t20000-main rust win grow old_cap_mb=91.2 new_cap_mb=114.0 len_mb=91.2 mapped_live_mb=679.1 mapped_peak_mb=679.1
+  t20000-main rust win grow old_cap_mb=37.3 new_cap_mb=46.7 len_mb=37.3 mapped_live_mb=561.2 mapped_peak_mb=679.1
+  t20000-main rust win grow old_cap_mb=46.7 new_cap_mb=58.4 len_mb=46.7 mapped_live_mb=582.2 mapped_peak_mb=679.1
+  t20000-main rust win grow old_cap_mb=58.4 new_cap_mb=73.0 len_mb=58.4 mapped_live_mb=608.5 mapped_peak_mb=679.1
+  t20000-main rust win grow old_cap_mb=73.0 new_cap_mb=91.2 len_mb=73.0 mapped_live_mb=641.3 mapped_peak_mb=679.1
+  t20000-main rust win grow old_cap_mb=91.2 new_cap_mb=114.0 len_mb=91.2 mapped_live_mb=682.4 mapped_peak_mb=682.4
+  t20000-main rust win sample win live=118.6 mapped=351.6 rss=500.3 fp=461.3
+  t20000-main rust win sample win live=118.9 mapped=360.0 rss=509.6 fp=470.3
+t20000-new rust win rc=0 killed=0 watch_rss_MiB=627 sha256=d7dc510fbe7b8f2a8ebc2db2aef63fe1bc6adb958134c21f3475891ccf8e4bc6 bytes=384428620 pages=30312 cpu_s=489.48 real_s=608.39 peak_heap_MiB=121.1 mapped_MiB=681.1 both_MiB=801.2 maxrss_MiB=830.4 footprint_MiB=788.0 instr_G=5351.8 load=39.35 ok=true
+  t20000-new rust win mark eager-start phase_peak_before 116.1 live 116.1
+  t20000-new rust win mark screened phase_peak_before 118.2 live 118.2
+  t20000-new rust win mark exit phase_peak_before 121.1 live 0.0
+sample win live=118.4 mapped=0.0 rss=134.1 fp=122.4
+sample win live=118.5 mapped=0.0 rss=136.2 fp=124.5
+sample win live=118.5 mapped=0.0 rss=138.5 fp=126.8
+  t20000-new rust win grow old_cap_mb=35.8 new_cap_mb=44.8 len_mb=35.8 mapped_live_mb=435.1 mapped_peak_mb=435.1
+  t20000-new rust win grow old_cap_mb=44.8 new_cap_mb=56.0 len_mb=44.8 mapped_live_mb=455.3 mapped_peak_mb=455.3
+  t20000-new rust win grow old_cap_mb=56.0 new_cap_mb=70.0 len_mb=56.0 mapped_live_mb=480.7 mapped_peak_mb=480.7
+  t20000-new rust win grow old_cap_mb=70.0 new_cap_mb=87.5 len_mb=70.0 mapped_live_mb=512.4 mapped_peak_mb=512.4
+  t20000-new rust win grow old_cap_mb=87.5 new_cap_mb=109.4 len_mb=87.5 mapped_live_mb=551.9 mapped_peak_mb=551.9
+  t20000-new rust win grow old_cap_mb=37.3 new_cap_mb=46.7 len_mb=37.3 mapped_live_mb=542.4 mapped_peak_mb=551.9
+  t20000-new rust win grow old_cap_mb=46.7 new_cap_mb=58.4 len_mb=46.7 mapped_live_mb=563.5 mapped_peak_mb=563.5
+  t20000-new rust win grow old_cap_mb=58.4 new_cap_mb=73.0 len_mb=58.4 mapped_live_mb=589.7 mapped_peak_mb=589.7
+  t20000-new rust win grow old_cap_mb=73.0 new_cap_mb=91.2 len_mb=73.0 mapped_live_mb=622.6 mapped_peak_mb=622.6
+  t20000-new rust win grow old_cap_mb=91.2 new_cap_mb=114.0 len_mb=91.2 mapped_live_mb=663.6 mapped_peak_mb=663.6
+  t20000-new rust win grow old_cap_mb=37.3 new_cap_mb=46.7 len_mb=37.3 mapped_live_mb=545.7 mapped_peak_mb=663.6
+  t20000-new rust win grow old_cap_mb=46.7 new_cap_mb=58.4 len_mb=46.7 mapped_live_mb=566.7 mapped_peak_mb=663.6
+  t20000-new rust win grow old_cap_mb=58.4 new_cap_mb=73.0 len_mb=58.4 mapped_live_mb=593.0 mapped_peak_mb=663.6
+  t20000-new rust win grow old_cap_mb=73.0 new_cap_mb=91.2 len_mb=73.0 mapped_live_mb=625.8 mapped_peak_mb=663.6
+  t20000-new rust win grow old_cap_mb=91.2 new_cap_mb=114.0 len_mb=91.2 mapped_live_mb=666.9 mapped_peak_mb=666.9
+  t20000-new rust win sample win live=119.2 mapped=336.1 rss=503.4 fp=460.8
+  t20000-new rust win sample win live=119.4 mapped=344.5 rss=512.7 fp=469.8
+t20000-new2 rust win rc=0 killed=0 watch_rss_MiB=627 sha256=d7dc510fbe7b8f2a8ebc2db2aef63fe1bc6adb958134c21f3475891ccf8e4bc6 bytes=384428620 pages=30312 cpu_s=491.08 real_s=735.00 peak_heap_MiB=121.1 mapped_MiB=563.7 both_MiB=683.8 maxrss_MiB=724.9 footprint_MiB=682.8 instr_G=5352.3 load=26.53 ok=true
+  t20000-new2 rust win mark eager-start phase_peak_before 116.1 live 116.1
+  t20000-new2 rust win mark screened phase_peak_before 118.2 live 118.2
+  t20000-new2 rust win mark exit phase_peak_before 121.1 live 0.0
+sample win live=118.4 mapped=0.0 rss=133.6 fp=121.8
+sample win live=118.5 mapped=0.0 rss=136.2 fp=124.4
+sample win live=118.5 mapped=0.0 rss=138.3 fp=126.5
+  t20000-new2 rust win grow old_cap_mb=35.8 new_cap_mb=44.8 len_mb=35.8 mapped_live_mb=435.1 mapped_peak_mb=435.1
+  t20000-new2 rust win grow old_cap_mb=44.8 new_cap_mb=56.0 len_mb=44.8 mapped_live_mb=455.3 mapped_peak_mb=455.3
+  t20000-new2 rust win grow old_cap_mb=56.0 new_cap_mb=70.0 len_mb=56.0 mapped_live_mb=480.7 mapped_peak_mb=480.7
+  t20000-new2 rust win grow old_cap_mb=70.0 new_cap_mb=87.5 len_mb=70.0 mapped_live_mb=512.4 mapped_peak_mb=512.4
+  t20000-new2 rust win grow old_cap_mb=87.5 new_cap_mb=109.4 len_mb=87.5 mapped_live_mb=551.9 mapped_peak_mb=551.9
+  t20000-new2 rust win sample win live=119.2 mapped=336.1 rss=502.7 fp=460.5
+  t20000-new2 rust win sample win live=119.4 mapped=344.5 rss=512.1 fp=469.6
+g10000-main go win rc=0 killed=0 watch_rss_MiB=564 sha256=6503765b8c22b98ce562ada86a79efa6c3c597c9e17fa09036125545d8f16b9d bytes=170594314 pages=10724 cpu_s=414.63 real_s=448.41 peak_heap_MiB=503.9 mapped_MiB=na both_MiB=na maxrss_MiB=564.5 footprint_MiB=523.6 instr_G=4936.1 load=17.59 err=<nil> sha256=6503765b8c22b98c peak_heap_MiB=503.9
+g10000-new go win rc=0 killed=0 watch_rss_MiB=452 sha256=6503765b8c22b98ce562ada86a79efa6c3c597c9e17fa09036125545d8f16b9d bytes=170594314 pages=10724 cpu_s=403.67 real_s=438.38 peak_heap_MiB=365.7 mapped_MiB=na both_MiB=na maxrss_MiB=452.2 footprint_MiB=424.6 instr_G=4934.2 load=18.50 err=<nil> sha256=6503765b8c22b98c peak_heap_MiB=365.7
+t10000-new2 rust win rc=0 killed=0 watch_rss_MiB=321 sha256=6503765b8c22b98ce562ada86a79efa6c3c597c9e17fa09036125545d8f16b9d bytes=170594314 pages=10724 cpu_s=227.58 real_s=257.47 peak_heap_MiB=61.8 mapped_MiB=247.1 both_MiB=304.1 maxrss_MiB=347.6 footprint_MiB=306.4 instr_G=2611.0 load=21.45 ok=true
+  t10000-new2 rust win mark eager-start phase_peak_before 58.5 live 58.5
+  t10000-new2 rust win mark screened phase_peak_before 59.6 live 59.6
+  t10000-new2 rust win mark exit phase_peak_before 61.8 live 0.0
+sample win live=59.7 mapped=0.0 rss=76.1 fp=64.3
+sample win live=59.8 mapped=0.0 rss=78.1 fp=66.4
+sample win live=59.9 mapped=0.0 rss=79.7 fp=66.6
+  t10000-new2 rust win sample win live=60.3 mapped=155.8 rss=261.5 fp=220.6
+  t10000-new2 rust win sample win live=60.3 mapped=160.2 rss=266.9 fp=225.5
+t50000-new2 rust win rc=0 killed=0 watch_rss_MiB=1439 sha256=58114521b20984fdc829f3e3384aa9b0ccde3e6cf1d0506715323235169b5127 bytes=959987446 pages=75758 cpu_s=1212.20 real_s=1678.10 peak_heap_MiB=299.0 mapped_MiB=1385.9 both_MiB=1682.1 maxrss_MiB=1461.7 footprint_MiB=1673.8 instr_G=13401.1 load=21.76 ok=true
+  t50000-new2 rust win mark eager-start phase_peak_before 288.9 live 288.9
+  t50000-new2 rust win mark screened phase_peak_before 293.2 live 293.2
+  t50000-new2 rust win mark exit phase_peak_before 299.0 live 0.0
+sample win live=293.4 mapped=0.0 rss=309.1 fp=297.4
+sample win live=293.5 mapped=0.0 rss=311.2 fp=299.5
+sample win live=293.5 mapped=0.0 rss=313.1 fp=301.5
+  t50000-new2 rust win grow old_cap_mb=37.3 new_cap_mb=46.7 len_mb=37.3 mapped_live_mb=933.7 mapped_peak_mb=933.7
+  t50000-new2 rust win grow old_cap_mb=46.7 new_cap_mb=58.4 len_mb=46.7 mapped_live_mb=954.7 mapped_peak_mb=954.7
+  t50000-new2 rust win grow old_cap_mb=58.4 new_cap_mb=73.0 len_mb=58.4 mapped_live_mb=981.4 mapped_peak_mb=981.4
+  t50000-new2 rust win grow old_cap_mb=73.0 new_cap_mb=91.2 len_mb=73.0 mapped_live_mb=1014.4 mapped_peak_mb=1014.4
+  t50000-new2 rust win grow old_cap_mb=91.2 new_cap_mb=114.0 len_mb=91.2 mapped_live_mb=1055.5 mapped_peak_mb=1055.5
+  t50000-new2 rust win grow old_cap_mb=114.0 new_cap_mb=142.5 len_mb=114.0 mapped_live_mb=1107.2 mapped_peak_mb=1107.2
+  t50000-new2 rust win grow old_cap_mb=142.5 new_cap_mb=178.2 len_mb=142.5 mapped_live_mb=1172.1 mapped_peak_mb=1172.1
+  t50000-new2 rust win grow old_cap_mb=178.2 new_cap_mb=222.7 len_mb=178.2 mapped_live_mb=1252.3 mapped_peak_mb=1252.3
+  t50000-new2 rust win grow old_cap_mb=222.7 new_cap_mb=278.4 len_mb=222.7 mapped_live_mb=1352.5 mapped_peak_mb=1352.5
+  t50000-new2 rust win sample win live=295.6 mapped=832.6 rss=819.3 fp=1136.1
+  t50000-new2 rust win sample win live=295.7 mapped=852.2 rss=1175.6 fp=1154.8
+queue-done

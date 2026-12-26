@@ -229,6 +229,36 @@ if [ -z "$selection" ] || [ "$selection" = sink ]; then
     "same same-held refused:sink-failed refused:spill-failed spilled reused"
   [ "$fails" -eq 0 ] || exit 1
 fi
+# D1914: THE HELD PAGES' STORE GROWS WITHOUT A COPY, on Rust (whose mapped
+# arenas the port counts). D1902 kept every held page's record in one window
+# arena that grew by a quarter a step (doubling below 16 MiB), copying the
+# records at each step with the old and the new storage live at once: at
+# 10,724 ledger pages the step from 142.5 to 178.2 MiB of storage was the
+# render's mapped peak, 349.1 MiB. `held_growth_scenario` puts 64 MiB of
+# 16 KB records (a ledger page's) into a render's held store, as a windowed
+# render's emissions do, and reads every one back: the mapped peak may pass
+# what stays mapped by under one piece (4 MiB), and each record must come
+# back as it went in. A store that copies as it grows peaks near twice it.
+if [ -z "$selection" ] || [ "$selection" = held-growth ]; then
+  hg=$(cd "$work/rust" && "$nome_cap" 300 ./prog held-growth)
+  case "$hg" in
+    ok*) echo "  ok   held-growth: the held store grows by its records alone -- ${hg#ok }" ;;
+    *) echo "  FAIL held-growth: $hg"; exit 1 ;;
+  esac
+fi
+# D1915: A WINDOWED RENDER'S HELD PAGES ON THE EMBEDDER'S SPILL. A ledger
+# forced windowed holds its pages for `counter(pages)` (D1902): in memory by
+# default (the held store's pieces, D1914), and given a spill opener every
+# held page goes to one spill opened for the render and is read back once at
+# the last window -- the whole render's bytes either way -- and a spill that
+# fails is `spill-failed`, an error and not a panic, in all four hosts.
+if [ -z "$selection" ] || [ "$selection" = held-spill ]; then
+  python3 bench/stress/financial.py --pages 160 -o "$work/cases/held-ledger.html" 2> /dev/null
+  run_all held-spill
+  agree "a windowed render's held pages go to the embedder's spill and change no byte; a failing one is a named error" \
+    "held-same held-spilled refused:spill-failed"
+  [ "$fails" -eq 0 ] || exit 1
+fi
 # D1728 (B27 RQ8): THE RASTER PORT (`Config.rasterBackend`). In every host:
 # the built-in behind the port (`builtin-tape`, the unit lowered to tape v1,
 # serialised, drawn and copied back) gives the default render's PNG bytes, and

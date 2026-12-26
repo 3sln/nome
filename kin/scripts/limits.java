@@ -49,6 +49,34 @@ public class Main {
         try { body.run(); return "no-error"; } catch (NomeException x) { return x.kind() + ":" + x.name(); }
     }
 
+    /** D1915: see the Go arm's `heldSpillScenario`; the same words. */
+    static String heldSpill(String cases) {
+        String src;
+        try { src = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(cases, "held-ledger.html")), java.nio.charset.StandardCharsets.UTF_8); }
+        catch (java.io.IOException x) { return "no-ledger(" + x.getMessage() + ")"; }
+        var m = new Medium(794 * 64, 1123 * 64, 1123 * 64, 0, 0);
+        var out = new java.util.ArrayList<String>();
+        byte[] whole = new Engine(Engine.newConfig().setting("eager-window-pages", "1000000")).render(src, m);
+        byte[] held = new Engine(Engine.newConfig().setting("eager-window-pages", "0")).render(src, m);
+        out.add(held.length > 0 && java.util.Arrays.equals(held, whole) ? "held-same" : "held-differs(" + held.length + " " + whole.length + ")");
+        var opened = new java.util.ArrayList<CountingSpill>();
+        var spilled = new Engine(Engine.newConfig().setting("eager-window-pages", "0").spill(() -> {
+            var s = new CountingSpill(false);
+            opened.add(s);
+            return s;
+        }));
+        byte[] got = null;
+        String failed = "";
+        try { got = spilled.render(src, m); } catch (NomeException x) { failed = x.kind() + ":" + x.name() + " "; }
+        int writes = 0, reads = 0;
+        for (var s : opened) { writes += s.writes; reads += s.reads; }
+        out.add(got != null && java.util.Arrays.equals(got, whole) && writes > 0 && reads == writes ? "held-spilled"
+                : "held-not-spilled(" + failed + "writes=" + writes + " reads=" + reads + ")");
+        var failing = new Engine(Engine.newConfig().setting("eager-window-pages", "0").spill(() -> new CountingSpill(true)));
+        out.add(sinkWord(() -> failing.render(src, m)));
+        return String.join(" ", out);
+    }
+
     /** BG1a (D1623): see the Go arm's `sinkScenario`; the same words. */
     static String sink() {
         var m = new Medium(19200, 12800, 16000, 0, 0);
@@ -455,6 +483,9 @@ public class Main {
                 break;
             case "sink":
                 msg = sink();
+                break;
+            case "held-spill":
+                msg = heldSpill(args[1]);
                 break;
             case "raster":
                 msg = raster();

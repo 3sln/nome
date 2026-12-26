@@ -33,13 +33,13 @@
 (ns nome.margin
   (:require [nome.pull :refer [pl-offset pl-total pl-skip pl-stop pl-last pl-held-context pl-held-total pl-refuse-held]] [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes
                               bytes-len bytes-at bytes-push bytes-drop
-                              bytes-blob]]
+                              bytes-blob cells-reserve]]
             [nome.pagenames :refer [pn-context pn-span pn-code]]
             [nome.footpayload :refer [fpd-page-name fpd-frame-stride]]
             [nome.tagged :refer [st-enabled]]
             [nome.displaylist :refer [dl-op dl-next dl-owner dl-arg dl-srgb]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-append
-                               cells-set blob-u8]]
+                               cells-set cells-release blob-u8]]
             [nome.dom :refer [node-at node-put node-count new-node new-element
                               append-child first-child nk-text nk-element
                               nf-kind nf-start nf-span nf-next nf-parent nf-first
@@ -3496,13 +3496,18 @@
   (comment "`mg-pass` leaves a window whose pages have no margin box.")
   (cells-drop out 0)
   (if (== (cells-len all) 0) (return 0))
-  (let [^I32 np (cells-at all 0) ^:mut ^I32 any 0 ^:mut ^I32 i skip]
+  (let [^I32 np (cells-at all 0) ^:mut ^I32 any 0 ^:mut ^I32 i skip ^:mut ^I32 room (+ count 2)]
     (while (< i stop)
       (let [^I32 q (+ first i)]
         (if (and (>= q 0) (< q np))
-          (if (> (cells-at all (+ q 2)) (cells-at all (+ q 1))) (set any 1)))
+          (let [^I32 n (- (cells-at all (+ q 2)) (cells-at all (+ q 1)))]
+            (if (> n 0) (do (set any 1) (set room (+ room n))))))
         (set i (+ i 1))))
     (if (== any 0) (return 0))
+    (comment "D1914: the room it takes, held at once: the held pages' tape is")
+    (comment "every page's margin boxes, and growing it a quarter at a time copied")
+    (comment "it at each step beside the whole tape it is cut from.")
+    (cells-reserve out room)
     (cells-push out count)
     (set i 0)
     (while (<= i count) (do (cells-push out 0) (set i (+ i 1))))
@@ -3559,4 +3564,5 @@
       (do (pl-refuse-held cursor-state) (return 0)))
     (mg-tape-slice all (pl-offset cursor-state) pages (pl-skip cursor-state) (pl-stop cursor-state) mtape)
     (mg-tape-slice all 0 before 0 before held)
+    (cells-release all)
     (return 1)))

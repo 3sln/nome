@@ -1141,10 +1141,11 @@ final class Port {
         void readAt(long at, byte[] b, int off, int len) throws java.io.IOException;
     }
 
-    /** One emission's sink and spill. */
+    /** One emission's sink and spill, and, in a windowed render, the render's held pages (D1914). */
     static final class Emission {
         final java.io.OutputStream sink;
         final SpillStore spill;
+        HeldStore held;
         long written;
         long spilled;
         byte[] buf = new byte[0];
@@ -1215,5 +1216,124 @@ final class Port {
         }
         for (int i = 0; i < n; i++) cellsPush(dst, e.buf[i] & 0xff);
         return n;
+    }
+
+    // ------------------------------------- the held pages' store (D1914, D1915)
+    //
+    // A windowed render that holds its pages for `counter(pages)` (D1902)
+    // keeps each page's record, which kin builds (`ep-held-store`), until its
+    // last window finishes them: one store a render, on the window loop's
+    // state, put on each window's emission. In memory (the default) the
+    // records go into pieces of HELD_PIECE cells that are never moved or
+    // copied, so the store grows by its records alone: kin's one arena grew
+    // by a quarter a step, the old and the new storage both live at the step,
+    // about twice the records at the peak (D1910). NOT LOGIC: no cell
+    // changes, only where the records are kept. Given an opener (the
+    // embedder's `Config.spill`, D1915), the records go to one spill it opens
+    // for the render at the first record, four little-endian bytes a cell,
+    // and only their offsets stay in memory.
+
+    static final int HELD_PIECE = 1 << 20;
+
+    /** A render's held pages. */
+    static final class HeldStore implements AutoCloseable {
+        private final java.util.concurrent.Callable<SpillStore> open;
+        private SpillStore spill;
+        private final java.util.ArrayList<int[]> pieces = new java.util.ArrayList<>();
+        private int fill;
+        private long[] at = new long[64];
+        private int[] len = new int[64];
+        private int count;
+        private long end, cells;
+        private byte[] buf = new byte[0];
+
+        /** In memory with {@code open} null, else on the spill it answers at the first record. */
+        HeldStore(java.util.concurrent.Callable<SpillStore> open) { this.open = open; }
+
+        long cells() { return cells; }
+
+        @Override
+        public void close() {
+            if (spill instanceof AutoCloseable) {
+                try { ((AutoCloseable) spill).close(); } catch (Exception x) {
+                    throw new RuntimeException("spill-failed: the held pages' spill could not be closed: " + x.getMessage(), x);
+                }
+            }
+            spill = null;
+            pieces.clear();
+        }
+
+        int put(Cells src, int from, int n) {
+            if (spill == null && open != null) {
+                try { spill = open.call(); } catch (Exception x) {
+                    throw new RuntimeException("spill-failed: the held pages' spill could not be opened: " + x.getMessage(), x);
+                }
+            }
+            if (count == at.length) {
+                at = java.util.Arrays.copyOf(at, count * 2);
+                len = java.util.Arrays.copyOf(len, count * 2);
+            }
+            if (spill != null) {
+                if (buf.length < 4 * n) buf = new byte[4 * n];
+                for (int i = 0; i < n; i++) {
+                    int v = src.v[from + i];
+                    buf[4 * i] = (byte) v; buf[4 * i + 1] = (byte) (v >> 8);
+                    buf[4 * i + 2] = (byte) (v >> 16); buf[4 * i + 3] = (byte) (v >> 24);
+                }
+                try { spill.write(buf, 0, 4 * n); } catch (java.io.IOException | RuntimeException x) {
+                    throw new RuntimeException("spill-failed: the spill refused a held page of " + (4 * n) + " bytes: " + x.getMessage(), x);
+                }
+                at[count] = end;
+                end += 4L * n;
+            } else {
+                if (pieces.isEmpty() || pieces.get(pieces.size() - 1).length - fill < n) {
+                    pieces.add(new int[Math.max(n, HELD_PIECE)]);
+                    fill = 0;
+                }
+                int k = pieces.size() - 1;
+                System.arraycopy(src.v, from, pieces.get(k), fill, n);
+                at[count] = ((long) k << 32) | fill;
+                fill += n;
+            }
+            len[count] = n;
+            cells += n;
+            return count++;
+        }
+
+        int get(int k, Cells dst) {
+            if (k < 0 || k >= count) return 0;
+            int n = len[k];
+            cellsReserve(dst, n);
+            if (spill == null) {
+                System.arraycopy(pieces.get((int) (at[k] >>> 32)), (int) (at[k] & 0xffffffffL), dst.v, dst.n, n);
+            } else {
+                if (buf.length < 4 * n) buf = new byte[4 * n];
+                try { spill.readAt(at[k], buf, 0, 4 * n); } catch (java.io.IOException | RuntimeException x) {
+                    throw new RuntimeException("spill-failed: the spill could not read back a held page of " + (4 * n)
+                        + " bytes at " + at[k] + ": " + x.getMessage(), x);
+                }
+                for (int i = 0; i < n; i++)
+                    dst.v[dst.n + i] = (buf[4 * i] & 0xff) | (buf[4 * i + 1] & 0xff) << 8
+                        | (buf[4 * i + 2] & 0xff) << 16 | (buf[4 * i + 3] & 0xff) << 24;
+            }
+            dst.n += n;
+            return n;
+        }
+    }
+
+    // @kin:link:form:held-put: {:template "Port.heldPut({0}, {1}, {2})" :arity 3}
+    /** {@code src}'s cells from..from+n kept as the render's next held record: its number, or -1 with no held store. */
+    public static int heldPut(Cells src, int from, int n) {
+        Emission e = emission.get();
+        if (e == null || e.held == null) return -1;
+        return e.held.put(src, from, n);
+    }
+
+    // @kin:link:form:held-get: {:template "Port.heldGet({0}, {1})" :arity 2}
+    /** Held record k's cells appended to {@code dst}: their count, 0 with no held store or no such record. */
+    public static int heldGet(int k, Cells dst) {
+        Emission e = emission.get();
+        if (e == null || e.held == null) return 0;
+        return e.held.get(k, dst);
     }
 }

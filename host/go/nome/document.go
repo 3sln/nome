@@ -3565,6 +3565,25 @@ func (e *Engine) emitStage(p *Projection, d *Document, sink *streamSink) int32 {
 	spill, closeSpill := e.openSpill()
 	defer closeSpill()
 	emission := &port.Emission{Sink: sink.put, Spill: spill}
+	if w := d.gens; w != nil && w.window != nil {
+		// D1914: a windowed render's held pages are the render's, kept across
+		// its windows' emissions; on the embedder's spill when it gave one
+		// (D1915), opened at the first held page.
+		if w.window.heldStore == nil {
+			var open func() (port.SpillStore, error)
+			if e.cfg.spill != nil {
+				open = func() (port.SpillStore, error) {
+					s, err := e.cfg.spill()
+					if err == nil && s == nil {
+						err = io.ErrClosedPipe
+					}
+					return s, err
+				}
+			}
+			w.window.heldStore = port.NewHeldStore(open)
+		}
+		emission.Held = w.window.heldStore
+	}
 	restore := port.InstallEmission(emission)
 	defer restore()
 	if d.lazyMarks != nil && d.blockMarks != nil && (d.PendingFaces() == 0 ||
@@ -3934,6 +3953,8 @@ func (m *memorySpill) ReadAt(p []byte, off int64) (int, error) {
 // Spill sets where each emission parks its page streams (BG1a): open is called
 // once an emission and answers a fresh Spill; nil restores the default, an
 // in-memory buffer. An error from open fails the render with `spill-failed`.
+// A windowed render's held pages (D1915) go to one more Spill it answers,
+// opened at the first held page and closed when the render ends.
 func (c *Config) Spill(open func() (Spill, error)) *Config {
 	c.spill = open
 	return c

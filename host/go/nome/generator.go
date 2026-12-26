@@ -231,6 +231,9 @@ func size32(n int) int32 {
 type genWindow struct {
 	st, summary port.Cells
 	pdf         [9]port.Cells
+	// heldStore: the render's held pages (D1914; on the embedder's spill,
+	// D1915), put on each window's emission; closed when the loop ends.
+	heldStore *port.HeldStore
 	// held: the file's bytes so far when it is held to the end -- object
 	// streams, encryption, PDF/X or a claim (`pd-streams-file` 0) -- which
 	// the next window appends to (D1884). Empty while the file streams.
@@ -277,12 +280,19 @@ var windowProbe func([]byte, int32, int32)
 // heldProbe, when set, sees each eager window loop that renders (D1903):
 // whether its pages were held for `counter(pages)` (no count pass), and the
 // held store at its largest, its pages and its cells.
-var heldProbe func(held bool, pages, cells int32)
+var heldProbe func(held bool, pages, cells, index int32)
 
-// heldPeak is heldProbe's measure of the held store `hs` after a window.
-func heldPeak(hs *port.Cells, pages, cells *int32) {
-	if n := port.CellsLen(hs); n > *cells {
-		*cells, *pages = n, port.CellsAt(hs, 0)
+// heldPeak is heldProbe's measure of the held pages after a window: the
+// cells of the window's own arena `hs` (since D1914 the index alone) and of
+// the render's held store, its largest.
+func heldPeak(w *genWindow, pages, cells, index *int32) {
+	hs := &w.pdf[8]
+	n := int64(port.CellsLen(hs))
+	if w.heldStore != nil {
+		n += w.heldStore.Cells()
+	}
+	if int32(n) > *cells {
+		*cells, *pages, *index = int32(n), port.CellsAt(hs, 0), port.CellsLen(hs)
 	}
 }
 

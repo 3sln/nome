@@ -2134,10 +2134,12 @@ pub trait SpillStore {
     fn read_at(&mut self, at: u64, buf: &mut [u8]) -> std::io::Result<()>;
 }
 
-/// One emission's sink and spill.
+/// One emission's sink and spill, and, in a windowed render, the render's
+/// held pages (D1914).
 pub struct Emission<'a> {
     sink: &'a mut dyn FnMut(&[u8]) -> std::io::Result<()>,
     spill: &'a mut dyn SpillStore,
+    held: Option<std::rc::Rc<std::cell::RefCell<HeldStore>>>,
     written: u64,
     spilled: u64,
     buf: Vec<u8>,
@@ -2145,7 +2147,12 @@ pub struct Emission<'a> {
 
 impl<'a> Emission<'a> {
     pub fn new(sink: &'a mut dyn FnMut(&[u8]) -> std::io::Result<()>, spill: &'a mut dyn SpillStore) -> Emission<'a> {
-        Emission { sink, spill, written: 0, spilled: 0, buf: Vec::new() }
+        Emission { sink, spill, held: None, written: 0, spilled: 0, buf: Vec::new() }
+    }
+    /// The emission with a windowed render's held store (D1914).
+    pub fn with_held(mut self, held: Option<std::rc::Rc<std::cell::RefCell<HeldStore>>>) -> Emission<'a> {
+        self.held = held;
+        self
     }
     fn bytes_of(&mut self, c: &Cells, from: i32, n: i32) {
         self.buf.clear();
@@ -2241,5 +2248,122 @@ pub fn spill_get(at: i32, n: i32, dst: &mut Cells) -> i32 {
         }
         dst.v.extend(e.buf.iter().map(|&b| b as i32));
         n
+    })
+}
+
+// THE HELD PAGES' STORE (D1914, D1915). A windowed render that holds its
+// pages for `counter(pages)` (D1902) keeps each page's record, which kin
+// builds (`ep-held-store`), until its last window finishes them: one store a
+// render, on the window loop's state, put on each window's emission. In
+// memory (the default) the records go into pieces of HELD_PIECE cells that
+// are never moved or copied (mapped pages while a windowed render maps its
+// arenas, D1895), so the store grows by its records alone: kin's one arena
+// grew by a quarter a step, the old and the new storage both live at the
+// step, about twice the records at the peak (D1910). NOT LOGIC: no cell
+// changes, only where the records are kept. Given an opener (the embedder's
+// `Config::spill`, D1915), the records go to one spill it opens for the
+// render at the first record, four little-endian bytes a cell, and only
+// their offsets stay in memory.
+pub type HeldOpener = Box<dyn Fn() -> std::io::Result<Box<dyn SpillStore>>>;
+
+pub struct HeldStore {
+    open: Option<HeldOpener>,
+    spill: Option<Box<dyn SpillStore>>,
+    pieces: Vec<Buf>,
+    at: Vec<(u64, u32)>,
+    end: u64,
+    cells: u64,
+    buf: Vec<u8>,
+}
+
+const HELD_PIECE: usize = 1 << 20;
+
+impl HeldStore {
+    /// A render's held store: in memory with no opener, else on the spill
+    /// the opener answers at the first record.
+    pub fn new(open: Option<HeldOpener>) -> HeldStore {
+        HeldStore { open, spill: None, pieces: Vec::new(), at: Vec::new(), end: 0, cells: 0, buf: Vec::new() }
+    }
+    /// The cells the records hold.
+    pub fn cells(&self) -> u64 { self.cells }
+
+    fn put(&mut self, src: &[i32]) -> i32 {
+        let n = src.len();
+        if self.spill.is_none() {
+            if let Some(open) = &self.open {
+                match open() {
+                    Ok(s) => self.spill = Some(s),
+                    Err(e) => panic!("spill-failed: the held pages' spill could not be opened: {}", e),
+                }
+            }
+        }
+        if let Some(spill) = self.spill.as_mut() {
+            self.buf.clear();
+            for &v in src { self.buf.extend_from_slice(&v.to_le_bytes()); }
+            if let Err(e) = spill.write(&self.buf) {
+                panic!("spill-failed: the spill refused a held page of {} bytes: {}", self.buf.len(), e);
+            }
+            self.at.push((self.end, n as u32));
+            self.end += 4 * n as u64;
+        } else {
+            let fits = self.pieces.last().map(|p| p.capacity() - p.len() >= n).unwrap_or(false);
+            if !fits {
+                self.pieces.push(Buf::fresh(n.max(HELD_PIECE)));
+            }
+            let k = self.pieces.len() - 1;
+            let piece = &mut self.pieces[k];
+            self.at.push(((k as u64) << 32 | piece.len() as u64, n as u32));
+            // Within the room `fresh` gave: the piece never grows or moves.
+            piece.extend_from_slice(src);
+        }
+        self.cells += n as u64;
+        (self.at.len() - 1) as i32
+    }
+
+    fn get(&mut self, k: usize, dst: &mut Cells) -> i32 {
+        let (at, n) = self.at[k];
+        let n = n as usize;
+        match self.spill.as_mut() {
+            None => {
+                let piece = &self.pieces[(at >> 32) as usize];
+                let off = (at & 0xffff_ffff) as usize;
+                dst.v.extend_from_slice(&piece[off..off + n]);
+            }
+            Some(spill) => {
+                self.buf.clear();
+                self.buf.resize(4 * n, 0);
+                if let Err(e) = spill.read_at(at, &mut self.buf) {
+                    panic!("spill-failed: the spill could not read back a held page of {} bytes at {}: {}", 4 * n, at, e);
+                }
+                for c in self.buf.chunks_exact(4) { dst.v.push(i32::from_le_bytes([c[0], c[1], c[2], c[3]])); }
+            }
+        }
+        n as i32
+    }
+}
+
+// @kin:link:form:held-put: {:template "crate::port::held_put({0}, {1}, {2})" :arity 3}
+//
+// `src`'s cells from..from+n kept as the render's next held record; answers
+// its number, or -1 with no held store installed (the caller refuses the
+// held pages). A spill that fails stops the render with `spill-failed`.
+pub fn held_put(src: &Cells, from: i32, n: i32) -> i32 {
+    emission_mut(|e| {
+        let Some(h) = e.and_then(|e| e.held.clone()) else { return -1 };
+        let id = h.borrow_mut().put(&src.v[from as usize..(from + n) as usize]);
+        id
+    })
+}
+
+// @kin:link:form:held-get: {:template "crate::port::held_get({0}, {1})" :arity 2}
+//
+// Held record k's cells appended to `dst`; answers their count, 0 with no
+// held store or no such record.
+pub fn held_get(k: i32, dst: &mut Cells) -> i32 {
+    emission_mut(|e| {
+        let Some(h) = e.and_then(|e| e.held.clone()) else { return 0 };
+        let mut h = h.borrow_mut();
+        if k < 0 || k as usize >= h.at.len() { return 0; }
+        h.get(k as usize, dst)
     })
 }

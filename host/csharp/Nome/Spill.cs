@@ -41,9 +41,11 @@ public static class Spill {
 }
 
 /// An embedder's `ISpill` as the port's spill store (BG1a, D1623).
-internal sealed class SpillAdapter : Nome.Port.ISpillStore {
+internal sealed class SpillAdapter : Nome.Port.ISpillStore, System.IDisposable {
     private readonly ISpill s;
     internal SpillAdapter(ISpill s) { this.s = s; }
     public void Write(System.ReadOnlySpan<byte> bytes) => s.Write(bytes);
     public void ReadAt(long at, System.Span<byte> into) => s.ReadAt(at, into);
+    /// The embedder's spill disposed: a render's held pages' spill (D1915), which the store disposes.
+    public void Dispose() => s.Dispose();
 }

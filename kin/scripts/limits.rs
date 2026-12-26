@@ -239,6 +239,8 @@ fn main() {
         "replay" => replay_scenario(false),
         "replay-cli" => replay_scenario(true),
         "window-rss" => window_rss_scenario(&std::env::args().nth(2).unwrap()),
+        "held-spill" => held_spill_scenario(&std::env::args().nth(2).unwrap()),
+        "held-growth" => held_growth_scenario(),
         "widths" => widths_scenario(),
         "generated-bytes" => generated_bytes_scenario(),
         _ => caught(|| {
@@ -569,6 +571,80 @@ impl nome_api::Spill for CountingSpill {
         buf.copy_from_slice(&self.b[at as usize..at as usize + buf.len()]);
         Ok(())
     }
+}
+
+// D1914: THE HELD STORE GROWS BY ITS RECORDS ALONE. 4,096 records of 4,096
+// cells (16 KB, a ledger page's) into a render's held store through the
+// port's own forms, under the windowed render's mapped arenas, then every
+// one read back: the mapped peak less what stays mapped must be under one
+// piece, and each record its own cells.
+fn held_growth_scenario() -> String {
+    let _mapped = port::mapped_arenas();
+    let mut sink = |_: &[u8]| -> std::io::Result<()> { Ok(()) };
+    let mut spill = nome_api::MemorySpill::default();
+    let store = std::rc::Rc::new(std::cell::RefCell::new(port::HeldStore::new(None)));
+    let before = port::mapped_bytes().0;
+    port::mapped_reset();
+    let scope = port::EmissionScope::enter(port::Emission::new(&mut sink, &mut spill).with_held(Some(store.clone())));
+    let (records, cells) = (4096i32, 4096i32);
+    let mut rec = port::Cells::new();
+    for k in 0..records {
+        port::cells_drop(&mut rec, 0);
+        for i in 0..cells { port::cells_push(&mut rec, k.wrapping_mul(7919) ^ i); }
+        if port::held_put(&rec, 0, cells) != k { return format!("record {} was not numbered {}", k, k); }
+    }
+    let (live, peak) = port::mapped_bytes();
+    let mut back = port::Cells::new();
+    for k in 0..records {
+        port::cells_drop(&mut back, 0);
+        if port::held_get(k, &mut back) != cells { return format!("record {} did not come back whole", k); }
+        for i in [0, cells / 2, cells - 1] {
+            if port::cells_at(&back, i) != k.wrapping_mul(7919) ^ i { return format!("record {} came back changed at {}", k, i); }
+        }
+    }
+    drop(scope);
+    let m = |x: usize| x as f64 / 1048576.0;
+    let (kept, over) = (live - before, peak.saturating_sub(live));
+    let msg = format!("{} MiB of records, {:.1} MiB mapped for them, the peak {:.1} MiB over that (under 4)",
+        records as usize * cells as usize * 4 >> 20, m(kept), m(over));
+    if kept < (records as usize * cells as usize * 4) { return format!("the records are not in mapped pieces: {}", msg); }
+    if over >= 4 << 20 { return format!("the held store copies as it grows: {}", msg); }
+    format!("ok {}", msg)
+}
+
+// D1915: A WINDOWED RENDER'S HELD PAGES ON THE EMBEDDER'S SPILL, as the Go
+// arm's `heldSpillScenario` (same words). A ledger forced windowed holds its
+// pages for `counter(pages)` (D1902); in memory by default, and with a spill
+// opener every held page goes to one spill opened for the render and is read
+// back once at the last window, the whole render's bytes either way; a spill
+// that fails is `spill-failed`, an error and not a panic.
+fn held_spill_scenario(cases: &str) -> String {
+    use nome_api::{Config, Engine, Medium};
+    let src = std::fs::read_to_string(format!("{}/held-ledger.html", cases)).unwrap();
+    let m = || Medium { inline: 794 * 64, first_room: 1123 * 64, next_room: 1123 * 64, mode: 0, dir: 0 };
+    let mut out: Vec<String> = Vec::new();
+    let windowed = |pages: &str| { let mut c = Config::new(); c.setting("eager-window-pages", pages).unwrap(); c };
+    let whole = Engine::new(&windowed("1000000")).render(&src, m()).unwrap_or_default();
+    match Engine::new(&windowed("0")).render(&src, m()) {
+        Ok(b) if b == whole && !b.is_empty() => out.push("held-same".to_string()),
+        r => out.push(format!("held-differs({:?})", r.map(|b| b.len()).map_err(|e| e.to_string()))),
+    }
+    let counts = std::rc::Rc::new(std::cell::Cell::new((0usize, 0usize)));
+    let opens = std::rc::Rc::new(std::cell::Cell::new(0usize));
+    let mut sc = windowed("0");
+    let (c2, o2) = (counts.clone(), opens.clone());
+    sc.spill(move || { o2.set(o2.get() + 1); Ok(Box::new(CountingSpill { counts: c2.clone(), ..Default::default() }) as Box<dyn nome_api::Spill>) });
+    match Engine::new(&sc).render(&src, m()) {
+        Ok(got) if got == whole && counts.get().0 > 0 && counts.get().1 == counts.get().0 => out.push("held-spilled".to_string()),
+        r => out.push(format!("held-not-spilled({:?} {:?})", r.err().map(|e| e.to_string()), counts.get())),
+    }
+    let mut fc = windowed("0");
+    fc.spill(|| Ok(Box::new(CountingSpill { fail: true, ..Default::default() }) as Box<dyn nome_api::Spill>));
+    match Engine::new(&fc).render(&src, m()) {
+        Ok(_) => out.push("no-error".to_string()),
+        Err(e) => out.push(format!("{}:{}", e.kind().as_str(), e.name())),
+    }
+    out.join(" ")
 }
 
 fn sink_scenario() -> String {

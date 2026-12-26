@@ -713,12 +713,15 @@ func financialOracle() {
 // fixture that starts to pass is checked the day it does.
 // heldRun is one eager window loop's report to `nome.ObserveHeld` (D1903).
 type heldRun struct {
-	ran, held    bool
-	pages, cells int32
+	ran, held           bool
+	pages, cells, index int32
 }
 
-// heldBound is the held store's bound, in cells a held page (D1903).
-const heldBound = 8192
+// heldBound is the held store's bound, in cells a held page (D1903: 8,192;
+// D1914: 6,144, the ledgers' pages holding 4,040-5,703 cells, index and
+// records), and heldIndex the window arena's, the index alone (D1914).
+const heldBound = 6144
+const heldIndex = 3
 
 func eagerOracle() {
 	list := os.Getenv("NOME_BGLAZY_EAGER")
@@ -760,7 +763,7 @@ func eagerOracle() {
 		})
 		defer nome.ObserveWindow(nil)
 		held = heldRun{}
-		nome.ObserveHeld(func(h bool, pages, cells int32) { held = heldRun{true, h, pages, cells} })
+		nome.ObserveHeld(func(h bool, pages, cells, index int32) { held = heldRun{true, h, pages, cells, index} })
 		defer nome.ObserveHeld(nil)
 		counts = 0
 		return mustBytes(mustEngine(cfg).Render(src, m)), writes
@@ -778,6 +781,14 @@ func eagerOracle() {
 		}
 		if held.pages < 1 || held.cells > heldBound*held.pages {
 			panic(fmt.Sprintf("eager %s%s: the held store at its largest is %d cells for %d pages, bound %d a page", name, what, held.cells, held.pages, heldBound))
+		}
+		// D1914: THE RECORDS ARE THE RENDER'S HELD STORE'S, NOT A WINDOW
+		// ARENA'S: the window's own `hs` is the index, a record number and a
+		// glyph range a page. Records kept in one arena of the window's again
+		// would grow it by a quarter at a time, copying every record at each
+		// step with the old and the new storage live at once (D1910's 2x).
+		if held.index > 1+heldIndex*held.pages {
+			panic(fmt.Sprintf("eager %s%s: the window's own held arena is %d cells for %d pages, bound %d a page: the records are back in an arena that copies as it grows", name, what, held.index, held.pages, heldIndex))
 		}
 	}
 	for _, item := range strings.Split(list, ",") {
@@ -799,12 +810,12 @@ func eagerOracle() {
 		fmt.Printf("  ok eager %s: windowed (%d writes forced, %d at the default) = whole, %d bytes\n", name, w1, w2, len(whole))
 		forced, _ = render(src, "0")
 		check(name, "")
-		fmt.Printf("  ok eager %s held: no count pass, the held store %d cells at %d pages (bound %d a page)\n", name, held.cells, held.pages, heldBound)
+		fmt.Printf("  ok eager %s held: no count pass, the held store %d cells at %d pages (bound %d a page), its index %d cells\n", name, held.cells, held.pages, heldBound, held.index)
 		if strings.Contains(name, "l200") {
 			// EW5's loop over the same document (D1897), its pages held too.
 			e := mustEngine(nome.NewConfig())
 			held = heldRun{}
-			nome.ObserveHeld(func(h bool, pages, cells int32) { held = heldRun{true, h, pages, cells} })
+			nome.ObserveHeld(func(h bool, pages, cells, index int32) { held = heldRun{true, h, pages, cells, index} })
 			loop, n, err := e.EwLoopRender(src, m, 2)
 			nome.ObserveHeld(nil)
 			if err != nil || n < 2 || !bytes.Equal(loop, whole) {

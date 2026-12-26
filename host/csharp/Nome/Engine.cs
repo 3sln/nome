@@ -574,7 +574,9 @@ public sealed class Engine {
         /// `open` is called once an emission and answers a fresh `ISpill`,
         /// disposed when the emission ends; an exception fails the render with
         /// `spill-failed`. Null, the default, is `Nome.Spill.Memory()`: the
-        /// library never writes to disk itself.
+        /// library never writes to disk itself. A windowed render's held pages
+        /// (D1915) go to one more spill it answers, opened at the first held
+        /// page and disposed when the render ends.
         public Config Spill(System.Func<Nome.ISpill> open) {
             SpillOpen = open;
             return this;
@@ -1018,6 +1020,9 @@ public sealed class Engine {
             // window (EW9, D1906, D1907).
             links = Nome.Port.NewCells(),
             lbytes = Nome.Port.NewCells();
+        // The render's held pages (D1914; on the embedder's spill, D1915),
+        // put on each window's emission and disposed when the loop ends.
+        internal Nome.Port.HeldStore heldStore;
         // The job with the render's one entropy draw, from the first write window.
         internal Nome.Port.Cells job;
         internal Nome.Frame frame;
@@ -1210,6 +1215,14 @@ public sealed class Engine {
         var memo = new GenMemo();
         var w = new GenWindow();
         memo.window = w;
+        try {
+            return EagerLoop(source, medium, file, streamed, src, ends, rows, a, b, held, memo, w);
+        } finally {
+            w.heldStore?.Dispose();
+        }
+    }
+
+    private int EagerLoop(string source, Nome.Medium medium, System.IO.Stream file, bool streamed, byte[] src, Nome.Port.Cells ends, int rows, int a, int b, bool held, GenMemo memo, GenWindow w) {
         Nome.Pull.PlOpen(w.st);
         if (held) Nome.Pull.PlHold(w.st);
         while (Nome.Pull.PlPhase(w.st) < 3) {
@@ -1633,6 +1646,13 @@ public sealed class Engine {
         } else emitJob = WithEntropy(job);
         using var spill = OpenSpill();
         var emission = new Nome.Port.Emission(sink, new Nome.SpillAdapter(spill));
+        if (d.Gens.window != null) {
+            d.Gens.window.heldStore ??= new Nome.Port.HeldStore(spillOpen == null ? null : () => {
+                var h = spillOpen();
+                return h == null ? null : new Nome.SpillAdapter(h);
+            });
+            emission.Held = d.Gens.window.heldStore;
+        }
         var was = Nome.Port.InstallEmission(emission);
         int answer;
         try {

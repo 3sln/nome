@@ -2877,18 +2877,15 @@ func pjBlankRecheck(frags *port.Cells, links *port.Cells, results *port.Cells, s
 }
 
 func pjHeldSection(geo *port.Cells, held *port.Cells) int32 {
-	heldV := held.V
-	if int32(len(heldV)) == 0 {
+	if port.CellsLen(held) == 0 {
 		return 0
 	}
 	var at int32 = port.CellsLen(geo)
-	var i int32 = 0
+	port.CellsReserve(geo, (at+port.CellsLen(held))+2)
 	port.CellsPush(geo, pagectx.PcxHeldMarginMarker())
-	for i < int32(len(heldV)) {
-		port.CellsPush(geo, heldV[i])
-		i += 1
-	}
+	port.CellsAppend(geo, held, 0, port.CellsLen(held))
 	port.CellsPush(geo, at)
+	port.CellsRelease(held)
 	return 1
 }
 

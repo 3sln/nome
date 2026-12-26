@@ -2351,3 +2351,210 @@ page (`bb unit`, three languages); `pl-link-split` never refusing
   (EW7 (e)), float shapes (`pj-text-final-ok` -3) stay refused.
 * A paragraph longer than a window with links in it now has no cut inside
   it: such a window grows, and past twice a production window declines.
+
+## 21. The held pages' store and its bound (D1914, D1915)
+
+§17.4 left the held store's growth: D1902 kept every held page's record on
+the window's ninth writer arena `hs` until the last window, and D1910 found
+the windowed live peak to be about twice the records (816.2 MiB joint at
+30,312 ledger pages, 3.2x D1901's before held pages), not traced. This
+section traces it, takes the copy off, and bounds the held bytes on the
+embedder's spill. Probes, scripts and raw lines:
+[data/d1914](data/d1914/).
+
+### 21.1 The trace
+
+D1910's Rust probe, with a line at every growth of a mapped arena of 32 MiB
+or more (old and new storage, the cells kept, mapped bytes live at the
+step; `build.sh` with `TRACE=1`), on main b1c1a6dc0:
+
+* **The held store copies as it grows.** `hs` is the only arena that grows
+  past 32 MiB before the last window. Past 4 Mi cells an arena grows by a
+  quarter (`buf_reserve`, D1758), and a mapped arena takes fresh pages,
+  copies its cells and only then unmaps the old ones (`Buf::grow_to`,
+  D1895): the old and the new storage are live at once, 2.25x the old
+  room. At 10,724 pages the last step, 142.5 -> 178.2 MiB of storage
+  beside 28.4 MiB of window, IS the run's mapped peak (349.1 MiB). At
+  30,312 pages the step 278.4 -> 348.0 MiB reached 649.9 MiB.
+* **At 30,312 pages the last window adds the margin tape three times.** Its
+  `mg-held-pass` lays out every page's margin boxes into one tape (`all`,
+  grown to 109.4 MiB: 3.8 KB a ledger page), slices the held pages' part
+  into a second (`hmtape`, grown to 114.0) while the first is live, and
+  `pj-held-section` pushes that into `geo` (grown to 114.0 again) while the
+  second is live, each growing by a quarter with its copies. The mapped
+  peak, 696.6 MiB, is the store's 348.0 with two tapes and a step of the
+  third beside it (682.4 at the last traced step).
+
+So the "2x" was two things: the store's own copy (the peak at 10,724 pages)
+and, at 30,312, the last window's three margin tapes on top of the store.
+
+### 21.2 The store (D1914)
+
+* **The records are the render's, not a window arena's.** `ep-held-store`
+  builds a page's record as before (`nome.emitloop`: page, flip, left, box,
+  the `pairs` range, D1768's lowering state, the ctm stack, the resource
+  uses, the packed `dz-hold` prefix) and hands it to the host with
+  `held-put` (`nome.port`, new), which answers its number; `hs` keeps
+  only the index, three cells a page (record number, `pairs` range;
+  `ep-hx-stride`), and `ep-held-check` reads the index. `ep-held-finish`
+  reads each record back with `held-get` into one scratch arena, in page
+  order, and finishes it as D1902 did. A host with no held store answers
+  -1 and the held pages refuse (the count pass renders): every host has
+  one, so none does.
+* **The host keeps them in pieces that never move** (Go `port.HeldStore`,
+  Rust `port::HeldStore`, Java `Port.HeldStore`, C# `Port.HeldStore`): one
+  store a render, on the window loop's state (`genWindow`, `GenWindow`),
+  put on each window's emission (`Emission.Held`, `with_held`), in pieces
+  of 2^20 cells (4 MiB; a record larger than a piece gets its own), each
+  record whole in one piece, with its piece and offset in a host index.
+  Rust's pieces are mapped pages while a windowed render maps its arenas
+  (`Buf::fresh`, D1895), so they go back whole when the render ends. A
+  piece is never grown, so nothing is copied: the store's room is its
+  records plus at most one piece. NOT LOGIC: the cells are kin's; the
+  host only keeps them (kin has no arena of arenas, and a record list is
+  what this needs). Justified as host plumbing: four small stores, no
+  rule.
+* **The margin tape in one growth each** (`nome.margin`, `nome.projloop`).
+  `mg-tape-slice` reserves the slice's room before it copies
+  (`cells-reserve`, the header and the pages it takes), `mg-held-pass`
+  gives `all` back once both slices are cut, and `pj-held-section` reserves
+  `geo`'s room, appends the tape and gives it back. The tape is still made
+  twice (the whole and the held slice, then the slice and `geo`), but no
+  copy grows a quarter at a time beside them.
+* **Bytes.** None change: the records are the same cells, read in the same
+  order (below, 21.5).
+
+### 21.3 The held bytes (D1915)
+
+What a held page needs at the finish is the margin boxes' state (the
+lowering state and ctm stack the body left, its resource uses, its glyph
+range) and its settled deflate prefix. The prefix is the page's body
+already deflated with fixed codes, its open block's token bits and the few
+raw bytes after the cut (`dz-held-unwind`: no raw window, D1763): it is the
+page's content stream less its margin boxes, 4,040-5,703 cells (16-23 KB)
+a ledger page against the file's 15.9 KB a page at 10,724 pages and 12.7
+KB at 30,312 (fonts and objects included). There is no smaller form of it
+that `dz-finish` can complete byte for byte; holding the body undeflated
+would be larger, and re-laying it out at the last window is the count pass
+D1902 removed. So the held bytes are bounded by where they are kept:
+
+* **On the embedder's spill.** A render whose config has a spill opener
+  (BG1a's `Config.Spill`/`spill`, D1623) puts its held pages on ONE spill
+  the opener answers for the render, opened at its first held page and
+  closed (Go `io.Closer`, Rust drop, Java `Closeable`, C# `Dispose`) when
+  the window loop ends, four little-endian bytes a cell; only the index
+  (12-16 bytes a page on the host, 12 in kin) stays in memory. Each record is
+  read back once, at the last window. A spill that fails is `spill-failed`,
+  an error (the SDKs return errors and never panic). The opener already
+  says "where parked bytes may go", and SPEC's spill paragraph (BG1a)
+  already expected per-page records there; SPEC now names it (the held
+  pages' store, and the spill paragraph).
+* **In memory otherwise**, in the pieces above. The library still never
+  writes to disk unprompted (owner decision, 2026-12-10). No new setting:
+  a bound in bytes past which records spill would need a spill the
+  embedder gave anyway, so the opener is the switch.
+
+### 21.4 Measurements
+
+One render at a time (`run.sh`, `queue.sh`; D1910's probes, the Rust one
+with the growth trace, which prints a line a step and costs nothing
+measurable), each PDF streamed into a hasher. Main is b1c1a6dc0 (D1910,
+D1911); "store" is D1914's held store alone, "D1914" adds the margin tape's
+single growths. The machine was loaded (load 17-40), so compare
+instructions, not CPU seconds.
+
+| Pages | Host | Tree | Instr G | Heap peak MiB | Mapped peak MiB | Live (joint) MiB | Max RSS MiB | Footprint MiB | SHA-256 |
+|---:|---|---|---:|---:|---:|---:|---:|---:|---|
+| 10,724 | Rust | main | 2,615.1 | 61.8 | 349.1 | 409.9 | 378.0 | 377.3 | `6503765b` |
+| 10,724 | Rust | store | 2,610.1 | 61.8 | 280.2 | 334.1 | 383.2 | 343.0 | `6503765b` |
+| 10,724 | Rust | D1914 | 2,611.0 | 61.8 | 247.1 | 304.1 | 347.6 | 306.4 | `6503765b` |
+| 10,724 | Go | main | 4,936.1 | 503.9 | -- | 503.9 | 564.5 | 523.6 | `6503765b` |
+| 10,724 | Go | D1914 | 4,934.2 | 365.7 | -- | 365.7 | 452.2 | 424.6 | `6503765b` |
+| 30,312 | Rust | main | 5,350.1 | 120.6 | 696.6 | 816.2 | 827.5 | 788.6 | `d7dc510f` |
+| 30,312 | Rust | store | 5,351.8 | 121.1 | 681.1 | 801.2 | 830.4 | 788.0 | `d7dc510f` |
+| 30,312 | Rust | D1914 | 5,352.3 | 121.1 | 563.7 | 683.8 | 724.9 | 682.8 | `d7dc510f` |
+| 75,758 | Rust | main | 13,408.0 | 296.9 | 1,682.1 | 1,976.4 | 1,971.7 | 1,930.9 | `58114521` |
+| 75,758 | Rust | D1914 | 13,401.1 | 299.0 | 1,385.9 | 1,682.1 | 1,461.7 | 1,673.8 | `58114521` |
+
+* **Rust, 10,724 pages:** live -26% (409.9 -> 304.1 MiB), mapped -29%,
+  footprint -19%, RSS -8% (the copy's new storage was never all touched,
+  so RSS saw less of it than the mapped count), instructions -0.2%.
+* **Go, 10,724 pages:** heap peak -27% (503.9 -> 365.7 MiB), RSS -20%:
+  Go's held store was a slice that `append` grew with a copy, the old one
+  garbage until a collection, which the pieces take away too.
+* **Rust, 30,312 pages:** the store alone is -15 MiB (the copy step was not
+  at the peak, the margin tapes were); with the tape's single growths live
+  is -16% (816.2 -> 683.8), RSS -12%, footprint -13%, the same
+  instructions.
+* **Rust, 75,758 pages** (main is D1910's run): live -15% (1,976.4 ->
+  1,682.1), mapped -18%, RSS -26%, footprint -13%, the same instructions.
+* **The held cost a page.** The store holds 155.8 MiB at the last window's
+  start at 10,724 pages (0.0145 MiB a page, 18.0 rows a page) and 344.5 at
+  30,312 (0.0114, 12.8 rows a page), records and pieces: the 0.017
+  estimated in D1902 was the record at 1,977 pages. The windowed live peak
+  is now the source, the store and the last window: 0.028 MiB a page at
+  10,724 pages and 0.023 at 30,312 (D1910: 0.038 and 0.027), 3.6-4.4x
+  under 0.1. With an embedder's spill the store's part leaves memory.
+* **What is left above source + window + store** at 30,312 pages is the
+  last window's margin tape, made twice (all T pages' margin boxes, 109
+  MiB here, and its slice into `geo`): about 2 x 3.8 KB a page at the
+  peak.
+
+### 21.5 Bytes
+
+Every measurement above writes its size's file (one SHA-256 a size, main
+= store = D1914 = Go). `bb bglazy`'s eager rows: every ledger windowed =
+whole in every job form (object streams, AES-256, both, an attachment, the
+colour words), four hosts (eager 9 of 9, four hosts 22 of 22), the held
+store 4,040-5,703 cells a page. `bb limits held-spill`: windowed = whole
+with the held pages in memory and on a counting spill, four hosts. `bb
+eagerwin --loop` and the remote inventory, below (D1914's row).
+
+### 21.6 Guards and mutants
+
+* `bb bglazy` (D1903's bound, tightened): the held store at its largest at
+  most 6,144 cells a held page (was 8,192; the ledgers' pages hold
+  4,040-5,703, index included), and the window's own arena `hs` at most
+  three cells a page: the records are not in an arena that copies as it
+  grows. `nome.ObserveHeld` reports the index's cells beside the store's.
+* `bb limits` `held-growth` (D1914, Rust, whose mapped arenas the port
+  counts): 64 MiB of 16 KB records (a ledger page's) put through the port's
+  `held_put` into a render's held store under the windowed render's mapped
+  arenas, then each read back and checked: the mapped peak may pass what
+  stays mapped by under one piece (4 MiB), and the records must be mapped
+  (0.0 MiB over today).
+* `bb limits` `held-spill` (D1915, four hosts): a ledger of 160 requested
+  pages forced windowed is the whole render's bytes held in memory and on
+  a counting spill, the spill written to and every write read back once;
+  a failing spill is `refused:spill-failed`.
+
+Mutants, each with the tree committed first, through the real gates (M1,
+M3, M4 on the remote runners, one snapshot a mutant; M2 locally too):
+
+| Mutant | Gate | Result |
+|---|---|---|
+| M1: `nome.emitloop` as at b1c1a6dc0 (the records back in `hs`) | `bb bglazy` | RED: "the window's own held arena is 356924 cells for 64 pages, bound 3 a page: the records are back in an arena that copies as it grows" |
+| M2: Rust's held store one growing arena (`Buf::default`, every record in piece 0) | `bb limits held-growth` | RED: "the held store copies as it grows: ... the peak 32.0 MiB over that (under 4)" |
+| M3: Go's held store never opens the spill | `bb limits held-spill` | RED: go "held-not-spilled(<nil> writes=0 reads=0) no-error" |
+| M4: Java reads a spilled record one cell late | `bb limits held-spill` | RED: java "held-not-spilled(internal: writes=127 reads=1)" |
+
+M2 first ran against a `window-rss` check of two margin-free ledgers
+(mapped peak less the store's room, under a quarter of the store's growth),
+which PASSED the mutant: at ~1,200 pages the store's copy is a few MiB inside
+the window's own arenas' noise. That check was dropped for `held-growth`,
+which puts the copy alone on the scale. M4 first threw out of the Java
+scenario (an index out of range reading the shifted record); the scenario now
+reports an error as "held-not-spilled", as the other hosts did.
+
+### 21.7 What is left
+
+* The last window's margin tape (21.4): its pages could be laid out in
+  ranges into the held store's pieces instead of one tape copied into
+  `geo` -- a projection-to-emission channel besides `geo` -- or `geo` could
+  take the tape in place. About 2 x 3.8 KB a ledger page at the peak.
+* The store is read at the finish and then dropped with the window loop;
+  pieces could go back as their records are finished, if an emission were
+  known to run once (a face refill reruns it, R1).
+* The CLI has no spill option, so its held pages are always in memory
+  (`--spill-dir` would open a temporary file a render).
+* The generator windows (BG3) still take the count pass (§17.6).

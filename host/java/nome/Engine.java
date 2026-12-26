@@ -583,6 +583,9 @@ public final class Engine {
          * {@link Spill}, closed when the emission ends; a failure fails the
          * render with {@code spill-failed}. Null, the default, is
          * {@link Spill#memory()}: the library never writes to disk itself.
+         * A windowed render's held pages (D1915) go to one more spill it
+         * answers, opened at the first held page and closed when the render
+         * ends.
          */
         public Config spill(java.util.concurrent.Callable<Spill> open) {
             this.spill = open;
@@ -781,6 +784,9 @@ public final class Engine {
             // window (EW9, D1906, D1907).
             links = Port.newCells(),
             lbytes = Port.newCells();
+        // The render's held pages (D1914; on the embedder's spill, D1915),
+        // put on each window's emission and closed when the loop ends.
+        Port.HeldStore heldStore;
         // The job with the render's one entropy draw, from the first write window.
         Port.Cells job;
         Frame frame;
@@ -975,6 +981,14 @@ public final class Engine {
         var memo = new GenMemo();
         var w = new GenWindow();
         memo.window = w;
+        try {
+            return eagerLoop(source, medium, file, streamed, src, ends, rows, a, b, held, memo, w);
+        } finally {
+            if (w.heldStore != null) w.heldStore.close();
+        }
+    }
+
+    private int eagerLoop(String source, Medium medium, java.io.OutputStream file, boolean streamed, byte[] src, Port.Cells ends, int rows, int a, int b, boolean held, GenMemo memo, GenWindow w) {
         Pull.plOpen(w.st);
         if (held) Pull.plHold(w.st);
         while (Pull.plPhase(w.st) < 3) {
@@ -1536,7 +1550,17 @@ public final class Engine {
         Spill s = openSpill();
         int answer;
         try (s) {
-            Port.Emission was = Port.installEmission(new Port.Emission(sink, new SpillPort(s)));
+            Port.Emission emission = new Port.Emission(sink, new SpillPort(s));
+            if (d.gens.window != null) {
+                if (d.gens.window.heldStore == null)
+                    d.gens.window.heldStore = new Port.HeldStore(spill == null ? null : () -> {
+                        Spill h = spill.call();
+                        if (h == null) throw new java.io.IOException("the spill opener answered null");
+                        return new SpillPort(h);
+                    });
+                emission.held = d.gens.window.heldStore;
+            }
+            Port.Emission was = Port.installEmission(emission);
             try {
                 answer = d.emitFile(p, paint, pictures, bgBase, out, emitJob);
             } finally {

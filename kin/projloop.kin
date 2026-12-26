@@ -37,7 +37,7 @@
             [nome.kwtable :refer [kwt-positioned]]
             [nome.multicol :refer [mu-is-multicol]]
             [nome.pjwindow :refer [pw-unfold pw-prune pw-poison-cell pw-scrub pw-directory-open pw-directory-close pw-record pw-check pw-simple-text pw-restore pw-encode pw-plan pw-pages pw-reasons pw-count]]
-            [nome.lang :refer [I32 I64 i64 Blob Blobs Bytes Cells new-cells cells-trim new-bytes bytes-blob
+            [nome.lang :refer [I32 I64 i64 Blob Blobs Bytes Cells new-cells cells-trim cells-reserve new-bytes bytes-blob
                                bytes-len bytes-at bytes-push blobs-at blobs-len]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill cells-append cells-swap cells-release blob-u8 limit-of limit-breach]]
             [nome.cssvalues :refer [ctx-fill vp-width vp-height vp-set]]
@@ -2249,12 +2249,17 @@
 
 ;; D1902: the held pages' margin tape (`mg-held-pass`) after everything else
 ;; in `geo`: its marker, the tape, and the marker's place as the last cell.
-(defn ^I32 pj-held-section [^:mut ^Cells geo ^Cells held]
+;; D1914: in one growth, and the tape given back: it is every held page's
+;; margin boxes (3.8 KB a ledger page), and a quarter at a time `geo` was
+;; copied at each step with the tape beside it.
+(defn ^I32 pj-held-section [^:mut ^Cells geo ^:mut ^Cells held]
   (if (== (cells-len held) 0) (return 0))
-  (let [^I32 at (cells-len geo) ^:mut ^I32 i 0]
+  (let [^I32 at (cells-len geo)]
+    (cells-reserve geo (+ (+ at (cells-len held)) 2))
     (cells-push geo (pcx-held-margin-marker))
-    (while (< i (cells-len held)) (do (cells-push geo (cells-at held i)) (set i (+ i 1))))
+    (cells-append geo held 0 (cells-len held))
     (cells-push geo at)
+    (cells-release held)
     (return 1)))
 
 (defn ^I32 pj-run [^Cells boxes ^Cells kids ^:mut ^Cells nodes

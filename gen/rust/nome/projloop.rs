@@ -2679,18 +2679,16 @@ pub(crate) fn pj_blank_recheck(mut frags: &mut crate::port::Cells, mut links: &m
     }
     return made;
 }
-pub(crate) fn pj_held_section(mut geo: &mut crate::port::Cells, held: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pj_held_section(mut geo: &mut crate::port::Cells, mut held: &mut crate::port::Cells) -> i32 {
     if crate::port::cells_len(held) == 0 {
         return 0;
     }
     let at: i32 = crate::port::cells_len(geo);
-    let mut i: i32 = 0;
+    { let __want: i32 = ((at + crate::port::cells_len(held)) + 2); crate::port::cells_reserve(geo, __want); };
     crate::port::cells_push(geo, pcx_held_margin_marker());
-    while i < crate::port::cells_len(held) {
-        crate::port::cells_push(geo, crate::port::cells_at(held, i));
-        i += 1;
-    }
+    crate::port::cells_append(geo, held, 0, crate::port::cells_len(held));
     crate::port::cells_push(geo, at);
+    crate::port::cells_release(held);
     return 1;
 }
 pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, share: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, mut inline: i32, mut first_room: i32, mut next_room: i32, mode: i32, dir: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells, carry: i32, owned: i32, mut cursor_state: &mut crate::port::Cells, mut summary: &mut crate::port::Cells, mut pcarry: &mut crate::port::Cells) -> i32 {
