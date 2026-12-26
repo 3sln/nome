@@ -111,6 +111,14 @@ public sealed class Document {
         Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
         Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
         Nome.Port.NewCells()};
+    // The batched cascade's (EW10, D1912; kin's `cw-batch`): the `style`
+    // attributes' matches in position order, a batch's matches and their
+    // order, the packing's three tables, the batch state, and the registry
+    // the batches matched with (D1913's `PseudoRematch`).
+    private readonly Nome.Port.Cells[] cwb = {Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells()};
     // The link rectangles the text pass found (D956); the Go host has the rest.
     internal Nome.Port.Cells LinkRows = Nome.Port.NewCells();
     // WHICH PARAGRAPHS' BLOCK SIZE WAS `auto` before the text pass first
@@ -1509,6 +1517,43 @@ public sealed class Document {
         int mark = LazyMark >= 0 ? LazyMark : Nome.Dom.NodeCount(Nodes);
         int n = Nome.Cascadeloop.CwBeginAt(c[0], c[1], c[2], c[3], c[4], c[5],
             c[6], c[7], cdt, c[8], c[9], c[10], Nodes, Attrs, Text, Root, mark);
+        // EW10 (D1912): a list longer than one batch, a batch at a time; the
+        // Go half has why.
+        int batch = Nome.Cascadeloop.CwBatchSize(Nome.Port.CascadeBatch());
+        if (Nome.Cascadeloop.CwBatched(c[0], cwb[6], batch) == 1) {
+            Nome.Port.Cells[] b = cwb;
+            Nome.Cascadeloop.CwBatchBegin(b[6], b[0], c[9], Nodes, batch);
+            foreach (Nome.StyleSheet sh in Sheets) {
+                LayerArenas(sh.Origin);
+                Nome.Cascadeloop.CwSheetFacts(c[2], c[3], c[4], c[5], cdt, c[8],
+                    b[6], sh.Rules, sh.Decls, sh.Src, sh.Toks, sh.Owner,
+                    Ords[sh.Origin], sh.Applies, sh.Tree, sh.Origin, sh.Ctx);
+            }
+            for (int k = 0; k < Inline.Count; k++) {
+                Nome.StyleSheet istyle = Inline[k];
+                Nome.Cascadeloop.CwInline(c[0], b[0], c[2], c[3], c[4], c[5], cdt,
+                    istyle.Rules, istyle.Decls, istyle.Src, istyle.Toks, istyle.At,
+                    inlineEl[k]);
+            }
+            int n2 = Nome.Cascadeloop.CwBatchesBegin(c[0], c[5], b[0], b[3], Style);
+            int lo = 0;
+            while (lo < n2) {
+                int hi = Nome.Cascadeloop.CwBatchEnd(c[0], Nodes, b[6], lo);
+                for (int w = 0; w < Sheets.Count; w++) {
+                    Nome.StyleSheet sh = Sheets[w];
+                    Nome.Cascadeloop.CwSheetRange(c[0], b[1], c[2], b[6], sh.Rules,
+                        sh.Decls, sh.Sels, sh.Src, sh.Toks, sh.Applies, Nodes, Attrs,
+                        Text, SlotOf, reg, cq, sh.Tree, sh.Origin, w, lo, hi);
+                }
+                lo = Nome.Cascadeloop.CwBatch(c[0], c[1], c[2], c[3], c[4], c[5],
+                    c[6], Nodes, b[1], b[2], b[0], b[6], b[3], b[4], b[5], Style,
+                    lo, hi);
+            }
+            Nome.Cascadeloop.CwBatchesEnd(c[0], c[1], c[7], c[6], Nodes, b[6],
+                b[0], b[1], b[2], b[3], b[4], b[5], Style, StyleIndex);
+            cwb[7] = reg;
+            return;
+        }
         foreach (Nome.StyleSheet sh in Sheets) {
             LayerArenas(sh.Origin);
             Nome.Cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5], cdt,
@@ -1592,11 +1637,37 @@ public sealed class Document {
         }
         var made = Nome.Port.NewCells();
         if (Nome.Port.CellsLen(cw[0]) > 0) {
-            Nome.Cascadeloop.CwPseudo(cw[0], cw[1], cw[2], cw[3], cw[4], cw[5],
-                cw[7], cw[6], made, code);
+            if (Nome.Cascadeloop.CwPseudoDropped(cwb[6], code) == 1) {
+                made = PseudoRematch(code);
+            } else {
+                Nome.Cascadeloop.CwPseudo(cw[0], cw[1], cw[2], cw[3], cw[4], cw[5],
+                    cw[7], cw[6], made, code);
+            }
         }
         pstyle[code] = made;
         return made;
+    }
+
+    // A footnote pseudo-element's whole arena on a document whose batched
+    // cascade kept its matches only where a footnote can be (D1913); see the
+    // Go host's `pseudoRematch`.
+    private Nome.Port.Cells PseudoRematch(int code) {
+        var outc = Nome.Port.NewCells();
+        Nome.Port.Cells[] c = cw, b = cwb;
+        int n = Nome.Cascadeloop.CwElCount(c[0]);
+        int lo = 0;
+        while (lo < n) {
+            int hi = Nome.Cascadeloop.CwBatchEnd(c[0], Nodes, b[6], lo);
+            for (int w = 0; w < Sheets.Count; w++) {
+                Nome.StyleSheet sh = Sheets[w];
+                Nome.Cascadeloop.CwSheetRange(c[0], b[1], c[2], b[6], sh.Rules,
+                    sh.Decls, sh.Sels, sh.Src, sh.Toks, sh.Applies, Nodes, Attrs, Text,
+                    SlotOf, b[7], cq, sh.Tree, sh.Origin, w, lo, hi);
+            }
+            lo = Nome.Cascadeloop.CwPseudoBatch(c[0], b[1], b[2], c[2], c[3], c[4],
+                c[5], c[6], outc, code, lo, hi);
+        }
+        return outc;
     }
 
     // WHAT THE CASCADE DECIDED for a property on one of an element's

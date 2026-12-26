@@ -12,6 +12,7 @@ use crate::nome::propname::*;
 use crate::nome::props::*;
 use crate::nome::selectors::*;
 use crate::nome::sheet::*;
+use crate::nome::tags::*;
 use crate::nome::values::*;
 use crate::nome::wm::*;
 
@@ -1279,4 +1280,167 @@ fn test_an_uneven_directory_finds_each_rows_element() {
         e2 += 1;
     }
     crate::port::assert_eq(bad2, 0, "every lookup the dense arena's row");
+}
+pub(crate) fn lt_wm_doc(nodes: &mut crate::port::Cells) -> i32 {
+    // 0 document > 1 html > 2 head, 3 body > 4 p, then 5 aside > 6 span
+    // AFTER the body (an XML document keeps one there): positions 0..5.
+    let d: i32 = new_node(nodes, nk_document(), 0, 0);
+    let html: i32 = new_node(nodes, nk_element(), 0, 0);
+    let head: i32 = new_node(nodes, nk_element(), 0, 0);
+    let body: i32 = new_node(nodes, nk_element(), 0, 0);
+    let p: i32 = new_node(nodes, nk_element(), 0, 0);
+    let aside: i32 = new_node(nodes, nk_element(), 0, 0);
+    let span: i32 = new_node(nodes, nk_element(), 0, 0);
+    node_put(nodes, html, nf_tag(), tag_html());
+    node_put(nodes, head, nf_tag(), tag_head());
+    node_put(nodes, body, nf_tag(), tag_body());
+    node_put(nodes, p, nf_tag(), tag_p());
+    node_put(nodes, aside, nf_tag(), tag_aside());
+    node_put(nodes, span, nf_tag(), tag_span());
+    node_put(nodes, html, nf_ns(), ns_html());
+    node_put(nodes, body, nf_ns(), ns_html());
+    append_child(nodes, d, html);
+    append_child(nodes, html, head);
+    append_child(nodes, html, body);
+    append_child(nodes, body, p);
+    append_child(nodes, html, aside);
+    append_child(nodes, aside, span);
+    return d;
+}
+pub(crate) fn lt_wm_facts(cdr: &mut crate::port::Cells, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells) -> i32 {
+    // Declaration 0 `writing-mode: vertical-lr` (the html's), 1
+    // `vertical-rl` (the body's), 2 `direction: rtl` (the body's).
+    let au: i32 = cc_rank(or_author(), 0, 0, 0, 5);
+    crate::port::cells_push(cdb, 0);
+    crate::port::cells_push(cdx, -1);
+    crate::port::cells_push(cdx, wm_vertical_lr());
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, -1);
+    crate::port::cells_push(cdx, wm_vertical_rl());
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, -1);
+    crate::port::cells_push(cdx, wm_rtl());
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
+    lt_decl(cdr, prop_writing_mode(), 0, au, or_author());
+    lt_decl(cdr, prop_writing_mode(), 1, au, or_author());
+    return lt_decl(cdr, prop_direction(), 2, au, or_author());
+}
+pub(crate) fn lt_wm_match(cmt: &mut crate::port::Cells, lo: i32, hi: i32) -> i32 {
+    // The fixture's matches of positions [lo, hi): the html's
+    // declaration 0, the body's 1 and 2.
+    if (lo <= 0) && (hi > 0) {
+        lt_match(cmt, 0, -1, 0, 1, 0);
+    }
+    if (lo <= 2) && (hi > 2) {
+        lt_match(cmt, 2, -1, 1, 2, 0);
+    }
+    return crate::port::cells_len(cmt);
+}
+#[test]
+fn test_a_batch_ends_at_its_size_and_the_roots_reaches_the_body() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cel: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cbs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cin: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    lt_wm_doc(nodes);
+    lt_begin(nodes, cel, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    crate::port::assert_eq(cw_batch_size(0), cw_batch_default(), "no poke: the default");
+    crate::port::assert_eq(cw_batch_size(3), 3, "a poke: its size");
+    crate::port::cells_push(cbs, 9);
+    crate::port::assert_eq(cw_batched(cel, cbs, 5), 1, "six elements are more than one batch of five");
+    crate::port::assert_eq(crate::port::cells_len(cbs), 1, "and an earlier state is the batches' to reset");
+    crate::port::assert_eq(cw_batched(cel, cbs, 6), 0, "but one batch of six");
+    crate::port::assert_eq(crate::port::cells_len(cbs), 0, "which empties an earlier batched cascade's state");
+    crate::port::cells_push(kp, 7);
+    cw_batch_begin(cbs, cin, kp, nodes, 1);
+    crate::port::assert_eq(crate::port::cells_len(kp), 0, "nothing kept for a replay");
+    crate::port::assert_eq(cw_batch_end(cel, nodes, cbs, 0), 3, "the root's batch of one reaches the body at position 2");
+    crate::port::assert_eq(cw_batch_end(cel, nodes, cbs, 3), 4, "then one position a batch");
+    crate::port::assert_eq(cw_batch_end(cel, nodes, cbs, 5), 6, "and the last ends the list");
+    cw_batch_begin(cbs, cin, kp, nodes, 4);
+    crate::port::assert_eq(cw_batch_end(cel, nodes, cbs, 0), 4, "a batch past the body ends at its size");
+    crate::port::assert_eq(cw_batch_end(cel, nodes, cbs, 4), 6, "the list's end, not past it");
+}
+#[test]
+fn test_batched_writing_modes_are_the_whole_lists() {
+    // The whole list: modes, then the principal (the root takes the
+    // body's). Batched, for every batch size: the same table -- the
+    // head in the root's batch and the aside (a root child after the
+    // body, in a later batch) both inheriting the root's OWN mode, the
+    // p (in a batch after its parent's) the body's, the span the
+    // aside's.
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cel: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cmt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cpp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cwm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cor: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut size: i32 = 1;
+    lt_wm_doc(nodes);
+    lt_begin(nodes, cel, cmt, cdr, cdx, cdb, cpp, cwm, cor);
+    lt_wm_facts(cdr, cdx, cdb);
+    lt_wm_match(cmt, 0, 6);
+    cw_order(cmt, cor, 0, 6);
+    cw_modes(cel, cmt, cdr, cdx, cdb, cor, cwm, nodes, 0, 6);
+    crate::port::assert_eq(cw_principal(cwm, nodes), 3, "the body gives the root its mode");
+    crate::port::assert_eq(crate::port::cells_at(cwm, 2), wm_vertical_rl(), "the root's used mode, the body's");
+    crate::port::assert_eq(crate::port::cells_at(cwm, 3), wm_rtl(), "and direction");
+    crate::port::assert_eq(crate::port::cells_at(cwm, 4), wm_vertical_lr(), "the head: the root's own");
+    crate::port::assert_eq(crate::port::cells_at(cwm, 10), wm_vertical_lr(), "the aside: the root's own");
+    crate::port::assert_eq(crate::port::cells_at(cwm, 8), wm_vertical_rl(), "the p: the body's");
+    crate::port::assert_eq(crate::port::cells_at(cwm, 12), wm_vertical_lr(), "the span: the aside's");
+    while size <= 7 {
+        let bcel: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let bcmt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let bcdr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let bcdx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let bcdb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let bcpp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let bcwm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let bcor: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let cin: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let cbm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let cbo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let cph: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let cpk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let cpc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let cbs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let style: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut lo: i32 = 0;
+        let mut bad: i32 = 0;
+        let mut i: i32 = 0;
+        lt_begin(nodes, bcel, bcmt, bcdr, bcdx, bcdb, bcpp, bcwm, bcor);
+        cw_batch_begin(cbs, cin, &mut crate::port::Cells::new(), nodes, size);
+        lt_wm_facts(bcdr, bcdx, bcdb);
+        cw_batches_begin(bcel, bcpp, cin, cph, style);
+        while lo < 6 {
+            let hi: i32 = cw_batch_end(bcel, nodes, cbs, lo);
+            lt_wm_match(cbm, lo, hi);
+            lo = cw_batch(bcel, bcmt, bcdr, bcdx, bcdb, bcpp, bcwm, nodes, cbm, cbo, cin, cbs, cph, cpk, cpc, style, lo, hi);
+        }
+        cw_batches_end(bcel, bcmt, bcor, bcwm, nodes, cbs, cin, cbm, cbo, cph, cpk, cpc, style, index);
+        crate::port::assert_eq(crate::port::cells_len(bcwm), crate::port::cells_len(cwm), "as many cells");
+        while i < crate::port::cells_len(cwm) {
+            if crate::port::cells_at(bcwm, i) != crate::port::cells_at(cwm, i) {
+                bad += 1;
+            }
+            i += 1;
+        }
+        crate::port::assert_eq(bad, 0, "the writing modes, cell for cell");
+        size += 1;
+    }
 }

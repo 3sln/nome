@@ -1567,6 +1567,41 @@ public final class Document {
         int mark = lazyMark >= 0 ? lazyMark : Dom.nodeCount(nodes);
         int n = Cascadeloop.cwBeginAt(c[0], c[1], c[2], c[3], c[4], c[5],
             c[6], c[7], cdt, c[8], c[9], c[10], nodes, attrs, text, root, mark);
+        // EW10 (D1912): a list longer than one batch, a batch at a time; the
+        // Go half has why.
+        int batch = Cascadeloop.cwBatchSize(Port.cascadeBatch());
+        if (Cascadeloop.cwBatched(c[0], cwb[6], batch) == 1) {
+            Port.Cells[] b = cwb;
+            Cascadeloop.cwBatchBegin(b[6], b[0], c[9], nodes, batch);
+            for (StyleSheet sh : sheets) {
+                layerArenas(sh.origin);
+                Cascadeloop.cwSheetFacts(c[2], c[3], c[4], c[5], cdt, c[8], b[6],
+                    sh.rules, sh.decls, sh.src, sh.toks, sh.owner,
+                    ords.get(sh.origin), sh.applies, sh.tree, sh.origin, sh.ctx);
+            }
+            for (int k = 0; k < inline.size(); k++) {
+                StyleSheet is = inline.get(k);
+                Cascadeloop.cwInline(c[0], b[0], c[2], c[3], c[4], c[5], cdt,
+                    is.rules, is.decls, is.src, is.toks, is.at, inlineEl.get(k));
+            }
+            int n2 = Cascadeloop.cwBatchesBegin(c[0], c[5], b[0], b[3], style);
+            int lo = 0;
+            while (lo < n2) {
+                int hi = Cascadeloop.cwBatchEnd(c[0], nodes, b[6], lo);
+                for (int w = 0; w < sheets.size(); w++) {
+                    StyleSheet sh = sheets.get(w);
+                    Cascadeloop.cwSheetRange(c[0], b[1], c[2], b[6], sh.rules,
+                        sh.decls, sh.sels, sh.src, sh.toks, sh.applies, nodes,
+                        attrs, text, slotOf, reg, cq, sh.tree, sh.origin, w, lo, hi);
+                }
+                lo = Cascadeloop.cwBatch(c[0], c[1], c[2], c[3], c[4], c[5], c[6],
+                    nodes, b[1], b[2], b[0], b[6], b[3], b[4], b[5], style, lo, hi);
+            }
+            Cascadeloop.cwBatchesEnd(c[0], c[1], c[7], c[6], nodes, b[6], b[0],
+                b[1], b[2], b[3], b[4], b[5], style, styleIndex);
+            cwb[7] = reg;
+            return;
+        }
         for (StyleSheet sh : sheets) {
             layerArenas(sh.origin);
             Cascadeloop.cwSheet(c[0], c[1], c[2], c[3], c[4], c[5], cdt,
@@ -1661,6 +1696,13 @@ public final class Document {
         Port.newCells(), Port.newCells(), Port.newCells(),
         Port.newCells(), Port.newCells(), Port.newCells(),
         Port.newCells()};
+    /// The batched cascade's (EW10, D1912; kin's `cw-batch`): the `style`
+    /// attributes' matches in position order, a batch's matches and their
+    /// order, the packing's three tables, the batch state, and the registry
+    /// the batches matched with (D1913's `pseudoRematch`).
+    private final Port.Cells[] cwb = {Port.newCells(), Port.newCells(),
+        Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(),
+        Port.newCells(), Port.newCells()};
     // The link rectangles the text pass found (D956); the Go host has the rest.
     Port.Cells linkRows = Port.newCells();
     // WHICH PARAGRAPHS' BLOCK SIZE WAS `auto` before the text pass first
@@ -1939,11 +1981,37 @@ public final class Document {
         }
         Port.Cells made = Port.newCells();
         if (Port.cellsLen(cw[0]) > 0) {
-            Cascadeloop.cwPseudo(cw[0], cw[1], cw[2], cw[3], cw[4], cw[5],
-                cw[7], cw[6], made, code);
+            if (Cascadeloop.cwPseudoDropped(cwb[6], code) == 1) {
+                made = pseudoRematch(code);
+            } else {
+                Cascadeloop.cwPseudo(cw[0], cw[1], cw[2], cw[3], cw[4], cw[5],
+                    cw[7], cw[6], made, code);
+            }
         }
         pstyle.put(code, made);
         return made;
+    }
+
+    /// A footnote pseudo-element's whole arena on a document whose batched
+    /// cascade kept its matches only where a footnote can be (D1913); see
+    /// the Go host's `pseudoRematch`.
+    private Port.Cells pseudoRematch(int code) {
+        Port.Cells out = Port.newCells();
+        Port.Cells[] c = cw, b = cwb;
+        int n = Cascadeloop.cwElCount(c[0]);
+        int lo = 0;
+        while (lo < n) {
+            int hi = Cascadeloop.cwBatchEnd(c[0], nodes, b[6], lo);
+            for (int w = 0; w < sheets.size(); w++) {
+                StyleSheet sh = sheets.get(w);
+                Cascadeloop.cwSheetRange(c[0], b[1], c[2], b[6], sh.rules, sh.decls,
+                    sh.sels, sh.src, sh.toks, sh.applies, nodes, attrs, text, slotOf,
+                    b[7], cq, sh.tree, sh.origin, w, lo, hi);
+            }
+            lo = Cascadeloop.cwPseudoBatch(c[0], b[1], b[2], c[2], c[3], c[4], c[5],
+                c[6], out, code, lo, hi);
+        }
+        return out;
     }
 
     /// WHAT THE CASCADE DECIDED for a property on one of an element's

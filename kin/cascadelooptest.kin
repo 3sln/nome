@@ -46,7 +46,7 @@
             [nome.test :refer [deftest assert-eq assert-that new-cells
                                text-blob]]
             [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set blob-u8]]
-            [nome.dom :refer [new-node append-child node-put nf-shadow nf-ns ns-svg node-at nf-attrs
+            [nome.dom :refer [new-node append-child node-put nf-shadow nf-ns ns-svg node-at nf-attrs nf-tag ns-html
                               nk-element nk-text nk-document nk-shadow
                               nk-comment add-attr]]
             [nome.csstokens :refer [css-tokenize]]
@@ -80,12 +80,16 @@
                                       cw-bucket-head cw-merge cw-page-sheet
                                       cw-page-geometry cw-sheet-texts cw-sheet-texts-mode
                                       cw-texts-begin cw-kept-stamp
-                                      cw-kept-find cw-kept-replay cw-release-working]]
+                                      cw-kept-find cw-kept-replay cw-release-working
+                                      cw-batch-begin cw-batches-begin cw-batch-end
+                                      cw-batch cw-batches-end cw-principal
+                                      cw-batched cw-batch-size cw-batch-default]]
+            [nome.tags :refer [tag-html tag-body tag-head tag-p tag-aside tag-span]]
             [nome.sheet :refer [build]]
             [nome.pagectx :refer [pcx-geo-inline-field pcx-geo-room-field]]
             [nome.layers :refer [ly-scan ly-order]]
 
-            [kin.lang :refer [defn return let set while if do comment or
+            [kin.lang :refer [defn return let set while if do comment or and
                               + - * < > <= >= == != quot rem]]))
 
 (defn ^I32 lt-doc [^Cells nodes]
@@ -1234,3 +1238,134 @@
                 (set p (+ p 1))))
           (set e2 (+ e2 1))))
       (assert-eq bad2 0 "every lookup the dense arena's row"))))
+
+
+;; EW10 (D1912): THE CASCADE A BATCH AT A TIME. `bb cascade` and `bb computed`
+;; hold every arena of a batched cascade (batches of 1, 2, 3 and 7 positions)
+;; to the whole list's on every case; these are the two claims the batch loop
+;; adds on its own, on a document built to separate them: where a batch ends,
+;; and the writing mode -- the one value a batch reads from an earlier one.
+
+(defn ^I32 lt-wm-doc [^Cells nodes]
+  (comment "0 document > 1 html > 2 head, 3 body > 4 p, then 5 aside > 6 span")
+  (comment "AFTER the body (an XML document keeps one there): positions 0..5.")
+  (let [^I32 d (new-node nodes (nk-document) 0 0)
+        ^I32 html (new-node nodes (nk-element) 0 0)
+        ^I32 head (new-node nodes (nk-element) 0 0)
+        ^I32 body (new-node nodes (nk-element) 0 0)
+        ^I32 p (new-node nodes (nk-element) 0 0)
+        ^I32 aside (new-node nodes (nk-element) 0 0)
+        ^I32 span (new-node nodes (nk-element) 0 0)]
+    (node-put nodes html (nf-tag) (tag-html))
+    (node-put nodes head (nf-tag) (tag-head))
+    (node-put nodes body (nf-tag) (tag-body))
+    (node-put nodes p (nf-tag) (tag-p))
+    (node-put nodes aside (nf-tag) (tag-aside))
+    (node-put nodes span (nf-tag) (tag-span))
+    (node-put nodes html (nf-ns) (ns-html))
+    (node-put nodes body (nf-ns) (ns-html))
+    (append-child nodes d html)
+    (append-child nodes html head)
+    (append-child nodes html body)
+    (append-child nodes body p)
+    (append-child nodes html aside)
+    (append-child nodes aside span)
+    (return d)))
+
+(defn ^I32 lt-wm-facts [^Cells cdr ^Cells cdx ^Cells cdb]
+  (comment "Declaration 0 `writing-mode: vertical-lr` (the html's), 1")
+  (comment "`vertical-rl` (the body's), 2 `direction: rtl` (the body's).")
+  (let [^I32 au (cc-rank (or-author) 0 0 0 5)]
+    (cells-push cdb 0)
+    (cells-push cdx -1) (cells-push cdx (wm-vertical-lr))
+    (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0)
+    (cells-push cdx -1) (cells-push cdx (wm-vertical-rl))
+    (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0)
+    (cells-push cdx -1) (cells-push cdx (wm-rtl))
+    (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0)
+    (lt-decl cdr (prop-writing-mode) 0 au (or-author))
+    (lt-decl cdr (prop-writing-mode) 1 au (or-author))
+    (return (lt-decl cdr (prop-direction) 2 au (or-author)))))
+
+(defn ^I32 lt-wm-match [^Cells cmt ^I32 lo ^I32 hi]
+  (comment "The fixture's matches of positions [lo, hi): the html's")
+  (comment "declaration 0, the body's 1 and 2.")
+  (if (and (<= lo 0) (> hi 0))
+    (lt-match cmt 0 -1 0 1 0))
+  (if (and (<= lo 2) (> hi 2))
+    (lt-match cmt 2 -1 1 2 0))
+  (return (cells-len cmt)))
+
+(deftest test-a-batch-ends-at-its-size-and-the-roots-reaches-the-body
+  (let [^Cells nodes (new-cells) ^Cells cel (new-cells) ^Cells cbs (new-cells)
+        ^Cells cin (new-cells) ^Cells kp (new-cells)]
+    (lt-wm-doc nodes)
+    (lt-begin nodes cel (new-cells) (new-cells) (new-cells) (new-cells)
+              (new-cells) (new-cells) (new-cells))
+    (assert-eq (cw-batch-size 0) (cw-batch-default) "no poke: the default")
+    (assert-eq (cw-batch-size 3) 3 "a poke: its size")
+    (cells-push cbs 9)
+    (assert-eq (cw-batched cel cbs 5) 1 "six elements are more than one batch of five")
+    (assert-eq (cells-len cbs) 1 "and an earlier state is the batches' to reset")
+    (assert-eq (cw-batched cel cbs 6) 0 "but one batch of six")
+    (assert-eq (cells-len cbs) 0 "which empties an earlier batched cascade's state")
+    (cells-push kp 7)
+    (cw-batch-begin cbs cin kp nodes 1)
+    (assert-eq (cells-len kp) 0 "nothing kept for a replay")
+    (assert-eq (cw-batch-end cel nodes cbs 0) 3
+               "the root's batch of one reaches the body at position 2")
+    (assert-eq (cw-batch-end cel nodes cbs 3) 4 "then one position a batch")
+    (assert-eq (cw-batch-end cel nodes cbs 5) 6 "and the last ends the list")
+    (cw-batch-begin cbs cin kp nodes 4)
+    (assert-eq (cw-batch-end cel nodes cbs 0) 4 "a batch past the body ends at its size")
+    (assert-eq (cw-batch-end cel nodes cbs 4) 6 "the list's end, not past it")))
+
+(deftest test-batched-writing-modes-are-the-whole-lists
+  (comment "The whole list: modes, then the principal (the root takes the")
+  (comment "body's). Batched, for every batch size: the same table -- the")
+  (comment "head in the root's batch and the aside (a root child after the")
+  (comment "body, in a later batch) both inheriting the root's OWN mode, the")
+  (comment "p (in a batch after its parent's) the body's, the span the")
+  (comment "aside's.")
+  (let [^Cells nodes (new-cells) ^Cells cel (new-cells) ^Cells cmt (new-cells)
+        ^Cells cdr (new-cells) ^Cells cdx (new-cells) ^Cells cdb (new-cells)
+        ^Cells cpp (new-cells) ^Cells cwm (new-cells) ^Cells cor (new-cells)
+        ^:mut ^I32 size 1]
+    (lt-wm-doc nodes)
+    (lt-begin nodes cel cmt cdr cdx cdb cpp cwm cor)
+    (lt-wm-facts cdr cdx cdb)
+    (lt-wm-match cmt 0 6)
+    (cw-order cmt cor 0 6)
+    (cw-modes cel cmt cdr cdx cdb cor cwm nodes 0 6)
+    (assert-eq (cw-principal cwm nodes) 3 "the body gives the root its mode")
+    (assert-eq (cells-at cwm 2) (wm-vertical-rl) "the root's used mode, the body's")
+    (assert-eq (cells-at cwm 3) (wm-rtl) "and direction")
+    (assert-eq (cells-at cwm 4) (wm-vertical-lr) "the head: the root's own")
+    (assert-eq (cells-at cwm 10) (wm-vertical-lr) "the aside: the root's own")
+    (assert-eq (cells-at cwm 8) (wm-vertical-rl) "the p: the body's")
+    (assert-eq (cells-at cwm 12) (wm-vertical-lr) "the span: the aside's")
+    (while (<= size 7)
+      (let [^Cells bcel (new-cells) ^Cells bcmt (new-cells) ^Cells bcdr (new-cells)
+            ^Cells bcdx (new-cells) ^Cells bcdb (new-cells) ^Cells bcpp (new-cells)
+            ^Cells bcwm (new-cells) ^Cells bcor (new-cells)
+            ^Cells cin (new-cells) ^Cells cbm (new-cells) ^Cells cbo (new-cells)
+            ^Cells cph (new-cells) ^Cells cpk (new-cells) ^Cells cpc (new-cells)
+            ^Cells cbs (new-cells) ^Cells style (new-cells) ^Cells index (new-cells)
+            ^:mut ^I32 lo 0 ^:mut ^I32 bad 0 ^:mut ^I32 i 0]
+        (lt-begin nodes bcel bcmt bcdr bcdx bcdb bcpp bcwm bcor)
+        (cw-batch-begin cbs cin (new-cells) nodes size)
+        (lt-wm-facts bcdr bcdx bcdb)
+        (cw-batches-begin bcel bcpp cin cph style)
+        (while (< lo 6)
+          (let [^I32 hi (cw-batch-end bcel nodes cbs lo)]
+            (lt-wm-match cbm lo hi)
+            (set lo (cw-batch bcel bcmt bcdr bcdx bcdb bcpp bcwm nodes cbm cbo cin
+                              cbs cph cpk cpc style lo hi))))
+        (cw-batches-end bcel bcmt bcor bcwm nodes cbs cin cbm cbo cph cpk cpc
+                        style index)
+        (assert-eq (cells-len bcwm) (cells-len cwm) "as many cells")
+        (while (< i (cells-len cwm))
+          (do (if (!= (cells-at bcwm i) (cells-at cwm i)) (set bad (+ bad 1)))
+              (set i (+ i 1))))
+        (assert-eq bad 0 "the writing modes, cell for cell")
+        (set size (+ size 1))))))

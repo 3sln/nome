@@ -2582,6 +2582,11 @@ pub struct Document {
     /// and the pseudo-elements' passes that read its matches; the Go half
     /// names them.
     cw: [port::Cells; 11],
+    /// The batched cascade's (EW10, D1912; kin's `cw-batch`): the `style`
+    /// attributes' matches in position order, a batch's matches and their
+    /// order, the packing's three tables, the batch state, and the registry
+    /// the batches matched with (D1913's `pseudo_rematch`).
+    cwb: [port::Cells; 8],
     /// Every declaration's text, kept as each sheet is handed in
     /// (`cw-sheet-texts`, D1106) -- what `nome.substitute` reads.
     cdt: Vec<u8>,
@@ -2726,6 +2731,7 @@ impl Document {
             boxes: None,
             resolved: false,
             cw: Default::default(),
+            cwb: Default::default(),
             cdt: Vec::new(),
             link_rows: port::Cells::new(),
             auto_block: port::Cells::new(),
@@ -4517,6 +4523,41 @@ impl Engine {
         let n = cascadeloop::cw_begin_at(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor,
                                       &mut d.cdt, cpg, ckp, ckn, &mut d.nodes,
                                       &mut d.attrs, &mut d.text, d.root, mark);
+        // EW10 (D1912): a list longer than one batch, a batch at a time; the
+        // Go half has why.
+        let batch = cascadeloop::cw_batch_size(port::cascade_batch());
+        let [cin, cbm, cbo, cph, cpk, cpc, cbs, creg] = &mut d.cwb;
+        if cascadeloop::cw_batched(cel, cbs, batch) == 1 {
+            cascadeloop::cw_batch_begin(cbs, cin, ckp, &mut d.nodes, batch);
+            for i in 0..d.sheets.len() {
+                let Sheet { src, rules, decls, toks, owner, applies, origin, ctx, tree, .. } = &mut d.sheets[i];
+                let oi = d.ords.iter().position(|(o, _)| o == origin).unwrap();
+                cascadeloop::cw_sheet_facts(cdr, cdx, cdb, cpp, &mut d.cdt, cpg, cbs, rules,
+                    decls, src, toks, owner, &mut d.ords[oi].1, applies, *tree, *origin, *ctx);
+            }
+            for k in 0..d.inline.len() {
+                let Sheet { src, rules, decls, toks, at, .. } = &mut d.inline[k];
+                cascadeloop::cw_inline(cel, cin, cdr, cdx, cdb, cpp, &mut d.cdt,
+                                       rules, decls, src, toks, *at, inline_el[k]);
+            }
+            let n = cascadeloop::cw_batches_begin(cel, cpp, cin, cph, &mut d.style);
+            let mut lo = 0;
+            while lo < n {
+                let hi = cascadeloop::cw_batch_end(cel, &mut d.nodes, cbs, lo);
+                for w in 0..d.sheets.len() {
+                    let Sheet { src, rules, decls, sels, toks, applies, origin, tree, .. } = &mut d.sheets[w];
+                    cascadeloop::cw_sheet_range(cel, cbm, cdr, cbs, rules, decls, sels, src, toks,
+                        applies, &mut d.nodes, &mut d.attrs, &mut d.text, &mut d.slot_of, &mut reg,
+                        &mut d.cq, *tree, *origin, w as i32, lo, hi);
+                }
+                lo = cascadeloop::cw_batch(cel, cmt, cdr, cdx, cdb, cpp, cwm, &mut d.nodes, cbm,
+                    cbo, cin, cbs, cph, cpk, cpc, &mut d.style, lo, hi);
+            }
+            cascadeloop::cw_batches_end(cel, cmt, cor, cwm, &mut d.nodes, cbs, cin, cbm, cbo,
+                cph, cpk, cpc, &mut d.style, &mut d.style_index);
+            *creg = reg;
+            return;
+        }
         for i in 0..d.sheets.len() {
             let Sheet {
                 src, rules, decls, sels, toks, owner, applies, origin, ctx,
@@ -4571,7 +4612,9 @@ impl Document {
 
     /// D1888, D1889: how many cells the style arena, its index (and that
     /// index's chain heads) and the computed-text table hold now, the style
-    /// rows and the nodes -- the Go host's `CascadeArenas` -- for
+    /// rows and the nodes, and (D1912, D1913) the batched cascade's batches,
+    /// its batch peak and the pseudo-elements' matches kept -- the Go host's
+    /// `CascadeArenas` -- for
     /// `bb limits memory-arenas`. Not part of the supported API.
     #[doc(hidden)]
     pub fn cascade_arenas(&mut self) -> Vec<(&'static str, i64)> {
@@ -4587,6 +4630,11 @@ impl Document {
             ("style-rows", computed::sv_count(&mut self.style) as i64),
             ("rows", port::cells_len(&mut self.ut_rows) as i64),
             ("nodes", dom::node_count(&mut self.nodes) as i64),
+            // D1912, D1913: the batched cascade's batches, the most cells one
+            // batch's working arenas held, and the pseudo-elements' matches kept.
+            ("batches", cascadeloop::cw_batch_stat(&mut self.cwb[6], 5) as i64),
+            ("batch-peak", cascadeloop::cw_batch_stat(&mut self.cwb[6], 6) as i64),
+            ("pseudo-matches", port::cells_len(&mut self.cw[1]) as i64),
         ]
     }
 
@@ -5418,12 +5466,39 @@ impl Document {
     fn pseudo_cascade(&mut self, code: i32) {
         let mut arena = port::Cells::new();
         if port::cells_len(&self.cw[0]) > 0 {
-            let [cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, _, _, _] = &mut self.cw;
-            cascadeloop::cw_pseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm,
-                                   &mut arena, code);
+            if cascadeloop::cw_pseudo_dropped(&mut self.cwb[6], code) == 1 {
+                arena = self.pseudo_rematch(code);
+            } else {
+                let [cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, _, _, _] = &mut self.cw;
+                cascadeloop::cw_pseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm,
+                                       &mut arena, code);
+            }
         }
         self.pstyle.retain(|(c, _)| *c != code);
         self.pstyle.push((code, arena));
+    }
+
+    /// A footnote pseudo-element's whole arena on a document whose batched
+    /// cascade kept its matches only where a footnote can be (D1913); see
+    /// the Go host's `pseudoRematch`.
+    fn pseudo_rematch(&mut self, code: i32) -> port::Cells {
+        let mut out = port::Cells::new();
+        let [cel, _, cdr, cdx, cdb, cpp, cwm, _, _, _, _] = &mut self.cw;
+        let [_, cbm, cbo, _, _, _, cbs, creg] = &mut self.cwb;
+        let n = cascadeloop::cw_el_count(cel);
+        let mut lo = 0;
+        while lo < n {
+            let hi = cascadeloop::cw_batch_end(cel, &mut self.nodes, cbs, lo);
+            for w in 0..self.sheets.len() {
+                let Sheet { src, rules, decls, sels, toks, applies, origin, tree, .. } = &mut self.sheets[w];
+                cascadeloop::cw_sheet_range(cel, cbm, cdr, cbs, rules, decls, sels, src, toks,
+                    applies, &mut self.nodes, &mut self.attrs, &mut self.text, &mut self.slot_of,
+                    creg, &mut self.cq, *tree, *origin, w as i32, lo, hi);
+            }
+            lo = cascadeloop::cw_pseudo_batch(cel, cbm, cbo, cdr, cdx, cdb, cpp, cwm, &mut out,
+                                              code, lo, hi);
+        }
+        out
     }
 
     /// `nome.layoutfill`'s `wmd` arena (SPEC §5.6): each node's writing mode

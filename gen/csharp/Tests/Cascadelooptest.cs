@@ -1270,4 +1270,167 @@ public static class Cascadelooptest {
         }
         Port.AssertEq(bad2, 0, "every lookup the dense arena's row");
     }
+    internal static int LtWmDoc(Port.Cells nodes) {
+        // 0 document > 1 html > 2 head, 3 body > 4 p, then 5 aside > 6 span
+        // AFTER the body (an XML document keeps one there): positions 0..5.
+        int d = Dom.NewNode(nodes, Dom.NkDocument(), 0, 0);
+        int html = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int head = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int body = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int p = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int aside = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int span = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.NodePut(nodes, html, Dom.NfTag(), Tags.TagHtml());
+        Dom.NodePut(nodes, head, Dom.NfTag(), Tags.TagHead());
+        Dom.NodePut(nodes, body, Dom.NfTag(), Tags.TagBody());
+        Dom.NodePut(nodes, p, Dom.NfTag(), Tags.TagP());
+        Dom.NodePut(nodes, aside, Dom.NfTag(), Tags.TagAside());
+        Dom.NodePut(nodes, span, Dom.NfTag(), Tags.TagSpan());
+        Dom.NodePut(nodes, html, Dom.NfNs(), Dom.NsHtml());
+        Dom.NodePut(nodes, body, Dom.NfNs(), Dom.NsHtml());
+        Dom.AppendChild(nodes, d, html);
+        Dom.AppendChild(nodes, html, head);
+        Dom.AppendChild(nodes, html, body);
+        Dom.AppendChild(nodes, body, p);
+        Dom.AppendChild(nodes, html, aside);
+        Dom.AppendChild(nodes, aside, span);
+        return d;
+    }
+    internal static int LtWmFacts(Port.Cells cdr, Port.Cells cdx, Port.Cells cdb) {
+        // Declaration 0 `writing-mode: vertical-lr` (the html's), 1
+        // `vertical-rl` (the body's), 2 `direction: rtl` (the body's).
+        int au = Cascade.CcRank(Cascade.OrAuthor(), 0, 0, 0, 5);
+        Port.CellsPush(cdb, 0);
+        Port.CellsPush(cdx, -1);
+        Port.CellsPush(cdx, Wm.WmVerticalLr());
+        Port.CellsPush(cdx, 0);
+        Port.CellsPush(cdx, 0);
+        Port.CellsPush(cdx, 0);
+        Port.CellsPush(cdx, 0);
+        Port.CellsPush(cdx, -1);
+        Port.CellsPush(cdx, Wm.WmVerticalRl());
+        Port.CellsPush(cdx, 0);
+        Port.CellsPush(cdx, 0);
+        Port.CellsPush(cdx, 0);
+        Port.CellsPush(cdx, 0);
+        Port.CellsPush(cdx, -1);
+        Port.CellsPush(cdx, Wm.WmRtl());
+        Port.CellsPush(cdx, 0);
+        Port.CellsPush(cdx, 0);
+        Port.CellsPush(cdx, 0);
+        Port.CellsPush(cdx, 0);
+        LtDecl(cdr, Props.PropWritingMode(), 0, au, Cascade.OrAuthor());
+        LtDecl(cdr, Props.PropWritingMode(), 1, au, Cascade.OrAuthor());
+        return LtDecl(cdr, Props.PropDirection(), 2, au, Cascade.OrAuthor());
+    }
+    internal static int LtWmMatch(Port.Cells cmt, int lo, int hi) {
+        // The fixture's matches of positions [lo, hi): the html's
+        // declaration 0, the body's 1 and 2.
+        if ((lo <= 0) && (hi > 0)) {
+            LtMatch(cmt, 0, -1, 0, 1, 0);
+        }
+        if ((lo <= 2) && (hi > 2)) {
+            LtMatch(cmt, 2, -1, 1, 2, 0);
+        }
+        return Port.CellsLen(cmt);
+    }
+    [Xunit.Fact]
+    public static void TestABatchEndsAtItsSizeAndTheRootsReachesTheBody() {
+        Port.Cells nodes = Port.NewCells();
+        Port.Cells cel = Port.NewCells();
+        Port.Cells cbs = Port.NewCells();
+        Port.Cells cin = Port.NewCells();
+        Port.Cells kp = Port.NewCells();
+        LtWmDoc(nodes);
+        LtBegin(nodes, cel, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
+        Port.AssertEq(Cascadeloop.CwBatchSize(0), Cascadeloop.CwBatchDefault(), "no poke: the default");
+        Port.AssertEq(Cascadeloop.CwBatchSize(3), 3, "a poke: its size");
+        Port.CellsPush(cbs, 9);
+        Port.AssertEq(Cascadeloop.CwBatched(cel, cbs, 5), 1, "six elements are more than one batch of five");
+        Port.AssertEq(Port.CellsLen(cbs), 1, "and an earlier state is the batches' to reset");
+        Port.AssertEq(Cascadeloop.CwBatched(cel, cbs, 6), 0, "but one batch of six");
+        Port.AssertEq(Port.CellsLen(cbs), 0, "which empties an earlier batched cascade's state");
+        Port.CellsPush(kp, 7);
+        Cascadeloop.CwBatchBegin(cbs, cin, kp, nodes, 1);
+        Port.AssertEq(Port.CellsLen(kp), 0, "nothing kept for a replay");
+        Port.AssertEq(Cascadeloop.CwBatchEnd(cel, nodes, cbs, 0), 3, "the root's batch of one reaches the body at position 2");
+        Port.AssertEq(Cascadeloop.CwBatchEnd(cel, nodes, cbs, 3), 4, "then one position a batch");
+        Port.AssertEq(Cascadeloop.CwBatchEnd(cel, nodes, cbs, 5), 6, "and the last ends the list");
+        Cascadeloop.CwBatchBegin(cbs, cin, kp, nodes, 4);
+        Port.AssertEq(Cascadeloop.CwBatchEnd(cel, nodes, cbs, 0), 4, "a batch past the body ends at its size");
+        Port.AssertEq(Cascadeloop.CwBatchEnd(cel, nodes, cbs, 4), 6, "the list's end, not past it");
+    }
+    [Xunit.Fact]
+    public static void TestBatchedWritingModesAreTheWholeLists() {
+        // The whole list: modes, then the principal (the root takes the
+        // body's). Batched, for every batch size: the same table -- the
+        // head in the root's batch and the aside (a root child after the
+        // body, in a later batch) both inheriting the root's OWN mode, the
+        // p (in a batch after its parent's) the body's, the span the
+        // aside's.
+        Port.Cells nodes = Port.NewCells();
+        Port.Cells cel = Port.NewCells();
+        Port.Cells cmt = Port.NewCells();
+        Port.Cells cdr = Port.NewCells();
+        Port.Cells cdx = Port.NewCells();
+        Port.Cells cdb = Port.NewCells();
+        Port.Cells cpp = Port.NewCells();
+        Port.Cells cwm = Port.NewCells();
+        Port.Cells cor = Port.NewCells();
+        int size = 1;
+        LtWmDoc(nodes);
+        LtBegin(nodes, cel, cmt, cdr, cdx, cdb, cpp, cwm, cor);
+        LtWmFacts(cdr, cdx, cdb);
+        LtWmMatch(cmt, 0, 6);
+        Cascadeloop.CwOrder(cmt, cor, 0, 6);
+        Cascadeloop.CwModes(cel, cmt, cdr, cdx, cdb, cor, cwm, nodes, 0, 6);
+        Port.AssertEq(Cascadeloop.CwPrincipal(cwm, nodes), 3, "the body gives the root its mode");
+        Port.AssertEq(Port.CellsAt(cwm, 2), Wm.WmVerticalRl(), "the root's used mode, the body's");
+        Port.AssertEq(Port.CellsAt(cwm, 3), Wm.WmRtl(), "and direction");
+        Port.AssertEq(Port.CellsAt(cwm, 4), Wm.WmVerticalLr(), "the head: the root's own");
+        Port.AssertEq(Port.CellsAt(cwm, 10), Wm.WmVerticalLr(), "the aside: the root's own");
+        Port.AssertEq(Port.CellsAt(cwm, 8), Wm.WmVerticalRl(), "the p: the body's");
+        Port.AssertEq(Port.CellsAt(cwm, 12), Wm.WmVerticalLr(), "the span: the aside's");
+        while (size <= 7) {
+            Port.Cells bcel = Port.NewCells();
+            Port.Cells bcmt = Port.NewCells();
+            Port.Cells bcdr = Port.NewCells();
+            Port.Cells bcdx = Port.NewCells();
+            Port.Cells bcdb = Port.NewCells();
+            Port.Cells bcpp = Port.NewCells();
+            Port.Cells bcwm = Port.NewCells();
+            Port.Cells bcor = Port.NewCells();
+            Port.Cells cin = Port.NewCells();
+            Port.Cells cbm = Port.NewCells();
+            Port.Cells cbo = Port.NewCells();
+            Port.Cells cph = Port.NewCells();
+            Port.Cells cpk = Port.NewCells();
+            Port.Cells cpc = Port.NewCells();
+            Port.Cells cbs = Port.NewCells();
+            Port.Cells style = Port.NewCells();
+            Port.Cells index = Port.NewCells();
+            int lo = 0;
+            int bad = 0;
+            int i = 0;
+            LtBegin(nodes, bcel, bcmt, bcdr, bcdx, bcdb, bcpp, bcwm, bcor);
+            Cascadeloop.CwBatchBegin(cbs, cin, Port.NewCells(), nodes, size);
+            LtWmFacts(bcdr, bcdx, bcdb);
+            Cascadeloop.CwBatchesBegin(bcel, bcpp, cin, cph, style);
+            while (lo < 6) {
+                int hi = Cascadeloop.CwBatchEnd(bcel, nodes, cbs, lo);
+                LtWmMatch(cbm, lo, hi);
+                lo = Cascadeloop.CwBatch(bcel, bcmt, bcdr, bcdx, bcdb, bcpp, bcwm, nodes, cbm, cbo, cin, cbs, cph, cpk, cpc, style, lo, hi);
+            }
+            Cascadeloop.CwBatchesEnd(bcel, bcmt, bcor, bcwm, nodes, cbs, cin, cbm, cbo, cph, cpk, cpc, style, index);
+            Port.AssertEq(Port.CellsLen(bcwm), Port.CellsLen(cwm), "as many cells");
+            while (i < Port.CellsLen(cwm)) {
+                if (Port.CellsAt(bcwm, i) != Port.CellsAt(cwm, i)) {
+                    bad += 1;
+                }
+                i += 1;
+            }
+            Port.AssertEq(bad, 0, "the writing modes, cell for cell");
+            size += 1;
+        }
+    }
 }

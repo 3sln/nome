@@ -16,6 +16,7 @@ import (
 	"nome/props"
 	"nome/selectors"
 	"nome/sheet"
+	"nome/tags"
 	"nome/values"
 	"nome/wm"
 	"testing"
@@ -1300,4 +1301,170 @@ func TestAnUnevenDirectoryFindsEachRowsElement(t *testing.T) {
 		e2 += 1
 	}
 	port.AssertEq(t, bad2, 0, "every lookup the dense arena's row")
+}
+
+func ltWmDoc(nodes *port.Cells) int32 {
+	// 0 document > 1 html > 2 head, 3 body > 4 p, then 5 aside > 6 span
+	// AFTER the body (an XML document keeps one there): positions 0..5.
+	var d int32 = dom.NewNode(nodes, dom.NkDocument(), 0, 0)
+	var html int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var head int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var body int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var p int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var aside int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var span int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.NodePut(nodes, html, dom.NfTag(), tags.TagHtml())
+	dom.NodePut(nodes, head, dom.NfTag(), tags.TagHead())
+	dom.NodePut(nodes, body, dom.NfTag(), tags.TagBody())
+	dom.NodePut(nodes, p, dom.NfTag(), tags.TagP())
+	dom.NodePut(nodes, aside, dom.NfTag(), tags.TagAside())
+	dom.NodePut(nodes, span, dom.NfTag(), tags.TagSpan())
+	dom.NodePut(nodes, html, dom.NfNs(), dom.NsHtml())
+	dom.NodePut(nodes, body, dom.NfNs(), dom.NsHtml())
+	dom.AppendChild(nodes, d, html)
+	dom.AppendChild(nodes, html, head)
+	dom.AppendChild(nodes, html, body)
+	dom.AppendChild(nodes, body, p)
+	dom.AppendChild(nodes, html, aside)
+	dom.AppendChild(nodes, aside, span)
+	return d
+}
+
+func ltWmFacts(cdr *port.Cells, cdx *port.Cells, cdb *port.Cells) int32 {
+	// Declaration 0 `writing-mode: vertical-lr` (the html's), 1
+	// `vertical-rl` (the body's), 2 `direction: rtl` (the body's).
+	var au int32 = cascade.CcRank(cascade.OrAuthor(), 0, 0, 0, 5)
+	port.CellsPush(cdb, 0)
+	port.CellsPush(cdx, -1)
+	port.CellsPush(cdx, wm.WmVerticalLr())
+	port.CellsPush(cdx, 0)
+	port.CellsPush(cdx, 0)
+	port.CellsPush(cdx, 0)
+	port.CellsPush(cdx, 0)
+	port.CellsPush(cdx, -1)
+	port.CellsPush(cdx, wm.WmVerticalRl())
+	port.CellsPush(cdx, 0)
+	port.CellsPush(cdx, 0)
+	port.CellsPush(cdx, 0)
+	port.CellsPush(cdx, 0)
+	port.CellsPush(cdx, -1)
+	port.CellsPush(cdx, wm.WmRtl())
+	port.CellsPush(cdx, 0)
+	port.CellsPush(cdx, 0)
+	port.CellsPush(cdx, 0)
+	port.CellsPush(cdx, 0)
+	ltDecl(cdr, props.PropWritingMode(), 0, au, cascade.OrAuthor())
+	ltDecl(cdr, props.PropWritingMode(), 1, au, cascade.OrAuthor())
+	return ltDecl(cdr, props.PropDirection(), 2, au, cascade.OrAuthor())
+}
+
+func ltWmMatch(cmt *port.Cells, lo int32, hi int32) int32 {
+	// The fixture's matches of positions [lo, hi): the html's
+	// declaration 0, the body's 1 and 2.
+	if (lo <= 0) && (hi > 0) {
+		ltMatch(cmt, 0, -1, 0, 1, 0)
+	}
+	if (lo <= 2) && (hi > 2) {
+		ltMatch(cmt, 2, -1, 1, 2, 0)
+	}
+	return port.CellsLen(cmt)
+}
+
+func TestABatchEndsAtItsSizeAndTheRootsReachesTheBody(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var cel *port.Cells = port.NewCells()
+	var cbs *port.Cells = port.NewCells()
+	var cin *port.Cells = port.NewCells()
+	var kp *port.Cells = port.NewCells()
+	ltWmDoc(nodes)
+	ltBegin(nodes, cel, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	port.AssertEq(t, cascadeloop.CwBatchSize(0), cascadeloop.CwBatchDefault(), "no poke: the default")
+	port.AssertEq(t, cascadeloop.CwBatchSize(3), 3, "a poke: its size")
+	port.CellsPush(cbs, 9)
+	port.AssertEq(t, cascadeloop.CwBatched(cel, cbs, 5), 1, "six elements are more than one batch of five")
+	port.AssertEq(t, port.CellsLen(cbs), 1, "and an earlier state is the batches' to reset")
+	port.AssertEq(t, cascadeloop.CwBatched(cel, cbs, 6), 0, "but one batch of six")
+	port.AssertEq(t, port.CellsLen(cbs), 0, "which empties an earlier batched cascade's state")
+	port.CellsPush(kp, 7)
+	cascadeloop.CwBatchBegin(cbs, cin, kp, nodes, 1)
+	port.AssertEq(t, port.CellsLen(kp), 0, "nothing kept for a replay")
+	port.AssertEq(t, cascadeloop.CwBatchEnd(cel, nodes, cbs, 0), 3, "the root's batch of one reaches the body at position 2")
+	port.AssertEq(t, cascadeloop.CwBatchEnd(cel, nodes, cbs, 3), 4, "then one position a batch")
+	port.AssertEq(t, cascadeloop.CwBatchEnd(cel, nodes, cbs, 5), 6, "and the last ends the list")
+	cascadeloop.CwBatchBegin(cbs, cin, kp, nodes, 4)
+	port.AssertEq(t, cascadeloop.CwBatchEnd(cel, nodes, cbs, 0), 4, "a batch past the body ends at its size")
+	port.AssertEq(t, cascadeloop.CwBatchEnd(cel, nodes, cbs, 4), 6, "the list's end, not past it")
+}
+
+func TestBatchedWritingModesAreTheWholeLists(t *testing.T) {
+	// The whole list: modes, then the principal (the root takes the
+	// body's). Batched, for every batch size: the same table -- the
+	// head in the root's batch and the aside (a root child after the
+	// body, in a later batch) both inheriting the root's OWN mode, the
+	// p (in a batch after its parent's) the body's, the span the
+	// aside's.
+	var nodes *port.Cells = port.NewCells()
+	var cel *port.Cells = port.NewCells()
+	var cmt *port.Cells = port.NewCells()
+	var cdr *port.Cells = port.NewCells()
+	var cdx *port.Cells = port.NewCells()
+	var cdb *port.Cells = port.NewCells()
+	var cpp *port.Cells = port.NewCells()
+	var cwm *port.Cells = port.NewCells()
+	var cor *port.Cells = port.NewCells()
+	var size int32 = 1
+	ltWmDoc(nodes)
+	ltBegin(nodes, cel, cmt, cdr, cdx, cdb, cpp, cwm, cor)
+	ltWmFacts(cdr, cdx, cdb)
+	ltWmMatch(cmt, 0, 6)
+	cascadeloop.CwOrder(cmt, cor, 0, 6)
+	cascadeloop.CwModes(cel, cmt, cdr, cdx, cdb, cor, cwm, nodes, 0, 6)
+	port.AssertEq(t, cascadeloop.CwPrincipal(cwm, nodes), 3, "the body gives the root its mode")
+	port.AssertEq(t, port.CellsAt(cwm, 2), wm.WmVerticalRl(), "the root's used mode, the body's")
+	port.AssertEq(t, port.CellsAt(cwm, 3), wm.WmRtl(), "and direction")
+	port.AssertEq(t, port.CellsAt(cwm, 4), wm.WmVerticalLr(), "the head: the root's own")
+	port.AssertEq(t, port.CellsAt(cwm, 10), wm.WmVerticalLr(), "the aside: the root's own")
+	port.AssertEq(t, port.CellsAt(cwm, 8), wm.WmVerticalRl(), "the p: the body's")
+	port.AssertEq(t, port.CellsAt(cwm, 12), wm.WmVerticalLr(), "the span: the aside's")
+	for size <= 7 {
+		var bcel *port.Cells = port.NewCells()
+		var bcmt *port.Cells = port.NewCells()
+		var bcdr *port.Cells = port.NewCells()
+		var bcdx *port.Cells = port.NewCells()
+		var bcdb *port.Cells = port.NewCells()
+		var bcpp *port.Cells = port.NewCells()
+		var bcwm *port.Cells = port.NewCells()
+		var bcor *port.Cells = port.NewCells()
+		var cin *port.Cells = port.NewCells()
+		var cbm *port.Cells = port.NewCells()
+		var cbo *port.Cells = port.NewCells()
+		var cph *port.Cells = port.NewCells()
+		var cpk *port.Cells = port.NewCells()
+		var cpc *port.Cells = port.NewCells()
+		var cbs *port.Cells = port.NewCells()
+		var style *port.Cells = port.NewCells()
+		var index *port.Cells = port.NewCells()
+		var lo int32 = 0
+		var bad int32 = 0
+		var i int32 = 0
+		ltBegin(nodes, bcel, bcmt, bcdr, bcdx, bcdb, bcpp, bcwm, bcor)
+		cascadeloop.CwBatchBegin(cbs, cin, port.NewCells(), nodes, size)
+		ltWmFacts(bcdr, bcdx, bcdb)
+		cascadeloop.CwBatchesBegin(bcel, bcpp, cin, cph, style)
+		for lo < 6 {
+			var hi int32 = cascadeloop.CwBatchEnd(bcel, nodes, cbs, lo)
+			ltWmMatch(cbm, lo, hi)
+			lo = cascadeloop.CwBatch(bcel, bcmt, bcdr, bcdx, bcdb, bcpp, bcwm, nodes, cbm, cbo, cin, cbs, cph, cpk, cpc, style, lo, hi)
+		}
+		cascadeloop.CwBatchesEnd(bcel, bcmt, bcor, bcwm, nodes, cbs, cin, cbm, cbo, cph, cpk, cpc, style, index)
+		port.AssertEq(t, port.CellsLen(bcwm), port.CellsLen(cwm), "as many cells")
+		for i < port.CellsLen(cwm) {
+			if port.CellsAt(bcwm, i) != port.CellsAt(cwm, i) {
+				bad += 1
+			}
+			i += 1
+		}
+		port.AssertEq(t, bad, 0, "the writing modes, cell for cell")
+		size += 1
+	}
 }

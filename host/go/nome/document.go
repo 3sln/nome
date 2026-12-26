@@ -213,6 +213,12 @@ type Document struct {
 	// mode and direction, the matches by element. Kin's, kept between the
 	// element cascade and the pseudo-elements' passes that read its matches.
 	cw [11]*port.Cells
+	// cwb is the batched cascade's (EW10, D1912; kin's `cw-batch`): the
+	// `style` attributes' matches in position order, one batch's matches
+	// and their order, the packing's three tables -- given back when the
+	// cascade ends -- the batch state, and the registry the batches matched
+	// with (D1913's `pseudoRematch` matches with it again).
+	cwb [8]*port.Cells
 	// cdt is every declaration's text, kept as each sheet is handed in
 	// (`cw-sheet-texts`, D1106): what `nome.substitute` reads instead of a
 	// sheet.
@@ -1697,6 +1703,11 @@ func (e *Engine) cascadeOnce(d *Document) {
 		}
 		d.cdt = port.NewBytes()
 	}
+	if d.cwb[0] == nil {
+		for i := range d.cwb {
+			d.cwb[i] = port.NewCells()
+		}
+	}
 	d.utb, d.utRows, d.utSeen = nil, nil, nil
 	d.utSizes, d.utLens = nil, nil
 	d.inline = nil
@@ -1734,6 +1745,12 @@ func (e *Engine) cascadeOnce(d *Document) {
 	}
 	n := cascadeloop.CwBeginAt(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
 		d.cdt, c[8], c[9], c[10], d.Nodes, d.Attrs, d.Text, d.Root, mark)
+	// EW10 (D1912): a list longer than one batch is cascaded a batch at a
+	// time, so the matches never hold more than a batch's positions.
+	if batch := cascadeloop.CwBatchSize(port.CascadeBatch()); cascadeloop.CwBatched(c[0], d.cwb[6], batch) == 1 {
+		d.cascadeBatched(c, reg, inlineEl, batch)
+		return
+	}
 	for _, s := range d.sheets {
 		cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5], d.cdt, c[8],
 			c[9], c[10], s.Rules,
@@ -1747,6 +1764,60 @@ func (e *Engine) cascadeOnce(d *Document) {
 	}
 	cascadeloop.CwCascade(c[0], c[1], c[2], c[3], c[4], c[5], c[7], c[6],
 		d.Nodes, d.style, d.styleIndex)
+}
+
+// cascadeBatched is the cascade a node batch at a time (EW10, D1912; kin's
+// `cw-batch` has the argument): every sheet's facts and every `style`
+// attribute handed in first, in the cascade's order, then for each batch of
+// positions every sheet matched over the batch alone and the batch's rows
+// written. The host only loops; kin decides where a batch ends.
+func (d *Document) cascadeBatched(c [11]*port.Cells, reg *port.Cells, inlineEl []int32, batch int32) {
+	b := d.cwb
+	cascadeloop.CwBatchBegin(b[6], b[0], c[9], d.Nodes, batch)
+	for _, s := range d.sheets {
+		cascadeloop.CwSheetFacts(c[2], c[3], c[4], c[5], d.cdt, c[8], b[6],
+			s.Rules, s.Decls, s.Src, s.Toks, s.Owner, d.ords[s.Origin], s.Applies,
+			s.Tree-1, s.Origin, s.Ctx)
+	}
+	for k, is := range d.inline {
+		cascadeloop.CwInline(c[0], b[0], c[2], c[3], c[4], c[5], d.cdt, is.Rules,
+			is.Decls, is.Src, is.Toks, is.at, inlineEl[k])
+	}
+	n := cascadeloop.CwBatchesBegin(c[0], c[5], b[0], b[3], d.style)
+	cqt := d.cqTable()
+	for lo := int32(0); lo < n; {
+		hi := cascadeloop.CwBatchEnd(c[0], d.Nodes, b[6], lo)
+		for w, s := range d.sheets {
+			cascadeloop.CwSheetRange(c[0], b[1], c[2], b[6], s.Rules, s.Decls,
+				s.Sels, s.Src, s.Toks, s.Applies, d.Nodes, d.Attrs, d.Text,
+				d.SlotOf, reg, cqt, s.Tree-1, s.Origin, int32(w), lo, hi)
+		}
+		lo = cascadeloop.CwBatch(c[0], c[1], c[2], c[3], c[4], c[5], c[6], d.Nodes,
+			b[1], b[2], b[0], b[6], b[3], b[4], b[5], d.style, lo, hi)
+	}
+	cascadeloop.CwBatchesEnd(c[0], c[1], c[7], c[6], d.Nodes, b[6], b[0], b[1],
+		b[2], b[3], b[4], b[5], d.style, d.styleIndex)
+	d.cwb[7] = reg
+}
+
+// pseudoRematch is a footnote pseudo-element's whole arena on a document
+// whose batched cascade kept its matches only where a footnote can be (D1913,
+// kin's `cw-pseudo-dropped`): every sheet matched again a batch at a time,
+// that pseudo-element's rows written. Only an embedder's question reaches it.
+func (d *Document) pseudoRematch(code int32) *port.Cells {
+	c, b, s := d.cw, d.cwb, port.NewCells()
+	cqt := d.cqTable()
+	for lo, n := int32(0), cascadeloop.CwElCount(c[0]); lo < n; {
+		hi := cascadeloop.CwBatchEnd(c[0], d.Nodes, b[6], lo)
+		for w, sh := range d.sheets {
+			cascadeloop.CwSheetRange(c[0], b[1], c[2], b[6], sh.Rules, sh.Decls,
+				sh.Sels, sh.Src, sh.Toks, sh.Applies, d.Nodes, d.Attrs, d.Text,
+				d.SlotOf, b[7], cqt, sh.Tree-1, sh.Origin, int32(w), lo, hi)
+		}
+		lo = cascadeloop.CwPseudoBatch(c[0], b[1], b[2], c[2], c[3], c[4], c[5],
+			c[6], s, code, lo, hi)
+	}
+	return s
 }
 
 // pseudoCode is the code `nome.selectors` gives a pseudo-element's name, and
@@ -1783,8 +1854,12 @@ func (d *Document) pseudoStyleCode(e *Engine, code int32) *port.Cells {
 	}
 	s := port.NewCells()
 	if c := d.cw; c[0] != nil && port.CellsLen(c[0]) > 0 {
-		cascadeloop.CwPseudo(c[0], c[1], c[2], c[3], c[4], c[5], c[7], c[6],
-			s, code)
+		if d.cwb[6] != nil && cascadeloop.CwPseudoDropped(d.cwb[6], code) == 1 {
+			s = d.pseudoRematch(code)
+		} else {
+			cascadeloop.CwPseudo(c[0], c[1], c[2], c[3], c[4], c[5], c[7], c[6],
+				s, code)
+		}
 	}
 	d.pstyle[code] = s
 	return s
@@ -2194,6 +2269,12 @@ func (d *Document) CascadeArenas() map[string]int64 {
 		}
 		return int64(port.CellsLen(c))
 	}
+	stat := func(f int32) int64 {
+		if d.cwb[6] == nil {
+			return 0
+		}
+		return int64(cascadeloop.CwBatchStat(d.cwb[6], f))
+	}
 	rows := int32(0)
 	if d.style != nil {
 		rows = computed.SvCount(d.style)
@@ -2211,6 +2292,10 @@ func (d *Document) CascadeArenas() map[string]int64 {
 		"share-classes": n(d.utShare[2]), "share-buckets": n(d.utShare[3]),
 		"share-key": n(d.utShare[4]), "disp": n(d.disp), "pgen": n(d.pgen),
 		"wm": n(d.cw[6]), "slot-of": n(d.SlotOf), "sizes": n(d.utSizes), "lens": n(d.utLens),
+		// D1912, D1913: the batched cascade's batches, the most cells one
+		// batch's working arenas held, and the pseudo-elements' matches kept.
+		"batches": stat(5), "batch-peak": stat(6),
+		"pseudo-matches": n(d.cw[1]), "nodes": int64(dom.NodeCount(d.Nodes)),
 	}
 }
 

@@ -2711,3 +2711,174 @@ The inventory ([summary](data/d1916/inventory-summary.json), run
 pages 10-11. That is its D1067 cycling paragraph, which the page-local fit
 does not serve: it was pinned 3|2 and is now 4|1 with rule 3 dropped, the
 change D1764 made to the engine's copy of the same paragraph.
+
+## 23. EW10: the cascade a batch of elements at a time (D1912, D1913)
+
+At the 2,000-page ledger's `before-boxes` the cascade's working arenas were
+252 MiB (D1866/D1882's inventory): the matches (cw1, 113.7), the kept
+matches for D1108's replay (cw10, 90.9), the element list (cw0, 23.8) and
+the order (cw7, 23.8). They are built over the whole element list before a
+style row is written, so the input phase grew with the document, and EW5's
+loop (§15.5) found the resident's preparation binding: 667 MiB live on the
+ledger forced onto the loop.
+
+### 23.1 The batched cascade (D1912)
+
+A document of more elements than a batch (`cw-batch-default`, 4,096;
+`NOME_CASCADE_BATCH` is the gates' poke, `cw-batch-size`) is matched and
+cascaded a batch of element-list positions at a time (`nome.cascadeloop`,
+every host):
+
+1. `cw-batch-begin`; per sheet `cw-sheet-facts` -- `cw-sheet`'s hand-in
+   without its match (declaration facts, counters, `@page`, the
+   declaration rows, and where they start, kept in the batch state `cbs`);
+   per `style` attribute `cw-inline` into `cin`; `cw-batches-begin` (the
+   property order, the attributes' rows sorted by position, the packing
+   started).
+2. Per batch: `cw-batch-end` (the batch size on, and the batch that holds
+   the root reaches its `body`); per sheet `cw-sheet-range` (the sheet's
+   rows read back from `cdr` by the same walk that wrote them,
+   `cw-sheet-rows`, its index, and `cw-sheet-match` over the range with
+   nothing kept); `cw-batch` (the attributes' rows of the range appended,
+   the matches ordered, the writing modes folded, the style rows written
+   and packed 512 elements at a time as `cw-cascade` packs them, the
+   pseudo-elements' matches kept in `cmt`, the batch's arenas emptied).
+3. `cw-batches-end`: the pseudo-elements' matches ordered (`cor`), the
+   packing ended, the batch arenas given back.
+
+WHY THE ROWS ARE THE SAME ROWS. A position's matches are its sheets' rows
+in sheet order and tree order, the `style` attribute last, whichever batch
+matches it: a match reads only the sheet and the DOM (every combinator,
+`:has()`, `nth-*` walks `nodes`; the sibling memo and the name verdicts are
+caches keyed by element that a fresh batch rebuilds). Counters, custom
+properties, `var()`, `@property` and inheritance are computed from the
+style rows afterwards, not in the loop. The one top-down step inside it is
+the writing mode, which reads the parent's entry of `cwm`, a whole-document
+table every earlier batch filled (the list puts an element after its flat
+parent). The principal writing mode (`cw-principal`) needs `body`'s before
+the root's rows are written, so the root's batch reaches `body`, and a
+child of the root in a later batch reads the root's own mode, saved in
+`cbs`, as the whole list's did. The packing's result does not depend on how
+the elements are grouped (`sv-pack-batch`'s state is the style, its blocks,
+heads and chain). A batched cascade keeps no matches (cw10): a re-cascade
+(media, container rounds) matches again, which is what a small document's
+replay saves and a large one cannot afford to hold.
+
+What stays the document's: the element list (cw0), the declaration facts,
+rows, texts and property order (cw2-cw5, `cdt`), the `@page` candidates
+(cw8), the writing-mode table (cw6), the packed style arena and its index,
+the pseudo-elements' matches (cw1, cw7) and the DOM. A document under a
+batch runs today's whole-list path unchanged.
+
+### 23.2 The footnote pseudo-elements' matches (D1913)
+
+HTML's sheet gives every element a `::footnote-call` and a
+`::footnote-marker` (css-gcpm-3's defaults, `uasheet.py`), so the kept
+pseudo-elements' matches were two rows an element: 24 MiB on the ledger,
+~0.9 GB at 75,000 pages, all for elements that are no footnote. The only
+reader of those two in a render is generated content, which asks only an
+active note (`gn-active-footnote`) for its own position (`cw-pseudo-at`).
+`float` is not inherited and nome has no `all`, so an element whose
+computed `float` is not `none` has a `float` style row (`cw-winners` writes
+one for every property with a candidate): a batch keeps a footnote
+pseudo-element's matches only for such an element and counts the rows it
+drops (`cbs` cell 8). A host asked for either pseudo-element's whole arena
+on such a document (an embedder's `PseudoWinner`/`PseudoValue`, never a
+render) matches the sheets again a batch at a time for that pseudo-element
+alone (`cw-pseudo-dropped`, `cw-pseudo-batch`; Go `pseudoRematch`, Rust
+`pseudo_rematch`, Java, C#), so the answer is the whole list's.
+
+### 23.3 Results
+
+Measured one at a time on main ae1813cca and this change on it (before
+D1908-D1911), D1895's Rust probe
+(counting allocator + mapped-arena sampler) with marks around the first
+cascade, D1897's Go probe (GOGC=20, live heap every 5 ms), `/usr/bin/time
+-l` instructions; every pair the same SHA-256
+([data](data/d1912/measurements.txt)):
+
+| input, route | cascade phase peak (Rust heap) | working arenas kept at its end | peak | RSS | instructions |
+|---|---|---|---|---|---|
+| ledger 1,977 pages, EW5 loop, Rust | 413.6 -> 191.0 MiB | 252.3 -> 27.8 | live 667.0 -> 442.6, heap+mapped 769.0 -> 547.9 | 756 -> 626 MiB | 576.3 -> 575.7 G |
+| ledger, EW5 loop, Go | | | 1,000.5 -> 688.5 MiB | 1,087 -> 831 | 1,073.7 -> 1,071.5 G |
+| ledger, whole, Rust | 413.6 -> 191.0 | 252.3 -> 27.8 | 775.8 -> 775.8 | 1,043 -> 1,134 | 368.0 -> 367.0 G |
+| ledger, whole, Go | | | 986.3 -> 997.1 | 1,307 -> 1,098 | 703.1 -> 706.6 G |
+| ledger 10,724 pages, EW5 loop, Rust | 1,734.3 -> 857.1 | 985.3 -> 103.2 | live 2,836.2 -> 1,954.1, heap+mapped 3,175.1 -> 2,293.0 | 3,137 -> 2,499 | 2,667 -> 2,670 G |
+| ledger 10,724, EW5 loop, Go | | | 3,821.7 -> 2,711.7 | 4,477 -> 3,360 | 4,938.9 -> 4,944.6 G |
+| book96, whole (refused by the census), Rust | 33.0 -> 24.9 | 11.0 -> 2.4 | 231.0 -> 231.0 | 301 -> 303 | 32.53 -> 32.52 G |
+| book96, whole, Go | | | 359.4 -> 363.6 | 377 -> 377 | 63.85 -> 63.91 G |
+
+Rebased onto D1908-D1911 (e0c2de3d4), the ledger on the loop, Rust: live
+667.0 -> 442.6 MiB, heap+mapped 773.0 -> 563.9, RSS 924 -> 680, 574.8 ->
+574.3 G instructions. book96 is admitted by the census since D1908 but the
+loop declines it before a byte (no window), so it renders whole; its
+cascade is the row above.
+
+The ledger's cascade ran 147 batches (10,724 pages: 662), the most one
+batch's working arenas held 271,343 cells (1.0 MiB), and 1,203,866
+footnote pseudo-element match rows were not kept (5,415,262). The whole
+render's peak is later than the cascade (the working arenas were already
+given back after the box tree, D1702), so only the loop's peak moves; the
+loop's resident preparation no longer binds at the cascade. Instructions
+are within 0.5% either way (the sheets' indexes are built once a batch:
+147 times on the ledger, a few hundred thousand instructions each).
+
+### 23.4 The oracle, laws, guard and mutants
+
+* `bb cascade` and `bb computed` (`kin/scripts/cascadewalk.go`'s
+  `cwBatchCompare`): every case document cascaded the batched way at
+  batches of 1, 2, 3 and 7 must equal the whole list's in the style arena
+  and its index, the writing modes, the declaration rows, facts, texts,
+  property order, `@page` candidates and every pseudo-element's arena (the
+  footnote ones through the hosts' rematch), and each footnote
+  pseudo-element's rows of every element with a `float` row
+  (`cw-pseudo-at`, what generated content reads). New cases: sibling
+  combinators and `nth-*` at every batch edge; a footnote's call and marker
+  (three).
+* `bb driverdocs cascade` and `computed` with `NOME_CASCADE_BATCH` unset, 1
+  and 3: every assertion, Go and Rust byte-identical. Renders under
+  batches of 4,096 (default), 7, 1 and 2^30 (whole): book96 and 18 tracked
+  documents (footnotes, gcpm, page, writing modes, tables, invoices) the
+  same bytes on C# (all 18), Go and Rust (the 12 their drivers render; the
+  other six refused alike under every batch) ([data](data/d1912/ident.txt)).
+* Laws (`kin/cascadelooptest.kin`): a batch ends at its size and the
+  root's reaches the body (a batch boundary does not split the root from
+  the `body` whose mode it takes); batched writing modes are the whole
+  list's at batch sizes 1-7, a child of the root in a later batch reading
+  the root's own mode.
+* Guard: `bb limits memory` (Go) and `memory-arenas` (Rust): between the
+  1,200- and 3,600-row ledgers, resolved, at least twice the batches, one
+  batch's working arenas within a quarter (267,497 cells both), the
+  pseudo-elements' matches under a cell a node added (0). `memory-peak`'s
+  D1702 row now measures under one batch (100 and 500 rows), where the
+  whole list's arenas are still the release's to give back; above a batch
+  only the element list is (192 bytes a row).
+* Mutants, each red through the real gates: (a) the root's batch not
+  reaching `body` (`cw-batch-end`) -- both laws; (b) the root's own mode not
+  saved for the later batches (an inherited value read from a batch that is
+  gone) -- the writing-mode law; (c) a batch's sheet match starting one past
+  its edge -- `bb cascade` (246 of 280 cases, the sibling case among them); D1913:
+  no footnote match kept -- `bb cascade`'s `cw-pseudo-at` comparison; the
+  hosts' rematch skipped -- `bb cascade`'s pseudo-element arena comparison;
+  the guard: `cw-batched` never batching -- `bb limits memory` ("the
+  cascade ran whole"); a batch's matches not emptied -- `bb limits
+  memory` red, but by a panic (the stale matches index before the next
+  batch's range), not by the guard's sentence
+  ([mutants](data/d1912/mutants.txt)). No
+  sibling state crosses a batch edge by construction, so (c) is an edge
+  mutant; the sibling case is what pins a `+`, `~` or `nth-*` match at
+  every edge of batches of 1-7.
+
+### 23.5 What is left
+
+* The element list (cw0) is still the document's: 13 cells a node and five
+  key cells an element, 23.8 MiB on the ledger, 103 MiB at 10,724 pages.
+  The batch could build its own range's keys.
+* The footnote rematch re-runs every sheet over every batch for one
+  pseudo-element; an embedder asking it of a large document pays a second
+  cascade's matching.
+* FOUND: `:has()` reads its argument as a descendant search only
+  (`has-matches`): `:has(> li)` and `:has(+ x)` never match. Not this
+  change's; a ROADMAP item.
+* The loop's peak is now elsewhere in the resident's preparation (the box
+  tree and layout facts of the resident, §15.5).

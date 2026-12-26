@@ -1019,7 +1019,7 @@ final class Cascadeloop {
         }
         return Port.cellsLen(hits);
     }
-    public static int cwSheetMatch(Port.Cells cel, Port.Cells cmt, Port.Cells kept, Port.Cells rules, Port.Cells sels, byte[] b, Port.Cells toks, Port.Cells ix, Port.Cells rd, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells slotof, Port.Cells reg, Port.Cells applies, Port.Cells cqt, int root, int reach, int lo, int hi) {
+    public static int cwSheetMatch(Port.Cells cel, Port.Cells cmt, Port.Cells kept, Port.Cells rules, Port.Cells sels, byte[] b, Port.Cells toks, Port.Cells ix, Port.Cells rd, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells slotof, Port.Cells reg, Port.Cells applies, Port.Cells cqt, int root, int reach, int lo, int hi, int keep) {
         // Positions `lo` to `hi` matched against one sheet through its
         // buckets: every rule that can contribute (`rd`) whose members an
         // element's keys reach, in tree order, one match row a
@@ -1200,10 +1200,12 @@ final class Cascadeloop {
                         Port.cellsPush(cmt, Port.cellsAt(rd, rule * 2));
                         Port.cellsPush(cmt, Port.cellsAt(rd, (rule * 2) + 1));
                         Port.cellsPush(cmt, bsp);
-                        Port.cellsPush(kept, p);
-                        Port.cellsPush(kept, Cascade.ccSlotWant(ws));
-                        Port.cellsPush(kept, rule);
-                        Port.cellsPush(kept, bsp);
+                        if (keep == 1) {
+                            Port.cellsPush(kept, p);
+                            Port.cellsPush(kept, Cascade.ccSlotWant(ws));
+                            Port.cellsPush(kept, rule);
+                            Port.cellsPush(kept, bsp);
+                        }
                         added += 1;
                     }
                     ws += 1;
@@ -1309,6 +1311,67 @@ final class Cascadeloop {
         }
         return rows;
     }
+    public static int cwSheetRows(Port.Cells cdr, Port.Cells rd, Port.Cells rules, Port.Cells decls, Port.Cells owner, Port.Cells ord, Port.Cells applies, int which, int origin, int ctx, int base) {
+        // Each rule of a sheet that can contribute, in tree order: where
+        // its declarations' rows start in `cdr` and how many, two cells a
+        // rule in `rd` (-1 and 0 for none) -- every candidate
+        // `cc-collect-ix` would add for it, but for the specificity. With
+        // `base` -1 the rows are the hand-in's, appended to `cdr`; with a
+        // row, they were appended from that row by an earlier call and `rd`
+        // is read off the same walk (EW10's later batches, D1912). A RULE
+        // UNDER `@container` (mark 2, D1323) contributes too: its matches
+        // are asked `nome.cq` element by element. Answers the row after the
+        // sheet's last.
+        int n = Sheet.ruleCount(rules);
+        int next = base;
+        int r = 0;
+        Port.cellsDrop(rd, 0);
+        while (r < n) {
+            Port.cellsPush(rd, -1);
+            Port.cellsPush(rd, 0);
+            r += 1;
+        }
+        if (base < 0) {
+            next = Port.cellsLen(cdr) / cwDeclStride();
+        }
+        if (n <= 0) {
+            return next;
+        }
+        r = Sheet.ruleAt(rules, 0, Sheet.rfFirstKid());
+        while (r >= 0) {
+            if (Conds.cdApplies(applies, r) >= 1) {
+                if (Sheet.ruleAt(rules, r, Sheet.rfKind()) == Sheet.rkStyle()) {
+                    int start = next;
+                    int d = Sheet.ruleAt(rules, r, Sheet.rfFirstDecl());
+                    int many = 0;
+                    if (base < 0) {
+                        int slot = Cascade.ccRuleSlot(ord, owner, r);
+                        while (d >= 0) {
+                            Port.cellsPush(cdr, Sheet.declAt(decls, d, Sheet.dfProp()));
+                            Port.cellsPush(cdr, which);
+                            Port.cellsPush(cdr, d);
+                            Port.cellsPush(cdr, Cascade.ccRank(origin, Sheet.declAt(decls, d, Sheet.dfImportant()), ctx, 0, slot));
+                            Port.cellsPush(cdr, origin);
+                            many += 1;
+                            d = Sheet.declAt(decls, d, Sheet.dfNext());
+                        }
+                    } else {
+                        while (d >= 0) {
+                            many += 1;
+                            d = Sheet.declAt(decls, d, Sheet.dfNext());
+                        }
+                    }
+                    if (many > 0) {
+                        Port.cellsSet(rd, r * 2, start);
+                        Port.cellsSet(rd, (r * 2) + 1, many);
+                    }
+                    next = start + many;
+                }
+            }
+            r = Sheet.nextInTree(rules, r);
+        }
+        return next;
+    }
     public static int cwSheet(Port.Cells cel, Port.Cells cmt, Port.Cells cdr, Port.Cells cdx, Port.Cells cdb, Port.Cells cpp, Port.Bytes cdt, Port.Cells cpg, Port.Cells kp, Port.Cells kn, Port.Cells rules, Port.Cells decls, Port.Cells sels, byte[] b, Port.Cells toks, Port.Cells owner, Port.Cells ord, Port.Cells applies, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells slotof, Port.Cells reg, Port.Cells cqt, int scope, int origin, int ctx, int lo, int hi) {
         // One stylesheet, the next in the cascade's order: its facts, then
         // every element from position `lo` to `hi` matched against it for
@@ -1329,44 +1392,11 @@ final class Cascadeloop {
             return 0;
         }
         // Each rule that can contribute: its declarations' rows, where
-        // they start and how many -- every candidate `cc-collect-ix`
-        // would add for it, but for the specificity.
+        // they start and how many (`cw-sheet-rows`).
         Port.Cells rd = Port.newCells();
         Port.Cells ix = Port.newCells();
         Port.Cells bounds = Port.newCells();
-        int r = 0;
-        while (r < n) {
-            Port.cellsPush(rd, -1);
-            Port.cellsPush(rd, 0);
-            r += 1;
-        }
-        r = Sheet.ruleAt(rules, 0, Sheet.rfFirstKid());
-        // A RULE UNDER `@container` (mark 2, D1323) contributes too: its
-        // matches are asked `nome.cq` element by element.
-        while (r >= 0) {
-            if (Conds.cdApplies(applies, r) >= 1) {
-                if (Sheet.ruleAt(rules, r, Sheet.rfKind()) == Sheet.rkStyle()) {
-                    int start = Port.cellsLen(cdr) / cwDeclStride();
-                    int slot = Cascade.ccRuleSlot(ord, owner, r);
-                    int d = Sheet.ruleAt(rules, r, Sheet.rfFirstDecl());
-                    int many = 0;
-                    while (d >= 0) {
-                        Port.cellsPush(cdr, Sheet.declAt(decls, d, Sheet.dfProp()));
-                        Port.cellsPush(cdr, which);
-                        Port.cellsPush(cdr, d);
-                        Port.cellsPush(cdr, Cascade.ccRank(origin, Sheet.declAt(decls, d, Sheet.dfImportant()), ctx, 0, slot));
-                        Port.cellsPush(cdr, origin);
-                        many += 1;
-                        d = Sheet.declAt(decls, d, Sheet.dfNext());
-                    }
-                    if (many > 0) {
-                        Port.cellsSet(rd, r * 2, start);
-                        Port.cellsSet(rd, (r * 2) + 1, many);
-                    }
-                }
-            }
-            r = Sheet.nextInTree(rules, r);
-        }
+        cwSheetRows(cdr, rd, rules, decls, owner, ord, applies, which, origin, ctx, -1);
         // THE SHEET'S MATCHES, KEPT (D1108): replayed when the last
         // cascade kept this sheet's stamp, else matched and kept.
         Port.Cells stamp = Port.newCells();
@@ -1389,7 +1419,7 @@ final class Cascadeloop {
             z += 1;
         }
         Cascade.ccSheetIndex(rules, sels, bounds, ix);
-        int added = cwSheetMatch(cel, cmt, kn, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, applies, cqt, root, reach, lo, hi);
+        int added = cwSheetMatch(cel, cmt, kn, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, applies, cqt, root, reach, lo, hi, 1);
         int klen = Port.cellsLen(kn) - entry;
         Port.cellsSet(kn, entry, klen);
         return added;
@@ -1515,18 +1545,11 @@ final class Cascadeloop {
         }
         return Cascade.candCount(cand);
     }
-    public static int cwModes(Port.Cells cel, Port.Cells cmt, Port.Cells cdr, Port.Cells cdx, Port.Cells cdb, Port.Cells cor, Port.Cells cwm, Port.Cells nodes, int lo, int hi) {
-        // Each element's writing mode and direction, positions `lo` to
-        // `hi` IN ORDER: its own winning declaration's keyword, else its
-        // FLAT parent's (both inherit, D1646: a slotted element's slot's, a
-        // shadow root's own child's host's; a parent that is not an element
-        // reads 0). The element list puts a host before its shadow tree
-        // and a slot before the light children it takes, so the parent is
-        // always done first. THE ONE TOP-DOWN STEP of the cascade, and
-        // it runs between the match and the winners because the fold needs
-        // it before any winner is asked for (D561). The winner is
-        // `cc-winner`'s over the element's candidates for that property
-        // alone -- the same rows in the same order, so the same row.
+    public static int cwModesAt(Port.Cells cel, Port.Cells cmt, Port.Cells cdr, Port.Cells cdx, Port.Cells cdb, Port.Cells cor, Port.Cells cwm, Port.Cells nodes, int lo, int hi, int root, int rmode, int rdir) {
+        // `cw-modes`, except that a child of `root` (-1: none) reads
+        // `rmode` and `rdir` as its parent's: the root's OWN mode and
+        // direction, which a batch after the one that set the principal
+        // (`cw-principal`) no longer finds in the table (EW10, D1912).
         Port.Cells cand = Port.newCells();
         int p = lo;
         while (p < hi) {
@@ -1537,6 +1560,10 @@ final class Cascadeloop {
             if (parent >= 0) {
                 mode = Port.cellsAt(cwm, parent * 2);
                 dir = Port.cellsAt(cwm, (parent * 2) + 1);
+            }
+            if ((root >= 0) && (parent == root)) {
+                mode = rmode;
+                dir = rdir;
             }
             cwGather(cmt, cdr, cor, cand, p, -1, Props.propWritingMode());
             int w = Cascade.ccWinner(cand, Props.propWritingMode());
@@ -1553,6 +1580,20 @@ final class Cascadeloop {
             p += 1;
         }
         return 0;
+    }
+    public static int cwModes(Port.Cells cel, Port.Cells cmt, Port.Cells cdr, Port.Cells cdx, Port.Cells cdb, Port.Cells cor, Port.Cells cwm, Port.Cells nodes, int lo, int hi) {
+        // Each element's writing mode and direction, positions `lo` to
+        // `hi` IN ORDER: its own winning declaration's keyword, else its
+        // FLAT parent's (both inherit, D1646: a slotted element's slot's, a
+        // shadow root's own child's host's; a parent that is not an element
+        // reads 0). The element list puts a host before its shadow tree
+        // and a slot before the light children it takes, so the parent is
+        // always done first. THE ONE TOP-DOWN STEP of the cascade, and
+        // it runs between the match and the winners because the fold needs
+        // it before any winner is asked for (D561). The winner is
+        // `cc-winner`'s over the element's candidates for that property
+        // alone -- the same rows in the same order, so the same row.
+        return cwModesAt(cel, cmt, cdr, cdx, cdb, cor, cwm, nodes, lo, hi, -1, 0, 0);
     }
     public static int cwRootEl(Port.Cells nodes) {
         // The root element: the document node's first element child, or
@@ -1853,6 +1894,259 @@ final class Cascadeloop {
         // the rows `cw-pseudo` writes for that element, in the same order,
         // for a pseudo-element only some elements have. Answers how many.
         return cwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, p, p + 1, want);
+    }
+    public static int cwBatchDefault() {
+        return 4096;
+    }
+    public static int cwBatchSize(int asked) {
+        // The positions a batch holds: `asked` when the host was given one
+        // (its test poke), else `cw-batch-default`.
+        if (asked > 0) {
+            return asked;
+        }
+        return cwBatchDefault();
+    }
+    public static int cwBatched(Port.Cells cel, Port.Cells cbs, int batch) {
+        // 1 when the element list is longer than one batch of `batch`;
+        // else 0, and the batch state of an earlier cascade emptied (this
+        // one drops nothing, D1913).
+        if (cwElCount(cel) > batch) {
+            return 1;
+        }
+        Port.cellsDrop(cbs, 0);
+        return 0;
+    }
+    public static int cwbHead() {
+        return 10;
+    }
+    public static int cwBatchStat(Port.Cells cbs, int f) {
+        // A field of the batch state: 5 batches done, 6 the most cells one
+        // batch's working arenas held, 7 the batch size, 8 the footnote
+        // pseudo-elements' match rows dropped (D1913); 0 before any.
+        if (f < Port.cellsLen(cbs)) {
+            return Port.cellsAt(cbs, f);
+        }
+        return 0;
+    }
+    public static int cwBatchBegin(Port.Cells cbs, Port.Cells cin, Port.Cells kp, Port.Cells nodes, int batch) {
+        // A batched cascade starts, after `cw-begin-at`: the state
+        // emptied, the root found, the last cascade's kept matches given
+        // back (nothing replays them).
+        Port.cellsDrop(cbs, 0);
+        Port.cellsDrop(cin, 0);
+        Port.cellsRelease(kp);
+        Port.cellsFill(cbs, cwbHead(), 0);
+        Port.cellsSet(cbs, 1, cwRootEl(nodes));
+        Port.cellsSet(cbs, 7, batch);
+        return 0;
+    }
+    public static int cwSheetFacts(Port.Cells cdr, Port.Cells cdx, Port.Cells cdb, Port.Cells cpp, Port.Bytes cdt, Port.Cells cpg, Port.Cells cbs, Port.Cells rules, Port.Cells decls, byte[] b, Port.Cells toks, Port.Cells owner, Port.Cells ord, Port.Cells applies, int scope, int origin, int ctx) {
+        // One stylesheet's hand-in without its match: what `cw-sheet` does
+        // before matching, in the same order, and where its declaration
+        // rows start (`cbs`). Answers its `which`.
+        int which = cwDeclFacts(cdt, cdx, cdb, cpp, decls, b, toks);
+        Port.Cells rd = Port.newCells();
+        Countercapture.ccCounterSheet(cdt, cdx, rules, owner, ord, applies, b, toks, scope, origin, ctx, which);
+        cwPageSheet(cpg, rules, decls, owner, ord, applies, b, toks, which, origin);
+        Extensionpdf.xpSheet(cpg, rules, decls, applies, b, toks, scope, origin);
+        while (Port.cellsLen(cbs) < (cwbHead() + which)) {
+            Port.cellsPush(cbs, -1);
+        }
+        Port.cellsPush(cbs, Port.cellsLen(cdr) / cwDeclStride());
+        cwSheetRows(cdr, rd, rules, decls, owner, ord, applies, which, origin, ctx, -1);
+        return which;
+    }
+    public static int cwBatchesBegin(Port.Cells cel, Port.Cells cpp, Port.Cells cin, Port.Cells cph, Port.Cells style) {
+        // Every sheet and attribute handed in: the property order
+        // finished (`cw-props-final`), the attributes' matches in position
+        // order (stable), the style arena's packing begun. Answers how
+        // many elements.
+        int n = cwElCount(cel);
+        int ms = cwMatchStride();
+        int rows = Port.cellsLen(cin) / ms;
+        Port.Cells keys = Port.newCells();
+        Port.Cells idx = Port.newCells();
+        Port.Cells tk = Port.newCells();
+        Port.Cells ti = Port.newCells();
+        Port.Cells sorted = Port.newCells();
+        int i = 0;
+        cwPropsFinal(cpp);
+        while (i < rows) {
+            Port.cellsPush(keys, Port.cellsAt(cin, i * ms));
+            Port.cellsPush(idx, i);
+            i += 1;
+        }
+        cwSort(keys, idx, tk, ti, rows);
+        i = 0;
+        while (i < rows) {
+            Port.cellsAppend(sorted, cin, Port.cellsAt(idx, i) * ms, ms);
+            i += 1;
+        }
+        Port.cellsSwap(cin, sorted);
+        Computed.svPackStart(style, cph, n);
+        return n;
+    }
+    public static int cwBatchEnd(Port.Cells cel, Port.Cells nodes, Port.Cells cbs, int lo) {
+        // Where the batch from position `lo` ends: the batch size on, or
+        // the list's end -- and the batch that holds the root element
+        // reaches its `body`, whose writing mode is the root's used one
+        // (`cw-principal`), before the root's rows are written.
+        int n = cwElCount(cel);
+        int root = Port.cellsAt(cbs, 1);
+        int rp = cwPosOf(cel, root);
+        int hi = lo + Port.cellsAt(cbs, 7);
+        if ((hi > n) || (hi <= lo)) {
+            hi = n;
+        }
+        if ((rp >= lo) && (rp < hi)) {
+            int bp = cwPosOf(cel, cwBodyEl(nodes, root));
+            if (bp >= hi) {
+                hi = bp + 1;
+            }
+        }
+        return hi;
+    }
+    public static int cwSheetRange(Port.Cells cel, Port.Cells cbm, Port.Cells cdr, Port.Cells cbs, Port.Cells rules, Port.Cells decls, Port.Cells sels, byte[] b, Port.Cells toks, Port.Cells applies, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells slotof, Port.Cells reg, Port.Cells cqt, int scope, int origin, int which, int lo, int hi) {
+        // Positions `lo` to `hi` matched against sheet `which`, handed in
+        // by `cw-sheet-facts`, into the batch's matches `cbm`: `cw-sheet`'s
+        // match over its own declaration rows, read back, and nothing kept.
+        // Answers how many matches it added.
+        if (Sheet.ruleCount(rules) <= 0) {
+            return 0;
+        }
+        Port.Cells rd = Port.newCells();
+        Port.Cells ix = Port.newCells();
+        Port.Cells bounds = Port.newCells();
+        Port.Cells owner = Port.newCells();
+        Port.Cells ord = Port.newCells();
+        Port.Cells kept = Port.newCells();
+        int root = cwDocEl(cel);
+        int reach = Cascade.ccReachScope(origin, scope);
+        cwSheetRows(cdr, rd, rules, decls, owner, ord, applies, which, origin, 0, Port.cellsAt(cbs, cwbHead() + which));
+        Cascade.ccSheetIndex(rules, sels, bounds, ix);
+        return cwSheetMatch(cel, cbm, kept, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, applies, cqt, root, reach, lo, hi, 0);
+    }
+    public static int cwBatch(Port.Cells cel, Port.Cells cmt, Port.Cells cdr, Port.Cells cdx, Port.Cells cdb, Port.Cells cpp, Port.Cells cwm, Port.Cells nodes, Port.Cells cbm, Port.Cells cbo, Port.Cells cin, Port.Cells cbs, Port.Cells cph, Port.Cells cpk, Port.Cells cpc, Port.Cells style, int lo, int hi) {
+        // Positions `lo` to `hi`, every sheet's matches in `cbm`: their
+        // `style` attributes after every sheet's, the matches ordered, the
+        // writing modes folded (the principal once the root's batch has
+        // them), the style rows written and packed 512 elements at a time
+        // as `cw-cascade` packs them, the pseudo-elements' matches kept in
+        // `cmt` -- a footnote one's only for an element with a `float` row
+        // (D1913) -- and the batch's arenas emptied. Answers `hi`.
+        int ms = cwMatchStride();
+        int rows = Port.cellsLen(cin) / ms;
+        int root = Port.cellsAt(cbs, 1);
+        int rp = cwPosOf(cel, root);
+        Port.Cells dense = Port.newCells();
+        Port.Cells floated = Port.newCells();
+        int at = Port.cellsAt(cbs, 0);
+        int peak = 0;
+        while ((at < rows) && (Port.cellsAt(cin, at * ms) < hi)) {
+            Port.cellsAppend(cbm, cin, at * ms, ms);
+            at += 1;
+        }
+        Port.cellsSet(cbs, 0, at);
+        cwOrder(cbm, cbo, lo, hi);
+        if (Port.cellsAt(cbs, 4) == 1) {
+            cwModesAt(cel, cbm, cdr, cdx, cdb, cbo, cwm, nodes, lo, hi, root, Port.cellsAt(cbs, 2), Port.cellsAt(cbs, 3));
+        } else {
+            cwModesAt(cel, cbm, cdr, cdx, cdb, cbo, cwm, nodes, lo, hi, -1, 0, 0);
+        }
+        if ((rp >= lo) && (rp < hi)) {
+            Port.cellsSet(cbs, 2, Port.cellsAt(cwm, root * 2));
+            Port.cellsSet(cbs, 3, Port.cellsAt(cwm, (root * 2) + 1));
+            Port.cellsSet(cbs, 4, 1);
+            cwPrincipal(cwm, nodes);
+        }
+        Port.cellsFill(floated, hi - lo, 0);
+        int a = lo;
+        while (a < hi) {
+            int z = a + 512;
+            if (z > hi) {
+                z = hi;
+            }
+            Port.cellsDrop(dense, 0);
+            cwStyles(cel, cbm, cdr, cdx, cdb, cpp, cbo, cwm, dense, a, z, -1);
+            if (Port.cellsLen(dense) > peak) {
+                peak = Port.cellsLen(dense);
+            }
+            int nr = Computed.svCount(dense);
+            int r = 0;
+            while (r < nr) {
+                if (Computed.svAt(dense, r, Computed.vfProp()) == Props.propFloat()) {
+                    Port.cellsSet(floated, cwPosOf(cel, Computed.svAt(dense, r, Computed.vfEl())) - lo, 1);
+                }
+                r += 1;
+            }
+            Computed.svPackBatch(dense, style, cpk, cph, cpc);
+            a = z;
+        }
+        int nm = Port.cellsLen(cbm) / ms;
+        int dropped = 0;
+        int i = 0;
+        while (i < nm) {
+            int want = Port.cellsAt(cbm, (i * ms) + 1);
+            if ((want == Selectors.psFootnoteCall()) || (want == Selectors.psFootnoteMarker())) {
+                if (Port.cellsAt(floated, Port.cellsAt(cbm, i * ms) - lo) == 1) {
+                    Port.cellsAppend(cmt, cbm, i * ms, ms);
+                } else {
+                    dropped += 1;
+                }
+            } else if (want != -1) {
+                Port.cellsAppend(cmt, cbm, i * ms, ms);
+            }
+            i += 1;
+        }
+        Port.cellsSet(cbs, 8, Port.cellsAt(cbs, 8) + dropped);
+        int w = (Port.cellsLen(cbm) + Port.cellsLen(cbo)) + (peak + (hi - lo));
+        if (w > Port.cellsAt(cbs, 6)) {
+            Port.cellsSet(cbs, 6, w);
+        }
+        Port.cellsSet(cbs, 5, Port.cellsAt(cbs, 5) + 1);
+        Port.cellsDrop(cbm, 0);
+        Port.cellsDrop(cbo, 0);
+        return hi;
+    }
+    public static int cwPseudoDropped(Port.Cells cbs, int want) {
+        // 1 when a batched cascade dropped matches of pseudo-element
+        // `want`'s, so its whole arena is `cw-pseudo-batch`'s to make
+        // (D1913): a footnote one, on a document with some.
+        if ((want == Selectors.psFootnoteCall()) || (want == Selectors.psFootnoteMarker())) {
+            if (cwBatchStat(cbs, 8) > 0) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int cwPseudoBatch(Port.Cells cel, Port.Cells cbm, Port.Cells cbo, Port.Cells cdr, Port.Cells cdx, Port.Cells cdb, Port.Cells cpp, Port.Cells cwm, Port.Cells style, int want, int lo, int hi) {
+        // Positions `lo` to `hi`, every sheet's matches in `cbm` again
+        // (`cw-sheet-range`): pseudo-element `want`'s rows appended to
+        // `style`, what `cw-pseudo` writes for them, and the batch's arenas
+        // emptied. Answers `hi`.
+        cwOrder(cbm, cbo, lo, hi);
+        cwStyles(cel, cbm, cdr, cdx, cdb, cpp, cbo, cwm, style, lo, hi, want);
+        Port.cellsDrop(cbm, 0);
+        Port.cellsDrop(cbo, 0);
+        return hi;
+    }
+    public static int cwBatchesEnd(Port.Cells cel, Port.Cells cmt, Port.Cells cor, Port.Cells cwm, Port.Cells nodes, Port.Cells cbs, Port.Cells cin, Port.Cells cbm, Port.Cells cbo, Port.Cells cph, Port.Cells cpk, Port.Cells cpc, Port.Cells style, Port.Cells index) {
+        // Every batch done: the principal set if no batch held the root
+        // (as `cw-cascade` sets it after every mode), the pseudo-elements'
+        // matches ordered for `cw-pseudo`, the batch arenas given back, the
+        // style arena packed and indexed. Answers how many rows.
+        if (Port.cellsAt(cbs, 4) == 0) {
+            cwPrincipal(cwm, nodes);
+        }
+        cwOrder(cmt, cor, 0, cwElCount(cel));
+        Port.cellsRelease(cin);
+        Port.cellsRelease(cbm);
+        Port.cellsRelease(cbo);
+        Port.cellsRelease(cph);
+        Port.cellsRelease(cpc);
+        int r = Computed.svPackEnd(style, cpk, index);
+        Port.cellsRelease(cpk);
+        return r;
     }
     public static int cwReleaseWorking(Port.Cells cel, Port.Cells cmt, Port.Cells cor, Port.Cells kn, int keepKept) {
         Port.cellsRelease(cel);

@@ -777,6 +777,41 @@ func memoryScenario() string {
 		classNote = fmt.Sprintf("; class arenas %d cells over %d nodes added (%d classes); style index %d cells for %d rows added; style %d cells, computed text %d cells over the nodes added",
 			added, nl-ns, al["share-classes"]/stride, dx, dr, al["style"]-as["style"], al["rows"]-as["rows"])
 	}
+	// D1912 (EW10): AND THE CASCADE'S WORKING ARENAS ARE A BATCH'S, NOT THE
+	// DOCUMENT'S. A document of more elements than a batch (4,096) is
+	// matched and cascaded a batch of elements at a time, so the most cells
+	// one batch's matches, their order and its dense style rows held at once
+	// is the same on a document three times as long, which runs three times
+	// the batches; the whole-document arenas were 114 MiB of matches and 24
+	// of order on the 2,000-page ledger. D1913: and the pseudo-elements'
+	// matches kept are by pseudo-element an element has, not one per
+	// element: HTML's sheet gives every element a `::footnote-call` and a
+	// `::footnote-marker` (ten cells), kept now only where a footnote can be
+	// (these tables have none), so they grow by under a cell a node added.
+	batchNote := ""
+	{
+		arenas := func(rows int) map[string]int64 {
+			e := mustNome(nome.New(nome.NewConfig().Setting("pdf-ua", "no")))
+			d := mustNome(e.Expand(doc(rows)))
+			if _, err := d.Resolve(e); err != nil {
+				panic(err)
+			}
+			return d.CascadeArenas()
+		}
+		as, al := arenas(1200), arenas(3600)
+		if as["batches"] < 2 || al["batches"] < 2*as["batches"] {
+			return fmt.Sprintf("the cascade ran whole: %d batches over %d nodes, %d over %d", as["batches"], as["nodes"], al["batches"], al["nodes"])
+		}
+		if al["batch-peak"] > as["batch-peak"]+as["batch-peak"]/4 {
+			return fmt.Sprintf("working arenas by the document: one batch held %d cells over %d nodes, %d over %d", as["batch-peak"], as["nodes"], al["batch-peak"], al["nodes"])
+		}
+		dn := al["nodes"] - as["nodes"]
+		if dp := al["pseudo-matches"] - as["pseudo-matches"]; dp >= dn {
+			return fmt.Sprintf("pseudo-element matches by element: %d cells kept over %d nodes added", dp, dn)
+		}
+		batchNote = fmt.Sprintf("; cascade batches %d and %d, one batch's working arenas %d and %d cells over %d and %d nodes, pseudo-element matches %d cells added",
+			as["batches"], al["batches"], as["batch-peak"], al["batch-peak"], as["nodes"], al["nodes"], al["pseudo-matches"]-as["pseudo-matches"])
+	}
 	small, ns := retained(200)
 	large, nl := retained(800)
 	if nl <= ns || large <= small {
@@ -787,7 +822,7 @@ func memoryScenario() string {
 	if per >= row {
 		return fmt.Sprintf("dense: %d bytes kept a node added, one dense computed row is %d", per, row)
 	}
-	return fmt.Sprintf("lean: %d bytes kept a node added, under one dense computed row (%d)%s%s", per, row, modelNote, classNote)
+	return fmt.Sprintf("lean: %d bytes kept a node added, under one dense computed row (%d)%s%s%s", per, row, modelNote, classNote, batchNote)
 }
 
 // ---------------------------------------------------------- D1698 (BG3a)

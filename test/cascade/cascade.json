@@ -5007,6 +5007,79 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "sibling combinators and nth- at every batch edge",
+   "html": "<html><body><ul id=u><li>1<li>2<li>3<li>4<li>5<li id=last>6</ul><p>a</p><p id=b>b</p><span>s</span><div id=d></div><section id=sec>x</section><p id=t>c</p><p>d</p></body></html>",
+   "sheets": [
+    {
+     "css": "li:nth-child(2n) { color: green } li:nth-last-child(1) { margin-left: 3px } li:nth-child(2n of li) + li { margin-right: 2px } p + p { color: blue } p ~ span { color: olive } div + section { color: teal } section + p { font-weight: bold } :first-of-type { text-indent: 1px } p:nth-last-of-type(2) { font-style: italic } ul:has(li:nth-child(6)) ~ p { line-height: 2 }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "t",
+   "want": {
+    "font-weight": "bold",
+    "font-style": "italic",
+    "line-height": "2"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a footnote's call is its own at every batch edge",
+   "html": "<html><body><p id=a>a<span class=fn id=f>note</span> more</p><p id=b>b</p><p id=c>c<span class=fn id=g>two</span></p></body></html>",
+   "sheets": [
+    {
+     "css": ".fn { float: footnote } .fn::footnote-call { content: \"*\" } #g::footnote-call { content: \"+\" } ::footnote-marker { color: red } #b::footnote-marker { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "f",
+   "pseudo": "footnote-call",
+   "want": {
+    "content": "\"*\""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a later footnote's call wins by specificity at every batch edge",
+   "html": "<html><body><p id=a>a<span class=fn id=f>note</span> more</p><p id=b>b</p><p id=c>c<span class=fn id=g>two</span></p></body></html>",
+   "sheets": [
+    {
+     "css": ".fn { float: footnote } .fn::footnote-call { content: \"*\" } #g::footnote-call { content: \"+\" } ::footnote-marker { color: red } #b::footnote-marker { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "g",
+   "pseudo": "footnote-call",
+   "want": {
+    "content": "\"+\""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a footnote marker on an element that is no footnote",
+   "html": "<html><body><p id=a>a<span class=fn id=f>note</span> more</p><p id=b>b</p><p id=c>c<span class=fn id=g>two</span></p></body></html>",
+   "sheets": [
+    {
+     "css": ".fn { float: footnote } .fn::footnote-call { content: \"*\" } #g::footnote-call { content: \"+\" } ::footnote-marker { color: red } #b::footnote-marker { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "b",
+   "pseudo": "footnote-marker",
+   "want": {
+    "color": "blue"
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

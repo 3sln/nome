@@ -75,7 +75,8 @@
                               bytes-len bytes-at bytes-push bytes-drop
                               bytes-blob]]
             [nome.port :refer [blob-u8 blob-len cells-len cells-at cells-push
-                               cells-set cells-drop cells-release]]
+                               cells-set cells-drop cells-release cells-fill
+                               cells-append cells-swap]]
             [nome.dom :refer [node-count node-at first-child nf-kind nf-next
                               nf-parent flat-parent nf-shadow nf-ns ns-html nk-element name-folds doc-xml
                               nf-tag nk-document nf-attrs attr-at af-next]]
@@ -96,14 +97,16 @@
                                   cf-sheet cf-decl cf-rank cf-origin cf-spec cc-add
                                   cc-beats cc-winner cc-fold-logical
                                   or-author]]
-            [nome.computed :refer [sv-add sv-pack-start sv-pack-batch sv-pack-end]]
+            [nome.computed :refer [sv-add sv-pack-start sv-pack-batch sv-pack-end
+                                   sv-count sv-at vf-el vf-prop]]
             [nome.selectors :refer [sel-el-keys sel-subject-key sel-token-key
                                     sel-subject-hint sel-el-attr-keys
                                     sel-may-match sel-keyset-add sel-keyset-size
                                     sel-key-attr sel-key-attr-html sel-key-ns
                                     sel-key-attr-value sel-el-value-key
                                     sel-key-any sel-key-type sel-key-id
-                                    sel-key-class]]
+                                    sel-key-class ps-footnote-call
+                                    ps-footnote-marker]]
             [nome.values :refer [decl-wide wk-revert wk-revert-layer]]
             [nome.csstokens :refer [css-tokenize ct-comment ct-ident ct-whitespace]]
             [nome.kwtable :refer [kw-index kwt-border-style]]
@@ -121,7 +124,7 @@
                                 prop-border-bottom-style prop-border-left-style
                                 prop-border-top-width prop-border-right-width
                                 prop-border-bottom-width prop-border-left-width
-                                prop-line-height]]
+                                prop-line-height prop-float]]
             [nome.pagectx :refer [pcx-collect-cond pcx-cond-spec pcx-only-size
                                   pcx-size pcx-size-invalid pcx-used
                                   pcx-page-box pcx-page-area pcx-geo-stride
@@ -1105,7 +1108,7 @@
                            ^Blob b ^Cells toks ^:mut ^Cells ix ^Cells rd
                            ^Cells nodes ^Cells attrs ^Cells text ^Cells slotof
                            ^Cells reg ^Cells applies ^Cells cqt
-                           ^I32 root ^I32 reach ^I32 lo ^I32 hi]
+                           ^I32 root ^I32 reach ^I32 lo ^I32 hi ^I32 keep]
   (comment "Positions `lo` to `hi` matched against one sheet through its")
   (comment "buckets: every rule that can contribute (`rd`) whose members an")
   (comment "element's keys reach, in tree order, one match row a")
@@ -1267,10 +1270,11 @@
                             (cells-push cmt (cells-at rd (* rule 2)))
                             (cells-push cmt (cells-at rd (+ (* rule 2) 1)))
                             (cells-push cmt bsp)
-                            (cells-push kept p)
-                            (cells-push kept (cc-slot-want ws))
-                            (cells-push kept rule)
-                            (cells-push kept bsp)
+                            (if (== keep 1)
+                              (do (cells-push kept p)
+                                  (cells-push kept (cc-slot-want ws))
+                                  (cells-push kept rule)
+                                  (cells-push kept bsp)))
                             (set added (+ added 1))))
                       (set ws (+ ws 1)))))
                 (set i j2)))))
@@ -1378,6 +1382,61 @@
         (set i (+ i 4))))
     (return rows)))
 
+(defn ^I32 cw-sheet-rows [^:mut ^Cells cdr ^:mut ^Cells rd ^Cells rules
+                          ^Cells decls ^Cells owner ^Cells ord ^Cells applies
+                          ^I32 which ^I32 origin ^I32 ctx ^I32 base]
+  (comment "Each rule of a sheet that can contribute, in tree order: where")
+  (comment "its declarations' rows start in `cdr` and how many, two cells a")
+  (comment "rule in `rd` (-1 and 0 for none) -- every candidate")
+  (comment "`cc-collect-ix` would add for it, but for the specificity. With")
+  (comment "`base` -1 the rows are the hand-in's, appended to `cdr`; with a")
+  (comment "row, they were appended from that row by an earlier call and `rd`")
+  (comment "is read off the same walk (EW10's later batches, D1912). A RULE")
+  (comment "UNDER `@container` (mark 2, D1323) contributes too: its matches")
+  (comment "are asked `nome.cq` element by element. Answers the row after the")
+  (comment "sheet's last.")
+  (let [^I32 n (rule-count rules)
+        ^:mut ^I32 next base
+        ^:mut ^I32 r 0]
+    (cells-drop rd 0)
+    (while (< r n)
+      (do (cells-push rd -1)
+          (cells-push rd 0)
+          (set r (+ r 1))))
+    (if (< base 0)
+      (set next (quot (cells-len cdr) (cw-decl-stride))))
+    (if (<= n 0)
+      (return next))
+    (set r (rule-at rules 0 (rf-first-kid)))
+    (while (>= r 0)
+      (do (if (>= (cd-applies applies r) 1)
+            (if (== (rule-at rules r (rf-kind)) (rk-style))
+              (let [^I32 start next
+                    ^:mut ^I32 d (rule-at rules r (rf-first-decl))
+                    ^:mut ^I32 many 0]
+                (if (< base 0)
+                  (let [^I32 slot (cc-rule-slot ord owner r)]
+                    (while (>= d 0)
+                      (do (cells-push cdr (decl-at decls d (df-prop)))
+                          (cells-push cdr which)
+                          (cells-push cdr d)
+                          (cells-push cdr (cc-rank origin
+                                                   (decl-at decls d
+                                                            (df-important))
+                                                   ctx 0 slot))
+                          (cells-push cdr origin)
+                          (set many (+ many 1))
+                          (set d (decl-at decls d (df-next))))))
+                  (while (>= d 0)
+                    (do (set many (+ many 1))
+                        (set d (decl-at decls d (df-next))))))
+                (if (> many 0)
+                  (do (cells-set rd (* r 2) start)
+                      (cells-set rd (+ (* r 2) 1) many)))
+                (set next (+ start many)))))
+          (set r (next-in-tree rules r))))
+    (return next)))
+
 (defn ^:pub ^I32 cw-sheet [^Cells cel ^:mut ^Cells cmt ^:mut ^Cells cdr
                            ^:mut ^Cells cdx ^:mut ^Cells cdb ^:mut ^Cells cpp
                            ^:mut ^Bytes cdt ^:mut ^Cells cpg ^Cells kp
@@ -1405,41 +1464,11 @@
     (if (<= n 0)
       (return 0))
     (comment "Each rule that can contribute: its declarations' rows, where")
-    (comment "they start and how many -- every candidate `cc-collect-ix`")
-    (comment "would add for it, but for the specificity.")
+    (comment "they start and how many (`cw-sheet-rows`).")
     (let [^Cells rd (new-cells)
           ^Cells ix (new-cells)
-          ^Cells bounds (new-cells)
-          ^:mut ^I32 r 0]
-      (while (< r n)
-        (do (cells-push rd -1)
-            (cells-push rd 0)
-            (set r (+ r 1))))
-      (set r (rule-at rules 0 (rf-first-kid)))
-      (comment "A RULE UNDER `@container` (mark 2, D1323) contributes too: its")
-      (comment "matches are asked `nome.cq` element by element.")
-      (while (>= r 0)
-        (do (if (>= (cd-applies applies r) 1)
-              (if (== (rule-at rules r (rf-kind)) (rk-style))
-                (let [^I32 start (quot (cells-len cdr) (cw-decl-stride))
-                      ^I32 slot (cc-rule-slot ord owner r)
-                      ^:mut ^I32 d (rule-at rules r (rf-first-decl))
-                      ^:mut ^I32 many 0]
-                  (while (>= d 0)
-                    (do (cells-push cdr (decl-at decls d (df-prop)))
-                        (cells-push cdr which)
-                        (cells-push cdr d)
-                        (cells-push cdr (cc-rank origin
-                                                 (decl-at decls d
-                                                          (df-important))
-                                                 ctx 0 slot))
-                        (cells-push cdr origin)
-                        (set many (+ many 1))
-                        (set d (decl-at decls d (df-next)))))
-                  (if (> many 0)
-                    (do (cells-set rd (* r 2) start)
-                        (cells-set rd (+ (* r 2) 1) many))))))
-            (set r (next-in-tree rules r))))
+          ^Cells bounds (new-cells)]
+      (cw-sheet-rows cdr rd rules decls owner ord applies which origin ctx -1)
       (comment "THE SHEET'S MATCHES, KEPT (D1108): replayed when the last")
       (comment "cascade kept this sheet's stamp, else matched and kept.")
       (let [^Cells stamp (new-cells)
@@ -1461,7 +1490,7 @@
         (cc-sheet-index rules sels bounds ix)
         (let [^I32 added (cw-sheet-match cel cmt kn rules sels b toks ix rd
                                          nodes attrs text slotof reg applies cqt
-                                         root reach lo hi)
+                                         root reach lo hi 1)
               ^I32 klen (- (cells-len kn) entry)]
           (cells-set kn entry klen)
           (return added))))))
@@ -1584,20 +1613,14 @@
 
 ;; -------------------------------------------------- the writing mode, folded
 
-(defn ^:pub ^I32 cw-modes [^Cells cel ^Cells cmt ^Cells cdr ^Cells cdx
-                           ^Cells cdb ^Cells cor ^:mut ^Cells cwm ^Cells nodes
-                           ^I32 lo ^I32 hi]
-  (comment "Each element's writing mode and direction, positions `lo` to")
-  (comment "`hi` IN ORDER: its own winning declaration's keyword, else its")
-  (comment "FLAT parent's (both inherit, D1646: a slotted element's slot's, a")
-  (comment "shadow root's own child's host's; a parent that is not an element")
-  (comment "reads 0). The element list puts a host before its shadow tree")
-  (comment "and a slot before the light children it takes, so the parent is")
-  (comment "always done first. THE ONE TOP-DOWN STEP of the cascade, and")
-  (comment "it runs between the match and the winners because the fold needs")
-  (comment "it before any winner is asked for (D561). The winner is")
-  (comment "`cc-winner`'s over the element's candidates for that property")
-  (comment "alone -- the same rows in the same order, so the same row.")
+(defn ^:pub ^I32 cw-modes-at [^Cells cel ^Cells cmt ^Cells cdr ^Cells cdx
+                              ^Cells cdb ^Cells cor ^:mut ^Cells cwm
+                              ^Cells nodes ^I32 lo ^I32 hi ^I32 root
+                              ^I32 rmode ^I32 rdir]
+  (comment "`cw-modes`, except that a child of `root` (-1: none) reads")
+  (comment "`rmode` and `rdir` as its parent's: the root's OWN mode and")
+  (comment "direction, which a batch after the one that set the principal")
+  (comment "(`cw-principal`) no longer finds in the table (EW10, D1912).")
   (let [^Cells cand (new-cells)
         ^:mut ^I32 p lo]
     (while (< p hi)
@@ -1608,6 +1631,9 @@
         (if (>= parent 0)
           (do (set mode (cells-at cwm (* parent 2)))
               (set dir (cells-at cwm (+ (* parent 2) 1)))))
+        (if (and (>= root 0) (== parent root))
+          (do (set mode rmode)
+              (set dir rdir)))
         (cw-gather cmt cdr cor cand p -1 (prop-writing-mode))
         (let [^I32 w (cc-winner cand (prop-writing-mode))]
           (if (>= w 0)
@@ -1622,6 +1648,22 @@
         (cells-set cwm (+ (* el 2) 1) dir)
         (set p (+ p 1))))
     (return 0)))
+
+(defn ^:pub ^I32 cw-modes [^Cells cel ^Cells cmt ^Cells cdr ^Cells cdx
+                           ^Cells cdb ^Cells cor ^:mut ^Cells cwm ^Cells nodes
+                           ^I32 lo ^I32 hi]
+  (comment "Each element's writing mode and direction, positions `lo` to")
+  (comment "`hi` IN ORDER: its own winning declaration's keyword, else its")
+  (comment "FLAT parent's (both inherit, D1646: a slotted element's slot's, a")
+  (comment "shadow root's own child's host's; a parent that is not an element")
+  (comment "reads 0). The element list puts a host before its shadow tree")
+  (comment "and a slot before the light children it takes, so the parent is")
+  (comment "always done first. THE ONE TOP-DOWN STEP of the cascade, and")
+  (comment "it runs between the match and the winners because the fold needs")
+  (comment "it before any winner is asked for (D561). The winner is")
+  (comment "`cc-winner`'s over the element's candidates for that property")
+  (comment "alone -- the same rows in the same order, so the same row.")
+  (return (cw-modes-at cel cmt cdr cdx cdb cor cwm nodes lo hi -1 0 0)))
 
 ;; THE PRINCIPAL WRITING MODE (css-writing-modes-4 8, B25). When the root
 ;; `html` element has a `body` child, the root's USED writing mode and
@@ -1891,6 +1933,319 @@
   (comment "the rows `cw-pseudo` writes for that element, in the same order,")
   (comment "for a pseudo-element only some elements have. Answers how many.")
   (return (cw-styles cel cmt cdr cdx cdb cpp cor cwm style p (+ p 1) want)))
+
+;; EW10 (D1912): THE CASCADE A NODE BATCH AT A TIME. The match rows of the
+;; whole element list (`cmt`, five cells a match), their order (`cor`) and the
+;; kept matches (`kn`) were the cascade's working arenas, and they grew with
+;; the document: 228 MiB of the 2,000-page ledger's 252 at `before-boxes`. A
+;; list longer than one batch (`cw-batched`) is cascaded a batch of positions
+;; at a time instead. The host hands every sheet's FACTS in first, in the
+;; cascade's order (`cw-sheet-facts`: the declaration facts and texts, the
+;; counters, the `@page` candidates, the declaration rows) and every `style`
+;; attribute (`cw-inline` into the batch list `cin`), so the property order is
+;; final before any row is written, as it was; then for each batch every sheet
+;; is MATCHED over the batch's positions alone (`cw-sheet-range`: the rule rows
+;; read back off the walk that wrote them, the sheet's index and buckets built
+;; again, which a sheet's size bounds, not the document's) into `cbm`, and
+;; `cw-batch` orders them, folds the writing modes, writes and packs the
+;; batch's style rows and keeps only the pseudo-elements' matches. Between
+;; batches only those and the batch's rows are dropped.
+;;
+;; WHY THE ROWS ARE THE SAME ROWS. A position's matches are its sheets' rows
+;; in sheet order and tree order, the `style` attribute last -- the same rows
+;; in the same order whichever batch matches it, because a match reads only
+;; the sheet and the resident DOM (siblings, ancestors, `:has()`, `nth-*`:
+;; every combinator walks `nodes`, and the sibling memo and the name verdicts
+;; are caches that a fresh batch rebuilds). The one top-down step, the
+;; writing mode, reads the parent's entry of `cwm`, a whole-document table
+;; every earlier batch filled (the list puts every element after its flat
+;; parent). The principal (`cw-principal`) needs the `body`'s mode before the
+;; root's rows: the batch that holds the root reaches the `body`
+;; (`cw-batch-end`), and a child of the root in a later batch reads the root's
+;; own mode, saved, as the whole list did (its modes all came before the
+;; principal). The style rows are packed in element order through the same
+;; three tables as `cw-cascade`'s (`cph`, `cpk`, `cpc`, held between calls),
+;; so the arena is cell for cell the arena; the pseudo-elements' matches,
+;; kept in `cmt` in the order they were added, are ordered once at the end, so
+;; `cw-pseudo` and `cw-pseudo-at` answer from them what they answered.
+;;
+;; WHAT STAYS WHOLE-DOCUMENT: the element list with its keys and the document's
+;; key set (`cel`, read before any batch by `sel-may-match`), the declaration
+;; facts, texts and rows (`cdx`, `cdb`, `cdt`, `cdr`), the property order, the
+;; `@page` candidates, the writing modes, the style arena and its index, the
+;; pseudo-elements' matches and their order -- and the DOM. A batched cascade
+;; KEEPS NO MATCHES for the next one (D1108's replay, `kn`): a re-cascade of a
+;; document of more than one batch matches every sheet again. Counters,
+;; custom properties, `var()`, `@property` and inheritance are read later off
+;; the style arena (`nome.substitute`, `nome.counters`), which is whole.
+;;
+;; D1913: AND A FOOTNOTE PSEUDO-ELEMENT'S MATCHES ONLY WHERE A FOOTNOTE CAN BE.
+;; HTML's sheet gives every element a `::footnote-call` and a
+;; `::footnote-marker` (css-gcpm-3 2.4's defaults, `uasheet.py`), so the kept
+;; pseudo-elements' matches were two rows an element -- ten cells, 24 MiB on
+;; the 2,000-page ledger, all of it for elements that are no footnote. The
+;; only reader of those two pseudo-elements in a render is generated content,
+;; and it asks only an active note (`gn-active-footnote`: computed `float:
+;; footnote`, or `-nome-column-footnote`) for its own position
+;; (`cw-pseudo-at`). `float` is not inherited and nome has no `all`, so an
+;; element whose computed `float` is anything but its initial `none` has a
+;; `float` candidate, and so a `float` style row (`cw-winners` writes one for
+;; every property with a candidate): a batch keeps a footnote pseudo-element's
+;; matches only for an element with a `float` row, and counts the rows it
+;; drops. A host asked for the whole arena of either pseudo-element on a
+;; document that dropped some (an embedder's `PseudoWinner`, never a render)
+;; matches the sheets again a batch at a time for that pseudo-element alone
+;; (`cw-pseudo-batch`), so the answer is the whole list's.
+;;
+;; `cbs`, the batch state: [the next `style` attribute's row in `cin`, the root
+;; element, its own writing mode and direction, 1 once the principal is set,
+;; batches done, the most cells a batch's working arenas held, the batch size,
+;; the footnote pseudo-elements' match rows dropped, unused], then each sheet's
+;; first declaration row in `cdr`, by `which`.
+
+(defn ^:pub ^I32 cw-batch-default [] (return 4096))
+
+(defn ^:pub ^I32 cw-batch-size [^I32 asked]
+  (comment "The positions a batch holds: `asked` when the host was given one")
+  (comment "(its test poke), else `cw-batch-default`.")
+  (if (> asked 0)
+    (return asked))
+  (return (cw-batch-default)))
+
+(defn ^:pub ^I32 cw-batched [^Cells cel ^:mut ^Cells cbs ^I32 batch]
+  (comment "1 when the element list is longer than one batch of `batch`;")
+  (comment "else 0, and the batch state of an earlier cascade emptied (this")
+  (comment "one drops nothing, D1913).")
+  (if (> (cw-el-count cel) batch)
+    (return 1))
+  (cells-drop cbs 0)
+  (return 0))
+
+(defn ^I32 cwb-head [] (return 10))
+
+(defn ^:pub ^I32 cw-batch-stat [^Cells cbs ^I32 f]
+  (comment "A field of the batch state: 5 batches done, 6 the most cells one")
+  (comment "batch's working arenas held, 7 the batch size, 8 the footnote")
+  (comment "pseudo-elements' match rows dropped (D1913); 0 before any.")
+  (if (< f (cells-len cbs))
+    (return (cells-at cbs f)))
+  (return 0))
+
+(defn ^:pub ^I32 cw-batch-begin [^:mut ^Cells cbs ^:mut ^Cells cin
+                                 ^:mut ^Cells kp ^Cells nodes ^I32 batch]
+  (comment "A batched cascade starts, after `cw-begin-at`: the state")
+  (comment "emptied, the root found, the last cascade's kept matches given")
+  (comment "back (nothing replays them).")
+  (cells-drop cbs 0)
+  (cells-drop cin 0)
+  (cells-release kp)
+  (cells-fill cbs (cwb-head) 0)
+  (cells-set cbs 1 (cw-root-el nodes))
+  (cells-set cbs 7 batch)
+  (return 0))
+
+(defn ^:pub ^I32 cw-sheet-facts [^:mut ^Cells cdr ^:mut ^Cells cdx
+                                 ^:mut ^Cells cdb ^:mut ^Cells cpp
+                                 ^:mut ^Bytes cdt ^:mut ^Cells cpg
+                                 ^:mut ^Cells cbs
+                                 ^Cells rules ^Cells decls ^Blob b ^Cells toks
+                                 ^Cells owner ^Cells ord ^Cells applies
+                                 ^I32 scope ^I32 origin ^I32 ctx]
+  (comment "One stylesheet's hand-in without its match: what `cw-sheet` does")
+  (comment "before matching, in the same order, and where its declaration")
+  (comment "rows start (`cbs`). Answers its `which`.")
+  (let [^I32 which (cw-decl-facts cdt cdx cdb cpp decls b toks)
+        ^Cells rd (new-cells)]
+    (cc-counter-sheet cdt cdx rules owner ord applies b toks scope origin ctx which)
+    (cw-page-sheet cpg rules decls owner ord applies b toks which origin)
+    (xp-sheet cpg rules decls applies b toks scope origin)
+    (while (< (cells-len cbs) (+ (cwb-head) which))
+      (cells-push cbs -1))
+    (cells-push cbs (quot (cells-len cdr) (cw-decl-stride)))
+    (cw-sheet-rows cdr rd rules decls owner ord applies which origin ctx -1)
+    (return which)))
+
+(defn ^:pub ^I32 cw-batches-begin [^Cells cel ^:mut ^Cells cpp ^:mut ^Cells cin
+                                   ^:mut ^Cells cph ^:mut ^Cells style]
+  (comment "Every sheet and attribute handed in: the property order")
+  (comment "finished (`cw-props-final`), the attributes' matches in position")
+  (comment "order (stable), the style arena's packing begun. Answers how")
+  (comment "many elements.")
+  (let [^I32 n (cw-el-count cel)
+        ^I32 ms (cw-match-stride)
+        ^I32 rows (quot (cells-len cin) ms)
+        ^Cells keys (new-cells) ^Cells idx (new-cells)
+        ^Cells tk (new-cells) ^Cells ti (new-cells)
+        ^Cells sorted (new-cells)
+        ^:mut ^I32 i 0]
+    (cw-props-final cpp)
+    (while (< i rows)
+      (do (cells-push keys (cells-at cin (* i ms)))
+          (cells-push idx i)
+          (set i (+ i 1))))
+    (cw-sort keys idx tk ti rows)
+    (set i 0)
+    (while (< i rows)
+      (do (cells-append sorted cin (* (cells-at idx i) ms) ms)
+          (set i (+ i 1))))
+    (cells-swap cin sorted)
+    (sv-pack-start style cph n)
+    (return n)))
+
+(defn ^:pub ^I32 cw-batch-end [^Cells cel ^Cells nodes ^Cells cbs ^I32 lo]
+  (comment "Where the batch from position `lo` ends: the batch size on, or")
+  (comment "the list's end -- and the batch that holds the root element")
+  (comment "reaches its `body`, whose writing mode is the root's used one")
+  (comment "(`cw-principal`), before the root's rows are written.")
+  (let [^I32 n (cw-el-count cel)
+        ^I32 root (cells-at cbs 1)
+        ^I32 rp (cw-pos-of cel root)
+        ^:mut ^I32 hi (+ lo (cells-at cbs 7))]
+    (if (or (> hi n) (<= hi lo))
+      (set hi n))
+    (if (and (>= rp lo) (< rp hi))
+      (let [^I32 bp (cw-pos-of cel (cw-body-el nodes root))]
+        (if (>= bp hi)
+          (set hi (+ bp 1)))))
+    (return hi)))
+
+(defn ^:pub ^I32 cw-sheet-range [^Cells cel ^:mut ^Cells cbm ^Cells cdr
+                                 ^Cells cbs ^Cells rules ^Cells decls
+                                 ^Cells sels ^Blob b ^Cells toks
+                                 ^Cells applies ^Cells nodes ^Cells attrs
+                                 ^Cells text ^Cells slotof ^Cells reg
+                                 ^Cells cqt ^I32 scope ^I32 origin ^I32 which
+                                 ^I32 lo ^I32 hi]
+  (comment "Positions `lo` to `hi` matched against sheet `which`, handed in")
+  (comment "by `cw-sheet-facts`, into the batch's matches `cbm`: `cw-sheet`'s")
+  (comment "match over its own declaration rows, read back, and nothing kept.")
+  (comment "Answers how many matches it added.")
+  (if (<= (rule-count rules) 0)
+    (return 0))
+  (let [^Cells rd (new-cells) ^Cells ix (new-cells) ^Cells bounds (new-cells)
+        ^Cells owner (new-cells) ^Cells ord (new-cells) ^Cells kept (new-cells)
+        ^I32 root (cw-doc-el cel)
+        ^I32 reach (cc-reach-scope origin scope)]
+    (cw-sheet-rows cdr rd rules decls owner ord applies which origin 0
+                   (cells-at cbs (+ (cwb-head) which)))
+    (cc-sheet-index rules sels bounds ix)
+    (return (cw-sheet-match cel cbm kept rules sels b toks ix rd nodes attrs
+                            text slotof reg applies cqt root reach lo hi 0))))
+
+(defn ^:pub ^I32 cw-batch [^Cells cel ^:mut ^Cells cmt ^Cells cdr ^Cells cdx
+                           ^Cells cdb ^Cells cpp ^:mut ^Cells cwm ^Cells nodes
+                           ^:mut ^Cells cbm ^:mut ^Cells cbo ^Cells cin
+                           ^:mut ^Cells cbs ^:mut ^Cells cph ^:mut ^Cells cpk
+                           ^:mut ^Cells cpc ^:mut ^Cells style ^I32 lo ^I32 hi]
+  (comment "Positions `lo` to `hi`, every sheet's matches in `cbm`: their")
+  (comment "`style` attributes after every sheet's, the matches ordered, the")
+  (comment "writing modes folded (the principal once the root's batch has")
+  (comment "them), the style rows written and packed 512 elements at a time")
+  (comment "as `cw-cascade` packs them, the pseudo-elements' matches kept in")
+  (comment "`cmt` -- a footnote one's only for an element with a `float` row")
+  (comment "(D1913) -- and the batch's arenas emptied. Answers `hi`.")
+  (let [^I32 ms (cw-match-stride)
+        ^I32 rows (quot (cells-len cin) ms)
+        ^I32 root (cells-at cbs 1)
+        ^I32 rp (cw-pos-of cel root)
+        ^Cells dense (new-cells)
+        ^Cells floated (new-cells)
+        ^:mut ^I32 at (cells-at cbs 0)
+        ^:mut ^I32 peak 0]
+    (while (and (< at rows) (< (cells-at cin (* at ms)) hi))
+      (do (cells-append cbm cin (* at ms) ms)
+          (set at (+ at 1))))
+    (cells-set cbs 0 at)
+    (cw-order cbm cbo lo hi)
+    (if (== (cells-at cbs 4) 1)
+      (cw-modes-at cel cbm cdr cdx cdb cbo cwm nodes lo hi root
+                   (cells-at cbs 2) (cells-at cbs 3))
+      (cw-modes-at cel cbm cdr cdx cdb cbo cwm nodes lo hi -1 0 0))
+    (if (and (>= rp lo) (< rp hi))
+      (do (cells-set cbs 2 (cells-at cwm (* root 2)))
+          (cells-set cbs 3 (cells-at cwm (+ (* root 2) 1)))
+          (cells-set cbs 4 1)
+          (cw-principal cwm nodes)))
+    (cells-fill floated (- hi lo) 0)
+    (let [^:mut ^I32 a lo]
+      (while (< a hi)
+        (let [^:mut ^I32 z (+ a 512)]
+          (if (> z hi) (set z hi))
+          (cells-drop dense 0)
+          (cw-styles cel cbm cdr cdx cdb cpp cbo cwm dense a z -1)
+          (if (> (cells-len dense) peak) (set peak (cells-len dense)))
+          (let [^I32 nr (sv-count dense) ^:mut ^I32 r 0]
+            (while (< r nr)
+              (do (if (== (sv-at dense r (vf-prop)) (prop-float))
+                    (cells-set floated (- (cw-pos-of cel (sv-at dense r (vf-el))) lo) 1))
+                  (set r (+ r 1)))))
+          (sv-pack-batch dense style cpk cph cpc)
+          (set a z))))
+    (let [^I32 nm (quot (cells-len cbm) ms)
+          ^:mut ^I32 dropped 0
+          ^:mut ^I32 i 0]
+      (while (< i nm)
+        (let [^I32 want (cells-at cbm (+ (* i ms) 1))]
+          (if (or (== want (ps-footnote-call)) (== want (ps-footnote-marker)))
+            (if (== (cells-at floated (- (cells-at cbm (* i ms)) lo)) 1)
+              (cells-append cmt cbm (* i ms) ms)
+              (set dropped (+ dropped 1)))
+            (if (!= want -1)
+              (cells-append cmt cbm (* i ms) ms)))
+          (set i (+ i 1))))
+      (cells-set cbs 8 (+ (cells-at cbs 8) dropped)))
+    (let [^I32 w (+ (+ (cells-len cbm) (cells-len cbo)) (+ peak (- hi lo)))]
+      (if (> w (cells-at cbs 6))
+        (cells-set cbs 6 w)))
+    (cells-set cbs 5 (+ (cells-at cbs 5) 1))
+    (cells-drop cbm 0)
+    (cells-drop cbo 0)
+    (return hi)))
+
+(defn ^:pub ^I32 cw-pseudo-dropped [^Cells cbs ^I32 want]
+  (comment "1 when a batched cascade dropped matches of pseudo-element")
+  (comment "`want`'s, so its whole arena is `cw-pseudo-batch`'s to make")
+  (comment "(D1913): a footnote one, on a document with some.")
+  (if (or (== want (ps-footnote-call)) (== want (ps-footnote-marker)))
+    (if (> (cw-batch-stat cbs 8) 0)
+      (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 cw-pseudo-batch [^Cells cel ^:mut ^Cells cbm ^:mut ^Cells cbo
+                                  ^Cells cdr ^Cells cdx ^Cells cdb ^Cells cpp
+                                  ^Cells cwm ^:mut ^Cells style ^I32 want
+                                  ^I32 lo ^I32 hi]
+  (comment "Positions `lo` to `hi`, every sheet's matches in `cbm` again")
+  (comment "(`cw-sheet-range`): pseudo-element `want`'s rows appended to")
+  (comment "`style`, what `cw-pseudo` writes for them, and the batch's arenas")
+  (comment "emptied. Answers `hi`.")
+  (cw-order cbm cbo lo hi)
+  (cw-styles cel cbm cdr cdx cdb cpp cbo cwm style lo hi want)
+  (cells-drop cbm 0)
+  (cells-drop cbo 0)
+  (return hi))
+
+(defn ^:pub ^I32 cw-batches-end [^Cells cel ^Cells cmt ^:mut ^Cells cor
+                                 ^:mut ^Cells cwm ^Cells nodes ^Cells cbs
+                                 ^:mut ^Cells cin ^:mut ^Cells cbm
+                                 ^:mut ^Cells cbo ^:mut ^Cells cph
+                                 ^:mut ^Cells cpk ^:mut ^Cells cpc
+                                 ^:mut ^Cells style ^:mut ^Cells index]
+  (comment "Every batch done: the principal set if no batch held the root")
+  (comment "(as `cw-cascade` sets it after every mode), the pseudo-elements'")
+  (comment "matches ordered for `cw-pseudo`, the batch arenas given back, the")
+  (comment "style arena packed and indexed. Answers how many rows.")
+  (if (== (cells-at cbs 4) 0)
+    (cw-principal cwm nodes))
+  (cw-order cmt cor 0 (cw-el-count cel))
+  (cells-release cin)
+  (cells-release cbm)
+  (cells-release cbo)
+  (cells-release cph)
+  (cells-release cpc)
+  (let [^I32 r (sv-pack-end style cpk index)]
+    (cells-release cpk)
+    (return r)))
 
 ;; D1702 (B21 ST41): THE WORKING ARENAS A RENDER IS DONE WITH. Once the
 ;; generated content is made (`gn-generate-at`) and, in a lazy render, the

@@ -1,0 +1,42 @@
+== m1-root-batch
+--- FAIL: TestABatchEndsAtItsSizeAndTheRootsReachesTheBody (0.00s)
+    assert.go:43: the root's batch of one reaches the body at position 2
+              want 3
+--- FAIL: TestBatchedWritingModesAreTheWholeLists (0.00s)
+    assert.go:43: the writing modes, cell for cell
+              want 0
+== m2-own-mode
+--- FAIL: TestBatchedWritingModesAreTheWholeLists (0.00s)
+    assert.go:43: the writing modes, cell for cell
+              want 0
+    assert.go:43: the writing modes, cell for cell
+              want 0
+    assert.go:43: the writing modes, cell for cell
+== m3-edge
+ok  	nome/cascadelooptest	0.477s
+cascade rc=1
+  FAIL one rule: nome.cascadeloop is not the full walk: batches of 1, the style: 4 cells, not 13
+  FAIL specificity beats order: nome.cascadeloop is not the full walk: batches of 1, the style: 4 cells, not 13
+  FAIL specificity beats order the other way round: nome.cascadeloop is not the full walk: batches of 1, the style: 4 cells, not 13
+m3-edge done
+== m4-footnote-none
+ok  	nome/cascadelooptest	0.403s
+cascade rc=1
+  FAIL a footnote's call is its own at every batch edge: nome.cascadeloop is not the full walk: batches of 1, position 4's pseudo-element 36: 0 cells, not 8
+  FAIL a later footnote's call wins by specificity at every batch edge: nome.cascadeloop is not the full walk: batches of 1, position 4's pseudo-element 36: 0 cells, not 8
+  FAIL a footnote marker on an element that is no footnote: nome.cascadeloop is not the full walk: batches of 1, position 4's pseudo-element 36: 0 cells, not 8
+m4-footnote-none done
+== m5-no-rematch
+ok  	nome/cascadelooptest	0.392s
+cascade rc=1
+  FAIL a footnote's call is its own at every batch edge: nome.cascadeloop is not the full walk: batches of 1, pseudo-element 37's arena: 16 cells, not 64
+  FAIL a later footnote's call wins by specificity at every batch edge: nome.cascadeloop is not the full walk: batches of 1, pseudo-element 37's arena: 16 cells, not 64
+  FAIL a footnote marker on an element that is no footnote: nome.cascadeloop is not the full walk: batches of 1, pseudo-element 37's arena: 16 cells, not 64
+m5-no-rematch done
+== m6-batch-kept
+limits rc=2
+m6-batch-kept done
+== m6b-whole
+limits rc=1
+  FAIL memory: the cascade ran whole: 0 batches over 16149 nodes, 0 over 48429
+m6b-whole done

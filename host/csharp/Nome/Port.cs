@@ -320,6 +320,16 @@ internal static class Port {
     // where a unit runs is the embedder's, through the config; ParFor wraps the
     // job so an executor never sees settings, failures or results.
 
+    /// The batch NOME_CASCADE_BATCH asks the cascade for (EW10, D1912): the
+    /// gates' poke from outside, as NOME_TASKS is; 0 (unset, or not a positive
+    /// number) is kin's default. The Go half has why.
+    public static int CascadeBatch() {
+        string v = System.Environment.GetEnvironmentVariable("NOME_CASCADE_BATCH");
+        if (v != null && long.TryParse(v.Trim(), out long n) && n > 0 && n <= (1L << 30))
+            return (int) n;
+        return 0;
+    }
+
     /// Whether NOME_TASKS=parallel asks for the stock workers where no executor
     /// is installed: `bb repeat`'s and `bb tasks`'s poke. SERIAL IS THE DEFAULT (SPEC 6).
     public static bool TasksParallel() {

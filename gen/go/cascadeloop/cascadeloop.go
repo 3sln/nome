@@ -1134,7 +1134,7 @@ func CwMerge(bl *port.Cells, cur *port.Cells, hits *port.Cells) int32 {
 	return port.CellsLen(hits)
 }
 
-func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *port.Cells, sels *port.Cells, b []byte, toks *port.Cells, ix *port.Cells, rd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, slotof *port.Cells, reg *port.Cells, applies *port.Cells, cqt *port.Cells, root int32, reach int32, lo int32, hi int32) int32 {
+func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *port.Cells, sels *port.Cells, b []byte, toks *port.Cells, ix *port.Cells, rd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, slotof *port.Cells, reg *port.Cells, applies *port.Cells, cqt *port.Cells, root int32, reach int32, lo int32, hi int32, keep int32) int32 {
 	ixV := ix.V
 	rdV := rd.V
 	// Positions `lo` to `hi` matched against one sheet through its
@@ -1317,10 +1317,12 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *por
 					port.CellsPush(cmt, rdV[rule*2])
 					port.CellsPush(cmt, rdV[(rule*2)+1])
 					port.CellsPush(cmt, bsp)
-					port.CellsPush(kept, p)
-					port.CellsPush(kept, cascade.CcSlotWant(ws))
-					port.CellsPush(kept, rule)
-					port.CellsPush(kept, bsp)
+					if keep == 1 {
+						port.CellsPush(kept, p)
+						port.CellsPush(kept, cascade.CcSlotWant(ws))
+						port.CellsPush(kept, rule)
+						port.CellsPush(kept, bsp)
+					}
 					added += 1
 				}
 				ws += 1
@@ -1441,6 +1443,68 @@ func CwKeptReplay(kp *port.Cells, at int32, kn *port.Cells, cmt *port.Cells, rd 
 	return rows
 }
 
+func cwSheetRows(cdr *port.Cells, rd *port.Cells, rules *port.Cells, decls *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, which int32, origin int32, ctx int32, base int32) int32 {
+	// Each rule of a sheet that can contribute, in tree order: where
+	// its declarations' rows start in `cdr` and how many, two cells a
+	// rule in `rd` (-1 and 0 for none) -- every candidate
+	// `cc-collect-ix` would add for it, but for the specificity. With
+	// `base` -1 the rows are the hand-in's, appended to `cdr`; with a
+	// row, they were appended from that row by an earlier call and `rd`
+	// is read off the same walk (EW10's later batches, D1912). A RULE
+	// UNDER `@container` (mark 2, D1323) contributes too: its matches
+	// are asked `nome.cq` element by element. Answers the row after the
+	// sheet's last.
+	var n int32 = sheet.RuleCount(rules)
+	var next int32 = base
+	var r int32 = 0
+	port.CellsDrop(rd, 0)
+	for r < n {
+		port.CellsPush(rd, -1)
+		port.CellsPush(rd, 0)
+		r += 1
+	}
+	if base < 0 {
+		next = port.CellsLen(cdr) / CwDeclStride()
+	}
+	if n <= 0 {
+		return next
+	}
+	r = sheet.RuleAt(rules, 0, sheet.RfFirstKid())
+	for r >= 0 {
+		if conds.CdApplies(applies, r) >= 1 {
+			if sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkStyle() {
+				var start int32 = next
+				var d int32 = sheet.RuleAt(rules, r, sheet.RfFirstDecl())
+				var many int32 = 0
+				if base < 0 {
+					var slot int32 = cascade.CcRuleSlot(ord, owner, r)
+					for d >= 0 {
+						port.CellsPush(cdr, sheet.DeclAt(decls, d, sheet.DfProp()))
+						port.CellsPush(cdr, which)
+						port.CellsPush(cdr, d)
+						port.CellsPush(cdr, cascade.CcRank(origin, sheet.DeclAt(decls, d, sheet.DfImportant()), ctx, 0, slot))
+						port.CellsPush(cdr, origin)
+						many += 1
+						d = sheet.DeclAt(decls, d, sheet.DfNext())
+					}
+				} else {
+					for d >= 0 {
+						many += 1
+						d = sheet.DeclAt(decls, d, sheet.DfNext())
+					}
+				}
+				if many > 0 {
+					port.CellsSet(rd, r*2, start)
+					port.CellsSet(rd, (r*2)+1, many)
+				}
+				next = start + many
+			}
+		}
+		r = sheet.NextInTree(rules, r)
+	}
+	return next
+}
+
 func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cdt *port.Bytes, cpg *port.Cells, kp *port.Cells, kn *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, b []byte, toks *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, slotof *port.Cells, reg *port.Cells, cqt *port.Cells, scope int32, origin int32, ctx int32, lo int32, hi int32) int32 {
 	// One stylesheet, the next in the cascade's order: its facts, then
 	// every element from position `lo` to `hi` matched against it for
@@ -1461,44 +1525,11 @@ func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 		return 0
 	}
 	// Each rule that can contribute: its declarations' rows, where
-	// they start and how many -- every candidate `cc-collect-ix`
-	// would add for it, but for the specificity.
+	// they start and how many (`cw-sheet-rows`).
 	var rd *port.Cells = port.NewCells()
 	var ix *port.Cells = port.NewCells()
 	var bounds *port.Cells = port.NewCells()
-	var r int32 = 0
-	for r < n {
-		port.CellsPush(rd, -1)
-		port.CellsPush(rd, 0)
-		r += 1
-	}
-	r = sheet.RuleAt(rules, 0, sheet.RfFirstKid())
-	// A RULE UNDER `@container` (mark 2, D1323) contributes too: its
-	// matches are asked `nome.cq` element by element.
-	for r >= 0 {
-		if conds.CdApplies(applies, r) >= 1 {
-			if sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkStyle() {
-				var start int32 = port.CellsLen(cdr) / CwDeclStride()
-				var slot int32 = cascade.CcRuleSlot(ord, owner, r)
-				var d int32 = sheet.RuleAt(rules, r, sheet.RfFirstDecl())
-				var many int32 = 0
-				for d >= 0 {
-					port.CellsPush(cdr, sheet.DeclAt(decls, d, sheet.DfProp()))
-					port.CellsPush(cdr, which)
-					port.CellsPush(cdr, d)
-					port.CellsPush(cdr, cascade.CcRank(origin, sheet.DeclAt(decls, d, sheet.DfImportant()), ctx, 0, slot))
-					port.CellsPush(cdr, origin)
-					many += 1
-					d = sheet.DeclAt(decls, d, sheet.DfNext())
-				}
-				if many > 0 {
-					port.CellsSet(rd, r*2, start)
-					port.CellsSet(rd, (r*2)+1, many)
-				}
-			}
-		}
-		r = sheet.NextInTree(rules, r)
-	}
+	cwSheetRows(cdr, rd, rules, decls, owner, ord, applies, which, origin, ctx, -1)
 	// THE SHEET'S MATCHES, KEPT (D1108): replayed when the last
 	// cascade kept this sheet's stamp, else matched and kept.
 	var stamp *port.Cells = port.NewCells()
@@ -1521,7 +1552,7 @@ func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 		z += 1
 	}
 	cascade.CcSheetIndex(rules, sels, bounds, ix)
-	var added int32 = cwSheetMatch(cel, cmt, kn, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, applies, cqt, root, reach, lo, hi)
+	var added int32 = cwSheetMatch(cel, cmt, kn, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, applies, cqt, root, reach, lo, hi, 1)
 	var klen int32 = port.CellsLen(kn) - entry
 	port.CellsSet(kn, entry, klen)
 	return added
@@ -1655,19 +1686,12 @@ func CwGather(cmt *port.Cells, cdr *port.Cells, cor *port.Cells, cand *port.Cell
 	return cascade.CandCount(cand)
 }
 
-func CwModes(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cor *port.Cells, cwm *port.Cells, nodes *port.Cells, lo int32, hi int32) int32 {
+func CwModesAt(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cor *port.Cells, cwm *port.Cells, nodes *port.Cells, lo int32, hi int32, root int32, rmode int32, rdir int32) int32 {
 	cwmV := cwm.V
-	// Each element's writing mode and direction, positions `lo` to
-	// `hi` IN ORDER: its own winning declaration's keyword, else its
-	// FLAT parent's (both inherit, D1646: a slotted element's slot's, a
-	// shadow root's own child's host's; a parent that is not an element
-	// reads 0). The element list puts a host before its shadow tree
-	// and a slot before the light children it takes, so the parent is
-	// always done first. THE ONE TOP-DOWN STEP of the cascade, and
-	// it runs between the match and the winners because the fold needs
-	// it before any winner is asked for (D561). The winner is
-	// `cc-winner`'s over the element's candidates for that property
-	// alone -- the same rows in the same order, so the same row.
+	// `cw-modes`, except that a child of `root` (-1: none) reads
+	// `rmode` and `rdir` as its parent's: the root's OWN mode and
+	// direction, which a batch after the one that set the principal
+	// (`cw-principal`) no longer finds in the table (EW10, D1912).
 	var cand *port.Cells = port.NewCells()
 	var p int32 = lo
 	for p < hi {
@@ -1678,6 +1702,10 @@ func CwModes(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 		if parent >= 0 {
 			mode = cwmV[parent*2]
 			dir = cwmV[(parent*2)+1]
+		}
+		if (root >= 0) && (parent == root) {
+			mode = rmode
+			dir = rdir
 		}
 		CwGather(cmt, cdr, cor, cand, p, -1, props.PropWritingMode())
 		var w int32 = cascade.CcWinner(cand, props.PropWritingMode())
@@ -1694,6 +1722,21 @@ func CwModes(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 		p += 1
 	}
 	return 0
+}
+
+func CwModes(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cor *port.Cells, cwm *port.Cells, nodes *port.Cells, lo int32, hi int32) int32 {
+	// Each element's writing mode and direction, positions `lo` to
+	// `hi` IN ORDER: its own winning declaration's keyword, else its
+	// FLAT parent's (both inherit, D1646: a slotted element's slot's, a
+	// shadow root's own child's host's; a parent that is not an element
+	// reads 0). The element list puts a host before its shadow tree
+	// and a slot before the light children it takes, so the parent is
+	// always done first. THE ONE TOP-DOWN STEP of the cascade, and
+	// it runs between the match and the winners because the fold needs
+	// it before any winner is asked for (D561). The winner is
+	// `cc-winner`'s over the element's candidates for that property
+	// alone -- the same rows in the same order, so the same row.
+	return CwModesAt(cel, cmt, cdr, cdx, cdb, cor, cwm, nodes, lo, hi, -1, 0, 0)
 }
 
 func CwRootEl(nodes *port.Cells) int32 {
@@ -2010,6 +2053,279 @@ func CwPseudoAt(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cel
 	// the rows `cw-pseudo` writes for that element, in the same order,
 	// for a pseudo-element only some elements have. Answers how many.
 	return CwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, p, p+1, want)
+}
+
+func CwBatchDefault() int32 {
+	return 4096
+}
+
+func CwBatchSize(asked int32) int32 {
+	// The positions a batch holds: `asked` when the host was given one
+	// (its test poke), else `cw-batch-default`.
+	if asked > 0 {
+		return asked
+	}
+	return CwBatchDefault()
+}
+
+func CwBatched(cel *port.Cells, cbs *port.Cells, batch int32) int32 {
+	// 1 when the element list is longer than one batch of `batch`;
+	// else 0, and the batch state of an earlier cascade emptied (this
+	// one drops nothing, D1913).
+	if CwElCount(cel) > batch {
+		return 1
+	}
+	port.CellsDrop(cbs, 0)
+	return 0
+}
+
+func cwbHead() int32 {
+	return 10
+}
+
+func CwBatchStat(cbs *port.Cells, f int32) int32 {
+	cbsV := cbs.V
+	// A field of the batch state: 5 batches done, 6 the most cells one
+	// batch's working arenas held, 7 the batch size, 8 the footnote
+	// pseudo-elements' match rows dropped (D1913); 0 before any.
+	if f < int32(len(cbsV)) {
+		return cbsV[f]
+	}
+	return 0
+}
+
+func CwBatchBegin(cbs *port.Cells, cin *port.Cells, kp *port.Cells, nodes *port.Cells, batch int32) int32 {
+	// A batched cascade starts, after `cw-begin-at`: the state
+	// emptied, the root found, the last cascade's kept matches given
+	// back (nothing replays them).
+	port.CellsDrop(cbs, 0)
+	port.CellsDrop(cin, 0)
+	port.CellsRelease(kp)
+	port.CellsFill(cbs, cwbHead(), 0)
+	port.CellsSet(cbs, 1, CwRootEl(nodes))
+	port.CellsSet(cbs, 7, batch)
+	return 0
+}
+
+func CwSheetFacts(cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cdt *port.Bytes, cpg *port.Cells, cbs *port.Cells, rules *port.Cells, decls *port.Cells, b []byte, toks *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, scope int32, origin int32, ctx int32) int32 {
+	// One stylesheet's hand-in without its match: what `cw-sheet` does
+	// before matching, in the same order, and where its declaration
+	// rows start (`cbs`). Answers its `which`.
+	var which int32 = cwDeclFacts(cdt, cdx, cdb, cpp, decls, b, toks)
+	var rd *port.Cells = port.NewCells()
+	countercapture.CcCounterSheet(cdt, cdx, rules, owner, ord, applies, b, toks, scope, origin, ctx, which)
+	CwPageSheet(cpg, rules, decls, owner, ord, applies, b, toks, which, origin)
+	extensionpdf.XpSheet(cpg, rules, decls, applies, b, toks, scope, origin)
+	for port.CellsLen(cbs) < (cwbHead() + which) {
+		port.CellsPush(cbs, -1)
+	}
+	port.CellsPush(cbs, port.CellsLen(cdr)/CwDeclStride())
+	cwSheetRows(cdr, rd, rules, decls, owner, ord, applies, which, origin, ctx, -1)
+	return which
+}
+
+func CwBatchesBegin(cel *port.Cells, cpp *port.Cells, cin *port.Cells, cph *port.Cells, style *port.Cells) int32 {
+	// Every sheet and attribute handed in: the property order
+	// finished (`cw-props-final`), the attributes' matches in position
+	// order (stable), the style arena's packing begun. Answers how
+	// many elements.
+	var n int32 = CwElCount(cel)
+	var ms int32 = CwMatchStride()
+	var rows int32 = port.CellsLen(cin) / ms
+	var keys *port.Cells = port.NewCells()
+	var idx *port.Cells = port.NewCells()
+	var tk *port.Cells = port.NewCells()
+	var ti *port.Cells = port.NewCells()
+	var sorted *port.Cells = port.NewCells()
+	var i int32 = 0
+	CwPropsFinal(cpp)
+	for i < rows {
+		port.CellsPush(keys, port.CellsAt(cin, i*ms))
+		port.CellsPush(idx, i)
+		i += 1
+	}
+	CwSort(keys, idx, tk, ti, rows)
+	i = 0
+	for i < rows {
+		port.CellsAppend(sorted, cin, port.CellsAt(idx, i)*ms, ms)
+		i += 1
+	}
+	port.CellsSwap(cin, sorted)
+	computed.SvPackStart(style, cph, n)
+	return n
+}
+
+func CwBatchEnd(cel *port.Cells, nodes *port.Cells, cbs *port.Cells, lo int32) int32 {
+	cbsV := cbs.V
+	// Where the batch from position `lo` ends: the batch size on, or
+	// the list's end -- and the batch that holds the root element
+	// reaches its `body`, whose writing mode is the root's used one
+	// (`cw-principal`), before the root's rows are written.
+	var n int32 = CwElCount(cel)
+	var root int32 = cbsV[1]
+	var rp int32 = CwPosOf(cel, root)
+	var hi int32 = lo + cbsV[7]
+	if (hi > n) || (hi <= lo) {
+		hi = n
+	}
+	if (rp >= lo) && (rp < hi) {
+		var bp int32 = CwPosOf(cel, CwBodyEl(nodes, root))
+		if bp >= hi {
+			hi = bp + 1
+		}
+	}
+	return hi
+}
+
+func CwSheetRange(cel *port.Cells, cbm *port.Cells, cdr *port.Cells, cbs *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, b []byte, toks *port.Cells, applies *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, slotof *port.Cells, reg *port.Cells, cqt *port.Cells, scope int32, origin int32, which int32, lo int32, hi int32) int32 {
+	cbsV := cbs.V
+	// Positions `lo` to `hi` matched against sheet `which`, handed in
+	// by `cw-sheet-facts`, into the batch's matches `cbm`: `cw-sheet`'s
+	// match over its own declaration rows, read back, and nothing kept.
+	// Answers how many matches it added.
+	if sheet.RuleCount(rules) <= 0 {
+		return 0
+	}
+	var rd *port.Cells = port.NewCells()
+	var ix *port.Cells = port.NewCells()
+	var bounds *port.Cells = port.NewCells()
+	var owner *port.Cells = port.NewCells()
+	var ord *port.Cells = port.NewCells()
+	var kept *port.Cells = port.NewCells()
+	var root int32 = CwDocEl(cel)
+	var reach int32 = cascade.CcReachScope(origin, scope)
+	cwSheetRows(cdr, rd, rules, decls, owner, ord, applies, which, origin, 0, cbsV[cwbHead()+which])
+	cascade.CcSheetIndex(rules, sels, bounds, ix)
+	return cwSheetMatch(cel, cbm, kept, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, applies, cqt, root, reach, lo, hi, 0)
+}
+
+func CwBatch(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cwm *port.Cells, nodes *port.Cells, cbm *port.Cells, cbo *port.Cells, cin *port.Cells, cbs *port.Cells, cph *port.Cells, cpk *port.Cells, cpc *port.Cells, style *port.Cells, lo int32, hi int32) int32 {
+	cwmV := cwm.V
+	cbsV := cbs.V
+	// Positions `lo` to `hi`, every sheet's matches in `cbm`: their
+	// `style` attributes after every sheet's, the matches ordered, the
+	// writing modes folded (the principal once the root's batch has
+	// them), the style rows written and packed 512 elements at a time
+	// as `cw-cascade` packs them, the pseudo-elements' matches kept in
+	// `cmt` -- a footnote one's only for an element with a `float` row
+	// (D1913) -- and the batch's arenas emptied. Answers `hi`.
+	var ms int32 = CwMatchStride()
+	var rows int32 = port.CellsLen(cin) / ms
+	var root int32 = cbsV[1]
+	var rp int32 = CwPosOf(cel, root)
+	var dense *port.Cells = port.NewCells()
+	var floated *port.Cells = port.NewCells()
+	var at int32 = cbsV[0]
+	var peak int32 = 0
+	for (at < rows) && (port.CellsAt(cin, at*ms) < hi) {
+		port.CellsAppend(cbm, cin, at*ms, ms)
+		at += 1
+	}
+	cbsV[0] = at
+	CwOrder(cbm, cbo, lo, hi)
+	if cbsV[4] == 1 {
+		CwModesAt(cel, cbm, cdr, cdx, cdb, cbo, cwm, nodes, lo, hi, root, cbsV[2], cbsV[3])
+	} else {
+		CwModesAt(cel, cbm, cdr, cdx, cdb, cbo, cwm, nodes, lo, hi, -1, 0, 0)
+	}
+	if (rp >= lo) && (rp < hi) {
+		cbsV[2] = cwmV[root*2]
+		cbsV[3] = cwmV[(root*2)+1]
+		cbsV[4] = 1
+		CwPrincipal(cwm, nodes)
+	}
+	port.CellsFill(floated, hi-lo, 0)
+	var a int32 = lo
+	for a < hi {
+		var z int32 = a + 512
+		if z > hi {
+			z = hi
+		}
+		port.CellsDrop(dense, 0)
+		CwStyles(cel, cbm, cdr, cdx, cdb, cpp, cbo, cwm, dense, a, z, -1)
+		if port.CellsLen(dense) > peak {
+			peak = port.CellsLen(dense)
+		}
+		var nr int32 = computed.SvCount(dense)
+		var r int32 = 0
+		for r < nr {
+			if computed.SvAt(dense, r, computed.VfProp()) == props.PropFloat() {
+				port.CellsSet(floated, CwPosOf(cel, computed.SvAt(dense, r, computed.VfEl()))-lo, 1)
+			}
+			r += 1
+		}
+		computed.SvPackBatch(dense, style, cpk, cph, cpc)
+		a = z
+	}
+	var nm int32 = port.CellsLen(cbm) / ms
+	var dropped int32 = 0
+	var i int32 = 0
+	for i < nm {
+		var want int32 = port.CellsAt(cbm, (i*ms)+1)
+		if (want == selectors.PsFootnoteCall()) || (want == selectors.PsFootnoteMarker()) {
+			if port.CellsAt(floated, port.CellsAt(cbm, i*ms)-lo) == 1 {
+				port.CellsAppend(cmt, cbm, i*ms, ms)
+			} else {
+				dropped += 1
+			}
+		} else if want != -1 {
+			port.CellsAppend(cmt, cbm, i*ms, ms)
+		}
+		i += 1
+	}
+	cbsV[8] = (cbsV[8] + dropped)
+	var w int32 = (port.CellsLen(cbm) + port.CellsLen(cbo)) + (peak + (hi - lo))
+	if w > cbsV[6] {
+		cbsV[6] = w
+	}
+	cbsV[5] = (cbsV[5] + 1)
+	port.CellsDrop(cbm, 0)
+	port.CellsDrop(cbo, 0)
+	return hi
+}
+
+func CwPseudoDropped(cbs *port.Cells, want int32) int32 {
+	// 1 when a batched cascade dropped matches of pseudo-element
+	// `want`'s, so its whole arena is `cw-pseudo-batch`'s to make
+	// (D1913): a footnote one, on a document with some.
+	if (want == selectors.PsFootnoteCall()) || (want == selectors.PsFootnoteMarker()) {
+		if CwBatchStat(cbs, 8) > 0 {
+			return 1
+		}
+	}
+	return 0
+}
+
+func CwPseudoBatch(cel *port.Cells, cbm *port.Cells, cbo *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cwm *port.Cells, style *port.Cells, want int32, lo int32, hi int32) int32 {
+	// Positions `lo` to `hi`, every sheet's matches in `cbm` again
+	// (`cw-sheet-range`): pseudo-element `want`'s rows appended to
+	// `style`, what `cw-pseudo` writes for them, and the batch's arenas
+	// emptied. Answers `hi`.
+	CwOrder(cbm, cbo, lo, hi)
+	CwStyles(cel, cbm, cdr, cdx, cdb, cpp, cbo, cwm, style, lo, hi, want)
+	port.CellsDrop(cbm, 0)
+	port.CellsDrop(cbo, 0)
+	return hi
+}
+
+func CwBatchesEnd(cel *port.Cells, cmt *port.Cells, cor *port.Cells, cwm *port.Cells, nodes *port.Cells, cbs *port.Cells, cin *port.Cells, cbm *port.Cells, cbo *port.Cells, cph *port.Cells, cpk *port.Cells, cpc *port.Cells, style *port.Cells, index *port.Cells) int32 {
+	cbsV := cbs.V
+	// Every batch done: the principal set if no batch held the root
+	// (as `cw-cascade` sets it after every mode), the pseudo-elements'
+	// matches ordered for `cw-pseudo`, the batch arenas given back, the
+	// style arena packed and indexed. Answers how many rows.
+	if cbsV[4] == 0 {
+		CwPrincipal(cwm, nodes)
+	}
+	CwOrder(cmt, cor, 0, CwElCount(cel))
+	port.CellsRelease(cin)
+	port.CellsRelease(cbm)
+	port.CellsRelease(cbo)
+	port.CellsRelease(cph)
+	port.CellsRelease(cpc)
+	var r int32 = computed.SvPackEnd(style, cpk, index)
+	port.CellsRelease(cpk)
+	return r
 }
 
 func CwReleaseWorking(cel *port.Cells, cmt *port.Cells, cor *port.Cells, kn *port.Cells, keepKept int32) int32 {

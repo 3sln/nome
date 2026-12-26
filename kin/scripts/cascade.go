@@ -81,6 +81,10 @@ func pseudoCode(name string) int32 {
 		return selectors.PsFirstLine()
 	case "first-letter":
 		return selectors.PsFirstLetter()
+	case "footnote-call":
+		return selectors.PsFootnoteCall()
+	case "footnote-marker":
+		return selectors.PsFootnoteMarker()
 	}
 	fmt.Printf("  FAIL a case names the pseudo-element %q, which is not one\n",
 		name)

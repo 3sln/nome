@@ -997,6 +997,16 @@ pub fn tasks_parallel() -> bool {
 }
 
 
+/// The batch `NOME_CASCADE_BATCH` asks the cascade for (EW10, D1912): the
+/// gates' poke from outside, as `NOME_TASKS` is. 0 (unset, or not a positive
+/// number) is kin's default (`cw-batch-default`); the Go half has why.
+pub fn cascade_batch() -> i32 {
+    match std::env::var("NOME_CASCADE_BATCH").ok().and_then(|v| v.parse::<i64>().ok()) {
+        Some(n) if n > 0 && n <= 1 << 30 => n as i32,
+        _ => 0,
+    }
+}
+
 // ------------------------------------- an engine's installs, per call (D1495)
 //
 // A CONFIG'S LIMITS, SETTINGS, DICTIONARIES AND EXECUTOR BELONG TO THE CALLS OF

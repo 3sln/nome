@@ -342,6 +342,19 @@ func TasksParallel() bool {
 	return os.Getenv("NOME_TASKS") == "parallel"
 }
 
+// CascadeBatch is the batch `NOME_CASCADE_BATCH` asks the cascade for (EW10,
+// D1912): the gates' poke from outside, as NOME_TASKS is, so every corpus
+// document can be cascaded a few positions at a time and held to the whole
+// list's rows. 0 (unset, or not a positive number) is kin's default
+// (`cw-batch-default`).
+func CascadeBatch() int32 {
+	n, err := strconv.Atoi(os.Getenv("NOME_CASCADE_BATCH"))
+	if err != nil || n <= 0 || n > 1<<30 {
+		return 0
+	}
+	return int32(n)
+}
+
 // Workers is the stock executor: k goroutines, the caller's among them, pull
 // indices from one atomic counter; k < 2 is the serial loop. A unit's panic
 // is caught, every other unit still runs, and the lowest-index panic is

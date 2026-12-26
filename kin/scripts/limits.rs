@@ -450,12 +450,18 @@ fn memory_peak_scenario() -> String {
     // lowers the next run's peak, so the two are measured in both orders and
     // the smaller difference is taken: an order effect cannot pass for a
     // release, it shows in one order and against it in the other.
-    staged(200, false);
-    let held = staged(800, false) - staged(200, false);
-    let owned = staged(800, true) - staged(200, true);
-    let owned2 = staged(800, true) - staged(200, true);
-    let held2 = staged(800, false) - staged(200, false);
-    let gone = ((held - owned) / 600).min((held2 - owned2) / 600);
+    // D1912: BOTH DOCUMENTS UNDER ONE CASCADE BATCH (4,096 elements; 500
+    // rows are about 3,650), where the whole list's working arenas are the
+    // document's and so are the release's to give back. Above a batch they
+    // are a batch's (`memory-arenas` holds them there) and only the element
+    // list is left to give back, 192 bytes a row, under what the owned
+    // projection's own path holds beyond the caller's.
+    staged(100, false);
+    let held = staged(500, false) - staged(100, false);
+    let owned = staged(500, true) - staged(100, true);
+    let owned2 = staged(500, true) - staged(100, true);
+    let held2 = staged(500, false) - staged(100, false);
+    let gone = ((held - owned) / 400).min((held2 - owned2) / 400);
     let bound = (13 + 7 * 5 + 2 * 7 * nome::cascadeloop::cw_match_stride() as i64) * 4 / 2;
     if gone < bound {
         return format!("held: render's peak holds {} bytes a table row fewer than a caller's document's, the cascade's working arenas are over {} a row (halved)", gone, bound);
@@ -469,7 +475,10 @@ fn memory_peak_scenario() -> String {
 /// start and a block an element, not two cells a row), its index past its
 /// chain heads by under one (no starts of its own), and the computed-text
 /// table by under three (a block and a parent a node; the sparse rows, five
-/// cells a node by node, kept a block's).
+/// cells a node by node, kept a block's); and (D1912, D1913) between the
+/// 1,200- and 3,600-row documents, resolved, the cascade runs at least twice
+/// the batches, one batch's working arenas grow by at most a quarter, and the
+/// pseudo-elements' matches kept by under a cell a node added.
 fn memory_arenas_scenario() -> String {
     let doc = |rows: usize| -> String {
         let mut b = String::from(concat!(
@@ -518,7 +527,30 @@ fn memory_arenas_scenario() -> String {
     if dt >= 3 * dn {
         return format!("sparse rows by node: the computed-text table {} cells over {} nodes added", dt, dn);
     }
-    format!("lean: over {} nodes added the style arena {} cells, its index past its heads {}, the computed-text table {}", dn, ds, dh, dt)
+    // D1912, D1913: the Go arm's `batchNote` -- one batch's working arenas
+    // the same on a document three times as long, and the pseudo-elements'
+    // matches kept by pseudo-element an element has.
+    let resolved = |rows: usize| -> std::collections::HashMap<&'static str, i64> {
+        let mut c = nome_api::Config::new();
+        ok(c.setting("pdf-ua", "no"));
+        let e = nome_api::Engine::new(&c);
+        let mut d = ok(e.expand(&doc(rows)));
+        ok(d.resolve(&e));
+        d.cascade_arenas().into_iter().collect()
+    };
+    let (s, l) = (resolved(1200), resolved(3600));
+    if s["batches"] < 2 || l["batches"] < 2 * s["batches"] {
+        return format!("the cascade ran whole: {} batches over {} nodes, {} over {}", s["batches"], s["nodes"], l["batches"], l["nodes"]);
+    }
+    if l["batch-peak"] > s["batch-peak"] + s["batch-peak"] / 4 {
+        return format!("working arenas by the document: one batch held {} cells over {} nodes, {} over {}", s["batch-peak"], s["nodes"], l["batch-peak"], l["nodes"]);
+    }
+    let dp = l["pseudo-matches"] - s["pseudo-matches"];
+    if dp >= l["nodes"] - s["nodes"] {
+        return format!("pseudo-element matches by element: {} cells kept over {} nodes added", dp, l["nodes"] - s["nodes"]);
+    }
+    format!("lean: over {} nodes added the style arena {} cells, its index past its heads {}, the computed-text table {}; cascade batches {} and {}, one batch's working arenas {} and {} cells, pseudo-element matches {} cells added",
+        dn, ds, dh, dt, s["batches"], l["batches"], s["batch-peak"], l["batch-peak"], dp)
 }
 
 /// nome's entry points answer `Result`s (D1484); a harness raises the error as

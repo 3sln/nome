@@ -1,0 +1,216 @@
+== main-r-l2000
+mark cascade-begin phase_peak_before 171.4 live 134.2
+inv cascade-end kept(cel+cmt+cor+kp+kn) 252.3 batchkept 0.0 style 9.8 cw6 9.8 mapped_now 0.0 stat -
+mark cascade-end phase_peak_before 413.6 live 409.3
+ok=true
+mapped_peak_mb 0.0
+both_peak_mb 775.8
+mark exit phase_peak_before 775.8 live 0.0
+peak_heap_mb 775.8
+1042923520  maximum resident set size
+368041758243  instructions retired
+696274176  peak memory footprint
+41105df6f4058795
+== new-r-l2000
+mark cascade-begin phase_peak_before 171.4 live 134.2
+inv cascade-end kept(cel+cmt+cor+kp+kn) 27.8 batchkept 0.0 style 9.8 cw6 9.8 mapped_now 0.0 stat batches=147 peak_cells=271343 dropped=1203866
+mark cascade-end phase_peak_before 191.0 live 184.9
+ok=true
+mapped_peak_mb 0.0
+both_peak_mb 775.8
+mark exit phase_peak_before 775.8 live 0.0
+peak_heap_mb 775.8
+1134166016  maximum resident set size
+367020167268  instructions retired
+671173888  peak memory footprint
+41105df6f4058795
+== main-r-l2000-loop
+mark cascade-begin phase_peak_before 171.4 live 134.2
+inv cascade-end kept(cel+cmt+cor+kp+kn) 252.3 batchkept 0.0 style 9.8 cw6 9.8 mapped_now 0.0 stat -
+mark cascade-end phase_peak_before 413.6 live 409.3
+windows=Some(31)
+ok=true
+mapped_peak_mb 146.7
+both_peak_mb 769.0
+mark exit phase_peak_before 667.0 live 0.0
+peak_heap_mb 667.0
+756432896  maximum resident set size
+576290791115  instructions retired
+741625088  peak memory footprint
+41105df6f4058795
+== new-r-l2000-loop
+mark cascade-begin phase_peak_before 171.4 live 134.2
+inv cascade-end kept(cel+cmt+cor+kp+kn) 27.8 batchkept 0.0 style 9.8 cw6 9.8 mapped_now 0.0 stat batches=147 peak_cells=271343 dropped=1203866
+mark cascade-end phase_peak_before 191.0 live 184.9
+windows=Some(31)
+ok=true
+mapped_peak_mb 146.7
+both_peak_mb 547.9
+mark exit phase_peak_before 442.6 live 0.0
+peak_heap_mb 442.6
+626065408  maximum resident set size
+575658295704  instructions retired
+547670656  peak memory footprint
+41105df6f4058795
+== main-g-l2000
+err=<nil> sha256=41105df6f4058795 peak_heap_MiB=986.3
+1307295744  maximum resident set size
+703075618670  instructions retired
+1110347456  peak memory footprint
+41105df6f4058795
+== new-g-l2000
+err=<nil> sha256=41105df6f4058795 peak_heap_MiB=997.1
+1098268672  maximum resident set size
+706576398785  instructions retired
+1109872256  peak memory footprint
+41105df6f4058795
+== main-g-l2000-loop
+windows=31
+err=<nil> sha256=41105df6f4058795 peak_heap_MiB=1000.5
+1087275008  maximum resident set size
+1073686826722  instructions retired
+1160335168  peak memory footprint
+41105df6f4058795
+== new-g-l2000-loop
+windows=31
+err=<nil> sha256=41105df6f4058795 peak_heap_MiB=688.5
+831094784  maximum resident set size
+1071535409283  instructions retired
+812928128  peak memory footprint
+41105df6f4058795
+== main-r-l10000-loop
+mark cascade-begin phase_peak_before 806.5 live 631.1
+inv cascade-end kept(cel+cmt+cor+kp+kn) 985.3 batchkept 0.0 style 46.6 cw6 46.6 mapped_now 0.0 stat -
+mark cascade-end phase_peak_before 1734.3 live 1718.1
+windows=Some(168)
+ok=true
+mapped_peak_mb 471.8
+both_peak_mb 3175.1
+mark exit phase_peak_before 2836.2 live 0.0
+peak_heap_mb 2836.2
+3136634880  maximum resident set size
+2667079477121  instructions retired
+2917605056  peak memory footprint
+6503765b8c22b98c
+== new-r-l10000-loop
+mark cascade-begin phase_peak_before 806.5 live 631.1
+inv cascade-end kept(cel+cmt+cor+kp+kn) 103.2 batchkept 0.0 style 46.6 cw6 46.6 mapped_now 0.0 stat batches=662 peak_cells=271573 dropped=5415262
+mark cascade-end phase_peak_before 857.1 live 836.0
+windows=Some(168)
+ok=true
+mapped_peak_mb 471.8
+both_peak_mb 2293.0
+mark exit phase_peak_before 1954.1 live 0.0
+peak_heap_mb 1954.1
+2499428352  maximum resident set size
+2669552924390  instructions retired
+2235587200  peak memory footprint
+6503765b8c22b98c
+== main-g-l10000-loop
+windows=168
+err=<nil> sha256=6503765b8c22b98c peak_heap_MiB=3821.7
+4477288448  maximum resident set size
+4938936862517  instructions retired
+4470941888  peak memory footprint
+6503765b8c22b98c
+== new-g-l10000-loop
+windows=168
+err=<nil> sha256=6503765b8c22b98c peak_heap_MiB=2711.7
+3359981568  maximum resident set size
+4944607150706  instructions retired
+3327221504  peak memory footprint
+6503765b8c22b98c
+== main-r-book96
+mark cascade-begin phase_peak_before 22.6 live 19.2
+inv cascade-end kept(cel+cmt+cor+kp+kn) 11.0 batchkept 0.0 style 1.0 cw6 1.0 mapped_now 0.0 stat -
+mark cascade-end phase_peak_before 33.0 live 32.5
+ok=true
+mapped_peak_mb 0.0
+both_peak_mb 231.0
+mark exit phase_peak_before 231.0 live 0.0
+peak_heap_mb 231.0
+301498368  maximum resident set size
+32530930997  instructions retired
+187172992  peak memory footprint
+d166ce6cb5a63bb6
+== new-r-book96
+mark cascade-begin phase_peak_before 22.6 live 19.2
+inv cascade-end kept(cel+cmt+cor+kp+kn) 2.4 batchkept 0.0 style 1.0 cw6 1.0 mapped_now 0.0 stat batches=10 peak_cells=173201 dropped=74838
+mark cascade-end phase_peak_before 24.9 live 23.9
+ok=true
+mapped_peak_mb 0.0
+both_peak_mb 231.0
+mark exit phase_peak_before 231.0 live 0.0
+peak_heap_mb 231.0
+303464448  maximum resident set size
+32522719683  instructions retired
+202557440  peak memory footprint
+d166ce6cb5a63bb6
+== main-g-book96
+err=<nil> sha256=d166ce6cb5a63bb6 peak_heap_MiB=359.4
+377225216  maximum resident set size
+63851700666  instructions retired
+362088704  peak memory footprint
+d166ce6cb5a63bb6
+== new-g-book96
+err=<nil> sha256=d166ce6cb5a63bb6 peak_heap_MiB=363.6
+376733696  maximum resident set size
+63913517109  instructions retired
+361695488  peak memory footprint
+d166ce6cb5a63bb6
+== main2-r-l2000-loop (rebased: main e0c2de3d4)
+mark cascade-begin phase_peak_before 171.4 live 134.2
+inv cascade-end kept(cel+cmt+cor+kp+kn) 252.3 batchkept 0.0 style 9.8 cw6 9.8 mapped_now 0.0 stat -
+mark cascade-end phase_peak_before 413.6 live 409.3
+windows=Some(31)
+ok=true
+mapped_peak_mb 146.7
+both_peak_mb 773.0
+mark exit phase_peak_before 667.0 live 0.0
+peak_heap_mb 667.0
+923926528  maximum resident set size
+574762337506  instructions retired
+776670528  peak memory footprint
+41105df6f4058795
+== new2-r-l2000-loop (rebased: main e0c2de3d4)
+mark cascade-begin phase_peak_before 171.4 live 134.2
+inv cascade-end kept(cel+cmt+cor+kp+kn) 27.8 batchkept 0.0 style 9.8 cw6 9.8 mapped_now 0.0 stat batches=147 peak_cells=271343 dropped=1203866
+mark cascade-end phase_peak_before 191.0 live 184.9
+windows=Some(31)
+ok=true
+mapped_peak_mb 146.7
+both_peak_mb 563.9
+mark exit phase_peak_before 442.6 live 0.0
+peak_heap_mb 442.6
+679755776  maximum resident set size
+574327021953  instructions retired
+557124160  peak memory footprint
+41105df6f4058795
+== main2-r-book96-loop (rebased: main e0c2de3d4)
+mark cascade-begin phase_peak_before 22.6 live 19.2
+inv cascade-end kept(cel+cmt+cor+kp+kn) 11.0 batchkept 0.0 style 1.0 cw6 1.0 mapped_now 0.0 stat -
+mark cascade-end phase_peak_before 33.0 live 32.5
+windows=Some(0)
+ok=true
+mapped_peak_mb 0.0
+both_peak_mb 51.5
+mark exit phase_peak_before 56.5 live 0.0
+peak_heap_mb 56.5
+81231872  maximum resident set size
+5804301186  instructions retired
+50562624  peak memory footprint
+e3b0c44298fc1c14
+== new2-r-book96-loop (rebased: main e0c2de3d4)
+mark cascade-begin phase_peak_before 22.6 live 19.2
+inv cascade-end kept(cel+cmt+cor+kp+kn) 2.4 batchkept 0.0 style 1.0 cw6 1.0 mapped_now 0.0 stat batches=10 peak_cells=173201 dropped=74838
+mark cascade-end phase_peak_before 24.9 live 23.9
+windows=Some(0)
+ok=true
+mapped_peak_mb 0.0
+both_peak_mb 46.9
+mark exit phase_peak_before 47.9 live 0.0
+peak_heap_mb 47.9
+76824576  maximum resident set size
+5803829688  instructions retired
+43190080  peak memory footprint
+e3b0c44298fc1c14
