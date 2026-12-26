@@ -8396,6 +8396,47 @@ func main() {
         mc17:=`<div style="columns:3"><table><tr><td>t</td></tr></table><div style="column-span:all;height:10px;background:blue"></div><div style="height:10px;width:10px;background:blue"></div></div>`
         check("D1917 a table before a spanner, under a declared page: no page forced",orth(`<style>@page n {} body{page:n}</style>`+mc17),orth(mc17))
         check("D1917 a table before a spanner: (control) flow 0's one page",orth(mc17),"p0 [0,1664,25600,640 0,2304,640,214 8960,2304,640,214 17920,2304,640,212]")
+        // D1926 (css-tables-3 3.10.2: a cell's "width (including borders and
+        // paddings) is forced to the widths and inner spacings of the columns
+        // they span"). The frame model restored a border-box cell's authored
+        // width (raw bit 1) where the table pass had written the column's, and
+        // a frame the table pass does not lay out again resolved `width: 50%`
+        // against the cell's own column: 100px of a 200px column. Flow 0 gives
+        // the column's 200px (50% of the 400px table), so both flows do now.
+        tc26:=`<table style="width:100%;border-collapse:collapse"><tr><td style="box-sizing:border-box;width:50%;padding:8px;background:blue"><div style="height:10px"></div></td><td style="padding:8px"></td></tr></table>`
+        check("D1926 a border-box table cell's percentage width, under a declared page: the column's, as flow 0",orth(`<style>@page n {} body{page:n}</style>`+tc26),orth(tc26))
+        check("D1926 a border-box table cell's percentage width: (control) flow 0, half the 400px table",orth(tc26),"p0 [0,0,12800,1664]")
+        tc26px:=`<table style="width:100%;border-collapse:collapse"><tr><td style="box-sizing:border-box;width:150px;padding:8px;background:blue"><div style="height:10px"></div></td><td style="padding:8px"></td></tr></table>`
+        check("D1926 and a length width: the cell fills its column on both flows",orth(`<style>@page n {} body{page:n}</style>`+tc26px),orth(tc26px))
+        // D1926: and a border-box flex item with a width, on a frame laid out
+        // without the flex pass again (the page's width the nominal one):
+        // Bootstrap's `.col { flex: 1 0 0% }` under `.row > * { width: 100% }`
+        // (invoice-bootstrap). Its restored `width: 100%` replaced the flexed
+        // 100px (css-flexbox-1 9.7): the second item drawn 176px wide from
+        // 200px. Flow 0: two 100px items, the second's content box 112px to
+        // 188px.
+        fx26:=`<div style="display:flex;width:200px"><div style="box-sizing:border-box;flex:1 0 0%;width:100%;padding:0 12px"></div><div style="box-sizing:border-box;flex:1 0 0%;width:100%;padding:0 12px"><div style="height:10px;background:blue"></div></div></div>`
+        check("D1926 a border-box flex item with a width, under a declared page: its flexed width, as flow 0",orth(`<style>@page n {} body{page:n}</style>`+fx26),orth(fx26))
+        check("D1926 a border-box flex item with a width: (control) flow 0, the second 100px item's content box",orth(fx26),"p0 [7168,0,4864,640]")
+        // D1926 (css-align-3 8.1: a percentage gap is of the content box). A
+        // border-box flex container's pending height (bit 2) was the gap's
+        // basis on the frame model, which walks the inline axis before the
+        // block sizes are converted: 20% of 124px, 4.8px more than flow 0's
+        // 20% of its 100px content box (layoutmathinput/values case 37).
+        // Rows at 12px and 12 + 20 + 20 = 52px; columns at 12px and
+        // 12 + 90 + 10% of 200 = 122px.
+        fg26:=`<div style="display:flex;flex-wrap:wrap;align-content:flex-start;width:224px;height:124px;box-sizing:border-box;padding:10px;border:2px solid;gap:20% 10%"><i style="display:block;flex:0 0 auto;width:90px;height:20px;background:blue"></i><i style="display:block;flex:0 0 auto;width:90px;height:20px;background:blue"></i><i style="display:block;flex:0 0 auto;width:90px;height:20px;background:blue"></i><i style="display:block;flex:0 0 auto;width:90px;height:20px;background:blue"></i></div>`
+        check("D1926 a border-box flex container's percentage row gap, under a declared page: of its content box, as flow 0",orth(`<style>@page n {} body{page:n}</style>`+fg26),orth(fg26))
+        check("D1926 a border-box flex container's percentage row gap: (control) flow 0, 20% of 100px",orth(fg26),"p0 [768,768,5760,1280 7808,768,5760,1280 768,3328,5760,1280 7808,3328,5760,1280]")
+        // D1927 (css-overflow-4 5.3.1): the text pass marks every box after a
+        // line-clamp container's clamp point (`bm-set-clamped`, bit 1024 of
+        // the box-sizing cell) after the raw model is taken, and the frame
+        // model restored that cell from the raw one: under a declared page
+        // the boxes after the clamp point were laid out and painted. Now the
+        // marks are the source's (`fg-round-bits`).
+        lc27:=`<div style="line-clamp:1"><div style="height:10px;background:blue"></div><p>X</p><div style="height:10px;width:10px;background:blue"></div></div>`
+        check("D1927 a box after a line clamp's clamp point, under a declared page: hidden, as flow 0",orth(`<style>@page n {} body{page:n}</style>`+lc27),orth(lc27))
+        check("D1927 a box after a line clamp's clamp point: (control) flow 0 draws the box before it alone",orth(lc27),"p0 [0,0,25600,640]")
         check("D1674 multicol: a column break inside a table cell",orth(mc74+`<table style="border-spacing:0"><tr><td style="padding:0"><div style="height:20px;width:50px;background:red"></div><div style="break-before:column;height:20px;width:50px;background:blue"></div></td></tr></table></div>`),"p0 [12800,0,3200,1280]")
     }
     {

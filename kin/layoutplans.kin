@@ -95,6 +95,20 @@
    (af-set facts box (af-min-height-zero) 1)
    (if (> (td-field-get model row (td-old-field 28)) 0) (af-set facts box (af-min-height-zero) 0))))
  (return 0))
+;; D1926: A PERCENTAGE GAP IS OF THE CONTENT BOX (css-align-3 8.1: "percentages
+;; are resolved against the content box of the element"). The block size cell
+;; holds a `border-box` height until `bm-resolve-blocks` converts it (bit 2 of
+;; the box-sizing cell, row cell 14, still set): the named-page flow's frame
+;; model restores that pending height (`fg-restore`) and walks the inline axis
+;; before the conversion, so a `box-sizing: border-box` flex container's
+;; `row-gap: 20%` was 20% of its border box there and of its content box on
+;; flow 0. A pending height has its block edges taken off first.
+(defn ^I32 mp-gap-content [^Cells model ^I32 row ^I32 basis]
+ (if (< basis 1) (return basis))
+ (if (== (bit-and (cells-at model (+ row 14)) 2) 0) (return basis))
+ (let [^I32 v (- basis (+ (td-field-get model row (td-old-field 4)) (td-field-get model row (td-old-field 5))))]
+  (if (< v 0) (return 0))
+  (return v)))
 (defn ^:pub ^I32 mp-gaps [^:mut ^Cells model ^I32 box ^I32 inline]
  (let [^I32 address (mp-address box)]
   (if (< (mm-head-at model address) 0) (return 0))
@@ -104,7 +118,8 @@
          (if (== k 1) (set field 44))
          (if (== (mm-kind-at model address field) 3)
           (do (set basis (td-field-get model row (td-old-field 8)))
-              (if (or (== (bit-and flags 256) 0) (== basis (sz-auto))) (set basis 0))))
+              (if (or (== (bit-and flags 256) 0) (== basis (sz-auto))) (set basis 0))
+              (set basis (mp-gap-content model row basis))))
          (if (and (== (mm-kind-at model address field) 2) (== (bit-and flags 128) 128)) (set basis 0))
          (if (== (mp-has model box field) 1)
           (let [^:mut ^I32 value (mp-eval model box field basis 0)]

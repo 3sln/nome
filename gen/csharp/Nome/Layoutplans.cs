@@ -172,6 +172,19 @@ internal static class Layoutplans {
         }
         return 0;
     }
+    internal static int MpGapContent(Port.Cells model, int row, int basis) {
+        if (basis < 1) {
+            return basis;
+        }
+        if ((Port.CellsAt(model, row + 14) & 2) == 0) {
+            return basis;
+        }
+        int v = basis - (Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(4)) + Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(5)));
+        if (v < 0) {
+            return 0;
+        }
+        return v;
+    }
     public static int MpGaps(Port.Cells model, int box, int inline) {
         int address = MpAddress(box);
         if (Modelmeta.MmHeadAt(model, address) < 0) {
@@ -191,6 +204,7 @@ internal static class Layoutplans {
                 if (((flags & 256) == 0) || (basis == Sizing.SzAuto())) {
                     basis = 0;
                 }
+                basis = MpGapContent(model, row, basis);
             }
             if ((Modelmeta.MmKindAt(model, address, field) == 2) && ((flags & 128) == 128)) {
                 basis = 0;

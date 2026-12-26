@@ -6,7 +6,7 @@
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-fill cells-append cells-swap cells-release blob-u8]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bf-inner bf-outer bx-wrapper-grid bx-ranked]]
             [nome.dom :refer [node-at nf-kind nk-element]]
-            [nome.display :refer [ot-block it-flow it-flow-root it-flex it-grid it-table it-table-row
+            [nome.display :refer [ot-block it-flow it-flow-root it-flex it-grid it-table it-table-row it-table-cell
                                   it-table-row-group it-table-header-group it-table-footer-group]]
             [nome.layoutplans :refer [mp-address mp-flags]]
             [nome.modelmeta :refer [mm-set-flag-at mm-tag mm-head-max]]
@@ -35,7 +35,7 @@
                                       bm-min-block bm-max-block bm-block-bound-pct bm-resolve-blocks
                                       bm-edges-inline-end bm-edges-block-end
                                       bm-grid-x bm-grid-row bm-grid-rows bm-grid-w bl-decoration bm-flex-dir
-                                      bl-split-base]]
+                                      bl-split-base bm-ortho-mode]]
             [nome.sizing :refer [sz-auto sz-is-auto]]
             [nome.lu :refer [lu-add lu-scale]]
             [nome.fragment :refer [fr-at ff-inline-size]]
@@ -1138,13 +1138,81 @@
     (td-field-put out (* b (bm-stride)) field v))
   (return 0))
 
-(defn ^I32 fg-restore [^Cells raw ^Cells source ^Cells boxes ^:mut ^Cells out]
+;; D1926: AND A FLEX OR GRID ITEM'S, ON A FRAME THAT DOES NOT SIZE ITS TRACKS
+;; AGAIN. Where the page's width is the nominal one and no inset applies
+;; (`fg-keeps-items`), `fg-layout-restored` lays the frame out without the
+;; flex and grid passes (`fg-rewidth-restored`), so an item's inline size is
+;; still the source's, the flex algorithm's (css-flexbox-1 9.7) -- which a
+;; `content-box` item keeps here. A `border-box` item's authored width was
+;; restored instead: Bootstrap's `.col { flex: 1 0 0% }` under `.row > * {
+;; width: 100% }` drew its right-aligned text a page width to the right
+;; (invoice-bootstrap's totals). Such a frame keeps an in-flow item's inline
+;; axis as a cell's. A frame that sizes the tracks again restores the item's
+;; style inputs as before (`fg-track-inputs` reads them).
+(defn ^I32 fg-keeps-items [^I32 tracks ^I32 width ^I32 nominal ^Cells insets]
+  (if (and (> tracks 0) (and (== width nominal) (== (cells-len insets) 0))) (return 1))
+  (return 0))
+
+(defn ^I32 fg-item-marks [^Cells boxes ^Cells kids ^Cells facts ^I32 keep ^:mut ^Cells marks]
+  (comment "1 for each in-flow flex or grid item where `keep` is 1, else 0.")
+  (cells-drop marks 0)
+  (let [^:mut ^I32 b 0]
+    (while (< b (bx-count boxes)) (do (cells-push marks 0) (set b (+ b 1))))
+    (if (== keep 0) (return 0))
+    (set b 0)
+    (while (< b (bx-count boxes))
+      (do (let [^I32 inner (bx-at boxes b (bf-inner))]
+            (if (or (== inner (it-flex)) (== inner (it-grid)))
+              (let [^:mut ^I32 k 0]
+                (while (< k (bx-at boxes b (bf-count)))
+                  (do (let [^I32 item (bx-kid boxes kids b k)]
+                        (if (== (af-at facts item (af-flow)) 1) (cells-set marks item 1)))
+                      (set k (+ k 1)))))))
+          (set b (+ b 1)))))
+  (return 0))
+
+;; D1927: THE MARKS THE PASSES AFTER THE RAW MODEL WRITE in the box-sizing cell
+;; are the source's, not the raw model's: bit 512, the column-stretch mark
+;; (D1414, the round's), and bits 1024 and 2048, the line clamp's (D1428:
+;; `bm-set-clamped`, a box after a clamp point laid out as absent;
+;; `bm-set-clamp-point`, a box whose lines end at one), which the text pass
+;; writes after the raw model is taken. Restored from the raw model, a frame
+;; had no clamp: every box after the clamp point laid out and painted, the
+;; container as tall as all of it (css-overflow-4 5.3.1), where flow 0 hides
+;; them.
+(defn ^I32 fg-round-bits [] (return 3584))
+
+;; D1926: A TABLE CELL'S INLINE SIZE IS THE TABLE'S, NOT ITS STYLE'S. css-tables-3
+;; 3.10.2: a cell's "width (including borders and paddings) is forced to the
+;; widths and inner spacings of the columns they span"; its `width` is only a
+;; column measure (3.8.2), which the intrinsic pass took already. The table
+;; pass writes that used width into the source (`tl-place-cell`) and clears
+;; the box's pending border-box conversion (`bm-resolve-edges-in`). A
+;; `content-box` cell's style size was never restored here, so its frame kept
+;; the table's width; a `border-box` cell's was (raw bit 1), and on a frame
+;; that is not laid out by the table pass again (`fg-rewidth-restored`) the
+;; restored `width: 50%` resolved against the cell's own column: 115px of a
+;; 231px column. So a non-orthogonal cell takes the source's inline-axis
+;; flags (bit 1, the pending conversion, and bit 8192, its kept paddings)
+;; and nothing of its inline style is restored: both flows give it the
+;; column's width. Its block axis is restored as before.
+(defn ^I32 fg-restore-flags [^Cells boxes ^Cells marks ^Cells source ^I32 sn ^I32 b ^I32 flags]
+  (comment "Box b's raw flags as `fg-restore` takes them: a table cell's and")
+  (comment "a kept item's (`marks`) inline-axis bits (1, 8192) the source's,")
+  (comment "every other box's raw.")
+  (if (and (!= (bx-at boxes b (bf-inner)) (it-table-cell)) (== (cells-at marks b) 0)) (return flags))
+  (if (== (fg-in-model b sn) 0) (return flags))
+  (if (>= (bm-ortho-mode source b) 0) (return flags))
+  (let [^I32 src (cells-at source (+ (* b (bm-stride)) (bm-border-box)))]
+    (return (+ (- flags (bit-and flags 8193)) (bit-and src 8193)))))
+
+(defn ^I32 fg-restore [^Cells raw ^Cells source ^Cells boxes ^Cells marks ^:mut ^Cells out]
   (fg-copy source out)
   (let [^:mut ^I32 b 0 ^I32 rn (fg-raw-count raw) ^I32 sn (bm-count source)]
     (while (< b (bx-count boxes))
       (do (let [^:mut ^I32 k 0 ^I32 row (* b (bm-stride))
                 ^I32 rb (fg-raw-base raw b)
-                ^I32 flags (fg-at-row raw rb rn b (bm-border-box))]
+                ^I32 flags (fg-restore-flags boxes marks source sn b (fg-at-row raw rb rn b (bm-border-box)))]
             (while (< k 8)
               (do (cells-set out (+ row k) (fg-rcell raw rb b k))
                   (td-cold-put out row (+ (bm-edge-pct) k) (fg-rcell raw rb b (+ (bm-edge-pct) k)))
@@ -1176,8 +1244,8 @@
             ;; D1414: the column-stretch mark is the round's, not the
             ;; style's: kept from the model whose widths are kept.
             (cells-set out (+ row (bm-border-box))
-                       (+ (- flags (bit-and flags 512))
-                          (bit-and (fg-at source sn b (bm-border-box)) 512))))
+                       (+ (- flags (bit-and flags (fg-round-bits)))
+                          (bit-and (fg-at source sn b (bm-border-box)) (fg-round-bits)))))
           (set b (+ b 1)))))
   (return 0))
 
@@ -1186,12 +1254,12 @@
 ;; source only box b's own row while it writes box b's row, so each box's
 ;; seven source cells are read before any of its row is written; every other
 ;; cell is the source's already, which is what `fg-restore`'s copy made it.
-(defn ^I32 fg-restore-self [^Cells raw ^Cells boxes ^:mut ^Cells out]
+(defn ^I32 fg-restore-self [^Cells raw ^Cells boxes ^Cells marks ^:mut ^Cells out]
   (let [^:mut ^I32 b 0 ^I32 rn (fg-raw-count raw) ^I32 sn (bm-count out) ^I32 s (bm-stride)]
     (while (< b (bx-count boxes))
       (do (let [^:mut ^I32 k 0 ^I32 row (* b s)
                 ^I32 rb (fg-raw-base raw b)
-                ^I32 flags (fg-at-row raw rb rn b (bm-border-box))
+                ^I32 flags (fg-restore-flags boxes marks out sn b (fg-at-row raw rb rn b (bm-border-box)))
                 ^I32 own (fg-in-model b sn)
                 ^I32 src-isize (fg-self-at out own row (bm-inline-size))
                 ^I32 src-istart (fg-self-at out own row (bm-edges-inline-start))
@@ -1227,7 +1295,7 @@
                         (fg-style-cell raw rb rn b (+ (bm-block-bound-pct) k) out)))
                   (set k (+ k 1))))
             (cells-set out (+ row (bm-border-box))
-                       (+ (- flags (bit-and flags 512)) (bit-and src-bbox 512))))
+                       (+ (- flags (bit-and flags (fg-round-bits))) (bit-and src-bbox (fg-round-bits)))))
           (set b (+ b 1)))))
   (return 0))
 
@@ -1245,7 +1313,9 @@
 (defn ^:pub ^I32 fg-rewidth [^Cells raw ^Cells source ^Cells boxes ^Cells kids ^Cells facts
                               ^Cells insets ^I32 side
                               ^I32 root ^I32 width ^I32 height ^I32 dir ^:mut ^Cells out]
-  (fg-restore raw source boxes out)
+  (let [^Cells marks (new-cells)]
+    (fg-item-marks boxes kids facts 0 marks)
+    (fg-restore raw source boxes marks out))
   (return (fg-rewidth-restored boxes kids facts insets side root width height dir out)))
 
 ;; `tl-restore-widths` over the raw model, packed or not: the grid's used
@@ -1325,7 +1395,9 @@
                                    ^Cells intr ^Cells gridcols ^I32 tracks ^I32 tables ^I32 nominal
                                    ^Cells insets ^I32 side
                                    ^I32 root ^I32 width ^I32 height ^I32 dir ^:mut ^Cells out]
-  (fg-restore raw source boxes out)
+  (let [^Cells marks (new-cells)]
+    (fg-item-marks boxes kids facts (fg-keeps-items tracks width nominal insets) marks)
+    (fg-restore raw source boxes marks out))
   (return (fg-layout-restored raw boxes kids facts intr gridcols tracks tables nominal insets side
                               root width height dir out)))
 
@@ -1690,7 +1762,9 @@
                             ^Cells insets ^I32 side
                             ^I32 root ^I32 width ^I32 height ^I32 dir ^:mut ^Cells out]
   (comment "`fg-layout-model` over the source held in `out` itself.")
-  (fg-restore-self raw boxes out)
+  (let [^Cells marks (new-cells)]
+    (fg-item-marks boxes kids facts (fg-keeps-items tracks width nominal insets) marks)
+    (fg-restore-self raw boxes marks out))
   (return (fg-layout-restored raw boxes kids facts intr gridcols tracks tables nominal insets side
                               root width height dir out)))
 

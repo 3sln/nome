@@ -172,6 +172,19 @@ final class Layoutplans {
         }
         return 0;
     }
+    public static int mpGapContent(Port.Cells model, int row, int basis) {
+        if (basis < 1) {
+            return basis;
+        }
+        if ((Port.cellsAt(model, row + 14) & 2) == 0) {
+            return basis;
+        }
+        int v = basis - (Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(4)) + Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(5)));
+        if (v < 0) {
+            return 0;
+        }
+        return v;
+    }
     public static int mpGaps(Port.Cells model, int box, int inline) {
         int address = mpAddress(box);
         if (Modelmeta.mmHeadAt(model, address) < 0) {
@@ -191,6 +204,7 @@ final class Layoutplans {
                 if (((flags & 256) == 0) || (basis == Sizing.szAuto())) {
                     basis = 0;
                 }
+                basis = mpGapContent(model, row, basis);
             }
             if ((Modelmeta.mmKindAt(model, address, field) == 2) && ((flags & 128) == 128)) {
                 basis = 0;

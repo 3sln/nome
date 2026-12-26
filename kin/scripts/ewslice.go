@@ -444,8 +444,8 @@ func loopMain(rows []row, list [][3]string) {
 // already on the named-page flow (a page declared, a footnote, `:nth()`)
 // renders twice on it. Any difference prints FAIL, but for the inputs
 // named in kin/scripts/flows-known.txt with their reason: the named-page
-// flow's known divergences that EW5 refuses (`eb-flow`, D1897) and the open
-// ones D1917 found; a listed input that comes out equal is printed, so the
+// flow's known divergences that EW5 refuses (`eb-flow`, D1897; D1917's
+// open ones D1926 closed); a listed input that comes out equal is printed, so the
 // list is kept short.
 var flowsSheet = "@page nome-flows {} :root { page: nome-flows }"
 

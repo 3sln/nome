@@ -1468,7 +1468,67 @@ func fgStyleSizeOf(raw *port.Cells, rb int32, rn int32, size int32, before int32
 	return 0
 }
 
-func fgRestore(raw *port.Cells, source *port.Cells, boxes *port.Cells, out *port.Cells) int32 {
+func fgKeepsItems(tracks int32, width int32, nominal int32, insets *port.Cells) int32 {
+	insetsV := insets.V
+	if (tracks > 0) && ((width == nominal) && (int32(len(insetsV)) == 0)) {
+		return 1
+	}
+	return 0
+}
+
+func fgItemMarks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, keep int32, marks *port.Cells) int32 {
+	// 1 for each in-flow flex or grid item where `keep` is 1, else 0.
+	port.CellsDrop(marks, 0)
+	var b int32 = 0
+	for b < boxtree.BxCount(boxes) {
+		port.CellsPush(marks, 0)
+		b += 1
+	}
+	if keep == 0 {
+		return 0
+	}
+	b = 0
+	for b < boxtree.BxCount(boxes) {
+		var inner int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
+		if (inner == display.ItFlex()) || (inner == display.ItGrid()) {
+			var k int32 = 0
+			for k < boxtree.BxAt(boxes, b, boxtree.BfCount()) {
+				var item int32 = boxtree.BxKid(boxes, kids, b, k)
+				if adjoin.AfAt(facts, item, adjoin.AfFlow()) == 1 {
+					port.CellsSet(marks, item, 1)
+				}
+				k += 1
+			}
+		}
+		b += 1
+	}
+	return 0
+}
+
+func fgRoundBits() int32 {
+	return 3584
+}
+
+func fgRestoreFlags(boxes *port.Cells, marks *port.Cells, source *port.Cells, sn int32, b int32, flags int32) int32 {
+	marksV := marks.V
+	sourceV := source.V
+	// Box b's raw flags as `fg-restore` takes them: a table cell's and
+	// a kept item's (`marks`) inline-axis bits (1, 8192) the source's,
+	// every other box's raw.
+	if (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItTableCell()) && (marksV[b] == 0) {
+		return flags
+	}
+	if fgInModel(b, sn) == 0 {
+		return flags
+	}
+	if blocklayout.BmOrthoMode(source, b) >= 0 {
+		return flags
+	}
+	var src int32 = sourceV[(b*blocklayout.BmStride())+blocklayout.BmBorderBox()]
+	return (flags - (flags & 8193)) + (src & 8193)
+}
+
+func fgRestore(raw *port.Cells, source *port.Cells, boxes *port.Cells, marks *port.Cells, out *port.Cells) int32 {
 	fgCopy(source, out)
 	var b int32 = 0
 	var rn int32 = FgRawCount(raw)
@@ -1477,7 +1537,7 @@ func fgRestore(raw *port.Cells, source *port.Cells, boxes *port.Cells, out *port
 		var k int32 = 0
 		var row int32 = b * blocklayout.BmStride()
 		var rb int32 = fgRawBase(raw, b)
-		var flags int32 = fgAtRow(raw, rb, rn, b, blocklayout.BmBorderBox())
+		var flags int32 = fgRestoreFlags(boxes, marks, source, sn, b, fgAtRow(raw, rb, rn, b, blocklayout.BmBorderBox()))
 		for k < 8 {
 			port.CellsSet(out, row+k, fgRcell(raw, rb, b, k))
 			tabledata.TdColdPut(out, row, blocklayout.BmEdgePct()+k, fgRcell(raw, rb, b, blocklayout.BmEdgePct()+k))
@@ -1509,13 +1569,13 @@ func fgRestore(raw *port.Cells, source *port.Cells, boxes *port.Cells, out *port
 			}
 			k += 1
 		}
-		port.CellsSet(out, row+blocklayout.BmBorderBox(), (flags-(flags&512))+(fgAt(source, sn, b, blocklayout.BmBorderBox())&512))
+		port.CellsSet(out, row+blocklayout.BmBorderBox(), (flags-(flags&fgRoundBits()))+(fgAt(source, sn, b, blocklayout.BmBorderBox())&fgRoundBits()))
 		b += 1
 	}
 	return 0
 }
 
-func fgRestoreSelf(raw *port.Cells, boxes *port.Cells, out *port.Cells) int32 {
+func fgRestoreSelf(raw *port.Cells, boxes *port.Cells, marks *port.Cells, out *port.Cells) int32 {
 	var b int32 = 0
 	var rn int32 = FgRawCount(raw)
 	var sn int32 = blocklayout.BmCount(out)
@@ -1524,7 +1584,7 @@ func fgRestoreSelf(raw *port.Cells, boxes *port.Cells, out *port.Cells) int32 {
 		var k int32 = 0
 		var row int32 = b * s
 		var rb int32 = fgRawBase(raw, b)
-		var flags int32 = fgAtRow(raw, rb, rn, b, blocklayout.BmBorderBox())
+		var flags int32 = fgRestoreFlags(boxes, marks, out, sn, b, fgAtRow(raw, rb, rn, b, blocklayout.BmBorderBox()))
 		var own int32 = fgInModel(b, sn)
 		var srcIsize int32 = fgSelfAt(out, own, row, blocklayout.BmInlineSize())
 		var srcIstart int32 = fgSelfAt(out, own, row, blocklayout.BmEdgesInlineStart())
@@ -1564,7 +1624,7 @@ func fgRestoreSelf(raw *port.Cells, boxes *port.Cells, out *port.Cells) int32 {
 			}
 			k += 1
 		}
-		port.CellsSet(out, row+blocklayout.BmBorderBox(), (flags-(flags&512))+(srcBbox&512))
+		port.CellsSet(out, row+blocklayout.BmBorderBox(), (flags-(flags&fgRoundBits()))+(srcBbox&fgRoundBits()))
 		b += 1
 	}
 	return 0
@@ -1582,7 +1642,9 @@ func fgRewidthRestored(boxes *port.Cells, kids *port.Cells, facts *port.Cells, i
 }
 
 func FgRewidth(raw *port.Cells, source *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, insets *port.Cells, side int32, root int32, width int32, height int32, dir int32, out *port.Cells) int32 {
-	fgRestore(raw, source, boxes, out)
+	var marks *port.Cells = port.NewCells()
+	fgItemMarks(boxes, kids, facts, 0, marks)
+	fgRestore(raw, source, boxes, marks, out)
 	return fgRewidthRestored(boxes, kids, facts, insets, side, root, width, height, dir, out)
 }
 
@@ -1664,7 +1726,9 @@ func fgLayoutRestored(raw *port.Cells, boxes *port.Cells, kids *port.Cells, fact
 }
 
 func FgLayoutModel(raw *port.Cells, source *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, nominal int32, insets *port.Cells, side int32, root int32, width int32, height int32, dir int32, out *port.Cells) int32 {
-	fgRestore(raw, source, boxes, out)
+	var marks *port.Cells = port.NewCells()
+	fgItemMarks(boxes, kids, facts, fgKeepsItems(tracks, width, nominal, insets), marks)
+	fgRestore(raw, source, boxes, marks, out)
 	return fgLayoutRestored(raw, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, out)
 }
 
@@ -2178,7 +2242,9 @@ func FgSnapHolds(snap *port.Cells, frame *port.Cells, log *port.Cells) int32 {
 
 func fgLayoutSelf(raw *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, nominal int32, insets *port.Cells, side int32, root int32, width int32, height int32, dir int32, out *port.Cells) int32 {
 	// `fg-layout-model` over the source held in `out` itself.
-	fgRestoreSelf(raw, boxes, out)
+	var marks *port.Cells = port.NewCells()
+	fgItemMarks(boxes, kids, facts, fgKeepsItems(tracks, width, nominal, insets), marks)
+	fgRestoreSelf(raw, boxes, marks, out)
 	return fgLayoutRestored(raw, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, out)
 }
 

@@ -3086,5 +3086,119 @@ the same) has 1,834 inputs, all byte-identical, and the four hosts agree.
   pass there (the oracle's 1- and 2-page windows). Production windows hold
   whole chapters and agree.
 * Floats in the skeleton, page floats (EW7 (d)), footnotes (EW7 (e)) and
-  float shapes stay refused. So does the border-box table cell on the
-  frame model (D1917, open).
+  float shapes stay refused. So did the border-box table cell on the
+  frame model (D1917, open) until D1926 (§25).
+
+## 25. The frame model keeps what the passes after the raw model own (D1926, D1927)
+
+D1917's differential (`bb eagerwin --flows`) listed 30 tracked inputs whose
+declared-page copy is not the document: 3 OPEN and 27 of D1897's `eb-flow`
+divergences. The named-page flow lays its pages out on a frame model: the
+source model with each box's style inputs restored from the raw model (the
+model before the table pass and the text pass, `fg-restore`) and resolved
+again at the page's geometry. The open three and the line clamps were cells
+the raw model holds that a later pass owns.
+
+### 25.1 Which path was right (D1926)
+
+* **The table cell (invoice-flex-header's `th style="width:50%"`).** css-tables-3
+  3.10.2: a cell's "width (including borders and paddings) is forced to the
+  widths and inner spacings of the columns they span"; its `width` is only a
+  column measure (3.8.2). Flow 0 gives a `width: 50%` cell its column (50%
+  of the table). The frame was wrong: the table pass writes the cell's used
+  width into the source (`tl-place-cell`) and clears its pending border-box
+  conversion (`bm-resolve-edges-in`), and `fg-restore` restored a
+  `border-box` cell's authored width (raw bit 1, the pending conversion)
+  where it never restores a `content-box` one's. A frame the table pass does
+  not lay out again (`fg-rewidth-restored`: the page's width is the nominal
+  one) then resolved the 50% against the cell's own column: 115 px of a 231
+  px column, 100 px of 200 in the engine row. FIX: `fg-restore-flags`: a
+  non-orthogonal table cell takes the source's inline-axis bits (1 and 8192)
+  in `fg-restore` and `fg-restore-self`, so nothing of its inline style is
+  restored and both flows give it the column's width. Its block axis is
+  restored as before.
+* **The flex item (invoice-bootstrap's totals; its cells have no width, so
+  D1917's diagnosis was the other document's).** The same fault in a flex
+  container: Bootstrap's `.col { flex: 1 0 0% }` under `.row > * { width:
+  100% }` and `*, ::before, ::after { box-sizing: border-box }`. Where the
+  page's width is the nominal one and no inset applies, `fg-layout-restored`
+  lays the frame out without the flex and grid passes
+  (`fg-rewidth-restored`), so an item's inline size is still the source's,
+  the flex algorithm's (css-flexbox-1 9.7) -- which a `content-box` item
+  keeps. A `border-box` item's authored `width: 100%` was restored instead,
+  and its right-aligned text was drawn a page width to the right (752 pt on a
+  612 pt page; the engine row's second 100 px item 176 px wide). Flow 0 was
+  right. FIX: on such a frame (`fg-keeps-items`) an in-flow flex or grid
+  item keeps its inline axis as a cell does (`fg-item-marks`); a frame that
+  sizes the tracks again restores the items' style inputs as before
+  (`fg-track-inputs` reads them).
+* **The percentage gap (layoutmathinput/values, case 37).** Not a table
+  cell, as D1917 thought: a `box-sizing: border-box` wrapping flex container,
+  224 x 124 px with 10 px padding and a 2 px border, `gap: 20% 10%`. css-align-3
+  8.1 resolves a percentage gap against the content box: 20% of 100 px, flow
+  0's. `mp-gaps` (`nome.layoutplans`) takes the block size cell as the basis,
+  and on the frame that cell holds the restored border-box height until
+  `bm-resolve-blocks` converts it, after the inline walk that resolves the
+  gaps: 20% of 124 px, the second row 4.8 px low. FIX: `mp-gap-content`: a
+  pending border-box height (bit 2) has its block edges taken off first.
+  Flow 0 resolves the gaps after the conversion, so it is unchanged.
+
+### 25.2 The line clamps (D1927)
+
+The 20 line-clamp tests (and webkit-line-clamp-027's clamp) were the same
+kind of fault: the text pass marks every box after a clamp point
+(`bm-set-clamped`, bit 1024 of the box-sizing cell) and the boxes whose lines
+end at one (`bm-set-clamp-point`, 2048) after the raw model is taken, and
+`fg-restore` gave the cell back from the raw model but for D1414's
+column-stretch bit 512. Every frame laid out and painted the boxes after the
+clamp point (line-clamp-008: 2 pages where flow 0 has 1). FIX:
+`fg-round-bits` (512, 1024, 2048) are the source's. 17 of the 20 now render
+byte for byte as flow 0. The other 3 paint alike (every fill and every
+glyph run the same) and differ in their font subset only:
+line-clamp-auto-015 and -045 (a clamp by height, `line-clamp: auto`), where
+flow 0 embeds the glyphs of the lines the clamp hides and the frame path
+does not, and line-clamp-with-floats-006 (a float before the clamp point),
+whose ToUnicode entries come in another order. Both come from which text
+pass marks the glyphs, not from layout.
+
+So `er-flow` stays on a line clamp: a window takes the named-page flow, and
+windowed must be the whole render's bytes, which those three are not. A
+census lift (a clamp a reason only on the spine, as `eb-clip`, since a
+container in a unit counts only the unit's lines) is the next step once the
+glyph marks agree; it was tried here and taken back.
+
+### 25.3 What stays in flows-known.txt, and why it is not cheap
+
+* **The three line clamps above**: the glyph marks of the text passes, a
+  font-subset question on both flows (flow 0 embeds glyphs it never draws).
+
+* **A fieldset's rendered legend** (case-35, case-42, form-application,
+  legend-select-width, webkit-line-clamp-027 and its ref). `fl-resolve`
+  (`nome.formlayout`, HTML 15.3.12) writes the legend's block margins -- it
+  straddles the fieldset's block-start border -- into the model after the
+  raw model is taken, and `fg-restore` gives every box its eight edge cells
+  back from the raw model, so the frame draws the legend below the border
+  (case-35: the legend 10 px low, the fieldset 10 px lower). The cells are
+  ordinary margin cells, so the source's cannot be kept by a mask as the
+  marks above are; `fg-restore` would need to know which box is a rendered
+  legend (the node arena, which none of its callers pass) or a new mark in
+  the box-sizing cell, and two of the four documents are refused as forms
+  (`eb-form`) anyway.
+* **The root's block-start margin taller than the page**
+  (root-margin-001-print). Flow 0 gives that margin a page of its own
+  (`rd-margin-page`, D1385: a blank first page, the root on the next); the
+  named-page flow's page loop (`fl-run`) has no such page, so it truncates
+  the margin. A margin page there is a page with no fragment through every
+  per-page arena of the flow (sizes, budgets, frames, page names, footnote
+  state, D1840's blank recheck) and shifts its first-page tests
+  (`fl-root-first`). Not cheap; any non-zero root margin stays refused.
+
+### 25.4 Not fixed: a border-box cell's length width as a column measure
+
+The probes found flow 0 giving a `box-sizing: border-box` cell with `width:
+150px` and 8 px padding a 166 px column, as a `content-box` one: css-tables-3
+3.8.2 deduces the padding and border from a border-box width, so the column
+is 150 px (the cell fills it on both flows now). Both flows share the column
+measures, so the differential does not see it; fixing it changes flow 0's
+bytes for every such table (Bootstrap's `*, ::before, ::after { box-sizing:
+border-box }`) and is left as its own item.

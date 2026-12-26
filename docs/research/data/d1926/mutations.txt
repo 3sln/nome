@@ -1,0 +1,23 @@
+D1926/D1927 mutants (each emitted with .emit-stamp deleted, confirmed in gen/go, run remotely, gen/ and the kin file restored with git checkout)
+== m1: https://github.com/3sln/nome/actions/runs/51913914624
+  engine:D192     FAIL     452s     (FAIL in output)
++	if 0 != 1 {
++		return flags
++	}
+== m2: https://github.com/3sln/nome/actions/runs/51914512807
+  engine:D192     FAIL     427s     (FAIL in output)
++	if basis > 0 {
++		return basis
++	}
+== m3: https://github.com/3sln/nome/actions/runs/51915032454
+  engine:D192     FAIL     400s     (FAIL in output)
++	return 512
+== m5: https://github.com/3sln/nome/actions/runs/51917768757
+  engine:D192     FAIL     685s     (FAIL in output)
++	if (tracks > 0) && ((width == nominal) && (int32(len(insetsV)) == 1)) {
+m1 fg-restore-flags returns the raw flags for a cell too (the cell restored as before): RED, the D1926 cell rows (percentage and length width) under a declared page
+m2 mp-gap-content returns the pending border-box basis: RED, the D1926 row-gap row
+m3 fg-round-bits back to 512 (the clamp marks restored from the raw model): RED, the D1927 row
+m5 fg-keeps-items never keeps the items (a flex item's authored width restored on the frame the flex pass does not lay out again): RED, the D1926 flex-item row (10 of 11)
+(m1 ran before the flex-item marks; its early return disables those too)
+(an eb-clamp census lift, its law and its mutant -- RED, run 51915359722 -- were taken back with the lift, note 25.2)

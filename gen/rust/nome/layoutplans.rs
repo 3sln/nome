@@ -173,6 +173,19 @@ pub fn mp_block(mut model: &mut crate::port::Cells, mut facts: &mut crate::port:
     }
     return 0;
 }
+pub(crate) fn mp_gap_content(model: &mut crate::port::Cells, row: i32, basis: i32) -> i32 {
+    if basis < 1 {
+        return basis;
+    }
+    if (crate::port::cells_at(model, row + 14) & 2) == 0 {
+        return basis;
+    }
+    let v: i32 = basis - (td_field_get(model, row, td_old_field(4)) + td_field_get(model, row, td_old_field(5)));
+    if v < 0 {
+        return 0;
+    }
+    return v;
+}
 pub fn mp_gaps(mut model: &mut crate::port::Cells, r#box: i32, inline: i32) -> i32 {
     let address: i32 = mp_address(r#box);
     if mm_head_at(model, address) < 0 {
@@ -192,6 +205,7 @@ pub fn mp_gaps(mut model: &mut crate::port::Cells, r#box: i32, inline: i32) -> i
             if ((flags & 256) == 0) || (basis == sz_auto()) {
                 basis = 0;
             }
+            basis = mp_gap_content(model, row, basis);
         }
         if (mm_kind_at(model, address, field) == 2) && ((flags & 128) == 128) {
             basis = 0;

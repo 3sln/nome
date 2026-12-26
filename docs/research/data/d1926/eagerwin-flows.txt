@@ -1,0 +1,15 @@
+flows	test/acceptance/forminput/case-35.html	differs, known: a fieldset and its legend (eb-flow, D1897)
+flows	test/acceptance/forminput/case-42.html	differs, known: a fieldset and its legend (eb-flow, D1897)
+flows	test/chromediff/form-application.html	differs, known: a fieldset and its legend (eb-flow, D1897)
+flows	test/chromediff/repro/legend-select-width.html	differs, known: a fieldset and its legend (eb-flow, D1897)
+flows	test/wpt/css/css-break/root-margin-001-print.html	differs, known: the root's block-start margin (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/line-clamp-auto-015.html	differs, known: a line clamp: painted alike since D1927, the font subset not (flow 0 embeds the glyphs of the lines a clamp by heigh
+flows	test/wpt/css/css-overflow/line-clamp/line-clamp-auto-045.html	differs, known: a line clamp: painted alike since D1927, the font subset not (flow 0 embeds the glyphs of the lines a clamp by heigh
+flows	test/wpt/css/css-overflow/line-clamp/line-clamp-with-floats-006.html	differs, known: a line clamp beside a float: painted alike since D1927, the font subset's ToUnicode order not (eb-flow)
+flows	test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-027-ref.html	differs, known: a legend (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-027.html	differs, known: a legend (eb-flow, D1897); its line clamp agrees since D1927
+summary: inputs, equal, known differences
+  tracked   inputs 1559, equal 1549, known 10
+  small     inputs 200, equal 200, known 0
+  ledger    inputs 4, equal 4, known 0
+  book      inputs 9, equal 9, known 0

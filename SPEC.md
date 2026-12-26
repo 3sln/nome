@@ -3327,6 +3327,15 @@ pinning it, and it is pinned only if it comes back again -- so the two
 paths paginate a paragraph beside a float alike (D1908 found the frame path
 pinning the bench book's 4|1 to 3|2; `bb eagerwin --flows`, D1917, renders
 every input as it is and with a page declared on its root, and compares).
+A frame restores each box's style inputs from the raw model, but not what
+the passes after that model own: a table cell's inline size is the table's
+(css-tables-3 3.10.2: forced to the columns it spans; D1926, a `border-box`
+cell kept its column's width on the frame too), a flex or grid item's inline
+size is the flex or grid pass's on a frame that does not size the tracks
+again (css-flexbox-1 9.7; D1926), a percentage gap is of the
+content box even before a `border-box` height is converted (css-align-3
+8.1; D1926), and the text pass's line-clamp marks are kept (css-overflow-4
+5.3.1; D1927).
 A round whose cycle ADDS A PIN starts the state history again, as a
 relaxation does (D1921): a cycle whose union is one member's rows pins the
 paragraph to that member's bands at once, so the round's state was that

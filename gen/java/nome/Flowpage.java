@@ -1331,7 +1331,60 @@ final class Flowpage {
         Tabledata.tdFieldPut(out, b * Blocklayout.bmStride(), field, v);
         return 0;
     }
-    public static int fgRestore(Port.Cells raw, Port.Cells source, Port.Cells boxes, Port.Cells out) {
+    public static int fgKeepsItems(int tracks, int width, int nominal, Port.Cells insets) {
+        if ((tracks > 0) && ((width == nominal) && (Port.cellsLen(insets) == 0))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int fgItemMarks(Port.Cells boxes, Port.Cells kids, Port.Cells facts, int keep, Port.Cells marks) {
+        // 1 for each in-flow flex or grid item where `keep` is 1, else 0.
+        Port.cellsDrop(marks, 0);
+        int b = 0;
+        while (b < Boxtree.bxCount(boxes)) {
+            Port.cellsPush(marks, 0);
+            b += 1;
+        }
+        if (keep == 0) {
+            return 0;
+        }
+        b = 0;
+        while (b < Boxtree.bxCount(boxes)) {
+            int inner = Boxtree.bxAt(boxes, b, Boxtree.bfInner());
+            if ((inner == Display.itFlex()) || (inner == Display.itGrid())) {
+                int k = 0;
+                while (k < Boxtree.bxAt(boxes, b, Boxtree.bfCount())) {
+                    int item = Boxtree.bxKid(boxes, kids, b, k);
+                    if (Adjoin.afAt(facts, item, Adjoin.afFlow()) == 1) {
+                        Port.cellsSet(marks, item, 1);
+                    }
+                    k += 1;
+                }
+            }
+            b += 1;
+        }
+        return 0;
+    }
+    public static int fgRoundBits() {
+        return 3584;
+    }
+    public static int fgRestoreFlags(Port.Cells boxes, Port.Cells marks, Port.Cells source, int sn, int b, int flags) {
+        // Box b's raw flags as `fg-restore` takes them: a table cell's and
+        // a kept item's (`marks`) inline-axis bits (1, 8192) the source's,
+        // every other box's raw.
+        if ((Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itTableCell()) && (Port.cellsAt(marks, b) == 0)) {
+            return flags;
+        }
+        if (fgInModel(b, sn) == 0) {
+            return flags;
+        }
+        if (Blocklayout.bmOrthoMode(source, b) >= 0) {
+            return flags;
+        }
+        int src = Port.cellsAt(source, (b * Blocklayout.bmStride()) + Blocklayout.bmBorderBox());
+        return (flags - (flags & 8193)) + (src & 8193);
+    }
+    public static int fgRestore(Port.Cells raw, Port.Cells source, Port.Cells boxes, Port.Cells marks, Port.Cells out) {
         fgCopy(source, out);
         int b = 0;
         int rn = fgRawCount(raw);
@@ -1340,7 +1393,7 @@ final class Flowpage {
             int k = 0;
             int row = b * Blocklayout.bmStride();
             int rb = fgRawBase(raw, b);
-            int flags = fgAtRow(raw, rb, rn, b, Blocklayout.bmBorderBox());
+            int flags = fgRestoreFlags(boxes, marks, source, sn, b, fgAtRow(raw, rb, rn, b, Blocklayout.bmBorderBox()));
             while (k < 8) {
                 Port.cellsSet(out, row + k, fgRcell(raw, rb, b, k));
                 Tabledata.tdColdPut(out, row, Blocklayout.bmEdgePct() + k, fgRcell(raw, rb, b, Blocklayout.bmEdgePct() + k));
@@ -1372,12 +1425,12 @@ final class Flowpage {
                 }
                 k += 1;
             }
-            Port.cellsSet(out, row + Blocklayout.bmBorderBox(), (flags - (flags & 512)) + (fgAt(source, sn, b, Blocklayout.bmBorderBox()) & 512));
+            Port.cellsSet(out, row + Blocklayout.bmBorderBox(), (flags - (flags & fgRoundBits())) + (fgAt(source, sn, b, Blocklayout.bmBorderBox()) & fgRoundBits()));
             b += 1;
         }
         return 0;
     }
-    public static int fgRestoreSelf(Port.Cells raw, Port.Cells boxes, Port.Cells out) {
+    public static int fgRestoreSelf(Port.Cells raw, Port.Cells boxes, Port.Cells marks, Port.Cells out) {
         int b = 0;
         int rn = fgRawCount(raw);
         int sn = Blocklayout.bmCount(out);
@@ -1386,7 +1439,7 @@ final class Flowpage {
             int k = 0;
             int row = b * s;
             int rb = fgRawBase(raw, b);
-            int flags = fgAtRow(raw, rb, rn, b, Blocklayout.bmBorderBox());
+            int flags = fgRestoreFlags(boxes, marks, out, sn, b, fgAtRow(raw, rb, rn, b, Blocklayout.bmBorderBox()));
             int own = fgInModel(b, sn);
             int srcIsize = fgSelfAt(out, own, row, Blocklayout.bmInlineSize());
             int srcIstart = fgSelfAt(out, own, row, Blocklayout.bmEdgesInlineStart());
@@ -1426,7 +1479,7 @@ final class Flowpage {
                 }
                 k += 1;
             }
-            Port.cellsSet(out, row + Blocklayout.bmBorderBox(), (flags - (flags & 512)) + (srcBbox & 512));
+            Port.cellsSet(out, row + Blocklayout.bmBorderBox(), (flags - (flags & fgRoundBits())) + (srcBbox & fgRoundBits()));
             b += 1;
         }
         return 0;
@@ -1442,7 +1495,9 @@ final class Flowpage {
         return 0;
     }
     public static int fgRewidth(Port.Cells raw, Port.Cells source, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells insets, int side, int root, int width, int height, int dir, Port.Cells out) {
-        fgRestore(raw, source, boxes, out);
+        Port.Cells marks = Port.newCells();
+        fgItemMarks(boxes, kids, facts, 0, marks);
+        fgRestore(raw, source, boxes, marks, out);
         return fgRewidthRestored(boxes, kids, facts, insets, side, root, width, height, dir, out);
     }
     public static int fgRestoreWidths(Port.Cells boxes, Port.Cells raw, Port.Cells model) {
@@ -1519,7 +1574,9 @@ final class Flowpage {
         return 0;
     }
     public static int fgLayoutModel(Port.Cells raw, Port.Cells source, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, int nominal, Port.Cells insets, int side, int root, int width, int height, int dir, Port.Cells out) {
-        fgRestore(raw, source, boxes, out);
+        Port.Cells marks = Port.newCells();
+        fgItemMarks(boxes, kids, facts, fgKeepsItems(tracks, width, nominal, insets), marks);
+        fgRestore(raw, source, boxes, marks, out);
         return fgLayoutRestored(raw, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, out);
     }
     public static int fgGeoMost() {
@@ -1993,7 +2050,9 @@ final class Flowpage {
     }
     public static int fgLayoutSelf(Port.Cells raw, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, int nominal, Port.Cells insets, int side, int root, int width, int height, int dir, Port.Cells out) {
         // `fg-layout-model` over the source held in `out` itself.
-        fgRestoreSelf(raw, boxes, out);
+        Port.Cells marks = Port.newCells();
+        fgItemMarks(boxes, kids, facts, fgKeepsItems(tracks, width, nominal, insets), marks);
+        fgRestoreSelf(raw, boxes, marks, out);
         return fgLayoutRestored(raw, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, out);
     }
     public static int fgFrameKeepSelf(Port.Cells raw, Port.Cells snap, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, int nominal, Port.Cells insets, int side, int root, int width, int height, int dir, Port.Cells out, Port.Cells keys, Port.Cells vals, Port.Cells slog) {

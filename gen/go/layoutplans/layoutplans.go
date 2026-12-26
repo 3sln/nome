@@ -187,6 +187,21 @@ func MpBlock(model *port.Cells, facts *port.Cells, box int32, basis int32) int32
 	return 0
 }
 
+func mpGapContent(model *port.Cells, row int32, basis int32) int32 {
+	modelV := model.V
+	if basis < 1 {
+		return basis
+	}
+	if (modelV[row+14] & 2) == 0 {
+		return basis
+	}
+	var v int32 = basis - (tabledata.TdFieldGet(model, row, tabledata.TdOldField(4)) + tabledata.TdFieldGet(model, row, tabledata.TdOldField(5)))
+	if v < 0 {
+		return 0
+	}
+	return v
+}
+
 func MpGaps(model *port.Cells, box int32, inline int32) int32 {
 	var address int32 = MpAddress(box)
 	if modelmeta.MmHeadAt(model, address) < 0 {
@@ -206,6 +221,7 @@ func MpGaps(model *port.Cells, box int32, inline int32) int32 {
 			if ((flags & 256) == 0) || (basis == sizing.SzAuto()) {
 				basis = 0
 			}
+			basis = mpGapContent(model, row, basis)
 		}
 		if (modelmeta.MmKindAt(model, address, field) == 2) && ((flags & 128) == 128) {
 			basis = 0
