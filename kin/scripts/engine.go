@@ -8363,6 +8363,23 @@ func main() {
         wd64:=strings.Repeat(`<span style="width:20px;height:20px;vertical-align:top;background:blue"></span> `,17)
         check("D1764 widows no consistent break meets: rule 3 dropped, not pinned",orth(sp52+`<div style="float:left;width:100px;height:50px"></div><div style="float:right;width:100px;height:80px"></div><div>`+wd64+`</div>`),"p0 [6400,21760,1280,1280 8960,21760,1280,1280 11520,21760,1280,1280 14080,21760,1280,1280 16640,21760,1280,1280 6400,23040,1280,1280 8960,23040,1280,1280 11520,23040,1280,1280 14080,23040,1280,1280 16640,23040,1280,1280 6400,24320,1280,1280 8960,24320,1280,1280 11520,24320,1280,1280 14080,24320,1280,1280 16640,24320,1280,1280] p1 [0,0,1280,1280 2560,0,1280,1280]")
         check("D1764 widows no consistent break meets: (control) widows: 1 breaks the same",orth(sp52+`<div style="float:left;width:100px;height:50px"></div><div style="float:right;width:100px;height:80px"></div><div style="widows:1">`+wd64+`</div>`),"p0 [6400,21760,1280,1280 8960,21760,1280,1280 11520,21760,1280,1280 14080,21760,1280,1280 16640,21760,1280,1280 6400,23040,1280,1280 8960,23040,1280,1280 11520,23040,1280,1280 14080,23040,1280,1280 16640,23040,1280,1280 6400,24320,1280,1280 8960,24320,1280,1280 11520,24320,1280,1280 14080,24320,1280,1280 16640,24320,1280,1280] p1 [0,0,1280,1280 2560,0,1280,1280]")
+        // D1916 (css-break-3 4.4): THE NAMED-PAGE FLOW DROPS RULE 3 TOO. The
+        // same paragraph under a declared page of no rules (`@page n {}`,
+        // `body { page: n }`: the geometry unchanged) is laid out by the
+        // frame path, which corrects its lines a round later and pinned the
+        // cycle to the union (page two's line at 100px, past the left float
+        // that is on page one only: 2|2). Now 3|1, flow 0's answer exactly.
+        check("D1916 widows no consistent break meets, under a declared page: rule 3 dropped as on flow 0",orth(`<style>@page n {} body{page:n}</style>`+sp52+`<div style="float:left;width:100px;height:50px"></div><div style="float:right;width:100px;height:80px"></div><div>`+wd64+`</div>`),"p0 [6400,21760,1280,1280 8960,21760,1280,1280 11520,21760,1280,1280 14080,21760,1280,1280 16640,21760,1280,1280 6400,23040,1280,1280 8960,23040,1280,1280 11520,23040,1280,1280 14080,23040,1280,1280 16640,23040,1280,1280 6400,24320,1280,1280 8960,24320,1280,1280 11520,24320,1280,1280 14080,24320,1280,1280 16640,24320,1280,1280] p1 [0,0,1280,1280 2560,0,1280,1280]")
+        // D1917 (css-page-3 8.1): A BOX'S USED PAGE VALUE IS ITS NEAREST
+        // NAMING ANCESTOR'S, WHATEVER ITS RANK. A column set's anonymous box,
+        // allocated after the boxes it wraps, ranks past them (D1667), and
+        // `np-resolve` walked ranks: the table's boxes took the empty string,
+        // and under a declared page a page was forced between the table and
+        // the spanner (1 page -> 2; multicol-span-all-004 1 -> 3). Now the
+        // walk is down the tree, and the declared page renders as flow 0.
+        mc17:=`<div style="columns:3"><table><tr><td>t</td></tr></table><div style="column-span:all;height:10px;background:blue"></div><div style="height:10px;width:10px;background:blue"></div></div>`
+        check("D1917 a table before a spanner, under a declared page: no page forced",orth(`<style>@page n {} body{page:n}</style>`+mc17),orth(mc17))
+        check("D1917 a table before a spanner: (control) flow 0's one page",orth(mc17),"p0 [0,1664,25600,640 0,2304,640,214 8960,2304,640,214 17920,2304,640,212]")
         check("D1674 multicol: a column break inside a table cell",orth(mc74+`<table style="border-spacing:0"><tr><td style="padding:0"><div style="height:20px;width:50px;background:red"></div><div style="break-before:column;height:20px;width:50px;background:blue"></div></td></tr></table></div>`),"p0 [12800,0,3200,1280]")
     }
     {

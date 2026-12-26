@@ -429,3 +429,104 @@ func loopMain(rows []row, list [][3]string) {
 		os.Exit(1)
 	}
 }
+
+// THE TWO FLOWS' DIFFERENTIAL (D1917): `bb eagerwin --flows [filter]`. EW5's
+// block windows lay out on the named-page flow (`pl-named`), a whole render
+// of a document that declares no page on flow 0 (`pj-flow`); a window is
+// the whole render only where the two flows paginate alike. Every input is
+// rendered as it is and again with a user sheet that declares a page of no
+// rules on the root -- `@page nome-flows {}` and `:root { page:
+// nome-flows }` -- which changes no page's geometry or style (the page's
+// rules are the unnamed ones), so for a document on flow 0 it changes only
+// the flow. An author `page` on the root wins over the user one; a document
+// already on the named-page flow (a page declared, a footnote, `:nth()`)
+// renders twice on it. Any difference prints FAIL, but for the inputs
+// named in kin/scripts/flows-known.txt with their reason: the named-page
+// flow's known divergences that EW5 refuses (`eb-flow`, D1897) and the open
+// ones D1917 found; a listed input that comes out equal is printed, so the
+// list is kept short.
+var flowsSheet = "@page nome-flows {} :root { page: nome-flows }"
+
+type flowsRow struct {
+	name  string
+	equal bool
+	err   string
+}
+
+func flowsOne(name, path, root string) (out flowsRow) {
+	out = flowsRow{name: name}
+	defer func() {
+		if r := recover(); r != nil {
+			out.err = fmt.Sprint(r)
+		}
+	}()
+	srcb, err := os.ReadFile(path)
+	if err != nil {
+		out.err = err.Error()
+		return
+	}
+	src := string(srcb)
+	engine := func(sheet string) *nomeapi.Engine {
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = base
+		cfg.Resolver("https", resolver(root))
+		if sheet != "" {
+			cfg.Sheet(sheet, 1)
+		}
+		e, err := nomeapi.New(cfg)
+		if err != nil {
+			panic(err)
+		}
+		return e
+	}
+	a, err := engine("").Render(src, sliceMedium)
+	if err != nil {
+		out.err = "render: " + err.Error()
+		return
+	}
+	b, err := engine(flowsSheet).Render(src, sliceMedium)
+	if err != nil {
+		out.err = "named: " + err.Error()
+		return
+	}
+	out.equal = bytes.Equal(a, b)
+	return out
+}
+
+func flowsMain(list [][3]string, known map[string]string) {
+	bad := 0
+	counts := map[string][3]int{}
+	for _, f := range list {
+		s := flowsOne(f[0], f[1], f[2])
+		g := group(f[0])
+		c := counts[g]
+		c[0]++
+		why, isKnown := known[s.name]
+		switch {
+		case s.err != "":
+			fmt.Printf("FAIL %s: %s\n", s.name, s.err)
+			bad++
+		case s.equal:
+			c[1]++
+			if isKnown {
+				fmt.Printf("flows\t%s\tequal (listed as known: %s)\n", s.name, why)
+			}
+		case isKnown:
+			c[2]++
+			fmt.Printf("flows\t%s\tdiffers, known: %s\n", s.name, why)
+		default:
+			fmt.Printf("FAIL %s: the declared-page copy's PDF is not the document's\n", s.name)
+			bad++
+		}
+		counts[g] = c
+	}
+	fmt.Println()
+	fmt.Println("summary: inputs, equal, known differences")
+	for _, g := range []string{"tracked", "small", "ledger", "book"} {
+		c := counts[g]
+		fmt.Printf("  %-9s inputs %d, equal %d, known %d\n", g, c[0], c[1], c[2])
+	}
+	if bad > 0 {
+		os.Exit(1)
+	}
+}

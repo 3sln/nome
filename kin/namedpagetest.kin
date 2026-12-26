@@ -1,0 +1,48 @@
+;; D1917: `np-resolve`'s used page values down the tree, whatever the boxes'
+;; ranks (css-page-3 8.1: `auto` values are resolved against non-auto
+;; ancestors). A box allocated after the boxes it wraps -- an anonymous column
+;; set's -- ranks past them (D1667), and a pass in rank order pushed its
+;; still-unresolved value on to their children.
+(ns nome.namedpagetest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-set]]
+            [nome.boxtree :refer [box-stride bf-el bf-first bf-count bf-split]]
+            [nome.namedpage :refer [np-resolve np-used]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == !=]]))
+
+(defn ^I32 npt-box [^:mut ^Cells boxes ^:mut ^Cells kids ^I32 b ^Cells mine]
+  (comment "Box `b` (its element `b` + 100) with the children in `mine`.")
+  (let [^:mut ^I32 f 0 ^I32 first (cells-len kids) ^:mut ^I32 k 0]
+    (while (< f (box-stride))
+      (do (cells-push boxes 0) (set f (+ f 1))))
+    (while (< k (cells-len mine))
+      (do (cells-push kids (cells-at mine k)) (set k (+ k 1))))
+    (cells-set boxes (+ (* b (box-stride)) (bf-el)) (+ 100 b))
+    (cells-set boxes (+ (* b (box-stride)) (bf-first)) first)
+    (cells-set boxes (+ (* b (box-stride)) (bf-count)) (cells-len mine))
+    (cells-set boxes (+ (* b (box-stride)) (bf-split)) -1))
+  (return 0))
+
+(deftest test-a-used-page-value-reaches-the-children-of-a-box-ranked-late
+  (comment "Box 0 names a page; box 3, its child, holds box 1, which holds")
+  (comment "box 2: box 3's rank (its number) is past its descendants'.")
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells pages (new-cells)
+        ^Cells out (new-cells) ^Cells c0 (new-cells) ^Cells c1 (new-cells)
+        ^Cells c2 (new-cells) ^Cells c3 (new-cells) ^:mut ^I32 b 0]
+    (cells-push c0 3) (cells-push c1 2) (cells-push c3 1)
+    (npt-box boxes kids 0 c0) (npt-box boxes kids 1 c1)
+    (npt-box boxes kids 2 c2) (npt-box boxes kids 3 c3)
+    (comment "`pages`: applies, name from, name to -- the root's name, `auto`")
+    (comment "(-1) everywhere else.")
+    (while (< b 4)
+      (do (cells-push pages 1)
+          (if (== b 0) (do (cells-push pages 0) (cells-push pages 4))
+            (do (cells-push pages -1) (cells-push pages -1)))
+          (set b (+ b 1))))
+    (assert-eq (np-resolve boxes kids pages out) 4 "four boxes")
+    (assert-eq (np-used out 0) 0 "the root names its own page")
+    (assert-eq (np-used out 3) 0 "its child takes it")
+    (assert-eq (np-used out 1) 0 "and the grandchild ranked before box 3")
+    (assert-eq (np-used out 2) 0 "and that box's child too")))

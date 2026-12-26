@@ -71,42 +71,62 @@ pub fn np_resolve(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     // A BOX INDEX AND NOT A SPAN, because a span is two numbers and a
     // box is one: everything that reads a name has the arena anyway, so
     // the answer says where to look rather than copying what is there.
-    // 
-    // ONE FORWARD PASS AND NO PARENT LINKS. A parent is built before its
-    // children, so its index is lower -- so a pass in index order can
-    // push each box's answer DOWN to its children as it goes, and the
-    // box tree needs no field this module would be the only reader of.
+    // D1917: DOWN THE TREE, NOT IN RANK ORDER. A box allocated after a
+    // renumbering ranks past every other (D1667) -- an anonymous box a
+    // layout wraps existing ones in, such as a column set's -- so a rank
+    // order pass reached such a parent after its children had pushed
+    // its -1 on down: a table in a column set before a spanner ended on
+    // the empty string, and under a declared page `fg-breaks` forced a
+    // page before the spanner (`bb eagerwin --flows`: 1 page -> 3 for
+    // multicol-span-all-004). A walk from each box no box holds, a
+    // parent before its children, answers every box once.
     let n: i32 = bx_count(boxes);
+    let held: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
     let mut ri: i32 = 0;
     crate::port::cells_drop(out, 0);
     while i < n {
         crate::port::cells_push(out, -1);
+        crate::port::cells_push(held, 0);
         i += 1;
     }
     i = 0;
-    while ri < n {
-        i = bx_ranked(boxes, ri);
-        if np_from(pages, i) != np_auto() {
-            crate::port::cells_set(out, i, i);
-        }
-        // AND THE GUARD IS REDUNDANT GIVEN THE ORDER, which a green
-        // mutation said and this argument explains: a child's index
-        // is higher than its parent's, so a child that names a page
-        // writes its own answer AFTER the parent pushed one down. The
-        // test is kept because it makes each box's answer written
-        // once rather than overwritten, which is what makes the pass
-        // readable without the ordering argument in hand.
+    while i < n {
         let many: i32 = bx_at(boxes, i, bf_count());
         let mut k: i32 = 0;
         while k < many {
             let kid: i32 = bx_kid(boxes, kids, i, k);
-            if kid >= 0 {
-                if np_from(pages, kid) == np_auto() {
-                    crate::port::cells_set(out, kid, crate::port::cells_at(out, i));
-                }
+            if (kid >= 0) && (kid < n) {
+                crate::port::cells_set(held, kid, 1);
             }
             k += 1;
+        }
+        i += 1;
+    }
+    while ri < n {
+        i = bx_ranked(boxes, ri);
+        if crate::port::cells_at(held, i) == 0 {
+            crate::port::cells_push(stack, i);
+            while crate::port::cells_len(stack) > 0 {
+                let at: i32 = crate::port::cells_at(stack, crate::port::cells_len(stack) - 1);
+                let many: i32 = bx_at(boxes, at, bf_count());
+                let mut k: i32 = 0;
+                crate::port::cells_drop(stack, crate::port::cells_len(stack) - 1);
+                if np_from(pages, at) != np_auto() {
+                    crate::port::cells_set(out, at, at);
+                }
+                while k < many {
+                    let kid: i32 = bx_kid(boxes, kids, at, k);
+                    if (kid >= 0) && (kid < n) {
+                        if np_from(pages, kid) == np_auto() {
+                            crate::port::cells_set(out, kid, crate::port::cells_at(out, at));
+                        }
+                        crate::port::cells_push(stack, kid);
+                    }
+                    k += 1;
+                }
+            }
         }
         ri += 1;
     }

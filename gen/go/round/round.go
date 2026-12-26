@@ -8188,7 +8188,61 @@ func rdBhParaRows(hist *port.Cells, lo int32, hi int32, p int32, out *port.Cells
 	return RdBandsCount(out)
 }
 
-func RdBandsStep(boxes *port.Cells, bands *port.Cells, hist *port.Cells, hix *port.Cells, pins *port.Cells, next *port.Cells, frameCycles *port.Cells) int32 {
+func RdRelaxRule3(brk *port.Cells, box int32) int32 {
+	brkV := brk.V
+	// D1764: css-break-3 4.4's first relaxation for one paragraph --
+	// its `orphans` and `widows` both one. Answers 1 where that is a
+	// change: the box is in `brk` and one of the two is above one.
+	if box < 0 {
+		return 0
+	}
+	var at int32 = box * blocklayout.BlStride()
+	if (at + blocklayout.BlWidows()) >= int32(len(brkV)) {
+		return 0
+	}
+	if (brkV[at+blocklayout.BlOrphans()] <= 1) && (brkV[at+blocklayout.BlWidows()] <= 1) {
+		return 0
+	}
+	brkV[at+blocklayout.BlOrphans()] = 1
+	brkV[at+blocklayout.BlWidows()] = 1
+	return 1
+}
+
+func rdBhFloatCount(a *port.Cells) int32 {
+	var n int32 = 0
+	var r int32 = 0
+	var na int32 = RdBandsCount(a)
+	for r < na {
+		if rdBhFrame(a, r) == 0 {
+			n += 1
+		}
+		r += 1
+	}
+	return n
+}
+
+func rdBhFloatsCover(un *port.Cells, one *port.Cells) int32 {
+	// D1916: 1 when `un`'s float rows are `one`'s -- `un` holds every
+	// row of `one` (a cycle's union holds each member's), so the counts
+	// decide: a union that IS a member's rows.
+	if rdBhFloatCount(un) != rdBhFloatCount(one) {
+		return 0
+	}
+	var r int32 = 0
+	var n int32 = RdBandsCount(one)
+	var nu int32 = RdBandsCount(un)
+	for r < n {
+		if rdBhFrame(one, r) == 0 {
+			if rdBhRowIn(un, 0, nu, one, r) == 0 {
+				return 0
+			}
+		}
+		r += 1
+	}
+	return 1
+}
+
+func RdBandsStepX(boxes *port.Cells, bands *port.Cells, hist *port.Cells, hix *port.Cells, pins *port.Cells, next *port.Cells, frameCycles *port.Cells, brk *port.Cells, relaxed *port.Cells) int32 {
 	// `T(n+1)` into `next`, from the derived bands and the float pins.
 	// An exact earlier repeat pins differing float rows and reports
 	// the cycle's first round followed by the differing paragraphs.
@@ -8287,6 +8341,24 @@ func RdBandsStep(boxes *port.Cells, bands *port.Cells, hist *port.Cells, hix *po
 					}
 					port.CellsPush(frameCycles, p)
 				}
+				// D1916: rule 3 first where the union is no member's rows.
+				if floatsDiffer == 1 {
+					var member int32 = 0
+					var rm int32 = found
+					for (member == 0) && (rm <= n) {
+						var mlo int32 = rdBhLo(hix, rm)
+						var mhi int32 = rdBhHi(hist, hix, rm)
+						rdBhParaRows(hist, mlo, mhi, p, roundRows)
+						member = rdBhFloatsCover(union, roundRows)
+						rm += 1
+					}
+					if member == 0 {
+						if RdRelaxRule3(brk, p) == 1 {
+							port.CellsPush(relaxed, p)
+							floatsDiffer = 0
+						}
+					}
+				}
 				if floatsDiffer == 1 {
 					var u int32 = 0
 					pinned += 1
@@ -8315,6 +8387,11 @@ func RdBandsStep(boxes *port.Cells, bands *port.Cells, hist *port.Cells, hix *po
 		c += 1
 	}
 	return pinned
+}
+
+func RdBandsStep(boxes *port.Cells, bands *port.Cells, hist *port.Cells, hix *port.Cells, pins *port.Cells, next *port.Cells, frameCycles *port.Cells) int32 {
+	// `rd-bands-step-x` with no break arena: nothing is relaxed.
+	return RdBandsStepX(boxes, bands, hist, hix, pins, next, frameCycles, port.NewCells(), port.NewCells())
 }
 
 func RdBandsNext(boxes *port.Cells, bands *port.Cells, hist *port.Cells, hix *port.Cells, pins *port.Cells, next *port.Cells) int32 {

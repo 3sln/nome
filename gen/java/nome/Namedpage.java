@@ -72,42 +72,62 @@ final class Namedpage {
         // A BOX INDEX AND NOT A SPAN, because a span is two numbers and a
         // box is one: everything that reads a name has the arena anyway, so
         // the answer says where to look rather than copying what is there.
-        // 
-        // ONE FORWARD PASS AND NO PARENT LINKS. A parent is built before its
-        // children, so its index is lower -- so a pass in index order can
-        // push each box's answer DOWN to its children as it goes, and the
-        // box tree needs no field this module would be the only reader of.
+        // D1917: DOWN THE TREE, NOT IN RANK ORDER. A box allocated after a
+        // renumbering ranks past every other (D1667) -- an anonymous box a
+        // layout wraps existing ones in, such as a column set's -- so a rank
+        // order pass reached such a parent after its children had pushed
+        // its -1 on down: a table in a column set before a spanner ended on
+        // the empty string, and under a declared page `fg-breaks` forced a
+        // page before the spanner (`bb eagerwin --flows`: 1 page -> 3 for
+        // multicol-span-all-004). A walk from each box no box holds, a
+        // parent before its children, answers every box once.
         int n = Boxtree.bxCount(boxes);
+        Port.Cells held = Port.newCells();
+        Port.Cells stack = Port.newCells();
         int i = 0;
         int ri = 0;
         Port.cellsDrop(out, 0);
         while (i < n) {
             Port.cellsPush(out, -1);
+            Port.cellsPush(held, 0);
             i += 1;
         }
         i = 0;
-        while (ri < n) {
-            i = Boxtree.bxRanked(boxes, ri);
-            if (npFrom(pages, i) != npAuto()) {
-                Port.cellsSet(out, i, i);
-            }
-            // AND THE GUARD IS REDUNDANT GIVEN THE ORDER, which a green
-            // mutation said and this argument explains: a child's index
-            // is higher than its parent's, so a child that names a page
-            // writes its own answer AFTER the parent pushed one down. The
-            // test is kept because it makes each box's answer written
-            // once rather than overwritten, which is what makes the pass
-            // readable without the ordering argument in hand.
+        while (i < n) {
             int many = Boxtree.bxAt(boxes, i, Boxtree.bfCount());
             int k = 0;
             while (k < many) {
                 int kid = Boxtree.bxKid(boxes, kids, i, k);
-                if (kid >= 0) {
-                    if (npFrom(pages, kid) == npAuto()) {
-                        Port.cellsSet(out, kid, Port.cellsAt(out, i));
-                    }
+                if ((kid >= 0) && (kid < n)) {
+                    Port.cellsSet(held, kid, 1);
                 }
                 k += 1;
+            }
+            i += 1;
+        }
+        while (ri < n) {
+            i = Boxtree.bxRanked(boxes, ri);
+            if (Port.cellsAt(held, i) == 0) {
+                Port.cellsPush(stack, i);
+                while (Port.cellsLen(stack) > 0) {
+                    int at = Port.cellsAt(stack, Port.cellsLen(stack) - 1);
+                    int many = Boxtree.bxAt(boxes, at, Boxtree.bfCount());
+                    int k = 0;
+                    Port.cellsDrop(stack, Port.cellsLen(stack) - 1);
+                    if (npFrom(pages, at) != npAuto()) {
+                        Port.cellsSet(out, at, at);
+                    }
+                    while (k < many) {
+                        int kid = Boxtree.bxKid(boxes, kids, at, k);
+                        if ((kid >= 0) && (kid < n)) {
+                            if (npFrom(pages, kid) == npAuto()) {
+                                Port.cellsSet(out, kid, Port.cellsAt(out, at));
+                            }
+                            Port.cellsPush(stack, kid);
+                        }
+                        k += 1;
+                    }
+                }
             }
             ri += 1;
         }

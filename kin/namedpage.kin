@@ -41,12 +41,12 @@
 ;; and ends in the source. Interning would mean a table, and a table would mean
 ;; a decision about who owns it.
 (ns nome.namedpage
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-count bx-ranked]]
             [nome.pagesel :refer [pm-same-name]]
-            [kin.lang :refer [defn return let set while if comment do or
+            [kin.lang :refer [defn return let set while if comment do or and
                               + - * < > <= >= == != quot]]))
 
 ;; A row is THREE CELLS: whether the property applies to this box, and where
@@ -110,37 +110,49 @@
   (comment "A BOX INDEX AND NOT A SPAN, because a span is two numbers and a")
   (comment "box is one: everything that reads a name has the arena anyway, so")
   (comment "the answer says where to look rather than copying what is there.")
-  (comment "")
-  (comment "ONE FORWARD PASS AND NO PARENT LINKS. A parent is built before its")
-  (comment "children, so its index is lower -- so a pass in index order can")
-  (comment "push each box's answer DOWN to its children as it goes, and the")
-  (comment "box tree needs no field this module would be the only reader of.")
+  (comment "D1917: DOWN THE TREE, NOT IN RANK ORDER. A box allocated after a")
+  (comment "renumbering ranks past every other (D1667) -- an anonymous box a")
+  (comment "layout wraps existing ones in, such as a column set's -- so a rank")
+  (comment "order pass reached such a parent after its children had pushed")
+  (comment "its -1 on down: a table in a column set before a spanner ended on")
+  (comment "the empty string, and under a declared page `fg-breaks` forced a")
+  (comment "page before the spanner (`bb eagerwin --flows`: 1 page -> 3 for")
+  (comment "multicol-span-all-004). A walk from each box no box holds, a")
+  (comment "parent before its children, answers every box once.")
   (let [^I32 n (bx-count boxes)
+        ^Cells held (new-cells) ^Cells stack (new-cells)
         ^:mut ^I32 i 0 ^:mut ^I32 ri 0]
     (cells-drop out 0)
     (while (< i n)
       (do (cells-push out -1)
+          (cells-push held 0)
           (set i (+ i 1))))
     (set i 0)
+    (while (< i n)
+      (let [^I32 many (bx-at boxes i (bf-count)) ^:mut ^I32 k 0]
+        (while (< k many)
+          (do (let [^I32 kid (bx-kid boxes kids i k)]
+                (if (and (>= kid 0) (< kid n)) (cells-set held kid 1)))
+              (set k (+ k 1))))
+        (set i (+ i 1))))
     (while (< ri n)
       (do (set i (bx-ranked boxes ri))
-          (if (!= (np-from pages i) (np-auto))
-            (cells-set out i i))
-          (comment "AND THE GUARD IS REDUNDANT GIVEN THE ORDER, which a green")
-          (comment "mutation said and this argument explains: a child's index")
-          (comment "is higher than its parent's, so a child that names a page")
-          (comment "writes its own answer AFTER the parent pushed one down. The")
-          (comment "test is kept because it makes each box's answer written")
-          (comment "once rather than overwritten, which is what makes the pass")
-          (comment "readable without the ordering argument in hand.")
-          (let [^I32 many (bx-at boxes i (bf-count))
-                ^:mut ^I32 k 0]
-            (while (< k many)
-              (do (let [^I32 kid (bx-kid boxes kids i k)]
-                    (if (>= kid 0)
-                      (if (== (np-from pages kid) (np-auto))
-                        (cells-set out kid (cells-at out i)))))
-                  (set k (+ k 1)))))
+          (if (== (cells-at held i) 0)
+            (do (cells-push stack i)
+                (while (> (cells-len stack) 0)
+                  (let [^I32 at (cells-at stack (- (cells-len stack) 1))
+                        ^I32 many (bx-at boxes at (bf-count))
+                        ^:mut ^I32 k 0]
+                    (cells-drop stack (- (cells-len stack) 1))
+                    (if (!= (np-from pages at) (np-auto))
+                      (cells-set out at at))
+                    (while (< k many)
+                      (do (let [^I32 kid (bx-kid boxes kids at k)]
+                            (if (and (>= kid 0) (< kid n))
+                              (do (if (== (np-from pages kid) (np-auto))
+                                    (cells-set out kid (cells-at out at)))
+                                  (cells-push stack kid))))
+                          (set k (+ k 1))))))))
           (set ri (+ ri 1))))
     (return n)))
 

@@ -7717,7 +7717,57 @@ pub(crate) fn rd_bh_para_rows(hist: &mut crate::port::Cells, lo: i32, hi: i32, p
     }
     return rd_bands_count(out);
 }
-pub fn rd_bands_step(boxes: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut hist: &mut crate::port::Cells, mut hix: &mut crate::port::Cells, mut pins: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut frame_cycles: &mut crate::port::Cells) -> i32 {
+pub fn rd_relax_rule3(mut brk: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // D1764: css-break-3 4.4's first relaxation for one paragraph --
+    // its `orphans` and `widows` both one. Answers 1 where that is a
+    // change: the box is in `brk` and one of the two is above one.
+    if r#box < 0 {
+        return 0;
+    }
+    let at: i32 = r#box * bl_stride();
+    if (at + bl_widows()) >= crate::port::cells_len(brk) {
+        return 0;
+    }
+    if (crate::port::cells_at(brk, at + bl_orphans()) <= 1) && (crate::port::cells_at(brk, at + bl_widows()) <= 1) {
+        return 0;
+    }
+    crate::port::cells_set(brk, at + bl_orphans(), 1);
+    crate::port::cells_set(brk, at + bl_widows(), 1);
+    return 1;
+}
+pub(crate) fn rd_bh_float_count(a: &mut crate::port::Cells) -> i32 {
+    let mut n: i32 = 0;
+    let mut r: i32 = 0;
+    let na: i32 = rd_bands_count(a);
+    while r < na {
+        if rd_bh_frame(a, r) == 0 {
+            n += 1;
+        }
+        r += 1;
+    }
+    return n;
+}
+pub(crate) fn rd_bh_floats_cover(un: &mut crate::port::Cells, one: &mut crate::port::Cells) -> i32 {
+    // D1916: 1 when `un`'s float rows are `one`'s -- `un` holds every
+    // row of `one` (a cycle's union holds each member's), so the counts
+    // decide: a union that IS a member's rows.
+    if rd_bh_float_count(un) != rd_bh_float_count(one) {
+        return 0;
+    }
+    let mut r: i32 = 0;
+    let n: i32 = rd_bands_count(one);
+    let nu: i32 = rd_bands_count(un);
+    while r < n {
+        if rd_bh_frame(one, r) == 0 {
+            if rd_bh_row_in(un, 0, nu, one, r) == 0 {
+                return 0;
+            }
+        }
+        r += 1;
+    }
+    return 1;
+}
+pub fn rd_bands_step_x(boxes: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut hist: &mut crate::port::Cells, mut hix: &mut crate::port::Cells, mut pins: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut frame_cycles: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut relaxed: &mut crate::port::Cells) -> i32 {
     // `T(n+1)` into `next`, from the derived bands and the float pins.
     // An exact earlier repeat pins differing float rows and reports
     // the cycle's first round followed by the differing paragraphs.
@@ -7816,6 +7866,24 @@ pub fn rd_bands_step(boxes: &mut crate::port::Cells, bands: &mut crate::port::Ce
                     }
                     crate::port::cells_push(frame_cycles, p);
                 }
+                // D1916: rule 3 first where the union is no member's rows.
+                if floats_differ == 1 {
+                    let mut member: i32 = 0;
+                    let mut rm: i32 = found;
+                    while (member == 0) && (rm <= n) {
+                        let mlo: i32 = rd_bh_lo(hix, rm);
+                        let mhi: i32 = rd_bh_hi(hist, hix, rm);
+                        rd_bh_para_rows(hist, mlo, mhi, p, round_rows);
+                        member = rd_bh_floats_cover(union, round_rows);
+                        rm += 1;
+                    }
+                    if member == 0 {
+                        if rd_relax_rule3(brk, p) == 1 {
+                            crate::port::cells_push(relaxed, p);
+                            floats_differ = 0;
+                        }
+                    }
+                }
                 if floats_differ == 1 {
                     let mut u: i32 = 0;
                     pinned += 1;
@@ -7844,6 +7912,10 @@ pub fn rd_bands_step(boxes: &mut crate::port::Cells, bands: &mut crate::port::Ce
         c += 1;
     }
     return pinned;
+}
+pub fn rd_bands_step(boxes: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut hist: &mut crate::port::Cells, mut hix: &mut crate::port::Cells, mut pins: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut frame_cycles: &mut crate::port::Cells) -> i32 {
+    // `rd-bands-step-x` with no break arena: nothing is relaxed.
+    return rd_bands_step_x(boxes, bands, hist, hix, pins, next, frame_cycles, &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
 }
 pub fn rd_bands_next(boxes: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut hist: &mut crate::port::Cells, mut hix: &mut crate::port::Cells, mut pins: &mut crate::port::Cells, mut next: &mut crate::port::Cells) -> i32 {
     return rd_bands_step(boxes, bands, hist, hix, pins, next, &mut crate::port::Cells::new());

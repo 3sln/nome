@@ -9,6 +9,10 @@
 #                                      kin/scripts/ewslice.go, then .rs) over
 #                                      the inputs the census admits, the
 #                                      ledgers, the books; Go and Rust
+#     kin/scripts/eagerwin --flows [f] D1917's two-flow differential
+#                                      (ewslice.go's flowsMain): every input
+#                                      = its copy with a page declared on the
+#                                      root by a user sheet; Go
 #     kin/scripts/eagerwin --loop [f]  EW5's window-loop oracle (D1897,
 #                                      ewslice.go's loopMain, then
 #                                      ewloop.rs): windowed = Render on every
@@ -50,7 +54,7 @@ printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 cp kin/scripts/eagerwin.go "$work/main.go"
 cp kin/scripts/ewslice.go "$work/ewslice.go"
 mode=""
-if [ "$1" = "--slice" ] || [ "$1" = "--loop" ]; then
+if [ "$1" = "--slice" ] || [ "$1" = "--loop" ] || [ "$1" = "--flows" ]; then
   mode="$1"
   shift
 fi
@@ -108,6 +112,12 @@ fi
 
 if [ -z "$mode" ]; then
   cd "$work" && "$nome_cap" 3600 go run . "$list"
+  exit $?
+fi
+# D1917: the two flows' differential, Go only (a document as it is against a
+# copy with a page declared on its root by a user sheet).
+if [ "$mode" = "--flows" ]; then
+  cd "$work" && NOME_FLOWS_KNOWN="$repo/kin/scripts/flows-known.txt" "$nome_cap" 7200 go run . --flows "$list"
   exit $?
 fi
 # THE ORACLE'S TWO ARMS: Go (kin/scripts/ewslice.go) admits the inputs and

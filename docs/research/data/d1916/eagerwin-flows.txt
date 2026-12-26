@@ -1,0 +1,37 @@
+/home/runner/work/nome/nome/nome/kin/scripts/cap: 53: set: can't access tty; job control turned off
+flows	test/acceptance/forminput/case-35.html	differs, known: a fieldset and its legend (eb-flow, D1897)
+flows	test/acceptance/forminput/case-42.html	differs, known: a fieldset and its legend (eb-flow, D1897)
+flows	test/acceptance/layoutmathinput/values.html	differs, known: OPEN (D1917): a box-sizing: border-box table cell with a specified width painted at another width on the frame model (equal with content-box)
+flows	test/chromediff/form-application.html	differs, known: a fieldset and its legend (eb-flow, D1897)
+flows	test/chromediff/invoice-bootstrap.html	differs, known: OPEN (D1917): a box-sizing: border-box table cell with a specified width painted at another width on the frame model (equal with content-box)
+flows	test/chromediff/invoice-flex-header.html	differs, known: OPEN (D1917): a box-sizing: border-box table cell with a specified width painted at another width on the frame model (equal with content-box)
+flows	test/chromediff/repro/legend-select-width.html	differs, known: a fieldset and its legend (eb-flow, D1897)
+flows	test/wpt/css/css-break/root-margin-001-print.html	differs, known: the root's block-start margin (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/block-ellipsis-012.html	differs, known: a line clamp: the frame path clamps otherwise (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/line-clamp-008.html	differs, known: a line clamp: the frame path clamps otherwise (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/line-clamp-009.html	differs, known: a line clamp: the frame path clamps otherwise (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/line-clamp-024.html	differs, known: a line clamp: the frame path clamps otherwise (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/line-clamp-025.html	differs, known: a line clamp: the frame path clamps otherwise (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/line-clamp-030.html	differs, known: a line clamp: the frame path clamps otherwise (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/line-clamp-031.html	differs, known: a line clamp: the frame path clamps otherwise (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/line-clamp-auto-015.html	differs, known: a line clamp: the frame path clamps otherwise (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/line-clamp-auto-021.html	differs, known: a line clamp: the frame path clamps otherwise (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/line-clamp-auto-022.html	differs, known: a line clamp: the frame path clamps otherwise (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/line-clamp-auto-032.html	differs, known: a line clamp: the frame path clamps otherwise (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/line-clamp-auto-045.html	differs, known: a line clamp: the frame path clamps otherwise (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/line-clamp-auto-062.html	differs, known: a line clamp: the frame path clamps otherwise (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/line-clamp-with-abspos-011.html	differs, known: a line clamp: the frame path clamps otherwise (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/line-clamp-with-abspos-018.html	differs, known: a line clamp: the frame path clamps otherwise (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/line-clamp-with-abspos-022.html	differs, known: a line clamp: the frame path clamps otherwise (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/line-clamp-with-fixed-pos-016.html	differs, known: a line clamp: the frame path clamps otherwise (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/line-clamp-with-floats-003.html	differs, known: a line clamp: the frame path clamps otherwise (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/line-clamp-with-floats-005.html	differs, known: a line clamp: the frame path clamps otherwise (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/line-clamp-with-floats-006.html	differs, known: a line clamp: the frame path clamps otherwise (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-027-ref.html	differs, known: a legend (eb-flow, D1897)
+flows	test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-027.html	differs, known: a line clamp and a legend (eb-flow, D1897)
+
+summary: inputs, equal, known differences
+  tracked   inputs 1527, equal 1497, known 30
+  small     inputs 200, equal 200, known 0
+  ledger    inputs 4, equal 4, known 0
+  book      inputs 9, equal 9, known 0

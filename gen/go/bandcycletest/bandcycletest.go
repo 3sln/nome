@@ -4,6 +4,7 @@
 package bandcycletest
 
 import (
+	"nome/blocklayout"
 	"nome/floats"
 	"nome/port"
 	"nome/round"
@@ -163,4 +164,87 @@ func TestAFrameWidthIsNeverAFloatPin(t *testing.T) {
 	round.RdBandsNext(port.NewCells(), bands, hist, hix, pins, next)
 	port.AssertEq(t, round.RdBandsCount(pins), 0, "the earlier frame does not become a float pin")
 	port.AssertEq(t, round.RdBandsCount(next), 0, "text in the later frame reads its own width")
+}
+
+func bcBrk(brk *port.Cells, boxes int32, orphans int32, widows int32) int32 {
+	// A break arena of `boxes` boxes, each with these orphans and widows.
+	port.CellsDrop(brk, 0)
+	var i int32 = 0
+	for i < (boxes * blocklayout.BlStride()) {
+		port.CellsPush(brk, 0)
+		i += 1
+	}
+	i = 0
+	for i < boxes {
+		port.CellsSet(brk, (i*blocklayout.BlStride())+blocklayout.BlOrphans(), orphans)
+		port.CellsSet(brk, (i*blocklayout.BlStride())+blocklayout.BlWidows(), widows)
+		i += 1
+	}
+	return 0
+}
+
+func bcStep(b *port.Cells, hist *port.Cells, hix *port.Cells, pins *port.Cells, next *port.Cells, brk *port.Cells, relaxed *port.Cells) int32 {
+	return round.RdBandsStepX(port.NewCells(), b, hist, hix, pins, next, port.NewCells(), brk, relaxed)
+}
+
+func TestAFlipDropsRule3BeforeItPins(t *testing.T) {
+	var hist *port.Cells = port.NewCells()
+	var hix *port.Cells = port.NewCells()
+	var pins *port.Cells = port.NewCells()
+	var b *port.Cells = port.NewCells()
+	var next *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var relaxed *port.Cells = port.NewCells()
+	bcBrk(brk, 6, 2, 2)
+	round.RdBandsBegin(hist, hix)
+	// D1916: the flip of the first law, its paragraph's widows 2.
+	bcRow(b, 3, 0, 4160)
+	bcStep(b, hist, hix, pins, next, brk, relaxed)
+	port.CellsDrop(b, 0)
+	bcRow(b, 3, 0, 3840)
+	bcStep(b, hist, hix, pins, next, brk, relaxed)
+	port.CellsDrop(b, 0)
+	bcRow(b, 3, 0, 4160)
+	port.AssertEq(t, bcStep(b, hist, hix, pins, next, brk, relaxed), 0, "round three repeats round two's bands: no pin")
+	port.AssertEq(t, port.CellsLen(relaxed), 1, "one paragraph relaxed")
+	port.AssertEq(t, port.CellsAt(relaxed, 0), 3, "paragraph three")
+	port.AssertEq(t, port.CellsAt(brk, (3*blocklayout.BlStride())+blocklayout.BlWidows()), 1, "its widows one")
+	port.AssertEq(t, port.CellsAt(brk, (3*blocklayout.BlStride())+blocklayout.BlOrphans()), 1, "and its orphans")
+	port.AssertEq(t, port.CellsAt(brk, (2*blocklayout.BlStride())+blocklayout.BlWidows()), 2, "no other paragraph's")
+	port.AssertEq(t, round.RdBandsCount(pins), 0, "nothing pinned")
+	port.AssertEq(t, round.RdBandsCount(next), 1, "the next round reads its own rows")
+	port.AssertEq(t, round.RdBandsAt(next, 0, round.RdBandsBlockEnd()), 4160, "the derived row")
+	// It comes back again: rule 3 is gone, so it is pinned.
+	port.CellsDrop(b, 0)
+	bcRow(b, 3, 0, 3840)
+	bcStep(b, hist, hix, pins, next, brk, relaxed)
+	port.CellsDrop(b, 0)
+	bcRow(b, 3, 0, 4160)
+	port.AssertEq(t, bcStep(b, hist, hix, pins, next, brk, relaxed), 1, "a second cycle pins")
+	port.AssertEq(t, port.CellsLen(relaxed), 1, "and relaxes nothing more")
+}
+
+func TestACycleWhoseUnionIsARoundsRowsPinsAtOnce(t *testing.T) {
+	var hist *port.Cells = port.NewCells()
+	var hix *port.Cells = port.NewCells()
+	var pins *port.Cells = port.NewCells()
+	var b *port.Cells = port.NewCells()
+	var next *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var relaxed *port.Cells = port.NewCells()
+	bcBrk(brk, 6, 2, 2)
+	round.RdBandsBegin(hist, hix)
+	// Rounds derive A, then A and B, then A again: the cycle's union
+	// A and B is round two's own rows, a layout's -- pinned, rule 3 kept.
+	bcRow(b, 3, 0, 4160)
+	bcStep(b, hist, hix, pins, next, brk, relaxed)
+	port.CellsDrop(b, 0)
+	bcRow(b, 3, 0, 4160)
+	bcRow(b, 3, 4160, 5000)
+	bcStep(b, hist, hix, pins, next, brk, relaxed)
+	port.CellsDrop(b, 0)
+	bcRow(b, 3, 0, 4160)
+	port.AssertEq(t, bcStep(b, hist, hix, pins, next, brk, relaxed), 1, "pinned")
+	port.AssertEq(t, port.CellsLen(relaxed), 0, "nothing relaxed")
+	port.AssertEq(t, port.CellsAt(brk, (3*blocklayout.BlStride())+blocklayout.BlWidows()), 2, "its widows kept")
 }

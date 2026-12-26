@@ -62,7 +62,7 @@
             [nome.tablelayout :refer [tl-flex-item]]
             [nome.ortho :refer [or-fit or-fallback or-column-width or-used-inline]]
             [nome.intrinsic :refer [in-turn in-content-min]]
-            [nome.blocklayout :refer [bl-mc-abs-reach bm-kept-inline-pct bm-resolve-edges-in bm-bound-pct bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-flip-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
+            [nome.blocklayout :refer [bl-mc-abs-reach bm-kept-inline-pct bm-resolve-edges-in bm-bound-pct bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-flip-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-stride bl-orphans bl-widows bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
                                       bl-token-at bl-split-base bl-fragment-room
                                       bl-pend-clear bl-pend-clear-tag bl-pend-unknown-tag
                                       bl-pend-at bl-pend-tagged bl-pend-end bl-pend-open bl-grid-reach-cell bl-float-cell bl-slice-whole-cell
@@ -7509,9 +7509,55 @@
           (set r (+ r 1)))))
   (return (rd-bands-count out)))
 
-(defn ^:pub ^I32 rd-bands-step [^Cells boxes ^Cells bands ^:mut ^Cells hist
-                                ^:mut ^Cells hix ^:mut ^Cells pins
-                                ^:mut ^Cells next ^:mut ^Cells frame-cycles]
+(defn ^:pub ^I32 rd-relax-rule3 [^:mut ^Cells brk ^I32 box]
+  (comment "D1764: css-break-3 4.4's first relaxation for one paragraph --")
+  (comment "its `orphans` and `widows` both one. Answers 1 where that is a")
+  (comment "change: the box is in `brk` and one of the two is above one.")
+  (if (< box 0) (return 0))
+  (let [^I32 at (* box (bl-stride))]
+    (if (>= (+ at (bl-widows)) (cells-len brk)) (return 0))
+    (if (and (<= (cells-at brk (+ at (bl-orphans))) 1) (<= (cells-at brk (+ at (bl-widows))) 1))
+      (return 0))
+    (cells-set brk (+ at (bl-orphans)) 1)
+    (cells-set brk (+ at (bl-widows)) 1))
+  (return 1))
+
+(defn ^I32 rd-bh-float-count [^Cells a]
+  (let [^:mut ^I32 n 0 ^:mut ^I32 r 0 ^I32 na (rd-bands-count a)]
+    (while (< r na)
+      (do (if (== (rd-bh-frame a r) 0) (set n (+ n 1)))
+          (set r (+ r 1))))
+    (return n)))
+
+(defn ^I32 rd-bh-floats-cover [^Cells un ^Cells one]
+  (comment "D1916: 1 when `un`'s float rows are `one`'s -- `un` holds every")
+  (comment "row of `one` (a cycle's union holds each member's), so the counts")
+  (comment "decide: a union that IS a member's rows.")
+  (if (!= (rd-bh-float-count un) (rd-bh-float-count one)) (return 0))
+  (let [^:mut ^I32 r 0 ^I32 n (rd-bands-count one) ^I32 nu (rd-bands-count un)]
+    (while (< r n)
+      (do (if (== (rd-bh-frame one r) 0)
+            (if (== (rd-bh-row-in un 0 nu one r) 0) (return 0)))
+          (set r (+ r 1)))))
+  (return 1))
+
+;; D1916: RULE 3 GOES BEFORE THE PIN ON THE FRAME PATH TOO. D1764 dropped a
+;; paragraph's `orphans` and `widows` (css-break-3 4.4: "If the above doesn't
+;; provide enough break points to keep content from overflowing the
+;; fragmentainer, then rule 3 is dropped") where the page-local fit found it
+;; coming back to rows it was broken with; the frame path (named pages,
+;; footnotes, `:nth()`) corrects a paragraph a whole round later and only ever
+;; pinned such a cycle to the union of its rounds' rows -- rows no one layout
+;; gives, a line narrowed beside a float on another page (D1908: the bench
+;; book 3|2 where flow 0 gives 4|1). Here a paragraph whose float rows differ
+;; across the cycle, whose union is not one round's rows, and whose `orphans`
+;; or `widows` is above one has both set to one in `brk` (`relaxed` gets it)
+;; and is not pinned: the next round breaks it against its own derived rows
+;; and lays it out without rule 3. One that comes back again is pinned.
+(defn ^:pub ^I32 rd-bands-step-x [^Cells boxes ^Cells bands ^:mut ^Cells hist
+                                  ^:mut ^Cells hix ^:mut ^Cells pins
+                                  ^:mut ^Cells next ^:mut ^Cells frame-cycles
+                                  ^:mut ^Cells brk ^:mut ^Cells relaxed]
   (comment "`T(n+1)` into `next`, from the derived bands and the float pins.")
   (comment "An exact earlier repeat pins differing float rows and reports")
   (comment "the cycle's first round followed by the differing paragraphs.")
@@ -7592,6 +7638,18 @@
                       (do (if (== (cells-len frame-cycles) 0)
                             (cells-push frame-cycles found))
                           (cells-push frame-cycles p)))
+                    (comment "D1916: rule 3 first where the union is no member's rows.")
+                    (if (== floats-differ 1)
+                      (let [^:mut ^I32 member 0 ^:mut ^I32 rm found]
+                        (while (and (== member 0) (<= rm n))
+                          (let [^I32 mlo (rd-bh-lo hix rm) ^I32 mhi (rd-bh-hi hist hix rm)]
+                              (rd-bh-para-rows hist mlo mhi p round-rows)
+                              (set member (rd-bh-floats-cover union round-rows))
+                              (set rm (+ rm 1))))
+                        (if (== member 0)
+                          (if (== (rd-relax-rule3 brk p) 1)
+                            (do (cells-push relaxed p)
+                                (set floats-differ 0))))))
                     (if (== floats-differ 1)
                       (let [^:mut ^I32 u 0]
                         (set pinned (+ pinned 1))
@@ -7613,6 +7671,13 @@
         (do (cells-push hist (cells-at next c))
             (set c (+ c 1)))))
     (return pinned)))
+
+(defn ^:pub ^I32 rd-bands-step [^Cells boxes ^Cells bands ^:mut ^Cells hist
+                                ^:mut ^Cells hix ^:mut ^Cells pins
+                                ^:mut ^Cells next ^:mut ^Cells frame-cycles]
+  (comment "`rd-bands-step-x` with no break arena: nothing is relaxed.")
+  (return (rd-bands-step-x boxes bands hist hix pins next frame-cycles
+                           (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 rd-bands-next [^Cells boxes ^Cells bands ^:mut ^Cells hist
                                 ^:mut ^Cells hix ^:mut ^Cells pins ^:mut ^Cells next]

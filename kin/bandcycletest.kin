@@ -6,16 +6,20 @@
 ;; union of its rows over it. These hold it to that on histories written by
 ;; hand: a two-round flip pins, a settled repeat does not, only the paragraph
 ;; that moves is pinned, a pin only grows, and a repeat from before the last
-;; pin is not a cycle.
+;; pin is not a cycle. D1916: with a break arena (`rd-bands-step-x`, the
+;; frame path's), a paragraph whose `orphans` or `widows` is above one drops
+;; rule 3 before it is pinned (css-break-3 4.4), unless the cycle's union is
+;; one round's own rows.
 (ns nome.bandcycletest
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq new-cells]]
             [nome.floats :refer [fl-side-frame-end]]
-            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set]]
+            [nome.blocklayout :refer [bl-stride bl-orphans bl-widows]]
             [nome.round :refer [rd-bands-next rd-bands-begin rd-bands-merge
                                 rd-bands-count rd-bands-at rd-bands-para
                                 rd-bands-block-start rd-bands-block-end
-                                rd-bh-rounds]]
+                                rd-bh-rounds rd-bands-step-x]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == != quot]]))
 
@@ -153,3 +157,73 @@
     (rd-bands-next (new-cells) bands hist hix pins next)
     (assert-eq (rd-bands-count pins) 0 "the earlier frame does not become a float pin")
     (assert-eq (rd-bands-count next) 0 "text in the later frame reads its own width")))
+
+(defn ^I32 bc-brk [^:mut ^Cells brk ^I32 boxes ^I32 orphans ^I32 widows]
+  (comment "A break arena of `boxes` boxes, each with these orphans and widows.")
+  (cells-drop brk 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (* boxes (bl-stride)))
+      (do (cells-push brk 0) (set i (+ i 1))))
+    (set i 0)
+    (while (< i boxes)
+      (do (cells-set brk (+ (* i (bl-stride)) (bl-orphans)) orphans)
+          (cells-set brk (+ (* i (bl-stride)) (bl-widows)) widows)
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 bc-step [^Cells b ^:mut ^Cells hist ^:mut ^Cells hix ^:mut ^Cells pins
+                    ^:mut ^Cells next ^:mut ^Cells brk ^:mut ^Cells relaxed]
+  (return (rd-bands-step-x (new-cells) b hist hix pins next (new-cells) brk relaxed)))
+
+(deftest test-a-flip-drops-rule-3-before-it-pins
+  (let [^Cells hist (new-cells) ^Cells hix (new-cells) ^Cells pins (new-cells)
+        ^Cells b (new-cells) ^Cells next (new-cells) ^Cells brk (new-cells)
+        ^Cells relaxed (new-cells)]
+    (bc-brk brk 6 2 2)
+    (rd-bands-begin hist hix)
+    (comment "D1916: the flip of the first law, its paragraph's widows 2.")
+    (bc-row b 3 0 4160)
+    (bc-step b hist hix pins next brk relaxed)
+    (cells-drop b 0)
+    (bc-row b 3 0 3840)
+    (bc-step b hist hix pins next brk relaxed)
+    (cells-drop b 0)
+    (bc-row b 3 0 4160)
+    (assert-eq (bc-step b hist hix pins next brk relaxed) 0
+               "round three repeats round two's bands: no pin")
+    (assert-eq (cells-len relaxed) 1 "one paragraph relaxed")
+    (assert-eq (cells-at relaxed 0) 3 "paragraph three")
+    (assert-eq (cells-at brk (+ (* 3 (bl-stride)) (bl-widows))) 1 "its widows one")
+    (assert-eq (cells-at brk (+ (* 3 (bl-stride)) (bl-orphans))) 1 "and its orphans")
+    (assert-eq (cells-at brk (+ (* 2 (bl-stride)) (bl-widows))) 2 "no other paragraph's")
+    (assert-eq (rd-bands-count pins) 0 "nothing pinned")
+    (assert-eq (rd-bands-count next) 1 "the next round reads its own rows")
+    (assert-eq (rd-bands-at next 0 (rd-bands-block-end)) 4160 "the derived row")
+    (comment "It comes back again: rule 3 is gone, so it is pinned.")
+    (cells-drop b 0)
+    (bc-row b 3 0 3840)
+    (bc-step b hist hix pins next brk relaxed)
+    (cells-drop b 0)
+    (bc-row b 3 0 4160)
+    (assert-eq (bc-step b hist hix pins next brk relaxed) 1 "a second cycle pins")
+    (assert-eq (cells-len relaxed) 1 "and relaxes nothing more")))
+
+(deftest test-a-cycle-whose-union-is-a-rounds-rows-pins-at-once
+  (let [^Cells hist (new-cells) ^Cells hix (new-cells) ^Cells pins (new-cells)
+        ^Cells b (new-cells) ^Cells next (new-cells) ^Cells brk (new-cells)
+        ^Cells relaxed (new-cells)]
+    (bc-brk brk 6 2 2)
+    (rd-bands-begin hist hix)
+    (comment "Rounds derive A, then A and B, then A again: the cycle's union")
+    (comment "A and B is round two's own rows, a layout's -- pinned, rule 3 kept.")
+    (bc-row b 3 0 4160)
+    (bc-step b hist hix pins next brk relaxed)
+    (cells-drop b 0)
+    (bc-row b 3 0 4160)
+    (bc-row b 3 4160 5000)
+    (bc-step b hist hix pins next brk relaxed)
+    (cells-drop b 0)
+    (bc-row b 3 0 4160)
+    (assert-eq (bc-step b hist hix pins next brk relaxed) 1 "pinned")
+    (assert-eq (cells-len relaxed) 0 "nothing relaxed")
+    (assert-eq (cells-at brk (+ (* 3 (bl-stride)) (bl-widows))) 2 "its widows kept")))

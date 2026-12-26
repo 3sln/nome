@@ -434,7 +434,15 @@
 ;; breaks a paragraph beside a float that ended 4|1, its widows rule dropped
 ;; (D1764's cycle), the named-page flow 3|2 -- so the window would not be the
 ;; whole render's (FOUND by book-24, every window size). A document that
-;; declares none keeps `er-float`.
+;; declares none keeps `er-float`. D1916 made the two flows agree (rule 3
+;; before the pin on the frame path, `rd-bands-step-x`; D1917's `bb eagerwin
+;; --flows`: every book and small document the same bytes both ways), but the
+;; lift waits on a window's plain-glyph verdict: a window marks a glyph plain
+;; from its own pairs, and the whole document maps the bench book's bold `C`
+;; from `C` and from a small-caps `c`, so a window holding a heading and no
+;; small-caps `c` drew `C` without the ActualText the whole render draws it
+;; under (book96 and book192 at 2-page windows; under a declared page on main
+;; too).
 (defn ^:pub ^I32 ew-unit-carried [] (return (er-float)))
 
 (defn ^:pub ^I32 ew-reasons [^Cells tree ^Cells sums ^I32 spine ^:mut ^Cells units ^Cells skel

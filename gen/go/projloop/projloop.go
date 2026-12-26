@@ -1438,23 +1438,9 @@ func pjXtMode(mode *port.Cells) int32 {
 }
 
 func pjRelaxRule3(brk *port.Cells, box int32) int32 {
-	brkV := brk.V
-	// D1764: css-break-3 4.4's first relaxation for one paragraph --
-	// its `orphans` and `widows` both one. Answers 1 where that is a
-	// change: the box is in `brk` and one of the two is above one.
-	if box < 0 {
-		return 0
-	}
-	var at int32 = box * blocklayout.BlStride()
-	if (at + blocklayout.BlWidows()) >= int32(len(brkV)) {
-		return 0
-	}
-	if (brkV[at+blocklayout.BlOrphans()] <= 1) && (brkV[at+blocklayout.BlWidows()] <= 1) {
-		return 0
-	}
-	brkV[at+blocklayout.BlOrphans()] = 1
-	brkV[at+blocklayout.BlWidows()] = 1
-	return 1
+	// D1764: css-break-3 4.4's first relaxation for one paragraph
+	// (`rd-relax-rule3`, the frame path's too since D1916).
+	return round.RdRelaxRule3(brk, box)
 }
 
 func pjRowsSetSame(a *port.Cells, b *port.Cells) int32 {
@@ -3429,7 +3415,14 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		}
 		// THE BANDS THE NEXT ROUND READS (D1069), with every pin;
 		// the state's digest is of these.
-		round.RdBandsStep(boxes, bands, hist, hix, pins, next, frameCycles)
+		// D1916: a paragraph whose cycle rule 3 dropped (`relaxed` grew)
+		// starts the state history again, as a pin's changed bands do:
+		// its next layout is a different round map's.
+		var relaxed0 int32 = port.CellsLen(relaxed)
+		round.RdBandsStepX(boxes, bands, hist, hix, pins, next, frameCycles, brk, relaxed)
+		if port.CellsLen(relaxed) > relaxed0 {
+			port.CellsDrop(history, 0)
+		}
 		round.RdPushBandDigests(next, boxtree.BxCount(boxes), state)
 		// THE PAGE REFERENCES THE NEXT ROUND READS (D1113), from this
 		// round's pages: a round is a pure function of its bands AND of

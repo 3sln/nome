@@ -2558,3 +2558,156 @@ reports an error as "held-not-spilled", as the other hosts did.
 * The CLI has no spill option, so its held pages are always in memory
   (`--spill-dir` would open a temporary file a render).
 * The generator windows (BG3) still take the count pass (§17.6).
+## 22. The two flows agree beside a float (D1916, D1917)
+
+### 22.1 Which flow was right (D1916)
+
+D1908 found the named-page flow (the frame path, `fl-run`, which a block
+window always takes) breaking the bench book's paragraph beside its `.aside`
+3|2 where flow 0 breaks it 4|1. css-break-3 4.4 decides it: "If the above
+doesn't provide enough break points to keep content from overflowing the
+fragmentainer, then rule 3 is dropped to provide more break points" (rule 3
+is `orphans`/`widows`; rules 1, 2 and 4 go only after it). Beside a float,
+which of a paragraph's lines lands on which page sets their widths. Kept
+whole on the page, the paragraph needs a fifth line, a widow, so `widows: 2`
+breaks it 3|2. Broken there, its fourth line is on the next page at full
+width, so the text fits in four lines and the page holds them whole. No
+break that rule 3 allows is one the paragraph's own layout gives back, so
+rule 3 leaves no break, and 4.4 drops it first.
+Flow 0 does that (D1764's `pj-relax-rule3`, in the page-local fit). The
+frame path corrects a paragraph's lines a whole round later and had only
+D1069's pin: the union of the cycle's rows, which narrows a line beside a
+float that is not on its page (book-24 page 69's first line, the D1764
+fixture's page-two line at 100px past a left float that is on page one
+only). The pin breaks rule 3 as well, since it relaxes nothing but the
+geometry, and it draws text around a float that is not there. So FLOW 0 IS
+RIGHT, and SPEC 2.2.1 already said so ("Rule 3 goes before the pin"). Only
+its sentence that the frame path corrects a round later lacked the rule.
+That sentence is amended (SPEC: the frame path drops rule 3 before the pin
+too).
+
+THE CHANGE. `rd-bands-step-x` (`nome.round`): where the next round's bands
+would repeat an earlier round's (D1069's cycle), each paragraph whose float
+rows differ across the cycle is checked before it is pinned. If the cycle's
+union is not one round's own rows (`rd-bh-floats-cover`) and its `orphans`
+or `widows` is above one, both are set to one in the projection's `brk`
+(`rd-relax-rule3`, now shared with `pj-relax-rule3`). The paragraph is then
+not pinned: the next round breaks it against its own derived rows and lays
+it out without rule 3. A paragraph that comes back again is pinned (its rule
+3 is gone). A union that is a round's own rows is pinned at once with rule
+3 kept, as D1764 does. The search starts after the cycle (`hix`), as after a
+pin, and `pj-run` drops the state history, so the next layout is a new
+round map's. `rd-bands-step` is the same function with no break arena
+(nothing relaxed), and both flows' whole rounds go through `-x`. On flow 0
+the page-local fit has already relaxed such a paragraph, so a whole-round
+cycle there is one the fit could not serve.
+
+RESULT: the D1764 fixture under `@page n {} body { page: n }` is 3|1, flow
+0's answer to the fill. book-24 with `body { page: book }` is byte for byte
+book-24 (it was not: pages 68-69 in the inventory's medium, 114-115 in the
+bench's). The two flows now give the same bytes on every book.
+
+### 22.2 The differential (D1917)
+
+`bb eagerwin --flows [filter]` (kin/scripts/ewslice.go `flowsMain`, Go)
+renders every input as it is and again with a user sheet,
+`@page nome-flows {} :root { page: nome-flows }`. That page of no rules
+keeps every page's geometry and style, so for a document on flow 0 the
+sheet changes only the flow. An author `page` on the root wins. Any
+difference FAILs unless kin/scripts/flows-known.txt lists the input with
+its reason. On main before D1916 the books differed (book-24 at least).
+On the D1916 tree (GitHub run 51871268991) tracked inputs were 1,491 of
+1,527 equal, small documents 200 of 200, ledgers 4 of 4, books 9 of 9. The
+36 that differed fall into:
+
+* 20 line clamps, the two webkit-line-clamp-027 files (a legend), 4
+  fieldset/legend documents and css-break's root-margin-001-print: D1897's
+  known divergences, which EW5 already refuses in a unit (`eb-flow`).
+* FIXED, 6: multicol-span-all-004 and its ref (1 page -> 3),
+  chromediff/newsletter-columns (1 -> 2), report-two-column (1 -> 3),
+  contain-paint-015 and -016 (1 -> 2, PASS pushed to page two). The cause
+  is `np-resolve` (css-page-3 8.1's used values), which walked the boxes in
+  RANK order. A box allocated after the boxes it wraps (a column set's
+  anonymous box; a table row group's) ranks past them (D1667), so its
+  descendants took the empty string, and `fg-breaks` forced a page between
+  a table and the spanner after it. That is wrong for any document that
+  declares a page, windowed or not. `np-resolve` now walks down the tree
+  from each box no box holds (`kin/namedpagetest.kin`; engine rows "D1917 a
+  table before a spanner").
+* OPEN, 3: chromediff/invoice-bootstrap, invoice-flex-header and
+  acceptance/layoutmathinput/values. Each is a `box-sizing: border-box`
+  table cell with a specified width, painted at another width on the frame
+  model (the cell's background 115 px where flow 0 gives the column's 231;
+  equal with `content-box`). The frame model restores the raw border-box
+  flags and resolves again (`fg-layout-model`, D1734's one differing field).
+  It is listed in flows-known.txt as OPEN. EW5 does not refuse it, but no
+  admitted input has such a cell.
+
+After the fix: 1,497 of 1,527 tracked inputs equal and the 30 listed (run
+51874331089's Go arm, the list's every entry).
+
+### 22.3 The books are not admitted yet
+
+With the flows agreeing, `er-float` in a unit was lifted whatever the
+document declares, and the census admitted all 7 books (3-192 chapters).
+`bb eagerwin --loop book/` then showed that books 3-48 windowed are the
+whole render at 1- and 2-page windows, and every book at threshold 0
+(production windows) is too. But book96 (453 / 400 windows) and book192
+(928 / 797) at 2-page windows are NOT. Two chapter headings' bold `C` is
+drawn without the ActualText the whole render draws all 96 under (pages
+545 and 553 of book96). The cause is not the flows. A window decides which
+glyphs are plain from its own glyph pairs (`tp-plain-index` over the
+window's `uni`). The whole document maps glyph `C` of the bold face from
+`C` (the `Chapter ` before every heading) and from a small-caps `c`
+(`span.term`, synthesized small caps draw the capital), so the whole draws
+it under ActualText. A window holding a heading and no small-caps `c`
+marks it plain. D1898 forced the whole's verdict only for the glyph where
+the body and margin maps meet. The same failure is on main under a declared
+page (book96 with `body { page: book }`, 2-page windows, on e0c2de3d4). It
+passes with the small caps removed, and it still fails with the floats
+removed. So the lift is reverted (`er-float` in a unit stays lifted only
+under a declared page, D1908's rule) and the books are not admitted. The
+fix it needs is the whole document's verdict in every write window: the
+count pass's merged body map (`ef-merge-map`, the `sim` of the hosts' loop)
+gives every glyph the whole draws under ActualText, and each write window
+forces them all, where D1898 forces one.
+
+A second fault turned up while measuring. On a probe tree with the lift,
+book96 at A4 (794 x 1123 px) with no fonts resolved goes through production
+windows (9 of them), and at pages 324-325 it lays a paragraph beside an
+aside otherwise than the whole render does. The whole pushes the paragraph
+to page 325. The windowed render starts it on page 324 beside the float,
+one or two words a line. Go and Rust give the same wrong bytes (6,475,427
+against the whole's 6,475,372). On main it fails the same way under a
+declared page (`body { page: book }`, e0c2de3d4: pages 324-325). The two
+whole renders, each flow, are equal there, so this is the window loop's own
+fault (floats across a cut, EW7 (c)), not a flow divergence.
+
+Book96 measured on that probe tree (not admitted, and the bytes differ as
+above; production windows, A4, one run at a time, data/d1897's probes):
+Rust live 56.5 MiB + 48.4 mapped against 230.9 whole, RSS 131-137 against
+280-283, 55.0 G instructions against 32.5. Go 107.6 MiB against 326.2,
+RSS 155 against 442, 107.7 G instructions against 63.9. The plan's
+projected ~60 MiB holds for Rust's live heap.
+
+### 22.4 Laws, mutants, inventory
+
+Laws: `kin/bandcycletest.kin` (a flip drops rule 3 before it pins, then
+pins on a second cycle; a cycle whose union is one round's rows pins at
+once with rule 3 kept), `kin/namedpagetest.kin` (a used page value reaches
+the children of a box ranked late), engine rows "D1916 widows no consistent
+break meets, under a declared page" and "D1917 a table before a spanner".
+Mutants, each red through the real gates on GitHub:
+
+* m1, the frame path's relaxation removed: engine, the D1916 row.
+* m2, the paragraph relaxed and pinned anyway (the relaxation order
+  wrong): `bb unit` in three languages.
+* m3, the union-is-a-member check skipped: `bb unit` in three languages.
+* m4, `np-resolve` back to rank order: engine, the D1917 row, and
+  `bb unit`.
+
+The inventory ([summary](data/d1916/inventory-summary.json), run
+51888555552 against main ee5153982; 51878182156 against e0c2de3d4 the same) has 1,834 inputs and 1 changed, test/driver/render/doc.html
+pages 10-11. That is its D1067 cycling paragraph, which the page-local fit
+does not serve: it was pinned 3|2 and is now 4|1 with rule 3 dropped, the
+change D1764 made to the engine's copy of the same paragraph.

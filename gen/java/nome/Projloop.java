@@ -1271,22 +1271,9 @@ final class Projloop {
         return Port.cellsAt(mode, 0);
     }
     public static int pjRelaxRule3(Port.Cells brk, int box) {
-        // D1764: css-break-3 4.4's first relaxation for one paragraph --
-        // its `orphans` and `widows` both one. Answers 1 where that is a
-        // change: the box is in `brk` and one of the two is above one.
-        if (box < 0) {
-            return 0;
-        }
-        int at = box * Blocklayout.blStride();
-        if ((at + Blocklayout.blWidows()) >= Port.cellsLen(brk)) {
-            return 0;
-        }
-        if ((Port.cellsAt(brk, at + Blocklayout.blOrphans()) <= 1) && (Port.cellsAt(brk, at + Blocklayout.blWidows()) <= 1)) {
-            return 0;
-        }
-        Port.cellsSet(brk, at + Blocklayout.blOrphans(), 1);
-        Port.cellsSet(brk, at + Blocklayout.blWidows(), 1);
-        return 1;
+        // D1764: css-break-3 4.4's first relaxation for one paragraph
+        // (`rd-relax-rule3`, the frame path's too since D1916).
+        return Round.rdRelaxRule3(brk, box);
     }
     public static int pjRowsSetSame(Port.Cells a, Port.Cells b) {
         // 1 when `a` and `b` hold the same rows, in any order.
@@ -3177,7 +3164,14 @@ final class Projloop {
             }
             // THE BANDS THE NEXT ROUND READS (D1069), with every pin;
             // the state's digest is of these.
-            Round.rdBandsStep(boxes, bands, hist, hix, pins, next, frameCycles);
+            // D1916: a paragraph whose cycle rule 3 dropped (`relaxed` grew)
+            // starts the state history again, as a pin's changed bands do:
+            // its next layout is a different round map's.
+            int relaxed0 = Port.cellsLen(relaxed);
+            Round.rdBandsStepX(boxes, bands, hist, hix, pins, next, frameCycles, brk, relaxed);
+            if (Port.cellsLen(relaxed) > relaxed0) {
+                Port.cellsDrop(history, 0);
+            }
             Round.rdPushBandDigests(next, Boxtree.bxCount(boxes), state);
             // THE PAGE REFERENCES THE NEXT ROUND READS (D1113), from this
             // round's pages: a round is a pure function of its bands AND of

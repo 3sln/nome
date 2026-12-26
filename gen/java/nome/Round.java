@@ -7684,7 +7684,57 @@ final class Round {
         }
         return rdBandsCount(out);
     }
-    public static int rdBandsStep(Port.Cells boxes, Port.Cells bands, Port.Cells hist, Port.Cells hix, Port.Cells pins, Port.Cells next, Port.Cells frameCycles) {
+    public static int rdRelaxRule3(Port.Cells brk, int box) {
+        // D1764: css-break-3 4.4's first relaxation for one paragraph --
+        // its `orphans` and `widows` both one. Answers 1 where that is a
+        // change: the box is in `brk` and one of the two is above one.
+        if (box < 0) {
+            return 0;
+        }
+        int at = box * Blocklayout.blStride();
+        if ((at + Blocklayout.blWidows()) >= Port.cellsLen(brk)) {
+            return 0;
+        }
+        if ((Port.cellsAt(brk, at + Blocklayout.blOrphans()) <= 1) && (Port.cellsAt(brk, at + Blocklayout.blWidows()) <= 1)) {
+            return 0;
+        }
+        Port.cellsSet(brk, at + Blocklayout.blOrphans(), 1);
+        Port.cellsSet(brk, at + Blocklayout.blWidows(), 1);
+        return 1;
+    }
+    public static int rdBhFloatCount(Port.Cells a) {
+        int n = 0;
+        int r = 0;
+        int na = rdBandsCount(a);
+        while (r < na) {
+            if (rdBhFrame(a, r) == 0) {
+                n += 1;
+            }
+            r += 1;
+        }
+        return n;
+    }
+    public static int rdBhFloatsCover(Port.Cells un, Port.Cells one) {
+        // D1916: 1 when `un`'s float rows are `one`'s -- `un` holds every
+        // row of `one` (a cycle's union holds each member's), so the counts
+        // decide: a union that IS a member's rows.
+        if (rdBhFloatCount(un) != rdBhFloatCount(one)) {
+            return 0;
+        }
+        int r = 0;
+        int n = rdBandsCount(one);
+        int nu = rdBandsCount(un);
+        while (r < n) {
+            if (rdBhFrame(one, r) == 0) {
+                if (rdBhRowIn(un, 0, nu, one, r) == 0) {
+                    return 0;
+                }
+            }
+            r += 1;
+        }
+        return 1;
+    }
+    public static int rdBandsStepX(Port.Cells boxes, Port.Cells bands, Port.Cells hist, Port.Cells hix, Port.Cells pins, Port.Cells next, Port.Cells frameCycles, Port.Cells brk, Port.Cells relaxed) {
         // `T(n+1)` into `next`, from the derived bands and the float pins.
         // An exact earlier repeat pins differing float rows and reports
         // the cycle's first round followed by the differing paragraphs.
@@ -7783,6 +7833,24 @@ final class Round {
                         }
                         Port.cellsPush(frameCycles, p);
                     }
+                    // D1916: rule 3 first where the union is no member's rows.
+                    if (floatsDiffer == 1) {
+                        int member = 0;
+                        int rm = found;
+                        while ((member == 0) && (rm <= n)) {
+                            int mlo = rdBhLo(hix, rm);
+                            int mhi = rdBhHi(hist, hix, rm);
+                            rdBhParaRows(hist, mlo, mhi, p, roundRows);
+                            member = rdBhFloatsCover(union, roundRows);
+                            rm += 1;
+                        }
+                        if (member == 0) {
+                            if (rdRelaxRule3(brk, p) == 1) {
+                                Port.cellsPush(relaxed, p);
+                                floatsDiffer = 0;
+                            }
+                        }
+                    }
                     if (floatsDiffer == 1) {
                         int u = 0;
                         pinned += 1;
@@ -7811,6 +7879,10 @@ final class Round {
             c += 1;
         }
         return pinned;
+    }
+    public static int rdBandsStep(Port.Cells boxes, Port.Cells bands, Port.Cells hist, Port.Cells hix, Port.Cells pins, Port.Cells next, Port.Cells frameCycles) {
+        // `rd-bands-step-x` with no break arena: nothing is relaxed.
+        return rdBandsStepX(boxes, bands, hist, hix, pins, next, frameCycles, Port.newCells(), Port.newCells());
     }
     public static int rdBandsNext(Port.Cells boxes, Port.Cells bands, Port.Cells hist, Port.Cells hix, Port.Cells pins, Port.Cells next) {
         return rdBandsStep(boxes, bands, hist, hix, pins, next, Port.newCells());

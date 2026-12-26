@@ -3295,7 +3295,14 @@ the pages' order, so every target runs it the same way. It reaches in two
 rounds the fixpoint the round-at-a-time loop reached in up to eight (the
 four-host inventory is byte-identical, D1471). The frame path (named pages,
 footnotes, margin boxes) still corrects a paragraph's lines a whole round
-later.
+later, and **drops rule 3 before the pin there too** (D1916): where the
+round's bands repeat an earlier round's and a paragraph's float rows differ
+across the cycle, its `orphans` and `widows` are set to one (if either was
+above one and the cycle's union is not one round's own rows) instead of
+pinning it, and it is pinned only if it comes back again -- so the two
+paths paginate a paragraph beside a float alike (D1908 found the frame path
+pinning the bench book's 4|1 to 3|2; `bb eagerwin --flows`, D1917, renders
+every input as it is and with a page declared on its root, and compares).
 
 D1792 preserves a post-order text walk and its inverse in the kept pass so
 each refit measures changed boxes and their ancestors in that same order.

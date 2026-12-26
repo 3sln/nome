@@ -158,4 +158,85 @@ public static class Bandcycletest {
         Port.AssertEq(Round.RdBandsCount(pins), 0, "the earlier frame does not become a float pin");
         Port.AssertEq(Round.RdBandsCount(next), 0, "text in the later frame reads its own width");
     }
+    internal static int BcBrk(Port.Cells brk, int boxes, int orphans, int widows) {
+        // A break arena of `boxes` boxes, each with these orphans and widows.
+        Port.CellsDrop(brk, 0);
+        int i = 0;
+        while (i < (boxes * Blocklayout.BlStride())) {
+            Port.CellsPush(brk, 0);
+            i += 1;
+        }
+        i = 0;
+        while (i < boxes) {
+            Port.CellsSet(brk, (i * Blocklayout.BlStride()) + Blocklayout.BlOrphans(), orphans);
+            Port.CellsSet(brk, (i * Blocklayout.BlStride()) + Blocklayout.BlWidows(), widows);
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int BcStep(Port.Cells b, Port.Cells hist, Port.Cells hix, Port.Cells pins, Port.Cells next, Port.Cells brk, Port.Cells relaxed) {
+        return Round.RdBandsStepX(Port.NewCells(), b, hist, hix, pins, next, Port.NewCells(), brk, relaxed);
+    }
+    [Xunit.Fact]
+    public static void TestAFlipDropsRule3BeforeItPins() {
+        Port.Cells hist = Port.NewCells();
+        Port.Cells hix = Port.NewCells();
+        Port.Cells pins = Port.NewCells();
+        Port.Cells b = Port.NewCells();
+        Port.Cells next = Port.NewCells();
+        Port.Cells brk = Port.NewCells();
+        Port.Cells relaxed = Port.NewCells();
+        BcBrk(brk, 6, 2, 2);
+        Round.RdBandsBegin(hist, hix);
+        // D1916: the flip of the first law, its paragraph's widows 2.
+        BcRow(b, 3, 0, 4160);
+        BcStep(b, hist, hix, pins, next, brk, relaxed);
+        Port.CellsDrop(b, 0);
+        BcRow(b, 3, 0, 3840);
+        BcStep(b, hist, hix, pins, next, brk, relaxed);
+        Port.CellsDrop(b, 0);
+        BcRow(b, 3, 0, 4160);
+        Port.AssertEq(BcStep(b, hist, hix, pins, next, brk, relaxed), 0, "round three repeats round two's bands: no pin");
+        Port.AssertEq(Port.CellsLen(relaxed), 1, "one paragraph relaxed");
+        Port.AssertEq(Port.CellsAt(relaxed, 0), 3, "paragraph three");
+        Port.AssertEq(Port.CellsAt(brk, (3 * Blocklayout.BlStride()) + Blocklayout.BlWidows()), 1, "its widows one");
+        Port.AssertEq(Port.CellsAt(brk, (3 * Blocklayout.BlStride()) + Blocklayout.BlOrphans()), 1, "and its orphans");
+        Port.AssertEq(Port.CellsAt(brk, (2 * Blocklayout.BlStride()) + Blocklayout.BlWidows()), 2, "no other paragraph's");
+        Port.AssertEq(Round.RdBandsCount(pins), 0, "nothing pinned");
+        Port.AssertEq(Round.RdBandsCount(next), 1, "the next round reads its own rows");
+        Port.AssertEq(Round.RdBandsAt(next, 0, Round.RdBandsBlockEnd()), 4160, "the derived row");
+        // It comes back again: rule 3 is gone, so it is pinned.
+        Port.CellsDrop(b, 0);
+        BcRow(b, 3, 0, 3840);
+        BcStep(b, hist, hix, pins, next, brk, relaxed);
+        Port.CellsDrop(b, 0);
+        BcRow(b, 3, 0, 4160);
+        Port.AssertEq(BcStep(b, hist, hix, pins, next, brk, relaxed), 1, "a second cycle pins");
+        Port.AssertEq(Port.CellsLen(relaxed), 1, "and relaxes nothing more");
+    }
+    [Xunit.Fact]
+    public static void TestACycleWhoseUnionIsARoundsRowsPinsAtOnce() {
+        Port.Cells hist = Port.NewCells();
+        Port.Cells hix = Port.NewCells();
+        Port.Cells pins = Port.NewCells();
+        Port.Cells b = Port.NewCells();
+        Port.Cells next = Port.NewCells();
+        Port.Cells brk = Port.NewCells();
+        Port.Cells relaxed = Port.NewCells();
+        BcBrk(brk, 6, 2, 2);
+        Round.RdBandsBegin(hist, hix);
+        // Rounds derive A, then A and B, then A again: the cycle's union
+        // A and B is round two's own rows, a layout's -- pinned, rule 3 kept.
+        BcRow(b, 3, 0, 4160);
+        BcStep(b, hist, hix, pins, next, brk, relaxed);
+        Port.CellsDrop(b, 0);
+        BcRow(b, 3, 0, 4160);
+        BcRow(b, 3, 4160, 5000);
+        BcStep(b, hist, hix, pins, next, brk, relaxed);
+        Port.CellsDrop(b, 0);
+        BcRow(b, 3, 0, 4160);
+        Port.AssertEq(BcStep(b, hist, hix, pins, next, brk, relaxed), 1, "pinned");
+        Port.AssertEq(Port.CellsLen(relaxed), 0, "nothing relaxed");
+        Port.AssertEq(Port.CellsAt(brk, (3 * Blocklayout.BlStride()) + Blocklayout.BlWidows()), 2, "its widows kept");
+    }
 }

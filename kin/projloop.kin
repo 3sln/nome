@@ -87,7 +87,7 @@
                                  se-status se-rounds se-winner se-holds se-cycle-length]]
             [nome.round :refer [rd-link-stride rd-is-first rd-line-windows-core rd-repeat-begin rd-repeat-batch rd-blocking-float rd-follow-float rd-page-room rd-block-flow-chain rd-bands-merge rd-bix-parents rd-para-bands-of rd-para-bands-of-x rd-para-bands-x rd-place-page-in rd-is-float rd-pages-open rd-pages-step rd-pages-close rd-page-mark rd-page-unwind rd-pst-log rd-bands-stride rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-stretch-tables rd-stretch-atomic rd-stretch-written rd-unwritten-hide rd-unwritten-show rd-abs-widths rd-printed-break rd-printed-frags-reusing rd-line-windows-x
                                 rd-segment-plan rd-token-pages rd-placements rd-placements-in rd-line-windows
-                                rd-para-bands rd-bands-begin rd-bands-step
+                                rd-para-bands rd-bands-begin rd-bands-step rd-bands-step-x rd-relax-rule3
                                 rd-bands-same rd-push-band-digests
                                 rd-propagate-breaks rd-grid-breaks rd-flex-widths
                                 rd-grid-widths rd-shrink-inline-blocks rd-settle-shrunk
@@ -1184,17 +1184,9 @@
   (return (cells-at mode 0)))
 
 (defn ^I32 pj-relax-rule3 [^:mut ^Cells brk ^I32 box]
-  (comment "D1764: css-break-3 4.4's first relaxation for one paragraph --")
-  (comment "its `orphans` and `widows` both one. Answers 1 where that is a")
-  (comment "change: the box is in `brk` and one of the two is above one.")
-  (if (< box 0) (return 0))
-  (let [^I32 at (* box (bl-stride))]
-    (if (>= (+ at (bl-widows)) (cells-len brk)) (return 0))
-    (if (and (<= (cells-at brk (+ at (bl-orphans))) 1) (<= (cells-at brk (+ at (bl-widows))) 1))
-      (return 0))
-    (cells-set brk (+ at (bl-orphans)) 1)
-    (cells-set brk (+ at (bl-widows)) 1))
-  (return 1))
+  (comment "D1764: css-break-3 4.4's first relaxation for one paragraph")
+  (comment "(`rd-relax-rule3`, the frame path's too since D1916).")
+  (return (rd-relax-rule3 brk box)))
 
 (defn ^I32 pj-rows-set-same [^Cells a ^Cells b]
   (comment "1 when `a` and `b` hold the same rows, in any order.")
@@ -2765,7 +2757,12 @@
             (if (> (cells-len bands) 0) (panic "D1813: folded flow produced feedback")))
           (comment "THE BANDS THE NEXT ROUND READS (D1069), with every pin;")
           (comment "the state's digest is of these.")
-          (rd-bands-step boxes bands hist hix pins next frame-cycles)
+          (comment "D1916: a paragraph whose cycle rule 3 dropped (`relaxed` grew)")
+          (comment "starts the state history again, as a pin's changed bands do:")
+          (comment "its next layout is a different round map's.")
+          (let [^I32 relaxed0 (cells-len relaxed)]
+            (rd-bands-step-x boxes bands hist hix pins next frame-cycles brk relaxed)
+            (if (> (cells-len relaxed) relaxed0) (cells-drop history 0)))
           (rd-push-band-digests next (bx-count boxes) state)
           (comment "THE PAGE REFERENCES THE NEXT ROUND READS (D1113), from this")
           (comment "round's pages: a round is a pure function of its bands AND of")

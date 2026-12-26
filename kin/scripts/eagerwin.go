@@ -214,6 +214,10 @@ func main() {
 	if sliceMode || loopMode {
 		args = args[1:]
 	}
+	if len(args) > 0 && args[0] == "--flows" {
+		flowsFromList(args[1])
+		return
+	}
 	fh, err := os.Open(args[0])
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -371,4 +375,43 @@ func summary(rows []row) {
 		fmt.Printf("  %-8s shape %d (%d were it long enough), and the byte screen %d: %s\n", g, shape, shapeAny, bytes, strings.Join(names, " "))
 		fmt.Printf("  %-8s the screen and the shape disagree on %d: %s\n", g, len(disagree), strings.Join(disagree, " "))
 	}
+}
+
+// flowsFromList reads the input list and kin/scripts/flows-known.txt (the
+// script passes its path as NOME_FLOWS_KNOWN: `name<TAB>reason` lines, `#`
+// comments) and runs the D1917 differential, without the census.
+func flowsFromList(path string) {
+	fh, err := os.Open(path)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	var list [][3]string
+	sc := bufio.NewScanner(fh)
+	for sc.Scan() {
+		f := strings.Split(sc.Text(), "\t")
+		if len(f) == 3 {
+			list = append(list, [3]string{f[0], f[1], f[2]})
+		}
+	}
+	known := map[string]string{}
+	if kp := os.Getenv("NOME_FLOWS_KNOWN"); kp != "" {
+		b, err := os.ReadFile(kp)
+		if err != nil {
+			fmt.Printf("FAIL the known list: %v\n", err)
+			os.Exit(1)
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			k, why, ok := strings.Cut(line, "\t")
+			if !ok || why == "" {
+				fmt.Printf("FAIL the known list: %q has no reason\n", line)
+				os.Exit(1)
+			}
+			known[k] = why
+		}
+	}
+	flowsMain(list, known)
 }

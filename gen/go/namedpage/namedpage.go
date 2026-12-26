@@ -87,42 +87,62 @@ func NpResolve(boxes *port.Cells, kids *port.Cells, pages *port.Cells, out *port
 	// A BOX INDEX AND NOT A SPAN, because a span is two numbers and a
 	// box is one: everything that reads a name has the arena anyway, so
 	// the answer says where to look rather than copying what is there.
-	//
-	// ONE FORWARD PASS AND NO PARENT LINKS. A parent is built before its
-	// children, so its index is lower -- so a pass in index order can
-	// push each box's answer DOWN to its children as it goes, and the
-	// box tree needs no field this module would be the only reader of.
+	// D1917: DOWN THE TREE, NOT IN RANK ORDER. A box allocated after a
+	// renumbering ranks past every other (D1667) -- an anonymous box a
+	// layout wraps existing ones in, such as a column set's -- so a rank
+	// order pass reached such a parent after its children had pushed
+	// its -1 on down: a table in a column set before a spanner ended on
+	// the empty string, and under a declared page `fg-breaks` forced a
+	// page before the spanner (`bb eagerwin --flows`: 1 page -> 3 for
+	// multicol-span-all-004). A walk from each box no box holds, a
+	// parent before its children, answers every box once.
 	var n int32 = boxtree.BxCount(boxes)
+	var held *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
 	var i int32 = 0
 	var ri int32 = 0
 	port.CellsDrop(out, 0)
 	for i < n {
 		port.CellsPush(out, -1)
+		port.CellsPush(held, 0)
 		i += 1
 	}
 	i = 0
-	for ri < n {
-		i = boxtree.BxRanked(boxes, ri)
-		if NpFrom(pages, i) != NpAuto() {
-			port.CellsSet(out, i, i)
-		}
-		// AND THE GUARD IS REDUNDANT GIVEN THE ORDER, which a green
-		// mutation said and this argument explains: a child's index
-		// is higher than its parent's, so a child that names a page
-		// writes its own answer AFTER the parent pushed one down. The
-		// test is kept because it makes each box's answer written
-		// once rather than overwritten, which is what makes the pass
-		// readable without the ordering argument in hand.
+	for i < n {
 		var many int32 = boxtree.BxAt(boxes, i, boxtree.BfCount())
 		var k int32 = 0
 		for k < many {
 			var kid int32 = boxtree.BxKid(boxes, kids, i, k)
-			if kid >= 0 {
-				if NpFrom(pages, kid) == NpAuto() {
-					port.CellsSet(out, kid, port.CellsAt(out, i))
-				}
+			if (kid >= 0) && (kid < n) {
+				port.CellsSet(held, kid, 1)
 			}
 			k += 1
+		}
+		i += 1
+	}
+	for ri < n {
+		i = boxtree.BxRanked(boxes, ri)
+		if port.CellsAt(held, i) == 0 {
+			port.CellsPush(stack, i)
+			for port.CellsLen(stack) > 0 {
+				var at int32 = port.CellsAt(stack, port.CellsLen(stack)-1)
+				var many int32 = boxtree.BxAt(boxes, at, boxtree.BfCount())
+				var k int32 = 0
+				port.CellsDrop(stack, port.CellsLen(stack)-1)
+				if NpFrom(pages, at) != NpAuto() {
+					port.CellsSet(out, at, at)
+				}
+				for k < many {
+					var kid int32 = boxtree.BxKid(boxes, kids, at, k)
+					if (kid >= 0) && (kid < n) {
+						if NpFrom(pages, kid) == NpAuto() {
+							port.CellsSet(out, kid, port.CellsAt(out, at))
+						}
+						port.CellsPush(stack, kid)
+					}
+					k += 1
+				}
+			}
 		}
 		ri += 1
 	}

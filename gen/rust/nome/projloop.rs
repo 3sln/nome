@@ -1324,22 +1324,9 @@ pub(crate) fn pj_xt_mode(mode: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_at(mode, 0);
 }
 pub(crate) fn pj_relax_rule3(mut brk: &mut crate::port::Cells, r#box: i32) -> i32 {
-    // D1764: css-break-3 4.4's first relaxation for one paragraph --
-    // its `orphans` and `widows` both one. Answers 1 where that is a
-    // change: the box is in `brk` and one of the two is above one.
-    if r#box < 0 {
-        return 0;
-    }
-    let at: i32 = r#box * bl_stride();
-    if (at + bl_widows()) >= crate::port::cells_len(brk) {
-        return 0;
-    }
-    if (crate::port::cells_at(brk, at + bl_orphans()) <= 1) && (crate::port::cells_at(brk, at + bl_widows()) <= 1) {
-        return 0;
-    }
-    crate::port::cells_set(brk, at + bl_orphans(), 1);
-    crate::port::cells_set(brk, at + bl_widows(), 1);
-    return 1;
+    // D1764: css-break-3 4.4's first relaxation for one paragraph
+    // (`rd-relax-rule3`, the frame path's too since D1916).
+    return rd_relax_rule3(brk, r#box);
 }
 pub(crate) fn pj_rows_set_same(a: &mut crate::port::Cells, b: &mut crate::port::Cells) -> i32 {
     // 1 when `a` and `b` hold the same rows, in any order.
@@ -3230,7 +3217,14 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         }
         // THE BANDS THE NEXT ROUND READS (D1069), with every pin;
         // the state's digest is of these.
-        rd_bands_step(boxes, bands, hist, hix, pins, next, frame_cycles);
+        // D1916: a paragraph whose cycle rule 3 dropped (`relaxed` grew)
+        // starts the state history again, as a pin's changed bands do:
+        // its next layout is a different round map's.
+        let relaxed0: i32 = crate::port::cells_len(relaxed);
+        rd_bands_step_x(boxes, bands, hist, hix, pins, next, frame_cycles, brk, relaxed);
+        if crate::port::cells_len(relaxed) > relaxed0 {
+            crate::port::cells_drop(history, 0);
+        }
         rd_push_band_digests(next, bx_count(boxes), state);
         // THE PAGE REFERENCES THE NEXT ROUND READS (D1113), from this
         // round's pages: a round is a pure function of its bands AND of
