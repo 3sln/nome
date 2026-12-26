@@ -1200,6 +1200,11 @@ func Compound(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, dep
 				}
 				var code int32 = outPseudoCode(out, mark)
 				if IsElementPseudo(code) == 1 {
+					if inHas(depth) == 1 {
+						return -1
+					}
+				}
+				if IsElementPseudo(code) == 1 {
 					if element == 1 {
 						if open == 0 {
 							return -1
@@ -1314,6 +1319,9 @@ func Pseudo(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, depth
 	if takesNth(fcode) == 1 {
 		return NthArg(out, b, toks, i+3, shut, fcode)
 	}
+	if fcode == PsHas() {
+		return hasArg(out, b, toks, i+3, shut, depth)
+	}
 	if takesSelector(fcode) == 1 {
 		return subArg(out, b, toks, i+3, shut, fcode, depth)
 	}
@@ -1409,7 +1417,7 @@ func partArg(out *port.Cells, toks *port.Cells, i int32, shut int32) int32 {
 func slottedArg(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32, code int32, depth int32) int32 {
 	// `::slotted(x)`: a compound selector inline, the same shape
 	// `:not(…)` takes.
-	if depth >= 16 {
+	if depthOf(depth) >= 16 {
 		return -1
 	}
 	port.CellsPush(out, OpSub())
@@ -1454,16 +1462,32 @@ func subArg(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32, co
 	//
 	// Depth is bounded because `:not(:not(:not(…)))` nests without
 	// limit in the grammar and nothing else stops it.
-	if depth >= 16 {
+	if depthOf(depth) >= 16 {
 		return -1
 	}
 	port.CellsPush(out, OpSub())
 	port.CellsPush(out, code)
 	var slot int32 = port.CellsLen(out)
+	var forgive int32 = 0
 	port.CellsPush(out, 0)
-	var e int32 = SelectorList(out, b, toks, i, shut, depth+1)
+	if (code == PsIs()) || (code == PsWhere()) {
+		if strict(depth) == 0 {
+			forgive = 1
+		}
+	}
+	var e int32 = shut
+	if forgive == 1 {
+		e = forgivingList(out, b, toks, i, shut, depth+1)
+	} else {
+		e = SelectorList(out, b, toks, i, shut, depth+1)
+	}
 	if e < 0 {
 		return -1
+	}
+	if code == PsNot() {
+		if holdsElement(out, slot+1, port.CellsLen(out)) == 1 {
+			return -1
+		}
 	}
 	if (code == PsIs()) || ((code == PsWhere()) || (code == PsNot())) {
 		var stop int32 = port.CellsLen(out)
@@ -1491,6 +1515,149 @@ func subArg(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32, co
 	}
 	port.CellsSet(out, slot, port.CellsLen(out)-(slot+1))
 	return shut + 3
+}
+
+func hasArg(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32, depth int32) int32 {
+	// `:has(…)`'s argument, written inline after a length like
+	// `sub-arg`'s. Answers past the `)`, or -1 -- and the list is NOT
+	// FORGIVING: one invalid member invalidates the whole selector,
+	// which is what the current draft says after `:has()`'s forgiving
+	// parse was withdrawn (csswg-drafts #7676).
+	if inHas(depth) == 1 {
+		return -1
+	}
+	if depthOf(depth) >= 16 {
+		return -1
+	}
+	port.CellsPush(out, OpSub())
+	port.CellsPush(out, PsHas())
+	var slot int32 = port.CellsLen(out)
+	var inner int32 = (depth + 1) + 32
+	var j int32 = nospace(toks, i, shut)
+	var count int32 = 0
+	port.CellsPush(out, 0)
+	for j < shut {
+		if count > 0 {
+			port.CellsPush(out, OpOr())
+		}
+		var lead int32 = combinator(b, toks, j)
+		var at int32 = j
+		if lead >= 0 {
+			port.CellsPush(out, lead)
+			at = nospace(toks, j+3, shut)
+		} else {
+			port.CellsPush(out, OpDescendant())
+		}
+		if at >= shut {
+			return -1
+		}
+		var e int32 = Complex(out, b, toks, at, shut, inner)
+		if e < 0 {
+			return -1
+		}
+		count += 1
+		var c int32 = nospace(toks, e, shut)
+		if c >= shut {
+			j = shut
+		} else {
+			if port.CellsAt(toks, c) != csstokens.CtComma() {
+				return -1
+			}
+			j = nospace(toks, c+3, shut)
+			if j >= shut {
+				return -1
+			}
+		}
+	}
+	if count == 0 {
+		return -1
+	}
+	port.CellsSet(out, slot, port.CellsLen(out)-(slot+1))
+	return shut + 3
+}
+
+func inHas(depth int32) int32 {
+	return (depth / 32) % 2
+}
+
+func depthOf(depth int32) int32 {
+	// The nesting count alone, which the bound of 16 reads.
+	return depth % 32
+}
+
+func strict(depth int32) int32 {
+	if depth >= 64 {
+		return 1
+	}
+	return 0
+}
+
+func topComma(toks *port.Cells, i int32, shut int32) int32 {
+	toksV := toks.V
+	// The next comma at the argument's own level from `i`, or `shut`:
+	// a comma inside `:not(a, b)` or inside `[…]` is not a separator,
+	// because a block is one component value.
+	var j int32 = i
+	var level int32 = 0
+	for j < shut {
+		var k int32 = toksV[j]
+		if (k == csstokens.CtFunction()) || ((k == csstokens.CtLparen()) || ((k == csstokens.CtLbracket()) || (k == csstokens.CtLbrace()))) {
+			level += 1
+		}
+		if (k == csstokens.CtRparen()) || ((k == csstokens.CtRbracket()) || (k == csstokens.CtRbrace())) {
+			level -= 1
+		}
+		if k == csstokens.CtComma() {
+			if level <= 0 {
+				return j
+			}
+		}
+		j += 3
+	}
+	return shut
+}
+
+func forgivingList(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32, depth int32) int32 {
+	// `:is()` and `:where()`'s <forgiving-selector-list> (Selectors 4
+	// §16.1, D1923): each member is parsed ALONE and one that fails --
+	// unknown syntax, or known syntax where it is invalid, a
+	// pseudo-element (§4.2: not valid within `:is()`) or a `:has()`
+	// inside a `:has()` -- is DROPPED, with no specificity, and the
+	// rest stand. The list may end up empty: `:is()` is valid and
+	// matches nothing. Always answers `shut`.
+	var j int32 = nospace(toks, i, shut)
+	var count int32 = 0
+	var more int32 = 1
+	for more == 1 {
+		var f int32 = topComma(toks, j, shut)
+		var mark int32 = port.CellsLen(out)
+		if count > 0 {
+			port.CellsPush(out, OpOr())
+		}
+		var e int32 = Complex(out, b, toks, j, f, depth)
+		var ok int32 = 0
+		if e >= 0 {
+			if nospace(toks, e, f) >= f {
+				ok = 1
+			}
+		}
+		if ok == 1 {
+			if hadElement(out, mark) == 1 {
+				ok = 0
+			}
+		}
+		if ok == 1 {
+			count += 1
+		} else {
+			port.CellsDrop(out, mark)
+		}
+		if f >= shut {
+			more = 0
+		} else {
+			j = nospace(toks, f+3, shut)
+		}
+	}
+	return shut
 }
 
 func emitNth(out *port.Cells, code int32, a int32, bb int32, shut int32) int32 {
@@ -1922,6 +2089,19 @@ func hadElement(out *port.Cells, mark int32) int32 {
 	return got
 }
 
+func holdsElement(out *port.Cells, from int32, stop int32) int32 {
+	// Does any member of the list in [from, stop) carry a pseudo-element
+	// at its own level? A nested `:is()`'s are its own business.
+	var i int32 = from
+	for i < stop {
+		if IsElementPseudo(outPseudoCode(out, i)) == 1 {
+			return 1
+		}
+		i += opWidth(out, i)
+	}
+	return 0
+}
+
 func Complex(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, depth int32) int32 {
 	// One complex selector: compounds joined by combinators. Answers
 	// where it ends, or -1.
@@ -2022,6 +2202,20 @@ func SelectorList(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32,
 func ParseSelector(out *port.Cells, b []byte, toks *port.Cells) int32 {
 	// A whole selector, as `querySelectorAll` takes one.
 	return ParseSelectorRange(out, b, toks, 0, port.CellsLen(toks))
+}
+
+func ParseSelectorStrict(out *port.Cells, b []byte, toks *port.Cells, from int32, n int32) int32 {
+	// `parse-selector-range` with NOTHING FORGIVEN: `@supports
+	// selector(:is(:foo, div))` asks whether `:foo` is supported, and a
+	// forgiving list that dropped it would answer yes (D1923).
+	var mark int32 = port.CellsLen(out)
+	var e int32 = SelectorList(out, b, toks, from, n, 64)
+	if e < 0 {
+		port.CellsDrop(out, mark)
+		return SelInvalid()
+	}
+	port.CellsPush(out, OpEnd())
+	return port.CellsLen(out) - mark
 }
 
 func ParseSelectorRange(out *port.Cells, b []byte, toks *port.Cells, from int32, n int32) int32 {
@@ -3715,6 +3909,16 @@ func matchFrom(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte,
 	// selector matching, and it is why the walk is a recursion rather
 	// than a loop.
 	var start int32 = port.CellsAt(bounds, base+((k*2)+1))
+	if k == 0 {
+		if start < stop {
+			if isCombinator(port.CellsAt(prog, start)) == 1 {
+				if el == port.CellsAt(bounds, base) {
+					return 1
+				}
+				return 0
+			}
+		}
+	}
 	if MatchCompoundIn(nodes, attrs, text, b, toks, prog, bounds, sibs, start, stop, el, root, slotof, reg, scope, want) == 0 {
 		return 0
 	}
@@ -4681,6 +4885,9 @@ func subMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte
 	// (D732): `:is()`, `:not()`, `:where()` and `:has()` take a list
 	// about elements, and a pseudo-element inside one selects nothing --
 	// which a forgiving list drops rather than refusing. So -1.
+	if sublen == 0 {
+		return 0
+	}
 	var r int32 = MatchListIn(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, el, root, slotof, reg, scope, -1)
 	if code == PsNot() {
 		if r == 1 {
@@ -4692,26 +4899,111 @@ func subMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte
 }
 
 func hasMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, sibs *port.Cells, from int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32) int32 {
-	// `:has(x)` -- does any DESCENDANT match? The argument is relative,
-	// and nome reads it as a descendant search, which is the common
-	// case and the only one the corpus asks for.
+	// `:has(…)` -- does any member of the relative selector list match
+	// an element when ANCHORED at `el`? (Selectors 4 §4.5, D1922.)
 	//
-	// This is the one selector that looks DOWN, and the reason `:has`
-	// was resisted for twenty years: a matcher that is right-to-left
-	// everywhere else has to walk a subtree here.
-	var c int32 = dom.FirstChild(nodes, el)
-	for c >= 0 {
-		if dom.NodeAt(nodes, c, dom.NfKind()) == dom.NkElement() {
-			if MatchListIn(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, c, root, slotof, reg, scope, -1) == 1 {
+	// This is the one selector that looks DOWN -- and, with `+` and `~`,
+	// FORWARD -- and the reason `:has` was resisted for twenty years: a
+	// matcher that is right-to-left everywhere else has to walk the
+	// elements the member could select and match each back to `el`.
+	var m int32 = from
+	for m < stop {
+		if hasMember(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, el, root, slotof, reg, scope) == 1 {
+			return 1
+		}
+		m = pastOne(prog, m, stop)
+	}
+	return 0
+}
+
+func hasMember(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, sibs *port.Cells, m int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32) int32 {
+	// One relative selector, at `m` (its leading combinator). WHERE ITS
+	// SUBJECT CAN BE is the combinator's to say: a member led by `>` or
+	// the descendant combinator selects inside `el`, and any `+` or `~`
+	// after that stays among `el`'s descendants; one led by `+` or `~`
+	// selects a LATER SIBLING of `el` -- or, when a `>` or descendant
+	// combinator follows, something inside one. Nothing else can match,
+	// so nothing else is tried.
+	var lead int32 = port.CellsAt(prog, m)
+	if (lead == OpNext()) || (lead == OpLater()) {
+		var deep int32 = hasDeep(prog, m, stop)
+		var s int32 = nextElement(nodes, el)
+		for s >= 0 {
+			if hasTry(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, s, el, root, slotof, reg, scope) == 1 {
 				return 1
 			}
-			if hasMatches(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, c, root, slotof, reg, scope) == 1 {
+			if deep == 1 {
+				if hasDown(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, s, el, root, slotof, reg, scope) == 1 {
+					return 1
+				}
+			}
+			s = nextElement(nodes, s)
+		}
+		return 0
+	}
+	if lead == OpChild() {
+		if hasDeep(prog, m, stop) == 0 {
+			var ch int32 = dom.FirstChild(nodes, el)
+			for ch >= 0 {
+				if dom.NodeAt(nodes, ch, dom.NfKind()) == dom.NkElement() {
+					if hasTry(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, ch, el, root, slotof, reg, scope) == 1 {
+						return 1
+					}
+				}
+				ch = dom.NodeAt(nodes, ch, dom.NfNext())
+			}
+			return 0
+		}
+	}
+	return hasDown(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, el, el, root, slotof, reg, scope)
+}
+
+func hasDeep(prog *port.Cells, m int32, stop int32) int32 {
+	progV := prog.V
+	// 1 when the member at `m` has a `>` or descendant combinator after
+	// its leading one -- so its subject can lie below a sibling.
+	var i int32 = m + 1
+	for i < stop {
+		var op int32 = progV[i]
+		if op == OpOr() {
+			return 0
+		}
+		if (op == OpDescendant()) || (op == OpChild()) {
+			return 1
+		}
+		i += opWidth(prog, i)
+	}
+	return 0
+}
+
+func hasDown(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, sibs *port.Cells, m int32, stop int32, top int32, anchor int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32) int32 {
+	// Every element below `top`, in tree order, against the member.
+	var c int32 = dom.FirstChild(nodes, top)
+	for c >= 0 {
+		if dom.NodeAt(nodes, c, dom.NfKind()) == dom.NkElement() {
+			if hasTry(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, c, anchor, root, slotof, reg, scope) == 1 {
+				return 1
+			}
+			if hasDown(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, c, anchor, root, slotof, reg, scope) == 1 {
 				return 1
 			}
 		}
 		c = dom.NodeAt(nodes, c, dom.NfNext())
 	}
 	return 0
+}
+
+func hasTry(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, sibs *port.Cells, m int32, stop int32, c int32, anchor int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32) int32 {
+	// Does candidate `c` match the member at `m`, anchored at `anchor`?
+	// The member's compounds are scanned as any complex selector's; the
+	// first boundary pair's combinator cell, which no walk reads, holds
+	// the anchor for `match-from`'s compound 0.
+	var base int32 = port.CellsLen(bounds)
+	var count int32 = ScanCompounds(bounds, prog, m, stop)
+	port.CellsSet(bounds, base, anchor)
+	var r int32 = matchFrom(nodes, attrs, text, b, toks, prog, bounds, sibs, base, count-1, stop, c, root, slotof, reg, scope, -1)
+	port.CellsDrop(bounds, base)
+	return r
 }
 
 func ParseAnB(out *port.Cells, b []byte, toks *port.Cells) int32 {

@@ -263,6 +263,10 @@ func functionValue(sels *port.Cells, b []byte, toks *port.Cells, i int32, n int3
 	// ONE COMPLEX SELECTOR, NOT A LIST. `selector(div, div)` is not
 	// supported by any browser and the grammar says why: the argument
 	// is a `<complex-selector>` and a comma makes it two.
+	//
+	// AND NOTHING IN IT IS FORGIVEN (D1923): `:is()` and `:where()`
+	// drop a member they cannot parse, and `selector(:is(:foo))` would
+	// then be true of a `:foo` nome does not know.
 	var at int32 = port.CellsAt(toks, i+1)
 	var end int32 = (at + port.CellsAt(toks, i+2)) - 1
 	if spanIs(b, at, end, 3) != 1 {
@@ -270,7 +274,7 @@ func functionValue(sels *port.Cells, b []byte, toks *port.Cells, i int32, n int3
 	}
 	var shut int32 = blockEnd(toks, i, n)
 	var mark int32 = port.CellsLen(sels)
-	var size int32 = selectors.ParseSelectorRange(sels, b, toks, i+3, shut)
+	var size int32 = selectors.ParseSelectorStrict(sels, b, toks, i+3, shut)
 	if size < 0 {
 		return 0
 	}

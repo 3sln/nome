@@ -24,7 +24,7 @@ its result is the artefact.
     bb selectors nth -v      # and the first few failures
     bb selectors =div\\>p     # compile one selector and print its result
 
-**348 of 348, and a gate**, 121 of them nome's own (below), plus **24 of 24
+**489 of 489, and a gate**, 236 of them nome's own or transcribed (below), plus **24 of 24
 specificity rows** — Selectors 4 §17's fourteen and ten of nome's own. Two filters and one exclusions file,
 all three stated on every run:
 
@@ -44,8 +44,9 @@ all three stated on every run:
 
 ## nome's own fixtures — transcribed, not vendored
 
-Six files: `shadow.json`, `nested.json`, `parts.json`,
-`pseudoelements.json`, `defined.json` and `expand.json`. All have the same shape — one
+Nine files: `shadow.json`, `nested.json`, `parts.json`,
+`pseudoelements.json`, `defined.json`, `has.json`, `hasbasic.json`,
+`forgiving.json` and `expand.json`. All have the same shape — one
 document, an optional list of selectors that must be REFUSED, then rows of
 selector, scope and expected ids — and the harness counts them separately from
 the vendored rows and says so on every run. That is weaker evidence than a
@@ -150,6 +151,49 @@ inside `#fig`'s shadow tree, its ancestors run out through the host to
 produce a detached node, and `ctx.live` is the one question whose whole
 subject is one — an expander disconnects a requester by replacing its own
 children (SPEC §2.0.2), and this stands in for that.
+
+### `has.json` and `hasbasic.json` — `:has()`'s relative selectors (D1922)
+
+Transcribed from WPT at the pinned commit: `has.json` is
+`css/selectors/has-relative-argument.html` and `hasbasic.json` is
+`css/selectors/has-basic.html`. Both are testharness files -- static
+documents asked through `main.querySelectorAll` in a script -- so the
+documents are copied and the queries become rows. `<main id=main>` loses its
+id: this harness queries the whole document and reports elements by `id`, so
+without one `html`, `body` and `main` are never reported, and what is left is
+exactly what `main.querySelectorAll` returned. The expectations are WPT's, in
+tree order instead of sorted. `has-basic.html`'s `querySelector`, `closest`
+and `matches` rows ask the same selectors again and are not transcribed;
+`has-argument-with-explicit-scope.html` needs a `:scope` element, which this
+harness has no way to name.
+
+`:has()` takes a `<relative-selector-list>` (Selectors 4 §4.5, §3.4): every
+member starts with a combinator -- `>`, `+`, `~`, or the descendant one when
+none is written -- anchored at the element `:has()` is asked about. Until
+D1922 nome read the argument as an ordinary selector list, so a leading
+combinator invalidated the rule and only the descendant form matched: against
+the main of D1912, 30 of these rows were refused and two wrong.
+
+The `invalid` list is WPT's `parsing/parse-has.html` and
+`parse-has-disallow-nesting-has-inside-has.html` refusals plus nome's own:
+`:has()` inside `:has()`, directly or through a `:not()`; a pseudo-element
+anywhere in the argument; a combinator with no compound after it, two in a
+row, or one at the end; and `||`, the column combinator, which nome does not
+parse anywhere. A `:has()` inside an `:is()` or `:where()` inside a `:has()`
+is not a refusal but a DROPPED member (below), which is what WPT's
+`:has(:is(:has(*), script))` row checks -- here `.x:has(:is(:has(.a), .a))`.
+
+### `forgiving.json` — `:is()` and `:where()` forgive (D1923)
+
+Selectors 4 §16.1: `:is()` and `:where()` take a `<forgiving-selector-list>`.
+Each member is parsed alone and one that fails -- unknown syntax, or known
+syntax where it is not valid (a pseudo-element; a relative selector; a
+`:has()` inside a `:has()`) -- is dropped with no specificity, and the rest
+stand. A list can end up empty, and `:is()` is then valid and matches nothing.
+`:not()` is NOT forgiving (`<complex-real-selector-list>`), and a
+pseudo-element in it is a refusal: before D1923 `p:not(::before)` parsed and
+matched every `p`. `@supports selector()` parses with nothing forgiven, so
+`selector(:is(:foo))` stays false -- `bb supports` holds that.
 
 ### `pseudoelements.json`
 

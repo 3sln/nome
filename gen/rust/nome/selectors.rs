@@ -1074,6 +1074,11 @@ pub fn compound(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::po
                 }
                 let code: i32 = out_pseudo_code(out, mark);
                 if is_element_pseudo(code) == 1 {
+                    if in_has(depth) == 1 {
+                        return -1;
+                    }
+                }
+                if is_element_pseudo(code) == 1 {
                     if element == 1 {
                         if open == 0 {
                             return -1;
@@ -1186,6 +1191,9 @@ pub fn pseudo(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port
     if takes_nth(fcode) == 1 {
         return nth_arg(out, b, toks, i + 3, shut, fcode);
     }
+    if fcode == ps_has() {
+        return has_arg(out, b, toks, i + 3, shut, depth);
+    }
     if takes_selector(fcode) == 1 {
         return sub_arg(out, b, toks, i + 3, shut, fcode, depth);
     }
@@ -1277,7 +1285,7 @@ pub(crate) fn part_arg(mut out: &mut crate::port::Cells, toks: &mut crate::port:
 pub(crate) fn slotted_arg(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, shut: i32, code: i32, depth: i32) -> i32 {
     // `::slotted(x)`: a compound selector inline, the same shape
     // `:not(…)` takes.
-    if depth >= 16 {
+    if depth_of(depth) >= 16 {
         return -1;
     }
     crate::port::cells_push(out, op_sub());
@@ -1319,16 +1327,32 @@ pub(crate) fn sub_arg(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut cra
     // 
     // Depth is bounded because `:not(:not(:not(…)))` nests without
     // limit in the grammar and nothing else stops it.
-    if depth >= 16 {
+    if depth_of(depth) >= 16 {
         return -1;
     }
     crate::port::cells_push(out, op_sub());
     crate::port::cells_push(out, code);
     let slot: i32 = crate::port::cells_len(out);
+    let mut forgive: i32 = 0;
     crate::port::cells_push(out, 0);
-    let e: i32 = selector_list(out, b, toks, i, shut, depth + 1);
+    if (code == ps_is()) || (code == ps_where()) {
+        if strict(depth) == 0 {
+            forgive = 1;
+        }
+    }
+    let mut e: i32 = shut;
+    if forgive == 1 {
+        e = forgiving_list(out, b, toks, i, shut, depth + 1);
+    } else {
+        e = selector_list(out, b, toks, i, shut, depth + 1);
+    }
     if e < 0 {
         return -1;
+    }
+    if code == ps_not() {
+        if holds_element(out, slot + 1, crate::port::cells_len(out)) == 1 {
+            return -1;
+        }
     }
     if (code == ps_is()) || ((code == ps_where()) || (code == ps_not())) {
         let stop: i32 = crate::port::cells_len(out);
@@ -1356,6 +1380,142 @@ pub(crate) fn sub_arg(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut cra
     }
     crate::port::cells_set(out, slot, crate::port::cells_len(out) - (slot + 1));
     return shut + 3;
+}
+pub(crate) fn has_arg(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, shut: i32, depth: i32) -> i32 {
+    // `:has(…)`'s argument, written inline after a length like
+    // `sub-arg`'s. Answers past the `)`, or -1 -- and the list is NOT
+    // FORGIVING: one invalid member invalidates the whole selector,
+    // which is what the current draft says after `:has()`'s forgiving
+    // parse was withdrawn (csswg-drafts #7676).
+    if in_has(depth) == 1 {
+        return -1;
+    }
+    if depth_of(depth) >= 16 {
+        return -1;
+    }
+    crate::port::cells_push(out, op_sub());
+    crate::port::cells_push(out, ps_has());
+    let slot: i32 = crate::port::cells_len(out);
+    let inner: i32 = (depth + 1) + 32;
+    let mut j: i32 = nospace(toks, i, shut);
+    let mut count: i32 = 0;
+    crate::port::cells_push(out, 0);
+    while j < shut {
+        if count > 0 {
+            crate::port::cells_push(out, op_or());
+        }
+        let lead: i32 = combinator(b, toks, j);
+        let mut at: i32 = j;
+        if lead >= 0 {
+            crate::port::cells_push(out, lead);
+            at = nospace(toks, j + 3, shut);
+        } else {
+            crate::port::cells_push(out, op_descendant());
+        }
+        if at >= shut {
+            return -1;
+        }
+        let e: i32 = complex(out, b, toks, at, shut, inner);
+        if e < 0 {
+            return -1;
+        }
+        count += 1;
+        let c: i32 = nospace(toks, e, shut);
+        if c >= shut {
+            j = shut;
+        } else {
+            if crate::port::cells_at(toks, c) != ct_comma() {
+                return -1;
+            }
+            j = nospace(toks, c + 3, shut);
+            if j >= shut {
+                return -1;
+            }
+        }
+    }
+    if count == 0 {
+        return -1;
+    }
+    crate::port::cells_set(out, slot, crate::port::cells_len(out) - (slot + 1));
+    return shut + 3;
+}
+pub(crate) fn in_has(depth: i32) -> i32 {
+    return (depth / 32) % 2;
+}
+pub(crate) fn depth_of(depth: i32) -> i32 {
+    // The nesting count alone, which the bound of 16 reads.
+    return depth % 32;
+}
+pub(crate) fn strict(depth: i32) -> i32 {
+    if depth >= 64 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn top_comma(toks: &mut crate::port::Cells, i: i32, shut: i32) -> i32 {
+    // The next comma at the argument's own level from `i`, or `shut`:
+    // a comma inside `:not(a, b)` or inside `[…]` is not a separator,
+    // because a block is one component value.
+    let mut j: i32 = i;
+    let mut level: i32 = 0;
+    while j < shut {
+        let k: i32 = crate::port::cells_at(toks, j);
+        if (k == ct_function()) || ((k == ct_lparen()) || ((k == ct_lbracket()) || (k == ct_lbrace()))) {
+            level += 1;
+        }
+        if (k == ct_rparen()) || ((k == ct_rbracket()) || (k == ct_rbrace())) {
+            level -= 1;
+        }
+        if k == ct_comma() {
+            if level <= 0 {
+                return j;
+            }
+        }
+        j += 3;
+    }
+    return shut;
+}
+pub(crate) fn forgiving_list(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, shut: i32, depth: i32) -> i32 {
+    // `:is()` and `:where()`'s <forgiving-selector-list> (Selectors 4
+    // §16.1, D1923): each member is parsed ALONE and one that fails --
+    // unknown syntax, or known syntax where it is invalid, a
+    // pseudo-element (§4.2: not valid within `:is()`) or a `:has()`
+    // inside a `:has()` -- is DROPPED, with no specificity, and the
+    // rest stand. The list may end up empty: `:is()` is valid and
+    // matches nothing. Always answers `shut`.
+    let mut j: i32 = nospace(toks, i, shut);
+    let mut count: i32 = 0;
+    let mut more: i32 = 1;
+    while more == 1 {
+        let f: i32 = top_comma(toks, j, shut);
+        let mark: i32 = crate::port::cells_len(out);
+        if count > 0 {
+            crate::port::cells_push(out, op_or());
+        }
+        let e: i32 = complex(out, b, toks, j, f, depth);
+        let mut ok: i32 = 0;
+        if e >= 0 {
+            if nospace(toks, e, f) >= f {
+                ok = 1;
+            }
+        }
+        if ok == 1 {
+            if had_element(out, mark) == 1 {
+                ok = 0;
+            }
+        }
+        if ok == 1 {
+            count += 1;
+        } else {
+            crate::port::cells_drop(out, mark);
+        }
+        if f >= shut {
+            more = 0;
+        } else {
+            j = nospace(toks, f + 3, shut);
+        }
+    }
+    return shut;
 }
 pub(crate) fn emit_nth(mut out: &mut crate::port::Cells, code: i32, a: i32, bb: i32, shut: i32) -> i32 {
     crate::port::cells_push(out, op_nth());
@@ -1759,6 +1919,18 @@ pub(crate) fn had_element(out: &mut crate::port::Cells, mark: i32) -> i32 {
     }
     return got;
 }
+pub(crate) fn holds_element(out: &mut crate::port::Cells, from: i32, stop: i32) -> i32 {
+    // Does any member of the list in [from, stop) carry a pseudo-element
+    // at its own level? A nested `:is()`'s are its own business.
+    let mut i: i32 = from;
+    while i < stop {
+        if is_element_pseudo(out_pseudo_code(out, i)) == 1 {
+            return 1;
+        }
+        i += op_width(out, i);
+    }
+    return 0;
+}
 pub fn complex(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32, depth: i32) -> i32 {
     // One complex selector: compounds joined by combinators. Answers
     // where it ends, or -1.
@@ -1857,6 +2029,19 @@ pub fn selector_list(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crat
 pub fn parse_selector(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
     // A whole selector, as `querySelectorAll` takes one.
     return parse_selector_range(out, b, toks, 0, crate::port::cells_len(toks));
+}
+pub fn parse_selector_strict(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, n: i32) -> i32 {
+    // `parse-selector-range` with NOTHING FORGIVEN: `@supports
+    // selector(:is(:foo, div))` asks whether `:foo` is supported, and a
+    // forgiving list that dropped it would answer yes (D1923).
+    let mark: i32 = crate::port::cells_len(out);
+    let e: i32 = selector_list(out, b, toks, from, n, 64);
+    if e < 0 {
+        crate::port::cells_drop(out, mark);
+        return sel_invalid();
+    }
+    crate::port::cells_push(out, op_end());
+    return crate::port::cells_len(out) - mark;
 }
 pub fn parse_selector_range(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, n: i32) -> i32 {
     // A selector written as a TOKEN RANGE, which is what a style
@@ -3449,6 +3634,16 @@ pub(crate) fn match_from(nodes: &mut crate::port::Cells, attrs: &mut crate::port
     // selector matching, and it is why the walk is a recursion rather
     // than a loop.
     let start: i32 = crate::port::cells_at(bounds, base + ((k * 2) + 1));
+    if k == 0 {
+        if start < stop {
+            if is_combinator(crate::port::cells_at(prog, start)) == 1 {
+                if el == crate::port::cells_at(bounds, base) {
+                    return 1;
+                }
+                return 0;
+            }
+        }
+    }
     if match_compound_in(nodes, attrs, text, b, toks, prog, bounds, sibs, start, stop, el, root, slotof, reg, scope, want) == 0 {
         return 0;
     }
@@ -4354,6 +4549,9 @@ pub(crate) fn sub_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::por
     // (D732): `:is()`, `:not()`, `:where()` and `:has()` take a list
     // about elements, and a pseudo-element inside one selects nothing --
     // which a forgiving list drops rather than refusing. So -1.
+    if sublen == 0 {
+        return 0;
+    }
     let r: i32 = match_list_in(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, el, root, slotof, reg, scope, -1);
     if code == ps_not() {
         if r == 1 {
@@ -4364,26 +4562,106 @@ pub(crate) fn sub_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::por
     return r;
 }
 pub(crate) fn has_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, mut sibs: &mut crate::port::Cells, from: i32, stop: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32) -> i32 {
-    // `:has(x)` -- does any DESCENDANT match? The argument is relative,
-    // and nome reads it as a descendant search, which is the common
-    // case and the only one the corpus asks for.
+    // `:has(…)` -- does any member of the relative selector list match
+    // an element when ANCHORED at `el`? (Selectors 4 §4.5, D1922.)
     // 
-    // This is the one selector that looks DOWN, and the reason `:has`
-    // was resisted for twenty years: a matcher that is right-to-left
-    // everywhere else has to walk a subtree here.
-    let mut c: i32 = first_child(nodes, el);
-    while c >= 0 {
-        if node_at(nodes, c, nf_kind()) == nk_element() {
-            if match_list_in(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, c, root, slotof, reg, scope, -1) == 1 {
+    // This is the one selector that looks DOWN -- and, with `+` and `~`,
+    // FORWARD -- and the reason `:has` was resisted for twenty years: a
+    // matcher that is right-to-left everywhere else has to walk the
+    // elements the member could select and match each back to `el`.
+    let mut m: i32 = from;
+    while m < stop {
+        if has_member(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, el, root, slotof, reg, scope) == 1 {
+            return 1;
+        }
+        m = past_one(prog, m, stop);
+    }
+    return 0;
+}
+pub(crate) fn has_member(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, mut sibs: &mut crate::port::Cells, m: i32, stop: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32) -> i32 {
+    // One relative selector, at `m` (its leading combinator). WHERE ITS
+    // SUBJECT CAN BE is the combinator's to say: a member led by `>` or
+    // the descendant combinator selects inside `el`, and any `+` or `~`
+    // after that stays among `el`'s descendants; one led by `+` or `~`
+    // selects a LATER SIBLING of `el` -- or, when a `>` or descendant
+    // combinator follows, something inside one. Nothing else can match,
+    // so nothing else is tried.
+    let lead: i32 = crate::port::cells_at(prog, m);
+    if (lead == op_next()) || (lead == op_later()) {
+        let deep: i32 = has_deep(prog, m, stop);
+        let mut s: i32 = next_element(nodes, el);
+        while s >= 0 {
+            if has_try(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, s, el, root, slotof, reg, scope) == 1 {
                 return 1;
             }
-            if has_matches(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, c, root, slotof, reg, scope) == 1 {
+            if deep == 1 {
+                if has_down(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, s, el, root, slotof, reg, scope) == 1 {
+                    return 1;
+                }
+            }
+            s = next_element(nodes, s);
+        }
+        return 0;
+    }
+    if lead == op_child() {
+        if has_deep(prog, m, stop) == 0 {
+            let mut ch: i32 = first_child(nodes, el);
+            while ch >= 0 {
+                if node_at(nodes, ch, nf_kind()) == nk_element() {
+                    if has_try(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, ch, el, root, slotof, reg, scope) == 1 {
+                        return 1;
+                    }
+                }
+                ch = node_at(nodes, ch, nf_next());
+            }
+            return 0;
+        }
+    }
+    return has_down(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, el, el, root, slotof, reg, scope);
+}
+pub(crate) fn has_deep(prog: &mut crate::port::Cells, m: i32, stop: i32) -> i32 {
+    // 1 when the member at `m` has a `>` or descendant combinator after
+    // its leading one -- so its subject can lie below a sibling.
+    let mut i: i32 = m + 1;
+    while i < stop {
+        let op: i32 = crate::port::cells_at(prog, i);
+        if op == op_or() {
+            return 0;
+        }
+        if (op == op_descendant()) || (op == op_child()) {
+            return 1;
+        }
+        i += op_width(prog, i);
+    }
+    return 0;
+}
+pub(crate) fn has_down(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, mut sibs: &mut crate::port::Cells, m: i32, stop: i32, top: i32, anchor: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32) -> i32 {
+    // Every element below `top`, in tree order, against the member.
+    let mut c: i32 = first_child(nodes, top);
+    while c >= 0 {
+        if node_at(nodes, c, nf_kind()) == nk_element() {
+            if has_try(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, c, anchor, root, slotof, reg, scope) == 1 {
+                return 1;
+            }
+            if has_down(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, c, anchor, root, slotof, reg, scope) == 1 {
                 return 1;
             }
         }
         c = node_at(nodes, c, nf_next());
     }
     return 0;
+}
+pub(crate) fn has_try(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, mut sibs: &mut crate::port::Cells, m: i32, stop: i32, c: i32, anchor: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32) -> i32 {
+    // Does candidate `c` match the member at `m`, anchored at `anchor`?
+    // The member's compounds are scanned as any complex selector's; the
+    // first boundary pair's combinator cell, which no walk reads, holds
+    // the anchor for `match-from`'s compound 0.
+    let base: i32 = crate::port::cells_len(bounds);
+    let count: i32 = scan_compounds(bounds, prog, m, stop);
+    crate::port::cells_set(bounds, base, anchor);
+    let r: i32 = match_from(nodes, attrs, text, b, toks, prog, bounds, sibs, base, count - 1, stop, c, root, slotof, reg, scope, -1);
+    crate::port::cells_drop(bounds, base);
+    return r;
 }
 pub fn parse_an_b(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
     // A bare An+B value, as `:nth-child()` takes and as the An+B

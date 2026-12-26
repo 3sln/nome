@@ -564,7 +564,7 @@ func main() {
 	// asks its questions through `querySelectorAll`.
 	for _, own := range []string{"shadow.json", "nested.json", "parts.json",
 		"pseudoelements.json", "defined.json", "definedscoped.json",
-		"expand.json"} {
+		"has.json", "hasbasic.json", "forgiving.json", "expand.json"} {
 		raw, err := os.ReadFile(filepath.Join(dir, own))
 		if err != nil {
 			continue

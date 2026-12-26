@@ -1,0 +1,27 @@
+{
+ "note": "Transcribed, not vendored. See README.md -- the forgiving lists (D1923).",
+ "document": "<section id=wrap><p id=p1>one</p><b id=b1>two</b><p id=p2><b id=b2>three</b></p></section>",
+ "invalid": [
+  ":not(::before)",
+  ":not(p, ::after)",
+  ":not(:foo, p)",
+  ":not()",
+  ":is(p, :foo) ::before b",
+  ":is(p) :foo"
+ ],
+ "rows": [
+  {"selector": ":is(p, :foo)", "scope": "", "expect": ["p1", "p2"]},
+  {"selector": ":is(:foo)", "scope": "", "expect": []},
+  {"selector": ":where(b, 123)", "scope": "", "expect": ["b1", "b2"]},
+  {"selector": ":is(p::before, b)", "scope": "", "expect": ["b1", "b2"]},
+  {"selector": ":is()", "scope": "", "expect": []},
+  {"selector": ":where()", "scope": "", "expect": []},
+  {"selector": ":is(, b ,)", "scope": "", "expect": ["b1", "b2"]},
+  {"selector": ":not(:is(:foo))", "scope": "", "expect": ["wrap", "p1", "b1", "p2", "b2"]},
+  {"selector": ":is(:foo) b, p", "scope": "", "expect": ["p1", "p2"]},
+  {"selector": ":is(p:foo(x, y), b) + p", "scope": "", "expect": ["p2"]},
+  {"selector": ":is(> b, p)", "scope": "", "expect": ["p1", "p2"]},
+  {"selector": ":is(section [a=\",\"], b) > b", "scope": "", "expect": []},
+  {"selector": ":is(p, b :has(> x)) > b", "scope": "", "expect": ["b2"]}
+ ]
+}

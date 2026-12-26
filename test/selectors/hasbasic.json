@@ -1,0 +1,21 @@
+{
+ "note": "Transcribed from WPT css/selectors/has-basic.html at the pinned commit (D1922): its document (main's id dropped) and its 15 querySelectorAll rows. See README.md.",
+ "document": "<main><div id=a class=\"ancestor\"><div id=b class=\"parent ancestor\"><div id=c class=\"sibling descendant\"><div id=d class=\"descendant\"></div></div><div id=e class=\"target descendant\"></div></div><div id=f class=\"parent ancestor\"><div id=g class=\"target descendant\"></div></div><div id=h class=\"parent ancestor\"><div id=i class=\"target descendant\"></div><div id=j class=\"sibling descendant\"><div id=k class=\"descendant\"></div></div></div></div></main>",
+ "rows": [
+  {"selector": ":has(#a)", "scope": "", "expect": []},
+  {"selector": ":has(.ancestor)", "scope": "", "expect": ["a"]},
+  {"selector": ":has(.target)", "scope": "", "expect": ["a", "b", "f", "h"]},
+  {"selector": ":has(.descendant)", "scope": "", "expect": ["a", "b", "c", "f", "h", "j"]},
+  {"selector": ".parent:has(.target)", "scope": "", "expect": ["b", "f", "h"]},
+  {"selector": ":has(.sibling ~ .target)", "scope": "", "expect": ["a", "b"]},
+  {"selector": ".parent:has(.sibling ~ .target)", "scope": "", "expect": ["b"]},
+  {"selector": ":has(:is(.target ~ .sibling .descendant))", "scope": "", "expect": ["a", "h", "j"]},
+  {"selector": ".parent:has(:is(.target ~ .sibling .descendant))", "scope": "", "expect": ["h"]},
+  {"selector": ".sibling:has(.descendant) ~ .target", "scope": "", "expect": ["e"]},
+  {"selector": ":has(> .parent)", "scope": "", "expect": ["a"]},
+  {"selector": ":has(> .target)", "scope": "", "expect": ["b", "f", "h"]},
+  {"selector": ":has(> .parent, > .target)", "scope": "", "expect": ["a", "b", "f", "h"]},
+  {"selector": ":has(+ #h)", "scope": "", "expect": ["f"]},
+  {"selector": ".parent:has(~ #h)", "scope": "", "expect": ["b", "f"]}
+ ]
+}

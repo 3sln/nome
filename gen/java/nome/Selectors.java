@@ -1070,6 +1070,11 @@ final class Selectors {
                     }
                     int code = outPseudoCode(out, mark);
                     if (isElementPseudo(code) == 1) {
+                        if (inHas(depth) == 1) {
+                            return -1;
+                        }
+                    }
+                    if (isElementPseudo(code) == 1) {
                         if (element == 1) {
                             if (open == 0) {
                                 return -1;
@@ -1182,6 +1187,9 @@ final class Selectors {
         if (takesNth(fcode) == 1) {
             return nthArg(out, b, toks, i + 3, shut, fcode);
         }
+        if (fcode == psHas()) {
+            return hasArg(out, b, toks, i + 3, shut, depth);
+        }
         if (takesSelector(fcode) == 1) {
             return subArg(out, b, toks, i + 3, shut, fcode, depth);
         }
@@ -1273,7 +1281,7 @@ final class Selectors {
     public static int slottedArg(Port.Cells out, byte[] b, Port.Cells toks, int i, int shut, int code, int depth) {
         // `::slotted(x)`: a compound selector inline, the same shape
         // `:not(…)` takes.
-        if (depth >= 16) {
+        if (depthOf(depth) >= 16) {
             return -1;
         }
         Port.cellsPush(out, opSub());
@@ -1315,16 +1323,32 @@ final class Selectors {
         // 
         // Depth is bounded because `:not(:not(:not(…)))` nests without
         // limit in the grammar and nothing else stops it.
-        if (depth >= 16) {
+        if (depthOf(depth) >= 16) {
             return -1;
         }
         Port.cellsPush(out, opSub());
         Port.cellsPush(out, code);
         int slot = Port.cellsLen(out);
+        int forgive = 0;
         Port.cellsPush(out, 0);
-        int e = selectorList(out, b, toks, i, shut, depth + 1);
+        if ((code == psIs()) || (code == psWhere())) {
+            if (strict(depth) == 0) {
+                forgive = 1;
+            }
+        }
+        int e = shut;
+        if (forgive == 1) {
+            e = forgivingList(out, b, toks, i, shut, depth + 1);
+        } else {
+            e = selectorList(out, b, toks, i, shut, depth + 1);
+        }
         if (e < 0) {
             return -1;
+        }
+        if (code == psNot()) {
+            if (holdsElement(out, slot + 1, Port.cellsLen(out)) == 1) {
+                return -1;
+            }
         }
         if ((code == psIs()) || ((code == psWhere()) || (code == psNot()))) {
             int stop = Port.cellsLen(out);
@@ -1352,6 +1376,142 @@ final class Selectors {
         }
         Port.cellsSet(out, slot, Port.cellsLen(out) - (slot + 1));
         return shut + 3;
+    }
+    public static int hasArg(Port.Cells out, byte[] b, Port.Cells toks, int i, int shut, int depth) {
+        // `:has(…)`'s argument, written inline after a length like
+        // `sub-arg`'s. Answers past the `)`, or -1 -- and the list is NOT
+        // FORGIVING: one invalid member invalidates the whole selector,
+        // which is what the current draft says after `:has()`'s forgiving
+        // parse was withdrawn (csswg-drafts #7676).
+        if (inHas(depth) == 1) {
+            return -1;
+        }
+        if (depthOf(depth) >= 16) {
+            return -1;
+        }
+        Port.cellsPush(out, opSub());
+        Port.cellsPush(out, psHas());
+        int slot = Port.cellsLen(out);
+        int inner = (depth + 1) + 32;
+        int j = nospace(toks, i, shut);
+        int count = 0;
+        Port.cellsPush(out, 0);
+        while (j < shut) {
+            if (count > 0) {
+                Port.cellsPush(out, opOr());
+            }
+            int lead = combinator(b, toks, j);
+            int at = j;
+            if (lead >= 0) {
+                Port.cellsPush(out, lead);
+                at = nospace(toks, j + 3, shut);
+            } else {
+                Port.cellsPush(out, opDescendant());
+            }
+            if (at >= shut) {
+                return -1;
+            }
+            int e = complex(out, b, toks, at, shut, inner);
+            if (e < 0) {
+                return -1;
+            }
+            count += 1;
+            int c = nospace(toks, e, shut);
+            if (c >= shut) {
+                j = shut;
+            } else {
+                if (Port.cellsAt(toks, c) != Csstokens.ctComma()) {
+                    return -1;
+                }
+                j = nospace(toks, c + 3, shut);
+                if (j >= shut) {
+                    return -1;
+                }
+            }
+        }
+        if (count == 0) {
+            return -1;
+        }
+        Port.cellsSet(out, slot, Port.cellsLen(out) - (slot + 1));
+        return shut + 3;
+    }
+    public static int inHas(int depth) {
+        return (depth / 32) % 2;
+    }
+    public static int depthOf(int depth) {
+        // The nesting count alone, which the bound of 16 reads.
+        return depth % 32;
+    }
+    public static int strict(int depth) {
+        if (depth >= 64) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int topComma(Port.Cells toks, int i, int shut) {
+        // The next comma at the argument's own level from `i`, or `shut`:
+        // a comma inside `:not(a, b)` or inside `[…]` is not a separator,
+        // because a block is one component value.
+        int j = i;
+        int level = 0;
+        while (j < shut) {
+            int k = Port.cellsAt(toks, j);
+            if ((k == Csstokens.ctFunction()) || ((k == Csstokens.ctLparen()) || ((k == Csstokens.ctLbracket()) || (k == Csstokens.ctLbrace())))) {
+                level += 1;
+            }
+            if ((k == Csstokens.ctRparen()) || ((k == Csstokens.ctRbracket()) || (k == Csstokens.ctRbrace()))) {
+                level -= 1;
+            }
+            if (k == Csstokens.ctComma()) {
+                if (level <= 0) {
+                    return j;
+                }
+            }
+            j += 3;
+        }
+        return shut;
+    }
+    public static int forgivingList(Port.Cells out, byte[] b, Port.Cells toks, int i, int shut, int depth) {
+        // `:is()` and `:where()`'s <forgiving-selector-list> (Selectors 4
+        // §16.1, D1923): each member is parsed ALONE and one that fails --
+        // unknown syntax, or known syntax where it is invalid, a
+        // pseudo-element (§4.2: not valid within `:is()`) or a `:has()`
+        // inside a `:has()` -- is DROPPED, with no specificity, and the
+        // rest stand. The list may end up empty: `:is()` is valid and
+        // matches nothing. Always answers `shut`.
+        int j = nospace(toks, i, shut);
+        int count = 0;
+        int more = 1;
+        while (more == 1) {
+            int f = topComma(toks, j, shut);
+            int mark = Port.cellsLen(out);
+            if (count > 0) {
+                Port.cellsPush(out, opOr());
+            }
+            int e = complex(out, b, toks, j, f, depth);
+            int ok = 0;
+            if (e >= 0) {
+                if (nospace(toks, e, f) >= f) {
+                    ok = 1;
+                }
+            }
+            if (ok == 1) {
+                if (hadElement(out, mark) == 1) {
+                    ok = 0;
+                }
+            }
+            if (ok == 1) {
+                count += 1;
+            } else {
+                Port.cellsDrop(out, mark);
+            }
+            if (f >= shut) {
+                more = 0;
+            } else {
+                j = nospace(toks, f + 3, shut);
+            }
+        }
+        return shut;
     }
     public static int emitNth(Port.Cells out, int code, int a, int bb, int shut) {
         Port.cellsPush(out, opNth());
@@ -1755,6 +1915,18 @@ final class Selectors {
         }
         return got;
     }
+    public static int holdsElement(Port.Cells out, int from, int stop) {
+        // Does any member of the list in [from, stop) carry a pseudo-element
+        // at its own level? A nested `:is()`'s are its own business.
+        int i = from;
+        while (i < stop) {
+            if (isElementPseudo(outPseudoCode(out, i)) == 1) {
+                return 1;
+            }
+            i += opWidth(out, i);
+        }
+        return 0;
+    }
     public static int complex(Port.Cells out, byte[] b, Port.Cells toks, int i, int n, int depth) {
         // One complex selector: compounds joined by combinators. Answers
         // where it ends, or -1.
@@ -1853,6 +2025,19 @@ final class Selectors {
     public static int parseSelector(Port.Cells out, byte[] b, Port.Cells toks) {
         // A whole selector, as `querySelectorAll` takes one.
         return parseSelectorRange(out, b, toks, 0, Port.cellsLen(toks));
+    }
+    public static int parseSelectorStrict(Port.Cells out, byte[] b, Port.Cells toks, int from, int n) {
+        // `parse-selector-range` with NOTHING FORGIVEN: `@supports
+        // selector(:is(:foo, div))` asks whether `:foo` is supported, and a
+        // forgiving list that dropped it would answer yes (D1923).
+        int mark = Port.cellsLen(out);
+        int e = selectorList(out, b, toks, from, n, 64);
+        if (e < 0) {
+            Port.cellsDrop(out, mark);
+            return selInvalid();
+        }
+        Port.cellsPush(out, opEnd());
+        return Port.cellsLen(out) - mark;
     }
     public static int parseSelectorRange(Port.Cells out, byte[] b, Port.Cells toks, int from, int n) {
         // A selector written as a TOKEN RANGE, which is what a style
@@ -3445,6 +3630,16 @@ final class Selectors {
         // selector matching, and it is why the walk is a recursion rather
         // than a loop.
         int start = Port.cellsAt(bounds, base + ((k * 2) + 1));
+        if (k == 0) {
+            if (start < stop) {
+                if (isCombinator(Port.cellsAt(prog, start)) == 1) {
+                    if (el == Port.cellsAt(bounds, base)) {
+                        return 1;
+                    }
+                    return 0;
+                }
+            }
+        }
         if (matchCompoundIn(nodes, attrs, text, b, toks, prog, bounds, sibs, start, stop, el, root, slotof, reg, scope, want) == 0) {
             return 0;
         }
@@ -4350,6 +4545,9 @@ final class Selectors {
         // (D732): `:is()`, `:not()`, `:where()` and `:has()` take a list
         // about elements, and a pseudo-element inside one selects nothing --
         // which a forgiving list drops rather than refusing. So -1.
+        if (sublen == 0) {
+            return 0;
+        }
         int r = matchListIn(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, el, root, slotof, reg, scope, -1);
         if (code == psNot()) {
             if (r == 1) {
@@ -4360,26 +4558,106 @@ final class Selectors {
         return r;
     }
     public static int hasMatches(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] b, Port.Cells toks, Port.Cells prog, Port.Cells bounds, Port.Cells sibs, int from, int stop, int el, int root, Port.Cells slotof, Port.Cells reg, int scope) {
-        // `:has(x)` -- does any DESCENDANT match? The argument is relative,
-        // and nome reads it as a descendant search, which is the common
-        // case and the only one the corpus asks for.
+        // `:has(…)` -- does any member of the relative selector list match
+        // an element when ANCHORED at `el`? (Selectors 4 §4.5, D1922.)
         // 
-        // This is the one selector that looks DOWN, and the reason `:has`
-        // was resisted for twenty years: a matcher that is right-to-left
-        // everywhere else has to walk a subtree here.
-        int c = Dom.firstChild(nodes, el);
-        while (c >= 0) {
-            if (Dom.nodeAt(nodes, c, Dom.nfKind()) == Dom.nkElement()) {
-                if (matchListIn(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, c, root, slotof, reg, scope, -1) == 1) {
+        // This is the one selector that looks DOWN -- and, with `+` and `~`,
+        // FORWARD -- and the reason `:has` was resisted for twenty years: a
+        // matcher that is right-to-left everywhere else has to walk the
+        // elements the member could select and match each back to `el`.
+        int m = from;
+        while (m < stop) {
+            if (hasMember(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, el, root, slotof, reg, scope) == 1) {
+                return 1;
+            }
+            m = pastOne(prog, m, stop);
+        }
+        return 0;
+    }
+    public static int hasMember(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] b, Port.Cells toks, Port.Cells prog, Port.Cells bounds, Port.Cells sibs, int m, int stop, int el, int root, Port.Cells slotof, Port.Cells reg, int scope) {
+        // One relative selector, at `m` (its leading combinator). WHERE ITS
+        // SUBJECT CAN BE is the combinator's to say: a member led by `>` or
+        // the descendant combinator selects inside `el`, and any `+` or `~`
+        // after that stays among `el`'s descendants; one led by `+` or `~`
+        // selects a LATER SIBLING of `el` -- or, when a `>` or descendant
+        // combinator follows, something inside one. Nothing else can match,
+        // so nothing else is tried.
+        int lead = Port.cellsAt(prog, m);
+        if ((lead == opNext()) || (lead == opLater())) {
+            int deep = hasDeep(prog, m, stop);
+            int s = nextElement(nodes, el);
+            while (s >= 0) {
+                if (hasTry(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, s, el, root, slotof, reg, scope) == 1) {
                     return 1;
                 }
-                if (hasMatches(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, c, root, slotof, reg, scope) == 1) {
+                if (deep == 1) {
+                    if (hasDown(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, s, el, root, slotof, reg, scope) == 1) {
+                        return 1;
+                    }
+                }
+                s = nextElement(nodes, s);
+            }
+            return 0;
+        }
+        if (lead == opChild()) {
+            if (hasDeep(prog, m, stop) == 0) {
+                int ch = Dom.firstChild(nodes, el);
+                while (ch >= 0) {
+                    if (Dom.nodeAt(nodes, ch, Dom.nfKind()) == Dom.nkElement()) {
+                        if (hasTry(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, ch, el, root, slotof, reg, scope) == 1) {
+                            return 1;
+                        }
+                    }
+                    ch = Dom.nodeAt(nodes, ch, Dom.nfNext());
+                }
+                return 0;
+            }
+        }
+        return hasDown(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, el, el, root, slotof, reg, scope);
+    }
+    public static int hasDeep(Port.Cells prog, int m, int stop) {
+        // 1 when the member at `m` has a `>` or descendant combinator after
+        // its leading one -- so its subject can lie below a sibling.
+        int i = m + 1;
+        while (i < stop) {
+            int op = Port.cellsAt(prog, i);
+            if (op == opOr()) {
+                return 0;
+            }
+            if ((op == opDescendant()) || (op == opChild())) {
+                return 1;
+            }
+            i += opWidth(prog, i);
+        }
+        return 0;
+    }
+    public static int hasDown(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] b, Port.Cells toks, Port.Cells prog, Port.Cells bounds, Port.Cells sibs, int m, int stop, int top, int anchor, int root, Port.Cells slotof, Port.Cells reg, int scope) {
+        // Every element below `top`, in tree order, against the member.
+        int c = Dom.firstChild(nodes, top);
+        while (c >= 0) {
+            if (Dom.nodeAt(nodes, c, Dom.nfKind()) == Dom.nkElement()) {
+                if (hasTry(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, c, anchor, root, slotof, reg, scope) == 1) {
+                    return 1;
+                }
+                if (hasDown(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, c, anchor, root, slotof, reg, scope) == 1) {
                     return 1;
                 }
             }
             c = Dom.nodeAt(nodes, c, Dom.nfNext());
         }
         return 0;
+    }
+    public static int hasTry(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] b, Port.Cells toks, Port.Cells prog, Port.Cells bounds, Port.Cells sibs, int m, int stop, int c, int anchor, int root, Port.Cells slotof, Port.Cells reg, int scope) {
+        // Does candidate `c` match the member at `m`, anchored at `anchor`?
+        // The member's compounds are scanned as any complex selector's; the
+        // first boundary pair's combinator cell, which no walk reads, holds
+        // the anchor for `match-from`'s compound 0.
+        int base = Port.cellsLen(bounds);
+        int count = scanCompounds(bounds, prog, m, stop);
+        Port.cellsSet(bounds, base, anchor);
+        int r = matchFrom(nodes, attrs, text, b, toks, prog, bounds, sibs, base, count - 1, stop, c, root, slotof, reg, scope, -1);
+        Port.cellsDrop(bounds, base);
+        return r;
     }
     public static int parseAnB(Port.Cells out, byte[] b, Port.Cells toks) {
         // A bare An+B value, as `:nth-child()` takes and as the An+B

@@ -330,6 +330,21 @@ on the canonical Linux pin); `grid-order-property-painting-001` to `005` are
 documented failures for the reference transport alone (the XHTML green square,
 see angle-units-001) -- their pages hold the whole green square and no red.
 
+D1922 added a twenty-first suite, `selectors`: WPT's 16 static `:has()`
+match reftests at the pin with their references -- the 15
+`css/selectors/has-style-sharing-*` cases (seven element, eight
+pseudo-element), which ask `:has(> span)`, `:has(> .a) .b` or
+`:not(:has(span))` of siblings a style-sharing cache could confuse, and
+`has-visited` (`:has(:link)`, `:has(:visited)`, `:has(:any-link)`). Before
+D1922 a leading combinator made the rule invalid: the six element cases with
+one failed, `has-style-sharing-007` (`:not(:has(span))`) passed, and the
+eight pseudo-element cases rendered a blank page, which the runner refuses.
+After it 15 of the 16 match on the canonical Linux pin (run 51911770575);
+`has-style-sharing-pseudo-008` is a documented failure for marker placement,
+not `:has()`: an EMPTY `li`'s outside marker sits one marker width further
+right than the reference's, whose `li` holds an empty `span`. WPT's `:has()` testharness files are transcribed into
+`bb selectors` instead (`test/selectors/README.md`).
+
 ## Verification receipts
 
 D1205 finishes 30 sequential checks/cohorts and the eight large-document host

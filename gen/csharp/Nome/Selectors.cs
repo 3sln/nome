@@ -1070,6 +1070,11 @@ internal static class Selectors {
                     }
                     int code = OutPseudoCode(@out, mark);
                     if (IsElementPseudo(code) == 1) {
+                        if (InHas(depth) == 1) {
+                            return -1;
+                        }
+                    }
+                    if (IsElementPseudo(code) == 1) {
                         if (element == 1) {
                             if (open == 0) {
                                 return -1;
@@ -1182,6 +1187,9 @@ internal static class Selectors {
         if (TakesNth(fcode) == 1) {
             return NthArg(@out, b, toks, i + 3, shut, fcode);
         }
+        if (fcode == PsHas()) {
+            return HasArg(@out, b, toks, i + 3, shut, depth);
+        }
         if (TakesSelector(fcode) == 1) {
             return SubArg(@out, b, toks, i + 3, shut, fcode, depth);
         }
@@ -1273,7 +1281,7 @@ internal static class Selectors {
     internal static int SlottedArg(Port.Cells @out, byte[] b, Port.Cells toks, int i, int shut, int code, int depth) {
         // `::slotted(x)`: a compound selector inline, the same shape
         // `:not(…)` takes.
-        if (depth >= 16) {
+        if (DepthOf(depth) >= 16) {
             return -1;
         }
         Port.CellsPush(@out, OpSub());
@@ -1315,16 +1323,32 @@ internal static class Selectors {
         // 
         // Depth is bounded because `:not(:not(:not(…)))` nests without
         // limit in the grammar and nothing else stops it.
-        if (depth >= 16) {
+        if (DepthOf(depth) >= 16) {
             return -1;
         }
         Port.CellsPush(@out, OpSub());
         Port.CellsPush(@out, code);
         int slot = Port.CellsLen(@out);
+        int forgive = 0;
         Port.CellsPush(@out, 0);
-        int e = SelectorList(@out, b, toks, i, shut, depth + 1);
+        if ((code == PsIs()) || (code == PsWhere())) {
+            if (Strict(depth) == 0) {
+                forgive = 1;
+            }
+        }
+        int e = shut;
+        if (forgive == 1) {
+            e = ForgivingList(@out, b, toks, i, shut, depth + 1);
+        } else {
+            e = SelectorList(@out, b, toks, i, shut, depth + 1);
+        }
         if (e < 0) {
             return -1;
+        }
+        if (code == PsNot()) {
+            if (HoldsElement(@out, slot + 1, Port.CellsLen(@out)) == 1) {
+                return -1;
+            }
         }
         if ((code == PsIs()) || ((code == PsWhere()) || (code == PsNot()))) {
             int stop = Port.CellsLen(@out);
@@ -1352,6 +1376,142 @@ internal static class Selectors {
         }
         Port.CellsSet(@out, slot, Port.CellsLen(@out) - (slot + 1));
         return shut + 3;
+    }
+    internal static int HasArg(Port.Cells @out, byte[] b, Port.Cells toks, int i, int shut, int depth) {
+        // `:has(…)`'s argument, written inline after a length like
+        // `sub-arg`'s. Answers past the `)`, or -1 -- and the list is NOT
+        // FORGIVING: one invalid member invalidates the whole selector,
+        // which is what the current draft says after `:has()`'s forgiving
+        // parse was withdrawn (csswg-drafts #7676).
+        if (InHas(depth) == 1) {
+            return -1;
+        }
+        if (DepthOf(depth) >= 16) {
+            return -1;
+        }
+        Port.CellsPush(@out, OpSub());
+        Port.CellsPush(@out, PsHas());
+        int slot = Port.CellsLen(@out);
+        int inner = (depth + 1) + 32;
+        int j = Nospace(toks, i, shut);
+        int count = 0;
+        Port.CellsPush(@out, 0);
+        while (j < shut) {
+            if (count > 0) {
+                Port.CellsPush(@out, OpOr());
+            }
+            int lead = Combinator(b, toks, j);
+            int at = j;
+            if (lead >= 0) {
+                Port.CellsPush(@out, lead);
+                at = Nospace(toks, j + 3, shut);
+            } else {
+                Port.CellsPush(@out, OpDescendant());
+            }
+            if (at >= shut) {
+                return -1;
+            }
+            int e = Complex(@out, b, toks, at, shut, inner);
+            if (e < 0) {
+                return -1;
+            }
+            count += 1;
+            int c = Nospace(toks, e, shut);
+            if (c >= shut) {
+                j = shut;
+            } else {
+                if (Port.CellsAt(toks, c) != Csstokens.CtComma()) {
+                    return -1;
+                }
+                j = Nospace(toks, c + 3, shut);
+                if (j >= shut) {
+                    return -1;
+                }
+            }
+        }
+        if (count == 0) {
+            return -1;
+        }
+        Port.CellsSet(@out, slot, Port.CellsLen(@out) - (slot + 1));
+        return shut + 3;
+    }
+    internal static int InHas(int depth) {
+        return (depth / 32) % 2;
+    }
+    internal static int DepthOf(int depth) {
+        // The nesting count alone, which the bound of 16 reads.
+        return depth % 32;
+    }
+    internal static int Strict(int depth) {
+        if (depth >= 64) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int TopComma(Port.Cells toks, int i, int shut) {
+        // The next comma at the argument's own level from `i`, or `shut`:
+        // a comma inside `:not(a, b)` or inside `[…]` is not a separator,
+        // because a block is one component value.
+        int j = i;
+        int level = 0;
+        while (j < shut) {
+            int k = Port.CellsAt(toks, j);
+            if ((k == Csstokens.CtFunction()) || ((k == Csstokens.CtLparen()) || ((k == Csstokens.CtLbracket()) || (k == Csstokens.CtLbrace())))) {
+                level += 1;
+            }
+            if ((k == Csstokens.CtRparen()) || ((k == Csstokens.CtRbracket()) || (k == Csstokens.CtRbrace()))) {
+                level -= 1;
+            }
+            if (k == Csstokens.CtComma()) {
+                if (level <= 0) {
+                    return j;
+                }
+            }
+            j += 3;
+        }
+        return shut;
+    }
+    internal static int ForgivingList(Port.Cells @out, byte[] b, Port.Cells toks, int i, int shut, int depth) {
+        // `:is()` and `:where()`'s <forgiving-selector-list> (Selectors 4
+        // §16.1, D1923): each member is parsed ALONE and one that fails --
+        // unknown syntax, or known syntax where it is invalid, a
+        // pseudo-element (§4.2: not valid within `:is()`) or a `:has()`
+        // inside a `:has()` -- is DROPPED, with no specificity, and the
+        // rest stand. The list may end up empty: `:is()` is valid and
+        // matches nothing. Always answers `shut`.
+        int j = Nospace(toks, i, shut);
+        int count = 0;
+        int more = 1;
+        while (more == 1) {
+            int f = TopComma(toks, j, shut);
+            int mark = Port.CellsLen(@out);
+            if (count > 0) {
+                Port.CellsPush(@out, OpOr());
+            }
+            int e = Complex(@out, b, toks, j, f, depth);
+            int ok = 0;
+            if (e >= 0) {
+                if (Nospace(toks, e, f) >= f) {
+                    ok = 1;
+                }
+            }
+            if (ok == 1) {
+                if (HadElement(@out, mark) == 1) {
+                    ok = 0;
+                }
+            }
+            if (ok == 1) {
+                count += 1;
+            } else {
+                Port.CellsDrop(@out, mark);
+            }
+            if (f >= shut) {
+                more = 0;
+            } else {
+                j = Nospace(toks, f + 3, shut);
+            }
+        }
+        return shut;
     }
     internal static int EmitNth(Port.Cells @out, int code, int a, int bb, int shut) {
         Port.CellsPush(@out, OpNth());
@@ -1755,6 +1915,18 @@ internal static class Selectors {
         }
         return got;
     }
+    internal static int HoldsElement(Port.Cells @out, int from, int stop) {
+        // Does any member of the list in [from, stop) carry a pseudo-element
+        // at its own level? A nested `:is()`'s are its own business.
+        int i = from;
+        while (i < stop) {
+            if (IsElementPseudo(OutPseudoCode(@out, i)) == 1) {
+                return 1;
+            }
+            i += OpWidth(@out, i);
+        }
+        return 0;
+    }
     public static int Complex(Port.Cells @out, byte[] b, Port.Cells toks, int i, int n, int depth) {
         // One complex selector: compounds joined by combinators. Answers
         // where it ends, or -1.
@@ -1853,6 +2025,19 @@ internal static class Selectors {
     public static int ParseSelector(Port.Cells @out, byte[] b, Port.Cells toks) {
         // A whole selector, as `querySelectorAll` takes one.
         return ParseSelectorRange(@out, b, toks, 0, Port.CellsLen(toks));
+    }
+    public static int ParseSelectorStrict(Port.Cells @out, byte[] b, Port.Cells toks, int from, int n) {
+        // `parse-selector-range` with NOTHING FORGIVEN: `@supports
+        // selector(:is(:foo, div))` asks whether `:foo` is supported, and a
+        // forgiving list that dropped it would answer yes (D1923).
+        int mark = Port.CellsLen(@out);
+        int e = SelectorList(@out, b, toks, from, n, 64);
+        if (e < 0) {
+            Port.CellsDrop(@out, mark);
+            return SelInvalid();
+        }
+        Port.CellsPush(@out, OpEnd());
+        return Port.CellsLen(@out) - mark;
     }
     public static int ParseSelectorRange(Port.Cells @out, byte[] b, Port.Cells toks, int from, int n) {
         // A selector written as a TOKEN RANGE, which is what a style
@@ -3445,6 +3630,16 @@ internal static class Selectors {
         // selector matching, and it is why the walk is a recursion rather
         // than a loop.
         int start = Port.CellsAt(bounds, @base + ((k * 2) + 1));
+        if (k == 0) {
+            if (start < stop) {
+                if (IsCombinator(Port.CellsAt(prog, start)) == 1) {
+                    if (el == Port.CellsAt(bounds, @base)) {
+                        return 1;
+                    }
+                    return 0;
+                }
+            }
+        }
         if (MatchCompoundIn(nodes, attrs, text, b, toks, prog, bounds, sibs, start, stop, el, root, slotof, reg, scope, want) == 0) {
             return 0;
         }
@@ -4350,6 +4545,9 @@ internal static class Selectors {
         // (D732): `:is()`, `:not()`, `:where()` and `:has()` take a list
         // about elements, and a pseudo-element inside one selects nothing --
         // which a forgiving list drops rather than refusing. So -1.
+        if (sublen == 0) {
+            return 0;
+        }
         int r = MatchListIn(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, el, root, slotof, reg, scope, -1);
         if (code == PsNot()) {
             if (r == 1) {
@@ -4360,26 +4558,106 @@ internal static class Selectors {
         return r;
     }
     internal static int HasMatches(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] b, Port.Cells toks, Port.Cells prog, Port.Cells bounds, Port.Cells sibs, int from, int stop, int el, int root, Port.Cells slotof, Port.Cells reg, int scope) {
-        // `:has(x)` -- does any DESCENDANT match? The argument is relative,
-        // and nome reads it as a descendant search, which is the common
-        // case and the only one the corpus asks for.
+        // `:has(…)` -- does any member of the relative selector list match
+        // an element when ANCHORED at `el`? (Selectors 4 §4.5, D1922.)
         // 
-        // This is the one selector that looks DOWN, and the reason `:has`
-        // was resisted for twenty years: a matcher that is right-to-left
-        // everywhere else has to walk a subtree here.
-        int c = Dom.FirstChild(nodes, el);
-        while (c >= 0) {
-            if (Dom.NodeAt(nodes, c, Dom.NfKind()) == Dom.NkElement()) {
-                if (MatchListIn(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, c, root, slotof, reg, scope, -1) == 1) {
+        // This is the one selector that looks DOWN -- and, with `+` and `~`,
+        // FORWARD -- and the reason `:has` was resisted for twenty years: a
+        // matcher that is right-to-left everywhere else has to walk the
+        // elements the member could select and match each back to `el`.
+        int m = from;
+        while (m < stop) {
+            if (HasMember(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, el, root, slotof, reg, scope) == 1) {
+                return 1;
+            }
+            m = PastOne(prog, m, stop);
+        }
+        return 0;
+    }
+    internal static int HasMember(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] b, Port.Cells toks, Port.Cells prog, Port.Cells bounds, Port.Cells sibs, int m, int stop, int el, int root, Port.Cells slotof, Port.Cells reg, int scope) {
+        // One relative selector, at `m` (its leading combinator). WHERE ITS
+        // SUBJECT CAN BE is the combinator's to say: a member led by `>` or
+        // the descendant combinator selects inside `el`, and any `+` or `~`
+        // after that stays among `el`'s descendants; one led by `+` or `~`
+        // selects a LATER SIBLING of `el` -- or, when a `>` or descendant
+        // combinator follows, something inside one. Nothing else can match,
+        // so nothing else is tried.
+        int lead = Port.CellsAt(prog, m);
+        if ((lead == OpNext()) || (lead == OpLater())) {
+            int deep = HasDeep(prog, m, stop);
+            int s = NextElement(nodes, el);
+            while (s >= 0) {
+                if (HasTry(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, s, el, root, slotof, reg, scope) == 1) {
                     return 1;
                 }
-                if (HasMatches(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, c, root, slotof, reg, scope) == 1) {
+                if (deep == 1) {
+                    if (HasDown(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, s, el, root, slotof, reg, scope) == 1) {
+                        return 1;
+                    }
+                }
+                s = NextElement(nodes, s);
+            }
+            return 0;
+        }
+        if (lead == OpChild()) {
+            if (HasDeep(prog, m, stop) == 0) {
+                int ch = Dom.FirstChild(nodes, el);
+                while (ch >= 0) {
+                    if (Dom.NodeAt(nodes, ch, Dom.NfKind()) == Dom.NkElement()) {
+                        if (HasTry(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, ch, el, root, slotof, reg, scope) == 1) {
+                            return 1;
+                        }
+                    }
+                    ch = Dom.NodeAt(nodes, ch, Dom.NfNext());
+                }
+                return 0;
+            }
+        }
+        return HasDown(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, el, el, root, slotof, reg, scope);
+    }
+    internal static int HasDeep(Port.Cells prog, int m, int stop) {
+        // 1 when the member at `m` has a `>` or descendant combinator after
+        // its leading one -- so its subject can lie below a sibling.
+        int i = m + 1;
+        while (i < stop) {
+            int op = Port.CellsAt(prog, i);
+            if (op == OpOr()) {
+                return 0;
+            }
+            if ((op == OpDescendant()) || (op == OpChild())) {
+                return 1;
+            }
+            i += OpWidth(prog, i);
+        }
+        return 0;
+    }
+    internal static int HasDown(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] b, Port.Cells toks, Port.Cells prog, Port.Cells bounds, Port.Cells sibs, int m, int stop, int top, int anchor, int root, Port.Cells slotof, Port.Cells reg, int scope) {
+        // Every element below `top`, in tree order, against the member.
+        int c = Dom.FirstChild(nodes, top);
+        while (c >= 0) {
+            if (Dom.NodeAt(nodes, c, Dom.NfKind()) == Dom.NkElement()) {
+                if (HasTry(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, c, anchor, root, slotof, reg, scope) == 1) {
+                    return 1;
+                }
+                if (HasDown(nodes, attrs, text, b, toks, prog, bounds, sibs, m, stop, c, anchor, root, slotof, reg, scope) == 1) {
                     return 1;
                 }
             }
             c = Dom.NodeAt(nodes, c, Dom.NfNext());
         }
         return 0;
+    }
+    internal static int HasTry(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] b, Port.Cells toks, Port.Cells prog, Port.Cells bounds, Port.Cells sibs, int m, int stop, int c, int anchor, int root, Port.Cells slotof, Port.Cells reg, int scope) {
+        // Does candidate `c` match the member at `m`, anchored at `anchor`?
+        // The member's compounds are scanned as any complex selector's; the
+        // first boundary pair's combinator cell, which no walk reads, holds
+        // the anchor for `match-from`'s compound 0.
+        int @base = Port.CellsLen(bounds);
+        int count = ScanCompounds(bounds, prog, m, stop);
+        Port.CellsSet(bounds, @base, anchor);
+        int r = MatchFrom(nodes, attrs, text, b, toks, prog, bounds, sibs, @base, count - 1, stop, c, root, slotof, reg, scope, -1);
+        Port.CellsDrop(bounds, @base);
+        return r;
     }
     public static int ParseAnB(Port.Cells @out, byte[] b, Port.Cells toks) {
         // A bare An+B value, as `:nth-child()` takes and as the An+B

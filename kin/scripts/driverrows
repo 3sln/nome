@@ -1456,9 +1456,10 @@
 ;; the element, fragment or detached context instead -- and the DOCUMENT TYPES,
 ;; so a row excluding `html` is the XHTML half of a case-sensitivity pair.
 ;;
-;; WHAT THIS DOES NOT MOVE is `selectors.json`'s seven siblings --
+;; WHAT THIS DOES NOT MOVE is `selectors.json`'s nine siblings --
 ;; `shadow.json`, `nested.json`, `parts.json`, `pseudoelements.json`,
-;; `defined.json`, `definedscoped.json`, `expand.json` -- and `specificity`.
+;; `defined.json`, `definedscoped.json`, `has.json`, `hasbasic.json`,
+;; `expand.json` -- and `specificity`.
 ;; Each carries its own document, some register custom elements and one
 ;; DETACHES a subtree, so each is a kind of its own rather than a row of this
 ;; one. `bb selectors` still runs all of them.
@@ -1508,9 +1509,10 @@
 ;; ------------------------------------------------ the scoped selector rows
 ;;
 ;; nome's OWN selector fixtures -- `shadow`, `nested`, `parts`,
-;; `pseudoelements`, `defined`, `definedscoped` -- transcribed rather than
-;; vendored, because WPT builds its shadow trees WITH SCRIPT and nome runs
-;; none (SPEC §4). Each carries its own document and asks the same question as
+;; `pseudoelements`, `defined`, `definedscoped`, and `has`/`hasbasic` (WPT's
+;; `:has()` documents, D1922) -- transcribed rather than vendored, because WPT
+;; builds its shadow trees WITH SCRIPT and asks its `:has()` questions from
+;; `main.querySelectorAll` in a script, and nome runs none (SPEC §4). Each carries its own document and asks the same question as
 ;; the WPT half with three things that corpus cannot express: a SCOPING ROOT
 ;; (`:host` and `::part()` are asked from inside a shadow tree), a REGISTRY
 ;; (`:defined` is about which names have been registered, which is a fact
@@ -1521,13 +1523,13 @@
 ;; encoding costs nothing -- and it is the script's, which is where a fixture
 ;; format belongs.
 ;;
-;; SIX FILES AND ONE KIND, because they share a shape AND a report, which is
+;; EIGHT FILES AND ONE KIND, because they share a shape AND a report, which is
 ;; D597's test. `expand.json` does not: its rows ask `children(x) from #y`
 ;; over the FLAT tree rather than matching a selector, so it is a different
 ;; question and stays in Go.
 
 (def sel-files ["shadow" "nested" "parts" "pseudoelements" "defined"
-                "definedscoped"])
+                "definedscoped" "has" "hasbasic" "forgiving"])
 
 (defn reg-spec [entries]
   (str/join (for [e entries

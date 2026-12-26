@@ -51,4 +51,21 @@ public static class Specificitytest {
         Port.AssertEq(SpecOf(Port.TextBlob(":heading(1 2)")), -1, "and the list is comma-separated, not juxtaposed");
         Port.AssertEq(SpecOf(Port.TextBlob(":heading(,1)")), -1, "and a leading comma has none before it");
     }
+    [Xunit.Fact]
+    public static void TestARelativeSelectorCountsItsCompoundsOnly() {
+        Port.AssertEq(SpecOf(Port.TextBlob("a:has(+ p > span)")), Selectors.SpecPack(0, 0, 3), "the anchor's type plus the argument's two");
+        Port.AssertEq(SpecOf(Port.TextBlob(":has(> .b, ~ #a)")), Selectors.SpecPack(1, 0, 0), "the most specific member, whichever combinator leads it");
+        Port.AssertEq(SpecOf(Port.TextBlob(":has(> em) > strong")), Selectors.SpecPack(0, 0, 2), "and the count still stops at the argument's end");
+        Port.AssertEq(SpecOf(Port.TextBlob(":has(:has(a))")), -1, "`:has()` is not valid within `:has()`");
+        Port.AssertEq(SpecOf(Port.TextBlob(":has(::before)")), -1, "nor is a pseudo-element");
+    }
+    [Xunit.Fact]
+    public static void TestADroppedMemberCountsNothing() {
+        Port.AssertEq(SpecOf(Port.TextBlob(":is(#a:foo, .b)")), Selectors.SpecPack(0, 1, 0), "the id before the unknown pseudo-class is dropped with it");
+        Port.AssertEq(SpecOf(Port.TextBlob(":is(#a::before, .b)")), Selectors.SpecPack(0, 1, 0), "a pseudo-element is not valid in `:is()`, so its member goes too");
+        Port.AssertEq(SpecOf(Port.TextBlob(":is(:foo) p")), Selectors.SpecPack(0, 0, 1), "an empty `:is()` is valid and counts zero");
+        Port.AssertEq(SpecOf(Port.TextBlob(":has(:is(:has(#x), .y))")), Selectors.SpecPack(0, 1, 0), "a `:has()` in an `:is()` in a `:has()` is dropped, not refused");
+        Port.AssertEq(SpecOf(Port.TextBlob(":not(#a:foo, .b)")), -1, "`:not()` forgives nothing");
+        Port.AssertEq(SpecOf(Port.TextBlob(":not(::before)")), -1, "and refuses a pseudo-element");
+    }
 }

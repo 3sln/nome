@@ -38,6 +38,7 @@ The counts below derive from committed expectations, not a new WPT run.
 | css-will-change | 28 / 38 | 0 |
 | css-writing-modes | 9 / 14 | 0 |
 | mathml | 10 / 16 | 0 |
+| selectors | 15 / 16 | 0 |
 | svg | 1 / 2 | 0 |
 
 ## Curated rendering status

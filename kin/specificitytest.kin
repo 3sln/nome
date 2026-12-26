@@ -103,3 +103,36 @@
              "and the list is comma-separated, not juxtaposed")
   (assert-eq (spec-of (text-blob ":heading(,1)")) -1
              "and a leading comma has none before it"))
+
+;; A RELATIVE SELECTOR'S LEADING COMBINATOR COUNTS NOTHING (D1922): `:has()`
+;; takes the specificity of its most specific argument (§4.5, §17), and an
+;; argument now begins with `>`, `+` or `~` written out in the program -- a
+;; combinator the walk must step over, not count or stop at.
+(deftest test-a-relative-selector-counts-its-compounds-only
+  (assert-eq (spec-of (text-blob "a:has(+ p > span)")) (spec-pack 0 0 3)
+             "the anchor's type plus the argument's two")
+  (assert-eq (spec-of (text-blob ":has(> .b, ~ #a)")) (spec-pack 1 0 0)
+             "the most specific member, whichever combinator leads it")
+  (assert-eq (spec-of (text-blob ":has(> em) > strong")) (spec-pack 0 0 2)
+             "and the count still stops at the argument's end")
+  (assert-eq (spec-of (text-blob ":has(:has(a))")) -1
+             "`:has()` is not valid within `:has()`")
+  (assert-eq (spec-of (text-blob ":has(::before)")) -1
+             "nor is a pseudo-element"))
+
+;; A FORGIVING LIST'S DROPPED MEMBER HAS NO SPECIFICITY (D1923, §16.1): it is
+;; not in the program at all, so the cells it began to write before failing
+;; must go with it.
+(deftest test-a-dropped-member-counts-nothing
+  (assert-eq (spec-of (text-blob ":is(#a:foo, .b)")) (spec-pack 0 1 0)
+             "the id before the unknown pseudo-class is dropped with it")
+  (assert-eq (spec-of (text-blob ":is(#a::before, .b)")) (spec-pack 0 1 0)
+             "a pseudo-element is not valid in `:is()`, so its member goes too")
+  (assert-eq (spec-of (text-blob ":is(:foo) p")) (spec-pack 0 0 1)
+             "an empty `:is()` is valid and counts zero")
+  (assert-eq (spec-of (text-blob ":has(:is(:has(#x), .y))")) (spec-pack 0 1 0)
+             "a `:has()` in an `:is()` in a `:has()` is dropped, not refused")
+  (assert-eq (spec-of (text-blob ":not(#a:foo, .b)")) -1
+             "`:not()` forgives nothing")
+  (assert-eq (spec-of (text-blob ":not(::before)")) -1
+             "and refuses a pseudo-element"))

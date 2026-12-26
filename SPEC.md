@@ -1270,6 +1270,17 @@ and Wasm module, Maven profile `noxhtml`, `NOME_NOXHTML` for C#); then
   engine that fails on the corpus.
 * **CSS parsing** to Syntax Level 3: tokenizer, at-rules, selectors, declaration
   blocks, and a value parser per property grammar.
+* **Selectors** to Selectors Level 4 (`kin/selectors.kin`), compiled to a flat
+  program and matched right to left. `:has()` takes a `<relative-selector-list>`
+  with the child, next-sibling, subsequent-sibling and descendant combinators
+  (D1922); it may not hold another `:has()` or a pseudo-element, at any depth,
+  and is not forgiving. `:is()` and `:where()` take a forgiving list (§16.1,
+  D1923): a member that fails is dropped with no specificity, and an empty list
+  matches nothing; `:not()` forgives nothing and refuses a pseudo-element, and
+  `@supports selector()` parses with nothing forgiven. Not supported, and so
+  refused rather than half-read: `:nth-child(An+B of S)` and the column
+  combinator `||`. The pseudo-classes about interaction or navigation
+  (`:hover`, `:visited`, `:target`, …) parse and are never true in print.
 * **The DOM is immutable and arena-allocated.** Nodes are indices into typed
   arenas, not pointers. This is what lets four languages hold the same shape
   without four memory models arguing, and it makes a `Document` trivially

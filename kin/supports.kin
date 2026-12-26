@@ -25,7 +25,7 @@
             [nome.cssparse :refer [pe-declaration pe-important pe-close
                                    pe-error declaration next-real]]
             [nome.propname :refer [property-of dashed]]
-            [nome.selectors :refer [parse-selector-range selector-count]]
+            [nome.selectors :refer [parse-selector-strict selector-count]]
             [nome.values :refer [check-value vr-invalid]]
             [kin.lang :refer [defn declarefn return let set while if comment
                               do + - * < > <= >= == != quot rem]]))
@@ -223,13 +223,17 @@
   (comment "ONE COMPLEX SELECTOR, NOT A LIST. `selector(div, div)` is not")
   (comment "supported by any browser and the grammar says why: the argument")
   (comment "is a `<complex-selector>` and a comma makes it two.")
+  (comment "")
+  (comment "AND NOTHING IN IT IS FORGIVEN (D1923): `:is()` and `:where()`")
+  (comment "drop a member they cannot parse, and `selector(:is(:foo))` would")
+  (comment "then be true of a `:foo` nome does not know.")
   (let [^I32 at (cells-at toks (+ i 1))
         ^I32 end (- (+ at (cells-at toks (+ i 2))) 1)]
     (if (!= (span-is b at end 3) 1)
       (return 0))
     (let [^I32 shut (block-end toks i n)
           ^I32 mark (cells-len sels)
-          ^I32 size (parse-selector-range sels b toks (+ i 3) shut)]
+          ^I32 size (parse-selector-strict sels b toks (+ i 3) shut)]
       (if (< size 0)
         (return 0))
       (if (!= (selector-count sels mark) 1)

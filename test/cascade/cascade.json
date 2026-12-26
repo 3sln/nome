@@ -5080,6 +5080,201 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "D1922 :has(> img) is an img CHILD",
+   "html": "<html><body><div id=a><img></div><div id=b><span><img></span></div><dl><dt id=t>a<dt id=u>b<dd>c</dl><h2 id=h>x</h2><p>a</p><aside>q</aside><h2 id=k>y</h2><p>z</p><div class=x id=x1></div><div class=a><i class=b></i></div><div class=x id=x2></div><div class=a></div><i class=b></i></body></html>",
+   "sheets": [
+    {
+     "css": "div { color: red } div:has(> img) { color: green } dt { color: red } dt:has(+ dt) { color: green } h2 { color: red } h2:has(~ aside) { color: green } .x { color: red } .x:has(+ .a .b) { color: green } .x:has(+ .a + .b) { margin-left: 3px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "a",
+   "want": {
+    "color": "green"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1922 :has(> img) is not an img grandchild",
+   "html": "<html><body><div id=a><img></div><div id=b><span><img></span></div><dl><dt id=t>a<dt id=u>b<dd>c</dl><h2 id=h>x</h2><p>a</p><aside>q</aside><h2 id=k>y</h2><p>z</p><div class=x id=x1></div><div class=a><i class=b></i></div><div class=x id=x2></div><div class=a></div><i class=b></i></body></html>",
+   "sheets": [
+    {
+     "css": "div { color: red } div:has(> img) { color: green } dt { color: red } dt:has(+ dt) { color: green } h2 { color: red } h2:has(~ aside) { color: green } .x { color: red } .x:has(+ .a .b) { color: green } .x:has(+ .a + .b) { margin-left: 3px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "b",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1922 dt:has(+ dt) is a dt followed by a dt",
+   "html": "<html><body><div id=a><img></div><div id=b><span><img></span></div><dl><dt id=t>a<dt id=u>b<dd>c</dl><h2 id=h>x</h2><p>a</p><aside>q</aside><h2 id=k>y</h2><p>z</p><div class=x id=x1></div><div class=a><i class=b></i></div><div class=x id=x2></div><div class=a></div><i class=b></i></body></html>",
+   "sheets": [
+    {
+     "css": "div { color: red } div:has(> img) { color: green } dt { color: red } dt:has(+ dt) { color: green } h2 { color: red } h2:has(~ aside) { color: green } .x { color: red } .x:has(+ .a .b) { color: green } .x:has(+ .a + .b) { margin-left: 3px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "t",
+   "want": {
+    "color": "green"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1922 dt:has(+ dt) and the dt followed by a dd",
+   "html": "<html><body><div id=a><img></div><div id=b><span><img></span></div><dl><dt id=t>a<dt id=u>b<dd>c</dl><h2 id=h>x</h2><p>a</p><aside>q</aside><h2 id=k>y</h2><p>z</p><div class=x id=x1></div><div class=a><i class=b></i></div><div class=x id=x2></div><div class=a></div><i class=b></i></body></html>",
+   "sheets": [
+    {
+     "css": "div { color: red } div:has(> img) { color: green } dt { color: red } dt:has(+ dt) { color: green } h2 { color: red } h2:has(~ aside) { color: green } .x { color: red } .x:has(+ .a .b) { color: green } .x:has(+ .a + .b) { margin-left: 3px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "u",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1922 h2:has(~ aside) looks at every LATER sibling",
+   "html": "<html><body><div id=a><img></div><div id=b><span><img></span></div><dl><dt id=t>a<dt id=u>b<dd>c</dl><h2 id=h>x</h2><p>a</p><aside>q</aside><h2 id=k>y</h2><p>z</p><div class=x id=x1></div><div class=a><i class=b></i></div><div class=x id=x2></div><div class=a></div><i class=b></i></body></html>",
+   "sheets": [
+    {
+     "css": "div { color: red } div:has(> img) { color: green } dt { color: red } dt:has(+ dt) { color: green } h2 { color: red } h2:has(~ aside) { color: green } .x { color: red } .x:has(+ .a .b) { color: green } .x:has(+ .a + .b) { margin-left: 3px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "h",
+   "want": {
+    "color": "green"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1922 h2:has(~ aside) and the h2 after the aside",
+   "html": "<html><body><div id=a><img></div><div id=b><span><img></span></div><dl><dt id=t>a<dt id=u>b<dd>c</dl><h2 id=h>x</h2><p>a</p><aside>q</aside><h2 id=k>y</h2><p>z</p><div class=x id=x1></div><div class=a><i class=b></i></div><div class=x id=x2></div><div class=a></div><i class=b></i></body></html>",
+   "sheets": [
+    {
+     "css": "div { color: red } div:has(> img) { color: green } dt { color: red } dt:has(+ dt) { color: green } h2 { color: red } h2:has(~ aside) { color: green } .x { color: red } .x:has(+ .a .b) { color: green } .x:has(+ .a + .b) { margin-left: 3px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "k",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1922 .x:has(+ .a .b) descends from the next sibling",
+   "html": "<html><body><div id=a><img></div><div id=b><span><img></span></div><dl><dt id=t>a<dt id=u>b<dd>c</dl><h2 id=h>x</h2><p>a</p><aside>q</aside><h2 id=k>y</h2><p>z</p><div class=x id=x1></div><div class=a><i class=b></i></div><div class=x id=x2></div><div class=a></div><i class=b></i></body></html>",
+   "sheets": [
+    {
+     "css": "div { color: red } div:has(> img) { color: green } dt { color: red } dt:has(+ dt) { color: green } h2 { color: red } h2:has(~ aside) { color: green } .x { color: red } .x:has(+ .a .b) { color: green } .x:has(+ .a + .b) { margin-left: 3px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "x1",
+   "want": {
+    "color": "green"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1922 .x:has(+ .a .b) needs the .b inside the next sibling",
+   "html": "<html><body><div id=a><img></div><div id=b><span><img></span></div><dl><dt id=t>a<dt id=u>b<dd>c</dl><h2 id=h>x</h2><p>a</p><aside>q</aside><h2 id=k>y</h2><p>z</p><div class=x id=x1></div><div class=a><i class=b></i></div><div class=x id=x2></div><div class=a></div><i class=b></i></body></html>",
+   "sheets": [
+    {
+     "css": "div { color: red } div:has(> img) { color: green } dt { color: red } dt:has(+ dt) { color: green } h2 { color: red } h2:has(~ aside) { color: green } .x { color: red } .x:has(+ .a .b) { color: green } .x:has(+ .a + .b) { margin-left: 3px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "x2",
+   "want": {
+    "color": "red",
+    "margin-left": "3px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1922 :has() takes its most specific argument (WPT has-specificity)",
+   "html": "<html><body><main><div id=div class=baz><p><span id=foo class=foo></span><span class=bar></span><li></li></p></div></main></body></html>",
+   "sheets": [
+    {
+     "css": "main :has(#foo) { color: green } main :has(.foo) { color: red } main :has(span + span) { margin-left: 1px } main :has(span) { margin-left: 2px } main :has(.bar, #foo) { margin-right: 1px } main :has(.foo, .bar) { margin-right: 2px } main div.baz { margin-top: 1px } main div:has(.foo) { margin-top: 2px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "div",
+   "want": {
+    "color": "green",
+    "margin-left": "1px",
+    "margin-right": "1px",
+    "margin-top": "2px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1923 a forgiving :is() drops a member it cannot parse, and its specificity with it",
+   "html": "<html><body><p id=t class=c>x</p><p id=u>y</p></body></html>",
+   "sheets": [
+    {
+     "css": ":is(p, #t:foo) { color: red } p { color: green } :where(.c, ::before) { margin-left: 3px } :is(:foo) { margin-left: 9px } p:not(::before) { margin-right: 4px } :is(.c, p#t::after) { margin-top: 1px } p.c { margin-top: 2px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "t",
+   "want": {
+    "color": "green",
+    "margin-left": "3px",
+    "margin-top": "2px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1923 :not() is not forgiving: a pseudo-element in it loses the rule",
+   "html": "<html><body><p id=t class=c>x</p><p id=u>y</p></body></html>",
+   "sheets": [
+    {
+     "css": ":is(p, #t:foo) { color: red } p { color: green } :where(.c, ::before) { margin-left: 3px } :is(:foo) { margin-left: 9px } p:not(::before) { margin-right: 4px } :is(.c, p#t::after) { margin-top: 1px } p.c { margin-top: 2px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "u",
+   "want": {
+    "color": "green",
+    "margin-right": "",
+    "margin-left": ""
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

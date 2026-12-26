@@ -239,6 +239,10 @@ pub(crate) fn function_value(mut sels: &mut crate::port::Cells, b: &[u8], toks: 
     // ONE COMPLEX SELECTOR, NOT A LIST. `selector(div, div)` is not
     // supported by any browser and the grammar says why: the argument
     // is a `<complex-selector>` and a comma makes it two.
+    // 
+    // AND NOTHING IN IT IS FORGIVEN (D1923): `:is()` and `:where()`
+    // drop a member they cannot parse, and `selector(:is(:foo))` would
+    // then be true of a `:foo` nome does not know.
     let at: i32 = crate::port::cells_at(toks, i + 1);
     let end: i32 = (at + crate::port::cells_at(toks, i + 2)) - 1;
     if span_is(b, at, end, 3) != 1 {
@@ -246,7 +250,7 @@ pub(crate) fn function_value(mut sels: &mut crate::port::Cells, b: &[u8], toks: 
     }
     let shut: i32 = block_end(toks, i, n);
     let mark: i32 = crate::port::cells_len(sels);
-    let size: i32 = parse_selector_range(sels, b, toks, i + 3, shut);
+    let size: i32 = parse_selector_strict(sels, b, toks, i + 3, shut);
     if size < 0 {
         return 0;
     }

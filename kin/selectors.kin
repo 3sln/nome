@@ -32,7 +32,8 @@
                                     ct-ident ct-function ct-hash ct-string
                                     ct-delim ct-number ct-dimension
                                     ct-whitespace ct-colon ct-comma
-                                    ct-lbracket ct-rbracket ct-rparen
+                                    ct-lbracket ct-rbracket ct-rparen ct-lparen
+                                    ct-lbrace ct-rbrace
                                     ct-comment cs-space cs-digit]]
             [kin.lang :refer [defn declarefn return let set while if comment
                               do or and + - * < > <= >= == != quot rem]]))
@@ -67,6 +68,15 @@
 (declarefn selector-list)
 (declarefn nth-arg)
 (declarefn sub-arg)
+(declarefn has-arg)
+(declarefn combinator)
+(declarefn complex)
+(declarefn in-has)
+(declarefn depth-of)
+(declarefn strict)
+(declarefn forgiving-list)
+(declarefn had-element)
+(declarefn holds-element)
 (declarefn compound)
 (declarefn lang-arg)
 (declarefn unit-ndash)
@@ -847,6 +857,9 @@
                           (return -1))
                         (let [^I32 code (out-pseudo-code out mark)]
                           (if (== (is-element-pseudo code) 1)
+                            (if (== (in-has depth) 1)
+                              (return -1)))
+                          (if (== (is-element-pseudo code) 1)
                             (do (if (== element 1)
                                   (do (if (== open 0)
                                         (return -1))
@@ -942,6 +955,8 @@
           (return -1))
         (if (== (takes-nth fcode) 1)
           (return (nth-arg out b toks (+ i 3) shut fcode)))
+        (if (== fcode (ps-has))
+          (return (has-arg out b toks (+ i 3) shut depth)))
         (if (== (takes-selector fcode) 1)
           (return (sub-arg out b toks (+ i 3) shut fcode depth)))
         (if (== fcode (ps-lang))
@@ -1021,7 +1036,7 @@
                         ^I32 code ^I32 depth]
   (comment "`::slotted(x)`: a compound selector inline, the same shape")
   (comment "`:not(…)` takes.")
-  (if (>= depth 16)
+  (if (>= (depth-of depth) 16)
     (return -1))
   (cells-push out (op-sub))
   (cells-push out code)
@@ -1058,15 +1073,28 @@
   (comment "")
   (comment "Depth is bounded because `:not(:not(:not(…)))` nests without")
   (comment "limit in the grammar and nothing else stops it.")
-  (if (>= depth 16)
+  (if (>= (depth-of depth) 16)
     (return -1))
   (cells-push out (op-sub))
   (cells-push out code)
-  (let [^I32 slot (cells-len out)]
+  (let [^I32 slot (cells-len out)
+        ^:mut ^I32 forgive 0]
     (cells-push out 0)
-    (let [^I32 e (selector-list out b toks i shut (+ depth 1))]
+    (if (or (== code (ps-is)) (== code (ps-where)))
+      (if (== (strict depth) 0)
+        (set forgive 1)))
+    (let [^:mut ^I32 e shut]
+      (if (== forgive 1)
+        (set e (forgiving-list out b toks i shut (+ depth 1)))
+        (set e (selector-list out b toks i shut (+ depth 1))))
       (if (< e 0)
         (return -1))
+      ;; `:not()` TAKES A <complex-real-selector-list>, which is not
+      ;; forgiving, and a pseudo-element is not valid in one (§4.3): it was
+      ;; parsed, and `p:not(::before)` matched every `p` (D1923).
+      (if (== code (ps-not))
+        (if (== (holds-element out (+ slot 1) (cells-len out)) 1)
+          (return -1)))
       (if (or (== code (ps-is)) (or (== code (ps-where)) (== code (ps-not))))
         (let [^I32 stop (cells-len out) ^:mut ^I32 j (+ slot 1) ^:mut ^I32 implicit -1]
           (while (< j stop)
@@ -1079,6 +1107,150 @@
           (if (>= implicit 0) (cells-set out (+ implicit 1) (nsq-any)))))
       (cells-set out slot (- (cells-len out) (+ slot 1)))
       (return (+ shut 3)))))
+
+;; ---------------------------------------------------- relative selectors
+;;
+;; `:has()` TAKES A <relative-selector-list> (Selectors 4 §4.5, §3.4): each
+;; member begins with a combinator -- `>`, `+`, `~`, or the descendant one
+;; when none is written -- and the element left of it is the ANCHOR, the
+;; element `:has()` is asked about. So `a:has(> img)` is an `a` with an `img`
+;; child and `dt:has(+ dt)` a `dt` followed by another. D1922: until then the
+;; argument was read as an ordinary selector list, so a leading combinator
+;; made the whole rule invalid and `:has(a)` was the only shape that matched.
+;;
+;; COMPILED WITH THE LEADING COMBINATOR WRITTEN OUT: a member is
+;; `[comb compound (comb compound)*]`, the descendant op where nothing was
+;; written. `scan-compounds` then finds an EMPTY compound 0 before it -- the
+;; anchor's place -- and `match-from` answers that compound by identity with
+;; the anchor `has-try` leaves in the boundary scratch, never by matching.
+;; No other selector starts with a combinator (`complex` refuses one), so the
+;; empty compound means exactly this.
+
+(defn ^I32 has-arg [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i ^I32 shut
+                    ^I32 depth]
+  (comment "`:has(…)`'s argument, written inline after a length like")
+  (comment "`sub-arg`'s. Answers past the `)`, or -1 -- and the list is NOT")
+  (comment "FORGIVING: one invalid member invalidates the whole selector,")
+  (comment "which is what the current draft says after `:has()`'s forgiving")
+  (comment "parse was withdrawn (csswg-drafts #7676).")
+  (if (== (in-has depth) 1)
+    (return -1))
+  (if (>= (depth-of depth) 16)
+    (return -1))
+  (cells-push out (op-sub))
+  (cells-push out (ps-has))
+  (let [^I32 slot (cells-len out)
+        ^I32 inner (+ (+ depth 1) 32)
+        ^:mut ^I32 j (nospace toks i shut)
+        ^:mut ^I32 count 0]
+    (cells-push out 0)
+    (while (< j shut)
+      (do (if (> count 0)
+            (cells-push out (op-or)))
+          (let [^I32 lead (combinator b toks j)
+                ^:mut ^I32 at j]
+            (if (>= lead 0)
+              (do (cells-push out lead)
+                  (set at (nospace toks (+ j 3) shut)))
+              (cells-push out (op-descendant)))
+            ;; A COMBINATOR WITH NOTHING AFTER IT -- `:has(>)`, `:has(> ,a)`
+            ;; -- has no compound to relate, and `complex` would refuse the
+            ;; comma anyway; the end of the argument it would not see.
+            (if (>= at shut)
+              (return -1))
+            (let [^I32 e (complex out b toks at shut inner)]
+              (if (< e 0)
+                (return -1))
+              (set count (+ count 1))
+              (let [^I32 c (nospace toks e shut)]
+                (if (>= c shut)
+                  (set j shut)
+                  (do (if (!= (cells-at toks c) (ct-comma))
+                        (return -1))
+                      (set j (nospace toks (+ c 3) shut))
+                      ;; A trailing comma has nothing after it.
+                      (if (>= j shut)
+                        (return -1)))))))))
+    (if (== count 0)
+      (return -1))
+    (cells-set out slot (- (cells-len out) (+ slot 1)))
+    (return (+ shut 3))))
+
+;; WHAT `:has()` MAY NOT HOLD is known while its argument is parsed, so the
+;; parse carries it: `depth` counts nesting below 32 and adds 32 inside a
+;; `:has()` argument, at any depth below it. There the parser refuses
+;; ANOTHER `:has()` (§4.5: `:has()` is not valid within `:has()`) and EVERY
+;; PSEUDO-ELEMENT (none is `:has`-allowed), whether directly in a member or
+;; inside an `:is()` or `:not()` in one -- so `:has(:is(:has(a)))` and
+;; `:has(:not(::before))` are refused as `:has(:has(a))` is.
+
+(defn ^I32 in-has [^I32 depth]
+  (return (rem (quot depth 32) 2)))
+
+(defn ^I32 depth-of [^I32 depth]
+  (comment "The nesting count alone, which the bound of 16 reads.")
+  (return (rem depth 32)))
+
+;; AND 64 MEANS STRICT (D1923): `@supports selector(…)` asks whether every
+;; part of a selector is supported, so a forgiving list must not forgive
+;; there -- `selector(:is(:foo, div))` is false (CSS Conditional 4's
+;; `selector()`, and the WPT `CSS.supports` rows `test/supports` carries).
+
+(defn ^I32 strict [^I32 depth]
+  (if (>= depth 64)
+    (return 1))
+  (return 0))
+
+(defn ^I32 top-comma [^Cells toks ^I32 i ^I32 shut]
+  (comment "The next comma at the argument's own level from `i`, or `shut`:")
+  (comment "a comma inside `:not(a, b)` or inside `[…]` is not a separator,")
+  (comment "because a block is one component value.")
+  (let [^:mut ^I32 j i
+        ^:mut ^I32 level 0]
+    (while (< j shut)
+      (let [^I32 k (cells-at toks j)]
+        (if (or (== k (ct-function)) (or (== k (ct-lparen)) (or (== k (ct-lbracket)) (== k (ct-lbrace)))))
+          (set level (+ level 1)))
+        (if (or (== k (ct-rparen)) (or (== k (ct-rbracket)) (== k (ct-rbrace))))
+          (set level (- level 1)))
+        (if (== k (ct-comma))
+          (if (<= level 0)
+            (return j)))
+        (set j (+ j 3))))
+    (return shut)))
+
+(defn ^I32 forgiving-list [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i
+                           ^I32 shut ^I32 depth]
+  (comment "`:is()` and `:where()`'s <forgiving-selector-list> (Selectors 4")
+  (comment "§16.1, D1923): each member is parsed ALONE and one that fails --")
+  (comment "unknown syntax, or known syntax where it is invalid, a")
+  (comment "pseudo-element (§4.2: not valid within `:is()`) or a `:has()`")
+  (comment "inside a `:has()` -- is DROPPED, with no specificity, and the")
+  (comment "rest stand. The list may end up empty: `:is()` is valid and")
+  (comment "matches nothing. Always answers `shut`.")
+  (let [^:mut ^I32 j (nospace toks i shut)
+        ^:mut ^I32 count 0
+        ^:mut ^I32 more 1]
+    (while (== more 1)
+      (let [^I32 f (top-comma toks j shut)
+            ^I32 mark (cells-len out)]
+        (if (> count 0)
+          (cells-push out (op-or)))
+        (let [^I32 e (complex out b toks j f depth)
+              ^:mut ^I32 ok 0]
+          (if (>= e 0)
+            (if (>= (nospace toks e f) f)
+              (set ok 1)))
+          (if (== ok 1)
+            (if (== (had-element out mark) 1)
+              (set ok 0)))
+          (if (== ok 1)
+            (set count (+ count 1))
+            (cells-drop out mark)))
+        (if (>= f shut)
+          (set more 0)
+          (set j (nospace toks (+ f 3) shut)))))
+    (return shut)))
 
 ;; --------------------------------------------------------------- An+B
 ;;
@@ -1440,6 +1612,16 @@
           (set i (+ i (op-width out i)))))
     (return got)))
 
+(defn ^I32 holds-element [^Cells out ^I32 from ^I32 stop]
+  (comment "Does any member of the list in [from, stop) carry a pseudo-element")
+  (comment "at its own level? A nested `:is()`'s are its own business.")
+  (let [^:mut ^I32 i from]
+    (while (< i stop)
+      (do (if (== (is-element-pseudo (out-pseudo-code out i)) 1)
+            (return 1))
+          (set i (+ i (op-width out i)))))
+    (return 0)))
+
 (defn ^:pub ^I32 complex [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i ^I32 n
                           ^I32 depth]
   (comment "One complex selector: compounds joined by combinators. Answers")
@@ -1530,6 +1712,19 @@
 (defn ^:pub ^I32 parse-selector [^:mut ^Cells out ^Blob b ^Cells toks]
   (comment "A whole selector, as `querySelectorAll` takes one.")
   (return (parse-selector-range out b toks 0 (cells-len toks))))
+
+(defn ^:pub ^I32 parse-selector-strict [^:mut ^Cells out ^Blob b ^Cells toks
+                                        ^I32 from ^I32 n]
+  (comment "`parse-selector-range` with NOTHING FORGIVEN: `@supports")
+  (comment "selector(:is(:foo, div))` asks whether `:foo` is supported, and a")
+  (comment "forgiving list that dropped it would answer yes (D1923).")
+  (let [^I32 mark (cells-len out)
+        ^I32 e (selector-list out b toks from n 64)]
+    (if (< e 0)
+      (do (cells-drop out mark)
+          (return (sel-invalid))))
+    (cells-push out (op-end))
+    (return (- (cells-len out) mark))))
 
 (defn ^:pub ^I32 parse-selector-range [^:mut ^Cells out ^Blob b ^Cells toks
                                        ^I32 from ^I32 n]
@@ -1945,6 +2140,10 @@
 (declarefn match-complex-as)
 (declarefn next-alternative)
 (declarefn has-matches)
+(declarefn has-member)
+(declarefn has-deep)
+(declarefn has-down)
+(declarefn has-try)
 (declarefn match-from)
 (declarefn in-shadow)
 (declarefn slotted-at)
@@ -2901,6 +3100,17 @@
   (comment "selector matching, and it is why the walk is a recursion rather")
   (comment "than a loop.")
   (let [^I32 start (cells-at bounds (+ base (+ (* k 2) 1)))]
+    ;; A RELATIVE SELECTOR'S ANCHOR (D1922): compound 0 of a `:has()` member
+    ;; is empty -- the member starts with its combinator -- and stands for
+    ;; the element `:has()` is asked about, which `has-try` left in the
+    ;; boundary scratch's unused first cell. Matched by identity: an empty
+    ;; compound read as a compound would match every element.
+    (if (== k 0)
+      (if (< start stop)
+        (if (== (is-combinator (cells-at prog start)) 1)
+          (do (if (== el (cells-at bounds base))
+                (return 1))
+              (return 0)))))
     (if (== (match-compound-in nodes attrs text b toks prog bounds sibs start stop el root slotof reg scope want) 0)
       (return 0)))
   (if (== k 0)
@@ -3763,6 +3973,11 @@
     (comment "(D732): `:is()`, `:not()`, `:where()` and `:has()` take a list")
     (comment "about elements, and a pseudo-element inside one selects nothing --")
     (comment "which a forgiving list drops rather than refusing. So -1.")
+    ;; AN EMPTY FORGIVING LIST MATCHES NOTHING (D1923): `:is(:foo)` keeps
+    ;; no member, and a list of none read as one empty compound would match
+    ;; every element.
+    (if (== sublen 0)
+      (return 0))
     (let [^I32 r (match-list-in nodes attrs text b toks prog bounds sibs from stop
                              el root slotof reg scope -1)]
       (if (== code (ps-not))
@@ -3773,24 +3988,105 @@
 (defn ^I32 has-matches [^Cells nodes ^Cells attrs ^Cells text ^Blob b
                         ^Cells toks ^Cells prog ^:mut ^Cells bounds ^:mut ^Cells sibs
                         ^I32 from ^I32 stop ^I32 el ^I32 root ^Cells slotof ^Cells reg ^I32 scope]
-  (comment "`:has(x)` -- does any DESCENDANT match? The argument is relative,")
-  (comment "and nome reads it as a descendant search, which is the common")
-  (comment "case and the only one the corpus asks for.")
+  (comment "`:has(…)` -- does any member of the relative selector list match")
+  (comment "an element when ANCHORED at `el`? (Selectors 4 §4.5, D1922.)")
   (comment "")
-  (comment "This is the one selector that looks DOWN, and the reason `:has`")
-  (comment "was resisted for twenty years: a matcher that is right-to-left")
-  (comment "everywhere else has to walk a subtree here.")
-  (let [^:mut ^I32 c (first-child nodes el)]
+  (comment "This is the one selector that looks DOWN -- and, with `+` and `~`,")
+  (comment "FORWARD -- and the reason `:has` was resisted for twenty years: a")
+  (comment "matcher that is right-to-left everywhere else has to walk the")
+  (comment "elements the member could select and match each back to `el`.")
+  (let [^:mut ^I32 m from]
+    (while (< m stop)
+      (do (if (== (has-member nodes attrs text b toks prog bounds sibs m stop el
+                              root slotof reg scope) 1)
+            (return 1))
+          (set m (past-one prog m stop))))
+    (return 0)))
+
+(defn ^I32 has-member [^Cells nodes ^Cells attrs ^Cells text ^Blob b
+                       ^Cells toks ^Cells prog ^:mut ^Cells bounds ^:mut ^Cells sibs
+                       ^I32 m ^I32 stop ^I32 el ^I32 root ^Cells slotof ^Cells reg ^I32 scope]
+  (comment "One relative selector, at `m` (its leading combinator). WHERE ITS")
+  (comment "SUBJECT CAN BE is the combinator's to say: a member led by `>` or")
+  (comment "the descendant combinator selects inside `el`, and any `+` or `~`")
+  (comment "after that stays among `el`'s descendants; one led by `+` or `~`")
+  (comment "selects a LATER SIBLING of `el` -- or, when a `>` or descendant")
+  (comment "combinator follows, something inside one. Nothing else can match,")
+  (comment "so nothing else is tried.")
+  (let [^I32 lead (cells-at prog m)]
+    (if (or (== lead (op-next)) (== lead (op-later)))
+      (let [^I32 deep (has-deep prog m stop)
+            ^:mut ^I32 s (next-element nodes el)]
+        (while (>= s 0)
+          (do (if (== (has-try nodes attrs text b toks prog bounds sibs m stop s el
+                               root slotof reg scope) 1)
+                (return 1))
+              (if (== deep 1)
+                (if (== (has-down nodes attrs text b toks prog bounds sibs m stop s el
+                                  root slotof reg scope) 1)
+                  (return 1)))
+              (set s (next-element nodes s))))
+        (return 0)))
+    ;; `>` WITH NOTHING DEEPER AFTER IT selects a child, so only the
+    ;; children are tried rather than the subtree.
+    (if (== lead (op-child))
+      (if (== (has-deep prog m stop) 0)
+        (let [^:mut ^I32 ch (first-child nodes el)]
+          (while (>= ch 0)
+            (do (if (== (node-at nodes ch (nf-kind)) (nk-element))
+                  (if (== (has-try nodes attrs text b toks prog bounds sibs m stop ch el
+                                   root slotof reg scope) 1)
+                    (return 1)))
+                (set ch (node-at nodes ch (nf-next)))))
+          (return 0))))
+    (return (has-down nodes attrs text b toks prog bounds sibs m stop el el
+                      root slotof reg scope))))
+
+(defn ^I32 has-deep [^Cells prog ^I32 m ^I32 stop]
+  (comment "1 when the member at `m` has a `>` or descendant combinator after")
+  (comment "its leading one -- so its subject can lie below a sibling.")
+  (let [^:mut ^I32 i (+ m 1)]
+    (while (< i stop)
+      (let [^I32 op (cells-at prog i)]
+        (if (== op (op-or))
+          (return 0))
+        (if (or (== op (op-descendant)) (== op (op-child)))
+          (return 1))
+        (set i (+ i (op-width prog i)))))
+    (return 0)))
+
+(defn ^I32 has-down [^Cells nodes ^Cells attrs ^Cells text ^Blob b
+                     ^Cells toks ^Cells prog ^:mut ^Cells bounds ^:mut ^Cells sibs
+                     ^I32 m ^I32 stop ^I32 top ^I32 anchor ^I32 root ^Cells slotof
+                     ^Cells reg ^I32 scope]
+  (comment "Every element below `top`, in tree order, against the member.")
+  (let [^:mut ^I32 c (first-child nodes top)]
     (while (>= c 0)
       (do (if (== (node-at nodes c (nf-kind)) (nk-element))
-            (do (if (== (match-list-in nodes attrs text b toks prog bounds sibs from
-                                    stop c root slotof reg scope -1) 1)
+            (do (if (== (has-try nodes attrs text b toks prog bounds sibs m stop c
+                                 anchor root slotof reg scope) 1)
                   (return 1))
-                (if (== (has-matches nodes attrs text b toks prog bounds sibs from
-                                     stop c root slotof reg scope) 1)
+                (if (== (has-down nodes attrs text b toks prog bounds sibs m stop c
+                                  anchor root slotof reg scope) 1)
                   (return 1))))
           (set c (node-at nodes c (nf-next)))))
     (return 0)))
+
+(defn ^I32 has-try [^Cells nodes ^Cells attrs ^Cells text ^Blob b
+                    ^Cells toks ^Cells prog ^:mut ^Cells bounds ^:mut ^Cells sibs
+                    ^I32 m ^I32 stop ^I32 c ^I32 anchor ^I32 root ^Cells slotof
+                    ^Cells reg ^I32 scope]
+  (comment "Does candidate `c` match the member at `m`, anchored at `anchor`?")
+  (comment "The member's compounds are scanned as any complex selector's; the")
+  (comment "first boundary pair's combinator cell, which no walk reads, holds")
+  (comment "the anchor for `match-from`'s compound 0.")
+  (let [^I32 base (cells-len bounds)
+        ^I32 count (scan-compounds bounds prog m stop)]
+    (cells-set bounds base anchor)
+    (let [^I32 r (match-from nodes attrs text b toks prog bounds sibs base
+                             (- count 1) stop c root slotof reg scope -1)]
+      (cells-drop bounds base)
+      (return r))))
 
 (defn ^:pub ^I32 parse-an-b [^:mut ^Cells out ^Blob b ^Cells toks]
   (comment "A bare An+B value, as `:nth-child()` takes and as the An+B")

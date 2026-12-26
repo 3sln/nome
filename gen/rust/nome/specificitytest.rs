@@ -50,3 +50,20 @@ fn test_the_shapes_the_grammar_refuses() {
     crate::port::assert_eq(spec_of(&crate::port::text_blob(":heading(1 2)")[..]), -1, "and the list is comma-separated, not juxtaposed");
     crate::port::assert_eq(spec_of(&crate::port::text_blob(":heading(,1)")[..]), -1, "and a leading comma has none before it");
 }
+#[test]
+fn test_a_relative_selector_counts_its_compounds_only() {
+    crate::port::assert_eq(spec_of(&crate::port::text_blob("a:has(+ p > span)")[..]), spec_pack(0, 0, 3), "the anchor's type plus the argument's two");
+    crate::port::assert_eq(spec_of(&crate::port::text_blob(":has(> .b, ~ #a)")[..]), spec_pack(1, 0, 0), "the most specific member, whichever combinator leads it");
+    crate::port::assert_eq(spec_of(&crate::port::text_blob(":has(> em) > strong")[..]), spec_pack(0, 0, 2), "and the count still stops at the argument's end");
+    crate::port::assert_eq(spec_of(&crate::port::text_blob(":has(:has(a))")[..]), -1, "`:has()` is not valid within `:has()`");
+    crate::port::assert_eq(spec_of(&crate::port::text_blob(":has(::before)")[..]), -1, "nor is a pseudo-element");
+}
+#[test]
+fn test_a_dropped_member_counts_nothing() {
+    crate::port::assert_eq(spec_of(&crate::port::text_blob(":is(#a:foo, .b)")[..]), spec_pack(0, 1, 0), "the id before the unknown pseudo-class is dropped with it");
+    crate::port::assert_eq(spec_of(&crate::port::text_blob(":is(#a::before, .b)")[..]), spec_pack(0, 1, 0), "a pseudo-element is not valid in `:is()`, so its member goes too");
+    crate::port::assert_eq(spec_of(&crate::port::text_blob(":is(:foo) p")[..]), spec_pack(0, 0, 1), "an empty `:is()` is valid and counts zero");
+    crate::port::assert_eq(spec_of(&crate::port::text_blob(":has(:is(:has(#x), .y))")[..]), spec_pack(0, 1, 0), "a `:has()` in an `:is()` in a `:has()` is dropped, not refused");
+    crate::port::assert_eq(spec_of(&crate::port::text_blob(":not(#a:foo, .b)")[..]), -1, "`:not()` forgives nothing");
+    crate::port::assert_eq(spec_of(&crate::port::text_blob(":not(::before)")[..]), -1, "and refuses a pseudo-element");
+}

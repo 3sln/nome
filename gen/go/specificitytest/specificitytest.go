@@ -56,3 +56,20 @@ func TestTheShapesTheGrammarRefuses(t *testing.T) {
 	port.AssertEq(t, specOf(port.TextBlob(":heading(1 2)")), -1, "and the list is comma-separated, not juxtaposed")
 	port.AssertEq(t, specOf(port.TextBlob(":heading(,1)")), -1, "and a leading comma has none before it")
 }
+
+func TestARelativeSelectorCountsItsCompoundsOnly(t *testing.T) {
+	port.AssertEq(t, specOf(port.TextBlob("a:has(+ p > span)")), selectors.SpecPack(0, 0, 3), "the anchor's type plus the argument's two")
+	port.AssertEq(t, specOf(port.TextBlob(":has(> .b, ~ #a)")), selectors.SpecPack(1, 0, 0), "the most specific member, whichever combinator leads it")
+	port.AssertEq(t, specOf(port.TextBlob(":has(> em) > strong")), selectors.SpecPack(0, 0, 2), "and the count still stops at the argument's end")
+	port.AssertEq(t, specOf(port.TextBlob(":has(:has(a))")), -1, "`:has()` is not valid within `:has()`")
+	port.AssertEq(t, specOf(port.TextBlob(":has(::before)")), -1, "nor is a pseudo-element")
+}
+
+func TestADroppedMemberCountsNothing(t *testing.T) {
+	port.AssertEq(t, specOf(port.TextBlob(":is(#a:foo, .b)")), selectors.SpecPack(0, 1, 0), "the id before the unknown pseudo-class is dropped with it")
+	port.AssertEq(t, specOf(port.TextBlob(":is(#a::before, .b)")), selectors.SpecPack(0, 1, 0), "a pseudo-element is not valid in `:is()`, so its member goes too")
+	port.AssertEq(t, specOf(port.TextBlob(":is(:foo) p")), selectors.SpecPack(0, 0, 1), "an empty `:is()` is valid and counts zero")
+	port.AssertEq(t, specOf(port.TextBlob(":has(:is(:has(#x), .y))")), selectors.SpecPack(0, 1, 0), "a `:has()` in an `:is()` in a `:has()` is dropped, not refused")
+	port.AssertEq(t, specOf(port.TextBlob(":not(#a:foo, .b)")), -1, "`:not()` forgives nothing")
+	port.AssertEq(t, specOf(port.TextBlob(":not(::before)")), -1, "and refuses a pseudo-element")
+}

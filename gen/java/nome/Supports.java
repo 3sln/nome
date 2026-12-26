@@ -237,6 +237,10 @@ final class Supports {
         // ONE COMPLEX SELECTOR, NOT A LIST. `selector(div, div)` is not
         // supported by any browser and the grammar says why: the argument
         // is a `<complex-selector>` and a comma makes it two.
+        // 
+        // AND NOTHING IN IT IS FORGIVEN (D1923): `:is()` and `:where()`
+        // drop a member they cannot parse, and `selector(:is(:foo))` would
+        // then be true of a `:foo` nome does not know.
         int at = Port.cellsAt(toks, i + 1);
         int end = (at + Port.cellsAt(toks, i + 2)) - 1;
         if (spanIs(b, at, end, 3) != 1) {
@@ -244,7 +248,7 @@ final class Supports {
         }
         int shut = blockEnd(toks, i, n);
         int mark = Port.cellsLen(sels);
-        int size = Selectors.parseSelectorRange(sels, b, toks, i + 3, shut);
+        int size = Selectors.parseSelectorStrict(sels, b, toks, i + 3, shut);
         if (size < 0) {
             return 0;
         }
