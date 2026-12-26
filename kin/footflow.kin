@@ -52,7 +52,7 @@
                                 rd-lead-blanks rd-table-blank-before rd-place-out
                                 rd-token-pages rd-out-pages]]
             [nome.breaks :refer [bk-type-page]]
-            [nome.pull :refer [pl-token-push pl-token-floats]]
+            [nome.pull :refer [pl-token-push pl-token-floats pl-base-anchor pl-base-in pl-spine-path pl-groups-anchor pl-groups-out]]
             [nome.sizing :refer [sz-auto sz-is-auto sz-no-max]]
             [nome.lu :refer [lu-none lu-max lu-min lu-scale]]
             [nome.limits :refer [lk-pages lk-work lk-bound lk-work-charge]]
@@ -959,8 +959,13 @@
                          ^I32 mode ^I32 dir ^Cells atomics ^:mut ^Cells fcalled
                          ^:mut ^Cells hkeys ^:mut ^Cells hvals ^Cells wplan
                          ^I32 fold ^:mut ^Cells index ^:mut ^Cells coords ^:mut ^Cells geometry
-                         ^I32 watched-grid ^:mut ^Cells splits]
+                         ^I32 watched-grid ^:mut ^Cells splits ^:mut ^Cells pbase]
+  (comment "EW7 (b) (D1918): `pbase` is a block window's page base")
+  (comment "(`pl-page-base`), empty for every other flow; the page the anchored")
+  (comment "unit starts on and the spine path's page groups (D1919) are")
+  (comment "appended to it (`pl-groups-out`).")
   (cells-drop splits 0)
+  (let [^I32 bin (pl-base-in pbase)] (cells-drop pbase bin))
   (cells-drop frags 0) (cells-drop links 0) (cells-drop pagefrags 0)
   (cells-drop fcalled 0) (cells-drop hkeys 0) (cells-drop hvals 0)
   (cells-drop noteout 0) (cells-drop arects 0)
@@ -1011,8 +1016,12 @@
         ^Cells previous (new-cells) ^Cells regrouped (new-cells)
         ^:mut ^I32 i 0 ^:mut ^I32 from 0 ^:mut ^I32 done 0
         ^:mut ^I32 prevmark 0 ^:mut ^I32 nprev 0
+        ^:mut ^I32 vbase 0 ^:mut ^I32 vprog prog ^:mut ^I32 lastrec -1 ^:mut ^I32 anchored 0
+        ^:mut ^I32 anchor-page -1 ^Cells gpath (new-cells)
         ^I32 n (fn-record-count records)]
     (if (> n 0) (fl-index records 7 (bx-count boxes) note-heads note-next))
+    (if (and (> (cells-len pbase) 0) (< watched-grid -1))
+      (pl-spine-path boxes kids root (- -2 watched-grid) gpath))
     (comment "D1734: a footnote's costs read the source's margins, so a flow")
     (comment "that lays one out keeps the source dense.")
     (if (> n 0) (set lendable 0))
@@ -1053,18 +1062,31 @@
     (while (or (== done 0) (< from n))
       (let [^I32 page (cells-len pagefrags) ^:mut ^I32 name last-name
             ^Cells page-cpg (new-cells)]
+        (comment "EW7 (b) (D1918): from the page a block window's anchored unit")
+        (comment "starts on, its pages select their `@page` rules, `:nth()` and")
+        (comment "blank pages by the document's number and progression (`vp`,")
+        (comment "`vprog`); before it, by the window's own, as every other flow.")
+        (if (and (== anchored 0)
+                 (== (pl-base-anchor boxes kids splits lastrec (- -2 watched-grid) pbase) 1))
+          (do (set anchored 1)
+              (set vbase (- (cells-at pbase 1) page))
+              (set vprog (cells-at pbase 2))
+              (set anchor-page page)
+              (comment "D1919: the skeleton's page groups as the document opened them.")
+              (pl-groups-anchor gpath pbase gstart)))
         (if (== done 0)
           (set name (fl-src-pending cpg boxes kids ptext pnames pused lines tokens model main-model lent root)))
         ;; D1421: and the `:nth()` conditions that hold on this page.
         (set name (fl-src-nth cpg boxes kids ptext pnames lines tokens model main-model lent root pgroups
-                              gstart page 1 0 name))
-        (fg-vensure cpg cdt cdx cdb pgroups mode dir prog name vcache)
+                              gstart (+ page vbase) 1 0 name))
+        (fg-vensure cpg cdt cdx cdb pgroups mode dir vprog name vcache)
         (pn-context cpg name page-cpg)
-        (let [^I32 pw (fg-vcell cpg pcache vcache name page prog (pcx-geo-inline-field mode))
-            ^I32 ph (fg-vcell cpg pcache vcache name page prog (pcx-geo-room-field mode))
+        (let [^I32 vp (+ page vbase)
+            ^I32 pw (fg-vcell cpg pcache vcache name vp vprog (pcx-geo-inline-field mode))
+            ^I32 ph (fg-vcell cpg pcache vcache name vp vprog (pcx-geo-room-field mode))
             ^I32 page-room (bl-fragment-room ph)
-            ^I32 side (fg-page-side insets page prog)
-            ^I32 styled (fl-area-style amemo name page-cpg cdt cdx cdb t rows rel page prog pw ph
+            ^I32 side (fg-page-side insets vp vprog)
+            ^I32 styled (fl-area-style amemo name page-cpg cdt cdx cdb t rows rel vp vprog pw ph
                                        font vw vh ainfo)
             ^I32 overhead (fa-overhead ainfo)
             ^I32 aw (cells-at ainfo 0)
@@ -1173,7 +1195,7 @@
                               texts intr)))
         (set built 0)
         (cells-push sizes pw) (cells-push sizes ph)
-        (fg-vframe cpg pcache vcache name page prog pframes)
+        (fg-vframe cpg pcache vcache name vp vprog pframes)
         (let [^:mut ^I32 want 0]
           (if (== done 0)
             (if (> n 0)
@@ -1298,7 +1320,8 @@
                             (comment "the path below that child with its consumed sizes.")
                             (comment "EW7 (c) (D1908): and the floats live beside the path.")
                             (if (< watched-grid -1)
-                              (do (pl-token-push boxes kids lines tokens brk (- -2 watched-grid) (+ page 1) splits)
+                              (do (set lastrec (cells-len splits))
+                                  (pl-token-push boxes kids lines tokens brk (- -2 watched-grid) (+ page 1) splits)
                                   (pl-token-floats boxes kids lines tokens (- -2 watched-grid) splits)))
                             (if (== tracks 0)
                               (rd-pend-summary frags tokens boxes kids mark root tlog transformed))
@@ -1391,21 +1414,30 @@
         (if (> (cells-len pagefrags) (cells-at gas 3))
           (limit-breach (lk-pages) (cells-len pagefrags)))
         (if (== done 0)
-          (let [^I32 lead (rd-lead-blanks brk root (rd-progression mode dir))]
+          (let [^:mut ^I32 lead (rd-lead-blanks brk root (rd-progression mode dir))
+                ^:mut ^I32 lprog (rd-progression mode dir)]
+            (comment "EW7 (b) (D1918): the side the next page has is the document's")
+            (comment "once the window's pages are numbered as the document's.")
+            (if (== anchored 1) (do (set lead (quot vprog 2)) (set lprog (rem vprog 2))))
             (if (== (fl-src-blank boxes kids brk tokens model main-model lent root
-                                  (+ (+ page 1) lead) (rd-progression mode dir)) 1)
+                                  (+ (+ (+ page vbase) 1) lead) lprog) 1)
               (let [^I32 blank (cells-len pagefrags)
+                    ^I32 vblank (+ blank vbase)
                     ^I32 inked (fl-fixed-ink boxes kids nodes t rows text imgs)
                     ^I32 pending-name (fl-src-pending cpg boxes kids ptext pnames pused lines tokens model main-model lent root)
                     ^I32 next-name (fl-src-nth cpg boxes kids ptext pnames lines tokens model main-model lent root
-                                               pgroups gstart blank 0
+                                               pgroups gstart vblank 0
                                                (- 1 inked)
                                                pending-name)
-                    ^I32 bw (fg-vblank cpg cdt cdx cdb pcache pgroups mode dir prog next-name
-                                       vcache blank (pcx-geo-inline-field mode))
-                    ^I32 bh (fg-vcell cpg pcache vcache next-name blank prog (pcx-geo-room-field mode))]
+                    ^I32 bw (fg-vblank cpg cdt cdx cdb pcache pgroups mode dir vprog next-name
+                                       vcache vblank (pcx-geo-inline-field mode))
+                    ^I32 bh (fg-vcell cpg pcache vcache next-name vblank vprog (pcx-geo-room-field mode))]
                 (cells-push pagefrags -1) (cells-push pbudget 0) (cells-push sizes bw) (cells-push sizes bh)
-                (fg-vframe cpg pcache vcache next-name blank prog pframes)
+                (comment "EW7 (b) (D1918): the page end record before a blank page")
+                (comment "names the page after it, the one its content starts on, so a")
+                (comment "unit after a spread break's blank is an edge there.")
+                (if (>= lastrec 0) (if (== (cells-at splits lastrec) blank) (cells-set splits lastrec (+ blank 1))))
+                (fg-vframe cpg pcache vcache next-name vblank vprog pframes)
                 (comment "D1840: AND THE FRAME IT HAS IF IT IS BLANK after all, when")
                 (comment "a fixed box's printable content took `:blank` from it here,")
                 (comment "before any fixed box is placed: `palt` keeps the page and")
@@ -1415,10 +1447,10 @@
                 (comment "no group (`open` 0), so asking again changes no group state.")
                 (if (== inked 1)
                   (let [^I32 blank-name (fl-src-nth cpg boxes kids ptext pnames lines tokens model main-model lent root
-                                                    pgroups gstart blank 0 1 pending-name)]
-                    (fg-vensure cpg cdt cdx cdb pgroups mode dir prog blank-name vcache)
+                                                    pgroups gstart vblank 0 1 pending-name)]
+                    (fg-vensure cpg cdt cdx cdb pgroups mode dir vprog blank-name vcache)
                     (cells-push palt blank)
-                    (fg-vframe cpg pcache vcache blank-name blank prog palt)))))))
+                    (fg-vframe cpg pcache vcache blank-name vblank vprog palt)))))))
         (comment "D1813. Wait until another page is certain. Only the last")
         (comment "page's ids and progress bases survive for token undo and")
         (comment "geometry changes. No page tree survives a fold.")
@@ -1444,6 +1476,8 @@
               (if (== (rn-bg-oracle) 1)
                 (do (pw-scrub trial-frags) (pw-scrub trial-links))))))))
 
+    (comment "EW7 (b), D1919: what the window's page base found.")
+    (pl-groups-out gpath gstart anchor-page pbase)
     (comment "D1734: and the source made again from the lent frame.")
     (if (== lent 1)
       (do (fg-frame-return model main-model mlog)

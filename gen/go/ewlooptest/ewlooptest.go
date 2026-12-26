@@ -17,6 +17,7 @@ import (
 	"nome/pjwindow"
 	"nome/port"
 	"nome/pull"
+	"nome/round"
 	"nome/running"
 	"nome/settings"
 	"nome/textpass"
@@ -832,4 +833,245 @@ func TestACutInsideAUnitIsNoneThroughABoxWithLinks(t *testing.T) {
 	port.AssertEq(t, lsSplit(2, -1, 1, 1), 1, "a float live at the cut and a float's link")
 	port.AssertEq(t, lsSplit(2, -1, 1, 0), 0, "a float's link but none live")
 	port.AssertEq(t, lsSplit(2, -1, 0, 1), 0, "a float live, none with a link")
+}
+
+func sideCursor(st *port.Cells, before int32, replay int32, skip int32, pd int32) int32 {
+	pull.PlOpenUnits(st, 2, 1)
+	port.CellsSet(st, 4, 1)
+	port.CellsSet(st, 2, before)
+	port.CellsSet(st, 27, replay)
+	port.CellsSet(st, 5, skip)
+	port.CellsSet(st, 6, skip+6)
+	port.CellsSet(st, 73, pd+1)
+	port.CellsSet(st, 74, 5)
+	return 0
+}
+
+func sidesAgree(before int32, replay int32, skip int32, pd int32, own int32) int32 {
+	// 1 when every committed page's side is its document page's.
+	var st *port.Cells = port.NewCells()
+	var p int32 = skip
+	var ok int32 = 1
+	sideCursor(st, before, replay, skip, pd)
+	var w int32 = pull.PlProg(st, own)
+	var off int32 = before - skip
+	for p < (skip + 6) {
+		if round.RdPageRight(p, w) != round.RdPageRight(p+off, pd) {
+			ok = 0
+		}
+		p += 1
+	}
+	return ok
+}
+
+func sameSide(a int32, b int32) int32 {
+	if a == b {
+		return 1
+	}
+	return 0
+}
+
+func TestAWindowsCommittedPagesTakeTheDocumentsSides(t *testing.T) {
+	var pd int32 = 0
+	var n int32 = 0
+	for pd < 4 {
+		var before int32 = 3
+		for before < 9 {
+			var skip int32 = 1
+			for skip < 4 {
+				if sidesAgree(before, 0, skip, pd, 2) == 1 {
+					n += 1
+				}
+				if sidesAgree(before, 1, skip, pd, 1) == 1 {
+					n += 1
+				}
+				skip += 1
+			}
+			before += 1
+		}
+		pd += 1
+	}
+	port.AssertEq(t, n, 4*(6*(3*2)), "every offset, either direction, with and without a leading slot")
+	// And the window's own numbering would put some page on the other side.
+	var s2 *port.Cells = port.NewCells()
+	sideCursor(s2, 4, 0, 1, 0)
+	port.AssertEq(t, round.RdPageRight(1, 2), round.RdPageRight(4, 0), "an odd offset the window's own slot happens to fix")
+	sideCursor(s2, 5, 0, 1, 0)
+	port.AssertEq(t, sameSide(round.RdPageRight(1, 2), round.RdPageRight(5, 0)), 0, "an even one it does not")
+	port.AssertEq(t, round.RdPageRight(1, pull.PlProg(s2, 2)), round.RdPageRight(5, 0), "the carried progression does")
+	var s3 *port.Cells = port.NewCells()
+	sideCursor(s3, 5, 0, 1, 1)
+	port.CellsSet(s3, 4, 0)
+	port.AssertEq(t, pull.PlProg(s3, 2), 2, "a window from the document's start keeps its own")
+	sideCursor(s3, 5, 0, 1, 1)
+	port.CellsSet(s3, 74, 0)
+	port.AssertEq(t, pull.PlProg(s3, 2), 2, "as does one no unit was anchored in")
+	port.AssertEq(t, pull.PlDocProg(s3, 2), 1, "the document's progression is the first window's")
+}
+
+func TestThePageBaseIsTheAnchorsDocumentPage(t *testing.T) {
+	var st *port.Cells = port.NewCells()
+	var pb *port.Cells = port.NewCells()
+	pull.PlOpenUnits(st, 2, 1)
+	port.AssertEq(t, pull.PlPageBase(st, 3, pb), 1, "a window from the document's start")
+	port.AssertEq(t, port.CellsAt(pb, 0), -1, "anchors at no unit")
+	port.AssertEq(t, port.CellsAt(pb, 2), 3, "and its progression is the document's")
+	port.AssertEq(t, pull.PlDocProg(st, 0), 3, "which the cursor keeps")
+	port.CellsSet(st, 4, 1)
+	port.CellsSet(st, 2, 11)
+	port.CellsSet(st, 27, 2)
+	port.CellsSet(st, 74, 8)
+	port.CellsSet(st, 75, 2)
+	port.CellsSet(st, 76, 1)
+	port.CellsSet(st, 77, -1)
+	pull.PlPageBase(st, 0, pb)
+	port.AssertEq(t, port.CellsAt(pb, 0), 7, "the anchored box")
+	port.AssertEq(t, port.CellsAt(pb, 1), 9, "eleven pages committed less two laid out again")
+	port.AssertEq(t, port.CellsAt(pb, 2), 3, "the document's progression, not this window's")
+	port.AssertEq(t, port.CellsAt(pb, 3), 2, "two levels of groups")
+	port.AssertEq(t, port.CellsAt(pb, 4), 1, "the root's group opened on page 1")
+	port.AssertEq(t, port.CellsLen(pb), 6, "and the spine's none")
+	var st2 *port.Cells = port.NewCells()
+	var pb2 *port.Cells = port.NewCells()
+	pull.PlOpenUnits(st2, 1, 1)
+	port.AssertEq(t, pull.PlPageBase(st2, 0, pb2), 0, "a table's rows take no page base")
+	port.AssertEq(t, port.CellsLen(pb2), 0, "an empty one")
+}
+
+func TestTheBaseIsSetWhereTheAnchoredUnitBeginsWhole(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var splits *port.Cells = port.NewCells()
+	var pb *port.Cells = port.NewCells()
+	tkTree(boxes, kids, lines)
+	port.CellsPush(pb, 2)
+	port.CellsPush(pb, 9)
+	port.CellsPush(pb, 0)
+	port.CellsPush(pb, 0)
+	// Records: page 4 starts at the spine's child 1 (box 2) whole, page
+	// 5 inside it, page 6 at child 2 (box 3) whole.
+	port.CellsPush(splits, 4)
+	port.CellsPush(splits, 1)
+	port.CellsPush(splits, 2)
+	port.CellsPush(splits, 0)
+	port.CellsPush(splits, 5)
+	port.CellsPush(splits, 1)
+	port.CellsPush(splits, 0)
+	port.CellsPush(splits, 1)
+	port.CellsPush(splits, 1)
+	port.CellsPush(splits, 0)
+	port.CellsPush(splits, 6)
+	port.CellsPush(splits, 2)
+	port.CellsPush(splits, 1)
+	port.CellsPush(splits, 0)
+	port.AssertEq(t, pull.PlBaseAnchor(boxes, kids, splits, 0, 0, pb), 1, "box 2 begun whole")
+	port.AssertEq(t, pull.PlBaseAnchor(boxes, kids, splits, 4, 0, pb), 0, "a page inside it")
+	port.AssertEq(t, pull.PlBaseAnchor(boxes, kids, splits, 10, 0, pb), 0, "another unit")
+	port.CellsSet(pb, 0, -1)
+	port.AssertEq(t, pull.PlBaseAnchor(boxes, kids, splits, 0, 0, pb), 0, "no anchor, no base")
+}
+
+func TestTheSkeletonsGroupsCrossTheCut(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var gstart *port.Cells = port.NewCells()
+	var pb *port.Cells = port.NewCells()
+	var st *port.Cells = port.NewCells()
+	var g2 *port.Cells = port.NewCells()
+	tkTree(boxes, kids, lines)
+	port.AssertEq(t, pull.PlSpinePath(boxes, kids, 0, 7, path), 4, "root, unit 3, 6, 7")
+	port.AssertEq(t, port.CellsAt(path, 1), 3, "through unit 3")
+	port.AssertEq(t, port.CellsAt(path, 3), 7, "down to the spine")
+	port.AssertEq(t, pull.PlSpinePath(boxes, kids, 2, 7, path), 0, "not under box 2")
+	pull.PlSpinePath(boxes, kids, 0, 7, path)
+	port.CellsFill(gstart, 15, -1)
+	port.CellsSet(gstart, 3, 2)
+	port.CellsSet(gstart, 6, 5)
+	port.CellsSet(gstart, 4, 9)
+	port.CellsPush(pb, 1)
+	port.CellsPush(pb, 0)
+	port.CellsPush(pb, 0)
+	port.CellsPush(pb, 0)
+	pull.PlGroupsOut(path, gstart, 3, pb)
+	port.AssertEq(t, port.CellsAt(pb, 4), 3, "the anchored unit's page")
+	port.AssertEq(t, port.CellsAt(pb, 5), 4, "four levels")
+	port.AssertEq(t, port.CellsAt(pb, 7), 2, "unit 3's group opened on page 2")
+	port.AssertEq(t, port.CellsAt(pb, 8), 5, "box 6's on page 5")
+	port.AssertEq(t, port.CellsAt(pb, 6), -1, "the root's none")
+	// The cursor takes those that opened by its last committed page.
+	pull.PlOpenUnits(st, 2, 1)
+	port.CellsSet(st, 4, 1)
+	port.CellsSet(st, 2, 4)
+	port.CellsSet(st, 5, 3)
+	port.CellsSet(st, 6, 4)
+	port.CellsSet(st, 27, 0)
+	port.AssertEq(t, pull.PlBaseCheck(st, pb, 0), 1, "the base holds")
+	port.AssertEq(t, port.CellsAt(st, 84), 4, "four levels for the next window")
+	port.AssertEq(t, port.CellsAt(st, 86), 2, "page 2: before page 5, the last")
+	port.AssertEq(t, port.CellsAt(st, 87), -1, "page 5: not yet open in the document")
+	port.CellsSet(st, 5, 3)
+	port.CellsSet(st, 6, 4)
+	port.CellsSet(st, 7, 1)
+	pull.PlUnitAdvance(st, 0)
+	port.AssertEq(t, port.CellsAt(st, 75), 4, "a commit moves them down")
+	port.AssertEq(t, port.CellsAt(st, 77), 2, "to the cells the next window reads")
+	// The next window: its own boxes' starts are the document's.
+	port.CellsFill(g2, 15, -1)
+	port.CellsSet(g2, 3, 1)
+	port.CellsSet(g2, 6, 1)
+	port.CellsDrop(pb, 0)
+	port.CellsPush(pb, 1)
+	port.CellsPush(pb, 0)
+	port.CellsPush(pb, 0)
+	port.CellsPush(pb, 4)
+	port.CellsPush(pb, -1)
+	port.CellsPush(pb, 2)
+	port.CellsPush(pb, -1)
+	port.CellsPush(pb, 0)
+	port.AssertEq(t, pull.PlGroupsAnchor(path, pb, g2), 4, "four levels taken")
+	port.AssertEq(t, port.CellsAt(g2, 3), 2, "the document's page, not the window's 1")
+	port.AssertEq(t, port.CellsAt(g2, 6), -1, "not open in the document: it opens again")
+	port.AssertEq(t, port.CellsAt(g2, 4), -1, "a box off the path as it was")
+	port.CellsSet(pb, 3, 3)
+	port.CellsSet(g2, 3, 1)
+	port.AssertEq(t, pull.PlGroupsAnchor(path, pb, g2), 0, "another path's levels are not taken")
+	port.AssertEq(t, port.CellsAt(g2, 3), 1, "and nothing changes")
+}
+
+func TestABaseThatDoesNotHoldDeclines(t *testing.T) {
+	var st *port.Cells = port.NewCells()
+	var pb *port.Cells = port.NewCells()
+	pull.PlOpenUnits(st, 2, 1)
+	port.CellsSet(st, 4, 1)
+	port.CellsSet(st, 2, 4)
+	port.CellsSet(st, 5, 3)
+	port.CellsSet(st, 6, 5)
+	port.CellsSet(st, 27, 1)
+	port.CellsPush(pb, 1)
+	port.CellsPush(pb, 0)
+	port.CellsPush(pb, 0)
+	port.CellsPush(pb, 0)
+	port.CellsPush(pb, 2)
+	port.CellsPush(pb, 0)
+	port.AssertEq(t, pull.PlBaseCheck(st, pb, 0), 1, "anchored on page 2, one page replayed: commits from 3")
+	port.AssertEq(t, pull.PlBaseCheck(st, pb, 1), 0, "page insets by side")
+	port.AssertEq(t, pull.PlReason(st), pull.PlInsetsRefused(), "refused")
+	port.CellsSet(pb, 4, 1)
+	port.AssertEq(t, pull.PlBaseCheck(st, pb, 0), 0, "anchored elsewhere than it commits from")
+	port.AssertEq(t, pull.PlReason(st), pull.PlBaseMissed(), "missed")
+	port.CellsSet(pb, 4, -1)
+	port.AssertEq(t, pull.PlBaseCheck(st, pb, 0), 0, "never anchored")
+	port.CellsDrop(pb, 4)
+	port.AssertEq(t, pull.PlBaseCheck(st, pb, 0), 0, "nothing found")
+	port.CellsPush(pb, 2)
+	port.CellsPush(pb, -1)
+	port.AssertEq(t, pull.PlBaseCheck(st, pb, 0), 0, "a spine deeper than the groups carried")
+	port.CellsSet(st, 4, 0)
+	port.CellsSet(pb, 5, 0)
+	port.CellsSet(pb, 4, -1)
+	port.AssertEq(t, pull.PlBaseCheck(st, pb, 3), 1, "a window from the document's start numbers as the document")
+	port.AssertEq(t, pull.PlBaseCheck(st, port.NewCells(), 3), 1, "and a render with no base holds")
 }

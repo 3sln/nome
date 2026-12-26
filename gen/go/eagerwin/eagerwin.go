@@ -685,6 +685,10 @@ func EwUnitCarried() int32 {
 	return ErFloat()
 }
 
+func EwUnitPaged() int32 {
+	return ErPage()
+}
+
 func EwReasons(tree *port.Cells, sums *port.Cells, spine int32, units *port.Cells, skel *port.Cells, doc int32, window int32, windows int32, out *port.Cells) int32 {
 	unitsV := units.V
 	skelV := skel.V
@@ -733,6 +737,7 @@ func EwReasons(tree *port.Cells, sums *port.Cells, spine int32, units *port.Cell
 		// EW7 (c) (D1908, D1920): an in-flow float in a unit is carried
 		// across a cut (`ew-unit-carried`); one in the skeleton is not.
 		why &= -1 - EwUnitCarried()
+		why &= -1 - EwUnitPaged()
 		unitsV[ub+2] = why
 		unitsV[ub+3] = w
 		all |= why
@@ -744,9 +749,6 @@ func EwReasons(tree *port.Cells, sums *port.Cells, spine int32, units *port.Cell
 	}
 	if total < (window * windows) {
 		dw |= ErSmall()
-	}
-	if (doc & EdPageSides()) > 0 {
-		dw |= ErPage()
 	}
 	if (doc & EdTagged()) > 0 {
 		dw |= ErStructure()

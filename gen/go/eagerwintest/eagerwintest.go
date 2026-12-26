@@ -498,7 +498,9 @@ func TestEachFeatureReasonFiresInItsUnitAlone(t *testing.T) {
 	port.AssertEq(t, feature(eagerwin.EbPageFloat(), 3), eagerwin.ErPageFloat(), "a page float or footnote")
 	port.AssertEq(t, feature(eagerwin.EbFloat(), 3), 0, "an in-flow float is carried, no page declared (EW7 (c), D1920)")
 	port.AssertEq(t, feature(eagerwin.EbStrings(), 3), eagerwin.ErStrings(), "string-set, running or bookmark")
-	port.AssertEq(t, feature(eagerwin.EbPage(), 3), eagerwin.ErPage(), "a named page")
+	// EW7 (b) (D1918): a unit's named page or spread break is carried.
+	port.AssertEq(t, feature(eagerwin.EbPage(), 3), 0, "a named page or a spread break in a unit (EW7 (b))")
+	port.AssertEq(t, feature(eagerwin.EbPage()+eagerwin.EbForm(), 3), eagerwin.ErStructure(), "and lifts nothing else beside it")
 	port.AssertEq(t, feature(eagerwin.EbForm(), 3), eagerwin.ErStructure(), "a form control")
 	port.AssertEq(t, feature(eagerwin.EbContainer(), 3), eagerwin.ErContainer(), "a query container")
 	port.AssertEq(t, feature(eagerwin.EbFlow(), 3), eagerwin.ErFlow(), "a line clamp or a root block-start margin")
@@ -629,8 +631,11 @@ func TestDocumentReasons(t *testing.T) {
 	book(tt, 10, -1, 0)
 	census(tt, sums, units, skel, out, eagerwin.EdNotOwned(), 10000, 0)
 	port.AssertEq(t, port.CellsAt(out, 2), eagerwin.ErNotOwned(), "a document a caller keeps")
+	// EW7 (b) (D1918): `:left`, `:right`, `:blank` and `:nth()` rules
+	// select by the document's page in every window: no reason.
 	census(tt, sums, units, skel, out, eagerwin.EdPageSides(), 10000, 0)
-	port.AssertEq(t, port.CellsAt(out, 2), eagerwin.ErPage(), "page side, blank or nth selectors")
+	port.AssertEq(t, port.CellsAt(out, 2), 0, "page side, blank or nth selectors (EW7 (b))")
+	port.AssertEq(t, eagerwin.EwAdmits(out), 1, "and the document is admitted")
 	census(tt, sums, units, skel, out, eagerwin.EdTagged(), 10000, 0)
 	port.AssertEq(t, port.CellsAt(out, 2), eagerwin.ErStructure(), "tagged output")
 	census(tt, sums, units, skel, out, 0, 10000, 0)

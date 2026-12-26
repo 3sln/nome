@@ -440,6 +440,19 @@
 ;; keeps -- chapter 64 of book96 in its window at A4, and alone).
 (defn ^:pub ^I32 ew-unit-carried [] (return (er-float)))
 
+;; EW7 (b) (D1918, D1919): A UNIT'S NAMED PAGE AND ITS SPREAD BREAKS, AND THE
+;; DOCUMENT'S `:left`, `:right`, `:blank` AND `:nth()` PAGE RULES. A window's
+;; pages from the page its anchored unit starts on are numbered as the
+;; document's (`pl-page-base`): `@page` selection, `:nth()`'s index and the
+;; side a `left`/`right`/`recto`/`verso` break asks for read the document's
+;; page and progression; a page name is the first box's on the page, which
+;; the window holds; a blank page after a cut belongs to the window before it
+;; (the page end record names the page after the blank, so the unit there is
+;; an edge); and a page group the skeleton opens keeps the page it opened on
+;; in the document (`pl-groups-carry`). So `er-page` is no unit's reason and
+;; the document's page selectors are none.
+(defn ^:pub ^I32 ew-unit-paged [] (return (er-page)))
+
 (defn ^:pub ^I32 ew-reasons [^Cells tree ^Cells sums ^I32 spine ^:mut ^Cells units ^Cells skel
                              ^I32 doc ^I32 window ^I32 windows ^:mut ^Cells out]
   (comment "Each unit's reasons and weight into `units`; `out` the union of")
@@ -471,6 +484,7 @@
         (comment "EW7 (c) (D1908, D1920): an in-flow float in a unit is carried")
         (comment "across a cut (`ew-unit-carried`); one in the skeleton is not.")
         (set why (bit-and why (- -1 (ew-unit-carried))))
+        (set why (bit-and why (- -1 (ew-unit-paged))))
         (cells-set units (+ ub 2) why)
         (cells-set units (+ ub 3) w)
         (set all (bit-or all why))
@@ -478,7 +492,6 @@
         (set u (+ u 1))))
     (if (> (bit-and doc (ed-not-owned)) 0) (set dw (bit-or dw (er-not-owned))))
     (if (< total (* window windows)) (set dw (bit-or dw (er-small))))
-    (if (> (bit-and doc (ed-page-sides)) 0) (set dw (bit-or dw (er-page))))
     (if (> (bit-and doc (ed-tagged)) 0) (set dw (bit-or dw (er-structure))))
     (cells-push out all)
     (cells-push out sk)

@@ -131,8 +131,15 @@
 ;; 48-68 the same for the next window (`pl-tok-next`), which a commit moves
 ;; down (`pl-unit-advance`). Then EW7 (c)'s (D1908): 69 and 70 the token's
 ;; float state (`pl-token-floats`: how many boxes beside the path are live at
-;; the page's top, and their digest), 71 and 72 the next window's.
-(defn ^I32 pl-head [] (return 73))
+;; the page's top, and their digest), 71 and 72 the next window's. Then
+;; EW7 (b)'s (D1918): 73 the document's page progression plus one (the first
+;; window's, laid out from the document's start: `pl-page-base`), 0 until it
+;; is known; 74 the anchored unit's box plus one in this window document
+;; (`pl-unit-prepare`), 0 for a window laid out from the document's start.
+;; Then D1919's: 75 how many levels of page groups the window takes, 76-83
+;; their starts (`pl-groups-levels`), and 84-92 the same for the next window,
+;; which a commit moves down.
+(defn ^I32 pl-head [] (return 93))
 (defn ^:pub ^I32 pl-open [^:mut ^Cells st]
   (cells-drop st 0)
   (cells-fill st (pl-head) 0)
@@ -815,8 +822,202 @@
       (let [^I32 live (cells-at ub prefix) ^:mut ^I32 value (bk-resume)]
         (if (!= (bx-at boxes live (bf-outer)) (ot-block)) (return (pl-unit-shape)))
         (if (== (cells-at st 28) (pl-tok-forced)) (set value (bk-page)))
-        (cells-set brk (+ (* live (bl-stride)) (bl-before)) value))))
+        (cells-set brk (+ (* live (bl-stride)) (bl-before)) value)
+        (comment "EW7 (b) (D1918): the box the window's page base is set at.")
+        (cells-set st 74 (+ live 1)))
+      (cells-set st 74 0)))
   (return 0))
+
+;; EW7 (b) (D1918, eager-windows-plan §26): THE PAGE A WINDOW'S PAGES ARE IN
+;; THE DOCUMENT. `@page` selection reads a page's number -- `:first` is the
+;; document's first page (css-page-3 4.2.2), `:left` and `:right` its parity
+;; under the page progression (3.3), `:nth(An+B)` its index from 1 (css-gcpm-3
+;; 3.1) -- and so does the blank page a `left`/`right`/`recto`/`verso` break
+;; inserts (`rd-blank-before`: the side the next page has). A window numbers
+;; its pages from its own first, the carried predecessor's, whose page count
+;; in the window is known only once it is laid out. So the window's pages
+;; take the window's numbering up to the page its anchored unit starts on,
+;; which the flow finds by the page end record that names that unit begun
+;; whole (`pl-base-anchor`), and the document's from there: that page is the
+;; document's `cells[2] - replay` (the pages committed before, less the pages
+;; the window lays out again before its first committed one), so the
+;; window's page p is the document's p + `pl-offset` -- the offset the
+;; margin pass already numbers counters by. The parity is the document's
+;; progression (its first window's, `cell 73`), not the window's own: a
+;; carried predecessor's `break-before: right` reaches the window
+;; document's root (css-break-3 3.1.1) and suppresses a leading page there
+;; that the document does not have (css-page-3 3.3).
+;;
+;; `pbase`, one flow's (`fl-run`), empty off a block window: the anchored box
+;; (-1 for a window from the document's start, which numbers its pages as the
+;; document does), the anchor's page in the document, the document's
+;; progression, then D1919's page groups carried in -- a count and one cell a
+;; level of the path from the root box to the spine. The flow appends what it
+;; found: the page the anchored unit starts on (-1 if none), then the path's
+;; group starts as it leaves them (`pl-groups-out`).
+(defn ^:pub ^I32 pl-groups-levels [] (return 8))
+
+(defn ^:pub ^I32 pl-doc-prog [^Cells st ^I32 prog]
+  (comment "The document's page progression (`cell 73`), else `prog`.")
+  (if (< (cells-len st) (pl-head)) (return prog))
+  (if (== (cells-at st 73) 0) (return prog))
+  (return (- (cells-at st 73) 1)))
+
+(defn ^:pub ^I32 pl-page-base [^:mut ^Cells st ^I32 prog ^:mut ^Cells out]
+  (comment "Fill `pbase` for a block window's flow, and note the document's")
+  (comment "progression `prog` where the window starts at the document's start.")
+  (cells-drop out 0)
+  (if (< (cells-len st) (pl-head)) (return 0))
+  (if (!= (pl-kind st) 2) (return 0))
+  (if (== (cells-at st 4) 0)
+    (do (cells-set st 73 (+ prog 1))
+        (cells-push out -1) (cells-push out 0) (cells-push out prog) (cells-push out 0)
+        (return 1)))
+  (let [^I32 n (cells-at st 75) ^:mut ^I32 i 0]
+    (cells-push out (- (cells-at st 74) 1))
+    (cells-push out (- (cells-at st 2) (cells-at st 27)))
+    (cells-push out (pl-doc-prog st prog))
+    (cells-push out n)
+    (while (< i n) (do (cells-push out (cells-at st (+ 76 i))) (set i (+ i 1)))))
+  (return 1))
+
+(defn ^:pub ^I32 pl-base-in [^Cells pbase]
+  (comment "The length of `pbase`'s input, before what the flow appends.")
+  (if (< (cells-len pbase) 4) (return (cells-len pbase)))
+  (return (+ 4 (cells-at pbase 3))))
+
+(defn ^:pub ^I32 pl-base-anchor [^Cells boxes ^Cells kids ^Cells splits ^I32 rec ^I32 spine
+                                 ^Cells pbase]
+  (comment "1 when the page end record at `rec` starts the next page with the")
+  (comment "anchored unit begun whole: the page the document's numbering")
+  (comment "starts at in the window.")
+  (if (or (< rec 0) (< (cells-len pbase) 4)) (return 0))
+  (if (< (cells-at pbase 0) 0) (return 0))
+  (if (>= (+ rec 3) (cells-len splits)) (return 0))
+  (let [^I32 at (cells-at splits (+ rec 1))]
+    (if (< at 0) (return 0))
+    (if (!= (cells-at splits (+ rec 3)) 0) (return 0))
+    (if (!= (bx-kid boxes kids spine at) (cells-at pbase 0)) (return 0)))
+  (return 1))
+
+;; D1919: THE PAGE GROUPS THE SKELETON OPENS. A page group is the pages an
+;; element with a `page` and a forced `break-before` generates (css-gcpm-3
+;; 3.2), and `:nth(An+B of name)` counts a page's place in it from the page it
+;; opened on (`fg-groups`' `gstart`, D1421). A group a unit or a box in one
+;; starts is opened by the window that lays the unit out from its start (a
+;; window anchors at a unit's start), so its first page is numbered as the
+;; document's. A group the skeleton starts -- the spine or a box above it --
+;; is opened on the window's first pages, before its anchor, in the window's
+;; numbering, and only by chance where the document opened it: a carried
+;; predecessor's `break-before: right` reaches the spine (css-break-3 3.1.1)
+;; and puts a blank page before it that the document does not have. So each
+;; window leaves the path's group starts in the document's numbering
+;; (`pl-groups-out`), the next window takes them where its anchored unit
+;; starts (`pl-groups-anchor`), and a group not yet open in the document
+;; opens again there.
+(defn ^:pub ^I32 pl-spine-path [^Cells boxes ^Cells kids ^I32 root ^I32 spine ^:mut ^Cells out]
+  (comment "The boxes from `root` down to `spine`, both included; empty when")
+  (comment "the spine is not under the root.")
+  (cells-drop out 0)
+  (if (or (< root 0) (< spine 0)) (return 0))
+  (let [^I32 nb (bx-count boxes) ^Cells parent (new-cells) ^Cells stack (new-cells)
+        ^:mut ^I32 found 0]
+    (cells-fill parent nb -1)
+    (cells-push stack root)
+    (while (and (> (cells-len stack) 0) (== found 0))
+      (let [^I32 top (- (cells-len stack) 1) ^I32 x (cells-at stack top) ^:mut ^I32 k 0]
+        (cells-drop stack top)
+        (if (== x spine) (set found 1))
+        (while (< k (bx-at boxes x (bf-count)))
+          (let [^I32 kid (bx-kid boxes kids x k)]
+            (if (and (and (>= kid 0) (< kid nb)) (!= kid root))
+              (if (< (cells-at parent kid) 0)
+                (do (cells-set parent kid x) (cells-push stack kid))))
+            (set k (+ k 1))))))
+    (if (== found 0) (return 0))
+    (let [^Cells up (new-cells) ^:mut ^I32 b spine ^:mut ^I32 i 0]
+      (while (>= b 0)
+        (do (cells-push up b)
+            (if (== b root) (set b -1) (set b (cells-at parent b)))))
+      (set i (- (cells-len up) 1))
+      (while (>= i 0)
+        (do (cells-push out (cells-at up i)) (set i (- i 1))))))
+  (return (cells-len out)))
+
+(defn ^:pub ^I32 pl-groups-anchor [^Cells path ^Cells pbase ^:mut ^Cells gstart]
+  (comment "At the anchored unit's page: each path box's group start, the")
+  (comment "document's page it opened on as the window before left it, or")
+  (comment "none (-1, so it opens again on its next page with content).")
+  (if (or (< (cells-len pbase) 4) (== (cells-len gstart) 0)) (return 0))
+  (let [^I32 n (cells-at pbase 3) ^:mut ^I32 d 0]
+    (if (!= n (cells-len path)) (return 0))
+    (while (< d n)
+      (let [^I32 b (cells-at path d)]
+        (if (and (>= b 0) (< b (cells-len gstart))) (cells-set gstart b (cells-at pbase (+ 4 d))))
+        (set d (+ d 1))))
+    (return n)))
+
+(defn ^:pub ^I32 pl-groups-out [^Cells path ^Cells gstart ^I32 anchored ^:mut ^Cells pbase]
+  (comment "After the flow: the page the anchored unit started on, then the")
+  (comment "path's group starts (-1 where none opened, the count -1 where the")
+  (comment "path is deeper than `pl-groups-levels`).")
+  (if (< (cells-len pbase) 4) (return 0))
+  (cells-push pbase anchored)
+  (let [^I32 n (cells-len path) ^:mut ^I32 d 0]
+    (if (> n (pl-groups-levels)) (do (cells-push pbase -1) (return 0)))
+    (cells-push pbase n)
+    (while (< d n)
+      (let [^I32 b (cells-at path d) ^:mut ^I32 v -1]
+        (if (and (>= b 0) (< b (cells-len gstart))) (set v (cells-at gstart b)))
+        (cells-push pbase v)
+        (set d (+ d 1))))
+    (return n)))
+
+(defn ^:pub ^I32 pl-prog [^Cells st ^I32 prog]
+  (comment "The progression a block window's committed pages read their side")
+  (comment "by after layout (the margin pass, the bands' insets, emission), in")
+  (comment "the window's numbering: the document's direction, its leading")
+  (comment "slots shifted by `pl-offset`, so the window's page p is the side")
+  (comment "the document's page p + `pl-offset` is (`rd-page-right` adds the")
+  (comment "slots to the page). Only the parity of the shift matters, so it is")
+  (comment "kept to 0 or 1. Any other render's `prog` as it was.")
+  (if (< (cells-len st) (pl-head)) (return prog))
+  (if (or (!= (pl-kind st) 2) (== (cells-at st 4) 0)) (return prog))
+  (if (or (== (cells-at st 73) 0) (== (cells-at st 74) 0)) (return prog))
+  (let [^I32 pd (- (cells-at st 73) 1)
+        ^I32 k (rem (+ (rem (+ (pl-offset st) (quot pd 2)) 2) 2) 2)]
+    (return (+ (rem pd 2) (* 2 k)))))
+
+;; EW7 (b) (D1918): a block window whose pages read a side from page insets
+;; (`nome-inset-inside`/`-outside`, D1412) declines: the rounds' bands take a
+;; page's insets by side before the window knows its offset. And one whose
+;; flow did not find its anchored unit's page, or found another than the one
+;; it commits from, or whose spine is deeper than the groups carried, declines
+;; too (an error under the internal loop render).
+(defn ^:pub ^I32 pl-insets-refused [] (return 14))
+(defn ^:pub ^I32 pl-base-missed [] (return 15))
+
+(defn ^:pub ^I32 pl-base-check [^:mut ^Cells st ^Cells pbase ^I32 insets]
+  (comment "After `pl-pages`: 1 when the window's page base holds, else the")
+  (comment "reason set and 0; and the page groups the next window takes")
+  (comment "(cells 84-92), those that opened on a committed page or before.")
+  (if (< (cells-len pbase) 4) (return 1))
+  (let [^I32 at (pl-base-in pbase) ^I32 prefix (cells-at st 4)]
+    (if (and (> prefix 0) (> insets 0)) (do (cells-set st 8 (pl-insets-refused)) (return 0)))
+    (if (>= (+ at 1) (cells-len pbase)) (do (cells-set st 8 (pl-base-missed)) (return 0)))
+    (if (> prefix 0)
+      (if (or (< (cells-at pbase at) 0) (!= (+ (cells-at pbase at) (cells-at st 27)) (pl-skip st)))
+        (do (cells-set st 8 (pl-base-missed)) (return 0))))
+    (let [^I32 n (cells-at pbase (+ at 1)) ^I32 last (+ (pl-stop st) (pl-offset st)) ^:mut ^I32 d 0]
+      (if (< n 0) (do (cells-set st 8 (pl-base-missed)) (return 0)))
+      (cells-set st 84 n)
+      (while (< d (pl-groups-levels))
+        (let [^:mut ^I32 v -1]
+          (if (< d n) (set v (cells-at pbase (+ (+ at 2) d))))
+          (if (>= v last) (set v -1))
+          (cells-set st (+ 85 d) v)
+          (set d (+ d 1))))))
+  (return 1))
 
 (defn ^:pub ^I32 pl-subtree-marked [^Cells boxes ^Cells kids ^I32 root ^Cells marks]
   (comment "1 when `root` or a box under it has 1 in `marks` (one cell a box).")
@@ -995,6 +1196,10 @@
           (let [^I32 v (cells-at st (+ k (pl-tok-next)))] (cells-set st k v) (set k (+ k 1)))))
       (let [^I32 f0 (cells-at st 71) ^I32 f1 (cells-at st 72)]
         (cells-set st 69 f0) (cells-set st 70 f1))
+      (comment "D1919: the page groups the next window takes.")
+      (let [^:mut ^I32 g 75]
+        (while (< g 84)
+          (let [^I32 v (cells-at st (+ g 9))] (cells-set st g v) (set g (+ g 1)))))
       (cells-set st 4 carried)
       (cells-set st 9 rate)
       (let [^I32 wp2 (pl-window st) ^I32 replay (cells-at st 27) ^I32 spare (pl-unit-spare st)]

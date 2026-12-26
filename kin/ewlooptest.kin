@@ -8,12 +8,15 @@
 (ns nome.ewlooptest
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq new-cells]]
-            [nome.port :refer [cells-at cells-push cells-set cells-len cells-fill]]
+            [nome.port :refer [cells-at cells-push cells-set cells-len cells-fill cells-drop]]
             [nome.pjwindow :refer [pw-pages]]
             [nome.pull :refer [pl-open pl-open-units pl-unit-start pl-target pl-grow pl-grow-window pl-reason
                                pl-unit-advance pl-end pl-phase pl-total pl-push-unit pl-resident
                                pl-token-push pl-tok-depth pl-tok-inside pl-tok-unforced pl-tok-forced
-                               pl-token-floats pl-link-split pl-set-plain]]
+                               pl-token-floats pl-link-split pl-set-plain pl-page-base pl-base-anchor pl-prog pl-doc-prog
+                               pl-base-check pl-spine-path pl-groups-anchor pl-groups-out pl-insets-refused
+                               pl-base-missed]]
+            [nome.round :refer [rd-page-right]]
             [nome.boxtree :refer [box-stride bf-outer bf-first bf-count]]
             [nome.display :refer [ot-block]]
             [nome.fragment :refer [fr-complete fr-deferred]]
@@ -28,7 +31,7 @@
                                  mg-strings-carried mg-strings-exit]]
             [nome.running :refer [rn-of]]
             [nome.settings :refer [sk-most sk-eager-window-pages]]
-            [kin.lang :refer [defn let set while if do return and comment + - * quot < > <= >= == !=]]))
+            [kin.lang :refer [defn let set while if do return and or comment + - * quot rem < > <= >= == !=]]))
 
 (defn ^I32 at-most [^I32 a ^I32 b]
   (if (<= a b) (return 1))
@@ -609,3 +612,169 @@
   (assert-eq (ls-split 2 -1 1 1) 1 "a float live at the cut and a float's link")
   (assert-eq (ls-split 2 -1 1 0) 0 "a float's link but none live")
   (assert-eq (ls-split 2 -1 0 1) 0 "a float live, none with a link"))
+
+
+;; EW7 (b) (D1918): THE SIDE A WINDOW'S COMMITTED PAGE HAS IS THE DOCUMENT'S
+;; PAGE'S. A resumed block window (prefix 1) has committed pages from `skip`,
+;; each the document's page `p + pl-offset`; whatever its own progression
+;; (here one leading slot, a carried predecessor's `right` at its root), the
+;; progression `pl-prog` gives it puts every such page on the side
+;; `rd-page-right` gives the document's page under the document's own.
+(defn ^I32 side-cursor [^:mut ^Cells st ^I32 before ^I32 replay ^I32 skip ^I32 pd]
+  (pl-open-units st 2 1)
+  (cells-set st 4 1) (cells-set st 2 before) (cells-set st 27 replay)
+  (cells-set st 5 skip) (cells-set st 6 (+ skip 6))
+  (cells-set st 73 (+ pd 1)) (cells-set st 74 5)
+  (return 0))
+
+(defn ^I32 sides-agree [^I32 before ^I32 replay ^I32 skip ^I32 pd ^I32 own]
+  (comment "1 when every committed page's side is its document page's.")
+  (let [^Cells st (new-cells) ^:mut ^I32 p skip ^:mut ^I32 ok 1]
+    (side-cursor st before replay skip pd)
+    (let [^I32 w (pl-prog st own) ^I32 off (- before skip)]
+      (while (< p (+ skip 6))
+        (do (if (!= (rd-page-right p w) (rd-page-right (+ p off) pd)) (set ok 0))
+            (set p (+ p 1)))))
+    (return ok)))
+
+(defn ^I32 same-side [^I32 a ^I32 b]
+  (if (== a b) (return 1))
+  (return 0))
+
+(deftest test-a-windows-committed-pages-take-the-documents-sides
+  (let [^:mut ^I32 pd 0 ^:mut ^I32 n 0]
+    (while (< pd 4)
+      (let [^:mut ^I32 before 3]
+        (while (< before 9)
+          (let [^:mut ^I32 skip 1]
+            (while (< skip 4)
+              (do (if (== (sides-agree before 0 skip pd 2) 1) (set n (+ n 1)))
+                  (if (== (sides-agree before 1 skip pd 1) 1) (set n (+ n 1)))
+                  (set skip (+ skip 1)))))
+          (set before (+ before 1))))
+      (set pd (+ pd 1)))
+    (assert-eq n (* 4 (* 6 (* 3 2))) "every offset, either direction, with and without a leading slot"))
+  (comment "And the window's own numbering would put some page on the other side.")
+  (let [^Cells s2 (new-cells)]
+    (side-cursor s2 4 0 1 0)
+    (assert-eq (rd-page-right 1 2) (rd-page-right 4 0) "an odd offset the window's own slot happens to fix")
+    (side-cursor s2 5 0 1 0)
+    (assert-eq (same-side (rd-page-right 1 2) (rd-page-right 5 0)) 0 "an even one it does not")
+    (assert-eq (rd-page-right 1 (pl-prog s2 2)) (rd-page-right 5 0) "the carried progression does"))
+  (let [^Cells s3 (new-cells)]
+    (side-cursor s3 5 0 1 1)
+    (cells-set s3 4 0)
+    (assert-eq (pl-prog s3 2) 2 "a window from the document's start keeps its own")
+    (side-cursor s3 5 0 1 1)
+    (cells-set s3 74 0)
+    (assert-eq (pl-prog s3 2) 2 "as does one no unit was anchored in")
+    (assert-eq (pl-doc-prog s3 2) 1 "the document's progression is the first window's")))
+
+(deftest test-the-page-base-is-the-anchors-document-page
+  (let [^Cells st (new-cells) ^Cells pb (new-cells)]
+    (pl-open-units st 2 1)
+    (assert-eq (pl-page-base st 3 pb) 1 "a window from the document's start")
+    (assert-eq (cells-at pb 0) -1 "anchors at no unit")
+    (assert-eq (cells-at pb 2) 3 "and its progression is the document's")
+    (assert-eq (pl-doc-prog st 0) 3 "which the cursor keeps")
+    (cells-set st 4 1) (cells-set st 2 11) (cells-set st 27 2) (cells-set st 74 8)
+    (cells-set st 75 2) (cells-set st 76 1) (cells-set st 77 -1)
+    (pl-page-base st 0 pb)
+    (assert-eq (cells-at pb 0) 7 "the anchored box")
+    (assert-eq (cells-at pb 1) 9 "eleven pages committed less two laid out again")
+    (assert-eq (cells-at pb 2) 3 "the document's progression, not this window's")
+    (assert-eq (cells-at pb 3) 2 "two levels of groups")
+    (assert-eq (cells-at pb 4) 1 "the root's group opened on page 1")
+    (assert-eq (cells-len pb) 6 "and the spine's none"))
+  (let [^Cells st2 (new-cells) ^Cells pb2 (new-cells)]
+    (pl-open-units st2 1 1)
+    (assert-eq (pl-page-base st2 0 pb2) 0 "a table's rows take no page base")
+    (assert-eq (cells-len pb2) 0 "an empty one")))
+
+(deftest test-the-base-is-set-where-the-anchored-unit-begins-whole
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells lines (new-cells)
+        ^Cells splits (new-cells) ^Cells pb (new-cells)]
+    (tk-tree boxes kids lines)
+    (cells-push pb 2) (cells-push pb 9) (cells-push pb 0) (cells-push pb 0)
+    (comment "Records: page 4 starts at the spine's child 1 (box 2) whole, page")
+    (comment "5 inside it, page 6 at child 2 (box 3) whole.")
+    (cells-push splits 4) (cells-push splits 1) (cells-push splits 2) (cells-push splits 0)
+    (cells-push splits 5) (cells-push splits 1) (cells-push splits 0) (cells-push splits 1)
+    (cells-push splits 1) (cells-push splits 0)
+    (cells-push splits 6) (cells-push splits 2) (cells-push splits 1) (cells-push splits 0)
+    (assert-eq (pl-base-anchor boxes kids splits 0 0 pb) 1 "box 2 begun whole")
+    (assert-eq (pl-base-anchor boxes kids splits 4 0 pb) 0 "a page inside it")
+    (assert-eq (pl-base-anchor boxes kids splits 10 0 pb) 0 "another unit")
+    (cells-set pb 0 -1)
+    (assert-eq (pl-base-anchor boxes kids splits 0 0 pb) 0 "no anchor, no base")))
+
+;; D1919: THE SKELETON'S PAGE GROUPS. The path from the root to the spine;
+;; what a window leaves of it is what the next one takes at its anchor.
+(deftest test-the-skeletons-groups-cross-the-cut
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells lines (new-cells)
+        ^Cells path (new-cells) ^Cells gstart (new-cells) ^Cells pb (new-cells)
+        ^Cells st (new-cells) ^Cells g2 (new-cells)]
+    (tk-tree boxes kids lines)
+    (assert-eq (pl-spine-path boxes kids 0 7 path) 4 "root, unit 3, 6, 7")
+    (assert-eq (cells-at path 1) 3 "through unit 3")
+    (assert-eq (cells-at path 3) 7 "down to the spine")
+    (assert-eq (pl-spine-path boxes kids 2 7 path) 0 "not under box 2")
+    (pl-spine-path boxes kids 0 7 path)
+    (cells-fill gstart 15 -1)
+    (cells-set gstart 3 2) (cells-set gstart 6 5) (cells-set gstart 4 9)
+    (cells-push pb 1) (cells-push pb 0) (cells-push pb 0) (cells-push pb 0)
+    (pl-groups-out path gstart 3 pb)
+    (assert-eq (cells-at pb 4) 3 "the anchored unit's page")
+    (assert-eq (cells-at pb 5) 4 "four levels")
+    (assert-eq (cells-at pb 7) 2 "unit 3's group opened on page 2")
+    (assert-eq (cells-at pb 8) 5 "box 6's on page 5")
+    (assert-eq (cells-at pb 6) -1 "the root's none")
+    (comment "The cursor takes those that opened by its last committed page.")
+    (pl-open-units st 2 1)
+    (cells-set st 4 1) (cells-set st 2 4) (cells-set st 5 3) (cells-set st 6 4) (cells-set st 27 0)
+    (assert-eq (pl-base-check st pb 0) 1 "the base holds")
+    (assert-eq (cells-at st 84) 4 "four levels for the next window")
+    (assert-eq (cells-at st 86) 2 "page 2: before page 5, the last")
+    (assert-eq (cells-at st 87) -1 "page 5: not yet open in the document")
+    (cells-set st 5 3) (cells-set st 6 4) (cells-set st 7 1)
+    (pl-unit-advance st 0)
+    (assert-eq (cells-at st 75) 4 "a commit moves them down")
+    (assert-eq (cells-at st 77) 2 "to the cells the next window reads")
+    (comment "The next window: its own boxes' starts are the document's.")
+    (cells-fill g2 15 -1)
+    (cells-set g2 3 1) (cells-set g2 6 1)
+    (cells-drop pb 0)
+    (cells-push pb 1) (cells-push pb 0) (cells-push pb 0) (cells-push pb 4)
+    (cells-push pb -1) (cells-push pb 2) (cells-push pb -1) (cells-push pb 0)
+    (assert-eq (pl-groups-anchor path pb g2) 4 "four levels taken")
+    (assert-eq (cells-at g2 3) 2 "the document's page, not the window's 1")
+    (assert-eq (cells-at g2 6) -1 "not open in the document: it opens again")
+    (assert-eq (cells-at g2 4) -1 "a box off the path as it was")
+    (cells-set pb 3 3)
+    (cells-set g2 3 1)
+    (assert-eq (pl-groups-anchor path pb g2) 0 "another path's levels are not taken")
+    (assert-eq (cells-at g2 3) 1 "and nothing changes")))
+
+(deftest test-a-base-that-does-not-hold-declines
+  (let [^Cells st (new-cells) ^Cells pb (new-cells)]
+    (pl-open-units st 2 1)
+    (cells-set st 4 1) (cells-set st 2 4) (cells-set st 5 3) (cells-set st 6 5) (cells-set st 27 1)
+    (cells-push pb 1) (cells-push pb 0) (cells-push pb 0) (cells-push pb 0)
+    (cells-push pb 2) (cells-push pb 0)
+    (assert-eq (pl-base-check st pb 0) 1 "anchored on page 2, one page replayed: commits from 3")
+    (assert-eq (pl-base-check st pb 1) 0 "page insets by side")
+    (assert-eq (pl-reason st) (pl-insets-refused) "refused")
+    (cells-set pb 4 1)
+    (assert-eq (pl-base-check st pb 0) 0 "anchored elsewhere than it commits from")
+    (assert-eq (pl-reason st) (pl-base-missed) "missed")
+    (cells-set pb 4 -1)
+    (assert-eq (pl-base-check st pb 0) 0 "never anchored")
+    (cells-drop pb 4)
+    (assert-eq (pl-base-check st pb 0) 0 "nothing found")
+    (cells-push pb 2) (cells-push pb -1)
+    (assert-eq (pl-base-check st pb 0) 0 "a spine deeper than the groups carried")
+    (cells-set st 4 0)
+    (cells-set pb 5 0)
+    (cells-set pb 4 -1)
+    (assert-eq (pl-base-check st pb 3) 1 "a window from the document's start numbers as the document")
+    (assert-eq (pl-base-check st (new-cells) 3) 1 "and a render with no base holds")))

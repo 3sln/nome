@@ -1016,8 +1016,14 @@ internal static class Footflow {
     public static int FlAltStride() {
         return 2 + Pagectx.PcxGeoStride();
     }
-    public static int FlRun(Port.Cells frags, Port.Cells links, Port.Cells pagefrags, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells sizes, Port.Cells cuts, Port.Cells texts, Port.Cells runs, Port.Cells records, Port.Cells noteout, Port.Cells arects, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells attrs, Port.Cells text, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells footer, Port.Cells flinks, Port.Cells fanchors, Port.Cells funi, Port.Cells raw, Port.Cells pcache, byte[] ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pgroups, Port.Cells pframes, Port.Cells palt, Port.Cells pbudget, Port.Cells gridcols, Port.Cells trackIntr, int tracks, int tables, Port.Cells insets, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir, Port.Cells atomics, Port.Cells fcalled, Port.Cells hkeys, Port.Cells hvals, Port.Cells wplan, int fold, Port.Cells index, Port.Cells coords, Port.Cells geometry, int watchedGrid, Port.Cells splits) {
+    public static int FlRun(Port.Cells frags, Port.Cells links, Port.Cells pagefrags, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells sizes, Port.Cells cuts, Port.Cells texts, Port.Cells runs, Port.Cells records, Port.Cells noteout, Port.Cells arects, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells attrs, Port.Cells text, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells footer, Port.Cells flinks, Port.Cells fanchors, Port.Cells funi, Port.Cells raw, Port.Cells pcache, byte[] ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pgroups, Port.Cells pframes, Port.Cells palt, Port.Cells pbudget, Port.Cells gridcols, Port.Cells trackIntr, int tracks, int tables, Port.Cells insets, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir, Port.Cells atomics, Port.Cells fcalled, Port.Cells hkeys, Port.Cells hvals, Port.Cells wplan, int fold, Port.Cells index, Port.Cells coords, Port.Cells geometry, int watchedGrid, Port.Cells splits, Port.Cells pbase) {
+        // EW7 (b) (D1918): `pbase` is a block window's page base
+        // (`pl-page-base`), empty for every other flow; the page the anchored
+        // unit starts on and the spine path's page groups (D1919) are
+        // appended to it (`pl-groups-out`).
         Port.CellsDrop(splits, 0);
+        int bin = Pull.PlBaseIn(pbase);
+        Port.CellsDrop(pbase, bin);
         Port.CellsDrop(frags, 0);
         Port.CellsDrop(links, 0);
         Port.CellsDrop(pagefrags, 0);
@@ -1147,9 +1153,18 @@ internal static class Footflow {
         int done = 0;
         int prevmark = 0;
         int nprev = 0;
+        int vbase = 0;
+        int vprog = prog;
+        int lastrec = -1;
+        int anchored = 0;
+        int anchorPage = -1;
+        Port.Cells gpath = Port.NewCells();
         int n = Footnote.FnRecordCount(records);
         if (n > 0) {
             FlIndex(records, 7, Boxtree.BxCount(boxes), noteHeads, noteNext);
+        }
+        if ((Port.CellsLen(pbase) > 0) && (watchedGrid < -1)) {
+            Pull.PlSpinePath(boxes, kids, root, -2 - watchedGrid, gpath);
         }
         // D1734: a footnote's costs read the source's margins, so a flow
         // that lays one out keeps the source dense.
@@ -1216,17 +1231,30 @@ internal static class Footflow {
             int page = Port.CellsLen(pagefrags);
             int name = lastName;
             Port.Cells pageCpg = Port.NewCells();
+            // EW7 (b) (D1918): from the page a block window's anchored unit
+            // starts on, its pages select their `@page` rules, `:nth()` and
+            // blank pages by the document's number and progression (`vp`,
+            // `vprog`); before it, by the window's own, as every other flow.
+            if ((anchored == 0) && (Pull.PlBaseAnchor(boxes, kids, splits, lastrec, -2 - watchedGrid, pbase) == 1)) {
+                anchored = 1;
+                vbase = Port.CellsAt(pbase, 1) - page;
+                vprog = Port.CellsAt(pbase, 2);
+                anchorPage = page;
+                // D1919: the skeleton's page groups as the document opened them.
+                Pull.PlGroupsAnchor(gpath, pbase, gstart);
+            }
             if (done == 0) {
                 name = FlSrcPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, mainModel, lent, root);
             }
-            name = FlSrcNth(cpg, boxes, kids, ptext, pnames, lines, tokens, model, mainModel, lent, root, pgroups, gstart, page, 1, 0, name);
-            Flowpage.FgVensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, name, vcache);
+            name = FlSrcNth(cpg, boxes, kids, ptext, pnames, lines, tokens, model, mainModel, lent, root, pgroups, gstart, page + vbase, 1, 0, name);
+            Flowpage.FgVensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, vprog, name, vcache);
             Pagenames.PnContext(cpg, name, pageCpg);
-            int pw = Flowpage.FgVcell(cpg, pcache, vcache, name, page, prog, Pagectx.PcxGeoInlineField(mode));
-            int ph = Flowpage.FgVcell(cpg, pcache, vcache, name, page, prog, Pagectx.PcxGeoRoomField(mode));
+            int vp = page + vbase;
+            int pw = Flowpage.FgVcell(cpg, pcache, vcache, name, vp, vprog, Pagectx.PcxGeoInlineField(mode));
+            int ph = Flowpage.FgVcell(cpg, pcache, vcache, name, vp, vprog, Pagectx.PcxGeoRoomField(mode));
             int pageRoom = Blocklayout.BlFragmentRoom(ph);
-            int side = Flowpage.FgPageSide(insets, page, prog);
-            int styled = FlAreaStyle(amemo, name, pageCpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo);
+            int side = Flowpage.FgPageSide(insets, vp, vprog);
+            int styled = FlAreaStyle(amemo, name, pageCpg, cdt, cdx, cdb, t, rows, rel, vp, vprog, pw, ph, font, vw, vh, ainfo);
             int overhead = Footarea.FaOverhead(ainfo);
             int aw = Port.CellsAt(ainfo, 0);
             int limit = Lu.LuMin(ph, Footarea.FaLimit(ainfo, ph, 1 - done));
@@ -1364,7 +1392,7 @@ internal static class Footflow {
             built = 0;
             Port.CellsPush(sizes, pw);
             Port.CellsPush(sizes, ph);
-            Flowpage.FgVframe(cpg, pcache, vcache, name, page, prog, pframes);
+            Flowpage.FgVframe(cpg, pcache, vcache, name, vp, vprog, pframes);
             int want = 0;
             if (done == 0) {
                 if (n > 0) {
@@ -1499,6 +1527,7 @@ internal static class Footflow {
                             // the path below that child with its consumed sizes.
                             // EW7 (c) (D1908): and the floats live beside the path.
                             if (watchedGrid < -1) {
+                                lastrec = Port.CellsLen(splits);
                                 Pull.PlTokenPush(boxes, kids, lines, tokens, brk, -2 - watchedGrid, page + 1, splits);
                                 Pull.PlTokenFloats(boxes, kids, lines, tokens, -2 - watchedGrid, splits);
                             }
@@ -1620,18 +1649,34 @@ internal static class Footflow {
             }
             if (done == 0) {
                 int lead = Round.RdLeadBlanks(brk, root, Round.RdProgression(mode, dir));
-                if (FlSrcBlank(boxes, kids, brk, tokens, model, mainModel, lent, root, (page + 1) + lead, Round.RdProgression(mode, dir)) == 1) {
+                int lprog = Round.RdProgression(mode, dir);
+                // EW7 (b) (D1918): the side the next page has is the document's
+                // once the window's pages are numbered as the document's.
+                if (anchored == 1) {
+                    lead = vprog / 2;
+                    lprog = vprog % 2;
+                }
+                if (FlSrcBlank(boxes, kids, brk, tokens, model, mainModel, lent, root, ((page + vbase) + 1) + lead, lprog) == 1) {
                     int blank = Port.CellsLen(pagefrags);
+                    int vblank = blank + vbase;
                     int inked = FlFixedInk(boxes, kids, nodes, t, rows, text, imgs);
                     int pendingName = FlSrcPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, mainModel, lent, root);
-                    int nextName = FlSrcNth(cpg, boxes, kids, ptext, pnames, lines, tokens, model, mainModel, lent, root, pgroups, gstart, blank, 0, 1 - inked, pendingName);
-                    int bw = Flowpage.FgVblank(cpg, cdt, cdx, cdb, pcache, pgroups, mode, dir, prog, nextName, vcache, blank, Pagectx.PcxGeoInlineField(mode));
-                    int bh = Flowpage.FgVcell(cpg, pcache, vcache, nextName, blank, prog, Pagectx.PcxGeoRoomField(mode));
+                    int nextName = FlSrcNth(cpg, boxes, kids, ptext, pnames, lines, tokens, model, mainModel, lent, root, pgroups, gstart, vblank, 0, 1 - inked, pendingName);
+                    int bw = Flowpage.FgVblank(cpg, cdt, cdx, cdb, pcache, pgroups, mode, dir, vprog, nextName, vcache, vblank, Pagectx.PcxGeoInlineField(mode));
+                    int bh = Flowpage.FgVcell(cpg, pcache, vcache, nextName, vblank, vprog, Pagectx.PcxGeoRoomField(mode));
                     Port.CellsPush(pagefrags, -1);
                     Port.CellsPush(pbudget, 0);
                     Port.CellsPush(sizes, bw);
                     Port.CellsPush(sizes, bh);
-                    Flowpage.FgVframe(cpg, pcache, vcache, nextName, blank, prog, pframes);
+                    // EW7 (b) (D1918): the page end record before a blank page
+                    // names the page after it, the one its content starts on, so a
+                    // unit after a spread break's blank is an edge there.
+                    if (lastrec >= 0) {
+                        if (Port.CellsAt(splits, lastrec) == blank) {
+                            Port.CellsSet(splits, lastrec, blank + 1);
+                        }
+                    }
+                    Flowpage.FgVframe(cpg, pcache, vcache, nextName, vblank, vprog, pframes);
                     // D1840: AND THE FRAME IT HAS IF IT IS BLANK after all, when
                     // a fixed box's printable content took `:blank` from it here,
                     // before any fixed box is placed: `palt` keeps the page and
@@ -1640,10 +1685,10 @@ internal static class Footflow {
                     // blank page are wholly off its page box. A blank page opens
                     // no group (`open` 0), so asking again changes no group state.
                     if (inked == 1) {
-                        int blankName = FlSrcNth(cpg, boxes, kids, ptext, pnames, lines, tokens, model, mainModel, lent, root, pgroups, gstart, blank, 0, 1, pendingName);
-                        Flowpage.FgVensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, blankName, vcache);
+                        int blankName = FlSrcNth(cpg, boxes, kids, ptext, pnames, lines, tokens, model, mainModel, lent, root, pgroups, gstart, vblank, 0, 1, pendingName);
+                        Flowpage.FgVensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, vprog, blankName, vcache);
                         Port.CellsPush(palt, blank);
-                        Flowpage.FgVframe(cpg, pcache, vcache, blankName, blank, prog, palt);
+                        Flowpage.FgVframe(cpg, pcache, vcache, blankName, vblank, vprog, palt);
                     }
                 }
             }
@@ -1684,6 +1729,8 @@ internal static class Footflow {
                 }
             }
         }
+        // EW7 (b), D1919: what the window's page base found.
+        Pull.PlGroupsOut(gpath, gstart, anchorPage, pbase);
         // D1734: and the source made again from the lent frame.
         if (lent == 1) {
             Flowpage.FgFrameReturn(model, mainModel, mlog);

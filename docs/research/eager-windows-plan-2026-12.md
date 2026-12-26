@@ -3202,3 +3202,200 @@ is 150 px (the cell fills it on both flows now). Both flows share the column
 measures, so the differential does not see it; fixing it changes flow 0's
 bytes for every such table (Bootstrap's `*, ::before, ::after { box-sizing:
 border-box }`) and is left as its own item.
+
+  float shapes stay refused. So does the border-box table cell on the
+  frame model (D1917, open).
+
+## 26. EW7 (b): page names, sides, blank pages and page groups across a cut (D1918, D1919)
+
+Before this slice the census refused three things for this item with one
+reason, `er-page` (512): a unit's `page` other than `auto` or a spread
+break (`break-before`/`-after` `left`, `right`, `recto`, `verso`) in a unit,
+and, as a document reason (`ed-page-sides`), an `@page` prelude naming
+`:left`, `:right`, `:blank` or `:nth(`. `:first` was never refused, and a
+named page in the skeleton was carried already (D1818's frame: the skeleton
+is laid out in every window). Both kinds are lifted here.
+
+### 26.1 What a page's selection reads
+
+A page's `@page` rules (`pm-matches`, `nome.pagesel`) ask its name and four
+facts of its number: whether it is the document's first page (css-page-3
+4.2.2), blank, a left page or a right page (3.3, the parity under the page
+progression); css-gcpm-3 3.1's `:nth(An+B [of name])` asks its index from 1
+and its place in the page groups it is in (3.2). A spread break inserts a
+blank page when the page after it would be the wrong side
+(`rd-blank-before`). The name is the first box's on the page (8.1,
+`fg-pending`), which a window holds. Everything else is the page's NUMBER,
+and a window numbers its pages from its own first: the carried
+predecessor's, whose page count there is known only once it is laid out.
+
+### 26.2 The page base (D1918)
+
+* **Where the document's numbering starts in a window.** A resumed block
+  window lays out its anchored unit after the predecessor and a forced break
+  (D1905), so the anchor begins a page whole and that page's end record
+  (D1904's token) names it at depth 0. `fl-run` (`nome.footflow`) finds that
+  record (`pl-base-anchor`, `nome.pull`) and from that page on numbers its
+  pages as the document's: the anchor's page is the document's pages
+  committed before less the replay (`cells[2] - cells[27]`), so the window's
+  page p is the document's p + `pl-offset`, the offset the margin pass
+  already numbered `counter(page)` by. Before it (the predecessor's pages,
+  which no window commits) the window's own numbering stands, as it always
+  did. `fl-run`'s new `pbase` arena carries this in: the anchored box, the
+  anchor's document page, the document's progression; every other flow
+  passes it empty and runs as before.
+* **The progression is the document's.** A carried predecessor's spread
+  break, as the first child of the spine in the window document, reaches the
+  window's root (css-break-3 3.1.1) and suppresses one or two leading pages
+  there (css-page-3 3.3, `rd-lead-blanks`) that the document does not have,
+  so the window's own progression has other leading slots. The cursor keeps
+  the progression of the window laid out from the document's start (cell
+  73), and the window's pages from the anchor select by it.
+* **What reads the number.** In `fl-run` from the anchor's page: the page's
+  name with its `:nth()` conditions (`fl-src-nth`), its geometry
+  (`fg-vcell`), its frame (`fg-vframe`, which the margin pass and emission
+  read), its inset side, its footnote area's context, and the blank page
+  decision (`rd-table-blank-before`) and the blank page's own name, geometry
+  and frame. After layout the committed pages are read by side in the
+  margin pass (`mg-context`), the page backgrounds, sheeting and marks,
+  the bands' and line windows' insets and emission (`ep-page-geo`); each
+  takes `pl-prog`: the document's direction with its leading slots shifted
+  by the parity of `pl-offset` (`rd-page-right` adds the slots to the page),
+  so the window's page p has the side of the document's page p +
+  `pl-offset`. The held pages' margin pass (D1902) numbers every page as the
+  document does and takes the document's progression itself (`pl-doc-prog`).
+* **`:first`** is the document's first page only; a resumed window's
+  committed pages are past its predecessor's, so none of them is page 0 in
+  the window or the document.
+* **Blank pages at a cut.** A page end record before a blank page named the
+  blank page, so the unit after it was no edge (`pl-unit-pages` takes a
+  depth-0 record as an edge only on the page its unit starts) and a window
+  ended inside a unit or grew. The record now names the page after the
+  blank, where the unit starts: the unit is an edge, the blank is committed
+  by the window before it (which laid out the unit to find the edge), and
+  the next window anchors at the unit with `page` (the whole render's break
+  was forced) and makes no blank of its own. A blank page inside a window's
+  pages is made by the document's parity like any other.
+* **Declines.** A window whose flow does not find its anchor's page, or
+  finds another than the one it commits from (`pl-base-missed`, 15), and a
+  resumed window on pages with insets by side (`nome-inset-inside`/`-outside`,
+  D1412: the rounds' bands take a page's inset side before the window knows
+  its offset; `pl-insets-refused`, 14) decline. Under the internal
+  `EwLoopRender` a decline the oracle forces is an error. Neither happened
+  on any input.
+* **Page widths.** A window whose named pages differ in content width still
+  declines as before (`pj-text-final-ok`'s 52, varying page geometry), so
+  the fixtures keep one width and vary heights, side margins and margin
+  boxes.
+
+### 26.3 The page groups the skeleton opens (D1919)
+
+A group a unit or a box in one starts (an element with a `page` and a forced
+`break-before`) opens on the window that lays the unit out from its start,
+which every window that holds it does (a window anchors at a unit's start),
+so its first page has the document's number. A group the skeleton starts --
+the spine or a box above it -- opens on the window's first pages, before
+the anchor, by the window's numbering, and only by chance where the document
+opened it: a carried predecessor's `break-before: right` reaches the spine
+and puts a blank page before the spine in the window that the document does
+not have, so the spine's group opens a page late and every `:nth(... of
+name)` after the anchor counts one off (FOUND: blockdoc's `groups` with that
+carry removed, below). Each window leaves the group starts of the path from
+the root box to the spine in the document's numbering (`pl-groups-out`,
+`nome.pull`; up to `pl-groups-levels`, 8; deeper declines), the cursor keeps
+those that opened by its last committed page (cells 84-92, moved to 75-83 by
+the commit as the token is), and the next window sets them where its
+anchored unit starts (`pl-groups-anchor`); a group not yet open in the
+document opens again there. `pl-head` is 93.
+
+### 26.4 The census
+
+Reason 512 (`er-page`), documents with it in their units / skeleton /
+document mask and units with it, main a39ba44fa (D1920, D1921) against this
+slice ([before](data/d1918/census-before.txt), [after](data/d1918/census-after.txt)):
+
+| group | before | after |
+|---|---|---|
+| tracked | 10/2/5, 16 units | 0/2/0, 0 units |
+| ledgers | 0/4/0 | 0/4/0 (the skeleton's, carried since EW5) |
+| books | 2/0/0, 120 units | 0/0/0 |
+
+Fifteen documents' masks change. Ten are now admitted on every reason but
+their length (EW5 tracked 866 -> 876 documents, 4,501 -> 4,546 units):
+chromediff page-left-right, report-cover-page, repro/named-page,
+named-page-margins, named-page-grid-width, result-rows-margins, driver
+blank-pages and page-groups, WPT css-page layers-001/-003. All of them are
+far under two windows, so the oracle's own fixtures carry the proof. The
+other five keep another reason: doc.html and root-break (the document's
+`:left`/`:right` gone, their units' other reasons kept), footnote-report
+(footnotes, 16) and the two realistic books (units 532 -> 20: footnotes and
+16/4 kept), so the books' admission (7 of 9, D1920) does not move.
+
+### 26.5 The oracle, laws and mutants
+
+Four new block documents (`kin/scripts/blockdoc.py`, in `bb eagerwin
+--loop`'s block list) cut on every run, each one Go and Rust windowed at 1
+and 2 pages and equal to the whole render byte for byte (cuts summed
+for 1-page / 2-page windows):
+
+* `named` (71 / 40): `chap`, `app` and `auto` runs of units, named pages
+  with other margins and margin boxes, an inner box with its own page every
+  17th unit.
+* `sides` (75 / 63): `break-before` `right`, `left`, `recto` and `verso`
+  in units, mirrored `:left`/`:right` margins and margin boxes, `:blank`
+  and `:first`.
+* `nth` (31 / 25): `:nth(2n+1)`, `:nth(7)`, `:nth(3n of chap)` and
+  `chap:nth(1)` with chapters a `page` and a forced break each.
+* `groups` (77 / 63): a cover, then the spine with a `page` and a forced
+  break (a group the skeleton opens), units with `break-before: right`
+  each followed by one after a forced page, `main:nth(1)`, `:nth(2n of
+  main)` and `:nth(4n+1 of main)`.
+
+`bb eagerwin --loop` (GitHub run 52438730995, the final tree rebased on
+main 347bc397b, D1922's new tracked inputs included): tracked 1,559 inputs,
+908 admitted, 224 windowed and equal, books 7/7, small 100/100, block 24/24
+(cuts 1,009 / 740), routed equal everywhere, on Go and Rust; `--slice` 908 /
+200 / 4 / 9 one window = Render; `--flows` tracked 1,529 equal and the 30
+listed, small 200, ledgers 4, books 9 ([loop](data/d1918/eagerwin-loop.txt),
+[slice](data/d1918/eagerwin-slice.txt), [flows](data/d1918/eagerwin-flows.txt)).
+The census pair above is main a39ba44fa against this slice on it (876 then
+admitted of 1,527 tracked).
+
+Laws (`kin/ewlooptest.kin`): a window's committed pages take the
+document's sides (`pl-prog` against `rd-page-right` on the document's page,
+144 combinations of direction, leading slots and offset); the page base is
+the anchor's document page; the base is set where the anchored unit begins
+whole; the skeleton's groups cross the cut (`pl-groups-out` into
+`pl-groups-anchor`, a group the window opened past its pages not carried); a
+base that does not hold declines (`pl-base-check`'s 14 and 15). The census
+laws (`kin/eagerwintest.kin`) now hold `eb-page` and `ed-page-sides` to no
+reason.
+
+Mutants, each committed first, emitted, and run through the real gates
+(`bb eagerwin --loop block/<doc>`, Go and Rust; `kin/scripts/unit go`):
+
+| mutant | change | result |
+|---|---|---|
+| M1 side parity flipped at a cut | `pl-prog`'s k is 1 - k | RED: block/sides, both arms, 1- and 2-page; unit: the sides law |
+| M2 blank page dropped or added at a cut | a resumed window's blank decision takes the window's own progression | RED: block/sides, both arms |
+| M3 page-group start not carried | `pl-groups-anchor` sets nothing | RED: block/groups, both arms; unit: the groups law |
+| M4 `:first` on a window's first page | the anchor's page is document page 0 | RED: block/named, both arms |
+| M5 no page base | `vbase` 0 (the window's own numbering) | RED: block/sides, both arms |
+
+M3 SURVIVED the first `groups` (a `right` break on a long unit, no forced
+page after it): no window there opened the spine's group at another page
+than the document. The fixture now makes the `right` unit short and
+follows it with a unit after a forced page, an edge a window anchors at
+with the `right` unit as its predecessor, and M3 is red.
+
+### 26.6 What is left
+
+* Page widths that vary between named pages, `:left`/`:right` or `:nth()`
+  pages still decline in the window (52) and take the whole path.
+* Page insets by side (D1412) decline in a resumed window.
+* Held pages (D1902) refuse where page frames vary between windows (named
+  pages switching), and the render takes the count pass.
+
+The inventory ([summary](data/d1918/inventory-summary.json), GitHub run
+52438730995 against main 347bc397b) has 1,866 inputs and none changed; the
+four hosts agree on every PDF (the earlier bases, 1,834 inputs, the same).

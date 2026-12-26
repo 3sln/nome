@@ -167,7 +167,7 @@ internal static class Pull {
         return PlSafe(lower);
     }
     internal static int PlHead() {
-        return 73;
+        return 93;
     }
     public static int PlOpen(Port.Cells st) {
         Port.CellsDrop(st, 0);
@@ -1119,8 +1119,258 @@ internal static class Pull {
                 value = Breaks.BkPage();
             }
             Port.CellsSet(brk, (live * Blocklayout.BlStride()) + Blocklayout.BlBefore(), value);
+            // EW7 (b) (D1918): the box the window's page base is set at.
+            Port.CellsSet(st, 74, live + 1);
+        } else {
+            Port.CellsSet(st, 74, 0);
         }
         return 0;
+    }
+    public static int PlGroupsLevels() {
+        return 8;
+    }
+    public static int PlDocProg(Port.Cells st, int prog) {
+        // The document's page progression (`cell 73`), else `prog`.
+        if (Port.CellsLen(st) < PlHead()) {
+            return prog;
+        }
+        if (Port.CellsAt(st, 73) == 0) {
+            return prog;
+        }
+        return Port.CellsAt(st, 73) - 1;
+    }
+    public static int PlPageBase(Port.Cells st, int prog, Port.Cells @out) {
+        // Fill `pbase` for a block window's flow, and note the document's
+        // progression `prog` where the window starts at the document's start.
+        Port.CellsDrop(@out, 0);
+        if (Port.CellsLen(st) < PlHead()) {
+            return 0;
+        }
+        if (PlKind(st) != 2) {
+            return 0;
+        }
+        if (Port.CellsAt(st, 4) == 0) {
+            Port.CellsSet(st, 73, prog + 1);
+            Port.CellsPush(@out, -1);
+            Port.CellsPush(@out, 0);
+            Port.CellsPush(@out, prog);
+            Port.CellsPush(@out, 0);
+            return 1;
+        }
+        int n = Port.CellsAt(st, 75);
+        int i = 0;
+        Port.CellsPush(@out, Port.CellsAt(st, 74) - 1);
+        Port.CellsPush(@out, Port.CellsAt(st, 2) - Port.CellsAt(st, 27));
+        Port.CellsPush(@out, PlDocProg(st, prog));
+        Port.CellsPush(@out, n);
+        while (i < n) {
+            Port.CellsPush(@out, Port.CellsAt(st, 76 + i));
+            i += 1;
+        }
+        return 1;
+    }
+    public static int PlBaseIn(Port.Cells pbase) {
+        // The length of `pbase`'s input, before what the flow appends.
+        if (Port.CellsLen(pbase) < 4) {
+            return Port.CellsLen(pbase);
+        }
+        return 4 + Port.CellsAt(pbase, 3);
+    }
+    public static int PlBaseAnchor(Port.Cells boxes, Port.Cells kids, Port.Cells splits, int rec, int spine, Port.Cells pbase) {
+        // 1 when the page end record at `rec` starts the next page with the
+        // anchored unit begun whole: the page the document's numbering
+        // starts at in the window.
+        if ((rec < 0) || (Port.CellsLen(pbase) < 4)) {
+            return 0;
+        }
+        if (Port.CellsAt(pbase, 0) < 0) {
+            return 0;
+        }
+        if ((rec + 3) >= Port.CellsLen(splits)) {
+            return 0;
+        }
+        int at = Port.CellsAt(splits, rec + 1);
+        if (at < 0) {
+            return 0;
+        }
+        if (Port.CellsAt(splits, rec + 3) != 0) {
+            return 0;
+        }
+        if (Boxtree.BxKid(boxes, kids, spine, at) != Port.CellsAt(pbase, 0)) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int PlSpinePath(Port.Cells boxes, Port.Cells kids, int root, int spine, Port.Cells @out) {
+        // The boxes from `root` down to `spine`, both included; empty when
+        // the spine is not under the root.
+        Port.CellsDrop(@out, 0);
+        if ((root < 0) || (spine < 0)) {
+            return 0;
+        }
+        int nb = Boxtree.BxCount(boxes);
+        Port.Cells parent = Port.NewCells();
+        Port.Cells stack = Port.NewCells();
+        int found = 0;
+        Port.CellsFill(parent, nb, -1);
+        Port.CellsPush(stack, root);
+        while ((Port.CellsLen(stack) > 0) && (found == 0)) {
+            int top = Port.CellsLen(stack) - 1;
+            int x = Port.CellsAt(stack, top);
+            int k = 0;
+            Port.CellsDrop(stack, top);
+            if (x == spine) {
+                found = 1;
+            }
+            while (k < Boxtree.BxAt(boxes, x, Boxtree.BfCount())) {
+                int kid = Boxtree.BxKid(boxes, kids, x, k);
+                if (((kid >= 0) && (kid < nb)) && (kid != root)) {
+                    if (Port.CellsAt(parent, kid) < 0) {
+                        Port.CellsSet(parent, kid, x);
+                        Port.CellsPush(stack, kid);
+                    }
+                }
+                k += 1;
+            }
+        }
+        if (found == 0) {
+            return 0;
+        }
+        Port.Cells up = Port.NewCells();
+        int b = spine;
+        int i = 0;
+        while (b >= 0) {
+            Port.CellsPush(up, b);
+            if (b == root) {
+                b = -1;
+            } else {
+                b = Port.CellsAt(parent, b);
+            }
+        }
+        i = Port.CellsLen(up) - 1;
+        while (i >= 0) {
+            Port.CellsPush(@out, Port.CellsAt(up, i));
+            i -= 1;
+        }
+        return Port.CellsLen(@out);
+    }
+    public static int PlGroupsAnchor(Port.Cells path, Port.Cells pbase, Port.Cells gstart) {
+        // At the anchored unit's page: each path box's group start, the
+        // document's page it opened on as the window before left it, or
+        // none (-1, so it opens again on its next page with content).
+        if ((Port.CellsLen(pbase) < 4) || (Port.CellsLen(gstart) == 0)) {
+            return 0;
+        }
+        int n = Port.CellsAt(pbase, 3);
+        int d = 0;
+        if (n != Port.CellsLen(path)) {
+            return 0;
+        }
+        while (d < n) {
+            int b = Port.CellsAt(path, d);
+            if ((b >= 0) && (b < Port.CellsLen(gstart))) {
+                Port.CellsSet(gstart, b, Port.CellsAt(pbase, 4 + d));
+            }
+            d += 1;
+        }
+        return n;
+    }
+    public static int PlGroupsOut(Port.Cells path, Port.Cells gstart, int anchored, Port.Cells pbase) {
+        // After the flow: the page the anchored unit started on, then the
+        // path's group starts (-1 where none opened, the count -1 where the
+        // path is deeper than `pl-groups-levels`).
+        if (Port.CellsLen(pbase) < 4) {
+            return 0;
+        }
+        Port.CellsPush(pbase, anchored);
+        int n = Port.CellsLen(path);
+        int d = 0;
+        if (n > PlGroupsLevels()) {
+            Port.CellsPush(pbase, -1);
+            return 0;
+        }
+        Port.CellsPush(pbase, n);
+        while (d < n) {
+            int b = Port.CellsAt(path, d);
+            int v = -1;
+            if ((b >= 0) && (b < Port.CellsLen(gstart))) {
+                v = Port.CellsAt(gstart, b);
+            }
+            Port.CellsPush(pbase, v);
+            d += 1;
+        }
+        return n;
+    }
+    public static int PlProg(Port.Cells st, int prog) {
+        // The progression a block window's committed pages read their side
+        // by after layout (the margin pass, the bands' insets, emission), in
+        // the window's numbering: the document's direction, its leading
+        // slots shifted by `pl-offset`, so the window's page p is the side
+        // the document's page p + `pl-offset` is (`rd-page-right` adds the
+        // slots to the page). Only the parity of the shift matters, so it is
+        // kept to 0 or 1. Any other render's `prog` as it was.
+        if (Port.CellsLen(st) < PlHead()) {
+            return prog;
+        }
+        if ((PlKind(st) != 2) || (Port.CellsAt(st, 4) == 0)) {
+            return prog;
+        }
+        if ((Port.CellsAt(st, 73) == 0) || (Port.CellsAt(st, 74) == 0)) {
+            return prog;
+        }
+        int pd = Port.CellsAt(st, 73) - 1;
+        int k = (((PlOffset(st) + (pd / 2)) % 2) + 2) % 2;
+        return (pd % 2) + (2 * k);
+    }
+    public static int PlInsetsRefused() {
+        return 14;
+    }
+    public static int PlBaseMissed() {
+        return 15;
+    }
+    public static int PlBaseCheck(Port.Cells st, Port.Cells pbase, int insets) {
+        // After `pl-pages`: 1 when the window's page base holds, else the
+        // reason set and 0; and the page groups the next window takes
+        // (cells 84-92), those that opened on a committed page or before.
+        if (Port.CellsLen(pbase) < 4) {
+            return 1;
+        }
+        int at = PlBaseIn(pbase);
+        int prefix = Port.CellsAt(st, 4);
+        if ((prefix > 0) && (insets > 0)) {
+            Port.CellsSet(st, 8, PlInsetsRefused());
+            return 0;
+        }
+        if ((at + 1) >= Port.CellsLen(pbase)) {
+            Port.CellsSet(st, 8, PlBaseMissed());
+            return 0;
+        }
+        if (prefix > 0) {
+            if ((Port.CellsAt(pbase, at) < 0) || ((Port.CellsAt(pbase, at) + Port.CellsAt(st, 27)) != PlSkip(st))) {
+                Port.CellsSet(st, 8, PlBaseMissed());
+                return 0;
+            }
+        }
+        int n = Port.CellsAt(pbase, at + 1);
+        int last = PlStop(st) + PlOffset(st);
+        int d = 0;
+        if (n < 0) {
+            Port.CellsSet(st, 8, PlBaseMissed());
+            return 0;
+        }
+        Port.CellsSet(st, 84, n);
+        while (d < PlGroupsLevels()) {
+            int v = -1;
+            if (d < n) {
+                v = Port.CellsAt(pbase, (at + 2) + d);
+            }
+            if (v >= last) {
+                v = -1;
+            }
+            Port.CellsSet(st, 85 + d, v);
+            d += 1;
+        }
+        return 1;
     }
     public static int PlSubtreeMarked(Port.Cells boxes, Port.Cells kids, int root, Port.Cells marks) {
         // 1 when `root` or a box under it has 1 in `marks` (one cell a box).
@@ -1420,6 +1670,13 @@ internal static class Pull {
         int f1 = Port.CellsAt(st, 72);
         Port.CellsSet(st, 69, f0);
         Port.CellsSet(st, 70, f1);
+        // D1919: the page groups the next window takes.
+        int g = 75;
+        while (g < 84) {
+            int v = Port.CellsAt(st, g + 9);
+            Port.CellsSet(st, g, v);
+            g += 1;
+        }
         Port.CellsSet(st, 4, carried);
         Port.CellsSet(st, 9, rate);
         int wp2 = PlWindow(st);

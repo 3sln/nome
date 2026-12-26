@@ -337,6 +337,13 @@ func loopOne(name, path, root string, admitted bool) (out loopRow) {
 			}
 			out.windows[i] = n
 			out.equal[i] = n == 0 || bytes.Equal(pdf, whole)
+			// NOME_EWLOOP_DUMP=dir keeps an unequal input's two PDFs there
+			// (whole.pdf and loop-N.pdf under the input's name) to compare.
+			if d := os.Getenv("NOME_EWLOOP_DUMP"); d != "" && !out.equal[i] {
+				stem := d + "/" + strings.ReplaceAll(name, "/", "_")
+				_ = os.WriteFile(stem+"-whole.pdf", whole, 0o644)
+				_ = os.WriteFile(fmt.Sprintf("%s-loop-%d.pdf", stem, pages), pdf, 0o644)
+			}
 		}
 	}
 	routed, err := engine("0").Render(src, sliceMedium)

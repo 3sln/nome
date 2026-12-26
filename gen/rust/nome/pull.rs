@@ -177,7 +177,7 @@ pub fn pl_frame(lower: &[u8], tail: &[u8]) -> i32 {
     return pl_safe(lower);
 }
 pub(crate) fn pl_head() -> i32 {
-    return 73;
+    return 93;
 }
 pub fn pl_open(mut st: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(st, 0);
@@ -1129,8 +1129,258 @@ pub(crate) fn pl_unit_prepare(mut st: &mut crate::port::Cells, boxes: &mut crate
             value = bk_page();
         }
         crate::port::cells_set(brk, (live * bl_stride()) + bl_before(), value);
+        // EW7 (b) (D1918): the box the window's page base is set at.
+        crate::port::cells_set(st, 74, live + 1);
+    } else {
+        crate::port::cells_set(st, 74, 0);
     }
     return 0;
+}
+pub fn pl_groups_levels() -> i32 {
+    return 8;
+}
+pub fn pl_doc_prog(st: &mut crate::port::Cells, prog: i32) -> i32 {
+    // The document's page progression (`cell 73`), else `prog`.
+    if crate::port::cells_len(st) < pl_head() {
+        return prog;
+    }
+    if crate::port::cells_at(st, 73) == 0 {
+        return prog;
+    }
+    return crate::port::cells_at(st, 73) - 1;
+}
+pub fn pl_page_base(mut st: &mut crate::port::Cells, prog: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Fill `pbase` for a block window's flow, and note the document's
+    // progression `prog` where the window starts at the document's start.
+    crate::port::cells_drop(out, 0);
+    if crate::port::cells_len(st) < pl_head() {
+        return 0;
+    }
+    if pl_kind(st) != 2 {
+        return 0;
+    }
+    if crate::port::cells_at(st, 4) == 0 {
+        crate::port::cells_set(st, 73, prog + 1);
+        crate::port::cells_push(out, -1);
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, prog);
+        crate::port::cells_push(out, 0);
+        return 1;
+    }
+    let n: i32 = crate::port::cells_at(st, 75);
+    let mut i: i32 = 0;
+    crate::port::cells_push(out, crate::port::cells_at(st, 74) - 1);
+    crate::port::cells_push(out, crate::port::cells_at(st, 2) - crate::port::cells_at(st, 27));
+    crate::port::cells_push(out, pl_doc_prog(st, prog));
+    crate::port::cells_push(out, n);
+    while i < n {
+        crate::port::cells_push(out, crate::port::cells_at(st, 76 + i));
+        i += 1;
+    }
+    return 1;
+}
+pub fn pl_base_in(pbase: &mut crate::port::Cells) -> i32 {
+    // The length of `pbase`'s input, before what the flow appends.
+    if crate::port::cells_len(pbase) < 4 {
+        return crate::port::cells_len(pbase);
+    }
+    return 4 + crate::port::cells_at(pbase, 3);
+}
+pub fn pl_base_anchor(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, splits: &mut crate::port::Cells, rec: i32, spine: i32, pbase: &mut crate::port::Cells) -> i32 {
+    // 1 when the page end record at `rec` starts the next page with the
+    // anchored unit begun whole: the page the document's numbering
+    // starts at in the window.
+    if (rec < 0) || (crate::port::cells_len(pbase) < 4) {
+        return 0;
+    }
+    if crate::port::cells_at(pbase, 0) < 0 {
+        return 0;
+    }
+    if (rec + 3) >= crate::port::cells_len(splits) {
+        return 0;
+    }
+    let at: i32 = crate::port::cells_at(splits, rec + 1);
+    if at < 0 {
+        return 0;
+    }
+    if crate::port::cells_at(splits, rec + 3) != 0 {
+        return 0;
+    }
+    if bx_kid(boxes, kids, spine, at) != crate::port::cells_at(pbase, 0) {
+        return 0;
+    }
+    return 1;
+}
+pub fn pl_spine_path(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, root: i32, spine: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // The boxes from `root` down to `spine`, both included; empty when
+    // the spine is not under the root.
+    crate::port::cells_drop(out, 0);
+    if (root < 0) || (spine < 0) {
+        return 0;
+    }
+    let nb: i32 = bx_count(boxes);
+    let parent: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut found: i32 = 0;
+    crate::port::cells_fill(parent, nb, -1);
+    crate::port::cells_push(stack, root);
+    while (crate::port::cells_len(stack) > 0) && (found == 0) {
+        let top: i32 = crate::port::cells_len(stack) - 1;
+        let x: i32 = crate::port::cells_at(stack, top);
+        let mut k: i32 = 0;
+        crate::port::cells_drop(stack, top);
+        if x == spine {
+            found = 1;
+        }
+        while k < bx_at(boxes, x, bf_count()) {
+            let kid: i32 = bx_kid(boxes, kids, x, k);
+            if ((kid >= 0) && (kid < nb)) && (kid != root) {
+                if crate::port::cells_at(parent, kid) < 0 {
+                    crate::port::cells_set(parent, kid, x);
+                    crate::port::cells_push(stack, kid);
+                }
+            }
+            k += 1;
+        }
+    }
+    if found == 0 {
+        return 0;
+    }
+    let up: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut b: i32 = spine;
+    let mut i: i32 = 0;
+    while b >= 0 {
+        crate::port::cells_push(up, b);
+        if b == root {
+            b = -1;
+        } else {
+            b = crate::port::cells_at(parent, b);
+        }
+    }
+    i = crate::port::cells_len(up) - 1;
+    while i >= 0 {
+        crate::port::cells_push(out, crate::port::cells_at(up, i));
+        i -= 1;
+    }
+    return crate::port::cells_len(out);
+}
+pub fn pl_groups_anchor(path: &mut crate::port::Cells, pbase: &mut crate::port::Cells, mut gstart: &mut crate::port::Cells) -> i32 {
+    // At the anchored unit's page: each path box's group start, the
+    // document's page it opened on as the window before left it, or
+    // none (-1, so it opens again on its next page with content).
+    if (crate::port::cells_len(pbase) < 4) || (crate::port::cells_len(gstart) == 0) {
+        return 0;
+    }
+    let n: i32 = crate::port::cells_at(pbase, 3);
+    let mut d: i32 = 0;
+    if n != crate::port::cells_len(path) {
+        return 0;
+    }
+    while d < n {
+        let b: i32 = crate::port::cells_at(path, d);
+        if (b >= 0) && (b < crate::port::cells_len(gstart)) {
+            crate::port::cells_set(gstart, b, crate::port::cells_at(pbase, 4 + d));
+        }
+        d += 1;
+    }
+    return n;
+}
+pub fn pl_groups_out(path: &mut crate::port::Cells, gstart: &mut crate::port::Cells, anchored: i32, mut pbase: &mut crate::port::Cells) -> i32 {
+    // After the flow: the page the anchored unit started on, then the
+    // path's group starts (-1 where none opened, the count -1 where the
+    // path is deeper than `pl-groups-levels`).
+    if crate::port::cells_len(pbase) < 4 {
+        return 0;
+    }
+    crate::port::cells_push(pbase, anchored);
+    let n: i32 = crate::port::cells_len(path);
+    let mut d: i32 = 0;
+    if n > pl_groups_levels() {
+        crate::port::cells_push(pbase, -1);
+        return 0;
+    }
+    crate::port::cells_push(pbase, n);
+    while d < n {
+        let b: i32 = crate::port::cells_at(path, d);
+        let mut v: i32 = -1;
+        if (b >= 0) && (b < crate::port::cells_len(gstart)) {
+            v = crate::port::cells_at(gstart, b);
+        }
+        crate::port::cells_push(pbase, v);
+        d += 1;
+    }
+    return n;
+}
+pub fn pl_prog(st: &mut crate::port::Cells, prog: i32) -> i32 {
+    // The progression a block window's committed pages read their side
+    // by after layout (the margin pass, the bands' insets, emission), in
+    // the window's numbering: the document's direction, its leading
+    // slots shifted by `pl-offset`, so the window's page p is the side
+    // the document's page p + `pl-offset` is (`rd-page-right` adds the
+    // slots to the page). Only the parity of the shift matters, so it is
+    // kept to 0 or 1. Any other render's `prog` as it was.
+    if crate::port::cells_len(st) < pl_head() {
+        return prog;
+    }
+    if (pl_kind(st) != 2) || (crate::port::cells_at(st, 4) == 0) {
+        return prog;
+    }
+    if (crate::port::cells_at(st, 73) == 0) || (crate::port::cells_at(st, 74) == 0) {
+        return prog;
+    }
+    let pd: i32 = crate::port::cells_at(st, 73) - 1;
+    let k: i32 = (((pl_offset(st) + (pd / 2)) % 2) + 2) % 2;
+    return (pd % 2) + (2 * k);
+}
+pub fn pl_insets_refused() -> i32 {
+    return 14;
+}
+pub fn pl_base_missed() -> i32 {
+    return 15;
+}
+pub fn pl_base_check(mut st: &mut crate::port::Cells, pbase: &mut crate::port::Cells, insets: i32) -> i32 {
+    // After `pl-pages`: 1 when the window's page base holds, else the
+    // reason set and 0; and the page groups the next window takes
+    // (cells 84-92), those that opened on a committed page or before.
+    if crate::port::cells_len(pbase) < 4 {
+        return 1;
+    }
+    let at: i32 = pl_base_in(pbase);
+    let prefix: i32 = crate::port::cells_at(st, 4);
+    if (prefix > 0) && (insets > 0) {
+        crate::port::cells_set(st, 8, pl_insets_refused());
+        return 0;
+    }
+    if (at + 1) >= crate::port::cells_len(pbase) {
+        crate::port::cells_set(st, 8, pl_base_missed());
+        return 0;
+    }
+    if prefix > 0 {
+        if (crate::port::cells_at(pbase, at) < 0) || ((crate::port::cells_at(pbase, at) + crate::port::cells_at(st, 27)) != pl_skip(st)) {
+            crate::port::cells_set(st, 8, pl_base_missed());
+            return 0;
+        }
+    }
+    let n: i32 = crate::port::cells_at(pbase, at + 1);
+    let last: i32 = pl_stop(st) + pl_offset(st);
+    let mut d: i32 = 0;
+    if n < 0 {
+        crate::port::cells_set(st, 8, pl_base_missed());
+        return 0;
+    }
+    crate::port::cells_set(st, 84, n);
+    while d < pl_groups_levels() {
+        let mut v: i32 = -1;
+        if d < n {
+            v = crate::port::cells_at(pbase, (at + 2) + d);
+        }
+        if v >= last {
+            v = -1;
+        }
+        crate::port::cells_set(st, 85 + d, v);
+        d += 1;
+    }
+    return 1;
 }
 pub fn pl_subtree_marked(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, root: i32, marks: &mut crate::port::Cells) -> i32 {
     // 1 when `root` or a box under it has 1 in `marks` (one cell a box).
@@ -1430,6 +1680,13 @@ pub fn pl_unit_advance(mut st: &mut crate::port::Cells, weight: i32) -> i32 {
     let f1: i32 = crate::port::cells_at(st, 72);
     crate::port::cells_set(st, 69, f0);
     crate::port::cells_set(st, 70, f1);
+    // D1919: the page groups the next window takes.
+    let mut g: i32 = 75;
+    while g < 84 {
+        let v: i32 = crate::port::cells_at(st, g + 9);
+        crate::port::cells_set(st, g, v);
+        g += 1;
+    }
     crate::port::cells_set(st, 4, carried);
     crate::port::cells_set(st, 9, rate);
     let wp2: i32 = pl_window(st);

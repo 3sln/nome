@@ -2643,7 +2643,7 @@ func PjLayoutRelaxed(info *port.Cells) int32 {
 	return pjLayoutWork(info, 13)
 }
 
-func pjFlowReplay(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, notes *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, share *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, praw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pgroups *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, pinsets *port.Cells, pfirst int32, pvary int32, relem int32, root int32, vw int32, vh int32, prog int32, broot int32, inline int32, nextRoom int32, mode int32, dir int32, atomics *port.Cells, wplan *port.Cells, out *port.Cells) int32 {
+func pjFlowReplay(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, notes *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, share *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, praw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pgroups *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, pinsets *port.Cells, pfirst int32, pvary int32, relem int32, root int32, vw int32, vh int32, prog int32, broot int32, inline int32, nextRoom int32, mode int32, dir int32, atomics *port.Cells, wplan *port.Cells, watchedGrid int32, pbase *port.Cells, out *port.Cells) int32 {
 	var frags *port.Cells = port.NewCells()
 	var links *port.Cells = port.NewCells()
 	var pagefrags *port.Cells = port.NewCells()
@@ -2665,7 +2665,7 @@ func pjFlowReplay(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts 
 	pjCellsCopy(rlines, lines)
 	pjCellsCopy(rintr, intr)
 	pjCellsCopy(rtexts, texts)
-	footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, rfacts, rmodel, brk, rlines, rintr, rheights, psizes, cuts, rtexts, runs, rnotes, port.NewCells(), port.NewCells(), cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), praw, pcache, ptext, pnames, pused, pgroups, port.NewCells(), port.NewCells(), port.NewCells(), gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, prog, broot, inline, nextRoom, mode, dir, atomics, port.NewCells(), port.NewCells(), port.NewCells(), wplan, 0, port.NewCells(), port.NewCells(), port.NewCells(), -1, port.NewCells())
+	footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, rfacts, rmodel, brk, rlines, rintr, rheights, psizes, cuts, rtexts, runs, rnotes, port.NewCells(), port.NewCells(), cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), praw, pcache, ptext, pnames, pused, pgroups, port.NewCells(), port.NewCells(), port.NewCells(), gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, prog, broot, inline, nextRoom, mode, dir, atomics, port.NewCells(), port.NewCells(), port.NewCells(), wplan, 0, port.NewCells(), port.NewCells(), port.NewCells(), watchedGrid, port.NewCells(), pbase)
 	port.CellsDrop(out, 0)
 	port.CellsPush(out, port.CellsLen(frags))
 	port.CellsAppend(out, frags, 0, port.CellsLen(frags))
@@ -2883,6 +2883,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	// producer reads. Answers the page count; `info` gets the pages,
 	// the rounds run, 1 for a settled loop and the state's width.
 	var links *port.Cells = port.NewCells()
+	var pbase *port.Cells = port.NewCells()
 	var results *port.Cells = port.NewCells()
 	var struts *port.Cells = port.NewCells()
 	var pagefrags *port.Cells = port.NewCells()
@@ -3341,6 +3342,8 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	if int32(len(cursorStateV)) > 0 {
 		watchedGrid = pull.PlWatched(cursorState, boxes)
 	}
+	// EW7 (b) (D1918): a block window's page base (`pl-page-base`).
+	pull.PlPageBase(cursorState, round.RdProjectionProgression(brk, broot, mode, dir), pbase)
 	round.RdBandsBegin(hist, hix)
 	for going == 1 {
 		layouts += 1
@@ -3359,7 +3362,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			}
 			for again == 1 {
 				again = 0
-				footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, port.BytesBlob(ptext), pnames, pused, pgroups, pframes, palt, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled, hkeys, hvals, port.NewCells(), fold, folded, coords, geometry, watchedGrid, splits)
+				footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, port.BytesBlob(ptext), pnames, pused, pgroups, pframes, palt, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled, hkeys, hvals, port.NewCells(), fold, folded, coords, geometry, watchedGrid, splits, pbase)
 				if (fold == 1) && (port.CellsLen(folded) > 0) {
 					var reason int32 = pjBatchReason(owned, port.CellsLen(pagefrags), textFinal, layouts, cacheEarly, boxes, kids, nodes, attrs, text, t, rows, lens, imgs, cimg, model, folded, texts, atomics, tstat, tlinks, pframes, pinsets, noteProg, mode, hkeys)
 					var widths *port.Cells = port.NewCells()
@@ -3627,6 +3630,11 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		if pull.PlPages(cursorState, boxes, kids, model, out, port.CellsLen(pagefrags), splits, lbox) == 0 {
 			return 0
 		}
+		// EW7 (b) (D1918): the page base was set where the window's
+		// anchored unit starts, and no page reads a side from insets.
+		if pull.PlBaseCheck(cursorState, pbase, port.CellsLen(pinsets)) == 0 {
+			return 0
+		}
 		// EW7 (a) (D1899): the named strings' exit values at the window's
 		// last committed page, which enter the next window (`mg-carry-out`).
 		margin.MgCarryOut(boxes, kids, nodes, attrs, text, gcx, t, rows, out, port.CellsLen(pagefrags), tsparse, pcarry, cursorState)
@@ -3687,7 +3695,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	port.CellsDrop(placed, 0)
 	port.CellsDrop(windows, 0)
 	if port.CellsLen(folded) > 0 {
-		var foldedProg int32 = round.RdProjectionProgression(brk, broot, mode, dir)
+		var foldedProg int32 = pull.PlProg(cursorState, round.RdProjectionProgression(brk, broot, mode, dir))
 		var patches *port.Cells = port.NewCells()
 		var total int32 = round.RdFpCount(folded)
 		inlinerect.IrBlockPatches(boxes, kids, model, brk, t, rows, geometry, folded, 1, patches)
@@ -3702,7 +3710,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			port.CellsSwap(windows, bandsOut)
 		}
 	} else {
-		var progOut int32 = round.RdProjectionProgression(brk, broot, mode, dir)
+		var progOut int32 = pull.PlProg(cursorState, round.RdProjectionProgression(brk, broot, mode, dir))
 		var occurrences int32 = round.RdFpCount(rplaced)
 		var batchWhy int32 = pjBatchReason(owned, port.CellsLen(pagefrags), textFinal, layouts, cacheEarly, boxes, kids, nodes, attrs, text, t, rows, lens, imgs, cimg, model, rplaced, texts, atomics, tstat, tlinks, pframes, pinsets, progOut, mode, hkeys)
 		if batchWhy == 0 {
@@ -3748,7 +3756,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		round.RdPlacementsIn(frags, links, pagefrags, psizes, model, facts, inline, nextRoom, placed)
 		round.RdPlaceOut(frags, links, noteout, placed)
 		if flow == 1 {
-			var windowProg int32 = round.RdProjectionProgression(brk, broot, mode, dir)
+			var windowProg int32 = pull.PlProg(cursorState, round.RdProjectionProgression(brk, broot, mode, dir))
 			flowpage.FgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, trackIntr, gridcols, tracks, tables, pinsets, windowProg, broot, inline, mode, dir, hkeys, hvals, windows)
 		} else {
 			round.RdLineWindows(frags, placed, lines, heights, model, brk, port.NewCells(), windows)
@@ -3830,7 +3838,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			round.RdPlaceOut(frags, links, oof, placed)
 			if reach > used {
 				if flow == 1 {
-					flowpage.FgPastFrames(cpg, cdt, cdx, cdb, pcache, pgroups, port.BytesBlob(ptext), mode, dir, round.RdProjectionProgression(brk, broot, mode, dir), used, reach, pframes)
+					flowpage.FgPastFrames(cpg, cdt, cdx, cdb, pcache, pgroups, port.BytesBlob(ptext), mode, dir, pull.PlProg(cursorState, round.RdProjectionProgression(brk, broot, mode, dir)), used, reach, pframes)
 				}
 				for port.CellsLen(pagefrags) < reach {
 					port.CellsPush(pagefrags, -1)
@@ -3937,23 +3945,23 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	// D1902: a render whose pages are held lays out its margin boxes
 	// only in its last window, every page's (`mg-held-pass`).
 	if pull.PlHeld(cursorState) == 1 {
-		if margin.MgHeldPass(cpg, cdt, cdx, cdb, pview, port.NewCells(), port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, hmtape, relem, port.CellsLen(pagefrags), mode, dir, round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState) == 0 {
+		if margin.MgHeldPass(cpg, cdt, cdx, cdb, pview, port.NewCells(), port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, hmtape, relem, port.CellsLen(pagefrags), mode, dir, pull.PlDocProg(cursorState, round.RdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState) == 0 {
 			pageref.XpEnd(nodes, text, xsave)
 			return 0
 		}
 	} else {
-		margin.MgPass(cpg, cdt, cdx, cdb, pview, port.NewCells(), port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, port.CellsLen(pagefrags), mode, dir, round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState, pcarry)
+		margin.MgPass(cpg, cdt, cdx, cdb, pview, port.NewCells(), port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, port.CellsLen(pagefrags), mode, dir, pull.PlProg(cursorState, round.RdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState, pcarry)
 	}
 	pjLagMax(bglag, port.CellsAt(mlag, 0))
 	port.CellsDrop(geo, 3*pagectx.PcxGeoStride())
 	// P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),
 	// first, because the page background's painting area IS the
 	// bleed area (3.1): its rectangles grow by the used bleed.
-	margin.MgPageSheeting(cpg, cdt, cdx, cdb, pview, port.CellsLen(pagefrags), round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh, psheet)
+	margin.MgPageSheeting(cpg, cdt, cdx, cdb, pview, port.CellsLen(pagefrags), pull.PlProg(cursorState, round.RdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, psheet)
 	// THE PAGE BACKGROUNDS FIRST (CD21), when any page has one.
 	var pbg *port.Cells = port.NewCells()
 	var bgi int32 = 0
-	margin.MgPageBackgrounds(cpg, cdt, cdx, cdb, pview, t, rows, relem, port.CellsLen(pagefrags), mode, round.RdProjectionProgression(brk, broot, mode, dir), pbg)
+	margin.MgPageBackgrounds(cpg, cdt, cdx, cdb, pview, t, rows, relem, port.CellsLen(pagefrags), mode, pull.PlProg(cursorState, round.RdProjectionProgression(brk, broot, mode, dir)), pbg)
 	pjBleedRects(pbg, psheet, pagectx.PcxPageBgStride(), -1, 2)
 	if port.CellsLen(pbg) > 0 {
 		port.CellsPush(geo, pagectx.PcxPageBgMarker())
@@ -3968,7 +3976,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var pbm *port.Cells = port.NewCells()
 	var bii int32 = 0
 	var mki int32 = 0
-	margin.MgPageBgImages(cpg, cdt, cdx, cdb, pview, t, rows, relem, port.CellsLen(pagefrags), mode, round.RdProjectionProgression(brk, broot, mode, dir), cimg, sizes, lens, root, vw, vh, pbi)
+	margin.MgPageBgImages(cpg, cdt, cdx, cdb, pview, t, rows, relem, port.CellsLen(pagefrags), mode, pull.PlProg(cursorState, round.RdProjectionProgression(brk, broot, mode, dir)), cimg, sizes, lens, root, vw, vh, pbi)
 	// B23: the margin boxes' pictures' keys FIRST, as rows of no page
 	// (-1), so `ep-page-bg-keys` numbers them 0 on (`mg-margin-ids`).
 	for mki < port.CellsLen(mkeys) {
@@ -4020,7 +4028,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	// `target-counter(url, page)` is evaluated at emission.
 	var pvals *port.Cells = port.NewCells()
 	var pvi int32 = 0
-	if margin.MgPageCounterValues(cpg, cdt, cdx, cdb, pview, port.CellsLen(pagefrags), round.RdProjectionProgression(brk, broot, mode, dir), pvals) > 0 {
+	if margin.MgPageCounterValues(cpg, cdt, cdx, cdb, pview, port.CellsLen(pagefrags), pull.PlProg(cursorState, round.RdProjectionProgression(brk, broot, mode, dir)), pvals) > 0 {
 		port.CellsPush(geo, pagectx.PcxPageCountMarker())
 		port.CellsPush(geo, port.CellsLen(pvals))
 		for pvi < port.CellsLen(pvals) {
@@ -4032,7 +4040,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	// when some page box has a border or padding.
 	var pbd *port.Cells = port.NewCells()
 	var bdi int32 = 0
-	if margin.MgPageBorders(cpg, cdt, cdx, cdb, pview, t, rows, relem, port.CellsLen(pagefrags), mode, round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh, pbd) > 0 {
+	if margin.MgPageBorders(cpg, cdt, cdx, cdb, pview, t, rows, relem, port.CellsLen(pagefrags), mode, pull.PlProg(cursorState, round.RdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, pbd) > 0 {
 		port.CellsPush(geo, pagectx.PcxPageBorderMarker())
 		port.CellsPush(geo, port.CellsLen(pbd)/pagectx.PcxPageBorderStride())
 		for bdi < port.CellsLen(pbd) {
@@ -4044,7 +4052,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		var atape *port.Cells = port.NewCells()
 		var combined *port.Cells = port.NewCells()
 		var a int32 = 0
-		footarea.FaTape(cpg, cdt, cdx, cdb, t, rows, relem, arects, pframes, port.CellsLen(pagefrags), mode, dir, round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh, atape)
+		footarea.FaTape(cpg, cdt, cdx, cdb, t, rows, relem, arects, pframes, port.CellsLen(pagefrags), mode, dir, pull.PlProg(cursorState, round.RdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, atape)
 		footpara.FpTapes(atape, footer, port.CellsLen(pagefrags), combined)
 		port.CellsPush(geo, pagectx.PcxFootnoteTapeMarker())
 		port.CellsPush(geo, port.CellsLen(combined))
@@ -4115,7 +4123,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	port.CellsPush(info, port.CellsAt(tstat, textpass.TcStatBroken()))
 	port.CellsPush(info, port.CellsAt(tstat, textpass.TcStatReplayed()))
 	port.CellsPush(info, port.CellsAt(tstat, textpass.TcStatForgot()))
-	port.CellsPush(info, round.RdProjectionProgression(brk, broot, mode, dir))
+	port.CellsPush(info, pull.PlProg(cursorState, round.RdProjectionProgression(brk, broot, mode, dir)))
 	if sliced < 0 {
 		sliced = fragment.FrSlicedCount(frags)
 	}
@@ -4173,8 +4181,8 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		var clean *port.Cells = port.NewCells()
 		var dirty *port.Cells = port.NewCells()
 		var rprog int32 = round.RdProjectionProgression(brk, broot, mode, dir)
-		pjFlowReplay(boxes, kids, nodes, facts, model, brk, lines, intr, heights, cuts, texts, runs, notes, cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, praw, pcache, port.BytesBlob(ptext), pnames, pused, pgroups, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, rprog, broot, inline, nextRoom, mode, dir, atomics, port.NewCells(), clean)
-		pjFlowReplay(boxes, kids, nodes, facts, model, brk, lines, intr, heights, cuts, texts, runs, notes, cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, praw, pcache, port.BytesBlob(ptext), pnames, pused, pgroups, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, rprog, broot, inline, nextRoom, mode, dir, atomics, plan, dirty)
+		pjFlowReplay(boxes, kids, nodes, facts, model, brk, lines, intr, heights, cuts, texts, runs, notes, cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, praw, pcache, port.BytesBlob(ptext), pnames, pused, pgroups, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, rprog, broot, inline, nextRoom, mode, dir, atomics, port.NewCells(), watchedGrid, pbase, clean)
+		pjFlowReplay(boxes, kids, nodes, facts, model, brk, lines, intr, heights, cuts, texts, runs, notes, cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, praw, pcache, port.BytesBlob(ptext), pnames, pused, pgroups, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, rprog, broot, inline, nextRoom, mode, dir, atomics, plan, watchedGrid, pbase, dirty)
 		if pjCellsSame(clean, dirty) == 0 {
 			panic("D1735 oracle: a window laid out with its released boxes poisoned places otherwise")
 		}

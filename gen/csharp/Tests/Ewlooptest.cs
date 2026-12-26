@@ -791,4 +791,242 @@ public static class Ewlooptest {
         Port.AssertEq(LsSplit(2, -1, 1, 0), 0, "a float's link but none live");
         Port.AssertEq(LsSplit(2, -1, 0, 1), 0, "a float live, none with a link");
     }
+    internal static int SideCursor(Port.Cells st, int before, int replay, int skip, int pd) {
+        Pull.PlOpenUnits(st, 2, 1);
+        Port.CellsSet(st, 4, 1);
+        Port.CellsSet(st, 2, before);
+        Port.CellsSet(st, 27, replay);
+        Port.CellsSet(st, 5, skip);
+        Port.CellsSet(st, 6, skip + 6);
+        Port.CellsSet(st, 73, pd + 1);
+        Port.CellsSet(st, 74, 5);
+        return 0;
+    }
+    internal static int SidesAgree(int before, int replay, int skip, int pd, int own) {
+        // 1 when every committed page's side is its document page's.
+        Port.Cells st = Port.NewCells();
+        int p = skip;
+        int ok = 1;
+        SideCursor(st, before, replay, skip, pd);
+        int w = Pull.PlProg(st, own);
+        int off = before - skip;
+        while (p < (skip + 6)) {
+            if (Round.RdPageRight(p, w) != Round.RdPageRight(p + off, pd)) {
+                ok = 0;
+            }
+            p += 1;
+        }
+        return ok;
+    }
+    internal static int SameSide(int a, int b) {
+        if (a == b) {
+            return 1;
+        }
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestAWindowsCommittedPagesTakeTheDocumentsSides() {
+        int pd = 0;
+        int n = 0;
+        while (pd < 4) {
+            int before = 3;
+            while (before < 9) {
+                int skip = 1;
+                while (skip < 4) {
+                    if (SidesAgree(before, 0, skip, pd, 2) == 1) {
+                        n += 1;
+                    }
+                    if (SidesAgree(before, 1, skip, pd, 1) == 1) {
+                        n += 1;
+                    }
+                    skip += 1;
+                }
+                before += 1;
+            }
+            pd += 1;
+        }
+        Port.AssertEq(n, 4 * (6 * (3 * 2)), "every offset, either direction, with and without a leading slot");
+        // And the window's own numbering would put some page on the other side.
+        Port.Cells s2 = Port.NewCells();
+        SideCursor(s2, 4, 0, 1, 0);
+        Port.AssertEq(Round.RdPageRight(1, 2), Round.RdPageRight(4, 0), "an odd offset the window's own slot happens to fix");
+        SideCursor(s2, 5, 0, 1, 0);
+        Port.AssertEq(SameSide(Round.RdPageRight(1, 2), Round.RdPageRight(5, 0)), 0, "an even one it does not");
+        Port.AssertEq(Round.RdPageRight(1, Pull.PlProg(s2, 2)), Round.RdPageRight(5, 0), "the carried progression does");
+        Port.Cells s3 = Port.NewCells();
+        SideCursor(s3, 5, 0, 1, 1);
+        Port.CellsSet(s3, 4, 0);
+        Port.AssertEq(Pull.PlProg(s3, 2), 2, "a window from the document's start keeps its own");
+        SideCursor(s3, 5, 0, 1, 1);
+        Port.CellsSet(s3, 74, 0);
+        Port.AssertEq(Pull.PlProg(s3, 2), 2, "as does one no unit was anchored in");
+        Port.AssertEq(Pull.PlDocProg(s3, 2), 1, "the document's progression is the first window's");
+    }
+    [Xunit.Fact]
+    public static void TestThePageBaseIsTheAnchorsDocumentPage() {
+        Port.Cells st = Port.NewCells();
+        Port.Cells pb = Port.NewCells();
+        Pull.PlOpenUnits(st, 2, 1);
+        Port.AssertEq(Pull.PlPageBase(st, 3, pb), 1, "a window from the document's start");
+        Port.AssertEq(Port.CellsAt(pb, 0), -1, "anchors at no unit");
+        Port.AssertEq(Port.CellsAt(pb, 2), 3, "and its progression is the document's");
+        Port.AssertEq(Pull.PlDocProg(st, 0), 3, "which the cursor keeps");
+        Port.CellsSet(st, 4, 1);
+        Port.CellsSet(st, 2, 11);
+        Port.CellsSet(st, 27, 2);
+        Port.CellsSet(st, 74, 8);
+        Port.CellsSet(st, 75, 2);
+        Port.CellsSet(st, 76, 1);
+        Port.CellsSet(st, 77, -1);
+        Pull.PlPageBase(st, 0, pb);
+        Port.AssertEq(Port.CellsAt(pb, 0), 7, "the anchored box");
+        Port.AssertEq(Port.CellsAt(pb, 1), 9, "eleven pages committed less two laid out again");
+        Port.AssertEq(Port.CellsAt(pb, 2), 3, "the document's progression, not this window's");
+        Port.AssertEq(Port.CellsAt(pb, 3), 2, "two levels of groups");
+        Port.AssertEq(Port.CellsAt(pb, 4), 1, "the root's group opened on page 1");
+        Port.AssertEq(Port.CellsLen(pb), 6, "and the spine's none");
+        Port.Cells st2 = Port.NewCells();
+        Port.Cells pb2 = Port.NewCells();
+        Pull.PlOpenUnits(st2, 1, 1);
+        Port.AssertEq(Pull.PlPageBase(st2, 0, pb2), 0, "a table's rows take no page base");
+        Port.AssertEq(Port.CellsLen(pb2), 0, "an empty one");
+    }
+    [Xunit.Fact]
+    public static void TestTheBaseIsSetWhereTheAnchoredUnitBeginsWhole() {
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells kids = Port.NewCells();
+        Port.Cells lines = Port.NewCells();
+        Port.Cells splits = Port.NewCells();
+        Port.Cells pb = Port.NewCells();
+        TkTree(boxes, kids, lines);
+        Port.CellsPush(pb, 2);
+        Port.CellsPush(pb, 9);
+        Port.CellsPush(pb, 0);
+        Port.CellsPush(pb, 0);
+        // Records: page 4 starts at the spine's child 1 (box 2) whole, page
+        // 5 inside it, page 6 at child 2 (box 3) whole.
+        Port.CellsPush(splits, 4);
+        Port.CellsPush(splits, 1);
+        Port.CellsPush(splits, 2);
+        Port.CellsPush(splits, 0);
+        Port.CellsPush(splits, 5);
+        Port.CellsPush(splits, 1);
+        Port.CellsPush(splits, 0);
+        Port.CellsPush(splits, 1);
+        Port.CellsPush(splits, 1);
+        Port.CellsPush(splits, 0);
+        Port.CellsPush(splits, 6);
+        Port.CellsPush(splits, 2);
+        Port.CellsPush(splits, 1);
+        Port.CellsPush(splits, 0);
+        Port.AssertEq(Pull.PlBaseAnchor(boxes, kids, splits, 0, 0, pb), 1, "box 2 begun whole");
+        Port.AssertEq(Pull.PlBaseAnchor(boxes, kids, splits, 4, 0, pb), 0, "a page inside it");
+        Port.AssertEq(Pull.PlBaseAnchor(boxes, kids, splits, 10, 0, pb), 0, "another unit");
+        Port.CellsSet(pb, 0, -1);
+        Port.AssertEq(Pull.PlBaseAnchor(boxes, kids, splits, 0, 0, pb), 0, "no anchor, no base");
+    }
+    [Xunit.Fact]
+    public static void TestTheSkeletonsGroupsCrossTheCut() {
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells kids = Port.NewCells();
+        Port.Cells lines = Port.NewCells();
+        Port.Cells path = Port.NewCells();
+        Port.Cells gstart = Port.NewCells();
+        Port.Cells pb = Port.NewCells();
+        Port.Cells st = Port.NewCells();
+        Port.Cells g2 = Port.NewCells();
+        TkTree(boxes, kids, lines);
+        Port.AssertEq(Pull.PlSpinePath(boxes, kids, 0, 7, path), 4, "root, unit 3, 6, 7");
+        Port.AssertEq(Port.CellsAt(path, 1), 3, "through unit 3");
+        Port.AssertEq(Port.CellsAt(path, 3), 7, "down to the spine");
+        Port.AssertEq(Pull.PlSpinePath(boxes, kids, 2, 7, path), 0, "not under box 2");
+        Pull.PlSpinePath(boxes, kids, 0, 7, path);
+        Port.CellsFill(gstart, 15, -1);
+        Port.CellsSet(gstart, 3, 2);
+        Port.CellsSet(gstart, 6, 5);
+        Port.CellsSet(gstart, 4, 9);
+        Port.CellsPush(pb, 1);
+        Port.CellsPush(pb, 0);
+        Port.CellsPush(pb, 0);
+        Port.CellsPush(pb, 0);
+        Pull.PlGroupsOut(path, gstart, 3, pb);
+        Port.AssertEq(Port.CellsAt(pb, 4), 3, "the anchored unit's page");
+        Port.AssertEq(Port.CellsAt(pb, 5), 4, "four levels");
+        Port.AssertEq(Port.CellsAt(pb, 7), 2, "unit 3's group opened on page 2");
+        Port.AssertEq(Port.CellsAt(pb, 8), 5, "box 6's on page 5");
+        Port.AssertEq(Port.CellsAt(pb, 6), -1, "the root's none");
+        // The cursor takes those that opened by its last committed page.
+        Pull.PlOpenUnits(st, 2, 1);
+        Port.CellsSet(st, 4, 1);
+        Port.CellsSet(st, 2, 4);
+        Port.CellsSet(st, 5, 3);
+        Port.CellsSet(st, 6, 4);
+        Port.CellsSet(st, 27, 0);
+        Port.AssertEq(Pull.PlBaseCheck(st, pb, 0), 1, "the base holds");
+        Port.AssertEq(Port.CellsAt(st, 84), 4, "four levels for the next window");
+        Port.AssertEq(Port.CellsAt(st, 86), 2, "page 2: before page 5, the last");
+        Port.AssertEq(Port.CellsAt(st, 87), -1, "page 5: not yet open in the document");
+        Port.CellsSet(st, 5, 3);
+        Port.CellsSet(st, 6, 4);
+        Port.CellsSet(st, 7, 1);
+        Pull.PlUnitAdvance(st, 0);
+        Port.AssertEq(Port.CellsAt(st, 75), 4, "a commit moves them down");
+        Port.AssertEq(Port.CellsAt(st, 77), 2, "to the cells the next window reads");
+        // The next window: its own boxes' starts are the document's.
+        Port.CellsFill(g2, 15, -1);
+        Port.CellsSet(g2, 3, 1);
+        Port.CellsSet(g2, 6, 1);
+        Port.CellsDrop(pb, 0);
+        Port.CellsPush(pb, 1);
+        Port.CellsPush(pb, 0);
+        Port.CellsPush(pb, 0);
+        Port.CellsPush(pb, 4);
+        Port.CellsPush(pb, -1);
+        Port.CellsPush(pb, 2);
+        Port.CellsPush(pb, -1);
+        Port.CellsPush(pb, 0);
+        Port.AssertEq(Pull.PlGroupsAnchor(path, pb, g2), 4, "four levels taken");
+        Port.AssertEq(Port.CellsAt(g2, 3), 2, "the document's page, not the window's 1");
+        Port.AssertEq(Port.CellsAt(g2, 6), -1, "not open in the document: it opens again");
+        Port.AssertEq(Port.CellsAt(g2, 4), -1, "a box off the path as it was");
+        Port.CellsSet(pb, 3, 3);
+        Port.CellsSet(g2, 3, 1);
+        Port.AssertEq(Pull.PlGroupsAnchor(path, pb, g2), 0, "another path's levels are not taken");
+        Port.AssertEq(Port.CellsAt(g2, 3), 1, "and nothing changes");
+    }
+    [Xunit.Fact]
+    public static void TestABaseThatDoesNotHoldDeclines() {
+        Port.Cells st = Port.NewCells();
+        Port.Cells pb = Port.NewCells();
+        Pull.PlOpenUnits(st, 2, 1);
+        Port.CellsSet(st, 4, 1);
+        Port.CellsSet(st, 2, 4);
+        Port.CellsSet(st, 5, 3);
+        Port.CellsSet(st, 6, 5);
+        Port.CellsSet(st, 27, 1);
+        Port.CellsPush(pb, 1);
+        Port.CellsPush(pb, 0);
+        Port.CellsPush(pb, 0);
+        Port.CellsPush(pb, 0);
+        Port.CellsPush(pb, 2);
+        Port.CellsPush(pb, 0);
+        Port.AssertEq(Pull.PlBaseCheck(st, pb, 0), 1, "anchored on page 2, one page replayed: commits from 3");
+        Port.AssertEq(Pull.PlBaseCheck(st, pb, 1), 0, "page insets by side");
+        Port.AssertEq(Pull.PlReason(st), Pull.PlInsetsRefused(), "refused");
+        Port.CellsSet(pb, 4, 1);
+        Port.AssertEq(Pull.PlBaseCheck(st, pb, 0), 0, "anchored elsewhere than it commits from");
+        Port.AssertEq(Pull.PlReason(st), Pull.PlBaseMissed(), "missed");
+        Port.CellsSet(pb, 4, -1);
+        Port.AssertEq(Pull.PlBaseCheck(st, pb, 0), 0, "never anchored");
+        Port.CellsDrop(pb, 4);
+        Port.AssertEq(Pull.PlBaseCheck(st, pb, 0), 0, "nothing found");
+        Port.CellsPush(pb, 2);
+        Port.CellsPush(pb, -1);
+        Port.AssertEq(Pull.PlBaseCheck(st, pb, 0), 0, "a spine deeper than the groups carried");
+        Port.CellsSet(st, 4, 0);
+        Port.CellsSet(pb, 5, 0);
+        Port.CellsSet(pb, 4, -1);
+        Port.AssertEq(Pull.PlBaseCheck(st, pb, 3), 1, "a window from the document's start numbers as the document");
+        Port.AssertEq(Pull.PlBaseCheck(st, Port.NewCells(), 3), 1, "and a render with no base holds");
+    }
 }

@@ -593,6 +593,9 @@ internal static class Eagerwin {
     public static int EwUnitCarried() {
         return ErFloat();
     }
+    public static int EwUnitPaged() {
+        return ErPage();
+    }
     public static int EwReasons(Port.Cells tree, Port.Cells sums, int spine, Port.Cells units, Port.Cells skel, int doc, int window, int windows, Port.Cells @out) {
         // Each unit's reasons and weight into `units`; `out` the union of
         // the units' reasons, the skeleton's, the document's, and the
@@ -639,6 +642,7 @@ internal static class Eagerwin {
             // EW7 (c) (D1908, D1920): an in-flow float in a unit is carried
             // across a cut (`ew-unit-carried`); one in the skeleton is not.
             why &= -1 - EwUnitCarried();
+            why &= -1 - EwUnitPaged();
             Port.CellsSet(units, ub + 2, why);
             Port.CellsSet(units, ub + 3, w);
             all |= why;
@@ -650,9 +654,6 @@ internal static class Eagerwin {
         }
         if (total < (window * windows)) {
             dw |= ErSmall();
-        }
-        if ((doc & EdPageSides()) > 0) {
-            dw |= ErPage();
         }
         if ((doc & EdTagged()) > 0) {
             dw |= ErStructure();

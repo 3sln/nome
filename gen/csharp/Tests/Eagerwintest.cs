@@ -477,7 +477,9 @@ public static class Eagerwintest {
         Port.AssertEq(Feature(Eagerwin.EbPageFloat(), 3), Eagerwin.ErPageFloat(), "a page float or footnote");
         Port.AssertEq(Feature(Eagerwin.EbFloat(), 3), 0, "an in-flow float is carried, no page declared (EW7 (c), D1920)");
         Port.AssertEq(Feature(Eagerwin.EbStrings(), 3), Eagerwin.ErStrings(), "string-set, running or bookmark");
-        Port.AssertEq(Feature(Eagerwin.EbPage(), 3), Eagerwin.ErPage(), "a named page");
+        // EW7 (b) (D1918): a unit's named page or spread break is carried.
+        Port.AssertEq(Feature(Eagerwin.EbPage(), 3), 0, "a named page or a spread break in a unit (EW7 (b))");
+        Port.AssertEq(Feature(Eagerwin.EbPage() + Eagerwin.EbForm(), 3), Eagerwin.ErStructure(), "and lifts nothing else beside it");
         Port.AssertEq(Feature(Eagerwin.EbForm(), 3), Eagerwin.ErStructure(), "a form control");
         Port.AssertEq(Feature(Eagerwin.EbContainer(), 3), Eagerwin.ErContainer(), "a query container");
         Port.AssertEq(Feature(Eagerwin.EbFlow(), 3), Eagerwin.ErFlow(), "a line clamp or a root block-start margin");
@@ -608,8 +610,11 @@ public static class Eagerwintest {
         Book(tt, 10, -1, 0);
         Census(tt, sums, units, skel, @out, Eagerwin.EdNotOwned(), 10000, 0);
         Port.AssertEq(Port.CellsAt(@out, 2), Eagerwin.ErNotOwned(), "a document a caller keeps");
+        // EW7 (b) (D1918): `:left`, `:right`, `:blank` and `:nth()` rules
+        // select by the document's page in every window: no reason.
         Census(tt, sums, units, skel, @out, Eagerwin.EdPageSides(), 10000, 0);
-        Port.AssertEq(Port.CellsAt(@out, 2), Eagerwin.ErPage(), "page side, blank or nth selectors");
+        Port.AssertEq(Port.CellsAt(@out, 2), 0, "page side, blank or nth selectors (EW7 (b))");
+        Port.AssertEq(Eagerwin.EwAdmits(@out), 1, "and the document is admitted");
         Census(tt, sums, units, skel, @out, Eagerwin.EdTagged(), 10000, 0);
         Port.AssertEq(Port.CellsAt(@out, 2), Eagerwin.ErStructure(), "tagged output");
         Census(tt, sums, units, skel, @out, 0, 10000, 0);

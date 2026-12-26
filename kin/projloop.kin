@@ -23,7 +23,7 @@
 ;; And the page-margin boxes' tape (D1110), from the cascade's `@page`
 ;; candidates and kept texts, appended to the page geometry rows `geo`.
 (ns nome.projloop
-  (:require [nome.pull :refer [pl-subtree-marked pl-measure pl-pages pl-phase pl-layout-feedback pl-watched pl-named pl-plain-cut pl-plain-force pl-held]] [nome.formlayout :refer [fl-resolve]]
+  (:require [nome.pull :refer [pl-subtree-marked pl-measure pl-pages pl-phase pl-layout-feedback pl-watched pl-named pl-plain-cut pl-plain-force pl-held pl-page-base pl-base-check pl-prog pl-doc-prog]] [nome.formlayout :refer [fl-resolve]]
             [nome.fragment :refer [fr-sliced-count fr-box-state fr-is-complete fr-band-out]]
             [nome.stickyposition :refer [sp-resolve]]
             [nome.modelmeta :refer [mm-row-count]]
@@ -2076,7 +2076,7 @@
                            ^Cells gridcols ^Cells track-intr ^I32 tracks ^I32 tables ^Cells pinsets
                            ^I32 pfirst ^I32 pvary ^I32 relem ^I32 root ^I32 vw ^I32 vh
                            ^I32 prog ^I32 broot ^I32 inline ^I32 next-room ^I32 mode ^I32 dir
-                           ^Cells atomics ^Cells wplan ^:mut ^Cells out]
+                           ^Cells atomics ^Cells wplan ^I32 watched-grid ^:mut ^Cells pbase ^:mut ^Cells out]
   (let [^Cells frags (new-cells) ^Cells links (new-cells) ^Cells pagefrags (new-cells)
         ^Cells pages (new-cells) ^Cells state (new-cells) ^Cells psizes (new-cells)
         ^Cells rfacts (new-cells) ^Cells rmodel (new-cells) ^Cells rheights (new-cells)
@@ -2092,7 +2092,7 @@
             (new-cells) (new-cells) (new-cells) (new-cells) praw pcache ptext pnames pused
             pgroups (new-cells) (new-cells) (new-cells) gridcols track-intr tracks tables pinsets pfirst pvary relem root vw vh
             prog broot inline next-room mode dir atomics (new-cells) (new-cells) (new-cells) wplan
-            0 (new-cells) (new-cells) (new-cells) -1 (new-cells))
+            0 (new-cells) (new-cells) (new-cells) watched-grid (new-cells) pbase)
     (cells-drop out 0)
     (cells-push out (cells-len frags)) (cells-append out frags 0 (cells-len frags))
     (cells-push out (cells-len pagefrags)) (cells-append out pagefrags 0 (cells-len pagefrags))
@@ -2280,6 +2280,7 @@
   (comment "producer reads. Answers the page count; `info` gets the pages,")
   (comment "the rounds run, 1 for a settled loop and the state's width.")
   (let [^Cells links (new-cells)
+        ^Cells pbase (new-cells)
         ^Cells results (new-cells)
         ^Cells struts (new-cells)
         ^Cells pagefrags (new-cells)
@@ -2681,6 +2682,8 @@
         (cells-swap runs stream) (cells-release stream) (cells-trim runs)
         (set encoded 1)))
     (if (> (cells-len cursor-state) 0) (set watched-grid (pl-watched cursor-state boxes)))
+    (comment "EW7 (b) (D1918): a block window's page base (`pl-page-base`).")
+    (pl-page-base cursor-state (rd-projection-progression brk broot mode dir) pbase)
     (rd-bands-begin hist hix)
     (while (== going 1)
       (do (set layouts (+ layouts 1))
@@ -2703,7 +2706,7 @@
                       footer flinks fanchors funi praw pcache (bytes-blob ptext) pnames pused
                       pgroups pframes palt pbudget gridcols track-intr tracks tables pinsets pfirst pvary relem root vw vh
                       note-prog broot inline next-room mode dir atomics fcalled hkeys hvals (new-cells)
-                      fold folded coords geometry watched-grid splits)
+                      fold folded coords geometry watched-grid splits pbase)
                     (if (and (== fold 1) (> (cells-len folded) 0))
                       (let [^I32 reason (pj-batch-reason owned (cells-len pagefrags) text-final layouts cache-early
                                          boxes kids nodes attrs text t rows lens imgs cimg model folded texts atomics
@@ -2938,6 +2941,9 @@
             (pj-link-boxes boxes kids model tlinks lbox)
             (if (== (pl-pages cursor-state boxes kids model out (cells-len pagefrags) splits lbox) 0)
               (return 0)))
+          (comment "EW7 (b) (D1918): the page base was set where the window's")
+          (comment "anchored unit starts, and no page reads a side from insets.")
+          (if (== (pl-base-check cursor-state pbase (cells-len pinsets)) 0) (return 0))
           (comment "EW7 (a) (D1899): the named strings' exit values at the window's")
           (comment "last committed page, which enter the next window (`mg-carry-out`).")
           (mg-carry-out boxes kids nodes attrs text gcx t rows out (cells-len pagefrags) tsparse
@@ -2972,7 +2978,7 @@
     (cells-drop placed 0)
     (cells-drop windows 0)
     (if (> (cells-len folded) 0)
-      (let [^I32 folded-prog (rd-projection-progression brk broot mode dir)
+      (let [^I32 folded-prog (pl-prog cursor-state (rd-projection-progression brk broot mode dir))
             ^Cells patches (new-cells) ^I32 total (rd-fp-count folded)]
         (ir-block-patches boxes kids model brk t rows geometry folded 1 patches)
         (pj-batches boxes kids facts praw model pframes lines heights brk track-intr gridcols
@@ -2984,7 +2990,7 @@
         (if (== (rn-bg-oracle) 0)
           (do (cells-swap placed directory) (cells-swap frags shapes-out)
               (cells-swap windows bands-out))))
-      (let [^I32 prog-out (rd-projection-progression brk broot mode dir)
+      (let [^I32 prog-out (pl-prog cursor-state (rd-projection-progression brk broot mode dir))
             ^I32 occurrences (rd-fp-count rplaced)
             ^I32 batch-why (pj-batch-reason owned (cells-len pagefrags) text-final layouts cache-early
                               boxes kids nodes attrs text t rows lens imgs cimg model rplaced texts atomics
@@ -3019,7 +3025,7 @@
         (rd-placements-in frags links pagefrags psizes model facts inline next-room placed)
         (rd-place-out frags links noteout placed)
         (if (== flow 1)
-          (let [^I32 window-prog (rd-projection-progression brk broot mode dir)]
+          (let [^I32 window-prog (pl-prog cursor-state (rd-projection-progression brk broot mode dir))]
             (fg-windows boxes kids facts praw model pframes placed frags lines heights brk track-intr gridcols tracks tables
                         pinsets window-prog broot inline mode dir hkeys hvals windows))
           (do (rd-line-windows frags placed lines heights model brk (new-cells) windows)
@@ -3111,7 +3117,7 @@
                 (if (> reach used)
                   (do (if (== flow 1)
                         (fg-past-frames cpg cdt cdx cdb pcache pgroups (bytes-blob ptext) mode dir
-                                        (rd-projection-progression brk broot mode dir)
+                                        (pl-prog cursor-state (rd-projection-progression brk broot mode dir))
                                         used reach pframes))
                       (while (< (cells-len pagefrags) reach)
                         (cells-push pagefrags -1))
@@ -3190,13 +3196,13 @@
         (if (== (mg-held-pass cpg cdt cdx cdb pview (new-cells) (new-cells) boxes kids nodes attrs
                               text pgen pimg imgs gcx out sizes lens t rows faces fdesc
                               fspan uni mtape hmtape relem (cells-len pagefrags) mode dir
-                              (rd-projection-progression brk broot mode dir) root vw vh cimg mkeys
+                              (pl-doc-prog cursor-state (rd-projection-progression brk broot mode dir)) root vw vh cimg mkeys
                               tsparse mlag cursor-state) 0)
           (do (xp-end nodes text xsave) (return 0)))
         (mg-pass cpg cdt cdx cdb pview (new-cells) (new-cells) boxes kids nodes attrs
                  text pgen pimg imgs gcx out sizes lens t rows faces fdesc
                  fspan uni mtape relem (cells-len pagefrags) mode dir
-                 (rd-projection-progression brk broot mode dir) root vw vh cimg mkeys
+                 (pl-prog cursor-state (rd-projection-progression brk broot mode dir)) root vw vh cimg mkeys
                  tsparse mlag cursor-state pcarry))
       (pj-lag-max bglag (cells-at mlag 0))
       (cells-drop geo (* 3 (pcx-geo-stride)))
@@ -3204,11 +3210,11 @@
       (comment "first, because the page background's painting area IS the")
       (comment "bleed area (3.1): its rectangles grow by the used bleed.")
       (mg-page-sheeting cpg cdt cdx cdb pview (cells-len pagefrags)
-                        (rd-projection-progression brk broot mode dir) root vw vh psheet)
+                        (pl-prog cursor-state (rd-projection-progression brk broot mode dir)) root vw vh psheet)
       (comment "THE PAGE BACKGROUNDS FIRST (CD21), when any page has one.")
       (let [^Cells pbg (new-cells) ^:mut ^I32 bgi 0]
         (mg-page-backgrounds cpg cdt cdx cdb pview t rows relem (cells-len pagefrags) mode
-                             (rd-projection-progression brk broot mode dir) pbg)
+                             (pl-prog cursor-state (rd-projection-progression brk broot mode dir)) pbg)
         (pj-bleed-rects pbg psheet (pcx-page-bg-stride) -1 2)
         (if (> (cells-len pbg) 0)
           (do (cells-push geo (pcx-page-bg-marker)) (cells-push geo (cells-len pagefrags))
@@ -3217,7 +3223,7 @@
       (comment "AND THEIR IMAGES (CD29), a section of their own after them.")
       (let [^Cells pbi (new-cells) ^Cells pbm (new-cells) ^:mut ^I32 bii 0 ^:mut ^I32 mki 0]
         (mg-page-bg-images cpg cdt cdx cdb pview t rows relem (cells-len pagefrags) mode
-                           (rd-projection-progression brk broot mode dir) cimg sizes lens root vw vh pbi)
+                           (pl-prog cursor-state (rd-projection-progression brk broot mode dir)) cimg sizes lens root vw vh pbi)
         (comment "B23: the margin boxes' pictures' keys FIRST, as rows of no page")
         (comment "(-1), so `ep-page-bg-keys` numbers them 0 on (`mg-margin-ids`).")
         (while (< mki (cells-len mkeys))
@@ -3250,7 +3256,7 @@
       (comment "`target-counter(url, page)` is evaluated at emission.")
       (let [^Cells pvals (new-cells) ^:mut ^I32 pvi 0]
         (if (> (mg-page-counter-values cpg cdt cdx cdb pview (cells-len pagefrags)
-                                       (rd-projection-progression brk broot mode dir) pvals) 0)
+                                       (pl-prog cursor-state (rd-projection-progression brk broot mode dir)) pvals) 0)
           (do (cells-push geo (pcx-page-count-marker))
               (cells-push geo (cells-len pvals))
               (while (< pvi (cells-len pvals))
@@ -3259,7 +3265,7 @@
       (comment "when some page box has a border or padding.")
       (let [^Cells pbd (new-cells) ^:mut ^I32 bdi 0]
         (if (> (mg-page-borders cpg cdt cdx cdb pview t rows relem (cells-len pagefrags) mode
-                                (rd-projection-progression brk broot mode dir) root vw vh pbd) 0)
+                                (pl-prog cursor-state (rd-projection-progression brk broot mode dir)) root vw vh pbd) 0)
           (do (cells-push geo (pcx-page-border-marker))
               (cells-push geo (quot (cells-len pbd) (pcx-page-border-stride)))
               (while (< bdi (cells-len pbd))
@@ -3267,7 +3273,7 @@
       (if (== flow 1)
         (let [^Cells atape (new-cells) ^Cells combined (new-cells) ^:mut ^I32 a 0]
           (fa-tape cpg cdt cdx cdb t rows relem arects pframes (cells-len pagefrags)
-                   mode dir (rd-projection-progression brk broot mode dir)
+                   mode dir (pl-prog cursor-state (rd-projection-progression brk broot mode dir))
                    root vw vh atape)
           (fp-tapes atape footer (cells-len pagefrags) combined)
           (cells-push geo (pcx-footnote-tape-marker))
@@ -3317,7 +3323,7 @@
     (cells-push info (cells-at tstat (tc-stat-broken)))
     (cells-push info (cells-at tstat (tc-stat-replayed)))
     (cells-push info (cells-at tstat (tc-stat-forgot)))
-    (cells-push info (rd-projection-progression brk broot mode dir))
+    (cells-push info (pl-prog cursor-state (rd-projection-progression brk broot mode dir)))
     (if (< sliced 0) (set sliced (fr-sliced-count frags)))
     (cells-push info sliced)
     (let [^I32 nm (tf-missing-listed tmemo) ^:mut ^I32 mi 0]
@@ -3363,12 +3369,12 @@
                           cpg cdt cdx cdb t rows share attrs text wmd imgs pgen pimg faces fdesc fspan
                           praw pcache (bytes-blob ptext) pnames pused pgroups gridcols track-intr tracks tables
                           pinsets pfirst pvary relem root vw vh rprog broot inline next-room mode dir
-                          atomics (new-cells) clean)
+                          atomics (new-cells) watched-grid pbase clean)
           (pj-flow-replay boxes kids nodes facts model brk lines intr heights cuts texts runs notes
                           cpg cdt cdx cdb t rows share attrs text wmd imgs pgen pimg faces fdesc fspan
                           praw pcache (bytes-blob ptext) pnames pused pgroups gridcols track-intr tracks tables
                           pinsets pfirst pvary relem root vw vh rprog broot inline next-room mode dir
-                          atomics plan dirty)
+                          atomics plan watched-grid pbase dirty)
           (if (== (pj-cells-same clean dirty) 0)
             (panic "D1735 oracle: a window laid out with its released boxes poisoned places otherwise"))))
       (if (> (cells-len plan) 0)

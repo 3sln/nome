@@ -1144,10 +1144,16 @@ func FlAltStride() int32 {
 	return 2 + pagectx.PcxGeoStride()
 }
 
-func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, share *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pgroups *port.Cells, pframes *port.Cells, palt *port.Cells, pbudget *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, insets *port.Cells, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32, atomics *port.Cells, fcalled *port.Cells, hkeys *port.Cells, hvals *port.Cells, wplan *port.Cells, fold int32, index *port.Cells, coords *port.Cells, geometry *port.Cells, watchedGrid int32, splits *port.Cells) int32 {
+func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, share *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pgroups *port.Cells, pframes *port.Cells, palt *port.Cells, pbudget *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, insets *port.Cells, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32, atomics *port.Cells, fcalled *port.Cells, hkeys *port.Cells, hvals *port.Cells, wplan *port.Cells, fold int32, index *port.Cells, coords *port.Cells, geometry *port.Cells, watchedGrid int32, splits *port.Cells, pbase *port.Cells) int32 {
 	cutsV := cuts.V
 	wplanV := wplan.V
+	// EW7 (b) (D1918): `pbase` is a block window's page base
+	// (`pl-page-base`), empty for every other flow; the page the anchored
+	// unit starts on and the spine path's page groups (D1919) are
+	// appended to it (`pl-groups-out`).
 	port.CellsDrop(splits, 0)
+	var bin int32 = pull.PlBaseIn(pbase)
+	port.CellsDrop(pbase, bin)
 	port.CellsDrop(frags, 0)
 	port.CellsDrop(links, 0)
 	port.CellsDrop(pagefrags, 0)
@@ -1277,9 +1283,18 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	var done int32 = 0
 	var prevmark int32 = 0
 	var nprev int32 = 0
+	var vbase int32 = 0
+	var vprog int32 = prog
+	var lastrec int32 = -1
+	var anchored int32 = 0
+	var anchorPage int32 = -1
+	var gpath *port.Cells = port.NewCells()
 	var n int32 = footnote.FnRecordCount(records)
 	if n > 0 {
 		flIndex(records, 7, boxtree.BxCount(boxes), noteHeads, noteNext)
+	}
+	if (port.CellsLen(pbase) > 0) && (watchedGrid < -1) {
+		pull.PlSpinePath(boxes, kids, root, -2-watchedGrid, gpath)
 	}
 	// D1734: a footnote's costs read the source's margins, so a flow
 	// that lays one out keeps the source dense.
@@ -1346,17 +1361,30 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		var page int32 = port.CellsLen(pagefrags)
 		var name int32 = lastName
 		var pageCpg *port.Cells = port.NewCells()
+		// EW7 (b) (D1918): from the page a block window's anchored unit
+		// starts on, its pages select their `@page` rules, `:nth()` and
+		// blank pages by the document's number and progression (`vp`,
+		// `vprog`); before it, by the window's own, as every other flow.
+		if (anchored == 0) && (pull.PlBaseAnchor(boxes, kids, splits, lastrec, -2-watchedGrid, pbase) == 1) {
+			anchored = 1
+			vbase = port.CellsAt(pbase, 1) - page
+			vprog = port.CellsAt(pbase, 2)
+			anchorPage = page
+			// D1919: the skeleton's page groups as the document opened them.
+			pull.PlGroupsAnchor(gpath, pbase, gstart)
+		}
 		if done == 0 {
 			name = flSrcPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, mainModel, lent, root)
 		}
-		name = flSrcNth(cpg, boxes, kids, ptext, pnames, lines, tokens, model, mainModel, lent, root, pgroups, gstart, page, 1, 0, name)
-		flowpage.FgVensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, name, vcache)
+		name = flSrcNth(cpg, boxes, kids, ptext, pnames, lines, tokens, model, mainModel, lent, root, pgroups, gstart, page+vbase, 1, 0, name)
+		flowpage.FgVensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, vprog, name, vcache)
 		pagenames.PnContext(cpg, name, pageCpg)
-		var pw int32 = flowpage.FgVcell(cpg, pcache, vcache, name, page, prog, pagectx.PcxGeoInlineField(mode))
-		var ph int32 = flowpage.FgVcell(cpg, pcache, vcache, name, page, prog, pagectx.PcxGeoRoomField(mode))
+		var vp int32 = page + vbase
+		var pw int32 = flowpage.FgVcell(cpg, pcache, vcache, name, vp, vprog, pagectx.PcxGeoInlineField(mode))
+		var ph int32 = flowpage.FgVcell(cpg, pcache, vcache, name, vp, vprog, pagectx.PcxGeoRoomField(mode))
 		var pageRoom int32 = blocklayout.BlFragmentRoom(ph)
-		var side int32 = flowpage.FgPageSide(insets, page, prog)
-		var styled int32 = FlAreaStyle(amemo, name, pageCpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo)
+		var side int32 = flowpage.FgPageSide(insets, vp, vprog)
+		var styled int32 = FlAreaStyle(amemo, name, pageCpg, cdt, cdx, cdb, t, rows, rel, vp, vprog, pw, ph, font, vw, vh, ainfo)
 		var overhead int32 = footarea.FaOverhead(ainfo)
 		var aw int32 = port.CellsAt(ainfo, 0)
 		var limit int32 = lu.LuMin(ph, footarea.FaLimit(ainfo, ph, 1-done))
@@ -1494,7 +1522,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		built = 0
 		port.CellsPush(sizes, pw)
 		port.CellsPush(sizes, ph)
-		flowpage.FgVframe(cpg, pcache, vcache, name, page, prog, pframes)
+		flowpage.FgVframe(cpg, pcache, vcache, name, vp, vprog, pframes)
 		var want int32 = 0
 		if done == 0 {
 			if n > 0 {
@@ -1629,6 +1657,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 						// the path below that child with its consumed sizes.
 						// EW7 (c) (D1908): and the floats live beside the path.
 						if watchedGrid < -1 {
+							lastrec = port.CellsLen(splits)
 							pull.PlTokenPush(boxes, kids, lines, tokens, brk, -2-watchedGrid, page+1, splits)
 							pull.PlTokenFloats(boxes, kids, lines, tokens, -2-watchedGrid, splits)
 						}
@@ -1750,18 +1779,34 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		}
 		if done == 0 {
 			var lead int32 = round.RdLeadBlanks(brk, root, round.RdProgression(mode, dir))
-			if flSrcBlank(boxes, kids, brk, tokens, model, mainModel, lent, root, (page+1)+lead, round.RdProgression(mode, dir)) == 1 {
+			var lprog int32 = round.RdProgression(mode, dir)
+			// EW7 (b) (D1918): the side the next page has is the document's
+			// once the window's pages are numbered as the document's.
+			if anchored == 1 {
+				lead = vprog / 2
+				lprog = vprog % 2
+			}
+			if flSrcBlank(boxes, kids, brk, tokens, model, mainModel, lent, root, ((page+vbase)+1)+lead, lprog) == 1 {
 				var blank int32 = port.CellsLen(pagefrags)
+				var vblank int32 = blank + vbase
 				var inked int32 = FlFixedInk(boxes, kids, nodes, t, rows, text, imgs)
 				var pendingName int32 = flSrcPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, mainModel, lent, root)
-				var nextName int32 = flSrcNth(cpg, boxes, kids, ptext, pnames, lines, tokens, model, mainModel, lent, root, pgroups, gstart, blank, 0, 1-inked, pendingName)
-				var bw int32 = flowpage.FgVblank(cpg, cdt, cdx, cdb, pcache, pgroups, mode, dir, prog, nextName, vcache, blank, pagectx.PcxGeoInlineField(mode))
-				var bh int32 = flowpage.FgVcell(cpg, pcache, vcache, nextName, blank, prog, pagectx.PcxGeoRoomField(mode))
+				var nextName int32 = flSrcNth(cpg, boxes, kids, ptext, pnames, lines, tokens, model, mainModel, lent, root, pgroups, gstart, vblank, 0, 1-inked, pendingName)
+				var bw int32 = flowpage.FgVblank(cpg, cdt, cdx, cdb, pcache, pgroups, mode, dir, vprog, nextName, vcache, vblank, pagectx.PcxGeoInlineField(mode))
+				var bh int32 = flowpage.FgVcell(cpg, pcache, vcache, nextName, vblank, vprog, pagectx.PcxGeoRoomField(mode))
 				port.CellsPush(pagefrags, -1)
 				port.CellsPush(pbudget, 0)
 				port.CellsPush(sizes, bw)
 				port.CellsPush(sizes, bh)
-				flowpage.FgVframe(cpg, pcache, vcache, nextName, blank, prog, pframes)
+				// EW7 (b) (D1918): the page end record before a blank page
+				// names the page after it, the one its content starts on, so a
+				// unit after a spread break's blank is an edge there.
+				if lastrec >= 0 {
+					if port.CellsAt(splits, lastrec) == blank {
+						port.CellsSet(splits, lastrec, blank+1)
+					}
+				}
+				flowpage.FgVframe(cpg, pcache, vcache, nextName, vblank, vprog, pframes)
 				// D1840: AND THE FRAME IT HAS IF IT IS BLANK after all, when
 				// a fixed box's printable content took `:blank` from it here,
 				// before any fixed box is placed: `palt` keeps the page and
@@ -1770,10 +1815,10 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 				// blank page are wholly off its page box. A blank page opens
 				// no group (`open` 0), so asking again changes no group state.
 				if inked == 1 {
-					var blankName int32 = flSrcNth(cpg, boxes, kids, ptext, pnames, lines, tokens, model, mainModel, lent, root, pgroups, gstart, blank, 0, 1, pendingName)
-					flowpage.FgVensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, blankName, vcache)
+					var blankName int32 = flSrcNth(cpg, boxes, kids, ptext, pnames, lines, tokens, model, mainModel, lent, root, pgroups, gstart, vblank, 0, 1, pendingName)
+					flowpage.FgVensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, vprog, blankName, vcache)
 					port.CellsPush(palt, blank)
-					flowpage.FgVframe(cpg, pcache, vcache, blankName, blank, prog, palt)
+					flowpage.FgVframe(cpg, pcache, vcache, blankName, vblank, vprog, palt)
 				}
 			}
 		}
@@ -1814,6 +1859,8 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 			}
 		}
 	}
+	// EW7 (b), D1919: what the window's page base found.
+	pull.PlGroupsOut(gpath, gstart, anchorPage, pbase)
 	// D1734: and the source made again from the lent frame.
 	if lent == 1 {
 		flowpage.FgFrameReturn(model, mainModel, mlog)

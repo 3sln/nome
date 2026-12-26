@@ -195,7 +195,7 @@ func PlFrame(lower []byte, tail []byte) int32 {
 }
 
 func plHead() int32 {
-	return 73
+	return 93
 }
 
 func PlOpen(st *port.Cells) int32 {
@@ -1268,8 +1268,283 @@ func plUnitPrepare(st *port.Cells, boxes *port.Cells, kids *port.Cells, model *p
 			value = breaks.BkPage()
 		}
 		brkV[(live*blocklayout.BlStride())+blocklayout.BlBefore()] = value
+		// EW7 (b) (D1918): the box the window's page base is set at.
+		stV[74] = (live + 1)
+	} else {
+		stV[74] = 0
 	}
 	return 0
+}
+
+func PlGroupsLevels() int32 {
+	return 8
+}
+
+func PlDocProg(st *port.Cells, prog int32) int32 {
+	stV := st.V
+	// The document's page progression (`cell 73`), else `prog`.
+	if int32(len(stV)) < plHead() {
+		return prog
+	}
+	if stV[73] == 0 {
+		return prog
+	}
+	return stV[73] - 1
+}
+
+func PlPageBase(st *port.Cells, prog int32, out *port.Cells) int32 {
+	stV := st.V
+	// Fill `pbase` for a block window's flow, and note the document's
+	// progression `prog` where the window starts at the document's start.
+	port.CellsDrop(out, 0)
+	if int32(len(stV)) < plHead() {
+		return 0
+	}
+	if PlKind(st) != 2 {
+		return 0
+	}
+	if stV[4] == 0 {
+		stV[73] = (prog + 1)
+		port.CellsPush(out, -1)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, prog)
+		port.CellsPush(out, 0)
+		return 1
+	}
+	var n int32 = stV[75]
+	var i int32 = 0
+	port.CellsPush(out, stV[74]-1)
+	port.CellsPush(out, stV[2]-stV[27])
+	port.CellsPush(out, PlDocProg(st, prog))
+	port.CellsPush(out, n)
+	for i < n {
+		port.CellsPush(out, stV[76+i])
+		i += 1
+	}
+	return 1
+}
+
+func PlBaseIn(pbase *port.Cells) int32 {
+	pbaseV := pbase.V
+	// The length of `pbase`'s input, before what the flow appends.
+	if int32(len(pbaseV)) < 4 {
+		return int32(len(pbaseV))
+	}
+	return 4 + pbaseV[3]
+}
+
+func PlBaseAnchor(boxes *port.Cells, kids *port.Cells, splits *port.Cells, rec int32, spine int32, pbase *port.Cells) int32 {
+	splitsV := splits.V
+	pbaseV := pbase.V
+	// 1 when the page end record at `rec` starts the next page with the
+	// anchored unit begun whole: the page the document's numbering
+	// starts at in the window.
+	if (rec < 0) || (int32(len(pbaseV)) < 4) {
+		return 0
+	}
+	if pbaseV[0] < 0 {
+		return 0
+	}
+	if (rec + 3) >= int32(len(splitsV)) {
+		return 0
+	}
+	var at int32 = splitsV[rec+1]
+	if at < 0 {
+		return 0
+	}
+	if splitsV[rec+3] != 0 {
+		return 0
+	}
+	if boxtree.BxKid(boxes, kids, spine, at) != pbaseV[0] {
+		return 0
+	}
+	return 1
+}
+
+func PlSpinePath(boxes *port.Cells, kids *port.Cells, root int32, spine int32, out *port.Cells) int32 {
+	// The boxes from `root` down to `spine`, both included; empty when
+	// the spine is not under the root.
+	port.CellsDrop(out, 0)
+	if (root < 0) || (spine < 0) {
+		return 0
+	}
+	var nb int32 = boxtree.BxCount(boxes)
+	var parent *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var found int32 = 0
+	port.CellsFill(parent, nb, -1)
+	port.CellsPush(stack, root)
+	for (port.CellsLen(stack) > 0) && (found == 0) {
+		var top int32 = port.CellsLen(stack) - 1
+		var x int32 = port.CellsAt(stack, top)
+		var k int32 = 0
+		port.CellsDrop(stack, top)
+		if x == spine {
+			found = 1
+		}
+		for k < boxtree.BxAt(boxes, x, boxtree.BfCount()) {
+			var kid int32 = boxtree.BxKid(boxes, kids, x, k)
+			if ((kid >= 0) && (kid < nb)) && (kid != root) {
+				if port.CellsAt(parent, kid) < 0 {
+					port.CellsSet(parent, kid, x)
+					port.CellsPush(stack, kid)
+				}
+			}
+			k += 1
+		}
+	}
+	if found == 0 {
+		return 0
+	}
+	var up *port.Cells = port.NewCells()
+	var b int32 = spine
+	var i int32 = 0
+	for b >= 0 {
+		port.CellsPush(up, b)
+		if b == root {
+			b = -1
+		} else {
+			b = port.CellsAt(parent, b)
+		}
+	}
+	i = port.CellsLen(up) - 1
+	for i >= 0 {
+		port.CellsPush(out, port.CellsAt(up, i))
+		i -= 1
+	}
+	return port.CellsLen(out)
+}
+
+func PlGroupsAnchor(path *port.Cells, pbase *port.Cells, gstart *port.Cells) int32 {
+	pathV := path.V
+	pbaseV := pbase.V
+	gstartV := gstart.V
+	// At the anchored unit's page: each path box's group start, the
+	// document's page it opened on as the window before left it, or
+	// none (-1, so it opens again on its next page with content).
+	if (int32(len(pbaseV)) < 4) || (int32(len(gstartV)) == 0) {
+		return 0
+	}
+	var n int32 = pbaseV[3]
+	var d int32 = 0
+	if n != int32(len(pathV)) {
+		return 0
+	}
+	for d < n {
+		var b int32 = pathV[d]
+		if (b >= 0) && (b < int32(len(gstartV))) {
+			gstartV[b] = pbaseV[4+d]
+		}
+		d += 1
+	}
+	return n
+}
+
+func PlGroupsOut(path *port.Cells, gstart *port.Cells, anchored int32, pbase *port.Cells) int32 {
+	pathV := path.V
+	gstartV := gstart.V
+	// After the flow: the page the anchored unit started on, then the
+	// path's group starts (-1 where none opened, the count -1 where the
+	// path is deeper than `pl-groups-levels`).
+	if port.CellsLen(pbase) < 4 {
+		return 0
+	}
+	port.CellsPush(pbase, anchored)
+	var n int32 = int32(len(pathV))
+	var d int32 = 0
+	if n > PlGroupsLevels() {
+		port.CellsPush(pbase, -1)
+		return 0
+	}
+	port.CellsPush(pbase, n)
+	for d < n {
+		var b int32 = pathV[d]
+		var v int32 = -1
+		if (b >= 0) && (b < int32(len(gstartV))) {
+			v = gstartV[b]
+		}
+		port.CellsPush(pbase, v)
+		d += 1
+	}
+	return n
+}
+
+func PlProg(st *port.Cells, prog int32) int32 {
+	stV := st.V
+	// The progression a block window's committed pages read their side
+	// by after layout (the margin pass, the bands' insets, emission), in
+	// the window's numbering: the document's direction, its leading
+	// slots shifted by `pl-offset`, so the window's page p is the side
+	// the document's page p + `pl-offset` is (`rd-page-right` adds the
+	// slots to the page). Only the parity of the shift matters, so it is
+	// kept to 0 or 1. Any other render's `prog` as it was.
+	if int32(len(stV)) < plHead() {
+		return prog
+	}
+	if (PlKind(st) != 2) || (stV[4] == 0) {
+		return prog
+	}
+	if (stV[73] == 0) || (stV[74] == 0) {
+		return prog
+	}
+	var pd int32 = stV[73] - 1
+	var k int32 = (((PlOffset(st) + (pd / 2)) % 2) + 2) % 2
+	return (pd % 2) + (2 * k)
+}
+
+func PlInsetsRefused() int32 {
+	return 14
+}
+
+func PlBaseMissed() int32 {
+	return 15
+}
+
+func PlBaseCheck(st *port.Cells, pbase *port.Cells, insets int32) int32 {
+	stV := st.V
+	pbaseV := pbase.V
+	// After `pl-pages`: 1 when the window's page base holds, else the
+	// reason set and 0; and the page groups the next window takes
+	// (cells 84-92), those that opened on a committed page or before.
+	if int32(len(pbaseV)) < 4 {
+		return 1
+	}
+	var at int32 = PlBaseIn(pbase)
+	var prefix int32 = stV[4]
+	if (prefix > 0) && (insets > 0) {
+		stV[8] = PlInsetsRefused()
+		return 0
+	}
+	if (at + 1) >= int32(len(pbaseV)) {
+		stV[8] = PlBaseMissed()
+		return 0
+	}
+	if prefix > 0 {
+		if (pbaseV[at] < 0) || ((pbaseV[at] + stV[27]) != PlSkip(st)) {
+			stV[8] = PlBaseMissed()
+			return 0
+		}
+	}
+	var n int32 = pbaseV[at+1]
+	var last int32 = PlStop(st) + PlOffset(st)
+	var d int32 = 0
+	if n < 0 {
+		stV[8] = PlBaseMissed()
+		return 0
+	}
+	stV[84] = n
+	for d < PlGroupsLevels() {
+		var v int32 = -1
+		if d < n {
+			v = pbaseV[(at+2)+d]
+		}
+		if v >= last {
+			v = -1
+		}
+		stV[85+d] = v
+		d += 1
+	}
+	return 1
 }
 
 func PlSubtreeMarked(boxes *port.Cells, kids *port.Cells, root int32, marks *port.Cells) int32 {
@@ -1579,6 +1854,13 @@ func PlUnitAdvance(st *port.Cells, weight int32) int32 {
 	var f1 int32 = port.CellsAt(st, 72)
 	port.CellsSet(st, 69, f0)
 	port.CellsSet(st, 70, f1)
+	// D1919: the page groups the next window takes.
+	var g int32 = 75
+	for g < 84 {
+		var v int32 = port.CellsAt(st, g+9)
+		port.CellsSet(st, g, v)
+		g += 1
+	}
 	port.CellsSet(st, 4, carried)
 	port.CellsSet(st, 9, rate)
 	var wp2 int32 = PlWindow(st)

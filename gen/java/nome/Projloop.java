@@ -2415,7 +2415,7 @@ final class Projloop {
     public static int pjLayoutRelaxed(Port.Cells info) {
         return pjLayoutWork(info, 13);
     }
-    public static int pjFlowReplay(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells cuts, Port.Cells texts, Port.Cells runs, Port.Cells notes, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells attrs, Port.Cells text, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells praw, Port.Cells pcache, byte[] ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pgroups, Port.Cells gridcols, Port.Cells trackIntr, int tracks, int tables, Port.Cells pinsets, int pfirst, int pvary, int relem, int root, int vw, int vh, int prog, int broot, int inline, int nextRoom, int mode, int dir, Port.Cells atomics, Port.Cells wplan, Port.Cells out) {
+    public static int pjFlowReplay(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells cuts, Port.Cells texts, Port.Cells runs, Port.Cells notes, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells attrs, Port.Cells text, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells praw, Port.Cells pcache, byte[] ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pgroups, Port.Cells gridcols, Port.Cells trackIntr, int tracks, int tables, Port.Cells pinsets, int pfirst, int pvary, int relem, int root, int vw, int vh, int prog, int broot, int inline, int nextRoom, int mode, int dir, Port.Cells atomics, Port.Cells wplan, int watchedGrid, Port.Cells pbase, Port.Cells out) {
         Port.Cells frags = Port.newCells();
         Port.Cells links = Port.newCells();
         Port.Cells pagefrags = Port.newCells();
@@ -2437,7 +2437,7 @@ final class Projloop {
         pjCellsCopy(rlines, lines);
         pjCellsCopy(rintr, intr);
         pjCellsCopy(rtexts, texts);
-        Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, rfacts, rmodel, brk, rlines, rintr, rheights, psizes, cuts, rtexts, runs, rnotes, Port.newCells(), Port.newCells(), cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), praw, pcache, ptext, pnames, pused, pgroups, Port.newCells(), Port.newCells(), Port.newCells(), gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, prog, broot, inline, nextRoom, mode, dir, atomics, Port.newCells(), Port.newCells(), Port.newCells(), wplan, 0, Port.newCells(), Port.newCells(), Port.newCells(), -1, Port.newCells());
+        Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, rfacts, rmodel, brk, rlines, rintr, rheights, psizes, cuts, rtexts, runs, rnotes, Port.newCells(), Port.newCells(), cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), praw, pcache, ptext, pnames, pused, pgroups, Port.newCells(), Port.newCells(), Port.newCells(), gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, prog, broot, inline, nextRoom, mode, dir, atomics, Port.newCells(), Port.newCells(), Port.newCells(), wplan, 0, Port.newCells(), Port.newCells(), Port.newCells(), watchedGrid, Port.newCells(), pbase);
         Port.cellsDrop(out, 0);
         Port.cellsPush(out, Port.cellsLen(frags));
         Port.cellsAppend(out, frags, 0, Port.cellsLen(frags));
@@ -2632,6 +2632,7 @@ final class Projloop {
         // producer reads. Answers the page count; `info` gets the pages,
         // the rounds run, 1 for a settled loop and the state's width.
         Port.Cells links = Port.newCells();
+        Port.Cells pbase = Port.newCells();
         Port.Cells results = Port.newCells();
         Port.Cells struts = Port.newCells();
         Port.Cells pagefrags = Port.newCells();
@@ -3090,6 +3091,8 @@ final class Projloop {
         if (Port.cellsLen(cursorState) > 0) {
             watchedGrid = Pull.plWatched(cursorState, boxes);
         }
+        // EW7 (b) (D1918): a block window's page base (`pl-page-base`).
+        Pull.plPageBase(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir), pbase);
         Round.rdBandsBegin(hist, hix);
         while (going == 1) {
             layouts += 1;
@@ -3108,7 +3111,7 @@ final class Projloop {
                 }
                 while (again == 1) {
                     again = 0;
-                    Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, Port.bytesBlob(ptext), pnames, pused, pgroups, pframes, palt, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled, hkeys, hvals, Port.newCells(), fold, folded, coords, geometry, watchedGrid, splits);
+                    Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, Port.bytesBlob(ptext), pnames, pused, pgroups, pframes, palt, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled, hkeys, hvals, Port.newCells(), fold, folded, coords, geometry, watchedGrid, splits, pbase);
                     if ((fold == 1) && (Port.cellsLen(folded) > 0)) {
                         int reason = pjBatchReason(owned, Port.cellsLen(pagefrags), textFinal, layouts, cacheEarly, boxes, kids, nodes, attrs, text, t, rows, lens, imgs, cimg, model, folded, texts, atomics, tstat, tlinks, pframes, pinsets, noteProg, mode, hkeys);
                         Port.Cells widths = Port.newCells();
@@ -3376,6 +3379,11 @@ final class Projloop {
             if (Pull.plPages(cursorState, boxes, kids, model, out, Port.cellsLen(pagefrags), splits, lbox) == 0) {
                 return 0;
             }
+            // EW7 (b) (D1918): the page base was set where the window's
+            // anchored unit starts, and no page reads a side from insets.
+            if (Pull.plBaseCheck(cursorState, pbase, Port.cellsLen(pinsets)) == 0) {
+                return 0;
+            }
             // EW7 (a) (D1899): the named strings' exit values at the window's
             // last committed page, which enter the next window (`mg-carry-out`).
             Margin.mgCarryOut(boxes, kids, nodes, attrs, text, gcx, t, rows, out, Port.cellsLen(pagefrags), tsparse, pcarry, cursorState);
@@ -3436,7 +3444,7 @@ final class Projloop {
         Port.cellsDrop(placed, 0);
         Port.cellsDrop(windows, 0);
         if (Port.cellsLen(folded) > 0) {
-            int foldedProg = Round.rdProjectionProgression(brk, broot, mode, dir);
+            int foldedProg = Pull.plProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir));
             Port.Cells patches = Port.newCells();
             int total = Round.rdFpCount(folded);
             Inlinerect.irBlockPatches(boxes, kids, model, brk, t, rows, geometry, folded, 1, patches);
@@ -3451,7 +3459,7 @@ final class Projloop {
                 Port.cellsSwap(windows, bandsOut);
             }
         } else {
-            int progOut = Round.rdProjectionProgression(brk, broot, mode, dir);
+            int progOut = Pull.plProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir));
             int occurrences = Round.rdFpCount(rplaced);
             int batchWhy = pjBatchReason(owned, Port.cellsLen(pagefrags), textFinal, layouts, cacheEarly, boxes, kids, nodes, attrs, text, t, rows, lens, imgs, cimg, model, rplaced, texts, atomics, tstat, tlinks, pframes, pinsets, progOut, mode, hkeys);
             if (batchWhy == 0) {
@@ -3497,7 +3505,7 @@ final class Projloop {
             Round.rdPlacementsIn(frags, links, pagefrags, psizes, model, facts, inline, nextRoom, placed);
             Round.rdPlaceOut(frags, links, noteout, placed);
             if (flow == 1) {
-                int windowProg = Round.rdProjectionProgression(brk, broot, mode, dir);
+                int windowProg = Pull.plProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir));
                 Flowpage.fgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, trackIntr, gridcols, tracks, tables, pinsets, windowProg, broot, inline, mode, dir, hkeys, hvals, windows);
             } else {
                 Round.rdLineWindows(frags, placed, lines, heights, model, brk, Port.newCells(), windows);
@@ -3579,7 +3587,7 @@ final class Projloop {
                 Round.rdPlaceOut(frags, links, oof, placed);
                 if (reach > used) {
                     if (flow == 1) {
-                        Flowpage.fgPastFrames(cpg, cdt, cdx, cdb, pcache, pgroups, Port.bytesBlob(ptext), mode, dir, Round.rdProjectionProgression(brk, broot, mode, dir), used, reach, pframes);
+                        Flowpage.fgPastFrames(cpg, cdt, cdx, cdb, pcache, pgroups, Port.bytesBlob(ptext), mode, dir, Pull.plProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir)), used, reach, pframes);
                     }
                     while (Port.cellsLen(pagefrags) < reach) {
                         Port.cellsPush(pagefrags, -1);
@@ -3686,23 +3694,23 @@ final class Projloop {
         // D1902: a render whose pages are held lays out its margin boxes
         // only in its last window, every page's (`mg-held-pass`).
         if (Pull.plHeld(cursorState) == 1) {
-            if (Margin.mgHeldPass(cpg, cdt, cdx, cdb, pview, Port.newCells(), Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, hmtape, relem, Port.cellsLen(pagefrags), mode, dir, Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState) == 0) {
+            if (Margin.mgHeldPass(cpg, cdt, cdx, cdb, pview, Port.newCells(), Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, hmtape, relem, Port.cellsLen(pagefrags), mode, dir, Pull.plDocProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState) == 0) {
                 Pageref.xpEnd(nodes, text, xsave);
                 return 0;
             }
         } else {
-            Margin.mgPass(cpg, cdt, cdx, cdb, pview, Port.newCells(), Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, Port.cellsLen(pagefrags), mode, dir, Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState, pcarry);
+            Margin.mgPass(cpg, cdt, cdx, cdb, pview, Port.newCells(), Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, Port.cellsLen(pagefrags), mode, dir, Pull.plProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, cimg, mkeys, tsparse, mlag, cursorState, pcarry);
         }
         pjLagMax(bglag, Port.cellsAt(mlag, 0));
         Port.cellsDrop(geo, 3 * Pagectx.pcxGeoStride());
         // P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),
         // first, because the page background's painting area IS the
         // bleed area (3.1): its rectangles grow by the used bleed.
-        Margin.mgPageSheeting(cpg, cdt, cdx, cdb, pview, Port.cellsLen(pagefrags), Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh, psheet);
+        Margin.mgPageSheeting(cpg, cdt, cdx, cdb, pview, Port.cellsLen(pagefrags), Pull.plProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, psheet);
         // THE PAGE BACKGROUNDS FIRST (CD21), when any page has one.
         Port.Cells pbg = Port.newCells();
         int bgi = 0;
-        Margin.mgPageBackgrounds(cpg, cdt, cdx, cdb, pview, t, rows, relem, Port.cellsLen(pagefrags), mode, Round.rdProjectionProgression(brk, broot, mode, dir), pbg);
+        Margin.mgPageBackgrounds(cpg, cdt, cdx, cdb, pview, t, rows, relem, Port.cellsLen(pagefrags), mode, Pull.plProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir)), pbg);
         pjBleedRects(pbg, psheet, Pagectx.pcxPageBgStride(), -1, 2);
         if (Port.cellsLen(pbg) > 0) {
             Port.cellsPush(geo, Pagectx.pcxPageBgMarker());
@@ -3717,7 +3725,7 @@ final class Projloop {
         Port.Cells pbm = Port.newCells();
         int bii = 0;
         int mki = 0;
-        Margin.mgPageBgImages(cpg, cdt, cdx, cdb, pview, t, rows, relem, Port.cellsLen(pagefrags), mode, Round.rdProjectionProgression(brk, broot, mode, dir), cimg, sizes, lens, root, vw, vh, pbi);
+        Margin.mgPageBgImages(cpg, cdt, cdx, cdb, pview, t, rows, relem, Port.cellsLen(pagefrags), mode, Pull.plProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir)), cimg, sizes, lens, root, vw, vh, pbi);
         // B23: the margin boxes' pictures' keys FIRST, as rows of no page
         // (-1), so `ep-page-bg-keys` numbers them 0 on (`mg-margin-ids`).
         while (mki < Port.cellsLen(mkeys)) {
@@ -3769,7 +3777,7 @@ final class Projloop {
         // `target-counter(url, page)` is evaluated at emission.
         Port.Cells pvals = Port.newCells();
         int pvi = 0;
-        if (Margin.mgPageCounterValues(cpg, cdt, cdx, cdb, pview, Port.cellsLen(pagefrags), Round.rdProjectionProgression(brk, broot, mode, dir), pvals) > 0) {
+        if (Margin.mgPageCounterValues(cpg, cdt, cdx, cdb, pview, Port.cellsLen(pagefrags), Pull.plProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir)), pvals) > 0) {
             Port.cellsPush(geo, Pagectx.pcxPageCountMarker());
             Port.cellsPush(geo, Port.cellsLen(pvals));
             while (pvi < Port.cellsLen(pvals)) {
@@ -3781,7 +3789,7 @@ final class Projloop {
         // when some page box has a border or padding.
         Port.Cells pbd = Port.newCells();
         int bdi = 0;
-        if (Margin.mgPageBorders(cpg, cdt, cdx, cdb, pview, t, rows, relem, Port.cellsLen(pagefrags), mode, Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh, pbd) > 0) {
+        if (Margin.mgPageBorders(cpg, cdt, cdx, cdb, pview, t, rows, relem, Port.cellsLen(pagefrags), mode, Pull.plProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, pbd) > 0) {
             Port.cellsPush(geo, Pagectx.pcxPageBorderMarker());
             Port.cellsPush(geo, Port.cellsLen(pbd) / Pagectx.pcxPageBorderStride());
             while (bdi < Port.cellsLen(pbd)) {
@@ -3793,7 +3801,7 @@ final class Projloop {
             Port.Cells atape = Port.newCells();
             Port.Cells combined = Port.newCells();
             int a = 0;
-            Footarea.faTape(cpg, cdt, cdx, cdb, t, rows, relem, arects, pframes, Port.cellsLen(pagefrags), mode, dir, Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh, atape);
+            Footarea.faTape(cpg, cdt, cdx, cdb, t, rows, relem, arects, pframes, Port.cellsLen(pagefrags), mode, dir, Pull.plProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir)), root, vw, vh, atape);
             Footpara.fpTapes(atape, footer, Port.cellsLen(pagefrags), combined);
             Port.cellsPush(geo, Pagectx.pcxFootnoteTapeMarker());
             Port.cellsPush(geo, Port.cellsLen(combined));
@@ -3864,7 +3872,7 @@ final class Projloop {
         Port.cellsPush(info, Port.cellsAt(tstat, Textpass.tcStatBroken()));
         Port.cellsPush(info, Port.cellsAt(tstat, Textpass.tcStatReplayed()));
         Port.cellsPush(info, Port.cellsAt(tstat, Textpass.tcStatForgot()));
-        Port.cellsPush(info, Round.rdProjectionProgression(brk, broot, mode, dir));
+        Port.cellsPush(info, Pull.plProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir)));
         if (sliced < 0) {
             sliced = Fragment.frSlicedCount(frags);
         }
@@ -3922,8 +3930,8 @@ final class Projloop {
             Port.Cells clean = Port.newCells();
             Port.Cells dirty = Port.newCells();
             int rprog = Round.rdProjectionProgression(brk, broot, mode, dir);
-            pjFlowReplay(boxes, kids, nodes, facts, model, brk, lines, intr, heights, cuts, texts, runs, notes, cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, praw, pcache, Port.bytesBlob(ptext), pnames, pused, pgroups, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, rprog, broot, inline, nextRoom, mode, dir, atomics, Port.newCells(), clean);
-            pjFlowReplay(boxes, kids, nodes, facts, model, brk, lines, intr, heights, cuts, texts, runs, notes, cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, praw, pcache, Port.bytesBlob(ptext), pnames, pused, pgroups, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, rprog, broot, inline, nextRoom, mode, dir, atomics, plan, dirty);
+            pjFlowReplay(boxes, kids, nodes, facts, model, brk, lines, intr, heights, cuts, texts, runs, notes, cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, praw, pcache, Port.bytesBlob(ptext), pnames, pused, pgroups, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, rprog, broot, inline, nextRoom, mode, dir, atomics, Port.newCells(), watchedGrid, pbase, clean);
+            pjFlowReplay(boxes, kids, nodes, facts, model, brk, lines, intr, heights, cuts, texts, runs, notes, cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, praw, pcache, Port.bytesBlob(ptext), pnames, pused, pgroups, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, rprog, broot, inline, nextRoom, mode, dir, atomics, plan, watchedGrid, pbase, dirty);
             if (pjCellsSame(clean, dirty) == 0) {
                 throw new IllegalArgumentException("D1735 oracle: a window laid out with its released boxes poisoned places otherwise");
             }

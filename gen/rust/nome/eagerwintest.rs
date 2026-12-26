@@ -477,7 +477,9 @@ fn test_each_feature_reason_fires_in_its_unit_alone() {
     crate::port::assert_eq(feature(eb_page_float(), 3), er_page_float(), "a page float or footnote");
     crate::port::assert_eq(feature(eb_float(), 3), 0, "an in-flow float is carried, no page declared (EW7 (c), D1920)");
     crate::port::assert_eq(feature(eb_strings(), 3), er_strings(), "string-set, running or bookmark");
-    crate::port::assert_eq(feature(eb_page(), 3), er_page(), "a named page");
+    // EW7 (b) (D1918): a unit's named page or spread break is carried.
+    crate::port::assert_eq(feature(eb_page(), 3), 0, "a named page or a spread break in a unit (EW7 (b))");
+    crate::port::assert_eq(feature(eb_page() + eb_form(), 3), er_structure(), "and lifts nothing else beside it");
     crate::port::assert_eq(feature(eb_form(), 3), er_structure(), "a form control");
     crate::port::assert_eq(feature(eb_container(), 3), er_container(), "a query container");
     crate::port::assert_eq(feature(eb_flow(), 3), er_flow(), "a line clamp or a root block-start margin");
@@ -608,8 +610,11 @@ fn test_document_reasons() {
     book(tt, 10, -1, 0);
     census(tt, sums, units, skel, out, ed_not_owned(), 10000, 0);
     crate::port::assert_eq(crate::port::cells_at(out, 2), er_not_owned(), "a document a caller keeps");
+    // EW7 (b) (D1918): `:left`, `:right`, `:blank` and `:nth()` rules
+    // select by the document's page in every window: no reason.
     census(tt, sums, units, skel, out, ed_page_sides(), 10000, 0);
-    crate::port::assert_eq(crate::port::cells_at(out, 2), er_page(), "page side, blank or nth selectors");
+    crate::port::assert_eq(crate::port::cells_at(out, 2), 0, "page side, blank or nth selectors (EW7 (b))");
+    crate::port::assert_eq(ew_admits(out), 1, "and the document is admitted");
     census(tt, sums, units, skel, out, ed_tagged(), 10000, 0);
     crate::port::assert_eq(crate::port::cells_at(out, 2), er_structure(), "tagged output");
     census(tt, sums, units, skel, out, 0, 10000, 0);

@@ -16,7 +16,9 @@ and headings at three outline levels, and (EW9, D1906/D1907) links whose
 targets are in other windows and URI links, which the cuts must carry, and
 (EW7 (c), D1908/D1909) in-flow floats left and right, cleared, taller than
 what is left of a page or than a page, as units of their own and before
-forced breaks, whose state a cut must carry. Deterministic: the words come from a fixed linear
+forced breaks, whose state a cut must carry, and (EW7 (b), D1918/D1919)
+named pages, spread breaks and their blank pages, `:left`/`:right`/`:blank`/
+`:first`/`:nth()` page rules and page groups. Deterministic: the words come from a fixed linear
 congruential sequence, so the same variant is the same bytes on every run.
 """
 import sys
@@ -260,12 +262,98 @@ def variant(name, units):
         return doc(PAGE_NUM + " body{margin:0;page:flow;font:11pt/1.4 serif} h2{font-size:15pt;margin:18pt 0 6pt}"
                    " section>p{text-indent:1.5em;margin:0}"
                    " .aside{float:right;width:30%;margin-left:8pt;font-size:9pt}", "".join(out))
+    # EW7 (b) (D1918, D1919): page names, sides, blank pages and `:nth()`
+    # across the cuts. Every `@page` keeps the content width (a window whose
+    # page widths vary declines, `pj-text-final-ok`'s 52), and varies the
+    # heights, the side margins and the margin boxes, so a page selected by
+    # the window's number instead of the document's moves the bytes.
+    if name == "named":
+        # Runs of units on three page names (a change of name forces a page,
+        # css-page-3 5.1), and units whose middle box names another page, so
+        # a cut falls between names and inside a unit across a name change.
+        out = []
+        for i in range(units):
+            cls = ["", "c", "a"][(i // 9) % 3]
+            if i % 17 == 8:
+                out.append("<div class='%s'><div>%s</div><div class=a>%s</div><div>%s</div></div>\n"
+                           % (cls, words(i, 40), words(i + 1, 30 + i % 40), words(i + 2, 20)))
+            else:
+                out.append("<div class='%s'>%s</div>\n" % (cls, words(i, 30 + i % 60)))
+        return doc("@page { size: A5; margin: 15mm; @bottom-right { content: counter(page) } }"
+                   " @page :first { margin-top: 40mm; @top-center { content: 'first' } }"
+                   " @page chap { margin-top: 25mm; @top-center { content: 'chapter ' counter(page) } }"
+                   " @page app { margin-bottom: 30mm; @bottom-left { content: 'appendix' } }"
+                   " .c { page: chap } .a { page: app } body{margin:0} div{font:10pt serif}", "".join(out))
+    if name == "sides":
+        # Spread breaks (`right`, `left`, `recto`, a `verso` after), so blank
+        # pages fall before and after cuts; left and right pages of mirrored
+        # side margins and their own heights and margin boxes, `:blank`'s
+        # and `:first`'s.
+        out = []
+        for i in range(units):
+            st = ""
+            if i % 8 == 3:
+                st = "break-before:right"
+            elif i % 13 == 7:
+                st = "break-before:left"
+            elif i % 29 == 11:
+                st = "break-before:recto"
+            elif i % 31 == 20:
+                st = "break-after:verso"
+            out.append("<div style='%s'>%s</div>\n" % (st, words(i, 30 + i % 70)))
+        return doc("@page { size: A5; margin: 15mm; @bottom-center { content: counter(page) } }"
+                   " @page :left { margin-left: 22mm; margin-right: 8mm; margin-top: 24mm;"
+                   " @top-left { content: 'L ' counter(page) } }"
+                   " @page :right { margin-left: 8mm; margin-right: 22mm; @top-right { content: 'R ' counter(page) } }"
+                   " @page :blank { @top-center { content: 'intentionally blank' } }"
+                   " @page :first { margin-top: 35mm }"
+                   " body{margin:0} div{font:10pt serif}", "".join(out))
+    if name == "nth":
+        # `:nth()` of the document and of chapter groups (sections with a
+        # page and a forced break, css-gcpm-3 3.2) longer than a page, so a
+        # window anchors at a chapter's start and replays into it.
+        out = []
+        for i in range(units // 3):
+            if i % 6 == 0:
+                out.append("<section class=ch>%s</section>\n" % "".join(
+                    "<p>%s</p>" % words(i * 5 + k, 40 + (i + k) % 50) for k in range(3 + i % 6)))
+            else:
+                out.append("<div>%s</div>\n" % words(i, 30 + i % 60))
+        return doc("@page { size: A5; margin: 15mm; @bottom-right { content: counter(page) } }"
+                   " @page :nth(2n+1) { @bottom-left { content: 'odd' } }"
+                   " @page :nth(7) { margin-top: 30mm }"
+                   " @page :nth(3n of chap) { @top-center { content: 'third of a chapter' } }"
+                   " @page chap:nth(1) { margin-top: 28mm; @top-left { content: 'chapter opens' } }"
+                   " section.ch { page: chap; break-before: page } body{margin:0}"
+                   " div, p {font:10pt serif} p{margin:4px 0}", "".join(out))
+    if name == "groups":
+        # D1919: a page group the skeleton opens (the spine, `div.main`,
+        # with a page and a forced break) after a cover; short units with a
+        # spread break, each followed by a unit after a forced page (an edge
+        # a window anchors at), so the window's carried predecessor's
+        # `right` reaches the spine (css-break-3 3.1.1) and the window
+        # would open the group a page later than the document did.
+        out = []
+        for i in range(units):
+            if i % 10 == 4:
+                out.append("<div style='break-before:right'>%s</div>\n" % words(i, 20))
+            elif i % 10 == 5:
+                out.append("<div style='break-before:page'>%s</div>\n" % words(i, 30 + i % 60))
+            else:
+                out.append("<div>%s</div>\n" % words(i, 30 + i % 60))
+        return doc("@page { size: A5; margin: 15mm; @bottom-right { content: counter(page) } }"
+                   " @page main:nth(1) { margin-top: 30mm; @top-center { content: 'main opens' } }"
+                   " @page :nth(2n of main) { @top-right { content: 'even of main ' counter(page) } }"
+                   " @page :nth(4n+1 of main) { margin-bottom: 25mm }"
+                   " body{margin:0} h1{margin:0;font:bold 20pt serif}"
+                   " .main { page: main; break-before: page } div{font:10pt serif}",
+                   "<h1>Cover</h1><div class=main>" + "".join(out) + "</div>")
     raise SystemExit("blockdoc: unknown variant " + name)
 
 
 VARIANTS = ["div", "div-page", "div-total", "div-glyph", "div-end-margin", "p", "section", "forced",
             "strings", "strings-sparse", "outline", "links", "long", "tall", "forced-margin",
-            "long-links", "floats", "floats-tall", "floats-aside"]
+            "long-links", "floats", "floats-tall", "floats-aside", "named", "sides", "nth", "groups"]
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in VARIANTS:

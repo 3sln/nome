@@ -167,7 +167,7 @@ final class Pull {
         return plSafe(lower);
     }
     public static int plHead() {
-        return 73;
+        return 93;
     }
     public static int plOpen(Port.Cells st) {
         Port.cellsDrop(st, 0);
@@ -1119,8 +1119,258 @@ final class Pull {
                 value = Breaks.bkPage();
             }
             Port.cellsSet(brk, (live * Blocklayout.blStride()) + Blocklayout.blBefore(), value);
+            // EW7 (b) (D1918): the box the window's page base is set at.
+            Port.cellsSet(st, 74, live + 1);
+        } else {
+            Port.cellsSet(st, 74, 0);
         }
         return 0;
+    }
+    public static int plGroupsLevels() {
+        return 8;
+    }
+    public static int plDocProg(Port.Cells st, int prog) {
+        // The document's page progression (`cell 73`), else `prog`.
+        if (Port.cellsLen(st) < plHead()) {
+            return prog;
+        }
+        if (Port.cellsAt(st, 73) == 0) {
+            return prog;
+        }
+        return Port.cellsAt(st, 73) - 1;
+    }
+    public static int plPageBase(Port.Cells st, int prog, Port.Cells out) {
+        // Fill `pbase` for a block window's flow, and note the document's
+        // progression `prog` where the window starts at the document's start.
+        Port.cellsDrop(out, 0);
+        if (Port.cellsLen(st) < plHead()) {
+            return 0;
+        }
+        if (plKind(st) != 2) {
+            return 0;
+        }
+        if (Port.cellsAt(st, 4) == 0) {
+            Port.cellsSet(st, 73, prog + 1);
+            Port.cellsPush(out, -1);
+            Port.cellsPush(out, 0);
+            Port.cellsPush(out, prog);
+            Port.cellsPush(out, 0);
+            return 1;
+        }
+        int n = Port.cellsAt(st, 75);
+        int i = 0;
+        Port.cellsPush(out, Port.cellsAt(st, 74) - 1);
+        Port.cellsPush(out, Port.cellsAt(st, 2) - Port.cellsAt(st, 27));
+        Port.cellsPush(out, plDocProg(st, prog));
+        Port.cellsPush(out, n);
+        while (i < n) {
+            Port.cellsPush(out, Port.cellsAt(st, 76 + i));
+            i += 1;
+        }
+        return 1;
+    }
+    public static int plBaseIn(Port.Cells pbase) {
+        // The length of `pbase`'s input, before what the flow appends.
+        if (Port.cellsLen(pbase) < 4) {
+            return Port.cellsLen(pbase);
+        }
+        return 4 + Port.cellsAt(pbase, 3);
+    }
+    public static int plBaseAnchor(Port.Cells boxes, Port.Cells kids, Port.Cells splits, int rec, int spine, Port.Cells pbase) {
+        // 1 when the page end record at `rec` starts the next page with the
+        // anchored unit begun whole: the page the document's numbering
+        // starts at in the window.
+        if ((rec < 0) || (Port.cellsLen(pbase) < 4)) {
+            return 0;
+        }
+        if (Port.cellsAt(pbase, 0) < 0) {
+            return 0;
+        }
+        if ((rec + 3) >= Port.cellsLen(splits)) {
+            return 0;
+        }
+        int at = Port.cellsAt(splits, rec + 1);
+        if (at < 0) {
+            return 0;
+        }
+        if (Port.cellsAt(splits, rec + 3) != 0) {
+            return 0;
+        }
+        if (Boxtree.bxKid(boxes, kids, spine, at) != Port.cellsAt(pbase, 0)) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int plSpinePath(Port.Cells boxes, Port.Cells kids, int root, int spine, Port.Cells out) {
+        // The boxes from `root` down to `spine`, both included; empty when
+        // the spine is not under the root.
+        Port.cellsDrop(out, 0);
+        if ((root < 0) || (spine < 0)) {
+            return 0;
+        }
+        int nb = Boxtree.bxCount(boxes);
+        Port.Cells parent = Port.newCells();
+        Port.Cells stack = Port.newCells();
+        int found = 0;
+        Port.cellsFill(parent, nb, -1);
+        Port.cellsPush(stack, root);
+        while ((Port.cellsLen(stack) > 0) && (found == 0)) {
+            int top = Port.cellsLen(stack) - 1;
+            int x = Port.cellsAt(stack, top);
+            int k = 0;
+            Port.cellsDrop(stack, top);
+            if (x == spine) {
+                found = 1;
+            }
+            while (k < Boxtree.bxAt(boxes, x, Boxtree.bfCount())) {
+                int kid = Boxtree.bxKid(boxes, kids, x, k);
+                if (((kid >= 0) && (kid < nb)) && (kid != root)) {
+                    if (Port.cellsAt(parent, kid) < 0) {
+                        Port.cellsSet(parent, kid, x);
+                        Port.cellsPush(stack, kid);
+                    }
+                }
+                k += 1;
+            }
+        }
+        if (found == 0) {
+            return 0;
+        }
+        Port.Cells up = Port.newCells();
+        int b = spine;
+        int i = 0;
+        while (b >= 0) {
+            Port.cellsPush(up, b);
+            if (b == root) {
+                b = -1;
+            } else {
+                b = Port.cellsAt(parent, b);
+            }
+        }
+        i = Port.cellsLen(up) - 1;
+        while (i >= 0) {
+            Port.cellsPush(out, Port.cellsAt(up, i));
+            i -= 1;
+        }
+        return Port.cellsLen(out);
+    }
+    public static int plGroupsAnchor(Port.Cells path, Port.Cells pbase, Port.Cells gstart) {
+        // At the anchored unit's page: each path box's group start, the
+        // document's page it opened on as the window before left it, or
+        // none (-1, so it opens again on its next page with content).
+        if ((Port.cellsLen(pbase) < 4) || (Port.cellsLen(gstart) == 0)) {
+            return 0;
+        }
+        int n = Port.cellsAt(pbase, 3);
+        int d = 0;
+        if (n != Port.cellsLen(path)) {
+            return 0;
+        }
+        while (d < n) {
+            int b = Port.cellsAt(path, d);
+            if ((b >= 0) && (b < Port.cellsLen(gstart))) {
+                Port.cellsSet(gstart, b, Port.cellsAt(pbase, 4 + d));
+            }
+            d += 1;
+        }
+        return n;
+    }
+    public static int plGroupsOut(Port.Cells path, Port.Cells gstart, int anchored, Port.Cells pbase) {
+        // After the flow: the page the anchored unit started on, then the
+        // path's group starts (-1 where none opened, the count -1 where the
+        // path is deeper than `pl-groups-levels`).
+        if (Port.cellsLen(pbase) < 4) {
+            return 0;
+        }
+        Port.cellsPush(pbase, anchored);
+        int n = Port.cellsLen(path);
+        int d = 0;
+        if (n > plGroupsLevels()) {
+            Port.cellsPush(pbase, -1);
+            return 0;
+        }
+        Port.cellsPush(pbase, n);
+        while (d < n) {
+            int b = Port.cellsAt(path, d);
+            int v = -1;
+            if ((b >= 0) && (b < Port.cellsLen(gstart))) {
+                v = Port.cellsAt(gstart, b);
+            }
+            Port.cellsPush(pbase, v);
+            d += 1;
+        }
+        return n;
+    }
+    public static int plProg(Port.Cells st, int prog) {
+        // The progression a block window's committed pages read their side
+        // by after layout (the margin pass, the bands' insets, emission), in
+        // the window's numbering: the document's direction, its leading
+        // slots shifted by `pl-offset`, so the window's page p is the side
+        // the document's page p + `pl-offset` is (`rd-page-right` adds the
+        // slots to the page). Only the parity of the shift matters, so it is
+        // kept to 0 or 1. Any other render's `prog` as it was.
+        if (Port.cellsLen(st) < plHead()) {
+            return prog;
+        }
+        if ((plKind(st) != 2) || (Port.cellsAt(st, 4) == 0)) {
+            return prog;
+        }
+        if ((Port.cellsAt(st, 73) == 0) || (Port.cellsAt(st, 74) == 0)) {
+            return prog;
+        }
+        int pd = Port.cellsAt(st, 73) - 1;
+        int k = (((plOffset(st) + (pd / 2)) % 2) + 2) % 2;
+        return (pd % 2) + (2 * k);
+    }
+    public static int plInsetsRefused() {
+        return 14;
+    }
+    public static int plBaseMissed() {
+        return 15;
+    }
+    public static int plBaseCheck(Port.Cells st, Port.Cells pbase, int insets) {
+        // After `pl-pages`: 1 when the window's page base holds, else the
+        // reason set and 0; and the page groups the next window takes
+        // (cells 84-92), those that opened on a committed page or before.
+        if (Port.cellsLen(pbase) < 4) {
+            return 1;
+        }
+        int at = plBaseIn(pbase);
+        int prefix = Port.cellsAt(st, 4);
+        if ((prefix > 0) && (insets > 0)) {
+            Port.cellsSet(st, 8, plInsetsRefused());
+            return 0;
+        }
+        if ((at + 1) >= Port.cellsLen(pbase)) {
+            Port.cellsSet(st, 8, plBaseMissed());
+            return 0;
+        }
+        if (prefix > 0) {
+            if ((Port.cellsAt(pbase, at) < 0) || ((Port.cellsAt(pbase, at) + Port.cellsAt(st, 27)) != plSkip(st))) {
+                Port.cellsSet(st, 8, plBaseMissed());
+                return 0;
+            }
+        }
+        int n = Port.cellsAt(pbase, at + 1);
+        int last = plStop(st) + plOffset(st);
+        int d = 0;
+        if (n < 0) {
+            Port.cellsSet(st, 8, plBaseMissed());
+            return 0;
+        }
+        Port.cellsSet(st, 84, n);
+        while (d < plGroupsLevels()) {
+            int v = -1;
+            if (d < n) {
+                v = Port.cellsAt(pbase, (at + 2) + d);
+            }
+            if (v >= last) {
+                v = -1;
+            }
+            Port.cellsSet(st, 85 + d, v);
+            d += 1;
+        }
+        return 1;
     }
     public static int plSubtreeMarked(Port.Cells boxes, Port.Cells kids, int root, Port.Cells marks) {
         // 1 when `root` or a box under it has 1 in `marks` (one cell a box).
@@ -1420,6 +1670,13 @@ final class Pull {
         int f1 = Port.cellsAt(st, 72);
         Port.cellsSet(st, 69, f0);
         Port.cellsSet(st, 70, f1);
+        // D1919: the page groups the next window takes.
+        int g = 75;
+        while (g < 84) {
+            int v = Port.cellsAt(st, g + 9);
+            Port.cellsSet(st, g, v);
+            g += 1;
+        }
         Port.cellsSet(st, 4, carried);
         Port.cellsSet(st, 9, rate);
         int wp2 = plWindow(st);

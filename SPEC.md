@@ -766,7 +766,8 @@ tree made must be numbered after everything that outlives it.
   census (`nome.eagerwin`) cuts its flow into units. It is windowed when the
   census admits it (`ew-admits`: no reason in a unit or the document, none in
   the skeleton but a running element or named page -- a `string-set` and a
-  bookmark are no reason anywhere since EW7, D1899/D1900; `er-flow`
+  bookmark are no reason anywhere since EW7, D1899/D1900, nor a named page,
+  a spread break or a page selector since EW7 (b), D1918; `er-flow`
   refuses a line clamp, a fieldset or legend and a root block-start margin,
   which the named-page flow lays out otherwise), its spine is a row group of
   rows or a block container, and its units' weight is over the threshold.
@@ -812,7 +813,31 @@ tree made must be numbered after everything that outlives it.
   that a unit starts whole with a float live is no edge: a cut there is a
   cut inside, replayed from an edge where none is, so a window never starts
   with a float it did not lay out, and the next window must reach the
-  carried float state with the rest of the token. `counter(pages)`
+  carried float state with the rest of the token. PAGE SELECTION ACROSS A
+  CUT (EW7 (b), D1918, D1919): a unit's `page` and its spread breaks
+  (`left`, `right`, `recto`, `verso`) and the document's `:left`, `:right`,
+  `:blank` and `:nth()` page rules are no reason. A resumed block window
+  numbers its pages as the window's up to the page its anchored unit
+  starts on, found in the flow by the page end record naming that unit
+  begun whole (`pl-base-anchor`, `nome.pull`), and as the document's from
+  there (`fl-run`'s `pbase`, `nome.footflow`): that page is the document's
+  pages committed before less the replay, every `@page` selection, `:nth()`
+  index and spread break's blank page there reads the document's page and
+  the document's page progression (its first window's: a carried
+  predecessor's spread break reaching the window document's root would
+  suppress a leading page the document does not have), and the passes
+  after layout read the side by `pl-prog` (the document's progression
+  shifted by the window's page offset). `:first` stays the document's
+  first page: a resumed window's committed pages are past its predecessor's.
+  The page end record before a spread break's blank page names the page
+  after the blank, so the unit there is an edge and the blank the earlier
+  window's. A page group the skeleton opens (the spine or a box above it,
+  with a `page` and a forced `break-before`) keeps the document's page it
+  opened on: each window leaves the root-to-spine path's group starts
+  (`pl-groups-out`) and the next takes them at its anchor
+  (`pl-groups-anchor`). A window that does not find its anchor's page, or
+  whose pages take page insets by side (`nome-inset-inside`/`-outside`),
+  declines (`pl-base-missed`, `pl-insets-refused`). `counter(pages)`
   comes from the held pages (D1902, below) or, where they refuse, the count
   pass. NAMED STRINGS ACROSS A CUT (EW7 (a), D1899):
   every pass carries one entry a name -- the whole document's exit value at

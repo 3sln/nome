@@ -13,6 +13,7 @@ use crate::nome::link::*;
 use crate::nome::margin::*;
 use crate::nome::pjwindow::*;
 use crate::nome::pull::*;
+use crate::nome::round::*;
 use crate::nome::running::*;
 use crate::nome::settings::*;
 use crate::nome::textpass::*;
@@ -802,4 +803,242 @@ fn test_a_cut_inside_a_unit_is_none_through_a_box_with_links() {
     crate::port::assert_eq(ls_split(2, -1, 1, 1), 1, "a float live at the cut and a float's link");
     crate::port::assert_eq(ls_split(2, -1, 1, 0), 0, "a float's link but none live");
     crate::port::assert_eq(ls_split(2, -1, 0, 1), 0, "a float live, none with a link");
+}
+pub(crate) fn side_cursor(mut st: &mut crate::port::Cells, before: i32, replay: i32, skip: i32, pd: i32) -> i32 {
+    pl_open_units(st, 2, 1);
+    crate::port::cells_set(st, 4, 1);
+    crate::port::cells_set(st, 2, before);
+    crate::port::cells_set(st, 27, replay);
+    crate::port::cells_set(st, 5, skip);
+    crate::port::cells_set(st, 6, skip + 6);
+    crate::port::cells_set(st, 73, pd + 1);
+    crate::port::cells_set(st, 74, 5);
+    return 0;
+}
+pub(crate) fn sides_agree(before: i32, replay: i32, skip: i32, pd: i32, own: i32) -> i32 {
+    // 1 when every committed page's side is its document page's.
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut p: i32 = skip;
+    let mut ok: i32 = 1;
+    side_cursor(st, before, replay, skip, pd);
+    let w: i32 = pl_prog(st, own);
+    let off: i32 = before - skip;
+    while p < (skip + 6) {
+        if rd_page_right(p, w) != rd_page_right(p + off, pd) {
+            ok = 0;
+        }
+        p += 1;
+    }
+    return ok;
+}
+pub(crate) fn same_side(a: i32, b: i32) -> i32 {
+    if a == b {
+        return 1;
+    }
+    return 0;
+}
+#[test]
+fn test_a_windows_committed_pages_take_the_documents_sides() {
+    let mut pd: i32 = 0;
+    let mut n: i32 = 0;
+    while pd < 4 {
+        let mut before: i32 = 3;
+        while before < 9 {
+            let mut skip: i32 = 1;
+            while skip < 4 {
+                if sides_agree(before, 0, skip, pd, 2) == 1 {
+                    n += 1;
+                }
+                if sides_agree(before, 1, skip, pd, 1) == 1 {
+                    n += 1;
+                }
+                skip += 1;
+            }
+            before += 1;
+        }
+        pd += 1;
+    }
+    crate::port::assert_eq(n, 4 * (6 * (3 * 2)), "every offset, either direction, with and without a leading slot");
+    // And the window's own numbering would put some page on the other side.
+    let s2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    side_cursor(s2, 4, 0, 1, 0);
+    crate::port::assert_eq(rd_page_right(1, 2), rd_page_right(4, 0), "an odd offset the window's own slot happens to fix");
+    side_cursor(s2, 5, 0, 1, 0);
+    crate::port::assert_eq(same_side(rd_page_right(1, 2), rd_page_right(5, 0)), 0, "an even one it does not");
+    crate::port::assert_eq(rd_page_right(1, pl_prog(s2, 2)), rd_page_right(5, 0), "the carried progression does");
+    let s3: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    side_cursor(s3, 5, 0, 1, 1);
+    crate::port::cells_set(s3, 4, 0);
+    crate::port::assert_eq(pl_prog(s3, 2), 2, "a window from the document's start keeps its own");
+    side_cursor(s3, 5, 0, 1, 1);
+    crate::port::cells_set(s3, 74, 0);
+    crate::port::assert_eq(pl_prog(s3, 2), 2, "as does one no unit was anchored in");
+    crate::port::assert_eq(pl_doc_prog(s3, 2), 1, "the document's progression is the first window's");
+}
+#[test]
+fn test_the_page_base_is_the_anchors_document_page() {
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    pl_open_units(st, 2, 1);
+    crate::port::assert_eq(pl_page_base(st, 3, pb), 1, "a window from the document's start");
+    crate::port::assert_eq(crate::port::cells_at(pb, 0), -1, "anchors at no unit");
+    crate::port::assert_eq(crate::port::cells_at(pb, 2), 3, "and its progression is the document's");
+    crate::port::assert_eq(pl_doc_prog(st, 0), 3, "which the cursor keeps");
+    crate::port::cells_set(st, 4, 1);
+    crate::port::cells_set(st, 2, 11);
+    crate::port::cells_set(st, 27, 2);
+    crate::port::cells_set(st, 74, 8);
+    crate::port::cells_set(st, 75, 2);
+    crate::port::cells_set(st, 76, 1);
+    crate::port::cells_set(st, 77, -1);
+    pl_page_base(st, 0, pb);
+    crate::port::assert_eq(crate::port::cells_at(pb, 0), 7, "the anchored box");
+    crate::port::assert_eq(crate::port::cells_at(pb, 1), 9, "eleven pages committed less two laid out again");
+    crate::port::assert_eq(crate::port::cells_at(pb, 2), 3, "the document's progression, not this window's");
+    crate::port::assert_eq(crate::port::cells_at(pb, 3), 2, "two levels of groups");
+    crate::port::assert_eq(crate::port::cells_at(pb, 4), 1, "the root's group opened on page 1");
+    crate::port::assert_eq(crate::port::cells_len(pb), 6, "and the spine's none");
+    let st2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pb2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    pl_open_units(st2, 1, 1);
+    crate::port::assert_eq(pl_page_base(st2, 0, pb2), 0, "a table's rows take no page base");
+    crate::port::assert_eq(crate::port::cells_len(pb2), 0, "an empty one");
+}
+#[test]
+fn test_the_base_is_set_where_the_anchored_unit_begins_whole() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let splits: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    tk_tree(boxes, kids, lines);
+    crate::port::cells_push(pb, 2);
+    crate::port::cells_push(pb, 9);
+    crate::port::cells_push(pb, 0);
+    crate::port::cells_push(pb, 0);
+    // Records: page 4 starts at the spine's child 1 (box 2) whole, page
+    // 5 inside it, page 6 at child 2 (box 3) whole.
+    crate::port::cells_push(splits, 4);
+    crate::port::cells_push(splits, 1);
+    crate::port::cells_push(splits, 2);
+    crate::port::cells_push(splits, 0);
+    crate::port::cells_push(splits, 5);
+    crate::port::cells_push(splits, 1);
+    crate::port::cells_push(splits, 0);
+    crate::port::cells_push(splits, 1);
+    crate::port::cells_push(splits, 1);
+    crate::port::cells_push(splits, 0);
+    crate::port::cells_push(splits, 6);
+    crate::port::cells_push(splits, 2);
+    crate::port::cells_push(splits, 1);
+    crate::port::cells_push(splits, 0);
+    crate::port::assert_eq(pl_base_anchor(boxes, kids, splits, 0, 0, pb), 1, "box 2 begun whole");
+    crate::port::assert_eq(pl_base_anchor(boxes, kids, splits, 4, 0, pb), 0, "a page inside it");
+    crate::port::assert_eq(pl_base_anchor(boxes, kids, splits, 10, 0, pb), 0, "another unit");
+    crate::port::cells_set(pb, 0, -1);
+    crate::port::assert_eq(pl_base_anchor(boxes, kids, splits, 0, 0, pb), 0, "no anchor, no base");
+}
+#[test]
+fn test_the_skeletons_groups_cross_the_cut() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let gstart: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let g2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    tk_tree(boxes, kids, lines);
+    crate::port::assert_eq(pl_spine_path(boxes, kids, 0, 7, path), 4, "root, unit 3, 6, 7");
+    crate::port::assert_eq(crate::port::cells_at(path, 1), 3, "through unit 3");
+    crate::port::assert_eq(crate::port::cells_at(path, 3), 7, "down to the spine");
+    crate::port::assert_eq(pl_spine_path(boxes, kids, 2, 7, path), 0, "not under box 2");
+    pl_spine_path(boxes, kids, 0, 7, path);
+    crate::port::cells_fill(gstart, 15, -1);
+    crate::port::cells_set(gstart, 3, 2);
+    crate::port::cells_set(gstart, 6, 5);
+    crate::port::cells_set(gstart, 4, 9);
+    crate::port::cells_push(pb, 1);
+    crate::port::cells_push(pb, 0);
+    crate::port::cells_push(pb, 0);
+    crate::port::cells_push(pb, 0);
+    pl_groups_out(path, gstart, 3, pb);
+    crate::port::assert_eq(crate::port::cells_at(pb, 4), 3, "the anchored unit's page");
+    crate::port::assert_eq(crate::port::cells_at(pb, 5), 4, "four levels");
+    crate::port::assert_eq(crate::port::cells_at(pb, 7), 2, "unit 3's group opened on page 2");
+    crate::port::assert_eq(crate::port::cells_at(pb, 8), 5, "box 6's on page 5");
+    crate::port::assert_eq(crate::port::cells_at(pb, 6), -1, "the root's none");
+    // The cursor takes those that opened by its last committed page.
+    pl_open_units(st, 2, 1);
+    crate::port::cells_set(st, 4, 1);
+    crate::port::cells_set(st, 2, 4);
+    crate::port::cells_set(st, 5, 3);
+    crate::port::cells_set(st, 6, 4);
+    crate::port::cells_set(st, 27, 0);
+    crate::port::assert_eq(pl_base_check(st, pb, 0), 1, "the base holds");
+    crate::port::assert_eq(crate::port::cells_at(st, 84), 4, "four levels for the next window");
+    crate::port::assert_eq(crate::port::cells_at(st, 86), 2, "page 2: before page 5, the last");
+    crate::port::assert_eq(crate::port::cells_at(st, 87), -1, "page 5: not yet open in the document");
+    crate::port::cells_set(st, 5, 3);
+    crate::port::cells_set(st, 6, 4);
+    crate::port::cells_set(st, 7, 1);
+    pl_unit_advance(st, 0);
+    crate::port::assert_eq(crate::port::cells_at(st, 75), 4, "a commit moves them down");
+    crate::port::assert_eq(crate::port::cells_at(st, 77), 2, "to the cells the next window reads");
+    // The next window: its own boxes' starts are the document's.
+    crate::port::cells_fill(g2, 15, -1);
+    crate::port::cells_set(g2, 3, 1);
+    crate::port::cells_set(g2, 6, 1);
+    crate::port::cells_drop(pb, 0);
+    crate::port::cells_push(pb, 1);
+    crate::port::cells_push(pb, 0);
+    crate::port::cells_push(pb, 0);
+    crate::port::cells_push(pb, 4);
+    crate::port::cells_push(pb, -1);
+    crate::port::cells_push(pb, 2);
+    crate::port::cells_push(pb, -1);
+    crate::port::cells_push(pb, 0);
+    crate::port::assert_eq(pl_groups_anchor(path, pb, g2), 4, "four levels taken");
+    crate::port::assert_eq(crate::port::cells_at(g2, 3), 2, "the document's page, not the window's 1");
+    crate::port::assert_eq(crate::port::cells_at(g2, 6), -1, "not open in the document: it opens again");
+    crate::port::assert_eq(crate::port::cells_at(g2, 4), -1, "a box off the path as it was");
+    crate::port::cells_set(pb, 3, 3);
+    crate::port::cells_set(g2, 3, 1);
+    crate::port::assert_eq(pl_groups_anchor(path, pb, g2), 0, "another path's levels are not taken");
+    crate::port::assert_eq(crate::port::cells_at(g2, 3), 1, "and nothing changes");
+}
+#[test]
+fn test_a_base_that_does_not_hold_declines() {
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    pl_open_units(st, 2, 1);
+    crate::port::cells_set(st, 4, 1);
+    crate::port::cells_set(st, 2, 4);
+    crate::port::cells_set(st, 5, 3);
+    crate::port::cells_set(st, 6, 5);
+    crate::port::cells_set(st, 27, 1);
+    crate::port::cells_push(pb, 1);
+    crate::port::cells_push(pb, 0);
+    crate::port::cells_push(pb, 0);
+    crate::port::cells_push(pb, 0);
+    crate::port::cells_push(pb, 2);
+    crate::port::cells_push(pb, 0);
+    crate::port::assert_eq(pl_base_check(st, pb, 0), 1, "anchored on page 2, one page replayed: commits from 3");
+    crate::port::assert_eq(pl_base_check(st, pb, 1), 0, "page insets by side");
+    crate::port::assert_eq(pl_reason(st), pl_insets_refused(), "refused");
+    crate::port::cells_set(pb, 4, 1);
+    crate::port::assert_eq(pl_base_check(st, pb, 0), 0, "anchored elsewhere than it commits from");
+    crate::port::assert_eq(pl_reason(st), pl_base_missed(), "missed");
+    crate::port::cells_set(pb, 4, -1);
+    crate::port::assert_eq(pl_base_check(st, pb, 0), 0, "never anchored");
+    crate::port::cells_drop(pb, 4);
+    crate::port::assert_eq(pl_base_check(st, pb, 0), 0, "nothing found");
+    crate::port::cells_push(pb, 2);
+    crate::port::cells_push(pb, -1);
+    crate::port::assert_eq(pl_base_check(st, pb, 0), 0, "a spine deeper than the groups carried");
+    crate::port::cells_set(st, 4, 0);
+    crate::port::cells_set(pb, 5, 0);
+    crate::port::cells_set(pb, 4, -1);
+    crate::port::assert_eq(pl_base_check(st, pb, 3), 1, "a window from the document's start numbers as the document");
+    crate::port::assert_eq(pl_base_check(st, &mut crate::port::Cells::new(), 3), 1, "and a render with no base holds");
 }
