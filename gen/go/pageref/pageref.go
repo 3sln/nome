@@ -218,6 +218,178 @@ func xpIdentIs(b []byte, toks *port.Cells, t int32, w int32) int32 {
 	return 1
 }
 
+func XpFwdHead() int32 {
+	return 8
+}
+
+func XpFwdOn(fwd *port.Cells) int32 {
+	fwdV := fwd.V
+	if int32(len(fwdV)) < XpFwdHead() {
+		return 0
+	}
+	return fwdV[0]
+}
+
+func xpFwdR(fwd *port.Cells) int32 {
+	fwdV := fwd.V
+	return fwdV[2]
+}
+
+func XpFwdOpen(fwd *port.Cells, fids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32) int32 {
+	// The table for a render whose resident document is `nodes`: no
+	// fact known, nothing read, no window yet. Answers R.
+	var n int32 = dom.NodeCount(nodes)
+	port.CellsDrop(fwd, 0)
+	port.CellsFill(fwd, XpFwdHead(), 0)
+	port.CellsSet(fwd, 0, 1)
+	port.CellsSet(fwd, 2, n)
+	port.CellsFill(fwd, 2*n, -1)
+	port.CellsFill(fwd, n, 0)
+	xref.XrIndex(nodes, attrs, text, root, fids)
+	return n
+}
+
+func XpFwdWindow(fwd *port.Cells, kept *port.Cells) int32 {
+	// The next window's kept nodes, in place of the last one's.
+	if XpFwdOn(fwd) == 0 {
+		return 0
+	}
+	var n int32 = xpFwdR(fwd)
+	var base int32 = XpFwdHead() + (3 * n)
+	var w int32 = port.CellsLen(kept)
+	port.CellsDrop(fwd, base)
+	port.CellsAppend(fwd, kept, 0, w)
+	port.CellsSet(fwd, 4, w)
+	return w
+}
+
+func XpFwdPass(fwd *port.Cells) int32 {
+	fwdV := fwd.V
+	// A pass begins: nothing recorded yet.
+	if XpFwdOn(fwd) == 0 {
+		return 0
+	}
+	var r int32 = xpFwdR(fwd)
+	var at int32 = XpFwdHead() + r
+	var i int32 = 0
+	for i < r {
+		fwdV[at+i] = -1
+		i += 1
+	}
+	return r
+}
+
+func XpFwdPage(fwd *port.Cells, r int32) int32 {
+	fwdV := fwd.V
+	// T in: resident node r's document page, -1 where none is known.
+	var n int32 = xpFwdR(fwd)
+	if (r < 0) || (r >= n) {
+		return -1
+	}
+	return fwdV[XpFwdHead()+r]
+}
+
+func XpFwdOut(fwd *port.Cells, r int32) int32 {
+	fwdV := fwd.V
+	// T out: what this pass recorded for resident node r, -1 none.
+	var n int32 = xpFwdR(fwd)
+	if (r < 0) || (r >= n) {
+		return -1
+	}
+	return fwdV[(XpFwdHead()+n)+r]
+}
+
+func XpFwdLocal(fwd *port.Cells, r int32) int32 {
+	fwdV := fwd.V
+	// Resident node r's node in the window, -1 where it is not kept.
+	if r < 0 {
+		return -1
+	}
+	var n int32 = xpFwdR(fwd)
+	var base int32 = XpFwdHead() + (3 * n)
+	var lo int32 = 0
+	var hi int32 = fwdV[4] - 1
+	for lo <= hi {
+		var mid int32 = (lo + hi) / 2
+		var at int32 = fwdV[base+mid]
+		if at == r {
+			return mid
+		}
+		if at < r {
+			lo = mid + 1
+		} else {
+			hi = mid - 1
+		}
+	}
+	return -1
+}
+
+func XpFwdRead(fwd *port.Cells, r int32) int32 {
+	fwdV := fwd.V
+	// A window reads resident node r's page (-1: the total).
+	var n int32 = xpFwdR(fwd)
+	var at int32 = (XpFwdHead() + (2 * n)) + r
+	if r < 0 {
+		fwdV[5] = 1
+	} else if r < n {
+		fwdV[at] = 1
+	}
+	return 0
+}
+
+func XpFwdSettle(fwd *port.Cells) int32 {
+	fwdV := fwd.V
+	// A pass ended, its total in cell 6: 1 when it settled -- T out is
+	// T in wherever a window read it, and the total the one it read
+	// where one did. Either way T out becomes the next pass's T in.
+	var r int32 = xpFwdR(fwd)
+	var h int32 = XpFwdHead()
+	var total int32 = fwdV[6]
+	var same int32 = 1
+	var i int32 = 0
+	if (fwdV[5] == 1) && (fwdV[1] != total) {
+		same = 0
+	}
+	for i < r {
+		if fwdV[(h+(2*r))+i] == 1 {
+			if fwdV[h+i] != fwdV[(h+r)+i] {
+				same = 0
+			}
+		}
+		var got int32 = fwdV[(h+r)+i]
+		fwdV[h+i] = got
+		i += 1
+	}
+	fwdV[1] = total
+	var passes int32 = fwdV[3] + 1
+	fwdV[3] = passes
+	return same
+}
+
+func XpFwdPasses(fwd *port.Cells) int32 {
+	fwdV := fwd.V
+	if XpFwdOn(fwd) == 0 {
+		return 0
+	}
+	return fwdV[3]
+}
+
+func XpFwdPaged(pgc *port.Cells) int32 {
+	// 1 when a page context resets or increments the `page` counter on
+	// a window's page: `counter(page)` is then a fold over the pages
+	// before it (`ct-page-value`), which the table's document page does
+	// not carry; the window declines (`pl-fwd-paged`).
+	var n int32 = counters.CtPgCount(pgc)
+	var p int32 = 0
+	for p < n {
+		if (counters.CtPgHasReset(pgc, p) == 1) || (counters.CtPgHasIncrement(pgc, p) == 1) {
+			return 1
+		}
+		p += 1
+	}
+	return 0
+}
+
 func xpPlanRow(plan *port.Cells, kind int32, target int32, arg int32) int32 {
 	port.CellsPush(plan, kind)
 	port.CellsPush(plan, target)
@@ -225,7 +397,7 @@ func xpPlanRow(plan *port.Cells, kind int32, target int32, arg int32) int32 {
 	return 0
 }
 
-func xpPlanItem(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, v *port.Bytes, item int32, el int32, note int32, ids *port.Cells, gcx *port.Cells, first *port.Cells, pseudos *port.Cells, plan *port.Cells, work *port.Cells) int32 {
+func xpPlanItem(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, v *port.Bytes, item int32, el int32, note int32, ids *port.Cells, gcx *port.Cells, first *port.Cells, pseudos *port.Cells, plan *port.Cells, work *port.Cells, fwd *port.Cells, fids *port.Cells) int32 {
 	firstV := first.V
 	pseudosV := pseudos.V
 	var b []byte = port.BytesBlob(v)
@@ -233,9 +405,11 @@ func xpPlanItem(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 	var items *port.Cells = port.NewCells()
 	var run *port.Cells = port.NewCells()
 	var back int32 = port.CellsLen(text)
+	var fon int32 = XpFwdOn(fwd)
 	var n int32 = 0
 	var end int32 = 0
 	var target int32 = -1
+	var rtarget int32 = -1
 	csstokens.CssTokenize(toks, b)
 	n = port.CellsLen(toks)
 	end = n
@@ -295,11 +469,18 @@ func xpPlanItem(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 			}
 		}
 	}
+	// EW8 (D1932): in a window, by the resident document's ids, and
+	// the window's node of that element where it holds one.
 	if uat >= 0 {
-		target = xref.XrIndexResolve(ids, attrs, text, uat, usp, work)
+		if fon == 1 {
+			rtarget = xref.XrIndexResolve(fids, attrs, text, uat, usp, work)
+			target = XpFwdLocal(fwd, rtarget)
+		} else {
+			target = xref.XrIndexResolve(ids, attrs, text, uat, usp, work)
+		}
 	}
 	port.CellsDrop(text, back)
-	if target < 0 {
+	if (target < 0) && (rtarget < 0) {
 		return xpPlanRow(plan, -1, -1, -1)
 	}
 	if (fnk == xref.XrFnCounter()) || (fnk == xref.XrFnCounters()) {
@@ -322,6 +503,15 @@ func xpPlanItem(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 		if kind < 0 {
 			return xpPlanRow(plan, -1, -1, -1)
 		}
+		// EW8 (D1932): kinds 5 and 6, the page and the total from the
+		// table the pass before gave, whatever window holds the target.
+		if fon == 1 {
+			if kind == 0 {
+				XpFwdRead(fwd, rtarget)
+			} else {
+				XpFwdRead(fwd, -1)
+			}
+		}
 		if st >= 0 {
 			if port.CellsAt(toks, st) == csstokens.CtIdent() {
 				var name *port.Cells = port.NewCells()
@@ -340,7 +530,15 @@ func xpPlanItem(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 				}
 			}
 		}
+		if fon == 1 {
+			return xpPlanRow(plan, kind+5, rtarget, style)
+		}
 		return xpPlanRow(plan, kind, target, style)
+	}
+	// EW8 (D1932): a target's text where the window holds no node of it
+	// is kind 7, which the window declines (`pl-fwd-outside`).
+	if (fnk == xref.XrFnText()) && (target < 0) {
+		return xpPlanRow(plan, 7, rtarget, 0)
 	}
 	if fnk == xref.XrFnText() {
 		var which int32 = xref.XrWhichAt(b, toks, t, n)
@@ -376,7 +574,7 @@ func xpNoteOf(nodes *port.Cells, node int32) int32 {
 	return dom.NodeAt(nodes, pseudo, dom.NfParent())
 }
 
-func XpPrepare(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, xsave *port.Cells, root int32, gcx *port.Cells, first *port.Cells, up *port.Cells, plan *port.Cells, work *port.Cells) int32 {
+func XpPrepare(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, xsave *port.Cells, root int32, gcx *port.Cells, first *port.Cells, up *port.Cells, plan *port.Cells, work *port.Cells, fwd *port.Cells, fids *port.Cells) int32 {
 	port.CellsDrop(plan, 0)
 	var np int32 = XpCount(xsave)
 	var ids *port.Cells = port.NewCells()
@@ -412,7 +610,7 @@ func XpPrepare(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 			}
 			var item int32 = port.CellsAt(text, pat+1)
 			var note int32 = xpNoteOf(nodes, xpAt(xsave, i, 0))
-			xpPlanItem(boxes, kids, nodes, attrs, text, v, item, el, note, ids, gcx, first, pseudos, plan, work)
+			xpPlanItem(boxes, kids, nodes, attrs, text, v, item, el, note, ids, gcx, first, pseudos, plan, work, fwd, fids)
 		} else {
 			xpPlanRow(plan, -1, -1, -1)
 		}
@@ -470,6 +668,50 @@ func XpPageIndex(boxes *port.Cells, state *port.Cells, anchors *port.Cells, n in
 		a -= 4
 	}
 	return visited
+}
+
+func XpFwdRecord(fwd *port.Cells, boxes *port.Cells, state *port.Cells, anchors *port.Cells, nodes *port.Cells, pages int32, start int32, stop int32, base int32, last int32) int32 {
+	fwdV := fwd.V
+	// T out from a window's settled pages `state`: each kept node whose
+	// page (`xp-page-index`, the reading the whole render's references
+	// take) is one the window commits, [start, stop), at the document's
+	// page `base` plus its place after `start`. Each page is committed by
+	// one window, so a node is recorded once; the first record stands.
+	// The last window of a pass keeps the pass's page total (cell 6).
+	// Answers how many it recorded.
+	if XpFwdOn(fwd) == 0 {
+		return 0
+	}
+	if last == 1 {
+		fwdV[6] = (base + (stop - start))
+	}
+	var index *port.Cells = port.NewCells()
+	var n int32 = dom.NodeCount(nodes)
+	var r int32 = xpFwdR(fwd)
+	var kbase int32 = XpFwdHead() + (3 * r)
+	var obase int32 = XpFwdHead() + r
+	var w int32 = 0
+	var got int32 = 0
+	var top int32 = fwdV[4]
+	XpPageIndex(boxes, state, anchors, n, pages, index)
+	if top > n {
+		top = n
+	}
+	if top > port.CellsLen(index) {
+		top = port.CellsLen(index)
+	}
+	for w < top {
+		var p int32 = port.CellsAt(index, w)
+		var rn int32 = fwdV[kbase+w]
+		if ((p >= start) && (p < stop)) && ((rn >= 0) && (rn < r)) {
+			if fwdV[obase+rn] < 0 {
+				fwdV[obase+rn] = (base + (p - start))
+				got += 1
+			}
+		}
+		w += 1
+	}
+	return got
 }
 
 func xpFootnoteCore(nodes *port.Cells, text *port.Cells, records *port.Cells, called *port.Cells, resets *port.Cells, carry *port.Cells, at int32, anchor int32, edge int32, out *port.Cells, exit *port.Cells) int32 {
@@ -583,6 +825,7 @@ func xpFootnoteCore(nodes *port.Cells, text *port.Cells, records *port.Cells, ca
 }
 
 func XpFootnoteValuesFrom(nodes *port.Cells, text *port.Cells, records *port.Cells, called *port.Cells, resets *port.Cells, carry *port.Cells, at int32, anchor int32, out *port.Cells) int32 {
+	carryV := carry.V
 	// `out`, a cell per node: each note's number. `called` is the page
 	// each record's call was accepted on (-1 for none yet), `resets`
 	// `mg-footnote-resets`' two cells a page. Walking the notes in
@@ -593,8 +836,20 @@ func XpFootnoteValuesFrom(nodes *port.Cells, text *port.Cells, records *port.Cel
 	// document value not the previous one plus the note's increment)
 	// takes the document's value. Then the note's own increment. D1925:
 	// from the state carried at `at` into a window anchored at `anchor`.
+	// D1933: a note not among the records -- a window's carried
+	// predecessor's, dropped (`pj-notes-from`), laid out but not drawn --
+	// shows the carried running value, the last number called before the
+	// anchor, which the whole render draws there: nought named a glyph in
+	// the window's map that the whole render's body never drew
+	// (block/footnotes-reset's `0`, once a replay was cut afresh).
 	port.CellsDrop(out, 0)
-	port.CellsFill(out, dom.NodeCount(nodes), 0)
+	var dflt int32 = 0
+	if (at >= 0) && ((at + 4) < int32(len(carryV))) {
+		if carryV[at] == 1 {
+			dflt = carryV[at+1]
+		}
+	}
+	port.CellsFill(out, dom.NodeCount(nodes), dflt)
 	var exit *port.Cells = port.NewCells()
 	return xpFootnoteCore(nodes, text, records, called, resets, carry, at, anchor, -1, out, exit)
 }
@@ -660,10 +915,11 @@ func XpFootnoteCarry(nodes *port.Cells, text *port.Cells, records *port.Cells, c
 	return 0
 }
 
-func xpWrite(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, plan *port.Cells, at int32, pgc *port.Cells, pages int32, index *port.Cells, gcx *port.Cells, fvals *port.Cells, cps *port.Cells, raw *port.Cells, wmap *port.Cells) int32 {
+func xpWrite(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, plan *port.Cells, at int32, pgc *port.Cells, pages int32, index *port.Cells, gcx *port.Cells, fvals *port.Cells, fwd *port.Cells, cps *port.Cells, raw *port.Cells, wmap *port.Cells) int32 {
 	planV := plan.V
 	indexV := index.V
 	fvalsV := fvals.V
+	fwdV := fwd.V
 	port.CellsDrop(cps, 0)
 	var kind int32 = planV[at]
 	var target int32 = planV[at+1]
@@ -691,10 +947,28 @@ func xpWrite(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.
 			counterformat.CfText(gcx, arg, fvalsV[target], cps)
 		}
 	}
+	// EW8 (D1932): the page counter on the target's document page (no
+	// page context resets or increments it in a window: `xp-fwd-paged`),
+	// round 0's first page where none is known; the total, one before it
+	// is.
+	if kind == 5 {
+		var tp int32 = XpFwdPage(fwd, target)
+		if tp < 0 {
+			tp = 0
+		}
+		counterformat.CfText(gcx, arg, tp+1, cps)
+	}
+	if kind == 6 {
+		var tt int32 = fwdV[1]
+		if tt <= 0 {
+			tt = 1
+		}
+		counterformat.CfText(gcx, arg, tt, cps)
+	}
 	return port.CellsLen(cps)
 }
 
-func XpApplyPlan(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, xsave *port.Cells, plan *port.Cells, up *port.Cells, state *port.Cells, pgc *port.Cells, pages int32, tdirty *port.Cells, anchors *port.Cells, gcx *port.Cells, fvals *port.Cells) int32 {
+func XpApplyPlan(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, xsave *port.Cells, plan *port.Cells, up *port.Cells, state *port.Cells, pgc *port.Cells, pages int32, tdirty *port.Cells, anchors *port.Cells, gcx *port.Cells, fvals *port.Cells, fwd *port.Cells) int32 {
 	var np int32 = XpCount(xsave)
 	var index *port.Cells = port.NewCells()
 	var cps *port.Cells = port.NewCells()
@@ -713,7 +987,7 @@ func XpApplyPlan(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *p
 		var node int32 = xpAt(xsave, i, 0)
 		var pat int32 = xpAt(xsave, i, 1)
 		var box int32 = xpAt(xsave, i, 3)
-		xpWrite(boxes, kids, nodes, text, plan, i*3, pgc, pages, index, gcx, fvals, cps, raw, wmap)
+		xpWrite(boxes, kids, nodes, text, plan, i*3, pgc, pages, index, gcx, fvals, fwd, cps, raw, wmap)
 		// UNCHANGED IS THE SAME CHARACTERS, the placeholder's own
 		// never being a page reference's text.
 		var cat int32 = dom.NodeAt(nodes, node, dom.NfStart())

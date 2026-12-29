@@ -741,24 +741,42 @@ fn test_a_round_re_fits_alone_only_where_no_walk_of_its_own_is_needed() {
     crate::port::assert_eq(tp_refit_ok(0, 0, 1, 1), 0, "math, whatever else");
 }
 #[test]
-fn test_a_record_keeps_the_runs_its_pass_cut_first_then_the_rest() {
-    // D1470: the pass's table holds 5 and 9; a paragraph's own table
-    // names 7 (a ligature), 5 and 11. The runs nothing before named
-    // come first (7, then 11), then 5; the pass keeps the first six cells.
+fn test_a_replay_cuts_its_glyph_table_against_the_pass_s_own() {
+    // D1933: `ct-record-one`'s paragraph names glyph 65 (as 66). A
+    // replay into a pass whose table already names 65 adds nothing; into
+    // one that names only 9 it adds the pair -- whatever the pass that
+    // recorded it had named before it.
+    let bands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let td: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    ct_pair(uni, 5, 97);
+    let atomics: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lns: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    tc_band_index(bands, 4, ix, rl);
+    ct_record_one(tc, td, ts, bands, ix, rl, 1, 0, 0);
+    ct_fill(texts, 4 * tx_stride(), 0);
+    ct_fill(lns, 8, 0);
+    ct_fill(intr, 8, 0);
+    ct_fill(lb, 4, -1);
     ct_pair(uni, 9, 98);
-    ct_pair(uni, 7, 102);
-    ct_pair(uni, 7, 105);
-    ct_pair(uni, 5, 120);
-    ct_pair(uni, 11, 99);
-    crate::port::assert_eq(tp_uni_cut_order(uni, 4), 6, "the ligature's four cells and 11's two");
-    crate::port::assert_eq(crate::port::cells_len(uni), 12, "nothing dropped");
-    crate::port::assert_eq(crate::port::cells_at(uni, 4), 7, "the ligature first");
-    crate::port::assert_eq(crate::port::cells_at(uni, 7), 105, "whole");
-    crate::port::assert_eq(crate::port::cells_at(uni, 8), 11, "then 11");
-    crate::port::assert_eq(crate::port::cells_at(uni, 10), 5, "then the run the pass had");
-    crate::port::assert_eq(crate::port::cells_at(uni, 11), 120, "as the paragraph named it");
+    ct_pair(uni, 65, 66);
+    tc_replay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, &mut crate::port::Cells::new());
+    crate::port::assert_eq(crate::port::cells_len(uni), 4, "65 is named once");
+    crate::port::cells_drop(uni, 0);
+    ct_pair(uni, 9, 98);
+    tc_replay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, &mut crate::port::Cells::new());
+    crate::port::assert_eq(crate::port::cells_len(uni), 4, "65 is named where the pass had not");
+    crate::port::assert_eq(crate::port::cells_at(uni, 2), 65, "the record's glyph");
+    crate::port::assert_eq(crate::port::cells_at(uni, 3), 66, "as the paragraph named it");
 }
 pub(crate) fn ct_lifted(mut out: &mut crate::port::Cells, b: i32, metadata: i32) -> i32 {
     // PP4 (D1496): `ct-record-one`'s paragraph as a job breaks it, into

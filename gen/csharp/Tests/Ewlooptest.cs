@@ -1306,6 +1306,17 @@ public static class Ewlooptest {
         Port.AssertEq(FcWindow(2, 3, 0), 100, "with nothing carried its predecessor's pages reset it");
     }
     [Xunit.Fact]
+    public static void TestADroppedPredecessorNoteShowsTheLastNumberBeforeTheCut() {
+        // D1933: the window's predecessor's notes are dropped from the
+        // records but laid out; each shows the carried running value, which
+        // the whole render gives the last note before the cut -- never nought,
+        // a glyph the whole render's body may not draw.
+        Port.AssertEq(FcWindow(2, 2, 1), FcWhole(2), "cut before page 2: the last note before it");
+        Port.AssertEq(FcWindow(2, 1, 1), FcWhole(2), "and the one before that shows it too");
+        Port.AssertEq(FcWindow(5, 6, 1), FcWhole(6), "cut before page 5");
+        Port.AssertEq(FcWindow(2, 2, 0), 0, "with nothing carried, nought");
+    }
+    [Xunit.Fact]
     public static void TestTheCarriedCounterWithNoNoteYetKeepsTheResets() {
         Port.Cells nodes = Port.NewCells();
         Port.Cells records = Port.NewCells();
@@ -1352,5 +1363,143 @@ public static class Ewlooptest {
         Port.CellsPush(carry, 0);
         Pageref.XpFootnoteValuesFrom(nodes, Port.NewCells(), records, called, Port.NewCells(), carry, 0, 2, @out);
         Port.AssertEq(Port.CellsAt(@out, 4), 5, "no call accepted yet: the document's value");
+    }
+    internal static int FwResident(Port.Cells nodes, int n) {
+        int i = 0;
+        while (i < n) {
+            Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+            i += 1;
+        }
+        return n;
+    }
+    internal static int FwWindow(Port.Cells fwd, Port.Cells nodes, Port.Cells boxes, Port.Cells state) {
+        Port.Cells kept = Port.NewCells();
+        int i = 0;
+        Port.CellsPush(kept, 10);
+        Port.CellsPush(kept, 11);
+        Port.CellsPush(kept, 13);
+        Port.CellsPush(kept, 14);
+        Port.CellsPush(kept, 17);
+        Port.CellsPush(kept, 20);
+        Pageref.XpFwdWindow(fwd, kept);
+        FwResident(nodes, 6);
+        Port.CellsFill(boxes, Boxtree.BoxStride() * 6, 0);
+        while (i < 6) {
+            Port.CellsSet(boxes, (Boxtree.BoxStride() * i) + Boxtree.BfEl(), i);
+            Port.CellsPush(state, i);
+            i += 1;
+        }
+        return 6;
+    }
+    [Xunit.Fact]
+    public static void TestAWindowRecordsTheDocumentPageOfWhatItCommits() {
+        Port.Cells fwd = Port.NewCells();
+        Port.Cells fids = Port.NewCells();
+        Port.Cells rn = Port.NewCells();
+        Port.Cells nodes = Port.NewCells();
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells state = Port.NewCells();
+        FwResident(rn, 24);
+        Port.AssertEq(Pageref.XpFwdOpen(fwd, fids, rn, Port.NewCells(), Port.NewCells(), 0), 24, "a cell a resident node");
+        FwWindow(fwd, nodes, boxes, state);
+        Port.AssertEq(Pageref.XpFwdLocal(fwd, 13), 2, "resident 13 is the window's node 2");
+        Port.AssertEq(Pageref.XpFwdLocal(fwd, 12), -1, "resident 12 is not kept");
+        Pageref.XpFwdPass(fwd);
+        Port.AssertEq(Pageref.XpFwdRecord(fwd, boxes, state, Port.NewCells(), nodes, 6, 1, 4, 7, 0), 3, "the three committed pages' nodes");
+        Port.AssertEq(Pageref.XpFwdOut(fwd, 11), 7, "page 1, the first committed, is the document's page 7");
+        Port.AssertEq(Pageref.XpFwdOut(fwd, 14), 9, "page 3 is 9");
+        Port.AssertEq(Pageref.XpFwdOut(fwd, 10), -1, "the predecessor's page is not this window's");
+        Port.AssertEq(Pageref.XpFwdOut(fwd, 17), -1, "nor the speculative one");
+        Port.AssertEq(Pageref.XpFwdOut(fwd, 12), -1, "nor a node the window does not keep");
+        // A later window replaying page 3 as its own first: the record stands.
+        Pageref.XpFwdRecord(fwd, boxes, state, Port.NewCells(), nodes, 6, 3, 6, 40, 1);
+        Port.AssertEq(Pageref.XpFwdOut(fwd, 14), 9, "the first record stands");
+        Port.AssertEq(Pageref.XpFwdOut(fwd, 20), 42, "page 5 of the last window is 40 + 2");
+    }
+    [Xunit.Fact]
+    public static void TestACountPassSettlesWhereItsWindowsRead() {
+        Port.Cells fwd = Port.NewCells();
+        Port.Cells fids = Port.NewCells();
+        Port.Cells rn = Port.NewCells();
+        Port.Cells nodes = Port.NewCells();
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells state = Port.NewCells();
+        FwResident(rn, 24);
+        Pageref.XpFwdOpen(fwd, fids, rn, Port.NewCells(), Port.NewCells(), 0);
+        FwWindow(fwd, nodes, boxes, state);
+        // Pass 1 reads resident 14 (unknown: round 0's first page).
+        Pageref.XpFwdPass(fwd);
+        Pageref.XpFwdRead(fwd, 14);
+        Port.AssertEq(Pageref.XpFwdPage(fwd, 14), -1, "nothing known before the first pass");
+        Pageref.XpFwdRecord(fwd, boxes, state, Port.NewCells(), nodes, 6, 1, 6, 7, 1);
+        Port.AssertEq(Pageref.XpFwdSettle(fwd), 0, "a page read before it was known: not settled");
+        Port.AssertEq(Pageref.XpFwdPage(fwd, 14), 9, "the next pass reads this pass's record");
+        // Pass 2 records the same pages: settled.
+        Pageref.XpFwdPass(fwd);
+        Pageref.XpFwdRecord(fwd, boxes, state, Port.NewCells(), nodes, 6, 1, 6, 7, 1);
+        Port.AssertEq(Pageref.XpFwdSettle(fwd), 1, "the record the pass read: settled");
+        // Pass 3 moves resident 10, which no window read, onto a committed
+        // page: still settled. Pass 4 lays the window out a page later, and
+        // the node read moves.
+        Pageref.XpFwdPass(fwd);
+        Port.CellsSet(state, 0, 1);
+        Pageref.XpFwdRecord(fwd, boxes, state, Port.NewCells(), nodes, 6, 1, 6, 7, 1);
+        Port.AssertEq(Pageref.XpFwdOut(fwd, 10), 7, "the predecessor's node, now on a committed page");
+        Port.AssertEq(Pageref.XpFwdSettle(fwd), 1, "a node no window read moving settles");
+        Pageref.XpFwdPass(fwd);
+        Pageref.XpFwdRecord(fwd, boxes, state, Port.NewCells(), nodes, 6, 1, 6, 8, 1);
+        Port.AssertEq(Pageref.XpFwdOut(fwd, 14), 10, "the read node moved");
+        Port.AssertEq(Pageref.XpFwdSettle(fwd), 0, "a moved page that a window read: not settled");
+        Port.AssertEq(Pageref.XpFwdPasses(fwd), 4, "four passes checked");
+    }
+    [Xunit.Fact]
+    public static void TestAPassReadingTheTotalSettlesOnIt() {
+        Port.Cells fwd = Port.NewCells();
+        Port.Cells fids = Port.NewCells();
+        Port.Cells rn = Port.NewCells();
+        Port.Cells nodes = Port.NewCells();
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells state = Port.NewCells();
+        FwResident(rn, 24);
+        Pageref.XpFwdOpen(fwd, fids, rn, Port.NewCells(), Port.NewCells(), 0);
+        FwWindow(fwd, nodes, boxes, state);
+        Pageref.XpFwdPass(fwd);
+        Pageref.XpFwdRecord(fwd, boxes, state, Port.NewCells(), nodes, 6, 0, 6, 0, 1);
+        Port.AssertEq(Pageref.XpFwdSettle(fwd), 1, "no total read: one pass");
+        Pageref.XpFwdRead(fwd, -1);
+        Pageref.XpFwdPass(fwd);
+        Pageref.XpFwdRecord(fwd, boxes, state, Port.NewCells(), nodes, 6, 0, 5, 0, 1);
+        Port.AssertEq(Pageref.XpFwdSettle(fwd), 0, "the total read, and one page fewer");
+        Pageref.XpFwdPass(fwd);
+        Pageref.XpFwdRecord(fwd, boxes, state, Port.NewCells(), nodes, 6, 0, 5, 0, 1);
+        Port.AssertEq(Pageref.XpFwdSettle(fwd), 1, "the same total again");
+    }
+    [Xunit.Fact]
+    public static void TestACountPassIsARoundOfTheCursor() {
+        Port.Cells st = Port.NewCells();
+        Pull.PlOpenUnits(st, 2, 0);
+        Port.CellsSet(st, 0, 2);
+        Port.AssertEq(Pull.PlFwdNext(st, 0, 1, 3), 0, "an unsettled count pass, under the limit");
+        Port.AssertEq(Pull.PlPhase(st), 1, "runs again");
+        Port.CellsSet(st, 0, 2);
+        Port.AssertEq(Pull.PlFwdNext(st, 1, 2, 3), 0, "a settled one");
+        Port.AssertEq(Pull.PlPhase(st), 2, "goes on to the write pass");
+        Port.AssertEq(Pull.PlFwdNext(st, 0, 3, 3), 1, "unsettled at the rounds limit refuses");
+        Port.AssertEq(Pull.PlReason(st), Pull.PlFwdUnsettled(), "before any byte");
+        Port.CellsSet(st, 8, 0);
+        Port.CellsSet(st, 0, 3);
+        Port.AssertEq(Pull.PlFwdNext(st, 0, 4, 9), 1, "a write pass that did not reproduce its table");
+        Port.AssertEq(Pull.PlReason(st), Pull.PlFwdMismatch(), "is nome's fault");
+    }
+    [Xunit.Fact]
+    public static void TestAPageContextNumberingPagesDeclines() {
+        Port.Cells pgc = Port.NewCells();
+        Port.CellsFill(pgc, 12, 0);
+        Port.AssertEq(Pageref.XpFwdPaged(pgc), 0, "no page context touches the counter");
+        Port.CellsSet(pgc, 6, 1);
+        Port.AssertEq(Pageref.XpFwdPaged(pgc), 1, "page 1 increments it");
+        Port.CellsSet(pgc, 6, 0);
+        Port.CellsSet(pgc, 8, 1);
+        Port.AssertEq(Pageref.XpFwdPaged(pgc), 1, "page 2 resets it");
     }
 }

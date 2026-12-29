@@ -609,6 +609,9 @@ pub fn ew_unit_carried() -> i32 {
 pub fn ew_unit_paged() -> i32 {
     return er_page();
 }
+pub fn ew_unit_forward() -> i32 {
+    return er_forward();
+}
 pub fn ew_reasons(tree: &mut crate::port::Cells, sums: &mut crate::port::Cells, spine: i32, mut units: &mut crate::port::Cells, skel: &mut crate::port::Cells, doc: i32, window: i32, windows: i32, mut out: &mut crate::port::Cells) -> i32 {
     // Each unit's reasons and weight into `units`; `out` the union of
     // the units' reasons, the skeleton's, the document's, and the
@@ -656,6 +659,7 @@ pub fn ew_reasons(tree: &mut crate::port::Cells, sums: &mut crate::port::Cells, 
         // across a cut (`ew-unit-carried`); one in the skeleton is not.
         why &= -1 - ew_unit_carried();
         why &= -1 - ew_unit_paged();
+        why &= -1 - ew_unit_forward();
         crate::port::cells_set(units, ub + 2, why);
         crate::port::cells_set(units, ub + 3, w);
         all |= why;

@@ -555,8 +555,38 @@ public static class Eagerwintest {
         Port.AssertEq(Eagerwin.EwAdmits(out2), 0, "so the document stays whole");
     }
     [Xunit.Fact]
+    public static void TestAPageReferenceIsCarriedInAUnitAndNotInTheSkeleton() {
+        // EW8 (D1932): a `target-counter()` in one of main's units is no reason:
+        // the count passes are rounds and every window writes it from the
+        // table the pass before recorded; one beside main is the skeleton's,
+        // laid out in every window: `er-forward` there, and the document
+        // stays whole.
+        Port.Cells tt = Port.NewCells();
+        Port.Cells sums = Port.NewCells();
+        Port.Cells units = Port.NewCells();
+        Port.Cells skel = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        int main = BitsDoc(tt, 0, Eagerwin.EbForward());
+        Port.AssertEq(Census(tt, sums, units, skel, @out, 0, 10000, 0), main, "the spine is main");
+        Port.AssertEq(Port.CellsAt(@out, 0), 0, "no unit reason: unit 7's reference is carried");
+        Port.AssertEq(Port.CellsAt(units, (7 * Eagerwin.EwUnitStride()) + 2), 0, "unit 7's own");
+        Port.AssertEq(Eagerwin.EwAdmits(@out), 1, "admitted");
+        Port.Cells t2 = Port.NewCells();
+        Port.Cells sums2 = Port.NewCells();
+        Port.Cells units2 = Port.NewCells();
+        Port.Cells skel2 = Port.NewCells();
+        Port.Cells out2 = Port.NewCells();
+        int main2 = BitsDoc(t2, 1, Eagerwin.EbForward());
+        Port.AssertEq(Census(t2, sums2, units2, skel2, out2, 0, 10000, 0), main2, "the spine is main");
+        Port.AssertEq(Port.CellsAt(out2, 0), 0, "unit 7's reference is still carried");
+        Port.AssertEq(Port.CellsAt(out2, 1), Eagerwin.ErForward(), "the skeleton's reference is a reason");
+        Port.AssertEq(Eagerwin.EwSlice(Eagerwin.ErForward()), 8, "EW8's to lift");
+        Port.AssertEq(Eagerwin.EwAdmits(out2), 0, "so the document stays whole");
+    }
+    [Xunit.Fact]
     public static void TestEachFeatureReasonFiresInItsUnitAlone() {
-        Port.AssertEq(Feature(Eagerwin.EbForward(), 3), Eagerwin.ErForward(), "counter(pages) or target-*() in content");
+        Port.AssertEq(Feature(Eagerwin.EbForward(), 3), 0, "counter(pages) or target-*() in content is carried (EW8, D1932)");
+        Port.AssertEq(Feature(Eagerwin.EbForward() + Eagerwin.EbLink(), 3), Eagerwin.ErLink(), "and lifts nothing else beside it");
         Port.AssertEq(Feature(Eagerwin.EbLink(), 3), Eagerwin.ErLink(), "an internal link");
         Port.AssertEq(Feature(Eagerwin.EbPageFloat(), 3), 0, "a page float is carried in its unit (EW7 (d), D1934)");
         Port.AssertEq(Feature(Eagerwin.EbFootnote(), 3), 0, "a footnote is carried in its unit (EW7 (e), D1924)");

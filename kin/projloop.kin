@@ -24,7 +24,7 @@
 ;; candidates and kept texts, appended to the page geometry rows `geo`.
 (ns nome.projloop
   (:require [nome.pull :refer [pl-subtree-marked pl-measure pl-pages pl-phase pl-known pl-layout-feedback pl-watched pl-named pl-plain-cut pl-plain-force pl-held pl-page-base pl-base-check pl-prog pl-doc-prog
-                                 pl-anchor-box pl-next-anchor-box]] [nome.formlayout :refer [fl-resolve]]
+                                 pl-anchor-box pl-next-anchor-box pl-last pl-fwd-next pl-fwd-outside pl-fwd-paged]] [nome.formlayout :refer [fl-resolve]]
             [nome.fragment :refer [fr-sliced-count fr-box-state fr-is-complete fr-band-out]]
             [nome.stickyposition :refer [sp-resolve]]
             [nome.modelmeta :refer [mm-row-count]]
@@ -102,7 +102,8 @@
             [nome.margin :refer [mg-page-sheeting mg-page-bg-images mg-page-backgrounds mg-page-borders mg-pass mg-held-pass mg-carry-out mg-page-counters mg-page-counters-frames mg-footnote-resets
                                  mg-page-counter-values]]
             [nome.pageref :refer [xp-begin-indexed xp-count xp-prepare xp-apply-plan xp-end
-                                  xp-footnote-values xp-footnote-values-from xp-footnote-carry]]
+                                  xp-footnote-values xp-footnote-values-from xp-footnote-carry
+                                  xp-fwd-on xp-fwd-record xp-fwd-paged xp-fwd-settle xp-fwd-passes]]
             [nome.pagesel :refer [pm-nth-conds pm-cond-unblank]]
             [nome.pagectx :refer [pcx-held-margin-marker pcx-geo-stride pcx-geo-area-width pcx-geo-area-height pcx-geo-area-left pcx-geo-area-top pcx-geo-box-width pcx-geo-box-height
                                   pcx-geo-inline-field pcx-geo-room-field
@@ -2004,18 +2005,46 @@
           (set b (+ b 1)))))
   (return 1))
 
-(defn ^I32 pj-plan-notes [^Cells plan]
+(defn ^I32 pj-plan-notes [^Cells plan ^I32 fon]
   (comment "D1925: 1 when every page-reference plan row is a footnote's number")
-  (comment "(kind 4) or resolves to nothing (-1).")
+  (comment "(kind 4) or resolves to nothing (-1). EW8 (D1932): and, where the")
+  (comment "window reads the forward table (`fon`), a page or total from it")
+  (comment "(kinds 5 and 6) or a target's text the window holds (2 and 3): none")
+  (comment "moves with the window's own rounds.")
   (let [^:mut ^I32 i 0]
     (while (< i (cells-len plan))
-      (let [^I32 kind (cells-at plan i)]
-        (if (and (!= kind 4) (!= kind -1)) (return 0))
+      (let [^I32 kind (cells-at plan i) ^:mut ^I32 ok 0]
+        (if (or (== kind 4) (== kind -1)) (set ok 1))
+        (if (and (== fon 1) (and (>= kind 2) (and (<= kind 6) (!= kind 4)))) (set ok 1))
+        (if (== ok 0) (return 0))
         (set i (+ i 3)))))
   (return 1))
 
+(defn ^I32 pj-plan-has [^Cells plan ^I32 kind]
+  (comment "EW8 (D1932): 1 when a plan row is of `kind`.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len plan))
+      (do (if (== (cells-at plan i) kind) (return 1))
+          (set i (+ i 3)))))
+  (return 0))
+
+(defn ^:pub ^I32 pj-fwd-next [^:mut ^Cells st ^:mut ^Cells fwd]
+  (comment "EW8 (D1932): after a pass of a render that reads the forward table")
+  (comment "(`nome.pageref`'s `xp-fwd-*`): the count pass or the write pass just")
+  (comment "ended (phase 2 or 3) is checked against the table it read")
+  (comment "(`xp-fwd-settle`), and the cursor runs the count pass again or")
+  (comment "refuses (`pl-fwd-next`, the rounds limit its bound: a count pass is a")
+  (comment "round). Answers 1 for a refusal.")
+  (if (== (xp-fwd-on fwd) 0) (return 0))
+  (let [^I32 ph (pl-phase st)]
+    (if (or (== ph 2) (== ph 3))
+      (let [^I32 settled (xp-fwd-settle fwd) ^I32 passes (xp-fwd-passes fwd)
+            ^I32 limit (limit-of (lk-rounds))]
+        (return (pl-fwd-next st settled passes limit)))))
+  (return 0))
+
 (defn ^I32 pj-window-ok [^Cells boxes ^Cells facts ^Cells model ^Cells rows ^Cells shapes ^Cells xsave
-                         ^Cells xplan ^Cells notes ^Cells pabs ^Cells pfixed ^I32 flow ^I32 pvary]
+                         ^Cells xplan ^Cells notes ^Cells pabs ^Cells pfixed ^I32 flow ^I32 pvary ^I32 fon]
   (comment "EW7 (c) (D1908): what a block window's projection takes --")
   (comment "`pj-text-final-ok`'s answer, but in-flow floats are no refusal: a")
   (comment "window with floats answers 2 and lays out its own rounds (the")
@@ -2033,7 +2062,8 @@
   (comment "the next window reaches the same floats waiting (`pl-token-pfloats`).")
   (let [^I32 ok (pj-text-final-ok boxes model rows shapes xsave notes pabs pfixed flow pvary)]
     (if (and (!= ok -8) (and (!= ok -5) (and (!= ok -4) (!= ok -7)))) (return ok))
-    (if (and (> (xp-count xsave) 0) (== (pj-plan-notes xplan) 0)) (return -4))
+    (comment "EW8 (D1932): and one whose references read the forward table.")
+    (if (and (> (xp-count xsave) 0) (== (pj-plan-notes xplan fon) 0)) (return -4))
     (comment "An inline or compact note is laid out in the area's shared")
     (comment "paragraph, whose glyph pairs follow every body pair in one render's")
     (comment "map (`funi`), not a window's: still -5.")
@@ -2367,7 +2397,7 @@
                              ^I32 broot ^:mut ^I32 inline ^:mut ^I32 first-room
                              ^:mut ^I32 next-room ^I32 mode ^I32 dir ^I32 root
                              ^I32 vw ^I32 vh ^Cells cimg ^I32 carry ^I32 owned ^:mut ^Cells cursor-state ^:mut ^Cells summary
-                             ^:mut ^Cells pcarry ^Cells wplain]
+                             ^:mut ^Cells pcarry ^Cells wplain ^:mut ^Cells fwd ^Cells fids]
   (comment "SPEC 2.2's loop over a document already cascaded and boxed:")
   (comment "the text, the shrink passes, then rounds until `nome.settle`")
   (comment "says the state settled or cycled, then every placement the")
@@ -2505,11 +2535,16 @@
         (fl-widths notes (cells-at pmetrics 2) model))
       (let [^Cells xfirst (new-cells)]
         (if (> (xp-begin-indexed nodes text boxes xsave xfirst) 0)
-          (do (xp-prepare boxes kids nodes attrs text xsave relem gcx xfirst xup xplan (new-cells))
+          (do (xp-prepare boxes kids nodes attrs text xsave relem gcx xfirst xup xplan (new-cells) fwd fids)
               (mg-page-counters cpg cdt cdx cdb 1 (rd-projection-progression brk broot mode dir) xpgc)
               (xp-footnote-values nodes text notes fcalled fresets fvals)
               (xp-apply-plan boxes kids nodes text xsave xplan xup (new-cells) xpgc 1
-                             tdirty (new-cells) gcx fvals))))
+                             tdirty (new-cells) gcx fvals fwd))))
+      (comment "EW8 (D1932): a window that would write a target's text it does")
+      (comment "not hold declines (`pl-fwd-outside`).")
+      (if (== (pj-plan-has xplan 7) 1)
+        (do (cells-set cursor-state 8 (pl-fwd-outside))
+            (xp-end nodes text xsave) (return 0)))
       (comment "AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the")
       (comment "text pass reads to measure its line.")
       (if (or (> (mm-row-count model (td-slot)) 0) (== (bm-atomic-pct-blocks model boxes) 1))
@@ -2646,7 +2681,7 @@
           (if (== flow 1) (set tracks (+ (+ flexed gridded) gridflexed)))
           (let [^:mut ^I32 tabled 0]
             (if (> (cells-len cursor-state) 0)
-              (let [^I32 ok (pj-window-ok boxes facts model rows shapes xsave xplan notes pabs pfixed flow pvary)]
+              (let [^I32 ok (pj-window-ok boxes facts model rows shapes xsave xplan notes pabs pfixed flow pvary (xp-fwd-on fwd))]
                 (if (== (pl-measure cursor-state summary boxes kids model intr brk ok) 1)
                   (do (xp-end nodes text xsave) (return 0)))))
             (if (> tables 0) (set tabled (tl-widths boxes kids facts intr broot inline dir model)))
@@ -2892,7 +2927,7 @@
                         (xp-footnote-values-from nodes text notes fcalled fresets cursor-state 97
                                                  fanchor fvals))))
                 (set xchanged (xp-apply-plan boxes kids nodes text xsave xplan xup state
-                                    xpgc (cells-len pagefrags) tdirty fanchors gcx fvals))))
+                                    xpgc (cells-len pagefrags) tdirty fanchors gcx fvals fwd))))
           (if (== width 0)
             (set width (cells-len state)))
           (set rounds (+ rounds 1))
@@ -3042,7 +3077,7 @@
           (if (or (and (or (!= layouts 1) (== text-final 0))
                        (and (== (pj-window-floats boxes model) 0)
                             (and (and (== (fn-record-count notes) 0) (== pfloats 0))
-                                 (or (== (xp-count xsave) 0) (== (pj-plan-notes xplan) 0)))))
+                                 (or (== (xp-count xsave) 0) (== (pj-plan-notes xplan (xp-fwd-on fwd)) 0)))))
                   (or (> tracks 0) (or (> final-missed 0) (> (tf-missing-listed tmemo) 0))))
             (do (cells-set cursor-state 8 (pl-layout-feedback)) (return 0)))
           (comment "D1931: a window of a table with declared widths gives the")
@@ -3058,6 +3093,16 @@
           (comment "EW7 (b) (D1918): the page base was set where the window's")
           (comment "anchored unit starts, and no page reads a side from insets.")
           (if (== (pl-base-check cursor-state pbase (cells-len pinsets)) 0) (return 0))
+          (comment "EW8 (D1932): the forward facts this window gives the next pass:")
+          (comment "each element's document page where its first box is on a page")
+          (comment "the window commits. A page context that resets or increments the")
+          (comment "page counter, with a page to write, declines (`pl-fwd-paged`).")
+          (if (== (xp-fwd-on fwd) 1)
+            (do (if (and (== (pj-plan-has xplan 5) 1) (== (xp-fwd-paged xpgc) 1))
+                  (do (cells-set cursor-state 8 (pl-fwd-paged)) (return 0)))
+                (xp-fwd-record fwd boxes out fanchors nodes (cells-len pagefrags)
+                               (cells-at cursor-state 5) (cells-at cursor-state 6)
+                               (cells-at cursor-state 2) (pl-last cursor-state))))
           (comment "EW7 (e) (D1925): the footnote counter's state at the next")
           (comment "window's anchor (cells 102-106, moved down by the commit).")
           (let [^I32 nbox (pl-next-anchor-box cursor-state boxes)
@@ -3542,7 +3587,7 @@
                              ^I32 next-room ^I32 mode ^I32 dir ^I32 root
                              ^Cells share ^I32 vw ^I32 vh ^:mut ^Cells vp
                              ^Cells cimg ^Cells skeys ^Blobs spics ^I32 owned]
-  (return (pj-step boxes kids nodes attrs text t rows sizes lens wmd imgs faces fdesc fspan facts model brk gnames gtext auto tlinks frags placed windows texts runs uni out info cpg cdt cdx cdb pgen pimg gcx style sindex cnames ctext geo broot inline first-room next-room mode dir root share vw vh vp cimg skeys spics owned (new-cells) (new-cells) (new-cells) (new-cells))))
+  (return (pj-step boxes kids nodes attrs text t rows sizes lens wmd imgs faces fdesc fspan facts model brk gnames gtext auto tlinks frags placed windows texts runs uni out info cpg cdt cdx cdb pgen pimg gcx style sindex cnames ctext geo broot inline first-room next-room mode dir root share vw vh vp cimg skeys spics owned (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 pj-step [^Cells boxes ^Cells kids ^:mut ^Cells nodes
                              ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
@@ -3564,7 +3609,8 @@
                              ^I32 next-room ^I32 mode ^I32 dir ^I32 root
                              ^Cells share ^I32 vw ^I32 vh ^:mut ^Cells vp
                              ^Cells cimg ^Cells skeys ^Blobs spics ^I32 owned
-                          ^:mut ^Cells cursor-state ^:mut ^Cells summary ^:mut ^Cells pcarry ^Cells wplain]
+                          ^:mut ^Cells cursor-state ^:mut ^Cells summary ^:mut ^Cells pcarry ^Cells wplain
+                          ^:mut ^Cells fwd ^Cells fids]
   (comment "SPEC 2.2's loop, every host's one call (D1226). The host filled")
   (comment "`sizes`, `lens`, `facts` and `model` against `vp`'s viewport, the")
   (comment "`pj-viewport-guess` it made before the box tree (`vw` by `vh`,")
@@ -3605,7 +3651,7 @@
                              fdesc fspan facts model brk shapes gnames gtext auto tlinks
                              frags placed windows texts runs uni out info cpg cdt cdx cdb
                              pgen pimg gcx style sindex cnames ctext geo broot inline
-                             first-room next-room mode dir root w h cimg carry owned cursor-state summary pcarry wplain))
+                             first-room next-room mode dir root w h cimg carry owned cursor-state summary pcarry wplain fwd fids))
             (if (< got 0) (set carry (cells-at info 0))))
           (set tries (+ tries 1))))
     (return got)))

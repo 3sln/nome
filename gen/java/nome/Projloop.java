@@ -2349,20 +2349,60 @@ final class Projloop {
         }
         return 1;
     }
-    public static int pjPlanNotes(Port.Cells plan) {
+    public static int pjPlanNotes(Port.Cells plan, int fon) {
         // D1925: 1 when every page-reference plan row is a footnote's number
-        // (kind 4) or resolves to nothing (-1).
+        // (kind 4) or resolves to nothing (-1). EW8 (D1932): and, where the
+        // window reads the forward table (`fon`), a page or total from it
+        // (kinds 5 and 6) or a target's text the window holds (2 and 3): none
+        // moves with the window's own rounds.
         int i = 0;
         while (i < Port.cellsLen(plan)) {
             int kind = Port.cellsAt(plan, i);
-            if ((kind != 4) && (kind != -1)) {
+            int ok = 0;
+            if ((kind == 4) || (kind == -1)) {
+                ok = 1;
+            }
+            if ((fon == 1) && ((kind >= 2) && ((kind <= 6) && (kind != 4)))) {
+                ok = 1;
+            }
+            if (ok == 0) {
                 return 0;
             }
             i += 3;
         }
         return 1;
     }
-    public static int pjWindowOk(Port.Cells boxes, Port.Cells facts, Port.Cells model, Port.Cells rows, Port.Cells shapes, Port.Cells xsave, Port.Cells xplan, Port.Cells notes, Port.Cells pabs, Port.Cells pfixed, int flow, int pvary) {
+    public static int pjPlanHas(Port.Cells plan, int kind) {
+        // EW8 (D1932): 1 when a plan row is of `kind`.
+        int i = 0;
+        while (i < Port.cellsLen(plan)) {
+            if (Port.cellsAt(plan, i) == kind) {
+                return 1;
+            }
+            i += 3;
+        }
+        return 0;
+    }
+    public static int pjFwdNext(Port.Cells st, Port.Cells fwd) {
+        // EW8 (D1932): after a pass of a render that reads the forward table
+        // (`nome.pageref`'s `xp-fwd-*`): the count pass or the write pass just
+        // ended (phase 2 or 3) is checked against the table it read
+        // (`xp-fwd-settle`), and the cursor runs the count pass again or
+        // refuses (`pl-fwd-next`, the rounds limit its bound: a count pass is a
+        // round). Answers 1 for a refusal.
+        if (Pageref.xpFwdOn(fwd) == 0) {
+            return 0;
+        }
+        int ph = Pull.plPhase(st);
+        if ((ph == 2) || (ph == 3)) {
+            int settled = Pageref.xpFwdSettle(fwd);
+            int passes = Pageref.xpFwdPasses(fwd);
+            int limit = Port.limitOf(Limits.lkRounds());
+            return Pull.plFwdNext(st, settled, passes, limit);
+        }
+        return 0;
+    }
+    public static int pjWindowOk(Port.Cells boxes, Port.Cells facts, Port.Cells model, Port.Cells rows, Port.Cells shapes, Port.Cells xsave, Port.Cells xplan, Port.Cells notes, Port.Cells pabs, Port.Cells pfixed, int flow, int pvary, int fon) {
         // EW7 (c) (D1908): what a block window's projection takes --
         // `pj-text-final-ok`'s answer, but in-flow floats are no refusal: a
         // window with floats answers 2 and lays out its own rounds (the
@@ -2382,7 +2422,8 @@ final class Projloop {
         if ((ok != -8) && ((ok != -5) && ((ok != -4) && (ok != -7)))) {
             return ok;
         }
-        if ((Pageref.xpCount(xsave) > 0) && (pjPlanNotes(xplan) == 0)) {
+        // EW8 (D1932): and one whose references read the forward table.
+        if ((Pageref.xpCount(xsave) > 0) && (pjPlanNotes(xplan, fon) == 0)) {
             return -4;
         }
         // An inline or compact note is laid out in the area's shared
@@ -2749,7 +2790,7 @@ final class Projloop {
         Port.cellsRelease(held);
         return 1;
     }
-    public static int pjRun(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells shapes, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh, Port.Cells cimg, int carry, int owned, Port.Cells cursorState, Port.Cells summary, Port.Cells pcarry, Port.Cells wplain) {
+    public static int pjRun(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells shapes, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh, Port.Cells cimg, int carry, int owned, Port.Cells cursorState, Port.Cells summary, Port.Cells pcarry, Port.Cells wplain, Port.Cells fwd, Port.Cells fids) {
         // SPEC 2.2's loop over a document already cascaded and boxed:
         // the text, the shrink passes, then rounds until `nome.settle`
         // says the state settled or cycled, then every placement the
@@ -2938,10 +2979,17 @@ final class Projloop {
         }
         Port.Cells xfirst = Port.newCells();
         if (Pageref.xpBeginIndexed(nodes, text, boxes, xsave, xfirst) > 0) {
-            Pageref.xpPrepare(boxes, kids, nodes, attrs, text, xsave, relem, gcx, xfirst, xup, xplan, Port.newCells());
+            Pageref.xpPrepare(boxes, kids, nodes, attrs, text, xsave, relem, gcx, xfirst, xup, xplan, Port.newCells(), fwd, fids);
             Margin.mgPageCounters(cpg, cdt, cdx, cdb, 1, Round.rdProjectionProgression(brk, broot, mode, dir), xpgc);
             Pageref.xpFootnoteValues(nodes, text, notes, fcalled, fresets, fvals);
-            Pageref.xpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, Port.newCells(), xpgc, 1, tdirty, Port.newCells(), gcx, fvals);
+            Pageref.xpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, Port.newCells(), xpgc, 1, tdirty, Port.newCells(), gcx, fvals, fwd);
+        }
+        // EW8 (D1932): a window that would write a target's text it does
+        // not hold declines (`pl-fwd-outside`).
+        if (pjPlanHas(xplan, 7) == 1) {
+            Port.cellsSet(cursorState, 8, Pull.plFwdOutside());
+            Pageref.xpEnd(nodes, text, xsave);
+            return 0;
         }
         // AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the
         // text pass reads to measure its line.
@@ -3075,7 +3123,7 @@ final class Projloop {
             }
             int tabled = 0;
             if (Port.cellsLen(cursorState) > 0) {
-                int ok = pjWindowOk(boxes, facts, model, rows, shapes, xsave, xplan, notes, pabs, pfixed, flow, pvary);
+                int ok = pjWindowOk(boxes, facts, model, rows, shapes, xsave, xplan, notes, pabs, pfixed, flow, pvary, Pageref.xpFwdOn(fwd));
                 if (Pull.plMeasure(cursorState, summary, boxes, kids, model, intr, brk, ok) == 1) {
                     Pageref.xpEnd(nodes, text, xsave);
                     return 0;
@@ -3334,7 +3382,7 @@ final class Projloop {
                     int fanchor = pjAnchorPage(boxes, cursorState, state);
                     Pageref.xpFootnoteValuesFrom(nodes, text, notes, fcalled, fresets, cursorState, 97, fanchor, fvals);
                 }
-                xchanged = Pageref.xpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, state, xpgc, Port.cellsLen(pagefrags), tdirty, fanchors, gcx, fvals);
+                xchanged = Pageref.xpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, state, xpgc, Port.cellsLen(pagefrags), tdirty, fanchors, gcx, fvals, fwd);
             }
             if (width == 0) {
                 width = Port.cellsLen(state);
@@ -3509,7 +3557,7 @@ final class Projloop {
             // EW7 (e) (D1924): and a window with footnotes, or with the calls
             // of its carried predecessor's notes only (dropped, `pj-notes-from`,
             // their numbers page references by a page context's reset).
-            if ((((layouts != 1) || (textFinal == 0)) && ((pjWindowFloats(boxes, model) == 0) && (((Footnote.fnRecordCount(notes) == 0) && (pfloats == 0)) && ((Pageref.xpCount(xsave) == 0) || (pjPlanNotes(xplan) == 0))))) || ((tracks > 0) || ((finalMissed > 0) || (Textfaces.tfMissingListed(tmemo) > 0)))) {
+            if ((((layouts != 1) || (textFinal == 0)) && ((pjWindowFloats(boxes, model) == 0) && (((Footnote.fnRecordCount(notes) == 0) && (pfloats == 0)) && ((Pageref.xpCount(xsave) == 0) || (pjPlanNotes(xplan, Pageref.xpFwdOn(fwd)) == 0))))) || ((tracks > 0) || ((finalMissed > 0) || (Textfaces.tfMissingListed(tmemo) > 0)))) {
                 Port.cellsSet(cursorState, 8, Pull.plLayoutFeedback());
                 return 0;
             }
@@ -3531,6 +3579,17 @@ final class Projloop {
             // anchored unit starts, and no page reads a side from insets.
             if (Pull.plBaseCheck(cursorState, pbase, Port.cellsLen(pinsets)) == 0) {
                 return 0;
+            }
+            // EW8 (D1932): the forward facts this window gives the next pass:
+            // each element's document page where its first box is on a page
+            // the window commits. A page context that resets or increments the
+            // page counter, with a page to write, declines (`pl-fwd-paged`).
+            if (Pageref.xpFwdOn(fwd) == 1) {
+                if ((pjPlanHas(xplan, 5) == 1) && (Pageref.xpFwdPaged(xpgc) == 1)) {
+                    Port.cellsSet(cursorState, 8, Pull.plFwdPaged());
+                    return 0;
+                }
+                Pageref.xpFwdRecord(fwd, boxes, out, fanchors, nodes, Port.cellsLen(pagefrags), Port.cellsAt(cursorState, 5), Port.cellsAt(cursorState, 6), Port.cellsAt(cursorState, 2), Pull.plLast(cursorState));
             }
             // EW7 (e) (D1925): the footnote counter's state at the next
             // window's anchor (cells 102-106, moved down by the commit).
@@ -4128,9 +4187,9 @@ final class Projloop {
         return Port.cellsLen(pagefrags);
     }
     public static int pjProject(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, Port.Cells share, int vw, int vh, Port.Cells vp, Port.Cells cimg, Port.Cells skeys, byte[][] spics, int owned) {
-        return pjStep(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, share, vw, vh, vp, cimg, skeys, spics, owned, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells());
+        return pjStep(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, share, vw, vh, vp, cimg, skeys, spics, owned, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells());
     }
-    public static int pjStep(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, Port.Cells share, int vw, int vh, Port.Cells vp, Port.Cells cimg, Port.Cells skeys, byte[][] spics, int owned, Port.Cells cursorState, Port.Cells summary, Port.Cells pcarry, Port.Cells wplain) {
+    public static int pjStep(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, Port.Cells share, int vw, int vh, Port.Cells vp, Port.Cells cimg, Port.Cells skeys, byte[][] spics, int owned, Port.Cells cursorState, Port.Cells summary, Port.Cells pcarry, Port.Cells wplain, Port.Cells fwd, Port.Cells fids) {
         // SPEC 2.2's loop, every host's one call (D1226). The host filled
         // `sizes`, `lens`, `facts` and `model` against `vp`'s viewport, the
         // `pj-viewport-guess` it made before the box tree (`vw` by `vh`,
@@ -4174,7 +4233,7 @@ final class Projloop {
             if (owned == 1) {
                 pjFoldFacts(facts);
             }
-            got = pjRun(boxes, kids, nodes, attrs, text, t, rows, share, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, w, h, cimg, carry, owned, cursorState, summary, pcarry, wplain);
+            got = pjRun(boxes, kids, nodes, attrs, text, t, rows, share, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, w, h, cimg, carry, owned, cursorState, summary, pcarry, wplain, fwd, fids);
             if (got < 0) {
                 carry = Port.cellsAt(info, 0);
             }

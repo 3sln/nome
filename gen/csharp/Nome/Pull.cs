@@ -311,6 +311,42 @@ internal static class Pull {
     public static int PlHeldRefused() {
         return 8;
     }
+    public static int PlFwdUnsettled() {
+        return 16;
+    }
+    public static int PlFwdOutside() {
+        return 17;
+    }
+    public static int PlFwdPaged() {
+        return 18;
+    }
+    public static int PlFwdMismatch() {
+        return 19;
+    }
+    public static int PlFwdNext(Port.Cells st, int settled, int passes, int limit) {
+        // EW8 (D1932): A COUNT PASS IS A ROUND. After a pass whose windows
+        // read the forward table: the count pass just ended (phase 2 now) and
+        // did not settle runs again (phase 1), until `limit` passes, then
+        // declines (`pl-fwd-unsettled`); the write pass just ended (phase 3)
+        // and did not reproduce its table is `pl-fwd-mismatch`. Answers 1 for
+        // either refusal.
+        if (settled == 1) {
+            return 0;
+        }
+        if (PlPhase(st) == 2) {
+            if (passes >= limit) {
+                Port.CellsSet(st, 8, PlFwdUnsettled());
+                return 1;
+            }
+            Port.CellsSet(st, 0, 1);
+            return 0;
+        }
+        if (PlPhase(st) == 3) {
+            Port.CellsSet(st, 8, PlFwdMismatch());
+            return 1;
+        }
+        return 0;
+    }
     public static int PlRefuseHeld(Port.Cells st) {
         // D1902: something the held pages cannot carry (`pl-held-refused`);
         // nothing has reached the sink, so the host renders again with the

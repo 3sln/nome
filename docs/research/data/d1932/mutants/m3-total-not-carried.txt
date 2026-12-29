@@ -1,0 +1,18 @@
+== m3-total-not-carried: gen changed files:        4
+-- eagerwin --loop block/target-
+rc=1 FAIL=6
+loop	block/target-toc	admitted=true	windows1=26	windows2=25	equal=false,false	routed=false	
+FAIL block/target-toc: the 1-page windows' PDF is not Render's
+FAIL block/target-toc: the 2-page windows' PDF is not Render's
+FAIL block/target-toc: Render at eager-window-pages 0 is not the whole render
+loop-rust	block/target-toc	admitted=true	windows1=26	windows2=25	equal=false,false	routed=false	
+FAIL rust block/target-toc: the 1-page windows' PDF is not render's
+FAIL rust block/target-toc: the 2-page windows' PDF is not render's
+FAIL rust block/target-toc: render at eager-window-pages 0 is not the whole render
+  tracked  inputs 0, admitted 0, windowed 0 / 0, cuts 0 / 0, equal 0 / 0, routed equal 0
+  book     inputs 0, admitted 0, windowed 0 / 0, cuts 0 / 0, equal 0 / 0, routed equal 0
+  block    inputs 2, admitted 2, windowed 2 / 2, cuts 41 / 40, equal 1 / 1, routed equal 1
+  tracked  inputs 0, admitted 0, windowed 0 / 0, equal 0 / 0, routed equal 0
+  book     inputs 0, admitted 0, windowed 0 / 0, equal 0 / 0, routed equal 0
+  block    inputs 2, admitted 2, windowed 2 / 2, equal 1 / 1, routed equal 1
+restored:        0 dirty

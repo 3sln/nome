@@ -1,0 +1,16 @@
+loop	realistic/24	admitted=true	windows1=90	windows2=98	equal=true,true	routed=true	
+loop	realistic/96	admitted=true	windows1=413	windows2=406	equal=true,true	routed=true	
+summary: inputs, admitted, windowed (1-page / 2-page windows), cuts (windows - 1, summed), PDFs equal; production route (threshold 0) equal to whole
+  tracked  inputs 0, admitted 0, windowed 0 / 0, cuts 0 / 0, equal 0 / 0, routed equal 0
+  small    inputs 0, admitted 0, windowed 0 / 0, cuts 0 / 0, equal 0 / 0, routed equal 0
+  ledger   inputs 0, admitted 0, windowed 0 / 0, cuts 0 / 0, equal 0 / 0, routed equal 0
+  book     inputs 2, admitted 2, windowed 2 / 2, cuts 501 / 502, equal 2 / 2, routed equal 2
+  block    inputs 0, admitted 0, windowed 0 / 0, cuts 0 / 0, equal 0 / 0, routed equal 0
+loop-rust	realistic/24	admitted=true	windows1=90	windows2=98	equal=true,true	routed=true	
+loop-rust	realistic/96	admitted=true	windows1=413	windows2=406	equal=true,true	routed=true	
+summary (Rust): inputs, admitted, windowed (1-page / 2-page windows), PDFs equal; production route (threshold 0) equal to whole
+  tracked  inputs 0, admitted 0, windowed 0 / 0, equal 0 / 0, routed equal 0
+  small    inputs 0, admitted 0, windowed 0 / 0, equal 0 / 0, routed equal 0
+  ledger   inputs 0, admitted 0, windowed 0 / 0, equal 0 / 0, routed equal 0
+  book     inputs 2, admitted 2, windowed 2 / 2, equal 2 / 2, routed equal 2
+  block    inputs 0, admitted 0, windowed 0 / 0, equal 0 / 0, routed equal 0

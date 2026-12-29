@@ -1,0 +1,9 @@
+== m5-dropped-note-nought: gen changed files:        4
+-- unit go
+rc=1 FAIL=5
+  FAIL go
+    --- FAIL: TestADroppedPredecessorNoteShowsTheLastNumberBeforeTheCut (0.00s)
+    FAIL
+    FAIL	nome/ewlooptest	0.196s
+    FAIL
+restored:        0 dirty

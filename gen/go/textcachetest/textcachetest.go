@@ -752,24 +752,42 @@ func TestARoundReFitsAloneOnlyWhereNoWalkOfItsOwnIsNeeded(t *testing.T) {
 	port.AssertEq(t, textpass.TpRefitOk(0, 0, 1, 1), 0, "math, whatever else")
 }
 
-func TestARecordKeepsTheRunsItsPassCutFirstThenTheRest(t *testing.T) {
-	// D1470: the pass's table holds 5 and 9; a paragraph's own table
-	// names 7 (a ligature), 5 and 11. The runs nothing before named
-	// come first (7, then 11), then 5; the pass keeps the first six cells.
+func TestAReplayCutsItsGlyphTableAgainstThePassSOwn(t *testing.T) {
+	// D1933: `ct-record-one`'s paragraph names glyph 65 (as 66). A
+	// replay into a pass whose table already names 65 adds nothing; into
+	// one that names only 9 it adds the pair -- whatever the pass that
+	// recorded it had named before it.
+	var bands *port.Cells = port.NewCells()
+	var ix *port.Cells = port.NewCells()
+	var rl *port.Cells = port.NewCells()
+	var tc *port.Cells = port.NewCells()
+	var td *port.Cells = port.NewCells()
+	var ts *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
 	var uni *port.Cells = port.NewCells()
-	ctPair(uni, 5, 97)
+	var atomics *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var lns *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var lb *port.Cells = port.NewCells()
+	textpass.TcBandIndex(bands, 4, ix, rl)
+	ctRecordOne(tc, td, ts, bands, ix, rl, 1, 0, 0)
+	ctFill(texts, 4*dlbuild.TxStride(), 0)
+	ctFill(lns, 8, 0)
+	ctFill(intr, 8, 0)
+	ctFill(lb, 4, -1)
 	ctPair(uni, 9, 98)
-	ctPair(uni, 7, 102)
-	ctPair(uni, 7, 105)
-	ctPair(uni, 5, 120)
-	ctPair(uni, 11, 99)
-	port.AssertEq(t, textpass.TpUniCutOrder(uni, 4), 6, "the ligature's four cells and 11's two")
-	port.AssertEq(t, port.CellsLen(uni), 12, "nothing dropped")
-	port.AssertEq(t, port.CellsAt(uni, 4), 7, "the ligature first")
-	port.AssertEq(t, port.CellsAt(uni, 7), 105, "whole")
-	port.AssertEq(t, port.CellsAt(uni, 8), 11, "then 11")
-	port.AssertEq(t, port.CellsAt(uni, 10), 5, "then the run the pass had")
-	port.AssertEq(t, port.CellsAt(uni, 11), 120, "as the paragraph named it")
+	ctPair(uni, 65, 66)
+	textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, port.NewCells())
+	port.AssertEq(t, port.CellsLen(uni), 4, "65 is named once")
+	port.CellsDrop(uni, 0)
+	ctPair(uni, 9, 98)
+	textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, port.NewCells())
+	port.AssertEq(t, port.CellsLen(uni), 4, "65 is named where the pass had not")
+	port.AssertEq(t, port.CellsAt(uni, 2), 65, "the record's glyph")
+	port.AssertEq(t, port.CellsAt(uni, 3), 66, "as the paragraph named it")
 }
 
 func ctLifted(out *port.Cells, b int32, metadata int32) int32 {

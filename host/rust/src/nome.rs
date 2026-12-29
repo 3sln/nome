@@ -1700,6 +1700,11 @@ struct GenWindow {
     // plain-glyph verdict reads (D1920, `tp-plain-index-of`); empty while
     // the pages are held and on every other windowed render.
     plain: port::Cells,
+    // EW5's forward facts (EW8, D1932): the table the windows' page
+    // references read and record, and the resident document's id index
+    // (`xp-fwd-*`); empty on every render whose units hold no page reference.
+    fwd: port::Cells,
+    fids: port::Cells,
     // The render's held pages (D1914; on the embedder's spill, D1915), put on
     // each window's emission.
     held_store: Option<std::rc::Rc<std::cell::RefCell<port::HeldStore>>>,
@@ -3633,10 +3638,11 @@ impl Engine {
         let spics: Vec<&[u8]> = spic.iter().map(|b| &b[..]).collect();
         let fb: Vec<&[u8]> = d.faces.iter().chain(d.derived.iter()).map(|f| &f.sfnt[..]).collect();
         let [_, _, _, cw_dx, cw_db, _, wmd, _, cpg, _, _] = &mut d.cw;
-        let mut scratch = (port::Cells::new(), port::Cells::new(), port::Cells::new(), port::Cells::new());
-        let (st, summary, carry, plain) = match d.gens.window.as_mut() {
-            Some(win) => (&mut win.st, &mut win.summary, &mut win.carry, &mut win.plain),
-            None => (&mut scratch.0, &mut scratch.1, &mut scratch.2, &mut scratch.3),
+        let mut scratch = (port::Cells::new(), port::Cells::new(), port::Cells::new(), port::Cells::new(),
+            port::Cells::new(), port::Cells::new());
+        let (st, summary, carry, plain, fwd, fids) = match d.gens.window.as_mut() {
+            Some(win) => (&mut win.st, &mut win.summary, &mut win.carry, &mut win.plain, &mut win.fwd, &mut win.fids),
+            None => (&mut scratch.0, &mut scratch.1, &mut scratch.2, &mut scratch.3, &mut scratch.4, &mut scratch.5),
         };
         projloop::pj_step(&mut boxes, &mut kids, &mut d.nodes, &mut d.attrs,
             &mut d.text, &d.ut_text, &mut d.ut_rows, &mut d.ut_sizes, &mut d.ut_lens,
@@ -3647,7 +3653,7 @@ impl Engine {
             &mut d.cdt, cw_dx, cw_db, d.pgen.as_mut().unwrap(), &mut d.pimg,
             &mut d.gcx, &mut d.style, &mut d.style_index, &mut d.cnames, &mut d.ctext, &mut geo, root_box, m.inline, m.first_room, m.next_room, m.mode, m.dir,
             d.cfg.root_font_size, &mut d.ut_share[1], d.cfg.viewport_width,
-            d.cfg.viewport_height, &mut d.vp, &mut cimg, &mut skeys, &spics, d.render_owned as i32, st, summary, carry, plain);
+            d.cfg.viewport_height, &mut d.vp, &mut cimg, &mut skeys, &spics, d.render_owned as i32, st, summary, carry, plain, fwd, fids);
         drop(fb);
         d.boxes = Some((boxes, kids, root_box));
         if port::cells_len(&info) == 0 {
@@ -7530,9 +7536,12 @@ impl Document {
 
     /// The census of a prepared document: (tree, ids, units, reasons, spine,
     /// unit count).
-    fn ew_census(&mut self, e: &Engine) -> (port::Cells, port::Cells, port::Cells, port::Cells, i32, i32) {
+    fn ew_census(&mut self, e: &Engine) -> (port::Cells, port::Cells, port::Cells, port::Cells, i32, i32, bool) {
         use crate::nome::eagerwin as ew;
         let mut feats = self.ew_features(e);
+        // EW8 (D1932): an element's content names a page reference (see the
+        // Go host's `ewCensus.forward`).
+        let forward = (0..port::cells_len(&feats)).any(|i| port::cells_at(&feats, i) & ew::eb_forward() != 0);
         let flags = self.ew_doc_flags();
         self.display_fill(e);
         let (mut tree, mut ids, mut sums, mut units, mut skel, mut res) = (port::Cells::new(), port::Cells::new(),
@@ -7544,7 +7553,7 @@ impl Document {
         let n = ew::ew_units(&mut tree, &mut sums, spine, &mut units, &mut skel);
         let ww = ew::ew_window_weight();
         ew::ew_reasons(&mut tree, &mut sums, spine, &mut units, &mut skel, flags, ww, 2, &mut res);
-        (tree, ids, units, res, spine, n)
+        (tree, ids, units, res, spine, n, forward)
     }
 }
 
@@ -7596,7 +7605,7 @@ impl Engine {
         if !d.ew_cuttable() || d.projects_again() || !d.images.is_empty() || !d.css_images.is_empty() {
             return (false, 0, Some(d));
         }
-        let (mut tree, mut ids, mut units, mut res, spine, n) = d.ew_census(self);
+        let (mut tree, mut ids, mut units, mut res, spine, n, forward) = d.ew_census(self);
         let stride = ew::ew_unit_stride();
         let kind = if spine < 0 || n < 2 { 0 } else {
             let class = ew::ew_at(&mut tree, spine, ew::ew_f_class());
@@ -7621,8 +7630,11 @@ impl Engine {
         let spine_node = port::cells_at(&ids, spine);
         // D1902: held pages, and the count pass where they refuse (see the Go
         // host's `renderUnits`).
-        for held in [true, false] {
-            let (ok, windows, again) = self.units_windows(w, streamed, &mut d, &mut idx, &ids, &units, n, kind, pages, spine_node, m, held);
+        // EW8 (D1932): a document with page references takes the count passes,
+        // one a round, which the held pages cannot be.
+        let routes: &[bool] = if forward { &[false] } else { &[true, false] };
+        for &held in routes {
+            let (ok, windows, again) = self.units_windows(w, streamed, &mut d, &mut idx, &ids, &units, n, kind, pages, spine_node, m, held, forward);
             if !again { return (ok, windows, None); }
         }
         (false, 0, None)
@@ -7633,7 +7645,7 @@ impl Engine {
     #[allow(clippy::too_many_arguments)]
     fn units_windows(&self, w: &mut dyn std::io::Write, streamed: bool, d: &mut Document, idx: &mut port::Cells,
                      ids: &port::Cells, units: &port::Cells, n: i32, kind: i32, pages: i32, spine_node: i32, m: Medium,
-                     held: bool) -> (bool, i32, bool) {
+                     held: bool, forward: bool) -> (bool, i32, bool) {
         use crate::nome::eagerwin as ew;
         use crate::nome::ewslice as ews;
         let stride = ew::ew_unit_stride();
@@ -7643,6 +7655,11 @@ impl Engine {
         win.streamed = streamed;
         pull::pl_open_units(&mut win.st, kind, pages);
         if held { pull::pl_hold(&mut win.st); }
+        // EW8 (D1932): the forward facts' table over the resident document.
+        if forward {
+            let root = d.document_element();
+            crate::nome::pageref::xp_fwd_open(&mut win.fwd, &mut win.fids, &mut d.nodes, &mut d.attrs, &mut d.text, root);
+        }
         let mut windows = 0;
         // D1898: the glyph where the whole document's body and margin pairs
         // meet (see the Go host's `renderUnits`).
@@ -7664,6 +7681,10 @@ impl Engine {
             win.mbytes = port::Cells::new();
             win.links = port::Cells::new();
             win.lbytes = port::Cells::new();
+            // EW8 (D1932): a pass records the table afresh; a count pass run
+            // again merges its own body pairs from none.
+            crate::nome::pageref::xp_fwd_pass(&mut win.fwd);
+            if pull::pl_phase(&mut win.st) == 1 { sim = port::Cells::new(); body = -2; }
             loop {
                 if kind == 2 {
                     while hi < n && (weight(lo, hi) < pull::pl_target(&mut win.st) || hi < lo + 2) { hi += 1; }
@@ -7679,6 +7700,7 @@ impl Engine {
                     }
                 }
                 let (mut wd, mut kept) = d.ew_window_unguarded(idx, lo, hi);
+                crate::nome::pageref::xp_fwd_window(&mut win.fwd, &mut kept);
                 if kind == 2 {
                     let sp = ews::ews_new(&mut kept, spine_node);
                     pull::pl_units_reset(&mut win.st, sp);
@@ -7753,9 +7775,19 @@ impl Engine {
                 crate::nome::margin::mg_carry_commit(&mut win.carry);
                 lo += cut;
             }
+            // EW8 (D1932): a count pass is a round -- run again until one
+            // reproduces the table it read; the write pass must have.
+            if projloop::pj_fwd_next(&mut win.st, &mut win.fwd) == 1 {
+                if pull::pl_reason(&mut win.st) == pull::pl_fwd_mismatch() {
+                    panic!("eager-windows: the write pass's page references are not the count pass's");
+                }
+                win.eager_decline();
+                return (false, 0, false);
+            }
+            if pull::pl_phase(&mut win.st) == 1 { continue; }
             if pull::pl_phase(&mut win.st) == 2 && plain == -2 {
                 let total = pull::pl_total(&mut win.st);
-                plain = self.units_plain(d, idx, m, &snap, &snap_sum, &snap_carry, snap_lo, snap_hi, body, total);
+                plain = self.units_plain(d, idx, m, &snap, &snap_sum, &snap_carry, &win.fwd, &win.fids, snap_lo, snap_hi, body, total);
                 pull::pl_set_plain(&mut win.st, plain);
                 // D1920: the count pass's merged body map, the whole's.
                 win.plain = std::mem::take(&mut sim);
@@ -7770,15 +7802,20 @@ impl Engine {
     /// whole's last body pair, else -1.
     #[allow(clippy::too_many_arguments)]
     fn units_plain(&self, d: &mut Document, idx: &mut port::Cells, m: Medium, snap: &port::Cells,
-                   sum: &port::Cells, carry: &port::Cells, lo: i32, hi: i32, body: i32, total: i32) -> i32 {
+                   sum: &port::Cells, carry: &port::Cells, fwd: &port::Cells, fids: &port::Cells,
+                   lo: i32, hi: i32, body: i32, total: i32) -> i32 {
         if body < 0 { return -1; }
         let mut tmp = Box::<GenWindow>::default();
         tmp.st = snap.clone();
         tmp.summary = sum.clone();
         tmp.carry = carry.clone();
+        // EW8 (D1932): the settled table, read as the write pass will.
+        tmp.fwd = fwd.clone();
+        tmp.fids = fids.clone();
         port::cells_set(&mut tmp.st, 0, 2);
         port::cells_set(&mut tmp.st, 3, total);
-        let (mut wd, _kept) = d.ew_window_unguarded(idx, lo, hi);
+        let (mut wd, mut kept) = d.ew_window_unguarded(idx, lo, hi);
+        crate::nome::pageref::xp_fwd_window(&mut tmp.fwd, &mut kept);
         wd.gens = GenMemo { window: Some(tmp), ..Default::default() };
         wd.fill_wanted(-1);
         let projection = { let _clock = StageClock::start(); self.project_step(&mut wd, m) };

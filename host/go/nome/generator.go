@@ -266,6 +266,11 @@ type genWindow struct {
 	// window's plain-glyph verdict reads (D1920, `tp-plain-index-of`);
 	// empty while the pages are held and on every other windowed render.
 	plain port.Cells
+	// fwd, fids: EW5's forward facts (EW8, D1932): the document page of
+	// every element the last pass recorded, read by the windows' page
+	// references, and the resident document's id index (`xp-fwd-*`);
+	// empty on every render whose units hold no page reference.
+	fwd, fids port.Cells
 }
 
 func (w *genWindow) close(tag string, report bool) {

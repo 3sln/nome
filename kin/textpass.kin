@@ -3620,32 +3620,6 @@
 ;; the next round (D1470) -- then the rows in that order:
 ;; widths, metrics, bidi, parents, metric parents.
 
-(defn ^:pub ^I32 tp-uni-cut-order [^:mut ^Cells uni ^I32 u0]
-  (comment "D1470: a paragraph's own table at `u0` reordered as the runs no")
-  (comment "glyph before `u0` names, then the rest, each part in its order.")
-  (comment "Answers the first part's cells: the pass keeps those, the record")
-  (comment "keeps both, so it can be replayed as it was or cut again.")
-  (let [^Cells tail (new-cells) ^Cells rest (new-cells)
-        ^I32 pairs (quot (- (cells-len uni) u0) 2)
-        ^:mut ^I32 i 0 ^:mut ^I32 cut 0]
-    (if (<= pairs 0) (return 0))
-    (cells-append tail uni u0 (* pairs 2))
-    (cells-drop uni u0)
-    (while (< i pairs)
-      (let [^I32 key (cells-at tail (* i 2)) ^:mut ^I32 e (+ i 1)
-            ^:mut ^I32 seen 0 ^:mut ^I32 j 0]
-        (while (and (< e pairs) (== (cells-at tail (* e 2)) key)) (set e (+ e 1)))
-        (while (and (< j u0) (== seen 0))
-          (do (if (== (cells-at uni j) key) (set seen 1))
-              (set j (+ j 2))))
-        (if (== seen 0)
-          (do (cells-append uni tail (* i 2) (* (- e i) 2))
-              (set cut (+ cut (* (- e i) 2))))
-          (cells-append rest tail (* i 2) (* (- e i) 2)))
-        (set i e)))
-    (cells-append uni rest 0 (cells-len rest))
-    (return cut)))
-
 (defn ^:pub ^I32 tc-stride [] (return 26))
 (defn ^:pub ^I32 tc-valid [] (return 0))
 (defn ^:pub ^I32 tc-result [] (return 1))
@@ -3672,10 +3646,9 @@
 (defn ^:pub ^I32 tc-rects-at [] (return 22))
 (defn ^:pub ^I32 tc-rects-len [] (return 23))
 (defn ^:pub ^I32 tc-rects-on [] (return 24))
-(comment "D1470: one more than the cells of the record's glyph table the pass")
-(comment "kept (the runs no earlier paragraph named, first); nought for a")
-(comment "record `tp-refit` made, whose table is cut when it is replayed.")
-(defn ^:pub ^I32 tc-uni-cut [] (return 25))
+(comment "Cell 25 held, D1470 to D1933, how much of the record's glyph table")
+(comment "its pass kept; a replay copied that much. It is unused: a replay")
+(comment "cuts the table against the pass's own (`tc-uni-replay`).")
 
 (defn ^:pub ^I32 tc-stat-live [] (return 0))
 (defn ^:pub ^I32 tc-stat-broken [] (return 1))
@@ -3952,15 +3925,17 @@
   (return 0))
 
 (defn ^I32 tc-uni-replay [^Cells tc ^Cells tdata ^I32 b ^:mut ^Cells uni]
-  (comment "D1470: a record's glyph table into the pass's: the cells it was")
-  (comment "cut to when it was made, or, for a record `tp-refit` made, the")
-  (comment "whole table cut against the pass's table now.")
-  (let [^I32 uat (tc-at tc b (tc-uni-at)) ^I32 k (tc-at tc b (tc-uni-cut))
-        ^I32 u0 (cells-len uni)]
-    (if (> k 0)
-      (tc-copy tdata uat (+ uat (- k 1)) uni)
-      (do (tc-copy tdata uat (+ uat (tc-at tc b (tc-uni-len))) uni)
-          (tp-uni-settle uni u0)))
+  (comment "D1470: a record's glyph table into the pass's, the paragraph's")
+  (comment "whole table cut against the pass's table NOW (`tp-uni-settle`).")
+  (comment "D1933: it copied, for a record its pass had cut, the runs no")
+  (comment "paragraph before it named THEN -- and a paragraph before it whose")
+  (comment "glyphs changed since (a page reference's digits, a round later)")
+  (comment "left a glyph named twice, or not at all: realistic/24's whole")
+  (comment "render mapped its `0` to `00` and named the digits 3, 5, 6 and 8")
+  (comment "twice, where every window, cut afresh, did not.")
+  (let [^I32 uat (tc-at tc b (tc-uni-at)) ^I32 u0 (cells-len uni)]
+    (tc-copy tdata uat (+ uat (tc-at tc b (tc-uni-len))) uni)
+    (tp-uni-settle uni u0)
     (return 0)))
 
 (defn ^I32 tc-reuse-geometry [^Cells tc ^Cells tdata ^:mut ^Cells tstat ^I32 b
@@ -4580,18 +4555,15 @@
                              bparents ubidi bface seen owidths wrote b
                              root pd wc consumed trace rects counts -1 -1 -1 lc-limit lc-follow 0 bix blist)))
     (do
-      (comment "D1470: WHERE THE PASS KNOWS THE TABLE BEFORE IT (`known`), the")
-      (comment "record keeps the runs it cut first and says how many cells: a")
-      (comment "replay copies those, as before. `tp-refit` breaks a paragraph")
-      (comment "with no table before it; its record is cut when replayed.")
-      (let [^:mut ^I32 cut -1]
-        (if (== known 1) (set cut (tp-uni-cut-order uni u0)))
-        (if (== record 1)
-          (do (tc-record tc tdata tstat b got bands bix blist heights h0 runs r0 uni u0
-                         atomics a0 links l0 texts wrote lns intr last-base rects x0)
-              (tc-put tc b (tc-uni-cut) (+ cut 1)))
-          (tc-unrecord tc tstat b))
-        (if (== known 1) (cells-drop uni (+ u0 cut))))
+      (comment "D1470: the record keeps the paragraph's whole table; WHERE THE")
+      (comment "PASS KNOWS THE TABLE BEFORE IT (`known`) its copy is cut to the")
+      (comment "runs nothing before named. `tp-refit` breaks a paragraph with no")
+      (comment "table before it. A replay cuts again either way (D1933).")
+      (if (== record 1)
+        (tc-record tc tdata tstat b got bands bix blist heights h0 runs r0 uni u0
+                   atomics a0 links l0 texts wrote lns intr last-base rects x0)
+        (tc-unrecord tc tstat b))
+      (if (== known 1) (tp-uni-settle uni u0))
       (cells-set tdirty b 0)
       (tc-taint up tdirty b)
       (return got))))

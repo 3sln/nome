@@ -1,0 +1,17 @@
+== m2-uncommitted: gen changed files:        4
+-- eagerwin --loop block/target-
+rc=0 FAIL=0
+  tracked  inputs 0, admitted 0, windowed 0 / 0, cuts 0 / 0, equal 0 / 0, routed equal 0
+  book     inputs 0, admitted 0, windowed 0 / 0, cuts 0 / 0, equal 0 / 0, routed equal 0
+  block    inputs 2, admitted 2, windowed 2 / 2, cuts 41 / 40, equal 2 / 2, routed equal 2
+  tracked  inputs 0, admitted 0, windowed 0 / 0, equal 0 / 0, routed equal 0
+  book     inputs 0, admitted 0, windowed 0 / 0, equal 0 / 0, routed equal 0
+  block    inputs 2, admitted 2, windowed 2 / 2, equal 2 / 2, routed equal 2
+-- unit go
+rc=1 FAIL=5
+  FAIL go
+    --- FAIL: TestAWindowRecordsTheDocumentPageOfWhatItCommits (0.00s)
+    FAIL
+    FAIL	nome/ewlooptest	0.188s
+    FAIL
+restored:        0 dirty

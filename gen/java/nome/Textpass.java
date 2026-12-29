@@ -3852,46 +3852,6 @@ final class Textpass {
         }
         return kept;
     }
-    public static int tpUniCutOrder(Port.Cells uni, int u0) {
-        // D1470: a paragraph's own table at `u0` reordered as the runs no
-        // glyph before `u0` names, then the rest, each part in its order.
-        // Answers the first part's cells: the pass keeps those, the record
-        // keeps both, so it can be replayed as it was or cut again.
-        Port.Cells tail = Port.newCells();
-        Port.Cells rest = Port.newCells();
-        int pairs = (Port.cellsLen(uni) - u0) / 2;
-        int i = 0;
-        int cut = 0;
-        if (pairs <= 0) {
-            return 0;
-        }
-        Port.cellsAppend(tail, uni, u0, pairs * 2);
-        Port.cellsDrop(uni, u0);
-        while (i < pairs) {
-            int key = Port.cellsAt(tail, i * 2);
-            int e = i + 1;
-            int seen = 0;
-            int j = 0;
-            while ((e < pairs) && (Port.cellsAt(tail, e * 2) == key)) {
-                e += 1;
-            }
-            while ((j < u0) && (seen == 0)) {
-                if (Port.cellsAt(uni, j) == key) {
-                    seen = 1;
-                }
-                j += 2;
-            }
-            if (seen == 0) {
-                Port.cellsAppend(uni, tail, i * 2, (e - i) * 2);
-                cut += (e - i) * 2;
-            } else {
-                Port.cellsAppend(rest, tail, i * 2, (e - i) * 2);
-            }
-            i = e;
-        }
-        Port.cellsAppend(uni, rest, 0, Port.cellsLen(rest));
-        return cut;
-    }
     public static int tcStride() {
         return 26;
     }
@@ -3970,12 +3930,9 @@ final class Textpass {
     public static int tcRectsOn() {
         return 24;
     }
-    // D1470: one more than the cells of the record's glyph table the pass
-    // kept (the runs no earlier paragraph named, first); nought for a
-    // record `tp-refit` made, whose table is cut when it is replayed.
-    public static int tcUniCut() {
-        return 25;
-    }
+    // Cell 25 held, D1470 to D1933, how much of the record's glyph table
+    // its pass kept; a replay copied that much. It is unused: a replay
+    // cuts the table against the pass's own (`tc-uni-replay`).
     public static int tcStatLive() {
         return 0;
     }
@@ -4260,18 +4217,18 @@ final class Textpass {
         return 0;
     }
     public static int tcUniReplay(Port.Cells tc, Port.Cells tdata, int b, Port.Cells uni) {
-        // D1470: a record's glyph table into the pass's: the cells it was
-        // cut to when it was made, or, for a record `tp-refit` made, the
-        // whole table cut against the pass's table now.
+        // D1470: a record's glyph table into the pass's, the paragraph's
+        // whole table cut against the pass's table NOW (`tp-uni-settle`).
+        // D1933: it copied, for a record its pass had cut, the runs no
+        // paragraph before it named THEN -- and a paragraph before it whose
+        // glyphs changed since (a page reference's digits, a round later)
+        // left a glyph named twice, or not at all: realistic/24's whole
+        // render mapped its `0` to `00` and named the digits 3, 5, 6 and 8
+        // twice, where every window, cut afresh, did not.
         int uat = tcAt(tc, b, tcUniAt());
-        int k = tcAt(tc, b, tcUniCut());
         int u0 = Port.cellsLen(uni);
-        if (k > 0) {
-            tcCopy(tdata, uat, uat + (k - 1), uni);
-        } else {
-            tcCopy(tdata, uat, uat + tcAt(tc, b, tcUniLen()), uni);
-            tpUniSettle(uni, u0);
-        }
+        tcCopy(tdata, uat, uat + tcAt(tc, b, tcUniLen()), uni);
+        tpUniSettle(uni, u0);
         return 0;
     }
     public static int tcReuseGeometry(Port.Cells tc, Port.Cells tdata, Port.Cells tstat, int b, Port.Cells intr, Port.Cells lastBase, Port.Cells uni) {
@@ -4973,22 +4930,17 @@ final class Textpass {
         } else {
             got = tpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, counts, -1, -1, -1, lcLimit, lcFollow, 0, bix, blist);
         }
-        // D1470: WHERE THE PASS KNOWS THE TABLE BEFORE IT (`known`), the
-        // record keeps the runs it cut first and says how many cells: a
-        // replay copies those, as before. `tp-refit` breaks a paragraph
-        // with no table before it; its record is cut when replayed.
-        int cut = -1;
-        if (known == 1) {
-            cut = tpUniCutOrder(uni, u0);
-        }
+        // D1470: the record keeps the paragraph's whole table; WHERE THE
+        // PASS KNOWS THE TABLE BEFORE IT (`known`) its copy is cut to the
+        // runs nothing before named. `tp-refit` breaks a paragraph with no
+        // table before it. A replay cuts again either way (D1933).
         if (record == 1) {
             tcRecord(tc, tdata, tstat, b, got, bands, bix, blist, heights, h0, runs, r0, uni, u0, atomics, a0, links, l0, texts, wrote, lns, intr, lastBase, rects, x0);
-            tcPut(tc, b, tcUniCut(), cut + 1);
         } else {
             tcUnrecord(tc, tstat, b);
         }
         if (known == 1) {
-            Port.cellsDrop(uni, u0 + cut);
+            tpUniSettle(uni, u0);
         }
         Port.cellsSet(tdirty, b, 0);
         tcTaint(up, tdirty, b);

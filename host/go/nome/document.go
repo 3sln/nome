@@ -3915,18 +3915,19 @@ func (e *Engine) projectOnce(d *Document, m Medium) *Projection {
 	if d.renderOwned {
 		owned = 1
 	}
-	var ctl, summary, pcarry, wplain port.Cells
-	st, sum, carry, plain := &ctl, &summary, &pcarry, &wplain
+	var ctl, summary, pcarry, wplain, wfwd, wfids port.Cells
+	st, sum, carry, plain, fwd, fids := &ctl, &summary, &pcarry, &wplain, &wfwd, &wfids
 	if d.gens != nil && d.gens.window != nil {
 		st, sum, carry = &d.gens.window.st, &d.gens.window.summary, &d.gens.window.carry
 		plain = &d.gens.window.plain
+		fwd, fids = &d.gens.window.fwd, &d.gens.window.fids
 	}
 	projloop.PjStep(d.boxes, d.boxKids, d.Nodes, d.Attrs, d.Text, t, r, sz, l,
 		d.wmTable(), imgs, faces, fdesc, fspan, facts, model, brk,
 		names, gtext, d.autoBlock, d.linkRows, frags,
 		placed, windows, texts, runs, uni, out, info, d.cw[8], d.cdt, d.cw[3],
 		d.cw[4], d.pgen, d.pimg, d.gcx, d.style, d.styleIndex, d.cnames, d.ctext, geo, rootBox, m.Inline, m.FirstRoom, m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize,
-		d.utShare[1], d.cfg.ViewportWidth, d.cfg.ViewportHeight, d.vp, d.cssImageTable(), skeys, spics, owned, st, sum, carry, plain)
+		d.utShare[1], d.cfg.ViewportWidth, d.cfg.ViewportHeight, d.vp, d.cssImageTable(), skeys, spics, owned, st, sum, carry, plain, fwd, fids)
 	if d.gens != nil && d.gens.window != nil {
 		d.gens.window.uni = uni
 	}

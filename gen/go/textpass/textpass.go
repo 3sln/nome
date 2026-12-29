@@ -4133,47 +4133,6 @@ func TpUniSettle(uni *port.Cells, u0 int32) int32 {
 	return kept
 }
 
-func TpUniCutOrder(uni *port.Cells, u0 int32) int32 {
-	// D1470: a paragraph's own table at `u0` reordered as the runs no
-	// glyph before `u0` names, then the rest, each part in its order.
-	// Answers the first part's cells: the pass keeps those, the record
-	// keeps both, so it can be replayed as it was or cut again.
-	var tail *port.Cells = port.NewCells()
-	var rest *port.Cells = port.NewCells()
-	var pairs int32 = (port.CellsLen(uni) - u0) / 2
-	var i int32 = 0
-	var cut int32 = 0
-	if pairs <= 0 {
-		return 0
-	}
-	port.CellsAppend(tail, uni, u0, pairs*2)
-	port.CellsDrop(uni, u0)
-	for i < pairs {
-		var key int32 = port.CellsAt(tail, i*2)
-		var e int32 = i + 1
-		var seen int32 = 0
-		var j int32 = 0
-		for (e < pairs) && (port.CellsAt(tail, e*2) == key) {
-			e += 1
-		}
-		for (j < u0) && (seen == 0) {
-			if port.CellsAt(uni, j) == key {
-				seen = 1
-			}
-			j += 2
-		}
-		if seen == 0 {
-			port.CellsAppend(uni, tail, i*2, (e-i)*2)
-			cut += (e - i) * 2
-		} else {
-			port.CellsAppend(rest, tail, i*2, (e-i)*2)
-		}
-		i = e
-	}
-	port.CellsAppend(uni, rest, 0, port.CellsLen(rest))
-	return cut
-}
-
 func TcStride() int32 {
 	return 26
 }
@@ -4278,15 +4237,11 @@ func TcRectsOn() int32 {
 	return 24
 }
 
-// D1470: one more than the cells of the record's glyph table the pass
+// Cell 25 held, D1470 to D1933, how much of the record's glyph table
 
-// kept (the runs no earlier paragraph named, first); nought for a
+// its pass kept; a replay copied that much. It is unused: a replay
 
-// record `tp-refit` made, whose table is cut when it is replayed.
-
-func TcUniCut() int32 {
-	return 25
-}
+// cuts the table against the pass's own (`tc-uni-replay`).
 
 func TcStatLive() int32 {
 	return 0
@@ -4603,18 +4558,18 @@ func TcUnrecord(tc *port.Cells, tstat *port.Cells, b int32) int32 {
 }
 
 func tcUniReplay(tc *port.Cells, tdata *port.Cells, b int32, uni *port.Cells) int32 {
-	// D1470: a record's glyph table into the pass's: the cells it was
-	// cut to when it was made, or, for a record `tp-refit` made, the
-	// whole table cut against the pass's table now.
+	// D1470: a record's glyph table into the pass's, the paragraph's
+	// whole table cut against the pass's table NOW (`tp-uni-settle`).
+	// D1933: it copied, for a record its pass had cut, the runs no
+	// paragraph before it named THEN -- and a paragraph before it whose
+	// glyphs changed since (a page reference's digits, a round later)
+	// left a glyph named twice, or not at all: realistic/24's whole
+	// render mapped its `0` to `00` and named the digits 3, 5, 6 and 8
+	// twice, where every window, cut afresh, did not.
 	var uat int32 = TcAt(tc, b, TcUniAt())
-	var k int32 = TcAt(tc, b, TcUniCut())
 	var u0 int32 = port.CellsLen(uni)
-	if k > 0 {
-		tcCopy(tdata, uat, uat+(k-1), uni)
-	} else {
-		tcCopy(tdata, uat, uat+TcAt(tc, b, TcUniLen()), uni)
-		TpUniSettle(uni, u0)
-	}
+	tcCopy(tdata, uat, uat+TcAt(tc, b, TcUniLen()), uni)
+	TpUniSettle(uni, u0)
 	return 0
 }
 
@@ -5382,22 +5337,17 @@ func tpParagraphKept(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, att
 	} else {
 		got = TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, counts, -1, -1, -1, lcLimit, lcFollow, 0, bix, blist)
 	}
-	// D1470: WHERE THE PASS KNOWS THE TABLE BEFORE IT (`known`), the
-	// record keeps the runs it cut first and says how many cells: a
-	// replay copies those, as before. `tp-refit` breaks a paragraph
-	// with no table before it; its record is cut when replayed.
-	var cut int32 = -1
-	if known == 1 {
-		cut = TpUniCutOrder(uni, u0)
-	}
+	// D1470: the record keeps the paragraph's whole table; WHERE THE
+	// PASS KNOWS THE TABLE BEFORE IT (`known`) its copy is cut to the
+	// runs nothing before named. `tp-refit` breaks a paragraph with no
+	// table before it. A replay cuts again either way (D1933).
 	if record == 1 {
 		TcRecord(tc, tdata, tstat, b, got, bands, bix, blist, heights, h0, runs, r0, uni, u0, atomics, a0, links, l0, texts, wrote, lns, intr, lastBase, rects, x0)
-		tcPut(tc, b, TcUniCut(), cut+1)
 	} else {
 		TcUnrecord(tc, tstat, b)
 	}
 	if known == 1 {
-		port.CellsDrop(uni, u0+cut)
+		TpUniSettle(uni, u0)
 	}
 	tdirtyV[b] = 0
 	TcTaint(up, tdirty, b)

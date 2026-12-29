@@ -412,16 +412,16 @@ only the glyphs that no earlier paragraph had named, so each record's `uni`
 segment depended on every paragraph before it. Now:
 
 - `tp-paragraph` builds the paragraph's whole table.
-- A pass that knows the table before it (`tp-uni-cut-order`) reorders that
-  table into two parts: first the runs nothing before it named, then the
-  rest.
-- The pass keeps the first part, which is exactly what it appended before.
-- The record keeps both parts, plus the first part's length
-  (`tc-uni-cut`).
-- A replay copies the first part, exactly as before.
-- `tp-refit` breaks a paragraph with no table before it. Its record has no
-  cut, so its table is cut against the pass's table when it is replayed
-  (`tc-uni-replay`, `tp-uni-settle`).
+- The record keeps that whole table.
+- A pass that knows the table before it cuts its own copy to the runs
+  nothing before it named (`tp-uni-settle`), exactly what it appended
+  before.
+- `tp-refit` breaks a paragraph with no table before it.
+- A replay cuts the record's table against the pass's table as it is then
+  (`tc-uni-replay`, `tp-uni-settle`). Until D1933 a record its pass had cut
+  was replayed as that cut, and a paragraph before it whose glyphs had
+  changed since (a page reference's digits, a round later) left a glyph
+  named twice or not at all.
 
 Three earlier forms were wrong, and the inventory caught each one:
 

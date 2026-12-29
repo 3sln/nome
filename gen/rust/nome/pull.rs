@@ -321,6 +321,42 @@ pub fn pl_hold(mut st: &mut crate::port::Cells) -> i32 {
 pub fn pl_held_refused() -> i32 {
     return 8;
 }
+pub fn pl_fwd_unsettled() -> i32 {
+    return 16;
+}
+pub fn pl_fwd_outside() -> i32 {
+    return 17;
+}
+pub fn pl_fwd_paged() -> i32 {
+    return 18;
+}
+pub fn pl_fwd_mismatch() -> i32 {
+    return 19;
+}
+pub fn pl_fwd_next(mut st: &mut crate::port::Cells, settled: i32, passes: i32, limit: i32) -> i32 {
+    // EW8 (D1932): A COUNT PASS IS A ROUND. After a pass whose windows
+    // read the forward table: the count pass just ended (phase 2 now) and
+    // did not settle runs again (phase 1), until `limit` passes, then
+    // declines (`pl-fwd-unsettled`); the write pass just ended (phase 3)
+    // and did not reproduce its table is `pl-fwd-mismatch`. Answers 1 for
+    // either refusal.
+    if settled == 1 {
+        return 0;
+    }
+    if pl_phase(st) == 2 {
+        if passes >= limit {
+            crate::port::cells_set(st, 8, pl_fwd_unsettled());
+            return 1;
+        }
+        crate::port::cells_set(st, 0, 1);
+        return 0;
+    }
+    if pl_phase(st) == 3 {
+        crate::port::cells_set(st, 8, pl_fwd_mismatch());
+        return 1;
+    }
+    return 0;
+}
 pub fn pl_refuse_held(mut st: &mut crate::port::Cells) -> i32 {
     // D1902: something the held pages cannot carry (`pl-held-refused`);
     // nothing has reached the sink, so the host renders again with the

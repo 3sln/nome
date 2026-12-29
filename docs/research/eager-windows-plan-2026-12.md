@@ -3587,6 +3587,212 @@ byte-identical, and the four hosts agree.
 * The realistic books are still refused for `target-counter()` (EW8) and
   their chapter pages (EW7 (b)).
 
+## 28. Page references across a cut (D1932, D1933)
+
+EW8's pass form. Before this, a unit whose content named
+`target-counter()`, `target-counters()`, `target-text()` or
+`counter(pages)` (`eb-forward`, reason 4) kept the document whole: four
+tracked inputs (report-toc, report-toc-leaders, driver/render/report.html,
+root-break.html; 14 units) and both realistic books (122 units). The
+books' chapter pages (`@page chapter`, half of the old "516") were already
+lifted by D1918; reason 4 was all that still refused them.
+
+### 28.1 A count pass is a round (D1932)
+
+SPEC 2.2.1 has the whole render write round n's references from round
+n-1's pages, round 0 reading every target on the first page and one page
+in all. The window loop makes each count pass a round. `fwd`
+(`nome.pageref`'s `xp-fwd-*`, the hosts' `genWindow.fwd`) is a table over
+the resident document's nodes: T in, the document page the last pass gave
+each element (-1 none), T out, what this pass records, and read marks.
+`fids` is the resident document's id index (`xr-index`), so a URL
+resolves to the element the whole render resolves it to, whatever window
+holds it.
+
+* Planning (`xp-plan-item`): with the table on, a `#id` resolves through
+  `fids`. A page or total becomes kind 5 or 6, read from T in (and marked
+  read); a `target-text()` whose target the window holds stays kind 2 or
+  3 (it is the DOM's text, the same in every window), and one whose target
+  it does not hold is kind 7.
+* Writing (`xp-write`): kind 5 is T in's page plus one, styled; kind 6 is
+  the total the last pass gave. Neither moves with the window's own
+  rounds, so a window's layout loop treats them as settled
+  (`pj-plan-notes` with `fon`).
+* Recording (`xp-fwd-record`, called where the window's settled pages are
+  known): each kept node whose page (`xp-page-index`, the reading the
+  whole render's references take) is a page the window commits,
+  [`pl-skip`, `pl-stop`), at its document page. A page is committed by
+  one window, so a node is recorded once. The last window of a pass also
+  keeps the pass's page total.
+* Settling (`xp-fwd-settle`, `pj-fwd-next`, `pl-fwd-next`): after a count
+  pass, the pass settled when T out equals T in at every read entry and
+  its total is the one it read (where one was). Then the next pass reads
+  what this one read, lays out the same pages, and is the write pass. If
+  not, T out becomes T in and the count pass runs again, the rounds limit
+  (`lk-rounds`) its bound. The write pass checks the same at its end.
+
+The first count pass reads the empty table, which is round 0's reading:
+page 1 for every target, total 1. The passes then follow the whole
+render's rounds, except that the whole render's rounds can stop early
+where a round's text was unchanged; both stop at the same fixed point
+since each pass's references are a function of the pass before it.
+
+New reasons (cursor cell 8): 16 `pl-fwd-unsettled` (no settled pass
+within the rounds limit: decline), 17 `pl-fwd-outside` (a window would
+write a target's text it does not hold: decline), 18 `pl-fwd-paged` (a
+page context resets or increments the `page` counter while a window
+reads a target's page: `counter(page)` is then a fold over earlier pages,
+`ct-page-value`, which the table's document page does not carry:
+decline), 19 `pl-fwd-mismatch` (the write pass did not reproduce the
+table it read: nome's bug, an error, never bytes). No cursor cells were
+added and nothing to the token record (`pl-head` is D1934's 144).
+
+The held pages (D1902) are not tried for a document with page
+references: their single write pass cannot be a round. The hosts
+(`unitsWindows`, Go and Rust) open the table where the census saw
+`eb-forward`, clear T out at each pass, give each window its kept nodes
+(`xp-fwd-window`), and run the count pass again while `pj-fwd-next` says
+so. A count pass run again merges its own body glyph pairs from none
+(D1898, D1920). `unitsPlain`'s probe window reads a copy of the settled
+table.
+
+`counter(pages)` in body content is the document counter of that name
+(nome gives it 0 in the whole render; no page moves it), so it is
+window-independent and needs nothing: a 100-page probe with `p::after {
+content: counter(pages) }` is byte-identical windowed (17 windows).
+`ew-unit-forward` clears reason 4 from units; one in the skeleton, which
+every window lays out, stays.
+
+### 28.2 A replayed paragraph's glyph table (D1933)
+
+`bb eagerwin --loop realistic/24` first failed with the windowed file
+not the whole: the pages drew the same, but the whole render's ToUnicode
+mapped face 2's glyph `0` to `00` and named the digits 3, 5, 6 and 8
+twice, so `(p. 108)` extracted as `(p. 1008)`. The bug was the whole
+render's. D1470's text cache kept, for a record its pass had cut, the runs
+no earlier paragraph named then, and a replay copied that cut. A page
+reference before it whose digits changed a round later (a glyph gained or
+lost) left the replayed table naming a glyph twice or not at all. Every
+window cuts afresh, which is why the windows disagreed.
+
+`tc-uni-replay` now copies the record's whole table and cuts it against
+the pass's table as it is (`tp-uni-settle`), as it already did for
+`tp-refit`'s records; `tp-uni-cut-order` and the record's cut length
+(`tc-uni-cut`, cell 25, now unused) are gone. A whole render of
+realistic/24 and of a 48-chapter bench book took the same CPU with and
+without it (2.56-2.70 s and 2.25-2.39 s user, three interleaved runs
+each); the bench book's bytes are unchanged. Law:
+`test-a-replay-cuts-its-glyph-table-against-the-pass-s-own`
+(`kin/textcachetest.kin`).
+
+Cutting afresh then showed a window's map naming a glyph the whole
+render's body never drew: `bb eagerwin --loop block/footnotes-reset` (a
+page context's `counter-reset: footnote`) on GitHub, windowed not the
+whole, its ToUnicode naming `0` twice. A window lays out its carried
+predecessor's notes but drops their records (`pj-notes-from`, D1924), and
+`xp-footnote-values-from` gave a note not among the records nought, so the
+predecessor's calls and markers read `0`. Under the old cut the pairs were
+hidden where an earlier pass had named `0`; under the new one they reached
+the window's body map. A dropped note now shows the carried running value,
+the last number called before the anchor, which the whole render draws
+there, so the window's map names only glyphs the whole render's
+predecessor draws, where it draws them. Law:
+`test-a-dropped-predecessor-note-shows-the-last-number-before-the-cut`
+(`kin/ewlooptest.kin`). A whole render carries nothing and is unchanged.
+
+### 28.3 Census
+
+`bb eagerwin` ([before](data/d1932/census-before.txt) on main 9836f400d,
+[after](data/d1932/census-after.txt)):
+
+* Reason 4 in units: tracked 4 -> 0 documents (14 -> 0 units), books
+  2 -> 0 (122 -> 0 units); in the skeleton 0 before and after.
+* EW5 admits tracked 960 -> 963 (5,208 -> 5,231 units) and books 7 -> 9
+  (388 -> 512 units; above two windows 4 -> 6). The fourth tracked input
+  has another reason.
+
+### 28.4 The oracle
+
+Two block documents in `bb eagerwin --loop` (`kin/scripts/blockdoc.py`):
+`target-toc` (a table of contents with leaders and `target-counter()`,
+references forward and back in four styles, `target-counters()`,
+`target-counter(..., pages)`, a margin `counter(pages)`) and
+`target-text` (`target-text()` of a target in its own unit, `content(before)`
+and a page reference beside it). `ewslice.go`'s FAIL on a decline now
+covers the books too, so a realistic book that declines is a failure.
+
+Locally, Go and Rust: `report` 34 inputs, 20 admitted, 8 windowed, all
+equal (report-toc 3 windows, report-toc-leaders 4); `block/target-`
+target-toc 26/25 windows (1-/2-page), target-text 17/17, equal;
+`realistic` both books windowed, realistic/24 90/98 windows, realistic/96
+413/406, equal, and at threshold 0 the production route equals the whole.
+[Loop](data/d1932/loop-realistic.txt).
+
+### 28.5 Mutants
+
+Each through `bb eagerwin --loop` and `bb unit` ([logs](data/d1932/mutants/)):
+
+* m1, settling ignores the read marks (a moved page a window read counts
+  as settled): RED, target-text windowed not the whole, target-toc's
+  write pass a mismatch (declined), Go and Rust; `bb unit` RED.
+* m2, a window records pages it does not commit (the predecessor's and the
+  speculative ones): `bb unit` RED; the loop SURVIVES (the first record
+  stands, the predecessor's pages were recorded by the window before, and a
+  speculative page lays out as its next window does in every fixture).
+* m3, the total not carried (`target-counter(..., pages)` always 1): RED,
+  target-toc, Go and Rust.
+* m4, a replay not cut (D1933 undone the other way, every run kept): RED,
+  `bb unit`, and 6 of the 8 windowed report inputs not the whole.
+* m5, a dropped note shows nought again: `bb unit` RED.
+
+A first m1 (settle answering 1 always) left a variable unused, which Go
+refuses to build; it is not counted.
+
+### 28.6 Byte identity
+
+On GitHub, run 52513148053 on the tree rebased over D1934 (e3fdff028),
+`bb eagerwin --loop` split by group (the whole gate no longer finishes in
+the 90-minute job limit: run 52492417201's was cancelled after 90 minutes
+in the Rust arm's books):
+
+* `--loop:test` matched every input, and its job was cancelled at 90
+  minutes too, with the Go arm finished and the Rust arm at realistic/24,
+  no FAIL in its output ([loop](data/d1932/eagerwin-loop.txt)). Go: tracked
+  1,608 inputs, 963 admitted, 277 windowed, all equal. Small documents 200
+  (100 windowed), ledgers 4, books 9 of 9 windowed (2,214/2,070 cuts),
+  blocks 35 of 36 windowed (pfloat-defer-refused declines as built), all
+  equal, and every input at threshold 0 is the whole render. Rust: every
+  tracked, small, ledger and bench-book input equal.
+* `--loop:realistic` (both books, 90/98 and 413/406 windows) and
+  `--loop:block` (35/35 windowed) PASS in both arms
+  ([realistic](data/d1932/eagerwin-loop-realistic.txt),
+  [block](data/d1932/eagerwin-loop-block.txt)); `--loop:small`, `:ledger`,
+  `:book` PASS.
+* `--slice`: one window is Render on tracked 963, small 200, ledgers 4,
+  books 9. `--flows`: tracked 1,598 of 1,608 equal plus the 10 known, small,
+  ledgers and books all equal.
+* engine, unit, identity, limits, bglazy, namedpage, footnote and xref PASS.
+
+The inventory ([summary](data/d1932/inventory-summary.json), the same run,
+against e3fdff028) has 1,915 inputs, 1,912 byte-identical, and the four
+hosts agree. The three changed are line clamps (WPT css-overflow
+line-clamp-auto-015, -045, line-clamp-with-floats-006): the same pages
+drawn and the same text extracted, only the order of their ToUnicode
+entries differs. Their clamps break paragraphs again, and a replay now
+cuts against the pass's table as it is (D1933).
+
+### 28.7 What is left
+
+* A page reference in the skeleton (`er-forward` there).
+* `target-text()` of a target in another window (17 declines).
+* A page context that numbers pages while a window reads a target's page
+  (18 declines).
+* Java and C# have no EW5 loop.
+* `bb eagerwin --loop` takes longer than GitHub's 90-minute job: the
+  realistic books now window, and their count passes run again. Splitting
+  it by group (`eagerwin:--loop:block` and so on) works, but `test` as a
+  filter matched every input.
+
 ## 29. Page floats across a cut (D1934, D1935)
 
 EW7 (d). A page float (css-page-floats-3: `float: top`, `bottom`,

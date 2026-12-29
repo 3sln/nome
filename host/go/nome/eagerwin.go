@@ -29,6 +29,7 @@ import (
 	"nome/emitfile"
 	"nome/ewslice"
 	"nome/margin"
+	"nome/pageref"
 	"nome/pdfjob"
 	"nome/port"
 	"nome/projloop"
@@ -679,12 +680,22 @@ func (d *Document) EwDocFlags() int32 {
 type ewCensus struct {
 	tree, ids, sums, units, skel, res *port.Cells
 	spine, n                          int32
+	// forward: an element's content names a page reference or
+	// `counter(pages)` (`eb-forward`), which the window loop's count passes
+	// carry as rounds (EW8, D1932).
+	forward bool
 }
 
 func (d *Document) ewCensusOf(e *Engine) *ewCensus {
 	c := &ewCensus{tree: port.NewCells(), ids: port.NewCells(), sums: port.NewCells(),
 		units: port.NewCells(), skel: port.NewCells(), res: port.NewCells()}
 	feats := d.EwFeatures(e)
+	for i := int32(0); i < port.CellsLen(feats); i++ {
+		if port.CellsAt(feats, i)&eagerwin.EbForward() != 0 {
+			c.forward = true
+			break
+		}
+	}
 	eagerwin.EwTreeIds(d.Nodes, d.Display(e), feats, d.DocumentElement(), c.tree, c.ids)
 	eagerwin.EwSums(c.tree, c.sums)
 	c.spine = eagerwin.EwSpine(c.tree, c.sums)
@@ -752,7 +763,13 @@ func (e *Engine) renderUnits(writer io.Writer, streamed bool, source string, m M
 	}
 	spine := port.CellsAt(c.ids, c.spine)
 	// D1902: held pages, and the count pass where they refuse (renderEager).
-	for _, held := range []bool{true, false} {
+	// EW8 (D1932): a document with page references takes the count passes,
+	// one a round, which the held pages cannot be.
+	routes := []bool{true, false}
+	if c.forward {
+		routes = []bool{false}
+	}
+	for _, held := range routes {
 		ok, windows, again := e.unitsWindows(writer, streamed, d, c, idx, m, kind, pages, spine, node, weight, held)
 		if !again {
 			return ok, windows, nil
@@ -770,6 +787,11 @@ func (e *Engine) unitsWindows(writer io.Writer, streamed bool, d *Document, c *e
 	pull.PlOpenUnits(&gw.st, kind, pages)
 	if held {
 		pull.PlHold(&gw.st)
+	}
+	// EW8 (D1932): the forward facts' table over the resident document
+	// (`xp-fwd-open`), which every pass's windows read and record.
+	if c.forward {
+		pageref.XpFwdOpen(&gw.fwd, &gw.fids, d.Nodes, d.Attrs, d.Text, d.DocumentElement())
 	}
 	refused := func() bool { return pull.PlReason(&gw.st) == pull.PlHeldRefused() }
 	var hpages, hcells, hindex int32
@@ -816,6 +838,12 @@ func (e *Engine) unitsWindows(writer io.Writer, streamed bool, d *Document, c *e
 		margin.MgCarryOpen(&gw.carry)
 		gw.marks, gw.mbytes = port.Cells{}, port.Cells{}
 		gw.links, gw.lbytes = port.Cells{}, port.Cells{}
+		// EW8 (D1932): a pass records the table afresh; a count pass run
+		// again merges its own body pairs (D1898, D1920) from none.
+		pageref.XpFwdPass(&gw.fwd)
+		if pull.PlPhase(&gw.st) == 1 {
+			sim, body = port.Cells{}, -2
+		}
 		for {
 			if kind == 2 {
 				for hi < c.n && (weight(lo, hi) < pull.PlTarget(&gw.st) || hi < lo+2) {
@@ -838,6 +866,7 @@ func (e *Engine) unitsWindows(writer io.Writer, streamed bool, d *Document, c *e
 				}
 			}
 			wd, kept := d.ewWindow(idx, lo, hi)
+			pageref.XpFwdWindow(&gw.fwd, kept)
 			if kind == 2 {
 				pull.PlUnitsReset(&gw.st, ewslice.EwsNew(kept, spine))
 				for u := lo; u < hi; u++ {
@@ -902,8 +931,19 @@ func (e *Engine) unitsWindows(writer io.Writer, streamed bool, d *Document, c *e
 			margin.MgCarryCommit(&gw.carry)
 			lo += cut
 		}
+		// EW8 (D1932): a count pass is a round -- run again until one
+		// reproduces the table it read; the write pass must have.
+		if projloop.PjFwdNext(&gw.st, &gw.fwd) == 1 {
+			if pull.PlReason(&gw.st) == pull.PlFwdMismatch() {
+				panic("eager-windows: the write pass's page references are not the count pass's")
+			}
+			return decline()
+		}
+		if pull.PlPhase(&gw.st) == 1 {
+			continue
+		}
 		if pull.PlPhase(&gw.st) == 2 && plain == -2 {
-			plain = e.unitsPlain(d, idx, m, &snap, &snapSum, &snapCarry, snapLo, snapHi, body, pull.PlTotal(&gw.st))
+			plain = e.unitsPlain(d, idx, m, &snap, &snapSum, &snapCarry, &gw.fwd, &gw.fids, snapLo, snapHi, body, pull.PlTotal(&gw.st))
 			pull.PlSetPlain(&gw.st, plain)
 			// D1920: the count pass's merged body map, the whole's.
 			gw.plain, sim = sim, port.Cells{}
@@ -919,7 +959,7 @@ func (e *Engine) unitsWindows(writer io.Writer, streamed bool, d *Document, c *e
 // window projected again as the write pass will (its cursor copied, the
 // phase the write pass's, the total known) for the whole document's first
 // margin pair; the glyph when it is the whole's last body pair, else -1.
-func (e *Engine) unitsPlain(d *Document, idx *port.Cells, m Medium, snap, sum, carry *port.Cells, lo, hi, body, total int32) int32 {
+func (e *Engine) unitsPlain(d *Document, idx *port.Cells, m Medium, snap, sum, carry, fwd, fids *port.Cells, lo, hi, body, total int32) int32 {
 	if body < 0 {
 		return -1
 	}
@@ -927,9 +967,14 @@ func (e *Engine) unitsPlain(d *Document, idx *port.Cells, m Medium, snap, sum, c
 	port.CellsAppend(&tmp.st, snap, 0, port.CellsLen(snap))
 	port.CellsAppend(&tmp.summary, sum, 0, port.CellsLen(sum))
 	port.CellsAppend(&tmp.carry, carry, 0, port.CellsLen(carry))
+	// EW8 (D1932): the settled table, read as the write pass will; the
+	// copy's records go nowhere.
+	port.CellsAppend(&tmp.fwd, fwd, 0, port.CellsLen(fwd))
+	tmp.fids = *fids
 	port.CellsSet(&tmp.st, 0, 2)
 	port.CellsSet(&tmp.st, 3, total)
-	wd, _ := d.ewWindow(idx, lo, hi)
+	wd, kept := d.ewWindow(idx, lo, hi)
+	pageref.XpFwdWindow(&tmp.fwd, kept)
 	wd.gens = &genMemo{window: tmp}
 	if e.project(wd, m) == nil || tmp.uni == nil {
 		return -1

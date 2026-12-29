@@ -407,10 +407,10 @@ func loopMain(rows []row, list [][3]string) {
 				// one the loop declined is a fault, not a pass: a decline
 				// (a refusal the census missed, a layout feedback) would
 				// otherwise hide a whole document from the comparison. And
-				// since D1920 a bench book (`book/`, not the realistic ones,
-				// whose `target-counter()` and named chapter pages stay
-				// refused; their footnotes no longer, D1924), which the
-				// census admits.
+				// since D1920 a bench book (`book/`), which the census
+				// admits, and since D1932 a realistic one too: its
+				// footnotes (D1924), chapter pages (D1918) and
+				// `target-counter()` references (EW8) are carried.
 				// EW7 (d) (D1934): a block document whose name ends
 				// `-refused` is built to be declined (`pfloat-defer-refused`:
 				// an authored `float-defer`, plan note §29.5), so one that
@@ -420,7 +420,7 @@ func loopMain(rows []row, list [][3]string) {
 						fmt.Printf("FAIL %s: the %d-page windows took a document built to be refused (%d windows)\n", s.name, i+1, s.windows[i])
 						bad++
 					}
-				} else if (g == "block" || strings.HasPrefix(s.name, "book/")) && s.windows[i] < 2 {
+				} else if (g == "block" || g == "book") && s.windows[i] < 2 {
 					fmt.Printf("FAIL %s: the %d-page windows declined or did not cut (%d windows)\n", s.name, i+1, s.windows[i])
 					bad++
 				}

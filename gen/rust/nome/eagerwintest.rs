@@ -555,8 +555,38 @@ fn test_a_footnote_is_carried_in_a_unit_and_not_in_the_skeleton() {
     crate::port::assert_eq(ew_admits(out2), 0, "so the document stays whole");
 }
 #[test]
+fn test_a_page_reference_is_carried_in_a_unit_and_not_in_the_skeleton() {
+    // EW8 (D1932): a `target-counter()` in one of main's units is no reason:
+    // the count passes are rounds and every window writes it from the
+    // table the pass before recorded; one beside main is the skeleton's,
+    // laid out in every window: `er-forward` there, and the document
+    // stays whole.
+    let tt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sums: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let units: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let skel: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let main: i32 = bits_doc(tt, 0, eb_forward());
+    crate::port::assert_eq(census(tt, sums, units, skel, out, 0, 10000, 0), main, "the spine is main");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 0, "no unit reason: unit 7's reference is carried");
+    crate::port::assert_eq(crate::port::cells_at(units, (7 * ew_unit_stride()) + 2), 0, "unit 7's own");
+    crate::port::assert_eq(ew_admits(out), 1, "admitted");
+    let t2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sums2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let units2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let skel2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let main2: i32 = bits_doc(t2, 1, eb_forward());
+    crate::port::assert_eq(census(t2, sums2, units2, skel2, out2, 0, 10000, 0), main2, "the spine is main");
+    crate::port::assert_eq(crate::port::cells_at(out2, 0), 0, "unit 7's reference is still carried");
+    crate::port::assert_eq(crate::port::cells_at(out2, 1), er_forward(), "the skeleton's reference is a reason");
+    crate::port::assert_eq(ew_slice(er_forward()), 8, "EW8's to lift");
+    crate::port::assert_eq(ew_admits(out2), 0, "so the document stays whole");
+}
+#[test]
 fn test_each_feature_reason_fires_in_its_unit_alone() {
-    crate::port::assert_eq(feature(eb_forward(), 3), er_forward(), "counter(pages) or target-*() in content");
+    crate::port::assert_eq(feature(eb_forward(), 3), 0, "counter(pages) or target-*() in content is carried (EW8, D1932)");
+    crate::port::assert_eq(feature(eb_forward() + eb_link(), 3), er_link(), "and lifts nothing else beside it");
     crate::port::assert_eq(feature(eb_link(), 3), er_link(), "an internal link");
     crate::port::assert_eq(feature(eb_page_float(), 3), 0, "a page float is carried in its unit (EW7 (d), D1934)");
     crate::port::assert_eq(feature(eb_footnote(), 3), 0, "a footnote is carried in its unit (EW7 (e), D1924)");

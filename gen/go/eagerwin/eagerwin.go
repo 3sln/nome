@@ -703,6 +703,10 @@ func EwUnitPaged() int32 {
 	return ErPage()
 }
 
+func EwUnitForward() int32 {
+	return ErForward()
+}
+
 func EwReasons(tree *port.Cells, sums *port.Cells, spine int32, units *port.Cells, skel *port.Cells, doc int32, window int32, windows int32, out *port.Cells) int32 {
 	unitsV := units.V
 	skelV := skel.V
@@ -752,6 +756,7 @@ func EwReasons(tree *port.Cells, sums *port.Cells, spine int32, units *port.Cell
 		// across a cut (`ew-unit-carried`); one in the skeleton is not.
 		why &= -1 - EwUnitCarried()
 		why &= -1 - EwUnitPaged()
+		why &= -1 - EwUnitForward()
 		unitsV[ub+2] = why
 		unitsV[ub+3] = w
 		all |= why

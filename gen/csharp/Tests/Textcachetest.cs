@@ -737,24 +737,42 @@ public static class Textcachetest {
         Port.AssertEq(Textpass.TpRefitOk(0, 0, 1, 1), 0, "math, whatever else");
     }
     [Xunit.Fact]
-    public static void TestARecordKeepsTheRunsItsPassCutFirstThenTheRest() {
-        // D1470: the pass's table holds 5 and 9; a paragraph's own table
-        // names 7 (a ligature), 5 and 11. The runs nothing before named
-        // come first (7, then 11), then 5; the pass keeps the first six cells.
+    public static void TestAReplayCutsItsGlyphTableAgainstThePassSOwn() {
+        // D1933: `ct-record-one`'s paragraph names glyph 65 (as 66). A
+        // replay into a pass whose table already names 65 adds nothing; into
+        // one that names only 9 it adds the pair -- whatever the pass that
+        // recorded it had named before it.
+        Port.Cells bands = Port.NewCells();
+        Port.Cells ix = Port.NewCells();
+        Port.Cells rl = Port.NewCells();
+        Port.Cells tc = Port.NewCells();
+        Port.Cells td = Port.NewCells();
+        Port.Cells ts = Port.NewCells();
+        Port.Cells heights = Port.NewCells();
+        Port.Cells runs = Port.NewCells();
         Port.Cells uni = Port.NewCells();
-        CtPair(uni, 5, 97);
+        Port.Cells atomics = Port.NewCells();
+        Port.Cells links = Port.NewCells();
+        Port.Cells texts = Port.NewCells();
+        Port.Cells lns = Port.NewCells();
+        Port.Cells intr = Port.NewCells();
+        Port.Cells lb = Port.NewCells();
+        Textpass.TcBandIndex(bands, 4, ix, rl);
+        CtRecordOne(tc, td, ts, bands, ix, rl, 1, 0, 0);
+        CtFill(texts, 4 * Dlbuild.TxStride(), 0);
+        CtFill(lns, 8, 0);
+        CtFill(intr, 8, 0);
+        CtFill(lb, 4, -1);
         CtPair(uni, 9, 98);
-        CtPair(uni, 7, 102);
-        CtPair(uni, 7, 105);
-        CtPair(uni, 5, 120);
-        CtPair(uni, 11, 99);
-        Port.AssertEq(Textpass.TpUniCutOrder(uni, 4), 6, "the ligature's four cells and 11's two");
-        Port.AssertEq(Port.CellsLen(uni), 12, "nothing dropped");
-        Port.AssertEq(Port.CellsAt(uni, 4), 7, "the ligature first");
-        Port.AssertEq(Port.CellsAt(uni, 7), 105, "whole");
-        Port.AssertEq(Port.CellsAt(uni, 8), 11, "then 11");
-        Port.AssertEq(Port.CellsAt(uni, 10), 5, "then the run the pass had");
-        Port.AssertEq(Port.CellsAt(uni, 11), 120, "as the paragraph named it");
+        CtPair(uni, 65, 66);
+        Textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, Port.NewCells());
+        Port.AssertEq(Port.CellsLen(uni), 4, "65 is named once");
+        Port.CellsDrop(uni, 0);
+        CtPair(uni, 9, 98);
+        Textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, Port.NewCells());
+        Port.AssertEq(Port.CellsLen(uni), 4, "65 is named where the pass had not");
+        Port.AssertEq(Port.CellsAt(uni, 2), 65, "the record's glyph");
+        Port.AssertEq(Port.CellsAt(uni, 3), 66, "as the paragraph named it");
     }
     internal static int CtLifted(Port.Cells @out, int b, int metadata) {
         // PP4 (D1496): `ct-record-one`'s paragraph as a job breaks it, into

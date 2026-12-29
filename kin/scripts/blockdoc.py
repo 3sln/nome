@@ -21,7 +21,8 @@ named pages, spread breaks and their blank pages, `:left`/`:right`/`:blank`/
 `:first`/`:nth()` page rules and page groups, and (EW7 (e), D1924/D1925)
 footnotes deferred and split across a cut, a full footnote area, the footnote
 counter reset by page contexts, the footnote policies, and footnotes on named
-and sided pages. Deterministic: the words come from a fixed linear
+and sided pages, and (EW8, D1932) page references and target text across the
+cuts. Deterministic: the words come from a fixed linear
 congruential sequence, so the same variant is the same bytes on every run.
 """
 import sys
@@ -468,6 +469,53 @@ def variant(name, units):
                     + " .fn{float:footnote;font-size:8pt}"
                     " .fn::footnote-call{content:counter(footnote);vertical-align:super;font-size:7pt}")
         return doc(head, "".join(out))
+    # EW8 (D1932): page references across the cuts. A contents unit first
+    # whose entries name every twelfth unit's page with a leader, and
+    # references in units to units far before and after them (other
+    # windows), in four counter styles and `target-counters()`, so a number
+    # gains a digit across a cut and moves a line; `counter(pages)` in a
+    # margin box and `target-counter(url, pages)` in content.
+    if name == "target-toc":
+        styles = ["decimal", "lower-roman", "upper-alpha", "decimal-leading-zero"]
+        toc = "<div class=toc><h2 style='margin:0'>Contents</h2>%s</div>\n" % "".join(
+            "<a href='#u%d'>Unit %d</a>" % (i, i) for i in range(0, units, 12))
+        out = [toc]
+        for i in range(units):
+            refs = ""
+            if i % 5 == 2:
+                to = (i * 37 + 11) % units
+                refs = " <a class='ref r%d' href='#u%d'>%s</a>" % (i % 4, to, words(i + 1, 2))
+            if i % 17 == 9:
+                refs += " <a class=tot href='#u0'>of</a>"
+            brk = " style='break-before:page'" if i % 41 == 30 else ""
+            out.append("<div id=u%d%s>%s%s %s</div>\n" % (i, brk, words(i, 25 + i % 45), refs, words(i + 5, 8)))
+        head = (PAGE_TOTAL + " body{margin:0} div{font:10pt serif} h2{bookmark-level:none}"
+                " .toc a{display:block}"
+                " .toc a::after{content:leader(dotted) target-counter(attr(href), page)}"
+                " .tot::after{content:' ' target-counter(attr(href), pages) ' pages'}"
+                + "".join(" .r%d::after{content:' (p. ' target-counter(attr(href), page, %s) ')'}" % (k, st)
+                          for k, st in enumerate(styles[:3]))
+                + " .r3::after{content:' [' target-counters(attr(href), page, '.', %s) ']'}" % styles[3])
+        return doc(head, "".join(out))
+    # EW8 (D1932): `target-text()` of an element in the reference's own unit
+    # (every window that writes it holds the target), beside a page number.
+    if name == "target-text":
+        out = []
+        for i in range(units):
+            if i % 3 == 0:
+                out.append("<div id=u%d><h3 id=h%d style='margin:0'>%s</h3>%s"
+                           " <a class=t href='#h%d'>see</a> <a class=b href='#h%d'>and</a>"
+                           " <a class=p href='#u%d'>page</a> %s</div>\n"
+                           % (i, i, words(i * 3, 3), words(i, 30 + i % 30), i, i,
+                              (i * 53 + 7) % units, words(i + 2, 6)))
+            else:
+                out.append("<div id=u%d>%s</div>\n" % (i, words(i, 20 + i % 50)))
+        head = (PAGE_NUM + " body{margin:0} div{font:10pt serif} h3{bookmark-level:none}"
+                " h3::before{content:'S' counter(u) ' '} div{counter-increment:u}"
+                " .t::after{content:' \\201C' target-text(attr(href)) '\\201D'}"
+                " .b::after{content:' ' target-text(attr(href), content(before))}"
+                " .p::after{content:' p. ' target-counter(attr(href), page)}")
+        return doc(head, "".join(out))
     raise SystemExit("blockdoc: unknown variant " + name)
 
 
@@ -475,7 +523,8 @@ VARIANTS = ["div", "div-page", "div-total", "div-glyph", "div-end-margin", "p", 
             "strings", "strings-sparse", "outline", "links", "long", "tall", "forced-margin",
             "long-links", "floats", "floats-tall", "floats-aside", "named", "sides", "nth", "groups",
             "footnotes", "footnotes-full", "footnotes-reset", "footnotes-first", "footnotes-policy",
-            "footnotes-pages", "pfloat", "pfloat-defer-refused", "pfloat-links", "pfloat-notes"]
+            "footnotes-pages", "pfloat", "pfloat-defer-refused", "pfloat-links", "pfloat-notes",
+            "target-toc", "target-text"]
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in VARIANTS:

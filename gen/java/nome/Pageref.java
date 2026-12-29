@@ -185,21 +185,173 @@ final class Pageref {
         }
         return 1;
     }
+    public static int xpFwdHead() {
+        return 8;
+    }
+    public static int xpFwdOn(Port.Cells fwd) {
+        if (Port.cellsLen(fwd) < xpFwdHead()) {
+            return 0;
+        }
+        return Port.cellsAt(fwd, 0);
+    }
+    public static int xpFwdR(Port.Cells fwd) {
+        return Port.cellsAt(fwd, 2);
+    }
+    public static int xpFwdOpen(Port.Cells fwd, Port.Cells fids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root) {
+        // The table for a render whose resident document is `nodes`: no
+        // fact known, nothing read, no window yet. Answers R.
+        int n = Dom.nodeCount(nodes);
+        Port.cellsDrop(fwd, 0);
+        Port.cellsFill(fwd, xpFwdHead(), 0);
+        Port.cellsSet(fwd, 0, 1);
+        Port.cellsSet(fwd, 2, n);
+        Port.cellsFill(fwd, 2 * n, -1);
+        Port.cellsFill(fwd, n, 0);
+        Xref.xrIndex(nodes, attrs, text, root, fids);
+        return n;
+    }
+    public static int xpFwdWindow(Port.Cells fwd, Port.Cells kept) {
+        // The next window's kept nodes, in place of the last one's.
+        if (xpFwdOn(fwd) == 0) {
+            return 0;
+        }
+        int n = xpFwdR(fwd);
+        int base = xpFwdHead() + (3 * n);
+        int w = Port.cellsLen(kept);
+        Port.cellsDrop(fwd, base);
+        Port.cellsAppend(fwd, kept, 0, w);
+        Port.cellsSet(fwd, 4, w);
+        return w;
+    }
+    public static int xpFwdPass(Port.Cells fwd) {
+        // A pass begins: nothing recorded yet.
+        if (xpFwdOn(fwd) == 0) {
+            return 0;
+        }
+        int r = xpFwdR(fwd);
+        int at = xpFwdHead() + r;
+        int i = 0;
+        while (i < r) {
+            Port.cellsSet(fwd, at + i, -1);
+            i += 1;
+        }
+        return r;
+    }
+    public static int xpFwdPage(Port.Cells fwd, int r) {
+        // T in: resident node r's document page, -1 where none is known.
+        int n = xpFwdR(fwd);
+        if ((r < 0) || (r >= n)) {
+            return -1;
+        }
+        return Port.cellsAt(fwd, xpFwdHead() + r);
+    }
+    public static int xpFwdOut(Port.Cells fwd, int r) {
+        // T out: what this pass recorded for resident node r, -1 none.
+        int n = xpFwdR(fwd);
+        if ((r < 0) || (r >= n)) {
+            return -1;
+        }
+        return Port.cellsAt(fwd, (xpFwdHead() + n) + r);
+    }
+    public static int xpFwdLocal(Port.Cells fwd, int r) {
+        // Resident node r's node in the window, -1 where it is not kept.
+        if (r < 0) {
+            return -1;
+        }
+        int n = xpFwdR(fwd);
+        int base = xpFwdHead() + (3 * n);
+        int lo = 0;
+        int hi = Port.cellsAt(fwd, 4) - 1;
+        while (lo <= hi) {
+            int mid = (lo + hi) / 2;
+            int at = Port.cellsAt(fwd, base + mid);
+            if (at == r) {
+                return mid;
+            }
+            if (at < r) {
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        return -1;
+    }
+    public static int xpFwdRead(Port.Cells fwd, int r) {
+        // A window reads resident node r's page (-1: the total).
+        int n = xpFwdR(fwd);
+        int at = (xpFwdHead() + (2 * n)) + r;
+        if (r < 0) {
+            Port.cellsSet(fwd, 5, 1);
+        } else if (r < n) {
+            Port.cellsSet(fwd, at, 1);
+        }
+        return 0;
+    }
+    public static int xpFwdSettle(Port.Cells fwd) {
+        // A pass ended, its total in cell 6: 1 when it settled -- T out is
+        // T in wherever a window read it, and the total the one it read
+        // where one did. Either way T out becomes the next pass's T in.
+        int r = xpFwdR(fwd);
+        int h = xpFwdHead();
+        int total = Port.cellsAt(fwd, 6);
+        int same = 1;
+        int i = 0;
+        if ((Port.cellsAt(fwd, 5) == 1) && (Port.cellsAt(fwd, 1) != total)) {
+            same = 0;
+        }
+        while (i < r) {
+            if (Port.cellsAt(fwd, (h + (2 * r)) + i) == 1) {
+                if (Port.cellsAt(fwd, h + i) != Port.cellsAt(fwd, (h + r) + i)) {
+                    same = 0;
+                }
+            }
+            int got = Port.cellsAt(fwd, (h + r) + i);
+            Port.cellsSet(fwd, h + i, got);
+            i += 1;
+        }
+        Port.cellsSet(fwd, 1, total);
+        int passes = Port.cellsAt(fwd, 3) + 1;
+        Port.cellsSet(fwd, 3, passes);
+        return same;
+    }
+    public static int xpFwdPasses(Port.Cells fwd) {
+        if (xpFwdOn(fwd) == 0) {
+            return 0;
+        }
+        return Port.cellsAt(fwd, 3);
+    }
+    public static int xpFwdPaged(Port.Cells pgc) {
+        // 1 when a page context resets or increments the `page` counter on
+        // a window's page: `counter(page)` is then a fold over the pages
+        // before it (`ct-page-value`), which the table's document page does
+        // not carry; the window declines (`pl-fwd-paged`).
+        int n = Counters.ctPgCount(pgc);
+        int p = 0;
+        while (p < n) {
+            if ((Counters.ctPgHasReset(pgc, p) == 1) || (Counters.ctPgHasIncrement(pgc, p) == 1)) {
+                return 1;
+            }
+            p += 1;
+        }
+        return 0;
+    }
     public static int xpPlanRow(Port.Cells plan, int kind, int target, int arg) {
         Port.cellsPush(plan, kind);
         Port.cellsPush(plan, target);
         Port.cellsPush(plan, arg);
         return 0;
     }
-    public static int xpPlanItem(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Bytes v, int item, int el, int note, Port.Cells ids, Port.Cells gcx, Port.Cells first, Port.Cells pseudos, Port.Cells plan, Port.Cells work) {
+    public static int xpPlanItem(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Bytes v, int item, int el, int note, Port.Cells ids, Port.Cells gcx, Port.Cells first, Port.Cells pseudos, Port.Cells plan, Port.Cells work, Port.Cells fwd, Port.Cells fids) {
         byte[] b = Port.bytesBlob(v);
         Port.Cells toks = Port.newCells();
         Port.Cells items = Port.newCells();
         Port.Cells run = Port.newCells();
         int back = Port.cellsLen(text);
+        int fon = xpFwdOn(fwd);
         int n = 0;
         int end = 0;
         int target = -1;
+        int rtarget = -1;
         Csstokens.cssTokenize(toks, b);
         n = Port.cellsLen(toks);
         end = n;
@@ -259,11 +411,18 @@ final class Pageref {
                 }
             }
         }
+        // EW8 (D1932): in a window, by the resident document's ids, and
+        // the window's node of that element where it holds one.
         if (uat >= 0) {
-            target = Xref.xrIndexResolve(ids, attrs, text, uat, usp, work);
+            if (fon == 1) {
+                rtarget = Xref.xrIndexResolve(fids, attrs, text, uat, usp, work);
+                target = xpFwdLocal(fwd, rtarget);
+            } else {
+                target = Xref.xrIndexResolve(ids, attrs, text, uat, usp, work);
+            }
         }
         Port.cellsDrop(text, back);
-        if (target < 0) {
+        if ((target < 0) && (rtarget < 0)) {
             return xpPlanRow(plan, -1, -1, -1);
         }
         if ((fnk == Xref.xrFnCounter()) || (fnk == Xref.xrFnCounters())) {
@@ -286,6 +445,15 @@ final class Pageref {
             if (kind < 0) {
                 return xpPlanRow(plan, -1, -1, -1);
             }
+            // EW8 (D1932): kinds 5 and 6, the page and the total from the
+            // table the pass before gave, whatever window holds the target.
+            if (fon == 1) {
+                if (kind == 0) {
+                    xpFwdRead(fwd, rtarget);
+                } else {
+                    xpFwdRead(fwd, -1);
+                }
+            }
             if (st >= 0) {
                 if (Port.cellsAt(toks, st) == Csstokens.ctIdent()) {
                     Port.Cells name = Port.newCells();
@@ -304,7 +472,15 @@ final class Pageref {
                     }
                 }
             }
+            if (fon == 1) {
+                return xpPlanRow(plan, kind + 5, rtarget, style);
+            }
             return xpPlanRow(plan, kind, target, style);
+        }
+        // EW8 (D1932): a target's text where the window holds no node of it
+        // is kind 7, which the window declines (`pl-fwd-outside`).
+        if ((fnk == Xref.xrFnText()) && (target < 0)) {
+            return xpPlanRow(plan, 7, rtarget, 0);
         }
         if (fnk == Xref.xrFnText()) {
             int which = Xref.xrWhichAt(b, toks, t, n);
@@ -338,7 +514,7 @@ final class Pageref {
         }
         return Dom.nodeAt(nodes, pseudo, Dom.nfParent());
     }
-    public static int xpPrepare(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells xsave, int root, Port.Cells gcx, Port.Cells first, Port.Cells up, Port.Cells plan, Port.Cells work) {
+    public static int xpPrepare(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells xsave, int root, Port.Cells gcx, Port.Cells first, Port.Cells up, Port.Cells plan, Port.Cells work, Port.Cells fwd, Port.Cells fids) {
         Port.cellsDrop(plan, 0);
         int np = xpCount(xsave);
         Port.Cells ids = Port.newCells();
@@ -374,7 +550,7 @@ final class Pageref {
                 }
                 int item = Port.cellsAt(text, pat + 1);
                 int note = xpNoteOf(nodes, xpAt(xsave, i, 0));
-                xpPlanItem(boxes, kids, nodes, attrs, text, v, item, el, note, ids, gcx, first, pseudos, plan, work);
+                xpPlanItem(boxes, kids, nodes, attrs, text, v, item, el, note, ids, gcx, first, pseudos, plan, work, fwd, fids);
             } else {
                 xpPlanRow(plan, -1, -1, -1);
             }
@@ -429,6 +605,48 @@ final class Pageref {
             a -= 4;
         }
         return visited;
+    }
+    public static int xpFwdRecord(Port.Cells fwd, Port.Cells boxes, Port.Cells state, Port.Cells anchors, Port.Cells nodes, int pages, int start, int stop, int base, int last) {
+        // T out from a window's settled pages `state`: each kept node whose
+        // page (`xp-page-index`, the reading the whole render's references
+        // take) is one the window commits, [start, stop), at the document's
+        // page `base` plus its place after `start`. Each page is committed by
+        // one window, so a node is recorded once; the first record stands.
+        // The last window of a pass keeps the pass's page total (cell 6).
+        // Answers how many it recorded.
+        if (xpFwdOn(fwd) == 0) {
+            return 0;
+        }
+        if (last == 1) {
+            Port.cellsSet(fwd, 6, base + (stop - start));
+        }
+        Port.Cells index = Port.newCells();
+        int n = Dom.nodeCount(nodes);
+        int r = xpFwdR(fwd);
+        int kbase = xpFwdHead() + (3 * r);
+        int obase = xpFwdHead() + r;
+        int w = 0;
+        int got = 0;
+        int top = Port.cellsAt(fwd, 4);
+        xpPageIndex(boxes, state, anchors, n, pages, index);
+        if (top > n) {
+            top = n;
+        }
+        if (top > Port.cellsLen(index)) {
+            top = Port.cellsLen(index);
+        }
+        while (w < top) {
+            int p = Port.cellsAt(index, w);
+            int rn = Port.cellsAt(fwd, kbase + w);
+            if (((p >= start) && (p < stop)) && ((rn >= 0) && (rn < r))) {
+                if (Port.cellsAt(fwd, obase + rn) < 0) {
+                    Port.cellsSet(fwd, obase + rn, base + (p - start));
+                    got += 1;
+                }
+            }
+            w += 1;
+        }
+        return got;
     }
     public static int xpFootnoteCore(Port.Cells nodes, Port.Cells text, Port.Cells records, Port.Cells called, Port.Cells resets, Port.Cells carry, int at, int anchor, int edge, Port.Cells out, Port.Cells exit) {
         // `xp-footnote-values` from a carried state, over the records whose
@@ -545,8 +763,20 @@ final class Pageref {
         // document value not the previous one plus the note's increment)
         // takes the document's value. Then the note's own increment. D1925:
         // from the state carried at `at` into a window anchored at `anchor`.
+        // D1933: a note not among the records -- a window's carried
+        // predecessor's, dropped (`pj-notes-from`), laid out but not drawn --
+        // shows the carried running value, the last number called before the
+        // anchor, which the whole render draws there: nought named a glyph in
+        // the window's map that the whole render's body never drew
+        // (block/footnotes-reset's `0`, once a replay was cut afresh).
         Port.cellsDrop(out, 0);
-        Port.cellsFill(out, Dom.nodeCount(nodes), 0);
+        int dflt = 0;
+        if ((at >= 0) && ((at + 4) < Port.cellsLen(carry))) {
+            if (Port.cellsAt(carry, at) == 1) {
+                dflt = Port.cellsAt(carry, at + 1);
+            }
+        }
+        Port.cellsFill(out, Dom.nodeCount(nodes), dflt);
         Port.Cells exit = Port.newCells();
         return xpFootnoteCore(nodes, text, records, called, resets, carry, at, anchor, -1, out, exit);
     }
@@ -607,7 +837,7 @@ final class Pageref {
         Port.cellsPush(dst, to);
         return 0;
     }
-    public static int xpWrite(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells text, Port.Cells plan, int at, Port.Cells pgc, int pages, Port.Cells index, Port.Cells gcx, Port.Cells fvals, Port.Cells cps, Port.Cells raw, Port.Cells wmap) {
+    public static int xpWrite(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells text, Port.Cells plan, int at, Port.Cells pgc, int pages, Port.Cells index, Port.Cells gcx, Port.Cells fvals, Port.Cells fwd, Port.Cells cps, Port.Cells raw, Port.Cells wmap) {
         Port.cellsDrop(cps, 0);
         int kind = Port.cellsAt(plan, at);
         int target = Port.cellsAt(plan, at + 1);
@@ -635,9 +865,27 @@ final class Pageref {
                 Counterformat.cfText(gcx, arg, Port.cellsAt(fvals, target), cps);
             }
         }
+        // EW8 (D1932): the page counter on the target's document page (no
+        // page context resets or increments it in a window: `xp-fwd-paged`),
+        // round 0's first page where none is known; the total, one before it
+        // is.
+        if (kind == 5) {
+            int tp = xpFwdPage(fwd, target);
+            if (tp < 0) {
+                tp = 0;
+            }
+            Counterformat.cfText(gcx, arg, tp + 1, cps);
+        }
+        if (kind == 6) {
+            int tt = Port.cellsAt(fwd, 1);
+            if (tt <= 0) {
+                tt = 1;
+            }
+            Counterformat.cfText(gcx, arg, tt, cps);
+        }
         return Port.cellsLen(cps);
     }
-    public static int xpApplyPlan(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells text, Port.Cells xsave, Port.Cells plan, Port.Cells up, Port.Cells state, Port.Cells pgc, int pages, Port.Cells tdirty, Port.Cells anchors, Port.Cells gcx, Port.Cells fvals) {
+    public static int xpApplyPlan(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells text, Port.Cells xsave, Port.Cells plan, Port.Cells up, Port.Cells state, Port.Cells pgc, int pages, Port.Cells tdirty, Port.Cells anchors, Port.Cells gcx, Port.Cells fvals, Port.Cells fwd) {
         int np = xpCount(xsave);
         Port.Cells index = Port.newCells();
         Port.Cells cps = Port.newCells();
@@ -656,7 +904,7 @@ final class Pageref {
             int node = xpAt(xsave, i, 0);
             int pat = xpAt(xsave, i, 1);
             int box = xpAt(xsave, i, 3);
-            xpWrite(boxes, kids, nodes, text, plan, i * 3, pgc, pages, index, gcx, fvals, cps, raw, wmap);
+            xpWrite(boxes, kids, nodes, text, plan, i * 3, pgc, pages, index, gcx, fvals, fwd, cps, raw, wmap);
             // UNCHANGED IS THE SAME CHARACTERS, the placeholder's own
             // never being a page reference's text.
             int cat = Dom.nodeAt(nodes, node, Dom.nfStart());

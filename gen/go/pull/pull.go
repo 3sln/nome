@@ -381,6 +381,48 @@ func PlHeldRefused() int32 {
 	return 8
 }
 
+func PlFwdUnsettled() int32 {
+	return 16
+}
+
+func PlFwdOutside() int32 {
+	return 17
+}
+
+func PlFwdPaged() int32 {
+	return 18
+}
+
+func PlFwdMismatch() int32 {
+	return 19
+}
+
+func PlFwdNext(st *port.Cells, settled int32, passes int32, limit int32) int32 {
+	stV := st.V
+	// EW8 (D1932): A COUNT PASS IS A ROUND. After a pass whose windows
+	// read the forward table: the count pass just ended (phase 2 now) and
+	// did not settle runs again (phase 1), until `limit` passes, then
+	// declines (`pl-fwd-unsettled`); the write pass just ended (phase 3)
+	// and did not reproduce its table is `pl-fwd-mismatch`. Answers 1 for
+	// either refusal.
+	if settled == 1 {
+		return 0
+	}
+	if PlPhase(st) == 2 {
+		if passes >= limit {
+			stV[8] = PlFwdUnsettled()
+			return 1
+		}
+		stV[0] = 1
+		return 0
+	}
+	if PlPhase(st) == 3 {
+		stV[8] = PlFwdMismatch()
+		return 1
+	}
+	return 0
+}
+
 func PlRefuseHeld(st *port.Cells) int32 {
 	stV := st.V
 	// D1902: something the held pages cannot carry (`pl-held-refused`);

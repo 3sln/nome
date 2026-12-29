@@ -608,6 +608,9 @@ internal static class Eagerwin {
     public static int EwUnitPaged() {
         return ErPage();
     }
+    public static int EwUnitForward() {
+        return ErForward();
+    }
     public static int EwReasons(Port.Cells tree, Port.Cells sums, int spine, Port.Cells units, Port.Cells skel, int doc, int window, int windows, Port.Cells @out) {
         // Each unit's reasons and weight into `units`; `out` the union of
         // the units' reasons, the skeleton's, the document's, and the
@@ -655,6 +658,7 @@ internal static class Eagerwin {
             // across a cut (`ew-unit-carried`); one in the skeleton is not.
             why &= -1 - EwUnitCarried();
             why &= -1 - EwUnitPaged();
+            why &= -1 - EwUnitForward();
             Port.CellsSet(units, ub + 2, why);
             Port.CellsSet(units, ub + 3, w);
             all |= why;

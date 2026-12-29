@@ -1,0 +1,25 @@
+== m4-replay-uncut: gen changed files:        4
+-- unit go
+rc=1 FAIL=5
+  FAIL go
+    --- FAIL: TestAReplayCutsItsGlyphTableAgainstThePassSOwn (0.00s)
+    FAIL
+    FAIL	nome/textcachetest	0.182s
+    FAIL
+-- eagerwin --loop report
+rc=1 FAIL=36
+loop	test/acceptance/manual/report-footnotes.html	admitted=false	windows1=0	windows2=0	equal=false,false	routed=true	
+loop	test/acceptance/manual/report-math-formulas-words.html	admitted=false	windows1=0	windows2=0	equal=false,false	routed=true	
+loop	test/acceptance/manual/report-math-formulas.html	admitted=false	windows1=0	windows2=0	equal=false,false	routed=true	
+loop	test/acceptance/manual/report-math-inline.html	admitted=false	windows1=0	windows2=0	equal=false,false	routed=true	
+loop	test/acceptance/manual/report-math-matrices-words.html	admitted=false	windows1=0	windows2=0	equal=false,false	routed=true	
+loop	test/acceptance/manual/report-math-matrices.html	admitted=false	windows1=0	windows2=0	equal=false,false	routed=true	
+loop	test/acceptance/report-gradient-cover.html	admitted=false	windows1=0	windows2=0	equal=false,false	routed=true	
+loop	test/acceptance/report-inline-badges.html	admitted=true	windows1=1	windows2=1	equal=false,false	routed=false	
+  tracked  inputs 34, admitted 20, windowed 8 / 8, cuts 5 / 5, equal 2 / 2, routed equal 28
+  book     inputs 0, admitted 0, windowed 0 / 0, cuts 0 / 0, equal 0 / 0, routed equal 0
+  block    inputs 0, admitted 0, windowed 0 / 0, cuts 0 / 0, equal 0 / 0, routed equal 0
+  tracked  inputs 34, admitted 20, windowed 8 / 8, equal 2 / 2, routed equal 28
+  book     inputs 0, admitted 0, windowed 0 / 0, equal 0 / 0, routed equal 0
+  block    inputs 0, admitted 0, windowed 0 / 0, equal 0 / 0, routed equal 0
+restored:        0 dirty

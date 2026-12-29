@@ -3911,46 +3911,6 @@ pub fn tp_uni_settle(mut uni: &mut crate::port::Cells, u0: i32) -> i32 {
     }
     return kept;
 }
-pub fn tp_uni_cut_order(mut uni: &mut crate::port::Cells, u0: i32) -> i32 {
-    // D1470: a paragraph's own table at `u0` reordered as the runs no
-    // glyph before `u0` names, then the rest, each part in its order.
-    // Answers the first part's cells: the pass keeps those, the record
-    // keeps both, so it can be replayed as it was or cut again.
-    let tail: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let rest: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let pairs: i32 = (crate::port::cells_len(uni) - u0) / 2;
-    let mut i: i32 = 0;
-    let mut cut: i32 = 0;
-    if pairs <= 0 {
-        return 0;
-    }
-    crate::port::cells_append(tail, uni, u0, pairs * 2);
-    crate::port::cells_drop(uni, u0);
-    while i < pairs {
-        let key: i32 = crate::port::cells_at(tail, i * 2);
-        let mut e: i32 = i + 1;
-        let mut seen: i32 = 0;
-        let mut j: i32 = 0;
-        while (e < pairs) && (crate::port::cells_at(tail, e * 2) == key) {
-            e += 1;
-        }
-        while (j < u0) && (seen == 0) {
-            if crate::port::cells_at(uni, j) == key {
-                seen = 1;
-            }
-            j += 2;
-        }
-        if seen == 0 {
-            crate::port::cells_append(uni, tail, i * 2, (e - i) * 2);
-            cut += (e - i) * 2;
-        } else {
-            crate::port::cells_append(rest, tail, i * 2, (e - i) * 2);
-        }
-        i = e;
-    }
-    crate::port::cells_append(uni, rest, 0, crate::port::cells_len(rest));
-    return cut;
-}
 pub fn tc_stride() -> i32 {
     return 26;
 }
@@ -4029,12 +3989,9 @@ pub fn tc_rects_len() -> i32 {
 pub fn tc_rects_on() -> i32 {
     return 24;
 }
-// D1470: one more than the cells of the record's glyph table the pass
-// kept (the runs no earlier paragraph named, first); nought for a
-// record `tp-refit` made, whose table is cut when it is replayed.
-pub fn tc_uni_cut() -> i32 {
-    return 25;
-}
+// Cell 25 held, D1470 to D1933, how much of the record's glyph table
+// its pass kept; a replay copied that much. It is unused: a replay
+// cuts the table against the pass's own (`tc-uni-replay`).
 pub fn tc_stat_live() -> i32 {
     return 0;
 }
@@ -4319,18 +4276,18 @@ pub fn tc_unrecord(mut tc: &mut crate::port::Cells, mut tstat: &mut crate::port:
     return 0;
 }
 pub(crate) fn tc_uni_replay(tc: &mut crate::port::Cells, tdata: &mut crate::port::Cells, b: i32, mut uni: &mut crate::port::Cells) -> i32 {
-    // D1470: a record's glyph table into the pass's: the cells it was
-    // cut to when it was made, or, for a record `tp-refit` made, the
-    // whole table cut against the pass's table now.
+    // D1470: a record's glyph table into the pass's, the paragraph's
+    // whole table cut against the pass's table NOW (`tp-uni-settle`).
+    // D1933: it copied, for a record its pass had cut, the runs no
+    // paragraph before it named THEN -- and a paragraph before it whose
+    // glyphs changed since (a page reference's digits, a round later)
+    // left a glyph named twice, or not at all: realistic/24's whole
+    // render mapped its `0` to `00` and named the digits 3, 5, 6 and 8
+    // twice, where every window, cut afresh, did not.
     let uat: i32 = tc_at(tc, b, tc_uni_at());
-    let k: i32 = tc_at(tc, b, tc_uni_cut());
     let u0: i32 = crate::port::cells_len(uni);
-    if k > 0 {
-        tc_copy(tdata, uat, uat + (k - 1), uni);
-    } else {
-        tc_copy(tdata, uat, uat + tc_at(tc, b, tc_uni_len()), uni);
-        tp_uni_settle(uni, u0);
-    }
+    tc_copy(tdata, uat, uat + tc_at(tc, b, tc_uni_len()), uni);
+    tp_uni_settle(uni, u0);
     return 0;
 }
 pub(crate) fn tc_reuse_geometry(tc: &mut crate::port::Cells, tdata: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, b: i32, mut intr: &mut crate::port::Cells, mut last_base: &mut crate::port::Cells, mut uni: &mut crate::port::Cells) -> i32 {
@@ -5032,22 +4989,17 @@ pub(crate) fn tp_paragraph_kept(boxes: &mut crate::port::Cells, kids: &mut crate
     } else {
         got = tp_paragraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, counts, -1, -1, -1, lc_limit, lc_follow, 0, bix, blist);
     }
-    // D1470: WHERE THE PASS KNOWS THE TABLE BEFORE IT (`known`), the
-    // record keeps the runs it cut first and says how many cells: a
-    // replay copies those, as before. `tp-refit` breaks a paragraph
-    // with no table before it; its record is cut when replayed.
-    let mut cut: i32 = -1;
-    if known == 1 {
-        cut = tp_uni_cut_order(uni, u0);
-    }
+    // D1470: the record keeps the paragraph's whole table; WHERE THE
+    // PASS KNOWS THE TABLE BEFORE IT (`known`) its copy is cut to the
+    // runs nothing before named. `tp-refit` breaks a paragraph with no
+    // table before it. A replay cuts again either way (D1933).
     if record == 1 {
         tc_record(tc, tdata, tstat, b, got, bands, bix, blist, heights, h0, runs, r0, uni, u0, atomics, a0, links, l0, texts, wrote, lns, intr, last_base, rects, x0);
-        tc_put(tc, b, tc_uni_cut(), cut + 1);
     } else {
         tc_unrecord(tc, tstat, b);
     }
     if known == 1 {
-        crate::port::cells_drop(uni, u0 + cut);
+        tp_uni_settle(uni, u0);
     }
     crate::port::cells_set(tdirty, b, 0);
     tc_taint(up, tdirty, b);
