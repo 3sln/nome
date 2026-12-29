@@ -31,7 +31,7 @@
 ;; :blank page selection; backgrounds on running clones. Running subtrees
 ;; retain their generated slots, replaced pictures, and resolved lengths.
 (ns nome.margin
-  (:require [nome.pull :refer [pl-offset pl-total pl-skip pl-stop pl-last pl-held-context pl-held-total pl-refuse-held]] [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes
+  (:require [nome.pull :refer [pl-offset pl-total pl-skip pl-stop pl-last pl-held-context pl-held-total pl-refuse-held pl-rows-strings pl-rows-digest]] [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes
                               bytes-len bytes-at bytes-push bytes-drop
                               bytes-blob cells-reserve]]
             [nome.pagenames :refer [pn-context pn-span pn-code]]
@@ -3531,6 +3531,27 @@
     (set h (mg-held-fold-cells h snames 0 (cells-len snames)))
     (set h (mg-held-fold-cells h svals 0 (cells-len svals)))
     (return h)))
+
+;; D1956: A BYTE-ROW WINDOW'S ASSIGNMENTS WHEN ITS PAGES ARE COUNTED. A window
+;; of D1818's generator or EW2's bytes (`pl-kind` 0) is the document's head,
+;; its carried rows and its own: its margin boxes read the named strings and
+;; running elements only its own document assigns, and nothing carries one
+;; across a cut (EW5's `mg-carry-*` are a resident's). So a row's
+;; `string-set` many pages before a window's first page is lost there (fuzz
+;; seed 5837: `string(acct, start)` empty on every window's first pages where
+;; the held pages refused for a named page). The held pages' rule is the
+;; sound one (`mg-held-tables`, D1902): every window's tables are the first's,
+;; and a window after the first assigns only on pages it does not write -- the
+;; head every window repeats. Checked in the count pass, so a refusal declines
+;; before any byte. Answers 1 to go on, 0 having declined.
+(defn ^:pub ^I32 mg-rows-carried [^Cells cpg ^Cells geo ^Cells dboxes ^Cells dkids ^Cells dnodes
+                                  ^Cells attrs ^:mut ^Cells dtext ^Cells gcx ^Cells state ^Blob t
+                                  ^Cells rows ^I32 rel ^I32 pages ^I32 mode ^Cells sp
+                                  ^:mut ^Cells cursor-state]
+  (let [^I32 h (mg-held-tables cpg geo dboxes dkids dnodes attrs dtext gcx state t rows rel pages mode sp
+                               0 (cells-at cursor-state 2) (pl-skip cursor-state))]
+    (if (< h 0) (do (cells-set cursor-state 8 (pl-rows-strings)) (return 0)))
+    (return (pl-rows-digest cursor-state h))))
 
 (defn ^:pub ^I32 mg-tape-slice [^Cells all ^I32 first ^I32 count ^I32 skip ^I32 stop
                                 ^:mut ^Cells out]

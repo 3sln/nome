@@ -739,6 +739,15 @@ func ewRowsSpine(tree *port.Cells, spine int32) int32 {
 	return 0
 }
 
+func EwFloatForward(raw int32) int32 {
+	// 1 when the units' reasons before the carried ones are lifted hold
+	// both an in-flow float and a page reference.
+	if ((raw & ErFloat()) > 0) && ((raw & ErForward()) > 0) {
+		return 1
+	}
+	return 0
+}
+
 func EwUnitForward() int32 {
 	return ErForward()
 }
@@ -759,6 +768,7 @@ func EwReasons(tree *port.Cells, sums *port.Cells, spine int32, units *port.Cell
 	var sk int32 = 0
 	var dw int32 = 0
 	var rows int32 = ewRowsSpine(tree, spine)
+	var raw int32 = 0
 	var m int32 = int32(len(skelV))
 	var r int32 = 0
 	for r < m {
@@ -789,6 +799,7 @@ func EwReasons(tree *port.Cells, sums *port.Cells, spine int32, units *port.Cell
 		if w > window {
 			why |= ErBigUnit()
 		}
+		raw |= why
 		// EW7 (c) (D1908, D1920): an in-flow float in a unit is carried
 		// across a cut (`ew-unit-carried`); one in the skeleton is not.
 		why &= -1 - EwUnitCarried()
@@ -801,6 +812,9 @@ func EwReasons(tree *port.Cells, sums *port.Cells, spine int32, units *port.Cell
 		all |= why
 		total += w
 		u += 1
+	}
+	if EwFloatForward(raw) == 1 {
+		dw |= ErFloat()
 	}
 	if (doc & EdNotOwned()) > 0 {
 		dw |= ErNotOwned()

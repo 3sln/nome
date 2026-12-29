@@ -4390,6 +4390,16 @@ func mgHeldTables(cpg *port.Cells, geo *port.Cells, dboxes *port.Cells, dkids *p
 	return h
 }
 
+func MgRowsCarried(cpg *port.Cells, geo *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, gcx *port.Cells, state *port.Cells, t []byte, rows *port.Cells, rel int32, pages int32, mode int32, sp *port.Cells, cursorState *port.Cells) int32 {
+	cursorStateV := cursorState.V
+	var h int32 = mgHeldTables(cpg, geo, dboxes, dkids, dnodes, attrs, dtext, gcx, state, t, rows, rel, pages, mode, sp, 0, cursorStateV[2], pull.PlSkip(cursorState))
+	if h < 0 {
+		cursorStateV[8] = pull.PlRowsStrings()
+		return 0
+	}
+	return pull.PlRowsDigest(cursorState, h)
+}
+
 func MgTapeSlice(all *port.Cells, first int32, count int32, skip int32, stop int32, out *port.Cells) int32 {
 	// `count` pages of an `mtape` (the format above) from the tape `all`'s
 	// page `first` on: page i is `all`'s page `first + i` where skip <= i

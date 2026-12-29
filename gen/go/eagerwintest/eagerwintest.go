@@ -608,6 +608,57 @@ func TestAPageReferenceIsCarriedInAUnitAndNotInTheSkeleton(t *testing.T) {
 	port.AssertEq(t, eagerwin.EwAdmits(out2), 0, "so the document stays whole")
 }
 
+func floatRefDoc(tt *port.Cells, refBits int32) int32 {
+	// `float-doc`'s main with unit 7's float and, in unit 20, a box of
+	// `ref-bits`. Answers main.
+	var html int32 = eagerwin.EwPush(tt, -1, eagerwin.EcBlock(), 0, 0)
+	var body int32 = eagerwin.EwPush(tt, html, eagerwin.EcBlock(), eagerwin.EbPage(), 0)
+	var b int32 = 0
+	var side int32 = eagerwin.EwPush(tt, body, eagerwin.EcBlock(), 0, 0)
+	eagerwin.EwPush(tt, side, eagerwin.EcText(), 0, 40)
+	var main int32 = eagerwin.EwPush(tt, body, eagerwin.EcBlock(), 0, 0)
+	for b < 40 {
+		var p int32 = eagerwin.EwPush(tt, main, eagerwin.EcBlock(), 0, 0)
+		if b == 7 {
+			var f int32 = eagerwin.EwPush(tt, p, eagerwin.EcBlock(), eagerwin.EbFloat(), 0)
+			eagerwin.EwPush(tt, f, eagerwin.EcText(), 0, 50)
+		}
+		if b == 20 {
+			var r int32 = eagerwin.EwPush(tt, p, eagerwin.EcBlock(), refBits, 0)
+			eagerwin.EwPush(tt, r, eagerwin.EcText(), 0, 20)
+		}
+		eagerwin.EwPush(tt, p, eagerwin.EcText(), 0, 300)
+		b += 1
+	}
+	eagerwin.EwClose(tt)
+	return main
+}
+
+func TestAFloatBesideAPageReferenceIsTheDocumentSReason(t *testing.T) {
+	// D1956: a float in one unit and a page reference in another, each
+	// carried alone, are the document's `er-float` together: a window's
+	// rounds start its references from the forward table, the whole's from
+	// nothing, and a float's layout follows the rounds (fuzz seed 4353).
+	var tt *port.Cells = port.NewCells()
+	var sums *port.Cells = port.NewCells()
+	var units *port.Cells = port.NewCells()
+	var skel *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var main int32 = floatRefDoc(tt, eagerwin.EbForward())
+	port.AssertEq(t, census(tt, sums, units, skel, out, 0, 10000, 0), main, "the spine is main")
+	port.AssertEq(t, port.CellsAt(out, 0), 0, "no unit reason: each is carried")
+	port.AssertEq(t, port.CellsAt(out, 2), eagerwin.ErFloat(), "the two together are the document's")
+	port.AssertEq(t, eagerwin.EwAdmits(out), 0, "so the document stays whole")
+	var t2 *port.Cells = port.NewCells()
+	var sums2 *port.Cells = port.NewCells()
+	var units2 *port.Cells = port.NewCells()
+	var skel2 *port.Cells = port.NewCells()
+	var out2 *port.Cells = port.NewCells()
+	var main2 int32 = floatRefDoc(t2, eagerwin.EbLink())
+	port.AssertEq(t, census(t2, sums2, units2, skel2, out2, 0, 10000, 0), main2, "the spine is main")
+	port.AssertEq(t, port.CellsAt(out2, 2)&eagerwin.ErFloat(), 0, "a link beside the float is not a page reference")
+}
+
 func TestEachFeatureReasonFiresInItsUnitAlone(t *testing.T) {
 	port.AssertEq(t, feature(eagerwin.EbForward(), 3), 0, "counter(pages) or target-*() in content is carried (EW8, D1932)")
 	port.AssertEq(t, feature(eagerwin.EbForward()+eagerwin.EbLink(), 3), eagerwin.ErLink(), "and lifts nothing else beside it")

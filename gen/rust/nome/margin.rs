@@ -4173,6 +4173,14 @@ pub(crate) fn mg_held_tables(cpg: &mut crate::port::Cells, geo: &mut crate::port
     h = mg_held_fold_cells(h, svals, 0, crate::port::cells_len(svals));
     return h;
 }
+pub fn mg_rows_carried(cpg: &mut crate::port::Cells, geo: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut dtext: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, sp: &mut crate::port::Cells, mut cursor_state: &mut crate::port::Cells) -> i32 {
+    let h: i32 = mg_held_tables(cpg, geo, dboxes, dkids, dnodes, attrs, dtext, gcx, state, t, rows, rel, pages, mode, sp, 0, crate::port::cells_at(cursor_state, 2), pl_skip(cursor_state));
+    if h < 0 {
+        crate::port::cells_set(cursor_state, 8, pl_rows_strings());
+        return 0;
+    }
+    return pl_rows_digest(cursor_state, h);
+}
 pub fn mg_tape_slice(all: &mut crate::port::Cells, first: i32, count: i32, skip: i32, stop: i32, mut out: &mut crate::port::Cells) -> i32 {
     // `count` pages of an `mtape` (the format above) from the tape `all`'s
     // page `first` on: page i is `all`'s page `first + i` where skip <= i

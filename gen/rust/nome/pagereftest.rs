@@ -107,7 +107,12 @@ fn test_xref_page_index_box_order_and_footnotes() {
     crate::port::cells_push(anchors, 0);
     crate::port::cells_push(anchors, 0);
     crate::port::assert_eq(xp_page_index(boxes, state, anchors, 10, 5, index), 5, "each layout box visited once");
-    crate::port::assert_eq(crate::port::cells_at(index, 2), 1, "earliest box wins even when its element sorts later");
+    // D1956: element 2 has a placed box of its own (box 1, page 0): its
+    // page is that box's, not that of element 4's box, which is earlier
+    // in box order -- a late node's, like `<details>`'s shadow tree --
+    // and moved every element before it in node order back to page 1.
+    crate::port::assert_eq(crate::port::cells_at(index, 2), 0, "a node's own box is its page, a late node's earlier box no matter");
+    crate::port::assert_eq(crate::port::cells_at(index, 4), 1, "and the late node's box is its own");
     crate::port::assert_eq(crate::port::cells_at(index, 3), 1, "boxless target inherits the next eligible box");
     crate::port::assert_eq(crate::port::cells_at(index, 5), 4, "first detached footnote placement overrides layout");
     crate::port::assert_eq(crate::port::cells_at(index, 6), 3, "unplaced box does not count");

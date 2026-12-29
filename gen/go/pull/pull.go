@@ -195,7 +195,7 @@ func PlFrame(lower []byte, tail []byte) int32 {
 }
 
 func plHead() int32 {
-	return 146
+	return 161
 }
 
 func PlOpen(st *port.Cells) int32 {
@@ -391,6 +391,26 @@ func PlFwdOutside() int32 {
 
 func PlFwdMismatch() int32 {
 	return 19
+}
+
+func PlRowsStrings() int32 {
+	return 44
+}
+
+func PlRowsDigest(st *port.Cells, digest int32) int32 {
+	stV := st.V
+	// D1956: the first window's digest is kept (cell 160), a later one
+	// that differs declines (`pl-rows-strings`). Answers 1 while they agree.
+	var d int32 = 1 + (digest % 16777000)
+	if stV[160] == 0 {
+		stV[160] = d
+		return 1
+	}
+	if stV[160] != d {
+		stV[8] = PlRowsStrings()
+		return 0
+	}
+	return 1
 }
 
 func PlFwdLabel() int32 {
@@ -1820,6 +1840,41 @@ func PlLinkSplit(boxes *port.Cells, kids *port.Cells, splits *port.Cells, rec in
 	return 0
 }
 
+func PlTrailingPage() int32 {
+	return 45
+}
+
+func PlRoundsWindow() int32 {
+	return 46
+}
+
+func plTrailingEmpty(splits *port.Cells, state *port.Cells, ub *port.Cells, n int32, pages int32) int32 {
+	splitsV := splits.V
+	stateV := state.V
+	ubV := ub.V
+	// 1 when the window's last page starts no unit (`ub`'s n boxes) and
+	// continues none: what it holds is past the window's units (their
+	// trailing margin, a collapsed white space block after them).
+	if pages < 2 {
+		return 0
+	}
+	var rec int32 = plRecOf(splits, pages-1)
+	var i int32 = 0
+	if rec < 0 {
+		return 0
+	}
+	if (splitsV[rec+1] >= 0) && (splitsV[rec+2] == PlTokInside()) {
+		return 0
+	}
+	for i < n {
+		if stateV[ubV[i]] == (pages - 1) {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
 func plUnitPages(st *port.Cells, boxes *port.Cells, kids *port.Cells, model *port.Cells, state *port.Cells, pages int32, splits *port.Cells, lbox *port.Cells) int32 {
 	stV := st.V
 	stateV := state.V
@@ -1867,6 +1922,10 @@ func plUnitPages(st *port.Cells, boxes *port.Cells, kids *port.Cells, model *por
 			stV[8] = PlTokenMismatch()
 			return 0
 		}
+	}
+	if ((PlLast(st) == 1) && (stV[2] > 0)) && (plTrailingEmpty(splits, state, ub, n, pages) == 1) {
+		stV[8] = PlTrailingPage()
+		return 0
 	}
 	if PlLast(st) == 0 {
 		var limit int32 = start + PlWindow(st)

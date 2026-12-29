@@ -152,8 +152,10 @@
 ;; window (cell 2's page less one; 0 before the first), which a window's page
 ;; counters take at its last replayed page (`mg-page-counter-base`), and 145
 ;; the same for the next window: its value on this window's last committed
-;; page, which a commit moves down.
-(defn ^I32 pl-head [] (return 146))
+;; page, which a commit moves down. Then D1956's: 160 the digest (plus one) of
+;; the named strings and running elements a byte-row window's document assigns
+;; (`mg-rows-carried`), the first window's, 0 until one is taken.
+(defn ^I32 pl-head [] (return 161))
 (defn ^:pub ^I32 pl-open [^:mut ^Cells st]
   (cells-drop st 0)
   (cells-fill st (pl-head) 0)
@@ -253,6 +255,19 @@
 (defn ^:pub ^I32 pl-fwd-unsettled [] (return 16))
 (defn ^:pub ^I32 pl-fwd-outside [] (return 17))
 (defn ^:pub ^I32 pl-fwd-mismatch [] (return 19))
+;; 44 (D1956): a byte-row window (kind 0: D1818's generator, EW2's bytes) whose
+;; pages are counted, not held, and whose rows assign a named string or a
+;; running element a later window's margin boxes would read: those windows
+;; carry no assignment across a cut (`mg-rows-carried`). A decline in the count
+;; pass, before any byte.
+(defn ^:pub ^I32 pl-rows-strings [] (return 44))
+(defn ^:pub ^I32 pl-rows-digest [^:mut ^Cells st ^I32 digest]
+  (comment "D1956: the first window's digest is kept (cell 160), a later one")
+  (comment "that differs declines (`pl-rows-strings`). Answers 1 while they agree.")
+  (let [^I32 d (+ 1 (rem digest 16777000))]
+    (if (== (cells-at st 160) 0) (do (cells-set st 160 d) (return 1)))
+    (if (!= (cells-at st 160) d) (do (cells-set st 8 (pl-rows-strings)) (return 0))))
+  (return 1))
 ;; 28 (D1946): a bookmark label's `target-counter()` or `target-counters()` of
 ;; a counter other than `page` and `pages` whose target the window does not
 ;; hold: the label reads the window's counter tree, which has no row for it
@@ -1262,6 +1277,36 @@
       (if (== (cells-at lbox b) 1) (return 1)))
     (return 0)))
 
+;; 45 (D1956): the last block window after a cut ends on a page that starts no
+;; unit and continues none -- the margins after the last unit alone.
+;; The whole render lays that page out only after a forced break earlier in
+;; its flow, and a window always resumes after one (its anchor's), so the last
+;; window of a document whose trailing margin passes its last page's room
+;; laid out one page more (fuzz seed 55, no feature at all; 4626, 4884, 6208).
+;; A decline in the count pass, before any byte.
+(defn ^:pub ^I32 pl-trailing-page [] (return 45))
+;; 46 (D1956): a window's projection reached the rounds limit (`lk-rounds`).
+;; Its rounds are its own (a window with floats lays out its own, EW7 (c)), and
+;; a window document's bands can take more of them than the whole's (fuzz seed
+;; 5955, floats alone: the whole settles, the production route's window did
+;; not, and the render was an error). The whole path renders the document; its
+;; own limit stands there. A decline in the pass that met it, before any byte
+;; of a counted render (the count pass lays out every window first).
+(defn ^:pub ^I32 pl-rounds-window [] (return 46))
+
+(defn ^I32 pl-trailing-empty [^Cells splits ^Cells state ^Cells ub ^I32 n ^I32 pages]
+  (comment "1 when the window's last page starts no unit (`ub`'s n boxes) and")
+  (comment "continues none: what it holds is past the window's units (their")
+  (comment "trailing margin, a collapsed white space block after them).")
+  (if (< pages 2) (return 0))
+  (let [^I32 rec (pl-rec-of splits (- pages 1)) ^:mut ^I32 i 0]
+    (if (< rec 0) (return 0))
+    (if (and (>= (cells-at splits (+ rec 1)) 0) (== (cells-at splits (+ rec 2)) (pl-tok-inside))) (return 0))
+    (while (< i n)
+      (do (if (== (cells-at state (cells-at ub i)) (- pages 1)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
 (defn ^I32 pl-unit-pages [^:mut ^Cells st ^Cells boxes ^Cells kids ^Cells model ^Cells state
                           ^I32 pages ^Cells splits ^Cells lbox]
   (comment "A block window's committed pages [start, stop) and the unit the")
@@ -1289,6 +1334,9 @@
         (let [^I32 rec (pl-rec-of splits start)]
           (if (== (pl-tok-matches st splits rec boxes kids sb ub) 0)
             (do (cells-set st 8 (pl-token-mismatch)) (return 0)))))
+      (if (and (and (== (pl-last st) 1) (> (cells-at st 2) 0))
+               (== (pl-trailing-empty splits state ub n pages) 1))
+        (do (cells-set st 8 (pl-trailing-page)) (return 0)))
       (if (== (pl-last st) 0)
         (let [^I32 limit (+ start (pl-window st)) ^Cells ofbox (new-cells)
               ^:mut ^I32 best -1 ^:mut ^I32 best-r -1 ^:mut ^I32 best-rec -1

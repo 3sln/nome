@@ -962,6 +962,12 @@ pub fn xp_page_index(boxes: &mut crate::port::Cells, state: &mut crate::port::Ce
         }
         visited += 1;
     }
+    // D1956: a node with a placed box of its own is on that box's page.
+    // The suffix minimum is an absent node's only: a late node -- the
+    // nodes of `<details>`'s shadow tree (`sr-ua-details`), appended
+    // after every element -- has a box early in rank order, and it moved
+    // every later element's page back to its own (fuzz seed 5304: a
+    // `target-counters(attr(href), page)` label 6 for a target on page 11).
     while e >= 0 {
         let r#box: i32 = crate::port::cells_at(index, e);
         if r#box >= 0 {
@@ -969,7 +975,9 @@ pub fn xp_page_index(boxes: &mut crate::port::Cells, state: &mut crate::port::Ce
                 first = r#box;
             }
         }
-        if first >= 0 {
+        if r#box >= 0 {
+            crate::port::cells_set(index, e, crate::port::cells_at(state, r#box));
+        } else if first >= 0 {
             crate::port::cells_set(index, e, crate::port::cells_at(state, first));
         } else {
             crate::port::cells_set(index, e, pages - 1);

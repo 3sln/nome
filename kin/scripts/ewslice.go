@@ -288,12 +288,12 @@ func sliceMain(rows []row, list [][3]string) {
 // NOME_EWSLICE_ADMITTED names the list the Rust arm (kin/scripts/ewloop.rs)
 // checks the same way on its host.
 type loopRow struct {
-	name                   string
-	admitted               bool
-	windows                [2]int32
-	equal                  [2]bool
-	routed, routedEqual    bool
-	err                    string
+	name                string
+	admitted            bool
+	windows             [2]int32
+	equal               [2]bool
+	routed, routedEqual bool
+	err                 string
 }
 
 func loopOne(name, path, root string, admitted bool) (out loopRow) {
@@ -420,7 +420,12 @@ func loopMain(rows []row, list [][3]string) {
 				// `-refused` is built to be declined (`pfloat-defer-refused`:
 				// an authored `float-defer`, plan note §29.5), so one that
 				// windows is the fault.
-				if g == "block" && strings.HasSuffix(s.name, "-refused") {
+				// D1958 (plan note §35.5): a realistic book is declined
+				// since, its `.aside` floats beside its `target-counter()`
+				// references (`ew-float-forward`, the document's `er-float`:
+				// a window's rounds and the whole's settle on different float
+				// layouts), so one that windows is the fault.
+				if (g == "block" && strings.HasSuffix(s.name, "-refused")) || strings.HasPrefix(s.name, "realistic/") {
 					if s.windows[i] != 0 {
 						fmt.Printf("FAIL %s: the %d-page windows took a document built to be refused (%d windows)\n", s.name, i+1, s.windows[i])
 						bad++

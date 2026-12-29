@@ -583,6 +583,56 @@ public static class Eagerwintest {
         Port.AssertEq(Eagerwin.EwSlice(Eagerwin.ErForward()), 8, "EW8's to lift");
         Port.AssertEq(Eagerwin.EwAdmits(out2), 0, "so the document stays whole");
     }
+    internal static int FloatRefDoc(Port.Cells tt, int refBits) {
+        // `float-doc`'s main with unit 7's float and, in unit 20, a box of
+        // `ref-bits`. Answers main.
+        int html = Eagerwin.EwPush(tt, -1, Eagerwin.EcBlock(), 0, 0);
+        int body = Eagerwin.EwPush(tt, html, Eagerwin.EcBlock(), Eagerwin.EbPage(), 0);
+        int b = 0;
+        int side = Eagerwin.EwPush(tt, body, Eagerwin.EcBlock(), 0, 0);
+        Eagerwin.EwPush(tt, side, Eagerwin.EcText(), 0, 40);
+        int main = Eagerwin.EwPush(tt, body, Eagerwin.EcBlock(), 0, 0);
+        while (b < 40) {
+            int p = Eagerwin.EwPush(tt, main, Eagerwin.EcBlock(), 0, 0);
+            if (b == 7) {
+                int f = Eagerwin.EwPush(tt, p, Eagerwin.EcBlock(), Eagerwin.EbFloat(), 0);
+                Eagerwin.EwPush(tt, f, Eagerwin.EcText(), 0, 50);
+            }
+            if (b == 20) {
+                int r = Eagerwin.EwPush(tt, p, Eagerwin.EcBlock(), refBits, 0);
+                Eagerwin.EwPush(tt, r, Eagerwin.EcText(), 0, 20);
+            }
+            Eagerwin.EwPush(tt, p, Eagerwin.EcText(), 0, 300);
+            b += 1;
+        }
+        Eagerwin.EwClose(tt);
+        return main;
+    }
+    [Xunit.Fact]
+    public static void TestAFloatBesideAPageReferenceIsTheDocumentSReason() {
+        // D1956: a float in one unit and a page reference in another, each
+        // carried alone, are the document's `er-float` together: a window's
+        // rounds start its references from the forward table, the whole's from
+        // nothing, and a float's layout follows the rounds (fuzz seed 4353).
+        Port.Cells tt = Port.NewCells();
+        Port.Cells sums = Port.NewCells();
+        Port.Cells units = Port.NewCells();
+        Port.Cells skel = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        int main = FloatRefDoc(tt, Eagerwin.EbForward());
+        Port.AssertEq(Census(tt, sums, units, skel, @out, 0, 10000, 0), main, "the spine is main");
+        Port.AssertEq(Port.CellsAt(@out, 0), 0, "no unit reason: each is carried");
+        Port.AssertEq(Port.CellsAt(@out, 2), Eagerwin.ErFloat(), "the two together are the document's");
+        Port.AssertEq(Eagerwin.EwAdmits(@out), 0, "so the document stays whole");
+        Port.Cells t2 = Port.NewCells();
+        Port.Cells sums2 = Port.NewCells();
+        Port.Cells units2 = Port.NewCells();
+        Port.Cells skel2 = Port.NewCells();
+        Port.Cells out2 = Port.NewCells();
+        int main2 = FloatRefDoc(t2, Eagerwin.EbLink());
+        Port.AssertEq(Census(t2, sums2, units2, skel2, out2, 0, 10000, 0), main2, "the spine is main");
+        Port.AssertEq(Port.CellsAt(out2, 2) & Eagerwin.ErFloat(), 0, "a link beside the float is not a page reference");
+    }
     [Xunit.Fact]
     public static void TestEachFeatureReasonFiresInItsUnitAlone() {
         Port.AssertEq(Feature(Eagerwin.EbForward(), 3), 0, "counter(pages) or target-*() in content is carried (EW8, D1932)");

@@ -948,6 +948,12 @@ internal static class Pageref {
             }
             visited += 1;
         }
+        // D1956: a node with a placed box of its own is on that box's page.
+        // The suffix minimum is an absent node's only: a late node -- the
+        // nodes of `<details>`'s shadow tree (`sr-ua-details`), appended
+        // after every element -- has a box early in rank order, and it moved
+        // every later element's page back to its own (fuzz seed 5304: a
+        // `target-counters(attr(href), page)` label 6 for a target on page 11).
         while (e >= 0) {
             int box = Port.CellsAt(index, e);
             if (box >= 0) {
@@ -955,7 +961,9 @@ internal static class Pageref {
                     first = box;
                 }
             }
-            if (first >= 0) {
+            if (box >= 0) {
+                Port.CellsSet(index, e, Port.CellsAt(state, box));
+            } else if (first >= 0) {
                 Port.CellsSet(index, e, Port.CellsAt(state, first));
             } else {
                 Port.CellsSet(index, e, pages - 1);

@@ -450,6 +450,40 @@
     (assert-eq (ew-slice (er-forward)) 8 "EW8's to lift")
     (assert-eq (ew-admits out2) 0 "so the document stays whole")))
 
+(defn ^I32 float-ref-doc [^:mut ^Cells tt ^I32 ref-bits]
+  (comment "`float-doc`'s main with unit 7's float and, in unit 20, a box of")
+  (comment "`ref-bits`. Answers main.")
+  (let [^I32 html (ew-push tt -1 (ec-block) 0 0) ^I32 body (ew-push tt html (ec-block) (eb-page) 0)
+        ^:mut ^I32 b 0]
+    (let [^I32 side (ew-push tt body (ec-block) 0 0)] (ew-push tt side (ec-text) 0 40))
+    (let [^I32 main (ew-push tt body (ec-block) 0 0)]
+      (while (< b 40)
+        (let [^I32 p (ew-push tt main (ec-block) 0 0)]
+          (if (== b 7)
+            (let [^I32 f (ew-push tt p (ec-block) (eb-float) 0)] (ew-push tt f (ec-text) 0 50)))
+          (if (== b 20)
+            (let [^I32 r (ew-push tt p (ec-block) ref-bits 0)] (ew-push tt r (ec-text) 0 20)))
+          (ew-push tt p (ec-text) 0 300)
+          (set b (+ b 1))))
+      (ew-close tt)
+      (return main))))
+
+(deftest test-a-float-beside-a-page-reference-is-the-document-s-reason
+  (comment "D1956: a float in one unit and a page reference in another, each")
+  (comment "carried alone, are the document's `er-float` together: a window's")
+  (comment "rounds start its references from the forward table, the whole's from")
+  (comment "nothing, and a float's layout follows the rounds (fuzz seed 4353).")
+  (let [^Cells tt (new-cells) ^Cells sums (new-cells) ^Cells units (new-cells) ^Cells skel (new-cells)
+        ^Cells out (new-cells) ^I32 main (float-ref-doc tt (eb-forward))]
+    (assert-eq (census tt sums units skel out 0 10000 0) main "the spine is main")
+    (assert-eq (cells-at out 0) 0 "no unit reason: each is carried")
+    (assert-eq (cells-at out 2) (er-float) "the two together are the document's")
+    (assert-eq (ew-admits out) 0 "so the document stays whole"))
+  (let [^Cells t2 (new-cells) ^Cells sums2 (new-cells) ^Cells units2 (new-cells) ^Cells skel2 (new-cells)
+        ^Cells out2 (new-cells) ^I32 main2 (float-ref-doc t2 (eb-link))]
+    (assert-eq (census t2 sums2 units2 skel2 out2 0 10000 0) main2 "the spine is main")
+    (assert-eq (bit-and (cells-at out2 2) (er-float)) 0 "a link beside the float is not a page reference")))
+
 (deftest test-each-feature-reason-fires-in-its-unit-alone
   (assert-eq (feature (eb-forward) 3) 0 "counter(pages) or target-*() in content is carried (EW8, D1932)")
   (assert-eq (feature (+ (eb-forward) (eb-link)) 3) (er-link) "and lifts nothing else beside it")

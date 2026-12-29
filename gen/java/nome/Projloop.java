@@ -3469,6 +3469,13 @@ final class Projloop {
             // The round budget includes reflows after a frame correction
             // and replays of an expected winner. A failed replay cannot
             // return its last layout with a different round's state.
+            // D1956: in a window, a decline (`pl-rounds-window`), not the
+            // render's error: the whole path lays the document out again.
+            if (((going == 1) && (rounds >= maxRounds)) && (Port.cellsLen(cursorState) > 0)) {
+                Port.cellsSet(cursorState, 8, Pull.plRoundsWindow());
+                Pageref.xpEnd(nodes, text, xsave);
+                return 0;
+            }
             if ((going == 1) && (rounds >= maxRounds)) {
                 Port.limitBreach(Limits.lkRounds(), rounds);
             }
@@ -3647,6 +3654,14 @@ final class Projloop {
             // EW7 (a) (D1899): the named strings' exit values at the window's
             // last committed page, which enter the next window (`mg-carry-out`).
             Margin.mgCarryOut(boxes, kids, nodes, attrs, text, gcx, t, rows, out, Port.cellsLen(pagefrags), tsparse, pcarry, cursorState);
+            // D1956: a byte-row window counted, not held, takes a named string
+            // or running element only from the head every window repeats
+            // (`mg-rows-carried`).
+            if ((Pull.plKind(cursorState) == 0) && (Pull.plHeld(cursorState) == 0)) {
+                if (Margin.mgRowsCarried(cpg, pview, boxes, kids, nodes, attrs, text, gcx, out, t, rows, relem, Port.cellsLen(pagefrags), mode, tsparse, cursorState) == 0) {
+                    return 0;
+                }
+            }
             // EW5 (D1898): a count pass's glyph pairs are its body's alone,
             // which the loop merges as the writer will (`ef-plain-body-last`).
             if (Pull.plPhase(cursorState) == 1) {

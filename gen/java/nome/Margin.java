@@ -4127,6 +4127,14 @@ final class Margin {
         h = mgHeldFoldCells(h, svals, 0, Port.cellsLen(svals));
         return h;
     }
+    public static int mgRowsCarried(Port.Cells cpg, Port.Cells geo, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells gcx, Port.Cells state, byte[] t, Port.Cells rows, int rel, int pages, int mode, Port.Cells sp, Port.Cells cursorState) {
+        int h = mgHeldTables(cpg, geo, dboxes, dkids, dnodes, attrs, dtext, gcx, state, t, rows, rel, pages, mode, sp, 0, Port.cellsAt(cursorState, 2), Pull.plSkip(cursorState));
+        if (h < 0) {
+            Port.cellsSet(cursorState, 8, Pull.plRowsStrings());
+            return 0;
+        }
+        return Pull.plRowsDigest(cursorState, h);
+    }
     public static int mgTapeSlice(Port.Cells all, int first, int count, int skip, int stop, Port.Cells out) {
         // `count` pages of an `mtape` (the format above) from the tape `all`'s
         // page `first` on: page i is `all`'s page `first + i` where skip <= i

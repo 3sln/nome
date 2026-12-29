@@ -4678,3 +4678,150 @@ the inventory ([summary](data/d1952/inventory-summary.json), base
 tracked input reaches the marker's deferral or the guard. Locally `bb
 limits`, `bb unit` (1938 laws, Go, Rust, C#), `bb pagefloat` (18/18), `bb
 api-diff`.
+## 35. What D1948's fuzz left, the production route first (D1956, D1957, D1958)
+
+The parking lot's "What D1948's fuzz leaves" (f), (g), (h), (c), (d)/(i) and
+(e), each reproduced from its `fuzz-known.txt` row, its cause found, and the
+production route (`Render` at `eager-window-pages` 0: 64-page windows, or
+EW2's bytes) checked at the repro's size and again at 1,000-1,200 units of
+the seed's own features. New pull reasons 44-46, cursor cell 160 (`pl-head`
+161).
+
+### 35.1 (f) A byte-row window's named strings (D1956)
+
+Not the page geometry. `5837 --units 2103 --only named,rows` renders through
+EW2's bytes (a D1818 frame and plain rows; `pl-document` admits it: `page:`
+is not a `pl-safe` tag, and must not be, the financial ledger's cover names
+one), and the PDFs differ only in the `@top-left { content: string(acct,
+start) }` margin box: empty on every window's first ten pages (65-74,
+129-131, ...) where the whole shows the string a row with `.sa { string-set:
+acct content() }` set many pages before. A byte-row window (`pl-kind` 0) is
+the head, its carried rows and its own, and nothing carries a row's
+assignment across a cut (EW5's `mg-carry-*` are a resident document's). The
+held pages (D1902) check exactly this (`mg-held-tables`: every window's
+string and running tables are the first's, and no window after the first
+assigns on a page it writes) and refuse to the count pass -- which checked
+nothing. Without the named page the ledger declines anyway (flow 0: the
+byte route's windows are the named-page flow's, `pj-text-final-ok` -1), and
+with it the held pages refuse (the frames vary), so the count pass wrote it.
+Without the string-set (`f4`), named rows of another `margin-top` window
+equal to the whole.
+
+FIX: the count pass of a byte-row window runs the held pages' table check
+(`mg-rows-carried`, kin/margin.kin): a window after the first assigning on a
+page it writes, or tables other than the first window's (cell 160,
+`pl-rows-digest`), declines with 44 (`pl-rows-strings`) before any byte.
+The financial ledger's cover and headings assign in the head every window
+repeats, so its tables agree (`bb bglazy`, `eagerwin --loop` ledger group).
+
+### 35.2 (g) A target's page beside `<details>` (D1957)
+
+`5304 --units 119 --only bm-labels,forms`: `[6]` whole, `[11]` windowed, for
+`bookmark-label: '[' target-counters(attr(href), page, '.') ']'` of `#u118`,
+which is on page 11. The window was right. `xp-page-index` (the page of
+every node, for `target-counter(page)` in content and labels alike, D1340)
+took each node's page as the least-ranked box among the nodes from it to the
+last -- a suffix minimum meant for a node with no box -- and `<details>`'s
+user-agent shadow tree (`sr-ua-details`, D859) appends its nodes after every
+element while its boxes sit early in rank order: every element before them
+in node order took the details' page. A node with a placed box of its own
+now takes that box's page; the suffix minimum is an absent node's only.
+D1340's law asserted the old reading ("earliest box wins even when its
+element sorts later", element 2 on page 1 with its own box on page 0); it
+now asserts the element's own page (css-content-3 / css-gcpm-3: the page of
+the target's first box). A WHOLE-RENDER change: a page reference to an
+element after a `<details>` (or any late node with an earlier box) now
+names the element's page. The inventory says which tracked inputs move
+(35.7).
+
+### 35.3 (c) The last window's trailing margin page (D1958)
+
+Every (c) repro is one cause: the windowed render's last page is empty.
+`55 --units 271 --only ,` (no feature at all), 4626 (footnotes), 4884 (long,
+tall) and 6208 (headings). The last page's last line ends 3.3pt above the
+page area's foot and the last `p`'s 9pt block-end margin passes it. The
+whole render lays no page out for that margin; the same content after a
+FORCED break does (`<div>x</div>` then the units from the last window's
+anchor with `break-before: page` and `margin-top: 0`: 7 pages against 5 + 1;
+the same after an unforced break, 6). A window always resumes after a forced
+break (its anchor's, EW5/EW6), its pages otherwise the whole's to the point,
+so its last page is one page more: a page past every unit whose only box is
+the collapsed white space block after the last unit. The whole-render
+inconsistency is blocklayout's (a resumed box's block-end margin after a
+forced break: `bl-end-refused` and the continuation rule beside D1543,
+D1719), recorded, not changed here (another worker is in blocklayout).
+
+DECLINE: the last block window after a cut whose last page starts no unit
+and continues none (its page-end record not inside a unit, no unit's box
+starting there: `pl-trailing-empty`) declines with 45 (`pl-trailing-page`),
+in the count pass (held renders: before the sink sees a byte, `pl-written`).
+Reachable in production: of ten hunt seeds at 1,200 units through the
+production route, one declined 45 at its last window (after 256 pages).
+
+### 35.4 (e) The rounds limit in a window (D1958)
+
+`5955 --units 290 --only floats`: the whole settles, the production route's
+window reached 8 rounds and the render was an ERROR. A window with floats
+lays out its own rounds (EW7 (c)); its bands can take more of them than the
+whole's. In a window (`cursor-state` not empty) the rounds limit is now a
+decline, 46 (`pl-rounds-window`), not the render's breach; the whole path's
+own limit stands. The cause (why a window's rounds exceed the whole's) is
+not found; the windows decline it.
+
+### 35.5 (d)/(i) A float beside a page reference (D1958)
+
+(i) is reachable in production with wrong bytes: seed 4353 (its own
+features: `page-first, strings, links, tc-page, floats, widows, bdb,
+margins, lists`, all nine needed) at 1,200 units, 64-page windows, differs
+from the whole on page 5, inside the FIRST window, which is laid out from the
+document's start: lines beside a float. At its own 214 units (one window,
+46 pages) the production route differs too. The whole settles in 4 rounds,
+the window in 7, both settled (`se-settled`, no cycle): two fixed points. A
+window's rounds start a page reference whose target another window holds
+from the forward table's value (EW8), the whole's rounds start every
+reference from nothing, and a float's layout follows the rounds before it
+(a float pushes forward only). Without either `tc-page` or `floats` it is
+equal. DECLINE: a unit's float and a unit's page reference together are the
+document's `er-float` (`ew-float-forward`, kin/eagerwin.kin), the census's
+own reason. It costs the documents with both: the realistic bench books
+(`.aside` floats, `target-counter()` in `nav` and `a.ref`), tracked inputs
+counted in 35.7. Lifting it again needs a window's rounds to reproduce the
+whole's (one round a count pass, say).
+
+(d) seed 48 (footnotes, headings, floats, `nth-child` margins) still fails
+at 1- and 2-page windows (no page reference; the footnote area's room by
+round is the likely analogue). Not reached in production: seeds 48-53 with
+its features at 1,000 units through the production route -- 48 the whole
+render's own rounds limit (not judged), 49, 51, 52, 53 equal, 50 differs in
+the font's map only (ToUnicode bytes, the pages' text alike: (a)'s class,
+footnotes alone suffice). Recorded.
+
+### 35.6 (h) A resumed window misses its token (recorded)
+
+5756 (footnotes, headings, page floats, breaks, widows; all five needed):
+EW5's loop at 1-page windows errs with reason 9 (`pl-token-mismatch`), an
+oracle error (`EwLoopRender`). On the production route reason 9 is a
+decline (`unitsWindows`: `eagerDecline`, the whole path renders), and it
+cannot first arise in the write pass: the write pass lays out the count
+pass's windows again from the same cursor and the settled forward table.
+The production route renders 5756 equal to the whole at 137 and at 1,200
+units. Bytes safe; the cause (a page float's or note's queue at the cut) is
+not found.
+
+### 35.7 Fixtures, mutants, gates
+
+`fuzz-known.txt` takes `fixed` rows (D1956): a fixed cause's minimized
+repro, which the fixed run requires to pass the rule (`ewfuzz.py`: a
+failure is a `FAIL`). Eight: 5837 (f), 5304 (g), 55, 4626, 4884 (c), 5955
+(e), 4581 (i) and 4353 (i, production's route at its own size); their
+`repro` rows are gone. Laws: `test-xref-page-index-box-order-and-footnotes`
+(a node's own box; a late node's own), `test-a-float-beside-a-page-
+reference-is-the-document-s-reason`.
+
+Mutants (each the Go arm rebuilt with the fix undone, the fixture rendered):
+the count pass's table check skipped -- 5837 routed unequal; the own-box
+branch dropped from `xp-page-index` -- 5304 unequal at 1-page windows; the
+trailing-page decline off -- 55, 4626, 4884 unequal at 1- and 2-page
+windows; the rounds decline off -- 5955 routed an error (the rounds limit);
+`ew-float-forward` answering 0 -- 4353 routed unequal at 214 and at 1,200
+units, 4581 unequal at 1-page windows. All RED.

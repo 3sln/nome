@@ -32,7 +32,8 @@ there with its ROADMAP parking-lot reason is reported as `known`, not
 `FAIL`; a listed seed that passes is printed so the list stays short. Its
 `repro` rows are the recorded causes' minimized documents (the committed
 fixtures): the fixed run renders each after its seeds and says whether it
-still fails, neither outcome failing the gate.
+still fails, neither outcome failing the gate. Its `fixed` rows (D1956) are
+the fixed causes' minimized documents, which the fixed run requires to pass.
 """
 import concurrent.futures
 import os
@@ -209,13 +210,16 @@ def minimize(opts, seed, kind, deadline=None):
 
 
 def load_known():
-    """fuzz-known.txt: `SEED<TAB>reason` rows (a seed of the fixed set) and
+    """fuzz-known.txt: `SEED<TAB>reason` rows (a seed of the fixed set),
     `repro<TAB>SEED [--units N] [--only f,g]<TAB>reason` rows (a minimized
-    repro, the committed fixture of a recorded cause)."""
-    known, repros = {}, []
+    repro, the committed fixture of a recorded cause) and, D1956,
+    `fixed<TAB>SEED [--units N] [--only f,g]<TAB>reason` rows (a fixed cause's
+    minimized repro, which the fixed run requires to pass: a regression
+    fixture)."""
+    known, repros, fixed = {}, [], []
     p = os.path.join(HERE, "fuzz-known.txt")
     if not os.path.exists(p):
-        return known, repros
+        return known, repros, fixed
     for line in open(p):
         line = line.rstrip("\n")
         if not line or line.startswith("#"):
@@ -223,9 +227,11 @@ def load_known():
         f = line.split("\t")
         if f[0] == "repro":
             repros.append((parse_case(f[1]), f[2]))
+        elif f[0] == "fixed":
+            fixed.append((parse_case(f[1]), f[2]))
         else:
             known[int(f[0])] = f[1]
-    return known, repros
+    return known, repros, fixed
 
 
 def parse_case(args):
@@ -279,7 +285,7 @@ def main(argv):
     os.makedirs(o.work, exist_ok=True)
     if o.keep:
         os.makedirs(o.keep, exist_ok=True)
-    known, repros = ({}, []) if hunt else load_known()
+    known, repros, fixed = ({}, [], []) if hunt else load_known()
     seeds = o.listed or list(range(o.start, o.start + o.seeds))
     if o.shard is not None:
         # One of n jobs (kin/scripts/remote-gates splits the gate so): the
@@ -362,6 +368,18 @@ def main(argv):
                     print("  known repro (%s): %s -- %s" % (why, ",".join(sorted(bad)), c.command()), flush=True)
                 else:
                     print("  known repro passes now (%s): take it off the list -- %s" % (why, c.command()), flush=True)
+    # THE FIXED CAUSES' REPROS (D1956, the fixed run only): each must pass
+    # the rule, so a fix that regresses fails the gate.
+    if fixed:
+        print()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=o.jobs) as ex:
+            for (c, why), (_, _, _, g, r) in zip(fixed, ex.map(one, [c for c, _ in fixed])):
+                bad = failures(g, r)
+                if bad:
+                    bad_n += 1
+                    print("FAIL fixed repro (%s): %s -- %s" % (why, ",".join(sorted(bad)), c.command()), flush=True)
+                else:
+                    print("  fixed repro passes (%s) -- %s" % (why, c.command()), flush=True)
     windowed = sum(1 for x in rows if x[3][0] > 0 or x[3][1] > 0)
     wholes = [x for x in rows if whole_error(x[3]) or whole_error(x[4])]
     for x in wholes:

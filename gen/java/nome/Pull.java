@@ -167,7 +167,7 @@ final class Pull {
         return plSafe(lower);
     }
     public static int plHead() {
-        return 146;
+        return 161;
     }
     public static int plOpen(Port.Cells st) {
         Port.cellsDrop(st, 0);
@@ -319,6 +319,23 @@ final class Pull {
     }
     public static int plFwdMismatch() {
         return 19;
+    }
+    public static int plRowsStrings() {
+        return 44;
+    }
+    public static int plRowsDigest(Port.Cells st, int digest) {
+        // D1956: the first window's digest is kept (cell 160), a later one
+        // that differs declines (`pl-rows-strings`). Answers 1 while they agree.
+        int d = 1 + (digest % 16777000);
+        if (Port.cellsAt(st, 160) == 0) {
+            Port.cellsSet(st, 160, d);
+            return 1;
+        }
+        if (Port.cellsAt(st, 160) != d) {
+            Port.cellsSet(st, 8, plRowsStrings());
+            return 0;
+        }
+        return 1;
     }
     public static int plFwdLabel() {
         return 28;
@@ -1625,6 +1642,35 @@ final class Pull {
         }
         return 0;
     }
+    public static int plTrailingPage() {
+        return 45;
+    }
+    public static int plRoundsWindow() {
+        return 46;
+    }
+    public static int plTrailingEmpty(Port.Cells splits, Port.Cells state, Port.Cells ub, int n, int pages) {
+        // 1 when the window's last page starts no unit (`ub`'s n boxes) and
+        // continues none: what it holds is past the window's units (their
+        // trailing margin, a collapsed white space block after them).
+        if (pages < 2) {
+            return 0;
+        }
+        int rec = plRecOf(splits, pages - 1);
+        int i = 0;
+        if (rec < 0) {
+            return 0;
+        }
+        if ((Port.cellsAt(splits, rec + 1) >= 0) && (Port.cellsAt(splits, rec + 2) == plTokInside())) {
+            return 0;
+        }
+        while (i < n) {
+            if (Port.cellsAt(state, Port.cellsAt(ub, i)) == (pages - 1)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
     public static int plUnitPages(Port.Cells st, Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells state, int pages, Port.Cells splits, Port.Cells lbox) {
         // A block window's committed pages [start, stop) and the unit the
         // next window anchors at. The window laid its units out from its
@@ -1669,6 +1715,10 @@ final class Pull {
                 Port.cellsSet(st, 8, plTokenMismatch());
                 return 0;
             }
+        }
+        if (((plLast(st) == 1) && (Port.cellsAt(st, 2) > 0)) && (plTrailingEmpty(splits, state, ub, n, pages) == 1)) {
+            Port.cellsSet(st, 8, plTrailingPage());
+            return 0;
         }
         if (plLast(st) == 0) {
             int limit = start + plWindow(st);

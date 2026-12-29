@@ -3735,6 +3735,13 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// The round budget includes reflows after a frame correction
 		// and replays of an expected winner. A failed replay cannot
 		// return its last layout with a different round's state.
+		// D1956: in a window, a decline (`pl-rounds-window`), not the
+		// render's error: the whole path lays the document out again.
+		if ((going == 1) && (rounds >= maxRounds)) && (int32(len(cursorStateV)) > 0) {
+			cursorStateV[8] = pull.PlRoundsWindow()
+			pageref.XpEnd(nodes, text, xsave)
+			return 0
+		}
 		if (going == 1) && (rounds >= maxRounds) {
 			port.LimitBreach(limits.LkRounds(), rounds)
 		}
@@ -3913,6 +3920,14 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// EW7 (a) (D1899): the named strings' exit values at the window's
 		// last committed page, which enter the next window (`mg-carry-out`).
 		margin.MgCarryOut(boxes, kids, nodes, attrs, text, gcx, t, rows, out, port.CellsLen(pagefrags), tsparse, pcarry, cursorState)
+		// D1956: a byte-row window counted, not held, takes a named string
+		// or running element only from the head every window repeats
+		// (`mg-rows-carried`).
+		if (pull.PlKind(cursorState) == 0) && (pull.PlHeld(cursorState) == 0) {
+			if margin.MgRowsCarried(cpg, pview, boxes, kids, nodes, attrs, text, gcx, out, t, rows, relem, port.CellsLen(pagefrags), mode, tsparse, cursorState) == 0 {
+				return 0
+			}
+		}
 		// EW5 (D1898): a count pass's glyph pairs are its body's alone,
 		// which the loop merges as the writer will (`ef-plain-body-last`).
 		if pull.PlPhase(cursorState) == 1 {

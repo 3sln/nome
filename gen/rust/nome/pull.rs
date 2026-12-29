@@ -177,7 +177,7 @@ pub fn pl_frame(lower: &[u8], tail: &[u8]) -> i32 {
     return pl_safe(lower);
 }
 pub(crate) fn pl_head() -> i32 {
-    return 146;
+    return 161;
 }
 pub fn pl_open(mut st: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(st, 0);
@@ -329,6 +329,23 @@ pub fn pl_fwd_outside() -> i32 {
 }
 pub fn pl_fwd_mismatch() -> i32 {
     return 19;
+}
+pub fn pl_rows_strings() -> i32 {
+    return 44;
+}
+pub fn pl_rows_digest(mut st: &mut crate::port::Cells, digest: i32) -> i32 {
+    // D1956: the first window's digest is kept (cell 160), a later one
+    // that differs declines (`pl-rows-strings`). Answers 1 while they agree.
+    let d: i32 = 1 + (digest % 16777000);
+    if crate::port::cells_at(st, 160) == 0 {
+        crate::port::cells_set(st, 160, d);
+        return 1;
+    }
+    if crate::port::cells_at(st, 160) != d {
+        crate::port::cells_set(st, 8, pl_rows_strings());
+        return 0;
+    }
+    return 1;
 }
 pub fn pl_fwd_label() -> i32 {
     return 28;
@@ -1635,6 +1652,35 @@ pub fn pl_link_split(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     }
     return 0;
 }
+pub fn pl_trailing_page() -> i32 {
+    return 45;
+}
+pub fn pl_rounds_window() -> i32 {
+    return 46;
+}
+pub(crate) fn pl_trailing_empty(splits: &mut crate::port::Cells, state: &mut crate::port::Cells, ub: &mut crate::port::Cells, n: i32, pages: i32) -> i32 {
+    // 1 when the window's last page starts no unit (`ub`'s n boxes) and
+    // continues none: what it holds is past the window's units (their
+    // trailing margin, a collapsed white space block after them).
+    if pages < 2 {
+        return 0;
+    }
+    let rec: i32 = pl_rec_of(splits, pages - 1);
+    let mut i: i32 = 0;
+    if rec < 0 {
+        return 0;
+    }
+    if (crate::port::cells_at(splits, rec + 1) >= 0) && (crate::port::cells_at(splits, rec + 2) == pl_tok_inside()) {
+        return 0;
+    }
+    while i < n {
+        if crate::port::cells_at(state, crate::port::cells_at(ub, i)) == (pages - 1) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
 pub(crate) fn pl_unit_pages(mut st: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, splits: &mut crate::port::Cells, lbox: &mut crate::port::Cells) -> i32 {
     // A block window's committed pages [start, stop) and the unit the
     // next window anchors at. The window laid its units out from its
@@ -1679,6 +1725,10 @@ pub(crate) fn pl_unit_pages(mut st: &mut crate::port::Cells, boxes: &mut crate::
             crate::port::cells_set(st, 8, pl_token_mismatch());
             return 0;
         }
+    }
+    if ((pl_last(st) == 1) && (crate::port::cells_at(st, 2) > 0)) && (pl_trailing_empty(splits, state, ub, n, pages) == 1) {
+        crate::port::cells_set(st, 8, pl_trailing_page());
+        return 0;
     }
     if pl_last(st) == 0 {
         let limit: i32 = start + pl_window(st);

@@ -3522,6 +3522,13 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // The round budget includes reflows after a frame correction
         // and replays of an expected winner. A failed replay cannot
         // return its last layout with a different round's state.
+        // D1956: in a window, a decline (`pl-rounds-window`), not the
+        // render's error: the whole path lays the document out again.
+        if ((going == 1) && (rounds >= max_rounds)) && (crate::port::cells_len(cursor_state) > 0) {
+            crate::port::cells_set(cursor_state, 8, pl_rounds_window());
+            xp_end(nodes, text, xsave);
+            return 0;
+        }
         if (going == 1) && (rounds >= max_rounds) {
             crate::port::limit_breach(lk_rounds(), rounds);
         }
@@ -3700,6 +3707,14 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // EW7 (a) (D1899): the named strings' exit values at the window's
         // last committed page, which enter the next window (`mg-carry-out`).
         mg_carry_out(boxes, kids, nodes, attrs, text, gcx, t, rows, out, crate::port::cells_len(pagefrags), tsparse, pcarry, cursor_state);
+        // D1956: a byte-row window counted, not held, takes a named string
+        // or running element only from the head every window repeats
+        // (`mg-rows-carried`).
+        if (pl_kind(cursor_state) == 0) && (pl_held(cursor_state) == 0) {
+            if mg_rows_carried(cpg, pview, boxes, kids, nodes, attrs, text, gcx, out, t, rows, relem, crate::port::cells_len(pagefrags), mode, tsparse, cursor_state) == 0 {
+                return 0;
+            }
+        }
         // EW5 (D1898): a count pass's glyph pairs are its body's alone,
         // which the loop merges as the writer will (`ef-plain-body-last`).
         if pl_phase(cursor_state) == 1 {

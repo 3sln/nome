@@ -1038,6 +1038,12 @@ func XpPageIndex(boxes *port.Cells, state *port.Cells, anchors *port.Cells, n in
 		}
 		visited += 1
 	}
+	// D1956: a node with a placed box of its own is on that box's page.
+	// The suffix minimum is an absent node's only: a late node -- the
+	// nodes of `<details>`'s shadow tree (`sr-ua-details`), appended
+	// after every element -- has a box early in rank order, and it moved
+	// every later element's page back to its own (fuzz seed 5304: a
+	// `target-counters(attr(href), page)` label 6 for a target on page 11).
 	for e >= 0 {
 		var box int32 = port.CellsAt(index, e)
 		if box >= 0 {
@@ -1045,7 +1051,9 @@ func XpPageIndex(boxes *port.Cells, state *port.Cells, anchors *port.Cells, n in
 				first = box
 			}
 		}
-		if first >= 0 {
+		if box >= 0 {
+			port.CellsSet(index, e, stateV[box])
+		} else if first >= 0 {
 			port.CellsSet(index, e, stateV[first])
 		} else {
 			port.CellsSet(index, e, pages-1)

@@ -112,7 +112,12 @@ func TestXrefPageIndexBoxOrderAndFootnotes(t *testing.T) {
 	port.CellsPush(anchors, 0)
 	port.CellsPush(anchors, 0)
 	port.AssertEq(t, pageref.XpPageIndex(boxes, state, anchors, 10, 5, index), 5, "each layout box visited once")
-	port.AssertEq(t, port.CellsAt(index, 2), 1, "earliest box wins even when its element sorts later")
+	// D1956: element 2 has a placed box of its own (box 1, page 0): its
+	// page is that box's, not that of element 4's box, which is earlier
+	// in box order -- a late node's, like `<details>`'s shadow tree --
+	// and moved every element before it in node order back to page 1.
+	port.AssertEq(t, port.CellsAt(index, 2), 0, "a node's own box is its page, a late node's earlier box no matter")
+	port.AssertEq(t, port.CellsAt(index, 4), 1, "and the late node's box is its own")
 	port.AssertEq(t, port.CellsAt(index, 3), 1, "boxless target inherits the next eligible box")
 	port.AssertEq(t, port.CellsAt(index, 5), 4, "first detached footnote placement overrides layout")
 	port.AssertEq(t, port.CellsAt(index, 6), 3, "unplaced box does not count")

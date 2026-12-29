@@ -6,6 +6,9 @@
 # note §32.4): repro<TAB>fuzzdoc arguments<TAB>reason. The fixed run renders
 # each after its seeds and says whether it still fails; neither outcome fails
 # the gate, and one that passes comes off the list with its parking-lot entry.
+#
+# Then D1956's `fixed` rows: a fixed cause's minimized repro, which the fixed
+# run requires to pass (fixed<TAB>fuzzdoc arguments<TAB>reason).
 48	D1948 (d): lines beside a float band with footnotes and nth-child margins
 89	D1948 (a): a carried footnote number's glyphs, ActualText
 146	D1948 (a): a carried footnote number's glyphs, ToUnicode (production's 64-page windows)
@@ -13,11 +16,12 @@ repro	48 --units 36 --only footnotes,headings,floats,selectors	D1948 (d): lines 
 repro	5255 --units 40 --only footnotes,headings	D1948 (a): a carried footnote number's glyphs, ActualText
 repro	5448 --units 37 --only footnote-area,footnotes,margins	D1948 (a): a carried footnote number's glyphs, ToUnicode
 repro	3507 --units 38 --only footnote-area,footnotes	D1948 (b): a :first counter-reset of footnote before the first call
-repro	4626 --units 259 --only footnotes	D1948 (c): a window lays out one page more
-repro	55 --units 271 --only ,	D1948 (c): a trailing empty page at an exact fit
-repro	5955 --units 290 --only floats	D1948 (e): the production route reaches the rounds limit
-repro	5837 --units 2103 --only named,rows	D1948 (f): EW2's byte route and a row's named page
-repro	5304 --units 119 --only bm-labels,forms	D1948 (g): a bookmark label's target-counters() at 1-page windows
 repro	5756 --units 137 --only footnotes,headings,pfloat,breaks,widows	D1948 (h): a resumed window misses its token (9)
-repro	4581 --units 192 --only tc-page,floats,breaks	D1948 (i): a float's place in a window
-repro	4884 --units 115 --only long,tall	D1948 (c): a window lays out one page more
+fixed	5837 --units 2103 --only named,rows	D1956 (f): a byte-row window's rows assign a named string, counted pages (pl-rows-strings, 44)
+fixed	5304 --units 119 --only bm-labels,forms	D1956 (g): a target's page beside <details>'s shadow tree (xp-page-index)
+fixed	55 --units 271 --only ,	D1956 (c): the last window's trailing margin page (pl-trailing-page, 45)
+fixed	4626 --units 259 --only footnotes	D1956 (c): the last window's trailing margin page, footnotes
+fixed	4884 --units 115 --only long,tall	D1956 (c): the last window's trailing margin page, long and tall units
+fixed	5955 --units 290 --only floats	D1956 (e): the rounds limit in a window declines (pl-rounds-window, 46)
+fixed	4581 --units 192 --only tc-page,floats,breaks	D1956 (i): a float beside a page reference in a window (ew-float-forward, er-float)
+fixed	4353	D1956 (i): a float beside a page reference, production's route (ew-float-forward, er-float)
