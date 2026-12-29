@@ -52,7 +52,7 @@
                                 rd-lead-blanks rd-table-blank-before rd-place-out
                                 rd-token-pages rd-out-pages]]
             [nome.breaks :refer [bk-type-page]]
-            [nome.pull :refer [pl-token-push pl-token-floats pl-token-notes pl-base-anchor pl-base-in pl-spine-path pl-groups-anchor pl-groups-out]]
+            [nome.pull :refer [pl-token-push pl-token-floats pl-token-pfloats pl-token-notes pl-base-anchor pl-base-in pl-spine-path pl-groups-anchor pl-groups-out]]
             [nome.sizing :refer [sz-auto sz-is-auto sz-no-max]]
             [nome.lu :refer [lu-none lu-max lu-min lu-scale]]
             [nome.limits :refer [lk-pages lk-work lk-bound lk-work-charge]]
@@ -1324,6 +1324,8 @@
                               (do (set lastrec (cells-len splits))
                                   (pl-token-push boxes kids lines tokens brk (- -2 watched-grid) (+ page 1) splits)
                                   (pl-token-floats boxes kids lines tokens (- -2 watched-grid) splits)
+                                  (comment "EW7 (d) (D1934): and the page floats still waiting.")
+                                  (pl-token-pfloats boxes kids tokens (- -2 watched-grid) splits)
                                   (set rec-open 1)))
                             (if (== tracks 0)
                               (rd-pend-summary frags tokens boxes kids mark root tlog transformed))

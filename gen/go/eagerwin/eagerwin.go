@@ -696,7 +696,7 @@ func EwReasonsStride() int32 {
 }
 
 func EwUnitCarried() int32 {
-	return ErFloat() | ErFootnote()
+	return ErFloat() | (ErFootnote() | ErPageFloat())
 }
 
 func EwUnitPaged() int32 {

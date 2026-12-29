@@ -12618,17 +12618,40 @@ func main() {
 		bottom := block("30px") + figure("height:20px;float-reference:page;float:bottom")
 		check("page floats: bottom uses the page edge", bands(bottom, 0, blue), "0,5120,25600,1280")
 		fullBottom := figure("height:80px;float-reference:page;float:bottom")
-		split := block("30px") + fullBottom
+		// D1935: the float's anchor comes first, so the reservation is its
+		// anchor's page's (css-page-floats-3 8). With the block first, the
+		// float on page one pushed its own anchor to page two; it now waits
+		// for page two instead (the D1935 rows below).
+		split := fullBottom + block("30px")
 		check("page floats: reservations leave normal fragmentation opportunities",
 			bands(split, 0, red)+" / "+bands(split, 1, red), "0,0,25600,1280 / 0,0,25600,640")
-		whole := `<div class=flow style="height:30px;break-inside:avoid"></div>` + fullBottom
+		whole := fullBottom + `<div class=flow style="height:30px;break-inside:avoid"></div>`
 		check("page floats: the end reservation defers an unbreakable first block",
 			bands(whole, 0, red)+" / "+bands(whole, 1, red), " / 0,0,25600,1920")
+		afterSplit := block("30px") + fullBottom
+		check("D1935 page floats: a float whose reservation pushes its anchor on waits for the next page",
+			bands(afterSplit, 0, red)+" / "+bands(afterSplit, 0, blue)+" / "+bands(afterSplit, 1, blue), "0,0,25600,1920 /  / 0,1280,25600,5120")
+		afterWhole := `<div class=flow style="height:30px;break-inside:avoid"></div>` + fullBottom
+		check("D1935 page floats: a float does not leave its anchor's unbreakable block a page on",
+			bands(afterWhole, 0, red)+" / "+bands(afterWhole, 0, blue)+" / "+bands(afterWhole, 1, blue), "0,0,25600,1920 /  / 0,1280,25600,5120")
 		deferFigure := figure("height:60px;float-reference:page;float:top")
 		deferred := deferFigure + deferFigure + block("20px")
 		check("page floats: defer to a new page when floats fill the frame",
 			bands(deferred, 0, blue)+" / "+bands(deferred, 1, blue)+" / "+bands(deferred, 0, red),
 			"0,0,25600,3840 / 0,0,25600,3840 / 0,3840,25600,1280")
+		// D1935: A FLOAT IS PLACED ONLY IN ITS ANCHOR'S CONTAINER (css-page-floats-3
+		// 8 searches forward, never back). The 20px block leaves 80px; the 40px
+		// float the probe finds there leaves the unbreakable 80px box no room, so
+		// the box goes to page two -- and the float, planned for page one, stayed
+		// there above an empty page one, its anchor a page on. Now the anchor
+		// that the flow does not place takes its float out of the plan: page one
+		// holds the 20px block and the whole box (50px and 30px of red), and the
+		// float waits for page two's top.
+		ahead := block("20px") + `<div style="break-inside:avoid">` + block("50px") +
+			figure("height:40px;float-reference:page;float:top") + block("30px") + `</div>`
+		check("D1935 page floats: a float is not left on a page before its anchor's",
+			bands(ahead, 0, blue)+" / "+bands(ahead, 0, red)+" / "+bands(ahead, 1, blue),
+			" / 0,0,25600,1280 0,1280,25600,3200 0,4480,25600,1920 / 0,0,25600,2560")
 		stack := figure("height:10px;float-reference:page;float:block-start") +
 			figure("height:20px;float-reference:page;float:top") + block("10px")
 		check("page floats: stack in source order without overlap",

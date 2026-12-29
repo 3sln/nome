@@ -2428,8 +2428,11 @@ pub(crate) fn pj_window_ok(boxes: &mut crate::port::Cells, facts: &mut crate::po
     // D1925: and one whose page references (-4) are all its notes'
     // numbers under a page-context reset (`xp-plan-item`'s kind 4), which
     // it numbers from the counter carried in (`xp-footnote-values-from`).
+    // EW7 (d) (D1934): and so does one with page floats (-7): a page
+    // float takes room from its own page, and a cut is taken only where
+    // the next window reaches the same floats waiting (`pl-token-pfloats`).
     let ok: i32 = pj_text_final_ok(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary);
-    if (ok != -8) && ((ok != -5) && (ok != -4)) {
+    if (ok != -8) && ((ok != -5) && ((ok != -4) && (ok != -7))) {
         return ok;
     }
     if (xp_count(xsave) > 0) && (pj_plan_notes(xplan) == 0) {
@@ -2448,9 +2451,6 @@ pub(crate) fn pj_window_ok(boxes: &mut crate::port::Cells, facts: &mut crate::po
     if (crate::port::cells_len(pabs) > 0) || (crate::port::cells_len(pfixed) > 0) {
         return -6;
     }
-    if ut_sparse_count(rows, us_float_reference()) > 0 {
-        return -7;
-    }
     // A note's body is an inline flow root where it is called, out of
     // the flow (`fl-init`'s flow 2, a dropped predecessor's too): no
     // atomic inline of the lines.
@@ -2463,10 +2463,13 @@ pub(crate) fn pj_window_ok(boxes: &mut crate::port::Cells, facts: &mut crate::po
     }
     return 2;
 }
-pub(crate) fn pj_link_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, links: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pj_link_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, links: &mut crate::port::Cells, brk: &mut crate::port::Cells, pfbase: i32, mut out: &mut crate::port::Cells) -> i32 {
     // EW9 by the token (D1909, `pl-link-split`): 1 for each box whose
     // lines hold a link (the text pass's link rows name their paragraph),
     // one cell a box, then 1 where a float or a box inside one does.
+    // EW7 (d) (D1934): a page float is one (`pfbase` its style table,
+    // -1 for none): one deferred past a cut is written after the boxes
+    // that follow it in the tree on the page before (FOUND by pfloat-links).
     let nb: i32 = bx_count(boxes);
     let mut r: i32 = 0;
     let mut b: i32 = 0;
@@ -2483,6 +2486,11 @@ pub(crate) fn pj_link_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::po
     while (b < nb) && (floated == 0) {
         if bm_at(model, b, bm_float()) != 0 {
             floated = pl_subtree_marked(boxes, kids, b, out);
+        }
+        if (floated == 0) && (pfbase >= 0) {
+            if crate::port::cells_at(brk, pfbase + (b * pf_style_stride())) != 0 {
+                floated = pl_subtree_marked(boxes, kids, b, out);
+            }
         }
         b += 1;
     }
@@ -2519,6 +2527,36 @@ pub(crate) fn pj_notes_from(boxes: &mut crate::port::Cells, cursor_state: &mut c
     if dropped > 0 {
         crate::port::cells_drop(notes, 0);
         crate::port::cells_append(notes, kept, 0, crate::port::cells_len(kept));
+    }
+    return dropped;
+}
+pub(crate) fn pj_pfloats_from(boxes: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, base: i32, found: i32) -> i32 {
+    // EW7 (d) (D1934): A BLOCK WINDOW DROPS ITS CARRIED PREDECESSOR'S
+    // PAGE FLOATS. As with its notes (`pj-notes-from`): the predecessor is
+    // laid out from a page's top only so that the anchored unit starts a
+    // page after the break the whole render had there, its pages are not
+    // kept, and the whole render placed its page floats before the anchor's
+    // page (the anchor is an edge only where none waits, `pl-token-pfloats`);
+    // laid out again from another page, one could be deferred, or held back
+    // by its `float-defer`, onto the anchor's page. Each is marked dropped
+    // (`pf-style-dropped`): laid out as if absent. Answers how many.
+    if found == 0 {
+        return 0;
+    }
+    let live: i32 = pl_anchor_box(cursor_state, boxes);
+    if live < 0 {
+        return 0;
+    }
+    let r0: i32 = bx_rank(boxes, live);
+    let mut r#box: i32 = 0;
+    let mut dropped: i32 = 0;
+    while r#box < bx_count(boxes) {
+        let at: i32 = base + (r#box * pf_style_stride());
+        if (crate::port::cells_at(brk, at) != 0) && (bx_rank(boxes, r#box) < r0) {
+            crate::port::cells_set(brk, at, pf_style_dropped());
+            dropped += 1;
+        }
+        r#box += 1;
     }
     return dropped;
 }
@@ -2887,6 +2925,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let mut chase: i32 = 0;
     let mut layouts: i32 = 0;
     let mut pfloats: i32 = 0;
+    let mut pfbase: i32 = -1;
     let mut cache_early: i32 = 0;
     let mut cache_missed: i32 = 0;
     let folded: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -3199,7 +3238,14 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let page_floats: i32 = lb_page_floats(boxes, nodes, t, rows, sizes, root, vw, vh, brk);
     let caption_pages: i32 = lb_caption_pages(boxes, kids, t, rows, brk);
     pfloats = page_floats;
+    if page_floats > 0 {
+        pfbase = pf_base;
+    }
     pj_float_offsets(boxes, nodes, style, sindex, cnames, ctext, cdt, cdx, cdb, sizes, root, vw, vh, brk, pf_base, page_floats);
+    // EW7 (d) (D1934): a block window's carried predecessor's page floats go.
+    if crate::port::cells_len(cursor_state) > 0 {
+        pj_pfloats_from(boxes, cursor_state, brk, pf_base, page_floats);
+    }
     if (flow == 0) && ((page_floats == 0) && (caption_pages == 0)) {
         section_root = rd_segment_plan(boxes, kids, facts, model, brk, lines, broot, section_path, section_starts, section_owner);
     }
@@ -3516,7 +3562,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // EW7 (e) (D1924): and a window with footnotes, or with the calls
         // of its carried predecessor's notes only (dropped, `pj-notes-from`,
         // their numbers page references by a page context's reset).
-        if (((layouts != 1) || (text_final == 0)) && ((pj_window_floats(boxes, model) == 0) && ((fn_record_count(notes) == 0) && ((xp_count(xsave) == 0) || (pj_plan_notes(xplan) == 0))))) || ((tracks > 0) || ((final_missed > 0) || (tf_missing_listed(tmemo) > 0))) {
+        if (((layouts != 1) || (text_final == 0)) && ((pj_window_floats(boxes, model) == 0) && (((fn_record_count(notes) == 0) && (pfloats == 0)) && ((xp_count(xsave) == 0) || (pj_plan_notes(xplan) == 0))))) || ((tracks > 0) || ((final_missed > 0) || (tf_missing_listed(tmemo) > 0))) {
             crate::port::cells_set(cursor_state, 8, pl_layout_feedback());
             return 0;
         }
@@ -3530,7 +3576,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             }
         }
         let lbox: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        pj_link_boxes(boxes, kids, model, tlinks, lbox);
+        pj_link_boxes(boxes, kids, model, tlinks, brk, pfbase, lbox);
         if pl_pages(cursor_state, boxes, kids, model, out, crate::port::cells_len(pagefrags), splits, lbox) == 0 {
             return 0;
         }

@@ -1556,6 +1556,8 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                             lastrec = crate::port::cells_len(splits);
                             pl_token_push(boxes, kids, lines, tokens, brk, -2 - watched_grid, page + 1, splits);
                             pl_token_floats(boxes, kids, lines, tokens, -2 - watched_grid, splits);
+                            // EW7 (d) (D1934): and the page floats still waiting.
+                            pl_token_pfloats(boxes, kids, tokens, -2 - watched_grid, splits);
                             rec_open = 1;
                         }
                         if tracks == 0 {

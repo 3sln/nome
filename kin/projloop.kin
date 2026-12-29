@@ -68,7 +68,7 @@
             [nome.sizing :refer [sz-auto]]
             [nome.boxtree :refer [bx-count bx-at bf-el bf-outer bf-inner bx-rank bx-ranked]]
             [nome.display :refer [ot-inline it-flow]]
-            [nome.pagefloat :refer [pf-style-stride]]
+            [nome.pagefloat :refer [pf-style-stride pf-style-dropped]]
             [nome.layoutbreak :refer [lb-fill lb-blank-blocks lb-page-floats lb-caption-pages lb-float-offset]]
             [nome.flowpage :refer [fg-same-widths fg-content fg-all-handed fg-adjust fg-declared fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw fg-raw-packed fg-raw-dense fg-raw-swap-in fg-raw-swap-out fg-inset-flow fg-insets
                                    fg-groups-init fg-nth-name fg-vgeo fg-past-frames fg-item-flags]]
@@ -2028,8 +2028,11 @@
   (comment "D1925: and one whose page references (-4) are all its notes'")
   (comment "numbers under a page-context reset (`xp-plan-item`'s kind 4), which")
   (comment "it numbers from the counter carried in (`xp-footnote-values-from`).")
+  (comment "EW7 (d) (D1934): and so does one with page floats (-7): a page")
+  (comment "float takes room from its own page, and a cut is taken only where")
+  (comment "the next window reaches the same floats waiting (`pl-token-pfloats`).")
   (let [^I32 ok (pj-text-final-ok boxes model rows shapes xsave notes pabs pfixed flow pvary)]
-    (if (and (!= ok -8) (and (!= ok -5) (!= ok -4))) (return ok))
+    (if (and (!= ok -8) (and (!= ok -5) (and (!= ok -4) (!= ok -7)))) (return ok))
     (if (and (> (xp-count xsave) 0) (== (pj-plan-notes xplan) 0)) (return -4))
     (comment "An inline or compact note is laid out in the area's shared")
     (comment "paragraph, whose glyph pairs follow every body pair in one render's")
@@ -2039,7 +2042,6 @@
         (do (if (!= (fn-record-at notes i 5) (fn-display-block)) (return -5))
             (set i (+ i 1)))))
     (if (or (> (cells-len pabs) 0) (> (cells-len pfixed) 0)) (return -6))
-    (if (> (ut-sparse-count rows (us-float-reference)) 0) (return -7))
     (comment "A note's body is an inline flow root where it is called, out of")
     (comment "the flow (`fl-init`'s flow 2, a dropped predecessor's too): no")
     (comment "atomic inline of the lines.")
@@ -2051,10 +2053,14 @@
             (set b (+ b 1)))))
     (return 2)))
 
-(defn ^I32 pj-link-boxes [^Cells boxes ^Cells kids ^Cells model ^Cells links ^:mut ^Cells out]
+(defn ^I32 pj-link-boxes [^Cells boxes ^Cells kids ^Cells model ^Cells links ^Cells brk ^I32 pfbase
+                          ^:mut ^Cells out]
   (comment "EW9 by the token (D1909, `pl-link-split`): 1 for each box whose")
   (comment "lines hold a link (the text pass's link rows name their paragraph),")
   (comment "one cell a box, then 1 where a float or a box inside one does.")
+  (comment "EW7 (d) (D1934): a page float is one (`pfbase` its style table,")
+  (comment "-1 for none): one deferred past a cut is written after the boxes")
+  (comment "that follow it in the tree on the page before (FOUND by pfloat-links).")
   (let [^I32 nb (bx-count boxes)
         ^:mut ^I32 r 0 ^:mut ^I32 b 0 ^:mut ^I32 floated 0]
     (cells-drop out 0)
@@ -2065,6 +2071,9 @@
         (set r (+ r (rd-link-stride)))))
     (while (and (< b nb) (== floated 0))
       (do (if (!= (bm-at model b (bm-float)) 0) (set floated (pl-subtree-marked boxes kids b out)))
+          (if (and (== floated 0) (>= pfbase 0))
+            (if (!= (cells-at brk (+ pfbase (* b (pf-style-stride)))) 0)
+              (set floated (pl-subtree-marked boxes kids b out))))
           (set b (+ b 1))))
     (cells-set out nb floated)
     (return floated)))
@@ -2092,6 +2101,27 @@
             (set i (+ i 1))))
       (if (> dropped 0)
         (do (cells-drop notes 0) (cells-append notes kept 0 (cells-len kept))))
+      (return dropped))))
+
+(defn ^I32 pj-pfloats-from [^Cells boxes ^Cells cursor-state ^:mut ^Cells brk ^I32 base ^I32 found]
+  (comment "EW7 (d) (D1934): A BLOCK WINDOW DROPS ITS CARRIED PREDECESSOR'S")
+  (comment "PAGE FLOATS. As with its notes (`pj-notes-from`): the predecessor is")
+  (comment "laid out from a page's top only so that the anchored unit starts a")
+  (comment "page after the break the whole render had there, its pages are not")
+  (comment "kept, and the whole render placed its page floats before the anchor's")
+  (comment "page (the anchor is an edge only where none waits, `pl-token-pfloats`);")
+  (comment "laid out again from another page, one could be deferred, or held back")
+  (comment "by its `float-defer`, onto the anchor's page. Each is marked dropped")
+  (comment "(`pf-style-dropped`): laid out as if absent. Answers how many.")
+  (if (== found 0) (return 0))
+  (let [^I32 live (pl-anchor-box cursor-state boxes)]
+    (if (< live 0) (return 0))
+    (let [^I32 r0 (bx-rank boxes live) ^:mut ^I32 box 0 ^:mut ^I32 dropped 0]
+      (while (< box (bx-count boxes))
+        (do (let [^I32 at (+ base (* box (pf-style-stride)))]
+              (if (and (!= (cells-at brk at) 0) (< (bx-rank boxes box) r0))
+                (do (cells-set brk at (pf-style-dropped)) (set dropped (+ dropped 1)))))
+            (set box (+ box 1))))
       (return dropped))))
 
 (defn ^I32 pj-anchor-page [^Cells boxes ^Cells cursor-state ^Cells state]
@@ -2427,7 +2457,7 @@
         ^:mut ^I32 status (se-running)
         ^:mut ^I32 chase 0
         ^:mut ^I32 layouts 0
-        ^:mut ^I32 pfloats 0 ^:mut ^I32 cache-early 0 ^:mut ^I32 cache-missed 0
+        ^:mut ^I32 pfloats 0 ^:mut ^I32 pfbase -1 ^:mut ^I32 cache-early 0 ^:mut ^I32 cache-missed 0
         ^Cells folded (new-cells) ^Cells coords (new-cells) ^Cells geometry (new-cells)
         ^Cells splits (new-cells) ^:mut ^I32 watched-grid -1
         ^Cells directory (new-cells) ^Cells shapes-out (new-cells) ^Cells bands-out (new-cells)
@@ -2725,8 +2755,11 @@
           ^I32 page-floats (lb-page-floats boxes nodes t rows sizes root vw vh brk)
           ^I32 caption-pages (lb-caption-pages boxes kids t rows brk)]
       (set pfloats page-floats)
+      (if (> page-floats 0) (set pfbase pf-base))
       (pj-float-offsets boxes nodes style sindex cnames ctext cdt cdx cdb
                         sizes root vw vh brk pf-base page-floats)
+      (comment "EW7 (d) (D1934): a block window's carried predecessor's page floats go.")
+      (if (> (cells-len cursor-state) 0) (pj-pfloats-from boxes cursor-state brk pf-base page-floats))
       (if (and (== flow 0) (and (== page-floats 0) (== caption-pages 0)))
         (set section-root (rd-segment-plan boxes kids facts model brk lines broot
                                           section-path section-starts section-owner))))
@@ -3008,7 +3041,7 @@
           (comment "their numbers page references by a page context's reset).")
           (if (or (and (or (!= layouts 1) (== text-final 0))
                        (and (== (pj-window-floats boxes model) 0)
-                            (and (== (fn-record-count notes) 0)
+                            (and (and (== (fn-record-count notes) 0) (== pfloats 0))
                                  (or (== (xp-count xsave) 0) (== (pj-plan-notes xplan) 0)))))
                   (or (> tracks 0) (or (> final-missed 0) (> (tf-missing-listed tmemo) 0))))
             (do (cells-set cursor-state 8 (pl-layout-feedback)) (return 0)))
@@ -3019,7 +3052,7 @@
             (if (== (tl-squeezed boxes kids model intr) 1)
               (do (cells-set cursor-state 8 (pl-layout-feedback)) (return 0))))
           (let [^Cells lbox (new-cells)]
-            (pj-link-boxes boxes kids model tlinks lbox)
+            (pj-link-boxes boxes kids model tlinks brk pfbase lbox)
             (if (== (pl-pages cursor-state boxes kids model out (cells-len pagefrags) splits lbox) 0)
               (return 0)))
           (comment "EW7 (b) (D1918): the page base was set where the window's")

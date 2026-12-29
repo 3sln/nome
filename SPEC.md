@@ -858,7 +858,19 @@ tree made must be numbered after everything that outlives it.
   An inline or compact note (the area's shared paragraph) keeps the
   document whole (`pj-window-ok` -5). `counter(pages)`
   comes from the held pages (D1902, below) or, where they refuse, the count
-  pass; the held pages take footnotes. NAMED STRINGS ACROSS A CUT (EW7 (a), D1899):
+  pass; the held pages take footnotes. PAGE FLOATS ACROSS A CUT (EW7 (d),
+  D1934): a page float (`float: top`/`bottom`/`snap-block()`, a page or
+  column `float-reference`) in a unit is no reason; one in the skeleton is
+  (`er-page-float`), and so is an authored `float-defer` anywhere (`eb-flow`:
+  N past a window's last page is that page, not the document's). Each
+  page's token also records the page floats waiting at its start
+  (`pl-token-pfloats`): deferred for want of room or held back, or placed
+  in a unit the page has not begun, counted, and a digest of the first's
+  unit, place and marker. A page that a unit starts whole with one waiting
+  is no edge, and the next window must reach the carried floats with the
+  rest of the token. A window lays the page floats of its carried
+  predecessor out as absent (`pj-pfloats-from`) and lays out its own
+  rounds. NAMED STRINGS ACROSS A CUT (EW7 (a), D1899):
   every pass carries one entry a name -- the whole document's exit value at
   the window's last committed page (`mg-carry-out`, `nome.margin`) -- into
   the next window, whose assignment table is that entry at page -1 and its
@@ -3463,7 +3475,12 @@ edges and leave the intervening room for normal fragmentation.
 
 Page reservations precede column reservations. A float that needs more
 room carries its chosen edge in the break token and is considered again
-on the next fragmentainer. Pending floats can extend pagination after
+on the next fragmentainer. A float is placed in its anchor's fragmentainer
+or a later one, never an earlier (8; D1935): the frame plans the floats
+whose anchors a first layout of its flow places, and where the flow laid
+out beside their reservations does not reach an anchor, the latest such
+float is taken out of the plan and the frame planned again; one the flow
+then reaches after all waits for the next fragmentainer. Pending floats can extend pagination after
 in-flow content has ended. The production path covers horizontal
 block-flow anchors and automatic space-based deferral. An authored
 `float-defer` (5.1, B12) makes a positive N wait N fragmentainers past the

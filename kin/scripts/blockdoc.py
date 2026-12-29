@@ -421,6 +421,53 @@ def variant(name, units):
                      " div:nth-child(4n) .fn{footnote-policy:line}"
                      " div:nth-child(4n+2) .fn{footnote-policy:block}")
         return doc(head, "".join(out))
+    # EW7 (d) (D1934): page floats across the cuts (css-page-floats-3). Figures
+    # floated to a page's top or bottom (`float-reference: page`), some tall
+    # enough that the page their anchor is on cannot take them and they are
+    # deferred to the next (8, `fr-pf-deferred-*`), runs of two and three in
+    # one unit so that one page's floats push the rest on, `float-defer` of one
+    # and two (5.1: the float waits that many pages, `fr-pf-wait`), and floats
+    # in units after forced breaks, so a cut meets a page whose top a float an
+    # earlier page anchored still waits for and one where none does.
+    # pfloat-defer-refused: the hosts refuse an authored `float-defer`
+    # (`eb-flow`; plan note §29.5), so `bb eagerwin --loop` requires its
+    # windows to decline.
+    if name in ("pfloat", "pfloat-defer-refused", "pfloat-links", "pfloat-notes"):
+        out = []
+        for i in range(units):
+            k = i % 6
+            figs = ""
+            if k in (1, 4):
+                n = 1 + (i * 5) % 3 if k == 1 else 1
+                parts = []
+                for j in range(n):
+                    side = "pt" if (i + j) % 2 == 0 else "pb"
+                    h = 18 + ((i * 7 + j * 11) % 9) * 9
+                    extra = ""
+                    if name == "pfloat-defer-refused" and (i + j) % 5 == 2:
+                        extra = ";float-defer:%d" % (1 + (i + j) % 2)
+                    body = words(i * 13 + j, 6 + (i + j) % 8)
+                    if name == "pfloat-links" and j == 0:
+                        body = "<a href='#u%d'>%s</a> %s" % ((i + 17) % units, words(i, 3), body)
+                    parts.append("<div class=%s style='height:%dmm%s'>%s</div>" % (side, h, extra, body))
+                figs = "".join(parts)
+            note = ""
+            if name == "pfloat-notes" and i % 5 == 2:
+                note = "<span class=fn>%s</span> " % words(i * 3, 10 + i % 40)
+            brk = " style='break-before:page'" if i % 31 == 20 else ""
+            uid = " id=u%d" % i if name == "pfloat-links" else ""
+            out.append("<div%s%s>%s %s%s %s</div>\n" % (uid, brk, words(i, 20 + i % 40), figs, note,
+                                                       words(i + 3, 10 + i % 30)))
+        head = (PAGE_NUM + " body{margin:0} div{font:10pt serif}"
+                " .pt,.pb{float-reference:page;border:1px solid;padding:2pt;margin:3mm 0}"
+                " .pt{float:top} .pb{float:bottom;background:#eee}")
+        if name == "pfloat-notes":
+            # EW7 (d) and (e) at the same cuts: page floats and footnotes take
+            # one page's room together.
+            head = (head.replace("} }", "} @footnote { border-top: .5pt solid; max-height: 25% } }", 1)
+                    + " .fn{float:footnote;font-size:8pt}"
+                    " .fn::footnote-call{content:counter(footnote);vertical-align:super;font-size:7pt}")
+        return doc(head, "".join(out))
     raise SystemExit("blockdoc: unknown variant " + name)
 
 
@@ -428,7 +475,7 @@ VARIANTS = ["div", "div-page", "div-total", "div-glyph", "div-end-margin", "p", 
             "strings", "strings-sparse", "outline", "links", "long", "tall", "forced-margin",
             "long-links", "floats", "floats-tall", "floats-aside", "named", "sides", "nth", "groups",
             "footnotes", "footnotes-full", "footnotes-reset", "footnotes-first", "footnotes-policy",
-            "footnotes-pages"]
+            "footnotes-pages", "pfloat", "pfloat-defer-refused", "pfloat-links", "pfloat-notes"]
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in VARIANTS:

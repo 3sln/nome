@@ -2375,8 +2375,11 @@ final class Projloop {
         // D1925: and one whose page references (-4) are all its notes'
         // numbers under a page-context reset (`xp-plan-item`'s kind 4), which
         // it numbers from the counter carried in (`xp-footnote-values-from`).
+        // EW7 (d) (D1934): and so does one with page floats (-7): a page
+        // float takes room from its own page, and a cut is taken only where
+        // the next window reaches the same floats waiting (`pl-token-pfloats`).
         int ok = pjTextFinalOk(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary);
-        if ((ok != -8) && ((ok != -5) && (ok != -4))) {
+        if ((ok != -8) && ((ok != -5) && ((ok != -4) && (ok != -7)))) {
             return ok;
         }
         if ((Pageref.xpCount(xsave) > 0) && (pjPlanNotes(xplan) == 0)) {
@@ -2395,9 +2398,6 @@ final class Projloop {
         if ((Port.cellsLen(pabs) > 0) || (Port.cellsLen(pfixed) > 0)) {
             return -6;
         }
-        if (Usedtext.utSparseCount(rows, Usedtext.usFloatReference()) > 0) {
-            return -7;
-        }
         // A note's body is an inline flow root where it is called, out of
         // the flow (`fl-init`'s flow 2, a dropped predecessor's too): no
         // atomic inline of the lines.
@@ -2410,10 +2410,13 @@ final class Projloop {
         }
         return 2;
     }
-    public static int pjLinkBoxes(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells links, Port.Cells out) {
+    public static int pjLinkBoxes(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells links, Port.Cells brk, int pfbase, Port.Cells out) {
         // EW9 by the token (D1909, `pl-link-split`): 1 for each box whose
         // lines hold a link (the text pass's link rows name their paragraph),
         // one cell a box, then 1 where a float or a box inside one does.
+        // EW7 (d) (D1934): a page float is one (`pfbase` its style table,
+        // -1 for none): one deferred past a cut is written after the boxes
+        // that follow it in the tree on the page before (FOUND by pfloat-links).
         int nb = Boxtree.bxCount(boxes);
         int r = 0;
         int b = 0;
@@ -2430,6 +2433,11 @@ final class Projloop {
         while ((b < nb) && (floated == 0)) {
             if (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) != 0) {
                 floated = Pull.plSubtreeMarked(boxes, kids, b, out);
+            }
+            if ((floated == 0) && (pfbase >= 0)) {
+                if (Port.cellsAt(brk, pfbase + (b * Pagefloat.pfStyleStride())) != 0) {
+                    floated = Pull.plSubtreeMarked(boxes, kids, b, out);
+                }
             }
             b += 1;
         }
@@ -2466,6 +2474,36 @@ final class Projloop {
         if (dropped > 0) {
             Port.cellsDrop(notes, 0);
             Port.cellsAppend(notes, kept, 0, Port.cellsLen(kept));
+        }
+        return dropped;
+    }
+    public static int pjPfloatsFrom(Port.Cells boxes, Port.Cells cursorState, Port.Cells brk, int base, int found) {
+        // EW7 (d) (D1934): A BLOCK WINDOW DROPS ITS CARRIED PREDECESSOR'S
+        // PAGE FLOATS. As with its notes (`pj-notes-from`): the predecessor is
+        // laid out from a page's top only so that the anchored unit starts a
+        // page after the break the whole render had there, its pages are not
+        // kept, and the whole render placed its page floats before the anchor's
+        // page (the anchor is an edge only where none waits, `pl-token-pfloats`);
+        // laid out again from another page, one could be deferred, or held back
+        // by its `float-defer`, onto the anchor's page. Each is marked dropped
+        // (`pf-style-dropped`): laid out as if absent. Answers how many.
+        if (found == 0) {
+            return 0;
+        }
+        int live = Pull.plAnchorBox(cursorState, boxes);
+        if (live < 0) {
+            return 0;
+        }
+        int r0 = Boxtree.bxRank(boxes, live);
+        int box = 0;
+        int dropped = 0;
+        while (box < Boxtree.bxCount(boxes)) {
+            int at = base + (box * Pagefloat.pfStyleStride());
+            if ((Port.cellsAt(brk, at) != 0) && (Boxtree.bxRank(boxes, box) < r0)) {
+                Port.cellsSet(brk, at, Pagefloat.pfStyleDropped());
+                dropped += 1;
+            }
+            box += 1;
         }
         return dropped;
     }
@@ -2834,6 +2872,7 @@ final class Projloop {
         int chase = 0;
         int layouts = 0;
         int pfloats = 0;
+        int pfbase = -1;
         int cacheEarly = 0;
         int cacheMissed = 0;
         Port.Cells folded = Port.newCells();
@@ -3146,7 +3185,14 @@ final class Projloop {
         int pageFloats = Layoutbreak.lbPageFloats(boxes, nodes, t, rows, sizes, root, vw, vh, brk);
         int captionPages = Layoutbreak.lbCaptionPages(boxes, kids, t, rows, brk);
         pfloats = pageFloats;
+        if (pageFloats > 0) {
+            pfbase = pfBase;
+        }
         pjFloatOffsets(boxes, nodes, style, sindex, cnames, ctext, cdt, cdx, cdb, sizes, root, vw, vh, brk, pfBase, pageFloats);
+        // EW7 (d) (D1934): a block window's carried predecessor's page floats go.
+        if (Port.cellsLen(cursorState) > 0) {
+            pjPfloatsFrom(boxes, cursorState, brk, pfBase, pageFloats);
+        }
         if ((flow == 0) && ((pageFloats == 0) && (captionPages == 0))) {
             sectionRoot = Round.rdSegmentPlan(boxes, kids, facts, model, brk, lines, broot, sectionPath, sectionStarts, sectionOwner);
         }
@@ -3463,7 +3509,7 @@ final class Projloop {
             // EW7 (e) (D1924): and a window with footnotes, or with the calls
             // of its carried predecessor's notes only (dropped, `pj-notes-from`,
             // their numbers page references by a page context's reset).
-            if ((((layouts != 1) || (textFinal == 0)) && ((pjWindowFloats(boxes, model) == 0) && ((Footnote.fnRecordCount(notes) == 0) && ((Pageref.xpCount(xsave) == 0) || (pjPlanNotes(xplan) == 0))))) || ((tracks > 0) || ((finalMissed > 0) || (Textfaces.tfMissingListed(tmemo) > 0)))) {
+            if ((((layouts != 1) || (textFinal == 0)) && ((pjWindowFloats(boxes, model) == 0) && (((Footnote.fnRecordCount(notes) == 0) && (pfloats == 0)) && ((Pageref.xpCount(xsave) == 0) || (pjPlanNotes(xplan) == 0))))) || ((tracks > 0) || ((finalMissed > 0) || (Textfaces.tfMissingListed(tmemo) > 0)))) {
                 Port.cellsSet(cursorState, 8, Pull.plLayoutFeedback());
                 return 0;
             }
@@ -3477,7 +3523,7 @@ final class Projloop {
                 }
             }
             Port.Cells lbox = Port.newCells();
-            pjLinkBoxes(boxes, kids, model, tlinks, lbox);
+            pjLinkBoxes(boxes, kids, model, tlinks, brk, pfbase, lbox);
             if (Pull.plPages(cursorState, boxes, kids, model, out, Port.cellsLen(pagefrags), splits, lbox) == 0) {
                 return 0;
             }

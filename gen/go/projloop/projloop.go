@@ -2600,8 +2600,11 @@ func pjWindowOk(boxes *port.Cells, facts *port.Cells, model *port.Cells, rows *p
 	// D1925: and one whose page references (-4) are all its notes'
 	// numbers under a page-context reset (`xp-plan-item`'s kind 4), which
 	// it numbers from the counter carried in (`xp-footnote-values-from`).
+	// EW7 (d) (D1934): and so does one with page floats (-7): a page
+	// float takes room from its own page, and a cut is taken only where
+	// the next window reaches the same floats waiting (`pl-token-pfloats`).
 	var ok int32 = pjTextFinalOk(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary)
-	if (ok != -8) && ((ok != -5) && (ok != -4)) {
+	if (ok != -8) && ((ok != -5) && ((ok != -4) && (ok != -7))) {
 		return ok
 	}
 	if (pageref.XpCount(xsave) > 0) && (pjPlanNotes(xplan) == 0) {
@@ -2620,9 +2623,6 @@ func pjWindowOk(boxes *port.Cells, facts *port.Cells, model *port.Cells, rows *p
 	if (int32(len(pabsV)) > 0) || (int32(len(pfixedV)) > 0) {
 		return -6
 	}
-	if usedtext.UtSparseCount(rows, usedtext.UsFloatReference()) > 0 {
-		return -7
-	}
 	// A note's body is an inline flow root where it is called, out of
 	// the flow (`fl-init`'s flow 2, a dropped predecessor's too): no
 	// atomic inline of the lines.
@@ -2636,11 +2636,15 @@ func pjWindowOk(boxes *port.Cells, facts *port.Cells, model *port.Cells, rows *p
 	return 2
 }
 
-func pjLinkBoxes(boxes *port.Cells, kids *port.Cells, model *port.Cells, links *port.Cells, out *port.Cells) int32 {
+func pjLinkBoxes(boxes *port.Cells, kids *port.Cells, model *port.Cells, links *port.Cells, brk *port.Cells, pfbase int32, out *port.Cells) int32 {
 	linksV := links.V
+	brkV := brk.V
 	// EW9 by the token (D1909, `pl-link-split`): 1 for each box whose
 	// lines hold a link (the text pass's link rows name their paragraph),
 	// one cell a box, then 1 where a float or a box inside one does.
+	// EW7 (d) (D1934): a page float is one (`pfbase` its style table,
+	// -1 for none): one deferred past a cut is written after the boxes
+	// that follow it in the tree on the page before (FOUND by pfloat-links).
 	var nb int32 = boxtree.BxCount(boxes)
 	var r int32 = 0
 	var b int32 = 0
@@ -2657,6 +2661,11 @@ func pjLinkBoxes(boxes *port.Cells, kids *port.Cells, model *port.Cells, links *
 	for (b < nb) && (floated == 0) {
 		if blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0 {
 			floated = pull.PlSubtreeMarked(boxes, kids, b, out)
+		}
+		if (floated == 0) && (pfbase >= 0) {
+			if brkV[pfbase+(b*pagefloat.PfStyleStride())] != 0 {
+				floated = pull.PlSubtreeMarked(boxes, kids, b, out)
+			}
 		}
 		b += 1
 	}
@@ -2694,6 +2703,38 @@ func pjNotesFrom(boxes *port.Cells, cursorState *port.Cells, notes *port.Cells) 
 	if dropped > 0 {
 		port.CellsDrop(notes, 0)
 		port.CellsAppend(notes, kept, 0, port.CellsLen(kept))
+	}
+	return dropped
+}
+
+func pjPfloatsFrom(boxes *port.Cells, cursorState *port.Cells, brk *port.Cells, base int32, found int32) int32 {
+	brkV := brk.V
+	// EW7 (d) (D1934): A BLOCK WINDOW DROPS ITS CARRIED PREDECESSOR'S
+	// PAGE FLOATS. As with its notes (`pj-notes-from`): the predecessor is
+	// laid out from a page's top only so that the anchored unit starts a
+	// page after the break the whole render had there, its pages are not
+	// kept, and the whole render placed its page floats before the anchor's
+	// page (the anchor is an edge only where none waits, `pl-token-pfloats`);
+	// laid out again from another page, one could be deferred, or held back
+	// by its `float-defer`, onto the anchor's page. Each is marked dropped
+	// (`pf-style-dropped`): laid out as if absent. Answers how many.
+	if found == 0 {
+		return 0
+	}
+	var live int32 = pull.PlAnchorBox(cursorState, boxes)
+	if live < 0 {
+		return 0
+	}
+	var r0 int32 = boxtree.BxRank(boxes, live)
+	var box int32 = 0
+	var dropped int32 = 0
+	for box < boxtree.BxCount(boxes) {
+		var at int32 = base + (box * pagefloat.PfStyleStride())
+		if (brkV[at] != 0) && (boxtree.BxRank(boxes, box) < r0) {
+			brkV[at] = pagefloat.PfStyleDropped()
+			dropped += 1
+		}
+		box += 1
 	}
 	return dropped
 }
@@ -3092,6 +3133,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var chase int32 = 0
 	var layouts int32 = 0
 	var pfloats int32 = 0
+	var pfbase int32 = -1
 	var cacheEarly int32 = 0
 	var cacheMissed int32 = 0
 	var folded *port.Cells = port.NewCells()
@@ -3404,7 +3446,14 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var pageFloats int32 = layoutbreak.LbPageFloats(boxes, nodes, t, rows, sizes, root, vw, vh, brk)
 	var captionPages int32 = layoutbreak.LbCaptionPages(boxes, kids, t, rows, brk)
 	pfloats = pageFloats
+	if pageFloats > 0 {
+		pfbase = pfBase
+	}
 	pjFloatOffsets(boxes, nodes, style, sindex, cnames, ctext, cdt, cdx, cdb, sizes, root, vw, vh, brk, pfBase, pageFloats)
+	// EW7 (d) (D1934): a block window's carried predecessor's page floats go.
+	if int32(len(cursorStateV)) > 0 {
+		pjPfloatsFrom(boxes, cursorState, brk, pfBase, pageFloats)
+	}
 	if (flow == 0) && ((pageFloats == 0) && (captionPages == 0)) {
 		sectionRoot = round.RdSegmentPlan(boxes, kids, facts, model, brk, lines, broot, sectionPath, sectionStarts, sectionOwner)
 	}
@@ -3721,7 +3770,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// EW7 (e) (D1924): and a window with footnotes, or with the calls
 		// of its carried predecessor's notes only (dropped, `pj-notes-from`,
 		// their numbers page references by a page context's reset).
-		if (((layouts != 1) || (textFinal == 0)) && ((pjWindowFloats(boxes, model) == 0) && ((footnote.FnRecordCount(notes) == 0) && ((pageref.XpCount(xsave) == 0) || (pjPlanNotes(xplan) == 0))))) || ((tracks > 0) || ((finalMissed > 0) || (textfaces.TfMissingListed(tmemo) > 0))) {
+		if (((layouts != 1) || (textFinal == 0)) && ((pjWindowFloats(boxes, model) == 0) && (((footnote.FnRecordCount(notes) == 0) && (pfloats == 0)) && ((pageref.XpCount(xsave) == 0) || (pjPlanNotes(xplan) == 0))))) || ((tracks > 0) || ((finalMissed > 0) || (textfaces.TfMissingListed(tmemo) > 0))) {
 			cursorStateV[8] = pull.PlLayoutFeedback()
 			return 0
 		}
@@ -3735,7 +3784,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			}
 		}
 		var lbox *port.Cells = port.NewCells()
-		pjLinkBoxes(boxes, kids, model, tlinks, lbox)
+		pjLinkBoxes(boxes, kids, model, tlinks, brk, pfbase, lbox)
 		if pull.PlPages(cursorState, boxes, kids, model, out, port.CellsLen(pagefrags), splits, lbox) == 0 {
 			return 0
 		}

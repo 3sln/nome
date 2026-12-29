@@ -718,6 +718,18 @@ func TestACutInsideAUnitAnchorsTheNextWindow(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(st, 99), 7, "the previous note's document value")
 	port.AssertEq(t, port.CellsAt(st, 100), 1, "a reset pending")
 	port.AssertEq(t, port.CellsAt(st, 101), 5, "to 5")
+	// EW7 (d) (D1934): and the page-float queue (142, 143 to 140, 141).
+	pull.PlPushUnit(st, 7)
+	pull.PlPushUnit(st, 8)
+	port.CellsSet(st, 5, 0)
+	port.CellsSet(st, 6, 2)
+	port.CellsSet(st, 7, 1)
+	port.CellsSet(st, 50, 1)
+	port.CellsSet(st, 142, 2)
+	port.CellsSet(st, 143, 5678)
+	pull.PlUnitAdvance(st, 0)
+	port.AssertEq(t, port.CellsAt(st, 140), 2, "the carried count of waiting page floats")
+	port.AssertEq(t, port.CellsAt(st, 141), 5678, "and their digest")
 }
 
 func ftTree(boxes *port.Cells, kids *port.Cells, lines *port.Cells, tokens *port.Cells, lead int32) int32 {
@@ -1100,6 +1112,73 @@ func TestABaseThatDoesNotHoldDeclines(t *testing.T) {
 	port.CellsSet(pb, 4, -1)
 	port.AssertEq(t, pull.PlBaseCheck(st, pb, 3), 1, "a window from the document's start numbers as the document")
 	port.AssertEq(t, pull.PlBaseCheck(st, port.NewCells(), 3), 1, "and a render with no base holds")
+}
+
+func pqState(lead int32, b1 int32, b2 int32, outside int32, atB int32, want int32) int32 {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	ftTree(boxes, kids, lines, tokens, lead)
+	if atB == 1 {
+		port.CellsSet(tokens, 0, lead+1)
+		port.CellsSet(tokens, lead+2, 1)
+	} else {
+		port.CellsSet(tokens, 0, lead+2)
+	}
+	port.CellsSet(tokens, lead+4, b1)
+	port.CellsSet(tokens, lead+5, b2)
+	port.CellsSet(tokens, lead+6, outside)
+	pull.PlTokenPfloats(boxes, kids, tokens, 0, out)
+	if port.CellsLen(out) != 2 {
+		return -100
+	}
+	return port.CellsAt(out, want)
+}
+
+func pqC(lead int32, cmark int32, want int32) int32 {
+	// The page begins B whole (the spine's token at B, B's own cell
+	// `fr-complete`) and B1's cell is `cmark`.
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	ftTree(boxes, kids, lines, tokens, lead)
+	port.CellsSet(tokens, 0, lead+1)
+	port.CellsSet(tokens, lead+4, cmark)
+	pull.PlTokenPfloats(boxes, kids, tokens, 0, out)
+	return port.CellsAt(out, want)
+}
+
+func TestThePageFloatQueueIsEveryFloatStillWaitingInEveryWindow(t *testing.T) {
+	var c int32 = fragment.FrComplete()
+	var s int32 = fragment.FrPfDeferredStart()
+	var e int32 = fragment.FrPfDeferredEnd()
+	var p int32 = fragment.FrPfPlaced()
+	var w1 int32 = fragment.FrPfWait(0, 1)
+	var w2 int32 = fragment.FrPfWait(0, 2)
+	port.AssertEq(t, pqState(0, c, c, c, 0, 0), 0, "nothing waits")
+	port.AssertEq(t, pqState(0, c, c, c, 0, 1), 0, "and no digest")
+	port.AssertEq(t, pqState(0, p, p, c, 0, 0), 0, "a float placed waits for nothing")
+	port.AssertEq(t, pqState(0, s, c, c, 0, 0), 1, "one deferred to the next page's top")
+	port.AssertEq(t, pqState(0, s, e, c, 0, 0), 2, "and one to its foot")
+	port.AssertEq(t, pqState(0, w1, c, c, 0, 0), 1, "one a float-defer holds back")
+	port.AssertEq(t, pqState(0, s, c, c, 1, 0), 1, "the page inside the unit as at its edge")
+	port.AssertEq(t, pqState(2, s, e, c, 0, 1), pqState(0, s, e, c, 0, 1), "the same digest in a window that holds two units more")
+	port.AssertEq(t, ftDiffer(pqState(0, s, c, c, 0, 1), pqState(0, e, c, c, 0, 1)), 1, "the top's float and the foot's differ")
+	port.AssertEq(t, ftDiffer(pqState(0, w1, c, c, 0, 1), pqState(0, w2, c, c, 0, 1)), 1, "a page more to wait, another digest")
+	port.AssertEq(t, ftDiffer(pqState(0, s, c, c, 0, 1), pqState(0, c, s, c, 0, 1)), 1, "another float waiting, another digest")
+	port.AssertEq(t, pqState(0, c, c, s, 0, 0), -1, "one waiting outside the spine's units: no window names it")
+	port.AssertEq(t, pqState(0, c, c, p, 0, 0), 0, "one placed there is none")
+	// A float placed ahead of its anchor's unit: B begun whole at the
+	// page (`at-b` 0, the page begins C, after B: B is behind it) or not.
+	port.AssertEq(t, pqState(0, p, c, c, 1, 0), 0, "placed in the unit the page resumes inside: behind the page")
+	port.AssertEq(t, pqState(0, p, c, c, 0, 0), 0, "placed in a unit before the page's")
+	port.AssertEq(t, pqC(0, p, 0), 1, "placed in the unit the page begins whole: ahead of its anchor")
+	port.AssertEq(t, ftDiffer(pqC(0, p, 1), 0), 1, "and its digest is no empty queue's")
+	port.AssertEq(t, ftDiffer(pqC(0, p, 1), pqC(0, s, 1)), 1, "placed or waiting differ")
 }
 
 func tnAt(pending int32, partial int32, cell int32, used int32, want int32) int32 {

@@ -279,6 +279,12 @@
 ;; percentage in 64ths of one (cell 6), of the room the float leaves.
 (defn ^:pub ^I32 pf-style-stride [] (return 7))
 (defn ^:pub ^I32 pf-style-defer-last [] (return -1))
+;; EW7 (d) (D1934): a page float a block window drops -- its carried
+;; predecessor's, which the whole render placed on a page the window does not
+;; keep (`pj-pfloats-from`). Its reference cell takes this value, which no
+;; pass of `bl-pf-plan` asks for (they ask for a reference plus one: 1-3), and
+;; its anchor is laid out as if absent (`bl-pf-anchor-action`'s 2).
+(defn ^:pub ^I32 pf-style-dropped [] (return 9))
 
 (defn ^I32 pf-near-edge [^I32 gap ^I32 reach]
   (comment "The distance from the natural border edge may have either sign.")

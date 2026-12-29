@@ -470,8 +470,8 @@ public static class Eagerwintest {
         Port.AssertEq(Port.CellsAt(units2, (7 * Eagerwin.EwUnitStride()) + 2), 0, "unit 7's own");
         Port.AssertEq(Eagerwin.EwAdmits(out2), 1, "admitted");
     }
-    internal static int NoteDoc(Port.Cells tt, int sideNote) {
-        // `float-doc`'s shape with a footnote (`eb-footnote`) in main's
+    internal static int BitsDoc(Port.Cells tt, int sideNote, int bits) {
+        // `float-doc`'s shape with a box of `bits` (a footnote, a page float) in main's
         // eighth block, and one in the block beside main where `side-note` is
         // 1. Answers main.
         int html = Eagerwin.EwPush(tt, -1, Eagerwin.EcBlock(), 0, 0);
@@ -479,7 +479,7 @@ public static class Eagerwintest {
         int b = 0;
         int side = Eagerwin.EwPush(tt, body, Eagerwin.EcBlock(), 0, 0);
         if (sideNote == 1) {
-            int n = Eagerwin.EwPush(tt, side, Eagerwin.EcBlock(), Eagerwin.EbFootnote(), 0);
+            int n = Eagerwin.EwPush(tt, side, Eagerwin.EcBlock(), bits, 0);
             Eagerwin.EwPush(tt, n, Eagerwin.EcText(), 0, 30);
         }
         Eagerwin.EwPush(tt, side, Eagerwin.EcText(), 0, 40);
@@ -488,13 +488,43 @@ public static class Eagerwintest {
             int p = Eagerwin.EwPush(tt, main, Eagerwin.EcBlock(), 0, 0);
             Eagerwin.EwPush(tt, p, Eagerwin.EcText(), 0, 300);
             if (b == 7) {
-                int n = Eagerwin.EwPush(tt, p, Eagerwin.EcBlock(), Eagerwin.EbFootnote(), 0);
+                int n = Eagerwin.EwPush(tt, p, Eagerwin.EcBlock(), bits, 0);
                 Eagerwin.EwPush(tt, n, Eagerwin.EcText(), 0, 50);
             }
             b += 1;
         }
         Eagerwin.EwClose(tt);
         return main;
+    }
+    internal static int NoteDoc(Port.Cells tt, int sideNote) {
+        return BitsDoc(tt, sideNote, Eagerwin.EbFootnote());
+    }
+    [Xunit.Fact]
+    public static void TestAPageFloatIsCarriedInAUnitAndNotInTheSkeleton() {
+        // EW7 (d) (D1934): a page float in one of main's units is no reason:
+        // the window holding its anchor lays it out, a cut is taken only where
+        // the next window reaches the same page floats waiting; one beside main
+        // is the skeleton's, laid out in every window: `er-page-float` there,
+        // and the document stays whole.
+        Port.Cells tt = Port.NewCells();
+        Port.Cells sums = Port.NewCells();
+        Port.Cells units = Port.NewCells();
+        Port.Cells skel = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        int main = BitsDoc(tt, 0, Eagerwin.EbPageFloat());
+        Port.AssertEq(Census(tt, sums, units, skel, @out, 0, 10000, 0), main, "the spine is main");
+        Port.AssertEq(Port.CellsAt(@out, 0), 0, "no unit reason: unit 7's page float is carried");
+        Port.AssertEq(Eagerwin.EwAdmits(@out), 1, "admitted");
+        Port.Cells t2 = Port.NewCells();
+        Port.Cells sums2 = Port.NewCells();
+        Port.Cells units2 = Port.NewCells();
+        Port.Cells skel2 = Port.NewCells();
+        Port.Cells out2 = Port.NewCells();
+        int main2 = BitsDoc(t2, 1, Eagerwin.EbPageFloat());
+        Port.AssertEq(Census(t2, sums2, units2, skel2, out2, 0, 10000, 0), main2, "the spine is main");
+        Port.AssertEq(Port.CellsAt(out2, 0), 0, "unit 7's page float is still carried");
+        Port.AssertEq(Port.CellsAt(out2, 1), Eagerwin.ErPageFloat(), "the skeleton's page float is a reason");
+        Port.AssertEq(Eagerwin.EwAdmits(out2), 0, "so the document stays whole");
     }
     [Xunit.Fact]
     public static void TestAFootnoteIsCarriedInAUnitAndNotInTheSkeleton() {
@@ -528,7 +558,7 @@ public static class Eagerwintest {
     public static void TestEachFeatureReasonFiresInItsUnitAlone() {
         Port.AssertEq(Feature(Eagerwin.EbForward(), 3), Eagerwin.ErForward(), "counter(pages) or target-*() in content");
         Port.AssertEq(Feature(Eagerwin.EbLink(), 3), Eagerwin.ErLink(), "an internal link");
-        Port.AssertEq(Feature(Eagerwin.EbPageFloat(), 3), Eagerwin.ErPageFloat(), "a page float");
+        Port.AssertEq(Feature(Eagerwin.EbPageFloat(), 3), 0, "a page float is carried in its unit (EW7 (d), D1934)");
         Port.AssertEq(Feature(Eagerwin.EbFootnote(), 3), 0, "a footnote is carried in its unit (EW7 (e), D1924)");
         Port.AssertEq(Feature(Eagerwin.EbFloat(), 3), 0, "an in-flow float is carried, no page declared (EW7 (c), D1920)");
         Port.AssertEq(Feature(Eagerwin.EbStrings(), 3), Eagerwin.ErStrings(), "string-set, running or bookmark");

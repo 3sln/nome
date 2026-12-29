@@ -177,7 +177,7 @@ pub fn pl_frame(lower: &[u8], tail: &[u8]) -> i32 {
     return pl_safe(lower);
 }
 pub(crate) fn pl_head() -> i32 {
-    return 107;
+    return 144;
 }
 pub fn pl_open(mut st: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(st, 0);
@@ -1053,6 +1053,80 @@ pub fn pl_token_floats(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     }
     return 0;
 }
+pub(crate) fn pl_pf_waiting(t: i32) -> i32 {
+    // Is token `t` a page float's waiting marker?
+    if (t == fr_pf_deferred_start()) || (t == fr_pf_deferred_end()) {
+        return 1;
+    }
+    return fr_pf_is_wait(t);
+}
+pub fn pl_token_pfloats(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, tokens: &mut crate::port::Cells, spine: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Push the page-float queue of the page `pl-token-push` recorded:
+    // the count of waiting page floats and their digest.
+    let nb: i32 = bx_count(boxes);
+    let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut count: i32 = 0;
+    let mut h: i32 = 0;
+    let mut c: i32 = 0;
+    let mut i: i32 = 0;
+    let mut base: i32 = 0;
+    crate::port::cells_fill(seen, nb, 0);
+    let at: i32 = bl_token_at(tokens, spine);
+    if (at >= 0) && (at < bx_at(boxes, spine, bf_count())) {
+        base = at;
+    }
+    while c < bx_at(boxes, spine, bf_count()) {
+        let unit: i32 = bx_kid(boxes, kids, spine, c);
+        let mut idx: i32 = 0;
+        let mut ahead: i32 = 0;
+        crate::port::cells_drop(stack, 0);
+        if (unit >= 0) && (unit < nb) {
+            crate::port::cells_push(stack, unit);
+            // A unit the page has not begun: after the token's, or the
+            // token's own where the page begins it whole.
+            if (c > base) || ((c == base) && (bl_token_at(tokens, unit) == fr_complete())) {
+                ahead = 1;
+            }
+        }
+        while crate::port::cells_len(stack) > 0 {
+            let top: i32 = crate::port::cells_len(stack) - 1;
+            let x: i32 = crate::port::cells_at(stack, top);
+            let t: i32 = bl_token_at(tokens, x);
+            let mut k: i32 = bx_at(boxes, x, bf_count()) - 1;
+            crate::port::cells_drop(stack, top);
+            crate::port::cells_set(seen, x, 1);
+            if (pl_pf_waiting(t) == 1) || ((ahead == 1) && (t == fr_pf_placed())) {
+                count += 1;
+                h = pl_tok_mix(h, c - base);
+                h = pl_tok_mix(h, idx);
+                h = pl_tok_mix(h, t);
+            }
+            idx += 1;
+            while k >= 0 {
+                let kid: i32 = bx_kid(boxes, kids, x, k);
+                if (kid >= 0) && (kid < nb) {
+                    crate::port::cells_push(stack, kid);
+                }
+                k -= 1;
+            }
+        }
+        c += 1;
+    }
+    while i < nb {
+        if (crate::port::cells_at(seen, i) == 0) && (pl_pf_waiting(bl_token_at(tokens, i)) == 1) {
+            count = -1;
+        }
+        i += 1;
+    }
+    crate::port::cells_push(out, count);
+    if count <= 0 {
+        crate::port::cells_push(out, 0);
+    } else {
+        crate::port::cells_push(out, h);
+    }
+    return 0;
+}
 pub fn pl_token_notes(pending: i32, partial: i32, cell: i32, consumed: i32, mut out: &mut crate::port::Cells) -> i32 {
     // Push the footnote queue of the page `pl-token-push` recorded:
     // the called notes not yet placed whole, and their digest.
@@ -1076,9 +1150,13 @@ pub(crate) fn pl_rec_floats(splits: &mut crate::port::Cells, at: i32) -> i32 {
     }
     return at + 4;
 }
+pub(crate) fn pl_rec_pfloats(splits: &mut crate::port::Cells, at: i32) -> i32 {
+    // Where the record at `at` keeps its page-float queue (D1934).
+    return pl_rec_floats(splits, at) + 2;
+}
 pub(crate) fn pl_rec_notes(splits: &mut crate::port::Cells, at: i32) -> i32 {
     // Where the record at `at` keeps its footnote queue (D1924).
-    return pl_rec_floats(splits, at) + 2;
+    return pl_rec_pfloats(splits, at) + 2;
 }
 pub(crate) fn pl_rec_next(splits: &mut crate::port::Cells, at: i32) -> i32 {
     // The record after the one at `at`.
@@ -1148,6 +1226,14 @@ pub(crate) fn pl_tok_matches(st: &mut crate::port::Cells, splits: &mut crate::po
     if crate::port::cells_at(splits, na + 1) != crate::port::cells_at(st, 94) {
         return 0;
     }
+    // EW7 (d) (D1934): and the same page floats waiting.
+    let pa: i32 = pl_rec_pfloats(splits, rec);
+    if crate::port::cells_at(splits, pa) != crate::port::cells_at(st, 140) {
+        return 0;
+    }
+    if crate::port::cells_at(splits, pa + 1) != crate::port::cells_at(st, 141) {
+        return 0;
+    }
     return 1;
 }
 pub(crate) fn pl_tok_carry(mut st: &mut crate::port::Cells, splits: &mut crate::port::Cells, rec: i32, unit: i32) -> i32 {
@@ -1169,6 +1255,9 @@ pub(crate) fn pl_tok_carry(mut st: &mut crate::port::Cells, splits: &mut crate::
     let na: i32 = pl_rec_notes(splits, rec);
     crate::port::cells_set(st, 95, crate::port::cells_at(splits, na));
     crate::port::cells_set(st, 96, crate::port::cells_at(splits, na + 1));
+    let pa: i32 = pl_rec_pfloats(splits, rec);
+    crate::port::cells_set(st, 142, crate::port::cells_at(splits, pa));
+    crate::port::cells_set(st, 143, crate::port::cells_at(splits, pa + 1));
     return 0;
 }
 pub fn pl_token_mismatch() -> i32 {
@@ -1592,6 +1681,8 @@ pub(crate) fn pl_unit_pages(mut st: &mut crate::port::Cells, boxes: &mut crate::
             let floats: i32 = crate::port::cells_at(splits, fat);
             let nat: i32 = pl_rec_notes(splits, k);
             let queued: i32 = crate::port::cells_at(splits, nat);
+            let pat: i32 = pl_rec_pfloats(splits, k);
+            let pwait: i32 = crate::port::cells_at(splits, pat);
             if (at >= 0) && (p > 0) {
                 u = crate::port::cells_at(ofbox, bx_kid(boxes, kids, sb, at));
             }
@@ -1621,6 +1712,14 @@ pub(crate) fn pl_unit_pages(mut st: &mut crate::port::Cells, boxes: &mut crate::
             if (depth == 0) && (queued > 0) {
                 depth = pl_tok_floated();
             }
+            // EW7 (d) (D1934): and so is a page float an earlier page
+            // anchored that still waits for a page: an edge only where none does.
+            if pwait < 0 {
+                depth = -1;
+            }
+            if (depth == 0) && (pwait > 0) {
+                depth = pl_tok_floated();
+            }
             if (depth == 0) && (u >= prefix) {
                 if (p > anchor) && (p <= last_final) {
                     if p > start {
@@ -1644,7 +1743,7 @@ pub(crate) fn pl_unit_pages(mut st: &mut crate::port::Cells, boxes: &mut crate::
             // EW9 by the token (D1909): a page inside a unit is no cut where
             // a box would write links on both sides of it (`pl-link-split`).
             if (depth > 0) || (depth == pl_tok_floated()) {
-                if pl_link_split(boxes, kids, splits, k, sb, floats, lbox) == 1 {
+                if pl_link_split(boxes, kids, splits, k, sb, floats + pwait, lbox) == 1 {
                     depth = -1;
                 }
             }
@@ -1777,6 +1876,10 @@ pub fn pl_unit_advance(mut st: &mut crate::port::Cells, weight: i32) -> i32 {
     let q1: i32 = crate::port::cells_at(st, 96);
     crate::port::cells_set(st, 93, q0);
     crate::port::cells_set(st, 94, q1);
+    let p0: i32 = crate::port::cells_at(st, 142);
+    let p1: i32 = crate::port::cells_at(st, 143);
+    crate::port::cells_set(st, 140, p0);
+    crate::port::cells_set(st, 141, p1);
     let mut kc: i32 = 97;
     while kc < 102 {
         let cv: i32 = crate::port::cells_at(st, kc + 5);

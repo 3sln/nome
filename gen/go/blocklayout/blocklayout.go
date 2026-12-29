@@ -20272,6 +20272,159 @@ func blCpPlace(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	return f
 }
 
+func blPfPresent(frags *port.Cells, links *port.Cells, seen *port.Cells, frag int32) int32 {
+	// D1935: mark every box with a row in `frag`'s subtree.
+	var box int32 = fragment.FrAt(frags, frag, fragment.FfBox())
+	var first int32 = fragment.FrAt(frags, frag, fragment.FfFirst())
+	var total int32 = fragment.FrAt(frags, frag, fragment.FfCount())
+	var k int32 = 0
+	if (box >= 0) && (box < port.CellsLen(seen)) {
+		port.CellsSet(seen, box, 1)
+	}
+	for k < total {
+		var child int32 = fragment.FlAt(links, first+k, fragment.FlFrag())
+		// Bound to a local: Rust refuses `links` borrowed twice in one call (E0499).
+		blPfPresent(frags, links, seen, child)
+		k += 1
+	}
+	return 0
+}
+
+func blPfFragOf(frags *port.Cells, links *port.Cells, frag int32, box int32) int32 {
+	// D1935: the first row of `box` in `frag`'s subtree, or -1.
+	if fragment.FrAt(frags, frag, fragment.FfBox()) == box {
+		return frag
+	}
+	var first int32 = fragment.FrAt(frags, frag, fragment.FfFirst())
+	var total int32 = fragment.FrAt(frags, frag, fragment.FfCount())
+	var k int32 = 0
+	for k < total {
+		var child int32 = fragment.FlAt(links, first+k, fragment.FlFrag())
+		var found int32 = blPfFragOf(frags, links, child, box)
+		if found >= 0 {
+			return found
+		}
+		k += 1
+	}
+	return -1
+}
+
+func blPfBefore(boxes *port.Cells, kids *port.Cells, frags *port.Cells, links *port.Cells, flow int32, b int32) int32 {
+	// D1935: 1 when the flow `flow` reached page float `b`'s anchor -- its
+	// parent's row there finished, or stopped at a later child. The float
+	// is laid out as absent beside its own reservation (`fr-pf-placed`), so
+	// no row of it says so; a parent split some other way answers 1.
+	if fragment.FrAt(frags, flow, fragment.FfBreak()) == fragment.FrComplete() {
+		return 1
+	}
+	var n int32 = boxtree.BxCount(boxes)
+	var parent int32 = -1
+	var at int32 = -1
+	var x int32 = 0
+	for (x < n) && (parent < 0) {
+		var j int32 = 0
+		var count int32 = boxtree.BxAt(boxes, x, boxtree.BfCount())
+		for j < count {
+			if boxtree.BxKid(boxes, kids, x, j) == b {
+				parent = x
+				at = j
+				j = count
+			}
+			j += 1
+		}
+		x += 1
+	}
+	if parent < 0 {
+		return 1
+	}
+	var f int32 = blPfFragOf(frags, links, flow, parent)
+	if f < 0 {
+		return 0
+	}
+	var k int32 = fragment.FrAt(frags, f, fragment.FfBreak())
+	if k == fragment.FrComplete() {
+		return 1
+	}
+	if k < 0 {
+		return 0
+	}
+	if k >= BlSplitBase() {
+		return 1
+	}
+	if at < k {
+		return 1
+	}
+	return 0
+}
+
+func blPfAbsent(boxes *port.Cells, kids *port.Cells, frags *port.Cells, links *port.Cells, anchors *port.Cells, late *port.Cells, owners *port.Cells, waits *port.Cells, flow int32) int32 {
+	anchorsV := anchors.V
+	lateV := late.V
+	ownersV := owners.V
+	waitsV := waits.V
+	// D1935: of the floats the plan took for an anchor the flow `flow` did
+	// not reach (`bl-pf-before`), the last in document order loses its
+	// anchor in this frame (`late` keeps its side): the floats are placed
+	// in document order (css-page-floats-3 8), so the latest gives way
+	// first. Answers 1, or 0 where every anchor was reached.
+	var k int32 = 0
+	var last int32 = -1
+	for k < int32(len(ownersV)) {
+		var b int32 = ownersV[k]
+		if anchorsV[b] > 0 {
+			if (last < 0) || (boxtree.BxRank(boxes, b) > boxtree.BxRank(boxes, last)) {
+				if blPfBefore(boxes, kids, frags, links, flow, b) == 0 {
+					last = b
+				}
+			}
+		}
+		k += 1
+	}
+	k = 0
+	for k < int32(len(waitsV)) {
+		var b int32 = waitsV[k]
+		if anchorsV[b] > 0 {
+			if (last < 0) || (boxtree.BxRank(boxes, b) > boxtree.BxRank(boxes, last)) {
+				if blPfBefore(boxes, kids, frags, links, flow, b) == 0 {
+					last = b
+				}
+			}
+		}
+		k += 2
+	}
+	if last < 0 {
+		return 0
+	}
+	lateV[last] = anchorsV[last]
+	anchorsV[last] = 0
+	return 1
+}
+
+func blPfLate(frags *port.Cells, links *port.Cells, late *port.Cells, waits *port.Cells, flow int32, n int32) int32 {
+	lateV := late.V
+	// D1935: a float whose anchor `bl-pf-absent` took, and which the
+	// flow `flow` places after all, waits for the next page's top or
+	// foot (its marker in `waits`), as one this page had no room for.
+	var seen *port.Cells = port.NewCells()
+	var k int32 = 0
+	var added int32 = 0
+	port.CellsFill(seen, n, 0)
+	blPfPresent(frags, links, seen, flow)
+	for k < n {
+		if (lateV[k] > 0) && (port.CellsAt(seen, k) == 1) {
+			port.CellsPush(waits, k)
+			if (lateV[k] - 1) == pagefloat.PfBlockEnd() {
+				port.CellsPush(waits, fragment.FrPfDeferredEnd())
+			} else {
+				port.CellsPush(waits, fragment.FrPfDeferredStart())
+			}
+			added += 1
+		}
+		k += 1
+	}
+	return added
+}
+
 func BlLayoutFrame(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, nextRoom int32, kind int32, mode int32, dir int32) int32 {
 	var n int32 = boxtree.BxCount(boxes)
 	var base int32 = blPfMetadata(brk, n)
@@ -20339,6 +20492,10 @@ func BlLayoutFrame(frags *port.Cells, links *port.Cells, results *port.Cells, st
 	}
 	var pass int32 = 0
 	var answer int32 = -1
+	var late *port.Cells = port.NewCells()
+	var tries int32 = 0
+	var nlate int32 = 0
+	port.CellsFill(late, n, 0)
 	for pass < 2 {
 		var original int32 = BlTokOpen(tokens, boxes)
 		var undo int32 = port.CellsLen(tokens)
@@ -20368,7 +20525,7 @@ func BlLayoutFrame(frags *port.Cells, links *port.Cells, results *port.Cells, st
 		// last container, so a float waiting past it is placed
 		// in it (5.1's clamp, and `last`) -- the frame is laid
 		// out again with those floats its own.
-		if (pass == 0) && ((port.CellsLen(waits) > 0) && (fragment.FrAt(frags, flow, fragment.FfBreak()) == fragment.FrComplete())) {
+		if (pass == 0) && ((port.CellsLen(waits) > (nlate * 2)) && (fragment.FrAt(frags, flow, fragment.FfBreak()) == fragment.FrComplete())) {
 			port.CellsDrop(frags, markFrags)
 			port.CellsDrop(links, markLinks)
 			port.CellsDrop(results, markResults)
@@ -20380,11 +20537,71 @@ func BlLayoutFrame(frags *port.Cells, links *port.Cells, results *port.Cells, st
 			port.CellsDrop(reservations, 0)
 			port.CellsDrop(positions, 0)
 			port.CellsDrop(waits, 0)
+			nlate = 0
 			blPfPlan(anchors, brk, tokens, base, kind, frameInline, room, boxes, kids, facts, model, lines, intr, heights, mode, dir, owners, floats, reservations, positions, waits, 1)
+			if port.CellsLen(reservations) == 0 {
+				port.CellsPush(reservations, room)
+				port.CellsPush(reservations, 0)
+				port.CellsPush(reservations, 0)
+			}
 			pass = 1
 		} else {
-			answer = blPfFrameOutput(frags, links, results, struts, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, intr, heights, owners, floats, positions, waits, flow, top, frameInline, room, retryRoom, inlineOrigin, frameDir, mode, dir)
-			pass = 2
+			// D1935: A FLOAT IS PLACED ONLY IN ITS ANCHOR'S CONTAINER
+			// (css-page-floats-3 8 searches forward, never back). The
+			// plan took the anchors the probe placed, which takes no
+			// room for the floats; the flow beside them can stop
+			// earlier, or move the anchor's box whole to the next
+			// page, and the floats stayed placed here, ahead of their
+			// anchors (FOUND by D1934's blockdoc pfloat: pages of
+			// floats alone, their text on the pages after). Those
+			// anchors go, the latest first, and the frame is planned
+			// again, at most once a box (each round takes one anchor
+			// and none comes back); one the flow places after all
+			// once it went waits for the next page (`bl-pf-late`).
+			if tries < n {
+				if blPfAbsent(boxes, kids, frags, links, anchors, late, owners, waits, flow) > 0 {
+					port.CellsDrop(frags, markFrags)
+					port.CellsDrop(links, markLinks)
+					port.CellsDrop(results, markResults)
+					port.CellsDrop(struts, markStruts)
+					port.CellsDrop(kidbuf, markBuf)
+					port.CellsDrop(flts, markFloats)
+					port.CellsDrop(owners, 0)
+					port.CellsDrop(floats, 0)
+					port.CellsDrop(reservations, 0)
+					port.CellsDrop(positions, 0)
+					port.CellsDrop(waits, 0)
+					nlate = 0
+					blPfPlan(anchors, brk, tokens, base, kind, frameInline, room, boxes, kids, facts, model, lines, intr, heights, mode, dir, owners, floats, reservations, positions, waits, pass)
+					if port.CellsLen(reservations) == 0 {
+						port.CellsPush(reservations, room)
+						port.CellsPush(reservations, 0)
+						port.CellsPush(reservations, 0)
+					}
+					tries += 1
+				} else {
+					// A float that waits lays out no anchor here: the flow
+					// again with those `bl-pf-late` adds (`fr-pf-placed` beside it).
+					var added int32 = blPfLate(frags, links, late, waits, flow, n)
+					nlate += added
+					if added > 0 {
+						port.CellsDrop(frags, markFrags)
+						port.CellsDrop(links, markLinks)
+						port.CellsDrop(results, markResults)
+						port.CellsDrop(struts, markStruts)
+						port.CellsDrop(kidbuf, markBuf)
+						port.CellsDrop(flts, markFloats)
+						tries += 1
+					} else {
+						answer = blPfFrameOutput(frags, links, results, struts, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, intr, heights, owners, floats, positions, waits, flow, top, frameInline, room, retryRoom, inlineOrigin, frameDir, mode, dir)
+						pass = 2
+					}
+				}
+			} else {
+				blPfLate(frags, links, late, waits, flow, n)
+				answer = blPfFrameOutput(frags, links, results, struts, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, intr, heights, owners, floats, positions, waits, flow, top, frameInline, room, retryRoom, inlineOrigin, frameDir, mode, dir)
+				pass = 2
+			}
 		}
 	}
 	return answer
@@ -20400,6 +20617,10 @@ func blPfAnchorAction(brk *port.Cells, tokens *port.Cells, boxes *port.Cells, ba
 	var ref int32 = blPfStyleAt(brk, base, kid, 0)
 	if ref == 0 {
 		return 0
+	}
+	// EW7 (d) (D1934): a window's dropped page float is laid out as if absent.
+	if ref == pagefloat.PfStyleDropped() {
+		return 2
 	}
 	if ref == 2 {
 		if (blFrameFlags(tokens, boxtree.BxCount(boxes)) & 4) == 4 {
@@ -21019,6 +21240,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 						port.CellsDrop(links, lmark)
 						port.CellsDrop(kidbuf, bmark)
 						port.CellsDrop(flts, qmark)
+						broke = 0
 						retreat = blRetreatTo(boxes, kids, brk, box, cands, BlResume(tokens, box), k, kind)
 						if retreat < k {
 							if upto < 0 {

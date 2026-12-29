@@ -455,7 +455,15 @@
 ;; numbers its notes from the footnote counter the window before carried
 ;; (`pl-note-counter`, the page resets of css-gcpm-3 2.5.2 among them). A note
 ;; in the skeleton would be laid out by every window: still `er-footnote`.
-(defn ^:pub ^I32 ew-unit-carried [] (return (bit-or (er-float) (er-footnote))))
+;; EW7 (d) (D1934): A PAGE FLOAT IN A UNIT is laid out by the window that
+;; holds its anchor: a cut is taken only at a page whose top no page float an
+;; earlier page anchored still waits for (deferred to the next page, or held
+;; back by `float-defer`) or, inside one, replayed from an edge where none
+;; does, and the next window must reach the same queue (`pl-token-pfloats`);
+;; the window drops its carried predecessor's page floats (`pj-pfloats-from`),
+;; which the whole render placed on pages the window does not keep. One in the
+;; skeleton would be laid out by every window: still `er-page-float`.
+(defn ^:pub ^I32 ew-unit-carried [] (return (bit-or (er-float) (bit-or (er-footnote) (er-page-float)))))
 
 ;; EW7 (b) (D1918, D1919): A UNIT'S NAMED PAGE AND ITS SPREAD BREAKS, AND THE
 ;; DOCUMENT'S `:left`, `:right`, `:blank` AND `:nth()` PAGE RULES. A window's

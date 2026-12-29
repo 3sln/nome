@@ -1662,6 +1662,8 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 							lastrec = port.CellsLen(splits)
 							pull.PlTokenPush(boxes, kids, lines, tokens, brk, -2-watchedGrid, page+1, splits)
 							pull.PlTokenFloats(boxes, kids, lines, tokens, -2-watchedGrid, splits)
+							// EW7 (d) (D1934): and the page floats still waiting.
+							pull.PlTokenPfloats(boxes, kids, tokens, -2-watchedGrid, splits)
 							recOpen = 1
 						}
 						if tracks == 0 {

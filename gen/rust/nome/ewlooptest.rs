@@ -692,6 +692,18 @@ fn test_a_cut_inside_a_unit_anchors_the_next_window() {
     crate::port::assert_eq(crate::port::cells_at(st, 99), 7, "the previous note's document value");
     crate::port::assert_eq(crate::port::cells_at(st, 100), 1, "a reset pending");
     crate::port::assert_eq(crate::port::cells_at(st, 101), 5, "to 5");
+    // EW7 (d) (D1934): and the page-float queue (142, 143 to 140, 141).
+    pl_push_unit(st, 7);
+    pl_push_unit(st, 8);
+    crate::port::cells_set(st, 5, 0);
+    crate::port::cells_set(st, 6, 2);
+    crate::port::cells_set(st, 7, 1);
+    crate::port::cells_set(st, 50, 1);
+    crate::port::cells_set(st, 142, 2);
+    crate::port::cells_set(st, 143, 5678);
+    pl_unit_advance(st, 0);
+    crate::port::assert_eq(crate::port::cells_at(st, 140), 2, "the carried count of waiting page floats");
+    crate::port::assert_eq(crate::port::cells_at(st, 141), 5678, "and their digest");
 }
 pub(crate) fn ft_tree(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, lead: i32) -> i32 {
     let nb: i32 = lead + 7;
@@ -1067,6 +1079,71 @@ fn test_a_base_that_does_not_hold_declines() {
     crate::port::cells_set(pb, 4, -1);
     crate::port::assert_eq(pl_base_check(st, pb, 3), 1, "a window from the document's start numbers as the document");
     crate::port::assert_eq(pl_base_check(st, &mut crate::port::Cells::new(), 3), 1, "and a render with no base holds");
+}
+pub(crate) fn pq_state(lead: i32, b1: i32, b2: i32, outside: i32, at_b: i32, want: i32) -> i32 {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ft_tree(boxes, kids, lines, tokens, lead);
+    if at_b == 1 {
+        crate::port::cells_set(tokens, 0, lead + 1);
+        crate::port::cells_set(tokens, lead + 2, 1);
+    } else {
+        crate::port::cells_set(tokens, 0, lead + 2);
+    }
+    crate::port::cells_set(tokens, lead + 4, b1);
+    crate::port::cells_set(tokens, lead + 5, b2);
+    crate::port::cells_set(tokens, lead + 6, outside);
+    pl_token_pfloats(boxes, kids, tokens, 0, out);
+    if crate::port::cells_len(out) != 2 {
+        return -100;
+    }
+    return crate::port::cells_at(out, want);
+}
+pub(crate) fn pq_c(lead: i32, cmark: i32, want: i32) -> i32 {
+    // The page begins B whole (the spine's token at B, B's own cell
+    // `fr-complete`) and B1's cell is `cmark`.
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ft_tree(boxes, kids, lines, tokens, lead);
+    crate::port::cells_set(tokens, 0, lead + 1);
+    crate::port::cells_set(tokens, lead + 4, cmark);
+    pl_token_pfloats(boxes, kids, tokens, 0, out);
+    return crate::port::cells_at(out, want);
+}
+#[test]
+fn test_the_page_float_queue_is_every_float_still_waiting_in_every_window() {
+    let c: i32 = fr_complete();
+    let s: i32 = fr_pf_deferred_start();
+    let e: i32 = fr_pf_deferred_end();
+    let p: i32 = fr_pf_placed();
+    let w1: i32 = fr_pf_wait(0, 1);
+    let w2: i32 = fr_pf_wait(0, 2);
+    crate::port::assert_eq(pq_state(0, c, c, c, 0, 0), 0, "nothing waits");
+    crate::port::assert_eq(pq_state(0, c, c, c, 0, 1), 0, "and no digest");
+    crate::port::assert_eq(pq_state(0, p, p, c, 0, 0), 0, "a float placed waits for nothing");
+    crate::port::assert_eq(pq_state(0, s, c, c, 0, 0), 1, "one deferred to the next page's top");
+    crate::port::assert_eq(pq_state(0, s, e, c, 0, 0), 2, "and one to its foot");
+    crate::port::assert_eq(pq_state(0, w1, c, c, 0, 0), 1, "one a float-defer holds back");
+    crate::port::assert_eq(pq_state(0, s, c, c, 1, 0), 1, "the page inside the unit as at its edge");
+    crate::port::assert_eq(pq_state(2, s, e, c, 0, 1), pq_state(0, s, e, c, 0, 1), "the same digest in a window that holds two units more");
+    crate::port::assert_eq(ft_differ(pq_state(0, s, c, c, 0, 1), pq_state(0, e, c, c, 0, 1)), 1, "the top's float and the foot's differ");
+    crate::port::assert_eq(ft_differ(pq_state(0, w1, c, c, 0, 1), pq_state(0, w2, c, c, 0, 1)), 1, "a page more to wait, another digest");
+    crate::port::assert_eq(ft_differ(pq_state(0, s, c, c, 0, 1), pq_state(0, c, s, c, 0, 1)), 1, "another float waiting, another digest");
+    crate::port::assert_eq(pq_state(0, c, c, s, 0, 0), -1, "one waiting outside the spine's units: no window names it");
+    crate::port::assert_eq(pq_state(0, c, c, p, 0, 0), 0, "one placed there is none");
+    // A float placed ahead of its anchor's unit: B begun whole at the
+    // page (`at-b` 0, the page begins C, after B: B is behind it) or not.
+    crate::port::assert_eq(pq_state(0, p, c, c, 1, 0), 0, "placed in the unit the page resumes inside: behind the page");
+    crate::port::assert_eq(pq_state(0, p, c, c, 0, 0), 0, "placed in a unit before the page's");
+    crate::port::assert_eq(pq_c(0, p, 0), 1, "placed in the unit the page begins whole: ahead of its anchor");
+    crate::port::assert_eq(ft_differ(pq_c(0, p, 1), 0), 1, "and its digest is no empty queue's");
+    crate::port::assert_eq(ft_differ(pq_c(0, p, 1), pq_c(0, s, 1)), 1, "placed or waiting differ");
 }
 pub(crate) fn tn_at(pending: i32, partial: i32, cell: i32, used: i32, want: i32) -> i32 {
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();

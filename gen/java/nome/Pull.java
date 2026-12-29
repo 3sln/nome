@@ -167,7 +167,7 @@ final class Pull {
         return plSafe(lower);
     }
     public static int plHead() {
-        return 107;
+        return 144;
     }
     public static int plOpen(Port.Cells st) {
         Port.cellsDrop(st, 0);
@@ -1043,6 +1043,80 @@ final class Pull {
         }
         return 0;
     }
+    public static int plPfWaiting(int t) {
+        // Is token `t` a page float's waiting marker?
+        if ((t == Fragment.frPfDeferredStart()) || (t == Fragment.frPfDeferredEnd())) {
+            return 1;
+        }
+        return Fragment.frPfIsWait(t);
+    }
+    public static int plTokenPfloats(Port.Cells boxes, Port.Cells kids, Port.Cells tokens, int spine, Port.Cells out) {
+        // Push the page-float queue of the page `pl-token-push` recorded:
+        // the count of waiting page floats and their digest.
+        int nb = Boxtree.bxCount(boxes);
+        Port.Cells seen = Port.newCells();
+        Port.Cells stack = Port.newCells();
+        int count = 0;
+        int h = 0;
+        int c = 0;
+        int i = 0;
+        int base = 0;
+        Port.cellsFill(seen, nb, 0);
+        int at = Blocklayout.blTokenAt(tokens, spine);
+        if ((at >= 0) && (at < Boxtree.bxAt(boxes, spine, Boxtree.bfCount()))) {
+            base = at;
+        }
+        while (c < Boxtree.bxAt(boxes, spine, Boxtree.bfCount())) {
+            int unit = Boxtree.bxKid(boxes, kids, spine, c);
+            int idx = 0;
+            int ahead = 0;
+            Port.cellsDrop(stack, 0);
+            if ((unit >= 0) && (unit < nb)) {
+                Port.cellsPush(stack, unit);
+                // A unit the page has not begun: after the token's, or the
+                // token's own where the page begins it whole.
+                if ((c > base) || ((c == base) && (Blocklayout.blTokenAt(tokens, unit) == Fragment.frComplete()))) {
+                    ahead = 1;
+                }
+            }
+            while (Port.cellsLen(stack) > 0) {
+                int top = Port.cellsLen(stack) - 1;
+                int x = Port.cellsAt(stack, top);
+                int t = Blocklayout.blTokenAt(tokens, x);
+                int k = Boxtree.bxAt(boxes, x, Boxtree.bfCount()) - 1;
+                Port.cellsDrop(stack, top);
+                Port.cellsSet(seen, x, 1);
+                if ((plPfWaiting(t) == 1) || ((ahead == 1) && (t == Fragment.frPfPlaced()))) {
+                    count += 1;
+                    h = plTokMix(h, c - base);
+                    h = plTokMix(h, idx);
+                    h = plTokMix(h, t);
+                }
+                idx += 1;
+                while (k >= 0) {
+                    int kid = Boxtree.bxKid(boxes, kids, x, k);
+                    if ((kid >= 0) && (kid < nb)) {
+                        Port.cellsPush(stack, kid);
+                    }
+                    k -= 1;
+                }
+            }
+            c += 1;
+        }
+        while (i < nb) {
+            if ((Port.cellsAt(seen, i) == 0) && (plPfWaiting(Blocklayout.blTokenAt(tokens, i)) == 1)) {
+                count = -1;
+            }
+            i += 1;
+        }
+        Port.cellsPush(out, count);
+        if (count <= 0) {
+            Port.cellsPush(out, 0);
+        } else {
+            Port.cellsPush(out, h);
+        }
+        return 0;
+    }
     public static int plTokenNotes(int pending, int partial, int cell, int consumed, Port.Cells out) {
         // Push the footnote queue of the page `pl-token-push` recorded:
         // the called notes not yet placed whole, and their digest.
@@ -1066,9 +1140,13 @@ final class Pull {
         }
         return at + 4;
     }
+    public static int plRecPfloats(Port.Cells splits, int at) {
+        // Where the record at `at` keeps its page-float queue (D1934).
+        return plRecFloats(splits, at) + 2;
+    }
     public static int plRecNotes(Port.Cells splits, int at) {
         // Where the record at `at` keeps its footnote queue (D1924).
-        return plRecFloats(splits, at) + 2;
+        return plRecPfloats(splits, at) + 2;
     }
     public static int plRecNext(Port.Cells splits, int at) {
         // The record after the one at `at`.
@@ -1138,6 +1216,14 @@ final class Pull {
         if (Port.cellsAt(splits, na + 1) != Port.cellsAt(st, 94)) {
             return 0;
         }
+        // EW7 (d) (D1934): and the same page floats waiting.
+        int pa = plRecPfloats(splits, rec);
+        if (Port.cellsAt(splits, pa) != Port.cellsAt(st, 140)) {
+            return 0;
+        }
+        if (Port.cellsAt(splits, pa + 1) != Port.cellsAt(st, 141)) {
+            return 0;
+        }
         return 1;
     }
     public static int plTokCarry(Port.Cells st, Port.Cells splits, int rec, int unit) {
@@ -1159,6 +1245,9 @@ final class Pull {
         int na = plRecNotes(splits, rec);
         Port.cellsSet(st, 95, Port.cellsAt(splits, na));
         Port.cellsSet(st, 96, Port.cellsAt(splits, na + 1));
+        int pa = plRecPfloats(splits, rec);
+        Port.cellsSet(st, 142, Port.cellsAt(splits, pa));
+        Port.cellsSet(st, 143, Port.cellsAt(splits, pa + 1));
         return 0;
     }
     public static int plTokenMismatch() {
@@ -1582,6 +1671,8 @@ final class Pull {
                 int floats = Port.cellsAt(splits, fat);
                 int nat = plRecNotes(splits, k);
                 int queued = Port.cellsAt(splits, nat);
+                int pat = plRecPfloats(splits, k);
+                int pwait = Port.cellsAt(splits, pat);
                 if ((at >= 0) && (p > 0)) {
                     u = Port.cellsAt(ofbox, Boxtree.bxKid(boxes, kids, sb, at));
                 }
@@ -1611,6 +1702,14 @@ final class Pull {
                 if ((depth == 0) && (queued > 0)) {
                     depth = plTokFloated();
                 }
+                // EW7 (d) (D1934): and so is a page float an earlier page
+                // anchored that still waits for a page: an edge only where none does.
+                if (pwait < 0) {
+                    depth = -1;
+                }
+                if ((depth == 0) && (pwait > 0)) {
+                    depth = plTokFloated();
+                }
                 if ((depth == 0) && (u >= prefix)) {
                     if ((p > anchor) && (p <= lastFinal)) {
                         if (p > start) {
@@ -1634,7 +1733,7 @@ final class Pull {
                 // EW9 by the token (D1909): a page inside a unit is no cut where
                 // a box would write links on both sides of it (`pl-link-split`).
                 if ((depth > 0) || (depth == plTokFloated())) {
-                    if (plLinkSplit(boxes, kids, splits, k, sb, floats, lbox) == 1) {
+                    if (plLinkSplit(boxes, kids, splits, k, sb, floats + pwait, lbox) == 1) {
                         depth = -1;
                     }
                 }
@@ -1767,6 +1866,10 @@ final class Pull {
         int q1 = Port.cellsAt(st, 96);
         Port.cellsSet(st, 93, q0);
         Port.cellsSet(st, 94, q1);
+        int p0 = Port.cellsAt(st, 142);
+        int p1 = Port.cellsAt(st, 143);
+        Port.cellsSet(st, 140, p0);
+        Port.cellsSet(st, 141, p1);
         int kc = 97;
         while (kc < 102) {
             int cv = Port.cellsAt(st, kc + 5);

@@ -19327,6 +19327,149 @@ pub(crate) fn bl_cp_place(mut frags: &mut crate::port::Cells, mut links: &mut cr
     bl_buffer(kidbuf, f, x, at);
     return f;
 }
+pub(crate) fn bl_pf_present(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, frag: i32) -> i32 {
+    // D1935: mark every box with a row in `frag`'s subtree.
+    let r#box: i32 = fr_at(frags, frag, ff_box());
+    let first: i32 = fr_at(frags, frag, ff_first());
+    let total: i32 = fr_at(frags, frag, ff_count());
+    let mut k: i32 = 0;
+    if (r#box >= 0) && (r#box < crate::port::cells_len(seen)) {
+        crate::port::cells_set(seen, r#box, 1);
+    }
+    while k < total {
+        let child: i32 = fl_at(links, first + k, fl_frag());
+        // Bound to a local: Rust refuses `links` borrowed twice in one call (E0499).
+        bl_pf_present(frags, links, seen, child);
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_pf_frag_of(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, frag: i32, r#box: i32) -> i32 {
+    // D1935: the first row of `box` in `frag`'s subtree, or -1.
+    if fr_at(frags, frag, ff_box()) == r#box {
+        return frag;
+    }
+    let first: i32 = fr_at(frags, frag, ff_first());
+    let total: i32 = fr_at(frags, frag, ff_count());
+    let mut k: i32 = 0;
+    while k < total {
+        let child: i32 = fl_at(links, first + k, fl_frag());
+        let found: i32 = bl_pf_frag_of(frags, links, child, r#box);
+        if found >= 0 {
+            return found;
+        }
+        k += 1;
+    }
+    return -1;
+}
+pub(crate) fn bl_pf_before(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, flow: i32, b: i32) -> i32 {
+    // D1935: 1 when the flow `flow` reached page float `b`'s anchor -- its
+    // parent's row there finished, or stopped at a later child. The float
+    // is laid out as absent beside its own reservation (`fr-pf-placed`), so
+    // no row of it says so; a parent split some other way answers 1.
+    if fr_at(frags, flow, ff_break()) == fr_complete() {
+        return 1;
+    }
+    let n: i32 = bx_count(boxes);
+    let mut parent: i32 = -1;
+    let mut at: i32 = -1;
+    let mut x: i32 = 0;
+    while (x < n) && (parent < 0) {
+        let mut j: i32 = 0;
+        let count: i32 = bx_at(boxes, x, bf_count());
+        while j < count {
+            if bx_kid(boxes, kids, x, j) == b {
+                parent = x;
+                at = j;
+                j = count;
+            }
+            j += 1;
+        }
+        x += 1;
+    }
+    if parent < 0 {
+        return 1;
+    }
+    let f: i32 = bl_pf_frag_of(frags, links, flow, parent);
+    if f < 0 {
+        return 0;
+    }
+    let k: i32 = fr_at(frags, f, ff_break());
+    if k == fr_complete() {
+        return 1;
+    }
+    if k < 0 {
+        return 0;
+    }
+    if k >= bl_split_base() {
+        return 1;
+    }
+    if at < k {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_pf_absent(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, mut anchors: &mut crate::port::Cells, mut late: &mut crate::port::Cells, owners: &mut crate::port::Cells, waits: &mut crate::port::Cells, flow: i32) -> i32 {
+    // D1935: of the floats the plan took for an anchor the flow `flow` did
+    // not reach (`bl-pf-before`), the last in document order loses its
+    // anchor in this frame (`late` keeps its side): the floats are placed
+    // in document order (css-page-floats-3 8), so the latest gives way
+    // first. Answers 1, or 0 where every anchor was reached.
+    let mut k: i32 = 0;
+    let mut last: i32 = -1;
+    while k < crate::port::cells_len(owners) {
+        let b: i32 = crate::port::cells_at(owners, k);
+        if crate::port::cells_at(anchors, b) > 0 {
+            if (last < 0) || (bx_rank(boxes, b) > bx_rank(boxes, last)) {
+                if bl_pf_before(boxes, kids, frags, links, flow, b) == 0 {
+                    last = b;
+                }
+            }
+        }
+        k += 1;
+    }
+    k = 0;
+    while k < crate::port::cells_len(waits) {
+        let b: i32 = crate::port::cells_at(waits, k);
+        if crate::port::cells_at(anchors, b) > 0 {
+            if (last < 0) || (bx_rank(boxes, b) > bx_rank(boxes, last)) {
+                if bl_pf_before(boxes, kids, frags, links, flow, b) == 0 {
+                    last = b;
+                }
+            }
+        }
+        k += 2;
+    }
+    if last < 0 {
+        return 0;
+    }
+    crate::port::cells_set(late, last, crate::port::cells_at(anchors, last));
+    crate::port::cells_set(anchors, last, 0);
+    return 1;
+}
+pub(crate) fn bl_pf_late(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, late: &mut crate::port::Cells, mut waits: &mut crate::port::Cells, flow: i32, n: i32) -> i32 {
+    // D1935: a float whose anchor `bl-pf-absent` took, and which the
+    // flow `flow` places after all, waits for the next page's top or
+    // foot (its marker in `waits`), as one this page had no room for.
+    let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut k: i32 = 0;
+    let mut added: i32 = 0;
+    crate::port::cells_fill(seen, n, 0);
+    bl_pf_present(frags, links, seen, flow);
+    while k < n {
+        if (crate::port::cells_at(late, k) > 0) && (crate::port::cells_at(seen, k) == 1) {
+            crate::port::cells_push(waits, k);
+            if (crate::port::cells_at(late, k) - 1) == pf_block_end() {
+                crate::port::cells_push(waits, fr_pf_deferred_end());
+            } else {
+                crate::port::cells_push(waits, fr_pf_deferred_start());
+            }
+            added += 1;
+        }
+        k += 1;
+    }
+    return added;
+}
 pub fn bl_layout_frame(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, next_room: i32, kind: i32, mode: i32, dir: i32) -> i32 {
     let n: i32 = bx_count(boxes);
     let base: i32 = bl_pf_metadata(brk, n);
@@ -19394,6 +19537,10 @@ pub fn bl_layout_frame(mut frags: &mut crate::port::Cells, mut links: &mut crate
     }
     let mut pass: i32 = 0;
     let mut answer: i32 = -1;
+    let late: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut tries: i32 = 0;
+    let mut nlate: i32 = 0;
+    crate::port::cells_fill(late, n, 0);
     while pass < 2 {
         let original: i32 = bl_tok_open(tokens, boxes);
         let undo: i32 = crate::port::cells_len(tokens);
@@ -19423,7 +19570,7 @@ pub fn bl_layout_frame(mut frags: &mut crate::port::Cells, mut links: &mut crate
         // last container, so a float waiting past it is placed
         // in it (5.1's clamp, and `last`) -- the frame is laid
         // out again with those floats its own.
-        if (pass == 0) && ((crate::port::cells_len(waits) > 0) && (fr_at(frags, flow, ff_break()) == fr_complete())) {
+        if (pass == 0) && ((crate::port::cells_len(waits) > (nlate * 2)) && (fr_at(frags, flow, ff_break()) == fr_complete())) {
             crate::port::cells_drop(frags, mark_frags);
             crate::port::cells_drop(links, mark_links);
             crate::port::cells_drop(results, mark_results);
@@ -19435,11 +19582,71 @@ pub fn bl_layout_frame(mut frags: &mut crate::port::Cells, mut links: &mut crate
             crate::port::cells_drop(reservations, 0);
             crate::port::cells_drop(positions, 0);
             crate::port::cells_drop(waits, 0);
+            nlate = 0;
             bl_pf_plan(anchors, brk, tokens, base, kind, frame_inline, room, boxes, kids, facts, model, lines, intr, heights, mode, dir, owners, floats, reservations, positions, waits, 1);
+            if crate::port::cells_len(reservations) == 0 {
+                crate::port::cells_push(reservations, room);
+                crate::port::cells_push(reservations, 0);
+                crate::port::cells_push(reservations, 0);
+            }
             pass = 1;
         } else {
-            answer = bl_pf_frame_output(frags, links, results, struts, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, intr, heights, owners, floats, positions, waits, flow, top, frame_inline, room, retry_room, inline_origin, frame_dir, mode, dir);
-            pass = 2;
+            // D1935: A FLOAT IS PLACED ONLY IN ITS ANCHOR'S CONTAINER
+            // (css-page-floats-3 8 searches forward, never back). The
+            // plan took the anchors the probe placed, which takes no
+            // room for the floats; the flow beside them can stop
+            // earlier, or move the anchor's box whole to the next
+            // page, and the floats stayed placed here, ahead of their
+            // anchors (FOUND by D1934's blockdoc pfloat: pages of
+            // floats alone, their text on the pages after). Those
+            // anchors go, the latest first, and the frame is planned
+            // again, at most once a box (each round takes one anchor
+            // and none comes back); one the flow places after all
+            // once it went waits for the next page (`bl-pf-late`).
+            if tries < n {
+                if bl_pf_absent(boxes, kids, frags, links, anchors, late, owners, waits, flow) > 0 {
+                    crate::port::cells_drop(frags, mark_frags);
+                    crate::port::cells_drop(links, mark_links);
+                    crate::port::cells_drop(results, mark_results);
+                    crate::port::cells_drop(struts, mark_struts);
+                    crate::port::cells_drop(kidbuf, mark_buf);
+                    crate::port::cells_drop(flts, mark_floats);
+                    crate::port::cells_drop(owners, 0);
+                    crate::port::cells_drop(floats, 0);
+                    crate::port::cells_drop(reservations, 0);
+                    crate::port::cells_drop(positions, 0);
+                    crate::port::cells_drop(waits, 0);
+                    nlate = 0;
+                    bl_pf_plan(anchors, brk, tokens, base, kind, frame_inline, room, boxes, kids, facts, model, lines, intr, heights, mode, dir, owners, floats, reservations, positions, waits, pass);
+                    if crate::port::cells_len(reservations) == 0 {
+                        crate::port::cells_push(reservations, room);
+                        crate::port::cells_push(reservations, 0);
+                        crate::port::cells_push(reservations, 0);
+                    }
+                    tries += 1;
+                } else {
+                    // A float that waits lays out no anchor here: the flow
+                    // again with those `bl-pf-late` adds (`fr-pf-placed` beside it).
+                    let added: i32 = bl_pf_late(frags, links, late, waits, flow, n);
+                    nlate += added;
+                    if added > 0 {
+                        crate::port::cells_drop(frags, mark_frags);
+                        crate::port::cells_drop(links, mark_links);
+                        crate::port::cells_drop(results, mark_results);
+                        crate::port::cells_drop(struts, mark_struts);
+                        crate::port::cells_drop(kidbuf, mark_buf);
+                        crate::port::cells_drop(flts, mark_floats);
+                        tries += 1;
+                    } else {
+                        answer = bl_pf_frame_output(frags, links, results, struts, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, intr, heights, owners, floats, positions, waits, flow, top, frame_inline, room, retry_room, inline_origin, frame_dir, mode, dir);
+                        pass = 2;
+                    }
+                }
+            } else {
+                bl_pf_late(frags, links, late, waits, flow, n);
+                answer = bl_pf_frame_output(frags, links, results, struts, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, intr, heights, owners, floats, positions, waits, flow, top, frame_inline, room, retry_room, inline_origin, frame_dir, mode, dir);
+                pass = 2;
+            }
         }
     }
     return answer;
@@ -19454,6 +19661,10 @@ pub(crate) fn bl_pf_anchor_action(brk: &mut crate::port::Cells, tokens: &mut cra
     let r#ref: i32 = bl_pf_style_at(brk, base, kid, 0);
     if r#ref == 0 {
         return 0;
+    }
+    // EW7 (d) (D1934): a window's dropped page float is laid out as if absent.
+    if r#ref == pf_style_dropped() {
+        return 2;
     }
     if r#ref == 2 {
         if (bl_frame_flags(tokens, bx_count(boxes)) & 4) == 4 {
@@ -20071,6 +20282,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                         crate::port::cells_drop(links, lmark);
                         crate::port::cells_drop(kidbuf, bmark);
                         crate::port::cells_drop(flts, qmark);
+                        broke = 0;
                         retreat = bl_retreat_to(boxes, kids, brk, r#box, cands, bl_resume(tokens, r#box), k, kind);
                         if retreat < k {
                             if upto < 0 {

@@ -309,6 +309,10 @@ func PfStyleDeferLast() int32 {
 	return -1
 }
 
+func PfStyleDropped() int32 {
+	return 9
+}
+
 func pfNearEdge(gap int32, reach int32) int32 {
 	// The distance from the natural border edge may have either sign.
 	if reach >= 0 {

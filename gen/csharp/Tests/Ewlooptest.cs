@@ -676,6 +676,18 @@ public static class Ewlooptest {
         Port.AssertEq(Port.CellsAt(st, 99), 7, "the previous note's document value");
         Port.AssertEq(Port.CellsAt(st, 100), 1, "a reset pending");
         Port.AssertEq(Port.CellsAt(st, 101), 5, "to 5");
+        // EW7 (d) (D1934): and the page-float queue (142, 143 to 140, 141).
+        Pull.PlPushUnit(st, 7);
+        Pull.PlPushUnit(st, 8);
+        Port.CellsSet(st, 5, 0);
+        Port.CellsSet(st, 6, 2);
+        Port.CellsSet(st, 7, 1);
+        Port.CellsSet(st, 50, 1);
+        Port.CellsSet(st, 142, 2);
+        Port.CellsSet(st, 143, 5678);
+        Pull.PlUnitAdvance(st, 0);
+        Port.AssertEq(Port.CellsAt(st, 140), 2, "the carried count of waiting page floats");
+        Port.AssertEq(Port.CellsAt(st, 141), 5678, "and their digest");
     }
     internal static int FtTree(Port.Cells boxes, Port.Cells kids, Port.Cells lines, Port.Cells tokens, int lead) {
         int nb = lead + 7;
@@ -1051,6 +1063,71 @@ public static class Ewlooptest {
         Port.CellsSet(pb, 4, -1);
         Port.AssertEq(Pull.PlBaseCheck(st, pb, 3), 1, "a window from the document's start numbers as the document");
         Port.AssertEq(Pull.PlBaseCheck(st, Port.NewCells(), 3), 1, "and a render with no base holds");
+    }
+    internal static int PqState(int lead, int b1, int b2, int outside, int atB, int want) {
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells kids = Port.NewCells();
+        Port.Cells lines = Port.NewCells();
+        Port.Cells tokens = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        FtTree(boxes, kids, lines, tokens, lead);
+        if (atB == 1) {
+            Port.CellsSet(tokens, 0, lead + 1);
+            Port.CellsSet(tokens, lead + 2, 1);
+        } else {
+            Port.CellsSet(tokens, 0, lead + 2);
+        }
+        Port.CellsSet(tokens, lead + 4, b1);
+        Port.CellsSet(tokens, lead + 5, b2);
+        Port.CellsSet(tokens, lead + 6, outside);
+        Pull.PlTokenPfloats(boxes, kids, tokens, 0, @out);
+        if (Port.CellsLen(@out) != 2) {
+            return -100;
+        }
+        return Port.CellsAt(@out, want);
+    }
+    internal static int PqC(int lead, int cmark, int want) {
+        // The page begins B whole (the spine's token at B, B's own cell
+        // `fr-complete`) and B1's cell is `cmark`.
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells kids = Port.NewCells();
+        Port.Cells lines = Port.NewCells();
+        Port.Cells tokens = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        FtTree(boxes, kids, lines, tokens, lead);
+        Port.CellsSet(tokens, 0, lead + 1);
+        Port.CellsSet(tokens, lead + 4, cmark);
+        Pull.PlTokenPfloats(boxes, kids, tokens, 0, @out);
+        return Port.CellsAt(@out, want);
+    }
+    [Xunit.Fact]
+    public static void TestThePageFloatQueueIsEveryFloatStillWaitingInEveryWindow() {
+        int c = Fragment.FrComplete();
+        int s = Fragment.FrPfDeferredStart();
+        int e = Fragment.FrPfDeferredEnd();
+        int p = Fragment.FrPfPlaced();
+        int w1 = Fragment.FrPfWait(0, 1);
+        int w2 = Fragment.FrPfWait(0, 2);
+        Port.AssertEq(PqState(0, c, c, c, 0, 0), 0, "nothing waits");
+        Port.AssertEq(PqState(0, c, c, c, 0, 1), 0, "and no digest");
+        Port.AssertEq(PqState(0, p, p, c, 0, 0), 0, "a float placed waits for nothing");
+        Port.AssertEq(PqState(0, s, c, c, 0, 0), 1, "one deferred to the next page's top");
+        Port.AssertEq(PqState(0, s, e, c, 0, 0), 2, "and one to its foot");
+        Port.AssertEq(PqState(0, w1, c, c, 0, 0), 1, "one a float-defer holds back");
+        Port.AssertEq(PqState(0, s, c, c, 1, 0), 1, "the page inside the unit as at its edge");
+        Port.AssertEq(PqState(2, s, e, c, 0, 1), PqState(0, s, e, c, 0, 1), "the same digest in a window that holds two units more");
+        Port.AssertEq(FtDiffer(PqState(0, s, c, c, 0, 1), PqState(0, e, c, c, 0, 1)), 1, "the top's float and the foot's differ");
+        Port.AssertEq(FtDiffer(PqState(0, w1, c, c, 0, 1), PqState(0, w2, c, c, 0, 1)), 1, "a page more to wait, another digest");
+        Port.AssertEq(FtDiffer(PqState(0, s, c, c, 0, 1), PqState(0, c, s, c, 0, 1)), 1, "another float waiting, another digest");
+        Port.AssertEq(PqState(0, c, c, s, 0, 0), -1, "one waiting outside the spine's units: no window names it");
+        Port.AssertEq(PqState(0, c, c, p, 0, 0), 0, "one placed there is none");
+        // A float placed ahead of its anchor's unit: B begun whole at the
+        // page (`at-b` 0, the page begins C, after B: B is behind it) or not.
+        Port.AssertEq(PqState(0, p, c, c, 1, 0), 0, "placed in the unit the page resumes inside: behind the page");
+        Port.AssertEq(PqState(0, p, c, c, 0, 0), 0, "placed in a unit before the page's");
+        Port.AssertEq(PqC(0, p, 0), 1, "placed in the unit the page begins whole: ahead of its anchor");
+        Port.AssertEq(FtDiffer(PqC(0, p, 1), 0), 1, "and its digest is no empty queue's");
+        Port.AssertEq(FtDiffer(PqC(0, p, 1), PqC(0, s, 1)), 1, "placed or waiting differ");
     }
     internal static int TnAt(int pending, int partial, int cell, int used, int want) {
         Port.Cells @out = Port.NewCells();

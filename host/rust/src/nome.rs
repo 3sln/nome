@@ -7459,6 +7459,12 @@ impl Document {
         }
         let r = self.ew_value(rows, el, "float-reference");
         if r == "page" || r == "column" { b |= ew::eb_page_float(); }
+        // EW7 (d) (D1934): an authored `float-defer` holds a page float back
+        // N pages, N past the last page the last (css-page-floats-3 5.1): a
+        // window whose flow ends sooner places it otherwise, on a page it may
+        // keep. `eb-flow`, a reason anywhere.
+        let fd = self.ew_value(rows, el, "float-defer");
+        if !fd.is_empty() && fd != "none" && fd != "0" { b |= ew::eb_flow(); }
         // EW7 (D1899, D1900): `string-set` and bookmarks cross a cut (the
         // named strings' exit values, the outline's records by window): no
         // reason; a running element still is.
@@ -7542,9 +7548,9 @@ impl Document {
     }
 }
 
-const EW_PROPS: [&str; 16] = ["position", "transform", "float", "float-reference",
+const EW_PROPS: [&str; 17] = ["position", "transform", "float", "float-reference",
     "content", "container-type", "page", "break-before", "break-after", "column-count", "column-width",
-    "max-lines", "continue", "margin-top", "overflow-x", "overflow-y"];
+    "max-lines", "continue", "margin-top", "overflow-x", "overflow-y", "float-defer"];
 
 /// CSS escapes decoded (css-syntax-3 4.3.7): up to six hex digits and one
 /// white space after them, or the next character itself.

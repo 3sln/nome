@@ -15,14 +15,14 @@
                                pl-token-push pl-tok-depth pl-tok-inside pl-tok-unforced pl-tok-forced
                                pl-token-floats pl-link-split pl-set-plain pl-page-base pl-base-anchor pl-prog pl-doc-prog
                                pl-base-check pl-spine-path pl-groups-anchor pl-groups-out pl-insets-refused
-                               pl-base-missed pl-token-notes]]
+                               pl-base-missed pl-token-notes pl-token-pfloats]]
             [nome.round :refer [rd-page-right]]
             [nome.pageref :refer [xp-footnote-values xp-footnote-values-from xp-footnote-carry]]
             [nome.footnote :refer [fn-record fn-record-stride]]
             [nome.dom :refer [new-node nk-element]]
             [nome.boxtree :refer [box-stride bf-outer bf-first bf-count]]
             [nome.display :refer [ot-block]]
-            [nome.fragment :refer [fr-complete fr-deferred]]
+            [nome.fragment :refer [fr-complete fr-deferred fr-pf-deferred-start fr-pf-deferred-end fr-pf-placed fr-pf-wait]]
             [nome.breaks :refer [bk-page bk-resume bk-auto bk-forces bk-combine bk-type-page bk-type-column]]
             [nome.breakprop :refer [pr-target]]
             [nome.blocklayout :refer [bl-stride bl-before bl-lines-stride bl-consumed-cell]]
@@ -535,7 +535,14 @@
     (assert-eq (cells-at st 98) 17 "its running value")
     (assert-eq (cells-at st 99) 7 "the previous note's document value")
     (assert-eq (cells-at st 100) 1 "a reset pending")
-    (assert-eq (cells-at st 101) 5 "to 5")))
+    (assert-eq (cells-at st 101) 5 "to 5")
+    (comment "EW7 (d) (D1934): and the page-float queue (142, 143 to 140, 141).")
+    (pl-push-unit st 7) (pl-push-unit st 8)
+    (cells-set st 5 0) (cells-set st 6 2) (cells-set st 7 1) (cells-set st 50 1)
+    (cells-set st 142 2) (cells-set st 143 5678)
+    (pl-unit-advance st 0)
+    (assert-eq (cells-at st 140) 2 "the carried count of waiting page floats")
+    (assert-eq (cells-at st 141) 5678 "and their digest")))
 
 ;; EW7 (c) (D1908): THE FLOAT STATE A PAGE STARTS WITH. A spine (box 0) of
 ;; `lead` empty units, then A, B (B1, B2) and C; one more box outside the
@@ -795,6 +802,65 @@
     (cells-set pb 4 -1)
     (assert-eq (pl-base-check st pb 3) 1 "a window from the document's start numbers as the document")
     (assert-eq (pl-base-check st (new-cells) 3) 1 "and a render with no base holds")))
+;; EW7 (d) (D1934): THE PAGE-FLOAT QUEUE A PAGE STARTS WITH
+;; (`pl-token-pfloats`), over `ft-tree`'s boxes: B1 (lead + 4) and B2 (lead +
+;; 5) inside unit B, the box outside the spine (lead + 6). Each case sets B1's
+;; and the outside box's cells; `at-b` 1 puts the page's token inside B.
+(defn ^I32 pq-state [^I32 lead ^I32 b1 ^I32 b2 ^I32 outside ^I32 at-b ^I32 want]
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells lines (new-cells)
+        ^Cells tokens (new-cells) ^Cells out (new-cells)]
+    (ft-tree boxes kids lines tokens lead)
+    (if (== at-b 1)
+      (do (cells-set tokens 0 (+ lead 1)) (cells-set tokens (+ lead 2) 1))
+      (cells-set tokens 0 (+ lead 2)))
+    (cells-set tokens (+ lead 4) b1)
+    (cells-set tokens (+ lead 5) b2)
+    (cells-set tokens (+ lead 6) outside)
+    (pl-token-pfloats boxes kids tokens 0 out)
+    (if (!= (cells-len out) 2) (return -100))
+    (return (cells-at out want))))
+
+(defn ^I32 pq-c [^I32 lead ^I32 cmark ^I32 want]
+  (comment "The page begins B whole (the spine's token at B, B's own cell")
+  (comment "`fr-complete`) and B1's cell is `cmark`.")
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells lines (new-cells)
+        ^Cells tokens (new-cells) ^Cells out (new-cells)]
+    (ft-tree boxes kids lines tokens lead)
+    (cells-set tokens 0 (+ lead 1))
+    (cells-set tokens (+ lead 4) cmark)
+    (pl-token-pfloats boxes kids tokens 0 out)
+    (return (cells-at out want))))
+
+(deftest test-the-page-float-queue-is-every-float-still-waiting-in-every-window
+  (let [^I32 c (fr-complete) ^I32 s (fr-pf-deferred-start) ^I32 e (fr-pf-deferred-end)
+        ^I32 p (fr-pf-placed) ^I32 w1 (fr-pf-wait 0 1) ^I32 w2 (fr-pf-wait 0 2)]
+    (assert-eq (pq-state 0 c c c 0 0) 0 "nothing waits")
+    (assert-eq (pq-state 0 c c c 0 1) 0 "and no digest")
+    (assert-eq (pq-state 0 p p c 0 0) 0 "a float placed waits for nothing")
+    (assert-eq (pq-state 0 s c c 0 0) 1 "one deferred to the next page's top")
+    (assert-eq (pq-state 0 s e c 0 0) 2 "and one to its foot")
+    (assert-eq (pq-state 0 w1 c c 0 0) 1 "one a float-defer holds back")
+    (assert-eq (pq-state 0 s c c 1 0) 1 "the page inside the unit as at its edge")
+    (assert-eq (pq-state 2 s e c 0 1) (pq-state 0 s e c 0 1)
+               "the same digest in a window that holds two units more")
+    (assert-eq (ft-differ (pq-state 0 s c c 0 1) (pq-state 0 e c c 0 1)) 1
+               "the top's float and the foot's differ")
+    (assert-eq (ft-differ (pq-state 0 w1 c c 0 1) (pq-state 0 w2 c c 0 1)) 1
+               "a page more to wait, another digest")
+    (assert-eq (ft-differ (pq-state 0 s c c 0 1) (pq-state 0 c s c 0 1)) 1
+               "another float waiting, another digest")
+    (assert-eq (pq-state 0 c c s 0 0) -1 "one waiting outside the spine's units: no window names it")
+    (assert-eq (pq-state 0 c c p 0 0) 0 "one placed there is none")
+    (comment "A float placed ahead of its anchor's unit: B begun whole at the")
+    (comment "page (`at-b` 0, the page begins C, after B: B is behind it) or not.")
+    (assert-eq (pq-state 0 p c c 1 0) 0 "placed in the unit the page resumes inside: behind the page")
+    (assert-eq (pq-state 0 p c c 0 0) 0 "placed in a unit before the page's")
+    (assert-eq (pq-c 0 p 0) 1 "placed in the unit the page begins whole: ahead of its anchor")
+    (assert-eq (ft-differ (pq-c 0 p 1) 0) 1 "and its digest is no empty queue's")
+    (assert-eq (ft-differ (pq-c 0 p 1) (pq-c 0 s 1)) 1 "placed or waiting differ")))
+
+
+
 ;; EW7 (e) (D1924): THE FOOTNOTE QUEUE A PAGE STARTS WITH (`pl-token-notes`):
 ;; the count of called notes not yet placed whole, and a digest of where the
 ;; first of them resumes. An empty queue is (0, 0) whatever the cells.

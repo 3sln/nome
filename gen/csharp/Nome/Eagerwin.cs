@@ -603,7 +603,7 @@ internal static class Eagerwin {
         return 4;
     }
     public static int EwUnitCarried() {
-        return ErFloat() | ErFootnote();
+        return ErFloat() | (ErFootnote() | ErPageFloat());
     }
     public static int EwUnitPaged() {
         return ErPage();

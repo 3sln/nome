@@ -366,25 +366,46 @@
     (assert-eq (cells-at units2 (+ (* 7 (ew-unit-stride)) 2)) 0 "unit 7's own")
     (assert-eq (ew-admits out2) 1 "admitted")))
 
-(defn ^I32 note-doc [^:mut ^Cells tt ^I32 side-note]
-  (comment "`float-doc`'s shape with a footnote (`eb-footnote`) in main's")
+(defn ^I32 bits-doc [^:mut ^Cells tt ^I32 side-note ^I32 bits]
+  (comment "`float-doc`'s shape with a box of `bits` (a footnote, a page float) in main's")
   (comment "eighth block, and one in the block beside main where `side-note` is")
   (comment "1. Answers main.")
   (let [^I32 html (ew-push tt -1 (ec-block) 0 0) ^I32 body (ew-push tt html (ec-block) 0 0)
         ^:mut ^I32 b 0]
     (let [^I32 side (ew-push tt body (ec-block) 0 0)]
       (if (== side-note 1)
-        (let [^I32 n (ew-push tt side (ec-block) (eb-footnote) 0)] (ew-push tt n (ec-text) 0 30)))
+        (let [^I32 n (ew-push tt side (ec-block) bits 0)] (ew-push tt n (ec-text) 0 30)))
       (ew-push tt side (ec-text) 0 40))
     (let [^I32 main (ew-push tt body (ec-block) 0 0)]
       (while (< b 40)
         (let [^I32 p (ew-push tt main (ec-block) 0 0)]
           (ew-push tt p (ec-text) 0 300)
           (if (== b 7)
-            (let [^I32 n (ew-push tt p (ec-block) (eb-footnote) 0)] (ew-push tt n (ec-text) 0 50)))
+            (let [^I32 n (ew-push tt p (ec-block) bits 0)] (ew-push tt n (ec-text) 0 50)))
           (set b (+ b 1))))
       (ew-close tt)
       (return main))))
+
+(defn ^I32 note-doc [^:mut ^Cells tt ^I32 side-note]
+  (return (bits-doc tt side-note (eb-footnote))))
+
+(deftest test-a-page-float-is-carried-in-a-unit-and-not-in-the-skeleton
+  (comment "EW7 (d) (D1934): a page float in one of main's units is no reason:")
+  (comment "the window holding its anchor lays it out, a cut is taken only where")
+  (comment "the next window reaches the same page floats waiting; one beside main")
+  (comment "is the skeleton's, laid out in every window: `er-page-float` there,")
+  (comment "and the document stays whole.")
+  (let [^Cells tt (new-cells) ^Cells sums (new-cells) ^Cells units (new-cells) ^Cells skel (new-cells)
+        ^Cells out (new-cells) ^I32 main (bits-doc tt 0 (eb-page-float))]
+    (assert-eq (census tt sums units skel out 0 10000 0) main "the spine is main")
+    (assert-eq (cells-at out 0) 0 "no unit reason: unit 7's page float is carried")
+    (assert-eq (ew-admits out) 1 "admitted"))
+  (let [^Cells t2 (new-cells) ^Cells sums2 (new-cells) ^Cells units2 (new-cells) ^Cells skel2 (new-cells)
+        ^Cells out2 (new-cells) ^I32 main2 (bits-doc t2 1 (eb-page-float))]
+    (assert-eq (census t2 sums2 units2 skel2 out2 0 10000 0) main2 "the spine is main")
+    (assert-eq (cells-at out2 0) 0 "unit 7's page float is still carried")
+    (assert-eq (cells-at out2 1) (er-page-float) "the skeleton's page float is a reason")
+    (assert-eq (ew-admits out2) 0 "so the document stays whole")))
 
 (deftest test-a-footnote-is-carried-in-a-unit-and-not-in-the-skeleton
   (comment "EW7 (e) (D1924): a footnote in one of main's units is no reason: the")
@@ -408,7 +429,7 @@
 (deftest test-each-feature-reason-fires-in-its-unit-alone
   (assert-eq (feature (eb-forward) 3) (er-forward) "counter(pages) or target-*() in content")
   (assert-eq (feature (eb-link) 3) (er-link) "an internal link")
-  (assert-eq (feature (eb-page-float) 3) (er-page-float) "a page float")
+  (assert-eq (feature (eb-page-float) 3) 0 "a page float is carried in its unit (EW7 (d), D1934)")
   (assert-eq (feature (eb-footnote) 3) 0 "a footnote is carried in its unit (EW7 (e), D1924)")
   (assert-eq (feature (eb-float) 3) 0 "an in-flow float is carried, no page declared (EW7 (c), D1920)")
   (assert-eq (feature (eb-strings) 3) (er-strings) "string-set, running or bookmark")

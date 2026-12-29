@@ -1,0 +1,19 @@
+# D1934/D1935 mutants: each baked into kin (or the Go host), emitted, run on a scratch Go harness
+# (whole: the render's PDF against the unmutated tree's; loop:doc:pages: EwLoopRender against the whole). Red = differs, errs or overflows.
+M1-queue-lost loop:pfloat:1: pages 1: windows 88 err <nil> equal false 
+M1-queue-lost loop:pfloat:2: pages 2: windows 62 err <nil> equal false 
+M1-queue-lost loop:pfloat-notes:1: pages 1: windows 89 err <nil> equal false 
+M2-edge-rule-off loop:pfloat:1: pages 1: windows 0 err nome: a resumed window did not reach its token (reason 9) equal true 
+M2-edge-rule-off loop:pfloat:2: pages 2: windows 0 err nome: a resumed window did not reach its token (reason 9) equal true 
+M2-edge-rule-off loop:pfloat-notes:1: pages 1: windows 0 err nome: a resumed window did not reach its token (reason 9) equal true 
+M3-predecessor-kept loop:pfloat:1: pages 1: windows 0 err nome: a resumed window did not reach its token (reason 9) equal true 
+M3-predecessor-kept loop:pfloat:2: pages 2: windows 0 err nome: a resumed window did not reach its token (reason 9) equal true 
+M3-predecessor-kept loop:pfloat-notes:1: pages 1: windows 0 err nome: a resumed window did not reach its token (reason 9) equal true 
+M3-predecessor-kept loop:pfloat-links:2: pages 2: windows 0 err nome: a resumed window did not reach its token (reason 9) equal true 
+M4-broke-kept whole:crash-min: RED (	/usr/local/go/src/runtime/mgc.go:1217 +0x28)
+M4-broke-kept whole:pfloat: RED (	/usr/local/go/src/runtime/mgc.go:1217 +0x28)
+M5-absent-off whole:d1935: RED (whole ok)
+M5-absent-off whole:pfloat: RED (whole ok)
+M6-link-pfloat-off loop:pfloat-links:1: pages 1: windows 63 err <nil> equal false 
+M6-link-pfloat-off loop:pfloat-links:2: pages 2: windows 48 err <nil> equal true 
+M7-defer-admitted loop:pfloat-defer:1: pages 1: windows 0 err nome: a resumed window did not reach its token (reason 9) equal true

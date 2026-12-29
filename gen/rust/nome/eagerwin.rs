@@ -604,7 +604,7 @@ pub fn ew_reasons_stride() -> i32 {
     return 4;
 }
 pub fn ew_unit_carried() -> i32 {
-    return er_float() | er_footnote();
+    return er_float() | (er_footnote() | er_page_float());
 }
 pub fn ew_unit_paged() -> i32 {
     return er_page();

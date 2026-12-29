@@ -19304,6 +19304,149 @@ final class Blocklayout {
         blBuffer(kidbuf, f, x, at);
         return f;
     }
+    public static int blPfPresent(Port.Cells frags, Port.Cells links, Port.Cells seen, int frag) {
+        // D1935: mark every box with a row in `frag`'s subtree.
+        int box = Fragment.frAt(frags, frag, Fragment.ffBox());
+        int first = Fragment.frAt(frags, frag, Fragment.ffFirst());
+        int total = Fragment.frAt(frags, frag, Fragment.ffCount());
+        int k = 0;
+        if ((box >= 0) && (box < Port.cellsLen(seen))) {
+            Port.cellsSet(seen, box, 1);
+        }
+        while (k < total) {
+            int child = Fragment.flAt(links, first + k, Fragment.flFrag());
+            // Bound to a local: Rust refuses `links` borrowed twice in one call (E0499).
+            blPfPresent(frags, links, seen, child);
+            k += 1;
+        }
+        return 0;
+    }
+    public static int blPfFragOf(Port.Cells frags, Port.Cells links, int frag, int box) {
+        // D1935: the first row of `box` in `frag`'s subtree, or -1.
+        if (Fragment.frAt(frags, frag, Fragment.ffBox()) == box) {
+            return frag;
+        }
+        int first = Fragment.frAt(frags, frag, Fragment.ffFirst());
+        int total = Fragment.frAt(frags, frag, Fragment.ffCount());
+        int k = 0;
+        while (k < total) {
+            int child = Fragment.flAt(links, first + k, Fragment.flFrag());
+            int found = blPfFragOf(frags, links, child, box);
+            if (found >= 0) {
+                return found;
+            }
+            k += 1;
+        }
+        return -1;
+    }
+    public static int blPfBefore(Port.Cells boxes, Port.Cells kids, Port.Cells frags, Port.Cells links, int flow, int b) {
+        // D1935: 1 when the flow `flow` reached page float `b`'s anchor -- its
+        // parent's row there finished, or stopped at a later child. The float
+        // is laid out as absent beside its own reservation (`fr-pf-placed`), so
+        // no row of it says so; a parent split some other way answers 1.
+        if (Fragment.frAt(frags, flow, Fragment.ffBreak()) == Fragment.frComplete()) {
+            return 1;
+        }
+        int n = Boxtree.bxCount(boxes);
+        int parent = -1;
+        int at = -1;
+        int x = 0;
+        while ((x < n) && (parent < 0)) {
+            int j = 0;
+            int count = Boxtree.bxAt(boxes, x, Boxtree.bfCount());
+            while (j < count) {
+                if (Boxtree.bxKid(boxes, kids, x, j) == b) {
+                    parent = x;
+                    at = j;
+                    j = count;
+                }
+                j += 1;
+            }
+            x += 1;
+        }
+        if (parent < 0) {
+            return 1;
+        }
+        int f = blPfFragOf(frags, links, flow, parent);
+        if (f < 0) {
+            return 0;
+        }
+        int k = Fragment.frAt(frags, f, Fragment.ffBreak());
+        if (k == Fragment.frComplete()) {
+            return 1;
+        }
+        if (k < 0) {
+            return 0;
+        }
+        if (k >= blSplitBase()) {
+            return 1;
+        }
+        if (at < k) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int blPfAbsent(Port.Cells boxes, Port.Cells kids, Port.Cells frags, Port.Cells links, Port.Cells anchors, Port.Cells late, Port.Cells owners, Port.Cells waits, int flow) {
+        // D1935: of the floats the plan took for an anchor the flow `flow` did
+        // not reach (`bl-pf-before`), the last in document order loses its
+        // anchor in this frame (`late` keeps its side): the floats are placed
+        // in document order (css-page-floats-3 8), so the latest gives way
+        // first. Answers 1, or 0 where every anchor was reached.
+        int k = 0;
+        int last = -1;
+        while (k < Port.cellsLen(owners)) {
+            int b = Port.cellsAt(owners, k);
+            if (Port.cellsAt(anchors, b) > 0) {
+                if ((last < 0) || (Boxtree.bxRank(boxes, b) > Boxtree.bxRank(boxes, last))) {
+                    if (blPfBefore(boxes, kids, frags, links, flow, b) == 0) {
+                        last = b;
+                    }
+                }
+            }
+            k += 1;
+        }
+        k = 0;
+        while (k < Port.cellsLen(waits)) {
+            int b = Port.cellsAt(waits, k);
+            if (Port.cellsAt(anchors, b) > 0) {
+                if ((last < 0) || (Boxtree.bxRank(boxes, b) > Boxtree.bxRank(boxes, last))) {
+                    if (blPfBefore(boxes, kids, frags, links, flow, b) == 0) {
+                        last = b;
+                    }
+                }
+            }
+            k += 2;
+        }
+        if (last < 0) {
+            return 0;
+        }
+        Port.cellsSet(late, last, Port.cellsAt(anchors, last));
+        Port.cellsSet(anchors, last, 0);
+        return 1;
+    }
+    public static int blPfLate(Port.Cells frags, Port.Cells links, Port.Cells late, Port.Cells waits, int flow, int n) {
+        // D1935: a float whose anchor `bl-pf-absent` took, and which the
+        // flow `flow` places after all, waits for the next page's top or
+        // foot (its marker in `waits`), as one this page had no room for.
+        Port.Cells seen = Port.newCells();
+        int k = 0;
+        int added = 0;
+        Port.cellsFill(seen, n, 0);
+        blPfPresent(frags, links, seen, flow);
+        while (k < n) {
+            if ((Port.cellsAt(late, k) > 0) && (Port.cellsAt(seen, k) == 1)) {
+                Port.cellsPush(waits, k);
+                if ((Port.cellsAt(late, k) - 1) == Pagefloat.pfBlockEnd()) {
+                    Port.cellsPush(waits, Fragment.frPfDeferredEnd());
+                } else {
+                    Port.cellsPush(waits, Fragment.frPfDeferredStart());
+                }
+                added += 1;
+            }
+            k += 1;
+        }
+        return added;
+    }
     public static int blLayoutFrame(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int avail, int room, int nextRoom, int kind, int mode, int dir) {
         int n = Boxtree.bxCount(boxes);
         int base = blPfMetadata(brk, n);
@@ -19371,6 +19514,10 @@ final class Blocklayout {
         }
         int pass = 0;
         int answer = -1;
+        Port.Cells late = Port.newCells();
+        int tries = 0;
+        int nlate = 0;
+        Port.cellsFill(late, n, 0);
         while (pass < 2) {
             int original = blTokOpen(tokens, boxes);
             int undo = Port.cellsLen(tokens);
@@ -19400,7 +19547,7 @@ final class Blocklayout {
             // last container, so a float waiting past it is placed
             // in it (5.1's clamp, and `last`) -- the frame is laid
             // out again with those floats its own.
-            if ((pass == 0) && ((Port.cellsLen(waits) > 0) && (Fragment.frAt(frags, flow, Fragment.ffBreak()) == Fragment.frComplete()))) {
+            if ((pass == 0) && ((Port.cellsLen(waits) > (nlate * 2)) && (Fragment.frAt(frags, flow, Fragment.ffBreak()) == Fragment.frComplete()))) {
                 Port.cellsDrop(frags, markFrags);
                 Port.cellsDrop(links, markLinks);
                 Port.cellsDrop(results, markResults);
@@ -19412,11 +19559,71 @@ final class Blocklayout {
                 Port.cellsDrop(reservations, 0);
                 Port.cellsDrop(positions, 0);
                 Port.cellsDrop(waits, 0);
+                nlate = 0;
                 blPfPlan(anchors, brk, tokens, base, kind, frameInline, room, boxes, kids, facts, model, lines, intr, heights, mode, dir, owners, floats, reservations, positions, waits, 1);
+                if (Port.cellsLen(reservations) == 0) {
+                    Port.cellsPush(reservations, room);
+                    Port.cellsPush(reservations, 0);
+                    Port.cellsPush(reservations, 0);
+                }
                 pass = 1;
             } else {
-                answer = blPfFrameOutput(frags, links, results, struts, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, intr, heights, owners, floats, positions, waits, flow, top, frameInline, room, retryRoom, inlineOrigin, frameDir, mode, dir);
-                pass = 2;
+                // D1935: A FLOAT IS PLACED ONLY IN ITS ANCHOR'S CONTAINER
+                // (css-page-floats-3 8 searches forward, never back). The
+                // plan took the anchors the probe placed, which takes no
+                // room for the floats; the flow beside them can stop
+                // earlier, or move the anchor's box whole to the next
+                // page, and the floats stayed placed here, ahead of their
+                // anchors (FOUND by D1934's blockdoc pfloat: pages of
+                // floats alone, their text on the pages after). Those
+                // anchors go, the latest first, and the frame is planned
+                // again, at most once a box (each round takes one anchor
+                // and none comes back); one the flow places after all
+                // once it went waits for the next page (`bl-pf-late`).
+                if (tries < n) {
+                    if (blPfAbsent(boxes, kids, frags, links, anchors, late, owners, waits, flow) > 0) {
+                        Port.cellsDrop(frags, markFrags);
+                        Port.cellsDrop(links, markLinks);
+                        Port.cellsDrop(results, markResults);
+                        Port.cellsDrop(struts, markStruts);
+                        Port.cellsDrop(kidbuf, markBuf);
+                        Port.cellsDrop(flts, markFloats);
+                        Port.cellsDrop(owners, 0);
+                        Port.cellsDrop(floats, 0);
+                        Port.cellsDrop(reservations, 0);
+                        Port.cellsDrop(positions, 0);
+                        Port.cellsDrop(waits, 0);
+                        nlate = 0;
+                        blPfPlan(anchors, brk, tokens, base, kind, frameInline, room, boxes, kids, facts, model, lines, intr, heights, mode, dir, owners, floats, reservations, positions, waits, pass);
+                        if (Port.cellsLen(reservations) == 0) {
+                            Port.cellsPush(reservations, room);
+                            Port.cellsPush(reservations, 0);
+                            Port.cellsPush(reservations, 0);
+                        }
+                        tries += 1;
+                    } else {
+                        // A float that waits lays out no anchor here: the flow
+                        // again with those `bl-pf-late` adds (`fr-pf-placed` beside it).
+                        int added = blPfLate(frags, links, late, waits, flow, n);
+                        nlate += added;
+                        if (added > 0) {
+                            Port.cellsDrop(frags, markFrags);
+                            Port.cellsDrop(links, markLinks);
+                            Port.cellsDrop(results, markResults);
+                            Port.cellsDrop(struts, markStruts);
+                            Port.cellsDrop(kidbuf, markBuf);
+                            Port.cellsDrop(flts, markFloats);
+                            tries += 1;
+                        } else {
+                            answer = blPfFrameOutput(frags, links, results, struts, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, intr, heights, owners, floats, positions, waits, flow, top, frameInline, room, retryRoom, inlineOrigin, frameDir, mode, dir);
+                            pass = 2;
+                        }
+                    }
+                } else {
+                    blPfLate(frags, links, late, waits, flow, n);
+                    answer = blPfFrameOutput(frags, links, results, struts, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, intr, heights, owners, floats, positions, waits, flow, top, frameInline, room, retryRoom, inlineOrigin, frameDir, mode, dir);
+                    pass = 2;
+                }
             }
         }
         return answer;
@@ -19431,6 +19638,10 @@ final class Blocklayout {
         int ref = blPfStyleAt(brk, base, kid, 0);
         if (ref == 0) {
             return 0;
+        }
+        // EW7 (d) (D1934): a window's dropped page float is laid out as if absent.
+        if (ref == Pagefloat.pfStyleDropped()) {
+            return 2;
         }
         if (ref == 2) {
             if ((blFrameFlags(tokens, Boxtree.bxCount(boxes)) & 4) == 4) {
@@ -20048,6 +20259,7 @@ final class Blocklayout {
                             Port.cellsDrop(links, lmark);
                             Port.cellsDrop(kidbuf, bmark);
                             Port.cellsDrop(flts, qmark);
+                            broke = 0;
                             retreat = blRetreatTo(boxes, kids, brk, box, cands, blResume(tokens, box), k, kind);
                             if (retreat < k) {
                                 if (upto < 0) {

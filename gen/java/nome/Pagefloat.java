@@ -257,6 +257,9 @@ final class Pagefloat {
     public static int pfStyleDeferLast() {
         return -1;
     }
+    public static int pfStyleDropped() {
+        return 9;
+    }
     public static int pfNearEdge(int gap, int reach) {
         // The distance from the natural border edge may have either sign.
         if (reach >= 0) {

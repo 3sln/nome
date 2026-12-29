@@ -34,7 +34,7 @@
 (ns nome.blocklayout
   (:require [nome.pagefloat :refer [pf-run pf-snap-edge pf-block-start pf-block-end
                                   pf-defer-none pf-size pf-way pf-at pf-used-start pf-used-end
-                                  pf-style-tag pf-style-stride]]
+                                  pf-style-tag pf-style-stride pf-style-dropped]]
             [nome.layoutplans :refer [mp-inline mp-block mp-gaps mp-flags mp-eval mp-has mp-trial-size mp-base mp-owned]]
             [nome.modelmeta :refer [mm-row-count mm-base-at mm-set-flag-at]]
             [nome.lang :refer [I32 Cells new-cells]]
@@ -49,7 +49,7 @@
                                cells-set cells-fill cells-append]]
             [nome.lu :refer [lu-add lu-sub lu-mul lu-clamp lu-none lu-scale lu-max lu-min lu-one]]
             [nome.boxtree :refer [bx-at bx-kid bf-count bf-outer bf-inner
-                                  bx-count bf-el bx-ranked]]
+                                  bx-count bf-el bx-ranked bx-rank]]
             [nome.display :refer [ot-inline ot-block it-flow it-flow-root it-flex it-grid it-table it-table-row it-table-cell
                                   it-table-column it-table-column-group]]
             [nome.flexmain :refer [mn-boxes]]
@@ -18637,6 +18637,99 @@
     (bl-buffer kidbuf f x at)
     (return f)))
 
+(defn ^I32 bl-pf-present [^Cells frags ^Cells links ^:mut ^Cells seen ^I32 frag]
+  (comment "D1935: mark every box with a row in `frag`'s subtree.")
+  (let [^I32 box (fr-at frags frag (ff-box))
+        ^I32 first (fr-at frags frag (ff-first))
+        ^I32 total (fr-at frags frag (ff-count))
+        ^:mut ^I32 k 0]
+    (if (and (>= box 0) (< box (cells-len seen))) (cells-set seen box 1))
+    (while (< k total)
+      (let [^I32 child (fl-at links (+ first k) (fl-frag))]
+        (comment "Bound to a local: Rust refuses `links` borrowed twice in one call (E0499).")
+        (bl-pf-present frags links seen child)
+        (set k (+ k 1))))
+    (return 0)))
+
+(defn ^I32 bl-pf-frag-of [^Cells frags ^Cells links ^I32 frag ^I32 box]
+  (comment "D1935: the first row of `box` in `frag`'s subtree, or -1.")
+  (if (== (fr-at frags frag (ff-box)) box) (return frag))
+  (let [^I32 first (fr-at frags frag (ff-first))
+        ^I32 total (fr-at frags frag (ff-count))
+        ^:mut ^I32 k 0]
+    (while (< k total)
+      (let [^I32 child (fl-at links (+ first k) (fl-frag))
+            ^I32 found (bl-pf-frag-of frags links child box)]
+        (if (>= found 0) (return found))
+        (set k (+ k 1))))
+    (return -1)))
+
+(defn ^I32 bl-pf-before [^Cells boxes ^Cells kids ^Cells frags ^Cells links ^I32 flow ^I32 b]
+  (comment "D1935: 1 when the flow `flow` reached page float `b`'s anchor -- its")
+  (comment "parent's row there finished, or stopped at a later child. The float")
+  (comment "is laid out as absent beside its own reservation (`fr-pf-placed`), so")
+  (comment "no row of it says so; a parent split some other way answers 1.")
+  (if (== (fr-at frags flow (ff-break)) (fr-complete)) (return 1))
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 parent -1 ^:mut ^I32 at -1 ^:mut ^I32 x 0]
+    (while (and (< x n) (< parent 0))
+      (let [^:mut ^I32 j 0 ^I32 count (bx-at boxes x (bf-count))]
+        (while (< j count)
+          (do (if (== (bx-kid boxes kids x j) b) (do (set parent x) (set at j) (set j count)))
+              (set j (+ j 1))))
+        (set x (+ x 1))))
+    (if (< parent 0) (return 1))
+    (let [^I32 f (bl-pf-frag-of frags links flow parent)]
+      (if (< f 0) (return 0))
+      (let [^I32 k (fr-at frags f (ff-break))]
+        (if (== k (fr-complete)) (return 1))
+        (if (< k 0) (return 0))
+        (if (>= k (bl-split-base)) (return 1))
+        (if (< at k) (return 1))
+        (return 0)))))
+
+(defn ^I32 bl-pf-absent [^Cells boxes ^Cells kids ^Cells frags ^Cells links ^:mut ^Cells anchors
+                         ^:mut ^Cells late ^Cells owners ^Cells waits ^I32 flow]
+  (comment "D1935: of the floats the plan took for an anchor the flow `flow` did")
+  (comment "not reach (`bl-pf-before`), the last in document order loses its")
+  (comment "anchor in this frame (`late` keeps its side): the floats are placed")
+  (comment "in document order (css-page-floats-3 8), so the latest gives way")
+  (comment "first. Answers 1, or 0 where every anchor was reached.")
+  (let [^:mut ^I32 k 0 ^:mut ^I32 last -1]
+    (while (< k (cells-len owners))
+      (let [^I32 b (cells-at owners k)]
+        (if (> (cells-at anchors b) 0)
+          (if (or (< last 0) (> (bx-rank boxes b) (bx-rank boxes last)))
+            (if (== (bl-pf-before boxes kids frags links flow b) 0) (set last b))))
+        (set k (+ k 1))))
+    (set k 0)
+    (while (< k (cells-len waits))
+      (let [^I32 b (cells-at waits k)]
+        (if (> (cells-at anchors b) 0)
+          (if (or (< last 0) (> (bx-rank boxes b) (bx-rank boxes last)))
+            (if (== (bl-pf-before boxes kids frags links flow b) 0) (set last b))))
+        (set k (+ k 2))))
+    (if (< last 0) (return 0))
+    (cells-set late last (cells-at anchors last))
+    (cells-set anchors last 0)
+    (return 1)))
+
+(defn ^I32 bl-pf-late [^Cells frags ^Cells links ^Cells late ^:mut ^Cells waits ^I32 flow ^I32 n]
+  (comment "D1935: a float whose anchor `bl-pf-absent` took, and which the")
+  (comment "flow `flow` places after all, waits for the next page's top or")
+  (comment "foot (its marker in `waits`), as one this page had no room for.")
+  (let [^Cells seen (new-cells) ^:mut ^I32 k 0 ^:mut ^I32 added 0]
+    (cells-fill seen n 0)
+    (bl-pf-present frags links seen flow)
+    (while (< k n)
+      (do (if (and (> (cells-at late k) 0) (== (cells-at seen k) 1))
+            (do (cells-push waits k)
+                (if (== (- (cells-at late k) 1) (pf-block-end))
+                  (cells-push waits (fr-pf-deferred-end))
+                  (cells-push waits (fr-pf-deferred-start)))
+                (set added (+ added 1))))
+          (set k (+ k 1))))
+    (return added)))
+
 (defn ^:pub ^I32 bl-layout-frame [^:mut ^Cells frags ^:mut ^Cells links
                                   ^:mut ^Cells results ^:mut ^Cells struts
                                   ^:mut ^Cells kidbuf ^Cells boxes ^Cells kids
@@ -18704,7 +18797,9 @@
             (return (bl-layout frags links results struts kidbuf boxes kids facts cands
                                model flts brk lines tokens intr heights box avail room
                                -1 kind mode dir)))
-          (let [^:mut ^I32 pass 0 ^:mut ^I32 answer -1]
+          (let [^:mut ^I32 pass 0 ^:mut ^I32 answer -1 ^Cells late (new-cells) ^:mut ^I32 tries 0
+                ^:mut ^I32 nlate 0]
+            (cells-fill late n 0)
             (while (< pass 2)
               (let [^I32 original (bl-tok-open tokens boxes)
                     ^I32 undo (cells-len tokens)
@@ -18734,7 +18829,7 @@
                   (comment "in it (5.1's clamp, and `last`) -- the frame is laid")
                   (comment "out again with those floats its own.")
                   (if (and (== pass 0)
-                           (and (> (cells-len waits) 0)
+                           (and (> (cells-len waits) (* nlate 2))
                                 (== (fr-at frags flow (ff-break)) (fr-complete))))
                     (do (cells-drop frags mark-frags) (cells-drop links mark-links)
                         (cells-drop results mark-results) (cells-drop struts mark-struts)
@@ -18742,15 +18837,66 @@
                         (cells-drop owners 0) (cells-drop floats 0)
                         (cells-drop reservations 0) (cells-drop positions 0)
                         (cells-drop waits 0)
+                        (set nlate 0)
                         (bl-pf-plan anchors brk tokens base kind frame-inline room
                                     boxes kids facts model lines intr heights mode dir
                                     owners floats reservations positions waits 1)
+                        (if (== (cells-len reservations) 0)
+                          (do (cells-push reservations room)
+                              (cells-push reservations 0)
+                              (cells-push reservations 0)))
                         (set pass 1))
-                    (do (set answer (bl-pf-frame-output frags links results struts kidbuf cands
-                                                        boxes kids facts model flts brk lines intr heights
-                                                        owners floats positions waits flow top frame-inline room retry-room
-                                                        inline-origin frame-dir mode dir))
-                        (set pass 2))))))
+                    (do
+                    (comment "D1935: A FLOAT IS PLACED ONLY IN ITS ANCHOR'S CONTAINER")
+                    (comment "(css-page-floats-3 8 searches forward, never back). The")
+                    (comment "plan took the anchors the probe placed, which takes no")
+                    (comment "room for the floats; the flow beside them can stop")
+                    (comment "earlier, or move the anchor's box whole to the next")
+                    (comment "page, and the floats stayed placed here, ahead of their")
+                    (comment "anchors (FOUND by D1934's blockdoc pfloat: pages of")
+                    (comment "floats alone, their text on the pages after). Those")
+                    (comment "anchors go, the latest first, and the frame is planned")
+                    (comment "again, at most once a box (each round takes one anchor")
+                    (comment "and none comes back); one the flow places after all")
+                    (comment "once it went waits for the next page (`bl-pf-late`).")
+                    (if (< tries n)
+                      (if (> (bl-pf-absent boxes kids frags links anchors late owners waits flow) 0)
+                        (do (cells-drop frags mark-frags) (cells-drop links mark-links)
+                            (cells-drop results mark-results) (cells-drop struts mark-struts)
+                            (cells-drop kidbuf mark-buf) (cells-drop flts mark-floats)
+                            (cells-drop owners 0) (cells-drop floats 0)
+                            (cells-drop reservations 0) (cells-drop positions 0)
+                            (cells-drop waits 0)
+                            (set nlate 0)
+                            (bl-pf-plan anchors brk tokens base kind frame-inline room
+                                        boxes kids facts model lines intr heights mode dir
+                                        owners floats reservations positions waits pass)
+                            (if (== (cells-len reservations) 0)
+                              (do (cells-push reservations room)
+                                  (cells-push reservations 0)
+                                  (cells-push reservations 0)))
+                            (set tries (+ tries 1)))
+                        (do
+                        (comment "A float that waits lays out no anchor here: the flow")
+                        (comment "again with those `bl-pf-late` adds (`fr-pf-placed` beside it).")
+                        (let [^I32 added (bl-pf-late frags links late waits flow n)]
+                        (set nlate (+ nlate added))
+                        (if (> added 0)
+                          (do (cells-drop frags mark-frags) (cells-drop links mark-links)
+                              (cells-drop results mark-results) (cells-drop struts mark-struts)
+                              (cells-drop kidbuf mark-buf) (cells-drop flts mark-floats)
+                              (set tries (+ tries 1)))
+                          (do (set answer (bl-pf-frame-output frags links results struts kidbuf cands
+                                                              boxes kids facts model flts brk lines intr heights
+                                                              owners floats positions waits flow top frame-inline room retry-room
+                                                              inline-origin frame-dir mode dir))
+                              (set pass 2))))))
+                      (do (bl-pf-late frags links late waits flow n)
+                          (set answer (bl-pf-frame-output frags links results struts kidbuf cands
+                                                          boxes kids facts model flts brk lines intr heights
+                                                          owners floats positions waits flow top frame-inline room retry-room
+                                                          inline-origin frame-dir mode dir))
+                          (set pass 2))))))))
             (return answer)))))))
 
 (defn ^I32 bl-pf-anchor-action [^Cells brk ^Cells tokens ^Cells boxes ^I32 base ^I32 kid ^I32 kind]
@@ -18758,6 +18904,8 @@
   (if (< kind 0) (return 0))
   (let [^I32 ref (bl-pf-style-at brk base kid 0)]
     (if (== ref 0) (return 0))
+    (comment "EW7 (d) (D1934): a window's dropped page float is laid out as if absent.")
+    (if (== ref (pf-style-dropped)) (return 2))
     (if (== ref 2)
       (if (== (bit-and (bl-frame-flags tokens (bx-count boxes)) 4) 4) (return 0)))
     (if (or (== ref 1) (== kind (bk-type-column)))
@@ -19734,6 +19882,18 @@
                             (cells-drop links lmark)
                             (cells-drop kidbuf bmark)
                             (cells-drop flts qmark)
+                            ;; D1935: A CHILD DEFERRED HERE DID NOT BREAK: its
+                            ;; fragment is gone and the walk stops before it.
+                            ;; `broke` was left from the child's own layout, so
+                            ;; a child that broke and was then deferred -- the
+                            ;; first one on a page its page floats occupy
+                            ;; (`bl-occupied-by-page-float`), D1934's blockdoc
+                            ;; pfloat -- stopped the walk past every child
+                            ;; (`k` is `n` by then), a stop no retreat equals:
+                            ;; the second pass, capped before its first child,
+                            ;; which a capped walk still takes, deferred it
+                            ;; again for ever (a stack overflow in every host).
+                            (set broke 0)
                             ;; AND WHETHER THE BREAK HERE IS ALLOWED, which is
                             ;; the whole of `break-inside: avoid`: where it is
                             ;; not, `retreat` names an earlier child and the

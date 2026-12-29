@@ -12,7 +12,7 @@
            [nome.boxtree :refer [bx-count bx-at bx-kid bx-rank bx-ranked bf-el bf-outer bf-inner bf-count]]
            [nome.display :refer [it-table ot-block]]
            [nome.breaks :refer [bk-page bk-resume bk-type-page]]
-           [nome.fragment :refer [fr-complete fr-deferred]]
+           [nome.fragment :refer [fr-complete fr-deferred fr-pf-deferred-start fr-pf-deferred-end fr-pf-placed fr-pf-is-wait]]
            [nome.blocklayout :refer [bl-stride bl-before bl-in-stride bl-in-min bl-in-max
                                      bl-token-at bl-consumed-at bl-line-count bl-split-base
                                      bl-forced bl-break-at]]
@@ -144,8 +144,11 @@
 ;; and D1925's footnote counter carried into the window: 97 whether one is,
 ;; 98 the running value, 99 the previous note's document value, 100 whether a
 ;; page after the last call before the anchor reset the counter, 101 the value
-;; it reset to; 102-106 the same for the next window.
-(defn ^I32 pl-head [] (return 107))
+;; it reset to; 102-106 the same for the next window. Then EW7 (d)'s
+;; (D1934): 140 and 141 the token's page-float queue (`pl-token-pfloats`: how
+;; many page floats an earlier page anchored still wait at the page's top, and
+;; their digest), 142 and 143 the next window's.
+(defn ^I32 pl-head [] (return 144))
 (defn ^:pub ^I32 pl-open [^:mut ^Cells st]
   (cells-drop st 0)
   (cells-fill st (pl-head) 0)
@@ -773,6 +776,74 @@
     (if (< count 0) (cells-push out 0) (cells-push out h)))
   (return 0))
 
+;; EW7 (d) (D1934): THE PAGE-FLOAT QUEUE AT A PAGE'S TOP. A page float
+;; (css-page-floats-3, `float: top`/`bottom`/`snap-block` with a page or column
+;; reference) is placed whole in a fragmentation container, the one its anchor
+;; is in or, where that container has no room left for it, the next one (8,
+;; `fr-pf-deferred-start`/`-end`), or the Nth after it that an authored
+;; `float-defer` asks for (5.1, `fr-pf-wait`, which counts down a page at a
+;; time). A float waiting at a page end is placed first on the next page
+;; (`bl-pf-plan` reads the waiting markers before the anchors that page meets)
+;; and takes room from the top or the foot of that page's flow, so a window
+;; that starts at that page without it lays the page out otherwise. A float
+;; placed (`fr-pf-placed`) is done: its container is its page alone. So the
+;; queue is every box whose token is a waiting marker, counted and digested as
+;; `pl-token-floats` digests the in-flow floats: its unit counted from the
+;; token's, its place in the unit's subtree, and its marker (the edge it waits
+;; for, and how many pages more a `float-defer` keeps it back) -- the same in
+;; every window that holds those units. A waiting box outside the spine's
+;; units makes the count -1: no cut there. `fl-run` pushes the two cells after
+;; the float state.
+;; AND A FLOAT PLACED AHEAD OF ITS ANCHOR (FOUND by blockdoc's pfloat): where a
+;; unit whose first child no longer fits beside the page floats it anchored is
+;; moved whole to the next page (D1935), the floats stay placed on the page it
+;; left (css-page-floats-3 8 searches forward only: a window anchored at the
+;; unit places them on the unit's own page). So a float placed in a unit the
+;; page has not begun -- one after the token's, or the token's own where the
+;; page begins it whole -- is in the queue too, and such a page is no edge.
+(defn ^I32 pl-pf-waiting [^I32 t]
+  (comment "Is token `t` a page float's waiting marker?")
+  (if (or (== t (fr-pf-deferred-start)) (== t (fr-pf-deferred-end))) (return 1))
+  (return (fr-pf-is-wait t)))
+
+(defn ^:pub ^I32 pl-token-pfloats [^Cells boxes ^Cells kids ^Cells tokens ^I32 spine ^:mut ^Cells out]
+  (comment "Push the page-float queue of the page `pl-token-push` recorded:")
+  (comment "the count of waiting page floats and their digest.")
+  (let [^I32 nb (bx-count boxes) ^Cells seen (new-cells) ^Cells stack (new-cells)
+        ^:mut ^I32 count 0 ^:mut ^I32 h 0 ^:mut ^I32 c 0 ^:mut ^I32 i 0 ^:mut ^I32 base 0]
+    (cells-fill seen nb 0)
+    (let [^I32 at (bl-token-at tokens spine)]
+      (if (and (>= at 0) (< at (bx-at boxes spine (bf-count)))) (set base at)))
+    (while (< c (bx-at boxes spine (bf-count)))
+      (let [^I32 unit (bx-kid boxes kids spine c) ^:mut ^I32 idx 0 ^:mut ^I32 ahead 0]
+        (cells-drop stack 0)
+        (if (and (>= unit 0) (< unit nb))
+          (do (cells-push stack unit)
+              (comment "A unit the page has not begun: after the token's, or the")
+              (comment "token's own where the page begins it whole.")
+              (if (or (> c base) (and (== c base) (== (bl-token-at tokens unit) (fr-complete))))
+                (set ahead 1))))
+        (while (> (cells-len stack) 0)
+          (let [^I32 top (- (cells-len stack) 1) ^I32 x (cells-at stack top)
+                ^I32 t (bl-token-at tokens x) ^:mut ^I32 k (- (bx-at boxes x (bf-count)) 1)]
+            (cells-drop stack top)
+            (cells-set seen x 1)
+            (if (or (== (pl-pf-waiting t) 1) (and (== ahead 1) (== t (fr-pf-placed))))
+              (do (set count (+ count 1))
+                  (set h (pl-tok-mix h (- c base))) (set h (pl-tok-mix h idx)) (set h (pl-tok-mix h t))))
+            (set idx (+ idx 1))
+            (while (>= k 0)
+              (let [^I32 kid (bx-kid boxes kids x k)]
+                (if (and (>= kid 0) (< kid nb)) (cells-push stack kid))
+                (set k (- k 1))))))
+        (set c (+ c 1))))
+    (while (< i nb)
+      (do (if (and (== (cells-at seen i) 0) (== (pl-pf-waiting (bl-token-at tokens i)) 1)) (set count -1))
+          (set i (+ i 1))))
+    (cells-push out count)
+    (if (<= count 0) (cells-push out 0) (cells-push out h)))
+  (return 0))
+
 ;; EW7 (e) (D1924): THE FOOTNOTE QUEUE AT A PAGE'S TOP. A note whose call
 ;; an earlier page holds and whose body that page's area could not take whole
 ;; -- deferred (css-gcpm-3 2.4: the area is full, or its policy moved it) or
@@ -807,9 +878,13 @@
     (if (> depth 0) (return (+ (+ at 4) (* depth 2))))
     (return (+ at 4))))
 
+(defn ^I32 pl-rec-pfloats [^Cells splits ^I32 at]
+  (comment "Where the record at `at` keeps its page-float queue (D1934).")
+  (return (+ (pl-rec-floats splits at) 2)))
+
 (defn ^I32 pl-rec-notes [^Cells splits ^I32 at]
   (comment "Where the record at `at` keeps its footnote queue (D1924).")
-  (return (+ (pl-rec-floats splits at) 2)))
+  (return (+ (pl-rec-pfloats splits at) 2)))
 
 (defn ^I32 pl-rec-next [^Cells splits ^I32 at]
   (comment "The record after the one at `at`.")
@@ -858,6 +933,10 @@
     (let [^I32 na (pl-rec-notes splits rec)]
       (if (!= (cells-at splits na) (cells-at st 93)) (return 0))
       (if (!= (cells-at splits (+ na 1)) (cells-at st 94)) (return 0)))
+    (comment "EW7 (d) (D1934): and the same page floats waiting.")
+    (let [^I32 pa (pl-rec-pfloats splits rec)]
+      (if (!= (cells-at splits pa) (cells-at st 140)) (return 0))
+      (if (!= (cells-at splits (+ pa 1)) (cells-at st 141)) (return 0)))
     (return 1)))
 
 (defn ^I32 pl-tok-carry [^:mut ^Cells st ^Cells splits ^I32 rec ^I32 unit]
@@ -875,7 +954,10 @@
       (cells-set st 72 (cells-at splits (+ fa 1))))
     (let [^I32 na (pl-rec-notes splits rec)]
       (cells-set st 95 (cells-at splits na))
-      (cells-set st 96 (cells-at splits (+ na 1)))))
+      (cells-set st 96 (cells-at splits (+ na 1))))
+    (let [^I32 pa (pl-rec-pfloats splits rec)]
+      (cells-set st 142 (cells-at splits pa))
+      (cells-set st 143 (cells-at splits (+ pa 1)))))
   (return 0))
 
 (defn ^:pub ^I32 pl-token-mismatch [] (return 9))
@@ -1185,7 +1267,8 @@
             (let [^I32 p (cells-at splits k) ^I32 at (cells-at splits (+ k 1))
                   ^:mut ^I32 depth (cells-at splits (+ k 3)) ^:mut ^I32 u -1
                   ^I32 fat (pl-rec-floats splits k) ^I32 floats (cells-at splits fat)
-                  ^I32 nat (pl-rec-notes splits k) ^I32 queued (cells-at splits nat)]
+                  ^I32 nat (pl-rec-notes splits k) ^I32 queued (cells-at splits nat)
+                  ^I32 pat (pl-rec-pfloats splits k) ^I32 pwait (cells-at splits pat)]
               (if (and (>= at 0) (> p 0)) (set u (cells-at ofbox (bx-kid boxes kids sb at))))
               (comment "A unit begun whole starts on that page: a monolithic unit")
               (comment "sliced over pages (D1870) reads `fr-complete` on each, and")
@@ -1202,6 +1285,10 @@
               (comment "could not place whole: an edge only where the queue is empty.")
               (if (< queued 0) (set depth -1))
               (if (and (== depth 0) (> queued 0)) (set depth (pl-tok-floated)))
+              (comment "EW7 (d) (D1934): and so is a page float an earlier page")
+              (comment "anchored that still waits for a page: an edge only where none does.")
+              (if (< pwait 0) (set depth -1))
+              (if (and (== depth 0) (> pwait 0)) (set depth (pl-tok-floated)))
               (if (and (== depth 0) (>= u prefix))
                 (if (and (> p anchor) (<= p last-final))
                   (do (if (> p start)
@@ -1213,7 +1300,7 @@
               (comment "EW9 by the token (D1909): a page inside a unit is no cut where")
               (comment "a box would write links on both sides of it (`pl-link-split`).")
               (if (or (> depth 0) (== depth (pl-tok-floated)))
-                (if (== (pl-link-split boxes kids splits k sb floats lbox) 1) (set depth -1)))
+                (if (== (pl-link-split boxes kids splits k sb (+ floats pwait) lbox) 1) (set depth -1)))
               (if (and (> p start) (and (<= p limit) (<= p last-final)))
                 (if (and (or (> depth 0) (== depth (pl-tok-floated))) (>= u prefix))
                   (do (set inside p) (set inside-rec k) (set inside-r u)
@@ -1283,6 +1370,8 @@
       (comment "D1924, D1925: the footnote queue and counter the next window takes.")
       (let [^I32 q0 (cells-at st 95) ^I32 q1 (cells-at st 96)]
         (cells-set st 93 q0) (cells-set st 94 q1))
+      (let [^I32 p0 (cells-at st 142) ^I32 p1 (cells-at st 143)]
+        (cells-set st 140 p0) (cells-set st 141 p1))
       (let [^:mut ^I32 kc 97]
         (while (< kc 102)
           (let [^I32 cv (cells-at st (+ kc 5))] (cells-set st kc cv) (set kc (+ kc 1)))))

@@ -411,7 +411,16 @@ func loopMain(rows []row, list [][3]string) {
 				// whose `target-counter()` and named chapter pages stay
 				// refused; their footnotes no longer, D1924), which the
 				// census admits.
-				if (g == "block" || strings.HasPrefix(s.name, "book/")) && s.windows[i] < 2 {
+				// EW7 (d) (D1934): a block document whose name ends
+				// `-refused` is built to be declined (`pfloat-defer-refused`:
+				// an authored `float-defer`, plan note §29.5), so one that
+				// windows is the fault.
+				if g == "block" && strings.HasSuffix(s.name, "-refused") {
+					if s.windows[i] != 0 {
+						fmt.Printf("FAIL %s: the %d-page windows took a document built to be refused (%d windows)\n", s.name, i+1, s.windows[i])
+						bad++
+					}
+				} else if (g == "block" || strings.HasPrefix(s.name, "book/")) && s.windows[i] < 2 {
 					fmt.Printf("FAIL %s: the %d-page windows declined or did not cut (%d windows)\n", s.name, i+1, s.windows[i])
 					bad++
 				}

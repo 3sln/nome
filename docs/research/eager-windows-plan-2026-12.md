@@ -3586,3 +3586,186 @@ byte-identical, and the four hosts agree.
 * Footnotes in the skeleton (`er-footnote` there).
 * The realistic books are still refused for `target-counter()` (EW8) and
   their chapter pages (EW7 (b)).
+
+## 29. Page floats across a cut (D1934, D1935)
+
+EW7 (d). A page float (css-page-floats-3: `float: top`, `bottom`,
+`snap-block` with `float-reference: page` or `column`) in a unit was reason
+16 and kept the document whole. Only one tracked input had it in a unit
+(`test/driver/render/doc.html`, whose `float: Right` the census reads as no
+in-flow keyword: the host's `ewBits` compares the specified value's case),
+and it is refused for its positioned boxes (256) besides.
+
+### 29.1 The whole render first (D1935)
+
+The new block documents (§29.4) found the whole render broken before any
+window was cut. Two bugs, both reachable through `Engine.Render` on any
+document whose page floats meet a page break:
+
+* **A stack overflow.** A unit whose first child no longer fits beside the
+  page floats it anchored is deferred (`bl-defer`'s `occupied`, the page
+  its floats occupy), but `broke`, left from that child's own layout, then
+  stopped the walk past every child, a stop no retreat equals. The second
+  pass, capped before its first child (which a capped walk still takes),
+  deferred it again for ever: a stack overflow in every host, a fatal error
+  no `recover` catches in Go. Eleven units and four small floats were
+  enough (blockdoc pfloat with 15 units). A deferred child now clears
+  `broke`: the walk stops before it and the box moves whole, as its parent's
+  break.
+* **Floats left on a page before their anchors.** `bl-layout-frame` plans
+  the floats whose anchors its probe places, and the probe takes no room for
+  them. The flow beside the reservations can stop earlier, or (the first
+  bug's case) move the anchor's box whole to the next page; the floats stayed
+  placed where the probe found their anchors. css-page-floats-3 8 searches
+  forward only. pfloat drew pages of floats alone, their text on the pages
+  after. Now, of the floats planned for an anchor the flow did not reach
+  (`bl-pf-before`: the flow is not complete and the anchor's parent row
+  there stopped at or before it, or is not in the flow at all), the latest
+  in document order loses its anchor and the frame is planned again
+  (`bl-pf-absent`), a round a float at most; floats are placed in document
+  order (8), so the latest gives way first (taking every unreached anchor at
+  once also dropped floats the replanned flow did reach: FOUND, pfloat-defer
+  rendered the bytes of pfloat, its `float-defer` lost). A float whose anchor went and which the flow then
+  places after all waits for the next page's top or foot (`bl-pf-late`), as
+  one this page had no room for, and the flow is laid out once more without
+  its anchor row (its text was drawn at the anchor, FOUND on the first cut
+  of the fix). An engine row holds it: a 40 px float anchored in an
+  unbreakable 80 px box after 20 px of flow on 100 px pages lands at page
+  two's top, the box whole on page one. Two of D1330's rows had the anchor
+  after a 30 px block and an 80 px bottom float: the float stayed on page
+  one, its anchor on page two (the unbreakable block's page one was the
+  float alone). They now anchor first, with the same answers, and the old
+  fixtures are D1935 rows: the block on page one, the float at page two's
+  foot.
+
+No tracked input changes: the three that hold page floats render the same
+bytes (the inventory, §29.7).
+
+### 29.2 The page-float queue in the token (D1934)
+
+What a page float carries across a page end is its token: a marker the
+round writes (`rd-tokens-in`) and `bl-pf-plan` reads on the next page.
+Deferred for want of room (`fr-pf-deferred-start`/`-end`) or held back by
+an authored `float-defer` (`fr-pf-wait`, its count down a page at a time),
+it is placed first on the next page and takes room from that page's flow.
+`pl-token-pfloats` (`nome.pull`) pushes its count and digest into each
+page's token record, after the float state and before the footnote queue:
+each waiting float's unit counted from the token's, its pre-order place in
+the unit and its marker. A float placed in a unit the page has not begun
+(after the token's unit, or the token's own where the page begins it whole)
+counts too: that is the state §29.1's second bug left, and a window
+anchored at that unit would place it on the unit's own page. A waiting
+float outside the spine's units makes the count -1.
+
+The cut follows D1908's rule and D1924's. A page that a unit starts whole
+with a float waiting is no edge (`pl-tok-floated`), so the cut is taken
+inside and replayed from an edge where none waits. The next window must
+reach the carried queue: `pl-tok-matches` compares cursor cells 140/141
+(the next window's 142/143, moved down by the commit; `pl-head` 107 -> 144,
+above EW8's 107-139). A window with page floats lays out its own rounds
+(`pj-window-ok` passes -7, and the final check no longer asks such a window
+for one layout).
+
+A block window drops its carried predecessor's page floats
+(`pj-pfloats-from`, `nome.projloop`). The whole render placed them before
+the anchor's page (the anchor is an edge only where none waits), but the
+window lays the predecessor out from a page's top, and one could be
+deferred, or held back by its `float-defer`, onto the anchor's page. Each
+is marked `pf-style-dropped` (9, a reference no pass of `bl-pf-plan` asks
+for) and laid out as if absent (`bl-pf-anchor-action` 2).
+
+`pl-link-split` counts the waiting page floats with the live floats, and
+`pj-link-boxes` marks a page float's subtree as a float's: a float
+deferred past a cut is written after the boxes that follow it in the tree
+on the page before (FOUND by pfloat-links at 2-page windows: unequal
+annotation order). pfloat-links therefore cuts less often.
+
+### 29.3 The census
+
+[Census](data/d1934/census.txt), against [main at 9836f400d](data/d1934/census-base.txt)
+(1608 tracked documents; D1924's census had 1527): reason 16 in units
+tracked 1/0/0 u2 -> 0/0/0 u0 (`test/driver/render/doc.html`, which keeps
+reason 256), books 0 -> 0; EW5 admits tracked 960, small 200, books 7, as
+before, and every other row is the same. No tracked input authors
+`float-defer` in a unit (§29.5's `eb-flow` changed no row).
+
+### 29.4 The oracle, laws, mutants
+
+New block documents (`kin/scripts/blockdoc.py`), in `bb eagerwin
+--loop`'s list:
+
+* `pfloat`: figures floated to a page's top or foot, one to three in a
+  unit, some tall enough to be deferred, in units after forced breaks.
+* `pfloat-defer-refused`: and `float-defer: 1` and `2`; it must decline
+  (§29.5; a block document named `-refused` fails the loop if it windows).
+* `pfloat-links`: and a link in the first figure of each unit to a unit
+  in another window.
+* `pfloat-notes`: and footnotes in the same pages (EW7 (d) and (e) at one
+  cut).
+
+At one- and two-page windows (`bb eagerwin --loop block/pfloat`, Go and
+Rust): pfloat 63 / 48 windows, pfloat-links 28 / 28, pfloat-notes 77 / 46,
+every one the whole render byte for byte; pfloat-defer-refused 0 / 0.
+
+Laws in `kin/ewlooptest.kin`: the queue is every float still waiting,
+deferred to the top or the foot or held back, the same digest in a window
+that holds more units, another edge, another page to wait or another float
+another digest; a placed float waits for nothing, unless its unit is not
+begun; a waiting box outside the units is -1; the commit moves 142/143 to
+140/141. `kin/eagerwintest.kin`: a page float is carried in a unit, the
+skeleton's is a reason. `kin/scripts/engine.go`: D1935's row.
+
+Mutants ([data](data/d1934/mutants.txt), each baked into kin or the Go
+host and run on a scratch Go harness), all red: the queue lost (count and
+digest 0: pfloat and pfloat-notes unequal), the no-edge rule off (reason
+9), the predecessor's page floats kept (reason 9), `broke` kept (the stack
+overflow), `bl-pf-absent` off (D1935's fixture and pfloat render other
+bytes), a page float's subtree not counted for `pl-link-split`
+(pfloat-links unequal at one-page windows), and `float-defer` admitted
+(reason 9).
+
+### 29.5 `float-defer` stays a reason
+
+An authored `float-defer` (5.1) holds a float back N pages, and N past the
+last page is the last. A window's flow ends sooner than the document's, so
+the float it holds back is placed on its anchor's page where the whole
+places it pages on, and that page can be one the window keeps: the block
+document pfloat-defer-refused (figures with `float-defer: 1` and `2`) failed at the
+first cut with `pl-token-mismatch` (the whole's page 1 starts at unit 4 with
+none waiting; the two-unit window's, inside unit 1 with the held float
+placed on page 0 and the rest pushed on). The same two units as their own
+document render that way on main too: it is the clamp, not a bug. The
+hosts mark a box with an authored `float-defer` other than `none` or 0
+`eb-flow` (the window flow lays it out otherwise, a reason anywhere);
+`bb eagerwin --loop` requires block/pfloat-defer-refused to decline. Carrying it would need a window to
+know its flow is not the document's end.
+
+### 29.6 Footnotes shared in one paragraph (D1924's leftover)
+
+Not done. An inline or compact note is laid out in the area's one shared
+paragraph, whose glyph pairs one render's text pass puts after every body
+pair of the document (`funi`); a window's map has its own body pairs only,
+so the area's pairs would land at other indexes (D1924 saw 52 equal pages
+with another ToUnicode). Carrying it needs the write window's merge to
+place a window's note-area pairs after the pairs of every later window,
+which the merge (`ef-plain-*`) builds per window from the count pass's body
+map and does not order by paragraph. `pj-window-ok` still answers -5.
+
+### 29.7 Byte identity
+
+No tracked input changes. The remote inventory (run 52490915032, base
+f893ea3e7) rendered 1915 inputs on four hosts: 1915 byte-identical,
+`--expect-identical` passed; the final one (run 52503196364, base
+44632998e, after the rebase) again 1915/1915. Of the 1915, only the three tracked inputs with
+page floats could change, and none does: their floats already stood on
+their anchors' pages.
+
+### 29.8 What is left
+
+* Page floats in the skeleton (`er-page-float` there).
+* A paragraph with a page float holding a link: no cut while such a float
+  waits; the window grows, and past twice a production window declines.
+* §29.1's frame plans a float again only after its anchor went; it does not
+  try to keep the float on its anchor's page by moving less of the flow.
+* Inline and compact footnotes (§29.6).
+* `float-defer` (§29.5).

@@ -465,7 +465,7 @@ func (d *Document) EwFeatures(e *Engine) *port.Cells {
 
 var ewProps = []string{"position", "transform", "float", "float-reference",
 	"content", "container-type", "page", "break-before", "break-after", "column-count", "column-width",
-	"max-lines", "continue", "margin-top", "overflow-x", "overflow-y"}
+	"max-lines", "continue", "margin-top", "overflow-x", "overflow-y", "float-defer"}
 
 var ewForward = []string{"counter(pages", "counters(pages", "target-counter", "target-text"}
 
@@ -572,6 +572,14 @@ func (d *Document) ewBits(e *Engine, el int32, forward bool, rows map[string]int
 	}
 	if r := value("float-reference"); r == "page" || r == "column" {
 		b |= eagerwin.EbPageFloat()
+	}
+	// EW7 (d) (D1934): an authored `float-defer` holds a page float back N
+	// pages, and N past the last page is the last (css-page-floats-3 5.1): a
+	// window whose flow ends sooner than the document's places it otherwise,
+	// on a page it may keep (`bb eagerwin --loop` found it, reason 9). The
+	// window flow lays it out otherwise: `eb-flow`, a reason anywhere.
+	if d := value("float-defer"); d != "" && d != "none" && d != "0" {
+		b |= eagerwin.EbFlow()
 	}
 	// EW7 (D1899, D1900): a `string-set` and a bookmark (the UA's headings'
 	// `bookmark-level`) are carried across a window's cut -- the named

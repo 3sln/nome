@@ -1532,6 +1532,8 @@ internal static class Footflow {
                                 lastrec = Port.CellsLen(splits);
                                 Pull.PlTokenPush(boxes, kids, lines, tokens, brk, -2 - watchedGrid, page + 1, splits);
                                 Pull.PlTokenFloats(boxes, kids, lines, tokens, -2 - watchedGrid, splits);
+                                // EW7 (d) (D1934): and the page floats still waiting.
+                                Pull.PlTokenPfloats(boxes, kids, tokens, -2 - watchedGrid, splits);
                                 recOpen = 1;
                             }
                             if (tracks == 0) {

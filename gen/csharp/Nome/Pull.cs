@@ -167,7 +167,7 @@ internal static class Pull {
         return PlSafe(lower);
     }
     internal static int PlHead() {
-        return 107;
+        return 144;
     }
     public static int PlOpen(Port.Cells st) {
         Port.CellsDrop(st, 0);
@@ -1043,6 +1043,80 @@ internal static class Pull {
         }
         return 0;
     }
+    internal static int PlPfWaiting(int t) {
+        // Is token `t` a page float's waiting marker?
+        if ((t == Fragment.FrPfDeferredStart()) || (t == Fragment.FrPfDeferredEnd())) {
+            return 1;
+        }
+        return Fragment.FrPfIsWait(t);
+    }
+    public static int PlTokenPfloats(Port.Cells boxes, Port.Cells kids, Port.Cells tokens, int spine, Port.Cells @out) {
+        // Push the page-float queue of the page `pl-token-push` recorded:
+        // the count of waiting page floats and their digest.
+        int nb = Boxtree.BxCount(boxes);
+        Port.Cells seen = Port.NewCells();
+        Port.Cells stack = Port.NewCells();
+        int count = 0;
+        int h = 0;
+        int c = 0;
+        int i = 0;
+        int @base = 0;
+        Port.CellsFill(seen, nb, 0);
+        int at = Blocklayout.BlTokenAt(tokens, spine);
+        if ((at >= 0) && (at < Boxtree.BxAt(boxes, spine, Boxtree.BfCount()))) {
+            @base = at;
+        }
+        while (c < Boxtree.BxAt(boxes, spine, Boxtree.BfCount())) {
+            int unit = Boxtree.BxKid(boxes, kids, spine, c);
+            int idx = 0;
+            int ahead = 0;
+            Port.CellsDrop(stack, 0);
+            if ((unit >= 0) && (unit < nb)) {
+                Port.CellsPush(stack, unit);
+                // A unit the page has not begun: after the token's, or the
+                // token's own where the page begins it whole.
+                if ((c > @base) || ((c == @base) && (Blocklayout.BlTokenAt(tokens, unit) == Fragment.FrComplete()))) {
+                    ahead = 1;
+                }
+            }
+            while (Port.CellsLen(stack) > 0) {
+                int top = Port.CellsLen(stack) - 1;
+                int x = Port.CellsAt(stack, top);
+                int t = Blocklayout.BlTokenAt(tokens, x);
+                int k = Boxtree.BxAt(boxes, x, Boxtree.BfCount()) - 1;
+                Port.CellsDrop(stack, top);
+                Port.CellsSet(seen, x, 1);
+                if ((PlPfWaiting(t) == 1) || ((ahead == 1) && (t == Fragment.FrPfPlaced()))) {
+                    count += 1;
+                    h = PlTokMix(h, c - @base);
+                    h = PlTokMix(h, idx);
+                    h = PlTokMix(h, t);
+                }
+                idx += 1;
+                while (k >= 0) {
+                    int kid = Boxtree.BxKid(boxes, kids, x, k);
+                    if ((kid >= 0) && (kid < nb)) {
+                        Port.CellsPush(stack, kid);
+                    }
+                    k -= 1;
+                }
+            }
+            c += 1;
+        }
+        while (i < nb) {
+            if ((Port.CellsAt(seen, i) == 0) && (PlPfWaiting(Blocklayout.BlTokenAt(tokens, i)) == 1)) {
+                count = -1;
+            }
+            i += 1;
+        }
+        Port.CellsPush(@out, count);
+        if (count <= 0) {
+            Port.CellsPush(@out, 0);
+        } else {
+            Port.CellsPush(@out, h);
+        }
+        return 0;
+    }
     public static int PlTokenNotes(int pending, int partial, int cell, int consumed, Port.Cells @out) {
         // Push the footnote queue of the page `pl-token-push` recorded:
         // the called notes not yet placed whole, and their digest.
@@ -1066,9 +1140,13 @@ internal static class Pull {
         }
         return at + 4;
     }
+    internal static int PlRecPfloats(Port.Cells splits, int at) {
+        // Where the record at `at` keeps its page-float queue (D1934).
+        return PlRecFloats(splits, at) + 2;
+    }
     internal static int PlRecNotes(Port.Cells splits, int at) {
         // Where the record at `at` keeps its footnote queue (D1924).
-        return PlRecFloats(splits, at) + 2;
+        return PlRecPfloats(splits, at) + 2;
     }
     internal static int PlRecNext(Port.Cells splits, int at) {
         // The record after the one at `at`.
@@ -1138,6 +1216,14 @@ internal static class Pull {
         if (Port.CellsAt(splits, na + 1) != Port.CellsAt(st, 94)) {
             return 0;
         }
+        // EW7 (d) (D1934): and the same page floats waiting.
+        int pa = PlRecPfloats(splits, rec);
+        if (Port.CellsAt(splits, pa) != Port.CellsAt(st, 140)) {
+            return 0;
+        }
+        if (Port.CellsAt(splits, pa + 1) != Port.CellsAt(st, 141)) {
+            return 0;
+        }
         return 1;
     }
     internal static int PlTokCarry(Port.Cells st, Port.Cells splits, int rec, int unit) {
@@ -1159,6 +1245,9 @@ internal static class Pull {
         int na = PlRecNotes(splits, rec);
         Port.CellsSet(st, 95, Port.CellsAt(splits, na));
         Port.CellsSet(st, 96, Port.CellsAt(splits, na + 1));
+        int pa = PlRecPfloats(splits, rec);
+        Port.CellsSet(st, 142, Port.CellsAt(splits, pa));
+        Port.CellsSet(st, 143, Port.CellsAt(splits, pa + 1));
         return 0;
     }
     public static int PlTokenMismatch() {
@@ -1582,6 +1671,8 @@ internal static class Pull {
                 int floats = Port.CellsAt(splits, fat);
                 int nat = PlRecNotes(splits, k);
                 int queued = Port.CellsAt(splits, nat);
+                int pat = PlRecPfloats(splits, k);
+                int pwait = Port.CellsAt(splits, pat);
                 if ((at >= 0) && (p > 0)) {
                     u = Port.CellsAt(ofbox, Boxtree.BxKid(boxes, kids, sb, at));
                 }
@@ -1611,6 +1702,14 @@ internal static class Pull {
                 if ((depth == 0) && (queued > 0)) {
                     depth = PlTokFloated();
                 }
+                // EW7 (d) (D1934): and so is a page float an earlier page
+                // anchored that still waits for a page: an edge only where none does.
+                if (pwait < 0) {
+                    depth = -1;
+                }
+                if ((depth == 0) && (pwait > 0)) {
+                    depth = PlTokFloated();
+                }
                 if ((depth == 0) && (u >= prefix)) {
                     if ((p > anchor) && (p <= lastFinal)) {
                         if (p > start) {
@@ -1634,7 +1733,7 @@ internal static class Pull {
                 // EW9 by the token (D1909): a page inside a unit is no cut where
                 // a box would write links on both sides of it (`pl-link-split`).
                 if ((depth > 0) || (depth == PlTokFloated())) {
-                    if (PlLinkSplit(boxes, kids, splits, k, sb, floats, lbox) == 1) {
+                    if (PlLinkSplit(boxes, kids, splits, k, sb, floats + pwait, lbox) == 1) {
                         depth = -1;
                     }
                 }
@@ -1767,6 +1866,10 @@ internal static class Pull {
         int q1 = Port.CellsAt(st, 96);
         Port.CellsSet(st, 93, q0);
         Port.CellsSet(st, 94, q1);
+        int p0 = Port.CellsAt(st, 142);
+        int p1 = Port.CellsAt(st, 143);
+        Port.CellsSet(st, 140, p0);
+        Port.CellsSet(st, 141, p1);
         int kc = 97;
         while (kc < 102) {
             int cv = Port.CellsAt(st, kc + 5);
