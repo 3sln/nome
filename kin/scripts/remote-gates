@@ -115,6 +115,27 @@ if [ -n "$gates" ]; then
   # shellcheck disable=SC2086 # $gates is a word list
   gates=$(cd "$repo" && bb ci forms $gates) || { echo "FAIL bb ci forms could not expand: $gates" >&2; exit 2; }
 fi
+# THE WINDOW LOOP RUNS AS ONE JOB A GROUP (D1938). `bb eagerwin --loop` renders
+# every input three or four times in each of its Go and Rust arms; whole, it
+# outgrew a GitHub job's 90 minutes. So `eagerwin:--loop` (bare, no filter)
+# becomes `eagerwin:--loop:--group:G` for each group its script names, after
+# the script has checked (`--groups`) that the groups' inputs are the unsplit
+# run's, each once; the summary below adds one `eagerwin:--loop` line, PASS
+# only if every group passed.
+loop_groups=""
+if [ -n "$gates" ]; then
+  expanded=""
+  for t in $gates; do
+    if [ "$t" = "eagerwin:--loop" ]; then
+      loop_groups=$(./kin/scripts/eagerwin --loop --groups) ||
+        { echo "FAIL kin/scripts/eagerwin --loop --groups: the groups do not partition the loop's inputs" >&2; exit 2; }
+      for g in $loop_groups; do expanded="${expanded:+$expanded }eagerwin:--loop:--group:$g"; done
+    else
+      expanded="${expanded:+$expanded }$t"
+    fi
+  done
+  gates=$expanded
+fi
 if [ "$dry_run" = 1 ]; then
   echo "$gates"
   exit 0
@@ -306,7 +327,7 @@ fi
 
 overall=0
 echo ""
-[ -n "$gates" ] && echo "  gate            result   duration"
+[ -n "$gates" ] && echo "  gate                                 result   duration"
 for gate in $gates; do
   job=$(printf '%s' "$jobs_json" | jq -c --arg n "gate ($gate)" '.jobs[] | select(.name == $n)')
   conclusion=$(printf '%s' "$job" | jq -r '.conclusion // "missing"')
@@ -337,8 +358,23 @@ print(int((b-a).total_seconds()))
     result="PASS"; note=""
   fi
   [ "$result" = "FAIL" ] && overall=1
-  printf '  %-15s %-8s %-8s %s\n' "$gate" "$result" "$dur" "$note"
+  printf '  %-36s %-8s %-8s %s\n' "$gate" "$result" "$dur" "$note"
+  case "$gate" in
+    eagerwin:--loop:--group:*)
+      loop_n=$((${loop_n:-0} + 1))
+      [ "$result" = PASS ] && loop_pass=$((${loop_pass:-0} + 1))
+      d=${dur%s}
+      case "$d" in ''|*[!0-9]*) loop_max="?" ;; *) [ "${loop_max:-0}" != "?" ] && [ "$d" -gt "${loop_max:-0}" ] && loop_max=$d ;; esac
+      ;;
+  esac
 done
+if [ -n "$loop_groups" ]; then
+  loop_result=FAIL
+  [ "${loop_pass:-0}" = "${loop_n:-0}" ] && [ "${loop_n:-0}" -gt 0 ] && loop_result=PASS
+  printf '  %-36s %-8s %-8s %s\n' "eagerwin:--loop" "$loop_result" "${loop_max:-?}s" \
+    "(${loop_pass:-0} of ${loop_n:-0} groups passed; the longest group's time)"
+  [ "$loop_result" = PASS ] || overall=1
+fi
 
 # --- the inventory's verdict: inventory-summary's own (PASS needs every
 # shard complete, the hosts agreeing, and no change under --expect-identical)

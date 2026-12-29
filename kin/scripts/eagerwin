@@ -5,6 +5,21 @@
 #
 #     kin/scripts/eagerwin             everything
 #     kin/scripts/eagerwin ledger      only inputs whose name contains that
+#                                      (the name, not its path: D1938)
+#     kin/scripts/eagerwin [mode] --group G [f]
+#                                      only group G's inputs (a name's part
+#                                      before its first `/`: test, small,
+#                                      ledger, book, realistic, and block
+#                                      under --loop; book/192 and
+#                                      realistic/96 are groups of their own,
+#                                      book-192 and realistic-96), after
+#                                      checking that the
+#                                      groups partition the unsplit inputs
+#     kin/scripts/eagerwin [mode] --groups
+#                                      that check alone; prints the groups
+#                                      (kin/scripts/remote-gates runs a
+#                                      remote `eagerwin:--loop` as one job a
+#                                      group, D1938)
 #     kin/scripts/eagerwin --slice [f] EW4's window-document oracle (D1890,
 #                                      kin/scripts/ewslice.go, then .rs) over
 #                                      the inputs the census admits, the
@@ -35,10 +50,127 @@ set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
 
-command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+mode=""
+if [ "$1" = "--slice" ] || [ "$1" = "--loop" ] || [ "$1" = "--flows" ]; then
+  mode="$1"
+  shift
+fi
+# D1938: `--group G` runs one group (the name up to its first `/`: test,
+# small, ledger, book, realistic, block); `--groups` checks that the groups
+# partition the inputs and prints their names (remote-gates' shards).
+group=""
+groups_only=0
+if [ "$1" = "--group" ]; then
+  [ $# -ge 2 ] || { echo "  FAIL --group wants a group name"; exit 2; }
+  group="$2"
+  shift 2
+elif [ "$1" = "--groups" ]; then
+  groups_only=1
+  shift
+fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-eagerwin.XXXXXX")
 trap 'rm -rf "$work"' EXIT
+
+# THE INPUTS, as the inventory takes them (kin/scripts/overflow-inventory):
+# every tracked test/ HTML file under its resolver root, then the generated
+# bulk inputs. The list names each input and where it will be; a generated
+# input is written only once the filter keeps it (gen_input below), so a
+# group or a filter does not build the 2000-page ledger it will not read.
+in="$work/inputs"
+mkdir -p "$in"
+list="$work/list.tsv"
+: > "$list"
+git ls-tree -r --name-only HEAD test | grep '\.html$' | while read -r name; do
+  case "$name" in
+    test/acceptance/*) root="$repo/test/acceptance" ;;
+    *) root="$repo/test" ;;
+  esac
+  printf '%s\t%s\t%s\n' "$name" "$repo/$name" "$root" >> "$list"
+done
+i=0
+while [ $i -lt 200 ]; do
+  printf 'small/%s\t%s\t%s\n' $i "$in/small-$i.html" "$repo/test" >> "$list"
+  i=$((i + 1))
+done
+for w in auto fixed declared; do
+  printf 'ledger/200-%s\t%s\t%s\n' $w "$in/ledger-200-$w.html" "$repo/test" >> "$list"
+done
+printf 'ledger/2000-auto\t%s\t%s\n' "$in/ledger-2000-auto.html" "$repo/test" >> "$list"
+for n in 3 6 12 24 48 96 192; do
+  printf 'book/%s\t%s\t%s\n' $n "$in/book-$n.html" "$repo/test" >> "$list"
+done
+for n in 24 96; do
+  printf 'realistic/%s\t%s\t%s\n' $n "$in/realistic-$n.html" "$repo/test" >> "$list"
+done
+# --loop's block documents (D1897, kin/scripts/blockdoc.py): a block spine
+# cut at its units' edges, which no tracked input is big enough to be.
+if [ "$mode" = "--loop" ]; then
+  for v in div div-page div-total div-glyph div-end-margin p section forced strings strings-sparse outline links long tall forced-margin long-links floats floats-tall floats-aside named sides nth groups footnotes footnotes-full footnotes-reset footnotes-first footnotes-policy footnotes-pages pfloat pfloat-defer-refused pfloat-links pfloat-notes target-toc target-text; do
+    printf 'block/%s\t%s\t%s\n' $v "$in/block-$v.html" "$repo/test" >> "$list"
+  done
+  # EW7 (c) (D1908): the 24-chapter bench book with a page declared, so its
+  # `.aside` floats are carried (a book declaring none keeps `er-float`).
+  printf 'block/book-named\t%s\t%s\n' "$in/block-book-named.html" "$repo/test" >> "$list"
+fi
+
+# THE GROUPS (D1938): every input's group is its name up to the first `/`,
+# but the two heaviest inputs are groups of their own (`book-192`,
+# `realistic-96`: about half their groups' time each on a GitHub runner). A
+# remote `eagerwin:--loop` runs one job a group (kin/scripts/remote-gates),
+# because the whole loop outgrew a GitHub job; `groups_check` proves the
+# groups' selections, by the same `select_group` a `--group` run uses,
+# together list every input of the unsplit run once and none twice.
+all_groups="test small ledger book book-192 realistic realistic-96"
+[ "$mode" = "--loop" ] && all_groups="$all_groups block"
+select_group() { # select_group G LIST: LIST's lines in group G, in order
+  awk -F '\t' -v g="$1" '{
+    k = $1; sub("/.*", "", k)
+    if ($1 == "book/192") k = "book-192"
+    if ($1 == "realistic/96") k = "realistic-96"
+    if (k == g) print
+  }' "$2"
+}
+groups_check() {
+  : > "$work/union.tsv"
+  for g in $all_groups; do
+    select_group "$g" "$list" >> "$work/union.tsv"
+  done
+  dups=$(cut -f1 "$work/union.tsv" | sort | uniq -d)
+  if [ -n "$dups" ]; then
+    echo "  FAIL groups: inputs in more than one group:"; printf '%s\n' "$dups" | sed 's/^/    /' | head -20
+    return 1
+  fi
+  sort "$work/union.tsv" > "$work/union.sorted"
+  if ! sort "$list" | cmp -s - "$work/union.sorted"; then
+    echo "  FAIL groups: the groups ($all_groups) do not list every input of the unsplit run:"
+    sort "$list" | comm -23 - "$work/union.sorted" | cut -f1 | sed 's/^/    missing /' | head -20
+    return 1
+  fi
+  echo "  groups $all_groups: $(wc -l < "$work/union.tsv" | tr -d ' ') inputs, each once, = the unsplit run's $(wc -l < "$list" | tr -d ' ')" >&2
+}
+if [ "$groups_only" = 1 ]; then
+  groups_check >&2 || exit 1
+  echo "$all_groups"
+  exit 0
+fi
+if [ -n "$group" ]; then
+  case " $all_groups " in
+    *" $group "*) ;;
+    *) echo "  FAIL --group $group: not one of $all_groups"; exit 2 ;;
+  esac
+  groups_check || exit 1
+  select_group "$group" "$list" > "$list.g"
+  mv "$list.g" "$list"
+fi
+# A filter keeps the inputs whose NAME contains it (D1938: it matched the
+# whole line, whose paths all contain `test`, so `test` kept everything).
+if [ -n "$1" ]; then
+  awk -F '\t' -v f="$1" 'index($1, f) > 0' "$list" > "$list.f"
+  mv "$list.f" "$list"
+fi
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
 
 ./kin/scripts/emit > /dev/null
 for m in $(ls gen/go); do
@@ -53,62 +185,24 @@ done
 printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 cp kin/scripts/eagerwin.go "$work/main.go"
 cp kin/scripts/ewslice.go "$work/ewslice.go"
-mode=""
-if [ "$1" = "--slice" ] || [ "$1" = "--loop" ] || [ "$1" = "--flows" ]; then
-  mode="$1"
-  shift
-fi
 
-# THE INPUTS, as the inventory takes them (kin/scripts/overflow-inventory):
-# every tracked test/ HTML file under its resolver root, then the generated
-# bulk inputs.
-in="$work/inputs"
-mkdir -p "$in"
-list="$work/list.tsv"
-: > "$list"
-git ls-tree -r --name-only HEAD test | grep '\.html$' | while read -r name; do
-  case "$name" in
-    test/acceptance/*) root="$repo/test/acceptance" ;;
-    *) root="$repo/test" ;;
+# The generated inputs the list kept, written as the census always wrote them.
+gen_input() { # gen_input NAME PATH
+  case "$1" in
+    test/*) ;;
+    small/*) python3 bench/path10x/smalldoc.py "${1#small/}" > "$2" ;;
+    ledger/2000-auto) python3 bench/stress/financial.py --pages 2000 -o "$2" ;;
+    ledger/200-*) python3 bench/stress/financial.py --pages 200 --widths "${1#ledger/200-}" -o "$2" ;;
+    book/*) python3 kin/scripts/benchbook.py "${1#book/}" > "$2" ;;
+    realistic/*) python3 kin/scripts/benchbook.py --realistic "${1#realistic/}" > "$2" ;;
+    block/book-named) python3 kin/scripts/benchbook.py 24 | sed 's|</style></head>|body { page: book }</style></head>|' > "$2" ;;
+    block/*) python3 kin/scripts/blockdoc.py "${1#block/}" > "$2" ;;
+    *) echo "  FAIL no generator for $1"; return 1 ;;
   esac
-  printf '%s\t%s\t%s\n' "$name" "$repo/$name" "$root" >> "$list"
-done
-i=0
-while [ $i -lt 200 ]; do
-  python3 bench/path10x/smalldoc.py $i > "$in/small-$i.html"
-  printf 'small/%s\t%s\t%s\n' $i "$in/small-$i.html" "$repo/test" >> "$list"
-  i=$((i + 1))
-done
-for w in auto fixed declared; do
-  python3 bench/stress/financial.py --pages 200 --widths $w -o "$in/ledger-200-$w.html"
-  printf 'ledger/200-%s\t%s\t%s\n' $w "$in/ledger-200-$w.html" "$repo/test" >> "$list"
-done
-python3 bench/stress/financial.py --pages 2000 -o "$in/ledger-2000-auto.html"
-printf 'ledger/2000-auto\t%s\t%s\n' "$in/ledger-2000-auto.html" "$repo/test" >> "$list"
-for n in 3 6 12 24 48 96 192; do
-  python3 kin/scripts/benchbook.py $n > "$in/book-$n.html"
-  printf 'book/%s\t%s\t%s\n' $n "$in/book-$n.html" "$repo/test" >> "$list"
-done
-for n in 24 96; do
-  python3 kin/scripts/benchbook.py --realistic $n > "$in/realistic-$n.html"
-  printf 'realistic/%s\t%s\t%s\n' $n "$in/realistic-$n.html" "$repo/test" >> "$list"
-done
-# --loop's block documents (D1897, kin/scripts/blockdoc.py): a block spine
-# cut at its units' edges, which no tracked input is big enough to be.
-if [ "$mode" = "--loop" ]; then
-  for v in div div-page div-total div-glyph div-end-margin p section forced strings strings-sparse outline links long tall forced-margin long-links floats floats-tall floats-aside named sides nth groups footnotes footnotes-full footnotes-reset footnotes-first footnotes-policy footnotes-pages pfloat pfloat-defer-refused pfloat-links pfloat-notes target-toc target-text; do
-    python3 kin/scripts/blockdoc.py $v > "$in/block-$v.html"
-    printf 'block/%s\t%s\t%s\n' $v "$in/block-$v.html" "$repo/test" >> "$list"
-  done
-  # EW7 (c) (D1908): the 24-chapter bench book with a page declared, so its
-  # `.aside` floats are carried (a book declaring none keeps `er-float`).
-  python3 kin/scripts/benchbook.py 24 | sed 's|</style></head>|body { page: book }</style></head>|' > "$in/block-book-named.html"
-  printf 'block/book-named\t%s\t%s\n' "$in/block-book-named.html" "$repo/test" >> "$list"
-fi
-if [ -n "$1" ]; then
-  grep -F -- "$1" "$list" > "$list.f" || true
-  mv "$list.f" "$list"
-fi
+}
+while IFS="$(printf '\t')" read -r name path root; do
+  gen_input "$name" "$path"
+done < "$list"
 
 if [ -z "$mode" ]; then
   cd "$work" && "$nome_cap" 3600 go run . "$list"
