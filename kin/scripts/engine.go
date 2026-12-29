@@ -6554,16 +6554,16 @@ func main() {
         // is flexed as its table box (css-flexbox-1 4): the table's
         // `max-width` and `min-width` clamp it, its `width` is only its
         // base, and its automatic minimum (4.5) is its min-content width --
-        // its columns' minimum, a cell's `width` raising it (CSS 2.1
-        // 17.5.2.2) -- capped by that `width`. Local headless Chrome the
-        // same colour runs but for the column minimum (data/d1852).
+        // its columns' minimum (D1931: a cell's `width` no longer raises it,
+        // css-tables-3 3.8.2; the tmin row moved to D1931's) -- capped by
+        // that `width`. Local headless Chrome the same colour runs
+        // (data/d1852).
         check("D1852 a table's max-width clamps its flexed width, the free space going to the next (tmax.html)",t45("height:100px",`flex:1;max-width:50px"><div class=k style="width:10px;height:10px"></div></div><div class=b style="display:table;flex:1`),"1 p0 [Y0,0,3200,6400 K0,0,640,640 B3200,0,22400,6400 K3200,0,640,640]")
         check("D1852 and clamps a flex-basis",t45("height:100px",`flex:0 0 300px;max-width:100px"><div class=k style="width:10px;height:10px"></div></div><div class=b style="display:table;flex:1`),"1 p0 [Y0,0,6400,6400 K0,0,640,640 B6400,0,19200,6400 K6400,0,640,640]")
         check("D1852 a table's min-width holds its flexed width",t45("height:100px",`flex:1;min-width:250px"><div class=k style="width:10px;height:10px"></div></div><div class=b style="display:table;flex:1`),"1 p0 [Y0,0,16000,6400 K0,0,640,640 B16000,0,9600,6400 K16000,0,640,640]")
         check("D1852 tables with a width shrink below it, their minimum their content's",t45("height:100px",`width:300px"><div class=k style="width:10px;height:10px"></div></div><div class=b style="display:table;width:300px`),"1 p0 [Y0,0,12800,6400 K0,0,640,640 B12800,0,12800,6400 K12800,0,640,640]")
         check("D1852 a percentage width is a base too",t45("height:100px",`width:75%"><div class=k style="width:10px;height:10px"></div></div><div class=b style="display:table;width:75%`),"1 p0 [Y0,0,12800,6400 K0,0,640,640 B12800,0,12800,6400 K12800,0,640,640]")
         check("D1852 a flexed table with a width and margins takes its share",t45("height:100px",`flex:1;margin:0 20px;width:300px"><div class=k style="width:10px;height:10px"></div></div><div class=b style="display:table;flex:1`),"1 p0 [Y1280,0,11520,6400 K1280,0,640,640 B14080,0,11520,6400 K14080,0,640,640]")
-        check("D1852 a cell's width is the table's automatic minimum (tmin.html; Chrome narrows the cell)",vis(hz,oc,`<div style="display:flex;width:300px;height:100px"><div class=y style="display:table;flex:1"><div class=k style="display:table-cell;width:200px">x</div></div><div class=b style="display:table;flex:1"><div class=k style="width:10px;height:10px"></div></div></div>`,false),"1 p0 [Y0,0,12800,6400 K0,0,12800,6400 B12800,0,6400,6400 K12800,0,640,640]")
 
         // D1853 (B25 (36) n9, data/d1837/n9.html). A 300px column from
         // y=150 on 200px pages ends 50px into page three (green 40-50),
@@ -7206,6 +7206,55 @@ func main() {
         check("D1863 one no page holds is sliced",vis(hz,oc,`<div style="display:grid;grid-template-rows:300px"><div style="overflow:hidden"><div class=g style="height:500px"></div></div></div><div class=r style="height:20px"></div>`,false),"2 p0 [Gr0,0,25600,12800] p1 [R0,6400,25600,1280 Gr0,0,25600,6400]")
         check("D1863 (control) an auto row's clipping item still breaks",vis(hz,oc,`<div class=b style="height:150px"></div><div style="display:grid"><div style="overflow:hidden"><div class=g style="height:100px"></div></div></div><div class=r style="height:20px"></div>`,false),"2 p0 [B0,0,25600,9600 Gr0,9600,25600,3200] p1 [R0,3200,25600,1280 Gr0,0,25600,3200]")
         check("D1863 (control) a visible item's overflow goes on",vis(hz,oc,fmt.Sprintf(gq,"visible"),false),"2 p0 [B0,0,25600,1280 Gr0,1280,25600,11520 R0,5120,25600,1280] p1 [Gr0,0,25600,7680]")
+        // D1930 (css-tables-3 3.8.2: a cell's width is "adjusted by the cell
+        // intrinsic offsets", its offsets-adjusted value the computed value
+        // "from which the cell's border-{left|right}-width and/or
+        // padding-{left|right} have eventually been deduced, depending on the
+        // value of box-sizing"). A border-box cell's 150px width with 8px
+        // paddings is a 150px column (its content 134px); content-box, 166px.
+        // The border-box one was 166px in both layouts. A border-box width is
+        // never below the edges (css-box-sizing-3 3.1: its content floored at
+        // nought): 10px with 16px of paddings is 16px. A percentage ignores
+        // the edges (3.5.1), a column's width box-sizing (3.8.3).
+        k30:=`<div class=k style="width:10px;height:10px"></div>`
+        t30:=func(table,cell string) string {return vis(hz,oc,`<table style="border-spacing:0;`+table+`"><tr><td class=y style="`+cell+`">`+k30+`</td><td class=b style="padding:0">`+k30+`</td></tr></table>`,false)}
+        check("D1930 a border-box cell's length width is its column's outer width: 150px, not 150 + 16",t30("","box-sizing:border-box;width:150px;padding:0 8px"),"1 p0 [Y0,0,9600,640 B9600,0,640,640 K512,0,640,640 K9600,0,640,640]")
+        check("D1930 (control) a content-box cell's: 150 + 16 = 166px",t30("","width:150px;padding:0 8px"),"1 p0 [Y0,0,10624,640 B10624,0,640,640 K512,0,640,640 K10624,0,640,640]")
+        check("D1930 and in fixed layout: the first row's border-box 150px, the rest 250px",t30("table-layout:fixed;width:400px","box-sizing:border-box;width:150px;padding:0 8px"),"1 p0 [Y0,0,9600,640 B9600,0,16000,640 K512,0,640,640 K9600,0,640,640]")
+        check("D1930 (control) fixed, content-box: 166px",t30("table-layout:fixed;width:400px","width:150px;padding:0 8px"),"1 p0 [Y0,0,10624,640 B10624,0,14976,640 K512,0,640,640 K10624,0,640,640]")
+        check("D1930 a border-box width below its edges is the edges: 10px with 16px of padding a 16px column",vis(hz,oc,`<table style="table-layout:fixed;width:400px;border-spacing:0"><tr><td class=y style="box-sizing:border-box;width:10px;height:10px;padding:0 8px"></td><td class=b style="padding:0">`+k30+`</td></tr></table>`,false),"1 p0 [Y0,0,1024,640 B1024,0,24576,640 K1024,0,640,640]")
+        check("D1930 (control) a border-box percentage width: 25% of the 400px table",t30("width:400px","box-sizing:border-box;width:25%;padding:0 8px"),"1 p0 [Y0,0,6400,640 B6400,0,19200,640 K512,0,640,640 K6400,0,640,640]")
+        check("D1930 (control) a column's width is its own whatever its box-sizing: 150px",vis(hz,oc,`<table style="border-spacing:0"><col style="width:150px;box-sizing:content-box;padding:0 8px"><tr><td class=y style="padding:0 8px">`+k30+`</td><td class=b style="padding:0">`+k30+`</td></tr></table>`,false),"1 p0 [Y0,0,9600,640 B9600,0,640,640 K512,0,640,640 K9600,0,640,640]")
+        check("D1930 a collapsing table's border-box cell: 150px with its half borders in it",vis(hz,oc,`<table style="border-collapse:collapse"><tr><td class=y style="box-sizing:border-box;width:150px;padding:0 8px;border:8px solid red">`+k30+`</td><td class=b style="padding:0;border:0">`+k30+`</td></tr></table>`,false),"1 p0 [Y256,256,9600,1152 B9856,256,896,1152 R256,0,9600,512 R256,1152,9600,512 R0,256,512,1152 R9600,256,512,1152 K1024,512,640,640 K10112,512,640,640]")
+        check("D1930 a border-box spanning cell: 150px over the two columns, 75px each",vis(hz,oc,`<table style="border-spacing:0"><tr><td class=y colspan=2 style="box-sizing:border-box;width:150px;padding:0 8px">`+k30+`</td></tr><tr><td class=b style="padding:0">`+k30+`</td><td class=g style="padding:0">`+k30+`</td></tr></table>`,false),"1 p0 [Y0,0,9600,640 B0,640,4800,640 Gr4800,640,4800,640 K512,0,640,640 K0,640,640,640 K4800,640,640,640]")
+        // D1931 (owner decision 2026-12-28: css-tables-3 3.8.2, not CSS 2.1
+        // 17.5.2.2). A cell's outer min-content width is max(min-width,
+        // min-content width) adjusted by the offsets -- its `width` is no
+        // minimum, only its max-content width (a constrained column's
+        // max(min-width, width, min-content width)); a non-constrained
+        // column's is max(min-width, min-content width, min(max-width,
+        // max-content width)). A cell holding blocks had its `width` as its
+        // intrinsic row (`in-fill-pre`), so the width was its minimum; and
+        // `min-width`/`max-width` were no measure at all (a min-width cell
+        // overlapped the next column).
+        check("D1931 a table narrower than its cells' widths squeezes them to it: 100px, 50px each",vis(hz,oc,`<table style="width:100px;border-spacing:0"><tr><td class=y style="width:300px;padding:0">`+k30+`</td><td class=b style="width:300px;padding:0">`+k30+`</td></tr></table>`,false),"1 p0 [Y0,0,3200,640 B3200,0,3200,640 K0,0,640,640 K3200,0,640,640]")
+        check("D1931 an auto table in a 100px block: min(max-content 300, 100) = 100px",vis(hz,oc,`<div style="width:100px"><table style="border-spacing:0"><tr><td class=y style="width:300px;padding:0">`+k30+`</td></tr></table></div>`,false),"1 p0 [Y0,0,6400,640 K0,0,640,640]")
+        check("D1931 (control) its max-content width is the width: 300px floated",vis(hz,oc,`<div style="float:left"><table style="border-spacing:0"><tr><td class=y style="width:300px;padding:0">`+k30+`</td></tr></table></div>`,false),"1 p0 [Y0,0,19200,640 K0,0,640,640]")
+        check("D1931 a cell's min-width is its column's minimum: border-box 150px",t30("","box-sizing:border-box;min-width:150px;padding:0 8px"),"1 p0 [Y0,0,9600,640 B9600,0,640,640 K512,0,640,640 K9600,0,640,640]")
+        check("D1931 and content-box 150 + 16",t30("","min-width:150px;padding:0 8px"),"1 p0 [Y0,0,10624,640 B10624,0,640,640 K512,0,640,640 K10624,0,640,640]")
+        check("D1931 a min-width over a width: 200px",t30("","box-sizing:border-box;width:150px;min-width:200px;padding:0 8px"),"1 p0 [Y0,0,12800,640 B12800,0,640,640 K512,0,640,640 K12800,0,640,640]")
+        i30:=`<span style="display:inline-block;width:60px;height:10px"></span> <span style="display:inline-block;width:60px;height:10px"></span>`
+        check("D1931 a max-width caps a non-constrained column's max-content: 100 + 16 = 116px of 148",vis(hz,oc,`<table style="border-spacing:0"><tr><td class=y style="max-width:100px;padding:0 8px">`+i30+`</td><td class=b style="padding:0">`+k30+`</td></tr></table>`,false),"1 p0 [Y0,0,7424,3840 B7424,0,640,3840 K7424,1600,640,640]")
+        check("D1931 and a border-box one 100px",vis(hz,oc,`<table style="border-spacing:0"><tr><td class=y style="box-sizing:border-box;max-width:100px;padding:0 8px">`+i30+`</td><td class=b style="padding:0">`+k30+`</td></tr></table>`,false),"1 p0 [Y0,0,6400,3840 B6400,0,640,3840 K6400,1600,640,640]")
+        // D1931: a table's own min-content and max-content widths are its
+        // columns' sums (css-tables-3 3.9.1), which a shrink-to-fit float is
+        // sized from: the generic fold took its widest cell, so a float
+        // around two 150px cells was 150px and the table overflowed it at
+        // 300px (the cell widths, a minimum before, hid it; then the table
+        // squeezed into the float). The float is 300px, each cell 150px.
+        check("D1931 a float around a table is its columns' max-content sum: 300px, two 150px cells",vis(hz,oc,`<div class=r style="float:left"><table style="border-spacing:0"><tr><td class=y style="width:150px;padding:0">`+k30+`</td><td class=b style="width:150px;padding:0">`+k30+`</td></tr></table></div>`,false),"1 p0 [R0,0,19200,640 Y0,0,9600,640 B9600,0,9600,640 K0,0,640,640 K9600,0,640,640]")
+        check("D1931 and with content widths, no cell width: 300px (the float was 150px, the table overflowing it)",vis(hz,oc,`<div class=r style="float:left"><table style="border-spacing:0"><tr><td class=y style="padding:0"><div class=k style="width:150px;height:10px"></div></td><td class=b style="padding:0"><div class=k style="width:150px;height:10px"></div></td></tr></table></div>`,false),"1 p0 [R0,0,19200,640 Y0,0,9600,640 B9600,0,9600,640 K0,0,9600,640 K9600,0,9600,640]")
+        check("D1931 tmin.html: a cell's width does not hold its flexed table item: 150px each in a 300px row",vis(hz,oc,`<div style="display:flex;width:300px;height:100px"><div class=y style="display:table;flex:1"><div class=k style="display:table-cell;width:200px">x</div></div><div class=b style="display:table;flex:1"><div class=k style="width:10px;height:10px"></div></div></div>`,false),"1 p0 [Y0,0,9600,6400 K0,0,9600,6400 B9600,0,9600,6400 K9600,0,640,640]")
     }
 
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON

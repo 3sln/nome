@@ -335,8 +335,8 @@ pub(crate) fn tl_constraints(boxes: &mut crate::port::Cells, kids: &mut crate::p
             let c: i32 = td_at(model, cell, td_col());
             let cs: i32 = td_at(model, cell, td_cs());
             let edges: i32 = tm_cell_edges(model, cell);
-            let lo: i32 = edges + bl_in_at(intr, cell, bl_in_min());
-            let hi: i32 = edges + bl_in_at(intr, cell, bl_in_max());
+            let lo: i32 = tm_cell_min(model, cell, edges + bl_in_at(intr, cell, bl_in_min()), edges);
+            let hi: i32 = tm_cell_max(model, cell, lo, edges + bl_in_at(intr, cell, bl_in_max()), edges);
             let mut w: i32 = tm_want(model, cell, basis, edges);
             if (fixed == 0) && (sz_is_auto(td_at(model, cell, td_pct())) == 0) {
                 w = ta_auto();
@@ -664,6 +664,52 @@ pub fn tl_flex_item(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     crate::port::cells_push(out, lo);
     crate::port::cells_push(out, hi);
     return 1;
+}
+pub fn tl_intrinsic(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, grid: i32, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    if grid < 0 {
+        return 0;
+    }
+    if td_base(model, grid) < 0 {
+        return 0;
+    }
+    if bm_ortho_mode(model, grid) >= 0 {
+        return 0;
+    }
+    let edges: i32 = bm_at(model, grid, bm_edges_inline_start()) + bm_at(model, grid, bm_edges_inline_end());
+    let cols: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pcts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kinds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sum: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let result: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    tl_columns(model, grid, 0, cols);
+    tm_measure(boxes, kids, model, intr, grid, 0, sum);
+    tm_hints(sum, pcts, kinds);
+    tl_hint_columns(model, grid, cols, pcts, kinds);
+    let lo: i32 = tm_resolve(sum, cols, pcts, kinds, 0, 0, 0, result);
+    let hi: i32 = tm_resolve(sum, cols, pcts, kinds, ta_auto(), 0, 1200000000, result);
+    crate::port::cells_push(out, lo + edges);
+    crate::port::cells_push(out, hi + edges);
+    return 1;
+}
+pub fn tl_squeezed(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells) -> i32 {
+    let tw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut b: i32 = 0;
+    while b < bx_count(boxes) {
+        if bx_at(boxes, b, bf_inner()) == it_table() {
+            if td_at(model, b, td_fixed()) == 0 {
+                if tl_intrinsic(boxes, kids, model, intr, b, tw) == 1 {
+                    let edges: i32 = bm_at(model, b, bm_edges_inline_start()) + bm_at(model, b, bm_edges_inline_end());
+                    let used: i32 = bm_at(model, b, bm_inline_size());
+                    if (used + edges) < crate::port::cells_at(tw, 1) {
+                        return 1;
+                    }
+                }
+            }
+        }
+        b += 1;
+    }
+    return 0;
 }
 pub(crate) fn tl_row_flexed(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, parents: &mut crate::port::Cells, grid: i32, wrap: i32) -> i32 {
     if (wrap < 0) || (wrap >= crate::port::cells_len(parents)) {

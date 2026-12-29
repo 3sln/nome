@@ -41,7 +41,18 @@ final class Tablemeasure {
     }
     public static int tmWant(Port.Cells model, int b, int basis, int edges) {
         // A table part's `width` against `basis`, with `edges`: a
-        // percentage resolved, a length plus the edges, else `ta-auto`.
+        // percentage resolved, a length as an outer width, else `ta-auto`.
+        // D1930: css-tables-3 3.8.2 -- a cell's width is `adjusted by the
+        // cell intrinsic offsets`, its `offsets-adjusted value` the computed
+        // value `from which the cell's border-{left|right}-width and/or
+        // padding-{left|right} have eventually been deduced, depending on the
+        // value of box-sizing`: a `content-box` length plus the edges, a
+        // `border-box` one as it is, its content floored at nought
+        // (css-box-sizing-3 3.1) so never below the edges. A column's and
+        // the table's come with `edges` nought (a track's width is its own
+        // `irrespective of the value of box-sizing`; D1861 converted the
+        // table's). A percentage ignores the edges (3.5.1: `Cells ignore
+        // their border and padding size if their width is a percentage`).
         int want = Tabledata.tdAt(model, b, Tabledata.tdWant());
         int pct = Tabledata.tdAt(model, b, Tabledata.tdPct());
         if (Sizing.szIsAuto(pct) == 0) {
@@ -50,7 +61,61 @@ final class Tablemeasure {
         if (Sizing.szIsAuto(want) == 1) {
             return Tableauto.taAuto();
         }
+        if (Blocklayout.bmIsBorderBox(model, b) == 1) {
+            return Lu.luMax(want, edges);
+        }
         return want + edges;
+    }
+    public static int tmOuterBound(Port.Cells model, int cell, int v, int edges) {
+        // D1931: a cell's `min-width` or `max-width` length `v`, as the box
+        // model holds it, as an outer width: while its border-box value is
+        // pending (bit 1) it is that value, never below the edges;
+        // otherwise a `content-box` value, or a `border-box` one whose
+        // edges were taken off (floored at nought), plus the edges.
+        if (Blocklayout.bmInlinePending(model, cell) == 1) {
+            return Lu.luMax(v, edges);
+        }
+        return v + edges;
+    }
+    public static int tmCellMin(Port.Cells model, int cell, int lo, int edges) {
+        // D1931 (owner decision 2026-12-28, css-tables-3 3.8.2): a cell's
+        // outer min-content width is `max(min-width, min-content width)`
+        // adjusted by the cell intrinsic offsets -- its content's `lo`
+        // (edges included) and its `min-width`; its `width` is NOT a
+        // minimum (CSS 2.1 17.5.2.2's `W is the minimum cell width` is
+        // dropped). A percentage `min-width` is nought here (css-sizing-3
+        // 5.2.1c: the cell's width is its column's, which this decides). An
+        // orthogonal cell's row is its turned border box: as before.
+        if (Blocklayout.bmOrthoMode(model, cell) >= 0) {
+            return lo;
+        }
+        if (Sizing.szIsAuto(Blocklayout.bmAt(model, cell, Blocklayout.bmBoundPct())) == 0) {
+            return lo;
+        }
+        int mn = Blocklayout.bmAt(model, cell, Blocklayout.bmMinInlineSize());
+        if (mn <= 0) {
+            return lo;
+        }
+        return Lu.luMax(lo, tmOuterBound(model, cell, mn, edges));
+    }
+    public static int tmCellMax(Port.Cells model, int cell, int lo, int hi, int edges) {
+        // D1931 (css-tables-3 3.8.2): the content's part of a cell's outer
+        // max-content width, `max(min-width, min-content width,
+        // min(max-width, max-content width))` adjusted by the offsets, `lo`
+        // being `tm-cell-min`'s; the `width` term is added by the fold
+        // (`ta-cell-max`), as the column is constrained or not. A
+        // percentage `max-width` is infinite here (`an infinite percentage
+        // is used for max-width`).
+        int top = hi;
+        if (Blocklayout.bmOrthoMode(model, cell) < 0) {
+            if (Sizing.szIsAuto(Blocklayout.bmAt(model, cell, Blocklayout.bmBoundPct() + 1)) == 1) {
+                int mx = Blocklayout.bmAt(model, cell, Blocklayout.bmMaxInlineSize());
+                if (mx != Sizing.szNoMax()) {
+                    top = Lu.luMin(hi, tmOuterBound(model, cell, mx, edges));
+                }
+            }
+        }
+        return Lu.luMax(lo, top);
     }
     public static int tmCellEdges(Port.Cells model, int cell) {
         // A cell's inline edges, which its contribution comes without --
@@ -83,7 +148,8 @@ final class Tablemeasure {
     public static int tmFoldCell(Port.Cells sum, int c, int cs, int lo, int hi, int w, int pct, int want) {
         // One cell into the summary: starting in column `c`, spanning
         // `cs`, its outer minimum and maximum content widths `lo` and `hi`
-        // (edges included), its `width` against the table (`tm-want`), and
+        // (edges, `min-width` and `max-width` included: `tm-cell-min`,
+        // `tm-cell-max`), its `width` against the table (`tm-want`), and
         // its raw percentage and length. A percentage cell's width is not a
         // constraint here (`ta-auto`): the percentage is the column's hint.
         int n = Port.cellsAt(sum, 0);
@@ -94,12 +160,13 @@ final class Tablemeasure {
         if ((c >= 0) && (c < n)) {
             tmColSet(sum, c, 3, 1);
             if (cs <= 1) {
-                int mn = Tableauto.taCellMin(lo, cw);
+                int mn = lo;
                 int mx = Tableauto.taCellMax(lo, hi, cw);
                 // 3.8.2: a constrained column's cell contributes its width
-                // or its minimum, not its content's longest line.
+                // or its minimum, not its content's longest line. D1931:
+                // its minimum is its content's and `min-width`'s alone.
                 if (cw != Tableauto.taAuto()) {
-                    mx = mn;
+                    mx = Tableauto.taCellMin(lo, cw);
                 }
                 if (tmCol(sum, c, 2) == 0) {
                     tmColSet(sum, c, 0, mn);
@@ -128,7 +195,7 @@ final class Tablemeasure {
             int gaps = Port.cellsAt(sum, 1) * (cs - 1);
             Port.cellsPush(sum, c);
             Port.cellsPush(sum, cs);
-            Port.cellsPush(sum, Tableauto.taCellMin(lo, cw) - gaps);
+            Port.cellsPush(sum, lo - gaps);
             Port.cellsPush(sum, Tableauto.taCellMax(lo, hi, cw) - gaps);
             Port.cellsSet(sum, 3, Port.cellsAt(sum, 3) + 1);
         }
@@ -145,8 +212,8 @@ final class Tablemeasure {
             int edges = tmCellEdges(model, cell);
             int c = Tabledata.tdAt(model, cell, Tabledata.tdCol());
             int cs = Tabledata.tdAt(model, cell, Tabledata.tdCs());
-            int lo = edges + Blocklayout.blInAt(intr, cell, Blocklayout.blInMin());
-            int hi = edges + Blocklayout.blInAt(intr, cell, Blocklayout.blInMax());
+            int lo = tmCellMin(model, cell, edges + Blocklayout.blInAt(intr, cell, Blocklayout.blInMin()), edges);
+            int hi = tmCellMax(model, cell, lo, edges + Blocklayout.blInAt(intr, cell, Blocklayout.blInMax()), edges);
             int w = tmWant(model, cell, basis, edges);
             int pct = Tabledata.tdAt(model, cell, Tabledata.tdPct());
             int want = Tabledata.tdAt(model, cell, Tabledata.tdWant());

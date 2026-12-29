@@ -502,8 +502,23 @@ final class Intrinsic {
         // percentage against nought for its min-content one -- so a `1fr`
         // column or a flex item holding `img{width:100%}` is not as wide
         // as the picture's natural width at its minimum.
+        // D1931: NOT A TABLE CELL's (css-tables-3 3.8.2): its row is its
+        // content's, the min-content and max-content widths the table's
+        // column measure reads, which takes the cell's `width` itself
+        // (`tm-want`) -- as a max-content width only, never a minimum (owner
+        // decision 2026-12-28) -- and the table's own row is that measure's
+        // (`tl-intrinsic`, first below). Its `width` here made it a minimum for a
+        // cell holding blocks (a paragraph's row was already its text). Not an
+        // orthogonal cell, whose row is its turned border box (D1359).
+        if ((Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itTable()) && (Sizing.szIsAuto(Blocklayout.bmInlineOf(model, box)) == 1)) {
+            Port.Cells tw = Port.newCells();
+            if (Tablelayout.tlIntrinsic(boxes, kids, model, intr, box, tw) == 1) {
+                inSet(intr, box, Port.cellsAt(tw, 0), Port.cellsAt(tw, 1));
+                return 1;
+            }
+        }
         int said = Blocklayout.bmInlineOf(model, box);
-        if (Sizing.szIsAuto(said) == 0) {
+        if ((Sizing.szIsAuto(said) == 0) && ((Boxtree.bxAt(boxes, box, Boxtree.bfInner()) != Display.itTableCell()) || (Blocklayout.bmOrthoMode(model, box) >= 0))) {
             if (Blocklayout.bmCompressible(model, box) == 1) {
                 inSet(intr, box, 0, Lu.luClamp(said));
             } else {

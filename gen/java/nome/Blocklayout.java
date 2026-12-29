@@ -370,8 +370,39 @@ final class Blocklayout {
         return 0;
     }
     public static int bmSetBorderBox(Port.Cells model, int box) {
-        // Mark a pushed box `box-sizing: border-box`, both axes pending.
-        Port.cellsSet(model, (box * bmStride()) + bmBorderBox(), 3);
+        // Mark a pushed box `box-sizing: border-box`, both axes pending,
+        // and (D1930) bit 65536, which no walk clears: the box IS
+        // border-box, for a reader of its authored sizes after the pending
+        // bits are spent (a table cell's `width` as a column measure).
+        Port.cellsSet(model, (box * bmStride()) + bmBorderBox(), 65539);
+        return 0;
+    }
+    public static int bmIsBorderBox(Port.Cells model, int box) {
+        // D1930: 1 where box `box` is `box-sizing: border-box` (bit 65536).
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= bmCount(model)) {
+            return 0;
+        }
+        if ((Port.cellsAt(model, (box * bmStride()) + bmBorderBox()) & 65536) == 65536) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int bmInlinePending(Port.Cells model, int box) {
+        // D1931: 1 where box `box`'s inline sizes still hold their
+        // border-box values (bit 1: `bm-resolve-edges` has not taken the
+        // edges off them yet).
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= bmCount(model)) {
+            return 0;
+        }
+        if ((Port.cellsAt(model, (box * bmStride()) + bmBorderBox()) & 1) == 1) {
+            return 1;
+        }
         return 0;
     }
     public static int bmSetPicture(Port.Cells model, int box) {

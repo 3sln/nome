@@ -1806,16 +1806,16 @@ This stage owns:
   is its base where `flex-basis` is `auto`, its `min-width` and
   `max-width` its clamps (border boxes; the wrapper has no edges), and its
   automatic minimum (4.5) the table's min-content width -- its columns'
-  minima, a cell's `width` raising its column's (CSS 2.1 17.5.2.2) --
-  capped by that `width`, not the wrapper's contribution (the `width`
+  minima, its cells' content and `min-width` (D1931: a cell's `width` no
+  longer raises its column's, css-tables-3 3.8.2) -- capped by that `width`, not the wrapper's contribution (the `width`
   itself). A table's `width` follows `box-sizing` (D1861): under
   `content-box`, a `display: table` box's initial value, it is the table
   grid box's content width, its border and padding added
   (`tg-one`, separated borders only; HTML's UA sheet makes a `<table>`
   element `border-box`). A content-box table item's shrink is still scaled
   by its border box, not its inner base (css-flexbox-1 9.7; Chrome scales by
-  the inner base, tedge in data/d1860). Local headless Chrome narrows a cell below its `width` there
-  (css-tables-3's cell minimum ignores it): a recorded difference. An ATOMIC INLINE child
+  the inner base, tedge in data/d1860). A cell is narrowed below its `width` there as local
+  headless Chrome does (D1931; D1852 kept CSS 2.1's minimum, a recorded difference until then). An ATOMIC INLINE child
   (an inline-block, an inline flex or grid container) is such a child too
   (D1584): a size the text pass wrote for a box holding lines is its
   content's, not a definite one, so a percentage under it stays kept; once
@@ -2704,6 +2704,38 @@ This stage owns:
   (D1673, css-tables-3 §3.10.1, CSS 2.1 §10.7's order; an `auto` one is its
   rows', which a maximum does not cut). A collapsed row is removed
   (D1394). `docs/research/tables.md` records bounds and comparisons.
+
+  **A cell's measures (D1930, D1931; css-tables-3 3.8.2; owner decision
+  2026-12-28).** In automatic layout a cell's outer min-content width is
+  `max(min-width, min-content width)` adjusted by the cell intrinsic
+  offsets -- its content and its `min-width`, NOT its `width`: CSS 2.1
+  17.5.2.2's "W is the minimum cell width" is dropped, so a table narrower
+  than its cells' widths squeezes them to it (as local headless Chrome
+  does). Its outer max-content width is, in a constrained column (a length
+  `width`), `max(min-width, width, min-content width)`, and otherwise
+  `max(min-width, width, min-content width, min(max-width, max-content
+  width))` (a percentage `width` is 0 there, a percentage `max-width`
+  infinite, a percentage `min-width` nought). A cell's intrinsic row is its
+  content's: its own definite `width` is not written as it (`in-fill-pre`).
+  Every length is taken as an outer width by `box-sizing` (the
+  offsets-adjusted value): a `content-box` one plus the cell's horizontal
+  padding and border (in the collapsing model its used, half, borders), a
+  `border-box` one as it is, never below those edges; in fixed layout too.
+  A percentage cell width ignores the edges (3.5.1), and a column's or
+  column group's `width` is its own whatever its `box-sizing`. The boxes'
+  `box-sizing: border-box` mark is bit 65536 of the box-sizing cell, never
+  cleared (`bm-is-border-box`). CSS 2.1's reading stays only in
+  `ta-columns`/`ta-layout`, which MathML's `mtable` uses. A table with no
+  definite `width` contributes its columns' sums to its ancestors' intrinsic
+  sizes (css-tables-3 3.9.1: min-content the columns' minima, max-content
+  their maxima, with spacing and the table's edges; `tl-intrinsic`), not
+  its widest cell, which left a float around two 150px cells 150px wide.
+  A page window holding some rows of a table whose every column has a
+  declared length `width` (`pl-declared`) compares the frame rows'
+  summary with its own but for the columns' minima, which body content
+  raises now; the minima reach the column widths only for a SQUEEZED table
+  (laid out below its max-content width, `tl-squeezed`), and such a window
+  declines after its layout.
 
   **A spanning cell's width (D1442; css-tables-3 3.8.3, 3.9.3, 3.9.3.2).**
   In automatic layout a cell spanning N columns is taken after every cell

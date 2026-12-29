@@ -18,6 +18,7 @@ import (
 	"nome/running"
 	"nome/sizing"
 	"nome/stacking"
+	"nome/tablelayout"
 	"nome/usedtext"
 )
 
@@ -549,8 +550,23 @@ func inFillPre(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *po
 	// percentage against nought for its min-content one -- so a `1fr`
 	// column or a flex item holding `img{width:100%}` is not as wide
 	// as the picture's natural width at its minimum.
+	// D1931: NOT A TABLE CELL's (css-tables-3 3.8.2): its row is its
+	// content's, the min-content and max-content widths the table's
+	// column measure reads, which takes the cell's `width` itself
+	// (`tm-want`) -- as a max-content width only, never a minimum (owner
+	// decision 2026-12-28) -- and the table's own row is that measure's
+	// (`tl-intrinsic`, first below). Its `width` here made it a minimum for a
+	// cell holding blocks (a paragraph's row was already its text). Not an
+	// orthogonal cell, whose row is its turned border box (D1359).
+	if (boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItTable()) && (sizing.SzIsAuto(blocklayout.BmInlineOf(model, box)) == 1) {
+		var tw *port.Cells = port.NewCells()
+		if tablelayout.TlIntrinsic(boxes, kids, model, intr, box, tw) == 1 {
+			inSet(intr, box, port.CellsAt(tw, 0), port.CellsAt(tw, 1))
+			return 1
+		}
+	}
 	var said int32 = blocklayout.BmInlineOf(model, box)
-	if sizing.SzIsAuto(said) == 0 {
+	if (sizing.SzIsAuto(said) == 0) && ((boxtree.BxAt(boxes, box, boxtree.BfInner()) != display.ItTableCell()) || (blocklayout.BmOrthoMode(model, box) >= 0)) {
 		if blocklayout.BmCompressible(model, box) == 1 {
 			inSet(intr, box, 0, lu.LuClamp(said))
 		} else {

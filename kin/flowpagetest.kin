@@ -99,7 +99,7 @@
     (assert-eq (bm-used-inline actual 0 100) 80 "the narrower physical border box still fills its hundred-unit containing block")
     (assert-eq (bm-at actual 0 (bm-block-size)) 40 "a sixty-unit authored height excludes only its actual twenty-unit edges")
     (assert-eq (bm-at nominal 0 (bm-block-size)) 20 "physical resolution leaves nominal metrics intact")
-    (assert-eq (bm-at raw 0 (bm-border-box)) 3 "the unresolved style retains both pending box-sizing axes")))
+    (assert-eq (bm-at raw 0 (bm-border-box)) 65539 "the unresolved style retains both pending box-sizing axes and the border-box mark (D1930)")))
 
 ;; D1515: `fg-restore` reads the source model through `fg-at` with the
 ;; source's own box count: an `auto` border-box width that an intrinsic

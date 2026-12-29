@@ -44,7 +44,18 @@ pub fn tm_span_at(sum: &mut crate::port::Cells, k: i32, field: i32) -> i32 {
 }
 pub fn tm_want(model: &mut crate::port::Cells, b: i32, basis: i32, edges: i32) -> i32 {
     // A table part's `width` against `basis`, with `edges`: a
-    // percentage resolved, a length plus the edges, else `ta-auto`.
+    // percentage resolved, a length as an outer width, else `ta-auto`.
+    // D1930: css-tables-3 3.8.2 -- a cell's width is `adjusted by the
+    // cell intrinsic offsets`, its `offsets-adjusted value` the computed
+    // value `from which the cell's border-{left|right}-width and/or
+    // padding-{left|right} have eventually been deduced, depending on the
+    // value of box-sizing`: a `content-box` length plus the edges, a
+    // `border-box` one as it is, its content floored at nought
+    // (css-box-sizing-3 3.1) so never below the edges. A column's and
+    // the table's come with `edges` nought (a track's width is its own
+    // `irrespective of the value of box-sizing`; D1861 converted the
+    // table's). A percentage ignores the edges (3.5.1: `Cells ignore
+    // their border and padding size if their width is a percentage`).
     let want: i32 = td_at(model, b, td_want());
     let pct: i32 = td_at(model, b, td_pct());
     if sz_is_auto(pct) == 0 {
@@ -53,7 +64,61 @@ pub fn tm_want(model: &mut crate::port::Cells, b: i32, basis: i32, edges: i32) -
     if sz_is_auto(want) == 1 {
         return ta_auto();
     }
+    if bm_is_border_box(model, b) == 1 {
+        return lu_max(want, edges);
+    }
     return want + edges;
+}
+pub(crate) fn tm_outer_bound(model: &mut crate::port::Cells, cell: i32, v: i32, edges: i32) -> i32 {
+    // D1931: a cell's `min-width` or `max-width` length `v`, as the box
+    // model holds it, as an outer width: while its border-box value is
+    // pending (bit 1) it is that value, never below the edges;
+    // otherwise a `content-box` value, or a `border-box` one whose
+    // edges were taken off (floored at nought), plus the edges.
+    if bm_inline_pending(model, cell) == 1 {
+        return lu_max(v, edges);
+    }
+    return v + edges;
+}
+pub fn tm_cell_min(model: &mut crate::port::Cells, cell: i32, lo: i32, edges: i32) -> i32 {
+    // D1931 (owner decision 2026-12-28, css-tables-3 3.8.2): a cell's
+    // outer min-content width is `max(min-width, min-content width)`
+    // adjusted by the cell intrinsic offsets -- its content's `lo`
+    // (edges included) and its `min-width`; its `width` is NOT a
+    // minimum (CSS 2.1 17.5.2.2's `W is the minimum cell width` is
+    // dropped). A percentage `min-width` is nought here (css-sizing-3
+    // 5.2.1c: the cell's width is its column's, which this decides). An
+    // orthogonal cell's row is its turned border box: as before.
+    if bm_ortho_mode(model, cell) >= 0 {
+        return lo;
+    }
+    if sz_is_auto(bm_at(model, cell, bm_bound_pct())) == 0 {
+        return lo;
+    }
+    let mn: i32 = bm_at(model, cell, bm_min_inline_size());
+    if mn <= 0 {
+        return lo;
+    }
+    return lu_max(lo, tm_outer_bound(model, cell, mn, edges));
+}
+pub fn tm_cell_max(model: &mut crate::port::Cells, cell: i32, lo: i32, hi: i32, edges: i32) -> i32 {
+    // D1931 (css-tables-3 3.8.2): the content's part of a cell's outer
+    // max-content width, `max(min-width, min-content width,
+    // min(max-width, max-content width))` adjusted by the offsets, `lo`
+    // being `tm-cell-min`'s; the `width` term is added by the fold
+    // (`ta-cell-max`), as the column is constrained or not. A
+    // percentage `max-width` is infinite here (`an infinite percentage
+    // is used for max-width`).
+    let mut top: i32 = hi;
+    if bm_ortho_mode(model, cell) < 0 {
+        if sz_is_auto(bm_at(model, cell, bm_bound_pct() + 1)) == 1 {
+            let mx: i32 = bm_at(model, cell, bm_max_inline_size());
+            if mx != sz_no_max() {
+                top = lu_min(hi, tm_outer_bound(model, cell, mx, edges));
+            }
+        }
+    }
+    return lu_max(lo, top);
 }
 pub fn tm_cell_edges(model: &mut crate::port::Cells, cell: i32) -> i32 {
     // A cell's inline edges, which its contribution comes without --
@@ -86,7 +151,8 @@ pub fn tm_begin(mut sum: &mut crate::port::Cells, n: i32, spacing: i32) -> i32 {
 pub fn tm_fold_cell(mut sum: &mut crate::port::Cells, c: i32, cs: i32, lo: i32, hi: i32, w: i32, pct: i32, want: i32) -> i32 {
     // One cell into the summary: starting in column `c`, spanning
     // `cs`, its outer minimum and maximum content widths `lo` and `hi`
-    // (edges included), its `width` against the table (`tm-want`), and
+    // (edges, `min-width` and `max-width` included: `tm-cell-min`,
+    // `tm-cell-max`), its `width` against the table (`tm-want`), and
     // its raw percentage and length. A percentage cell's width is not a
     // constraint here (`ta-auto`): the percentage is the column's hint.
     let n: i32 = crate::port::cells_at(sum, 0);
@@ -97,12 +163,13 @@ pub fn tm_fold_cell(mut sum: &mut crate::port::Cells, c: i32, cs: i32, lo: i32, 
     if (c >= 0) && (c < n) {
         tm_col_set(sum, c, 3, 1);
         if cs <= 1 {
-            let mn: i32 = ta_cell_min(lo, cw);
+            let mn: i32 = lo;
             let mut mx: i32 = ta_cell_max(lo, hi, cw);
             // 3.8.2: a constrained column's cell contributes its width
-            // or its minimum, not its content's longest line.
+            // or its minimum, not its content's longest line. D1931:
+            // its minimum is its content's and `min-width`'s alone.
             if cw != ta_auto() {
-                mx = mn;
+                mx = ta_cell_min(lo, cw);
             }
             if tm_col(sum, c, 2) == 0 {
                 tm_col_set(sum, c, 0, mn);
@@ -131,7 +198,7 @@ pub fn tm_fold_cell(mut sum: &mut crate::port::Cells, c: i32, cs: i32, lo: i32, 
         let gaps: i32 = crate::port::cells_at(sum, 1) * (cs - 1);
         crate::port::cells_push(sum, c);
         crate::port::cells_push(sum, cs);
-        crate::port::cells_push(sum, ta_cell_min(lo, cw) - gaps);
+        crate::port::cells_push(sum, lo - gaps);
         crate::port::cells_push(sum, ta_cell_max(lo, hi, cw) - gaps);
         crate::port::cells_set(sum, 3, crate::port::cells_at(sum, 3) + 1);
     }
@@ -148,8 +215,8 @@ pub fn tm_fold_row(mut sum: &mut crate::port::Cells, boxes: &mut crate::port::Ce
         let edges: i32 = tm_cell_edges(model, cell);
         let c: i32 = td_at(model, cell, td_col());
         let cs: i32 = td_at(model, cell, td_cs());
-        let lo: i32 = edges + bl_in_at(intr, cell, bl_in_min());
-        let hi: i32 = edges + bl_in_at(intr, cell, bl_in_max());
+        let lo: i32 = tm_cell_min(model, cell, edges + bl_in_at(intr, cell, bl_in_min()), edges);
+        let hi: i32 = tm_cell_max(model, cell, lo, edges + bl_in_at(intr, cell, bl_in_max()), edges);
         let w: i32 = tm_want(model, cell, basis, edges);
         let pct: i32 = td_at(model, cell, td_pct());
         let want: i32 = td_at(model, cell, td_want());

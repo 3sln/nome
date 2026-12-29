@@ -502,8 +502,23 @@ internal static class Intrinsic {
         // percentage against nought for its min-content one -- so a `1fr`
         // column or a flex item holding `img{width:100%}` is not as wide
         // as the picture's natural width at its minimum.
+        // D1931: NOT A TABLE CELL's (css-tables-3 3.8.2): its row is its
+        // content's, the min-content and max-content widths the table's
+        // column measure reads, which takes the cell's `width` itself
+        // (`tm-want`) -- as a max-content width only, never a minimum (owner
+        // decision 2026-12-28) -- and the table's own row is that measure's
+        // (`tl-intrinsic`, first below). Its `width` here made it a minimum for a
+        // cell holding blocks (a paragraph's row was already its text). Not an
+        // orthogonal cell, whose row is its turned border box (D1359).
+        if ((Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItTable()) && (Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, box)) == 1)) {
+            Port.Cells tw = Port.NewCells();
+            if (Tablelayout.TlIntrinsic(boxes, kids, model, intr, box, tw) == 1) {
+                InSet(intr, box, Port.CellsAt(tw, 0), Port.CellsAt(tw, 1));
+                return 1;
+            }
+        }
         int said = Blocklayout.BmInlineOf(model, box);
-        if (Sizing.SzIsAuto(said) == 0) {
+        if ((Sizing.SzIsAuto(said) == 0) && ((Boxtree.BxAt(boxes, box, Boxtree.BfInner()) != Display.ItTableCell()) || (Blocklayout.BmOrthoMode(model, box) >= 0))) {
             if (Blocklayout.BmCompressible(model, box) == 1) {
                 InSet(intr, box, 0, Lu.LuClamp(said));
             } else {

@@ -324,8 +324,8 @@ internal static class Tablelayout {
                 int c = Tabledata.TdAt(model, cell, Tabledata.TdCol());
                 int cs = Tabledata.TdAt(model, cell, Tabledata.TdCs());
                 int edges = Tablemeasure.TmCellEdges(model, cell);
-                int lo = edges + Blocklayout.BlInAt(intr, cell, Blocklayout.BlInMin());
-                int hi = edges + Blocklayout.BlInAt(intr, cell, Blocklayout.BlInMax());
+                int lo = Tablemeasure.TmCellMin(model, cell, edges + Blocklayout.BlInAt(intr, cell, Blocklayout.BlInMin()), edges);
+                int hi = Tablemeasure.TmCellMax(model, cell, lo, edges + Blocklayout.BlInAt(intr, cell, Blocklayout.BlInMax()), edges);
                 int w = Tablemeasure.TmWant(model, cell, basis, edges);
                 if ((@fixed == 0) && (Sizing.SzIsAuto(Tabledata.TdAt(model, cell, Tabledata.TdPct())) == 0)) {
                     w = Tableauto.TaAuto();
@@ -653,6 +653,52 @@ internal static class Tablelayout {
         Port.CellsPush(@out, lo);
         Port.CellsPush(@out, hi);
         return 1;
+    }
+    public static int TlIntrinsic(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells intr, int grid, Port.Cells @out) {
+        Port.CellsDrop(@out, 0);
+        if (grid < 0) {
+            return 0;
+        }
+        if (Tabledata.TdBase(model, grid) < 0) {
+            return 0;
+        }
+        if (Blocklayout.BmOrthoMode(model, grid) >= 0) {
+            return 0;
+        }
+        int edges = Blocklayout.BmAt(model, grid, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, grid, Blocklayout.BmEdgesInlineEnd());
+        Port.Cells cols = Port.NewCells();
+        Port.Cells pcts = Port.NewCells();
+        Port.Cells kinds = Port.NewCells();
+        Port.Cells sum = Port.NewCells();
+        Port.Cells result = Port.NewCells();
+        TlColumns(model, grid, 0, cols);
+        Tablemeasure.TmMeasure(boxes, kids, model, intr, grid, 0, sum);
+        Tablemeasure.TmHints(sum, pcts, kinds);
+        TlHintColumns(model, grid, cols, pcts, kinds);
+        int lo = Tablemeasure.TmResolve(sum, cols, pcts, kinds, 0, 0, 0, result);
+        int hi = Tablemeasure.TmResolve(sum, cols, pcts, kinds, Tableauto.TaAuto(), 0, 1200000000, result);
+        Port.CellsPush(@out, lo + edges);
+        Port.CellsPush(@out, hi + edges);
+        return 1;
+    }
+    public static int TlSqueezed(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells intr) {
+        Port.Cells tw = Port.NewCells();
+        int b = 0;
+        while (b < Boxtree.BxCount(boxes)) {
+            if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTable()) {
+                if (Tabledata.TdAt(model, b, Tabledata.TdFixed()) == 0) {
+                    if (TlIntrinsic(boxes, kids, model, intr, b, tw) == 1) {
+                        int edges = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineEnd());
+                        int used = Blocklayout.BmAt(model, b, Blocklayout.BmInlineSize());
+                        if ((used + edges) < Port.CellsAt(tw, 1)) {
+                            return 1;
+                        }
+                    }
+                }
+            }
+            b += 1;
+        }
+        return 0;
     }
     internal static int TlRowFlexed(Port.Cells boxes, Port.Cells model, Port.Cells parents, int grid, int wrap) {
         if ((wrap < 0) || (wrap >= Port.CellsLen(parents))) {

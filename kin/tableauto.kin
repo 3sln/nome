@@ -532,7 +532,7 @@
                     (let [^I32 from (ta-cell-column cells c)]
                       (if (and (>= from 0) (<= (+ from span) n))
                         (let [^I32 gaps (* spacing (- span 1))
-                              ^I32 lo (- (ta-cell-min (ta-cell-mcw cells c) (ta-cell-width cells c)) gaps)
+                              ^I32 lo (- (ta-cell-mcw cells c) gaps)
                               ^I32 hi (- (ta-cell-max (ta-cell-mcw cells c) (ta-cell-maxw cells c) (ta-cell-width cells c)) gaps)]
                           (if (> lo (ta-reach low from span n))
                             (do (ta-distribute low high pcts kinds origin from span n lo weights got)
@@ -579,20 +579,28 @@
   (comment "its content's longest line, which only an unconstrained column's")
   (comment "cell contributes. `ta-columns` keeps CSS 2.1's reading for")
   (comment "`ta-layout`; this re-takes the maxima the spec's way.")
+  (comment "D1931 (owner decision 2026-12-28): and the minima. A cell's")
+  (comment "outer min-content width is `max(min-width, min-content width)`")
+  (comment "(3.8.2) -- its `mcw` here, `min-width` folded in by the caller")
+  (comment "(`tm-cell-min`) -- and not its `width`, which CSS 2.1 17.5.2.2")
+  (comment "makes a minimum and `ta-columns` still does for `ta-layout`.")
   (let [^I32 n (ta-columns cols cells mins maxs) ^I32 m (ta-cell-count cells)
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (let [^I32 w (cells-at cols i) ^:mut ^I32 floor 0]
             (if (!= w (ta-auto)) (set floor w))
+            (cells-set mins i floor)
             (cells-set maxs i floor))
           (set i (+ i 1))))
     (let [^:mut ^I32 c 0]
       (while (< c m)
         (do (let [^I32 from (ta-cell-column cells c) ^I32 w (ta-cell-width cells c)]
               (if (and (<= (ta-cell-span cells c) 1) (and (>= from 0) (< from n)))
-                (let [^:mut ^I32 hi (ta-cell-max (ta-cell-mcw cells c) (ta-cell-maxw cells c) w)]
+                (let [^I32 lo (ta-cell-mcw cells c)
+                      ^:mut ^I32 hi (ta-cell-max (ta-cell-mcw cells c) (ta-cell-maxw cells c) w)]
                   (if (!= w (ta-auto))
                     (set hi (ta-cell-min (ta-cell-mcw cells c) w)))
+                  (if (> lo (cells-at mins from)) (cells-set mins from lo))
                   (if (> hi (cells-at maxs from)) (cells-set maxs from hi)))))
             (set c (+ c 1)))))
     (set i 0)

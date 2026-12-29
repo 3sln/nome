@@ -656,9 +656,17 @@ func plDeclared(boxes *port.Cells, kids *port.Cells, model *port.Cells, intr *po
 	if port.CellsLen(frame) != port.CellsLen(every) {
 		return 0
 	}
+	// D1931: but each column's minimum (field 0), which a body row's
+	// content raises now that a cell's `width` is no minimum
+	// (css-tables-3 3.8.2): the minima reach the widths only for a
+	// squeezed table, which such a window declines once laid out
+	// (`tl-squeezed`, `pj-run`). The maxima must agree: no row's content
+	// outgrows its column's width.
 	for i < port.CellsLen(every) {
 		if port.CellsAt(frame, i) != port.CellsAt(every, i) {
-			return 0
+			if (i >= (tablemeasure.TmHead() + (cols * tablemeasure.TmColStride()))) || (((i - tablemeasure.TmHead()) % tablemeasure.TmColStride()) != 0) {
+				return 0
+			}
 		}
 		i += 1
 	}

@@ -3467,6 +3467,15 @@ internal static class Projloop {
                 Port.CellsSet(cursorState, 8, Pull.PlLayoutFeedback());
                 return 0;
             }
+            // D1931: a window of a table with declared widths gives the
+            // whole table's columns only when the table is not squeezed
+            // below its max-content width (`tl-squeezed`, `pl-declared`).
+            if (Pull.PlKnown(cursorState) == 2) {
+                if (Tablelayout.TlSqueezed(boxes, kids, model, intr) == 1) {
+                    Port.CellsSet(cursorState, 8, Pull.PlLayoutFeedback());
+                    return 0;
+                }
+            }
             Port.Cells lbox = Port.NewCells();
             PjLinkBoxes(boxes, kids, model, tlinks, lbox);
             if (Pull.PlPages(cursorState, boxes, kids, model, @out, Port.CellsLen(pagefrags), splits, lbox) == 0) {

@@ -563,7 +563,7 @@ pub(crate) fn ta_browser_spans(cells: &mut crate::port::Cells, spacing: i32, n: 
                 let from: i32 = ta_cell_column(cells, c);
                 if (from >= 0) && ((from + span) <= n) {
                     let gaps: i32 = spacing * (span - 1);
-                    let lo: i32 = ta_cell_min(ta_cell_mcw(cells, c), ta_cell_width(cells, c)) - gaps;
+                    let lo: i32 = ta_cell_mcw(cells, c) - gaps;
                     let hi: i32 = ta_cell_max(ta_cell_mcw(cells, c), ta_cell_maxw(cells, c), ta_cell_width(cells, c)) - gaps;
                     if lo > ta_reach(low, from, span, n) {
                         ta_distribute(low, high, pcts, kinds, origin, from, span, n, lo, weights, got);
@@ -630,6 +630,11 @@ pub(crate) fn ta_browser_columns(cols: &mut crate::port::Cells, cells: &mut crat
     // its content's longest line, which only an unconstrained column's
     // cell contributes. `ta-columns` keeps CSS 2.1's reading for
     // `ta-layout`; this re-takes the maxima the spec's way.
+    // D1931 (owner decision 2026-12-28): and the minima. A cell's
+    // outer min-content width is `max(min-width, min-content width)`
+    // (3.8.2) -- its `mcw` here, `min-width` folded in by the caller
+    // (`tm-cell-min`) -- and not its `width`, which CSS 2.1 17.5.2.2
+    // makes a minimum and `ta-columns` still does for `ta-layout`.
     let n: i32 = ta_columns(cols, cells, mins, maxs);
     let m: i32 = ta_cell_count(cells);
     let mut i: i32 = 0;
@@ -639,6 +644,7 @@ pub(crate) fn ta_browser_columns(cols: &mut crate::port::Cells, cells: &mut crat
         if w != ta_auto() {
             floor = w;
         }
+        crate::port::cells_set(mins, i, floor);
         crate::port::cells_set(maxs, i, floor);
         i += 1;
     }
@@ -647,9 +653,13 @@ pub(crate) fn ta_browser_columns(cols: &mut crate::port::Cells, cells: &mut crat
         let from: i32 = ta_cell_column(cells, c);
         let w: i32 = ta_cell_width(cells, c);
         if (ta_cell_span(cells, c) <= 1) && ((from >= 0) && (from < n)) {
+            let lo: i32 = ta_cell_mcw(cells, c);
             let mut hi: i32 = ta_cell_max(ta_cell_mcw(cells, c), ta_cell_maxw(cells, c), w);
             if w != ta_auto() {
                 hi = ta_cell_min(ta_cell_mcw(cells, c), w);
+            }
+            if lo > crate::port::cells_at(mins, from) {
+                crate::port::cells_set(mins, from, lo);
             }
             if hi > crate::port::cells_at(maxs, from) {
                 crate::port::cells_set(maxs, from, hi);

@@ -355,8 +355,8 @@ func tlConstraints(boxes *port.Cells, kids *port.Cells, model *port.Cells, intr 
 			var c int32 = tabledata.TdAt(model, cell, tabledata.TdCol())
 			var cs int32 = tabledata.TdAt(model, cell, tabledata.TdCs())
 			var edges int32 = tablemeasure.TmCellEdges(model, cell)
-			var lo int32 = edges + blocklayout.BlInAt(intr, cell, blocklayout.BlInMin())
-			var hi int32 = edges + blocklayout.BlInAt(intr, cell, blocklayout.BlInMax())
+			var lo int32 = tablemeasure.TmCellMin(model, cell, edges+blocklayout.BlInAt(intr, cell, blocklayout.BlInMin()), edges)
+			var hi int32 = tablemeasure.TmCellMax(model, cell, lo, edges+blocklayout.BlInAt(intr, cell, blocklayout.BlInMax()), edges)
 			var w int32 = tablemeasure.TmWant(model, cell, basis, edges)
 			if (fixed == 0) && (sizing.SzIsAuto(tabledata.TdAt(model, cell, tabledata.TdPct())) == 0) {
 				w = tableauto.TaAuto()
@@ -703,6 +703,54 @@ func TlFlexItem(boxes *port.Cells, kids *port.Cells, model *port.Cells, intr *po
 	port.CellsPush(out, lo)
 	port.CellsPush(out, hi)
 	return 1
+}
+
+func TlIntrinsic(boxes *port.Cells, kids *port.Cells, model *port.Cells, intr *port.Cells, grid int32, out *port.Cells) int32 {
+	port.CellsDrop(out, 0)
+	if grid < 0 {
+		return 0
+	}
+	if tabledata.TdBase(model, grid) < 0 {
+		return 0
+	}
+	if blocklayout.BmOrthoMode(model, grid) >= 0 {
+		return 0
+	}
+	var edges int32 = blocklayout.BmAt(model, grid, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, grid, blocklayout.BmEdgesInlineEnd())
+	var cols *port.Cells = port.NewCells()
+	var pcts *port.Cells = port.NewCells()
+	var kinds *port.Cells = port.NewCells()
+	var sum *port.Cells = port.NewCells()
+	var result *port.Cells = port.NewCells()
+	tlColumns(model, grid, 0, cols)
+	tablemeasure.TmMeasure(boxes, kids, model, intr, grid, 0, sum)
+	tablemeasure.TmHints(sum, pcts, kinds)
+	tlHintColumns(model, grid, cols, pcts, kinds)
+	var lo int32 = tablemeasure.TmResolve(sum, cols, pcts, kinds, 0, 0, 0, result)
+	var hi int32 = tablemeasure.TmResolve(sum, cols, pcts, kinds, tableauto.TaAuto(), 0, 1200000000, result)
+	port.CellsPush(out, lo+edges)
+	port.CellsPush(out, hi+edges)
+	return 1
+}
+
+func TlSqueezed(boxes *port.Cells, kids *port.Cells, model *port.Cells, intr *port.Cells) int32 {
+	var tw *port.Cells = port.NewCells()
+	var b int32 = 0
+	for b < boxtree.BxCount(boxes) {
+		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTable() {
+			if tabledata.TdAt(model, b, tabledata.TdFixed()) == 0 {
+				if TlIntrinsic(boxes, kids, model, intr, b, tw) == 1 {
+					var edges int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineEnd())
+					var used int32 = blocklayout.BmAt(model, b, blocklayout.BmInlineSize())
+					if (used + edges) < port.CellsAt(tw, 1) {
+						return 1
+					}
+				}
+			}
+		}
+		b += 1
+	}
+	return 0
 }
 
 func tlRowFlexed(boxes *port.Cells, model *port.Cells, parents *port.Cells, grid int32, wrap int32) int32 {

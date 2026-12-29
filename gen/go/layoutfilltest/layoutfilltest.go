@@ -295,7 +295,7 @@ func TestLayoutFacts(t *testing.T) {
 	port.AssertEq(t, adjoin.AfAt(facts, 1, adjoin.AfClear()), 3, "clear both")
 	port.AssertEq(t, adjoin.AfAt(facts, 1, adjoin.AfBfc()), 1, "a scrolling float starts a BFC")
 	port.AssertEq(t, adjoin.AfAt(facts, 1, adjoin.AfDir()), 0, "its own direction is ltr")
-	port.AssertEq(t, blocklayout.BmAt(model, 1, blocklayout.BmBorderBox()), 3, "border-box, both axes")
+	port.AssertEq(t, blocklayout.BmAt(model, 1, blocklayout.BmBorderBox()), 65539, "border-box, both axes pending, and its mark (D1930)")
 	port.AssertEq(t, blocklayout.BmAt(model, 1, blocklayout.BmJustifySelf()), flexcross.CaCenter(), "justify-self auto is the parent's justify-items")
 	port.AssertEq(t, blocklayout.BmAt(model, 1, blocklayout.BmGridFlow()), 3, "column and dense")
 	port.AssertEq(t, adjoin.AfAt(facts, 2, adjoin.AfFlow()), 0, "an absolute box is out of flow")

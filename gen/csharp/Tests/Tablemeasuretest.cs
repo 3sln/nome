@@ -179,4 +179,52 @@ public static class Tablemeasuretest {
         Port.AssertThat(spanned > 1000, "most tables kept a spanning cell (1,208 of 2,400)");
         Port.AssertThat(widened > 600, "and in many a spanning cell moved the columns (767)");
     }
+    [Xunit.Fact]
+    public static void TestACellsWidthIsNoMinimum() {
+        // D1931 (owner decision 2026-12-28, css-tables-3 3.8.2): a cell's
+        // outer min-content width is its content's (and `min-width`'s),
+        // not its `width`, which is only its constrained column's
+        // max-content width. Two 10px cells with `width: 300px` in a 100px
+        // table: the columns' minima are 10px, their maxima 300px, and the
+        // table squeezes them to 50px each, where CSS 2.1 17.5.2.2's minimum
+        // held them at 300px and the table at 600px. The same with `ta-browser`.
+        Port.Cells sum = Port.NewCells();
+        Port.Cells cols = Port.NewCells();
+        Port.Cells pcts = Port.NewCells();
+        Port.Cells kinds = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        Port.Cells cells = Port.NewCells();
+        Port.Cells bout = Port.NewCells();
+        Tablemeasure.TmBegin(sum, 2, 0);
+        Tablemeasure.TmFoldCell(sum, 0, 1, 640, 640, 19200, Sizing.SzAuto(), 19200);
+        Tablemeasure.TmFoldCell(sum, 1, 1, 640, 640, 19200, Sizing.SzAuto(), 19200);
+        Port.CellsPush(cols, Tableauto.TaAuto());
+        Port.CellsPush(cols, Tableauto.TaAuto());
+        Port.CellsPush(pcts, 0);
+        Port.CellsPush(pcts, 0);
+        Port.CellsPush(kinds, 1);
+        Port.CellsPush(kinds, 1);
+        Port.AssertEq(Tablemeasure.TmCol(sum, 0, 0), 640, "the column's minimum is its cell's content");
+        Port.AssertEq(Tablemeasure.TmCol(sum, 0, 1), 19200, "its maximum the cell's width");
+        Port.AssertEq(Tablemeasure.TmResolve(sum, cols, pcts, kinds, 6400, 0, 25600, @out), 6400, "the table keeps its 100px");
+        Port.AssertEq(Port.CellsAt(@out, 0), 3200, "and its first column is half of it");
+        Port.AssertEq(Port.CellsAt(@out, 1), 3200, "and so is its second");
+        Port.CellsPush(cells, 0);
+        Port.CellsPush(cells, 1);
+        Port.CellsPush(cells, 640);
+        Port.CellsPush(cells, 640);
+        Port.CellsPush(cells, 19200);
+        Port.CellsPush(cells, 1);
+        Port.CellsPush(cells, 1);
+        Port.CellsPush(cells, 640);
+        Port.CellsPush(cells, 640);
+        Port.CellsPush(cells, 19200);
+        Port.AssertEq(Tableauto.TaBrowser(cols, cells, pcts, kinds, 0, 6400, 0, 25600, bout), 6400, "ta-browser the same");
+        Port.AssertEq(Port.CellsAt(bout, 0), 3200, "its first column half");
+        // A spanning cell's width is no minimum either: 300px over both
+        // columns of a 100px table with nothing else in them.
+        Tablemeasure.TmBegin(sum, 2, 0);
+        Tablemeasure.TmFoldCell(sum, 0, 2, 640, 640, 19200, Sizing.SzAuto(), 19200);
+        Port.AssertEq(Tablemeasure.TmResolve(sum, cols, pcts, kinds, 6400, 0, 25600, @out), 6400, "the spanned table keeps its 100px");
+    }
 }

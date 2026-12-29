@@ -324,8 +324,8 @@ final class Tablelayout {
                 int c = Tabledata.tdAt(model, cell, Tabledata.tdCol());
                 int cs = Tabledata.tdAt(model, cell, Tabledata.tdCs());
                 int edges = Tablemeasure.tmCellEdges(model, cell);
-                int lo = edges + Blocklayout.blInAt(intr, cell, Blocklayout.blInMin());
-                int hi = edges + Blocklayout.blInAt(intr, cell, Blocklayout.blInMax());
+                int lo = Tablemeasure.tmCellMin(model, cell, edges + Blocklayout.blInAt(intr, cell, Blocklayout.blInMin()), edges);
+                int hi = Tablemeasure.tmCellMax(model, cell, lo, edges + Blocklayout.blInAt(intr, cell, Blocklayout.blInMax()), edges);
                 int w = Tablemeasure.tmWant(model, cell, basis, edges);
                 if ((fixed == 0) && (Sizing.szIsAuto(Tabledata.tdAt(model, cell, Tabledata.tdPct())) == 0)) {
                     w = Tableauto.taAuto();
@@ -653,6 +653,52 @@ final class Tablelayout {
         Port.cellsPush(out, lo);
         Port.cellsPush(out, hi);
         return 1;
+    }
+    public static int tlIntrinsic(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells intr, int grid, Port.Cells out) {
+        Port.cellsDrop(out, 0);
+        if (grid < 0) {
+            return 0;
+        }
+        if (Tabledata.tdBase(model, grid) < 0) {
+            return 0;
+        }
+        if (Blocklayout.bmOrthoMode(model, grid) >= 0) {
+            return 0;
+        }
+        int edges = Blocklayout.bmAt(model, grid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, grid, Blocklayout.bmEdgesInlineEnd());
+        Port.Cells cols = Port.newCells();
+        Port.Cells pcts = Port.newCells();
+        Port.Cells kinds = Port.newCells();
+        Port.Cells sum = Port.newCells();
+        Port.Cells result = Port.newCells();
+        tlColumns(model, grid, 0, cols);
+        Tablemeasure.tmMeasure(boxes, kids, model, intr, grid, 0, sum);
+        Tablemeasure.tmHints(sum, pcts, kinds);
+        tlHintColumns(model, grid, cols, pcts, kinds);
+        int lo = Tablemeasure.tmResolve(sum, cols, pcts, kinds, 0, 0, 0, result);
+        int hi = Tablemeasure.tmResolve(sum, cols, pcts, kinds, Tableauto.taAuto(), 0, 1200000000, result);
+        Port.cellsPush(out, lo + edges);
+        Port.cellsPush(out, hi + edges);
+        return 1;
+    }
+    public static int tlSqueezed(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells intr) {
+        Port.Cells tw = Port.newCells();
+        int b = 0;
+        while (b < Boxtree.bxCount(boxes)) {
+            if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTable()) {
+                if (Tabledata.tdAt(model, b, Tabledata.tdFixed()) == 0) {
+                    if (tlIntrinsic(boxes, kids, model, intr, b, tw) == 1) {
+                        int edges = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineEnd());
+                        int used = Blocklayout.bmAt(model, b, Blocklayout.bmInlineSize());
+                        if ((used + edges) < Port.cellsAt(tw, 1)) {
+                            return 1;
+                        }
+                    }
+                }
+            }
+            b += 1;
+        }
+        return 0;
     }
     public static int tlRowFlexed(Port.Cells boxes, Port.Cells model, Port.Cells parents, int grid, int wrap) {
         if ((wrap < 0) || (wrap >= Port.cellsLen(parents))) {

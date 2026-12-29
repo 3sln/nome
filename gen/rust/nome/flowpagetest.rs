@@ -140,7 +140,7 @@ fn test_border_box_style_dimensions_remeasure_at_the_physical_width() {
     crate::port::assert_eq(bm_used_inline(actual, 0, 100), 80, "the narrower physical border box still fills its hundred-unit containing block");
     crate::port::assert_eq(bm_at(actual, 0, bm_block_size()), 40, "a sixty-unit authored height excludes only its actual twenty-unit edges");
     crate::port::assert_eq(bm_at(nominal, 0, bm_block_size()), 20, "physical resolution leaves nominal metrics intact");
-    crate::port::assert_eq(bm_at(raw, 0, bm_border_box()), 3, "the unresolved style retains both pending box-sizing axes");
+    crate::port::assert_eq(bm_at(raw, 0, bm_border_box()), 65539, "the unresolved style retains both pending box-sizing axes and the border-box mark (D1930)");
 }
 #[test]
 fn test_an_assigned_border_box_width_survives_the_physical_width() {

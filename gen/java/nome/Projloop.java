@@ -3467,6 +3467,15 @@ final class Projloop {
                 Port.cellsSet(cursorState, 8, Pull.plLayoutFeedback());
                 return 0;
             }
+            // D1931: a window of a table with declared widths gives the
+            // whole table's columns only when the table is not squeezed
+            // below its max-content width (`tl-squeezed`, `pl-declared`).
+            if (Pull.plKnown(cursorState) == 2) {
+                if (Tablelayout.tlSqueezed(boxes, kids, model, intr) == 1) {
+                    Port.cellsSet(cursorState, 8, Pull.plLayoutFeedback());
+                    return 0;
+                }
+            }
             Port.Cells lbox = Port.newCells();
             pjLinkBoxes(boxes, kids, model, tlinks, lbox);
             if (Pull.plPages(cursorState, boxes, kids, model, out, Port.cellsLen(pagefrags), splits, lbox) == 0) {

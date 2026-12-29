@@ -17,7 +17,7 @@
            [nome.tableborder :refer [bc-half-start bc-half-end]]
            [nome.tableauto :refer [ta-browser ta-auto]]
            [nome.tablefix :refer [tf-layout]]
-           [nome.tablemeasure :refer [tm-want tm-cell-edges tm-measure tm-hints tm-resolve]]
+           [nome.tablemeasure :refer [tm-want tm-cell-edges tm-cell-min tm-cell-max tm-measure tm-hints tm-resolve]]
            [nome.running :refer [rn-bg-oracle]]
            [nome.adjoin :refer [af-at af-set af-flow af-bfc af-block af-height-auto af-dir]]
            [nome.blocklayout :refer [bm-at bm-put bm-stride bm-inline-size bm-inline-pct bm-block-size bm-resolve-edges-in
@@ -238,8 +238,8 @@
               (let [^I32 cell (bx-kid boxes kids rb q)
                     ^I32 c (td-at model cell (td-col)) ^I32 cs (td-at model cell (td-cs))
                     ^I32 edges (tm-cell-edges model cell)
-                    ^I32 lo (+ edges (bl-in-at intr cell (bl-in-min)))
-                    ^I32 hi (+ edges (bl-in-at intr cell (bl-in-max)))
+                    ^I32 lo (tm-cell-min model cell (+ edges (bl-in-at intr cell (bl-in-min))) edges)
+                    ^I32 hi (tm-cell-max model cell lo (+ edges (bl-in-at intr cell (bl-in-max))) edges)
                     ^:mut ^I32 w (tm-want model cell basis edges)]
                 (if (and (== fixed 0) (== (sz-is-auto (td-at model cell (td-pct))) 0))
                   (set w (ta-auto)))
@@ -476,6 +476,55 @@
       (if (!= hi (sz-no-max)) (if (> lo hi) (set lo hi))))
     (cells-push out want) (cells-push out lo) (cells-push out hi))
   (return 1))
+
+;; D1931: A TABLE'S OWN MIN-CONTENT AND MAX-CONTENT WIDTHS (css-tables-3 3.9.1:
+;; its min-content width is the columns' minima plus spacing, its max-content
+;; width their maxima plus spacing; CSS 2.1 17.5.2.2's MIN and MAX), border
+;; box, for a table with no definite `width`: what a shrink-to-fit ancestor,
+;; a flex item or an orthogonal root is sized from. The generic fold took the
+;; widest CELL, not the columns' sum: a float around two 150px cells was
+;; 150px, its table overflowing it at 300px, which CSS 2.1's minimum -- a
+;; cell's `width` -- hid until D1931 made the width no minimum (the table
+;; then squeezed into the float). Answers 1 and writes the two into `out`,
+;; or 0 for a table this does not measure (no record, or orthogonal).
+(defn ^:pub ^I32 tl-intrinsic [^Cells boxes ^Cells kids ^Cells model ^Cells intr
+                               ^I32 grid ^:mut ^Cells out]
+  (cells-drop out 0)
+  (if (< grid 0) (return 0))
+  (if (< (td-base model grid) 0) (return 0))
+  (if (>= (bm-ortho-mode model grid) 0) (return 0))
+  (let [^I32 edges (+ (bm-at model grid (bm-edges-inline-start))
+                      (bm-at model grid (bm-edges-inline-end)))
+        ^Cells cols (new-cells) ^Cells pcts (new-cells) ^Cells kinds (new-cells)
+        ^Cells sum (new-cells) ^Cells result (new-cells)]
+    (tl-columns model grid 0 cols)
+    (tm-measure boxes kids model intr grid 0 sum)
+    (tm-hints sum pcts kinds)
+    (tl-hint-columns model grid cols pcts kinds)
+    (let [^I32 lo (tm-resolve sum cols pcts kinds 0 0 0 result)
+          ^I32 hi (tm-resolve sum cols pcts kinds (ta-auto) 0 1200000000 result)]
+      (cells-push out (+ lo edges)) (cells-push out (+ hi edges))))
+  (return 1))
+
+;; D1931: 1 when an automatic-layout table is SQUEEZED -- laid out below its
+;; max-content width (`tl-intrinsic`'s), the one case in which its columns'
+;; minima, which every row's content decides now that a cell's `width` is no
+;; minimum, reach its column widths (3.9.3: at or past the max-content guess
+;; each column has its maximum or more, whatever the minima). A window that
+;; holds only some rows of a table whose widths are declared (`pl-declared`)
+;; gives the whole table's columns only when none is squeezed.
+(defn ^:pub ^I32 tl-squeezed [^Cells boxes ^Cells kids ^Cells model ^Cells intr]
+  (let [^Cells tw (new-cells) ^:mut ^I32 b 0]
+    (while (< b (bx-count boxes))
+      (do (if (== (bx-at boxes b (bf-inner)) (it-table))
+            (if (== (td-at model b (td-fixed)) 0)
+              (if (== (tl-intrinsic boxes kids model intr b tw) 1)
+                (let [^I32 edges (+ (bm-at model b (bm-edges-inline-start))
+                                    (bm-at model b (bm-edges-inline-end)))
+                      ^I32 used (bm-at model b (bm-inline-size))]
+                  (if (< (+ used edges) (cells-at tw 1)) (return 1))))))
+          (set b (+ b 1)))))
+  (return 0))
 
 ;; D1852: A ROW FLEX CONTAINER'S TABLE ITEM's flexed inline size, which is
 ;; the table's width (css-flexbox-1 4: the table box is the item and the

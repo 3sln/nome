@@ -272,7 +272,7 @@ public static class Layoutfilltest {
         Port.AssertEq(Adjoin.AfAt(facts, 1, Adjoin.AfClear()), 3, "clear both");
         Port.AssertEq(Adjoin.AfAt(facts, 1, Adjoin.AfBfc()), 1, "a scrolling float starts a BFC");
         Port.AssertEq(Adjoin.AfAt(facts, 1, Adjoin.AfDir()), 0, "its own direction is ltr");
-        Port.AssertEq(Blocklayout.BmAt(model, 1, Blocklayout.BmBorderBox()), 3, "border-box, both axes");
+        Port.AssertEq(Blocklayout.BmAt(model, 1, Blocklayout.BmBorderBox()), 65539, "border-box, both axes pending, and its mark (D1930)");
         Port.AssertEq(Blocklayout.BmAt(model, 1, Blocklayout.BmJustifySelf()), Flexcross.CaCenter(), "justify-self auto is the parent's justify-items");
         Port.AssertEq(Blocklayout.BmAt(model, 1, Blocklayout.BmGridFlow()), 3, "column and dense");
         Port.AssertEq(Adjoin.AfAt(facts, 2, Adjoin.AfFlow()), 0, "an absolute box is out of flow");

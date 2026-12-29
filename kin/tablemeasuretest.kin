@@ -15,7 +15,7 @@
             [nome.test :refer [deftest assert-eq assert-that new-cells]]
             [nome.port :refer [cells-push cells-len cells-at cells-drop]]
             [nome.tableauto :refer [ta-auto ta-browser]]
-            [nome.tablemeasure :refer [tm-begin tm-fold-cell tm-resolve tm-spans tm-columns]]
+            [nome.tablemeasure :refer [tm-begin tm-fold-cell tm-resolve tm-spans tm-columns tm-col]]
             [nome.sizing :refer [sz-auto]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == != and or quot rem]]))
@@ -119,3 +119,34 @@
     (assert-eq unordered 0 "and the same when the rows are folded last first")
     (assert-that (> spanned 1000) "most tables kept a spanning cell (1,208 of 2,400)")
     (assert-that (> widened 600) "and in many a spanning cell moved the columns (767)")))
+
+(deftest test-a-cells-width-is-no-minimum
+  (comment "D1931 (owner decision 2026-12-28, css-tables-3 3.8.2): a cell's")
+  (comment "outer min-content width is its content's (and `min-width`'s),")
+  (comment "not its `width`, which is only its constrained column's")
+  (comment "max-content width. Two 10px cells with `width: 300px` in a 100px")
+  (comment "table: the columns' minima are 10px, their maxima 300px, and the")
+  (comment "table squeezes them to 50px each, where CSS 2.1 17.5.2.2's minimum")
+  (comment "held them at 300px and the table at 600px. The same with `ta-browser`.")
+  (let [^Cells sum (new-cells) ^Cells cols (new-cells) ^Cells pcts (new-cells)
+        ^Cells kinds (new-cells) ^Cells out (new-cells) ^Cells cells (new-cells)
+        ^Cells bout (new-cells)]
+    (tm-begin sum 2 0)
+    (tm-fold-cell sum 0 1 640 640 19200 (sz-auto) 19200)
+    (tm-fold-cell sum 1 1 640 640 19200 (sz-auto) 19200)
+    (cells-push cols (ta-auto)) (cells-push cols (ta-auto))
+    (cells-push pcts 0) (cells-push pcts 0) (cells-push kinds 1) (cells-push kinds 1)
+    (assert-eq (tm-col sum 0 0) 640 "the column's minimum is its cell's content")
+    (assert-eq (tm-col sum 0 1) 19200 "its maximum the cell's width")
+    (assert-eq (tm-resolve sum cols pcts kinds 6400 0 25600 out) 6400 "the table keeps its 100px")
+    (assert-eq (cells-at out 0) 3200 "and its first column is half of it")
+    (assert-eq (cells-at out 1) 3200 "and so is its second")
+    (cells-push cells 0) (cells-push cells 1) (cells-push cells 640) (cells-push cells 640) (cells-push cells 19200)
+    (cells-push cells 1) (cells-push cells 1) (cells-push cells 640) (cells-push cells 640) (cells-push cells 19200)
+    (assert-eq (ta-browser cols cells pcts kinds 0 6400 0 25600 bout) 6400 "ta-browser the same")
+    (assert-eq (cells-at bout 0) 3200 "its first column half")
+    (comment "A spanning cell's width is no minimum either: 300px over both")
+    (comment "columns of a 100px table with nothing else in them.")
+    (tm-begin sum 2 0)
+    (tm-fold-cell sum 0 2 640 640 19200 (sz-auto) 19200)
+    (assert-eq (tm-resolve sum cols pcts kinds 6400 0 25600 out) 6400 "the spanned table keeps its 100px")))

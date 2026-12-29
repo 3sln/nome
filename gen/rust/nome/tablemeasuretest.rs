@@ -179,3 +179,51 @@ fn test_the_measured_summary_gives_every_cells_column_widths() {
     crate::port::assert_that(spanned > 1000, "most tables kept a spanning cell (1,208 of 2,400)");
     crate::port::assert_that(widened > 600, "and in many a spanning cell moved the columns (767)");
 }
+#[test]
+fn test_a_cells_width_is_no_minimum() {
+    // D1931 (owner decision 2026-12-28, css-tables-3 3.8.2): a cell's
+    // outer min-content width is its content's (and `min-width`'s),
+    // not its `width`, which is only its constrained column's
+    // max-content width. Two 10px cells with `width: 300px` in a 100px
+    // table: the columns' minima are 10px, their maxima 300px, and the
+    // table squeezes them to 50px each, where CSS 2.1 17.5.2.2's minimum
+    // held them at 300px and the table at 600px. The same with `ta-browser`.
+    let sum: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cols: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pcts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kinds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cells: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bout: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    tm_begin(sum, 2, 0);
+    tm_fold_cell(sum, 0, 1, 640, 640, 19200, sz_auto(), 19200);
+    tm_fold_cell(sum, 1, 1, 640, 640, 19200, sz_auto(), 19200);
+    crate::port::cells_push(cols, ta_auto());
+    crate::port::cells_push(cols, ta_auto());
+    crate::port::cells_push(pcts, 0);
+    crate::port::cells_push(pcts, 0);
+    crate::port::cells_push(kinds, 1);
+    crate::port::cells_push(kinds, 1);
+    crate::port::assert_eq(tm_col(sum, 0, 0), 640, "the column's minimum is its cell's content");
+    crate::port::assert_eq(tm_col(sum, 0, 1), 19200, "its maximum the cell's width");
+    crate::port::assert_eq(tm_resolve(sum, cols, pcts, kinds, 6400, 0, 25600, out), 6400, "the table keeps its 100px");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 3200, "and its first column is half of it");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 3200, "and so is its second");
+    crate::port::cells_push(cells, 0);
+    crate::port::cells_push(cells, 1);
+    crate::port::cells_push(cells, 640);
+    crate::port::cells_push(cells, 640);
+    crate::port::cells_push(cells, 19200);
+    crate::port::cells_push(cells, 1);
+    crate::port::cells_push(cells, 1);
+    crate::port::cells_push(cells, 640);
+    crate::port::cells_push(cells, 640);
+    crate::port::cells_push(cells, 19200);
+    crate::port::assert_eq(ta_browser(cols, cells, pcts, kinds, 0, 6400, 0, 25600, bout), 6400, "ta-browser the same");
+    crate::port::assert_eq(crate::port::cells_at(bout, 0), 3200, "its first column half");
+    // A spanning cell's width is no minimum either: 300px over both
+    // columns of a 100px table with nothing else in them.
+    tm_begin(sum, 2, 0);
+    tm_fold_cell(sum, 0, 2, 640, 640, 19200, sz_auto(), 19200);
+    crate::port::assert_eq(tm_resolve(sum, cols, pcts, kinds, 6400, 0, 25600, out), 6400, "the spanned table keeps its 100px");
+}

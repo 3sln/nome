@@ -284,7 +284,7 @@ fn test_layout_facts() {
     crate::port::assert_eq(af_at(facts, 1, af_clear()), 3, "clear both");
     crate::port::assert_eq(af_at(facts, 1, af_bfc()), 1, "a scrolling float starts a BFC");
     crate::port::assert_eq(af_at(facts, 1, af_dir()), 0, "its own direction is ltr");
-    crate::port::assert_eq(bm_at(model, 1, bm_border_box()), 3, "border-box, both axes");
+    crate::port::assert_eq(bm_at(model, 1, bm_border_box()), 65539, "border-box, both axes pending, and its mark (D1930)");
     crate::port::assert_eq(bm_at(model, 1, bm_justify_self()), ca_center(), "justify-self auto is the parent's justify-items");
     crate::port::assert_eq(bm_at(model, 1, bm_grid_flow()), 3, "column and dense");
     crate::port::assert_eq(af_at(facts, 2, af_flow()), 0, "an absolute box is out of flow");

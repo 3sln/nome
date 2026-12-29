@@ -3520,6 +3520,15 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             crate::port::cells_set(cursor_state, 8, pl_layout_feedback());
             return 0;
         }
+        // D1931: a window of a table with declared widths gives the
+        // whole table's columns only when the table is not squeezed
+        // below its max-content width (`tl-squeezed`, `pl-declared`).
+        if pl_known(cursor_state) == 2 {
+            if tl_squeezed(boxes, kids, model, intr) == 1 {
+                crate::port::cells_set(cursor_state, 8, pl_layout_feedback());
+                return 0;
+            }
+        }
         let lbox: &mut crate::port::Cells = &mut crate::port::Cells::new();
         pj_link_boxes(boxes, kids, model, tlinks, lbox);
         if pl_pages(cursor_state, boxes, kids, model, out, crate::port::cells_len(pagefrags), splits, lbox) == 0 {

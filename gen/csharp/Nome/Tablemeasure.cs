@@ -41,7 +41,18 @@ internal static class Tablemeasure {
     }
     public static int TmWant(Port.Cells model, int b, int basis, int edges) {
         // A table part's `width` against `basis`, with `edges`: a
-        // percentage resolved, a length plus the edges, else `ta-auto`.
+        // percentage resolved, a length as an outer width, else `ta-auto`.
+        // D1930: css-tables-3 3.8.2 -- a cell's width is `adjusted by the
+        // cell intrinsic offsets`, its `offsets-adjusted value` the computed
+        // value `from which the cell's border-{left|right}-width and/or
+        // padding-{left|right} have eventually been deduced, depending on the
+        // value of box-sizing`: a `content-box` length plus the edges, a
+        // `border-box` one as it is, its content floored at nought
+        // (css-box-sizing-3 3.1) so never below the edges. A column's and
+        // the table's come with `edges` nought (a track's width is its own
+        // `irrespective of the value of box-sizing`; D1861 converted the
+        // table's). A percentage ignores the edges (3.5.1: `Cells ignore
+        // their border and padding size if their width is a percentage`).
         int want = Tabledata.TdAt(model, b, Tabledata.TdWant());
         int pct = Tabledata.TdAt(model, b, Tabledata.TdPct());
         if (Sizing.SzIsAuto(pct) == 0) {
@@ -50,7 +61,61 @@ internal static class Tablemeasure {
         if (Sizing.SzIsAuto(want) == 1) {
             return Tableauto.TaAuto();
         }
+        if (Blocklayout.BmIsBorderBox(model, b) == 1) {
+            return Lu.LuMax(want, edges);
+        }
         return want + edges;
+    }
+    internal static int TmOuterBound(Port.Cells model, int cell, int v, int edges) {
+        // D1931: a cell's `min-width` or `max-width` length `v`, as the box
+        // model holds it, as an outer width: while its border-box value is
+        // pending (bit 1) it is that value, never below the edges;
+        // otherwise a `content-box` value, or a `border-box` one whose
+        // edges were taken off (floored at nought), plus the edges.
+        if (Blocklayout.BmInlinePending(model, cell) == 1) {
+            return Lu.LuMax(v, edges);
+        }
+        return v + edges;
+    }
+    public static int TmCellMin(Port.Cells model, int cell, int lo, int edges) {
+        // D1931 (owner decision 2026-12-28, css-tables-3 3.8.2): a cell's
+        // outer min-content width is `max(min-width, min-content width)`
+        // adjusted by the cell intrinsic offsets -- its content's `lo`
+        // (edges included) and its `min-width`; its `width` is NOT a
+        // minimum (CSS 2.1 17.5.2.2's `W is the minimum cell width` is
+        // dropped). A percentage `min-width` is nought here (css-sizing-3
+        // 5.2.1c: the cell's width is its column's, which this decides). An
+        // orthogonal cell's row is its turned border box: as before.
+        if (Blocklayout.BmOrthoMode(model, cell) >= 0) {
+            return lo;
+        }
+        if (Sizing.SzIsAuto(Blocklayout.BmAt(model, cell, Blocklayout.BmBoundPct())) == 0) {
+            return lo;
+        }
+        int mn = Blocklayout.BmAt(model, cell, Blocklayout.BmMinInlineSize());
+        if (mn <= 0) {
+            return lo;
+        }
+        return Lu.LuMax(lo, TmOuterBound(model, cell, mn, edges));
+    }
+    public static int TmCellMax(Port.Cells model, int cell, int lo, int hi, int edges) {
+        // D1931 (css-tables-3 3.8.2): the content's part of a cell's outer
+        // max-content width, `max(min-width, min-content width,
+        // min(max-width, max-content width))` adjusted by the offsets, `lo`
+        // being `tm-cell-min`'s; the `width` term is added by the fold
+        // (`ta-cell-max`), as the column is constrained or not. A
+        // percentage `max-width` is infinite here (`an infinite percentage
+        // is used for max-width`).
+        int top = hi;
+        if (Blocklayout.BmOrthoMode(model, cell) < 0) {
+            if (Sizing.SzIsAuto(Blocklayout.BmAt(model, cell, Blocklayout.BmBoundPct() + 1)) == 1) {
+                int mx = Blocklayout.BmAt(model, cell, Blocklayout.BmMaxInlineSize());
+                if (mx != Sizing.SzNoMax()) {
+                    top = Lu.LuMin(hi, TmOuterBound(model, cell, mx, edges));
+                }
+            }
+        }
+        return Lu.LuMax(lo, top);
     }
     public static int TmCellEdges(Port.Cells model, int cell) {
         // A cell's inline edges, which its contribution comes without --
@@ -83,7 +148,8 @@ internal static class Tablemeasure {
     public static int TmFoldCell(Port.Cells sum, int c, int cs, int lo, int hi, int w, int pct, int want) {
         // One cell into the summary: starting in column `c`, spanning
         // `cs`, its outer minimum and maximum content widths `lo` and `hi`
-        // (edges included), its `width` against the table (`tm-want`), and
+        // (edges, `min-width` and `max-width` included: `tm-cell-min`,
+        // `tm-cell-max`), its `width` against the table (`tm-want`), and
         // its raw percentage and length. A percentage cell's width is not a
         // constraint here (`ta-auto`): the percentage is the column's hint.
         int n = Port.CellsAt(sum, 0);
@@ -94,12 +160,13 @@ internal static class Tablemeasure {
         if ((c >= 0) && (c < n)) {
             TmColSet(sum, c, 3, 1);
             if (cs <= 1) {
-                int mn = Tableauto.TaCellMin(lo, cw);
+                int mn = lo;
                 int mx = Tableauto.TaCellMax(lo, hi, cw);
                 // 3.8.2: a constrained column's cell contributes its width
-                // or its minimum, not its content's longest line.
+                // or its minimum, not its content's longest line. D1931:
+                // its minimum is its content's and `min-width`'s alone.
                 if (cw != Tableauto.TaAuto()) {
-                    mx = mn;
+                    mx = Tableauto.TaCellMin(lo, cw);
                 }
                 if (TmCol(sum, c, 2) == 0) {
                     TmColSet(sum, c, 0, mn);
@@ -128,7 +195,7 @@ internal static class Tablemeasure {
             int gaps = Port.CellsAt(sum, 1) * (cs - 1);
             Port.CellsPush(sum, c);
             Port.CellsPush(sum, cs);
-            Port.CellsPush(sum, Tableauto.TaCellMin(lo, cw) - gaps);
+            Port.CellsPush(sum, lo - gaps);
             Port.CellsPush(sum, Tableauto.TaCellMax(lo, hi, cw) - gaps);
             Port.CellsSet(sum, 3, Port.CellsAt(sum, 3) + 1);
         }
@@ -145,8 +212,8 @@ internal static class Tablemeasure {
             int edges = TmCellEdges(model, cell);
             int c = Tabledata.TdAt(model, cell, Tabledata.TdCol());
             int cs = Tabledata.TdAt(model, cell, Tabledata.TdCs());
-            int lo = edges + Blocklayout.BlInAt(intr, cell, Blocklayout.BlInMin());
-            int hi = edges + Blocklayout.BlInAt(intr, cell, Blocklayout.BlInMax());
+            int lo = TmCellMin(model, cell, edges + Blocklayout.BlInAt(intr, cell, Blocklayout.BlInMin()), edges);
+            int hi = TmCellMax(model, cell, lo, edges + Blocklayout.BlInAt(intr, cell, Blocklayout.BlInMax()), edges);
             int w = TmWant(model, cell, basis, edges);
             int pct = Tabledata.TdAt(model, cell, Tabledata.TdPct());
             int want = Tabledata.TdAt(model, cell, Tabledata.TdWant());

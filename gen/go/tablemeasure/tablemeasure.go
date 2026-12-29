@@ -64,7 +64,18 @@ func TmSpanAt(sum *port.Cells, k int32, field int32) int32 {
 
 func TmWant(model *port.Cells, b int32, basis int32, edges int32) int32 {
 	// A table part's `width` against `basis`, with `edges`: a
-	// percentage resolved, a length plus the edges, else `ta-auto`.
+	// percentage resolved, a length as an outer width, else `ta-auto`.
+	// D1930: css-tables-3 3.8.2 -- a cell's width is `adjusted by the
+	// cell intrinsic offsets`, its `offsets-adjusted value` the computed
+	// value `from which the cell's border-{left|right}-width and/or
+	// padding-{left|right} have eventually been deduced, depending on the
+	// value of box-sizing`: a `content-box` length plus the edges, a
+	// `border-box` one as it is, its content floored at nought
+	// (css-box-sizing-3 3.1) so never below the edges. A column's and
+	// the table's come with `edges` nought (a track's width is its own
+	// `irrespective of the value of box-sizing`; D1861 converted the
+	// table's). A percentage ignores the edges (3.5.1: `Cells ignore
+	// their border and padding size if their width is a percentage`).
 	var want int32 = tabledata.TdAt(model, b, tabledata.TdWant())
 	var pct int32 = tabledata.TdAt(model, b, tabledata.TdPct())
 	if sizing.SzIsAuto(pct) == 0 {
@@ -73,7 +84,64 @@ func TmWant(model *port.Cells, b int32, basis int32, edges int32) int32 {
 	if sizing.SzIsAuto(want) == 1 {
 		return tableauto.TaAuto()
 	}
+	if blocklayout.BmIsBorderBox(model, b) == 1 {
+		return lu.LuMax(want, edges)
+	}
 	return want + edges
+}
+
+func tmOuterBound(model *port.Cells, cell int32, v int32, edges int32) int32 {
+	// D1931: a cell's `min-width` or `max-width` length `v`, as the box
+	// model holds it, as an outer width: while its border-box value is
+	// pending (bit 1) it is that value, never below the edges;
+	// otherwise a `content-box` value, or a `border-box` one whose
+	// edges were taken off (floored at nought), plus the edges.
+	if blocklayout.BmInlinePending(model, cell) == 1 {
+		return lu.LuMax(v, edges)
+	}
+	return v + edges
+}
+
+func TmCellMin(model *port.Cells, cell int32, lo int32, edges int32) int32 {
+	// D1931 (owner decision 2026-12-28, css-tables-3 3.8.2): a cell's
+	// outer min-content width is `max(min-width, min-content width)`
+	// adjusted by the cell intrinsic offsets -- its content's `lo`
+	// (edges included) and its `min-width`; its `width` is NOT a
+	// minimum (CSS 2.1 17.5.2.2's `W is the minimum cell width` is
+	// dropped). A percentage `min-width` is nought here (css-sizing-3
+	// 5.2.1c: the cell's width is its column's, which this decides). An
+	// orthogonal cell's row is its turned border box: as before.
+	if blocklayout.BmOrthoMode(model, cell) >= 0 {
+		return lo
+	}
+	if sizing.SzIsAuto(blocklayout.BmAt(model, cell, blocklayout.BmBoundPct())) == 0 {
+		return lo
+	}
+	var mn int32 = blocklayout.BmAt(model, cell, blocklayout.BmMinInlineSize())
+	if mn <= 0 {
+		return lo
+	}
+	return lu.LuMax(lo, tmOuterBound(model, cell, mn, edges))
+}
+
+func TmCellMax(model *port.Cells, cell int32, lo int32, hi int32, edges int32) int32 {
+	// D1931 (css-tables-3 3.8.2): the content's part of a cell's outer
+	// max-content width, `max(min-width, min-content width,
+	// min(max-width, max-content width))` adjusted by the offsets, `lo`
+	// being `tm-cell-min`'s; the `width` term is added by the fold
+	// (`ta-cell-max`), as the column is constrained or not. A
+	// percentage `max-width` is infinite here (`an infinite percentage
+	// is used for max-width`).
+	var top int32 = hi
+	if blocklayout.BmOrthoMode(model, cell) < 0 {
+		if sizing.SzIsAuto(blocklayout.BmAt(model, cell, blocklayout.BmBoundPct()+1)) == 1 {
+			var mx int32 = blocklayout.BmAt(model, cell, blocklayout.BmMaxInlineSize())
+			if mx != sizing.SzNoMax() {
+				top = lu.LuMin(hi, tmOuterBound(model, cell, mx, edges))
+			}
+		}
+	}
+	return lu.LuMax(lo, top)
 }
 
 func TmCellEdges(model *port.Cells, cell int32) int32 {
@@ -109,7 +177,8 @@ func TmBegin(sum *port.Cells, n int32, spacing int32) int32 {
 func TmFoldCell(sum *port.Cells, c int32, cs int32, lo int32, hi int32, w int32, pct int32, want int32) int32 {
 	// One cell into the summary: starting in column `c`, spanning
 	// `cs`, its outer minimum and maximum content widths `lo` and `hi`
-	// (edges included), its `width` against the table (`tm-want`), and
+	// (edges, `min-width` and `max-width` included: `tm-cell-min`,
+	// `tm-cell-max`), its `width` against the table (`tm-want`), and
 	// its raw percentage and length. A percentage cell's width is not a
 	// constraint here (`ta-auto`): the percentage is the column's hint.
 	var n int32 = port.CellsAt(sum, 0)
@@ -120,12 +189,13 @@ func TmFoldCell(sum *port.Cells, c int32, cs int32, lo int32, hi int32, w int32,
 	if (c >= 0) && (c < n) {
 		tmColSet(sum, c, 3, 1)
 		if cs <= 1 {
-			var mn int32 = tableauto.TaCellMin(lo, cw)
+			var mn int32 = lo
 			var mx int32 = tableauto.TaCellMax(lo, hi, cw)
 			// 3.8.2: a constrained column's cell contributes its width
-			// or its minimum, not its content's longest line.
+			// or its minimum, not its content's longest line. D1931:
+			// its minimum is its content's and `min-width`'s alone.
 			if cw != tableauto.TaAuto() {
-				mx = mn
+				mx = tableauto.TaCellMin(lo, cw)
 			}
 			if TmCol(sum, c, 2) == 0 {
 				tmColSet(sum, c, 0, mn)
@@ -154,7 +224,7 @@ func TmFoldCell(sum *port.Cells, c int32, cs int32, lo int32, hi int32, w int32,
 		var gaps int32 = port.CellsAt(sum, 1) * (cs - 1)
 		port.CellsPush(sum, c)
 		port.CellsPush(sum, cs)
-		port.CellsPush(sum, tableauto.TaCellMin(lo, cw)-gaps)
+		port.CellsPush(sum, lo-gaps)
 		port.CellsPush(sum, tableauto.TaCellMax(lo, hi, cw)-gaps)
 		port.CellsSet(sum, 3, port.CellsAt(sum, 3)+1)
 	}
@@ -172,8 +242,8 @@ func TmFoldRow(sum *port.Cells, boxes *port.Cells, kids *port.Cells, model *port
 		var edges int32 = TmCellEdges(model, cell)
 		var c int32 = tabledata.TdAt(model, cell, tabledata.TdCol())
 		var cs int32 = tabledata.TdAt(model, cell, tabledata.TdCs())
-		var lo int32 = edges + blocklayout.BlInAt(intr, cell, blocklayout.BlInMin())
-		var hi int32 = edges + blocklayout.BlInAt(intr, cell, blocklayout.BlInMax())
+		var lo int32 = TmCellMin(model, cell, edges+blocklayout.BlInAt(intr, cell, blocklayout.BlInMin()), edges)
+		var hi int32 = TmCellMax(model, cell, lo, edges+blocklayout.BlInAt(intr, cell, blocklayout.BlInMax()), edges)
 		var w int32 = TmWant(model, cell, basis, edges)
 		var pct int32 = tabledata.TdAt(model, cell, tabledata.TdPct())
 		var want int32 = tabledata.TdAt(model, cell, tabledata.TdWant())

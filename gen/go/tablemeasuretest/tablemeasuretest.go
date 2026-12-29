@@ -190,3 +190,51 @@ func TestTheMeasuredSummaryGivesEveryCellsColumnWidths(t *testing.T) {
 	port.AssertThat(t, spanned > 1000, "most tables kept a spanning cell (1,208 of 2,400)")
 	port.AssertThat(t, widened > 600, "and in many a spanning cell moved the columns (767)")
 }
+
+func TestACellsWidthIsNoMinimum(t *testing.T) {
+	// D1931 (owner decision 2026-12-28, css-tables-3 3.8.2): a cell's
+	// outer min-content width is its content's (and `min-width`'s),
+	// not its `width`, which is only its constrained column's
+	// max-content width. Two 10px cells with `width: 300px` in a 100px
+	// table: the columns' minima are 10px, their maxima 300px, and the
+	// table squeezes them to 50px each, where CSS 2.1 17.5.2.2's minimum
+	// held them at 300px and the table at 600px. The same with `ta-browser`.
+	var sum *port.Cells = port.NewCells()
+	var cols *port.Cells = port.NewCells()
+	var pcts *port.Cells = port.NewCells()
+	var kinds *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var cells *port.Cells = port.NewCells()
+	var bout *port.Cells = port.NewCells()
+	tablemeasure.TmBegin(sum, 2, 0)
+	tablemeasure.TmFoldCell(sum, 0, 1, 640, 640, 19200, sizing.SzAuto(), 19200)
+	tablemeasure.TmFoldCell(sum, 1, 1, 640, 640, 19200, sizing.SzAuto(), 19200)
+	port.CellsPush(cols, tableauto.TaAuto())
+	port.CellsPush(cols, tableauto.TaAuto())
+	port.CellsPush(pcts, 0)
+	port.CellsPush(pcts, 0)
+	port.CellsPush(kinds, 1)
+	port.CellsPush(kinds, 1)
+	port.AssertEq(t, tablemeasure.TmCol(sum, 0, 0), 640, "the column's minimum is its cell's content")
+	port.AssertEq(t, tablemeasure.TmCol(sum, 0, 1), 19200, "its maximum the cell's width")
+	port.AssertEq(t, tablemeasure.TmResolve(sum, cols, pcts, kinds, 6400, 0, 25600, out), 6400, "the table keeps its 100px")
+	port.AssertEq(t, port.CellsAt(out, 0), 3200, "and its first column is half of it")
+	port.AssertEq(t, port.CellsAt(out, 1), 3200, "and so is its second")
+	port.CellsPush(cells, 0)
+	port.CellsPush(cells, 1)
+	port.CellsPush(cells, 640)
+	port.CellsPush(cells, 640)
+	port.CellsPush(cells, 19200)
+	port.CellsPush(cells, 1)
+	port.CellsPush(cells, 1)
+	port.CellsPush(cells, 640)
+	port.CellsPush(cells, 640)
+	port.CellsPush(cells, 19200)
+	port.AssertEq(t, tableauto.TaBrowser(cols, cells, pcts, kinds, 0, 6400, 0, 25600, bout), 6400, "ta-browser the same")
+	port.AssertEq(t, port.CellsAt(bout, 0), 3200, "its first column half")
+	// A spanning cell's width is no minimum either: 300px over both
+	// columns of a 100px table with nothing else in them.
+	tablemeasure.TmBegin(sum, 2, 0)
+	tablemeasure.TmFoldCell(sum, 0, 2, 640, 640, 19200, sizing.SzAuto(), 19200)
+	port.AssertEq(t, tablemeasure.TmResolve(sum, cols, pcts, kinds, 6400, 0, 25600, out), 6400, "the spanned table keeps its 100px")
+}

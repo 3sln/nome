@@ -163,10 +163,16 @@ def row_values(rng):
 
 # BG3b 4a (D1832): column widths known before the first row.
 FIXED_WIDTHS = ('14mm', None, '20mm') + ('17mm',) * len(AMOUNTS)
+# D1931: the declared widths, with each cell's padding, fit the A4 landscape
+# page (Description 25mm, was 30mm). A cell's `width` is no longer a minimum
+# (css-tables-3 3.8.2, owner decision 2026-12-28): at 30mm the table's
+# max-content width passed the page by about 2mm, so it was squeezed to the
+# page -- where CSS 2.1's minimum had let it overflow -- and a squeezed table
+# is one whose page windows decline (`tl-squeezed`).
 DECLARED_CSS = """th, td { width: 17mm; }
 th.l, td.l { width: 15mm; }
 th.e { width: 20mm; }
-th.d, td.d { width: 30mm; }
+th.d, td.d { width: 25mm; }
 """
 
 

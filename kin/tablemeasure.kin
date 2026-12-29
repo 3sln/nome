@@ -34,10 +34,11 @@
            [nome.tabledata :refer [td-at td-col td-cs td-want td-pct td-nrows td-ncols td-rows td-sx]]
            [nome.tableauto :refer [ta-auto ta-cell-min ta-cell-max ta-used ta-distribute]]
            [nome.blocklayout :refer [bm-at bm-edges-inline-start bm-edges-inline-end bm-ortho-mode
-                                     bm-kept-inline-pct
+                                     bm-kept-inline-pct bm-is-border-box bm-inline-pending
+                                     bm-min-inline-size bm-max-inline-size bm-bound-pct
                                      bl-in-at bl-in-min bl-in-max]]
-           [nome.sizing :refer [sz-is-auto]]
-           [nome.lu :refer [lu-scale]]
+           [nome.sizing :refer [sz-is-auto sz-no-max]]
+           [nome.lu :refer [lu-scale lu-max lu-min]]
            [kin.lang :refer [defn return let set while if do comment
                              + - * < > <= >= == != and or]]))
 
@@ -65,11 +66,60 @@
 
 (defn ^:pub ^I32 tm-want [^Cells model ^I32 b ^I32 basis ^I32 edges]
   (comment "A table part's `width` against `basis`, with `edges`: a")
-  (comment "percentage resolved, a length plus the edges, else `ta-auto`.")
+  (comment "percentage resolved, a length as an outer width, else `ta-auto`.")
+  (comment "D1930: css-tables-3 3.8.2 -- a cell's width is `adjusted by the")
+  (comment "cell intrinsic offsets`, its `offsets-adjusted value` the computed")
+  (comment "value `from which the cell's border-{left|right}-width and/or")
+  (comment "padding-{left|right} have eventually been deduced, depending on the")
+  (comment "value of box-sizing`: a `content-box` length plus the edges, a")
+  (comment "`border-box` one as it is, its content floored at nought")
+  (comment "(css-box-sizing-3 3.1) so never below the edges. A column's and")
+  (comment "the table's come with `edges` nought (a track's width is its own")
+  (comment "`irrespective of the value of box-sizing`; D1861 converted the")
+  (comment "table's). A percentage ignores the edges (3.5.1: `Cells ignore")
+  (comment "their border and padding size if their width is a percentage`).")
   (let [^I32 want (td-at model b (td-want)) ^I32 pct (td-at model b (td-pct))]
     (if (== (sz-is-auto pct) 0) (return (lu-scale basis pct 6400)))
     (if (== (sz-is-auto want) 1) (return (ta-auto)))
+    (if (== (bm-is-border-box model b) 1) (return (lu-max want edges)))
     (return (+ want edges))))
+(defn ^I32 tm-outer-bound [^Cells model ^I32 cell ^I32 v ^I32 edges]
+  (comment "D1931: a cell's `min-width` or `max-width` length `v`, as the box")
+  (comment "model holds it, as an outer width: while its border-box value is")
+  (comment "pending (bit 1) it is that value, never below the edges;")
+  (comment "otherwise a `content-box` value, or a `border-box` one whose")
+  (comment "edges were taken off (floored at nought), plus the edges.")
+  (if (== (bm-inline-pending model cell) 1) (return (lu-max v edges)))
+  (return (+ v edges)))
+(defn ^:pub ^I32 tm-cell-min [^Cells model ^I32 cell ^I32 lo ^I32 edges]
+  (comment "D1931 (owner decision 2026-12-28, css-tables-3 3.8.2): a cell's")
+  (comment "outer min-content width is `max(min-width, min-content width)`")
+  (comment "adjusted by the cell intrinsic offsets -- its content's `lo`")
+  (comment "(edges included) and its `min-width`; its `width` is NOT a")
+  (comment "minimum (CSS 2.1 17.5.2.2's `W is the minimum cell width` is")
+  (comment "dropped). A percentage `min-width` is nought here (css-sizing-3")
+  (comment "5.2.1c: the cell's width is its column's, which this decides). An")
+  (comment "orthogonal cell's row is its turned border box: as before.")
+  (if (>= (bm-ortho-mode model cell) 0) (return lo))
+  (if (== (sz-is-auto (bm-at model cell (bm-bound-pct))) 0) (return lo))
+  (let [^I32 mn (bm-at model cell (bm-min-inline-size))]
+    (if (<= mn 0) (return lo))
+    (return (lu-max lo (tm-outer-bound model cell mn edges)))))
+(defn ^:pub ^I32 tm-cell-max [^Cells model ^I32 cell ^I32 lo ^I32 hi ^I32 edges]
+  (comment "D1931 (css-tables-3 3.8.2): the content's part of a cell's outer")
+  (comment "max-content width, `max(min-width, min-content width,")
+  (comment "min(max-width, max-content width))` adjusted by the offsets, `lo`")
+  (comment "being `tm-cell-min`'s; the `width` term is added by the fold")
+  (comment "(`ta-cell-max`), as the column is constrained or not. A")
+  (comment "percentage `max-width` is infinite here (`an infinite percentage")
+  (comment "is used for max-width`).")
+  (let [^:mut ^I32 top hi]
+    (if (< (bm-ortho-mode model cell) 0)
+      (if (== (sz-is-auto (bm-at model cell (+ (bm-bound-pct) 1))) 1)
+        (let [^I32 mx (bm-at model cell (bm-max-inline-size))]
+          (if (!= mx (sz-no-max))
+            (set top (lu-min hi (tm-outer-bound model cell mx edges)))))))
+    (return (lu-max lo top))))
 (defn ^:pub ^I32 tm-cell-edges [^Cells model ^I32 cell]
   (comment "A cell's inline edges, which its contribution comes without --")
   (comment "but for an ORTHOGONAL cell (D1359): its row is its turned border")
@@ -99,7 +149,8 @@
                                ^I32 w ^I32 pct ^I32 want]
   (comment "One cell into the summary: starting in column `c`, spanning")
   (comment "`cs`, its outer minimum and maximum content widths `lo` and `hi`")
-  (comment "(edges included), its `width` against the table (`tm-want`), and")
+  (comment "(edges, `min-width` and `max-width` included: `tm-cell-min`,")
+  (comment "`tm-cell-max`), its `width` against the table (`tm-want`), and")
   (comment "its raw percentage and length. A percentage cell's width is not a")
   (comment "constraint here (`ta-auto`): the percentage is the column's hint.")
   (let [^I32 n (cells-at sum 0) ^:mut ^I32 cw w]
@@ -107,10 +158,11 @@
     (if (and (>= c 0) (< c n))
       (do (tm-col-set sum c 3 1)
           (if (<= cs 1)
-            (let [^I32 mn (ta-cell-min lo cw) ^:mut ^I32 mx (ta-cell-max lo hi cw)]
+            (let [^I32 mn lo ^:mut ^I32 mx (ta-cell-max lo hi cw)]
               (comment "3.8.2: a constrained column's cell contributes its width")
-              (comment "or its minimum, not its content's longest line.")
-              (if (!= cw (ta-auto)) (set mx mn))
+              (comment "or its minimum, not its content's longest line. D1931:")
+              (comment "its minimum is its content's and `min-width`'s alone.")
+              (if (!= cw (ta-auto)) (set mx (ta-cell-min lo cw)))
               (if (== (tm-col sum c 2) 0)
                 (do (tm-col-set sum c 0 mn) (tm-col-set sum c 1 mx) (tm-col-set sum c 2 1))
                 (do (if (> mn (tm-col sum c 0)) (tm-col-set sum c 0 mn))
@@ -122,7 +174,7 @@
     (if (and (>= cs 2) (and (>= c 0) (<= (+ c cs) n)))
       (let [^I32 gaps (* (cells-at sum 1) (- cs 1))]
         (cells-push sum c) (cells-push sum cs)
-        (cells-push sum (- (ta-cell-min lo cw) gaps))
+        (cells-push sum (- lo gaps))
         (cells-push sum (- (ta-cell-max lo hi cw) gaps))
         (cells-set sum 3 (+ (cells-at sum 3) 1)))))
   (return 0))
@@ -137,8 +189,8 @@
       (do (let [^I32 cell (bx-kid boxes kids rb q)
                 ^I32 edges (tm-cell-edges model cell)
                 ^I32 c (td-at model cell (td-col)) ^I32 cs (td-at model cell (td-cs))
-                ^I32 lo (+ edges (bl-in-at intr cell (bl-in-min)))
-                ^I32 hi (+ edges (bl-in-at intr cell (bl-in-max)))
+                ^I32 lo (tm-cell-min model cell (+ edges (bl-in-at intr cell (bl-in-min))) edges)
+                ^I32 hi (tm-cell-max model cell lo (+ edges (bl-in-at intr cell (bl-in-max))) edges)
                 ^I32 w (tm-want model cell basis edges)
                 ^I32 pct (td-at model cell (td-pct)) ^I32 want (td-at model cell (td-want))]
             (tm-fold-cell sum c cs lo hi w pct want))

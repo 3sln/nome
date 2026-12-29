@@ -145,7 +145,7 @@ func TestBorderBoxStyleDimensionsRemeasureAtThePhysicalWidth(t *testing.T) {
 	port.AssertEq(t, blocklayout.BmUsedInline(actual, 0, 100), 80, "the narrower physical border box still fills its hundred-unit containing block")
 	port.AssertEq(t, blocklayout.BmAt(actual, 0, blocklayout.BmBlockSize()), 40, "a sixty-unit authored height excludes only its actual twenty-unit edges")
 	port.AssertEq(t, blocklayout.BmAt(nominal, 0, blocklayout.BmBlockSize()), 20, "physical resolution leaves nominal metrics intact")
-	port.AssertEq(t, blocklayout.BmAt(raw, 0, blocklayout.BmBorderBox()), 3, "the unresolved style retains both pending box-sizing axes")
+	port.AssertEq(t, blocklayout.BmAt(raw, 0, blocklayout.BmBorderBox()), 65539, "the unresolved style retains both pending box-sizing axes and the border-box mark (D1930)")
 }
 
 func TestAnAssignedBorderBoxWidthSurvivesThePhysicalWidth(t *testing.T) {

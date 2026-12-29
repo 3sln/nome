@@ -619,7 +619,7 @@ func taBrowserSpans(cells *port.Cells, spacing int32, n int32, pcts *port.Cells,
 				var from int32 = TaCellColumn(cells, c)
 				if (from >= 0) && ((from + span) <= n) {
 					var gaps int32 = spacing * (span - 1)
-					var lo int32 = TaCellMin(TaCellMcw(cells, c), TaCellWidth(cells, c)) - gaps
+					var lo int32 = TaCellMcw(cells, c) - gaps
 					var hi int32 = TaCellMax(TaCellMcw(cells, c), TaCellMaxw(cells, c), TaCellWidth(cells, c)) - gaps
 					if lo > taReach(low, from, span, n) {
 						TaDistribute(low, high, pcts, kinds, origin, from, span, n, lo, weights, got)
@@ -689,6 +689,11 @@ func taBrowserColumns(cols *port.Cells, cells *port.Cells, mins *port.Cells, max
 	// its content's longest line, which only an unconstrained column's
 	// cell contributes. `ta-columns` keeps CSS 2.1's reading for
 	// `ta-layout`; this re-takes the maxima the spec's way.
+	// D1931 (owner decision 2026-12-28): and the minima. A cell's
+	// outer min-content width is `max(min-width, min-content width)`
+	// (3.8.2) -- its `mcw` here, `min-width` folded in by the caller
+	// (`tm-cell-min`) -- and not its `width`, which CSS 2.1 17.5.2.2
+	// makes a minimum and `ta-columns` still does for `ta-layout`.
 	var n int32 = TaColumns(cols, cells, mins, maxs)
 	var m int32 = TaCellCount(cells)
 	var i int32 = 0
@@ -698,6 +703,7 @@ func taBrowserColumns(cols *port.Cells, cells *port.Cells, mins *port.Cells, max
 		if w != TaAuto() {
 			floor = w
 		}
+		port.CellsSet(mins, i, floor)
 		port.CellsSet(maxs, i, floor)
 		i += 1
 	}
@@ -706,9 +712,13 @@ func taBrowserColumns(cols *port.Cells, cells *port.Cells, mins *port.Cells, max
 		var from int32 = TaCellColumn(cells, c)
 		var w int32 = TaCellWidth(cells, c)
 		if (TaCellSpan(cells, c) <= 1) && ((from >= 0) && (from < n)) {
+			var lo int32 = TaCellMcw(cells, c)
 			var hi int32 = TaCellMax(TaCellMcw(cells, c), TaCellMaxw(cells, c), w)
 			if w != TaAuto() {
 				hi = TaCellMin(TaCellMcw(cells, c), w)
+			}
+			if lo > port.CellsAt(mins, from) {
+				port.CellsSet(mins, from, lo)
 			}
 			if hi > port.CellsAt(maxs, from) {
 				port.CellsSet(maxs, from, hi)

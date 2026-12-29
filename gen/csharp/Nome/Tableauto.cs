@@ -565,7 +565,7 @@ internal static class Tableauto {
                     int from = TaCellColumn(cells, c);
                     if ((from >= 0) && ((from + span) <= n)) {
                         int gaps = spacing * (span - 1);
-                        int lo = TaCellMin(TaCellMcw(cells, c), TaCellWidth(cells, c)) - gaps;
+                        int lo = TaCellMcw(cells, c) - gaps;
                         int hi = TaCellMax(TaCellMcw(cells, c), TaCellMaxw(cells, c), TaCellWidth(cells, c)) - gaps;
                         if (lo > TaReach(low, from, span, n)) {
                             TaDistribute(low, high, pcts, kinds, origin, from, span, n, lo, weights, got);
@@ -632,6 +632,11 @@ internal static class Tableauto {
         // its content's longest line, which only an unconstrained column's
         // cell contributes. `ta-columns` keeps CSS 2.1's reading for
         // `ta-layout`; this re-takes the maxima the spec's way.
+        // D1931 (owner decision 2026-12-28): and the minima. A cell's
+        // outer min-content width is `max(min-width, min-content width)`
+        // (3.8.2) -- its `mcw` here, `min-width` folded in by the caller
+        // (`tm-cell-min`) -- and not its `width`, which CSS 2.1 17.5.2.2
+        // makes a minimum and `ta-columns` still does for `ta-layout`.
         int n = TaColumns(cols, cells, mins, maxs);
         int m = TaCellCount(cells);
         int i = 0;
@@ -641,6 +646,7 @@ internal static class Tableauto {
             if (w != TaAuto()) {
                 floor = w;
             }
+            Port.CellsSet(mins, i, floor);
             Port.CellsSet(maxs, i, floor);
             i += 1;
         }
@@ -649,9 +655,13 @@ internal static class Tableauto {
             int from = TaCellColumn(cells, c);
             int w = TaCellWidth(cells, c);
             if ((TaCellSpan(cells, c) <= 1) && ((from >= 0) && (from < n))) {
+                int lo = TaCellMcw(cells, c);
                 int hi = TaCellMax(TaCellMcw(cells, c), TaCellMaxw(cells, c), w);
                 if (w != TaAuto()) {
                     hi = TaCellMin(TaCellMcw(cells, c), w);
+                }
+                if (lo > Port.CellsAt(mins, from)) {
+                    Port.CellsSet(mins, from, lo);
                 }
                 if (hi > Port.CellsAt(maxs, from)) {
                     Port.CellsSet(maxs, from, hi);

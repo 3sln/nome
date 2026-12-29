@@ -565,7 +565,7 @@ final class Tableauto {
                     int from = taCellColumn(cells, c);
                     if ((from >= 0) && ((from + span) <= n)) {
                         int gaps = spacing * (span - 1);
-                        int lo = taCellMin(taCellMcw(cells, c), taCellWidth(cells, c)) - gaps;
+                        int lo = taCellMcw(cells, c) - gaps;
                         int hi = taCellMax(taCellMcw(cells, c), taCellMaxw(cells, c), taCellWidth(cells, c)) - gaps;
                         if (lo > taReach(low, from, span, n)) {
                             taDistribute(low, high, pcts, kinds, origin, from, span, n, lo, weights, got);
@@ -632,6 +632,11 @@ final class Tableauto {
         // its content's longest line, which only an unconstrained column's
         // cell contributes. `ta-columns` keeps CSS 2.1's reading for
         // `ta-layout`; this re-takes the maxima the spec's way.
+        // D1931 (owner decision 2026-12-28): and the minima. A cell's
+        // outer min-content width is `max(min-width, min-content width)`
+        // (3.8.2) -- its `mcw` here, `min-width` folded in by the caller
+        // (`tm-cell-min`) -- and not its `width`, which CSS 2.1 17.5.2.2
+        // makes a minimum and `ta-columns` still does for `ta-layout`.
         int n = taColumns(cols, cells, mins, maxs);
         int m = taCellCount(cells);
         int i = 0;
@@ -641,6 +646,7 @@ final class Tableauto {
             if (w != taAuto()) {
                 floor = w;
             }
+            Port.cellsSet(mins, i, floor);
             Port.cellsSet(maxs, i, floor);
             i += 1;
         }
@@ -649,9 +655,13 @@ final class Tableauto {
             int from = taCellColumn(cells, c);
             int w = taCellWidth(cells, c);
             if ((taCellSpan(cells, c) <= 1) && ((from >= 0) && (from < n))) {
+                int lo = taCellMcw(cells, c);
                 int hi = taCellMax(taCellMcw(cells, c), taCellMaxw(cells, c), w);
                 if (w != taAuto()) {
                     hi = taCellMin(taCellMcw(cells, c), w);
+                }
+                if (lo > Port.cellsAt(mins, from)) {
+                    Port.cellsSet(mins, from, lo);
                 }
                 if (hi > Port.cellsAt(maxs, from)) {
                     Port.cellsSet(maxs, from, hi);

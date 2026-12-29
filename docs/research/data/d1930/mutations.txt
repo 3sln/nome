@@ -1,0 +1,37 @@
+D1930, D1931 mutants. Each baked into a snapshot of the committed tree
+(`.emit-stamp` deleted before the emit, the mutant confirmed in gen/go by
+`git diff --stat -- gen/go`), run through `kin/scripts/remote-gates`, gen/
+restored with `git checkout -- kin gen`.
+
+m1 tm-want: a border-box cell's length never taken as its outer width
+   (`bm-is-border-box` compared with 2)                       engine RED  run 52442513138
+   (D1930 length, fixed, floor, collapsing, spanning rows)
+m2 tm-want: a border-box length not floored at the edges (`want`)
+                                                              engine RED  run 52443018537
+   (D1930 a border-box width below its edges)
+m3 tm-fold-cell: the minimum is the width again (`ta-cell-min lo cw`), CSS 2.1
+                                                              engine RED, unit RED  run 52443454616
+   (D1931 table narrower, auto table in 100px, tmin; tablemeasuretest's
+   summary-vs-ta-browser law and test-a-cells-width-is-no-minimum)
+m4 in-fill-pre: a cell's definite width written as its row again
+                                                              engine RED  run 52443836418
+   (D1931 table narrower than its cells' widths, auto table in 100px)
+m5 tm-cell-min: `min-width` ignored                           engine RED  run 52444164563
+   (D1931 min-width rows)
+m6 tm-cell-max: `max-width` ignored                           engine RED  run 52444488999
+   (D1931 max-width rows)
+m7 in-fill-pre: a table's row not `tl-intrinsic`'s (the generic fold)
+                                                              engine RED  run 52449010519
+   (D1931 float rows; D1434 vertical-rl table in a horizontal page)
+m8 in-cell-max (a cell's folded maximum raised to its width) a no-op
+                                                              engine PASS run 52449384021
+   SURVIVED: `tl-intrinsic` gives every measured table its row, so nothing
+   read the raised maximum; `in-cell-max` was removed.
+(guard) tl-squeezed in `pj-run`: the pre-fixture tree's `bb bglazy` (run
+   52450732907) shows the guard at work -- the 30mm declared ledger is
+   squeezed (max-content 66,563 LU on a 66,035 LU page) and its windows
+   decline; with the guard disabled (a local debug driver) that ledger's
+   windows give the whole's bytes anyway, its windows' column minima being
+   alike, so no fixture discriminates the guard; it is the soundness
+   condition (3.9.3: past the max-content guess the minima do not reach the
+   widths), not a tested behaviour.

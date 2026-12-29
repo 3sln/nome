@@ -575,9 +575,17 @@ pub(crate) fn pl_declared(boxes: &mut crate::port::Cells, kids: &mut crate::port
     if crate::port::cells_len(frame) != crate::port::cells_len(every) {
         return 0;
     }
+    // D1931: but each column's minimum (field 0), which a body row's
+    // content raises now that a cell's `width` is no minimum
+    // (css-tables-3 3.8.2): the minima reach the widths only for a
+    // squeezed table, which such a window declines once laid out
+    // (`tl-squeezed`, `pj-run`). The maxima must agree: no row's content
+    // outgrows its column's width.
     while i < crate::port::cells_len(every) {
         if crate::port::cells_at(frame, i) != crate::port::cells_at(every, i) {
-            return 0;
+            if (i >= (tm_head() + (cols * tm_col_stride()))) || (((i - tm_head()) % tm_col_stride()) != 0) {
+                return 0;
+            }
         }
         i += 1;
     }

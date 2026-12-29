@@ -14,6 +14,7 @@ use crate::nome::para::*;
 use crate::nome::running::*;
 use crate::nome::sizing::*;
 use crate::nome::stacking::*;
+use crate::nome::tablelayout::*;
 use crate::nome::usedtext::*;
 
 pub fn in_stride() -> i32 {
@@ -513,8 +514,23 @@ pub(crate) fn in_fill_pre(boxes: &mut crate::port::Cells, kids: &mut crate::port
     // percentage against nought for its min-content one -- so a `1fr`
     // column or a flex item holding `img{width:100%}` is not as wide
     // as the picture's natural width at its minimum.
+    // D1931: NOT A TABLE CELL's (css-tables-3 3.8.2): its row is its
+    // content's, the min-content and max-content widths the table's
+    // column measure reads, which takes the cell's `width` itself
+    // (`tm-want`) -- as a max-content width only, never a minimum (owner
+    // decision 2026-12-28) -- and the table's own row is that measure's
+    // (`tl-intrinsic`, first below). Its `width` here made it a minimum for a
+    // cell holding blocks (a paragraph's row was already its text). Not an
+    // orthogonal cell, whose row is its turned border box (D1359).
+    if (bx_at(boxes, r#box, bf_inner()) == it_table()) && (sz_is_auto(bm_inline_of(model, r#box)) == 1) {
+        let tw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        if tl_intrinsic(boxes, kids, model, intr, r#box, tw) == 1 {
+            in_set(intr, r#box, crate::port::cells_at(tw, 0), crate::port::cells_at(tw, 1));
+            return 1;
+        }
+    }
     let said: i32 = bm_inline_of(model, r#box);
-    if sz_is_auto(said) == 0 {
+    if (sz_is_auto(said) == 0) && ((bx_at(boxes, r#box, bf_inner()) != it_table_cell()) || (bm_ortho_mode(model, r#box) >= 0)) {
         if bm_compressible(model, r#box) == 1 {
             in_set(intr, r#box, 0, lu_clamp(said));
         } else {

@@ -3206,6 +3206,17 @@ border-box }`) and is left as its own item.
   float shapes stay refused. So does the border-box table cell on the
   frame model (D1917, open).
 
+**Fixed in D1930 and D1931.** `tm-want` takes a `border-box` cell's length
+as its outer width (never below its edges; the boxes' `border-box` mark,
+bit 65536, is never cleared, so the table pass still knows it after
+`bm-resolve-edges` spends the pending bit), and -- by the owner's decision
+of 2026-12-28 -- a cell's `width` is no longer its column's minimum
+(css-tables-3 3.8.2, CSS 2.1 17.5.2.2's rule dropped), `min-width` and
+`max-width` are measures, and a cell's intrinsic row is its content's
+(`in-fill-pre`). Both flows still share the measures, so `bb eagerwin
+--flows` is unchanged by it; flow 0's bytes move for the inputs D1930's row
+lists. Dropping the width as a minimum unmasked two things the minimum had hidden: a table's own contribution to its ancestors' intrinsic widths was its widest cell, not its columns' sum (now `tl-intrinsic`, css-tables-3 3.9.1), and a declared-width page window (`pl-declared`) compared column minima that body content now raises -- it ignores them, and `pj-run` declines a window whose table is squeezed below its max-content width (`tl-squeezed`), the one case the minima reach the widths.
+
 ## 26. EW7 (b): page names, sides, blank pages and page groups across a cut (D1918, D1919)
 
 Before this slice the census refused three things for this item with one

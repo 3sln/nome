@@ -6,7 +6,7 @@
            [nome.port :refer [cells-at cells-set cells-push cells-len cells-drop cells-fill blob-u8 blob-len limit-of limit-breach]]
            [nome.bulkgen :refer [gr-want gr-rows-guess]]
            [nome.pjwindow :refer [pw-pages]]
-           [nome.tablemeasure :refer [tm-head tm-begin tm-fold-rows tm-columns tm-col tm-cell-edges]]
+           [nome.tablemeasure :refer [tm-head tm-col-stride tm-begin tm-fold-rows tm-columns tm-col tm-cell-edges]]
            [nome.tabledata :refer [td-at td-rows td-ncols td-nrows td-sx td-fixed td-cs td-rs td-want td-pct]]
            [nome.sizing :refer [sz-is-auto]]
            [nome.boxtree :refer [bx-count bx-at bx-kid bx-rank bx-ranked bf-el bf-outer bf-inner bf-count]]
@@ -404,8 +404,17 @@
       (do (if (== (tm-col frame c 5) 0) (return 0))
           (set c (+ c 1))))
     (if (!= (cells-len frame) (cells-len every)) (return 0))
+    (comment "D1931: but each column's minimum (field 0), which a body row's")
+    (comment "content raises now that a cell's `width` is no minimum")
+    (comment "(css-tables-3 3.8.2): the minima reach the widths only for a")
+    (comment "squeezed table, which such a window declines once laid out")
+    (comment "(`tl-squeezed`, `pj-run`). The maxima must agree: no row's content")
+    (comment "outgrows its column's width.")
     (while (< i (cells-len every))
-      (do (if (!= (cells-at frame i) (cells-at every i)) (return 0))
+      (do (if (!= (cells-at frame i) (cells-at every i))
+            (if (or (>= i (+ (tm-head) (* cols (tm-col-stride))))
+                    (!= (rem (- i (tm-head)) (tm-col-stride)) 0))
+              (return 0)))
           (set i (+ i 1)))))
   (return 1))
 

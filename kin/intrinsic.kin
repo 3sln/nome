@@ -67,7 +67,8 @@
 ;; still taken as it comes here.
 (ns nome.intrinsic
   (:require [nome.layoutplans :refer [mp-flags mp-eval]]
-            [nome.display :refer [it-flex]]
+            [nome.display :refer [it-flex it-table it-table-cell]]
+            [nome.tablelayout :refer [tl-intrinsic]]
             [nome.flexmeasure :refer [fm-width-begin fm-fold-width fm-width-min fm-width-max]]
             [nome.running :refer [rn-bg-oracle]]
             [nome.boxtree :refer [bf-inner bf-el]]
@@ -566,8 +567,24 @@
   (comment "percentage against nought for its min-content one -- so a `1fr`")
   (comment "column or a flex item holding `img{width:100%}` is not as wide")
   (comment "as the picture's natural width at its minimum.")
+  (comment "D1931: NOT A TABLE CELL's (css-tables-3 3.8.2): its row is its")
+  (comment "content's, the min-content and max-content widths the table's")
+  (comment "column measure reads, which takes the cell's `width` itself")
+  (comment "(`tm-want`) -- as a max-content width only, never a minimum (owner")
+  (comment "decision 2026-12-28) -- and the table's own row is that measure's")
+  (comment "(`tl-intrinsic`, first below). Its `width` here made it a minimum for a")
+  (comment "cell holding blocks (a paragraph's row was already its text). Not an")
+  (comment "orthogonal cell, whose row is its turned border box (D1359).")
+  (if (and (== (bx-at boxes box (bf-inner)) (it-table))
+           (== (sz-is-auto (bm-inline-of model box)) 1))
+    (let [^Cells tw (new-cells)]
+      (if (== (tl-intrinsic boxes kids model intr box tw) 1)
+        (do (in-set intr box (cells-at tw 0) (cells-at tw 1))
+            (return 1)))))
   (let [^I32 said (bm-inline-of model box)]
-    (if (== (sz-is-auto said) 0)
+    (if (and (== (sz-is-auto said) 0)
+             (or (!= (bx-at boxes box (bf-inner)) (it-table-cell))
+                 (>= (bm-ortho-mode model box) 0)))
       (do (if (== (bm-compressible model box) 1)
             (in-set intr box 0 (lu-clamp said))
             (in-set intr box (lu-clamp said) (lu-clamp said)))

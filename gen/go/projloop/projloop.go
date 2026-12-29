@@ -3725,6 +3725,15 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			cursorStateV[8] = pull.PlLayoutFeedback()
 			return 0
 		}
+		// D1931: a window of a table with declared widths gives the
+		// whole table's columns only when the table is not squeezed
+		// below its max-content width (`tl-squeezed`, `pl-declared`).
+		if pull.PlKnown(cursorState) == 2 {
+			if tablelayout.TlSqueezed(boxes, kids, model, intr) == 1 {
+				cursorStateV[8] = pull.PlLayoutFeedback()
+				return 0
+			}
+		}
 		var lbox *port.Cells = port.NewCells()
 		pjLinkBoxes(boxes, kids, model, tlinks, lbox)
 		if pull.PlPages(cursorState, boxes, kids, model, out, port.CellsLen(pagefrags), splits, lbox) == 0 {

@@ -132,7 +132,7 @@ public static class Flowpagetest {
         Port.AssertEq(Blocklayout.BmUsedInline(actual, 0, 100), 80, "the narrower physical border box still fills its hundred-unit containing block");
         Port.AssertEq(Blocklayout.BmAt(actual, 0, Blocklayout.BmBlockSize()), 40, "a sixty-unit authored height excludes only its actual twenty-unit edges");
         Port.AssertEq(Blocklayout.BmAt(nominal, 0, Blocklayout.BmBlockSize()), 20, "physical resolution leaves nominal metrics intact");
-        Port.AssertEq(Blocklayout.BmAt(raw, 0, Blocklayout.BmBorderBox()), 3, "the unresolved style retains both pending box-sizing axes");
+        Port.AssertEq(Blocklayout.BmAt(raw, 0, Blocklayout.BmBorderBox()), 65539, "the unresolved style retains both pending box-sizing axes and the border-box mark (D1930)");
     }
     [Xunit.Fact]
     public static void TestAnAssignedBorderBoxWidthSurvivesThePhysicalWidth() {
