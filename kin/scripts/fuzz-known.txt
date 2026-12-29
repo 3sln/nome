@@ -21,4 +21,3 @@ repro	5304 --units 119 --only bm-labels,forms	D1948 (g): a bookmark label's targ
 repro	5756 --units 137 --only footnotes,headings,pfloat,breaks,widows	D1948 (h): a resumed window misses its token (9)
 repro	4581 --units 192 --only tc-page,floats,breaks	D1948 (i): a float's place in a window
 repro	4884 --units 115 --only long,tall	D1948 (c): a window lays out one page more
-repro	4978 --units 56 --only pfloat,bdb	D1948 (k): page floats and a cloned box: the whole render's stack overflows

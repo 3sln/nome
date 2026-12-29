@@ -21,12 +21,13 @@
 (ns nome.blocklayouttest
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq assert-eq-at assert-that
-                               assert-that-at new-cells]]
+                               assert-that-at new-cells assert-throws
+                               assert-no-throw]]
             [nome.port :refer [cells-push cells-len cells-drop cells-set
                                cells-at]]
             [nome.adjoin :refer [af-push]]
             [nome.tabledata :refer [td-cold-count]]
-            [nome.blocklayout :refer [bl-layout bl-margin bm-push bm-stride bl-cn-room
+            [nome.blocklayout :refer [bl-retreat-check bl-layout bl-margin bm-push bm-stride bl-cn-room
                                       bl-gx-build bl-gx bl-gx-first bl-gx-starting bl-gx-cell
                                       bl-grid-reach bl-grid-reach-walk bl-grid-carries
                                       bl-grid-carries-walk bl-grid-rest bl-grid-rest-walk
@@ -3190,3 +3191,17 @@
                "forced, the first is kept with its line: max(2000 - 1500, 1000), cut at the second's top")
     (assert-eq (bl-cn-room notes sizes 6400 1) 2400
                "forcing changes nothing where the first fits")))
+
+;; D1952: THE SECOND PASS IS BOUNDED BECAUSE ITS CAP IS EARLIER THAN THE STOP
+;; THAT CAUSED IT, and that is now checked rather than trusted. A pass capped
+;; at `upto` that retreats to `upto` again is the call it is in, with the same
+;; inputs -- D1935's deferred child and D1952's marker each recursed until
+;; Go's stack ran out, a fatal error no `recover` catches -- so it is refused
+;; as an internal error every SDK returns; the first pass and a retreat to
+;; another point go on.
+(deftest test-a-retreat-that-repeats-its-own-pass-is-refused
+  (assert-throws (bl-retreat-check 0 0) "capped before child 0, retreating to child 0 again")
+  (assert-throws (bl-retreat-check 7 7) "capped at 7, retreating to 7 again")
+  (assert-no-throw (bl-retreat-check -1 0) "the first pass (no cap) retreats to child 0")
+  (assert-no-throw (bl-retreat-check 7 3) "a capped pass retreats further back, to 3")
+  (assert-no-throw (bl-retreat-check 7 -1) "or does not retreat at all"))

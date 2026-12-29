@@ -2845,3 +2845,11 @@ func TestAColumnKeepsTheRoomAboveItsFootnoteBodies(t *testing.T) {
 	port.AssertEq(t, blocklayout.BlCnRoom(notes, sizes, 2000, 1), 1000, "forced, the first is kept with its line: max(2000 - 1500, 1000), cut at the second's top")
 	port.AssertEq(t, blocklayout.BlCnRoom(notes, sizes, 6400, 1), 2400, "forcing changes nothing where the first fits")
 }
+
+func TestARetreatThatRepeatsItsOwnPassIsRefused(t *testing.T) {
+	port.AssertThrows(t, "capped before child 0, retreating to child 0 again", func() { _ = blocklayout.BlRetreatCheck(0, 0) })
+	port.AssertThrows(t, "capped at 7, retreating to 7 again", func() { _ = blocklayout.BlRetreatCheck(7, 7) })
+	port.AssertNoThrow(t, "the first pass (no cap) retreats to child 0", func() { _ = blocklayout.BlRetreatCheck(-1, 0) })
+	port.AssertNoThrow(t, "a capped pass retreats further back, to 3", func() { _ = blocklayout.BlRetreatCheck(7, 3) })
+	port.AssertNoThrow(t, "or does not retreat at all", func() { _ = blocklayout.BlRetreatCheck(7, -1) })
+}

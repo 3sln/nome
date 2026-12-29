@@ -3948,6 +3948,40 @@ final class Blocklayout {
         }
         return bs + off;
     }
+    public static int blRetreatCheck(int upto, int retreat) {
+        // D1952: a second pass capped at `upto` that asks for `upto` again
+        // is the call it is in (`bl-layout-body` is pure in its inputs), so
+        // it would recurse until the stack ends. Refused as an invariant
+        // that failed: an internal error in every SDK, never a crash.
+        if ((upto >= 0) && (retreat == upto)) {
+            throw new IllegalArgumentException("nome internal: a layout retreat repeats its own pass (D1952), so the layout would never end");
+        }
+        return 0;
+    }
+    public static int blMarkerKid(Port.Cells boxes, Port.Cells lines, int box, int kid) {
+        // D1952: whether `kid` is the outside `::marker` box of `box`, a box
+        // of lines -- the one block-level child such a box walks (CSS 2.1
+        // 9.2.1 gives a box inline children or block ones; the marker is
+        // neither its inline content nor a break point). The marker is
+        // placed beside the first line box (css-lists-3 3.1, CSS 2.1 12.5.1),
+        // so it goes where that line goes: the box's lines decide its stop
+        // (`stopped` a line index), and css-break-3 4.1 has no break between
+        // a marker and its line. Deferred alone -- the first child on a page
+        // its page floats occupy (`occupied`, D1934), its box's start edge
+        // past the room -- the walk stopped before child 0 while the lines
+        // still took their first, a stop no retreat equals, and the capped
+        // second pass deferred the marker again for ever (a Go fatal stack
+        // overflow: fuzz seeds 4978 and 4047). Placed, the lines take their
+        // first line and the parent moves the box whole (D1298's test) or
+        // keeps it where nothing precedes it.
+        if (blLineCount(lines, box) <= 0) {
+            return 0;
+        }
+        if (Boxtree.bxAt(boxes, kid, Boxtree.bfEl()) == Boxtree.bxMarker()) {
+            return 1;
+        }
+        return 0;
+    }
     public static int blDefer(Port.Cells struts, int inner, int room, int content, int escaping, int cleared, int kstart, int ksize, int attached) {
         // Whether this child goes to the next fragment WHOLE: `bl-over`'s
         // question, asked only of a child that did not break inside. One
@@ -20253,7 +20287,7 @@ final class Blocklayout {
                         } else if (kthrough == 0) {
                             clrheld = 0;
                         }
-                        if (((illegal + blDefer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached + occupied)) + ((1 - kidcut) * blAvoidFirst(brk, kid, kidroom, ksize, kind, blPageRoom(tokens, boxes), blShortColumn(tokens, boxes), blWalkAtTop(room, prev, blPageRoom(tokens, boxes), tokens, boxes, box), resumed, prev))) >= 1) {
+                        if (((1 - blMarkerKid(boxes, lines, box, kid)) * ((illegal + blDefer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached + occupied)) + ((1 - kidcut) * blAvoidFirst(brk, kid, kidroom, ksize, kind, blPageRoom(tokens, boxes), blShortColumn(tokens, boxes), blWalkAtTop(room, prev, blPageRoom(tokens, boxes), tokens, boxes, box), resumed, prev)))) >= 1) {
                             Port.cellsDrop(frags, fmark);
                             Port.cellsDrop(results, rmark);
                             Port.cellsDrop(links, lmark);
@@ -20562,6 +20596,7 @@ final class Blocklayout {
         }
         if (retreat >= 0) {
             if (retreat != stopped) {
+                blRetreatCheck(upto, retreat);
                 Port.cellsDrop(frags, emarkF);
                 Port.cellsDrop(links, emarkL);
                 Port.cellsDrop(results, emarkR);

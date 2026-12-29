@@ -12652,6 +12652,55 @@ func main() {
 		check("D1935 page floats: a float is not left on a page before its anchor's",
 			bands(ahead, 0, blue)+" / "+bands(ahead, 0, red)+" / "+bands(ahead, 1, blue),
 			" / 0,0,25600,1280 0,1280,25600,3200 0,4480,25600,1920 / 0,0,25600,2560")
+		// D1952: A LIST ITEM'S OUTSIDE MARKER GOES WITH ITS FIRST LINE. The
+		// 20px float takes page one's top, the 10px and 60px blocks fill it to
+		// 90px, and the item (20px of padding, three 12px lines of a real face)
+		// has 10px left, less than its padding. Its walk deferred the marker --
+		// its only block child, the first one on a page a page float occupies
+		// -- and stopped before child 0 while its lines took one, a stop no
+		// retreat equals: the capped pass deferred the marker again until Go's
+		// stack ran out (fuzz seeds 4978 and 4047), the process gone. Now the
+		// marker is placed with the first line, which passes the room, and the
+		// item goes whole to page two's top (css-break-3 4.4: the break before
+		// the list is class A and allowed): 20px + 36px = 56px of red from the
+		// list's 40px inline padding, none of it on page one. The same item
+		// without a marker breaks the same way.
+		{
+			fcfg := nomeapi.NewConfig()
+			fcfg.BaseURL = "https://example.org/f/"
+			fcfg.Resolver("https", func(u string) resources.Outcome {
+				return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+			})
+			fengine := mustNome(nomeapi.New(fcfg))
+			fbands := func(body string, page int32) string {
+				doc := mustNome(fengine.Expand(`<style>` + fontCSS + `body,figure{margin:0}.flow{background:red}.edge{background:blue}</style>` + body))
+				mustNome(doc.Resolve(fengine))
+				projection := mustNome(fengine.Project(doc, medium))
+				if page >= projection.Pages() {
+					return ""
+				}
+				tape := port.NewCells()
+				projection.DisplayList(fengine, doc, page, tape)
+				var rectangles []string
+				for op := int32(0); op < port.CellsLen(tape); op = displaylist.DlNext(tape, op) {
+					if displaylist.DlOp(tape, op) != displaylist.DlFill() || displaylist.DlFillColour(tape, op) != red {
+						continue
+					}
+					at := displaylist.DlFillPathAt(tape, op)
+					x, y := port.CellsAt(tape, at+2), port.CellsAt(tape, at+3)
+					w, h := port.CellsAt(tape, at+6)-x, port.CellsAt(tape, at+7)-y
+					rectangles = append(rectangles, fmt.Sprintf("%d,%d,%d,%d", x, y, w, h))
+				}
+				return strings.Join(rectangles, " ")
+			}
+			item := func(list string) string {
+				return block("10px") + figure("height:20px;float-reference:page;float:top") + block("60px") +
+					`<ol style="margin:0"><li class=flow style="font:10px/12px A;padding-top:20px;` + list + `">a<br>b<br>c</li></ol>`
+			}
+			check("D1952 page floats: a list item's outside marker is not deferred apart from its first line",
+				fbands(item(""), 0)+" / "+fbands(item(""), 1)+" / "+fbands(item("list-style:none"), 1),
+				"0,1280,25600,640 0,1920,25600,3840 / 2560,0,23040,3584 / 2560,0,23040,3584")
+		}
 		stack := figure("height:10px;float-reference:page;float:block-start") +
 			figure("height:20px;float-reference:page;float:top") + block("10px")
 		check("page floats: stack in source order without overlap",

@@ -3971,6 +3971,40 @@ pub(crate) fn bl_bfc_offset(model: &mut crate::port::Cells, frags: &mut crate::p
     }
     return bs + off;
 }
+pub fn bl_retreat_check(upto: i32, retreat: i32) -> i32 {
+    // D1952: a second pass capped at `upto` that asks for `upto` again
+    // is the call it is in (`bl-layout-body` is pure in its inputs), so
+    // it would recurse until the stack ends. Refused as an invariant
+    // that failed: an internal error in every SDK, never a crash.
+    if (upto >= 0) && (retreat == upto) {
+        panic!("{}", "nome internal: a layout retreat repeats its own pass (D1952), so the layout would never end");
+    }
+    return 0;
+}
+pub(crate) fn bl_marker_kid(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, r#box: i32, kid: i32) -> i32 {
+    // D1952: whether `kid` is the outside `::marker` box of `box`, a box
+    // of lines -- the one block-level child such a box walks (CSS 2.1
+    // 9.2.1 gives a box inline children or block ones; the marker is
+    // neither its inline content nor a break point). The marker is
+    // placed beside the first line box (css-lists-3 3.1, CSS 2.1 12.5.1),
+    // so it goes where that line goes: the box's lines decide its stop
+    // (`stopped` a line index), and css-break-3 4.1 has no break between
+    // a marker and its line. Deferred alone -- the first child on a page
+    // its page floats occupy (`occupied`, D1934), its box's start edge
+    // past the room -- the walk stopped before child 0 while the lines
+    // still took their first, a stop no retreat equals, and the capped
+    // second pass deferred the marker again for ever (a Go fatal stack
+    // overflow: fuzz seeds 4978 and 4047). Placed, the lines take their
+    // first line and the parent moves the box whole (D1298's test) or
+    // keeps it where nothing precedes it.
+    if bl_line_count(lines, r#box) <= 0 {
+        return 0;
+    }
+    if bx_at(boxes, kid, bf_el()) == bx_marker() {
+        return 1;
+    }
+    return 0;
+}
 pub(crate) fn bl_defer(struts: &mut crate::port::Cells, inner: i32, room: i32, content: i32, escaping: i32, cleared: i32, kstart: i32, ksize: i32, attached: i32) -> i32 {
     // Whether this child goes to the next fragment WHOLE: `bl-over`'s
     // question, asked only of a child that did not break inside. One
@@ -20276,7 +20310,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                     } else if kthrough == 0 {
                         clrheld = 0;
                     }
-                    if ((illegal + bl_defer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached + occupied)) + ((1 - kidcut) * bl_avoid_first(brk, kid, kidroom, ksize, kind, bl_page_room(tokens, boxes), bl_short_column(tokens, boxes), bl_walk_at_top(room, prev, bl_page_room(tokens, boxes), tokens, boxes, r#box), resumed, prev))) >= 1 {
+                    if ((1 - bl_marker_kid(boxes, lines, r#box, kid)) * ((illegal + bl_defer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached + occupied)) + ((1 - kidcut) * bl_avoid_first(brk, kid, kidroom, ksize, kind, bl_page_room(tokens, boxes), bl_short_column(tokens, boxes), bl_walk_at_top(room, prev, bl_page_room(tokens, boxes), tokens, boxes, r#box), resumed, prev)))) >= 1 {
                         crate::port::cells_drop(frags, fmark);
                         crate::port::cells_drop(results, rmark);
                         crate::port::cells_drop(links, lmark);
@@ -20585,6 +20619,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     }
     if retreat >= 0 {
         if retreat != stopped {
+            bl_retreat_check(upto, retreat);
             crate::port::cells_drop(frags, emark_f);
             crate::port::cells_drop(links, emark_l);
             crate::port::cells_drop(results, emark_r);

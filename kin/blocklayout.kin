@@ -49,7 +49,7 @@
                                cells-set cells-fill cells-append]]
             [nome.lu :refer [lu-add lu-sub lu-mul lu-clamp lu-none lu-scale lu-max lu-min lu-one]]
             [nome.boxtree :refer [bx-at bx-kid bf-count bf-outer bf-inner
-                                  bx-count bf-el bx-ranked bx-rank]]
+                                  bx-count bf-el bx-ranked bx-rank bx-marker]]
             [nome.display :refer [ot-inline ot-block it-flow it-flow-root it-flex it-grid it-table it-table-row it-table-cell
                                   it-table-column it-table-column-group]]
             [nome.flexmain :refer [mn-boxes]]
@@ -3851,6 +3851,35 @@
       (if (< off 0)
         (set off 0)))
     (return (+ bs off))))
+
+(defn ^:pub ^I32 bl-retreat-check [^I32 upto ^I32 retreat]
+  (comment "D1952: a second pass capped at `upto` that asks for `upto` again")
+  (comment "is the call it is in (`bl-layout-body` is pure in its inputs), so")
+  (comment "it would recurse until the stack ends. Refused as an invariant")
+  (comment "that failed: an internal error in every SDK, never a crash.")
+  (if (and (>= upto 0) (== retreat upto))
+    (panic "nome internal: a layout retreat repeats its own pass (D1952), so the layout would never end"))
+  (return 0))
+
+(defn ^I32 bl-marker-kid [^Cells boxes ^Cells lines ^I32 box ^I32 kid]
+  (comment "D1952: whether `kid` is the outside `::marker` box of `box`, a box")
+  (comment "of lines -- the one block-level child such a box walks (CSS 2.1")
+  (comment "9.2.1 gives a box inline children or block ones; the marker is")
+  (comment "neither its inline content nor a break point). The marker is")
+  (comment "placed beside the first line box (css-lists-3 3.1, CSS 2.1 12.5.1),")
+  (comment "so it goes where that line goes: the box's lines decide its stop")
+  (comment "(`stopped` a line index), and css-break-3 4.1 has no break between")
+  (comment "a marker and its line. Deferred alone -- the first child on a page")
+  (comment "its page floats occupy (`occupied`, D1934), its box's start edge")
+  (comment "past the room -- the walk stopped before child 0 while the lines")
+  (comment "still took their first, a stop no retreat equals, and the capped")
+  (comment "second pass deferred the marker again for ever (a Go fatal stack")
+  (comment "overflow: fuzz seeds 4978 and 4047). Placed, the lines take their")
+  (comment "first line and the parent moves the box whole (D1298's test) or")
+  (comment "keeps it where nothing precedes it.")
+  (if (<= (bl-line-count lines box) 0) (return 0))
+  (if (== (bx-at boxes kid (bf-el)) (bx-marker)) (return 1))
+  (return 0))
 
 (defn ^I32 bl-defer [^Cells struts ^I32 inner ^I32 room ^I32 content
                      ^I32 escaping ^I32 cleared ^I32 kstart ^I32 ksize
@@ -19865,7 +19894,10 @@
                         (set clrheld kthrough)
                         (if (== kthrough 0)
                           (set clrheld 0)))
-                      (if (>= (+ (+ illegal
+                      ;; D1952: AN OUTSIDE MARKER IS NEVER DEFERRED ALONE
+                      ;; (`bl-marker-kid`): it goes where its first line goes.
+                      (if (>= (* (- 1 (bl-marker-kid boxes lines box kid))
+                              (+ (+ illegal
                                     (bl-defer struts inner kidroom content escaping
                                               cleared kstart ksize (+ attached occupied)))
                                  (* (- 1 kidcut)
@@ -19875,7 +19907,7 @@
                                                     (bl-walk-at-top room prev
                                                                     (bl-page-room tokens boxes)
                                                                     tokens boxes box)
-                                                    resumed prev)))
+                                                    resumed prev))))
                               1)
                         (do (cells-drop frags fmark)
                             (cells-drop results rmark)
@@ -20366,9 +20398,16 @@
     ;; began and the walk runs once more with that child as a upto. The recursion
     ;; is bounded because the upto is strictly earlier than the stop that caused
     ;; it, and a capped walk stops at the upto rather than looking for another.
+    ;; D1952: AND THAT IS CHECKED. A pass capped at `upto` that retreats to
+    ;; `upto` again would be the same call with the same inputs -- recursion
+    ;; that never ends, a fatal stack overflow in Go that no `recover`
+    ;; catches (D1935's deferred child, D1952's marker), the process gone --
+    ;; so it is an internal error (`bl-retreat-check`), which every SDK
+    ;; answers as one, not a crash.
     (if (>= retreat 0)
       (if (!= retreat stopped)
-        (do (cells-drop frags emark-f)
+        (do (bl-retreat-check upto retreat)
+            (cells-drop frags emark-f)
             (cells-drop links emark-l)
             (cells-drop results emark-r)
             (cells-drop kidbuf emark-b)

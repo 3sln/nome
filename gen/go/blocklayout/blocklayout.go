@@ -4313,6 +4313,42 @@ func blBfcOffset(model *port.Cells, frags *port.Cells, kid int32, f int32, bs in
 	return bs + off
 }
 
+func BlRetreatCheck(upto int32, retreat int32) int32 {
+	// D1952: a second pass capped at `upto` that asks for `upto` again
+	// is the call it is in (`bl-layout-body` is pure in its inputs), so
+	// it would recurse until the stack ends. Refused as an invariant
+	// that failed: an internal error in every SDK, never a crash.
+	if (upto >= 0) && (retreat == upto) {
+		panic("nome internal: a layout retreat repeats its own pass (D1952), so the layout would never end")
+	}
+	return 0
+}
+
+func blMarkerKid(boxes *port.Cells, lines *port.Cells, box int32, kid int32) int32 {
+	// D1952: whether `kid` is the outside `::marker` box of `box`, a box
+	// of lines -- the one block-level child such a box walks (CSS 2.1
+	// 9.2.1 gives a box inline children or block ones; the marker is
+	// neither its inline content nor a break point). The marker is
+	// placed beside the first line box (css-lists-3 3.1, CSS 2.1 12.5.1),
+	// so it goes where that line goes: the box's lines decide its stop
+	// (`stopped` a line index), and css-break-3 4.1 has no break between
+	// a marker and its line. Deferred alone -- the first child on a page
+	// its page floats occupy (`occupied`, D1934), its box's start edge
+	// past the room -- the walk stopped before child 0 while the lines
+	// still took their first, a stop no retreat equals, and the capped
+	// second pass deferred the marker again for ever (a Go fatal stack
+	// overflow: fuzz seeds 4978 and 4047). Placed, the lines take their
+	// first line and the parent moves the box whole (D1298's test) or
+	// keeps it where nothing precedes it.
+	if BlLineCount(lines, box) <= 0 {
+		return 0
+	}
+	if boxtree.BxAt(boxes, kid, boxtree.BfEl()) == boxtree.BxMarker() {
+		return 1
+	}
+	return 0
+}
+
 func blDefer(struts *port.Cells, inner int32, room int32, content int32, escaping int32, cleared int32, kstart int32, ksize int32, attached int32) int32 {
 	// Whether this child goes to the next fragment WHOLE: `bl-over`'s
 	// question, asked only of a child that did not break inside. One
@@ -21234,7 +21270,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 					} else if kthrough == 0 {
 						clrheld = 0
 					}
-					if ((illegal + blDefer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached+occupied)) + ((1 - kidcut) * blAvoidFirst(brk, kid, kidroom, ksize, kind, BlPageRoom(tokens, boxes), blShortColumn(tokens, boxes), blWalkAtTop(room, prev, BlPageRoom(tokens, boxes), tokens, boxes, box), resumed, prev))) >= 1 {
+					if ((1 - blMarkerKid(boxes, lines, box, kid)) * ((illegal + blDefer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached+occupied)) + ((1 - kidcut) * blAvoidFirst(brk, kid, kidroom, ksize, kind, BlPageRoom(tokens, boxes), blShortColumn(tokens, boxes), blWalkAtTop(room, prev, BlPageRoom(tokens, boxes), tokens, boxes, box), resumed, prev)))) >= 1 {
 						port.CellsDrop(frags, fmark)
 						port.CellsDrop(results, rmark)
 						port.CellsDrop(links, lmark)
@@ -21543,6 +21579,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	}
 	if retreat >= 0 {
 		if retreat != stopped {
+			BlRetreatCheck(upto, retreat)
 			port.CellsDrop(frags, emarkF)
 			port.CellsDrop(links, emarkL)
 			port.CellsDrop(results, emarkR)

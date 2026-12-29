@@ -2798,3 +2798,11 @@ fn test_a_column_keeps_the_room_above_its_footnote_bodies() {
     crate::port::assert_eq(bl_cn_room(notes, sizes, 2000, 1), 1000, "forced, the first is kept with its line: max(2000 - 1500, 1000), cut at the second's top");
     crate::port::assert_eq(bl_cn_room(notes, sizes, 6400, 1), 2400, "forcing changes nothing where the first fits");
 }
+#[test]
+fn test_a_retreat_that_repeats_its_own_pass_is_refused() {
+    crate::port::assert_throws("capped before child 0, retreating to child 0 again", || { bl_retreat_check(0, 0); });
+    crate::port::assert_throws("capped at 7, retreating to 7 again", || { bl_retreat_check(7, 7); });
+    crate::port::assert_no_throw("the first pass (no cap) retreats to child 0", || { bl_retreat_check(-1, 0); });
+    crate::port::assert_no_throw("a capped pass retreats further back, to 3", || { bl_retreat_check(7, 3); });
+    crate::port::assert_no_throw("or does not retreat at all", || { bl_retreat_check(7, -1); });
+}

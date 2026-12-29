@@ -4557,3 +4557,124 @@ declines, and `xp-attr`'s new answer is for an element the whole render
 never had. Locally `bb unit` (1937 laws, Go, Rust, C#), `bb limits`, `bb
 eagerwin`, `bb eagerwin --fuzz` (4 min 11 s for 60 seeds), `bb api-diff`
 and the cheap sweep.
+
+## 33. The whole render's stack overflow, and two whole-render failures triaged (D1952)
+
+D1948's hunt left (k): the whole render, no windows, overflowing Go's stack
+in `BlLayoutBody` -- a fatal error, so the process gone, not a returned
+error -- for `fuzzdoc.py 4978 --units 56 --only pfloat,bdb` and seed 4047
+(named pages, rows and page floats). It also listed two whole renders that
+fail without overflowing (not judged by the gate): the rounds limit (~2% of
+seeds, 1118) and a render past the 100,000-page limit (1395).
+
+### 33.1 One cause: a list item's outside marker deferred alone
+
+Both seeds are the same cause (an instrumented copy of the generated Go,
+printing each retreat): `bl-layout-body`'s second pass, called with the
+same box, room and `upto` 0 for ever, the first pass's `retreat` 0 and its
+`stopped` 1. The box is an `li` -- a box of lines (3 in 4978, 2 in 4047)
+whose one block-level child is its outside `::marker` (`bf-el` -2). The
+item starts at a page's foot with less room than its block-start edge
+(4978: 4.8px left, a cloned 3px border and 5px padding; 4047: 0.2px) on a
+page its page floats occupy, so D1934's `occupied` makes the marker, its
+first child, deferrable, and `bl-defer` defers it: `retreat` is child 0
+and `stopped` 0. Then the paragraph's own stop runs -- `bl-lines-take`
+takes its first line whatever the room -- and sets `stopped` to line 1. A
+child index and a line index: no retreat equals the stop, so the walk ran
+again capped at child 0, deferred the marker again, took the line again.
+`box-decoration-break: clone` matters to 4978 only for the edge it adds;
+the class is any list item reaching a page float's page with its start edge
+past the room.
+
+The fix (`bl-marker-kid`): an outside marker of a box of lines is never
+deferred alone. It is placed beside the first line box (css-lists-3 3.1,
+CSS 2.1 12.5.1) and css-break-3 4.1 has no break between a marker and its
+line, so it goes where that line goes and the lines decide the box's stop.
+Placed, the item's first line passes the room and its parent moves it whole
+(D1298's test; the break before it is class A, css-break-3 4.4) -- the same
+pagination as the item without a marker. Both seeds now render whole
+(Go, locally; 4047: 1.5 MB; 4978 at 56 units: 50 KB).
+
+Engine row `D1952 page floats: a list item's outside marker is not deferred
+apart from its first line` (fixture [marker-min.html](data/d1952/marker-min.html)
+in a 400x100px medium with a real face): a 20px top page float, 10px and 60px
+blocks, then an item with 20px padding and three 12px lines in the 10px left.
+Page one holds the two blocks (red 0,1280,25600,640 and 0,1920,25600,3840)
+and none of the item; page two the whole item at its top (2560,0,23040,3584:
+the list's 40px inline padding, 20 + 36 = 56px), and the same item with
+`list-style: none` the same. On main the row's projection overflows the stack.
+
+### 33.2 The guard: a retreat that repeats its own pass
+
+The second pass is documented as bounded because its `upto` is strictly
+earlier than the stop that caused it. D1935's deferred child and this
+marker were the same failure of that invariant: a pass capped at `upto`
+retreating to `upto` again, which -- `bl-layout-body` being pure in its
+inputs -- is the call it is in. `bl-retreat-check` now refuses exactly that
+with a kin `panic`, which every SDK returns as a `KindInternal` error
+(owner decision 2026-12-03: SDKs return errors, never panic), instead of a
+fatal stack overflow no `recover` catches. It costs one comparison a second
+pass. Other content-driven recursion is already bounded: the box tree's
+depth by `tree-depth` (ceiling 256). Law
+`test-a-retreat-that-repeats-its-own-pass-is-refused`. A longer cycle
+(capped at a, retreating to b, capped at b, retreating to a) is not
+caught; none is known.
+
+### 33.3 Triage: the rounds limit (1118) is an engine bug
+
+`1118 --units 111 --only sides,strings,footnotes,breaks,margins` reduces to
+`sides,strings` and then, by hand, to eight `div`s of text under
+`@page :left { margin-left: 21mm } @page :right { margin-right: 13mm }`
+(content 110mm against 118mm wide) with an `h3` in the seventh
+([rounds-1118-min.html](data/d1952/rounds-1118-min.html), 2 pages; no
+strings, footnotes or margin boxes needed). It never settles: 16, 64 and
+256 rounds all reach the limit. `widows: 1; orphans: 1` settles it, as does
+dropping the `h3` or its margins, or either side rule. An instrumented
+`pj-run` shows a clean two-state cycle A, B, A, B: the paragraph split
+between the right page and the left one, its widows/orphans choice changing
+which lines are broken at which width. That is the ambiguity `nome.settle`
+was written for (SPEC 2.2: a cycle's winner is its smallest state) -- but
+every A round also reports a band cycle from `rd-bands-step-x`
+(`frame-cycles` 2), and that branch of `pj-run` (projloop.kin, D1916/D1920's
+frame cuts) drops the state history (`cells-drop history 0`) every other
+round, so `se-status` never sees the repeat and the tie-break never runs;
+the frame cuts it records change nothing. Not legitimate non-convergence --
+a sequential paginator lays this out, and settle's own tie-break would --
+but a fix in `pj-run`, which another worker holds (left: parking lot).
+
+### 33.4 Triage: 100,000 pages (1395) is an engine bug
+
+`1395 --units 409 --only strings,footnotes,floats` (a table of rows with a
+header and footer, footnotes, side floats, A6) needs all three features and
+reduces only to 116 rows ([pages-1395-min.html](data/d1952/pages-1395-min.html));
+removing any one of its four floats renders it (15-16 pages). 3,000 pages in
+0.4 s: the pages are empty. An instrumented `fl-run` (footflow.kin): round 1
+places all 20 notes on 15 pages; round 2's flow ends on page 16 (`done` 1)
+with note 19 not called on any page, and the loop `(while (or (== done 0)
+(< from n)) ...)` makes page after page with no main fragment and
+`fl-called-prefix` 0, so no note is placed and `from` never moves -- a loop
+with no progress that only the pages limit stops. An engine bug (css-gcpm-3
+places a note on its call's page or after; a note with no call on any page
+is not placed at all), in `fl-run`, held by the footnotes worker (left:
+parking lot): the loop should end when the flow is done and no note left is
+called, and why round 2 loses note 19's call is the open half.
+
+### 33.5 Mutants and gates
+
+Mutants, each through GitHub: the marker not exempted (`bl-marker-kid`
+answering 0) -- engine RED, run 52633489628, the row's projection now an
+internal error (`nome internal: a layout retreat repeats its own pass`)
+where main overflowed the stack, and locally both seeds and the fixture
+return that error instead of killing the process; the exemption keyed to
+boxes without lines -- engine RED, run 52634353387, the same; the guard off
+(`bl-retreat-check` never refusing) -- unit RED, run 52633939080, the new
+law on Go, Rust and C#.
+
+Run 52633013083: engine, unit, identity, limits, fragmentainer, floats,
+pagefloat, every `eagerwin:--loop` group and `eagerwin:--fuzz` (known 48,
+89, 146 as before; every remaining repro still failing as recorded) PASS;
+the inventory ([summary](data/d1952/inventory-summary.json), base
+80b0beb07) 1915 inputs, 1915 byte-identical, the four hosts agree: no
+tracked input reaches the marker's deferral or the guard. Locally `bb
+limits`, `bb unit` (1938 laws, Go, Rust, C#), `bb pagefloat` (18/18), `bb
+api-diff`.
