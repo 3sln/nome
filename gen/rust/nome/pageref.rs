@@ -105,6 +105,13 @@ pub(crate) fn xp_attr(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
     // reads a URL), its start in `out` and its length -- or -1. The
     // name is matched ASCII case-insensitively, as HTML's are.
     crate::port::cells_drop(out, 0);
+    // D1948 (`bb eagerwin --fuzz`, seed 60): no element, no attribute.
+    // A `target-counter(attr(href), page)` in the `::after` of a link in
+    // a `display: none` subtree came here with element -1, and every
+    // render of the document crashed (index out of range [-6]).
+    if el < 0 {
+        return -1;
+    }
     let n: i32 = crate::port::cells_len(toks);
     let mut a: i32 = t + 3;
     while (a < n) && (crate::port::cells_at(toks, a) != ct_ident()) && (crate::port::cells_at(toks, a) != ct_rparen()) {

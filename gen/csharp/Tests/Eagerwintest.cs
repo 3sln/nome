@@ -597,6 +597,8 @@ public static class Eagerwintest {
         Port.AssertEq(Feature(Eagerwin.EbPage() + Eagerwin.EbForm(), 3), Eagerwin.ErStructure(), "and lifts nothing else beside it");
         Port.AssertEq(Feature(Eagerwin.EbForm(), 3), Eagerwin.ErStructure(), "a form control");
         Port.AssertEq(Feature(Eagerwin.EbContainer(), 3), Eagerwin.ErContainer(), "a query container");
+        // D1948: a multicol box in a unit (its glyphs' ToUnicode order).
+        Port.AssertEq(Feature(Eagerwin.EbMulticol(), 3), Eagerwin.ErIntrinsic(), "a multicol box in a unit");
         Port.AssertEq(Feature(Eagerwin.EbFlow(), 3), Eagerwin.ErFlow(), "a line clamp or a root block-start margin");
         Port.AssertEq(Feature(Eagerwin.EbFixed(), 3), Eagerwin.ErPositioned(), "a fixed box");
         Port.AssertEq(Feature(Eagerwin.EbAbs(), 3), Eagerwin.ErPositioned(), "an absolute box with the initial containing block");
@@ -734,6 +736,89 @@ public static class Eagerwintest {
         Port.AssertEq(Port.CellsAt(@out, 2), Eagerwin.ErStructure(), "tagged output");
         Census(tt, sums, units, skel, @out, 0, 10000, 0);
         Port.AssertEq(Port.CellsAt(@out, 2), 0, "the neighbour");
+    }
+    [Xunit.Fact]
+    public static void TestARowGroupSPagesAreItsWindowsOwn() {
+        // D1948: the page base (`pl-page-base`) is a block window's only, so
+        // under a row-group spine `:nth()`, `:left`, `:right` and `:blank`
+        // rules, and a row's named page or spread break, keep `er-page`;
+        // under a block spine they are carried (EW7 (b)).
+        Port.Cells tt = Port.NewCells();
+        Port.Cells sums = Port.NewCells();
+        Port.Cells units = Port.NewCells();
+        Port.Cells skel = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        int tbody = Ledger(tt, 30);
+        Port.AssertEq(Census(tt, sums, units, skel, @out, Eagerwin.EdPageSides(), 10000, 0), tbody, "the spine is the row group");
+        Port.AssertEq(Port.CellsAt(@out, 2), Eagerwin.ErPage(), "a page selector under a row group is the document's reason");
+        Port.AssertEq(Eagerwin.EwAdmits(@out), 0, "and the document stays whole");
+        Census(tt, sums, units, skel, @out, 0, 10000, 0);
+        Port.AssertEq(Port.CellsAt(@out, 2), 0, "none without the selectors");
+        int first = Port.CellsAt(units, 4 * Eagerwin.EwUnitStride());
+        Port.CellsSet(tt, (first * Eagerwin.EwStride()) + Eagerwin.EwFBits(), Eagerwin.EbPage());
+        Census(tt, sums, units, skel, @out, 0, 10000, 0);
+        Port.AssertEq(UnitWhy(units, 4), Eagerwin.ErPage(), "a row's named page or spread break is its reason");
+        Port.AssertEq(Eagerwin.EwAdmits(@out), 0, "and refuses the document");
+        Port.Cells tb = Port.NewCells();
+        Port.Cells sb = Port.NewCells();
+        Port.Cells ub = Port.NewCells();
+        Port.Cells kb = Port.NewCells();
+        Port.Cells ob = Port.NewCells();
+        int body = Book(tb, 10, 3, Eagerwin.EbPage());
+        Port.AssertEq(Census(tb, sb, ub, kb, ob, Eagerwin.EdPageSides(), 10000, 0), body, "the spine is the body");
+        Port.AssertEq(Port.CellsAt(ob, 2), 0, "a block spine's selectors are carried");
+        Port.AssertEq(UnitWhy(ub, 4), 0, "and so is a block's named page");
+        Port.AssertEq(Eagerwin.EwAdmits(ob), 1, "the document is admitted");
+    }
+    [Xunit.Fact]
+    public static void TestSideRulesOnTheDocumentSOwnFlowAreAReason() {
+        // D1948: `:left`/`:right` rules where no page is declared and no
+        // footnote is, which the whole render lays out on its own flow and a
+        // block window on the named-page one, are the document's `er-page`;
+        // a declared page or a footnote anywhere puts the whole render on the
+        // named-page flow too, and the rules are carried.
+        Port.Cells tt = Port.NewCells();
+        Port.Cells sums = Port.NewCells();
+        Port.Cells units = Port.NewCells();
+        Port.Cells skel = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        Book(tt, 10, -1, 0);
+        Census(tt, sums, units, skel, @out, Eagerwin.EdPageLr(), 10000, 0);
+        Port.AssertEq(Port.CellsAt(@out, 2), Eagerwin.ErPage(), "side rules on the document's own flow");
+        Port.AssertEq(Eagerwin.EwAdmits(@out), 0, "keep the document whole");
+        Census(tt, sums, units, skel, @out, Eagerwin.EdPageSides(), 10000, 0);
+        Port.AssertEq(Port.CellsAt(@out, 2), 0, "`:nth()` or `:blank` alone is no reason");
+        Port.Cells tt2 = Port.NewCells();
+        Port.Cells sums2 = Port.NewCells();
+        Port.Cells units2 = Port.NewCells();
+        Port.Cells skel2 = Port.NewCells();
+        Port.Cells out2 = Port.NewCells();
+        Book(tt2, 10, 4, Eagerwin.EbPage());
+        Census(tt2, sums2, units2, skel2, out2, Eagerwin.EdPageLr(), 10000, 0);
+        Port.AssertEq(Port.CellsAt(out2, 2), 0, "a declared page: the named-page flow whole too");
+        Port.AssertEq(Eagerwin.EwAdmits(out2), 1, "admitted");
+        Port.Cells tt3 = Port.NewCells();
+        Port.Cells sums3 = Port.NewCells();
+        Port.Cells units3 = Port.NewCells();
+        Port.Cells skel3 = Port.NewCells();
+        Port.Cells out3 = Port.NewCells();
+        Book(tt3, 10, 6, Eagerwin.EbFootnote());
+        Census(tt3, sums3, units3, skel3, out3, Eagerwin.EdPageLr(), 10000, 0);
+        Port.AssertEq(Port.CellsAt(out3, 2), 0, "a footnote: the named-page flow whole too");
+    }
+    [Xunit.Fact]
+    public static void TestTheSideAndNoteScreens() {
+        // D1948: `ew-page-lr` reads an `@page` prelude for `:left` or
+        // `:right` only; `ew-note-content-bits` names a footnote call's or
+        // marker's page reference.
+        Port.AssertEq(Eagerwin.EwPageLr(Port.TextBlob("@page :left { margin-top: 2mm }")), 1, "`:left`");
+        Port.AssertEq(Eagerwin.EwPageLr(Port.TextBlob("@page chap:right{}")), 1, "a named page's `:right`");
+        Port.AssertEq(Eagerwin.EwPageLr(Port.TextBlob("@page :first { margin: 0 } .x:left {}")), 0, "`:first`, and a `:left` outside any prelude");
+        Port.AssertEq(Eagerwin.EwPageLr(Port.TextBlob("@page :nth(2) {} @page :blank {}")), 0, "`:nth()` and `:blank`");
+        byte[] v = Port.TextBlob("counter(footnote) target-counter(attr(data-to), page)");
+        Port.AssertEq(Eagerwin.EwNoteContentBits(v, 0, Port.BlobLen(v)), Eagerwin.EbFlow(), "a call naming a page reference");
+        byte[] w = Port.TextBlob("counter(footnote) '. '");
+        Port.AssertEq(Eagerwin.EwNoteContentBits(w, 0, Port.BlobLen(w)), 0, "the note's own number");
     }
     [Xunit.Fact]
     public static void TestSkeletonAndUnitsApart() {

@@ -4334,3 +4334,226 @@ the cheap sweep, and `bb eagerwin --loop target-bm` (Go and Rust,
   forward table; a generator's rows naming `bookmark-level` with page
   references are not covered (no gate renders one).
 * §30.7's other items stand.
+
+## 32. A generative differential for the windows (D1948)
+
+Every gate before this one renders inputs someone wrote: the tracked
+inputs, the small documents, ledgers, books and `blockdoc.py`'s block
+documents, each written to exercise a feature EW5-EW9 had just carried. A
+cause no fixture combines stays unseen until production meets it. D1948's
+`bb eagerwin --fuzz` writes the documents.
+
+### 32.1 Design
+
+`kin/scripts/fuzzdoc.py SEED [--units N] [--only f,g] [--drop f,g]
+[--list]` writes one long document from a seed. The seed picks a shape
+(block `div`s, `main`, `section`, `p` units, an `ol`, a block table's rows
+or a D1818 ledger), a page size, margin and font, and switches each of
+about 70 features on by its own probability: page counters and totals,
+`:first`, named pages of one width and of differing sizes, `:left`/
+`:right`, spread breaks, `:nth()`, page groups, custom and document
+counters in margin boxes and in content, `counter-reset: page` in a page
+context, named strings, running elements, the footnote area, footnotes
+(block, inline, compact, `footnote-policy`), headings with counters and
+bookmark levels and states, `bookmark-label` in every form D1946 carries,
+links, `target-counter()`/`target-counters()`/`target-text()`, a table of
+contents with leaders, floats (and inline-level ones, shapes), page floats
+(and in columns), breaks, widows, `box-decoration-break`, long and tall
+units, margins, the root's margin, positioned boxes, transforms, multicol,
+tables, line clamps, overflow, `display: none`, quotes, `@counter-style`,
+`::first-line`, `text-transform`, RTL and vertical text, flex and grid,
+forms, SVG, containers, `@media`, structural selectors, hyphens, lists,
+line heights, captions, a ledger's row classes (zebra rows, a string set
+from a row, a forced break, total rows); and, over the whole style text,
+keyword case variations (ASCII case folding, D1940), CSS escapes and HTML
+tag/attribute case. Each feature draws from its own stream (splitmix64
+over sha256 of seed and feature name), so dropping one leaves every other
+as it was -- what the minimizer needs. Most ledgers keep to the features
+EW2's byte screen takes, so the byte route is exercised too (283 of 3,000
+hunt seeds rendered through it, against 2 before that tuning).
+
+`kin/scripts/eagerwin --fuzz` builds the two arms (Go: `ewslice.go`'s
+`fuzzMain`, which also gives the census reasons and the D1917 flows
+verdict; Rust: `ewloop.rs`) and runs `kin/scripts/ewfuzz.py`. For every
+seed each arm renders the document whole, through EW5's loop at 1- and
+2-page windows, and through `Render` at `eager-window-pages` 0 (the
+production route: 64-page windows, or EW2's byte route where its screen
+takes the bytes). THE RULE: every windowed render is the whole render's
+bytes or a decline; the two arms write the same windows; neither errs. A
+whole render that errs is counted and listed, not judged. Any other outcome
+prints `FAIL`, the seed, whether the two flows differ (D1917's class) and a
+fuzzdoc command line, then a minimized repro: delta debugging over the
+features the seed switched on, then the unit count halved and cut by
+eighths, each probe re-rendered on the arm that failed, within a time
+budget (`--budget`, default 1,500 s) so a hunt's job ends inside GitHub's
+limit.
+
+The gate is the fixed set, seeds 1-150 (`GATE_SEEDS`): 4 min 11 s locally
+for 60 seeds at two jobs with the repros, 453 s for the next 90, on this
+loaded machine. `--seeds N --from S`, `--list S,T` and `--shard K/N` are for
+hunts; `--jobs`, `--keep DIR`, `--no-minimize` as named. Remotely it is
+`eagerwin:--fuzz`, one job (a GitHub runner takes its core count as jobs),
+and a hunt is any number of `eagerwin:--fuzz:--seeds:250:--from:S` jobs
+(16-27 min each).
+
+`kin/scripts/fuzz-known.txt` lists the fixed set's seeds whose failure is a
+recorded cause (reported `known`, not `FAIL`; a listed seed that passes is
+printed, to come off the list) and, as `repro` rows, each recorded cause's
+minimized document -- the committed fixtures: the fixed run renders every
+repro after its seeds and says whether it still fails; neither outcome
+fails the gate.
+
+### 32.2 The hunt
+
+Two hunts on GitHub, 6,000 seeds, plus the fixed set on each run.
+
+* Run 52597003548 (main's census plus 32.3's first fix): seeds 1-60 and
+  1001-4000. 3,000 hunt seeds, 861 windowed at 1 or 2 pages, 2 through EW2's
+  bytes, 159 whole renders failed, 136 failures.
+* Run 52602065456 (32.3's fixes 2-4, fuzzdoc's ledger tuning): seeds 1-60
+  and 4001-7000. 3,000 seeds, 783 windowed, 283 through EW2's bytes, 164
+  whole renders failed, 89 failures, every one minimized.
+
+Every minimized repro was rendered again locally with the PDFs kept and
+classified by its first difference (the page count, ActualText spans,
+ToUnicode entries, an error, anything else).
+
+### 32.3 Fixed: the census declines
+
+1. **A row group's pages are its windows' own** (seed 80, `--units 87
+   --only nth`). The page base (`pl-page-base`) is a block window's only;
+   D1818's row windows (kind 1) number their pages from the window, so
+   `:nth()`, `:left`, `:right` and `:blank` rules and a row's named page or
+   spread break selected the window's page, not the document's. Now
+   `ew-rows-spine`: under a row-group spine `ed-page-sides` is the
+   document's `er-page`, and a row's `eb-page` keeps its unit's `er-page`
+   (`ew-unit-paged` is stripped under a block spine only). Law
+   test-a-row-group-s-pages-are-its-windows-own.
+2. **A multicol box in a unit** (seeds 1725, 2329, 2799, 2858, 2986; of the
+   first hunt's repros 17 minimized to `multicol` alone and 7 more with it): a window wrote its
+   glyphs' ToUnicode entries in another order than the whole render, the
+   pages' bytes alike. `eb-multicol` anywhere in a unit is now
+   `er-intrinsic` (it was a reason on the spine only). Law in
+   test-each-reason-fires (a multicol box in a unit).
+3. **`:left`/`:right` rules on the document's own flow** (seeds 1574,
+   2922, 3728 and 26 minimized repros of the first hunt named `sides`;
+   `@page :left { margin-top }`). The whole render lays out a document with
+   no declared page and no footnote on flow 0, which paginates pages of
+   side-varying heights otherwise than the named-page flow a block window
+   takes (D1917's class: every one printed "the two flows differ"). New
+   document flag `ed-page-lr` (`ew-page-lr`: an `@page` prelude naming
+   `:left` or `:right`; Go and Rust `EwDocFlags`), and the document's
+   `er-page` where no node has `eb-page` or `eb-footnote`
+   (`ew-tree-any`). The second hunt found no `sides` repro. Laws
+   test-side-rules-on-the-document-s-own-flow-are-a-reason,
+   test-the-side-and-note-screens.
+4. **A footnote call's or marker's page reference** (seed 3701, 30 units:
+   `::footnote-call { content: target-counter(attr(data-to), page) }`).
+   The census read `content` and the `::before`/`::after`/`::marker`
+   contents for `eb-forward`; the forward table carries content's and
+   labels', not a note's call or marker, which a window wrote from its own
+   pages. The hosts now read a footnote's (`float: footnote`, the one
+   element with either pseudo-element) `footnote-call` and
+   `footnote-marker` contents (escapes decoded) through
+   `ew-note-content-bits`: `eb-flow`. Read on every element, the two
+   pseudo-element values cost the 200-page ledger's census 236 s against
+   5.6 s (found by the remote `--loop` ledger group running long); on
+   footnotes only it is unchanged.
+
+And one whole-render fault, small and found by the first 100 seeds: **a
+`target-counter(attr(href), page)` in the `::after` of a link inside a
+`display: none` subtree crashed every render of the document**
+(`index out of range [-6]`, 90 of the first hunt's 159 whole failures;
+seed 60, `--units 4 --only tc-page,hidden`): `xp-plan-item` passed element
+-1 to `xp-attr`, which read its attributes. `xp-attr` answers -1 for no
+element. After it the fixed set's whole failures went from 2 to 0.
+
+### 32.4 Recorded: the parking lot
+
+Each with its repro in `fuzz-known.txt` (ROADMAP parking lot, "What D1948's
+fuzz leaves"). Counts are of the second hunt's 90 failures (89 and seed 48).
+
+* (a) **A window's glyphs for carried footnote numbers** -- 52 of 90. With
+  footnotes in units, a window draws a note's number (call or marker) under
+  ActualText spans, or names a glyph in ToUnicode, that the whole render
+  draws plain or does not name (5255: `7`, `8`, `9` only ever drawn as note
+  numbers; 5448: glyph `0` named by the window only). Both arms, at 1- and
+  2-page windows and on production's 64-page windows (146, 4169, 4367,
+  5500). The plain-glyph check (D1920, `ef-plain-check`) compares windows
+  with the writer's merge of the windows, not the whole's map for glyphs
+  only the carried numbers draw. One more of the class without footnotes
+  (4828: named pages, spread breaks, floats).
+* (b) **A page context's `counter-reset: footnote` before the first call**
+  (3507: `@page :first { counter-reset: footnote 17 }`): windowed numbers
+  restart.
+* (c) **A window lays out one page more** (4626 footnotes only, 4884 long
+  and tall units, 6208 headings only at 1,306 units: 102 pages against
+  103; 55: a trailing empty page at an exact fit).
+* (d) **Lines beside a float band** with footnotes and `nth-child` margins
+  (48), and (i) a float's place in a window (4581, 4353, 4487, 4855,
+  6079 at 10 units, 4898, 5839) -- 9 of 90.
+* (e) **The rounds limit** -- 19 of 90: documents with floats (5955, 5790,
+  4144, 4164, 6110, 6120, 6324 on the production route; 4443, 4817, 4876,
+  5135, 5271, 6599, 6716 in EW5's loop) that the whole render lays out
+  reach 8 rounds windowed. On the production route that is an error where
+  the whole render succeeds.
+* (f) **EW2's byte route and a row's named page** (5837, 6898): a ledger
+  whose rows carry a class naming a page of another geometry
+  (`.c { page: chap }`, `@page chap { margin-top }`) renders through the
+  byte route (the census declines it, 512 since 32.3's first fix, but EW2
+  routes before any census) and its pages differ. The screen (`pl-safe`)
+  cannot refuse `page:` (the financial ledger's cover names one).
+* (g) **A bookmark label's `target-counters()` at 1-page windows** (5304):
+  `[6]` whole, `[11]` windowed.
+* (h) **A resumed window misses its token** (5756, reason 9): an error from
+  `EwLoopRender`.
+* (k) **The whole render's stack overflows** (4978 at 56 units, 6945, 4047:
+  page floats with `box-decoration-break: clone`, or named pages, rows and
+  page floats; `BlLayoutBody` recursing) -- a fatal Go error, so the whole
+  process, not a returned error.
+* Whole renders that fail without windows (not judged): the rounds limit
+  (69 of the first hunt's 159; 1118, `--units 111 --only
+  sides,strings,footnotes,breaks,margins`), and once the pages limit
+  (1395, `--units 409 --only strings,footnotes,floats`: a whole render
+  past 100,000 pages).
+
+### 32.5 Mutants
+
+Through the fixed set on GitHub (seeds 1-200, two jobs), each against the
+census fixes above:
+
+* D1946's bug (`ew-value-bits` ignoring a bookmark label's forward text):
+  run 52603143310 RED, seed 41 (minimized `--units 37 --only bm-labels`)
+  and in seeds 61-200 185 and 192 (`bm-labels` alone).
+* D1945's bug (`mg-page-counter-base` resetting a window's page 0 to
+  `pl-offset`): run 52603961152 RED, seeds 28, 34, 40 (`page-first,toc`,
+  `page-num,page-first,rows`, `page-first,tc-counters`).
+
+### 32.6 Census
+
+`bb eagerwin` ([census](data/d1948/census.txt)) against D1946's: reason
+128 (`er-intrinsic`) in units, tracked 0 -> 24 documents (42 units: the
+multicol test inputs and the chromediff documents with columns, 32.3's
+second fix); the document's reason 512, tracked 0 -> 3
+(test/chromediff/page-left-right.html, test/driver/render/doc.html,
+test/driver/render/root-break.html: `:left`/`:right` rules on flow 0, the
+third); EW5 admits tracked 963 -> 946 documents (5,231 -> 5,136 units).
+Small documents, ledgers and books are unchanged (no multicol, no side
+rule, every row-group ledger already 512 in its skeleton). The first fix
+changes no tracked input (no row-group spine with page selectors), the
+fourth none (no footnote call naming a page reference).
+
+### 32.7 Byte identity
+
+On GitHub, run 52619140223: engine, unit, every `eagerwin:--loop` group
+(tracked 1608 inputs, 946 admitted, 269 windowed, all equal, every input
+routed equal), `--slice`, `--flows`, `eagerwin:--fuzz` (150 seeds, 34
+windowed at 1-2 pages, 11 through EW2's bytes, known 3: 48, 89, 146; every
+repro still failing as recorded; 358 s at four jobs, a 714 s job),
+identity, limits and bglazy PASS. The inventory
+([summary](data/d1948/inventory-summary.json), base 215b36dca): 1915
+inputs, 1915 byte-identical, the four hosts agree -- the census only
+declines, and `xp-attr`'s new answer is for an element the whole render
+never had. Locally `bb unit` (1937 laws, Go, Rust, C#), `bb limits`, `bb
+eagerwin`, `bb eagerwin --fuzz` (4 min 11 s for 60 seeds), `bb api-diff`
+and the cheap sweep.

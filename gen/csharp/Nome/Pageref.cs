@@ -91,6 +91,13 @@ internal static class Pageref {
         // reads a URL), its start in `out` and its length -- or -1. The
         // name is matched ASCII case-insensitively, as HTML's are.
         Port.CellsDrop(@out, 0);
+        // D1948 (`bb eagerwin --fuzz`, seed 60): no element, no attribute.
+        // A `target-counter(attr(href), page)` in the `::after` of a link in
+        // a `display: none` subtree came here with element -1, and every
+        // render of the document crashed (index out of range [-6]).
+        if (el < 0) {
+            return -1;
+        }
         int n = Port.CellsLen(toks);
         int a = t + 3;
         while ((a < n) && (Port.CellsAt(toks, a) != Csstokens.CtIdent()) && (Port.CellsAt(toks, a) != Csstokens.CtRparen())) {

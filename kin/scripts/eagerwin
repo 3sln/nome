@@ -35,6 +35,14 @@
 #                                      windows, and Render at
 #                                      eager-window-pages 0 = the whole render
 #                                      on every input; Go and Rust
+#     kin/scripts/eagerwin --fuzz [--seeds N --from S] [--jobs J]
+#                                      D1948's generative differential
+#                                      (kin/scripts/ewfuzz.py over
+#                                      kin/scripts/fuzzdoc.py's seeded
+#                                      documents): windowed = whole or a
+#                                      decline, Go and Rust, a failure
+#                                      minimized; bare, the gate's fixed
+#                                      seeds
 #
 # A REPORT, NOT A GATE (it is in the skip lists of kin/scripts/gates and
 # tools/ci.clj): it prints one line a document, the reason histogram, the
@@ -43,7 +51,7 @@
 # when a document's units and skeleton do not tile it (the partition law on
 # real inputs), or when it cannot run. `--slice` exits non-zero on any
 # difference either arm finds (about 12 minutes; in the same skip lists), and
-# so does `--loop`.
+# so do `--loop` and `--fuzz`.
 
 nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
@@ -51,6 +59,14 @@ cd "$(dirname "$0")/../.."
 repo=$(pwd)
 
 mode=""
+# D1948: `--fuzz [options]` is the generative differential
+# (kin/scripts/ewfuzz.py, which reads every option after it); none of the
+# list, group or filter arguments below.
+fuzz=0
+if [ "$1" = "--fuzz" ]; then
+  fuzz=1
+  shift
+fi
 if [ "$1" = "--slice" ] || [ "$1" = "--loop" ] || [ "$1" = "--flows" ]; then
   mode="$1"
   shift
@@ -60,7 +76,9 @@ fi
 # partition the inputs and prints their names (remote-gates' shards).
 group=""
 groups_only=0
-if [ "$1" = "--group" ]; then
+if [ "$fuzz" = 1 ]; then
+  :
+elif [ "$1" = "--group" ]; then
   [ $# -ge 2 ] || { echo "  FAIL --group wants a group name"; exit 2; }
   group="$2"
   shift 2
@@ -165,7 +183,7 @@ if [ -n "$group" ]; then
 fi
 # A filter keeps the inputs whose NAME contains it (D1938: it matched the
 # whole line, whose paths all contain `test`, so `test` kept everything).
-if [ -n "$1" ]; then
+if [ "$fuzz" = 0 ] && [ -n "$1" ]; then
   awk -F '\t' -v f="$1" 'index($1, f) > 0' "$list" > "$list.f"
   mv "$list.f" "$list"
 fi
@@ -185,6 +203,28 @@ done
 printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 cp kin/scripts/eagerwin.go "$work/main.go"
 cp kin/scripts/ewslice.go "$work/ewslice.go"
+
+# D1948: THE GENERATIVE DIFFERENTIAL. Both arms built once (Go's binary,
+# Rust's ewloop.rs), then kin/scripts/ewfuzz.py writes the seeded documents
+# (kin/scripts/fuzzdoc.py), runs them through both and minimizes a failure.
+if [ "$fuzz" = 1 ]; then
+  command -v rustc > /dev/null || { echo "  FAIL rustc not on PATH (the differential's Rust arm)"; exit 1; }
+  (cd "$work" && "$nome_cap" 1800 go build -o "$work/ewgo" .) || { echo "  FAIL the Go arm did not build"; exit 1; }
+  rs="$work/rust"
+  mkdir -p "$rs/nome"
+  cp gen/rust/nome/*.rs "$rs/nome/"
+  cp host/rust/src/port.rs host/rust/src/resources.rs host/rust/src/fontbytes.inc "$rs/"
+  ./kin/scripts/font-assets "$rs/fonts"
+  cp host/rust/src/nome.rs "$rs/nome_api.rs"
+  ( for f in gen/rust/nome/*.rs; do echo "pub mod $(basename "$f" .rs);"; done ) > "$rs/nome.rs"
+  cp kin/scripts/ewloop.rs "$rs/main.rs"
+  if ! out=$(cd "$rs" && "$nome_cap" 1800 rustc -O -A warnings -o prog main.rs 2>&1); then
+    echo "  FAIL rust refused the differential's arm:"; printf '%s\n' "$out" | sed 's/^/    /' | head -60
+    exit 1
+  fi
+  "$nome_cap" 14400 python3 kin/scripts/ewfuzz.py --go "$work/ewgo" --rust "$rs/prog" --work "$work/fuzz" --root "$repo/test" "$@"
+  exit $?
+fi
 
 # The generated inputs the list kept, written as the census always wrote them.
 gen_input() { # gen_input NAME PATH

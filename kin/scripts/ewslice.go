@@ -353,6 +353,11 @@ func loopOne(name, path, root string, admitted bool) (out loopRow) {
 	}
 	out.routed = true
 	out.routedEqual = bytes.Equal(routed, whole)
+	if d := os.Getenv("NOME_EWLOOP_DUMP"); d != "" && !out.routedEqual {
+		stem := d + "/" + strings.ReplaceAll(name, "/", "_")
+		_ = os.WriteFile(stem+"-whole.pdf", whole, 0o644)
+		_ = os.WriteFile(stem+"-routed.pdf", routed, 0o644)
+	}
 	return out
 }
 
@@ -447,6 +452,30 @@ func loopMain(rows []row, list [][3]string) {
 	}
 	if bad > 0 {
 		os.Exit(1)
+	}
+}
+
+// THE GENERATIVE DIFFERENTIAL'S GO ARM (D1948): `bb eagerwin --fuzz`
+// (kin/scripts/ewfuzz.py) writes seeded documents (kin/scripts/fuzzdoc.py)
+// and lists them here. Each is loopOne's, admitted whatever the census says
+// (the loop's own census declines what it refuses): the 1- and 2-page
+// window loops and Render at eager-window-pages 0 against the whole render.
+// One machine-read line an input: name, windows at 1 and 2 pages, the two
+// loops' and the routed render's equality, the census's unit, skeleton and
+// document reasons (why a loop declined), whether EW2's byte screen takes
+// the bytes, whether the two flows paginate it alike (flowsOne, D1917: a
+// window lays out on the named-page flow, so a document they do not is a
+// window's difference in waiting), the error. ewfuzz.py judges
+// (windowed and unequal, routed unequal, or an error is a failure); this
+// arm prints no verdict of its own.
+func fuzzMain(list [][3]string) {
+	for _, f := range list {
+		r := census(f[0], f[1], f[2])
+		s := loopOne(f[0], f[1], f[2], true)
+		fl := flowsOne(f[0], f[1], f[2])
+		fmt.Printf("fuzz\t%s\t%d\t%d\t%v\t%v\t%v\t%d/%d/%d\t%v\t%v\t%s\n", s.name, s.windows[0], s.windows[1],
+			s.equal[0], s.equal[1], s.routedEqual, r.unit, r.skel, r.doc, r.byteScreen, fl.err == "" && fl.equal,
+			strings.ReplaceAll(s.err, "\n", " "))
 	}
 }
 

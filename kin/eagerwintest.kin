@@ -20,12 +20,12 @@
                                   ec-intrinsic
                                   eb-cb eb-abs eb-fixed eb-float eb-page-float eb-strings eb-forward eb-link
                                   eb-form eb-container eb-page eb-multicol eb-flow eb-clip eb-footnote
-                                  ed-not-owned ed-page-sides ed-tagged ed-margin-pages
+                                  ed-not-owned ed-page-sides ed-tagged ed-margin-pages ed-page-lr
                                   er-not-owned er-small er-forward er-link er-page-float er-float er-strings
                                   er-intrinsic er-positioned er-page er-big-unit er-structure er-container er-flow
                                   er-footnote ew-slice
                                   ew-tree ew-sums ew-spine ew-units ew-unit-stride ew-reasons ew-ew2-shape
-                                  ew-lifted ew-admits ew-value-bits]]
+                                  ew-lifted ew-admits ew-value-bits ew-note-content-bits ew-page-lr]]
            [kin.lang :refer [defn return let set while if do comment
                              + - * < > <= >= == != and or quot bit-and]]))
 
@@ -463,6 +463,8 @@
   (assert-eq (feature (+ (eb-page) (eb-form)) 3) (er-structure) "and lifts nothing else beside it")
   (assert-eq (feature (eb-form) 3) (er-structure) "a form control")
   (assert-eq (feature (eb-container) 3) (er-container) "a query container")
+  (comment "D1948: a multicol box in a unit (its glyphs' ToUnicode order).")
+  (assert-eq (feature (eb-multicol) 3) (er-intrinsic) "a multicol box in a unit")
   (assert-eq (feature (eb-flow) 3) (er-flow) "a line clamp or a root block-start margin")
   (assert-eq (feature (eb-fixed) 3) (er-positioned) "a fixed box")
   (assert-eq (feature (eb-abs) 3) (er-positioned) "an absolute box with the initial containing block")
@@ -563,6 +565,70 @@
     (assert-eq (cells-at out 2) (er-structure) "tagged output")
     (census tt sums units skel out 0 10000 0)
     (assert-eq (cells-at out 2) 0 "the neighbour")))
+
+(deftest test-a-row-group-s-pages-are-its-windows-own
+  (comment "D1948: the page base (`pl-page-base`) is a block window's only, so")
+  (comment "under a row-group spine `:nth()`, `:left`, `:right` and `:blank`")
+  (comment "rules, and a row's named page or spread break, keep `er-page`;")
+  (comment "under a block spine they are carried (EW7 (b)).")
+  (let [^Cells tt (new-cells) ^Cells sums (new-cells) ^Cells units (new-cells) ^Cells skel (new-cells)
+        ^Cells out (new-cells) ^I32 tbody (ledger tt 30)]
+    (assert-eq (census tt sums units skel out (ed-page-sides) 10000 0) tbody "the spine is the row group")
+    (assert-eq (cells-at out 2) (er-page) "a page selector under a row group is the document's reason")
+    (assert-eq (ew-admits out) 0 "and the document stays whole")
+    (census tt sums units skel out 0 10000 0)
+    (assert-eq (cells-at out 2) 0 "none without the selectors")
+    (let [^I32 first (cells-at units (* 4 (ew-unit-stride)))]
+      (cells-set tt (+ (* first (ew-stride)) (ew-f-bits)) (eb-page))
+      (census tt sums units skel out 0 10000 0)
+      (assert-eq (unit-why units 4) (er-page) "a row's named page or spread break is its reason")
+      (assert-eq (ew-admits out) 0 "and refuses the document")))
+  (let [^Cells tb (new-cells) ^Cells sb (new-cells) ^Cells ub (new-cells) ^Cells kb (new-cells)
+        ^Cells ob (new-cells) ^I32 body (book tb 10 3 (eb-page))]
+    (assert-eq (census tb sb ub kb ob (ed-page-sides) 10000 0) body "the spine is the body")
+    (assert-eq (cells-at ob 2) 0 "a block spine's selectors are carried")
+    (assert-eq (unit-why ub 4) 0 "and so is a block's named page")
+    (assert-eq (ew-admits ob) 1 "the document is admitted")))
+
+(deftest test-side-rules-on-the-document-s-own-flow-are-a-reason
+  (comment "D1948: `:left`/`:right` rules where no page is declared and no")
+  (comment "footnote is, which the whole render lays out on its own flow and a")
+  (comment "block window on the named-page one, are the document's `er-page`;")
+  (comment "a declared page or a footnote anywhere puts the whole render on the")
+  (comment "named-page flow too, and the rules are carried.")
+  (let [^Cells tt (new-cells) ^Cells sums (new-cells) ^Cells units (new-cells) ^Cells skel (new-cells)
+        ^Cells out (new-cells)]
+    (book tt 10 -1 0)
+    (census tt sums units skel out (ed-page-lr) 10000 0)
+    (assert-eq (cells-at out 2) (er-page) "side rules on the document's own flow")
+    (assert-eq (ew-admits out) 0 "keep the document whole")
+    (census tt sums units skel out (ed-page-sides) 10000 0)
+    (assert-eq (cells-at out 2) 0 "`:nth()` or `:blank` alone is no reason"))
+  (let [^Cells tt2 (new-cells) ^Cells sums2 (new-cells) ^Cells units2 (new-cells) ^Cells skel2 (new-cells)
+        ^Cells out2 (new-cells)]
+    (book tt2 10 4 (eb-page))
+    (census tt2 sums2 units2 skel2 out2 (ed-page-lr) 10000 0)
+    (assert-eq (cells-at out2 2) 0 "a declared page: the named-page flow whole too")
+    (assert-eq (ew-admits out2) 1 "admitted"))
+  (let [^Cells tt3 (new-cells) ^Cells sums3 (new-cells) ^Cells units3 (new-cells) ^Cells skel3 (new-cells)
+        ^Cells out3 (new-cells)]
+    (book tt3 10 6 (eb-footnote))
+    (census tt3 sums3 units3 skel3 out3 (ed-page-lr) 10000 0)
+    (assert-eq (cells-at out3 2) 0 "a footnote: the named-page flow whole too")))
+
+(deftest test-the-side-and-note-screens
+  (comment "D1948: `ew-page-lr` reads an `@page` prelude for `:left` or")
+  (comment "`:right` only; `ew-note-content-bits` names a footnote call's or")
+  (comment "marker's page reference.")
+  (assert-eq (ew-page-lr (text-blob "@page :left { margin-top: 2mm }")) 1 "`:left`")
+  (assert-eq (ew-page-lr (text-blob "@page chap:right{}")) 1 "a named page's `:right`")
+  (assert-eq (ew-page-lr (text-blob "@page :first { margin: 0 } .x:left {}")) 0
+             "`:first`, and a `:left` outside any prelude")
+  (assert-eq (ew-page-lr (text-blob "@page :nth(2) {} @page :blank {}")) 0 "`:nth()` and `:blank`")
+  (let [^Blob v (text-blob "counter(footnote) target-counter(attr(data-to), page)")]
+    (assert-eq (ew-note-content-bits v 0 (blob-len v)) (eb-flow) "a call naming a page reference"))
+  (let [^Blob w (text-blob "counter(footnote) '. '")]
+    (assert-eq (ew-note-content-bits w 0 (blob-len w)) 0 "the note's own number")))
 
 (deftest test-skeleton-and-units-apart
   (comment "The same feature on a skeleton node and on a unit node lands in")

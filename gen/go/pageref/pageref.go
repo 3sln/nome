@@ -122,6 +122,13 @@ func xpAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, b 
 	// reads a URL), its start in `out` and its length -- or -1. The
 	// name is matched ASCII case-insensitively, as HTML's are.
 	port.CellsDrop(out, 0)
+	// D1948 (`bb eagerwin --fuzz`, seed 60): no element, no attribute.
+	// A `target-counter(attr(href), page)` in the `::after` of a link in
+	// a `display: none` subtree came here with element -1, and every
+	// render of the document crashed (index out of range [-6]).
+	if el < 0 {
+		return -1
+	}
 	var n int32 = int32(len(toksV))
 	var a int32 = t + 3
 	for (a < n) && (toksV[a] != csstokens.CtIdent()) && (toksV[a] != csstokens.CtRparen()) {

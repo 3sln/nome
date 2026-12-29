@@ -141,6 +141,11 @@
   (comment "reads a URL), its start in `out` and its length -- or -1. The")
   (comment "name is matched ASCII case-insensitively, as HTML's are.")
   (cells-drop out 0)
+  (comment "D1948 (`bb eagerwin --fuzz`, seed 60): no element, no attribute.")
+  (comment "A `target-counter(attr(href), page)` in the `::after` of a link in")
+  (comment "a `display: none` subtree came here with element -1, and every")
+  (comment "render of the document crashed (index out of range [-6]).")
+  (if (< el 0) (return -1))
   (let [^I32 n (cells-len toks)
         ^:mut ^I32 a (+ t 3)]
     (while (and (< a n) (!= (cells-at toks a) (ct-ident))

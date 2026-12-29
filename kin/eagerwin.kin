@@ -125,6 +125,8 @@
 (defn ^:pub ^I32 ed-page-sides [] (return 2))
 (defn ^:pub ^I32 ed-tagged [] (return 4))
 (defn ^:pub ^I32 ed-margin-pages [] (return 8))
+;; D1948: an `@page` prelude naming `:left` or `:right` (`ew-page-lr`).
+(defn ^:pub ^I32 ed-page-lr [] (return 16))
 
 ;; Reasons (§7).
 (defn ^:pub ^I32 er-not-owned [] (return 1))
@@ -422,6 +424,11 @@
     (if (> (bit-and b (eb-container)) 0) (set why (bit-or why (er-container))))
     (if (> (bit-and b (eb-flow)) 0) (set why (bit-or why (er-flow))))
     (if (and (> (bit-and b (eb-clip)) 0) (== (ew-on-spine tree spine i) 1)) (set why (bit-or why (er-flow))))
+    (comment "D1948 (`bb eagerwin --fuzz`): a multicol box anywhere, not only on")
+    (comment "the spine: a window writes its glyphs' ToUnicode entries in")
+    (comment "another order than the whole render (fuzz seeds 1725, 2329: the")
+    (comment "pages' bytes alike, the font's map not).")
+    (if (> (bit-and b (eb-multicol)) 0) (set why (bit-or why (er-intrinsic))))
     (if (> (bit-and b (eb-fixed)) 0) (set why (bit-or why (er-positioned))))
     (if (> (bit-and b (eb-abs)) 0)
       (let [^I32 cb (ew-cb tree i)]
@@ -431,6 +438,14 @@
     (return why)))
 
 (defn ^:pub ^I32 ew-reasons-stride [] (return 4))
+
+(defn ^I32 ew-tree-any [^Cells tree ^I32 bits]
+  (comment "1 when a node of the census tree has one of `bits`.")
+  (let [^I32 n (ew-count tree) ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (> (bit-and (ew-at tree i (ew-f-bits)) bits) 0) (return 1))
+          (set i (+ i 1))))
+    (return 0)))
 
 ;; EW7 (c) (D1908, D1909, D1920, D1921): THE REASONS A UNIT'S OWN BOXES NO
 ;; LONGER GIVE. An in-flow float in a unit (`float: left`, `right`,
@@ -484,6 +499,17 @@
 ;; in the document (`pl-groups-carry`). So `er-page` is no unit's reason and
 ;; the document's page selectors are none.
 (defn ^:pub ^I32 ew-unit-paged [] (return (er-page)))
+;; D1948 (`bb eagerwin --fuzz`): BUT ONLY A BLOCK WINDOW'S. The page base
+;; (`pl-page-base`) is a block window's (kind 2); a row group's windows (kind
+;; 1, D1818's rows) number their pages from their own first, so a `:nth()`,
+;; `:left`, `:right` or `:blank` rule, a row's named page or its spread break
+;; selected by the window's page: a 87-row table with `@page :nth(4n+1)` and
+;; `@page :nth(11)` rendered windowed not the whole. With a row-group spine
+;; they stay `er-page`, the units' and the document's.
+(defn ^I32 ew-rows-spine [^Cells tree ^I32 spine]
+  (if (< spine 0) (return 0))
+  (if (== (ew-at tree spine (ew-f-class)) (ec-group)) (return 1))
+  (return 0))
 
 ;; EW8 (D1932): A UNIT'S `target-counter()`, `target-counters()` AND
 ;; `target-text()`, and a `counter(pages)` in its content. A count pass is a
@@ -508,7 +534,7 @@
   (comment "document must hold not to be `er-small`.")
   (cells-drop out 0)
   (let [^I32 k (quot (cells-len units) (ew-unit-stride)) ^:mut ^I32 u 0 ^:mut ^I32 all 0
-        ^:mut ^I32 total 0 ^:mut ^I32 sk 0 ^:mut ^I32 dw 0]
+        ^:mut ^I32 total 0 ^:mut ^I32 sk 0 ^:mut ^I32 dw 0 ^I32 rows (ew-rows-spine tree spine)]
     (let [^I32 m (cells-len skel) ^:mut ^I32 r 0]
       (while (< r m)
         (let [^:mut ^I32 j (cells-at skel r) ^I32 je (cells-at skel (+ r 1))]
@@ -530,7 +556,7 @@
         (comment "EW7 (c) (D1908, D1920): an in-flow float in a unit is carried")
         (comment "across a cut (`ew-unit-carried`); one in the skeleton is not.")
         (set why (bit-and why (- -1 (ew-unit-carried))))
-        (set why (bit-and why (- -1 (ew-unit-paged))))
+        (if (== rows 0) (set why (bit-and why (- -1 (ew-unit-paged)))))
         (set why (bit-and why (- -1 (ew-unit-forward))))
         (cells-set units (+ ub 2) why)
         (cells-set units (+ ub 3) w)
@@ -540,6 +566,16 @@
     (if (> (bit-and doc (ed-not-owned)) 0) (set dw (bit-or dw (er-not-owned))))
     (if (< total (* window windows)) (set dw (bit-or dw (er-small))))
     (if (> (bit-and doc (ed-tagged)) 0) (set dw (bit-or dw (er-structure))))
+    (if (and (== rows 1) (> (bit-and doc (ed-page-sides)) 0)) (set dw (bit-or dw (er-page))))
+    (comment "D1948: `:left` and `:right` page rules in a document the whole")
+    (comment "render lays out on its own flow (no page declared, no footnote:")
+    (comment "`pj-flow`), which paginates pages of side-varying heights")
+    (comment "otherwise than the named-page flow a block window takes (fuzz")
+    (comment "seeds 1574, 2922, 3728: `@page :left { margin-top }`; D1917's")
+    (comment "class). A document with a declared page or a footnote is on the")
+    (comment "named-page flow whole too: carried (EW7 (b)).")
+    (if (and (> (bit-and doc (ed-page-lr)) 0) (== (ew-tree-any tree (bit-or (eb-page) (eb-footnote))) 0))
+      (set dw (bit-or dw (er-page))))
     (cells-push out all)
     (cells-push out sk)
     (cells-push out dw)
@@ -733,6 +769,34 @@
   (if (and (> n 3) (!= (blob-u8 b (+ i 3)) w3)) (return 0))
   (if (and (> n 4) (!= (blob-u8 b (+ i 4)) w4)) (return 0))
   (return 1))
+
+(defn ^:pub ^I32 ew-note-content-bits [^Blob v ^I32 from ^I32 to]
+  (comment "D1948: a `::footnote-call` or `::footnote-marker` content naming a")
+  (comment "page reference or a target's text (`ew-forward-text`): the forward")
+  (comment "table carries content's and labels' (`xp-fwd-*`), not a note's")
+  (comment "call or marker, which a window wrote from its own pages (fuzz seed")
+  (comment "3701: `target-counter(attr(data-to), page)` in the call). `eb-flow`,")
+  (comment "a reason wherever it is.")
+  (if (== (ew-forward-text v from to) 1) (return (eb-flow)))
+  (return 0))
+
+(defn ^:pub ^I32 ew-page-lr [^Blob lower]
+  (comment "`ed-page-lr` (D1948): an `@page` prelude (up to its `{` or `;`) in")
+  (comment "ASCII-lowered style text naming `:left` or `:right`.")
+  (let [^I32 n (blob-len lower) ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (ew-at-word lower i 64 112 97 103 101 5) 1)
+            (let [^:mut ^I32 j (+ i 5) ^:mut ^I32 going 1]
+              (while (and (== going 1) (< j n))
+                (let [^I32 ch (blob-u8 lower j)]
+                  (if (or (== ch 123) (== ch 59))
+                    (set going 0)
+                    (do (if (== ch 58)
+                          (do (if (== (ew-at-word lower (+ j 1) 108 101 102 116 0 4) 1) (return 1))
+                              (if (== (ew-at-word lower (+ j 1) 114 105 103 104 116 5) 1) (return 1))))
+                        (set j (+ j 1))))))))
+          (set i (+ i 1))))
+    (return 0)))
 
 (defn ^:pub ^I32 ew-page-sides [^Blob lower]
   (comment "`ed-page-sides`: an `@page` prelude (up to its `{` or `;`) in")

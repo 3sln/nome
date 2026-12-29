@@ -218,6 +218,12 @@ func main() {
 		flowsFromList(args[1])
 		return
 	}
+	// D1948: the generative differential's Go arm (ewslice.go's fuzzMain),
+	// no census report: every listed input is admitted to the loop.
+	if len(args) > 0 && args[0] == "--fuzz" {
+		fuzzFromList(args[1])
+		return
+	}
 	fh, err := os.Open(args[0])
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -380,6 +386,23 @@ func summary(rows []row) {
 // flowsFromList reads the input list and kin/scripts/flows-known.txt (the
 // script passes its path as NOME_FLOWS_KNOWN: `name<TAB>reason` lines, `#`
 // comments) and runs the D1917 differential, without the census.
+func fuzzFromList(path string) {
+	fh, err := os.Open(path)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	var list [][3]string
+	sc := bufio.NewScanner(fh)
+	for sc.Scan() {
+		f := strings.Split(sc.Text(), "\t")
+		if len(f) == 3 {
+			list = append(list, [3]string{f[0], f[1], f[2]})
+		}
+	}
+	fuzzMain(list)
+}
+
 func flowsFromList(path string) {
 	fh, err := os.Open(path)
 	if err != nil {

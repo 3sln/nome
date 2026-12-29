@@ -621,6 +621,8 @@ func TestEachFeatureReasonFiresInItsUnitAlone(t *testing.T) {
 	port.AssertEq(t, feature(eagerwin.EbPage()+eagerwin.EbForm(), 3), eagerwin.ErStructure(), "and lifts nothing else beside it")
 	port.AssertEq(t, feature(eagerwin.EbForm(), 3), eagerwin.ErStructure(), "a form control")
 	port.AssertEq(t, feature(eagerwin.EbContainer(), 3), eagerwin.ErContainer(), "a query container")
+	// D1948: a multicol box in a unit (its glyphs' ToUnicode order).
+	port.AssertEq(t, feature(eagerwin.EbMulticol(), 3), eagerwin.ErIntrinsic(), "a multicol box in a unit")
 	port.AssertEq(t, feature(eagerwin.EbFlow(), 3), eagerwin.ErFlow(), "a line clamp or a root block-start margin")
 	port.AssertEq(t, feature(eagerwin.EbFixed(), 3), eagerwin.ErPositioned(), "a fixed box")
 	port.AssertEq(t, feature(eagerwin.EbAbs(), 3), eagerwin.ErPositioned(), "an absolute box with the initial containing block")
@@ -758,6 +760,89 @@ func TestDocumentReasons(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(out, 2), eagerwin.ErStructure(), "tagged output")
 	census(tt, sums, units, skel, out, 0, 10000, 0)
 	port.AssertEq(t, port.CellsAt(out, 2), 0, "the neighbour")
+}
+
+func TestARowGroupSPagesAreItsWindowsOwn(t *testing.T) {
+	// D1948: the page base (`pl-page-base`) is a block window's only, so
+	// under a row-group spine `:nth()`, `:left`, `:right` and `:blank`
+	// rules, and a row's named page or spread break, keep `er-page`;
+	// under a block spine they are carried (EW7 (b)).
+	var tt *port.Cells = port.NewCells()
+	var sums *port.Cells = port.NewCells()
+	var units *port.Cells = port.NewCells()
+	var skel *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var tbody int32 = ledger(tt, 30)
+	port.AssertEq(t, census(tt, sums, units, skel, out, eagerwin.EdPageSides(), 10000, 0), tbody, "the spine is the row group")
+	port.AssertEq(t, port.CellsAt(out, 2), eagerwin.ErPage(), "a page selector under a row group is the document's reason")
+	port.AssertEq(t, eagerwin.EwAdmits(out), 0, "and the document stays whole")
+	census(tt, sums, units, skel, out, 0, 10000, 0)
+	port.AssertEq(t, port.CellsAt(out, 2), 0, "none without the selectors")
+	var first int32 = port.CellsAt(units, 4*eagerwin.EwUnitStride())
+	port.CellsSet(tt, (first*eagerwin.EwStride())+eagerwin.EwFBits(), eagerwin.EbPage())
+	census(tt, sums, units, skel, out, 0, 10000, 0)
+	port.AssertEq(t, unitWhy(units, 4), eagerwin.ErPage(), "a row's named page or spread break is its reason")
+	port.AssertEq(t, eagerwin.EwAdmits(out), 0, "and refuses the document")
+	var tb *port.Cells = port.NewCells()
+	var sb *port.Cells = port.NewCells()
+	var ub *port.Cells = port.NewCells()
+	var kb *port.Cells = port.NewCells()
+	var ob *port.Cells = port.NewCells()
+	var body int32 = book(tb, 10, 3, eagerwin.EbPage())
+	port.AssertEq(t, census(tb, sb, ub, kb, ob, eagerwin.EdPageSides(), 10000, 0), body, "the spine is the body")
+	port.AssertEq(t, port.CellsAt(ob, 2), 0, "a block spine's selectors are carried")
+	port.AssertEq(t, unitWhy(ub, 4), 0, "and so is a block's named page")
+	port.AssertEq(t, eagerwin.EwAdmits(ob), 1, "the document is admitted")
+}
+
+func TestSideRulesOnTheDocumentSOwnFlowAreAReason(t *testing.T) {
+	// D1948: `:left`/`:right` rules where no page is declared and no
+	// footnote is, which the whole render lays out on its own flow and a
+	// block window on the named-page one, are the document's `er-page`;
+	// a declared page or a footnote anywhere puts the whole render on the
+	// named-page flow too, and the rules are carried.
+	var tt *port.Cells = port.NewCells()
+	var sums *port.Cells = port.NewCells()
+	var units *port.Cells = port.NewCells()
+	var skel *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	book(tt, 10, -1, 0)
+	census(tt, sums, units, skel, out, eagerwin.EdPageLr(), 10000, 0)
+	port.AssertEq(t, port.CellsAt(out, 2), eagerwin.ErPage(), "side rules on the document's own flow")
+	port.AssertEq(t, eagerwin.EwAdmits(out), 0, "keep the document whole")
+	census(tt, sums, units, skel, out, eagerwin.EdPageSides(), 10000, 0)
+	port.AssertEq(t, port.CellsAt(out, 2), 0, "`:nth()` or `:blank` alone is no reason")
+	var tt2 *port.Cells = port.NewCells()
+	var sums2 *port.Cells = port.NewCells()
+	var units2 *port.Cells = port.NewCells()
+	var skel2 *port.Cells = port.NewCells()
+	var out2 *port.Cells = port.NewCells()
+	book(tt2, 10, 4, eagerwin.EbPage())
+	census(tt2, sums2, units2, skel2, out2, eagerwin.EdPageLr(), 10000, 0)
+	port.AssertEq(t, port.CellsAt(out2, 2), 0, "a declared page: the named-page flow whole too")
+	port.AssertEq(t, eagerwin.EwAdmits(out2), 1, "admitted")
+	var tt3 *port.Cells = port.NewCells()
+	var sums3 *port.Cells = port.NewCells()
+	var units3 *port.Cells = port.NewCells()
+	var skel3 *port.Cells = port.NewCells()
+	var out3 *port.Cells = port.NewCells()
+	book(tt3, 10, 6, eagerwin.EbFootnote())
+	census(tt3, sums3, units3, skel3, out3, eagerwin.EdPageLr(), 10000, 0)
+	port.AssertEq(t, port.CellsAt(out3, 2), 0, "a footnote: the named-page flow whole too")
+}
+
+func TestTheSideAndNoteScreens(t *testing.T) {
+	// D1948: `ew-page-lr` reads an `@page` prelude for `:left` or
+	// `:right` only; `ew-note-content-bits` names a footnote call's or
+	// marker's page reference.
+	port.AssertEq(t, eagerwin.EwPageLr(port.TextBlob("@page :left { margin-top: 2mm }")), 1, "`:left`")
+	port.AssertEq(t, eagerwin.EwPageLr(port.TextBlob("@page chap:right{}")), 1, "a named page's `:right`")
+	port.AssertEq(t, eagerwin.EwPageLr(port.TextBlob("@page :first { margin: 0 } .x:left {}")), 0, "`:first`, and a `:left` outside any prelude")
+	port.AssertEq(t, eagerwin.EwPageLr(port.TextBlob("@page :nth(2) {} @page :blank {}")), 0, "`:nth()` and `:blank`")
+	var v []byte = port.TextBlob("counter(footnote) target-counter(attr(data-to), page)")
+	port.AssertEq(t, eagerwin.EwNoteContentBits(v, 0, port.BlobLen(v)), eagerwin.EbFlow(), "a call naming a page reference")
+	var w []byte = port.TextBlob("counter(footnote) '. '")
+	port.AssertEq(t, eagerwin.EwNoteContentBits(w, 0, port.BlobLen(w)), 0, "the note's own number")
 }
 
 func TestSkeletonAndUnitsApart(t *testing.T) {

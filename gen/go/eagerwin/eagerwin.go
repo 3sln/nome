@@ -149,6 +149,10 @@ func EdMarginPages() int32 {
 	return 8
 }
 
+func EdPageLr() int32 {
+	return 16
+}
+
 func ErNotOwned() int32 {
 	return 1
 }
@@ -678,6 +682,13 @@ func EwNodeReasons(tree *port.Cells, sums *port.Cells, spine int32, i int32) int
 	if ((b & EbClip()) > 0) && (ewOnSpine(tree, spine, i) == 1) {
 		why |= ErFlow()
 	}
+	// D1948 (`bb eagerwin --fuzz`): a multicol box anywhere, not only on
+	// the spine: a window writes its glyphs' ToUnicode entries in
+	// another order than the whole render (fuzz seeds 1725, 2329: the
+	// pages' bytes alike, the font's map not).
+	if (b & EbMulticol()) > 0 {
+		why |= ErIntrinsic()
+	}
 	if (b & EbFixed()) > 0 {
 		why |= ErPositioned()
 	}
@@ -697,12 +708,35 @@ func EwReasonsStride() int32 {
 	return 4
 }
 
+func ewTreeAny(tree *port.Cells, bits int32) int32 {
+	// 1 when a node of the census tree has one of `bits`.
+	var n int32 = EwCount(tree)
+	var i int32 = 0
+	for i < n {
+		if (EwAt(tree, i, EwFBits()) & bits) > 0 {
+			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
 func EwUnitCarried() int32 {
 	return ErFloat() | (ErFootnote() | ErPageFloat())
 }
 
 func EwUnitPaged() int32 {
 	return ErPage()
+}
+
+func ewRowsSpine(tree *port.Cells, spine int32) int32 {
+	if spine < 0 {
+		return 0
+	}
+	if EwAt(tree, spine, EwFClass()) == EcGroup() {
+		return 1
+	}
+	return 0
 }
 
 func EwUnitForward() int32 {
@@ -724,6 +758,7 @@ func EwReasons(tree *port.Cells, sums *port.Cells, spine int32, units *port.Cell
 	var total int32 = 0
 	var sk int32 = 0
 	var dw int32 = 0
+	var rows int32 = ewRowsSpine(tree, spine)
 	var m int32 = int32(len(skelV))
 	var r int32 = 0
 	for r < m {
@@ -757,7 +792,9 @@ func EwReasons(tree *port.Cells, sums *port.Cells, spine int32, units *port.Cell
 		// EW7 (c) (D1908, D1920): an in-flow float in a unit is carried
 		// across a cut (`ew-unit-carried`); one in the skeleton is not.
 		why &= -1 - EwUnitCarried()
-		why &= -1 - EwUnitPaged()
+		if rows == 0 {
+			why &= -1 - EwUnitPaged()
+		}
 		why &= -1 - EwUnitForward()
 		unitsV[ub+2] = why
 		unitsV[ub+3] = w
@@ -773,6 +810,19 @@ func EwReasons(tree *port.Cells, sums *port.Cells, spine int32, units *port.Cell
 	}
 	if (doc & EdTagged()) > 0 {
 		dw |= ErStructure()
+	}
+	if (rows == 1) && ((doc & EdPageSides()) > 0) {
+		dw |= ErPage()
+	}
+	// D1948: `:left` and `:right` page rules in a document the whole
+	// render lays out on its own flow (no page declared, no footnote:
+	// `pj-flow`), which paginates pages of side-varying heights
+	// otherwise than the named-page flow a block window takes (fuzz
+	// seeds 1574, 2922, 3728: `@page :left { margin-top }`; D1917's
+	// class). A document with a declared page or a footnote is on the
+	// named-page flow whole too: carried (EW7 (b)).
+	if ((doc & EdPageLr()) > 0) && (ewTreeAny(tree, EbPage()|EbFootnote()) == 0) {
+		dw |= ErPage()
 	}
 	port.CellsPush(out, all)
 	port.CellsPush(out, sk)
@@ -1098,6 +1148,50 @@ func ewAtWord(b []byte, i int32, w0 int32, w1 int32, w2 int32, w3 int32, w4 int3
 		return 0
 	}
 	return 1
+}
+
+func EwNoteContentBits(v []byte, from int32, to int32) int32 {
+	// D1948: a `::footnote-call` or `::footnote-marker` content naming a
+	// page reference or a target's text (`ew-forward-text`): the forward
+	// table carries content's and labels' (`xp-fwd-*`), not a note's
+	// call or marker, which a window wrote from its own pages (fuzz seed
+	// 3701: `target-counter(attr(data-to), page)` in the call). `eb-flow`,
+	// a reason wherever it is.
+	if ewForwardText(v, from, to) == 1 {
+		return EbFlow()
+	}
+	return 0
+}
+
+func EwPageLr(lower []byte) int32 {
+	// `ed-page-lr` (D1948): an `@page` prelude (up to its `{` or `;`) in
+	// ASCII-lowered style text naming `:left` or `:right`.
+	var n int32 = port.BlobLen(lower)
+	var i int32 = 0
+	for i < n {
+		if ewAtWord(lower, i, 64, 112, 97, 103, 101, 5) == 1 {
+			var j int32 = i + 5
+			var going int32 = 1
+			for (going == 1) && (j < n) {
+				var ch int32 = port.BlobU8(lower, j)
+				if (ch == 123) || (ch == 59) {
+					going = 0
+				} else {
+					if ch == 58 {
+						if ewAtWord(lower, j+1, 108, 101, 102, 116, 0, 4) == 1 {
+							return 1
+						}
+						if ewAtWord(lower, j+1, 114, 105, 103, 104, 116, 5) == 1 {
+							return 1
+						}
+					}
+					j += 1
+				}
+			}
+		}
+		i += 1
+	}
+	return 0
 }
 
 func EwPageSides(lower []byte) int32 {

@@ -7474,6 +7474,15 @@ impl Document {
             let cb = if content.contains('\\') { ew_unescape(content.as_bytes()) } else { content.into_bytes() };
             let cr = rows.iter().find(|(n, _)| *n == "content").map(|&(_, r)| r).unwrap_or(i32::MIN);
             b |= ew::ew_value_bits(cr, &cb, 0, cb.len() as i32, root);
+            // D1948: a footnote's call or marker naming a page reference, read
+            // on a footnote only (see the Go host).
+            if b & ew::eb_footnote() != 0 {
+                let mut note = self.pseudo_value(e, el, "footnote-call", "content");
+                note.push(' ');
+                note.push_str(&self.pseudo_value(e, el, "footnote-marker", "content"));
+                let nb = if note.contains('\\') { ew_unescape(note.as_bytes()) } else { note.into_bytes() };
+                b |= ew::ew_note_content_bits(&nb, 0, nb.len() as i32);
+            }
             // EW8 (D1946): and the element's bookmark label (see the Go host).
             let lr = rows.iter().find(|(n, _)| *n == "bookmark-label").map(|&(_, r)| r).unwrap_or(i32::MIN);
             if lr != i32::MIN {
@@ -7499,7 +7508,8 @@ impl Document {
         b
     }
 
-    /// The census's document flags from the author sheets (`ed-page-sides`).
+    /// The census's document flags from the author sheets (`ed-page-sides`,
+    /// and D1948's `ed-page-lr`).
     #[doc(hidden)]
     pub fn ew_doc_flags(&mut self) -> i32 {
         let mut flags = 0;
@@ -7507,6 +7517,7 @@ impl Document {
             let mut lower = Vec::new();
             pull::pl_lower(&s.src, &mut lower);
             if crate::nome::eagerwin::ew_page_sides(&lower) == 1 { flags |= crate::nome::eagerwin::ed_page_sides(); }
+            if crate::nome::eagerwin::ew_page_lr(&lower) == 1 { flags |= crate::nome::eagerwin::ed_page_lr(); }
         }
         flags
     }

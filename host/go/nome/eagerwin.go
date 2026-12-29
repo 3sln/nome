@@ -580,6 +580,18 @@ func (d *Document) ewBits(e *Engine, el int32, forward bool, rows map[string]int
 			cb = ewUnescape(cb)
 		}
 		b |= eagerwin.EwValueBits(rows["content"], cb, 0, int32(len(cb)), root)
+		// D1948: a footnote's call or marker naming a page reference, which
+		// no window carries (`ew-note-content-bits`). Read on a footnote only
+		// (`float: footnote`), the one element with either pseudo-element:
+		// on every element the two reads cost the census 50x on a ledger.
+		if b&eagerwin.EbFootnote() != 0 {
+			note := d.PseudoValue(e, el, "footnote-call", "content") + " " + d.PseudoValue(e, el, "footnote-marker", "content")
+			nb := []byte(note)
+			if bytes.IndexByte(nb, '\\') >= 0 {
+				nb = ewUnescape(nb)
+			}
+			b |= eagerwin.EwNoteContentBits(nb, 0, int32(len(nb)))
+		}
 		// EW8 (D1946): and the element's bookmark label, a content list
 		// written with the file, whose page references and target texts the
 		// window loop's forward table carries (`xp-fwd-labels`).
@@ -615,7 +627,8 @@ func (d *Document) ewBits(e *Engine, el int32, forward bool, rows map[string]int
 }
 
 // EwDocFlags is the census's document flags from the author sheets:
-// `ed-page-sides` where an `@page` prelude names a side, `:blank` or `:nth()`.
+// `ed-page-sides` where an `@page` prelude names a side, `:blank` or `:nth()`,
+// and `ed-page-lr` where it names a side (D1948).
 //
 // Internal: for nome's own gates and tests, not part of the supported API;
 // it may change or go away in any release (D1571).
@@ -629,6 +642,9 @@ func (d *Document) EwDocFlags() int32 {
 		pull.PlLower(s.Src, lower)
 		if eagerwin.EwPageSides(port.BytesBlob(lower)) == 1 {
 			flags |= eagerwin.EdPageSides()
+		}
+		if eagerwin.EwPageLr(port.BytesBlob(lower)) == 1 {
+			flags |= eagerwin.EdPageLr()
 		}
 	}
 	return flags

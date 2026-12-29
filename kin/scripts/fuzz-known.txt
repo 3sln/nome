@@ -1,0 +1,24 @@
+# D1948: seeds of `bb eagerwin --fuzz`'s fixed set (kin/scripts/ewfuzz.py) whose
+# failure is a known cause, ROADMAP's parking lot naming it: SEED<TAB>reason.
+# A listed seed that passes is printed, so the list is kept short.
+#
+# Then the recorded causes' minimized repros, the committed fixtures (plan
+# note §32.4): repro<TAB>fuzzdoc arguments<TAB>reason. The fixed run renders
+# each after its seeds and says whether it still fails; neither outcome fails
+# the gate, and one that passes comes off the list with its parking-lot entry.
+48	D1948 (d): lines beside a float band with footnotes and nth-child margins
+89	D1948 (a): a carried footnote number's glyphs, ActualText
+146	D1948 (a): a carried footnote number's glyphs, ToUnicode (production's 64-page windows)
+repro	48 --units 36 --only footnotes,headings,floats,selectors	D1948 (d): lines beside a float band with footnotes
+repro	5255 --units 40 --only footnotes,headings	D1948 (a): a carried footnote number's glyphs, ActualText
+repro	5448 --units 37 --only footnote-area,footnotes,margins	D1948 (a): a carried footnote number's glyphs, ToUnicode
+repro	3507 --units 38 --only footnote-area,footnotes	D1948 (b): a :first counter-reset of footnote before the first call
+repro	4626 --units 259 --only footnotes	D1948 (c): a window lays out one page more
+repro	55 --units 271 --only ,	D1948 (c): a trailing empty page at an exact fit
+repro	5955 --units 290 --only floats	D1948 (e): the production route reaches the rounds limit
+repro	5837 --units 2103 --only named,rows	D1948 (f): EW2's byte route and a row's named page
+repro	5304 --units 119 --only bm-labels,forms	D1948 (g): a bookmark label's target-counters() at 1-page windows
+repro	5756 --units 137 --only footnotes,headings,pfloat,breaks,widows	D1948 (h): a resumed window misses its token (9)
+repro	4581 --units 192 --only tc-page,floats,breaks	D1948 (i): a float's place in a window
+repro	4884 --units 115 --only long,tall	D1948 (c): a window lays out one page more
+repro	4978 --units 56 --only pfloat,bdb	D1948 (k): page floats and a cloned box: the whole render's stack overflows

@@ -110,6 +110,9 @@ pub fn ed_tagged() -> i32 {
 pub fn ed_margin_pages() -> i32 {
     return 8;
 }
+pub fn ed_page_lr() -> i32 {
+    return 16;
+}
 pub fn er_not_owned() -> i32 {
     return 1;
 }
@@ -588,6 +591,13 @@ pub fn ew_node_reasons(tree: &mut crate::port::Cells, sums: &mut crate::port::Ce
     if ((b & eb_clip()) > 0) && (ew_on_spine(tree, spine, i) == 1) {
         why |= er_flow();
     }
+    // D1948 (`bb eagerwin --fuzz`): a multicol box anywhere, not only on
+    // the spine: a window writes its glyphs' ToUnicode entries in
+    // another order than the whole render (fuzz seeds 1725, 2329: the
+    // pages' bytes alike, the font's map not).
+    if (b & eb_multicol()) > 0 {
+        why |= er_intrinsic();
+    }
     if (b & eb_fixed()) > 0 {
         why |= er_positioned();
     }
@@ -605,11 +615,32 @@ pub fn ew_node_reasons(tree: &mut crate::port::Cells, sums: &mut crate::port::Ce
 pub fn ew_reasons_stride() -> i32 {
     return 4;
 }
+pub(crate) fn ew_tree_any(tree: &mut crate::port::Cells, bits: i32) -> i32 {
+    // 1 when a node of the census tree has one of `bits`.
+    let n: i32 = ew_count(tree);
+    let mut i: i32 = 0;
+    while i < n {
+        if (ew_at(tree, i, ew_f_bits()) & bits) > 0 {
+            return 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
 pub fn ew_unit_carried() -> i32 {
     return er_float() | (er_footnote() | er_page_float());
 }
 pub fn ew_unit_paged() -> i32 {
     return er_page();
+}
+pub(crate) fn ew_rows_spine(tree: &mut crate::port::Cells, spine: i32) -> i32 {
+    if spine < 0 {
+        return 0;
+    }
+    if ew_at(tree, spine, ew_f_class()) == ec_group() {
+        return 1;
+    }
+    return 0;
 }
 pub fn ew_unit_forward() -> i32 {
     return er_forward();
@@ -627,6 +658,7 @@ pub fn ew_reasons(tree: &mut crate::port::Cells, sums: &mut crate::port::Cells, 
     let mut total: i32 = 0;
     let mut sk: i32 = 0;
     let mut dw: i32 = 0;
+    let rows: i32 = ew_rows_spine(tree, spine);
     let m: i32 = crate::port::cells_len(skel);
     let mut r: i32 = 0;
     while r < m {
@@ -660,7 +692,9 @@ pub fn ew_reasons(tree: &mut crate::port::Cells, sums: &mut crate::port::Cells, 
         // EW7 (c) (D1908, D1920): an in-flow float in a unit is carried
         // across a cut (`ew-unit-carried`); one in the skeleton is not.
         why &= -1 - ew_unit_carried();
-        why &= -1 - ew_unit_paged();
+        if rows == 0 {
+            why &= -1 - ew_unit_paged();
+        }
         why &= -1 - ew_unit_forward();
         crate::port::cells_set(units, ub + 2, why);
         crate::port::cells_set(units, ub + 3, w);
@@ -676,6 +710,19 @@ pub fn ew_reasons(tree: &mut crate::port::Cells, sums: &mut crate::port::Cells, 
     }
     if (doc & ed_tagged()) > 0 {
         dw |= er_structure();
+    }
+    if (rows == 1) && ((doc & ed_page_sides()) > 0) {
+        dw |= er_page();
+    }
+    // D1948: `:left` and `:right` page rules in a document the whole
+    // render lays out on its own flow (no page declared, no footnote:
+    // `pj-flow`), which paginates pages of side-varying heights
+    // otherwise than the named-page flow a block window takes (fuzz
+    // seeds 1574, 2922, 3728: `@page :left { margin-top }`; D1917's
+    // class). A document with a declared page or a footnote is on the
+    // named-page flow whole too: carried (EW7 (b)).
+    if ((doc & ed_page_lr()) > 0) && (ew_tree_any(tree, eb_page() | eb_footnote()) == 0) {
+        dw |= er_page();
     }
     crate::port::cells_push(out, all);
     crate::port::cells_push(out, sk);
@@ -986,6 +1033,48 @@ pub(crate) fn ew_at_word(b: &[u8], i: i32, w0: i32, w1: i32, w2: i32, w3: i32, w
         return 0;
     }
     return 1;
+}
+pub fn ew_note_content_bits(v: &[u8], from: i32, to: i32) -> i32 {
+    // D1948: a `::footnote-call` or `::footnote-marker` content naming a
+    // page reference or a target's text (`ew-forward-text`): the forward
+    // table carries content's and labels' (`xp-fwd-*`), not a note's
+    // call or marker, which a window wrote from its own pages (fuzz seed
+    // 3701: `target-counter(attr(data-to), page)` in the call). `eb-flow`,
+    // a reason wherever it is.
+    if ew_forward_text(v, from, to) == 1 {
+        return eb_flow();
+    }
+    return 0;
+}
+pub fn ew_page_lr(lower: &[u8]) -> i32 {
+    // `ed-page-lr` (D1948): an `@page` prelude (up to its `{` or `;`) in
+    // ASCII-lowered style text naming `:left` or `:right`.
+    let n: i32 = crate::port::blob_len(lower);
+    let mut i: i32 = 0;
+    while i < n {
+        if ew_at_word(lower, i, 64, 112, 97, 103, 101, 5) == 1 {
+            let mut j: i32 = i + 5;
+            let mut going: i32 = 1;
+            while (going == 1) && (j < n) {
+                let ch: i32 = crate::port::blob_u8(lower, j);
+                if (ch == 123) || (ch == 59) {
+                    going = 0;
+                } else {
+                    if ch == 58 {
+                        if ew_at_word(lower, j + 1, 108, 101, 102, 116, 0, 4) == 1 {
+                            return 1;
+                        }
+                        if ew_at_word(lower, j + 1, 114, 105, 103, 104, 116, 5) == 1 {
+                            return 1;
+                        }
+                    }
+                    j += 1;
+                }
+            }
+        }
+        i += 1;
+    }
+    return 0;
 }
 pub fn ew_page_sides(lower: &[u8]) -> i32 {
     // `ed-page-sides`: an `@page` prelude (up to its `{` or `;`) in

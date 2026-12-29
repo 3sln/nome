@@ -107,6 +107,9 @@ internal static class Eagerwin {
     public static int EdMarginPages() {
         return 8;
     }
+    public static int EdPageLr() {
+        return 16;
+    }
     public static int ErNotOwned() {
         return 1;
     }
@@ -585,6 +588,13 @@ internal static class Eagerwin {
         if (((b & EbClip()) > 0) && (EwOnSpine(tree, spine, i) == 1)) {
             why |= ErFlow();
         }
+        // D1948 (`bb eagerwin --fuzz`): a multicol box anywhere, not only on
+        // the spine: a window writes its glyphs' ToUnicode entries in
+        // another order than the whole render (fuzz seeds 1725, 2329: the
+        // pages' bytes alike, the font's map not).
+        if ((b & EbMulticol()) > 0) {
+            why |= ErIntrinsic();
+        }
         if ((b & EbFixed()) > 0) {
             why |= ErPositioned();
         }
@@ -602,11 +612,32 @@ internal static class Eagerwin {
     public static int EwReasonsStride() {
         return 4;
     }
+    internal static int EwTreeAny(Port.Cells tree, int bits) {
+        // 1 when a node of the census tree has one of `bits`.
+        int n = EwCount(tree);
+        int i = 0;
+        while (i < n) {
+            if ((EwAt(tree, i, EwFBits()) & bits) > 0) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
     public static int EwUnitCarried() {
         return ErFloat() | (ErFootnote() | ErPageFloat());
     }
     public static int EwUnitPaged() {
         return ErPage();
+    }
+    internal static int EwRowsSpine(Port.Cells tree, int spine) {
+        if (spine < 0) {
+            return 0;
+        }
+        if (EwAt(tree, spine, EwFClass()) == EcGroup()) {
+            return 1;
+        }
+        return 0;
     }
     public static int EwUnitForward() {
         return ErForward();
@@ -624,6 +655,7 @@ internal static class Eagerwin {
         int total = 0;
         int sk = 0;
         int dw = 0;
+        int rows = EwRowsSpine(tree, spine);
         int m = Port.CellsLen(skel);
         int r = 0;
         while (r < m) {
@@ -657,7 +689,9 @@ internal static class Eagerwin {
             // EW7 (c) (D1908, D1920): an in-flow float in a unit is carried
             // across a cut (`ew-unit-carried`); one in the skeleton is not.
             why &= -1 - EwUnitCarried();
-            why &= -1 - EwUnitPaged();
+            if (rows == 0) {
+                why &= -1 - EwUnitPaged();
+            }
             why &= -1 - EwUnitForward();
             Port.CellsSet(units, ub + 2, why);
             Port.CellsSet(units, ub + 3, w);
@@ -673,6 +707,19 @@ internal static class Eagerwin {
         }
         if ((doc & EdTagged()) > 0) {
             dw |= ErStructure();
+        }
+        if ((rows == 1) && ((doc & EdPageSides()) > 0)) {
+            dw |= ErPage();
+        }
+        // D1948: `:left` and `:right` page rules in a document the whole
+        // render lays out on its own flow (no page declared, no footnote:
+        // `pj-flow`), which paginates pages of side-varying heights
+        // otherwise than the named-page flow a block window takes (fuzz
+        // seeds 1574, 2922, 3728: `@page :left { margin-top }`; D1917's
+        // class). A document with a declared page or a footnote is on the
+        // named-page flow whole too: carried (EW7 (b)).
+        if (((doc & EdPageLr()) > 0) && (EwTreeAny(tree, EbPage() | EbFootnote()) == 0)) {
+            dw |= ErPage();
         }
         Port.CellsPush(@out, all);
         Port.CellsPush(@out, sk);
@@ -983,6 +1030,48 @@ internal static class Eagerwin {
             return 0;
         }
         return 1;
+    }
+    public static int EwNoteContentBits(byte[] v, int from, int to) {
+        // D1948: a `::footnote-call` or `::footnote-marker` content naming a
+        // page reference or a target's text (`ew-forward-text`): the forward
+        // table carries content's and labels' (`xp-fwd-*`), not a note's
+        // call or marker, which a window wrote from its own pages (fuzz seed
+        // 3701: `target-counter(attr(data-to), page)` in the call). `eb-flow`,
+        // a reason wherever it is.
+        if (EwForwardText(v, from, to) == 1) {
+            return EbFlow();
+        }
+        return 0;
+    }
+    public static int EwPageLr(byte[] lower) {
+        // `ed-page-lr` (D1948): an `@page` prelude (up to its `{` or `;`) in
+        // ASCII-lowered style text naming `:left` or `:right`.
+        int n = Port.BlobLen(lower);
+        int i = 0;
+        while (i < n) {
+            if (EwAtWord(lower, i, 64, 112, 97, 103, 101, 5) == 1) {
+                int j = i + 5;
+                int going = 1;
+                while ((going == 1) && (j < n)) {
+                    int ch = Port.BlobU8(lower, j);
+                    if ((ch == 123) || (ch == 59)) {
+                        going = 0;
+                    } else {
+                        if (ch == 58) {
+                            if (EwAtWord(lower, j + 1, 108, 101, 102, 116, 0, 4) == 1) {
+                                return 1;
+                            }
+                            if (EwAtWord(lower, j + 1, 114, 105, 103, 104, 116, 5) == 1) {
+                                return 1;
+                            }
+                        }
+                        j += 1;
+                    }
+                }
+            }
+            i += 1;
+        }
+        return 0;
     }
     public static int EwPageSides(byte[] lower) {
         // `ed-page-sides`: an `@page` prelude (up to its `{` or `;`) in
