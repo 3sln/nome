@@ -92,6 +92,9 @@ final class Eagerwin {
     public static int ebClip() {
         return 8192;
     }
+    public static int ebFootnote() {
+        return 16384;
+    }
     public static int edNotOwned() {
         return 1;
     }
@@ -146,8 +149,11 @@ final class Eagerwin {
     public static int erFlow() {
         return 8192;
     }
+    public static int erFootnote() {
+        return 16384;
+    }
     public static int erLast() {
-        return 8192;
+        return 16384;
     }
     public static int ewSlice(int reason) {
         // The slice of BG2b-4b that lifts a reason (D1866 §5), 0 where none
@@ -161,6 +167,9 @@ final class Eagerwin {
             return 9;
         }
         if ((reason == erPageFloat()) || ((reason == erFloat()) || (reason == erStrings()))) {
+            return 7;
+        }
+        if (reason == erFootnote()) {
             return 7;
         }
         if (reason == erPage()) {
@@ -552,6 +561,9 @@ final class Eagerwin {
         if ((b & ebPageFloat()) > 0) {
             why |= erPageFloat();
         }
+        if ((b & ebFootnote()) > 0) {
+            why |= erFootnote();
+        }
         if ((b & ebFloat()) > 0) {
             why |= erFloat();
         }
@@ -591,7 +603,7 @@ final class Eagerwin {
         return 4;
     }
     public static int ewUnitCarried() {
-        return erFloat();
+        return erFloat() | erFootnote();
     }
     public static int ewUnitPaged() {
         return erPage();

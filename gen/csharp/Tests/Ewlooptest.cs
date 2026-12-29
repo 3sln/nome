@@ -653,6 +653,29 @@ public static class Ewlooptest {
         Pull.PlUnitAdvance(st, 0);
         Port.AssertEq(Port.CellsAt(st, 69), 2, "the carried count of live floats");
         Port.AssertEq(Port.CellsAt(st, 70), 1234, "and their digest");
+        // EW7 (e) (D1924, D1925): and the footnote queue (95, 96 to 93, 94)
+        // and the footnote counter (102-106 to 97-101).
+        Pull.PlPushUnit(st, 7);
+        Pull.PlPushUnit(st, 8);
+        Port.CellsSet(st, 5, 0);
+        Port.CellsSet(st, 6, 2);
+        Port.CellsSet(st, 7, 1);
+        Port.CellsSet(st, 50, 1);
+        Port.CellsSet(st, 95, 3);
+        Port.CellsSet(st, 96, 4321);
+        Port.CellsSet(st, 102, 1);
+        Port.CellsSet(st, 103, 17);
+        Port.CellsSet(st, 104, 7);
+        Port.CellsSet(st, 105, 1);
+        Port.CellsSet(st, 106, 5);
+        Pull.PlUnitAdvance(st, 0);
+        Port.AssertEq(Port.CellsAt(st, 93), 3, "the carried count of waiting notes");
+        Port.AssertEq(Port.CellsAt(st, 94), 4321, "and their digest");
+        Port.AssertEq(Port.CellsAt(st, 97), 1, "a counter carried after a note");
+        Port.AssertEq(Port.CellsAt(st, 98), 17, "its running value");
+        Port.AssertEq(Port.CellsAt(st, 99), 7, "the previous note's document value");
+        Port.AssertEq(Port.CellsAt(st, 100), 1, "a reset pending");
+        Port.AssertEq(Port.CellsAt(st, 101), 5, "to 5");
     }
     internal static int FtTree(Port.Cells boxes, Port.Cells kids, Port.Cells lines, Port.Cells tokens, int lead) {
         int nb = lead + 7;
@@ -1028,5 +1051,229 @@ public static class Ewlooptest {
         Port.CellsSet(pb, 4, -1);
         Port.AssertEq(Pull.PlBaseCheck(st, pb, 3), 1, "a window from the document's start numbers as the document");
         Port.AssertEq(Pull.PlBaseCheck(st, Port.NewCells(), 3), 1, "and a render with no base holds");
+    }
+    internal static int TnAt(int pending, int partial, int cell, int used, int want) {
+        Port.Cells @out = Port.NewCells();
+        Port.CellsPush(@out, 99);
+        Pull.PlTokenNotes(pending, partial, cell, used, @out);
+        if (Port.CellsLen(@out) != 3) {
+            return -100;
+        }
+        return Port.CellsAt(@out, want + 1);
+    }
+    [Xunit.Fact]
+    public static void TestTheFootnoteQueueIsACountAndWhereItsFirstResumes() {
+        Port.AssertEq(TnAt(0, 0, 0, 0, 0), 0, "an empty queue");
+        Port.AssertEq(TnAt(0, 1, 4, 300, 1), 0, "is no digest, whatever the cells");
+        Port.AssertEq(TnAt(2, 0, 0, 0, 0), 2, "two notes wait");
+        Port.AssertEq(TnAt(2, 1, 3, 1200, 1), TnAt(2, 1, 3, 1200, 1), "the same queue the same digest");
+        Port.AssertEq(FtDiffer(TnAt(2, 1, 3, 1200, 1), TnAt(2, 0, 3, 1200, 1)), 1, "split or deferred whole differ");
+        Port.AssertEq(FtDiffer(TnAt(2, 1, 3, 1200, 1), TnAt(2, 1, 4, 1200, 1)), 1, "another resume cell another digest");
+        Port.AssertEq(FtDiffer(TnAt(2, 1, 3, 1200, 1), TnAt(2, 1, 3, 1201, 1)), 1, "another consumed size another digest");
+        Port.AssertEq(FtDiffer(TnAt(2, 1, 3, 1200, 1), TnAt(3, 1, 3, 1200, 1)), 1, "another count another digest");
+    }
+    internal static int FcCalls(int i) {
+        // The page each note's call is on.
+        if (i < 2) {
+            return 0;
+        }
+        if (i == 2) {
+            return 1;
+        }
+        if (i < 6) {
+            return 2;
+        }
+        if (i == 6) {
+            return 3;
+        }
+        if (i < 9) {
+            return 5;
+        }
+        if (i == 9) {
+            return 6;
+        }
+        return 7;
+    }
+    internal static int FcNotes(Port.Cells nodes, Port.Cells records, int from) {
+        // Nodes for all twelve; records for notes `from` on.
+        int i = 0;
+        while (i < 12) {
+            Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+            i += 1;
+        }
+        i = from;
+        while (i < 12) {
+            int r = Footnote.FnRecord(records, i, -1, i, 0, 0);
+            Port.CellsSet(records, (r * Footnote.FnRecordStride()) + 6, i + 1);
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int FcResets(Port.Cells resets, int pages, int @base, int firstTo) {
+        // Two cells a page for `pages` pages: page 0 resets to `first-to`
+        // (-1 none), page `base` to 0, no other.
+        int q = 0;
+        while (q < pages) {
+            if ((q == 0) && (firstTo >= 0)) {
+                Port.CellsPush(resets, 1);
+                Port.CellsPush(resets, firstTo);
+            } else if (q == @base) {
+                Port.CellsPush(resets, 1);
+                Port.CellsPush(resets, 0);
+            } else {
+                Port.CellsPush(resets, 0);
+                Port.CellsPush(resets, 0);
+            }
+            q += 1;
+        }
+        return 0;
+    }
+    internal static int FcWhole(int note) {
+        // One render's number of `note`.
+        Port.Cells nodes = Port.NewCells();
+        Port.Cells records = Port.NewCells();
+        Port.Cells called = Port.NewCells();
+        Port.Cells resets = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        int i = 0;
+        FcNotes(nodes, records, 0);
+        while (i < 12) {
+            Port.CellsPush(called, FcCalls(i));
+            i += 1;
+        }
+        FcResets(resets, 9, 4, 10);
+        Pageref.XpFootnoteValues(nodes, Port.NewCells(), records, called, resets, @out);
+        return Port.CellsAt(@out, note);
+    }
+    internal static int FcWindow(int edge, int note, int carried) {
+        // The document cut before page `edge`: the first window is pages
+        // 0 .. edge - 1 and carries the counter to `edge`; the second has a
+        // predecessor on its pages 0 and 1 (its page 0 resetting to 10, page 1
+        // to 99), is anchored at its page 2 = the document's `edge`, and holds
+        // the notes called from `edge` on. Its number of `note`, from the
+        // carried counter (`carried` 1) or none.
+        Port.Cells nodes = Port.NewCells();
+        Port.Cells records = Port.NewCells();
+        Port.Cells called = Port.NewCells();
+        Port.Cells resets = Port.NewCells();
+        Port.Cells carry = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        int i = 0;
+        int first = 12;
+        FcNotes(nodes, records, 0);
+        while (i < 12) {
+            Port.CellsPush(called, FcCalls(i));
+            i += 1;
+        }
+        FcResets(resets, 9, 4, 10);
+        Pageref.XpFootnoteCarry(nodes, Port.NewCells(), records, called, resets, Port.NewCells(), 0, 0, edge, carry);
+        if (carried == 0) {
+            Port.CellsSet(carry, 0, 0);
+        }
+        i = 0;
+        while (i < 12) {
+            if ((first == 12) && (FcCalls(i) >= edge)) {
+                first = i;
+            }
+            i += 1;
+        }
+        Port.Cells n2 = Port.NewCells();
+        Port.Cells r2 = Port.NewCells();
+        Port.Cells c2 = Port.NewCells();
+        Port.Cells s2 = Port.NewCells();
+        int q = 0;
+        FcNotes(n2, r2, first);
+        i = first;
+        while (i < 12) {
+            Port.CellsPush(c2, (FcCalls(i) - edge) + 2);
+            i += 1;
+        }
+        // The window's pages: 0 and 1 its predecessor's, 2 on the document's
+        // `edge` on, with the document's page-4 reset where it falls.
+        while (q < 10) {
+            if (q == 0) {
+                Port.CellsPush(s2, 1);
+                Port.CellsPush(s2, 10);
+            } else if (q == 1) {
+                Port.CellsPush(s2, 1);
+                Port.CellsPush(s2, 99);
+            } else if (((q - 2) + edge) == 4) {
+                Port.CellsPush(s2, 1);
+                Port.CellsPush(s2, 0);
+            } else {
+                Port.CellsPush(s2, 0);
+                Port.CellsPush(s2, 0);
+            }
+            q += 1;
+        }
+        Pageref.XpFootnoteValuesFrom(n2, Port.NewCells(), r2, c2, s2, carry, 0, 2, @out);
+        return Port.CellsAt(@out, note);
+    }
+    [Xunit.Fact]
+    public static void TestTheFootnoteCounterCrossesACutAsOneRenderNumbers() {
+        Port.AssertEq(FcWhole(0), 11, "the first page resets to 10");
+        Port.AssertEq(FcWhole(3), 14, "and the count runs on");
+        Port.AssertEq(FcWhole(6), 17, "to page 3");
+        Port.AssertEq(FcWhole(7), 1, "page 4 resets to 0, read by the next call");
+        Port.AssertEq(FcWhole(11), 5, "and runs on");
+        int note = 3;
+        while (note < 12) {
+            Port.AssertEq(FcWindow(2, note, 1), FcWhole(note), "cut before page 2: every later note as the whole");
+            note += 1;
+        }
+        int later = 7;
+        while (later < 12) {
+            Port.AssertEq(FcWindow(5, later, 1), FcWhole(later), "cut before page 5: page 4's reset carried");
+            later += 1;
+        }
+        Port.AssertEq(FcWindow(2, 3, 0), 100, "with nothing carried its predecessor's pages reset it");
+    }
+    [Xunit.Fact]
+    public static void TestTheCarriedCounterWithNoNoteYetKeepsTheResets() {
+        Port.Cells nodes = Port.NewCells();
+        Port.Cells records = Port.NewCells();
+        Port.Cells called = Port.NewCells();
+        Port.Cells resets = Port.NewCells();
+        Port.Cells carry = Port.NewCells();
+        int i = 0;
+        FcNotes(nodes, records, 0);
+        while (i < 12) {
+            Port.CellsPush(called, FcCalls(i));
+            i += 1;
+        }
+        FcResets(resets, 9, 4, 10);
+        Pageref.XpFootnoteCarry(nodes, Port.NewCells(), records, called, resets, Port.NewCells(), 0, 0, 0, carry);
+        Port.AssertEq(Port.CellsAt(carry, 0), 0, "an edge at the anchor: the anchor's own state, none");
+        Port.CellsDrop(carry, 0);
+        i = 0;
+        while (i < 12) {
+            Port.CellsSet(called, i, FcCalls(i) + 5);
+            i += 1;
+        }
+        Pageref.XpFootnoteCarry(nodes, Port.NewCells(), records, called, resets, Port.NewCells(), 0, 0, 2, carry);
+        Port.AssertEq(Port.CellsAt(carry, 0), 2, "no note before the edge");
+        Port.AssertEq(Port.CellsAt(carry, 3), 1, "the first page's reset waits");
+        Port.AssertEq(Port.CellsAt(carry, 4), 10, "to 10");
+    }
+    [Xunit.Fact]
+    public static void TestRoundZeroReadsNoCarriedCounter() {
+        Port.Cells nodes = Port.NewCells();
+        Port.Cells records = Port.NewCells();
+        Port.Cells called = Port.NewCells();
+        Port.Cells carry = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        int i = 0;
+        FcNotes(nodes, records, 0);
+        while (i < 12) {
+            Port.CellsPush(called, -1);
+            i += 1;
+        }
+        Port.CellsPush(carry, 1);
+        Port.CellsPush(carry, 50);
+        Port.CellsPush(carry, 3);
+        Port.CellsPush(carry, 1);
+        Port.CellsPush(carry, 0);
+        Pageref.XpFootnoteValuesFrom(nodes, Port.NewCells(), records, called, Port.NewCells(), carry, 0, 2, @out);
+        Port.AssertEq(Port.CellsAt(@out, 4), 5, "no call accepted yet: the document's value");
     }
 }

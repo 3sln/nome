@@ -492,10 +492,66 @@ func TestAFloatInAUnitIsCarriedWhateverThePage(t *testing.T) {
 	port.AssertEq(t, eagerwin.EwAdmits(out2), 1, "admitted")
 }
 
+func noteDoc(tt *port.Cells, sideNote int32) int32 {
+	// `float-doc`'s shape with a footnote (`eb-footnote`) in main's
+	// eighth block, and one in the block beside main where `side-note` is
+	// 1. Answers main.
+	var html int32 = eagerwin.EwPush(tt, -1, eagerwin.EcBlock(), 0, 0)
+	var body int32 = eagerwin.EwPush(tt, html, eagerwin.EcBlock(), 0, 0)
+	var b int32 = 0
+	var side int32 = eagerwin.EwPush(tt, body, eagerwin.EcBlock(), 0, 0)
+	if sideNote == 1 {
+		var n int32 = eagerwin.EwPush(tt, side, eagerwin.EcBlock(), eagerwin.EbFootnote(), 0)
+		eagerwin.EwPush(tt, n, eagerwin.EcText(), 0, 30)
+	}
+	eagerwin.EwPush(tt, side, eagerwin.EcText(), 0, 40)
+	var main int32 = eagerwin.EwPush(tt, body, eagerwin.EcBlock(), 0, 0)
+	for b < 40 {
+		var p int32 = eagerwin.EwPush(tt, main, eagerwin.EcBlock(), 0, 0)
+		eagerwin.EwPush(tt, p, eagerwin.EcText(), 0, 300)
+		if b == 7 {
+			var n int32 = eagerwin.EwPush(tt, p, eagerwin.EcBlock(), eagerwin.EbFootnote(), 0)
+			eagerwin.EwPush(tt, n, eagerwin.EcText(), 0, 50)
+		}
+		b += 1
+	}
+	eagerwin.EwClose(tt)
+	return main
+}
+
+func TestAFootnoteIsCarriedInAUnitAndNotInTheSkeleton(t *testing.T) {
+	// EW7 (e) (D1924): a footnote in one of main's units is no reason: the
+	// window holding its call lays it out, a cut is taken only where the
+	// next window reaches the same footnote queue; one beside main is the
+	// skeleton's, laid out in every window: `er-footnote` there, apart
+	// from the page floats' reason, and the document stays whole.
+	var tt *port.Cells = port.NewCells()
+	var sums *port.Cells = port.NewCells()
+	var units *port.Cells = port.NewCells()
+	var skel *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var main int32 = noteDoc(tt, 0)
+	port.AssertEq(t, census(tt, sums, units, skel, out, 0, 10000, 0), main, "the spine is main")
+	port.AssertEq(t, port.CellsAt(out, 0), 0, "no unit reason: unit 7's footnote is carried")
+	port.AssertEq(t, eagerwin.EwAdmits(out), 1, "admitted")
+	var t2 *port.Cells = port.NewCells()
+	var sums2 *port.Cells = port.NewCells()
+	var units2 *port.Cells = port.NewCells()
+	var skel2 *port.Cells = port.NewCells()
+	var out2 *port.Cells = port.NewCells()
+	var main2 int32 = noteDoc(t2, 1)
+	port.AssertEq(t, census(t2, sums2, units2, skel2, out2, 0, 10000, 0), main2, "the spine is main")
+	port.AssertEq(t, port.CellsAt(out2, 0), 0, "unit 7's footnote is still carried")
+	port.AssertEq(t, port.CellsAt(out2, 1), eagerwin.ErFootnote(), "the skeleton's footnote is a reason, not a page float's")
+	port.AssertEq(t, eagerwin.EwSlice(eagerwin.ErFootnote()), 7, "EW7's to lift")
+	port.AssertEq(t, eagerwin.EwAdmits(out2), 0, "so the document stays whole")
+}
+
 func TestEachFeatureReasonFiresInItsUnitAlone(t *testing.T) {
 	port.AssertEq(t, feature(eagerwin.EbForward(), 3), eagerwin.ErForward(), "counter(pages) or target-*() in content")
 	port.AssertEq(t, feature(eagerwin.EbLink(), 3), eagerwin.ErLink(), "an internal link")
-	port.AssertEq(t, feature(eagerwin.EbPageFloat(), 3), eagerwin.ErPageFloat(), "a page float or footnote")
+	port.AssertEq(t, feature(eagerwin.EbPageFloat(), 3), eagerwin.ErPageFloat(), "a page float")
+	port.AssertEq(t, feature(eagerwin.EbFootnote(), 3), 0, "a footnote is carried in its unit (EW7 (e), D1924)")
 	port.AssertEq(t, feature(eagerwin.EbFloat(), 3), 0, "an in-flow float is carried, no page declared (EW7 (c), D1920)")
 	port.AssertEq(t, feature(eagerwin.EbStrings(), 3), eagerwin.ErStrings(), "string-set, running or bookmark")
 	// EW7 (b) (D1918): a unit's named page or spread break is carried.

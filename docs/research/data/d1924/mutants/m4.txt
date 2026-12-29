@@ -1,0 +1,22 @@
+loop	block/footnotes	admitted=true	windows1=0	windows2=0	equal=false,false	routed=false	loop 1: nome: a resumed window did not reach its token (reason 9)
+loop	block/footnotes-full	admitted=true	windows1=0	windows2=0	equal=false,false	routed=false	loop 1: nome: a resumed window did not reach its token (reason 9)
+loop	block/footnotes-reset	admitted=true	windows1=0	windows2=0	equal=false,false	routed=false	loop 1: nome: a resumed window did not reach its token (reason 9)
+loop	block/footnotes-first	admitted=true	windows1=0	windows2=0	equal=false,false	routed=false	loop 1: nome: a resumed window did not reach its token (reason 9)
+loop	block/footnotes-policy	admitted=true	windows1=0	windows2=0	equal=false,false	routed=false	loop 1: nome: a resumed window did not reach its token (reason 9)
+FAIL block/footnotes: loop 1: nome: a resumed window did not reach its token (reason 9)
+FAIL block/footnotes-full: loop 1: nome: a resumed window did not reach its token (reason 9)
+FAIL block/footnotes-reset: loop 1: nome: a resumed window did not reach its token (reason 9)
+FAIL block/footnotes-first: loop 1: nome: a resumed window did not reach its token (reason 9)
+FAIL block/footnotes-policy: loop 1: nome: a resumed window did not reach its token (reason 9)
+exit status 1
+loop-rust	block/footnotes	admitted=true	windows1=0	windows2=0	equal=false,false	routed=false	loop 1: Error { kind: Internal, name: "", message: "nome: a resumed window did not reach its token (reason 9)", backtrace: None, cause: None }
+FAIL rust block/footnotes: loop 1: Error { kind: Internal, name: "", message: "nome: a resumed window did not reach its token (reason 9)", backtrace: None, cause: None }
+loop-rust	block/footnotes-full	admitted=true	windows1=0	windows2=0	equal=false,false	routed=false	loop 1: Error { kind: Internal, name: "", message: "nome: a resumed window did not reach its token (reason 9)", backtrace: None, cause: None }
+FAIL rust block/footnotes-full: loop 1: Error { kind: Internal, name: "", message: "nome: a resumed window did not reach its token (reason 9)", backtrace: None, cause: None }
+loop-rust	block/footnotes-reset	admitted=true	windows1=0	windows2=0	equal=false,false	routed=false	loop 1: Error { kind: Internal, name: "", message: "nome: a resumed window did not reach its token (reason 9)", backtrace: None, cause: None }
+FAIL rust block/footnotes-reset: loop 1: Error { kind: Internal, name: "", message: "nome: a resumed window did not reach its token (reason 9)", backtrace: None, cause: None }
+loop-rust	block/footnotes-first	admitted=true	windows1=0	windows2=0	equal=false,false	routed=false	loop 1: Error { kind: Internal, name: "", message: "nome: a resumed window did not reach its token (reason 9)", backtrace: None, cause: None }
+FAIL rust block/footnotes-first: loop 1: Error { kind: Internal, name: "", message: "nome: a resumed window did not reach its token (reason 9)", backtrace: None, cause: None }
+loop-rust	block/footnotes-policy	admitted=true	windows1=0	windows2=0	equal=false,false	routed=false	loop 1: Error { kind: Internal, name: "", message: "nome: a resumed window did not reach its token (reason 9)", backtrace: None, cause: None }
+FAIL rust block/footnotes-policy: loop 1: Error { kind: Internal, name: "", message: "nome: a resumed window did not reach its token (reason 9)", backtrace: None, cause: None }
+exit 1

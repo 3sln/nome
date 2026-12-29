@@ -6,11 +6,14 @@ use crate::nome::boxtree::*;
 use crate::nome::breakprop::*;
 use crate::nome::breaks::*;
 use crate::nome::display::*;
+use crate::nome::dom::*;
 use crate::nome::eagerwin::*;
 use crate::nome::emitfile::*;
+use crate::nome::footnote::*;
 use crate::nome::fragment::*;
 use crate::nome::link::*;
 use crate::nome::margin::*;
+use crate::nome::pageref::*;
 use crate::nome::pjwindow::*;
 use crate::nome::pull::*;
 use crate::nome::round::*;
@@ -666,6 +669,29 @@ fn test_a_cut_inside_a_unit_anchors_the_next_window() {
     pl_unit_advance(st, 0);
     crate::port::assert_eq(crate::port::cells_at(st, 69), 2, "the carried count of live floats");
     crate::port::assert_eq(crate::port::cells_at(st, 70), 1234, "and their digest");
+    // EW7 (e) (D1924, D1925): and the footnote queue (95, 96 to 93, 94)
+    // and the footnote counter (102-106 to 97-101).
+    pl_push_unit(st, 7);
+    pl_push_unit(st, 8);
+    crate::port::cells_set(st, 5, 0);
+    crate::port::cells_set(st, 6, 2);
+    crate::port::cells_set(st, 7, 1);
+    crate::port::cells_set(st, 50, 1);
+    crate::port::cells_set(st, 95, 3);
+    crate::port::cells_set(st, 96, 4321);
+    crate::port::cells_set(st, 102, 1);
+    crate::port::cells_set(st, 103, 17);
+    crate::port::cells_set(st, 104, 7);
+    crate::port::cells_set(st, 105, 1);
+    crate::port::cells_set(st, 106, 5);
+    pl_unit_advance(st, 0);
+    crate::port::assert_eq(crate::port::cells_at(st, 93), 3, "the carried count of waiting notes");
+    crate::port::assert_eq(crate::port::cells_at(st, 94), 4321, "and their digest");
+    crate::port::assert_eq(crate::port::cells_at(st, 97), 1, "a counter carried after a note");
+    crate::port::assert_eq(crate::port::cells_at(st, 98), 17, "its running value");
+    crate::port::assert_eq(crate::port::cells_at(st, 99), 7, "the previous note's document value");
+    crate::port::assert_eq(crate::port::cells_at(st, 100), 1, "a reset pending");
+    crate::port::assert_eq(crate::port::cells_at(st, 101), 5, "to 5");
 }
 pub(crate) fn ft_tree(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, lead: i32) -> i32 {
     let nb: i32 = lead + 7;
@@ -1041,4 +1067,228 @@ fn test_a_base_that_does_not_hold_declines() {
     crate::port::cells_set(pb, 4, -1);
     crate::port::assert_eq(pl_base_check(st, pb, 3), 1, "a window from the document's start numbers as the document");
     crate::port::assert_eq(pl_base_check(st, &mut crate::port::Cells::new(), 3), 1, "and a render with no base holds");
+}
+pub(crate) fn tn_at(pending: i32, partial: i32, cell: i32, used: i32, want: i32) -> i32 {
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(out, 99);
+    pl_token_notes(pending, partial, cell, used, out);
+    if crate::port::cells_len(out) != 3 {
+        return -100;
+    }
+    return crate::port::cells_at(out, want + 1);
+}
+#[test]
+fn test_the_footnote_queue_is_a_count_and_where_its_first_resumes() {
+    crate::port::assert_eq(tn_at(0, 0, 0, 0, 0), 0, "an empty queue");
+    crate::port::assert_eq(tn_at(0, 1, 4, 300, 1), 0, "is no digest, whatever the cells");
+    crate::port::assert_eq(tn_at(2, 0, 0, 0, 0), 2, "two notes wait");
+    crate::port::assert_eq(tn_at(2, 1, 3, 1200, 1), tn_at(2, 1, 3, 1200, 1), "the same queue the same digest");
+    crate::port::assert_eq(ft_differ(tn_at(2, 1, 3, 1200, 1), tn_at(2, 0, 3, 1200, 1)), 1, "split or deferred whole differ");
+    crate::port::assert_eq(ft_differ(tn_at(2, 1, 3, 1200, 1), tn_at(2, 1, 4, 1200, 1)), 1, "another resume cell another digest");
+    crate::port::assert_eq(ft_differ(tn_at(2, 1, 3, 1200, 1), tn_at(2, 1, 3, 1201, 1)), 1, "another consumed size another digest");
+    crate::port::assert_eq(ft_differ(tn_at(2, 1, 3, 1200, 1), tn_at(3, 1, 3, 1200, 1)), 1, "another count another digest");
+}
+pub(crate) fn fc_calls(i: i32) -> i32 {
+    // The page each note's call is on.
+    if i < 2 {
+        return 0;
+    }
+    if i == 2 {
+        return 1;
+    }
+    if i < 6 {
+        return 2;
+    }
+    if i == 6 {
+        return 3;
+    }
+    if i < 9 {
+        return 5;
+    }
+    if i == 9 {
+        return 6;
+    }
+    return 7;
+}
+pub(crate) fn fc_notes(mut nodes: &mut crate::port::Cells, mut records: &mut crate::port::Cells, from: i32) -> i32 {
+    // Nodes for all twelve; records for notes `from` on.
+    let mut i: i32 = 0;
+    while i < 12 {
+        new_node(nodes, nk_element(), 0, 0);
+        i += 1;
+    }
+    i = from;
+    while i < 12 {
+        let r: i32 = fn_record(records, i, -1, i, 0, 0);
+        crate::port::cells_set(records, (r * fn_record_stride()) + 6, i + 1);
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn fc_resets(mut resets: &mut crate::port::Cells, pages: i32, base: i32, first_to: i32) -> i32 {
+    // Two cells a page for `pages` pages: page 0 resets to `first-to`
+    // (-1 none), page `base` to 0, no other.
+    let mut q: i32 = 0;
+    while q < pages {
+        if (q == 0) && (first_to >= 0) {
+            crate::port::cells_push(resets, 1);
+            crate::port::cells_push(resets, first_to);
+        } else if q == base {
+            crate::port::cells_push(resets, 1);
+            crate::port::cells_push(resets, 0);
+        } else {
+            crate::port::cells_push(resets, 0);
+            crate::port::cells_push(resets, 0);
+        }
+        q += 1;
+    }
+    return 0;
+}
+pub(crate) fn fc_whole(note: i32) -> i32 {
+    // One render's number of `note`.
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let records: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let called: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let resets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    fc_notes(nodes, records, 0);
+    while i < 12 {
+        crate::port::cells_push(called, fc_calls(i));
+        i += 1;
+    }
+    fc_resets(resets, 9, 4, 10);
+    xp_footnote_values(nodes, &mut crate::port::Cells::new(), records, called, resets, out);
+    return crate::port::cells_at(out, note);
+}
+pub(crate) fn fc_window(edge: i32, note: i32, carried: i32) -> i32 {
+    // The document cut before page `edge`: the first window is pages
+    // 0 .. edge - 1 and carries the counter to `edge`; the second has a
+    // predecessor on its pages 0 and 1 (its page 0 resetting to 10, page 1
+    // to 99), is anchored at its page 2 = the document's `edge`, and holds
+    // the notes called from `edge` on. Its number of `note`, from the
+    // carried counter (`carried` 1) or none.
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let records: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let called: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let resets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let carry: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let mut first: i32 = 12;
+    fc_notes(nodes, records, 0);
+    while i < 12 {
+        crate::port::cells_push(called, fc_calls(i));
+        i += 1;
+    }
+    fc_resets(resets, 9, 4, 10);
+    xp_footnote_carry(nodes, &mut crate::port::Cells::new(), records, called, resets, &mut crate::port::Cells::new(), 0, 0, edge, carry);
+    if carried == 0 {
+        crate::port::cells_set(carry, 0, 0);
+    }
+    i = 0;
+    while i < 12 {
+        if (first == 12) && (fc_calls(i) >= edge) {
+            first = i;
+        }
+        i += 1;
+    }
+    let n2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let r2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let c2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let s2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut q: i32 = 0;
+    fc_notes(n2, r2, first);
+    i = first;
+    while i < 12 {
+        crate::port::cells_push(c2, (fc_calls(i) - edge) + 2);
+        i += 1;
+    }
+    // The window's pages: 0 and 1 its predecessor's, 2 on the document's
+    // `edge` on, with the document's page-4 reset where it falls.
+    while q < 10 {
+        if q == 0 {
+            crate::port::cells_push(s2, 1);
+            crate::port::cells_push(s2, 10);
+        } else if q == 1 {
+            crate::port::cells_push(s2, 1);
+            crate::port::cells_push(s2, 99);
+        } else if ((q - 2) + edge) == 4 {
+            crate::port::cells_push(s2, 1);
+            crate::port::cells_push(s2, 0);
+        } else {
+            crate::port::cells_push(s2, 0);
+            crate::port::cells_push(s2, 0);
+        }
+        q += 1;
+    }
+    xp_footnote_values_from(n2, &mut crate::port::Cells::new(), r2, c2, s2, carry, 0, 2, out);
+    return crate::port::cells_at(out, note);
+}
+#[test]
+fn test_the_footnote_counter_crosses_a_cut_as_one_render_numbers() {
+    crate::port::assert_eq(fc_whole(0), 11, "the first page resets to 10");
+    crate::port::assert_eq(fc_whole(3), 14, "and the count runs on");
+    crate::port::assert_eq(fc_whole(6), 17, "to page 3");
+    crate::port::assert_eq(fc_whole(7), 1, "page 4 resets to 0, read by the next call");
+    crate::port::assert_eq(fc_whole(11), 5, "and runs on");
+    let mut note: i32 = 3;
+    while note < 12 {
+        crate::port::assert_eq(fc_window(2, note, 1), fc_whole(note), "cut before page 2: every later note as the whole");
+        note += 1;
+    }
+    let mut later: i32 = 7;
+    while later < 12 {
+        crate::port::assert_eq(fc_window(5, later, 1), fc_whole(later), "cut before page 5: page 4's reset carried");
+        later += 1;
+    }
+    crate::port::assert_eq(fc_window(2, 3, 0), 100, "with nothing carried its predecessor's pages reset it");
+}
+#[test]
+fn test_the_carried_counter_with_no_note_yet_keeps_the_resets() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let records: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let called: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let resets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let carry: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    fc_notes(nodes, records, 0);
+    while i < 12 {
+        crate::port::cells_push(called, fc_calls(i));
+        i += 1;
+    }
+    fc_resets(resets, 9, 4, 10);
+    xp_footnote_carry(nodes, &mut crate::port::Cells::new(), records, called, resets, &mut crate::port::Cells::new(), 0, 0, 0, carry);
+    crate::port::assert_eq(crate::port::cells_at(carry, 0), 0, "an edge at the anchor: the anchor's own state, none");
+    crate::port::cells_drop(carry, 0);
+    i = 0;
+    while i < 12 {
+        crate::port::cells_set(called, i, fc_calls(i) + 5);
+        i += 1;
+    }
+    xp_footnote_carry(nodes, &mut crate::port::Cells::new(), records, called, resets, &mut crate::port::Cells::new(), 0, 0, 2, carry);
+    crate::port::assert_eq(crate::port::cells_at(carry, 0), 2, "no note before the edge");
+    crate::port::assert_eq(crate::port::cells_at(carry, 3), 1, "the first page's reset waits");
+    crate::port::assert_eq(crate::port::cells_at(carry, 4), 10, "to 10");
+}
+#[test]
+fn test_round_zero_reads_no_carried_counter() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let records: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let called: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let carry: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    fc_notes(nodes, records, 0);
+    while i < 12 {
+        crate::port::cells_push(called, -1);
+        i += 1;
+    }
+    crate::port::cells_push(carry, 1);
+    crate::port::cells_push(carry, 50);
+    crate::port::cells_push(carry, 3);
+    crate::port::cells_push(carry, 1);
+    crate::port::cells_push(carry, 0);
+    xp_footnote_values_from(nodes, &mut crate::port::Cells::new(), records, called, &mut crate::port::Cells::new(), carry, 0, 2, out);
+    crate::port::assert_eq(crate::port::cells_at(out, 4), 5, "no call accepted yet: the document's value");
 }

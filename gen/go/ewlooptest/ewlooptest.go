@@ -9,11 +9,14 @@ import (
 	"nome/breakprop"
 	"nome/breaks"
 	"nome/display"
+	"nome/dom"
 	"nome/eagerwin"
 	"nome/emitfile"
+	"nome/footnote"
 	"nome/fragment"
 	"nome/link"
 	"nome/margin"
+	"nome/pageref"
 	"nome/pjwindow"
 	"nome/port"
 	"nome/pull"
@@ -692,6 +695,29 @@ func TestACutInsideAUnitAnchorsTheNextWindow(t *testing.T) {
 	pull.PlUnitAdvance(st, 0)
 	port.AssertEq(t, port.CellsAt(st, 69), 2, "the carried count of live floats")
 	port.AssertEq(t, port.CellsAt(st, 70), 1234, "and their digest")
+	// EW7 (e) (D1924, D1925): and the footnote queue (95, 96 to 93, 94)
+	// and the footnote counter (102-106 to 97-101).
+	pull.PlPushUnit(st, 7)
+	pull.PlPushUnit(st, 8)
+	port.CellsSet(st, 5, 0)
+	port.CellsSet(st, 6, 2)
+	port.CellsSet(st, 7, 1)
+	port.CellsSet(st, 50, 1)
+	port.CellsSet(st, 95, 3)
+	port.CellsSet(st, 96, 4321)
+	port.CellsSet(st, 102, 1)
+	port.CellsSet(st, 103, 17)
+	port.CellsSet(st, 104, 7)
+	port.CellsSet(st, 105, 1)
+	port.CellsSet(st, 106, 5)
+	pull.PlUnitAdvance(st, 0)
+	port.AssertEq(t, port.CellsAt(st, 93), 3, "the carried count of waiting notes")
+	port.AssertEq(t, port.CellsAt(st, 94), 4321, "and their digest")
+	port.AssertEq(t, port.CellsAt(st, 97), 1, "a counter carried after a note")
+	port.AssertEq(t, port.CellsAt(st, 98), 17, "its running value")
+	port.AssertEq(t, port.CellsAt(st, 99), 7, "the previous note's document value")
+	port.AssertEq(t, port.CellsAt(st, 100), 1, "a reset pending")
+	port.AssertEq(t, port.CellsAt(st, 101), 5, "to 5")
 }
 
 func ftTree(boxes *port.Cells, kids *port.Cells, lines *port.Cells, tokens *port.Cells, lead int32) int32 {
@@ -1074,4 +1100,234 @@ func TestABaseThatDoesNotHoldDeclines(t *testing.T) {
 	port.CellsSet(pb, 4, -1)
 	port.AssertEq(t, pull.PlBaseCheck(st, pb, 3), 1, "a window from the document's start numbers as the document")
 	port.AssertEq(t, pull.PlBaseCheck(st, port.NewCells(), 3), 1, "and a render with no base holds")
+}
+
+func tnAt(pending int32, partial int32, cell int32, used int32, want int32) int32 {
+	var out *port.Cells = port.NewCells()
+	port.CellsPush(out, 99)
+	pull.PlTokenNotes(pending, partial, cell, used, out)
+	if port.CellsLen(out) != 3 {
+		return -100
+	}
+	return port.CellsAt(out, want+1)
+}
+
+func TestTheFootnoteQueueIsACountAndWhereItsFirstResumes(t *testing.T) {
+	port.AssertEq(t, tnAt(0, 0, 0, 0, 0), 0, "an empty queue")
+	port.AssertEq(t, tnAt(0, 1, 4, 300, 1), 0, "is no digest, whatever the cells")
+	port.AssertEq(t, tnAt(2, 0, 0, 0, 0), 2, "two notes wait")
+	port.AssertEq(t, tnAt(2, 1, 3, 1200, 1), tnAt(2, 1, 3, 1200, 1), "the same queue the same digest")
+	port.AssertEq(t, ftDiffer(tnAt(2, 1, 3, 1200, 1), tnAt(2, 0, 3, 1200, 1)), 1, "split or deferred whole differ")
+	port.AssertEq(t, ftDiffer(tnAt(2, 1, 3, 1200, 1), tnAt(2, 1, 4, 1200, 1)), 1, "another resume cell another digest")
+	port.AssertEq(t, ftDiffer(tnAt(2, 1, 3, 1200, 1), tnAt(2, 1, 3, 1201, 1)), 1, "another consumed size another digest")
+	port.AssertEq(t, ftDiffer(tnAt(2, 1, 3, 1200, 1), tnAt(3, 1, 3, 1200, 1)), 1, "another count another digest")
+}
+
+func fcCalls(i int32) int32 {
+	// The page each note's call is on.
+	if i < 2 {
+		return 0
+	}
+	if i == 2 {
+		return 1
+	}
+	if i < 6 {
+		return 2
+	}
+	if i == 6 {
+		return 3
+	}
+	if i < 9 {
+		return 5
+	}
+	if i == 9 {
+		return 6
+	}
+	return 7
+}
+
+func fcNotes(nodes *port.Cells, records *port.Cells, from int32) int32 {
+	// Nodes for all twelve; records for notes `from` on.
+	var i int32 = 0
+	for i < 12 {
+		dom.NewNode(nodes, dom.NkElement(), 0, 0)
+		i += 1
+	}
+	i = from
+	for i < 12 {
+		var r int32 = footnote.FnRecord(records, i, -1, i, 0, 0)
+		port.CellsSet(records, (r*footnote.FnRecordStride())+6, i+1)
+		i += 1
+	}
+	return 0
+}
+
+func fcResets(resets *port.Cells, pages int32, base int32, firstTo int32) int32 {
+	// Two cells a page for `pages` pages: page 0 resets to `first-to`
+	// (-1 none), page `base` to 0, no other.
+	var q int32 = 0
+	for q < pages {
+		if (q == 0) && (firstTo >= 0) {
+			port.CellsPush(resets, 1)
+			port.CellsPush(resets, firstTo)
+		} else if q == base {
+			port.CellsPush(resets, 1)
+			port.CellsPush(resets, 0)
+		} else {
+			port.CellsPush(resets, 0)
+			port.CellsPush(resets, 0)
+		}
+		q += 1
+	}
+	return 0
+}
+
+func fcWhole(note int32) int32 {
+	// One render's number of `note`.
+	var nodes *port.Cells = port.NewCells()
+	var records *port.Cells = port.NewCells()
+	var called *port.Cells = port.NewCells()
+	var resets *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var i int32 = 0
+	fcNotes(nodes, records, 0)
+	for i < 12 {
+		port.CellsPush(called, fcCalls(i))
+		i += 1
+	}
+	fcResets(resets, 9, 4, 10)
+	pageref.XpFootnoteValues(nodes, port.NewCells(), records, called, resets, out)
+	return port.CellsAt(out, note)
+}
+
+func fcWindow(edge int32, note int32, carried int32) int32 {
+	// The document cut before page `edge`: the first window is pages
+	// 0 .. edge - 1 and carries the counter to `edge`; the second has a
+	// predecessor on its pages 0 and 1 (its page 0 resetting to 10, page 1
+	// to 99), is anchored at its page 2 = the document's `edge`, and holds
+	// the notes called from `edge` on. Its number of `note`, from the
+	// carried counter (`carried` 1) or none.
+	var nodes *port.Cells = port.NewCells()
+	var records *port.Cells = port.NewCells()
+	var called *port.Cells = port.NewCells()
+	var resets *port.Cells = port.NewCells()
+	var carry *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var i int32 = 0
+	var first int32 = 12
+	fcNotes(nodes, records, 0)
+	for i < 12 {
+		port.CellsPush(called, fcCalls(i))
+		i += 1
+	}
+	fcResets(resets, 9, 4, 10)
+	pageref.XpFootnoteCarry(nodes, port.NewCells(), records, called, resets, port.NewCells(), 0, 0, edge, carry)
+	if carried == 0 {
+		port.CellsSet(carry, 0, 0)
+	}
+	i = 0
+	for i < 12 {
+		if (first == 12) && (fcCalls(i) >= edge) {
+			first = i
+		}
+		i += 1
+	}
+	var n2 *port.Cells = port.NewCells()
+	var r2 *port.Cells = port.NewCells()
+	var c2 *port.Cells = port.NewCells()
+	var s2 *port.Cells = port.NewCells()
+	var q int32 = 0
+	fcNotes(n2, r2, first)
+	i = first
+	for i < 12 {
+		port.CellsPush(c2, (fcCalls(i)-edge)+2)
+		i += 1
+	}
+	// The window's pages: 0 and 1 its predecessor's, 2 on the document's
+	// `edge` on, with the document's page-4 reset where it falls.
+	for q < 10 {
+		if q == 0 {
+			port.CellsPush(s2, 1)
+			port.CellsPush(s2, 10)
+		} else if q == 1 {
+			port.CellsPush(s2, 1)
+			port.CellsPush(s2, 99)
+		} else if ((q - 2) + edge) == 4 {
+			port.CellsPush(s2, 1)
+			port.CellsPush(s2, 0)
+		} else {
+			port.CellsPush(s2, 0)
+			port.CellsPush(s2, 0)
+		}
+		q += 1
+	}
+	pageref.XpFootnoteValuesFrom(n2, port.NewCells(), r2, c2, s2, carry, 0, 2, out)
+	return port.CellsAt(out, note)
+}
+
+func TestTheFootnoteCounterCrossesACutAsOneRenderNumbers(t *testing.T) {
+	port.AssertEq(t, fcWhole(0), 11, "the first page resets to 10")
+	port.AssertEq(t, fcWhole(3), 14, "and the count runs on")
+	port.AssertEq(t, fcWhole(6), 17, "to page 3")
+	port.AssertEq(t, fcWhole(7), 1, "page 4 resets to 0, read by the next call")
+	port.AssertEq(t, fcWhole(11), 5, "and runs on")
+	var note int32 = 3
+	for note < 12 {
+		port.AssertEq(t, fcWindow(2, note, 1), fcWhole(note), "cut before page 2: every later note as the whole")
+		note += 1
+	}
+	var later int32 = 7
+	for later < 12 {
+		port.AssertEq(t, fcWindow(5, later, 1), fcWhole(later), "cut before page 5: page 4's reset carried")
+		later += 1
+	}
+	port.AssertEq(t, fcWindow(2, 3, 0), 100, "with nothing carried its predecessor's pages reset it")
+}
+
+func TestTheCarriedCounterWithNoNoteYetKeepsTheResets(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var records *port.Cells = port.NewCells()
+	var called *port.Cells = port.NewCells()
+	var resets *port.Cells = port.NewCells()
+	var carry *port.Cells = port.NewCells()
+	var i int32 = 0
+	fcNotes(nodes, records, 0)
+	for i < 12 {
+		port.CellsPush(called, fcCalls(i))
+		i += 1
+	}
+	fcResets(resets, 9, 4, 10)
+	pageref.XpFootnoteCarry(nodes, port.NewCells(), records, called, resets, port.NewCells(), 0, 0, 0, carry)
+	port.AssertEq(t, port.CellsAt(carry, 0), 0, "an edge at the anchor: the anchor's own state, none")
+	port.CellsDrop(carry, 0)
+	i = 0
+	for i < 12 {
+		port.CellsSet(called, i, fcCalls(i)+5)
+		i += 1
+	}
+	pageref.XpFootnoteCarry(nodes, port.NewCells(), records, called, resets, port.NewCells(), 0, 0, 2, carry)
+	port.AssertEq(t, port.CellsAt(carry, 0), 2, "no note before the edge")
+	port.AssertEq(t, port.CellsAt(carry, 3), 1, "the first page's reset waits")
+	port.AssertEq(t, port.CellsAt(carry, 4), 10, "to 10")
+}
+
+func TestRoundZeroReadsNoCarriedCounter(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var records *port.Cells = port.NewCells()
+	var called *port.Cells = port.NewCells()
+	var carry *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var i int32 = 0
+	fcNotes(nodes, records, 0)
+	for i < 12 {
+		port.CellsPush(called, -1)
+		i += 1
+	}
+	port.CellsPush(carry, 1)
+	port.CellsPush(carry, 50)
+	port.CellsPush(carry, 3)
+	port.CellsPush(carry, 1)
+	port.CellsPush(carry, 0)
+	pageref.XpFootnoteValuesFrom(nodes, port.NewCells(), records, called, port.NewCells(), carry, 0, 2, out)
+	port.AssertEq(t, port.CellsAt(out, 4), 5, "no call accepted yet: the document's value")
 }

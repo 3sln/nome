@@ -1,0 +1,16 @@
+loop	block/footnotes	admitted=true	windows1=42	windows2=27	equal=true,true	routed=true	
+loop	block/footnotes-full	admitted=true	windows1=20	windows2=15	equal=true,true	routed=true	
+loop	block/footnotes-reset	admitted=true	windows1=41	windows2=26	equal=true,true	routed=true	
+loop	block/footnotes-first	admitted=true	windows1=42	windows2=27	equal=false,false	routed=true	
+loop	block/footnotes-policy	admitted=true	windows1=44	windows2=26	equal=true,true	routed=true	
+FAIL block/footnotes-first: the 1-page windows' PDF is not Render's
+FAIL block/footnotes-first: the 2-page windows' PDF is not Render's
+exit status 1
+loop-rust	block/footnotes	admitted=true	windows1=42	windows2=27	equal=true,true	routed=true	
+loop-rust	block/footnotes-full	admitted=true	windows1=20	windows2=15	equal=true,true	routed=true	
+loop-rust	block/footnotes-reset	admitted=true	windows1=41	windows2=26	equal=true,true	routed=true	
+loop-rust	block/footnotes-first	admitted=true	windows1=42	windows2=27	equal=false,false	routed=true	
+FAIL rust block/footnotes-first: the 1-page windows' PDF is not render's
+FAIL rust block/footnotes-first: the 2-page windows' PDF is not render's
+loop-rust	block/footnotes-policy	admitted=true	windows1=44	windows2=26	equal=true,true	routed=true	
+exit 1

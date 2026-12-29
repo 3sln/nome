@@ -443,7 +443,111 @@ pub fn xp_page_index(boxes: &mut crate::port::Cells, state: &mut crate::port::Ce
     }
     return visited;
 }
-pub fn xp_footnote_values(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, records: &mut crate::port::Cells, called: &mut crate::port::Cells, resets: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn xp_footnote_core(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, records: &mut crate::port::Cells, called: &mut crate::port::Cells, resets: &mut crate::port::Cells, carry: &mut crate::port::Cells, at: i32, anchor: i32, edge: i32, mut out: &mut crate::port::Cells, mut exit: &mut crate::port::Cells) -> i32 {
+    // `xp-footnote-values` from a carried state, over the records whose
+    // call is before page `edge` (every one where `edge` is -1). `exit`
+    // gets the state after them: started, the running value, the previous
+    // document value, the last call's page, and the carried reset not yet
+    // read (whether, and to).
+    let n: i32 = fn_record_count(records);
+    let mut i: i32 = 0;
+    let mut run: i32 = 0;
+    let mut prev: i32 = 0;
+    let mut page: i32 = -1;
+    let mut mode: i32 = 0;
+    let mut started: i32 = 0;
+    let mut creset: i32 = 0;
+    let mut cto: i32 = 0;
+    if (at >= 0) && ((at + 4) < crate::port::cells_len(carry)) {
+        mode = crate::port::cells_at(carry, at);
+    }
+    if (n > 0) && (crate::port::cells_len(called) < 1) {
+        mode = 0;
+    }
+    if (n > 0) && (crate::port::cells_len(called) >= 1) {
+        if crate::port::cells_at(called, 0) < 0 {
+            mode = 0;
+        }
+    }
+    if mode > 0 {
+        creset = crate::port::cells_at(carry, at + 3);
+        cto = crate::port::cells_at(carry, at + 4);
+        page = anchor - 1;
+    }
+    if mode == 1 {
+        run = crate::port::cells_at(carry, at + 1);
+        prev = crate::port::cells_at(carry, at + 2);
+        started = 1;
+    }
+    while i < n {
+        let el: i32 = fn_record_at(records, i, 1);
+        let v: i32 = fn_record_at(records, i, 6);
+        let anchor_node: i32 = fn_record_at(records, i, 2);
+        let mut inc: i32 = 1;
+        let mut p: i32 = -1;
+        let mut reset: i32 = 0;
+        let mut to: i32 = 0;
+        let mut take: i32 = 1;
+        if anchor_node >= 0 {
+            inc = crate::port::cells_at(text, node_at(nodes, anchor_node, nf_start()) + 7);
+        }
+        if i < crate::port::cells_len(called) {
+            p = crate::port::cells_at(called, i);
+        }
+        if (edge >= 0) && (p >= edge) {
+            take = 0;
+        }
+        if (mode > 0) && (p < anchor) {
+            take = 0;
+        }
+        if take == 1 {
+            if started == 0 {
+                run = v - inc;
+                prev = v - inc;
+                started = 1;
+            }
+            if creset == 1 {
+                reset = 1;
+                to = cto;
+                creset = 0;
+            }
+            if p > page {
+                let mut q: i32 = page + 1;
+                while q <= p {
+                    if ((q * 2) + 1) < crate::port::cells_len(resets) {
+                        if crate::port::cells_at(resets, q * 2) == 1 {
+                            reset = 1;
+                            to = crate::port::cells_at(resets, (q * 2) + 1);
+                        }
+                    }
+                    q += 1;
+                }
+                page = p;
+            }
+            if reset == 1 {
+                run = to + inc;
+            } else if v != (prev + inc) {
+                run = v;
+            } else {
+                run += inc;
+            }
+            prev = v;
+            if (el >= 0) && (el < crate::port::cells_len(out)) {
+                crate::port::cells_set(out, el, run);
+            }
+        }
+        i += 1;
+    }
+    crate::port::cells_drop(exit, 0);
+    crate::port::cells_push(exit, started);
+    crate::port::cells_push(exit, run);
+    crate::port::cells_push(exit, prev);
+    crate::port::cells_push(exit, page);
+    crate::port::cells_push(exit, creset);
+    crate::port::cells_push(exit, cto);
+    return n;
+}
+pub fn xp_footnote_values_from(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, records: &mut crate::port::Cells, called: &mut crate::port::Cells, resets: &mut crate::port::Cells, carry: &mut crate::port::Cells, at: i32, anchor: i32, mut out: &mut crate::port::Cells) -> i32 {
     // `out`, a cell per node: each note's number. `called` is the page
     // each record's call was accepted on (-1 for none yet), `resets`
     // `mg-footnote-resets`' two cells a page. Walking the notes in
@@ -452,59 +556,69 @@ pub fn xp_footnote_values(nodes: &mut crate::port::Cells, text: &mut crate::port
     // restarts at the last such reset; otherwise it continues, and an
     // element's own reset or set of `footnote` between two notes (the
     // document value not the previous one plus the note's increment)
-    // takes the document's value. Then the note's own increment.
+    // takes the document's value. Then the note's own increment. D1925:
+    // from the state carried at `at` into a window anchored at `anchor`.
     crate::port::cells_drop(out, 0);
     crate::port::cells_fill(out, node_count(nodes), 0);
-    let n: i32 = fn_record_count(records);
-    let mut i: i32 = 0;
-    let mut run: i32 = 0;
-    let mut prev: i32 = 0;
-    let mut page: i32 = -1;
-    while i < n {
-        let el: i32 = fn_record_at(records, i, 1);
-        let v: i32 = fn_record_at(records, i, 6);
-        let anchor: i32 = fn_record_at(records, i, 2);
-        let mut inc: i32 = 1;
-        let mut p: i32 = -1;
-        let mut reset: i32 = 0;
-        let mut to: i32 = 0;
-        if anchor >= 0 {
-            inc = crate::port::cells_at(text, node_at(nodes, anchor, nf_start()) + 7);
-        }
-        if i < crate::port::cells_len(called) {
-            p = crate::port::cells_at(called, i);
-        }
-        if i == 0 {
-            run = v - inc;
-            prev = v - inc;
-        }
-        if p > page {
-            let mut q: i32 = page + 1;
-            while q <= p {
-                if ((q * 2) + 1) < crate::port::cells_len(resets) {
-                    if crate::port::cells_at(resets, q * 2) == 1 {
-                        reset = 1;
-                        to = crate::port::cells_at(resets, (q * 2) + 1);
-                    }
-                }
-                q += 1;
-            }
-            page = p;
-        }
-        if reset == 1 {
-            run = to + inc;
-        } else if v != (prev + inc) {
-            run = v;
-        } else {
-            run += inc;
-        }
-        prev = v;
-        if (el >= 0) && (el < crate::port::cells_len(out)) {
-            crate::port::cells_set(out, el, run);
-        }
-        i += 1;
+    let exit: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    return xp_footnote_core(nodes, text, records, called, resets, carry, at, anchor, -1, out, exit);
+}
+pub fn xp_footnote_values(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, records: &mut crate::port::Cells, called: &mut crate::port::Cells, resets: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // `xp-footnote-values-from` with nothing carried: one render's.
+    return xp_footnote_values_from(nodes, text, records, called, resets, &mut crate::port::Cells::new(), 0, 0, out);
+}
+pub fn xp_footnote_carry(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, records: &mut crate::port::Cells, called: &mut crate::port::Cells, resets: &mut crate::port::Cells, carry: &mut crate::port::Cells, at: i32, anchor: i32, edge: i32, mut dst: &mut crate::port::Cells) -> i32 {
+    // D1925: the counter's state at page `edge` (the next window's anchor),
+    // the window's own anchor at `anchor` with `carry` at `at`, into
+    // `dst`'s five cells: the notes called before it, then a
+    // reset on a page after the last of those calls (or the anchor) and
+    // before `edge`. An `edge` at or before the anchor is the anchor's
+    // own state.
+    crate::port::cells_drop(dst, 0);
+    let vals: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let exit: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut mode: i32 = 0;
+    let mut c: i32 = 0;
+    if (at >= 0) && ((at + 4) < crate::port::cells_len(carry)) {
+        mode = crate::port::cells_at(carry, at);
     }
-    return n;
+    if edge <= anchor {
+        while c < 5 {
+            if mode > 0 {
+                crate::port::cells_push(dst, crate::port::cells_at(carry, at + c));
+            } else {
+                crate::port::cells_push(dst, 0);
+            }
+            c += 1;
+        }
+        return 0;
+    }
+    crate::port::cells_fill(vals, node_count(nodes), 0);
+    xp_footnote_core(nodes, text, records, called, resets, carry, at, anchor, edge, vals, exit);
+    let started: i32 = crate::port::cells_at(exit, 0);
+    let page: i32 = crate::port::cells_at(exit, 3);
+    let mut reset: i32 = crate::port::cells_at(exit, 4);
+    let mut to: i32 = crate::port::cells_at(exit, 5);
+    let mut q: i32 = page + 1;
+    while q < edge {
+        if ((q * 2) + 1) < crate::port::cells_len(resets) {
+            if crate::port::cells_at(resets, q * 2) == 1 {
+                reset = 1;
+                to = crate::port::cells_at(resets, (q * 2) + 1);
+            }
+        }
+        q += 1;
+    }
+    if started == 1 {
+        crate::port::cells_push(dst, 1);
+    } else {
+        crate::port::cells_push(dst, 2);
+    }
+    crate::port::cells_push(dst, crate::port::cells_at(exit, 1));
+    crate::port::cells_push(dst, crate::port::cells_at(exit, 2));
+    crate::port::cells_push(dst, reset);
+    crate::port::cells_push(dst, to);
+    return 0;
 }
 pub(crate) fn xp_write(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, plan: &mut crate::port::Cells, at: i32, pgc: &mut crate::port::Cells, pages: i32, index: &mut crate::port::Cells, gcx: &mut crate::port::Cells, fvals: &mut crate::port::Cells, mut cps: &mut crate::port::Cells, mut raw: &mut crate::port::Cells, mut wmap: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(cps, 0);

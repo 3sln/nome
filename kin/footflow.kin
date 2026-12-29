@@ -52,7 +52,7 @@
                                 rd-lead-blanks rd-table-blank-before rd-place-out
                                 rd-token-pages rd-out-pages]]
             [nome.breaks :refer [bk-type-page]]
-            [nome.pull :refer [pl-token-push pl-token-floats pl-base-anchor pl-base-in pl-spine-path pl-groups-anchor pl-groups-out]]
+            [nome.pull :refer [pl-token-push pl-token-floats pl-token-notes pl-base-anchor pl-base-in pl-spine-path pl-groups-anchor pl-groups-out]]
             [nome.sizing :refer [sz-auto sz-is-auto sz-no-max]]
             [nome.lu :refer [lu-none lu-max lu-min lu-scale]]
             [nome.limits :refer [lk-pages lk-work lk-bound lk-work-charge]]
@@ -1001,6 +1001,7 @@
         ^Cells found (new-cells) ^Cells call-ends (new-cells)
         ^Cells cache (new-cells) ^Cells bodies (new-cells) ^Cells children (new-cells)
         ^:mut ^I32 pending 0 ^:mut ^I32 policy 0
+        ^:mut ^I32 rec-open 0 ^:mut ^I32 note-partial 0
         ^Cells main-model (new-cells) ^:mut ^I32 model-width -1 ^:mut ^I32 model-height -1 ^:mut ^I32 capped 0
         ^Cells geo0 (new-cells) ^Cells geo1 (new-cells) ^Cells geo2 (new-cells)
         ^Cells geokeys (new-cells) ^:mut ^I32 georr 0
@@ -1322,7 +1323,8 @@
                             (if (< watched-grid -1)
                               (do (set lastrec (cells-len splits))
                                   (pl-token-push boxes kids lines tokens brk (- -2 watched-grid) (+ page 1) splits)
-                                  (pl-token-floats boxes kids lines tokens (- -2 watched-grid) splits)))
+                                  (pl-token-floats boxes kids lines tokens (- -2 watched-grid) splits)
+                                  (set rec-open 1)))
                             (if (== tracks 0)
                               (rd-pend-summary frags tokens boxes kids mark root tlog transformed))
                             (if (and (== transformed 0) (== borrow 0))
@@ -1403,14 +1405,33 @@
               (rd-tokens frags ntokens nprev mark (bx-count boxes))
               (set nprev mark)
               (if (== (fr-is-complete frags f) 1)
-                (set from (+ from 1))
+                (do (set from (+ from 1)) (set note-partial 0))
                 (do (fl-cache-advance cache from)
+                    (set note-partial 1)
                     (set partial 1)))
               (set remaining (- remaining 1))))))
         (set i before)
         (while (< i from)
           (do (if (>= (cells-at called i) 0) (set pending (- pending 1)))
               (set i (+ i 1))))
+        (comment "EW7 (e) (D1924): the page's record ends with the footnote queue")
+        (comment "the next page starts with (`pl-token-notes`): the called notes")
+        (comment "not placed whole, and where the first of them resumes -- its")
+        (comment "body's token cell and consumed size, or in the shared paragraph")
+        (comment "of inline notes its text cursor and state.")
+        (if (== rec-open 1)
+          (let [^:mut ^I32 ncell 0 ^:mut ^I32 nused 0]
+            (if (and (> pending 0) (< from n))
+              (if (== shared 1)
+                (let [^I32 nel (fn-record-at records from 1)]
+                  (if (and (>= nel 0) (< nel (cells-len cursor)))
+                    (do (set ncell (cells-at cursor nel)) (set nused (cells-at fstate nel)))))
+                (if (== note-partial 1)
+                  (let [^I32 nb (fn-record-at records from 3)]
+                    (set ncell (bl-token-at ntokens nb))
+                    (set nused (bl-consumed-at ntokens boxes nb))))))
+            (pl-token-notes pending note-partial ncell nused splits)
+            (set rec-open 0)))
         (if (> (cells-len pagefrags) (cells-at gas 3))
           (limit-breach (lk-pages) (cells-len pagefrags)))
         (if (== done 0)

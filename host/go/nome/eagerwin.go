@@ -564,6 +564,9 @@ func (d *Document) ewBits(e *Engine, el int32, forward bool, rows map[string]int
 	case "", "none":
 	case "left", "right", "inline-start", "inline-end":
 		b |= eagerwin.EbFloat()
+	case "footnote":
+		// EW7 (e) (D1924): a footnote is its own bit, carried in a unit.
+		b |= eagerwin.EbFootnote()
 	default:
 		b |= eagerwin.EbPageFloat()
 	}

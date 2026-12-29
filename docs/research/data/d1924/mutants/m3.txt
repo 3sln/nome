@@ -1,0 +1,6 @@
+  FAIL go
+    --- FAIL: TestTheFootnoteQueueIsACountAndWhereItsFirstResumes (0.00s)
+    FAIL
+    FAIL	nome/ewlooptest	1.525s
+    FAIL
+exit 1

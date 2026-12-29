@@ -23,7 +23,8 @@
 ;; And the page-margin boxes' tape (D1110), from the cascade's `@page`
 ;; candidates and kept texts, appended to the page geometry rows `geo`.
 (ns nome.projloop
-  (:require [nome.pull :refer [pl-subtree-marked pl-measure pl-pages pl-phase pl-layout-feedback pl-watched pl-named pl-plain-cut pl-plain-force pl-held pl-page-base pl-base-check pl-prog pl-doc-prog]] [nome.formlayout :refer [fl-resolve]]
+  (:require [nome.pull :refer [pl-subtree-marked pl-measure pl-pages pl-phase pl-layout-feedback pl-watched pl-named pl-plain-cut pl-plain-force pl-held pl-page-base pl-base-check pl-prog pl-doc-prog
+                                 pl-anchor-box pl-next-anchor-box]] [nome.formlayout :refer [fl-resolve]]
             [nome.fragment :refer [fr-sliced-count fr-box-state fr-is-complete fr-band-out]]
             [nome.stickyposition :refer [sp-resolve]]
             [nome.modelmeta :refer [mm-row-count]]
@@ -76,7 +77,7 @@
             [nome.footarea :refer [fa-style fa-tape]]
             [nome.footpara :refer [fp-tapes]]
             [nome.footpayload :refer [fpd-marker fpd-frame-view fpd-frames fpd-frame-stride]]
-            [nome.footnote :refer [fn-record-count]]
+            [nome.footnote :refer [fn-record-count fn-record-at fn-record fn-record-stride fn-display-block]]
             [nome.blocklayout :refer [bm-resolve-blocks bm-resolve-blocks-keep bm-complete-fragment-edges bm-atomic-pct-blocks]]
             [nome.tabledata :refer [td-slot]]
             [nome.tablelayout :refer [tl-prepare tl-widths]]
@@ -101,7 +102,7 @@
             [nome.margin :refer [mg-page-sheeting mg-page-bg-images mg-page-backgrounds mg-page-borders mg-pass mg-held-pass mg-carry-out mg-page-counters mg-page-counters-frames mg-footnote-resets
                                  mg-page-counter-values]]
             [nome.pageref :refer [xp-begin-indexed xp-count xp-prepare xp-apply-plan xp-end
-                                  xp-footnote-values]]
+                                  xp-footnote-values xp-footnote-values-from xp-footnote-carry]]
             [nome.pagesel :refer [pm-nth-conds pm-cond-unblank]]
             [nome.pagectx :refer [pcx-held-margin-marker pcx-geo-stride pcx-geo-area-width pcx-geo-area-height pcx-geo-area-left pcx-geo-area-top pcx-geo-box-width pcx-geo-box-height
                                   pcx-geo-inline-field pcx-geo-room-field
@@ -2003,20 +2004,49 @@
           (set b (+ b 1)))))
   (return 1))
 
-(defn ^I32 pj-window-ok [^Cells boxes ^Cells model ^Cells rows ^Cells shapes ^Cells xsave
-                         ^Cells notes ^Cells pabs ^Cells pfixed ^I32 flow ^I32 pvary]
+(defn ^I32 pj-plan-notes [^Cells plan]
+  (comment "D1925: 1 when every page-reference plan row is a footnote's number")
+  (comment "(kind 4) or resolves to nothing (-1).")
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len plan))
+      (let [^I32 kind (cells-at plan i)]
+        (if (and (!= kind 4) (!= kind -1)) (return 0))
+        (set i (+ i 3)))))
+  (return 1))
+
+(defn ^I32 pj-window-ok [^Cells boxes ^Cells facts ^Cells model ^Cells rows ^Cells shapes ^Cells xsave
+                         ^Cells xplan ^Cells notes ^Cells pabs ^Cells pfixed ^I32 flow ^I32 pvary]
   (comment "EW7 (c) (D1908): what a block window's projection takes --")
   (comment "`pj-text-final-ok`'s answer, but in-flow floats are no refusal: a")
   (comment "window with floats answers 2 and lays out its own rounds (the")
   (comment "bands a float makes are its page's, css-break-3 5.1, and a float")
   (comment "pushes forward only), every text pass marking the window's body")
   (comment "glyphs (cell 14); an atomic inline still answers -9.")
+  (comment "EW7 (e) (D1924): and so does a window with footnotes (-5): the")
+  (comment "notes a page calls take room from its own area, and a cut is taken")
+  (comment "only where the next window reaches the same queue (`pl-token-notes`).")
+  (comment "D1925: and one whose page references (-4) are all its notes'")
+  (comment "numbers under a page-context reset (`xp-plan-item`'s kind 4), which")
+  (comment "it numbers from the counter carried in (`xp-footnote-values-from`).")
   (let [^I32 ok (pj-text-final-ok boxes model rows shapes xsave notes pabs pfixed flow pvary)]
-    (if (!= ok -8) (return ok))
+    (if (and (!= ok -8) (and (!= ok -5) (!= ok -4))) (return ok))
+    (if (and (> (xp-count xsave) 0) (== (pj-plan-notes xplan) 0)) (return -4))
+    (comment "An inline or compact note is laid out in the area's shared")
+    (comment "paragraph, whose glyph pairs follow every body pair in one render's")
+    (comment "map (`funi`), not a window's: still -5.")
+    (let [^:mut ^I32 i 0]
+      (while (< i (fn-record-count notes))
+        (do (if (!= (fn-record-at notes i 5) (fn-display-block)) (return -5))
+            (set i (+ i 1)))))
+    (if (or (> (cells-len pabs) 0) (> (cells-len pfixed) 0)) (return -6))
+    (if (> (ut-sparse-count rows (us-float-reference)) 0) (return -7))
+    (comment "A note's body is an inline flow root where it is called, out of")
+    (comment "the flow (`fl-init`'s flow 2, a dropped predecessor's too): no")
+    (comment "atomic inline of the lines.")
     (let [^:mut ^I32 b 0]
       (while (< b (bx-count boxes))
         (do (if (and (== (bx-at boxes b (bf-outer)) (ot-inline))
-                     (!= (bx-at boxes b (bf-inner)) (it-flow)))
+                     (and (!= (bx-at boxes b (bf-inner)) (it-flow)) (!= (af-at facts b (af-flow)) 2)))
               (return -9))
             (set b (+ b 1)))))
     (return 2)))
@@ -2038,6 +2068,40 @@
           (set b (+ b 1))))
     (cells-set out nb floated)
     (return floated)))
+
+(defn ^I32 pj-notes-from [^Cells boxes ^Cells cursor-state ^:mut ^Cells notes]
+  (comment "EW7 (e) (D1924): A BLOCK WINDOW DROPS ITS CARRIED PREDECESSOR'S")
+  (comment "NOTES. The predecessor is laid out only so that the anchored unit")
+  (comment "starts a page after the break the whole render had there (D1905); its")
+  (comment "pages are not kept, and they are not the document's (it starts at a")
+  (comment "page's top), so its notes could still wait for room on the anchor's")
+  (comment "page where the whole render's had none (the anchor is an edge only")
+  (comment "where the queue is empty, `pl-token-notes`). Its note bodies stay out")
+  (comment "of the flow, unplaced. Answers how many notes were dropped.")
+  (let [^I32 live (pl-anchor-box cursor-state boxes)]
+    (if (< live 0) (return 0))
+    (let [^I32 r0 (bx-rank boxes live) ^I32 n (fn-record-count notes) ^Cells kept (new-cells)
+          ^:mut ^I32 i 0 ^:mut ^I32 dropped 0]
+      (while (< i n)
+        (do (if (>= (bx-rank boxes (fn-record-at notes i 3)) r0)
+              (let [^I32 rec (fn-record kept (fn-record-at notes i 1) (fn-record-at notes i 2)
+                                        (fn-record-at notes i 3) (fn-record-at notes i 4)
+                                        (fn-record-at notes i 5))]
+                (cells-set kept (+ (* rec (fn-record-stride)) 6) (fn-record-at notes i 6)))
+              (set dropped (+ dropped 1)))
+            (set i (+ i 1))))
+      (if (> dropped 0)
+        (do (cells-drop notes 0) (cells-append notes kept 0 (cells-len kept))))
+      (return dropped))))
+
+(defn ^I32 pj-anchor-page [^Cells boxes ^Cells cursor-state ^Cells state]
+  (comment "D1925: the page a block window's anchored unit starts on (0 where")
+  (comment "it has none).")
+  (let [^I32 live (pl-anchor-box cursor-state boxes)]
+    (if (and (>= live 0) (< live (cells-len state)))
+      (let [^I32 pg (cells-at state live)]
+        (if (>= pg 0) (return pg)))))
+  (return 0))
 
 (defn ^I32 pj-window-floats [^Cells boxes ^Cells model]
   (comment "1 when a window's boxes hold an in-flow float (`pj-window-ok`'s 2).")
@@ -2379,6 +2443,8 @@
                                   notes ptext pnames pused pcache pgroups geo broot
                                   inline first-room next-room mode dir root carry
                                   (pl-named cursor-state)))
+    (comment "EW7 (e) (D1924): a block window's carried predecessor's notes go.")
+    (pj-notes-from boxes cursor-state notes)
     (if (> (cells-len pcache) 0) (set flow 1))
     (let [^I32 prog (rd-projection-progression brk broot mode dir)]
       (if (== flow 1)
@@ -2550,7 +2616,7 @@
           (if (== flow 1) (set tracks (+ (+ flexed gridded) gridflexed)))
           (let [^:mut ^I32 tabled 0]
             (if (> (cells-len cursor-state) 0)
-              (let [^I32 ok (pj-window-ok boxes model rows shapes xsave notes pabs pfixed flow pvary)]
+              (let [^I32 ok (pj-window-ok boxes facts model rows shapes xsave xplan notes pabs pfixed flow pvary)]
                 (if (== (pl-measure cursor-state summary boxes kids model intr brk ok) 1)
                   (do (xp-end nodes text xsave) (return 0)))))
             (if (> tables 0) (set tabled (tl-widths boxes kids facts intr broot inline dir model)))
@@ -2788,7 +2854,10 @@
                 (if (> (fn-record-count notes) 0)
                   (do (mg-footnote-resets cpg cdt cdx cdb pview (cells-len pagefrags)
                                           (rd-projection-progression brk broot mode dir) fresets)
-                      (xp-footnote-values nodes text notes fcalled fresets fvals)))
+                      (comment "D1925: a block window numbers from the counter carried in.")
+                      (let [^I32 fanchor (pj-anchor-page boxes cursor-state state)]
+                        (xp-footnote-values-from nodes text notes fcalled fresets cursor-state 97
+                                                 fanchor fvals))))
                 (set xchanged (xp-apply-plan boxes kids nodes text xsave xplan xup state
                                     xpgc (cells-len pagefrags) tdirty fanchors gcx fvals))))
           (if (== width 0)
@@ -2934,7 +3003,13 @@
     (if (> (cells-len cursor-state) 0)
       (do (comment "EW7 (c) (D1908): a window with floats lays out its own rounds")
           (comment "(`pj-window-ok`), its body glyphs marked by every text pass.")
-          (if (or (and (or (!= layouts 1) (== text-final 0)) (== (pj-window-floats boxes model) 0))
+          (comment "EW7 (e) (D1924): and a window with footnotes, or with the calls")
+          (comment "of its carried predecessor's notes only (dropped, `pj-notes-from`,")
+          (comment "their numbers page references by a page context's reset).")
+          (if (or (and (or (!= layouts 1) (== text-final 0))
+                       (and (== (pj-window-floats boxes model) 0)
+                            (and (== (fn-record-count notes) 0)
+                                 (or (== (xp-count xsave) 0) (== (pj-plan-notes xplan) 0)))))
                   (or (> tracks 0) (or (> final-missed 0) (> (tf-missing-listed tmemo) 0))))
             (do (cells-set cursor-state 8 (pl-layout-feedback)) (return 0)))
           (let [^Cells lbox (new-cells)]
@@ -2944,6 +3019,15 @@
           (comment "EW7 (b) (D1918): the page base was set where the window's")
           (comment "anchored unit starts, and no page reads a side from insets.")
           (if (== (pl-base-check cursor-state pbase (cells-len pinsets)) 0) (return 0))
+          (comment "EW7 (e) (D1925): the footnote counter's state at the next")
+          (comment "window's anchor (cells 102-106, moved down by the commit).")
+          (let [^I32 nbox (pl-next-anchor-box cursor-state boxes)
+                ^I32 own (pj-anchor-page boxes cursor-state out) ^Cells fexit (new-cells)]
+            (if (and (>= nbox 0) (< nbox (cells-len out)))
+              (let [^I32 nedge (cells-at out nbox) ^:mut ^I32 fc 0]
+                (xp-footnote-carry nodes text notes fcalled fresets cursor-state 97 own nedge fexit)
+                (while (< fc 5)
+                  (let [^I32 fv (cells-at fexit fc)] (cells-set cursor-state (+ 102 fc) fv) (set fc (+ fc 1)))))))
           (comment "EW7 (a) (D1899): the named strings' exit values at the window's")
           (comment "last committed page, which enter the next window (`mg-carry-out`).")
           (mg-carry-out boxes kids nodes attrs text gcx t rows out (cells-len pagefrags) tsparse

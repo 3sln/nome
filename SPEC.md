@@ -837,9 +837,28 @@ tree made must be numbered after everything that outlives it.
   (`pl-groups-out`) and the next takes them at its anchor
   (`pl-groups-anchor`). A window that does not find its anchor's page, or
   whose pages take page insets by side (`nome-inset-inside`/`-outside`),
-  declines (`pl-base-missed`, `pl-insets-refused`). `counter(pages)`
+  declines (`pl-base-missed`, `pl-insets-refused`). FOOTNOTES ACROSS A CUT
+  (EW7 (e), D1924, D1925): a footnote (`float: footnote`) in a unit is no
+  reason (`er-footnote`, apart from the page floats' `er-page-float` since
+  D1924); one in the skeleton is. Each page's token also records the
+  footnote queue the page starts with (`pl-token-notes`, `nome.pull`): the
+  called notes not yet placed whole -- deferred because the area is full or
+  a policy moved them, or split with their rest to come -- and a digest of
+  where the first of them resumes (split or not, its body's token cell and
+  consumed size). A page that a unit starts whole with a note waiting is no
+  edge: a cut there is a cut inside, replayed from an edge where the queue
+  is empty, and the next window must reach the carried queue with the rest
+  of the token. A window drops its carried predecessor's notes
+  (`pj-notes-from`, `nome.projloop`), lays out its own rounds
+  (`pj-window-ok`), and numbers its notes from the footnote counter's state
+  the window before it carried to its anchor (`xp-footnote-carry`,
+  `xp-footnote-values-from`, `nome.pageref`: the running value, the previous
+  note's document value, and a page-context reset of css-gcpm-3 2.5.2
+  between the last call and the anchor), its own pages from the anchor on.
+  An inline or compact note (the area's shared paragraph) keeps the
+  document whole (`pj-window-ok` -5). `counter(pages)`
   comes from the held pages (D1902, below) or, where they refuse, the count
-  pass. NAMED STRINGS ACROSS A CUT (EW7 (a), D1899):
+  pass; the held pages take footnotes. NAMED STRINGS ACROSS A CUT (EW7 (a), D1899):
   every pass carries one entry a name -- the whole document's exit value at
   the window's last committed page (`mg-carry-out`, `nome.margin`) -- into
   the next window, whose assignment table is that entry at page -1 and its

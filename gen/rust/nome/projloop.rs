@@ -2402,20 +2402,61 @@ pub(crate) fn pj_text_final_ok(boxes: &mut crate::port::Cells, model: &mut crate
     }
     return 1;
 }
-pub(crate) fn pj_window_ok(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, rows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, xsave: &mut crate::port::Cells, notes: &mut crate::port::Cells, pabs: &mut crate::port::Cells, pfixed: &mut crate::port::Cells, flow: i32, pvary: i32) -> i32 {
+pub(crate) fn pj_plan_notes(plan: &mut crate::port::Cells) -> i32 {
+    // D1925: 1 when every page-reference plan row is a footnote's number
+    // (kind 4) or resolves to nothing (-1).
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(plan) {
+        let kind: i32 = crate::port::cells_at(plan, i);
+        if (kind != 4) && (kind != -1) {
+            return 0;
+        }
+        i += 3;
+    }
+    return 1;
+}
+pub(crate) fn pj_window_ok(boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, rows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, xsave: &mut crate::port::Cells, xplan: &mut crate::port::Cells, notes: &mut crate::port::Cells, pabs: &mut crate::port::Cells, pfixed: &mut crate::port::Cells, flow: i32, pvary: i32) -> i32 {
     // EW7 (c) (D1908): what a block window's projection takes --
     // `pj-text-final-ok`'s answer, but in-flow floats are no refusal: a
     // window with floats answers 2 and lays out its own rounds (the
     // bands a float makes are its page's, css-break-3 5.1, and a float
     // pushes forward only), every text pass marking the window's body
     // glyphs (cell 14); an atomic inline still answers -9.
+    // EW7 (e) (D1924): and so does a window with footnotes (-5): the
+    // notes a page calls take room from its own area, and a cut is taken
+    // only where the next window reaches the same queue (`pl-token-notes`).
+    // D1925: and one whose page references (-4) are all its notes'
+    // numbers under a page-context reset (`xp-plan-item`'s kind 4), which
+    // it numbers from the counter carried in (`xp-footnote-values-from`).
     let ok: i32 = pj_text_final_ok(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary);
-    if ok != -8 {
+    if (ok != -8) && ((ok != -5) && (ok != -4)) {
         return ok;
     }
+    if (xp_count(xsave) > 0) && (pj_plan_notes(xplan) == 0) {
+        return -4;
+    }
+    // An inline or compact note is laid out in the area's shared
+    // paragraph, whose glyph pairs follow every body pair in one render's
+    // map (`funi`), not a window's: still -5.
+    let mut i: i32 = 0;
+    while i < fn_record_count(notes) {
+        if fn_record_at(notes, i, 5) != fn_display_block() {
+            return -5;
+        }
+        i += 1;
+    }
+    if (crate::port::cells_len(pabs) > 0) || (crate::port::cells_len(pfixed) > 0) {
+        return -6;
+    }
+    if ut_sparse_count(rows, us_float_reference()) > 0 {
+        return -7;
+    }
+    // A note's body is an inline flow root where it is called, out of
+    // the flow (`fl-init`'s flow 2, a dropped predecessor's too): no
+    // atomic inline of the lines.
     let mut b: i32 = 0;
     while b < bx_count(boxes) {
-        if (bx_at(boxes, b, bf_outer()) == ot_inline()) && (bx_at(boxes, b, bf_inner()) != it_flow()) {
+        if (bx_at(boxes, b, bf_outer()) == ot_inline()) && ((bx_at(boxes, b, bf_inner()) != it_flow()) && (af_at(facts, b, af_flow()) != 2)) {
             return -9;
         }
         b += 1;
@@ -2447,6 +2488,51 @@ pub(crate) fn pj_link_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::po
     }
     crate::port::cells_set(out, nb, floated);
     return floated;
+}
+pub(crate) fn pj_notes_from(boxes: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells, mut notes: &mut crate::port::Cells) -> i32 {
+    // EW7 (e) (D1924): A BLOCK WINDOW DROPS ITS CARRIED PREDECESSOR'S
+    // NOTES. The predecessor is laid out only so that the anchored unit
+    // starts a page after the break the whole render had there (D1905); its
+    // pages are not kept, and they are not the document's (it starts at a
+    // page's top), so its notes could still wait for room on the anchor's
+    // page where the whole render's had none (the anchor is an edge only
+    // where the queue is empty, `pl-token-notes`). Its note bodies stay out
+    // of the flow, unplaced. Answers how many notes were dropped.
+    let live: i32 = pl_anchor_box(cursor_state, boxes);
+    if live < 0 {
+        return 0;
+    }
+    let r0: i32 = bx_rank(boxes, live);
+    let n: i32 = fn_record_count(notes);
+    let kept: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let mut dropped: i32 = 0;
+    while i < n {
+        if bx_rank(boxes, fn_record_at(notes, i, 3)) >= r0 {
+            let rec: i32 = fn_record(kept, fn_record_at(notes, i, 1), fn_record_at(notes, i, 2), fn_record_at(notes, i, 3), fn_record_at(notes, i, 4), fn_record_at(notes, i, 5));
+            crate::port::cells_set(kept, (rec * fn_record_stride()) + 6, fn_record_at(notes, i, 6));
+        } else {
+            dropped += 1;
+        }
+        i += 1;
+    }
+    if dropped > 0 {
+        crate::port::cells_drop(notes, 0);
+        crate::port::cells_append(notes, kept, 0, crate::port::cells_len(kept));
+    }
+    return dropped;
+}
+pub(crate) fn pj_anchor_page(boxes: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells, state: &mut crate::port::Cells) -> i32 {
+    // D1925: the page a block window's anchored unit starts on (0 where
+    // it has none).
+    let live: i32 = pl_anchor_box(cursor_state, boxes);
+    if (live >= 0) && (live < crate::port::cells_len(state)) {
+        let pg: i32 = crate::port::cells_at(state, live);
+        if pg >= 0 {
+            return pg;
+        }
+    }
+    return 0;
 }
 pub(crate) fn pj_window_floats(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells) -> i32 {
     // 1 when a window's boxes hold an in-flow float (`pj-window-ok`'s 2).
@@ -2824,6 +2910,8 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         relem = bx_at(boxes, broot, bf_el());
     }
     pfirst = pj_page_geometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, pgroups, geo, broot, inline, first_room, next_room, mode, dir, root, carry, pl_named(cursor_state));
+    // EW7 (e) (D1924): a block window's carried predecessor's notes go.
+    pj_notes_from(boxes, cursor_state, notes);
     if crate::port::cells_len(pcache) > 0 {
         flow = 1;
     }
@@ -3001,7 +3089,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         }
         let mut tabled: i32 = 0;
         if crate::port::cells_len(cursor_state) > 0 {
-            let ok: i32 = pj_window_ok(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary);
+            let ok: i32 = pj_window_ok(boxes, facts, model, rows, shapes, xsave, xplan, notes, pabs, pfixed, flow, pvary);
             if pl_measure(cursor_state, summary, boxes, kids, model, intr, brk, ok) == 1 {
                 xp_end(nodes, text, xsave);
                 return 0;
@@ -3249,7 +3337,9 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             mg_page_counters_frames(cpg, cdt, cdx, cdb, pview, crate::port::cells_len(pagefrags), rd_projection_progression(brk, broot, mode, dir), xpgc);
             if fn_record_count(notes) > 0 {
                 mg_footnote_resets(cpg, cdt, cdx, cdb, pview, crate::port::cells_len(pagefrags), rd_projection_progression(brk, broot, mode, dir), fresets);
-                xp_footnote_values(nodes, text, notes, fcalled, fresets, fvals);
+                // D1925: a block window numbers from the counter carried in.
+                let fanchor: i32 = pj_anchor_page(boxes, cursor_state, state);
+                xp_footnote_values_from(nodes, text, notes, fcalled, fresets, cursor_state, 97, fanchor, fvals);
             }
             xchanged = xp_apply_plan(boxes, kids, nodes, text, xsave, xplan, xup, state, xpgc, crate::port::cells_len(pagefrags), tdirty, fanchors, gcx, fvals);
         }
@@ -3423,7 +3513,10 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     if crate::port::cells_len(cursor_state) > 0 {
         // EW7 (c) (D1908): a window with floats lays out its own rounds
         // (`pj-window-ok`), its body glyphs marked by every text pass.
-        if (((layouts != 1) || (text_final == 0)) && (pj_window_floats(boxes, model) == 0)) || ((tracks > 0) || ((final_missed > 0) || (tf_missing_listed(tmemo) > 0))) {
+        // EW7 (e) (D1924): and a window with footnotes, or with the calls
+        // of its carried predecessor's notes only (dropped, `pj-notes-from`,
+        // their numbers page references by a page context's reset).
+        if (((layouts != 1) || (text_final == 0)) && ((pj_window_floats(boxes, model) == 0) && ((fn_record_count(notes) == 0) && ((xp_count(xsave) == 0) || (pj_plan_notes(xplan) == 0))))) || ((tracks > 0) || ((final_missed > 0) || (tf_missing_listed(tmemo) > 0))) {
             crate::port::cells_set(cursor_state, 8, pl_layout_feedback());
             return 0;
         }
@@ -3436,6 +3529,21 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // anchored unit starts, and no page reads a side from insets.
         if pl_base_check(cursor_state, pbase, crate::port::cells_len(pinsets)) == 0 {
             return 0;
+        }
+        // EW7 (e) (D1925): the footnote counter's state at the next
+        // window's anchor (cells 102-106, moved down by the commit).
+        let nbox: i32 = pl_next_anchor_box(cursor_state, boxes);
+        let own: i32 = pj_anchor_page(boxes, cursor_state, out);
+        let fexit: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        if (nbox >= 0) && (nbox < crate::port::cells_len(out)) {
+            let nedge: i32 = crate::port::cells_at(out, nbox);
+            let mut fc: i32 = 0;
+            xp_footnote_carry(nodes, text, notes, fcalled, fresets, cursor_state, 97, own, nedge, fexit);
+            while fc < 5 {
+                let fv: i32 = crate::port::cells_at(fexit, fc);
+                crate::port::cells_set(cursor_state, 102 + fc, fv);
+                fc += 1;
+            }
         }
         // EW7 (a) (D1899): the named strings' exit values at the window's
         // last committed page, which enter the next window (`mg-carry-out`).

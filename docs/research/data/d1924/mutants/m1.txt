@@ -1,0 +1,31 @@
+loop	block/footnotes	admitted=true	windows1=47	windows2=34	equal=false,false	routed=true	
+loop	block/footnotes-full	admitted=true	windows1=0	windows2=26	equal=true,false	routed=true	
+loop	block/footnotes-reset	admitted=true	windows1=46	windows2=34	equal=false,false	routed=true	
+loop	block/footnotes-first	admitted=true	windows1=46	windows2=33	equal=false,false	routed=true	
+loop	block/footnotes-policy	admitted=true	windows1=49	windows2=35	equal=false,false	routed=true	
+FAIL block/footnotes: the 1-page windows' PDF is not Render's
+FAIL block/footnotes: the 2-page windows' PDF is not Render's
+FAIL block/footnotes-full: the 1-page windows declined or did not cut (0 windows)
+FAIL block/footnotes-full: the 2-page windows' PDF is not Render's
+FAIL block/footnotes-reset: the 1-page windows' PDF is not Render's
+FAIL block/footnotes-reset: the 2-page windows' PDF is not Render's
+FAIL block/footnotes-first: the 1-page windows' PDF is not Render's
+FAIL block/footnotes-first: the 2-page windows' PDF is not Render's
+FAIL block/footnotes-policy: the 1-page windows' PDF is not Render's
+FAIL block/footnotes-policy: the 2-page windows' PDF is not Render's
+exit status 1
+loop-rust	block/footnotes	admitted=true	windows1=47	windows2=34	equal=false,false	routed=true	
+FAIL rust block/footnotes: the 1-page windows' PDF is not render's
+FAIL rust block/footnotes: the 2-page windows' PDF is not render's
+loop-rust	block/footnotes-full	admitted=true	windows1=0	windows2=26	equal=true,false	routed=true	
+FAIL rust block/footnotes-full: the 2-page windows' PDF is not render's
+loop-rust	block/footnotes-reset	admitted=true	windows1=46	windows2=34	equal=false,false	routed=true	
+FAIL rust block/footnotes-reset: the 1-page windows' PDF is not render's
+FAIL rust block/footnotes-reset: the 2-page windows' PDF is not render's
+loop-rust	block/footnotes-first	admitted=true	windows1=46	windows2=33	equal=false,false	routed=true	
+FAIL rust block/footnotes-first: the 1-page windows' PDF is not render's
+FAIL rust block/footnotes-first: the 2-page windows' PDF is not render's
+loop-rust	block/footnotes-policy	admitted=true	windows1=49	windows2=35	equal=false,false	routed=true	
+FAIL rust block/footnotes-policy: the 1-page windows' PDF is not render's
+FAIL rust block/footnotes-policy: the 2-page windows' PDF is not render's
+exit 1

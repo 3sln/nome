@@ -408,7 +408,9 @@ func loopMain(rows []row, list [][3]string) {
 				// (a refusal the census missed, a layout feedback) would
 				// otherwise hide a whole document from the comparison. And
 				// since D1920 a bench book (`book/`, not the realistic ones,
-				// whose footnotes stay refused), which the census admits.
+				// whose `target-counter()` and named chapter pages stay
+				// refused; their footnotes no longer, D1924), which the
+				// census admits.
 				if (g == "block" || strings.HasPrefix(s.name, "book/")) && s.windows[i] < 2 {
 					fmt.Printf("FAIL %s: the %d-page windows declined or did not cut (%d windows)\n", s.name, i+1, s.windows[i])
 					bad++

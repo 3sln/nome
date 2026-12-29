@@ -16,9 +16,12 @@ and headings at three outline levels, and (EW9, D1906/D1907) links whose
 targets are in other windows and URI links, which the cuts must carry, and
 (EW7 (c), D1908/D1909) in-flow floats left and right, cleared, taller than
 what is left of a page or than a page, as units of their own and before
-forced breaks, whose state a cut must carry, and (EW7 (b), D1918/D1919)
+forced breaks, whose state a cut must carry, (EW7 (b), D1918/D1919)
 named pages, spread breaks and their blank pages, `:left`/`:right`/`:blank`/
-`:first`/`:nth()` page rules and page groups. Deterministic: the words come from a fixed linear
+`:first`/`:nth()` page rules and page groups, and (EW7 (e), D1924/D1925)
+footnotes deferred and split across a cut, a full footnote area, the footnote
+counter reset by page contexts, the footnote policies, and footnotes on named
+and sided pages. Deterministic: the words come from a fixed linear
 congruential sequence, so the same variant is the same bytes on every run.
 """
 import sys
@@ -348,12 +351,84 @@ def variant(name, units):
                    " body{margin:0} h1{margin:0;font:bold 20pt serif}"
                    " .main { page: main; break-before: page } div{font:10pt serif}",
                    "<h1>Cover</h1><div class=main>" + "".join(out) + "</div>")
+    # EW7 (e) (D1924, D1925): footnotes across the cuts. Notes of one to six
+    # lines, some long enough that the area (a quarter of the page at most)
+    # is full and a note is deferred to the next page or split over two, so a
+    # cut meets a page whose top a note from an earlier page still holds and
+    # one where none does; runs of notes in one unit; notes in units after
+    # forced breaks.
+    if name in ("footnotes", "footnotes-full", "footnotes-reset", "footnotes-first", "footnotes-policy",
+                "footnotes-pages"):
+        out = []
+        full = name == "footnotes-full"
+        for i in range(units):
+            k = i % 7
+            notes = ""
+            # `footnotes-full`: every 31 units, a run of three with two to four
+            # long notes each (the area full, notes deferred and split over
+            # several pages), then units with none, which drain the queue.
+            if (k in (1, 4) and not full) or (full and i % 31 < 3):
+                n = 1 + (i % 3 if not full else 1 + i % 3)
+                notes = "".join(
+                    "<span class=fn%s>%s</span> %s" % (
+                        " id=b%d" % i if name == "footnotes-policy" and j == 1 else "",
+                        words(i * 11 + j, 8 + (i * 7 + j * 13) % (60 if not full else 120)),
+                        words(i + j, 4))
+                    for j in range(n))
+            brk = " style='break-before:page'" if i % 29 == 17 else ""
+            if name == "footnotes-pages":
+                # Both carries at one cut: runs of units on a named page, and
+                # spread breaks whose blank pages fall before and after cuts.
+                brk = " class=c" if (i // 9) % 3 == 1 else ""
+                if i % 8 == 3:
+                    brk += " style='break-before:right'"
+                elif i % 13 == 7:
+                    brk += " style='break-before:left'"
+            out.append("<div%s>%s %s %s</div>\n" % (brk, words(i, 20 + i % 40), notes, words(i + 3, 10 + i % 20)))
+        # The full one reads `counter(pages)` in a margin box: its pages are
+        # held (D1902) with the notes' areas in them.
+        head = ((PAGE_TOTAL if full else PAGE_NUM).replace(
+                    "} }", "} @footnote { border-top: .5pt solid; padding-top: 2pt; max-height: 25% } }", 1)
+                + " body{margin:0} div{font:10pt serif}"
+                " .fn{float:footnote;font-size:8pt}"
+                " .fn::footnote-call{content:counter(footnote);vertical-align:super;font-size:7pt}"
+                " .fn::footnote-marker{content:counter(footnote) '. '}")
+        if name == "footnotes-reset":
+            # css-gcpm-3 2.5.2: the footnote counter restarts on every page.
+            head = head.replace("@page {", "@page { counter-reset: footnote;", 1)
+        if name == "footnotes-first":
+            # Only the first page resets it (to 10), so the count runs on
+            # through every later page and across every cut (D1925).
+            head += " @page :first { counter-reset: footnote 10 }"
+        if name == "footnotes-pages":
+            # EW7 (b) and (e) together (D1918, D1924): the footnote queue and
+            # counter cross the same cuts as the page name, side and blank
+            # pages. Each page keeps the content width (D1918) and varies its
+            # height, so the area's room is the page's.
+            head += (" @page :left { margin-top: 24mm; @top-left { content: 'L ' counter(page) } }"
+                     " @page :right { @top-right { content: 'R ' counter(page) } }"
+                     " @page :blank { @top-center { content: 'intentionally blank' } }"
+                     " @page chap { margin-bottom: 30mm; counter-reset: footnote;"
+                     " @top-center { content: 'chapter ' counter(page) } }"
+                     " @page :first { margin-top: 35mm } .c { page: chap }")
+        if name == "footnotes-policy":
+            # css-gcpm-3 2.8: the `line` and `block` policies keep a call's
+            # line or paragraph on the page of its note, `auto` neither; and
+            # 2.7's `footnote-display: block` given. (An inline or compact note
+            # shares the area's paragraph, which a window does not lay out as
+            # one render does yet: `pj-window-ok` -5.)
+            head += (" div:nth-child(3n+1) .fn{footnote-display:block}"
+                     " div:nth-child(4n) .fn{footnote-policy:line}"
+                     " div:nth-child(4n+2) .fn{footnote-policy:block}")
+        return doc(head, "".join(out))
     raise SystemExit("blockdoc: unknown variant " + name)
 
 
 VARIANTS = ["div", "div-page", "div-total", "div-glyph", "div-end-margin", "p", "section", "forced",
             "strings", "strings-sparse", "outline", "links", "long", "tall", "forced-margin",
-            "long-links", "floats", "floats-tall", "floats-aside", "named", "sides", "nth", "groups"]
+            "long-links", "floats", "floats-tall", "floats-aside", "named", "sides", "nth", "groups",
+            "footnotes", "footnotes-full", "footnotes-reset", "footnotes-first", "footnotes-policy",
+            "footnotes-pages"]
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in VARIANTS:

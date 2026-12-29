@@ -3399,3 +3399,179 @@ with the `right` unit as its predecessor, and M3 is red.
 The inventory ([summary](data/d1918/inventory-summary.json), GitHub run
 52438730995 against main 347bc397b) has 1,866 inputs and none changed; the
 four hosts agree on every PDF (the earlier bases, 1,834 inputs, the same).
+
+  float shapes stay refused. So does the border-box table cell on the
+  frame model (D1917, open).
+
+## 27. Footnotes across a cut (D1924, D1925)
+
+EW7 (e). Before this, `float: footnote` in a unit shared the page floats'
+reason 16 and kept the document whole. The two realistic books carried it
+(beside `target-counter()` and their chapter pages), as did four tracked
+inputs.
+
+### 27.1 The footnote queue in the token (D1924)
+
+A footnote's state at a page break is the area's queue: the called notes
+not yet placed whole. A note is deferred because the area is full or a
+policy moved it, or split with the rest of its body to come. `fl-run`
+(`nome.footflow`) places notes in document order, so the queue is a count
+(`pending`) and where its first note resumes. `pl-token-notes`
+(`nome.pull`) pushes both into each page's token record, after the floats:
+the count, then a digest of count, split or whole, the first note's body
+token cell and consumed size. An empty queue has digest 0.
+
+The cut follows D1908's float rule. A page that a unit starts whole with a
+note waiting is no edge (`pl-unit-pages`: the record's depth becomes
+`pl-tok-floated`), so a cut there is a cut inside and is replayed from an
+edge where the queue is empty. The next window must reach the carried
+queue with the rest of the token. `pl-tok-matches` compares the two cells
+(cursor cells 93/94, the next window's 95/96, above D1918's 73-92; `pl-head` 107), and a mismatch is
+`pl-token-mismatch`, a fault for the oracle. Nothing else of the area
+crosses a cut: the window that replays the page lays out the area itself.
+
+A window lays its own rounds out with its notes (`pj-window-ok` passes a
+footnote's -5, and a note body's inline flow root is no atomic inline for
+-9). Its carried predecessor is in its document, and so are its notes,
+which the whole render placed on earlier pages: `pj-notes-from`
+(`nome.projloop`) drops every note record whose body is before the live
+unit. Under the queue rule no note of the predecessor is still waiting at
+the anchor.
+
+An inline or compact note (`footnote-display: inline`, or `compact`) is
+laid out in the area's one shared paragraph. Its glyph pairs come after
+every body pair in one render's map, which a window does not reproduce
+(the fixture drew 52 equal pages with a different ToUnicode). Such a note
+still answers -5 and the document is laid out whole. `footnote-display:
+block` and the `line` and `block` policies are windowed.
+
+### 27.2 The footnote counter across a cut (D1925)
+
+Without a page reset, a note's number is its document value, the same in
+every window. css-gcpm-3 2.5.2's `@page { counter-reset: footnote }`
+makes the number depend on pages. The whole render resolves it in
+`xp-footnote-values` (`nome.pageref`) from the calls and the page
+contexts' resets, and the calls become page-reference placeholders.
+
+A window cannot see the pages before its anchor, so the window before it
+carries the counter's state there in the cursor (cells 97-101, the next
+window's 102-106): whether a note was counted yet, the running value, the
+previous note's document value, and a reset waiting between the last call
+and the anchor. `xp-footnote-carry` computes it at the next window's
+anchor page from the same scan. `xp-footnote-values-from` starts from it
+and skips the records on pages before the anchor. Round 0 reads no carry:
+its pages are not laid out yet. `pj-window-ok` admits the placeholders
+when every one is a footnote call's (`pj-plan-notes`).
+
+### 27.3 The held pages
+
+The held pages (D1902) take footnotes. The area is part of each page's
+lowered body, and its tape marker is in the page context the held windows
+check against the first. `block/footnotes-full` reads `counter(pages)` and
+is held at every window and equal to the whole. The count pass is not
+needed for footnotes.
+
+### 27.4 The census
+
+[Census](data/d1924/census.txt), against [D1920's](data/d1920/census.txt):
+
+* Reason 16 in units falls from 4 tracked inputs (14 units) to 1 (2) and
+  from 2 books to 0. The new reason 16384 (`er-footnote`) is in no
+  skeleton.
+* EW5 admits 868 tracked inputs (was 866: the acceptance and chromediff
+  report-footnotes inputs, each under two windows). Small documents stay
+  at 200 and books at 7.
+* The two realistic books stay refused at 516: `target-counter()` (4,
+  EW8) and `article { page: chapter }` (512, EW7 (b)). Their footnotes are
+  no longer a reason.
+
+### 27.5 The oracle, laws, mutants
+
+New block documents (`kin/scripts/blockdoc.py`), in `bb eagerwin
+--loop`'s list:
+
+* `footnotes`: one to three notes in every third unit.
+* `footnotes-full`: every 31 units, three with two to four long notes, so
+  the area fills and notes defer and split over several pages, and
+  `counter(pages)` in a margin box.
+* `footnotes-reset`: `@page { counter-reset: footnote }`.
+* `footnotes-first`: `@page :first { counter-reset: footnote 10 }`, a reset
+  read by every later window.
+* `footnotes-policy`: `footnote-display: block` and the `line` and `block`
+  policies.
+* `footnotes-pages`: EW7 (b) and (e) at the same cuts (D1918's carries and
+  these). Runs of units on a named page that resets the footnote counter,
+  spread breaks whose blank pages fall before and after cuts, `:left`,
+  `:right`, `:blank` and `:first` rules of differing heights. FOUND on the
+  rebase over D1918: a window with no note of its own, whose carried
+  predecessor's calls are page references (the named page's reset), took
+  its final text pass's -4 as layout feedback and declined (`pl-measure` 4).
+  Such a window lays out its own rounds as one with notes does
+  (`pj-run`'s final check, `pj-plan-notes`). It now cuts 89 and 72 times
+  and is the whole render.
+
+Each cuts 14 to 43 times and is the whole render byte for byte at 1- and
+2-page windows, Go and Rust (`--loop block/foot`, locally).
+
+Laws in `kin/ewlooptest.kin`:
+
+* The queue is a count and where its first note resumes: an empty queue
+  has no digest whatever the cells, and another count, split or whole,
+  resume cell or consumed size each give another digest.
+* A cut's advance moves the next window's queue cells and counter cells
+  down.
+* The footnote counter crosses a cut as one render numbers it: a
+  `:first` reset to 10, a reset on page 4, cuts before pages 2 and 5 give
+  every later note the whole's number, and with nothing carried the
+  predecessor's pages reset it (100, not 14).
+* The carried counter with no note yet keeps the reset waiting.
+* Round 0 reads no carried counter.
+
+`kin/eagerwintest.kin`: a footnote is carried in a unit and not in the
+skeleton.
+
+Mutants, each emitted with the stamp deleted, confirmed in gen/ and run
+through the real gate ([outputs](data/d1924/mutants/)):
+
+* m1, the queue lost at a cut (`fl-run` records an empty queue): `bb
+  eagerwin --loop` RED, Go and Rust. Every block document's windows are
+  not Render's, and `footnotes-full` declines at 1-page windows.
+* m2, the footnote counter not carried (cells 82-86 zero, before the cells moved above D1918's): RED on
+  `footnotes-first` at both sizes, Go and Rust. Its `:first` reset is read
+  by every later window. `footnotes-reset` resets on every page and does
+  not see it.
+* m3, the consumed size out of the digest: `bb unit` RED ("another
+  consumed size another digest").
+* m4, a cut taken with a non-empty queue (the no-edge rule off): RED, every
+  block document declines with `pl-token-mismatch` (reason 9), Go and
+  Rust.
+
+### 27.6 Byte identity
+
+On GitHub, run 52463399508 on the tree rebased over D1918 (c95b70186)
+([loop](data/d1924/eagerwin-loop.txt), [slice](data/d1924/eagerwin-slice.txt),
+[flows](data/d1924/eagerwin-flows.txt)):
+
+* `--loop`: of 1,559 tracked inputs, 911 are admitted and 226 windowed,
+  all equal. Both report-footnotes inputs are admitted
+  and are one window. Small documents 200 (100 windowed), ledgers 4
+  (1,299 cuts), books 7 of 9 windowed (1,713/1,568 cuts). Block documents:
+  30, 1,282/928 cuts. All equal, Go and Rust, and every input at threshold 0
+  is the whole render.
+* `--slice`: one window is Render on tracked 911, small 200, ledgers 4,
+  books 9.
+* `--flows`: tracked 1,549 of 1,559 equal plus the 10 known, small
+  200/200, ledgers 4/4, books 9/9.
+
+The inventory ([summary](data/d1924/inventory-summary.json), the same run,
+against main c95b70186, expected identical) has 1,866 inputs, all
+byte-identical, and the four hosts agree.
+
+### 27.7 What is left
+
+* Inline and compact notes across a cut. A window would need the area's
+  shared paragraph laid out as the whole render lays it out, and its glyph
+  pairs placed after every body pair of the document.
+* Footnotes in the skeleton (`er-footnote` there).
+* The realistic books are still refused for `target-counter()` (EW8) and
+  their chapter pages (EW7 (b)).

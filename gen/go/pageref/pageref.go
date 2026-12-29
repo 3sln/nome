@@ -472,10 +472,117 @@ func XpPageIndex(boxes *port.Cells, state *port.Cells, anchors *port.Cells, n in
 	return visited
 }
 
-func XpFootnoteValues(nodes *port.Cells, text *port.Cells, records *port.Cells, called *port.Cells, resets *port.Cells, out *port.Cells) int32 {
+func xpFootnoteCore(nodes *port.Cells, text *port.Cells, records *port.Cells, called *port.Cells, resets *port.Cells, carry *port.Cells, at int32, anchor int32, edge int32, out *port.Cells, exit *port.Cells) int32 {
 	textV := text.V
 	calledV := called.V
 	resetsV := resets.V
+	carryV := carry.V
+	outV := out.V
+	// `xp-footnote-values` from a carried state, over the records whose
+	// call is before page `edge` (every one where `edge` is -1). `exit`
+	// gets the state after them: started, the running value, the previous
+	// document value, the last call's page, and the carried reset not yet
+	// read (whether, and to).
+	var n int32 = footnote.FnRecordCount(records)
+	var i int32 = 0
+	var run int32 = 0
+	var prev int32 = 0
+	var page int32 = -1
+	var mode int32 = 0
+	var started int32 = 0
+	var creset int32 = 0
+	var cto int32 = 0
+	if (at >= 0) && ((at + 4) < int32(len(carryV))) {
+		mode = carryV[at]
+	}
+	if (n > 0) && (int32(len(calledV)) < 1) {
+		mode = 0
+	}
+	if (n > 0) && (int32(len(calledV)) >= 1) {
+		if calledV[0] < 0 {
+			mode = 0
+		}
+	}
+	if mode > 0 {
+		creset = carryV[at+3]
+		cto = carryV[at+4]
+		page = anchor - 1
+	}
+	if mode == 1 {
+		run = carryV[at+1]
+		prev = carryV[at+2]
+		started = 1
+	}
+	for i < n {
+		var el int32 = footnote.FnRecordAt(records, i, 1)
+		var v int32 = footnote.FnRecordAt(records, i, 6)
+		var anchorNode int32 = footnote.FnRecordAt(records, i, 2)
+		var inc int32 = 1
+		var p int32 = -1
+		var reset int32 = 0
+		var to int32 = 0
+		var take int32 = 1
+		if anchorNode >= 0 {
+			inc = textV[dom.NodeAt(nodes, anchorNode, dom.NfStart())+7]
+		}
+		if i < int32(len(calledV)) {
+			p = calledV[i]
+		}
+		if (edge >= 0) && (p >= edge) {
+			take = 0
+		}
+		if (mode > 0) && (p < anchor) {
+			take = 0
+		}
+		if take == 1 {
+			if started == 0 {
+				run = v - inc
+				prev = v - inc
+				started = 1
+			}
+			if creset == 1 {
+				reset = 1
+				to = cto
+				creset = 0
+			}
+			if p > page {
+				var q int32 = page + 1
+				for q <= p {
+					if ((q * 2) + 1) < int32(len(resetsV)) {
+						if resetsV[q*2] == 1 {
+							reset = 1
+							to = resetsV[(q*2)+1]
+						}
+					}
+					q += 1
+				}
+				page = p
+			}
+			if reset == 1 {
+				run = to + inc
+			} else if v != (prev + inc) {
+				run = v
+			} else {
+				run += inc
+			}
+			prev = v
+			if (el >= 0) && (el < int32(len(outV))) {
+				outV[el] = run
+			}
+		}
+		i += 1
+	}
+	port.CellsDrop(exit, 0)
+	port.CellsPush(exit, started)
+	port.CellsPush(exit, run)
+	port.CellsPush(exit, prev)
+	port.CellsPush(exit, page)
+	port.CellsPush(exit, creset)
+	port.CellsPush(exit, cto)
+	return n
+}
+
+func XpFootnoteValuesFrom(nodes *port.Cells, text *port.Cells, records *port.Cells, called *port.Cells, resets *port.Cells, carry *port.Cells, at int32, anchor int32, out *port.Cells) int32 {
 	// `out`, a cell per node: each note's number. `called` is the page
 	// each record's call was accepted on (-1 for none yet), `resets`
 	// `mg-footnote-resets`' two cells a page. Walking the notes in
@@ -484,59 +591,73 @@ func XpFootnoteValues(nodes *port.Cells, text *port.Cells, records *port.Cells, 
 	// restarts at the last such reset; otherwise it continues, and an
 	// element's own reset or set of `footnote` between two notes (the
 	// document value not the previous one plus the note's increment)
-	// takes the document's value. Then the note's own increment.
+	// takes the document's value. Then the note's own increment. D1925:
+	// from the state carried at `at` into a window anchored at `anchor`.
 	port.CellsDrop(out, 0)
 	port.CellsFill(out, dom.NodeCount(nodes), 0)
-	var n int32 = footnote.FnRecordCount(records)
-	var i int32 = 0
-	var run int32 = 0
-	var prev int32 = 0
-	var page int32 = -1
-	for i < n {
-		var el int32 = footnote.FnRecordAt(records, i, 1)
-		var v int32 = footnote.FnRecordAt(records, i, 6)
-		var anchor int32 = footnote.FnRecordAt(records, i, 2)
-		var inc int32 = 1
-		var p int32 = -1
-		var reset int32 = 0
-		var to int32 = 0
-		if anchor >= 0 {
-			inc = textV[dom.NodeAt(nodes, anchor, dom.NfStart())+7]
-		}
-		if i < int32(len(calledV)) {
-			p = calledV[i]
-		}
-		if i == 0 {
-			run = v - inc
-			prev = v - inc
-		}
-		if p > page {
-			var q int32 = page + 1
-			for q <= p {
-				if ((q * 2) + 1) < int32(len(resetsV)) {
-					if resetsV[q*2] == 1 {
-						reset = 1
-						to = resetsV[(q*2)+1]
-					}
-				}
-				q += 1
-			}
-			page = p
-		}
-		if reset == 1 {
-			run = to + inc
-		} else if v != (prev + inc) {
-			run = v
-		} else {
-			run += inc
-		}
-		prev = v
-		if (el >= 0) && (el < port.CellsLen(out)) {
-			port.CellsSet(out, el, run)
-		}
-		i += 1
+	var exit *port.Cells = port.NewCells()
+	return xpFootnoteCore(nodes, text, records, called, resets, carry, at, anchor, -1, out, exit)
+}
+
+func XpFootnoteValues(nodes *port.Cells, text *port.Cells, records *port.Cells, called *port.Cells, resets *port.Cells, out *port.Cells) int32 {
+	// `xp-footnote-values-from` with nothing carried: one render's.
+	return XpFootnoteValuesFrom(nodes, text, records, called, resets, port.NewCells(), 0, 0, out)
+}
+
+func XpFootnoteCarry(nodes *port.Cells, text *port.Cells, records *port.Cells, called *port.Cells, resets *port.Cells, carry *port.Cells, at int32, anchor int32, edge int32, dst *port.Cells) int32 {
+	resetsV := resets.V
+	carryV := carry.V
+	// D1925: the counter's state at page `edge` (the next window's anchor),
+	// the window's own anchor at `anchor` with `carry` at `at`, into
+	// `dst`'s five cells: the notes called before it, then a
+	// reset on a page after the last of those calls (or the anchor) and
+	// before `edge`. An `edge` at or before the anchor is the anchor's
+	// own state.
+	port.CellsDrop(dst, 0)
+	var vals *port.Cells = port.NewCells()
+	var exit *port.Cells = port.NewCells()
+	var mode int32 = 0
+	var c int32 = 0
+	if (at >= 0) && ((at + 4) < int32(len(carryV))) {
+		mode = carryV[at]
 	}
-	return n
+	if edge <= anchor {
+		for c < 5 {
+			if mode > 0 {
+				port.CellsPush(dst, carryV[at+c])
+			} else {
+				port.CellsPush(dst, 0)
+			}
+			c += 1
+		}
+		return 0
+	}
+	port.CellsFill(vals, dom.NodeCount(nodes), 0)
+	xpFootnoteCore(nodes, text, records, called, resets, carry, at, anchor, edge, vals, exit)
+	var started int32 = port.CellsAt(exit, 0)
+	var page int32 = port.CellsAt(exit, 3)
+	var reset int32 = port.CellsAt(exit, 4)
+	var to int32 = port.CellsAt(exit, 5)
+	var q int32 = page + 1
+	for q < edge {
+		if ((q * 2) + 1) < int32(len(resetsV)) {
+			if resetsV[q*2] == 1 {
+				reset = 1
+				to = resetsV[(q*2)+1]
+			}
+		}
+		q += 1
+	}
+	if started == 1 {
+		port.CellsPush(dst, 1)
+	} else {
+		port.CellsPush(dst, 2)
+	}
+	port.CellsPush(dst, port.CellsAt(exit, 1))
+	port.CellsPush(dst, port.CellsAt(exit, 2))
+	port.CellsPush(dst, reset)
+	port.CellsPush(dst, to)
+	return 0
 }
 
 func xpWrite(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, plan *port.Cells, at int32, pgc *port.Cells, pages int32, index *port.Cells, gcx *port.Cells, fvals *port.Cells, cps *port.Cells, raw *port.Cells, wmap *port.Cells) int32 {

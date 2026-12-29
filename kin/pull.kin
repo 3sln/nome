@@ -138,8 +138,14 @@
 ;; (`pl-unit-prepare`), 0 for a window laid out from the document's start.
 ;; Then D1919's: 75 how many levels of page groups the window takes, 76-83
 ;; their starts (`pl-groups-levels`), and 84-92 the same for the next window,
-;; which a commit moves down.
-(defn ^I32 pl-head [] (return 93))
+;; which a commit moves down. Then EW7 (e)'s (D1924): 93 and 94 the token's
+;; footnote queue (`pl-token-notes`: how many called notes are not yet placed
+;; whole at the page's top, and their digest), 95 and 96 the next window's;
+;; and D1925's footnote counter carried into the window: 97 whether one is,
+;; 98 the running value, 99 the previous note's document value, 100 whether a
+;; page after the last call before the anchor reset the counter, 101 the value
+;; it reset to; 102-106 the same for the next window.
+(defn ^I32 pl-head [] (return 107))
 (defn ^:pub ^I32 pl-open [^:mut ^Cells st]
   (cells-drop st 0)
   (cells-fill st (pl-head) 0)
@@ -576,6 +582,27 @@
           (set i (+ i 1))))
     (return 1)))
 
+(defn ^:pub ^I32 pl-anchor-box [^Cells st ^Cells boxes]
+  (comment "EW7 (e) (D1924): a block window's anchored unit's box -- the first")
+  (comment "live unit, after the carried predecessor -- or -1 where the window")
+  (comment "has none (the first window, another kind of cursor).")
+  (if (or (< (cells-len st) (pl-head)) (!= (pl-kind st) 2)) (return -1))
+  (let [^Cells ub (new-cells) ^I32 prefix (cells-at st 4)]
+    (if (== (pl-unit-boxes st boxes ub) 0) (return -1))
+    (if (or (<= prefix 0) (>= prefix (cells-len ub))) (return -1))
+    (return (cells-at ub prefix))))
+
+(defn ^:pub ^I32 pl-next-anchor-box [^Cells st ^Cells boxes]
+  (comment "D1925: once `pl-pages` has cut a block window, the box of the unit")
+  (comment "the next window is anchored at (`pl-unit-pages`' cell 7), or -1")
+  (comment "for the last window.")
+  (if (or (< (cells-len st) (pl-head)) (!= (pl-kind st) 2)) (return -1))
+  (if (== (pl-last st) 1) (return -1))
+  (let [^Cells ub (new-cells) ^I32 r (cells-at st 7)]
+    (if (== (pl-unit-boxes st boxes ub) 0) (return -1))
+    (if (or (< r 0) (>= r (cells-len ub))) (return -1))
+    (return (cells-at ub r))))
+
 (defn ^:pub ^I32 pl-watched [^Cells st ^Cells boxes]
   (comment "The box whose break token the flow watches for pages that start")
   (comment "inside a unit (`splits`): the one table's grid for rows, and for a")
@@ -737,15 +764,47 @@
     (if (< count 0) (cells-push out 0) (cells-push out h)))
   (return 0))
 
+;; EW7 (e) (D1924): THE FOOTNOTE QUEUE AT A PAGE'S TOP. A note whose call
+;; an earlier page holds and whose body that page's area could not take whole
+;; -- deferred (css-gcpm-3 2.4: the area is full, or its policy moved it) or
+;; split, its rest continuing in the next page's area -- is placed first in
+;; the next page's area, before any note that page calls, and takes the room
+;; that page's main flow would otherwise have: a window that starts at that
+;; page without it lays the page out otherwise. The notes are placed in
+;; document order (`fl-run`'s `from`), so the queue is a count and the place
+;; the first of them resumes at: whether it is split, and where its body
+;; resumes and what of it the earlier area consumed (its token cell and
+;; consumed size, or, for an inline or compact note laid out in the shared
+;; paragraph, its text cursor and finished state). The record ends with two
+;; more cells: the count (0 for an empty queue), and that digest -- the same
+;; in every window that lays those pages out (EW4 copies the units' nodes and
+;; cascade output, and the cells are offsets and sizes, not box or node
+;; numbers). `fl-run` pushes them once the page's notes are placed, after the
+;; page's token and floats.
+(defn ^:pub ^I32 pl-token-notes [^I32 pending ^I32 partial ^I32 cell ^I32 consumed ^:mut ^Cells out]
+  (comment "Push the footnote queue of the page `pl-token-push` recorded:")
+  (comment "the called notes not yet placed whole, and their digest.")
+  (cells-push out pending)
+  (if (<= pending 0)
+    (cells-push out 0)
+    (let [^:mut ^I32 h (pl-tok-mix 0 pending)]
+      (set h (pl-tok-mix h partial)) (set h (pl-tok-mix h cell)) (set h (pl-tok-mix h consumed))
+      (cells-push out h)))
+  (return 0))
+
 (defn ^I32 pl-rec-floats [^Cells splits ^I32 at]
   (comment "Where the record at `at` keeps its float state (D1908).")
   (let [^I32 depth (cells-at splits (+ at 3))]
     (if (> depth 0) (return (+ (+ at 4) (* depth 2))))
     (return (+ at 4))))
 
+(defn ^I32 pl-rec-notes [^Cells splits ^I32 at]
+  (comment "Where the record at `at` keeps its footnote queue (D1924).")
+  (return (+ (pl-rec-floats splits at) 2)))
+
 (defn ^I32 pl-rec-next [^Cells splits ^I32 at]
   (comment "The record after the one at `at`.")
-  (return (+ (pl-rec-floats splits at) 2)))
+  (return (+ (pl-rec-notes splits at) 2)))
 
 (defn ^I32 pl-rec-of [^Cells splits ^I32 page]
   (comment "The record of the page end that `page` starts after, or -1.")
@@ -786,6 +845,10 @@
     (let [^I32 fa (pl-rec-floats splits rec)]
       (if (!= (cells-at splits fa) (cells-at st 69)) (return 0))
       (if (!= (cells-at splits (+ fa 1)) (cells-at st 70)) (return 0)))
+    (comment "EW7 (e) (D1924): and the same footnote queue.")
+    (let [^I32 na (pl-rec-notes splits rec)]
+      (if (!= (cells-at splits na) (cells-at st 93)) (return 0))
+      (if (!= (cells-at splits (+ na 1)) (cells-at st 94)) (return 0)))
     (return 1)))
 
 (defn ^I32 pl-tok-carry [^:mut ^Cells st ^Cells splits ^I32 rec ^I32 unit]
@@ -800,7 +863,10 @@
           (set i (+ i 1))))
     (let [^I32 fa (pl-rec-floats splits rec)]
       (cells-set st 71 (cells-at splits fa))
-      (cells-set st 72 (cells-at splits (+ fa 1)))))
+      (cells-set st 72 (cells-at splits (+ fa 1))))
+    (let [^I32 na (pl-rec-notes splits rec)]
+      (cells-set st 95 (cells-at splits na))
+      (cells-set st 96 (cells-at splits (+ na 1)))))
   (return 0))
 
 (defn ^:pub ^I32 pl-token-mismatch [] (return 9))
@@ -1109,7 +1175,8 @@
           (while (< (+ k 3) (cells-len splits))
             (let [^I32 p (cells-at splits k) ^I32 at (cells-at splits (+ k 1))
                   ^:mut ^I32 depth (cells-at splits (+ k 3)) ^:mut ^I32 u -1
-                  ^I32 fat (pl-rec-floats splits k) ^I32 floats (cells-at splits fat)]
+                  ^I32 fat (pl-rec-floats splits k) ^I32 floats (cells-at splits fat)
+                  ^I32 nat (pl-rec-notes splits k) ^I32 queued (cells-at splits nat)]
               (if (and (>= at 0) (> p 0)) (set u (cells-at ofbox (bx-kid boxes kids sb at))))
               (comment "A unit begun whole starts on that page: a monolithic unit")
               (comment "sliced over pages (D1870) reads `fr-complete` on each, and")
@@ -1122,6 +1189,10 @@
               (comment "edge with none; one outside the units no cut takes.")
               (if (< floats 0) (set depth -1))
               (if (and (== depth 0) (> floats 0)) (set depth (pl-tok-floated)))
+              (comment "EW7 (e) (D1924): and so is a note an earlier page called and")
+              (comment "could not place whole: an edge only where the queue is empty.")
+              (if (< queued 0) (set depth -1))
+              (if (and (== depth 0) (> queued 0)) (set depth (pl-tok-floated)))
               (if (and (== depth 0) (>= u prefix))
                 (if (and (> p anchor) (<= p last-final))
                   (do (if (> p start)
@@ -1200,6 +1271,12 @@
       (let [^:mut ^I32 g 75]
         (while (< g 84)
           (let [^I32 v (cells-at st (+ g 9))] (cells-set st g v) (set g (+ g 1)))))
+      (comment "D1924, D1925: the footnote queue and counter the next window takes.")
+      (let [^I32 q0 (cells-at st 95) ^I32 q1 (cells-at st 96)]
+        (cells-set st 93 q0) (cells-set st 94 q1))
+      (let [^:mut ^I32 kc 97]
+        (while (< kc 102)
+          (let [^I32 cv (cells-at st (+ kc 5))] (cells-set st kc cv) (set kc (+ kc 1)))))
       (cells-set st 4 carried)
       (cells-set st 9 rate)
       (let [^I32 wp2 (pl-window st) ^I32 replay (cells-at st 27) ^I32 spare (pl-unit-spare st)]

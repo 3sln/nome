@@ -127,6 +127,10 @@ func EbClip() int32 {
 	return 8192
 }
 
+func EbFootnote() int32 {
+	return 16384
+}
+
 func EdNotOwned() int32 {
 	return 1
 }
@@ -199,8 +203,12 @@ func ErFlow() int32 {
 	return 8192
 }
 
+func ErFootnote() int32 {
+	return 16384
+}
+
 func ErLast() int32 {
-	return 8192
+	return 16384
 }
 
 func EwSlice(reason int32) int32 {
@@ -215,6 +223,9 @@ func EwSlice(reason int32) int32 {
 		return 9
 	}
 	if (reason == ErPageFloat()) || ((reason == ErFloat()) || (reason == ErStrings())) {
+		return 7
+	}
+	if reason == ErFootnote() {
 		return 7
 	}
 	if reason == ErPage() {
@@ -641,6 +652,9 @@ func EwNodeReasons(tree *port.Cells, sums *port.Cells, spine int32, i int32) int
 	if (b & EbPageFloat()) > 0 {
 		why |= ErPageFloat()
 	}
+	if (b & EbFootnote()) > 0 {
+		why |= ErFootnote()
+	}
 	if (b & EbFloat()) > 0 {
 		why |= ErFloat()
 	}
@@ -682,7 +696,7 @@ func EwReasonsStride() int32 {
 }
 
 func EwUnitCarried() int32 {
-	return ErFloat()
+	return ErFloat() | ErFootnote()
 }
 
 func EwUnitPaged() int32 {

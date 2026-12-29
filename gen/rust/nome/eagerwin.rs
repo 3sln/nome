@@ -93,6 +93,9 @@ pub fn eb_flow() -> i32 {
 pub fn eb_clip() -> i32 {
     return 8192;
 }
+pub fn eb_footnote() -> i32 {
+    return 16384;
+}
 pub fn ed_not_owned() -> i32 {
     return 1;
 }
@@ -147,8 +150,11 @@ pub fn er_container() -> i32 {
 pub fn er_flow() -> i32 {
     return 8192;
 }
+pub fn er_footnote() -> i32 {
+    return 16384;
+}
 pub fn er_last() -> i32 {
-    return 8192;
+    return 16384;
 }
 pub fn ew_slice(reason: i32) -> i32 {
     // The slice of BG2b-4b that lifts a reason (D1866 §5), 0 where none
@@ -162,6 +168,9 @@ pub fn ew_slice(reason: i32) -> i32 {
         return 9;
     }
     if (reason == er_page_float()) || ((reason == er_float()) || (reason == er_strings())) {
+        return 7;
+    }
+    if reason == er_footnote() {
         return 7;
     }
     if reason == er_page() {
@@ -553,6 +562,9 @@ pub fn ew_node_reasons(tree: &mut crate::port::Cells, sums: &mut crate::port::Ce
     if (b & eb_page_float()) > 0 {
         why |= er_page_float();
     }
+    if (b & eb_footnote()) > 0 {
+        why |= er_footnote();
+    }
     if (b & eb_float()) > 0 {
         why |= er_float();
     }
@@ -592,7 +604,7 @@ pub fn ew_reasons_stride() -> i32 {
     return 4;
 }
 pub fn ew_unit_carried() -> i32 {
-    return er_float();
+    return er_float() | er_footnote();
 }
 pub fn ew_unit_paged() -> i32 {
     return er_page();

@@ -470,11 +470,66 @@ public static class Eagerwintest {
         Port.AssertEq(Port.CellsAt(units2, (7 * Eagerwin.EwUnitStride()) + 2), 0, "unit 7's own");
         Port.AssertEq(Eagerwin.EwAdmits(out2), 1, "admitted");
     }
+    internal static int NoteDoc(Port.Cells tt, int sideNote) {
+        // `float-doc`'s shape with a footnote (`eb-footnote`) in main's
+        // eighth block, and one in the block beside main where `side-note` is
+        // 1. Answers main.
+        int html = Eagerwin.EwPush(tt, -1, Eagerwin.EcBlock(), 0, 0);
+        int body = Eagerwin.EwPush(tt, html, Eagerwin.EcBlock(), 0, 0);
+        int b = 0;
+        int side = Eagerwin.EwPush(tt, body, Eagerwin.EcBlock(), 0, 0);
+        if (sideNote == 1) {
+            int n = Eagerwin.EwPush(tt, side, Eagerwin.EcBlock(), Eagerwin.EbFootnote(), 0);
+            Eagerwin.EwPush(tt, n, Eagerwin.EcText(), 0, 30);
+        }
+        Eagerwin.EwPush(tt, side, Eagerwin.EcText(), 0, 40);
+        int main = Eagerwin.EwPush(tt, body, Eagerwin.EcBlock(), 0, 0);
+        while (b < 40) {
+            int p = Eagerwin.EwPush(tt, main, Eagerwin.EcBlock(), 0, 0);
+            Eagerwin.EwPush(tt, p, Eagerwin.EcText(), 0, 300);
+            if (b == 7) {
+                int n = Eagerwin.EwPush(tt, p, Eagerwin.EcBlock(), Eagerwin.EbFootnote(), 0);
+                Eagerwin.EwPush(tt, n, Eagerwin.EcText(), 0, 50);
+            }
+            b += 1;
+        }
+        Eagerwin.EwClose(tt);
+        return main;
+    }
+    [Xunit.Fact]
+    public static void TestAFootnoteIsCarriedInAUnitAndNotInTheSkeleton() {
+        // EW7 (e) (D1924): a footnote in one of main's units is no reason: the
+        // window holding its call lays it out, a cut is taken only where the
+        // next window reaches the same footnote queue; one beside main is the
+        // skeleton's, laid out in every window: `er-footnote` there, apart
+        // from the page floats' reason, and the document stays whole.
+        Port.Cells tt = Port.NewCells();
+        Port.Cells sums = Port.NewCells();
+        Port.Cells units = Port.NewCells();
+        Port.Cells skel = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        int main = NoteDoc(tt, 0);
+        Port.AssertEq(Census(tt, sums, units, skel, @out, 0, 10000, 0), main, "the spine is main");
+        Port.AssertEq(Port.CellsAt(@out, 0), 0, "no unit reason: unit 7's footnote is carried");
+        Port.AssertEq(Eagerwin.EwAdmits(@out), 1, "admitted");
+        Port.Cells t2 = Port.NewCells();
+        Port.Cells sums2 = Port.NewCells();
+        Port.Cells units2 = Port.NewCells();
+        Port.Cells skel2 = Port.NewCells();
+        Port.Cells out2 = Port.NewCells();
+        int main2 = NoteDoc(t2, 1);
+        Port.AssertEq(Census(t2, sums2, units2, skel2, out2, 0, 10000, 0), main2, "the spine is main");
+        Port.AssertEq(Port.CellsAt(out2, 0), 0, "unit 7's footnote is still carried");
+        Port.AssertEq(Port.CellsAt(out2, 1), Eagerwin.ErFootnote(), "the skeleton's footnote is a reason, not a page float's");
+        Port.AssertEq(Eagerwin.EwSlice(Eagerwin.ErFootnote()), 7, "EW7's to lift");
+        Port.AssertEq(Eagerwin.EwAdmits(out2), 0, "so the document stays whole");
+    }
     [Xunit.Fact]
     public static void TestEachFeatureReasonFiresInItsUnitAlone() {
         Port.AssertEq(Feature(Eagerwin.EbForward(), 3), Eagerwin.ErForward(), "counter(pages) or target-*() in content");
         Port.AssertEq(Feature(Eagerwin.EbLink(), 3), Eagerwin.ErLink(), "an internal link");
-        Port.AssertEq(Feature(Eagerwin.EbPageFloat(), 3), Eagerwin.ErPageFloat(), "a page float or footnote");
+        Port.AssertEq(Feature(Eagerwin.EbPageFloat(), 3), Eagerwin.ErPageFloat(), "a page float");
+        Port.AssertEq(Feature(Eagerwin.EbFootnote(), 3), 0, "a footnote is carried in its unit (EW7 (e), D1924)");
         Port.AssertEq(Feature(Eagerwin.EbFloat(), 3), 0, "an in-flow float is carried, no page declared (EW7 (c), D1920)");
         Port.AssertEq(Feature(Eagerwin.EbStrings(), 3), Eagerwin.ErStrings(), "string-set, running or bookmark");
         // EW7 (b) (D1918): a unit's named page or spread break is carried.

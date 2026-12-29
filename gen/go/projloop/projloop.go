@@ -2570,20 +2570,65 @@ func pjTextFinalOk(boxes *port.Cells, model *port.Cells, rows *port.Cells, shape
 	return 1
 }
 
-func pjWindowOk(boxes *port.Cells, model *port.Cells, rows *port.Cells, shapes *port.Cells, xsave *port.Cells, notes *port.Cells, pabs *port.Cells, pfixed *port.Cells, flow int32, pvary int32) int32 {
+func pjPlanNotes(plan *port.Cells) int32 {
+	planV := plan.V
+	// D1925: 1 when every page-reference plan row is a footnote's number
+	// (kind 4) or resolves to nothing (-1).
+	var i int32 = 0
+	for i < int32(len(planV)) {
+		var kind int32 = planV[i]
+		if (kind != 4) && (kind != -1) {
+			return 0
+		}
+		i += 3
+	}
+	return 1
+}
+
+func pjWindowOk(boxes *port.Cells, facts *port.Cells, model *port.Cells, rows *port.Cells, shapes *port.Cells, xsave *port.Cells, xplan *port.Cells, notes *port.Cells, pabs *port.Cells, pfixed *port.Cells, flow int32, pvary int32) int32 {
+	pabsV := pabs.V
+	pfixedV := pfixed.V
 	// EW7 (c) (D1908): what a block window's projection takes --
 	// `pj-text-final-ok`'s answer, but in-flow floats are no refusal: a
 	// window with floats answers 2 and lays out its own rounds (the
 	// bands a float makes are its page's, css-break-3 5.1, and a float
 	// pushes forward only), every text pass marking the window's body
 	// glyphs (cell 14); an atomic inline still answers -9.
+	// EW7 (e) (D1924): and so does a window with footnotes (-5): the
+	// notes a page calls take room from its own area, and a cut is taken
+	// only where the next window reaches the same queue (`pl-token-notes`).
+	// D1925: and one whose page references (-4) are all its notes'
+	// numbers under a page-context reset (`xp-plan-item`'s kind 4), which
+	// it numbers from the counter carried in (`xp-footnote-values-from`).
 	var ok int32 = pjTextFinalOk(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary)
-	if ok != -8 {
+	if (ok != -8) && ((ok != -5) && (ok != -4)) {
 		return ok
 	}
+	if (pageref.XpCount(xsave) > 0) && (pjPlanNotes(xplan) == 0) {
+		return -4
+	}
+	// An inline or compact note is laid out in the area's shared
+	// paragraph, whose glyph pairs follow every body pair in one render's
+	// map (`funi`), not a window's: still -5.
+	var i int32 = 0
+	for i < footnote.FnRecordCount(notes) {
+		if footnote.FnRecordAt(notes, i, 5) != footnote.FnDisplayBlock() {
+			return -5
+		}
+		i += 1
+	}
+	if (int32(len(pabsV)) > 0) || (int32(len(pfixedV)) > 0) {
+		return -6
+	}
+	if usedtext.UtSparseCount(rows, usedtext.UsFloatReference()) > 0 {
+		return -7
+	}
+	// A note's body is an inline flow root where it is called, out of
+	// the flow (`fl-init`'s flow 2, a dropped predecessor's too): no
+	// atomic inline of the lines.
 	var b int32 = 0
 	for b < boxtree.BxCount(boxes) {
-		if (boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) && (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow()) {
+		if (boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) && ((boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow()) && (adjoin.AfAt(facts, b, adjoin.AfFlow()) != 2)) {
 			return -9
 		}
 		b += 1
@@ -2617,6 +2662,54 @@ func pjLinkBoxes(boxes *port.Cells, kids *port.Cells, model *port.Cells, links *
 	}
 	port.CellsSet(out, nb, floated)
 	return floated
+}
+
+func pjNotesFrom(boxes *port.Cells, cursorState *port.Cells, notes *port.Cells) int32 {
+	// EW7 (e) (D1924): A BLOCK WINDOW DROPS ITS CARRIED PREDECESSOR'S
+	// NOTES. The predecessor is laid out only so that the anchored unit
+	// starts a page after the break the whole render had there (D1905); its
+	// pages are not kept, and they are not the document's (it starts at a
+	// page's top), so its notes could still wait for room on the anchor's
+	// page where the whole render's had none (the anchor is an edge only
+	// where the queue is empty, `pl-token-notes`). Its note bodies stay out
+	// of the flow, unplaced. Answers how many notes were dropped.
+	var live int32 = pull.PlAnchorBox(cursorState, boxes)
+	if live < 0 {
+		return 0
+	}
+	var r0 int32 = boxtree.BxRank(boxes, live)
+	var n int32 = footnote.FnRecordCount(notes)
+	var kept *port.Cells = port.NewCells()
+	var i int32 = 0
+	var dropped int32 = 0
+	for i < n {
+		if boxtree.BxRank(boxes, footnote.FnRecordAt(notes, i, 3)) >= r0 {
+			var rec int32 = footnote.FnRecord(kept, footnote.FnRecordAt(notes, i, 1), footnote.FnRecordAt(notes, i, 2), footnote.FnRecordAt(notes, i, 3), footnote.FnRecordAt(notes, i, 4), footnote.FnRecordAt(notes, i, 5))
+			port.CellsSet(kept, (rec*footnote.FnRecordStride())+6, footnote.FnRecordAt(notes, i, 6))
+		} else {
+			dropped += 1
+		}
+		i += 1
+	}
+	if dropped > 0 {
+		port.CellsDrop(notes, 0)
+		port.CellsAppend(notes, kept, 0, port.CellsLen(kept))
+	}
+	return dropped
+}
+
+func pjAnchorPage(boxes *port.Cells, cursorState *port.Cells, state *port.Cells) int32 {
+	stateV := state.V
+	// D1925: the page a block window's anchored unit starts on (0 where
+	// it has none).
+	var live int32 = pull.PlAnchorBox(cursorState, boxes)
+	if (live >= 0) && (live < int32(len(stateV))) {
+		var pg int32 = stateV[live]
+		if pg >= 0 {
+			return pg
+		}
+	}
+	return 0
 }
 
 func pjWindowFloats(boxes *port.Cells, model *port.Cells) int32 {
@@ -3022,6 +3115,8 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		relem = boxtree.BxAt(boxes, broot, boxtree.BfEl())
 	}
 	pfirst = PjPageGeometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, pgroups, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, carry, pull.PlNamed(cursorState))
+	// EW7 (e) (D1924): a block window's carried predecessor's notes go.
+	pjNotesFrom(boxes, cursorState, notes)
 	if port.CellsLen(pcache) > 0 {
 		flow = 1
 	}
@@ -3199,7 +3294,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		}
 		var tabled int32 = 0
 		if int32(len(cursorStateV)) > 0 {
-			var ok int32 = pjWindowOk(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary)
+			var ok int32 = pjWindowOk(boxes, facts, model, rows, shapes, xsave, xplan, notes, pabs, pfixed, flow, pvary)
 			if pull.PlMeasure(cursorState, summary, boxes, kids, model, intr, brk, ok) == 1 {
 				pageref.XpEnd(nodes, text, xsave)
 				return 0
@@ -3447,7 +3542,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			margin.MgPageCountersFrames(cpg, cdt, cdx, cdb, pview, port.CellsLen(pagefrags), round.RdProjectionProgression(brk, broot, mode, dir), xpgc)
 			if footnote.FnRecordCount(notes) > 0 {
 				margin.MgFootnoteResets(cpg, cdt, cdx, cdb, pview, port.CellsLen(pagefrags), round.RdProjectionProgression(brk, broot, mode, dir), fresets)
-				pageref.XpFootnoteValues(nodes, text, notes, fcalled, fresets, fvals)
+				// D1925: a block window numbers from the counter carried in.
+				var fanchor int32 = pjAnchorPage(boxes, cursorState, state)
+				pageref.XpFootnoteValuesFrom(nodes, text, notes, fcalled, fresets, cursorState, 97, fanchor, fvals)
 			}
 			xchanged = pageref.XpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, state, xpgc, port.CellsLen(pagefrags), tdirty, fanchors, gcx, fvals)
 		}
@@ -3621,7 +3718,10 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	if int32(len(cursorStateV)) > 0 {
 		// EW7 (c) (D1908): a window with floats lays out its own rounds
 		// (`pj-window-ok`), its body glyphs marked by every text pass.
-		if (((layouts != 1) || (textFinal == 0)) && (pjWindowFloats(boxes, model) == 0)) || ((tracks > 0) || ((finalMissed > 0) || (textfaces.TfMissingListed(tmemo) > 0))) {
+		// EW7 (e) (D1924): and a window with footnotes, or with the calls
+		// of its carried predecessor's notes only (dropped, `pj-notes-from`,
+		// their numbers page references by a page context's reset).
+		if (((layouts != 1) || (textFinal == 0)) && ((pjWindowFloats(boxes, model) == 0) && ((footnote.FnRecordCount(notes) == 0) && ((pageref.XpCount(xsave) == 0) || (pjPlanNotes(xplan) == 0))))) || ((tracks > 0) || ((finalMissed > 0) || (textfaces.TfMissingListed(tmemo) > 0))) {
 			cursorStateV[8] = pull.PlLayoutFeedback()
 			return 0
 		}
@@ -3634,6 +3734,21 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// anchored unit starts, and no page reads a side from insets.
 		if pull.PlBaseCheck(cursorState, pbase, port.CellsLen(pinsets)) == 0 {
 			return 0
+		}
+		// EW7 (e) (D1925): the footnote counter's state at the next
+		// window's anchor (cells 102-106, moved down by the commit).
+		var nbox int32 = pull.PlNextAnchorBox(cursorState, boxes)
+		var own int32 = pjAnchorPage(boxes, cursorState, out)
+		var fexit *port.Cells = port.NewCells()
+		if (nbox >= 0) && (nbox < port.CellsLen(out)) {
+			var nedge int32 = port.CellsAt(out, nbox)
+			var fc int32 = 0
+			pageref.XpFootnoteCarry(nodes, text, notes, fcalled, fresets, cursorState, 97, own, nedge, fexit)
+			for fc < 5 {
+				var fv int32 = port.CellsAt(fexit, fc)
+				cursorStateV[102+fc] = fv
+				fc += 1
+			}
 		}
 		// EW7 (a) (D1899): the named strings' exit values at the window's
 		// last committed page, which enter the next window (`mg-carry-out`).

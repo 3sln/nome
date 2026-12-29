@@ -470,11 +470,66 @@ fn test_a_float_in_a_unit_is_carried_whatever_the_page() {
     crate::port::assert_eq(crate::port::cells_at(units2, (7 * ew_unit_stride()) + 2), 0, "unit 7's own");
     crate::port::assert_eq(ew_admits(out2), 1, "admitted");
 }
+pub(crate) fn note_doc(mut tt: &mut crate::port::Cells, side_note: i32) -> i32 {
+    // `float-doc`'s shape with a footnote (`eb-footnote`) in main's
+    // eighth block, and one in the block beside main where `side-note` is
+    // 1. Answers main.
+    let html: i32 = ew_push(tt, -1, ec_block(), 0, 0);
+    let body: i32 = ew_push(tt, html, ec_block(), 0, 0);
+    let mut b: i32 = 0;
+    let side: i32 = ew_push(tt, body, ec_block(), 0, 0);
+    if side_note == 1 {
+        let n: i32 = ew_push(tt, side, ec_block(), eb_footnote(), 0);
+        ew_push(tt, n, ec_text(), 0, 30);
+    }
+    ew_push(tt, side, ec_text(), 0, 40);
+    let main: i32 = ew_push(tt, body, ec_block(), 0, 0);
+    while b < 40 {
+        let p: i32 = ew_push(tt, main, ec_block(), 0, 0);
+        ew_push(tt, p, ec_text(), 0, 300);
+        if b == 7 {
+            let n: i32 = ew_push(tt, p, ec_block(), eb_footnote(), 0);
+            ew_push(tt, n, ec_text(), 0, 50);
+        }
+        b += 1;
+    }
+    ew_close(tt);
+    return main;
+}
+#[test]
+fn test_a_footnote_is_carried_in_a_unit_and_not_in_the_skeleton() {
+    // EW7 (e) (D1924): a footnote in one of main's units is no reason: the
+    // window holding its call lays it out, a cut is taken only where the
+    // next window reaches the same footnote queue; one beside main is the
+    // skeleton's, laid out in every window: `er-footnote` there, apart
+    // from the page floats' reason, and the document stays whole.
+    let tt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sums: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let units: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let skel: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let main: i32 = note_doc(tt, 0);
+    crate::port::assert_eq(census(tt, sums, units, skel, out, 0, 10000, 0), main, "the spine is main");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 0, "no unit reason: unit 7's footnote is carried");
+    crate::port::assert_eq(ew_admits(out), 1, "admitted");
+    let t2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sums2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let units2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let skel2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let main2: i32 = note_doc(t2, 1);
+    crate::port::assert_eq(census(t2, sums2, units2, skel2, out2, 0, 10000, 0), main2, "the spine is main");
+    crate::port::assert_eq(crate::port::cells_at(out2, 0), 0, "unit 7's footnote is still carried");
+    crate::port::assert_eq(crate::port::cells_at(out2, 1), er_footnote(), "the skeleton's footnote is a reason, not a page float's");
+    crate::port::assert_eq(ew_slice(er_footnote()), 7, "EW7's to lift");
+    crate::port::assert_eq(ew_admits(out2), 0, "so the document stays whole");
+}
 #[test]
 fn test_each_feature_reason_fires_in_its_unit_alone() {
     crate::port::assert_eq(feature(eb_forward(), 3), er_forward(), "counter(pages) or target-*() in content");
     crate::port::assert_eq(feature(eb_link(), 3), er_link(), "an internal link");
-    crate::port::assert_eq(feature(eb_page_float(), 3), er_page_float(), "a page float or footnote");
+    crate::port::assert_eq(feature(eb_page_float(), 3), er_page_float(), "a page float");
+    crate::port::assert_eq(feature(eb_footnote(), 3), 0, "a footnote is carried in its unit (EW7 (e), D1924)");
     crate::port::assert_eq(feature(eb_float(), 3), 0, "an in-flow float is carried, no page declared (EW7 (c), D1920)");
     crate::port::assert_eq(feature(eb_strings(), 3), er_strings(), "string-set, running or bookmark");
     // EW7 (b) (D1918): a unit's named page or spread break is carried.

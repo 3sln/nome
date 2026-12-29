@@ -167,7 +167,7 @@ final class Pull {
         return plSafe(lower);
     }
     public static int plHead() {
-        return 93;
+        return 107;
     }
     public static int plOpen(Port.Cells st) {
         Port.cellsDrop(st, 0);
@@ -803,6 +803,43 @@ final class Pull {
         }
         return 1;
     }
+    public static int plAnchorBox(Port.Cells st, Port.Cells boxes) {
+        // EW7 (e) (D1924): a block window's anchored unit's box -- the first
+        // live unit, after the carried predecessor -- or -1 where the window
+        // has none (the first window, another kind of cursor).
+        if ((Port.cellsLen(st) < plHead()) || (plKind(st) != 2)) {
+            return -1;
+        }
+        Port.Cells ub = Port.newCells();
+        int prefix = Port.cellsAt(st, 4);
+        if (plUnitBoxes(st, boxes, ub) == 0) {
+            return -1;
+        }
+        if ((prefix <= 0) || (prefix >= Port.cellsLen(ub))) {
+            return -1;
+        }
+        return Port.cellsAt(ub, prefix);
+    }
+    public static int plNextAnchorBox(Port.Cells st, Port.Cells boxes) {
+        // D1925: once `pl-pages` has cut a block window, the box of the unit
+        // the next window is anchored at (`pl-unit-pages`' cell 7), or -1
+        // for the last window.
+        if ((Port.cellsLen(st) < plHead()) || (plKind(st) != 2)) {
+            return -1;
+        }
+        if (plLast(st) == 1) {
+            return -1;
+        }
+        Port.Cells ub = Port.newCells();
+        int r = Port.cellsAt(st, 7);
+        if (plUnitBoxes(st, boxes, ub) == 0) {
+            return -1;
+        }
+        if ((r < 0) || (r >= Port.cellsLen(ub))) {
+            return -1;
+        }
+        return Port.cellsAt(ub, r);
+    }
     public static int plWatched(Port.Cells st, Port.Cells boxes) {
         // The box whose break token the flow watches for pages that start
         // inside a unit (`splits`): the one table's grid for rows, and for a
@@ -998,6 +1035,21 @@ final class Pull {
         }
         return 0;
     }
+    public static int plTokenNotes(int pending, int partial, int cell, int consumed, Port.Cells out) {
+        // Push the footnote queue of the page `pl-token-push` recorded:
+        // the called notes not yet placed whole, and their digest.
+        Port.cellsPush(out, pending);
+        if (pending <= 0) {
+            Port.cellsPush(out, 0);
+        } else {
+            int h = plTokMix(0, pending);
+            h = plTokMix(h, partial);
+            h = plTokMix(h, cell);
+            h = plTokMix(h, consumed);
+            Port.cellsPush(out, h);
+        }
+        return 0;
+    }
     public static int plRecFloats(Port.Cells splits, int at) {
         // Where the record at `at` keeps its float state (D1908).
         int depth = Port.cellsAt(splits, at + 3);
@@ -1006,9 +1058,13 @@ final class Pull {
         }
         return at + 4;
     }
+    public static int plRecNotes(Port.Cells splits, int at) {
+        // Where the record at `at` keeps its footnote queue (D1924).
+        return plRecFloats(splits, at) + 2;
+    }
     public static int plRecNext(Port.Cells splits, int at) {
         // The record after the one at `at`.
-        return plRecFloats(splits, at) + 2;
+        return plRecNotes(splits, at) + 2;
     }
     public static int plRecOf(Port.Cells splits, int page) {
         // The record of the page end that `page` starts after, or -1.
@@ -1066,6 +1122,14 @@ final class Pull {
         if (Port.cellsAt(splits, fa + 1) != Port.cellsAt(st, 70)) {
             return 0;
         }
+        // EW7 (e) (D1924): and the same footnote queue.
+        int na = plRecNotes(splits, rec);
+        if (Port.cellsAt(splits, na) != Port.cellsAt(st, 93)) {
+            return 0;
+        }
+        if (Port.cellsAt(splits, na + 1) != Port.cellsAt(st, 94)) {
+            return 0;
+        }
         return 1;
     }
     public static int plTokCarry(Port.Cells st, Port.Cells splits, int rec, int unit) {
@@ -1084,6 +1148,9 @@ final class Pull {
         int fa = plRecFloats(splits, rec);
         Port.cellsSet(st, 71, Port.cellsAt(splits, fa));
         Port.cellsSet(st, 72, Port.cellsAt(splits, fa + 1));
+        int na = plRecNotes(splits, rec);
+        Port.cellsSet(st, 95, Port.cellsAt(splits, na));
+        Port.cellsSet(st, 96, Port.cellsAt(splits, na + 1));
         return 0;
     }
     public static int plTokenMismatch() {
@@ -1505,6 +1572,8 @@ final class Pull {
                 int u = -1;
                 int fat = plRecFloats(splits, k);
                 int floats = Port.cellsAt(splits, fat);
+                int nat = plRecNotes(splits, k);
+                int queued = Port.cellsAt(splits, nat);
                 if ((at >= 0) && (p > 0)) {
                     u = Port.cellsAt(ofbox, Boxtree.bxKid(boxes, kids, sb, at));
                 }
@@ -1524,6 +1593,14 @@ final class Pull {
                     depth = -1;
                 }
                 if ((depth == 0) && (floats > 0)) {
+                    depth = plTokFloated();
+                }
+                // EW7 (e) (D1924): and so is a note an earlier page called and
+                // could not place whole: an edge only where the queue is empty.
+                if (queued < 0) {
+                    depth = -1;
+                }
+                if ((depth == 0) && (queued > 0)) {
                     depth = plTokFloated();
                 }
                 if ((depth == 0) && (u >= prefix)) {
@@ -1676,6 +1753,17 @@ final class Pull {
             int v = Port.cellsAt(st, g + 9);
             Port.cellsSet(st, g, v);
             g += 1;
+        }
+        // D1924, D1925: the footnote queue and counter the next window takes.
+        int q0 = Port.cellsAt(st, 95);
+        int q1 = Port.cellsAt(st, 96);
+        Port.cellsSet(st, 93, q0);
+        Port.cellsSet(st, 94, q1);
+        int kc = 97;
+        while (kc < 102) {
+            int cv = Port.cellsAt(st, kc + 5);
+            Port.cellsSet(st, kc, cv);
+            kc += 1;
         }
         Port.cellsSet(st, 4, carried);
         Port.cellsSet(st, 9, rate);

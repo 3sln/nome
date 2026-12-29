@@ -398,9 +398,78 @@
 ;; round's (SPEC 2.2.1), as a page reference's target is; round 0 has none and
 ;; numbers through the document.
 
-(defn ^:pub ^I32 xp-footnote-values [^Cells nodes ^Cells text ^Cells records
-                                     ^Cells called ^Cells resets
-                                     ^:mut ^Cells out]
+;; EW7 (e) (D1925): AND ACROSS A WINDOW'S CUT. A window lays its units out
+;; from its anchor (EW6, D1905): pages before that one are its carried
+;; predecessor's, laid out from a page's top, not the document's pages, and
+;; the predecessor's notes are dropped (`pj-notes-from`). So a window numbers
+;; its notes from the counter's state the window before it carried in at its
+;; anchor's page (`carry`'s five cells at `at`: 0 none, 1 carried after a
+;; note, 2 carried with no note yet; the running value; the previous note's
+;; document value; whether a page after that note's call and before the
+;; anchor reset the counter; and what to), its own pages from `anchor` on.
+;; Round 0 (no call accepted yet) numbers through the document, as one
+;; render's round 0 does, so it reads no carry.
+
+(defn ^I32 xp-footnote-core [^Cells nodes ^Cells text ^Cells records
+                             ^Cells called ^Cells resets ^Cells carry ^I32 at ^I32 anchor ^I32 edge
+                             ^:mut ^Cells out ^:mut ^Cells exit]
+  (comment "`xp-footnote-values` from a carried state, over the records whose")
+  (comment "call is before page `edge` (every one where `edge` is -1). `exit`")
+  (comment "gets the state after them: started, the running value, the previous")
+  (comment "document value, the last call's page, and the carried reset not yet")
+  (comment "read (whether, and to).")
+  (let [^I32 n (fn-record-count records)
+        ^:mut ^I32 i 0 ^:mut ^I32 run 0 ^:mut ^I32 prev 0 ^:mut ^I32 page -1
+        ^:mut ^I32 mode 0 ^:mut ^I32 started 0 ^:mut ^I32 creset 0 ^:mut ^I32 cto 0]
+    (if (and (>= at 0) (< (+ at 4) (cells-len carry))) (set mode (cells-at carry at)))
+    (if (and (> n 0) (< (cells-len called) 1)) (set mode 0))
+    (if (and (> n 0) (>= (cells-len called) 1))
+      (if (< (cells-at called 0) 0) (set mode 0)))
+    (if (> mode 0)
+      (do (set creset (cells-at carry (+ at 3))) (set cto (cells-at carry (+ at 4)))
+          (set page (- anchor 1))))
+    (if (== mode 1)
+      (do (set run (cells-at carry (+ at 1))) (set prev (cells-at carry (+ at 2))) (set started 1)))
+    (while (< i n)
+      (let [^I32 el (fn-record-at records i 1)
+            ^I32 v (fn-record-at records i 6)
+            ^I32 anchor-node (fn-record-at records i 2)
+            ^:mut ^I32 inc 1
+            ^:mut ^I32 p -1 ^:mut ^I32 reset 0 ^:mut ^I32 to 0 ^:mut ^I32 take 1]
+        (if (>= anchor-node 0)
+          (set inc (cells-at text (+ (node-at nodes anchor-node (nf-start)) 7))))
+        (if (< i (cells-len called)) (set p (cells-at called i)))
+        (if (and (>= edge 0) (>= p edge)) (set take 0))
+        (if (and (> mode 0) (< p anchor)) (set take 0))
+        (if (== take 1)
+          (do (if (== started 0)
+                (do (set run (- v inc)) (set prev (- v inc)) (set started 1)))
+              (if (== creset 1)
+                (do (set reset 1) (set to cto) (set creset 0)))
+              (if (> p page)
+                (let [^:mut ^I32 q (+ page 1)]
+                  (while (<= q p)
+                    (do (if (< (+ (* q 2) 1) (cells-len resets))
+                          (if (== (cells-at resets (* q 2)) 1)
+                            (do (set reset 1) (set to (cells-at resets (+ (* q 2) 1))))))
+                        (set q (+ q 1))))
+                  (set page p)))
+              (if (== reset 1)
+                (set run (+ to inc))
+                (if (!= v (+ prev inc))
+                  (set run v)
+                  (set run (+ run inc))))
+              (set prev v)
+              (if (and (>= el 0) (< el (cells-len out))) (cells-set out el run))))
+        (set i (+ i 1))))
+    (cells-drop exit 0)
+    (cells-push exit started) (cells-push exit run) (cells-push exit prev) (cells-push exit page)
+    (cells-push exit creset) (cells-push exit cto)
+    (return n)))
+
+(defn ^:pub ^I32 xp-footnote-values-from [^Cells nodes ^Cells text ^Cells records
+                                          ^Cells called ^Cells resets ^Cells carry ^I32 at ^I32 anchor
+                                          ^:mut ^Cells out]
   (comment "`out`, a cell per node: each note's number. `called` is the page")
   (comment "each record's call was accepted on (-1 for none yet), `resets`")
   (comment "`mg-footnote-resets`' two cells a page. Walking the notes in")
@@ -409,39 +478,51 @@
   (comment "restarts at the last such reset; otherwise it continues, and an")
   (comment "element's own reset or set of `footnote` between two notes (the")
   (comment "document value not the previous one plus the note's increment)")
-  (comment "takes the document's value. Then the note's own increment.")
+  (comment "takes the document's value. Then the note's own increment. D1925:")
+  (comment "from the state carried at `at` into a window anchored at `anchor`.")
   (cells-drop out 0)
   (cells-fill out (node-count nodes) 0)
-  (let [^I32 n (fn-record-count records)
-        ^:mut ^I32 i 0 ^:mut ^I32 run 0 ^:mut ^I32 prev 0 ^:mut ^I32 page -1]
-    (while (< i n)
-      (let [^I32 el (fn-record-at records i 1)
-            ^I32 v (fn-record-at records i 6)
-            ^I32 anchor (fn-record-at records i 2)
-            ^:mut ^I32 inc 1
-            ^:mut ^I32 p -1 ^:mut ^I32 reset 0 ^:mut ^I32 to 0]
-        (if (>= anchor 0)
-          (set inc (cells-at text (+ (node-at nodes anchor (nf-start)) 7))))
-        (if (< i (cells-len called)) (set p (cells-at called i)))
-        (if (== i 0)
-          (do (set run (- v inc)) (set prev (- v inc))))
-        (if (> p page)
-          (let [^:mut ^I32 q (+ page 1)]
-            (while (<= q p)
-              (do (if (< (+ (* q 2) 1) (cells-len resets))
-                    (if (== (cells-at resets (* q 2)) 1)
-                      (do (set reset 1) (set to (cells-at resets (+ (* q 2) 1))))))
-                  (set q (+ q 1))))
-            (set page p)))
-        (if (== reset 1)
-          (set run (+ to inc))
-          (if (!= v (+ prev inc))
-            (set run v)
-            (set run (+ run inc))))
-        (set prev v)
-        (if (and (>= el 0) (< el (cells-len out))) (cells-set out el run))
-        (set i (+ i 1))))
-    (return n)))
+  (let [^Cells exit (new-cells)]
+    (return (xp-footnote-core nodes text records called resets carry at anchor -1 out exit))))
+
+(defn ^:pub ^I32 xp-footnote-values [^Cells nodes ^Cells text ^Cells records
+                                     ^Cells called ^Cells resets
+                                     ^:mut ^Cells out]
+  (comment "`xp-footnote-values-from` with nothing carried: one render's.")
+  (return (xp-footnote-values-from nodes text records called resets (new-cells) 0 0 out)))
+
+(defn ^:pub ^I32 xp-footnote-carry [^Cells nodes ^Cells text ^Cells records
+                                    ^Cells called ^Cells resets ^Cells carry ^I32 at ^I32 anchor
+                                    ^I32 edge ^:mut ^Cells dst]
+  (comment "D1925: the counter's state at page `edge` (the next window's anchor),")
+  (comment "the window's own anchor at `anchor` with `carry` at `at`, into")
+  (comment "`dst`'s five cells: the notes called before it, then a")
+  (comment "reset on a page after the last of those calls (or the anchor) and")
+  (comment "before `edge`. An `edge` at or before the anchor is the anchor's")
+  (comment "own state.")
+  (cells-drop dst 0)
+  (let [^Cells vals (new-cells) ^Cells exit (new-cells) ^:mut ^I32 mode 0 ^:mut ^I32 c 0]
+    (if (and (>= at 0) (< (+ at 4) (cells-len carry))) (set mode (cells-at carry at)))
+    (if (<= edge anchor)
+      (do (while (< c 5)
+            (do (if (> mode 0) (cells-push dst (cells-at carry (+ at c))) (cells-push dst 0))
+                (set c (+ c 1))))
+          (return 0)))
+    (cells-fill vals (node-count nodes) 0)
+    (xp-footnote-core nodes text records called resets carry at anchor edge vals exit)
+    (let [^I32 started (cells-at exit 0) ^I32 page (cells-at exit 3)
+          ^:mut ^I32 reset (cells-at exit 4) ^:mut ^I32 to (cells-at exit 5) ^:mut ^I32 q (+ page 1)]
+      (while (< q edge)
+        (do (if (< (+ (* q 2) 1) (cells-len resets))
+              (if (== (cells-at resets (* q 2)) 1)
+                (do (set reset 1) (set to (cells-at resets (+ (* q 2) 1))))))
+            (set q (+ q 1))))
+      (if (== started 1) (cells-push dst 1) (cells-push dst 2))
+      (cells-push dst (cells-at exit 1))
+      (cells-push dst (cells-at exit 2))
+      (cells-push dst reset)
+      (cells-push dst to)))
+  (return 0))
 
 (defn ^I32 xp-write [^Cells boxes ^Cells kids ^Cells nodes ^Cells text
                       ^Cells plan ^I32 at ^Cells pgc ^I32 pages ^Cells index

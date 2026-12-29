@@ -1245,6 +1245,8 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	var children *port.Cells = port.NewCells()
 	var pending int32 = 0
 	var policy int32 = 0
+	var recOpen int32 = 0
+	var notePartial int32 = 0
 	var mainModel *port.Cells = port.NewCells()
 	var modelWidth int32 = -1
 	var modelHeight int32 = -1
@@ -1660,6 +1662,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 							lastrec = port.CellsLen(splits)
 							pull.PlTokenPush(boxes, kids, lines, tokens, brk, -2-watchedGrid, page+1, splits)
 							pull.PlTokenFloats(boxes, kids, lines, tokens, -2-watchedGrid, splits)
+							recOpen = 1
 						}
 						if tracks == 0 {
 							round.RdPendSummary(frags, tokens, boxes, kids, mark, root, tlog, transformed)
@@ -1760,8 +1763,10 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 				nprev = mark
 				if fragment.FrIsComplete(frags, f) == 1 {
 					from += 1
+					notePartial = 0
 				} else {
 					FlCacheAdvance(cache, from)
+					notePartial = 1
 					partial = 1
 				}
 				remaining -= 1
@@ -1773,6 +1778,30 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 				pending -= 1
 			}
 			i += 1
+		}
+		// EW7 (e) (D1924): the page's record ends with the footnote queue
+		// the next page starts with (`pl-token-notes`): the called notes
+		// not placed whole, and where the first of them resumes -- its
+		// body's token cell and consumed size, or in the shared paragraph
+		// of inline notes its text cursor and state.
+		if recOpen == 1 {
+			var ncell int32 = 0
+			var nused int32 = 0
+			if (pending > 0) && (from < n) {
+				if shared == 1 {
+					var nel int32 = footnote.FnRecordAt(records, from, 1)
+					if (nel >= 0) && (nel < port.CellsLen(cursor)) {
+						ncell = port.CellsAt(cursor, nel)
+						nused = port.CellsAt(fstate, nel)
+					}
+				} else if notePartial == 1 {
+					var nb int32 = footnote.FnRecordAt(records, from, 3)
+					ncell = blocklayout.BlTokenAt(ntokens, nb)
+					nused = blocklayout.BlConsumedAt(ntokens, boxes, nb)
+				}
+			}
+			pull.PlTokenNotes(pending, notePartial, ncell, nused, splits)
+			recOpen = 0
 		}
 		if port.CellsLen(pagefrags) > port.CellsAt(gas, 3) {
 			port.LimitBreach(limits.LkPages(), port.CellsLen(pagefrags))

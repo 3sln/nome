@@ -1139,6 +1139,8 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     let children: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut pending: i32 = 0;
     let mut policy: i32 = 0;
+    let mut rec_open: i32 = 0;
+    let mut note_partial: i32 = 0;
     let main_model: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut model_width: i32 = -1;
     let mut model_height: i32 = -1;
@@ -1554,6 +1556,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                             lastrec = crate::port::cells_len(splits);
                             pl_token_push(boxes, kids, lines, tokens, brk, -2 - watched_grid, page + 1, splits);
                             pl_token_floats(boxes, kids, lines, tokens, -2 - watched_grid, splits);
+                            rec_open = 1;
                         }
                         if tracks == 0 {
                             rd_pend_summary(frags, tokens, boxes, kids, mark, root, tlog, transformed);
@@ -1654,8 +1657,10 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                 nprev = mark;
                 if fr_is_complete(frags, f) == 1 {
                     from += 1;
+                    note_partial = 0;
                 } else {
                     fl_cache_advance(cache, from);
+                    note_partial = 1;
                     partial = 1;
                 }
                 remaining -= 1;
@@ -1667,6 +1672,30 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                 pending -= 1;
             }
             i += 1;
+        }
+        // EW7 (e) (D1924): the page's record ends with the footnote queue
+        // the next page starts with (`pl-token-notes`): the called notes
+        // not placed whole, and where the first of them resumes -- its
+        // body's token cell and consumed size, or in the shared paragraph
+        // of inline notes its text cursor and state.
+        if rec_open == 1 {
+            let mut ncell: i32 = 0;
+            let mut nused: i32 = 0;
+            if (pending > 0) && (from < n) {
+                if shared == 1 {
+                    let nel: i32 = fn_record_at(records, from, 1);
+                    if (nel >= 0) && (nel < crate::port::cells_len(cursor)) {
+                        ncell = crate::port::cells_at(cursor, nel);
+                        nused = crate::port::cells_at(fstate, nel);
+                    }
+                } else if note_partial == 1 {
+                    let nb: i32 = fn_record_at(records, from, 3);
+                    ncell = bl_token_at(ntokens, nb);
+                    nused = bl_consumed_at(ntokens, boxes, nb);
+                }
+            }
+            pl_token_notes(pending, note_partial, ncell, nused, splits);
+            rec_open = 0;
         }
         if crate::port::cells_len(pagefrags) > crate::port::cells_at(gas, 3) {
             crate::port::limit_breach(lk_pages(), crate::port::cells_len(pagefrags));

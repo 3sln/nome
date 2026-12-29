@@ -2349,20 +2349,61 @@ internal static class Projloop {
         }
         return 1;
     }
-    internal static int PjWindowOk(Port.Cells boxes, Port.Cells model, Port.Cells rows, Port.Cells shapes, Port.Cells xsave, Port.Cells notes, Port.Cells pabs, Port.Cells pfixed, int flow, int pvary) {
+    internal static int PjPlanNotes(Port.Cells plan) {
+        // D1925: 1 when every page-reference plan row is a footnote's number
+        // (kind 4) or resolves to nothing (-1).
+        int i = 0;
+        while (i < Port.CellsLen(plan)) {
+            int kind = Port.CellsAt(plan, i);
+            if ((kind != 4) && (kind != -1)) {
+                return 0;
+            }
+            i += 3;
+        }
+        return 1;
+    }
+    internal static int PjWindowOk(Port.Cells boxes, Port.Cells facts, Port.Cells model, Port.Cells rows, Port.Cells shapes, Port.Cells xsave, Port.Cells xplan, Port.Cells notes, Port.Cells pabs, Port.Cells pfixed, int flow, int pvary) {
         // EW7 (c) (D1908): what a block window's projection takes --
         // `pj-text-final-ok`'s answer, but in-flow floats are no refusal: a
         // window with floats answers 2 and lays out its own rounds (the
         // bands a float makes are its page's, css-break-3 5.1, and a float
         // pushes forward only), every text pass marking the window's body
         // glyphs (cell 14); an atomic inline still answers -9.
+        // EW7 (e) (D1924): and so does a window with footnotes (-5): the
+        // notes a page calls take room from its own area, and a cut is taken
+        // only where the next window reaches the same queue (`pl-token-notes`).
+        // D1925: and one whose page references (-4) are all its notes'
+        // numbers under a page-context reset (`xp-plan-item`'s kind 4), which
+        // it numbers from the counter carried in (`xp-footnote-values-from`).
         int ok = PjTextFinalOk(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary);
-        if (ok != -8) {
+        if ((ok != -8) && ((ok != -5) && (ok != -4))) {
             return ok;
         }
+        if ((Pageref.XpCount(xsave) > 0) && (PjPlanNotes(xplan) == 0)) {
+            return -4;
+        }
+        // An inline or compact note is laid out in the area's shared
+        // paragraph, whose glyph pairs follow every body pair in one render's
+        // map (`funi`), not a window's: still -5.
+        int i = 0;
+        while (i < Footnote.FnRecordCount(notes)) {
+            if (Footnote.FnRecordAt(notes, i, 5) != Footnote.FnDisplayBlock()) {
+                return -5;
+            }
+            i += 1;
+        }
+        if ((Port.CellsLen(pabs) > 0) || (Port.CellsLen(pfixed) > 0)) {
+            return -6;
+        }
+        if (Usedtext.UtSparseCount(rows, Usedtext.UsFloatReference()) > 0) {
+            return -7;
+        }
+        // A note's body is an inline flow root where it is called, out of
+        // the flow (`fl-init`'s flow 2, a dropped predecessor's too): no
+        // atomic inline of the lines.
         int b = 0;
         while (b < Boxtree.BxCount(boxes)) {
-            if ((Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) && (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItFlow())) {
+            if ((Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) && ((Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItFlow()) && (Adjoin.AfAt(facts, b, Adjoin.AfFlow()) != 2))) {
                 return -9;
             }
             b += 1;
@@ -2394,6 +2435,51 @@ internal static class Projloop {
         }
         Port.CellsSet(@out, nb, floated);
         return floated;
+    }
+    internal static int PjNotesFrom(Port.Cells boxes, Port.Cells cursorState, Port.Cells notes) {
+        // EW7 (e) (D1924): A BLOCK WINDOW DROPS ITS CARRIED PREDECESSOR'S
+        // NOTES. The predecessor is laid out only so that the anchored unit
+        // starts a page after the break the whole render had there (D1905); its
+        // pages are not kept, and they are not the document's (it starts at a
+        // page's top), so its notes could still wait for room on the anchor's
+        // page where the whole render's had none (the anchor is an edge only
+        // where the queue is empty, `pl-token-notes`). Its note bodies stay out
+        // of the flow, unplaced. Answers how many notes were dropped.
+        int live = Pull.PlAnchorBox(cursorState, boxes);
+        if (live < 0) {
+            return 0;
+        }
+        int r0 = Boxtree.BxRank(boxes, live);
+        int n = Footnote.FnRecordCount(notes);
+        Port.Cells kept = Port.NewCells();
+        int i = 0;
+        int dropped = 0;
+        while (i < n) {
+            if (Boxtree.BxRank(boxes, Footnote.FnRecordAt(notes, i, 3)) >= r0) {
+                int rec = Footnote.FnRecord(kept, Footnote.FnRecordAt(notes, i, 1), Footnote.FnRecordAt(notes, i, 2), Footnote.FnRecordAt(notes, i, 3), Footnote.FnRecordAt(notes, i, 4), Footnote.FnRecordAt(notes, i, 5));
+                Port.CellsSet(kept, (rec * Footnote.FnRecordStride()) + 6, Footnote.FnRecordAt(notes, i, 6));
+            } else {
+                dropped += 1;
+            }
+            i += 1;
+        }
+        if (dropped > 0) {
+            Port.CellsDrop(notes, 0);
+            Port.CellsAppend(notes, kept, 0, Port.CellsLen(kept));
+        }
+        return dropped;
+    }
+    internal static int PjAnchorPage(Port.Cells boxes, Port.Cells cursorState, Port.Cells state) {
+        // D1925: the page a block window's anchored unit starts on (0 where
+        // it has none).
+        int live = Pull.PlAnchorBox(cursorState, boxes);
+        if ((live >= 0) && (live < Port.CellsLen(state))) {
+            int pg = Port.CellsAt(state, live);
+            if (pg >= 0) {
+                return pg;
+            }
+        }
+        return 0;
     }
     internal static int PjWindowFloats(Port.Cells boxes, Port.Cells model) {
         // 1 when a window's boxes hold an in-flow float (`pj-window-ok`'s 2).
@@ -2771,6 +2857,8 @@ internal static class Projloop {
             relem = Boxtree.BxAt(boxes, broot, Boxtree.BfEl());
         }
         pfirst = PjPageGeometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, pgroups, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, carry, Pull.PlNamed(cursorState));
+        // EW7 (e) (D1924): a block window's carried predecessor's notes go.
+        PjNotesFrom(boxes, cursorState, notes);
         if (Port.CellsLen(pcache) > 0) {
             flow = 1;
         }
@@ -2948,7 +3036,7 @@ internal static class Projloop {
             }
             int tabled = 0;
             if (Port.CellsLen(cursorState) > 0) {
-                int ok = PjWindowOk(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary);
+                int ok = PjWindowOk(boxes, facts, model, rows, shapes, xsave, xplan, notes, pabs, pfixed, flow, pvary);
                 if (Pull.PlMeasure(cursorState, summary, boxes, kids, model, intr, brk, ok) == 1) {
                     Pageref.XpEnd(nodes, text, xsave);
                     return 0;
@@ -3196,7 +3284,9 @@ internal static class Projloop {
                 Margin.MgPageCountersFrames(cpg, cdt, cdx, cdb, pview, Port.CellsLen(pagefrags), Round.RdProjectionProgression(brk, broot, mode, dir), xpgc);
                 if (Footnote.FnRecordCount(notes) > 0) {
                     Margin.MgFootnoteResets(cpg, cdt, cdx, cdb, pview, Port.CellsLen(pagefrags), Round.RdProjectionProgression(brk, broot, mode, dir), fresets);
-                    Pageref.XpFootnoteValues(nodes, text, notes, fcalled, fresets, fvals);
+                    // D1925: a block window numbers from the counter carried in.
+                    int fanchor = PjAnchorPage(boxes, cursorState, state);
+                    Pageref.XpFootnoteValuesFrom(nodes, text, notes, fcalled, fresets, cursorState, 97, fanchor, fvals);
                 }
                 xchanged = Pageref.XpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, state, xpgc, Port.CellsLen(pagefrags), tdirty, fanchors, gcx, fvals);
             }
@@ -3370,7 +3460,10 @@ internal static class Projloop {
         if (Port.CellsLen(cursorState) > 0) {
             // EW7 (c) (D1908): a window with floats lays out its own rounds
             // (`pj-window-ok`), its body glyphs marked by every text pass.
-            if ((((layouts != 1) || (textFinal == 0)) && (PjWindowFloats(boxes, model) == 0)) || ((tracks > 0) || ((finalMissed > 0) || (Textfaces.TfMissingListed(tmemo) > 0)))) {
+            // EW7 (e) (D1924): and a window with footnotes, or with the calls
+            // of its carried predecessor's notes only (dropped, `pj-notes-from`,
+            // their numbers page references by a page context's reset).
+            if ((((layouts != 1) || (textFinal == 0)) && ((PjWindowFloats(boxes, model) == 0) && ((Footnote.FnRecordCount(notes) == 0) && ((Pageref.XpCount(xsave) == 0) || (PjPlanNotes(xplan) == 0))))) || ((tracks > 0) || ((finalMissed > 0) || (Textfaces.TfMissingListed(tmemo) > 0)))) {
                 Port.CellsSet(cursorState, 8, Pull.PlLayoutFeedback());
                 return 0;
             }
@@ -3383,6 +3476,21 @@ internal static class Projloop {
             // anchored unit starts, and no page reads a side from insets.
             if (Pull.PlBaseCheck(cursorState, pbase, Port.CellsLen(pinsets)) == 0) {
                 return 0;
+            }
+            // EW7 (e) (D1925): the footnote counter's state at the next
+            // window's anchor (cells 102-106, moved down by the commit).
+            int nbox = Pull.PlNextAnchorBox(cursorState, boxes);
+            int own = PjAnchorPage(boxes, cursorState, @out);
+            Port.Cells fexit = Port.NewCells();
+            if ((nbox >= 0) && (nbox < Port.CellsLen(@out))) {
+                int nedge = Port.CellsAt(@out, nbox);
+                int fc = 0;
+                Pageref.XpFootnoteCarry(nodes, text, notes, fcalled, fresets, cursorState, 97, own, nedge, fexit);
+                while (fc < 5) {
+                    int fv = Port.CellsAt(fexit, fc);
+                    Port.CellsSet(cursorState, 102 + fc, fv);
+                    fc += 1;
+                }
             }
             // EW7 (a) (D1899): the named strings' exit values at the window's
             // last committed page, which enter the next window (`mg-carry-out`).

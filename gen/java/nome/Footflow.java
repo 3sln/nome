@@ -1115,6 +1115,8 @@ final class Footflow {
         Port.Cells children = Port.newCells();
         int pending = 0;
         int policy = 0;
+        int recOpen = 0;
+        int notePartial = 0;
         Port.Cells mainModel = Port.newCells();
         int modelWidth = -1;
         int modelHeight = -1;
@@ -1530,6 +1532,7 @@ final class Footflow {
                                 lastrec = Port.cellsLen(splits);
                                 Pull.plTokenPush(boxes, kids, lines, tokens, brk, -2 - watchedGrid, page + 1, splits);
                                 Pull.plTokenFloats(boxes, kids, lines, tokens, -2 - watchedGrid, splits);
+                                recOpen = 1;
                             }
                             if (tracks == 0) {
                                 Round.rdPendSummary(frags, tokens, boxes, kids, mark, root, tlog, transformed);
@@ -1630,8 +1633,10 @@ final class Footflow {
                     nprev = mark;
                     if (Fragment.frIsComplete(frags, f) == 1) {
                         from += 1;
+                        notePartial = 0;
                     } else {
                         flCacheAdvance(cache, from);
+                        notePartial = 1;
                         partial = 1;
                     }
                     remaining -= 1;
@@ -1643,6 +1648,30 @@ final class Footflow {
                     pending -= 1;
                 }
                 i += 1;
+            }
+            // EW7 (e) (D1924): the page's record ends with the footnote queue
+            // the next page starts with (`pl-token-notes`): the called notes
+            // not placed whole, and where the first of them resumes -- its
+            // body's token cell and consumed size, or in the shared paragraph
+            // of inline notes its text cursor and state.
+            if (recOpen == 1) {
+                int ncell = 0;
+                int nused = 0;
+                if ((pending > 0) && (from < n)) {
+                    if (shared == 1) {
+                        int nel = Footnote.fnRecordAt(records, from, 1);
+                        if ((nel >= 0) && (nel < Port.cellsLen(cursor))) {
+                            ncell = Port.cellsAt(cursor, nel);
+                            nused = Port.cellsAt(fstate, nel);
+                        }
+                    } else if (notePartial == 1) {
+                        int nb = Footnote.fnRecordAt(records, from, 3);
+                        ncell = Blocklayout.blTokenAt(ntokens, nb);
+                        nused = Blocklayout.blConsumedAt(ntokens, boxes, nb);
+                    }
+                }
+                Pull.plTokenNotes(pending, notePartial, ncell, nused, splits);
+                recOpen = 0;
             }
             if (Port.cellsLen(pagefrags) > Port.cellsAt(gas, 3)) {
                 Port.limitBreach(Limits.lkPages(), Port.cellsLen(pagefrags));

@@ -107,6 +107,9 @@
 ;; to the box's whole height on its first page), so a window holding only some
 ;; of its units draws it otherwise: `er-flow`. In a unit it is the unit's own.
 (defn ^:pub ^I32 eb-clip [] (return 8192))
+;; EW7 (e) (D1924): a footnote (`float: footnote`), apart from the page floats
+;; (`eb-page-float`) it was counted with until now (D1869's reason 16).
+(defn ^:pub ^I32 eb-footnote [] (return 16384))
 
 ;; Document flags, host-filled: `ed-margin-pages` is a `counter(pages)` in a
 ;; margin box, which held pages answer (owner decision 2) and which is NOT
@@ -131,7 +134,9 @@
 (defn ^:pub ^I32 er-structure [] (return 2048))
 (defn ^:pub ^I32 er-container [] (return 4096))
 (defn ^:pub ^I32 er-flow [] (return 8192))
-(defn ^:pub ^I32 er-last [] (return 8192))
+;; EW7 (e) (D1924): a footnote, which reason 16 named with the page floats.
+(defn ^:pub ^I32 er-footnote [] (return 16384))
+(defn ^:pub ^I32 er-last [] (return 16384))
 
 (defn ^:pub ^I32 ew-slice [^I32 reason]
   (comment "The slice of BG2b-4b that lifts a reason (D1866 §5), 0 where none")
@@ -141,6 +146,7 @@
   (if (== reason (er-forward)) (return 8))
   (if (== reason (er-link)) (return 9))
   (if (or (== reason (er-page-float)) (or (== reason (er-float)) (== reason (er-strings)))) (return 7))
+  (if (== reason (er-footnote)) (return 7))
   (if (== reason (er-page)) (return 7))
   (if (== reason (er-big-unit)) (return 6))
   (if (== reason (er-structure)) (return 9))
@@ -401,6 +407,7 @@
     (if (> (bit-and b (eb-forward)) 0) (set why (bit-or why (er-forward))))
     (if (> (bit-and b (eb-link)) 0) (set why (bit-or why (er-link))))
     (if (> (bit-and b (eb-page-float)) 0) (set why (bit-or why (er-page-float))))
+    (if (> (bit-and b (eb-footnote)) 0) (set why (bit-or why (er-footnote))))
     (if (> (bit-and b (eb-float)) 0) (set why (bit-or why (er-float))))
     (if (> (bit-and b (eb-strings)) 0) (set why (bit-or why (er-strings))))
     (if (> (bit-and b (eb-page)) 0) (set why (bit-or why (er-page))))
@@ -425,8 +432,9 @@
 ;; at a page whose top no float from an earlier page holds or, inside one,
 ;; replayed from an edge where none does, and the next window must reach the
 ;; same floats (`pl-token-floats`). A float in the skeleton is laid out in every
-;; window and stays a reason (`er-float`), as do page floats and footnotes (EW7
-;; (d), (e)) and float shapes (the projection's `pj-text-final-ok` -3).
+;; window and stays a reason (`er-float`), as do page floats (EW7 (d)) and
+;; float shapes (the projection's `pj-text-final-ok` -3); footnotes since EW7
+;; (e) (D1924), below.
 ;; WHATEVER THE DOCUMENT DECLARES (D1920, D1921): D1908 lifted it only under a
 ;; declared page, because a block window is on the named-page flow
 ;; (`pl-named`) and a whole render of a document that declares no page is not
@@ -438,7 +446,16 @@
 ;; new pin read by a round before the loop stops (`pj-run`: the frame path had
 ;; stopped on a paragraph laid out at full width beside the float its pin
 ;; keeps -- chapter 64 of book96 in its window at A4, and alone).
-(defn ^:pub ^I32 ew-unit-carried [] (return (er-float)))
+;; EW7 (e) (D1924, D1925): A FOOTNOTE IN A UNIT is laid out by the window that
+;; holds its call: a cut is taken only at a page whose top no note an earlier
+;; page called still waits for (deferred, or split with its rest to come) or,
+;; inside one, replayed from an edge where none does, and the next window must
+;; reach the same queue (`pl-token-notes`); the window drops the notes of its
+;; carried predecessor, whose pages it does not keep (`pl-notes-from`), and
+;; numbers its notes from the footnote counter the window before carried
+;; (`pl-note-counter`, the page resets of css-gcpm-3 2.5.2 among them). A note
+;; in the skeleton would be laid out by every window: still `er-footnote`.
+(defn ^:pub ^I32 ew-unit-carried [] (return (bit-or (er-float) (er-footnote))))
 
 ;; EW7 (b) (D1918, D1919): A UNIT'S NAMED PAGE AND ITS SPREAD BREAKS, AND THE
 ;; DOCUMENT'S `:left`, `:right`, `:blank` AND `:nth()` PAGE RULES. A window's

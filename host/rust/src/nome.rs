@@ -7453,6 +7453,8 @@ impl Document {
         match self.ew_value(rows, el, "float").as_str() {
             "" | "none" => {}
             "left" | "right" | "inline-start" | "inline-end" => b |= ew::eb_float(),
+            // EW7 (e) (D1924): a footnote is its own bit, carried in a unit.
+            "footnote" => b |= ew::eb_footnote(),
             _ => b |= ew::eb_page_float(),
         }
         let r = self.ew_value(rows, el, "float-reference");

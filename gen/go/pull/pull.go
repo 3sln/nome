@@ -195,7 +195,7 @@ func PlFrame(lower []byte, tail []byte) int32 {
 }
 
 func plHead() int32 {
-	return 93
+	return 107
 }
 
 func PlOpen(st *port.Cells) int32 {
@@ -921,6 +921,47 @@ func plUnitBoxes(st *port.Cells, boxes *port.Cells, out *port.Cells) int32 {
 	return 1
 }
 
+func PlAnchorBox(st *port.Cells, boxes *port.Cells) int32 {
+	stV := st.V
+	// EW7 (e) (D1924): a block window's anchored unit's box -- the first
+	// live unit, after the carried predecessor -- or -1 where the window
+	// has none (the first window, another kind of cursor).
+	if (int32(len(stV)) < plHead()) || (PlKind(st) != 2) {
+		return -1
+	}
+	var ub *port.Cells = port.NewCells()
+	var prefix int32 = stV[4]
+	if plUnitBoxes(st, boxes, ub) == 0 {
+		return -1
+	}
+	if (prefix <= 0) || (prefix >= port.CellsLen(ub)) {
+		return -1
+	}
+	return port.CellsAt(ub, prefix)
+}
+
+func PlNextAnchorBox(st *port.Cells, boxes *port.Cells) int32 {
+	stV := st.V
+	// D1925: once `pl-pages` has cut a block window, the box of the unit
+	// the next window is anchored at (`pl-unit-pages`' cell 7), or -1
+	// for the last window.
+	if (int32(len(stV)) < plHead()) || (PlKind(st) != 2) {
+		return -1
+	}
+	if PlLast(st) == 1 {
+		return -1
+	}
+	var ub *port.Cells = port.NewCells()
+	var r int32 = stV[7]
+	if plUnitBoxes(st, boxes, ub) == 0 {
+		return -1
+	}
+	if (r < 0) || (r >= port.CellsLen(ub)) {
+		return -1
+	}
+	return port.CellsAt(ub, r)
+}
+
 func PlWatched(st *port.Cells, boxes *port.Cells) int32 {
 	stV := st.V
 	// The box whose break token the flow watches for pages that start
@@ -1130,6 +1171,22 @@ func PlTokenFloats(boxes *port.Cells, kids *port.Cells, lines *port.Cells, token
 	return 0
 }
 
+func PlTokenNotes(pending int32, partial int32, cell int32, consumed int32, out *port.Cells) int32 {
+	// Push the footnote queue of the page `pl-token-push` recorded:
+	// the called notes not yet placed whole, and their digest.
+	port.CellsPush(out, pending)
+	if pending <= 0 {
+		port.CellsPush(out, 0)
+	} else {
+		var h int32 = PlTokMix(0, pending)
+		h = PlTokMix(h, partial)
+		h = PlTokMix(h, cell)
+		h = PlTokMix(h, consumed)
+		port.CellsPush(out, h)
+	}
+	return 0
+}
+
 func plRecFloats(splits *port.Cells, at int32) int32 {
 	splitsV := splits.V
 	// Where the record at `at` keeps its float state (D1908).
@@ -1140,9 +1197,14 @@ func plRecFloats(splits *port.Cells, at int32) int32 {
 	return at + 4
 }
 
+func plRecNotes(splits *port.Cells, at int32) int32 {
+	// Where the record at `at` keeps its footnote queue (D1924).
+	return plRecFloats(splits, at) + 2
+}
+
 func plRecNext(splits *port.Cells, at int32) int32 {
 	// The record after the one at `at`.
-	return plRecFloats(splits, at) + 2
+	return plRecNotes(splits, at) + 2
 }
 
 func plRecOf(splits *port.Cells, page int32) int32 {
@@ -1208,6 +1270,14 @@ func plTokMatches(st *port.Cells, splits *port.Cells, rec int32, boxes *port.Cel
 	if splitsV[fa+1] != stV[70] {
 		return 0
 	}
+	// EW7 (e) (D1924): and the same footnote queue.
+	var na int32 = plRecNotes(splits, rec)
+	if splitsV[na] != stV[93] {
+		return 0
+	}
+	if splitsV[na+1] != stV[94] {
+		return 0
+	}
 	return 1
 }
 
@@ -1229,6 +1299,9 @@ func plTokCarry(st *port.Cells, splits *port.Cells, rec int32, unit int32) int32
 	var fa int32 = plRecFloats(splits, rec)
 	stV[71] = splitsV[fa]
 	stV[72] = splitsV[fa+1]
+	var na int32 = plRecNotes(splits, rec)
+	stV[95] = splitsV[na]
+	stV[96] = splitsV[na+1]
 	return 0
 }
 
@@ -1688,6 +1761,8 @@ func plUnitPages(st *port.Cells, boxes *port.Cells, kids *port.Cells, model *por
 			var u int32 = -1
 			var fat int32 = plRecFloats(splits, k)
 			var floats int32 = splitsV[fat]
+			var nat int32 = plRecNotes(splits, k)
+			var queued int32 = splitsV[nat]
 			if (at >= 0) && (p > 0) {
 				u = port.CellsAt(ofbox, boxtree.BxKid(boxes, kids, sb, at))
 			}
@@ -1707,6 +1782,14 @@ func plUnitPages(st *port.Cells, boxes *port.Cells, kids *port.Cells, model *por
 				depth = -1
 			}
 			if (depth == 0) && (floats > 0) {
+				depth = plTokFloated()
+			}
+			// EW7 (e) (D1924): and so is a note an earlier page called and
+			// could not place whole: an edge only where the queue is empty.
+			if queued < 0 {
+				depth = -1
+			}
+			if (depth == 0) && (queued > 0) {
 				depth = plTokFloated()
 			}
 			if (depth == 0) && (u >= prefix) {
@@ -1860,6 +1943,17 @@ func PlUnitAdvance(st *port.Cells, weight int32) int32 {
 		var v int32 = port.CellsAt(st, g+9)
 		port.CellsSet(st, g, v)
 		g += 1
+	}
+	// D1924, D1925: the footnote queue and counter the next window takes.
+	var q0 int32 = port.CellsAt(st, 95)
+	var q1 int32 = port.CellsAt(st, 96)
+	port.CellsSet(st, 93, q0)
+	port.CellsSet(st, 94, q1)
+	var kc int32 = 97
+	for kc < 102 {
+		var cv int32 = port.CellsAt(st, kc+5)
+		port.CellsSet(st, kc, cv)
+		kc += 1
 	}
 	port.CellsSet(st, 4, carried)
 	port.CellsSet(st, 9, rate)

@@ -1115,6 +1115,8 @@ internal static class Footflow {
         Port.Cells children = Port.NewCells();
         int pending = 0;
         int policy = 0;
+        int recOpen = 0;
+        int notePartial = 0;
         Port.Cells mainModel = Port.NewCells();
         int modelWidth = -1;
         int modelHeight = -1;
@@ -1530,6 +1532,7 @@ internal static class Footflow {
                                 lastrec = Port.CellsLen(splits);
                                 Pull.PlTokenPush(boxes, kids, lines, tokens, brk, -2 - watchedGrid, page + 1, splits);
                                 Pull.PlTokenFloats(boxes, kids, lines, tokens, -2 - watchedGrid, splits);
+                                recOpen = 1;
                             }
                             if (tracks == 0) {
                                 Round.RdPendSummary(frags, tokens, boxes, kids, mark, root, tlog, transformed);
@@ -1630,8 +1633,10 @@ internal static class Footflow {
                     nprev = mark;
                     if (Fragment.FrIsComplete(frags, f) == 1) {
                         from += 1;
+                        notePartial = 0;
                     } else {
                         FlCacheAdvance(cache, from);
+                        notePartial = 1;
                         partial = 1;
                     }
                     remaining -= 1;
@@ -1643,6 +1648,30 @@ internal static class Footflow {
                     pending -= 1;
                 }
                 i += 1;
+            }
+            // EW7 (e) (D1924): the page's record ends with the footnote queue
+            // the next page starts with (`pl-token-notes`): the called notes
+            // not placed whole, and where the first of them resumes -- its
+            // body's token cell and consumed size, or in the shared paragraph
+            // of inline notes its text cursor and state.
+            if (recOpen == 1) {
+                int ncell = 0;
+                int nused = 0;
+                if ((pending > 0) && (from < n)) {
+                    if (shared == 1) {
+                        int nel = Footnote.FnRecordAt(records, from, 1);
+                        if ((nel >= 0) && (nel < Port.CellsLen(cursor))) {
+                            ncell = Port.CellsAt(cursor, nel);
+                            nused = Port.CellsAt(fstate, nel);
+                        }
+                    } else if (notePartial == 1) {
+                        int nb = Footnote.FnRecordAt(records, from, 3);
+                        ncell = Blocklayout.BlTokenAt(ntokens, nb);
+                        nused = Blocklayout.BlConsumedAt(ntokens, boxes, nb);
+                    }
+                }
+                Pull.PlTokenNotes(pending, notePartial, ncell, nused, splits);
+                recOpen = 0;
             }
             if (Port.CellsLen(pagefrags) > Port.CellsAt(gas, 3)) {
                 Port.LimitBreach(Limits.LkPages(), Port.CellsLen(pagefrags));

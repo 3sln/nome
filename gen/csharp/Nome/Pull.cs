@@ -167,7 +167,7 @@ internal static class Pull {
         return PlSafe(lower);
     }
     internal static int PlHead() {
-        return 93;
+        return 107;
     }
     public static int PlOpen(Port.Cells st) {
         Port.CellsDrop(st, 0);
@@ -803,6 +803,43 @@ internal static class Pull {
         }
         return 1;
     }
+    public static int PlAnchorBox(Port.Cells st, Port.Cells boxes) {
+        // EW7 (e) (D1924): a block window's anchored unit's box -- the first
+        // live unit, after the carried predecessor -- or -1 where the window
+        // has none (the first window, another kind of cursor).
+        if ((Port.CellsLen(st) < PlHead()) || (PlKind(st) != 2)) {
+            return -1;
+        }
+        Port.Cells ub = Port.NewCells();
+        int prefix = Port.CellsAt(st, 4);
+        if (PlUnitBoxes(st, boxes, ub) == 0) {
+            return -1;
+        }
+        if ((prefix <= 0) || (prefix >= Port.CellsLen(ub))) {
+            return -1;
+        }
+        return Port.CellsAt(ub, prefix);
+    }
+    public static int PlNextAnchorBox(Port.Cells st, Port.Cells boxes) {
+        // D1925: once `pl-pages` has cut a block window, the box of the unit
+        // the next window is anchored at (`pl-unit-pages`' cell 7), or -1
+        // for the last window.
+        if ((Port.CellsLen(st) < PlHead()) || (PlKind(st) != 2)) {
+            return -1;
+        }
+        if (PlLast(st) == 1) {
+            return -1;
+        }
+        Port.Cells ub = Port.NewCells();
+        int r = Port.CellsAt(st, 7);
+        if (PlUnitBoxes(st, boxes, ub) == 0) {
+            return -1;
+        }
+        if ((r < 0) || (r >= Port.CellsLen(ub))) {
+            return -1;
+        }
+        return Port.CellsAt(ub, r);
+    }
     public static int PlWatched(Port.Cells st, Port.Cells boxes) {
         // The box whose break token the flow watches for pages that start
         // inside a unit (`splits`): the one table's grid for rows, and for a
@@ -998,6 +1035,21 @@ internal static class Pull {
         }
         return 0;
     }
+    public static int PlTokenNotes(int pending, int partial, int cell, int consumed, Port.Cells @out) {
+        // Push the footnote queue of the page `pl-token-push` recorded:
+        // the called notes not yet placed whole, and their digest.
+        Port.CellsPush(@out, pending);
+        if (pending <= 0) {
+            Port.CellsPush(@out, 0);
+        } else {
+            int h = PlTokMix(0, pending);
+            h = PlTokMix(h, partial);
+            h = PlTokMix(h, cell);
+            h = PlTokMix(h, consumed);
+            Port.CellsPush(@out, h);
+        }
+        return 0;
+    }
     internal static int PlRecFloats(Port.Cells splits, int at) {
         // Where the record at `at` keeps its float state (D1908).
         int depth = Port.CellsAt(splits, at + 3);
@@ -1006,9 +1058,13 @@ internal static class Pull {
         }
         return at + 4;
     }
+    internal static int PlRecNotes(Port.Cells splits, int at) {
+        // Where the record at `at` keeps its footnote queue (D1924).
+        return PlRecFloats(splits, at) + 2;
+    }
     internal static int PlRecNext(Port.Cells splits, int at) {
         // The record after the one at `at`.
-        return PlRecFloats(splits, at) + 2;
+        return PlRecNotes(splits, at) + 2;
     }
     internal static int PlRecOf(Port.Cells splits, int page) {
         // The record of the page end that `page` starts after, or -1.
@@ -1066,6 +1122,14 @@ internal static class Pull {
         if (Port.CellsAt(splits, fa + 1) != Port.CellsAt(st, 70)) {
             return 0;
         }
+        // EW7 (e) (D1924): and the same footnote queue.
+        int na = PlRecNotes(splits, rec);
+        if (Port.CellsAt(splits, na) != Port.CellsAt(st, 93)) {
+            return 0;
+        }
+        if (Port.CellsAt(splits, na + 1) != Port.CellsAt(st, 94)) {
+            return 0;
+        }
         return 1;
     }
     internal static int PlTokCarry(Port.Cells st, Port.Cells splits, int rec, int unit) {
@@ -1084,6 +1148,9 @@ internal static class Pull {
         int fa = PlRecFloats(splits, rec);
         Port.CellsSet(st, 71, Port.CellsAt(splits, fa));
         Port.CellsSet(st, 72, Port.CellsAt(splits, fa + 1));
+        int na = PlRecNotes(splits, rec);
+        Port.CellsSet(st, 95, Port.CellsAt(splits, na));
+        Port.CellsSet(st, 96, Port.CellsAt(splits, na + 1));
         return 0;
     }
     public static int PlTokenMismatch() {
@@ -1505,6 +1572,8 @@ internal static class Pull {
                 int u = -1;
                 int fat = PlRecFloats(splits, k);
                 int floats = Port.CellsAt(splits, fat);
+                int nat = PlRecNotes(splits, k);
+                int queued = Port.CellsAt(splits, nat);
                 if ((at >= 0) && (p > 0)) {
                     u = Port.CellsAt(ofbox, Boxtree.BxKid(boxes, kids, sb, at));
                 }
@@ -1524,6 +1593,14 @@ internal static class Pull {
                     depth = -1;
                 }
                 if ((depth == 0) && (floats > 0)) {
+                    depth = PlTokFloated();
+                }
+                // EW7 (e) (D1924): and so is a note an earlier page called and
+                // could not place whole: an edge only where the queue is empty.
+                if (queued < 0) {
+                    depth = -1;
+                }
+                if ((depth == 0) && (queued > 0)) {
                     depth = PlTokFloated();
                 }
                 if ((depth == 0) && (u >= prefix)) {
@@ -1676,6 +1753,17 @@ internal static class Pull {
             int v = Port.CellsAt(st, g + 9);
             Port.CellsSet(st, g, v);
             g += 1;
+        }
+        // D1924, D1925: the footnote queue and counter the next window takes.
+        int q0 = Port.CellsAt(st, 95);
+        int q1 = Port.CellsAt(st, 96);
+        Port.CellsSet(st, 93, q0);
+        Port.CellsSet(st, 94, q1);
+        int kc = 97;
+        while (kc < 102) {
+            int cv = Port.CellsAt(st, kc + 5);
+            Port.CellsSet(st, kc, cv);
+            kc += 1;
         }
         Port.CellsSet(st, 4, carried);
         Port.CellsSet(st, 9, rate);

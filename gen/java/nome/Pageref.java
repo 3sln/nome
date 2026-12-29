@@ -430,7 +430,111 @@ final class Pageref {
         }
         return visited;
     }
-    public static int xpFootnoteValues(Port.Cells nodes, Port.Cells text, Port.Cells records, Port.Cells called, Port.Cells resets, Port.Cells out) {
+    public static int xpFootnoteCore(Port.Cells nodes, Port.Cells text, Port.Cells records, Port.Cells called, Port.Cells resets, Port.Cells carry, int at, int anchor, int edge, Port.Cells out, Port.Cells exit) {
+        // `xp-footnote-values` from a carried state, over the records whose
+        // call is before page `edge` (every one where `edge` is -1). `exit`
+        // gets the state after them: started, the running value, the previous
+        // document value, the last call's page, and the carried reset not yet
+        // read (whether, and to).
+        int n = Footnote.fnRecordCount(records);
+        int i = 0;
+        int run = 0;
+        int prev = 0;
+        int page = -1;
+        int mode = 0;
+        int started = 0;
+        int creset = 0;
+        int cto = 0;
+        if ((at >= 0) && ((at + 4) < Port.cellsLen(carry))) {
+            mode = Port.cellsAt(carry, at);
+        }
+        if ((n > 0) && (Port.cellsLen(called) < 1)) {
+            mode = 0;
+        }
+        if ((n > 0) && (Port.cellsLen(called) >= 1)) {
+            if (Port.cellsAt(called, 0) < 0) {
+                mode = 0;
+            }
+        }
+        if (mode > 0) {
+            creset = Port.cellsAt(carry, at + 3);
+            cto = Port.cellsAt(carry, at + 4);
+            page = anchor - 1;
+        }
+        if (mode == 1) {
+            run = Port.cellsAt(carry, at + 1);
+            prev = Port.cellsAt(carry, at + 2);
+            started = 1;
+        }
+        while (i < n) {
+            int el = Footnote.fnRecordAt(records, i, 1);
+            int v = Footnote.fnRecordAt(records, i, 6);
+            int anchorNode = Footnote.fnRecordAt(records, i, 2);
+            int inc = 1;
+            int p = -1;
+            int reset = 0;
+            int to = 0;
+            int take = 1;
+            if (anchorNode >= 0) {
+                inc = Port.cellsAt(text, Dom.nodeAt(nodes, anchorNode, Dom.nfStart()) + 7);
+            }
+            if (i < Port.cellsLen(called)) {
+                p = Port.cellsAt(called, i);
+            }
+            if ((edge >= 0) && (p >= edge)) {
+                take = 0;
+            }
+            if ((mode > 0) && (p < anchor)) {
+                take = 0;
+            }
+            if (take == 1) {
+                if (started == 0) {
+                    run = v - inc;
+                    prev = v - inc;
+                    started = 1;
+                }
+                if (creset == 1) {
+                    reset = 1;
+                    to = cto;
+                    creset = 0;
+                }
+                if (p > page) {
+                    int q = page + 1;
+                    while (q <= p) {
+                        if (((q * 2) + 1) < Port.cellsLen(resets)) {
+                            if (Port.cellsAt(resets, q * 2) == 1) {
+                                reset = 1;
+                                to = Port.cellsAt(resets, (q * 2) + 1);
+                            }
+                        }
+                        q += 1;
+                    }
+                    page = p;
+                }
+                if (reset == 1) {
+                    run = to + inc;
+                } else if (v != (prev + inc)) {
+                    run = v;
+                } else {
+                    run += inc;
+                }
+                prev = v;
+                if ((el >= 0) && (el < Port.cellsLen(out))) {
+                    Port.cellsSet(out, el, run);
+                }
+            }
+            i += 1;
+        }
+        Port.cellsDrop(exit, 0);
+        Port.cellsPush(exit, started);
+        Port.cellsPush(exit, run);
+        Port.cellsPush(exit, prev);
+        Port.cellsPush(exit, page);
+        Port.cellsPush(exit, creset);
+        Port.cellsPush(exit, cto);
+        return n;
+    }
+    public static int xpFootnoteValuesFrom(Port.Cells nodes, Port.Cells text, Port.Cells records, Port.Cells called, Port.Cells resets, Port.Cells carry, int at, int anchor, Port.Cells out) {
         // `out`, a cell per node: each note's number. `called` is the page
         // each record's call was accepted on (-1 for none yet), `resets`
         // `mg-footnote-resets`' two cells a page. Walking the notes in
@@ -439,59 +543,69 @@ final class Pageref {
         // restarts at the last such reset; otherwise it continues, and an
         // element's own reset or set of `footnote` between two notes (the
         // document value not the previous one plus the note's increment)
-        // takes the document's value. Then the note's own increment.
+        // takes the document's value. Then the note's own increment. D1925:
+        // from the state carried at `at` into a window anchored at `anchor`.
         Port.cellsDrop(out, 0);
         Port.cellsFill(out, Dom.nodeCount(nodes), 0);
-        int n = Footnote.fnRecordCount(records);
-        int i = 0;
-        int run = 0;
-        int prev = 0;
-        int page = -1;
-        while (i < n) {
-            int el = Footnote.fnRecordAt(records, i, 1);
-            int v = Footnote.fnRecordAt(records, i, 6);
-            int anchor = Footnote.fnRecordAt(records, i, 2);
-            int inc = 1;
-            int p = -1;
-            int reset = 0;
-            int to = 0;
-            if (anchor >= 0) {
-                inc = Port.cellsAt(text, Dom.nodeAt(nodes, anchor, Dom.nfStart()) + 7);
-            }
-            if (i < Port.cellsLen(called)) {
-                p = Port.cellsAt(called, i);
-            }
-            if (i == 0) {
-                run = v - inc;
-                prev = v - inc;
-            }
-            if (p > page) {
-                int q = page + 1;
-                while (q <= p) {
-                    if (((q * 2) + 1) < Port.cellsLen(resets)) {
-                        if (Port.cellsAt(resets, q * 2) == 1) {
-                            reset = 1;
-                            to = Port.cellsAt(resets, (q * 2) + 1);
-                        }
-                    }
-                    q += 1;
-                }
-                page = p;
-            }
-            if (reset == 1) {
-                run = to + inc;
-            } else if (v != (prev + inc)) {
-                run = v;
-            } else {
-                run += inc;
-            }
-            prev = v;
-            if ((el >= 0) && (el < Port.cellsLen(out))) {
-                Port.cellsSet(out, el, run);
-            }
-            i += 1;
+        Port.Cells exit = Port.newCells();
+        return xpFootnoteCore(nodes, text, records, called, resets, carry, at, anchor, -1, out, exit);
+    }
+    public static int xpFootnoteValues(Port.Cells nodes, Port.Cells text, Port.Cells records, Port.Cells called, Port.Cells resets, Port.Cells out) {
+        // `xp-footnote-values-from` with nothing carried: one render's.
+        return xpFootnoteValuesFrom(nodes, text, records, called, resets, Port.newCells(), 0, 0, out);
+    }
+    public static int xpFootnoteCarry(Port.Cells nodes, Port.Cells text, Port.Cells records, Port.Cells called, Port.Cells resets, Port.Cells carry, int at, int anchor, int edge, Port.Cells dst) {
+        // D1925: the counter's state at page `edge` (the next window's anchor),
+        // the window's own anchor at `anchor` with `carry` at `at`, into
+        // `dst`'s five cells: the notes called before it, then a
+        // reset on a page after the last of those calls (or the anchor) and
+        // before `edge`. An `edge` at or before the anchor is the anchor's
+        // own state.
+        Port.cellsDrop(dst, 0);
+        Port.Cells vals = Port.newCells();
+        Port.Cells exit = Port.newCells();
+        int mode = 0;
+        int c = 0;
+        if ((at >= 0) && ((at + 4) < Port.cellsLen(carry))) {
+            mode = Port.cellsAt(carry, at);
         }
-        return n;
+        if (edge <= anchor) {
+            while (c < 5) {
+                if (mode > 0) {
+                    Port.cellsPush(dst, Port.cellsAt(carry, at + c));
+                } else {
+                    Port.cellsPush(dst, 0);
+                }
+                c += 1;
+            }
+            return 0;
+        }
+        Port.cellsFill(vals, Dom.nodeCount(nodes), 0);
+        xpFootnoteCore(nodes, text, records, called, resets, carry, at, anchor, edge, vals, exit);
+        int started = Port.cellsAt(exit, 0);
+        int page = Port.cellsAt(exit, 3);
+        int reset = Port.cellsAt(exit, 4);
+        int to = Port.cellsAt(exit, 5);
+        int q = page + 1;
+        while (q < edge) {
+            if (((q * 2) + 1) < Port.cellsLen(resets)) {
+                if (Port.cellsAt(resets, q * 2) == 1) {
+                    reset = 1;
+                    to = Port.cellsAt(resets, (q * 2) + 1);
+                }
+            }
+            q += 1;
+        }
+        if (started == 1) {
+            Port.cellsPush(dst, 1);
+        } else {
+            Port.cellsPush(dst, 2);
+        }
+        Port.cellsPush(dst, Port.cellsAt(exit, 1));
+        Port.cellsPush(dst, Port.cellsAt(exit, 2));
+        Port.cellsPush(dst, reset);
+        Port.cellsPush(dst, to);
+        return 0;
     }
     public static int xpWrite(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells text, Port.Cells plan, int at, Port.Cells pgc, int pages, Port.Cells index, Port.Cells gcx, Port.Cells fvals, Port.Cells cps, Port.Cells raw, Port.Cells wmap) {
         Port.cellsDrop(cps, 0);

@@ -71,6 +71,7 @@ fn bits(d: &mut nome_api::Document, el: i32) -> i32 {
     match d.value(el, "float").as_str() {
         "" | "none" => {}
         "left" | "right" | "inline-start" | "inline-end" => b |= eagerwin::eb_float(),
+        "footnote" => b |= eagerwin::eb_footnote(),
         _ => b |= eagerwin::eb_page_float(),
     }
     let r = d.value(el, "float-reference");
