@@ -72,7 +72,8 @@
             [nome.footpayload :refer [fpd-links fpd-anchor]]
             [nome.pagectx :refer [pcx-page-sheet pcx-geo-area-left pcx-geo-area-top pcx-geo-box-width pcx-geo-box-height
                                   pcx-page-counter]]
-            [nome.pageref :refer [xp-page-index]]
+            [nome.pageref :refer [xp-page-index xp-fwd-on xp-fwd-target xp-fwd-page-in xp-fwd-total-in
+                                  xp-fwd-which xp-fwd-text-in]]
             [nome.counterformat :refer [cf-text]]
             [nome.displaylist :refer [dl-put-transform dl-put-untransform]]
             [nome.rasterroute :refer [rr-render rr-png-page]]
@@ -557,14 +558,17 @@
                      ^I32 pages ^I32 page ^I32 el ^Cells geo ^:mut ^Cells pindex
                      ^:mut ^Cells strings-read ^:mut ^Cells strings
                      ^:mut ^Cells names ^:mut ^Cells values ^:mut ^Cells data
-                     ^Cells pcarry ^Cells cursor-state]
+                     ^Cells pcarry ^Cells cursor-state ^Cells fwd ^Cells fids]
   (comment "CSS Content 3 3.2: evaluate a label at the originating element,")
   (comment "using the same counter tree and page strings as generated content.")
+  (comment "EW8 (D1946): in a window of EW5's loop whose forward table is open,")
+  (comment "a page reference and a target's text are T in's, by the resident")
+  (comment "document's ids (`xp-fwd-labels` read them in every pass).")
   (let [^I32 from (ut-from t rows el (us-bookmark-label))
         ^I32 to (ut-to t rows el (us-bookmark-label))
         ^Cells label (new-cells) ^Cells raw (new-cells)
         ^Cells piece (new-cells) ^Cells wmap (new-cells)
-        ^I32 start (cells-len data)
+        ^I32 start (cells-len data) ^I32 fon (xp-fwd-on fwd) ^Cells fwork (new-cells)
         ^:mut ^I32 i 0]
     (if (>= from to)
       (ef-label-content nodes attrs text pgen el raw label wmap)
@@ -606,7 +610,15 @@
                       (ld-chars t toks arg raw)
                       (ld-clean raw piece)
                       (let [^I32 length (cells-len piece)] (cells-append label piece 0 length))))
-                  (if (and (== kind (ci-target)) (== (xr-fn-at t toks token) (xr-fn-text)))
+                  (if (and (and (== kind (ci-target)) (== (xr-fn-at t toks token) (xr-fn-text))) (== fon 1))
+                    (let [^I32 frt (xp-fwd-target nodes attrs text t toks token el fids fwork)
+                          ^I32 fsrc (xr-which-at t toks token end)]
+                      (if (and (>= frt 0) (== (xp-fwd-which fsrc) 1))
+                        (do (cells-drop piece 0)
+                            (xp-fwd-text-in fwd frt fsrc piece)
+                            (let [^I32 flen (cells-len piece)]
+                              (cells-append label piece 0 flen))))))
+                  (if (and (and (== kind (ci-target)) (== (xr-fn-at t toks token) (xr-fn-text))) (== fon 0))
                     (let [^I32 root (ef-label-root nodes el)
                           ^I32 target (gn-target-el nodes attrs text root t toks token el)
                           ^I32 source (xr-which-at t toks token end)]
@@ -631,15 +643,21 @@
                               (set pw (gn-page-name t toks cname))))
                           (if (>= pw 0)
                             (let [^I32 proot (ef-label-root nodes el)
-                                  ^I32 ptarget (gn-target-el nodes attrs text proot t toks token el)]
+                                  ^:mut ^I32 ptarget -1]
+                              (if (== fon 1)
+                                (set ptarget (xp-fwd-target nodes attrs text t toks token el fids fwork))
+                                (set ptarget (gn-target-el nodes attrs text proot t toks token el)))
                               (if (>= ptarget 0)
                                 (let [^:mut ^I32 pv pages ^:mut ^I32 tpage 0]
-                                  (if (== (cells-len pindex) 0)
+                                  (if (and (== fon 0) (== (cells-len pindex) 0))
                                     (xp-page-index boxes state (new-cells) (node-count nodes) pages pindex))
-                                  (if (< ptarget (cells-len pindex))
+                                  (if (and (== fon 0) (< ptarget (cells-len pindex)))
                                     (set tpage (cells-at pindex ptarget)))
                                   (if (< tpage 0) (set tpage 0))
-                                  (if (== pw 0) (set pv (pcx-page-counter geo tpage)))
+                                  (if (and (== fon 0) (== pw 0)) (set pv (pcx-page-counter geo tpage)))
+                                  (comment "D1946: T in's counter on the target's page, and its total.")
+                                  (if (and (== fon 1) (== pw 0)) (set pv (xp-fwd-page-in fwd ptarget)))
+                                  (if (and (== fon 1) (== pw 1)) (set pv (xp-fwd-total-in fwd)))
                                   (cells-drop piece 0)
                                   (let [^I32 pstyle (gn-target-style gcx t toks token el)]
                                     (cf-text gcx pstyle pv piece))
@@ -670,7 +688,7 @@
                                ^Cells placed ^Cells geo ^I32 prog ^I32 pages
                                ^Cells kids ^Cells pgen ^Cells gcx ^Cells state
                                ^:mut ^Cells marks ^:mut ^Cells data
-                               ^Cells pcarry ^Cells cursor-state]
+                               ^Cells pcarry ^Cells cursor-state ^Cells fwd ^Cells fids]
   (let [^Cells seen (new-cells) ^Cells strings-read (new-cells) ^Cells pindex (new-cells)
         ^Cells strings (new-cells) ^Cells names (new-cells) ^Cells values (new-cells)
         ^:mut ^I32 b 0 ^:mut ^I32 rb 0]
@@ -696,7 +714,7 @@
                               (let [^I32 at (cells-len data)
                                     ^I32 n (ef-label boxes kids nodes attrs text t rows pgen gcx state
                                                      pages tp el geo pindex strings-read strings names values data
-                                                     pcarry cursor-state)]
+                                                     pcarry cursor-state fwd fids)]
                                 (ep-bookmark-row (i32 level) mark-state tp top at n marks)))))))))))
           (set rb (+ rb 1)))))
   (return 0))
@@ -715,13 +733,13 @@
                                       ^Cells placed ^Cells geo ^I32 prog ^I32 pages
                                       ^Cells kids ^Cells pgen ^Cells gcx ^Cells state
                                       ^Cells pcarry ^Cells cursor-state
-                                      ^:mut ^Cells wmarks ^:mut ^Cells wmbytes]
+                                      ^:mut ^Cells wmarks ^:mut ^Cells wmbytes ^Cells fwd ^Cells fids]
   (comment "This window's records into the render's. Answers their count.")
   (let [^Cells marks (new-cells) ^Cells mbytes (new-cells)
         ^I32 skip (pl-skip cursor-state) ^I32 stop (pl-stop cursor-state) ^I32 off (pl-offset cursor-state)
         ^:mut ^I32 i 0]
     (ef-bookmarks boxes nodes attrs text t rows placed geo prog pages kids pgen gcx state marks mbytes
-                  pcarry cursor-state)
+                  pcarry cursor-state fwd fids)
     (while (< (+ i 5) (cells-len marks))
       (let [^I32 pg (cells-at marks (+ i 2))]
         (if (and (>= pg skip) (< pg stop))
@@ -1036,7 +1054,7 @@
       (do (cells-append marks wmarks 0 (cells-len wmarks))
           (cells-append mbytes wmbytes 0 (cells-len wmbytes)))
       (ef-bookmarks boxes nodes attrs text t rows placed geo prog (pd-pages index)
-                    kids pgen gcx state marks mbytes (new-cells) (new-cells)))
+                    kids pgen gcx state marks mbytes (new-cells) (new-cells) (new-cells) (new-cells)))
     (if (< (pd-forms-document-body streams index sizes fonts alphas imgbytes images
                 (new-cells) (new-cells) (new-cells) out xref 1 zout ztmp zst zhead zprev zbest ztoks
                 patterns (new-cells) gforms gbytes annots abytes marks mbytes tags nodes attrs text preferences fields job psheet
@@ -1431,7 +1449,7 @@
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state
                           ^Cells recipe ^Cells font-sizes ^Cells lens]
   (return (ef-step steps colours borders radii paintimages lattice paintindex placed windows frags texts runs mode geo prog pages pictures svgprepared bgbase faces uni boxes nodes attrs text t rows baseurl links tags out limit-budget preferences job kids pgen gcx state recipe font-sizes lens (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
-                 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
+                 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
 
 (defn ^I32 ef-held-marks [^Cells pcarry]
   (comment "1 when EW5's loop gathered the bookmark records by window (D1900).")
@@ -1460,7 +1478,7 @@
                           ^Cells recipe ^Cells font-sizes ^Cells lens
                           ^:mut ^Cells cursor-state ^:mut ^Cells index ^:mut ^Cells sizes ^:mut ^Cells psheet ^:mut ^Cells fxref ^:mut ^Cells pics ^:mut ^Cells kseen ^:mut ^Cells pairs ^:mut ^Cells cmap
                           ^Cells pcarry ^:mut ^Cells wmarks ^:mut ^Cells wmbytes ^:mut ^Cells hs
-                          ^:mut ^Cells wlinks ^:mut ^Cells wlbytes ^Cells wplain]
+                          ^:mut ^Cells wlinks ^:mut ^Cells wlbytes ^Cells wplain ^Cells fwd ^Cells fids]
   (comment "`ef-emit-budget` with the job's inputs (`nome.pdfjob`), and the")
   (comment "file's last bytes handed to the host's sink (BG1a): a host that")
   (comment "installed one finds `out` empty and every byte in its sink.")
@@ -1468,7 +1486,7 @@
                                   texts runs mode geo prog pages pictures svgprepared bgbase faces uni boxes nodes
                                   attrs text t rows baseurl links tags out limit-budget preferences job kids pgen
                                   gcx state recipe font-sizes lens cursor-state index sizes psheet fxref pics kseen pairs cmap
-                                  pcarry wmarks wmbytes hs wlinks wlbytes wplain)]
+                                  pcarry wmarks wmbytes hs wlinks wlbytes wplain fwd fids)]
     (comment "D1884: but not a held file's prefix after a window that is not the")
     (comment "last; the next window appends to it (`ef-sinks`).")
     (if (== (ef-sinks cursor-state job) 1)
@@ -1486,7 +1504,7 @@
                           ^Cells recipe ^Cells font-sizes ^Cells lens
                           ^:mut ^Cells cursor-state ^:mut ^Cells index ^:mut ^Cells sizes ^:mut ^Cells psheet ^:mut ^Cells fxref ^:mut ^Cells pics ^:mut ^Cells kseen ^:mut ^Cells pairs ^:mut ^Cells cmap
                           ^Cells pcarry ^:mut ^Cells wmarks ^:mut ^Cells wmbytes ^:mut ^Cells hs
-                          ^:mut ^Cells wlinks ^:mut ^Cells wlbytes ^Cells wplain]
+                          ^:mut ^Cells wlinks ^:mut ^Cells wlbytes ^Cells wplain ^Cells fwd ^Cells fids]
   (comment "`ef-emit-job`'s file, held in `out` but for what `pw-flush` handed over.")
   (let [^Cells profiles (new-cells)]
     (jb-profile-table job profiles)
@@ -1558,7 +1576,7 @@
             (comment "EW7 (f) (D1900): every window's bookmark records, by window.")
             (if (> (cells-len pcarry) 0)
               (ef-bookmarks-window boxes nodes attrs text t rows placed geo prog pages kids pgen gcx state
-                                   pcarry cursor-state wmarks wmbytes))
+                                   pcarry cursor-state wmarks wmbytes fwd fids))
             (comment "EW9 (D1906, D1907): and its links and destinations, in every")
             (comment "windowed render (D1818's, EW2's and EW5's).")
             (ef-links-window boxes nodes attrs text baseurl frags placed windows links geo prog svgprepared

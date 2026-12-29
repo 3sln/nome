@@ -3687,11 +3687,12 @@ func (e *Engine) emitStage(p *Projection, d *Document, sink *streamSink) int32 {
 			cutProbe(d, freed)
 		}
 	}
-	var ctl, pcarry, wmarks, wmbytes, wlinks, wlbytes, wplain port.Cells
+	var ctl, pcarry, wmarks, wmbytes, wlinks, wlbytes, wplain, wfwd, wfids port.Cells
 	var arenas [9]port.Cells
 	st, pdf := &ctl, &arenas
 	carry, marks, mbytes := &pcarry, &wmarks, &wmbytes
 	links, lbytes, plain := &wlinks, &wlbytes, &wplain
+	fwd, fids := &wfwd, &wfids
 	windowed := d.gens != nil && d.gens.window != nil
 	if windowed {
 		// D1884: and the held file's prefix, which kin leaves in `out`
@@ -3703,13 +3704,15 @@ func (e *Engine) emitStage(p *Projection, d *Document, sink *streamSink) int32 {
 		links, lbytes = &d.gens.window.links, &d.gens.window.lbytes
 		// D1920: the count pass's body map, which the verdict reads.
 		plain = &d.gens.window.plain
+		// D1946: EW5's forward table, which its bookmark labels read.
+		fwd, fids = &d.gens.window.fwd, &d.gens.window.fids
 	}
 	answer := emitfile.EfStep(paint.steps, paint.colours, paint.borders, paint.radii,
 		paint.images, paint.lattice, paint.index, p.placed, p.windows, p.frags,
 		p.texts, p.runs, p.mode, p.geo, p.prog, p.Pages(), pictures, p.svg, bgBase, faces,
 		p.uni, d.boxes, d.Nodes, d.Attrs, d.Text, t, r, []byte(d.baseURL()), d.linkRows, paint.tags, out, rasterBudget, d.cw[8], job,
 		d.boxKids, d.pgen, d.gcx, p.state, paint.plan, d.utSizes, d.utLens, st, &pdf[0], &pdf[1], &pdf[2], &pdf[3], &pdf[4], &pdf[5], &pdf[6], &pdf[7],
-		carry, marks, mbytes, &pdf[8], links, lbytes, plain)
+		carry, marks, mbytes, &pdf[8], links, lbytes, plain, fwd, fids)
 	// With no execution frame the port installed nothing and the file is
 	// still in `out`. A window's `out` is the held prefix kin keeps for the
 	// next window (D1884): the last one's `ef-sink-rest` drains it.

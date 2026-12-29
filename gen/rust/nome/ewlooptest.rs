@@ -6,6 +6,7 @@ use crate::nome::boxtree::*;
 use crate::nome::breakprop::*;
 use crate::nome::breaks::*;
 use crate::nome::counters::*;
+use crate::nome::csstokens::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::eagerwin::*;
@@ -1666,4 +1667,71 @@ fn test_a_target_s_text_is_carried_as_a_page_is() {
     // Pass 4: no window holds the target: not settled either.
     xp_fwd_pass(fwd);
     crate::port::assert_eq(xp_fwd_settle(fwd), 0, "a read text no window gave");
+}
+#[test]
+fn test_a_bookmark_label_reads_the_resident_document_s_target() {
+    let fwd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rn: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let attrs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wn: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kept: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let work: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // The text arena: `id`, `x`.
+    crate::port::cells_push(text, 105);
+    crate::port::cells_push(text, 100);
+    crate::port::cells_push(text, 120);
+    let root: i32 = new_element(rn, 0, 0, -1, 0);
+    let a1: i32 = new_element(rn, 0, 0, -1, 0);
+    let mid: i32 = new_element(rn, 0, 0, -1, 0);
+    let a2: i32 = new_element(rn, 0, 0, -1, 0);
+    append_child(rn, root, a1);
+    append_child(rn, root, mid);
+    append_child(rn, root, a2);
+    add_attr(rn, attrs, a1, 0, 2, 2, 1);
+    add_attr(rn, attrs, a2, 0, 2, 2, 1);
+    xp_fwd_open(fwd, fids, rn, attrs, text, root, root);
+    // The window keeps the root, `mid` and the second `#x`: its 0-2.
+    crate::port::cells_push(kept, root);
+    crate::port::cells_push(kept, mid);
+    crate::port::cells_push(kept, a2);
+    xp_fwd_window(fwd, kept);
+    let w0: i32 = new_element(wn, 0, 0, -1, 0);
+    let w1: i32 = new_element(wn, 0, 0, -1, 0);
+    let w2: i32 = new_element(wn, 0, 0, -1, 0);
+    append_child(wn, w0, w1);
+    append_child(wn, w0, w2);
+    add_attr(wn, attrs, w2, 0, 2, 2, 1);
+    css_tokenize(toks, &crate::port::text_blob("target-counter(url(#x), page)")[..]);
+    crate::port::assert_eq(xp_fwd_target(wn, attrs, text, &crate::port::text_blob("target-counter(url(#x), page)")[..], toks, 0, w1, fids, work), a1, "the document's first #x, which the window does not hold");
+    crate::port::assert_eq(crate::port::cells_len(text), 3, "the text arena given back");
+    css_tokenize(none, &crate::port::text_blob("target-text(url(#y))")[..]);
+    crate::port::assert_eq(xp_fwd_target(wn, attrs, text, &crate::port::text_blob("target-text(url(#y))")[..], none, 0, w1, fids, work), -1, "no element: none");
+}
+#[test]
+fn test_a_bookmark_label_writes_the_pass_before_s_page_and_total() {
+    let fwd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rn: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pgc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fw_resident(rn, 24);
+    xp_fwd_open(fwd, fids, rn, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, -1);
+    fw_window(fwd, nodes, boxes, state);
+    fw_pages(pgc, 7, 1);
+    xp_fwd_pass(fwd);
+    crate::port::assert_eq(xp_fwd_page_in(fwd, 14), 1, "round 0: every target on page one");
+    crate::port::assert_eq(xp_fwd_total_in(fwd), 1, "and one page in all");
+    // The last window commits pages [1, 6) after seven: twelve in all.
+    xp_fwd_record(fwd, boxes, state, &mut crate::port::Cells::new(), nodes, 6, 1, 6, 7, 1, pgc);
+    crate::port::assert_eq(xp_fwd_page_in(fwd, 14), 1, "a pass writes the pass before's, not its own");
+    xp_fwd_settle(fwd);
+    crate::port::assert_eq(xp_fwd_page_in(fwd, 14), 10, "the counter on resident 14's page");
+    crate::port::assert_eq(xp_fwd_page_in(fwd, 12), 1, "a node no window recorded: page one");
+    crate::port::assert_eq(xp_fwd_total_in(fwd), 12, "the total the pass gave");
 }

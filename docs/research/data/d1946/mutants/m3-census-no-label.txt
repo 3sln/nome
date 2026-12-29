@@ -1,0 +1,26 @@
+==== bb eagerwin --loop target-bm
+loop	block/target-bm-labels	admitted=true	windows1=31	windows2=22	equal=false,false	routed=true	
+loop	block/target-bm-mixed	admitted=true	windows1=32	windows2=20	equal=true,true	routed=true	
+loop	block/target-bm-counter-refused	admitted=true	windows1=31	windows2=22	equal=false,false	routed=true	
+loop	block/target-bm-spine-refused	admitted=true	windows1=32	windows2=22	equal=false,false	routed=true	
+FAIL block/target-bm-labels: the 1-page windows' PDF is not Render's
+FAIL block/target-bm-labels: the 2-page windows' PDF is not Render's
+FAIL block/target-bm-counter-refused: the 1-page windows took a document built to be refused (31 windows)
+FAIL block/target-bm-counter-refused: the 1-page windows' PDF is not Render's
+FAIL block/target-bm-counter-refused: the 2-page windows took a document built to be refused (22 windows)
+FAIL block/target-bm-counter-refused: the 2-page windows' PDF is not Render's
+FAIL block/target-bm-spine-refused: the 1-page windows took a document built to be refused (32 windows)
+FAIL block/target-bm-spine-refused: the 1-page windows' PDF is not Render's
+FAIL block/target-bm-spine-refused: the 2-page windows took a document built to be refused (22 windows)
+FAIL block/target-bm-spine-refused: the 2-page windows' PDF is not Render's
+  block    inputs 4, admitted 4, windowed 4 / 4, cuts 122 / 82, equal 1 / 1, routed equal 4
+loop-rust	block/target-bm-labels	admitted=true	windows1=31	windows2=22	equal=true,true	routed=true	
+loop-rust	block/target-bm-mixed	admitted=true	windows1=32	windows2=20	equal=true,true	routed=true	
+loop-rust	block/target-bm-counter-refused	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true	
+FAIL rust block/target-bm-counter-refused: the 1-page loop wrote 0 windows, Go's 31
+FAIL rust block/target-bm-counter-refused: the 2-page loop wrote 0 windows, Go's 22
+loop-rust	block/target-bm-spine-refused	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true	
+FAIL rust block/target-bm-spine-refused: the 1-page loop wrote 0 windows, Go's 32
+FAIL rust block/target-bm-spine-refused: the 2-page loop wrote 0 windows, Go's 22
+  block    inputs 4, admitted 4, windowed 2 / 2, equal 2 / 2, routed equal 4
+==== rc=1

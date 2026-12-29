@@ -393,6 +393,10 @@ func PlFwdMismatch() int32 {
 	return 19
 }
 
+func PlFwdLabel() int32 {
+	return 28
+}
+
 func PlFwdNext(st *port.Cells, settled int32, passes int32, limit int32) int32 {
 	stV := st.V
 	// EW8 (D1932): A COUNT PASS IS A ROUND. After a pass whose windows

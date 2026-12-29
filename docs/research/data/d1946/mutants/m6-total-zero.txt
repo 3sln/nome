@@ -1,0 +1,21 @@
+  go      bulkgen/bulkgen.go
+ gen/csharp/Nome/Pageref.cs | 2 +-
+ gen/go/pageref/pageref.go  | 2 +-
+ gen/java/nome/Pageref.java | 2 +-
+ gen/rust/nome/pageref.rs   | 2 +-
+==== bb unit
+  FAIL go
+        assert.go:43: and one page in all
+                  want 1
+                  got  0
+    --- FAIL: TestABookmarkLabelWritesThePassBeforeSPageAndTotal (0.00s)
+    FAIL
+    FAIL	nome/ewlooptest	0.202s
+    FAIL
+  FAIL rust
+    nome::ewlooptest::test_a_bookmark_label_writes_the_pass_before_s_page_and_total --- FAILED
+          want 1
+          got  0
+  FAIL csharp
+    [xUnit.net 00:00:01.31]     Nome.Ewlooptest.TestABookmarkLabelWritesThePassBeforeSPageAndTotal [FAIL]
+==== rc=1

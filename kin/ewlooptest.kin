@@ -7,7 +7,8 @@
 ;; links gathered by window, resolved when the file ends (`ef-links-held`).
 (ns nome.ewlooptest
   (:require [nome.lang :refer [I32 Cells]]
-            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.csstokens :refer [css-tokenize]]
             [nome.port :refer [cells-at cells-push cells-set cells-len cells-fill cells-drop]]
             [nome.pjwindow :refer [pw-pages]]
             [nome.pull :refer [pl-open pl-open-units pl-unit-start pl-target pl-grow pl-grow-window pl-reason
@@ -20,9 +21,10 @@
             [nome.pageref :refer [xp-footnote-values xp-footnote-values-from xp-footnote-carry
                                   xp-fwd-open xp-fwd-window xp-fwd-pass xp-fwd-page xp-fwd-out xp-fwd-local
                                   xp-fwd-read xp-fwd-record xp-fwd-settle xp-fwd-passes xp-fwd-none
-                                  xp-fwd-text-read xp-fwd-text-in xp-fwd-text-out xp-fwd-texts xp-fwd-spans xp-fwd-text-count]]
+                                  xp-fwd-text-read xp-fwd-text-in xp-fwd-text-out xp-fwd-texts xp-fwd-spans xp-fwd-text-count
+                                  xp-fwd-target xp-fwd-page-in xp-fwd-total-in]]
             [nome.footnote :refer [fn-record fn-record-stride]]
-            [nome.dom :refer [new-node nk-element nk-text append-child]]
+            [nome.dom :refer [new-node new-element nk-element nk-text append-child add-attr]]
             [nome.boxtree :refer [box-stride bf-outer bf-first bf-count bf-el]]
             [nome.display :refer [ot-block]]
             [nome.fragment :refer [fr-complete fr-deferred fr-pf-deferred-start fr-pf-deferred-end fr-pf-placed fr-pf-wait]]
@@ -1261,3 +1263,51 @@
     (comment "Pass 4: no window holds the target: not settled either.")
     (xp-fwd-pass fwd)
     (assert-eq (xp-fwd-settle fwd) 0 "a read text no window gave")))
+
+;; EW8 (D1946): A BOOKMARK LABEL'S TARGET IS THE WHOLE DOCUMENT'S. A window's
+;; label is written when its file is (`ef-label`), from T in, so its URL must
+;; name the element the whole render's would: by the resident document's ids,
+;; the first `#x` in the document, even where the window holds only a later
+;; one; and T in's page and total, round 0's one where none is known.
+(deftest test-a-bookmark-label-reads-the-resident-document-s-target
+  (let [^Cells fwd (new-cells) ^Cells fids (new-cells) ^Cells rn (new-cells) ^Cells attrs (new-cells)
+        ^Cells text (new-cells) ^Cells wn (new-cells) ^Cells kept (new-cells) ^Cells toks (new-cells)
+        ^Cells none (new-cells) ^Cells work (new-cells)]
+    (comment "The text arena: `id`, `x`.")
+    (cells-push text 105) (cells-push text 100) (cells-push text 120)
+    (let [^I32 root (new-element rn 0 0 -1 0) ^I32 a1 (new-element rn 0 0 -1 0)
+          ^I32 mid (new-element rn 0 0 -1 0) ^I32 a2 (new-element rn 0 0 -1 0)]
+      (append-child rn root a1) (append-child rn root mid) (append-child rn root a2)
+      (add-attr rn attrs a1 0 2 2 1) (add-attr rn attrs a2 0 2 2 1)
+      (xp-fwd-open fwd fids rn attrs text root root)
+      (comment "The window keeps the root, `mid` and the second `#x`: its 0-2.")
+      (cells-push kept root) (cells-push kept mid) (cells-push kept a2)
+      (xp-fwd-window fwd kept)
+      (let [^I32 w0 (new-element wn 0 0 -1 0) ^I32 w1 (new-element wn 0 0 -1 0) ^I32 w2 (new-element wn 0 0 -1 0)]
+        (append-child wn w0 w1) (append-child wn w0 w2)
+        (add-attr wn attrs w2 0 2 2 1)
+        (css-tokenize toks (text-blob "target-counter(url(#x), page)"))
+        (assert-eq (xp-fwd-target wn attrs text (text-blob "target-counter(url(#x), page)") toks 0 w1 fids work) a1
+                   "the document's first #x, which the window does not hold")
+        (assert-eq (cells-len text) 3 "the text arena given back")
+        (css-tokenize none (text-blob "target-text(url(#y))"))
+        (assert-eq (xp-fwd-target wn attrs text (text-blob "target-text(url(#y))") none 0 w1 fids work) -1
+                   "no element: none")))))
+
+(deftest test-a-bookmark-label-writes-the-pass-before-s-page-and-total
+  (let [^Cells fwd (new-cells) ^Cells fids (new-cells) ^Cells rn (new-cells)
+        ^Cells nodes (new-cells) ^Cells boxes (new-cells) ^Cells state (new-cells) ^Cells pgc (new-cells)]
+    (fw-resident rn 24)
+    (xp-fwd-open fwd fids rn (new-cells) (new-cells) 0 -1)
+    (fw-window fwd nodes boxes state)
+    (fw-pages pgc 7 1)
+    (xp-fwd-pass fwd)
+    (assert-eq (xp-fwd-page-in fwd 14) 1 "round 0: every target on page one")
+    (assert-eq (xp-fwd-total-in fwd) 1 "and one page in all")
+    (comment "The last window commits pages [1, 6) after seven: twelve in all.")
+    (xp-fwd-record fwd boxes state (new-cells) nodes 6 1 6 7 1 pgc)
+    (assert-eq (xp-fwd-page-in fwd 14) 1 "a pass writes the pass before's, not its own")
+    (xp-fwd-settle fwd)
+    (assert-eq (xp-fwd-page-in fwd 14) 10 "the counter on resident 14's page")
+    (assert-eq (xp-fwd-page-in fwd 12) 1 "a node no window recorded: page one")
+    (assert-eq (xp-fwd-total-in fwd) 12 "the total the pass gave")))

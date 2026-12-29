@@ -253,6 +253,11 @@
 (defn ^:pub ^I32 pl-fwd-unsettled [] (return 16))
 (defn ^:pub ^I32 pl-fwd-outside [] (return 17))
 (defn ^:pub ^I32 pl-fwd-mismatch [] (return 19))
+;; 28 (D1946): a bookmark label's `target-counter()` or `target-counters()` of
+;; a counter other than `page` and `pages` whose target the window does not
+;; hold: the label reads the window's counter tree, which has no row for it
+;; (`xp-fwd-labels`). A decline before any byte.
+(defn ^:pub ^I32 pl-fwd-label [] (return 28))
 
 (defn ^:pub ^I32 pl-fwd-next [^:mut ^Cells st ^I32 settled ^I32 passes ^I32 limit]
   (comment "EW8 (D1932): A COUNT PASS IS A ROUND. After a pass whose windows")

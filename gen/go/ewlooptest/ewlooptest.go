@@ -9,6 +9,7 @@ import (
 	"nome/breakprop"
 	"nome/breaks"
 	"nome/counters"
+	"nome/csstokens"
 	"nome/display"
 	"nome/dom"
 	"nome/eagerwin"
@@ -1712,4 +1713,71 @@ func TestATargetSTextIsCarriedAsAPageIs(t *testing.T) {
 	// Pass 4: no window holds the target: not settled either.
 	pageref.XpFwdPass(fwd)
 	port.AssertEq(t, pageref.XpFwdSettle(fwd), 0, "a read text no window gave")
+}
+
+func TestABookmarkLabelReadsTheResidentDocumentSTarget(t *testing.T) {
+	var fwd *port.Cells = port.NewCells()
+	var fids *port.Cells = port.NewCells()
+	var rn *port.Cells = port.NewCells()
+	var attrs *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var wn *port.Cells = port.NewCells()
+	var kept *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	var none *port.Cells = port.NewCells()
+	var work *port.Cells = port.NewCells()
+	// The text arena: `id`, `x`.
+	port.CellsPush(text, 105)
+	port.CellsPush(text, 100)
+	port.CellsPush(text, 120)
+	var root int32 = dom.NewElement(rn, 0, 0, -1, 0)
+	var a1 int32 = dom.NewElement(rn, 0, 0, -1, 0)
+	var mid int32 = dom.NewElement(rn, 0, 0, -1, 0)
+	var a2 int32 = dom.NewElement(rn, 0, 0, -1, 0)
+	dom.AppendChild(rn, root, a1)
+	dom.AppendChild(rn, root, mid)
+	dom.AppendChild(rn, root, a2)
+	dom.AddAttr(rn, attrs, a1, 0, 2, 2, 1)
+	dom.AddAttr(rn, attrs, a2, 0, 2, 2, 1)
+	pageref.XpFwdOpen(fwd, fids, rn, attrs, text, root, root)
+	// The window keeps the root, `mid` and the second `#x`: its 0-2.
+	port.CellsPush(kept, root)
+	port.CellsPush(kept, mid)
+	port.CellsPush(kept, a2)
+	pageref.XpFwdWindow(fwd, kept)
+	var w0 int32 = dom.NewElement(wn, 0, 0, -1, 0)
+	var w1 int32 = dom.NewElement(wn, 0, 0, -1, 0)
+	var w2 int32 = dom.NewElement(wn, 0, 0, -1, 0)
+	dom.AppendChild(wn, w0, w1)
+	dom.AppendChild(wn, w0, w2)
+	dom.AddAttr(wn, attrs, w2, 0, 2, 2, 1)
+	csstokens.CssTokenize(toks, port.TextBlob("target-counter(url(#x), page)"))
+	port.AssertEq(t, pageref.XpFwdTarget(wn, attrs, text, port.TextBlob("target-counter(url(#x), page)"), toks, 0, w1, fids, work), a1, "the document's first #x, which the window does not hold")
+	port.AssertEq(t, port.CellsLen(text), 3, "the text arena given back")
+	csstokens.CssTokenize(none, port.TextBlob("target-text(url(#y))"))
+	port.AssertEq(t, pageref.XpFwdTarget(wn, attrs, text, port.TextBlob("target-text(url(#y))"), none, 0, w1, fids, work), -1, "no element: none")
+}
+
+func TestABookmarkLabelWritesThePassBeforeSPageAndTotal(t *testing.T) {
+	var fwd *port.Cells = port.NewCells()
+	var fids *port.Cells = port.NewCells()
+	var rn *port.Cells = port.NewCells()
+	var nodes *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	var pgc *port.Cells = port.NewCells()
+	fwResident(rn, 24)
+	pageref.XpFwdOpen(fwd, fids, rn, port.NewCells(), port.NewCells(), 0, -1)
+	fwWindow(fwd, nodes, boxes, state)
+	fwPages(pgc, 7, 1)
+	pageref.XpFwdPass(fwd)
+	port.AssertEq(t, pageref.XpFwdPageIn(fwd, 14), 1, "round 0: every target on page one")
+	port.AssertEq(t, pageref.XpFwdTotalIn(fwd), 1, "and one page in all")
+	// The last window commits pages [1, 6) after seven: twelve in all.
+	pageref.XpFwdRecord(fwd, boxes, state, port.NewCells(), nodes, 6, 1, 6, 7, 1, pgc)
+	port.AssertEq(t, pageref.XpFwdPageIn(fwd, 14), 1, "a pass writes the pass before's, not its own")
+	pageref.XpFwdSettle(fwd)
+	port.AssertEq(t, pageref.XpFwdPageIn(fwd, 14), 10, "the counter on resident 14's page")
+	port.AssertEq(t, pageref.XpFwdPageIn(fwd, 12), 1, "a node no window recorded: page one")
+	port.AssertEq(t, pageref.XpFwdTotalIn(fwd), 12, "the total the pass gave")
 }

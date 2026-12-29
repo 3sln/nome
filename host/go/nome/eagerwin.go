@@ -456,6 +456,8 @@ func (d *Document) EwFeatures(e *Engine) *port.Cells {
 	for _, p := range ewProps {
 		rows[p] = d.propRow(p)
 	}
+	// EW8 (D1946): read only where a sheet could name a forward reference.
+	rows["bookmark-label"] = d.propRow("bookmark-label")
 	for _, el := range d.Elements() {
 		if el < n {
 			port.CellsSet(feats, el, d.ewBits(e, el, forward, rows))
@@ -578,6 +580,16 @@ func (d *Document) ewBits(e *Engine, el int32, forward bool, rows map[string]int
 			cb = ewUnescape(cb)
 		}
 		b |= eagerwin.EwValueBits(rows["content"], cb, 0, int32(len(cb)), root)
+		// EW8 (D1946): and the element's bookmark label, a content list
+		// written with the file, whose page references and target texts the
+		// window loop's forward table carries (`xp-fwd-labels`).
+		if r := rows["bookmark-label"]; r != noRow {
+			lb := []byte(d.valueRow(el, r))
+			if bytes.IndexByte(lb, '\\') >= 0 {
+				lb = ewUnescape(lb)
+			}
+			b |= eagerwin.EwValueBits(r, lb, 0, int32(len(lb)), root)
+		}
 	}
 	// EW9 (D1906): an HTML `<a>`'s `#name` link is carried across a cut
 	// (its rows and every window's destinations, `ef-links-window`): no

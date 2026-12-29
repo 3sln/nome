@@ -624,9 +624,12 @@ internal static class Emitfile {
         }
         return 0;
     }
-    internal static int EfLabel(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells pgen, Port.Cells gcx, Port.Cells state, int pages, int page, int el, Port.Cells geo, Port.Cells pindex, Port.Cells stringsRead, Port.Cells strings, Port.Cells names, Port.Cells values, Port.Cells data, Port.Cells pcarry, Port.Cells cursorState) {
+    internal static int EfLabel(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells pgen, Port.Cells gcx, Port.Cells state, int pages, int page, int el, Port.Cells geo, Port.Cells pindex, Port.Cells stringsRead, Port.Cells strings, Port.Cells names, Port.Cells values, Port.Cells data, Port.Cells pcarry, Port.Cells cursorState, Port.Cells fwd, Port.Cells fids) {
         // CSS Content 3 3.2: evaluate a label at the originating element,
         // using the same counter tree and page strings as generated content.
+        // EW8 (D1946): in a window of EW5's loop whose forward table is open,
+        // a page reference and a target's text are T in's, by the resident
+        // document's ids (`xp-fwd-labels` read them in every pass).
         int from = Usedtext.UtFrom(t, rows, el, Usedtext.UsBookmarkLabel());
         int to = Usedtext.UtTo(t, rows, el, Usedtext.UsBookmarkLabel());
         Port.Cells label = Port.NewCells();
@@ -634,6 +637,8 @@ internal static class Emitfile {
         Port.Cells piece = Port.NewCells();
         Port.Cells wmap = Port.NewCells();
         int start = Port.CellsLen(data);
+        int fon = Pageref.XpFwdOn(fwd);
+        Port.Cells fwork = Port.NewCells();
         int i = 0;
         if (from >= to) {
             EfLabelContent(nodes, attrs, text, pgen, el, raw, label, wmap);
@@ -696,7 +701,17 @@ internal static class Emitfile {
                     int length = Port.CellsLen(piece);
                     Port.CellsAppend(label, piece, 0, length);
                 }
-                if ((kind == Contentlist.CiTarget()) && (Xref.XrFnAt(t, toks, token) == Xref.XrFnText())) {
+                if (((kind == Contentlist.CiTarget()) && (Xref.XrFnAt(t, toks, token) == Xref.XrFnText())) && (fon == 1)) {
+                    int frt = Pageref.XpFwdTarget(nodes, attrs, text, t, toks, token, el, fids, fwork);
+                    int fsrc = Xref.XrWhichAt(t, toks, token, end);
+                    if ((frt >= 0) && (Pageref.XpFwdWhich(fsrc) == 1)) {
+                        Port.CellsDrop(piece, 0);
+                        Pageref.XpFwdTextIn(fwd, frt, fsrc, piece);
+                        int flen = Port.CellsLen(piece);
+                        Port.CellsAppend(label, piece, 0, flen);
+                    }
+                }
+                if (((kind == Contentlist.CiTarget()) && (Xref.XrFnAt(t, toks, token) == Xref.XrFnText())) && (fon == 0)) {
                     int root = EfLabelRoot(nodes, el);
                     int target = Generated.GnTargetEl(nodes, attrs, text, root, t, toks, token, el);
                     int source = Xref.XrWhichAt(t, toks, token, end);
@@ -718,21 +733,33 @@ internal static class Emitfile {
                         }
                         if (pw >= 0) {
                             int proot = EfLabelRoot(nodes, el);
-                            int ptarget = Generated.GnTargetEl(nodes, attrs, text, proot, t, toks, token, el);
+                            int ptarget = -1;
+                            if (fon == 1) {
+                                ptarget = Pageref.XpFwdTarget(nodes, attrs, text, t, toks, token, el, fids, fwork);
+                            } else {
+                                ptarget = Generated.GnTargetEl(nodes, attrs, text, proot, t, toks, token, el);
+                            }
                             if (ptarget >= 0) {
                                 int pv = pages;
                                 int tpage = 0;
-                                if (Port.CellsLen(pindex) == 0) {
+                                if ((fon == 0) && (Port.CellsLen(pindex) == 0)) {
                                     Pageref.XpPageIndex(boxes, state, Port.NewCells(), Dom.NodeCount(nodes), pages, pindex);
                                 }
-                                if (ptarget < Port.CellsLen(pindex)) {
+                                if ((fon == 0) && (ptarget < Port.CellsLen(pindex))) {
                                     tpage = Port.CellsAt(pindex, ptarget);
                                 }
                                 if (tpage < 0) {
                                     tpage = 0;
                                 }
-                                if (pw == 0) {
+                                if ((fon == 0) && (pw == 0)) {
                                     pv = Pagectx.PcxPageCounter(geo, tpage);
+                                }
+                                // D1946: T in's counter on the target's page, and its total.
+                                if ((fon == 1) && (pw == 0)) {
+                                    pv = Pageref.XpFwdPageIn(fwd, ptarget);
+                                }
+                                if ((fon == 1) && (pw == 1)) {
+                                    pv = Pageref.XpFwdTotalIn(fwd);
                                 }
                                 Port.CellsDrop(piece, 0);
                                 int pstyle = Generated.GnTargetStyle(gcx, t, toks, token, el);
@@ -772,7 +799,7 @@ internal static class Emitfile {
         }
         return Port.CellsLen(data) - start;
     }
-    public static int EfBookmarks(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells placed, Port.Cells geo, int prog, int pages, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells marks, Port.Cells data, Port.Cells pcarry, Port.Cells cursorState) {
+    public static int EfBookmarks(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells placed, Port.Cells geo, int prog, int pages, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells marks, Port.Cells data, Port.Cells pcarry, Port.Cells cursorState, Port.Cells fwd, Port.Cells fids) {
         Port.Cells seen = Port.NewCells();
         Port.Cells stringsRead = Port.NewCells();
         Port.Cells pindex = Port.NewCells();
@@ -805,7 +832,7 @@ internal static class Emitfile {
                                 markState = Bookmark.BoClosed();
                             }
                             int at = Port.CellsLen(data);
-                            int n = EfLabel(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, pages, tp, el, geo, pindex, stringsRead, strings, names, values, data, pcarry, cursorState);
+                            int n = EfLabel(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, pages, tp, el, geo, pindex, stringsRead, strings, names, values, data, pcarry, cursorState, fwd, fids);
                             Emitloop.EpBookmarkRow((int) level, markState, tp, top, at, n, marks);
                         }
                     }
@@ -815,7 +842,7 @@ internal static class Emitfile {
         }
         return 0;
     }
-    public static int EfBookmarksWindow(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells placed, Port.Cells geo, int prog, int pages, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells pcarry, Port.Cells cursorState, Port.Cells wmarks, Port.Cells wmbytes) {
+    public static int EfBookmarksWindow(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells placed, Port.Cells geo, int prog, int pages, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells pcarry, Port.Cells cursorState, Port.Cells wmarks, Port.Cells wmbytes, Port.Cells fwd, Port.Cells fids) {
         // This window's records into the render's. Answers their count.
         Port.Cells marks = Port.NewCells();
         Port.Cells mbytes = Port.NewCells();
@@ -823,7 +850,7 @@ internal static class Emitfile {
         int stop = Pull.PlStop(cursorState);
         int off = Pull.PlOffset(cursorState);
         int i = 0;
-        EfBookmarks(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, marks, mbytes, pcarry, cursorState);
+        EfBookmarks(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, marks, mbytes, pcarry, cursorState, fwd, fids);
         while ((i + 5) < Port.CellsLen(marks)) {
             int pg = Port.CellsAt(marks, i + 2);
             if ((pg >= skip) && (pg < stop)) {
@@ -1169,7 +1196,7 @@ internal static class Emitfile {
             Port.CellsAppend(marks, wmarks, 0, Port.CellsLen(wmarks));
             Port.CellsAppend(mbytes, wmbytes, 0, Port.CellsLen(wmbytes));
         } else {
-            EfBookmarks(boxes, nodes, attrs, text, t, rows, placed, geo, prog, Pdfdl.PdPages(index), kids, pgen, gcx, state, marks, mbytes, Port.NewCells(), Port.NewCells());
+            EfBookmarks(boxes, nodes, attrs, text, t, rows, placed, geo, prog, Pdfdl.PdPages(index), kids, pgen, gcx, state, marks, mbytes, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
         }
         if (Pdfdl.PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, Port.NewCells(), Port.NewCells(), Port.NewCells(), @out, xref, 1, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, Port.NewCells(), gforms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, fields, job, psheet, faces, fdefer, fdata, pics) < 0) {
             Port.CellsDrop(@out, 0);
@@ -1673,7 +1700,7 @@ internal static class Emitfile {
         return bad;
     }
     public static int EfEmitJob(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells @out, Port.Cells limitBudget, Port.Cells preferences, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells recipe, Port.Cells fontSizes, Port.Cells lens) {
-        return EfStep(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, @out, limitBudget, preferences, job, kids, pgen, gcx, state, recipe, fontSizes, lens, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
+        return EfStep(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, @out, limitBudget, preferences, job, kids, pgen, gcx, state, recipe, fontSizes, lens, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
     internal static int EfHeldMarks(Port.Cells pcarry) {
         // 1 when EW5's loop gathered the bookmark records by window (D1900).
@@ -1701,11 +1728,11 @@ internal static class Emitfile {
         }
         return Pdfdl.PdStreamsFile(job);
     }
-    public static int EfStep(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells @out, Port.Cells limitBudget, Port.Cells preferences, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells recipe, Port.Cells fontSizes, Port.Cells lens, Port.Cells cursorState, Port.Cells index, Port.Cells sizes, Port.Cells psheet, Port.Cells fxref, Port.Cells pics, Port.Cells kseen, Port.Cells pairs, Port.Cells cmap, Port.Cells pcarry, Port.Cells wmarks, Port.Cells wmbytes, Port.Cells hs, Port.Cells wlinks, Port.Cells wlbytes, Port.Cells wplain) {
+    public static int EfStep(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells @out, Port.Cells limitBudget, Port.Cells preferences, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells recipe, Port.Cells fontSizes, Port.Cells lens, Port.Cells cursorState, Port.Cells index, Port.Cells sizes, Port.Cells psheet, Port.Cells fxref, Port.Cells pics, Port.Cells kseen, Port.Cells pairs, Port.Cells cmap, Port.Cells pcarry, Port.Cells wmarks, Port.Cells wmbytes, Port.Cells hs, Port.Cells wlinks, Port.Cells wlbytes, Port.Cells wplain, Port.Cells fwd, Port.Cells fids) {
         // `ef-emit-budget` with the job's inputs (`nome.pdfjob`), and the
         // file's last bytes handed to the host's sink (BG1a): a host that
         // installed one finds `out` empty and every byte in its sink.
-        int answer = EfEmitHeld(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, @out, limitBudget, preferences, job, kids, pgen, gcx, state, recipe, fontSizes, lens, cursorState, index, sizes, psheet, fxref, pics, kseen, pairs, cmap, pcarry, wmarks, wmbytes, hs, wlinks, wlbytes, wplain);
+        int answer = EfEmitHeld(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, @out, limitBudget, preferences, job, kids, pgen, gcx, state, recipe, fontSizes, lens, cursorState, index, sizes, psheet, fxref, pics, kseen, pairs, cmap, pcarry, wmarks, wmbytes, hs, wlinks, wlbytes, wplain, fwd, fids);
         // D1884: but not a held file's prefix after a window that is not the
         // last; the next window appends to it (`ef-sinks`).
         if (EfSinks(cursorState, job) == 1) {
@@ -1713,7 +1740,7 @@ internal static class Emitfile {
         }
         return answer;
     }
-    internal static int EfEmitHeld(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells @out, Port.Cells limitBudget, Port.Cells preferences, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells recipe, Port.Cells fontSizes, Port.Cells lens, Port.Cells cursorState, Port.Cells index, Port.Cells sizes, Port.Cells psheet, Port.Cells fxref, Port.Cells pics, Port.Cells kseen, Port.Cells pairs, Port.Cells cmap, Port.Cells pcarry, Port.Cells wmarks, Port.Cells wmbytes, Port.Cells hs, Port.Cells wlinks, Port.Cells wlbytes, Port.Cells wplain) {
+    internal static int EfEmitHeld(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells @out, Port.Cells limitBudget, Port.Cells preferences, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells recipe, Port.Cells fontSizes, Port.Cells lens, Port.Cells cursorState, Port.Cells index, Port.Cells sizes, Port.Cells psheet, Port.Cells fxref, Port.Cells pics, Port.Cells kseen, Port.Cells pairs, Port.Cells cmap, Port.Cells pcarry, Port.Cells wmarks, Port.Cells wmbytes, Port.Cells hs, Port.Cells wlinks, Port.Cells wlbytes, Port.Cells wplain, Port.Cells fwd, Port.Cells fids) {
         // `ef-emit-job`'s file, held in `out` but for what `pw-flush` handed over.
         Port.Cells profiles = Port.NewCells();
         Pdfjob.JbProfileTable(job, profiles);
@@ -1804,7 +1831,7 @@ internal static class Emitfile {
             EfMergeMap(cmap, uni, cursorState);
             // EW7 (f) (D1900): every window's bookmark records, by window.
             if (Port.CellsLen(pcarry) > 0) {
-                EfBookmarksWindow(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, pcarry, cursorState, wmarks, wmbytes);
+                EfBookmarksWindow(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pages, kids, pgen, gcx, state, pcarry, cursorState, wmarks, wmbytes, fwd, fids);
             }
             // EW9 (D1906, D1907): and its links and destinations, in every
             // windowed render (D1818's, EW2's and EW5's).

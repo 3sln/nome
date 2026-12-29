@@ -1,0 +1,25 @@
+  go      bulkgen/bulkgen.go
+ gen/csharp/Nome/Pageref.cs | 2 +-
+ gen/go/pageref/pageref.go  | 2 +-
+ gen/java/nome/Pageref.java | 2 +-
+ gen/rust/nome/pageref.rs   | 2 +-
+==== bb eagerwin --loop target-bm
+loop	block/target-bm-labels	admitted=true	windows1=31	windows2=22	equal=true,true	routed=true	
+loop	block/target-bm-mixed	admitted=true	windows1=32	windows2=20	equal=true,true	routed=true	
+loop	block/target-bm-counter-refused	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true	
+loop	block/target-bm-spine-refused	admitted=true	windows1=32	windows2=22	equal=false,false	routed=false	
+FAIL block/target-bm-spine-refused: the 1-page windows took a document built to be refused (32 windows)
+FAIL block/target-bm-spine-refused: the 1-page windows' PDF is not Render's
+FAIL block/target-bm-spine-refused: the 2-page windows took a document built to be refused (22 windows)
+FAIL block/target-bm-spine-refused: the 2-page windows' PDF is not Render's
+FAIL block/target-bm-spine-refused: Render at eager-window-pages 0 is not the whole render
+  block    inputs 4, admitted 4, windowed 3 / 3, cuts 92 / 61, equal 2 / 2, routed equal 3
+loop-rust	block/target-bm-labels	admitted=true	windows1=31	windows2=22	equal=true,true	routed=true	
+loop-rust	block/target-bm-mixed	admitted=true	windows1=32	windows2=20	equal=true,true	routed=true	
+loop-rust	block/target-bm-counter-refused	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true	
+loop-rust	block/target-bm-spine-refused	admitted=true	windows1=32	windows2=22	equal=false,false	routed=false	
+FAIL rust block/target-bm-spine-refused: the 1-page windows' PDF is not render's
+FAIL rust block/target-bm-spine-refused: the 2-page windows' PDF is not render's
+FAIL rust block/target-bm-spine-refused: render at eager-window-pages 0 is not the whole render
+  block    inputs 4, admitted 4, windowed 3 / 3, equal 2 / 2, routed equal 3
+==== rc=1

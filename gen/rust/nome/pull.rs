@@ -330,6 +330,9 @@ pub fn pl_fwd_outside() -> i32 {
 pub fn pl_fwd_mismatch() -> i32 {
     return 19;
 }
+pub fn pl_fwd_label() -> i32 {
+    return 28;
+}
 pub fn pl_fwd_next(mut st: &mut crate::port::Cells, settled: i32, passes: i32, limit: i32) -> i32 {
     // EW8 (D1932): A COUNT PASS IS A ROUND. After a pass whose windows
     // read the forward table: the count pass just ended (phase 2 now) and

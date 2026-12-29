@@ -903,6 +903,15 @@ pub fn ew_value_bits(prop: i32, v: &[u8], from: i32, to: i32, root: i32) -> i32 
         }
         return 0;
     }
+    // EW8 (D1946): a bookmark label is a content list written when the
+    // file is (`ef-label`); its page references and target texts are
+    // the forward table's as content's are (`xp-fwd-labels`).
+    if prop == prop_bookmark_label() {
+        if ew_forward_text(v, from, to) == 1 {
+            return eb_forward();
+        }
+        return 0;
+    }
     if prop == prop_container_type() {
         if ew_set(v, from, to, 9) == 1 {
             return eb_container();

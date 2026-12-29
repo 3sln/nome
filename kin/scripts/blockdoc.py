@@ -22,7 +22,7 @@ named pages, spread breaks and their blank pages, `:left`/`:right`/`:blank`/
 footnotes deferred and split across a cut, a full footnote area, the footnote
 counter reset by page contexts, the footnote policies, and footnotes on named
 and sided pages, and (EW8, D1932) page references and target text across the
-cuts. Deterministic: the words come from a fixed linear
+cuts, in content and (D1946) in bookmark labels. Deterministic: the words come from a fixed linear
 congruential sequence, so the same variant is the same bytes on every run.
 """
 import sys
@@ -574,6 +574,54 @@ def variant(name, units):
                 " .c { page: chap } .a { page: app } body{margin:0} div{font:10pt serif}"
                 " .p::after{content:' (p. ' target-counter(attr(href), page) ')'}")
         return doc(head, "".join(out))
+    # EW8 (D1946): bookmark labels naming targets in other windows -- a
+    # `bookmark-label` is a content list written with the file, so its
+    # `target-counter(url, page)` (in two styles), `target-counters()`,
+    # `target-counter(url, pages)`, `counter(pages)` (the document counter,
+    # 0) and `target-text()` (the target's own text and its `::before`, a
+    # counter) are carried by the forward table as content's are. `-mixed`:
+    # the same beside page references in content, so the labels read pages
+    # the count passes move. `-counter-refused`: `target-counter()` of a
+    # counter other than `page`, which a window's counter tree cannot give
+    # for a target it does not hold (`pl-fwd-label`, declined);
+    # `-spine-refused`: the text of the spine (`pl-fwd-outside`).
+    if name.startswith("target-bm-"):
+        kinds = {"target-bm-labels": "crsxntb", "target-bm-mixed": "crsxntb",
+                 "target-bm-counter-refused": "cu", "target-bm-spine-refused": "c"}[name]
+        out = []
+        for i in range(units):
+            ref = ""
+            if i % 5 == 2:
+                k = kinds[(i // 5) % len(kinds)]
+                to = (i * 53 + 7) % units
+                if k in ("t", "b"):
+                    to = to // 3 * 3
+                    ref = " <a class=%s href='#h%d'>%s</a>" % (k, to, words(i + 1, 2))
+                else:
+                    ref = " <a class=%s href='#u%d'>%s</a>" % (k, to, words(i + 1, 2))
+                if name == "target-bm-mixed" and i % 3 == 1:
+                    ref += " <a class=p href='#u%d'>at</a>" % ((i * 31 + 5) % units)
+            if i % 3 == 0:
+                out.append("<div id=u%d><h3 id=h%d style='margin:0'>%s</h3>%s%s %s</div>\n"
+                           % (i, i, words(i * 3, 3), words(i, 25 + i % 35), ref, words(i + 2, 5)))
+            else:
+                out.append("<div id=u%d>%s%s</div>\n" % (i, words(i, 20 + i % 50), ref))
+        if name == "target-bm-spine-refused":
+            out.append("<div>the whole: <a class=t href='#main'>all</a></div>\n")
+        head = (PAGE_TOTAL + " body{margin:0} div{font:10pt serif;counter-increment:u}"
+                " h3{bookmark-level:none} h3::before{content:'S' counter(u) ' '}"
+                " a{display:block;bookmark-level:2}"
+                " .c{bookmark-label:'p. ' target-counter(attr(href), page)}"
+                " .r{bookmark-label:'p. ' target-counter(attr(href), page, lower-roman)}"
+                " .s{bookmark-label:'[' target-counters(attr(href), page, '.') ']'}"
+                " .x{bookmark-label:'of ' target-counter(attr(href), pages)}"
+                " .n{bookmark-label:content() ' / ' counter(pages)}"
+                " .u{bookmark-label:'unit ' target-counter(attr(href), u)}"
+                " .t{bookmark-label:'\\201C' target-text(attr(href)) '\\201D'}"
+                " .b{bookmark-label:target-text(attr(href), content(before))}"
+                " .p{display:inline;bookmark-level:none}"
+                " .p::after{content:' (p. ' target-counter(attr(href), page) ')'}")
+        return doc(head, "<div class=main id=main>" + "".join(out) + "</div>")
     raise SystemExit("blockdoc: unknown variant " + name)
 
 
@@ -582,7 +630,8 @@ VARIANTS = ["div", "div-page", "div-total", "div-glyph", "div-end-margin", "p", 
             "long-links", "floats", "floats-tall", "floats-aside", "named", "sides", "nth", "groups",
             "footnotes", "footnotes-full", "footnotes-reset", "footnotes-first", "footnotes-policy",
             "footnotes-pages", "pfloat", "pfloat-defer-refused", "pfloat-links", "pfloat-notes",
-            "target-toc", "target-text", "target-text-far", "target-text-spine-refused", "target-text-plain", "target-paged"]
+            "target-toc", "target-text", "target-text-far", "target-text-spine-refused", "target-text-plain", "target-paged",
+            "target-bm-labels", "target-bm-mixed", "target-bm-counter-refused", "target-bm-spine-refused"]
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in VARIANTS:

@@ -559,6 +559,161 @@ internal static class Pageref {
         }
         return Port.CellsAt(fwd, 3);
     }
+    internal static int XpUrlRun(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] b, Port.Cells toks, int t, int u, int el, Port.Cells run) {
+        // The URL of the `target-*()` at token `t`, whose first argument is
+        // token `u`: a string's or a `url()`'s characters APPENDED TO `text`,
+        // or element `el`'s attribute (`xp-attr`). Answers its start in
+        // `text` (-1 for none); `run` gets the start and the length.
+        int uk = Port.CellsAt(toks, u);
+        int uat = -1;
+        int usp = 0;
+        if ((uk == Csstokens.CtString()) || (uk == Csstokens.CtUrl())) {
+            int from = Port.CellsAt(toks, u + 1);
+            int span = Port.CellsAt(toks, u + 2);
+            int j = from + 1;
+            int stop = (from + span) - 1;
+            if (uk == Csstokens.CtUrl()) {
+                j = from + 4;
+            }
+            uat = Port.CellsLen(text);
+            while (j < stop) {
+                Port.CellsPush(text, Csstokens.NameCp(b, j, stop));
+                j = Csstokens.NameNext(b, j, stop);
+            }
+            usp = Port.CellsLen(text) - uat;
+        }
+        // `xr-arg-at` STEPS INTO A FUNCTION, so `attr(href)` answers
+        // its first argument; the function token is the one before it.
+        if (uk == Csstokens.CtIdent()) {
+            int f = u - 3;
+            while ((f > t) && (Port.CellsAt(toks, f) != Csstokens.CtFunction())) {
+                f -= 3;
+            }
+            if (f > t) {
+                if (XpAttr(nodes, attrs, text, el, b, toks, f, run) >= 0) {
+                    uat = Port.CellsAt(run, 0);
+                    usp = Port.CellsAt(run, 1);
+                }
+            }
+        }
+        Port.CellsDrop(run, 0);
+        Port.CellsPush(run, uat);
+        Port.CellsPush(run, usp);
+        return uat;
+    }
+    public static int XpFwdTarget(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] b, Port.Cells toks, int t, int el, Port.Cells fids, Port.Cells work) {
+        // The resident node the `target-*()` at token `t` of window element
+        // `el`'s value names, by the resident document's ids (`fids`), as
+        // `xp-plan-item` resolves a page reference's; -1 for none. The text
+        // arena is given back as it was found.
+        int u = Xref.XrArgAt(toks, t, Port.CellsLen(toks), 0);
+        int back = Port.CellsLen(text);
+        Port.Cells run = Port.NewCells();
+        int r = -1;
+        if (u < 0) {
+            return -1;
+        }
+        int uat = XpUrlRun(nodes, attrs, text, b, toks, t, u, el, run);
+        if (uat >= 0) {
+            r = Xref.XrIndexResolve(fids, attrs, text, uat, Port.CellsAt(run, 1), work);
+        }
+        Port.CellsDrop(text, back);
+        if (r < 0) {
+            return -1;
+        }
+        return r;
+    }
+    public static int XpFwdPageIn(Port.Cells fwd, int r) {
+        // What a page reference to resident node r writes: T in's `page`
+        // counter there, 1 where none is known (round 0's reading).
+        int tp = XpFwdPage(fwd, r);
+        if (tp == XpFwdNone()) {
+            tp = 1;
+        }
+        return tp;
+    }
+    public static int XpFwdTotalIn(Port.Cells fwd) {
+        // What a `target-counter(url, pages)` writes: the total the pass
+        // before gave, 1 before one has.
+        int tt = Port.CellsAt(fwd, 1);
+        if (tt <= 0) {
+            tt = 1;
+        }
+        return tt;
+    }
+    public static int XpFwdWhich(int which) {
+        // 1 when a `target-text()` source is one the text region keys:
+        // the element's own text, its `::before` or its `::after` (a
+        // `first-letter` or `marker` would name another node's key).
+        if ((which == Stringset.SsText()) || ((which == Stringset.SsBefore()) || (which == Stringset.SsAfter()))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int XpFwdLabels(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells fwd, Port.Cells fids) {
+        if (XpFwdOn(fwd) == 0) {
+            return 0;
+        }
+        int n = Dom.NodeCount(nodes);
+        Port.Cells toks = Port.NewCells();
+        Port.Cells items = Port.NewCells();
+        Port.Cells work = Port.NewCells();
+        int el = 0;
+        int why = 0;
+        while (el < n) {
+            if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) {
+                long level = Usedtext.UtInteger(t, rows, el, Usedtext.UsBookmarkLevel());
+                int from = Usedtext.UtFrom(t, rows, el, Usedtext.UsBookmarkLabel());
+                int to = Usedtext.UtTo(t, rows, el, Usedtext.UsBookmarkLabel());
+                if (((level >= ((long) 1)) && (level <= ((long) 2147483647))) && (from < to)) {
+                    Port.CellsDrop(toks, 0);
+                    Port.CellsDrop(items, 0);
+                    Csstokens.CssTokenizeRange(toks, t, from, to);
+                    int end = Port.CellsLen(toks);
+                    int i = 0;
+                    Contentlist.ClRead(t, toks, 0, end, items);
+                    while (i < Contentlist.ClCount(items)) {
+                        if (Contentlist.ClKind(items, i) == Contentlist.CiTarget()) {
+                            int token = Contentlist.ClToken(items, i);
+                            int tfn = Xref.XrFnAt(t, toks, token);
+                            int r = XpFwdTarget(nodes, attrs, text, t, toks, token, el, fids, work);
+                            if ((r >= 0) && (tfn == Xref.XrFnText())) {
+                                int which = Xref.XrWhichAt(t, toks, token, end);
+                                if (XpFwdSpans(fwd, r) == 1) {
+                                    why = 1;
+                                } else if (XpFwdWhich(which) == 1) {
+                                    XpFwdTextRead(fwd, r, which);
+                                }
+                            }
+                            if ((r >= 0) && ((tfn == Xref.XrFnCounter()) || (tfn == Xref.XrFnCounters()))) {
+                                int cname = Xref.XrArgAt(toks, token, end, 1);
+                                int pw = -1;
+                                if (cname >= 0) {
+                                    if (Port.CellsAt(toks, cname) == Csstokens.CtIdent()) {
+                                        pw = Generated.GnPageName(t, toks, cname);
+                                    }
+                                }
+                                if (pw == 0) {
+                                    XpFwdRead(fwd, r);
+                                }
+                                if (pw == 1) {
+                                    XpFwdRead(fwd, -1);
+                                }
+                                if ((pw < 0) && (XpFwdLocal(fwd, r) < 0)) {
+                                    if (why == 0) {
+                                        why = 2;
+                                    }
+                                }
+                            }
+                        }
+                        i += 1;
+                    }
+                }
+            }
+            el += 1;
+        }
+        return why;
+    }
     internal static int XpPlanRow(Port.Cells plan, int kind, int target, int arg) {
         Port.CellsPush(plan, kind);
         Port.CellsPush(plan, target);
@@ -601,40 +756,9 @@ internal static class Pageref {
         if (u < 0) {
             return XpPlanRow(plan, -1, -1, -1);
         }
-        // THE URL, as a run of the text arena: a string's or a
-        // `url()`'s characters, or the originating element's attribute.
-        int uk = Port.CellsAt(toks, u);
-        int uat = -1;
-        int usp = 0;
-        if ((uk == Csstokens.CtString()) || (uk == Csstokens.CtUrl())) {
-            int from = Port.CellsAt(toks, u + 1);
-            int span = Port.CellsAt(toks, u + 2);
-            int j = from + 1;
-            int stop = (from + span) - 1;
-            if (uk == Csstokens.CtUrl()) {
-                j = from + 4;
-            }
-            uat = Port.CellsLen(text);
-            while (j < stop) {
-                Port.CellsPush(text, Csstokens.NameCp(b, j, stop));
-                j = Csstokens.NameNext(b, j, stop);
-            }
-            usp = Port.CellsLen(text) - uat;
-        }
-        // `xr-arg-at` STEPS INTO A FUNCTION, so `attr(href)` answers
-        // its first argument; the function token is the one before it.
-        if (uk == Csstokens.CtIdent()) {
-            int f = u - 3;
-            while ((f > t) && (Port.CellsAt(toks, f) != Csstokens.CtFunction())) {
-                f -= 3;
-            }
-            if (f > t) {
-                if (XpAttr(nodes, attrs, text, el, b, toks, f, run) >= 0) {
-                    uat = Port.CellsAt(run, 0);
-                    usp = Port.CellsAt(run, 1);
-                }
-            }
-        }
+        // THE URL, as a run of the text arena (`xp-url-run`).
+        int uat = XpUrlRun(nodes, attrs, text, b, toks, t, u, el, run);
+        int usp = Port.CellsAt(run, 1);
         // EW8 (D1932): in a window, by the resident document's ids, and
         // the window's node of that element where it holds one.
         if (uat >= 0) {
@@ -1106,11 +1230,7 @@ internal static class Pageref {
         // the window that committed the page recorded; the total, one
         // before it is.
         if (kind == 5) {
-            int tp = XpFwdPage(fwd, target);
-            if (tp == XpFwdNone()) {
-                tp = 1;
-            }
-            Counterformat.CfText(gcx, arg, tp, cps);
+            Counterformat.CfText(gcx, arg, XpFwdPageIn(fwd, target), cps);
         }
         // D1944: a target's text another window holds, as the pass before
         // gave it (none: nothing).
@@ -1118,11 +1238,7 @@ internal static class Pageref {
             XpFwdTextIn(fwd, target, arg, cps);
         }
         if (kind == 6) {
-            int tt = Port.CellsAt(fwd, 1);
-            if (tt <= 0) {
-                tt = 1;
-            }
-            Counterformat.CfText(gcx, arg, tt, cps);
+            Counterformat.CfText(gcx, arg, XpFwdTotalIn(fwd), cps);
         }
         return Port.CellsLen(cps);
     }

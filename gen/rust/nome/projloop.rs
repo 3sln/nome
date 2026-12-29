@@ -3062,6 +3062,21 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         xp_end(nodes, text, xsave);
         return 0;
     }
+    // EW8 (D1946): and the bookmark labels' page references and
+    // texts, read as the page references are, so the passes record
+    // and settle on what the write pass's labels will write.
+    if xp_fwd_on(fwd) == 1 {
+        let lwhy: i32 = xp_fwd_labels(nodes, attrs, text, t, rows, fwd, fids);
+        if lwhy > 0 {
+            if lwhy == 1 {
+                crate::port::cells_set(cursor_state, 8, pl_fwd_outside());
+            } else {
+                crate::port::cells_set(cursor_state, 8, pl_fwd_label());
+            }
+            xp_end(nodes, text, xsave);
+            return 0;
+        }
+    }
     // AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the
     // text pass reads to measure its line.
     if (mm_row_count(model, td_slot()) > 0) || (bm_atomic_pct_blocks(model, boxes) == 1) {

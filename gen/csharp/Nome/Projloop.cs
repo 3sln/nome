@@ -3009,6 +3009,21 @@ internal static class Projloop {
             Pageref.XpEnd(nodes, text, xsave);
             return 0;
         }
+        // EW8 (D1946): and the bookmark labels' page references and
+        // texts, read as the page references are, so the passes record
+        // and settle on what the write pass's labels will write.
+        if (Pageref.XpFwdOn(fwd) == 1) {
+            int lwhy = Pageref.XpFwdLabels(nodes, attrs, text, t, rows, fwd, fids);
+            if (lwhy > 0) {
+                if (lwhy == 1) {
+                    Port.CellsSet(cursorState, 8, Pull.PlFwdOutside());
+                } else {
+                    Port.CellsSet(cursorState, 8, Pull.PlFwdLabel());
+                }
+                Pageref.XpEnd(nodes, text, xsave);
+                return 0;
+            }
+        }
         // AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the
         // text pass reads to measure its line.
         if ((Modelmeta.MmRowCount(model, Tabledata.TdSlot()) > 0) || (Blocklayout.BmAtomicPctBlocks(model, boxes) == 1)) {

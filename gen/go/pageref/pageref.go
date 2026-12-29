@@ -19,6 +19,7 @@ import (
 	"nome/stringset"
 	"nome/textfaces"
 	"nome/textpass"
+	"nome/usedtext"
 	"nome/wspace"
 	"nome/xref"
 )
@@ -631,6 +632,170 @@ func XpFwdPasses(fwd *port.Cells) int32 {
 	return fwdV[3]
 }
 
+func xpUrlRun(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, t int32, u int32, el int32, run *port.Cells) int32 {
+	toksV := toks.V
+	// The URL of the `target-*()` at token `t`, whose first argument is
+	// token `u`: a string's or a `url()`'s characters APPENDED TO `text`,
+	// or element `el`'s attribute (`xp-attr`). Answers its start in
+	// `text` (-1 for none); `run` gets the start and the length.
+	var uk int32 = toksV[u]
+	var uat int32 = -1
+	var usp int32 = 0
+	if (uk == csstokens.CtString()) || (uk == csstokens.CtUrl()) {
+		var from int32 = toksV[u+1]
+		var span int32 = toksV[u+2]
+		var j int32 = from + 1
+		var stop int32 = (from + span) - 1
+		if uk == csstokens.CtUrl() {
+			j = from + 4
+		}
+		uat = port.CellsLen(text)
+		for j < stop {
+			port.CellsPush(text, csstokens.NameCp(b, j, stop))
+			j = csstokens.NameNext(b, j, stop)
+		}
+		usp = port.CellsLen(text) - uat
+	}
+	// `xr-arg-at` STEPS INTO A FUNCTION, so `attr(href)` answers
+	// its first argument; the function token is the one before it.
+	if uk == csstokens.CtIdent() {
+		var f int32 = u - 3
+		for (f > t) && (toksV[f] != csstokens.CtFunction()) {
+			f -= 3
+		}
+		if f > t {
+			if xpAttr(nodes, attrs, text, el, b, toks, f, run) >= 0 {
+				uat = port.CellsAt(run, 0)
+				usp = port.CellsAt(run, 1)
+			}
+		}
+	}
+	port.CellsDrop(run, 0)
+	port.CellsPush(run, uat)
+	port.CellsPush(run, usp)
+	return uat
+}
+
+func XpFwdTarget(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, t int32, el int32, fids *port.Cells, work *port.Cells) int32 {
+	toksV := toks.V
+	// The resident node the `target-*()` at token `t` of window element
+	// `el`'s value names, by the resident document's ids (`fids`), as
+	// `xp-plan-item` resolves a page reference's; -1 for none. The text
+	// arena is given back as it was found.
+	var u int32 = xref.XrArgAt(toks, t, int32(len(toksV)), 0)
+	var back int32 = port.CellsLen(text)
+	var run *port.Cells = port.NewCells()
+	var r int32 = -1
+	if u < 0 {
+		return -1
+	}
+	var uat int32 = xpUrlRun(nodes, attrs, text, b, toks, t, u, el, run)
+	if uat >= 0 {
+		r = xref.XrIndexResolve(fids, attrs, text, uat, port.CellsAt(run, 1), work)
+	}
+	port.CellsDrop(text, back)
+	if r < 0 {
+		return -1
+	}
+	return r
+}
+
+func XpFwdPageIn(fwd *port.Cells, r int32) int32 {
+	// What a page reference to resident node r writes: T in's `page`
+	// counter there, 1 where none is known (round 0's reading).
+	var tp int32 = XpFwdPage(fwd, r)
+	if tp == XpFwdNone() {
+		tp = 1
+	}
+	return tp
+}
+
+func XpFwdTotalIn(fwd *port.Cells) int32 {
+	fwdV := fwd.V
+	// What a `target-counter(url, pages)` writes: the total the pass
+	// before gave, 1 before one has.
+	var tt int32 = fwdV[1]
+	if tt <= 0 {
+		tt = 1
+	}
+	return tt
+}
+
+func XpFwdWhich(which int32) int32 {
+	// 1 when a `target-text()` source is one the text region keys:
+	// the element's own text, its `::before` or its `::after` (a
+	// `first-letter` or `marker` would name another node's key).
+	if (which == stringset.SsText()) || ((which == stringset.SsBefore()) || (which == stringset.SsAfter())) {
+		return 1
+	}
+	return 0
+}
+
+func XpFwdLabels(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, fwd *port.Cells, fids *port.Cells) int32 {
+	if XpFwdOn(fwd) == 0 {
+		return 0
+	}
+	var n int32 = dom.NodeCount(nodes)
+	var toks *port.Cells = port.NewCells()
+	var items *port.Cells = port.NewCells()
+	var work *port.Cells = port.NewCells()
+	var el int32 = 0
+	var why int32 = 0
+	for el < n {
+		if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
+			var level int64 = usedtext.UtInteger(t, rows, el, usedtext.UsBookmarkLevel())
+			var from int32 = usedtext.UtFrom(t, rows, el, usedtext.UsBookmarkLabel())
+			var to int32 = usedtext.UtTo(t, rows, el, usedtext.UsBookmarkLabel())
+			if ((level >= int64(1)) && (level <= int64(2147483647))) && (from < to) {
+				port.CellsDrop(toks, 0)
+				port.CellsDrop(items, 0)
+				csstokens.CssTokenizeRange(toks, t, from, to)
+				var end int32 = port.CellsLen(toks)
+				var i int32 = 0
+				contentlist.ClRead(t, toks, 0, end, items)
+				for i < contentlist.ClCount(items) {
+					if contentlist.ClKind(items, i) == contentlist.CiTarget() {
+						var token int32 = contentlist.ClToken(items, i)
+						var tfn int32 = xref.XrFnAt(t, toks, token)
+						var r int32 = XpFwdTarget(nodes, attrs, text, t, toks, token, el, fids, work)
+						if (r >= 0) && (tfn == xref.XrFnText()) {
+							var which int32 = xref.XrWhichAt(t, toks, token, end)
+							if XpFwdSpans(fwd, r) == 1 {
+								why = 1
+							} else if XpFwdWhich(which) == 1 {
+								XpFwdTextRead(fwd, r, which)
+							}
+						}
+						if (r >= 0) && ((tfn == xref.XrFnCounter()) || (tfn == xref.XrFnCounters())) {
+							var cname int32 = xref.XrArgAt(toks, token, end, 1)
+							var pw int32 = -1
+							if cname >= 0 {
+								if port.CellsAt(toks, cname) == csstokens.CtIdent() {
+									pw = generated.GnPageName(t, toks, cname)
+								}
+							}
+							if pw == 0 {
+								XpFwdRead(fwd, r)
+							}
+							if pw == 1 {
+								XpFwdRead(fwd, -1)
+							}
+							if (pw < 0) && (XpFwdLocal(fwd, r) < 0) {
+								if why == 0 {
+									why = 2
+								}
+							}
+						}
+					}
+					i += 1
+				}
+			}
+		}
+		el += 1
+	}
+	return why
+}
+
 func xpPlanRow(plan *port.Cells, kind int32, target int32, arg int32) int32 {
 	port.CellsPush(plan, kind)
 	port.CellsPush(plan, target)
@@ -676,40 +841,9 @@ func xpPlanItem(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 	if u < 0 {
 		return xpPlanRow(plan, -1, -1, -1)
 	}
-	// THE URL, as a run of the text arena: a string's or a
-	// `url()`'s characters, or the originating element's attribute.
-	var uk int32 = port.CellsAt(toks, u)
-	var uat int32 = -1
-	var usp int32 = 0
-	if (uk == csstokens.CtString()) || (uk == csstokens.CtUrl()) {
-		var from int32 = port.CellsAt(toks, u+1)
-		var span int32 = port.CellsAt(toks, u+2)
-		var j int32 = from + 1
-		var stop int32 = (from + span) - 1
-		if uk == csstokens.CtUrl() {
-			j = from + 4
-		}
-		uat = port.CellsLen(text)
-		for j < stop {
-			port.CellsPush(text, csstokens.NameCp(b, j, stop))
-			j = csstokens.NameNext(b, j, stop)
-		}
-		usp = port.CellsLen(text) - uat
-	}
-	// `xr-arg-at` STEPS INTO A FUNCTION, so `attr(href)` answers
-	// its first argument; the function token is the one before it.
-	if uk == csstokens.CtIdent() {
-		var f int32 = u - 3
-		for (f > t) && (port.CellsAt(toks, f) != csstokens.CtFunction()) {
-			f -= 3
-		}
-		if f > t {
-			if xpAttr(nodes, attrs, text, el, b, toks, f, run) >= 0 {
-				uat = port.CellsAt(run, 0)
-				usp = port.CellsAt(run, 1)
-			}
-		}
-	}
+	// THE URL, as a run of the text arena (`xp-url-run`).
+	var uat int32 = xpUrlRun(nodes, attrs, text, b, toks, t, u, el, run)
+	var usp int32 = port.CellsAt(run, 1)
 	// EW8 (D1932): in a window, by the resident document's ids, and
 	// the window's node of that element where it holds one.
 	if uat >= 0 {
@@ -1204,11 +1338,7 @@ func xpWrite(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.
 	// the window that committed the page recorded; the total, one
 	// before it is.
 	if kind == 5 {
-		var tp int32 = XpFwdPage(fwd, target)
-		if tp == XpFwdNone() {
-			tp = 1
-		}
-		counterformat.CfText(gcx, arg, tp, cps)
+		counterformat.CfText(gcx, arg, XpFwdPageIn(fwd, target), cps)
 	}
 	// D1944: a target's text another window holds, as the pass before
 	// gave it (none: nothing).
@@ -1216,11 +1346,7 @@ func xpWrite(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.
 		XpFwdTextIn(fwd, target, arg, cps)
 	}
 	if kind == 6 {
-		var tt int32 = port.CellsAt(fwd, 1)
-		if tt <= 0 {
-			tt = 1
-		}
-		counterformat.CfText(gcx, arg, tt, cps)
+		counterformat.CfText(gcx, arg, XpFwdTotalIn(fwd), cps)
 	}
 	return port.CellsLen(cps)
 }

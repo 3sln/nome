@@ -3448,14 +3448,15 @@ impl Engine {
             std::rc::Rc::new(std::cell::RefCell::new(port::HeldStore::new(open)))
         }).clone());
         let scope = port::EmissionScope::enter(port::Emission::new(&mut put, &mut *spill).with_held(held_store));
-        let mut scratch: (port::Cells, [port::Cells; 9], [port::Cells; 6]) = Default::default();
+        let mut scratch: (port::Cells, [port::Cells; 9], [port::Cells; 8]) = Default::default();
         // D1884: a window's `out` is its held file's prefix, which kin keeps
         // after a window that is not the last when the file is held; the
         // last window's `ef-sink-rest` drains it.
         let windowed = d.gens.window.is_some();
-        let (st, [index, sizes, sheets, xref, pics, seen, pairs, cmap, hs], out, carry, marks, mbytes, links, lbytes, plain) = match d.gens.window.as_mut() {
-            Some(win) => (&mut win.st, &mut win.pdf, &mut win.held, &mut win.carry, &mut win.marks, &mut win.mbytes, &mut win.links, &mut win.lbytes, &mut win.plain),
-            None => { let (ctl, pdf, [c, mk, mb, lk, lb, pl]) = &mut scratch; (ctl, pdf, &mut out, c, mk, mb, lk, lb, pl) },
+        let (st, [index, sizes, sheets, xref, pics, seen, pairs, cmap, hs], out, carry, marks, mbytes, links, lbytes, plain, fwd, fids) = match d.gens.window.as_mut() {
+            // D1946: and EW5's forward table, which its bookmark labels read.
+            Some(win) => (&mut win.st, &mut win.pdf, &mut win.held, &mut win.carry, &mut win.marks, &mut win.mbytes, &mut win.links, &mut win.lbytes, &mut win.plain, &mut win.fwd, &mut win.fids),
+            None => { let (ctl, pdf, [c, mk, mb, lk, lb, pl, fw, fi]) = &mut scratch; (ctl, pdf, &mut out, c, mk, mb, lk, lb, pl, fw, fi) },
         };
         let answer = emitfile::ef_step(&mut paint.steps, &mut paint.colours, &mut paint.borders,
             &mut paint.radii, &mut paint.images, &mut paint.lattice, &mut paint.index,
@@ -3465,7 +3466,7 @@ impl Engine {
             baseurl.as_bytes(), &mut d.link_rows, &mut paint.tags, out, &mut raster_budget, &mut d.cw[8],
             &mut job, &mut kids, d.pgen.as_mut().unwrap(), &mut d.gcx, &mut p.state,
             &mut paint.plan, &mut d.ut_sizes, &mut d.ut_lens, st, index, sizes, sheets, xref, pics, seen, pairs, cmap,
-            carry, marks, mbytes, hs, links, lbytes, plain);
+            carry, marks, mbytes, hs, links, lbytes, plain, fwd, fids);
         drop(scope);
         d.boxes = Some((boxes, kids, root));
         // Anything the port left in `out` (none while an emission is installed).
@@ -7410,7 +7411,9 @@ impl Document {
         for _ in 0..n { port::cells_push(&mut feats, 0); }
         let forward = self.ew_forward_text(e);
         // The rows looked up once (see the Go host's `EwFeatures`).
-        let rows: Vec<(&'static str, i32)> = EW_PROPS.iter().map(|p| (*p, self.prop_row(p))).collect();
+        let mut rows: Vec<(&'static str, i32)> = EW_PROPS.iter().map(|p| (*p, self.prop_row(p))).collect();
+        // EW8 (D1946): read only where a sheet could name a forward reference.
+        rows.push(("bookmark-label", self.prop_row("bookmark-label")));
         for el in self.elements() {
             if el < n {
                 let b = self.ew_bits(e, el, forward, &rows);
@@ -7454,7 +7457,7 @@ impl Document {
         let root = if el == self.document_element() { 1 } else { 0 };
         let mut b = 0;
         for &(p, r) in rows {
-            if p == "content" || (p == "margin-top" && root == 0) || r == i32::MIN { continue; }
+            if p == "content" || p == "bookmark-label" || (p == "margin-top" && root == 0) || r == i32::MIN { continue; }
             let v = self.value_row(el, r);
             b |= ew::ew_value_bits(r, v.as_bytes(), 0, v.len() as i32, root);
         }
@@ -7471,6 +7474,13 @@ impl Document {
             let cb = if content.contains('\\') { ew_unescape(content.as_bytes()) } else { content.into_bytes() };
             let cr = rows.iter().find(|(n, _)| *n == "content").map(|&(_, r)| r).unwrap_or(i32::MIN);
             b |= ew::ew_value_bits(cr, &cb, 0, cb.len() as i32, root);
+            // EW8 (D1946): and the element's bookmark label (see the Go host).
+            let lr = rows.iter().find(|(n, _)| *n == "bookmark-label").map(|&(_, r)| r).unwrap_or(i32::MIN);
+            if lr != i32::MIN {
+                let lv = self.value_row(el, lr);
+                let lb = if lv.contains('\\') { ew_unescape(lv.as_bytes()) } else { lv.into_bytes() };
+                b |= ew::ew_value_bits(lr, &lb, 0, lb.len() as i32, root);
+            }
         }
         // EW9 (D1906): an HTML `<a>`'s `#name` link is carried across a cut
         // (its rows and every window's destinations, `ef-links-window`): no

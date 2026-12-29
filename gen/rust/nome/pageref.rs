@@ -15,6 +15,7 @@ use crate::nome::margin::*;
 use crate::nome::stringset::*;
 use crate::nome::textfaces::*;
 use crate::nome::textpass::*;
+use crate::nome::usedtext::*;
 use crate::nome::wspace::*;
 use crate::nome::xref::*;
 
@@ -572,6 +573,161 @@ pub fn xp_fwd_passes(fwd: &mut crate::port::Cells) -> i32 {
     }
     return crate::port::cells_at(fwd, 3);
 }
+pub(crate) fn xp_url_run(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, t: i32, u: i32, el: i32, mut run: &mut crate::port::Cells) -> i32 {
+    // The URL of the `target-*()` at token `t`, whose first argument is
+    // token `u`: a string's or a `url()`'s characters APPENDED TO `text`,
+    // or element `el`'s attribute (`xp-attr`). Answers its start in
+    // `text` (-1 for none); `run` gets the start and the length.
+    let uk: i32 = crate::port::cells_at(toks, u);
+    let mut uat: i32 = -1;
+    let mut usp: i32 = 0;
+    if (uk == ct_string()) || (uk == ct_url()) {
+        let from: i32 = crate::port::cells_at(toks, u + 1);
+        let span: i32 = crate::port::cells_at(toks, u + 2);
+        let mut j: i32 = from + 1;
+        let mut stop: i32 = (from + span) - 1;
+        if uk == ct_url() {
+            j = from + 4;
+        }
+        uat = crate::port::cells_len(text);
+        while j < stop {
+            crate::port::cells_push(text, name_cp(b, j, stop));
+            j = name_next(b, j, stop);
+        }
+        usp = crate::port::cells_len(text) - uat;
+    }
+    // `xr-arg-at` STEPS INTO A FUNCTION, so `attr(href)` answers
+    // its first argument; the function token is the one before it.
+    if uk == ct_ident() {
+        let mut f: i32 = u - 3;
+        while (f > t) && (crate::port::cells_at(toks, f) != ct_function()) {
+            f -= 3;
+        }
+        if f > t {
+            if xp_attr(nodes, attrs, text, el, b, toks, f, run) >= 0 {
+                uat = crate::port::cells_at(run, 0);
+                usp = crate::port::cells_at(run, 1);
+            }
+        }
+    }
+    crate::port::cells_drop(run, 0);
+    crate::port::cells_push(run, uat);
+    crate::port::cells_push(run, usp);
+    return uat;
+}
+pub fn xp_fwd_target(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, t: i32, el: i32, fids: &mut crate::port::Cells, mut work: &mut crate::port::Cells) -> i32 {
+    // The resident node the `target-*()` at token `t` of window element
+    // `el`'s value names, by the resident document's ids (`fids`), as
+    // `xp-plan-item` resolves a page reference's; -1 for none. The text
+    // arena is given back as it was found.
+    let u: i32 = xr_arg_at(toks, t, crate::port::cells_len(toks), 0);
+    let back: i32 = crate::port::cells_len(text);
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut r: i32 = -1;
+    if u < 0 {
+        return -1;
+    }
+    let uat: i32 = xp_url_run(nodes, attrs, text, b, toks, t, u, el, run);
+    if uat >= 0 {
+        r = xr_index_resolve(fids, attrs, text, uat, crate::port::cells_at(run, 1), work);
+    }
+    crate::port::cells_drop(text, back);
+    if r < 0 {
+        return -1;
+    }
+    return r;
+}
+pub fn xp_fwd_page_in(fwd: &mut crate::port::Cells, r: i32) -> i32 {
+    // What a page reference to resident node r writes: T in's `page`
+    // counter there, 1 where none is known (round 0's reading).
+    let mut tp: i32 = xp_fwd_page(fwd, r);
+    if tp == xp_fwd_none() {
+        tp = 1;
+    }
+    return tp;
+}
+pub fn xp_fwd_total_in(fwd: &mut crate::port::Cells) -> i32 {
+    // What a `target-counter(url, pages)` writes: the total the pass
+    // before gave, 1 before one has.
+    let mut tt: i32 = crate::port::cells_at(fwd, 1);
+    if tt <= 0 {
+        tt = 1;
+    }
+    return tt;
+}
+pub fn xp_fwd_which(which: i32) -> i32 {
+    // 1 when a `target-text()` source is one the text region keys:
+    // the element's own text, its `::before` or its `::after` (a
+    // `first-letter` or `marker` would name another node's key).
+    if (which == ss_text()) || ((which == ss_before()) || (which == ss_after())) {
+        return 1;
+    }
+    return 0;
+}
+pub fn xp_fwd_labels(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut fwd: &mut crate::port::Cells, fids: &mut crate::port::Cells) -> i32 {
+    if xp_fwd_on(fwd) == 0 {
+        return 0;
+    }
+    let n: i32 = node_count(nodes);
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let work: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut el: i32 = 0;
+    let mut why: i32 = 0;
+    while el < n {
+        if node_at(nodes, el, nf_kind()) == nk_element() {
+            let level: i64 = ut_integer(t, rows, el, us_bookmark_level());
+            let from: i32 = ut_from(t, rows, el, us_bookmark_label());
+            let to: i32 = ut_to(t, rows, el, us_bookmark_label());
+            if ((level >= (1 as i64)) && (level <= (2147483647 as i64))) && (from < to) {
+                crate::port::cells_drop(toks, 0);
+                crate::port::cells_drop(items, 0);
+                css_tokenize_range(toks, t, from, to);
+                let end: i32 = crate::port::cells_len(toks);
+                let mut i: i32 = 0;
+                cl_read(t, toks, 0, end, items);
+                while i < cl_count(items) {
+                    if cl_kind(items, i) == ci_target() {
+                        let token: i32 = cl_token(items, i);
+                        let tfn: i32 = xr_fn_at(t, toks, token);
+                        let r: i32 = xp_fwd_target(nodes, attrs, text, t, toks, token, el, fids, work);
+                        if (r >= 0) && (tfn == xr_fn_text()) {
+                            let which: i32 = xr_which_at(t, toks, token, end);
+                            if xp_fwd_spans(fwd, r) == 1 {
+                                why = 1;
+                            } else if xp_fwd_which(which) == 1 {
+                                xp_fwd_text_read(fwd, r, which);
+                            }
+                        }
+                        if (r >= 0) && ((tfn == xr_fn_counter()) || (tfn == xr_fn_counters())) {
+                            let cname: i32 = xr_arg_at(toks, token, end, 1);
+                            let mut pw: i32 = -1;
+                            if cname >= 0 {
+                                if crate::port::cells_at(toks, cname) == ct_ident() {
+                                    pw = gn_page_name(t, toks, cname);
+                                }
+                            }
+                            if pw == 0 {
+                                xp_fwd_read(fwd, r);
+                            }
+                            if pw == 1 {
+                                xp_fwd_read(fwd, -1);
+                            }
+                            if (pw < 0) && (xp_fwd_local(fwd, r) < 0) {
+                                if why == 0 {
+                                    why = 2;
+                                }
+                            }
+                        }
+                    }
+                    i += 1;
+                }
+            }
+        }
+        el += 1;
+    }
+    return why;
+}
 pub(crate) fn xp_plan_row(mut plan: &mut crate::port::Cells, kind: i32, target: i32, arg: i32) -> i32 {
     crate::port::cells_push(plan, kind);
     crate::port::cells_push(plan, target);
@@ -614,40 +770,9 @@ pub(crate) fn xp_plan_item(boxes: &mut crate::port::Cells, kids: &mut crate::por
     if u < 0 {
         return xp_plan_row(plan, -1, -1, -1);
     }
-    // THE URL, as a run of the text arena: a string's or a
-    // `url()`'s characters, or the originating element's attribute.
-    let uk: i32 = crate::port::cells_at(toks, u);
-    let mut uat: i32 = -1;
-    let mut usp: i32 = 0;
-    if (uk == ct_string()) || (uk == ct_url()) {
-        let from: i32 = crate::port::cells_at(toks, u + 1);
-        let span: i32 = crate::port::cells_at(toks, u + 2);
-        let mut j: i32 = from + 1;
-        let mut stop: i32 = (from + span) - 1;
-        if uk == ct_url() {
-            j = from + 4;
-        }
-        uat = crate::port::cells_len(text);
-        while j < stop {
-            crate::port::cells_push(text, name_cp(b, j, stop));
-            j = name_next(b, j, stop);
-        }
-        usp = crate::port::cells_len(text) - uat;
-    }
-    // `xr-arg-at` STEPS INTO A FUNCTION, so `attr(href)` answers
-    // its first argument; the function token is the one before it.
-    if uk == ct_ident() {
-        let mut f: i32 = u - 3;
-        while (f > t) && (crate::port::cells_at(toks, f) != ct_function()) {
-            f -= 3;
-        }
-        if f > t {
-            if xp_attr(nodes, attrs, text, el, b, toks, f, run) >= 0 {
-                uat = crate::port::cells_at(run, 0);
-                usp = crate::port::cells_at(run, 1);
-            }
-        }
-    }
+    // THE URL, as a run of the text arena (`xp-url-run`).
+    let uat: i32 = xp_url_run(nodes, attrs, text, b, toks, t, u, el, run);
+    let usp: i32 = crate::port::cells_at(run, 1);
     // EW8 (D1932): in a window, by the resident document's ids, and
     // the window's node of that element where it holds one.
     if uat >= 0 {
@@ -1119,11 +1244,7 @@ pub(crate) fn xp_write(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     // the window that committed the page recorded; the total, one
     // before it is.
     if kind == 5 {
-        let mut tp: i32 = xp_fwd_page(fwd, target);
-        if tp == xp_fwd_none() {
-            tp = 1;
-        }
-        cf_text(gcx, arg, tp, cps);
+        cf_text(gcx, arg, xp_fwd_page_in(fwd, target), cps);
     }
     // D1944: a target's text another window holds, as the pass before
     // gave it (none: nothing).
@@ -1131,11 +1252,7 @@ pub(crate) fn xp_write(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
         xp_fwd_text_in(fwd, target, arg, cps);
     }
     if kind == 6 {
-        let mut tt: i32 = crate::port::cells_at(fwd, 1);
-        if tt <= 0 {
-            tt = 1;
-        }
-        cf_text(gcx, arg, tt, cps);
+        cf_text(gcx, arg, xp_fwd_total_in(fwd), cps);
     }
     return crate::port::cells_len(cps);
 }

@@ -559,6 +559,161 @@ final class Pageref {
         }
         return Port.cellsAt(fwd, 3);
     }
+    public static int xpUrlRun(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] b, Port.Cells toks, int t, int u, int el, Port.Cells run) {
+        // The URL of the `target-*()` at token `t`, whose first argument is
+        // token `u`: a string's or a `url()`'s characters APPENDED TO `text`,
+        // or element `el`'s attribute (`xp-attr`). Answers its start in
+        // `text` (-1 for none); `run` gets the start and the length.
+        int uk = Port.cellsAt(toks, u);
+        int uat = -1;
+        int usp = 0;
+        if ((uk == Csstokens.ctString()) || (uk == Csstokens.ctUrl())) {
+            int from = Port.cellsAt(toks, u + 1);
+            int span = Port.cellsAt(toks, u + 2);
+            int j = from + 1;
+            int stop = (from + span) - 1;
+            if (uk == Csstokens.ctUrl()) {
+                j = from + 4;
+            }
+            uat = Port.cellsLen(text);
+            while (j < stop) {
+                Port.cellsPush(text, Csstokens.nameCp(b, j, stop));
+                j = Csstokens.nameNext(b, j, stop);
+            }
+            usp = Port.cellsLen(text) - uat;
+        }
+        // `xr-arg-at` STEPS INTO A FUNCTION, so `attr(href)` answers
+        // its first argument; the function token is the one before it.
+        if (uk == Csstokens.ctIdent()) {
+            int f = u - 3;
+            while ((f > t) && (Port.cellsAt(toks, f) != Csstokens.ctFunction())) {
+                f -= 3;
+            }
+            if (f > t) {
+                if (xpAttr(nodes, attrs, text, el, b, toks, f, run) >= 0) {
+                    uat = Port.cellsAt(run, 0);
+                    usp = Port.cellsAt(run, 1);
+                }
+            }
+        }
+        Port.cellsDrop(run, 0);
+        Port.cellsPush(run, uat);
+        Port.cellsPush(run, usp);
+        return uat;
+    }
+    public static int xpFwdTarget(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] b, Port.Cells toks, int t, int el, Port.Cells fids, Port.Cells work) {
+        // The resident node the `target-*()` at token `t` of window element
+        // `el`'s value names, by the resident document's ids (`fids`), as
+        // `xp-plan-item` resolves a page reference's; -1 for none. The text
+        // arena is given back as it was found.
+        int u = Xref.xrArgAt(toks, t, Port.cellsLen(toks), 0);
+        int back = Port.cellsLen(text);
+        Port.Cells run = Port.newCells();
+        int r = -1;
+        if (u < 0) {
+            return -1;
+        }
+        int uat = xpUrlRun(nodes, attrs, text, b, toks, t, u, el, run);
+        if (uat >= 0) {
+            r = Xref.xrIndexResolve(fids, attrs, text, uat, Port.cellsAt(run, 1), work);
+        }
+        Port.cellsDrop(text, back);
+        if (r < 0) {
+            return -1;
+        }
+        return r;
+    }
+    public static int xpFwdPageIn(Port.Cells fwd, int r) {
+        // What a page reference to resident node r writes: T in's `page`
+        // counter there, 1 where none is known (round 0's reading).
+        int tp = xpFwdPage(fwd, r);
+        if (tp == xpFwdNone()) {
+            tp = 1;
+        }
+        return tp;
+    }
+    public static int xpFwdTotalIn(Port.Cells fwd) {
+        // What a `target-counter(url, pages)` writes: the total the pass
+        // before gave, 1 before one has.
+        int tt = Port.cellsAt(fwd, 1);
+        if (tt <= 0) {
+            tt = 1;
+        }
+        return tt;
+    }
+    public static int xpFwdWhich(int which) {
+        // 1 when a `target-text()` source is one the text region keys:
+        // the element's own text, its `::before` or its `::after` (a
+        // `first-letter` or `marker` would name another node's key).
+        if ((which == Stringset.ssText()) || ((which == Stringset.ssBefore()) || (which == Stringset.ssAfter()))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int xpFwdLabels(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells fwd, Port.Cells fids) {
+        if (xpFwdOn(fwd) == 0) {
+            return 0;
+        }
+        int n = Dom.nodeCount(nodes);
+        Port.Cells toks = Port.newCells();
+        Port.Cells items = Port.newCells();
+        Port.Cells work = Port.newCells();
+        int el = 0;
+        int why = 0;
+        while (el < n) {
+            if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
+                long level = Usedtext.utInteger(t, rows, el, Usedtext.usBookmarkLevel());
+                int from = Usedtext.utFrom(t, rows, el, Usedtext.usBookmarkLabel());
+                int to = Usedtext.utTo(t, rows, el, Usedtext.usBookmarkLabel());
+                if (((level >= ((long) 1)) && (level <= ((long) 2147483647))) && (from < to)) {
+                    Port.cellsDrop(toks, 0);
+                    Port.cellsDrop(items, 0);
+                    Csstokens.cssTokenizeRange(toks, t, from, to);
+                    int end = Port.cellsLen(toks);
+                    int i = 0;
+                    Contentlist.clRead(t, toks, 0, end, items);
+                    while (i < Contentlist.clCount(items)) {
+                        if (Contentlist.clKind(items, i) == Contentlist.ciTarget()) {
+                            int token = Contentlist.clToken(items, i);
+                            int tfn = Xref.xrFnAt(t, toks, token);
+                            int r = xpFwdTarget(nodes, attrs, text, t, toks, token, el, fids, work);
+                            if ((r >= 0) && (tfn == Xref.xrFnText())) {
+                                int which = Xref.xrWhichAt(t, toks, token, end);
+                                if (xpFwdSpans(fwd, r) == 1) {
+                                    why = 1;
+                                } else if (xpFwdWhich(which) == 1) {
+                                    xpFwdTextRead(fwd, r, which);
+                                }
+                            }
+                            if ((r >= 0) && ((tfn == Xref.xrFnCounter()) || (tfn == Xref.xrFnCounters()))) {
+                                int cname = Xref.xrArgAt(toks, token, end, 1);
+                                int pw = -1;
+                                if (cname >= 0) {
+                                    if (Port.cellsAt(toks, cname) == Csstokens.ctIdent()) {
+                                        pw = Generated.gnPageName(t, toks, cname);
+                                    }
+                                }
+                                if (pw == 0) {
+                                    xpFwdRead(fwd, r);
+                                }
+                                if (pw == 1) {
+                                    xpFwdRead(fwd, -1);
+                                }
+                                if ((pw < 0) && (xpFwdLocal(fwd, r) < 0)) {
+                                    if (why == 0) {
+                                        why = 2;
+                                    }
+                                }
+                            }
+                        }
+                        i += 1;
+                    }
+                }
+            }
+            el += 1;
+        }
+        return why;
+    }
     public static int xpPlanRow(Port.Cells plan, int kind, int target, int arg) {
         Port.cellsPush(plan, kind);
         Port.cellsPush(plan, target);
@@ -601,40 +756,9 @@ final class Pageref {
         if (u < 0) {
             return xpPlanRow(plan, -1, -1, -1);
         }
-        // THE URL, as a run of the text arena: a string's or a
-        // `url()`'s characters, or the originating element's attribute.
-        int uk = Port.cellsAt(toks, u);
-        int uat = -1;
-        int usp = 0;
-        if ((uk == Csstokens.ctString()) || (uk == Csstokens.ctUrl())) {
-            int from = Port.cellsAt(toks, u + 1);
-            int span = Port.cellsAt(toks, u + 2);
-            int j = from + 1;
-            int stop = (from + span) - 1;
-            if (uk == Csstokens.ctUrl()) {
-                j = from + 4;
-            }
-            uat = Port.cellsLen(text);
-            while (j < stop) {
-                Port.cellsPush(text, Csstokens.nameCp(b, j, stop));
-                j = Csstokens.nameNext(b, j, stop);
-            }
-            usp = Port.cellsLen(text) - uat;
-        }
-        // `xr-arg-at` STEPS INTO A FUNCTION, so `attr(href)` answers
-        // its first argument; the function token is the one before it.
-        if (uk == Csstokens.ctIdent()) {
-            int f = u - 3;
-            while ((f > t) && (Port.cellsAt(toks, f) != Csstokens.ctFunction())) {
-                f -= 3;
-            }
-            if (f > t) {
-                if (xpAttr(nodes, attrs, text, el, b, toks, f, run) >= 0) {
-                    uat = Port.cellsAt(run, 0);
-                    usp = Port.cellsAt(run, 1);
-                }
-            }
-        }
+        // THE URL, as a run of the text arena (`xp-url-run`).
+        int uat = xpUrlRun(nodes, attrs, text, b, toks, t, u, el, run);
+        int usp = Port.cellsAt(run, 1);
         // EW8 (D1932): in a window, by the resident document's ids, and
         // the window's node of that element where it holds one.
         if (uat >= 0) {
@@ -1106,11 +1230,7 @@ final class Pageref {
         // the window that committed the page recorded; the total, one
         // before it is.
         if (kind == 5) {
-            int tp = xpFwdPage(fwd, target);
-            if (tp == xpFwdNone()) {
-                tp = 1;
-            }
-            Counterformat.cfText(gcx, arg, tp, cps);
+            Counterformat.cfText(gcx, arg, xpFwdPageIn(fwd, target), cps);
         }
         // D1944: a target's text another window holds, as the pass before
         // gave it (none: nothing).
@@ -1118,11 +1238,7 @@ final class Pageref {
             xpFwdTextIn(fwd, target, arg, cps);
         }
         if (kind == 6) {
-            int tt = Port.cellsAt(fwd, 1);
-            if (tt <= 0) {
-                tt = 1;
-            }
-            Counterformat.cfText(gcx, arg, tt, cps);
+            Counterformat.cfText(gcx, arg, xpFwdTotalIn(fwd), cps);
         }
         return Port.cellsLen(cps);
     }

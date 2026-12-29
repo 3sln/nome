@@ -320,6 +320,9 @@ final class Pull {
     public static int plFwdMismatch() {
         return 19;
     }
+    public static int plFwdLabel() {
+        return 28;
+    }
     public static int plFwdNext(Port.Cells st, int settled, int passes, int limit) {
         // EW8 (D1932): A COUNT PASS IS A ROUND. After a pass whose windows
         // read the forward table: the count pass just ended (phase 2 now) and

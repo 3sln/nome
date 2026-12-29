@@ -1,0 +1,20 @@
+  go      bulkgen/bulkgen.go
+ gen/csharp/Nome/Pageref.cs | 2 +-
+ gen/go/pageref/pageref.go  | 2 +-
+ gen/java/nome/Pageref.java | 2 +-
+ gen/rust/nome/pageref.rs   | 2 +-
+==== bb unit
+  FAIL go
+    FAIL	nome/emitfiletest [build failed]
+    FAIL	nome/ewlooptest [build failed]
+    FAIL	nome/fontadmittest [build failed]
+    FAIL	nome/missingjointest [build failed]
+    FAIL	nome/pagelocaltest [build failed]
+    FAIL	nome/pagereftest [build failed]
+  FAIL rust
+    nome::ewlooptest::test_a_bookmark_label_reads_the_resident_document_s_target --- FAILED
+          want 3
+          got  5
+  FAIL csharp
+    [xUnit.net 00:00:00.72]     Nome.Ewlooptest.TestABookmarkLabelReadsTheResidentDocumentSTarget [FAIL]
+==== rc=1

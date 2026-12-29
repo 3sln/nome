@@ -49,7 +49,8 @@
            [nome.props :refer [prop-position prop-transform prop-float prop-float-reference prop-content
                                prop-container-type prop-page prop-break-before prop-break-after
                                prop-column-count prop-column-width prop-max-lines prop-continue
-                               prop-margin-top prop-overflow-x prop-overflow-y prop-float-defer]]
+                               prop-margin-top prop-overflow-x prop-overflow-y prop-float-defer
+                               prop-bookmark-label]]
            [kin.lang :refer [defn return let set while if do comment
                              + - * < > <= >= == != and or quot bit-and bit-or]]))
 
@@ -686,6 +687,12 @@
             (if (and (== (- (kw-trim-right v a to) a) 1) (== (blob-u8 v a) 48)) (return 0)))
           (return (eb-flow))))
     (if (== prop (prop-content))
+      (do (if (== (ew-forward-text v from to) 1) (return (eb-forward)))
+          (return 0)))
+    (comment "EW8 (D1946): a bookmark label is a content list written when the")
+    (comment "file is (`ef-label`); its page references and target texts are")
+    (comment "the forward table's as content's are (`xp-fwd-labels`).")
+    (if (== prop (prop-bookmark-label))
       (do (if (== (ew-forward-text v from to) 1) (return (eb-forward)))
           (return 0)))
     (if (== prop (prop-container-type))

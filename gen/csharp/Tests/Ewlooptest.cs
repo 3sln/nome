@@ -1650,4 +1650,71 @@ public static class Ewlooptest {
         Pageref.XpFwdPass(fwd);
         Port.AssertEq(Pageref.XpFwdSettle(fwd), 0, "a read text no window gave");
     }
+    [Xunit.Fact]
+    public static void TestABookmarkLabelReadsTheResidentDocumentSTarget() {
+        Port.Cells fwd = Port.NewCells();
+        Port.Cells fids = Port.NewCells();
+        Port.Cells rn = Port.NewCells();
+        Port.Cells attrs = Port.NewCells();
+        Port.Cells text = Port.NewCells();
+        Port.Cells wn = Port.NewCells();
+        Port.Cells kept = Port.NewCells();
+        Port.Cells toks = Port.NewCells();
+        Port.Cells none = Port.NewCells();
+        Port.Cells work = Port.NewCells();
+        // The text arena: `id`, `x`.
+        Port.CellsPush(text, 105);
+        Port.CellsPush(text, 100);
+        Port.CellsPush(text, 120);
+        int root = Dom.NewElement(rn, 0, 0, -1, 0);
+        int a1 = Dom.NewElement(rn, 0, 0, -1, 0);
+        int mid = Dom.NewElement(rn, 0, 0, -1, 0);
+        int a2 = Dom.NewElement(rn, 0, 0, -1, 0);
+        Dom.AppendChild(rn, root, a1);
+        Dom.AppendChild(rn, root, mid);
+        Dom.AppendChild(rn, root, a2);
+        Dom.AddAttr(rn, attrs, a1, 0, 2, 2, 1);
+        Dom.AddAttr(rn, attrs, a2, 0, 2, 2, 1);
+        Pageref.XpFwdOpen(fwd, fids, rn, attrs, text, root, root);
+        // The window keeps the root, `mid` and the second `#x`: its 0-2.
+        Port.CellsPush(kept, root);
+        Port.CellsPush(kept, mid);
+        Port.CellsPush(kept, a2);
+        Pageref.XpFwdWindow(fwd, kept);
+        int w0 = Dom.NewElement(wn, 0, 0, -1, 0);
+        int w1 = Dom.NewElement(wn, 0, 0, -1, 0);
+        int w2 = Dom.NewElement(wn, 0, 0, -1, 0);
+        Dom.AppendChild(wn, w0, w1);
+        Dom.AppendChild(wn, w0, w2);
+        Dom.AddAttr(wn, attrs, w2, 0, 2, 2, 1);
+        Csstokens.CssTokenize(toks, Port.TextBlob("target-counter(url(#x), page)"));
+        Port.AssertEq(Pageref.XpFwdTarget(wn, attrs, text, Port.TextBlob("target-counter(url(#x), page)"), toks, 0, w1, fids, work), a1, "the document's first #x, which the window does not hold");
+        Port.AssertEq(Port.CellsLen(text), 3, "the text arena given back");
+        Csstokens.CssTokenize(none, Port.TextBlob("target-text(url(#y))"));
+        Port.AssertEq(Pageref.XpFwdTarget(wn, attrs, text, Port.TextBlob("target-text(url(#y))"), none, 0, w1, fids, work), -1, "no element: none");
+    }
+    [Xunit.Fact]
+    public static void TestABookmarkLabelWritesThePassBeforeSPageAndTotal() {
+        Port.Cells fwd = Port.NewCells();
+        Port.Cells fids = Port.NewCells();
+        Port.Cells rn = Port.NewCells();
+        Port.Cells nodes = Port.NewCells();
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells state = Port.NewCells();
+        Port.Cells pgc = Port.NewCells();
+        FwResident(rn, 24);
+        Pageref.XpFwdOpen(fwd, fids, rn, Port.NewCells(), Port.NewCells(), 0, -1);
+        FwWindow(fwd, nodes, boxes, state);
+        FwPages(pgc, 7, 1);
+        Pageref.XpFwdPass(fwd);
+        Port.AssertEq(Pageref.XpFwdPageIn(fwd, 14), 1, "round 0: every target on page one");
+        Port.AssertEq(Pageref.XpFwdTotalIn(fwd), 1, "and one page in all");
+        // The last window commits pages [1, 6) after seven: twelve in all.
+        Pageref.XpFwdRecord(fwd, boxes, state, Port.NewCells(), nodes, 6, 1, 6, 7, 1, pgc);
+        Port.AssertEq(Pageref.XpFwdPageIn(fwd, 14), 1, "a pass writes the pass before's, not its own");
+        Pageref.XpFwdSettle(fwd);
+        Port.AssertEq(Pageref.XpFwdPageIn(fwd, 14), 10, "the counter on resident 14's page");
+        Port.AssertEq(Pageref.XpFwdPageIn(fwd, 12), 1, "a node no window recorded: page one");
+        Port.AssertEq(Pageref.XpFwdTotalIn(fwd), 12, "the total the pass gave");
+    }
 }

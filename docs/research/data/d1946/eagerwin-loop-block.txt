@@ -1,0 +1,105 @@
+  groups test small ledger book book-192 realistic realistic-96 block: 1865 inputs, each once, = the unsplit run's 1865
+/home/runner/work/nome/nome/nome/kin/scripts/cap: 53: set: can't access tty; job control turned off
+loop	block/div	admitted=true	windows1=22	windows2=13	equal=true,true	routed=true	
+loop	block/div-page	admitted=true	windows1=35	windows2=24	equal=true,true	routed=true	
+loop	block/div-total	admitted=true	windows1=36	windows2=24	equal=true,true	routed=true	
+loop	block/div-glyph	admitted=true	windows1=36	windows2=24	equal=true,true	routed=true	
+loop	block/div-end-margin	admitted=true	windows1=25	windows2=19	equal=true,true	routed=true	
+loop	block/p	admitted=true	windows1=17	windows2=17	equal=true,true	routed=true	
+loop	block/section	admitted=true	windows1=75	windows2=41	equal=true,true	routed=true	
+loop	block/forced	admitted=true	windows1=66	windows2=55	equal=true,true	routed=true	
+loop	block/strings	admitted=true	windows1=34	windows2=19	equal=true,true	routed=true	
+loop	block/strings-sparse	admitted=true	windows1=30	windows2=22	equal=true,true	routed=true	
+loop	block/outline	admitted=true	windows1=22	windows2=14	equal=true,true	routed=true	
+loop	block/links	admitted=true	windows1=16	windows2=17	equal=true,true	routed=true	
+loop	block/long	admitted=true	windows1=33	windows2=17	equal=true,true	routed=true	
+loop	block/tall	admitted=true	windows1=38	windows2=27	equal=true,true	routed=true	
+loop	block/forced-margin	admitted=true	windows1=52	windows2=43	equal=true,true	routed=true	
+loop	block/long-links	admitted=true	windows1=3	windows2=5	equal=true,true	routed=true	
+loop	block/floats	admitted=true	windows1=43	windows2=24	equal=true,true	routed=true	
+loop	block/floats-tall	admitted=true	windows1=23	windows2=15	equal=true,true	routed=true	
+loop	block/floats-aside	admitted=true	windows1=77	windows2=46	equal=true,true	routed=true	
+loop	block/named	admitted=true	windows1=72	windows2=41	equal=true,true	routed=true	
+loop	block/sides	admitted=true	windows1=76	windows2=64	equal=true,true	routed=true	
+loop	block/nth	admitted=true	windows1=32	windows2=26	equal=true,true	routed=true	
+loop	block/groups	admitted=true	windows1=78	windows2=64	equal=true,true	routed=true	
+loop	block/footnotes	admitted=true	windows1=42	windows2=27	equal=true,true	routed=true	
+loop	block/footnotes-full	admitted=true	windows1=20	windows2=15	equal=true,true	routed=true	
+loop	block/footnotes-reset	admitted=true	windows1=41	windows2=26	equal=true,true	routed=true	
+loop	block/footnotes-first	admitted=true	windows1=42	windows2=27	equal=true,true	routed=true	
+loop	block/footnotes-policy	admitted=true	windows1=44	windows2=26	equal=true,true	routed=true	
+loop	block/footnotes-pages	admitted=true	windows1=90	windows2=73	equal=true,true	routed=true	
+loop	block/pfloat	admitted=true	windows1=63	windows2=48	equal=true,true	routed=true	
+loop	block/pfloat-defer-refused	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true	
+loop	block/pfloat-links	admitted=true	windows1=28	windows2=28	equal=true,true	routed=true	
+loop	block/pfloat-notes	admitted=true	windows1=77	windows2=46	equal=true,true	routed=true	
+loop	block/target-toc	admitted=true	windows1=26	windows2=25	equal=true,true	routed=true	
+loop	block/target-text	admitted=true	windows1=17	windows2=17	equal=true,true	routed=true	
+loop	block/target-text-far	admitted=true	windows1=26	windows2=20	equal=true,true	routed=true	
+loop	block/target-text-spine-refused	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true	
+loop	block/target-text-plain	admitted=true	windows1=26	windows2=20	equal=true,true	routed=true	
+loop	block/target-paged	admitted=true	windows1=45	windows2=34	equal=true,true	routed=true	
+loop	block/target-bm-labels	admitted=true	windows1=31	windows2=22	equal=true,true	routed=true	
+loop	block/target-bm-mixed	admitted=true	windows1=32	windows2=20	equal=true,true	routed=true	
+loop	block/target-bm-counter-refused	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true	
+loop	block/target-bm-spine-refused	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true	
+loop	block/book-named	admitted=true	windows1=92	windows2=103	equal=true,true	routed=true	
+
+summary: inputs, admitted, windowed (1-page / 2-page windows), cuts (windows - 1, summed), PDFs equal; production route (threshold 0) equal to whole
+  tracked  inputs 0, admitted 0, windowed 0 / 0, cuts 0 / 0, equal 0 / 0, routed equal 0
+  small    inputs 0, admitted 0, windowed 0 / 0, cuts 0 / 0, equal 0 / 0, routed equal 0
+  ledger   inputs 0, admitted 0, windowed 0 / 0, cuts 0 / 0, equal 0 / 0, routed equal 0
+  book     inputs 0, admitted 0, windowed 0 / 0, cuts 0 / 0, equal 0 / 0, routed equal 0
+  block    inputs 44, admitted 44, windowed 40 / 40, cuts 1643 / 1198, equal 40 / 40, routed equal 44
+/home/runner/work/nome/nome/nome/kin/scripts/cap: 53: set: can't access tty; job control turned off
+loop-rust	block/div	admitted=true	windows1=22	windows2=13	equal=true,true	routed=true	
+loop-rust	block/div-page	admitted=true	windows1=35	windows2=24	equal=true,true	routed=true	
+loop-rust	block/div-total	admitted=true	windows1=36	windows2=24	equal=true,true	routed=true	
+loop-rust	block/div-glyph	admitted=true	windows1=36	windows2=24	equal=true,true	routed=true	
+loop-rust	block/div-end-margin	admitted=true	windows1=25	windows2=19	equal=true,true	routed=true	
+loop-rust	block/p	admitted=true	windows1=17	windows2=17	equal=true,true	routed=true	
+loop-rust	block/section	admitted=true	windows1=75	windows2=41	equal=true,true	routed=true	
+loop-rust	block/forced	admitted=true	windows1=66	windows2=55	equal=true,true	routed=true	
+loop-rust	block/strings	admitted=true	windows1=34	windows2=19	equal=true,true	routed=true	
+loop-rust	block/strings-sparse	admitted=true	windows1=30	windows2=22	equal=true,true	routed=true	
+loop-rust	block/outline	admitted=true	windows1=22	windows2=14	equal=true,true	routed=true	
+loop-rust	block/links	admitted=true	windows1=16	windows2=17	equal=true,true	routed=true	
+loop-rust	block/long	admitted=true	windows1=33	windows2=17	equal=true,true	routed=true	
+loop-rust	block/tall	admitted=true	windows1=38	windows2=27	equal=true,true	routed=true	
+loop-rust	block/forced-margin	admitted=true	windows1=52	windows2=43	equal=true,true	routed=true	
+loop-rust	block/long-links	admitted=true	windows1=3	windows2=5	equal=true,true	routed=true	
+loop-rust	block/floats	admitted=true	windows1=43	windows2=24	equal=true,true	routed=true	
+loop-rust	block/floats-tall	admitted=true	windows1=23	windows2=15	equal=true,true	routed=true	
+loop-rust	block/floats-aside	admitted=true	windows1=77	windows2=46	equal=true,true	routed=true	
+loop-rust	block/named	admitted=true	windows1=72	windows2=41	equal=true,true	routed=true	
+loop-rust	block/sides	admitted=true	windows1=76	windows2=64	equal=true,true	routed=true	
+loop-rust	block/nth	admitted=true	windows1=32	windows2=26	equal=true,true	routed=true	
+loop-rust	block/groups	admitted=true	windows1=78	windows2=64	equal=true,true	routed=true	
+loop-rust	block/footnotes	admitted=true	windows1=42	windows2=27	equal=true,true	routed=true	
+loop-rust	block/footnotes-full	admitted=true	windows1=20	windows2=15	equal=true,true	routed=true	
+loop-rust	block/footnotes-reset	admitted=true	windows1=41	windows2=26	equal=true,true	routed=true	
+loop-rust	block/footnotes-first	admitted=true	windows1=42	windows2=27	equal=true,true	routed=true	
+loop-rust	block/footnotes-policy	admitted=true	windows1=44	windows2=26	equal=true,true	routed=true	
+loop-rust	block/footnotes-pages	admitted=true	windows1=90	windows2=73	equal=true,true	routed=true	
+loop-rust	block/pfloat	admitted=true	windows1=63	windows2=48	equal=true,true	routed=true	
+loop-rust	block/pfloat-defer-refused	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true	
+loop-rust	block/pfloat-links	admitted=true	windows1=28	windows2=28	equal=true,true	routed=true	
+loop-rust	block/pfloat-notes	admitted=true	windows1=77	windows2=46	equal=true,true	routed=true	
+loop-rust	block/target-toc	admitted=true	windows1=26	windows2=25	equal=true,true	routed=true	
+loop-rust	block/target-text	admitted=true	windows1=17	windows2=17	equal=true,true	routed=true	
+loop-rust	block/target-text-far	admitted=true	windows1=26	windows2=20	equal=true,true	routed=true	
+loop-rust	block/target-text-spine-refused	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true	
+loop-rust	block/target-text-plain	admitted=true	windows1=26	windows2=20	equal=true,true	routed=true	
+loop-rust	block/target-paged	admitted=true	windows1=45	windows2=34	equal=true,true	routed=true	
+loop-rust	block/target-bm-labels	admitted=true	windows1=31	windows2=22	equal=true,true	routed=true	
+loop-rust	block/target-bm-mixed	admitted=true	windows1=32	windows2=20	equal=true,true	routed=true	
+loop-rust	block/target-bm-counter-refused	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true	
+loop-rust	block/target-bm-spine-refused	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true	
+loop-rust	block/book-named	admitted=true	windows1=92	windows2=103	equal=true,true	routed=true	
+
+summary (Rust): inputs, admitted, windowed (1-page / 2-page windows), PDFs equal; production route (threshold 0) equal to whole
+  tracked  inputs 0, admitted 0, windowed 0 / 0, equal 0 / 0, routed equal 0
+  small    inputs 0, admitted 0, windowed 0 / 0, equal 0 / 0, routed equal 0
+  ledger   inputs 0, admitted 0, windowed 0 / 0, equal 0 / 0, routed equal 0
+  book     inputs 0, admitted 0, windowed 0 / 0, equal 0 / 0, routed equal 0
+  block    inputs 44, admitted 44, windowed 40 / 40, equal 40 / 40, routed equal 44

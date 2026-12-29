@@ -24,7 +24,7 @@
 ;; candidates and kept texts, appended to the page geometry rows `geo`.
 (ns nome.projloop
   (:require [nome.pull :refer [pl-subtree-marked pl-measure pl-pages pl-phase pl-known pl-layout-feedback pl-watched pl-named pl-plain-cut pl-plain-force pl-held pl-page-base pl-base-check pl-prog pl-doc-prog
-                                 pl-anchor-box pl-next-anchor-box pl-last pl-fwd-next pl-fwd-outside]] [nome.formlayout :refer [fl-resolve]]
+                                 pl-anchor-box pl-next-anchor-box pl-last pl-fwd-next pl-fwd-outside pl-fwd-label]] [nome.formlayout :refer [fl-resolve]]
             [nome.fragment :refer [fr-sliced-count fr-box-state fr-is-complete fr-band-out]]
             [nome.stickyposition :refer [sp-resolve]]
             [nome.modelmeta :refer [mm-row-count]]
@@ -103,7 +103,8 @@
                                  mg-page-counter-values mg-page-counter-base mg-page-counter-next]]
             [nome.pageref :refer [xp-begin-indexed xp-count xp-prepare xp-apply-plan xp-end
                                   xp-footnote-values xp-footnote-values-from xp-footnote-carry
-                                  xp-fwd-on xp-fwd-record xp-fwd-settle xp-fwd-passes xp-fwd-texts xp-fwd-spans]]
+                                  xp-fwd-on xp-fwd-record xp-fwd-settle xp-fwd-passes xp-fwd-texts xp-fwd-spans
+                                  xp-fwd-labels]]
             [nome.pagesel :refer [pm-nth-conds pm-cond-unblank]]
             [nome.pagectx :refer [pcx-held-margin-marker pcx-geo-stride pcx-geo-area-width pcx-geo-area-height pcx-geo-area-left pcx-geo-area-top pcx-geo-box-width pcx-geo-box-height
                                   pcx-geo-inline-field pcx-geo-room-field
@@ -2559,6 +2560,15 @@
       (if (and (== (xp-fwd-on fwd) 1) (== (pj-plan-spans xplan fwd) 1))
         (do (cells-set cursor-state 8 (pl-fwd-outside))
             (xp-end nodes text xsave) (return 0)))
+      (comment "EW8 (D1946): and the bookmark labels' page references and")
+      (comment "texts, read as the page references are, so the passes record")
+      (comment "and settle on what the write pass's labels will write.")
+      (if (== (xp-fwd-on fwd) 1)
+        (let [^I32 lwhy (xp-fwd-labels nodes attrs text t rows fwd fids)]
+          (if (> lwhy 0)
+            (do (if (== lwhy 1) (cells-set cursor-state 8 (pl-fwd-outside))
+                    (cells-set cursor-state 8 (pl-fwd-label)))
+                (xp-end nodes text xsave) (return 0)))))
       (comment "AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the")
       (comment "text pass reads to measure its line.")
       (if (or (> (mm-row-count model (td-slot)) 0) (== (bm-atomic-pct-blocks model boxes) 1))

@@ -4150,6 +4150,187 @@ the threshold has a page context touching `page`.
 * A bookmark label's `target-counter()` or `target-text()` resolves in the
   window's own document (`ef-bookmarks`): a label naming a target in
   another window is not carried, and the census does not read
-  `bookmark-label` for page references.
+  `bookmark-label` for page references. (D1946, §31: carried.)
 * Java and C# have no EW5 loop; their EW2 byte route takes 30.2 through
   kin, but no gate renders a ledger with page counter resets there.
+
+## 31. Bookmark labels across a cut (D1946)
+
+§30.7's third item. `bookmark-label` is a content list (css-content-3 3.2)
+that nome evaluates when the file is written (`ef-label`, from
+`ef-bookmarks`), against the document the emission has. In a window of
+EW5's loop that is the window's document, so a label's
+`target-counter(url, page)`, `target-counters()`, `target-counter(url,
+pages)` or `target-text()` naming an element in another window resolved
+nothing, and its page was the window's (`xp-page-index` over the window's
+boxes, the window's page counters, the window's page count). The census
+(`ew-value-bits`, D1940) read `content` and the `::before`/`::after`/
+`::marker` contents for `eb-forward`, never `bookmark-label`, so such a
+document did not open the forward table either.
+
+### 31.1 Wrong bytes on main
+
+Yes, in production. A probe block document (labels on block `<a>`s with
+`bookmark-level: 2` naming units about 53 units away, the forms of 31.3)
+at 1- and 2-page windows on main fb3c4d7c3: windowed not the whole, every
+cross-window label empty where the whole render wrote it (`p. ` for
+`p. 12`, `of ` for `of 32`, `[]` for `[19]`, `\u201c\u201d` for the
+heading's text). And in production: `python3 kin/scripts/blockdoc.py
+target-bm-labels 2400` (250 pages) rendered by `Render` with no setting
+(the default `eager-window-pages`, 128) wrote 318 of its 480 outline titles
+otherwise than with `eager-window-pages 1000000` (the whole render); the
+page content is the same, only `/Title` differs. With this change the two
+are byte-identical. EW2's byte route never reached it: its byte screen (`pl-tags`)
+refuses `bookmark-` and `target-counter` anywhere in the source.
+
+The other places a forward value can stand, probed the same way (windowed
+against whole, Go, 1- and 2-page windows):
+
+* `string-set: ref 'see p. ' target-counter(attr(href), page) ' '
+  target-text(attr(href))`: equal. nome's named strings write neither
+  function (css-gcpm-3's `string-set` content list has no `target-*()`), in
+  the whole render and in a window alike.
+* a margin box's `content: target-counter(url(#u290), page)`: equal; nome
+  writes no `target-*()` in a page-margin box (the margin's only forward
+  fact is `counter(pages)`, held or counted since D1902).
+* `::footnote-call`/`::footnote-marker` content with
+  `target-counter(url, page)`: the loop declined it (no bytes).
+* `target-counter(attr(href), u)` of a document counter in `::after`
+  content: equal. Generated content is made once on the resident document
+  (`pgen`, D1866), before any window, so its counter targets are the whole
+  document's.
+* `counter(pages)` in a bookmark label: equal (nought, the document counter
+  of that name, as in content, §28.1).
+
+So bookmark labels are the only census miss with wrong bytes.
+
+### 31.2 The labels read the forward table (D1946)
+
+A label is carried as content's page references are (§28.1, §30.3,
+§30.4):
+
+* The census reads `bookmark-label` where a sheet could name a forward
+  reference (`ewForwardText`; Go `ewBits`, Rust `ew_bits`, the value's
+  escapes decoded): `ew-value-bits`' new `prop-bookmark-label` branch is
+  content's `ew-forward-text`. A unit's `eb-forward` is no reason
+  (`ew-unit-forward`), but the document opens the table and takes the count
+  passes, never the held pages; a skeleton's stays reason 4.
+* Every window of every pass reads its elements' labels as its page
+  references are planned (`xp-fwd-labels`, `nome.pageref`, called from
+  `pj-run` beside `pj-plan-spans`): each element with a `bookmark-level` of
+  1 or more and an authored label, each `target-*()` item resolved by the
+  resident document's ids (`xp-fwd-target`, the URL by `xp-url-run`, now
+  shared with `xp-plan-item`); a page marks T in read (`xp-fwd-read`), the
+  total marks the total read, a `target-text()` of `content(text)`,
+  `before` or `after` adds and reads its text entry (`xp-fwd-text-read`;
+  `xp-fwd-which` -- a `first-letter` or `marker` source writes nothing, as
+  in the whole render, and its key would be another node's). So the passes
+  record the texts the labels will write and settle on everything they
+  read, and the write pass's B37 check covers them.
+* The write pass's labels (`ef-label`, given the table: `ef-step` ->
+  `ef-emit-held` -> `ef-bookmarks-window` -> `ef-bookmarks` take `fwd` and
+  `fids`; the whole render passes none) write T in: the `page` counter on
+  the target's page (`xp-fwd-page-in`, 1 where none is known, what kind 5
+  writes), the total (`xp-fwd-total-in`, kind 6's), and the target's text
+  (`xp-fwd-text-in`). `xp-write`'s kinds 5 and 6 now call the same two.
+* Two declines, both in the count pass, before any byte: a label's
+  `target-text()` of the spine or an ancestor of it (17, `pl-fwd-outside`,
+  as content's), and a label's `target-counter()`/`target-counters()` of a
+  counter other than `page` or `pages` whose target the window does not
+  hold (28, `pl-fwd-label`, new). Unlike content's, a label's counter is
+  read from the window's counter tree (`gn-target-text` over the window's
+  `gcx`, a slice of the resident's), which has no row for an element the
+  window does not keep; one the window holds is the resident's row and is
+  written as before.
+
+Hosts: Go and Rust pass their `genWindow.fwd`/`fids` to `EfStep`, Java and
+C# empty arenas (no EW5 loop). No cursor cell and no token cell was added
+(`pl-head` stays 146).
+
+### 31.3 The oracle, laws, mutants
+
+New block documents in `bb eagerwin --loop` (`kin/scripts/blockdoc.py`):
+`target-bm-labels` (labels on 60 block links: `'p. '
+target-counter(attr(href), page)` in decimal and lower-roman,
+`target-counters(attr(href), page, '.')`, `target-counter(attr(href),
+pages)`, `content() ' / ' counter(pages)`, `target-text(attr(href))` and
+`target-text(attr(href), content(before))` of headings whose `::before`
+is a counter, the targets about 53 units away; 31/22 windows),
+`target-bm-mixed` (the same beside page references in content, which move
+pages between passes; 32/20), `target-bm-counter-refused` (a label's
+`target-counter(attr(href), u)`, must decline: 28) and
+`target-bm-spine-refused` (a label's `target-text()` of the spine, must
+decline: 17). On main all four render windowed (31/22, 32/20, 31/22,
+32/22 windows), none equal to the whole; now the first two are equal, Go and
+Rust, and the other two decline.
+
+Laws (`kin/ewlooptest.kin`):
+test-a-bookmark-label-reads-the-resident-document-s-target (the document's
+first `#x`, which the window does not hold, not the window's own later one;
+the text arena given back; no element is -1) and
+test-a-bookmark-label-writes-the-pass-before-s-page-and-total (round 0's
+one and one, a pass writing the pass before's record, not its own, then the
+counter on the target's page and the pass's total).
+
+Mutants ([logs](data/d1946/mutants/)), the first five through `bb eagerwin
+--loop target-bm` (Go and Rust), the last two through `bb unit`:
+
+* m1, a label's page not T in's (`ef-label` keeps the window's page
+  count): RED, target-bm-labels and -mixed windowed not the whole, and
+  Render at threshold 0 not the whole, Go and Rust.
+* m2, a label's `target-text()` not read in the passes (`xp-fwd-labels`
+  marks a page instead of adding the text entry): RED, -labels and -mixed,
+  Go and Rust (no window records the text, so the labels write none).
+* m3, the Go census not reading `bookmark-label`: RED in Go, -labels
+  windowed not the whole (no table opened) and both `-refused` documents
+  windowed; -mixed survives there (its content's references open the
+  table), and the Rust arm, unchanged, passes.
+* m4, no decline for another counter's target outside the window: RED,
+  -counter-refused windowed (31/22) and not the whole, Go and Rust -- the
+  decline is what keeps those bytes right.
+* m5, no decline for the spine's text: RED, -spine-refused windowed and not
+  the whole, Go.
+* m6, `xp-fwd-total-in` writing nought before a total is known: `bb unit`
+  RED (test-a-bookmark-label-writes-the-pass-before-s-page-and-total).
+* m7, `xp-fwd-target` not giving the text arena back: `bb unit` RED
+  (test-a-bookmark-label-reads-the-resident-document-s-target).
+
+### 31.4 Census
+
+`bb eagerwin` ([census](data/d1946/census.txt)) is byte-identical before
+(main fb3c4d7c3) and after, and to D1944's: no tracked input, small
+document, ledger or book has a bookmark label naming a page reference or a
+target's text (the five tracked inputs with an authored `bookmark-label`
+name `content()`, counters and strings), so none now opens the forward
+table, and the skeleton's reason 4 is 0 in every group. Only the new block
+documents exercise it.
+
+### 31.5 Byte identity
+
+On GitHub, run 52572338580: engine, unit, every `eagerwin:--loop` group
+(tracked 1608 inputs, 963 admitted, 277 windowed, all equal; small 200,
+ledgers 4, the bench books and both realistic books windowed and equal;
+block 44 inputs, 40 windowed, all equal, the four `-refused` declined),
+`--slice`, `--flows`, identity, limits, bglazy, bg-stream and xref PASS. The
+inventory ([summary](data/d1946/inventory-summary.json), base fb3c4d7c3):
+1915 inputs, 1915 byte-identical, the four hosts agree -- a whole render's
+labels take the path they took (`ef-label` with no table), and kinds 5 and
+6 write what they wrote. Locally `bb unit`, `bb limits`, `bb api-diff` and
+the cheap sweep, and `bb eagerwin --loop target-bm` (Go and Rust,
+[block](data/d1946/eagerwin-loop-block.txt) for GitHub's block group).
+
+### 31.6 What is left
+
+* A bookmark label's `target-counter()` of a counter other than `page` and
+  `pages` whose target is in another window declines (28): carrying it
+  would need the resident counter tree at emission, or the counter's text
+  recorded as a target's text is. No input has one.
+* A label's page reference to an element inside a footnote body: the whole
+  render's label reads the target's page without the footnote anchors
+  (`ef-label`'s `xp-page-index` with none), the table holds the reading
+  content's references take (with them, `xp-fwd-record`); no block document
+  or input has one, and the oracle would show it.
+* D1818's generator windows lay their bookmarks out window by window with no
+  forward table; a generator's rows naming `bookmark-level` with page
+  references are not covered (no gate renders one).
+* §30.7's other items stand.

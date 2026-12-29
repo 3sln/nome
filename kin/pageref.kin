@@ -37,24 +37,25 @@
 ;; from the start, and what makes such a document settle in the rounds it
 ;; always took.
 (ns nome.pageref
-  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes
-                              bytes-push bytes-drop bytes-blob bytes-len]]
+  (:require [nome.lang :refer [I32 I64 Blob Bytes Cells new-cells new-bytes
+                              bytes-push bytes-drop bytes-blob bytes-len i64]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set cells-fill cells-append]]
             [nome.dom :refer [node-at node-put node-count nf-kind nf-parent nf-start
-                              nf-span nf-attrs nk-text attr-at af-name
+                              nf-span nf-attrs nk-text nk-element attr-at af-name
                               af-name-span af-value af-value-span af-next]]
             [nome.boxtree :refer [bx-count bx-at bf-el bx-rank bx-ranked]]
-            [nome.csstokens :refer [css-tokenize ct-ident ct-string ct-url
+            [nome.csstokens :refer [css-tokenize css-tokenize-range ct-ident ct-string ct-url
                                     ct-function ct-rparen name-cp name-next]]
-            [nome.contentlist :refer [cl-alt-at cl-read cl-token]]
+            [nome.contentlist :refer [cl-alt-at cl-read cl-token cl-count cl-kind ci-target]]
+            [nome.usedtext :refer [ut-integer ut-from ut-to us-bookmark-level us-bookmark-label]]
             [nome.xref :refer [xr-is-placeholder xr-fn-at xr-fn-counter
                                xr-fn-counters xr-fn-text xr-arg-at
                                xr-style-at xr-which-at xr-index xr-index-resolve]]
             [nome.counters :refer [ct-page-value ct-pages-value]]
             [nome.counterstyle :refer [cs-predefined cs-text cs-name-none]]
             [nome.counterdata :refer [cr-lookup cr-scope]]
-            [nome.generated :refer [gn-names-footnote gn-counter-style]]
+            [nome.generated :refer [gn-names-footnote gn-counter-style gn-page-name]]
             [nome.footnote :refer [fn-record-count fn-record-at]]
             [nome.counterformat :refer [cf-text]]
             [nome.stringset :refer [ss-value ss-text ss-before ss-after]]
@@ -504,6 +505,133 @@
   (return (cells-at fwd 3)))
 
 
+;; EW8 (D1946): THE URL OF A `target-*()` AND THE TARGET IT NAMES IN THE
+;; RESIDENT DOCUMENT, shared by the page references (`xp-plan-item`) and a
+;; window's bookmark labels (`xp-fwd-labels`, `nome.emitfile`'s `ef-label`).
+(defn ^I32 xp-url-run [^Cells nodes ^Cells attrs ^:mut ^Cells text ^Blob b
+                       ^Cells toks ^I32 t ^I32 u ^I32 el ^:mut ^Cells run]
+  (comment "The URL of the `target-*()` at token `t`, whose first argument is")
+  (comment "token `u`: a string's or a `url()`'s characters APPENDED TO `text`,")
+  (comment "or element `el`'s attribute (`xp-attr`). Answers its start in")
+  (comment "`text` (-1 for none); `run` gets the start and the length.")
+  (let [^I32 uk (cells-at toks u)
+        ^:mut ^I32 uat -1
+        ^:mut ^I32 usp 0]
+    (if (or (== uk (ct-string)) (== uk (ct-url)))
+      (let [^I32 from (cells-at toks (+ u 1))
+            ^I32 span (cells-at toks (+ u 2))
+            ^:mut ^I32 j (+ from 1)
+            ^:mut ^I32 stop (- (+ from span) 1)]
+        (if (== uk (ct-url))
+          (set j (+ from 4)))
+        (set uat (cells-len text))
+        (while (< j stop)
+          (do (cells-push text (name-cp b j stop))
+              (set j (name-next b j stop))))
+        (set usp (- (cells-len text) uat))))
+    (comment "`xr-arg-at` STEPS INTO A FUNCTION, so `attr(href)` answers")
+    (comment "its first argument; the function token is the one before it.")
+    (if (== uk (ct-ident))
+      (let [^:mut ^I32 f (- u 3)]
+        (while (and (> f t) (!= (cells-at toks f) (ct-function)))
+          (set f (- f 3)))
+        (if (> f t)
+          (if (>= (xp-attr nodes attrs text el b toks f run) 0)
+            (do (set uat (cells-at run 0))
+                (set usp (cells-at run 1)))))))
+    (cells-drop run 0)
+    (cells-push run uat)
+    (cells-push run usp)
+    (return uat)))
+
+(defn ^:pub ^I32 xp-fwd-target [^Cells nodes ^Cells attrs ^:mut ^Cells text ^Blob b
+                                ^Cells toks ^I32 t ^I32 el ^Cells fids ^:mut ^Cells work]
+  (comment "The resident node the `target-*()` at token `t` of window element")
+  (comment "`el`'s value names, by the resident document's ids (`fids`), as")
+  (comment "`xp-plan-item` resolves a page reference's; -1 for none. The text")
+  (comment "arena is given back as it was found.")
+  (let [^I32 u (xr-arg-at toks t (cells-len toks) 0) ^I32 back (cells-len text)
+        ^Cells run (new-cells) ^:mut ^I32 r -1]
+    (if (< u 0) (return -1))
+    (let [^I32 uat (xp-url-run nodes attrs text b toks t u el run)]
+      (if (>= uat 0)
+        (set r (xr-index-resolve fids attrs text uat (cells-at run 1) work))))
+    (cells-drop text back)
+    (if (< r 0) (return -1))
+    (return r)))
+
+(defn ^:pub ^I32 xp-fwd-page-in [^Cells fwd ^I32 r]
+  (comment "What a page reference to resident node r writes: T in's `page`")
+  (comment "counter there, 1 where none is known (round 0's reading).")
+  (let [^:mut ^I32 tp (xp-fwd-page fwd r)]
+    (if (== tp (xp-fwd-none)) (set tp 1))
+    (return tp)))
+
+(defn ^:pub ^I32 xp-fwd-total-in [^Cells fwd]
+  (comment "What a `target-counter(url, pages)` writes: the total the pass")
+  (comment "before gave, 1 before one has.")
+  (let [^:mut ^I32 tt (cells-at fwd 1)]
+    (if (<= tt 0) (set tt 1))
+    (return tt)))
+
+(defn ^:pub ^I32 xp-fwd-which [^I32 which]
+  (comment "1 when a `target-text()` source is one the text region keys:")
+  (comment "the element's own text, its `::before` or its `::after` (a")
+  (comment "`first-letter` or `marker` would name another node's key).")
+  (if (or (== which (ss-text)) (or (== which (ss-before)) (== which (ss-after)))) (return 1))
+  (return 0))
+
+;; EW8 (D1946): A BOOKMARK LABEL'S FORWARD REFERENCES. `bookmark-label` is a
+;; content list (css-content-3 3.2) evaluated when the file is written
+;; (`ef-label`), so a `target-counter(url, page)`, `target-counter(url,
+;; pages)` or `target-text()` in it names a target any window may hold, as a
+;; page reference in content does. Every window of every pass reads its
+;; elements' labels here, as its page references are planned: a page or the
+;; total marks T in read, a text adds and reads its entry (D1944), so the
+;; passes record and settle on what the labels will write, and the write
+;; pass's labels write T in (`ef-label`). Answers 0, 1 where a text's target
+;; is the spine or an ancestor of it (no window holds it whole:
+;; `pl-fwd-outside`), 2 where a `target-counter()` of another counter names a
+;; target the window does not hold (the counter tree is the window's:
+;; `pl-fwd-label`).
+(defn ^:pub ^I32 xp-fwd-labels [^Cells nodes ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
+                                ^:mut ^Cells fwd ^Cells fids]
+  (if (== (xp-fwd-on fwd) 0) (return 0))
+  (let [^I32 n (node-count nodes) ^Cells toks (new-cells) ^Cells items (new-cells)
+        ^Cells work (new-cells) ^:mut ^I32 el 0 ^:mut ^I32 why 0]
+    (while (< el n)
+      (do (if (== (node-at nodes el (nf-kind)) (nk-element))
+            (let [^I64 level (ut-integer t rows el (us-bookmark-level))
+                  ^I32 from (ut-from t rows el (us-bookmark-label))
+                  ^I32 to (ut-to t rows el (us-bookmark-label))]
+              (if (and (and (>= level (i64 1)) (<= level (i64 2147483647))) (< from to))
+                (do (cells-drop toks 0)
+                    (cells-drop items 0)
+                    (css-tokenize-range toks t from to)
+                    (let [^I32 end (cells-len toks) ^:mut ^I32 i 0]
+                      (cl-read t toks 0 end items)
+                      (while (< i (cl-count items))
+                        (do (if (== (cl-kind items i) (ci-target))
+                              (let [^I32 token (cl-token items i) ^I32 tfn (xr-fn-at t toks token)
+                                    ^I32 r (xp-fwd-target nodes attrs text t toks token el fids work)]
+                                (if (and (>= r 0) (== tfn (xr-fn-text)))
+                                  (let [^I32 which (xr-which-at t toks token end)]
+                                    (if (== (xp-fwd-spans fwd r) 1)
+                                      (set why 1)
+                                      (if (== (xp-fwd-which which) 1) (xp-fwd-text-read fwd r which)))))
+                                (if (and (>= r 0) (or (== tfn (xr-fn-counter)) (== tfn (xr-fn-counters))))
+                                  (let [^I32 cname (xr-arg-at toks token end 1) ^:mut ^I32 pw -1]
+                                    (if (>= cname 0)
+                                      (if (== (cells-at toks cname) (ct-ident))
+                                        (set pw (gn-page-name t toks cname))))
+                                    (if (== pw 0) (xp-fwd-read fwd r))
+                                    (if (== pw 1) (xp-fwd-read fwd -1))
+                                    (if (and (< pw 0) (< (xp-fwd-local fwd r) 0))
+                                      (if (== why 0) (set why 2)))))))
+                            (set i (+ i 1)))))))))
+          (set el (+ el 1))))
+    (return why)))
+
 ;; Plan rows are [kind, target, argument]: page or pages with a counter
 ;; style, a source element's text, or a pseudo box's generated text.
 (defn ^I32 xp-plan-row [^:mut ^Cells plan ^I32 kind ^I32 target ^I32 arg]
@@ -538,33 +666,9 @@
               (return (xp-plan-row plan 4 note nstyle)))))
       (if (< u 0)
         (return (xp-plan-row plan -1 -1 -1)))
-      (comment "THE URL, as a run of the text arena: a string's or a")
-      (comment "`url()`'s characters, or the originating element's attribute.")
-      (let [^I32 uk (cells-at toks u)
-            ^:mut ^I32 uat -1
-            ^:mut ^I32 usp 0]
-        (if (or (== uk (ct-string)) (== uk (ct-url)))
-          (let [^I32 from (cells-at toks (+ u 1))
-                ^I32 span (cells-at toks (+ u 2))
-                ^:mut ^I32 j (+ from 1)
-                ^:mut ^I32 stop (- (+ from span) 1)]
-            (if (== uk (ct-url))
-              (set j (+ from 4)))
-            (set uat (cells-len text))
-            (while (< j stop)
-              (do (cells-push text (name-cp b j stop))
-                  (set j (name-next b j stop))))
-            (set usp (- (cells-len text) uat))))
-        (comment "`xr-arg-at` STEPS INTO A FUNCTION, so `attr(href)` answers")
-        (comment "its first argument; the function token is the one before it.")
-        (if (== uk (ct-ident))
-          (let [^:mut ^I32 f (- u 3)]
-            (while (and (> f t) (!= (cells-at toks f) (ct-function)))
-              (set f (- f 3)))
-            (if (> f t)
-              (if (>= (xp-attr nodes attrs text el b toks f run) 0)
-                (do (set uat (cells-at run 0))
-                    (set usp (cells-at run 1)))))))
+      (comment "THE URL, as a run of the text arena (`xp-url-run`).")
+      (let [^I32 uat (xp-url-run nodes attrs text b toks t u el run)
+            ^I32 usp (cells-at run 1)]
         (comment "EW8 (D1932): in a window, by the resident document's ids, and")
         (comment "the window's node of that element where it holds one.")
         (if (>= uat 0)
@@ -913,17 +1017,13 @@
     (comment "the window that committed the page recorded; the total, one")
     (comment "before it is.")
     (if (== kind 5)
-      (let [^:mut ^I32 tp (xp-fwd-page fwd target)]
-        (if (== tp (xp-fwd-none)) (set tp 1))
-        (cf-text gcx arg tp cps)))
+      (cf-text gcx arg (xp-fwd-page-in fwd target) cps))
     (comment "D1944: a target's text another window holds, as the pass before")
     (comment "gave it (none: nothing).")
     (if (== kind 7)
       (xp-fwd-text-in fwd target arg cps))
     (if (== kind 6)
-      (let [^:mut ^I32 tt (cells-at fwd 1)]
-        (if (<= tt 0) (set tt 1))
-        (cf-text gcx arg tt cps))))
+      (cf-text gcx arg (xp-fwd-total-in fwd) cps)))
   (return (cells-len cps)))
 
 (defn ^:pub ^I32 xp-apply-plan [^Cells boxes ^Cells kids ^:mut ^Cells nodes

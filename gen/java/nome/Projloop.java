@@ -3009,6 +3009,21 @@ final class Projloop {
             Pageref.xpEnd(nodes, text, xsave);
             return 0;
         }
+        // EW8 (D1946): and the bookmark labels' page references and
+        // texts, read as the page references are, so the passes record
+        // and settle on what the write pass's labels will write.
+        if (Pageref.xpFwdOn(fwd) == 1) {
+            int lwhy = Pageref.xpFwdLabels(nodes, attrs, text, t, rows, fwd, fids);
+            if (lwhy > 0) {
+                if (lwhy == 1) {
+                    Port.cellsSet(cursorState, 8, Pull.plFwdOutside());
+                } else {
+                    Port.cellsSet(cursorState, 8, Pull.plFwdLabel());
+                }
+                Pageref.xpEnd(nodes, text, xsave);
+                return 0;
+            }
+        }
         // AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the
         // text pass reads to measure its line.
         if ((Modelmeta.mmRowCount(model, Tabledata.tdSlot()) > 0) || (Blocklayout.bmAtomicPctBlocks(model, boxes) == 1)) {

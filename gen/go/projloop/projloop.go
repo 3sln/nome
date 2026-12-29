@@ -3275,6 +3275,21 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		pageref.XpEnd(nodes, text, xsave)
 		return 0
 	}
+	// EW8 (D1946): and the bookmark labels' page references and
+	// texts, read as the page references are, so the passes record
+	// and settle on what the write pass's labels will write.
+	if pageref.XpFwdOn(fwd) == 1 {
+		var lwhy int32 = pageref.XpFwdLabels(nodes, attrs, text, t, rows, fwd, fids)
+		if lwhy > 0 {
+			if lwhy == 1 {
+				cursorStateV[8] = pull.PlFwdOutside()
+			} else {
+				cursorStateV[8] = pull.PlFwdLabel()
+			}
+			pageref.XpEnd(nodes, text, xsave)
+			return 0
+		}
+	}
 	// AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the
 	// text pass reads to measure its line.
 	if (modelmeta.MmRowCount(model, tabledata.TdSlot()) > 0) || (blocklayout.BmAtomicPctBlocks(model, boxes) == 1) {

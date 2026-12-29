@@ -1,0 +1,31 @@
+  go      bulkgen/bulkgen.go
+ gen/csharp/Nome/Emitfile.cs | 2 +-
+ gen/go/emitfile/emitfile.go | 2 +-
+ gen/java/nome/Emitfile.java | 2 +-
+ gen/rust/nome/emitfile.rs   | 2 +-
+==== bb eagerwin --loop target-bm
+loop	block/target-bm-labels	admitted=true	windows1=31	windows2=22	equal=false,false	routed=false	
+loop	block/target-bm-mixed	admitted=true	windows1=32	windows2=20	equal=false,false	routed=false	
+loop	block/target-bm-counter-refused	admitted=true	windows1=0	windows2=0	equal=true,true	routed=false	
+loop	block/target-bm-spine-refused	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true	
+FAIL block/target-bm-labels: the 1-page windows' PDF is not Render's
+FAIL block/target-bm-labels: the 2-page windows' PDF is not Render's
+FAIL block/target-bm-labels: Render at eager-window-pages 0 is not the whole render
+FAIL block/target-bm-mixed: the 1-page windows' PDF is not Render's
+FAIL block/target-bm-mixed: the 2-page windows' PDF is not Render's
+FAIL block/target-bm-mixed: Render at eager-window-pages 0 is not the whole render
+FAIL block/target-bm-counter-refused: Render at eager-window-pages 0 is not the whole render
+  block    inputs 4, admitted 4, windowed 2 / 2, cuts 61 / 40, equal 0 / 0, routed equal 1
+loop-rust	block/target-bm-labels	admitted=true	windows1=31	windows2=22	equal=false,false	routed=false	
+FAIL rust block/target-bm-labels: the 1-page windows' PDF is not render's
+FAIL rust block/target-bm-labels: the 2-page windows' PDF is not render's
+FAIL rust block/target-bm-labels: render at eager-window-pages 0 is not the whole render
+loop-rust	block/target-bm-mixed	admitted=true	windows1=32	windows2=20	equal=false,false	routed=false	
+FAIL rust block/target-bm-mixed: the 1-page windows' PDF is not render's
+FAIL rust block/target-bm-mixed: the 2-page windows' PDF is not render's
+FAIL rust block/target-bm-mixed: render at eager-window-pages 0 is not the whole render
+loop-rust	block/target-bm-counter-refused	admitted=true	windows1=0	windows2=0	equal=true,true	routed=false	
+FAIL rust block/target-bm-counter-refused: render at eager-window-pages 0 is not the whole render
+loop-rust	block/target-bm-spine-refused	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true	
+  block    inputs 4, admitted 4, windowed 2 / 2, equal 0 / 0, routed equal 1
+==== rc=1

@@ -900,6 +900,15 @@ final class Eagerwin {
             }
             return 0;
         }
+        // EW8 (D1946): a bookmark label is a content list written when the
+        // file is (`ef-label`); its page references and target texts are
+        // the forward table's as content's are (`xp-fwd-labels`).
+        if (prop == Props.propBookmarkLabel()) {
+            if (ewForwardText(v, from, to) == 1) {
+                return ebForward();
+            }
+            return 0;
+        }
         if (prop == Props.propContainerType()) {
             if (ewSet(v, from, to, 9) == 1) {
                 return ebContainer();
