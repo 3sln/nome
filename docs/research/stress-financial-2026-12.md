@@ -1687,7 +1687,8 @@ before the 100,001st page is made. The raw lines are marked `x-limit-`.
   declines). It is the bench form that no longer measures declared widths at
   scale. The fix belongs in `financial.py`: declared widths that hold the
   largest footer total at every size, or a narrower footer. This was not
-  changed here (measurement only).
+  changed here (measurement only). D1950 fixed the form (§19.6). It now
+  windows at every size measured, and at 10,000 pages at whole's CPU.
 
 ### 19.4 Against the targets
 
@@ -1716,3 +1717,102 @@ form is not taken by the eager windows: a 500-page `--shadow dsd` ledger
 rendered whole, with no window samples and no decline line. Its whole render
 at 75,758 pages projects past the 12 GB stop (Rust whole ~17.8 GB, §17.2). It
 waits for lazy windows over a shadow host.
+
+### 19.6 Addendum: the declared form fitted to its figures (D1950, 2026-12-29)
+
+§19.3 left `--widths declared` declining above ~200 pages: the Total row's
+sums outgrew the 17mm amount columns, the table's max-content passed A4
+landscape and D1931's `tl-squeezed` declined the windows. D1950 changes the
+generator, not the engine. Scripts and raw lines are in
+[data/d1950](data/d1950/).
+
+**The width rule** (`declared_css` in `bench/stress/financial.py`). A nowrap
+figure is its cell's min-content, so a figure wider than its column's
+`width` widens the column. The generator knows every figure before it writes
+the sheet, so it measures them in the sheet's sans-serif, which nome draws
+in Arimo (Arial's metrics: a tabular digit 0.556 em, a comma or point 0.278,
+a parenthesis 0.333, a percent sign 0.889; Helvetica's and Liberation Sans'
+digits are the same).
+
+Three rules follow. Each does nothing where the figures already fit.
+
+* **One amount width.** The ten amount columns share one width: 17mm, or
+  their widest body or subtotal figure rounded up to 0.5mm. Only Var % passes
+  17mm, at 18.5mm at `--pages 100000`. Its ratio is unbounded where the prior
+  year is near zero (`(48026000.0%)`). The width is shared because a rule for
+  one column needs `td:nth-child(N)`, and the eager windows' screen
+  (`pl-tags` in `kin/pull.kin`) refuses any `:nth` except
+  `:nth-child(even)` and `(odd)`. A first version gave Var % its own
+  `nth-child` width. Its 100,000-page ledger never reached the `screened`
+  mark and rendered whole: 6.4 GB RSS after 646 s of CPU, stopped. A 500-page
+  ledger with an inert `td:nth-child(11)` rule added rendered whole too, with
+  no window and no decline line.
+* **The Total row's font** is the largest tenth of a point, at or under
+  7.5pt, at which every total fits that width (`tfoot td { font-size }`). It
+  is 6.9pt from 3,000 rows to 500 pages, 6.4pt at 2,000 and 10,000, and 6.2pt
+  at 100,000 (13-digit totals such as `7,697,716,484,044`). Wider columns
+  could not hold the totals instead. At `--pages 100000` the 13-digit totals
+  at 7.5pt would make the table ~298mm, against A4 landscape's 273mm.
+* **The cells' side padding** (1.4mm) gives up what the page then lacks, to
+  leave 1mm of the page spare. The step is a tenth of a millimetre. On A4 it
+  moves only at 100,000 pages, to 1.0mm (an 18.5mm amount width, a 271mm
+  table). Letter landscape (255.4mm) was 11mm too narrow for the declared
+  form at every size and gets 0.9mm (253.4mm). Its 500-page form declined
+  before and now windows (14 windows, windowed = whole, 853 pages).
+* Up to 10,000 pages on A4 the table is 266.4mm, as before; only the Total
+  row's font changed. The other columns (Account 15mm, Description 25mm,
+  Entity 20mm) and every other form are unchanged. `auto`, `fixed`, the split
+  and sections variants, `--shadow`, `--generator-dir`, and a declared ledger
+  whose totals fit 17mm (300 rows) write the same bytes as before. The
+  generator warns on stderr if a declared table still passes its page, or if
+  the padding would fall under 0.5mm.
+
+**The decline probe, before and after.** Rust (D1942's builddiag.sh) and Go
+(`gobuilddiag.sh`, a line at each `eagerDecline` and each write window), at
+the default 128-page windows. "Before" is a163fbbee's generator.
+
+| `--pages` | Before | After: windows (Rust = Go) | After: pages | After: SHA-256, windowed = whole, Rust = Go |
+|---:|---|---:|---:|---|
+| 200 | windowed (5) | 5 | 259 | `19bfdd5fcb7f1932` |
+| 500 | declined: reason 4, phase 2, known 2 | 10 | 596 | `8628cdaae1f4400f` |
+| 2,000 | declined: reason 4, phase 2, known 2 (2,555 pages) | 35 | 2,224 | `5b69522304e70107` |
+| 10,000 | declined: reason 4, phase 2, known 2 (12,810 pages, `90ce1e221b65db7f`) | 157 | 9,994 | `26ca0ec0c89b10ac` |
+
+No decline after, on either host, and every route of a size wrote one file.
+The page counts fall: 10,000 pages asked for 12,810 and now make 9,994. The
+likely cause is that the squeezed table gave its wrapping Description less
+than its declared 25mm, so descriptions took more lines. That follows from
+the layout rule; it was not traced. The 200-page bytes change too, though
+that form already windowed: its Total row is now 6.9pt.
+
+**The 10,000-page declared form, windowed against whole** (D1942's run.sh
+and probes, load 10-18):
+
+| Host | Route | Pages | CPU s | Wall s | ms/page | Pages/CPU-s | Instr G/page | Live MiB | Live MB/page | Footprint MiB | Max RSS MiB | SHA-256 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| Rust | windowed | 9,994 | 131.2 | 149 | 13.1 | 76 | 0.187 | 285.8 | 0.030 | 294 | 322 | `26ca0ec0c89b10ac` |
+| Rust | whole | 9,994 | 128.6 | 132 | 12.9 | 78 | 0.170 | 3,670.5 | 0.385 | 2,812 | 4,242 | `26ca0ec0c89b10ac` |
+| Go | windowed | 9,994 | 236.3 | 290 | 23.6 | 42 | 0.356 | 350.7 | 0.037 | 427 | 470 | `26ca0ec0c89b10ac` |
+| Go | whole | 9,994 | 218.3 | 224 | 21.8 | 46 | 0.324 | 4,483.0 | 0.470 | 5,162 | 6,084 | `26ca0ec0c89b10ac` |
+
+* **Windowed is whole's CPU, at a twelfth of its memory.** On Rust windowed
+  costs 1.10x whole's instructions (1,868.4 G against 1,703.7) and its live
+  peak is 12.8x lower (285.8 against 3,670.5 MiB). Go is the same: 1.10x
+  (3,556.9 G against 3,238.3) and 12.8x (350.7 against 4,483.0 MiB). This
+  replaces §19.1's declined row, where windowed cost 1.31x whole and held
+  whole's peak.
+* **Beside the fixed form** (§19.1, 8,752 pages), declared windowed is
+  0.187 G instructions a page against 0.206, and 0.030 MB live a page against
+  0.036. Both known-width forms now run windowed at whole's CPU.
+* Against the targets: 0.030 / 0.037 MB a page is 3x under 0.1 MB a page,
+  and 76 / 42 pages a CPU second is 13x / 24x short of 1k.
+
+**At `--pages 100000`** (final rule: 18.5mm amounts, 1.0mm padding, a 6.2pt
+Total row), the Rust probe windowed under `NOME_LIMIT_PAGES=1000000`. It
+reached `screened` and ran 1,569 windows with no decline line. It wrote
+100,368 pages (`d9c029d56f464cb4`, 1,684,195,401 bytes) in 1,314.1 s of CPU
+and 18,893.7 G instructions (0.188 G a page, the 10,000-page rate). The live
+peak was 2,888.9 MiB (0.030 MB a page; 2,299.8 MiB of it mapped arenas, the
+held store), the footprint 2,802 MiB and max RSS 2,844 MiB. The whole route
+and Go were not run at this size. Whole held 3.7 GiB at 9,994 pages, and its
+peak grows with the document.

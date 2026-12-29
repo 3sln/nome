@@ -38,7 +38,12 @@ can use without a measure pass: `fixed` makes the table `table-layout: fixed`
 what is left; `declared` keeps the automatic layout and gives every cell of
 every column a length `width` (the header's Description cell gains the body
 cells' `d` class) that no row's content outgrows. A total wider than its
-fixed column overflows it. The default `auto` is the owner's ledger.
+fixed column overflows it. The declared widths are fitted to the figures
+(D1950, `declared_css`): the amount columns widen to their widest figure, the
+Total row's font shrinks until every total fits, and the cells' side padding
+gives up what the page then lacks, so the table stays within the landscape
+page at every size (to --pages 100000).
+The default `auto` is the owner's ledger.
 
 Same arguments, same bytes: everything comes from one seeded PRNG and no
 clock. ROWS_PER_PAGE is measured (docs/research/stress-financial-2026-12.md):
@@ -174,13 +179,64 @@ th.l, td.l { width: 15mm; }
 th.e { width: 20mm; }
 th.d, td.d { width: 25mm; }
 """
+# D1950: and the figures fit the declared widths at every size. A nowrap
+# figure is its cell's min-content, so one wider than its column widens the
+# column past its `width` and, past the page, squeezes the table (D1942: the
+# repeated Total row's sums grow with the row count, 11 digits at 500 pages,
+# 13 at 100,000, and outgrew 17mm). The generator knows every figure before
+# it writes the sheet, so it measures them: the figures are tabular, in the
+# sheet's sans-serif, which nome draws in Arimo (Arial's metrics, the
+# advances below in 1/2048 em; Helvetica's and Liberation Sans' digits are
+# the same 0.556 em). Three rules, each a no-op where the figures already fit:
+#   * the amount columns share one width, 17mm or their widest body or
+#     subtotal figure rounded up to 0.5mm (only Var %, a ratio unbounded where
+#     the prior year is near zero, passes 17mm: 18.5mm at --pages 100000). One
+#     width, because a rule for one column needs `td:nth-child(N)`, and the
+#     eager windows' screen (`pl-tags` in kin/pull.kin) takes a document with
+#     no `:nth` but `:nth-child(even)`/`(odd)`;
+#   * the Total row's font is the largest tenth of a point at or under 7.5pt
+#     at which every total fits that width. Wider columns cannot hold the
+#     totals instead: at --pages 100000 the 13-digit totals at 7.5pt would
+#     make the table ~298mm against A4 landscape's 273mm;
+#   * a cell's side padding (1.4mm) gives up what the page then lacks, to
+#     leave 1mm of the page spare, in tenths of a millimetre.
+FIGURE_EM = {**dict.fromkeys('0123456789', 1139), ',': 569, '.': 569, '(': 682, ')': 682, '%': 1821}
+FONT_PT, AMOUNT_MM, SIDE_MM = 7.5, 17.0, 1.4   # html's font, the amount width, a cell's side padding
+CONTENT_MM = {'A4': 297 - 24, 'letter': 279.4 - 24}   # landscape, less @page's 12mm margins
+FIXED_COLUMNS_MM = 15 + 25 + 20   # Account, Description, Entity (its header's 20mm)
+CELLS = 3 + len(AMOUNTS)
 
 
-def widths_css(widths):
+def figure_mm(text, pt=FONT_PT):
+    return sum(FIGURE_EM[c] for c in text) / 2048 * pt * 25.4 / 72
+
+
+def declared_css(ledgers, size='A4'):
+    """DECLARED_CSS, its amount width, Total row font and padding fitted to `ledgers`' figures."""
+    width, totals = AMOUNT_MM, 0.0
+    for ledger in ledgers:
+        width = max([width] + [-(-figure_mm(w) * 2 // 1) / 2 for w in ledger.widest()])   # up to 0.5mm
+        totals = max([totals] + [figure_mm(t) for t in list(amount_fields(ledger.totals()))[0::2]])
+    pt = FONT_PT if totals <= width else int(FONT_PT * width / totals * 10) / 10
+    room = CONTENT_MM[size] - 1 - FIXED_COLUMNS_MM - width * len(AMOUNTS)
+    side = SIDE_MM if room >= 2 * SIDE_MM * CELLS else int(room / (2 * CELLS) * 10) / 10
+    css = DECLARED_CSS if width == AMOUNT_MM else DECLARED_CSS.replace('17mm', '%gmm' % width, 1)
+    if side < SIDE_MM:
+        css += 'th, td { padding-left: %gmm; padding-right: %gmm; }\n' % (side, side)
+    if pt < FONT_PT:
+        css += 'tfoot td { font-size: %gpt; }\n' % pt
+    table_mm = FIXED_COLUMNS_MM + width * len(AMOUNTS) + 2 * side * CELLS
+    if side < 0.5 or table_mm > CONTENT_MM[size]:
+        print('financial.py: the declared widths make a %.1fmm table with %.1fmm padding, against %s landscape\'s %.1fmm'
+              % (table_mm, side, size, CONTENT_MM[size]), file=sys.stderr)
+    return css
+
+
+def widths_css(widths, ledgers=(), size='A4'):
     if widths == 'fixed':
         return 'table { table-layout: fixed; }\n'
     if widths == 'declared':
-        return DECLARED_CSS
+        return declared_css(ledgers, size)
     return ''
 
 
@@ -200,6 +256,11 @@ class Ledger:
     def __init__(self, rng, count, code):
         self.rng, self.count, self.code = rng, count, code
         self.total = [0] * len(AMOUNTS)
+        # D1950: each amount column's extremes over the body and subtotal
+        # rows; a figure's width grows with its magnitude, so they hold the
+        # column's widest figure.
+        self.hi = [0] * len(AMOUNTS)
+        self.lo = [0] * len(AMOUNTS)
 
     def rows(self):
         group = [0] * len(AMOUNTS)
@@ -207,12 +268,16 @@ class Ledger:
         gi = 0
         for n in range(self.count):
             if remaining == 0 or n == self.count - 1:
+                self.hi = list(map(max, self.hi, group))
+                self.lo = list(map(min, self.lo, group))
                 yield ('sub', '', 'Subtotal: ' + GROUPS[gi % len(GROUPS)], '', *amount_fields(group))
                 group = [0] * len(AMOUNTS)
                 gi += 1
                 remaining = self.rng.randint(12, 24)
                 continue
             vals = row_values(self.rng)
+            self.hi = list(map(max, self.hi, vals))
+            self.lo = list(map(min, self.lo, vals))
             self.code += self.rng.randint(1, 9)
             desc = '%s - %s' % (self.rng.choice(STEMS), GROUPS[gi % len(GROUPS)].lower())
             yield ('', '%d-%04d' % (self.code // 10000, self.code % 10000),
@@ -221,15 +286,26 @@ class Ledger:
             self.total = [a + b for a, b in zip(self.total, vals)]
             remaining -= 1
 
-    def footer(self):
+    def totals(self):
+        """The Total row's figures (its Var % is 0)."""
         self.total[7] = 0
-        return '<tfoot>' + row_html(('', '', 'Total', '', *amount_fields(self.total))) + '</tfoot>'
+        return self.total
+
+    def widest(self):
+        """Each amount column's widest body or subtotal figure, as text."""
+        hi, lo = list(amount_fields(self.hi))[0::2], list(amount_fields(self.lo))[0::2]
+        return [max(a, b, key=figure_mm) for a, b in zip(hi, lo)]
+
+    def footer(self):
+        return '<tfoot>' + row_html(('', '', 'Total', '', *amount_fields(self.totals()))) + '</tfoot>'
 
 
-def table(rng, rows, caption=None, first_code=100000, widths='auto'):
+def table(rng, rows, caption=None, first_code=100000, widths='auto', ledgers=None):
     """One ledger table of `rows` body rows (subtotals counted), with its tfoot."""
     ledger = Ledger(rng, rows, first_code)
     body = '\n'.join(map(row_html, ledger.rows()))
+    if ledgers is not None:
+        ledgers.append(ledger)
     title = '<caption>%s</caption>' % caption if caption else ''
     return ('<table>' + title + head(widths=widths) + ledger.footer() + '<tbody>\n' + body
             + '\n</tbody></table>'), ledger.code
@@ -243,25 +319,23 @@ def document(rows, variant='single', size='A4', seed=1607, table_rows=500, shado
              widths='auto'):
     """The document, and with --shadow the ledger's shadow markup (else None)."""
     rng = random.Random(seed)
-    css = CSS % {'size': size} + widths_css(widths)
-    if shadow != 'none' or generator:
-        css = css[:css.index('table {')] + HOST_CSS
+    ledgers = []   # D1950: the declared widths fit the tables' figures, so the sheet waits for them
     parts = ['<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Example Holdings plc: consolidated ledger 2026</title>',
-             '<style>%s</style></head><body>' % css,
+             None,
              '<section class="cover"><h1>Example Holdings plc</h1><p>Consolidated general ledger and statements</p>'
              '<p>Year ended 31 December 2026</p><p>All amounts in USD; negatives in parentheses</p></section>']
     lead = ('<p class="lead">Amounts are unaudited management figures. Variance compares the current year with '
             'the prior year; budget variance compares it with the approved budget.</p>')
     if variant == 'single':
         parts.append('<h2>Consolidated general ledger</h2>' + lead)
-        parts.append('<x-ledger></x-ledger>' if generator else table(rng, rows, widths=widths)[0])
+        parts.append('<x-ledger></x-ledger>' if generator else table(rng, rows, widths=widths, ledgers=ledgers)[0])
     elif variant == 'split':
         parts.append('<h2>Consolidated general ledger</h2>' + lead)
         groups = max(1, -(-rows // table_rows))
         per, code = rows // groups, 100000
         for g in range(groups):
             n = per + (1 if g < rows % groups else 0)
-            t, code = table(rng, n, 'Ledger part %d of %d' % (g + 1, groups), code, widths)
+            t, code = table(rng, n, 'Ledger part %d of %d' % (g + 1, groups), code, widths, ledgers)
             parts.append(t)
     elif variant == 'sections':
         per_section = rows // len(SECTIONS)
@@ -273,17 +347,23 @@ def document(rows, variant='single', size='A4', seed=1607, table_rows=500, shado
             for ei, ent in enumerate(ENTITIES):
                 n = per + (n_sec % len(ENTITIES) if ei == len(ENTITIES) - 1 else 0)
                 parts.append('<h3>%s</h3>' % ent)
-                t, code = table(rng, max(1, n), None, code, widths)
+                t, code = table(rng, max(1, n), None, code, widths, ledgers)
                 parts.append(t)
     else:
         raise SystemExit('unknown variant %r' % variant)
+    css = CSS % {'size': size}
+    if shadow != 'none' or generator:
+        css = css[:css.index('table {')] + HOST_CSS
+    else:
+        css += widths_css(widths, ledgers, size)
+    parts[1] = '<style>%s</style></head><body>' % css
     if shadow == 'none':
         parts.append('</body></html>\n')
         return ''.join(parts), None
     # single/split: the heading and its lead stay outside (parts[3]); sections:
     # its headings go in with the tables (string-set reads the flat tree).
     keep = 4 if variant in ('single', 'split') else 3
-    inner = '<style>%s</style>' % (TABLE_RULES + widths_css(widths)) + ''.join(parts[keep:])
+    inner = '<style>%s</style>' % (TABLE_RULES + widths_css(widths, ledgers, size)) + ''.join(parts[keep:])
     outer = parts[:keep]
     if shadow == 'dsd':
         outer.append('<x-ledger><template shadowrootmode="open">%s</template></x-ledger>' % inner)
@@ -301,7 +381,7 @@ def generator_fixture(directory, rows, size, seed, widths='auto'):
         writer = csv.writer(stream)
         writer.writerow(ROW_COLUMNS)
         writer.writerows(ledger.rows())
-    frame = ('<style>' + TABLE_RULES + widths_css(widths) + '</style><table>' + head(widths=widths) + ledger.footer()
+    frame = ('<style>' + TABLE_RULES + widths_css(widths, [ledger], size) + '</style><table>' + head(widths=widths) + ledger.footer()
              + '<tbody>\n<!--rows-->\n</tbody></table>')
     (directory / 'frame.html').write_text(frame, encoding='utf-8')
     (directory / 'row.html').write_text(ROW_TEMPLATE + '\n', encoding='utf-8')

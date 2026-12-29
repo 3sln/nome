@@ -1,0 +1,15 @@
+l10000-declared rust win rc=0 killed=0 watch_rss_MiB=295 sha256=26ca0ec0c89b10acca058ea1bb2a504033edf23b11f9e5a98332248529975c34 bytes=166726180 pages=9994 cpu_s=131.21 real_s=148.57 peak_heap_MiB=61.6 mapped_MiB=228.0 both_MiB=285.8 maxrss_MiB=322.5 footprint_MiB=294.5 instr_G=1868.4 load=15.46 ok=true
+  l10000-declared rust win mark eager-start phase_peak_before 58.5 live 58.5
+  l10000-declared rust win mark screened phase_peak_before 59.6 live 59.6
+  l10000-declared rust win mark exit phase_peak_before 61.6 live 0.0
+sample win live=60.0 mapped=7.6 rss=82.7 fp=69.4
+sample win live=60.1 mapped=7.6 rss=84.6 fp=70.4
+sample win live=60.1 mapped=7.6 rss=86.8 fp=72.5
+  l10000-declared rust win sample win live=60.4 mapped=151.8 rss=248.9 fp=221.0
+  l10000-declared rust win sample win live=60.6 mapped=156.2 rss=254.3 fp=226.0
+l10000-declared rust whole rc=0 killed=0 watch_rss_MiB=4112 sha256=26ca0ec0c89b10acca058ea1bb2a504033edf23b11f9e5a98332248529975c34 bytes=166726180 pages=9994 cpu_s=128.59 real_s=131.90 peak_heap_MiB=3670.5 mapped_MiB=0.0 both_MiB=3670.5 maxrss_MiB=4241.6 footprint_MiB=2812.2 instr_G=1703.7 load=9.94 ok=true
+  l10000-declared rust whole mark eager-start phase_peak_before 58.5 live 58.5
+  l10000-declared rust whole mark screened phase_peak_before 59.6 live 59.6
+  l10000-declared rust whole mark exit phase_peak_before 3670.5 live 0.0
+l10000-declared go win rc=0 killed=0 watch_rss_MiB=469 sha256=26ca0ec0c89b10acca058ea1bb2a504033edf23b11f9e5a98332248529975c34 bytes=166726180 pages=9994 cpu_s=236.33 real_s=290.26 peak_heap_MiB=350.7 mapped_MiB=na both_MiB=na maxrss_MiB=469.9 footprint_MiB=427.0 instr_G=3556.9 load=18.48 err=<nil> sha256=26ca0ec0c89b10ac peak_heap_MiB=350.7
+l10000-declared go whole rc=0 killed=0 watch_rss_MiB=6083 sha256=26ca0ec0c89b10acca058ea1bb2a504033edf23b11f9e5a98332248529975c34 bytes=166726180 pages=9994 cpu_s=218.26 real_s=224.16 peak_heap_MiB=4483.0 mapped_MiB=na both_MiB=na maxrss_MiB=6083.7 footprint_MiB=5162.1 instr_G=3238.3 load=10.76 err=<nil> sha256=26ca0ec0c89b10ac peak_heap_MiB=4483.0
