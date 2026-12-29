@@ -5490,6 +5490,18 @@ func main() {
         check("D1864 a vertical-lr float",vis(vrl,`html{writing-mode:vertical-rl}`,`<div style="float:left;writing-mode:vertical-lr;width:150px;height:100px"><div style="width:20px;background:blue"></div></div>`,false),"1 p0 [B16000,0,1280,6400]")
         check("D1864 a vertical-lr table cell",vis(vrl,`html{writing-mode:vertical-rl}`,`<table style="border-spacing:0"><tr><td style="writing-mode:vertical-lr;vertical-align:top;width:150px;height:100px;padding:0"><div style="width:20px;background:blue"></div></td></tr></table>`,false),"1 p0 [B16000,0,1280,6400]")
         check("D1864 a vertical-lr table stacks its rows left to right",vis(vrl,`html{writing-mode:vertical-rl}`,`<table style="writing-mode:vertical-lr;border-spacing:0;height:100px"><tr><td style="padding:0;width:20px;background:blue"></td></tr><tr><td style="padding:0;width:30px;background:red"></td></tr></table>`,false),"1 p0 [B22400,0,1280,6400 R23680,0,1920,6400]")
+        // D1936: the box-sizing cell's kept-paddings bit (`bm-bb-kept`) was
+        // 8192, the low bit of the parallel flow root's mode field (8192 x
+        // mode plus one). A kept border-box box read as a horizontal-tb flow
+        // root (bl-flip: its rtl margins taken in its own direction), a kept
+        // vertical-lr root became sideways-lr (the carry: its lines bottom to
+        // top), and a content-box sideways-lr root read as kept (its
+        // percentage padding counted in its contribution, where css-sizing-3
+        // 5.2.1c counts it nought). Each value the same input's with the
+        // padding a length, or in vertical-lr, which has no such bit.
+        check("D1936 a kept border-box rtl box in an ltr flow takes its margin-left (CSS 2.1 10.3.3)",vis(hz,"",`<div style="direction:rtl;box-sizing:border-box;width:100px;padding-left:10%;margin-left:20px;height:10px;background:blue"></div>`,false),"1 p0 [B1280,0,6400,640]")
+        check("D1936 a kept border-box vertical-lr root on a vertical-rl page sets its lines top to bottom",vis(vrl,`html{writing-mode:vertical-rl}`,`<div style="writing-mode:vertical-lr;box-sizing:border-box;width:200px;height:200px;padding-top:10%"><div style="width:20px;height:50px;background:blue"></div></div>`,false),"1 p0 [B12800,1280,1280,3200]")
+        check("D1936 a content-box sideways-lr root's percentage padding is nought in its float's width (css-sizing-3 5.2.1c)",vis(vrl,`html{writing-mode:vertical-rl}`,`<div style="float:left"><div style="writing-mode:sideways-lr;width:50px;height:100px;padding-top:10%;background:blue"></div><div style="width:10px;height:20px;background:red"></div></div>`,false),"1 p0 [B22400,0,3200,7040 R21760,0,640,1280]")
         check("D1864 a vertical-lr column flex container",vis(vrl,`html{writing-mode:vertical-rl}`,`<div style="writing-mode:vertical-lr;display:flex;flex-direction:column;width:150px;height:200px"><div style="width:20px;background:blue"></div><div style="width:20px;background:red"></div></div>`,false),"1 p0 [B16000,0,1280,12800 R17280,0,1280,12800]")
         check("D1864 a vertical-lr flex item",vis(vrl,`html{writing-mode:vertical-rl}`,`<div style="display:flex;width:150px;height:200px"><div style="writing-mode:vertical-lr;flex:1;height:100px"><div style="width:20px;background:blue"></div><div style="width:20px;background:red"></div></div></div>`,false),"1 p0 [B16000,0,1280,12800 R17280,0,1280,12800]")
         check("D1864 a vertical-lr grid container",vis(vrl,`html{writing-mode:vertical-rl}`,`<div style="writing-mode:vertical-lr;display:grid;width:150px;height:200px"><div style="width:20px;background:blue"></div><div style="width:20px;background:red"></div></div>`,false),"1 p0 [B16000,0,1280,12800 R20800,0,1280,12800]")

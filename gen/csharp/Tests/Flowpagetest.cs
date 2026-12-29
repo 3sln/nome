@@ -530,4 +530,28 @@ public static class Flowpagetest {
         Port.AssertEq(own, taken, "a lend that takes its own delta answers the same");
         Port.AssertEq(FptDiffer(l3, l1), 0, "with the same log");
     }
+    [Xunit.Fact]
+    public static void TestKeptPaddingsAndTheFlipModeAreSeparate() {
+        Port.Cells model = Port.NewCells();
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 5, 5, Sizing.SzAuto(), 100);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 5, 5, Sizing.SzAuto(), 100);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 5, 5, Sizing.SzAuto(), 100);
+        Blocklayout.BmSetBorderBox(model, 0);
+        Blocklayout.BmSetFlip(model, 0, Wm.WmVerticalLr());
+        Blocklayout.BmSetEdgePct(model, 0, 6, 640);
+        Blocklayout.BmSetFlip(model, 1, Wm.WmSidewaysLr());
+        Blocklayout.BmSetEdgePct(model, 1, 6, 640);
+        Blocklayout.BmSetBorderBox(model, 2);
+        Blocklayout.BmSetEdgePct(model, 2, 6, 640);
+        Blocklayout.BmResolveEdges(model, 0, 200);
+        Blocklayout.BmResolveEdges(model, 1, 200);
+        Blocklayout.BmResolveEdges(model, 2, 200);
+        Port.AssertEq(Blocklayout.BmBbKept(model, 0), 1, "a border-box root with a percentage inline padding keeps it");
+        Port.AssertEq(Blocklayout.BmFlipMode(model, 0), Wm.WmVerticalLr(), "and is still laid out vertical-lr");
+        Port.AssertEq(Blocklayout.BmAt(model, 0, Blocklayout.BmInlineSize()), 70, "its 100 less 5 + 5 + 10% of 200");
+        Port.AssertEq(Blocklayout.BmBbKept(model, 1), 0, "a content-box sideways-lr root keeps nothing");
+        Port.AssertEq(Blocklayout.BmFlipMode(model, 1), Wm.WmSidewaysLr(), "and is laid out sideways-lr");
+        Port.AssertEq(Blocklayout.BmBbKept(model, 2), 1, "a kept border-box box that is no flow root");
+        Port.AssertEq(Blocklayout.BmFlipMode(model, 2), -1, "is not one after its edges resolve");
+    }
 }

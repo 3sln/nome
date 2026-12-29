@@ -779,7 +779,8 @@ func BmSetFlip(model *port.Cells, box int32, mode int32) int32 {
 	// (css-writing-modes-4 3.1: a block container whose `writing-mode`
 	// differs from its parent's establishes an independent formatting
 	// context; its block flow direction is its own): bits 8192, 16384
-	// and 32768 of the `box-sizing` cell hold the mode plus one.
+	// and 32768 of the `box-sizing` cell hold the mode plus one (D1936:
+	// theirs alone -- `bm-bb-kept`'s bit is 131072).
 	var at int32 = (box * BmStride()) + BmBorderBox()
 	var flags int32 = modelV[at]
 	modelV[at] = ((flags - (flags & 57344)) + ((mode + 1) * 8192))
@@ -1504,7 +1505,7 @@ func BmResolveEdgesIn(model *port.Cells, box int32, avail int32, settled int32) 
 	// table, whose width its columns decide: `tl-place-widths` resolves
 	// them against it), and so are a `border-box` box's inline ones: its
 	// sizes took the edges off once (bit 1), so where an inline padding
-	// moves by d its converted inline sizes move by -d (bit 8192 marks
+	// moves by d its converted inline sizes move by -d (bit 131072 marks
 	// such a box). Spent at once, as before, where that is not exact: a
 	// conversion floored at nought, and the block paddings of a box whose
 	// block sizes `bm-resolve-blocks` converts (`bm-bb-block-sized`).
@@ -1526,7 +1527,7 @@ func BmResolveEdgesIn(model *port.Cells, box int32, avail int32, settled int32) 
 	var bbblock int32 = 0
 	var dvi int32 = 0
 	var k int32 = 0
-	if ((flags0 & 1) == 1) || ((flags0 & 8192) == 8192) {
+	if ((flags0 & 1) == 1) || ((flags0 & 131072) == 131072) {
 		bbblock = bmBbBlockSized(model, row, flags0)
 	}
 	// D1774: a box with no cold record has every percentage `auto`,
@@ -1604,7 +1605,7 @@ func BmResolveEdgesIn(model *port.Cells, box int32, avail int32, settled int32) 
 	}
 	// D1862: a kept border-box box's converted inline sizes follow its
 	// inline paddings.
-	if ((flags0 & 8192) == 8192) && ((old >= 0) && (dvi != 0)) {
+	if ((flags0 & 131072) == 131072) && ((old >= 0) && (dvi != 0)) {
 		var pct int32 = tabledata.TdColdGet(model, row, BmInlinePct())
 		var isz int32 = port.CellsAt(model, row+BmInlineSize())
 		var lo int32 = tabledata.TdColdGet(model, row, BmMinInlineSize())
@@ -1693,7 +1694,7 @@ func BmResolveEdgesIn(model *port.Cells, box int32, avail int32, settled int32) 
 			}
 		}
 		if kept == 1 {
-			port.CellsSet(model, row+BmBorderBox(), (flags-1)+8192)
+			port.CellsSet(model, row+BmBorderBox(), (flags-1)+131072)
 		} else {
 			port.CellsSet(model, row+BmBorderBox(), flags-1)
 		}
@@ -1718,7 +1719,7 @@ func BmKeptInlinePct(model *port.Cells, box int32, margins int32) int32 {
 	if eav < 0 {
 		return 0
 	}
-	if (modelV[(box*BmStride())+BmBorderBox()] & 8192) == 8192 {
+	if (modelV[(box*BmStride())+BmBorderBox()] & 131072) == 131072 {
 		if sizing.SzIsAuto(BmInlineOf(model, box)) == 0 {
 			pads = 0
 		}
@@ -1738,14 +1739,16 @@ func BmKeptInlinePct(model *port.Cells, box int32, margins int32) int32 {
 func BmBbKept(model *port.Cells, box int32) int32 {
 	modelV := model.V
 	// D1862: 1 where `border-box` box `box` keeps its inline paddings'
-	// percentages past its sizes' conversion (bit 8192).
+	// percentages past its sizes' conversion (bit 131072; D1936: it was
+	// 8192, the flip mode's low bit, so a `sideways-*` parallel flow root
+	// read as kept and a kept box as a `horizontal-tb` flip root).
 	if box < 0 {
 		return 0
 	}
 	if box >= BmCount(model) {
 		return 0
 	}
-	if (modelV[(box*BmStride())+BmBorderBox()] & 8192) == 8192 {
+	if (modelV[(box*BmStride())+BmBorderBox()] & 131072) == 131072 {
 		return 1
 	}
 	return 0

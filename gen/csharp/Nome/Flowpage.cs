@@ -1370,7 +1370,7 @@ internal static class Flowpage {
     }
     internal static int FgRestoreFlags(Port.Cells boxes, Port.Cells marks, Port.Cells source, int sn, int b, int flags) {
         // Box b's raw flags as `fg-restore` takes them: a table cell's and
-        // a kept item's (`marks`) inline-axis bits (1, 8192) the source's,
+        // a kept item's (`marks`) inline-axis bits (1, 131072) the source's,
         // every other box's raw.
         if ((Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItTableCell()) && (Port.CellsAt(marks, b) == 0)) {
             return flags;
@@ -1382,7 +1382,7 @@ internal static class Flowpage {
             return flags;
         }
         int src = Port.CellsAt(source, (b * Blocklayout.BmStride()) + Blocklayout.BmBorderBox());
-        return (flags - (flags & 8193)) + (src & 8193);
+        return (flags - (flags & 131073)) + (src & 131073);
     }
     internal static int FgRestore(Port.Cells raw, Port.Cells source, Port.Cells boxes, Port.Cells marks, Port.Cells @out) {
         FgCopy(source, @out);

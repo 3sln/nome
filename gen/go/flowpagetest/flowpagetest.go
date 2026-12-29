@@ -16,6 +16,7 @@ import (
 	"nome/port"
 	"nome/round"
 	"nome/sizing"
+	"nome/wm"
 	"testing"
 )
 
@@ -547,4 +548,28 @@ func TestTheFrameBuiltInPlaceIsTheCopyBuiltFrame(t *testing.T) {
 	var taken int32 = flowpage.FgFrameLendSnap(m2, snap, inplace, boxes, l2, sl)
 	port.AssertEq(t, own, taken, "a lend that takes its own delta answers the same")
 	port.AssertEq(t, fptDiffer(l3, l1), 0, "with the same log")
+}
+
+func TestKeptPaddingsAndTheFlipModeAreSeparate(t *testing.T) {
+	var model *port.Cells = port.NewCells()
+	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 5, 5, sizing.SzAuto(), 100)
+	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 5, 5, sizing.SzAuto(), 100)
+	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 5, 5, sizing.SzAuto(), 100)
+	blocklayout.BmSetBorderBox(model, 0)
+	blocklayout.BmSetFlip(model, 0, wm.WmVerticalLr())
+	blocklayout.BmSetEdgePct(model, 0, 6, 640)
+	blocklayout.BmSetFlip(model, 1, wm.WmSidewaysLr())
+	blocklayout.BmSetEdgePct(model, 1, 6, 640)
+	blocklayout.BmSetBorderBox(model, 2)
+	blocklayout.BmSetEdgePct(model, 2, 6, 640)
+	blocklayout.BmResolveEdges(model, 0, 200)
+	blocklayout.BmResolveEdges(model, 1, 200)
+	blocklayout.BmResolveEdges(model, 2, 200)
+	port.AssertEq(t, blocklayout.BmBbKept(model, 0), 1, "a border-box root with a percentage inline padding keeps it")
+	port.AssertEq(t, blocklayout.BmFlipMode(model, 0), wm.WmVerticalLr(), "and is still laid out vertical-lr")
+	port.AssertEq(t, blocklayout.BmAt(model, 0, blocklayout.BmInlineSize()), 70, "its 100 less 5 + 5 + 10% of 200")
+	port.AssertEq(t, blocklayout.BmBbKept(model, 1), 0, "a content-box sideways-lr root keeps nothing")
+	port.AssertEq(t, blocklayout.BmFlipMode(model, 1), wm.WmSidewaysLr(), "and is laid out sideways-lr")
+	port.AssertEq(t, blocklayout.BmBbKept(model, 2), 1, "a kept border-box box that is no flow root")
+	port.AssertEq(t, blocklayout.BmFlipMode(model, 2), -1, "is not one after its edges resolve")
 }

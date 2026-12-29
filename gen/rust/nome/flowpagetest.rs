@@ -12,6 +12,7 @@ use crate::nome::modelmeta::*;
 use crate::nome::pagectx::*;
 use crate::nome::round::*;
 use crate::nome::sizing::*;
+use crate::nome::wm::*;
 
 #[test]
 fn test_page_geometry_cache_distinguishes_name_first_and_parity() {
@@ -537,4 +538,28 @@ fn test_the_frame_built_in_place_is_the_copy_built_frame() {
     let taken: i32 = fg_frame_lend_snap(m2, snap, inplace, boxes, l2, sl);
     crate::port::assert_eq(own, taken, "a lend that takes its own delta answers the same");
     crate::port::assert_eq(fpt_differ(l3, l1), 0, "with the same log");
+}
+#[test]
+fn test_kept_paddings_and_the_flip_mode_are_separate() {
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    bm_push(model, 0, 0, 0, 0, 0, 0, 5, 5, sz_auto(), 100);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 5, 5, sz_auto(), 100);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 5, 5, sz_auto(), 100);
+    bm_set_border_box(model, 0);
+    bm_set_flip(model, 0, wm_vertical_lr());
+    bm_set_edge_pct(model, 0, 6, 640);
+    bm_set_flip(model, 1, wm_sideways_lr());
+    bm_set_edge_pct(model, 1, 6, 640);
+    bm_set_border_box(model, 2);
+    bm_set_edge_pct(model, 2, 6, 640);
+    bm_resolve_edges(model, 0, 200);
+    bm_resolve_edges(model, 1, 200);
+    bm_resolve_edges(model, 2, 200);
+    crate::port::assert_eq(bm_bb_kept(model, 0), 1, "a border-box root with a percentage inline padding keeps it");
+    crate::port::assert_eq(bm_flip_mode(model, 0), wm_vertical_lr(), "and is still laid out vertical-lr");
+    crate::port::assert_eq(bm_at(model, 0, bm_inline_size()), 70, "its 100 less 5 + 5 + 10% of 200");
+    crate::port::assert_eq(bm_bb_kept(model, 1), 0, "a content-box sideways-lr root keeps nothing");
+    crate::port::assert_eq(bm_flip_mode(model, 1), wm_sideways_lr(), "and is laid out sideways-lr");
+    crate::port::assert_eq(bm_bb_kept(model, 2), 1, "a kept border-box box that is no flow root");
+    crate::port::assert_eq(bm_flip_mode(model, 2), -1, "is not one after its edges resolve");
 }

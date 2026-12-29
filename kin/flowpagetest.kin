@@ -10,7 +10,8 @@
             [nome.footpayload :refer [fpd-frame-stride]]
             [nome.blocklayout :refer [bm-push bm-set-edge-pct bm-set-pct bm-set-border-box bm-set-bound-pct bm-set-block-bound-pct
                                       bm-used-inline bm-margin-inline-start bm-margin-inline-end bm-edge-pct bm-block-size bm-max-inline-size bm-min-block bm-border-box bm-resolve-blocks bm-at bm-edges-block-start bm-edges-inline-start bm-inline-size bl-content-inline
-                                      bm-count bm-stride]]
+                                      bm-count bm-stride bm-set-flip bm-flip-mode bm-bb-kept bm-resolve-edges]]
+            [nome.wm :refer [wm-vertical-lr wm-sideways-lr]]
             [nome.boxtree :refer [box-stride bf-outer bf-inner]]
             [nome.display :refer [ot-block it-flow]]
             [nome.sizing :refer [sz-auto]]
@@ -384,3 +385,28 @@
             ^I32 taken (fg-frame-lend-snap m2 snap inplace boxes l2 sl)]
         (assert-eq own taken "a lend that takes its own delta answers the same")
         (assert-eq (fpt-differ l3 l1) 0 "with the same log")))))
+
+;; D1936: THE KEPT-PADDINGS BIT AND THE PARALLEL FLOW ROOT'S MODE ARE TWO
+;; FIELDS of the `box-sizing` cell, each written and read alone. Bit 8192 was
+;; both `bm-bb-kept` and the low bit of `bm-flip-mode`'s field (8192 x mode
+;; plus one): a kept `border-box` `vertical-lr` root became `sideways-lr`
+;; (the carry), a `sideways-lr` content-box root read as kept, and a kept box
+;; with no flip as a `horizontal-tb` root (its `dir=rtl` margins were read
+;; in its own direction). Each box below is marked as layout marks it and
+;; resolved by `bm-resolve-edges`, the walk that sets the kept bit.
+(deftest test-kept-paddings-and-the-flip-mode-are-separate
+  (let [^Cells model (new-cells)]
+    (bm-push model 0 0 0 0 0 0 5 5 (sz-auto) 100)
+    (bm-push model 0 0 0 0 0 0 5 5 (sz-auto) 100)
+    (bm-push model 0 0 0 0 0 0 5 5 (sz-auto) 100)
+    (bm-set-border-box model 0) (bm-set-flip model 0 (wm-vertical-lr)) (bm-set-edge-pct model 0 6 640)
+    (bm-set-flip model 1 (wm-sideways-lr)) (bm-set-edge-pct model 1 6 640)
+    (bm-set-border-box model 2) (bm-set-edge-pct model 2 6 640)
+    (bm-resolve-edges model 0 200) (bm-resolve-edges model 1 200) (bm-resolve-edges model 2 200)
+    (assert-eq (bm-bb-kept model 0) 1 "a border-box root with a percentage inline padding keeps it")
+    (assert-eq (bm-flip-mode model 0) (wm-vertical-lr) "and is still laid out vertical-lr")
+    (assert-eq (bm-at model 0 (bm-inline-size)) 70 "its 100 less 5 + 5 + 10% of 200")
+    (assert-eq (bm-bb-kept model 1) 0 "a content-box sideways-lr root keeps nothing")
+    (assert-eq (bm-flip-mode model 1) (wm-sideways-lr) "and is laid out sideways-lr")
+    (assert-eq (bm-bb-kept model 2) 1 "a kept border-box box that is no flow root")
+    (assert-eq (bm-flip-mode model 2) -1 "is not one after its edges resolve")))

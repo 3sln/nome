@@ -629,7 +629,8 @@ final class Blocklayout {
         // (css-writing-modes-4 3.1: a block container whose `writing-mode`
         // differs from its parent's establishes an independent formatting
         // context; its block flow direction is its own): bits 8192, 16384
-        // and 32768 of the `box-sizing` cell hold the mode plus one.
+        // and 32768 of the `box-sizing` cell hold the mode plus one (D1936:
+        // theirs alone -- `bm-bb-kept`'s bit is 131072).
         int at = (box * bmStride()) + bmBorderBox();
         int flags = Port.cellsAt(model, at);
         Port.cellsSet(model, at, (flags - (flags & 57344)) + ((mode + 1) * 8192));
@@ -1325,7 +1326,7 @@ final class Blocklayout {
         // table, whose width its columns decide: `tl-place-widths` resolves
         // them against it), and so are a `border-box` box's inline ones: its
         // sizes took the edges off once (bit 1), so where an inline padding
-        // moves by d its converted inline sizes move by -d (bit 8192 marks
+        // moves by d its converted inline sizes move by -d (bit 131072 marks
         // such a box). Spent at once, as before, where that is not exact: a
         // conversion floored at nought, and the block paddings of a box whose
         // block sizes `bm-resolve-blocks` converts (`bm-bb-block-sized`).
@@ -1347,7 +1348,7 @@ final class Blocklayout {
         int bbblock = 0;
         int dvi = 0;
         int k = 0;
-        if (((flags0 & 1) == 1) || ((flags0 & 8192) == 8192)) {
+        if (((flags0 & 1) == 1) || ((flags0 & 131072) == 131072)) {
             bbblock = bmBbBlockSized(model, row, flags0);
         }
         // D1774: a box with no cold record has every percentage `auto`,
@@ -1425,7 +1426,7 @@ final class Blocklayout {
         }
         // D1862: a kept border-box box's converted inline sizes follow its
         // inline paddings.
-        if (((flags0 & 8192) == 8192) && ((old >= 0) && (dvi != 0))) {
+        if (((flags0 & 131072) == 131072) && ((old >= 0) && (dvi != 0))) {
             int pct = Tabledata.tdColdGet(model, row, bmInlinePct());
             int isz = Port.cellsAt(model, row + bmInlineSize());
             int lo = Tabledata.tdColdGet(model, row, bmMinInlineSize());
@@ -1514,7 +1515,7 @@ final class Blocklayout {
                 }
             }
             if (kept == 1) {
-                Port.cellsSet(model, row + bmBorderBox(), (flags - 1) + 8192);
+                Port.cellsSet(model, row + bmBorderBox(), (flags - 1) + 131072);
             } else {
                 Port.cellsSet(model, row + bmBorderBox(), flags - 1);
             }
@@ -1537,7 +1538,7 @@ final class Blocklayout {
         if (eav < 0) {
             return 0;
         }
-        if ((Port.cellsAt(model, (box * bmStride()) + bmBorderBox()) & 8192) == 8192) {
+        if ((Port.cellsAt(model, (box * bmStride()) + bmBorderBox()) & 131072) == 131072) {
             if (Sizing.szIsAuto(bmInlineOf(model, box)) == 0) {
                 pads = 0;
             }
@@ -1555,14 +1556,16 @@ final class Blocklayout {
     }
     public static int bmBbKept(Port.Cells model, int box) {
         // D1862: 1 where `border-box` box `box` keeps its inline paddings'
-        // percentages past its sizes' conversion (bit 8192).
+        // percentages past its sizes' conversion (bit 131072; D1936: it was
+        // 8192, the flip mode's low bit, so a `sideways-*` parallel flow root
+        // read as kept and a kept box as a `horizontal-tb` flip root).
         if (box < 0) {
             return 0;
         }
         if (box >= bmCount(model)) {
             return 0;
         }
-        if ((Port.cellsAt(model, (box * bmStride()) + bmBorderBox()) & 8192) == 8192) {
+        if ((Port.cellsAt(model, (box * bmStride()) + bmBorderBox()) & 131072) == 131072) {
             return 1;
         }
         return 0;

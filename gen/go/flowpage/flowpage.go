@@ -1513,7 +1513,7 @@ func fgRestoreFlags(boxes *port.Cells, marks *port.Cells, source *port.Cells, sn
 	marksV := marks.V
 	sourceV := source.V
 	// Box b's raw flags as `fg-restore` takes them: a table cell's and
-	// a kept item's (`marks`) inline-axis bits (1, 8192) the source's,
+	// a kept item's (`marks`) inline-axis bits (1, 131072) the source's,
 	// every other box's raw.
 	if (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItTableCell()) && (marksV[b] == 0) {
 		return flags
@@ -1525,7 +1525,7 @@ func fgRestoreFlags(boxes *port.Cells, marks *port.Cells, source *port.Cells, sn
 		return flags
 	}
 	var src int32 = sourceV[(b*blocklayout.BmStride())+blocklayout.BmBorderBox()]
-	return (flags - (flags & 8193)) + (src & 8193)
+	return (flags - (flags & 131073)) + (src & 131073)
 }
 
 func fgRestore(raw *port.Cells, source *port.Cells, boxes *port.Cells, marks *port.Cells, out *port.Cells) int32 {

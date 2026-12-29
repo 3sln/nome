@@ -1193,18 +1193,18 @@
 ;; that is not laid out by the table pass again (`fg-rewidth-restored`) the
 ;; restored `width: 50%` resolved against the cell's own column: 115px of a
 ;; 231px column. So a non-orthogonal cell takes the source's inline-axis
-;; flags (bit 1, the pending conversion, and bit 8192, its kept paddings)
+;; flags (bit 1, the pending conversion, and bit 131072, its kept paddings)
 ;; and nothing of its inline style is restored: both flows give it the
 ;; column's width. Its block axis is restored as before.
 (defn ^I32 fg-restore-flags [^Cells boxes ^Cells marks ^Cells source ^I32 sn ^I32 b ^I32 flags]
   (comment "Box b's raw flags as `fg-restore` takes them: a table cell's and")
-  (comment "a kept item's (`marks`) inline-axis bits (1, 8192) the source's,")
+  (comment "a kept item's (`marks`) inline-axis bits (1, 131072) the source's,")
   (comment "every other box's raw.")
   (if (and (!= (bx-at boxes b (bf-inner)) (it-table-cell)) (== (cells-at marks b) 0)) (return flags))
   (if (== (fg-in-model b sn) 0) (return flags))
   (if (>= (bm-ortho-mode source b) 0) (return flags))
   (let [^I32 src (cells-at source (+ (* b (bm-stride)) (bm-border-box)))]
-    (return (+ (- flags (bit-and flags 8193)) (bit-and src 8193)))))
+    (return (+ (- flags (bit-and flags 131073)) (bit-and src 131073)))))
 
 (defn ^I32 fg-restore [^Cells raw ^Cells source ^Cells boxes ^Cells marks ^:mut ^Cells out]
   (fg-copy source out)

@@ -1398,7 +1398,7 @@ pub(crate) fn fg_round_bits() -> i32 {
 }
 pub(crate) fn fg_restore_flags(boxes: &mut crate::port::Cells, marks: &mut crate::port::Cells, source: &mut crate::port::Cells, sn: i32, b: i32, flags: i32) -> i32 {
     // Box b's raw flags as `fg-restore` takes them: a table cell's and
-    // a kept item's (`marks`) inline-axis bits (1, 8192) the source's,
+    // a kept item's (`marks`) inline-axis bits (1, 131072) the source's,
     // every other box's raw.
     if (bx_at(boxes, b, bf_inner()) != it_table_cell()) && (crate::port::cells_at(marks, b) == 0) {
         return flags;
@@ -1410,7 +1410,7 @@ pub(crate) fn fg_restore_flags(boxes: &mut crate::port::Cells, marks: &mut crate
         return flags;
     }
     let src: i32 = crate::port::cells_at(source, (b * bm_stride()) + bm_border_box());
-    return (flags - (flags & 8193)) + (src & 8193);
+    return (flags - (flags & 131073)) + (src & 131073);
 }
 pub(crate) fn fg_restore(raw: &mut crate::port::Cells, source: &mut crate::port::Cells, boxes: &mut crate::port::Cells, marks: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     fg_copy(source, out);

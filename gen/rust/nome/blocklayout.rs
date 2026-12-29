@@ -652,7 +652,8 @@ pub fn bm_set_flip(mut model: &mut crate::port::Cells, r#box: i32, mode: i32) ->
     // (css-writing-modes-4 3.1: a block container whose `writing-mode`
     // differs from its parent's establishes an independent formatting
     // context; its block flow direction is its own): bits 8192, 16384
-    // and 32768 of the `box-sizing` cell hold the mode plus one.
+    // and 32768 of the `box-sizing` cell hold the mode plus one (D1936:
+    // theirs alone -- `bm-bb-kept`'s bit is 131072).
     let at: i32 = (r#box * bm_stride()) + bm_border_box();
     let flags: i32 = crate::port::cells_at(model, at);
     crate::port::cells_set(model, at, (flags - (flags & 57344)) + ((mode + 1) * 8192));
@@ -1348,7 +1349,7 @@ pub fn bm_resolve_edges_in(mut model: &mut crate::port::Cells, r#box: i32, avail
     // table, whose width its columns decide: `tl-place-widths` resolves
     // them against it), and so are a `border-box` box's inline ones: its
     // sizes took the edges off once (bit 1), so where an inline padding
-    // moves by d its converted inline sizes move by -d (bit 8192 marks
+    // moves by d its converted inline sizes move by -d (bit 131072 marks
     // such a box). Spent at once, as before, where that is not exact: a
     // conversion floored at nought, and the block paddings of a box whose
     // block sizes `bm-resolve-blocks` converts (`bm-bb-block-sized`).
@@ -1370,7 +1371,7 @@ pub fn bm_resolve_edges_in(mut model: &mut crate::port::Cells, r#box: i32, avail
     let mut bbblock: i32 = 0;
     let mut dvi: i32 = 0;
     let mut k: i32 = 0;
-    if ((flags0 & 1) == 1) || ((flags0 & 8192) == 8192) {
+    if ((flags0 & 1) == 1) || ((flags0 & 131072) == 131072) {
         bbblock = bm_bb_block_sized(model, row, flags0);
     }
     // D1774: a box with no cold record has every percentage `auto`,
@@ -1448,7 +1449,7 @@ pub fn bm_resolve_edges_in(mut model: &mut crate::port::Cells, r#box: i32, avail
     }
     // D1862: a kept border-box box's converted inline sizes follow its
     // inline paddings.
-    if ((flags0 & 8192) == 8192) && ((old >= 0) && (dvi != 0)) {
+    if ((flags0 & 131072) == 131072) && ((old >= 0) && (dvi != 0)) {
         let pct: i32 = td_cold_get(model, row, bm_inline_pct());
         let isz: i32 = crate::port::cells_at(model, row + bm_inline_size());
         let lo: i32 = td_cold_get(model, row, bm_min_inline_size());
@@ -1537,7 +1538,7 @@ pub fn bm_resolve_edges_in(mut model: &mut crate::port::Cells, r#box: i32, avail
             }
         }
         if kept == 1 {
-            crate::port::cells_set(model, row + bm_border_box(), (flags - 1) + 8192);
+            crate::port::cells_set(model, row + bm_border_box(), (flags - 1) + 131072);
         } else {
             crate::port::cells_set(model, row + bm_border_box(), flags - 1);
         }
@@ -1560,7 +1561,7 @@ pub fn bm_kept_inline_pct(model: &mut crate::port::Cells, r#box: i32, margins: i
     if eav < 0 {
         return 0;
     }
-    if (crate::port::cells_at(model, (r#box * bm_stride()) + bm_border_box()) & 8192) == 8192 {
+    if (crate::port::cells_at(model, (r#box * bm_stride()) + bm_border_box()) & 131072) == 131072 {
         if sz_is_auto(bm_inline_of(model, r#box)) == 0 {
             pads = 0;
         }
@@ -1578,14 +1579,16 @@ pub fn bm_kept_inline_pct(model: &mut crate::port::Cells, r#box: i32, margins: i
 }
 pub fn bm_bb_kept(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     // D1862: 1 where `border-box` box `box` keeps its inline paddings'
-    // percentages past its sizes' conversion (bit 8192).
+    // percentages past its sizes' conversion (bit 131072; D1936: it was
+    // 8192, the flip mode's low bit, so a `sideways-*` parallel flow root
+    // read as kept and a kept box as a `horizontal-tb` flip root).
     if r#box < 0 {
         return 0;
     }
     if r#box >= bm_count(model) {
         return 0;
     }
-    if (crate::port::cells_at(model, (r#box * bm_stride()) + bm_border_box()) & 8192) == 8192 {
+    if (crate::port::cells_at(model, (r#box * bm_stride()) + bm_border_box()) & 131072) == 131072 {
         return 1;
     }
     return 0;
