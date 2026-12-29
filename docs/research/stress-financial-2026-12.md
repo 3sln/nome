@@ -19,6 +19,15 @@ flat from 10 to 4,178 pages (0.33 to 0.27 G). Go's are flat too (0.43 to
 `tl-part-ws`, the collapsed-border resolution (ST2). Rust CPU at 2,000 rows
 goes from 117 s to 23 s, and Go from 241 s to 25 s. §9 has the curves.
 
+**Update, D1942 (2026-12-29, §19).** On the default windowed eager route,
+`--pages 50000` (75,758 pages) renders in 898 s of CPU on Rust with a
+1,672 MiB live peak, and in 1,633 s on Go. `--pages 100000` (151,503 pages,
+a 1.93 GB PDF; past the default `pages` limit of 100,000) takes 1,883 s on
+Rust with 3,471 MiB live, and 3,407 s on Go. That is ~0.024 MB a page and
+80-84 pages a CPU second on Rust. Rust and Go write the same file at each
+size. The `--widths declared` form is not windowed at scale: its footer totals
+squeeze the table (parking lot).
+
 ## 0. Result, prominently
 
 **nome cannot render this document at 20,000 pages, or at 1,000 pages, as one
@@ -1564,3 +1573,146 @@ is not traced (its unit test below measures the two equal on the heap).
 * `pulltest`'s case laws: an upper-case frame admitted, and an upper-case head
   or rest that `pl-safe` refuses, refused. A fold dropped from the `<tbody>`
   scan, or from `pl-safe-in`, turns `bb unit` red on every host.
+
+## 19. ST7's remaining runs on current main (D1942, 2026-12-29)
+
+This section runs what §17.4 left, and re-measures the Rust windowed route,
+on main `db425ff00`. That is after D1902's held pages, D1914's held store,
+EW10's cascade batches (D1912) and EW7/EW8 (D1918-D1935). The probes are
+§18's: D1910's Rust probe (counting allocator plus the 20 ms heap + mapped
+sampler, the *live* column) and D1894's Go probe (`GOGC=20`, live heap
+sampled every 5 ms). The scripts are D1914's, and the queue is D1901's with
+a 10 GiB disk floor. One render ran at a time, each PDF streamed into a
+hasher. RSS stops were 12 GB whole and 20 GB windowed, and no run reached
+one. `/` stayed at 166-179 GiB free. Scripts and raw lines are in
+[data/d1942](data/d1942/). The machine was loaded (load 5-65 for most runs,
+and 400+ during the last Go run), so ratios below are by retired
+instructions. Wall times are in the table.
+
+### 19.1 Measurements
+
+| Request | Widths | Host | Route | Pages | CPU s | Wall s | ms/page | Pages/CPU-s | Instr G/page | Live MiB | Live MB/page | Footprint MiB | Max RSS MiB | SHA-256 |
+|---:|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 20,000 | auto | Rust | windowed | 30,312 | 369.1 | 406 | 12.2 | 82 | 0.177 | 683.9 | 0.024 | 684 | 723 | `d7dc510fbe7b8f2a` |
+| 50,000 | auto | Rust | windowed | 75,758 | 897.9 | 903 | 11.9 | 84 | 0.177 | 1,672.0 | 0.023 | 1,673 | 1,710 | `58114521b20984fd` |
+| 50,000 | auto | Go | windowed | 75,758 | 1,632.6 | 1,718 | 21.6 | 46 | 0.335 | 2,018.1 | 0.028 | 2,473 | 2,543 | `58114521b20984fd` |
+| 100,000 | auto | Rust | windowed | 151,503 | 1,882.7 | 5,519 | 12.4 | 80 | 0.179 | 3,471.1 | 0.024 | 3,348 | 2,305 | `a5a4c1badbd05545` |
+| 100,000 | auto | Go | windowed | 151,503 | 3,407.3 | 5,298 | 22.5 | 44 | 0.338 | 4,041.6 | 0.028 | 4,624 | 2,469 | `a5a4c1badbd05545` |
+| 10,000 | fixed | Rust | windowed | 8,752 | 129.8 | 154 | 14.8 | 67 | 0.206 | 302.4 | 0.036 | 313 | 348 | `2f82140a140fb9bd` |
+| 10,000 | fixed | Rust | whole | 8,752 | 130.3 | 156 | 14.9 | 67 | 0.189 | 3,516.3 | 0.421 | 2,775 | 4,246 | `2f82140a140fb9bd` |
+| 10,000 | fixed | Go | windowed | 8,752 | 226.5 | 239 | 25.9 | 39 | 0.393 | 381.9 | 0.046 | 466 | 492 | `2f82140a140fb9bd` |
+| 10,000 | declared | Rust | windowed (declined, §19.3) | 12,810 | 180.8 | 190 | 14.1 | 71 | 0.177 | 3,670.6 | 0.300 | 3,175 | 4,452 | `90ce1e221b65db7f` |
+| 10,000 | declared | Rust | whole | 12,810 | 132.2 | 147 | 10.3 | 97 | 0.135 | 3,670.5 | 0.300 | 2,797 | 4,198 | `90ce1e221b65db7f` |
+| 10,000 | declared | Go | windowed (declined) | 12,810 | 297.3 | 330 | 23.2 | 43 | 0.325 | 4,483.7 | 0.367 | 4,946 | 6,163 | `90ce1e221b65db7f` |
+
+**Hashes.** Every route of a size wrote one file. Windowed = whole, Rust = Go.
+The 30,312- and 75,758-page hashes are §17's (`d7dc510f…`, D1786's; `58114521…`).
+The 151,503-page file is new: `a5a4c1ba…`, 1,930,707,550 bytes, the same from
+Rust and Go. The known-width forms have new hashes, because D1930 changed the
+declared Description to 25mm and D1931 changed what a cell's `width` means.
+No mismatch was found.
+
+**The pages limit.** `--pages 100000` writes 151,503 pages, over the default
+`pages` limit (100,000). The first attempts were refused: Go said "the pages
+limit is 100000 and this document reached 100053" after 2,943.4 s of CPU.
+Rust's probe printed only `ok=false` after 1,340.9 s and 0 bytes. With
+`NOME_LIMIT_PAGES=1000000` it completed, so Rust's refusal was inferred to
+be the same limit; its error text was not captured. The rows above are the
+reruns with the limit raised. This is the limit working as designed, not a
+defect. The refusal does come late, though: two thirds of the CPU is spent
+before the 100,001st page is made. The raw lines are marked `x-limit-`.
+
+### 19.2 Against the earlier runs
+
+| Pages | Host | Run | CPU s | Instr G | Live MiB | Footprint MiB |
+|---:|---|---|---:|---:|---:|---:|
+| 30,312 | Rust | D1901 (before held pages) | 647.0 | ~7,820 | 253.2 | 282 |
+| 30,312 | Rust | D1914 | 491.1 | 5,352.3 | 683.8 | 683 |
+| 30,312 | Rust | **D1942** | 369.1 | 5,376.0 | 683.9 | 684 |
+| 75,758 | Rust | D1901 | 1,734.3 | ~19,470 | 626.0 | 661 |
+| 75,758 | Rust | D1914 | 1,212.2 | 13,401.1 | 1,682.1 | 1,674 |
+| 75,758 | Rust | **D1942** | 897.9 | 13,446.0 | 1,672.0 | 1,673 |
+
+* **EW7, EW8 and EW10 left the ledger where D1914 put it.** The instructions
+  are +0.4% / +0.3% and the live peak is the same within 0.6%. CPU seconds
+  are lower than D1914's because the load was lower, not because of the code.
+  Against D1901, held pages still buy -31% instructions for 2.7x the live
+  peak.
+* **Per row the cost is flat to 151,503 pages.** Rust windowed spends 13.9,
+  13.9 and 14.0 M instructions a row at 386,800, 966,998 and ~1,934,000
+  rows (12.8 rows a page). Go spends 26.3 M at 75,758 and 151,503 pages
+  (1.89x Rust). On the automatic ledger the windowed route now costs ~1.56x
+  D1901's whole path (5,376 G against ~3,455 G at 30,312 pages). D1894
+  projected ~1.5x for held pages.
+* **Live memory is linear in pages and is the held store.** The Rust
+  windowed live peak is 0.023-0.024 MB a page at 30,312, 75,758 and 151,503
+  pages: 683.9, 1,672.0 and 3,471.1 MiB. The mapped arenas account for
+  2,879.9 MiB of it at 151,503 pages, ~0.020 MB a page, which is the held
+  pages kept for `counter(pages)` until the last window. The heap peak is the
+  source plus ~21 MiB (596.8 MiB for a 575.9 MiB source). Go holds the
+  same on its heap at 0.028 MB a page. That is 4x under 0.1 MB a page, but
+  it is no longer flat: at this rate a 1,000,000-page ledger would hold
+  ~22 GiB. D1914 already lists the spill (`the held pages on the embedder's
+  spill when it gives one`) as the lever.
+* **RSS under the live peak at 151,503 pages.** Rust's max RSS (2,305 MiB)
+  and Go's (2,469) are below their live peaks (3,471 / 4,042). That run met
+  load 38-430 and macOS compressed resident pages. The footprint column,
+  which counts compressed memory, is the one to read there: 3,348 / 4,624
+  MiB. This is inferred from the two columns and was not traced.
+
+### 19.3 The known-width forms
+
+* **`--widths fixed`: windowed at whole's cost.** Since held pages a fixed
+  table is read once, with no measure and no count pass, so windowed is
+  1.09x whole's instructions (1,805.7 G against 1,656.0). The CPU seconds
+  are equal (129.8 / 130.3) and the live peak is 11.6x lower (302.4 against
+  3,516.3 MiB). D1894 measured 1.83-1.86x at ~2,000 pages before held pages,
+  and §15.5 projected ~1.0x. Go windowed takes 226.5 s and 381.9 MiB.
+* **`--widths declared`: the windows decline at this size (parking lot).**
+  The Rust windowed row holds whole's live peak (3,670.6 MiB, no window
+  sample lines), and costs 1.31x whole's instructions. That is one declined
+  window plus the whole render. Go is the same (4,483.7 MiB). A probe with
+  an `eprintln!` at each `eager_decline` ([builddiag.sh](data/d1942/builddiag.sh))
+  shows each one at the check after the first window's projection, with
+  `pl-reason` 4 (`pl-layout-feedback`), phase 2 and `pl-known` 2 (declared
+  widths). That is D1931's `tl-squeezed` decline in `pj-run`: the table is
+  squeezed below its max-content width. The windows admit the declared form
+  at 200 pages and decline it at 500, 1,000, 2,000 and 10,000. The repeated
+  footer's totals grow with the row count: an 11-digit `46,032,033,934` at
+  500 pages, against the 10-digit `5,086,002,348` at 200. They outgrow the
+  17mm amount columns, so the table's max-content passes the A4 landscape
+  page again. With the footer totals replaced by `1`, the 500-page declared
+  form windows (10 windows, no decline). So D1930's 25mm Description fits
+  only small ledgers. The engine follows D1931's rule here (a squeezed table
+  declines). It is the bench form that no longer measures declared widths at
+  scale. The fix belongs in `financial.py`: declared widths that hold the
+  largest footer total at every size, or a narrower footer. This was not
+  changed here (measurement only).
+
+### 19.4 Against the targets
+
+| Pages | Route | Live MB/page (Rust / Go) | Pages/CPU-s (Rust / Go) | Short of 1k pages/s |
+|---:|---|---:|---:|---|
+| 30,312 | windowed | 0.024 / — | 82 / — | 12x |
+| 75,758 | windowed | 0.023 / 0.028 | 84 / 46 | 12x / 22x |
+| 151,503 | windowed | 0.024 / 0.028 | 80 / 44 | 12x / 23x |
+| 8,752 (fixed) | windowed | 0.036 / 0.046 | 67 / 39 | 15x / 26x |
+
+* **0.1 MB a page:** met at every size on both hosts (4x under). Since D1902
+  it is linear (the held store), not flat.
+* **1k pages a CPU second:** missed by 12x on Rust and 22-23x on Go. The rest
+  needs per-page work (~14 M instructions a row, ~180 M a page) and
+  per-window parallelism (§17.5 lever 3).
+
+### 19.5 What ST7 has now
+
+ST7's request, `financial.py --pages 20000` and 50,000 after ST1-ST4, has run
+on every route of the eager ledger (D1901, D1910, D1914, this section). Both
+hosts, windowed and whole where whole fits, the CLI, and one SHA-256 a size.
+This section adds `--pages 100000` (151,503 pages) on both hosts and the
+known-width forms. Still not run: the owner's 2026-12-15 addition, lazy (BG
+generator / declarative shadow host) against eager at 50,000 pages. The DSD
+form is not taken by the eager windows: a 500-page `--shadow dsd` ledger
+rendered whole, with no window samples and no decline line. Its whole render
+at 75,758 pages projects past the 12 GB stop (Rust whole ~17.8 GB, §17.2). It
+waits for lazy windows over a shadow host.

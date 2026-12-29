@@ -1,0 +1,3 @@
+run l100000-auto rust win $S/in/l100000-auto.html
+run l100000-auto go win $S/in/l100000-auto.html
+del $S/in/l100000-auto.html

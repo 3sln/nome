@@ -1,0 +1,27 @@
+08:46:29 job 1 done: gen 50000 auto
+09:01:34 job 2 done: run l50000-auto rust win $S/in/l50000-auto.html
+09:30:13 job 3 done: run l50000-auto go win $S/in/l50000-auto.html
+09:30:13 job 4 done: del $S/in/l50000-auto.html
+09:30:18 job 5 done: gen 20000 auto
+09:37:06 job 6 done: run l20000-auto rust win $S/in/l20000-auto.html
+09:37:06 job 7 done: del $S/in/l20000-auto.html
+09:37:10 job 8 done: gen 10000 fixed
+09:39:46 job 9 done: run l10000-fixed rust win $S/in/l10000-fixed.html
+09:42:23 job 10 done: run l10000-fixed rust whole $S/in/l10000-fixed.html
+09:46:24 job 11 done: run l10000-fixed go win $S/in/l10000-fixed.html
+09:46:24 job 12 done: del $S/in/l10000-fixed.html
+09:46:26 job 13 done: gen 10000 declared
+09:49:38 job 14 done: run l10000-declared rust win $S/in/l10000-declared.html
+09:52:07 job 15 done: run l10000-declared rust whole $S/in/l10000-declared.html
+09:57:37 job 16 done: run l10000-declared go win $S/in/l10000-declared.html
+09:57:37 job 17 done: del $S/in/l10000-declared.html
+09:58:04 job 18 done: gen 100000 auto
+10:30:15 job 19 done: run l100000-auto rust win $S/in/l100000-auto.html
+12:12:26 job 20 done: run l100000-auto go win $S/in/l100000-auto.html
+12:13:08 job 21 done: run l100000-auto rust win $S/in/l100000-auto.html
+stopped at 22
+queue end at 22
+13:45:19 job 1 done: run l100000-auto rust win $S/in/l100000-auto.html
+15:13:39 job 2 done: run l100000-auto go win $S/in/l100000-auto.html
+15:13:39 job 3 done: del $S/in/l100000-auto.html
+queue end at 4
