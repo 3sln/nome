@@ -516,6 +516,64 @@ def variant(name, units):
                 " .b::after{content:' ' target-text(attr(href), content(before))}"
                 " .p::after{content:' p. ' target-counter(attr(href), page)}")
         return doc(head, "".join(out))
+    # EW8 (D1944): `target-text()` of elements in other windows, far before and
+    # after the reference: a heading's own text, its `::before` (a counter)
+    # and `::after`, and `content(first-letter)` (nothing, as the whole
+    # render writes); some headings hold a page reference, so a carried text
+    # changes as the pages settle. `-spine-refused`: the text of the spine,
+    # whose content no window holds whole, is declined. `-plain`: the same
+    # with no page reference anywhere, so the texts alone decide how many
+    # count passes run (a reference to a heading the window before laid out
+    # is known only from the second pass's record).
+    if name in ("target-text-far", "target-text-spine-refused", "target-text-plain"):
+        plain = name == "target-text-plain"
+        out = []
+        for i in range(units):
+            refs = ""
+            if i % 4 == 1:
+                to = ((i * 53 + 7) % units) // 3 * 3
+                refs = (" <a class=t href='#h%d'>see</a> <a class=b href='#h%d'>and</a>"
+                        " <a class=a href='#h%d'>then</a> <a class=f href='#h%d'>or</a>" % (to, to, to, to))
+            if i % 3 == 0:
+                inner = words(i * 3, 2 + i % 4)
+                if i % 9 == 6 and not plain:
+                    inner += " <a class=p href='#u%d'>at</a>" % ((i * 31 + 5) % units)
+                out.append("<div id=u%d><h3 id=h%d style='margin:0'>%s</h3>%s%s %s</div>\n"
+                           % (i, i, inner, words(i, 25 + i % 35), refs, words(i + 2, 5)))
+            else:
+                out.append("<div id=u%d>%s%s</div>\n" % (i, words(i, 20 + i % 50), refs))
+        if name == "target-text-spine-refused":
+            out.append("<div>the whole: <a class=t href='#main'>all</a></div>\n")
+        head = (PAGE_NUM + " body{margin:0} div{font:10pt serif} h3{bookmark-level:none}"
+                " h3::before{content:'S' counter(u) ' '} h3::after{content:' [' attr(id) ']'}"
+                " div{counter-increment:u}"
+                " .t::after{content:' \\201C' target-text(attr(href)) '\\201D'}"
+                " .b::after{content:' ' target-text(attr(href), content(before))}"
+                " .a::after{content:' ' target-text(attr(href), content(after))}"
+                " .f::after{content:' <' target-text(attr(href), content(first-letter)) '>'}"
+                " .p::after{content:' p. ' target-counter(attr(href), page)}")
+        return doc(head, "<div class=main id=main>" + "".join(out) + "</div>")
+    # EW8 (D1945): page contexts that reset and increment the `page` counter --
+    # `:first` resets it, a named page increments it by two, an appendix page
+    # resets it to 100 -- read in the margins and by page references in
+    # other windows, so a window's counter is carried in and a reference
+    # reads the counter on the target's page, not its place.
+    if name == "target-paged":
+        out = []
+        for i in range(units):
+            cls = ["", "c", "a"][(i // 11) % 3]
+            ref = ""
+            if i % 6 == 2:
+                to = (i * 41 + 13) % units
+                ref = " <a class=p href='#u%d'>%s</a>" % (to, words(i + 3, 2))
+            out.append("<div id=u%d class='%s'>%s%s</div>\n" % (i, cls, words(i, 30 + i % 60), ref))
+        head = ("@page { size: A5; margin: 15mm; @bottom-right { content: counter(page) } }"
+                " @page :first { counter-reset: page 3 }"
+                " @page chap { counter-increment: page 2; @top-center { content: 'chapter ' counter(page, upper-roman) } }"
+                " @page app { counter-reset: page 100; @bottom-left { content: 'appendix' } }"
+                " .c { page: chap } .a { page: app } body{margin:0} div{font:10pt serif}"
+                " .p::after{content:' (p. ' target-counter(attr(href), page) ')'}")
+        return doc(head, "".join(out))
     raise SystemExit("blockdoc: unknown variant " + name)
 
 
@@ -524,7 +582,7 @@ VARIANTS = ["div", "div-page", "div-total", "div-glyph", "div-end-margin", "p", 
             "long-links", "floats", "floats-tall", "floats-aside", "named", "sides", "nth", "groups",
             "footnotes", "footnotes-full", "footnotes-reset", "footnotes-first", "footnotes-policy",
             "footnotes-pages", "pfloat", "pfloat-defer-refused", "pfloat-links", "pfloat-notes",
-            "target-toc", "target-text"]
+            "target-toc", "target-text", "target-text-far", "target-text-spine-refused", "target-text-plain", "target-paged"]
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in VARIANTS:

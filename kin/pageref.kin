@@ -51,8 +51,7 @@
             [nome.xref :refer [xr-is-placeholder xr-fn-at xr-fn-counter
                                xr-fn-counters xr-fn-text xr-arg-at
                                xr-style-at xr-which-at xr-index xr-index-resolve]]
-            [nome.counters :refer [ct-page-value ct-pages-value ct-pg-count
-                                   ct-pg-has-reset ct-pg-has-increment]]
+            [nome.counters :refer [ct-page-value ct-pages-value]]
             [nome.counterstyle :refer [cs-predefined cs-text cs-name-none]]
             [nome.counterdata :refer [cr-lookup cr-scope]]
             [nome.generated :refer [gn-names-footnote gn-counter-style]]
@@ -226,14 +225,37 @@
 ;; `fwd`: a head of `xp-fwd-head` cells -- 0 on (1), 1 the page total the last
 ;; pass gave (0 before one has), 2 R the resident document's nodes, 3 the passes
 ;; checked, 4 W the window's kept nodes, 5 whether a window read the total, 6
-;; the pass's own total (its last window's), 7 nought -- then T in, T out (a document page a resident node, -1 none)
+;; the pass's own total (its last window's), 7 nought -- then T in, T out
 ;; and the read marks (1 where a window read T in), R cells each, then the
 ;; window's kept nodes (`ews-kept`: its node w is resident node kept[w],
-;; ascending). `fids` is the resident document's id index (`xr-index`), which
-;; resolves a URL to the element the whole render would, whatever window holds
-;; it; the attribute and text arenas are the resident's in every window.
+;; ascending), then the text region. `fids` is the resident document's id
+;; index (`xr-index`), which resolves a URL to the element the whole render
+;; would, whatever window holds it; the attribute and text arenas are the
+;; resident's in every window.
+;;
+;; EW8 (D1945): T IN AND T OUT HOLD THE `page` COUNTER'S VALUE on the
+;; target's page, not the page's place (`xp-fwd-none` where none is known):
+;; the counter is a fold over every page before the target's
+;; (`ct-page-value`), which the window that commits the target's page alone
+;; can give, its page counters carried in (`mg-page-counter-base`). Where no
+;; page context resets or increments `page` the value is the document page
+;; plus one, what D1932 wrote from the page. A reference's text is a function
+;; of the value, so the passes settle on the values.
+;;
+;; EW8 (D1944): AND THE TARGETS' TEXT. `target-text()` of an element another
+;; window holds is carried as a page is: the window that holds the target
+;; records its text (T out, `xp-fwd-texts`), and every window writes the text
+;; the pass before gave (T in), the passes settling on texts too. The text
+;; region, carried from window to window (`xp-fwd-window`): C, the resident
+;; spine and its ancestors (C cells: an element whose content more than one
+;; window holds, `xp-fwd-spans`); E, then E entries of six cells -- the key
+;; (resident node times 3 plus `ss-text` 0, `ss-before` 1 or `ss-after` 2),
+;; the read mark, T in's start and length, T out's start and length (a
+;; length -1 none, a start counted from the pool) -- then the pool, the
+;; texts' code points.
 
 (defn ^:pub ^I32 xp-fwd-head [] (return 8))
+(defn ^:pub ^I32 xp-fwd-none [] (return -2147483647))
 
 (defn ^:pub ^I32 xp-fwd-on [^Cells fwd]
   (if (< (cells-len fwd) (xp-fwd-head)) (return 0))
@@ -242,46 +264,145 @@
 (defn ^I32 xp-fwd-r [^Cells fwd] (return (cells-at fwd 2)))
 
 (defn ^:pub ^I32 xp-fwd-open [^:mut ^Cells fwd ^:mut ^Cells fids ^Cells nodes
-                              ^Cells attrs ^Cells text ^I32 root]
-  (comment "The table for a render whose resident document is `nodes`: no")
-  (comment "fact known, nothing read, no window yet. Answers R.")
-  (let [^I32 n (node-count nodes)]
+                              ^Cells attrs ^Cells text ^I32 root ^I32 spine]
+  (comment "The table for a render whose resident document is `nodes` and")
+  (comment "whose units are resident node `spine`'s children: no fact known,")
+  (comment "nothing read, no window yet. Answers R.")
+  (let [^I32 n (node-count nodes) ^Cells chain (new-cells) ^:mut ^I32 up spine]
     (cells-drop fwd 0)
     (cells-fill fwd (xp-fwd-head) 0)
     (cells-set fwd 0 1)
     (cells-set fwd 2 n)
-    (cells-fill fwd (* 2 n) -1)
+    (cells-fill fwd (* 2 n) (xp-fwd-none))
     (cells-fill fwd n 0)
+    (comment "D1944: the text region, after the (no) kept nodes.")
+    (while (and (>= up 0) (< up n))
+      (do (cells-push chain up) (set up (node-at nodes up (nf-parent)))))
+    (cells-push fwd (cells-len chain))
+    (cells-append fwd chain 0 (cells-len chain))
+    (cells-push fwd 0)
     (xr-index nodes attrs text root fids)
     (return n)))
 
-(defn ^:pub ^I32 xp-fwd-window [^:mut ^Cells fwd ^Cells kept]
-  (comment "The next window's kept nodes, in place of the last one's.")
+(defn ^I32 xp-fwd-tb [^Cells fwd]
+  (return (+ (+ (xp-fwd-head) (* 3 (xp-fwd-r fwd))) (cells-at fwd 4))))
+
+(defn ^I32 xp-fwd-ecell [^Cells fwd]
+  (comment "Where E is.")
+  (let [^I32 tb (xp-fwd-tb fwd)]
+    (return (+ (+ tb 1) (cells-at fwd tb)))))
+
+(defn ^I32 xp-fwd-dir [^Cells fwd] (return (+ (xp-fwd-ecell fwd) 1)))
+
+(defn ^I32 xp-fwd-pool [^Cells fwd]
+  (let [^I32 ec (xp-fwd-ecell fwd)]
+    (return (+ (+ ec 1) (* 6 (cells-at fwd ec))))))
+
+(defn ^:pub ^I32 xp-fwd-text-count [^Cells fwd]
   (if (== (xp-fwd-on fwd) 0) (return 0))
-  (let [^I32 n (xp-fwd-r fwd) ^I32 base (+ (xp-fwd-head) (* 3 n)) ^I32 w (cells-len kept)]
+  (let [^I32 ec (xp-fwd-ecell fwd)] (return (cells-at fwd ec))))
+
+(defn ^:pub ^I32 xp-fwd-spans [^Cells fwd ^I32 r]
+  (comment "D1944: 1 when resident node r is the spine or an ancestor of it:")
+  (comment "its content is more than one window's, so no window holds its text.")
+  (if (or (== (xp-fwd-on fwd) 0) (< r 0)) (return 0))
+  (let [^I32 tb (xp-fwd-tb fwd) ^I32 c (cells-at fwd tb) ^:mut ^I32 i 0]
+    (while (< i c)
+      (do (if (== (cells-at fwd (+ (+ tb 1) i)) r) (return 1))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 xp-fwd-window [^:mut ^Cells fwd ^Cells kept]
+  (comment "The next window's kept nodes, in place of the last one's; the")
+  (comment "text region after them is carried.")
+  (if (== (xp-fwd-on fwd) 0) (return 0))
+  (let [^I32 n (xp-fwd-r fwd) ^I32 base (+ (xp-fwd-head) (* 3 n)) ^I32 w (cells-len kept)
+        ^I32 tb (xp-fwd-tb fwd) ^Cells region (new-cells)]
+    (cells-append region fwd tb (- (cells-len fwd) tb))
     (cells-drop fwd base)
     (cells-append fwd kept 0 w)
     (cells-set fwd 4 w)
+    (cells-append fwd region 0 (cells-len region))
     (return w)))
 
 (defn ^:pub ^I32 xp-fwd-pass [^:mut ^Cells fwd]
   (comment "A pass begins: nothing recorded yet.")
   (if (== (xp-fwd-on fwd) 0) (return 0))
-  (let [^I32 r (xp-fwd-r fwd) ^I32 at (+ (xp-fwd-head) r) ^:mut ^I32 i 0]
+  (let [^I32 r (xp-fwd-r fwd) ^I32 at (+ (xp-fwd-head) r) ^:mut ^I32 i 0
+        ^I32 dir (xp-fwd-dir fwd) ^I32 e (xp-fwd-text-count fwd) ^:mut ^I32 k 0]
     (while (< i r)
-      (do (cells-set fwd (+ at i) -1) (set i (+ i 1))))
+      (do (cells-set fwd (+ at i) (xp-fwd-none)) (set i (+ i 1))))
+    (while (< k e)
+      (do (cells-set fwd (+ (+ dir (* 6 k)) 5) -1) (set k (+ k 1))))
     (return r)))
 
+(defn ^I32 xp-fwd-text-find [^Cells fwd ^I32 key]
+  (let [^I32 dir (xp-fwd-dir fwd) ^I32 e (xp-fwd-text-count fwd) ^:mut ^I32 k 0]
+    (while (< k e)
+      (do (if (== (cells-at fwd (+ dir (* 6 k))) key) (return k))
+          (set k (+ k 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 xp-fwd-text-read [^:mut ^Cells fwd ^I32 r ^I32 which]
+  (comment "D1944: a window reads the text of resident node r (`which` the")
+  (comment "element's own, its `::before` or its `::after`): the entry, added")
+  (comment "where there is none, and marked read. Answers the entry.")
+  (let [^I32 key (+ (* r 3) which) ^:mut ^I32 k (xp-fwd-text-find fwd key)]
+    (if (< k 0)
+      (let [^I32 pool (xp-fwd-pool fwd) ^I32 ec (xp-fwd-ecell fwd) ^Cells tail (new-cells)]
+        (set k (cells-at fwd ec))
+        (cells-append tail fwd pool (- (cells-len fwd) pool))
+        (cells-drop fwd pool)
+        (cells-push fwd key) (cells-push fwd 0) (cells-push fwd 0) (cells-push fwd -1)
+        (cells-push fwd 0) (cells-push fwd -1)
+        (cells-set fwd ec (+ k 1))
+        (cells-append fwd tail 0 (cells-len tail))))
+    (let [^I32 dr (+ (xp-fwd-dir fwd) (* 6 k))] (cells-set fwd (+ dr 1) 1))
+    (return k)))
+
+(defn ^:pub ^I32 xp-fwd-text-in [^Cells fwd ^I32 r ^I32 which ^:mut ^Cells cps]
+  (comment "D1944: T in's text of resident node r onto `cps` (nothing where")
+  (comment "none is known). Answers its length, -1 none.")
+  (let [^I32 k (xp-fwd-text-find fwd (+ (* r 3) which))]
+    (if (< k 0) (return -1))
+    (let [^I32 d (+ (xp-fwd-dir fwd) (* 6 k)) ^I32 n (cells-at fwd (+ d 3))
+          ^I32 from (+ (xp-fwd-pool fwd) (cells-at fwd (+ d 2)))]
+      (if (< n 0) (return -1))
+      (cells-append cps fwd from n)
+      (return n))))
+
+(defn ^:pub ^I32 xp-fwd-text-out [^Cells fwd ^I32 r ^I32 which ^:mut ^Cells cps]
+  (comment "D1944: T out's text of resident node r, as `xp-fwd-text-in`.")
+  (let [^I32 k (xp-fwd-text-find fwd (+ (* r 3) which))]
+    (if (< k 0) (return -1))
+    (let [^I32 d (+ (xp-fwd-dir fwd) (* 6 k)) ^I32 n (cells-at fwd (+ d 5))
+          ^I32 from (+ (xp-fwd-pool fwd) (cells-at fwd (+ d 4)))]
+      (if (< n 0) (return -1))
+      (cells-append cps fwd from n)
+      (return n))))
+
+(defn ^I32 xp-fwd-text-put [^:mut ^Cells fwd ^I32 k ^Cells cps]
+  (comment "T out for entry k, where none is yet: the first record stands.")
+  (let [^I32 d (+ (xp-fwd-dir fwd) (* 6 k))]
+    (if (>= (cells-at fwd (+ d 5)) 0) (return 0))
+    (let [^I32 at (- (cells-len fwd) (xp-fwd-pool fwd)) ^I32 n (cells-len cps)]
+      (cells-append fwd cps 0 n)
+      (cells-set fwd (+ d 4) at)
+      (cells-set fwd (+ d 5) n)
+      (return 1))))
+
 (defn ^:pub ^I32 xp-fwd-page [^Cells fwd ^I32 r]
-  (comment "T in: resident node r's document page, -1 where none is known.")
+  (comment "T in: the `page` counter on resident node r's page, `xp-fwd-none`")
+  (comment "where none is known.")
   (let [^I32 n (xp-fwd-r fwd)]
-    (if (or (< r 0) (>= r n)) (return -1))
+    (if (or (< r 0) (>= r n)) (return (xp-fwd-none)))
     (return (cells-at fwd (+ (xp-fwd-head) r)))))
 
 (defn ^:pub ^I32 xp-fwd-out [^Cells fwd ^I32 r]
-  (comment "T out: what this pass recorded for resident node r, -1 none.")
+  (comment "T out: what this pass recorded for resident node r, `xp-fwd-none`")
+  (comment "none.")
   (let [^I32 n (xp-fwd-r fwd)]
-    (if (or (< r 0) (>= r n)) (return -1))
+    (if (or (< r 0) (>= r n)) (return (xp-fwd-none)))
     (return (cells-at fwd (+ (+ (xp-fwd-head) n) r)))))
 
 (defn ^:pub ^I32 xp-fwd-local [^Cells fwd ^I32 r]
@@ -304,6 +425,39 @@
         (cells-set fwd at 1))))
   (return 0))
 
+(defn ^:pub ^I32 xp-fwd-texts [^:mut ^Cells fwd ^Cells boxes ^Cells kids ^Cells nodes ^Cells text]
+  (comment "D1944: T out's texts this window can give: every entry whose")
+  (comment "target it holds, the element's string value (`ss-value`) or its")
+  (comment "pseudo-element's text, as the whole render writes them")
+  (comment "(`xp-write`'s kinds 2 and 3), from the window's settled boxes and")
+  (comment "its page references' last text. Answers how many it recorded.")
+  (let [^I32 e (xp-fwd-text-count fwd) ^Cells first (new-cells) ^Cells cps (new-cells)
+        ^Cells raw (new-cells) ^Cells wmap (new-cells) ^:mut ^I32 k 0 ^:mut ^I32 got 0]
+    (while (< k e)
+      (let [^I32 d (+ (xp-fwd-dir fwd) (* 6 k)) ^I32 key (cells-at fwd d)
+            ^I32 rn (quot key 3) ^I32 which (- key (* (quot key 3) 3))
+            ^I32 local (xp-fwd-local fwd rn)]
+        (if (and (>= local 0) (< (cells-at fwd (+ d 5)) 0))
+          (do (cells-drop cps 0)
+              (if (== which (ss-text))
+                (ss-value nodes text local raw cps wmap)
+                (do (if (== (cells-len first) 0)
+                      (let [^:mut ^I32 b (- (bx-count boxes) 1)]
+                        (cells-fill first (node-count nodes) -1)
+                        (comment "D1667: an element's first box in ORDER: down the ranks.")
+                        (while (>= b 0)
+                          (do (let [^I32 rb (bx-ranked boxes b) ^I32 el (bx-at boxes rb (bf-el))]
+                                (if (>= el 0) (cells-set first el rb)))
+                              (set b (- b 1))))))
+                    (let [^I32 pb (mg-pseudo-child boxes kids nodes text local (cells-at first local) which)]
+                      (if (>= pb 0)
+                        (do (cells-drop raw 0)
+                            (mg-box-text boxes kids nodes text pb raw)
+                            (ws-string raw cps wmap))))))
+              (set got (+ got (xp-fwd-text-put fwd k cps)))))
+        (set k (+ k 1))))
+    (return got)))
+
 (defn ^:pub ^I32 xp-fwd-settle [^:mut ^Cells fwd]
   (comment "A pass ended, its total in cell 6: 1 when it settled -- T out is")
   (comment "T in wherever a window read it, and the total the one it read")
@@ -318,22 +472,37 @@
           (set i (+ i 1))))
     (cells-set fwd 1 total)
     (let [^I32 passes (+ (cells-at fwd 3) 1)] (cells-set fwd 3 passes))
+    (comment "D1944: and the texts -- a read entry settled where T out has its")
+    (comment "text and it is T in's; then T out becomes T in and the pool is")
+    (comment "written again with T in's texts alone.")
+    (let [^I32 dir (xp-fwd-dir fwd) ^I32 e (xp-fwd-text-count fwd) ^I32 pool (xp-fwd-pool fwd)
+          ^Cells fresh (new-cells) ^:mut ^I32 k 0]
+      (while (< k e)
+        (let [^I32 d (+ dir (* 6 k)) ^I32 il (cells-at fwd (+ d 3)) ^I32 ol (cells-at fwd (+ d 5))
+              ^I32 ia (+ pool (cells-at fwd (+ d 2))) ^I32 oa (+ pool (cells-at fwd (+ d 4)))]
+          (if (== (cells-at fwd (+ d 1)) 1)
+            (if (or (< ol 0) (!= il ol))
+              (set same 0)
+              (let [^:mut ^I32 c 0]
+                (while (< c ol)
+                  (do (if (!= (cells-at fwd (+ ia c)) (cells-at fwd (+ oa c))) (set same 0))
+                      (set c (+ c 1)))))))
+          (if (>= ol 0)
+            (do (cells-set fwd (+ d 2) (cells-len fresh))
+                (cells-append fresh fwd oa ol))
+            (cells-set fwd (+ d 2) 0))
+          (cells-set fwd (+ d 3) ol)
+          (cells-set fwd (+ d 4) 0)
+          (cells-set fwd (+ d 5) -1)
+          (set k (+ k 1))))
+      (cells-drop fwd pool)
+      (cells-append fwd fresh 0 (cells-len fresh)))
     (return same)))
 
 (defn ^:pub ^I32 xp-fwd-passes [^Cells fwd]
   (if (== (xp-fwd-on fwd) 0) (return 0))
   (return (cells-at fwd 3)))
 
-(defn ^:pub ^I32 xp-fwd-paged [^Cells pgc]
-  (comment "1 when a page context resets or increments the `page` counter on")
-  (comment "a window's page: `counter(page)` is then a fold over the pages")
-  (comment "before it (`ct-page-value`), which the table's document page does")
-  (comment "not carry; the window declines (`pl-fwd-paged`).")
-  (let [^I32 n (ct-pg-count pgc) ^:mut ^I32 p 0]
-    (while (< p n)
-      (do (if (or (== (ct-pg-has-reset pgc p) 1) (== (ct-pg-has-increment pgc p) 1)) (return 1))
-          (set p (+ p 1))))
-    (return 0)))
 
 ;; Plan rows are [kind, target, argument]: page or pages with a counter
 ;; style, a source element's text, or a pseudo box's generated text.
@@ -437,9 +606,18 @@
           (if (== fon 1) (return (xp-plan-row plan (+ kind 5) rtarget style)))
           (return (xp-plan-row plan kind target style))))
       (comment "EW8 (D1932): a target's text where the window holds no node of it")
-      (comment "is kind 7, which the window declines (`pl-fwd-outside`).")
-      (if (and (== fnk (xr-fn-text)) (< target 0))
-        (return (xp-plan-row plan 7 rtarget 0)))
+      (comment "is kind 7. D1944: the text the pass before gave (`xp-fwd-text-in`),")
+      (comment "read here; `content(first-letter)` and the rest write nothing, as")
+      (comment "the whole render's do. And so is one the window holds: the unit a")
+      (comment "window ends with is the next window's carried predecessor, laid")
+      (comment "out again there, so its text must not depend on which window")
+      (comment "holds the target (FOUND: a resumed window missed its token).")
+      (if (and (== fnk (xr-fn-text)) (or (< target 0) (== fon 1)))
+        (let [^I32 w7 (xr-which-at b toks t n)]
+          (if (or (== w7 (ss-text)) (or (== w7 (ss-before)) (== w7 (ss-after))))
+            (do (xp-fwd-text-read fwd rtarget w7)
+                (return (xp-plan-row plan 7 rtarget w7))))
+          (return (xp-plan-row plan -1 -1 -1))))
       (if (== fnk (xr-fn-text))
         (let [^I32 which (xr-which-at b toks t n)]
           (if (== which (ss-text)) (return (xp-plan-row plan 2 target 0)))
@@ -535,13 +713,16 @@
 
 ;; EW8 (D1932): the table's records, by the whole render's reading.
 (defn ^:pub ^I32 xp-fwd-record [^:mut ^Cells fwd ^Cells boxes ^Cells state ^Cells anchors
-                                ^Cells nodes ^I32 pages ^I32 start ^I32 stop ^I32 base ^I32 last]
+                                ^Cells nodes ^I32 pages ^I32 start ^I32 stop ^I32 base ^I32 last
+                                ^Cells pgc]
   (comment "T out from a window's settled pages `state`: each kept node whose")
   (comment "page (`xp-page-index`, the reading the whole render's references")
-  (comment "take) is one the window commits, [start, stop), at the document's")
-  (comment "page `base` plus its place after `start`. Each page is committed by")
-  (comment "one window, so a node is recorded once; the first record stands.")
-  (comment "The last window of a pass keeps the pass's page total (cell 6).")
+  (comment "take) is one the window commits, [start, stop), at the `page`")
+  (comment "counter's value there (D1945: `pgc`, the window's page counters")
+  (comment "with the counter carried in, `mg-page-counter-base`). Each page is")
+  (comment "committed by one window, so a node is recorded once; the first")
+  (comment "record stands. The last window of a pass keeps the pass's page")
+  (comment "total (cell 6), the document page `base` plus its committed pages.")
   (comment "Answers how many it recorded.")
   (if (== (xp-fwd-on fwd) 0) (return 0))
   (if (== last 1) (cells-set fwd 6 (+ base (- stop start))))
@@ -554,8 +735,8 @@
     (while (< w top)
       (let [^I32 p (cells-at index w) ^I32 rn (cells-at fwd (+ kbase w))]
         (if (and (and (>= p start) (< p stop)) (and (>= rn 0) (< rn r)))
-          (if (< (cells-at fwd (+ obase rn)) 0)
-            (do (cells-set fwd (+ obase rn) (+ base (- p start)))
+          (if (== (cells-at fwd (+ obase rn)) (xp-fwd-none))
+            (do (cells-set fwd (+ obase rn) (ct-page-value pgc p))
                 (set got (+ got 1)))))
         (set w (+ w 1))))
     (return got)))
@@ -727,14 +908,18 @@
     (if (== kind 4)
       (if (and (!= arg -2) (< target (cells-len fvals)))
         (cf-text gcx arg (cells-at fvals target) cps)))
-    (comment "EW8 (D1932): the page counter on the target's document page (no")
-    (comment "page context resets or increments it in a window: `xp-fwd-paged`),")
-    (comment "round 0's first page where none is known; the total, one before it")
-    (comment "is.")
+    (comment "EW8 (D1932): the page counter on the target's page, one where none")
+    (comment "is known (round 0's first page, D1932's reading); D1945: the value")
+    (comment "the window that committed the page recorded; the total, one")
+    (comment "before it is.")
     (if (== kind 5)
       (let [^:mut ^I32 tp (xp-fwd-page fwd target)]
-        (if (< tp 0) (set tp 0))
-        (cf-text gcx arg (+ tp 1) cps)))
+        (if (== tp (xp-fwd-none)) (set tp 1))
+        (cf-text gcx arg tp cps)))
+    (comment "D1944: a target's text another window holds, as the pass before")
+    (comment "gave it (none: nothing).")
+    (if (== kind 7)
+      (xp-fwd-text-in fwd target arg cps))
     (if (== kind 6)
       (let [^:mut ^I32 tt (cells-at fwd 1)]
         (if (<= tt 0) (set tt 1))

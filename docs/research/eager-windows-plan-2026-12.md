@@ -3975,3 +3975,181 @@ their anchors' pages.
   try to keep the float on its anchor's page by moving less of the flow.
 * Inline and compact footnotes (§29.6).
 * `float-defer` (§29.5).
+
+## 30. Target text and the page counter across a cut (D1944, D1945)
+
+EW8's rest after D1932 (§28.7): `target-text()` of a target in another
+window (decline 17), a page context that resets or increments `page` while
+a window reads a page (decline 18), and a page reference in the skeleton
+(reason 4 there).
+
+### 30.1 What refused inputs
+
+The census has no column for the window loop's declines, so they were
+counted with a probe: the Go loop with its decline reason printed
+(`EwLoopRender`'s `decline`), over the 67 tracked inputs that name
+`target-`, `counter(pages)` or `counters(pages` anywhere, and the block
+documents `target-toc` and `target-text`. On main (db425ff00):
+
+* declines 16-19: none. The only tracked inputs whose units hold a page
+  reference are report-toc and report-toc-leaders (windowed, equal),
+  test/driver/render/root-break.html (declined 52, its page geometry
+  varies) and test/driver/render/report.html (reason 64 in its skeleton,
+  not admitted). Both realistic books window (§28.3); the bench books
+  hold none.
+* reason 4 in the skeleton: 0 documents in every group (`bb eagerwin`,
+  [census](data/d1944/census.txt), byte-identical to D1932's after).
+
+So none of the three refused a real input. What the probe found instead
+was a production byte-identity bug beside (b):
+
+* **A window numbered its pages from its ordinal.** The margin pass
+  (`mg-pass`) reset a window's page 0 to `pl-offset`, the value only where
+  no page context touches `page`. The block document `named` with
+  `@page :first { counter-reset: page 7 }`, `@page chap { counter-increment:
+  page 2 }` or `@page app { counter-reset: page 100 }` rendered windowed not
+  the whole, the bottom-right number 1, 2, 3 where the whole drew 8, 9,
+  10, and with `:first` Render at threshold 0 (the production route) too.
+  The EW2 byte route had it as well: the 200-page ledger with `@page :first
+  { counter-reset: page 10 }` and `@page cover { counter-increment: page 5 }`
+  rendered at threshold 0 is not the whole render on main.
+
+### 30.2 The page counter carried in (D1945)
+
+`counter(page)` on page p is a fold over every page before it
+(`ct-page-value`), and a window's page contexts are its own pages' only. So
+what the pages before a window did comes in as one value: cursor cell 144,
+the counter on the document's last page committed before the window (0
+before the first), and 145 the same for the next window, which a commit
+moves down (`pl-advance`, `pl-unit-advance`; `pl-head` 144 -> 146). A
+window's page counters (`mg-page-counter-base`) make its last replayed page,
+`pl-skip` less one (the document's page before its first committed one),
+reset to that value less its own increment, so the fold reaches the value
+there; a window that replays none takes it before its first page unless that
+page resets the counter itself. After its layout each window computes its
+page counters so and gives the next window the counter on its last
+committed page (`mg-page-counter-next`, in `pj-project` where the forward
+facts are recorded, which every pass reaches, the count pass included). The
+margin pass, the page counter section bookmark labels read (B12's
+`mg-page-counter-values`, now written in every window), and the forward
+table (30.3) read the same counters. The held pages' last window lays out
+every page from the document's first, nothing carried (`hc` cell 144 0);
+its page 0 no longer loses its own reset either.
+
+Where no page context resets or increments `page` the value carried is the
+page's ordinal and every page's increment is 1, so the counters are the
+ones the old reset gave: the bench books (96 chapters, realistic 24) render
+the same bytes at threshold 0, in the same CPU time (7.31-7.36 s and
+8.30-8.36 s user, three interleaved runs each).
+
+### 30.3 Page references read the counter (D1945)
+
+T in and T out (§28.1) hold the `page` counter's value on the target's page,
+not the page's place: the window that commits the page records
+`ct-page-value` of its page counters (30.2), and kind 5 writes that value,
+1 where none is known (round 0's reading, as before). `xp-fwd-none` marks an
+entry none is known for (a counter can be any integer). Where no page
+context touches the counter the value is the document page plus one, what
+D1932 wrote. A reference's text is a function of the value, so the passes
+settle on values: a target moving a page where the counter does not (a
+page that resets it) is settled. Decline 18 (`pl-fwd-paged`,
+`xp-fwd-paged`) is gone.
+
+### 30.4 Target text carried (D1944)
+
+`target-text()` is carried as a page is: the window that holds the target
+records its text, and every window writes the text the pass before gave.
+The table's text region (`nome.pageref`, after the kept nodes, carried from
+window to window by `xp-fwd-window`): the resident spine and its ancestors,
+then one entry per (target, `content(text)` / `before` / `after`) -- the
+key, a read mark, T in's and T out's text in a pool. A window planning a
+`target-text()` (kind 7, `xp-fwd-text-read`) marks the entry read and
+writes T in's text (`xp-write`, nothing where none is known); after its
+layout every window records T out for the entries whose target it holds
+(`xp-fwd-texts`: `ss-value` of its node, or `mg-pseudo-child`'s
+`mg-box-text`, as the whole render's kinds 2 and 3 write them), the first
+record standing. `xp-fwd-settle` holds a read entry settled only where T out
+has its text and it is T in's, then T out becomes T in. The write pass
+checks the same (19 on a mismatch).
+
+Every window takes kind 7, also for a target it holds. FOUND by
+block/target-text-far: with the held targets still read locally (kinds 2
+and 3), a resumed window missed its token (`pl-token-mismatch`) -- the unit
+a window ends with is the next window's carried predecessor, and there a
+reference whose target the next window holds read the real text where the
+window before had read T in's. A target's text must not depend on which
+window holds it. D1932's target-text document (targets in their own units)
+still renders windowed = whole.
+
+The one decline left (17, `pl-fwd-outside`) is the text of the spine or an
+ancestor of it (`xp-fwd-spans`, the chain `xp-fwd-open` takes from the
+host's spine): each window holds its own units of it, so none can give the
+whole render's text. block/target-text-spine-refused (`target-text(#main)`
+of the spine) must decline. Before D1944 a window holding such a target
+read its own units' text, which no input does.
+
+### 30.5 The oracle, laws, mutants
+
+New block documents (`kin/scripts/blockdoc.py`, in `bb eagerwin --loop`):
+`target-text-far` (references to headings far before and after:
+`content(text)`, `before` (a counter), `after`, `first-letter`; headings
+holding a page reference, so a carried text moves as the pages settle;
+26/20 windows), `target-text-plain` (the same with no page reference, so the
+texts alone decide the passes; 26/20), `target-text-spine-refused` (must
+decline) and `target-paged` (30.1's three page contexts, references across
+windows, margins in decimal and upper-roman; 45/34). On main the first two
+declined 17 and `target-paged` 18; all are windowed = whole now, Go and
+Rust, and the three `named` variants of 30.1 too (a local probe).
+
+Laws (`kin/ewlooptest.kin`): test-a-window-takes-the-page-counter-the-window-before-gave,
+test-a-window-records-the-page-counter-of-what-it-commits (D1932's row, the
+values now), test-a-count-pass-settles-where-its-windows-read (a moved page
+with the same counter settles), test-a-target-s-text-is-carried-as-a-page-is.
+
+Mutants, each through `bb eagerwin --loop target-` (Go and Rust) and
+`bb unit` ([logs](data/d1944/mutants/)):
+
+* m1, no counter carried in (`mg-page-counter-base` a no-op): RED, every
+  `target-` document windowed not the whole (their margins number pages),
+  Go and Rust; `bb unit` RED.
+* m2, a page reference records the document page plus one (D1932's), not
+  the counter: RED, target-paged (windowed and at threshold 0), Go and
+  Rust; `bb unit` RED.
+* m3, the texts never unsettle a pass: `bb unit` RED; the loop SURVIVED on
+  target-text-far, whose page references run the passes the texts need
+  anyway; target-text-plain was added for it and is RED (m3b: declined, 0
+  windows).
+* m4, a held target read locally again: RED, target-text-far and
+  -spine-refused (`pl-token-mismatch`), Go and Rust; `bb unit` survives (no
+  law lays two windows out).
+* m5, no spine decline: RED, target-text-spine-refused windowed (27/21
+  windows) and not the whole, Go and Rust; `bb unit` survives.
+
+### 30.6 Byte identity
+
+On GitHub, run 52554204008 (the commit before target-text-plain): engine,
+unit, every `eagerwin:--loop` group (tracked 1608 inputs, 963 admitted, 277
+windowed, all equal; books, ledgers, small documents and both realistic
+books equal; block 39 inputs, 37 windowed, all equal), `--slice`,
+`--flows`, identity, limits, bglazy, bg-stream, namedpage, footnote and
+xref PASS; with target-text-plain, run 52562135386's block group (40
+inputs, 38 windowed, all equal, the two `-refused` declined) PASS
+([block](data/d1944/eagerwin-loop-block.txt)). The inventory
+([summary](data/d1944/inventory-summary.json), base db425ff00): 1915
+inputs, 1915 byte-identical, the four hosts agree. No inventory input above
+the threshold has a page context touching `page`.
+
+### 30.7 What is left
+
+* A page reference in the skeleton (reason 4 there): no input in any group
+  has one. Every window lays the skeleton out; lifting it needs its
+  placeholders planned in every window from the table and recorded once (a
+  skeleton element's first box is on the first window's pages), which the
+  table could do, but nothing exercises it, so it stays a reason.
+* `target-text()` of the spine or above it (30.4).
+* A bookmark label's `target-counter()` or `target-text()` resolves in the
+  window's own document (`ef-bookmarks`): a label naming a target in
+  another window is not carried, and the census does not read
+  `bookmark-label` for page references.
+* Java and C# have no EW5 loop; their EW2 byte route takes 30.2 through
+  kin, but no gate renders a ledger with page counter resets there.

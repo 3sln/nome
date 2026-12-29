@@ -177,7 +177,7 @@ pub fn pl_frame(lower: &[u8], tail: &[u8]) -> i32 {
     return pl_safe(lower);
 }
 pub(crate) fn pl_head() -> i32 {
-    return 144;
+    return 146;
 }
 pub fn pl_open(mut st: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(st, 0);
@@ -326,9 +326,6 @@ pub fn pl_fwd_unsettled() -> i32 {
 }
 pub fn pl_fwd_outside() -> i32 {
     return 17;
-}
-pub fn pl_fwd_paged() -> i32 {
-    return 18;
 }
 pub fn pl_fwd_mismatch() -> i32 {
     return 19;
@@ -1916,6 +1913,9 @@ pub fn pl_unit_advance(mut st: &mut crate::port::Cells, weight: i32) -> i32 {
     let p1: i32 = crate::port::cells_at(st, 143);
     crate::port::cells_set(st, 140, p0);
     crate::port::cells_set(st, 141, p1);
+    // D1945: and the `page` counter.
+    let pv: i32 = crate::port::cells_at(st, 145);
+    crate::port::cells_set(st, 144, pv);
     let mut kc: i32 = 97;
     while kc < 102 {
         let cv: i32 = crate::port::cells_at(st, kc + 5);
@@ -2057,9 +2057,14 @@ pub fn pl_advance(mut st: &mut crate::port::Cells) -> i32 {
         crate::port::cells_set(st, 12, wp * gr_rows_guess());
         crate::port::cells_set(st, 16, 0);
         crate::port::cells_set(st, 17, 0);
+        crate::port::cells_set(st, 144, 0);
+        crate::port::cells_set(st, 145, 0);
         crate::port::cells_drop(st, pl_head());
         return -1;
     }
+    // D1945: the `page` counter the next window takes.
+    let pv: i32 = crate::port::cells_at(st, 145);
+    crate::port::cells_set(st, 144, pv);
     if phase > 0 {
         let used: i32 = crate::port::cells_at(st, 7);
         let carry: i32 = 2 - (used % 2);

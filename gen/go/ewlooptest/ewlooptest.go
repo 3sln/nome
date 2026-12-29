@@ -8,6 +8,7 @@ import (
 	"nome/boxtree"
 	"nome/breakprop"
 	"nome/breaks"
+	"nome/counters"
 	"nome/display"
 	"nome/dom"
 	"nome/eagerwin"
@@ -1422,6 +1423,19 @@ func TestRoundZeroReadsNoCarriedCounter(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(out, 4), 5, "no call accepted yet: the document's value")
 }
 
+func fwPages(pgc *port.Cells, base int32, start int32) int32 {
+	port.CellsDrop(pgc, 0)
+	port.CellsFill(pgc, 24, 0)
+	if start > 0 {
+		port.CellsSet(pgc, 4*(start-1), 1)
+		port.CellsSet(pgc, (4*(start-1))+1, base-1)
+	} else {
+		port.CellsSet(pgc, 0, 1)
+		port.CellsSet(pgc, 1, base)
+	}
+	return 6
+}
+
 func fwResident(nodes *port.Cells, n int32) int32 {
 	var i int32 = 0
 	for i < n {
@@ -1451,29 +1465,41 @@ func fwWindow(fwd *port.Cells, nodes *port.Cells, boxes *port.Cells, state *port
 	return 6
 }
 
-func TestAWindowRecordsTheDocumentPageOfWhatItCommits(t *testing.T) {
+func TestAWindowRecordsThePageCounterOfWhatItCommits(t *testing.T) {
 	var fwd *port.Cells = port.NewCells()
 	var fids *port.Cells = port.NewCells()
 	var rn *port.Cells = port.NewCells()
 	var nodes *port.Cells = port.NewCells()
 	var boxes *port.Cells = port.NewCells()
 	var state *port.Cells = port.NewCells()
+	var pgc *port.Cells = port.NewCells()
 	fwResident(rn, 24)
-	port.AssertEq(t, pageref.XpFwdOpen(fwd, fids, rn, port.NewCells(), port.NewCells(), 0), 24, "a cell a resident node")
+	port.AssertEq(t, pageref.XpFwdOpen(fwd, fids, rn, port.NewCells(), port.NewCells(), 0, -1), 24, "a cell a resident node")
 	fwWindow(fwd, nodes, boxes, state)
 	port.AssertEq(t, pageref.XpFwdLocal(fwd, 13), 2, "resident 13 is the window's node 2")
 	port.AssertEq(t, pageref.XpFwdLocal(fwd, 12), -1, "resident 12 is not kept")
 	pageref.XpFwdPass(fwd)
-	port.AssertEq(t, pageref.XpFwdRecord(fwd, boxes, state, port.NewCells(), nodes, 6, 1, 4, 7, 0), 3, "the three committed pages' nodes")
-	port.AssertEq(t, pageref.XpFwdOut(fwd, 11), 7, "page 1, the first committed, is the document's page 7")
-	port.AssertEq(t, pageref.XpFwdOut(fwd, 14), 9, "page 3 is 9")
-	port.AssertEq(t, pageref.XpFwdOut(fwd, 10), -1, "the predecessor's page is not this window's")
-	port.AssertEq(t, pageref.XpFwdOut(fwd, 17), -1, "nor the speculative one")
-	port.AssertEq(t, pageref.XpFwdOut(fwd, 12), -1, "nor a node the window does not keep")
+	fwPages(pgc, 7, 1)
+	port.AssertEq(t, pageref.XpFwdRecord(fwd, boxes, state, port.NewCells(), nodes, 6, 1, 4, 7, 0, pgc), 3, "the three committed pages' nodes")
+	port.AssertEq(t, pageref.XpFwdOut(fwd, 11), 8, "page 1, the first committed, is the document's page 7: counter 8")
+	port.AssertEq(t, pageref.XpFwdOut(fwd, 14), 10, "page 3 is 9: 10")
+	port.AssertEq(t, pageref.XpFwdOut(fwd, 10), pageref.XpFwdNone(), "the predecessor's page is not this window's")
+	port.AssertEq(t, pageref.XpFwdOut(fwd, 17), pageref.XpFwdNone(), "nor the speculative one")
+	port.AssertEq(t, pageref.XpFwdOut(fwd, 12), pageref.XpFwdNone(), "nor a node the window does not keep")
 	// A later window replaying page 3 as its own first: the record stands.
-	pageref.XpFwdRecord(fwd, boxes, state, port.NewCells(), nodes, 6, 3, 6, 40, 1)
-	port.AssertEq(t, pageref.XpFwdOut(fwd, 14), 9, "the first record stands")
-	port.AssertEq(t, pageref.XpFwdOut(fwd, 20), 42, "page 5 of the last window is 40 + 2")
+	fwPages(pgc, 40, 3)
+	pageref.XpFwdRecord(fwd, boxes, state, port.NewCells(), nodes, 6, 3, 6, 40, 1, pgc)
+	port.AssertEq(t, pageref.XpFwdOut(fwd, 14), 10, "the first record stands")
+	port.AssertEq(t, pageref.XpFwdOut(fwd, 20), 43, "page 5 of the last window is 40 + 2: 43")
+	// D1945: a page context's reset on page 4 is the counter recorded.
+	pageref.XpFwdPass(fwd)
+	fwPages(pgc, 7, 1)
+	port.CellsSet(pgc, 16, 1)
+	port.CellsSet(pgc, 17, 100)
+	pageref.XpFwdRecord(fwd, boxes, state, port.NewCells(), nodes, 6, 1, 6, 7, 1, pgc)
+	port.AssertEq(t, pageref.XpFwdOut(fwd, 17), 101, "the reset's page: 100 and its increment")
+	port.AssertEq(t, pageref.XpFwdOut(fwd, 20), 102, "and the page after it")
+	port.AssertEq(t, pageref.XpFwdOut(fwd, 14), 10, "a page before it as it was")
 }
 
 func TestACountPassSettlesWhereItsWindowsRead(t *testing.T) {
@@ -1483,33 +1509,46 @@ func TestACountPassSettlesWhereItsWindowsRead(t *testing.T) {
 	var nodes *port.Cells = port.NewCells()
 	var boxes *port.Cells = port.NewCells()
 	var state *port.Cells = port.NewCells()
+	var pgc *port.Cells = port.NewCells()
 	fwResident(rn, 24)
-	pageref.XpFwdOpen(fwd, fids, rn, port.NewCells(), port.NewCells(), 0)
+	pageref.XpFwdOpen(fwd, fids, rn, port.NewCells(), port.NewCells(), 0, -1)
 	fwWindow(fwd, nodes, boxes, state)
+	fwPages(pgc, 7, 1)
 	// Pass 1 reads resident 14 (unknown: round 0's first page).
 	pageref.XpFwdPass(fwd)
 	pageref.XpFwdRead(fwd, 14)
-	port.AssertEq(t, pageref.XpFwdPage(fwd, 14), -1, "nothing known before the first pass")
-	pageref.XpFwdRecord(fwd, boxes, state, port.NewCells(), nodes, 6, 1, 6, 7, 1)
+	port.AssertEq(t, pageref.XpFwdPage(fwd, 14), pageref.XpFwdNone(), "nothing known before the first pass")
+	pageref.XpFwdRecord(fwd, boxes, state, port.NewCells(), nodes, 6, 1, 6, 7, 1, pgc)
 	port.AssertEq(t, pageref.XpFwdSettle(fwd), 0, "a page read before it was known: not settled")
-	port.AssertEq(t, pageref.XpFwdPage(fwd, 14), 9, "the next pass reads this pass's record")
+	port.AssertEq(t, pageref.XpFwdPage(fwd, 14), 10, "the next pass reads this pass's record")
 	// Pass 2 records the same pages: settled.
 	pageref.XpFwdPass(fwd)
-	pageref.XpFwdRecord(fwd, boxes, state, port.NewCells(), nodes, 6, 1, 6, 7, 1)
+	pageref.XpFwdRecord(fwd, boxes, state, port.NewCells(), nodes, 6, 1, 6, 7, 1, pgc)
 	port.AssertEq(t, pageref.XpFwdSettle(fwd), 1, "the record the pass read: settled")
 	// Pass 3 moves resident 10, which no window read, onto a committed
 	// page: still settled. Pass 4 lays the window out a page later, and
 	// the node read moves.
 	pageref.XpFwdPass(fwd)
 	port.CellsSet(state, 0, 1)
-	pageref.XpFwdRecord(fwd, boxes, state, port.NewCells(), nodes, 6, 1, 6, 7, 1)
-	port.AssertEq(t, pageref.XpFwdOut(fwd, 10), 7, "the predecessor's node, now on a committed page")
+	pageref.XpFwdRecord(fwd, boxes, state, port.NewCells(), nodes, 6, 1, 6, 7, 1, pgc)
+	port.AssertEq(t, pageref.XpFwdOut(fwd, 10), 8, "the predecessor's node, now on a committed page")
 	port.AssertEq(t, pageref.XpFwdSettle(fwd), 1, "a node no window read moving settles")
 	pageref.XpFwdPass(fwd)
-	pageref.XpFwdRecord(fwd, boxes, state, port.NewCells(), nodes, 6, 1, 6, 8, 1)
-	port.AssertEq(t, pageref.XpFwdOut(fwd, 14), 10, "the read node moved")
+	fwPages(pgc, 8, 1)
+	pageref.XpFwdRecord(fwd, boxes, state, port.NewCells(), nodes, 6, 1, 6, 8, 1, pgc)
+	port.AssertEq(t, pageref.XpFwdOut(fwd, 14), 11, "the read node moved")
 	port.AssertEq(t, pageref.XpFwdSettle(fwd), 0, "a moved page that a window read: not settled")
 	port.AssertEq(t, pageref.XpFwdPasses(fwd), 4, "four passes checked")
+	// D1945: a page that moves where the counter does not is settled:
+	// the reference's text is the counter's.
+	pageref.XpFwdPass(fwd)
+	fwPages(pgc, 7, 1)
+	pageref.XpFwdRecord(fwd, boxes, state, port.NewCells(), nodes, 6, 1, 6, 8, 1, pgc)
+	port.AssertEq(t, pageref.XpFwdOut(fwd, 14), 10, "a page later, the counter one less")
+	port.AssertEq(t, pageref.XpFwdSettle(fwd), 0, "not the value read")
+	pageref.XpFwdPass(fwd)
+	pageref.XpFwdRecord(fwd, boxes, state, port.NewCells(), nodes, 6, 1, 6, 8, 1, pgc)
+	port.AssertEq(t, pageref.XpFwdSettle(fwd), 1, "the value read: settled")
 }
 
 func TestAPassReadingTheTotalSettlesOnIt(t *testing.T) {
@@ -1519,18 +1558,20 @@ func TestAPassReadingTheTotalSettlesOnIt(t *testing.T) {
 	var nodes *port.Cells = port.NewCells()
 	var boxes *port.Cells = port.NewCells()
 	var state *port.Cells = port.NewCells()
+	var pgc *port.Cells = port.NewCells()
 	fwResident(rn, 24)
-	pageref.XpFwdOpen(fwd, fids, rn, port.NewCells(), port.NewCells(), 0)
+	pageref.XpFwdOpen(fwd, fids, rn, port.NewCells(), port.NewCells(), 0, -1)
 	fwWindow(fwd, nodes, boxes, state)
+	fwPages(pgc, 0, 0)
 	pageref.XpFwdPass(fwd)
-	pageref.XpFwdRecord(fwd, boxes, state, port.NewCells(), nodes, 6, 0, 6, 0, 1)
+	pageref.XpFwdRecord(fwd, boxes, state, port.NewCells(), nodes, 6, 0, 6, 0, 1, pgc)
 	port.AssertEq(t, pageref.XpFwdSettle(fwd), 1, "no total read: one pass")
 	pageref.XpFwdRead(fwd, -1)
 	pageref.XpFwdPass(fwd)
-	pageref.XpFwdRecord(fwd, boxes, state, port.NewCells(), nodes, 6, 0, 5, 0, 1)
+	pageref.XpFwdRecord(fwd, boxes, state, port.NewCells(), nodes, 6, 0, 5, 0, 1, pgc)
 	port.AssertEq(t, pageref.XpFwdSettle(fwd), 0, "the total read, and one page fewer")
 	pageref.XpFwdPass(fwd)
-	pageref.XpFwdRecord(fwd, boxes, state, port.NewCells(), nodes, 6, 0, 5, 0, 1)
+	pageref.XpFwdRecord(fwd, boxes, state, port.NewCells(), nodes, 6, 0, 5, 0, 1, pgc)
 	port.AssertEq(t, pageref.XpFwdSettle(fwd), 1, "the same total again")
 }
 
@@ -1551,13 +1592,124 @@ func TestACountPassIsARoundOfTheCursor(t *testing.T) {
 	port.AssertEq(t, pull.PlReason(st), pull.PlFwdMismatch(), "is nome's fault")
 }
 
-func TestAPageContextNumberingPagesDeclines(t *testing.T) {
+func TestAWindowTakesThePageCounterTheWindowBeforeGave(t *testing.T) {
+	// D1945: a window replaying two pages, the counter 20 on the
+	// document's page before its first committed one: its page 1 (the
+	// last replayed) reads 20, page 2 21, and page 3's own reset to 5 is
+	// 6. The counter the next window takes is page 4's, the last committed.
 	var pgc *port.Cells = port.NewCells()
-	port.CellsFill(pgc, 12, 0)
-	port.AssertEq(t, pageref.XpFwdPaged(pgc), 0, "no page context touches the counter")
+	var st *port.Cells = port.NewCells()
+	pull.PlOpen(st)
+	port.CellsSet(st, 144, 20)
+	port.CellsSet(st, 5, 2)
+	port.CellsSet(st, 6, 5)
+	port.CellsFill(pgc, 24, 0)
+	port.CellsSet(pgc, 12, 1)
+	port.CellsSet(pgc, 13, 5)
+	margin.MgPageCounterBase(pgc, st)
+	port.AssertEq(t, counters.CtPageValue(pgc, 1), 20, "the last replayed page reads the counter carried in")
+	port.AssertEq(t, counters.CtPageValue(pgc, 2), 21, "the first committed page, one more")
+	port.AssertEq(t, counters.CtPageValue(pgc, 3), 6, "a page context's own reset")
+	port.AssertEq(t, margin.MgPageCounterNext(pgc, st), 7, "the next window's: the last committed page's")
+	port.AssertEq(t, port.CellsAt(st, 145), 7, "in cell 145")
+	// A page incrementing by 3 as the last replayed: still 20 there.
+	port.CellsDrop(pgc, 0)
+	port.CellsFill(pgc, 24, 0)
 	port.CellsSet(pgc, 6, 1)
-	port.AssertEq(t, pageref.XpFwdPaged(pgc), 1, "page 1 increments it")
-	port.CellsSet(pgc, 6, 0)
-	port.CellsSet(pgc, 8, 1)
-	port.AssertEq(t, pageref.XpFwdPaged(pgc), 1, "page 2 resets it")
+	port.CellsSet(pgc, 7, 3)
+	margin.MgPageCounterBase(pgc, st)
+	port.AssertEq(t, counters.CtPageValue(pgc, 1), 20, "its own increment folded in")
+	// No page replayed: before the first page, unless it resets itself.
+	port.CellsSet(st, 5, 0)
+	port.CellsDrop(pgc, 0)
+	port.CellsFill(pgc, 24, 0)
+	margin.MgPageCounterBase(pgc, st)
+	port.AssertEq(t, counters.CtPageValue(pgc, 0), 21, "the first page, one past the counter carried in")
+	port.CellsDrop(pgc, 0)
+	port.CellsFill(pgc, 24, 0)
+	port.CellsSet(pgc, 0, 1)
+	port.CellsSet(pgc, 1, 3)
+	margin.MgPageCounterBase(pgc, st)
+	port.AssertEq(t, counters.CtPageValue(pgc, 0), 4, "the first page's own reset stands")
+	// A window committing no page passes the counter on.
+	port.CellsSet(st, 5, 2)
+	port.CellsSet(st, 6, 2)
+	port.AssertEq(t, margin.MgPageCounterNext(pgc, st), 20, "the counter carried in")
+}
+
+func fwTextDoc(rn *port.Cells, text *port.Cells) int32 {
+	fwResident(rn, 5)
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 98)
+	dom.NewNode(rn, dom.NkText(), 0, 2)
+	dom.AppendChild(rn, 0, 1)
+	dom.AppendChild(rn, 1, 2)
+	dom.AppendChild(rn, 1, 3)
+	dom.AppendChild(rn, 1, 4)
+	dom.AppendChild(rn, 3, 5)
+	return 6
+}
+
+func fwWinDoc(wn *port.Cells) int32 {
+	// The window's document: its nodes 0-3 the resident 0, 1, 3, 5.
+	fwResident(wn, 3)
+	dom.NewNode(wn, dom.NkText(), 0, 2)
+	dom.AppendChild(wn, 0, 1)
+	dom.AppendChild(wn, 1, 2)
+	dom.AppendChild(wn, 2, 3)
+	return 4
+}
+
+func TestATargetSTextIsCarriedAsAPageIs(t *testing.T) {
+	var fwd *port.Cells = port.NewCells()
+	var fids *port.Cells = port.NewCells()
+	var rn *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var wn *port.Cells = port.NewCells()
+	var kept *port.Cells = port.NewCells()
+	var cps *port.Cells = port.NewCells()
+	fwTextDoc(rn, text)
+	pageref.XpFwdOpen(fwd, fids, rn, port.NewCells(), text, 0, 1)
+	port.AssertEq(t, pageref.XpFwdSpans(fwd, 1), 1, "the spine's content is more than one window's")
+	port.AssertEq(t, pageref.XpFwdSpans(fwd, 0), 1, "and the root's")
+	port.AssertEq(t, pageref.XpFwdSpans(fwd, 3), 0, "a unit's is one window's")
+	// Pass 1: a window without unit 3 reads its text (none known).
+	port.CellsPush(kept, 0)
+	port.CellsPush(kept, 1)
+	port.CellsPush(kept, 2)
+	pageref.XpFwdWindow(fwd, kept)
+	pageref.XpFwdPass(fwd)
+	pageref.XpFwdTextRead(fwd, 3, 0)
+	port.AssertEq(t, pageref.XpFwdTextIn(fwd, 3, 0, cps), -1, "nothing known before the first pass")
+	// The window holding unit 3 records its string value.
+	fwWinDoc(wn)
+	port.CellsDrop(kept, 0)
+	port.CellsPush(kept, 0)
+	port.CellsPush(kept, 1)
+	port.CellsPush(kept, 3)
+	port.CellsPush(kept, 5)
+	pageref.XpFwdWindow(fwd, kept)
+	port.AssertEq(t, pageref.XpFwdTextCount(fwd), 1, "the entry crossed the window")
+	port.AssertEq(t, pageref.XpFwdTexts(fwd, port.NewCells(), port.NewCells(), wn, text), 1, "one text recorded")
+	port.CellsDrop(cps, 0)
+	port.AssertEq(t, pageref.XpFwdTextOut(fwd, 3, 0, cps), 2, "two code points")
+	port.AssertEq(t, port.CellsAt(cps, 1), 98, "the unit's text")
+	port.AssertEq(t, pageref.XpFwdTexts(fwd, port.NewCells(), port.NewCells(), wn, text), 0, "the first record stands")
+	port.AssertEq(t, pageref.XpFwdSettle(fwd), 0, "a text read before it was known: not settled")
+	port.CellsDrop(cps, 0)
+	port.AssertEq(t, pageref.XpFwdTextIn(fwd, 3, 0, cps), 2, "the next pass reads this pass's text")
+	// Pass 2 records the same text: settled.
+	pageref.XpFwdPass(fwd)
+	port.CellsDrop(cps, 0)
+	port.AssertEq(t, pageref.XpFwdTextOut(fwd, 3, 0, cps), -1, "a pass records afresh")
+	pageref.XpFwdTexts(fwd, port.NewCells(), port.NewCells(), wn, text)
+	port.AssertEq(t, pageref.XpFwdSettle(fwd), 1, "the text the pass read: settled")
+	// Pass 3: the text changes (a page reference inside it): not settled.
+	pageref.XpFwdPass(fwd)
+	port.CellsSet(text, 1, 99)
+	pageref.XpFwdTexts(fwd, port.NewCells(), port.NewCells(), wn, text)
+	port.AssertEq(t, pageref.XpFwdSettle(fwd), 0, "another text than the one read")
+	// Pass 4: no window holds the target: not settled either.
+	pageref.XpFwdPass(fwd)
+	port.AssertEq(t, pageref.XpFwdSettle(fwd), 0, "a read text no window gave")
 }

@@ -5,6 +5,7 @@ use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::breakprop::*;
 use crate::nome::breaks::*;
+use crate::nome::counters::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::eagerwin::*;
@@ -1380,6 +1381,18 @@ fn test_round_zero_reads_no_carried_counter() {
     xp_footnote_values_from(nodes, &mut crate::port::Cells::new(), records, called, &mut crate::port::Cells::new(), carry, 0, 2, out);
     crate::port::assert_eq(crate::port::cells_at(out, 4), 5, "no call accepted yet: the document's value");
 }
+pub(crate) fn fw_pages(mut pgc: &mut crate::port::Cells, base: i32, start: i32) -> i32 {
+    crate::port::cells_drop(pgc, 0);
+    crate::port::cells_fill(pgc, 24, 0);
+    if start > 0 {
+        crate::port::cells_set(pgc, 4 * (start - 1), 1);
+        crate::port::cells_set(pgc, (4 * (start - 1)) + 1, base - 1);
+    } else {
+        crate::port::cells_set(pgc, 0, 1);
+        crate::port::cells_set(pgc, 1, base);
+    }
+    return 6;
+}
 pub(crate) fn fw_resident(mut nodes: &mut crate::port::Cells, n: i32) -> i32 {
     let mut i: i32 = 0;
     while i < n {
@@ -1408,29 +1421,41 @@ pub(crate) fn fw_window(mut fwd: &mut crate::port::Cells, mut nodes: &mut crate:
     return 6;
 }
 #[test]
-fn test_a_window_records_the_document_page_of_what_it_commits() {
+fn test_a_window_records_the_page_counter_of_what_it_commits() {
     let fwd: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let fids: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rn: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pgc: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fw_resident(rn, 24);
-    crate::port::assert_eq(xp_fwd_open(fwd, fids, rn, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0), 24, "a cell a resident node");
+    crate::port::assert_eq(xp_fwd_open(fwd, fids, rn, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, -1), 24, "a cell a resident node");
     fw_window(fwd, nodes, boxes, state);
     crate::port::assert_eq(xp_fwd_local(fwd, 13), 2, "resident 13 is the window's node 2");
     crate::port::assert_eq(xp_fwd_local(fwd, 12), -1, "resident 12 is not kept");
     xp_fwd_pass(fwd);
-    crate::port::assert_eq(xp_fwd_record(fwd, boxes, state, &mut crate::port::Cells::new(), nodes, 6, 1, 4, 7, 0), 3, "the three committed pages' nodes");
-    crate::port::assert_eq(xp_fwd_out(fwd, 11), 7, "page 1, the first committed, is the document's page 7");
-    crate::port::assert_eq(xp_fwd_out(fwd, 14), 9, "page 3 is 9");
-    crate::port::assert_eq(xp_fwd_out(fwd, 10), -1, "the predecessor's page is not this window's");
-    crate::port::assert_eq(xp_fwd_out(fwd, 17), -1, "nor the speculative one");
-    crate::port::assert_eq(xp_fwd_out(fwd, 12), -1, "nor a node the window does not keep");
+    fw_pages(pgc, 7, 1);
+    crate::port::assert_eq(xp_fwd_record(fwd, boxes, state, &mut crate::port::Cells::new(), nodes, 6, 1, 4, 7, 0, pgc), 3, "the three committed pages' nodes");
+    crate::port::assert_eq(xp_fwd_out(fwd, 11), 8, "page 1, the first committed, is the document's page 7: counter 8");
+    crate::port::assert_eq(xp_fwd_out(fwd, 14), 10, "page 3 is 9: 10");
+    crate::port::assert_eq(xp_fwd_out(fwd, 10), xp_fwd_none(), "the predecessor's page is not this window's");
+    crate::port::assert_eq(xp_fwd_out(fwd, 17), xp_fwd_none(), "nor the speculative one");
+    crate::port::assert_eq(xp_fwd_out(fwd, 12), xp_fwd_none(), "nor a node the window does not keep");
     // A later window replaying page 3 as its own first: the record stands.
-    xp_fwd_record(fwd, boxes, state, &mut crate::port::Cells::new(), nodes, 6, 3, 6, 40, 1);
-    crate::port::assert_eq(xp_fwd_out(fwd, 14), 9, "the first record stands");
-    crate::port::assert_eq(xp_fwd_out(fwd, 20), 42, "page 5 of the last window is 40 + 2");
+    fw_pages(pgc, 40, 3);
+    xp_fwd_record(fwd, boxes, state, &mut crate::port::Cells::new(), nodes, 6, 3, 6, 40, 1, pgc);
+    crate::port::assert_eq(xp_fwd_out(fwd, 14), 10, "the first record stands");
+    crate::port::assert_eq(xp_fwd_out(fwd, 20), 43, "page 5 of the last window is 40 + 2: 43");
+    // D1945: a page context's reset on page 4 is the counter recorded.
+    xp_fwd_pass(fwd);
+    fw_pages(pgc, 7, 1);
+    crate::port::cells_set(pgc, 16, 1);
+    crate::port::cells_set(pgc, 17, 100);
+    xp_fwd_record(fwd, boxes, state, &mut crate::port::Cells::new(), nodes, 6, 1, 6, 7, 1, pgc);
+    crate::port::assert_eq(xp_fwd_out(fwd, 17), 101, "the reset's page: 100 and its increment");
+    crate::port::assert_eq(xp_fwd_out(fwd, 20), 102, "and the page after it");
+    crate::port::assert_eq(xp_fwd_out(fwd, 14), 10, "a page before it as it was");
 }
 #[test]
 fn test_a_count_pass_settles_where_its_windows_read() {
@@ -1440,33 +1465,46 @@ fn test_a_count_pass_settles_where_its_windows_read() {
     let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pgc: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fw_resident(rn, 24);
-    xp_fwd_open(fwd, fids, rn, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0);
+    xp_fwd_open(fwd, fids, rn, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, -1);
     fw_window(fwd, nodes, boxes, state);
+    fw_pages(pgc, 7, 1);
     // Pass 1 reads resident 14 (unknown: round 0's first page).
     xp_fwd_pass(fwd);
     xp_fwd_read(fwd, 14);
-    crate::port::assert_eq(xp_fwd_page(fwd, 14), -1, "nothing known before the first pass");
-    xp_fwd_record(fwd, boxes, state, &mut crate::port::Cells::new(), nodes, 6, 1, 6, 7, 1);
+    crate::port::assert_eq(xp_fwd_page(fwd, 14), xp_fwd_none(), "nothing known before the first pass");
+    xp_fwd_record(fwd, boxes, state, &mut crate::port::Cells::new(), nodes, 6, 1, 6, 7, 1, pgc);
     crate::port::assert_eq(xp_fwd_settle(fwd), 0, "a page read before it was known: not settled");
-    crate::port::assert_eq(xp_fwd_page(fwd, 14), 9, "the next pass reads this pass's record");
+    crate::port::assert_eq(xp_fwd_page(fwd, 14), 10, "the next pass reads this pass's record");
     // Pass 2 records the same pages: settled.
     xp_fwd_pass(fwd);
-    xp_fwd_record(fwd, boxes, state, &mut crate::port::Cells::new(), nodes, 6, 1, 6, 7, 1);
+    xp_fwd_record(fwd, boxes, state, &mut crate::port::Cells::new(), nodes, 6, 1, 6, 7, 1, pgc);
     crate::port::assert_eq(xp_fwd_settle(fwd), 1, "the record the pass read: settled");
     // Pass 3 moves resident 10, which no window read, onto a committed
     // page: still settled. Pass 4 lays the window out a page later, and
     // the node read moves.
     xp_fwd_pass(fwd);
     crate::port::cells_set(state, 0, 1);
-    xp_fwd_record(fwd, boxes, state, &mut crate::port::Cells::new(), nodes, 6, 1, 6, 7, 1);
-    crate::port::assert_eq(xp_fwd_out(fwd, 10), 7, "the predecessor's node, now on a committed page");
+    xp_fwd_record(fwd, boxes, state, &mut crate::port::Cells::new(), nodes, 6, 1, 6, 7, 1, pgc);
+    crate::port::assert_eq(xp_fwd_out(fwd, 10), 8, "the predecessor's node, now on a committed page");
     crate::port::assert_eq(xp_fwd_settle(fwd), 1, "a node no window read moving settles");
     xp_fwd_pass(fwd);
-    xp_fwd_record(fwd, boxes, state, &mut crate::port::Cells::new(), nodes, 6, 1, 6, 8, 1);
-    crate::port::assert_eq(xp_fwd_out(fwd, 14), 10, "the read node moved");
+    fw_pages(pgc, 8, 1);
+    xp_fwd_record(fwd, boxes, state, &mut crate::port::Cells::new(), nodes, 6, 1, 6, 8, 1, pgc);
+    crate::port::assert_eq(xp_fwd_out(fwd, 14), 11, "the read node moved");
     crate::port::assert_eq(xp_fwd_settle(fwd), 0, "a moved page that a window read: not settled");
     crate::port::assert_eq(xp_fwd_passes(fwd), 4, "four passes checked");
+    // D1945: a page that moves where the counter does not is settled:
+    // the reference's text is the counter's.
+    xp_fwd_pass(fwd);
+    fw_pages(pgc, 7, 1);
+    xp_fwd_record(fwd, boxes, state, &mut crate::port::Cells::new(), nodes, 6, 1, 6, 8, 1, pgc);
+    crate::port::assert_eq(xp_fwd_out(fwd, 14), 10, "a page later, the counter one less");
+    crate::port::assert_eq(xp_fwd_settle(fwd), 0, "not the value read");
+    xp_fwd_pass(fwd);
+    xp_fwd_record(fwd, boxes, state, &mut crate::port::Cells::new(), nodes, 6, 1, 6, 8, 1, pgc);
+    crate::port::assert_eq(xp_fwd_settle(fwd), 1, "the value read: settled");
 }
 #[test]
 fn test_a_pass_reading_the_total_settles_on_it() {
@@ -1476,18 +1514,20 @@ fn test_a_pass_reading_the_total_settles_on_it() {
     let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pgc: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fw_resident(rn, 24);
-    xp_fwd_open(fwd, fids, rn, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0);
+    xp_fwd_open(fwd, fids, rn, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, -1);
     fw_window(fwd, nodes, boxes, state);
+    fw_pages(pgc, 0, 0);
     xp_fwd_pass(fwd);
-    xp_fwd_record(fwd, boxes, state, &mut crate::port::Cells::new(), nodes, 6, 0, 6, 0, 1);
+    xp_fwd_record(fwd, boxes, state, &mut crate::port::Cells::new(), nodes, 6, 0, 6, 0, 1, pgc);
     crate::port::assert_eq(xp_fwd_settle(fwd), 1, "no total read: one pass");
     xp_fwd_read(fwd, -1);
     xp_fwd_pass(fwd);
-    xp_fwd_record(fwd, boxes, state, &mut crate::port::Cells::new(), nodes, 6, 0, 5, 0, 1);
+    xp_fwd_record(fwd, boxes, state, &mut crate::port::Cells::new(), nodes, 6, 0, 5, 0, 1, pgc);
     crate::port::assert_eq(xp_fwd_settle(fwd), 0, "the total read, and one page fewer");
     xp_fwd_pass(fwd);
-    xp_fwd_record(fwd, boxes, state, &mut crate::port::Cells::new(), nodes, 6, 0, 5, 0, 1);
+    xp_fwd_record(fwd, boxes, state, &mut crate::port::Cells::new(), nodes, 6, 0, 5, 0, 1, pgc);
     crate::port::assert_eq(xp_fwd_settle(fwd), 1, "the same total again");
 }
 #[test]
@@ -1508,13 +1548,122 @@ fn test_a_count_pass_is_a_round_of_the_cursor() {
     crate::port::assert_eq(pl_reason(st), pl_fwd_mismatch(), "is nome's fault");
 }
 #[test]
-fn test_a_page_context_numbering_pages_declines() {
+fn test_a_window_takes_the_page_counter_the_window_before_gave() {
+    // D1945: a window replaying two pages, the counter 20 on the
+    // document's page before its first committed one: its page 1 (the
+    // last replayed) reads 20, page 2 21, and page 3's own reset to 5 is
+    // 6. The counter the next window takes is page 4's, the last committed.
     let pgc: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    crate::port::cells_fill(pgc, 12, 0);
-    crate::port::assert_eq(xp_fwd_paged(pgc), 0, "no page context touches the counter");
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    pl_open(st);
+    crate::port::cells_set(st, 144, 20);
+    crate::port::cells_set(st, 5, 2);
+    crate::port::cells_set(st, 6, 5);
+    crate::port::cells_fill(pgc, 24, 0);
+    crate::port::cells_set(pgc, 12, 1);
+    crate::port::cells_set(pgc, 13, 5);
+    mg_page_counter_base(pgc, st);
+    crate::port::assert_eq(ct_page_value(pgc, 1), 20, "the last replayed page reads the counter carried in");
+    crate::port::assert_eq(ct_page_value(pgc, 2), 21, "the first committed page, one more");
+    crate::port::assert_eq(ct_page_value(pgc, 3), 6, "a page context's own reset");
+    crate::port::assert_eq(mg_page_counter_next(pgc, st), 7, "the next window's: the last committed page's");
+    crate::port::assert_eq(crate::port::cells_at(st, 145), 7, "in cell 145");
+    // A page incrementing by 3 as the last replayed: still 20 there.
+    crate::port::cells_drop(pgc, 0);
+    crate::port::cells_fill(pgc, 24, 0);
     crate::port::cells_set(pgc, 6, 1);
-    crate::port::assert_eq(xp_fwd_paged(pgc), 1, "page 1 increments it");
-    crate::port::cells_set(pgc, 6, 0);
-    crate::port::cells_set(pgc, 8, 1);
-    crate::port::assert_eq(xp_fwd_paged(pgc), 1, "page 2 resets it");
+    crate::port::cells_set(pgc, 7, 3);
+    mg_page_counter_base(pgc, st);
+    crate::port::assert_eq(ct_page_value(pgc, 1), 20, "its own increment folded in");
+    // No page replayed: before the first page, unless it resets itself.
+    crate::port::cells_set(st, 5, 0);
+    crate::port::cells_drop(pgc, 0);
+    crate::port::cells_fill(pgc, 24, 0);
+    mg_page_counter_base(pgc, st);
+    crate::port::assert_eq(ct_page_value(pgc, 0), 21, "the first page, one past the counter carried in");
+    crate::port::cells_drop(pgc, 0);
+    crate::port::cells_fill(pgc, 24, 0);
+    crate::port::cells_set(pgc, 0, 1);
+    crate::port::cells_set(pgc, 1, 3);
+    mg_page_counter_base(pgc, st);
+    crate::port::assert_eq(ct_page_value(pgc, 0), 4, "the first page's own reset stands");
+    // A window committing no page passes the counter on.
+    crate::port::cells_set(st, 5, 2);
+    crate::port::cells_set(st, 6, 2);
+    crate::port::assert_eq(mg_page_counter_next(pgc, st), 20, "the counter carried in");
+}
+pub(crate) fn fw_text_doc(mut rn: &mut crate::port::Cells, mut text: &mut crate::port::Cells) -> i32 {
+    fw_resident(rn, 5);
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 98);
+    new_node(rn, nk_text(), 0, 2);
+    append_child(rn, 0, 1);
+    append_child(rn, 1, 2);
+    append_child(rn, 1, 3);
+    append_child(rn, 1, 4);
+    append_child(rn, 3, 5);
+    return 6;
+}
+pub(crate) fn fw_win_doc(mut wn: &mut crate::port::Cells) -> i32 {
+    // The window's document: its nodes 0-3 the resident 0, 1, 3, 5.
+    fw_resident(wn, 3);
+    new_node(wn, nk_text(), 0, 2);
+    append_child(wn, 0, 1);
+    append_child(wn, 1, 2);
+    append_child(wn, 2, 3);
+    return 4;
+}
+#[test]
+fn test_a_target_s_text_is_carried_as_a_page_is() {
+    let fwd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rn: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wn: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kept: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fw_text_doc(rn, text);
+    xp_fwd_open(fwd, fids, rn, &mut crate::port::Cells::new(), text, 0, 1);
+    crate::port::assert_eq(xp_fwd_spans(fwd, 1), 1, "the spine's content is more than one window's");
+    crate::port::assert_eq(xp_fwd_spans(fwd, 0), 1, "and the root's");
+    crate::port::assert_eq(xp_fwd_spans(fwd, 3), 0, "a unit's is one window's");
+    // Pass 1: a window without unit 3 reads its text (none known).
+    crate::port::cells_push(kept, 0);
+    crate::port::cells_push(kept, 1);
+    crate::port::cells_push(kept, 2);
+    xp_fwd_window(fwd, kept);
+    xp_fwd_pass(fwd);
+    xp_fwd_text_read(fwd, 3, 0);
+    crate::port::assert_eq(xp_fwd_text_in(fwd, 3, 0, cps), -1, "nothing known before the first pass");
+    // The window holding unit 3 records its string value.
+    fw_win_doc(wn);
+    crate::port::cells_drop(kept, 0);
+    crate::port::cells_push(kept, 0);
+    crate::port::cells_push(kept, 1);
+    crate::port::cells_push(kept, 3);
+    crate::port::cells_push(kept, 5);
+    xp_fwd_window(fwd, kept);
+    crate::port::assert_eq(xp_fwd_text_count(fwd), 1, "the entry crossed the window");
+    crate::port::assert_eq(xp_fwd_texts(fwd, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), wn, text), 1, "one text recorded");
+    crate::port::cells_drop(cps, 0);
+    crate::port::assert_eq(xp_fwd_text_out(fwd, 3, 0, cps), 2, "two code points");
+    crate::port::assert_eq(crate::port::cells_at(cps, 1), 98, "the unit's text");
+    crate::port::assert_eq(xp_fwd_texts(fwd, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), wn, text), 0, "the first record stands");
+    crate::port::assert_eq(xp_fwd_settle(fwd), 0, "a text read before it was known: not settled");
+    crate::port::cells_drop(cps, 0);
+    crate::port::assert_eq(xp_fwd_text_in(fwd, 3, 0, cps), 2, "the next pass reads this pass's text");
+    // Pass 2 records the same text: settled.
+    xp_fwd_pass(fwd);
+    crate::port::cells_drop(cps, 0);
+    crate::port::assert_eq(xp_fwd_text_out(fwd, 3, 0, cps), -1, "a pass records afresh");
+    xp_fwd_texts(fwd, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), wn, text);
+    crate::port::assert_eq(xp_fwd_settle(fwd), 1, "the text the pass read: settled");
+    // Pass 3: the text changes (a page reference inside it): not settled.
+    xp_fwd_pass(fwd);
+    crate::port::cells_set(text, 1, 99);
+    xp_fwd_texts(fwd, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), wn, text);
+    crate::port::assert_eq(xp_fwd_settle(fwd), 0, "another text than the one read");
+    // Pass 4: no window holds the target: not settled either.
+    xp_fwd_pass(fwd);
+    crate::port::assert_eq(xp_fwd_settle(fwd), 0, "a read text no window gave");
 }

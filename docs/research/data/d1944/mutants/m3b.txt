@@ -1,0 +1,11 @@
+loop	block/target-text-plain	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true	
+summary: inputs, admitted, windowed (1-page / 2-page windows), cuts (windows - 1, summed), PDFs equal; production route (threshold 0) equal to whole
+FAIL block/target-text-plain: the 1-page windows declined or did not cut (0 windows)
+FAIL block/target-text-plain: the 2-page windows declined or did not cut (0 windows)
+loop-rust	block/target-text-plain	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true	
+summary (Rust): inputs, admitted, windowed (1-page / 2-page windows), PDFs equal; production route (threshold 0) equal to whole
+loop rc=1
+    --- FAIL: TestATargetSTextIsCarriedAsAPageIs (0.00s)
+    nome::ewlooptest::test_a_target_s_text_is_carried_as_a_page_is --- FAILED
+    [xUnit.net 00:00:02.50]     Nome.Ewlooptest.TestATargetSTextIsCarriedAsAPageIs [FAIL]
+unit rc=1

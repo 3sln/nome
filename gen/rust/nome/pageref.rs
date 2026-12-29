@@ -201,6 +201,9 @@ pub(crate) fn xp_ident_is(b: &[u8], toks: &mut crate::port::Cells, t: i32, w: i3
 pub fn xp_fwd_head() -> i32 {
     return 8;
 }
+pub fn xp_fwd_none() -> i32 {
+    return -2147483647;
+}
 pub fn xp_fwd_on(fwd: &mut crate::port::Cells) -> i32 {
     if crate::port::cells_len(fwd) < xp_fwd_head() {
         return 0;
@@ -210,30 +213,85 @@ pub fn xp_fwd_on(fwd: &mut crate::port::Cells) -> i32 {
 pub(crate) fn xp_fwd_r(fwd: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_at(fwd, 2);
 }
-pub fn xp_fwd_open(mut fwd: &mut crate::port::Cells, mut fids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32) -> i32 {
-    // The table for a render whose resident document is `nodes`: no
-    // fact known, nothing read, no window yet. Answers R.
+pub fn xp_fwd_open(mut fwd: &mut crate::port::Cells, mut fids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, spine: i32) -> i32 {
+    // The table for a render whose resident document is `nodes` and
+    // whose units are resident node `spine`'s children: no fact known,
+    // nothing read, no window yet. Answers R.
     let n: i32 = node_count(nodes);
+    let chain: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut up: i32 = spine;
     crate::port::cells_drop(fwd, 0);
     crate::port::cells_fill(fwd, xp_fwd_head(), 0);
     crate::port::cells_set(fwd, 0, 1);
     crate::port::cells_set(fwd, 2, n);
-    crate::port::cells_fill(fwd, 2 * n, -1);
+    crate::port::cells_fill(fwd, 2 * n, xp_fwd_none());
     crate::port::cells_fill(fwd, n, 0);
+    // D1944: the text region, after the (no) kept nodes.
+    while (up >= 0) && (up < n) {
+        crate::port::cells_push(chain, up);
+        up = node_at(nodes, up, nf_parent());
+    }
+    crate::port::cells_push(fwd, crate::port::cells_len(chain));
+    crate::port::cells_append(fwd, chain, 0, crate::port::cells_len(chain));
+    crate::port::cells_push(fwd, 0);
     xr_index(nodes, attrs, text, root, fids);
     return n;
 }
+pub(crate) fn xp_fwd_tb(fwd: &mut crate::port::Cells) -> i32 {
+    return (xp_fwd_head() + (3 * xp_fwd_r(fwd))) + crate::port::cells_at(fwd, 4);
+}
+pub(crate) fn xp_fwd_ecell(fwd: &mut crate::port::Cells) -> i32 {
+    // Where E is.
+    let tb: i32 = xp_fwd_tb(fwd);
+    return (tb + 1) + crate::port::cells_at(fwd, tb);
+}
+pub(crate) fn xp_fwd_dir(fwd: &mut crate::port::Cells) -> i32 {
+    return xp_fwd_ecell(fwd) + 1;
+}
+pub(crate) fn xp_fwd_pool(fwd: &mut crate::port::Cells) -> i32 {
+    let ec: i32 = xp_fwd_ecell(fwd);
+    return (ec + 1) + (6 * crate::port::cells_at(fwd, ec));
+}
+pub fn xp_fwd_text_count(fwd: &mut crate::port::Cells) -> i32 {
+    if xp_fwd_on(fwd) == 0 {
+        return 0;
+    }
+    let ec: i32 = xp_fwd_ecell(fwd);
+    return crate::port::cells_at(fwd, ec);
+}
+pub fn xp_fwd_spans(fwd: &mut crate::port::Cells, r: i32) -> i32 {
+    // D1944: 1 when resident node r is the spine or an ancestor of it:
+    // its content is more than one window's, so no window holds its text.
+    if (xp_fwd_on(fwd) == 0) || (r < 0) {
+        return 0;
+    }
+    let tb: i32 = xp_fwd_tb(fwd);
+    let c: i32 = crate::port::cells_at(fwd, tb);
+    let mut i: i32 = 0;
+    while i < c {
+        if crate::port::cells_at(fwd, (tb + 1) + i) == r {
+            return 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
 pub fn xp_fwd_window(mut fwd: &mut crate::port::Cells, kept: &mut crate::port::Cells) -> i32 {
-    // The next window's kept nodes, in place of the last one's.
+    // The next window's kept nodes, in place of the last one's; the
+    // text region after them is carried.
     if xp_fwd_on(fwd) == 0 {
         return 0;
     }
     let n: i32 = xp_fwd_r(fwd);
     let base: i32 = xp_fwd_head() + (3 * n);
     let w: i32 = crate::port::cells_len(kept);
+    let tb: i32 = xp_fwd_tb(fwd);
+    let region: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_append(region, fwd, tb, crate::port::cells_len(fwd) - tb);
     crate::port::cells_drop(fwd, base);
     crate::port::cells_append(fwd, kept, 0, w);
     crate::port::cells_set(fwd, 4, w);
+    crate::port::cells_append(fwd, region, 0, crate::port::cells_len(region));
     return w;
 }
 pub fn xp_fwd_pass(mut fwd: &mut crate::port::Cells) -> i32 {
@@ -244,25 +302,116 @@ pub fn xp_fwd_pass(mut fwd: &mut crate::port::Cells) -> i32 {
     let r: i32 = xp_fwd_r(fwd);
     let at: i32 = xp_fwd_head() + r;
     let mut i: i32 = 0;
+    let dir: i32 = xp_fwd_dir(fwd);
+    let e: i32 = xp_fwd_text_count(fwd);
+    let mut k: i32 = 0;
     while i < r {
-        crate::port::cells_set(fwd, at + i, -1);
+        crate::port::cells_set(fwd, at + i, xp_fwd_none());
         i += 1;
+    }
+    while k < e {
+        crate::port::cells_set(fwd, (dir + (6 * k)) + 5, -1);
+        k += 1;
     }
     return r;
 }
+pub(crate) fn xp_fwd_text_find(fwd: &mut crate::port::Cells, key: i32) -> i32 {
+    let dir: i32 = xp_fwd_dir(fwd);
+    let e: i32 = xp_fwd_text_count(fwd);
+    let mut k: i32 = 0;
+    while k < e {
+        if crate::port::cells_at(fwd, dir + (6 * k)) == key {
+            return k;
+        }
+        k += 1;
+    }
+    return -1;
+}
+pub fn xp_fwd_text_read(mut fwd: &mut crate::port::Cells, r: i32, which: i32) -> i32 {
+    // D1944: a window reads the text of resident node r (`which` the
+    // element's own, its `::before` or its `::after`): the entry, added
+    // where there is none, and marked read. Answers the entry.
+    let key: i32 = (r * 3) + which;
+    let mut k: i32 = xp_fwd_text_find(fwd, key);
+    if k < 0 {
+        let pool: i32 = xp_fwd_pool(fwd);
+        let ec: i32 = xp_fwd_ecell(fwd);
+        let tail: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        k = crate::port::cells_at(fwd, ec);
+        crate::port::cells_append(tail, fwd, pool, crate::port::cells_len(fwd) - pool);
+        crate::port::cells_drop(fwd, pool);
+        crate::port::cells_push(fwd, key);
+        crate::port::cells_push(fwd, 0);
+        crate::port::cells_push(fwd, 0);
+        crate::port::cells_push(fwd, -1);
+        crate::port::cells_push(fwd, 0);
+        crate::port::cells_push(fwd, -1);
+        crate::port::cells_set(fwd, ec, k + 1);
+        crate::port::cells_append(fwd, tail, 0, crate::port::cells_len(tail));
+    }
+    let dr: i32 = xp_fwd_dir(fwd) + (6 * k);
+    crate::port::cells_set(fwd, dr + 1, 1);
+    return k;
+}
+pub fn xp_fwd_text_in(fwd: &mut crate::port::Cells, r: i32, which: i32, mut cps: &mut crate::port::Cells) -> i32 {
+    // D1944: T in's text of resident node r onto `cps` (nothing where
+    // none is known). Answers its length, -1 none.
+    let k: i32 = xp_fwd_text_find(fwd, (r * 3) + which);
+    if k < 0 {
+        return -1;
+    }
+    let d: i32 = xp_fwd_dir(fwd) + (6 * k);
+    let n: i32 = crate::port::cells_at(fwd, d + 3);
+    let from: i32 = xp_fwd_pool(fwd) + crate::port::cells_at(fwd, d + 2);
+    if n < 0 {
+        return -1;
+    }
+    crate::port::cells_append(cps, fwd, from, n);
+    return n;
+}
+pub fn xp_fwd_text_out(fwd: &mut crate::port::Cells, r: i32, which: i32, mut cps: &mut crate::port::Cells) -> i32 {
+    // D1944: T out's text of resident node r, as `xp-fwd-text-in`.
+    let k: i32 = xp_fwd_text_find(fwd, (r * 3) + which);
+    if k < 0 {
+        return -1;
+    }
+    let d: i32 = xp_fwd_dir(fwd) + (6 * k);
+    let n: i32 = crate::port::cells_at(fwd, d + 5);
+    let from: i32 = xp_fwd_pool(fwd) + crate::port::cells_at(fwd, d + 4);
+    if n < 0 {
+        return -1;
+    }
+    crate::port::cells_append(cps, fwd, from, n);
+    return n;
+}
+pub(crate) fn xp_fwd_text_put(mut fwd: &mut crate::port::Cells, k: i32, cps: &mut crate::port::Cells) -> i32 {
+    // T out for entry k, where none is yet: the first record stands.
+    let d: i32 = xp_fwd_dir(fwd) + (6 * k);
+    if crate::port::cells_at(fwd, d + 5) >= 0 {
+        return 0;
+    }
+    let at: i32 = crate::port::cells_len(fwd) - xp_fwd_pool(fwd);
+    let n: i32 = crate::port::cells_len(cps);
+    crate::port::cells_append(fwd, cps, 0, n);
+    crate::port::cells_set(fwd, d + 4, at);
+    crate::port::cells_set(fwd, d + 5, n);
+    return 1;
+}
 pub fn xp_fwd_page(fwd: &mut crate::port::Cells, r: i32) -> i32 {
-    // T in: resident node r's document page, -1 where none is known.
+    // T in: the `page` counter on resident node r's page, `xp-fwd-none`
+    // where none is known.
     let n: i32 = xp_fwd_r(fwd);
     if (r < 0) || (r >= n) {
-        return -1;
+        return xp_fwd_none();
     }
     return crate::port::cells_at(fwd, xp_fwd_head() + r);
 }
 pub fn xp_fwd_out(fwd: &mut crate::port::Cells, r: i32) -> i32 {
-    // T out: what this pass recorded for resident node r, -1 none.
+    // T out: what this pass recorded for resident node r, `xp-fwd-none`
+    // none.
     let n: i32 = xp_fwd_r(fwd);
     if (r < 0) || (r >= n) {
-        return -1;
+        return xp_fwd_none();
     }
     return crate::port::cells_at(fwd, (xp_fwd_head() + n) + r);
 }
@@ -300,6 +449,56 @@ pub fn xp_fwd_read(mut fwd: &mut crate::port::Cells, r: i32) -> i32 {
     }
     return 0;
 }
+pub fn xp_fwd_texts(mut fwd: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells) -> i32 {
+    // D1944: T out's texts this window can give: every entry whose
+    // target it holds, the element's string value (`ss-value`) or its
+    // pseudo-element's text, as the whole render writes them
+    // (`xp-write`'s kinds 2 and 3), from the window's settled boxes and
+    // its page references' last text. Answers how many it recorded.
+    let e: i32 = xp_fwd_text_count(fwd);
+    let first: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wmap: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut k: i32 = 0;
+    let mut got: i32 = 0;
+    while k < e {
+        let d: i32 = xp_fwd_dir(fwd) + (6 * k);
+        let key: i32 = crate::port::cells_at(fwd, d);
+        let rn: i32 = key / 3;
+        let which: i32 = key - ((key / 3) * 3);
+        let local: i32 = xp_fwd_local(fwd, rn);
+        if (local >= 0) && (crate::port::cells_at(fwd, d + 5) < 0) {
+            crate::port::cells_drop(cps, 0);
+            if which == ss_text() {
+                ss_value(nodes, text, local, raw, cps, wmap);
+            } else {
+                if crate::port::cells_len(first) == 0 {
+                    let mut b: i32 = bx_count(boxes) - 1;
+                    crate::port::cells_fill(first, node_count(nodes), -1);
+                    // D1667: an element's first box in ORDER: down the ranks.
+                    while b >= 0 {
+                        let rb: i32 = bx_ranked(boxes, b);
+                        let el: i32 = bx_at(boxes, rb, bf_el());
+                        if el >= 0 {
+                            crate::port::cells_set(first, el, rb);
+                        }
+                        b -= 1;
+                    }
+                }
+                let pb: i32 = mg_pseudo_child(boxes, kids, nodes, text, local, crate::port::cells_at(first, local), which);
+                if pb >= 0 {
+                    crate::port::cells_drop(raw, 0);
+                    mg_box_text(boxes, kids, nodes, text, pb, raw);
+                    ws_string(raw, cps, wmap);
+                }
+            }
+            got += xp_fwd_text_put(fwd, k, cps);
+        }
+        k += 1;
+    }
+    return got;
+}
 pub fn xp_fwd_settle(mut fwd: &mut crate::port::Cells) -> i32 {
     // A pass ended, its total in cell 6: 1 when it settled -- T out is
     // T in wherever a window read it, and the total the one it read
@@ -325,6 +524,46 @@ pub fn xp_fwd_settle(mut fwd: &mut crate::port::Cells) -> i32 {
     crate::port::cells_set(fwd, 1, total);
     let passes: i32 = crate::port::cells_at(fwd, 3) + 1;
     crate::port::cells_set(fwd, 3, passes);
+    // D1944: and the texts -- a read entry settled where T out has its
+    // text and it is T in's; then T out becomes T in and the pool is
+    // written again with T in's texts alone.
+    let dir: i32 = xp_fwd_dir(fwd);
+    let e: i32 = xp_fwd_text_count(fwd);
+    let pool: i32 = xp_fwd_pool(fwd);
+    let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut k: i32 = 0;
+    while k < e {
+        let d: i32 = dir + (6 * k);
+        let il: i32 = crate::port::cells_at(fwd, d + 3);
+        let ol: i32 = crate::port::cells_at(fwd, d + 5);
+        let ia: i32 = pool + crate::port::cells_at(fwd, d + 2);
+        let oa: i32 = pool + crate::port::cells_at(fwd, d + 4);
+        if crate::port::cells_at(fwd, d + 1) == 1 {
+            if (ol < 0) || (il != ol) {
+                same = 0;
+            } else {
+                let mut c: i32 = 0;
+                while c < ol {
+                    if crate::port::cells_at(fwd, ia + c) != crate::port::cells_at(fwd, oa + c) {
+                        same = 0;
+                    }
+                    c += 1;
+                }
+            }
+        }
+        if ol >= 0 {
+            crate::port::cells_set(fwd, d + 2, crate::port::cells_len(fresh));
+            crate::port::cells_append(fresh, fwd, oa, ol);
+        } else {
+            crate::port::cells_set(fwd, d + 2, 0);
+        }
+        crate::port::cells_set(fwd, d + 3, ol);
+        crate::port::cells_set(fwd, d + 4, 0);
+        crate::port::cells_set(fwd, d + 5, -1);
+        k += 1;
+    }
+    crate::port::cells_drop(fwd, pool);
+    crate::port::cells_append(fwd, fresh, 0, crate::port::cells_len(fresh));
     return same;
 }
 pub fn xp_fwd_passes(fwd: &mut crate::port::Cells) -> i32 {
@@ -332,21 +571,6 @@ pub fn xp_fwd_passes(fwd: &mut crate::port::Cells) -> i32 {
         return 0;
     }
     return crate::port::cells_at(fwd, 3);
-}
-pub fn xp_fwd_paged(pgc: &mut crate::port::Cells) -> i32 {
-    // 1 when a page context resets or increments the `page` counter on
-    // a window's page: `counter(page)` is then a fold over the pages
-    // before it (`ct-page-value`), which the table's document page does
-    // not carry; the window declines (`pl-fwd-paged`).
-    let n: i32 = ct_pg_count(pgc);
-    let mut p: i32 = 0;
-    while p < n {
-        if (ct_pg_has_reset(pgc, p) == 1) || (ct_pg_has_increment(pgc, p) == 1) {
-            return 1;
-        }
-        p += 1;
-    }
-    return 0;
 }
 pub(crate) fn xp_plan_row(mut plan: &mut crate::port::Cells, kind: i32, target: i32, arg: i32) -> i32 {
     crate::port::cells_push(plan, kind);
@@ -491,9 +715,19 @@ pub(crate) fn xp_plan_item(boxes: &mut crate::port::Cells, kids: &mut crate::por
         return xp_plan_row(plan, kind, target, style);
     }
     // EW8 (D1932): a target's text where the window holds no node of it
-    // is kind 7, which the window declines (`pl-fwd-outside`).
-    if (fnk == xr_fn_text()) && (target < 0) {
-        return xp_plan_row(plan, 7, rtarget, 0);
+    // is kind 7. D1944: the text the pass before gave (`xp-fwd-text-in`),
+    // read here; `content(first-letter)` and the rest write nothing, as
+    // the whole render's do. And so is one the window holds: the unit a
+    // window ends with is the next window's carried predecessor, laid
+    // out again there, so its text must not depend on which window
+    // holds the target (FOUND: a resumed window missed its token).
+    if (fnk == xr_fn_text()) && ((target < 0) || (fon == 1)) {
+        let w7: i32 = xr_which_at(b, toks, t, n);
+        if (w7 == ss_text()) || ((w7 == ss_before()) || (w7 == ss_after())) {
+            xp_fwd_text_read(fwd, rtarget, w7);
+            return xp_plan_row(plan, 7, rtarget, w7);
+        }
+        return xp_plan_row(plan, -1, -1, -1);
     }
     if fnk == xr_fn_text() {
         let which: i32 = xr_which_at(b, toks, t, n);
@@ -619,13 +853,15 @@ pub fn xp_page_index(boxes: &mut crate::port::Cells, state: &mut crate::port::Ce
     }
     return visited;
 }
-pub fn xp_fwd_record(mut fwd: &mut crate::port::Cells, boxes: &mut crate::port::Cells, state: &mut crate::port::Cells, anchors: &mut crate::port::Cells, nodes: &mut crate::port::Cells, pages: i32, start: i32, stop: i32, base: i32, last: i32) -> i32 {
+pub fn xp_fwd_record(mut fwd: &mut crate::port::Cells, boxes: &mut crate::port::Cells, state: &mut crate::port::Cells, anchors: &mut crate::port::Cells, nodes: &mut crate::port::Cells, pages: i32, start: i32, stop: i32, base: i32, last: i32, pgc: &mut crate::port::Cells) -> i32 {
     // T out from a window's settled pages `state`: each kept node whose
     // page (`xp-page-index`, the reading the whole render's references
-    // take) is one the window commits, [start, stop), at the document's
-    // page `base` plus its place after `start`. Each page is committed by
-    // one window, so a node is recorded once; the first record stands.
-    // The last window of a pass keeps the pass's page total (cell 6).
+    // take) is one the window commits, [start, stop), at the `page`
+    // counter's value there (D1945: `pgc`, the window's page counters
+    // with the counter carried in, `mg-page-counter-base`). Each page is
+    // committed by one window, so a node is recorded once; the first
+    // record stands. The last window of a pass keeps the pass's page
+    // total (cell 6), the document page `base` plus its committed pages.
     // Answers how many it recorded.
     if xp_fwd_on(fwd) == 0 {
         return 0;
@@ -652,8 +888,8 @@ pub fn xp_fwd_record(mut fwd: &mut crate::port::Cells, boxes: &mut crate::port::
         let p: i32 = crate::port::cells_at(index, w);
         let rn: i32 = crate::port::cells_at(fwd, kbase + w);
         if ((p >= start) && (p < stop)) && ((rn >= 0) && (rn < r)) {
-            if crate::port::cells_at(fwd, obase + rn) < 0 {
-                crate::port::cells_set(fwd, obase + rn, base + (p - start));
+            if crate::port::cells_at(fwd, obase + rn) == xp_fwd_none() {
+                crate::port::cells_set(fwd, obase + rn, ct_page_value(pgc, p));
                 got += 1;
             }
         }
@@ -878,16 +1114,21 @@ pub(crate) fn xp_write(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
             cf_text(gcx, arg, crate::port::cells_at(fvals, target), cps);
         }
     }
-    // EW8 (D1932): the page counter on the target's document page (no
-    // page context resets or increments it in a window: `xp-fwd-paged`),
-    // round 0's first page where none is known; the total, one before it
-    // is.
+    // EW8 (D1932): the page counter on the target's page, one where none
+    // is known (round 0's first page, D1932's reading); D1945: the value
+    // the window that committed the page recorded; the total, one
+    // before it is.
     if kind == 5 {
         let mut tp: i32 = xp_fwd_page(fwd, target);
-        if tp < 0 {
-            tp = 0;
+        if tp == xp_fwd_none() {
+            tp = 1;
         }
-        cf_text(gcx, arg, tp + 1, cps);
+        cf_text(gcx, arg, tp, cps);
+    }
+    // D1944: a target's text another window holds, as the pass before
+    // gave it (none: nothing).
+    if kind == 7 {
+        xp_fwd_text_in(fwd, target, arg, cps);
     }
     if kind == 6 {
         let mut tt: i32 = crate::port::cells_at(fwd, 1);

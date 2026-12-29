@@ -2406,8 +2406,8 @@ pub(crate) fn pj_plan_notes(plan: &mut crate::port::Cells, fon: i32) -> i32 {
     // D1925: 1 when every page-reference plan row is a footnote's number
     // (kind 4) or resolves to nothing (-1). EW8 (D1932): and, where the
     // window reads the forward table (`fon`), a page or total from it
-    // (kinds 5 and 6) or a target's text the window holds (2 and 3): none
-    // moves with the window's own rounds.
+    // (kinds 5 and 6) or a target's text from it (7, D1944; 2 and 3
+    // before): none moves with the window's own rounds.
     let mut i: i32 = 0;
     while i < crate::port::cells_len(plan) {
         let kind: i32 = crate::port::cells_at(plan, i);
@@ -2415,7 +2415,7 @@ pub(crate) fn pj_plan_notes(plan: &mut crate::port::Cells, fon: i32) -> i32 {
         if (kind == 4) || (kind == -1) {
             ok = 1;
         }
-        if (fon == 1) && ((kind >= 2) && ((kind <= 6) && (kind != 4))) {
+        if (fon == 1) && ((kind >= 2) && ((kind <= 7) && (kind != 4))) {
             ok = 1;
         }
         if ok == 0 {
@@ -2424,6 +2424,22 @@ pub(crate) fn pj_plan_notes(plan: &mut crate::port::Cells, fon: i32) -> i32 {
         i += 3;
     }
     return 1;
+}
+pub(crate) fn pj_plan_spans(plan: &mut crate::port::Cells, fwd: &mut crate::port::Cells) -> i32 {
+    // D1944: 1 when a plan row writes the text (kind 7, `ss-text`) of an
+    // element whose content more than one window holds (`xp-fwd-spans`):
+    // a window's node of it holds its own units' only, so no window can
+    // give the whole render's text.
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(plan) {
+        if (crate::port::cells_at(plan, i) == 7) && (crate::port::cells_at(plan, i + 2) == 0) {
+            if xp_fwd_spans(fwd, crate::port::cells_at(plan, i + 1)) == 1 {
+                return 1;
+            }
+        }
+        i += 3;
+    }
+    return 0;
 }
 pub(crate) fn pj_plan_has(plan: &mut crate::port::Cells, kind: i32) -> i32 {
     // EW8 (D1932): 1 when a plan row is of `kind`.
@@ -3038,8 +3054,10 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         xp_apply_plan(boxes, kids, nodes, text, xsave, xplan, xup, &mut crate::port::Cells::new(), xpgc, 1, tdirty, &mut crate::port::Cells::new(), gcx, fvals, fwd);
     }
     // EW8 (D1932): a window that would write a target's text it does
-    // not hold declines (`pl-fwd-outside`).
-    if pj_plan_has(xplan, 7) == 1 {
+    // not hold declined (`pl-fwd-outside`); D1944 carries such a text
+    // (kind 7), and the decline is left to an element whose content is
+    // more than one window's.
+    if (xp_fwd_on(fwd) == 1) && (pj_plan_spans(xplan, fwd) == 1) {
         crate::port::cells_set(cursor_state, 8, pl_fwd_outside());
         xp_end(nodes, text, xsave);
         return 0;
@@ -3633,16 +3651,21 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         if pl_base_check(cursor_state, pbase, crate::port::cells_len(pinsets)) == 0 {
             return 0;
         }
+        // EW8 (D1945): the window's page counters, the counter carried in
+        // (`mg-page-counter-base`), and the counter the next window takes,
+        // its value on this window's last committed page (cell 145).
+        let wpgc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        fpd_frame_view(geo, pframes, pview);
+        mg_page_counters_frames(cpg, cdt, cdx, cdb, pview, crate::port::cells_len(pagefrags), pl_prog(cursor_state, rd_projection_progression(brk, broot, mode, dir)), wpgc);
+        mg_page_counter_base(wpgc, cursor_state);
+        mg_page_counter_next(wpgc, cursor_state);
         // EW8 (D1932): the forward facts this window gives the next pass:
-        // each element's document page where its first box is on a page
-        // the window commits. A page context that resets or increments the
-        // page counter, with a page to write, declines (`pl-fwd-paged`).
+        // each element's `page` counter where its first box is on a page
+        // the window commits (D1945: the value, which a page context's
+        // reset or increment no longer refuses), and D1944's texts.
         if xp_fwd_on(fwd) == 1 {
-            if (pj_plan_has(xplan, 5) == 1) && (xp_fwd_paged(xpgc) == 1) {
-                crate::port::cells_set(cursor_state, 8, pl_fwd_paged());
-                return 0;
-            }
-            xp_fwd_record(fwd, boxes, out, fanchors, nodes, crate::port::cells_len(pagefrags), crate::port::cells_at(cursor_state, 5), crate::port::cells_at(cursor_state, 6), crate::port::cells_at(cursor_state, 2), pl_last(cursor_state));
+            xp_fwd_record(fwd, boxes, out, fanchors, nodes, crate::port::cells_len(pagefrags), crate::port::cells_at(cursor_state, 5), crate::port::cells_at(cursor_state, 6), crate::port::cells_at(cursor_state, 2), pl_last(cursor_state), wpgc);
+            xp_fwd_texts(fwd, boxes, kids, nodes, text);
         }
         // EW7 (e) (D1925): the footnote counter's state at the next
         // window's anchor (cells 102-106, moved down by the commit).
@@ -4052,7 +4075,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     // `target-counter(url, page)` is evaluated at emission.
     let pvals: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut pvi: i32 = 0;
-    if mg_page_counter_values(cpg, cdt, cdx, cdb, pview, crate::port::cells_len(pagefrags), pl_prog(cursor_state, rd_projection_progression(brk, broot, mode, dir)), pvals) > 0 {
+    if mg_page_counter_values(cpg, cdt, cdx, cdb, pview, crate::port::cells_len(pagefrags), pl_prog(cursor_state, rd_projection_progression(brk, broot, mode, dir)), cursor_state, pvals) > 0 {
         crate::port::cells_push(geo, pcx_page_count_marker());
         crate::port::cells_push(geo, crate::port::cells_len(pvals));
         while pvi < crate::port::cells_len(pvals) {

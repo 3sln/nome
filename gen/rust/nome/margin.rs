@@ -787,6 +787,44 @@ pub fn mg_page_counters(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &m
 pub fn mg_page_counters_frames(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, pages: i32, prog: i32, mut out: &mut crate::port::Cells) -> i32 {
     return mg_page_counters_core(cpg, cdt, cdx, cdb, pages, prog, out, geo);
 }
+pub fn mg_page_counter_base(mut pgc: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(cursor_state) == 0 {
+        return 0;
+    }
+    if ct_pg_count(pgc) < 1 {
+        return 0;
+    }
+    let v: i32 = crate::port::cells_at(cursor_state, 144);
+    let s: i32 = pl_skip(cursor_state) - 1;
+    if s < 0 {
+        if ct_pg_has_reset(pgc, 0) == 0 {
+            crate::port::cells_set(pgc, 0, 1);
+            crate::port::cells_set(pgc, 1, v);
+        }
+        return 1;
+    }
+    if s >= ct_pg_count(pgc) {
+        return 0;
+    }
+    let by: i32 = ct_pg_by(pgc, s);
+    let at: i32 = s * ct_pg_stride();
+    crate::port::cells_set(pgc, at, 1);
+    crate::port::cells_set(pgc, at + 1, v - by);
+    return 1;
+}
+pub fn mg_page_counter_next(pgc: &mut crate::port::Cells, mut cursor_state: &mut crate::port::Cells) -> i32 {
+    // D1945: the counter the next window takes (cell 145): its value on
+    // this window's last committed page, the counters carried in
+    // (`mg-page-counter-base`), or the value carried in where the window
+    // commits none.
+    let last: i32 = pl_stop(cursor_state) - 1;
+    let mut v: i32 = crate::port::cells_at(cursor_state, 144);
+    if (last >= 0) && (last >= pl_skip(cursor_state)) {
+        v = ct_page_value(pgc, last);
+    }
+    crate::port::cells_set(cursor_state, 145, v);
+    return v;
+}
 pub fn mg_footnote_resets(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, pages: i32, prog: i32, mut out: &mut crate::port::Cells) -> i32 {
     // Two cells a page: whether its page context's winning
     // `counter-reset` names `footnote`, and the value it resets to.
@@ -3276,16 +3314,18 @@ pub(crate) fn mg_frame_has_any(cpg: &mut crate::port::Cells, geo: &mut crate::po
     }
     return 0;
 }
-pub fn mg_page_counter_values(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, pages: i32, prog: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn mg_page_counter_values(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, pages: i32, prog: i32, cursor_state: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // B12: each page's `counter(page)` value into `out`, for emission's
     // bookmark labels (`target-counter(url, page)`), folded once from the
     // first page as `ct-page-value` folds it. Writes NOTHING and answers
     // 0 when no page context resets or increments the counter, the
     // value then being the page's ordinal, which is what a reader of an
-    // absent section assumes (`pcx-page-counter`).
+    // absent section assumes (`pcx-page-counter`). D1945: a window's
+    // pages are the document's from `pl-offset`, the counter carried in
+    // (`mg-page-counter-base`), so a window writes them always.
     crate::port::cells_drop(out, 0);
     // No `@page` rule at all is no page context touching the counter.
-    if crate::port::cells_len(cpg) == 0 {
+    if (crate::port::cells_len(cpg) == 0) && (crate::port::cells_len(cursor_state) == 0) {
         return 0;
     }
     let pgc: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -3293,6 +3333,10 @@ pub fn mg_page_counter_values(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, c
     let mut v: i32 = 0;
     let mut p: i32 = 0;
     mg_page_counters_core(cpg, cdt, cdx, cdb, pages, prog, pgc, geo);
+    if crate::port::cells_len(cursor_state) > 0 {
+        mg_page_counter_base(pgc, cursor_state);
+        any = 1;
+    }
     while p < pages {
         if ct_pg_has_reset(pgc, p) == 1 {
             v = ct_pg_reset(pgc, p);
@@ -3939,8 +3983,7 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
     gn_picture_list(dboxes, dnodes, t, rows, dimgs, dpgen, pictures);
     mg_page_counters_frames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc);
     if (crate::port::cells_len(cursor_state) > 0) && (pages > 0) {
-        crate::port::cells_set(pgc, 0, 1);
-        crate::port::cells_set(pgc, 1, pl_offset(cursor_state));
+        mg_page_counter_base(pgc, cursor_state);
         total = pl_total(cursor_state);
     }
     mg_running_table(dboxes, dnodes, t, rows, state, pages, sp, run, rnames);
@@ -4220,6 +4263,8 @@ pub fn mg_held_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut c
     crate::port::cells_set(hc, 5, 0);
     crate::port::cells_set(hc, 6, total);
     crate::port::cells_set(hc, 3, total);
+    // D1945: from the document's first page, no counter carried in.
+    crate::port::cells_set(hc, 144, 0);
     mg_held_view(geo, total, view);
     mg_pass(cpg, cdt, cdx, cdb, view, mboxes, mkids, dboxes, dkids, dnodes, attrs, dtext, dpgen, dpimg, dimgs, gcx, state, dsizes, dlens, t, rows, faces, fdesc, fspan, uni, all, rel, total, mode, dir, prog, root, vw, vh, cimg, mkeys, sp, lag, hc, &mut crate::port::Cells::new());
     if (crate::port::cells_len(mkeys) > 0) || (crate::port::cells_at(lag, 0) > 0) {

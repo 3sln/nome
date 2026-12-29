@@ -1,0 +1,22 @@
+loop	test/values/wpt/css-overflow--scroll-target-group-invalid.html	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true	
+loop	test/values/wpt/css-overflow--scroll-target-group-valid.html	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true	
+loop	block/target-toc	admitted=true	windows1=26	windows2=25	equal=true,true	routed=true	
+loop	block/target-text	admitted=true	windows1=17	windows2=17	equal=true,true	routed=true	
+loop	block/target-text-far	admitted=true	windows1=0	windows2=0	equal=false,false	routed=false	loop 1: nome: a resumed window did not reach its token (reason 9)
+loop	block/target-text-spine-refused	admitted=true	windows1=0	windows2=0	equal=false,false	routed=false	loop 1: nome: a resumed window did not reach its token (reason 9)
+loop	block/target-paged	admitted=true	windows1=45	windows2=34	equal=true,true	routed=true	
+summary: inputs, admitted, windowed (1-page / 2-page windows), cuts (windows - 1, summed), PDFs equal; production route (threshold 0) equal to whole
+FAIL block/target-text-far: loop 1: nome: a resumed window did not reach its token (reason 9)
+FAIL block/target-text-spine-refused: loop 1: nome: a resumed window did not reach its token (reason 9)
+loop-rust	test/values/wpt/css-overflow--scroll-target-group-invalid.html	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true	
+loop-rust	test/values/wpt/css-overflow--scroll-target-group-valid.html	admitted=true	windows1=0	windows2=0	equal=true,true	routed=true	
+loop-rust	block/target-toc	admitted=true	windows1=26	windows2=25	equal=true,true	routed=true	
+loop-rust	block/target-text	admitted=true	windows1=17	windows2=17	equal=true,true	routed=true	
+loop-rust	block/target-text-far	admitted=true	windows1=0	windows2=0	equal=false,false	routed=false	loop 1: Error { kind: Internal, name: "", message: "nome: a resumed window did not reach its token (reason 9)", backtrace: None, cause: None }
+FAIL rust block/target-text-far: loop 1: Error { kind: Internal, name: "", message: "nome: a resumed window did not reach its token (reason 9)", backtrace: None, cause: None }
+loop-rust	block/target-text-spine-refused	admitted=true	windows1=0	windows2=0	equal=false,false	routed=false	loop 1: Error { kind: Internal, name: "", message: "nome: a resumed window did not reach its token (reason 9)", backtrace: None, cause: None }
+FAIL rust block/target-text-spine-refused: loop 1: Error { kind: Internal, name: "", message: "nome: a resumed window did not reach its token (reason 9)", backtrace: None, cause: None }
+loop-rust	block/target-paged	admitted=true	windows1=45	windows2=34	equal=true,true	routed=true	
+summary (Rust): inputs, admitted, windowed (1-page / 2-page windows), PDFs equal; production route (threshold 0) equal to whole
+loop rc=1
+unit rc=0

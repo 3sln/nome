@@ -741,6 +741,44 @@ final class Margin {
     public static int mgPageCountersFrames(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, int pages, int prog, Port.Cells out) {
         return mgPageCountersCore(cpg, cdt, cdx, cdb, pages, prog, out, geo);
     }
+    public static int mgPageCounterBase(Port.Cells pgc, Port.Cells cursorState) {
+        if (Port.cellsLen(cursorState) == 0) {
+            return 0;
+        }
+        if (Counters.ctPgCount(pgc) < 1) {
+            return 0;
+        }
+        int v = Port.cellsAt(cursorState, 144);
+        int s = Pull.plSkip(cursorState) - 1;
+        if (s < 0) {
+            if (Counters.ctPgHasReset(pgc, 0) == 0) {
+                Port.cellsSet(pgc, 0, 1);
+                Port.cellsSet(pgc, 1, v);
+            }
+            return 1;
+        }
+        if (s >= Counters.ctPgCount(pgc)) {
+            return 0;
+        }
+        int by = Counters.ctPgBy(pgc, s);
+        int at = s * Counters.ctPgStride();
+        Port.cellsSet(pgc, at, 1);
+        Port.cellsSet(pgc, at + 1, v - by);
+        return 1;
+    }
+    public static int mgPageCounterNext(Port.Cells pgc, Port.Cells cursorState) {
+        // D1945: the counter the next window takes (cell 145): its value on
+        // this window's last committed page, the counters carried in
+        // (`mg-page-counter-base`), or the value carried in where the window
+        // commits none.
+        int last = Pull.plStop(cursorState) - 1;
+        int v = Port.cellsAt(cursorState, 144);
+        if ((last >= 0) && (last >= Pull.plSkip(cursorState))) {
+            v = Counters.ctPageValue(pgc, last);
+        }
+        Port.cellsSet(cursorState, 145, v);
+        return v;
+    }
     public static int mgFootnoteResets(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, int pages, int prog, Port.Cells out) {
         // Two cells a page: whether its page context's winning
         // `counter-reset` names `footnote`, and the value it resets to.
@@ -3230,16 +3268,18 @@ final class Margin {
         }
         return 0;
     }
-    public static int mgPageCounterValues(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, int pages, int prog, Port.Cells out) {
+    public static int mgPageCounterValues(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, int pages, int prog, Port.Cells cursorState, Port.Cells out) {
         // B12: each page's `counter(page)` value into `out`, for emission's
         // bookmark labels (`target-counter(url, page)`), folded once from the
         // first page as `ct-page-value` folds it. Writes NOTHING and answers
         // 0 when no page context resets or increments the counter, the
         // value then being the page's ordinal, which is what a reader of an
-        // absent section assumes (`pcx-page-counter`).
+        // absent section assumes (`pcx-page-counter`). D1945: a window's
+        // pages are the document's from `pl-offset`, the counter carried in
+        // (`mg-page-counter-base`), so a window writes them always.
         Port.cellsDrop(out, 0);
         // No `@page` rule at all is no page context touching the counter.
-        if (Port.cellsLen(cpg) == 0) {
+        if ((Port.cellsLen(cpg) == 0) && (Port.cellsLen(cursorState) == 0)) {
             return 0;
         }
         Port.Cells pgc = Port.newCells();
@@ -3247,6 +3287,10 @@ final class Margin {
         int v = 0;
         int p = 0;
         mgPageCountersCore(cpg, cdt, cdx, cdb, pages, prog, pgc, geo);
+        if (Port.cellsLen(cursorState) > 0) {
+            mgPageCounterBase(pgc, cursorState);
+            any = 1;
+        }
         while (p < pages) {
             if (Counters.ctPgHasReset(pgc, p) == 1) {
                 v = Counters.ctPgReset(pgc, p);
@@ -3893,8 +3937,7 @@ final class Margin {
         Generated.gnPictureList(dboxes, dnodes, t, rows, dimgs, dpgen, pictures);
         mgPageCountersFrames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc);
         if ((Port.cellsLen(cursorState) > 0) && (pages > 0)) {
-            Port.cellsSet(pgc, 0, 1);
-            Port.cellsSet(pgc, 1, Pull.plOffset(cursorState));
+            mgPageCounterBase(pgc, cursorState);
             total = Pull.plTotal(cursorState);
         }
         mgRunningTable(dboxes, dnodes, t, rows, state, pages, sp, run, rnames);
@@ -4174,6 +4217,8 @@ final class Margin {
         Port.cellsSet(hc, 5, 0);
         Port.cellsSet(hc, 6, total);
         Port.cellsSet(hc, 3, total);
+        // D1945: from the document's first page, no counter carried in.
+        Port.cellsSet(hc, 144, 0);
         mgHeldView(geo, total, view);
         mgPass(cpg, cdt, cdx, cdb, view, mboxes, mkids, dboxes, dkids, dnodes, attrs, dtext, dpgen, dpimg, dimgs, gcx, state, dsizes, dlens, t, rows, faces, fdesc, fspan, uni, all, rel, total, mode, dir, prog, root, vw, vh, cimg, mkeys, sp, lag, hc, Port.newCells());
         if ((Port.cellsLen(mkeys) > 0) || (Port.cellsAt(lag, 0) > 0)) {

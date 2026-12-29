@@ -2575,8 +2575,8 @@ func pjPlanNotes(plan *port.Cells, fon int32) int32 {
 	// D1925: 1 when every page-reference plan row is a footnote's number
 	// (kind 4) or resolves to nothing (-1). EW8 (D1932): and, where the
 	// window reads the forward table (`fon`), a page or total from it
-	// (kinds 5 and 6) or a target's text the window holds (2 and 3): none
-	// moves with the window's own rounds.
+	// (kinds 5 and 6) or a target's text from it (7, D1944; 2 and 3
+	// before): none moves with the window's own rounds.
 	var i int32 = 0
 	for i < int32(len(planV)) {
 		var kind int32 = planV[i]
@@ -2584,7 +2584,7 @@ func pjPlanNotes(plan *port.Cells, fon int32) int32 {
 		if (kind == 4) || (kind == -1) {
 			ok = 1
 		}
-		if (fon == 1) && ((kind >= 2) && ((kind <= 6) && (kind != 4))) {
+		if (fon == 1) && ((kind >= 2) && ((kind <= 7) && (kind != 4))) {
 			ok = 1
 		}
 		if ok == 0 {
@@ -2593,6 +2593,24 @@ func pjPlanNotes(plan *port.Cells, fon int32) int32 {
 		i += 3
 	}
 	return 1
+}
+
+func pjPlanSpans(plan *port.Cells, fwd *port.Cells) int32 {
+	planV := plan.V
+	// D1944: 1 when a plan row writes the text (kind 7, `ss-text`) of an
+	// element whose content more than one window holds (`xp-fwd-spans`):
+	// a window's node of it holds its own units' only, so no window can
+	// give the whole render's text.
+	var i int32 = 0
+	for i < int32(len(planV)) {
+		if (planV[i] == 7) && (planV[i+2] == 0) {
+			if pageref.XpFwdSpans(fwd, planV[i+1]) == 1 {
+				return 1
+			}
+		}
+		i += 3
+	}
+	return 0
 }
 
 func pjPlanHas(plan *port.Cells, kind int32) int32 {
@@ -3249,8 +3267,10 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		pageref.XpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, port.NewCells(), xpgc, 1, tdirty, port.NewCells(), gcx, fvals, fwd)
 	}
 	// EW8 (D1932): a window that would write a target's text it does
-	// not hold declines (`pl-fwd-outside`).
-	if pjPlanHas(xplan, 7) == 1 {
+	// not hold declined (`pl-fwd-outside`); D1944 carries such a text
+	// (kind 7), and the decline is left to an element whose content is
+	// more than one window's.
+	if (pageref.XpFwdOn(fwd) == 1) && (pjPlanSpans(xplan, fwd) == 1) {
 		cursorStateV[8] = pull.PlFwdOutside()
 		pageref.XpEnd(nodes, text, xsave)
 		return 0
@@ -3844,16 +3864,21 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		if pull.PlBaseCheck(cursorState, pbase, port.CellsLen(pinsets)) == 0 {
 			return 0
 		}
+		// EW8 (D1945): the window's page counters, the counter carried in
+		// (`mg-page-counter-base`), and the counter the next window takes,
+		// its value on this window's last committed page (cell 145).
+		var wpgc *port.Cells = port.NewCells()
+		footpayload.FpdFrameView(geo, pframes, pview)
+		margin.MgPageCountersFrames(cpg, cdt, cdx, cdb, pview, port.CellsLen(pagefrags), pull.PlProg(cursorState, round.RdProjectionProgression(brk, broot, mode, dir)), wpgc)
+		margin.MgPageCounterBase(wpgc, cursorState)
+		margin.MgPageCounterNext(wpgc, cursorState)
 		// EW8 (D1932): the forward facts this window gives the next pass:
-		// each element's document page where its first box is on a page
-		// the window commits. A page context that resets or increments the
-		// page counter, with a page to write, declines (`pl-fwd-paged`).
+		// each element's `page` counter where its first box is on a page
+		// the window commits (D1945: the value, which a page context's
+		// reset or increment no longer refuses), and D1944's texts.
 		if pageref.XpFwdOn(fwd) == 1 {
-			if (pjPlanHas(xplan, 5) == 1) && (pageref.XpFwdPaged(xpgc) == 1) {
-				cursorStateV[8] = pull.PlFwdPaged()
-				return 0
-			}
-			pageref.XpFwdRecord(fwd, boxes, out, fanchors, nodes, port.CellsLen(pagefrags), cursorStateV[5], cursorStateV[6], cursorStateV[2], pull.PlLast(cursorState))
+			pageref.XpFwdRecord(fwd, boxes, out, fanchors, nodes, port.CellsLen(pagefrags), cursorStateV[5], cursorStateV[6], cursorStateV[2], pull.PlLast(cursorState), wpgc)
+			pageref.XpFwdTexts(fwd, boxes, kids, nodes, text)
 		}
 		// EW7 (e) (D1925): the footnote counter's state at the next
 		// window's anchor (cells 102-106, moved down by the commit).
@@ -4263,7 +4288,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	// `target-counter(url, page)` is evaluated at emission.
 	var pvals *port.Cells = port.NewCells()
 	var pvi int32 = 0
-	if margin.MgPageCounterValues(cpg, cdt, cdx, cdb, pview, port.CellsLen(pagefrags), pull.PlProg(cursorState, round.RdProjectionProgression(brk, broot, mode, dir)), pvals) > 0 {
+	if margin.MgPageCounterValues(cpg, cdt, cdx, cdb, pview, port.CellsLen(pagefrags), pull.PlProg(cursorState, round.RdProjectionProgression(brk, broot, mode, dir)), cursorState, pvals) > 0 {
 		port.CellsPush(geo, pagectx.PcxPageCountMarker())
 		port.CellsPush(geo, port.CellsLen(pvals))
 		for pvi < port.CellsLen(pvals) {

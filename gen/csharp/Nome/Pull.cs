@@ -167,7 +167,7 @@ internal static class Pull {
         return PlSafe(lower);
     }
     internal static int PlHead() {
-        return 144;
+        return 146;
     }
     public static int PlOpen(Port.Cells st) {
         Port.CellsDrop(st, 0);
@@ -316,9 +316,6 @@ internal static class Pull {
     }
     public static int PlFwdOutside() {
         return 17;
-    }
-    public static int PlFwdPaged() {
-        return 18;
     }
     public static int PlFwdMismatch() {
         return 19;
@@ -1906,6 +1903,9 @@ internal static class Pull {
         int p1 = Port.CellsAt(st, 143);
         Port.CellsSet(st, 140, p0);
         Port.CellsSet(st, 141, p1);
+        // D1945: and the `page` counter.
+        int pv = Port.CellsAt(st, 145);
+        Port.CellsSet(st, 144, pv);
         int kc = 97;
         while (kc < 102) {
             int cv = Port.CellsAt(st, kc + 5);
@@ -2047,9 +2047,14 @@ internal static class Pull {
             Port.CellsSet(st, 12, wp * Bulkgen.GrRowsGuess());
             Port.CellsSet(st, 16, 0);
             Port.CellsSet(st, 17, 0);
+            Port.CellsSet(st, 144, 0);
+            Port.CellsSet(st, 145, 0);
             Port.CellsDrop(st, PlHead());
             return -1;
         }
+        // D1945: the `page` counter the next window takes.
+        int pv = Port.CellsAt(st, 145);
+        Port.CellsSet(st, 144, pv);
         if (phase > 0) {
             int used = Port.CellsAt(st, 7);
             int carry = 2 - (used % 2);

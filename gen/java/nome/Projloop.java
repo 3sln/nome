@@ -2353,8 +2353,8 @@ final class Projloop {
         // D1925: 1 when every page-reference plan row is a footnote's number
         // (kind 4) or resolves to nothing (-1). EW8 (D1932): and, where the
         // window reads the forward table (`fon`), a page or total from it
-        // (kinds 5 and 6) or a target's text the window holds (2 and 3): none
-        // moves with the window's own rounds.
+        // (kinds 5 and 6) or a target's text from it (7, D1944; 2 and 3
+        // before): none moves with the window's own rounds.
         int i = 0;
         while (i < Port.cellsLen(plan)) {
             int kind = Port.cellsAt(plan, i);
@@ -2362,7 +2362,7 @@ final class Projloop {
             if ((kind == 4) || (kind == -1)) {
                 ok = 1;
             }
-            if ((fon == 1) && ((kind >= 2) && ((kind <= 6) && (kind != 4)))) {
+            if ((fon == 1) && ((kind >= 2) && ((kind <= 7) && (kind != 4)))) {
                 ok = 1;
             }
             if (ok == 0) {
@@ -2371,6 +2371,22 @@ final class Projloop {
             i += 3;
         }
         return 1;
+    }
+    public static int pjPlanSpans(Port.Cells plan, Port.Cells fwd) {
+        // D1944: 1 when a plan row writes the text (kind 7, `ss-text`) of an
+        // element whose content more than one window holds (`xp-fwd-spans`):
+        // a window's node of it holds its own units' only, so no window can
+        // give the whole render's text.
+        int i = 0;
+        while (i < Port.cellsLen(plan)) {
+            if ((Port.cellsAt(plan, i) == 7) && (Port.cellsAt(plan, i + 2) == 0)) {
+                if (Pageref.xpFwdSpans(fwd, Port.cellsAt(plan, i + 1)) == 1) {
+                    return 1;
+                }
+            }
+            i += 3;
+        }
+        return 0;
     }
     public static int pjPlanHas(Port.Cells plan, int kind) {
         // EW8 (D1932): 1 when a plan row is of `kind`.
@@ -2985,8 +3001,10 @@ final class Projloop {
             Pageref.xpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, Port.newCells(), xpgc, 1, tdirty, Port.newCells(), gcx, fvals, fwd);
         }
         // EW8 (D1932): a window that would write a target's text it does
-        // not hold declines (`pl-fwd-outside`).
-        if (pjPlanHas(xplan, 7) == 1) {
+        // not hold declined (`pl-fwd-outside`); D1944 carries such a text
+        // (kind 7), and the decline is left to an element whose content is
+        // more than one window's.
+        if ((Pageref.xpFwdOn(fwd) == 1) && (pjPlanSpans(xplan, fwd) == 1)) {
             Port.cellsSet(cursorState, 8, Pull.plFwdOutside());
             Pageref.xpEnd(nodes, text, xsave);
             return 0;
@@ -3580,16 +3598,21 @@ final class Projloop {
             if (Pull.plBaseCheck(cursorState, pbase, Port.cellsLen(pinsets)) == 0) {
                 return 0;
             }
+            // EW8 (D1945): the window's page counters, the counter carried in
+            // (`mg-page-counter-base`), and the counter the next window takes,
+            // its value on this window's last committed page (cell 145).
+            Port.Cells wpgc = Port.newCells();
+            Footpayload.fpdFrameView(geo, pframes, pview);
+            Margin.mgPageCountersFrames(cpg, cdt, cdx, cdb, pview, Port.cellsLen(pagefrags), Pull.plProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir)), wpgc);
+            Margin.mgPageCounterBase(wpgc, cursorState);
+            Margin.mgPageCounterNext(wpgc, cursorState);
             // EW8 (D1932): the forward facts this window gives the next pass:
-            // each element's document page where its first box is on a page
-            // the window commits. A page context that resets or increments the
-            // page counter, with a page to write, declines (`pl-fwd-paged`).
+            // each element's `page` counter where its first box is on a page
+            // the window commits (D1945: the value, which a page context's
+            // reset or increment no longer refuses), and D1944's texts.
             if (Pageref.xpFwdOn(fwd) == 1) {
-                if ((pjPlanHas(xplan, 5) == 1) && (Pageref.xpFwdPaged(xpgc) == 1)) {
-                    Port.cellsSet(cursorState, 8, Pull.plFwdPaged());
-                    return 0;
-                }
-                Pageref.xpFwdRecord(fwd, boxes, out, fanchors, nodes, Port.cellsLen(pagefrags), Port.cellsAt(cursorState, 5), Port.cellsAt(cursorState, 6), Port.cellsAt(cursorState, 2), Pull.plLast(cursorState));
+                Pageref.xpFwdRecord(fwd, boxes, out, fanchors, nodes, Port.cellsLen(pagefrags), Port.cellsAt(cursorState, 5), Port.cellsAt(cursorState, 6), Port.cellsAt(cursorState, 2), Pull.plLast(cursorState), wpgc);
+                Pageref.xpFwdTexts(fwd, boxes, kids, nodes, text);
             }
             // EW7 (e) (D1925): the footnote counter's state at the next
             // window's anchor (cells 102-106, moved down by the commit).
@@ -3999,7 +4022,7 @@ final class Projloop {
         // `target-counter(url, page)` is evaluated at emission.
         Port.Cells pvals = Port.newCells();
         int pvi = 0;
-        if (Margin.mgPageCounterValues(cpg, cdt, cdx, cdb, pview, Port.cellsLen(pagefrags), Pull.plProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir)), pvals) > 0) {
+        if (Margin.mgPageCounterValues(cpg, cdt, cdx, cdb, pview, Port.cellsLen(pagefrags), Pull.plProg(cursorState, Round.rdProjectionProgression(brk, broot, mode, dir)), cursorState, pvals) > 0) {
             Port.cellsPush(geo, Pagectx.pcxPageCountMarker());
             Port.cellsPush(geo, Port.cellsLen(pvals));
             while (pvi < Port.cellsLen(pvals)) {

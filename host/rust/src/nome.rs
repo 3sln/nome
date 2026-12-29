@@ -7622,10 +7622,11 @@ impl Engine {
         win.streamed = streamed;
         pull::pl_open_units(&mut win.st, kind, pages);
         if held { pull::pl_hold(&mut win.st); }
-        // EW8 (D1932): the forward facts' table over the resident document.
+        // EW8 (D1932): the forward facts' table over the resident document
+        // (D1944: and the spine, whose ancestors no window holds whole).
         if forward {
             let root = d.document_element();
-            crate::nome::pageref::xp_fwd_open(&mut win.fwd, &mut win.fids, &mut d.nodes, &mut d.attrs, &mut d.text, root);
+            crate::nome::pageref::xp_fwd_open(&mut win.fwd, &mut win.fids, &mut d.nodes, &mut d.attrs, &mut d.text, root, spine_node);
         }
         let mut windows = 0;
         // D1898: the glyph where the whole document's body and margin pairs

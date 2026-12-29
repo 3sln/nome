@@ -19,9 +19,10 @@
             [nome.round :refer [rd-page-right]]
             [nome.pageref :refer [xp-footnote-values xp-footnote-values-from xp-footnote-carry
                                   xp-fwd-open xp-fwd-window xp-fwd-pass xp-fwd-page xp-fwd-out xp-fwd-local
-                                  xp-fwd-read xp-fwd-record xp-fwd-settle xp-fwd-passes xp-fwd-paged]]
+                                  xp-fwd-read xp-fwd-record xp-fwd-settle xp-fwd-passes xp-fwd-none
+                                  xp-fwd-text-read xp-fwd-text-in xp-fwd-text-out xp-fwd-texts xp-fwd-spans xp-fwd-text-count]]
             [nome.footnote :refer [fn-record fn-record-stride]]
-            [nome.dom :refer [new-node nk-element]]
+            [nome.dom :refer [new-node nk-element nk-text append-child]]
             [nome.boxtree :refer [box-stride bf-outer bf-first bf-count bf-el]]
             [nome.display :refer [ot-block]]
             [nome.fragment :refer [fr-complete fr-deferred fr-pf-deferred-start fr-pf-deferred-end fr-pf-placed fr-pf-wait]]
@@ -33,7 +34,8 @@
             [nome.link :refer [lk-goto lk-uri]]
             [nome.eagerwin :refer [ew-over-pages ew-page-weight]]
             [nome.margin :refer [mg-str-stride mg-carry-open mg-carry-commit mg-carry-in-end mg-carry-entries
-                                 mg-strings-carried mg-strings-exit]]
+                                 mg-strings-carried mg-strings-exit mg-page-counter-base mg-page-counter-next]]
+            [nome.counters :refer [ct-page-value]]
             [nome.running :refer [rn-of]]
             [nome.settings :refer [sk-most sk-eager-window-pages]]
             [kin.lang :refer [defn let set while if do return and or comment + - * quot rem < > <= >= == !=]]))
@@ -1027,7 +1029,18 @@
 ;; A resident document of 24 element nodes; a window keeping resident nodes
 ;; 10, 11, 13, 14, 17 and 20 (its nodes 0-5), one box each on the window's
 ;; pages 0-5 (its predecessor's page 0, its committed pages [1, 4), its
-;; speculative pages after), the document's pages before it 7.
+;; speculative pages after), the document's pages before it 7. D1945: a window's
+;; page counters (`fw-pages`) number its page p `base` + p - `start` + 1, as a
+;; window whose counter came in as `base` does where no page context touches
+;; it.
+
+(defn ^I32 fw-pages [^:mut ^Cells pgc ^I32 base ^I32 start]
+  (cells-drop pgc 0)
+  (cells-fill pgc 24 0)
+  (if (> start 0)
+    (do (cells-set pgc (* 4 (- start 1)) 1) (cells-set pgc (+ (* 4 (- start 1)) 1) (- base 1)))
+    (do (cells-set pgc 0 1) (cells-set pgc 1 base)))
+  (return 6))
 
 (defn ^I32 fw-resident [^:mut ^Cells nodes ^I32 n]
   (let [^:mut ^I32 i 0]
@@ -1047,72 +1060,95 @@
           (set i (+ i 1)))))
   (return 6))
 
-(deftest test-a-window-records-the-document-page-of-what-it-commits
+(deftest test-a-window-records-the-page-counter-of-what-it-commits
   (let [^Cells fwd (new-cells) ^Cells fids (new-cells) ^Cells rn (new-cells)
-        ^Cells nodes (new-cells) ^Cells boxes (new-cells) ^Cells state (new-cells)]
+        ^Cells nodes (new-cells) ^Cells boxes (new-cells) ^Cells state (new-cells) ^Cells pgc (new-cells)]
     (fw-resident rn 24)
-    (assert-eq (xp-fwd-open fwd fids rn (new-cells) (new-cells) 0) 24 "a cell a resident node")
+    (assert-eq (xp-fwd-open fwd fids rn (new-cells) (new-cells) 0 -1) 24 "a cell a resident node")
     (fw-window fwd nodes boxes state)
     (assert-eq (xp-fwd-local fwd 13) 2 "resident 13 is the window's node 2")
     (assert-eq (xp-fwd-local fwd 12) -1 "resident 12 is not kept")
     (xp-fwd-pass fwd)
-    (assert-eq (xp-fwd-record fwd boxes state (new-cells) nodes 6 1 4 7 0) 3 "the three committed pages' nodes")
-    (assert-eq (xp-fwd-out fwd 11) 7 "page 1, the first committed, is the document's page 7")
-    (assert-eq (xp-fwd-out fwd 14) 9 "page 3 is 9")
-    (assert-eq (xp-fwd-out fwd 10) -1 "the predecessor's page is not this window's")
-    (assert-eq (xp-fwd-out fwd 17) -1 "nor the speculative one")
-    (assert-eq (xp-fwd-out fwd 12) -1 "nor a node the window does not keep")
+    (fw-pages pgc 7 1)
+    (assert-eq (xp-fwd-record fwd boxes state (new-cells) nodes 6 1 4 7 0 pgc) 3 "the three committed pages' nodes")
+    (assert-eq (xp-fwd-out fwd 11) 8 "page 1, the first committed, is the document's page 7: counter 8")
+    (assert-eq (xp-fwd-out fwd 14) 10 "page 3 is 9: 10")
+    (assert-eq (xp-fwd-out fwd 10) (xp-fwd-none) "the predecessor's page is not this window's")
+    (assert-eq (xp-fwd-out fwd 17) (xp-fwd-none) "nor the speculative one")
+    (assert-eq (xp-fwd-out fwd 12) (xp-fwd-none) "nor a node the window does not keep")
     (comment "A later window replaying page 3 as its own first: the record stands.")
-    (xp-fwd-record fwd boxes state (new-cells) nodes 6 3 6 40 1)
-    (assert-eq (xp-fwd-out fwd 14) 9 "the first record stands")
-    (assert-eq (xp-fwd-out fwd 20) 42 "page 5 of the last window is 40 + 2")))
+    (fw-pages pgc 40 3)
+    (xp-fwd-record fwd boxes state (new-cells) nodes 6 3 6 40 1 pgc)
+    (assert-eq (xp-fwd-out fwd 14) 10 "the first record stands")
+    (assert-eq (xp-fwd-out fwd 20) 43 "page 5 of the last window is 40 + 2: 43")
+    (comment "D1945: a page context's reset on page 4 is the counter recorded.")
+    (xp-fwd-pass fwd)
+    (fw-pages pgc 7 1)
+    (cells-set pgc 16 1) (cells-set pgc 17 100)
+    (xp-fwd-record fwd boxes state (new-cells) nodes 6 1 6 7 1 pgc)
+    (assert-eq (xp-fwd-out fwd 17) 101 "the reset's page: 100 and its increment")
+    (assert-eq (xp-fwd-out fwd 20) 102 "and the page after it")
+    (assert-eq (xp-fwd-out fwd 14) 10 "a page before it as it was")))
 
 (deftest test-a-count-pass-settles-where-its-windows-read
   (let [^Cells fwd (new-cells) ^Cells fids (new-cells) ^Cells rn (new-cells)
-        ^Cells nodes (new-cells) ^Cells boxes (new-cells) ^Cells state (new-cells)]
+        ^Cells nodes (new-cells) ^Cells boxes (new-cells) ^Cells state (new-cells) ^Cells pgc (new-cells)]
     (fw-resident rn 24)
-    (xp-fwd-open fwd fids rn (new-cells) (new-cells) 0)
+    (xp-fwd-open fwd fids rn (new-cells) (new-cells) 0 -1)
     (fw-window fwd nodes boxes state)
+    (fw-pages pgc 7 1)
     (comment "Pass 1 reads resident 14 (unknown: round 0's first page).")
     (xp-fwd-pass fwd)
     (xp-fwd-read fwd 14)
-    (assert-eq (xp-fwd-page fwd 14) -1 "nothing known before the first pass")
-    (xp-fwd-record fwd boxes state (new-cells) nodes 6 1 6 7 1)
+    (assert-eq (xp-fwd-page fwd 14) (xp-fwd-none) "nothing known before the first pass")
+    (xp-fwd-record fwd boxes state (new-cells) nodes 6 1 6 7 1 pgc)
     (assert-eq (xp-fwd-settle fwd) 0 "a page read before it was known: not settled")
-    (assert-eq (xp-fwd-page fwd 14) 9 "the next pass reads this pass's record")
+    (assert-eq (xp-fwd-page fwd 14) 10 "the next pass reads this pass's record")
     (comment "Pass 2 records the same pages: settled.")
     (xp-fwd-pass fwd)
-    (xp-fwd-record fwd boxes state (new-cells) nodes 6 1 6 7 1)
+    (xp-fwd-record fwd boxes state (new-cells) nodes 6 1 6 7 1 pgc)
     (assert-eq (xp-fwd-settle fwd) 1 "the record the pass read: settled")
     (comment "Pass 3 moves resident 10, which no window read, onto a committed")
     (comment "page: still settled. Pass 4 lays the window out a page later, and")
     (comment "the node read moves.")
     (xp-fwd-pass fwd)
     (cells-set state 0 1)
-    (xp-fwd-record fwd boxes state (new-cells) nodes 6 1 6 7 1)
-    (assert-eq (xp-fwd-out fwd 10) 7 "the predecessor's node, now on a committed page")
+    (xp-fwd-record fwd boxes state (new-cells) nodes 6 1 6 7 1 pgc)
+    (assert-eq (xp-fwd-out fwd 10) 8 "the predecessor's node, now on a committed page")
     (assert-eq (xp-fwd-settle fwd) 1 "a node no window read moving settles")
     (xp-fwd-pass fwd)
-    (xp-fwd-record fwd boxes state (new-cells) nodes 6 1 6 8 1)
-    (assert-eq (xp-fwd-out fwd 14) 10 "the read node moved")
+    (fw-pages pgc 8 1)
+    (xp-fwd-record fwd boxes state (new-cells) nodes 6 1 6 8 1 pgc)
+    (assert-eq (xp-fwd-out fwd 14) 11 "the read node moved")
     (assert-eq (xp-fwd-settle fwd) 0 "a moved page that a window read: not settled")
-    (assert-eq (xp-fwd-passes fwd) 4 "four passes checked")))
+    (assert-eq (xp-fwd-passes fwd) 4 "four passes checked")
+    (comment "D1945: a page that moves where the counter does not is settled:")
+    (comment "the reference's text is the counter's.")
+    (xp-fwd-pass fwd)
+    (fw-pages pgc 7 1)
+    (xp-fwd-record fwd boxes state (new-cells) nodes 6 1 6 8 1 pgc)
+    (assert-eq (xp-fwd-out fwd 14) 10 "a page later, the counter one less")
+    (assert-eq (xp-fwd-settle fwd) 0 "not the value read")
+    (xp-fwd-pass fwd)
+    (xp-fwd-record fwd boxes state (new-cells) nodes 6 1 6 8 1 pgc)
+    (assert-eq (xp-fwd-settle fwd) 1 "the value read: settled")))
 
 (deftest test-a-pass-reading-the-total-settles-on-it
   (let [^Cells fwd (new-cells) ^Cells fids (new-cells) ^Cells rn (new-cells)
-        ^Cells nodes (new-cells) ^Cells boxes (new-cells) ^Cells state (new-cells)]
+        ^Cells nodes (new-cells) ^Cells boxes (new-cells) ^Cells state (new-cells) ^Cells pgc (new-cells)]
     (fw-resident rn 24)
-    (xp-fwd-open fwd fids rn (new-cells) (new-cells) 0)
+    (xp-fwd-open fwd fids rn (new-cells) (new-cells) 0 -1)
     (fw-window fwd nodes boxes state)
+    (fw-pages pgc 0 0)
     (xp-fwd-pass fwd)
-    (xp-fwd-record fwd boxes state (new-cells) nodes 6 0 6 0 1)
+    (xp-fwd-record fwd boxes state (new-cells) nodes 6 0 6 0 1 pgc)
     (assert-eq (xp-fwd-settle fwd) 1 "no total read: one pass")
     (xp-fwd-read fwd -1)
     (xp-fwd-pass fwd)
-    (xp-fwd-record fwd boxes state (new-cells) nodes 6 0 5 0 1)
+    (xp-fwd-record fwd boxes state (new-cells) nodes 6 0 5 0 1 pgc)
     (assert-eq (xp-fwd-settle fwd) 0 "the total read, and one page fewer")
     (xp-fwd-pass fwd)
-    (xp-fwd-record fwd boxes state (new-cells) nodes 6 0 5 0 1)
+    (xp-fwd-record fwd boxes state (new-cells) nodes 6 0 5 0 1 pgc)
     (assert-eq (xp-fwd-settle fwd) 1 "the same total again")))
 
 (deftest test-a-count-pass-is-a-round-of-the-cursor
@@ -1131,11 +1167,97 @@
     (assert-eq (pl-fwd-next st 0 4 9) 1 "a write pass that did not reproduce its table")
     (assert-eq (pl-reason st) (pl-fwd-mismatch) "is nome's fault")))
 
-(deftest test-a-page-context-numbering-pages-declines
-  (let [^Cells pgc (new-cells)]
-    (cells-fill pgc 12 0)
-    (assert-eq (xp-fwd-paged pgc) 0 "no page context touches the counter")
-    (cells-set pgc 6 1)
-    (assert-eq (xp-fwd-paged pgc) 1 "page 1 increments it")
-    (cells-set pgc 6 0) (cells-set pgc 8 1)
-    (assert-eq (xp-fwd-paged pgc) 1 "page 2 resets it")))
+(deftest test-a-window-takes-the-page-counter-the-window-before-gave
+  (comment "D1945: a window replaying two pages, the counter 20 on the")
+  (comment "document's page before its first committed one: its page 1 (the")
+  (comment "last replayed) reads 20, page 2 21, and page 3's own reset to 5 is")
+  (comment "6. The counter the next window takes is page 4's, the last committed.")
+  (let [^Cells pgc (new-cells) ^Cells st (new-cells)]
+    (pl-open st)
+    (cells-set st 144 20) (cells-set st 5 2) (cells-set st 6 5)
+    (cells-fill pgc 24 0)
+    (cells-set pgc 12 1) (cells-set pgc 13 5)
+    (mg-page-counter-base pgc st)
+    (assert-eq (ct-page-value pgc 1) 20 "the last replayed page reads the counter carried in")
+    (assert-eq (ct-page-value pgc 2) 21 "the first committed page, one more")
+    (assert-eq (ct-page-value pgc 3) 6 "a page context's own reset")
+    (assert-eq (mg-page-counter-next pgc st) 7 "the next window's: the last committed page's")
+    (assert-eq (cells-at st 145) 7 "in cell 145")
+    (comment "A page incrementing by 3 as the last replayed: still 20 there.")
+    (cells-drop pgc 0) (cells-fill pgc 24 0)
+    (cells-set pgc 6 1) (cells-set pgc 7 3)
+    (mg-page-counter-base pgc st)
+    (assert-eq (ct-page-value pgc 1) 20 "its own increment folded in")
+    (comment "No page replayed: before the first page, unless it resets itself.")
+    (cells-set st 5 0)
+    (cells-drop pgc 0) (cells-fill pgc 24 0)
+    (mg-page-counter-base pgc st)
+    (assert-eq (ct-page-value pgc 0) 21 "the first page, one past the counter carried in")
+    (cells-drop pgc 0) (cells-fill pgc 24 0)
+    (cells-set pgc 0 1) (cells-set pgc 1 3)
+    (mg-page-counter-base pgc st)
+    (assert-eq (ct-page-value pgc 0) 4 "the first page's own reset stands")
+    (comment "A window committing no page passes the counter on.")
+    (cells-set st 5 2) (cells-set st 6 2)
+    (assert-eq (mg-page-counter-next pgc st) 20 "the counter carried in")))
+
+;; D1944: target text across the cuts. A resident document: 0 the root, 1 the
+;; spine, 2-4 units, unit 3 holding text node 5 (`ab`); a window keeping the
+;; root, the spine and unit 3 and its text (its nodes 0-3).
+(defn ^I32 fw-text-doc [^:mut ^Cells rn ^:mut ^Cells text]
+  (fw-resident rn 5)
+  (cells-push text 97) (cells-push text 98)
+  (new-node rn (nk-text) 0 2)
+  (append-child rn 0 1) (append-child rn 1 2) (append-child rn 1 3) (append-child rn 1 4)
+  (append-child rn 3 5)
+  (return 6))
+
+(defn ^I32 fw-win-doc [^:mut ^Cells wn]
+  (comment "The window's document: its nodes 0-3 the resident 0, 1, 3, 5.")
+  (fw-resident wn 3)
+  (new-node wn (nk-text) 0 2)
+  (append-child wn 0 1) (append-child wn 1 2) (append-child wn 2 3)
+  (return 4))
+
+(deftest test-a-target-s-text-is-carried-as-a-page-is
+  (let [^Cells fwd (new-cells) ^Cells fids (new-cells) ^Cells rn (new-cells) ^Cells text (new-cells)
+        ^Cells wn (new-cells) ^Cells kept (new-cells) ^Cells cps (new-cells)]
+    (fw-text-doc rn text)
+    (xp-fwd-open fwd fids rn (new-cells) text 0 1)
+    (assert-eq (xp-fwd-spans fwd 1) 1 "the spine's content is more than one window's")
+    (assert-eq (xp-fwd-spans fwd 0) 1 "and the root's")
+    (assert-eq (xp-fwd-spans fwd 3) 0 "a unit's is one window's")
+    (comment "Pass 1: a window without unit 3 reads its text (none known).")
+    (cells-push kept 0) (cells-push kept 1) (cells-push kept 2)
+    (xp-fwd-window fwd kept)
+    (xp-fwd-pass fwd)
+    (xp-fwd-text-read fwd 3 0)
+    (assert-eq (xp-fwd-text-in fwd 3 0 cps) -1 "nothing known before the first pass")
+    (comment "The window holding unit 3 records its string value.")
+    (fw-win-doc wn)
+    (cells-drop kept 0)
+    (cells-push kept 0) (cells-push kept 1) (cells-push kept 3) (cells-push kept 5)
+    (xp-fwd-window fwd kept)
+    (assert-eq (xp-fwd-text-count fwd) 1 "the entry crossed the window")
+    (assert-eq (xp-fwd-texts fwd (new-cells) (new-cells) wn text) 1 "one text recorded")
+    (cells-drop cps 0)
+    (assert-eq (xp-fwd-text-out fwd 3 0 cps) 2 "two code points")
+    (assert-eq (cells-at cps 1) 98 "the unit's text")
+    (assert-eq (xp-fwd-texts fwd (new-cells) (new-cells) wn text) 0 "the first record stands")
+    (assert-eq (xp-fwd-settle fwd) 0 "a text read before it was known: not settled")
+    (cells-drop cps 0)
+    (assert-eq (xp-fwd-text-in fwd 3 0 cps) 2 "the next pass reads this pass's text")
+    (comment "Pass 2 records the same text: settled.")
+    (xp-fwd-pass fwd)
+    (cells-drop cps 0)
+    (assert-eq (xp-fwd-text-out fwd 3 0 cps) -1 "a pass records afresh")
+    (xp-fwd-texts fwd (new-cells) (new-cells) wn text)
+    (assert-eq (xp-fwd-settle fwd) 1 "the text the pass read: settled")
+    (comment "Pass 3: the text changes (a page reference inside it): not settled.")
+    (xp-fwd-pass fwd)
+    (cells-set text 1 99)
+    (xp-fwd-texts fwd (new-cells) (new-cells) wn text)
+    (assert-eq (xp-fwd-settle fwd) 0 "another text than the one read")
+    (comment "Pass 4: no window holds the target: not settled either.")
+    (xp-fwd-pass fwd)
+    (assert-eq (xp-fwd-settle fwd) 0 "a read text no window gave")))

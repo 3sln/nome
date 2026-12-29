@@ -195,7 +195,7 @@ func PlFrame(lower []byte, tail []byte) int32 {
 }
 
 func plHead() int32 {
-	return 144
+	return 146
 }
 
 func PlOpen(st *port.Cells) int32 {
@@ -387,10 +387,6 @@ func PlFwdUnsettled() int32 {
 
 func PlFwdOutside() int32 {
 	return 17
-}
-
-func PlFwdPaged() int32 {
-	return 18
 }
 
 func PlFwdMismatch() int32 {
@@ -2105,6 +2101,9 @@ func PlUnitAdvance(st *port.Cells, weight int32) int32 {
 	var p1 int32 = port.CellsAt(st, 143)
 	port.CellsSet(st, 140, p0)
 	port.CellsSet(st, 141, p1)
+	// D1945: and the `page` counter.
+	var pv int32 = port.CellsAt(st, 145)
+	port.CellsSet(st, 144, pv)
 	var kc int32 = 97
 	for kc < 102 {
 		var cv int32 = port.CellsAt(st, kc+5)
@@ -2255,9 +2254,14 @@ func PlAdvance(st *port.Cells) int32 {
 		port.CellsSet(st, 12, wp*bulkgen.GrRowsGuess())
 		port.CellsSet(st, 16, 0)
 		port.CellsSet(st, 17, 0)
+		port.CellsSet(st, 144, 0)
+		port.CellsSet(st, 145, 0)
 		port.CellsDrop(st, plHead())
 		return -1
 	}
+	// D1945: the `page` counter the next window takes.
+	var pv int32 = port.CellsAt(st, 145)
+	port.CellsSet(st, 144, pv)
 	if phase > 0 {
 		var used int32 = port.CellsAt(st, 7)
 		var carry int32 = 2 - (used % 2)

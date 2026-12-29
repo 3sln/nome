@@ -816,6 +816,49 @@ func MgPageCountersFrames(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb
 	return mgPageCountersCore(cpg, cdt, cdx, cdb, pages, prog, out, geo)
 }
 
+func MgPageCounterBase(pgc *port.Cells, cursorState *port.Cells) int32 {
+	pgcV := pgc.V
+	cursorStateV := cursorState.V
+	if int32(len(cursorStateV)) == 0 {
+		return 0
+	}
+	if counters.CtPgCount(pgc) < 1 {
+		return 0
+	}
+	var v int32 = cursorStateV[144]
+	var s int32 = pull.PlSkip(cursorState) - 1
+	if s < 0 {
+		if counters.CtPgHasReset(pgc, 0) == 0 {
+			pgcV[0] = 1
+			pgcV[1] = v
+		}
+		return 1
+	}
+	if s >= counters.CtPgCount(pgc) {
+		return 0
+	}
+	var by int32 = counters.CtPgBy(pgc, s)
+	var at int32 = s * counters.CtPgStride()
+	pgcV[at] = 1
+	pgcV[at+1] = (v - by)
+	return 1
+}
+
+func MgPageCounterNext(pgc *port.Cells, cursorState *port.Cells) int32 {
+	cursorStateV := cursorState.V
+	// D1945: the counter the next window takes (cell 145): its value on
+	// this window's last committed page, the counters carried in
+	// (`mg-page-counter-base`), or the value carried in where the window
+	// commits none.
+	var last int32 = pull.PlStop(cursorState) - 1
+	var v int32 = cursorStateV[144]
+	if (last >= 0) && (last >= pull.PlSkip(cursorState)) {
+		v = counters.CtPageValue(pgc, last)
+	}
+	cursorStateV[145] = v
+	return v
+}
+
 func MgFootnoteResets(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, pages int32, prog int32, out *port.Cells) int32 {
 	// Two cells a page: whether its page context's winning
 	// `counter-reset` names `footnote`, and the value it resets to.
@@ -3452,17 +3495,20 @@ func mgFrameHasAny(cpg *port.Cells, geo *port.Cells) int32 {
 	return 0
 }
 
-func MgPageCounterValues(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, pages int32, prog int32, out *port.Cells) int32 {
+func MgPageCounterValues(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, pages int32, prog int32, cursorState *port.Cells, out *port.Cells) int32 {
 	cpgV := cpg.V
+	cursorStateV := cursorState.V
 	// B12: each page's `counter(page)` value into `out`, for emission's
 	// bookmark labels (`target-counter(url, page)`), folded once from the
 	// first page as `ct-page-value` folds it. Writes NOTHING and answers
 	// 0 when no page context resets or increments the counter, the
 	// value then being the page's ordinal, which is what a reader of an
-	// absent section assumes (`pcx-page-counter`).
+	// absent section assumes (`pcx-page-counter`). D1945: a window's
+	// pages are the document's from `pl-offset`, the counter carried in
+	// (`mg-page-counter-base`), so a window writes them always.
 	port.CellsDrop(out, 0)
 	// No `@page` rule at all is no page context touching the counter.
-	if int32(len(cpgV)) == 0 {
+	if (int32(len(cpgV)) == 0) && (int32(len(cursorStateV)) == 0) {
 		return 0
 	}
 	var pgc *port.Cells = port.NewCells()
@@ -3470,6 +3516,10 @@ func MgPageCounterValues(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb 
 	var v int32 = 0
 	var p int32 = 0
 	mgPageCountersCore(cpg, cdt, cdx, cdb, pages, prog, pgc, geo)
+	if int32(len(cursorStateV)) > 0 {
+		MgPageCounterBase(pgc, cursorState)
+		any = 1
+	}
 	for p < pages {
 		if counters.CtPgHasReset(pgc, p) == 1 {
 			v = counters.CtPgReset(pgc, p)
@@ -4137,8 +4187,7 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 	generated.GnPictureList(dboxes, dnodes, t, rows, dimgs, dpgen, pictures)
 	MgPageCountersFrames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc)
 	if (int32(len(cursorStateV)) > 0) && (pages > 0) {
-		port.CellsSet(pgc, 0, 1)
-		port.CellsSet(pgc, 1, pull.PlOffset(cursorState))
+		MgPageCounterBase(pgc, cursorState)
 		total = pull.PlTotal(cursorState)
 	}
 	MgRunningTable(dboxes, dnodes, t, rows, state, pages, sp, run, rnames)
@@ -4433,6 +4482,8 @@ func MgHeldPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cel
 	port.CellsSet(hc, 5, 0)
 	port.CellsSet(hc, 6, total)
 	port.CellsSet(hc, 3, total)
+	// D1945: from the document's first page, no counter carried in.
+	port.CellsSet(hc, 144, 0)
 	mgHeldView(geo, total, view)
 	MgPass(cpg, cdt, cdx, cdb, view, mboxes, mkids, dboxes, dkids, dnodes, attrs, dtext, dpgen, dpimg, dimgs, gcx, state, dsizes, dlens, t, rows, faces, fdesc, fspan, uni, all, rel, total, mode, dir, prog, root, vw, vh, cimg, mkeys, sp, lag, hc, port.NewCells())
 	if (port.CellsLen(mkeys) > 0) || (port.CellsAt(lag, 0) > 0) {

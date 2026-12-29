@@ -147,8 +147,13 @@
 ;; it reset to; 102-106 the same for the next window. Then EW7 (d)'s
 ;; (D1934): 140 and 141 the token's page-float queue (`pl-token-pfloats`: how
 ;; many page floats an earlier page anchored still wait at the page's top, and
-;; their digest), 142 and 143 the next window's.
-(defn ^I32 pl-head [] (return 144))
+;; their digest), 142 and 143 the next window's. Then EW8's (D1945): 144 the
+;; `page` counter's value on the document's last page committed before the
+;; window (cell 2's page less one; 0 before the first), which a window's page
+;; counters take at its last replayed page (`mg-page-counter-base`), and 145
+;; the same for the next window: its value on this window's last committed
+;; page, which a commit moves down.
+(defn ^I32 pl-head [] (return 146))
 (defn ^:pub ^I32 pl-open [^:mut ^Cells st]
   (cells-drop st 0)
   (cells-fill st (pl-head) 0)
@@ -238,13 +243,15 @@
 
 ;; EW8 (D1932): the forward facts' passes (`nome.pageref`'s table, `xp-fwd-*`).
 ;; 16: the count passes did not settle within the rounds limit (a decline, no
-;; byte written); 17: a `target-text()` whose target the window does not hold;
-;; 18: a page context that resets or increments `page` on a window's page
-;; with a `target-counter(url, page)` to write; 19: the write pass did not
-;; reproduce the table it read (nome's fault: an error, B37).
+;; byte written); 17: a `target-text()` whose target the window does not hold
+;; (D1944: whose target is the spine or an ancestor of it, which no window holds
+;; whole; any other is carried); 18: a page context that resets or increments
+;; `page` on a window's page with a `target-counter(url, page)` to write (no
+;; longer raised: D1945 records the counter's value, carried across the cuts);
+;; 19: the write pass did not reproduce the table it read (nome's fault: an
+;; error, B37).
 (defn ^:pub ^I32 pl-fwd-unsettled [] (return 16))
 (defn ^:pub ^I32 pl-fwd-outside [] (return 17))
-(defn ^:pub ^I32 pl-fwd-paged [] (return 18))
 (defn ^:pub ^I32 pl-fwd-mismatch [] (return 19))
 
 (defn ^:pub ^I32 pl-fwd-next [^:mut ^Cells st ^I32 settled ^I32 passes ^I32 limit]
@@ -1399,6 +1406,8 @@
         (cells-set st 93 q0) (cells-set st 94 q1))
       (let [^I32 p0 (cells-at st 142) ^I32 p1 (cells-at st 143)]
         (cells-set st 140 p0) (cells-set st 141 p1))
+      (comment "D1945: and the `page` counter.")
+      (let [^I32 pv (cells-at st 145)] (cells-set st 144 pv))
       (let [^:mut ^I32 kc 97]
         (while (< kc 102)
           (let [^I32 cv (cells-at st (+ kc 5))] (cells-set st kc cv) (set kc (+ kc 1)))))
@@ -1481,8 +1490,11 @@
           (cells-set st 5 0) (cells-set st 6 0) (cells-set st 9 0)
           (let [^I32 wp (pl-window st)] (cells-set st 12 (* wp (gr-rows-guess))))
           (cells-set st 16 0) (cells-set st 17 0)
+          (cells-set st 144 0) (cells-set st 145 0)
           (cells-drop st (pl-head))
           (return -1)))
+    (comment "D1945: the `page` counter the next window takes.")
+    (let [^I32 pv (cells-at st 145)] (cells-set st 144 pv))
     (if (> phase 0)
       (let [^I32 used (cells-at st 7) ^I32 carry (- 2 (rem used 2))
             ^I32 rate (+ 1 (quot (- used (cells-at st 4)) pages))]

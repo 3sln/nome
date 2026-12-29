@@ -735,9 +735,10 @@ func (e *Engine) unitsWindows(writer io.Writer, streamed bool, d *Document, c *e
 		pull.PlHold(&gw.st)
 	}
 	// EW8 (D1932): the forward facts' table over the resident document
-	// (`xp-fwd-open`), which every pass's windows read and record.
+	// (`xp-fwd-open`), which every pass's windows read and record; D1944:
+	// and the spine, whose ancestors no window holds whole.
 	if c.forward {
-		pageref.XpFwdOpen(&gw.fwd, &gw.fids, d.Nodes, d.Attrs, d.Text, d.DocumentElement())
+		pageref.XpFwdOpen(&gw.fwd, &gw.fids, d.Nodes, d.Attrs, d.Text, d.DocumentElement(), spine)
 	}
 	refused := func() bool { return pull.PlReason(&gw.st) == pull.PlHeldRefused() }
 	var hpages, hcells, hindex int32

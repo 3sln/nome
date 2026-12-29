@@ -167,7 +167,7 @@ final class Pull {
         return plSafe(lower);
     }
     public static int plHead() {
-        return 144;
+        return 146;
     }
     public static int plOpen(Port.Cells st) {
         Port.cellsDrop(st, 0);
@@ -316,9 +316,6 @@ final class Pull {
     }
     public static int plFwdOutside() {
         return 17;
-    }
-    public static int plFwdPaged() {
-        return 18;
     }
     public static int plFwdMismatch() {
         return 19;
@@ -1906,6 +1903,9 @@ final class Pull {
         int p1 = Port.cellsAt(st, 143);
         Port.cellsSet(st, 140, p0);
         Port.cellsSet(st, 141, p1);
+        // D1945: and the `page` counter.
+        int pv = Port.cellsAt(st, 145);
+        Port.cellsSet(st, 144, pv);
         int kc = 97;
         while (kc < 102) {
             int cv = Port.cellsAt(st, kc + 5);
@@ -2047,9 +2047,14 @@ final class Pull {
             Port.cellsSet(st, 12, wp * Bulkgen.grRowsGuess());
             Port.cellsSet(st, 16, 0);
             Port.cellsSet(st, 17, 0);
+            Port.cellsSet(st, 144, 0);
+            Port.cellsSet(st, 145, 0);
             Port.cellsDrop(st, plHead());
             return -1;
         }
+        // D1945: the `page` counter the next window takes.
+        int pv = Port.cellsAt(st, 145);
+        Port.cellsSet(st, 144, pv);
         if (phase > 0) {
             int used = Port.cellsAt(st, 7);
             int carry = 2 - (used % 2);

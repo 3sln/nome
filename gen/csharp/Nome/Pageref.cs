@@ -188,6 +188,9 @@ internal static class Pageref {
     public static int XpFwdHead() {
         return 8;
     }
+    public static int XpFwdNone() {
+        return -2147483647;
+    }
     public static int XpFwdOn(Port.Cells fwd) {
         if (Port.CellsLen(fwd) < XpFwdHead()) {
             return 0;
@@ -197,30 +200,85 @@ internal static class Pageref {
     internal static int XpFwdR(Port.Cells fwd) {
         return Port.CellsAt(fwd, 2);
     }
-    public static int XpFwdOpen(Port.Cells fwd, Port.Cells fids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root) {
-        // The table for a render whose resident document is `nodes`: no
-        // fact known, nothing read, no window yet. Answers R.
+    public static int XpFwdOpen(Port.Cells fwd, Port.Cells fids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, int spine) {
+        // The table for a render whose resident document is `nodes` and
+        // whose units are resident node `spine`'s children: no fact known,
+        // nothing read, no window yet. Answers R.
         int n = Dom.NodeCount(nodes);
+        Port.Cells chain = Port.NewCells();
+        int up = spine;
         Port.CellsDrop(fwd, 0);
         Port.CellsFill(fwd, XpFwdHead(), 0);
         Port.CellsSet(fwd, 0, 1);
         Port.CellsSet(fwd, 2, n);
-        Port.CellsFill(fwd, 2 * n, -1);
+        Port.CellsFill(fwd, 2 * n, XpFwdNone());
         Port.CellsFill(fwd, n, 0);
+        // D1944: the text region, after the (no) kept nodes.
+        while ((up >= 0) && (up < n)) {
+            Port.CellsPush(chain, up);
+            up = Dom.NodeAt(nodes, up, Dom.NfParent());
+        }
+        Port.CellsPush(fwd, Port.CellsLen(chain));
+        Port.CellsAppend(fwd, chain, 0, Port.CellsLen(chain));
+        Port.CellsPush(fwd, 0);
         Xref.XrIndex(nodes, attrs, text, root, fids);
         return n;
     }
+    internal static int XpFwdTb(Port.Cells fwd) {
+        return (XpFwdHead() + (3 * XpFwdR(fwd))) + Port.CellsAt(fwd, 4);
+    }
+    internal static int XpFwdEcell(Port.Cells fwd) {
+        // Where E is.
+        int tb = XpFwdTb(fwd);
+        return (tb + 1) + Port.CellsAt(fwd, tb);
+    }
+    internal static int XpFwdDir(Port.Cells fwd) {
+        return XpFwdEcell(fwd) + 1;
+    }
+    internal static int XpFwdPool(Port.Cells fwd) {
+        int ec = XpFwdEcell(fwd);
+        return (ec + 1) + (6 * Port.CellsAt(fwd, ec));
+    }
+    public static int XpFwdTextCount(Port.Cells fwd) {
+        if (XpFwdOn(fwd) == 0) {
+            return 0;
+        }
+        int ec = XpFwdEcell(fwd);
+        return Port.CellsAt(fwd, ec);
+    }
+    public static int XpFwdSpans(Port.Cells fwd, int r) {
+        // D1944: 1 when resident node r is the spine or an ancestor of it:
+        // its content is more than one window's, so no window holds its text.
+        if ((XpFwdOn(fwd) == 0) || (r < 0)) {
+            return 0;
+        }
+        int tb = XpFwdTb(fwd);
+        int c = Port.CellsAt(fwd, tb);
+        int i = 0;
+        while (i < c) {
+            if (Port.CellsAt(fwd, (tb + 1) + i) == r) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
     public static int XpFwdWindow(Port.Cells fwd, Port.Cells kept) {
-        // The next window's kept nodes, in place of the last one's.
+        // The next window's kept nodes, in place of the last one's; the
+        // text region after them is carried.
         if (XpFwdOn(fwd) == 0) {
             return 0;
         }
         int n = XpFwdR(fwd);
         int @base = XpFwdHead() + (3 * n);
         int w = Port.CellsLen(kept);
+        int tb = XpFwdTb(fwd);
+        Port.Cells region = Port.NewCells();
+        Port.CellsAppend(region, fwd, tb, Port.CellsLen(fwd) - tb);
         Port.CellsDrop(fwd, @base);
         Port.CellsAppend(fwd, kept, 0, w);
         Port.CellsSet(fwd, 4, w);
+        Port.CellsAppend(fwd, region, 0, Port.CellsLen(region));
         return w;
     }
     public static int XpFwdPass(Port.Cells fwd) {
@@ -231,25 +289,116 @@ internal static class Pageref {
         int r = XpFwdR(fwd);
         int at = XpFwdHead() + r;
         int i = 0;
+        int dir = XpFwdDir(fwd);
+        int e = XpFwdTextCount(fwd);
+        int k = 0;
         while (i < r) {
-            Port.CellsSet(fwd, at + i, -1);
+            Port.CellsSet(fwd, at + i, XpFwdNone());
             i += 1;
+        }
+        while (k < e) {
+            Port.CellsSet(fwd, (dir + (6 * k)) + 5, -1);
+            k += 1;
         }
         return r;
     }
+    internal static int XpFwdTextFind(Port.Cells fwd, int key) {
+        int dir = XpFwdDir(fwd);
+        int e = XpFwdTextCount(fwd);
+        int k = 0;
+        while (k < e) {
+            if (Port.CellsAt(fwd, dir + (6 * k)) == key) {
+                return k;
+            }
+            k += 1;
+        }
+        return -1;
+    }
+    public static int XpFwdTextRead(Port.Cells fwd, int r, int which) {
+        // D1944: a window reads the text of resident node r (`which` the
+        // element's own, its `::before` or its `::after`): the entry, added
+        // where there is none, and marked read. Answers the entry.
+        int key = (r * 3) + which;
+        int k = XpFwdTextFind(fwd, key);
+        if (k < 0) {
+            int pool = XpFwdPool(fwd);
+            int ec = XpFwdEcell(fwd);
+            Port.Cells tail = Port.NewCells();
+            k = Port.CellsAt(fwd, ec);
+            Port.CellsAppend(tail, fwd, pool, Port.CellsLen(fwd) - pool);
+            Port.CellsDrop(fwd, pool);
+            Port.CellsPush(fwd, key);
+            Port.CellsPush(fwd, 0);
+            Port.CellsPush(fwd, 0);
+            Port.CellsPush(fwd, -1);
+            Port.CellsPush(fwd, 0);
+            Port.CellsPush(fwd, -1);
+            Port.CellsSet(fwd, ec, k + 1);
+            Port.CellsAppend(fwd, tail, 0, Port.CellsLen(tail));
+        }
+        int dr = XpFwdDir(fwd) + (6 * k);
+        Port.CellsSet(fwd, dr + 1, 1);
+        return k;
+    }
+    public static int XpFwdTextIn(Port.Cells fwd, int r, int which, Port.Cells cps) {
+        // D1944: T in's text of resident node r onto `cps` (nothing where
+        // none is known). Answers its length, -1 none.
+        int k = XpFwdTextFind(fwd, (r * 3) + which);
+        if (k < 0) {
+            return -1;
+        }
+        int d = XpFwdDir(fwd) + (6 * k);
+        int n = Port.CellsAt(fwd, d + 3);
+        int from = XpFwdPool(fwd) + Port.CellsAt(fwd, d + 2);
+        if (n < 0) {
+            return -1;
+        }
+        Port.CellsAppend(cps, fwd, from, n);
+        return n;
+    }
+    public static int XpFwdTextOut(Port.Cells fwd, int r, int which, Port.Cells cps) {
+        // D1944: T out's text of resident node r, as `xp-fwd-text-in`.
+        int k = XpFwdTextFind(fwd, (r * 3) + which);
+        if (k < 0) {
+            return -1;
+        }
+        int d = XpFwdDir(fwd) + (6 * k);
+        int n = Port.CellsAt(fwd, d + 5);
+        int from = XpFwdPool(fwd) + Port.CellsAt(fwd, d + 4);
+        if (n < 0) {
+            return -1;
+        }
+        Port.CellsAppend(cps, fwd, from, n);
+        return n;
+    }
+    internal static int XpFwdTextPut(Port.Cells fwd, int k, Port.Cells cps) {
+        // T out for entry k, where none is yet: the first record stands.
+        int d = XpFwdDir(fwd) + (6 * k);
+        if (Port.CellsAt(fwd, d + 5) >= 0) {
+            return 0;
+        }
+        int at = Port.CellsLen(fwd) - XpFwdPool(fwd);
+        int n = Port.CellsLen(cps);
+        Port.CellsAppend(fwd, cps, 0, n);
+        Port.CellsSet(fwd, d + 4, at);
+        Port.CellsSet(fwd, d + 5, n);
+        return 1;
+    }
     public static int XpFwdPage(Port.Cells fwd, int r) {
-        // T in: resident node r's document page, -1 where none is known.
+        // T in: the `page` counter on resident node r's page, `xp-fwd-none`
+        // where none is known.
         int n = XpFwdR(fwd);
         if ((r < 0) || (r >= n)) {
-            return -1;
+            return XpFwdNone();
         }
         return Port.CellsAt(fwd, XpFwdHead() + r);
     }
     public static int XpFwdOut(Port.Cells fwd, int r) {
-        // T out: what this pass recorded for resident node r, -1 none.
+        // T out: what this pass recorded for resident node r, `xp-fwd-none`
+        // none.
         int n = XpFwdR(fwd);
         if ((r < 0) || (r >= n)) {
-            return -1;
+            return XpFwdNone();
         }
         return Port.CellsAt(fwd, (XpFwdHead() + n) + r);
     }
@@ -287,6 +436,56 @@ internal static class Pageref {
         }
         return 0;
     }
+    public static int XpFwdTexts(Port.Cells fwd, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells text) {
+        // D1944: T out's texts this window can give: every entry whose
+        // target it holds, the element's string value (`ss-value`) or its
+        // pseudo-element's text, as the whole render writes them
+        // (`xp-write`'s kinds 2 and 3), from the window's settled boxes and
+        // its page references' last text. Answers how many it recorded.
+        int e = XpFwdTextCount(fwd);
+        Port.Cells first = Port.NewCells();
+        Port.Cells cps = Port.NewCells();
+        Port.Cells raw = Port.NewCells();
+        Port.Cells wmap = Port.NewCells();
+        int k = 0;
+        int got = 0;
+        while (k < e) {
+            int d = XpFwdDir(fwd) + (6 * k);
+            int key = Port.CellsAt(fwd, d);
+            int rn = key / 3;
+            int which = key - ((key / 3) * 3);
+            int local = XpFwdLocal(fwd, rn);
+            if ((local >= 0) && (Port.CellsAt(fwd, d + 5) < 0)) {
+                Port.CellsDrop(cps, 0);
+                if (which == Stringset.SsText()) {
+                    Stringset.SsValue(nodes, text, local, raw, cps, wmap);
+                } else {
+                    if (Port.CellsLen(first) == 0) {
+                        int b = Boxtree.BxCount(boxes) - 1;
+                        Port.CellsFill(first, Dom.NodeCount(nodes), -1);
+                        // D1667: an element's first box in ORDER: down the ranks.
+                        while (b >= 0) {
+                            int rb = Boxtree.BxRanked(boxes, b);
+                            int el = Boxtree.BxAt(boxes, rb, Boxtree.BfEl());
+                            if (el >= 0) {
+                                Port.CellsSet(first, el, rb);
+                            }
+                            b -= 1;
+                        }
+                    }
+                    int pb = Margin.MgPseudoChild(boxes, kids, nodes, text, local, Port.CellsAt(first, local), which);
+                    if (pb >= 0) {
+                        Port.CellsDrop(raw, 0);
+                        Margin.MgBoxText(boxes, kids, nodes, text, pb, raw);
+                        Wspace.WsString(raw, cps, wmap);
+                    }
+                }
+                got += XpFwdTextPut(fwd, k, cps);
+            }
+            k += 1;
+        }
+        return got;
+    }
     public static int XpFwdSettle(Port.Cells fwd) {
         // A pass ended, its total in cell 6: 1 when it settled -- T out is
         // T in wherever a window read it, and the total the one it read
@@ -312,6 +511,46 @@ internal static class Pageref {
         Port.CellsSet(fwd, 1, total);
         int passes = Port.CellsAt(fwd, 3) + 1;
         Port.CellsSet(fwd, 3, passes);
+        // D1944: and the texts -- a read entry settled where T out has its
+        // text and it is T in's; then T out becomes T in and the pool is
+        // written again with T in's texts alone.
+        int dir = XpFwdDir(fwd);
+        int e = XpFwdTextCount(fwd);
+        int pool = XpFwdPool(fwd);
+        Port.Cells fresh = Port.NewCells();
+        int k = 0;
+        while (k < e) {
+            int d = dir + (6 * k);
+            int il = Port.CellsAt(fwd, d + 3);
+            int ol = Port.CellsAt(fwd, d + 5);
+            int ia = pool + Port.CellsAt(fwd, d + 2);
+            int oa = pool + Port.CellsAt(fwd, d + 4);
+            if (Port.CellsAt(fwd, d + 1) == 1) {
+                if ((ol < 0) || (il != ol)) {
+                    same = 0;
+                } else {
+                    int c = 0;
+                    while (c < ol) {
+                        if (Port.CellsAt(fwd, ia + c) != Port.CellsAt(fwd, oa + c)) {
+                            same = 0;
+                        }
+                        c += 1;
+                    }
+                }
+            }
+            if (ol >= 0) {
+                Port.CellsSet(fwd, d + 2, Port.CellsLen(fresh));
+                Port.CellsAppend(fresh, fwd, oa, ol);
+            } else {
+                Port.CellsSet(fwd, d + 2, 0);
+            }
+            Port.CellsSet(fwd, d + 3, ol);
+            Port.CellsSet(fwd, d + 4, 0);
+            Port.CellsSet(fwd, d + 5, -1);
+            k += 1;
+        }
+        Port.CellsDrop(fwd, pool);
+        Port.CellsAppend(fwd, fresh, 0, Port.CellsLen(fresh));
         return same;
     }
     public static int XpFwdPasses(Port.Cells fwd) {
@@ -319,21 +558,6 @@ internal static class Pageref {
             return 0;
         }
         return Port.CellsAt(fwd, 3);
-    }
-    public static int XpFwdPaged(Port.Cells pgc) {
-        // 1 when a page context resets or increments the `page` counter on
-        // a window's page: `counter(page)` is then a fold over the pages
-        // before it (`ct-page-value`), which the table's document page does
-        // not carry; the window declines (`pl-fwd-paged`).
-        int n = Counters.CtPgCount(pgc);
-        int p = 0;
-        while (p < n) {
-            if ((Counters.CtPgHasReset(pgc, p) == 1) || (Counters.CtPgHasIncrement(pgc, p) == 1)) {
-                return 1;
-            }
-            p += 1;
-        }
-        return 0;
     }
     internal static int XpPlanRow(Port.Cells plan, int kind, int target, int arg) {
         Port.CellsPush(plan, kind);
@@ -478,9 +702,19 @@ internal static class Pageref {
             return XpPlanRow(plan, kind, target, style);
         }
         // EW8 (D1932): a target's text where the window holds no node of it
-        // is kind 7, which the window declines (`pl-fwd-outside`).
-        if ((fnk == Xref.XrFnText()) && (target < 0)) {
-            return XpPlanRow(plan, 7, rtarget, 0);
+        // is kind 7. D1944: the text the pass before gave (`xp-fwd-text-in`),
+        // read here; `content(first-letter)` and the rest write nothing, as
+        // the whole render's do. And so is one the window holds: the unit a
+        // window ends with is the next window's carried predecessor, laid
+        // out again there, so its text must not depend on which window
+        // holds the target (FOUND: a resumed window missed its token).
+        if ((fnk == Xref.XrFnText()) && ((target < 0) || (fon == 1))) {
+            int w7 = Xref.XrWhichAt(b, toks, t, n);
+            if ((w7 == Stringset.SsText()) || ((w7 == Stringset.SsBefore()) || (w7 == Stringset.SsAfter()))) {
+                XpFwdTextRead(fwd, rtarget, w7);
+                return XpPlanRow(plan, 7, rtarget, w7);
+            }
+            return XpPlanRow(plan, -1, -1, -1);
         }
         if (fnk == Xref.XrFnText()) {
             int which = Xref.XrWhichAt(b, toks, t, n);
@@ -606,13 +840,15 @@ internal static class Pageref {
         }
         return visited;
     }
-    public static int XpFwdRecord(Port.Cells fwd, Port.Cells boxes, Port.Cells state, Port.Cells anchors, Port.Cells nodes, int pages, int start, int stop, int @base, int last) {
+    public static int XpFwdRecord(Port.Cells fwd, Port.Cells boxes, Port.Cells state, Port.Cells anchors, Port.Cells nodes, int pages, int start, int stop, int @base, int last, Port.Cells pgc) {
         // T out from a window's settled pages `state`: each kept node whose
         // page (`xp-page-index`, the reading the whole render's references
-        // take) is one the window commits, [start, stop), at the document's
-        // page `base` plus its place after `start`. Each page is committed by
-        // one window, so a node is recorded once; the first record stands.
-        // The last window of a pass keeps the pass's page total (cell 6).
+        // take) is one the window commits, [start, stop), at the `page`
+        // counter's value there (D1945: `pgc`, the window's page counters
+        // with the counter carried in, `mg-page-counter-base`). Each page is
+        // committed by one window, so a node is recorded once; the first
+        // record stands. The last window of a pass keeps the pass's page
+        // total (cell 6), the document page `base` plus its committed pages.
         // Answers how many it recorded.
         if (XpFwdOn(fwd) == 0) {
             return 0;
@@ -639,8 +875,8 @@ internal static class Pageref {
             int p = Port.CellsAt(index, w);
             int rn = Port.CellsAt(fwd, kbase + w);
             if (((p >= start) && (p < stop)) && ((rn >= 0) && (rn < r))) {
-                if (Port.CellsAt(fwd, obase + rn) < 0) {
-                    Port.CellsSet(fwd, obase + rn, @base + (p - start));
+                if (Port.CellsAt(fwd, obase + rn) == XpFwdNone()) {
+                    Port.CellsSet(fwd, obase + rn, Counters.CtPageValue(pgc, p));
                     got += 1;
                 }
             }
@@ -865,16 +1101,21 @@ internal static class Pageref {
                 Counterformat.CfText(gcx, arg, Port.CellsAt(fvals, target), cps);
             }
         }
-        // EW8 (D1932): the page counter on the target's document page (no
-        // page context resets or increments it in a window: `xp-fwd-paged`),
-        // round 0's first page where none is known; the total, one before it
-        // is.
+        // EW8 (D1932): the page counter on the target's page, one where none
+        // is known (round 0's first page, D1932's reading); D1945: the value
+        // the window that committed the page recorded; the total, one
+        // before it is.
         if (kind == 5) {
             int tp = XpFwdPage(fwd, target);
-            if (tp < 0) {
-                tp = 0;
+            if (tp == XpFwdNone()) {
+                tp = 1;
             }
-            Counterformat.CfText(gcx, arg, tp + 1, cps);
+            Counterformat.CfText(gcx, arg, tp, cps);
+        }
+        // D1944: a target's text another window holds, as the pass before
+        // gave it (none: nothing).
+        if (kind == 7) {
+            XpFwdTextIn(fwd, target, arg, cps);
         }
         if (kind == 6) {
             int tt = Port.CellsAt(fwd, 1);

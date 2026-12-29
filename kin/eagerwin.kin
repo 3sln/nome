@@ -487,12 +487,15 @@
 ;; EW8 (D1932): A UNIT'S `target-counter()`, `target-counters()` AND
 ;; `target-text()`, and a `counter(pages)` in its content. A count pass is a
 ;; round (`nome.pageref`'s `xp-fwd-*`): every window writes its page
-;; references from the document pages the pass before it recorded, by the
-;; resident document's ids, and the passes run until one reproduces the table
-;; it read; a `target-text()` whose target the window does not hold declines
-;; there (`pl-fwd-outside`). (A `counter(pages)` in content is the document's
-;; counter of that name, which no page moves.) One in the skeleton, laid out by
-;; every window, stays `er-forward`.
+;; references from the `page` counters the pass before it recorded (D1945:
+;; the counter's value, page contexts' resets and increments folded in), by
+;; the resident document's ids, and the passes run until one reproduces the
+;; table it read; a `target-text()` is the text the pass before recorded where
+;; the target was (D1944), and only one whose target is the spine or above it,
+;; whose content no window holds whole, declines (`pl-fwd-outside`). (A
+;; `counter(pages)` in content is the document's counter of that name, which
+;; no page moves.) One in the skeleton, laid out by every window, stays
+;; `er-forward` (no input has one: plan note §30).
 (defn ^:pub ^I32 ew-unit-forward [] (return (er-forward)))
 
 (defn ^:pub ^I32 ew-reasons [^Cells tree ^Cells sums ^I32 spine ^:mut ^Cells units ^Cells skel

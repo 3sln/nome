@@ -24,7 +24,7 @@
 ;; candidates and kept texts, appended to the page geometry rows `geo`.
 (ns nome.projloop
   (:require [nome.pull :refer [pl-subtree-marked pl-measure pl-pages pl-phase pl-known pl-layout-feedback pl-watched pl-named pl-plain-cut pl-plain-force pl-held pl-page-base pl-base-check pl-prog pl-doc-prog
-                                 pl-anchor-box pl-next-anchor-box pl-last pl-fwd-next pl-fwd-outside pl-fwd-paged]] [nome.formlayout :refer [fl-resolve]]
+                                 pl-anchor-box pl-next-anchor-box pl-last pl-fwd-next pl-fwd-outside]] [nome.formlayout :refer [fl-resolve]]
             [nome.fragment :refer [fr-sliced-count fr-box-state fr-is-complete fr-band-out]]
             [nome.stickyposition :refer [sp-resolve]]
             [nome.modelmeta :refer [mm-row-count]]
@@ -100,10 +100,10 @@
                                 rd-absolute-paged rd-abs-lag rd-fixed-lag]]
             [nome.running :refer [rn-bg-oracle]]
             [nome.margin :refer [mg-page-sheeting mg-page-bg-images mg-page-backgrounds mg-page-borders mg-pass mg-held-pass mg-carry-out mg-page-counters mg-page-counters-frames mg-footnote-resets
-                                 mg-page-counter-values]]
+                                 mg-page-counter-values mg-page-counter-base mg-page-counter-next]]
             [nome.pageref :refer [xp-begin-indexed xp-count xp-prepare xp-apply-plan xp-end
                                   xp-footnote-values xp-footnote-values-from xp-footnote-carry
-                                  xp-fwd-on xp-fwd-record xp-fwd-paged xp-fwd-settle xp-fwd-passes]]
+                                  xp-fwd-on xp-fwd-record xp-fwd-settle xp-fwd-passes xp-fwd-texts xp-fwd-spans]]
             [nome.pagesel :refer [pm-nth-conds pm-cond-unblank]]
             [nome.pagectx :refer [pcx-held-margin-marker pcx-geo-stride pcx-geo-area-width pcx-geo-area-height pcx-geo-area-left pcx-geo-area-top pcx-geo-box-width pcx-geo-box-height
                                   pcx-geo-inline-field pcx-geo-room-field
@@ -2009,16 +2009,28 @@
   (comment "D1925: 1 when every page-reference plan row is a footnote's number")
   (comment "(kind 4) or resolves to nothing (-1). EW8 (D1932): and, where the")
   (comment "window reads the forward table (`fon`), a page or total from it")
-  (comment "(kinds 5 and 6) or a target's text the window holds (2 and 3): none")
-  (comment "moves with the window's own rounds.")
+  (comment "(kinds 5 and 6) or a target's text from it (7, D1944; 2 and 3")
+  (comment "before): none moves with the window's own rounds.")
   (let [^:mut ^I32 i 0]
     (while (< i (cells-len plan))
       (let [^I32 kind (cells-at plan i) ^:mut ^I32 ok 0]
         (if (or (== kind 4) (== kind -1)) (set ok 1))
-        (if (and (== fon 1) (and (>= kind 2) (and (<= kind 6) (!= kind 4)))) (set ok 1))
+        (if (and (== fon 1) (and (>= kind 2) (and (<= kind 7) (!= kind 4)))) (set ok 1))
         (if (== ok 0) (return 0))
         (set i (+ i 3)))))
   (return 1))
+
+(defn ^I32 pj-plan-spans [^Cells plan ^Cells fwd]
+  (comment "D1944: 1 when a plan row writes the text (kind 7, `ss-text`) of an")
+  (comment "element whose content more than one window holds (`xp-fwd-spans`):")
+  (comment "a window's node of it holds its own units' only, so no window can")
+  (comment "give the whole render's text.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len plan))
+      (do (if (and (== (cells-at plan i) 7) (== (cells-at plan (+ i 2)) 0))
+            (if (== (xp-fwd-spans fwd (cells-at plan (+ i 1))) 1) (return 1)))
+          (set i (+ i 3)))))
+  (return 0))
 
 (defn ^I32 pj-plan-has [^Cells plan ^I32 kind]
   (comment "EW8 (D1932): 1 when a plan row is of `kind`.")
@@ -2541,8 +2553,10 @@
               (xp-apply-plan boxes kids nodes text xsave xplan xup (new-cells) xpgc 1
                              tdirty (new-cells) gcx fvals fwd))))
       (comment "EW8 (D1932): a window that would write a target's text it does")
-      (comment "not hold declines (`pl-fwd-outside`).")
-      (if (== (pj-plan-has xplan 7) 1)
+      (comment "not hold declined (`pl-fwd-outside`); D1944 carries such a text")
+      (comment "(kind 7), and the decline is left to an element whose content is")
+      (comment "more than one window's.")
+      (if (and (== (xp-fwd-on fwd) 1) (== (pj-plan-spans xplan fwd) 1))
         (do (cells-set cursor-state 8 (pl-fwd-outside))
             (xp-end nodes text xsave) (return 0)))
       (comment "AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the")
@@ -3093,16 +3107,24 @@
           (comment "EW7 (b) (D1918): the page base was set where the window's")
           (comment "anchored unit starts, and no page reads a side from insets.")
           (if (== (pl-base-check cursor-state pbase (cells-len pinsets)) 0) (return 0))
-          (comment "EW8 (D1932): the forward facts this window gives the next pass:")
-          (comment "each element's document page where its first box is on a page")
-          (comment "the window commits. A page context that resets or increments the")
-          (comment "page counter, with a page to write, declines (`pl-fwd-paged`).")
-          (if (== (xp-fwd-on fwd) 1)
-            (do (if (and (== (pj-plan-has xplan 5) 1) (== (xp-fwd-paged xpgc) 1))
-                  (do (cells-set cursor-state 8 (pl-fwd-paged)) (return 0)))
-                (xp-fwd-record fwd boxes out fanchors nodes (cells-len pagefrags)
-                               (cells-at cursor-state 5) (cells-at cursor-state 6)
-                               (cells-at cursor-state 2) (pl-last cursor-state))))
+          (comment "EW8 (D1945): the window's page counters, the counter carried in")
+          (comment "(`mg-page-counter-base`), and the counter the next window takes,")
+          (comment "its value on this window's last committed page (cell 145).")
+          (let [^Cells wpgc (new-cells)]
+            (fpd-frame-view geo pframes pview)
+            (mg-page-counters-frames cpg cdt cdx cdb pview (cells-len pagefrags)
+                                     (pl-prog cursor-state (rd-projection-progression brk broot mode dir)) wpgc)
+            (mg-page-counter-base wpgc cursor-state)
+            (mg-page-counter-next wpgc cursor-state)
+            (comment "EW8 (D1932): the forward facts this window gives the next pass:")
+            (comment "each element's `page` counter where its first box is on a page")
+            (comment "the window commits (D1945: the value, which a page context's")
+            (comment "reset or increment no longer refuses), and D1944's texts.")
+            (if (== (xp-fwd-on fwd) 1)
+              (do (xp-fwd-record fwd boxes out fanchors nodes (cells-len pagefrags)
+                                 (cells-at cursor-state 5) (cells-at cursor-state 6)
+                                 (cells-at cursor-state 2) (pl-last cursor-state) wpgc)
+                  (xp-fwd-texts fwd boxes kids nodes text))))
           (comment "EW7 (e) (D1925): the footnote counter's state at the next")
           (comment "window's anchor (cells 102-106, moved down by the commit).")
           (let [^I32 nbox (pl-next-anchor-box cursor-state boxes)
@@ -3424,7 +3446,7 @@
       (comment "`target-counter(url, page)` is evaluated at emission.")
       (let [^Cells pvals (new-cells) ^:mut ^I32 pvi 0]
         (if (> (mg-page-counter-values cpg cdt cdx cdb pview (cells-len pagefrags)
-                                       (pl-prog cursor-state (rd-projection-progression brk broot mode dir)) pvals) 0)
+                                       (pl-prog cursor-state (rd-projection-progression brk broot mode dir)) cursor-state pvals) 0)
           (do (cells-push geo (pcx-page-count-marker))
               (cells-push geo (cells-len pvals))
               (while (< pvi (cells-len pvals))
