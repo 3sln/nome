@@ -4,6 +4,7 @@
 use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::eagerwin::*;
+use crate::nome::props::*;
 
 pub(crate) fn cell(mut tt: &mut crate::port::Cells, row: i32) -> i32 {
     // A table cell holding a text node of 8 characters.
@@ -816,4 +817,53 @@ fn test_tree_from_the_dom() {
     crate::port::assert_eq(ew_at(tt, 7, ew_f_class()), ec_none(), "display: none");
     crate::port::assert_eq(ew_at(tt, 1, ew_f_end()), 8, "the body's subtree runs to the end");
     crate::port::assert_eq(ew_at(tt, 2, ew_f_end()), 5, "the table's ends before the text");
+}
+pub(crate) fn vb(prop: i32, v: &[u8], root: i32) -> i32 {
+    return ew_value_bits(prop, v, 0, crate::port::blob_len(v), root);
+}
+#[test]
+fn test_feature_bits_fold_ascii_case() {
+    crate::port::assert_eq(vb(prop_float(), &crate::port::text_blob("Right")[..], 0), eb_float(), "float: Right is a float");
+    crate::port::assert_eq(vb(prop_float(), &crate::port::text_blob("LEFT")[..], 0), eb_float(), "float: LEFT is a float");
+    crate::port::assert_eq(vb(prop_float(), &crate::port::text_blob("Inline-End")[..], 0), eb_float(), "float: Inline-End");
+    crate::port::assert_eq(vb(prop_float(), &crate::port::text_blob("NONE")[..], 0), 0, "float: NONE floats nothing");
+    crate::port::assert_eq(vb(prop_float(), &crate::port::text_blob("")[..], 0), 0, "no value floats nothing");
+    crate::port::assert_eq(vb(prop_float(), &crate::port::text_blob("FootNote")[..], 0), eb_footnote(), "float: FootNote");
+    crate::port::assert_eq(vb(prop_float(), &crate::port::text_blob("Top")[..], 0), eb_page_float(), "float: Top is a page float");
+    crate::port::assert_eq(vb(prop_float_reference(), &crate::port::text_blob("PAGE")[..], 0), eb_page_float(), "float-reference: PAGE");
+    crate::port::assert_eq(vb(prop_float_reference(), &crate::port::text_blob("Inline")[..], 0), 0, "float-reference: Inline");
+    crate::port::assert_eq(vb(prop_float_defer(), &crate::port::text_blob("NONE")[..], 0), 0, "float-defer: NONE defers nothing");
+    crate::port::assert_eq(vb(prop_float_defer(), &crate::port::text_blob("0")[..], 0), 0, "float-defer: 0 defers nothing");
+    crate::port::assert_eq(vb(prop_float_defer(), &crate::port::text_blob("LAST")[..], 0), eb_flow(), "float-defer: LAST");
+    crate::port::assert_eq(vb(prop_position(), &crate::port::text_blob("ABSOLUTE")[..], 0), eb_abs() + eb_cb(), "position: ABSOLUTE");
+    crate::port::assert_eq(vb(prop_position(), &crate::port::text_blob("Fixed")[..], 0), eb_fixed() + eb_cb(), "position: Fixed");
+    crate::port::assert_eq(vb(prop_position(), &crate::port::text_blob("STICKY")[..], 0), eb_cb(), "position: STICKY");
+    crate::port::assert_eq(vb(prop_position(), &crate::port::text_blob("Static")[..], 0), 0, "position: Static");
+    crate::port::assert_eq(vb(prop_position(), &crate::port::text_blob("RUNNING(head)")[..], 0), eb_strings(), "position: RUNNING(head)");
+    crate::port::assert_eq(vb(prop_position(), &crate::port::text_blob("running")[..], 0), 0, "an ident is not the function");
+    crate::port::assert_eq(vb(prop_transform(), &crate::port::text_blob("NONE")[..], 0), 0, "transform: NONE");
+    crate::port::assert_eq(vb(prop_transform(), &crate::port::text_blob("Rotate(1deg)")[..], 0), eb_cb(), "transform: Rotate(1deg)");
+    crate::port::assert_eq(vb(prop_page(), &crate::port::text_blob("AUTO")[..], 0), 0, "page: AUTO is no named page");
+    crate::port::assert_eq(vb(prop_page(), &crate::port::text_blob("Chapter")[..], 0), eb_page(), "page: Chapter");
+    crate::port::assert_eq(vb(prop_break_before(), &crate::port::text_blob("RECTO")[..], 0), eb_page(), "break-before: RECTO");
+    crate::port::assert_eq(vb(prop_break_after(), &crate::port::text_blob("Left")[..], 0), eb_page(), "break-after: Left");
+    crate::port::assert_eq(vb(prop_break_after(), &crate::port::text_blob("PAGE")[..], 0), 0, "break-after: PAGE picks no side");
+    crate::port::assert_eq(vb(prop_column_count(), &crate::port::text_blob("AUTO")[..], 0), 0, "column-count: AUTO");
+    crate::port::assert_eq(vb(prop_column_count(), &crate::port::text_blob("2")[..], 0), eb_multicol(), "column-count: 2");
+    crate::port::assert_eq(vb(prop_max_lines(), &crate::port::text_blob("None")[..], 0), 0, "max-lines: None");
+    crate::port::assert_eq(vb(prop_continue(), &crate::port::text_blob("AUTO")[..], 0), 0, "continue: AUTO");
+    crate::port::assert_eq(vb(prop_continue(), &crate::port::text_blob("Discard")[..], 0), eb_flow(), "continue: Discard");
+    crate::port::assert_eq(vb(prop_overflow_x(), &crate::port::text_blob("VISIBLE")[..], 0), 0, "overflow-x: VISIBLE");
+    crate::port::assert_eq(vb(prop_overflow_x(), &crate::port::text_blob("Hidden")[..], 0), eb_clip(), "overflow-x: Hidden");
+    crate::port::assert_eq(vb(prop_container_type(), &crate::port::text_blob("NORMAL")[..], 0), 0, "container-type: NORMAL");
+    crate::port::assert_eq(vb(prop_container_type(), &crate::port::text_blob("Size")[..], 0), eb_container(), "container-type: Size");
+    crate::port::assert_eq(vb(prop_margin_top(), &crate::port::text_blob("0PX")[..], 1), 0, "the root's margin-top: 0PX");
+    crate::port::assert_eq(vb(prop_margin_top(), &crate::port::text_blob("8px")[..], 1), eb_flow(), "the root's margin-top: 8px");
+    crate::port::assert_eq(vb(prop_margin_top(), &crate::port::text_blob("8px")[..], 0), 0, "another element's margin-top");
+    crate::port::assert_eq(vb(prop_content(), &crate::port::text_blob("COUNTER(pages)")[..], 0), eb_forward(), "COUNTER(pages)");
+    crate::port::assert_eq(vb(prop_content(), &crate::port::text_blob("\"p. \" Counters( pages, \".\")")[..], 0), eb_forward(), "Counters( pages, \".\") after a string");
+    crate::port::assert_eq(vb(prop_content(), &crate::port::text_blob("Target-Counter(attr(href), page)")[..], 0), eb_forward(), "Target-Counter()");
+    crate::port::assert_eq(vb(prop_content(), &crate::port::text_blob("TARGET-TEXT(attr(href))")[..], 0), eb_forward(), "TARGET-TEXT()");
+    crate::port::assert_eq(vb(prop_content(), &crate::port::text_blob("Counter(page)")[..], 0), 0, "counter(page) is the page's own");
+    crate::port::assert_eq(vb(prop_color(), &crate::port::text_blob("Right")[..], 0), 0, "a property the census does not read");
 }

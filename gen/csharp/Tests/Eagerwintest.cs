@@ -817,4 +817,53 @@ public static class Eagerwintest {
         Port.AssertEq(Eagerwin.EwAt(tt, 1, Eagerwin.EwFEnd()), 8, "the body's subtree runs to the end");
         Port.AssertEq(Eagerwin.EwAt(tt, 2, Eagerwin.EwFEnd()), 5, "the table's ends before the text");
     }
+    internal static int Vb(int prop, byte[] v, int root) {
+        return Eagerwin.EwValueBits(prop, v, 0, Port.BlobLen(v), root);
+    }
+    [Xunit.Fact]
+    public static void TestFeatureBitsFoldAsciiCase() {
+        Port.AssertEq(Vb(Props.PropFloat(), Port.TextBlob("Right"), 0), Eagerwin.EbFloat(), "float: Right is a float");
+        Port.AssertEq(Vb(Props.PropFloat(), Port.TextBlob("LEFT"), 0), Eagerwin.EbFloat(), "float: LEFT is a float");
+        Port.AssertEq(Vb(Props.PropFloat(), Port.TextBlob("Inline-End"), 0), Eagerwin.EbFloat(), "float: Inline-End");
+        Port.AssertEq(Vb(Props.PropFloat(), Port.TextBlob("NONE"), 0), 0, "float: NONE floats nothing");
+        Port.AssertEq(Vb(Props.PropFloat(), Port.TextBlob(""), 0), 0, "no value floats nothing");
+        Port.AssertEq(Vb(Props.PropFloat(), Port.TextBlob("FootNote"), 0), Eagerwin.EbFootnote(), "float: FootNote");
+        Port.AssertEq(Vb(Props.PropFloat(), Port.TextBlob("Top"), 0), Eagerwin.EbPageFloat(), "float: Top is a page float");
+        Port.AssertEq(Vb(Props.PropFloatReference(), Port.TextBlob("PAGE"), 0), Eagerwin.EbPageFloat(), "float-reference: PAGE");
+        Port.AssertEq(Vb(Props.PropFloatReference(), Port.TextBlob("Inline"), 0), 0, "float-reference: Inline");
+        Port.AssertEq(Vb(Props.PropFloatDefer(), Port.TextBlob("NONE"), 0), 0, "float-defer: NONE defers nothing");
+        Port.AssertEq(Vb(Props.PropFloatDefer(), Port.TextBlob("0"), 0), 0, "float-defer: 0 defers nothing");
+        Port.AssertEq(Vb(Props.PropFloatDefer(), Port.TextBlob("LAST"), 0), Eagerwin.EbFlow(), "float-defer: LAST");
+        Port.AssertEq(Vb(Props.PropPosition(), Port.TextBlob("ABSOLUTE"), 0), Eagerwin.EbAbs() + Eagerwin.EbCb(), "position: ABSOLUTE");
+        Port.AssertEq(Vb(Props.PropPosition(), Port.TextBlob("Fixed"), 0), Eagerwin.EbFixed() + Eagerwin.EbCb(), "position: Fixed");
+        Port.AssertEq(Vb(Props.PropPosition(), Port.TextBlob("STICKY"), 0), Eagerwin.EbCb(), "position: STICKY");
+        Port.AssertEq(Vb(Props.PropPosition(), Port.TextBlob("Static"), 0), 0, "position: Static");
+        Port.AssertEq(Vb(Props.PropPosition(), Port.TextBlob("RUNNING(head)"), 0), Eagerwin.EbStrings(), "position: RUNNING(head)");
+        Port.AssertEq(Vb(Props.PropPosition(), Port.TextBlob("running"), 0), 0, "an ident is not the function");
+        Port.AssertEq(Vb(Props.PropTransform(), Port.TextBlob("NONE"), 0), 0, "transform: NONE");
+        Port.AssertEq(Vb(Props.PropTransform(), Port.TextBlob("Rotate(1deg)"), 0), Eagerwin.EbCb(), "transform: Rotate(1deg)");
+        Port.AssertEq(Vb(Props.PropPage(), Port.TextBlob("AUTO"), 0), 0, "page: AUTO is no named page");
+        Port.AssertEq(Vb(Props.PropPage(), Port.TextBlob("Chapter"), 0), Eagerwin.EbPage(), "page: Chapter");
+        Port.AssertEq(Vb(Props.PropBreakBefore(), Port.TextBlob("RECTO"), 0), Eagerwin.EbPage(), "break-before: RECTO");
+        Port.AssertEq(Vb(Props.PropBreakAfter(), Port.TextBlob("Left"), 0), Eagerwin.EbPage(), "break-after: Left");
+        Port.AssertEq(Vb(Props.PropBreakAfter(), Port.TextBlob("PAGE"), 0), 0, "break-after: PAGE picks no side");
+        Port.AssertEq(Vb(Props.PropColumnCount(), Port.TextBlob("AUTO"), 0), 0, "column-count: AUTO");
+        Port.AssertEq(Vb(Props.PropColumnCount(), Port.TextBlob("2"), 0), Eagerwin.EbMulticol(), "column-count: 2");
+        Port.AssertEq(Vb(Props.PropMaxLines(), Port.TextBlob("None"), 0), 0, "max-lines: None");
+        Port.AssertEq(Vb(Props.PropContinue(), Port.TextBlob("AUTO"), 0), 0, "continue: AUTO");
+        Port.AssertEq(Vb(Props.PropContinue(), Port.TextBlob("Discard"), 0), Eagerwin.EbFlow(), "continue: Discard");
+        Port.AssertEq(Vb(Props.PropOverflowX(), Port.TextBlob("VISIBLE"), 0), 0, "overflow-x: VISIBLE");
+        Port.AssertEq(Vb(Props.PropOverflowX(), Port.TextBlob("Hidden"), 0), Eagerwin.EbClip(), "overflow-x: Hidden");
+        Port.AssertEq(Vb(Props.PropContainerType(), Port.TextBlob("NORMAL"), 0), 0, "container-type: NORMAL");
+        Port.AssertEq(Vb(Props.PropContainerType(), Port.TextBlob("Size"), 0), Eagerwin.EbContainer(), "container-type: Size");
+        Port.AssertEq(Vb(Props.PropMarginTop(), Port.TextBlob("0PX"), 1), 0, "the root's margin-top: 0PX");
+        Port.AssertEq(Vb(Props.PropMarginTop(), Port.TextBlob("8px"), 1), Eagerwin.EbFlow(), "the root's margin-top: 8px");
+        Port.AssertEq(Vb(Props.PropMarginTop(), Port.TextBlob("8px"), 0), 0, "another element's margin-top");
+        Port.AssertEq(Vb(Props.PropContent(), Port.TextBlob("COUNTER(pages)"), 0), Eagerwin.EbForward(), "COUNTER(pages)");
+        Port.AssertEq(Vb(Props.PropContent(), Port.TextBlob("\"p. \" Counters( pages, \".\")"), 0), Eagerwin.EbForward(), "Counters( pages, \".\") after a string");
+        Port.AssertEq(Vb(Props.PropContent(), Port.TextBlob("Target-Counter(attr(href), page)"), 0), Eagerwin.EbForward(), "Target-Counter()");
+        Port.AssertEq(Vb(Props.PropContent(), Port.TextBlob("TARGET-TEXT(attr(href))"), 0), Eagerwin.EbForward(), "TARGET-TEXT()");
+        Port.AssertEq(Vb(Props.PropContent(), Port.TextBlob("Counter(page)"), 0), 0, "counter(page) is the page's own");
+        Port.AssertEq(Vb(Props.PropColor(), Port.TextBlob("Right"), 0), 0, "a property the census does not read");
+    }
 }

@@ -115,7 +115,12 @@
          [float-defer "none" "last"]
          [image-orientation "from-image" "none"]
          [continue "auto" "discard" "collapse" "-webkit-legacy" "normal"]
-         [block-ellipsis "no-ellipsis" "auto" "ellipsis"]]
+         [block-ellipsis "no-ellipsis" "auto" "ellipsis"]
+         [ew-word "none" "left" "right" "inline-start" "inline-end" "footnote"
+          "page" "column" "auto" "normal" "visible" "recto" "verso" "absolute"
+          "fixed" "relative" "sticky"]
+         [ew-call "running" "counter" "counters" "target-counter" "target-text"
+          "pages"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -249,6 +254,13 @@
 ;; draft's name for `auto`; any other value is a `<string>`).
 (defn ^:pub ^I32 kwt-continue [] (return 75))
 (defn ^:pub ^I32 kwt-block-ellipsis [] (return 76))
+;; D1940: the eager window census's words (`nome.eagerwin`'s
+;; `ew-value-bits`): the keywords of the computed values it reads, and the
+;; function names (and `pages`, the counter) a page reference is spelled
+;; with. The hosts had compared them exactly, so `float: Right` was a page
+;; float and `position: ABSOLUTE` static.
+(defn ^:pub ^I32 kwt-ew-word [] (return 77))
+(defn ^:pub ^I32 kwt-ew-call [] (return 78))
 
 (defn ^I32 kw-head [^I32 table]
   (return (kw-words-at 0 (+ 4 table))))

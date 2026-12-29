@@ -199,7 +199,7 @@ public static class Kwtabletest {
     }
     [Xunit.Fact]
     public static void TestAKeywordIdAnswersKwIndexForEveryTable() {
-        Port.AssertEq(Kwtable.KwTableCount(), 77, "77 tables");
+        Port.AssertEq(Kwtable.KwTableCount(), 79, "79 tables");
         Port.AssertEq(KwIdDisagreements(0), 0, "every word's id is every table's kw-index of it");
         Port.AssertEq(KwIdDisagreements(1), 0, "and a near miss is id 0, every table's -1");
         Port.AssertEq(Kwtable.KwId(Port.TextBlob("   "), 0, 3), 0, "nothing is no word");

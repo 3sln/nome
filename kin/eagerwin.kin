@@ -44,6 +44,12 @@
                                  it-table-row-group it-table-header-group it-table-footer-group
                                  it-table-caption]]
            [nome.pjwindow :refer [pw-pages]]
+           [nome.kwtable :refer [kw-index kw-word-len kw-word-byte kw-fold kw-space kw-trim-left
+                                 kw-trim-right kwt-ew-word kwt-ew-call]]
+           [nome.props :refer [prop-position prop-transform prop-float prop-float-reference prop-content
+                               prop-container-type prop-page prop-break-before prop-break-after
+                               prop-column-count prop-column-width prop-max-lines prop-continue
+                               prop-margin-top prop-overflow-x prop-overflow-y prop-float-defer]]
            [kin.lang :refer [defn return let set while if do comment
                              + - * < > <= >= == != and or quot bit-and bit-or]]))
 
@@ -582,6 +588,131 @@
   (comment "Owner decision 1 (2026-12-24): above `eager-window-pages` pages of")
   (comment "census weight; the setting 0 windows every admitted document.")
   (return (ew-over-pages weight (sk-of (sk-eager-window-pages)))))
+
+;; ------------------------------------------------------- the feature bits
+;; D1940: WHICH BITS A COMPUTED VALUE SETS, read as the cascade's own readers
+;; read it -- ASCII case-insensitively, white space trimmed (`kw-index`), so
+;; `float: Right` is a float as `nome.usedtext`'s `ut-word` makes it, and a
+;; function name (`RUNNING(`, `Counter(`) matches as `lo-running` and
+;; `nome.contentlist` match one. The hosts had compared each value exactly
+;; (D1869-D1934): doc.html's `float: Right` and `float: LEFT` were page
+;; floats, `position: ABSOLUTE` static, `transform: NONE` a containing block.
+;; The host reads the values (`Value`, `PseudoValue`) and ORs these.
+
+(defn ^I32 ew-word-at [^Blob v ^I32 at ^I32 end ^I32 table ^I32 w]
+  (comment "1 when the bytes from `at` are word `w` of `table`, ASCII-folded.")
+  (let [^I32 n (kw-word-len table w) ^:mut ^I32 k 0]
+    (if (> (+ at n) end) (return 0))
+    (while (< k n)
+      (do (if (!= (kw-fold (blob-u8 v (+ at k))) (kw-word-byte table w k)) (return 0))
+          (set k (+ k 1))))
+    (return 1)))
+
+(defn ^I32 ew-call-at [^Blob v ^I32 at ^I32 end ^I32 w]
+  (comment "Past the `(` when function `w` of `kwt-ew-call` is named at `at`")
+  (comment "(its name then the parenthesis), else -1.")
+  (if (== (ew-word-at v at end (kwt-ew-call) w) 0) (return -1))
+  (let [^I32 p (+ at (kw-word-len (kwt-ew-call) w))]
+    (if (>= p end) (return -1))
+    (if (!= (blob-u8 v p) 40) (return -1))
+    (return (+ p 1))))
+
+(defn ^I32 ew-set [^Blob v ^I32 from ^I32 to ^I32 w]
+  (comment "A value that is there and is not word `w` (`ewSet`).")
+  (if (== (kw-trim-left v from to) to) (return 0))
+  (if (== (kw-index v from to (kwt-ew-word)) w) (return 0))
+  (return 1))
+
+(defn ^I32 ew-zero [^Blob v ^I32 from ^I32 to]
+  (comment "Empty, `0`, or `0px` folded.")
+  (let [^I32 a (kw-trim-left v from to) ^I32 z (kw-trim-right v a to)]
+    (if (== a z) (return 1))
+    (if (!= (blob-u8 v a) 48) (return 0))
+    (if (== (- z a) 1) (return 1))
+    (if (!= (- z a) 3) (return 0))
+    (if (!= (kw-fold (blob-u8 v (+ a 1))) 112) (return 0))
+    (if (!= (kw-fold (blob-u8 v (+ a 2))) 120) (return 0))
+    (return 1)))
+
+(defn ^I32 ew-forward-text [^Blob v ^I32 from ^I32 to]
+  (comment "1 when `content` names a page reference: `counter(pages` or")
+  (comment "`counters(pages` (white space allowed after the parenthesis),")
+  (comment "`target-counter` or `target-text`, folded.")
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (do (if (== (ew-word-at v i to (kwt-ew-call) 3) 1) (return 1))
+          (if (== (ew-word-at v i to (kwt-ew-call) 4) 1) (return 1))
+          (let [^:mut ^I32 j (ew-call-at v i to 1)]
+            (if (< j 0) (set j (ew-call-at v i to 2)))
+            (if (>= j 0)
+              (do (while (and (< j to) (== (kw-space (blob-u8 v j)) 1)) (set j (+ j 1)))
+                  (if (== (ew-word-at v j to (kwt-ew-call) 5) 1) (return 1)))))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 ew-value-bits [^I32 prop ^Blob v ^I32 from ^I32 to ^I32 root]
+  (comment "The `eb-*` bits property row `prop`'s computed value (bytes `from`")
+  (comment "to `to` of `v`) sets; `root` 1 on the root element, whose")
+  (comment "`margin-top` alone counts (EW5, D1897). Every other property, 0.")
+  (let [^I32 w (kw-index v from to (kwt-ew-word))]
+    (if (== prop (prop-position))
+      (do (if (== w 13) (return (bit-or (eb-abs) (eb-cb))))
+          (if (== w 14) (return (bit-or (eb-fixed) (eb-cb))))
+          (if (or (== w 15) (== w 16)) (return (eb-cb)))
+          (if (>= (ew-call-at v (kw-trim-left v from to) to 0) 0) (return (eb-strings)))
+          (return 0)))
+    (if (== prop (prop-transform))
+      (do (if (== (ew-set v from to 0) 1) (return (eb-cb)))
+          (return 0)))
+    (if (== prop (prop-float))
+      (do (if (== (kw-trim-left v from to) to) (return 0))
+          (if (== w 0) (return 0))
+          (if (and (>= w 1) (<= w 4)) (return (eb-float)))
+          (comment "EW7 (e) (D1924): a footnote is its own bit, carried in a unit.")
+          (if (== w 5) (return (eb-footnote)))
+          (return (eb-page-float))))
+    (if (== prop (prop-float-reference))
+      (do (if (or (== w 6) (== w 7)) (return (eb-page-float)))
+          (return 0)))
+    (if (== prop (prop-float-defer))
+      (do (comment "EW7 (d) (D1934): an authored `float-defer` -- N past the last")
+          (comment "page is the last (css-page-floats-3 5.1), which a window")
+          (comment "places otherwise: `eb-flow`.")
+          (if (== (ew-set v from to 0) 0) (return 0))
+          (let [^I32 a (kw-trim-left v from to)]
+            (if (and (== (- (kw-trim-right v a to) a) 1) (== (blob-u8 v a) 48)) (return 0)))
+          (return (eb-flow))))
+    (if (== prop (prop-content))
+      (do (if (== (ew-forward-text v from to) 1) (return (eb-forward)))
+          (return 0)))
+    (if (== prop (prop-container-type))
+      (do (if (== (ew-set v from to 9) 1) (return (eb-container)))
+          (return 0)))
+    (if (== prop (prop-page))
+      (do (if (== (ew-set v from to 8) 1) (return (eb-page)))
+          (return 0)))
+    (if (or (== prop (prop-break-before)) (== prop (prop-break-after)))
+      (do (comment "EW5 (D1897): a forced break to a side makes a blank page by")
+          (comment "the page's parity, which is the window's, not the document's.")
+          (if (or (or (== w 1) (== w 2)) (or (== w 11) (== w 12))) (return (eb-page)))
+          (return 0)))
+    (if (or (== prop (prop-column-count)) (== prop (prop-column-width)))
+      (do (if (== (ew-set v from to 8) 1) (return (eb-multicol)))
+          (return 0)))
+    (if (== prop (prop-max-lines))
+      (do (if (== (ew-set v from to 0) 1) (return (eb-flow)))
+          (return 0)))
+    (if (== prop (prop-continue))
+      (do (if (== (ew-set v from to 8) 1) (return (eb-flow)))
+          (return 0)))
+    (if (or (== prop (prop-overflow-x)) (== prop (prop-overflow-y)))
+      (do (comment "EW6 (D1905): a box that clips its overflow (`eb-clip`).")
+          (if (== (ew-set v from to 10) 1) (return (eb-clip)))
+          (return 0)))
+    (if (== prop (prop-margin-top))
+      (do (if (and (== root 1) (== (ew-zero v from to) 0)) (return (eb-flow)))
+          (return 0)))
+    (return 0)))
 
 (defn ^I32 ew-at-word [^Blob b ^I32 i ^I32 w0 ^I32 w1 ^I32 w2 ^I32 w3 ^I32 w4 ^I32 n]
   (comment "The first n (at most five) of the bytes w0.. at i.")

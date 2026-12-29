@@ -7448,29 +7448,16 @@ impl Document {
 
     fn ew_bits(&mut self, e: &Engine, el: i32, forward: bool, rows: &[(&'static str, i32)]) -> i32 {
         use crate::nome::eagerwin as ew;
-        let set = |v: &str, none: &str| !v.is_empty() && v != none;
+        // D1940: which bits each computed value sets is kin's
+        // (`ew-value-bits`), folded as the cascade's readers fold it (see the
+        // Go host).
+        let root = if el == self.document_element() { 1 } else { 0 };
         let mut b = 0;
-        let pos = self.ew_value(rows, el, "position");
-        if pos == "absolute" { b |= ew::eb_abs() | ew::eb_cb(); }
-        else if pos == "fixed" { b |= ew::eb_fixed() | ew::eb_cb(); }
-        else if pos == "relative" || pos == "sticky" { b |= ew::eb_cb(); }
-        else if pos.starts_with("running(") { b |= ew::eb_strings(); }
-        if set(&self.ew_value(rows, el, "transform"), "none") { b |= ew::eb_cb(); }
-        match self.ew_value(rows, el, "float").as_str() {
-            "" | "none" => {}
-            "left" | "right" | "inline-start" | "inline-end" => b |= ew::eb_float(),
-            // EW7 (e) (D1924): a footnote is its own bit, carried in a unit.
-            "footnote" => b |= ew::eb_footnote(),
-            _ => b |= ew::eb_page_float(),
+        for &(p, r) in rows {
+            if p == "content" || (p == "margin-top" && root == 0) || r == i32::MIN { continue; }
+            let v = self.value_row(el, r);
+            b |= ew::ew_value_bits(r, v.as_bytes(), 0, v.len() as i32, root);
         }
-        let r = self.ew_value(rows, el, "float-reference");
-        if r == "page" || r == "column" { b |= ew::eb_page_float(); }
-        // EW7 (d) (D1934): an authored `float-defer` holds a page float back
-        // N pages, N past the last page the last (css-page-floats-3 5.1): a
-        // window whose flow ends sooner places it otherwise, on a page it may
-        // keep. `eb-flow`, a reason anywhere.
-        let fd = self.ew_value(rows, el, "float-defer");
-        if !fd.is_empty() && fd != "none" && fd != "0" { b |= ew::eb_flow(); }
         // EW7 (D1899, D1900): `string-set` and bookmarks cross a cut (the
         // named strings' exit values, the outline's records by window): no
         // reason; a running element still is.
@@ -7480,9 +7467,10 @@ impl Document {
                 content.push(' ');
                 content.push_str(&self.pseudo_value(e, el, ps, "content"));
             }
-            if ["counter(pages", "counters(pages", "target-counter", "target-text"].iter().any(|k| content.contains(k)) {
-                b |= ew::eb_forward();
-            }
+            // A function name's escapes decoded (D1940, see the Go host).
+            let cb = if content.contains('\\') { ew_unescape(content.as_bytes()) } else { content.into_bytes() };
+            let cr = rows.iter().find(|(n, _)| *n == "content").map(|&(_, r)| r).unwrap_or(i32::MIN);
+            b |= ew::ew_value_bits(cr, &cb, 0, cb.len() as i32, root);
         }
         // EW9 (D1906): an HTML `<a>`'s `#name` link is carried across a cut
         // (its rows and every window's destinations, `ef-links-window`): no
@@ -7497,28 +7485,7 @@ impl Document {
             }
         }
         if matches!(self.tag_name(el).as_str(), "input" | "select" | "textarea" | "button") { b |= ew::eb_form(); }
-        if set(&self.ew_value(rows, el, "container-type"), "normal") { b |= ew::eb_container(); }
-        if set(&self.ew_value(rows, el, "page"), "auto") { b |= ew::eb_page(); }
-        for side in ["break-before", "break-after"] {
-            if matches!(self.ew_value(rows, el, side).as_str(), "left" | "right" | "recto" | "verso") { b |= ew::eb_page(); }
-        }
-        if set(&self.ew_value(rows, el, "column-count"), "auto") || set(&self.ew_value(rows, el, "column-width"), "auto") {
-            b |= ew::eb_multicol();
-        }
-        // EW5 (D1897): what the named-page flow a block window takes lays out
-        // otherwise -- a line clamp, a fieldset's legend, the root's
-        // block-start margin.
-        if set(&self.ew_value(rows, el, "max-lines"), "none") || set(&self.ew_value(rows, el, "continue"), "auto") {
-            b |= ew::eb_flow();
-        }
         if matches!(self.tag_name(el).as_str(), "fieldset" | "legend") { b |= ew::eb_flow(); }
-        if el == self.document_element() && !matches!(self.ew_value(rows, el, "margin-top").as_str(), "" | "0" | "0px") {
-            b |= ew::eb_flow();
-        }
-        // EW6 (D1905): a box that clips its overflow (see the Go host).
-        if set(&self.ew_value(rows, el, "overflow-x"), "visible") || set(&self.ew_value(rows, el, "overflow-y"), "visible") {
-            b |= ew::eb_clip();
-        }
         b
     }
 

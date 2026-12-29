@@ -6,8 +6,10 @@ package eagerwin
 import (
 	"nome/display"
 	"nome/dom"
+	"nome/kwtable"
 	"nome/pjwindow"
 	"nome/port"
+	"nome/props"
 	"nome/settings"
 )
 
@@ -846,6 +848,224 @@ func EwOver(weight int32) int32 {
 	// Owner decision 1 (2026-12-24): above `eager-window-pages` pages of
 	// census weight; the setting 0 windows every admitted document.
 	return EwOverPages(weight, settings.SkOf(settings.SkEagerWindowPages()))
+}
+
+func ewWordAt(v []byte, at int32, end int32, table int32, w int32) int32 {
+	// 1 when the bytes from `at` are word `w` of `table`, ASCII-folded.
+	var n int32 = kwtable.KwWordLen(table, w)
+	var k int32 = 0
+	if (at + n) > end {
+		return 0
+	}
+	for k < n {
+		if kwtable.KwFold(port.BlobU8(v, at+k)) != kwtable.KwWordByte(table, w, k) {
+			return 0
+		}
+		k += 1
+	}
+	return 1
+}
+
+func ewCallAt(v []byte, at int32, end int32, w int32) int32 {
+	// Past the `(` when function `w` of `kwt-ew-call` is named at `at`
+	// (its name then the parenthesis), else -1.
+	if ewWordAt(v, at, end, kwtable.KwtEwCall(), w) == 0 {
+		return -1
+	}
+	var p int32 = at + kwtable.KwWordLen(kwtable.KwtEwCall(), w)
+	if p >= end {
+		return -1
+	}
+	if port.BlobU8(v, p) != 40 {
+		return -1
+	}
+	return p + 1
+}
+
+func ewSet(v []byte, from int32, to int32, w int32) int32 {
+	// A value that is there and is not word `w` (`ewSet`).
+	if kwtable.KwTrimLeft(v, from, to) == to {
+		return 0
+	}
+	if kwtable.KwIndex(v, from, to, kwtable.KwtEwWord()) == w {
+		return 0
+	}
+	return 1
+}
+
+func ewZero(v []byte, from int32, to int32) int32 {
+	// Empty, `0`, or `0px` folded.
+	var a int32 = kwtable.KwTrimLeft(v, from, to)
+	var z int32 = kwtable.KwTrimRight(v, a, to)
+	if a == z {
+		return 1
+	}
+	if port.BlobU8(v, a) != 48 {
+		return 0
+	}
+	if (z - a) == 1 {
+		return 1
+	}
+	if (z - a) != 3 {
+		return 0
+	}
+	if kwtable.KwFold(port.BlobU8(v, a+1)) != 112 {
+		return 0
+	}
+	if kwtable.KwFold(port.BlobU8(v, a+2)) != 120 {
+		return 0
+	}
+	return 1
+}
+
+func ewForwardText(v []byte, from int32, to int32) int32 {
+	// 1 when `content` names a page reference: `counter(pages` or
+	// `counters(pages` (white space allowed after the parenthesis),
+	// `target-counter` or `target-text`, folded.
+	var i int32 = from
+	for i < to {
+		if ewWordAt(v, i, to, kwtable.KwtEwCall(), 3) == 1 {
+			return 1
+		}
+		if ewWordAt(v, i, to, kwtable.KwtEwCall(), 4) == 1 {
+			return 1
+		}
+		var j int32 = ewCallAt(v, i, to, 1)
+		if j < 0 {
+			j = ewCallAt(v, i, to, 2)
+		}
+		if j >= 0 {
+			for (j < to) && (kwtable.KwSpace(port.BlobU8(v, j)) == 1) {
+				j += 1
+			}
+			if ewWordAt(v, j, to, kwtable.KwtEwCall(), 5) == 1 {
+				return 1
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
+func EwValueBits(prop int32, v []byte, from int32, to int32, root int32) int32 {
+	// The `eb-*` bits property row `prop`'s computed value (bytes `from`
+	// to `to` of `v`) sets; `root` 1 on the root element, whose
+	// `margin-top` alone counts (EW5, D1897). Every other property, 0.
+	var w int32 = kwtable.KwIndex(v, from, to, kwtable.KwtEwWord())
+	if prop == props.PropPosition() {
+		if w == 13 {
+			return EbAbs() | EbCb()
+		}
+		if w == 14 {
+			return EbFixed() | EbCb()
+		}
+		if (w == 15) || (w == 16) {
+			return EbCb()
+		}
+		if ewCallAt(v, kwtable.KwTrimLeft(v, from, to), to, 0) >= 0 {
+			return EbStrings()
+		}
+		return 0
+	}
+	if prop == props.PropTransform() {
+		if ewSet(v, from, to, 0) == 1 {
+			return EbCb()
+		}
+		return 0
+	}
+	if prop == props.PropFloat() {
+		if kwtable.KwTrimLeft(v, from, to) == to {
+			return 0
+		}
+		if w == 0 {
+			return 0
+		}
+		if (w >= 1) && (w <= 4) {
+			return EbFloat()
+		}
+		// EW7 (e) (D1924): a footnote is its own bit, carried in a unit.
+		if w == 5 {
+			return EbFootnote()
+		}
+		return EbPageFloat()
+	}
+	if prop == props.PropFloatReference() {
+		if (w == 6) || (w == 7) {
+			return EbPageFloat()
+		}
+		return 0
+	}
+	if prop == props.PropFloatDefer() {
+		// EW7 (d) (D1934): an authored `float-defer` -- N past the last
+		// page is the last (css-page-floats-3 5.1), which a window
+		// places otherwise: `eb-flow`.
+		if ewSet(v, from, to, 0) == 0 {
+			return 0
+		}
+		var a int32 = kwtable.KwTrimLeft(v, from, to)
+		if ((kwtable.KwTrimRight(v, a, to) - a) == 1) && (port.BlobU8(v, a) == 48) {
+			return 0
+		}
+		return EbFlow()
+	}
+	if prop == props.PropContent() {
+		if ewForwardText(v, from, to) == 1 {
+			return EbForward()
+		}
+		return 0
+	}
+	if prop == props.PropContainerType() {
+		if ewSet(v, from, to, 9) == 1 {
+			return EbContainer()
+		}
+		return 0
+	}
+	if prop == props.PropPage() {
+		if ewSet(v, from, to, 8) == 1 {
+			return EbPage()
+		}
+		return 0
+	}
+	if (prop == props.PropBreakBefore()) || (prop == props.PropBreakAfter()) {
+		// EW5 (D1897): a forced break to a side makes a blank page by
+		// the page's parity, which is the window's, not the document's.
+		if ((w == 1) || (w == 2)) || ((w == 11) || (w == 12)) {
+			return EbPage()
+		}
+		return 0
+	}
+	if (prop == props.PropColumnCount()) || (prop == props.PropColumnWidth()) {
+		if ewSet(v, from, to, 8) == 1 {
+			return EbMulticol()
+		}
+		return 0
+	}
+	if prop == props.PropMaxLines() {
+		if ewSet(v, from, to, 0) == 1 {
+			return EbFlow()
+		}
+		return 0
+	}
+	if prop == props.PropContinue() {
+		if ewSet(v, from, to, 8) == 1 {
+			return EbFlow()
+		}
+		return 0
+	}
+	if (prop == props.PropOverflowX()) || (prop == props.PropOverflowY()) {
+		// EW6 (D1905): a box that clips its overflow (`eb-clip`).
+		if ewSet(v, from, to, 10) == 1 {
+			return EbClip()
+		}
+		return 0
+	}
+	if prop == props.PropMarginTop() {
+		if (root == 1) && (ewZero(v, from, to) == 0) {
+			return EbFlow()
+		}
+		return 0
+	}
+	return 0
 }
 
 func ewAtWord(b []byte, i int32, w0 int32, w1 int32, w2 int32, w3 int32, w4 int32, n int32) int32 {

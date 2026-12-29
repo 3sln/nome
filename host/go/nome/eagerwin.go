@@ -468,8 +468,6 @@ var ewProps = []string{"position", "transform", "float", "float-reference",
 	"content", "container-type", "page", "break-before", "break-after", "column-count", "column-width",
 	"max-lines", "continue", "margin-top", "overflow-x", "overflow-y", "float-defer"}
 
-var ewForward = []string{"counter(pages", "counters(pages", "target-counter", "target-text"}
-
 // ewForwardText is whether any author or user sheet, or a style attribute,
 // could name a forward reference: `pages` or `target-` in its text, its CSS
 // escapes decoded (`ewUnescape`), without case. Where none does, no
@@ -500,8 +498,6 @@ func (d *Document) ewForwardText(e *Engine) bool {
 	}
 	return false
 }
-
-func ewSet(v, none string) bool { return v != "" && v != none }
 
 // ewUnescape decodes CSS escapes (css-syntax-3 4.3.7): up to six hex digits
 // and one white space after them, or the next character itself.
@@ -547,40 +543,23 @@ func (d *Document) ewBits(e *Engine, el int32, forward bool, rows map[string]int
 		}
 		return ""
 	}
+	// D1940: which bits each computed value sets is kin's
+	// (`ew-value-bits`), compared as the cascade's readers compare it --
+	// ASCII case-insensitively -- where this host had compared exactly
+	// (doc.html's `float: Right` was a page float).
+	root := int32(0)
+	if el == d.DocumentElement() {
+		root = 1
+	}
 	b := int32(0)
-	switch pos := value("position"); {
-	case pos == "absolute":
-		b |= eagerwin.EbAbs() | eagerwin.EbCb()
-	case pos == "fixed":
-		b |= eagerwin.EbFixed() | eagerwin.EbCb()
-	case pos == "relative" || pos == "sticky":
-		b |= eagerwin.EbCb()
-	case strings.HasPrefix(pos, "running("):
-		b |= eagerwin.EbStrings()
-	}
-	if ewSet(value("transform"), "none") {
-		b |= eagerwin.EbCb()
-	}
-	switch f := value("float"); f {
-	case "", "none":
-	case "left", "right", "inline-start", "inline-end":
-		b |= eagerwin.EbFloat()
-	case "footnote":
-		// EW7 (e) (D1924): a footnote is its own bit, carried in a unit.
-		b |= eagerwin.EbFootnote()
-	default:
-		b |= eagerwin.EbPageFloat()
-	}
-	if r := value("float-reference"); r == "page" || r == "column" {
-		b |= eagerwin.EbPageFloat()
-	}
-	// EW7 (d) (D1934): an authored `float-defer` holds a page float back N
-	// pages, and N past the last page is the last (css-page-floats-3 5.1): a
-	// window whose flow ends sooner than the document's places it otherwise,
-	// on a page it may keep (`bb eagerwin --loop` found it, reason 9). The
-	// window flow lays it out otherwise: `eb-flow`, a reason anywhere.
-	if d := value("float-defer"); d != "" && d != "none" && d != "0" {
-		b |= eagerwin.EbFlow()
+	for _, p := range ewProps {
+		if p == "content" || (p == "margin-top" && root == 0) {
+			continue
+		}
+		if r, ok := rows[p]; ok && r != noRow {
+			v := []byte(d.valueRow(el, r))
+			b |= eagerwin.EwValueBits(r, v, 0, int32(len(v)), root)
+		}
 	}
 	// EW7 (D1899, D1900): a `string-set` and a bookmark (the UA's headings'
 	// `bookmark-level`) are carried across a window's cut -- the named
@@ -592,12 +571,13 @@ func (d *Document) ewBits(e *Engine, el int32, forward bool, rows map[string]int
 		for _, ps := range []string{"before", "after", "marker"} {
 			content += " " + d.PseudoValue(e, el, ps, "content")
 		}
-		for _, k := range ewForward {
-			if strings.Contains(content, k) {
-				b |= eagerwin.EbForward()
-				break
-			}
+		// A function name's escapes decoded, as `nome.contentlist` decodes
+		// a token's (D1940).
+		cb := []byte(content)
+		if bytes.IndexByte(cb, '\\') >= 0 {
+			cb = ewUnescape(cb)
 		}
+		b |= eagerwin.EwValueBits(rows["content"], cb, 0, int32(len(cb)), root)
 	}
 	// EW9 (D1906): an HTML `<a>`'s `#name` link is carried across a cut
 	// (its rows and every window's destinations, `ef-links-window`): no
@@ -616,45 +596,11 @@ func (d *Document) ewBits(e *Engine, el int32, forward bool, rows map[string]int
 	case "input", "select", "textarea", "button":
 		b |= eagerwin.EbForm()
 	}
-	if ewSet(value("container-type"), "normal") {
-		b |= eagerwin.EbContainer()
-	}
-	if ewSet(value("page"), "auto") {
-		b |= eagerwin.EbPage()
-	}
-	// EW5 (D1897): a forced break to a side makes a blank page by the
-	// page's parity, which is the window's, not the document's.
-	for _, side := range []string{"break-before", "break-after"} {
-		switch value(side) {
-		case "left", "right", "recto", "verso":
-			b |= eagerwin.EbPage()
-		}
-	}
-	if ewSet(value("column-count"), "auto") || ewSet(value("column-width"), "auto") {
-		b |= eagerwin.EbMulticol()
-	}
-	// EW5 (D1897): what the named-page flow a block window takes lays out
-	// otherwise -- a line clamp, a fieldset's legend, the root's block-start
-	// margin.
-	if ewSet(value("max-lines"), "none") || ewSet(value("continue"), "auto") {
-		b |= eagerwin.EbFlow()
-	}
 	if tag := d.TagName(el); tag == "fieldset" || tag == "legend" {
 		b |= eagerwin.EbFlow()
 	}
-	if el == d.DocumentElement() && !ewZero(value("margin-top")) {
-		b |= eagerwin.EbFlow()
-	}
-	// EW6 (D1905): a box that clips its overflow, which on the spine paints
-	// as one box (`eb-clip`).
-	if ewSet(value("overflow-x"), "visible") || ewSet(value("overflow-y"), "visible") {
-		b |= eagerwin.EbClip()
-	}
 	return b
 }
-
-// ewZero: a computed length that is zero.
-func ewZero(v string) bool { return v == "" || v == "0" || v == "0px" }
 
 // EwDocFlags is the census's document flags from the author sheets:
 // `ed-page-sides` where an `@page` prelude names a side, `:blank` or `:nth()`.

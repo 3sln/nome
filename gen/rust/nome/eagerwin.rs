@@ -3,7 +3,9 @@
 
 use crate::nome::display::*;
 use crate::nome::dom::*;
+use crate::nome::kwtable::*;
 use crate::nome::pjwindow::*;
+use crate::nome::props::*;
 use crate::nome::settings::*;
 
 pub fn ew_stride() -> i32 {
@@ -741,6 +743,218 @@ pub fn ew_over(weight: i32) -> i32 {
     // Owner decision 1 (2026-12-24): above `eager-window-pages` pages of
     // census weight; the setting 0 windows every admitted document.
     return ew_over_pages(weight, sk_of(sk_eager_window_pages()));
+}
+pub(crate) fn ew_word_at(v: &[u8], at: i32, end: i32, table: i32, w: i32) -> i32 {
+    // 1 when the bytes from `at` are word `w` of `table`, ASCII-folded.
+    let n: i32 = kw_word_len(table, w);
+    let mut k: i32 = 0;
+    if (at + n) > end {
+        return 0;
+    }
+    while k < n {
+        if kw_fold(crate::port::blob_u8(v, at + k)) != kw_word_byte(table, w, k) {
+            return 0;
+        }
+        k += 1;
+    }
+    return 1;
+}
+pub(crate) fn ew_call_at(v: &[u8], at: i32, end: i32, w: i32) -> i32 {
+    // Past the `(` when function `w` of `kwt-ew-call` is named at `at`
+    // (its name then the parenthesis), else -1.
+    if ew_word_at(v, at, end, kwt_ew_call(), w) == 0 {
+        return -1;
+    }
+    let p: i32 = at + kw_word_len(kwt_ew_call(), w);
+    if p >= end {
+        return -1;
+    }
+    if crate::port::blob_u8(v, p) != 40 {
+        return -1;
+    }
+    return p + 1;
+}
+pub(crate) fn ew_set(v: &[u8], from: i32, to: i32, w: i32) -> i32 {
+    // A value that is there and is not word `w` (`ewSet`).
+    if kw_trim_left(v, from, to) == to {
+        return 0;
+    }
+    if kw_index(v, from, to, kwt_ew_word()) == w {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn ew_zero(v: &[u8], from: i32, to: i32) -> i32 {
+    // Empty, `0`, or `0px` folded.
+    let a: i32 = kw_trim_left(v, from, to);
+    let z: i32 = kw_trim_right(v, a, to);
+    if a == z {
+        return 1;
+    }
+    if crate::port::blob_u8(v, a) != 48 {
+        return 0;
+    }
+    if (z - a) == 1 {
+        return 1;
+    }
+    if (z - a) != 3 {
+        return 0;
+    }
+    if kw_fold(crate::port::blob_u8(v, a + 1)) != 112 {
+        return 0;
+    }
+    if kw_fold(crate::port::blob_u8(v, a + 2)) != 120 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn ew_forward_text(v: &[u8], from: i32, to: i32) -> i32 {
+    // 1 when `content` names a page reference: `counter(pages` or
+    // `counters(pages` (white space allowed after the parenthesis),
+    // `target-counter` or `target-text`, folded.
+    let mut i: i32 = from;
+    while i < to {
+        if ew_word_at(v, i, to, kwt_ew_call(), 3) == 1 {
+            return 1;
+        }
+        if ew_word_at(v, i, to, kwt_ew_call(), 4) == 1 {
+            return 1;
+        }
+        let mut j: i32 = ew_call_at(v, i, to, 1);
+        if j < 0 {
+            j = ew_call_at(v, i, to, 2);
+        }
+        if j >= 0 {
+            while (j < to) && (kw_space(crate::port::blob_u8(v, j)) == 1) {
+                j += 1;
+            }
+            if ew_word_at(v, j, to, kwt_ew_call(), 5) == 1 {
+                return 1;
+            }
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub fn ew_value_bits(prop: i32, v: &[u8], from: i32, to: i32, root: i32) -> i32 {
+    // The `eb-*` bits property row `prop`'s computed value (bytes `from`
+    // to `to` of `v`) sets; `root` 1 on the root element, whose
+    // `margin-top` alone counts (EW5, D1897). Every other property, 0.
+    let w: i32 = kw_index(v, from, to, kwt_ew_word());
+    if prop == prop_position() {
+        if w == 13 {
+            return eb_abs() | eb_cb();
+        }
+        if w == 14 {
+            return eb_fixed() | eb_cb();
+        }
+        if (w == 15) || (w == 16) {
+            return eb_cb();
+        }
+        if ew_call_at(v, kw_trim_left(v, from, to), to, 0) >= 0 {
+            return eb_strings();
+        }
+        return 0;
+    }
+    if prop == prop_transform() {
+        if ew_set(v, from, to, 0) == 1 {
+            return eb_cb();
+        }
+        return 0;
+    }
+    if prop == prop_float() {
+        if kw_trim_left(v, from, to) == to {
+            return 0;
+        }
+        if w == 0 {
+            return 0;
+        }
+        if (w >= 1) && (w <= 4) {
+            return eb_float();
+        }
+        // EW7 (e) (D1924): a footnote is its own bit, carried in a unit.
+        if w == 5 {
+            return eb_footnote();
+        }
+        return eb_page_float();
+    }
+    if prop == prop_float_reference() {
+        if (w == 6) || (w == 7) {
+            return eb_page_float();
+        }
+        return 0;
+    }
+    if prop == prop_float_defer() {
+        // EW7 (d) (D1934): an authored `float-defer` -- N past the last
+        // page is the last (css-page-floats-3 5.1), which a window
+        // places otherwise: `eb-flow`.
+        if ew_set(v, from, to, 0) == 0 {
+            return 0;
+        }
+        let a: i32 = kw_trim_left(v, from, to);
+        if ((kw_trim_right(v, a, to) - a) == 1) && (crate::port::blob_u8(v, a) == 48) {
+            return 0;
+        }
+        return eb_flow();
+    }
+    if prop == prop_content() {
+        if ew_forward_text(v, from, to) == 1 {
+            return eb_forward();
+        }
+        return 0;
+    }
+    if prop == prop_container_type() {
+        if ew_set(v, from, to, 9) == 1 {
+            return eb_container();
+        }
+        return 0;
+    }
+    if prop == prop_page() {
+        if ew_set(v, from, to, 8) == 1 {
+            return eb_page();
+        }
+        return 0;
+    }
+    if (prop == prop_break_before()) || (prop == prop_break_after()) {
+        // EW5 (D1897): a forced break to a side makes a blank page by
+        // the page's parity, which is the window's, not the document's.
+        if ((w == 1) || (w == 2)) || ((w == 11) || (w == 12)) {
+            return eb_page();
+        }
+        return 0;
+    }
+    if (prop == prop_column_count()) || (prop == prop_column_width()) {
+        if ew_set(v, from, to, 8) == 1 {
+            return eb_multicol();
+        }
+        return 0;
+    }
+    if prop == prop_max_lines() {
+        if ew_set(v, from, to, 0) == 1 {
+            return eb_flow();
+        }
+        return 0;
+    }
+    if prop == prop_continue() {
+        if ew_set(v, from, to, 8) == 1 {
+            return eb_flow();
+        }
+        return 0;
+    }
+    if (prop == prop_overflow_x()) || (prop == prop_overflow_y()) {
+        // EW6 (D1905): a box that clips its overflow (`eb-clip`).
+        if ew_set(v, from, to, 10) == 1 {
+            return eb_clip();
+        }
+        return 0;
+    }
+    if prop == prop_margin_top() {
+        if (root == 1) && (ew_zero(v, from, to) == 0) {
+            return eb_flow();
+        }
+        return 0;
+    }
+    return 0;
 }
 pub(crate) fn ew_at_word(b: &[u8], i: i32, w0: i32, w1: i32, w2: i32, w3: i32, w4: i32, n: i32) -> i32 {
     // The first n (at most five) of the bytes w0.. at i.

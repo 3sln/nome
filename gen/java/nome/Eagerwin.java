@@ -741,6 +741,218 @@ final class Eagerwin {
         // census weight; the setting 0 windows every admitted document.
         return ewOverPages(weight, Settings.skOf(Settings.skEagerWindowPages()));
     }
+    public static int ewWordAt(byte[] v, int at, int end, int table, int w) {
+        // 1 when the bytes from `at` are word `w` of `table`, ASCII-folded.
+        int n = Kwtable.kwWordLen(table, w);
+        int k = 0;
+        if ((at + n) > end) {
+            return 0;
+        }
+        while (k < n) {
+            if (Kwtable.kwFold(Port.blobU8(v, at + k)) != Kwtable.kwWordByte(table, w, k)) {
+                return 0;
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    public static int ewCallAt(byte[] v, int at, int end, int w) {
+        // Past the `(` when function `w` of `kwt-ew-call` is named at `at`
+        // (its name then the parenthesis), else -1.
+        if (ewWordAt(v, at, end, Kwtable.kwtEwCall(), w) == 0) {
+            return -1;
+        }
+        int p = at + Kwtable.kwWordLen(Kwtable.kwtEwCall(), w);
+        if (p >= end) {
+            return -1;
+        }
+        if (Port.blobU8(v, p) != 40) {
+            return -1;
+        }
+        return p + 1;
+    }
+    public static int ewSet(byte[] v, int from, int to, int w) {
+        // A value that is there and is not word `w` (`ewSet`).
+        if (Kwtable.kwTrimLeft(v, from, to) == to) {
+            return 0;
+        }
+        if (Kwtable.kwIndex(v, from, to, Kwtable.kwtEwWord()) == w) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int ewZero(byte[] v, int from, int to) {
+        // Empty, `0`, or `0px` folded.
+        int a = Kwtable.kwTrimLeft(v, from, to);
+        int z = Kwtable.kwTrimRight(v, a, to);
+        if (a == z) {
+            return 1;
+        }
+        if (Port.blobU8(v, a) != 48) {
+            return 0;
+        }
+        if ((z - a) == 1) {
+            return 1;
+        }
+        if ((z - a) != 3) {
+            return 0;
+        }
+        if (Kwtable.kwFold(Port.blobU8(v, a + 1)) != 112) {
+            return 0;
+        }
+        if (Kwtable.kwFold(Port.blobU8(v, a + 2)) != 120) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int ewForwardText(byte[] v, int from, int to) {
+        // 1 when `content` names a page reference: `counter(pages` or
+        // `counters(pages` (white space allowed after the parenthesis),
+        // `target-counter` or `target-text`, folded.
+        int i = from;
+        while (i < to) {
+            if (ewWordAt(v, i, to, Kwtable.kwtEwCall(), 3) == 1) {
+                return 1;
+            }
+            if (ewWordAt(v, i, to, Kwtable.kwtEwCall(), 4) == 1) {
+                return 1;
+            }
+            int j = ewCallAt(v, i, to, 1);
+            if (j < 0) {
+                j = ewCallAt(v, i, to, 2);
+            }
+            if (j >= 0) {
+                while ((j < to) && (Kwtable.kwSpace(Port.blobU8(v, j)) == 1)) {
+                    j += 1;
+                }
+                if (ewWordAt(v, j, to, Kwtable.kwtEwCall(), 5) == 1) {
+                    return 1;
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int ewValueBits(int prop, byte[] v, int from, int to, int root) {
+        // The `eb-*` bits property row `prop`'s computed value (bytes `from`
+        // to `to` of `v`) sets; `root` 1 on the root element, whose
+        // `margin-top` alone counts (EW5, D1897). Every other property, 0.
+        int w = Kwtable.kwIndex(v, from, to, Kwtable.kwtEwWord());
+        if (prop == Props.propPosition()) {
+            if (w == 13) {
+                return ebAbs() | ebCb();
+            }
+            if (w == 14) {
+                return ebFixed() | ebCb();
+            }
+            if ((w == 15) || (w == 16)) {
+                return ebCb();
+            }
+            if (ewCallAt(v, Kwtable.kwTrimLeft(v, from, to), to, 0) >= 0) {
+                return ebStrings();
+            }
+            return 0;
+        }
+        if (prop == Props.propTransform()) {
+            if (ewSet(v, from, to, 0) == 1) {
+                return ebCb();
+            }
+            return 0;
+        }
+        if (prop == Props.propFloat()) {
+            if (Kwtable.kwTrimLeft(v, from, to) == to) {
+                return 0;
+            }
+            if (w == 0) {
+                return 0;
+            }
+            if ((w >= 1) && (w <= 4)) {
+                return ebFloat();
+            }
+            // EW7 (e) (D1924): a footnote is its own bit, carried in a unit.
+            if (w == 5) {
+                return ebFootnote();
+            }
+            return ebPageFloat();
+        }
+        if (prop == Props.propFloatReference()) {
+            if ((w == 6) || (w == 7)) {
+                return ebPageFloat();
+            }
+            return 0;
+        }
+        if (prop == Props.propFloatDefer()) {
+            // EW7 (d) (D1934): an authored `float-defer` -- N past the last
+            // page is the last (css-page-floats-3 5.1), which a window
+            // places otherwise: `eb-flow`.
+            if (ewSet(v, from, to, 0) == 0) {
+                return 0;
+            }
+            int a = Kwtable.kwTrimLeft(v, from, to);
+            if (((Kwtable.kwTrimRight(v, a, to) - a) == 1) && (Port.blobU8(v, a) == 48)) {
+                return 0;
+            }
+            return ebFlow();
+        }
+        if (prop == Props.propContent()) {
+            if (ewForwardText(v, from, to) == 1) {
+                return ebForward();
+            }
+            return 0;
+        }
+        if (prop == Props.propContainerType()) {
+            if (ewSet(v, from, to, 9) == 1) {
+                return ebContainer();
+            }
+            return 0;
+        }
+        if (prop == Props.propPage()) {
+            if (ewSet(v, from, to, 8) == 1) {
+                return ebPage();
+            }
+            return 0;
+        }
+        if ((prop == Props.propBreakBefore()) || (prop == Props.propBreakAfter())) {
+            // EW5 (D1897): a forced break to a side makes a blank page by
+            // the page's parity, which is the window's, not the document's.
+            if (((w == 1) || (w == 2)) || ((w == 11) || (w == 12))) {
+                return ebPage();
+            }
+            return 0;
+        }
+        if ((prop == Props.propColumnCount()) || (prop == Props.propColumnWidth())) {
+            if (ewSet(v, from, to, 8) == 1) {
+                return ebMulticol();
+            }
+            return 0;
+        }
+        if (prop == Props.propMaxLines()) {
+            if (ewSet(v, from, to, 0) == 1) {
+                return ebFlow();
+            }
+            return 0;
+        }
+        if (prop == Props.propContinue()) {
+            if (ewSet(v, from, to, 8) == 1) {
+                return ebFlow();
+            }
+            return 0;
+        }
+        if ((prop == Props.propOverflowX()) || (prop == Props.propOverflowY())) {
+            // EW6 (D1905): a box that clips its overflow (`eb-clip`).
+            if (ewSet(v, from, to, 10) == 1) {
+                return ebClip();
+            }
+            return 0;
+        }
+        if (prop == Props.propMarginTop()) {
+            if ((root == 1) && (ewZero(v, from, to) == 0)) {
+                return ebFlow();
+            }
+            return 0;
+        }
+        return 0;
+    }
     public static int ewAtWord(byte[] b, int i, int w0, int w1, int w2, int w3, int w4, int n) {
         // The first n (at most five) of the bytes w0.. at i.
         if ((i + n) > Port.blobLen(b)) {

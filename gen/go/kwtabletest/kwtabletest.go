@@ -205,7 +205,7 @@ func kwIdDisagreements(extra int32) int32 {
 }
 
 func TestAKeywordIdAnswersKwIndexForEveryTable(t *testing.T) {
-	port.AssertEq(t, kwtable.KwTableCount(), 77, "77 tables")
+	port.AssertEq(t, kwtable.KwTableCount(), 79, "79 tables")
 	port.AssertEq(t, kwIdDisagreements(0), 0, "every word's id is every table's kw-index of it")
 	port.AssertEq(t, kwIdDisagreements(1), 0, "and a near miss is id 0, every table's -1")
 	port.AssertEq(t, kwtable.KwId(port.TextBlob("   "), 0, 3), 0, "nothing is no word")

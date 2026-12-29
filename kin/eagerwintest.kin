@@ -5,9 +5,13 @@
 ;; its `string-set` and its named page, and no `counter(pages)` reason for the
 ;; one in its margin box.
 (ns nome.eagerwintest
- (:require [nome.lang :refer [I32 Cells new-cells]]
-           [nome.port :refer [cells-at cells-len cells-push cells-set]]
-           [nome.test :refer [deftest assert-eq]]
+ (:require [nome.lang :refer [I32 Cells Blob new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set blob-len]]
+           [nome.test :refer [deftest assert-eq text-blob]]
+           [nome.props :refer [prop-position prop-transform prop-float prop-float-reference prop-content
+                               prop-container-type prop-page prop-break-before prop-break-after
+                               prop-column-count prop-max-lines prop-continue prop-margin-top
+                               prop-overflow-x prop-float-defer prop-color]]
            [nome.dom :refer [new-node append-child nk-element nk-text nk-comment]]
            [nome.display :refer [dp-size dp-outer dp-inner ot-none ot-block it-flow it-table it-table-row
                                  it-table-row-group]]
@@ -21,7 +25,7 @@
                                   er-intrinsic er-positioned er-page er-big-unit er-structure er-container er-flow
                                   er-footnote ew-slice
                                   ew-tree ew-sums ew-spine ew-units ew-unit-stride ew-reasons ew-ew2-shape
-                                  ew-lifted ew-admits]]
+                                  ew-lifted ew-admits ew-value-bits]]
            [kin.lang :refer [defn return let set while if do comment
                              + - * < > <= >= == != and or quot bit-and]]))
 
@@ -612,3 +616,61 @@
     (assert-eq (ew-at tt 7 (ew-f-class)) (ec-none) "display: none")
     (assert-eq (ew-at tt 1 (ew-f-end)) 8 "the body's subtree runs to the end")
     (assert-eq (ew-at tt 2 (ew-f-end)) 5 "the table's ends before the text")))
+
+;; D1940: THE FEATURE BITS FOLD ASCII CASE, as the cascade's readers do
+;; (`ut-word`, `lo-running`, `nome.contentlist`): CSS keywords and function
+;; names are ASCII case-insensitive (css-values-4 2.5). The hosts had compared
+;; each computed value exactly, and a computed value keeps the author's case
+;; (`Value` answers `Right` for `float: Right`): test/driver/render/doc.html's
+;; `float: Right` and `float: LEFT` were page floats, `position: ABSOLUTE`
+;; static and `transform: NONE` a containing block. Each value beside the
+;; neighbour that must set nothing (or something else).
+(defn ^I32 vb [^I32 prop ^Blob v ^I32 root]
+  (return (ew-value-bits prop v 0 (blob-len v) root)))
+
+(deftest test-feature-bits-fold-ascii-case
+  (assert-eq (vb (prop-float) (text-blob "Right") 0) (eb-float) "float: Right is a float")
+  (assert-eq (vb (prop-float) (text-blob "LEFT") 0) (eb-float) "float: LEFT is a float")
+  (assert-eq (vb (prop-float) (text-blob "Inline-End") 0) (eb-float) "float: Inline-End")
+  (assert-eq (vb (prop-float) (text-blob "NONE") 0) 0 "float: NONE floats nothing")
+  (assert-eq (vb (prop-float) (text-blob "") 0) 0 "no value floats nothing")
+  (assert-eq (vb (prop-float) (text-blob "FootNote") 0) (eb-footnote) "float: FootNote")
+  (assert-eq (vb (prop-float) (text-blob "Top") 0) (eb-page-float) "float: Top is a page float")
+  (assert-eq (vb (prop-float-reference) (text-blob "PAGE") 0) (eb-page-float) "float-reference: PAGE")
+  (assert-eq (vb (prop-float-reference) (text-blob "Inline") 0) 0 "float-reference: Inline")
+  (assert-eq (vb (prop-float-defer) (text-blob "NONE") 0) 0 "float-defer: NONE defers nothing")
+  (assert-eq (vb (prop-float-defer) (text-blob "0") 0) 0 "float-defer: 0 defers nothing")
+  (assert-eq (vb (prop-float-defer) (text-blob "LAST") 0) (eb-flow) "float-defer: LAST")
+  (assert-eq (vb (prop-position) (text-blob "ABSOLUTE") 0) (+ (eb-abs) (eb-cb)) "position: ABSOLUTE")
+  (assert-eq (vb (prop-position) (text-blob "Fixed") 0) (+ (eb-fixed) (eb-cb)) "position: Fixed")
+  (assert-eq (vb (prop-position) (text-blob "STICKY") 0) (eb-cb) "position: STICKY")
+  (assert-eq (vb (prop-position) (text-blob "Static") 0) 0 "position: Static")
+  (assert-eq (vb (prop-position) (text-blob "RUNNING(head)") 0) (eb-strings) "position: RUNNING(head)")
+  (assert-eq (vb (prop-position) (text-blob "running") 0) 0 "an ident is not the function")
+  (assert-eq (vb (prop-transform) (text-blob "NONE") 0) 0 "transform: NONE")
+  (assert-eq (vb (prop-transform) (text-blob "Rotate(1deg)") 0) (eb-cb) "transform: Rotate(1deg)")
+  (assert-eq (vb (prop-page) (text-blob "AUTO") 0) 0 "page: AUTO is no named page")
+  (assert-eq (vb (prop-page) (text-blob "Chapter") 0) (eb-page) "page: Chapter")
+  (assert-eq (vb (prop-break-before) (text-blob "RECTO") 0) (eb-page) "break-before: RECTO")
+  (assert-eq (vb (prop-break-after) (text-blob "Left") 0) (eb-page) "break-after: Left")
+  (assert-eq (vb (prop-break-after) (text-blob "PAGE") 0) 0 "break-after: PAGE picks no side")
+  (assert-eq (vb (prop-column-count) (text-blob "AUTO") 0) 0 "column-count: AUTO")
+  (assert-eq (vb (prop-column-count) (text-blob "2") 0) (eb-multicol) "column-count: 2")
+  (assert-eq (vb (prop-max-lines) (text-blob "None") 0) 0 "max-lines: None")
+  (assert-eq (vb (prop-continue) (text-blob "AUTO") 0) 0 "continue: AUTO")
+  (assert-eq (vb (prop-continue) (text-blob "Discard") 0) (eb-flow) "continue: Discard")
+  (assert-eq (vb (prop-overflow-x) (text-blob "VISIBLE") 0) 0 "overflow-x: VISIBLE")
+  (assert-eq (vb (prop-overflow-x) (text-blob "Hidden") 0) (eb-clip) "overflow-x: Hidden")
+  (assert-eq (vb (prop-container-type) (text-blob "NORMAL") 0) 0 "container-type: NORMAL")
+  (assert-eq (vb (prop-container-type) (text-blob "Size") 0) (eb-container) "container-type: Size")
+  (assert-eq (vb (prop-margin-top) (text-blob "0PX") 1) 0 "the root's margin-top: 0PX")
+  (assert-eq (vb (prop-margin-top) (text-blob "8px") 1) (eb-flow) "the root's margin-top: 8px")
+  (assert-eq (vb (prop-margin-top) (text-blob "8px") 0) 0 "another element's margin-top")
+  (assert-eq (vb (prop-content) (text-blob "COUNTER(pages)") 0) (eb-forward) "COUNTER(pages)")
+  (assert-eq (vb (prop-content) (text-blob "\"p. \" Counters( pages, \".\")") 0) (eb-forward)
+             "Counters( pages, \".\") after a string")
+  (assert-eq (vb (prop-content) (text-blob "Target-Counter(attr(href), page)") 0) (eb-forward)
+             "Target-Counter()")
+  (assert-eq (vb (prop-content) (text-blob "TARGET-TEXT(attr(href))") 0) (eb-forward) "TARGET-TEXT()")
+  (assert-eq (vb (prop-content) (text-blob "Counter(page)") 0) 0 "counter(page) is the page's own")
+  (assert-eq (vb (prop-color) (text-blob "Right") 0) 0 "a property the census does not read"))
