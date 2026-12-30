@@ -88,7 +88,7 @@
                                  se-status se-rounds se-winner se-holds se-cycle-length]]
             [nome.round :refer [rd-link-stride rd-is-first rd-line-windows-core rd-repeat-begin rd-repeat-batch rd-blocking-float rd-follow-float rd-page-room rd-block-flow-chain rd-bands-merge rd-bix-parents rd-para-bands-of rd-para-bands-of-x rd-para-bands-x rd-place-page-in rd-is-float rd-pages-open rd-pages-step rd-pages-close rd-page-mark rd-page-unwind rd-pst-log rd-bands-stride rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-stretch-tables rd-stretch-atomic rd-stretch-written rd-unwritten-hide rd-unwritten-show rd-abs-widths rd-printed-break rd-printed-frags-reusing rd-line-windows-x
                                 rd-segment-plan rd-token-pages rd-placements rd-placements-in rd-line-windows
-                                rd-para-bands rd-bands-begin rd-bands-step rd-bands-step-x rd-relax-rule3
+                                rd-para-bands rd-root-bands rd-bands-begin rd-bands-step rd-bands-step-x rd-relax-rule3
                                 rd-bands-same rd-push-band-digests rd-widow-probe-bands
                                 rd-propagate-breaks rd-grid-breaks rd-flex-widths
                                 rd-grid-widths rd-shrink-inline-blocks rd-settle-shrunk
@@ -2970,7 +2970,12 @@
                       (set probe-changed
                            (rd-widow-probe-bands frags rplaced boxes kids facts model lines heights brk
                                                  rwindows shapes shcache (new-cells) (new-cells) 0 (new-cells)
-                                                 proom probed pins tbands tread bands)))))))
+                                                 proom probed pins tbands tread bands)))))
+              (comment "D1979: and the rows of the paragraphs inside an inline-block")
+              (comment "or a positioned box that holds a float, which the passes after")
+              (comment "the loop place, from that box's own layout.")
+              (rd-root-bands boxes kids facts model brk lines intr heights shapes wmd
+                             broot inline mode dir bands)))
           (if (> (cells-len folded) 0)
             (if (> (cells-len bands) 0) (panic "D1813: folded flow produced feedback")))
           (comment "THE BANDS THE NEXT ROUND READS (D1069), with every pin;")

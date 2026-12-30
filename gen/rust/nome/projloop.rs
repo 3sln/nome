@@ -3493,6 +3493,10 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
                 }
                 probe_changed = rd_widow_probe_bands(frags, rplaced, boxes, kids, facts, model, lines, heights, brk, rwindows, shapes, shcache, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new(), proom, probed, pins, tbands, tread, bands);
             }
+            // D1979: and the rows of the paragraphs inside an inline-block
+            // or a positioned box that holds a float, which the passes after
+            // the loop place, from that box's own layout.
+            rd_root_bands(boxes, kids, facts, model, brk, lines, intr, heights, shapes, wmd, broot, inline, mode, dir, bands);
         }
         if crate::port::cells_len(folded) > 0 {
             if crate::port::cells_len(bands) > 0 {

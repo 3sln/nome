@@ -7632,6 +7632,166 @@ internal static class Round {
         }
         return 0;
     }
+    internal static int RdHeldRoot(Port.Cells boxes, Port.Cells facts, Port.Cells model, Port.Cells parents, int box) {
+        // 1 for an inline-block the passes after the loop lay out, 2 for an
+        // absolutely or fixed positioned box, 0 for any other box. Not a
+        // column footnote's body (`af-flow` 3, placed by the multicol walk),
+        // not an atomic flex or grid item (its container places it).
+        int flow = Adjoin.AfAt(facts, box, Adjoin.AfFlow());
+        if (flow == 0) {
+            if (Blocklayout.BmAt(model, box, Blocklayout.BmFloat()) == 0) {
+                return 2;
+            }
+        }
+        if (flow != 1) {
+            return 0;
+        }
+        if (Boxtree.BxAt(boxes, box, Boxtree.BfOuter()) != Display.OtInline()) {
+            return 0;
+        }
+        if (RdIsInlineBlock(boxes, model, box) == 0) {
+            return 0;
+        }
+        if (RdItemsOwner(boxes, Port.CellsAt(parents, box)) == 1) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int RdRootBandsMerge(Port.Cells boxes, Port.Cells a, Port.Cells b, Port.Cells @out) {
+        // Two row arenas, each in rank order and banding no paragraph both
+        // do, as one in rank order.
+        Port.CellsDrop(@out, 0);
+        int na = RdBandsCount(a);
+        int nb = RdBandsCount(b);
+        int i = 0;
+        int k = 0;
+        while ((i < na) || (k < nb)) {
+            int take = 0;
+            if (i >= na) {
+                take = 1;
+            } else if (k < nb) {
+                int pa = RdBandsAt(a, i, RdBandsPara());
+                int pb = RdBandsAt(b, k, RdBandsPara());
+                if (Boxtree.BxRank(boxes, pb) < Boxtree.BxRank(boxes, pa)) {
+                    take = 1;
+                }
+            }
+            if (take == 0) {
+                int ie = RdBhRunEnd(a, i, na);
+                while (i < ie) {
+                    RdBhPushRow(a, i, @out);
+                    i += 1;
+                }
+            } else {
+                int ke = RdBhRunEnd(b, k, nb);
+                while (k < ke) {
+                    RdBhPushRow(b, k, @out);
+                    k += 1;
+                }
+            }
+        }
+        return RdBandsCount(@out);
+    }
+    public static int RdRootBands(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells shapes, Port.Cells wmd, int root, int inline, int mode, int dir, Port.Cells bands) {
+        // The rows of every paragraph inside an inline-block or a positioned
+        // box that holds a float, merged into `bands` (see above). Answers
+        // how many rows it added; nothing is laid out when no float is in
+        // such a box.
+        int n = Boxtree.BxCount(boxes);
+        Port.Cells parents = Port.NewCells();
+        Port.Cells mark = Port.NewCells();
+        Port.Cells roots = Port.NewCells();
+        int b = 0;
+        // Each float's nearest such ancestor: everything between is laid
+        // out by that box's own layout.
+        while (b < n) {
+            if (RdIsFloat(facts, model, b) == 1) {
+                if (Port.CellsLen(parents) == 0) {
+                    RdBixParents(boxes, kids, parents);
+                    Port.CellsFill(mark, n, 0);
+                }
+                int p = Port.CellsAt(parents, b);
+                while (p >= 0) {
+                    if (RdHeldRoot(boxes, facts, model, parents, p) > 0) {
+                        if (Port.CellsAt(mark, p) == 0) {
+                            Port.CellsSet(mark, p, 1);
+                            Port.CellsPush(roots, p);
+                        }
+                        p = -1;
+                    } else {
+                        p = Port.CellsAt(parents, p);
+                    }
+                }
+            }
+            b += 1;
+        }
+        if (Port.CellsLen(roots) == 0) {
+            return 0;
+        }
+        Port.Cells frags = Port.NewCells();
+        Port.Cells links = Port.NewCells();
+        Port.Cells results = Port.NewCells();
+        Port.Cells struts = Port.NewCells();
+        Port.Cells kidbuf = Port.NewCells();
+        Port.Cells cands = Port.NewCells();
+        Port.Cells tokens = Port.NewCells();
+        Port.Cells flts = Port.NewCells();
+        Port.Cells placed = Port.NewCells();
+        Port.Cells widths = Port.NewCells();
+        Port.Cells rows = Port.NewCells();
+        Port.Cells merged = Port.NewCells();
+        int k = 0;
+        while (k < Port.CellsLen(roots)) {
+            int r = Port.CellsAt(roots, k);
+            int f = -1;
+            if (RdHeldRoot(boxes, facts, model, parents, r) == 1) {
+                int el = Boxtree.BxAt(boxes, r, Boxtree.BfEl());
+                int lmode = mode;
+                int ldir = dir;
+                // Its own mode where that is parallel to the page's, as
+                // `rd-ib-mode` takes it beside a line in the page's flow.
+                if ((el >= 0) && (((el * 2) + 1) < Port.CellsLen(wmd))) {
+                    int own = Port.CellsAt(wmd, el * 2);
+                    if ((own != mode) && (Wm.WmVertical(own) == Wm.WmVertical(mode))) {
+                        lmode = own;
+                        ldir = Port.CellsAt(wmd, (el * 2) + 1);
+                    }
+                }
+                f = RdIbLayout(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, r, lmode, ldir);
+            } else {
+                int w = Blocklayout.BmInlineOf(model, r);
+                // An `auto` width the ladder has not written is the one
+                // the text pass broke its lines at: the content walk's.
+                if (Sizing.SzIsAuto(w) == 1) {
+                    if (Port.CellsLen(widths) == 0) {
+                        Port.CellsFill(widths, n, 0);
+                        Blocklayout.BlContentInlineUnsettled(model, boxes, kids, root, inline, dir, widths);
+                    }
+                    w = Port.CellsAt(widths, r);
+                }
+                // The margin box, as `rd-fx-one` gives it (D1872).
+                int inner = Lu.LuAdd(w, (Blocklayout.BmAt(model, r, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, r, Blocklayout.BmEdgesInlineEnd())) + (Blocklayout.BlMargin(Blocklayout.BmAt(model, r, Blocklayout.BmMarginInlineStart())) + Blocklayout.BlMargin(Blocklayout.BmAt(model, r, Blocklayout.BmMarginInlineEnd()))));
+                Port.CellsDrop(tokens, 0);
+                Port.CellsDrop(flts, 0);
+                f = Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r, inner, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
+            }
+            if (f >= 0) {
+                RdPlaceDescend(frags, links, f, k, 0, 0, -1, -1, placed);
+            }
+            k += 1;
+        }
+        if (RdFpCount(placed) == 0) {
+            return 0;
+        }
+        RdParaBandsX(frags, placed, boxes, kids, facts, model, lines, Port.NewCells(), shapes, Port.NewCells(), rows);
+        if (RdBandsCount(rows) == 0) {
+            return 0;
+        }
+        RdRootBandsMerge(boxes, bands, rows, merged);
+        Port.CellsDrop(bands, 0);
+        Port.CellsAppend(bands, merged, 0, Port.CellsLen(merged));
+        return RdBandsCount(rows);
+    }
     public static int RdBandsMerge(Port.Cells boxes, Port.Cells bands, Port.Cells pins, Port.Cells @out) {
         // `T(n+1)` from `B(n)` and the pins: an unpinned paragraph's rows are
         // its own; a pinned one's are its pin, then each derived row the pin

@@ -3440,6 +3440,10 @@ final class Projloop {
                     }
                     probeChanged = Round.rdWidowProbeBands(frags, rplaced, boxes, kids, facts, model, lines, heights, brk, rwindows, shapes, shcache, Port.newCells(), Port.newCells(), 0, Port.newCells(), proom, probed, pins, tbands, tread, bands);
                 }
+                // D1979: and the rows of the paragraphs inside an inline-block
+                // or a positioned box that holds a float, which the passes after
+                // the loop place, from that box's own layout.
+                Round.rdRootBands(boxes, kids, facts, model, brk, lines, intr, heights, shapes, wmd, broot, inline, mode, dir, bands);
             }
             if (Port.cellsLen(folded) > 0) {
                 if (Port.cellsLen(bands) > 0) {

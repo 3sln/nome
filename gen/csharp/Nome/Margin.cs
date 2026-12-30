@@ -2951,6 +2951,41 @@ internal static class Margin {
         }
         return 0;
     }
+    internal static int MgFloatBands(Port.Cells inst, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells intr, Port.Cells heights, int mode, int dir, Port.Cells rows) {
+        // D1979: the float bands of every paragraph in a margin box, from
+        // the box's layout at the lines the text pass last broke. A margin
+        // box establishes a formatting context (5.3), which contains a float
+        // in it -- one a running element brings -- and CSS 2.1 9.5 shortens
+        // the line boxes beside it; the text pass was given no bands, so
+        // the lines were drawn over the float. Each box is laid out alone,
+        // placed at the corner of a page of its own (its instance), and
+        // banded as the flow's paragraphs are (`rd-para-bands-x`). Answers
+        // the row count.
+        Port.Cells frags = Port.NewCells();
+        Port.Cells links = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        Port.Cells placed = Port.NewCells();
+        int n = Port.CellsLen(inst) / MgInstStride();
+        int i = 0;
+        Port.CellsDrop(rows, 0);
+        while (i < n) {
+            int bc = MiAt(inst, i, MiBox());
+            if (bc >= 0) {
+                int f = MgLayout(frags, links, Port.NewCells(), Port.NewCells(), Port.NewCells(), boxes, kids, facts, Port.NewCells(), model, Port.NewCells(), Port.NewCells(), lns, Port.NewCells(), intr, heights, bc, mode, dir);
+                Port.CellsPush(@out, i);
+                Port.CellsPush(@out, bc);
+                Port.CellsPush(@out, f);
+                Port.CellsPush(@out, 0);
+                Port.CellsPush(@out, 0);
+            }
+            i += 1;
+        }
+        if (Port.CellsLen(@out) == 0) {
+            return 0;
+        }
+        Round.RdPlaceOut(frags, links, @out, placed);
+        return Round.RdParaBandsX(frags, placed, boxes, kids, facts, model, lns, Port.NewCells(), Port.NewCells(), Port.NewCells(), rows);
+    }
     internal static int MgBoxes(Port.Cells inst, Port.Cells nodes, Port.Cells text, Port.Cells attrs, Port.Cells pairs, Port.Cells dsizes, Port.Cells dlens, Port.Cells pgen, Port.Cells pimg, Port.Cells imgs, Port.Cells pictures, Port.Cells mrows, Port.Bytes mt, Port.Cells boxes, Port.Cells kids, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, Port.Cells geo, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells ins, Port.Cells mcimg, Port.Cells mbg, int rel, int docbg, Port.Cells mkeys, int p0, int p1) {
         // The synthetic document of pages `p0` to `p1` built, laid out and
         // painted: see `mg-pass`. Answers how many margin boxes it drew, or
@@ -2983,6 +3018,7 @@ internal static class Margin {
         Port.Cells @out = Port.NewCells();
         Port.Cells placed = Port.NewCells();
         Port.Cells @fixed = Port.NewCells();
+        Port.Cells mbands = Port.NewCells();
         int n = Port.CellsLen(inst) / MgInstStride();
         int mroot = -1;
         int i = 0;
@@ -3079,6 +3115,24 @@ internal static class Margin {
         // AND AGAIN AT THE WIDTHS THEY WERE GIVEN.
         MgClearText(lns, heights, texts, runs, muni, atomics);
         Textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, Port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, Port.NewCells(), auto, links, mroot, inline, dir, root);
+        // D1979: AND BESIDE THE FLOATS THE BOXES HOLD (`mg-float-bands`),
+        // broken again until the bands the lines give back are the ones
+        // they were broken against, three times at most. No float, no rows:
+        // nothing is broken again.
+        Port.Cells got = Port.NewCells();
+        int tries = 0;
+        while (tries < 3) {
+            MgFloatBands(inst, boxes, kids, facts, model, lns, intr, heights, mode, dir, got);
+            if (Round.RdBandsSame(got, mbands) == 1) {
+                tries = 3;
+            } else {
+                Port.CellsDrop(mbands, 0);
+                Port.CellsAppend(mbands, got, 0, Port.CellsLen(got));
+                MgClearText(lns, heights, texts, runs, muni, atomics);
+                Textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, Port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, mbands, auto, links, mroot, inline, dir, root);
+                tries += 1;
+            }
+        }
         // EACH BOX'S CONTENT HEIGHT at its width, which a side shares its
         // height by and every box is aligned in.
         i = 0;
@@ -3134,7 +3188,7 @@ internal static class Margin {
             i += 1;
         }
         MgClearText(lns, heights, texts, runs, muni, atomics);
-        Textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, Port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, Port.NewCells(), auto, links, mroot, MgGeo(geo, prog, 0, 0), dir, root);
+        Textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, Port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, mbands, auto, links, mroot, MgGeo(geo, prog, 0, 0), dir, root);
         // AND THE LAST LAYOUT, placed on its page: a placement is in the
         // page AREA's coordinates.
         i = 0;

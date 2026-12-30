@@ -12779,6 +12779,84 @@ func main() {
 					runs(`<div style="float:left;font:10px/12px A">`+beside+`</div>`)+" | "+
 					runs(`<table style="border-spacing:0;width:200px"><tr><td style="padding:0;font:10px/12px A">`+beside+`</td></tr></table>`),
 				"6 | 6 | 6")
+			// D1979 (parking lot (s)): LINES BESIDE A FLOAT INSIDE A BOX LAID
+			// OUT APART FROM THE FLOW ARE SHORTENED. An inline-block, an
+			// absolutely or fixed positioned box and a margin box each
+			// establish a formatting context (CSS 2.1 9.4.1, css-page-3 5.3)
+			// that contains a float in it, and CSS 2.1 9.5 shortens the line
+			// boxes beside the float. Those boxes are laid out after the
+			// loop's placements (or in the margin pass), which the bands are
+			// read from, so on main the lines were drawn over the float at
+			// x = 0. Here a 70px-wide, 30px-tall float and four 12px lines:
+			// the first three start at the float's right edge (70px), the
+			// fourth, below it, at 0 -- a flow-root's lines, the control,
+			// which main gives too. Each value is a glyph run's first x, in
+			// px, page by page.
+			xs := func(body string, counts bool) string {
+				doc := mustNome(gengine.Expand(`<style>` + fontCSS + `body{margin:0}</style>` + body))
+				mustNome(doc.Resolve(gengine))
+				projection, err := gengine.Project(doc, gmedium)
+				if err != nil {
+					return "error"
+				}
+				var out []string
+				for page := int32(0); page < projection.Pages(); page++ {
+					tape := port.NewCells()
+					projection.DisplayList(gengine, doc, page, tape)
+					for op := int32(0); op < port.CellsLen(tape); op = displaylist.DlNext(tape, op) {
+						if o := displaylist.DlOp(tape, op); (o == displaylist.DlGlyphs() || o == 29) && displaylist.DlGlyphCount(tape, op) > 0 {
+							if counts {
+								out = append(out, fmt.Sprint(displaylist.DlGlyphCount(tape, op)))
+							} else {
+								out = append(out, fmt.Sprint(displaylist.DlGlyphX(tape, op, 0)/64))
+							}
+						}
+					}
+				}
+				return strings.Join(out, " ")
+			}
+			fl := `<div style="float:left;width:70px;height:30px;background:blue"></div>a<br>b<br>c<br>d`
+			held := func(open, close string) string { return xs(open+fl+close, false) }
+			font := `font:10px/12px A`
+			check("D1979 lines beside a float in an inline-block or a positioned box are shortened (a flow-root; a 200px and a shrink-to-fit inline-block; a 200px and a shrink-to-fit absolute box; a fixed box)",
+				held(`<div style="display:flow-root;width:200px;`+font+`">`, `</div>`)+" | "+
+					held(`<div style="display:inline-block;width:200px;`+font+`">`, `</div>`)+" | "+
+					held(`<div style="display:inline-block;`+font+`">`, `</div>`)+" | "+
+					held(`<div style="position:relative"><div style="position:absolute;width:200px;`+font+`">`, `</div></div>`)+" | "+
+					held(`<div style="position:absolute;top:0;left:0;`+font+`">`, `</div>`)+" | "+
+					held(`<div style="position:fixed;top:0;left:0;width:200px;`+font+`">`, `</div>`),
+				"70 70 70 0 | 70 70 70 0 | 70 70 70 0 | 70 70 70 0 | 70 70 70 0 | 70 70 70 0")
+			// The same in an inline-flex and an inline-grid container's item
+			// (the container is the inline-block laid out after the loop, the
+			// item the float's formatting context), in an inline-block nested
+			// in another, and for an inline float after `x` on the first line
+			// (`x` and `a` beside it on that line: 70, 75).
+			check("D1979 and in an inline-flex or inline-grid item, a nested inline-block, an inline float",
+				held(`<div style="display:inline-flex"><div style="width:200px;`+font+`">`, `</div></div>`)+" | "+
+					held(`<div style="display:inline-grid"><div style="width:200px;`+font+`">`, `</div></div>`)+" | "+
+					held(`<div style="display:inline-block;width:200px;`+font+`"><div style="display:inline-block;width:150px">`, `</div></div>`)+" | "+
+					xs(`<div style="display:inline-block;width:200px;`+font+`">x<span style="float:left;width:70px;height:30px;background:blue"></span>a<br>b<br>c<br>d</div>`, false),
+				"70 70 70 0 | 70 70 70 0 | 70 70 70 0 | 70 75 70 70 0")
+			// A RIGHT float shortens the lines from their end: eleven
+			// `aaaa` words in 200px beside a 70px right float break 24 / 24 / 4
+			// glyphs (130px lines, as the flow-root's); over the float
+			// (main) they ran 200px wide, 39 / 14. And an `auto`-width
+			// absolute box with `auto` insets, whose lines the text pass
+			// breaks at its containing block's 400px: 330px beside the float,
+			// so the run is 49 glyphs, then 3.
+			words := `aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa`
+			right := `<div style="float:right;width:70px;height:30px;background:blue"></div>`
+			check("D1979 a right float shortens a held box's lines from their end (a flow-root; an inline-block; an auto absolute box at its containing block's width)",
+				xs(`<div style="display:flow-root;width:200px;`+font+`">`+right+words+`</div>`, true)+" | "+
+					xs(`<div style="display:inline-block;width:200px;`+font+`">`+right+words+`</div>`, true)+" | "+
+					xs(`<div style="position:absolute;`+font+`">`+right+words+` `+words+`</div>`, true),
+				"24 24 4 | 24 24 4 | 64 44")
+			// A running element (css-gcpm-3 1.2) in a 300px `@top-left` box
+			// above a 60px page margin: its lines beside its float too, after
+			// the body's `y` (0, drawn first).
+			check("D1979 a running element's float in a margin box shortens its lines",
+				xs(`<style>@page{margin-top:60px;@top-left{content:element(h);width:300px}}.h{position:running(h);`+font+`}</style><div class=h>`+fl+`</div><p style="`+font+`">y</p>`, false),
+				"0 70 70 70 0")
 		}
 		stack := figure("height:10px;float-reference:page;float:block-start") +
 			figure("height:20px;float-reference:page;float:top") + block("10px")

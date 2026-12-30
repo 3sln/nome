@@ -8133,6 +8133,171 @@ func rdBhCopy(from *port.Cells, to *port.Cells) int32 {
 	return 0
 }
 
+func rdHeldRoot(boxes *port.Cells, facts *port.Cells, model *port.Cells, parents *port.Cells, box int32) int32 {
+	parentsV := parents.V
+	// 1 for an inline-block the passes after the loop lay out, 2 for an
+	// absolutely or fixed positioned box, 0 for any other box. Not a
+	// column footnote's body (`af-flow` 3, placed by the multicol walk),
+	// not an atomic flex or grid item (its container places it).
+	var flow int32 = adjoin.AfAt(facts, box, adjoin.AfFlow())
+	if flow == 0 {
+		if blocklayout.BmAt(model, box, blocklayout.BmFloat()) == 0 {
+			return 2
+		}
+	}
+	if flow != 1 {
+		return 0
+	}
+	if boxtree.BxAt(boxes, box, boxtree.BfOuter()) != display.OtInline() {
+		return 0
+	}
+	if RdIsInlineBlock(boxes, model, box) == 0 {
+		return 0
+	}
+	if RdItemsOwner(boxes, parentsV[box]) == 1 {
+		return 0
+	}
+	return 1
+}
+
+func rdRootBandsMerge(boxes *port.Cells, a *port.Cells, b *port.Cells, out *port.Cells) int32 {
+	// Two row arenas, each in rank order and banding no paragraph both
+	// do, as one in rank order.
+	port.CellsDrop(out, 0)
+	var na int32 = RdBandsCount(a)
+	var nb int32 = RdBandsCount(b)
+	var i int32 = 0
+	var k int32 = 0
+	for (i < na) || (k < nb) {
+		var take int32 = 0
+		if i >= na {
+			take = 1
+		} else if k < nb {
+			var pa int32 = RdBandsAt(a, i, RdBandsPara())
+			var pb int32 = RdBandsAt(b, k, RdBandsPara())
+			if boxtree.BxRank(boxes, pb) < boxtree.BxRank(boxes, pa) {
+				take = 1
+			}
+		}
+		if take == 0 {
+			var ie int32 = rdBhRunEnd(a, i, na)
+			for i < ie {
+				rdBhPushRow(a, i, out)
+				i += 1
+			}
+		} else {
+			var ke int32 = rdBhRunEnd(b, k, nb)
+			for k < ke {
+				rdBhPushRow(b, k, out)
+				k += 1
+			}
+		}
+	}
+	return RdBandsCount(out)
+}
+
+func RdRootBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, shapes *port.Cells, wmd *port.Cells, root int32, inline int32, mode int32, dir int32, bands *port.Cells) int32 {
+	wmdV := wmd.V
+	// The rows of every paragraph inside an inline-block or a positioned
+	// box that holds a float, merged into `bands` (see above). Answers
+	// how many rows it added; nothing is laid out when no float is in
+	// such a box.
+	var n int32 = boxtree.BxCount(boxes)
+	var parents *port.Cells = port.NewCells()
+	var mark *port.Cells = port.NewCells()
+	var roots *port.Cells = port.NewCells()
+	var b int32 = 0
+	// Each float's nearest such ancestor: everything between is laid
+	// out by that box's own layout.
+	for b < n {
+		if RdIsFloat(facts, model, b) == 1 {
+			if port.CellsLen(parents) == 0 {
+				RdBixParents(boxes, kids, parents)
+				port.CellsFill(mark, n, 0)
+			}
+			var p int32 = port.CellsAt(parents, b)
+			for p >= 0 {
+				if rdHeldRoot(boxes, facts, model, parents, p) > 0 {
+					if port.CellsAt(mark, p) == 0 {
+						port.CellsSet(mark, p, 1)
+						port.CellsPush(roots, p)
+					}
+					p = -1
+				} else {
+					p = port.CellsAt(parents, p)
+				}
+			}
+		}
+		b += 1
+	}
+	if port.CellsLen(roots) == 0 {
+		return 0
+	}
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var widths *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var merged *port.Cells = port.NewCells()
+	var k int32 = 0
+	for k < port.CellsLen(roots) {
+		var r int32 = port.CellsAt(roots, k)
+		var f int32 = -1
+		if rdHeldRoot(boxes, facts, model, parents, r) == 1 {
+			var el int32 = boxtree.BxAt(boxes, r, boxtree.BfEl())
+			var lmode int32 = mode
+			var ldir int32 = dir
+			// Its own mode where that is parallel to the page's, as
+			// `rd-ib-mode` takes it beside a line in the page's flow.
+			if (el >= 0) && (((el * 2) + 1) < int32(len(wmdV))) {
+				var own int32 = wmdV[el*2]
+				if (own != mode) && (wm.WmVertical(own) == wm.WmVertical(mode)) {
+					lmode = own
+					ldir = wmdV[(el*2)+1]
+				}
+			}
+			f = RdIbLayout(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, r, lmode, ldir)
+		} else {
+			var w int32 = blocklayout.BmInlineOf(model, r)
+			// An `auto` width the ladder has not written is the one
+			// the text pass broke its lines at: the content walk's.
+			if sizing.SzIsAuto(w) == 1 {
+				if port.CellsLen(widths) == 0 {
+					port.CellsFill(widths, n, 0)
+					blocklayout.BlContentInlineUnsettled(model, boxes, kids, root, inline, dir, widths)
+				}
+				w = port.CellsAt(widths, r)
+			}
+			// The margin box, as `rd-fx-one` gives it (D1872).
+			var inner int32 = lu.LuAdd(w, (blocklayout.BmAt(model, r, blocklayout.BmEdgesInlineStart())+blocklayout.BmAt(model, r, blocklayout.BmEdgesInlineEnd()))+(blocklayout.BlMargin(blocklayout.BmAt(model, r, blocklayout.BmMarginInlineStart()))+blocklayout.BlMargin(blocklayout.BmAt(model, r, blocklayout.BmMarginInlineEnd()))))
+			port.CellsDrop(tokens, 0)
+			port.CellsDrop(flts, 0)
+			f = blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+		}
+		if f >= 0 {
+			rdPlaceDescend(frags, links, f, k, 0, 0, -1, -1, placed)
+		}
+		k += 1
+	}
+	if RdFpCount(placed) == 0 {
+		return 0
+	}
+	RdParaBandsX(frags, placed, boxes, kids, facts, model, lines, port.NewCells(), shapes, port.NewCells(), rows)
+	if RdBandsCount(rows) == 0 {
+		return 0
+	}
+	rdRootBandsMerge(boxes, bands, rows, merged)
+	port.CellsDrop(bands, 0)
+	port.CellsAppend(bands, merged, 0, port.CellsLen(merged))
+	return RdBandsCount(rows)
+}
+
 func RdBandsMerge(boxes *port.Cells, bands *port.Cells, pins *port.Cells, out *port.Cells) int32 {
 	// `T(n+1)` from `B(n)` and the pins: an unpinned paragraph's rows are
 	// its own; a pinned one's are its pin, then each derived row the pin

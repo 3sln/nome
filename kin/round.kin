@@ -7503,6 +7503,148 @@
           (set i (+ i 1)))))
   (return 0))
 
+;; D1979 (parking lot (s)): THE BANDS OF A PARAGRAPH IN A BOX THAT IS LAID OUT
+;; APART FROM THE FLOW. An inline-block (`rd-inline-blocks`) and an absolutely
+;; or fixed positioned box (`rd-absolute`, `rd-fixed`) are laid out and placed
+;; after the loop, so the placements the loop bands its paragraphs from
+;; (`rd-placements-in`, the page fragments' trees) never held their contents,
+;; and a float inside one banded no line: the lines were drawn over it at any
+;; width. Each such box establishes a formatting context (CSS 2.1 9.4.1), which
+;; contains its floats, and CSS 2.1 9.5 shortens the line boxes beside one. The
+;; box is monolithic and its floats' places are its own layout's, not the
+;; page's, so its rows are read from that layout alone: each box holding a
+;; float is laid out here as the passes after the loop lay it out, placed at
+;; the corner of a page of its own (its index), and its paragraphs banded
+;; through `rd-para-bands-x` with no windows. The rows are merged into the
+;; round's in paragraph (rank) order; the loop settles them as any others.
+
+(defn ^I32 rd-held-root [^Cells boxes ^Cells facts ^Cells model ^Cells parents ^I32 box]
+  (comment "1 for an inline-block the passes after the loop lay out, 2 for an")
+  (comment "absolutely or fixed positioned box, 0 for any other box. Not a")
+  (comment "column footnote's body (`af-flow` 3, placed by the multicol walk),")
+  (comment "not an atomic flex or grid item (its container places it).")
+  (let [^I32 flow (af-at facts box (af-flow))]
+    (if (== flow 0)
+      (if (== (bm-at model box (bm-float)) 0)
+        (return 2)))
+    (if (!= flow 1) (return 0))
+    (if (!= (bx-at boxes box (bf-outer)) (ot-inline)) (return 0))
+    (if (== (rd-is-inline-block boxes model box) 0) (return 0))
+    (if (== (rd-items-owner boxes (cells-at parents box)) 1) (return 0))
+    (return 1)))
+
+(defn ^I32 rd-root-bands-merge [^Cells boxes ^Cells a ^Cells b ^:mut ^Cells out]
+  (comment "Two row arenas, each in rank order and banding no paragraph both")
+  (comment "do, as one in rank order.")
+  (cells-drop out 0)
+  (let [^I32 na (rd-bands-count a)
+        ^I32 nb (rd-bands-count b)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 k 0]
+    (while (or (< i na) (< k nb))
+      (let [^:mut ^I32 take 0]
+        (if (>= i na)
+          (set take 1)
+          (if (< k nb)
+            (let [^I32 pa (rd-bands-at a i (rd-bands-para))
+                  ^I32 pb (rd-bands-at b k (rd-bands-para))]
+              (if (< (bx-rank boxes pb) (bx-rank boxes pa))
+                (set take 1)))))
+        (if (== take 0)
+          (let [^I32 ie (rd-bh-run-end a i na)]
+            (while (< i ie)
+              (do (rd-bh-push-row a i out)
+                  (set i (+ i 1)))))
+          (let [^I32 ke (rd-bh-run-end b k nb)]
+            (while (< k ke)
+              (do (rd-bh-push-row b k out)
+                  (set k (+ k 1))))))))
+    (return (rd-bands-count out))))
+
+(defn ^:pub ^I32 rd-root-bands [^Cells boxes ^Cells kids ^Cells facts ^:mut ^Cells model
+                                ^Cells brk ^Cells lines ^Cells intr ^Cells heights
+                                ^Cells shapes ^Cells wmd ^I32 root ^I32 inline
+                                ^I32 mode ^I32 dir ^:mut ^Cells bands]
+  (comment "The rows of every paragraph inside an inline-block or a positioned")
+  (comment "box that holds a float, merged into `bands` (see above). Answers")
+  (comment "how many rows it added; nothing is laid out when no float is in")
+  (comment "such a box.")
+  (let [^I32 n (bx-count boxes)
+        ^Cells parents (new-cells)
+        ^Cells mark (new-cells)
+        ^Cells roots (new-cells)
+        ^:mut ^I32 b 0]
+    (comment "Each float's nearest such ancestor: everything between is laid")
+    (comment "out by that box's own layout.")
+    (while (< b n)
+      (do (if (== (rd-is-float facts model b) 1)
+            (do (if (== (cells-len parents) 0)
+                  (do (rd-bix-parents boxes kids parents)
+                      (cells-fill mark n 0)))
+                (let [^:mut ^I32 p (cells-at parents b)]
+                  (while (>= p 0)
+                    (if (> (rd-held-root boxes facts model parents p) 0)
+                      (do (if (== (cells-at mark p) 0)
+                            (do (cells-set mark p 1)
+                                (cells-push roots p)))
+                          (set p -1))
+                      (set p (cells-at parents p)))))))
+          (set b (+ b 1))))
+    (if (== (cells-len roots) 0) (return 0))
+    (let [^Cells frags (new-cells) ^Cells links (new-cells)
+          ^Cells results (new-cells) ^Cells struts (new-cells)
+          ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
+          ^Cells tokens (new-cells) ^Cells flts (new-cells)
+          ^Cells placed (new-cells) ^Cells widths (new-cells)
+          ^Cells rows (new-cells) ^Cells merged (new-cells)
+          ^:mut ^I32 k 0]
+      (while (< k (cells-len roots))
+        (let [^I32 r (cells-at roots k)
+              ^:mut ^I32 f -1]
+          (if (== (rd-held-root boxes facts model parents r) 1)
+            (let [^I32 el (bx-at boxes r (bf-el))
+                  ^:mut ^I32 lmode mode
+                  ^:mut ^I32 ldir dir]
+              (comment "Its own mode where that is parallel to the page's, as")
+              (comment "`rd-ib-mode` takes it beside a line in the page's flow.")
+              (if (and (>= el 0) (< (+ (* el 2) 1) (cells-len wmd)))
+                (let [^I32 own (cells-at wmd (* el 2))]
+                  (if (and (!= own mode) (== (wm-vertical own) (wm-vertical mode)))
+                    (do (set lmode own)
+                        (set ldir (cells-at wmd (+ (* el 2) 1)))))))
+              (set f (rd-ib-layout frags links results struts kidbuf cands tokens
+                                   boxes kids facts model flts brk lines intr heights
+                                   r lmode ldir)))
+            (let [^:mut ^I32 w (bm-inline-of model r)]
+              (comment "An `auto` width the ladder has not written is the one")
+              (comment "the text pass broke its lines at: the content walk's.")
+              (if (== (sz-is-auto w) 1)
+                (do (if (== (cells-len widths) 0)
+                      (do (cells-fill widths n 0)
+                          (bl-content-inline-unsettled model boxes kids root inline dir widths)))
+                    (set w (cells-at widths r))))
+              (comment "The margin box, as `rd-fx-one` gives it (D1872).")
+              (let [^I32 inner (lu-add w (+ (+ (bm-at model r (bm-edges-inline-start))
+                                               (bm-at model r (bm-edges-inline-end)))
+                                            (+ (bl-margin (bm-at model r (bm-margin-inline-start)))
+                                               (bl-margin (bm-at model r (bm-margin-inline-end))))))]
+                (cells-drop tokens 0)
+                (cells-drop flts 0)
+                (set f (bl-layout frags links results struts kidbuf boxes kids facts
+                                  cands model flts brk lines tokens intr heights r inner
+                                  (lu-none) -1 (bk-type-page) mode dir)))))
+          (if (>= f 0)
+            (rd-place-descend frags links f k 0 0 -1 -1 placed))
+          (set k (+ k 1))))
+      (if (== (rd-fp-count placed) 0) (return 0))
+      (rd-para-bands-x frags placed boxes kids facts model lines (new-cells) shapes
+                       (new-cells) rows)
+      (if (== (rd-bands-count rows) 0) (return 0))
+      (rd-root-bands-merge boxes bands rows merged)
+      (cells-drop bands 0)
+      (cells-append bands merged 0 (cells-len merged))
+      (return (rd-bands-count rows)))))
+
 (defn ^:pub ^I32 rd-bands-merge [^Cells boxes ^Cells bands ^:mut ^Cells pins
                                  ^:mut ^Cells out]
   (comment "`T(n+1)` from `B(n)` and the pins: an unpinned paragraph's rows are")

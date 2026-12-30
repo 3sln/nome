@@ -3170,6 +3170,43 @@ func mgMarginIds(boxes *port.Cells, bgx *port.Cells, bgn *port.Cells, mbg *port.
 	return 0
 }
 
+func mgFloatBands(inst *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, intr *port.Cells, heights *port.Cells, mode int32, dir int32, rows *port.Cells) int32 {
+	instV := inst.V
+	// D1979: the float bands of every paragraph in a margin box, from
+	// the box's layout at the lines the text pass last broke. A margin
+	// box establishes a formatting context (5.3), which contains a float
+	// in it -- one a running element brings -- and CSS 2.1 9.5 shortens
+	// the line boxes beside it; the text pass was given no bands, so
+	// the lines were drawn over the float. Each box is laid out alone,
+	// placed at the corner of a page of its own (its instance), and
+	// banded as the flow's paragraphs are (`rd-para-bands-x`). Answers
+	// the row count.
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var n int32 = int32(len(instV)) / MgInstStride()
+	var i int32 = 0
+	port.CellsDrop(rows, 0)
+	for i < n {
+		var bc int32 = miAt(inst, i, miBox())
+		if bc >= 0 {
+			var f int32 = mgLayout(frags, links, port.NewCells(), port.NewCells(), port.NewCells(), boxes, kids, facts, port.NewCells(), model, port.NewCells(), port.NewCells(), lns, port.NewCells(), intr, heights, bc, mode, dir)
+			port.CellsPush(out, i)
+			port.CellsPush(out, bc)
+			port.CellsPush(out, f)
+			port.CellsPush(out, 0)
+			port.CellsPush(out, 0)
+		}
+		i += 1
+	}
+	if port.CellsLen(out) == 0 {
+		return 0
+	}
+	round.RdPlaceOut(frags, links, out, placed)
+	return round.RdParaBandsX(frags, placed, boxes, kids, facts, model, lns, port.NewCells(), port.NewCells(), port.NewCells(), rows)
+}
+
 func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.Cells, pairs *port.Cells, dsizes *port.Cells, dlens *port.Cells, pgen *port.Cells, pimg *port.Cells, imgs *port.Cells, pictures *port.Cells, mrows *port.Cells, mt *port.Bytes, boxes *port.Cells, kids *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, geo *port.Cells, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, ins *port.Cells, mcimg *port.Cells, mbg *port.Cells, rel int32, docbg int32, mkeys *port.Cells, p0 int32, p1 int32) int32 {
 	instV := inst.V
 	pairsV := pairs.V
@@ -3207,6 +3244,7 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	var out *port.Cells = port.NewCells()
 	var placed *port.Cells = port.NewCells()
 	var fixed *port.Cells = port.NewCells()
+	var mbands *port.Cells = port.NewCells()
 	var n int32 = int32(len(instV)) / MgInstStride()
 	var mroot int32 = -1
 	var i int32 = 0
@@ -3303,6 +3341,24 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	// AND AGAIN AT THE WIDTHS THEY WERE GIVEN.
 	mgClearText(lns, heights, texts, runs, muni, atomics)
 	textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, inline, dir, root)
+	// D1979: AND BESIDE THE FLOATS THE BOXES HOLD (`mg-float-bands`),
+	// broken again until the bands the lines give back are the ones
+	// they were broken against, three times at most. No float, no rows:
+	// nothing is broken again.
+	var got *port.Cells = port.NewCells()
+	var tries int32 = 0
+	for tries < 3 {
+		mgFloatBands(inst, boxes, kids, facts, model, lns, intr, heights, mode, dir, got)
+		if round.RdBandsSame(got, mbands) == 1 {
+			tries = 3
+		} else {
+			port.CellsDrop(mbands, 0)
+			port.CellsAppend(mbands, got, 0, port.CellsLen(got))
+			mgClearText(lns, heights, texts, runs, muni, atomics)
+			textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, mbands, auto, links, mroot, inline, dir, root)
+			tries += 1
+		}
+	}
 	// EACH BOX'S CONTENT HEIGHT at its width, which a side shares its
 	// height by and every box is aligned in.
 	i = 0
@@ -3358,7 +3414,7 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 		i += 1
 	}
 	mgClearText(lns, heights, texts, runs, muni, atomics)
-	textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, mgGeo(geo, prog, 0, 0), dir, root)
+	textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, mbands, auto, links, mroot, mgGeo(geo, prog, 0, 0), dir, root)
 	// AND THE LAST LAYOUT, placed on its page: a placement is in the
 	// page AREA's coordinates.
 	i = 0

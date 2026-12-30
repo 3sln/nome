@@ -2997,6 +2997,41 @@ pub(crate) fn mg_margin_ids(boxes: &mut crate::port::Cells, bgx: &mut crate::por
     }
     return 0;
 }
+pub(crate) fn mg_float_bands(inst: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lns: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mode: i32, dir: i32, mut rows: &mut crate::port::Cells) -> i32 {
+    // D1979: the float bands of every paragraph in a margin box, from
+    // the box's layout at the lines the text pass last broke. A margin
+    // box establishes a formatting context (5.3), which contains a float
+    // in it -- one a running element brings -- and CSS 2.1 9.5 shortens
+    // the line boxes beside it; the text pass was given no bands, so
+    // the lines were drawn over the float. Each box is laid out alone,
+    // placed at the corner of a page of its own (its instance), and
+    // banded as the flow's paragraphs are (`rd-para-bands-x`). Answers
+    // the row count.
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = crate::port::cells_len(inst) / mg_inst_stride();
+    let mut i: i32 = 0;
+    crate::port::cells_drop(rows, 0);
+    while i < n {
+        let bc: i32 = mi_at(inst, i, mi_box());
+        if bc >= 0 {
+            let f: i32 = mg_layout(frags, links, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, facts, &mut crate::port::Cells::new(), model, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), lns, &mut crate::port::Cells::new(), intr, heights, bc, mode, dir);
+            crate::port::cells_push(out, i);
+            crate::port::cells_push(out, bc);
+            crate::port::cells_push(out, f);
+            crate::port::cells_push(out, 0);
+            crate::port::cells_push(out, 0);
+        }
+        i += 1;
+    }
+    if crate::port::cells_len(out) == 0 {
+        return 0;
+    }
+    rd_place_out(frags, links, out, placed);
+    return rd_para_bands_x(frags, placed, boxes, kids, facts, model, lns, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), rows);
+}
 pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, attrs: &mut crate::port::Cells, pairs: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pictures: &mut crate::port::Cells, mrows: &mut crate::port::Cells, mt: &mut Vec<u8>, mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, geo: &mut crate::port::Cells, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32, ins: &mut crate::port::Cells, mcimg: &mut crate::port::Cells, mbg: &mut crate::port::Cells, rel: i32, docbg: i32, mut mkeys: &mut crate::port::Cells, p0: i32, p1: i32) -> i32 {
     // The synthetic document of pages `p0` to `p1` built, laid out and
     // painted: see `mg-pass`. Answers how many margin boxes it drew, or
@@ -3029,6 +3064,7 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let fixed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mbands: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let n: i32 = crate::port::cells_len(inst) / mg_inst_stride();
     let mut mroot: i32 = -1;
     let mut i: i32 = 0;
@@ -3125,6 +3161,24 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
     // AND AGAIN AT THE WIDTHS THEY WERE GIVEN.
     mg_clear_text(lns, heights, texts, runs, muni, atomics);
     tp_text_pass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, &mut crate::port::Cells::new(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, &mut crate::port::Cells::new(), auto, links, mroot, inline, dir, root);
+    // D1979: AND BESIDE THE FLOATS THE BOXES HOLD (`mg-float-bands`),
+    // broken again until the bands the lines give back are the ones
+    // they were broken against, three times at most. No float, no rows:
+    // nothing is broken again.
+    let got: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut tries: i32 = 0;
+    while tries < 3 {
+        mg_float_bands(inst, boxes, kids, facts, model, lns, intr, heights, mode, dir, got);
+        if rd_bands_same(got, mbands) == 1 {
+            tries = 3;
+        } else {
+            crate::port::cells_drop(mbands, 0);
+            crate::port::cells_append(mbands, got, 0, crate::port::cells_len(got));
+            mg_clear_text(lns, heights, texts, runs, muni, atomics);
+            tp_text_pass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, &mut crate::port::Cells::new(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, mbands, auto, links, mroot, inline, dir, root);
+            tries += 1;
+        }
+    }
     // EACH BOX'S CONTENT HEIGHT at its width, which a side shares its
     // height by and every box is aligned in.
     i = 0;
@@ -3180,7 +3234,7 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
         i += 1;
     }
     mg_clear_text(lns, heights, texts, runs, muni, atomics);
-    tp_text_pass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, &mut crate::port::Cells::new(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, &mut crate::port::Cells::new(), auto, links, mroot, mg_geo(geo, prog, 0, 0), dir, root);
+    tp_text_pass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, &mut crate::port::Cells::new(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, mbands, auto, links, mroot, mg_geo(geo, prog, 0, 0), dir, root);
     // AND THE LAST LAYOUT, placed on its page: a placement is in the
     // page AREA's coordinates.
     i = 0;

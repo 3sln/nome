@@ -3440,6 +3440,10 @@ internal static class Projloop {
                     }
                     probeChanged = Round.RdWidowProbeBands(frags, rplaced, boxes, kids, facts, model, lines, heights, brk, rwindows, shapes, shcache, Port.NewCells(), Port.NewCells(), 0, Port.NewCells(), proom, probed, pins, tbands, tread, bands);
                 }
+                // D1979: and the rows of the paragraphs inside an inline-block
+                // or a positioned box that holds a float, which the passes after
+                // the loop place, from that box's own layout.
+                Round.RdRootBands(boxes, kids, facts, model, brk, lines, intr, heights, shapes, wmd, broot, inline, mode, dir, bands);
             }
             if (Port.CellsLen(folded) > 0) {
                 if (Port.CellsLen(bands) > 0) {

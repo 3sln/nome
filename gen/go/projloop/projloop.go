@@ -3708,6 +3708,10 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 				}
 				probeChanged = round.RdWidowProbeBands(frags, rplaced, boxes, kids, facts, model, lines, heights, brk, rwindows, shapes, shcache, port.NewCells(), port.NewCells(), 0, port.NewCells(), proom, probed, pins, tbands, tread, bands)
 			}
+			// D1979: and the rows of the paragraphs inside an inline-block
+			// or a positioned box that holds a float, which the passes after
+			// the loop place, from that box's own layout.
+			round.RdRootBands(boxes, kids, facts, model, brk, lines, intr, heights, shapes, wmd, broot, inline, mode, dir, bands)
 		}
 		if port.CellsLen(folded) > 0 {
 			if port.CellsLen(bands) > 0 {

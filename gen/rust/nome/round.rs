@@ -7665,6 +7665,166 @@ pub(crate) fn rd_bh_copy(from: &mut crate::port::Cells, mut to: &mut crate::port
     }
     return 0;
 }
+pub(crate) fn rd_held_root(boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, parents: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // 1 for an inline-block the passes after the loop lay out, 2 for an
+    // absolutely or fixed positioned box, 0 for any other box. Not a
+    // column footnote's body (`af-flow` 3, placed by the multicol walk),
+    // not an atomic flex or grid item (its container places it).
+    let flow: i32 = af_at(facts, r#box, af_flow());
+    if flow == 0 {
+        if bm_at(model, r#box, bm_float()) == 0 {
+            return 2;
+        }
+    }
+    if flow != 1 {
+        return 0;
+    }
+    if bx_at(boxes, r#box, bf_outer()) != ot_inline() {
+        return 0;
+    }
+    if rd_is_inline_block(boxes, model, r#box) == 0 {
+        return 0;
+    }
+    if rd_items_owner(boxes, crate::port::cells_at(parents, r#box)) == 1 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn rd_root_bands_merge(boxes: &mut crate::port::Cells, a: &mut crate::port::Cells, b: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // Two row arenas, each in rank order and banding no paragraph both
+    // do, as one in rank order.
+    crate::port::cells_drop(out, 0);
+    let na: i32 = rd_bands_count(a);
+    let nb: i32 = rd_bands_count(b);
+    let mut i: i32 = 0;
+    let mut k: i32 = 0;
+    while (i < na) || (k < nb) {
+        let mut take: i32 = 0;
+        if i >= na {
+            take = 1;
+        } else if k < nb {
+            let pa: i32 = rd_bands_at(a, i, rd_bands_para());
+            let pb: i32 = rd_bands_at(b, k, rd_bands_para());
+            if bx_rank(boxes, pb) < bx_rank(boxes, pa) {
+                take = 1;
+            }
+        }
+        if take == 0 {
+            let ie: i32 = rd_bh_run_end(a, i, na);
+            while i < ie {
+                rd_bh_push_row(a, i, out);
+                i += 1;
+            }
+        } else {
+            let ke: i32 = rd_bh_run_end(b, k, nb);
+            while k < ke {
+                rd_bh_push_row(b, k, out);
+                k += 1;
+            }
+        }
+    }
+    return rd_bands_count(out);
+}
+pub fn rd_root_bands(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, shapes: &mut crate::port::Cells, wmd: &mut crate::port::Cells, root: i32, inline: i32, mode: i32, dir: i32, mut bands: &mut crate::port::Cells) -> i32 {
+    // The rows of every paragraph inside an inline-block or a positioned
+    // box that holds a float, merged into `bands` (see above). Answers
+    // how many rows it added; nothing is laid out when no float is in
+    // such a box.
+    let n: i32 = bx_count(boxes);
+    let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mark: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let roots: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut b: i32 = 0;
+    // Each float's nearest such ancestor: everything between is laid
+    // out by that box's own layout.
+    while b < n {
+        if rd_is_float(facts, model, b) == 1 {
+            if crate::port::cells_len(parents) == 0 {
+                rd_bix_parents(boxes, kids, parents);
+                crate::port::cells_fill(mark, n, 0);
+            }
+            let mut p: i32 = crate::port::cells_at(parents, b);
+            while p >= 0 {
+                if rd_held_root(boxes, facts, model, parents, p) > 0 {
+                    if crate::port::cells_at(mark, p) == 0 {
+                        crate::port::cells_set(mark, p, 1);
+                        crate::port::cells_push(roots, p);
+                    }
+                    p = -1;
+                } else {
+                    p = crate::port::cells_at(parents, p);
+                }
+            }
+        }
+        b += 1;
+    }
+    if crate::port::cells_len(roots) == 0 {
+        return 0;
+    }
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let merged: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut k: i32 = 0;
+    while k < crate::port::cells_len(roots) {
+        let r: i32 = crate::port::cells_at(roots, k);
+        let mut f: i32 = -1;
+        if rd_held_root(boxes, facts, model, parents, r) == 1 {
+            let el: i32 = bx_at(boxes, r, bf_el());
+            let mut lmode: i32 = mode;
+            let mut ldir: i32 = dir;
+            // Its own mode where that is parallel to the page's, as
+            // `rd-ib-mode` takes it beside a line in the page's flow.
+            if (el >= 0) && (((el * 2) + 1) < crate::port::cells_len(wmd)) {
+                let own: i32 = crate::port::cells_at(wmd, el * 2);
+                if (own != mode) && (wm_vertical(own) == wm_vertical(mode)) {
+                    lmode = own;
+                    ldir = crate::port::cells_at(wmd, (el * 2) + 1);
+                }
+            }
+            f = rd_ib_layout(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, r, lmode, ldir);
+        } else {
+            let mut w: i32 = bm_inline_of(model, r);
+            // An `auto` width the ladder has not written is the one
+            // the text pass broke its lines at: the content walk's.
+            if sz_is_auto(w) == 1 {
+                if crate::port::cells_len(widths) == 0 {
+                    crate::port::cells_fill(widths, n, 0);
+                    bl_content_inline_unsettled(model, boxes, kids, root, inline, dir, widths);
+                }
+                w = crate::port::cells_at(widths, r);
+            }
+            // The margin box, as `rd-fx-one` gives it (D1872).
+            let inner: i32 = lu_add(w, (bm_at(model, r, bm_edges_inline_start()) + bm_at(model, r, bm_edges_inline_end())) + (bl_margin(bm_at(model, r, bm_margin_inline_start())) + bl_margin(bm_at(model, r, bm_margin_inline_end()))));
+            crate::port::cells_drop(tokens, 0);
+            crate::port::cells_drop(flts, 0);
+            f = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r, inner, lu_none(), -1, bk_type_page(), mode, dir);
+        }
+        if f >= 0 {
+            rd_place_descend(frags, links, f, k, 0, 0, -1, -1, placed);
+        }
+        k += 1;
+    }
+    if rd_fp_count(placed) == 0 {
+        return 0;
+    }
+    rd_para_bands_x(frags, placed, boxes, kids, facts, model, lines, &mut crate::port::Cells::new(), shapes, &mut crate::port::Cells::new(), rows);
+    if rd_bands_count(rows) == 0 {
+        return 0;
+    }
+    rd_root_bands_merge(boxes, bands, rows, merged);
+    crate::port::cells_drop(bands, 0);
+    crate::port::cells_append(bands, merged, 0, crate::port::cells_len(merged));
+    return rd_bands_count(rows);
+}
 pub fn rd_bands_merge(boxes: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut pins: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // `T(n+1)` from `B(n)` and the pins: an unpinned paragraph's rows are
     // its own; a pinned one's are its pin, then each derived row the pin
