@@ -670,6 +670,23 @@ pub fn bm_flip_mode(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return ((crate::port::cells_at(model, (r#box * bm_stride()) + bm_border_box()) & 57344) / 8192) - 1;
 }
+pub fn bm_set_legend(mut model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    if r#box < 0 {
+        return 0;
+    }
+    if r#box >= bm_count(model) {
+        return 0;
+    }
+    let at: i32 = (r#box * bm_stride()) + bm_border_box();
+    let flags: i32 = crate::port::cells_at(model, at);
+    if (flags & 262144) == 0 {
+        crate::port::cells_set(model, at, flags + 262144);
+    }
+    return 0;
+}
+pub fn bm_legend_bit() -> i32 {
+    return 262144;
+}
 pub(crate) fn bm_less_edges(v: i32, edges: i32) -> i32 {
     // A border-box length as a content-box one: less the edges, never
     // below nought -- CSS Box Sizing 3 floors the content size there.

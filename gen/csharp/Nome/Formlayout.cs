@@ -62,6 +62,7 @@ internal static class Formlayout {
                 int me = Usedlen.UlEdge(t, rows, lens, el, Usedlen.UlMargin(), Wm.LgBlockEnd(), 0, dir);
                 Port.CellsSet(model, address + Blocklayout.BmMarginBlockStart(), ms - top);
                 Port.CellsSet(model, address + Blocklayout.BmMarginBlockEnd(), me + (top - border));
+                Blocklayout.BmSetLegend(model, legend);
                 if (Sizing.SzIsAuto(Usedlen.UlSize(t, rows, lens, el, Usedlen.UlWidth())) == 1) {
                     int low = Port.CellsAt(intr, (legend * Intrinsic.InStride()) + Intrinsic.InMin());
                     int high = Port.CellsAt(intr, (legend * Intrinsic.InStride()) + Intrinsic.InMax());

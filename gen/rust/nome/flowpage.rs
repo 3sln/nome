@@ -1394,7 +1394,16 @@ pub(crate) fn fg_item_marks(boxes: &mut crate::port::Cells, kids: &mut crate::po
     return 0;
 }
 pub(crate) fn fg_round_bits() -> i32 {
-    return 3584;
+    return 265728;
+}
+pub(crate) fn fg_legend_keeps(srcflags: i32, k: i32) -> i32 {
+    if (srcflags & bm_legend_bit()) == 0 {
+        return 0;
+    }
+    if (k == bm_margin_block_start()) || (k == bm_margin_block_end()) {
+        return 1;
+    }
+    return 0;
 }
 pub(crate) fn fg_restore_flags(boxes: &mut crate::port::Cells, marks: &mut crate::port::Cells, source: &mut crate::port::Cells, sn: i32, b: i32, flags: i32) -> i32 {
     // Box b's raw flags as `fg-restore` takes them: a table cell's and
@@ -1422,9 +1431,12 @@ pub(crate) fn fg_restore(raw: &mut crate::port::Cells, source: &mut crate::port:
         let row: i32 = b * bm_stride();
         let rb: i32 = fg_raw_base(raw, b);
         let flags: i32 = fg_restore_flags(boxes, marks, source, sn, b, fg_at_row(raw, rb, rn, b, bm_border_box()));
+        let srcflags: i32 = fg_at(source, sn, b, bm_border_box());
         while k < 8 {
-            crate::port::cells_set(out, row + k, fg_rcell(raw, rb, b, k));
-            td_cold_put(out, row, bm_edge_pct() + k, fg_rcell(raw, rb, b, bm_edge_pct() + k));
+            if fg_legend_keeps(srcflags, k) == 0 {
+                crate::port::cells_set(out, row + k, fg_rcell(raw, rb, b, k));
+                td_cold_put(out, row, bm_edge_pct() + k, fg_rcell(raw, rb, b, bm_edge_pct() + k));
+            }
             k += 1;
         }
         // D1857: and the width they were resolved against.
@@ -1477,8 +1489,10 @@ pub(crate) fn fg_restore_self(raw: &mut crate::port::Cells, boxes: &mut crate::p
         let src_bend: i32 = fg_self_at(out, own, row, bm_edges_block_end());
         let src_bbox: i32 = fg_self_at(out, own, row, bm_border_box());
         while k < 8 {
-            crate::port::cells_set(out, row + k, fg_rcell(raw, rb, b, k));
-            td_cold_put(out, row, bm_edge_pct() + k, fg_rcell(raw, rb, b, bm_edge_pct() + k));
+            if fg_legend_keeps(src_bbox, k) == 0 {
+                crate::port::cells_set(out, row + k, fg_rcell(raw, rb, b, k));
+                td_cold_put(out, row, bm_edge_pct() + k, fg_rcell(raw, rb, b, bm_edge_pct() + k));
+            }
             k += 1;
         }
         // D1857: and the width they were resolved against.

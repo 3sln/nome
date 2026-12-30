@@ -35,7 +35,7 @@
                                       bm-min-block bm-max-block bm-block-bound-pct bm-resolve-blocks
                                       bm-edges-inline-end bm-edges-block-end
                                       bm-grid-x bm-grid-row bm-grid-rows bm-grid-w bl-decoration bm-flex-dir
-                                      bl-split-base bm-ortho-mode]]
+                                      bl-split-base bm-ortho-mode bm-margin-block-end bm-legend-bit]]
             [nome.sizing :refer [sz-auto sz-is-auto]]
             [nome.lu :refer [lu-add lu-scale]]
             [nome.fragment :refer [fr-at ff-inline-size]]
@@ -1180,7 +1180,22 @@
 ;; had no clamp: every box after the clamp point laid out and painted, the
 ;; container as tall as all of it (css-overflow-4 5.3.1), where flow 0 hides
 ;; them.
-(defn ^I32 fg-round-bits [] (return 3584))
+;; D1999: and bit 262144, a rendered legend (`bm-set-legend`), whose block
+;; margins are the source's too (`fg-legend-keeps`).
+(defn ^I32 fg-round-bits [] (return 265728))
+
+;; D1999: A RENDERED LEGEND'S BLOCK MARGINS ARE THE SOURCE'S. `fl-resolve`
+;; (HTML rendering 15.3.12) writes them after the raw model is taken: the
+;; start margin pulls the legend up over its fieldset's border and padding,
+;; the end margin gives the padding back after it. Restored from the raw
+;; model, every frame drew the legend inside the fieldset, its border and
+;; padding below it (the fieldset's content 1.5pt low, the legend 5pt low at
+;; 10pt and the UA edges; §25.3's open item). 1 where field k of box b is one
+;; of those two margins (or their percentage cells) on a marked box.
+(defn ^I32 fg-legend-keeps [^I32 srcflags ^I32 k]
+  (if (== (bit-and srcflags (bm-legend-bit)) 0) (return 0))
+  (if (or (== k (bm-margin-block-start)) (== k (bm-margin-block-end))) (return 1))
+  (return 0))
 
 ;; D1926: A TABLE CELL'S INLINE SIZE IS THE TABLE'S, NOT ITS STYLE'S. css-tables-3
 ;; 3.10.2: a cell's "width (including borders and paddings) is forced to the
@@ -1212,10 +1227,12 @@
     (while (< b (bx-count boxes))
       (do (let [^:mut ^I32 k 0 ^I32 row (* b (bm-stride))
                 ^I32 rb (fg-raw-base raw b)
-                ^I32 flags (fg-restore-flags boxes marks source sn b (fg-at-row raw rb rn b (bm-border-box)))]
+                ^I32 flags (fg-restore-flags boxes marks source sn b (fg-at-row raw rb rn b (bm-border-box)))
+                ^I32 srcflags (fg-at source sn b (bm-border-box))]
             (while (< k 8)
-              (do (cells-set out (+ row k) (fg-rcell raw rb b k))
-                  (td-cold-put out row (+ (bm-edge-pct) k) (fg-rcell raw rb b (+ (bm-edge-pct) k)))
+              (do (if (== (fg-legend-keeps srcflags k) 0)
+                    (do (cells-set out (+ row k) (fg-rcell raw rb b k))
+                        (td-cold-put out row (+ (bm-edge-pct) k) (fg-rcell raw rb b (+ (bm-edge-pct) k)))))
                   (set k (+ k 1))))
             (comment "D1857: and the width they were resolved against.")
             (td-cold-put out row (bm-edge-avail) (fg-rcell raw rb b (bm-edge-avail)))
@@ -1269,8 +1286,9 @@
                 ^I32 src-bend (fg-self-at out own row (bm-edges-block-end))
                 ^I32 src-bbox (fg-self-at out own row (bm-border-box))]
             (while (< k 8)
-              (do (cells-set out (+ row k) (fg-rcell raw rb b k))
-                  (td-cold-put out row (+ (bm-edge-pct) k) (fg-rcell raw rb b (+ (bm-edge-pct) k)))
+              (do (if (== (fg-legend-keeps src-bbox k) 0)
+                    (do (cells-set out (+ row k) (fg-rcell raw rb b k))
+                        (td-cold-put out row (+ (bm-edge-pct) k) (fg-rcell raw rb b (+ (bm-edge-pct) k)))))
                   (set k (+ k 1))))
             (comment "D1857: and the width they were resolved against.")
             (td-cold-put out row (bm-edge-avail) (fg-rcell raw rb b (bm-edge-avail)))

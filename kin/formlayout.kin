@@ -10,7 +10,7 @@
            [nome.shape :refer [sh-buffer-len sh-cluster-at sh-advance-at sh-set-advance]]
            [nome.aspectratio :refer [ar-content-value]]
            [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count]]
-           [nome.blocklayout :refer [bm-at bm-stride bm-inline-size bm-margin-block-start bm-margin-block-end bm-edges-block-start bm-border-block-start bm-block-size bm-min-block bl-content-inline]]
+           [nome.blocklayout :refer [bm-at bm-stride bm-inline-size bm-margin-block-start bm-margin-block-end bm-edges-block-start bm-border-block-start bm-block-size bm-min-block bl-content-inline bm-set-legend]]
            [nome.intrinsic :refer [in-stride in-min in-max]]
            [nome.usedtext :refer [ut-writing-mode ut-from ut-to us-appearance]]
            [nome.usedlen :refer [ul-size ul-width ul-edge ul-margin ul-font-size]]
@@ -49,6 +49,8 @@
            ^I32 me (ul-edge t rows lens el (ul-margin) (lg-block-end) 0 dir)]
       (cells-set model (+ address (bm-margin-block-start)) (- ms top))
       (cells-set model (+ address (bm-margin-block-end)) (+ me (- top border)))
+      ;; D1999: marked, so a frame keeps these two margins (`fg-restore`).
+      (bm-set-legend model legend)
       (if (== (sz-is-auto (ul-size t rows lens el (ul-width))) 1)
        (let [^I32 low (cells-at intr (+ (* legend (in-stride)) (in-min)))
              ^I32 high (cells-at intr (+ (* legend (in-stride)) (in-max)))

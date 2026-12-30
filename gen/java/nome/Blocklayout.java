@@ -647,6 +647,23 @@ final class Blocklayout {
         }
         return ((Port.cellsAt(model, (box * bmStride()) + bmBorderBox()) & 57344) / 8192) - 1;
     }
+    public static int bmSetLegend(Port.Cells model, int box) {
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= bmCount(model)) {
+            return 0;
+        }
+        int at = (box * bmStride()) + bmBorderBox();
+        int flags = Port.cellsAt(model, at);
+        if ((flags & 262144) == 0) {
+            Port.cellsSet(model, at, flags + 262144);
+        }
+        return 0;
+    }
+    public static int bmLegendBit() {
+        return 262144;
+    }
     public static int bmLessEdges(int v, int edges) {
         // A border-box length as a content-box one: less the edges, never
         // below nought -- CSS Box Sizing 3 floors the content size there.

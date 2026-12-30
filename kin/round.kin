@@ -62,7 +62,7 @@
             [nome.tablelayout :refer [tl-flex-item]]
             [nome.ortho :refer [or-fit or-fallback or-column-width or-used-inline]]
             [nome.intrinsic :refer [in-turn in-content-min]]
-            [nome.blocklayout :refer [bl-mc-abs-reach bm-kept-inline-pct bm-resolve-edges-in bm-bound-pct bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-flip-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-stride bl-orphans bl-widows bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
+            [nome.blocklayout :refer [bl-mc-abs-reach bm-kept-inline-pct bm-resolve-edges-in bm-bound-pct bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-flip-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-inside bl-stride bl-orphans bl-widows bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
                                       bl-token-at bl-split-base bl-fragment-room
                                       bl-pend-clear bl-pend-clear-tag bl-pend-unknown-tag
                                       bl-pend-at bl-pend-tagged bl-pend-end bl-pend-open bl-grid-reach-cell bl-float-cell bl-slice-whole-cell
@@ -121,7 +121,7 @@
             [nome.lu :refer [lu-none lu-add lu-sub lu-scale lu-clamp lu-one lu-min
                              lu-max]]
             [nome.sizing :refer [sz-auto sz-is-auto sz-no-max]]
-            [nome.breaks :refer [bk-no bk-type-page bk-forces bk-auto bk-combine
+            [nome.breaks :refer [bk-no bk-type-page bk-forces bk-auto bk-combine bk-avoids
                                  bk-left bk-right bk-recto bk-verso
                                  bk-type-column bk-clone]]
             [nome.fragmentainer :refer [fg-fill fg-count fg-page-of fg-state
@@ -7704,6 +7704,73 @@
     (return (rd-bands-count out))))
 
 
+;; D2000: WHERE A PUSHED PARAGRAPH WOULD HAVE STARTED on page `page`, the page
+;; before its first placement: the block offset its border box would have
+;; there, or -1. CSS 2.1 8.3.1: its top border edge is the end of the last
+;; earlier in-flow box with a border box (the previous sibling, or an earlier
+;; one past empty boxes whose margins collapse through them, such as the
+;; anonymous block a run of white space between two paragraphs makes) plus
+;; the collapse of every margin that adjoins between them. D1994 took the
+;; previous sibling's end whatever it was: after such an empty box, already
+;; placed past the collapsed margin, the paragraph's own margin was added
+;; again (fuzz 10729, InvoiceSerif: an `11pt` margin, so the float rows were
+;; read 11pt low, one narrowed line where flow 0 has two, and the probe
+;; refused). Where no earlier sibling has a border box the walk climbs to the
+;; container, if the container's own first placement is that paragraph's
+;; page's top (it was pushed with it) and it establishes no formatting
+;; context; its start margin collapses with the child's unless it has a
+;; start border or padding, which then lies between them (D2000, (z)'s
+;; first child). A float, a sibling not placed complete on `page`, or a
+;; container that started earlier ends the walk with -1, as D1994's did.
+(defn ^:pub ^I32 rd-push-probe-y [^Cells frags ^Cells placed ^Cells boxes ^Cells kids
+                                  ^Cells facts ^Cells model ^Cells ix ^I32 para ^I32 page]
+  (let [^:mut ^I32 child para ^:mut ^I32 pos 0 ^:mut ^I32 neg 0 ^:mut ^I32 extra 0]
+    (let [^I32 m (bl-margin (bm-at model para (bm-margin-block-start)))]
+      (if (> m pos) (set pos m)) (if (< m neg) (set neg m)))
+    (while (>= child 0)
+      (let [^I32 parent (rd-bix-parent ix child) ^:mut ^I32 k -1 ^:mut ^I32 j 0]
+        (if (< parent 0) (return -1))
+        (while (< j (bx-at boxes parent (bf-count)))
+          (do (if (== (bx-kid boxes kids parent j) child) (set k j))
+              (set j (+ j 1))))
+        (if (< k 0) (return -1))
+        (set j (- k 1))
+        (while (>= j 0)
+          (let [^I32 s (bx-kid boxes kids parent j)]
+            (if (== (rd-is-float facts model s) 1) (return -1))
+            (if (!= (af-at facts s (af-flow)) 1)
+              (set j (- j 1))
+              (let [^I32 plast (- (rd-bix-placed-hi ix s) 1)]
+                (if (< plast (rd-bix-placed-lo ix s)) (return -1))
+                (let [^I32 sp (rd-bix-placed ix plast)
+                      ^I32 sf (rd-fp-at placed sp (rd-fp-frag))
+                      ^I32 size (fr-at frags sf (ff-block-size))
+                      ^I32 me (bl-margin (bm-at model s (bm-margin-block-end)))]
+                  (if (or (!= (rd-fp-at placed sp (rd-fp-page)) page) (== (fr-is-complete frags sf) 0))
+                    (return -1))
+                  (if (> me pos) (set pos me)) (if (< me neg) (set neg me))
+                  (if (and (== size 0) (and (== (bm-at model s (bm-edges-block-start)) 0)
+                                            (== (bm-at model s (bm-edges-block-end)) 0)))
+                    (let [^I32 ms (bl-margin (bm-at model s (bm-margin-block-start)))]
+                      (if (> ms pos) (set pos ms)) (if (< ms neg) (set neg ms))
+                      (set j (- j 1)))
+                    (return (+ (+ (rd-fp-at placed sp (rd-fp-block)) size) (+ (+ pos neg) extra)))))))))
+        (comment "The container's first in-flow child: climb where the container")
+        (comment "was pushed with it.")
+        (if (== (af-at facts parent (af-bfc)) 1) (return -1))
+        (if (== (af-at facts parent (af-root)) 1) (return -1))
+        (let [^I32 cp (rd-bix-first ix parent)]
+          (if (< cp 0) (return -1))
+          (if (or (!= (rd-fp-at placed cp (rd-fp-page)) (+ page 1)) (!= (rd-fp-at placed cp (rd-fp-block)) 0))
+            (return -1)))
+        (let [^I32 pe (bm-at model parent (bm-edges-block-start))
+              ^I32 pm (bl-margin (bm-at model parent (bm-margin-block-start)))]
+          (if (> pe 0)
+            (do (set extra (+ extra (+ (+ pos neg) pe))) (set pos 0) (set neg 0)))
+          (if (> pm pos) (set pos pm)) (if (< pm neg) (set neg pm)))
+        (set child parent))))
+  (return -1))
+
 ;; D1994: A PARAGRAPH PUSHED WHOLE BY ITS WIDOWS, PROBED BESIDE THE FLOATS IT
 ;; LEFT. Fuzz 10819 (InvoiceSerif): a paragraph after a block holding a float
 ;; that ends near a page's foot, `orphans: 3; widows: 3`. Its first round is
@@ -7720,9 +7787,9 @@
 ;; again and the loop settles where it was: the answer stays a fixpoint of the
 ;; round map. Taken: a paragraph whose first placement is at its page's top
 ;; (block 0), whose `orphans` or `widows` is above one, not yet probed, with
-;; no frame rows; its previous sibling in normal flow, a block whose last
-;; placement is complete on the page before; and at least one float row
-;; there. `out` gets the rows, in paragraph order; answers how many
+;; no frame rows; a place on the page before (`rd-push-probe-y`, D2000: past
+;; the earlier siblings' collapsed margins, or its container's where it is
+;; the first child); and at least one float row there. `out` gets the rows, in paragraph order; answers how many
 ;; paragraphs.
 (defn ^:pub ^I32 rd-push-probe-rows [^Cells frags ^Cells placed ^Cells boxes ^Cells kids
                                      ^Cells facts ^Cells model ^Cells lines ^Cells heights ^Cells brk
@@ -7764,30 +7831,11 @@
         (while (< c (cells-len cand))
           (let [^I32 para (cells-at cand c)
                 ^I32 pp (rd-bix-first ix para)
-                ^I32 parent (rd-bix-parent ix para)
-                ^:mut ^I32 prev -1]
+                ^I32 parent (rd-bix-parent ix para)]
             (if (and (== (cells-at has para) 0) (and (>= pp 0) (>= parent 0)))
-              (let [^I32 nk (bx-at boxes parent (bf-count)) ^:mut ^I32 k 0]
-                (while (< k nk)
-                  (do (if (== (bx-kid boxes kids parent k) para)
-                        (if (> k 0) (set prev (bx-kid boxes kids parent (- k 1)))))
-                      (set k (+ k 1))))))
-            (if (and (>= prev 0) (== (rd-is-float facts model prev) 0))
               (let [^I32 page (- (rd-fp-at placed pp (rd-fp-page)) 1)
-                    ^I32 plast (- (rd-bix-placed-hi ix prev) 1)]
-                (if (>= plast (rd-bix-placed-lo ix prev))
-                  (let [^I32 sp (rd-bix-placed ix plast)
-                        ^I32 sf (rd-fp-at placed sp (rd-fp-frag))]
-                    (if (and (== (rd-fp-at placed sp (rd-fp-page)) page)
-                             (== (fr-is-complete frags sf) 1))
-                      (let [^I32 a (bl-margin (bm-at model prev (bm-margin-block-end)))
-                            ^I32 b (bl-margin (bm-at model para (bm-margin-block-start)))
-                            ^:mut ^I32 pos 0 ^:mut ^I32 neg 0
-                            ^:mut ^I32 pbfc para]
-                        (if (> a pos) (set pos a)) (if (> b pos) (set pos b))
-                        (if (< a neg) (set neg a)) (if (< b neg) (set neg b))
-                        (let [^I32 y (+ (+ (rd-fp-at placed sp (rd-fp-block)) (fr-at frags sf (ff-block-size)))
-                                        (+ pos neg))]
+                    ^:mut ^I32 pbfc para]
+                        (let [^I32 y (rd-push-probe-y frags placed boxes kids facts model ix para page)]
                           (comment "WIDOWS ONLY: at its present lines, as many as fit there")
                           (comment "meet `orphans` and leave fewer than `widows`. Lines narrowed")
                           (comment "beside a float are more lines in the same room, so only a")
@@ -7811,9 +7859,125 @@
                                 (if (and (> (rd-bands-count rows) 0) (> (bx-rank boxes para) last-rank))
                                   (do (cells-append out rows 0 (cells-len rows))
                                       (set last-rank (bx-rank boxes para))
-                                      (set got (+ got 1)))))))))))))))
+                                      (set got (+ got 1)))))))))))
             (set c (+ c 1))))
         (return got)))))
+
+;; D2001: AN AVOID BOX PUSHED WHOLE, PROBED WITHOUT THE ROWS ITS OWN FLOAT GIVES
+;; IT ON THE LATER PAGE. Fuzz 10819 (`--only strings,floats,breaks`, 364 units,
+;; InvoiceSerif): the last unit is `break-inside: avoid` and holds an `h2`, a
+;; 118mm left float and a paragraph. Round one lays it on page 71 with its
+;; float deferred to 72 (the float does not fit; it moves whole, P3.13, and its
+;; box carries on beside nothing) and the paragraph at full width: it fits.
+;; Round two's earlier bands push more onto page 71 and the box moves whole to
+;; 72, its float beside the paragraph. Round three's earlier content is back,
+;; but the paragraph reads the rows of 72's float, six lines become eight and
+;; the box no longer fits on 71: a fixpoint of the round map where none of the
+;; layout's own choices put it. Flow 0's page-local fit lays the paragraph out
+;; on 71 against 71's floats (none), and the box stays there, as the same
+;; document without its earlier history does on both flows. A paragraph with
+;; rows, inside its nearest ancestor that avoids a page break inside
+;; (`bk-avoids`), where that box starts its page at the top (block 0, page >
+;; 0), is placed there once and complete, carries a float of its own on that
+;; page and could have started on the page before (`rd-push-probe-y`), the
+;; paragraph has no rows at that offset of the page before (`rd-para-bands-on`
+;; there), and the box could fit there with the paragraph at its full width
+;; (`rd-rows-saving`, an estimate: without it the sweep's documents spent up to
+;; four rounds on probes whose box moved back): `out` gets the paragraph and
+;; the box, two cells a probe; answers how many. The probe drops the paragraph's rows; the next round lays it out at
+;; that page's width, and if the box still does not fit it moves again, its
+;; float's rows come back and the loop settles where it was.
+(defn ^I32 rd-holds-float-on [^Cells placed ^Cells ix ^I32 owner ^I32 page]
+  (let [^:mut ^I32 m (rd-bix-floats-lo ix page) ^I32 hi (rd-bix-floats-hi ix page)]
+    (while (< m hi)
+      (let [^I32 fq (rd-bix-float ix m)
+            ^I32 fb (rd-fp-at placed fq (rd-fp-box))
+            ^:mut ^I32 b (rd-bix-parent ix fb)]
+        (while (>= b 0)
+          (do (if (== b owner) (return 1))
+              (set b (rd-bix-parent ix b))))
+        (set m (+ m 1)))))
+  (return 0))
+
+(defn ^I32 rd-rows-saving [^Cells heights ^Cells lines ^Cells bands ^I32 para ^I32 pw]
+  (comment "D2001: how much shorter `para` could be at its content box's full")
+  (comment "width `pw` than beside its rows in `bands`: each line its rows")
+  (comment "overlap, its height times the widest row's share of the width. An")
+  (comment "estimate (text does not reflow in proportion), used only to skip a")
+  (comment "probe that cannot fit.")
+  (if (<= pw 0) (return 0))
+  (let [^I32 n (bl-line-count lines para) ^I32 first (bl-line-first lines para)
+        ^:mut ^I32 i 0 ^:mut ^I32 top 0 ^:mut ^I32 save 0]
+    (while (< i n)
+      (let [^I32 h (bl-line-height-at heights first i) ^:mut ^I32 occ 0 ^:mut ^I32 r 0]
+        (while (< r (rd-bands-count bands))
+          (do (if (== (rd-bands-at bands r (rd-bands-para)) para)
+                (if (and (< (rd-bands-at bands r (rd-bands-block-start)) (+ top h))
+                         (> (rd-bands-at bands r (rd-bands-block-end)) top))
+                  (let [^:mut ^I32 a (rd-bands-at bands r (rd-bands-inline-start))
+                        ^:mut ^I32 b (rd-bands-at bands r (rd-bands-inline-end))]
+                    (if (< a 0) (set a 0)) (if (> b pw) (set b pw))
+                    (if (> (- b a) occ) (set occ (- b a))))))
+              (set r (+ r 1))))
+        (set save (+ save (quot (* h occ) pw)))
+        (set top (+ top h))
+        (set i (+ i 1))))
+    (return save)))
+
+(defn ^:pub ^I32 rd-avoid-probe-drops [^Cells frags ^Cells placed ^Cells boxes ^Cells kids
+                                       ^Cells facts ^Cells model ^Cells lines ^Cells heights
+                                       ^Cells brk ^Cells windows
+                                       ^Cells shapes ^:mut ^Cells shix ^Cells budget
+                                       ^Cells probed ^Cells bands ^:mut ^Cells out]
+  (cells-drop out 0)
+  (if (== (rd-bands-count bands) 0) (return 0))
+  (let [^Cells ix (new-cells) ^Cells rows (new-cells)
+        ^:mut ^I32 r 0 ^:mut ^I32 last -1 ^:mut ^I32 got 0]
+    (rd-band-index boxes kids facts model placed ix)
+    (while (< r (rd-bands-count bands))
+      (let [^I32 para (rd-bands-at bands r (rd-bands-para))]
+        (if (and (!= para last) (or (>= para (cells-len probed)) (== (cells-at probed para) 0)))
+          (let [^I32 pp (rd-bix-first ix para)
+                ^:mut ^I32 b (rd-bix-parent ix para) ^:mut ^I32 owner -1]
+            (while (and (>= b 0) (< owner 0))
+              (do (if (== (bk-avoids (bl-break-at brk b (bl-inside)) (bk-type-page)) 1)
+                    (set owner b)
+                    (set b (rd-bix-parent ix b)))))
+            (if (and (>= owner 0) (>= pp 0))
+              (let [^I32 bp (rd-bix-first ix owner)]
+                (if (>= bp 0)
+                  (let [^I32 page (rd-fp-at placed bp (rd-fp-page))]
+                    (if (and (> page 0)
+                             (and (== (rd-fp-at placed bp (rd-fp-block)) 0)
+                                  (and (== (rd-fp-at placed pp (rd-fp-page)) page)
+                                       (and (== (- (rd-bix-placed-hi ix owner) (rd-bix-placed-lo ix owner)) 1)
+                                            (and (== (fr-is-complete frags (rd-fp-at placed bp (rd-fp-frag))) 1)
+                                                 (and (or (>= owner (cells-len probed)) (== (cells-at probed owner) 0))
+                                                      (and (<= page (cells-len budget))
+                                                           (== (rd-holds-float-on placed ix owner page) 1))))))))
+                      (let [^I32 y0 (rd-push-probe-y frags placed boxes kids facts model ix owner (- page 1))
+                            ^I32 pf (rd-fp-at placed pp (rd-fp-frag))
+                            ^I32 pw (- (fr-at frags pf (ff-inline-size))
+                                       (+ (bm-at model para (bm-edges-inline-start))
+                                          (bm-at model para (bm-edges-inline-end))))
+                            ^I32 bsize (fr-at frags (rd-fp-at placed bp (rd-fp-frag)) (ff-block-size))]
+                        (comment "And it could fit there at that width (`rd-rows-saving`).")
+                        (if (and (> y0 0)
+                                 (and (< y0 (cells-at budget (- page 1)))
+                                      (<= (- (+ y0 bsize) (rd-rows-saving heights lines bands para pw))
+                                          (cells-at budget (- page 1)))))
+                          (let [^I32 y (+ y0 (- (rd-fp-at placed pp (rd-fp-block)) (rd-fp-at placed bp (rd-fp-block))))
+                                ^:mut ^I32 pbfc para]
+                            (if (== (af-at facts para (af-bfc)) 0) (set pbfc (rd-bfc-of ix facts para)))
+                            (cells-drop rows 0)
+                            (rd-para-bands-on frags placed boxes kids facts model windows shapes shix
+                                              para pp (- page 1) y pbfc ix rows)
+                            (if (== (rd-bands-count rows) 0)
+                              (do (cells-push out para) (cells-push out owner)
+                                  (set got (+ got 1))))))))))))))
+        (set last para)
+        (set r (+ r 1))))
+    (return got)))
 
 ;; D1967: the probe itself, after a round's own bands (`bands`, derived with
 ;; `windows`): its paragraphs' rows read again with their windows moved
@@ -7840,9 +8004,9 @@
     (rd-bands-merge boxes bands pcopy merged)
     (if (and (== (rd-bands-same merged read) 0) (== (rd-bands-same merged read2) 0))
       (return 0))
-    (let [^Cells push (new-cells)
+    (let [^Cells push (new-cells) ^Cells adrop (new-cells)
           ^I32 nsplit (rd-widow-probes frags placed lines heights model brk room windows probed probes)
-          ^:mut ^I32 npush 0]
+          ^:mut ^I32 npush 0 ^:mut ^I32 navoid 0]
       (comment "D1994: the whole push's probe on the frame path only (`widths`")
       (comment "is its frames' content widths): flow 0's page-local fit lays the")
       (comment "paragraph against its page's floats where it is refused, and on")
@@ -7851,7 +8015,11 @@
       (if (> (cells-len widths) 0)
         (set npush (rd-push-probe-rows frags placed boxes kids facts model lines heights brk windows shapes shix
                                        room probed bands push)))
-      (if (and (== nsplit 0) (== npush 0))
+      (comment "D2001: and an avoid box pushed whole, its paragraphs' rows dropped.")
+      (if (> (cells-len widths) 0)
+        (set navoid (rd-avoid-probe-drops frags placed boxes kids facts model lines heights brk windows
+                                          shapes shix room probed bands adrop)))
+      (if (and (== nsplit 0) (and (== npush 0) (== navoid 0)))
         (return 0))
     (let [^Cells probe-bands (new-cells) ^:mut ^I32 i 0]
       (if (> nsplit 0)
@@ -7871,6 +8039,20 @@
                 (set r (+ r 1))))
           (rd-bands-merge boxes probe-bands push pmerged)
           (cells-swap probe-bands pmerged)))
+      (if (> navoid 0)
+        (let [^Cells kept (new-cells) ^:mut ^I32 r 0 ^:mut ^I32 d 0]
+          (while (< d (cells-len adrop))
+            (do (cells-set probed (cells-at adrop d) 1)
+                (set d (+ d 1))))
+          (while (< r (rd-bands-count probe-bands))
+            (let [^I32 p (rd-bands-at probe-bands r (rd-bands-para)) ^:mut ^I32 drop 0]
+              (set d 0)
+              (while (< d (cells-len adrop))
+                (do (if (== (cells-at adrop d) p) (set drop 1))
+                    (set d (+ d 2))))
+              (if (== drop 0) (rd-bh-push-row probe-bands r kept))
+              (set r (+ r 1))))
+          (cells-swap probe-bands kept)))
       (if (== (rd-bands-same probe-bands bands) 0)
         (do (cells-swap bands probe-bands) (return 1))))))
   (return 0))

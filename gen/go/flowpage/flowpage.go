@@ -1506,7 +1506,17 @@ func fgItemMarks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, keep in
 }
 
 func fgRoundBits() int32 {
-	return 3584
+	return 265728
+}
+
+func fgLegendKeeps(srcflags int32, k int32) int32 {
+	if (srcflags & blocklayout.BmLegendBit()) == 0 {
+		return 0
+	}
+	if (k == blocklayout.BmMarginBlockStart()) || (k == blocklayout.BmMarginBlockEnd()) {
+		return 1
+	}
+	return 0
 }
 
 func fgRestoreFlags(boxes *port.Cells, marks *port.Cells, source *port.Cells, sn int32, b int32, flags int32) int32 {
@@ -1538,9 +1548,12 @@ func fgRestore(raw *port.Cells, source *port.Cells, boxes *port.Cells, marks *po
 		var row int32 = b * blocklayout.BmStride()
 		var rb int32 = fgRawBase(raw, b)
 		var flags int32 = fgRestoreFlags(boxes, marks, source, sn, b, fgAtRow(raw, rb, rn, b, blocklayout.BmBorderBox()))
+		var srcflags int32 = fgAt(source, sn, b, blocklayout.BmBorderBox())
 		for k < 8 {
-			port.CellsSet(out, row+k, fgRcell(raw, rb, b, k))
-			tabledata.TdColdPut(out, row, blocklayout.BmEdgePct()+k, fgRcell(raw, rb, b, blocklayout.BmEdgePct()+k))
+			if fgLegendKeeps(srcflags, k) == 0 {
+				port.CellsSet(out, row+k, fgRcell(raw, rb, b, k))
+				tabledata.TdColdPut(out, row, blocklayout.BmEdgePct()+k, fgRcell(raw, rb, b, blocklayout.BmEdgePct()+k))
+			}
 			k += 1
 		}
 		// D1857: and the width they were resolved against.
@@ -1594,8 +1607,10 @@ func fgRestoreSelf(raw *port.Cells, boxes *port.Cells, marks *port.Cells, out *p
 		var srcBend int32 = fgSelfAt(out, own, row, blocklayout.BmEdgesBlockEnd())
 		var srcBbox int32 = fgSelfAt(out, own, row, blocklayout.BmBorderBox())
 		for k < 8 {
-			port.CellsSet(out, row+k, fgRcell(raw, rb, b, k))
-			tabledata.TdColdPut(out, row, blocklayout.BmEdgePct()+k, fgRcell(raw, rb, b, blocklayout.BmEdgePct()+k))
+			if fgLegendKeeps(srcBbox, k) == 0 {
+				port.CellsSet(out, row+k, fgRcell(raw, rb, b, k))
+				tabledata.TdColdPut(out, row, blocklayout.BmEdgePct()+k, fgRcell(raw, rb, b, blocklayout.BmEdgePct()+k))
+			}
 			k += 1
 		}
 		// D1857: and the width they were resolved against.

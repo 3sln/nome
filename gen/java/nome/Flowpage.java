@@ -1366,7 +1366,16 @@ final class Flowpage {
         return 0;
     }
     public static int fgRoundBits() {
-        return 3584;
+        return 265728;
+    }
+    public static int fgLegendKeeps(int srcflags, int k) {
+        if ((srcflags & Blocklayout.bmLegendBit()) == 0) {
+            return 0;
+        }
+        if ((k == Blocklayout.bmMarginBlockStart()) || (k == Blocklayout.bmMarginBlockEnd())) {
+            return 1;
+        }
+        return 0;
     }
     public static int fgRestoreFlags(Port.Cells boxes, Port.Cells marks, Port.Cells source, int sn, int b, int flags) {
         // Box b's raw flags as `fg-restore` takes them: a table cell's and
@@ -1394,9 +1403,12 @@ final class Flowpage {
             int row = b * Blocklayout.bmStride();
             int rb = fgRawBase(raw, b);
             int flags = fgRestoreFlags(boxes, marks, source, sn, b, fgAtRow(raw, rb, rn, b, Blocklayout.bmBorderBox()));
+            int srcflags = fgAt(source, sn, b, Blocklayout.bmBorderBox());
             while (k < 8) {
-                Port.cellsSet(out, row + k, fgRcell(raw, rb, b, k));
-                Tabledata.tdColdPut(out, row, Blocklayout.bmEdgePct() + k, fgRcell(raw, rb, b, Blocklayout.bmEdgePct() + k));
+                if (fgLegendKeeps(srcflags, k) == 0) {
+                    Port.cellsSet(out, row + k, fgRcell(raw, rb, b, k));
+                    Tabledata.tdColdPut(out, row, Blocklayout.bmEdgePct() + k, fgRcell(raw, rb, b, Blocklayout.bmEdgePct() + k));
+                }
                 k += 1;
             }
             // D1857: and the width they were resolved against.
@@ -1449,8 +1461,10 @@ final class Flowpage {
             int srcBend = fgSelfAt(out, own, row, Blocklayout.bmEdgesBlockEnd());
             int srcBbox = fgSelfAt(out, own, row, Blocklayout.bmBorderBox());
             while (k < 8) {
-                Port.cellsSet(out, row + k, fgRcell(raw, rb, b, k));
-                Tabledata.tdColdPut(out, row, Blocklayout.bmEdgePct() + k, fgRcell(raw, rb, b, Blocklayout.bmEdgePct() + k));
+                if (fgLegendKeeps(srcBbox, k) == 0) {
+                    Port.cellsSet(out, row + k, fgRcell(raw, rb, b, k));
+                    Tabledata.tdColdPut(out, row, Blocklayout.bmEdgePct() + k, fgRcell(raw, rb, b, Blocklayout.bmEdgePct() + k));
+                }
                 k += 1;
             }
             // D1857: and the width they were resolved against.

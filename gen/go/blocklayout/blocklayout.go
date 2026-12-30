@@ -800,6 +800,26 @@ func BmFlipMode(model *port.Cells, box int32) int32 {
 	return ((modelV[(box*BmStride())+BmBorderBox()] & 57344) / 8192) - 1
 }
 
+func BmSetLegend(model *port.Cells, box int32) int32 {
+	modelV := model.V
+	if box < 0 {
+		return 0
+	}
+	if box >= BmCount(model) {
+		return 0
+	}
+	var at int32 = (box * BmStride()) + BmBorderBox()
+	var flags int32 = modelV[at]
+	if (flags & 262144) == 0 {
+		modelV[at] = (flags + 262144)
+	}
+	return 0
+}
+
+func BmLegendBit() int32 {
+	return 262144
+}
+
 func bmLessEdges(v int32, edges int32) int32 {
 	// A border-box length as a content-box one: less the edges, never
 	// below nought -- CSS Box Sizing 3 floors the content size there.
