@@ -31360,6 +31360,96 @@ func main() {
 			flows("push-probe-10819.html"), "pins 0 relaxed 0 equal true")
 	}
 
+	// D1999 (HTML rendering 15.3.12): A RENDERED LEGEND STRADDLES ITS
+	// FIELDSET'S BORDER ON THE FRAME PATH TOO. Fuzz 10718 (both faces) came
+	// down to a fieldset and its legend (docs/research/data/d1999,
+	// legend-10718.html, the bundled serif): `fl-resolve` writes the legend's
+	// block margins after the raw model is taken, and every frame
+	// (`fg-restore`) gave them back from the raw model, so under a declared
+	// page the legend sat 5pt inside the fieldset and its content 1.5pt low
+	// (main: the flows' bytes differ). The legend is marked (`bm-set-legend`)
+	// and a frame keeps its two block margins.
+	//
+	// D2000 (CSS 2.1 8.3.1, css-break-3 4.4): THE WHOLE PUSH'S PROBE STARTS
+	// THE PARAGRAPH WHERE ITS MARGINS PUT IT. D1994 read the rows at the
+	// previous sibling's end plus the margins; fuzz 10729 (`--only
+	// floats,margins`, InvoiceSerif, minimized to push-empty-10729.html)
+	// has `p`s with 1em margins and an anonymous white-space block between
+	// them, already placed past the collapsed margin, so the rows were read
+	// 11pt low, one narrowed line where flow 0 has two, and the probe
+	// refused (main: bytes differ on page 12). And a paragraph that is its
+	// container's first child (push-first-child.html: D1994's 10819 fixture
+	// with the last paragraph inside a `section`, margins 6px and 4px) was
+	// never probed (main: bytes differ); the walk climbs to a container
+	// pushed with it.
+	//
+	// D2001 (css-break-3 4.4, CSS 2.1 9.5): AN AVOID BOX PUSHED WHOLE IS
+	// PROBED WITHOUT THE ROWS ITS OWN FLOAT GIVES IT ON THE LATER PAGE. Fuzz
+	// 10819 (`--only strings,floats,breaks`, InvoiceSerif, minimized to
+	// avoid-push-10819.html): a `break-inside: avoid` unit with a 118mm
+	// float fits on page 4 with the float deferred (both flows, and flow 0
+	// here); a transient round pushed it to page 5, where its paragraph
+	// reads the float's rows, grows two lines and no longer fits back: a
+	// fixpoint none of the layout's choices make (main: bytes differ). The
+	// control (avoid-probe-cost.html, fuzz 10834 minimized, a named page):
+	// an `avoid-page` box with a float, too tall for the page before even
+	// with its paragraph at full width (`rd-rows-saving`'s estimate), is not
+	// probed: 2 rounds, 4 without the estimate (the same bytes).
+	if filter == "" || strings.Contains("D1999 a rendered legend straddles its fieldset's border on the frame path", filter) ||
+		strings.Contains("D2000 the whole push's probe starts the paragraph where its margins put it", filter) ||
+		strings.Contains("D2001 an avoid box pushed whole is probed without its own float's rows", filter) {
+		serif, sErr := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "InvoiceSerif.ttf"))
+		flows := func(name string) string {
+			src, dErr := os.ReadFile(filepath.Join(os.Args[1], "../../docs/research/data/d1999", name))
+			if dErr != nil || sErr != nil {
+				return fmt.Sprint("unreadable: ", dErr, sErr)
+			}
+			med := nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800}
+			var pdfs [][]byte
+			got := ""
+			for _, sheet := range []string{"", "@page nome-flows {} :root { page: nome-flows }"} {
+				cfg := nomeapi.NewConfig()
+				cfg.BaseURL = "https://example.org/v/"
+				cfg.Resolver("https", func(u string) resources.Outcome {
+					if strings.HasSuffix(u, "/serif.ttf") {
+						return resources.Outcome{Kind: resources.Found, Bytes: serif}
+					}
+					return resources.Outcome{Kind: resources.Absent}
+				})
+				if sheet != "" {
+					cfg.Sheet(sheet, 1)
+				}
+				e := mustNome(nomeapi.New(cfg))
+				d := mustNome(e.Expand(string(src)))
+				mustNome(d.Resolve(e))
+				pr, err := e.Project(d, med)
+				if err != nil {
+					return "error: " + strings.SplitN(err.Error(), "\n", 2)[0]
+				}
+				got = fmt.Sprint("pins ", pr.BandPins(), " relaxed ", pr.BandRelaxed())
+				if name == "avoid-probe-cost.html" {
+					got = fmt.Sprint("rounds ", pr.Rounds(), " ", got)
+				}
+				pdf, err := e.Render(string(src), med)
+				if err != nil {
+					return "error: " + strings.SplitN(err.Error(), "\n", 2)[0]
+				}
+				pdfs = append(pdfs, pdf)
+			}
+			return got + fmt.Sprint(" equal ", bytes.Equal(pdfs[0], pdfs[1]))
+		}
+		check("D1999 a rendered legend straddles its fieldset's border on the frame path (fuzz 10718)",
+			flows("legend-10718.html"), "pins 0 relaxed 0 equal true")
+		check("D2000 the whole push's probe starts the paragraph where its margins put it (fuzz 10729, past an empty box)",
+			flows("push-empty-10729.html"), "pins 0 relaxed 0 equal true")
+		check("D2000 the whole push's probe starts the paragraph where its margins put it (a container's first child)",
+			flows("push-first-child.html"), "pins 0 relaxed 0 equal true")
+		check("D2001 an avoid box pushed whole is probed without its own float's rows (fuzz 10819, InvoiceSerif)",
+			flows("avoid-push-10819.html"), "pins 0 relaxed 0 equal true")
+		check("D2001 an avoid box pushed whole is probed without its own float's rows (control: fuzz 10834, a box that cannot fit back is not probed)",
+			flows("avoid-probe-cost.html"), "rounds 2 pins 0 relaxed 0 equal true")
+	}
+
 	// D1983 (css-syntax-3 4.3.7, 4.3.11): AN IDENT'S VALUE IS ITS UNESCAPED
 	// NAME, so `::\61 fter` is `::after` (D1981 found the whole render
 	// ignoring 20586's `.toc a::\61 fter`). Every row's answer is the plain

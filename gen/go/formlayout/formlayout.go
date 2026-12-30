@@ -78,6 +78,7 @@ func FlResolve(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *p
 			var me int32 = usedlen.UlEdge(t, rows, lens, el, usedlen.UlMargin(), wm.LgBlockEnd(), 0, dir)
 			port.CellsSet(model, address+blocklayout.BmMarginBlockStart(), ms-top)
 			port.CellsSet(model, address+blocklayout.BmMarginBlockEnd(), me+(top-border))
+			blocklayout.BmSetLegend(model, legend)
 			if sizing.SzIsAuto(usedlen.UlSize(t, rows, lens, el, usedlen.UlWidth())) == 1 {
 				var low int32 = intrV[(legend*intrinsic.InStride())+intrinsic.InMin()]
 				var high int32 = intrV[(legend*intrinsic.InStride())+intrinsic.InMax()]

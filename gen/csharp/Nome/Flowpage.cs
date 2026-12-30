@@ -1366,7 +1366,16 @@ internal static class Flowpage {
         return 0;
     }
     internal static int FgRoundBits() {
-        return 3584;
+        return 265728;
+    }
+    internal static int FgLegendKeeps(int srcflags, int k) {
+        if ((srcflags & Blocklayout.BmLegendBit()) == 0) {
+            return 0;
+        }
+        if ((k == Blocklayout.BmMarginBlockStart()) || (k == Blocklayout.BmMarginBlockEnd())) {
+            return 1;
+        }
+        return 0;
     }
     internal static int FgRestoreFlags(Port.Cells boxes, Port.Cells marks, Port.Cells source, int sn, int b, int flags) {
         // Box b's raw flags as `fg-restore` takes them: a table cell's and
@@ -1394,9 +1403,12 @@ internal static class Flowpage {
             int row = b * Blocklayout.BmStride();
             int rb = FgRawBase(raw, b);
             int flags = FgRestoreFlags(boxes, marks, source, sn, b, FgAtRow(raw, rb, rn, b, Blocklayout.BmBorderBox()));
+            int srcflags = FgAt(source, sn, b, Blocklayout.BmBorderBox());
             while (k < 8) {
-                Port.CellsSet(@out, row + k, FgRcell(raw, rb, b, k));
-                Tabledata.TdColdPut(@out, row, Blocklayout.BmEdgePct() + k, FgRcell(raw, rb, b, Blocklayout.BmEdgePct() + k));
+                if (FgLegendKeeps(srcflags, k) == 0) {
+                    Port.CellsSet(@out, row + k, FgRcell(raw, rb, b, k));
+                    Tabledata.TdColdPut(@out, row, Blocklayout.BmEdgePct() + k, FgRcell(raw, rb, b, Blocklayout.BmEdgePct() + k));
+                }
                 k += 1;
             }
             // D1857: and the width they were resolved against.
@@ -1449,8 +1461,10 @@ internal static class Flowpage {
             int srcBend = FgSelfAt(@out, own, row, Blocklayout.BmEdgesBlockEnd());
             int srcBbox = FgSelfAt(@out, own, row, Blocklayout.BmBorderBox());
             while (k < 8) {
-                Port.CellsSet(@out, row + k, FgRcell(raw, rb, b, k));
-                Tabledata.TdColdPut(@out, row, Blocklayout.BmEdgePct() + k, FgRcell(raw, rb, b, Blocklayout.BmEdgePct() + k));
+                if (FgLegendKeeps(srcBbox, k) == 0) {
+                    Port.CellsSet(@out, row + k, FgRcell(raw, rb, b, k));
+                    Tabledata.TdColdPut(@out, row, Blocklayout.BmEdgePct() + k, FgRcell(raw, rb, b, Blocklayout.BmEdgePct() + k));
+                }
                 k += 1;
             }
             // D1857: and the width they were resolved against.

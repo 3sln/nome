@@ -71,6 +71,7 @@ pub fn fl_resolve(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
             let me: i32 = ul_edge(t, rows, lens, el, ul_margin(), lg_block_end(), 0, dir);
             crate::port::cells_set(model, address + bm_margin_block_start(), ms - top);
             crate::port::cells_set(model, address + bm_margin_block_end(), me + (top - border));
+            bm_set_legend(model, legend);
             if sz_is_auto(ul_size(t, rows, lens, el, ul_width())) == 1 {
                 let low: i32 = crate::port::cells_at(intr, (legend * in_stride()) + in_min());
                 let high: i32 = crate::port::cells_at(intr, (legend * in_stride()) + in_max());

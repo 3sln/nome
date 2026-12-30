@@ -7890,6 +7890,106 @@ pub fn rd_bands_merge(boxes: &mut crate::port::Cells, bands: &mut crate::port::C
     rd_bh_copy(grown, pins);
     return rd_bands_count(out);
 }
+pub fn rd_push_probe_y(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, ix: &mut crate::port::Cells, para: i32, page: i32) -> i32 {
+    let mut child: i32 = para;
+    let mut pos: i32 = 0;
+    let mut neg: i32 = 0;
+    let mut extra: i32 = 0;
+    let m: i32 = bl_margin(bm_at(model, para, bm_margin_block_start()));
+    if m > pos {
+        pos = m;
+    }
+    if m < neg {
+        neg = m;
+    }
+    while child >= 0 {
+        let parent: i32 = rd_bix_parent(ix, child);
+        let mut k: i32 = -1;
+        let mut j: i32 = 0;
+        if parent < 0 {
+            return -1;
+        }
+        while j < bx_at(boxes, parent, bf_count()) {
+            if bx_kid(boxes, kids, parent, j) == child {
+                k = j;
+            }
+            j += 1;
+        }
+        if k < 0 {
+            return -1;
+        }
+        j = k - 1;
+        while j >= 0 {
+            let s: i32 = bx_kid(boxes, kids, parent, j);
+            if rd_is_float(facts, model, s) == 1 {
+                return -1;
+            }
+            if af_at(facts, s, af_flow()) != 1 {
+                j -= 1;
+            } else {
+                let plast: i32 = rd_bix_placed_hi(ix, s) - 1;
+                if plast < rd_bix_placed_lo(ix, s) {
+                    return -1;
+                }
+                let sp: i32 = rd_bix_placed(ix, plast);
+                let sf: i32 = rd_fp_at(placed, sp, rd_fp_frag());
+                let size: i32 = fr_at(frags, sf, ff_block_size());
+                let me: i32 = bl_margin(bm_at(model, s, bm_margin_block_end()));
+                if (rd_fp_at(placed, sp, rd_fp_page()) != page) || (fr_is_complete(frags, sf) == 0) {
+                    return -1;
+                }
+                if me > pos {
+                    pos = me;
+                }
+                if me < neg {
+                    neg = me;
+                }
+                if (size == 0) && ((bm_at(model, s, bm_edges_block_start()) == 0) && (bm_at(model, s, bm_edges_block_end()) == 0)) {
+                    let ms: i32 = bl_margin(bm_at(model, s, bm_margin_block_start()));
+                    if ms > pos {
+                        pos = ms;
+                    }
+                    if ms < neg {
+                        neg = ms;
+                    }
+                    j -= 1;
+                } else {
+                    return (rd_fp_at(placed, sp, rd_fp_block()) + size) + ((pos + neg) + extra);
+                }
+            }
+        }
+        // The container's first in-flow child: climb where the container
+        // was pushed with it.
+        if af_at(facts, parent, af_bfc()) == 1 {
+            return -1;
+        }
+        if af_at(facts, parent, af_root()) == 1 {
+            return -1;
+        }
+        let cp: i32 = rd_bix_first(ix, parent);
+        if cp < 0 {
+            return -1;
+        }
+        if (rd_fp_at(placed, cp, rd_fp_page()) != (page + 1)) || (rd_fp_at(placed, cp, rd_fp_block()) != 0) {
+            return -1;
+        }
+        let pe: i32 = bm_at(model, parent, bm_edges_block_start());
+        let pm: i32 = bl_margin(bm_at(model, parent, bm_margin_block_start()));
+        if pe > 0 {
+            extra += (pos + neg) + pe;
+            pos = 0;
+            neg = 0;
+        }
+        if pm > pos {
+            pos = pm;
+        }
+        if pm < neg {
+            neg = pm;
+        }
+        child = parent;
+    }
+    return -1;
+}
 pub fn rd_push_probe_rows(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, brk: &mut crate::port::Cells, windows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut shix: &mut crate::port::Cells, budget: &mut crate::port::Cells, probed: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
     let n: i32 = rd_fp_count(placed);
@@ -7934,62 +8034,141 @@ pub fn rd_push_probe_rows(frags: &mut crate::port::Cells, placed: &mut crate::po
         let para: i32 = crate::port::cells_at(cand, c);
         let pp: i32 = rd_bix_first(ix, para);
         let parent: i32 = rd_bix_parent(ix, para);
-        let mut prev: i32 = -1;
         if (crate::port::cells_at(has, para) == 0) && ((pp >= 0) && (parent >= 0)) {
-            let nk: i32 = bx_at(boxes, parent, bf_count());
-            let mut k: i32 = 0;
-            while k < nk {
-                if bx_kid(boxes, kids, parent, k) == para {
-                    if k > 0 {
-                        prev = bx_kid(boxes, kids, parent, k - 1);
+            let page: i32 = rd_fp_at(placed, pp, rd_fp_page()) - 1;
+            let mut pbfc: i32 = para;
+            let y: i32 = rd_push_probe_y(frags, placed, boxes, kids, facts, model, ix, para, page);
+            // WIDOWS ONLY: at its present lines, as many as fit there
+            // meet `orphans` and leave fewer than `widows`. Lines narrowed
+            // beside a float are more lines in the same room, so only a
+            // widow can be met by them; a paragraph that fits whole, or
+            // whose orphans refuse, was not pushed by its widows.
+            if (y > 0) && ((page < crate::port::cells_len(budget)) && (y < crate::port::cells_at(budget, page))) {
+                let total: i32 = bl_line_count(lines, para);
+                let fits: i32 = bl_lines_fit(heights, bl_line_first(lines, para), crate::port::cells_at(budget, page) - (y + bm_at(model, para, bm_edges_block_start())), 0, total);
+                if (fits < total) && ((fits >= bl_break_at(brk, para, bl_orphans())) && ((total - fits) < bl_break_at(brk, para, bl_widows()))) {
+                    if af_at(facts, para, af_bfc()) == 0 {
+                        pbfc = rd_bfc_of(ix, facts, para);
+                    }
+                    crate::port::cells_drop(rows, 0);
+                    rd_para_bands_on(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, page, y, pbfc, ix, rows);
+                    // Rows in paragraph (rank) order, as `rd-bands-merge` reads them.
+                    if (rd_bands_count(rows) > 0) && (bx_rank(boxes, para) > last_rank) {
+                        crate::port::cells_append(out, rows, 0, crate::port::cells_len(rows));
+                        last_rank = bx_rank(boxes, para);
+                        got += 1;
                     }
                 }
-                k += 1;
             }
         }
-        if (prev >= 0) && (rd_is_float(facts, model, prev) == 0) {
-            let page: i32 = rd_fp_at(placed, pp, rd_fp_page()) - 1;
-            let plast: i32 = rd_bix_placed_hi(ix, prev) - 1;
-            if plast >= rd_bix_placed_lo(ix, prev) {
-                let sp: i32 = rd_bix_placed(ix, plast);
-                let sf: i32 = rd_fp_at(placed, sp, rd_fp_frag());
-                if (rd_fp_at(placed, sp, rd_fp_page()) == page) && (fr_is_complete(frags, sf) == 1) {
-                    let a: i32 = bl_margin(bm_at(model, prev, bm_margin_block_end()));
-                    let b: i32 = bl_margin(bm_at(model, para, bm_margin_block_start()));
-                    let mut pos: i32 = 0;
-                    let mut neg: i32 = 0;
-                    let mut pbfc: i32 = para;
-                    if a > pos {
-                        pos = a;
+        c += 1;
+    }
+    return got;
+}
+pub(crate) fn rd_holds_float_on(placed: &mut crate::port::Cells, ix: &mut crate::port::Cells, owner: i32, page: i32) -> i32 {
+    let mut m: i32 = rd_bix_floats_lo(ix, page);
+    let hi: i32 = rd_bix_floats_hi(ix, page);
+    while m < hi {
+        let fq: i32 = rd_bix_float(ix, m);
+        let fb: i32 = rd_fp_at(placed, fq, rd_fp_box());
+        let mut b: i32 = rd_bix_parent(ix, fb);
+        while b >= 0 {
+            if b == owner {
+                return 1;
+            }
+            b = rd_bix_parent(ix, b);
+        }
+        m += 1;
+    }
+    return 0;
+}
+pub(crate) fn rd_rows_saving(heights: &mut crate::port::Cells, lines: &mut crate::port::Cells, bands: &mut crate::port::Cells, para: i32, pw: i32) -> i32 {
+    // D2001: how much shorter `para` could be at its content box's full
+    // width `pw` than beside its rows in `bands`: each line its rows
+    // overlap, its height times the widest row's share of the width. An
+    // estimate (text does not reflow in proportion), used only to skip a
+    // probe that cannot fit.
+    if pw <= 0 {
+        return 0;
+    }
+    let n: i32 = bl_line_count(lines, para);
+    let first: i32 = bl_line_first(lines, para);
+    let mut i: i32 = 0;
+    let mut top: i32 = 0;
+    let mut save: i32 = 0;
+    while i < n {
+        let h: i32 = bl_line_height_at(heights, first, i);
+        let mut occ: i32 = 0;
+        let mut r: i32 = 0;
+        while r < rd_bands_count(bands) {
+            if rd_bands_at(bands, r, rd_bands_para()) == para {
+                if (rd_bands_at(bands, r, rd_bands_block_start()) < (top + h)) && (rd_bands_at(bands, r, rd_bands_block_end()) > top) {
+                    let mut a: i32 = rd_bands_at(bands, r, rd_bands_inline_start());
+                    let mut b: i32 = rd_bands_at(bands, r, rd_bands_inline_end());
+                    if a < 0 {
+                        a = 0;
                     }
-                    if b > pos {
-                        pos = b;
+                    if b > pw {
+                        b = pw;
                     }
-                    if a < neg {
-                        neg = a;
+                    if (b - a) > occ {
+                        occ = b - a;
                     }
-                    if b < neg {
-                        neg = b;
-                    }
-                    let y: i32 = (rd_fp_at(placed, sp, rd_fp_block()) + fr_at(frags, sf, ff_block_size())) + (pos + neg);
-                    // WIDOWS ONLY: at its present lines, as many as fit there
-                    // meet `orphans` and leave fewer than `widows`. Lines narrowed
-                    // beside a float are more lines in the same room, so only a
-                    // widow can be met by them; a paragraph that fits whole, or
-                    // whose orphans refuse, was not pushed by its widows.
-                    if (y > 0) && ((page < crate::port::cells_len(budget)) && (y < crate::port::cells_at(budget, page))) {
-                        let total: i32 = bl_line_count(lines, para);
-                        let fits: i32 = bl_lines_fit(heights, bl_line_first(lines, para), crate::port::cells_at(budget, page) - (y + bm_at(model, para, bm_edges_block_start())), 0, total);
-                        if (fits < total) && ((fits >= bl_break_at(brk, para, bl_orphans())) && ((total - fits) < bl_break_at(brk, para, bl_widows()))) {
+                }
+            }
+            r += 1;
+        }
+        save += (h * occ) / pw;
+        top += h;
+        i += 1;
+    }
+    return save;
+}
+pub fn rd_avoid_probe_drops(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, brk: &mut crate::port::Cells, windows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut shix: &mut crate::port::Cells, budget: &mut crate::port::Cells, probed: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    if rd_bands_count(bands) == 0 {
+        return 0;
+    }
+    let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut r: i32 = 0;
+    let mut last: i32 = -1;
+    let mut got: i32 = 0;
+    rd_band_index(boxes, kids, facts, model, placed, ix);
+    while r < rd_bands_count(bands) {
+        let para: i32 = rd_bands_at(bands, r, rd_bands_para());
+        if (para != last) && ((para >= crate::port::cells_len(probed)) || (crate::port::cells_at(probed, para) == 0)) {
+            let pp: i32 = rd_bix_first(ix, para);
+            let mut b: i32 = rd_bix_parent(ix, para);
+            let mut owner: i32 = -1;
+            while (b >= 0) && (owner < 0) {
+                if bk_avoids(bl_break_at(brk, b, bl_inside()), bk_type_page()) == 1 {
+                    owner = b;
+                } else {
+                    b = rd_bix_parent(ix, b);
+                }
+            }
+            if (owner >= 0) && (pp >= 0) {
+                let bp: i32 = rd_bix_first(ix, owner);
+                if bp >= 0 {
+                    let page: i32 = rd_fp_at(placed, bp, rd_fp_page());
+                    if (page > 0) && ((rd_fp_at(placed, bp, rd_fp_block()) == 0) && ((rd_fp_at(placed, pp, rd_fp_page()) == page) && (((rd_bix_placed_hi(ix, owner) - rd_bix_placed_lo(ix, owner)) == 1) && ((fr_is_complete(frags, rd_fp_at(placed, bp, rd_fp_frag())) == 1) && (((owner >= crate::port::cells_len(probed)) || (crate::port::cells_at(probed, owner) == 0)) && ((page <= crate::port::cells_len(budget)) && (rd_holds_float_on(placed, ix, owner, page) == 1))))))) {
+                        let y0: i32 = rd_push_probe_y(frags, placed, boxes, kids, facts, model, ix, owner, page - 1);
+                        let pf: i32 = rd_fp_at(placed, pp, rd_fp_frag());
+                        let pw: i32 = fr_at(frags, pf, ff_inline_size()) - (bm_at(model, para, bm_edges_inline_start()) + bm_at(model, para, bm_edges_inline_end()));
+                        let bsize: i32 = fr_at(frags, rd_fp_at(placed, bp, rd_fp_frag()), ff_block_size());
+                        // And it could fit there at that width (`rd-rows-saving`).
+                        if (y0 > 0) && ((y0 < crate::port::cells_at(budget, page - 1)) && (((y0 + bsize) - rd_rows_saving(heights, lines, bands, para, pw)) <= crate::port::cells_at(budget, page - 1))) {
+                            let y: i32 = y0 + (rd_fp_at(placed, pp, rd_fp_block()) - rd_fp_at(placed, bp, rd_fp_block()));
+                            let mut pbfc: i32 = para;
                             if af_at(facts, para, af_bfc()) == 0 {
                                 pbfc = rd_bfc_of(ix, facts, para);
                             }
                             crate::port::cells_drop(rows, 0);
-                            rd_para_bands_on(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, page, y, pbfc, ix, rows);
-                            // Rows in paragraph (rank) order, as `rd-bands-merge` reads them.
-                            if (rd_bands_count(rows) > 0) && (bx_rank(boxes, para) > last_rank) {
-                                crate::port::cells_append(out, rows, 0, crate::port::cells_len(rows));
-                                last_rank = bx_rank(boxes, para);
+                            rd_para_bands_on(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, page - 1, y, pbfc, ix, rows);
+                            if rd_bands_count(rows) == 0 {
+                                crate::port::cells_push(out, para);
+                                crate::port::cells_push(out, owner);
                                 got += 1;
                             }
                         }
@@ -7997,7 +8176,8 @@ pub fn rd_push_probe_rows(frags: &mut crate::port::Cells, placed: &mut crate::po
                 }
             }
         }
-        c += 1;
+        last = para;
+        r += 1;
     }
     return got;
 }
@@ -8016,8 +8196,10 @@ pub fn rd_widow_probe_bands(frags: &mut crate::port::Cells, placed: &mut crate::
         return 0;
     }
     let push: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let adrop: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let nsplit: i32 = rd_widow_probes(frags, placed, lines, heights, model, brk, room, windows, probed, probes);
     let mut npush: i32 = 0;
+    let mut navoid: i32 = 0;
     // D1994: the whole push's probe on the frame path only (`widths`
     // is its frames' content widths): flow 0's page-local fit lays the
     // paragraph against its page's floats where it is refused, and on
@@ -8026,7 +8208,11 @@ pub fn rd_widow_probe_bands(frags: &mut crate::port::Cells, placed: &mut crate::
     if crate::port::cells_len(widths) > 0 {
         npush = rd_push_probe_rows(frags, placed, boxes, kids, facts, model, lines, heights, brk, windows, shapes, shix, room, probed, bands, push);
     }
-    if (nsplit == 0) && (npush == 0) {
+    // D2001: and an avoid box pushed whole, its paragraphs' rows dropped.
+    if crate::port::cells_len(widths) > 0 {
+        navoid = rd_avoid_probe_drops(frags, placed, boxes, kids, facts, model, lines, heights, brk, windows, shapes, shix, room, probed, bands, adrop);
+    }
+    if (nsplit == 0) && ((npush == 0) && (navoid == 0)) {
         return 0;
     }
     let probe_bands: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -8054,6 +8240,31 @@ pub fn rd_widow_probe_bands(frags: &mut crate::port::Cells, placed: &mut crate::
         }
         rd_bands_merge(boxes, probe_bands, push, pmerged);
         crate::port::cells_swap(probe_bands, pmerged);
+    }
+    if navoid > 0 {
+        let kept: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut r: i32 = 0;
+        let mut d: i32 = 0;
+        while d < crate::port::cells_len(adrop) {
+            crate::port::cells_set(probed, crate::port::cells_at(adrop, d), 1);
+            d += 1;
+        }
+        while r < rd_bands_count(probe_bands) {
+            let p: i32 = rd_bands_at(probe_bands, r, rd_bands_para());
+            let mut drop: i32 = 0;
+            d = 0;
+            while d < crate::port::cells_len(adrop) {
+                if crate::port::cells_at(adrop, d) == p {
+                    drop = 1;
+                }
+                d += 2;
+            }
+            if drop == 0 {
+                rd_bh_push_row(probe_bands, r, kept);
+            }
+            r += 1;
+        }
+        crate::port::cells_swap(probe_bands, kept);
     }
     if rd_bands_same(probe_bands, bands) == 0 {
         crate::port::cells_swap(bands, probe_bands);

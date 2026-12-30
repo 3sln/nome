@@ -225,6 +225,8 @@
 ;; 131072 kept paddings (`bm-bb-kept`, which was 8192: a kept box read as a
 ;; `horizontal-tb` flow root, a kept `vertical-lr` root became `sideways-lr`
 ;; by the carry, a `sideways-*` root read as kept).
+;; D1999: 262144 a rendered legend whose block margins `fl-resolve` wrote
+;; (`bm-set-legend`).
 (defn ^:pub ^I32 bm-border-box [] (return 14))
 ;; AND THE LENGTH A `calc()` ADDS TO A PERCENTAGE INLINE SIZE (D906):
 ;; `calc(100% - 20px)` is the percentage in `bm-inline-pct` and -20px here, so
@@ -738,6 +740,22 @@
   (if (< box 0) (return -1))
   (if (>= box (bm-count model)) (return -1))
   (return (- (quot (bit-and (cells-at model (+ (* box (bm-stride)) (bm-border-box))) 57344) 8192) 1)))
+
+;; D1999: AND BIT 262144, A RENDERED LEGEND (HTML rendering 15.3.12) whose
+;; block margins `fl-resolve` (`nome.formlayout`) wrote so that it straddles
+;; its fieldset's block-start border. The pass runs after the raw model is
+;; taken, so a frame (`fg-restore`, `nome.flowpage`) keeps the source's two
+;; block margins of a marked box, as it keeps the clamp marks (D1927).
+(defn ^:pub ^I32 bm-set-legend [^:mut ^Cells model ^I32 box]
+  (if (< box 0) (return 0))
+  (if (>= box (bm-count model)) (return 0))
+  (let [^I32 at (+ (* box (bm-stride)) (bm-border-box))
+        ^I32 flags (cells-at model at)]
+    (if (== (bit-and flags 262144) 0)
+      (cells-set model at (+ flags 262144))))
+  (return 0))
+
+(defn ^:pub ^I32 bm-legend-bit [] (return 262144))
 
 (defn ^I32 bm-less-edges [^I32 v ^I32 edges]
   (comment "A border-box length as a content-box one: less the edges, never")

@@ -7,14 +7,10 @@
 # percentage row gap agree (invoice-bootstrap, invoice-flex-header,
 # layoutmathinput/values); D1927 17 of the 20 line clamps (the frame model
 # keeps the text pass's clamp marks); the other 3 paint alike and differ in
-# their font subsets only.
+# their font subsets only. D1999 the six fieldsets' legends (a frame keeps
+# the legend's block margins, `fg-legend-keeps`); EW5 still refuses them
+# (`eb-flow`).
 test/wpt/css/css-overflow/line-clamp/line-clamp-auto-015.html	a line clamp: painted alike since D1927, the font subset not (flow 0 embeds the glyphs of the lines a clamp by height hides; eb-flow)
 test/wpt/css/css-overflow/line-clamp/line-clamp-auto-045.html	a line clamp: painted alike since D1927, the font subset not (flow 0 embeds the glyphs of the lines a clamp by height hides; eb-flow)
 test/wpt/css/css-overflow/line-clamp/line-clamp-with-floats-006.html	a line clamp beside a float: painted alike since D1927, the font subset's ToUnicode order not (eb-flow)
-test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-027-ref.html	a legend (eb-flow, D1897)
-test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-027.html	a legend (eb-flow, D1897); its line clamp agrees since D1927
-test/acceptance/forminput/case-35.html	a fieldset and its legend (eb-flow, D1897)
-test/acceptance/forminput/case-42.html	a fieldset and its legend (eb-flow, D1897)
-test/chromediff/form-application.html	a fieldset and its legend (eb-flow, D1897)
-test/chromediff/repro/legend-select-width.html	a fieldset and its legend (eb-flow, D1897)
 test/wpt/css/css-break/root-margin-001-print.html	the root's block-start margin (eb-flow, D1897)

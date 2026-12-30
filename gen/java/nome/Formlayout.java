@@ -62,6 +62,7 @@ final class Formlayout {
                 int me = Usedlen.ulEdge(t, rows, lens, el, Usedlen.ulMargin(), Wm.lgBlockEnd(), 0, dir);
                 Port.cellsSet(model, address + Blocklayout.bmMarginBlockStart(), ms - top);
                 Port.cellsSet(model, address + Blocklayout.bmMarginBlockEnd(), me + (top - border));
+                Blocklayout.bmSetLegend(model, legend);
                 if (Sizing.szIsAuto(Usedlen.ulSize(t, rows, lens, el, Usedlen.ulWidth())) == 1) {
                     int low = Port.cellsAt(intr, (legend * Intrinsic.inStride()) + Intrinsic.inMin());
                     int high = Port.cellsAt(intr, (legend * Intrinsic.inStride()) + Intrinsic.inMax());

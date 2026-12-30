@@ -7857,6 +7857,106 @@ internal static class Round {
         RdBhCopy(grown, pins);
         return RdBandsCount(@out);
     }
+    public static int RdPushProbeY(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells ix, int para, int page) {
+        int child = para;
+        int pos = 0;
+        int neg = 0;
+        int extra = 0;
+        int m = Blocklayout.BlMargin(Blocklayout.BmAt(model, para, Blocklayout.BmMarginBlockStart()));
+        if (m > pos) {
+            pos = m;
+        }
+        if (m < neg) {
+            neg = m;
+        }
+        while (child >= 0) {
+            int parent = RdBixParent(ix, child);
+            int k = -1;
+            int j = 0;
+            if (parent < 0) {
+                return -1;
+            }
+            while (j < Boxtree.BxAt(boxes, parent, Boxtree.BfCount())) {
+                if (Boxtree.BxKid(boxes, kids, parent, j) == child) {
+                    k = j;
+                }
+                j += 1;
+            }
+            if (k < 0) {
+                return -1;
+            }
+            j = k - 1;
+            while (j >= 0) {
+                int s = Boxtree.BxKid(boxes, kids, parent, j);
+                if (RdIsFloat(facts, model, s) == 1) {
+                    return -1;
+                }
+                if (Adjoin.AfAt(facts, s, Adjoin.AfFlow()) != 1) {
+                    j -= 1;
+                } else {
+                    int plast = RdBixPlacedHi(ix, s) - 1;
+                    if (plast < RdBixPlacedLo(ix, s)) {
+                        return -1;
+                    }
+                    int sp = RdBixPlaced(ix, plast);
+                    int sf = RdFpAt(placed, sp, RdFpFrag());
+                    int size = Fragment.FrAt(frags, sf, Fragment.FfBlockSize());
+                    int me = Blocklayout.BlMargin(Blocklayout.BmAt(model, s, Blocklayout.BmMarginBlockEnd()));
+                    if ((RdFpAt(placed, sp, RdFpPage()) != page) || (Fragment.FrIsComplete(frags, sf) == 0)) {
+                        return -1;
+                    }
+                    if (me > pos) {
+                        pos = me;
+                    }
+                    if (me < neg) {
+                        neg = me;
+                    }
+                    if ((size == 0) && ((Blocklayout.BmAt(model, s, Blocklayout.BmEdgesBlockStart()) == 0) && (Blocklayout.BmAt(model, s, Blocklayout.BmEdgesBlockEnd()) == 0))) {
+                        int ms = Blocklayout.BlMargin(Blocklayout.BmAt(model, s, Blocklayout.BmMarginBlockStart()));
+                        if (ms > pos) {
+                            pos = ms;
+                        }
+                        if (ms < neg) {
+                            neg = ms;
+                        }
+                        j -= 1;
+                    } else {
+                        return (RdFpAt(placed, sp, RdFpBlock()) + size) + ((pos + neg) + extra);
+                    }
+                }
+            }
+            // The container's first in-flow child: climb where the container
+            // was pushed with it.
+            if (Adjoin.AfAt(facts, parent, Adjoin.AfBfc()) == 1) {
+                return -1;
+            }
+            if (Adjoin.AfAt(facts, parent, Adjoin.AfRoot()) == 1) {
+                return -1;
+            }
+            int cp = RdBixFirst(ix, parent);
+            if (cp < 0) {
+                return -1;
+            }
+            if ((RdFpAt(placed, cp, RdFpPage()) != (page + 1)) || (RdFpAt(placed, cp, RdFpBlock()) != 0)) {
+                return -1;
+            }
+            int pe = Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesBlockStart());
+            int pm = Blocklayout.BlMargin(Blocklayout.BmAt(model, parent, Blocklayout.BmMarginBlockStart()));
+            if (pe > 0) {
+                extra += (pos + neg) + pe;
+                pos = 0;
+                neg = 0;
+            }
+            if (pm > pos) {
+                pos = pm;
+            }
+            if (pm < neg) {
+                neg = pm;
+            }
+            child = parent;
+        }
+        return -1;
+    }
     public static int RdPushProbeRows(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells windows, Port.Cells shapes, Port.Cells shix, Port.Cells budget, Port.Cells probed, Port.Cells bands, Port.Cells @out) {
         Port.CellsDrop(@out, 0);
         int n = RdFpCount(placed);
@@ -7901,62 +8001,141 @@ internal static class Round {
             int para = Port.CellsAt(cand, c);
             int pp = RdBixFirst(ix, para);
             int parent = RdBixParent(ix, para);
-            int prev = -1;
             if ((Port.CellsAt(has, para) == 0) && ((pp >= 0) && (parent >= 0))) {
-                int nk = Boxtree.BxAt(boxes, parent, Boxtree.BfCount());
-                int k = 0;
-                while (k < nk) {
-                    if (Boxtree.BxKid(boxes, kids, parent, k) == para) {
-                        if (k > 0) {
-                            prev = Boxtree.BxKid(boxes, kids, parent, k - 1);
+                int page = RdFpAt(placed, pp, RdFpPage()) - 1;
+                int pbfc = para;
+                int y = RdPushProbeY(frags, placed, boxes, kids, facts, model, ix, para, page);
+                // WIDOWS ONLY: at its present lines, as many as fit there
+                // meet `orphans` and leave fewer than `widows`. Lines narrowed
+                // beside a float are more lines in the same room, so only a
+                // widow can be met by them; a paragraph that fits whole, or
+                // whose orphans refuse, was not pushed by its widows.
+                if ((y > 0) && ((page < Port.CellsLen(budget)) && (y < Port.CellsAt(budget, page)))) {
+                    int total = Blocklayout.BlLineCount(lines, para);
+                    int fits = Blocklayout.BlLinesFit(heights, Blocklayout.BlLineFirst(lines, para), Port.CellsAt(budget, page) - (y + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesBlockStart())), 0, total);
+                    if ((fits < total) && ((fits >= Blocklayout.BlBreakAt(brk, para, Blocklayout.BlOrphans())) && ((total - fits) < Blocklayout.BlBreakAt(brk, para, Blocklayout.BlWidows())))) {
+                        if (Adjoin.AfAt(facts, para, Adjoin.AfBfc()) == 0) {
+                            pbfc = RdBfcOf(ix, facts, para);
+                        }
+                        Port.CellsDrop(rows, 0);
+                        RdParaBandsOn(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, page, y, pbfc, ix, rows);
+                        // Rows in paragraph (rank) order, as `rd-bands-merge` reads them.
+                        if ((RdBandsCount(rows) > 0) && (Boxtree.BxRank(boxes, para) > lastRank)) {
+                            Port.CellsAppend(@out, rows, 0, Port.CellsLen(rows));
+                            lastRank = Boxtree.BxRank(boxes, para);
+                            got += 1;
                         }
                     }
-                    k += 1;
                 }
             }
-            if ((prev >= 0) && (RdIsFloat(facts, model, prev) == 0)) {
-                int page = RdFpAt(placed, pp, RdFpPage()) - 1;
-                int plast = RdBixPlacedHi(ix, prev) - 1;
-                if (plast >= RdBixPlacedLo(ix, prev)) {
-                    int sp = RdBixPlaced(ix, plast);
-                    int sf = RdFpAt(placed, sp, RdFpFrag());
-                    if ((RdFpAt(placed, sp, RdFpPage()) == page) && (Fragment.FrIsComplete(frags, sf) == 1)) {
-                        int a = Blocklayout.BlMargin(Blocklayout.BmAt(model, prev, Blocklayout.BmMarginBlockEnd()));
-                        int b = Blocklayout.BlMargin(Blocklayout.BmAt(model, para, Blocklayout.BmMarginBlockStart()));
-                        int pos = 0;
-                        int neg = 0;
-                        int pbfc = para;
-                        if (a > pos) {
-                            pos = a;
+            c += 1;
+        }
+        return got;
+    }
+    internal static int RdHoldsFloatOn(Port.Cells placed, Port.Cells ix, int owner, int page) {
+        int m = RdBixFloatsLo(ix, page);
+        int hi = RdBixFloatsHi(ix, page);
+        while (m < hi) {
+            int fq = RdBixFloat(ix, m);
+            int fb = RdFpAt(placed, fq, RdFpBox());
+            int b = RdBixParent(ix, fb);
+            while (b >= 0) {
+                if (b == owner) {
+                    return 1;
+                }
+                b = RdBixParent(ix, b);
+            }
+            m += 1;
+        }
+        return 0;
+    }
+    internal static int RdRowsSaving(Port.Cells heights, Port.Cells lines, Port.Cells bands, int para, int pw) {
+        // D2001: how much shorter `para` could be at its content box's full
+        // width `pw` than beside its rows in `bands`: each line its rows
+        // overlap, its height times the widest row's share of the width. An
+        // estimate (text does not reflow in proportion), used only to skip a
+        // probe that cannot fit.
+        if (pw <= 0) {
+            return 0;
+        }
+        int n = Blocklayout.BlLineCount(lines, para);
+        int first = Blocklayout.BlLineFirst(lines, para);
+        int i = 0;
+        int top = 0;
+        int save = 0;
+        while (i < n) {
+            int h = Blocklayout.BlLineHeightAt(heights, first, i);
+            int occ = 0;
+            int r = 0;
+            while (r < RdBandsCount(bands)) {
+                if (RdBandsAt(bands, r, RdBandsPara()) == para) {
+                    if ((RdBandsAt(bands, r, RdBandsBlockStart()) < (top + h)) && (RdBandsAt(bands, r, RdBandsBlockEnd()) > top)) {
+                        int a = RdBandsAt(bands, r, RdBandsInlineStart());
+                        int b = RdBandsAt(bands, r, RdBandsInlineEnd());
+                        if (a < 0) {
+                            a = 0;
                         }
-                        if (b > pos) {
-                            pos = b;
+                        if (b > pw) {
+                            b = pw;
                         }
-                        if (a < neg) {
-                            neg = a;
+                        if ((b - a) > occ) {
+                            occ = b - a;
                         }
-                        if (b < neg) {
-                            neg = b;
-                        }
-                        int y = (RdFpAt(placed, sp, RdFpBlock()) + Fragment.FrAt(frags, sf, Fragment.FfBlockSize())) + (pos + neg);
-                        // WIDOWS ONLY: at its present lines, as many as fit there
-                        // meet `orphans` and leave fewer than `widows`. Lines narrowed
-                        // beside a float are more lines in the same room, so only a
-                        // widow can be met by them; a paragraph that fits whole, or
-                        // whose orphans refuse, was not pushed by its widows.
-                        if ((y > 0) && ((page < Port.CellsLen(budget)) && (y < Port.CellsAt(budget, page)))) {
-                            int total = Blocklayout.BlLineCount(lines, para);
-                            int fits = Blocklayout.BlLinesFit(heights, Blocklayout.BlLineFirst(lines, para), Port.CellsAt(budget, page) - (y + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesBlockStart())), 0, total);
-                            if ((fits < total) && ((fits >= Blocklayout.BlBreakAt(brk, para, Blocklayout.BlOrphans())) && ((total - fits) < Blocklayout.BlBreakAt(brk, para, Blocklayout.BlWidows())))) {
+                    }
+                }
+                r += 1;
+            }
+            save += (h * occ) / pw;
+            top += h;
+            i += 1;
+        }
+        return save;
+    }
+    public static int RdAvoidProbeDrops(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells windows, Port.Cells shapes, Port.Cells shix, Port.Cells budget, Port.Cells probed, Port.Cells bands, Port.Cells @out) {
+        Port.CellsDrop(@out, 0);
+        if (RdBandsCount(bands) == 0) {
+            return 0;
+        }
+        Port.Cells ix = Port.NewCells();
+        Port.Cells rows = Port.NewCells();
+        int r = 0;
+        int last = -1;
+        int got = 0;
+        RdBandIndex(boxes, kids, facts, model, placed, ix);
+        while (r < RdBandsCount(bands)) {
+            int para = RdBandsAt(bands, r, RdBandsPara());
+            if ((para != last) && ((para >= Port.CellsLen(probed)) || (Port.CellsAt(probed, para) == 0))) {
+                int pp = RdBixFirst(ix, para);
+                int b = RdBixParent(ix, para);
+                int owner = -1;
+                while ((b >= 0) && (owner < 0)) {
+                    if (Breaks.BkAvoids(Blocklayout.BlBreakAt(brk, b, Blocklayout.BlInside()), Breaks.BkTypePage()) == 1) {
+                        owner = b;
+                    } else {
+                        b = RdBixParent(ix, b);
+                    }
+                }
+                if ((owner >= 0) && (pp >= 0)) {
+                    int bp = RdBixFirst(ix, owner);
+                    if (bp >= 0) {
+                        int page = RdFpAt(placed, bp, RdFpPage());
+                        if ((page > 0) && ((RdFpAt(placed, bp, RdFpBlock()) == 0) && ((RdFpAt(placed, pp, RdFpPage()) == page) && (((RdBixPlacedHi(ix, owner) - RdBixPlacedLo(ix, owner)) == 1) && ((Fragment.FrIsComplete(frags, RdFpAt(placed, bp, RdFpFrag())) == 1) && (((owner >= Port.CellsLen(probed)) || (Port.CellsAt(probed, owner) == 0)) && ((page <= Port.CellsLen(budget)) && (RdHoldsFloatOn(placed, ix, owner, page) == 1)))))))) {
+                            int y0 = RdPushProbeY(frags, placed, boxes, kids, facts, model, ix, owner, page - 1);
+                            int pf = RdFpAt(placed, pp, RdFpFrag());
+                            int pw = Fragment.FrAt(frags, pf, Fragment.FfInlineSize()) - (Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineEnd()));
+                            int bsize = Fragment.FrAt(frags, RdFpAt(placed, bp, RdFpFrag()), Fragment.FfBlockSize());
+                            // And it could fit there at that width (`rd-rows-saving`).
+                            if ((y0 > 0) && ((y0 < Port.CellsAt(budget, page - 1)) && (((y0 + bsize) - RdRowsSaving(heights, lines, bands, para, pw)) <= Port.CellsAt(budget, page - 1)))) {
+                                int y = y0 + (RdFpAt(placed, pp, RdFpBlock()) - RdFpAt(placed, bp, RdFpBlock()));
+                                int pbfc = para;
                                 if (Adjoin.AfAt(facts, para, Adjoin.AfBfc()) == 0) {
                                     pbfc = RdBfcOf(ix, facts, para);
                                 }
                                 Port.CellsDrop(rows, 0);
-                                RdParaBandsOn(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, page, y, pbfc, ix, rows);
-                                // Rows in paragraph (rank) order, as `rd-bands-merge` reads them.
-                                if ((RdBandsCount(rows) > 0) && (Boxtree.BxRank(boxes, para) > lastRank)) {
-                                    Port.CellsAppend(@out, rows, 0, Port.CellsLen(rows));
-                                    lastRank = Boxtree.BxRank(boxes, para);
+                                RdParaBandsOn(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, page - 1, y, pbfc, ix, rows);
+                                if (RdBandsCount(rows) == 0) {
+                                    Port.CellsPush(@out, para);
+                                    Port.CellsPush(@out, owner);
                                     got += 1;
                                 }
                             }
@@ -7964,7 +8143,8 @@ internal static class Round {
                     }
                 }
             }
-            c += 1;
+            last = para;
+            r += 1;
         }
         return got;
     }
@@ -7983,8 +8163,10 @@ internal static class Round {
             return 0;
         }
         Port.Cells push = Port.NewCells();
+        Port.Cells adrop = Port.NewCells();
         int nsplit = RdWidowProbes(frags, placed, lines, heights, model, brk, room, windows, probed, probes);
         int npush = 0;
+        int navoid = 0;
         // D1994: the whole push's probe on the frame path only (`widths`
         // is its frames' content widths): flow 0's page-local fit lays the
         // paragraph against its page's floats where it is refused, and on
@@ -7993,7 +8175,11 @@ internal static class Round {
         if (Port.CellsLen(widths) > 0) {
             npush = RdPushProbeRows(frags, placed, boxes, kids, facts, model, lines, heights, brk, windows, shapes, shix, room, probed, bands, push);
         }
-        if ((nsplit == 0) && (npush == 0)) {
+        // D2001: and an avoid box pushed whole, its paragraphs' rows dropped.
+        if (Port.CellsLen(widths) > 0) {
+            navoid = RdAvoidProbeDrops(frags, placed, boxes, kids, facts, model, lines, heights, brk, windows, shapes, shix, room, probed, bands, adrop);
+        }
+        if ((nsplit == 0) && ((npush == 0) && (navoid == 0))) {
             return 0;
         }
         Port.Cells probeBands = Port.NewCells();
@@ -8021,6 +8207,31 @@ internal static class Round {
             }
             RdBandsMerge(boxes, probeBands, push, pmerged);
             Port.CellsSwap(probeBands, pmerged);
+        }
+        if (navoid > 0) {
+            Port.Cells kept = Port.NewCells();
+            int r = 0;
+            int d = 0;
+            while (d < Port.CellsLen(adrop)) {
+                Port.CellsSet(probed, Port.CellsAt(adrop, d), 1);
+                d += 1;
+            }
+            while (r < RdBandsCount(probeBands)) {
+                int p = RdBandsAt(probeBands, r, RdBandsPara());
+                int drop = 0;
+                d = 0;
+                while (d < Port.CellsLen(adrop)) {
+                    if (Port.CellsAt(adrop, d) == p) {
+                        drop = 1;
+                    }
+                    d += 2;
+                }
+                if (drop == 0) {
+                    RdBhPushRow(probeBands, r, kept);
+                }
+                r += 1;
+            }
+            Port.CellsSwap(probeBands, kept);
         }
         if (RdBandsSame(probeBands, bands) == 0) {
             Port.CellsSwap(bands, probeBands);

@@ -3439,13 +3439,24 @@ fit relaxes the first changed paragraph and reads the rest again after its
 refit (D1676), and this is the same answer without a cycle a relaxation.
 At a fixpoint the frame path also PROBES A PARAGRAPH PUSHED WHOLE
 BY ITS WIDOWS (D1994): one whose first placement starts its page, whose
-previous sibling's last placement is complete on the page before, and
+earlier siblings' last placements are complete on the page before, and
 whose present lines meet `orphans` there but leave fewer than `widows`, is
-given the float rows it would have where that sibling ended. The next round
-breaks it against them, so lines narrowed beside the float it left can meet
-`widows` there (css-break-3 4.4 takes the later break). If they do not, it
-moves whole again, its rows are none again, and the loop settles where it
-was. The probe shares D1967's widow probe's one run.
+given the float rows it would have where it would have started there: the
+last earlier in-flow box with a border box, past empty boxes whose margins
+collapse through them, plus every margin adjoining between (CSS 2.1 8.3.1;
+D2000), or, for a container's first child, the same of a container pushed
+with it (no formatting context; its start border and padding between). The
+next round breaks it against them, so lines narrowed beside the float it
+left can meet `widows` there (css-break-3 4.4 takes the later break). If
+they do not, it moves whole again, its rows are none again, and the loop
+settles where it was. And it PROBES AN AVOID BOX PUSHED WHOLE (D2001): a
+paragraph with float rows whose nearest `break-inside: avoid` ancestor starts
+its page at the top, is placed there once and complete, carries a float of
+its own on that page and could have started on the page before, where the
+paragraph has no rows, has its rows dropped; the next round lays it out at
+the earlier page's width, and if the box still does not fit it moves again
+and its float's rows come back. The probes share D1967's widow probe's one
+run.
 A frame restores each box's style inputs from the raw model, but not what
 the passes after that model own: a table cell's inline size is the table's
 (css-tables-3 3.10.2: forced to the columns it spans; D1926, a `border-box`
@@ -3453,8 +3464,9 @@ cell kept its column's width on the frame too), a flex or grid item's inline
 size is the flex or grid pass's on a frame that does not size the tracks
 again (css-flexbox-1 9.7; D1926), a percentage gap is of the
 content box even before a `border-box` height is converted (css-align-3
-8.1; D1926), and the text pass's line-clamp marks are kept (css-overflow-4
-5.3.1; D1927).
+8.1; D1926), the text pass's line-clamp marks are kept (css-overflow-4
+5.3.1; D1927), and so are a rendered legend's block margins, which
+straddle its fieldset's block-start border (HTML rendering 15.3.12; D1999).
 A round whose cycle ADDS A PIN starts the state history again, as a
 relaxation does (D1921): a cycle whose union is one member's rows pins the
 paragraph to that member's bands at once, so the round's state was that
