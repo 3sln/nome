@@ -5814,3 +5814,168 @@ Locally all of these were green:
 * A `--loop` input whose windows read two entries for one glyph, so that
   `plain` is load-bearing in the oracle (the csharp-plain survivor).
 * EW10 (the resident's preparation) applies to all four hosts now.
+
+## 41. EW2's byte screen takes a cell's structural pseudo-classes (D1972)
+
+Until D1972, EW2's byte screen (`pl-safe-in` in `kin/pull.kin`) refused
+every tag that starts `:first`, `:last`, `:only` or `:nth`, except the two
+exact strings `:nth-child(even)` and `:nth-child(odd)`. A ledger with a
+column rule such as `td:nth-child(11) { width: 18.5mm }` therefore rendered
+whole. D1950 met it (stress-financial §19.6): a 100,000-page ledger with that
+rule was stopped at 646 s of CPU and 6.4 GB RSS.
+
+### 41.1 Why the row parity was already safe
+
+A byte-row window is head + rows + tail, and the rows are a run of the
+document's rows behind the predecessors the window carries. `pl-advance`
+commits a window by dropping `used - carry` rows, with `carry = 2 - (used
+mod 2)`, so it always drops an even number. Its comment says so ("or two so
+that the discarded prefix has even length (zebra)"). A row's place in its
+window's `tbody` therefore has the parity of its place in the document,
+and `tr:nth-child(even|odd)` matches the same rows in a window as in the
+whole document. D1972 keeps this unchanged. Only the two exact parity
+strings are taken for a row. Any other An+B on a row would need its period
+to divide every drop, which nothing guarantees.
+
+### 41.2 Why a cell's place is safe
+
+Each row's bytes reach the window as they are, or for a one-shot source are
+replayed field for field (`pl-values` / `pl-replay`). So a cell's
+siblings in a window are the same cells as in the whole document. The head
+holds the `thead`, `tfoot`, `colgroup` and their cells, and it is the same
+bytes in every window. That makes these the same in every window: a `td`,
+`th` or `col` compound's `:first-child`, `:last-child` and `:only-child`;
+their `-of-type` forms; `:nth-child()`, `:nth-last-child()`,
+`:nth-of-type()` and `:nth-last-of-type()`; and an `of S` whose S is
+matched against the cell's siblings, which are cells. A row's place is not
+the same, so a pseudo-class whose compound may be a row's must refuse.
+
+### 41.3 The grammar the screen takes
+
+At each `:first`, `:last`, `:only` or `:nth` the screen takes the
+pseudo-class (`pl-cell-pseudo`) only when all of the following hold:
+
+* **The compound is a cell's** (`pl-cell-type`). Scanning back over name
+  bytes, `.`, `#` and `:` must reach white space, `>`, `+`, `~`, `,`, `{`
+  or `}`. The compound must then start with the whole type selector `td`,
+  `th` or `col`, so not `thead` or `tdx`.
+* **The name is one of the ten** (`first-child`, `last-child`,
+  `only-child`, `first-of-type`, `last-of-type`, `only-of-type`, then
+  `nth-child(`, `nth-last-child(`, `nth-of-type(`, `nth-last-of-type(`).
+  A non-functional name must not run on into a longer name. That excludes
+  `:first-letter` and `:first-childx`.
+* **The argument closes before the range ends** (`pl-cell-args`). It is an
+  An+B written in digits, `n`, signs, white space and the letters of `even`
+  and `odd`, optionally followed by ` of ` and a comma-separated list of
+  names, classes and ids. White space in the list may only sit beside a
+  comma or the closing parenthesis, so the list holds no combinator, no
+  pseudo-class and no attribute.
+
+Everything else refuses as before. That includes `tr:nth-child(3) td`,
+`tr:nth-child(3) > td`, `tbody > :nth-child(2)`, `:first-child`,
+`.n:first-child` (a row may carry the class), `*:first-child`,
+`td:not(:first-child)` (the back scan meets `(`) and
+`td:nth-child(2):last-child` (it meets `)`). It also includes
+`td[x]:first-child`, `td:nth-child(1 of tr td)` and
+`tbody tr:nth-last-child(even)`, whose parity counts from the end.
+`td + td` and `tr > td` were never refused. `+ tr` and `~ tr` still are.
+Matching ignores case, as the frame's does. An invalid argument that the
+screen takes is a parse error in the window and in the whole render alike.
+No decline code or cursor cell is added.
+
+### 41.4 The oracle and mutants
+
+* **The laws** (`kin/pulltest.kin`): 15 admitted and 23 refused
+  documents, each through `pl-document`, in the head, the tail and upper
+  case.
+* **`bb bglazy`'s Go arm** renders the 200-page ledger with
+  `tbody td:nth-child(11), td:last-child, td:first-child + td` red. Forced
+  windowed, it must write at least two windows and equal the whole render.
+  With `tbody tr:nth-child(3) td` red it must write no window and equal the
+  whole render.
+* **`bb bglazy`'s four hosts:** the declared ledger now carries a
+  `td:nth-child(N)` width for every amount column. Each host renders it
+  windowed under a `nodes` bound the whole document breaches. A new
+  `trnth` ledger (`financial.py --css`) must breach the bound at threshold
+  0 on every host, and equal the whole render without it.
+
+The mutants are in §41.6. Measurements are in stress-financial §22.
+
+### 41.5 The whole render the rule exposed (D1973)
+
+Once the declared ledger carried its `td:nth-child(N)` widths, its whole
+render at 10,000 pages took 3,296 s of CPU. D1950's form took 129 s and wrote
+the same file. Windowed it took 129 s. A sample put the time in
+`sibling-index` (`kin/selectors.kin`), under the cascade.
+
+The cause is ST15's sibling memo. It keeps the last four answers to each
+question, taken in turn. A row's `tr:nth-child(even)` and its cells'
+`td:nth-child(N)` ask the same question (all elements, from the start). So
+each row's cells pushed the row before out of the memo, and every row then
+walked back over the rows before it. Its 2,765 G instructions, against
+1,704 G, were memory-bound walks over a 193,000-row `tbody`.
+
+D1973 changes which slot an answer takes:
+
+* a slot holding a sibling of the element (the same parent);
+* else a slot holding a cousin (the same grandparent, another parent), such
+  as an earlier row's cell, which a walk in tree order does not ask about
+  again;
+* only otherwise the next slot in turn.
+
+The values are unchanged, because the memo is a cache. A sibling-only first
+version still lost the row every fourth row: each row's first cell took the
+next slot. An instrumented Go build counted the walk on a 3,000-row ledger
+at 1,171,009 steps before and 55,132 after. A 12,000-row ledger took 407,982
+steps after.
+
+What is left: the cascade matches in ranges of positions, with a fresh memo
+for each (`cw-sheet-match`). So the first row of each range (about 290 rows
+here) walks back to the `tbody`'s start. That is O(rows² / 290) and predates
+D1972: about 6e7 steps at 193,000 rows.
+
+### 41.6 Mutants
+
+Each mutant was baked into the tree, its emit confirmed in `gen/`, then run
+and restored.
+
+* **`row-admitted`** makes `pl-cell-type` accept any compound. It turns the
+  laws RED: 17 refusals fail, among them `tr:nth-child(3) td`, `tbody >
+  :nth-child(2)`, `thead:first-child` and the row's in the tail. In remote
+  `bglazy` (run 52704040142) it is RED twice. The Go arm's row rule wrote 3
+  windows and the wrong bytes (4,029,149 against whole's 4,029,083). The
+  four hosts' `trnth` ledger windowed under the bound and differed from
+  whole. So the refusal is load-bearing: a window renumbers its rows.
+* **`cell-refused`** makes `pl-cell-tag` answer 0. It turns the laws RED: 14
+  admissions fail. In remote `bglazy` (run 52704272377) it is RED twice. The
+  generator `fin-declared` wrote no windows, and the four hosts' `declared`
+  ledgers breached the `nodes` bound in each job form.
+* **`type-prefix`** drops the whole-name check after `td`/`th`/`col`. Laws
+  RED: `thead:first-child`, `tdx:first-child`.
+* **`list-space`** lets white space sit anywhere in an `of` list. Laws RED:
+  `td:nth-child(1 of tr td)`.
+* **`pseudo-suffix`** drops the whole-name check after a non-functional
+  name. Laws RED: `td:first-childx`.
+* **D1973's `no-cousin`** keeps the sibling step but not the cousin step.
+  `dombuildtest` RED: one row forgotten.
+* **D1973's `no-sibling`** goes back to the slots in turn. `dombuildtest`
+  RED: six rows forgotten.
+
+### 41.7 Gates
+
+* **Remote run 52716537140** on dc4a13951 + 151f8b2ff, rebased on
+  e0eaf9088: every gate passed, with no FAIL in any output. The gates were
+  engine, unit, identity, limits, selectors, bglazy, `eagerwin:--loop` (8
+  of 8 groups), `eagerwin:--fuzz`, and the gates `bb ci reach` names for
+  `selectors` (cascade, computed, values, ua, cssparse, driverrows,
+  bg-stream, harnesses, absolute, annot, color, counters, fontface,
+  fontmatch, fontpick, fontrun, imageset, namedpage, pagesel, shape,
+  supports).
+* **The inventory** ([summary](data/d1972/inventory-summary.json)): all
+  1,915 inputs byte-identical against e0eaf9088, and the four hosts agree.
+  No tracked input carries a cell structural pseudo-class that the screen
+  now takes. `bb eagerwin`'s report has 0 of 1,608 tracked inputs passing
+  the byte screen, as before.
+* **Locally green:** `bb unit` (1,950 laws), `bb limits`, `bb api-diff`,
+  `bb eagerwin`, `seams`, `release-check`, `tables`, `gen kin/hello.kin`,
+  `docs --lint` and `research-index`.

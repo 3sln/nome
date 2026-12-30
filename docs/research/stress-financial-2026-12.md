@@ -1968,3 +1968,90 @@ Go, windowed and whole.
   admit it first. The row is here to size the loop on these hosts, not as a
   route anyone runs.
 * The loop costs 1.4-1.6x the whole render's CPU.
+
+## 22. The declared form with per-column `td:nth-child(N)` widths (D1972, D1973, 2026-12-30)
+
+D1950 (§19.6) gave the ten amount columns one shared width. A rule for one
+column needs `td:nth-child(N)`, and EW2's byte screen refused every `:nth`
+except `:nth-child(even)` and `(odd)`. D1972 lets the screen take a cell's
+structural pseudo-classes. A row's stay refused (eager-windows plan note
+§41).
+
+`declared_css` (`bench/stress/financial.py`) now applies D1950's rule per
+column. Each amount column is 17mm, or its own widest body or subtotal
+figure rounded up to 0.5mm. Each gets a `th:nth-child(N), td:nth-child(N)`
+rule, even at 17mm, so every declared ledger exercises the screen's new
+path. The Total row's font is the largest tenth of a point at which every
+total fits its own column.
+
+At 200, 2,000 and 10,000 pages every column is 17mm, as before. The fonts
+(6.9, 6.4, 6.4pt) and padding are unchanged, so the files are D1950's byte
+for byte. At 100,000 pages (not run here) only Var % is wider (18.5mm), and
+the totals must fit 17mm instead of 18.5mm. The Total font then drops from
+6.2pt to 5.7pt and the padding stays 1.4mm.
+
+`financial.py --css RULES` appends rules to the sheet. `bb bglazy` uses it
+for its `tr:nth-child(3)` ledger, which must still decline.
+
+Scripts and raw lines are in [data/d1972](data/d1972/). Each probe ran one
+render at a time with 128-page windows, on a loaded machine (load 9-52).
+
+### 22.1 Measurements (main e0eaf9088 + D1972 + D1973)
+
+| Pages asked | Host | Form | Pages | CPU s | Instr G | Live MiB | Max RSS MiB | Windows | SHA-256 |
+|---:|---|---|---:|---:|---:|---:|---:|---:|---|
+| 200 | Rust | windowed | 259 | 3.6 | 55.5 | 59.0 | 75 | 5 | `19bfdd5fcb7f1932` |
+| 200 | Rust | whole | 259 | 2.9 | 45.4 | 152.9 | 258 | — | `19bfdd5fcb7f1932` |
+| 200 | Go | windowed | 259 | 7.0 | 106.6 | 76.5 | 125 | ✓ | `19bfdd5fcb7f1932` |
+| 200 | Go | whole | 259 | 5.5 | 86.6 | 176.8 | 248 | — | `19bfdd5fcb7f1932` |
+| 2,000 | Rust | windowed | 2,224 | 28.5 | 431.3 | 121.4 | 155 | 35 | `5b69522304e70107` |
+| 2,000 | Rust | whole | 2,224 | 25.9 | 388.6 | 812.7 | 1,082 | — | `5b69522304e70107` |
+| 2,000 | Go | windowed | 2,224 | 52.0 | 821.6 | 161.4 | 227 | ✓ | `5b69522304e70107` |
+| 2,000 | Go | whole | 2,224 | 48.3 | 739.5 | 1,009.5 | 1,385 | — | `5b69522304e70107` |
+| 10,000 | Rust | windowed | 9,994 | 128.8 | 1,925.3 | 265.9 | 323 | 157 | `26ca0ec0c89b10ac` |
+| 10,000 | Rust | whole | 9,994 | 130.3 | 1,753.3 | 3,671.1 | 4,287 | — | `26ca0ec0c89b10ac` |
+| 10,000 | Go | windowed | 9,994 | 241.8 | 3,668.4 | 351.1 | 482 | ✓ | `26ca0ec0c89b10ac` |
+| 10,000 | Go | whole | 9,994 | 226.8 | 3,326.7 | 4,483.9 | 6,131 | — | `26ca0ec0c89b10ac` |
+
+How to read the columns:
+
+* **Live** is Rust's heap plus mapped arenas (`both_peak`) and Go's peak
+  heap.
+* **Windows** is Rust's window samples. Go's probe does not count windows,
+  so its ✓ means "no decline reported, and the live peak a window's". At
+  10,000 pages that peak is 351 MiB against whole's 4,484.
+* **No render declined.** Rust's seam reported `decline=0` on every run,
+  and Go's `ObserveDecline` printed nothing.
+
+**Windowed = whole, Rust = Go.** At each size all four renders write one
+file. These are the files D1950 recorded for the shared-width form
+(`19bfdd5f…`, `5b695223…`, `26ca0ec0c89b10ac…`). The 200- and 2,000-page
+ledgers from main's generator, rendered on this tree, wrote the same files
+(`b200`, `b2000` in measurements-before-d1973.txt).
+
+At 10,000 pages the windowed route holds 266 MiB against whole's 3,671 on
+Rust (13.8x lower) and 351 against 4,484 on Go (12.8x lower). It costs
+1.10x whole's instructions on both hosts. That matches D1950's figures for
+the shared-width form: 1.10x, and 61.6 MiB heap on Rust.
+
+### 22.2 The whole render it exposed
+
+With D1972 alone, the 10,000-page ledger's whole render on Rust took
+3,296.2 s of CPU (2,765.4 G instructions; D1950's form: 128.6 s). It wrote
+the right file. The 2,000-page whole took 114.2 s (now 25.9 s).
+
+The time was in `sibling-index`. ST15's sibling memo gave its four slots in
+turn, so each row's cells' `td:nth-child(N)` answers pushed the row's
+`tr:nth-child(even)` answer out, and every row walked back over all the
+rows before it.
+
+D1973 makes an answer replace a remembered sibling's or cousin's slot
+(plan note §41.5). The 10,000-page whole is back to 130.3 s and 1,753 G
+instructions, and Go's to 226.8 s, against D1950's 218.3 s.
+
+The windowed renders were never affected: a window's `tbody` holds a few
+thousand rows.
+
+The cascade's fresh memo for each range of positions still makes the
+first row of each range walk to the `tbody`'s start. That is about 6e7
+steps at 193,000 rows, and it predates D1972.
