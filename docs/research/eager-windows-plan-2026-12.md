@@ -6027,7 +6027,7 @@ main (16.11px now), and its lines are drawn over the float at x = 0,
 whatever its width: lines inside an `inline-block` (or an absolutely
 positioned box) do not flow around a float the box holds. The same holds in
 a 200px inline-block, with `<span style="float:left">` inside it, and with
-padding. That is a separate bug, recorded in §42.9 and not fixed here.
+padding. That is a separate bug, recorded in §42.10 and not fixed here.
 
 ### 42.4 (p): the fix (D1974)
 
@@ -6169,9 +6169,43 @@ the flows differential, which is the engine row. 10894 and 10787 are not
 `repro` rows for the same reason, and 10819 because fuzzdoc cannot swap
 the face.
 
-MUTANTS_TABLE
+Mutants, each baked into a snapshot and run remotely:
 
-GATES_TEXT
+| Mutant | Result | Run | What caught it |
+|---|---|---|---|
+| `in-sits-beside` answers 0 (D982's fold back) | RED | 52714009069 | engine D1974 `2 / 4 \| 2 / 4 \| 6` |
+| the fold tree's leaf never sets P (`in-ft-leaf`) | RED | 52714244302 | unit `TestTheKeptFoldIsTheWholeFold` (the tree against the whole fold) |
+| `in-sits-beside` without the `auto`-width test | SURVIVED, then RED | 52714484745, 52720427647 | the D982 row's block holds no line; the new row's 50px block with `x`: `215.625 215.625` |
+| `in-sits-beside` without the formatting-context test | RED | 52720973224 | the new row's `flow-root`: `253.125 253.125` |
+| the pin deferral never fires (`<` for `>`) | RED | 52727379554 | engine D1975 `pins 1 relaxed 1 equal false` |
+| (withdrawn code) one relaxation a step off | RED | 52715010818 | its 10894 row, `relaxed 9` |
+| (first version) the deferral off beside one relaxation a step | SURVIVED | 52714778033 | none: one relaxation a step covered it; that version was withdrawn |
+
+`eagerwin:--fuzz` passed on every mutant run that included it.
+
+Gates. Final run 52726765745, on the branch's code rebased onto 6258fe139
+(the base): `engine`, `unit`, `identity`, `limits`, `floats`, `tables`,
+`fragmentainer`, `pagefloat`, `harnesses`, every `eagerwin:--loop` group,
+`eagerwin:--fuzz`, `driver`, `check`, `fragassert`, `driverboxtree`,
+`driverrows`, `bg-stream`, `bglazy`, `cascade`, `computed`, `shape`,
+`positioned` and `multicol` all PASS. The inventory
+([summary](data/d1974/inventory-summary.json)) has 1915 inputs, 0 changed,
+and the four hosts agree. No tracked input has a shrink-to-fit box holding
+a float and an in-flow child beside it, and none has a band cycle that
+relaxes a paragraph and pins a later one. An earlier run on e0eaf9088
+(52713487784, with one relaxation a step) was 1915 / 0 too, and every gate
+passed but `driver` (the rounds limit on `threads-doc --text 200`, §42.7).
+Locally on the final code: `bb unit` (1,948 laws), `bb engine` (7,953
+rows), `bb limits`, `bb api-diff`, `seams`, `release-check`, `tables`,
+`gen kin/hello.kin`, `docs --lint`.
+
+The hunt `eagerwin:--fuzz:--seeds:500:--from:50000` on the final code (run
+52725464899): 1 failure, 50270, `a resumed window did not reach its token
+(reason 9)` on Go and Rust. That is (h)/(o)'s class, and main (e0eaf9088)
+fails the same seed locally. 105 seeds were windowed, 54 went through EW2's
+bytes, and 10 whole renders reached the rounds limit (not judged). The run
+on the first version (52715083945) gave the same failure and 11 at the
+limit.
 
 ### 42.10 Left
 
