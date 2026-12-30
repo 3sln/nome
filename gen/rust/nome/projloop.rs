@@ -2935,6 +2935,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let relaxed: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let probed: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut probe_changed: i32 = 0;
+    let mut probe_base: i32 = 0;
     let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let frame_cycles: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let origins: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -3520,6 +3521,19 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         if probe_changed == 1 {
             rd_bands_begin(hist, hix);
         }
+        // D1967: ONE PROBE A RUN, WITH ITS OWN ROUNDS. Every box counts as
+        // probed after it, so a later fixpoint settles. The probe is taken
+        // at a fixpoint the loop would have settled on, and the layout it
+        // starts is a new round map's, so the rounds limit counts from it
+        // (`probe-base`): a document that settled in seven rounds
+        // still has its budget for the probe's two or three (fuzz seeds
+        // 40016, 40039, 40241: rounds 9-10). A run is still bounded,
+        // by twice the limit.
+        if probe_changed == 1 {
+            crate::port::cells_drop(probed, 0);
+            crate::port::cells_fill(probed, bx_count(boxes), 1);
+            probe_base = rounds;
+        }
         rd_bands_step_x(boxes, bands, hist, hix, pins, next, frame_cycles, brk, relaxed);
         // D1967: and so does a widow probe that changed the bands.
         if ((crate::port::cells_len(relaxed) > relaxed0) || (crate::port::cells_len(pins) > pins0)) || (probe_changed == 1) {
@@ -3606,12 +3620,13 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // return its last layout with a different round's state.
         // D1956: in a window, a decline (`pl-rounds-window`), not the
         // render's error: the whole path lays the document out again.
-        if ((going == 1) && (rounds >= max_rounds)) && (crate::port::cells_len(cursor_state) > 0) {
+        // D1967: the budget counts from a widow probe (`probe-base`).
+        if ((going == 1) && ((rounds - probe_base) >= max_rounds)) && (crate::port::cells_len(cursor_state) > 0) {
             crate::port::cells_set(cursor_state, 8, pl_rounds_window());
             xp_end(nodes, text, xsave);
             return 0;
         }
-        if (going == 1) && (rounds >= max_rounds) {
+        if (going == 1) && ((rounds - probe_base) >= max_rounds) {
             crate::port::limit_breach(lk_rounds(), rounds);
         }
         if (going == 1) && (encoded == 1) {

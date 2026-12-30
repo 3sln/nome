@@ -31,3 +31,4 @@ fixed	1395 --units 409 --only strings,footnotes,floats	D1965 (m): a float that b
 fixed	30274 --units 23 --only sides,escape	D1968 (o): a right page after the first took the left page's room on flow 0 (pj-varying-block)
 repro	20586 --units 299 --only toc,floats,breaks,escape	D1954 hunt (o): a resumed window misses its token, reason 9 ((h)'s class)
 repro	30328 --units 203 --only forms,rows	D1954 hunt (o): unequal at both window sizes
+fixed	40016	D1967: a widow probe at round 6 of a 7-round document; the rounds limit counts from the probe, one probe a run (probe-base)

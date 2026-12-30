@@ -2882,6 +2882,7 @@ final class Projloop {
         Port.Cells relaxed = Port.newCells();
         Port.Cells probed = Port.newCells();
         int probeChanged = 0;
+        int probeBase = 0;
         Port.Cells next = Port.newCells();
         Port.Cells frameCycles = Port.newCells();
         Port.Cells origins = Port.newCells();
@@ -3467,6 +3468,19 @@ final class Projloop {
             if (probeChanged == 1) {
                 Round.rdBandsBegin(hist, hix);
             }
+            // D1967: ONE PROBE A RUN, WITH ITS OWN ROUNDS. Every box counts as
+            // probed after it, so a later fixpoint settles. The probe is taken
+            // at a fixpoint the loop would have settled on, and the layout it
+            // starts is a new round map's, so the rounds limit counts from it
+            // (`probe-base`): a document that settled in seven rounds
+            // still has its budget for the probe's two or three (fuzz seeds
+            // 40016, 40039, 40241: rounds 9-10). A run is still bounded,
+            // by twice the limit.
+            if (probeChanged == 1) {
+                Port.cellsDrop(probed, 0);
+                Port.cellsFill(probed, Boxtree.bxCount(boxes), 1);
+                probeBase = rounds;
+            }
             Round.rdBandsStepX(boxes, bands, hist, hix, pins, next, frameCycles, brk, relaxed);
             // D1967: and so does a widow probe that changed the bands.
             if (((Port.cellsLen(relaxed) > relaxed0) || (Port.cellsLen(pins) > pins0)) || (probeChanged == 1)) {
@@ -3553,12 +3567,13 @@ final class Projloop {
             // return its last layout with a different round's state.
             // D1956: in a window, a decline (`pl-rounds-window`), not the
             // render's error: the whole path lays the document out again.
-            if (((going == 1) && (rounds >= maxRounds)) && (Port.cellsLen(cursorState) > 0)) {
+            // D1967: the budget counts from a widow probe (`probe-base`).
+            if (((going == 1) && ((rounds - probeBase) >= maxRounds)) && (Port.cellsLen(cursorState) > 0)) {
                 Port.cellsSet(cursorState, 8, Pull.plRoundsWindow());
                 Pageref.xpEnd(nodes, text, xsave);
                 return 0;
             }
-            if ((going == 1) && (rounds >= maxRounds)) {
+            if ((going == 1) && ((rounds - probeBase) >= maxRounds)) {
                 Port.limitBreach(Limits.lkRounds(), rounds);
             }
             if ((going == 1) && (encoded == 1)) {
