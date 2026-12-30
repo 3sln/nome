@@ -108,7 +108,9 @@ fn main() {
         ["tracked", "small", "ledger", "book", "block"].iter().map(|g| (*g, 0, 0, [0, 0], [0, 0], 0)).collect();
     for line in text.lines() {
         let f: Vec<&str> = line.split('\t').collect();
-        if f.len() != 10 { continue; }
+        // ewslice.go's list has 10 fields; ewfuzz.py's (D1948) the first 6,
+        // without Go's declines and whole render, which it judges itself.
+        if f.len() != 10 && f.len() != 6 { continue; }
         let name = f[0];
         let admitted = f[3] == "1";
         let go_windows = [f[4].parse::<i32>().unwrap_or(-1), f[5].parse::<i32>().unwrap_or(-1)];
@@ -127,15 +129,17 @@ fn main() {
         }
         if admitted { t.2 += 1; }
         // D1970: the declines Go reported, and Go's whole render.
-        for (i, what) in ["1-page loop", "2-page loop", "routed render"].iter().enumerate() {
-            if o.declines[i] != f[6 + i] {
-                println!("FAIL rust {}: the {} declined {}, Go's {}", name, what, o.declines[i], f[6 + i]);
-                bad += 1;
+        if f.len() == 10 {
+            for (i, what) in ["1-page loop", "2-page loop", "routed render"].iter().enumerate() {
+                if o.declines[i] != f[6 + i] {
+                    println!("FAIL rust {}: the {} declined {}, Go's {}", name, what, o.declines[i], f[6 + i]);
+                    bad += 1;
+                }
             }
-        }
-        match std::fs::read(f[9]) {
-            Ok(b) if b == o.whole => {}
-            _ => { println!("FAIL rust {}: the whole render is not Go's", name); bad += 1; }
+            match std::fs::read(f[9]) {
+                Ok(b) if b == o.whole => {}
+                _ => { println!("FAIL rust {}: the whole render is not Go's", name); bad += 1; }
+            }
         }
         for i in 0..2 {
             if o.windows[i] != go_windows[i] {
