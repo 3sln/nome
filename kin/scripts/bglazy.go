@@ -830,14 +830,17 @@ func eagerOracle() {
 			// window carries no row's assignment across a cut, so a later
 			// window's first pages read the head's value (fuzz seed 5837,
 			// wrong bytes on the production route). This variant was equal
-			// only because a subtotal row assigns on every page. Whole.
+			// only because a subtotal row assigns on every page. Whole: at most one write,
+			// the held pages' first window before they refuse (held, so no
+			// byte reaches the sink), then the count pass's first window and
+			// its decline at the second.
 			str := strings.Replace(src, "td.n { color: #b00020; }", "td.n { color: #b00020; }\ntr.sub td.d { string-set: statement content(); }", 1)
 			if str == src {
 				panic("eager " + name + ": the named-string variant did not apply")
 			}
 			ref, _ := render(str, "1000000")
 			got, w := render(str, "0")
-			if w != 0 || held.held || !bytes.Equal(got, ref) {
+			if w > 1 || held.held || !bytes.Equal(got, ref) {
 				panic(fmt.Sprintf("eager %s named strings: %d writes, held=%v, %d count-pass windows, %d vs %d bytes; want the whole path", name, w, held.held, counts, len(got), len(ref)))
 			}
 			fmt.Printf("  ok eager %s named strings: the held pages and the count pass (%d windows counted) refuse, the whole path renders\n", name, counts)
