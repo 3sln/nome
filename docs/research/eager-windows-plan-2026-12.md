@@ -6517,8 +6517,8 @@ Left:
 - 60103 (above).
 - The whole render's choice between deferring a page float and taking
   later notes (§44.1).
-- An escaped pseudo-element name in a selector (`::\61 fter`) does not
-  match in the whole render (§44.2).
+- ~~An escaped pseudo-element name in a selector (`::\61 fter`) does not
+  match in the whole render (§44.2).~~ Fixed D1983 (§46).
 - `pl-token-ahead` makes each window's last trial-reached pages uncuttable.
   At 1-page test windows that means more `pl-grow`. Production's 64-page
   windows lose a page or two of cut choices at their end.
@@ -6690,3 +6690,121 @@ difference between the trees.
   `a` at 50px and the margin box draws it at its static position, 5px. The
   margin pass has no `rd-statics`/`rd-absolute` step. This is the same
   class as (v), but for out-of-flow boxes, and it is not fixed here.
+
+## 46. Escaped names: a sheet is parsed unescaped (D1983)
+
+§44.2 found 20586's `.toc a::\61 fter { content: leader(...)
+target-counter(...) }` ignored by the whole render. css-syntax-3 4.3.7
+and 4.3.11 say an ident's value is its unescaped name: `\61 ` is `a` and
+eats the one space after it, so `::\61 fter` is `::after`.
+
+### 46.1 What compared the source bytes
+
+Each claim here was checked on main (d35404d87) with an engine row (below)
+before the fix.
+
+Wrong on main, because they compared the source bytes:
+
+- Pseudo-class and pseudo-element names. `name-is` in `nome.selectors`
+  reads `pseudo-code`, `element-code`, `footnote-element-code` and
+  `placeholder`. `:\66 irst-child`, `::\6d arker` and `:\62 efore` all
+  failed.
+- Keywords inside a selector function, such as `:nth-child(\6f dd)`.
+- The attribute selector's case flag, `[a=b \69]` (`attr-flag`).
+- Keyword values in the value parsers. `color: \72 ed`, `float: \6c eft`,
+  `position: ab\solute` and `size: A5 \6c andscape` all failed.
+- Function names and units: `\72 gb(`, `7\70 x`.
+- The census. It reads the computed values, so `float: \6c eft` was no
+  float to it. It also reads the `@page` prelude in the sheet's source
+  (`ew-page-lr` and `ew-page-sides` over the host's copy), so
+  `@page :\6c eft` was no side.
+
+Already decoded on main, and unchanged:
+
+- Property names and custom property names.
+- At-rule names (`@\6d edia`, `@\70 age`) and media types.
+- `@page`'s `:first` (the `pagesel` matching).
+- Type, class, id and attribute names. Since D556 `text-matches` decodes
+  them as it compares.
+- `!important`.
+- SVG's paint keywords (`fill: \72 ed`).
+
+### 46.2 The fix: one rewrite before the parse
+
+Fixing each reader one at a time would have meant changing hundreds of
+keyword comparisons. Instead, `css-canon` (`nome.csstokens`) rewrites the
+sheet before it is tokenized for good:
+
+- Each name token's decodable escapes become UTF-8. A name token is an
+  ident, a function name, an at-keyword, a hash or a unit.
+- Every other byte is copied as written.
+- A sheet with no backslash is answered after one scan, and its bytes are
+  kept as they are.
+
+It runs in `rb-parse` and `rb-style-body`, which every HTML sheet and
+`style` attribute goes through. That covers the UA sheet cache, whose
+sheets hold no backslash. It also runs in `ss-build-into`, the SVG
+image's own cascade, through `ss-canon`.
+
+An escape stays as written when decoding it would change the tokens:
+
+- A code point that is not a name code point (`\3a`, `\ `).
+- A first code point that would not start an ident (`.\31 0` is the class
+  `10`). A `-` written first also stays.
+- After a leading `-`, a code point that would not start an ident (`-\31`).
+  `-\2d >` also stays, because `-->` would be a CDC.
+- In a unit whose first code point is `e`, anything that would read as an
+  exponent (`1\65 3` and `1e\33` are dimensions; `1e3` is a number).
+- Strings and urls, which `text-decode` decodes where they are read.
+
+A hex escape that stays without its white space gets one before a decoded
+hex digit, so `\3a\62` becomes `\3a b` and not `\3ab`. The laws check that
+the rewrite changes no token: the same kinds and the same decoded text on
+inputs built to break each rule (`nome.csscanontest`).
+
+### 46.3 The census and EW2's byte screen
+
+- The census reads `Document.sheets[].Src`, which is the rewritten sheet,
+  and the cascade's computed values. On main, 20586 was admitted with a
+  skeleton reason of 0. Its plain `::after` copy had `er-forward` in its
+  skeleton (4). After the fix both have 4 (`kin/scripts/eagerwin.go`'s
+  census over the two). The engine rows check the same thing for a
+  pseudo-element's page reference, an `@page :\6c eft` and an escaped
+  float keyword.
+- EW2's byte screen does not decode. It refuses any backslash
+  (`pl-tags`'s `\`), so it never admits a name that the parser reads
+  differently. A pulltest law pins this: an escaped `f\6c oat` is refused.
+- 20586's `fixed` row still passes (`eagerwin:--fuzz`). Its production
+  route now declines in the census.
+
+### 46.4 Rows, mutants, gates
+
+The engine rows `D1983`:
+
+- 21 property, pseudo and selector cases, and a `style` attribute's
+  keyword. Each one compares the escaped spelling with the plain one,
+  after first checking that the plain one styles at all.
+- 3 page-size cases.
+- 4 SVG cases: inline, and an SVG image.
+- 3 census cases.
+
+That is 63 checks.
+
+Mutants, each turned RED:
+
+- `rb-parse` skipping the rewrite: 21 rows (52765041790).
+- `rb-style-body` skipping it: the two style attribute rows (52765340581).
+- `ss-canon` disabled: the two SVG image rows (52768836225). Before those
+  rows were added, this mutant survived run 52765635257, because inline
+  SVG's `<style>` and `style` are HTML sheets.
+- `canon-keep`'s first-code-point rule, its exponent rule and the
+  separator: each fails the csscanontest laws.
+- `pl-tags`'s `\`: fails the pulltest law.
+
+One mutant survived: `canon-keep`'s rule that a `-` stays in the first two
+places. It was redundant, because the first-code-point and after-a-`-`
+rules already cover it, so the rule was removed.
+
+The inventory has no change: 1,915 inputs are byte-identical on all four
+hosts. No tracked input escapes a name the readers compared, and no WPT
+selectors or css-syntax case in the tree exercises it.

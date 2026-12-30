@@ -31,6 +31,6 @@ fixed	30274 --units 23 --only sides,escape	D1968 (o): a right page after the fir
 repro	30328 --units 203 --only forms,rows	D1954 hunt (o): unequal at both window sizes
 fixed	40016	D1967: a widow probe at round 6 of a 7-round document; the rounds limit counts from the probe, one probe a run (probe-base)
 fixed	5756 --units 137 --only footnotes,headings,pfloat,breaks,widows	D1981 (h): a page whose footnote trial reached the window's last unit is no cut (pl-token-ahead)
-fixed	20586 --units 299 --only toc,floats,breaks,escape	D1981 (o): a carried predecessor's float deferred onto the anchor's page ends there (pl-pred-floats-end)
+fixed	20586 --units 299 --only toc,floats,breaks,escape	D1981 (o): a carried predecessor's float deferred onto the anchor's page ends there (pl-pred-floats-end); D1983: its escaped `::\61 fter` now matches, so the production route's census declines it er-forward (skeleton) as the plain spelling does (pl-pred-floats-end keeps 50270 and the block fixture floats-pred)
 fixed	50270 --units 167 --only floats	D1981 (t): D1974's hunt's 50270 minimized, a carried predecessor's float (pl-pred-floats-end)
 repro	60103 --units 307 --only named,floats,breaks	D1981 hunt (u): unequal at 1-page windows (named pages, floats, breaks), routed equal
