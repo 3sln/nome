@@ -6222,6 +6222,142 @@ limit.
   settle in 9-12 rounds on flow 0's bytes (§36.4's budget).
 - The max-content sum is an upper bound (§42.4).
 
+## 43. Lines over a float that an inline-block, a positioned box or a margin box holds (D1979)
+
+Parking lot (s), D1974's find (§42.3, §42.10).
+
+### 43.1 The repro
+
+A 400x100px medium, the real face (LiberationSansBold as `A`, `10px/12px`),
+a 70px-wide, 30px-tall `float: left` and four lines `a`-`d`. In a
+`display: flow-root` box the first three lines start at x = 70px and the
+fourth, below the float, at 0 (CSS 2.1 9.5: line boxes beside a float are
+shortened). On main, the same content in `display: inline-block` (200px or
+shrink-to-fit), `position: absolute` (200px, or `top:0;left:0` and an
+`auto` width), `position: fixed`, an `inline-flex` or `inline-grid`
+container's item, an inline-block nested in another, and a running element
+in a `@top-left` margin box drew all four at x = 0, over the float. A right
+float did the same from the line end: eleven `aaaa` words in a 200px
+inline-block beside a 70px right float broke 39 / 14 glyphs (200px lines)
+where the flow-root breaks 24 / 24 / 4 (130px).
+
+The probe also ran the contexts the task listed and that do not share the
+path. A `display: flex` or `grid` container's item, a table cell, a
+`float` box holding a float, and a multicol container were already right on
+main (70 70 70 0). Their boxes are laid out in the flow, so they are in the
+page placements.
+
+### 43.2 The cause
+
+The text pass breaks a paragraph against its float bands. The bands are
+rows that the loop reads after each round from the round's placements
+(`rd-placements-in`: the page fragments' trees, then `rd-para-bands-x`). An
+inline-block (`rd-inline-blocks`), an absolutely positioned box
+(`rd-absolute`) and a fixed box are laid out and placed only by the passes
+after the loop. The loop's placements never hold their contents, so a
+float in one bands no paragraph: `rd-para-flts` finds no row and the lines
+are full width at x = 0. An inline-flex or inline-grid container is an
+inline-block on that path (its item is the float's formatting context).
+The margin pass (`mg-boxes`) breaks its boxes' text three times, each time
+with `(new-cells)` as the bands, so a float that a running element brings
+into a margin box was never banded either.
+
+Each of these boxes establishes a formatting context (CSS 2.1 9.4.1;
+css-page-3 5.3 for a margin box), which contains its floats. The box is
+monolithic (an inline-block, css-break-3 4.1) or never breaks (a margin
+box). So the places of its floats relative to its lines come from its own
+layout, not from the page.
+
+### 43.3 The fix
+
+`rd-root-bands` (kin/round.kin) runs in the loop after the round's bands
+(both flows, and not on the folded flow, whose proof refuses atomics and
+positioning). For each float, it finds the nearest ancestor that the passes
+after the loop lay out (`rd-held-root`: an in-flow inline-block that
+`rd-is-inline-block` takes and that is no flex or grid item, or an
+out-of-flow box that is not a float or a column footnote). It lays each
+such box out as those passes do: `rd-ib-layout` for an inline-block, in its
+own mode where that is parallel to the page's. A positioned box is laid
+out in its margin box: its used width, or for an `auto` width that the
+ladder has not written, the content walk's width, which is the one its text
+was broken at. Each box is placed at the corner of a page of its own (its
+index) and banded by `rd-para-bands-x` with no windows. The rows are merged
+into the round's rows in rank order (`rd-root-bands-merge`), and the loop
+settles them like any other rows (the band digests, `rd-bands-step-x`).
+Nothing is laid out when no float is inside such a box, so a document
+without one is byte-identical.
+
+`mg-float-bands` (kin/margin.kin) does the same for the margin boxes. After
+the second text pass, each box is laid out alone (`mg-layout`), placed on a
+page of its own, and banded. The text is broken again against those bands
+until the rows repeat (three times at most), and the last pass uses them
+too.
+
+### 43.4 Left (seen, not this bug)
+
+- An inline-block inside a running element is not drawn at all, with or
+  without a float (`@top-left { content: element(h) }` around
+  `<div style="display:inline-block;width:200px">a<br>b</div>`: only the
+  body's text is on the page). The margin pass places pictures
+  (`rd-place-atomics`) and never runs `rd-inline-blocks`. This is a
+  separate bug and is not fixed here.
+- An inline-block's bands are read in its own frame at the page's mode. A
+  box that is orthogonal to its line keeps the page's mode, as
+  `rd-ib-mode` does without a placement. It is not exercised.
+- A positioned box with a flipped mode (`bm-flip-mode`) is banded in the
+  page's mode.
+
+### 43.5 Rows, mutants, gates
+
+Engine rows (LiberationSansBold, the D1965 block's 400x100px medium):
+"D1979 lines beside a float in an inline-block or a positioned box are
+shortened" (a flow-root, a 200px and a shrink-to-fit inline-block, a 200px
+and a `top:0;left:0` absolute box, a fixed box: `70 70 70 0` each; main
+`0 0 0 0` for all but the flow-root); "D1979 and in an inline-flex or
+inline-grid item, a nested inline-block, an inline float" (`70 70 70 0`
+three times and `70 75 70 70 0`); "D1979 a right float shortens a held
+box's lines from their end" (glyphs a line: the flow-root and the
+inline-block `24 24 4`, main's inline-block `39 14`; an `auto` absolute box
+with `auto` insets at its containing block's 400px `64 44`, main `79 29`);
+"D1979 a running element's float in a margin box shortens its lines"
+(`0 70 70 70 0`, the body's `y` first; main `0 0 0 0 0`).
+
+Mutants, each baked into a snapshot and run remotely (`engine`):
+
+| Mutant | Result | Run | What caught it |
+|---|---|---|---|
+| `rd-held-root` never answers 1 (no inline-block) | RED | 52746945667 | the inline-block, inline-flex/grid, nested and right-float rows |
+| `rd-held-root` never answers 2 (no positioned box) | RED | 52747223188 | the absolute and fixed cases; the `auto` absolute box `79 29` |
+| the margin pass never bands (`tries` loop off) | RED | 52747485874 | the running element row, `0 0 0 0 0` |
+| an `auto` absolute box laid out at width 0 | RED | 52747746492 | the right-float row's absolute box, `79 29` |
+| the loop's `rd-root-bands` call removed | RED | 52748008455 | every held-box row |
+| `rd-root-bands-merge` takes the rows in reverse rank order | SURVIVED | 52748320684 | none (below) |
+
+The merge survivor: the text pass reads a paragraph's rows through
+`tc-band-index`, by box, so the order of whole paragraphs in the arena does
+not change a line. The merge keeps the arena in paragraph order, which is
+the documented form of the arena that `rd-bands-merge` and
+`rd-bands-step-x` read with the pins. Breaking it would be seen only by a
+held paragraph that is pinned in a band cycle, and no fixture builds one.
+It is kept as an invariant, not as a behaviour a row can pin.
+
+Gates. Run 52748376859 (on 25819b1a9): every gate named below PASS,
+inventory 1915 inputs, 0 changed, four hosts agree. No tracked input (WPT
+included) has a float inside an inline-block, a positioned box or a running
+element whose lines it shortens, so no expectation moved. Final run
+52756919123, on the branch rebased onto d35404d87: `engine`, `unit`,
+`identity`, `limits`, `floats`, `positioned`, `inlinebox`, `linebox`,
+`tables`, `flexline`, `gridplace`, `multicol`, `wpt`, `fragmentainer`,
+`running`, `pagebox`, `fragassert`, `driverboxtree`, `driverrows`,
+`bg-stream`, `bglazy`, `cascade`, `computed`, `shape`, `driver`, `check`,
+`harnesses`, `textcomplete` and all eight `eagerwin:--loop` groups PASS;
+inventory 1915 inputs, 0 changed, hosts agree
+([summary](data/d1979/inventory-summary.json)). Not measured: the bench
+cost. A document with no float in such a box pays one scan of the boxes a
+round (`rd-is-float` on each) and lays nothing out. Locally: `bb limits`, `bb unit` (1,951
+laws), `bb api-diff`, `bb floats` (519 of 519), `seams`, `release-check`,
+`docs --lint`, `gen kin/hello.kin`, `tables`.
+
 ## 44. Reason 9: a resumed window that misses its token (D1981, D1982)
 
 The parking lot's (t), with (h) and (o)'s 20586: 5756, 20586 and D1974's
