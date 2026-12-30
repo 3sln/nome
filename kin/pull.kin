@@ -16,7 +16,7 @@
            [nome.blocklayout :refer [bl-stride bl-before bl-in-stride bl-in-min bl-in-max
                                      bl-token-at bl-consumed-at bl-line-count bl-split-base
                                      bl-forced bl-break-at]]
-           [nome.eagerwin :refer [ew-page-weight]]
+           [nome.eagerwin :refer [ew-page-weight ew-admits ew-over]]
            [nome.limits :refer [lk-pages]]
            [nome.settings :refer [sk-of sk-eager-window-pages]]
            [kin.lang :refer [defdata defn return let set while if do comment
@@ -43,7 +43,8 @@
          "<textarea" "<math" "<video" "<audio" "<picture"
          "<select" "<button" "<meter" "<progress" "<slot"
          "<a>" "@supports" "@media" "border-left" "border-right"
-         "border-inline" "::part"]
+         "border-inline" "::part" "<template shadowrootmode=\"open\">"
+         "<template shadowrootmode=\"closed\">"]
   :accessors {^I32 pl-at [^I32 ignored ^I32 i]})
 
 (defn ^I32 pl-tag-len [^I32 k] (return (pl-at 0 (+ 2 (* k 2)))))
@@ -272,6 +273,27 @@
     (if (== (cells-at st 160) 0) (do (cells-set st 160 d) (return 1)))
     (if (!= (cells-at st 160) d) (do (cells-set st 8 (pl-rows-strings)) (return 0))))
   (return 1))
+;; 48 and 49 (D1962, plan note §37.6): EW5's refusals before its first
+;; window, which until D1962 rendered the document whole with no reason
+;; anywhere. 48: the prepared document or its census refuses it (a lazy
+;; host's marks, container queries, a picture; a spine neither a row group of
+;; rows nor a block container; a reason `ew-admits` does not take). 49: the
+;; source's bytes pass the route's screen (`ew-over` on its length) but the
+;; units' census weight is not over the threshold -- a ledger inside a
+;; declarative shadow root, whose shadow tree the census did not walk, was
+;; this (D1942's silent 500-page render). (50 to 59 are `pl-measure`'s.)
+(defn ^:pub ^I32 pl-units-refused [] (return 48))
+(defn ^:pub ^I32 pl-units-light [] (return 49))
+(defn ^:pub ^I32 pl-units-why [^I32 cut ^I32 kind ^Cells res ^I32 force]
+  (comment "Why EW5 does not window a prepared document, 0 when it does:")
+  (comment "`cut` 1 when the document can be cut into window documents, `kind`")
+  (comment "the cursor's source kind for its spine (0 none), `res` the census's")
+  (comment "reasons and weight (`ew-reasons`), `force` 1 past the threshold")
+  (comment "(the oracle's windows).")
+  (if (or (== cut 0) (== kind 0)) (return (pl-units-refused)))
+  (if (== (ew-admits res) 0) (return (pl-units-refused)))
+  (if (and (== force 0) (== (ew-over (cells-at res 3)) 0)) (return (pl-units-light)))
+  (return 0))
 ;; 28 (D1946): a bookmark label's `target-counter()` or `target-counters()` of
 ;; a counter other than `page` and `pages` whose target the window does not
 ;; hold: the label reads the window's counter tree, which has no row for it
@@ -386,6 +408,52 @@
         (set i (+ i 1)))))
   (return 0))
 
+;; D1962 (plan note §37): A DECLARATIVE SHADOW HOST IN THE HEAD. The head may
+;; hold one `<template shadowrootmode="open">` (or `"closed"`), written
+;; exactly so, as the first child of a custom element (`<x-ledger><template
+;; ...>`, a valid custom element name: a hyphen, so the element can host a
+;; shadow root, DOM 4.2.2.3's "attach a shadow root"). Every window is head +
+;; rows + tail, so every window parses the same declarative shadow root, and
+;; the rows inside it are the shadow tree's, as a generator's are (§2.0.5):
+;; the screen is otherwise the light ledger's. Any other `<template` (a second
+;; one, another spelling, another parent) still refuses, as before.
+(defn ^I32 pl-shadow-tag [^Blob src ^I32 at ^I32 to]
+  (comment "The length of the declarative shadow root's start tag at `at`,")
+  (comment "0 when it is not one or its parent is not a custom element's start")
+  (comment "tag ending right before it.")
+  (let [^:mut ^I32 tl (pl-fold-in src at 97 to 1)]
+    (if (== tl 0) (set tl (pl-fold-in src at 98 to 1)))
+    (if (or (== tl 0) (< at 3)) (return 0))
+    (if (!= (blob-u8 src (- at 1)) 62) (return 0))
+    (let [^:mut ^I32 j (- at 2) ^:mut ^I32 dash 0 ^:mut ^I32 going 1]
+      (while (and (== going 1) (>= j 0))
+        (let [^I32 ch (blob-u8 src j)]
+          (if (== ch 45)
+            (do (set dash 1) (set j (- j 1)))
+            (if (or (and (>= ch 97) (<= ch 122)) (or (and (>= ch 65) (<= ch 90)) (and (>= ch 48) (<= ch 57))))
+              (set j (- j 1))
+              (set going 0)))))
+      (if (or (< j 0) (or (== dash 0) (>= j (- at 2)))) (return 0))
+      (if (!= (blob-u8 src j) 60) (return 0))
+      (let [^I32 c0 (blob-u8 src (+ j 1))]
+        (if (and (or (< c0 97) (> c0 122)) (or (< c0 65) (> c0 90))) (return 0)))
+      (return tl))))
+
+(defn ^I32 pl-safe-head [^Blob src ^I32 head]
+  (comment "`pl-safe-in` on the head, but for one declarative shadow root's")
+  (comment "start tag (`pl-shadow-tag`), whose bytes it skips.")
+  (let [^:mut ^I32 i 0 ^:mut ^I32 at -1]
+    (while (< i head)
+      (do (if (> (pl-fold-in src i 30 head 1) 0)
+            (do (if (>= at 0) (return 0))
+                (set at i)))
+          (set i (+ i 1))))
+    (if (< at 0) (return (pl-safe-in src 0 head 1)))
+    (let [^I32 tl (pl-shadow-tag src at head)]
+      (if (== tl 0) (return 0))
+      (if (== (pl-safe-in src 0 at 1) 0) (return 0))
+      (return (pl-safe-in src (+ at tl) head 1)))))
+
 (defn ^:pub ^I32 pl-document [^Blob src ^:mut ^Cells span ^:mut ^Cells ends]
   (comment "1 when the document passes the screen: span is then the rows'")
   (comment "byte range [a, b) and ends a cursor (`pl-open`) holding every row's")
@@ -405,7 +473,7 @@
       (if (< last head) (return 0))
       (if (or (== (pl-has-in src 1 0 head 1) 0)
               (or (== (pl-has-in src 2 0 head 1) 0) (== (pl-has-in src 8 0 head 1) 0))) (return 0))
-      (if (or (== (pl-safe-in src 0 head 1) 0) (== (pl-safe-in src (+ last shut) n 1) 0)) (return 0))
+      (if (or (== (pl-safe-head src head) 0) (== (pl-safe-in src (+ last shut) n 1) 0)) (return 0))
       (pl-open ends)
       (if (!= (pl-chunk-in ends src head last 0) 0) (return 0))
       (cells-drop span 0)

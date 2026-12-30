@@ -1729,10 +1729,29 @@ impl EagerReport {
     }
 }
 
+thread_local! {
+    /// D1962: the last eager window decline on this thread, (reason, detail)
+    /// as the Go host's `declineProbe` sees it; (0, 0) when none. A test
+    /// seam (`ew_take_decline`); the render itself goes on whole.
+    static EW_DECLINE: std::cell::Cell<(i32, i32)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+fn ew_declined(reason: i32, detail: i32) {
+    EW_DECLINE.with(|c| c.set((reason, detail)));
+}
+
+/// The last eager window decline on this thread since the last call (see
+/// `ew_declined`), and none after it.
+#[allow(dead_code)]
+pub(crate) fn ew_take_decline() -> (i32, i32) {
+    EW_DECLINE.with(|c| c.replace((0, 0)))
+}
+
 impl GenWindow {
     /// A layout decline on the eager route (EW2): the whole path renders the
     /// document, unless a write window already reached the embedder's writer.
     fn eager_decline(&mut self) -> bool {
+        ew_declined(pull::pl_reason(&mut self.st), 0);
         if self.streamed && pull::pl_written(&mut self.st) != 0 {
             panic!("emit-incomplete: nome refused this file after its first bytes reached the writer; discard them");
         }
@@ -7535,7 +7554,7 @@ impl Document {
         let (mut tree, mut ids, mut sums, mut units, mut skel, mut res) = (port::Cells::new(), port::Cells::new(),
             port::Cells::new(), port::Cells::new(), port::Cells::new(), port::Cells::new());
         let de = self.document_element();
-        ew::ew_tree_ids(&mut self.nodes, self.disp.as_mut().unwrap(), &mut feats, de, &mut tree, &mut ids);
+        ew::ew_tree_ids(&mut self.nodes, &mut self.slot_of, self.disp.as_mut().unwrap(), &mut feats, de, &mut tree, &mut ids);
         ew::ew_sums(&mut tree, &mut sums);
         let spine = ew::ew_spine(&mut tree, &mut sums);
         let n = ew::ew_units(&mut tree, &mut sums, spine, &mut units, &mut skel);
@@ -7591,6 +7610,7 @@ impl Engine {
         // EW6 (D1905): a document with a picture is not windowed (see the Go
         // host's `ewPictures`).
         if !d.ew_cuttable() || d.projects_again() || !d.images.is_empty() || !d.css_images.is_empty() {
+            ew_declined(crate::nome::pull::pl_units_why(0, 0, &mut port::Cells::new(), 0), -1);
             return (false, 0, Some(d));
         }
         let (mut tree, mut ids, mut units, mut res, spine, n, forward) = d.ew_census(self);
@@ -7606,8 +7626,11 @@ impl Engine {
                 if rows { 1 } else { 0 }
             } else if class == ew::ec_block() { 2 } else { 0 }
         };
-        let total = port::cells_at(&res, 3);
-        if kind == 0 || ew::ew_admits(&mut res) == 0 || (!force && ew::ew_over(total) == 0) {
+        // D1962: a refusal names its reason (see the Go host's `renderUnits`).
+        let why = crate::nome::pull::pl_units_why(1, kind, &mut res, if force { 1 } else { 0 });
+        if why != 0 {
+            let detail = if kind == 0 { -2 } else { port::cells_at(&res, 0) | port::cells_at(&res, 1) | port::cells_at(&res, 2) };
+            ew_declined(why, detail);
             return (false, 0, Some(d));
         }
         // D1895: the windows' arenas are pages of their own, given back whole.

@@ -738,6 +738,15 @@ def f_rows(d, r):
             u.cls.append("tt")
 
 
+def f_shadow(d, r):
+    # D1962 (plan note §37): the units in a declarative shadow root, the
+    # sheet repeated inside it (outer rules do not reach a shadow tree): a
+    # ledger's table, or the spine's units, as the one child of an
+    # `<x-host>`'s `<template shadowrootmode>` -- the host the spine (block
+    # units, the shadow root's children) or above it (a table's row group).
+    d.shadow = r.pick(["open", "open", "closed"])
+
+
 def f_case(d, r):
     d.case = r
 
@@ -776,11 +785,11 @@ FEATURES = [
     ("selectors", 0.15, f_selectors), ("hyphens", 0.05, f_hyphens), ("lists", 0.08, f_lists),
     ("line-height", 0.15, f_line_height), ("counter-reset-body", 0.08, f_counter_reset_body),
     ("caption", 0.03, f_nome_caption),
-    ("rows", 0.25, f_rows), ("case", 0.25, f_case), ("escape", 0.15, f_escape), ("html-case", 0.1, f_html_case),
+    ("rows", 0.25, f_rows), ("shadow", 0.12, f_shadow), ("case", 0.25, f_case), ("escape", 0.15, f_escape), ("html-case", 0.1, f_html_case),
 ]
 NAMES = [f[0] for f in FEATURES]
 EW2_SAFE = {"page-num", "page-total", "named", "widows", "line-height", "rows", "case", "counter-style",
-            "margins", "breaks", "tall", "hidden"}
+            "margins", "breaks", "tall", "hidden", "shadow"}
 
 # Words the case and escape rewrites may touch: property names, keywords,
 # function and at-rule names and pseudo-classes, which CSS matches ASCII
@@ -871,6 +880,7 @@ def build(seed, units=None, only=None, drop=()):
     d = Doc(seed, n, shape)
     d.case = d.escape = None
     d.html_case = False
+    d.shadow = None
     size = g.pick(SIZES)
     margin = g.range(10, 22)
     font = g.pick(["10pt serif", "11pt/1.4 serif", "9pt sans-serif", "10pt/1.3 serif"])
@@ -893,9 +903,21 @@ def ledger(d, css):
         cls = ' class="%s"' % " ".join(u.cls) if u.cls else ""
         rows.append("<tr%s><td>%d</td><td>%s</td><td>%d.%02d</td></tr>\n"
                     % (cls, u.i, words(d.seed * 1009 + u.i, 3 + (u.i * 7 + d.seed) % 9), u.i * 37 % 1000, u.i % 100))
-    return ("<!DOCTYPE html><html><head><style>%s</style></head><body>%s<table><thead><tr><th>#</th><th>Item</th>"
-            "<th>Amount</th></tr></thead><tfoot><tr><td>#</td><td>end</td><td>-</td></tr></tfoot><tbody>\n%s"
-            "</tbody></table>%s</body></html>\n" % (css, "".join(d.before), "".join(rows), "".join(d.after)))
+    table = ("<table><thead><tr><th>#</th><th>Item</th>"
+             "<th>Amount</th></tr></thead><tfoot><tr><td>#</td><td>end</td><td>-</td></tr></tfoot><tbody>\n%s"
+             "</tbody></table>" % "".join(rows))
+    outer = css
+    if d.shadow:
+        outer, table = shadowed(d, css, table)
+    return ("<!DOCTYPE html><html><head><style>%s</style></head><body>%s%s%s</body></html>\n"
+            % (outer, "".join(d.before), table, "".join(d.after)))
+
+
+def shadowed(d, css, inner):
+    """The outer sheet and `inner` in an `<x-host>`'s declarative shadow root
+    (`f_shadow`): the sheet is repeated inside, the host a block."""
+    return (css + " x-host { display: block }",
+            '<x-host><template shadowrootmode="%s"><style>%s</style>%s</template></x-host>' % (d.shadow, css, inner))
 
 
 def render(d):
@@ -945,6 +967,8 @@ def render(d):
         # The body is the spine: it carries the root's id for target-text(#main).
         units = units
     root = " style='%s'" % "; ".join(d.root_style) if d.root_style else ""
+    if d.shadow:
+        css, units = shadowed(d, css, units)
     html = ("<!DOCTYPE html><html%s><head><style>%s</style></head><body%s%s>%s%s%s</body></html>\n"
             % (d.html_attrs, css, root, "" if d.shape not in ("div", "p") else " id=main",
                "".join(d.before), units, "".join(d.after)))

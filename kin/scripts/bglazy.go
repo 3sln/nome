@@ -890,6 +890,43 @@ func eagerOracle() {
 			}
 		}
 	}
+	// D1962 (plan note §37.6): A REFUSAL NAMES ITS REASON. A document whose
+	// bytes pass EW5's screen but whose units are not over the threshold
+	// (D1942's 500-page ledger in a shadow root, whose shadow tree the census
+	// did not walk, rendered whole with no reason anywhere; here two
+	// paragraphs and a 500 KB comment, which the census does not weigh) is 49; one whose
+	// census holds a reason (a form control in a unit: `er-structure`) is 48
+	// with that reason in the detail; a windowed one declines nothing.
+	type refusal struct{ reason, detail int32 }
+	var got []refusal
+	nome.ObserveDecline(func(r, d int32) { got = append(got, refusal{r, d}) })
+	para := strings.Repeat("<p>"+strings.Repeat("lorem ipsum dolor sit amet ", 20)+"</p>\n", 900)
+	for _, c := range []struct {
+		name, src string
+		reason    int32
+		detail    int32
+	}{
+		{"light", "<!DOCTYPE html><body><p>one line</p><p>and another</p><!--" + strings.Repeat("x", 500000) + "--></body>", 49, -1},
+		{"census", "<!DOCTYPE html><body>" + para + "<p><input value=x></p></body>", 48, 2048},
+		{"windowed", "<!DOCTYPE html><body>" + para + "</body>", 0, 0},
+	} {
+		got = nil
+		whole, _ := render(c.src, "1000000")
+		got = nil
+		pdf, _ := render(c.src, "")
+		if !bytes.Equal(pdf, whole) {
+			panic(fmt.Sprintf("eager refusal %s: %d vs %d bytes", c.name, len(pdf), len(whole)))
+		}
+		if c.reason == 0 {
+			if len(got) != 0 {
+				panic(fmt.Sprintf("eager refusal %s: declined %v, want windowed", c.name, got))
+			}
+		} else if len(got) != 1 || got[0].reason != c.reason || (c.detail >= 0 && got[0].detail&c.detail == 0) {
+			panic(fmt.Sprintf("eager refusal %s: %v, want one refusal %d (detail %d)", c.name, got, c.reason, c.detail))
+		}
+		fmt.Printf("  ok eager refusal %s: %v, the whole render's bytes\n", c.name, got)
+	}
+	nome.ObserveDecline(nil)
 	tracked := os.Getenv("NOME_BGLAZY_TRACKED")
 	if tracked == "" {
 		return

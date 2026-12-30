@@ -6,13 +6,15 @@
 ;; one in its margin box.
 (ns nome.eagerwintest
  (:require [nome.lang :refer [I32 Cells Blob new-cells]]
-           [nome.port :refer [cells-at cells-len cells-push cells-set blob-len]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set cells-fill blob-len]]
            [nome.test :refer [deftest assert-eq text-blob]]
            [nome.props :refer [prop-position prop-transform prop-float prop-float-reference prop-content
                                prop-container-type prop-page prop-break-before prop-break-after
                                prop-column-count prop-max-lines prop-continue prop-margin-top
                                prop-overflow-x prop-float-defer prop-color]]
-           [nome.dom :refer [new-node append-child nk-element nk-text nk-comment]]
+           [nome.dom :refer [new-node append-child node-put nk-element nk-text nk-comment nk-shadow
+                             nf-shadow nf-parent nf-tag]]
+           [nome.tags :refer [tag-slot]]
            [nome.display :refer [dp-size dp-outer dp-inner ot-none ot-block it-flow it-table it-table-row
                                  it-table-row-group]]
            [nome.eagerwin :refer [ew-push ew-close ew-at ew-count ew-stride ew-f-bits ew-f-parent ew-f-end ew-f-class ew-f-chars
@@ -704,7 +706,7 @@
     (cells-set disp (+ (* cols (dp-size)) (dp-outer)) (ot-block)) (cells-set disp (+ (* cols (dp-size)) (dp-inner)) (it-flow))
     (cells-set feats cols (eb-multicol))
     (cells-set disp (+ (* hide (dp-size)) (dp-outer)) (ot-none))
-    (assert-eq (ew-tree nodes disp feats html tt) 8 "eight nodes; the comment left out")
+    (assert-eq (ew-tree nodes (new-cells) disp feats html tt) 8 "eight nodes; the comment left out")
     (assert-eq (ew-at tt 1 (ew-f-class)) (ec-block) "body")
     (assert-eq (ew-at tt 2 (ew-f-class)) (ec-table) "table")
     (assert-eq (ew-at tt 3 (ew-f-class)) (ec-group) "tbody")
@@ -716,6 +718,39 @@
     (assert-eq (ew-at tt 7 (ew-f-class)) (ec-none) "display: none")
     (assert-eq (ew-at tt 1 (ew-f-end)) 8 "the body's subtree runs to the end")
     (assert-eq (ew-at tt 2 (ew-f-end)) 5 "the table's ends before the text")))
+
+;; D1962 (plan note §37.2): THE CENSUS WALKS THE FLAT TREE. html > body >
+;; host, whose shadow root holds [a, slot, b] and whose light children are p
+;; (assigned to the slot) and q (assigned to none): the host's census children
+;; are the shadow root's, the slot's is p, and q, which no slot took and which
+;; has no box, is not in the tree. The light walk (D1869-D1961) saw the host
+;; with two children, p and q, and no a, slot or b.
+(deftest test-the-census-walks-the-flat-tree
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells) ^Cells feats (new-cells) ^Cells tt (new-cells)
+        ^Cells slotof (new-cells)
+        ^I32 html (new-node nodes (nk-element) 0 0) ^I32 body (new-node nodes (nk-element) 0 0)
+        ^I32 host (new-node nodes (nk-element) 0 0) ^I32 sr (new-node nodes (nk-shadow) 0 0)
+        ^I32 a (new-node nodes (nk-element) 0 0) ^I32 slot (new-node nodes (nk-element) 0 0)
+        ^I32 b (new-node nodes (nk-element) 0 0) ^I32 p (new-node nodes (nk-element) 0 0)
+        ^I32 q (new-node nodes (nk-element) 0 0) ^:mut ^I32 i 0]
+    (append-child nodes html body) (append-child nodes body host)
+    (node-put nodes sr (nf-parent) host) (node-put nodes host (nf-shadow) sr)
+    (append-child nodes sr a) (append-child nodes sr slot) (append-child nodes sr b)
+    (node-put nodes slot (nf-tag) (tag-slot))
+    (append-child nodes host p) (append-child nodes host q)
+    (cells-fill slotof 9 -1)
+    (cells-set slotof p slot)
+    (while (< i 9)
+      (do (cells-push disp (ot-block)) (cells-push disp (it-flow))
+          (let [^:mut ^I32 k 2] (while (< k (dp-size)) (do (cells-push disp 0) (set k (+ k 1)))))
+          (cells-push feats 0)
+          (set i (+ i 1))))
+    (assert-eq (ew-tree nodes slotof disp feats html tt) 7 "html, body, host, a, slot, p, b")
+    (assert-eq (ew-at tt 3 (ew-f-parent)) 2 "a is the host's child")
+    (assert-eq (ew-at tt 4 (ew-f-parent)) 2 "the slot is the host's child")
+    (assert-eq (ew-at tt 5 (ew-f-parent)) 4 "p is the slot's child")
+    (assert-eq (ew-at tt 6 (ew-f-parent)) 2 "b follows the slot")
+    (assert-eq (ew-at tt 2 (ew-f-end)) 7 "the host's subtree is the rest")))
 
 ;; D1940: THE FEATURE BITS FOLD ASCII CASE, as the cascade's readers do
 ;; (`ut-word`, `lo-running`, `nome.contentlist`): CSS keywords and function

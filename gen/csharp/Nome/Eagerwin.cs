@@ -283,19 +283,6 @@ internal static class Eagerwin {
         }
         return EcOther();
     }
-    internal static int EwKept(Port.Cells nodes, int n) {
-        // The first of `n` and its following siblings that is an element
-        // or a text node; -1 when none is.
-        int at = n;
-        while (at >= 0) {
-            int k = Dom.NodeAt(nodes, at, Dom.NfKind());
-            if ((k == Dom.NkElement()) || (k == Dom.NkText())) {
-                return at;
-            }
-            at = Dom.NodeAt(nodes, at, Dom.NfNext());
-        }
-        return -1;
-    }
     internal static int EwPut(Port.Cells tree, Port.Cells ids, Port.Cells nodes, Port.Cells disp, Port.Cells feats, int n, int parent) {
         Port.CellsPush(ids, n);
         if (Dom.NodeAt(nodes, n, Dom.NfKind()) == Dom.NkText()) {
@@ -307,53 +294,55 @@ internal static class Eagerwin {
         }
         return EwPush(tree, parent, EwClass(disp, n, bits), bits, 0);
     }
-    public static int EwTreeIds(Port.Cells nodes, Port.Cells disp, Port.Cells feats, int root, Port.Cells tree, Port.Cells ids) {
+    public static int EwTreeIds(Port.Cells nodes, Port.Cells slotof, Port.Cells disp, Port.Cells feats, int root, Port.Cells tree, Port.Cells ids) {
         // `ew-tree`, and each ordinal's DOM node into `ids` (EW4's
         // builder takes the units to nodes through it, D1890).
+        // D1962 (plan note §37): THE FLAT TREE, as the boxes are built from
+        // it (CSS Scoping 1 2.2, `nome.flat`): a shadow host's children are
+        // its shadow root's, a slot's its assigned nodes or else its own
+        // (fallback), so a ledger inside a declarative shadow root is
+        // units like a light one. A host's light child no slot took is not
+        // in the tree (it has no box); `slotof` is `nome.slots`' table.
+        // A work stack, not a recursion: a document chooses its depth.
         Port.CellsDrop(tree, 0);
         Port.CellsDrop(ids, 0);
         if ((root < 0) || (root >= Dom.NodeCount(nodes))) {
             return 0;
         }
-        int cur = root;
-        int ord = EwPut(tree, ids, nodes, disp, feats, root, -1);
-        int going = 1;
-        while (going == 1) {
-            int fc = Dom.FirstChild(nodes, cur);
-            int c = EwKept(nodes, fc);
-            if (c >= 0) {
-                ord = EwPut(tree, ids, nodes, disp, feats, c, ord);
-                cur = c;
-            } else {
-                int climbing = 1;
-                while (climbing == 1) {
-                    if (ord == 0) {
-                        climbing = 0;
-                        going = 0;
-                    } else {
-                        int nx = Dom.NodeAt(nodes, cur, Dom.NfNext());
-                        int s = EwKept(nodes, nx);
-                        int up = EwAt(tree, ord, EwFParent());
-                        if (s >= 0) {
-                            ord = EwPut(tree, ids, nodes, disp, feats, s, up);
-                            cur = s;
-                            climbing = 0;
-                        } else {
-                            cur = Dom.NodeAt(nodes, cur, Dom.NfParent());
-                            ord = EwAt(tree, ord, EwFParent());
-                        }
+        Port.Cells work = Port.NewCells();
+        Port.Cells kids = Port.NewCells();
+        Port.Cells fstack = Port.NewCells();
+        Port.CellsPush(work, root);
+        Port.CellsPush(work, -1);
+        while (Port.CellsLen(work) > 0) {
+            int top = Port.CellsLen(work) - 2;
+            int n = Port.CellsAt(work, top);
+            int par = Port.CellsAt(work, top + 1);
+            Port.CellsDrop(work, top);
+            int ord = EwPut(tree, ids, nodes, disp, feats, n, par);
+            if (Dom.NodeAt(nodes, n, Dom.NfKind()) == Dom.NkElement()) {
+                Port.CellsDrop(kids, 0);
+                int got = Flat.FlatChildren(kids, fstack, nodes, slotof, n);
+                int k = got - 1;
+                while (k >= 0) {
+                    int c = Port.CellsAt(kids, k);
+                    int ck = Dom.NodeAt(nodes, c, Dom.NfKind());
+                    if ((ck == Dom.NkElement()) || (ck == Dom.NkText())) {
+                        Port.CellsPush(work, c);
+                        Port.CellsPush(work, ord);
                     }
+                    k -= 1;
                 }
             }
         }
         return EwClose(tree);
     }
-    public static int EwTree(Port.Cells nodes, Port.Cells disp, Port.Cells feats, int root, Port.Cells tree) {
-        // The census tree of the light tree under `root` (the root
+    public static int EwTree(Port.Cells nodes, Port.Cells slotof, Port.Cells disp, Port.Cells feats, int root, Port.Cells tree) {
+        // The census tree of the flat tree under `root` (the root
         // element): element and text nodes in preorder. `feats` holds one
         // cell of `eb-*` bits a DOM node. Answers the node count.
         Port.Cells ids = Port.NewCells();
-        return EwTreeIds(nodes, disp, feats, root, tree, ids);
+        return EwTreeIds(nodes, slotof, disp, feats, root, tree, ids);
     }
     public static int EwElementWeight() {
         return 1;

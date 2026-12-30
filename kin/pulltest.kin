@@ -3,11 +3,13 @@
 ;; and the size threshold that decides the route.
 (ns nome.pulltest
  (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-len bytes-blob]]
-  [nome.port :refer [cells-at blob-u8 blob-len]]
+  [nome.port :refer [cells-at cells-push blob-u8 blob-len]]
   [nome.test :refer [deftest assert-eq text-blob]]
   [nome.settings :refer [sk-of sk-eager-window-pages]]
   [nome.bulkgen :refer [gr-rows-guess]]
-  [nome.pull :refer [pl-lower pl-document pl-row-end pl-resident pl-chunk pl-chunk-in pl-open pl-over]]
+  [nome.pull :refer [pl-lower pl-document pl-row-end pl-resident pl-chunk pl-chunk-in pl-open pl-over
+                     pl-units-why pl-units-refused pl-units-light]]
+  [nome.eagerwin :refer [er-link er-small]]
   [kin.lang :refer [let * + return defn]]))
 
 (defn ^I32 screen [^Blob src ^:mut ^Cells span ^:mut ^Cells ends]
@@ -58,6 +60,47 @@
  (assert-eq (admits (text-blob "<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table><script></script>")) 0 "an unsafe rest")
  (assert-eq (admits (text-blob "<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table><p>a </tbody></table> b</p>")) 0 "the rows end at the LAST </tbody></table>, so text after the first is not a row")
  (assert-eq (admits (text-blob "<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody>")) 0 "no end of the rows"))
+
+;; D1962 (plan note §37.4): A LEDGER IN A DECLARATIVE SHADOW ROOT is the
+;; light ledger's screen with one `<template shadowrootmode="open">` (or
+;; `"closed"`) in the head, as the first child of a custom element, and its
+;; rows are found in the same place. Every other `<template` still refuses: a
+;; second one, another spelling of the attribute, a template that is not the
+;; first child of a custom element (an element that cannot host a shadow root
+;; keeps an inert template, which no window may take for a shadow root).
+(deftest test-a-ledger-in-a-declarative-shadow-root-is-admitted
+ (let [^Cells span (new-cells) ^Cells ends (new-cells)
+       ^I32 head (blob-len (text-blob "<x-l><template shadowrootmode=\"open\"><style>td{color:red}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody>"))]
+  (assert-eq (screen (text-blob "<x-l><template shadowrootmode=\"open\"><style>td{color:red}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>") span ends) 1 "admitted")
+  (assert-eq (cells-at span 0) head "the rows start after <tbody>")
+  (assert-eq (pl-resident ends) 1 "one row"))
+ (assert-eq (admits (text-blob "<x-l><template shadowrootmode=\"closed\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")) 1 "a closed root")
+ (assert-eq (admits (text-blob "<X-L><TEMPLATE SHADOWROOTMODE=\"OPEN\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></TEMPLATE></X-L>")) 1 "without case, as the frame")
+ (assert-eq (admits (text-blob "<x-l><template shadowrootmode=open><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")) 0 "another spelling")
+ (assert-eq (admits (text-blob "<x-l><template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")) 0 "an inert template")
+ (assert-eq (admits (text-blob "<div><template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></div>")) 0 "not a custom element")
+ (assert-eq (admits (text-blob "<x-l> <template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")) 0 "not right after the host's start tag")
+ (assert-eq (admits (text-blob "<x-l class=\"a\"><template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")) 0 "a host start tag with attributes")
+ (assert-eq (admits (text-blob "<x-a><template shadowrootmode=\"open\"></template></x-a><x-l><template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")) 0 "two shadow roots")
+ (assert-eq (admits (text-blob "<x-l><template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l><template></template>")) 0 "a template in the rest")
+ (assert-eq (admits (text-blob "<x-l><template shadowrootmode=\"open\"><slot></slot><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")) 0 "a slot in the head, which pl-safe refuses"))
+
+;; D1962 (plan note §37.6): EW5'S REFUSALS NAME A REASON: a document that
+;; cannot be cut, a spine of neither rows nor blocks, or a census reason is
+;; 48; one whose units are not over the threshold is 49 (the shadow ledger
+;; before D1962: four light units weighing 320); one forced past the
+;; threshold, or over it, with nothing refused, is 0.
+(deftest test-the-units-route-names-why-it-refuses
+ (let [^Cells ok (new-cells) ^Cells light (new-cells) ^Cells link (new-cells)]
+  (cells-push ok 0) (cells-push ok 0) (cells-push ok 0) (cells-push ok 2000000000)
+  (cells-push light 0) (cells-push light 0) (cells-push light (er-small)) (cells-push light 320)
+  (cells-push link (er-link)) (cells-push link 0) (cells-push link 0) (cells-push link 2000000000)
+  (assert-eq (pl-units-why 1 1 ok 0) 0 "admitted and over the threshold")
+  (assert-eq (pl-units-why 1 1 light 0) (pl-units-light) "admitted, but the units are light")
+  (assert-eq (pl-units-why 1 2 light 1) 0 "forced past the threshold")
+  (assert-eq (pl-units-why 0 1 ok 0) (pl-units-refused) "not cuttable")
+  (assert-eq (pl-units-why 1 0 ok 0) (pl-units-refused) "no spine of rows or blocks")
+  (assert-eq (pl-units-why 1 1 link 0) (pl-units-refused) "a census reason")))
 
 ;; A RANGE IS ITS SLICE: rows read in place from [from, n) push the ends a
 ;; copy of those bytes would, counted from base.

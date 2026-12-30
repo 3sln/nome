@@ -1088,37 +1088,46 @@ internal static class Ewslice {
     }
     internal static int EwsPreorder(Port.Cells nodes, int root, Port.Cells @out) {
         // Every node the tree under `root` reaches by its child links, in
-        // preorder, onto `out`.
+        // preorder, onto `out`. D1962: AND EVERY SHADOW TREE, an element's
+        // shadow root (`nf-shadow`, `nk-shadow`) and its subtree right after
+        // the element, before its light children, so a slot comes before the
+        // nodes assigned to it. A work stack, not a recursion.
         Port.CellsDrop(@out, 0);
         if ((root < 0) || (root >= Dom.NodeCount(nodes))) {
             return 0;
         }
-        int cur = root;
-        int going = 1;
-        Port.CellsPush(@out, root);
-        while (going == 1) {
-            int c = -1;
-            if (Lazy.LzContainer(Dom.NodeAt(nodes, cur, Dom.NfKind())) == 1) {
-                c = Dom.NodeAt(nodes, cur, Dom.NfFirst());
+        Port.Cells work = Port.NewCells();
+        int nn = Dom.NodeCount(nodes);
+        Port.CellsPush(work, root);
+        while (Port.CellsLen(work) > 0) {
+            int top = Port.CellsLen(work) - 1;
+            int cur = Port.CellsAt(work, top);
+            int kind = Dom.NodeAt(nodes, cur, Dom.NfKind());
+            Port.CellsDrop(work, top);
+            Port.CellsPush(@out, cur);
+            if (Lazy.LzContainer(kind) == 1) {
+                int mark = Port.CellsLen(work);
+                int c = Dom.NodeAt(nodes, cur, Dom.NfFirst());
+                while (c >= 0) {
+                    Port.CellsPush(work, c);
+                    c = Dom.NodeAt(nodes, c, Dom.NfNext());
+                }
+                int lo = mark;
+                int hi = Port.CellsLen(work) - 1;
+                while (lo < hi) {
+                    int x = Port.CellsAt(work, lo);
+                    int y = Port.CellsAt(work, hi);
+                    Port.CellsSet(work, lo, y);
+                    Port.CellsSet(work, hi, x);
+                    lo += 1;
+                    hi -= 1;
+                }
             }
-            if (c >= 0) {
-                Port.CellsPush(@out, c);
-                cur = c;
-            } else {
-                int climbing = 1;
-                while (climbing == 1) {
-                    if (cur == root) {
-                        climbing = 0;
-                        going = 0;
-                    } else {
-                        int nx = Dom.NodeAt(nodes, cur, Dom.NfNext());
-                        if (nx >= 0) {
-                            Port.CellsPush(@out, nx);
-                            cur = nx;
-                            climbing = 0;
-                        } else {
-                            cur = Dom.NodeAt(nodes, cur, Dom.NfParent());
-                        }
+            if (kind == Dom.NkElement()) {
+                int sr = Dom.NodeAt(nodes, cur, Dom.NfShadow());
+                if ((sr >= 0) && (sr < nn)) {
+                    if (Dom.NodeAt(nodes, sr, Dom.NfKind()) == Dom.NkShadow()) {
+                        Port.CellsPush(work, sr);
                     }
                 }
             }
@@ -1161,11 +1170,18 @@ internal static class Ewslice {
         while (i < Port.CellsLen(pre)) {
             int n = Port.CellsAt(pre, i);
             int p = Dom.NodeAt(nodes, n, Dom.NfParent());
+            int fp = Dom.FlatParent(nodes, n);
             int gone = 0;
+            // D1962: a node goes with its DOM parent or its flat one (the
+            // slot it was assigned to); a unit is a child of the spine in
+            // the flat tree (a shadow root's child is its host's).
             if ((p >= 0) && (Port.CellsAt(gonef, p) == 1)) {
                 gone = 1;
             }
-            if ((p == sp) && (Port.CellsAt(uof, n) >= 0)) {
+            if ((fp >= 0) && (Port.CellsAt(gonef, fp) == 1)) {
+                gone = 1;
+            }
+            if ((fp == sp) && (Port.CellsAt(uof, n) >= 0)) {
                 if ((Port.CellsAt(uof, n) < a) || (Port.CellsAt(uof, n) >= b)) {
                     gone = 1;
                 }

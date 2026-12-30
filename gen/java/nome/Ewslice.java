@@ -1088,37 +1088,46 @@ final class Ewslice {
     }
     public static int ewsPreorder(Port.Cells nodes, int root, Port.Cells out) {
         // Every node the tree under `root` reaches by its child links, in
-        // preorder, onto `out`.
+        // preorder, onto `out`. D1962: AND EVERY SHADOW TREE, an element's
+        // shadow root (`nf-shadow`, `nk-shadow`) and its subtree right after
+        // the element, before its light children, so a slot comes before the
+        // nodes assigned to it. A work stack, not a recursion.
         Port.cellsDrop(out, 0);
         if ((root < 0) || (root >= Dom.nodeCount(nodes))) {
             return 0;
         }
-        int cur = root;
-        int going = 1;
-        Port.cellsPush(out, root);
-        while (going == 1) {
-            int c = -1;
-            if (Lazy.lzContainer(Dom.nodeAt(nodes, cur, Dom.nfKind())) == 1) {
-                c = Dom.nodeAt(nodes, cur, Dom.nfFirst());
+        Port.Cells work = Port.newCells();
+        int nn = Dom.nodeCount(nodes);
+        Port.cellsPush(work, root);
+        while (Port.cellsLen(work) > 0) {
+            int top = Port.cellsLen(work) - 1;
+            int cur = Port.cellsAt(work, top);
+            int kind = Dom.nodeAt(nodes, cur, Dom.nfKind());
+            Port.cellsDrop(work, top);
+            Port.cellsPush(out, cur);
+            if (Lazy.lzContainer(kind) == 1) {
+                int mark = Port.cellsLen(work);
+                int c = Dom.nodeAt(nodes, cur, Dom.nfFirst());
+                while (c >= 0) {
+                    Port.cellsPush(work, c);
+                    c = Dom.nodeAt(nodes, c, Dom.nfNext());
+                }
+                int lo = mark;
+                int hi = Port.cellsLen(work) - 1;
+                while (lo < hi) {
+                    int x = Port.cellsAt(work, lo);
+                    int y = Port.cellsAt(work, hi);
+                    Port.cellsSet(work, lo, y);
+                    Port.cellsSet(work, hi, x);
+                    lo += 1;
+                    hi -= 1;
+                }
             }
-            if (c >= 0) {
-                Port.cellsPush(out, c);
-                cur = c;
-            } else {
-                int climbing = 1;
-                while (climbing == 1) {
-                    if (cur == root) {
-                        climbing = 0;
-                        going = 0;
-                    } else {
-                        int nx = Dom.nodeAt(nodes, cur, Dom.nfNext());
-                        if (nx >= 0) {
-                            Port.cellsPush(out, nx);
-                            cur = nx;
-                            climbing = 0;
-                        } else {
-                            cur = Dom.nodeAt(nodes, cur, Dom.nfParent());
-                        }
+            if (kind == Dom.nkElement()) {
+                int sr = Dom.nodeAt(nodes, cur, Dom.nfShadow());
+                if ((sr >= 0) && (sr < nn)) {
+                    if (Dom.nodeAt(nodes, sr, Dom.nfKind()) == Dom.nkShadow()) {
+                        Port.cellsPush(work, sr);
                     }
                 }
             }
@@ -1161,11 +1170,18 @@ final class Ewslice {
         while (i < Port.cellsLen(pre)) {
             int n = Port.cellsAt(pre, i);
             int p = Dom.nodeAt(nodes, n, Dom.nfParent());
+            int fp = Dom.flatParent(nodes, n);
             int gone = 0;
+            // D1962: a node goes with its DOM parent or its flat one (the
+            // slot it was assigned to); a unit is a child of the spine in
+            // the flat tree (a shadow root's child is its host's).
             if ((p >= 0) && (Port.cellsAt(gonef, p) == 1)) {
                 gone = 1;
             }
-            if ((p == sp) && (Port.cellsAt(uof, n) >= 0)) {
+            if ((fp >= 0) && (Port.cellsAt(gonef, fp) == 1)) {
+                gone = 1;
+            }
+            if ((fp == sp) && (Port.cellsAt(uof, n) >= 0)) {
                 if ((Port.cellsAt(uof, n) < a) || (Port.cellsAt(uof, n) >= b)) {
                     gone = 1;
                 }

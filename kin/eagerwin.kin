@@ -10,8 +10,10 @@
 ;; the resident DOM, D1866 §4.1).
 ;;
 ;; THE CENSUS TREE. The DOM's element and text nodes under the root element,
-;; in flat-tree preorder (the light tree: a document with a shadow root is
-;; counted by the report, not walked), `ew-stride` cells a node: its parent's
+;; in flat-tree preorder (D1962: the flat tree, a shadow host's shadow tree
+;; and a slot's assigned nodes walked as the boxes are; until then the light
+;; tree, so a ledger in a declarative shadow root was four units of weight
+;; 320 and never windowed), `ew-stride` cells a node: its parent's
 ;; ordinal (-1 for the root), one past its last descendant's ordinal, its
 ;; class (`ec-*`, from `nome.display`'s arena), its feature bits (`eb-*`, the
 ;; computed values the display arena does not hold, host-filled), and its
@@ -37,8 +39,9 @@
  (:require [nome.lang :refer [I32 Cells Blob new-cells]]
            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-u8 blob-len]]
            [nome.settings :refer [sk-of sk-eager-window-pages]]
-           [nome.dom :refer [node-at node-count first-child nf-kind nf-next nf-parent nf-span
+           [nome.dom :refer [node-at node-count nf-kind nf-span
                              nk-element nk-text]]
+           [nome.flat :refer [flat-children]]
            [nome.display :refer [dp-size dp-outer dp-inner ot-none ot-block
                                  it-flow it-flow-root it-flex it-grid it-table it-table-row
                                  it-table-row-group it-table-header-group it-table-footer-group
@@ -228,16 +231,6 @@
           (return (ec-block))))
     (return (ec-other))))
 
-(defn ^I32 ew-kept [^Cells nodes ^I32 n]
-  (comment "The first of `n` and its following siblings that is an element")
-  (comment "or a text node; -1 when none is.")
-  (let [^:mut ^I32 at n]
-    (while (>= at 0)
-      (let [^I32 k (node-at nodes at (nf-kind))]
-        (if (or (== k (nk-element)) (== k (nk-text))) (return at))
-        (set at (node-at nodes at (nf-next)))))
-    (return -1)))
-
 (defn ^I32 ew-put [^:mut ^Cells tree ^:mut ^Cells ids ^Cells nodes ^Cells disp ^Cells feats ^I32 n ^I32 parent]
   (cells-push ids n)
   (if (== (node-at nodes n (nf-kind)) (nk-text))
@@ -246,36 +239,42 @@
     (if (< n (cells-len feats)) (set bits (cells-at feats n)))
     (return (ew-push tree parent (ew-class disp n bits) bits 0))))
 
-(defn ^:pub ^I32 ew-tree-ids [^Cells nodes ^Cells disp ^Cells feats ^I32 root ^:mut ^Cells tree ^:mut ^Cells ids]
+(defn ^:pub ^I32 ew-tree-ids [^Cells nodes ^Cells slotof ^Cells disp ^Cells feats ^I32 root ^:mut ^Cells tree ^:mut ^Cells ids]
   (comment "`ew-tree`, and each ordinal's DOM node into `ids` (EW4's")
   (comment "builder takes the units to nodes through it, D1890).")
+  (comment "D1962 (plan note §37): THE FLAT TREE, as the boxes are built from")
+  (comment "it (CSS Scoping 1 2.2, `nome.flat`): a shadow host's children are")
+  (comment "its shadow root's, a slot's its assigned nodes or else its own")
+  (comment "(fallback), so a ledger inside a declarative shadow root is")
+  (comment "units like a light one. A host's light child no slot took is not")
+  (comment "in the tree (it has no box); `slotof` is `nome.slots`' table.")
+  (comment "A work stack, not a recursion: a document chooses its depth.")
   (cells-drop tree 0)
   (cells-drop ids 0)
   (if (or (< root 0) (>= root (node-count nodes))) (return 0))
-  (let [^:mut ^I32 cur root ^:mut ^I32 ord (ew-put tree ids nodes disp feats root -1) ^:mut ^I32 going 1]
-    (while (== going 1)
-      (let [^I32 fc (first-child nodes cur) ^I32 c (ew-kept nodes fc)]
-        (if (>= c 0)
-          (do (set ord (ew-put tree ids nodes disp feats c ord)) (set cur c))
-          (let [^:mut ^I32 climbing 1]
-            (while (== climbing 1)
-              (if (== ord 0)
-                (do (set climbing 0) (set going 0))
-                (let [^I32 nx (node-at nodes cur (nf-next)) ^I32 s (ew-kept nodes nx)
-                      ^I32 up (ew-at tree ord (ew-f-parent))]
-                  (if (>= s 0)
-                    (do (set ord (ew-put tree ids nodes disp feats s up))
-                        (set cur s) (set climbing 0))
-                    (do (set cur (node-at nodes cur (nf-parent)))
-                        (set ord (ew-at tree ord (ew-f-parent))))))))))))
+  (let [^Cells work (new-cells) ^Cells kids (new-cells) ^Cells fstack (new-cells)]
+    (cells-push work root)
+    (cells-push work -1)
+    (while (> (cells-len work) 0)
+      (let [^I32 top (- (cells-len work) 2) ^I32 n (cells-at work top) ^I32 par (cells-at work (+ top 1))]
+        (cells-drop work top)
+        (let [^I32 ord (ew-put tree ids nodes disp feats n par)]
+          (if (== (node-at nodes n (nf-kind)) (nk-element))
+            (do (cells-drop kids 0)
+                (let [^I32 got (flat-children kids fstack nodes slotof n) ^:mut ^I32 k (- got 1)]
+                  (while (>= k 0)
+                    (let [^I32 c (cells-at kids k) ^I32 ck (node-at nodes c (nf-kind))]
+                      (if (or (== ck (nk-element)) (== ck (nk-text)))
+                        (do (cells-push work c) (cells-push work ord)))
+                      (set k (- k 1))))))))))
     (return (ew-close tree))))
 
-(defn ^:pub ^I32 ew-tree [^Cells nodes ^Cells disp ^Cells feats ^I32 root ^:mut ^Cells tree]
-  (comment "The census tree of the light tree under `root` (the root")
+(defn ^:pub ^I32 ew-tree [^Cells nodes ^Cells slotof ^Cells disp ^Cells feats ^I32 root ^:mut ^Cells tree]
+  (comment "The census tree of the flat tree under `root` (the root")
   (comment "element): element and text nodes in preorder. `feats` holds one")
   (comment "cell of `eb-*` bits a DOM node. Answers the node count.")
   (let [^Cells ids (new-cells)]
-    (return (ew-tree-ids nodes disp feats root tree ids))))
+    (return (ew-tree-ids nodes slotof disp feats root tree ids))))
 
 ;; ------------------------------------------------------------- weights
 ;; WHAT A PAGE HOLDS, ESTIMATED from the DOM alone: a rendered element is

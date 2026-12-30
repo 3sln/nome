@@ -148,7 +148,7 @@ func census(name, path, root string) row {
 		out.margin = true
 	}
 	tree, sums, units, skel, res := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
-	out.nodes = eagerwin.EwTree(d.Nodes, disp, feats, d.DocumentElement(), tree)
+	out.nodes = eagerwin.EwTree(d.Nodes, d.SlotOf, disp, feats, d.DocumentElement(), tree)
 	eagerwin.EwSums(tree, sums)
 	out.spine = eagerwin.EwSpine(tree, sums)
 	out.units = eagerwin.EwUnits(tree, sums, out.spine, units, skel)

@@ -3,6 +3,7 @@
 
 use crate::nome::display::*;
 use crate::nome::dom::*;
+use crate::nome::flat::*;
 use crate::nome::kwtable::*;
 use crate::nome::pjwindow::*;
 use crate::nome::props::*;
@@ -286,19 +287,6 @@ pub fn ew_class(disp: &mut crate::port::Cells, node: i32, bits: i32) -> i32 {
     }
     return ec_other();
 }
-pub(crate) fn ew_kept(nodes: &mut crate::port::Cells, n: i32) -> i32 {
-    // The first of `n` and its following siblings that is an element
-    // or a text node; -1 when none is.
-    let mut at: i32 = n;
-    while at >= 0 {
-        let k: i32 = node_at(nodes, at, nf_kind());
-        if (k == nk_element()) || (k == nk_text()) {
-            return at;
-        }
-        at = node_at(nodes, at, nf_next());
-    }
-    return -1;
-}
 pub(crate) fn ew_put(mut tree: &mut crate::port::Cells, mut ids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, disp: &mut crate::port::Cells, feats: &mut crate::port::Cells, n: i32, parent: i32) -> i32 {
     crate::port::cells_push(ids, n);
     if node_at(nodes, n, nf_kind()) == nk_text() {
@@ -310,53 +298,55 @@ pub(crate) fn ew_put(mut tree: &mut crate::port::Cells, mut ids: &mut crate::por
     }
     return ew_push(tree, parent, ew_class(disp, n, bits), bits, 0);
 }
-pub fn ew_tree_ids(nodes: &mut crate::port::Cells, disp: &mut crate::port::Cells, feats: &mut crate::port::Cells, root: i32, mut tree: &mut crate::port::Cells, mut ids: &mut crate::port::Cells) -> i32 {
+pub fn ew_tree_ids(nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, disp: &mut crate::port::Cells, feats: &mut crate::port::Cells, root: i32, mut tree: &mut crate::port::Cells, mut ids: &mut crate::port::Cells) -> i32 {
     // `ew-tree`, and each ordinal's DOM node into `ids` (EW4's
     // builder takes the units to nodes through it, D1890).
+    // D1962 (plan note §37): THE FLAT TREE, as the boxes are built from
+    // it (CSS Scoping 1 2.2, `nome.flat`): a shadow host's children are
+    // its shadow root's, a slot's its assigned nodes or else its own
+    // (fallback), so a ledger inside a declarative shadow root is
+    // units like a light one. A host's light child no slot took is not
+    // in the tree (it has no box); `slotof` is `nome.slots`' table.
+    // A work stack, not a recursion: a document chooses its depth.
     crate::port::cells_drop(tree, 0);
     crate::port::cells_drop(ids, 0);
     if (root < 0) || (root >= node_count(nodes)) {
         return 0;
     }
-    let mut cur: i32 = root;
-    let mut ord: i32 = ew_put(tree, ids, nodes, disp, feats, root, -1);
-    let mut going: i32 = 1;
-    while going == 1 {
-        let fc: i32 = first_child(nodes, cur);
-        let c: i32 = ew_kept(nodes, fc);
-        if c >= 0 {
-            ord = ew_put(tree, ids, nodes, disp, feats, c, ord);
-            cur = c;
-        } else {
-            let mut climbing: i32 = 1;
-            while climbing == 1 {
-                if ord == 0 {
-                    climbing = 0;
-                    going = 0;
-                } else {
-                    let nx: i32 = node_at(nodes, cur, nf_next());
-                    let s: i32 = ew_kept(nodes, nx);
-                    let up: i32 = ew_at(tree, ord, ew_f_parent());
-                    if s >= 0 {
-                        ord = ew_put(tree, ids, nodes, disp, feats, s, up);
-                        cur = s;
-                        climbing = 0;
-                    } else {
-                        cur = node_at(nodes, cur, nf_parent());
-                        ord = ew_at(tree, ord, ew_f_parent());
-                    }
+    let work: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(work, root);
+    crate::port::cells_push(work, -1);
+    while crate::port::cells_len(work) > 0 {
+        let top: i32 = crate::port::cells_len(work) - 2;
+        let n: i32 = crate::port::cells_at(work, top);
+        let par: i32 = crate::port::cells_at(work, top + 1);
+        crate::port::cells_drop(work, top);
+        let ord: i32 = ew_put(tree, ids, nodes, disp, feats, n, par);
+        if node_at(nodes, n, nf_kind()) == nk_element() {
+            crate::port::cells_drop(kids, 0);
+            let got: i32 = flat_children(kids, fstack, nodes, slotof, n);
+            let mut k: i32 = got - 1;
+            while k >= 0 {
+                let c: i32 = crate::port::cells_at(kids, k);
+                let ck: i32 = node_at(nodes, c, nf_kind());
+                if (ck == nk_element()) || (ck == nk_text()) {
+                    crate::port::cells_push(work, c);
+                    crate::port::cells_push(work, ord);
                 }
+                k -= 1;
             }
         }
     }
     return ew_close(tree);
 }
-pub fn ew_tree(nodes: &mut crate::port::Cells, disp: &mut crate::port::Cells, feats: &mut crate::port::Cells, root: i32, mut tree: &mut crate::port::Cells) -> i32 {
-    // The census tree of the light tree under `root` (the root
+pub fn ew_tree(nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, disp: &mut crate::port::Cells, feats: &mut crate::port::Cells, root: i32, mut tree: &mut crate::port::Cells) -> i32 {
+    // The census tree of the flat tree under `root` (the root
     // element): element and text nodes in preorder. `feats` holds one
     // cell of `eb-*` bits a DOM node. Answers the node count.
     let ids: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    return ew_tree_ids(nodes, disp, feats, root, tree, ids);
+    return ew_tree_ids(nodes, slotof, disp, feats, root, tree, ids);
 }
 pub fn ew_element_weight() -> i32 {
     return 1;

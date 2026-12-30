@@ -115,6 +115,9 @@ for w in auto fixed declared; do
   printf 'ledger/200-%s\t%s\t%s\n' $w "$in/ledger-200-$w.html" "$repo/test" >> "$list"
 done
 printf 'ledger/2000-auto\t%s\t%s\n' "$in/ledger-2000-auto.html" "$repo/test" >> "$list"
+# D1962: the ledger in one declarative shadow root (`--shadow dsd`), which
+# the census walks as the flat tree and EW2's screen takes (plan note §37).
+printf 'ledger/200-dsd\t%s\t%s\n' "$in/ledger-200-dsd.html" "$repo/test" >> "$list"
 for n in 3 6 12 24 48 96 192; do
   printf 'book/%s\t%s\t%s\n' $n "$in/book-$n.html" "$repo/test" >> "$list"
 done
@@ -232,6 +235,7 @@ gen_input() { # gen_input NAME PATH
     test/*) ;;
     small/*) python3 bench/path10x/smalldoc.py "${1#small/}" > "$2" ;;
     ledger/2000-auto) python3 bench/stress/financial.py --pages 2000 -o "$2" ;;
+    ledger/200-dsd) python3 bench/stress/financial.py --pages 200 --shadow dsd -o "$2" ;;
     ledger/200-*) python3 bench/stress/financial.py --pages 200 --widths "${1#ledger/200-}" -o "$2" ;;
     book/*) python3 kin/scripts/benchbook.py "${1#book/}" > "$2" ;;
     realistic/*) python3 kin/scripts/benchbook.py --realistic "${1#realistic/}" > "$2" ;;

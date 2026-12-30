@@ -1173,37 +1173,46 @@ func EwsDiffStyle(a *port.Cells, b *port.Cells, kept *port.Cells) int32 {
 
 func ewsPreorder(nodes *port.Cells, root int32, out *port.Cells) int32 {
 	// Every node the tree under `root` reaches by its child links, in
-	// preorder, onto `out`.
+	// preorder, onto `out`. D1962: AND EVERY SHADOW TREE, an element's
+	// shadow root (`nf-shadow`, `nk-shadow`) and its subtree right after
+	// the element, before its light children, so a slot comes before the
+	// nodes assigned to it. A work stack, not a recursion.
 	port.CellsDrop(out, 0)
 	if (root < 0) || (root >= dom.NodeCount(nodes)) {
 		return 0
 	}
-	var cur int32 = root
-	var going int32 = 1
-	port.CellsPush(out, root)
-	for going == 1 {
-		var c int32 = -1
-		if lazy.LzContainer(dom.NodeAt(nodes, cur, dom.NfKind())) == 1 {
-			c = dom.NodeAt(nodes, cur, dom.NfFirst())
+	var work *port.Cells = port.NewCells()
+	var nn int32 = dom.NodeCount(nodes)
+	port.CellsPush(work, root)
+	for port.CellsLen(work) > 0 {
+		var top int32 = port.CellsLen(work) - 1
+		var cur int32 = port.CellsAt(work, top)
+		var kind int32 = dom.NodeAt(nodes, cur, dom.NfKind())
+		port.CellsDrop(work, top)
+		port.CellsPush(out, cur)
+		if lazy.LzContainer(kind) == 1 {
+			var mark int32 = port.CellsLen(work)
+			var c int32 = dom.NodeAt(nodes, cur, dom.NfFirst())
+			for c >= 0 {
+				port.CellsPush(work, c)
+				c = dom.NodeAt(nodes, c, dom.NfNext())
+			}
+			var lo int32 = mark
+			var hi int32 = port.CellsLen(work) - 1
+			for lo < hi {
+				var x int32 = port.CellsAt(work, lo)
+				var y int32 = port.CellsAt(work, hi)
+				port.CellsSet(work, lo, y)
+				port.CellsSet(work, hi, x)
+				lo += 1
+				hi -= 1
+			}
 		}
-		if c >= 0 {
-			port.CellsPush(out, c)
-			cur = c
-		} else {
-			var climbing int32 = 1
-			for climbing == 1 {
-				if cur == root {
-					climbing = 0
-					going = 0
-				} else {
-					var nx int32 = dom.NodeAt(nodes, cur, dom.NfNext())
-					if nx >= 0 {
-						port.CellsPush(out, nx)
-						cur = nx
-						climbing = 0
-					} else {
-						cur = dom.NodeAt(nodes, cur, dom.NfParent())
-					}
+		if kind == dom.NkElement() {
+			var sr int32 = dom.NodeAt(nodes, cur, dom.NfShadow())
+			if (sr >= 0) && (sr < nn) {
+				if dom.NodeAt(nodes, sr, dom.NfKind()) == dom.NkShadow() {
+					port.CellsPush(work, sr)
 				}
 			}
 		}
@@ -1249,11 +1258,18 @@ func EwsDiffTree(nodes *port.Cells, root int32, tree *port.Cells, ids *port.Cell
 	for i < port.CellsLen(pre) {
 		var n int32 = port.CellsAt(pre, i)
 		var p int32 = dom.NodeAt(nodes, n, dom.NfParent())
+		var fp int32 = dom.FlatParent(nodes, n)
 		var gone int32 = 0
+		// D1962: a node goes with its DOM parent or its flat one (the
+		// slot it was assigned to); a unit is a child of the spine in
+		// the flat tree (a shadow root's child is its host's).
 		if (p >= 0) && (port.CellsAt(gonef, p) == 1) {
 			gone = 1
 		}
-		if (p == sp) && (port.CellsAt(uof, n) >= 0) {
+		if (fp >= 0) && (port.CellsAt(gonef, fp) == 1) {
+			gone = 1
+		}
+		if (fp == sp) && (port.CellsAt(uof, n) >= 0) {
 			if (port.CellsAt(uof, n) < a) || (port.CellsAt(uof, n) >= b) {
 				gone = 1
 			}

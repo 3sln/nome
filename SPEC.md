@@ -718,7 +718,11 @@ tree made must be numbered after everything that outlives it.
   `nome.pull`, which matches its tags in the bytes' ASCII lowering read in
   place, with no lowered copy of the document, D1910): exactly one `<tbody`, at which the document splits; the head
   before it passes `pl-frame` (a `<table>`, `<thead>` and `<tfoot>`, and nothing
-  `pl-safe` refuses), the bytes between it and the last `</tbody></table>` pass
+  `pl-safe` refuses but, since D1962, one declarative shadow root's start tag
+  written exactly `<template shadowrootmode="open">` or `"closed">` as the
+  first child of a custom element's bare start tag -- every window then
+  parses the same shadow root and its rows are the shadow tree's, as a
+  generator's are, §2.0.5), the bytes between it and the last `</tbody></table>` pass
   `pl-chunk` (plain `tr`/`td` rows of text), and the rest after it passes
   `pl-safe`. The engine must have no expander or generator, no `Packs`, at most
   one user sheet, no setting but `eager-window-pages`, and a job of inputs the
@@ -763,7 +767,14 @@ tree made must be numbered after everything that outlives it.
   weight (`ew-over`, `nome.eagerwin`: `ew-page-weight` a page, decided on the
   source's length before any parse): the document is expanded, resolved and
   cascaded once, its generated content and display arena made, and the
-  census (`nome.eagerwin`) cuts its flow into units. It is windowed when the
+  census (`nome.eagerwin`) cuts its flow into units. The census walks the
+  FLAT tree (D1962; CSS Scoping 1 §2.2, `nome.flat`): a shadow host's
+  children are its shadow root's, a slot's its assigned nodes or its
+  fallback, so units may live in a shadow tree (a window copies the shadow
+  root, the slot table and the flat parents with the nodes it keeps; a slot
+  is one unit). Every refusal before the first window names a reason
+  (`pl-units-why`, `nome.pull`: 48 refused, 49 units under the threshold),
+  as every decline in a loop does (`pl-reason`); the render goes on whole. It is windowed when the
   census admits it (`ew-admits`: no reason in a unit or the document, none in
   the skeleton but a running element or named page -- a `string-set` and a
   bookmark are no reason anywhere since EW7, D1899/D1900, nor a named page,

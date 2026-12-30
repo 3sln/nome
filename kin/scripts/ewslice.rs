@@ -132,7 +132,7 @@ fn one(name: &str, path: &str, root: &str, want_units: i32) -> Out {
     let (mut tree, mut ids, mut sums, mut units, mut skel) =
         (port::Cells::new(), port::Cells::new(), port::Cells::new(), port::Cells::new(), port::Cells::new());
     let de = d.document_element();
-    eagerwin::ew_tree_ids(&mut d.nodes, &mut disp, &mut feats, de, &mut tree, &mut ids);
+    eagerwin::ew_tree_ids(&mut d.nodes, &mut d.slot_of, &mut disp, &mut feats, de, &mut tree, &mut ids);
     eagerwin::ew_sums(&mut tree, &mut sums);
     let spine = eagerwin::ew_spine(&mut tree, &mut sums);
     eagerwin::ew_units(&mut tree, &mut sums, spine, &mut units, &mut skel);

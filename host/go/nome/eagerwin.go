@@ -171,10 +171,25 @@ func (e *Engine) eagerWindows(writer io.Writer, streamed bool, source string, m 
 	return true, false
 }
 
+// declineProbe, when set, sees every eager document a window route declined
+// (D1962): the reason (`pl-reason`, or EW5's refusals before its first
+// window, `pl-units-why`) and a detail (the census's reasons for 48, -1 for
+// a document that cannot be cut, -2 for a spine of neither rows nor blocks;
+// 0 for a decline in the loop). A test seam, as heldProbe is; the render
+// itself goes on whole.
+var declineProbe func(reason, detail int32)
+
+func ewDeclined(reason, detail int32) {
+	if declineProbe != nil {
+		declineProbe(reason, detail)
+	}
+}
+
 // eagerDecline is a layout decline (`pl-reason`): the whole path renders the
 // document, unless a write window already reached the embedder's writer,
 // where a second file would follow the first's prefix.
 func (w *genWindow) eagerDecline() bool {
+	ewDeclined(pull.PlReason(&w.st), 0)
 	if w.streamed && pull.PlWritten(&w.st) != 0 {
 		panic("emit-incomplete: nome refused this file after its first bytes reached the writer; discard them")
 	}
@@ -650,6 +665,15 @@ func (d *Document) EwDocFlags() int32 {
 	return flags
 }
 
+// slots is the slot assignment the census walks the flat tree by (D1962), an
+// empty table where the document has none.
+func (d *Document) slots() *port.Cells {
+	if d.SlotOf == nil {
+		return port.NewCells()
+	}
+	return d.SlotOf
+}
+
 // ewCensus is the census of a prepared document (`nome.eagerwin`).
 type ewCensus struct {
 	tree, ids, sums, units, skel, res *port.Cells
@@ -670,7 +694,7 @@ func (d *Document) ewCensusOf(e *Engine) *ewCensus {
 			break
 		}
 	}
-	eagerwin.EwTreeIds(d.Nodes, d.Display(e), feats, d.DocumentElement(), c.tree, c.ids)
+	eagerwin.EwTreeIds(d.Nodes, d.slots(), d.Display(e), feats, d.DocumentElement(), c.tree, c.ids)
 	eagerwin.EwSums(c.tree, c.sums)
 	c.spine = eagerwin.EwSpine(c.tree, c.sums)
 	c.n = eagerwin.EwUnits(c.tree, c.sums, c.spine, c.units, c.skel)
@@ -718,11 +742,24 @@ func (e *Engine) unitsScreen(source string) bool {
 func (e *Engine) renderUnits(writer io.Writer, streamed bool, source string, m Medium, pages int32, force bool) (bool, int32, *Document) {
 	d := e.ewPrepare(source, m)
 	if !d.ewCuttable() || d.projectsAgain() || d.ewPictures() {
+		ewDeclined(pull.PlUnitsWhy(0, 0, port.NewCells(), 0), -1)
 		return false, 0, d
 	}
 	c := d.ewCensusOf(e)
 	kind := c.kind()
-	if kind == 0 || eagerwin.EwAdmits(c.res) == 0 || (!force && eagerwin.EwOver(port.CellsAt(c.res, 3)) == 0) {
+	// D1962: a refusal names its reason (`pl-units-why`), as a decline in
+	// the loop does; the detail is the census's reasons (units, skeleton and
+	// document ORed), or -2 for a spine of neither rows nor blocks.
+	f := int32(0)
+	if force {
+		f = 1
+	}
+	if why := pull.PlUnitsWhy(1, kind, c.res, f); why != 0 {
+		detail := port.CellsAt(c.res, 0) | port.CellsAt(c.res, 1) | port.CellsAt(c.res, 2)
+		if kind == 0 {
+			detail = -2
+		}
+		ewDeclined(why, detail)
 		return false, 0, d
 	}
 	idx := d.EwGroups(c.ids, c.units)

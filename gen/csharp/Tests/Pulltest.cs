@@ -51,6 +51,49 @@ public static class Pulltest {
         Port.AssertEq(Admits(Port.TextBlob("<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody>")), 0, "no end of the rows");
     }
     [Xunit.Fact]
+    public static void TestALedgerInADeclarativeShadowRootIsAdmitted() {
+        Port.Cells span = Port.NewCells();
+        Port.Cells ends = Port.NewCells();
+        int head = Port.BlobLen(Port.TextBlob("<x-l><template shadowrootmode=\"open\"><style>td{color:red}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody>"));
+        Port.AssertEq(Screen(Port.TextBlob("<x-l><template shadowrootmode=\"open\"><style>td{color:red}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>"), span, ends), 1, "admitted");
+        Port.AssertEq(Port.CellsAt(span, 0), head, "the rows start after <tbody>");
+        Port.AssertEq(Pull.PlResident(ends), 1, "one row");
+        Port.AssertEq(Admits(Port.TextBlob("<x-l><template shadowrootmode=\"closed\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")), 1, "a closed root");
+        Port.AssertEq(Admits(Port.TextBlob("<X-L><TEMPLATE SHADOWROOTMODE=\"OPEN\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></TEMPLATE></X-L>")), 1, "without case, as the frame");
+        Port.AssertEq(Admits(Port.TextBlob("<x-l><template shadowrootmode=open><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")), 0, "another spelling");
+        Port.AssertEq(Admits(Port.TextBlob("<x-l><template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")), 0, "an inert template");
+        Port.AssertEq(Admits(Port.TextBlob("<div><template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></div>")), 0, "not a custom element");
+        Port.AssertEq(Admits(Port.TextBlob("<x-l> <template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")), 0, "not right after the host's start tag");
+        Port.AssertEq(Admits(Port.TextBlob("<x-l class=\"a\"><template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")), 0, "a host start tag with attributes");
+        Port.AssertEq(Admits(Port.TextBlob("<x-a><template shadowrootmode=\"open\"></template></x-a><x-l><template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")), 0, "two shadow roots");
+        Port.AssertEq(Admits(Port.TextBlob("<x-l><template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l><template></template>")), 0, "a template in the rest");
+        Port.AssertEq(Admits(Port.TextBlob("<x-l><template shadowrootmode=\"open\"><slot></slot><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")), 0, "a slot in the head, which pl-safe refuses");
+    }
+    [Xunit.Fact]
+    public static void TestTheUnitsRouteNamesWhyItRefuses() {
+        Port.Cells ok = Port.NewCells();
+        Port.Cells light = Port.NewCells();
+        Port.Cells link = Port.NewCells();
+        Port.CellsPush(ok, 0);
+        Port.CellsPush(ok, 0);
+        Port.CellsPush(ok, 0);
+        Port.CellsPush(ok, 2000000000);
+        Port.CellsPush(light, 0);
+        Port.CellsPush(light, 0);
+        Port.CellsPush(light, Eagerwin.ErSmall());
+        Port.CellsPush(light, 320);
+        Port.CellsPush(link, Eagerwin.ErLink());
+        Port.CellsPush(link, 0);
+        Port.CellsPush(link, 0);
+        Port.CellsPush(link, 2000000000);
+        Port.AssertEq(Pull.PlUnitsWhy(1, 1, ok, 0), 0, "admitted and over the threshold");
+        Port.AssertEq(Pull.PlUnitsWhy(1, 1, light, 0), Pull.PlUnitsLight(), "admitted, but the units are light");
+        Port.AssertEq(Pull.PlUnitsWhy(1, 2, light, 1), 0, "forced past the threshold");
+        Port.AssertEq(Pull.PlUnitsWhy(0, 1, ok, 0), Pull.PlUnitsRefused(), "not cuttable");
+        Port.AssertEq(Pull.PlUnitsWhy(1, 0, ok, 0), Pull.PlUnitsRefused(), "no spine of rows or blocks");
+        Port.AssertEq(Pull.PlUnitsWhy(1, 1, link, 0), Pull.PlUnitsRefused(), "a census reason");
+    }
+    [Xunit.Fact]
     public static void TestAChunkInPlaceIsTheChunkCopied() {
         Port.Cells a = Port.NewCells();
         Port.Cells b = Port.NewCells();

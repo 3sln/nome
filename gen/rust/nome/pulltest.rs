@@ -2,6 +2,7 @@
 // source: nome.pulltest
 
 use crate::nome::bulkgen::*;
+use crate::nome::eagerwin::*;
 use crate::nome::pull::*;
 use crate::nome::settings::*;
 
@@ -49,6 +50,49 @@ fn test_each_part_of_the_screen_refuses_on_its_own() {
     crate::port::assert_eq(admits(&crate::port::text_blob("<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table><script></script>")[..]), 0, "an unsafe rest");
     crate::port::assert_eq(admits(&crate::port::text_blob("<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table><p>a </tbody></table> b</p>")[..]), 0, "the rows end at the LAST </tbody></table>, so text after the first is not a row");
     crate::port::assert_eq(admits(&crate::port::text_blob("<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody>")[..]), 0, "no end of the rows");
+}
+#[test]
+fn test_a_ledger_in_a_declarative_shadow_root_is_admitted() {
+    let span: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ends: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let head: i32 = crate::port::blob_len(&crate::port::text_blob("<x-l><template shadowrootmode=\"open\"><style>td{color:red}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody>")[..]);
+    crate::port::assert_eq(screen(&crate::port::text_blob("<x-l><template shadowrootmode=\"open\"><style>td{color:red}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")[..], span, ends), 1, "admitted");
+    crate::port::assert_eq(crate::port::cells_at(span, 0), head, "the rows start after <tbody>");
+    crate::port::assert_eq(pl_resident(ends), 1, "one row");
+    crate::port::assert_eq(admits(&crate::port::text_blob("<x-l><template shadowrootmode=\"closed\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")[..]), 1, "a closed root");
+    crate::port::assert_eq(admits(&crate::port::text_blob("<X-L><TEMPLATE SHADOWROOTMODE=\"OPEN\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></TEMPLATE></X-L>")[..]), 1, "without case, as the frame");
+    crate::port::assert_eq(admits(&crate::port::text_blob("<x-l><template shadowrootmode=open><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")[..]), 0, "another spelling");
+    crate::port::assert_eq(admits(&crate::port::text_blob("<x-l><template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")[..]), 0, "an inert template");
+    crate::port::assert_eq(admits(&crate::port::text_blob("<div><template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></div>")[..]), 0, "not a custom element");
+    crate::port::assert_eq(admits(&crate::port::text_blob("<x-l> <template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")[..]), 0, "not right after the host's start tag");
+    crate::port::assert_eq(admits(&crate::port::text_blob("<x-l class=\"a\"><template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")[..]), 0, "a host start tag with attributes");
+    crate::port::assert_eq(admits(&crate::port::text_blob("<x-a><template shadowrootmode=\"open\"></template></x-a><x-l><template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")[..]), 0, "two shadow roots");
+    crate::port::assert_eq(admits(&crate::port::text_blob("<x-l><template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l><template></template>")[..]), 0, "a template in the rest");
+    crate::port::assert_eq(admits(&crate::port::text_blob("<x-l><template shadowrootmode=\"open\"><slot></slot><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")[..]), 0, "a slot in the head, which pl-safe refuses");
+}
+#[test]
+fn test_the_units_route_names_why_it_refuses() {
+    let ok: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let light: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let link: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(ok, 0);
+    crate::port::cells_push(ok, 0);
+    crate::port::cells_push(ok, 0);
+    crate::port::cells_push(ok, 2000000000);
+    crate::port::cells_push(light, 0);
+    crate::port::cells_push(light, 0);
+    crate::port::cells_push(light, er_small());
+    crate::port::cells_push(light, 320);
+    crate::port::cells_push(link, er_link());
+    crate::port::cells_push(link, 0);
+    crate::port::cells_push(link, 0);
+    crate::port::cells_push(link, 2000000000);
+    crate::port::assert_eq(pl_units_why(1, 1, ok, 0), 0, "admitted and over the threshold");
+    crate::port::assert_eq(pl_units_why(1, 1, light, 0), pl_units_light(), "admitted, but the units are light");
+    crate::port::assert_eq(pl_units_why(1, 2, light, 1), 0, "forced past the threshold");
+    crate::port::assert_eq(pl_units_why(0, 1, ok, 0), pl_units_refused(), "not cuttable");
+    crate::port::assert_eq(pl_units_why(1, 0, ok, 0), pl_units_refused(), "no spine of rows or blocks");
+    crate::port::assert_eq(pl_units_why(1, 1, link, 0), pl_units_refused(), "a census reason");
 }
 #[test]
 fn test_a_chunk_in_place_is_the_chunk_copied() {

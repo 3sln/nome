@@ -10,8 +10,8 @@
  (:require [nome.lang :refer [I32 Cells new-cells]]
            [nome.port :refer [cells-at cells-len cells-push cells-set cells-fill]]
            [nome.test :refer [deftest assert-eq assert-that]]
-           [nome.dom :refer [new-node append-child node-at node-count node-stride nk-document nk-element nk-text nk-comment
-                             nf-parent nf-first nf-last nf-next nf-prev]]
+           [nome.dom :refer [new-node append-child node-put node-at node-count node-stride nk-document nk-element nk-text nk-comment
+                             nk-shadow nf-parent nf-first nf-last nf-next nf-prev nf-shadow nf-flat-parent]]
            [nome.display :refer [dp-size dp-outer dp-inner ot-none ot-block it-flow it-table it-table-row
                                  it-table-row-group it-table-header-group it-table-footer-group]]
            [nome.boxtree :refer [pg-stride pg-before pg-size pg-cell]]
@@ -70,7 +70,7 @@
   (comment "The census over the fixture; answers the spine's ordinal.")
   (let [^Cells feats (new-cells) ^Cells sums (new-cells) ^Cells skel (new-cells)]
     (cells-fill feats (node-count nodes) 0)
-    (ew-tree-ids nodes disp feats 1 tree ids)
+    (ew-tree-ids nodes (new-cells) disp feats 1 tree ids)
     (ew-sums tree sums)
     (let [^I32 s (ew-spine tree sums)]
       (ew-units tree sums s units skel)
@@ -269,6 +269,41 @@
           (set n (+ n 1))))
     (assert-eq bad 0 "each kept node's counter row")
     (assert-eq (cells-len out) (- (cells-len gcx) (- 26 (cells-len kept))) "a cell a dropped node fewer")))
+
+;; D1962 (plan note §37.2): A WINDOW OVER A SHADOW HOST. doc > html > body >
+;; host, whose shadow root holds four blocks: the census's spine is the host
+;; (its flat children are the shadow root's), the blocks are its units, and
+;; the oracle's tree walk goes into the shadow tree -- it passes the window
+;; over units [1, 3) and fails it against [1, 4), which it could not see while
+;; it walked no shadow root.
+(deftest test-a-window-over-a-shadow-host
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells) ^Cells pgen (new-cells) ^Cells own (new-cells)
+        ^Cells kept (new-cells) ^Cells out (new-cells) ^Cells tree (new-cells) ^Cells ids (new-cells)
+        ^Cells units (new-cells)
+        ^I32 d (new-node nodes (nk-document) 0 0) ^I32 html (new-node nodes (nk-element) 0 0)
+        ^I32 body (new-node nodes (nk-element) 0 0) ^I32 host (new-node nodes (nk-element) 0 0)
+        ^I32 sr (new-node nodes (nk-shadow) 0 0) ^:mut ^I32 i 0]
+    (append-child nodes d html) (append-child nodes html body) (append-child nodes body host)
+    (node-put nodes sr (nf-parent) host) (node-put nodes host (nf-shadow) sr)
+    (while (< i 4)
+      (let [^I32 u (new-node nodes (nk-element) 0 0)]
+        (append-child nodes sr u)
+        (comment "`nome.slots`' assign writes a shadow root's child's flat parent: its host.")
+        (node-put nodes u (nf-flat-parent) host)
+        (set i (+ i 1))))
+    (cells-fill disp (* (node-count nodes) (dp-size)) 0)
+    (set i 0)
+    (while (< i (node-count nodes))
+      (do (fx-disp disp i (ot-block) (it-flow))
+          (set i (+ i 1))))
+    (let [^I32 sp (fx-census nodes disp tree ids units)]
+      (assert-eq (cells-at ids sp) host "the spine is the host")
+      (assert-eq (quot (cells-len units) (ew-unit-stride)) 4 "the shadow root's four blocks are the units")
+      (fx-window nodes disp pgen 1 3 own kept)
+      (assert-eq (cells-len kept) 7 "doc, html, body, host, its shadow root, units 1 and 2")
+      (ews-nodes nodes kept out)
+      (assert-eq (ews-diff-tree nodes 0 tree ids units sp 1 3 out 0 kept) 0 "the window")
+      (assert-that (> (ews-diff-tree nodes 0 tree ids units sp 1 4 out 0 kept) 0) "against a window one unit wider"))))
 
 ;; ------------------------------------------------------------ the oracle
 (deftest test-the-oracle-sees-a-wrong-window

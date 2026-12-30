@@ -765,3 +765,7 @@ func ObserveWindow(f func([]byte, int32, int32)) { windowProbe = f }
 // all their cells, and the cells of the window's own arena among them (the
 // index alone since D1914).
 func ObserveHeld(f func(bool, int32, int32, int32)) { heldProbe = f }
+
+// ObserveDecline sets declineProbe (D1962): every eager document a window
+// route declined, its reason and detail.
+func ObserveDecline(f func(int32, int32)) { declineProbe = f }

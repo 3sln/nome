@@ -1095,37 +1095,46 @@ pub fn ews_diff_style(a: &mut crate::port::Cells, b: &mut crate::port::Cells, ke
 }
 pub(crate) fn ews_preorder(nodes: &mut crate::port::Cells, root: i32, mut out: &mut crate::port::Cells) -> i32 {
     // Every node the tree under `root` reaches by its child links, in
-    // preorder, onto `out`.
+    // preorder, onto `out`. D1962: AND EVERY SHADOW TREE, an element's
+    // shadow root (`nf-shadow`, `nk-shadow`) and its subtree right after
+    // the element, before its light children, so a slot comes before the
+    // nodes assigned to it. A work stack, not a recursion.
     crate::port::cells_drop(out, 0);
     if (root < 0) || (root >= node_count(nodes)) {
         return 0;
     }
-    let mut cur: i32 = root;
-    let mut going: i32 = 1;
-    crate::port::cells_push(out, root);
-    while going == 1 {
-        let mut c: i32 = -1;
-        if lz_container(node_at(nodes, cur, nf_kind())) == 1 {
-            c = node_at(nodes, cur, nf_first());
+    let work: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nn: i32 = node_count(nodes);
+    crate::port::cells_push(work, root);
+    while crate::port::cells_len(work) > 0 {
+        let top: i32 = crate::port::cells_len(work) - 1;
+        let cur: i32 = crate::port::cells_at(work, top);
+        let kind: i32 = node_at(nodes, cur, nf_kind());
+        crate::port::cells_drop(work, top);
+        crate::port::cells_push(out, cur);
+        if lz_container(kind) == 1 {
+            let mark: i32 = crate::port::cells_len(work);
+            let mut c: i32 = node_at(nodes, cur, nf_first());
+            while c >= 0 {
+                crate::port::cells_push(work, c);
+                c = node_at(nodes, c, nf_next());
+            }
+            let mut lo: i32 = mark;
+            let mut hi: i32 = crate::port::cells_len(work) - 1;
+            while lo < hi {
+                let x: i32 = crate::port::cells_at(work, lo);
+                let y: i32 = crate::port::cells_at(work, hi);
+                crate::port::cells_set(work, lo, y);
+                crate::port::cells_set(work, hi, x);
+                lo += 1;
+                hi -= 1;
+            }
         }
-        if c >= 0 {
-            crate::port::cells_push(out, c);
-            cur = c;
-        } else {
-            let mut climbing: i32 = 1;
-            while climbing == 1 {
-                if cur == root {
-                    climbing = 0;
-                    going = 0;
-                } else {
-                    let nx: i32 = node_at(nodes, cur, nf_next());
-                    if nx >= 0 {
-                        crate::port::cells_push(out, nx);
-                        cur = nx;
-                        climbing = 0;
-                    } else {
-                        cur = node_at(nodes, cur, nf_parent());
-                    }
+        if kind == nk_element() {
+            let sr: i32 = node_at(nodes, cur, nf_shadow());
+            if (sr >= 0) && (sr < nn) {
+                if node_at(nodes, sr, nf_kind()) == nk_shadow() {
+                    crate::port::cells_push(work, sr);
                 }
             }
         }
@@ -1168,11 +1177,18 @@ pub fn ews_diff_tree(nodes: &mut crate::port::Cells, root: i32, tree: &mut crate
     while i < crate::port::cells_len(pre) {
         let n: i32 = crate::port::cells_at(pre, i);
         let p: i32 = node_at(nodes, n, nf_parent());
+        let fp: i32 = flat_parent(nodes, n);
         let mut gone: i32 = 0;
+        // D1962: a node goes with its DOM parent or its flat one (the
+        // slot it was assigned to); a unit is a child of the spine in
+        // the flat tree (a shadow root's child is its host's).
         if (p >= 0) && (crate::port::cells_at(gonef, p) == 1) {
             gone = 1;
         }
-        if (p == sp) && (crate::port::cells_at(uof, n) >= 0) {
+        if (fp >= 0) && (crate::port::cells_at(gonef, fp) == 1) {
+            gone = 1;
+        }
+        if (fp == sp) && (crate::port::cells_at(uof, n) >= 0) {
             if (crate::port::cells_at(uof, n) < a) || (crate::port::cells_at(uof, n) >= b) {
                 gone = 1;
             }

@@ -6,6 +6,7 @@ package eagerwin
 import (
 	"nome/display"
 	"nome/dom"
+	"nome/flat"
 	"nome/kwtable"
 	"nome/pjwindow"
 	"nome/port"
@@ -353,20 +354,6 @@ func EwClass(disp *port.Cells, node int32, bits int32) int32 {
 	return EcOther()
 }
 
-func ewKept(nodes *port.Cells, n int32) int32 {
-	// The first of `n` and its following siblings that is an element
-	// or a text node; -1 when none is.
-	var at int32 = n
-	for at >= 0 {
-		var k int32 = dom.NodeAt(nodes, at, dom.NfKind())
-		if (k == dom.NkElement()) || (k == dom.NkText()) {
-			return at
-		}
-		at = dom.NodeAt(nodes, at, dom.NfNext())
-	}
-	return -1
-}
-
 func ewPut(tree *port.Cells, ids *port.Cells, nodes *port.Cells, disp *port.Cells, feats *port.Cells, n int32, parent int32) int32 {
 	featsV := feats.V
 	port.CellsPush(ids, n)
@@ -380,54 +367,56 @@ func ewPut(tree *port.Cells, ids *port.Cells, nodes *port.Cells, disp *port.Cell
 	return EwPush(tree, parent, EwClass(disp, n, bits), bits, 0)
 }
 
-func EwTreeIds(nodes *port.Cells, disp *port.Cells, feats *port.Cells, root int32, tree *port.Cells, ids *port.Cells) int32 {
+func EwTreeIds(nodes *port.Cells, slotof *port.Cells, disp *port.Cells, feats *port.Cells, root int32, tree *port.Cells, ids *port.Cells) int32 {
 	// `ew-tree`, and each ordinal's DOM node into `ids` (EW4's
 	// builder takes the units to nodes through it, D1890).
+	// D1962 (plan note §37): THE FLAT TREE, as the boxes are built from
+	// it (CSS Scoping 1 2.2, `nome.flat`): a shadow host's children are
+	// its shadow root's, a slot's its assigned nodes or else its own
+	// (fallback), so a ledger inside a declarative shadow root is
+	// units like a light one. A host's light child no slot took is not
+	// in the tree (it has no box); `slotof` is `nome.slots`' table.
+	// A work stack, not a recursion: a document chooses its depth.
 	port.CellsDrop(tree, 0)
 	port.CellsDrop(ids, 0)
 	if (root < 0) || (root >= dom.NodeCount(nodes)) {
 		return 0
 	}
-	var cur int32 = root
-	var ord int32 = ewPut(tree, ids, nodes, disp, feats, root, -1)
-	var going int32 = 1
-	for going == 1 {
-		var fc int32 = dom.FirstChild(nodes, cur)
-		var c int32 = ewKept(nodes, fc)
-		if c >= 0 {
-			ord = ewPut(tree, ids, nodes, disp, feats, c, ord)
-			cur = c
-		} else {
-			var climbing int32 = 1
-			for climbing == 1 {
-				if ord == 0 {
-					climbing = 0
-					going = 0
-				} else {
-					var nx int32 = dom.NodeAt(nodes, cur, dom.NfNext())
-					var s int32 = ewKept(nodes, nx)
-					var up int32 = EwAt(tree, ord, EwFParent())
-					if s >= 0 {
-						ord = ewPut(tree, ids, nodes, disp, feats, s, up)
-						cur = s
-						climbing = 0
-					} else {
-						cur = dom.NodeAt(nodes, cur, dom.NfParent())
-						ord = EwAt(tree, ord, EwFParent())
-					}
+	var work *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	port.CellsPush(work, root)
+	port.CellsPush(work, -1)
+	for port.CellsLen(work) > 0 {
+		var top int32 = port.CellsLen(work) - 2
+		var n int32 = port.CellsAt(work, top)
+		var par int32 = port.CellsAt(work, top+1)
+		port.CellsDrop(work, top)
+		var ord int32 = ewPut(tree, ids, nodes, disp, feats, n, par)
+		if dom.NodeAt(nodes, n, dom.NfKind()) == dom.NkElement() {
+			port.CellsDrop(kids, 0)
+			var got int32 = flat.FlatChildren(kids, fstack, nodes, slotof, n)
+			var k int32 = got - 1
+			for k >= 0 {
+				var c int32 = port.CellsAt(kids, k)
+				var ck int32 = dom.NodeAt(nodes, c, dom.NfKind())
+				if (ck == dom.NkElement()) || (ck == dom.NkText()) {
+					port.CellsPush(work, c)
+					port.CellsPush(work, ord)
 				}
+				k -= 1
 			}
 		}
 	}
 	return EwClose(tree)
 }
 
-func EwTree(nodes *port.Cells, disp *port.Cells, feats *port.Cells, root int32, tree *port.Cells) int32 {
-	// The census tree of the light tree under `root` (the root
+func EwTree(nodes *port.Cells, slotof *port.Cells, disp *port.Cells, feats *port.Cells, root int32, tree *port.Cells) int32 {
+	// The census tree of the flat tree under `root` (the root
 	// element): element and text nodes in preorder. `feats` holds one
 	// cell of `eb-*` bits a DOM node. Answers the node count.
 	var ids *port.Cells = port.NewCells()
-	return EwTreeIds(nodes, disp, feats, root, tree, ids)
+	return EwTreeIds(nodes, slotof, disp, feats, root, tree, ids)
 }
 
 func EwElementWeight() int32 {

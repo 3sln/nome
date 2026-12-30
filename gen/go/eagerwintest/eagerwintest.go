@@ -9,6 +9,7 @@ import (
 	"nome/eagerwin"
 	"nome/port"
 	"nome/props"
+	"nome/tags"
 	"testing"
 )
 
@@ -964,7 +965,7 @@ func TestTreeFromTheDom(t *testing.T) {
 	port.CellsSet(disp, (cols*display.DpSize())+display.DpInner(), display.ItFlow())
 	port.CellsSet(feats, cols, eagerwin.EbMulticol())
 	port.CellsSet(disp, (hide*display.DpSize())+display.DpOuter(), display.OtNone())
-	port.AssertEq(t, eagerwin.EwTree(nodes, disp, feats, html, tt), 8, "eight nodes; the comment left out")
+	port.AssertEq(t, eagerwin.EwTree(nodes, port.NewCells(), disp, feats, html, tt), 8, "eight nodes; the comment left out")
 	port.AssertEq(t, eagerwin.EwAt(tt, 1, eagerwin.EwFClass()), eagerwin.EcBlock(), "body")
 	port.AssertEq(t, eagerwin.EwAt(tt, 2, eagerwin.EwFClass()), eagerwin.EcTable(), "table")
 	port.AssertEq(t, eagerwin.EwAt(tt, 3, eagerwin.EwFClass()), eagerwin.EcGroup(), "tbody")
@@ -976,6 +977,53 @@ func TestTreeFromTheDom(t *testing.T) {
 	port.AssertEq(t, eagerwin.EwAt(tt, 7, eagerwin.EwFClass()), eagerwin.EcNone(), "display: none")
 	port.AssertEq(t, eagerwin.EwAt(tt, 1, eagerwin.EwFEnd()), 8, "the body's subtree runs to the end")
 	port.AssertEq(t, eagerwin.EwAt(tt, 2, eagerwin.EwFEnd()), 5, "the table's ends before the text")
+}
+
+func TestTheCensusWalksTheFlatTree(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var feats *port.Cells = port.NewCells()
+	var tt *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var html int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var body int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var host int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var sr int32 = dom.NewNode(nodes, dom.NkShadow(), 0, 0)
+	var a int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var slot int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var b int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var p int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var q int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var i int32 = 0
+	dom.AppendChild(nodes, html, body)
+	dom.AppendChild(nodes, body, host)
+	dom.NodePut(nodes, sr, dom.NfParent(), host)
+	dom.NodePut(nodes, host, dom.NfShadow(), sr)
+	dom.AppendChild(nodes, sr, a)
+	dom.AppendChild(nodes, sr, slot)
+	dom.AppendChild(nodes, sr, b)
+	dom.NodePut(nodes, slot, dom.NfTag(), tags.TagSlot())
+	dom.AppendChild(nodes, host, p)
+	dom.AppendChild(nodes, host, q)
+	port.CellsFill(slotof, 9, -1)
+	port.CellsSet(slotof, p, slot)
+	for i < 9 {
+		port.CellsPush(disp, display.OtBlock())
+		port.CellsPush(disp, display.ItFlow())
+		var k int32 = 2
+		for k < display.DpSize() {
+			port.CellsPush(disp, 0)
+			k += 1
+		}
+		port.CellsPush(feats, 0)
+		i += 1
+	}
+	port.AssertEq(t, eagerwin.EwTree(nodes, slotof, disp, feats, html, tt), 7, "html, body, host, a, slot, p, b")
+	port.AssertEq(t, eagerwin.EwAt(tt, 3, eagerwin.EwFParent()), 2, "a is the host's child")
+	port.AssertEq(t, eagerwin.EwAt(tt, 4, eagerwin.EwFParent()), 2, "the slot is the host's child")
+	port.AssertEq(t, eagerwin.EwAt(tt, 5, eagerwin.EwFParent()), 4, "p is the slot's child")
+	port.AssertEq(t, eagerwin.EwAt(tt, 6, eagerwin.EwFParent()), 2, "b follows the slot")
+	port.AssertEq(t, eagerwin.EwAt(tt, 2, eagerwin.EwFEnd()), 7, "the host's subtree is the rest")
 }
 
 func vb(prop int32, v []byte, root int32) int32 {

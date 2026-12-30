@@ -5,6 +5,7 @@ use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::eagerwin::*;
 use crate::nome::props::*;
+use crate::nome::tags::*;
 
 pub(crate) fn cell(mut tt: &mut crate::port::Cells, row: i32) -> i32 {
     // A table cell holding a text node of 8 characters.
@@ -940,7 +941,7 @@ fn test_tree_from_the_dom() {
     crate::port::cells_set(disp, (cols * dp_size()) + dp_inner(), it_flow());
     crate::port::cells_set(feats, cols, eb_multicol());
     crate::port::cells_set(disp, (hide * dp_size()) + dp_outer(), ot_none());
-    crate::port::assert_eq(ew_tree(nodes, disp, feats, html, tt), 8, "eight nodes; the comment left out");
+    crate::port::assert_eq(ew_tree(nodes, &mut crate::port::Cells::new(), disp, feats, html, tt), 8, "eight nodes; the comment left out");
     crate::port::assert_eq(ew_at(tt, 1, ew_f_class()), ec_block(), "body");
     crate::port::assert_eq(ew_at(tt, 2, ew_f_class()), ec_table(), "table");
     crate::port::assert_eq(ew_at(tt, 3, ew_f_class()), ec_group(), "tbody");
@@ -952,6 +953,53 @@ fn test_tree_from_the_dom() {
     crate::port::assert_eq(ew_at(tt, 7, ew_f_class()), ec_none(), "display: none");
     crate::port::assert_eq(ew_at(tt, 1, ew_f_end()), 8, "the body's subtree runs to the end");
     crate::port::assert_eq(ew_at(tt, 2, ew_f_end()), 5, "the table's ends before the text");
+}
+#[test]
+fn test_the_census_walks_the_flat_tree() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let feats: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let html: i32 = new_node(nodes, nk_element(), 0, 0);
+    let body: i32 = new_node(nodes, nk_element(), 0, 0);
+    let host: i32 = new_node(nodes, nk_element(), 0, 0);
+    let sr: i32 = new_node(nodes, nk_shadow(), 0, 0);
+    let a: i32 = new_node(nodes, nk_element(), 0, 0);
+    let slot: i32 = new_node(nodes, nk_element(), 0, 0);
+    let b: i32 = new_node(nodes, nk_element(), 0, 0);
+    let p: i32 = new_node(nodes, nk_element(), 0, 0);
+    let q: i32 = new_node(nodes, nk_element(), 0, 0);
+    let mut i: i32 = 0;
+    append_child(nodes, html, body);
+    append_child(nodes, body, host);
+    node_put(nodes, sr, nf_parent(), host);
+    node_put(nodes, host, nf_shadow(), sr);
+    append_child(nodes, sr, a);
+    append_child(nodes, sr, slot);
+    append_child(nodes, sr, b);
+    node_put(nodes, slot, nf_tag(), tag_slot());
+    append_child(nodes, host, p);
+    append_child(nodes, host, q);
+    crate::port::cells_fill(slotof, 9, -1);
+    crate::port::cells_set(slotof, p, slot);
+    while i < 9 {
+        crate::port::cells_push(disp, ot_block());
+        crate::port::cells_push(disp, it_flow());
+        let mut k: i32 = 2;
+        while k < dp_size() {
+            crate::port::cells_push(disp, 0);
+            k += 1;
+        }
+        crate::port::cells_push(feats, 0);
+        i += 1;
+    }
+    crate::port::assert_eq(ew_tree(nodes, slotof, disp, feats, html, tt), 7, "html, body, host, a, slot, p, b");
+    crate::port::assert_eq(ew_at(tt, 3, ew_f_parent()), 2, "a is the host's child");
+    crate::port::assert_eq(ew_at(tt, 4, ew_f_parent()), 2, "the slot is the host's child");
+    crate::port::assert_eq(ew_at(tt, 5, ew_f_parent()), 4, "p is the slot's child");
+    crate::port::assert_eq(ew_at(tt, 6, ew_f_parent()), 2, "b follows the slot");
+    crate::port::assert_eq(ew_at(tt, 2, ew_f_end()), 7, "the host's subtree is the rest");
 }
 pub(crate) fn vb(prop: i32, v: &[u8], root: i32) -> i32 {
     return ew_value_bits(prop, v, 0, crate::port::blob_len(v), root);

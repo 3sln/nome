@@ -939,7 +939,7 @@ public static class Eagerwintest {
         Port.CellsSet(disp, (cols * Display.DpSize()) + Display.DpInner(), Display.ItFlow());
         Port.CellsSet(feats, cols, Eagerwin.EbMulticol());
         Port.CellsSet(disp, (hide * Display.DpSize()) + Display.DpOuter(), Display.OtNone());
-        Port.AssertEq(Eagerwin.EwTree(nodes, disp, feats, html, tt), 8, "eight nodes; the comment left out");
+        Port.AssertEq(Eagerwin.EwTree(nodes, Port.NewCells(), disp, feats, html, tt), 8, "eight nodes; the comment left out");
         Port.AssertEq(Eagerwin.EwAt(tt, 1, Eagerwin.EwFClass()), Eagerwin.EcBlock(), "body");
         Port.AssertEq(Eagerwin.EwAt(tt, 2, Eagerwin.EwFClass()), Eagerwin.EcTable(), "table");
         Port.AssertEq(Eagerwin.EwAt(tt, 3, Eagerwin.EwFClass()), Eagerwin.EcGroup(), "tbody");
@@ -951,6 +951,53 @@ public static class Eagerwintest {
         Port.AssertEq(Eagerwin.EwAt(tt, 7, Eagerwin.EwFClass()), Eagerwin.EcNone(), "display: none");
         Port.AssertEq(Eagerwin.EwAt(tt, 1, Eagerwin.EwFEnd()), 8, "the body's subtree runs to the end");
         Port.AssertEq(Eagerwin.EwAt(tt, 2, Eagerwin.EwFEnd()), 5, "the table's ends before the text");
+    }
+    [Xunit.Fact]
+    public static void TestTheCensusWalksTheFlatTree() {
+        Port.Cells nodes = Port.NewCells();
+        Port.Cells disp = Port.NewCells();
+        Port.Cells feats = Port.NewCells();
+        Port.Cells tt = Port.NewCells();
+        Port.Cells slotof = Port.NewCells();
+        int html = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int body = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int host = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int sr = Dom.NewNode(nodes, Dom.NkShadow(), 0, 0);
+        int a = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int slot = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int b = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int p = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int q = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int i = 0;
+        Dom.AppendChild(nodes, html, body);
+        Dom.AppendChild(nodes, body, host);
+        Dom.NodePut(nodes, sr, Dom.NfParent(), host);
+        Dom.NodePut(nodes, host, Dom.NfShadow(), sr);
+        Dom.AppendChild(nodes, sr, a);
+        Dom.AppendChild(nodes, sr, slot);
+        Dom.AppendChild(nodes, sr, b);
+        Dom.NodePut(nodes, slot, Dom.NfTag(), Tags.TagSlot());
+        Dom.AppendChild(nodes, host, p);
+        Dom.AppendChild(nodes, host, q);
+        Port.CellsFill(slotof, 9, -1);
+        Port.CellsSet(slotof, p, slot);
+        while (i < 9) {
+            Port.CellsPush(disp, Display.OtBlock());
+            Port.CellsPush(disp, Display.ItFlow());
+            int k = 2;
+            while (k < Display.DpSize()) {
+                Port.CellsPush(disp, 0);
+                k += 1;
+            }
+            Port.CellsPush(feats, 0);
+            i += 1;
+        }
+        Port.AssertEq(Eagerwin.EwTree(nodes, slotof, disp, feats, html, tt), 7, "html, body, host, a, slot, p, b");
+        Port.AssertEq(Eagerwin.EwAt(tt, 3, Eagerwin.EwFParent()), 2, "a is the host's child");
+        Port.AssertEq(Eagerwin.EwAt(tt, 4, Eagerwin.EwFParent()), 2, "the slot is the host's child");
+        Port.AssertEq(Eagerwin.EwAt(tt, 5, Eagerwin.EwFParent()), 4, "p is the slot's child");
+        Port.AssertEq(Eagerwin.EwAt(tt, 6, Eagerwin.EwFParent()), 2, "b follows the slot");
+        Port.AssertEq(Eagerwin.EwAt(tt, 2, Eagerwin.EwFEnd()), 7, "the host's subtree is the rest");
     }
     internal static int Vb(int prop, byte[] v, int root) {
         return Eagerwin.EwValueBits(prop, v, 0, Port.BlobLen(v), root);

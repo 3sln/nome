@@ -283,19 +283,6 @@ final class Eagerwin {
         }
         return ecOther();
     }
-    public static int ewKept(Port.Cells nodes, int n) {
-        // The first of `n` and its following siblings that is an element
-        // or a text node; -1 when none is.
-        int at = n;
-        while (at >= 0) {
-            int k = Dom.nodeAt(nodes, at, Dom.nfKind());
-            if ((k == Dom.nkElement()) || (k == Dom.nkText())) {
-                return at;
-            }
-            at = Dom.nodeAt(nodes, at, Dom.nfNext());
-        }
-        return -1;
-    }
     public static int ewPut(Port.Cells tree, Port.Cells ids, Port.Cells nodes, Port.Cells disp, Port.Cells feats, int n, int parent) {
         Port.cellsPush(ids, n);
         if (Dom.nodeAt(nodes, n, Dom.nfKind()) == Dom.nkText()) {
@@ -307,53 +294,55 @@ final class Eagerwin {
         }
         return ewPush(tree, parent, ewClass(disp, n, bits), bits, 0);
     }
-    public static int ewTreeIds(Port.Cells nodes, Port.Cells disp, Port.Cells feats, int root, Port.Cells tree, Port.Cells ids) {
+    public static int ewTreeIds(Port.Cells nodes, Port.Cells slotof, Port.Cells disp, Port.Cells feats, int root, Port.Cells tree, Port.Cells ids) {
         // `ew-tree`, and each ordinal's DOM node into `ids` (EW4's
         // builder takes the units to nodes through it, D1890).
+        // D1962 (plan note §37): THE FLAT TREE, as the boxes are built from
+        // it (CSS Scoping 1 2.2, `nome.flat`): a shadow host's children are
+        // its shadow root's, a slot's its assigned nodes or else its own
+        // (fallback), so a ledger inside a declarative shadow root is
+        // units like a light one. A host's light child no slot took is not
+        // in the tree (it has no box); `slotof` is `nome.slots`' table.
+        // A work stack, not a recursion: a document chooses its depth.
         Port.cellsDrop(tree, 0);
         Port.cellsDrop(ids, 0);
         if ((root < 0) || (root >= Dom.nodeCount(nodes))) {
             return 0;
         }
-        int cur = root;
-        int ord = ewPut(tree, ids, nodes, disp, feats, root, -1);
-        int going = 1;
-        while (going == 1) {
-            int fc = Dom.firstChild(nodes, cur);
-            int c = ewKept(nodes, fc);
-            if (c >= 0) {
-                ord = ewPut(tree, ids, nodes, disp, feats, c, ord);
-                cur = c;
-            } else {
-                int climbing = 1;
-                while (climbing == 1) {
-                    if (ord == 0) {
-                        climbing = 0;
-                        going = 0;
-                    } else {
-                        int nx = Dom.nodeAt(nodes, cur, Dom.nfNext());
-                        int s = ewKept(nodes, nx);
-                        int up = ewAt(tree, ord, ewFParent());
-                        if (s >= 0) {
-                            ord = ewPut(tree, ids, nodes, disp, feats, s, up);
-                            cur = s;
-                            climbing = 0;
-                        } else {
-                            cur = Dom.nodeAt(nodes, cur, Dom.nfParent());
-                            ord = ewAt(tree, ord, ewFParent());
-                        }
+        Port.Cells work = Port.newCells();
+        Port.Cells kids = Port.newCells();
+        Port.Cells fstack = Port.newCells();
+        Port.cellsPush(work, root);
+        Port.cellsPush(work, -1);
+        while (Port.cellsLen(work) > 0) {
+            int top = Port.cellsLen(work) - 2;
+            int n = Port.cellsAt(work, top);
+            int par = Port.cellsAt(work, top + 1);
+            Port.cellsDrop(work, top);
+            int ord = ewPut(tree, ids, nodes, disp, feats, n, par);
+            if (Dom.nodeAt(nodes, n, Dom.nfKind()) == Dom.nkElement()) {
+                Port.cellsDrop(kids, 0);
+                int got = Flat.flatChildren(kids, fstack, nodes, slotof, n);
+                int k = got - 1;
+                while (k >= 0) {
+                    int c = Port.cellsAt(kids, k);
+                    int ck = Dom.nodeAt(nodes, c, Dom.nfKind());
+                    if ((ck == Dom.nkElement()) || (ck == Dom.nkText())) {
+                        Port.cellsPush(work, c);
+                        Port.cellsPush(work, ord);
                     }
+                    k -= 1;
                 }
             }
         }
         return ewClose(tree);
     }
-    public static int ewTree(Port.Cells nodes, Port.Cells disp, Port.Cells feats, int root, Port.Cells tree) {
-        // The census tree of the light tree under `root` (the root
+    public static int ewTree(Port.Cells nodes, Port.Cells slotof, Port.Cells disp, Port.Cells feats, int root, Port.Cells tree) {
+        // The census tree of the flat tree under `root` (the root
         // element): element and text nodes in preorder. `feats` holds one
         // cell of `eb-*` bits a DOM node. Answers the node count.
         Port.Cells ids = Port.newCells();
-        return ewTreeIds(nodes, disp, feats, root, tree, ids);
+        return ewTreeIds(nodes, slotof, disp, feats, root, tree, ids);
     }
     public static int ewElementWeight() {
         return 1;

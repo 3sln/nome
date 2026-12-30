@@ -44,7 +44,8 @@
  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-fill blob-u8]]
            [nome.dom :refer [node-at node-count node-stride nf-kind nf-parent nf-first nf-last nf-next nf-prev
-                             nf-shadow nf-flat-parent nf-start nf-span nf-attrs nf-tag nk-element]]
+                             nf-shadow nf-flat-parent nf-start nf-span nf-attrs nf-tag nk-element nk-shadow
+                             flat-parent]]
            [nome.lazy :refer [lz-container]]
            [nome.boxtree :refer [pg-stride pg-size pg-wrappers pg-cell pg-row-count]]
            [nome.computed :refer [sv-stride sv-count sv-at sv-at-of sv-by-class sv-pk-head sv-pk-width
@@ -785,26 +786,36 @@
 
 (defn ^I32 ews-preorder [^Cells nodes ^I32 root ^:mut ^Cells out]
   (comment "Every node the tree under `root` reaches by its child links, in")
-  (comment "preorder, onto `out`.")
+  (comment "preorder, onto `out`. D1962: AND EVERY SHADOW TREE, an element's")
+  (comment "shadow root (`nf-shadow`, `nk-shadow`) and its subtree right after")
+  (comment "the element, before its light children, so a slot comes before the")
+  (comment "nodes assigned to it. A work stack, not a recursion.")
   (cells-drop out 0)
   (if (or (< root 0) (>= root (node-count nodes))) (return 0))
-  (let [^:mut ^I32 cur root ^:mut ^I32 going 1]
-    (cells-push out root)
-    (while (== going 1)
-      (let [^:mut ^I32 c -1]
-        (if (== (lz-container (node-at nodes cur (nf-kind))) 1)
-          (set c (node-at nodes cur (nf-first))))
-        (if (>= c 0)
-          (do (cells-push out c) (set cur c))
-          (let [^:mut ^I32 climbing 1]
-            (while (== climbing 1)
-              (if (== cur root)
-                (do (set climbing 0) (set going 0))
-                (let [^I32 nx (node-at nodes cur (nf-next))]
-                  (if (>= nx 0)
-                    (do (cells-push out nx) (set cur nx) (set climbing 0))
-                    (set cur (node-at nodes cur (nf-parent)))))))))))
-    (return (cells-len out))))
+  (let [^Cells work (new-cells) ^I32 nn (node-count nodes)]
+    (cells-push work root)
+    (while (> (cells-len work) 0)
+      (let [^I32 top (- (cells-len work) 1) ^I32 cur (cells-at work top) ^I32 kind (node-at nodes cur (nf-kind))]
+        (cells-drop work top)
+        (cells-push out cur)
+        (if (== (lz-container kind) 1)
+          (let [^I32 mark (cells-len work) ^:mut ^I32 c (node-at nodes cur (nf-first))]
+            (while (>= c 0)
+              (do (cells-push work c)
+                  (set c (node-at nodes c (nf-next)))))
+            (let [^:mut ^I32 lo mark ^:mut ^I32 hi (- (cells-len work) 1)]
+              (while (< lo hi)
+                (let [^I32 x (cells-at work lo) ^I32 y (cells-at work hi)]
+                  (cells-set work lo y)
+                  (cells-set work hi x)
+                  (set lo (+ lo 1))
+                  (set hi (- hi 1)))))))
+        (if (== kind (nk-element))
+          (let [^I32 sr (node-at nodes cur (nf-shadow))]
+            (if (and (>= sr 0) (< sr nn))
+              (if (== (node-at nodes sr (nf-kind)) (nk-shadow))
+                (cells-push work sr))))))))
+  (return (cells-len out)))
 
 (defn ^:pub ^I32 ews-diff-tree [^Cells nodes ^I32 root ^Cells tree ^Cells ids ^Cells units ^I32 spine
                                 ^I32 a ^I32 b ^Cells wnodes ^I32 wroot ^Cells kept]
@@ -830,9 +841,14 @@
     (ews-preorder nodes root pre)
     (let [^:mut ^I32 i 0]
       (while (< i (cells-len pre))
-        (let [^I32 n (cells-at pre i) ^I32 p (node-at nodes n (nf-parent)) ^:mut ^I32 gone 0]
+        (let [^I32 n (cells-at pre i) ^I32 p (node-at nodes n (nf-parent)) ^I32 fp (flat-parent nodes n)
+              ^:mut ^I32 gone 0]
+          (comment "D1962: a node goes with its DOM parent or its flat one (the")
+          (comment "slot it was assigned to); a unit is a child of the spine in")
+          (comment "the flat tree (a shadow root's child is its host's).")
           (if (and (>= p 0) (== (cells-at gonef p) 1)) (set gone 1))
-          (if (and (== p sp) (>= (cells-at uof n) 0))
+          (if (and (>= fp 0) (== (cells-at gonef fp) 1)) (set gone 1))
+          (if (and (== fp sp) (>= (cells-at uof n) 0))
             (if (or (< (cells-at uof n) a) (>= (cells-at uof n) b)) (set gone 1)))
           (cells-set gonef n gone)
           (if (== gone 0) (cells-push want n))

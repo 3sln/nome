@@ -69,7 +69,7 @@ public static class Ewslicetest {
         Port.Cells sums = Port.NewCells();
         Port.Cells skel = Port.NewCells();
         Port.CellsFill(feats, Dom.NodeCount(nodes), 0);
-        Eagerwin.EwTreeIds(nodes, disp, feats, 1, tree, ids);
+        Eagerwin.EwTreeIds(nodes, Port.NewCells(), disp, feats, 1, tree, ids);
         Eagerwin.EwSums(tree, sums);
         int s = Eagerwin.EwSpine(tree, sums);
         Eagerwin.EwUnits(tree, sums, s, units, skel);
@@ -358,6 +358,50 @@ public static class Ewslicetest {
         }
         Port.AssertEq(bad, 0, "each kept node's counter row");
         Port.AssertEq(Port.CellsLen(@out), Port.CellsLen(gcx) - (26 - Port.CellsLen(kept)), "a cell a dropped node fewer");
+    }
+    [Xunit.Fact]
+    public static void TestAWindowOverAShadowHost() {
+        Port.Cells nodes = Port.NewCells();
+        Port.Cells disp = Port.NewCells();
+        Port.Cells pgen = Port.NewCells();
+        Port.Cells own = Port.NewCells();
+        Port.Cells kept = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        Port.Cells tree = Port.NewCells();
+        Port.Cells ids = Port.NewCells();
+        Port.Cells units = Port.NewCells();
+        int d = Dom.NewNode(nodes, Dom.NkDocument(), 0, 0);
+        int html = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int body = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int host = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int sr = Dom.NewNode(nodes, Dom.NkShadow(), 0, 0);
+        int i = 0;
+        Dom.AppendChild(nodes, d, html);
+        Dom.AppendChild(nodes, html, body);
+        Dom.AppendChild(nodes, body, host);
+        Dom.NodePut(nodes, sr, Dom.NfParent(), host);
+        Dom.NodePut(nodes, host, Dom.NfShadow(), sr);
+        while (i < 4) {
+            int u = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+            Dom.AppendChild(nodes, sr, u);
+            // `nome.slots`' assign writes a shadow root's child's flat parent: its host.
+            Dom.NodePut(nodes, u, Dom.NfFlatParent(), host);
+            i += 1;
+        }
+        Port.CellsFill(disp, Dom.NodeCount(nodes) * Display.DpSize(), 0);
+        i = 0;
+        while (i < Dom.NodeCount(nodes)) {
+            FxDisp(disp, i, Display.OtBlock(), Display.ItFlow());
+            i += 1;
+        }
+        int sp = FxCensus(nodes, disp, tree, ids, units);
+        Port.AssertEq(Port.CellsAt(ids, sp), host, "the spine is the host");
+        Port.AssertEq(Port.CellsLen(units) / Eagerwin.EwUnitStride(), 4, "the shadow root's four blocks are the units");
+        FxWindow(nodes, disp, pgen, 1, 3, own, kept);
+        Port.AssertEq(Port.CellsLen(kept), 7, "doc, html, body, host, its shadow root, units 1 and 2");
+        Ewslice.EwsNodes(nodes, kept, @out);
+        Port.AssertEq(Ewslice.EwsDiffTree(nodes, 0, tree, ids, units, sp, 1, 3, @out, 0, kept), 0, "the window");
+        Port.AssertThat(Ewslice.EwsDiffTree(nodes, 0, tree, ids, units, sp, 1, 4, @out, 0, kept) > 0, "against a window one unit wider");
     }
     [Xunit.Fact]
     public static void TestTheOracleSeesAWrongWindow() {

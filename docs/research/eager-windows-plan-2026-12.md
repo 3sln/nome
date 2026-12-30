@@ -5171,6 +5171,161 @@ limit, §36.4) PASS; the inventory ([summary](data/d1960/inventory-summary.json)
 reaches a frame cycle that retains no cutoff. Locally `bb limits` and
 `bb unit` (1940 laws, Go, Rust, C#).
 
+## 37. Windows over a declarative shadow host (D1962, D1963)
+
+The owner decided on 2026-12-29 (D1959) that a document whose content sits in a
+declarative shadow host (`financial.py --shadow dsd`) gets eager windows, so
+that ST44 (lazy against eager at 75,758 pages) can run. D1942 had found the
+500-page DSD ledger rendered whole, with no window and no decline.
+
+### 37.1 Why it was whole, and silent
+
+There were two refusals, and nothing reported either one.
+
+* **EW2's byte screen** (`pl-document`) refuses a head that holds `<template`
+  (`pl-safe`'s tag 30). The DSD ledger's head is the light ledger's head plus
+  `<x-ledger><template shadowrootmode="open"><style>…</style>`, so it fell
+  through to EW5.
+* **EW5's census walked the light tree** (`ew-tree-ids` followed `first-child`
+  and `nf-next`; the comment said a shadow root was "counted by the report,
+  not walked"). The host `x-ledger` has no light children, so the census
+  of the 500-page DSD ledger was 23 nodes. The spine was `body` (block, kind 2)
+  with four units (the cover, the `h2`, the lead paragraph, the host), and they
+  weighed 320. The source's 3.6 MB passes `unitsScreen` (`ew-over` on the
+  byte length). The units' 320 do not pass `ew-over`, so `renderUnits`
+  returned false. That exit, like every other refusal before the loop
+  (`ewCuttable`, `projectsAgain`, `ewPictures`, kind 0, `ew-admits`), set no
+  `pl-reason` and called no probe. The render went on whole.
+
+A Go probe confirmed this on main `24ab4f82e`: DSD 500, 23 nodes, spine 7,
+4 units, reasons 0/0/2 (`er-small` in the document mask), weight 320. The
+light 500-page ledger gives 322,563 nodes, spine 76 (the `tbody`), 11,561 units,
+and weight 1,690,867.
+
+### 37.2 What a unit is when the units live in a shadow tree
+
+The census tree is the **flat tree**, which is the tree the boxes are built
+from (CSS Scoping 1 §2.2, `nome.flat`). `ew-tree-ids` now walks
+`flat-children`:
+
+* A shadow host's children are its shadow root's children.
+* A `<slot>`'s children are its assigned nodes, in the host's child order, or,
+  when nothing is assigned, its own children (the fallback).
+* A host's light child that no slot took has no box and is not in the tree.
+
+The ordinals, ranges, spine and units are therefore unchanged in meaning. A
+unit is still a flat child of the spine. On the DSD ledger the spine is the
+shadow tree's `tbody` and the units are its rows (kind 1). On a block document
+wrapped in a host, the spine is the host itself, and the units are the shadow
+root's children (kind 2). A slot is `display: contents` (HTML's UA sheet), so it
+is `ec-other`. The spine does not descend through it, and it is one unit with
+its assigned nodes under it.
+
+**Owners** (`ews-owners`) already put a shadow root with its host. The other
+census nodes take their unit from their ordinal. That now includes a slotted
+light node, which goes with its slot's unit and not its host's. A node outside
+the census (an unassigned light child, a comment) takes its owner from its DOM
+parent. The window's node records (`ews-nodes`) already renumber `nf-shadow`,
+`nf-flat-parent` and a shadow root's `nf-first`/`nf-last`, and they copy the
+slot table (`SlotOf`), so a window document holds the same shadow root, slot
+assignment and flat parents, renumbered.
+
+**The oracle's tree walk** (`ews-preorder`, `ews-diff-tree`) now descends into
+each `nk-shadow` root right after its host and before the light children, so a
+slot comes before its assigned nodes. A node leaves a window with its DOM
+parent or with its flat parent (the slot), and a unit is a spine child in the
+flat tree (`flat-parent`). Before this change the oracle walked no shadow tree
+at all. A shadow-hosted window would have compared only its light half.
+
+### 37.3 Shadow-scoped styles, `:host`, and the census bits
+
+**EW5 runs no cascade per window.** The resident document is cascaded once,
+with its shadow trees, scoped sheets, `:host`, `::slotted` and `::part` as
+the whole render cascades them. A window copies each kept element's style rows
+by class (`ews-style`). So nothing about scoping is re-decided in a window,
+and nothing new is needed for `:host` rules. They match the host, which is in
+the skeleton or a unit like any element.
+
+**The feature bits** (`EwFeatures`) already read every element of the document,
+shadow trees included (`Document.Elements` descends `nf-shadow`). The sheet
+scan for `pages`/`target-` reads `d.sheets`, which holds the shadow trees'
+sheets too. So a shadow tree's page references, floats, footnotes and other
+features are reasons in their units exactly as light ones are.
+
+**EW2** cascades each window document as a document of its own. Every window
+holds the same head, so the same declarative shadow root and the same shadow
+sheet. The rows are the shadow tree's rows in every window, as a generator's
+rows are (SPEC §2.0.5: a generator is exactly the same document with its rows
+written as a declarative shadow root).
+
+### 37.4 EW2's screen with one declarative shadow root
+
+`pl-document`'s head check is now `pl-safe-head`. That is `pl-safe` with one
+exception: a single `<template shadowrootmode="open">` or `"closed">`,
+written exactly so (ASCII case folded, as the rest of the frame), whose bytes it
+skips (`pl-shadow-tag`, tags 97 and 98). The template must be the first child of
+a custom element's bare start tag (`<x-ledger><template …>`: a name with a
+hyphen, starting with a letter, and no attributes). A valid custom element name
+can always host a shadow root (DOM §4.2.2.3), so the template is never inert.
+Everything else still refuses:
+
+* a second `<template` anywhere, since rows pass only `pl-chunk` and the rest
+  only `pl-safe`;
+* another spelling of the attribute;
+* an inert `<template>`;
+* a template inside a `div`, after white space, or after a host with
+  attributes;
+* a `<slot` (`pl-safe`).
+
+The laws are in `kin/pulltest.kin`.
+
+### 37.5 What declines
+
+The invariant is unchanged: windowed equals whole byte for byte, or a decline.
+Nothing in the shadow tree is admitted by the census on trust. Everything the
+census refuses in the light tree it now refuses in the shadow tree, because
+the shadow tree's elements are census nodes with their bits. Three shapes stay
+whole:
+
+* **A slot on the spine's path.** Content is often projected through a slot
+  into a shadow wrapper (`<x-page><slot>` around light content). The slot is
+  one `ec-other` unit, so the spine stops above it. Such a document has fewer
+  than two units, or one unit holding the rest. It is refused (48, kind 0), or
+  its windows find no cut and decline. No window treats a slot's assigned
+  nodes as units. Descending through `display: contents` is parking lot (q).
+* **A shadow root in a unit** is the unit's: it goes with its host and is
+  never cut.
+* **Anything EW2's screen refuses**, under §37.4.
+
+### 37.6 Refusals name a reason (48, 49)
+
+Every EW5 refusal before its first window now has a code (`pl-units-why`,
+`nome.pull`):
+
+* **48 `pl-units-refused`**: the document cannot be cut (lazy marks, container
+  queries, a picture), its spine is neither a row group of rows nor a block
+  container, or the census holds a reason `ew-admits` refuses.
+* **49 `pl-units-light`**: the source's bytes pass the screen, but the units'
+  census weight is not over the threshold. This is D1942's silent case.
+
+The codes are only 48 and 49. 50-59 are `pl-measure`'s already: 50 minus
+`pj-text-final-ok`'s negative answer, so the allocation's 50 and 51 were
+taken.
+
+The hosts report every decline (these two, and every `pl-reason` decline in
+the EW2 and EW5 loops, through `eagerDecline`) to a test seam:
+
+* Go: `declineProbe(reason, detail)`, set by the harnesses' `ObserveDecline`.
+  The detail is the census's ORed reasons for 48, -1 for a document that
+  cannot be cut, and -2 for no spine.
+* Rust: a thread-local last decline, `ew_take_decline`.
+
+The render itself goes on whole. A public diagnostic would be an API change,
+and is parking lot (q). `bb bglazy`'s eager oracle checks the reasons. A
+500 KB comment with one line gives 49. A unit with a form control gives 48
+with `er-structure` in the detail. A 170-page body of paragraphs declines
+nothing.
+
 ## 38. The whole render's 100,000 pages: lines lost beside a float that broke (D1965)
 
 D1952 (§33.4) triaged (m): `fuzzdoc.py 1395 --units 409 --only

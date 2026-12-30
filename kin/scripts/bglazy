@@ -98,6 +98,14 @@ for widths in auto fixed declared; do
 done
 python3 bench/stress/financial.py --pages 200 -o "$work/eager/l200-auto.html"
 eager="$eager,$work/eager/l200-auto.html:+"
+# D1962: the same ledger in one declarative shadow root (`--shadow dsd`, plan
+# note §37): EW2's screen takes it, so the default windows it as it does the
+# light one.
+python3 bench/stress/financial.py --pages 200 --shadow dsd -o "$work/eager/l200-dsd.html"
+eager="$eager,$work/eager/l200-dsd.html:+"
+# and the four hosts' below: the 3,000-row ledger in a shadow root, the
+# `dsd` form beside the three width forms.
+python3 bench/stress/financial.py --rows 3000 --shadow dsd -o "$work/eager/l3000-dsd.html"
 git ls-files 'test/*.html' | sed "s|^|$repo/|" > "$work/tracked.txt"
 # --- the Go arm: Render against the staged path, and the reports --------------
 mkdir -p "$work/go"
@@ -191,8 +199,10 @@ echo "  bglazy four hosts: $ok of $cases"
 # and encryption (a fixed entropy source, NOME_FIXED_ENTROPY), whose held file
 # stays in the window's `out` to the end, in every width form, the route again
 # seen under the bound.
+# D1962: `dsd` is the auto ledger in one declarative shadow root, its route
+# seen under the same bound.
 eok=0; ecases=0
-for widths in auto fixed declared; do
+for widths in auto fixed declared dsd; do
  for job in "" "object-streams=on" "encryption=aes-256;user-password=ledger;permissions=print"; do
   f="$work/eager/l3000-$widths.html"
   tag="$widths${job:+-$(printf '%s' "$job" | cut -d= -f1)}"
@@ -209,7 +219,7 @@ for widths in auto fixed declared; do
       || bad="$bad $a-whole-refused"
     cmp -s "$work/eager/$tag.$a.win" "$work/eager/$tag.$a.whole" || bad="$bad $a-windowed-not-whole"
     cmp -s "$work/eager/$tag.$a.win" "$work/eager/$tag.go.win" || bad="$bad $a-not-go"
-    if [ "$widths" = auto ] && [ -z "$job" ]; then
+    if { [ "$widths" = auto ] || [ "$widths" = dsd ]; } && [ -z "$job" ]; then
       if NOME_LIMIT_NODES=70000 NOME_SETTING_EAGER_WINDOW_PAGES=1000000 NOME_RENDER_LAZY=1 \
            "$nome_cap" 900 "$bin" --stage=render "$f" > /dev/null 2> "$work/eager/$tag.$a.bound.err"; then
         bad="$bad $a-whole-under-the-bound"

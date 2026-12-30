@@ -112,7 +112,7 @@ func sliceOne(name, path, root string, admitted bool) (out sliceRow) {
 	disp := d.Display(e)
 	feats := bits(e, d)
 	tree, ids, sums, units, skel := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
-	eagerwin.EwTreeIds(d.Nodes, disp, feats, d.DocumentElement(), tree, ids)
+	eagerwin.EwTreeIds(d.Nodes, d.SlotOf, disp, feats, d.DocumentElement(), tree, ids)
 	eagerwin.EwSums(tree, sums)
 	spine := eagerwin.EwSpine(tree, sums)
 	eagerwin.EwUnits(tree, sums, spine, units, skel)

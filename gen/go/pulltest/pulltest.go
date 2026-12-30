@@ -5,6 +5,7 @@ package pulltest
 
 import (
 	"nome/bulkgen"
+	"nome/eagerwin"
 	"nome/port"
 	"nome/pull"
 	"nome/settings"
@@ -56,6 +57,49 @@ func TestEachPartOfTheScreenRefusesOnItsOwn(t *testing.T) {
 	port.AssertEq(t, admits(port.TextBlob("<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table><script></script>")), 0, "an unsafe rest")
 	port.AssertEq(t, admits(port.TextBlob("<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table><p>a </tbody></table> b</p>")), 0, "the rows end at the LAST </tbody></table>, so text after the first is not a row")
 	port.AssertEq(t, admits(port.TextBlob("<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody>")), 0, "no end of the rows")
+}
+
+func TestALedgerInADeclarativeShadowRootIsAdmitted(t *testing.T) {
+	var span *port.Cells = port.NewCells()
+	var ends *port.Cells = port.NewCells()
+	var head int32 = port.BlobLen(port.TextBlob("<x-l><template shadowrootmode=\"open\"><style>td{color:red}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody>"))
+	port.AssertEq(t, screen(port.TextBlob("<x-l><template shadowrootmode=\"open\"><style>td{color:red}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>"), span, ends), 1, "admitted")
+	port.AssertEq(t, port.CellsAt(span, 0), head, "the rows start after <tbody>")
+	port.AssertEq(t, pull.PlResident(ends), 1, "one row")
+	port.AssertEq(t, admits(port.TextBlob("<x-l><template shadowrootmode=\"closed\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")), 1, "a closed root")
+	port.AssertEq(t, admits(port.TextBlob("<X-L><TEMPLATE SHADOWROOTMODE=\"OPEN\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></TEMPLATE></X-L>")), 1, "without case, as the frame")
+	port.AssertEq(t, admits(port.TextBlob("<x-l><template shadowrootmode=open><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")), 0, "another spelling")
+	port.AssertEq(t, admits(port.TextBlob("<x-l><template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")), 0, "an inert template")
+	port.AssertEq(t, admits(port.TextBlob("<div><template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></div>")), 0, "not a custom element")
+	port.AssertEq(t, admits(port.TextBlob("<x-l> <template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")), 0, "not right after the host's start tag")
+	port.AssertEq(t, admits(port.TextBlob("<x-l class=\"a\"><template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")), 0, "a host start tag with attributes")
+	port.AssertEq(t, admits(port.TextBlob("<x-a><template shadowrootmode=\"open\"></template></x-a><x-l><template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")), 0, "two shadow roots")
+	port.AssertEq(t, admits(port.TextBlob("<x-l><template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l><template></template>")), 0, "a template in the rest")
+	port.AssertEq(t, admits(port.TextBlob("<x-l><template shadowrootmode=\"open\"><slot></slot><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")), 0, "a slot in the head, which pl-safe refuses")
+}
+
+func TestTheUnitsRouteNamesWhyItRefuses(t *testing.T) {
+	var ok *port.Cells = port.NewCells()
+	var light *port.Cells = port.NewCells()
+	var link *port.Cells = port.NewCells()
+	port.CellsPush(ok, 0)
+	port.CellsPush(ok, 0)
+	port.CellsPush(ok, 0)
+	port.CellsPush(ok, 2000000000)
+	port.CellsPush(light, 0)
+	port.CellsPush(light, 0)
+	port.CellsPush(light, eagerwin.ErSmall())
+	port.CellsPush(light, 320)
+	port.CellsPush(link, eagerwin.ErLink())
+	port.CellsPush(link, 0)
+	port.CellsPush(link, 0)
+	port.CellsPush(link, 2000000000)
+	port.AssertEq(t, pull.PlUnitsWhy(1, 1, ok, 0), 0, "admitted and over the threshold")
+	port.AssertEq(t, pull.PlUnitsWhy(1, 1, light, 0), pull.PlUnitsLight(), "admitted, but the units are light")
+	port.AssertEq(t, pull.PlUnitsWhy(1, 2, light, 1), 0, "forced past the threshold")
+	port.AssertEq(t, pull.PlUnitsWhy(0, 1, ok, 0), pull.PlUnitsRefused(), "not cuttable")
+	port.AssertEq(t, pull.PlUnitsWhy(1, 0, ok, 0), pull.PlUnitsRefused(), "no spine of rows or blocks")
+	port.AssertEq(t, pull.PlUnitsWhy(1, 1, link, 0), pull.PlUnitsRefused(), "a census reason")
 }
 
 func TestAChunkInPlaceIsTheChunkCopied(t *testing.T) {

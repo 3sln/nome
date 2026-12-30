@@ -73,7 +73,7 @@ pub(crate) fn fx_census(nodes: &mut crate::port::Cells, disp: &mut crate::port::
     let sums: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let skel: &mut crate::port::Cells = &mut crate::port::Cells::new();
     crate::port::cells_fill(feats, node_count(nodes), 0);
-    ew_tree_ids(nodes, disp, feats, 1, tree, ids);
+    ew_tree_ids(nodes, &mut crate::port::Cells::new(), disp, feats, 1, tree, ids);
     ew_sums(tree, sums);
     let s: i32 = ew_spine(tree, sums);
     ew_units(tree, sums, s, units, skel);
@@ -362,6 +362,50 @@ fn test_counter_rows_are_the_kept_nodes() {
     }
     crate::port::assert_eq(bad, 0, "each kept node's counter row");
     crate::port::assert_eq(crate::port::cells_len(out), crate::port::cells_len(gcx) - (26 - crate::port::cells_len(kept)), "a cell a dropped node fewer");
+}
+#[test]
+fn test_a_window_over_a_shadow_host() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pgen: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let own: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kept: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tree: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let units: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let d: i32 = new_node(nodes, nk_document(), 0, 0);
+    let html: i32 = new_node(nodes, nk_element(), 0, 0);
+    let body: i32 = new_node(nodes, nk_element(), 0, 0);
+    let host: i32 = new_node(nodes, nk_element(), 0, 0);
+    let sr: i32 = new_node(nodes, nk_shadow(), 0, 0);
+    let mut i: i32 = 0;
+    append_child(nodes, d, html);
+    append_child(nodes, html, body);
+    append_child(nodes, body, host);
+    node_put(nodes, sr, nf_parent(), host);
+    node_put(nodes, host, nf_shadow(), sr);
+    while i < 4 {
+        let u: i32 = new_node(nodes, nk_element(), 0, 0);
+        append_child(nodes, sr, u);
+        // `nome.slots`' assign writes a shadow root's child's flat parent: its host.
+        node_put(nodes, u, nf_flat_parent(), host);
+        i += 1;
+    }
+    crate::port::cells_fill(disp, node_count(nodes) * dp_size(), 0);
+    i = 0;
+    while i < node_count(nodes) {
+        fx_disp(disp, i, ot_block(), it_flow());
+        i += 1;
+    }
+    let sp: i32 = fx_census(nodes, disp, tree, ids, units);
+    crate::port::assert_eq(crate::port::cells_at(ids, sp), host, "the spine is the host");
+    crate::port::assert_eq(crate::port::cells_len(units) / ew_unit_stride(), 4, "the shadow root's four blocks are the units");
+    fx_window(nodes, disp, pgen, 1, 3, own, kept);
+    crate::port::assert_eq(crate::port::cells_len(kept), 7, "doc, html, body, host, its shadow root, units 1 and 2");
+    ews_nodes(nodes, kept, out);
+    crate::port::assert_eq(ews_diff_tree(nodes, 0, tree, ids, units, sp, 1, 3, out, 0, kept), 0, "the window");
+    crate::port::assert_that(ews_diff_tree(nodes, 0, tree, ids, units, sp, 1, 4, out, 0, kept) > 0, "against a window one unit wider");
 }
 #[test]
 fn test_the_oracle_sees_a_wrong_window() {

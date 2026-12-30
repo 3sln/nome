@@ -84,7 +84,7 @@ func fxCensus(nodes *port.Cells, disp *port.Cells, tree *port.Cells, ids *port.C
 	var sums *port.Cells = port.NewCells()
 	var skel *port.Cells = port.NewCells()
 	port.CellsFill(feats, dom.NodeCount(nodes), 0)
-	eagerwin.EwTreeIds(nodes, disp, feats, 1, tree, ids)
+	eagerwin.EwTreeIds(nodes, port.NewCells(), disp, feats, 1, tree, ids)
 	eagerwin.EwSums(tree, sums)
 	var s int32 = eagerwin.EwSpine(tree, sums)
 	eagerwin.EwUnits(tree, sums, s, units, skel)
@@ -377,6 +377,50 @@ func TestCounterRowsAreTheKeptNodes(t *testing.T) {
 	}
 	port.AssertEq(t, bad, 0, "each kept node's counter row")
 	port.AssertEq(t, port.CellsLen(out), port.CellsLen(gcx)-(26-port.CellsLen(kept)), "a cell a dropped node fewer")
+}
+
+func TestAWindowOverAShadowHost(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var pgen *port.Cells = port.NewCells()
+	var own *port.Cells = port.NewCells()
+	var kept *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var tree *port.Cells = port.NewCells()
+	var ids *port.Cells = port.NewCells()
+	var units *port.Cells = port.NewCells()
+	var d int32 = dom.NewNode(nodes, dom.NkDocument(), 0, 0)
+	var html int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var body int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var host int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var sr int32 = dom.NewNode(nodes, dom.NkShadow(), 0, 0)
+	var i int32 = 0
+	dom.AppendChild(nodes, d, html)
+	dom.AppendChild(nodes, html, body)
+	dom.AppendChild(nodes, body, host)
+	dom.NodePut(nodes, sr, dom.NfParent(), host)
+	dom.NodePut(nodes, host, dom.NfShadow(), sr)
+	for i < 4 {
+		var u int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+		dom.AppendChild(nodes, sr, u)
+		// `nome.slots`' assign writes a shadow root's child's flat parent: its host.
+		dom.NodePut(nodes, u, dom.NfFlatParent(), host)
+		i += 1
+	}
+	port.CellsFill(disp, dom.NodeCount(nodes)*display.DpSize(), 0)
+	i = 0
+	for i < dom.NodeCount(nodes) {
+		fxDisp(disp, i, display.OtBlock(), display.ItFlow())
+		i += 1
+	}
+	var sp int32 = fxCensus(nodes, disp, tree, ids, units)
+	port.AssertEq(t, port.CellsAt(ids, sp), host, "the spine is the host")
+	port.AssertEq(t, port.CellsLen(units)/eagerwin.EwUnitStride(), 4, "the shadow root's four blocks are the units")
+	fxWindow(nodes, disp, pgen, 1, 3, own, kept)
+	port.AssertEq(t, port.CellsLen(kept), 7, "doc, html, body, host, its shadow root, units 1 and 2")
+	ewslice.EwsNodes(nodes, kept, out)
+	port.AssertEq(t, ewslice.EwsDiffTree(nodes, 0, tree, ids, units, sp, 1, 3, out, 0, kept), 0, "the window")
+	port.AssertThat(t, ewslice.EwsDiffTree(nodes, 0, tree, ids, units, sp, 1, 4, out, 0, kept) > 0, "against a window one unit wider")
 }
 
 func TestTheOracleSeesAWrongWindow(t *testing.T) {
