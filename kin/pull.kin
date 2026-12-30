@@ -1193,6 +1193,55 @@
       (cells-push out h)))
   (return 0))
 
+;; D1981 (ROADMAP's parking lot (t), seed 20586): A CARRIED PREDECESSOR'S
+;; FLOATS END AT THE ANCHOR. A block window lays its carried predecessor out
+;; from a page's top, after the skeleton (the boxes before the spine, laid out
+;; by every window), only so that the anchored unit starts a page after the
+;; break the whole render had there (D1905); the predecessor's pages are not
+;; kept. Laid out from another place, an in-flow float in it can fail to fit
+;; on its page and wait for the next (`fr-deferred`, P3.13 b-lite), or break
+;; over the page end, and the next page is the anchored unit's: placed first
+;; there, it narrows that page's lines (seed 20586: a 152 mm float after a
+;; 100 mm skeleton block, deferred onto the page a `break-before: page` unit
+;; starts, where the whole render had placed it on the page before). The
+;; anchor is an edge only where no float is live beside the path
+;; (`pl-token-floats`), so the whole render placed every float of the
+;; predecessor before the anchor's page. As its notes (`pj-notes-from`) and
+;; its page floats (`pj-pfloats-from`) are dropped, its floats are finished
+;; at the page end the anchored unit starts after: each box in the spine's
+;; children before the anchor's whose cell is a resume point or a deferral
+;; marker gets `fr-complete`, logged as `rd-tok-put` logs (`logon`), before
+;; that page end's record and the path summary are made.
+(defn ^:pub ^I32 pl-pred-floats-end [^:mut ^Cells tokens ^Cells boxes ^Cells kids ^I32 spine
+                                     ^Cells pbase ^:mut ^Cells log ^I32 logon]
+  (comment "Answers how many cells it finished; 0 unless `tokens` starts the")
+  (comment "next page at the anchored unit (`pbase`'s first cell) begun whole.")
+  (if (or (< spine 0) (< (cells-len pbase) 4)) (return 0))
+  (let [^I32 anchor (cells-at pbase 0) ^I32 nb (bx-count boxes)
+        ^I32 at (bl-token-at tokens spine)]
+    (if (or (< anchor 0) (>= anchor nb)) (return 0))
+    (if (or (< at 1) (>= at (bx-at boxes spine (bf-count)))) (return 0))
+    (if (!= (bx-kid boxes kids spine at) anchor) (return 0))
+    (if (!= (bl-token-at tokens anchor) (fr-complete)) (return 0))
+    (let [^Cells stack (new-cells) ^:mut ^I32 c 0 ^:mut ^I32 done 0]
+      (while (< c at)
+        (let [^I32 unit (bx-kid boxes kids spine c)]
+          (if (and (>= unit 0) (< unit nb)) (cells-push stack unit))
+          (while (> (cells-len stack) 0)
+            (let [^I32 top (- (cells-len stack) 1) ^I32 x (cells-at stack top)
+                  ^I32 t (bl-token-at tokens x) ^:mut ^I32 k (- (bx-at boxes x (bf-count)) 1)]
+              (cells-drop stack top)
+              (if (or (== t (fr-deferred)) (>= t 0))
+                (do (if (== logon 1) (do (cells-push log x) (cells-push log t)))
+                    (cells-set tokens x (fr-complete))
+                    (set done (+ done 1))))
+              (while (>= k 0)
+                (let [^I32 kid (bx-kid boxes kids x k)]
+                  (if (and (>= kid 0) (< kid nb)) (cells-push stack kid))
+                  (set k (- k 1))))))
+          (set c (+ c 1))))
+      (return done))))
+
 (defn ^I32 pl-rec-floats [^Cells splits ^I32 at]
   (comment "Where the record at `at` keeps its float state (D1908).")
   (let [^I32 depth (cells-at splits (+ at 3))]
@@ -1210,6 +1259,30 @@
 (defn ^I32 pl-rec-next [^Cells splits ^I32 at]
   (comment "The record after the one at `at`.")
   (return (+ (pl-rec-notes splits at) 2)))
+
+;; D1981 (ROADMAP's parking lot (h), seed 5756): A PAGE WHOSE FOOTNOTE TRIAL
+;; READ THE WINDOW'S END IS NO CUT. `fl-run` lays each page out once at its
+;; whole room first (the trial) and takes as many notes as the calls that
+;; trial places, then lays the page out again beside them; where the notes
+;; and a page float anchored earlier do not both fit, the float waits
+;; (css-page-floats-3 8) and the page holds more text. So a page's layout reads
+;; the flow as far as its trial reaches, a page or more past its own end. In a
+;; window that is not the last, the flow ends at the window's last unit, where
+;; the document goes on: a trial that reaches it placed fewer calls than the
+;; whole render's (seed 5756: three notes and the 56 mm float on page one,
+;; where the whole, whose trial reached two units more, placed eight notes and
+;; deferred the float), so neither that page nor any after it is the whole's.
+;; From the first such page, every page end record's footnote queue is -1 (as
+;; `pl-token-pfloats`' -1, a state no window can name): no edge, no cut inside;
+;; a window without one asks for more units (`pl-grow`).
+(defn ^:pub ^I32 pl-token-ahead [^:mut ^Cells splits ^I32 rec]
+  (comment "Mark the record at `rec`, its queue just pushed, as no cut.")
+  (if (< rec 0) (return 0))
+  (let [^I32 na (pl-rec-notes splits rec)]
+    (if (>= (+ na 1) (cells-len splits)) (return 0))
+    (cells-set splits na -1)
+    (cells-set splits (+ na 1) 0))
+  (return 1))
 
 (defn ^I32 pl-rec-of [^Cells splits ^I32 page]
   (comment "The record of the page end that `page` starts after, or -1.")

@@ -1169,6 +1169,7 @@ final class Footflow {
         int anchored = 0;
         int anchorPage = -1;
         Port.Cells gpath = Port.newCells();
+        int ahead = 0;
         int n = Footnote.fnRecordCount(records);
         if (n > 0) {
             flIndex(records, 7, Boxtree.bxCount(boxes), noteHeads, noteNext);
@@ -1410,6 +1411,11 @@ final class Footflow {
                     int troom = Blocklayout.blRootRoom(mainModel, root, flRootFirst(page), mainroom);
                     int trial = flLayout(trialFrags, trialLinks, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, troom, mode, dir, capped);
                     int tfirst = flRootFirst(page);
+                    // D1981: a block window's trial that reached its flow's end
+                    // (`pl-token-ahead`): this page end and every later one no cut.
+                    if ((Port.cellsLen(pbase) > 0) && (Fragment.frIsComplete(trialFrags, trial) == 1)) {
+                        ahead = 1;
+                    }
                     Limits.lkWorkCharge(gas, 0, Fragment.frCount(trialFrags), Boxtree.bxCount(boxes), page + 1, Port.cellsAt(gas, 2));
                     flTrialPlace(trialFrags, trialLinks, trial, page, sizes, width, room, lines, heights, mainModel, mainFacts, tfirst, brk, placed, windows, lineNext);
                     flPageCalls(records, from, noteHeads, noteNext, placed, windows, lines, heights, mainModel, found, callEnds);
@@ -1525,6 +1531,11 @@ final class Footflow {
                                 }
                             }
                             Round.rdTokensIn(frags, tokens, prevmark, mark, Boxtree.bxCount(boxes), tlog, transformed);
+                            // D1981: a carried predecessor's floats end at the anchor
+                            // (`pl-pred-floats-end`), before the record and the summary.
+                            if ((watchedGrid < -1) && (anchored == 0)) {
+                                Pull.plPredFloatsEnd(tokens, boxes, kids, -2 - watchedGrid, pbase, tlog, transformed);
+                            }
                             // The page after a split row needs its cells' continuation
                             // tokens. Record this before retiring the page tree.
                             if (watchedGrid >= 0) {
@@ -1550,6 +1561,9 @@ final class Footflow {
                             }
                             if ((transformed == 0) && (borrow == 0)) {
                                 Round.rdTokens(frags, currentTokens, prevmark, mark, Boxtree.bxCount(boxes));
+                                if ((watchedGrid < -1) && (anchored == 0)) {
+                                    Pull.plPredFloatsEnd(currentTokens, boxes, kids, -2 - watchedGrid, pbase, Port.newCells(), 0);
+                                }
                                 if (tracks == 0) {
                                     Round.rdPendSummary(frags, currentTokens, boxes, kids, mark, root, Port.newCells(), 0);
                                 }
@@ -1683,6 +1697,9 @@ final class Footflow {
                     }
                 }
                 Pull.plTokenNotes(pending, notePartial, ncell, nused, splits);
+                if (ahead == 1) {
+                    Pull.plTokenAhead(splits, lastrec);
+                }
                 recOpen = 0;
             }
             if (Port.cellsLen(pagefrags) > Port.cellsAt(gas, 3)) {

@@ -1553,6 +1553,61 @@ pub fn pl_token_notes(pending: i32, partial: i32, cell: i32, consumed: i32, mut 
     }
     return 0;
 }
+pub fn pl_pred_floats_end(mut tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, spine: i32, pbase: &mut crate::port::Cells, mut log: &mut crate::port::Cells, logon: i32) -> i32 {
+    // Answers how many cells it finished; 0 unless `tokens` starts the
+    // next page at the anchored unit (`pbase`'s first cell) begun whole.
+    if (spine < 0) || (crate::port::cells_len(pbase) < 4) {
+        return 0;
+    }
+    let anchor: i32 = crate::port::cells_at(pbase, 0);
+    let nb: i32 = bx_count(boxes);
+    let at: i32 = bl_token_at(tokens, spine);
+    if (anchor < 0) || (anchor >= nb) {
+        return 0;
+    }
+    if (at < 1) || (at >= bx_at(boxes, spine, bf_count())) {
+        return 0;
+    }
+    if bx_kid(boxes, kids, spine, at) != anchor {
+        return 0;
+    }
+    if bl_token_at(tokens, anchor) != fr_complete() {
+        return 0;
+    }
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut c: i32 = 0;
+    let mut done: i32 = 0;
+    while c < at {
+        let unit: i32 = bx_kid(boxes, kids, spine, c);
+        if (unit >= 0) && (unit < nb) {
+            crate::port::cells_push(stack, unit);
+        }
+        while crate::port::cells_len(stack) > 0 {
+            let top: i32 = crate::port::cells_len(stack) - 1;
+            let x: i32 = crate::port::cells_at(stack, top);
+            let t: i32 = bl_token_at(tokens, x);
+            let mut k: i32 = bx_at(boxes, x, bf_count()) - 1;
+            crate::port::cells_drop(stack, top);
+            if (t == fr_deferred()) || (t >= 0) {
+                if logon == 1 {
+                    crate::port::cells_push(log, x);
+                    crate::port::cells_push(log, t);
+                }
+                crate::port::cells_set(tokens, x, fr_complete());
+                done += 1;
+            }
+            while k >= 0 {
+                let kid: i32 = bx_kid(boxes, kids, x, k);
+                if (kid >= 0) && (kid < nb) {
+                    crate::port::cells_push(stack, kid);
+                }
+                k -= 1;
+            }
+        }
+        c += 1;
+    }
+    return done;
+}
 pub(crate) fn pl_rec_floats(splits: &mut crate::port::Cells, at: i32) -> i32 {
     // Where the record at `at` keeps its float state (D1908).
     let depth: i32 = crate::port::cells_at(splits, at + 3);
@@ -1572,6 +1627,19 @@ pub(crate) fn pl_rec_notes(splits: &mut crate::port::Cells, at: i32) -> i32 {
 pub(crate) fn pl_rec_next(splits: &mut crate::port::Cells, at: i32) -> i32 {
     // The record after the one at `at`.
     return pl_rec_notes(splits, at) + 2;
+}
+pub fn pl_token_ahead(mut splits: &mut crate::port::Cells, rec: i32) -> i32 {
+    // Mark the record at `rec`, its queue just pushed, as no cut.
+    if rec < 0 {
+        return 0;
+    }
+    let na: i32 = pl_rec_notes(splits, rec);
+    if (na + 1) >= crate::port::cells_len(splits) {
+        return 0;
+    }
+    crate::port::cells_set(splits, na, -1);
+    crate::port::cells_set(splits, na + 1, 0);
+    return 1;
 }
 pub(crate) fn pl_rec_of(splits: &mut crate::port::Cells, page: i32) -> i32 {
     // The record of the page end that `page` starts after, or -1.

@@ -1193,6 +1193,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     let mut anchored: i32 = 0;
     let mut anchor_page: i32 = -1;
     let gpath: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut ahead: i32 = 0;
     let n: i32 = fn_record_count(records);
     if n > 0 {
         fl_index(records, 7, bx_count(boxes), note_heads, note_next);
@@ -1434,6 +1435,11 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                 let troom: i32 = bl_root_room(main_model, root, fl_root_first(page), mainroom);
                 let trial: i32 = fl_layout(trial_frags, trial_links, boxes, kids, main_facts, main_model, brk, lines, intr, heights, current_tokens, root, pw, troom, mode, dir, capped);
                 let tfirst: i32 = fl_root_first(page);
+                // D1981: a block window's trial that reached its flow's end
+                // (`pl-token-ahead`): this page end and every later one no cut.
+                if (crate::port::cells_len(pbase) > 0) && (fr_is_complete(trial_frags, trial) == 1) {
+                    ahead = 1;
+                }
                 lk_work_charge(gas, 0, fr_count(trial_frags), bx_count(boxes), page + 1, crate::port::cells_at(gas, 2));
                 fl_trial_place(trial_frags, trial_links, trial, page, sizes, width, room, lines, heights, main_model, main_facts, tfirst, brk, placed, windows, line_next);
                 fl_page_calls(records, from, note_heads, note_next, placed, windows, lines, heights, main_model, found, call_ends);
@@ -1549,6 +1555,11 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                             }
                         }
                         rd_tokens_in(frags, tokens, prevmark, mark, bx_count(boxes), tlog, transformed);
+                        // D1981: a carried predecessor's floats end at the anchor
+                        // (`pl-pred-floats-end`), before the record and the summary.
+                        if (watched_grid < -1) && (anchored == 0) {
+                            pl_pred_floats_end(tokens, boxes, kids, -2 - watched_grid, pbase, tlog, transformed);
+                        }
                         // The page after a split row needs its cells' continuation
                         // tokens. Record this before retiring the page tree.
                         if watched_grid >= 0 {
@@ -1574,6 +1585,9 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                         }
                         if (transformed == 0) && (borrow == 0) {
                             rd_tokens(frags, current_tokens, prevmark, mark, bx_count(boxes));
+                            if (watched_grid < -1) && (anchored == 0) {
+                                pl_pred_floats_end(current_tokens, boxes, kids, -2 - watched_grid, pbase, &mut crate::port::Cells::new(), 0);
+                            }
                             if tracks == 0 {
                                 rd_pend_summary(frags, current_tokens, boxes, kids, mark, root, &mut crate::port::Cells::new(), 0);
                             }
@@ -1707,6 +1721,9 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                 }
             }
             pl_token_notes(pending, note_partial, ncell, nused, splits);
+            if ahead == 1 {
+                pl_token_ahead(splits, lastrec);
+            }
             rec_open = 0;
         }
         if crate::port::cells_len(pagefrags) > crate::port::cells_at(gas, 3) {

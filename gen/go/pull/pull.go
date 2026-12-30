@@ -1717,6 +1717,64 @@ func PlTokenNotes(pending int32, partial int32, cell int32, consumed int32, out 
 	return 0
 }
 
+func PlPredFloatsEnd(tokens *port.Cells, boxes *port.Cells, kids *port.Cells, spine int32, pbase *port.Cells, log *port.Cells, logon int32) int32 {
+	tokensV := tokens.V
+	pbaseV := pbase.V
+	// Answers how many cells it finished; 0 unless `tokens` starts the
+	// next page at the anchored unit (`pbase`'s first cell) begun whole.
+	if (spine < 0) || (int32(len(pbaseV)) < 4) {
+		return 0
+	}
+	var anchor int32 = pbaseV[0]
+	var nb int32 = boxtree.BxCount(boxes)
+	var at int32 = blocklayout.BlTokenAt(tokens, spine)
+	if (anchor < 0) || (anchor >= nb) {
+		return 0
+	}
+	if (at < 1) || (at >= boxtree.BxAt(boxes, spine, boxtree.BfCount())) {
+		return 0
+	}
+	if boxtree.BxKid(boxes, kids, spine, at) != anchor {
+		return 0
+	}
+	if blocklayout.BlTokenAt(tokens, anchor) != fragment.FrComplete() {
+		return 0
+	}
+	var stack *port.Cells = port.NewCells()
+	var c int32 = 0
+	var done int32 = 0
+	for c < at {
+		var unit int32 = boxtree.BxKid(boxes, kids, spine, c)
+		if (unit >= 0) && (unit < nb) {
+			port.CellsPush(stack, unit)
+		}
+		for port.CellsLen(stack) > 0 {
+			var top int32 = port.CellsLen(stack) - 1
+			var x int32 = port.CellsAt(stack, top)
+			var t int32 = blocklayout.BlTokenAt(tokens, x)
+			var k int32 = boxtree.BxAt(boxes, x, boxtree.BfCount()) - 1
+			port.CellsDrop(stack, top)
+			if (t == fragment.FrDeferred()) || (t >= 0) {
+				if logon == 1 {
+					port.CellsPush(log, x)
+					port.CellsPush(log, t)
+				}
+				tokensV[x] = fragment.FrComplete()
+				done += 1
+			}
+			for k >= 0 {
+				var kid int32 = boxtree.BxKid(boxes, kids, x, k)
+				if (kid >= 0) && (kid < nb) {
+					port.CellsPush(stack, kid)
+				}
+				k -= 1
+			}
+		}
+		c += 1
+	}
+	return done
+}
+
 func plRecFloats(splits *port.Cells, at int32) int32 {
 	splitsV := splits.V
 	// Where the record at `at` keeps its float state (D1908).
@@ -1740,6 +1798,21 @@ func plRecNotes(splits *port.Cells, at int32) int32 {
 func plRecNext(splits *port.Cells, at int32) int32 {
 	// The record after the one at `at`.
 	return plRecNotes(splits, at) + 2
+}
+
+func PlTokenAhead(splits *port.Cells, rec int32) int32 {
+	splitsV := splits.V
+	// Mark the record at `rec`, its queue just pushed, as no cut.
+	if rec < 0 {
+		return 0
+	}
+	var na int32 = plRecNotes(splits, rec)
+	if (na + 1) >= int32(len(splitsV)) {
+		return 0
+	}
+	splitsV[na] = -1
+	splitsV[na+1] = 0
+	return 1
 }
 
 func plRecOf(splits *port.Cells, page int32) int32 {

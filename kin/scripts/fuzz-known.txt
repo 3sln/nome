@@ -12,7 +12,6 @@
 # whole render that fails (a limit) is no pass there.
 48	D1948 (d): lines beside a float band with footnotes and nth-child margins
 repro	48 --units 36 --only footnotes,headings,floats,selectors	D1948 (d): lines beside a float band with footnotes
-repro	5756 --units 137 --only footnotes,headings,pfloat,breaks,widows	D1948 (h): a resumed window misses its token (9)
 fixed	5837 --units 2103 --only named,rows	D1956 (f): a byte-row window's rows assign a named string, counted pages (pl-rows-strings, 44)
 fixed	5304 --units 119 --only bm-labels,forms	D1956 (g): a target's page beside <details>'s shadow tree (xp-page-index)
 fixed	55 --units 271 --only ,	D1956 (c): the last window's trailing margin page (pl-trailing-page, 45)
@@ -29,6 +28,8 @@ fixed	21135 --units 202 --only footnote-area,footnotes,breaks	D1954: a predecess
 fixed	1118 --units 111 --only sides,strings,footnotes,breaks,margins	D1960 (l): a frame cycle retaining no cutoff ends on the tie-break, not the rounds limit (the whole render)
 fixed	1395 --units 409 --only strings,footnotes,floats	D1965 (m): a float that broke beside lines that broke resumed its root past its end (bl-split-holds); a note called on the lost lines, pages for ever (whole render)
 fixed	30274 --units 23 --only sides,escape	D1968 (o): a right page after the first took the left page's room on flow 0 (pj-varying-block)
-repro	20586 --units 299 --only toc,floats,breaks,escape	D1954 hunt (o): a resumed window misses its token, reason 9 ((h)'s class)
 repro	30328 --units 203 --only forms,rows	D1954 hunt (o): unequal at both window sizes
 fixed	40016	D1967: a widow probe at round 6 of a 7-round document; the rounds limit counts from the probe, one probe a run (probe-base)
+fixed	5756 --units 137 --only footnotes,headings,pfloat,breaks,widows	D1981 (h): a page whose footnote trial reached the window's last unit is no cut (pl-token-ahead)
+fixed	20586 --units 299 --only toc,floats,breaks,escape	D1981 (o): a carried predecessor's float deferred onto the anchor's page ends there (pl-pred-floats-end)
+fixed	50270 --units 167 --only floats	D1981 (t): D1974's hunt's 50270 minimized, a carried predecessor's float (pl-pred-floats-end)

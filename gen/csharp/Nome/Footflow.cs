@@ -1169,6 +1169,7 @@ internal static class Footflow {
         int anchored = 0;
         int anchorPage = -1;
         Port.Cells gpath = Port.NewCells();
+        int ahead = 0;
         int n = Footnote.FnRecordCount(records);
         if (n > 0) {
             FlIndex(records, 7, Boxtree.BxCount(boxes), noteHeads, noteNext);
@@ -1410,6 +1411,11 @@ internal static class Footflow {
                     int troom = Blocklayout.BlRootRoom(mainModel, root, FlRootFirst(page), mainroom);
                     int trial = FlLayout(trialFrags, trialLinks, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, troom, mode, dir, capped);
                     int tfirst = FlRootFirst(page);
+                    // D1981: a block window's trial that reached its flow's end
+                    // (`pl-token-ahead`): this page end and every later one no cut.
+                    if ((Port.CellsLen(pbase) > 0) && (Fragment.FrIsComplete(trialFrags, trial) == 1)) {
+                        ahead = 1;
+                    }
                     Limits.LkWorkCharge(gas, 0, Fragment.FrCount(trialFrags), Boxtree.BxCount(boxes), page + 1, Port.CellsAt(gas, 2));
                     FlTrialPlace(trialFrags, trialLinks, trial, page, sizes, width, room, lines, heights, mainModel, mainFacts, tfirst, brk, placed, windows, lineNext);
                     FlPageCalls(records, from, noteHeads, noteNext, placed, windows, lines, heights, mainModel, found, callEnds);
@@ -1525,6 +1531,11 @@ internal static class Footflow {
                                 }
                             }
                             Round.RdTokensIn(frags, tokens, prevmark, mark, Boxtree.BxCount(boxes), tlog, transformed);
+                            // D1981: a carried predecessor's floats end at the anchor
+                            // (`pl-pred-floats-end`), before the record and the summary.
+                            if ((watchedGrid < -1) && (anchored == 0)) {
+                                Pull.PlPredFloatsEnd(tokens, boxes, kids, -2 - watchedGrid, pbase, tlog, transformed);
+                            }
                             // The page after a split row needs its cells' continuation
                             // tokens. Record this before retiring the page tree.
                             if (watchedGrid >= 0) {
@@ -1550,6 +1561,9 @@ internal static class Footflow {
                             }
                             if ((transformed == 0) && (borrow == 0)) {
                                 Round.RdTokens(frags, currentTokens, prevmark, mark, Boxtree.BxCount(boxes));
+                                if ((watchedGrid < -1) && (anchored == 0)) {
+                                    Pull.PlPredFloatsEnd(currentTokens, boxes, kids, -2 - watchedGrid, pbase, Port.NewCells(), 0);
+                                }
                                 if (tracks == 0) {
                                     Round.RdPendSummary(frags, currentTokens, boxes, kids, mark, root, Port.NewCells(), 0);
                                 }
@@ -1683,6 +1697,9 @@ internal static class Footflow {
                     }
                 }
                 Pull.PlTokenNotes(pending, notePartial, ncell, nused, splits);
+                if (ahead == 1) {
+                    Pull.PlTokenAhead(splits, lastrec);
+                }
                 recOpen = 0;
             }
             if (Port.CellsLen(pagefrags) > Port.CellsAt(gas, 3)) {

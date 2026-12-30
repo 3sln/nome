@@ -1543,6 +1543,61 @@ final class Pull {
         }
         return 0;
     }
+    public static int plPredFloatsEnd(Port.Cells tokens, Port.Cells boxes, Port.Cells kids, int spine, Port.Cells pbase, Port.Cells log, int logon) {
+        // Answers how many cells it finished; 0 unless `tokens` starts the
+        // next page at the anchored unit (`pbase`'s first cell) begun whole.
+        if ((spine < 0) || (Port.cellsLen(pbase) < 4)) {
+            return 0;
+        }
+        int anchor = Port.cellsAt(pbase, 0);
+        int nb = Boxtree.bxCount(boxes);
+        int at = Blocklayout.blTokenAt(tokens, spine);
+        if ((anchor < 0) || (anchor >= nb)) {
+            return 0;
+        }
+        if ((at < 1) || (at >= Boxtree.bxAt(boxes, spine, Boxtree.bfCount()))) {
+            return 0;
+        }
+        if (Boxtree.bxKid(boxes, kids, spine, at) != anchor) {
+            return 0;
+        }
+        if (Blocklayout.blTokenAt(tokens, anchor) != Fragment.frComplete()) {
+            return 0;
+        }
+        Port.Cells stack = Port.newCells();
+        int c = 0;
+        int done = 0;
+        while (c < at) {
+            int unit = Boxtree.bxKid(boxes, kids, spine, c);
+            if ((unit >= 0) && (unit < nb)) {
+                Port.cellsPush(stack, unit);
+            }
+            while (Port.cellsLen(stack) > 0) {
+                int top = Port.cellsLen(stack) - 1;
+                int x = Port.cellsAt(stack, top);
+                int t = Blocklayout.blTokenAt(tokens, x);
+                int k = Boxtree.bxAt(boxes, x, Boxtree.bfCount()) - 1;
+                Port.cellsDrop(stack, top);
+                if ((t == Fragment.frDeferred()) || (t >= 0)) {
+                    if (logon == 1) {
+                        Port.cellsPush(log, x);
+                        Port.cellsPush(log, t);
+                    }
+                    Port.cellsSet(tokens, x, Fragment.frComplete());
+                    done += 1;
+                }
+                while (k >= 0) {
+                    int kid = Boxtree.bxKid(boxes, kids, x, k);
+                    if ((kid >= 0) && (kid < nb)) {
+                        Port.cellsPush(stack, kid);
+                    }
+                    k -= 1;
+                }
+            }
+            c += 1;
+        }
+        return done;
+    }
     public static int plRecFloats(Port.Cells splits, int at) {
         // Where the record at `at` keeps its float state (D1908).
         int depth = Port.cellsAt(splits, at + 3);
@@ -1562,6 +1617,19 @@ final class Pull {
     public static int plRecNext(Port.Cells splits, int at) {
         // The record after the one at `at`.
         return plRecNotes(splits, at) + 2;
+    }
+    public static int plTokenAhead(Port.Cells splits, int rec) {
+        // Mark the record at `rec`, its queue just pushed, as no cut.
+        if (rec < 0) {
+            return 0;
+        }
+        int na = plRecNotes(splits, rec);
+        if ((na + 1) >= Port.cellsLen(splits)) {
+            return 0;
+        }
+        Port.cellsSet(splits, na, -1);
+        Port.cellsSet(splits, na + 1, 0);
+        return 1;
     }
     public static int plRecOf(Port.Cells splits, int page) {
         // The record of the page end that `page` starts after, or -1.

@@ -238,6 +238,31 @@ def variant(name, units):
         return doc(PAGE_NUM + " body{margin:0;page:flow} div{font:10pt serif}"
                    " .fr{float:right;width:35%;margin-left:4mm;border:1px solid}"
                    " .fl{float:left;width:30%;margin-right:4mm;background:#eee}", "".join(out))
+    # D1981: a carried predecessor's float laid out from another place. A
+    # skeleton block (laid out by every window) before the spine, and every
+    # ninth unit a long one with a float after its text, then a unit after a
+    # forced break: a window anchored at that unit lays its predecessor out
+    # after the skeleton block, where the float no longer fits its page and
+    # waits for the next -- the anchored unit's, whose lines it narrowed --
+    # where the whole render had placed it on the page before (fuzz seed
+    # 20586; `pl-pred-floats-end`). The float waits at the end of the
+    # predecessor's second page or later, so the drop reaches the arena the
+    # next page reads (`current-tokens`) as well as the accepted one.
+    if name == "floats-pred":
+        out = []
+        for i in range(units):
+            k = i % 9
+            if k == 6:
+                out.append("<div>%s<div class=fr style='height:%dmm'>%s</div>%s</div>\n"
+                           % (words(i, 700 + i % 5 * 40), 100 + i % 3 * 20, words(i + 1, 10), words(i + 2, 20)))
+            elif k == 7:
+                out.append("<div style='break-before:page'>%s</div>\n" % words(i, 40 + i % 30))
+            else:
+                out.append("<div>%s</div>\n" % words(i, 20 + (i * 7) % 60))
+        return doc(PAGE_NUM + " body{margin:0} div{font:10pt serif}"
+                   " .fr{float:right;width:35%;margin-left:4mm;border:1px solid}",
+                   "<div style='height:100mm'>%s</div><div class=main id=main>" % words(1, 8)
+                   + "".join(out) + "</div>")
     if name == "floats-tall":
         # Floats taller than a page beside short units, and floats of a
         # definite height that a page breaks (D1801), so a float continues
@@ -431,6 +456,15 @@ def variant(name, units):
     if name == "fuzz-21135":
         import fuzzdoc
         return fuzzdoc.render(fuzzdoc.build(21135, 202, ["footnote-area", "footnotes", "breaks"])[0])
+    # D1981: fuzz seed 5756 as `bb eagerwin --fuzz` minimized it: page floats
+    # anchored before footnote calls. A page's layout takes as many notes as
+    # the calls its trial at the whole room places, and a page float that no
+    # longer fits beside them waits for the next page; a window's trial that
+    # reached the window's last unit placed fewer calls than the whole's, so
+    # its page kept the float where the whole deferred it (`pl-token-ahead`).
+    if name == "fuzz-5756":
+        import fuzzdoc
+        return fuzzdoc.render(fuzzdoc.build(5756, 137, ["footnotes", "headings", "pfloat", "breaks", "widows"])[0])
     # D1954: footnotes whose glyphs only the windows' merge names. The
     # ToUnicode map and the plain-glyph verdict (D1920) read the windows'
     # body pairs merged as the writer merges them (`ef-merge-map`), each
@@ -697,9 +731,9 @@ def variant(name, units):
 
 VARIANTS = ["div", "div-page", "div-total", "div-glyph", "div-end-margin", "p", "section", "forced",
             "strings", "strings-sparse", "outline", "links", "long", "tall", "forced-margin",
-            "long-links", "floats", "floats-tall", "floats-aside", "named", "sides", "nth", "groups",
+            "long-links", "floats", "floats-pred", "floats-tall", "floats-aside", "named", "sides", "nth", "groups",
             "footnotes", "footnotes-full", "footnotes-reset", "footnotes-first", "footnotes-policy",
-            "footnotes-pages", "footnotes-glyphs", "footnotes-carried", "footnotes-first-late", "fuzz-21135", "pfloat", "pfloat-defer-refused", "pfloat-links", "pfloat-notes",
+            "footnotes-pages", "footnotes-glyphs", "footnotes-carried", "footnotes-first-late", "fuzz-21135", "fuzz-5756", "pfloat", "pfloat-defer-refused", "pfloat-links", "pfloat-notes",
             "target-toc", "target-text", "target-text-far", "target-text-spine-refused", "target-text-plain", "target-paged",
             "target-bm-labels", "target-bm-mixed", "target-bm-counter-refused", "target-bm-spine-refused"]
 

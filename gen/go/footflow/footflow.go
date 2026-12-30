@@ -1300,6 +1300,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	var anchored int32 = 0
 	var anchorPage int32 = -1
 	var gpath *port.Cells = port.NewCells()
+	var ahead int32 = 0
 	var n int32 = footnote.FnRecordCount(records)
 	if n > 0 {
 		flIndex(records, 7, boxtree.BxCount(boxes), noteHeads, noteNext)
@@ -1541,6 +1542,11 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 				var troom int32 = blocklayout.BlRootRoom(mainModel, root, flRootFirst(page), mainroom)
 				var trial int32 = flLayout(trialFrags, trialLinks, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, troom, mode, dir, capped)
 				var tfirst int32 = flRootFirst(page)
+				// D1981: a block window's trial that reached its flow's end
+				// (`pl-token-ahead`): this page end and every later one no cut.
+				if (port.CellsLen(pbase) > 0) && (fragment.FrIsComplete(trialFrags, trial) == 1) {
+					ahead = 1
+				}
 				limits.LkWorkCharge(gas, 0, fragment.FrCount(trialFrags), boxtree.BxCount(boxes), page+1, port.CellsAt(gas, 2))
 				flTrialPlace(trialFrags, trialLinks, trial, page, sizes, width, room, lines, heights, mainModel, mainFacts, tfirst, brk, placed, windows, lineNext)
 				flPageCalls(records, from, noteHeads, noteNext, placed, windows, lines, heights, mainModel, found, callEnds)
@@ -1656,6 +1662,11 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 							}
 						}
 						round.RdTokensIn(frags, tokens, prevmark, mark, boxtree.BxCount(boxes), tlog, transformed)
+						// D1981: a carried predecessor's floats end at the anchor
+						// (`pl-pred-floats-end`), before the record and the summary.
+						if (watchedGrid < -1) && (anchored == 0) {
+							pull.PlPredFloatsEnd(tokens, boxes, kids, -2-watchedGrid, pbase, tlog, transformed)
+						}
 						// The page after a split row needs its cells' continuation
 						// tokens. Record this before retiring the page tree.
 						if watchedGrid >= 0 {
@@ -1681,6 +1692,9 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 						}
 						if (transformed == 0) && (borrow == 0) {
 							round.RdTokens(frags, currentTokens, prevmark, mark, boxtree.BxCount(boxes))
+							if (watchedGrid < -1) && (anchored == 0) {
+								pull.PlPredFloatsEnd(currentTokens, boxes, kids, -2-watchedGrid, pbase, port.NewCells(), 0)
+							}
 							if tracks == 0 {
 								round.RdPendSummary(frags, currentTokens, boxes, kids, mark, root, port.NewCells(), 0)
 							}
@@ -1814,6 +1828,9 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 				}
 			}
 			pull.PlTokenNotes(pending, notePartial, ncell, nused, splits)
+			if ahead == 1 {
+				pull.PlTokenAhead(splits, lastrec)
+			}
 			recOpen = 0
 		}
 		if port.CellsLen(pagefrags) > port.CellsAt(gas, 3) {

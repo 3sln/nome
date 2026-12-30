@@ -52,7 +52,7 @@
                                 rd-lead-blanks rd-table-blank-before rd-place-out
                                 rd-token-pages rd-out-pages]]
             [nome.breaks :refer [bk-type-page]]
-            [nome.pull :refer [pl-token-push pl-token-floats pl-token-pfloats pl-token-notes pl-base-anchor pl-base-in pl-spine-path pl-groups-anchor pl-groups-out]]
+            [nome.pull :refer [pl-token-push pl-token-floats pl-token-pfloats pl-token-notes pl-token-ahead pl-pred-floats-end pl-base-anchor pl-base-in pl-spine-path pl-groups-anchor pl-groups-out]]
             [nome.sizing :refer [sz-auto sz-is-auto sz-no-max]]
             [nome.lu :refer [lu-none lu-max lu-min lu-scale]]
             [nome.limits :refer [lk-pages lk-work lk-bound lk-work-charge]]
@@ -1034,6 +1034,7 @@
         ^:mut ^I32 prevmark 0 ^:mut ^I32 nprev 0
         ^:mut ^I32 vbase 0 ^:mut ^I32 vprog prog ^:mut ^I32 lastrec -1 ^:mut ^I32 anchored 0
         ^:mut ^I32 anchor-page -1 ^Cells gpath (new-cells)
+        ^:mut ^I32 ahead 0
         ^I32 n (fn-record-count records)]
     (if (> n 0) (fl-index records 7 (bx-count boxes) note-heads note-next))
     (if (and (> (cells-len pbase) 0) (< watched-grid -1))
@@ -1220,6 +1221,10 @@
                                         brk lines intr heights current-tokens root pw troom
                                         mode dir capped)
                     ^I32 tfirst (fl-root-first page)]
+                (comment "D1981: a block window's trial that reached its flow's end")
+                (comment "(`pl-token-ahead`): this page end and every later one no cut.")
+                (if (and (> (cells-len pbase) 0) (== (fr-is-complete trial-frags trial) 1))
+                  (set ahead 1))
                 (lk-work-charge gas 0 (fr-count trial-frags) (bx-count boxes) (+ page 1) (cells-at gas 2))
                 (fl-trial-place trial-frags trial-links trial page sizes width room
                                 lines heights main-model main-facts tfirst brk placed
@@ -1325,6 +1330,10 @@
                               (do (fl-carry-clear carry tokens (bx-count boxes))
                                   (if (== borrow 0) (fl-carry-clear carry current-tokens (bx-count boxes)))))
                             (rd-tokens-in frags tokens prevmark mark (bx-count boxes) tlog transformed)
+                            (comment "D1981: a carried predecessor's floats end at the anchor")
+                            (comment "(`pl-pred-floats-end`), before the record and the summary.")
+                            (if (and (< watched-grid -1) (== anchored 0))
+                              (pl-pred-floats-end tokens boxes kids (- -2 watched-grid) pbase tlog transformed))
                             (comment "The page after a split row needs its cells' continuation")
                             (comment "tokens. Record this before retiring the page tree.")
                             (if (>= watched-grid 0)
@@ -1346,6 +1355,8 @@
                               (rd-pend-summary frags tokens boxes kids mark root tlog transformed))
                             (if (and (== transformed 0) (== borrow 0))
                               (do (rd-tokens frags current-tokens prevmark mark (bx-count boxes))
+                                  (if (and (< watched-grid -1) (== anchored 0))
+                                    (pl-pred-floats-end current-tokens boxes kids (- -2 watched-grid) pbase (new-cells) 0))
                                   (if (== tracks 0)
                                     (rd-pend-summary frags current-tokens boxes kids mark root (new-cells) 0))))
                             (if (== done 0)
@@ -1449,6 +1460,7 @@
                     (set ncell (bl-token-at ntokens nb))
                     (set nused (bl-consumed-at ntokens boxes nb))))))
             (pl-token-notes pending note-partial ncell nused splits)
+            (if (== ahead 1) (pl-token-ahead splits lastrec))
             (set rec-open 0)))
         (if (> (cells-len pagefrags) (cells-at gas 3))
           (limit-breach (lk-pages) (cells-len pagefrags)))

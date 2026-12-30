@@ -1543,6 +1543,61 @@ internal static class Pull {
         }
         return 0;
     }
+    public static int PlPredFloatsEnd(Port.Cells tokens, Port.Cells boxes, Port.Cells kids, int spine, Port.Cells pbase, Port.Cells log, int logon) {
+        // Answers how many cells it finished; 0 unless `tokens` starts the
+        // next page at the anchored unit (`pbase`'s first cell) begun whole.
+        if ((spine < 0) || (Port.CellsLen(pbase) < 4)) {
+            return 0;
+        }
+        int anchor = Port.CellsAt(pbase, 0);
+        int nb = Boxtree.BxCount(boxes);
+        int at = Blocklayout.BlTokenAt(tokens, spine);
+        if ((anchor < 0) || (anchor >= nb)) {
+            return 0;
+        }
+        if ((at < 1) || (at >= Boxtree.BxAt(boxes, spine, Boxtree.BfCount()))) {
+            return 0;
+        }
+        if (Boxtree.BxKid(boxes, kids, spine, at) != anchor) {
+            return 0;
+        }
+        if (Blocklayout.BlTokenAt(tokens, anchor) != Fragment.FrComplete()) {
+            return 0;
+        }
+        Port.Cells stack = Port.NewCells();
+        int c = 0;
+        int done = 0;
+        while (c < at) {
+            int unit = Boxtree.BxKid(boxes, kids, spine, c);
+            if ((unit >= 0) && (unit < nb)) {
+                Port.CellsPush(stack, unit);
+            }
+            while (Port.CellsLen(stack) > 0) {
+                int top = Port.CellsLen(stack) - 1;
+                int x = Port.CellsAt(stack, top);
+                int t = Blocklayout.BlTokenAt(tokens, x);
+                int k = Boxtree.BxAt(boxes, x, Boxtree.BfCount()) - 1;
+                Port.CellsDrop(stack, top);
+                if ((t == Fragment.FrDeferred()) || (t >= 0)) {
+                    if (logon == 1) {
+                        Port.CellsPush(log, x);
+                        Port.CellsPush(log, t);
+                    }
+                    Port.CellsSet(tokens, x, Fragment.FrComplete());
+                    done += 1;
+                }
+                while (k >= 0) {
+                    int kid = Boxtree.BxKid(boxes, kids, x, k);
+                    if ((kid >= 0) && (kid < nb)) {
+                        Port.CellsPush(stack, kid);
+                    }
+                    k -= 1;
+                }
+            }
+            c += 1;
+        }
+        return done;
+    }
     internal static int PlRecFloats(Port.Cells splits, int at) {
         // Where the record at `at` keeps its float state (D1908).
         int depth = Port.CellsAt(splits, at + 3);
@@ -1562,6 +1617,19 @@ internal static class Pull {
     internal static int PlRecNext(Port.Cells splits, int at) {
         // The record after the one at `at`.
         return PlRecNotes(splits, at) + 2;
+    }
+    public static int PlTokenAhead(Port.Cells splits, int rec) {
+        // Mark the record at `rec`, its queue just pushed, as no cut.
+        if (rec < 0) {
+            return 0;
+        }
+        int na = PlRecNotes(splits, rec);
+        if ((na + 1) >= Port.CellsLen(splits)) {
+            return 0;
+        }
+        Port.CellsSet(splits, na, -1);
+        Port.CellsSet(splits, na + 1, 0);
+        return 1;
     }
     internal static int PlRecOf(Port.Cells splits, int page) {
         // The record of the page end that `page` starts after, or -1.
