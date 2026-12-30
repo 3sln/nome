@@ -6522,3 +6522,171 @@ Left:
 - `pl-token-ahead` makes each window's last trial-reached pages uncuttable.
   At 1-page test windows that means more `pl-grow`. Production's 64-page
   windows lose a page or two of cut choices at their end.
+
+## 45. A margin box's atomic inlines; D1979's bench cost (D1985, D1986)
+
+Parking lot (v), D1979's find (§43.4).
+
+### 45.1 The repro
+
+A 400x100px medium, the real face (LiberationSansBold as `A`, `10px/12px`),
+`@page { margin-top: 60px; @top-left { content: element(h); width: 300px } }`
+and a running element `.h { position: running(h) }` holding `x` and the
+case. Each case was also rendered in the body, where the flow lays it out;
+the margin box should give the same glyph x's. On main (a9940ea02), every
+host (the margin pass is kin):
+
+| Case in the running element | Flow (x of `x`, then the case's glyphs) | Main's margin box |
+|---|---|---|
+| `inline-block`, 200px, `a<br>b` | 0 5 5 | 0 (the box drawn, none of its text) |
+| `inline-block`, `auto` width | 0 5 5 | 0 |
+| `<button>b</button>` | 0 13 | 0 |
+| `inline-flex`, two items | 0 5 11 | 0 |
+| `inline-grid`, `auto` / two 20px columns | 0 5 5 / 0 5 25 | 0 / 0 |
+| `inline-table`, two cells | 0 8 21 | the render fails (index out of range) |
+| a block `table`, two cells | 3 15 | the render fails |
+| a block `display: flex`, two items | 0 5 | 0 300 (the first item 300px wide) |
+| `<input value=v>`, `<textarea>`, a checkbox | 0 9, 0 8, 0 | the render fails |
+| `::before { content: 'q'; display: inline-block; width: 50px }` | q 0, x 50 | x at 10 (no `q`; a box as wide as `q`) |
+| `::before` with `padding-left: 50px` / `margin-left: 50px` | 50 56 | 10 / 0 6 |
+| an `<svg>`, an `<img>`, a `<canvas>`'s fallback, an empty inline-block | drawn | drawn (pictures and empty boxes were placed) |
+| D1979's float in a 200px inline-block | 70 70 70 0 | nothing of the inline-block |
+
+### 45.2 The causes
+
+css-page-3 4.2: a margin box is a block container, and its content is
+laid out normally. `mg-boxes` (margin.kin) builds the running elements'
+synthetic document and runs a reduced copy of the flow's passes. Four
+things were missing:
+
+1. PLACEMENT. After `rd-place-out` it called only `rd-place-atomics`,
+   which places pictures and skips every inline-block (D944: those are
+   `rd-inline-blocks`'). An inline-block's own fragment and its contents
+   were never laid out or placed. Its border box was painted (an empty
+   inline-block was right), and its text was not.
+2. WIDTHS. The flow's prelude writes the used widths before layout
+   (projloop): `rd-flex-widths`, `rd-grid-widths` (from
+   `lo-grid-columns`), the grid's flex items, `rd-shrink-inline-blocks`
+   and `tl-widths` (after `tl-prepare`). The margin pass ran none of them.
+   An `auto` inline-block stayed `auto`, so `rd-is-inline-block` refused
+   it. Flex items were as wide as their container, grid items had no
+   area, and a table had no grid.
+3. PAINT INPUTS. `ep-paint-inputs` passes empty `attrs` and `text`.
+   `fp-build` reads an element's attributes (`fc-type`) and tag name
+   (`fc-tag`) for every box, so a running element holding an `<input>`,
+   a `<textarea>` or a table indexed an empty arena, and the render
+   failed.
+4. PSEUDO-ELEMENTS. `mg-clone-generated` cloned a `::before`/`::after`'s
+   content nodes only. D1235 gave each pseudo-element its own detached
+   node (the wrapper, `pg-wrappers`), which holds its declarations. The
+   clone had none, so its box took the sentinel `bx-before` and no style:
+   no width, padding, margin or font size.
+
+### 45.3 The fix (kin only, nome.margin)
+
+- `mg-place-inline-blocks` follows the flow's order: the pictures, then
+  `rd-inline-blocks` (each inline-block laid out by `rd-ib-layout` and
+  placed with its contents), then the pictures on the inline-blocks' own
+  lines (`rd-place-atomics-from`). It uses no windows, because a margin
+  box never breaks.
+- `tl-prepare` runs after the facts, as in the flow's prelude. After the
+  second text pass (at the widths the boxes were given), where a margin
+  box holds a table or a box whose widths the prelude writes
+  (`mg-any-shrinks`: a flex or grid container, or an atomic inline with
+  contents and an `auto` width), the pass fills the intrinsic widths, runs
+  `lo-grid-columns`, then `mg-widths` once (flex, grid, grid-flex, shrink,
+  tables). The text pass then runs again while a shrink moves, four times
+  at most, as projloop's loop does. `mg-widths` runs once because the grid
+  sizing writes implicit tracks into `gridcols`: a version that ran it on
+  every pass hung in `gt-size`. With no such box nothing changes, so the
+  side edges are still placed from the first pass's intrinsic widths.
+- `ep-tagged-paint-inputs` gets the margin document's `attrs`, `text`,
+  faces and a scratch tag arena (`st-build` writes there only when tagging
+  is on, and the margin boxes' tags are not kept, as before).
+- `mg-clone-generated` clones a pseudo-element's wrapper
+  (`mg-orig-wrapper`) with `mg-clone`'s new mode 2: detached, its parent
+  the clone, and its own rows (the pseudo-element's declarations). Its
+  children are the content clones, as in the document. The clone's
+  `pg-wrappers` cell names it, so `bt-build` gives the box its style, and
+  `pairs` carries its font size and lengths.
+- `mg-float-bands` also places the inline-blocks before it bands, so a
+  float in an inline-block in a running element shortens that box's lines
+  (D1979's rule, which the flow applies with `rd-root-bands`).
+
+Every value in the table's flow column is now the margin box's too. No
+host code changed.
+
+### 45.4 Rows, mutants, gates
+
+Engine rows (real face, the D1979 block): "D1985 an inline-block in a
+running element is drawn with its contents" (`0 0 5 5 | 0 0 5 5 | 0 0 13`,
+the body's `y` first); "D1985 inline-flex, inline-grid and inline tables
+... block tables and flex containers" (`0 0 5 11 | 0 0 5 5 | 0 0 5 25 |
+0 0 8 21 | 0 3 15 | 0 0 5`); "D1985 form controls in a running element
+are drawn" (`0 0 9 | 0 0 8 | 0 0`); "D1985 a running element's ::before
+keeps its own style" (`0 0 50 | 0 50 56 | 0 50 56`); "D1985 a float in a
+running element's inline-block shortens its lines" (`0 70 70 70 0`).
+
+Mutants, each baked into a snapshot and run remotely (`engine`):
+
+| Mutant | Result | Run | What caught it |
+|---|---|---|---|
+| `mg-place-inline-blocks` places no inline-block (`got` 0) | RED | 52771913298 | all five D1985 rows |
+| the widths step never runs (`(and (< tables 0) ...)`) | RED | 52772238372 | the inline-block row (shrink-to-fit, button), the flex/grid/table row (inline flex and grids, tables `error`), the `::before` padding case |
+| the paint inputs given empty `attrs`/`text` again | RED | 52772561997 | the table row and the form-control row (`error`) |
+| no pseudo-element wrapper cloned (`mg-orig-wrapper` -1) | RED | 52772993251 | the `::before` row, `0 0 6` three times |
+| `mg-float-bands` places no inline-block | RED | 52773325503 | the float row, `0 0 0 0 0` |
+| `mg-widths` without `rd-shrink-inline-blocks` | RED | 52773624046 | the inline-block row (shrink-to-fit, button), the auto inline-grid `0 0 0 0`, the `::before` padding case |
+
+Gates: run 52770534091 (base a9940ea02). These PASS: `engine`,
+`unit`, `identity`, `limits`, `running`, `pagebox`, `inlinebox`,
+`linebox`, `floats`, `harnesses`, all 8 `eagerwin:--loop` groups,
+`bg-stream` (what `bb ci reach` names for nome.margin), `driver`,
+`check`, `fragassert`, `tables`, `flexline`, `gridplace`,
+`driverboxtree`, `driverrows` and `wpt`. The inventory has 1915 inputs,
+0 changed, and the four hosts agree
+([summary](data/d1985/inventory-summary.json)). No tracked input has an
+inline-block, a flex, grid or table container, a form control, or a
+styled pseudo-element in a running element, so no expectation moved.
+Locally: `bb running` (20440 of 20440), `bb limits`, `bb unit` (1,951
+laws a language), `bb api-diff`, `seams`, `release-check`,
+`docs --lint`, `gen kin/hello.kin` and `tables`.
+
+### 45.5 D1979's bench cost (D1986)
+
+D1979 added a box scan to every round (`rd-root-bands`, round.kin, called
+from projloop) and one to every margin pass (`mg-float-bands`). Without a
+float in a held box, each scan finds nothing and lays nothing out. I
+measured instructions retired (`/usr/bin/time -l`) for the Go one-process
+harness (`bench/path10x/smalldocsgo.go`) built from three trees: d35404d87
+(D1979's parent), a9940ea02 (main), and D1985. The work was
+`benchbook.py 24` (192 pages) and 200 `smalldoc.py` documents (208
+pages). Runs were interleaved: 10 a tree for the first two, 5 for D1985.
+
+| Tree | Book min / median (G) | 200 small docs min / median (G) |
+|---|---|---|
+| d35404d87 | 16.727 / 16.747 | 23.885 / 23.905 |
+| a9940ea02 (D1979) | 16.748 / 16.759 (+0.13% / +0.07%) | 23.883 / 23.895 (-0.01% / -0.04%) |
+| D1985 | 16.761 / 16.764 (+0.08% / +0.03% on main) | 23.899 / 23.908 (+0.07% / +0.05% on main) |
+
+Every difference is under the 0.5% noise bound, so the scan was not made
+cheaper. The three trees give the same page counts and output byte totals
+(192 pages, 1,665,895 bytes; 208 pages, 4,409,148 bytes). A run's spread
+is about 0.3% (book 16.727-16.801 G on d35404d87), wider than any
+difference between the trees.
+
+### 45.6 Left
+
+- A `<textarea>` in a running element sits about 6px lower against the
+  line's baseline than in the flow (its UA padding and border; with
+  `padding: 0; border: 0` they agree within 1px). Before this change the
+  render failed. Untraced.
+- The margin pass still has no writing-mode table (`wmd` empty): an
+  orthogonal inline-block in a running element is laid out in the pass's
+  mode. Not exercised.
+- An absolutely positioned box inside a running element is not
+  positioned. In `<div style="position:relative;height:20px">x<span
+  style="position:absolute;left:50px;top:0">a</span></div>`, the flow draws
+  `a` at 50px and the margin box draws it at its static position, 5px. The
+  margin pass has no `rd-statics`/`rd-absolute` step. This is the same
+  class as (v), but for out-of-flow boxes, and it is not fixed here.
