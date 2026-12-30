@@ -1298,13 +1298,20 @@
   (comment "1 when the window's last page starts no unit (`ub`'s n boxes) and")
   (comment "continues none: what it holds is past the window's units (their")
   (comment "trailing margin, a collapsed white space block after them).")
+  (comment "No box on it is a unit's, nor before the last unit's: block/footnotes'")
+  (comment "last page holds an earlier unit's footnote body, and windows. (A")
+  (comment "late box of the last unit's own declines too: a decline, not bytes.)")
   (if (< pages 2) (return 0))
-  (let [^I32 rec (pl-rec-of splits (- pages 1)) ^:mut ^I32 i 0]
+  (let [^I32 rec (pl-rec-of splits (- pages 1)) ^:mut ^I32 i 0 ^:mut ^I32 b 0]
     (if (< rec 0) (return 0))
     (if (and (>= (cells-at splits (+ rec 1)) 0) (== (cells-at splits (+ rec 2)) (pl-tok-inside))) (return 0))
+    (if (< n 1) (return 0))
     (while (< i n)
       (do (if (== (cells-at state (cells-at ub i)) (- pages 1)) (return 0))
-          (set i (+ i 1)))))
+          (set i (+ i 1))))
+    (while (< b (cells-len state))
+      (do (if (and (== (cells-at state b) (- pages 1)) (<= b (cells-at ub (- n 1)))) (return 0))
+          (set b (+ b 1)))))
   (return 1))
 
 (defn ^I32 pl-unit-pages [^:mut ^Cells st ^Cells boxes ^Cells kids ^Cells model ^Cells state

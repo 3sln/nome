@@ -1652,15 +1652,22 @@ final class Pull {
         // 1 when the window's last page starts no unit (`ub`'s n boxes) and
         // continues none: what it holds is past the window's units (their
         // trailing margin, a collapsed white space block after them).
+        // No box on it is a unit's, nor before the last unit's: block/footnotes'
+        // last page holds an earlier unit's footnote body, and windows. (A
+        // late box of the last unit's own declines too: a decline, not bytes.)
         if (pages < 2) {
             return 0;
         }
         int rec = plRecOf(splits, pages - 1);
         int i = 0;
+        int b = 0;
         if (rec < 0) {
             return 0;
         }
         if ((Port.cellsAt(splits, rec + 1) >= 0) && (Port.cellsAt(splits, rec + 2) == plTokInside())) {
+            return 0;
+        }
+        if (n < 1) {
             return 0;
         }
         while (i < n) {
@@ -1668,6 +1675,12 @@ final class Pull {
                 return 0;
             }
             i += 1;
+        }
+        while (b < Port.cellsLen(state)) {
+            if ((Port.cellsAt(state, b) == (pages - 1)) && (b <= Port.cellsAt(ub, n - 1))) {
+                return 0;
+            }
+            b += 1;
         }
         return 1;
     }

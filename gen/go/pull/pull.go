@@ -1855,15 +1855,22 @@ func plTrailingEmpty(splits *port.Cells, state *port.Cells, ub *port.Cells, n in
 	// 1 when the window's last page starts no unit (`ub`'s n boxes) and
 	// continues none: what it holds is past the window's units (their
 	// trailing margin, a collapsed white space block after them).
+	// No box on it is a unit's, nor before the last unit's: block/footnotes'
+	// last page holds an earlier unit's footnote body, and windows. (A
+	// late box of the last unit's own declines too: a decline, not bytes.)
 	if pages < 2 {
 		return 0
 	}
 	var rec int32 = plRecOf(splits, pages-1)
 	var i int32 = 0
+	var b int32 = 0
 	if rec < 0 {
 		return 0
 	}
 	if (splitsV[rec+1] >= 0) && (splitsV[rec+2] == PlTokInside()) {
+		return 0
+	}
+	if n < 1 {
 		return 0
 	}
 	for i < n {
@@ -1871,6 +1878,12 @@ func plTrailingEmpty(splits *port.Cells, state *port.Cells, ub *port.Cells, n in
 			return 0
 		}
 		i += 1
+	}
+	for b < int32(len(stateV)) {
+		if (stateV[b] == (pages - 1)) && (b <= ubV[n-1]) {
+			return 0
+		}
+		b += 1
 	}
 	return 1
 }

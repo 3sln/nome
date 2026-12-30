@@ -824,18 +824,23 @@ func eagerOracle() {
 			counts = 0
 			check(name, " (EW5's loop)")
 			fmt.Printf("  ok eager %s loop held: %d windows = whole, the held store %d cells at %d pages\n", name, n, held.cells, held.pages)
-			// A named string the rows assign: the held pages refuse, the count
-			// pass renders, = whole.
+			// A named string the rows assign: the held pages refuse, and since
+			// D1956 (plan note §35.1) the count pass refuses it too, by the
+			// held pages' own table check (`mg-rows-carried`, 44): a byte-row
+			// window carries no row's assignment across a cut, so a later
+			// window's first pages read the head's value (fuzz seed 5837,
+			// wrong bytes on the production route). This variant was equal
+			// only because a subtotal row assigns on every page. Whole.
 			str := strings.Replace(src, "td.n { color: #b00020; }", "td.n { color: #b00020; }\ntr.sub td.d { string-set: statement content(); }", 1)
 			if str == src {
 				panic("eager " + name + ": the named-string variant did not apply")
 			}
 			ref, _ := render(str, "1000000")
 			got, w := render(str, "0")
-			if w < 2 || held.held || counts == 0 || !bytes.Equal(got, ref) {
-				panic(fmt.Sprintf("eager %s named strings: %d writes, held=%v, %d count-pass windows, %d vs %d bytes; want the count pass", name, w, held.held, counts, len(got), len(ref)))
+			if w != 0 || held.held || !bytes.Equal(got, ref) {
+				panic(fmt.Sprintf("eager %s named strings: %d writes, held=%v, %d count-pass windows, %d vs %d bytes; want the whole path", name, w, held.held, counts, len(got), len(ref)))
 			}
-			fmt.Printf("  ok eager %s named strings: the held pages refuse, the count pass (%d windows) = whole\n", name, counts)
+			fmt.Printf("  ok eager %s named strings: the held pages and the count pass (%d windows counted) refuse, the whole path renders\n", name, counts)
 		}
 		if want != "-" {
 			continue

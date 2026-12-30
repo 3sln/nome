@@ -4713,6 +4713,12 @@ page it writes, or tables other than the first window's (cell 160,
 `pl-rows-digest`), declines with 44 (`pl-rows-strings`) before any byte.
 The financial ledger's cover and headings assign in the head every window
 repeats, so its tables agree (`bb bglazy`, `eagerwin --loop` ledger group).
+COST: `bb bglazy`'s variant of the 200-row ledger whose subtotal rows set
+`string-set: statement` (D1902/D1903 asserted the count pass renders it, =
+whole) now declines to the whole path. It was equal only because a subtotal
+row assigns on every page. The rule is the held pages' own (a later window
+assigning on a page it writes), not a finer one (no page reading a carried
+value before its own assignment); the gate asserts the decline now.
 
 ### 35.2 (g) A target's page beside `<details>` (D1957)
 
@@ -4755,6 +4761,11 @@ DECLINE: the last block window after a cut whose last page starts no unit
 and continues none (its page-end record not inside a unit, no unit's box
 starting there: `pl-trailing-empty`) declines with 45 (`pl-trailing-page`),
 in the count pass (held renders: before the sink sees a byte, `pl-written`).
+It also requires that no box on that page be a unit's, nor ranked at or before
+the last unit's box: block/footnotes' last page holds an earlier unit's
+footnote body (record -1, like the real cases), and the first form of the rule
+declined all five block footnote documents (gate run 52639217486). A late box
+of the last unit's own still declines, which costs a window, never bytes.
 Reachable in production: of ten hunt seeds at 1,200 units through the
 production route, one declined 45 at its last window (after 256 pages).
 
@@ -4825,3 +4836,20 @@ trailing-page decline off -- 55, 4626, 4884 unequal at 1- and 2-page
 windows; the rounds decline off -- 5955 routed an error (the rounds limit);
 `ew-float-forward` answering 0 -- 4353 routed unequal at 214 and at 1,200
 units, 4581 unequal at 1-page windows. All RED.
+
+### 35.8 The hunt after the fixes
+
+Seeds 10000-10999 (four 250-seed jobs, run 52639217486, both arms): 13
+failures, 16 whole renders at the rounds limit (not judged). Twelve involve
+footnotes (10097 and 10351 on the production route, `footnotes,long` and
+`strings,footnotes`; ten at 1- and 2-page windows: 10120, 10251, 10377, 10385,
+10491, 10503, 10575, 10600, 10678, 10702). Those are the footnote carrying's,
+§34's, left to it. One does not: 10717 (`strings, floats, breaks, margins`, all
+four needed) differs on the production route, at 136 units (page 14, a line
+beside a float) and at 1,200. The whole render's two flows differ there
+(`--flows`, D1917's class), and windows take the named-page flow. The census
+sees no reason (its strings are not a unit reason; a generated `counter()`
+in `::before` is the likely trigger). Recorded (a `repro` row), not declined: the
+only rules that catch it (a window with floats laid out more than once, or no
+float carried) decline every EW7 (c) float document (block/floats 43 -> 0
+windows), an owner-sized reversal of D1908/D1920.
