@@ -5133,7 +5133,8 @@ whole renders at the rounds limit: 16 hunt seeds (10114, 10154, 10181,
 on the Go arm at its default units, before and after:
 
 - Resolved at the default limit (8): 10181 (7 rounds), 10692 (4), 10832
-  (5) -- 3 of 16 -- and 1118 itself.
+  (5) -- 3 of 16 -- and 1118 itself; on main each is the rounds limit
+  at 64 too.
 - The same cause, but needing more than 8 rounds once the cycle is seen:
   10791 (15 rounds), 10820 (23), 10906 (11), 118 (15), 121 (38). On main
   each is still the rounds limit at 64; with the fix each settles or
@@ -5148,5 +5149,24 @@ on the Go arm at its default units, before and after:
   not a missed cycle; whether the default should be larger is the
   owner's call (a limit is a bound on nome).
 
-So with the default limit, 3 of the hunt's 16 render whole; at a 64-round
-limit all 16 and both fixed-set seeds do, 8 of them only with the fix.
+So with the default limit, 3 of the hunt's 16 render whole (13 left: 3
+of this cause needing more rounds, 10 of the second); at a 64-round limit
+all 16 and both fixed-set seeds do, 8 of the 18 (6 hunt seeds, 118, 121)
+only with the fix.
+
+### 36.5 Mutants and gates
+
+Mutants, each through GitHub: the fix undone (main's `pj-run` and
+`pj-frame-cuts`) -- engine RED (the new row, the rounds limit error, 7922
+of 7923) and `eagerwin:--fuzz` RED (`FAIL fixed repro ... go:whole,rust:whole`
+for 1118), run 52660778874; `pj-frame-cuts` answering 1 whatever it
+retained (every frame cycle starting the history again) -- engine RED, the
+new row, run 52661685918.
+
+Run 52662270294 (base 484988d11): engine, unit, identity, limits,
+fragmentainer, every `eagerwin:--loop` group and `eagerwin:--fuzz` (the
+1118 fixed row passes; the fixed set's 118 and 121 still at the rounds
+limit, §36.4) PASS; the inventory ([summary](data/d1960/inventory-summary.json))
+1915 inputs, 1915 byte-identical, the four hosts agree -- no tracked input
+reaches a frame cycle that retains no cutoff. Locally `bb limits` and
+`bb unit` (1940 laws, Go, Rust, C#).
