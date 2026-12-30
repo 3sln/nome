@@ -1,0 +1,4 @@
+node_modules/
+out/
+# Staged by `bb demo --out deck/runtime` (nome.wasm, the SDK, the faces, the examples): never committed.
+runtime/

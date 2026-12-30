@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>nome</title>
+  <!-- Tentative mark (D2002): two pages, the front one folded at its corner, with a lowercase n. Pure shapes, no font. -->
+  <rect x="18" y="4" width="38" height="50" rx="5" fill="#9fb6e8"/>
+  <path d="M12 12 H38 L50 24 V56 A4 4 0 0 1 46 60 H12 A4 4 0 0 1 8 56 V16 A4 4 0 0 1 12 12 Z" fill="#2f55b5"/>
+  <path d="M38 12 V20 A4 4 0 0 0 42 24 H50 Z" fill="#c9d6f3"/>
+  <path d="M20 52 V34 M20 41 A8 8 0 0 1 36 41 V52" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

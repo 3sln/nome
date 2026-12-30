@@ -1,0 +1,46 @@
+{
+  "name": "nome-deck",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "deck-dev",
+    "build": "deck-build"
+  },
+  "devDependencies": {
+    "@3sln/deck": "0.0.21"
+  },
+  "@3sln/deck": {
+    "title": "nome",
+    "id": "nome",
+    "url": "https://nome.3sln.com",
+    "description": "HTML and CSS paged media to PDF, without a browser: documentation and live demos.",
+    "pinned": [
+      "/cards/introduction.md",
+      "/cards/getting-started.md",
+      "/cards/demos/playground.md",
+      "/cards/demos/paged-media.md",
+      "/cards/hosts.md"
+    ],
+    "brand": {
+      "name": "nome",
+      "logoUrl": "/assets/mark.svg",
+      "homeUrl": "https://github.com/3sln/nome"
+    },
+    "favicon": "/assets/mark.svg",
+    "exclude": [
+      "**/node_modules/**",
+      "out/**",
+      "**/.git/**",
+      "**/package.json",
+      "**/package-lock.json",
+      "runtime/**",
+      "examples/**"
+    ],
+    "build": {
+      "pick": {
+        "runtime": "runtime"
+      }
+    }
+  }
+}

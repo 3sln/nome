@@ -1,9 +1,9 @@
-// THE PLAYGROUND, DRIVEN (D1597): `bb demo --check`, and `bb wasm` on the module it built.
+// THE PLAYGROUND, DRIVEN (D1597; the deck's playground card since D2002): `bb deck --smoke`, `bb demo --check`, and `bb wasm` on the module it built.
 //
-//     node tools/demo-check.mjs CDP-ENDPOINT SITE-URL SITE-DIR
+//     node tools/demo-check.mjs CDP-ENDPOINT CARD-URL RUNTIME-DIR
 //
-// Headless Chrome loads the staged site and the check uses the page's own door (`window.__demo`, the calls its buttons make), so every render goes
-// through the real Worker, the SDK as staged, the module as staged and the bundled faces fetched from the site. The expected answers are not written
+// Headless Chrome loads the built deck at the playground card and the check uses the demo's own door (`window.__demo`, the calls its buttons make),
+// so every render goes through the deck's real Worker, the SDK as staged, the module as staged and the bundled faces fetched from the site. The expected answers are not written
 // here: the same documents are rendered in Node with the same staged SDK and module, and the browser's PDF must be those bytes (nome's determinism
 // promise); a refusal must reach the page with the kind and code Node's SDK gives it; the page-size and title controls are checked against ISO 216's
 // millimetres and the title text. Every request the page makes must stay on the site's origin. The optional hyphenation dictionaries and script packs
@@ -13,6 +13,8 @@ import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
 const [endpoint, siteURL, siteDir] = process.argv.slice(2);
+// NOME_DEMO_REDIRECTS: [[old path, what the landing URL must contain], ...], the old site's URLs checked after the playground
+const redirects = JSON.parse(process.env.NOME_DEMO_REDIRECTS || '[]');
 const origin = new URL(siteURL).origin;
 let failed = 0;
 // A STALL BOUND, NOT A TOTAL (D1718): the timer is re-armed by every answer the page gives and every line printed, so a hang still fails in
@@ -86,7 +88,7 @@ try {
   const nav = await call('Page.navigate', { url: siteURL });
   if (nav.errorText) throw new Error(nav.errorText);
   await loaded;
-  const version = await page(`(async () => { for (let i = 0; i < 200 && !window.__demo; i++) await new Promise(r => setTimeout(r, 50)); return window.__demo.ready(); })()`);
+  const version = await page(`(async () => { for (let i = 0; i < 2400 && !window.__demo; i++) await new Promise(r => setTimeout(r, 50)); return window.__demo.ready(); })()`);
   const stamped = staged.nome.version;
   version === stamped ? ok(`the page loads nome ${version} in its Worker`) : fail(`the Worker says nome ${version}, the build stamped ${stamped}`);
 
@@ -167,6 +169,16 @@ try {
     const fetched = packUrls().filter((u) => u.includes('/sdk/fonts-') && u.includes('/fonts/'));
     const wanted = staged.packs.map((p) => `/sdk/fonts-${p}/fonts/`);
     wanted.every((w) => fetched.some((u) => u.includes(w))) ? ok(`each pack's face was fetched, by the render that reached its script (${staged.packs.join(', ')})`) : fail(`faces fetched: ${JSON.stringify(fetched)}, expected one under each of ${JSON.stringify(wanted)}`);
+  }
+
+  // 7. the old site's URLs land on the cards that replaced them (stub pages, and the 404 handler for the paths no stub names)
+  for (const [old, want] of redirects) {
+    const landed = new Promise((resolve) => ws.addEventListener('message', function l(e) { if (JSON.parse(e.data).method === 'Page.loadEventFired') { ws.removeEventListener('message', l); resolve(); } }));
+    await call('Page.navigate', { url: origin + '/' + old });
+    await landed;
+    let href = '';
+    for (let i = 0; i < 100 && !(href = await page('location.href')).includes(want); i++) await new Promise((r) => setTimeout(r, 100));
+    href.includes(want) ? ok(`the old /${old} lands on ${href.slice(origin.length)}`) : fail(`the old /${old} landed on ${href}, not ?${want}`);
   }
 
   // the interception saw the Worker's own requests (the module and a face only the Worker fetches), so an empty list of strays means something

@@ -1,7 +1,8 @@
-// THE PLAYGROUND'S WORKER (D1597): nome's serial WebAssembly module, off the page's thread, so the editor stays responsive while a document lays out.
-// A module Worker imports the SDK by relative path (an import map does not reach a Worker): `./sdk/js/nome.mjs` is sdk/js, copied by `bb demo`, and the
-// SDK finds the bundled fonts at `./sdk/fonts/` (its fallback beside `@3sln/nome-fonts`), the hyphenation dictionaries at `./sdk/hyphenation/` and a
-// script pack's face at `./sdk/fonts-<pack>/` (D1601; the same fallback for `@3sln/nome-hyphenation` and `@3sln/nome-fonts-<pack>`). None is fetched
+// THE DECK'S NOME WORKER (D1597's playground worker, moved under the deck by D2002): nome's serial WebAssembly module, off the page's thread, so the
+// demos stay responsive while a document lays out. One Worker serves every demo on the page (../demos/lib/nome-client.js is the page side).
+// A module Worker imports the SDK by relative path (an import map does not reach a Worker): `../runtime/sdk/js/nome.mjs` is sdk/js, staged by
+// `bb demo --out deck/runtime`, and the SDK finds the bundled fonts at `../runtime/sdk/fonts/` (its fallback beside `@3sln/nome-fonts`), the
+// hyphenation dictionaries at `../runtime/sdk/hyphenation/` and a script pack's face at `../runtime/sdk/fonts-<pack>/` (D1601). None is fetched
 // until a document needs it: `config.fontPack(name)` only registers the family.
 //
 //   page -> worker   { type: 'render', id, source, settings: {name: value}, title, sheet, medium: [w, h] (CSS px), icc: Uint8Array | null }
@@ -10,10 +11,10 @@
 //                    { type: 'error', id, kind, code, message, fatal, ms }
 //
 // THREADS. The threaded module needs SharedArrayBuffer, which a browser grants only to a cross-origin isolated page (COOP/COEP headers). GitHub Pages
-// cannot send them, so the playground loads the serial module: same bytes, one thread.
-import { loadFrom, Medium, version } from './sdk/js/nome.mjs';
+// cannot send them, so the deck loads the serial module: same bytes, one thread.
+import { loadFrom, Medium, version } from '../runtime/sdk/js/nome.mjs';
 
-const here = (p) => new URL(p, import.meta.url).href;
+const here = (p) => new URL('../runtime/' + p.replace(/^\.\//, ''), import.meta.url).href;
 
 // What this Worker has fetched stays in memory: the SDK fetches a bundled face each time a render wants it, and this keeps the second render (and one
 // after the network went away) off the network. Only this site's own files are fetched.
@@ -21,7 +22,7 @@ const realFetch = self.fetch.bind(self);
 const memo = new Map();
 self.fetch = (input, init) => {
   const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url, self.location.href);
-  if (url.origin !== self.location.origin) return Promise.reject(new TypeError('the playground fetches nothing from other sites: ' + url.href));
+  if (url.origin !== self.location.origin) return Promise.reject(new TypeError('the demos fetch nothing from other sites: ' + url.href));
   const key = url.href;
   if (!key.startsWith(here('./sdk/'))) return realFetch(input, init); // the module and build.json: read once anyway
   if (!memo.has(key)) {

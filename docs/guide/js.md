@@ -85,16 +85,18 @@ available for subsequent renders. Pass `null` to restore the built-in.
 
 ## In a browser: the playground
 
-[The playground](https://nome.3sln.me/demo/) (D1597; source in `demo/`) is the
-browser setup, working: a page that loads `nome.wasm` in a module Worker and
-renders there with `loadFrom(bytes)`, so the editor stays responsive, and shows the
-PDF from a blob URL. `bb demo` stages it into `.cache/demo/site` (`--serve` serves
-it at http://127.0.0.1:8080/); `bb site` puts it at `/demo/` of the Pages site.
+[The playground](https://nome.3sln.com/?c=demos/playground) (D1597, a card of the
+project's deck since D2002; source in `deck/`) is the browser setup, working: the
+deck's demos load `nome.wasm` in a module Worker (`deck/worker/nome-worker.js`) and
+render there with `loadFrom(bytes)`, so the editor stays responsive, and show the
+PDF from a blob URL. `bb demo` stages the runtime the Worker loads into
+`deck/runtime`; `bb deck --serve` builds the deck around it and serves it at
+http://127.0.0.1:8080/.
 
 - **Fonts.** An import map does not reach a Worker, so the bare
   `@3sln/nome-fonts` import fails there; the SDK then imports
-  `../fonts/index.mjs` beside `nome.mjs`, which is where the playground serves
-  the package's files (`sdk/js/nome.mjs`, `sdk/fonts/`). A face is fetched only
+  `../fonts/index.mjs` beside `nome.mjs`, which is where the deck's runtime serves
+  the package's files (`runtime/sdk/js/nome.mjs`, `runtime/sdk/fonts/`). A face is fetched only
   when a document's `font-family` reaches it.
 - **Threads.** The threaded module needs a cross-origin isolated page (the COOP
   and COEP headers above). GitHub Pages cannot send them, so the playground loads
@@ -115,8 +117,9 @@ it at http://127.0.0.1:8080/); `bb site` puts it at `/demo/` of the Pages site.
   The four CJK packs (16 MB each) do not fit the site's 24 MiB budget and are not
   staged; the first load stays at 11.5 MiB.
 
-`bb wasm` drives the staged playground in headless Chrome (`bb demo --check`): the
-default example rendered through the page's Worker must be the bytes Node renders,
+`bb wasm` drives the playground card in headless Chrome (`bb demo --check`, which
+builds the deck around the module and runs `bb deck --smoke`'s check): the
+default example rendered through the deck's Worker must be the bytes Node renders,
 a refusal must reach the page with its kind and code, the hyphenation and script
 pack requests must wait for a document that needs them, a `hyphens: auto` document and
 a six-script document must be Node's bytes (and differ from the same documents without

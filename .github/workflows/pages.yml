@@ -1,18 +1,17 @@
-# D1459 (emon pages.yml, D630): the documentation website on GitHub Pages, built from main
+# D1459 (emon pages.yml, D630): the project website on GitHub Pages, built from main
 # independently of releases so an old release tag cannot roll the site back.
-#   build   `bb site --out _site-src --check` assembles README, the adopter docs, the guides and the
-#           example invoice/report (HTML and PDF); a link to anything not on the site is rewritten to
-#           the file on GitHub, and a link to nothing fails. D1597: it also builds the serial
-#           WebAssembly module and stages the browser playground at /demo/ (`bb demo`, emon's demo/),
-#           then drives it in headless Chrome (the runner image's google-chrome): the default example
-#           rendered through the page's Worker must be the bytes Node renders, and a refusal must reach
-#           the page with its kind and code. It writes CNAME (nome.3sln.me). Jekyll (GitHub's own
-#           action) renders the Markdown and copies the playground's files as they are. Every push to
-#           main builds it, so a broken site is seen before anyone deploys it.
+#   build   D2002 (emon's deck): `bb deck --check --smoke` builds the deck in deck/ (@3sln/deck): the
+#           documentation cards, the reference cards made from docs/ and docs/guide/ (a link to a doc
+#           becomes its card, any other repository file its GitHub URL, a link to nothing fails), and
+#           the demos around the serial WebAssembly module (`bb demo --out deck/runtime`), with stub
+#           pages and a 404 handler that send the old Jekyll site's URLs (/docs/x.html, /demo/) to their
+#           cards. The smoke drives the playground card in headless Chrome (the runner image's
+#           google-chrome): the examples rendered through the deck's Worker must be the bytes Node
+#           renders, a refusal must reach the card with its kind and code, and nothing may leave the
+#           origin. Every push to main builds it, so a broken site is seen before anyone deploys it.
 #   deploy  on a dispatch (Actions > pages > Run workflow), or on a push once the owner sets the
 #           repository variable NOME_PAGES_ON_PUSH to 'true'. Settings > Pages > Source must be
-#           "GitHub Actions" first, and Settings > Pages > Custom domain nome.3sln.me (with the DNS
-#           CNAME to 3sln.github.io) for the CNAME file to take effect.
+#           "GitHub Actions", and the custom domain (nome.3sln.com) is a repository setting.
 name: pages
 
 on:
@@ -53,19 +52,18 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "24.6.0"
-      - name: Assemble and check the site and the playground
+      - name: Website dependencies (pinned by the deck lockfile)
+        working-directory: nome
+        run: npm ci --prefix deck --no-audit --no-fund
+      - name: Build and check the website and its demos
         working-directory: nome
         env:
           # the playground's browser check must run here, not skip
           NOME_REQUIRE_TOOLS: '1'
-        run: bb site --out _site-src --check
-      - uses: actions/jekyll-build-pages@v1
-        with:
-          source: nome/_site-src
-          destination: nome/_site
+        run: bb deck --check --smoke
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: nome/_site
+          path: nome/deck/out
 
   deploy:
     needs: build

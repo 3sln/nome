@@ -33,7 +33,7 @@ differs from the tag, when any tracked field holds anything but the placeholder
 copy under `dist/stage` carries another version (`--source-only` skips the staged
 copies). `bb package`, `bb ci core` and the release's `prepare` run it;
 `bb release-check` holds that `tools/package.py` stamps exactly the inventory's
-packaged templates. Tracked documentation writes `<version>`; the site (`bb site`)
+packaged templates. Tracked documentation writes `<version>`; the website (`bb deck`)
 shows `version.edn`'s. No release version reaches the PDF writer or is added to
 PDF metadata.
 
@@ -99,7 +99,7 @@ bb publish cli --dry-run
 bb dart --stamp /tmp/nome-dart --publishable
 bb release-notes --out /tmp/nome-notes.md
 bb release-ops summary --tag v0.1.0 --results verify=success --dry-run
-bb site --out /tmp/nome-site --check
+bb deck --check
 ```
 
 `bb package --host H --out DIR` assembles source and builds the artifact.
@@ -227,12 +227,12 @@ GitHub's prerelease flag and npm's `next` tag.
   no gate); `mode=full` for a release. Version-only pushes are the release's.
 - `gates.yml`: unchanged for `kin/scripts/remote-gates` (`ci-tmp/**` pushes,
   the inventory) and dispatch; it is also callable, for `pr.yml`.
-- `pages.yml`: every push to `main` builds the site (`bb site --check`, then
-  GitHub's Jekyll action); it deploys on a dispatch, or on a push once
-  `NOME_PAGES_ON_PUSH` is `true`. The site includes the browser playground at
-  `/demo/` (D1597: `bb demo`, built from the serial `nome.wasm` and checked in
-  headless Chrome) and a `CNAME` for `nome.3sln.me`; Settings > Pages needs
-  Source "GitHub Actions" and Custom domain `nome.3sln.me`.
+- `pages.yml`: every push to `main` builds the website, the deck in `deck/`
+  (D2002: `bb deck --check --smoke`: the documentation cards, the reference cards
+  made from `docs/`, and the demos around the serial `nome.wasm`, checked in
+  headless Chrome, with redirects from the old Jekyll site's URLs); it deploys on
+  a dispatch, or on a push once `NOME_PAGES_ON_PUSH` is `true`. Settings > Pages
+  needs Source "GitHub Actions" and Custom domain `nome.3sln.com`.
 - `native.yml` and `packs.yml` can be dispatched alone; they upload workflow
   artifacts only.
 - `pub.yml`: publishes the Dart package to pub.dev from a run on a `v*` tag
