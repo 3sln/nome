@@ -28,7 +28,7 @@
                                 rd-lw-at rd-lw-from rd-lw-shift rd-lw-rules rd-lw-continues
                                 rd-lw-rule-x rd-lw-rule-step rd-lw-stride
                                 rd-line-windows rd-frame-bands rd-flex-widths rd-grid-widths
-                                rd-pr-grid-end rd-pr-flex rd-widow-probes rd-widow-probe-apply rd-bands-same]]
+                                rd-pr-grid-end rd-pr-flex rd-widow-probe-bands]]
             [nome.blocklayout :refer [bl-break-at bl-before bl-stride bl-line-count
                                       bl-content-inline bm-at bm-count bm-grid-rowtab bm-edges-inline-start bm-edges-block-start bm-stride bm-edge-pct bm-edge-avail bm-edge-avail-of bm-margin-block-start bm-inline-size bm-inline-pct bm-inline-pct-add bm-min-inline-size bm-max-inline-size
                                       bm-bound-pct bm-border-box bm-block-size bm-block-pct bm-block-pct-add
@@ -1979,8 +1979,9 @@
                             ^I32 root ^I32 width ^I32 mode ^I32 dir
                             ^Cells hkeys ^Cells hvals
                             ^I32 ordinal ^I32 float-free ^:mut ^Cells windows ^:mut ^Cells origins ^:mut ^Cells bands
-                            ^:mut ^Cells probed]
+                            ^:mut ^Cells probed ^Cells pins ^Cells read]
   (comment "Answers 1 where D1967's widow probe (`rd-widow-probes`) changed the")
+  (comment "bands; `read` is the bands this round was laid out against.")
   (comment "bands: a new input to the next round, as a pin is. `probed` is the")
   (comment "run's own, a cell a box: 1 once a paragraph has been probed.")
   (let [^Cells widths (new-cells) ^:mut ^I32 empty-feedback 0]
@@ -1994,22 +1995,14 @@
     (fg-adjust boxes kids facts raw model frames placed lines brk intr gridcols tracks tables insets prog root width mode dir hkeys hvals windows 0 (quot (cells-len frames) (fpd-frame-stride)))
     (rd-frame-bands frags placed boxes kids facts model lines heights windows
                     shapes widths budget ordinal origins bands)
-    (let [^Cells probes (new-cells) ^:mut ^I32 changed 0]
+    (let [^:mut ^I32 changed 0]
       (if (== empty-feedback 1)
         (do (if (> (cells-len bands) 0) (panic "D1809: unexpected frame feedback"))
             (let [^:mut ^I32 i 0]
               (while (< i (cells-len windows))
                 (do (cells-set windows i -1809001) (set i (+ i 1)))))))
-      (if (and (== empty-feedback 0)
-               (> (rd-widow-probes frags placed lines heights model brk budget windows probed probes) 0))
-        (let [^Cells probe-bands (new-cells) ^:mut ^I32 i 0]
-          (rd-widow-probe-apply placed lines heights model probes windows)
-          (rd-frame-bands frags placed boxes kids facts model lines heights windows
-                          shapes widths budget ordinal origins probe-bands)
-          (while (< (cells-len probed) (bx-count boxes)) (cells-push probed 0))
-          (while (< i (quot (cells-len probes) 3))
-            (do (cells-set probed (rd-fp-at placed (cells-at probes (* i 3)) (rd-fp-box)) 1)
-                (set i (+ i 1))))
-          (if (== (rd-bands-same probe-bands bands) 0)
-            (do (cells-swap bands probe-bands) (set changed 1)))))
+      (if (== empty-feedback 0)
+        (set changed (rd-widow-probe-bands frags placed boxes kids facts model lines heights brk windows
+                                           shapes (new-cells) widths budget ordinal origins budget
+                                           probed pins read read bands)))
       (return changed))))

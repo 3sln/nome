@@ -3425,10 +3425,19 @@ final class Projloop {
                 Round.rdPlacementsIn(frags, links, pagefrags, psizes, model, facts, inline, nextRoom, rplaced);
                 if (flow == 1) {
                     int bandProg = Round.rdProjectionProgression(brk, broot, mode, dir);
-                    probeChanged = Flowpage.fgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, pinsets, bandProg, broot, inline, mode, dir, hkeys, hvals, rounds + 1, cacheEarly, rwindows, origins, bands, probed);
+                    probeChanged = Flowpage.fgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, pinsets, bandProg, broot, inline, mode, dir, hkeys, hvals, rounds + 1, cacheEarly, rwindows, origins, bands, probed, pins, tread);
                 } else {
                     Round.rdLineWindows(frags, rplaced, lines, heights, model, brk, rnext, rwindows);
                     Round.rdParaBandsX(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, shcache, bands);
+                    // D1967: flow 0's bands probe a widow's later break too, each
+                    // page's room its own (`rd-page-room`).
+                    Port.Cells proom = Port.newCells();
+                    int pp = 0;
+                    while (pp < Port.cellsLen(pagefrags)) {
+                        Port.cellsPush(proom, Round.rdPageRoom(psizes, pp, nextRoom));
+                        pp += 1;
+                    }
+                    probeChanged = Round.rdWidowProbeBands(frags, rplaced, boxes, kids, facts, model, lines, heights, brk, rwindows, shapes, shcache, Port.newCells(), Port.newCells(), 0, Port.newCells(), proom, probed, pins, tbands, tread, bands);
                 }
             }
             if (Port.cellsLen(folded) > 0) {
@@ -3453,6 +3462,11 @@ final class Projloop {
             // pin reads it.
             int relaxed0 = Port.cellsLen(relaxed);
             int pins0 = Port.cellsLen(pins);
+            // D1967: a probe's bands are a new round map's: the band history
+            // starts again, so the break it gives back is no cycle.
+            if (probeChanged == 1) {
+                Round.rdBandsBegin(hist, hix);
+            }
             Round.rdBandsStepX(boxes, bands, hist, hix, pins, next, frameCycles, brk, relaxed);
             // D1967: and so does a widow probe that changed the bands.
             if (((Port.cellsLen(relaxed) > relaxed0) || (Port.cellsLen(pins) > pins0)) || (probeChanged == 1)) {

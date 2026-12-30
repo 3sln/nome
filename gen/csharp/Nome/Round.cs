@@ -6484,6 +6484,38 @@ internal static class Round {
     public static int RdBandsAt(Port.Cells bands, int i, int field) {
         return Port.CellsAt(bands, (i * RdBandsStride()) + field);
     }
+    public static int RdParaRowsSame(Port.Cells a, Port.Cells b, int para) {
+        // D1967: 1 when paragraph `para`'s rows are the same in `a` and
+        // `b`, in order (`rd-bands-stride` cells a row, field 0 the box).
+        int w = RdBandsStride();
+        int na = RdBandsCount(a);
+        int nb = RdBandsCount(b);
+        int i = 0;
+        int j = 0;
+        while ((i < na) || (j < nb)) {
+            while ((i < na) && (RdBandsAt(a, i, RdBandsPara()) != para)) {
+                i += 1;
+            }
+            while ((j < nb) && (RdBandsAt(b, j, RdBandsPara()) != para)) {
+                j += 1;
+            }
+            if ((i < na) != (j < nb)) {
+                return 0;
+            }
+            if (i < na) {
+                int c = 0;
+                while (c < w) {
+                    if (Port.CellsAt(a, (i * w) + c) != Port.CellsAt(b, (j * w) + c)) {
+                        return 0;
+                    }
+                    c += 1;
+                }
+                i += 1;
+                j += 1;
+            }
+        }
+        return 1;
+    }
     internal static int RdFloatSide(Port.Cells boxes, Port.Cells ix, Port.Cells facts, Port.Cells model, int f) {
         // Float `f`'s PHYSICAL side, nought line-left and one line-right
         // (D1018). `bm-float` is logical -- start or end -- in the
@@ -7691,6 +7723,58 @@ internal static class Round {
         }
         RdBhCopy(grown, pins);
         return RdBandsCount(@out);
+    }
+    public static int RdWidowProbeBands(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells windows, Port.Cells shapes, Port.Cells shix, Port.Cells widths, Port.Cells fbudget, int ordinal, Port.Cells origins, Port.Cells room, Port.Cells probed, Port.Cells pins, Port.Cells read, Port.Cells read2, Port.Cells bands) {
+        // ONLY AT A FIXPOINT: the round's own bands with its pins (a copy:
+        // `rd-bands-merge` grows them) are the ones it read, so without the
+        // probe the loop settles here. Probing earlier would spend a round on
+        // every paragraph that becomes a candidate on the way (the realistic
+        // 96-chapter book ran to the rounds limit).
+        Port.Cells probes = Port.NewCells();
+        Port.Cells pcopy = Port.NewCells();
+        Port.Cells merged = Port.NewCells();
+        Port.CellsAppend(pcopy, pins, 0, Port.CellsLen(pins));
+        RdBandsMerge(boxes, bands, pcopy, merged);
+        if ((RdBandsSame(merged, read) == 0) && (RdBandsSame(merged, read2) == 0)) {
+            return 0;
+        }
+        if (RdWidowProbes(frags, placed, lines, heights, model, brk, room, windows, probed, probes) == 0) {
+            return 0;
+        }
+        Port.Cells probeBands = Port.NewCells();
+        Port.Cells wsave = Port.NewCells();
+        Port.Cells kept = Port.NewCells();
+        int i = 0;
+        Port.CellsAppend(wsave, windows, 0, Port.CellsLen(windows));
+        RdWidowProbeApply(placed, lines, heights, model, probes, windows);
+        RdFrameBandsX(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, shix, widths, fbudget, ordinal, origins, probeBands);
+        while (Port.CellsLen(probed) < Boxtree.BxCount(boxes)) {
+            Port.CellsPush(probed, 0);
+        }
+        while (i < (Port.CellsLen(probes) / 3)) {
+            int para = RdFpAt(placed, Port.CellsAt(probes, i * 3), RdFpBox());
+            Port.CellsSet(probed, para, 1);
+            if (RdParaRowsSame(probeBands, read, para) == 0) {
+                Port.CellsAppend(kept, probes, i * 3, 3);
+            }
+            i += 1;
+        }
+        if (Port.CellsLen(kept) < Port.CellsLen(probes)) {
+            Port.CellsDrop(windows, 0);
+            Port.CellsAppend(windows, wsave, 0, Port.CellsLen(wsave));
+            Port.CellsDrop(probeBands, 0);
+            if (Port.CellsLen(kept) > 0) {
+                RdWidowProbeApply(placed, lines, heights, model, kept, windows);
+                RdFrameBandsX(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, shix, widths, fbudget, ordinal, origins, probeBands);
+            } else {
+                Port.CellsAppend(probeBands, bands, 0, Port.CellsLen(bands));
+            }
+        }
+        if (RdBandsSame(probeBands, bands) == 0) {
+            Port.CellsSwap(bands, probeBands);
+            return 1;
+        }
+        return 0;
     }
     public static int RdBandsBegin(Port.Cells hist, Port.Cells hix) {
         // A loop's history before its first round: `T(1)` is no bands, and

@@ -3478,10 +3478,19 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             rd_placements_in(frags, links, pagefrags, psizes, model, facts, inline, next_room, rplaced);
             if flow == 1 {
                 let band_prog: i32 = rd_projection_progression(brk, broot, mode, dir);
-                probe_changed = fg_bands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, track_intr, gridcols, tracks, tables, pinsets, band_prog, broot, inline, mode, dir, hkeys, hvals, rounds + 1, cache_early, rwindows, origins, bands, probed);
+                probe_changed = fg_bands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, track_intr, gridcols, tracks, tables, pinsets, band_prog, broot, inline, mode, dir, hkeys, hvals, rounds + 1, cache_early, rwindows, origins, bands, probed, pins, tread);
             } else {
                 rd_line_windows(frags, rplaced, lines, heights, model, brk, rnext, rwindows);
                 rd_para_bands_x(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, shcache, bands);
+                // D1967: flow 0's bands probe a widow's later break too, each
+                // page's room its own (`rd-page-room`).
+                let proom: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let mut pp: i32 = 0;
+                while pp < crate::port::cells_len(pagefrags) {
+                    crate::port::cells_push(proom, rd_page_room(psizes, pp, next_room));
+                    pp += 1;
+                }
+                probe_changed = rd_widow_probe_bands(frags, rplaced, boxes, kids, facts, model, lines, heights, brk, rwindows, shapes, shcache, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new(), proom, probed, pins, tbands, tread, bands);
             }
         }
         if crate::port::cells_len(folded) > 0 {
@@ -3506,6 +3515,11 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // pin reads it.
         let relaxed0: i32 = crate::port::cells_len(relaxed);
         let pins0: i32 = crate::port::cells_len(pins);
+        // D1967: a probe's bands are a new round map's: the band history
+        // starts again, so the break it gives back is no cycle.
+        if probe_changed == 1 {
+            rd_bands_begin(hist, hix);
+        }
         rd_bands_step_x(boxes, bands, hist, hix, pins, next, frame_cycles, brk, relaxed);
         // D1967: and so does a widow probe that changed the bands.
         if ((crate::port::cells_len(relaxed) > relaxed0) || (crate::port::cells_len(pins) > pins0)) || (probe_changed == 1) {

@@ -3693,10 +3693,19 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			round.RdPlacementsIn(frags, links, pagefrags, psizes, model, facts, inline, nextRoom, rplaced)
 			if flow == 1 {
 				var bandProg int32 = round.RdProjectionProgression(brk, broot, mode, dir)
-				probeChanged = flowpage.FgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, pinsets, bandProg, broot, inline, mode, dir, hkeys, hvals, rounds+1, cacheEarly, rwindows, origins, bands, probed)
+				probeChanged = flowpage.FgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, pinsets, bandProg, broot, inline, mode, dir, hkeys, hvals, rounds+1, cacheEarly, rwindows, origins, bands, probed, pins, tread)
 			} else {
 				round.RdLineWindows(frags, rplaced, lines, heights, model, brk, rnext, rwindows)
 				round.RdParaBandsX(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, shcache, bands)
+				// D1967: flow 0's bands probe a widow's later break too, each
+				// page's room its own (`rd-page-room`).
+				var proom *port.Cells = port.NewCells()
+				var pp int32 = 0
+				for pp < port.CellsLen(pagefrags) {
+					port.CellsPush(proom, round.RdPageRoom(psizes, pp, nextRoom))
+					pp += 1
+				}
+				probeChanged = round.RdWidowProbeBands(frags, rplaced, boxes, kids, facts, model, lines, heights, brk, rwindows, shapes, shcache, port.NewCells(), port.NewCells(), 0, port.NewCells(), proom, probed, pins, tbands, tread, bands)
 			}
 		}
 		if port.CellsLen(folded) > 0 {
@@ -3721,6 +3730,11 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// pin reads it.
 		var relaxed0 int32 = port.CellsLen(relaxed)
 		var pins0 int32 = port.CellsLen(pins)
+		// D1967: a probe's bands are a new round map's: the band history
+		// starts again, so the break it gives back is no cycle.
+		if probeChanged == 1 {
+			round.RdBandsBegin(hist, hix)
+		}
 		round.RdBandsStepX(boxes, bands, hist, hix, pins, next, frameCycles, brk, relaxed)
 		// D1967: and so does a widow probe that changed the bands.
 		if ((port.CellsLen(relaxed) > relaxed0) || (port.CellsLen(pins) > pins0)) || (probeChanged == 1) {

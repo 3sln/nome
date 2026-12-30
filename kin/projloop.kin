@@ -89,7 +89,7 @@
             [nome.round :refer [rd-link-stride rd-is-first rd-line-windows-core rd-repeat-begin rd-repeat-batch rd-blocking-float rd-follow-float rd-page-room rd-block-flow-chain rd-bands-merge rd-bix-parents rd-para-bands-of rd-para-bands-of-x rd-para-bands-x rd-place-page-in rd-is-float rd-pages-open rd-pages-step rd-pages-close rd-page-mark rd-page-unwind rd-pst-log rd-bands-stride rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-stretch-tables rd-stretch-atomic rd-stretch-written rd-unwritten-hide rd-unwritten-show rd-abs-widths rd-printed-break rd-printed-frags-reusing rd-line-windows-x
                                 rd-segment-plan rd-token-pages rd-placements rd-placements-in rd-line-windows
                                 rd-para-bands rd-bands-begin rd-bands-step rd-bands-step-x rd-relax-rule3
-                                rd-bands-same rd-push-band-digests
+                                rd-bands-same rd-push-band-digests rd-widow-probe-bands
                                 rd-propagate-breaks rd-grid-breaks rd-flex-widths
                                 rd-grid-widths rd-shrink-inline-blocks rd-settle-shrunk
                                 rd-table-repeat-windows rd-column-rules rd-place-atomics rd-place-atomics-from rd-place-atomics-wm rd-fp-count rd-abs-pages rd-statics-later rd-fixed-from rd-fx-count rd-fx-at rd-fx-box rd-fixed-ink-reaches
@@ -2958,9 +2958,19 @@
                        (fg-bands boxes kids facts praw model pframes pbudget rplaced frags lines heights brk shapes
                                  track-intr gridcols tracks tables pinsets band-prog
                                  broot inline mode dir hkeys hvals (+ rounds 1) cache-early rwindows origins bands
-                                 probed)))
+                                 probed pins tread)))
                 (do (rd-line-windows frags rplaced lines heights model brk rnext rwindows)
-                    (rd-para-bands-x frags rplaced boxes kids facts model lines rwindows shapes shcache bands)))))
+                    (rd-para-bands-x frags rplaced boxes kids facts model lines rwindows shapes shcache bands)
+                    (comment "D1967: flow 0's bands probe a widow's later break too, each")
+                    (comment "page's room its own (`rd-page-room`).")
+                    (let [^Cells proom (new-cells) ^:mut ^I32 pp 0]
+                      (while (< pp (cells-len pagefrags))
+                        (do (cells-push proom (rd-page-room psizes pp next-room))
+                            (set pp (+ pp 1))))
+                      (set probe-changed
+                           (rd-widow-probe-bands frags rplaced boxes kids facts model lines heights brk
+                                                 rwindows shapes shcache (new-cells) (new-cells) 0 (new-cells)
+                                                 proom probed pins tbands tread bands)))))))
           (if (> (cells-len folded) 0)
             (if (> (cells-len bands) 0) (panic "D1813: folded flow produced feedback")))
           (comment "THE BANDS THE NEXT ROUND READS (D1069), with every pin;")
@@ -2979,6 +2989,9 @@
           (comment "0's page-local fit settles inside the round). The round after a")
           (comment "pin reads it.")
           (let [^I32 relaxed0 (cells-len relaxed) ^I32 pins0 (cells-len pins)]
+            (comment "D1967: a probe's bands are a new round map's: the band history")
+            (comment "starts again, so the break it gives back is no cycle.")
+            (if (== probe-changed 1) (rd-bands-begin hist hix))
             (rd-bands-step-x boxes bands hist hix pins next frame-cycles brk relaxed)
             (comment "D1967: and so does a widow probe that changed the bands.")
             (if (or (or (> (cells-len relaxed) relaxed0) (> (cells-len pins) pins0)) (== probe-changed 1))

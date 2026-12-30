@@ -30868,6 +30868,71 @@ func main() {
 		}
 	}
 
+	// D1967: AND FLOW 0 THE SAME. 20px Ahem squares on a 400px page: a
+	// 140x200 left float beside two paragraphs (one line of six squares, two
+	// of six), 120px, a 100x30 float (beside the first, x 140-240) and the
+	// blue paragraph of 21 squares holding a 110x300 left float, placed at
+	// x 240-350 beside the 100px one. Its lines are 50px wide from x 350,
+	// one square each, from y 180: eleven fit to the page's end (400px). On
+	// page two the float's rest is at x 0-110, the lines 290px wide, seven
+	// squares: the ten left take 7 + 3, two lines, `widows: 2` met -- 11|2.
+	// Flow 0 settled 10|2, the eleventh line fitted at page two's width (one
+	// line left after it, the widow refused): the same fixpoint the frame
+	// path had, reached there by flow 0's own rounds.
+	if filter == "" || strings.Contains("D1967 flow 0 probes a widow's later break", filter) {
+		ahem, aErr := os.ReadFile(filepath.Join(os.Args[1], "..", "wpt", "fonts", "Ahem.ttf"))
+		got := ""
+		if aErr != nil {
+			got = fmt.Sprint("unreadable: ", aErr)
+		} else {
+			cfg := nomeapi.NewConfig()
+			cfg.BaseURL = "https://example.org/f/"
+			cfg.Resolver("https", func(u string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: ahem} })
+			e := mustNome(nomeapi.New(cfg))
+			sq := func(n int, colour string) string {
+				return strings.Repeat(`<span style="width:20px;height:20px;vertical-align:top`+colour+`"></span> `, n)
+			}
+			body := `<div style="float:left;width:140px;height:200px"></div><div>` + sq(6, "") + `</div><div>` + sq(12, "") + `</div><div style="height:120px"></div><div style="float:left;width:100px;height:30px"></div><div><div style="float:left;width:110px;height:300px"></div>` + sq(21, ";background:blue") + `</div>`
+			for _, pre := range []string{"", `<style>@page n {} body{page:n}</style>`} {
+				d := mustNome(e.Expand(`<!doctype html><style>@font-face{font-family:Ahem;src:url(wpt/fonts/Ahem.ttf)}body{margin:0;font:20px/1 Ahem;color:transparent}span{display:inline-block}</style>` + pre + body))
+				mustNome(d.Resolve(e))
+				pr, err := e.Project(d, nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
+				if err != nil {
+					got += " error: " + strings.SplitN(err.Error(), "\n", 2)[0]
+					continue
+				}
+				var pages []string
+				for pg := int32(0); pg < pr.Pages(); pg++ {
+					t := port.NewCells()
+					pr.DisplayList(e, d, pg, t)
+					rows := map[int32]int{}
+					var ys []int32
+					for a := int32(0); a < port.CellsLen(t); a = displaylist.DlNext(t, a) {
+						if displaylist.DlOp(t, a) == displaylist.DlFill() && displaylist.DlFillColour(t, a) == -16776961 {
+							y := port.CellsAt(t, displaylist.DlFillPathAt(t, a)+3)
+							for k := int32(1); k < 4; k++ {
+								if v := port.CellsAt(t, displaylist.DlFillPathAt(t, a)+3+k*2); v < y {
+									y = v
+								}
+							}
+							if rows[y] == 0 {
+								ys = append(ys, y)
+							}
+							rows[y]++
+						}
+					}
+					var line []string
+					for _, y := range ys {
+						line = append(line, fmt.Sprint(rows[y]))
+					}
+					pages = append(pages, strings.Join(line, ","))
+				}
+				got += " [" + strings.Join(pages, " | ") + "]"
+			}
+		}
+		check("D1967 flow 0 probes a widow's later break: 11|2 on both flows (squares a line, page by page)", got, " [1,1,1,1,1,1,1,1,1,1,1 | 7,3] [1,1,1,1,1,1,1,1,1,1,1 | 7,3]")
+	}
+
 	// D1968 (css-page-3 3.2, 4.2.2): A RIGHT PAGE'S ROOM IS THE RIGHT PAGE'S.
 	// 400px pages with no margins, `:left` 100px from the top: a right page's
 	// area is 400px (twenty 20px blocks), a left page's 300px (fifteen).

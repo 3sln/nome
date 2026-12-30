@@ -38,7 +38,7 @@
             [nome.aspectratio :refer [ar-collapsed ar-set-strut-width ar-strut-width ar-flags ar-width ar-flex-minimum ar-inline-minimum ar-row-height ar-content-value ar-clamp-content]]
             [nome.lang :refer [I32 I64 Blob Cells new-cells cells-reserve i64 i32]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
-                               cells-set cells-fill cells-append limit-of limit-breach]]
+                               cells-set cells-fill cells-append cells-swap limit-of limit-breach]]
             [nome.dom :refer [node-count node-at nf-parent]]
             [nome.boxtree :refer [ruby-mode-el bt-build bx-count bx-at bx-kid bf-count
                                   bf-outer bf-el bx-marker bf-inner bx-wrapper-grid bx-rank bx-ranked]]
@@ -3147,7 +3147,11 @@
 ;; next round lays the paragraph out with the rows the later break gives
 ;; and `bl-lines-take` judges it on its own lines. Where it is allowed the
 ;; round settles there; where it is not the paragraph is probed no more
-;; (`probed`) and the rows of the break it takes come back.
+;; (`probed`) and the rows of the break it takes come back. A probe whose
+;; rows are the ones the round read is no probe: the refusal was judged on
+;; the later break's own rows already, and taking those rows again would
+;; settle the round on a layout they do not give (the lines between the
+;; breaks drawn on the next page at this page's width): `fg-bands` drops it.
 ;; `probes` gets three cells a probe: the placement, the next one, and the
 ;; take's line.
 (defn ^:pub ^I32 rd-widow-probes [^Cells frags ^Cells placed ^Cells lines ^Cells heights
@@ -6428,6 +6432,24 @@
 (defn ^:pub ^I32 rd-bands-at [^Cells bands ^I32 i ^I32 field]
   (return (cells-at bands (+ (* i (rd-bands-stride)) field))))
 
+(defn ^:pub ^I32 rd-para-rows-same [^Cells a ^Cells b ^I32 para]
+  (comment "D1967: 1 when paragraph `para`'s rows are the same in `a` and")
+  (comment "`b`, in order (`rd-bands-stride` cells a row, field 0 the box).")
+  (let [^I32 w (rd-bands-stride) ^I32 na (rd-bands-count a) ^I32 nb (rd-bands-count b)
+        ^:mut ^I32 i 0 ^:mut ^I32 j 0]
+    (while (or (< i na) (< j nb))
+      (do (while (and (< i na) (!= (rd-bands-at a i (rd-bands-para)) para)) (set i (+ i 1)))
+          (while (and (< j nb) (!= (rd-bands-at b j (rd-bands-para)) para)) (set j (+ j 1)))
+          (if (!= (< i na) (< j nb)) (return 0))
+          (if (< i na)
+            (let [^:mut ^I32 c 0]
+              (while (< c w)
+                (do (if (!= (cells-at a (+ (* i w) c)) (cells-at b (+ (* j w) c))) (return 0))
+                    (set c (+ c 1))))
+              (set i (+ i 1)) (set j (+ j 1)))))))
+  (return 1))
+
+
 (defn ^I32 rd-float-side [^Cells boxes ^Cells ix ^Cells facts ^Cells model
                           ^I32 f]
   (comment "Float `f`'s PHYSICAL side, nought line-left and one line-right")
@@ -7341,6 +7363,7 @@
           (set i (+ i 1))))
     (return 1)))
 
+
 (defn ^:pub ^I32 rd-bands-digest [^Cells bands ^I32 box]
   (comment "One paragraph's bands as one cell: 0 for a box with none, else a")
   (comment "polynomial over its rows kept below 1000003 at every step, so the")
@@ -7550,6 +7573,57 @@
                       (set i (+ i 1))))))))))
     (rd-bh-copy grown pins)
     (return (rd-bands-count out))))
+
+
+;; D1967: the probe itself, after a round's own bands (`bands`, derived with
+;; `windows`): its paragraphs' rows read again with their windows moved
+;; (`rd-widow-probe-apply`) through the same derivation -- the frame path's
+;; (`widths`, `fbudget`, `ordinal`, `origins`) or flow 0's (all empty) --
+;; and a probe whose paragraph's rows are the ones the round read (`read`)
+;; dropped. `room` is each page's block room the probes' takes are fitted
+;; to; `pins` the loop's pins, `read2` (flow 0's `tread`) the round's other input. Answers 1 where the bands changed (`bands` then holds the probe's).
+(defn ^:pub ^I32 rd-widow-probe-bands [^Cells frags ^Cells placed ^Cells boxes ^Cells kids
+                                       ^Cells facts ^Cells model ^Cells lines ^Cells heights
+                                       ^Cells brk ^:mut ^Cells windows ^Cells shapes ^:mut ^Cells shix
+                                       ^Cells widths ^Cells fbudget ^I32 ordinal ^:mut ^Cells origins
+                                       ^Cells room ^:mut ^Cells probed ^Cells pins ^Cells read ^Cells read2
+                                       ^:mut ^Cells bands]
+  (comment "ONLY AT A FIXPOINT: the round's own bands with its pins (a copy:")
+  (comment "`rd-bands-merge` grows them) are the ones it read, so without the")
+  (comment "probe the loop settles here. Probing earlier would spend a round on")
+  (comment "every paragraph that becomes a candidate on the way (the realistic")
+  (comment "96-chapter book ran to the rounds limit).")
+  (let [^Cells probes (new-cells) ^Cells pcopy (new-cells) ^Cells merged (new-cells)]
+    (cells-append pcopy pins 0 (cells-len pins))
+    (rd-bands-merge boxes bands pcopy merged)
+    (if (and (== (rd-bands-same merged read) 0) (== (rd-bands-same merged read2) 0))
+      (return 0))
+    (if (== (rd-widow-probes frags placed lines heights model brk room windows probed probes) 0)
+      (return 0))
+    (let [^Cells probe-bands (new-cells) ^Cells wsave (new-cells) ^Cells kept (new-cells)
+          ^:mut ^I32 i 0]
+      (cells-append wsave windows 0 (cells-len windows))
+      (rd-widow-probe-apply placed lines heights model probes windows)
+      (rd-frame-bands-x frags placed boxes kids facts model lines heights windows
+                        shapes shix widths fbudget ordinal origins probe-bands)
+      (while (< (cells-len probed) (bx-count boxes)) (cells-push probed 0))
+      (while (< i (quot (cells-len probes) 3))
+        (let [^I32 para (rd-fp-at placed (cells-at probes (* i 3)) (rd-fp-box))]
+          (cells-set probed para 1)
+          (if (== (rd-para-rows-same probe-bands read para) 0)
+            (cells-append kept probes (* i 3) 3))
+          (set i (+ i 1))))
+      (if (< (cells-len kept) (cells-len probes))
+        (do (cells-drop windows 0) (cells-append windows wsave 0 (cells-len wsave))
+            (cells-drop probe-bands 0)
+            (if (> (cells-len kept) 0)
+              (do (rd-widow-probe-apply placed lines heights model kept windows)
+                  (rd-frame-bands-x frags placed boxes kids facts model lines heights windows
+                                    shapes shix widths fbudget ordinal origins probe-bands))
+              (cells-append probe-bands bands 0 (cells-len bands)))))
+      (if (== (rd-bands-same probe-bands bands) 0)
+        (do (cells-swap bands probe-bands) (return 1)))))
+  (return 0))
 
 (defn ^:pub ^I32 rd-bands-begin [^:mut ^Cells hist ^:mut ^Cells hix]
   (comment "A loop's history before its first round: `T(1)` is no bands, and")

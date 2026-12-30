@@ -6927,6 +6927,41 @@ func RdBandsAt(bands *port.Cells, i int32, field int32) int32 {
 	return bandsV[(i*RdBandsStride())+field]
 }
 
+func RdParaRowsSame(a *port.Cells, b *port.Cells, para int32) int32 {
+	aV := a.V
+	bV := b.V
+	// D1967: 1 when paragraph `para`'s rows are the same in `a` and
+	// `b`, in order (`rd-bands-stride` cells a row, field 0 the box).
+	var w int32 = RdBandsStride()
+	var na int32 = RdBandsCount(a)
+	var nb int32 = RdBandsCount(b)
+	var i int32 = 0
+	var j int32 = 0
+	for (i < na) || (j < nb) {
+		for (i < na) && (RdBandsAt(a, i, RdBandsPara()) != para) {
+			i += 1
+		}
+		for (j < nb) && (RdBandsAt(b, j, RdBandsPara()) != para) {
+			j += 1
+		}
+		if (i < na) != (j < nb) {
+			return 0
+		}
+		if i < na {
+			var c int32 = 0
+			for c < w {
+				if aV[(i*w)+c] != bV[(j*w)+c] {
+					return 0
+				}
+				c += 1
+			}
+			i += 1
+			j += 1
+		}
+	}
+	return 1
+}
+
 func rdFloatSide(boxes *port.Cells, ix *port.Cells, facts *port.Cells, model *port.Cells, f int32) int32 {
 	// Float `f`'s PHYSICAL side, nought line-left and one line-right
 	// (D1018). `bm-float` is logical -- start or end -- in the
@@ -8192,6 +8227,59 @@ func RdBandsMerge(boxes *port.Cells, bands *port.Cells, pins *port.Cells, out *p
 	}
 	rdBhCopy(grown, pins)
 	return RdBandsCount(out)
+}
+
+func RdWidowProbeBands(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, windows *port.Cells, shapes *port.Cells, shix *port.Cells, widths *port.Cells, fbudget *port.Cells, ordinal int32, origins *port.Cells, room *port.Cells, probed *port.Cells, pins *port.Cells, read *port.Cells, read2 *port.Cells, bands *port.Cells) int32 {
+	// ONLY AT A FIXPOINT: the round's own bands with its pins (a copy:
+	// `rd-bands-merge` grows them) are the ones it read, so without the
+	// probe the loop settles here. Probing earlier would spend a round on
+	// every paragraph that becomes a candidate on the way (the realistic
+	// 96-chapter book ran to the rounds limit).
+	var probes *port.Cells = port.NewCells()
+	var pcopy *port.Cells = port.NewCells()
+	var merged *port.Cells = port.NewCells()
+	port.CellsAppend(pcopy, pins, 0, port.CellsLen(pins))
+	RdBandsMerge(boxes, bands, pcopy, merged)
+	if (RdBandsSame(merged, read) == 0) && (RdBandsSame(merged, read2) == 0) {
+		return 0
+	}
+	if RdWidowProbes(frags, placed, lines, heights, model, brk, room, windows, probed, probes) == 0 {
+		return 0
+	}
+	var probeBands *port.Cells = port.NewCells()
+	var wsave *port.Cells = port.NewCells()
+	var kept *port.Cells = port.NewCells()
+	var i int32 = 0
+	port.CellsAppend(wsave, windows, 0, port.CellsLen(windows))
+	RdWidowProbeApply(placed, lines, heights, model, probes, windows)
+	RdFrameBandsX(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, shix, widths, fbudget, ordinal, origins, probeBands)
+	for port.CellsLen(probed) < boxtree.BxCount(boxes) {
+		port.CellsPush(probed, 0)
+	}
+	for i < (port.CellsLen(probes) / 3) {
+		var para int32 = RdFpAt(placed, port.CellsAt(probes, i*3), RdFpBox())
+		port.CellsSet(probed, para, 1)
+		if RdParaRowsSame(probeBands, read, para) == 0 {
+			port.CellsAppend(kept, probes, i*3, 3)
+		}
+		i += 1
+	}
+	if port.CellsLen(kept) < port.CellsLen(probes) {
+		port.CellsDrop(windows, 0)
+		port.CellsAppend(windows, wsave, 0, port.CellsLen(wsave))
+		port.CellsDrop(probeBands, 0)
+		if port.CellsLen(kept) > 0 {
+			RdWidowProbeApply(placed, lines, heights, model, kept, windows)
+			RdFrameBandsX(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, shix, widths, fbudget, ordinal, origins, probeBands)
+		} else {
+			port.CellsAppend(probeBands, bands, 0, port.CellsLen(bands))
+		}
+	}
+	if RdBandsSame(probeBands, bands) == 0 {
+		port.CellsSwap(bands, probeBands)
+		return 1
+	}
+	return 0
 }
 
 func RdBandsBegin(hist *port.Cells, hix *port.Cells) int32 {
