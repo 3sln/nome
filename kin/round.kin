@@ -7692,6 +7692,7 @@
   (cells-drop frame-cycles 0)
   (rd-bands-merge boxes bands pins next)
   (let [^I32 n (rd-bh-rounds hix)
+        ^I32 relaxed-in (cells-len relaxed)
         ^:mut ^I32 found -1
         ^:mut ^I32 pinned 0
         ^:mut ^I32 j (cells-at hix 0)]
@@ -7767,6 +7768,12 @@
                             (cells-push frame-cycles found))
                           (cells-push frame-cycles p)))
                     (comment "D1916: rule 3 first where the union is no member's rows.")
+                    (comment "D1975: ONE RELAXATION A CYCLE, the first paragraph's in rank")
+                    (comment "order (D1676's one paragraph at a time): the paragraphs after")
+                    (comment "it differ across the cycle because it moved them, and its")
+                    (comment "next layout is a new round map's (fuzz 10894: nine relaxed on")
+                    (comment "the frame path where flow 0's page-local fit relaxed one).")
+                    (if (> (cells-len relaxed) relaxed-in) (set floats-differ 0))
                     (if (== floats-differ 1)
                       (let [^:mut ^I32 member 0 ^:mut ^I32 rm found]
                         (while (and (== member 0) (<= rm n))
@@ -7786,6 +7793,17 @@
                                 (rd-bh-push-row union u adds))
                               (set u (+ u 1))))))))
                 (set pr2 (+ pr2 1)))))
+        (comment "D1975: RULE 3 BEFORE THE PIN ACROSS THE CYCLE. A cycle that")
+        (comment "relaxed a paragraph (`relaxed` grew here) is no longer the round")
+        (comment "map's: its next layout is a new map's, so no paragraph of it is")
+        (comment "pinned yet; one whose cycle comes back is pinned then (the")
+        (comment "relaxed one cannot relax again). Pinning a member's rows in the")
+        (comment "same step kept rows the relaxed layout no longer gives: the fuzz")
+        (comment "seed 10783 on the frame path narrowed a paragraph's first line")
+        (comment "beside a float's rest that ended above it (CSS 2.1 9.5), where")
+        (comment "flow 0 settled without the pin.")
+        (if (> (cells-len relaxed) relaxed-in)
+          (do (cells-drop adds 0) (set pinned 0)))
         (comment "The new pins join the old in paragraph order -- a paragraph")
         (comment "that differs across a cycle is not pinned already, since a")
         (comment "pin only grows and the cycle returns to where it began.")

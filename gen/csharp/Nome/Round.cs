@@ -7833,6 +7833,7 @@ internal static class Round {
         Port.CellsDrop(frameCycles, 0);
         RdBandsMerge(boxes, bands, pins, next);
         int n = RdBhRounds(hix);
+        int relaxedIn = Port.CellsLen(relaxed);
         int found = -1;
         int pinned = 0;
         int j = Port.CellsAt(hix, 0);
@@ -7926,6 +7927,14 @@ internal static class Round {
                         Port.CellsPush(frameCycles, p);
                     }
                     // D1916: rule 3 first where the union is no member's rows.
+                    // D1975: ONE RELAXATION A CYCLE, the first paragraph's in rank
+                    // order (D1676's one paragraph at a time): the paragraphs after
+                    // it differ across the cycle because it moved them, and its
+                    // next layout is a new round map's (fuzz 10894: nine relaxed on
+                    // the frame path where flow 0's page-local fit relaxed one).
+                    if (Port.CellsLen(relaxed) > relaxedIn) {
+                        floatsDiffer = 0;
+                    }
                     if (floatsDiffer == 1) {
                         int member = 0;
                         int rm = found;
@@ -7955,6 +7964,19 @@ internal static class Round {
                     }
                 }
                 pr2 += 1;
+            }
+            // D1975: RULE 3 BEFORE THE PIN ACROSS THE CYCLE. A cycle that
+            // relaxed a paragraph (`relaxed` grew here) is no longer the round
+            // map's: its next layout is a new map's, so no paragraph of it is
+            // pinned yet; one whose cycle comes back is pinned then (the
+            // relaxed one cannot relax again). Pinning a member's rows in the
+            // same step kept rows the relaxed layout no longer gives: the fuzz
+            // seed 10783 on the frame path narrowed a paragraph's first line
+            // beside a float's rest that ended above it (CSS 2.1 9.5), where
+            // flow 0 settled without the pin.
+            if (Port.CellsLen(relaxed) > relaxedIn) {
+                Port.CellsDrop(adds, 0);
+                pinned = 0;
             }
             // The new pins join the old in paragraph order -- a paragraph
             // that differs across a cycle is not pinned already, since a

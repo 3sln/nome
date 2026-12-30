@@ -7866,6 +7866,7 @@ pub fn rd_bands_step_x(boxes: &mut crate::port::Cells, bands: &mut crate::port::
     crate::port::cells_drop(frame_cycles, 0);
     rd_bands_merge(boxes, bands, pins, next);
     let n: i32 = rd_bh_rounds(hix);
+    let relaxed_in: i32 = crate::port::cells_len(relaxed);
     let mut found: i32 = -1;
     let mut pinned: i32 = 0;
     let mut j: i32 = crate::port::cells_at(hix, 0);
@@ -7959,6 +7960,14 @@ pub fn rd_bands_step_x(boxes: &mut crate::port::Cells, bands: &mut crate::port::
                     crate::port::cells_push(frame_cycles, p);
                 }
                 // D1916: rule 3 first where the union is no member's rows.
+                // D1975: ONE RELAXATION A CYCLE, the first paragraph's in rank
+                // order (D1676's one paragraph at a time): the paragraphs after
+                // it differ across the cycle because it moved them, and its
+                // next layout is a new round map's (fuzz 10894: nine relaxed on
+                // the frame path where flow 0's page-local fit relaxed one).
+                if crate::port::cells_len(relaxed) > relaxed_in {
+                    floats_differ = 0;
+                }
                 if floats_differ == 1 {
                     let mut member: i32 = 0;
                     let mut rm: i32 = found;
@@ -7988,6 +7997,19 @@ pub fn rd_bands_step_x(boxes: &mut crate::port::Cells, bands: &mut crate::port::
                 }
             }
             pr2 += 1;
+        }
+        // D1975: RULE 3 BEFORE THE PIN ACROSS THE CYCLE. A cycle that
+        // relaxed a paragraph (`relaxed` grew here) is no longer the round
+        // map's: its next layout is a new map's, so no paragraph of it is
+        // pinned yet; one whose cycle comes back is pinned then (the
+        // relaxed one cannot relax again). Pinning a member's rows in the
+        // same step kept rows the relaxed layout no longer gives: the fuzz
+        // seed 10783 on the frame path narrowed a paragraph's first line
+        // beside a float's rest that ended above it (CSS 2.1 9.5), where
+        // flow 0 settled without the pin.
+        if crate::port::cells_len(relaxed) > relaxed_in {
+            crate::port::cells_drop(adds, 0);
+            pinned = 0;
         }
         // The new pins join the old in paragraph order -- a paragraph
         // that differs across a cycle is not pinned already, since a
