@@ -16426,12 +16426,7 @@ kin, with hosts doing I/O. Local gates run one at a time; CI remains suspended.
   pins, verify's guard and `NOT verified` verdict, C bundles as `.tar.gz` with the
   shared library, pub.yml + pub-guard/pub-dispatch + `bb publish pub`; host/dart/nome
   over the C API, `bb dart`. Gap table: [release-ci](docs/research/release-ci.md).
-- [~] **PR.F — the browser playground on GitHub Pages (D1597).** Pages enabled (source: GitHub Actions) and custom domain `nome.3sln.me` set by the coordinator on 2026-12-10; deployed by dispatching pages.yml (Node 24 actions since D1601). Left: the owner's DNS record (`CNAME nome -> 3sln.github.io`, DNS only), then Enforce HTTPS. `demo/` (emon's
-  demo/): an editor, a gallery, settings and the PDF, rendered by the serial
-  `nome.wasm` in a Worker; `bb demo` stages it, `bb site` puts it at `/demo/` with a
-  `CNAME` for nome.3sln.me, pages.yml builds it and `bb wasm` drives it in headless
-  Chrome. Done in the tree; left for the owner/coordinator: Settings > Pages Source
-  "GitHub Actions" and Custom domain `nome.3sln.me`, then a pages dispatch.
+- [x] **PR.F — the project website on GitHub Pages (D1597, D2002).** Live at https://nome.3sln.com (custom domain and HTTPS working, checked 2026-12-30). Since D2002 the site is a deck (`deck/`, @3sln/deck as emon's): documentation cards (hand-written and generated from `docs/`), the playground and inline demos rendered by the serial `nome.wasm` in a Worker; `bb demo` stages the runtime into `deck/runtime`, `bb deck` builds it (`--check`, `--smoke`, `--self-test`) with redirects from the old `/demo/` and `/docs/*.html` URLs, pages.yml builds `bb deck --check --smoke` and deploys on a dispatch (or on push once the repository variable `NOME_PAGES_ON_PUSH` is `true`; unset as of 2026-12-30). `demo/` and `bb site` (tools/site.py) are removed.
 - [ ] **PR.F publication — ON HOLD (owner, 2026-12-03) until the owner has set up the
   package registries.** Nothing is published. The owner's checklist, in order (also
   [releasing](docs/releasing.md#registry-and-repository-setup-the-owner-must-do)):
