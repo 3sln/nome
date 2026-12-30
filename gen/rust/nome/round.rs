@@ -7960,19 +7960,6 @@ pub fn rd_bands_step_x(boxes: &mut crate::port::Cells, bands: &mut crate::port::
                     crate::port::cells_push(frame_cycles, p);
                 }
                 // D1916: rule 3 first where the union is no member's rows.
-                // D1975: ONE RELAXATION A CYCLE, the first paragraph's in rank
-                // order (D1676's one paragraph at a time), and the paragraphs
-                // after it neither relaxed nor pinned in that step: they differ
-                // across the cycle because it moved them, and its next layout
-                // is a new round map's; one whose cycle comes back is relaxed or
-                // pinned then. Fuzz 10894: nine relaxed on the frame path where
-                // flow 0's page-local fit relaxed one. Fuzz 10783: the paragraph
-                // after the relaxed one pinned at once to a member's rows the
-                // relaxed layout no longer gave, its first line narrowed beside
-                // a float's rest that ended above it (CSS 2.1 9.5).
-                if crate::port::cells_len(relaxed) > relaxed_in {
-                    floats_differ = 0;
-                }
                 if floats_differ == 1 {
                     let mut member: i32 = 0;
                     let mut rm: i32 = found;
@@ -7989,6 +7976,19 @@ pub fn rd_bands_step_x(boxes: &mut crate::port::Cells, bands: &mut crate::port::
                             floats_differ = 0;
                         }
                     }
+                }
+                // D1975: RULE 3 BEFORE THE PIN ACROSS THE CYCLE. A paragraph
+                // after one this step relaxed (`relaxed` grew) is not pinned
+                // yet: the relaxed one's next layout moves it, so the cycle's
+                // rows are no longer the round map's; one whose cycle comes back
+                // is pinned then. Fuzz 10783 on the frame path: the paragraph
+                // after the relaxed one was pinned at once to a member's rows the
+                // relaxed layout no longer gave, its first line narrowed beside a
+                // float's rest that ended 7.7pt above it (CSS 2.1 9.5); flow 0
+                // settled without a pin. A paragraph before the relaxed one is
+                // pinned as before: its layout does not follow the later one.
+                if crate::port::cells_len(relaxed) > relaxed_in {
+                    floats_differ = 0;
                 }
                 if floats_differ == 1 {
                     let mut u: i32 = 0;

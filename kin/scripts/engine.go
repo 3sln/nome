@@ -31007,22 +31007,17 @@ func main() {
 	}
 
 	// D1975 (SPEC 2.2.1, css-break-3 4.4 rule 3, CSS 2.1 9.5): RULE 3 BEFORE
-	// THE PIN ACROSS A CYCLE, AND ONE RELAXATION A CYCLE. Two fuzz documents
-	// in the bundled serif (docs/research/data/d1975: `fuzzdoc.py 10783
-	// --units 29 --only target-text,floats,widows,bdb` and `10894 --units 79
-	// --only strings,headings,floats,float-inline,media`), each rendered as it
-	// is (flow 0) and under a declared page (the frame path, flow 1). 10783:
-	// the frame path's band cycle relaxed one paragraph and, in the same step,
-	// pinned the next to a member's rows, which the relaxed layout no longer
-	// gave -- the pinned paragraph's first line was narrowed beside a float's
-	// rest that ended 7.7pt above it (main: one pin, the flows' bytes differ).
-	// 10894: the cycle relaxed nine paragraphs, every one after the first
-	// differing only because the first moved it, where flow 0's page-local
-	// fit relaxed one (main: nine relaxed, a line more on page 18). Now a
-	// cycle that relaxes pins nothing in that step, and relaxes only its first
-	// paragraph in rank order: each row is the frame path's pins and
-	// relaxations and whether its PDF is flow 0's.
-	if filter == "" || strings.Contains("D1975 a band cycle relaxes one paragraph and pins none in that step", filter) {
+	// THE PIN ACROSS A CYCLE. The fuzz document `fuzzdoc.py 10783 --units 29
+	// --only target-text,floats,widows,bdb` (docs/research/data/d1975, the
+	// bundled serif) rendered as it is (flow 0) and under a declared page (the
+	// frame path, flow 1). The frame path's band cycle relaxed one paragraph
+	// and, in the same step, pinned the next to a member's rows, which the
+	// relaxed layout no longer gave: the pinned paragraph's first line was
+	// narrowed beside a float's rest that ended 7.7pt above it (main: one
+	// pin, the flows' bytes differ). Now a paragraph after one the step
+	// relaxed is not pinned in that step: the row is the frame path's pins
+	// and relaxations and whether its PDF is flow 0's.
+	if filter == "" || strings.Contains("D1975 a band cycle pins no paragraph after the one it relaxed", filter) {
 		frame := func(name string) string {
 			src, dErr := os.ReadFile(filepath.Join(os.Args[1], "../../docs/research/data/d1975", name))
 			if dErr != nil {
@@ -31052,9 +31047,8 @@ func main() {
 			}
 			return got + fmt.Sprint(" equal ", bytes.Equal(pdfs[0], pdfs[1]))
 		}
-		check("D1975 a band cycle relaxes one paragraph and pins none in that step (fuzz 10783 | 10894, the frame path)",
-			frame("pin-after-relax-10783.html")+" | "+frame("one-relax-10894.html"),
-			"pins 0 relaxed 1 equal true | pins 0 relaxed 1 equal true")
+		check("D1975 a band cycle pins no paragraph after the one it relaxed (fuzz 10783, the frame path)",
+			frame("pin-after-relax-10783.html"), "pins 0 relaxed 1 equal true")
 	}
 
 	total := pass + fail

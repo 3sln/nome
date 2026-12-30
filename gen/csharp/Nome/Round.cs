@@ -7927,19 +7927,6 @@ internal static class Round {
                         Port.CellsPush(frameCycles, p);
                     }
                     // D1916: rule 3 first where the union is no member's rows.
-                    // D1975: ONE RELAXATION A CYCLE, the first paragraph's in rank
-                    // order (D1676's one paragraph at a time), and the paragraphs
-                    // after it neither relaxed nor pinned in that step: they differ
-                    // across the cycle because it moved them, and its next layout
-                    // is a new round map's; one whose cycle comes back is relaxed or
-                    // pinned then. Fuzz 10894: nine relaxed on the frame path where
-                    // flow 0's page-local fit relaxed one. Fuzz 10783: the paragraph
-                    // after the relaxed one pinned at once to a member's rows the
-                    // relaxed layout no longer gave, its first line narrowed beside
-                    // a float's rest that ended above it (CSS 2.1 9.5).
-                    if (Port.CellsLen(relaxed) > relaxedIn) {
-                        floatsDiffer = 0;
-                    }
                     if (floatsDiffer == 1) {
                         int member = 0;
                         int rm = found;
@@ -7956,6 +7943,19 @@ internal static class Round {
                                 floatsDiffer = 0;
                             }
                         }
+                    }
+                    // D1975: RULE 3 BEFORE THE PIN ACROSS THE CYCLE. A paragraph
+                    // after one this step relaxed (`relaxed` grew) is not pinned
+                    // yet: the relaxed one's next layout moves it, so the cycle's
+                    // rows are no longer the round map's; one whose cycle comes back
+                    // is pinned then. Fuzz 10783 on the frame path: the paragraph
+                    // after the relaxed one was pinned at once to a member's rows the
+                    // relaxed layout no longer gave, its first line narrowed beside a
+                    // float's rest that ended 7.7pt above it (CSS 2.1 9.5); flow 0
+                    // settled without a pin. A paragraph before the relaxed one is
+                    // pinned as before: its layout does not follow the later one.
+                    if (Port.CellsLen(relaxed) > relaxedIn) {
+                        floatsDiffer = 0;
                     }
                     if (floatsDiffer == 1) {
                         int u = 0;
