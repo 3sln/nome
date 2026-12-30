@@ -7304,3 +7304,183 @@ Gates: run 52815506113 on the branch rebased onto 03f7758e4 (the base): `engine`
 - The whole push's probe takes only a paragraph whose previous sibling ended
   on the page before. A paragraph that is a container's first child (its
   parent starting the page) is not probed.
+
+## 50. Two window-only inequalities: a named string after `<details>` and a paragraph pushed whole (D1996, D1997)
+
+The parking lot's (q)(3) and (d), the two cases a windowed render was
+known to differ from the whole one without a decline. Both were the whole
+render's bugs. (q)(3) is fixed here. (d) was traced here, and D1994 (§49),
+which landed on main while this work was in progress, fixes it: its push
+probe is the fix the trace called for.
+
+### 50.1 (q)(3): seed 41578, a named string after `<details>` (D1996)
+
+`41578 --units 146 --only strings,forms`: the page has `@top-left {
+content: string(chapter, last) }`, `@top-center { content: string(part,
+first-except) }` and `@bottom-left { content: string(sub, start) }`; the
+headings set them. u118 ends with `<details open><summary>s</summary>
+d</details>` (the `forms` feature), on page 18 of 23.
+
+THE WHOLE RENDER WAS WRONG. From page 18 on, every page's top-left said
+`Chapter 139` and its bottom-left `p139`, though chapter 139 is set on
+page 22. The windows were wrong too, but only within the window that
+held the details, where the late nodes are the window's own: at 2-page
+windows page 18 said `Chapter 132`, the last chapter of that window. So
+the windows differed from the whole, and the 1-page windows differed
+from the 2-page ones.
+
+The cause is D1957's (§35.2) in the margin pass. `mg-assigned-scan` and
+`mg-assign-index` put an assignment on the page of "the first box, in box
+order, of a node at or after it in document order", reading node order as
+document order (css-gcpm-3 1.1.1 assigns where the element's box is first
+created, or would have been). `<details>`' user-agent shadow tree
+(`sr-ua-details`, D859) is appended after every element, and its boxes are
+early in rank order. So for every element before those nodes in node
+order, the first box "at or after it" was the details' summary, and its
+assignment went to page 18. `last` then named the document's last
+chapter there and on every page that took that page's exit value.
+
+THE FIX (kin, nome.margin): an element with a placed box of its own is
+assigned on its first box's page, by rank. The walk looks for the
+element's own box first and only then for a later node's. The index
+keeps each element's own least-ranked box and takes the suffix minimum
+only for an element with none (`display: none`, a running element). This
+is D1957's `xp-page-index` reading. The `leads` test (`start`,
+`first-except`) still compares node order; see 50.3.
+
+41578 at 146 units now gives 22 one-page and 15 two-page windows, all
+equal to the whole, and the production route is equal as well. The whole
+render changed, and page 19's `first-except` header is now empty, as it
+should be on the page where `Part 122` is set: the old windows showed
+`1. Part 122` there, because the details' nodes are late in a window too.
+
+Engine rows `D1996 string: an element after a details is assigned on its
+own page`. The walk row has one assignment, because the details' late
+nodes are table candidates too and only `mg-few` (4) or fewer take the
+walk. Its `b` is set five paragraphs after the details, on page 1, so
+page 0's `string(hd)` is empty, where the bug gave `b`. The index row has
+`a` after the details and five `b`s on page 1, so page 0's `string(hd,
+last)` is `a`, where the bug gave `b`. `fuzz-known.txt` gets `fixed 41578 --units 146 --only strings,forms`.
+
+### 50.2 (d): seed 48, a paragraph pushed whole (D1997)
+
+`48 --units 36 --only footnotes,headings,floats,selectors` is A6 with
+footnotes and two float classes. It has 5 pages. EW5's loop at 1-page
+windows lays out `[0,10)` (cut 0, grow), `[0,25)` (cut at u19, the
+carried predecessor of page 3's u20) and `[19,36)`. The 2-page windows
+are `[0,32)` cut at u19, then `[19,36)`. Both last windows differ from the
+whole on page 3 only.
+
+Page 3 holds u29, a 30% `float: left` unit with notes 4 and 5. Beside it
+are u30, then u31: an `h2` and three lines of text at full width. The
+whole puts the heading on page 3 and all of u31's text on page 4. The
+window puts the heading and two lines of the text on page 3 (the first
+narrowed beside the float's last line, the second at full width) and two
+on page 4.
+
+THE TRACE (Go, the frame path's rounds, `next` and the placements):
+
+- Round 0 has no rows. The whole's page 3 starts at u24. The rows that
+  page 3's float gives are u30 `[0,7980]`, the `h2` `[-3659,4321]` and
+  u31's text `[-5902,2078]`. The window's round 0, anchored at u20, gives
+  the same three rows.
+- Round 1 in the whole reads page 1's and page 2's rows from the 160 mm
+  float of u3, and page 3 starts at u19, one unit early. u31's text no
+  longer fits on page 3 and moves to page 4, where no float is, so it
+  gets no rows.
+- Round 2 in the whole starts page 3 at u20 again, as every window does.
+  The text has no rows, so it is laid out at full width: 3 lines. The page
+  holds 2 of them, and 2|1 is refused by `widows: 2` and 1|2 by `orphans:
+  2`, so it is pushed whole again. Its rows are none again, so the round
+  is settled (`next` = `tbands`).
+- The window's round 1 reads the text's round-0 rows, so its first line
+  is narrow: 4 lines, and 2|2 is allowed. It splits, and its placements
+  give its rows `[-7618,362]` back. Settled at round 2.
+
+Both are fixpoints of the same round map: neither pins, relaxes or
+probes. The whole reaches its fixpoint through round 1's transient page
+start, which comes from pages before the window. A window lays its first
+page out from its anchor in every round, so it never sees that start.
+
+THE WINDOW'S LAYOUT IS THE RIGHT ONE. On page 3 the text is beside the
+float's foot, and 2|2 is allowed there (css-break-3 4.4). The whole's
+layout leaves the page's last two lines empty, and it leaves the heading
+alone at the page's foot. The whole's fixpoint holds only because a
+paragraph pushed whole loses the rows of the page it left, so its next
+break is judged at full width. A scratch build that gave u31's text, at
+the whole's round 1, the rows it would have at its place on page 3 (the
+window's `[-7618,362]`) settled at the window's layout, and its whole
+PDF was byte for byte the 1-page windows' PDF.
+
+That is D1967's widow probe (`rd-widow-probes`) extended to a paragraph
+pushed whole, and D1994 (§49, on main from fc4c726c9) built it: a
+paragraph pushed whole by its widows is probed beside the floats it left
+(`rd-push-probe-rows`). On main (3654003bb), 48 at 36 units gives 3
+one-page and 3 two-page windows, equal to the whole, and the full seed 48
+gives 33 and 20, also equal. On 03f7758e4, before D1994, both were
+unequal. With D1994's push probe removed (mutant, 50.4) the `fixed` row
+fails again. No decline is needed. Before D1994 there was no narrow
+decline to build either. At 1-page windows the cut before page 3 is made
+by `[0,25)`, which does not hold u31. No carried state shows the whole's
+transient, and no round keeps the full-width lines that a test in the
+anchored window would need.
+
+`fuzz-known.txt`: the seed row 48 and its `repro` row become `fixed 48
+--units 36 --only footnotes,headings,floats,selectors`.
+
+### 50.3 Mutants, gates, inventory
+
+Each mutant was baked into a snapshot of the branch (on main 3654003bb)
+and run remotely:
+
+| Mutant | Result | Run | What caught it |
+|---|---|---|---|
+| the index's suffix minimum over every element again | RED | 52819974963 | both engine rows `D1996 string:`; the `fixed` row 41578 (go and rust, loop1 and loop2) |
+| the walk's own-box test `>=` again | RED | 52829465607 | law `test-an-assignment-is-on-its-own-box-s-page` on go, rust, csharp |
+| D1994's push probe removed (`npush` 0) | RED | 52824457100 | the `fixed` row 48 and seed 48 of the fixed set (go and rust, loop1 and loop2) |
+
+The walk mutant SURVIVED the engine rows (runs 52819909380 and
+52824088667). A `<details>` makes more late nodes than `mg-few` (4), and
+the late nodes are table candidates (`mg-candidates`: every node made
+after the sparse index), so a document with a details always takes the
+index. The walk keeps D1618's "the same answer" with the index, and the
+law checks it directly. The third mutant is D1994's code, run to show
+that the 48 row discriminates.
+
+GATES. Run 52824469345 on the branch rebased onto 3654003bb passed
+`engine`, `unit`, `identity`, `limits`, `harnesses`, `driver`,
+`bg-stream`, all 8 `eagerwin:--loop` groups and `eagerwin:--fuzz` (the
+fixed set with the `fixed` rows 41578 and 48). The inventory had 1,915
+inputs, all byte-identical on the four hosts, with expect identical
+([summary](data/d1996/inventory-summary.json)). No tracked input sets a
+named string or a running element after a `<details>`.
+
+Locally on the same tree: `bb limits`, `bb unit` (1,958 laws a language),
+`bb api-diff` and `bb eagerwin` passed. The rule is in kin, so all four
+hosts take it from gen/.
+
+### 50.4 The hunt
+
+`eagerwin:--fuzz:--seeds:1000:--from:80000` was run 52830286391 on the
+branch with `unit`, which passed. Of the 1,000 seeds, 206 were windowed,
+794 declined and 99 went through EW2's bytes. There were 0 failures and
+0 known. 20 whole renders reached the rounds limit, all of them at 8.
+They are §36.4's budget class and are not judged.
+
+| Shape | Seeds | Windowed |
+|---|---|---|
+| div | 301 | 103 |
+| ledger | 207 | 0 |
+| main | 87 | 25 |
+| ol | 115 | 28 |
+| p | 85 | 19 |
+| section | 104 | 31 |
+| table | 101 | 0 |
+
+### 50.5 Left
+
+* `mg-assigned`'s `leads` (`start`, `first-except`) still reads a box
+  before the element in node order. A late node's box on the page before
+  the element (a details' summary) does not stop it leading. An element
+  with no box still takes the first box of a later node in node order. Not
+  seen by the fuzz.
