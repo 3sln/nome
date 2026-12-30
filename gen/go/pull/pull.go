@@ -146,9 +146,186 @@ func plHas(b []byte, k int32) int32 {
 	return plHasIn(b, k, 0, port.BlobLen(b), 0)
 }
 
+var plCells [156]int32 = [156]int32{
+	13, 27, 11, 38, 10, 48, 10, 58, 13, 71, 12, 83, 12, 95, 10, 105,
+	15, 120, 12, 132, 17, 149, 2, 151, 2, 153, 3, 102, 105, 114, 115, 116,
+	45, 99, 104, 105, 108, 100, 108, 97, 115, 116, 45, 99, 104, 105, 108, 100,
+	111, 110, 108, 121, 45, 99, 104, 105, 108, 100, 102, 105, 114, 115, 116, 45,
+	111, 102, 45, 116, 121, 112, 101, 108, 97, 115, 116, 45, 111, 102, 45, 116,
+	121, 112, 101, 111, 110, 108, 121, 45, 111, 102, 45, 116, 121, 112, 101, 110,
+	116, 104, 45, 99, 104, 105, 108, 100, 40, 110, 116, 104, 45, 108, 97, 115,
+	116, 45, 99, 104, 105, 108, 100, 40, 110, 116, 104, 45, 111, 102, 45, 116,
+	121, 112, 101, 40, 110, 116, 104, 45, 108, 97, 115, 116, 45, 111, 102, 45,
+	116, 121, 112, 101, 40, 116, 100, 116, 104, 99, 111, 108,
+}
+
+func plLow(ch int32, fold int32) int32 {
+	if (fold == 1) && ((ch >= 65) && (ch <= 90)) {
+		return ch + 32
+	}
+	return ch
+}
+
+func plNameCh(ch int32) int32 {
+	// 1 for a byte that continues a CSS name: a letter, digit, hyphen,
+	// underscore, or any non-ASCII byte.
+	if ((ch >= 97) && (ch <= 122)) || ((ch >= 65) && (ch <= 90)) {
+		return 1
+	}
+	if ((ch >= 48) && (ch <= 57)) || ((ch == 45) || (ch == 95)) {
+		return 1
+	}
+	if ch >= 128 {
+		return 1
+	}
+	return 0
+}
+
+func plSpace(ch int32) int32 {
+	if (ch == 32) || ((ch == 9) || ((ch == 10) || ((ch == 12) || (ch == 13)))) {
+		return 1
+	}
+	return 0
+}
+
+func plCnIn(b []byte, i int32, k int32, to int32, fold int32) int32 {
+	// `pl-match-f` for `pl-cells`' name k.
+	var start int32 = plCells[1+(k*2)]
+	var n int32 = plCells[2+(k*2)]
+	var j int32 = 0
+	if (i + n) > to {
+		return 0
+	}
+	for j < n {
+		if plLow(port.BlobU8(b, i+j), fold) != plCells[start+j] {
+			return 0
+		}
+		j += 1
+	}
+	return n
+}
+
+func plCellArgs(b []byte, from int32, to int32, fold int32) int32 {
+	// 1 when the bytes from `from` to the next `)` are an An+B of
+	// digits, n, signs, white space and the letters of even and odd,
+	// then perhaps ` of ` and a list of names, classes and ids split by
+	// commas (white space only beside a comma or the parenthesis).
+	var p int32 = from
+	var list int32 = 0
+	var seen int32 = 0
+	var last int32 = 0
+	for p < to {
+		var c int32 = plLow(port.BlobU8(b, p), fold)
+		if c == 41 {
+			return 1
+		}
+		if list == 0 {
+			if (c == 111) && (((p + 2) < to) && (plLow(port.BlobU8(b, p+1), fold) == 102)) {
+				if (p == from) || (plSpace(port.BlobU8(b, p-1)) == 0) {
+					return 0
+				}
+				if plSpace(port.BlobU8(b, p+2)) == 0 {
+					return 0
+				}
+				list = 1
+				p += 2
+			} else if (((c >= 48) && (c <= 57)) || (plSpace(c) == 1)) || (((c == 110) || ((c == 43) || (c == 45))) || (((c == 101) || (c == 118)) || ((c == 111) || (c == 100)))) {
+				p += 1
+			} else {
+				return 0
+			}
+		} else if plSpace(c) == 1 {
+			if (seen == 1) && (last != 44) {
+				var q int32 = p
+				for (q < to) && (plSpace(port.BlobU8(b, q)) == 1) {
+					q += 1
+				}
+				if q >= to {
+					return 0
+				}
+				var d int32 = port.BlobU8(b, q)
+				if (d != 44) && (d != 41) {
+					return 0
+				}
+			}
+			p += 1
+		} else if (((c >= 97) && (c <= 122)) || ((c >= 48) && (c <= 57))) || (((c == 45) || (c == 95)) || ((c == 46) || ((c == 35) || (c == 44)))) {
+			seen = 1
+			last = c
+			p += 1
+		} else {
+			return 0
+		}
+	}
+	return 0
+}
+
+func plCellType(b []byte, i int32, from int32, fold int32) int32 {
+	// 1 when the compound ending at the pseudo-class at i is a `td`,
+	// `th` or `col`: back over name bytes, `.`, `#` and `:` to white
+	// space, a combinator, a comma or a brace, and the compound then
+	// starts with that type selector, whole.
+	var j int32 = i - 1
+	for (j >= from) && ((plNameCh(port.BlobU8(b, j)) == 1) || ((port.BlobU8(b, j) == 46) || ((port.BlobU8(b, j) == 35) || (port.BlobU8(b, j) == 58)))) {
+		j -= 1
+	}
+	if j < from {
+		return 0
+	}
+	var c int32 = port.BlobU8(b, j)
+	if (plSpace(c) == 0) && (((c != 62) && (c != 43)) && (((c != 126) && (c != 44)) && ((c != 123) && (c != 125)))) {
+		return 0
+	}
+	var k int32 = 10
+	for k < 13 {
+		var n int32 = plCnIn(b, j+1, k, i, fold)
+		if n > 0 {
+			if ((j + (1 + n)) == i) || (plNameCh(port.BlobU8(b, j+(1+n))) == 0) {
+				return 1
+			}
+		}
+		k += 1
+	}
+	return 0
+}
+
+func plCellPseudo(b []byte, i int32, from int32, to int32, fold int32) int32 {
+	// 1 when the `:first`, `:last`, `:only` or `:nth` at i is a cell's
+	// structural pseudo-class (D1972, above), 0 to refuse.
+	if plCellType(b, i, from, fold) == 0 {
+		return 0
+	}
+	var k int32 = 0
+	for k < 10 {
+		var n int32 = plCnIn(b, i+1, k, to, fold)
+		if n > 0 {
+			if k >= 6 {
+				return plCellArgs(b, i+(1+n), to, fold)
+			}
+			if (i + (1 + n)) == to {
+				return 1
+			}
+			if plNameCh(port.BlobU8(b, i+(1+n))) == 0 {
+				return 1
+			}
+		}
+		k += 1
+	}
+	return 0
+}
+
+func plCellTag(k int32) int32 {
+	// 1 for the tags a cell's structural pseudo-class starts with.
+	if ((k == 17) || (k == 18)) || ((k == 19) || (k == 21)) {
+		return 1
+	}
+	return 0
+}
+
 func plSafeIn(lower []byte, from int32, to int32, fold int32) int32 {
 	// Conservative screen before a replayable trial. Skip the two
-	// parity selectors, whose phase is restored at every cut.
+	// parity selectors, whose phase is restored at every cut, and take
+	// a cell's structural pseudo-class (D1972, `pl-cell-pseudo`).
 	var i int32 = from
 	for i < to {
 		var even int32 = plFoldIn(lower, i, 6, to, fold)
@@ -159,7 +336,9 @@ func plSafeIn(lower []byte, from int32, to int32, fold int32) int32 {
 		} else {
 			for k < plTags[0] {
 				if plFoldIn(lower, i, k, to, fold) > 0 {
-					return 0
+					if (plCellTag(k) == 0) || (plCellPseudo(lower, i, from, to, fold) == 0) {
+						return 0
+					}
 				}
 				k += 1
 			}

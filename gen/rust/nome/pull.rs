@@ -132,9 +132,177 @@ pub(crate) fn pl_has_in(b: &[u8], k: i32, from: i32, to: i32, fold: i32) -> i32 
 pub(crate) fn pl_has(b: &[u8], k: i32) -> i32 {
     return pl_has_in(b, k, 0, crate::port::blob_len(b), 0);
 }
+pub(crate) static PL_CELLS: [i32; 156] = [
+    13, 27, 11, 38, 10, 48, 10, 58, 13, 71, 12, 83, 12, 95, 10, 105,
+    15, 120, 12, 132, 17, 149, 2, 151, 2, 153, 3, 102, 105, 114, 115, 116,
+    45, 99, 104, 105, 108, 100, 108, 97, 115, 116, 45, 99, 104, 105, 108, 100,
+    111, 110, 108, 121, 45, 99, 104, 105, 108, 100, 102, 105, 114, 115, 116, 45,
+    111, 102, 45, 116, 121, 112, 101, 108, 97, 115, 116, 45, 111, 102, 45, 116,
+    121, 112, 101, 111, 110, 108, 121, 45, 111, 102, 45, 116, 121, 112, 101, 110,
+    116, 104, 45, 99, 104, 105, 108, 100, 40, 110, 116, 104, 45, 108, 97, 115,
+    116, 45, 99, 104, 105, 108, 100, 40, 110, 116, 104, 45, 111, 102, 45, 116,
+    121, 112, 101, 40, 110, 116, 104, 45, 108, 97, 115, 116, 45, 111, 102, 45,
+    116, 121, 112, 101, 40, 116, 100, 116, 104, 99, 111, 108
+];
+pub(crate) fn pl_low(ch: i32, fold: i32) -> i32 {
+    if (fold == 1) && ((ch >= 65) && (ch <= 90)) {
+        return ch + 32;
+    }
+    return ch;
+}
+pub(crate) fn pl_name_ch(ch: i32) -> i32 {
+    // 1 for a byte that continues a CSS name: a letter, digit, hyphen,
+    // underscore, or any non-ASCII byte.
+    if ((ch >= 97) && (ch <= 122)) || ((ch >= 65) && (ch <= 90)) {
+        return 1;
+    }
+    if ((ch >= 48) && (ch <= 57)) || ((ch == 45) || (ch == 95)) {
+        return 1;
+    }
+    if ch >= 128 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn pl_space(ch: i32) -> i32 {
+    if (ch == 32) || ((ch == 9) || ((ch == 10) || ((ch == 12) || (ch == 13)))) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn pl_cn_in(b: &[u8], i: i32, k: i32, to: i32, fold: i32) -> i32 {
+    // `pl-match-f` for `pl-cells`' name k.
+    let start: i32 = PL_CELLS[(1 + (k * 2)) as usize];
+    let n: i32 = PL_CELLS[(2 + (k * 2)) as usize];
+    let mut j: i32 = 0;
+    if (i + n) > to {
+        return 0;
+    }
+    while j < n {
+        if pl_low(crate::port::blob_u8(b, i + j), fold) != PL_CELLS[(start + j) as usize] {
+            return 0;
+        }
+        j += 1;
+    }
+    return n;
+}
+pub(crate) fn pl_cell_args(b: &[u8], from: i32, to: i32, fold: i32) -> i32 {
+    // 1 when the bytes from `from` to the next `)` are an An+B of
+    // digits, n, signs, white space and the letters of even and odd,
+    // then perhaps ` of ` and a list of names, classes and ids split by
+    // commas (white space only beside a comma or the parenthesis).
+    let mut p: i32 = from;
+    let mut list: i32 = 0;
+    let mut seen: i32 = 0;
+    let mut last: i32 = 0;
+    while p < to {
+        let c: i32 = pl_low(crate::port::blob_u8(b, p), fold);
+        if c == 41 {
+            return 1;
+        }
+        if list == 0 {
+            if (c == 111) && (((p + 2) < to) && (pl_low(crate::port::blob_u8(b, p + 1), fold) == 102)) {
+                if (p == from) || (pl_space(crate::port::blob_u8(b, p - 1)) == 0) {
+                    return 0;
+                }
+                if pl_space(crate::port::blob_u8(b, p + 2)) == 0 {
+                    return 0;
+                }
+                list = 1;
+                p += 2;
+            } else if (((c >= 48) && (c <= 57)) || (pl_space(c) == 1)) || (((c == 110) || ((c == 43) || (c == 45))) || (((c == 101) || (c == 118)) || ((c == 111) || (c == 100)))) {
+                p += 1;
+            } else {
+                return 0;
+            }
+        } else if pl_space(c) == 1 {
+            if (seen == 1) && (last != 44) {
+                let mut q: i32 = p;
+                while (q < to) && (pl_space(crate::port::blob_u8(b, q)) == 1) {
+                    q += 1;
+                }
+                if q >= to {
+                    return 0;
+                }
+                let d: i32 = crate::port::blob_u8(b, q);
+                if (d != 44) && (d != 41) {
+                    return 0;
+                }
+            }
+            p += 1;
+        } else if (((c >= 97) && (c <= 122)) || ((c >= 48) && (c <= 57))) || (((c == 45) || (c == 95)) || ((c == 46) || ((c == 35) || (c == 44)))) {
+            seen = 1;
+            last = c;
+            p += 1;
+        } else {
+            return 0;
+        }
+    }
+    return 0;
+}
+pub(crate) fn pl_cell_type(b: &[u8], i: i32, from: i32, fold: i32) -> i32 {
+    // 1 when the compound ending at the pseudo-class at i is a `td`,
+    // `th` or `col`: back over name bytes, `.`, `#` and `:` to white
+    // space, a combinator, a comma or a brace, and the compound then
+    // starts with that type selector, whole.
+    let mut j: i32 = i - 1;
+    while (j >= from) && ((pl_name_ch(crate::port::blob_u8(b, j)) == 1) || ((crate::port::blob_u8(b, j) == 46) || ((crate::port::blob_u8(b, j) == 35) || (crate::port::blob_u8(b, j) == 58)))) {
+        j -= 1;
+    }
+    if j < from {
+        return 0;
+    }
+    let c: i32 = crate::port::blob_u8(b, j);
+    if (pl_space(c) == 0) && (((c != 62) && (c != 43)) && (((c != 126) && (c != 44)) && ((c != 123) && (c != 125)))) {
+        return 0;
+    }
+    let mut k: i32 = 10;
+    while k < 13 {
+        let n: i32 = pl_cn_in(b, j + 1, k, i, fold);
+        if n > 0 {
+            if ((j + (1 + n)) == i) || (pl_name_ch(crate::port::blob_u8(b, j + (1 + n))) == 0) {
+                return 1;
+            }
+        }
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn pl_cell_pseudo(b: &[u8], i: i32, from: i32, to: i32, fold: i32) -> i32 {
+    // 1 when the `:first`, `:last`, `:only` or `:nth` at i is a cell's
+    // structural pseudo-class (D1972, above), 0 to refuse.
+    if pl_cell_type(b, i, from, fold) == 0 {
+        return 0;
+    }
+    let mut k: i32 = 0;
+    while k < 10 {
+        let n: i32 = pl_cn_in(b, i + 1, k, to, fold);
+        if n > 0 {
+            if k >= 6 {
+                return pl_cell_args(b, i + (1 + n), to, fold);
+            }
+            if (i + (1 + n)) == to {
+                return 1;
+            }
+            if pl_name_ch(crate::port::blob_u8(b, i + (1 + n))) == 0 {
+                return 1;
+            }
+        }
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn pl_cell_tag(k: i32) -> i32 {
+    // 1 for the tags a cell's structural pseudo-class starts with.
+    if ((k == 17) || (k == 18)) || ((k == 19) || (k == 21)) {
+        return 1;
+    }
+    return 0;
+}
 pub(crate) fn pl_safe_in(lower: &[u8], from: i32, to: i32, fold: i32) -> i32 {
     // Conservative screen before a replayable trial. Skip the two
-    // parity selectors, whose phase is restored at every cut.
+    // parity selectors, whose phase is restored at every cut, and take
+    // a cell's structural pseudo-class (D1972, `pl-cell-pseudo`).
     let mut i: i32 = from;
     while i < to {
         let even: i32 = pl_fold_in(lower, i, 6, to, fold);
@@ -145,7 +313,9 @@ pub(crate) fn pl_safe_in(lower: &[u8], from: i32, to: i32, fold: i32) -> i32 {
         } else {
             while k < PL_TAGS[(0) as usize] {
                 if pl_fold_in(lower, i, k, to, fold) > 0 {
-                    return 0;
+                    if (pl_cell_tag(k) == 0) || (pl_cell_pseudo(lower, i, from, to, fold) == 0) {
+                        return 0;
+                    }
                 }
                 k += 1;
             }

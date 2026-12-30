@@ -122,9 +122,177 @@ internal static class Pull {
     internal static int PlHas(byte[] b, int k) {
         return PlHasIn(b, k, 0, Port.BlobLen(b), 0);
     }
+    internal static readonly int[] PlCells = new int[] {
+        13, 27, 11, 38, 10, 48, 10, 58, 13, 71, 12, 83, 12, 95, 10, 105,
+        15, 120, 12, 132, 17, 149, 2, 151, 2, 153, 3, 102, 105, 114, 115, 116,
+        45, 99, 104, 105, 108, 100, 108, 97, 115, 116, 45, 99, 104, 105, 108, 100,
+        111, 110, 108, 121, 45, 99, 104, 105, 108, 100, 102, 105, 114, 115, 116, 45,
+        111, 102, 45, 116, 121, 112, 101, 108, 97, 115, 116, 45, 111, 102, 45, 116,
+        121, 112, 101, 111, 110, 108, 121, 45, 111, 102, 45, 116, 121, 112, 101, 110,
+        116, 104, 45, 99, 104, 105, 108, 100, 40, 110, 116, 104, 45, 108, 97, 115,
+        116, 45, 99, 104, 105, 108, 100, 40, 110, 116, 104, 45, 111, 102, 45, 116,
+        121, 112, 101, 40, 110, 116, 104, 45, 108, 97, 115, 116, 45, 111, 102, 45,
+        116, 121, 112, 101, 40, 116, 100, 116, 104, 99, 111, 108
+    };
+    internal static int PlLow(int ch, int fold) {
+        if ((fold == 1) && ((ch >= 65) && (ch <= 90))) {
+            return ch + 32;
+        }
+        return ch;
+    }
+    internal static int PlNameCh(int ch) {
+        // 1 for a byte that continues a CSS name: a letter, digit, hyphen,
+        // underscore, or any non-ASCII byte.
+        if (((ch >= 97) && (ch <= 122)) || ((ch >= 65) && (ch <= 90))) {
+            return 1;
+        }
+        if (((ch >= 48) && (ch <= 57)) || ((ch == 45) || (ch == 95))) {
+            return 1;
+        }
+        if (ch >= 128) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int PlSpace(int ch) {
+        if ((ch == 32) || ((ch == 9) || ((ch == 10) || ((ch == 12) || (ch == 13))))) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int PlCnIn(byte[] b, int i, int k, int to, int fold) {
+        // `pl-match-f` for `pl-cells`' name k.
+        int start = PlCells[1 + (k * 2)];
+        int n = PlCells[2 + (k * 2)];
+        int j = 0;
+        if ((i + n) > to) {
+            return 0;
+        }
+        while (j < n) {
+            if (PlLow(Port.BlobU8(b, i + j), fold) != PlCells[start + j]) {
+                return 0;
+            }
+            j += 1;
+        }
+        return n;
+    }
+    internal static int PlCellArgs(byte[] b, int from, int to, int fold) {
+        // 1 when the bytes from `from` to the next `)` are an An+B of
+        // digits, n, signs, white space and the letters of even and odd,
+        // then perhaps ` of ` and a list of names, classes and ids split by
+        // commas (white space only beside a comma or the parenthesis).
+        int p = from;
+        int list = 0;
+        int seen = 0;
+        int last = 0;
+        while (p < to) {
+            int c = PlLow(Port.BlobU8(b, p), fold);
+            if (c == 41) {
+                return 1;
+            }
+            if (list == 0) {
+                if ((c == 111) && (((p + 2) < to) && (PlLow(Port.BlobU8(b, p + 1), fold) == 102))) {
+                    if ((p == from) || (PlSpace(Port.BlobU8(b, p - 1)) == 0)) {
+                        return 0;
+                    }
+                    if (PlSpace(Port.BlobU8(b, p + 2)) == 0) {
+                        return 0;
+                    }
+                    list = 1;
+                    p += 2;
+                } else if ((((c >= 48) && (c <= 57)) || (PlSpace(c) == 1)) || (((c == 110) || ((c == 43) || (c == 45))) || (((c == 101) || (c == 118)) || ((c == 111) || (c == 100))))) {
+                    p += 1;
+                } else {
+                    return 0;
+                }
+            } else if (PlSpace(c) == 1) {
+                if ((seen == 1) && (last != 44)) {
+                    int q = p;
+                    while ((q < to) && (PlSpace(Port.BlobU8(b, q)) == 1)) {
+                        q += 1;
+                    }
+                    if (q >= to) {
+                        return 0;
+                    }
+                    int d = Port.BlobU8(b, q);
+                    if ((d != 44) && (d != 41)) {
+                        return 0;
+                    }
+                }
+                p += 1;
+            } else if ((((c >= 97) && (c <= 122)) || ((c >= 48) && (c <= 57))) || (((c == 45) || (c == 95)) || ((c == 46) || ((c == 35) || (c == 44))))) {
+                seen = 1;
+                last = c;
+                p += 1;
+            } else {
+                return 0;
+            }
+        }
+        return 0;
+    }
+    internal static int PlCellType(byte[] b, int i, int from, int fold) {
+        // 1 when the compound ending at the pseudo-class at i is a `td`,
+        // `th` or `col`: back over name bytes, `.`, `#` and `:` to white
+        // space, a combinator, a comma or a brace, and the compound then
+        // starts with that type selector, whole.
+        int j = i - 1;
+        while ((j >= from) && ((PlNameCh(Port.BlobU8(b, j)) == 1) || ((Port.BlobU8(b, j) == 46) || ((Port.BlobU8(b, j) == 35) || (Port.BlobU8(b, j) == 58))))) {
+            j -= 1;
+        }
+        if (j < from) {
+            return 0;
+        }
+        int c = Port.BlobU8(b, j);
+        if ((PlSpace(c) == 0) && (((c != 62) && (c != 43)) && (((c != 126) && (c != 44)) && ((c != 123) && (c != 125))))) {
+            return 0;
+        }
+        int k = 10;
+        while (k < 13) {
+            int n = PlCnIn(b, j + 1, k, i, fold);
+            if (n > 0) {
+                if (((j + (1 + n)) == i) || (PlNameCh(Port.BlobU8(b, j + (1 + n))) == 0)) {
+                    return 1;
+                }
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    internal static int PlCellPseudo(byte[] b, int i, int from, int to, int fold) {
+        // 1 when the `:first`, `:last`, `:only` or `:nth` at i is a cell's
+        // structural pseudo-class (D1972, above), 0 to refuse.
+        if (PlCellType(b, i, from, fold) == 0) {
+            return 0;
+        }
+        int k = 0;
+        while (k < 10) {
+            int n = PlCnIn(b, i + 1, k, to, fold);
+            if (n > 0) {
+                if (k >= 6) {
+                    return PlCellArgs(b, i + (1 + n), to, fold);
+                }
+                if ((i + (1 + n)) == to) {
+                    return 1;
+                }
+                if (PlNameCh(Port.BlobU8(b, i + (1 + n))) == 0) {
+                    return 1;
+                }
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    internal static int PlCellTag(int k) {
+        // 1 for the tags a cell's structural pseudo-class starts with.
+        if (((k == 17) || (k == 18)) || ((k == 19) || (k == 21))) {
+            return 1;
+        }
+        return 0;
+    }
     internal static int PlSafeIn(byte[] lower, int from, int to, int fold) {
         // Conservative screen before a replayable trial. Skip the two
-        // parity selectors, whose phase is restored at every cut.
+        // parity selectors, whose phase is restored at every cut, and take
+        // a cell's structural pseudo-class (D1972, `pl-cell-pseudo`).
         int i = from;
         while (i < to) {
             int even = PlFoldIn(lower, i, 6, to, fold);
@@ -135,7 +303,9 @@ internal static class Pull {
             } else {
                 while (k < PlTags[0]) {
                     if (PlFoldIn(lower, i, k, to, fold) > 0) {
-                        return 0;
+                        if ((PlCellTag(k) == 0) || (PlCellPseudo(lower, i, from, to, fold) == 0)) {
+                            return 0;
+                        }
                     }
                     k += 1;
                 }

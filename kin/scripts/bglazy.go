@@ -845,6 +845,32 @@ func eagerOracle() {
 			}
 			fmt.Printf("  ok eager %s named strings: the held pages and the count pass (%d windows counted) refuse, the whole path renders\n", name, counts)
 		}
+		if strings.Contains(name, "l200-auto") {
+			// D1972: A CELL'S STRUCTURAL PSEUDO-CLASS WINDOWS, A ROW'S DOES
+			// NOT. EW2's screen takes `td:nth-child(N)` and its kin (a cell's
+			// place in its row is the same in every window) and still refuses
+			// `tr:nth-child(3)`: a window's rows are a run behind one or two
+			// carried rows, so its third row is not the document's. The cell
+			// rules colour a column and the last cell red; forced windowed
+			// (>= 2 writes) = whole. The row rule colours the third body row
+			// red; it renders whole, no window written, = whole.
+			for _, v := range []struct{ tag, rule string }{
+				{"cell", "tbody td:nth-child(11), td:last-child, td:first-child + td { color: #b00020; }"},
+				{"row", "tbody tr:nth-child(3) td { color: #b00020; }"},
+			} {
+				vsrc := strings.Replace(src, "td.n { color: #b00020; }", "td.n { color: #b00020; }\n"+v.rule, 1)
+				if vsrc == src {
+					panic("eager " + name + ": the " + v.tag + " variant did not apply")
+				}
+				ref, _ := render(vsrc, "1000000")
+				got, w := render(vsrc, "0")
+				if !bytes.Equal(got, ref) || (v.tag == "cell") != (w >= 2) || (v.tag == "row" && w != 0) {
+					panic(fmt.Sprintf("eager %s %s rule: %d windows written, %d vs %d bytes; want %s", name, v.tag, w, len(got), len(ref),
+						map[string]string{"cell": "windowed = whole", "row": "no window, = whole"}[v.tag]))
+				}
+				fmt.Printf("  ok eager %s %s rule %q: %d windows written, = whole\n", name, v.tag, v.rule, w)
+			}
+		}
 		if want != "-" {
 			continue
 		}

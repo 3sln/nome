@@ -85,16 +85,146 @@
 (defn ^I32 pl-has [^Blob b ^I32 k]
   (return (pl-has-in b k 0 (blob-len b) 0)))
 
+;; D1972: A CELL'S STRUCTURAL PSEUDO-CLASS. A window is head + rows + tail,
+;; each row's bytes as they are, so a cell's place among its row's cells is the
+;; same in every window as in the whole document; a row's place in its row
+;; group is not (a window holds a run of rows behind one or two carried ones).
+;; So `:first-child`, `:last-child`, `:only-child`, their `-of-type` forms and
+;; `:nth-child()`, `:nth-last-child()`, `:nth-of-type()`, `:nth-last-of-type()`
+;; are taken where the compound they sit in is a `td`, `th` or `col` (a
+;; `col`'s place in its `colgroup`, in the head, is fixed too), written as
+;; that type selector and then only classes, ids and pseudo-classes, the
+;; compound starting after white space, a combinator, a comma or a brace. An
+;; `of S` list is taken when S is compounds of names, classes and ids only,
+;; split by commas: it is matched against the cell's siblings, which are
+;; cells. Everything else that `:first`, `:last`, `:only` or `:nth` starts
+;; still refuses: a row's (`tr:nth-child(3) td`), a bare one (`tbody >
+;; :nth-child(2)`, which is a row's), a class's (`.x:first-child`, as a row
+;; may carry the class), one inside a functional pseudo-class (`td:not(
+;; :first-child)`), a legacy `:first-letter`. `:nth-child(even)` and `(odd)`
+;; are taken in any compound, a row's too (`pl-advance` drops an even number
+;; of rows at every cut, so a row's parity in its window is its parity in the
+;; document).
+(defdata pl-cells
+  :emitter nome.lang/phrases
+  :data ["first-child" "last-child" "only-child" "first-of-type" "last-of-type"
+         "only-of-type" "nth-child(" "nth-last-child(" "nth-of-type(" "nth-last-of-type("
+         "td" "th" "col"]
+  :accessors {^I32 pl-cn [^I32 ignored ^I32 i]})
+
+(defn ^I32 pl-low [^I32 ch ^I32 fold]
+  (if (and (== fold 1) (and (>= ch 65) (<= ch 90))) (return (+ ch 32)))
+  (return ch))
+
+(defn ^I32 pl-name-ch [^I32 ch]
+  (comment "1 for a byte that continues a CSS name: a letter, digit, hyphen,")
+  (comment "underscore, or any non-ASCII byte.")
+  (if (or (and (>= ch 97) (<= ch 122)) (and (>= ch 65) (<= ch 90))) (return 1))
+  (if (or (and (>= ch 48) (<= ch 57)) (or (== ch 45) (== ch 95))) (return 1))
+  (if (>= ch 128) (return 1))
+  (return 0))
+
+(defn ^I32 pl-space [^I32 ch]
+  (if (or (== ch 32) (or (== ch 9) (or (== ch 10) (or (== ch 12) (== ch 13))))) (return 1))
+  (return 0))
+
+(defn ^I32 pl-cn-in [^Blob b ^I32 i ^I32 k ^I32 to ^I32 fold]
+  (comment "`pl-match-f` for `pl-cells`' name k.")
+  (let [^I32 start (pl-cn 0 (+ 1 (* k 2))) ^I32 n (pl-cn 0 (+ 2 (* k 2))) ^:mut ^I32 j 0]
+    (if (> (+ i n) to) (return 0))
+    (while (< j n)
+      (do (if (!= (pl-low (blob-u8 b (+ i j)) fold) (pl-cn 0 (+ start j))) (return 0))
+          (set j (+ j 1))))
+    (return n)))
+
+(defn ^I32 pl-cell-args [^Blob b ^I32 from ^I32 to ^I32 fold]
+  (comment "1 when the bytes from `from` to the next `)` are an An+B of")
+  (comment "digits, n, signs, white space and the letters of even and odd,")
+  (comment "then perhaps ` of ` and a list of names, classes and ids split by")
+  (comment "commas (white space only beside a comma or the parenthesis).")
+  (let [^:mut ^I32 p from ^:mut ^I32 list 0 ^:mut ^I32 seen 0 ^:mut ^I32 last 0]
+    (while (< p to)
+      (let [^I32 c (pl-low (blob-u8 b p) fold)]
+        (if (== c 41) (return 1))
+        (if (== list 0)
+          (if (and (== c 111) (and (< (+ p 2) to) (== (pl-low (blob-u8 b (+ p 1)) fold) 102)))
+            (do (if (or (== p from) (== (pl-space (blob-u8 b (- p 1))) 0)) (return 0))
+                (if (== (pl-space (blob-u8 b (+ p 2))) 0) (return 0))
+                (set list 1)
+                (set p (+ p 2)))
+            (if (or (or (and (>= c 48) (<= c 57)) (== (pl-space c) 1))
+                    (or (or (== c 110) (or (== c 43) (== c 45)))
+                        (or (or (== c 101) (== c 118)) (or (== c 111) (== c 100)))))
+              (set p (+ p 1))
+              (return 0)))
+          (if (== (pl-space c) 1)
+            (do (if (and (== seen 1) (!= last 44))
+                  (let [^:mut ^I32 q p]
+                    (while (and (< q to) (== (pl-space (blob-u8 b q)) 1)) (set q (+ q 1)))
+                    (if (>= q to) (return 0))
+                    (let [^I32 d (blob-u8 b q)]
+                      (if (and (!= d 44) (!= d 41)) (return 0)))))
+                (set p (+ p 1)))
+            (if (or (or (and (>= c 97) (<= c 122)) (and (>= c 48) (<= c 57)))
+                    (or (or (== c 45) (== c 95)) (or (== c 46) (or (== c 35) (== c 44)))))
+              (do (set seen 1) (set last c) (set p (+ p 1)))
+              (return 0))))))
+    (return 0)))
+
+(defn ^I32 pl-cell-type [^Blob b ^I32 i ^I32 from ^I32 fold]
+  (comment "1 when the compound ending at the pseudo-class at i is a `td`,")
+  (comment "`th` or `col`: back over name bytes, `.`, `#` and `:` to white")
+  (comment "space, a combinator, a comma or a brace, and the compound then")
+  (comment "starts with that type selector, whole.")
+  (let [^:mut ^I32 j (- i 1)]
+    (while (and (>= j from)
+                (or (== (pl-name-ch (blob-u8 b j)) 1)
+                    (or (== (blob-u8 b j) 46) (or (== (blob-u8 b j) 35) (== (blob-u8 b j) 58)))))
+      (set j (- j 1)))
+    (if (< j from) (return 0))
+    (let [^I32 c (blob-u8 b j)]
+      (if (and (== (pl-space c) 0)
+               (and (and (!= c 62) (!= c 43)) (and (and (!= c 126) (!= c 44)) (and (!= c 123) (!= c 125)))))
+        (return 0)))
+    (let [^:mut ^I32 k 10]
+      (while (< k 13)
+        (let [^I32 n (pl-cn-in b (+ j 1) k i fold)]
+          (if (> n 0)
+            (if (or (== (+ j (+ 1 n)) i) (== (pl-name-ch (blob-u8 b (+ j (+ 1 n)))) 0)) (return 1)))
+          (set k (+ k 1)))))
+    (return 0)))
+
+(defn ^I32 pl-cell-pseudo [^Blob b ^I32 i ^I32 from ^I32 to ^I32 fold]
+  (comment "1 when the `:first`, `:last`, `:only` or `:nth` at i is a cell's")
+  (comment "structural pseudo-class (D1972, above), 0 to refuse.")
+  (if (== (pl-cell-type b i from fold) 0) (return 0))
+  (let [^:mut ^I32 k 0]
+    (while (< k 10)
+      (let [^I32 n (pl-cn-in b (+ i 1) k to fold)]
+        (if (> n 0)
+          (do (if (>= k 6) (return (pl-cell-args b (+ i (+ 1 n)) to fold)))
+              (if (== (+ i (+ 1 n)) to) (return 1))
+              (if (== (pl-name-ch (blob-u8 b (+ i (+ 1 n)))) 0) (return 1))))
+        (set k (+ k 1)))))
+  (return 0))
+
+(defn ^I32 pl-cell-tag [^I32 k]
+  (comment "1 for the tags a cell's structural pseudo-class starts with.")
+  (if (or (or (== k 17) (== k 18)) (or (== k 19) (== k 21))) (return 1))
+  (return 0))
+
 (defn ^I32 pl-safe-in [^Blob lower ^I32 from ^I32 to ^I32 fold]
   (comment "Conservative screen before a replayable trial. Skip the two")
-  (comment "parity selectors, whose phase is restored at every cut.")
+  (comment "parity selectors, whose phase is restored at every cut, and take")
+  (comment "a cell's structural pseudo-class (D1972, `pl-cell-pseudo`).")
   (let [^:mut ^I32 i from]
     (while (< i to)
       (let [^I32 even (pl-fold-in lower i 6 to fold) ^I32 odd (pl-fold-in lower i 7 to fold) ^:mut ^I32 k 9]
         (if (> (+ even odd) 0)
           (set i (+ i (+ even odd)))
           (do (while (< k (pl-at 0 0))
-                (do (if (> (pl-fold-in lower i k to fold) 0) (return 0))
+                (do (if (> (pl-fold-in lower i k to fold) 0)
+                      (if (or (== (pl-cell-tag k) 0) (== (pl-cell-pseudo lower i from to fold) 0)) (return 0)))
                     (set k (+ k 1))))
               (set i (+ i 1)))))))
   (return 1))

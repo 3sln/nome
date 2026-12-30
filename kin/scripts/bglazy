@@ -106,6 +106,10 @@ eager="$eager,$work/eager/l200-dsd.html:+"
 # and the four hosts' below: the 3,000-row ledger in a shadow root, the
 # `dsd` form beside the three width forms.
 python3 bench/stress/financial.py --rows 3000 --shadow dsd -o "$work/eager/l3000-dsd.html"
+# D1972: and a row's structural pseudo-class, which EW2's screen still
+# refuses (a window renumbers its rows): `tr:nth-child(3)`. (`declared` carries
+# a `td:nth-child(N)` width for every amount column, which it takes.)
+python3 bench/stress/financial.py --rows 3000 --css 'tbody tr:nth-child(3) td { color: #b00020; }' -o "$work/eager/l3000-trnth.html"
 git ls-files 'test/*.html' | sed "s|^|$repo/|" > "$work/tracked.txt"
 # --- the Go arm: Render against the staged path, and the reports --------------
 mkdir -p "$work/go"
@@ -236,6 +240,36 @@ for widths in auto fixed declared dsd; do
   fi
  done
 done
+# D1972: THE ROW RULE DECLINES IN FOUR HOSTS. `tr:nth-child(3)` keeps the
+# whole path: at `eager-window-pages` 0 under the `nodes` bound the render
+# breaches it (no window), and without the bound it is the whole render.
+ecases=$((ecases+1))
+bad=""
+f="$work/eager/l3000-trnth.html"
+for a in go rust csharp java; do
+  bin="$drv/driver-$a"; [ "$a" = java ] && bin="$drv/render-java"
+  [ -x "$bin" ] || { echo "  SKIP eager trnth: no $a driver"; continue; }
+  if NOME_LIMIT_NODES=70000 NOME_SETTING_EAGER_WINDOW_PAGES=0 NOME_RENDER_LAZY=1 \
+       "$nome_cap" 900 "$bin" --stage=render "$f" > /dev/null 2> "$work/eager/trnth.$a.bound.err"; then
+    bad="$bad $a-windowed-under-the-bound"
+  elif ! grep -q "nodes" "$work/eager/trnth.$a.bound.err"; then
+    bad="$bad $a-not-a-nodes-breach"
+  fi
+  NOME_SETTING_EAGER_WINDOW_PAGES=0 NOME_RENDER_LAZY=1 \
+    "$nome_cap" 900 "$bin" --stage=render "$f" > "$work/eager/trnth.$a.win" 2> "$work/eager/trnth.$a.win.err" \
+    || bad="$bad $a-refused"
+  NOME_SETTING_EAGER_WINDOW_PAGES=1000000 NOME_RENDER_LAZY=1 \
+    "$nome_cap" 900 "$bin" --stage=render "$f" > "$work/eager/trnth.$a.whole" 2> "$work/eager/trnth.$a.whole.err" \
+    || bad="$bad $a-whole-refused"
+  cmp -s "$work/eager/trnth.$a.win" "$work/eager/trnth.$a.whole" || bad="$bad $a-not-whole"
+  cmp -s "$work/eager/trnth.$a.win" "$work/eager/trnth.go.win" || bad="$bad $a-not-go"
+done
+if [ -n "$bad" ]; then
+  echo "  FAIL eager trnth:$bad"
+else
+  eok=$((eok+1))
+  echo "  ok   eager trnth: four hosts, tr:nth-child(3) keeps the whole path (a nodes breach at threshold 0), = whole, every host the Go driver's"
+fi
 echo "  bglazy eager four hosts: $eok of $ecases"
 [ "$eok" = "$ecases" ] || fails=$((fails+1))
 

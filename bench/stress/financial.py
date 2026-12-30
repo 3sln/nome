@@ -188,14 +188,16 @@ th.d, td.d { width: 25mm; }
 # sheet's sans-serif, which nome draws in Arimo (Arial's metrics, the
 # advances below in 1/2048 em; Helvetica's and Liberation Sans' digits are
 # the same 0.556 em). Three rules, each a no-op where the figures already fit:
-#   * the amount columns share one width, 17mm or their widest body or
-#     subtotal figure rounded up to 0.5mm (only Var %, a ratio unbounded where
-#     the prior year is near zero, passes 17mm: 18.5mm at --pages 100000). One
-#     width, because a rule for one column needs `td:nth-child(N)`, and the
-#     eager windows' screen (`pl-tags` in kin/pull.kin) takes a document with
-#     no `:nth` but `:nth-child(even)`/`(odd)`;
+#   * each amount column's width is 17mm or its widest body or subtotal
+#     figure rounded up to 0.5mm (only Var %, a ratio unbounded where the
+#     prior year is near zero, passes 17mm: 18.5mm at --pages 100000), set by
+#     a `th:nth-child(N), td:nth-child(N)` rule for every amount column, even
+#     where it is 17mm. D1972: before it the ten shared one width, because the
+#     eager windows' screen (`pl-tags` in kin/pull.kin) took no `:nth` but
+#     `:nth-child(even)`/`(odd)`; it now takes a cell's structural
+#     pseudo-classes, and the rules keep that taken in every declared ledger;
 #   * the Total row's font is the largest tenth of a point at or under 7.5pt
-#     at which every total fits that width. Wider columns cannot hold the
+#     at which every total fits its column. Wider columns cannot hold the
 #     totals instead: at --pages 100000 the 13-digit totals at 7.5pt would
 #     make the table ~298mm against A4 landscape's 273mm;
 #   * a cell's side padding (1.4mm) gives up what the page then lacks, to
@@ -212,20 +214,23 @@ def figure_mm(text, pt=FONT_PT):
 
 
 def declared_css(ledgers, size='A4'):
-    """DECLARED_CSS, its amount width, Total row font and padding fitted to `ledgers`' figures."""
-    width, totals = AMOUNT_MM, 0.0
+    """DECLARED_CSS, its amount widths, Total row font and padding fitted to `ledgers`' figures."""
+    widths, pt = [AMOUNT_MM] * len(AMOUNTS), FONT_PT
     for ledger in ledgers:
-        width = max([width] + [-(-figure_mm(w) * 2 // 1) / 2 for w in ledger.widest()])   # up to 0.5mm
-        totals = max([totals] + [figure_mm(t) for t in list(amount_fields(ledger.totals()))[0::2]])
-    pt = FONT_PT if totals <= width else int(FONT_PT * width / totals * 10) / 10
-    room = CONTENT_MM[size] - 1 - FIXED_COLUMNS_MM - width * len(AMOUNTS)
+        widths = [max(w, -(-figure_mm(f) * 2 // 1) / 2) for w, f in zip(widths, ledger.widest())]   # up to 0.5mm
+    for ledger in ledgers:
+        for w, t in zip(widths, list(amount_fields(ledger.totals()))[0::2]):
+            if figure_mm(t) > w:
+                pt = min(pt, int(FONT_PT * w / figure_mm(t) * 10) / 10)
+    room = CONTENT_MM[size] - 1 - FIXED_COLUMNS_MM - sum(widths)
     side = SIDE_MM if room >= 2 * SIDE_MM * CELLS else int(room / (2 * CELLS) * 10) / 10
-    css = DECLARED_CSS if width == AMOUNT_MM else DECLARED_CSS.replace('17mm', '%gmm' % width, 1)
+    css = DECLARED_CSS + ''.join('th:nth-child(%d), td:nth-child(%d) { width: %gmm; }\n' % (4 + i, 4 + i, w)
+                                 for i, w in enumerate(widths))
     if side < SIDE_MM:
         css += 'th, td { padding-left: %gmm; padding-right: %gmm; }\n' % (side, side)
     if pt < FONT_PT:
         css += 'tfoot td { font-size: %gpt; }\n' % pt
-    table_mm = FIXED_COLUMNS_MM + width * len(AMOUNTS) + 2 * side * CELLS
+    table_mm = FIXED_COLUMNS_MM + sum(widths) + 2 * side * CELLS
     if side < 0.5 or table_mm > CONTENT_MM[size]:
         print('financial.py: the declared widths make a %.1fmm table with %.1fmm padding, against %s landscape\'s %.1fmm'
               % (table_mm, side, size, CONTENT_MM[size]), file=sys.stderr)
@@ -316,7 +321,7 @@ HOST_CSS = 'x-ledger { display: block; }\n'
 
 
 def document(rows, variant='single', size='A4', seed=1607, table_rows=500, shadow='none', generator=False,
-             widths='auto'):
+             widths='auto', extra_css=''):
     """The document, and with --shadow the ledger's shadow markup (else None)."""
     rng = random.Random(seed)
     ledgers = []   # D1950: the declared widths fit the tables' figures, so the sheet waits for them
@@ -355,7 +360,7 @@ def document(rows, variant='single', size='A4', seed=1607, table_rows=500, shado
     if shadow != 'none' or generator:
         css = css[:css.index('table {')] + HOST_CSS
     else:
-        css += widths_css(widths, ledgers, size)
+        css += widths_css(widths, ledgers, size) + extra_css
     parts[1] = '<style>%s</style></head><body>' % css
     if shadow == 'none':
         parts.append('</body></html>\n')
@@ -363,7 +368,7 @@ def document(rows, variant='single', size='A4', seed=1607, table_rows=500, shado
     # single/split: the heading and its lead stay outside (parts[3]); sections:
     # its headings go in with the tables (string-set reads the flat tree).
     keep = 4 if variant in ('single', 'split') else 3
-    inner = '<style>%s</style>' % (TABLE_RULES + widths_css(widths, ledgers, size)) + ''.join(parts[keep:])
+    inner = '<style>%s</style>' % (TABLE_RULES + widths_css(widths, ledgers, size) + extra_css) + ''.join(parts[keep:])
     outer = parts[:keep]
     if shadow == 'dsd':
         outer.append('<x-ledger><template shadowrootmode="open">%s</template></x-ledger>' % inner)
@@ -402,6 +407,7 @@ def main():
                     help="the tables in one <x-ledger> host's shadow tree (BG2b)")
     ap.add_argument('--widths', choices=['auto', 'fixed', 'declared'], default='auto',
                     help='column widths known before the first row (BG3b 4a): a fixed table, or every column declared')
+    ap.add_argument('--css', default='', help='rules added after the table rules (D1972: the eager screen fixtures)')
     ap.add_argument('-o', '--output')
     ap.add_argument('--generator-dir', type=Path, help='write the single-table generator fixture here')
     a = ap.parse_args()
@@ -416,7 +422,8 @@ def main():
             ap.error('--generator-dir requires the single-table variant and supplies its own HTML output')
         generator_fixture(a.generator_dir, rows, a.size, a.seed, a.widths)
         return
-    html, inner = document(rows, a.variant, a.size, a.seed, a.table_rows, a.shadow, widths=a.widths)
+    html, inner = document(rows, a.variant, a.size, a.seed, a.table_rows, a.shadow, widths=a.widths,
+                           extra_css=a.css + '\n' if a.css else '')
     if a.shadow == 'expander' and not a.output:
         raise SystemExit('--shadow expander writes <output>.shadow.html: give -o')
     if a.output:
