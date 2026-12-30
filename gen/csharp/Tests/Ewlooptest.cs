@@ -1434,7 +1434,7 @@ public static class Ewlooptest {
         Port.Cells state = Port.NewCells();
         Port.Cells pgc = Port.NewCells();
         FwResident(rn, 24);
-        Port.AssertEq(Pageref.XpFwdOpen(fwd, fids, rn, Port.NewCells(), Port.NewCells(), 0, -1), 24, "a cell a resident node");
+        Port.AssertEq(Pageref.XpFwdOpen(fwd, fids, rn, Port.NewCells(), Port.NewCells(), 0, Port.NewCells()), 24, "a cell a resident node");
         FwWindow(fwd, nodes, boxes, state);
         Port.AssertEq(Pageref.XpFwdLocal(fwd, 13), 2, "resident 13 is the window's node 2");
         Port.AssertEq(Pageref.XpFwdLocal(fwd, 12), -1, "resident 12 is not kept");
@@ -1471,7 +1471,7 @@ public static class Ewlooptest {
         Port.Cells state = Port.NewCells();
         Port.Cells pgc = Port.NewCells();
         FwResident(rn, 24);
-        Pageref.XpFwdOpen(fwd, fids, rn, Port.NewCells(), Port.NewCells(), 0, -1);
+        Pageref.XpFwdOpen(fwd, fids, rn, Port.NewCells(), Port.NewCells(), 0, Port.NewCells());
         FwWindow(fwd, nodes, boxes, state);
         FwPages(pgc, 7, 1);
         // Pass 1 reads resident 14 (unknown: round 0's first page).
@@ -1520,7 +1520,7 @@ public static class Ewlooptest {
         Port.Cells state = Port.NewCells();
         Port.Cells pgc = Port.NewCells();
         FwResident(rn, 24);
-        Pageref.XpFwdOpen(fwd, fids, rn, Port.NewCells(), Port.NewCells(), 0, -1);
+        Pageref.XpFwdOpen(fwd, fids, rn, Port.NewCells(), Port.NewCells(), 0, Port.NewCells());
         FwWindow(fwd, nodes, boxes, state);
         FwPages(pgc, 0, 0);
         Pageref.XpFwdPass(fwd);
@@ -1627,7 +1627,12 @@ public static class Ewlooptest {
         Port.Cells kept = Port.NewCells();
         Port.Cells cps = Port.NewCells();
         FwTextDoc(rn, text);
-        Pageref.XpFwdOpen(fwd, fids, rn, Port.NewCells(), text, 0, 1);
+        // D2011: the spans are the census's (`ew-spans`), the spine and
+        // the root here.
+        Port.Cells spans = Port.NewCells();
+        Port.CellsPush(spans, 1);
+        Port.CellsPush(spans, 0);
+        Pageref.XpFwdOpen(fwd, fids, rn, Port.NewCells(), text, 0, spans);
         Port.AssertEq(Pageref.XpFwdSpans(fwd, 1), 1, "the spine's content is more than one window's");
         Port.AssertEq(Pageref.XpFwdSpans(fwd, 0), 1, "and the root's");
         Port.AssertEq(Pageref.XpFwdSpans(fwd, 3), 0, "a unit's is one window's");
@@ -1696,7 +1701,9 @@ public static class Ewlooptest {
         Dom.AppendChild(rn, root, a2);
         Dom.AddAttr(rn, attrs, a1, 0, 2, 2, 1);
         Dom.AddAttr(rn, attrs, a2, 0, 2, 2, 1);
-        Pageref.XpFwdOpen(fwd, fids, rn, attrs, text, root, root);
+        Port.Cells spans = Port.NewCells();
+        Port.CellsPush(spans, root);
+        Pageref.XpFwdOpen(fwd, fids, rn, attrs, text, root, spans);
         // The window keeps the root, `mid` and the second `#x`: its 0-2.
         Port.CellsPush(kept, root);
         Port.CellsPush(kept, mid);
@@ -1724,7 +1731,7 @@ public static class Ewlooptest {
         Port.Cells state = Port.NewCells();
         Port.Cells pgc = Port.NewCells();
         FwResident(rn, 24);
-        Pageref.XpFwdOpen(fwd, fids, rn, Port.NewCells(), Port.NewCells(), 0, -1);
+        Pageref.XpFwdOpen(fwd, fids, rn, Port.NewCells(), Port.NewCells(), 0, Port.NewCells());
         FwWindow(fwd, nodes, boxes, state);
         FwPages(pgc, 7, 1);
         Pageref.XpFwdPass(fwd);

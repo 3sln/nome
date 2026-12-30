@@ -207,13 +207,18 @@ final class Pageref {
     public static int xpFwdR(Port.Cells fwd) {
         return Port.cellsAt(fwd, 2);
     }
-    public static int xpFwdOpen(Port.Cells fwd, Port.Cells fids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, int spine) {
-        // The table for a render whose resident document is `nodes` and
-        // whose units are resident node `spine`'s children: no fact known,
-        // nothing read, no window yet. Answers R.
+    public static int xpFwdOpen(Port.Cells fwd, Port.Cells fids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, Port.Cells spans) {
+        // The table for a render whose resident document is `nodes`:
+        // no fact known, nothing read, no window yet. Answers R. `spans`
+        // is the resident nodes whose content more than one window holds
+        // (`nome.eagerwin`'s `ew-spans`): D2011 (plan note §53), the census's
+        // spine, its FLAT ancestors and the `display: contents` elements its
+        // unit finder looked through, where D1944 walked the spine's DOM
+        // parents -- which missed a slot above the spine (a light node's DOM
+        // parent is the host) and every contents element between the units.
         int n = Dom.nodeCount(nodes);
         Port.Cells chain = Port.newCells();
-        int up = spine;
+        int i = 0;
         Port.cellsDrop(fwd, 0);
         Port.cellsFill(fwd, xpFwdHead(), 0);
         Port.cellsSet(fwd, 0, 1);
@@ -221,9 +226,12 @@ final class Pageref {
         Port.cellsFill(fwd, 2 * n, xpFwdNone());
         Port.cellsFill(fwd, n, 0);
         // D1944: the text region, after the (no) kept nodes.
-        while ((up >= 0) && (up < n)) {
-            Port.cellsPush(chain, up);
-            up = Dom.nodeAt(nodes, up, Dom.nfParent());
+        while (i < Port.cellsLen(spans)) {
+            int up = Port.cellsAt(spans, i);
+            if ((up >= 0) && (up < n)) {
+                Port.cellsPush(chain, up);
+            }
+            i += 1;
         }
         Port.cellsPush(fwd, Port.cellsLen(chain));
         Port.cellsAppend(fwd, chain, 0, Port.cellsLen(chain));

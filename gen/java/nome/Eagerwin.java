@@ -50,6 +50,9 @@ final class Eagerwin {
     public static int ecIntrinsic() {
         return 8;
     }
+    public static int ecContents() {
+        return 9;
+    }
     public static int ebCb() {
         return 1;
     }
@@ -260,6 +263,9 @@ final class Eagerwin {
         if (outer == Display.otNone()) {
             return ecNone();
         }
+        if (outer == Display.otContents()) {
+            return ecContents();
+        }
         if (inner == Display.itTable()) {
             return ecTable();
         }
@@ -415,10 +421,41 @@ final class Eagerwin {
         }
         return 0;
     }
+    public static int ewLooksThrough(Port.Cells tree, Port.Cells sums, int c) {
+        // D2011: 1 for a rendered `display: contents` element, whose
+        // children's boxes are its parent's: the spine's unit finder walks
+        // into it, and it stays in the skeleton.
+        if ((ewAt(tree, c, ewFClass()) == ecContents()) && (ewLive(sums, c) == 1)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int ewBoxFirst(Port.Cells tree, Port.Cells sums, int p) {
+        // D2011: the first of `p`'s box children's walk (`ew-box-next`):
+        // `p`'s first flat child, a contents element among them included
+        // (the walk steps into it).
+        return p + 1;
+    }
+    public static int ewBoxNext(Port.Cells tree, Port.Cells sums, int c) {
+        // D2011: the ordinal after `c` among its parent's BOX children --
+        // the flat children with every `display: contents` one replaced by
+        // its own, at any depth. Preorder makes it arithmetic: into a
+        // contents element, else past `c`'s subtree; a contents element's
+        // last child's end is its own, so the walk comes back out to its
+        // next sibling. Start at `(ew-box-first tree sums parent)`, stop at
+        // the parent's end.
+        if (ewLooksThrough(tree, sums, c) == 1) {
+            return ewBoxFirst(tree, sums, c);
+        }
+        return ewAt(tree, c, ewFEnd());
+    }
     public static int ewSpine(Port.Cells tree, Port.Cells sums) {
         // The spine element's ordinal: from the root, the in-flow child
         // holding at least 7/8 of the rendered descendants, while it is a
         // block container, a table, a row group or an intrinsic container.
+        // D2011: a child among the BOX children (`ew-box-next`), so a
+        // `display: contents` element -- a slot -- on the way is looked
+        // through and stays in the skeleton, an ancestor of the spine.
         int s = 0;
         int going = 1;
         if (ewCount(tree) == 0) {
@@ -427,7 +464,7 @@ final class Eagerwin {
         while (going == 1) {
             int total = ewRendered(sums, s) - ewLive(sums, s);
             int end = ewAt(tree, s, ewFEnd());
-            int c = s + 1;
+            int c = ewBoxFirst(tree, sums, s);
             int found = -1;
             while (c < end) {
                 if ((total > 0) && ((ewInFlow(tree, c) == 1) && (ewDescends(ewAt(tree, c, ewFClass())) == 1))) {
@@ -435,7 +472,7 @@ final class Eagerwin {
                         found = c;
                     }
                 }
-                c = ewAt(tree, c, ewFEnd());
+                c = ewBoxNext(tree, sums, c);
             }
             if (found < 0) {
                 going = 0;
@@ -447,6 +484,37 @@ final class Eagerwin {
     }
     public static int ewUnitStride() {
         return 4;
+    }
+    public static int ewSpans(Port.Cells tree, Port.Cells ids, int spine, Port.Cells out) {
+        // D2011 (plan note §53): the DOM nodes whose content more than one
+        // window holds, for EW8's target texts (`xp-fwd-open`, D1944's
+        // `pl-fwd-outside`): the spine and its ancestors in the census tree,
+        // which is the flat tree (a slot above the spine among them), and
+        // every `display: contents` element the unit finder looks through
+        // (`ew-box-next`): skeleton nodes kept in every window, each holding
+        // only that window's units. Answers how many.
+        // Called only for a document with page references (EW8), so its
+        // sums are made here, not kept by every host's census.
+        Port.cellsDrop(out, 0);
+        if ((spine < 0) || (spine >= ewCount(tree))) {
+            return 0;
+        }
+        Port.Cells sums = Port.newCells();
+        int up = spine;
+        ewSums(tree, sums);
+        while (up >= 0) {
+            Port.cellsPush(out, Port.cellsAt(ids, up));
+            up = ewAt(tree, up, ewFParent());
+        }
+        int end = ewAt(tree, spine, ewFEnd());
+        int c = ewBoxFirst(tree, sums, spine);
+        while (c < end) {
+            if (ewLooksThrough(tree, sums, c) == 1) {
+                Port.cellsPush(out, Port.cellsAt(ids, c));
+            }
+            c = ewBoxNext(tree, sums, c);
+        }
+        return Port.cellsLen(out);
     }
     public static int ewAttaches(Port.Cells tree, Port.Cells sums, int c) {
         // A text node and a `display: none` element start no unit: they
@@ -471,12 +539,20 @@ final class Eagerwin {
         if (spine < 0) {
             return 0;
         }
+        // D2011: the spine's BOX children (`ew-box-next`): a `display:
+        // contents` child is looked through, its children units, itself
+        // in the skeleton. A text or `display: none` node a contents
+        // element opens with rides with no unit (a unit is one range, and
+        // the contents element between would be in it): skeleton, as one
+        // before the first unit is.
         int end = ewAt(tree, spine, ewFEnd());
-        int c = spine + 1;
+        int c = ewBoxFirst(tree, sums, spine);
         int open = 0;
         while (c < end) {
             int cend = ewAt(tree, c, ewFEnd());
-            if (ewAt(tree, c, ewFClass()) == ecHeader()) {
+            if (ewLooksThrough(tree, sums, c) == 1) {
+                open = 0;
+            } else if (ewAt(tree, c, ewFClass()) == ecHeader()) {
                 open = 0;
             } else if (ewAttaches(tree, sums, c) == 1) {
                 if (open == 1) {
@@ -490,7 +566,7 @@ final class Eagerwin {
                 k += 1;
                 open = 1;
             }
-            c = cend;
+            c = ewBoxNext(tree, sums, c);
         }
         int at = 0;
         int u = 0;

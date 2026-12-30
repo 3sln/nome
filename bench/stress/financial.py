@@ -16,6 +16,7 @@ statement name (`string-set`) and "Page X of Y".
 
     financial.py ... --generator-dir DIR  # single table: HTML shell, frame and CSV
     financial.py ... --shadow dsd|expander   # the tables in ONE host's shadow tree
+    financial.py ... --shadow slot|slotted   # the tables projected through ONE host's <slot>
     financial.py ... --widths fixed|declared # column widths known before the first row
 
 Variants:
@@ -31,6 +32,13 @@ expander answers the shadow markup, written beside the output as
 `<output>.shadow.html` (only an EXPANDED host can be laid out lazily). The
 table rules move into the shadow tree's own sheet (outer selectors do not
 reach it); the cover, the first heading and the page boxes stay outside.
+`slot` (D2013, eager-windows plan note §53) keeps the tables light and the
+sheet whole, and gives the `<x-ledger>` a declarative shadow root of one bare
+`<slot></slot>`, so the tables reach the boxes through a `display: contents`
+slot -- the same file as the light ledger's, and EW2's byte route takes it;
+`slotted` adds a `::slotted(table)` rule the sheet already says to the shadow
+root, which EW2's screen refuses (`::`), so EW5's census, which looks through
+the slot on its spine's path (D2011), windows it.
 
 --widths (BG3b 4a, D1832) gives every column a width the windowed generator
 can use without a measure pass: `fixed` makes the table `table-layout: fixed`
@@ -357,11 +365,14 @@ def document(rows, variant='single', size='A4', seed=1607, table_rows=500, shado
     else:
         raise SystemExit('unknown variant %r' % variant)
     css = CSS % {'size': size}
-    if shadow != 'none' or generator:
+    if shadow not in ('none', 'slot', 'slotted') or generator:
         css = css[:css.index('table {')] + HOST_CSS
     else:
         css += widths_css(widths, ledgers, size) + extra_css
     parts[1] = '<style>%s</style></head><body>' % css
+    if shadow in ('slot', 'slotted'):
+        css += HOST_CSS
+        parts[1] = '<style>%s</style></head><body>' % css
     if shadow == 'none':
         parts.append('</body></html>\n')
         return ''.join(parts), None
@@ -370,6 +381,12 @@ def document(rows, variant='single', size='A4', seed=1607, table_rows=500, shado
     keep = 4 if variant in ('single', 'split') else 3
     inner = '<style>%s</style>' % (TABLE_RULES + widths_css(widths, ledgers, size) + extra_css) + ''.join(parts[keep:])
     outer = parts[:keep]
+    if shadow in ('slot', 'slotted'):
+        rule = '<style>::slotted(table) { border-collapse: collapse }</style>' if shadow == 'slotted' else ''
+        outer.append('<x-ledger><template shadowrootmode="open">%s<slot></slot></template>%s</x-ledger>'
+                     % (rule, ''.join(parts[keep:])))
+        outer.append('</body></html>\n')
+        return ''.join(outer), None
     if shadow == 'dsd':
         outer.append('<x-ledger><template shadowrootmode="open">%s</template></x-ledger>' % inner)
     else:
@@ -403,7 +420,7 @@ def main():
     ap.add_argument('--size', choices=['A4', 'letter'], default='A4')
     ap.add_argument('--seed', type=int, default=1607)
     ap.add_argument('--table-rows', type=int, default=500, help='split: body rows per table (default 500, ~15 pages)')
-    ap.add_argument('--shadow', choices=['none', 'dsd', 'expander'], default='none',
+    ap.add_argument('--shadow', choices=['none', 'dsd', 'expander', 'slot', 'slotted'], default='none',
                     help="the tables in one <x-ledger> host's shadow tree (BG2b)")
     ap.add_argument('--widths', choices=['auto', 'fixed', 'declared'], default='auto',
                     help='column widths known before the first row (BG3b 4a): a fixed table, or every column declared')

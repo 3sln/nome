@@ -726,6 +726,74 @@ def variant(name, units):
                 " .p{display:inline;bookmark-level:none}"
                 " .p::after{content:' (p. ' target-counter(attr(href), page) ')'}")
         return doc(head, "<div class=main id=main>" + "".join(out) + "</div>")
+    # D2011 (plan note §53, parking lot (q)(1)): `display: contents` on the
+    # spine's path, which the census looks through so that what a slot
+    # projects is the units. `slot`: the units are an `<x-page>`'s light
+    # children through its declarative shadow root's `<slot>`, a shadow
+    # heading before it, the slot's inherited styles, a `::slotted()` rule, a
+    # counter the slot resets and every unit counts, and chapter strings in
+    # the units read by the margin boxes; `contents`: two light `display:
+    # contents` elements around runs of the units, one resetting the counter,
+    # one setting a named string, and a page reference to each. Each must
+    # window and equal the whole. D2012: `slot-named-refused` has two named
+    # slots taking the units in runs of nine and a shadow paragraph after
+    # them, so the flat order is not the nodes' (declined 93,
+    # `pl-units-order`: the whole render's named strings read node order);
+    # `contents-target-refused` names the target text of a contents element
+    # (`ew-spans`: no window holds it whole, declined 17); `loose-refused` has
+    # loose words between two units (an anonymous block no unit owns,
+    # declined 92, `pl-loose-check`).
+    if name in ("slot", "slot-named-refused"):
+        named = name == "slot-named-refused"
+        light = []
+        for i in range(units):
+            attr = " slot=%s" % ("a" if (i // 9) % 2 == 0 else "b") if named else ""
+            if i % 13 == 0:
+                light.append("<div id=u%d%s><h2 class=c>Chapter %d</h2>%s</div>\n" % (i, attr, i // 13, words(i, 30)))
+            else:
+                light.append("<div id=u%d%s>%s</div>\n" % (i, attr, words(i, 20 + i % 50)))
+        slots = "<slot name=b></slot><slot name=a></slot>" if named else "<slot></slot>"
+        shadow = ("<style>slot { color: #123; line-height: 1.4; counter-reset: u 100 }"
+                  " ::slotted(:nth-child(4n)) { color: #600 } h1 { font: bold 14pt serif; margin: 0 }"
+                  " p { font: 10pt serif; margin: 0 }</style>"
+                  "<h1>Shadow heading</h1>%s%s" % (slots, "<p>%s</p>" % words(7, 80) if named else ""))
+        head = (STRINGS + " body{margin:0} x-page{display:block} div{font:10pt serif; counter-increment: u}"
+                " div::before{content: counter(u) ' '} h2 { margin: 0; font: bold 11pt serif;"
+                " string-set: chapter content() }")
+        return doc(head, "<x-page><template shadowrootmode=\"open\">%s</template>\n%s</x-page>" % (shadow, "".join(light)))
+    if name in ("contents", "contents-target-refused"):
+        out = []
+        a, b = units // 5, units // 2
+        for i in range(units):
+            if i == a:
+                out.append("<section class=w1 id=w1>")
+            if i == b:
+                out.append("</section>\n<section class=w2 id=w2>")
+            ref = ""
+            if i % 17 == 4:
+                ref = " <a class=p href='#w%d'>at</a>" % (1 + i % 2)
+            if i % 11 == 0:
+                out.append("<div id=u%d><h2>Part %d</h2>%s%s</div>\n" % (i, i // 11, words(i, 30), ref))
+            else:
+                out.append("<div id=u%d>%s%s</div>\n" % (i, words(i, 20 + i % 50), ref))
+        out.append("</section>\n")
+        if name == "contents-target-refused":
+            out.append("<div>the second part: <a class=t href='#w2'>all</a></div>\n")
+        head = (STRINGS + " body{margin:0} div{font:10pt serif; counter-increment: u}"
+                " .w1 { display: contents; counter-reset: u 40; color: #222 }"
+                " .w2 { display: contents; string-set: part 'second'; line-height: 1.4 }"
+                " div::before{content: counter(u) ' '} h2 { margin: 0; font: bold 11pt serif;"
+                " string-set: chapter content() }"
+                " .p::after{content:' (p. ' target-counter(attr(href), page) ')'}"
+                " .t::after{content:' \\201C' target-text(attr(href)) '\\201D'}")
+        return doc(head, "".join(out))
+    if name == "loose-refused":
+        out = []
+        for i in range(units):
+            if i == units // 2:
+                out.append("Loose words between two units\n")
+            out.append("<div id=u%d>%s</div>\n" % (i, words(i, 20 + i % 50)))
+        return doc(PAGE_NUM + " body{margin:0} div{font:10pt serif}", "".join(out))
     raise SystemExit("blockdoc: unknown variant " + name)
 
 
@@ -735,7 +803,8 @@ VARIANTS = ["div", "div-page", "div-total", "div-glyph", "div-end-margin", "p", 
             "footnotes", "footnotes-full", "footnotes-reset", "footnotes-first", "footnotes-policy",
             "footnotes-pages", "footnotes-glyphs", "footnotes-carried", "footnotes-first-late", "fuzz-21135", "fuzz-5756", "pfloat", "pfloat-defer-refused", "pfloat-links", "pfloat-notes",
             "target-toc", "target-text", "target-text-far", "target-text-spine-refused", "target-text-plain", "target-paged",
-            "target-bm-labels", "target-bm-mixed", "target-bm-counter-refused", "target-bm-spine-refused"]
+            "target-bm-labels", "target-bm-mixed", "target-bm-counter-refused", "target-bm-spine-refused",
+            "slot", "slot-named-refused", "contents", "contents-target-refused", "loose-refused"]
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in VARIANTS:

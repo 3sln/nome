@@ -247,13 +247,19 @@ func xpFwdR(fwd *port.Cells) int32 {
 	return fwdV[2]
 }
 
-func XpFwdOpen(fwd *port.Cells, fids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, spine int32) int32 {
-	// The table for a render whose resident document is `nodes` and
-	// whose units are resident node `spine`'s children: no fact known,
-	// nothing read, no window yet. Answers R.
+func XpFwdOpen(fwd *port.Cells, fids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, spans *port.Cells) int32 {
+	spansV := spans.V
+	// The table for a render whose resident document is `nodes`:
+	// no fact known, nothing read, no window yet. Answers R. `spans`
+	// is the resident nodes whose content more than one window holds
+	// (`nome.eagerwin`'s `ew-spans`): D2011 (plan note §53), the census's
+	// spine, its FLAT ancestors and the `display: contents` elements its
+	// unit finder looked through, where D1944 walked the spine's DOM
+	// parents -- which missed a slot above the spine (a light node's DOM
+	// parent is the host) and every contents element between the units.
 	var n int32 = dom.NodeCount(nodes)
 	var chain *port.Cells = port.NewCells()
-	var up int32 = spine
+	var i int32 = 0
 	port.CellsDrop(fwd, 0)
 	port.CellsFill(fwd, XpFwdHead(), 0)
 	port.CellsSet(fwd, 0, 1)
@@ -261,9 +267,12 @@ func XpFwdOpen(fwd *port.Cells, fids *port.Cells, nodes *port.Cells, attrs *port
 	port.CellsFill(fwd, 2*n, XpFwdNone())
 	port.CellsFill(fwd, n, 0)
 	// D1944: the text region, after the (no) kept nodes.
-	for (up >= 0) && (up < n) {
-		port.CellsPush(chain, up)
-		up = dom.NodeAt(nodes, up, dom.NfParent())
+	for i < int32(len(spansV)) {
+		var up int32 = spansV[i]
+		if (up >= 0) && (up < n) {
+			port.CellsPush(chain, up)
+		}
+		i += 1
 	}
 	port.CellsPush(fwd, port.CellsLen(chain))
 	port.CellsAppend(fwd, chain, 0, port.CellsLen(chain))

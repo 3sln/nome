@@ -1420,7 +1420,13 @@ public sealed class Engine {
         if (held) Nome.Pull.PlHold(gw.st);
         // EW8 (D1932, D1944): the forward facts' table over the resident
         // document and the spine, whose ancestors no window holds whole.
-        if (c.Forward) Nome.Pageref.XpFwdOpen(gw.fwd, gw.fids, d.Nodes, d.Attrs, d.Text, d.DocumentElement(), spine);
+        // D2011: the spans are the census's (`ew-spans`): the spine's flat
+        // ancestors and the `display: contents` elements it looked through.
+        if (c.Forward) {
+            var spans = Nome.Port.NewCells();
+            Nome.Eagerwin.EwSpans(c.Tree, c.Ids, c.Spine, spans);
+            Nome.Pageref.XpFwdOpen(gw.fwd, gw.fids, d.Nodes, d.Attrs, d.Text, d.DocumentElement(), spans);
+        }
         int windows = 0;
         // D1898, D1920: the plain-glyph verdict where the body and margin
         // pairs meet, and every other glyph's (see the Go host).

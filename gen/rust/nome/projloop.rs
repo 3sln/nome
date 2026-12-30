@@ -3342,6 +3342,12 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         let mut tabled: i32 = 0;
         if crate::port::cells_len(cursor_state) > 0 {
             let ok: i32 = pj_window_ok(boxes, facts, model, rows, shapes, xsave, xplan, notes, pabs, pfixed, flow, pvary, xp_fwd_on(fwd));
+            // D2012 (plan note §53): ink between a block window's units
+            // that is no unit's declines first (`pl-loose-check`).
+            if pl_loose_check(cursor_state, boxes, kids, nodes, text) == 1 {
+                xp_end(nodes, text, xsave);
+                return 0;
+            }
             if pl_measure(cursor_state, summary, boxes, kids, model, intr, brk, ok) == 1 {
                 xp_end(nodes, text, xsave);
                 return 0;

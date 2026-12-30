@@ -70,6 +70,20 @@ public static class Pulltest {
         Port.AssertEq(Admits(Port.TextBlob("<x-l><template shadowrootmode=\"open\"><slot></slot><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")), 0, "a slot in the head, which pl-safe refuses");
     }
     [Xunit.Fact]
+    public static void TestAShadowRootOfOneDefaultSlotIsAdmitted() {
+        Port.Cells span = Port.NewCells();
+        Port.Cells ends = Port.NewCells();
+        int head = Port.BlobLen(Port.TextBlob("<x-l><template shadowrootmode=\"open\"><slot></slot></template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody>"));
+        Port.AssertEq(Screen(Port.TextBlob("<x-l><template shadowrootmode=\"open\"><slot></slot></template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></x-l>"), span, ends), 1, "admitted");
+        Port.AssertEq(Port.CellsAt(span, 0), head, "the rows start after <tbody>");
+        Port.AssertEq(Admits(Port.TextBlob("<x-l><template shadowrootmode=\"open\"><SLOT></Slot></TEMPLATE><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></x-l>")), 1, "ASCII case folded");
+        Port.AssertEq(Admits(Port.TextBlob("<x-l><template shadowrootmode=\"open\"><slot name=\"a\"></slot></template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></x-l>")), 0, "a named slot");
+        Port.AssertEq(Admits(Port.TextBlob("<x-l><template shadowrootmode=\"open\"><slot>x</slot></template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></x-l>")), 0, "fallback content");
+        Port.AssertEq(Admits(Port.TextBlob("<x-l><template shadowrootmode=\"open\"><slot></slot><p>after</p></template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></x-l>")), 0, "a shadow node after the slot");
+        Port.AssertEq(Admits(Port.TextBlob("<x-l><template shadowrootmode=\"open\"><h1>t</h1><slot></slot></template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></x-l>")), 0, "a shadow node before the slot");
+        Port.AssertEq(Admits(Port.TextBlob("<x-l><slot></slot></template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></x-l>")), 0, "no shadow root");
+    }
+    [Xunit.Fact]
     public static void TestTheUnitsRouteNamesWhyItRefuses() {
         Port.Cells ok = Port.NewCells();
         Port.Cells light = Port.NewCells();
@@ -170,5 +184,84 @@ public static class Pulltest {
         Port.AssertEq(Admits(Port.TextBlob("<style>p{color:red}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table>")), 1, "the control");
         Port.AssertEq(Admits(Port.TextBlob("<style>p{f\\6c oat:\\72 ight}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table>")), 0, "an escaped float in the head");
         Port.AssertEq(Admits(Port.TextBlob("<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table><p style=\"color:\\72 ed\">x</p>")), 0, "an escape in the rest");
+    }
+    internal static int LcBox(Port.Cells boxes, int el, int first, int count) {
+        int b = Port.CellsLen(boxes) / Boxtree.BoxStride();
+        int k = 0;
+        while (k < Boxtree.BoxStride()) {
+            Port.CellsPush(boxes, 0);
+            k += 1;
+        }
+        Port.CellsSet(boxes, b * Boxtree.BoxStride(), el);
+        Port.CellsSet(boxes, (b * Boxtree.BoxStride()) + 4, first);
+        Port.CellsSet(boxes, (b * Boxtree.BoxStride()) + 5, count);
+        Port.CellsSet(boxes, (b * Boxtree.BoxStride()) + 7, b);
+        return b;
+    }
+    internal static int LcBoxes(Port.Cells boxes, Port.Cells kids, int inked) {
+        // The spine's box and its five children; the second anonymous
+        // block's text is node 6 (words) when `inked`, else node 5 (blank).
+        LcBox(boxes, 1, 0, 5);
+        LcBox(boxes, 2, 0, 0);
+        LcBox(boxes, -1, 5, 1);
+        LcBox(boxes, 3, 0, 0);
+        LcBox(boxes, -1, 6, 1);
+        LcBox(boxes, 4, 0, 0);
+        LcBox(boxes, 5, 0, 0);
+        if (inked == 1) {
+            LcBox(boxes, 6, 0, 0);
+        } else {
+            LcBox(boxes, 5, 0, 0);
+        }
+        Port.CellsPush(kids, 1);
+        Port.CellsPush(kids, 2);
+        Port.CellsPush(kids, 3);
+        Port.CellsPush(kids, 4);
+        Port.CellsPush(kids, 5);
+        Port.CellsPush(kids, 6);
+        Port.CellsPush(kids, 7);
+        return 8;
+    }
+    internal static int LcDoc(Port.Cells nodes, Port.Cells text) {
+        Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.NewNode(nodes, Dom.NkText(), 0, 3);
+        Dom.NewNode(nodes, Dom.NkText(), 3, 5);
+        Port.CellsPush(text, 32);
+        Port.CellsPush(text, 10);
+        Port.CellsPush(text, 9);
+        Port.CellsPush(text, 119);
+        Port.CellsPush(text, 111);
+        Port.CellsPush(text, 114);
+        Port.CellsPush(text, 100);
+        Port.CellsPush(text, 115);
+        return 7;
+    }
+    internal static int LcRun(int kind, int inked, int a, int b, int c) {
+        // The screen's answer and its decline, as answer * 100 + reason.
+        Port.Cells st = Port.NewCells();
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells kids = Port.NewCells();
+        Port.Cells nodes = Port.NewCells();
+        Port.Cells text = Port.NewCells();
+        LcDoc(nodes, text);
+        LcBoxes(boxes, kids, inked);
+        Pull.PlOpenUnits(st, kind, 0);
+        Pull.PlUnitsReset(st, 1);
+        Pull.PlPushUnit(st, a);
+        Pull.PlPushUnit(st, b);
+        Pull.PlPushUnit(st, c);
+        int got = Pull.PlLooseCheck(st, boxes, kids, nodes, text);
+        return (got * 100) + Pull.PlReason(st);
+    }
+    [Xunit.Fact]
+    public static void TestABlockWindowDeclinesInkBetweenUnitsAndUnitsOutOfOrder() {
+        Port.AssertEq(LcRun(2, 1, 2, 3, 4), 100 + Pull.PlLooseRun(), "words between units 3 and 4: declined 92");
+        Port.AssertEq(LcRun(2, 0, 2, 3, 4), 0, "white space alone between them: no decline");
+        Port.AssertEq(LcRun(2, 0, 3, 2, 4), 100 + Pull.PlUnitsOrder(), "units out of node order: declined 93");
+        Port.AssertEq(LcRun(1, 1, 2, 3, 4), 0, "a row cursor is not screened");
     }
 }

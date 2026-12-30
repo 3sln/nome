@@ -3,14 +3,17 @@
 ;; and the size threshold that decides the route.
 (ns nome.pulltest
  (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-len bytes-blob]]
-  [nome.port :refer [cells-at cells-push blob-u8 blob-len]]
+  [nome.port :refer [cells-at cells-push cells-set cells-len blob-u8 blob-len]]
   [nome.test :refer [deftest assert-eq text-blob]]
   [nome.settings :refer [sk-of sk-eager-window-pages]]
   [nome.bulkgen :refer [gr-rows-guess]]
   [nome.pull :refer [pl-lower pl-document pl-row-end pl-resident pl-chunk pl-chunk-in pl-open pl-over
-                     pl-units-why pl-units-refused pl-units-light]]
+                     pl-units-why pl-units-refused pl-units-light pl-open-units pl-units-reset pl-push-unit
+                     pl-loose-check pl-loose-run pl-units-order pl-reason]]
+  [nome.dom :refer [new-node nk-element nk-text]]
+  [nome.boxtree :refer [box-stride]]
   [nome.eagerwin :refer [er-link er-small]]
-  [kin.lang :refer [let * + return defn]]))
+  [kin.lang :refer [let * + return defn while set do if < == quot comment]]))
 
 (defn ^I32 screen [^Blob src ^:mut ^Cells span ^:mut ^Cells ends]
  (return (pl-document src span ends)))
@@ -84,6 +87,23 @@
  (assert-eq (admits (text-blob "<x-a><template shadowrootmode=\"open\"></template></x-a><x-l><template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")) 0 "two shadow roots")
  (assert-eq (admits (text-blob "<x-l><template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l><template></template>")) 0 "a template in the rest")
  (assert-eq (admits (text-blob "<x-l><template shadowrootmode=\"open\"><slot></slot><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")) 0 "a slot in the head, which pl-safe refuses"))
+
+;; D2013 (eager-windows plan note §53): A SHADOW ROOT OF ONE BARE DEFAULT SLOT,
+;; the host's light table projected through it (`financial.py --shadow slot`),
+;; is the light ledger's frame in a block host: admitted, its rows where the
+;; light ledger's are. A slot with a name, with fallback content, or beside
+;; another shadow node is still `<slot` and refused.
+(deftest test-a-shadow-root-of-one-default-slot-is-admitted
+ (let [^Cells span (new-cells) ^Cells ends (new-cells)
+       ^I32 head (blob-len (text-blob "<x-l><template shadowrootmode=\"open\"><slot></slot></template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody>"))]
+  (assert-eq (screen (text-blob "<x-l><template shadowrootmode=\"open\"><slot></slot></template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></x-l>") span ends) 1 "admitted")
+  (assert-eq (cells-at span 0) head "the rows start after <tbody>"))
+ (assert-eq (admits (text-blob "<x-l><template shadowrootmode=\"open\"><SLOT></Slot></TEMPLATE><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></x-l>")) 1 "ASCII case folded")
+ (assert-eq (admits (text-blob "<x-l><template shadowrootmode=\"open\"><slot name=\"a\"></slot></template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></x-l>")) 0 "a named slot")
+ (assert-eq (admits (text-blob "<x-l><template shadowrootmode=\"open\"><slot>x</slot></template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></x-l>")) 0 "fallback content")
+ (assert-eq (admits (text-blob "<x-l><template shadowrootmode=\"open\"><slot></slot><p>after</p></template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></x-l>")) 0 "a shadow node after the slot")
+ (assert-eq (admits (text-blob "<x-l><template shadowrootmode=\"open\"><h1>t</h1><slot></slot></template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></x-l>")) 0 "a shadow node before the slot")
+ (assert-eq (admits (text-blob "<x-l><slot></slot></template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></x-l>")) 0 "no shadow root"))
 
 ;; D1962 (plan note §37.6): EW5'S REFUSALS NAME A REASON: a document that
 ;; cannot be cut, a spine of neither rows nor blocks, or a census reason is
@@ -188,3 +208,57 @@
  (assert-eq (admits (text-blob "<style>p{color:red}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table>")) 1 "the control")
  (assert-eq (admits (text-blob "<style>p{f\\6c oat:\\72 ight}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table>")) 0 "an escaped float in the head")
  (assert-eq (admits (text-blob "<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table><p style=\"color:\\72 ed\">x</p>")) 0 "an escape in the rest"))
+
+;; D2012 (eager-windows plan note §53): A BLOCK WINDOW'S SCREEN BEFORE ITS
+;; LAYOUT (`pl-loose-check`). The spine's box (node 1) holds unit 2, an
+;; anonymous block of white space, unit 3, an anonymous block of words, and
+;; unit 4: the words between two units are no unit's (92, `pl-loose-run`:
+;; their glyphs enter the ToUnicode map in another order than the whole
+;; render's); the same block of white space alone is none; the units pushed
+;; out of node order are 93 (`pl-units-order`, a looked-through slot's flat
+;; order); a row cursor is never screened.
+(defn ^I32 lc-box [^:mut ^Cells boxes ^I32 el ^I32 first ^I32 count]
+  (let [^I32 b (quot (cells-len boxes) (box-stride)) ^:mut ^I32 k 0]
+    (while (< k (box-stride)) (do (cells-push boxes 0) (set k (+ k 1))))
+    (cells-set boxes (* b (box-stride)) el)
+    (cells-set boxes (+ (* b (box-stride)) 4) first)
+    (cells-set boxes (+ (* b (box-stride)) 5) count)
+    (cells-set boxes (+ (* b (box-stride)) 7) b)
+    (return b)))
+
+(defn ^I32 lc-boxes [^:mut ^Cells boxes ^:mut ^Cells kids ^I32 inked]
+  (comment "The spine's box and its five children; the second anonymous")
+  (comment "block's text is node 6 (words) when `inked`, else node 5 (blank).")
+  (lc-box boxes 1 0 5)
+  (lc-box boxes 2 0 0) (lc-box boxes -1 5 1) (lc-box boxes 3 0 0) (lc-box boxes -1 6 1) (lc-box boxes 4 0 0)
+  (lc-box boxes 5 0 0)
+  (if (== inked 1) (lc-box boxes 6 0 0) (lc-box boxes 5 0 0))
+  (cells-push kids 1) (cells-push kids 2) (cells-push kids 3) (cells-push kids 4) (cells-push kids 5)
+  (cells-push kids 6) (cells-push kids 7)
+  (return 8))
+
+(defn ^I32 lc-doc [^:mut ^Cells nodes ^:mut ^Cells text]
+  (new-node nodes (nk-element) 0 0) (new-node nodes (nk-element) 0 0)
+  (new-node nodes (nk-element) 0 0) (new-node nodes (nk-element) 0 0) (new-node nodes (nk-element) 0 0)
+  (new-node nodes (nk-text) 0 3) (new-node nodes (nk-text) 3 5)
+  (cells-push text 32) (cells-push text 10) (cells-push text 9)
+  (cells-push text 119) (cells-push text 111) (cells-push text 114) (cells-push text 100) (cells-push text 115)
+  (return 7))
+
+(defn ^I32 lc-run [^I32 kind ^I32 inked ^I32 a ^I32 b ^I32 c]
+  (comment "The screen's answer and its decline, as answer * 100 + reason.")
+  (let [^Cells st (new-cells) ^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells nodes (new-cells)
+        ^Cells text (new-cells)]
+    (lc-doc nodes text)
+    (lc-boxes boxes kids inked)
+    (pl-open-units st kind 0)
+    (pl-units-reset st 1)
+    (pl-push-unit st a) (pl-push-unit st b) (pl-push-unit st c)
+    (let [^I32 got (pl-loose-check st boxes kids nodes text)]
+      (return (+ (* got 100) (pl-reason st))))))
+
+(deftest test-a-block-window-declines-ink-between-units-and-units-out-of-order
+  (assert-eq (lc-run 2 1 2 3 4) (+ 100 (pl-loose-run)) "words between units 3 and 4: declined 92")
+  (assert-eq (lc-run 2 0 2 3 4) 0 "white space alone between them: no decline")
+  (assert-eq (lc-run 2 0 3 2 4) (+ 100 (pl-units-order)) "units out of node order: declined 93")
+  (assert-eq (lc-run 1 1 2 3 4) 0 "a row cursor is not screened"))

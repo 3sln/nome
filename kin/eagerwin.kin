@@ -42,7 +42,7 @@
            [nome.dom :refer [node-at node-count nf-kind nf-span
                              nk-element nk-text]]
            [nome.flat :refer [flat-children]]
-           [nome.display :refer [dp-size dp-outer dp-inner ot-none ot-block
+           [nome.display :refer [dp-size dp-outer dp-inner ot-none ot-contents ot-block
                                  it-flow it-flow-root it-flex it-grid it-table it-table-row
                                  it-table-row-group it-table-header-group it-table-footer-group
                                  it-table-caption]]
@@ -79,6 +79,13 @@
 (defn ^:pub ^I32 ec-row [] (return 6))
 (defn ^:pub ^I32 ec-other [] (return 7))
 (defn ^:pub ^I32 ec-intrinsic [] (return 8))
+;; D2011 (plan note §53, parking lot (q)(1)): `display: contents` -- a slot
+;; by HTML's UA sheet, or any element so styled. It generates no box and its
+;; children's boxes are its parent's (css-display-3 2.5), so the spine's unit
+;; finder looks through it (`ew-box-next`): until D2011 it was `ec-other`,
+;; one unit holding everything a slot projected (`<x-page><slot>` around the
+;; light content), and such a document was refused (48) or declined.
+(defn ^:pub ^I32 ec-contents [] (return 9))
 
 ;; Feature bits, host-filled from the computed values (`eb-cb`: the box is a
 ;; containing block for absolutely positioned descendants -- a position other
@@ -220,6 +227,7 @@
   (let [^I32 outer (cells-at disp (+ (* node (dp-size)) (dp-outer)))
         ^I32 inner (cells-at disp (+ (* node (dp-size)) (dp-inner)))]
     (if (== outer (ot-none)) (return (ec-none)))
+    (if (== outer (ot-contents)) (return (ec-contents)))
     (if (== inner (it-table)) (return (ec-table)))
     (if (== inner (it-table-row-group)) (return (ec-group)))
     (if (or (== inner (it-table-header-group)) (or (== inner (it-table-footer-group)) (== inner (it-table-caption))))
@@ -332,23 +340,73 @@
     (return 1))
   (return 0))
 
+(defn ^:pub ^I32 ew-looks-through [^Cells tree ^Cells sums ^I32 c]
+  (comment "D2011: 1 for a rendered `display: contents` element, whose")
+  (comment "children's boxes are its parent's: the spine's unit finder walks")
+  (comment "into it, and it stays in the skeleton.")
+  (if (and (== (ew-at tree c (ew-f-class)) (ec-contents)) (== (ew-live sums c) 1)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ew-box-first [^Cells tree ^Cells sums ^I32 p]
+  (comment "D2011: the first of `p`'s box children's walk (`ew-box-next`):")
+  (comment "`p`'s first flat child, a contents element among them included")
+  (comment "(the walk steps into it).")
+  (return (+ p 1)))
+
+(defn ^:pub ^I32 ew-box-next [^Cells tree ^Cells sums ^I32 c]
+  (comment "D2011: the ordinal after `c` among its parent's BOX children --")
+  (comment "the flat children with every `display: contents` one replaced by")
+  (comment "its own, at any depth. Preorder makes it arithmetic: into a")
+  (comment "contents element, else past `c`'s subtree; a contents element's")
+  (comment "last child's end is its own, so the walk comes back out to its")
+  (comment "next sibling. Start at `(ew-box-first tree sums parent)`, stop at")
+  (comment "the parent's end.")
+  (if (== (ew-looks-through tree sums c) 1) (return (ew-box-first tree sums c)))
+  (return (ew-at tree c (ew-f-end))))
+
 (defn ^:pub ^I32 ew-spine [^Cells tree ^Cells sums]
   (comment "The spine element's ordinal: from the root, the in-flow child")
   (comment "holding at least 7/8 of the rendered descendants, while it is a")
   (comment "block container, a table, a row group or an intrinsic container.")
+  (comment "D2011: a child among the BOX children (`ew-box-next`), so a")
+  (comment "`display: contents` element -- a slot -- on the way is looked")
+  (comment "through and stays in the skeleton, an ancestor of the spine.")
   (let [^:mut ^I32 s 0 ^:mut ^I32 going 1]
     (if (== (ew-count tree) 0) (return -1))
     (while (== going 1)
       (let [^I32 total (- (ew-rendered sums s) (ew-live sums s)) ^I32 end (ew-at tree s (ew-f-end))
-            ^:mut ^I32 c (+ s 1) ^:mut ^I32 found -1]
+            ^:mut ^I32 c (ew-box-first tree sums s) ^:mut ^I32 found -1]
         (while (< c end)
           (do (if (and (> total 0) (and (== (ew-in-flow tree c) 1) (== (ew-descends (ew-at tree c (ew-f-class))) 1)))
                 (if (>= (* (ew-rendered sums c) 8) (* total 7)) (set found c)))
-              (set c (ew-at tree c (ew-f-end)))))
+              (set c (ew-box-next tree sums c))))
         (if (< found 0) (set going 0) (set s found))))
     (return s)))
 
 (defn ^:pub ^I32 ew-unit-stride [] (return 4))
+
+(defn ^:pub ^I32 ew-spans [^Cells tree ^Cells ids ^I32 spine ^:mut ^Cells out]
+  (comment "D2011 (plan note §53): the DOM nodes whose content more than one")
+  (comment "window holds, for EW8's target texts (`xp-fwd-open`, D1944's")
+  (comment "`pl-fwd-outside`): the spine and its ancestors in the census tree,")
+  (comment "which is the flat tree (a slot above the spine among them), and")
+  (comment "every `display: contents` element the unit finder looks through")
+  (comment "(`ew-box-next`): skeleton nodes kept in every window, each holding")
+  (comment "only that window's units. Answers how many.")
+  (comment "Called only for a document with page references (EW8), so its")
+  (comment "sums are made here, not kept by every host's census.")
+  (cells-drop out 0)
+  (if (or (< spine 0) (>= spine (ew-count tree))) (return 0))
+  (let [^Cells sums (new-cells) ^:mut ^I32 up spine]
+    (ew-sums tree sums)
+    (while (>= up 0)
+      (do (cells-push out (cells-at ids up))
+          (set up (ew-at tree up (ew-f-parent)))))
+    (let [^I32 end (ew-at tree spine (ew-f-end)) ^:mut ^I32 c (ew-box-first tree sums spine)]
+      (while (< c end)
+        (do (if (== (ew-looks-through tree sums c) 1) (cells-push out (cells-at ids c)))
+            (set c (ew-box-next tree sums c))))))
+  (return (cells-len out)))
 
 (defn ^I32 ew-attaches [^Cells tree ^Cells sums ^I32 c]
   (comment "A text node and a `display: none` element start no unit: they")
@@ -366,17 +424,25 @@
   (cells-drop skel 0)
   (let [^I32 n (ew-count tree) ^:mut ^I32 k 0]
     (if (< spine 0) (return 0))
-    (let [^I32 end (ew-at tree spine (ew-f-end)) ^:mut ^I32 c (+ spine 1) ^:mut ^I32 open 0]
+    (comment "D2011: the spine's BOX children (`ew-box-next`): a `display:")
+    (comment "contents` child is looked through, its children units, itself")
+    (comment "in the skeleton. A text or `display: none` node a contents")
+    (comment "element opens with rides with no unit (a unit is one range, and")
+    (comment "the contents element between would be in it): skeleton, as one")
+    (comment "before the first unit is.")
+    (let [^I32 end (ew-at tree spine (ew-f-end)) ^:mut ^I32 c (ew-box-first tree sums spine) ^:mut ^I32 open 0]
       (while (< c end)
         (let [^I32 cend (ew-at tree c (ew-f-end))]
-          (if (== (ew-at tree c (ew-f-class)) (ec-header))
+          (if (== (ew-looks-through tree sums c) 1)
             (set open 0)
-            (if (== (ew-attaches tree sums c) 1)
-              (if (== open 1)
-                (cells-set units (+ (* (- k 1) (ew-unit-stride)) 1) cend))
-              (do (cells-push units c) (cells-push units cend) (cells-push units 0) (cells-push units 0)
-                  (set k (+ k 1)) (set open 1))))
-          (set c cend))))
+            (if (== (ew-at tree c (ew-f-class)) (ec-header))
+              (set open 0)
+              (if (== (ew-attaches tree sums c) 1)
+                (if (== open 1)
+                  (cells-set units (+ (* (- k 1) (ew-unit-stride)) 1) cend))
+                (do (cells-push units c) (cells-push units cend) (cells-push units 0) (cells-push units 0)
+                    (set k (+ k 1)) (set open 1)))))
+          (set c (ew-box-next tree sums c)))))
     (let [^:mut ^I32 at 0 ^:mut ^I32 u 0]
       (while (< u k)
         (let [^I32 f (cells-at units (* u (ew-unit-stride))) ^I32 e (cells-at units (+ (* u (ew-unit-stride)) 1))]

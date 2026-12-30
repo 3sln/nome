@@ -17,7 +17,7 @@ fixed	4626 --units 259 --only footnotes	D1956 (c): the last window's trailing ma
 fixed	4884 --units 115 --only long,tall	D1956 (c): the last window's trailing margin page, long and tall units
 fixed	5955 --units 290 --only floats	D1956 (e): the rounds limit in a window declines (pl-rounds-window, 46)
 fixed	4581 --units 192 --only tc-page,floats,breaks	D1956 (i): a float beside a page reference in a window (ew-float-forward, er-float)
-fixed	4353	D1956 (i): a float beside a page reference, production's route (ew-float-forward, er-float)
+fixed	4353 --only page-num,page-total,page-first,strings,links,tc-page,floats,widows,bdb,margins,lists,case	D1956 (i): a float beside a page reference, production's route (ew-float-forward, er-float)
 fixed	10717 --units 136 --only strings,floats,breaks,margins	D1967 (n): a widow refused against another break's rows on the frame path (rd-widow-probes)
 fixed	5255 --units 40 --only footnotes,headings	D1954 (a): a tree-order walk's body pairs cut past the first unit's box
 fixed	5448 --units 37 --only footnote-area,footnotes,margins	D1954 (a): round 0 numbers a dropped predecessor note from the carry

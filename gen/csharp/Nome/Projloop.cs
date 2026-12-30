@@ -3289,6 +3289,12 @@ internal static class Projloop {
             int tabled = 0;
             if (Port.CellsLen(cursorState) > 0) {
                 int ok = PjWindowOk(boxes, facts, model, rows, shapes, xsave, xplan, notes, pabs, pfixed, flow, pvary, Pageref.XpFwdOn(fwd));
+                // D2012 (plan note §53): ink between a block window's units
+                // that is no unit's declines first (`pl-loose-check`).
+                if (Pull.PlLooseCheck(cursorState, boxes, kids, nodes, text) == 1) {
+                    Pageref.XpEnd(nodes, text, xsave);
+                    return 0;
+                }
                 if (Pull.PlMeasure(cursorState, summary, boxes, kids, model, intr, brk, ok) == 1) {
                     Pageref.XpEnd(nodes, text, xsave);
                     return 0;

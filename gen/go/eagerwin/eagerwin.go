@@ -74,6 +74,10 @@ func EcIntrinsic() int32 {
 	return 8
 }
 
+func EcContents() int32 {
+	return 9
+}
+
 func EbCb() int32 {
 	return 1
 }
@@ -330,6 +334,9 @@ func EwClass(disp *port.Cells, node int32, bits int32) int32 {
 	if outer == display.OtNone() {
 		return EcNone()
 	}
+	if outer == display.OtContents() {
+		return EcContents()
+	}
 	if inner == display.ItTable() {
 		return EcTable()
 	}
@@ -503,10 +510,44 @@ func ewDescends(cls int32) int32 {
 	return 0
 }
 
+func EwLooksThrough(tree *port.Cells, sums *port.Cells, c int32) int32 {
+	// D2011: 1 for a rendered `display: contents` element, whose
+	// children's boxes are its parent's: the spine's unit finder walks
+	// into it, and it stays in the skeleton.
+	if (EwAt(tree, c, EwFClass()) == EcContents()) && (EwLive(sums, c) == 1) {
+		return 1
+	}
+	return 0
+}
+
+func EwBoxFirst(tree *port.Cells, sums *port.Cells, p int32) int32 {
+	// D2011: the first of `p`'s box children's walk (`ew-box-next`):
+	// `p`'s first flat child, a contents element among them included
+	// (the walk steps into it).
+	return p + 1
+}
+
+func EwBoxNext(tree *port.Cells, sums *port.Cells, c int32) int32 {
+	// D2011: the ordinal after `c` among its parent's BOX children --
+	// the flat children with every `display: contents` one replaced by
+	// its own, at any depth. Preorder makes it arithmetic: into a
+	// contents element, else past `c`'s subtree; a contents element's
+	// last child's end is its own, so the walk comes back out to its
+	// next sibling. Start at `(ew-box-first tree sums parent)`, stop at
+	// the parent's end.
+	if EwLooksThrough(tree, sums, c) == 1 {
+		return EwBoxFirst(tree, sums, c)
+	}
+	return EwAt(tree, c, EwFEnd())
+}
+
 func EwSpine(tree *port.Cells, sums *port.Cells) int32 {
 	// The spine element's ordinal: from the root, the in-flow child
 	// holding at least 7/8 of the rendered descendants, while it is a
 	// block container, a table, a row group or an intrinsic container.
+	// D2011: a child among the BOX children (`ew-box-next`), so a
+	// `display: contents` element -- a slot -- on the way is looked
+	// through and stays in the skeleton, an ancestor of the spine.
 	var s int32 = 0
 	var going int32 = 1
 	if EwCount(tree) == 0 {
@@ -515,7 +556,7 @@ func EwSpine(tree *port.Cells, sums *port.Cells) int32 {
 	for going == 1 {
 		var total int32 = EwRendered(sums, s) - EwLive(sums, s)
 		var end int32 = EwAt(tree, s, EwFEnd())
-		var c int32 = s + 1
+		var c int32 = EwBoxFirst(tree, sums, s)
 		var found int32 = -1
 		for c < end {
 			if (total > 0) && ((ewInFlow(tree, c) == 1) && (ewDescends(EwAt(tree, c, EwFClass())) == 1)) {
@@ -523,7 +564,7 @@ func EwSpine(tree *port.Cells, sums *port.Cells) int32 {
 					found = c
 				}
 			}
-			c = EwAt(tree, c, EwFEnd())
+			c = EwBoxNext(tree, sums, c)
 		}
 		if found < 0 {
 			going = 0
@@ -536,6 +577,39 @@ func EwSpine(tree *port.Cells, sums *port.Cells) int32 {
 
 func EwUnitStride() int32 {
 	return 4
+}
+
+func EwSpans(tree *port.Cells, ids *port.Cells, spine int32, out *port.Cells) int32 {
+	idsV := ids.V
+	// D2011 (plan note §53): the DOM nodes whose content more than one
+	// window holds, for EW8's target texts (`xp-fwd-open`, D1944's
+	// `pl-fwd-outside`): the spine and its ancestors in the census tree,
+	// which is the flat tree (a slot above the spine among them), and
+	// every `display: contents` element the unit finder looks through
+	// (`ew-box-next`): skeleton nodes kept in every window, each holding
+	// only that window's units. Answers how many.
+	// Called only for a document with page references (EW8), so its
+	// sums are made here, not kept by every host's census.
+	port.CellsDrop(out, 0)
+	if (spine < 0) || (spine >= EwCount(tree)) {
+		return 0
+	}
+	var sums *port.Cells = port.NewCells()
+	var up int32 = spine
+	EwSums(tree, sums)
+	for up >= 0 {
+		port.CellsPush(out, idsV[up])
+		up = EwAt(tree, up, EwFParent())
+	}
+	var end int32 = EwAt(tree, spine, EwFEnd())
+	var c int32 = EwBoxFirst(tree, sums, spine)
+	for c < end {
+		if EwLooksThrough(tree, sums, c) == 1 {
+			port.CellsPush(out, idsV[c])
+		}
+		c = EwBoxNext(tree, sums, c)
+	}
+	return port.CellsLen(out)
 }
 
 func ewAttaches(tree *port.Cells, sums *port.Cells, c int32) int32 {
@@ -562,12 +636,20 @@ func EwUnits(tree *port.Cells, sums *port.Cells, spine int32, units *port.Cells,
 	if spine < 0 {
 		return 0
 	}
+	// D2011: the spine's BOX children (`ew-box-next`): a `display:
+	// contents` child is looked through, its children units, itself
+	// in the skeleton. A text or `display: none` node a contents
+	// element opens with rides with no unit (a unit is one range, and
+	// the contents element between would be in it): skeleton, as one
+	// before the first unit is.
 	var end int32 = EwAt(tree, spine, EwFEnd())
-	var c int32 = spine + 1
+	var c int32 = EwBoxFirst(tree, sums, spine)
 	var open int32 = 0
 	for c < end {
 		var cend int32 = EwAt(tree, c, EwFEnd())
-		if EwAt(tree, c, EwFClass()) == EcHeader() {
+		if EwLooksThrough(tree, sums, c) == 1 {
+			open = 0
+		} else if EwAt(tree, c, EwFClass()) == EcHeader() {
 			open = 0
 		} else if ewAttaches(tree, sums, c) == 1 {
 			if open == 1 {
@@ -581,7 +663,7 @@ func EwUnits(tree *port.Cells, sums *port.Cells, spine int32, units *port.Cells,
 			k += 1
 			open = 1
 		}
-		c = cend
+		c = EwBoxNext(tree, sums, c)
 	}
 	var at int32 = 0
 	var u int32 = 0

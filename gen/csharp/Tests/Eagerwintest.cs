@@ -1168,4 +1168,108 @@ public static class Eagerwintest {
         int bs = Census(bt, bsums, bunits, bskel, bres, 0, 100000, 2);
         Port.AssertEq(Eagerwin.EwKind(bt, bunits, bs, Port.CellsLen(bunits) / Eagerwin.EwUnitStride()), 2, "a book's body");
     }
+    internal static int SlottedDoc(Port.Cells tt, int wrap, int main, int blocks) {
+        // html > body > host > wrapper (class `wrap`) > [main >] blocks.
+        // Answers the wrapper's ordinal.
+        int html = Eagerwin.EwPush(tt, -1, Eagerwin.EcBlock(), 0, 0);
+        int body = Eagerwin.EwPush(tt, html, Eagerwin.EcBlock(), 0, 0);
+        int host = Eagerwin.EwPush(tt, body, Eagerwin.EcBlock(), 0, 0);
+        int w = Eagerwin.EwPush(tt, host, wrap, 0, 0);
+        int at = w;
+        int b = 0;
+        if (main == 1) {
+            at = Eagerwin.EwPush(tt, w, Eagerwin.EcBlock(), 0, 0);
+        }
+        while (b < blocks) {
+            int p = Eagerwin.EwPush(tt, at, Eagerwin.EcBlock(), 0, 0);
+            Eagerwin.EwPush(tt, p, Eagerwin.EcText(), 0, 300);
+            Eagerwin.EwPush(tt, at, Eagerwin.EcText(), 0, 1);
+            b += 1;
+        }
+        Eagerwin.EwClose(tt);
+        return w;
+    }
+    [Xunit.Fact]
+    public static void TestTheUnitFinderLooksThroughDisplayContents() {
+        Port.Cells disp = Port.NewCells();
+        int i = 0;
+        while (i < Display.DpSize()) {
+            Port.CellsPush(disp, 0);
+            i += 1;
+        }
+        Port.CellsSet(disp, Display.DpOuter(), Display.OtContents());
+        Port.AssertEq(Eagerwin.EwClass(disp, 0, 0), Eagerwin.EcContents(), "display: contents is its own class");
+        Port.Cells tt1 = Port.NewCells();
+        Port.Cells sums1 = Port.NewCells();
+        Port.Cells units1 = Port.NewCells();
+        Port.Cells skel1 = Port.NewCells();
+        Port.Cells res1 = Port.NewCells();
+        int w1 = SlottedDoc(tt1, Eagerwin.EcContents(), 0, 12);
+        int s1 = Census(tt1, sums1, units1, skel1, res1, 0, 100000, 2);
+        int n1 = Port.CellsLen(units1) / Eagerwin.EwUnitStride();
+        Port.AssertEq(s1, 2, "the spine is the host, the slot's box parent");
+        Port.AssertEq(n1, 12, "the slot's paragraphs are the units");
+        Port.AssertEq(Port.CellsAt(units1, 0), w1 + 1, "the first unit is the slot's first child");
+        Port.AssertEq(Covers(tt1, units1, skel1), 1, "units and skeleton tile the tree");
+        Port.AssertEq(Port.CellsAt(skel1, 0), 0, "the skeleton starts at the root");
+        Port.AssertEq(Port.CellsAt(skel1, 1), w1 + 1, "and holds the slot");
+        Port.AssertEq(Eagerwin.EwKind(tt1, units1, s1, n1), 2, "a block window's units");
+        Port.Cells tt2 = Port.NewCells();
+        Port.Cells sums2 = Port.NewCells();
+        Port.Cells units2 = Port.NewCells();
+        Port.Cells skel2 = Port.NewCells();
+        Port.Cells res2 = Port.NewCells();
+        int w2 = SlottedDoc(tt2, Eagerwin.EcOther(), 0, 12);
+        int s2 = Census(tt2, sums2, units2, skel2, res2, 0, 100000, 2);
+        Port.AssertEq(s2, 2, "an inline wrapper: the spine is the host");
+        Port.AssertEq(Port.CellsLen(units2) / Eagerwin.EwUnitStride(), 1, "and the wrapper is one unit");
+        Port.AssertEq(Port.CellsAt(units2, 0), w2, "the wrapper itself");
+        Port.Cells tt3 = Port.NewCells();
+        Port.Cells sums3 = Port.NewCells();
+        Port.Cells units3 = Port.NewCells();
+        Port.Cells skel3 = Port.NewCells();
+        Port.Cells res3 = Port.NewCells();
+        int w3 = SlottedDoc(tt3, Eagerwin.EcContents(), 1, 12);
+        int s3 = Census(tt3, sums3, units3, skel3, res3, 0, 100000, 2);
+        Port.AssertEq(s3, w3 + 1, "the spine descends through the slot to its block");
+        Port.AssertEq(Port.CellsLen(units3) / Eagerwin.EwUnitStride(), 12, "whose paragraphs are the units");
+    }
+    [Xunit.Fact]
+    public static void TestTheSpansAreTheSpineSFlatAncestorsAndTheLookedThrough() {
+        Port.Cells tt4 = Port.NewCells();
+        Port.Cells sums4 = Port.NewCells();
+        Port.Cells units4 = Port.NewCells();
+        Port.Cells skel4 = Port.NewCells();
+        Port.Cells res4 = Port.NewCells();
+        Port.Cells ids4 = Port.NewCells();
+        Port.Cells out4 = Port.NewCells();
+        int i4 = 0;
+        int w4 = SlottedDoc(tt4, Eagerwin.EcContents(), 1, 6);
+        int s4 = Census(tt4, sums4, units4, skel4, res4, 0, 100000, 2);
+        while (i4 < Eagerwin.EwCount(tt4)) {
+            Port.CellsPush(ids4, 100 + i4);
+            i4 += 1;
+        }
+        Port.AssertEq(Eagerwin.EwSpans(tt4, ids4, s4, out4), 5, "main, the slot, the host, body, html");
+        Port.AssertEq(Port.CellsAt(out4, 0), 100 + s4, "the spine first, by its node");
+        Port.AssertEq(Port.CellsAt(out4, 1), 100 + w4, "then the slot above it");
+        Port.AssertEq(Port.CellsAt(out4, 4), 100, "the root last");
+        Port.Cells tt5 = Port.NewCells();
+        Port.Cells sums5 = Port.NewCells();
+        Port.Cells units5 = Port.NewCells();
+        Port.Cells skel5 = Port.NewCells();
+        Port.Cells res5 = Port.NewCells();
+        Port.Cells ids5 = Port.NewCells();
+        Port.Cells out5 = Port.NewCells();
+        int i5 = 0;
+        int w5 = SlottedDoc(tt5, Eagerwin.EcContents(), 0, 6);
+        int s5 = Census(tt5, sums5, units5, skel5, res5, 0, 100000, 2);
+        while (i5 < Eagerwin.EwCount(tt5)) {
+            Port.CellsPush(ids5, 100 + i5);
+            i5 += 1;
+        }
+        Port.AssertEq(Eagerwin.EwSpans(tt5, ids5, s5, out5), 4, "the host, body, html and the slot under the host");
+        Port.AssertEq(Port.CellsAt(out5, 3), 100 + w5, "the looked-through slot");
+        Port.AssertEq(Eagerwin.EwSpans(tt5, ids5, -1, out5), 0, "no spine, no spans");
+    }
 }

@@ -11,6 +11,7 @@
            [nome.sizing :refer [sz-is-auto]]
            [nome.boxtree :refer [bx-count bx-at bx-kid bx-rank bx-ranked bf-el bf-outer bf-inner bf-count]]
            [nome.display :refer [it-table ot-block]]
+           [nome.dom :refer [node-at nf-kind nf-start nf-span nk-text]]
            [nome.breaks :refer [bk-page bk-resume bk-type-page]]
            [nome.fragment :refer [fr-complete fr-deferred fr-pf-deferred-start fr-pf-deferred-end fr-pf-placed fr-pf-is-wait]]
            [nome.blocklayout :refer [bl-stride bl-before bl-in-stride bl-in-min bl-in-max
@@ -44,7 +45,7 @@
          "<select" "<button" "<meter" "<progress" "<slot"
          "<a>" "@supports" "@media" "border-left" "border-right"
          "border-inline" "::part" "<template shadowrootmode=\"open\">"
-         "<template shadowrootmode=\"closed\">"]
+         "<template shadowrootmode=\"closed\">" "<slot></slot></template>"]
   :accessors {^I32 pl-at [^I32 ignored ^I32 i]})
 
 (defn ^I32 pl-tag-len [^I32 k] (return (pl-at 0 (+ 2 (* k 2)))))
@@ -572,6 +573,13 @@
 (defn ^I32 pl-safe-head [^Blob src ^I32 head]
   (comment "`pl-safe-in` on the head, but for one declarative shadow root's")
   (comment "start tag (`pl-shadow-tag`), whose bytes it skips.")
+  (comment "D2013 (plan note §53): and, right after it, a shadow tree of one")
+  (comment "bare default slot that closes the template (`<slot></slot></template>`,")
+  (comment "tag 99, ASCII case folded): the host's light children -- the")
+  (comment "table, its rows -- are what the slot projects, so every window")
+  (comment "document is the light ledger's in a host whose box is a plain")
+  (comment "block. Any other slot (a name, an attribute, fallback content,")
+  (comment "a shadow node beside it) is `<slot` and still refuses.")
   (let [^:mut ^I32 i 0 ^:mut ^I32 at -1]
     (while (< i head)
       (do (if (> (pl-fold-in src i 30 head 1) 0)
@@ -582,7 +590,8 @@
     (let [^I32 tl (pl-shadow-tag src at head)]
       (if (== tl 0) (return 0))
       (if (== (pl-safe-in src 0 at 1) 0) (return 0))
-      (return (pl-safe-in src (+ at tl) head 1)))))
+      (let [^I32 sl (pl-fold-in src (+ at tl) 99 head 1)]
+        (return (pl-safe-in src (+ (+ at tl) sl) head 1))))))
 
 (defn ^:pub ^I32 pl-document [^Blob src ^:mut ^Cells span ^:mut ^Cells ends]
   (comment "1 when the document passes the screen: span is then the rows'")
@@ -849,6 +858,93 @@
       (do (if (< (cells-at out i) 0) (return 0))
           (set i (+ i 1))))
     (return 1)))
+
+;; 92 (D2012, plan note §53): a block window's spine box holds, after a
+;; unit's box and before another's, a box of no unit with ink in it -- an
+;; anonymous block around inline content directly in the spine (loose words
+;; or an inline element between block units), or a skeleton node's between
+;; them (the text a looked-through `display: contents` element opens with,
+;; D2011). The whole render and a window lay it out alike, but its glyphs
+;; enter the font's ToUnicode map in another order: on main 567abd873 a body
+;; of 1,500 paragraphs, three loose words and 1,500 more gave production's
+;; windows another file than the whole (the map's order alone; 1- and 2-page
+;; windows from 30 paragraphs a side). A block of white space alone (the
+;; newlines between the units) has no glyph and is no reason. A decline
+;; before the window's layout, so before any byte.
+(defn ^:pub ^I32 pl-loose-run [] (return 92))
+;; 93 (D2012, plan note §53): a block window's units are not in node order.
+;; The units are the spine's box children in the FLAT tree's order, which a
+;; looked-through slot (D2011) can make another: named slots take their
+;; nodes in slot order, and a shadow tree's paragraph after its `<slot>` is
+;; an earlier node than the light nodes the slot takes. The whole render
+;; reads some of its state in node order -- a named string's last value
+;; (`blockdoc slot-named`: `string(chapter)` from page 15 was chapter 23 in
+;; the whole render, chapter 2 in the windows), D1996's `leads` -- where a
+;; window reads its own units; and the units' boxes are found by a search of
+;; their elements ascending (`pl-unit-boxes`). Declined before the first
+;; window's layout.
+(defn ^:pub ^I32 pl-units-order [] (return 93))
+
+(defn ^I32 pl-blank-text [^Cells nodes ^Cells text ^I32 el]
+  (comment "1 when DOM node `el` is a text node of white space alone (CSS")
+  (comment "Text 3 4.1's document white space: space, tab, LF, CR, FF).")
+  (if (< el 0) (return 0))
+  (if (!= (node-at nodes el (nf-kind)) (nk-text)) (return 0))
+  (let [^I32 at (node-at nodes el (nf-start)) ^I32 span (node-at nodes el (nf-span)) ^:mut ^I32 i 0]
+    (while (< i span)
+      (let [^I32 c (cells-at text (+ at i))]
+        (if (and (!= c 32) (and (!= c 9) (and (!= c 10) (and (!= c 13) (!= c 12))))) (return 0))
+        (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 pl-inked [^Cells boxes ^Cells kids ^Cells nodes ^Cells text ^I32 b]
+  (comment "1 unless box `b` is a white-space text box or a box of such boxes")
+  (comment "alone (an anonymous block around the newlines between blocks).")
+  (let [^I32 el (bx-at boxes b (bf-el)) ^I32 n (bx-at boxes b (bf-count)) ^:mut ^I32 i 0]
+    (if (== (pl-blank-text nodes text el) 1) (return 0))
+    (if (or (== n 0) (and (>= el 0) (== (node-at nodes el (nf-kind)) (nk-text)))) (return 1))
+    (while (< i n)
+      (let [^I32 kb (bx-kid boxes kids b i) ^I32 kel (bx-at boxes kb (bf-el))]
+        (if (== (pl-blank-text nodes text kel) 0) (return 1))
+        (set i (+ i 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 pl-loose-check [^:mut ^Cells st ^Cells boxes ^Cells kids ^Cells nodes ^Cells text]
+  (comment "A block window's screen before its layout: 1, with the decline in")
+  (comment "cell 8, when its resident units are not in node order")
+  (comment "(`pl-units-order`), or when a child of the spine's box that is no")
+  (comment "resident unit's (by element: every box of a unit names it) and has")
+  (comment "ink lies between two that are (`pl-loose-run`). Answers 0")
+  (comment "otherwise, and for every other cursor.")
+  (if (or (< (cells-len st) (pl-head)) (!= (pl-kind st) 2)) (return 0))
+  (let [^I32 rn (pl-resident st) ^:mut ^I32 ri 1]
+    (while (< ri rn)
+      (do (if (<= (cells-at st (+ (pl-head) ri)) (cells-at st (+ (pl-head) (- ri 1))))
+            (do (cells-set st 8 (pl-units-order)) (return 1)))
+          (set ri (+ ri 1)))))
+  (let [^I32 sb (pl-box-of boxes (cells-at st 23))]
+    (if (< sb 0) (return 0))
+    (let [^I32 n (pl-resident st) ^I32 kc (bx-at boxes sb (bf-count)) ^Cells at (new-cells)
+          ^:mut ^I32 top -1 ^:mut ^I32 i 0 ^:mut ^I32 seen 0 ^:mut ^I32 foreign 0]
+      (while (< i n)
+        (do (if (> (cells-at st (+ (pl-head) i)) top) (set top (cells-at st (+ (pl-head) i))))
+            (set i (+ i 1))))
+      (cells-fill at (+ top 1) 0)
+      (set i 0)
+      (while (< i n)
+        (let [^I32 el (cells-at st (+ (pl-head) i))]
+          (if (>= el 0) (cells-set at el 1))
+          (set i (+ i 1))))
+      (set i 0)
+      (while (< i kc)
+        (let [^I32 c (bx-kid boxes kids sb i) ^I32 el (bx-at boxes c (bf-el)) ^:mut ^I32 unit 0]
+          (if (and (>= el 0) (<= el top)) (set unit (cells-at at el)))
+          (if (== unit 1)
+            (do (if (== foreign 1) (do (cells-set st 8 (pl-loose-run)) (return 1)))
+                (set seen 1))
+            (if (and (== seen 1) (== (pl-inked boxes kids nodes text c) 1)) (set foreign 1)))
+          (set i (+ i 1)))))
+    (return 0)))
 
 (defn ^:pub ^I32 pl-anchor-box [^Cells st ^Cells boxes]
   (comment "EW7 (e) (D1924): a block window's anchored unit's box -- the first")

@@ -1082,7 +1082,7 @@
   (let [^Cells fwd (new-cells) ^Cells fids (new-cells) ^Cells rn (new-cells)
         ^Cells nodes (new-cells) ^Cells boxes (new-cells) ^Cells state (new-cells) ^Cells pgc (new-cells)]
     (fw-resident rn 24)
-    (assert-eq (xp-fwd-open fwd fids rn (new-cells) (new-cells) 0 -1) 24 "a cell a resident node")
+    (assert-eq (xp-fwd-open fwd fids rn (new-cells) (new-cells) 0 (new-cells)) 24 "a cell a resident node")
     (fw-window fwd nodes boxes state)
     (assert-eq (xp-fwd-local fwd 13) 2 "resident 13 is the window's node 2")
     (assert-eq (xp-fwd-local fwd 12) -1 "resident 12 is not kept")
@@ -1112,7 +1112,7 @@
   (let [^Cells fwd (new-cells) ^Cells fids (new-cells) ^Cells rn (new-cells)
         ^Cells nodes (new-cells) ^Cells boxes (new-cells) ^Cells state (new-cells) ^Cells pgc (new-cells)]
     (fw-resident rn 24)
-    (xp-fwd-open fwd fids rn (new-cells) (new-cells) 0 -1)
+    (xp-fwd-open fwd fids rn (new-cells) (new-cells) 0 (new-cells))
     (fw-window fwd nodes boxes state)
     (fw-pages pgc 7 1)
     (comment "Pass 1 reads resident 14 (unknown: round 0's first page).")
@@ -1155,7 +1155,7 @@
   (let [^Cells fwd (new-cells) ^Cells fids (new-cells) ^Cells rn (new-cells)
         ^Cells nodes (new-cells) ^Cells boxes (new-cells) ^Cells state (new-cells) ^Cells pgc (new-cells)]
     (fw-resident rn 24)
-    (xp-fwd-open fwd fids rn (new-cells) (new-cells) 0 -1)
+    (xp-fwd-open fwd fids rn (new-cells) (new-cells) 0 (new-cells))
     (fw-window fwd nodes boxes state)
     (fw-pages pgc 0 0)
     (xp-fwd-pass fwd)
@@ -1241,7 +1241,11 @@
   (let [^Cells fwd (new-cells) ^Cells fids (new-cells) ^Cells rn (new-cells) ^Cells text (new-cells)
         ^Cells wn (new-cells) ^Cells kept (new-cells) ^Cells cps (new-cells)]
     (fw-text-doc rn text)
-    (xp-fwd-open fwd fids rn (new-cells) text 0 1)
+    (comment "D2011: the spans are the census's (`ew-spans`), the spine and")
+    (comment "the root here.")
+    (let [^Cells spans (new-cells)]
+      (cells-push spans 1) (cells-push spans 0)
+      (xp-fwd-open fwd fids rn (new-cells) text 0 spans))
     (assert-eq (xp-fwd-spans fwd 1) 1 "the spine's content is more than one window's")
     (assert-eq (xp-fwd-spans fwd 0) 1 "and the root's")
     (assert-eq (xp-fwd-spans fwd 3) 0 "a unit's is one window's")
@@ -1295,7 +1299,9 @@
           ^I32 mid (new-element rn 0 0 -1 0) ^I32 a2 (new-element rn 0 0 -1 0)]
       (append-child rn root a1) (append-child rn root mid) (append-child rn root a2)
       (add-attr rn attrs a1 0 2 2 1) (add-attr rn attrs a2 0 2 2 1)
-      (xp-fwd-open fwd fids rn attrs text root root)
+      (let [^Cells spans (new-cells)]
+        (cells-push spans root)
+        (xp-fwd-open fwd fids rn attrs text root spans))
       (comment "The window keeps the root, `mid` and the second `#x`: its 0-2.")
       (cells-push kept root) (cells-push kept mid) (cells-push kept a2)
       (xp-fwd-window fwd kept)
@@ -1314,7 +1320,7 @@
   (let [^Cells fwd (new-cells) ^Cells fids (new-cells) ^Cells rn (new-cells)
         ^Cells nodes (new-cells) ^Cells boxes (new-cells) ^Cells state (new-cells) ^Cells pgc (new-cells)]
     (fw-resident rn 24)
-    (xp-fwd-open fwd fids rn (new-cells) (new-cells) 0 -1)
+    (xp-fwd-open fwd fids rn (new-cells) (new-cells) 0 (new-cells))
     (fw-window fwd nodes boxes state)
     (fw-pages pgc 7 1)
     (xp-fwd-pass fwd)

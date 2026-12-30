@@ -3558,6 +3558,12 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		var tabled int32 = 0
 		if int32(len(cursorStateV)) > 0 {
 			var ok int32 = pjWindowOk(boxes, facts, model, rows, shapes, xsave, xplan, notes, pabs, pfixed, flow, pvary, pageref.XpFwdOn(fwd))
+			// D2012 (plan note §53): ink between a block window's units
+			// that is no unit's declines first (`pl-loose-check`).
+			if pull.PlLooseCheck(cursorState, boxes, kids, nodes, text) == 1 {
+				pageref.XpEnd(nodes, text, xsave)
+				return 0
+			}
 			if pull.PlMeasure(cursorState, summary, boxes, kids, model, intr, brk, ok) == 1 {
 				pageref.XpEnd(nodes, text, xsave)
 				return 0

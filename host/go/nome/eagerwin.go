@@ -740,9 +740,13 @@ func (e *Engine) unitsWindows(writer io.Writer, streamed bool, d *Document, c *e
 	}
 	// EW8 (D1932): the forward facts' table over the resident document
 	// (`xp-fwd-open`), which every pass's windows read and record; D1944:
-	// and the spine, whose ancestors no window holds whole.
+	// and the spine, whose ancestors no window holds whole; D2011: its
+	// flat ancestors and the `display: contents` elements the census looked
+	// through (`ew-spans`).
 	if c.forward {
-		pageref.XpFwdOpen(&gw.fwd, &gw.fids, d.Nodes, d.Attrs, d.Text, d.DocumentElement(), spine)
+		spans := port.NewCells()
+		eagerwin.EwSpans(c.tree, c.ids, c.spine, spans)
+		pageref.XpFwdOpen(&gw.fwd, &gw.fids, d.Nodes, d.Attrs, d.Text, d.DocumentElement(), spans)
 	}
 	refused := func() bool { return pull.PlReason(&gw.st) == pull.PlHeldRefused() }
 	var hpages, hcells, hindex int32

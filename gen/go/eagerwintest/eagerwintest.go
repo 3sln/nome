@@ -1197,3 +1197,108 @@ func TestTheHostsReadTheSpineKind(t *testing.T) {
 	var bs int32 = census(bt, bsums, bunits, bskel, bres, 0, 100000, 2)
 	port.AssertEq(t, eagerwin.EwKind(bt, bunits, bs, port.CellsLen(bunits)/eagerwin.EwUnitStride()), 2, "a book's body")
 }
+
+func slottedDoc(tt *port.Cells, wrap int32, main int32, blocks int32) int32 {
+	// html > body > host > wrapper (class `wrap`) > [main >] blocks.
+	// Answers the wrapper's ordinal.
+	var html int32 = eagerwin.EwPush(tt, -1, eagerwin.EcBlock(), 0, 0)
+	var body int32 = eagerwin.EwPush(tt, html, eagerwin.EcBlock(), 0, 0)
+	var host int32 = eagerwin.EwPush(tt, body, eagerwin.EcBlock(), 0, 0)
+	var w int32 = eagerwin.EwPush(tt, host, wrap, 0, 0)
+	var at int32 = w
+	var b int32 = 0
+	if main == 1 {
+		at = eagerwin.EwPush(tt, w, eagerwin.EcBlock(), 0, 0)
+	}
+	for b < blocks {
+		var p int32 = eagerwin.EwPush(tt, at, eagerwin.EcBlock(), 0, 0)
+		eagerwin.EwPush(tt, p, eagerwin.EcText(), 0, 300)
+		eagerwin.EwPush(tt, at, eagerwin.EcText(), 0, 1)
+		b += 1
+	}
+	eagerwin.EwClose(tt)
+	return w
+}
+
+func TestTheUnitFinderLooksThroughDisplayContents(t *testing.T) {
+	var disp *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < display.DpSize() {
+		port.CellsPush(disp, 0)
+		i += 1
+	}
+	port.CellsSet(disp, display.DpOuter(), display.OtContents())
+	port.AssertEq(t, eagerwin.EwClass(disp, 0, 0), eagerwin.EcContents(), "display: contents is its own class")
+	var tt1 *port.Cells = port.NewCells()
+	var sums1 *port.Cells = port.NewCells()
+	var units1 *port.Cells = port.NewCells()
+	var skel1 *port.Cells = port.NewCells()
+	var res1 *port.Cells = port.NewCells()
+	var w1 int32 = slottedDoc(tt1, eagerwin.EcContents(), 0, 12)
+	var s1 int32 = census(tt1, sums1, units1, skel1, res1, 0, 100000, 2)
+	var n1 int32 = port.CellsLen(units1) / eagerwin.EwUnitStride()
+	port.AssertEq(t, s1, 2, "the spine is the host, the slot's box parent")
+	port.AssertEq(t, n1, 12, "the slot's paragraphs are the units")
+	port.AssertEq(t, port.CellsAt(units1, 0), w1+1, "the first unit is the slot's first child")
+	port.AssertEq(t, covers(tt1, units1, skel1), 1, "units and skeleton tile the tree")
+	port.AssertEq(t, port.CellsAt(skel1, 0), 0, "the skeleton starts at the root")
+	port.AssertEq(t, port.CellsAt(skel1, 1), w1+1, "and holds the slot")
+	port.AssertEq(t, eagerwin.EwKind(tt1, units1, s1, n1), 2, "a block window's units")
+	var tt2 *port.Cells = port.NewCells()
+	var sums2 *port.Cells = port.NewCells()
+	var units2 *port.Cells = port.NewCells()
+	var skel2 *port.Cells = port.NewCells()
+	var res2 *port.Cells = port.NewCells()
+	var w2 int32 = slottedDoc(tt2, eagerwin.EcOther(), 0, 12)
+	var s2 int32 = census(tt2, sums2, units2, skel2, res2, 0, 100000, 2)
+	port.AssertEq(t, s2, 2, "an inline wrapper: the spine is the host")
+	port.AssertEq(t, port.CellsLen(units2)/eagerwin.EwUnitStride(), 1, "and the wrapper is one unit")
+	port.AssertEq(t, port.CellsAt(units2, 0), w2, "the wrapper itself")
+	var tt3 *port.Cells = port.NewCells()
+	var sums3 *port.Cells = port.NewCells()
+	var units3 *port.Cells = port.NewCells()
+	var skel3 *port.Cells = port.NewCells()
+	var res3 *port.Cells = port.NewCells()
+	var w3 int32 = slottedDoc(tt3, eagerwin.EcContents(), 1, 12)
+	var s3 int32 = census(tt3, sums3, units3, skel3, res3, 0, 100000, 2)
+	port.AssertEq(t, s3, w3+1, "the spine descends through the slot to its block")
+	port.AssertEq(t, port.CellsLen(units3)/eagerwin.EwUnitStride(), 12, "whose paragraphs are the units")
+}
+
+func TestTheSpansAreTheSpineSFlatAncestorsAndTheLookedThrough(t *testing.T) {
+	var tt4 *port.Cells = port.NewCells()
+	var sums4 *port.Cells = port.NewCells()
+	var units4 *port.Cells = port.NewCells()
+	var skel4 *port.Cells = port.NewCells()
+	var res4 *port.Cells = port.NewCells()
+	var ids4 *port.Cells = port.NewCells()
+	var out4 *port.Cells = port.NewCells()
+	var i4 int32 = 0
+	var w4 int32 = slottedDoc(tt4, eagerwin.EcContents(), 1, 6)
+	var s4 int32 = census(tt4, sums4, units4, skel4, res4, 0, 100000, 2)
+	for i4 < eagerwin.EwCount(tt4) {
+		port.CellsPush(ids4, 100+i4)
+		i4 += 1
+	}
+	port.AssertEq(t, eagerwin.EwSpans(tt4, ids4, s4, out4), 5, "main, the slot, the host, body, html")
+	port.AssertEq(t, port.CellsAt(out4, 0), 100+s4, "the spine first, by its node")
+	port.AssertEq(t, port.CellsAt(out4, 1), 100+w4, "then the slot above it")
+	port.AssertEq(t, port.CellsAt(out4, 4), 100, "the root last")
+	var tt5 *port.Cells = port.NewCells()
+	var sums5 *port.Cells = port.NewCells()
+	var units5 *port.Cells = port.NewCells()
+	var skel5 *port.Cells = port.NewCells()
+	var res5 *port.Cells = port.NewCells()
+	var ids5 *port.Cells = port.NewCells()
+	var out5 *port.Cells = port.NewCells()
+	var i5 int32 = 0
+	var w5 int32 = slottedDoc(tt5, eagerwin.EcContents(), 0, 6)
+	var s5 int32 = census(tt5, sums5, units5, skel5, res5, 0, 100000, 2)
+	for i5 < eagerwin.EwCount(tt5) {
+		port.CellsPush(ids5, 100+i5)
+		i5 += 1
+	}
+	port.AssertEq(t, eagerwin.EwSpans(tt5, ids5, s5, out5), 4, "the host, body, html and the slot under the host")
+	port.AssertEq(t, port.CellsAt(out5, 3), 100+w5, "the looked-through slot")
+	port.AssertEq(t, eagerwin.EwSpans(tt5, ids5, -1, out5), 0, "no spine, no spans")
+}

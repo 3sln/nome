@@ -207,13 +207,18 @@ internal static class Pageref {
     internal static int XpFwdR(Port.Cells fwd) {
         return Port.CellsAt(fwd, 2);
     }
-    public static int XpFwdOpen(Port.Cells fwd, Port.Cells fids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, int spine) {
-        // The table for a render whose resident document is `nodes` and
-        // whose units are resident node `spine`'s children: no fact known,
-        // nothing read, no window yet. Answers R.
+    public static int XpFwdOpen(Port.Cells fwd, Port.Cells fids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, Port.Cells spans) {
+        // The table for a render whose resident document is `nodes`:
+        // no fact known, nothing read, no window yet. Answers R. `spans`
+        // is the resident nodes whose content more than one window holds
+        // (`nome.eagerwin`'s `ew-spans`): D2011 (plan note §53), the census's
+        // spine, its FLAT ancestors and the `display: contents` elements its
+        // unit finder looked through, where D1944 walked the spine's DOM
+        // parents -- which missed a slot above the spine (a light node's DOM
+        // parent is the host) and every contents element between the units.
         int n = Dom.NodeCount(nodes);
         Port.Cells chain = Port.NewCells();
-        int up = spine;
+        int i = 0;
         Port.CellsDrop(fwd, 0);
         Port.CellsFill(fwd, XpFwdHead(), 0);
         Port.CellsSet(fwd, 0, 1);
@@ -221,9 +226,12 @@ internal static class Pageref {
         Port.CellsFill(fwd, 2 * n, XpFwdNone());
         Port.CellsFill(fwd, n, 0);
         // D1944: the text region, after the (no) kept nodes.
-        while ((up >= 0) && (up < n)) {
-            Port.CellsPush(chain, up);
-            up = Dom.NodeAt(nodes, up, Dom.NfParent());
+        while (i < Port.CellsLen(spans)) {
+            int up = Port.CellsAt(spans, i);
+            if ((up >= 0) && (up < n)) {
+                Port.CellsPush(chain, up);
+            }
+            i += 1;
         }
         Port.CellsPush(fwd, Port.CellsLen(chain));
         Port.CellsAppend(fwd, chain, 0, Port.CellsLen(chain));

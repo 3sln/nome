@@ -747,6 +747,61 @@ def f_shadow(d, r):
     d.shadow = r.pick(["open", "open", "closed"])
 
 
+def f_slot(d, r):
+    # D2011 (plan note §53, parking lot (q)(1)): `display: contents` on the
+    # spine's path, which the census looks through. `wrap`: the units (or a
+    # ledger's table, or the spine element) are an `<x-page>`'s light children
+    # projected through its shadow root's one `<slot>`, a shadow heading
+    # before it and a shadow paragraph after it at random (the flat tree's
+    # order is then not the nodes'), the slot's own inherited styles and a
+    # `::slotted()` rule; `named`: two named slots taking the units in runs,
+    # so the flat order interleaves them otherwise than the source; `contents`:
+    # a light `display: contents` element around a run of the units, with a
+    # counter reset, a named string or inherited styles on it.
+    v = r.pick(["wrap", "wrap", "named", "contents"])
+    if d.shape not in ("div", "p") and v != "wrap":
+        v = "wrap"
+    s = {"kind": v, "head": r.chance(0.4), "tail": r.chance(0.3), "own": r.chance(0.5),
+         "slotted": r.chance(0.5), "run": r.range(3, 25), "from": r.range(5, 40), "to": r.range(55, 95),
+         "reset": r.chance(0.5), "string": r.chance(0.4), "color": r.chance(0.5)}
+    d.slot = s
+    d.css.append("x-page { display: block }")
+    if v == "contents":
+        rules = ["display: contents"]
+        if s["reset"]:
+            rules.append("counter-reset: dc %d" % r.range(0, 9))
+            d.css.append("div, p, li { counter-increment: dc } .dcn::before { content: counter(dc) '. ' }")
+        if s["string"]:
+            rules.append("string-set: part 'wrapped'")
+            d.css.append("@page { @top-left { content: string(part) } }")
+        if s["color"]:
+            rules.append("color: #224; line-height: 1.35")
+        d.css.append(".dc { %s }" % "; ".join(rules))
+        for u in d.units:
+            if s["reset"] and u.i % 7 == 3:
+                u.cls.append("dcn")
+    elif v == "named":
+        for u in d.units:
+            u.attrs.append("slot=%s" % ("a" if (u.i // s["run"]) % 2 == 0 else "b"))
+
+
+def slotted(d, css, inner):
+    """`inner` projected through an `<x-page>` shadow root's slot (`f_slot`'s
+    wrap and named), or a run of the units wrapped in a `display: contents`
+    element (contents, done in `render`)."""
+    s = d.slot
+    own = ""
+    if s["own"]:
+        own += " slot { color: #222; line-height: 1.3; text-align: start }"
+    if s["slotted"]:
+        own += " ::slotted(:nth-child(5n)) { color: #500 } ::slotted(div) { orphans: 2 }"
+    head = "<h2 class=sh>%s</h2>" % words(d.seed, 4) if s["head"] else ""
+    tail = "<p class=st>%s</p>" % words(d.seed + 1, 30) if s["tail"] else ""
+    slots = "<slot></slot>" if s["kind"] != "named" else "<slot name=b></slot><slot name=a></slot>"
+    return ('<x-page><template shadowrootmode="open"><style>%s%s</style>%s%s%s</template>%s</x-page>'
+            % (css, own, head, slots, tail, inner))
+
+
 def f_case(d, r):
     d.case = r
 
@@ -785,7 +840,7 @@ FEATURES = [
     ("selectors", 0.15, f_selectors), ("hyphens", 0.05, f_hyphens), ("lists", 0.08, f_lists),
     ("line-height", 0.15, f_line_height), ("counter-reset-body", 0.08, f_counter_reset_body),
     ("caption", 0.03, f_nome_caption),
-    ("rows", 0.25, f_rows), ("shadow", 0.12, f_shadow), ("case", 0.25, f_case), ("escape", 0.15, f_escape), ("html-case", 0.1, f_html_case),
+    ("rows", 0.25, f_rows), ("shadow", 0.12, f_shadow), ("slot", 0.12, f_slot), ("case", 0.25, f_case), ("escape", 0.15, f_escape), ("html-case", 0.1, f_html_case),
 ]
 NAMES = [f[0] for f in FEATURES]
 EW2_SAFE = {"page-num", "page-total", "named", "widows", "line-height", "rows", "case", "counter-style",
@@ -881,6 +936,7 @@ def build(seed, units=None, only=None, drop=()):
     d.case = d.escape = None
     d.html_case = False
     d.shadow = None
+    d.slot = None
     size = g.pick(SIZES)
     margin = g.range(10, 22)
     font = g.pick(["10pt serif", "11pt/1.4 serif", "9pt sans-serif", "10pt/1.3 serif"])
@@ -909,6 +965,8 @@ def ledger(d, css):
     outer = css
     if d.shadow:
         outer, table = shadowed(d, css, table)
+    if d.slot:
+        table = slotted(d, css, table)
     return ("<!DOCTYPE html><html><head><style>%s</style></head><body>%s%s%s</body></html>\n"
             % (outer, "".join(d.before), table, "".join(d.after)))
 
@@ -953,6 +1011,10 @@ def render(d):
         sp += " class='%s'" % " ".join(d.spine_cls)
     if d.spine_style:
         sp += " style='%s'" % "; ".join(d.spine_style)
+    if d.slot and d.slot["kind"] == "contents" and len(body) > 2:
+        a = max(1, len(body) * d.slot["from"] // 100)
+        b = max(a + 1, len(body) * d.slot["to"] // 100)
+        body = body[:a] + ["<div class=dc>"] + body[a:b] + ["</div>\n"] + body[b:]
     units = "".join(body)
     if d.shape == "ol":
         units = "<ol id=main%s>\n%s</ol>" % (sp, units)
@@ -969,6 +1031,8 @@ def render(d):
     root = " style='%s'" % "; ".join(d.root_style) if d.root_style else ""
     if d.shadow:
         css, units = shadowed(d, css, units)
+    if d.slot and d.slot["kind"] != "contents":
+        units = slotted(d, css, units)
     html = ("<!DOCTYPE html><html%s><head><style>%s</style></head><body%s%s>%s%s%s</body></html>\n"
             % (d.html_attrs, css, root, "" if d.shape not in ("div", "p") else " id=main",
                "".join(d.before), units, "".join(d.after)))

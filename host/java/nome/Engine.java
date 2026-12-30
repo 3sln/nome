@@ -1198,7 +1198,13 @@ public final class Engine {
         if (held) Pull.plHold(gw.st);
         // EW8 (D1932, D1944): the forward facts' table over the resident
         // document and the spine, whose ancestors no window holds whole.
-        if (c.forward) Pageref.xpFwdOpen(gw.fwd, gw.fids, d.nodes, d.attrs, d.text, d.documentElement(), spine);
+        // D2011: the spans are the census's (`ew-spans`): the spine's flat
+        // ancestors and the `display: contents` elements it looked through.
+        if (c.forward) {
+            Port.Cells spans = Port.newCells();
+            Eagerwin.ewSpans(c.tree, c.ids, c.spine, spans);
+            Pageref.xpFwdOpen(gw.fwd, gw.fids, d.nodes, d.attrs, d.text, d.documentElement(), spans);
+        }
         int windows = 0;
         // D1898, D1920: the plain-glyph verdict where the body and margin
         // pairs meet, and every other glyph's (see the Go host).

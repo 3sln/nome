@@ -3289,6 +3289,12 @@ final class Projloop {
             int tabled = 0;
             if (Port.cellsLen(cursorState) > 0) {
                 int ok = pjWindowOk(boxes, facts, model, rows, shapes, xsave, xplan, notes, pabs, pfixed, flow, pvary, Pageref.xpFwdOn(fwd));
+                // D2012 (plan note §53): ink between a block window's units
+                // that is no unit's declines first (`pl-loose-check`).
+                if (Pull.plLooseCheck(cursorState, boxes, kids, nodes, text) == 1) {
+                    Pageref.xpEnd(nodes, text, xsave);
+                    return 0;
+                }
                 if (Pull.plMeasure(cursorState, summary, boxes, kids, model, intr, brk, ok) == 1) {
                     Pageref.xpEnd(nodes, text, xsave);
                     return 0;

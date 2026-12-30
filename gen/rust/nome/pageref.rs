@@ -221,13 +221,18 @@ pub fn xp_fwd_on(fwd: &mut crate::port::Cells) -> i32 {
 pub(crate) fn xp_fwd_r(fwd: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_at(fwd, 2);
 }
-pub fn xp_fwd_open(mut fwd: &mut crate::port::Cells, mut fids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, spine: i32) -> i32 {
-    // The table for a render whose resident document is `nodes` and
-    // whose units are resident node `spine`'s children: no fact known,
-    // nothing read, no window yet. Answers R.
+pub fn xp_fwd_open(mut fwd: &mut crate::port::Cells, mut fids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, spans: &mut crate::port::Cells) -> i32 {
+    // The table for a render whose resident document is `nodes`:
+    // no fact known, nothing read, no window yet. Answers R. `spans`
+    // is the resident nodes whose content more than one window holds
+    // (`nome.eagerwin`'s `ew-spans`): D2011 (plan note §53), the census's
+    // spine, its FLAT ancestors and the `display: contents` elements its
+    // unit finder looked through, where D1944 walked the spine's DOM
+    // parents -- which missed a slot above the spine (a light node's DOM
+    // parent is the host) and every contents element between the units.
     let n: i32 = node_count(nodes);
     let chain: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut up: i32 = spine;
+    let mut i: i32 = 0;
     crate::port::cells_drop(fwd, 0);
     crate::port::cells_fill(fwd, xp_fwd_head(), 0);
     crate::port::cells_set(fwd, 0, 1);
@@ -235,9 +240,12 @@ pub fn xp_fwd_open(mut fwd: &mut crate::port::Cells, mut fids: &mut crate::port:
     crate::port::cells_fill(fwd, 2 * n, xp_fwd_none());
     crate::port::cells_fill(fwd, n, 0);
     // D1944: the text region, after the (no) kept nodes.
-    while (up >= 0) && (up < n) {
-        crate::port::cells_push(chain, up);
-        up = node_at(nodes, up, nf_parent());
+    while i < crate::port::cells_len(spans) {
+        let up: i32 = crate::port::cells_at(spans, i);
+        if (up >= 0) && (up < n) {
+            crate::port::cells_push(chain, up);
+        }
+        i += 1;
     }
     crate::port::cells_push(fwd, crate::port::cells_len(chain));
     crate::port::cells_append(fwd, chain, 0, crate::port::cells_len(chain));

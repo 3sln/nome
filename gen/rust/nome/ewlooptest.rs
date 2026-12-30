@@ -1452,7 +1452,7 @@ fn test_a_window_records_the_page_counter_of_what_it_commits() {
     let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pgc: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fw_resident(rn, 24);
-    crate::port::assert_eq(xp_fwd_open(fwd, fids, rn, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, -1), 24, "a cell a resident node");
+    crate::port::assert_eq(xp_fwd_open(fwd, fids, rn, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new()), 24, "a cell a resident node");
     fw_window(fwd, nodes, boxes, state);
     crate::port::assert_eq(xp_fwd_local(fwd, 13), 2, "resident 13 is the window's node 2");
     crate::port::assert_eq(xp_fwd_local(fwd, 12), -1, "resident 12 is not kept");
@@ -1489,7 +1489,7 @@ fn test_a_count_pass_settles_where_its_windows_read() {
     let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pgc: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fw_resident(rn, 24);
-    xp_fwd_open(fwd, fids, rn, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, -1);
+    xp_fwd_open(fwd, fids, rn, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new());
     fw_window(fwd, nodes, boxes, state);
     fw_pages(pgc, 7, 1);
     // Pass 1 reads resident 14 (unknown: round 0's first page).
@@ -1538,7 +1538,7 @@ fn test_a_pass_reading_the_total_settles_on_it() {
     let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pgc: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fw_resident(rn, 24);
-    xp_fwd_open(fwd, fids, rn, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, -1);
+    xp_fwd_open(fwd, fids, rn, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new());
     fw_window(fwd, nodes, boxes, state);
     fw_pages(pgc, 0, 0);
     xp_fwd_pass(fwd);
@@ -1645,7 +1645,12 @@ fn test_a_target_s_text_is_carried_as_a_page_is() {
     let kept: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fw_text_doc(rn, text);
-    xp_fwd_open(fwd, fids, rn, &mut crate::port::Cells::new(), text, 0, 1);
+    // D2011: the spans are the census's (`ew-spans`), the spine and
+    // the root here.
+    let spans: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(spans, 1);
+    crate::port::cells_push(spans, 0);
+    xp_fwd_open(fwd, fids, rn, &mut crate::port::Cells::new(), text, 0, spans);
     crate::port::assert_eq(xp_fwd_spans(fwd, 1), 1, "the spine's content is more than one window's");
     crate::port::assert_eq(xp_fwd_spans(fwd, 0), 1, "and the root's");
     crate::port::assert_eq(xp_fwd_spans(fwd, 3), 0, "a unit's is one window's");
@@ -1714,7 +1719,9 @@ fn test_a_bookmark_label_reads_the_resident_document_s_target() {
     append_child(rn, root, a2);
     add_attr(rn, attrs, a1, 0, 2, 2, 1);
     add_attr(rn, attrs, a2, 0, 2, 2, 1);
-    xp_fwd_open(fwd, fids, rn, attrs, text, root, root);
+    let spans: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(spans, root);
+    xp_fwd_open(fwd, fids, rn, attrs, text, root, spans);
     // The window keeps the root, `mid` and the second `#x`: its 0-2.
     crate::port::cells_push(kept, root);
     crate::port::cells_push(kept, mid);
@@ -1742,7 +1749,7 @@ fn test_a_bookmark_label_writes_the_pass_before_s_page_and_total() {
     let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pgc: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fw_resident(rn, 24);
-    xp_fwd_open(fwd, fids, rn, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, -1);
+    xp_fwd_open(fwd, fids, rn, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new());
     fw_window(fwd, nodes, boxes, state);
     fw_pages(pgc, 7, 1);
     xp_fwd_pass(fwd);

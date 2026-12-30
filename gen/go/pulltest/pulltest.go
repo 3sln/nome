@@ -4,7 +4,9 @@
 package pulltest
 
 import (
+	"nome/boxtree"
 	"nome/bulkgen"
+	"nome/dom"
 	"nome/eagerwin"
 	"nome/port"
 	"nome/pull"
@@ -76,6 +78,20 @@ func TestALedgerInADeclarativeShadowRootIsAdmitted(t *testing.T) {
 	port.AssertEq(t, admits(port.TextBlob("<x-a><template shadowrootmode=\"open\"></template></x-a><x-l><template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")), 0, "two shadow roots")
 	port.AssertEq(t, admits(port.TextBlob("<x-l><template shadowrootmode=\"open\"><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l><template></template>")), 0, "a template in the rest")
 	port.AssertEq(t, admits(port.TextBlob("<x-l><template shadowrootmode=\"open\"><slot></slot><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></template></x-l>")), 0, "a slot in the head, which pl-safe refuses")
+}
+
+func TestAShadowRootOfOneDefaultSlotIsAdmitted(t *testing.T) {
+	var span *port.Cells = port.NewCells()
+	var ends *port.Cells = port.NewCells()
+	var head int32 = port.BlobLen(port.TextBlob("<x-l><template shadowrootmode=\"open\"><slot></slot></template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody>"))
+	port.AssertEq(t, screen(port.TextBlob("<x-l><template shadowrootmode=\"open\"><slot></slot></template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></x-l>"), span, ends), 1, "admitted")
+	port.AssertEq(t, port.CellsAt(span, 0), head, "the rows start after <tbody>")
+	port.AssertEq(t, admits(port.TextBlob("<x-l><template shadowrootmode=\"open\"><SLOT></Slot></TEMPLATE><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></x-l>")), 1, "ASCII case folded")
+	port.AssertEq(t, admits(port.TextBlob("<x-l><template shadowrootmode=\"open\"><slot name=\"a\"></slot></template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></x-l>")), 0, "a named slot")
+	port.AssertEq(t, admits(port.TextBlob("<x-l><template shadowrootmode=\"open\"><slot>x</slot></template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></x-l>")), 0, "fallback content")
+	port.AssertEq(t, admits(port.TextBlob("<x-l><template shadowrootmode=\"open\"><slot></slot><p>after</p></template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></x-l>")), 0, "a shadow node after the slot")
+	port.AssertEq(t, admits(port.TextBlob("<x-l><template shadowrootmode=\"open\"><h1>t</h1><slot></slot></template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></x-l>")), 0, "a shadow node before the slot")
+	port.AssertEq(t, admits(port.TextBlob("<x-l><slot></slot></template><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table></x-l>")), 0, "no shadow root")
 }
 
 func TestTheUnitsRouteNamesWhyItRefuses(t *testing.T) {
@@ -178,4 +194,87 @@ func TestAnEscapeIsRefusedNotRead(t *testing.T) {
 	port.AssertEq(t, admits(port.TextBlob("<style>p{color:red}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table>")), 1, "the control")
 	port.AssertEq(t, admits(port.TextBlob("<style>p{f\\6c oat:\\72 ight}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table>")), 0, "an escaped float in the head")
 	port.AssertEq(t, admits(port.TextBlob("<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table><p style=\"color:\\72 ed\">x</p>")), 0, "an escape in the rest")
+}
+
+func lcBox(boxes *port.Cells, el int32, first int32, count int32) int32 {
+	var b int32 = port.CellsLen(boxes) / boxtree.BoxStride()
+	var k int32 = 0
+	for k < boxtree.BoxStride() {
+		port.CellsPush(boxes, 0)
+		k += 1
+	}
+	port.CellsSet(boxes, b*boxtree.BoxStride(), el)
+	port.CellsSet(boxes, (b*boxtree.BoxStride())+4, first)
+	port.CellsSet(boxes, (b*boxtree.BoxStride())+5, count)
+	port.CellsSet(boxes, (b*boxtree.BoxStride())+7, b)
+	return b
+}
+
+func lcBoxes(boxes *port.Cells, kids *port.Cells, inked int32) int32 {
+	// The spine's box and its five children; the second anonymous
+	// block's text is node 6 (words) when `inked`, else node 5 (blank).
+	lcBox(boxes, 1, 0, 5)
+	lcBox(boxes, 2, 0, 0)
+	lcBox(boxes, -1, 5, 1)
+	lcBox(boxes, 3, 0, 0)
+	lcBox(boxes, -1, 6, 1)
+	lcBox(boxes, 4, 0, 0)
+	lcBox(boxes, 5, 0, 0)
+	if inked == 1 {
+		lcBox(boxes, 6, 0, 0)
+	} else {
+		lcBox(boxes, 5, 0, 0)
+	}
+	port.CellsPush(kids, 1)
+	port.CellsPush(kids, 2)
+	port.CellsPush(kids, 3)
+	port.CellsPush(kids, 4)
+	port.CellsPush(kids, 5)
+	port.CellsPush(kids, 6)
+	port.CellsPush(kids, 7)
+	return 8
+}
+
+func lcDoc(nodes *port.Cells, text *port.Cells) int32 {
+	dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.NewNode(nodes, dom.NkText(), 0, 3)
+	dom.NewNode(nodes, dom.NkText(), 3, 5)
+	port.CellsPush(text, 32)
+	port.CellsPush(text, 10)
+	port.CellsPush(text, 9)
+	port.CellsPush(text, 119)
+	port.CellsPush(text, 111)
+	port.CellsPush(text, 114)
+	port.CellsPush(text, 100)
+	port.CellsPush(text, 115)
+	return 7
+}
+
+func lcRun(kind int32, inked int32, a int32, b int32, c int32) int32 {
+	// The screen's answer and its decline, as answer * 100 + reason.
+	var st *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var nodes *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	lcDoc(nodes, text)
+	lcBoxes(boxes, kids, inked)
+	pull.PlOpenUnits(st, kind, 0)
+	pull.PlUnitsReset(st, 1)
+	pull.PlPushUnit(st, a)
+	pull.PlPushUnit(st, b)
+	pull.PlPushUnit(st, c)
+	var got int32 = pull.PlLooseCheck(st, boxes, kids, nodes, text)
+	return (got * 100) + pull.PlReason(st)
+}
+
+func TestABlockWindowDeclinesInkBetweenUnitsAndUnitsOutOfOrder(t *testing.T) {
+	port.AssertEq(t, lcRun(2, 1, 2, 3, 4), 100+pull.PlLooseRun(), "words between units 3 and 4: declined 92")
+	port.AssertEq(t, lcRun(2, 0, 2, 3, 4), 0, "white space alone between them: no decline")
+	port.AssertEq(t, lcRun(2, 0, 3, 2, 4), 100+pull.PlUnitsOrder(), "units out of node order: declined 93")
+	port.AssertEq(t, lcRun(1, 1, 2, 3, 4), 0, "a row cursor is not screened")
 }

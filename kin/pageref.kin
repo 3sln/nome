@@ -270,11 +270,16 @@
 (defn ^I32 xp-fwd-r [^Cells fwd] (return (cells-at fwd 2)))
 
 (defn ^:pub ^I32 xp-fwd-open [^:mut ^Cells fwd ^:mut ^Cells fids ^Cells nodes
-                              ^Cells attrs ^Cells text ^I32 root ^I32 spine]
-  (comment "The table for a render whose resident document is `nodes` and")
-  (comment "whose units are resident node `spine`'s children: no fact known,")
-  (comment "nothing read, no window yet. Answers R.")
-  (let [^I32 n (node-count nodes) ^Cells chain (new-cells) ^:mut ^I32 up spine]
+                              ^Cells attrs ^Cells text ^I32 root ^Cells spans]
+  (comment "The table for a render whose resident document is `nodes`:")
+  (comment "no fact known, nothing read, no window yet. Answers R. `spans`")
+  (comment "is the resident nodes whose content more than one window holds")
+  (comment "(`nome.eagerwin`'s `ew-spans`): D2011 (plan note §53), the census's")
+  (comment "spine, its FLAT ancestors and the `display: contents` elements its")
+  (comment "unit finder looked through, where D1944 walked the spine's DOM")
+  (comment "parents -- which missed a slot above the spine (a light node's DOM")
+  (comment "parent is the host) and every contents element between the units.")
+  (let [^I32 n (node-count nodes) ^Cells chain (new-cells) ^:mut ^I32 i 0]
     (cells-drop fwd 0)
     (cells-fill fwd (xp-fwd-head) 0)
     (cells-set fwd 0 1)
@@ -282,8 +287,10 @@
     (cells-fill fwd (* 2 n) (xp-fwd-none))
     (cells-fill fwd n 0)
     (comment "D1944: the text region, after the (no) kept nodes.")
-    (while (and (>= up 0) (< up n))
-      (do (cells-push chain up) (set up (node-at nodes up (nf-parent)))))
+    (while (< i (cells-len spans))
+      (let [^I32 up (cells-at spans i)]
+        (if (and (>= up 0) (< up n)) (cells-push chain up))
+        (set i (+ i 1))))
     (cells-push fwd (cells-len chain))
     (cells-append fwd chain 0 (cells-len chain))
     (cells-push fwd 0)

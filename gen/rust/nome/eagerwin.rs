@@ -54,6 +54,9 @@ pub fn ec_other() -> i32 {
 pub fn ec_intrinsic() -> i32 {
     return 8;
 }
+pub fn ec_contents() -> i32 {
+    return 9;
+}
 pub fn eb_cb() -> i32 {
     return 1;
 }
@@ -264,6 +267,9 @@ pub fn ew_class(disp: &mut crate::port::Cells, node: i32, bits: i32) -> i32 {
     if outer == ot_none() {
         return ec_none();
     }
+    if outer == ot_contents() {
+        return ec_contents();
+    }
     if inner == it_table() {
         return ec_table();
     }
@@ -419,10 +425,41 @@ pub(crate) fn ew_descends(cls: i32) -> i32 {
     }
     return 0;
 }
+pub fn ew_looks_through(tree: &mut crate::port::Cells, sums: &mut crate::port::Cells, c: i32) -> i32 {
+    // D2011: 1 for a rendered `display: contents` element, whose
+    // children's boxes are its parent's: the spine's unit finder walks
+    // into it, and it stays in the skeleton.
+    if (ew_at(tree, c, ew_f_class()) == ec_contents()) && (ew_live(sums, c) == 1) {
+        return 1;
+    }
+    return 0;
+}
+pub fn ew_box_first(tree: &mut crate::port::Cells, sums: &mut crate::port::Cells, p: i32) -> i32 {
+    // D2011: the first of `p`'s box children's walk (`ew-box-next`):
+    // `p`'s first flat child, a contents element among them included
+    // (the walk steps into it).
+    return p + 1;
+}
+pub fn ew_box_next(tree: &mut crate::port::Cells, sums: &mut crate::port::Cells, c: i32) -> i32 {
+    // D2011: the ordinal after `c` among its parent's BOX children --
+    // the flat children with every `display: contents` one replaced by
+    // its own, at any depth. Preorder makes it arithmetic: into a
+    // contents element, else past `c`'s subtree; a contents element's
+    // last child's end is its own, so the walk comes back out to its
+    // next sibling. Start at `(ew-box-first tree sums parent)`, stop at
+    // the parent's end.
+    if ew_looks_through(tree, sums, c) == 1 {
+        return ew_box_first(tree, sums, c);
+    }
+    return ew_at(tree, c, ew_f_end());
+}
 pub fn ew_spine(tree: &mut crate::port::Cells, sums: &mut crate::port::Cells) -> i32 {
     // The spine element's ordinal: from the root, the in-flow child
     // holding at least 7/8 of the rendered descendants, while it is a
     // block container, a table, a row group or an intrinsic container.
+    // D2011: a child among the BOX children (`ew-box-next`), so a
+    // `display: contents` element -- a slot -- on the way is looked
+    // through and stays in the skeleton, an ancestor of the spine.
     let mut s: i32 = 0;
     let mut going: i32 = 1;
     if ew_count(tree) == 0 {
@@ -431,7 +468,7 @@ pub fn ew_spine(tree: &mut crate::port::Cells, sums: &mut crate::port::Cells) ->
     while going == 1 {
         let total: i32 = ew_rendered(sums, s) - ew_live(sums, s);
         let end: i32 = ew_at(tree, s, ew_f_end());
-        let mut c: i32 = s + 1;
+        let mut c: i32 = ew_box_first(tree, sums, s);
         let mut found: i32 = -1;
         while c < end {
             if (total > 0) && ((ew_in_flow(tree, c) == 1) && (ew_descends(ew_at(tree, c, ew_f_class())) == 1)) {
@@ -439,7 +476,7 @@ pub fn ew_spine(tree: &mut crate::port::Cells, sums: &mut crate::port::Cells) ->
                     found = c;
                 }
             }
-            c = ew_at(tree, c, ew_f_end());
+            c = ew_box_next(tree, sums, c);
         }
         if found < 0 {
             going = 0;
@@ -451,6 +488,37 @@ pub fn ew_spine(tree: &mut crate::port::Cells, sums: &mut crate::port::Cells) ->
 }
 pub fn ew_unit_stride() -> i32 {
     return 4;
+}
+pub fn ew_spans(tree: &mut crate::port::Cells, ids: &mut crate::port::Cells, spine: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // D2011 (plan note §53): the DOM nodes whose content more than one
+    // window holds, for EW8's target texts (`xp-fwd-open`, D1944's
+    // `pl-fwd-outside`): the spine and its ancestors in the census tree,
+    // which is the flat tree (a slot above the spine among them), and
+    // every `display: contents` element the unit finder looks through
+    // (`ew-box-next`): skeleton nodes kept in every window, each holding
+    // only that window's units. Answers how many.
+    // Called only for a document with page references (EW8), so its
+    // sums are made here, not kept by every host's census.
+    crate::port::cells_drop(out, 0);
+    if (spine < 0) || (spine >= ew_count(tree)) {
+        return 0;
+    }
+    let sums: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut up: i32 = spine;
+    ew_sums(tree, sums);
+    while up >= 0 {
+        crate::port::cells_push(out, crate::port::cells_at(ids, up));
+        up = ew_at(tree, up, ew_f_parent());
+    }
+    let end: i32 = ew_at(tree, spine, ew_f_end());
+    let mut c: i32 = ew_box_first(tree, sums, spine);
+    while c < end {
+        if ew_looks_through(tree, sums, c) == 1 {
+            crate::port::cells_push(out, crate::port::cells_at(ids, c));
+        }
+        c = ew_box_next(tree, sums, c);
+    }
+    return crate::port::cells_len(out);
 }
 pub(crate) fn ew_attaches(tree: &mut crate::port::Cells, sums: &mut crate::port::Cells, c: i32) -> i32 {
     // A text node and a `display: none` element start no unit: they
@@ -475,12 +543,20 @@ pub fn ew_units(tree: &mut crate::port::Cells, sums: &mut crate::port::Cells, sp
     if spine < 0 {
         return 0;
     }
+    // D2011: the spine's BOX children (`ew-box-next`): a `display:
+    // contents` child is looked through, its children units, itself
+    // in the skeleton. A text or `display: none` node a contents
+    // element opens with rides with no unit (a unit is one range, and
+    // the contents element between would be in it): skeleton, as one
+    // before the first unit is.
     let end: i32 = ew_at(tree, spine, ew_f_end());
-    let mut c: i32 = spine + 1;
+    let mut c: i32 = ew_box_first(tree, sums, spine);
     let mut open: i32 = 0;
     while c < end {
         let cend: i32 = ew_at(tree, c, ew_f_end());
-        if ew_at(tree, c, ew_f_class()) == ec_header() {
+        if ew_looks_through(tree, sums, c) == 1 {
+            open = 0;
+        } else if ew_at(tree, c, ew_f_class()) == ec_header() {
             open = 0;
         } else if ew_attaches(tree, sums, c) == 1 {
             if open == 1 {
@@ -494,7 +570,7 @@ pub fn ew_units(tree: &mut crate::port::Cells, sums: &mut crate::port::Cells, sp
             k += 1;
             open = 1;
         }
-        c = cend;
+        c = ew_box_next(tree, sums, c);
     }
     let mut at: i32 = 0;
     let mut u: i32 = 0;

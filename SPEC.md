@@ -771,8 +771,18 @@ tree made must be numbered after everything that outlives it.
   FLAT tree (D1962; CSS Scoping 1 §2.2, `nome.flat`): a shadow host's
   children are its shadow root's, a slot's its assigned nodes or its
   fallback, so units may live in a shadow tree (a window copies the shadow
-  root, the slot table and the flat parents with the nodes it keeps; a slot
-  is one unit). Every refusal before the first window names a reason
+  root, the slot table and the flat parents with the nodes it keeps). The
+  spine and its units are found among BOX children (D2011): a `display:
+  contents` element -- a slot by HTML's UA sheet, or any element so styled
+  -- is looked through, its children taking its place, and stays in the
+  skeleton, so the light content a `<slot>` projects is the units. A block
+  window declines before its layout where its units are not in node order
+  (93, a named slot's or a shadow paragraph after the slot's flat order:
+  the whole render reads named strings in node order) or where a box of no
+  unit with ink in it lies between two units' boxes (92, loose text or an
+  inline element straight in the spine; D2012), and a `target-text()` of a
+  looked-through element declines as one of the spine's ancestors does
+  (17). Every refusal before the first window names a reason
   (`pl-units-why`, `nome.pull`: 48 refused, 49 units under the threshold),
   as every decline in a loop does (`pl-reason`); the render goes on whole. It is windowed when the
   census admits it (`ew-admits`: no reason in a unit or the document, none in

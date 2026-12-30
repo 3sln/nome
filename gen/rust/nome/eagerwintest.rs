@@ -1170,3 +1170,107 @@ fn test_the_hosts_read_the_spine_kind() {
     let bs: i32 = census(bt, bsums, bunits, bskel, bres, 0, 100000, 2);
     crate::port::assert_eq(ew_kind(bt, bunits, bs, crate::port::cells_len(bunits) / ew_unit_stride()), 2, "a book's body");
 }
+pub(crate) fn slotted_doc(mut tt: &mut crate::port::Cells, wrap: i32, main: i32, blocks: i32) -> i32 {
+    // html > body > host > wrapper (class `wrap`) > [main >] blocks.
+    // Answers the wrapper's ordinal.
+    let html: i32 = ew_push(tt, -1, ec_block(), 0, 0);
+    let body: i32 = ew_push(tt, html, ec_block(), 0, 0);
+    let host: i32 = ew_push(tt, body, ec_block(), 0, 0);
+    let w: i32 = ew_push(tt, host, wrap, 0, 0);
+    let mut at: i32 = w;
+    let mut b: i32 = 0;
+    if main == 1 {
+        at = ew_push(tt, w, ec_block(), 0, 0);
+    }
+    while b < blocks {
+        let p: i32 = ew_push(tt, at, ec_block(), 0, 0);
+        ew_push(tt, p, ec_text(), 0, 300);
+        ew_push(tt, at, ec_text(), 0, 1);
+        b += 1;
+    }
+    ew_close(tt);
+    return w;
+}
+#[test]
+fn test_the_unit_finder_looks_through_display_contents() {
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < dp_size() {
+        crate::port::cells_push(disp, 0);
+        i += 1;
+    }
+    crate::port::cells_set(disp, dp_outer(), ot_contents());
+    crate::port::assert_eq(ew_class(disp, 0, 0), ec_contents(), "display: contents is its own class");
+    let tt1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sums1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let units1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let skel1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let res1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let w1: i32 = slotted_doc(tt1, ec_contents(), 0, 12);
+    let s1: i32 = census(tt1, sums1, units1, skel1, res1, 0, 100000, 2);
+    let n1: i32 = crate::port::cells_len(units1) / ew_unit_stride();
+    crate::port::assert_eq(s1, 2, "the spine is the host, the slot's box parent");
+    crate::port::assert_eq(n1, 12, "the slot's paragraphs are the units");
+    crate::port::assert_eq(crate::port::cells_at(units1, 0), w1 + 1, "the first unit is the slot's first child");
+    crate::port::assert_eq(covers(tt1, units1, skel1), 1, "units and skeleton tile the tree");
+    crate::port::assert_eq(crate::port::cells_at(skel1, 0), 0, "the skeleton starts at the root");
+    crate::port::assert_eq(crate::port::cells_at(skel1, 1), w1 + 1, "and holds the slot");
+    crate::port::assert_eq(ew_kind(tt1, units1, s1, n1), 2, "a block window's units");
+    let tt2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sums2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let units2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let skel2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let res2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let w2: i32 = slotted_doc(tt2, ec_other(), 0, 12);
+    let s2: i32 = census(tt2, sums2, units2, skel2, res2, 0, 100000, 2);
+    crate::port::assert_eq(s2, 2, "an inline wrapper: the spine is the host");
+    crate::port::assert_eq(crate::port::cells_len(units2) / ew_unit_stride(), 1, "and the wrapper is one unit");
+    crate::port::assert_eq(crate::port::cells_at(units2, 0), w2, "the wrapper itself");
+    let tt3: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sums3: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let units3: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let skel3: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let res3: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let w3: i32 = slotted_doc(tt3, ec_contents(), 1, 12);
+    let s3: i32 = census(tt3, sums3, units3, skel3, res3, 0, 100000, 2);
+    crate::port::assert_eq(s3, w3 + 1, "the spine descends through the slot to its block");
+    crate::port::assert_eq(crate::port::cells_len(units3) / ew_unit_stride(), 12, "whose paragraphs are the units");
+}
+#[test]
+fn test_the_spans_are_the_spine_s_flat_ancestors_and_the_looked_through() {
+    let tt4: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sums4: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let units4: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let skel4: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let res4: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ids4: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out4: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i4: i32 = 0;
+    let w4: i32 = slotted_doc(tt4, ec_contents(), 1, 6);
+    let s4: i32 = census(tt4, sums4, units4, skel4, res4, 0, 100000, 2);
+    while i4 < ew_count(tt4) {
+        crate::port::cells_push(ids4, 100 + i4);
+        i4 += 1;
+    }
+    crate::port::assert_eq(ew_spans(tt4, ids4, s4, out4), 5, "main, the slot, the host, body, html");
+    crate::port::assert_eq(crate::port::cells_at(out4, 0), 100 + s4, "the spine first, by its node");
+    crate::port::assert_eq(crate::port::cells_at(out4, 1), 100 + w4, "then the slot above it");
+    crate::port::assert_eq(crate::port::cells_at(out4, 4), 100, "the root last");
+    let tt5: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sums5: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let units5: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let skel5: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let res5: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ids5: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out5: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i5: i32 = 0;
+    let w5: i32 = slotted_doc(tt5, ec_contents(), 0, 6);
+    let s5: i32 = census(tt5, sums5, units5, skel5, res5, 0, 100000, 2);
+    while i5 < ew_count(tt5) {
+        crate::port::cells_push(ids5, 100 + i5);
+        i5 += 1;
+    }
+    crate::port::assert_eq(ew_spans(tt5, ids5, s5, out5), 4, "the host, body, html and the slot under the host");
+    crate::port::assert_eq(crate::port::cells_at(out5, 3), 100 + w5, "the looked-through slot");
+    crate::port::assert_eq(ew_spans(tt5, ids5, -1, out5), 0, "no spine, no spans");
+}

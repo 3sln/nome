@@ -7610,13 +7610,18 @@ impl Engine {
         let node = |u: i32| port::cells_at(&ids, port::cells_at(&units, u * stride));
         let weight = |a: i32, b: i32| (a..b).map(|u| port::cells_at(&units, u * stride + 3)).sum::<i32>();
         let spine_node = port::cells_at(&ids, spine);
+        // D2011: the nodes no window holds whole, for the page references'
+        // target texts (`ew-spans`: the spine's flat ancestors and the
+        // `display: contents` elements the census looked through).
+        let mut spans = port::Cells::new();
+        if forward { ew::ew_spans(&mut tree, &mut ids, spine, &mut spans); }
         // D1902: held pages, and the count pass where they refuse (see the Go
         // host's `renderUnits`).
         // EW8 (D1932): a document with page references takes the count passes,
         // one a round, which the held pages cannot be.
         let routes: &[bool] = if forward { &[false] } else { &[true, false] };
         for &held in routes {
-            let (ok, windows, again) = self.units_windows(w, streamed, &mut d, &mut idx, &ids, &units, n, kind, pages, spine_node, m, held, forward);
+            let (ok, windows, again) = self.units_windows(w, streamed, &mut d, &mut idx, &ids, &units, n, kind, pages, spine_node, &spans, m, held, forward);
             if !again {
                 // D1970: and a render the loop took, as (0, its windows).
                 if ok { ew_declined(0, windows); }
@@ -7630,8 +7635,8 @@ impl Engine {
     /// or counted; again where the held pages refused before any byte (D1902).
     #[allow(clippy::too_many_arguments)]
     fn units_windows(&self, w: &mut dyn std::io::Write, streamed: bool, d: &mut Document, idx: &mut port::Cells,
-                     ids: &port::Cells, units: &port::Cells, n: i32, kind: i32, pages: i32, spine_node: i32, m: Medium,
-                     held: bool, forward: bool) -> (bool, i32, bool) {
+                     ids: &port::Cells, units: &port::Cells, n: i32, kind: i32, pages: i32, spine_node: i32,
+                     spans: &port::Cells, m: Medium, held: bool, forward: bool) -> (bool, i32, bool) {
         use crate::nome::eagerwin as ew;
         use crate::nome::ewslice as ews;
         let stride = ew::ew_unit_stride();
@@ -7642,10 +7647,12 @@ impl Engine {
         pull::pl_open_units(&mut win.st, kind, pages);
         if held { pull::pl_hold(&mut win.st); }
         // EW8 (D1932): the forward facts' table over the resident document
-        // (D1944: and the spine, whose ancestors no window holds whole).
+        // (D1944: and the spine, whose ancestors no window holds whole;
+        // D2011: the census's spans).
         if forward {
             let root = d.document_element();
-            crate::nome::pageref::xp_fwd_open(&mut win.fwd, &mut win.fids, &mut d.nodes, &mut d.attrs, &mut d.text, root, spine_node);
+            let mut spans = spans.clone();
+            crate::nome::pageref::xp_fwd_open(&mut win.fwd, &mut win.fids, &mut d.nodes, &mut d.attrs, &mut d.text, root, &mut spans);
         }
         let mut windows = 0;
         // D1898: the glyph where the whole document's body and margin pairs
