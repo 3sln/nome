@@ -1816,3 +1816,86 @@ peak was 2,888.9 MiB (0.030 MB a page; 2,299.8 MiB of it mapped arenas, the
 held store), the footprint 2,802 MiB and max RSS 2,844 MiB. The whole route
 and Go were not run at this size. Whole held 3.7 GiB at 9,994 pages, and its
 peak grows with the document.
+
+## 20. ST44: the shadow-host ledger windowed, lazy against eager at 75,758 pages (D1963, 2026-12-29)
+
+D1962 (eager-windows plan note §37) made the ledger in one declarative shadow
+root (`financial.py --shadow dsd`) windowed:
+
+* EW2's byte screen now takes one `<template shadowrootmode="open">` as a
+  custom element's first child.
+* EW5's census walks the flat tree.
+* Every refusal names a reason.
+
+This section measures it on main `1a2b5db56` plus D1962. The probes are §19's:
+D1910's Rust probe (counting allocator plus the 20 ms heap + mapped sampler,
+the *live* column) and D1894's Go probe (`GOGC=20`, live heap sampled every 5 ms).
+Each probe now also prints the render's last decline (`ew_take_decline` /
+`ObserveDecline`). The scripts are §19's, with one render at a time and each
+PDF streamed into a hasher. The RSS stops were 12 GB whole and 20 GB windowed,
+and no run reached one. The machine was loaded (load 9-100), so wall times are
+noisy. Scripts and raw lines are in [data/d1963](data/d1963/).
+
+"Lazy" here is the shadow form, a ledger whose table lives in a shadow tree,
+which is how a generator's rows arrive (SPEC §2.0.5). "Eager" is the plain
+light ledger. Both take EW2's byte route at the default threshold (128):
+held pages, no count pass.
+
+### 20.1 Measurements
+
+| Request | Form | Host | Route | Pages | CPU s | Wall s | Pages/CPU-s | Instr G/page | Live MiB | Footprint MiB | Max RSS MiB | Decline | SHA-256 |
+|---:|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|
+| 500 | shadow | Rust | windowed | 449 | 10.7 | 12.0 | 42 | 0.349 | 74.4 | 79 | 100 | none | `e8d2f01a688ce0c0` |
+| 500 | shadow | Rust | whole | 449 | 6.8 | 7.0 | 66 | 0.222 | 258.9 | 206 | 438 | none | `e8d2f01a688ce0c0` |
+| 500 | shadow | Go | windowed | 449 | 20.1 | 20.5 | 22 | 0.665 | 101.0 | 123 | 148 | none | `e8d2f01a688ce0c0` |
+| 500 | shadow | Go | whole | 449 | 12.4 | 12.4 | 36 | 0.425 | 305.9 | 361 | 419 | none | `e8d2f01a688ce0c0` |
+| 10,000 | shadow | Rust | windowed | 10,724 | 181.2 | 205 | 59 | 0.248 | 304.3 | 308 | 346 | none | `6503765b8c22b98c` |
+| 10,000 | shadow | Rust | whole | 10,724 | 128.0 | 142 | 84 | 0.159 | 3,516.2 | 2,885 | 3,789 | none | `6503765b8c22b98c` |
+| 10,000 | plain | Rust | windowed | 10,724 | 177.7 | 187 | 60 | 0.245 | 304.3 | 307 | 345 | none | `6503765b8c22b98c` |
+| 10,000 | shadow | Go | windowed | 10,724 | 327.2 | 361 | 33 | 0.468 | 362.6 | 449 | 485 | none | `6503765b8c22b98c` |
+| 10,000 | shadow | Go | whole | 10,724 | 225.2 | 254 | 48 | 0.305 | 4,346.4 | 5,328 | 5,499 | none | `6503765b8c22b98c` |
+| **50,000** | **shadow** | Rust | windowed | 75,758 | 929.5 | 1,042 | 82 | 0.180 | 1,683.0 | 1,672 | 1,484 | none | `58114521b20984fd` |
+| **50,000** | **plain** | Rust | windowed | 75,758 | 912.4 | 1,058 | 83 | 0.178 | 1,682.9 | 1,677 | 1,295 | none | `58114521b20984fd` |
+| **50,000** | **shadow** | Go | windowed | 75,758 | 1,623.9 | 1,919 | 47 | 0.340 | 1,992.3 | 2,345 | 2,242 | none | `58114521b20984fd` |
+| **50,000** | **plain** | Go | windowed | 75,758 | 1,672.3 | 2,327 | 45 | 0.336 | 2,026.6 | 2,474 | 2,154 | none | `58114521b20984fd` |
+
+**Hashes.** At every size the shadow ledger's file is the light ledger's,
+byte for byte, on both hosts, windowed or whole. The rows are in a shadow tree,
+but their table and the rules that reach them are the same, so nothing in the
+file says where they came from. The 75,758-page hash is §17's and §19's
+(`58114521…`). Windowed = whole and Rust = Go at 500 and 10,000 pages. No run
+declined.
+
+**Before D1962** the 500-page shadow ledger rendered whole, as D1942 found.
+The census saw four units weighing 320 and refused the document without a
+reason (§37.1). Its whole render is the "whole" row above: 259 MiB live on
+Rust at 449 pages, against 74 MiB windowed. At 10,724 pages it was 3.5 GiB
+live on Rust and 4.3 GiB on Go, against 304 and 363 windowed.
+
+### 20.2 ST44
+
+ST44 asked for lazy against eager at `--pages 50000` (75,758 pages). It ran
+on both hosts, windowed.
+
+* **The same file.** SHA-256 `58114521b20984fd…`, 959,987,446 bytes.
+* **The same cost.**
+  * Rust: the shadow form took 929.5 CPU s against 912.4, 1.2% more
+    instructions (13,622 G against 13,461; the shadow form's window documents
+    each cascade one more sheet and parse one template).
+  * Rust's live peak was 1,683 MiB for both forms (0.023 MB a page), within
+    0.1 MiB.
+  * Go: the shadow form took 1,623.9 CPU s against 1,672.3, but 1.3% more
+    instructions (25,768 G against 25,448). Its live peak was 1,992 MiB
+    against 2,027 (0.027 MB a page). The CPU order is the load's: the plain
+    run had load 30, the shadow run load 10.
+
+D1942 projected the shadow ledger's whole render at this size to ~17.8 GB,
+past the 12 GB stop. Windowed, it holds about a tenth of that.
+
+### 20.3 What is left
+
+* The `--shadow expander` form, a host whose shadow root an expander answers,
+  is laid out lazily (BG2b) and is a different route. It was not part of
+  ST44's request as D1959 put it, and was not run at this size.
+* Java and C# have no EW5. They take EW2's byte route for the shadow ledger as
+  for the light one (`bb bglazy`'s four-host `dsd` rows).

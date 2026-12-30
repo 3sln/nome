@@ -1,0 +1,59 @@
+d500 rust win rc=0 killed=0 watch_rss_MiB=75 sha256=e8d2f01a688ce0c04aaeb7fc94ae834e9589ec2df3ab308a8c24cc0b0bdd8ff8 bytes=9354946 pages=449 cpu_s=10.73 real_s=12.01 peak_heap_MiB=6.8 mapped_MiB=77.9 both_MiB=74.4 maxrss_MiB=99.6 footprint_MiB=78.7 instr_G=156.9 load=64.57 ok=true
+  d500 rust win mark eager-start phase_peak_before 4.5 live 4.5
+  d500 rust win mark screened phase_peak_before 4.5 live 4.5
+  d500 rust win mark exit phase_peak_before 6.8 live 0.0
+sample win live=4.8 mapped=0.0 rss=20.5 fp=8.6
+sample win live=4.8 mapped=0.0 rss=22.8 fp=11.0
+sample win live=4.9 mapped=0.0 rss=23.4 fp=11.6
+  d500 rust win sample win live=5.1 mapped=15.6 rss=46.7 fp=24.5
+  d500 rust win sample win live=5.6 mapped=17.5 rss=50.2 fp=27.7
+d500 rust whole rc=0 killed=0 watch_rss_MiB=423 sha256=e8d2f01a688ce0c04aaeb7fc94ae834e9589ec2df3ab308a8c24cc0b0bdd8ff8 bytes=9354946 pages=449 cpu_s=6.82 real_s=7.04 peak_heap_MiB=259.6 mapped_MiB=0.0 both_MiB=258.9 maxrss_MiB=438.2 footprint_MiB=206.3 instr_G=99.7 load=56.02 ok=true
+  d500 rust whole mark eager-start phase_peak_before 4.5 live 4.5
+  d500 rust whole mark screened phase_peak_before 4.5 live 4.5
+  d500 rust whole mark exit phase_peak_before 259.6 live 0.0
+d500 go win rc=0 killed=0 watch_rss_MiB=147 sha256=e8d2f01a688ce0c04aaeb7fc94ae834e9589ec2df3ab308a8c24cc0b0bdd8ff8 bytes=9354946 pages=449 cpu_s=20.14 real_s=20.50 peak_heap_MiB=101.0 mapped_MiB=na both_MiB=na maxrss_MiB=147.8 footprint_MiB=123.1 instr_G=298.4 load=47.38 err=<nil> sha256=e8d2f01a688ce0c0 peak_heap_MiB=101.0
+d500 go whole rc=0 killed=0 watch_rss_MiB=418 sha256=e8d2f01a688ce0c04aaeb7fc94ae834e9589ec2df3ab308a8c24cc0b0bdd8ff8 bytes=9354946 pages=449 cpu_s=12.44 real_s=12.40 peak_heap_MiB=305.9 mapped_MiB=na both_MiB=na maxrss_MiB=418.5 footprint_MiB=360.6 instr_G=190.9 load=42.35 err=<nil> sha256=e8d2f01a688ce0c0 peak_heap_MiB=305.9
+d10000 rust win rc=0 killed=0 watch_rss_MiB=318 sha256=6503765b8c22b98ce562ada86a79efa6c3c597c9e17fa09036125545d8f16b9d bytes=170594314 pages=10724 cpu_s=181.23 real_s=205.24 peak_heap_MiB=62.0 mapped_MiB=247.2 both_MiB=304.3 maxrss_MiB=345.5 footprint_MiB=307.5 instr_G=2654.8 load=31.10 ok=true
+  d10000 rust win mark eager-start phase_peak_before 58.5 live 58.5
+  d10000 rust win mark screened phase_peak_before 59.7 live 59.7
+  d10000 rust win mark exit phase_peak_before 62.0 live 0.0
+sample win live=59.9 mapped=0.0 rss=75.6 fp=63.8
+sample win live=60.0 mapped=0.0 rss=77.8 fp=66.1
+sample win live=60.0 mapped=0.0 rss=79.7 fp=68.0
+  d10000 rust win sample win live=60.5 mapped=155.8 rss=259.2 fp=221.4
+  d10000 rust win sample win live=60.6 mapped=160.2 rss=264.8 fp=226.5
+d10000 rust whole rc=0 killed=0 watch_rss_MiB=3776 sha256=6503765b8c22b98ce562ada86a79efa6c3c597c9e17fa09036125545d8f16b9d bytes=170594314 pages=10724 cpu_s=128.02 real_s=141.86 peak_heap_MiB=3516.2 mapped_MiB=0.0 both_MiB=3516.2 maxrss_MiB=3788.8 footprint_MiB=2885.2 instr_G=1703.8 load=26.72 ok=true
+  d10000 rust whole mark eager-start phase_peak_before 58.5 live 58.5
+  d10000 rust whole mark screened phase_peak_before 59.7 live 59.7
+  d10000 rust whole mark exit phase_peak_before 3516.2 live 0.0
+p10000 rust win rc=0 killed=0 watch_rss_MiB=318 sha256=6503765b8c22b98ce562ada86a79efa6c3c597c9e17fa09036125545d8f16b9d bytes=170594314 pages=10724 cpu_s=177.67 real_s=187.18 peak_heap_MiB=61.9 mapped_MiB=247.2 both_MiB=304.3 maxrss_MiB=344.7 footprint_MiB=306.6 instr_G=2622.0 load=24.01 ok=true
+  p10000 rust win mark eager-start phase_peak_before 58.5 live 58.5
+  p10000 rust win mark screened phase_peak_before 59.7 live 59.7
+  p10000 rust win mark exit phase_peak_before 61.9 live 0.0
+sample win live=59.9 mapped=0.0 rss=75.7 fp=63.9
+sample win live=60.0 mapped=0.0 rss=77.9 fp=66.2
+sample win live=60.0 mapped=0.0 rss=80.0 fp=66.8
+  p10000 rust win sample win live=60.5 mapped=155.8 rss=258.8 fp=220.8
+  p10000 rust win sample win live=60.6 mapped=160.2 rss=263.9 fp=225.6
+d10000 go win rc=0 killed=0 watch_rss_MiB=484 sha256=6503765b8c22b98ce562ada86a79efa6c3c597c9e17fa09036125545d8f16b9d bytes=170594314 pages=10724 cpu_s=327.24 real_s=360.50 peak_heap_MiB=362.6 mapped_MiB=na both_MiB=na maxrss_MiB=485.0 footprint_MiB=449.1 instr_G=5020.1 load=16.53 err=<nil> sha256=6503765b8c22b98c peak_heap_MiB=362.6
+d10000 go whole rc=0 killed=0 watch_rss_MiB=5498 sha256=6503765b8c22b98ce562ada86a79efa6c3c597c9e17fa09036125545d8f16b9d bytes=170594314 pages=10724 cpu_s=225.24 real_s=253.50 peak_heap_MiB=4346.4 mapped_MiB=na both_MiB=na maxrss_MiB=5498.9 footprint_MiB=5328.1 instr_G=3270.2 load=21.10 err=<nil> sha256=6503765b8c22b98c peak_heap_MiB=4346.4
+d50000 rust win rc=0 killed=0 watch_rss_MiB=1460 sha256=58114521b20984fdc829f3e3384aa9b0ccde3e6cf1d0506715323235169b5127 bytes=959987446 pages=75758 cpu_s=929.46 real_s=1042.23 peak_heap_MiB=299.7 mapped_MiB=1385.9 both_MiB=1683.0 maxrss_MiB=1484.0 footprint_MiB=1671.5 instr_G=13622.3 load=18.92 ok=true
+  d50000 rust win mark eager-start phase_peak_before 288.9 live 288.9
+  d50000 rust win mark screened phase_peak_before 293.9 live 293.9
+  d50000 rust win mark exit phase_peak_before 299.7 live 0.0
+sample win live=294.1 mapped=0.0 rss=309.2 fp=297.6
+sample win live=294.2 mapped=0.0 rss=310.6 fp=299.0
+sample win live=294.2 mapped=0.0 rss=312.2 fp=300.6
+  d50000 rust win sample win live=296.5 mapped=832.6 rss=895.1 fp=1134.6
+  d50000 rust win sample win live=296.5 mapped=852.2 rss=1196.9 fp=1152.4
+p50000 rust win rc=0 killed=0 watch_rss_MiB=1271 sha256=58114521b20984fdc829f3e3384aa9b0ccde3e6cf1d0506715323235169b5127 bytes=959987446 pages=75758 cpu_s=912.39 real_s=1058.44 peak_heap_MiB=299.7 mapped_MiB=1385.9 both_MiB=1682.9 maxrss_MiB=1294.7 footprint_MiB=1676.8 instr_G=13461.4 load=100.94 ok=true
+  p50000 rust win mark eager-start phase_peak_before 288.9 live 288.9
+  p50000 rust win mark screened phase_peak_before 293.9 live 293.9
+  p50000 rust win mark exit phase_peak_before 299.7 live 0.0
+sample win live=294.1 mapped=0.0 rss=308.7 fp=297.1
+sample win live=294.2 mapped=0.0 rss=311.3 fp=299.8
+sample win live=294.2 mapped=0.0 rss=312.4 fp=300.8
+  p50000 rust win sample win live=296.4 mapped=832.6 rss=267.4 fp=1139.2
+  p50000 rust win sample win live=296.5 mapped=852.2 rss=1009.3 fp=1157.5
+d50000 go win rc=0 killed=0 watch_rss_MiB=2242 sha256=58114521b20984fdc829f3e3384aa9b0ccde3e6cf1d0506715323235169b5127 bytes=959987446 pages=75758 cpu_s=1623.87 real_s=1918.99 peak_heap_MiB=1992.3 mapped_MiB=na both_MiB=na maxrss_MiB=2242.4 footprint_MiB=2344.7 instr_G=25768.4 load=9.86 err=<nil> sha256=58114521b20984fd peak_heap_MiB=1992.3
+p50000 go win rc=0 killed=0 watch_rss_MiB=2146 sha256=58114521b20984fdc829f3e3384aa9b0ccde3e6cf1d0506715323235169b5127 bytes=959987446 pages=75758 cpu_s=1672.33 real_s=2327.06 peak_heap_MiB=2026.6 mapped_MiB=na both_MiB=na maxrss_MiB=2154.0 footprint_MiB=2474.0 instr_G=25448.4 load=30.39 err=<nil> sha256=58114521b20984fd peak_heap_MiB=2026.6
