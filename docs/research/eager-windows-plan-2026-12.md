@@ -6808,3 +6808,151 @@ rules already cover it, so the rule was removed.
 The inventory has no change: 1,915 inputs are byte-identical on all four
 hosts. No tracked input escapes a name the readers compared, and no WPT
 selectors or css-syntax case in the tree exercises it.
+
+## 47. A running element's positioned boxes, border-box heights and writing modes (D1987, D1988, D1989)
+
+Parking lot (w), what §45.6 left. The repro is §45.1's, with the running
+element in a 300px `@bottom-left` box (`vertical-align: top`, its top at
+40px of the 100px medium, so the glyph y's are positive) and each case
+also in the body, in a 300x60px positioned div. The margin box should
+give the body's glyph places, 40px lower. On main (3a9c5e086), every host
+(the margin pass is kin):
+
+| Case in the running element | Body (x,y of each run after the body's `y`) | Main's margin box |
+|---|---|---|
+| `x<span abs right:0;bottom:0>a</span>` | 0,9 294,57 | 0,49 5,49 (inline after `x`) |
+| abs in a 20px-margin, 5px-padded, 3px-bordered relative div | 28,17 281,38 | 28,57 33,57 |
+| abs in a relative inline-block / in a relative inline | 35,11 / 15,9 | 11,49 / 16,49 |
+| an abs box in an abs box | 30,9 60,29 | 0,61 0,49 (stacked blocks) |
+| fixed and abs in a relative div shifted 20,5 | (fixed: the page area's) | 0,49 5,49 11,49 |
+| relative span shifted 50,3 | 55,12 | 5,49 |
+| auto-width abs at `left:250px`, 15 words | eight lines at 250 | two lines from 5 |
+| `x<textarea>t</textarea>` / with `padding:10px;border:0` | `x` at 30 / 30 | 76 / 90 (36 and 50 + 40) |
+| 30px `border-box` div with 10px padding, then `z` | `z` at 39 | 99 |
+| `vertical-rl` inline-block `auto` / 20px; `vertical-lr` 20px | 17,9 17,26 / 29,9 29,21 / 17,9 41,21 | 0,49 5,49 31,49 (one horizontal line) each |
+| horizontal inline-block in a `vertical-rl` div | 24,9 | 0,49 11,49 |
+
+### 47.1 The spec reading (D1987)
+
+css-gcpm-3 1.2 says nothing of a running element's positioned boxes, and
+css-page-3 nothing of absolute or fixed boxes in a margin box (3.1: `position`
+does not apply to the margin boxes themselves). 4.2 makes a margin box a
+block container whose content is laid out normally; CSS 2.1 10.1 then makes
+an absolute box's containing block its nearest positioned ancestor, else the
+initial containing block. The initial containing block is the first page
+area (css-page-3 3), which is the flow's box tree's; a box in a running
+element placed there would be drawn from the margin box over the page's
+content, and on the first page's coordinates on every page. So nome takes
+the MARGIN BOX's padding box as the containing block where no box of the
+running element is positioned, the margin box being its copy's whole
+world; and the same for `position: fixed` whatever is positioned between
+(the viewport in paged media is the page, 9.6.1 repeats a fixed box on every
+page, and a running element's copy already is on every page that names it).
+SPEC.md said nothing; it now says this (running elements, after the named
+strings).
+
+### 47.2 The causes
+
+1. `mg-clone-rows` gave EVERY clone the initial `position` -- meant for the
+   running element's own `running()`, which took it to the margin. Every
+   absolute, fixed and relative box in a running element was static, so an
+   inline at its static place.
+2. The margin pass had no positioning step: no `rd-statics`, no
+   `rd-absolute`, no 9.4.3 shift, and no `pj-abs-widths` before the lines
+   are broken (an `auto`-width absolute box broke at its parent's width).
+3. (D1988) It never ran the flow prelude's `bm-resolve-blocks`, which takes
+   a `box-sizing: border-box` block size to its content box. HTML's UA sheet
+   makes a `<textarea>` `border-box` (`input:not([type=image i]), textarea`)
+   and the form sheet gives it `height: 30px`, so in the margin box its
+   content box was 30px and its border box 36px. Its baseline is its bottom
+   margin edge (`overflow: hidden`, CSS 2.1 10.8.1), so the line's sat 6px
+   lower -- `padding: 0; border: 0` hid it, the edges being what the
+   conversion takes off. Any `border-box` height in a running element was
+   its content's.
+4. (D1989) It passed an empty writing-mode table (`wmd`) to every step and
+   ran no orthogonal sizing (`rd-ortho-widths`, `rd-ortho-turn`), so every
+   box was laid out horizontally.
+
+### 47.3 The fix (kin only, nome.margin; projloop passes `wmd`)
+
+- `mg-clone-rows` resets `position` only on the running element's clone
+  (`c` its `top`).
+- `mg-oof-rows`: the margin document's positioned rows, each margin box a
+  containing block (`posn` 1), each fixed row moved into the absolute rows
+  with its margin box as its containing block (`po-container` reads a `posn`
+  of -2 - box), in tree order.
+- `mg-position`, after the inline-blocks are placed: `rd-statics`, then
+  `rd-absolute-range` with the flow rows taken into each margin box's own
+  frame (each margin box's fragment tree is its own, so `rd-cb-origin`
+  carries a containing block to the margin box, not the page area), the
+  inline containing blocks' rectangles (`ir-cb-rects`, from the last text
+  pass's stats, `tp-text-pass-inc`), the placements put back by the margin
+  box's place, the atomics on the positioned boxes' lines, then
+  `rd-rel-percent` and `rd-place-shift`. The last layout now starts from
+  empty fragment arenas, so a box's first fragment (`rd-first-ix`) is that
+  layout's, not the content-height pass's. Nothing is read where no box is
+  positioned.
+- `rd-abs-widths` before the second text pass, against the same rows.
+- (D1988) `bm-resolve-blocks` on each box under a margin box, before
+  `tl-prepare` as in the flow's prelude. A percentage height there still
+  resolves against `auto` (the margin box's height is placed later).
+- (D1989) `mwmd`, the margin document's writing-mode table: each clone's
+  cells the original's (`pairs`), a margin box and the root nought
+  (horizontal, `ltr`, as before). `mg-pass`, `mg-held-pass`, `mg-pass-run`,
+  `mg-pass-window` and `mg-boxes` take the document's `wmd`. After the second
+  text pass, where a box is an orthogonal flow root, `rd-ortho-widths` (the
+  page area's block size available, the initial containing block's,
+  css-writing-modes-4 7.3), the text pass again where it wrote, and
+  `rd-ortho-turn`; the shrink loop turns them too, as the flow's does.
+
+No host code changed.
+
+### 47.4 Rows, mutants, gates
+
+Engine rows (real face, after D1985's): "D1987 an absolutely positioned box
+in a running element is placed in its containing block ..." (`0,19 0,49
+294,97 | 0,19 28,57 281,78 | 0,19 0,49 5,49 35,51 | 0,19 0,49 5,49 15,49 |
+0,19 30,49 60,69`); "D1987 a running element's fixed and relative boxes; an
+auto-width absolute or fixed box's lines" (`0,19 20,54 30,49 50,54 | 0,19
+0,49 55,52 | 8 8`); "D1988 a border-box height in a running element"
+(`0,19 0,70 8,55 | 0,19 0,70 15,62 | 0,19 10,59 0,79`); "D1989 vertical
+and orthogonal boxes in a running element" (`0,19 0,66 17,49 17,66 | 0,19
+0,60 29,49 29,61 29,60 | 0,19 0,60 17,49 41,61 29,60 | 0,19 0,49 24,49`).
+Each is the body's value 40px lower (the fixed box's lines are the margin
+box's 50px, by §47.1's reading).
+
+Mutants, each in a worktree of its own and run remotely (`engine:D198`):
+
+| Mutant | Run | What caught it |
+|---|---|---|
+| `position` reset on every clone again | 52786682539 | both D1987 rows |
+| the oof placements not put back by the margin box's place | 52786842191 | both D1987 rows (every y 40px high) |
+| fixed rows not moved to the margin box | 52786985090 | the fixed/relative row |
+| no `rd-abs-widths` | 52787131502 | the lines, `2 2` |
+| no `bm-resolve-blocks` | 52790383541 | D1988: 76, 90, 99 (main's) |
+| `mwmd` modes left nought | 52787942584 | D1989 |
+| no orthogonal sizing | 52788399109 | D1989's `auto` case (`0,49 5,49`) and the horizontal-in-vertical case |
+| the last layout's fragment arenas not emptied | 52788867983 | `bottom:0` read the content-height pass's fragment (294,49) |
+| no `ir-cb-rects` | 52789466243 | the inline containing block (10,49) |
+
+Nine of nine RED. Gates: run 52789437372 (base 0a8427ce8, main after D1983,
+this change rebased onto it): `engine`, `unit`, `identity`, `limits`,
+`running`, `pagebox`, `inlinebox`, `linebox`, `positioned`, `floats`,
+`harnesses`, all 8 `eagerwin:--loop` groups, `driver`, `check`, `bg-stream`
+(what `bb ci reach` names), `fragassert`, `driverboxtree`, `driverrows` PASS;
+the inventory 1915 inputs, 0 changed, the four hosts agree
+([summary](data/d1987/inventory-summary.json)); run 52786522858 on the
+pre-rebase base 3a9c5e086 the same. No tracked input has a positioned,
+`border-box` or vertical box in a running element. Locally: `bb running`
+(20440 of 20440), `bb limits`, `bb unit` (1,951 laws a language), `bb
+api-diff`, `seams`, `release-check`, `docs --lint`, `gen kin/hello.kin`,
+`tables`, `research-index`.
+
+### 47.5 Left
+
+- A percentage height in a running element resolves against `auto`; the
+  margin box's height (definite for a top or bottom box) is placed after
+  the step that would resolve it.
+- `position: sticky` in a running element is a containing block and no
+  more (the flow's `sp-resolve` is not run; with no scrolling it moves
+  nothing in print).
