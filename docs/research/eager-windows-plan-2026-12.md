@@ -5433,6 +5433,148 @@ changed, against f385f1951 (none of them breaks a float and the lines beside
 it in a root with an end edge). Locally `bb unit` (1941 laws), `bb limits`,
 `bb footnote`, `bb api-diff`, the cheap sweep.
 
+## 39. A widow judged on another break's rows, and a right page given the left page's room (D1967, D1968)
+
+The parking lot's (n) (`fuzzdoc.py 10717 --units 136 --only
+strings,floats,breaks,margins`, §35.8) and the 30274 part of (o)
+(`30274 --units 23 --only sides,escape`) were both D1917's class: the whole
+render's two flows differ, flow 0 (the rounds' page-local path) against
+flow 1 (`fl-run`, the frame / named-page path, which every eager window
+takes). Different causes; one was flow 1's bug, the other flow 0's.
+
+### 39.1 10717: the minimized document
+
+By hand, [widow-probe-min.html](data/d1967/widow-probe-min.html): B5, 10mm
+margins, 10pt serif. A 257.82pt spacer; a paragraph beside a 59mm float;
+an `avoid-page` paragraph; a cleared 88pt block; a paragraph beside a 30mm
+float; then the blue paragraph beside a 147mm left float (`.fl2`, 30% wide),
+which breaks at the page area's end. The blue paragraph starts at 610.67pt;
+69.64pt of room is left, six 11.07pt lines. The strings, the generated
+`counter()` and the escapes of the fuzz seed are not needed. All four
+fuzz features are needed only because they move the paragraph to that
+position.
+
+### 39.2 Where the flows diverge
+
+Instrumented `pj-run` (the generated Go: each round's band rows and each
+paragraph's take). Flow 0 breaks the blue paragraph 6|2. Flow 1 breaks it
+5|2, settled at round 4. That round read band rows from a round that broke
+the paragraph 5|..: its lines 1-5 beside the float's first-page part, and
+from line 6 on beside the float's rest on page two (x 0 to the float's
+width). Under those rows the room has grown to fit six lines, but the
+sixth line is fitted at page two's width. It takes more text, so one line
+is left after it, `widows: 2` refuses the take, and `bl-lines-take` falls
+back to 5|2. The round's bands are then the same rows again (5|2 gives
+them back), so the round map has a fixpoint at a layout no round ever
+tried at the later break. Flow 0 reaches 6|2 because its page-local fit
+refits the paragraph inside a round (D1742's `tread`), on a history the
+frame path does not have.
+
+### 39.3 Which side is right
+
+css-break-3 §4.4 (widows) and CSS 2.1 §13.3.2: `widows` is the least
+number of lines of a block container that must be left in a fragment
+*after* the break, i.e. the lines the next page lays out, at the next
+page's width. Breaking after six lines leaves the rest on page two beside
+the float's rest, where it lays out as two lines: allowed. It is the
+largest allowed take, so 6|2 is the one `bl-lines-take` must choose
+(css-break-3 §4.4 rule 3, as few breaks pushed as possible). Flow 0 (the
+whole render) was right; flow 1 counted the widow on rows that only a 5|..
+break gives.
+
+### 39.4 The fix: a widow probe at a fixpoint
+
+`rd-widow-probes` (round.kin) finds, among a round's placements, a
+paragraph continued on the next page (`q` after `p`, `q.from == p.to`)
+where `bl-lines-fit` fits more lines into `p`'s page room than were taken,
+`bl-lines-legal` refuses that larger take at level 0 (the widow) and
+allows it at level 1 (the widows rule relaxed). `rd-widow-probe-apply` moves
+the two windows to that break (`p.high`, `q.from/low/shift`), and
+`rd-widow-probe-bands` derives the bands again through the same derivation,
+the frame path's (`rd-frame-bands-x` with widths, budget, ordinal,
+origins) or flow 0's (all empty). The next round then lays the paragraph out
+against the later break's own rows, and `bl-lines-take` judges the widow on
+its own lines. Where the widow is allowed, the round settles there. Where it
+is not, the paragraph is marked `probed` and the rows of the break it takes
+come back. Three conditions keep the probe a correction rather than a new
+source of rounds. The first two were found by a scratch differential (800
+random Ahem documents of floats beside paragraphs broken at a page end, both
+flows, before against after), and the third by the hunt.
+
+- Only at a fixpoint. The probe runs only where the round's bands, merged
+  with the pins (`rd-bands-merge` on a copy), are the ones the round read
+  (or, on flow 0, its `tread`). Probing earlier spent a round on every
+  paragraph that became a candidate on the way. On the remote gates the
+  first version (run 52673947727) took `realistic/96` to the rounds limit,
+  and D1960's row went from 3 rounds to 4.
+- The probe's rows are a new round map's input. The band history starts
+  again (`rd-bands-begin`), and so does the state history (as a pin or a
+  relaxation does, D1916/D1921), so the break it gives back is not taken
+  for a cycle.
+
+- One probe a run, with its own rounds. After a probe every box counts as
+  probed, and the rounds limit counts from the probe (`probe-base`). A
+  probe comes at a fixpoint, so the rounds before it already converged.
+  The second hunt (run 52686957752) found six whole renders (40016, 40039,
+  40241, 40255, 40339, 40350) that settled in seven or eight rounds on main
+  and reached the limit with the probe, as did `realistic/96` on the
+  gates. Instrumented on 40016: round 6 is a fixpoint, nine paragraphs are
+  probed, and the loop settles at round 9 (40039 and 40241 at 10). A
+  layout that settles is therefore the same one an unlimited budget gives,
+  and a run is bounded by twice the limit. A `fixed` row, `40016`.
+
+A fourth rule, dropping a probe whose paragraph's rows were the ones the
+round read, was written and then removed. Its mutant survived the engine,
+the fuzz and 1,600 scratch documents. Behind the fixpoint rule it cannot
+act: such a probe gives the round's own rows back, and `rd-bands-same`
+already reports no change.
+
+Flow 0 has the same exposure through a different history. The scratch
+search found two documents (`(6, 12, 200, 120, 21, 30, 140)` in its
+parameters, and one more) where flow 0 itself settled 10|2 on the eleventh
+line fitted at page two's width. The probe runs on both flows
+(projloop.kin, after `rd-para-bands-x`, each page's room `rd-page-room`),
+and there both now give 11|2. That is the engine row "D1967 flow 0 probes a
+widow's later break".
+
+### 39.5 30274 (D1968): a right page given the left page's room
+
+`@page :left { margin-top: 30mm }`, equal inline widths. Flow 0 gives every
+page after the first `next-room`, the left page's room
+(`rd-page-room`'s fallback). Page 3, a right page, therefore took 30mm less
+than its page area. `pj-varying-block` sent a document to the frames only
+when a box had a percentage block size. css-page-3 §3.2/§4.2.2: a page's
+area is its own page context's, so the whole render (flow 0) was wrong.
+`pj-varying-block` now answers 1 where the left and right page rooms
+differ, so such a document takes the frame path, whose budget is per page.
+The engine row (400px pages, `:left` 100px from the top, 70 20px blocks)
+gives 20, 15, 20, 15 on both flows; flow 0 gave 15 on page 3 before.
+
+### 39.6 Rows, mutants, gates
+
+Engine rows (real faces; the first by the bundled serif, the others Ahem or
+fills): "D1967 a widow counted on another break's rows" (control flow 0
+6|2; under a declared page 6|2; flow 0's bytes), "D1967 flow 0 probes a
+widow's later break" (11|2 on both flows), "D1968 a right page's room is
+the right page's" (20 15 20 15, and the same under a declared page).
+`fuzz-known.txt`: `fixed` 10717 and 30274; `repro` 20586 and 30328 ((o)'s
+other two, not this cause and still failing).
+
+MUTANTS
+
+GATES
+
+### 39.7 Left
+
+- Other flows divergences the scratch hunts saw, not this cause
+  (InvoiceSerif/serif over seeds 10700-10900 at 136 units): 10756, 10798
+  (InvoiceSerif), 10850 (serif: a table cell's line drawn only on flow 1),
+  10892 (an error). Not classified further.
+- The probe can add a round. In the 800-document differential, rounds grew
+  on 16 documents (none past the limit that was not past it before). The
+  default budget is still the owner question of §36.4.
+- HUNT
+
 ## 40. EW5's window loop in the Java and C# hosts (D1970)
 
 Until D1970, Go and Rust windowed an eager document that EW5's census
