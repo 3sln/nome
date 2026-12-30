@@ -6,6 +6,9 @@ the first release lists none, the whole log being its history). During 0.x a
 minor version may change public API and PDF bytes; a patch preserves both
 ([releasing](docs/releasing.md#versions-and-the-0x-contract)).
 
+Nothing has been released yet. The 0.1.0 section below is the prepared notes
+for the first release, not a published version.
+
 ## 0.1.0
 
 The first release. nome turns static HTML and CSS into paginated PDF without a

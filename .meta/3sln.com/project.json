@@ -1,0 +1,22 @@
+{
+  "name": "nome",
+  "type": [
+    "Open source"
+  ],
+  "icon": "layers",
+  "color": "#2f55b5",
+  "status": "In progress",
+  "description": "Turn HTML and CSS into paginated PDFs without a browser.",
+  "detail": "Pre-release: nothing is published yet, and APIs and output may change, so use it with caution, if at all, for now. One engine, written in kin, generated into Rust, Go, Java and C#, and run as WebAssembly in JavaScript, with C, C++, Dart, Babashka and command line bindings. Margin boxes, running heads, footnotes, page floats, tables that break across pages, SVG, MathML, tagged PDF and PDF/UA, with byte-identical output on every host.",
+  "order": 6,
+  "links": {
+    "docs": "https://nome.3sln.com/",
+    "demo": "https://nome.3sln.com/demo/",
+    "github": true
+  },
+  "screenshots": [
+    { "src": "https://raw.githubusercontent.com/3sln/nome/main/deck/assets/screenshots/page-floats.webp", "alt": "A page with a running element in the header, a chart floated to the top of the page and a footnote" },
+    { "src": "https://raw.githubusercontent.com/3sln/nome/main/deck/assets/screenshots/footnotes-columns.webp", "alt": "A page with a running head, footnotes at the foot of the page and two balanced columns" },
+    { "src": "https://raw.githubusercontent.com/3sln/nome/main/deck/assets/screenshots/svg-mathml.webp", "alt": "An inline SVG bar chart, icons from an SVG sprite and MathML formulas set in STIX Two Math" }
+  ]
+}

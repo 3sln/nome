@@ -1,10 +1,17 @@
+<img src="deck/assets/logo.svg" alt="nome" height="64">
+
 # nome
+
+> [!WARNING]
+> **nome is pre-release software.** Nothing has been published yet: there is no
+> release, no registry package and no stability promise, and APIs, settings and
+> PDF output may change without notice. Use it with caution, if at all, for now.
 
 nome turns static HTML and CSS into paginated PDFs, without a browser or script
 engine. It is built for services rendering many small and medium documents:
 invoices, receipts, reports, labels and letters. One Kin source generates the
-Rust, Go, Java and C# libraries; JavaScript uses wasm, and C, C++ and the Babashka
-pod bind Rust. A thin native CLI uses the same engine.
+Rust, Go, Java and C# libraries; JavaScript uses wasm, C, C++ and the Babashka
+pod bind Rust, and Dart binds the C library. A thin native CLI uses the same engine.
 
 [SPEC §1.3](SPEC.md#13-goals--what-nome-is-for) records the measured workload:
 about 10× Chrome's CPU throughput for common small/medium jobs, with a separate
@@ -12,11 +19,19 @@ about 10× Chrome's CPU throughput for common small/medium jobs, with a separate
 and measurements, not a guarantee for every input. Tagged PDF and PDF/UA support
 belong to this workload; unsupported profile combinations refuse by name.
 
-**Try it in your browser:** the [playground](https://nome.3sln.com/demo/) runs
-nome's WebAssembly module in the page. Edit HTML and CSS, load an example, choose
-PDF/A or PDF/UA, and download the PDF; nothing is uploaded. Its documentation site
-is [nome.3sln.com](https://nome.3sln.com/); `bb demo --serve` runs the playground
-locally ([JS/TS guide](docs/guide/js.md#in-a-browser-the-playground)).
+Paged media is the point: `@page` and margin boxes, running heads and running
+elements, footnotes, page floats, cross-references and leaders, tables and grids
+that break across pages, hyphenation, and SVG and MathML drawn natively
+([CSS support](docs/css-support.md) says what is and is not done). Long
+documents render in bounded windows: a 75,758-page synthetic ledger took 898 CPU
+seconds and a 1,672 MiB live peak on the Rust host
+([stress note](docs/research/stress-financial-2026-12.md), D1942).
+
+**Documentation and demos:** [nome.3sln.com](https://nome.3sln.com/). The
+[playground](https://nome.3sln.com/demo/) runs nome's WebAssembly module in the
+page: edit HTML and CSS, load an example, choose PDF/A or PDF/UA, and download
+the PDF; nothing is uploaded. The site is built from [`deck/`](deck/) and
+`docs/` by `bb deck` (`bb deck --serve` runs it locally).
 
 ## Install
 
@@ -40,8 +55,9 @@ Registry eligibility and cross-platform release jobs remain unverified.
 
 Each guide names the supported API; anything else a package exports is internal, hidden where the language allows, and may change in any 0.x release.
 
-With a locally packaged CLI on PATH and [the invoice](examples/invoice/index.html)
-copied to `invoice.html`:
+Build the CLI with `bb package --host cli`, extract the archive it writes to
+`dist/cli/`, put its directory on PATH and copy [the invoice](examples/invoice/index.html)
+to `invoice.html`; the PDF is the committed [output.pdf](examples/invoice/output.pdf), byte for byte:
 
 ```sh snippet=cli.sh
 nome invoice.html -o out.pdf
