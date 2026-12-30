@@ -12762,6 +12762,23 @@ func main() {
 				runs(split(cell, `</td></tr></table>`, ""))+" | "+runs(split(root, `</div>`, ""))+" | "+
 					runs(split(cell, `</td></tr></table>`, note))+" | "+runs(split(`<div style="display:flow-root;font:10px/12px A">`, `</div>`, "")),
 				"4 / 2 | 4 / 2 | 4 / 5 | 4 / 2")
+			// D1974 (parking lot (p)): A SHRINK-TO-FIT BOX'S FLOAT AND THE
+			// LINES AFTER IT SIT SIDE BY SIDE. CSS 2.1 10.3.5's preferred
+			// width formats the content breaking lines only at forced breaks;
+			// there the lines after a float start at its top, beside it
+			// (9.5), so the max-content width is the float's plus the widest
+			// line's. D982's fold took the larger of the two: an `auto` table
+			// cell or a float holding a 10px-wide 70px float and six 12px
+			// lines was 10px wide, every line went below the float, and at a
+			// 100px page's top the 72px of lines broke after two (`2 / 4`).
+			// Beside the float they fit on page one (`6`), as in a 200px table
+			// (the control, `6` on main too).
+			beside := `<div style="float:left;width:10px;height:70px;background:blue"></div>a<br>b<br>c<br>d<br>e<br>f`
+			check("D1974 a shrink-to-fit box's float and the lines after it sit side by side (an auto cell, a float; a 200px cell)",
+				runs(`<table style="border-spacing:0"><tr><td style="padding:0;font:10px/12px A">`+beside+`</td></tr></table>`)+" | "+
+					runs(`<div style="float:left;font:10px/12px A">`+beside+`</div>`)+" | "+
+					runs(`<table style="border-spacing:0;width:200px"><tr><td style="padding:0;font:10px/12px A">`+beside+`</td></tr></table>`),
+				"6 | 6 | 6")
 		}
 		stack := figure("height:10px;float-reference:page;float:block-start") +
 			figure("height:20px;float-reference:page;float:top") + block("10px")
@@ -30966,6 +30983,57 @@ func main() {
 		}
 		check("D1968 a right page's room is the right page's: twenty blocks on a right page, fifteen on a left", count(src), "20 15 20 15")
 		check("D1968 a right page's room is the right page's: (control) under a declared page the same", count(`<style>@page n {} body{page:n}</style>`+src), "20 15 20 15")
+	}
+
+	// D1975 (SPEC 2.2.1, css-break-3 4.4 rule 3, CSS 2.1 9.5): RULE 3 BEFORE
+	// THE PIN ACROSS A CYCLE, AND ONE RELAXATION A CYCLE. Two fuzz documents
+	// in the bundled serif (docs/research/data/d1975: `fuzzdoc.py 10783
+	// --units 29 --only target-text,floats,widows,bdb` and `10894 --units 79
+	// --only strings,headings,floats,float-inline,media`), each rendered as it
+	// is (flow 0) and under a declared page (the frame path, flow 1). 10783:
+	// the frame path's band cycle relaxed one paragraph and, in the same step,
+	// pinned the next to a member's rows, which the relaxed layout no longer
+	// gave -- the pinned paragraph's first line was narrowed beside a float's
+	// rest that ended 7.7pt above it (main: one pin, the flows' bytes differ).
+	// 10894: the cycle relaxed nine paragraphs, every one after the first
+	// differing only because the first moved it, where flow 0's page-local
+	// fit relaxed one (main: nine relaxed, a line more on page 18). Now a
+	// cycle that relaxes pins nothing in that step, and relaxes only its first
+	// paragraph in rank order: each row is the frame path's pins and
+	// relaxations and whether its PDF is flow 0's.
+	if filter == "" || strings.Contains("D1975 a band cycle relaxes one paragraph and pins none in that step", filter) {
+		frame := func(name string) string {
+			src, dErr := os.ReadFile(filepath.Join(os.Args[1], "../../docs/research/data/d1975", name))
+			if dErr != nil {
+				return fmt.Sprint("unreadable: ", dErr)
+			}
+			med := nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800}
+			var pdfs [][]byte
+			got := ""
+			for _, sheet := range []string{"", "@page nome-flows {} :root { page: nome-flows }"} {
+				cfg := nomeapi.NewConfig()
+				if sheet != "" {
+					cfg.Sheet(sheet, 1)
+				}
+				e := mustNome(nomeapi.New(cfg))
+				d := mustNome(e.Expand(string(src)))
+				mustNome(d.Resolve(e))
+				pr, err := e.Project(d, med)
+				if err != nil {
+					return "error: " + strings.SplitN(err.Error(), "\n", 2)[0]
+				}
+				got = fmt.Sprint("pins ", pr.BandPins(), " relaxed ", pr.BandRelaxed())
+				pdf, err := e.Render(string(src), med)
+				if err != nil {
+					return "error: " + strings.SplitN(err.Error(), "\n", 2)[0]
+				}
+				pdfs = append(pdfs, pdf)
+			}
+			return got + fmt.Sprint(" equal ", bytes.Equal(pdfs[0], pdfs[1]))
+		}
+		check("D1975 a band cycle relaxes one paragraph and pins none in that step (fuzz 10783 | 10894, the frame path)",
+			frame("pin-after-relax-10783.html")+" | "+frame("one-relax-10894.html"),
+			"pins 0 relaxed 1 equal true | pins 0 relaxed 1 equal true")
 	}
 
 	total := pass + fail
