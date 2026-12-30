@@ -6,8 +6,8 @@
   "icon": "layers",
   "color": "#2f55b5",
   "status": "In progress",
-  "description": "Turn HTML and CSS into paginated PDFs without a browser.",
-  "detail": "Pre-release: nothing is published yet, and APIs and output may change, so use it with caution, if at all, for now. One engine, written in kin, generated into Rust, Go, Java and C#, and run as WebAssembly in JavaScript, with C, C++, Dart, Babashka and command line bindings. Margin boxes, running heads, footnotes, page floats, tables that break across pages, SVG, MathML, tagged PDF and PDF/UA, with byte-identical output on every host.",
+  "description": "Turn HTML and CSS into print-ready PDFs, without a browser.",
+  "detail": "Pre-release: nothing is published yet, and APIs and output may change, so use it with caution, if at all, for now. Write invoices, reports, letters, labels and books as ordinary HTML and CSS, and get paginated PDFs back: page sizes and margins, running headers and footers, page numbers, footnotes, tables that break cleanly across pages, charts and maths, and accessible tagged PDF. It is fast enough for services rendering many documents and scales to documents of tens of thousands of pages, and every document renders to the same bytes wherever it runs. Use it from JavaScript, Rust, Go, Java, C#, C, C++, Dart or the command line.",
   "order": 6,
   "links": {
     "docs": "https://nome.3sln.com/",
@@ -15,8 +15,17 @@
     "github": true
   },
   "screenshots": [
-    { "src": "https://raw.githubusercontent.com/3sln/nome/main/deck/assets/screenshots/page-floats.webp", "alt": "A page with a running element in the header, a chart floated to the top of the page and a footnote" },
-    { "src": "https://raw.githubusercontent.com/3sln/nome/main/deck/assets/screenshots/footnotes-columns.webp", "alt": "A page with a running head, footnotes at the foot of the page and two balanced columns" },
-    { "src": "https://raw.githubusercontent.com/3sln/nome/main/deck/assets/screenshots/svg-mathml.webp", "alt": "An inline SVG bar chart, icons from an SVG sprite and MathML formulas set in STIX Two Math" }
+    {
+      "src": "https://raw.githubusercontent.com/3sln/nome/main/deck/assets/screenshots/page-floats.webp",
+      "alt": "A page with a running element in the header, a chart floated to the top of the page and a footnote"
+    },
+    {
+      "src": "https://raw.githubusercontent.com/3sln/nome/main/deck/assets/screenshots/footnotes-columns.webp",
+      "alt": "A page with a running head, footnotes at the foot of the page and two balanced columns"
+    },
+    {
+      "src": "https://raw.githubusercontent.com/3sln/nome/main/deck/assets/screenshots/svg-mathml.webp",
+      "alt": "An inline SVG bar chart, icons from an SVG sprite and MathML formulas set in STIX Two Math"
+    }
   ]
 }
