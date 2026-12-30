@@ -7105,3 +7105,202 @@ By shape, as seeds and how many of them were windowed:
 | p | 108 | 40 |
 | section | 98 | 30 |
 | table | 107 | 0 |
+
+## 49. The frame path's later relaxations and a paragraph pushed whole by its widows (D1993, D1994, D1995)
+
+Parking lot (r)'s two leftovers from D1975 and D1976 (§42.6-42.8). Both are
+whole renders where the frame path (flow 1: the document with
+`@page nome-flows {} :root { page: nome-flows }`, D1917's differential) and
+the page-local fit (flow 0) differ, and flow 1 is wrong. The measurements
+use a scratch harness over the generated Go (each document rendered on both
+flows with `Project` for rounds, pins and relaxations and `Render` for the
+bytes) at `sliceMedium` (40800 x 52800 LU). The sweep is seeds 10700-10900,
+each written four ways (`fuzzdoc.py SEED`, `--units 136`, and both again
+with `--only strings,floats,breaks,margins`), each rendered in the bundled
+serif and with every `serif` swapped for `@font-face` InvoiceSerif: 1,608
+renders a build.
+
+### 49.1 10894 and 10787: which later paragraphs a relaxation moved
+
+Instrumented, 10894's minimized document (`--units 79 --only
+strings,headings,floats,float-inline,media`) cycles on flow 1 between rounds
+5 and 6. Nine paragraphs have float rows that differ across the cycle, and
+D1916's rule relaxes all nine. Flow 0 relaxes the first (336) only. The
+first paragraph's start is the same in both members (page 12, 34622 LU).
+Every later one starts lower in one member than in the other, on the same
+page: 398 at page 14, 32840 against 29570; 403 at page 15, 2630 against 0;
+and so on to 480 at page 18. The first relaxation moved them. css-break-3
+§4.4 drops rule 3 only where no break satisfies it, so those eight were not
+owed. With them dropped, page 18 drew a line more than flow 0.
+
+The same trace on driver's `threads-doc.py --text 200` (the document D1975's
+one-relaxation-a-step rule took from 7 rounds to 15) shows why "the first
+only" is wrong there. Its cycle relaxes 1034, 2064 and 3094, on pages 15, 31
+and 47. Each cycle is its paragraph's own (it is pushed whole one round and
+not the next), and pages 17-30 and 33-46 are laid out the same in both
+members. Starting position is not the test either, because each of the three
+moves itself (page 15 against page 16, block 0).
+
+THE RULE (D1993). A later paragraph is relaxed in the same step only where a
+page lies after the last relaxed paragraph's last page and before its own
+first page, and that page is laid out the same in every round of the cycle.
+The frame path lays out pages in order, and the break at that page's end is
+a function of that page. So the layout after it, and the later paragraph's
+cycle, cannot follow from the earlier relaxation. A paragraph with no such
+page is neither relaxed nor pinned in this step (D1975 already pins none
+after a relaxation). It is judged again if its cycle comes back. In 10894
+the eight never come back: flow 1 settles on flow 0's bytes.
+
+The pages are kept as `rd-bands-step-pages` (kin/round.kin) steps the bands:
+for each round that reads bands (`next` non-empty), `rd-round-pages` writes
+the page count, two hashes per page over its placements' page, box, inline
+and block offsets, and the first and last page of each paragraph that `next`
+bands. `rd-ph-keep` stores that as round n's, dropping what a restarted band
+history (`rd-bands-begin`) numbers again. `rd-ph-apart` answers the
+question. The fragment index is left out of the hash because it shifts when
+a paragraph before has one fragment more: with it, `threads-doc`'s pages
+never matched and the document ran to the limit (mutant M5). A collision
+calls two pages the same, which gives D1916's answer (relax), so a hash
+error leans toward the old behaviour. A round whose pages were not kept
+(`rd-bands-step-x`, the old entry, which `bandcycletest` still uses) also
+gives D1916's answer.
+
+| Document | Flow 1 relaxed, main -> D1993 | Rounds (flow 1) | Flows equal |
+|---|---|---|---|
+| 10894 minimized (serif) | 9 -> 1 | 10 -> 9 | false -> true |
+| 10787 minimized (`--units 118 --only sides,target-text,floats,tables,hidden`, InvoiceSerif) | 13 -> 1 | 8 -> 10 | false -> true |
+| 10787 `--units 136` (InvoiceSerif, sweep) | 20 -> 1 | 8 -> 10 | false -> true |
+| full 10894 `--units 136` (serif), `NOME_LIMIT_ROUNDS=40` | 16 -> 1 | 12 -> 12 | false -> true |
+| 10853 `--units 136`, `NOME_LIMIT_ROUNDS=40` | 8 -> 1 | 10 -> 10 | true -> true |
+| `threads-doc.py --text 200` (both flows) | 3 -> 3 | 7 -> 7 | unchanged |
+
+THE RENDERS AT THE ROUNDS LIMIT. The sweep's 31 renders that reach the
+default limit (8) reach it on both builds. Rendered again at
+`NOME_LIMIT_ROUNDS=40`, on main 7 of them settle with the flows' bytes
+different: 10764 (two), 10787 whole, 10853 whole (two faces), and full 10894
+(two). Flow 1 relaxes 11 to 37 paragraphs in each. With D1993 all 31 settle
+on flow 0's bytes, and flow 1 relaxes 1 or 2 in each. Three of them change
+round count: 10764 22 -> 21 and 12 -> 11, and 10787 whole 10 -> 12.
+
+ROUNDS. `threads-doc --text 200` stays at 7 rounds on both flows (also under
+the driver's stress settings, `imposition: cut`, n-up 1), with the same three
+relaxations in one step. Over the sweep, D1993 alone changed one render's
+bytes (10787 `--units 136` InvoiceSerif, fixed) and no render's round count
+except that one (8 -> 10). The two extra rounds are 10787's deferred cycle.
+
+### 49.2 10819: a paragraph pushed whole by its widows
+
+10819 (`--units 81 --only strings,headings,floats,widows`, InvoiceSerif):
+the last unit (`u80`, `orphans: 3; widows: 3`) follows a block whose left
+float ends near the page's foot. Round one breaks it with no bands, at full
+width: five lines. Three fit, 3|2 is refused, and the block layout moves it
+whole (D1017). On the next page no float is beside it, so its derived rows
+are none, which are the rows it was broken with. That is a fixpoint, and
+the frame path settles there in 5 rounds. Flow 0's page-local fit lays it
+out beside the float on the first page: two narrowed lines and a full one,
+then three on the next page. That is 3|3, both rules met, and it is the
+later break, so it is the one §4.4 wants. Flow 1 was wrong.
+
+THE PROBE (D1994). D1967's widow probe (`rd-widow-probes`) moves the break
+of a SPLIT paragraph at a fixpoint. `rd-push-probe-rows` takes the case where
+nothing of the paragraph is on the earlier page. It applies to a paragraph
+that meets all of these:
+
+- its first placement is at its page's top (block 0, page > 0);
+- `orphans` or `widows` is above one;
+- it is not yet probed and has no rows of its own (no float or frame beside
+  it where it is);
+- its previous sibling is in normal flow and its last placement is complete
+  on the page before.
+
+For such a paragraph the probe reads the rows it would get at the block
+offset where that sibling ended (the sibling's border box end plus the
+collapsed margins between them). It reads them through the same per-page
+float reading as a real placement (`rd-para-bands-on`, which
+`rd-para-bands-at` now calls with the placement's own page and offset). The
+next round breaks the paragraph against those rows. If its take there is
+refused again, it moves whole again, its rows are none again, and the loop
+settles where it was. So the answer stays a fixpoint of the round map. The
+probe shares D1967's one probe a run (`probed`), and the rounds limit counts
+from it (`probe-base`).
+
+The first version probed every page-top paragraph that met those conditions.
+It fixed 10819 and changed no other render's bytes. But about a hundred of
+the 1,608 sweep renders spent one to four more rounds (10757 4 -> 8 on both
+flows), because their probes were refused again. Two filters (D1995) bring
+that down to six renders:
+
+- WIDOWS ONLY: at the present lines, as many as fit at the probed offset
+  (`bl-lines-fit` on the page's room) must meet `orphans` and leave fewer
+  than `widows`. Lines narrowed beside a float are more lines in the same
+  room, so they can meet `widows` but never `orphans`. A paragraph that fits
+  whole, or that its orphans refuse, was not pushed by its widows.
+- THE FRAME PATH ONLY: flow 0's page-local fit already lays the paragraph out
+  against the floats of the page that refuses it. On the sweep the probe
+  never changed a flow 0 byte, and it only cost flow 0 rounds.
+
+Final sweep (main 73e2acf8e against the branch, 1,608 renders):
+
+- Flow 0's bytes and rounds are unchanged everywhere.
+- Flow 1's bytes change on three renders, each now flow 0's: 10787 `--units
+  136` InvoiceSerif (D1993), and 10819 whole and `--units 136` InvoiceSerif
+  (D1994).
+- Flow 1 spends more rounds on seven renders: 10787's above, and six wasted
+  probes (10715 `--only` x2 8 -> 10, 10784 `--only` x2 4 -> 6 and 6 -> 8,
+  10729 6 -> 7, 10717 whole serif 6 -> 7). None reaches the limit.
+- Flows equal: 1,570 -> 1,573. Rounds-limit failures: 31 -> 31, the same
+  renders (§36.4's budget class).
+
+10819's minimized document settles in 7 rounds on flow 1 (5 on main), on
+flow 0's bytes. The rest of the sweep's 10819 variants: `--units 136 --only
+...` and the whole `--only ...` InvoiceSerif renders still differ, and they
+differed on main. They are not this probe's case.
+
+Time, under the machine's load (user seconds, three runs each, both flows,
+`Project` and `Render`): a 351-page sweep document 6.82/6.86/6.73 main
+against 6.83/6.89/6.87 branch, and a smaller float document 0.60/0.60/0.56
+against 0.59/0.60/0.58. That is within noise. A round with no bands records
+nothing.
+
+### 49.3 Rows, mutants, gates
+
+Engine rows (docs/research/data/d1993, each rendered on both flows): "D1993
+... (fuzz 10894, the frame path)" `pins 0 relaxed 1 equal true` (main
+`relaxed 9 equal false`); "... (fuzz 10787, InvoiceSerif)" `pins 0 relaxed
+1 equal true` (main `relaxed 13 equal false`); "... (control: threads-doc
+--text 200, three cycles in one step)" `rounds 7 pins 0 relaxed 3`; "D1994
+... (fuzz 10819, InvoiceSerif)" `pins 0 relaxed 0 equal true` (main `equal
+false`). Unit law `test-a-later-paragraph-is-relaxed-only-past-a-page-the-same-in-every-member`
+(bandcycletest): two paragraphs flip on pages 0 and 2. Both are relaxed when
+page 1 is the same in both members. Only the first is relaxed, and the
+second is not pinned, when page 1's box moved. No `fuzz-known.txt` rows, for
+§42.9's reason: the fuzz compares windowed with whole, and these documents'
+windows decline or match, so a `fixed` row could not fail. The flows
+differential is what reaches them, and the engine rows are that.
+
+Mutants, each in a worktree of its own and run remotely:
+
+| Mutant | Result | Run | What caught it |
+|---|---|---|---|
+| M1 `rd-ph-apart` never apart (one relaxation a step) | RED | 52809866511 | the control: `threads-doc --text 200` reaches the rounds limit (8) |
+| M2 `rd-ph-apart` always apart (D1916's every paragraph) | RED | 52809865221 | engine 10894 `relaxed 9 equal false`, 10787 `relaxed 13 equal false`; unit, the new law |
+| M3 the whole push's probe off | RED | 52809864935 | engine 10819 `equal false` |
+| M5 the page hash over the fragment index too | RED | 52809867248 | the control reaches the rounds limit (no page matches across members) |
+
+Not guarded by a row: D1995's two filters. They cost rounds and not bytes:
+without them the sweep spends up to four more rounds a render, and the bytes
+are the same.
+
+Gates: GATES_TEXT
+
+### 49.4 Left
+
+- 10853 and the full 10894 still reach the default rounds limit (8) on flow
+  1. At 40 rounds they settle in 10 and 12 rounds on flow 0's bytes (§36.4's
+  budget class, D1969).
+- The sweep's other flow divergences, all on main too: 10718 (whole, both
+  faces), 10729 `--only ...` InvoiceSerif, and 10819 `--only ...` InvoiceSerif
+  (whole and 136 units). None is classified.
+- The whole push's probe takes only a paragraph whose previous sibling ended
+  on the page before. A paragraph that is a container's first child (its
+  parent starting the page) is not probed.
