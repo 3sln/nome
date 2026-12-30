@@ -88,7 +88,7 @@
                                  se-status se-rounds se-winner se-holds se-cycle-length]]
             [nome.round :refer [rd-link-stride rd-fp-at rd-fp-box rd-fp-page rd-is-first rd-line-windows-core rd-repeat-begin rd-repeat-batch rd-blocking-float rd-follow-float rd-page-room rd-block-flow-chain rd-bands-merge rd-bix-parents rd-para-bands-of rd-para-bands-of-x rd-para-bands-x rd-place-page-in rd-is-float rd-pages-open rd-pages-step rd-pages-close rd-page-mark rd-page-unwind rd-pst-log rd-bands-stride rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-stretch-tables rd-stretch-atomic rd-stretch-written rd-unwritten-hide rd-unwritten-show rd-abs-widths rd-printed-break rd-printed-frags-reusing rd-line-windows-x
                                 rd-segment-plan rd-token-pages rd-placements rd-placements-in rd-line-windows
-                                rd-para-bands rd-root-bands rd-bands-begin rd-bands-step rd-bands-step-x rd-relax-rule3
+                                rd-para-bands rd-root-bands rd-bands-begin rd-bands-step rd-bands-step-x rd-bands-step-pages rd-relax-rule3
                                 rd-bands-same rd-push-band-digests rd-widow-probe-bands
                                 rd-propagate-breaks rd-grid-breaks rd-flex-widths
                                 rd-grid-widths rd-shrink-inline-blocks rd-settle-shrunk
@@ -2524,6 +2524,7 @@
         ^Cells hist (new-cells)
         ^Cells hix (new-cells)
         ^Cells pins (new-cells) ^Cells shcache (new-cells) ^Cells relaxed (new-cells)
+        ^Cells rpages (new-cells) ^Cells ph (new-cells) ^Cells phx (new-cells)
         ^Cells probed (new-cells) ^:mut ^I32 probe-changed 0 ^:mut ^I32 probe-base 0
         ^Cells next (new-cells)
         ^Cells frame-cycles (new-cells) ^Cells origins (new-cells) ^Cells cuts (new-cells)
@@ -3060,7 +3061,10 @@
             (if (== probe-changed 1)
               (do (cells-drop probed 0) (cells-fill probed (bx-count boxes) 1)
                   (set probe-base rounds)))
-            (rd-bands-step-x boxes bands hist hix pins next frame-cycles brk relaxed)
+            (comment "D1993: with this round's placements, so a cycle relaxes a later")
+            (comment "paragraph only where a page between is the same in every member.")
+            (rd-bands-step-pages boxes bands hist hix pins next frame-cycles brk relaxed
+                                 rplaced rpages ph phx)
             (comment "D1967: and so does a widow probe that changed the bands.")
             (if (or (or (> (cells-len relaxed) relaxed0) (> (cells-len pins) pins0)) (== probe-changed 1))
               (cells-drop history 0)))

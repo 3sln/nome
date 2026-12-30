@@ -3222,6 +3222,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var pins *port.Cells = port.NewCells()
 	var shcache *port.Cells = port.NewCells()
 	var relaxed *port.Cells = port.NewCells()
+	var rpages *port.Cells = port.NewCells()
+	var ph *port.Cells = port.NewCells()
+	var phx *port.Cells = port.NewCells()
 	var probed *port.Cells = port.NewCells()
 	var probeChanged int32 = 0
 	var probeBase int32 = 0
@@ -3827,7 +3830,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			port.CellsFill(probed, boxtree.BxCount(boxes), 1)
 			probeBase = rounds
 		}
-		round.RdBandsStepX(boxes, bands, hist, hix, pins, next, frameCycles, brk, relaxed)
+		// D1993: with this round's placements, so a cycle relaxes a later
+		// paragraph only where a page between is the same in every member.
+		round.RdBandsStepPages(boxes, bands, hist, hix, pins, next, frameCycles, brk, relaxed, rplaced, rpages, ph, phx)
 		// D1967: and so does a widow probe that changed the bands.
 		if ((port.CellsLen(relaxed) > relaxed0) || (port.CellsLen(pins) > pins0)) || (probeChanged == 1) {
 			port.CellsDrop(history, 0)

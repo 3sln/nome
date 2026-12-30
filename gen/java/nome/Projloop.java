@@ -2953,6 +2953,9 @@ final class Projloop {
         Port.Cells pins = Port.newCells();
         Port.Cells shcache = Port.newCells();
         Port.Cells relaxed = Port.newCells();
+        Port.Cells rpages = Port.newCells();
+        Port.Cells ph = Port.newCells();
+        Port.Cells phx = Port.newCells();
         Port.Cells probed = Port.newCells();
         int probeChanged = 0;
         int probeBase = 0;
@@ -3558,7 +3561,9 @@ final class Projloop {
                 Port.cellsFill(probed, Boxtree.bxCount(boxes), 1);
                 probeBase = rounds;
             }
-            Round.rdBandsStepX(boxes, bands, hist, hix, pins, next, frameCycles, brk, relaxed);
+            // D1993: with this round's placements, so a cycle relaxes a later
+            // paragraph only where a page between is the same in every member.
+            Round.rdBandsStepPages(boxes, bands, hist, hix, pins, next, frameCycles, brk, relaxed, rplaced, rpages, ph, phx);
             // D1967: and so does a widow probe that changed the bands.
             if (((Port.cellsLen(relaxed) > relaxed0) || (Port.cellsLen(pins) > pins0)) || (probeChanged == 1)) {
                 Port.cellsDrop(history, 0);

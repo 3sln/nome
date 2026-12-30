@@ -7295,25 +7295,11 @@ func rdParaLineLeft(facts *port.Cells, model *port.Cells, para int32) int32 {
 	return blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineStart())
 }
 
-func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, windows *port.Cells, shapes *port.Cells, shix *port.Cells, para int32, pp int32, pbfc int32, ix *port.Cells, out *port.Cells) int32 {
-	// The rows one PLACEMENT `pp` of paragraph `para` contributes: the
-	// floats on its own page, read in its own frame and translated into
-	// the WHOLE paragraph's content box, where its text was broken.
-	//
-	// A SPLIT PARAGRAPH IS READ PLACEMENT BY PLACEMENT (D1015): a
-	// column's piece of it sits elsewhere on the same page as the
-	// previous column's, so the float beside one is not beside the
-	// other. Through its window (D987, `rd-line-windows`), placement
-	// `pp`'s block offset y is the whole box's y + shift, a float is
-	// kept only where it meets the window's band of lines, clipped to
-	// it, and only where it meets the piece's content box across the
-	// inline axis -- a float entirely beside a piece cannot shorten a
-	// line of it (`fl-band-*` would read a start float past the end, or
-	// an end float before the start, as filling the whole line).
-	var ppage int32 = RdFpAt(placed, pp, RdFpPage())
+func rdParaBandsOn(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, windows *port.Cells, shapes *port.Cells, shix *port.Cells, para int32, pp int32, ppage int32, pby int32, pbfc int32, ix *port.Cells, out *port.Cells) int32 {
+	// `rd-para-bands-at` with placement `pp` read on page `ppage` at
+	// block offset `pby` (D1994: a whole push's probe, `rd-push-probe-rows`).
 	var pfrag int32 = RdFpAt(placed, pp, RdFpFrag())
 	var pbx int32 = RdFpAt(placed, pp, RdFpInline())
-	var pby int32 = RdFpAt(placed, pp, RdFpBlock())
 	var eb int32 = blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockStart())
 	var pcx int32 = (pbx + rdParaLineLeft(facts, model, para)) + RdLwInline(windows, pp)
 	var pcy int32 = (pby + RdLwAt(windows, pp, RdLwShift())) + eb
@@ -7433,6 +7419,26 @@ func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kid
 		fm += 1
 	}
 	return 0
+}
+
+func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, windows *port.Cells, shapes *port.Cells, shix *port.Cells, para int32, pp int32, pbfc int32, ix *port.Cells, out *port.Cells) int32 {
+	// The rows one PLACEMENT `pp` of paragraph `para` contributes: the
+	// floats on its own page, read in its own frame and translated into
+	// the WHOLE paragraph's content box, where its text was broken.
+	//
+	// A SPLIT PARAGRAPH IS READ PLACEMENT BY PLACEMENT (D1015): a
+	// column's piece of it sits elsewhere on the same page as the
+	// previous column's, so the float beside one is not beside the
+	// other. Through its window (D987, `rd-line-windows`), placement
+	// `pp`'s block offset y is the whole box's y + shift, a float is
+	// kept only where it meets the window's band of lines, clipped to
+	// it, and only where it meets the piece's content box across the
+	// inline axis -- a float entirely beside a piece cannot shorten a
+	// line of it (`fl-band-*` would read a start float past the end, or
+	// an end float before the start, as filling the whole line).
+	var ppage int32 = RdFpAt(placed, pp, RdFpPage())
+	var pby int32 = RdFpAt(placed, pp, RdFpBlock())
+	return rdParaBandsOn(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, ppage, pby, pbfc, ix, out)
 }
 
 func RdBlockingFloat(frags *port.Cells, placed *port.Cells, boxes *port.Cells, facts *port.Cells, model *port.Cells, windows *port.Cells, shapes *port.Cells, shix *port.Cells, ix *port.Cells, nb *port.Cells, page int32, room int32) int32 {
@@ -8359,7 +8365,123 @@ func RdBandsMerge(boxes *port.Cells, bands *port.Cells, pins *port.Cells, out *p
 	return RdBandsCount(out)
 }
 
+func RdPushProbeRows(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, windows *port.Cells, shapes *port.Cells, shix *port.Cells, budget *port.Cells, probed *port.Cells, bands *port.Cells, out *port.Cells) int32 {
+	linesV := lines.V
+	budgetV := budget.V
+	probedV := probed.V
+	port.CellsDrop(out, 0)
+	var n int32 = RdFpCount(placed)
+	var nb int32 = int32(len(linesV)) / blocklayout.BlLinesStride()
+	var cand *port.Cells = port.NewCells()
+	var q int32 = 0
+	// A cheap scan first: a page-top first placement of a paragraph.
+	var seen *port.Cells = port.NewCells()
+	port.CellsFill(seen, nb, 0)
+	for q < n {
+		var box int32 = RdFpAt(placed, q, RdFpBox())
+		if (box >= 0) && (box < nb) {
+			if (port.CellsAt(seen, box) == 0) && ((RdFpAt(placed, q, RdFpBlock()) == 0) && ((RdFpAt(placed, q, RdFpPage()) > 0) && ((blocklayout.BlLineCount(lines, box) > 1) && (((box >= int32(len(probedV))) || (probedV[box] == 0)) && ((blocklayout.BlBreakAt(brk, box, blocklayout.BlOrphans()) > 1) || (blocklayout.BlBreakAt(brk, box, blocklayout.BlWidows()) > 1)))))) {
+				port.CellsPush(cand, box)
+			}
+			port.CellsSet(seen, box, 1)
+		}
+		q += 1
+	}
+	if port.CellsLen(cand) == 0 {
+		return 0
+	}
+	// A paragraph with rows of its own, a frame's or a float's, is
+	// beside something on its page already: not this case.
+	var has *port.Cells = port.NewCells()
+	var r int32 = 0
+	port.CellsFill(has, nb, 0)
+	for r < RdBandsCount(bands) {
+		var p int32 = RdBandsAt(bands, r, RdBandsPara())
+		if (p >= 0) && (p < nb) {
+			port.CellsSet(has, p, 1)
+		}
+		r += 1
+	}
+	var ix *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var c int32 = 0
+	var got int32 = 0
+	var lastRank int32 = -1
+	RdBandIndex(boxes, kids, facts, model, placed, ix)
+	for c < port.CellsLen(cand) {
+		var para int32 = port.CellsAt(cand, c)
+		var pp int32 = RdBixFirst(ix, para)
+		var parent int32 = RdBixParent(ix, para)
+		var prev int32 = -1
+		if (port.CellsAt(has, para) == 0) && ((pp >= 0) && (parent >= 0)) {
+			var nk int32 = boxtree.BxAt(boxes, parent, boxtree.BfCount())
+			var k int32 = 0
+			for k < nk {
+				if boxtree.BxKid(boxes, kids, parent, k) == para {
+					if k > 0 {
+						prev = boxtree.BxKid(boxes, kids, parent, k-1)
+					}
+				}
+				k += 1
+			}
+		}
+		if (prev >= 0) && (RdIsFloat(facts, model, prev) == 0) {
+			var page int32 = RdFpAt(placed, pp, RdFpPage()) - 1
+			var plast int32 = RdBixPlacedHi(ix, prev) - 1
+			if plast >= RdBixPlacedLo(ix, prev) {
+				var sp int32 = RdBixPlaced(ix, plast)
+				var sf int32 = RdFpAt(placed, sp, RdFpFrag())
+				if (RdFpAt(placed, sp, RdFpPage()) == page) && (fragment.FrIsComplete(frags, sf) == 1) {
+					var a int32 = blocklayout.BlMargin(blocklayout.BmAt(model, prev, blocklayout.BmMarginBlockEnd()))
+					var b int32 = blocklayout.BlMargin(blocklayout.BmAt(model, para, blocklayout.BmMarginBlockStart()))
+					var pos int32 = 0
+					var neg int32 = 0
+					var pbfc int32 = para
+					if a > pos {
+						pos = a
+					}
+					if b > pos {
+						pos = b
+					}
+					if a < neg {
+						neg = a
+					}
+					if b < neg {
+						neg = b
+					}
+					var y int32 = (RdFpAt(placed, sp, RdFpBlock()) + fragment.FrAt(frags, sf, fragment.FfBlockSize())) + (pos + neg)
+					// WIDOWS ONLY: at its present lines, as many as fit there
+					// meet `orphans` and leave fewer than `widows`. Lines narrowed
+					// beside a float are more lines in the same room, so only a
+					// widow can be met by them; a paragraph that fits whole, or
+					// whose orphans refuse, was not pushed by its widows.
+					if (y > 0) && ((page < int32(len(budgetV))) && (y < budgetV[page])) {
+						var total int32 = blocklayout.BlLineCount(lines, para)
+						var fits int32 = blocklayout.BlLinesFit(heights, blocklayout.BlLineFirst(lines, para), budgetV[page]-(y+blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockStart())), 0, total)
+						if (fits < total) && ((fits >= blocklayout.BlBreakAt(brk, para, blocklayout.BlOrphans())) && ((total - fits) < blocklayout.BlBreakAt(brk, para, blocklayout.BlWidows()))) {
+							if adjoin.AfAt(facts, para, adjoin.AfBfc()) == 0 {
+								pbfc = rdBfcOf(ix, facts, para)
+							}
+							port.CellsDrop(rows, 0)
+							rdParaBandsOn(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, page, y, pbfc, ix, rows)
+							// Rows in paragraph (rank) order, as `rd-bands-merge` reads them.
+							if (RdBandsCount(rows) > 0) && (boxtree.BxRank(boxes, para) > lastRank) {
+								port.CellsAppend(out, rows, 0, port.CellsLen(rows))
+								lastRank = boxtree.BxRank(boxes, para)
+								got += 1
+							}
+						}
+					}
+				}
+			}
+		}
+		c += 1
+	}
+	return got
+}
+
 func RdWidowProbeBands(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, windows *port.Cells, shapes *port.Cells, shix *port.Cells, widths *port.Cells, fbudget *port.Cells, ordinal int32, origins *port.Cells, room *port.Cells, probed *port.Cells, pins *port.Cells, read *port.Cells, read2 *port.Cells, bands *port.Cells) int32 {
+	widthsV := widths.V
 	// ONLY AT A FIXPOINT: the round's own bands with its pins (a copy:
 	// `rd-bands-merge` grows them) are the ones it read, so without the
 	// probe the loop settles here. Probing earlier would spend a round on
@@ -8373,19 +8495,45 @@ func RdWidowProbeBands(frags *port.Cells, placed *port.Cells, boxes *port.Cells,
 	if (RdBandsSame(merged, read) == 0) && (RdBandsSame(merged, read2) == 0) {
 		return 0
 	}
-	if RdWidowProbes(frags, placed, lines, heights, model, brk, room, windows, probed, probes) == 0 {
+	var push *port.Cells = port.NewCells()
+	var nsplit int32 = RdWidowProbes(frags, placed, lines, heights, model, brk, room, windows, probed, probes)
+	var npush int32 = 0
+	// D1994: the whole push's probe on the frame path only (`widths`
+	// is its frames' content widths): flow 0's page-local fit lays the
+	// paragraph against its page's floats where it is refused, and on
+	// the 1,608-render sweep the probe never changed a flow 0 byte, only
+	// spent its rounds.
+	if int32(len(widthsV)) > 0 {
+		npush = RdPushProbeRows(frags, placed, boxes, kids, facts, model, lines, heights, brk, windows, shapes, shix, room, probed, bands, push)
+	}
+	if (nsplit == 0) && (npush == 0) {
 		return 0
 	}
 	var probeBands *port.Cells = port.NewCells()
 	var i int32 = 0
-	RdWidowProbeApply(placed, lines, heights, model, probes, windows)
-	RdFrameBandsX(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, shix, widths, fbudget, ordinal, origins, probeBands)
+	if nsplit > 0 {
+		RdWidowProbeApply(placed, lines, heights, model, probes, windows)
+		RdFrameBandsX(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, shix, widths, fbudget, ordinal, origins, probeBands)
+	} else {
+		port.CellsAppend(probeBands, bands, 0, port.CellsLen(bands))
+	}
 	for port.CellsLen(probed) < boxtree.BxCount(boxes) {
 		port.CellsPush(probed, 0)
 	}
 	for i < (port.CellsLen(probes) / 3) {
 		port.CellsSet(probed, RdFpAt(placed, port.CellsAt(probes, i*3), RdFpBox()), 1)
 		i += 1
+	}
+	// D1994: and each whole push's rows beside the floats it left.
+	if npush > 0 {
+		var pmerged *port.Cells = port.NewCells()
+		var r int32 = 0
+		for r < RdBandsCount(push) {
+			port.CellsSet(probed, RdBandsAt(push, r, RdBandsPara()), 1)
+			r += 1
+		}
+		RdBandsMerge(boxes, probeBands, push, pmerged)
+		port.CellsSwap(probeBands, pmerged)
 	}
 	if RdBandsSame(probeBands, bands) == 0 {
 		port.CellsSwap(bands, probeBands)
@@ -8507,14 +8655,203 @@ func rdBhFloatsCover(un *port.Cells, one *port.Cells) int32 {
 	return 1
 }
 
-func RdBandsStepX(boxes *port.Cells, bands *port.Cells, hist *port.Cells, hix *port.Cells, pins *port.Cells, next *port.Cells, frameCycles *port.Cells, brk *port.Cells, relaxed *port.Cells) int32 {
+func RdRoundPages(placed *port.Cells, next *port.Cells, out *port.Cells) int32 {
+	port.CellsDrop(out, 0)
+	var n int32 = RdFpCount(placed)
+	var nrows int32 = RdBandsCount(next)
+	var np int32 = 0
+	var most int32 = -1
+	var q int32 = 0
+	for q < n {
+		if RdFpAt(placed, q, RdFpPage()) >= np {
+			np = RdFpAt(placed, q, RdFpPage()) + 1
+		}
+		q += 1
+	}
+	q = 0
+	for q < nrows {
+		if RdBandsAt(next, q, RdBandsPara()) > most {
+			most = RdBandsAt(next, q, RdBandsPara())
+		}
+		q += 1
+	}
+	port.CellsPush(out, np)
+	port.CellsFill(out, np*2, 0)
+	var span *port.Cells = port.NewCells()
+	var ns int32 = 0
+	port.CellsFill(span, (most+1)*2, -2)
+	q = 0
+	for q < nrows {
+		var p int32 = RdBandsAt(next, q, RdBandsPara())
+		if p >= 0 {
+			port.CellsSet(span, p*2, -1)
+		}
+		q += 1
+	}
+	q = 0
+	for q < n {
+		var pg int32 = RdFpAt(placed, q, RdFpPage())
+		var box int32 = RdFpAt(placed, q, RdFpBox())
+		var at int32 = 1 + (pg * 2)
+		if pg >= 0 {
+			port.CellsSet(out, at, ((port.CellsAt(out, at)*31)+((((box*7)+(RdFpAt(placed, q, RdFpInline())*3))+RdFpAt(placed, q, RdFpBlock()))%1000003))%1000003)
+			port.CellsSet(out, at+1, ((port.CellsAt(out, at+1)*37)+((((RdFpAt(placed, q, RdFpBlock())%99991)*11)+(box+RdFpAt(placed, q, RdFpInline())))%999983))%999983)
+			if (box >= 0) && (box <= most) {
+				if port.CellsAt(span, box*2) >= -1 {
+					if port.CellsAt(span, box*2) == -1 {
+						port.CellsSet(span, box*2, pg)
+						ns += 1
+					}
+					if pg > port.CellsAt(span, (box*2)+1) {
+						port.CellsSet(span, (box*2)+1, pg)
+					}
+				}
+			}
+		}
+		q += 1
+	}
+	port.CellsPush(out, ns)
+	q = 0
+	for q <= most {
+		if port.CellsAt(span, q*2) >= 0 {
+			port.CellsPush(out, q)
+			port.CellsPush(out, port.CellsAt(span, q*2))
+			port.CellsPush(out, port.CellsAt(span, (q*2)+1))
+		}
+		q += 1
+	}
+	return 0
+}
+
+func rdPhKeep(pages *port.Cells, n int32, ph *port.Cells, phx *port.Cells) int32 {
+	// Round `n`'s pages into the history, `phx` holding round r's
+	// offset at r - 1 (-1: not kept). A band history started again
+	// (`rd-bands-begin`) numbers its rounds from one again, so what
+	// the history held from round `n` on is dropped first.
+	if port.CellsLen(phx) > (n - 1) {
+		var cut int32 = -1
+		var r int32 = n - 1
+		for (cut < 0) && (r < port.CellsLen(phx)) {
+			cut = port.CellsAt(phx, r)
+			r += 1
+		}
+		port.CellsDrop(phx, n-1)
+		if cut >= 0 {
+			port.CellsDrop(ph, cut)
+		}
+	}
+	for port.CellsLen(phx) < (n - 1) {
+		port.CellsPush(phx, -1)
+	}
+	if port.CellsLen(pages) == 0 {
+		port.CellsPush(phx, -1)
+	} else {
+		port.CellsPush(phx, port.CellsLen(ph))
+		port.CellsAppend(ph, pages, 0, port.CellsLen(pages))
+	}
+	return 0
+}
+
+func rdPhAt(phx *port.Cells, r int32) int32 {
+	phxV := phx.V
+	if (r < 1) || (r > int32(len(phxV))) {
+		return -1
+	}
+	return phxV[r-1]
+}
+
+func rdPhSpan(ph *port.Cells, off int32, box int32, field int32) int32 {
+	phV := ph.V
+	// Paragraph `box`'s first (0) or last (1) page in the round at
+	// `off`, or -1. Its spans are in box order: a binary search.
+	var sat int32 = 2 + (phV[off] * 2)
+	var lo int32 = 0
+	var hi int32 = phV[off+(sat-1)]
+	for lo < hi {
+		var mid int32 = (lo + hi) / 2
+		var b int32 = phV[(off+sat)+(mid*3)]
+		if b == box {
+			return phV[((off+sat)+(mid*3))+(1+field)]
+		}
+		if b < box {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return -1
+}
+
+func RdPhApart(ph *port.Cells, phx *port.Cells, found int32, n int32, a int32, b int32) int32 {
+	phV := ph.V
+	// 1 when some page after paragraph `a`'s last page and before `b`'s
+	// first is laid out the same in every round from `found` to `n`, or
+	// when a round's pages were not kept (D1916's answer); else 0.
+	var last int32 = -1
+	var first int32 = -1
+	var r int32 = found
+	for r <= n {
+		var off int32 = rdPhAt(phx, r)
+		if off < 0 {
+			return 1
+		}
+		var la int32 = rdPhSpan(ph, off, a, 1)
+		var fb int32 = rdPhSpan(ph, off, b, 0)
+		if la > last {
+			last = la
+		}
+		if (fb >= 0) && ((first < 0) || (fb < first)) {
+			first = fb
+		}
+		r += 1
+	}
+	if (last < 0) || (first < 0) {
+		return 1
+	}
+	var off0 int32 = rdPhAt(phx, found)
+	var pg int32 = last + 1
+	for pg < first {
+		var same int32 = 1
+		var rr int32 = found + 1
+		if pg >= phV[off0] {
+			same = 0
+		}
+		for (same == 1) && (rr <= n) {
+			var off int32 = rdPhAt(phx, rr)
+			if pg >= phV[off] {
+				same = 0
+			} else if (phV[off+(1+(pg*2))] != phV[off0+(1+(pg*2))]) || (phV[off+(2+(pg*2))] != phV[off0+(2+(pg*2))]) {
+				same = 0
+			}
+			rr += 1
+		}
+		if same == 1 {
+			return 1
+		}
+		pg += 1
+	}
+	return 0
+}
+
+func RdBandsStepPages(boxes *port.Cells, bands *port.Cells, hist *port.Cells, hix *port.Cells, pins *port.Cells, next *port.Cells, frameCycles *port.Cells, brk *port.Cells, relaxed *port.Cells, placed *port.Cells, pages *port.Cells, ph *port.Cells, phx *port.Cells) int32 {
+	placedV := placed.V
 	// `T(n+1)` into `next`, from the derived bands and the float pins.
 	// An exact earlier repeat pins differing float rows and reports
 	// the cycle's first round followed by the differing paragraphs.
+	// D1993: `placed` is the round's placements (none: D1916's rule);
+	// its pages go into `ph`/`phx` as round n's (`pages` is scratch).
 	port.CellsDrop(frameCycles, 0)
 	RdBandsMerge(boxes, bands, pins, next)
+	port.CellsDrop(pages, 0)
+	// Only where the next round reads bands: a cycle among no rows
+	// relaxes nothing, and a float-free document pays nothing.
+	if (int32(len(placedV)) > 0) && (RdBandsCount(next) > 0) {
+		RdRoundPages(placed, next, pages)
+	}
+	rdPhKeep(pages, RdBhRounds(hix), ph, phx)
 	var n int32 = RdBhRounds(hix)
 	var relaxedIn int32 = port.CellsLen(relaxed)
+	var lastRelax int32 = -1
 	var found int32 = -1
 	var pinned int32 = 0
 	var j int32 = port.CellsAt(hix, 0)
@@ -8618,9 +8955,17 @@ func RdBandsStepX(boxes *port.Cells, bands *port.Cells, hist *port.Cells, hix *p
 						member = rdBhFloatsCover(union, roundRows)
 						rm += 1
 					}
+					// D1993: a later one only where a page between is the same
+					// in every member (`rd-ph-apart`); else it waits, unpinned.
+					if (member == 0) && (lastRelax >= 0) {
+						if RdPhApart(ph, phx, found, n, lastRelax, p) == 0 {
+							member = 1
+						}
+					}
 					if member == 0 {
 						if RdRelaxRule3(brk, p) == 1 {
 							port.CellsPush(relaxed, p)
+							lastRelax = p
 							floatsDiffer = 0
 						}
 					}
@@ -8666,6 +9011,12 @@ func RdBandsStepX(boxes *port.Cells, bands *port.Cells, hist *port.Cells, hix *p
 		c += 1
 	}
 	return pinned
+}
+
+func RdBandsStepX(boxes *port.Cells, bands *port.Cells, hist *port.Cells, hix *port.Cells, pins *port.Cells, next *port.Cells, frameCycles *port.Cells, brk *port.Cells, relaxed *port.Cells) int32 {
+	// `rd-bands-step-pages` with no round's pages: every paragraph
+	// whose union is no member's is relaxed (D1916).
+	return RdBandsStepPages(boxes, bands, hist, hix, pins, next, frameCycles, brk, relaxed, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 }
 
 func RdBandsStep(boxes *port.Cells, bands *port.Cells, hist *port.Cells, hix *port.Cells, pins *port.Cells, next *port.Cells, frameCycles *port.Cells) int32 {

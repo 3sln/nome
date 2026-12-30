@@ -239,4 +239,65 @@ public static class Bandcycletest {
         Port.AssertEq(Port.CellsLen(relaxed), 0, "nothing relaxed");
         Port.AssertEq(Port.CellsAt(brk, (3 * Blocklayout.BlStride()) + Blocklayout.BlWidows()), 2, "its widows kept");
     }
+    internal static int BcPlace(Port.Cells pl, int page, int box, int block) {
+        // A placement (`rd-fp-*`): page, box, fragment, inline, block.
+        Port.CellsPush(pl, page);
+        Port.CellsPush(pl, box);
+        Port.CellsPush(pl, 0);
+        Port.CellsPush(pl, 0);
+        Port.CellsPush(pl, block);
+        return 0;
+    }
+    internal static int BcTwoFlips(int moved, Port.Cells relaxed, Port.Cells pins) {
+        // Paragraphs 3 (page 0) and 5 (page 2) flip together; page 1 holds
+        // box 4, at block 100 in both members, or at 100 and then `moved`.
+        Port.Cells hist = Port.NewCells();
+        Port.Cells hix = Port.NewCells();
+        Port.Cells b = Port.NewCells();
+        Port.Cells next = Port.NewCells();
+        Port.Cells brk = Port.NewCells();
+        Port.Cells pl = Port.NewCells();
+        Port.Cells pages = Port.NewCells();
+        Port.Cells ph = Port.NewCells();
+        Port.Cells phx = Port.NewCells();
+        int r = 0;
+        BcBrk(brk, 6, 2, 2);
+        Round.RdBandsBegin(hist, hix);
+        while (r < 3) {
+            Port.CellsDrop(b, 0);
+            Port.CellsDrop(pl, 0);
+            if (r == 1) {
+                BcRow(b, 3, 0, 3840);
+                BcRow(b, 5, 0, 3840);
+            } else {
+                BcRow(b, 3, 0, 4160);
+                BcRow(b, 5, 0, 4160);
+            }
+            BcPlace(pl, 0, 3, 0);
+            if (r == 2) {
+                BcPlace(pl, 1, 4, moved);
+            } else {
+                BcPlace(pl, 1, 4, 100);
+            }
+            BcPlace(pl, 2, 5, 0);
+            Round.RdBandsStepPages(Port.NewCells(), b, hist, hix, pins, next, Port.NewCells(), brk, relaxed, pl, pages, ph, phx);
+            r += 1;
+        }
+        return Port.CellsLen(relaxed);
+    }
+    [Xunit.Fact]
+    public static void TestALaterParagraphIsRelaxedOnlyPastAPageTheSameInEveryMember() {
+        Port.Cells relaxed = Port.NewCells();
+        Port.Cells pins = Port.NewCells();
+        // D1993: page 1 the same in both members -- paragraph 5's cycle is
+        // its own, so it drops rule 3 in the same step as paragraph 3.
+        Port.AssertEq(BcTwoFlips(100, relaxed, pins), 2, "both relaxed past a page the same in every member");
+        Port.AssertEq(Port.CellsAt(relaxed, 1), 5, "paragraph five second");
+        Port.CellsDrop(relaxed, 0);
+        // Page 1 moved between the members: paragraph 3's relaxation can
+        // move paragraph 5, so it waits -- neither relaxed nor pinned.
+        Port.AssertEq(BcTwoFlips(260, relaxed, pins), 1, "only the first relaxed where no page between is the same");
+        Port.AssertEq(Port.CellsAt(relaxed, 0), 3, "paragraph three");
+        Port.AssertEq(Round.RdBandsCount(pins), 0, "and the later one not pinned");
+    }
 }

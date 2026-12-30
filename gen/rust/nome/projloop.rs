@@ -3006,6 +3006,9 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let pins: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let shcache: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let relaxed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rpages: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ph: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let phx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let probed: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut probe_changed: i32 = 0;
     let mut probe_base: i32 = 0;
@@ -3611,7 +3614,9 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             crate::port::cells_fill(probed, bx_count(boxes), 1);
             probe_base = rounds;
         }
-        rd_bands_step_x(boxes, bands, hist, hix, pins, next, frame_cycles, brk, relaxed);
+        // D1993: with this round's placements, so a cycle relaxes a later
+        // paragraph only where a page between is the same in every member.
+        rd_bands_step_pages(boxes, bands, hist, hix, pins, next, frame_cycles, brk, relaxed, rplaced, rpages, ph, phx);
         // D1967: and so does a widow probe that changed the bands.
         if ((crate::port::cells_len(relaxed) > relaxed0) || (crate::port::cells_len(pins) > pins0)) || (probe_changed == 1) {
             crate::port::cells_drop(history, 0);

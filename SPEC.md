@@ -3428,6 +3428,24 @@ pinning it, and it is pinned only if it comes back again -- so the two
 paths paginate a paragraph beside a float alike (D1908 found the frame path
 pinning the bench book's 4|1 to 3|2; `bb eagerwin --flows`, D1917, renders
 every input as it is and with a page declared on its root, and compares).
+A step that relaxed a paragraph pins none after it (D1975). And it relaxes
+a LATER paragraph only where some page after the last relaxed paragraph's
+last page and before the later one's first page is laid out the same in
+every round of the cycle (D1993): the layout after such a page follows from
+that page's end, so the earlier relaxation cannot have moved the later
+paragraph. A paragraph with no such page is neither relaxed nor pinned in
+that step, and is judged again if its cycle comes back. Flow 0's page-local
+fit relaxes the first changed paragraph and reads the rest again after its
+refit (D1676), and this is the same answer without a cycle a relaxation.
+At a fixpoint the frame path also PROBES A PARAGRAPH PUSHED WHOLE
+BY ITS WIDOWS (D1994): one whose first placement starts its page, whose
+previous sibling's last placement is complete on the page before, and
+whose present lines meet `orphans` there but leave fewer than `widows`, is
+given the float rows it would have where that sibling ended. The next round
+breaks it against them, so lines narrowed beside the float it left can meet
+`widows` there (css-break-3 4.4 takes the later break). If they do not, it
+moves whole again, its rows are none again, and the loop settles where it
+was. The probe shares D1967's widow probe's one run.
 A frame restores each box's style inputs from the raw model, but not what
 the passes after that model own: a table cell's inline size is the table's
 (css-tables-3 3.10.2: forced to the columns it spans; D1926, a `border-box`

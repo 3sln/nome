@@ -31282,6 +31282,84 @@ func main() {
 			frame("pin-after-relax-10783.html"), "pins 0 relaxed 1 equal true")
 	}
 
+	// D1993 (SPEC 2.2.1, css-break-3 4.4 rule 3): A CYCLE RELAXES A LATER
+	// PARAGRAPH ONLY PAST A PAGE THE SAME IN EVERY MEMBER. The frame path
+	// (flow 1, a page declared on the root) relaxed every paragraph whose
+	// float rows differ across a band cycle; flow 0's page-local fit relaxes
+	// the first and reads the later ones again after its refit. Fuzz 10894
+	// (`fuzzdoc.py 10894 --units 79 --only
+	// strings,headings,floats,float-inline,media`, the bundled serif) and
+	// 10787 (`10787 --units 118 --only sides,target-text,floats,tables,hidden`
+	// in InvoiceSerif): main relaxed 9 and 13 on flow 1, one on flow 0, and
+	// the flows' bytes differ (page 18 drew a line more). The later ones sat
+	// lower on their pages in one member than the other: the first one's
+	// relaxation moved them. A row is flow 1's pins and relaxations and
+	// whether its PDF is flow 0's. The control: driver's `threads-doc.py
+	// --text 200` (docs/research/data/d1993), three cycles 16 pages apart
+	// that each need their own relaxation, still relaxed in one step and
+	// settled in 7 rounds (one relaxation a step took it to 15, past the
+	// limit: D1975's withdrawn rule).
+	//
+	// D1994 (css-break-3 4.4): A PARAGRAPH PUSHED WHOLE BY ITS WIDOWS IS
+	// PROBED BESIDE THE FLOATS IT LEFT. Fuzz 10819 (`10819 --units 81 --only
+	// strings,headings,floats,widows`, InvoiceSerif): `orphans: 3; widows: 3`
+	// after a block whose float ends near a page's foot. At full width (no
+	// rows) it is five lines, 3|2 is refused and it moves whole; on the next
+	// page no float is beside it, a fixpoint. Flow 0 lays it beside the float,
+	// six lines, 3|3. Main: flow 1's bytes differ; now equal.
+	if filter == "" || strings.Contains("D1993 a cycle relaxes a later paragraph only past a page the same in every member", filter) ||
+		strings.Contains("D1994 a paragraph pushed whole by its widows is probed beside the floats it left", filter) {
+		serif, sErr := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "InvoiceSerif.ttf"))
+		flows := func(name string) string {
+			src, dErr := os.ReadFile(filepath.Join(os.Args[1], "../../docs/research/data/d1993", name))
+			if dErr != nil || sErr != nil {
+				return fmt.Sprint("unreadable: ", dErr, sErr)
+			}
+			med := nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800}
+			var pdfs [][]byte
+			got := ""
+			for _, sheet := range []string{"", "@page nome-flows {} :root { page: nome-flows }"} {
+				cfg := nomeapi.NewConfig()
+				cfg.BaseURL = "https://example.org/v/"
+				cfg.Resolver("https", func(u string) resources.Outcome {
+					if strings.HasSuffix(u, "/serif.ttf") {
+						return resources.Outcome{Kind: resources.Found, Bytes: serif}
+					}
+					return resources.Outcome{Kind: resources.Absent}
+				})
+				if sheet != "" {
+					cfg.Sheet(sheet, 1)
+				}
+				e := mustNome(nomeapi.New(cfg))
+				d := mustNome(e.Expand(string(src)))
+				mustNome(d.Resolve(e))
+				pr, err := e.Project(d, med)
+				if err != nil {
+					return "error: " + strings.SplitN(err.Error(), "\n", 2)[0]
+				}
+				got = fmt.Sprint("rounds ", pr.Rounds(), " pins ", pr.BandPins(), " relaxed ", pr.BandRelaxed())
+				if name == "threads-text200.html" {
+					return got
+				}
+				got = fmt.Sprint("pins ", pr.BandPins(), " relaxed ", pr.BandRelaxed())
+				pdf, err := e.Render(string(src), med)
+				if err != nil {
+					return "error: " + strings.SplitN(err.Error(), "\n", 2)[0]
+				}
+				pdfs = append(pdfs, pdf)
+			}
+			return got + fmt.Sprint(" equal ", bytes.Equal(pdfs[0], pdfs[1]))
+		}
+		check("D1993 a cycle relaxes a later paragraph only past a page the same in every member (fuzz 10894, the frame path)",
+			flows("relax-one-10894.html"), "pins 0 relaxed 1 equal true")
+		check("D1993 a cycle relaxes a later paragraph only past a page the same in every member (fuzz 10787, InvoiceSerif)",
+			flows("relax-one-10787.html"), "pins 0 relaxed 1 equal true")
+		check("D1993 a cycle relaxes a later paragraph only past a page the same in every member (control: threads-doc --text 200, three cycles in one step)",
+			flows("threads-text200.html"), "rounds 7 pins 0 relaxed 3")
+		check("D1994 a paragraph pushed whole by its widows is probed beside the floats it left (fuzz 10819, InvoiceSerif)",
+			flows("push-probe-10819.html"), "pins 0 relaxed 0 equal true")
+	}
+
 	// D1983 (css-syntax-3 4.3.7, 4.3.11): AN IDENT'S VALUE IS ITS UNESCAPED
 	// NAME, so `::\61 fter` is `::after` (D1981 found the whole render
 	// ignoring 20586's `.toc a::\61 fter`). Every row's answer is the plain

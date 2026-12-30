@@ -6840,25 +6840,11 @@ final class Round {
         }
         return Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineStart());
     }
-    public static int rdParaBandsAt(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells windows, Port.Cells shapes, Port.Cells shix, int para, int pp, int pbfc, Port.Cells ix, Port.Cells out) {
-        // The rows one PLACEMENT `pp` of paragraph `para` contributes: the
-        // floats on its own page, read in its own frame and translated into
-        // the WHOLE paragraph's content box, where its text was broken.
-        // 
-        // A SPLIT PARAGRAPH IS READ PLACEMENT BY PLACEMENT (D1015): a
-        // column's piece of it sits elsewhere on the same page as the
-        // previous column's, so the float beside one is not beside the
-        // other. Through its window (D987, `rd-line-windows`), placement
-        // `pp`'s block offset y is the whole box's y + shift, a float is
-        // kept only where it meets the window's band of lines, clipped to
-        // it, and only where it meets the piece's content box across the
-        // inline axis -- a float entirely beside a piece cannot shorten a
-        // line of it (`fl-band-*` would read a start float past the end, or
-        // an end float before the start, as filling the whole line).
-        int ppage = rdFpAt(placed, pp, rdFpPage());
+    public static int rdParaBandsOn(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells windows, Port.Cells shapes, Port.Cells shix, int para, int pp, int ppage, int pby, int pbfc, Port.Cells ix, Port.Cells out) {
+        // `rd-para-bands-at` with placement `pp` read on page `ppage` at
+        // block offset `pby` (D1994: a whole push's probe, `rd-push-probe-rows`).
         int pfrag = rdFpAt(placed, pp, rdFpFrag());
         int pbx = rdFpAt(placed, pp, rdFpInline());
-        int pby = rdFpAt(placed, pp, rdFpBlock());
         int eb = Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockStart());
         int pcx = (pbx + rdParaLineLeft(facts, model, para)) + rdLwInline(windows, pp);
         int pcy = (pby + rdLwAt(windows, pp, rdLwShift())) + eb;
@@ -6978,6 +6964,25 @@ final class Round {
             fm += 1;
         }
         return 0;
+    }
+    public static int rdParaBandsAt(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells windows, Port.Cells shapes, Port.Cells shix, int para, int pp, int pbfc, Port.Cells ix, Port.Cells out) {
+        // The rows one PLACEMENT `pp` of paragraph `para` contributes: the
+        // floats on its own page, read in its own frame and translated into
+        // the WHOLE paragraph's content box, where its text was broken.
+        // 
+        // A SPLIT PARAGRAPH IS READ PLACEMENT BY PLACEMENT (D1015): a
+        // column's piece of it sits elsewhere on the same page as the
+        // previous column's, so the float beside one is not beside the
+        // other. Through its window (D987, `rd-line-windows`), placement
+        // `pp`'s block offset y is the whole box's y + shift, a float is
+        // kept only where it meets the window's band of lines, clipped to
+        // it, and only where it meets the piece's content box across the
+        // inline axis -- a float entirely beside a piece cannot shorten a
+        // line of it (`fl-band-*` would read a start float past the end, or
+        // an end float before the start, as filling the whole line).
+        int ppage = rdFpAt(placed, pp, rdFpPage());
+        int pby = rdFpAt(placed, pp, rdFpBlock());
+        return rdParaBandsOn(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, ppage, pby, pbfc, ix, out);
     }
     public static int rdBlockingFloat(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells facts, Port.Cells model, Port.Cells windows, Port.Cells shapes, Port.Cells shix, Port.Cells ix, Port.Cells nb, int page, int room) {
         int at = Port.cellsLen(nb) - rdBandsStride();
@@ -7852,6 +7857,117 @@ final class Round {
         rdBhCopy(grown, pins);
         return rdBandsCount(out);
     }
+    public static int rdPushProbeRows(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells windows, Port.Cells shapes, Port.Cells shix, Port.Cells budget, Port.Cells probed, Port.Cells bands, Port.Cells out) {
+        Port.cellsDrop(out, 0);
+        int n = rdFpCount(placed);
+        int nb = Port.cellsLen(lines) / Blocklayout.blLinesStride();
+        Port.Cells cand = Port.newCells();
+        int q = 0;
+        // A cheap scan first: a page-top first placement of a paragraph.
+        Port.Cells seen = Port.newCells();
+        Port.cellsFill(seen, nb, 0);
+        while (q < n) {
+            int box = rdFpAt(placed, q, rdFpBox());
+            if ((box >= 0) && (box < nb)) {
+                if ((Port.cellsAt(seen, box) == 0) && ((rdFpAt(placed, q, rdFpBlock()) == 0) && ((rdFpAt(placed, q, rdFpPage()) > 0) && ((Blocklayout.blLineCount(lines, box) > 1) && (((box >= Port.cellsLen(probed)) || (Port.cellsAt(probed, box) == 0)) && ((Blocklayout.blBreakAt(brk, box, Blocklayout.blOrphans()) > 1) || (Blocklayout.blBreakAt(brk, box, Blocklayout.blWidows()) > 1))))))) {
+                    Port.cellsPush(cand, box);
+                }
+                Port.cellsSet(seen, box, 1);
+            }
+            q += 1;
+        }
+        if (Port.cellsLen(cand) == 0) {
+            return 0;
+        }
+        // A paragraph with rows of its own, a frame's or a float's, is
+        // beside something on its page already: not this case.
+        Port.Cells has = Port.newCells();
+        int r = 0;
+        Port.cellsFill(has, nb, 0);
+        while (r < rdBandsCount(bands)) {
+            int p = rdBandsAt(bands, r, rdBandsPara());
+            if ((p >= 0) && (p < nb)) {
+                Port.cellsSet(has, p, 1);
+            }
+            r += 1;
+        }
+        Port.Cells ix = Port.newCells();
+        Port.Cells rows = Port.newCells();
+        int c = 0;
+        int got = 0;
+        int lastRank = -1;
+        rdBandIndex(boxes, kids, facts, model, placed, ix);
+        while (c < Port.cellsLen(cand)) {
+            int para = Port.cellsAt(cand, c);
+            int pp = rdBixFirst(ix, para);
+            int parent = rdBixParent(ix, para);
+            int prev = -1;
+            if ((Port.cellsAt(has, para) == 0) && ((pp >= 0) && (parent >= 0))) {
+                int nk = Boxtree.bxAt(boxes, parent, Boxtree.bfCount());
+                int k = 0;
+                while (k < nk) {
+                    if (Boxtree.bxKid(boxes, kids, parent, k) == para) {
+                        if (k > 0) {
+                            prev = Boxtree.bxKid(boxes, kids, parent, k - 1);
+                        }
+                    }
+                    k += 1;
+                }
+            }
+            if ((prev >= 0) && (rdIsFloat(facts, model, prev) == 0)) {
+                int page = rdFpAt(placed, pp, rdFpPage()) - 1;
+                int plast = rdBixPlacedHi(ix, prev) - 1;
+                if (plast >= rdBixPlacedLo(ix, prev)) {
+                    int sp = rdBixPlaced(ix, plast);
+                    int sf = rdFpAt(placed, sp, rdFpFrag());
+                    if ((rdFpAt(placed, sp, rdFpPage()) == page) && (Fragment.frIsComplete(frags, sf) == 1)) {
+                        int a = Blocklayout.blMargin(Blocklayout.bmAt(model, prev, Blocklayout.bmMarginBlockEnd()));
+                        int b = Blocklayout.blMargin(Blocklayout.bmAt(model, para, Blocklayout.bmMarginBlockStart()));
+                        int pos = 0;
+                        int neg = 0;
+                        int pbfc = para;
+                        if (a > pos) {
+                            pos = a;
+                        }
+                        if (b > pos) {
+                            pos = b;
+                        }
+                        if (a < neg) {
+                            neg = a;
+                        }
+                        if (b < neg) {
+                            neg = b;
+                        }
+                        int y = (rdFpAt(placed, sp, rdFpBlock()) + Fragment.frAt(frags, sf, Fragment.ffBlockSize())) + (pos + neg);
+                        // WIDOWS ONLY: at its present lines, as many as fit there
+                        // meet `orphans` and leave fewer than `widows`. Lines narrowed
+                        // beside a float are more lines in the same room, so only a
+                        // widow can be met by them; a paragraph that fits whole, or
+                        // whose orphans refuse, was not pushed by its widows.
+                        if ((y > 0) && ((page < Port.cellsLen(budget)) && (y < Port.cellsAt(budget, page)))) {
+                            int total = Blocklayout.blLineCount(lines, para);
+                            int fits = Blocklayout.blLinesFit(heights, Blocklayout.blLineFirst(lines, para), Port.cellsAt(budget, page) - (y + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockStart())), 0, total);
+                            if ((fits < total) && ((fits >= Blocklayout.blBreakAt(brk, para, Blocklayout.blOrphans())) && ((total - fits) < Blocklayout.blBreakAt(brk, para, Blocklayout.blWidows())))) {
+                                if (Adjoin.afAt(facts, para, Adjoin.afBfc()) == 0) {
+                                    pbfc = rdBfcOf(ix, facts, para);
+                                }
+                                Port.cellsDrop(rows, 0);
+                                rdParaBandsOn(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, page, y, pbfc, ix, rows);
+                                // Rows in paragraph (rank) order, as `rd-bands-merge` reads them.
+                                if ((rdBandsCount(rows) > 0) && (Boxtree.bxRank(boxes, para) > lastRank)) {
+                                    Port.cellsAppend(out, rows, 0, Port.cellsLen(rows));
+                                    lastRank = Boxtree.bxRank(boxes, para);
+                                    got += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            c += 1;
+        }
+        return got;
+    }
     public static int rdWidowProbeBands(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells windows, Port.Cells shapes, Port.Cells shix, Port.Cells widths, Port.Cells fbudget, int ordinal, Port.Cells origins, Port.Cells room, Port.Cells probed, Port.Cells pins, Port.Cells read, Port.Cells read2, Port.Cells bands) {
         // ONLY AT A FIXPOINT: the round's own bands with its pins (a copy:
         // `rd-bands-merge` grows them) are the ones it read, so without the
@@ -7866,19 +7982,45 @@ final class Round {
         if ((rdBandsSame(merged, read) == 0) && (rdBandsSame(merged, read2) == 0)) {
             return 0;
         }
-        if (rdWidowProbes(frags, placed, lines, heights, model, brk, room, windows, probed, probes) == 0) {
+        Port.Cells push = Port.newCells();
+        int nsplit = rdWidowProbes(frags, placed, lines, heights, model, brk, room, windows, probed, probes);
+        int npush = 0;
+        // D1994: the whole push's probe on the frame path only (`widths`
+        // is its frames' content widths): flow 0's page-local fit lays the
+        // paragraph against its page's floats where it is refused, and on
+        // the 1,608-render sweep the probe never changed a flow 0 byte, only
+        // spent its rounds.
+        if (Port.cellsLen(widths) > 0) {
+            npush = rdPushProbeRows(frags, placed, boxes, kids, facts, model, lines, heights, brk, windows, shapes, shix, room, probed, bands, push);
+        }
+        if ((nsplit == 0) && (npush == 0)) {
             return 0;
         }
         Port.Cells probeBands = Port.newCells();
         int i = 0;
-        rdWidowProbeApply(placed, lines, heights, model, probes, windows);
-        rdFrameBandsX(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, shix, widths, fbudget, ordinal, origins, probeBands);
+        if (nsplit > 0) {
+            rdWidowProbeApply(placed, lines, heights, model, probes, windows);
+            rdFrameBandsX(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, shix, widths, fbudget, ordinal, origins, probeBands);
+        } else {
+            Port.cellsAppend(probeBands, bands, 0, Port.cellsLen(bands));
+        }
         while (Port.cellsLen(probed) < Boxtree.bxCount(boxes)) {
             Port.cellsPush(probed, 0);
         }
         while (i < (Port.cellsLen(probes) / 3)) {
             Port.cellsSet(probed, rdFpAt(placed, Port.cellsAt(probes, i * 3), rdFpBox()), 1);
             i += 1;
+        }
+        // D1994: and each whole push's rows beside the floats it left.
+        if (npush > 0) {
+            Port.Cells pmerged = Port.newCells();
+            int r = 0;
+            while (r < rdBandsCount(push)) {
+                Port.cellsSet(probed, rdBandsAt(push, r, rdBandsPara()), 1);
+                r += 1;
+            }
+            rdBandsMerge(boxes, probeBands, push, pmerged);
+            Port.cellsSwap(probeBands, pmerged);
         }
         if (rdBandsSame(probeBands, bands) == 0) {
             Port.cellsSwap(bands, probeBands);
@@ -7986,14 +8128,194 @@ final class Round {
         }
         return 1;
     }
-    public static int rdBandsStepX(Port.Cells boxes, Port.Cells bands, Port.Cells hist, Port.Cells hix, Port.Cells pins, Port.Cells next, Port.Cells frameCycles, Port.Cells brk, Port.Cells relaxed) {
+    public static int rdRoundPages(Port.Cells placed, Port.Cells next, Port.Cells out) {
+        Port.cellsDrop(out, 0);
+        int n = rdFpCount(placed);
+        int nrows = rdBandsCount(next);
+        int np = 0;
+        int most = -1;
+        int q = 0;
+        while (q < n) {
+            if (rdFpAt(placed, q, rdFpPage()) >= np) {
+                np = rdFpAt(placed, q, rdFpPage()) + 1;
+            }
+            q += 1;
+        }
+        q = 0;
+        while (q < nrows) {
+            if (rdBandsAt(next, q, rdBandsPara()) > most) {
+                most = rdBandsAt(next, q, rdBandsPara());
+            }
+            q += 1;
+        }
+        Port.cellsPush(out, np);
+        Port.cellsFill(out, np * 2, 0);
+        Port.Cells span = Port.newCells();
+        int ns = 0;
+        Port.cellsFill(span, (most + 1) * 2, -2);
+        q = 0;
+        while (q < nrows) {
+            int p = rdBandsAt(next, q, rdBandsPara());
+            if (p >= 0) {
+                Port.cellsSet(span, p * 2, -1);
+            }
+            q += 1;
+        }
+        q = 0;
+        while (q < n) {
+            int pg = rdFpAt(placed, q, rdFpPage());
+            int box = rdFpAt(placed, q, rdFpBox());
+            int at = 1 + (pg * 2);
+            if (pg >= 0) {
+                Port.cellsSet(out, at, ((Port.cellsAt(out, at) * 31) + ((((box * 7) + (rdFpAt(placed, q, rdFpInline()) * 3)) + rdFpAt(placed, q, rdFpBlock())) % 1000003)) % 1000003);
+                Port.cellsSet(out, at + 1, ((Port.cellsAt(out, at + 1) * 37) + ((((rdFpAt(placed, q, rdFpBlock()) % 99991) * 11) + (box + rdFpAt(placed, q, rdFpInline()))) % 999983)) % 999983);
+                if ((box >= 0) && (box <= most)) {
+                    if (Port.cellsAt(span, box * 2) >= -1) {
+                        if (Port.cellsAt(span, box * 2) == -1) {
+                            Port.cellsSet(span, box * 2, pg);
+                            ns += 1;
+                        }
+                        if (pg > Port.cellsAt(span, (box * 2) + 1)) {
+                            Port.cellsSet(span, (box * 2) + 1, pg);
+                        }
+                    }
+                }
+            }
+            q += 1;
+        }
+        Port.cellsPush(out, ns);
+        q = 0;
+        while (q <= most) {
+            if (Port.cellsAt(span, q * 2) >= 0) {
+                Port.cellsPush(out, q);
+                Port.cellsPush(out, Port.cellsAt(span, q * 2));
+                Port.cellsPush(out, Port.cellsAt(span, (q * 2) + 1));
+            }
+            q += 1;
+        }
+        return 0;
+    }
+    public static int rdPhKeep(Port.Cells pages, int n, Port.Cells ph, Port.Cells phx) {
+        // Round `n`'s pages into the history, `phx` holding round r's
+        // offset at r - 1 (-1: not kept). A band history started again
+        // (`rd-bands-begin`) numbers its rounds from one again, so what
+        // the history held from round `n` on is dropped first.
+        if (Port.cellsLen(phx) > (n - 1)) {
+            int cut = -1;
+            int r = n - 1;
+            while ((cut < 0) && (r < Port.cellsLen(phx))) {
+                cut = Port.cellsAt(phx, r);
+                r += 1;
+            }
+            Port.cellsDrop(phx, n - 1);
+            if (cut >= 0) {
+                Port.cellsDrop(ph, cut);
+            }
+        }
+        while (Port.cellsLen(phx) < (n - 1)) {
+            Port.cellsPush(phx, -1);
+        }
+        if (Port.cellsLen(pages) == 0) {
+            Port.cellsPush(phx, -1);
+        } else {
+            Port.cellsPush(phx, Port.cellsLen(ph));
+            Port.cellsAppend(ph, pages, 0, Port.cellsLen(pages));
+        }
+        return 0;
+    }
+    public static int rdPhAt(Port.Cells phx, int r) {
+        if ((r < 1) || (r > Port.cellsLen(phx))) {
+            return -1;
+        }
+        return Port.cellsAt(phx, r - 1);
+    }
+    public static int rdPhSpan(Port.Cells ph, int off, int box, int field) {
+        // Paragraph `box`'s first (0) or last (1) page in the round at
+        // `off`, or -1. Its spans are in box order: a binary search.
+        int sat = 2 + (Port.cellsAt(ph, off) * 2);
+        int lo = 0;
+        int hi = Port.cellsAt(ph, off + (sat - 1));
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            int b = Port.cellsAt(ph, (off + sat) + (mid * 3));
+            if (b == box) {
+                return Port.cellsAt(ph, ((off + sat) + (mid * 3)) + (1 + field));
+            }
+            if (b < box) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return -1;
+    }
+    public static int rdPhApart(Port.Cells ph, Port.Cells phx, int found, int n, int a, int b) {
+        // 1 when some page after paragraph `a`'s last page and before `b`'s
+        // first is laid out the same in every round from `found` to `n`, or
+        // when a round's pages were not kept (D1916's answer); else 0.
+        int last = -1;
+        int first = -1;
+        int r = found;
+        while (r <= n) {
+            int off = rdPhAt(phx, r);
+            if (off < 0) {
+                return 1;
+            }
+            int la = rdPhSpan(ph, off, a, 1);
+            int fb = rdPhSpan(ph, off, b, 0);
+            if (la > last) {
+                last = la;
+            }
+            if ((fb >= 0) && ((first < 0) || (fb < first))) {
+                first = fb;
+            }
+            r += 1;
+        }
+        if ((last < 0) || (first < 0)) {
+            return 1;
+        }
+        int off0 = rdPhAt(phx, found);
+        int pg = last + 1;
+        while (pg < first) {
+            int same = 1;
+            int rr = found + 1;
+            if (pg >= Port.cellsAt(ph, off0)) {
+                same = 0;
+            }
+            while ((same == 1) && (rr <= n)) {
+                int off = rdPhAt(phx, rr);
+                if (pg >= Port.cellsAt(ph, off)) {
+                    same = 0;
+                } else if ((Port.cellsAt(ph, off + (1 + (pg * 2))) != Port.cellsAt(ph, off0 + (1 + (pg * 2)))) || (Port.cellsAt(ph, off + (2 + (pg * 2))) != Port.cellsAt(ph, off0 + (2 + (pg * 2))))) {
+                    same = 0;
+                }
+                rr += 1;
+            }
+            if (same == 1) {
+                return 1;
+            }
+            pg += 1;
+        }
+        return 0;
+    }
+    public static int rdBandsStepPages(Port.Cells boxes, Port.Cells bands, Port.Cells hist, Port.Cells hix, Port.Cells pins, Port.Cells next, Port.Cells frameCycles, Port.Cells brk, Port.Cells relaxed, Port.Cells placed, Port.Cells pages, Port.Cells ph, Port.Cells phx) {
         // `T(n+1)` into `next`, from the derived bands and the float pins.
         // An exact earlier repeat pins differing float rows and reports
         // the cycle's first round followed by the differing paragraphs.
+        // D1993: `placed` is the round's placements (none: D1916's rule);
+        // its pages go into `ph`/`phx` as round n's (`pages` is scratch).
         Port.cellsDrop(frameCycles, 0);
         rdBandsMerge(boxes, bands, pins, next);
+        Port.cellsDrop(pages, 0);
+        // Only where the next round reads bands: a cycle among no rows
+        // relaxes nothing, and a float-free document pays nothing.
+        if ((Port.cellsLen(placed) > 0) && (rdBandsCount(next) > 0)) {
+            rdRoundPages(placed, next, pages);
+        }
+        rdPhKeep(pages, rdBhRounds(hix), ph, phx);
         int n = rdBhRounds(hix);
         int relaxedIn = Port.cellsLen(relaxed);
+        int lastRelax = -1;
         int found = -1;
         int pinned = 0;
         int j = Port.cellsAt(hix, 0);
@@ -8097,9 +8419,17 @@ final class Round {
                             member = rdBhFloatsCover(union, roundRows);
                             rm += 1;
                         }
+                        // D1993: a later one only where a page between is the same
+                        // in every member (`rd-ph-apart`); else it waits, unpinned.
+                        if ((member == 0) && (lastRelax >= 0)) {
+                            if (rdPhApart(ph, phx, found, n, lastRelax, p) == 0) {
+                                member = 1;
+                            }
+                        }
                         if (member == 0) {
                             if (rdRelaxRule3(brk, p) == 1) {
                                 Port.cellsPush(relaxed, p);
+                                lastRelax = p;
                                 floatsDiffer = 0;
                             }
                         }
@@ -8145,6 +8475,11 @@ final class Round {
             c += 1;
         }
         return pinned;
+    }
+    public static int rdBandsStepX(Port.Cells boxes, Port.Cells bands, Port.Cells hist, Port.Cells hix, Port.Cells pins, Port.Cells next, Port.Cells frameCycles, Port.Cells brk, Port.Cells relaxed) {
+        // `rd-bands-step-pages` with no round's pages: every paragraph
+        // whose union is no member's is relaxed (D1916).
+        return rdBandsStepPages(boxes, bands, hist, hix, pins, next, frameCycles, brk, relaxed, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells());
     }
     public static int rdBandsStep(Port.Cells boxes, Port.Cells bands, Port.Cells hist, Port.Cells hix, Port.Cells pins, Port.Cells next, Port.Cells frameCycles) {
         // `rd-bands-step-x` with no break arena: nothing is relaxed.

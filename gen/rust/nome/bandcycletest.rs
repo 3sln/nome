@@ -239,3 +239,64 @@ fn test_a_cycle_whose_union_is_a_rounds_rows_pins_at_once() {
     crate::port::assert_eq(crate::port::cells_len(relaxed), 0, "nothing relaxed");
     crate::port::assert_eq(crate::port::cells_at(brk, (3 * bl_stride()) + bl_widows()), 2, "its widows kept");
 }
+pub(crate) fn bc_place(mut pl: &mut crate::port::Cells, page: i32, r#box: i32, block: i32) -> i32 {
+    // A placement (`rd-fp-*`): page, box, fragment, inline, block.
+    crate::port::cells_push(pl, page);
+    crate::port::cells_push(pl, r#box);
+    crate::port::cells_push(pl, 0);
+    crate::port::cells_push(pl, 0);
+    crate::port::cells_push(pl, block);
+    return 0;
+}
+pub(crate) fn bc_two_flips(moved: i32, mut relaxed: &mut crate::port::Cells, mut pins: &mut crate::port::Cells) -> i32 {
+    // Paragraphs 3 (page 0) and 5 (page 2) flip together; page 1 holds
+    // box 4, at block 100 in both members, or at 100 and then `moved`.
+    let hist: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let b: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pages: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ph: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let phx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut r: i32 = 0;
+    bc_brk(brk, 6, 2, 2);
+    rd_bands_begin(hist, hix);
+    while r < 3 {
+        crate::port::cells_drop(b, 0);
+        crate::port::cells_drop(pl, 0);
+        if r == 1 {
+            bc_row(b, 3, 0, 3840);
+            bc_row(b, 5, 0, 3840);
+        } else {
+            bc_row(b, 3, 0, 4160);
+            bc_row(b, 5, 0, 4160);
+        }
+        bc_place(pl, 0, 3, 0);
+        if r == 2 {
+            bc_place(pl, 1, 4, moved);
+        } else {
+            bc_place(pl, 1, 4, 100);
+        }
+        bc_place(pl, 2, 5, 0);
+        rd_bands_step_pages(&mut crate::port::Cells::new(), b, hist, hix, pins, next, &mut crate::port::Cells::new(), brk, relaxed, pl, pages, ph, phx);
+        r += 1;
+    }
+    return crate::port::cells_len(relaxed);
+}
+#[test]
+fn test_a_later_paragraph_is_relaxed_only_past_a_page_the_same_in_every_member() {
+    let relaxed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pins: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // D1993: page 1 the same in both members -- paragraph 5's cycle is
+    // its own, so it drops rule 3 in the same step as paragraph 3.
+    crate::port::assert_eq(bc_two_flips(100, relaxed, pins), 2, "both relaxed past a page the same in every member");
+    crate::port::assert_eq(crate::port::cells_at(relaxed, 1), 5, "paragraph five second");
+    crate::port::cells_drop(relaxed, 0);
+    // Page 1 moved between the members: paragraph 3's relaxation can
+    // move paragraph 5, so it waits -- neither relaxed nor pinned.
+    crate::port::assert_eq(bc_two_flips(260, relaxed, pins), 1, "only the first relaxed where no page between is the same");
+    crate::port::assert_eq(crate::port::cells_at(relaxed, 0), 3, "paragraph three");
+    crate::port::assert_eq(rd_bands_count(pins), 0, "and the later one not pinned");
+}

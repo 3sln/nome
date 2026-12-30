@@ -6732,28 +6732,14 @@
     (return (bm-at model para (bm-edges-inline-end))))
   (return (bm-at model para (bm-edges-inline-start))))
 
-(defn ^I32 rd-para-bands-at [^Cells frags ^Cells placed ^Cells boxes
+(defn ^I32 rd-para-bands-on [^Cells frags ^Cells placed ^Cells boxes
                             ^Cells kids ^Cells facts ^Cells model
                             ^Cells windows ^Cells shapes ^:mut ^Cells shix ^I32 para ^I32 pp
-                            ^I32 pbfc ^Cells ix ^:mut ^Cells out]
-  (comment "The rows one PLACEMENT `pp` of paragraph `para` contributes: the")
-  (comment "floats on its own page, read in its own frame and translated into")
-  (comment "the WHOLE paragraph's content box, where its text was broken.")
-  (comment "")
-  (comment "A SPLIT PARAGRAPH IS READ PLACEMENT BY PLACEMENT (D1015): a")
-  (comment "column's piece of it sits elsewhere on the same page as the")
-  (comment "previous column's, so the float beside one is not beside the")
-  (comment "other. Through its window (D987, `rd-line-windows`), placement")
-  (comment "`pp`'s block offset y is the whole box's y + shift, a float is")
-  (comment "kept only where it meets the window's band of lines, clipped to")
-  (comment "it, and only where it meets the piece's content box across the")
-  (comment "inline axis -- a float entirely beside a piece cannot shorten a")
-  (comment "line of it (`fl-band-*` would read a start float past the end, or")
-  (comment "an end float before the start, as filling the whole line).")
-  (let [^I32 ppage (rd-fp-at placed pp (rd-fp-page))
-        ^I32 pfrag (rd-fp-at placed pp (rd-fp-frag))
+                            ^I32 ppage ^I32 pby ^I32 pbfc ^Cells ix ^:mut ^Cells out]
+  (comment "`rd-para-bands-at` with placement `pp` read on page `ppage` at")
+  (comment "block offset `pby` (D1994: a whole push's probe, `rd-push-probe-rows`).")
+  (let [^I32 pfrag (rd-fp-at placed pp (rd-fp-frag))
         ^I32 pbx (rd-fp-at placed pp (rd-fp-inline))
-        ^I32 pby (rd-fp-at placed pp (rd-fp-block))
         ^I32 eb (bm-at model para (bm-edges-block-start))
         ^I32 pcx (+ (+ pbx (rd-para-line-left facts model para))
                       (rd-lw-inline windows pp))
@@ -6861,6 +6847,29 @@
                                                shift (- bs shift) (- be shift) out))))))))))))
           (set fm (+ fm 1))))
     (return 0)))
+
+(defn ^I32 rd-para-bands-at [^Cells frags ^Cells placed ^Cells boxes
+                            ^Cells kids ^Cells facts ^Cells model
+                            ^Cells windows ^Cells shapes ^:mut ^Cells shix ^I32 para ^I32 pp
+                            ^I32 pbfc ^Cells ix ^:mut ^Cells out]
+  (comment "The rows one PLACEMENT `pp` of paragraph `para` contributes: the")
+  (comment "floats on its own page, read in its own frame and translated into")
+  (comment "the WHOLE paragraph's content box, where its text was broken.")
+  (comment "")
+  (comment "A SPLIT PARAGRAPH IS READ PLACEMENT BY PLACEMENT (D1015): a")
+  (comment "column's piece of it sits elsewhere on the same page as the")
+  (comment "previous column's, so the float beside one is not beside the")
+  (comment "other. Through its window (D987, `rd-line-windows`), placement")
+  (comment "`pp`'s block offset y is the whole box's y + shift, a float is")
+  (comment "kept only where it meets the window's band of lines, clipped to")
+  (comment "it, and only where it meets the piece's content box across the")
+  (comment "inline axis -- a float entirely beside a piece cannot shorten a")
+  (comment "line of it (`fl-band-*` would read a start float past the end, or")
+  (comment "an end float before the start, as filling the whole line).")
+  (let [^I32 ppage (rd-fp-at placed pp (rd-fp-page))
+        ^I32 pby (rd-fp-at placed pp (rd-fp-block))]
+    (return (rd-para-bands-on frags placed boxes kids facts model windows shapes shix para pp
+                             ppage pby pbfc ix out))))
 
 ;; D1792. A full-width float that breaks at the foot can push the
 ;; paragraph's first line through many pages. Find the float responsible
@@ -7695,6 +7704,117 @@
     (return (rd-bands-count out))))
 
 
+;; D1994: A PARAGRAPH PUSHED WHOLE BY ITS WIDOWS, PROBED BESIDE THE FLOATS IT
+;; LEFT. Fuzz 10819 (InvoiceSerif): a paragraph after a block holding a float
+;; that ends near a page's foot, `orphans: 3; widows: 3`. Its first round is
+;; broken at full width (no bands), five lines; three fit, 3|2 is refused, and
+;; it moves whole to the next page (css-break-3 4.4, D1017's whole push). On
+;; the next page no float is beside it, so its rows stay none and the round
+;; map has a fixpoint there. Flow 0's page-local fit lays it beside the float
+;; on the first page, six lines, 3|3: both rules met and a later break, the
+;; one 4.4 wants. D1967's widow probe moves a SPLIT paragraph's break; this one
+;; gives a paragraph that starts the page at its top, with no part before it,
+;; the rows it would get where its previous sibling ended on the page before
+;; (`rd-para-bands-on` there), so the next round breaks it against them. If
+;; the take there is refused again it moves whole again, its rows are none
+;; again and the loop settles where it was: the answer stays a fixpoint of the
+;; round map. Taken: a paragraph whose first placement is at its page's top
+;; (block 0), whose `orphans` or `widows` is above one, not yet probed, with
+;; no frame rows; its previous sibling in normal flow, a block whose last
+;; placement is complete on the page before; and at least one float row
+;; there. `out` gets the rows, in paragraph order; answers how many
+;; paragraphs.
+(defn ^:pub ^I32 rd-push-probe-rows [^Cells frags ^Cells placed ^Cells boxes ^Cells kids
+                                     ^Cells facts ^Cells model ^Cells lines ^Cells heights ^Cells brk
+                                     ^Cells windows ^Cells shapes ^:mut ^Cells shix
+                                     ^Cells budget ^Cells probed ^Cells bands ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^I32 n (rd-fp-count placed)
+        ^I32 nb (quot (cells-len lines) (bl-lines-stride))
+        ^Cells cand (new-cells)
+        ^:mut ^I32 q 0]
+    (comment "A cheap scan first: a page-top first placement of a paragraph.")
+    (let [^Cells seen (new-cells)]
+      (cells-fill seen nb 0)
+      (while (< q n)
+        (let [^I32 box (rd-fp-at placed q (rd-fp-box))]
+          (if (and (>= box 0) (< box nb))
+            (do (if (and (== (cells-at seen box) 0)
+                         (and (== (rd-fp-at placed q (rd-fp-block)) 0)
+                              (and (> (rd-fp-at placed q (rd-fp-page)) 0)
+                                   (and (> (bl-line-count lines box) 1)
+                                        (and (or (>= box (cells-len probed)) (== (cells-at probed box) 0))
+                                             (or (> (bl-break-at brk box (bl-orphans)) 1)
+                                                 (> (bl-break-at brk box (bl-widows)) 1)))))))
+                  (cells-push cand box))
+                (cells-set seen box 1)))
+          (set q (+ q 1)))))
+    (if (== (cells-len cand) 0) (return 0))
+    (comment "A paragraph with rows of its own, a frame's or a float's, is")
+    (comment "beside something on its page already: not this case.")
+    (let [^Cells has (new-cells) ^:mut ^I32 r 0]
+      (cells-fill has nb 0)
+      (while (< r (rd-bands-count bands))
+        (do (let [^I32 p (rd-bands-at bands r (rd-bands-para))]
+              (if (and (>= p 0) (< p nb)) (cells-set has p 1)))
+            (set r (+ r 1))))
+      (let [^Cells ix (new-cells) ^Cells rows (new-cells)
+            ^:mut ^I32 c 0 ^:mut ^I32 got 0 ^:mut ^I32 last-rank -1]
+        (rd-band-index boxes kids facts model placed ix)
+        (while (< c (cells-len cand))
+          (let [^I32 para (cells-at cand c)
+                ^I32 pp (rd-bix-first ix para)
+                ^I32 parent (rd-bix-parent ix para)
+                ^:mut ^I32 prev -1]
+            (if (and (== (cells-at has para) 0) (and (>= pp 0) (>= parent 0)))
+              (let [^I32 nk (bx-at boxes parent (bf-count)) ^:mut ^I32 k 0]
+                (while (< k nk)
+                  (do (if (== (bx-kid boxes kids parent k) para)
+                        (if (> k 0) (set prev (bx-kid boxes kids parent (- k 1)))))
+                      (set k (+ k 1))))))
+            (if (and (>= prev 0) (== (rd-is-float facts model prev) 0))
+              (let [^I32 page (- (rd-fp-at placed pp (rd-fp-page)) 1)
+                    ^I32 plast (- (rd-bix-placed-hi ix prev) 1)]
+                (if (>= plast (rd-bix-placed-lo ix prev))
+                  (let [^I32 sp (rd-bix-placed ix plast)
+                        ^I32 sf (rd-fp-at placed sp (rd-fp-frag))]
+                    (if (and (== (rd-fp-at placed sp (rd-fp-page)) page)
+                             (== (fr-is-complete frags sf) 1))
+                      (let [^I32 a (bl-margin (bm-at model prev (bm-margin-block-end)))
+                            ^I32 b (bl-margin (bm-at model para (bm-margin-block-start)))
+                            ^:mut ^I32 pos 0 ^:mut ^I32 neg 0
+                            ^:mut ^I32 pbfc para]
+                        (if (> a pos) (set pos a)) (if (> b pos) (set pos b))
+                        (if (< a neg) (set neg a)) (if (< b neg) (set neg b))
+                        (let [^I32 y (+ (+ (rd-fp-at placed sp (rd-fp-block)) (fr-at frags sf (ff-block-size)))
+                                        (+ pos neg))]
+                          (comment "WIDOWS ONLY: at its present lines, as many as fit there")
+                          (comment "meet `orphans` and leave fewer than `widows`. Lines narrowed")
+                          (comment "beside a float are more lines in the same room, so only a")
+                          (comment "widow can be met by them; a paragraph that fits whole, or")
+                          (comment "whose orphans refuse, was not pushed by its widows.")
+                          (if (and (> y 0) (and (< page (cells-len budget)) (< y (cells-at budget page))))
+                           (let [^I32 total (bl-line-count lines para)
+                                 ^I32 fits (bl-lines-fit heights (bl-line-first lines para)
+                                                         (- (cells-at budget page)
+                                                            (+ y (bm-at model para (bm-edges-block-start))))
+                                                         0 total)]
+                            (if (and (< fits total)
+                                     (and (>= fits (bl-break-at brk para (bl-orphans)))
+                                          (< (- total fits) (bl-break-at brk para (bl-widows)))))
+                            (do (if (== (af-at facts para (af-bfc)) 0)
+                                  (set pbfc (rd-bfc-of ix facts para)))
+                                (cells-drop rows 0)
+                                (rd-para-bands-on frags placed boxes kids facts model windows shapes shix
+                                                  para pp page y pbfc ix rows)
+                                (comment "Rows in paragraph (rank) order, as `rd-bands-merge` reads them.")
+                                (if (and (> (rd-bands-count rows) 0) (> (bx-rank boxes para) last-rank))
+                                  (do (cells-append out rows 0 (cells-len rows))
+                                      (set last-rank (bx-rank boxes para))
+                                      (set got (+ got 1)))))))))))))))
+            (set c (+ c 1))))
+        (return got)))))
+
 ;; D1967: the probe itself, after a round's own bands (`bands`, derived with
 ;; `windows`): its paragraphs' rows read again with their windows moved
 ;; (`rd-widow-probe-apply`) through the same derivation -- the frame path's
@@ -7720,18 +7840,39 @@
     (rd-bands-merge boxes bands pcopy merged)
     (if (and (== (rd-bands-same merged read) 0) (== (rd-bands-same merged read2) 0))
       (return 0))
-    (if (== (rd-widow-probes frags placed lines heights model brk room windows probed probes) 0)
-      (return 0))
+    (let [^Cells push (new-cells)
+          ^I32 nsplit (rd-widow-probes frags placed lines heights model brk room windows probed probes)
+          ^:mut ^I32 npush 0]
+      (comment "D1994: the whole push's probe on the frame path only (`widths`")
+      (comment "is its frames' content widths): flow 0's page-local fit lays the")
+      (comment "paragraph against its page's floats where it is refused, and on")
+      (comment "the 1,608-render sweep the probe never changed a flow 0 byte, only")
+      (comment "spent its rounds.")
+      (if (> (cells-len widths) 0)
+        (set npush (rd-push-probe-rows frags placed boxes kids facts model lines heights brk windows shapes shix
+                                       room probed bands push)))
+      (if (and (== nsplit 0) (== npush 0))
+        (return 0))
     (let [^Cells probe-bands (new-cells) ^:mut ^I32 i 0]
-      (rd-widow-probe-apply placed lines heights model probes windows)
-      (rd-frame-bands-x frags placed boxes kids facts model lines heights windows
-                        shapes shix widths fbudget ordinal origins probe-bands)
+      (if (> nsplit 0)
+        (do (rd-widow-probe-apply placed lines heights model probes windows)
+            (rd-frame-bands-x frags placed boxes kids facts model lines heights windows
+                              shapes shix widths fbudget ordinal origins probe-bands))
+        (cells-append probe-bands bands 0 (cells-len bands)))
       (while (< (cells-len probed) (bx-count boxes)) (cells-push probed 0))
       (while (< i (quot (cells-len probes) 3))
         (do (cells-set probed (rd-fp-at placed (cells-at probes (* i 3)) (rd-fp-box)) 1)
             (set i (+ i 1))))
+      (comment "D1994: and each whole push's rows beside the floats it left.")
+      (if (> npush 0)
+        (let [^Cells pmerged (new-cells) ^:mut ^I32 r 0]
+          (while (< r (rd-bands-count push))
+            (do (cells-set probed (rd-bands-at push r (rd-bands-para)) 1)
+                (set r (+ r 1))))
+          (rd-bands-merge boxes probe-bands push pmerged)
+          (cells-swap probe-bands pmerged)))
       (if (== (rd-bands-same probe-bands bands) 0)
-        (do (cells-swap bands probe-bands) (return 1)))))
+        (do (cells-swap bands probe-bands) (return 1))))))
   (return 0))
 
 (defn ^:pub ^I32 rd-bands-begin [^:mut ^Cells hist ^:mut ^Cells hix]
@@ -7811,6 +7952,151 @@
           (set r (+ r 1)))))
   (return 1))
 
+;; D1993: WHICH LATER PARAGRAPH A RELAXATION CAN HAVE MOVED. D1916 relaxed
+;; every paragraph whose float rows differ across a frame cycle; flow 0's
+;; page-local fit relaxes the first (D1676) and reads the later ones again
+;; from the pages laid out after its refit, so only those still cycling are
+;; relaxed there (css-break-3 4.4 drops rule 3 only where no break meets it).
+;; Fuzz 10894 and 10787: nine and thirteen relaxations on the frame path where
+;; flow 0 makes one; the eight after the first sat lower on their pages in one
+;; member than the other, moved by the first. One relaxation a step fixed them
+;; but cost a cycle a relaxation (driver's `threads-doc --text 200`: 7 rounds
+;; to 15, D1975). So a step keeps the pages of the round it read: a later
+;; paragraph is relaxed in the same step only where some page after the last
+;; relaxed paragraph's last page and before its own first page is laid out the
+;; same in every member of the cycle -- the layout after that page is a
+;; function of that page's end, so the earlier relaxation cannot reach it
+;; (`threads-doc`'s three cycles are 16 pages apart, each with its own
+;; cause). One with no such page is neither relaxed nor pinned in this step
+;; (D1975 pins none after a relaxation) and is judged again if its cycle
+;; comes back.
+;;
+;; A ROUND'S PAGES (`rd-round-pages`): its page count, each page's two hashes
+;; over its placements' page, box, inline and block offsets (not the fragment
+;; index, which shifts when a paragraph before has a fragment more), then the
+;; count of the paragraphs `next` bands and, per paragraph in box order, its
+;; first and last page. A hash that collides calls two pages the same, which
+;; is the relaxation D1916 made, so it errs toward the old answer.
+(defn ^:pub ^I32 rd-round-pages [^Cells placed ^Cells next ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^I32 n (rd-fp-count placed)
+        ^I32 nrows (rd-bands-count next)
+        ^:mut ^I32 np 0 ^:mut ^I32 most -1 ^:mut ^I32 q 0]
+    (while (< q n)
+      (do (if (>= (rd-fp-at placed q (rd-fp-page)) np)
+            (set np (+ (rd-fp-at placed q (rd-fp-page)) 1)))
+          (set q (+ q 1))))
+    (set q 0)
+    (while (< q nrows)
+      (do (if (> (rd-bands-at next q (rd-bands-para)) most)
+            (set most (rd-bands-at next q (rd-bands-para))))
+          (set q (+ q 1))))
+    (cells-push out np)
+    (cells-fill out (* np 2) 0)
+    (let [^Cells span (new-cells) ^:mut ^I32 ns 0]
+      (cells-fill span (* (+ most 1) 2) -2)
+      (set q 0)
+      (while (< q nrows)
+        (do (let [^I32 p (rd-bands-at next q (rd-bands-para))]
+              (if (>= p 0) (cells-set span (* p 2) -1)))
+            (set q (+ q 1))))
+      (set q 0)
+      (while (< q n)
+        (let [^I32 pg (rd-fp-at placed q (rd-fp-page))
+              ^I32 box (rd-fp-at placed q (rd-fp-box))
+              ^I32 at (+ 1 (* pg 2))]
+          (if (>= pg 0)
+            (do (cells-set out at
+                           (rem (+ (* (cells-at out at) 31)
+                                   (rem (+ (+ (* box 7) (* (rd-fp-at placed q (rd-fp-inline)) 3))
+                                           (rd-fp-at placed q (rd-fp-block)))
+                                        1000003))
+                                1000003))
+                (cells-set out (+ at 1)
+                           (rem (+ (* (cells-at out (+ at 1)) 37)
+                                   (rem (+ (* (rem (rd-fp-at placed q (rd-fp-block)) 99991) 11)
+                                           (+ box (rd-fp-at placed q (rd-fp-inline))))
+                                        999983))
+                                999983))
+                (if (and (>= box 0) (<= box most))
+                  (if (>= (cells-at span (* box 2)) -1)
+                    (do (if (== (cells-at span (* box 2)) -1)
+                          (do (cells-set span (* box 2) pg) (set ns (+ ns 1))))
+                        (if (> pg (cells-at span (+ (* box 2) 1)))
+                          (cells-set span (+ (* box 2) 1) pg)))))))
+          (set q (+ q 1))))
+      (cells-push out ns)
+      (set q 0)
+      (while (<= q most)
+        (do (if (>= (cells-at span (* q 2)) 0)
+              (do (cells-push out q)
+                  (cells-push out (cells-at span (* q 2)))
+                  (cells-push out (cells-at span (+ (* q 2) 1)))))
+            (set q (+ q 1))))))
+  (return 0))
+
+(defn ^I32 rd-ph-keep [^Cells pages ^I32 n ^:mut ^Cells ph ^:mut ^Cells phx]
+  (comment "Round `n`'s pages into the history, `phx` holding round r's")
+  (comment "offset at r - 1 (-1: not kept). A band history started again")
+  (comment "(`rd-bands-begin`) numbers its rounds from one again, so what")
+  (comment "the history held from round `n` on is dropped first.")
+  (if (> (cells-len phx) (- n 1))
+    (let [^:mut ^I32 cut -1 ^:mut ^I32 r (- n 1)]
+      (while (and (< cut 0) (< r (cells-len phx)))
+        (do (set cut (cells-at phx r)) (set r (+ r 1))))
+      (cells-drop phx (- n 1))
+      (if (>= cut 0) (cells-drop ph cut))))
+  (while (< (cells-len phx) (- n 1)) (cells-push phx -1))
+  (if (== (cells-len pages) 0)
+    (cells-push phx -1)
+    (do (cells-push phx (cells-len ph))
+        (cells-append ph pages 0 (cells-len pages))))
+  (return 0))
+
+(defn ^I32 rd-ph-at [^Cells phx ^I32 r]
+  (if (or (< r 1) (> r (cells-len phx))) (return -1))
+  (return (cells-at phx (- r 1))))
+
+(defn ^I32 rd-ph-span [^Cells ph ^I32 off ^I32 box ^I32 field]
+  (comment "Paragraph `box`'s first (0) or last (1) page in the round at")
+  (comment "`off`, or -1. Its spans are in box order: a binary search.")
+  (let [^I32 sat (+ 2 (* (cells-at ph off) 2))
+        ^:mut ^I32 lo 0 ^:mut ^I32 hi (cells-at ph (+ off (- sat 1)))]
+    (while (< lo hi)
+      (let [^I32 mid (quot (+ lo hi) 2) ^I32 b (cells-at ph (+ (+ off sat) (* mid 3)))]
+        (if (== b box) (return (cells-at ph (+ (+ (+ off sat) (* mid 3)) (+ 1 field)))))
+        (if (< b box) (set lo (+ mid 1)) (set hi mid))))
+    (return -1)))
+
+(defn ^:pub ^I32 rd-ph-apart [^Cells ph ^Cells phx ^I32 found ^I32 n ^I32 a ^I32 b]
+  (comment "1 when some page after paragraph `a`'s last page and before `b`'s")
+  (comment "first is laid out the same in every round from `found` to `n`, or")
+  (comment "when a round's pages were not kept (D1916's answer); else 0.")
+  (let [^:mut ^I32 last -1 ^:mut ^I32 first -1 ^:mut ^I32 r found]
+    (while (<= r n)
+      (let [^I32 off (rd-ph-at phx r)]
+        (if (< off 0) (return 1))
+        (let [^I32 la (rd-ph-span ph off a 1) ^I32 fb (rd-ph-span ph off b 0)]
+          (if (> la last) (set last la))
+          (if (and (>= fb 0) (or (< first 0) (< fb first))) (set first fb)))
+        (set r (+ r 1))))
+    (if (or (< last 0) (< first 0)) (return 1))
+    (let [^I32 off0 (rd-ph-at phx found) ^:mut ^I32 pg (+ last 1)]
+      (while (< pg first)
+        (let [^:mut ^I32 same 1 ^:mut ^I32 rr (+ found 1)]
+          (if (>= pg (cells-at ph off0)) (set same 0))
+          (while (and (== same 1) (<= rr n))
+            (let [^I32 off (rd-ph-at phx rr)]
+              (if (>= pg (cells-at ph off))
+                (set same 0)
+                (if (or (!= (cells-at ph (+ off (+ 1 (* pg 2)))) (cells-at ph (+ off0 (+ 1 (* pg 2)))))
+                        (!= (cells-at ph (+ off (+ 2 (* pg 2)))) (cells-at ph (+ off0 (+ 2 (* pg 2))))))
+                  (set same 0)))
+              (set rr (+ rr 1))))
+          (if (== same 1) (return 1))
+          (set pg (+ pg 1)))))
+    (return 0)))
+
 ;; D1916: RULE 3 GOES BEFORE THE PIN ON THE FRAME PATH TOO. D1764 dropped a
 ;; paragraph's `orphans` and `widows` (css-break-3 4.4: "If the above doesn't
 ;; provide enough break points to keep content from overflowing the
@@ -7824,17 +8110,28 @@
 ;; or `widows` is above one has both set to one in `brk` (`relaxed` gets it)
 ;; and is not pinned: the next round breaks it against its own derived rows
 ;; and lays it out without rule 3. One that comes back again is pinned.
-(defn ^:pub ^I32 rd-bands-step-x [^Cells boxes ^Cells bands ^:mut ^Cells hist
-                                  ^:mut ^Cells hix ^:mut ^Cells pins
-                                  ^:mut ^Cells next ^:mut ^Cells frame-cycles
-                                  ^:mut ^Cells brk ^:mut ^Cells relaxed]
+(defn ^:pub ^I32 rd-bands-step-pages [^Cells boxes ^Cells bands ^:mut ^Cells hist
+                                      ^:mut ^Cells hix ^:mut ^Cells pins
+                                      ^:mut ^Cells next ^:mut ^Cells frame-cycles
+                                      ^:mut ^Cells brk ^:mut ^Cells relaxed
+                                      ^Cells placed ^:mut ^Cells pages
+                                      ^:mut ^Cells ph ^:mut ^Cells phx]
   (comment "`T(n+1)` into `next`, from the derived bands and the float pins.")
   (comment "An exact earlier repeat pins differing float rows and reports")
   (comment "the cycle's first round followed by the differing paragraphs.")
+  (comment "D1993: `placed` is the round's placements (none: D1916's rule);")
+  (comment "its pages go into `ph`/`phx` as round n's (`pages` is scratch).")
   (cells-drop frame-cycles 0)
   (rd-bands-merge boxes bands pins next)
+  (cells-drop pages 0)
+  (comment "Only where the next round reads bands: a cycle among no rows")
+  (comment "relaxes nothing, and a float-free document pays nothing.")
+  (if (and (> (cells-len placed) 0) (> (rd-bands-count next) 0))
+    (rd-round-pages placed next pages))
+  (rd-ph-keep pages (rd-bh-rounds hix) ph phx)
   (let [^I32 n (rd-bh-rounds hix)
         ^I32 relaxed-in (cells-len relaxed)
+        ^:mut ^I32 last-relax -1
         ^:mut ^I32 found -1
         ^:mut ^I32 pinned 0
         ^:mut ^I32 j (cells-at hix 0)]
@@ -7917,9 +8214,15 @@
                               (rd-bh-para-rows hist mlo mhi p round-rows)
                               (set member (rd-bh-floats-cover union round-rows))
                               (set rm (+ rm 1))))
+                        (comment "D1993: a later one only where a page between is the same")
+                        (comment "in every member (`rd-ph-apart`); else it waits, unpinned.")
+                        (if (and (== member 0) (>= last-relax 0))
+                          (if (== (rd-ph-apart ph phx found n last-relax p) 0)
+                            (set member 1)))
                         (if (== member 0)
                           (if (== (rd-relax-rule3 brk p) 1)
                             (do (cells-push relaxed p)
+                                (set last-relax p)
                                 (set floats-differ 0))))))
                     (comment "D1975: RULE 3 BEFORE THE PIN ACROSS THE CYCLE. A paragraph")
                     (comment "after one this step relaxed (`relaxed` grew) is not pinned")
@@ -7953,6 +8256,15 @@
         (do (cells-push hist (cells-at next c))
             (set c (+ c 1)))))
     (return pinned)))
+
+(defn ^:pub ^I32 rd-bands-step-x [^Cells boxes ^Cells bands ^:mut ^Cells hist
+                                  ^:mut ^Cells hix ^:mut ^Cells pins
+                                  ^:mut ^Cells next ^:mut ^Cells frame-cycles
+                                  ^:mut ^Cells brk ^:mut ^Cells relaxed]
+  (comment "`rd-bands-step-pages` with no round's pages: every paragraph")
+  (comment "whose union is no member's is relaxed (D1916).")
+  (return (rd-bands-step-pages boxes bands hist hix pins next frame-cycles brk relaxed
+                               (new-cells) (new-cells) (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 rd-bands-step [^Cells boxes ^Cells bands ^:mut ^Cells hist
                                 ^:mut ^Cells hix ^:mut ^Cells pins

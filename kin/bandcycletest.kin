@@ -9,7 +9,9 @@
 ;; pin is not a cycle. D1916: with a break arena (`rd-bands-step-x`, the
 ;; frame path's), a paragraph whose `orphans` or `widows` is above one drops
 ;; rule 3 before it is pinned (css-break-3 4.4), unless the cycle's union is
-;; one round's own rows.
+;; one round's own rows. D1993: with the rounds' placements
+;; (`rd-bands-step-pages`), a paragraph after one the step relaxed is relaxed
+;; too only past a page laid out the same in every member of the cycle.
 (ns nome.bandcycletest
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq new-cells]]
@@ -19,7 +21,7 @@
             [nome.round :refer [rd-bands-next rd-bands-begin rd-bands-merge
                                 rd-bands-count rd-bands-at rd-bands-para
                                 rd-bands-block-start rd-bands-block-end
-                                rd-bh-rounds rd-bands-step-x]]
+                                rd-bh-rounds rd-bands-step-x rd-bands-step-pages]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == != quot]]))
 
@@ -227,3 +229,44 @@
     (assert-eq (bc-step b hist hix pins next brk relaxed) 1 "pinned")
     (assert-eq (cells-len relaxed) 0 "nothing relaxed")
     (assert-eq (cells-at brk (+ (* 3 (bl-stride)) (bl-widows))) 2 "its widows kept")))
+
+(defn ^I32 bc-place [^:mut ^Cells pl ^I32 page ^I32 box ^I32 block]
+  (comment "A placement (`rd-fp-*`): page, box, fragment, inline, block.")
+  (cells-push pl page) (cells-push pl box) (cells-push pl 0)
+  (cells-push pl 0) (cells-push pl block)
+  (return 0))
+
+(defn ^I32 bc-two-flips [^I32 moved ^:mut ^Cells relaxed ^:mut ^Cells pins]
+  (comment "Paragraphs 3 (page 0) and 5 (page 2) flip together; page 1 holds")
+  (comment "box 4, at block 100 in both members, or at 100 and then `moved`.")
+  (let [^Cells hist (new-cells) ^Cells hix (new-cells) ^Cells b (new-cells)
+        ^Cells next (new-cells) ^Cells brk (new-cells) ^Cells pl (new-cells)
+        ^Cells pages (new-cells) ^Cells ph (new-cells) ^Cells phx (new-cells)
+        ^:mut ^I32 r 0]
+    (bc-brk brk 6 2 2)
+    (rd-bands-begin hist hix)
+    (while (< r 3)
+      (do (cells-drop b 0) (cells-drop pl 0)
+          (if (== r 1)
+            (do (bc-row b 3 0 3840) (bc-row b 5 0 3840))
+            (do (bc-row b 3 0 4160) (bc-row b 5 0 4160)))
+          (bc-place pl 0 3 0)
+          (if (== r 2) (bc-place pl 1 4 moved) (bc-place pl 1 4 100))
+          (bc-place pl 2 5 0)
+          (rd-bands-step-pages (new-cells) b hist hix pins next (new-cells) brk relaxed
+                               pl pages ph phx)
+          (set r (+ r 1))))
+    (return (cells-len relaxed))))
+
+(deftest test-a-later-paragraph-is-relaxed-only-past-a-page-the-same-in-every-member
+  (let [^Cells relaxed (new-cells) ^Cells pins (new-cells)]
+    (comment "D1993: page 1 the same in both members -- paragraph 5's cycle is")
+    (comment "its own, so it drops rule 3 in the same step as paragraph 3.")
+    (assert-eq (bc-two-flips 100 relaxed pins) 2 "both relaxed past a page the same in every member")
+    (assert-eq (cells-at relaxed 1) 5 "paragraph five second")
+    (cells-drop relaxed 0)
+    (comment "Page 1 moved between the members: paragraph 3's relaxation can")
+    (comment "move paragraph 5, so it waits -- neither relaxed nor pinned.")
+    (assert-eq (bc-two-flips 260 relaxed pins) 1 "only the first relaxed where no page between is the same")
+    (assert-eq (cells-at relaxed 0) 3 "paragraph three")
+    (assert-eq (rd-bands-count pins) 0 "and the later one not pinned")))

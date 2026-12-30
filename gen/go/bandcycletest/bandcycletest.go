@@ -248,3 +248,66 @@ func TestACycleWhoseUnionIsARoundsRowsPinsAtOnce(t *testing.T) {
 	port.AssertEq(t, port.CellsLen(relaxed), 0, "nothing relaxed")
 	port.AssertEq(t, port.CellsAt(brk, (3*blocklayout.BlStride())+blocklayout.BlWidows()), 2, "its widows kept")
 }
+
+func bcPlace(pl *port.Cells, page int32, box int32, block int32) int32 {
+	// A placement (`rd-fp-*`): page, box, fragment, inline, block.
+	port.CellsPush(pl, page)
+	port.CellsPush(pl, box)
+	port.CellsPush(pl, 0)
+	port.CellsPush(pl, 0)
+	port.CellsPush(pl, block)
+	return 0
+}
+
+func bcTwoFlips(moved int32, relaxed *port.Cells, pins *port.Cells) int32 {
+	// Paragraphs 3 (page 0) and 5 (page 2) flip together; page 1 holds
+	// box 4, at block 100 in both members, or at 100 and then `moved`.
+	var hist *port.Cells = port.NewCells()
+	var hix *port.Cells = port.NewCells()
+	var b *port.Cells = port.NewCells()
+	var next *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var pl *port.Cells = port.NewCells()
+	var pages *port.Cells = port.NewCells()
+	var ph *port.Cells = port.NewCells()
+	var phx *port.Cells = port.NewCells()
+	var r int32 = 0
+	bcBrk(brk, 6, 2, 2)
+	round.RdBandsBegin(hist, hix)
+	for r < 3 {
+		port.CellsDrop(b, 0)
+		port.CellsDrop(pl, 0)
+		if r == 1 {
+			bcRow(b, 3, 0, 3840)
+			bcRow(b, 5, 0, 3840)
+		} else {
+			bcRow(b, 3, 0, 4160)
+			bcRow(b, 5, 0, 4160)
+		}
+		bcPlace(pl, 0, 3, 0)
+		if r == 2 {
+			bcPlace(pl, 1, 4, moved)
+		} else {
+			bcPlace(pl, 1, 4, 100)
+		}
+		bcPlace(pl, 2, 5, 0)
+		round.RdBandsStepPages(port.NewCells(), b, hist, hix, pins, next, port.NewCells(), brk, relaxed, pl, pages, ph, phx)
+		r += 1
+	}
+	return port.CellsLen(relaxed)
+}
+
+func TestALaterParagraphIsRelaxedOnlyPastAPageTheSameInEveryMember(t *testing.T) {
+	var relaxed *port.Cells = port.NewCells()
+	var pins *port.Cells = port.NewCells()
+	// D1993: page 1 the same in both members -- paragraph 5's cycle is
+	// its own, so it drops rule 3 in the same step as paragraph 3.
+	port.AssertEq(t, bcTwoFlips(100, relaxed, pins), 2, "both relaxed past a page the same in every member")
+	port.AssertEq(t, port.CellsAt(relaxed, 1), 5, "paragraph five second")
+	port.CellsDrop(relaxed, 0)
+	// Page 1 moved between the members: paragraph 3's relaxation can
+	// move paragraph 5, so it waits -- neither relaxed nor pinned.
+	port.AssertEq(t, bcTwoFlips(260, relaxed, pins), 1, "only the first relaxed where no page between is the same")
+	port.AssertEq(t, port.CellsAt(relaxed, 0), 3, "paragraph three")
+	port.AssertEq(t, round.RdBandsCount(pins), 0, "and the later one not pinned")
+}

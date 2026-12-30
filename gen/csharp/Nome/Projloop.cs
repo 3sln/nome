@@ -2953,6 +2953,9 @@ internal static class Projloop {
         Port.Cells pins = Port.NewCells();
         Port.Cells shcache = Port.NewCells();
         Port.Cells relaxed = Port.NewCells();
+        Port.Cells rpages = Port.NewCells();
+        Port.Cells ph = Port.NewCells();
+        Port.Cells phx = Port.NewCells();
         Port.Cells probed = Port.NewCells();
         int probeChanged = 0;
         int probeBase = 0;
@@ -3558,7 +3561,9 @@ internal static class Projloop {
                 Port.CellsFill(probed, Boxtree.BxCount(boxes), 1);
                 probeBase = rounds;
             }
-            Round.RdBandsStepX(boxes, bands, hist, hix, pins, next, frameCycles, brk, relaxed);
+            // D1993: with this round's placements, so a cycle relaxes a later
+            // paragraph only where a page between is the same in every member.
+            Round.RdBandsStepPages(boxes, bands, hist, hix, pins, next, frameCycles, brk, relaxed, rplaced, rpages, ph, phx);
             // D1967: and so does a widow probe that changed the bands.
             if (((Port.CellsLen(relaxed) > relaxed0) || (Port.CellsLen(pins) > pins0)) || (probeChanged == 1)) {
                 Port.CellsDrop(history, 0);

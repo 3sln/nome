@@ -6840,25 +6840,11 @@ internal static class Round {
         }
         return Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineStart());
     }
-    internal static int RdParaBandsAt(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells windows, Port.Cells shapes, Port.Cells shix, int para, int pp, int pbfc, Port.Cells ix, Port.Cells @out) {
-        // The rows one PLACEMENT `pp` of paragraph `para` contributes: the
-        // floats on its own page, read in its own frame and translated into
-        // the WHOLE paragraph's content box, where its text was broken.
-        // 
-        // A SPLIT PARAGRAPH IS READ PLACEMENT BY PLACEMENT (D1015): a
-        // column's piece of it sits elsewhere on the same page as the
-        // previous column's, so the float beside one is not beside the
-        // other. Through its window (D987, `rd-line-windows`), placement
-        // `pp`'s block offset y is the whole box's y + shift, a float is
-        // kept only where it meets the window's band of lines, clipped to
-        // it, and only where it meets the piece's content box across the
-        // inline axis -- a float entirely beside a piece cannot shorten a
-        // line of it (`fl-band-*` would read a start float past the end, or
-        // an end float before the start, as filling the whole line).
-        int ppage = RdFpAt(placed, pp, RdFpPage());
+    internal static int RdParaBandsOn(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells windows, Port.Cells shapes, Port.Cells shix, int para, int pp, int ppage, int pby, int pbfc, Port.Cells ix, Port.Cells @out) {
+        // `rd-para-bands-at` with placement `pp` read on page `ppage` at
+        // block offset `pby` (D1994: a whole push's probe, `rd-push-probe-rows`).
         int pfrag = RdFpAt(placed, pp, RdFpFrag());
         int pbx = RdFpAt(placed, pp, RdFpInline());
-        int pby = RdFpAt(placed, pp, RdFpBlock());
         int eb = Blocklayout.BmAt(model, para, Blocklayout.BmEdgesBlockStart());
         int pcx = (pbx + RdParaLineLeft(facts, model, para)) + RdLwInline(windows, pp);
         int pcy = (pby + RdLwAt(windows, pp, RdLwShift())) + eb;
@@ -6978,6 +6964,25 @@ internal static class Round {
             fm += 1;
         }
         return 0;
+    }
+    internal static int RdParaBandsAt(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells windows, Port.Cells shapes, Port.Cells shix, int para, int pp, int pbfc, Port.Cells ix, Port.Cells @out) {
+        // The rows one PLACEMENT `pp` of paragraph `para` contributes: the
+        // floats on its own page, read in its own frame and translated into
+        // the WHOLE paragraph's content box, where its text was broken.
+        // 
+        // A SPLIT PARAGRAPH IS READ PLACEMENT BY PLACEMENT (D1015): a
+        // column's piece of it sits elsewhere on the same page as the
+        // previous column's, so the float beside one is not beside the
+        // other. Through its window (D987, `rd-line-windows`), placement
+        // `pp`'s block offset y is the whole box's y + shift, a float is
+        // kept only where it meets the window's band of lines, clipped to
+        // it, and only where it meets the piece's content box across the
+        // inline axis -- a float entirely beside a piece cannot shorten a
+        // line of it (`fl-band-*` would read a start float past the end, or
+        // an end float before the start, as filling the whole line).
+        int ppage = RdFpAt(placed, pp, RdFpPage());
+        int pby = RdFpAt(placed, pp, RdFpBlock());
+        return RdParaBandsOn(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, ppage, pby, pbfc, ix, @out);
     }
     public static int RdBlockingFloat(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells facts, Port.Cells model, Port.Cells windows, Port.Cells shapes, Port.Cells shix, Port.Cells ix, Port.Cells nb, int page, int room) {
         int at = Port.CellsLen(nb) - RdBandsStride();
@@ -7852,6 +7857,117 @@ internal static class Round {
         RdBhCopy(grown, pins);
         return RdBandsCount(@out);
     }
+    public static int RdPushProbeRows(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells windows, Port.Cells shapes, Port.Cells shix, Port.Cells budget, Port.Cells probed, Port.Cells bands, Port.Cells @out) {
+        Port.CellsDrop(@out, 0);
+        int n = RdFpCount(placed);
+        int nb = Port.CellsLen(lines) / Blocklayout.BlLinesStride();
+        Port.Cells cand = Port.NewCells();
+        int q = 0;
+        // A cheap scan first: a page-top first placement of a paragraph.
+        Port.Cells seen = Port.NewCells();
+        Port.CellsFill(seen, nb, 0);
+        while (q < n) {
+            int box = RdFpAt(placed, q, RdFpBox());
+            if ((box >= 0) && (box < nb)) {
+                if ((Port.CellsAt(seen, box) == 0) && ((RdFpAt(placed, q, RdFpBlock()) == 0) && ((RdFpAt(placed, q, RdFpPage()) > 0) && ((Blocklayout.BlLineCount(lines, box) > 1) && (((box >= Port.CellsLen(probed)) || (Port.CellsAt(probed, box) == 0)) && ((Blocklayout.BlBreakAt(brk, box, Blocklayout.BlOrphans()) > 1) || (Blocklayout.BlBreakAt(brk, box, Blocklayout.BlWidows()) > 1))))))) {
+                    Port.CellsPush(cand, box);
+                }
+                Port.CellsSet(seen, box, 1);
+            }
+            q += 1;
+        }
+        if (Port.CellsLen(cand) == 0) {
+            return 0;
+        }
+        // A paragraph with rows of its own, a frame's or a float's, is
+        // beside something on its page already: not this case.
+        Port.Cells has = Port.NewCells();
+        int r = 0;
+        Port.CellsFill(has, nb, 0);
+        while (r < RdBandsCount(bands)) {
+            int p = RdBandsAt(bands, r, RdBandsPara());
+            if ((p >= 0) && (p < nb)) {
+                Port.CellsSet(has, p, 1);
+            }
+            r += 1;
+        }
+        Port.Cells ix = Port.NewCells();
+        Port.Cells rows = Port.NewCells();
+        int c = 0;
+        int got = 0;
+        int lastRank = -1;
+        RdBandIndex(boxes, kids, facts, model, placed, ix);
+        while (c < Port.CellsLen(cand)) {
+            int para = Port.CellsAt(cand, c);
+            int pp = RdBixFirst(ix, para);
+            int parent = RdBixParent(ix, para);
+            int prev = -1;
+            if ((Port.CellsAt(has, para) == 0) && ((pp >= 0) && (parent >= 0))) {
+                int nk = Boxtree.BxAt(boxes, parent, Boxtree.BfCount());
+                int k = 0;
+                while (k < nk) {
+                    if (Boxtree.BxKid(boxes, kids, parent, k) == para) {
+                        if (k > 0) {
+                            prev = Boxtree.BxKid(boxes, kids, parent, k - 1);
+                        }
+                    }
+                    k += 1;
+                }
+            }
+            if ((prev >= 0) && (RdIsFloat(facts, model, prev) == 0)) {
+                int page = RdFpAt(placed, pp, RdFpPage()) - 1;
+                int plast = RdBixPlacedHi(ix, prev) - 1;
+                if (plast >= RdBixPlacedLo(ix, prev)) {
+                    int sp = RdBixPlaced(ix, plast);
+                    int sf = RdFpAt(placed, sp, RdFpFrag());
+                    if ((RdFpAt(placed, sp, RdFpPage()) == page) && (Fragment.FrIsComplete(frags, sf) == 1)) {
+                        int a = Blocklayout.BlMargin(Blocklayout.BmAt(model, prev, Blocklayout.BmMarginBlockEnd()));
+                        int b = Blocklayout.BlMargin(Blocklayout.BmAt(model, para, Blocklayout.BmMarginBlockStart()));
+                        int pos = 0;
+                        int neg = 0;
+                        int pbfc = para;
+                        if (a > pos) {
+                            pos = a;
+                        }
+                        if (b > pos) {
+                            pos = b;
+                        }
+                        if (a < neg) {
+                            neg = a;
+                        }
+                        if (b < neg) {
+                            neg = b;
+                        }
+                        int y = (RdFpAt(placed, sp, RdFpBlock()) + Fragment.FrAt(frags, sf, Fragment.FfBlockSize())) + (pos + neg);
+                        // WIDOWS ONLY: at its present lines, as many as fit there
+                        // meet `orphans` and leave fewer than `widows`. Lines narrowed
+                        // beside a float are more lines in the same room, so only a
+                        // widow can be met by them; a paragraph that fits whole, or
+                        // whose orphans refuse, was not pushed by its widows.
+                        if ((y > 0) && ((page < Port.CellsLen(budget)) && (y < Port.CellsAt(budget, page)))) {
+                            int total = Blocklayout.BlLineCount(lines, para);
+                            int fits = Blocklayout.BlLinesFit(heights, Blocklayout.BlLineFirst(lines, para), Port.CellsAt(budget, page) - (y + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesBlockStart())), 0, total);
+                            if ((fits < total) && ((fits >= Blocklayout.BlBreakAt(brk, para, Blocklayout.BlOrphans())) && ((total - fits) < Blocklayout.BlBreakAt(brk, para, Blocklayout.BlWidows())))) {
+                                if (Adjoin.AfAt(facts, para, Adjoin.AfBfc()) == 0) {
+                                    pbfc = RdBfcOf(ix, facts, para);
+                                }
+                                Port.CellsDrop(rows, 0);
+                                RdParaBandsOn(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, page, y, pbfc, ix, rows);
+                                // Rows in paragraph (rank) order, as `rd-bands-merge` reads them.
+                                if ((RdBandsCount(rows) > 0) && (Boxtree.BxRank(boxes, para) > lastRank)) {
+                                    Port.CellsAppend(@out, rows, 0, Port.CellsLen(rows));
+                                    lastRank = Boxtree.BxRank(boxes, para);
+                                    got += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            c += 1;
+        }
+        return got;
+    }
     public static int RdWidowProbeBands(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells windows, Port.Cells shapes, Port.Cells shix, Port.Cells widths, Port.Cells fbudget, int ordinal, Port.Cells origins, Port.Cells room, Port.Cells probed, Port.Cells pins, Port.Cells read, Port.Cells read2, Port.Cells bands) {
         // ONLY AT A FIXPOINT: the round's own bands with its pins (a copy:
         // `rd-bands-merge` grows them) are the ones it read, so without the
@@ -7866,19 +7982,45 @@ internal static class Round {
         if ((RdBandsSame(merged, read) == 0) && (RdBandsSame(merged, read2) == 0)) {
             return 0;
         }
-        if (RdWidowProbes(frags, placed, lines, heights, model, brk, room, windows, probed, probes) == 0) {
+        Port.Cells push = Port.NewCells();
+        int nsplit = RdWidowProbes(frags, placed, lines, heights, model, brk, room, windows, probed, probes);
+        int npush = 0;
+        // D1994: the whole push's probe on the frame path only (`widths`
+        // is its frames' content widths): flow 0's page-local fit lays the
+        // paragraph against its page's floats where it is refused, and on
+        // the 1,608-render sweep the probe never changed a flow 0 byte, only
+        // spent its rounds.
+        if (Port.CellsLen(widths) > 0) {
+            npush = RdPushProbeRows(frags, placed, boxes, kids, facts, model, lines, heights, brk, windows, shapes, shix, room, probed, bands, push);
+        }
+        if ((nsplit == 0) && (npush == 0)) {
             return 0;
         }
         Port.Cells probeBands = Port.NewCells();
         int i = 0;
-        RdWidowProbeApply(placed, lines, heights, model, probes, windows);
-        RdFrameBandsX(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, shix, widths, fbudget, ordinal, origins, probeBands);
+        if (nsplit > 0) {
+            RdWidowProbeApply(placed, lines, heights, model, probes, windows);
+            RdFrameBandsX(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, shix, widths, fbudget, ordinal, origins, probeBands);
+        } else {
+            Port.CellsAppend(probeBands, bands, 0, Port.CellsLen(bands));
+        }
         while (Port.CellsLen(probed) < Boxtree.BxCount(boxes)) {
             Port.CellsPush(probed, 0);
         }
         while (i < (Port.CellsLen(probes) / 3)) {
             Port.CellsSet(probed, RdFpAt(placed, Port.CellsAt(probes, i * 3), RdFpBox()), 1);
             i += 1;
+        }
+        // D1994: and each whole push's rows beside the floats it left.
+        if (npush > 0) {
+            Port.Cells pmerged = Port.NewCells();
+            int r = 0;
+            while (r < RdBandsCount(push)) {
+                Port.CellsSet(probed, RdBandsAt(push, r, RdBandsPara()), 1);
+                r += 1;
+            }
+            RdBandsMerge(boxes, probeBands, push, pmerged);
+            Port.CellsSwap(probeBands, pmerged);
         }
         if (RdBandsSame(probeBands, bands) == 0) {
             Port.CellsSwap(bands, probeBands);
@@ -7986,14 +8128,194 @@ internal static class Round {
         }
         return 1;
     }
-    public static int RdBandsStepX(Port.Cells boxes, Port.Cells bands, Port.Cells hist, Port.Cells hix, Port.Cells pins, Port.Cells next, Port.Cells frameCycles, Port.Cells brk, Port.Cells relaxed) {
+    public static int RdRoundPages(Port.Cells placed, Port.Cells next, Port.Cells @out) {
+        Port.CellsDrop(@out, 0);
+        int n = RdFpCount(placed);
+        int nrows = RdBandsCount(next);
+        int np = 0;
+        int most = -1;
+        int q = 0;
+        while (q < n) {
+            if (RdFpAt(placed, q, RdFpPage()) >= np) {
+                np = RdFpAt(placed, q, RdFpPage()) + 1;
+            }
+            q += 1;
+        }
+        q = 0;
+        while (q < nrows) {
+            if (RdBandsAt(next, q, RdBandsPara()) > most) {
+                most = RdBandsAt(next, q, RdBandsPara());
+            }
+            q += 1;
+        }
+        Port.CellsPush(@out, np);
+        Port.CellsFill(@out, np * 2, 0);
+        Port.Cells span = Port.NewCells();
+        int ns = 0;
+        Port.CellsFill(span, (most + 1) * 2, -2);
+        q = 0;
+        while (q < nrows) {
+            int p = RdBandsAt(next, q, RdBandsPara());
+            if (p >= 0) {
+                Port.CellsSet(span, p * 2, -1);
+            }
+            q += 1;
+        }
+        q = 0;
+        while (q < n) {
+            int pg = RdFpAt(placed, q, RdFpPage());
+            int box = RdFpAt(placed, q, RdFpBox());
+            int at = 1 + (pg * 2);
+            if (pg >= 0) {
+                Port.CellsSet(@out, at, ((Port.CellsAt(@out, at) * 31) + ((((box * 7) + (RdFpAt(placed, q, RdFpInline()) * 3)) + RdFpAt(placed, q, RdFpBlock())) % 1000003)) % 1000003);
+                Port.CellsSet(@out, at + 1, ((Port.CellsAt(@out, at + 1) * 37) + ((((RdFpAt(placed, q, RdFpBlock()) % 99991) * 11) + (box + RdFpAt(placed, q, RdFpInline()))) % 999983)) % 999983);
+                if ((box >= 0) && (box <= most)) {
+                    if (Port.CellsAt(span, box * 2) >= -1) {
+                        if (Port.CellsAt(span, box * 2) == -1) {
+                            Port.CellsSet(span, box * 2, pg);
+                            ns += 1;
+                        }
+                        if (pg > Port.CellsAt(span, (box * 2) + 1)) {
+                            Port.CellsSet(span, (box * 2) + 1, pg);
+                        }
+                    }
+                }
+            }
+            q += 1;
+        }
+        Port.CellsPush(@out, ns);
+        q = 0;
+        while (q <= most) {
+            if (Port.CellsAt(span, q * 2) >= 0) {
+                Port.CellsPush(@out, q);
+                Port.CellsPush(@out, Port.CellsAt(span, q * 2));
+                Port.CellsPush(@out, Port.CellsAt(span, (q * 2) + 1));
+            }
+            q += 1;
+        }
+        return 0;
+    }
+    internal static int RdPhKeep(Port.Cells pages, int n, Port.Cells ph, Port.Cells phx) {
+        // Round `n`'s pages into the history, `phx` holding round r's
+        // offset at r - 1 (-1: not kept). A band history started again
+        // (`rd-bands-begin`) numbers its rounds from one again, so what
+        // the history held from round `n` on is dropped first.
+        if (Port.CellsLen(phx) > (n - 1)) {
+            int cut = -1;
+            int r = n - 1;
+            while ((cut < 0) && (r < Port.CellsLen(phx))) {
+                cut = Port.CellsAt(phx, r);
+                r += 1;
+            }
+            Port.CellsDrop(phx, n - 1);
+            if (cut >= 0) {
+                Port.CellsDrop(ph, cut);
+            }
+        }
+        while (Port.CellsLen(phx) < (n - 1)) {
+            Port.CellsPush(phx, -1);
+        }
+        if (Port.CellsLen(pages) == 0) {
+            Port.CellsPush(phx, -1);
+        } else {
+            Port.CellsPush(phx, Port.CellsLen(ph));
+            Port.CellsAppend(ph, pages, 0, Port.CellsLen(pages));
+        }
+        return 0;
+    }
+    internal static int RdPhAt(Port.Cells phx, int r) {
+        if ((r < 1) || (r > Port.CellsLen(phx))) {
+            return -1;
+        }
+        return Port.CellsAt(phx, r - 1);
+    }
+    internal static int RdPhSpan(Port.Cells ph, int off, int box, int field) {
+        // Paragraph `box`'s first (0) or last (1) page in the round at
+        // `off`, or -1. Its spans are in box order: a binary search.
+        int sat = 2 + (Port.CellsAt(ph, off) * 2);
+        int lo = 0;
+        int hi = Port.CellsAt(ph, off + (sat - 1));
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            int b = Port.CellsAt(ph, (off + sat) + (mid * 3));
+            if (b == box) {
+                return Port.CellsAt(ph, ((off + sat) + (mid * 3)) + (1 + field));
+            }
+            if (b < box) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return -1;
+    }
+    public static int RdPhApart(Port.Cells ph, Port.Cells phx, int found, int n, int a, int b) {
+        // 1 when some page after paragraph `a`'s last page and before `b`'s
+        // first is laid out the same in every round from `found` to `n`, or
+        // when a round's pages were not kept (D1916's answer); else 0.
+        int last = -1;
+        int first = -1;
+        int r = found;
+        while (r <= n) {
+            int off = RdPhAt(phx, r);
+            if (off < 0) {
+                return 1;
+            }
+            int la = RdPhSpan(ph, off, a, 1);
+            int fb = RdPhSpan(ph, off, b, 0);
+            if (la > last) {
+                last = la;
+            }
+            if ((fb >= 0) && ((first < 0) || (fb < first))) {
+                first = fb;
+            }
+            r += 1;
+        }
+        if ((last < 0) || (first < 0)) {
+            return 1;
+        }
+        int off0 = RdPhAt(phx, found);
+        int pg = last + 1;
+        while (pg < first) {
+            int same = 1;
+            int rr = found + 1;
+            if (pg >= Port.CellsAt(ph, off0)) {
+                same = 0;
+            }
+            while ((same == 1) && (rr <= n)) {
+                int off = RdPhAt(phx, rr);
+                if (pg >= Port.CellsAt(ph, off)) {
+                    same = 0;
+                } else if ((Port.CellsAt(ph, off + (1 + (pg * 2))) != Port.CellsAt(ph, off0 + (1 + (pg * 2)))) || (Port.CellsAt(ph, off + (2 + (pg * 2))) != Port.CellsAt(ph, off0 + (2 + (pg * 2))))) {
+                    same = 0;
+                }
+                rr += 1;
+            }
+            if (same == 1) {
+                return 1;
+            }
+            pg += 1;
+        }
+        return 0;
+    }
+    public static int RdBandsStepPages(Port.Cells boxes, Port.Cells bands, Port.Cells hist, Port.Cells hix, Port.Cells pins, Port.Cells next, Port.Cells frameCycles, Port.Cells brk, Port.Cells relaxed, Port.Cells placed, Port.Cells pages, Port.Cells ph, Port.Cells phx) {
         // `T(n+1)` into `next`, from the derived bands and the float pins.
         // An exact earlier repeat pins differing float rows and reports
         // the cycle's first round followed by the differing paragraphs.
+        // D1993: `placed` is the round's placements (none: D1916's rule);
+        // its pages go into `ph`/`phx` as round n's (`pages` is scratch).
         Port.CellsDrop(frameCycles, 0);
         RdBandsMerge(boxes, bands, pins, next);
+        Port.CellsDrop(pages, 0);
+        // Only where the next round reads bands: a cycle among no rows
+        // relaxes nothing, and a float-free document pays nothing.
+        if ((Port.CellsLen(placed) > 0) && (RdBandsCount(next) > 0)) {
+            RdRoundPages(placed, next, pages);
+        }
+        RdPhKeep(pages, RdBhRounds(hix), ph, phx);
         int n = RdBhRounds(hix);
         int relaxedIn = Port.CellsLen(relaxed);
+        int lastRelax = -1;
         int found = -1;
         int pinned = 0;
         int j = Port.CellsAt(hix, 0);
@@ -8097,9 +8419,17 @@ internal static class Round {
                             member = RdBhFloatsCover(union, roundRows);
                             rm += 1;
                         }
+                        // D1993: a later one only where a page between is the same
+                        // in every member (`rd-ph-apart`); else it waits, unpinned.
+                        if ((member == 0) && (lastRelax >= 0)) {
+                            if (RdPhApart(ph, phx, found, n, lastRelax, p) == 0) {
+                                member = 1;
+                            }
+                        }
                         if (member == 0) {
                             if (RdRelaxRule3(brk, p) == 1) {
                                 Port.CellsPush(relaxed, p);
+                                lastRelax = p;
                                 floatsDiffer = 0;
                             }
                         }
@@ -8145,6 +8475,11 @@ internal static class Round {
             c += 1;
         }
         return pinned;
+    }
+    public static int RdBandsStepX(Port.Cells boxes, Port.Cells bands, Port.Cells hist, Port.Cells hix, Port.Cells pins, Port.Cells next, Port.Cells frameCycles, Port.Cells brk, Port.Cells relaxed) {
+        // `rd-bands-step-pages` with no round's pages: every paragraph
+        // whose union is no member's is relaxed (D1916).
+        return RdBandsStepPages(boxes, bands, hist, hix, pins, next, frameCycles, brk, relaxed, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
     public static int RdBandsStep(Port.Cells boxes, Port.Cells bands, Port.Cells hist, Port.Cells hix, Port.Cells pins, Port.Cells next, Port.Cells frameCycles) {
         // `rd-bands-step-x` with no break arena: nothing is relaxed.
