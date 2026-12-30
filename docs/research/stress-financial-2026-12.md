@@ -1898,4 +1898,73 @@ past the 12 GB stop. Windowed, it holds about a tenth of that.
   is laid out lazily (BG2b) and is a different route. It was not part of
   ST44's request as D1959 put it, and was not run at this size.
 * Java and C# have no EW5. They take EW2's byte route for the shadow ledger as
-  for the light one (`bb bglazy`'s four-host `dsd` rows).
+  for the light one (`bb bglazy`'s four-host `dsd` rows). (D1970 ported EW5
+  to both, §21.)
+
+## 21. The 10,000-page ledger windowed on Java and C# (D1970, 2026-12-30)
+
+D1970 (eager-windows plan note §40) ported EW5's window loop to the Java and
+C# hosts. Both already had EW2's byte route. This section measures
+`financial.py --pages 10000` (10,724 pages, the light ledger at its default
+widths) on both hosts, three ways:
+
+* **route** is the default configuration, `Engine.renderTo` / `RenderTo`.
+  The ledger takes EW2's byte route there, as on Go and Rust (held pages, no
+  count pass, §20).
+* **loop** forces EW5's window loop over the resident document, at the
+  production window (`ewLoopRenderTo` / `EwLoopRenderTo` with `pages` 0, the
+  package-private oracle entry `bb eagerwin --loop` uses).
+* **whole** is `eager-window-pages` 1000000.
+
+The probes, the script and the raw lines are in [data/d1970](data/d1970/).
+Each probe streams its PDF into SHA-256 and runs one render at a time, under
+`/usr/bin/time -l`. CPU is user + sys, so Java's includes its GC threads.
+
+The live columns are measured differently on the two hosts, so they are not
+comparable with each other or with §20's:
+
+* **Java** (OpenJDK 25, `-Xmx24g`): the most heap
+  any collection left in use. Every 20 ms the probe reads each collector's
+  last-GC after-usage and sums the pools.
+* **C#** (.NET 10.0.400, `ConserveMemory` 7 as `kin/scripts/driver` sets it): the largest
+  `GCMemoryInfo.HeapSizeBytes`, sampled every 20 ms.
+
+The machine was loaded (load 18-63), so wall times are noisy.
+
+| Host | Route | Pages | CPU s | Wall s | Pages/CPU-s | Live MiB | Max RSS MiB | Windows | SHA-256 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| Java | route (EW2) | 10,724 | 334.2 | 453 | 32 | 451.8 | 2,117 | — | `6503765b8c22b98c` |
+| Java | loop (EW5) | 10,724 | 363.3 | 450 | 30 | 2,785.3 | 7,668 | 168 | `6503765b8c22b98c` |
+| Java | whole | 10,724 | 255.6 | 277 | 42 | 4,307.9 | 12,702 | — | `6503765b8c22b98c` |
+| C# | route (EW2) | 10,724 | 265.0 | 289 | 40 | 632.3 | 822 | — | `6503765b8c22b98c` |
+| C# | loop (EW5) | 10,724 | 317.3 | 444 | 34 | 3,153.9 | 3,074 | 168 | `6503765b8c22b98c` |
+| C# | whole | 10,724 | 199.6 | 228 | 54 | 4,691.0 | 5,216 | — | `6503765b8c22b98c` |
+
+**The same file.** All six renders write `6503765b8c22b98c…` (170,594,314
+bytes). That is the hash §15, §17 and §20 give for this request on Rust and
+Go, windowed and whole.
+
+**Windowed against whole.**
+
+* On the production route (EW2) the ledger holds about a tenth of the whole
+  render's live heap: 452 against 4,308 MiB on Java, 632 against 4,691 on C#.
+  Both cost about 1.3x the whole render's CPU. §20 has Rust at 304 against
+  3,516 MiB (1.39x CPU) and Go at 363 against 4,346 (1.45x).
+* Java's max RSS (2,117 against 12,702 MiB) is the heap the JVM chose to
+  grow to under `-Xmx24g`, not what it needed.
+
+**EW5's loop, forced onto the ledger, holds the resident document.**
+
+* The loop cut 168 windows, one per 64 pages (`pw-pages`), on both hosts,
+  and wrote the same file.
+* Its live peak is 2,785 MiB on Java and 3,154 MiB on C#, 65-67% of the
+  whole render's. That is the prepared resident document: its parse,
+  cascade and computed tables for 10,724 pages of rows, which every window
+  shares.
+* This is plan note §15's EW10 (the resident's preparation binds), seen
+  before on Go and Rust at 2,000 pages (ROADMAP EW5: Rust 667 MiB live
+  against 776 whole).
+* The ledger never takes this route in production, because EW2's bytes
+  admit it first. The row is here to size the loop on these hosts, not as a
+  route anyone runs.
+* The loop costs 1.4-1.6x the whole render's CPU.

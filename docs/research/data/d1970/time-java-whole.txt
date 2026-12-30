@@ -1,0 +1,3 @@
+      277.67 real       247.78 user         7.81 sys
+         13318733824  maximum resident set size
+                   0  average shared memory size

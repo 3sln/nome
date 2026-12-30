@@ -1,0 +1,6 @@
+java loop rc=0 wall=450 loop bytes=170594314 windows=168 sha256=6503765b8c22b98ce562ada86a79efa6c3c597c9e17fa09036125545d8f16b9d live_peak_mib=2785.3 load=26.15 27.29 27.25
+csharp loop rc=0 wall=444 loop bytes=170594314 windows=168 sha256=6503765b8c22b98ce562ada86a79efa6c3c597c9e17fa09036125545d8f16b9d live_peak_mib=3153.9 load=21.12 24.82 26.43
+java route rc=0 wall=453 route bytes=170594314 windows=-1 sha256=6503765b8c22b98ce562ada86a79efa6c3c597c9e17fa09036125545d8f16b9d live_peak_mib=451.8 load=63.32 37.90 30.69
+csharp route rc=0 wall=290 route bytes=170594314 windows=-1 sha256=6503765b8c22b98ce562ada86a79efa6c3c597c9e17fa09036125545d8f16b9d live_peak_mib=632.3 load=18.17 26.05 27.51
+java whole rc=0 wall=277 whole bytes=170594314 windows=-1 sha256=6503765b8c22b98ce562ada86a79efa6c3c597c9e17fa09036125545d8f16b9d live_peak_mib=4307.9 load=44.25 39.96 33.58
+csharp whole rc=0 wall=228 whole bytes=170594314 windows=-1 sha256=6503765b8c22b98ce562ada86a79efa6c3c597c9e17fa09036125545d8f16b9d live_peak_mib=4691.0 load=22.76 32.36 31.98

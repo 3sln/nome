@@ -5432,3 +5432,210 @@ the inventory ([summary](data/d1965/inventory-summary.json)) 1915 inputs, 0
 changed, against f385f1951 (none of them breaks a float and the lines beside
 it in a root with an end edge). Locally `bb unit` (1941 laws), `bb limits`,
 `bb footnote`, `bb api-diff`, the cheap sweep.
+
+## 40. EW5's window loop in the Java and C# hosts (D1970)
+
+Until D1970, Go and Rust windowed an eager document that EW5's census
+admitted over `eager-window-pages`, while Java and C# rendered it whole.
+They had EW2's byte route, but no census, window builder or loop.
+
+Now all four hosts window the same documents and decline the same ones.
+Each host's windowed file is the other hosts' file and its own whole render.
+
+### 40.1 What moved into kin, and what each host keeps
+
+**Into kin.** The hosts' reads that Go and Rust each wrote out by hand are
+now in `nome.eagerwin`, under "the hosts' reads". All four hosts call them,
+so Go and Rust lose their copies:
+
+* `ew-unescape` is Go's `ewUnescape`, exactly:
+  * an escape takes up to six hex digits and eats one space, tab or
+    newline after them;
+  * a surrogate, or a value past U+10FFFF, becomes U+FFFD;
+  * a backslash before any other byte is that byte;
+  * a backslash at the end stays.
+* `ew-sheet-forward` says whether a sheet names `pages` or `target-`, after
+  unescaping and ASCII folding.
+* `ew-hash-ref` says whether a value's first character after Unicode
+  White_Space is `#`.
+* `ew-element-bits` gives an element's census bits:
+  * link: an `href` or `xlink:href` that is a hash reference, on anything
+    but an HTML `a`;
+  * form: `input`, `select`, `textarea` or `button`;
+  * flow: `fieldset` or `legend`.
+* `ew-kind` is the cursor's source kind for the spine:
+  * 1, a row group whose units are all rows;
+  * 2, a block container;
+  * 0, anything else, or fewer than two units.
+
+Three `bb unit` laws pin these functions:
+
+* `test-the-hosts-reads-decode-escapes`;
+* `test-the-hosts-reads-a-hash-reference` (U+00A0, U+0085 and U+1680 as
+  white space; U+200B not);
+* `test-the-hosts-read-the-spine-kind` (the ledger fixture gives 1, a book
+  gives 2, and a non-row unit, one unit or no spine gives 0).
+
+**In each host.** The rest is host glue, the same shape as Go's
+`renderUnits` / `unitsWindows` / `unitsPlain` and Rust's `render_units`
+family:
+
+* In `Engine.java` and `Engine.cs`:
+  * `ewPrepare`: expansion, resolution, and the face-refill loop over the
+    media, viewport and display prefix;
+  * `unitsScreen`;
+  * `renderUnits`, which takes the held-pages route first unless the census
+    is forward, and runs again on `pl-held-refused`;
+  * `unitsLoop`, with the cursor (`pl-*`): grow, token mismatch, phases,
+    unit advance;
+  * `unitsPlain`.
+* In `Document`:
+  * the census (`ewCensus`): cuttable, pictures, groups, features, bits,
+    document flags;
+  * the window document builder (`ewWindow`), which shares the resident
+    document's attrs, text, sheets, inline styles, computed tables, faces,
+    images and profiles, and owns its renumbered nodes, slots, styles and
+    pdf maps.
+* The window state (`GenWindow`) gains, as on Go and Rust:
+  * `carry` (`mg-carry-open` / `mg-carry-commit`, D1899);
+  * `marks` and `mbytes`;
+  * `plain`, the count pass's merged body map (D1920);
+  * `fwd` and `fids` (`xp-fwd-*`, `pj-fwd-next`, EW8);
+  * `uni`.
+* The projection and the emitter pass these through.
+* The decline seam is a thread-local `ewDeclined` / `ewTakeDecline`, the
+  same as Go's `declineProbe` and Rust's `ew_take_decline`.
+* The oracle's entries `ewLoopRender` / `ewLoopRenderTo` (Java) and
+  `EwLoopRender` / `EwLoopRenderTo` (C#) are package-private (Java) and
+  internal (C#), so the public API is unchanged (`bb api-diff`).
+* A token mismatch throws `IllegalStateException` (Java) or
+  `InvalidOperationException` (C#), as Go's entry returns an error.
+* Production never throws from here. A decline renders whole.
+
+**A render the loop took now reports itself.** Every host's seam now also
+reports a render the loop took, as reason 0 with its window count as the
+detail. Before D1970 a host that never entered EW5 and rendered whole
+passed the oracle, because whole equals whole. Now `--loop` compares the
+routed render's `0:windows` with Go's. The `java-route` mutant (§40.3)
+shows the check catching that host.
+
+The `bglazy` refusal case `windowed` expects exactly this report.
+
+### 40.2 The oracle
+
+`bb eagerwin --loop` still runs Go's arm first (`ewslice.go`'s
+`loopMain`). That arm now writes, for every input:
+
+* the 1- and 2-page loops' windows;
+* each loop's decline and the routed render's decline (`ObserveDecline`,
+  through the gate-only `kin/scripts/ewprobe.go`);
+* its whole PDF.
+
+All of it goes into the list the other arms read.
+
+Rust (`ewloop.rs`), Java (`ewloop.java`) and C# (`ewloop.cs`) are built
+first, then run side by side, each as one thread. Each arm requires, on
+every input:
+
+* Go's windows at 1 and 2 pages;
+* Go's declines;
+* Go's whole bytes;
+* its own windowed PDF equal to its own `render`;
+* `render` at threshold 0 equal to the whole render.
+
+A missing JDK or `dotnet`, an arm that fails to build, or an arm that exits
+non-zero is a FAIL. `ewfuzz.py`'s six-field list still drives `ewloop.rs`;
+the decline and whole-render checks apply only to `--loop`'s ten fields.
+
+`bb bglazy` gains a four-host EW5 section. It covers four block documents
+(`div`, `footnotes`, `strings`, `target-toc`) and the 24-chapter bench book,
+each through every host's driver at `eager-window-pages` 0 and 1000000.
+Each host's windowed file must equal its whole file and the Go driver's.
+
+### 40.3 Mutants
+
+Each mutant was baked into the tree, run under `bb eagerwin --loop` with a
+filter, and restored. Each was confirmed applied before it ran.
+
+* **java-carry** (`Margin.mgCarryCommit` skipped in the Java loop): RED.
+  `block/strings` and `strings-sparse`: "the 1-page windows' PDF is not
+  render's" and the same for 2 pages, four FAILs.
+* **java-route** (`unitsScreen` always false, so Java never enters EW5):
+  RED. "the routed render declined 0:0, Go's 0:1" on both strings
+  documents. Only D1970's reason-0 report can catch this.
+* **csharp-fwd** (`Pageref.XpFwdWindow` skipped in the C# loop): RED.
+  `block/target-toc` at 1 and 2 pages, and threshold 0 not whole.
+* **csharp-plain** (`gw.plain` left empty after the count pass): SURVIVED
+  on the `glyph` inputs (`div-glyph`, `footnotes-glyphs`). `ef-plain-note`
+  reads `plain` only to find two windows that read two different entries for
+  one glyph. No `--loop` input has such a clash, so an empty map changes no
+  verdict. This is a fixture gap, not a C#-only one: the same mutant in Go or
+  Rust meets the same inputs. Left open (§40.5).
+
+Kin mutants (emitted, checked in gen, `bb unit`, restored with
+`git checkout`):
+
+* `ew-unescape` taking five hex digits: RED,
+  `test-the-hosts-reads-decode-escapes` in every language.
+* `ew-kind` answering 0 for a block container: RED,
+  `test-the-hosts-read-the-spine-kind`.
+
+### 40.4 Measured
+
+On `financial.py --pages 10000` (10,724 pages; stress-financial §21):
+
+| Host | Route | Live (MiB) | CPU (s) |
+|---|---|---:|---:|
+| Java | EW2 | 452 | 334 |
+| Java | whole | 4,308 | 256 |
+| C# | EW2 | 632 | 265 |
+| C# | whole | 4,691 | 200 |
+
+* Every render writes the same file, `6503765b…`.
+* EW5's loop forced onto the ledger cuts 168 windows. It holds 2,785 MiB
+  (Java) and 3,154 MiB (C#), because the prepared resident document is most
+  of the whole render (EW10).
+* On the small inputs, Java's `--loop` arm is the slowest of the four
+  (about 2x C#).
+
+### 40.5 Gates
+
+Run 52689775980, the tree after `19163155f` (`--inventory --base 5e3dc1b74
+--expect-identical`), passed:
+
+* `engine`, `unit`, `identity`, `limits`;
+* all eight `eagerwin:--loop` groups;
+* `eagerwin:--slice`, `--flows`;
+* `bglazy`, with its EW5 section 5 of 5;
+* `driver`, `hosts`, `embedders`.
+
+The loop groups cover 1,870 inputs. On every input each of the Go, Rust,
+Java and C# arms printed a line, and no arm printed a FAIL. Adding the two
+arms raised the group times: the longest group, `book-192`, took 2,816 s
+against 1,663 before (the job limit is 90 minutes), `ledger` 1,778 s and
+`book` 1,735 s.
+
+The inventory ([summary](data/d1970/inventory-summary.json)): all 1,915
+inputs byte-identical, and the four hosts agree.
+
+`eagerwin:--fuzz` FAILed in that run, because `ewloop.rs` refused
+`ewfuzz.py`'s six-field list. `c86235a9e` fixed it, and run 52693002891
+passed (150 seeds, 0 failures).
+
+Run 52693222826 (`bb ci reach`'s `bg-stream`, plus `wasm`, `capi`, `cli`
+and `pod` for the Rust host) passed.
+
+Locally all of these were green:
+
+* `bb unit` (1,948 laws);
+* `bb limits`, `bb api-diff`, `bb hosts`, `bb eagerwin`;
+* `bb eagerwin --loop strings`;
+* `bb eagerwin --fuzz --seeds 6`;
+* the cheap sweep: `seams`, `release-check`, `tables`, `gen
+  kin/hello.kin`, and `docs --lint` (green on a rerun).
+
+### 40.6 What is left
+
+* A `--loop` input whose windows read two entries for one glyph, so that
+  `plain` is load-bearing in the oracle (the csharp-plain survivor).
+* EW10 (the resident's preparation) applies to all four hosts now.
