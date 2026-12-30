@@ -180,9 +180,13 @@ public sealed class Projection {
             mode, geo, prog, pages, pictures, svg, bgBase, faces, uni, boxes, nodes, attrs, text,
             t, rows, baseurl, links, pin.Tags, output, rasterBudget, preferences, job, kids, pgen, gcx, state, pin.Plan, sizes, lens,
             win.st, win.index, win.sizes, win.sheets, win.xref, win.pics, win.seen, win.pairs, win.map,
-            Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), win.hs, win.links, win.lbytes, Nome.Port.NewCells(),
-            Nome.Port.NewCells(), Nome.Port.NewCells());
+            win.carry, win.marks, win.mbytes, win.hs, win.links, win.lbytes, win.plain,
+            win.fwd, win.fids);
     }
+
+    // The glyph pairs the projection's text pass wrote (EW5's plain-glyph
+    // verdict, D1898).
+    internal Nome.Port.Cells UniCells() { return uni; }
 
     internal void PrepareSVG(Nome.Engine e,Nome.Document d) {
         var paint=PaintInputsOf(e,d,0); var keys=Nome.Port.NewCells(); var pictures=d.EmissionPictures(e,keys,geo); var fspan=Nome.Port.NewCells(); var fdesc=d.FaceTable(fspan);

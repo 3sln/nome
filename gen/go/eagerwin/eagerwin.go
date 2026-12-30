@@ -1235,3 +1235,299 @@ func EwPageSides(lower []byte) int32 {
 	}
 	return 0
 }
+
+func ewHex(ch int32) int32 {
+	// A hex digit's value, -1 for any other byte.
+	if (ch >= 48) && (ch <= 57) {
+		return ch - 48
+	}
+	if (ch >= 97) && (ch <= 102) {
+		return ch - 87
+	}
+	if (ch >= 65) && (ch <= 70) {
+		return ch - 55
+	}
+	return -1
+}
+
+func ewPushCp(out *port.Bytes, cp int32) int32 {
+	// `cp` as UTF-8; a surrogate or a value past U+10FFFF is U+FFFD.
+	var c int32 = cp
+	if (c > 1114111) || ((c >= 55296) && (c <= 57343)) {
+		c = 65533
+	}
+	if c < 128 {
+		port.BytesPush(out, c)
+		return 1
+	}
+	if c < 2048 {
+		port.BytesPush(out, 192+(c/64))
+		port.BytesPush(out, 128+(c&63))
+		return 2
+	}
+	if c < 65536 {
+		port.BytesPush(out, 224+(c/4096))
+		port.BytesPush(out, 128+((c/64)&63))
+		port.BytesPush(out, 128+(c&63))
+		return 3
+	}
+	port.BytesPush(out, 240+(c/262144))
+	port.BytesPush(out, 128+((c/4096)&63))
+	port.BytesPush(out, 128+((c/64)&63))
+	port.BytesPush(out, 128+(c&63))
+	return 4
+}
+
+func EwUnescape(b []byte, out *port.Bytes) int32 {
+	// `b` with its CSS escapes decoded (css-syntax-3 4.3.7), as the
+	// census reads a computed value or a sheet: a backslash and up to six
+	// hex digits is that code point (U+FFFD for a surrogate or past
+	// U+10FFFF) and eats one space, tab or newline after it; a backslash
+	// and any other byte is that byte; a backslash that ends `b` stays.
+	var n int32 = port.BlobLen(b)
+	var i int32 = 0
+	for i < n {
+		var ch int32 = port.BlobU8(b, i)
+		if (ch != 92) || ((i + 1) >= n) {
+			port.BytesPush(out, ch)
+			i += 1
+		} else {
+			var j int32 = i + 1
+			var v int32 = 0
+			for (j < n) && (j < (i + 7)) && (ewHex(port.BlobU8(b, j)) >= 0) {
+				v = (v * 16) + ewHex(port.BlobU8(b, j))
+				j += 1
+			}
+			if j == (i + 1) {
+				port.BytesPush(out, port.BlobU8(b, j))
+				i = j + 1
+			} else {
+				ewPushCp(out, v)
+				if j < n {
+					var after int32 = port.BlobU8(b, j)
+					if (after == 32) || (after == 9) || (after == 10) {
+						j += 1
+					}
+				}
+				i = j
+			}
+		}
+	}
+	return port.BytesLen(out)
+}
+
+func ewFoldAt(b []byte, i int32, w0 int32, w1 int32, w2 int32, w3 int32, w4 int32, w5 int32, w6 int32, n int32) int32 {
+	// The first n (at most seven) of the lower-case bytes w0.. at i,
+	// `b` ASCII case folded.
+	if (i + n) > port.BlobLen(b) {
+		return 0
+	}
+	var k int32 = 0
+	var w int32 = 0
+	var lo int32 = 0
+	for k < n {
+		lo = port.BlobU8(b, i+k)
+		if (lo >= 65) && (lo <= 90) {
+			lo += 32
+		}
+		w = w6
+		if k == 0 {
+			w = w0
+		}
+		if k == 1 {
+			w = w1
+		}
+		if k == 2 {
+			w = w2
+		}
+		if k == 3 {
+			w = w3
+		}
+		if k == 4 {
+			w = w4
+		}
+		if k == 5 {
+			w = w5
+		}
+		if lo != w {
+			return 0
+		}
+		k += 1
+	}
+	return 1
+}
+
+func ewNamesForward(b []byte) int32 {
+	var n int32 = port.BlobLen(b)
+	var i int32 = 0
+	for i < n {
+		if ewFoldAt(b, i, 112, 97, 103, 101, 115, 0, 0, 5) == 1 {
+			return 1
+		}
+		if ewFoldAt(b, i, 116, 97, 114, 103, 101, 116, 45, 7) == 1 {
+			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
+func EwSheetForward(b []byte) int32 {
+	// 1 when style text (a sheet, a style attribute) could name a forward
+	// reference: `pages` or `target-` in it, its escapes decoded
+	// (`ew-unescape`), ASCII case folded. Where none does, the census
+	// reads no pseudo-element's `content` (D1897).
+	var slash int32 = 0
+	var i int32 = 0
+	var n int32 = port.BlobLen(b)
+	for i < n {
+		if port.BlobU8(b, i) == 92 {
+			slash = 1
+		}
+		i += 1
+	}
+	if slash == 0 {
+		return ewNamesForward(b)
+	}
+	var plain *port.Bytes = port.NewBytes()
+	EwUnescape(b, plain)
+	return ewNamesForward(port.BytesBlob(plain))
+}
+
+func ewSpaceLen(v []byte, i int32) int32 {
+	// The bytes of the Unicode White_Space character at i, 0 for none:
+	// U+0009-000D, U+0020, U+0085, U+00A0, U+1680, U+2000-200A, U+2028,
+	// U+2029, U+202F, U+205F, U+3000 (what Go's `strings.TrimSpace` and
+	// Rust's `trim` take).
+	var n int32 = port.BlobLen(v)
+	var c int32 = port.BlobU8(v, i)
+	var c1 int32 = -1
+	var c2 int32 = -1
+	if ((c >= 9) && (c <= 13)) || (c == 32) {
+		return 1
+	}
+	if (i + 1) < n {
+		c1 = port.BlobU8(v, i+1)
+	}
+	if (i + 2) < n {
+		c2 = port.BlobU8(v, i+2)
+	}
+	if (c == 194) && ((c1 == 133) || (c1 == 160)) {
+		return 2
+	}
+	if (c == 225) && (c1 == 154) && (c2 == 128) {
+		return 3
+	}
+	if (c == 226) && (c1 == 128) && (((c2 >= 128) && (c2 <= 138)) || (c2 == 168) || (c2 == 169) || (c2 == 175)) {
+		return 3
+	}
+	if (c == 226) && (c1 == 129) && (c2 == 159) {
+		return 3
+	}
+	if (c == 227) && (c1 == 128) && (c2 == 128) {
+		return 3
+	}
+	return 0
+}
+
+func EwHashRef(v []byte) int32 {
+	// 1 when an attribute value is a `#` reference: its first character
+	// after white space (`ew-space-len`) is `#`.
+	var n int32 = port.BlobLen(v)
+	var i int32 = 0
+	for i < n {
+		var s int32 = ewSpaceLen(v, i)
+		if s == 0 {
+			if port.BlobU8(v, i) == 35 {
+				return 1
+			}
+			return 0
+		}
+		i += s
+	}
+	return 0
+}
+
+func ewTagIs(t []byte, w0 int32, w1 int32, w2 int32, w3 int32, w4 int32, w5 int32, w6 int32, w7 int32, n int32) int32 {
+	// The tag name is exactly the n (at most eight) bytes w0..
+	if port.BlobLen(t) != n {
+		return 0
+	}
+	var k int32 = 0
+	var w int32 = 0
+	for k < n {
+		w = w7
+		if k == 0 {
+			w = w0
+		}
+		if k == 1 {
+			w = w1
+		}
+		if k == 2 {
+			w = w2
+		}
+		if k == 3 {
+			w = w3
+		}
+		if k == 4 {
+			w = w4
+		}
+		if k == 5 {
+			w = w5
+		}
+		if k == 6 {
+			w = w6
+		}
+		if port.BlobU8(t, k) != w {
+			return 0
+		}
+		k += 1
+	}
+	return 1
+}
+
+func EwElementBits(tag []byte, ns int32, href []byte, xhref []byte) int32 {
+	// The bits an element's name and references set: any `#` reference
+	// but an HTML `<a>`'s (`ns` 0; EW9, D1906, carries those) is
+	// `eb-link` -- an SVG `<use>`'s resolves against the whole document;
+	// a form control is `eb-form`; a fieldset or legend is `eb-flow`
+	// (D1897: the named-page flow's own difference).
+	var b int32 = 0
+	if (ewTagIs(tag, 97, 0, 0, 0, 0, 0, 0, 0, 1) == 0) || (ns != 0) {
+		if (EwHashRef(href) == 1) || (EwHashRef(xhref) == 1) {
+			b |= EbLink()
+		}
+	}
+	if (ewTagIs(tag, 105, 110, 112, 117, 116, 0, 0, 0, 5) == 1) || (ewTagIs(tag, 115, 101, 108, 101, 99, 116, 0, 0, 6) == 1) || (ewTagIs(tag, 116, 101, 120, 116, 97, 114, 101, 97, 8) == 1) || (ewTagIs(tag, 98, 117, 116, 116, 111, 110, 0, 0, 6) == 1) {
+		b |= EbForm()
+	}
+	if (ewTagIs(tag, 102, 105, 101, 108, 100, 115, 101, 116, 8) == 1) || (ewTagIs(tag, 108, 101, 103, 101, 110, 100, 0, 0, 6) == 1) {
+		b |= EbFlow()
+	}
+	return b
+}
+
+func EwKind(tree *port.Cells, units *port.Cells, spine int32, n int32) int32 {
+	unitsV := units.V
+	// The window cursor's source kind for the census's spine
+	// (`pl-open-units`, D1897): 1 a row group whose units are each a row,
+	// 2 a block container, 0 neither or fewer than two units.
+	if (spine < 0) || (n < 2) {
+		return 0
+	}
+	var cls int32 = EwAt(tree, spine, EwFClass())
+	if cls == EcGroup() {
+		var u int32 = 0
+		for u < n {
+			if EwAt(tree, unitsV[u*EwUnitStride()], EwFClass()) != EcRow() {
+				return 0
+			}
+			u += 1
+		}
+		return 1
+	}
+	if cls == EcBlock() {
+		return 2
+	}
+	return 0
+}

@@ -896,7 +896,8 @@ func eagerOracle() {
 	// did not walk, rendered whole with no reason anywhere; here two
 	// paragraphs and a 500 KB comment, which the census does not weigh) is 49; one whose
 	// census holds a reason (a form control in a unit: `er-structure`) is 48
-	// with that reason in the detail; a windowed one declines nothing.
+	// with that reason in the detail; a windowed one declines nothing and
+	// reports its windows (reason 0, D1970).
 	type refusal struct{ reason, detail int32 }
 	var got []refusal
 	nome.ObserveDecline(func(r, d int32) { got = append(got, refusal{r, d}) })
@@ -918,7 +919,7 @@ func eagerOracle() {
 			panic(fmt.Sprintf("eager refusal %s: %d vs %d bytes", c.name, len(pdf), len(whole)))
 		}
 		if c.reason == 0 {
-			if len(got) != 0 {
+			if len(got) != 1 || got[0].reason != 0 || got[0].detail < 1 {
 				panic(fmt.Sprintf("eager refusal %s: declined %v, want windowed", c.name, got))
 			}
 		} else if len(got) != 1 || got[0].reason != c.reason || (c.detail >= 0 && got[0].detail&c.detail == 0) {

@@ -1075,3 +1075,125 @@ func TestFeatureBitsFoldAsciiCase(t *testing.T) {
 	port.AssertEq(t, vb(props.PropContent(), port.TextBlob("Counter(page)"), 0), 0, "counter(page) is the page's own")
 	port.AssertEq(t, vb(props.PropColor(), port.TextBlob("Right"), 0), 0, "a property the census does not read")
 }
+
+func unescapedIs(src []byte, b0 int32, b1 int32, b2 int32, b3 int32, n int32) int32 {
+	// 1 when `ew-unescape` of src is exactly the n (at most four) bytes b0..
+	var out *port.Bytes = port.NewBytes()
+	eagerwin.EwUnescape(src, out)
+	if port.BytesLen(out) != n {
+		return 0
+	}
+	if (n > 0) && (port.BytesAt(out, 0) != b0) {
+		return 0
+	}
+	if (n > 1) && (port.BytesAt(out, 1) != b1) {
+		return 0
+	}
+	if (n > 2) && (port.BytesAt(out, 2) != b2) {
+		return 0
+	}
+	if (n > 3) && (port.BytesAt(out, 3) != b3) {
+		return 0
+	}
+	return 1
+}
+
+func spaced(b0 int32, b1 int32, b2 int32) int32 {
+	// `ew-hash-ref` of the bytes b0.. (the first -1 ends them) then `#x`.
+	var out *port.Bytes = port.NewBytes()
+	if b0 >= 0 {
+		port.BytesPush(out, b0)
+	}
+	if b1 >= 0 {
+		port.BytesPush(out, b1)
+	}
+	if b2 >= 0 {
+		port.BytesPush(out, b2)
+	}
+	port.BytesPush(out, 35)
+	port.BytesPush(out, 120)
+	return eagerwin.EwHashRef(port.BytesBlob(out))
+}
+
+func TestTheHostsReadsDecodeEscapes(t *testing.T) {
+	// css-syntax-3 4.3.7: a hex escape eats one white space after it
+	// (its own example: `\41 B` is `AB`); a non-hex escape is the
+	// character itself; a code point no scalar value names is U+FFFD.
+	port.AssertEq(t, unescapedIs(port.TextBlob("\\41 B"), 65, 66, 0, 0, 2), 1, "\\41 B is AB")
+	port.AssertEq(t, unescapedIs(port.TextBlob("\\41  B"), 65, 32, 66, 0, 3), 1, "only one space is eaten")
+	port.AssertEq(t, unescapedIs(port.TextBlob("\\41\tB"), 65, 66, 0, 0, 2), 1, "a tab is eaten")
+	port.AssertEq(t, unescapedIs(port.TextBlob("\\0041g"), 65, 103, 0, 0, 2), 1, "four hex digits, then g")
+	port.AssertEq(t, unescapedIs(port.TextBlob("\\0041B"), 208, 155, 0, 0, 2), 1, "B is a fifth hex digit: U+041B")
+	port.AssertEq(t, unescapedIs(port.TextBlob("\\00004142"), 65, 52, 50, 0, 3), 1, "at most six hex digits")
+	port.AssertEq(t, unescapedIs(port.TextBlob("\\gx"), 103, 120, 0, 0, 2), 1, "a non-hex escape is itself")
+	port.AssertEq(t, unescapedIs(port.TextBlob("\\1F600"), 240, 159, 152, 128, 4), 1, "U+1F600 as four bytes")
+	port.AssertEq(t, unescapedIs(port.TextBlob("\\e9"), 195, 169, 0, 0, 2), 1, "U+00E9 as two bytes")
+	port.AssertEq(t, unescapedIs(port.TextBlob("\\D800"), 239, 191, 189, 0, 3), 1, "a surrogate is U+FFFD")
+	port.AssertEq(t, unescapedIs(port.TextBlob("\\110000"), 239, 191, 189, 0, 3), 1, "past U+10FFFF is U+FFFD")
+	port.AssertEq(t, unescapedIs(port.TextBlob("a\\"), 97, 92, 0, 0, 2), 1, "a final backslash stays")
+	port.AssertEq(t, eagerwin.EwSheetForward(port.TextBlob("content: counter(PAGES)")), 1, "pages, case folded")
+	port.AssertEq(t, eagerwin.EwSheetForward(port.TextBlob("content: Target-Text(attr(href))")), 1, "target-")
+	port.AssertEq(t, eagerwin.EwSheetForward(port.TextBlob("content: counter(page)")), 0, "page is not pages")
+	port.AssertEq(t, eagerwin.EwSheetForward(port.TextBlob("content: target(x)")), 0, "target without its hyphen")
+	port.AssertEq(t, eagerwin.EwSheetForward(port.TextBlob("\\70 ages")), 1, "an escaped p")
+	port.AssertEq(t, eagerwin.EwSheetForward(port.TextBlob("\\70  ages")), 0, "two spaces leave one")
+	port.AssertEq(t, eagerwin.EwSheetForward(port.TextBlob("pa\\ges")), 1, "a non-hex escape")
+	port.AssertEq(t, eagerwin.EwSheetForward(port.TextBlob("pag\\es")), 0, "e is a hex digit: U+000E, then s")
+	port.AssertEq(t, eagerwin.EwSheetForward(port.TextBlob("\\74 arget-counter(x, page)")), 1, "an escaped t")
+}
+
+func TestTheHostsReadsAHashReference(t *testing.T) {
+	// The first character after Unicode White_Space is `#`.
+	port.AssertEq(t, eagerwin.EwHashRef(port.TextBlob("#x")), 1, "#x")
+	port.AssertEq(t, eagerwin.EwHashRef(port.TextBlob(" \t\n#x")), 1, "ASCII white space first")
+	port.AssertEq(t, eagerwin.EwHashRef(port.TextBlob("x#y")), 0, "a # inside")
+	port.AssertEq(t, eagerwin.EwHashRef(port.TextBlob("")), 0, "no value")
+	port.AssertEq(t, eagerwin.EwHashRef(port.TextBlob("   ")), 0, "white space only")
+	port.AssertEq(t, spaced(194, 160, -1), 1, "U+00A0 is White_Space")
+	port.AssertEq(t, spaced(194, 133, -1), 1, "U+0085 is White_Space")
+	port.AssertEq(t, spaced(225, 154, 128), 1, "U+1680 is White_Space")
+	port.AssertEq(t, spaced(226, 128, 138), 1, "U+200A is White_Space")
+	port.AssertEq(t, spaced(226, 128, 139), 0, "U+200B (zero width space) is not")
+	port.AssertEq(t, spaced(226, 128, 175), 1, "U+202F is White_Space")
+	port.AssertEq(t, spaced(226, 129, 159), 1, "U+205F is White_Space")
+	port.AssertEq(t, spaced(227, 128, 128), 1, "U+3000 is White_Space")
+	port.AssertEq(t, spaced(194, 161, -1), 0, "U+00A1 is not")
+	port.AssertEq(t, eagerwin.EwElementBits(port.TextBlob("a"), 0, port.TextBlob("#n"), port.TextBlob("")), 0, "an HTML a's # link is carried")
+	port.AssertEq(t, eagerwin.EwElementBits(port.TextBlob("a"), 2, port.TextBlob("#n"), port.TextBlob("")), eagerwin.EbLink(), "an SVG a's is not")
+	port.AssertEq(t, eagerwin.EwElementBits(port.TextBlob("use"), 2, port.TextBlob(""), port.TextBlob(" #s")), eagerwin.EbLink(), "a use's xlink:href")
+	port.AssertEq(t, eagerwin.EwElementBits(port.TextBlob("a"), 0, port.TextBlob("https://x/#n"), port.TextBlob("")), 0, "not a # reference")
+	port.AssertEq(t, eagerwin.EwElementBits(port.TextBlob("textarea"), 0, port.TextBlob(""), port.TextBlob("")), eagerwin.EbForm(), "textarea")
+	port.AssertEq(t, eagerwin.EwElementBits(port.TextBlob("button"), 0, port.TextBlob(""), port.TextBlob("")), eagerwin.EbForm(), "button")
+	port.AssertEq(t, eagerwin.EwElementBits(port.TextBlob("inputs"), 0, port.TextBlob(""), port.TextBlob("")), 0, "inputs is no control")
+	port.AssertEq(t, eagerwin.EwElementBits(port.TextBlob("INPUT"), 0, port.TextBlob(""), port.TextBlob("")), 0, "the name compared exactly")
+	port.AssertEq(t, eagerwin.EwElementBits(port.TextBlob("fieldset"), 0, port.TextBlob(""), port.TextBlob("")), eagerwin.EbFlow(), "fieldset")
+	port.AssertEq(t, eagerwin.EwElementBits(port.TextBlob("legend"), 0, port.TextBlob("#l"), port.TextBlob("")), eagerwin.EbFlow()+eagerwin.EbLink(), "legend, and its # reference")
+}
+
+func TestTheHostsReadTheSpineKind(t *testing.T) {
+	// A ledger's tbody of rows is kind 1, a book's body kind 2; a unit
+	// that does not start at a row, or fewer than two units, kind 0.
+	var tt *port.Cells = port.NewCells()
+	var sums *port.Cells = port.NewCells()
+	var units *port.Cells = port.NewCells()
+	var skel *port.Cells = port.NewCells()
+	var res *port.Cells = port.NewCells()
+	ledger(tt, 40)
+	var s int32 = census(tt, sums, units, skel, res, 0, 100000, 2)
+	var n int32 = port.CellsLen(units) / eagerwin.EwUnitStride()
+	port.AssertEq(t, eagerwin.EwKind(tt, units, s, n), 1, "a ledger's rows")
+	port.AssertEq(t, eagerwin.EwKind(tt, units, s, 1), 0, "one unit is no cut")
+	port.AssertEq(t, eagerwin.EwKind(tt, units, -1, n), 0, "no spine")
+	var u1 int32 = port.CellsAt(units, eagerwin.EwUnitStride())
+	port.CellsSet(units, eagerwin.EwUnitStride(), u1+1)
+	port.AssertEq(t, eagerwin.EwKind(tt, units, s, n), 0, "a unit starting at a cell")
+	port.CellsSet(units, eagerwin.EwUnitStride(), u1)
+	var bt *port.Cells = port.NewCells()
+	var bsums *port.Cells = port.NewCells()
+	var bunits *port.Cells = port.NewCells()
+	var bskel *port.Cells = port.NewCells()
+	var bres *port.Cells = port.NewCells()
+	book(bt, 30, -1, 0)
+	var bs int32 = census(bt, bsums, bunits, bskel, bres, 0, 100000, 2)
+	port.AssertEq(t, eagerwin.EwKind(bt, bunits, bs, port.CellsLen(bunits)/eagerwin.EwUnitStride()), 2, "a book's body")
+}

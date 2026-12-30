@@ -1048,4 +1048,124 @@ public static class Eagerwintest {
         Port.AssertEq(Vb(Props.PropContent(), Port.TextBlob("Counter(page)"), 0), 0, "counter(page) is the page's own");
         Port.AssertEq(Vb(Props.PropColor(), Port.TextBlob("Right"), 0), 0, "a property the census does not read");
     }
+    internal static int UnescapedIs(byte[] src, int b0, int b1, int b2, int b3, int n) {
+        // 1 when `ew-unescape` of src is exactly the n (at most four) bytes b0..
+        Port.Bytes @out = Port.NewBytes();
+        Eagerwin.EwUnescape(src, @out);
+        if (Port.BytesLen(@out) != n) {
+            return 0;
+        }
+        if ((n > 0) && (Port.BytesAt(@out, 0) != b0)) {
+            return 0;
+        }
+        if ((n > 1) && (Port.BytesAt(@out, 1) != b1)) {
+            return 0;
+        }
+        if ((n > 2) && (Port.BytesAt(@out, 2) != b2)) {
+            return 0;
+        }
+        if ((n > 3) && (Port.BytesAt(@out, 3) != b3)) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int Spaced(int b0, int b1, int b2) {
+        // `ew-hash-ref` of the bytes b0.. (the first -1 ends them) then `#x`.
+        Port.Bytes @out = Port.NewBytes();
+        if (b0 >= 0) {
+            Port.BytesPush(@out, b0);
+        }
+        if (b1 >= 0) {
+            Port.BytesPush(@out, b1);
+        }
+        if (b2 >= 0) {
+            Port.BytesPush(@out, b2);
+        }
+        Port.BytesPush(@out, 35);
+        Port.BytesPush(@out, 120);
+        return Eagerwin.EwHashRef(Port.BytesBlob(@out));
+    }
+    [Xunit.Fact]
+    public static void TestTheHostsReadsDecodeEscapes() {
+        // css-syntax-3 4.3.7: a hex escape eats one white space after it
+        // (its own example: `\41 B` is `AB`); a non-hex escape is the
+        // character itself; a code point no scalar value names is U+FFFD.
+        Port.AssertEq(UnescapedIs(Port.TextBlob("\\41 B"), 65, 66, 0, 0, 2), 1, "\\41 B is AB");
+        Port.AssertEq(UnescapedIs(Port.TextBlob("\\41  B"), 65, 32, 66, 0, 3), 1, "only one space is eaten");
+        Port.AssertEq(UnescapedIs(Port.TextBlob("\\41\tB"), 65, 66, 0, 0, 2), 1, "a tab is eaten");
+        Port.AssertEq(UnescapedIs(Port.TextBlob("\\0041g"), 65, 103, 0, 0, 2), 1, "four hex digits, then g");
+        Port.AssertEq(UnescapedIs(Port.TextBlob("\\0041B"), 208, 155, 0, 0, 2), 1, "B is a fifth hex digit: U+041B");
+        Port.AssertEq(UnescapedIs(Port.TextBlob("\\00004142"), 65, 52, 50, 0, 3), 1, "at most six hex digits");
+        Port.AssertEq(UnescapedIs(Port.TextBlob("\\gx"), 103, 120, 0, 0, 2), 1, "a non-hex escape is itself");
+        Port.AssertEq(UnescapedIs(Port.TextBlob("\\1F600"), 240, 159, 152, 128, 4), 1, "U+1F600 as four bytes");
+        Port.AssertEq(UnescapedIs(Port.TextBlob("\\e9"), 195, 169, 0, 0, 2), 1, "U+00E9 as two bytes");
+        Port.AssertEq(UnescapedIs(Port.TextBlob("\\D800"), 239, 191, 189, 0, 3), 1, "a surrogate is U+FFFD");
+        Port.AssertEq(UnescapedIs(Port.TextBlob("\\110000"), 239, 191, 189, 0, 3), 1, "past U+10FFFF is U+FFFD");
+        Port.AssertEq(UnescapedIs(Port.TextBlob("a\\"), 97, 92, 0, 0, 2), 1, "a final backslash stays");
+        Port.AssertEq(Eagerwin.EwSheetForward(Port.TextBlob("content: counter(PAGES)")), 1, "pages, case folded");
+        Port.AssertEq(Eagerwin.EwSheetForward(Port.TextBlob("content: Target-Text(attr(href))")), 1, "target-");
+        Port.AssertEq(Eagerwin.EwSheetForward(Port.TextBlob("content: counter(page)")), 0, "page is not pages");
+        Port.AssertEq(Eagerwin.EwSheetForward(Port.TextBlob("content: target(x)")), 0, "target without its hyphen");
+        Port.AssertEq(Eagerwin.EwSheetForward(Port.TextBlob("\\70 ages")), 1, "an escaped p");
+        Port.AssertEq(Eagerwin.EwSheetForward(Port.TextBlob("\\70  ages")), 0, "two spaces leave one");
+        Port.AssertEq(Eagerwin.EwSheetForward(Port.TextBlob("pa\\ges")), 1, "a non-hex escape");
+        Port.AssertEq(Eagerwin.EwSheetForward(Port.TextBlob("pag\\es")), 0, "e is a hex digit: U+000E, then s");
+        Port.AssertEq(Eagerwin.EwSheetForward(Port.TextBlob("\\74 arget-counter(x, page)")), 1, "an escaped t");
+    }
+    [Xunit.Fact]
+    public static void TestTheHostsReadsAHashReference() {
+        // The first character after Unicode White_Space is `#`.
+        Port.AssertEq(Eagerwin.EwHashRef(Port.TextBlob("#x")), 1, "#x");
+        Port.AssertEq(Eagerwin.EwHashRef(Port.TextBlob(" \t\n#x")), 1, "ASCII white space first");
+        Port.AssertEq(Eagerwin.EwHashRef(Port.TextBlob("x#y")), 0, "a # inside");
+        Port.AssertEq(Eagerwin.EwHashRef(Port.TextBlob("")), 0, "no value");
+        Port.AssertEq(Eagerwin.EwHashRef(Port.TextBlob("   ")), 0, "white space only");
+        Port.AssertEq(Spaced(194, 160, -1), 1, "U+00A0 is White_Space");
+        Port.AssertEq(Spaced(194, 133, -1), 1, "U+0085 is White_Space");
+        Port.AssertEq(Spaced(225, 154, 128), 1, "U+1680 is White_Space");
+        Port.AssertEq(Spaced(226, 128, 138), 1, "U+200A is White_Space");
+        Port.AssertEq(Spaced(226, 128, 139), 0, "U+200B (zero width space) is not");
+        Port.AssertEq(Spaced(226, 128, 175), 1, "U+202F is White_Space");
+        Port.AssertEq(Spaced(226, 129, 159), 1, "U+205F is White_Space");
+        Port.AssertEq(Spaced(227, 128, 128), 1, "U+3000 is White_Space");
+        Port.AssertEq(Spaced(194, 161, -1), 0, "U+00A1 is not");
+        Port.AssertEq(Eagerwin.EwElementBits(Port.TextBlob("a"), 0, Port.TextBlob("#n"), Port.TextBlob("")), 0, "an HTML a's # link is carried");
+        Port.AssertEq(Eagerwin.EwElementBits(Port.TextBlob("a"), 2, Port.TextBlob("#n"), Port.TextBlob("")), Eagerwin.EbLink(), "an SVG a's is not");
+        Port.AssertEq(Eagerwin.EwElementBits(Port.TextBlob("use"), 2, Port.TextBlob(""), Port.TextBlob(" #s")), Eagerwin.EbLink(), "a use's xlink:href");
+        Port.AssertEq(Eagerwin.EwElementBits(Port.TextBlob("a"), 0, Port.TextBlob("https://x/#n"), Port.TextBlob("")), 0, "not a # reference");
+        Port.AssertEq(Eagerwin.EwElementBits(Port.TextBlob("textarea"), 0, Port.TextBlob(""), Port.TextBlob("")), Eagerwin.EbForm(), "textarea");
+        Port.AssertEq(Eagerwin.EwElementBits(Port.TextBlob("button"), 0, Port.TextBlob(""), Port.TextBlob("")), Eagerwin.EbForm(), "button");
+        Port.AssertEq(Eagerwin.EwElementBits(Port.TextBlob("inputs"), 0, Port.TextBlob(""), Port.TextBlob("")), 0, "inputs is no control");
+        Port.AssertEq(Eagerwin.EwElementBits(Port.TextBlob("INPUT"), 0, Port.TextBlob(""), Port.TextBlob("")), 0, "the name compared exactly");
+        Port.AssertEq(Eagerwin.EwElementBits(Port.TextBlob("fieldset"), 0, Port.TextBlob(""), Port.TextBlob("")), Eagerwin.EbFlow(), "fieldset");
+        Port.AssertEq(Eagerwin.EwElementBits(Port.TextBlob("legend"), 0, Port.TextBlob("#l"), Port.TextBlob("")), Eagerwin.EbFlow() + Eagerwin.EbLink(), "legend, and its # reference");
+    }
+    [Xunit.Fact]
+    public static void TestTheHostsReadTheSpineKind() {
+        // A ledger's tbody of rows is kind 1, a book's body kind 2; a unit
+        // that does not start at a row, or fewer than two units, kind 0.
+        Port.Cells tt = Port.NewCells();
+        Port.Cells sums = Port.NewCells();
+        Port.Cells units = Port.NewCells();
+        Port.Cells skel = Port.NewCells();
+        Port.Cells res = Port.NewCells();
+        Ledger(tt, 40);
+        int s = Census(tt, sums, units, skel, res, 0, 100000, 2);
+        int n = Port.CellsLen(units) / Eagerwin.EwUnitStride();
+        Port.AssertEq(Eagerwin.EwKind(tt, units, s, n), 1, "a ledger's rows");
+        Port.AssertEq(Eagerwin.EwKind(tt, units, s, 1), 0, "one unit is no cut");
+        Port.AssertEq(Eagerwin.EwKind(tt, units, -1, n), 0, "no spine");
+        int u1 = Port.CellsAt(units, Eagerwin.EwUnitStride());
+        Port.CellsSet(units, Eagerwin.EwUnitStride(), u1 + 1);
+        Port.AssertEq(Eagerwin.EwKind(tt, units, s, n), 0, "a unit starting at a cell");
+        Port.CellsSet(units, Eagerwin.EwUnitStride(), u1);
+        Port.Cells bt = Port.NewCells();
+        Port.Cells bsums = Port.NewCells();
+        Port.Cells bunits = Port.NewCells();
+        Port.Cells bskel = Port.NewCells();
+        Port.Cells bres = Port.NewCells();
+        Book(bt, 30, -1, 0);
+        int bs = Census(bt, bsums, bunits, bskel, bres, 0, 100000, 2);
+        Port.AssertEq(Eagerwin.EwKind(bt, bunits, bs, Port.CellsLen(bunits) / Eagerwin.EwUnitStride()), 2, "a book's body");
+    }
 }

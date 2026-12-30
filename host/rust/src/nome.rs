@@ -1731,8 +1731,9 @@ impl EagerReport {
 
 thread_local! {
     /// D1962: the last eager window decline on this thread, (reason, detail)
-    /// as the Go host's `declineProbe` sees it; (0, 0) when none. A test
-    /// seam (`ew_take_decline`); the render itself goes on whole.
+    /// as the Go host's `declineProbe` sees it, or (0, windows) for a render
+    /// EW5's loop took (D1970); (0, 0) when none. A test seam
+    /// (`ew_take_decline`); a declined render goes on whole.
     static EW_DECLINE: std::cell::Cell<(i32, i32)> = const { std::cell::Cell::new((0, 0)) };
 }
 
@@ -7450,20 +7451,15 @@ impl Document {
     }
 
     /// Whether any author or user sheet, or a style attribute, could name a
-    /// forward reference (see the Go host's `ewForwardText`): `pages` or
-    /// `target-` in its text, its CSS escapes decoded, without case.
+    /// forward reference (`ew-sheet-forward`, kin's since D1970; see the Go
+    /// host's `ewForwardText`).
     fn ew_forward_text(&mut self, e: &Engine) -> bool {
-        fn has(b: &[u8]) -> bool {
-            let d;
-            let b = if b.contains(&b'\\') { d = ew_unescape(b); &d[..] } else { b };
-            let l = b.to_ascii_lowercase();
-            l.windows(5).any(|w| w == b"pages") || l.windows(7).any(|w| w == b"target-")
-        }
-        if self.sheets.iter().any(|s| has(&s.src)) { return true; }
-        if e.cfg.sheets.iter().any(|(css, _)| has(css.as_bytes())) { return true; }
+        use crate::nome::eagerwin::ew_sheet_forward;
+        if self.sheets.iter().any(|s| ew_sheet_forward(&s.src) == 1) { return true; }
+        if e.cfg.sheets.iter().any(|(css, _)| ew_sheet_forward(css.as_bytes()) == 1) { return true; }
         for el in self.elements() {
             let v = self.attr(el, "style");
-            if !v.is_empty() && has(v.as_bytes()) { return true; }
+            if !v.is_empty() && ew_sheet_forward(v.as_bytes()) == 1 { return true; }
         }
         false
     }
@@ -7490,7 +7486,7 @@ impl Document {
                 content.push_str(&self.pseudo_value(e, el, ps, "content"));
             }
             // A function name's escapes decoded (D1940, see the Go host).
-            let cb = if content.contains('\\') { ew_unescape(content.as_bytes()) } else { content.into_bytes() };
+            let cb = ew_plain(content.into_bytes());
             let cr = rows.iter().find(|(n, _)| *n == "content").map(|&(_, r)| r).unwrap_or(i32::MIN);
             b |= ew::ew_value_bits(cr, &cb, 0, cb.len() as i32, root);
             // D1948: a footnote's call or marker naming a page reference, read
@@ -7499,14 +7495,14 @@ impl Document {
                 let mut note = self.pseudo_value(e, el, "footnote-call", "content");
                 note.push(' ');
                 note.push_str(&self.pseudo_value(e, el, "footnote-marker", "content"));
-                let nb = if note.contains('\\') { ew_unescape(note.as_bytes()) } else { note.into_bytes() };
+                let nb = ew_plain(note.into_bytes());
                 b |= ew::ew_note_content_bits(&nb, 0, nb.len() as i32);
             }
             // EW8 (D1946): and the element's bookmark label (see the Go host).
             let lr = rows.iter().find(|(n, _)| *n == "bookmark-label").map(|&(_, r)| r).unwrap_or(i32::MIN);
             if lr != i32::MIN {
                 let lv = self.value_row(el, lr);
-                let lb = if lv.contains('\\') { ew_unescape(lv.as_bytes()) } else { lv.into_bytes() };
+                let lb = ew_plain(lv.into_bytes());
                 b |= ew::ew_value_bits(lr, &lb, 0, lb.len() as i32, root);
             }
         }
@@ -7516,14 +7512,12 @@ impl Document {
         // the whole document, which a window document is not, and an SVG
         // `<a>`'s is in a picture no windowed render has yet drawn as the
         // whole does (D1906): both stay one.
+        // A form control and a fieldset or legend are reasons too; which
+        // bits a name and its references set is kin's (`ew-element-bits`,
+        // D1970).
         let ns = dom::node_at(&mut self.nodes, el, dom::nf_ns());
-        if self.tag_name(el) != "a" || ns != 0 {
-            for a in ["href", "xlink:href"] {
-                if self.attr(el, a).trim().starts_with('#') { b |= ew::eb_link(); }
-            }
-        }
-        if matches!(self.tag_name(el).as_str(), "input" | "select" | "textarea" | "button") { b |= ew::eb_form(); }
-        if matches!(self.tag_name(el).as_str(), "fieldset" | "legend") { b |= ew::eb_flow(); }
+        let (tag, href, xhref) = (self.tag_name(el), self.attr(el, "href"), self.attr(el, "xlink:href"));
+        b |= ew::ew_element_bits(tag.as_bytes(), ns, href.as_bytes(), xhref.as_bytes());
         b
     }
 
@@ -7568,25 +7562,12 @@ const EW_PROPS: [&str; 17] = ["position", "transform", "float", "float-reference
     "content", "container-type", "page", "break-before", "break-after", "column-count", "column-width",
     "max-lines", "continue", "margin-top", "overflow-x", "overflow-y", "float-defer"];
 
-/// CSS escapes decoded (css-syntax-3 4.3.7): up to six hex digits and one
-/// white space after them, or the next character itself.
-fn ew_unescape(b: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] != b'\\' || i + 1 >= b.len() { out.push(b[i]); i += 1; continue; }
-        let (mut j, mut v) = (i + 1, 0u32);
-        while j < b.len() && j < i + 7 && b[j].is_ascii_hexdigit() {
-            v = v * 16 + (b[j] as char).to_digit(16).unwrap();
-            j += 1;
-        }
-        if j == i + 1 { out.push(b[j]); i = j + 1; continue; }
-        let c = char::from_u32(v).unwrap_or('\u{FFFD}');
-        let mut buf = [0u8; 4];
-        out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
-        if j < b.len() && matches!(b[j], b' ' | b'\t' | b'\n') { j += 1; }
-        i = j;
-    }
+/// `b` with its CSS escapes decoded (`ew-unescape`, D1970), `b` itself where
+/// it holds no backslash.
+fn ew_plain(b: Vec<u8>) -> Vec<u8> {
+    if !b.contains(&b'\\') { return b; }
+    let mut out = Vec::new();
+    crate::nome::eagerwin::ew_unescape(&b, &mut out);
     out
 }
 
@@ -7615,17 +7596,7 @@ impl Engine {
         }
         let (mut tree, mut ids, mut units, mut res, spine, n, forward) = d.ew_census(self);
         let stride = ew::ew_unit_stride();
-        let kind = if spine < 0 || n < 2 { 0 } else {
-            let class = ew::ew_at(&mut tree, spine, ew::ew_f_class());
-            if class == ew::ec_group() {
-                let mut rows = true;
-                for u in 0..n {
-                    let first = port::cells_at(&units, u * stride);
-                    if ew::ew_at(&mut tree, first, ew::ew_f_class()) != ew::ec_row() { rows = false; }
-                }
-                if rows { 1 } else { 0 }
-            } else if class == ew::ec_block() { 2 } else { 0 }
-        };
+        let kind = ew::ew_kind(&mut tree, &mut units, spine, n);
         // D1962: a refusal names its reason (see the Go host's `renderUnits`).
         let why = crate::nome::pull::pl_units_why(1, kind, &mut res, if force { 1 } else { 0 });
         if why != 0 {
@@ -7646,7 +7617,11 @@ impl Engine {
         let routes: &[bool] = if forward { &[false] } else { &[true, false] };
         for &held in routes {
             let (ok, windows, again) = self.units_windows(w, streamed, &mut d, &mut idx, &ids, &units, n, kind, pages, spine_node, m, held, forward);
-            if !again { return (ok, windows, None); }
+            if !again {
+                // D1970: and a render the loop took, as (0, its windows).
+                if ok { ew_declined(0, windows); }
+                return (ok, windows, None);
+            }
         }
         (false, 0, None)
     }

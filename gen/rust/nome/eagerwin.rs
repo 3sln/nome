@@ -1117,3 +1117,287 @@ pub fn ew_page_sides(lower: &[u8]) -> i32 {
     }
     return 0;
 }
+pub(crate) fn ew_hex(ch: i32) -> i32 {
+    // A hex digit's value, -1 for any other byte.
+    if (ch >= 48) && (ch <= 57) {
+        return ch - 48;
+    }
+    if (ch >= 97) && (ch <= 102) {
+        return ch - 87;
+    }
+    if (ch >= 65) && (ch <= 70) {
+        return ch - 55;
+    }
+    return -1;
+}
+pub(crate) fn ew_push_cp(mut out: &mut Vec<u8>, cp: i32) -> i32 {
+    // `cp` as UTF-8; a surrogate or a value past U+10FFFF is U+FFFD.
+    let mut c: i32 = cp;
+    if (c > 1114111) || ((c >= 55296) && (c <= 57343)) {
+        c = 65533;
+    }
+    if c < 128 {
+        crate::port::bytes_push(out, c);
+        return 1;
+    }
+    if c < 2048 {
+        crate::port::bytes_push(out, 192 + (c / 64));
+        crate::port::bytes_push(out, 128 + (c & 63));
+        return 2;
+    }
+    if c < 65536 {
+        crate::port::bytes_push(out, 224 + (c / 4096));
+        crate::port::bytes_push(out, 128 + ((c / 64) & 63));
+        crate::port::bytes_push(out, 128 + (c & 63));
+        return 3;
+    }
+    crate::port::bytes_push(out, 240 + (c / 262144));
+    crate::port::bytes_push(out, 128 + ((c / 4096) & 63));
+    crate::port::bytes_push(out, 128 + ((c / 64) & 63));
+    crate::port::bytes_push(out, 128 + (c & 63));
+    return 4;
+}
+pub fn ew_unescape(b: &[u8], mut out: &mut Vec<u8>) -> i32 {
+    // `b` with its CSS escapes decoded (css-syntax-3 4.3.7), as the
+    // census reads a computed value or a sheet: a backslash and up to six
+    // hex digits is that code point (U+FFFD for a surrogate or past
+    // U+10FFFF) and eats one space, tab or newline after it; a backslash
+    // and any other byte is that byte; a backslash that ends `b` stays.
+    let n: i32 = crate::port::blob_len(b);
+    let mut i: i32 = 0;
+    while i < n {
+        let ch: i32 = crate::port::blob_u8(b, i);
+        if (ch != 92) || ((i + 1) >= n) {
+            crate::port::bytes_push(out, ch);
+            i += 1;
+        } else {
+            let mut j: i32 = i + 1;
+            let mut v: i32 = 0;
+            while (j < n) && (j < (i + 7)) && (ew_hex(crate::port::blob_u8(b, j)) >= 0) {
+                v = (v * 16) + ew_hex(crate::port::blob_u8(b, j));
+                j += 1;
+            }
+            if j == (i + 1) {
+                crate::port::bytes_push(out, crate::port::blob_u8(b, j));
+                i = j + 1;
+            } else {
+                ew_push_cp(out, v);
+                if j < n {
+                    let after: i32 = crate::port::blob_u8(b, j);
+                    if (after == 32) || (after == 9) || (after == 10) {
+                        j += 1;
+                    }
+                }
+                i = j;
+            }
+        }
+    }
+    return (out).len() as i32;
+}
+pub(crate) fn ew_fold_at(b: &[u8], i: i32, w0: i32, w1: i32, w2: i32, w3: i32, w4: i32, w5: i32, w6: i32, n: i32) -> i32 {
+    // The first n (at most seven) of the lower-case bytes w0.. at i,
+    // `b` ASCII case folded.
+    if (i + n) > crate::port::blob_len(b) {
+        return 0;
+    }
+    let mut k: i32 = 0;
+    let mut w: i32 = 0;
+    let mut lo: i32 = 0;
+    while k < n {
+        lo = crate::port::blob_u8(b, i + k);
+        if (lo >= 65) && (lo <= 90) {
+            lo += 32;
+        }
+        w = w6;
+        if k == 0 {
+            w = w0;
+        }
+        if k == 1 {
+            w = w1;
+        }
+        if k == 2 {
+            w = w2;
+        }
+        if k == 3 {
+            w = w3;
+        }
+        if k == 4 {
+            w = w4;
+        }
+        if k == 5 {
+            w = w5;
+        }
+        if lo != w {
+            return 0;
+        }
+        k += 1;
+    }
+    return 1;
+}
+pub(crate) fn ew_names_forward(b: &[u8]) -> i32 {
+    let n: i32 = crate::port::blob_len(b);
+    let mut i: i32 = 0;
+    while i < n {
+        if ew_fold_at(b, i, 112, 97, 103, 101, 115, 0, 0, 5) == 1 {
+            return 1;
+        }
+        if ew_fold_at(b, i, 116, 97, 114, 103, 101, 116, 45, 7) == 1 {
+            return 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub fn ew_sheet_forward(b: &[u8]) -> i32 {
+    // 1 when style text (a sheet, a style attribute) could name a forward
+    // reference: `pages` or `target-` in it, its escapes decoded
+    // (`ew-unescape`), ASCII case folded. Where none does, the census
+    // reads no pseudo-element's `content` (D1897).
+    let mut slash: i32 = 0;
+    let mut i: i32 = 0;
+    let n: i32 = crate::port::blob_len(b);
+    while i < n {
+        if crate::port::blob_u8(b, i) == 92 {
+            slash = 1;
+        }
+        i += 1;
+    }
+    if slash == 0 {
+        return ew_names_forward(b);
+    }
+    let plain: &mut Vec<u8> = &mut Vec::<u8>::new();
+    ew_unescape(b, plain);
+    return ew_names_forward(&(plain)[..]);
+}
+pub(crate) fn ew_space_len(v: &[u8], i: i32) -> i32 {
+    // The bytes of the Unicode White_Space character at i, 0 for none:
+    // U+0009-000D, U+0020, U+0085, U+00A0, U+1680, U+2000-200A, U+2028,
+    // U+2029, U+202F, U+205F, U+3000 (what Go's `strings.TrimSpace` and
+    // Rust's `trim` take).
+    let n: i32 = crate::port::blob_len(v);
+    let c: i32 = crate::port::blob_u8(v, i);
+    let mut c1: i32 = -1;
+    let mut c2: i32 = -1;
+    if ((c >= 9) && (c <= 13)) || (c == 32) {
+        return 1;
+    }
+    if (i + 1) < n {
+        c1 = crate::port::blob_u8(v, i + 1);
+    }
+    if (i + 2) < n {
+        c2 = crate::port::blob_u8(v, i + 2);
+    }
+    if (c == 194) && ((c1 == 133) || (c1 == 160)) {
+        return 2;
+    }
+    if (c == 225) && (c1 == 154) && (c2 == 128) {
+        return 3;
+    }
+    if (c == 226) && (c1 == 128) && (((c2 >= 128) && (c2 <= 138)) || (c2 == 168) || (c2 == 169) || (c2 == 175)) {
+        return 3;
+    }
+    if (c == 226) && (c1 == 129) && (c2 == 159) {
+        return 3;
+    }
+    if (c == 227) && (c1 == 128) && (c2 == 128) {
+        return 3;
+    }
+    return 0;
+}
+pub fn ew_hash_ref(v: &[u8]) -> i32 {
+    // 1 when an attribute value is a `#` reference: its first character
+    // after white space (`ew-space-len`) is `#`.
+    let n: i32 = crate::port::blob_len(v);
+    let mut i: i32 = 0;
+    while i < n {
+        let s: i32 = ew_space_len(v, i);
+        if s == 0 {
+            if crate::port::blob_u8(v, i) == 35 {
+                return 1;
+            }
+            return 0;
+        }
+        i += s;
+    }
+    return 0;
+}
+pub(crate) fn ew_tag_is(t: &[u8], w0: i32, w1: i32, w2: i32, w3: i32, w4: i32, w5: i32, w6: i32, w7: i32, n: i32) -> i32 {
+    // The tag name is exactly the n (at most eight) bytes w0..
+    if crate::port::blob_len(t) != n {
+        return 0;
+    }
+    let mut k: i32 = 0;
+    let mut w: i32 = 0;
+    while k < n {
+        w = w7;
+        if k == 0 {
+            w = w0;
+        }
+        if k == 1 {
+            w = w1;
+        }
+        if k == 2 {
+            w = w2;
+        }
+        if k == 3 {
+            w = w3;
+        }
+        if k == 4 {
+            w = w4;
+        }
+        if k == 5 {
+            w = w5;
+        }
+        if k == 6 {
+            w = w6;
+        }
+        if crate::port::blob_u8(t, k) != w {
+            return 0;
+        }
+        k += 1;
+    }
+    return 1;
+}
+pub fn ew_element_bits(tag: &[u8], ns: i32, href: &[u8], xhref: &[u8]) -> i32 {
+    // The bits an element's name and references set: any `#` reference
+    // but an HTML `<a>`'s (`ns` 0; EW9, D1906, carries those) is
+    // `eb-link` -- an SVG `<use>`'s resolves against the whole document;
+    // a form control is `eb-form`; a fieldset or legend is `eb-flow`
+    // (D1897: the named-page flow's own difference).
+    let mut b: i32 = 0;
+    if (ew_tag_is(tag, 97, 0, 0, 0, 0, 0, 0, 0, 1) == 0) || (ns != 0) {
+        if (ew_hash_ref(href) == 1) || (ew_hash_ref(xhref) == 1) {
+            b |= eb_link();
+        }
+    }
+    if (ew_tag_is(tag, 105, 110, 112, 117, 116, 0, 0, 0, 5) == 1) || (ew_tag_is(tag, 115, 101, 108, 101, 99, 116, 0, 0, 6) == 1) || (ew_tag_is(tag, 116, 101, 120, 116, 97, 114, 101, 97, 8) == 1) || (ew_tag_is(tag, 98, 117, 116, 116, 111, 110, 0, 0, 6) == 1) {
+        b |= eb_form();
+    }
+    if (ew_tag_is(tag, 102, 105, 101, 108, 100, 115, 101, 116, 8) == 1) || (ew_tag_is(tag, 108, 101, 103, 101, 110, 100, 0, 0, 6) == 1) {
+        b |= eb_flow();
+    }
+    return b;
+}
+pub fn ew_kind(tree: &mut crate::port::Cells, units: &mut crate::port::Cells, spine: i32, n: i32) -> i32 {
+    // The window cursor's source kind for the census's spine
+    // (`pl-open-units`, D1897): 1 a row group whose units are each a row,
+    // 2 a block container, 0 neither or fewer than two units.
+    if (spine < 0) || (n < 2) {
+        return 0;
+    }
+    let cls: i32 = ew_at(tree, spine, ew_f_class());
+    if cls == ec_group() {
+        let mut u: i32 = 0;
+        while u < n {
+            if ew_at(tree, crate::port::cells_at(units, u * ew_unit_stride()), ew_f_class()) != ec_row() {
+                return 0;
+            }
+            u += 1;
+        }
+        return 1;
+    }
+    if cls == ec_block() {
+        return 2;
+    }
+    return 0;
+}

@@ -285,8 +285,12 @@ func sliceMain(rows []row, list [][3]string) {
 // 0 (every admitted document windowed in production windows, every refused
 // one projected from the document the route prepared) must be `Render`
 // with the threshold out of reach. One line an input, then a summary.
-// NOME_EWSLICE_ADMITTED names the list the Rust arm (kin/scripts/ewloop.rs)
-// checks the same way on its host.
+// NOME_EWSLICE_ADMITTED names the list the Rust, Java and C# arms
+// (kin/scripts/ewloop.rs, ewloop.java, ewloop.cs) check the same way on
+// their hosts: the windows each loop wrote, the decline each loop and the
+// production render reported (D1962's reason and detail, D1970), and the
+// whole render's PDF (kept under NOME_EWLOOP_WHOLE), which every host's
+// whole render must be byte for byte.
 type loopRow struct {
 	name                string
 	admitted            bool
@@ -294,6 +298,20 @@ type loopRow struct {
 	equal               [2]bool
 	routed, routedEqual bool
 	err                 string
+	// declines: the last decline the 1- and 2-page loops and the routed
+	// render reported, "reason:detail" ("0:0" for none).
+	declines [3]string
+	whole    string
+}
+
+// lastDecline is the decline the nome package reported last (D1962's
+// declineProbe, set through the gate-only ObserveDecline).
+var lastDecline [2]int32
+
+func takeDecline() string {
+	s := fmt.Sprintf("%d:%d", lastDecline[0], lastDecline[1])
+	lastDecline = [2]int32{}
+	return s
 }
 
 func loopOne(name, path, root string, admitted bool) (out loopRow) {
@@ -327,10 +345,20 @@ func loopOne(name, path, root string, admitted bool) (out loopRow) {
 		out.err = "render: " + err.Error()
 		return
 	}
+	if d := os.Getenv("NOME_EWLOOP_WHOLE"); d != "" {
+		out.whole = d + "/" + strings.ReplaceAll(name, "/", "_") + ".pdf"
+		if err := os.WriteFile(out.whole, whole, 0o644); err != nil {
+			out.err = "whole: " + err.Error()
+			return
+		}
+	}
+	out.declines = [3]string{"0:0", "0:0", "0:0"}
 	if admitted {
 		e := engine("")
 		for i, pages := range []int32{1, 2} {
+			takeDecline()
 			pdf, n, err := e.EwLoopRender(src, sliceMedium, pages)
+			out.declines[i] = takeDecline()
 			if err != nil {
 				out.err = fmt.Sprintf("loop %d: %v", pages, err)
 				return
@@ -346,7 +374,9 @@ func loopOne(name, path, root string, admitted bool) (out loopRow) {
 			}
 		}
 	}
+	takeDecline()
 	routed, err := engine("0").Render(src, sliceMedium)
+	out.declines[2] = takeDecline()
 	if err != nil {
 		out.err = "routed: " + err.Error()
 		return
@@ -362,6 +392,7 @@ func loopOne(name, path, root string, admitted bool) (out loopRow) {
 }
 
 func loopMain(rows []row, list [][3]string) {
+	nomeapi.ObserveDecline(func(r, d int32) { lastDecline = [2]int32{r, d} })
 	var out []loopRow
 	// The Rust arm's list (kin/scripts/ewloop.rs): every input, whether the
 	// census admitted it, and the windows the Go loop wrote at one and two
@@ -380,7 +411,8 @@ func loopMain(rows []row, list [][3]string) {
 		if s.admitted {
 			adm = 1
 		}
-		fmt.Fprintf(&loopList, "%s\t%s\t%s\t%d\t%d\t%d\n", f[0], f[1], f[2], adm, s.windows[0], s.windows[1])
+		fmt.Fprintf(&loopList, "%s\t%s\t%s\t%d\t%d\t%d\t%s\t%s\t%s\t%s\n", f[0], f[1], f[2], adm, s.windows[0], s.windows[1],
+			s.declines[0], s.declines[1], s.declines[2], s.whole)
 	}
 	if p := os.Getenv("NOME_EWSLICE_ADMITTED"); p != "" {
 		if err := os.WriteFile(p, loopList.Bytes(), 0o644); err != nil {

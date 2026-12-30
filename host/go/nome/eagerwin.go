@@ -18,8 +18,6 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"strings"
-	"unicode/utf8"
 	"unsafe"
 
 	"nome/computed"
@@ -175,8 +173,9 @@ func (e *Engine) eagerWindows(writer io.Writer, streamed bool, source string, m 
 // (D1962): the reason (`pl-reason`, or EW5's refusals before its first
 // window, `pl-units-why`) and a detail (the census's reasons for 48, -1 for
 // a document that cannot be cut, -2 for a spine of neither rows nor blocks;
-// 0 for a decline in the loop). A test seam, as heldProbe is; the render
-// itself goes on whole.
+// 0 for a decline in the loop); and since D1970 every document EW5's loop
+// rendered, as reason 0 and its windows. A test seam, as heldProbe is; a
+// declined render goes on whole.
 var declineProbe func(reason, detail int32)
 
 func ewDeclined(reason, detail int32) {
@@ -486,70 +485,38 @@ var ewProps = []string{"position", "transform", "float", "float-reference",
 	"max-lines", "continue", "margin-top", "overflow-x", "overflow-y", "float-defer"}
 
 // ewForwardText is whether any author or user sheet, or a style attribute,
-// could name a forward reference: `pages` or `target-` in its text, its CSS
-// escapes decoded (`ewUnescape`), without case. Where none does, no
-// element's content needs its pseudo-elements' computed `content` read,
-// which was a sixth of a book's render (D1897).
+// could name a forward reference (`ew-sheet-forward`: `pages` or `target-`
+// in its text, its CSS escapes decoded, without case; kin's since D1970).
+// Where none does, no element's content needs its pseudo-elements' computed
+// `content` read, which was a sixth of a book's render (D1897).
 func (d *Document) ewForwardText(e *Engine) bool {
-	has := func(b []byte) bool {
-		if bytes.IndexByte(b, '\\') >= 0 {
-			b = ewUnescape(b)
-		}
-		l := bytes.ToLower(b)
-		return bytes.Contains(l, []byte("pages")) || bytes.Contains(l, []byte("target-"))
-	}
 	for _, s := range d.sheets {
-		if s != nil && has(s.Src) {
+		if s != nil && eagerwin.EwSheetForward(s.Src) == 1 {
 			return true
 		}
 	}
 	for _, c := range e.cfg.sheets {
-		if has([]byte(c.css)) {
+		if eagerwin.EwSheetForward([]byte(c.css)) == 1 {
 			return true
 		}
 	}
 	for _, el := range d.Elements() {
-		if v := d.Attr(el, "style"); v != "" && has([]byte(v)) {
+		if v := d.Attr(el, "style"); v != "" && eagerwin.EwSheetForward([]byte(v)) == 1 {
 			return true
 		}
 	}
 	return false
 }
 
-// ewUnescape decodes CSS escapes (css-syntax-3 4.3.7): up to six hex digits
-// and one white space after them, or the next character itself.
-func ewUnescape(b []byte) []byte {
-	out := make([]byte, 0, len(b))
-	for i := 0; i < len(b); i++ {
-		if b[i] != '\\' || i+1 >= len(b) {
-			out = append(out, b[i])
-			continue
-		}
-		j, v := i+1, rune(0)
-		for j < len(b) && j < i+7 && strings.IndexByte("0123456789abcdefABCDEF", b[j]) >= 0 {
-			c := b[j]
-			switch {
-			case c <= '9':
-				v = v*16 + rune(c-'0')
-			case c >= 'a':
-				v = v*16 + rune(c-'a'+10)
-			default:
-				v = v*16 + rune(c-'A'+10)
-			}
-			j++
-		}
-		if j == i+1 {
-			out = append(out, b[j])
-			i = j
-			continue
-		}
-		out = utf8.AppendRune(out, v)
-		if j < len(b) && (b[j] == ' ' || b[j] == '\t' || b[j] == '\n') {
-			j++
-		}
-		i = j - 1
+// ewPlain is b with its CSS escapes decoded (`ew-unescape`, D1970), b itself
+// where it holds no backslash.
+func ewPlain(b []byte) []byte {
+	if bytes.IndexByte(b, '\\') < 0 {
+		return b
 	}
-	return out
+	out := port.NewBytes()
+	eagerwin.EwUnescape(b, out)
+	return port.BytesBlob(out)
 }
 
 // ewBits is one element's `eb-*` bits.
@@ -590,10 +557,7 @@ func (d *Document) ewBits(e *Engine, el int32, forward bool, rows map[string]int
 		}
 		// A function name's escapes decoded, as `nome.contentlist` decodes
 		// a token's (D1940).
-		cb := []byte(content)
-		if bytes.IndexByte(cb, '\\') >= 0 {
-			cb = ewUnescape(cb)
-		}
+		cb := ewPlain([]byte(content))
 		b |= eagerwin.EwValueBits(rows["content"], cb, 0, int32(len(cb)), root)
 		// D1948: a footnote's call or marker naming a page reference, which
 		// no window carries (`ew-note-content-bits`). Read on a footnote only
@@ -601,20 +565,14 @@ func (d *Document) ewBits(e *Engine, el int32, forward bool, rows map[string]int
 		// on every element the two reads cost the census 50x on a ledger.
 		if b&eagerwin.EbFootnote() != 0 {
 			note := d.PseudoValue(e, el, "footnote-call", "content") + " " + d.PseudoValue(e, el, "footnote-marker", "content")
-			nb := []byte(note)
-			if bytes.IndexByte(nb, '\\') >= 0 {
-				nb = ewUnescape(nb)
-			}
+			nb := ewPlain([]byte(note))
 			b |= eagerwin.EwNoteContentBits(nb, 0, int32(len(nb)))
 		}
 		// EW8 (D1946): and the element's bookmark label, a content list
 		// written with the file, whose page references and target texts the
 		// window loop's forward table carries (`xp-fwd-labels`).
 		if r := rows["bookmark-label"]; r != noRow {
-			lb := []byte(d.valueRow(el, r))
-			if bytes.IndexByte(lb, '\\') >= 0 {
-				lb = ewUnescape(lb)
-			}
+			lb := ewPlain([]byte(d.valueRow(el, r)))
 			b |= eagerwin.EwValueBits(r, lb, 0, int32(len(lb)), root)
 		}
 	}
@@ -623,21 +581,11 @@ func (d *Document) ewBits(e *Engine, el int32, forward bool, rows map[string]int
 	// reason. Any other `#` reference (an SVG `<use>`'s) resolves against
 	// the whole document, which a window document is not, and an SVG
 	// `<a>`'s is in a picture no windowed render has yet drawn as the whole
-	// does (D1906): both stay one.
-	if d.TagName(el) != "a" || dom.NodeAt(d.Nodes, el, dom.NfNs()) != 0 {
-		for _, a := range []string{"href", "xlink:href"} {
-			if strings.HasPrefix(strings.TrimSpace(d.Attr(el, a)), "#") {
-				b |= eagerwin.EbLink()
-			}
-		}
-	}
-	switch d.TagName(el) {
-	case "input", "select", "textarea", "button":
-		b |= eagerwin.EbForm()
-	}
-	if tag := d.TagName(el); tag == "fieldset" || tag == "legend" {
-		b |= eagerwin.EbFlow()
-	}
+	// does (D1906): both stay one. A form control and a fieldset or legend
+	// are reasons too; which bits a name and its references set is kin's
+	// (`ew-element-bits`, D1970).
+	b |= eagerwin.EwElementBits([]byte(d.TagName(el)), dom.NodeAt(d.Nodes, el, dom.NfNs()),
+		[]byte(d.Attr(el, "href")), []byte(d.Attr(el, "xlink:href")))
 	return b
 }
 
@@ -703,24 +651,10 @@ func (d *Document) ewCensusOf(e *Engine) *ewCensus {
 	return c
 }
 
-// kind is the cursor's source kind for the census's spine (`pl-open-units`):
-// 1 a row group of rows, 2 a block container, 0 neither.
+// kind is the cursor's source kind for the census's spine (`ew-kind`,
+// `pl-open-units`): 1 a row group of rows, 2 a block container, 0 neither.
 func (c *ewCensus) kind() int32 {
-	if c.spine < 0 || c.n < 2 {
-		return 0
-	}
-	switch eagerwin.EwAt(c.tree, c.spine, eagerwin.EwFClass()) {
-	case eagerwin.EcGroup():
-		for u := int32(0); u < c.n; u++ {
-			if eagerwin.EwAt(c.tree, port.CellsAt(c.units, u*eagerwin.EwUnitStride()), eagerwin.EwFClass()) != eagerwin.EcRow() {
-				return 0
-			}
-		}
-		return 1
-	case eagerwin.EcBlock():
-		return 2
-	}
-	return 0
+	return eagerwin.EwKind(c.tree, c.units, c.spine, c.n)
 }
 
 // unitsScreen is the route's test on the source alone, before any parse: the
@@ -783,6 +717,11 @@ func (e *Engine) renderUnits(writer io.Writer, streamed bool, source string, m M
 	for _, held := range routes {
 		ok, windows, again := e.unitsWindows(writer, streamed, d, c, idx, m, kind, pages, spine, node, weight, held)
 		if !again {
+			if ok {
+				// D1970: and a render the loop took, as (0, its windows), so
+				// the oracles see the route was taken, not only declined.
+				ewDeclined(0, windows)
+			}
 			return ok, windows, nil
 		}
 	}

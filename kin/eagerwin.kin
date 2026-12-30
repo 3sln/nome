@@ -36,7 +36,7 @@
 ;; screen is the units' and the document's: skeleton-held cases are D1818's
 ;; frame screen's to judge, as they are for the generator's frame.
 (ns nome.eagerwin
- (:require [nome.lang :refer [I32 Cells Blob new-cells]]
+ (:require [nome.lang :refer [I32 Cells Blob Bytes new-cells new-bytes bytes-push bytes-len bytes-blob]]
            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-u8 blob-len]]
            [nome.settings :refer [sk-of sk-eager-window-pages]]
            [nome.dom :refer [node-at node-count nf-kind nf-span
@@ -838,4 +838,180 @@
                               (if (== (ew-at-word lower (+ j 1) 110 116 104 40 0 4) 1) (return 1))))
                         (set j (+ j 1))))))))
           (set i (+ i 1))))
+    (return 0)))
+
+;; ------------------------------------------------------------ the hosts' reads
+;; D1970: what the hosts' feature bits and window route had each written for
+;; themselves (Go's `ewUnescape`, `ewForwardText`, the tag and `href` tests in
+;; `ewBits`, `ewCensus.kind`), so that Java and C# read a document exactly as
+;; Go and Rust do.
+
+(defn ^I32 ew-hex [^I32 ch]
+  (comment "A hex digit's value, -1 for any other byte.")
+  (if (and (>= ch 48) (<= ch 57)) (return (- ch 48)))
+  (if (and (>= ch 97) (<= ch 102)) (return (- ch 87)))
+  (if (and (>= ch 65) (<= ch 70)) (return (- ch 55)))
+  (return -1))
+
+(defn ^I32 ew-push-cp [^:mut ^Bytes out ^I32 cp]
+  (comment "`cp` as UTF-8; a surrogate or a value past U+10FFFF is U+FFFD.")
+  (let [^:mut ^I32 c cp]
+    (if (or (> c 1114111) (and (>= c 55296) (<= c 57343))) (set c 65533))
+    (if (< c 128) (do (bytes-push out c) (return 1)))
+    (if (< c 2048)
+      (do (bytes-push out (+ 192 (quot c 64)))
+          (bytes-push out (+ 128 (bit-and c 63)))
+          (return 2)))
+    (if (< c 65536)
+      (do (bytes-push out (+ 224 (quot c 4096)))
+          (bytes-push out (+ 128 (bit-and (quot c 64) 63)))
+          (bytes-push out (+ 128 (bit-and c 63)))
+          (return 3)))
+    (bytes-push out (+ 240 (quot c 262144)))
+    (bytes-push out (+ 128 (bit-and (quot c 4096) 63)))
+    (bytes-push out (+ 128 (bit-and (quot c 64) 63)))
+    (bytes-push out (+ 128 (bit-and c 63)))
+    (return 4)))
+
+(defn ^:pub ^I32 ew-unescape [^Blob b ^:mut ^Bytes out]
+  (comment "`b` with its CSS escapes decoded (css-syntax-3 4.3.7), as the")
+  (comment "census reads a computed value or a sheet: a backslash and up to six")
+  (comment "hex digits is that code point (U+FFFD for a surrogate or past")
+  (comment "U+10FFFF) and eats one space, tab or newline after it; a backslash")
+  (comment "and any other byte is that byte; a backslash that ends `b` stays.")
+  (let [^I32 n (blob-len b) ^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^I32 ch (blob-u8 b i)]
+        (if (or (!= ch 92) (>= (+ i 1) n))
+          (do (bytes-push out ch) (set i (+ i 1)))
+          (let [^:mut ^I32 j (+ i 1) ^:mut ^I32 v 0]
+            (while (and (< j n) (< j (+ i 7)) (>= (ew-hex (blob-u8 b j)) 0))
+              (do (set v (+ (* v 16) (ew-hex (blob-u8 b j))))
+                  (set j (+ j 1))))
+            (if (== j (+ i 1))
+              (do (bytes-push out (blob-u8 b j)) (set i (+ j 1)))
+              (do (ew-push-cp out v)
+                  (if (< j n)
+                    (let [^I32 after (blob-u8 b j)]
+                      (if (or (== after 32) (== after 9) (== after 10)) (set j (+ j 1)))))
+                  (set i j)))))))
+    (return (bytes-len out))))
+
+(defn ^I32 ew-fold-at [^Blob b ^I32 i ^I32 w0 ^I32 w1 ^I32 w2 ^I32 w3 ^I32 w4 ^I32 w5 ^I32 w6 ^I32 n]
+  (comment "The first n (at most seven) of the lower-case bytes w0.. at i,")
+  (comment "`b` ASCII case folded.")
+  (if (> (+ i n) (blob-len b)) (return 0))
+  (let [^:mut ^I32 k 0 ^:mut ^I32 w 0 ^:mut ^I32 lo 0]
+    (while (< k n)
+      (do (set lo (blob-u8 b (+ i k)))
+          (if (and (>= lo 65) (<= lo 90)) (set lo (+ lo 32)))
+          (set w w6)
+          (if (== k 0) (set w w0))
+          (if (== k 1) (set w w1))
+          (if (== k 2) (set w w2))
+          (if (== k 3) (set w w3))
+          (if (== k 4) (set w w4))
+          (if (== k 5) (set w w5))
+          (if (!= lo w) (return 0))
+          (set k (+ k 1)))))
+  (return 1))
+
+(defn ^I32 ew-names-forward [^Blob b]
+  (let [^I32 n (blob-len b) ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (ew-fold-at b i 112 97 103 101 115 0 0 5) 1) (return 1))
+          (if (== (ew-fold-at b i 116 97 114 103 101 116 45 7) 1) (return 1))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 ew-sheet-forward [^Blob b]
+  (comment "1 when style text (a sheet, a style attribute) could name a forward")
+  (comment "reference: `pages` or `target-` in it, its escapes decoded")
+  (comment "(`ew-unescape`), ASCII case folded. Where none does, the census")
+  (comment "reads no pseudo-element's `content` (D1897).")
+  (let [^:mut ^I32 slash 0 ^:mut ^I32 i 0 ^I32 n (blob-len b)]
+    (while (< i n)
+      (do (if (== (blob-u8 b i) 92) (set slash 1))
+          (set i (+ i 1))))
+    (if (== slash 0) (return (ew-names-forward b)))
+    (let [^Bytes plain (new-bytes)]
+      (ew-unescape b plain)
+      (return (ew-names-forward (bytes-blob plain))))))
+
+(defn ^I32 ew-space-len [^Blob v ^I32 i]
+  (comment "The bytes of the Unicode White_Space character at i, 0 for none:")
+  (comment "U+0009-000D, U+0020, U+0085, U+00A0, U+1680, U+2000-200A, U+2028,")
+  (comment "U+2029, U+202F, U+205F, U+3000 (what Go's `strings.TrimSpace` and")
+  (comment "Rust's `trim` take).")
+  (let [^I32 n (blob-len v) ^I32 c (blob-u8 v i) ^:mut ^I32 c1 -1 ^:mut ^I32 c2 -1]
+    (if (or (and (>= c 9) (<= c 13)) (== c 32)) (return 1))
+    (if (< (+ i 1) n) (set c1 (blob-u8 v (+ i 1))))
+    (if (< (+ i 2) n) (set c2 (blob-u8 v (+ i 2))))
+    (if (and (== c 194) (or (== c1 133) (== c1 160))) (return 2))
+    (if (and (== c 225) (== c1 154) (== c2 128)) (return 3))
+    (if (and (== c 226) (== c1 128) (or (and (>= c2 128) (<= c2 138)) (== c2 168) (== c2 169) (== c2 175)))
+      (return 3))
+    (if (and (== c 226) (== c1 129) (== c2 159)) (return 3))
+    (if (and (== c 227) (== c1 128) (== c2 128)) (return 3))
+    (return 0)))
+
+(defn ^:pub ^I32 ew-hash-ref [^Blob v]
+  (comment "1 when an attribute value is a `#` reference: its first character")
+  (comment "after white space (`ew-space-len`) is `#`.")
+  (let [^I32 n (blob-len v) ^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^I32 s (ew-space-len v i)]
+        (if (== s 0) (do (if (== (blob-u8 v i) 35) (return 1)) (return 0)))
+        (set i (+ i s))))
+    (return 0)))
+
+(defn ^I32 ew-tag-is [^Blob t ^I32 w0 ^I32 w1 ^I32 w2 ^I32 w3 ^I32 w4 ^I32 w5 ^I32 w6 ^I32 w7 ^I32 n]
+  (comment "The tag name is exactly the n (at most eight) bytes w0..")
+  (if (!= (blob-len t) n) (return 0))
+  (let [^:mut ^I32 k 0 ^:mut ^I32 w 0]
+    (while (< k n)
+      (do (set w w7)
+          (if (== k 0) (set w w0))
+          (if (== k 1) (set w w1))
+          (if (== k 2) (set w w2))
+          (if (== k 3) (set w w3))
+          (if (== k 4) (set w w4))
+          (if (== k 5) (set w w5))
+          (if (== k 6) (set w w6))
+          (if (!= (blob-u8 t k) w) (return 0))
+          (set k (+ k 1)))))
+  (return 1))
+
+(defn ^:pub ^I32 ew-element-bits [^Blob tag ^I32 ns ^Blob href ^Blob xhref]
+  (comment "The bits an element's name and references set: any `#` reference")
+  (comment "but an HTML `<a>`'s (`ns` 0; EW9, D1906, carries those) is")
+  (comment "`eb-link` -- an SVG `<use>`'s resolves against the whole document;")
+  (comment "a form control is `eb-form`; a fieldset or legend is `eb-flow`")
+  (comment "(D1897: the named-page flow's own difference).")
+  (let [^:mut ^I32 b 0]
+    (if (or (== (ew-tag-is tag 97 0 0 0 0 0 0 0 1) 0) (!= ns 0))
+      (if (or (== (ew-hash-ref href) 1) (== (ew-hash-ref xhref) 1)) (set b (bit-or b (eb-link)))))
+    (if (or (== (ew-tag-is tag 105 110 112 117 116 0 0 0 5) 1)
+            (== (ew-tag-is tag 115 101 108 101 99 116 0 0 6) 1)
+            (== (ew-tag-is tag 116 101 120 116 97 114 101 97 8) 1)
+            (== (ew-tag-is tag 98 117 116 116 111 110 0 0 6) 1))
+      (set b (bit-or b (eb-form))))
+    (if (or (== (ew-tag-is tag 102 105 101 108 100 115 101 116 8) 1)
+            (== (ew-tag-is tag 108 101 103 101 110 100 0 0 6) 1))
+      (set b (bit-or b (eb-flow))))
+    (return b)))
+
+(defn ^:pub ^I32 ew-kind [^Cells tree ^Cells units ^I32 spine ^I32 n]
+  (comment "The window cursor's source kind for the census's spine")
+  (comment "(`pl-open-units`, D1897): 1 a row group whose units are each a row,")
+  (comment "2 a block container, 0 neither or fewer than two units.")
+  (if (or (< spine 0) (< n 2)) (return 0))
+  (let [^I32 cls (ew-at tree spine (ew-f-class))]
+    (if (== cls (ec-group))
+      (let [^:mut ^I32 u 0]
+        (while (< u n)
+          (do (if (!= (ew-at tree (cells-at units (* u (ew-unit-stride))) (ew-f-class)) (ec-row)) (return 0))
+              (set u (+ u 1))))
+        (return 1)))
+    (if (== cls (ec-block)) (return 2))
     (return 0)))

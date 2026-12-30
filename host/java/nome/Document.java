@@ -62,7 +62,7 @@ public final class Document {
      * registry would hand the document a fresh budget every round.
      */
     private long resBytes = 0;
-    final Port.Cells limitCounters=Port.newCells();
+    Port.Cells limitCounters=Port.newCells();
 
     /// The config this document was expanded under. The medium an `@media`
     /// condition is asked against comes out of it, which is why a document
@@ -72,31 +72,31 @@ public final class Document {
 
     /// The stylesheets, in the order the cascade reads them: the config's
     /// first, then the document's own.
-    final java.util.List<StyleSheet> sheets =
+    java.util.List<StyleSheet> sheets =
         new java.util.ArrayList<>();
     /// One per element carrying a `style` attribute, indexed PAST the end of
     /// `sheets`. Rebuilt every cascade, because the cascade can run twice and
     /// an attribute that stopped applying must stop existing.
-    final java.util.List<StyleSheet> inline = new java.util.ArrayList<>();
+    java.util.List<StyleSheet> inline = new java.util.ArrayList<>();
     /// The cascade's answer per (element, property, origin). ONE ARENA FOR THE
     /// WHOLE DOCUMENT, because `computed/cv-specified` reads across elements.
     final Port.Cells style = Port.newCells();
     /// A chain per (element, property) over `style`, built once the arena is
     /// finished.
     final Port.Cells styleIndex = Port.newCells();
-    final Port.Cells cnames = Port.newCells();
-    final Port.Cells ctext = Port.newCells();
+    Port.Cells cnames = Port.newCells();
+    Port.Cells ctext = Port.newCells();
     /// The Prince names the bridge reported (B26, `prince-compat`):
     /// `nome.prince`'s record numbers, once each, in the order first met.
-    final Port.Cells pcseen = Port.newCells();
+    Port.Cells pcseen = Port.newCells();
     /// The layer rows, their names and their order, PER ORIGIN -- `@layer a` in
     /// two sheets of one origin is ONE layer (D199), so a fresh arena per sheet
     /// would make them two.
-    final java.util.Map<Integer, Port.Cells> lys =
+    java.util.Map<Integer, Port.Cells> lys =
         new java.util.HashMap<>();
-    final java.util.Map<Integer, Port.Cells> lyText =
+    java.util.Map<Integer, Port.Cells> lyText =
         new java.util.HashMap<>();
-    final java.util.Map<Integer, Port.Cells> ords =
+    java.util.Map<Integer, Port.Cells> ords =
         new java.util.HashMap<>();
     /// Every `<img>` the resolve phase reached, by element, and how dense the
     /// picture it ended up with is. EMPTY UNTIL SLICE 3 -- the phase that fills
@@ -118,16 +118,16 @@ public final class Document {
     /// Every `@font-face` this document reached, by resolved URL -- SPEC §5.3
     /// rule 7 for a parsed font: one file unwrapped once, however many rules
     /// name it.
-    final java.util.Map<String, Face> faceByURL =
+    java.util.Map<String, Face> faceByURL =
         new java.util.HashMap<>();
     /// The same answers BY RESOLVED URL -- SPEC §5.3 rule 7: a document that
     /// names one picture in forty places holds it once, and two places that
     /// name it hold the SAME `Image` rather than two with equal numbers.
-    final java.util.Map<String, Image> imgByURL =
+    java.util.Map<String, Image> imgByURL =
         new java.util.HashMap<>();
     /// Every `@font-face` the resolve phase filled, in the order the document
     /// declared them.
-    final java.util.List<Face> faces = new java.util.ArrayList<>();
+    java.util.List<Face> faces = new java.util.ArrayList<>();
     /** D1299: the DERIVED faces kin's {@code tfDerivePlan} asked for and
      * {@code viDerive} made, after {@code faces} in the face table; not
      * bundled. See the Go host's {@code deriveFaces}. */
@@ -142,12 +142,12 @@ public final class Document {
     private final Port.Cells utSeen = Port.newCells();
     /// D1405: the `@color-profile` table (`nome.colorprofile`), filled by
     /// `resolve` and read by the computed-text table and the PDF writer.
-    private final Port.Cells profiles = Port.newCells();
+    private Port.Cells profiles = Port.newCells();
     /** The document's {@code @color-profile} table (D1405), for the SVG painter (D1432). */
     Port.Cells profileTable() { return profiles; }
     /// Every declaration's text, kept as each sheet is handed in
     /// (`cw-sheet-texts`, D1106) -- what `nome.substitute` reads.
-    private final Port.Bytes cdt = Port.newBytes();
+    private Port.Bytes cdt = Port.newBytes();
     private final Port.Cells utSizes = Port.newCells();
     // Kin's viewport arena (`nome.cssvalues`' `vp-set`, D1226).
     final Port.Cells vp = Port.newCells();
@@ -926,7 +926,9 @@ public final class Document {
             m.nextRoom, m.mode, m.dir, cfg.rootFontSize, utShare[1], cfg.viewportWidth,
             cfg.viewportHeight, vp, cssImageTable(), shapeKeys, shapePictures(shapeKeys), renderOwned ? 1 : 0,
             win == null ? Port.newCells() : win.st, win == null ? Port.newCells() : win.summary,
-            Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells());
+            win == null ? Port.newCells() : win.carry, win == null ? Port.newCells() : win.plain,
+            win == null ? Port.newCells() : win.fwd, win == null ? Port.newCells() : win.fids);
+        if (win != null) win.uni = uni;
         return Emitfile.efSvgRequest(imgs,cssImageTable());
     }
 
@@ -1700,7 +1702,7 @@ public final class Document {
     /// attributes' matches in position order, a batch's matches and their
     /// order, the packing's three tables, the batch state, and the registry
     /// the batches matched with (D1913's `pseudoRematch`).
-    private final Port.Cells[] cwb = {Port.newCells(), Port.newCells(),
+    private Port.Cells[] cwb = {Port.newCells(), Port.newCells(),
         Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(),
         Port.newCells(), Port.newCells()};
     // The link rectangles the text pass found (D956); the Go host has the rest.
@@ -2059,10 +2061,16 @@ public final class Document {
     /// one walks `nodes` and would read an ANCESTOR's `::before` where this must
     /// read the element -- it is the pseudo's own row and then a hand-over.
     public String pseudoValue(Engine e, int el, String pseudo,
+                              String property) {
+        return new String(pseudoValueBytes(e, el, pseudo, property), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /// `pseudoValue`'s bytes, as kin wrote them (the census reads them so).
+    byte[] pseudoValueBytes(Engine e, int el, String pseudo,
                               String property) { try (var scope = e.scope()) {
         int row = propRow(property);
         if (row == NO_ROW) {
-            return "";
+            return new byte[0];
         }
         // A PSEUDO-ELEMENT THIS BUILD DOES NOT HAVE HAS NO VALUE TO ANSWER,
         // which is SPEC's rule for a name that is not a property applied to a
@@ -2071,14 +2079,13 @@ public final class Document {
         // maps an unknown name to -1, which already means THE ELEMENT ITSELF,
         // and `::placeholder`'s `content` answered `normal`.
         if (pseudoCode(pseudo) < 0) {
-            return "";
+            return new byte[0];
         }
         Port.Bytes out = Port.newBytes();
         Substitute.suPseudoValue(style, styleIndex, nodes, cnames, ctext,
             cdt, cw[3], cw[4], pseudoStyle(e, pseudo), pseudoCode(pseudo), el,
             row, out);
-        return new String(Port.bytesBlob(out),
-            java.nio.charset.StandardCharsets.UTF_8);
+        return Port.bytesBlob(out);
     }}
 
     /// The computed value of a property on an element, as CSS text -- or the
@@ -2151,6 +2158,11 @@ public final class Document {
 
     /// `value` for a property already looked up: `su-text` (D1106).
     private String valueRow(int el, int row) {
+        return new String(valueRowBytes(el, row), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /// `valueRow`'s bytes, as kin wrote them (the census reads them so).
+    private byte[] valueRowBytes(int el, int row) {
         Port.Bytes out = Port.newBytes();
         byte[] text;
         if (Substitute.suValueMarked(style, styleIndex, nodes, cnames, ctext, cdt,
@@ -2174,7 +2186,7 @@ public final class Document {
                 text = java.util.Arrays.copyOf(marked, plain);
             }
         }
-        return new String(text, java.nio.charset.StandardCharsets.UTF_8);
+        return text;
     }
 
     /// What `propRow` answers for a name nothing knows.
@@ -2658,5 +2670,226 @@ public final class Document {
         if (rc < 0) return "";
         return textAt(Annot.commentAt(nodes, rc),
                       Annot.commentLen(nodes, rc));
+    }
+    // ------------------------------------------------- EW4/EW5's window documents
+    //
+    // BG2b-4b EW4 and EW5 (D1890, D1897; D1970 here): see the Go host's
+    // eagerwin.go. Kin's `nome.ewslice` decides which nodes a window keeps and
+    // copies the node records, the per-node tables and the style rows by
+    // class; kin's `nome.eagerwin` is the census. What is here is what kin
+    // cannot hold: the Document value a window is (the resident's arenas
+    // shared, the per-node ones its own), the image and object tables keyed by
+    // element, and the feature bits read from the computed values.
+
+    /// The builder takes the document: no lazy host's marks, no measured
+    /// container-query table, no box tree yet.
+    boolean ewCuttable() {
+        return !(Port.cellsLen(lazyMarks) > 0 || Port.cellsLen(cq) > 0 || boxBuilt || pgen == null);
+    }
+
+    /// EW6's finding (D1905): a document with a picture is not windowed (see
+    /// the Go host's `ewPictures`).
+    boolean ewPictures() {
+        return !images.isEmpty() || !cssImages.isEmpty();
+    }
+
+    /// The resident's nodes grouped by owner (`ews-owners`, `ews-index`)
+    /// over the census's units.
+    Port.Cells ewGroups(Port.Cells ids, Port.Cells units) {
+        Port.Cells own = Port.newCells(), idx = Port.newCells();
+        Ewslice.ewsOwners(nodes, pgen, ids, units, own);
+        Ewslice.ewsIndex(own, Port.cellsLen(units) / Eagerwin.ewUnitStride(), idx);
+        return idx;
+    }
+
+    /// The window document over units [a, b) and, in {@code kept}, the
+    /// resident node each of its nodes is (see the Go host's `ewWindow`).
+    Document ewWindow(Port.Cells idx, int a, int b, Port.Cells kept) {
+        Ewslice.ewsKept(idx, a, b, kept, Port.newCells());
+        Port.Cells wn = Port.newCells();
+        Ewslice.ewsNodes(nodes, kept, wn);
+        Port.Cells ws = Port.newCells();
+        if (Port.cellsLen(slotOf) > 0) Ewslice.ewsPerNode(slotOf, kept, 1, 1, ws);
+        Document w = new Document(wn, attrs, text, ws, Ewslice.ewsNew(kept, root), quirks, cfg);
+        Ewslice.ewsStyle(style, kept, w.style);
+        Computed.svIndex(w.style, w.styleIndex);
+        // The element cascade's working arenas are by element; a window has
+        // no cascade to run, so they are empty. The declaration rows, texts
+        // and property order (2-5) and the `@page` rules (8) are the
+        // document's.
+        for (int i : new int[] {2, 3, 4, 5, 8}) w.cw[i] = cw[i];
+        Ewslice.ewsPerNode(wmTable(), kept, 2, 0, w.cw[6]);
+        w.cwb = cwb;
+        w.pgen = Port.newCells();
+        Ewslice.ewsPgen(pgen, kept, w.pgen);
+        Ewslice.ewsPimg(pimg, kept, w.pimg);
+        Ewslice.ewsGcx(gcx, kept, w.gcx);
+        Port.cellsAppend(w.vp, vp, 0, Port.cellsLen(vp));
+        for (var en : images.entrySet()) { int to = Ewslice.ewsNew(kept, en.getKey()); if (to >= 0) w.images.put(to, en.getValue()); }
+        for (var en : imgDensity.entrySet()) { int to = Ewslice.ewsNew(kept, en.getKey()); if (to >= 0) w.imgDensity.put(to, en.getValue()); }
+        for (var en : objects.entrySet()) { int to = Ewslice.ewsNew(kept, en.getKey()); if (to >= 0) w.objects.put(to, en.getValue()); }
+        for (var en : cssImages.entrySet()) {
+            String[] k = en.getKey().split(":");
+            int to = Ewslice.ewsNew(kept, Integer.parseInt(k[0]));
+            if (to >= 0) w.cssImages.put(to + en.getKey().substring(k[0].length()), en.getValue());
+        }
+        for (var en : cssDensity.entrySet()) {
+            String[] k = en.getKey().split(":");
+            int to = Ewslice.ewsNew(kept, Integer.parseInt(k[0]));
+            if (to >= 0) w.cssDensity.put(to + en.getKey().substring(k[0].length()), en.getValue());
+        }
+        w.sheets = sheets;
+        w.inline = inline;
+        w.cdt = cdt;
+        w.cnames = cnames;
+        w.ctext = ctext;
+        w.pcseen = pcseen;
+        w.lys = lys;
+        w.lyText = lyText;
+        w.ords = ords;
+        w.imgByURL = imgByURL;
+        w.faces = faces;
+        w.faceByURL = faceByURL;
+        w.profiles = profiles;
+        w.was = was;
+        w.expandRes = expandRes;
+        w.derived.addAll(derived);
+        w.limitCounters = limitCounters;
+        w.resBytes = resBytes;
+        w.resolved = resolved;
+        w.renderOwned = true;
+        return w;
+    }
+
+    private static final String[] EW_PROPS = {"position", "transform", "float", "float-reference",
+        "content", "container-type", "page", "break-before", "break-after", "column-count", "column-width",
+        "max-lines", "continue", "margin-top", "overflow-x", "overflow-y", "float-defer"};
+
+    private static byte[] ewPlain(byte[] b) {
+        for (byte c : b) {
+            if (c == '\\') {
+                Port.Bytes out = Port.newBytes();
+                Eagerwin.ewUnescape(b, out);
+                return Port.bytesBlob(out);
+            }
+        }
+        return b;
+    }
+
+    private static byte[] ewJoin(byte[]... parts) {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        for (int i = 0; i < parts.length; i++) {
+            if (i > 0) out.write(' ');
+            out.write(parts[i], 0, parts[i].length);
+        }
+        return out.toByteArray();
+    }
+
+    /// Whether any author or user sheet, or a style attribute, could name a
+    /// forward reference (`ew-sheet-forward`; see the Go host's
+    /// `ewForwardText`).
+    private boolean ewForwardText(Engine e) {
+        for (StyleSheet sh : sheets) if (sh != null && sh.src != null && Eagerwin.ewSheetForward(sh.src) == 1) return true;
+        for (byte[] css : cfg.sheetSrc) if (Eagerwin.ewSheetForward(css) == 1) return true;
+        for (int el : elements()) {
+            String v = attr(el, "style");
+            if (!v.isEmpty() && Eagerwin.ewSheetForward(utf8(v)) == 1) return true;
+        }
+        return false;
+    }
+
+    /// The census's `eb-*` bits a DOM node (0 for a non-element), read from
+    /// the computed values (see the Go host's `EwFeatures`).
+    Port.Cells ewFeatures(Engine e) {
+        Port.Cells feats = Port.newCells();
+        int n = Port.cellsLen(nodes) / Dom.nodeStride();
+        for (int i = 0; i < n; i++) Port.cellsPush(feats, 0);
+        boolean forward = ewForwardText(e);
+        java.util.Map<String, Integer> rows = new java.util.HashMap<>();
+        for (String p : EW_PROPS) rows.put(p, propRow(p));
+        rows.put("bookmark-label", propRow("bookmark-label"));
+        int de = documentElement();
+        for (int el : elements()) {
+            if (el < n) Port.cellsSet(feats, el, ewBits(e, el, el == de ? 1 : 0, forward, rows));
+        }
+        return feats;
+    }
+
+    private int ewBits(Engine e, int el, int root, boolean forward, java.util.Map<String, Integer> rows) {
+        int b = 0;
+        for (String p : EW_PROPS) {
+            if (p.equals("content") || (p.equals("margin-top") && root == 0)) continue;
+            int r = rows.get(p);
+            if (r != NO_ROW) {
+                byte[] v = valueRowBytes(el, r);
+                b |= Eagerwin.ewValueBits(r, v, 0, v.length, root);
+            }
+        }
+        // EW7 (D1899, D1900): `string-set` and bookmarks cross a cut; a
+        // running element still is a reason (see the Go host's `ewBits`).
+        if (forward) {
+            int cr = rows.get("content");
+            byte[] content = ewPlain(ewJoin(cr == NO_ROW ? new byte[0] : valueRowBytes(el, cr),
+                pseudoValueBytes(e, el, "before", "content"), pseudoValueBytes(e, el, "after", "content"),
+                pseudoValueBytes(e, el, "marker", "content")));
+            b |= Eagerwin.ewValueBits(cr, content, 0, content.length, root);
+            // D1948: a footnote's call or marker naming a page reference.
+            if ((b & Eagerwin.ebFootnote()) != 0) {
+                byte[] note = ewPlain(ewJoin(pseudoValueBytes(e, el, "footnote-call", "content"),
+                    pseudoValueBytes(e, el, "footnote-marker", "content")));
+                b |= Eagerwin.ewNoteContentBits(note, 0, note.length);
+            }
+            // EW8 (D1946): and the element's bookmark label.
+            int lr = rows.get("bookmark-label");
+            if (lr != NO_ROW) {
+                byte[] lb = ewPlain(valueRowBytes(el, lr));
+                b |= Eagerwin.ewValueBits(lr, lb, 0, lb.length, root);
+            }
+        }
+        // EW9 (D1906) and the form and flow elements (`ew-element-bits`).
+        b |= Eagerwin.ewElementBits(utf8(tagName(el)), Dom.nodeAt(nodes, el, Dom.nfNs()),
+            utf8(attr(el, "href")), utf8(attr(el, "xlink:href")));
+        return b;
+    }
+
+    /// The census's document flags from the author sheets (`ed-page-sides`,
+    /// `ed-page-lr`).
+    int ewDocFlags() {
+        int flags = 0;
+        for (StyleSheet sh : sheets) {
+            if (sh == null || sh.src == null) continue;
+            Port.Bytes lower = Port.newBytes();
+            Pull.plLower(sh.src, lower);
+            byte[] l = Port.bytesBlob(lower);
+            if (Eagerwin.ewPageSides(l) == 1) flags |= Eagerwin.edPageSides();
+            if (Eagerwin.ewPageLr(l) == 1) flags |= Eagerwin.edPageLr();
+        }
+        return flags;
+    }
+
+    /// The census of a prepared document (`nome.eagerwin`).
+    static final class EwCensus {
+        final Port.Cells tree = Port.newCells(), ids = Port.newCells(), sums = Port.newCells(),
+            units = Port.newCells(), skel = Port.newCells(), res = Port.newCells();
+        int spine, n;
+        /// An element's content names a page reference or `counter(pages)`
+        /// (`eb-forward`), which the window loop's count passes carry as
+        /// rounds (EW8, D1932).
+        boolean forward;
+    }
+
+    EwCensus ewCensus(Engine e) {
+        EwCensus c = new EwCensus();
+        Port.Cells feats = ewFeatures(e);
+        for (int i = 0; i < Port.cellsLen(feats); i++) {
+            if ((Port.cellsAt(feats, i) & Eagerwin.ebForward()) != 0) { c.forward = true; break; }
+        }
+        Eagerwin.ewTreeIds(nodes, slotOf, display(e), feats, documentElement(), c.tree, c.ids);
+        Eagerwin.ewSums(c.tree, c.sums);
+        c.spine = Eagerwin.ewSpine(c.tree, c.sums);
+        c.n = Eagerwin.ewUnits(c.tree, c.sums, c.spine, c.units, c.skel);
+        Eagerwin.ewReasons(c.tree, c.sums, c.spine, c.units, c.skel, ewDocFlags(),
+            Eagerwin.ewWindowWeight(), 2, c.res);
+        return c;
     }
 }

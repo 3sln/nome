@@ -1020,6 +1020,18 @@ public sealed class Engine {
             // window (EW9, D1906, D1907).
             links = Nome.Port.NewCells(),
             lbytes = Nome.Port.NewCells();
+        // EW5's (D1970, as the Go host's genWindow): the named strings across
+        // a cut and the bookmark records by window (D1899, D1900), the count
+        // pass's merged body glyph map (D1920), the forward facts and the id
+        // index (EW8, D1932); empty on every other windowed render. uni: the
+        // last projection's glyph pairs (D1898).
+        internal Nome.Port.Cells carry = Nome.Port.NewCells(),
+            marks = Nome.Port.NewCells(),
+            mbytes = Nome.Port.NewCells(),
+            plain = Nome.Port.NewCells(),
+            fwd = Nome.Port.NewCells(),
+            fids = Nome.Port.NewCells(),
+            uni;
         // The render's held pages (D1914; on the embedder's spill, D1915),
         // put on each window's emission and disposed when the loop ends.
         internal Nome.Port.HeldStore heldStore;
@@ -1270,10 +1282,307 @@ public sealed class Engine {
     // A layout decline on the eager route: the whole path renders the
     // document, unless a write window already reached the embedder's stream.
     private static bool EagerDecline(GenWindow w, bool streamed) {
+        EwDeclined(Nome.Pull.PlReason(w.st), 0);
         if (streamed && Nome.Pull.PlWritten(w.st) != 0)
             throw new System.InvalidOperationException("emit-incomplete: nome refused this file after its first bytes reached the writer; discard them");
         return false;
     }
+
+    // ------------------------------------------------- EW5 (D1897; D1970 here)
+    //
+    // BG2b-4b EW5: THE WINDOW LOOP OVER A RESIDENT DOCUMENT, the Go host's
+    // eagerwin.go (`renderUnits`, `unitsWindows`, `unitsPlain`) and the Rust
+    // host's `render_units`. The document is expanded, resolved and cascaded
+    // once (`EwPrepare`), the census cuts its flow into units, and each window
+    // is EW4's window document over units [lo, hi), projected and, in the
+    // write pass, emitted; then dropped. Kin's cursor (`nome.pull`) carries
+    // the page offset, the total, the column summary, the footnotes and the
+    // writer state; the named strings (`mg-carry-*`), the bookmark and link
+    // records, the plain-glyph verdict and the forward facts ride in the
+    // GenWindow as the Go host's do. Every cut and every pass is kin's.
+
+    // D1962: the last eager window decline on this thread, (reason, detail)
+    // as the Go host's `declineProbe` sees it, or (0, windows) for a render
+    // EW5's loop took; a test seam (`EwTakeDecline`); a declined render goes
+    // on whole.
+    [System.ThreadStatic] private static int ewDeclineReason, ewDeclineDetail;
+
+    internal static void EwDeclined(int reason, int detail) {
+        ewDeclineReason = reason;
+        ewDeclineDetail = detail;
+    }
+
+    // The last eager window decline on this thread since the last call, and
+    // none after it.
+    internal static (int, int) EwTakeDecline() {
+        var got = (ewDeclineReason, ewDeclineDetail);
+        ewDeclineReason = 0;
+        ewDeclineDetail = 0;
+        return got;
+    }
+
+    // The document as `Render` holds it where the projection would build the
+    // box tree (EW4): expanded and resolved, its `@media` marks taken against
+    // m, the page medium and the viewport guess made, generated content and
+    // the display arena filled.
+    internal Nome.Document EwPrepare(string source, Nome.Medium m) {
+        var d = ExpandLazily(source, new GenMemo());
+        d.RenderOwned = true;
+        d.Resolve(this);
+        if (d.PendingFaces() == 0) EwPrefix(d, m);
+        else {
+            while (true) {
+                long before = Nome.Port.FaceWants();
+                EwPrefix(d, m);
+                if (Nome.Port.FaceWants() == before || !d.RefillFaces(before)) break;
+            }
+        }
+        return d;
+    }
+
+    private void EwPrefix(Nome.Document d, Nome.Medium m) {
+        d.Media(this, m);
+        d.ViewportGuess(d.PageMedium(m));
+        d.Display(this);
+    }
+
+    // The route's test on the source alone, before any parse: the
+    // configuration the windows carry, and a source past the threshold (its
+    // UTF-8 bytes are at least its census weight).
+    private bool UnitsScreen(string source) {
+        if (cfg.ExpanderName.Count != 0 || cfg.PacksAnswer != null || cfg.SheetSrc.Count > 1 || !OnlyWindowSetting()) return false;
+        return Nome.Eagerwin.EwOver(Utf8Length(source)) == 1;
+    }
+
+    // EW5's window loop into `file`, `pages` a window's pages (0:
+    // `pw-pages`), past the threshold unless `force`: whether it rendered,
+    // the windows it wrote (minus `pl-token-mismatch` where a resumed window
+    // missed its token, EW6), and the prepared document when it did not and
+    // no window touched it.
+    private (bool ok, int windows, Nome.Document prepared) RenderUnits(System.IO.Stream file, bool streamed, string source, Nome.Medium m, int pages, bool force) {
+        var d = EwPrepare(source, m);
+        if (!d.EwCuttable() || d.ContainerRules() || d.EwPictures()) {
+            EwDeclined(Nome.Pull.PlUnitsWhy(0, 0, Nome.Port.NewCells(), 0), -1);
+            return (false, 0, d);
+        }
+        var c = d.EwCensus(this);
+        int kind = Nome.Eagerwin.EwKind(c.Tree, c.Units, c.Spine, c.N);
+        // D1962: a refusal names its reason (`pl-units-why`).
+        int why = Nome.Pull.PlUnitsWhy(1, kind, c.Res, force ? 1 : 0);
+        if (why != 0) {
+            int detail = kind == 0 ? -2 : Nome.Port.CellsAt(c.Res, 0) | Nome.Port.CellsAt(c.Res, 1) | Nome.Port.CellsAt(c.Res, 2);
+            EwDeclined(why, detail);
+            return (false, 0, d);
+        }
+        var idx = d.EwGroups(c.Ids, c.Units);
+        int stride = Nome.Eagerwin.EwUnitStride();
+        // The units' weights summed from the first (`weight(a, b)` is
+        // sum[b] - sum[a], the I32 sums the Go host's loop makes).
+        var sum = new int[c.N + 1];
+        var node = new int[c.N];
+        for (int u = 0; u < c.N; u++) {
+            sum[u + 1] = unchecked(sum[u] + Nome.Port.CellsAt(c.Units, u * stride + 3));
+            node[u] = Nome.Port.CellsAt(c.Ids, Nome.Port.CellsAt(c.Units, u * stride));
+        }
+        int spine = Nome.Port.CellsAt(c.Ids, c.Spine);
+        // D1902: held pages, and the count pass where they refuse; EW8
+        // (D1932): a document with page references takes the count passes.
+        bool[] routes = c.Forward ? new[] {false} : new[] {true, false};
+        foreach (bool held in routes) {
+            var gw = new GenWindow();
+            (bool ok, int windows, bool again) got;
+            try {
+                got = UnitsLoop(file, streamed, d, c, idx, m, kind, pages, spine, node, sum, held, gw);
+            } finally {
+                gw.heldStore?.Dispose();
+            }
+            if (!got.again) {
+                // D1970: and a render the loop took, as (0, its windows).
+                if (got.ok) EwDeclined(0, got.windows);
+                return (got.ok, got.windows, null);
+            }
+        }
+        return (false, 0, null);
+    }
+
+    private static void EwClone(Nome.Port.Cells to, Nome.Port.Cells from) {
+        Nome.Port.CellsDrop(to, 0);
+        Nome.Port.CellsAppend(to, from, 0, Nome.Port.CellsLen(from));
+    }
+
+    // RenderUnits' loop, the pages held or counted; again where the held
+    // pages refused before any byte (D1902).
+    private (bool ok, int windows, bool again) UnitsLoop(System.IO.Stream file, bool streamed, Nome.Document d,
+            Nome.Document.EwCensusOf c, Nome.Port.Cells idx, Nome.Medium m, int kind, int pages, int spine,
+            int[] node, int[] sum, bool held, GenWindow gw) {
+        int n = c.N;
+        Nome.Pull.PlOpenUnits(gw.st, kind, pages);
+        if (held) Nome.Pull.PlHold(gw.st);
+        // EW8 (D1932, D1944): the forward facts' table over the resident
+        // document and the spine, whose ancestors no window holds whole.
+        if (c.Forward) Nome.Pageref.XpFwdOpen(gw.fwd, gw.fids, d.Nodes, d.Attrs, d.Text, d.DocumentElement(), spine);
+        int windows = 0;
+        // D1898, D1920: the plain-glyph verdict where the body and margin
+        // pairs meet, and every other glyph's (see the Go host).
+        Nome.Port.Cells sim = Nome.Port.NewCells(), notes = Nome.Port.NewCells();
+        int body = -2, plain = held ? -1 : -2;
+        Nome.Port.Cells snap = Nome.Port.NewCells(), snapSum = Nome.Port.NewCells(), snapCarry = Nome.Port.NewCells();
+        int snapLo = 0, snapHi = 0;
+        while (Nome.Pull.PlPhase(gw.st) < 3) {
+            int lo = 0, hi = 0;
+            // EW7 (D1899, D1900): each pass carries the named strings from an
+            // empty table, and the write pass gathers the bookmark records.
+            Nome.Margin.MgCarryOpen(gw.carry);
+            gw.marks = Nome.Port.NewCells();
+            gw.mbytes = Nome.Port.NewCells();
+            Nome.Port.CellsDrop(gw.links, 0);
+            Nome.Port.CellsDrop(gw.lbytes, 0);
+            // EW8 (D1932): a pass records the table afresh; a count pass run
+            // again merges its own body pairs from none.
+            Nome.Pageref.XpFwdPass(gw.fwd);
+            if (Nome.Pull.PlPhase(gw.st) == 1) { sim = Nome.Port.NewCells(); body = -2; }
+            while (true) {
+                if (kind == 2) {
+                    while (hi < n && (unchecked(sum[hi] - sum[lo]) < Nome.Pull.PlTarget(gw.st) || hi < lo + 2)) hi++;
+                    if (hi == n && Nome.Pull.PlLast(gw.st) == 0) Nome.Pull.PlEnd(gw.st);
+                } else {
+                    for (int want = Nome.Pull.PlWant(gw.st); want > 0; want = Nome.Pull.PlWant(gw.st)) {
+                        if (hi == n) { Nome.Pull.PlEnd(gw.st); break; }
+                        int next = System.Math.Min(hi + want, n);
+                        for (int u = hi; u < next; u++) Nome.Pull.PlPushUnit(gw.st, u - lo + 1);
+                        hi = next;
+                    }
+                }
+                var kept = Nome.Port.NewCells();
+                var wd = d.EwWindow(idx, lo, hi, kept);
+                Nome.Pageref.XpFwdWindow(gw.fwd, kept);
+                if (kind == 2) {
+                    Nome.Pull.PlUnitsReset(gw.st, Nome.Ewslice.EwsNew(kept, spine));
+                    for (int u = lo; u < hi; u++) Nome.Pull.PlPushUnit(gw.st, Nome.Ewslice.EwsNew(kept, node[u]));
+                }
+                if (Nome.Pull.PlPhase(gw.st) == 1) {
+                    EwClone(snap, gw.st);
+                    EwClone(snapSum, gw.summary);
+                    EwClone(snapCarry, gw.carry);
+                    snapLo = lo;
+                    snapHi = hi;
+                }
+                var memo = new GenMemo();
+                memo.window = gw;
+                wd.Gens = memo;
+                var p = Project(wd, m);
+                int why = Nome.Pull.PlReason(gw.st);
+                if (why == Nome.Pull.PlHeldRefused()) return (false, 0, true);
+                if (why == Nome.Pull.PlGrow()) {
+                    if (Nome.Pull.PlGrowWindow(gw.st) == 0) { EagerDecline(gw, streamed); return (false, 0, false); }
+                    continue;
+                }
+                if (why == Nome.Pull.PlTokenMismatch()) {
+                    // EW6 (D1904): the window laid out again from its anchor
+                    // did not reach its token; production renders whole and
+                    // the loop's oracle is told.
+                    EagerDecline(gw, streamed);
+                    return (false, -why, false);
+                }
+                if (why != 0) { EagerDecline(gw, streamed); return (false, 0, false); }
+                int phase = Nome.Pull.PlPhase(gw.st);
+                if (phase == 1) {
+                    body = Nome.Emitfile.EfPlainBodyLast(sim, gw.uni ?? Nome.Port.NewCells(), gw.st);
+                } else if (phase == 2 && p != null) {
+                    var uni = p.UniCells();
+                    bool clash = Nome.Emitfile.EfPlainNote(notes, gw.plain, uni, gw.st) == 1;
+                    int got = Nome.Emitfile.EfPlainCollision(sim, uni, gw.st);
+                    if (clash || (got > -2 && got != plain) || (Nome.Pull.PlLast(gw.st) == 1 && Nome.Emitfile.EfPlainCheck(notes, sim) == 1)) {
+                        if (held) return (false, 0, true);
+                        EagerDecline(gw, streamed);
+                        return (false, 0, false);
+                    }
+                    EmitTo(p, wd, file);
+                    if (Nome.Pull.PlReason(gw.st) == Nome.Pull.PlHeldRefused()) return (false, 0, true);
+                    windows++;
+                }
+                int cut;
+                if (kind == 2) {
+                    int prefix = Nome.Port.CellsAt(gw.st, 4), used = Nome.Port.CellsAt(gw.st, 7);
+                    cut = Nome.Pull.PlUnitAdvance(gw.st, unchecked(sum[lo + used] - sum[lo + prefix]));
+                } else cut = Nome.Pull.PlAdvance(gw.st);
+                if (cut < 0) break;
+                // What left the committed window enters the next (D1899).
+                Nome.Margin.MgCarryCommit(gw.carry);
+                lo += cut;
+            }
+            // EW8 (D1932): a count pass is a round -- run again until one
+            // reproduces the table it read; the write pass must have.
+            if (Nome.Projloop.PjFwdNext(gw.st, gw.fwd) == 1) {
+                if (Nome.Pull.PlReason(gw.st) == Nome.Pull.PlFwdMismatch())
+                    throw new System.InvalidOperationException("eager-windows: the write pass's page references are not the count pass's");
+                EagerDecline(gw, streamed);
+                return (false, 0, false);
+            }
+            if (Nome.Pull.PlPhase(gw.st) == 1) continue;
+            if (Nome.Pull.PlPhase(gw.st) == 2 && plain == -2) {
+                plain = UnitsPlain(d, idx, m, snap, snapSum, snapCarry, gw.fwd, gw.fids, snapLo, snapHi, body, Nome.Pull.PlTotal(gw.st));
+                Nome.Pull.PlSetPlain(gw.st, plain);
+                // D1920: the count pass's merged body map, the whole's.
+                gw.plain = sim;
+                sim = Nome.Port.NewCells();
+            }
+        }
+        return (true, windows, false);
+    }
+
+    // D1898's verdict for the write pass (see the Go host's `unitsPlain`):
+    // the count pass's last window projected again as the write pass will
+    // for the whole document's first margin pair; the glyph when it is the
+    // whole's last body pair, else -1.
+    private int UnitsPlain(Nome.Document d, Nome.Port.Cells idx, Nome.Medium m, Nome.Port.Cells snap, Nome.Port.Cells sum,
+            Nome.Port.Cells carry, Nome.Port.Cells fwd, Nome.Port.Cells fids, int lo, int hi, int body, int total) {
+        if (body < 0) return -1;
+        var tmp = new GenWindow();
+        Nome.Port.CellsAppend(tmp.st, snap, 0, Nome.Port.CellsLen(snap));
+        Nome.Port.CellsAppend(tmp.summary, sum, 0, Nome.Port.CellsLen(sum));
+        Nome.Port.CellsAppend(tmp.carry, carry, 0, Nome.Port.CellsLen(carry));
+        // EW8 (D1932): the settled table, read as the write pass will; the
+        // copy's records go nowhere.
+        Nome.Port.CellsAppend(tmp.fwd, fwd, 0, Nome.Port.CellsLen(fwd));
+        Nome.Port.CellsAppend(tmp.fids, fids, 0, Nome.Port.CellsLen(fids));
+        Nome.Port.CellsSet(tmp.st, 0, 2);
+        Nome.Port.CellsSet(tmp.st, 3, total);
+        var kept = Nome.Port.NewCells();
+        var wd = d.EwWindow(idx, lo, hi, kept);
+        Nome.Pageref.XpFwdWindow(tmp.fwd, kept);
+        var memo = new GenMemo();
+        memo.window = tmp;
+        wd.Gens = memo;
+        if (Project(wd, m) == null || tmp.uni == null) return -1;
+        return Nome.Emitfile.EfPlainMarginFirst(tmp.uni, tmp.st) == body ? body : -1;
+    }
+
+    // EW5's window loop with windows of `pages` pages, whatever the
+    // document's size and the byte route (the oracle and the measurements
+    // force the general path with it; see the Go host's `EwLoopRender`): the
+    // PDF and the windows written, null where the loop declined; a resumed
+    // window that did not reach its break token (EW6) is a fault.
+    //
+    // Internal: for nome's own gates and tests, not part of the supported API.
+    internal (byte[] pdf, int windows)? EwLoopRender(string source, Nome.Medium m, int pages) =>
+        NomeException.Guard<(byte[], int)?>(() => {
+            using var scope = Scope();
+            var buf = new System.IO.MemoryStream();
+            var u = RenderUnits(buf, false, source, m, pages, true);
+            if (u.windows < 0) throw new System.InvalidOperationException("nome: a resumed window did not reach its token (reason " + (-u.windows) + ")");
+            return u.ok ? (buf.ToArray(), u.windows) : null;
+        });
+
+    // `EwLoopRender` into `output`, as RenderTo writes: the windows written,
+    // 0 where the loop declined.
+    internal int EwLoopRenderTo(System.IO.Stream output, string source, Nome.Medium m, int pages) =>
+        NomeException.Guard(() => {
+            using var scope = Scope();
+            var u = RenderUnits(output, true, source, m, pages, true);
+            if (u.windows < 0) throw new System.InvalidOperationException("nome: a resumed window did not reach its token (reason " + (-u.windows) + ")");
+            return u.ok ? u.windows : 0;
+        });
 
     internal sealed class GenMemo {
         internal GenWindow window;
@@ -1531,9 +1840,18 @@ public sealed class Engine {
     // again shares it.
     private void RenderToStage(string source, Nome.Medium m, System.IO.Stream output, GenMemo memo) {
         if (renderWindows(source, m, output, true, memo) || RenderEager(source, m, output, true)) return;
-        Nome.Document d = ExpandLazily(source, memo);
-        d.RenderOwned = true;
-        d.Resolve(this);
+        // EW5 (D1897, D1970): see RenderStage.
+        Nome.Document d = null;
+        if (UnitsScreen(source)) {
+            var u = RenderUnits(output, true, source, m, 0, false);
+            if (u.ok) return;
+            d = u.prepared;
+        }
+        if (d == null) {
+            d = ExpandLazily(source, memo);
+            d.RenderOwned = true;
+            d.Resolve(this);
+        }
         Nome.Projection p = Project(d, m);
         var ps = cfg.PacksAnswer;
         if (ps != null && (ps.Mode() != Nome.Packs.Never || ps.Required())) {
@@ -1683,9 +2001,21 @@ public sealed class Engine {
         // EW2 (D1876): an eager ledger above `eager-window-pages`.
         var windowed = new System.IO.MemoryStream();
         if (RenderEager(source, m, windowed, false)) return windowed.ToArray();
-        Nome.Document d = ExpandLazily(source, memo);
-        d.RenderOwned = true;
-        d.Resolve(this);
+        // EW5 (D1897, D1970): any other eager document above the threshold
+        // that the census admits, a window at a time from one resident DOM.
+        // One it refuses is projected from the document it prepared.
+        Nome.Document d = null;
+        if (UnitsScreen(source)) {
+            var units = new System.IO.MemoryStream();
+            var u = RenderUnits(units, false, source, m, 0, false);
+            if (u.ok) return units.ToArray();
+            d = u.prepared;
+        }
+        if (d == null) {
+            d = ExpandLazily(source, memo);
+            d.RenderOwned = true;
+            d.Resolve(this);
+        }
         Nome.Projection p = Project(d, m);
         // D1462: what the config's `Packs` obtained for this render's
         // warnings, registered on a copy and rendered again; with none, or

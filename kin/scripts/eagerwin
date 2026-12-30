@@ -30,11 +30,15 @@
 #                                      root by a user sheet; Go
 #     kin/scripts/eagerwin --loop [f]  EW5's window-loop oracle (D1897,
 #                                      ewslice.go's loopMain, then
-#                                      ewloop.rs): windowed = Render on every
-#                                      admitted input with 1- and 2-page
-#                                      windows, and Render at
-#                                      eager-window-pages 0 = the whole render
-#                                      on every input; Go and Rust
+#                                      ewloop.rs, ewloop.java, ewloop.cs):
+#                                      windowed = Render on every admitted
+#                                      input with 1- and 2-page windows, and
+#                                      Render at eager-window-pages 0 = the
+#                                      whole render on every input; Go, then
+#                                      Rust, Java and C# side by side, each
+#                                      writing Go's windows, declining with
+#                                      Go's reasons and rendering Go's whole
+#                                      bytes (D1970)
 #     kin/scripts/eagerwin --fuzz [--seeds N --from S] [--jobs J]
 #                                      D1948's generative differential
 #                                      (kin/scripts/ewfuzz.py over
@@ -206,6 +210,8 @@ done
 printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 cp kin/scripts/eagerwin.go "$work/main.go"
 cp kin/scripts/ewslice.go "$work/ewslice.go"
+# D1970: the loop oracle's decline seam, a gate-only file in the `nome` package.
+cp kin/scripts/ewprobe.go "$work/nome/zz_ewprobe.go"
 
 # D1948: THE GENERATIVE DIFFERENTIAL. Both arms built once (Go's binary,
 # Rust's ewloop.rs), then kin/scripts/ewfuzz.py writes the seeded documents
@@ -279,18 +285,91 @@ status=0
 # --loop renders every input three or four times in each arm (about 90
 # minutes for Go's on this machine), so its arms get four hours.
 if [ "$mode" = "--loop" ]; then
-  (cd "$work" && NOME_EWSLICE_ADMITTED="$work/admitted.tsv" "$nome_cap" 14400 go run . "$mode" "$list") || status=1
+  mkdir -p "$work/whole"
+  (cd "$work" && NOME_EWSLICE_ADMITTED="$work/admitted.tsv" NOME_EWLOOP_WHOLE="$work/whole" "$nome_cap" 14400 go run . "$mode" "$list") || status=1
 else
   (cd "$work" && NOME_EWSLICE_ADMITTED="$work/admitted.tsv" "$nome_cap" 3600 go run . "$mode" "$list") || status=1
 fi
-if out=$(cd "$rs" && rustc -O -A warnings -o prog main.rs 2>&1); then
-  if [ "$mode" = "--loop" ]; then
-    "$nome_cap" 14400 "$rs/prog" "$work/admitted.tsv" || status=1
-  else
+if [ "$mode" != "--loop" ]; then
+  if out=$(cd "$rs" && rustc -O -A warnings -o prog main.rs 2>&1); then
     "$nome_cap" 3600 "$rs/prog" "$work/admitted.tsv" || status=1
+  else
+    echo "  FAIL rust refused the oracle:"; printf '%s\n' "$out" | sed 's/^/    /' | head -60
+    status=1
   fi
+  exit $status
+fi
+# D1970: --loop's Rust, Java and C# arms (kin/scripts/ewloop.rs, ewloop.java,
+# ewloop.cs) each check the Go arm's list on their host -- the windows Go's
+# loop wrote, its declines, its whole render -- built first, then run side by
+# side (each is one thread; the heaviest group's arms together fit a GitHub
+# job). Any arm failing, or not building, fails the run.
+[ -f "$work/admitted.tsv" ] || { echo "  FAIL the Go arm wrote no list for the other hosts"; exit 1; }
+arms=""
+if out=$(cd "$rs" && "$nome_cap" 1800 rustc -O -A warnings -o prog main.rs 2>&1); then
+  arms="$arms rust"
 else
   echo "  FAIL rust refused the oracle:"; printf '%s\n' "$out" | sed 's/^/    /' | head -60
   status=1
 fi
+JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
+[ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
+if [ -x "$JDK/bin/javac" ]; then
+  mkdir -p "$work/java/nome" "$work/javabin"
+  cp gen/java/nome/*.java host/java/nome/*.java "$work/java/nome/"
+  cp kin/scripts/ewloop.java "$work/java/EwLoop.java"
+  ./kin/scripts/font-assets "$work/javabin/nome/fonts" > /dev/null
+  if out=$(cd "$work/java" && "$nome_cap" 1800 "$JDK/bin/javac" -encoding UTF-8 -nowarn -d "$work/javabin" nome/*.java EwLoop.java 2>&1); then
+    arms="$arms java"
+  else
+    echo "  FAIL javac refused the oracle's Java arm:"; printf '%s\n' "$out" | sed 's/^/    /' | head -60
+    status=1
+  fi
+else
+  echo "  FAIL no JDK (the oracle's Java arm)"
+  status=1
+fi
+if command -v dotnet > /dev/null; then
+  mkdir -p "$work/cs"
+  cp gen/csharp/Nome/*.cs host/csharp/Nome/*.cs "$work/cs/"
+  ./kin/scripts/font-assets "$work/cs/fonts" csharp > /dev/null
+  cp kin/scripts/ewloop.cs "$work/cs/Program.cs"
+  cat > "$work/cs/cs.csproj" <<'PROJ'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <NoWarn>$(NoWarn);CS1717;CS0164;CS0162;CS0219</NoWarn>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+</Project>
+PROJ
+  printf '{"configProperties": {"System.GC.ConserveMemory": 7}}\n' > "$work/cs/runtimeconfig.template.json"
+  if out=$(cd "$work/cs" && "$nome_cap" 1800 dotnet build -v q -c Release -o "$work/csbin" 2>&1); then
+    arms="$arms csharp"
+  else
+    echo "  FAIL dotnet refused the oracle's C# arm:"; printf '%s\n' "$out" | grep -E 'error' | sed 's/^/    /' | head -60
+    status=1
+  fi
+else
+  echo "  FAIL dotnet not on PATH (the oracle's C# arm)"
+  status=1
+fi
+pids=""
+for a in $arms; do
+  case "$a" in
+    rust) "$nome_cap" 14400 "$rs/prog" "$work/admitted.tsv" > "$work/arm-rust.txt" 2>&1 & ;;
+    java) "$nome_cap" 14400 "$JDK/bin/java" -cp "$work/javabin" com._3sln.nome.EwLoop "$work/admitted.tsv" > "$work/arm-java.txt" 2>&1 & ;;
+    csharp) "$nome_cap" 14400 dotnet "$work/csbin/cs.dll" "$work/admitted.tsv" > "$work/arm-csharp.txt" 2>&1 & ;;
+  esac
+  pids="$pids $!:$a"
+done
+for p in $pids; do
+  if ! wait "${p%%:*}"; then
+    status=1
+    grep -q FAIL "$work/arm-${p#*:}.txt" || echo "  FAIL the ${p#*:} arm exited non-zero"
+  fi
+done
+for a in $arms; do cat "$work/arm-$a.txt"; done
 exit $status

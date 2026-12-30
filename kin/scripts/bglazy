@@ -238,5 +238,46 @@ for widths in auto fixed declared dsd; do
 done
 echo "  bglazy eager four hosts: $eok of $ecases"
 [ "$eok" = "$ecases" ] || fails=$((fails+1))
+
+# EW5 IN FOUR HOSTS (D1970): documents EW2's byte screen refuses and EW5's
+# census admits -- block documents (kin/scripts/blockdoc.py: zero-margin divs,
+# footnotes, named strings, `target-counter()` references) and the 24-chapter
+# bench book -- through each host's `Engine.Render` at `eager-window-pages` 0
+# (windowed from one resident document, a window of `pw-pages` at a time) and
+# 1000000 (whole); the two files must be equal and every host's the Go
+# driver's. (`bb eagerwin --loop` proves the four hosts' loops cut the same
+# windows and decline alike; this is the production route through the
+# embedder API.)
+mkdir -p "$work/ew5"
+for v in div footnotes strings target-toc; do
+  python3 kin/scripts/blockdoc.py "$v" > "$work/ew5/block-$v.html"
+done
+python3 kin/scripts/benchbook.py 24 > "$work/ew5/book-24.html"
+uok=0; ucases=0
+for f in "$work"/ew5/*.html; do
+  tag=$(basename "$f" .html)
+  ucases=$((ucases+1))
+  bad=""
+  for a in go rust csharp java; do
+    bin="$drv/driver-$a"; [ "$a" = java ] && bin="$drv/render-java"
+    [ -x "$bin" ] || { echo "  SKIP ew5 $tag: no $a driver"; continue; }
+    NOME_SETTING_EAGER_WINDOW_PAGES=0 NOME_RENDER_LAZY=1 \
+      "$nome_cap" 900 "$bin" --stage=render "$f" > "$work/ew5/$tag.$a.win" 2> "$work/ew5/$tag.$a.win.err" \
+      || { bad="$bad $a-windowed-refused"; head -3 "$work/ew5/$tag.$a.win.err" | sed 's/^/      /'; }
+    NOME_SETTING_EAGER_WINDOW_PAGES=1000000 NOME_RENDER_LAZY=1 \
+      "$nome_cap" 900 "$bin" --stage=render "$f" > "$work/ew5/$tag.$a.whole" 2> "$work/ew5/$tag.$a.whole.err" \
+      || bad="$bad $a-whole-refused"
+    cmp -s "$work/ew5/$tag.$a.win" "$work/ew5/$tag.$a.whole" || bad="$bad $a-windowed-not-whole"
+    cmp -s "$work/ew5/$tag.$a.win" "$work/ew5/$tag.go.win" || bad="$bad $a-not-go"
+  done
+  if [ -n "$bad" ]; then
+    echo "  FAIL ew5 $tag:$bad"
+  else
+    uok=$((uok+1))
+    echo "  ok   ew5 $tag: four hosts, windowed == whole, every host the Go driver's"
+  fi
+done
+echo "  bglazy ew5 four hosts: $uok of $ucases"
+[ "$uok" = "$ucases" ] || fails=$((fails+1))
 [ "$ok" = "$cases" ] && [ "$cases" -gt 0 ] || fails=$((fails+1))
 [ "$fails" = 0 ]

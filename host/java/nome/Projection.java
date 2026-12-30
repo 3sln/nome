@@ -179,9 +179,13 @@ public final class Projection {
             mode, geo, prog, pages, pictures, svg, bgBase, faces, uni, boxes, nodes, attrs, text,
             t, rows, baseurl, links, in.tags, out, rasterBudget, preferences, job, kids, pgen, gcx, state, in.plan, sizes, lens,
             win.st, win.index, win.sizes, win.sheets, win.xref, win.pics, win.seen, win.pairs, win.map,
-            Port.newCells(), Port.newCells(), Port.newCells(), win.hs, win.links, win.lbytes, Port.newCells(),
-            Port.newCells(), Port.newCells());
+            win.carry, win.marks, win.mbytes, win.hs, win.links, win.lbytes, win.plain,
+            win.fwd, win.fids);
     }
+
+    /// The glyph pairs the projection's text pass wrote (EW5's plain-glyph
+    /// verdict, D1898).
+    Port.Cells uniCells() { return uni; }
 
     void prepareSVG(Engine e,Document d) {
         PaintInputs paint=paintInputs(e,d,0); Port.Cells keys=Port.newCells(); byte[][] pictures=d.emissionPictures(e,keys,geo); Port.Cells fspan=Port.newCells(); byte[] fdesc=d.faceTable(fspan);

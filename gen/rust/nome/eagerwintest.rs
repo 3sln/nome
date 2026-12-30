@@ -1050,3 +1050,123 @@ fn test_feature_bits_fold_ascii_case() {
     crate::port::assert_eq(vb(prop_content(), &crate::port::text_blob("Counter(page)")[..], 0), 0, "counter(page) is the page's own");
     crate::port::assert_eq(vb(prop_color(), &crate::port::text_blob("Right")[..], 0), 0, "a property the census does not read");
 }
+pub(crate) fn unescaped_is(src: &[u8], b0: i32, b1: i32, b2: i32, b3: i32, n: i32) -> i32 {
+    // 1 when `ew-unescape` of src is exactly the n (at most four) bytes b0..
+    let out: &mut Vec<u8> = &mut Vec::<u8>::new();
+    ew_unescape(src, out);
+    if ((out).len() as i32) != n {
+        return 0;
+    }
+    if (n > 0) && (((out)[(0) as usize] as i32) != b0) {
+        return 0;
+    }
+    if (n > 1) && (((out)[(1) as usize] as i32) != b1) {
+        return 0;
+    }
+    if (n > 2) && (((out)[(2) as usize] as i32) != b2) {
+        return 0;
+    }
+    if (n > 3) && (((out)[(3) as usize] as i32) != b3) {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn spaced(b0: i32, b1: i32, b2: i32) -> i32 {
+    // `ew-hash-ref` of the bytes b0.. (the first -1 ends them) then `#x`.
+    let out: &mut Vec<u8> = &mut Vec::<u8>::new();
+    if b0 >= 0 {
+        crate::port::bytes_push(out, b0);
+    }
+    if b1 >= 0 {
+        crate::port::bytes_push(out, b1);
+    }
+    if b2 >= 0 {
+        crate::port::bytes_push(out, b2);
+    }
+    crate::port::bytes_push(out, 35);
+    crate::port::bytes_push(out, 120);
+    return ew_hash_ref(&(out)[..]);
+}
+#[test]
+fn test_the_hosts_reads_decode_escapes() {
+    // css-syntax-3 4.3.7: a hex escape eats one white space after it
+    // (its own example: `\41 B` is `AB`); a non-hex escape is the
+    // character itself; a code point no scalar value names is U+FFFD.
+    crate::port::assert_eq(unescaped_is(&crate::port::text_blob("\\41 B")[..], 65, 66, 0, 0, 2), 1, "\\41 B is AB");
+    crate::port::assert_eq(unescaped_is(&crate::port::text_blob("\\41  B")[..], 65, 32, 66, 0, 3), 1, "only one space is eaten");
+    crate::port::assert_eq(unescaped_is(&crate::port::text_blob("\\41\tB")[..], 65, 66, 0, 0, 2), 1, "a tab is eaten");
+    crate::port::assert_eq(unescaped_is(&crate::port::text_blob("\\0041g")[..], 65, 103, 0, 0, 2), 1, "four hex digits, then g");
+    crate::port::assert_eq(unescaped_is(&crate::port::text_blob("\\0041B")[..], 208, 155, 0, 0, 2), 1, "B is a fifth hex digit: U+041B");
+    crate::port::assert_eq(unescaped_is(&crate::port::text_blob("\\00004142")[..], 65, 52, 50, 0, 3), 1, "at most six hex digits");
+    crate::port::assert_eq(unescaped_is(&crate::port::text_blob("\\gx")[..], 103, 120, 0, 0, 2), 1, "a non-hex escape is itself");
+    crate::port::assert_eq(unescaped_is(&crate::port::text_blob("\\1F600")[..], 240, 159, 152, 128, 4), 1, "U+1F600 as four bytes");
+    crate::port::assert_eq(unescaped_is(&crate::port::text_blob("\\e9")[..], 195, 169, 0, 0, 2), 1, "U+00E9 as two bytes");
+    crate::port::assert_eq(unescaped_is(&crate::port::text_blob("\\D800")[..], 239, 191, 189, 0, 3), 1, "a surrogate is U+FFFD");
+    crate::port::assert_eq(unescaped_is(&crate::port::text_blob("\\110000")[..], 239, 191, 189, 0, 3), 1, "past U+10FFFF is U+FFFD");
+    crate::port::assert_eq(unescaped_is(&crate::port::text_blob("a\\")[..], 97, 92, 0, 0, 2), 1, "a final backslash stays");
+    crate::port::assert_eq(ew_sheet_forward(&crate::port::text_blob("content: counter(PAGES)")[..]), 1, "pages, case folded");
+    crate::port::assert_eq(ew_sheet_forward(&crate::port::text_blob("content: Target-Text(attr(href))")[..]), 1, "target-");
+    crate::port::assert_eq(ew_sheet_forward(&crate::port::text_blob("content: counter(page)")[..]), 0, "page is not pages");
+    crate::port::assert_eq(ew_sheet_forward(&crate::port::text_blob("content: target(x)")[..]), 0, "target without its hyphen");
+    crate::port::assert_eq(ew_sheet_forward(&crate::port::text_blob("\\70 ages")[..]), 1, "an escaped p");
+    crate::port::assert_eq(ew_sheet_forward(&crate::port::text_blob("\\70  ages")[..]), 0, "two spaces leave one");
+    crate::port::assert_eq(ew_sheet_forward(&crate::port::text_blob("pa\\ges")[..]), 1, "a non-hex escape");
+    crate::port::assert_eq(ew_sheet_forward(&crate::port::text_blob("pag\\es")[..]), 0, "e is a hex digit: U+000E, then s");
+    crate::port::assert_eq(ew_sheet_forward(&crate::port::text_blob("\\74 arget-counter(x, page)")[..]), 1, "an escaped t");
+}
+#[test]
+fn test_the_hosts_reads_a_hash_reference() {
+    // The first character after Unicode White_Space is `#`.
+    crate::port::assert_eq(ew_hash_ref(&crate::port::text_blob("#x")[..]), 1, "#x");
+    crate::port::assert_eq(ew_hash_ref(&crate::port::text_blob(" \t\n#x")[..]), 1, "ASCII white space first");
+    crate::port::assert_eq(ew_hash_ref(&crate::port::text_blob("x#y")[..]), 0, "a # inside");
+    crate::port::assert_eq(ew_hash_ref(&crate::port::text_blob("")[..]), 0, "no value");
+    crate::port::assert_eq(ew_hash_ref(&crate::port::text_blob("   ")[..]), 0, "white space only");
+    crate::port::assert_eq(spaced(194, 160, -1), 1, "U+00A0 is White_Space");
+    crate::port::assert_eq(spaced(194, 133, -1), 1, "U+0085 is White_Space");
+    crate::port::assert_eq(spaced(225, 154, 128), 1, "U+1680 is White_Space");
+    crate::port::assert_eq(spaced(226, 128, 138), 1, "U+200A is White_Space");
+    crate::port::assert_eq(spaced(226, 128, 139), 0, "U+200B (zero width space) is not");
+    crate::port::assert_eq(spaced(226, 128, 175), 1, "U+202F is White_Space");
+    crate::port::assert_eq(spaced(226, 129, 159), 1, "U+205F is White_Space");
+    crate::port::assert_eq(spaced(227, 128, 128), 1, "U+3000 is White_Space");
+    crate::port::assert_eq(spaced(194, 161, -1), 0, "U+00A1 is not");
+    crate::port::assert_eq(ew_element_bits(&crate::port::text_blob("a")[..], 0, &crate::port::text_blob("#n")[..], &crate::port::text_blob("")[..]), 0, "an HTML a's # link is carried");
+    crate::port::assert_eq(ew_element_bits(&crate::port::text_blob("a")[..], 2, &crate::port::text_blob("#n")[..], &crate::port::text_blob("")[..]), eb_link(), "an SVG a's is not");
+    crate::port::assert_eq(ew_element_bits(&crate::port::text_blob("use")[..], 2, &crate::port::text_blob("")[..], &crate::port::text_blob(" #s")[..]), eb_link(), "a use's xlink:href");
+    crate::port::assert_eq(ew_element_bits(&crate::port::text_blob("a")[..], 0, &crate::port::text_blob("https://x/#n")[..], &crate::port::text_blob("")[..]), 0, "not a # reference");
+    crate::port::assert_eq(ew_element_bits(&crate::port::text_blob("textarea")[..], 0, &crate::port::text_blob("")[..], &crate::port::text_blob("")[..]), eb_form(), "textarea");
+    crate::port::assert_eq(ew_element_bits(&crate::port::text_blob("button")[..], 0, &crate::port::text_blob("")[..], &crate::port::text_blob("")[..]), eb_form(), "button");
+    crate::port::assert_eq(ew_element_bits(&crate::port::text_blob("inputs")[..], 0, &crate::port::text_blob("")[..], &crate::port::text_blob("")[..]), 0, "inputs is no control");
+    crate::port::assert_eq(ew_element_bits(&crate::port::text_blob("INPUT")[..], 0, &crate::port::text_blob("")[..], &crate::port::text_blob("")[..]), 0, "the name compared exactly");
+    crate::port::assert_eq(ew_element_bits(&crate::port::text_blob("fieldset")[..], 0, &crate::port::text_blob("")[..], &crate::port::text_blob("")[..]), eb_flow(), "fieldset");
+    crate::port::assert_eq(ew_element_bits(&crate::port::text_blob("legend")[..], 0, &crate::port::text_blob("#l")[..], &crate::port::text_blob("")[..]), eb_flow() + eb_link(), "legend, and its # reference");
+}
+#[test]
+fn test_the_hosts_read_the_spine_kind() {
+    // A ledger's tbody of rows is kind 1, a book's body kind 2; a unit
+    // that does not start at a row, or fewer than two units, kind 0.
+    let tt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sums: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let units: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let skel: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let res: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ledger(tt, 40);
+    let s: i32 = census(tt, sums, units, skel, res, 0, 100000, 2);
+    let n: i32 = crate::port::cells_len(units) / ew_unit_stride();
+    crate::port::assert_eq(ew_kind(tt, units, s, n), 1, "a ledger's rows");
+    crate::port::assert_eq(ew_kind(tt, units, s, 1), 0, "one unit is no cut");
+    crate::port::assert_eq(ew_kind(tt, units, -1, n), 0, "no spine");
+    let u1: i32 = crate::port::cells_at(units, ew_unit_stride());
+    crate::port::cells_set(units, ew_unit_stride(), u1 + 1);
+    crate::port::assert_eq(ew_kind(tt, units, s, n), 0, "a unit starting at a cell");
+    crate::port::cells_set(units, ew_unit_stride(), u1);
+    let bt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bsums: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bunits: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bskel: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bres: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    book(bt, 30, -1, 0);
+    let bs: i32 = census(bt, bsums, bunits, bskel, bres, 0, 100000, 2);
+    crate::port::assert_eq(ew_kind(bt, bunits, bs, crate::port::cells_len(bunits) / ew_unit_stride()), 2, "a book's body");
+}

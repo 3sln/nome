@@ -1113,4 +1113,288 @@ internal static class Eagerwin {
         }
         return 0;
     }
+    internal static int EwHex(int ch) {
+        // A hex digit's value, -1 for any other byte.
+        if ((ch >= 48) && (ch <= 57)) {
+            return ch - 48;
+        }
+        if ((ch >= 97) && (ch <= 102)) {
+            return ch - 87;
+        }
+        if ((ch >= 65) && (ch <= 70)) {
+            return ch - 55;
+        }
+        return -1;
+    }
+    internal static int EwPushCp(Port.Bytes @out, int cp) {
+        // `cp` as UTF-8; a surrogate or a value past U+10FFFF is U+FFFD.
+        int c = cp;
+        if ((c > 1114111) || ((c >= 55296) && (c <= 57343))) {
+            c = 65533;
+        }
+        if (c < 128) {
+            Port.BytesPush(@out, c);
+            return 1;
+        }
+        if (c < 2048) {
+            Port.BytesPush(@out, 192 + (c / 64));
+            Port.BytesPush(@out, 128 + (c & 63));
+            return 2;
+        }
+        if (c < 65536) {
+            Port.BytesPush(@out, 224 + (c / 4096));
+            Port.BytesPush(@out, 128 + ((c / 64) & 63));
+            Port.BytesPush(@out, 128 + (c & 63));
+            return 3;
+        }
+        Port.BytesPush(@out, 240 + (c / 262144));
+        Port.BytesPush(@out, 128 + ((c / 4096) & 63));
+        Port.BytesPush(@out, 128 + ((c / 64) & 63));
+        Port.BytesPush(@out, 128 + (c & 63));
+        return 4;
+    }
+    public static int EwUnescape(byte[] b, Port.Bytes @out) {
+        // `b` with its CSS escapes decoded (css-syntax-3 4.3.7), as the
+        // census reads a computed value or a sheet: a backslash and up to six
+        // hex digits is that code point (U+FFFD for a surrogate or past
+        // U+10FFFF) and eats one space, tab or newline after it; a backslash
+        // and any other byte is that byte; a backslash that ends `b` stays.
+        int n = Port.BlobLen(b);
+        int i = 0;
+        while (i < n) {
+            int ch = Port.BlobU8(b, i);
+            if ((ch != 92) || ((i + 1) >= n)) {
+                Port.BytesPush(@out, ch);
+                i += 1;
+            } else {
+                int j = i + 1;
+                int v = 0;
+                while ((j < n) && (j < (i + 7)) && (EwHex(Port.BlobU8(b, j)) >= 0)) {
+                    v = (v * 16) + EwHex(Port.BlobU8(b, j));
+                    j += 1;
+                }
+                if (j == (i + 1)) {
+                    Port.BytesPush(@out, Port.BlobU8(b, j));
+                    i = j + 1;
+                } else {
+                    EwPushCp(@out, v);
+                    if (j < n) {
+                        int after = Port.BlobU8(b, j);
+                        if ((after == 32) || (after == 9) || (after == 10)) {
+                            j += 1;
+                        }
+                    }
+                    i = j;
+                }
+            }
+        }
+        return Port.BytesLen(@out);
+    }
+    internal static int EwFoldAt(byte[] b, int i, int w0, int w1, int w2, int w3, int w4, int w5, int w6, int n) {
+        // The first n (at most seven) of the lower-case bytes w0.. at i,
+        // `b` ASCII case folded.
+        if ((i + n) > Port.BlobLen(b)) {
+            return 0;
+        }
+        int k = 0;
+        int w = 0;
+        int lo = 0;
+        while (k < n) {
+            lo = Port.BlobU8(b, i + k);
+            if ((lo >= 65) && (lo <= 90)) {
+                lo += 32;
+            }
+            w = w6;
+            if (k == 0) {
+                w = w0;
+            }
+            if (k == 1) {
+                w = w1;
+            }
+            if (k == 2) {
+                w = w2;
+            }
+            if (k == 3) {
+                w = w3;
+            }
+            if (k == 4) {
+                w = w4;
+            }
+            if (k == 5) {
+                w = w5;
+            }
+            if (lo != w) {
+                return 0;
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    internal static int EwNamesForward(byte[] b) {
+        int n = Port.BlobLen(b);
+        int i = 0;
+        while (i < n) {
+            if (EwFoldAt(b, i, 112, 97, 103, 101, 115, 0, 0, 5) == 1) {
+                return 1;
+            }
+            if (EwFoldAt(b, i, 116, 97, 114, 103, 101, 116, 45, 7) == 1) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int EwSheetForward(byte[] b) {
+        // 1 when style text (a sheet, a style attribute) could name a forward
+        // reference: `pages` or `target-` in it, its escapes decoded
+        // (`ew-unescape`), ASCII case folded. Where none does, the census
+        // reads no pseudo-element's `content` (D1897).
+        int slash = 0;
+        int i = 0;
+        int n = Port.BlobLen(b);
+        while (i < n) {
+            if (Port.BlobU8(b, i) == 92) {
+                slash = 1;
+            }
+            i += 1;
+        }
+        if (slash == 0) {
+            return EwNamesForward(b);
+        }
+        Port.Bytes plain = Port.NewBytes();
+        EwUnescape(b, plain);
+        return EwNamesForward(Port.BytesBlob(plain));
+    }
+    internal static int EwSpaceLen(byte[] v, int i) {
+        // The bytes of the Unicode White_Space character at i, 0 for none:
+        // U+0009-000D, U+0020, U+0085, U+00A0, U+1680, U+2000-200A, U+2028,
+        // U+2029, U+202F, U+205F, U+3000 (what Go's `strings.TrimSpace` and
+        // Rust's `trim` take).
+        int n = Port.BlobLen(v);
+        int c = Port.BlobU8(v, i);
+        int c1 = -1;
+        int c2 = -1;
+        if (((c >= 9) && (c <= 13)) || (c == 32)) {
+            return 1;
+        }
+        if ((i + 1) < n) {
+            c1 = Port.BlobU8(v, i + 1);
+        }
+        if ((i + 2) < n) {
+            c2 = Port.BlobU8(v, i + 2);
+        }
+        if ((c == 194) && ((c1 == 133) || (c1 == 160))) {
+            return 2;
+        }
+        if ((c == 225) && (c1 == 154) && (c2 == 128)) {
+            return 3;
+        }
+        if ((c == 226) && (c1 == 128) && (((c2 >= 128) && (c2 <= 138)) || (c2 == 168) || (c2 == 169) || (c2 == 175))) {
+            return 3;
+        }
+        if ((c == 226) && (c1 == 129) && (c2 == 159)) {
+            return 3;
+        }
+        if ((c == 227) && (c1 == 128) && (c2 == 128)) {
+            return 3;
+        }
+        return 0;
+    }
+    public static int EwHashRef(byte[] v) {
+        // 1 when an attribute value is a `#` reference: its first character
+        // after white space (`ew-space-len`) is `#`.
+        int n = Port.BlobLen(v);
+        int i = 0;
+        while (i < n) {
+            int s = EwSpaceLen(v, i);
+            if (s == 0) {
+                if (Port.BlobU8(v, i) == 35) {
+                    return 1;
+                }
+                return 0;
+            }
+            i += s;
+        }
+        return 0;
+    }
+    internal static int EwTagIs(byte[] t, int w0, int w1, int w2, int w3, int w4, int w5, int w6, int w7, int n) {
+        // The tag name is exactly the n (at most eight) bytes w0..
+        if (Port.BlobLen(t) != n) {
+            return 0;
+        }
+        int k = 0;
+        int w = 0;
+        while (k < n) {
+            w = w7;
+            if (k == 0) {
+                w = w0;
+            }
+            if (k == 1) {
+                w = w1;
+            }
+            if (k == 2) {
+                w = w2;
+            }
+            if (k == 3) {
+                w = w3;
+            }
+            if (k == 4) {
+                w = w4;
+            }
+            if (k == 5) {
+                w = w5;
+            }
+            if (k == 6) {
+                w = w6;
+            }
+            if (Port.BlobU8(t, k) != w) {
+                return 0;
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    public static int EwElementBits(byte[] tag, int ns, byte[] href, byte[] xhref) {
+        // The bits an element's name and references set: any `#` reference
+        // but an HTML `<a>`'s (`ns` 0; EW9, D1906, carries those) is
+        // `eb-link` -- an SVG `<use>`'s resolves against the whole document;
+        // a form control is `eb-form`; a fieldset or legend is `eb-flow`
+        // (D1897: the named-page flow's own difference).
+        int b = 0;
+        if ((EwTagIs(tag, 97, 0, 0, 0, 0, 0, 0, 0, 1) == 0) || (ns != 0)) {
+            if ((EwHashRef(href) == 1) || (EwHashRef(xhref) == 1)) {
+                b |= EbLink();
+            }
+        }
+        if ((EwTagIs(tag, 105, 110, 112, 117, 116, 0, 0, 0, 5) == 1) || (EwTagIs(tag, 115, 101, 108, 101, 99, 116, 0, 0, 6) == 1) || (EwTagIs(tag, 116, 101, 120, 116, 97, 114, 101, 97, 8) == 1) || (EwTagIs(tag, 98, 117, 116, 116, 111, 110, 0, 0, 6) == 1)) {
+            b |= EbForm();
+        }
+        if ((EwTagIs(tag, 102, 105, 101, 108, 100, 115, 101, 116, 8) == 1) || (EwTagIs(tag, 108, 101, 103, 101, 110, 100, 0, 0, 6) == 1)) {
+            b |= EbFlow();
+        }
+        return b;
+    }
+    public static int EwKind(Port.Cells tree, Port.Cells units, int spine, int n) {
+        // The window cursor's source kind for the census's spine
+        // (`pl-open-units`, D1897): 1 a row group whose units are each a row,
+        // 2 a block container, 0 neither or fewer than two units.
+        if ((spine < 0) || (n < 2)) {
+            return 0;
+        }
+        int cls = EwAt(tree, spine, EwFClass());
+        if (cls == EcGroup()) {
+            int u = 0;
+            while (u < n) {
+                if (EwAt(tree, Port.CellsAt(units, u * EwUnitStride()), EwFClass()) != EcRow()) {
+                    return 0;
+                }
+                u += 1;
+            }
+            return 1;
+        }
+        if (cls == EcBlock()) {
+            return 2;
+        }
+        return 0;
+    }
 }

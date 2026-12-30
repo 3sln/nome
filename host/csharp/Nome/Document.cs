@@ -68,12 +68,12 @@ public sealed class Document {
 
     // The stylesheets, in the order the cascade reads them: the config's first,
     // then the document's own.
-    internal readonly System.Collections.Generic.List<Nome.StyleSheet> Sheets =
+    internal System.Collections.Generic.List<Nome.StyleSheet> Sheets =
         new System.Collections.Generic.List<Nome.StyleSheet>();
     // One per element carrying a `style` attribute, indexed PAST the end of
     // `Sheets`. Rebuilt every cascade, because the cascade can run twice and an
     // attribute that stopped applying must stop existing.
-    internal readonly System.Collections.Generic.List<Nome.StyleSheet> Inline =
+    internal System.Collections.Generic.List<Nome.StyleSheet> Inline =
         new System.Collections.Generic.List<Nome.StyleSheet>();
     // The cascade's answer per (element, property, origin). ONE ARENA FOR THE
     // WHOLE DOCUMENT, because `computed/cv-specified` reads across elements.
@@ -81,21 +81,21 @@ public sealed class Document {
     // A chain per (element, property) over `Style`, built once the arena is
     // finished.
     internal readonly Nome.Port.Cells StyleIndex = Nome.Port.NewCells();
-    internal readonly Nome.Port.Cells Cnames = Nome.Port.NewCells();
-    internal readonly Nome.Port.Cells Ctext = Nome.Port.NewCells();
+    internal Nome.Port.Cells Cnames = Nome.Port.NewCells();
+    internal Nome.Port.Cells Ctext = Nome.Port.NewCells();
     // The Prince names the bridge reported (B26, `prince-compat`):
     // `nome.prince`'s record numbers, once each, in the order first met.
-    internal readonly Nome.Port.Cells Pcseen = Nome.Port.NewCells();
+    internal Nome.Port.Cells Pcseen = Nome.Port.NewCells();
     // The layer rows, their names and their order, PER ORIGIN -- `@layer a` in
     // two sheets of one origin is ONE layer (D199), so a fresh arena per sheet
     // would make them two.
-    internal readonly System.Collections.Generic.Dictionary<int,
+    internal System.Collections.Generic.Dictionary<int,
         Nome.Port.Cells> Lys =
         new System.Collections.Generic.Dictionary<int, Nome.Port.Cells>();
-    internal readonly System.Collections.Generic.Dictionary<int,
+    internal System.Collections.Generic.Dictionary<int,
         Nome.Port.Cells> LyText =
         new System.Collections.Generic.Dictionary<int, Nome.Port.Cells>();
-    internal readonly System.Collections.Generic.Dictionary<int,
+    internal System.Collections.Generic.Dictionary<int,
         Nome.Port.Cells> Ords =
         new System.Collections.Generic.Dictionary<int, Nome.Port.Cells>();
     // A PSEUDO-ELEMENT'S CASCADE IS ITS OWN ARENA, one per code, built on demand
@@ -115,7 +115,7 @@ public sealed class Document {
     // attributes' matches in position order, a batch's matches and their
     // order, the packing's three tables, the batch state, and the registry
     // the batches matched with (D1913's `PseudoRematch`).
-    private readonly Nome.Port.Cells[] cwb = {Nome.Port.NewCells(),
+    private Nome.Port.Cells[] cwb = {Nome.Port.NewCells(),
         Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
         Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
         Nome.Port.NewCells()};
@@ -464,7 +464,7 @@ public sealed class Document {
     /// and the resolve phase may run in ROUNDS, so a total living on the registry
     /// would hand the document a fresh budget every round.
     private long resBytes = 0;
-    internal readonly Nome.Port.Cells LimitCounters=Nome.Port.NewCells();
+    internal Nome.Port.Cells LimitCounters=Nome.Port.NewCells();
 
     // Native bindings for kin's suspended Resolve program (SPEC 5.6).
     public int Resolve(Nome.Engine e) => NomeException.Guard(() => { using var scope = e.Scope(); return ResolveTimed(e); });
@@ -610,7 +610,7 @@ public sealed class Document {
     // The same answers BY RESOLVED URL -- SPEC §5.3 rule 7: a document that names
     // one picture in forty places holds it once, and two places that name it hold
     // the SAME `Image` rather than two with equal numbers.
-    private readonly System.Collections.Generic.Dictionary<string, Nome.Image>
+    private System.Collections.Generic.Dictionary<string, Nome.Image>
         imgByURL =
         new System.Collections.Generic.Dictionary<string, Nome.Image>();
 
@@ -690,12 +690,12 @@ public sealed class Document {
     // Every `@font-face` this document reached, by resolved URL -- SPEC §5.3
     // rule 7 for a parsed font: one file unwrapped once, however many rules name
     // it.
-    private readonly System.Collections.Generic.Dictionary<string, Nome.Face>
+    private System.Collections.Generic.Dictionary<string, Nome.Face>
         faceByURL =
         new System.Collections.Generic.Dictionary<string, Nome.Face>();
     // Every `@font-face` the resolve phase filled, in the order the document
     // declared them.
-    private readonly System.Collections.Generic.List<Nome.Face> faces =
+    private System.Collections.Generic.List<Nome.Face> faces =
         new System.Collections.Generic.List<Nome.Face>();
     // D1299: the DERIVED faces kin's `TfDerivePlan` asked for and `ViDerive`
     // made, after `faces` in the face table; not bundled. See the Go host's
@@ -712,12 +712,12 @@ public sealed class Document {
     private readonly Nome.Port.Cells utSeen = Nome.Port.NewCells();
     /// D1405: the `@color-profile` table (`nome.colorprofile`), filled by
     /// `Resolve` and read by the computed-text table and the PDF writer.
-    private readonly Nome.Port.Cells profiles = Nome.Port.NewCells();
+    private Nome.Port.Cells profiles = Nome.Port.NewCells();
     /// <summary>The document's `@color-profile` table (D1405), for the SVG painter (D1432).</summary>
     internal Nome.Port.Cells ProfileTable() { return profiles; }
     // Every declaration's text, kept as each sheet is handed in
     // (`cw-sheet-texts`, D1106) -- what `nome.substitute` reads.
-    private readonly Nome.Port.Bytes cdt = Nome.Port.NewBytes();
+    private Nome.Port.Bytes cdt = Nome.Port.NewBytes();
     private readonly Nome.Port.Cells utSizes = Nome.Port.NewCells();
     // Kin's viewport arena (`nome.cssvalues`' `vp-set`, D1226).
     private readonly Nome.Port.Cells vp = Nome.Port.NewCells();
@@ -1027,7 +1027,9 @@ public sealed class Document {
             m.NextRoom, m.Mode, m.Dir, Cfg.RootFontSize, utShare[1], Cfg.ViewportWidth,
             Cfg.ViewportHeight, vp, CssImageTable(), shapeKeys, ShapePictures(shapeKeys), RenderOwned ? 1 : 0,
             win == null ? Nome.Port.NewCells() : win.st, win == null ? Nome.Port.NewCells() : win.summary,
-            Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells());
+            win == null ? Nome.Port.NewCells() : win.carry, win == null ? Nome.Port.NewCells() : win.plain,
+            win == null ? Nome.Port.NewCells() : win.fwd, win == null ? Nome.Port.NewCells() : win.fids);
+        if (win != null) win.uni = uni;
         return Nome.Emitfile.EfSvgRequest(imgs,CssImageTable());
     }
 
@@ -1712,10 +1714,16 @@ public sealed class Document {
     // not `cv-specified`'s -- that one walks `nodes` and would read an ANCESTOR's
     // `::before`.
     public string PseudoValue(Nome.Engine e, int el, string pseudo,
+                              string property) {
+        return System.Text.Encoding.UTF8.GetString(PseudoValueBytes(e, el, pseudo, property));
+    }
+
+    /// `PseudoValue`'s bytes, as kin wrote them (the census reads them so).
+    internal byte[] PseudoValueBytes(Nome.Engine e, int el, string pseudo,
                               string property) { using var scope = e.Scope();
         int row = PropRow(property);
         if (row == NO_ROW) {
-            return "";
+            return new byte[0];
         }
         // A PSEUDO-ELEMENT THIS BUILD DOES NOT HAVE HAS NO VALUE TO ANSWER,
         // which is SPEC's rule for a name that is not a property applied to a
@@ -1724,13 +1732,13 @@ public sealed class Document {
         // maps an unknown name to -1, which already means THE ELEMENT ITSELF,
         // and `::placeholder`'s `content` answered `normal`.
         if (PseudoCode(pseudo) < 0) {
-            return "";
+            return new byte[0];
         }
         var outv = Nome.Port.NewBytes();
         Nome.Substitute.SuPseudoValue(Style, StyleIndex, Nodes, Cnames, Ctext,
             cdt, cw[3], cw[4], PseudoStyle(e, pseudo), PseudoCode(pseudo), el,
             row, outv);
-        return System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(outv));
+        return Nome.Port.BytesBlob(outv);
     }
 
         // The computed value of a property on an element, as CSS text -- or the
@@ -1802,10 +1810,15 @@ public sealed class Document {
 
     /// `Value` for a property already looked up: `su-text` (D1106).
     private string ValueRow(int el, int row) {
+        return System.Text.Encoding.UTF8.GetString(ValueRowBytes(el, row));
+    }
+
+    /// `ValueRow`'s bytes, as kin wrote them (the census reads them so).
+    private byte[] ValueRowBytes(int el, int row) {
         var outv = Nome.Port.NewBytes();
         if (Nome.Substitute.SuValueMarked(Style, StyleIndex, Nodes, Cnames, Ctext, cdt,
                 cw[3], cw[4], el, row, outv) == 0) {
-            return System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(outv));
+            return Nome.Port.BytesBlob(outv);
         }
         // D1451: a registered length made absolute at its writer, against the
         // used lengths; the text before the suffix should that fail.
@@ -1819,9 +1832,9 @@ public sealed class Document {
         if (Nome.Unitfaces.UfValueText(FaceBlobs(), ufdesc, ufspan, utText, utRows,
                 Nodes, utSizes, utLens, vp, Cfg.RootFontSize, Cfg.ViewportWidth,
                 Cfg.ViewportHeight, el, marked, res) == 1) {
-            return System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(res));
+            return Nome.Port.BytesBlob(res);
         }
-        return System.Text.Encoding.UTF8.GetString(marked, 0, plain);
+        return marked[..plain];
     }
 
         // Whether the parser put the document in quirks mode. KEPT FROM THE PARSER
@@ -2600,5 +2613,222 @@ public sealed class Document {
         }
         return TextAt(Nome.Annot.CommentAt(Nodes, rc),
                       Nome.Annot.CommentLen(Nodes, rc));
+    }
+    // ------------------------------------------------- EW4/EW5's window documents
+    //
+    // BG2b-4b EW4 and EW5 (D1890, D1897; D1970 here): see the Go host's
+    // eagerwin.go. Kin's `nome.ewslice` decides which nodes a window keeps and
+    // copies the node records, the per-node tables and the style rows by
+    // class; kin's `nome.eagerwin` is the census. What is here is what kin
+    // cannot hold: the Document value a window is (the resident's arenas
+    // shared, the per-node ones its own), the image and object tables keyed by
+    // element, and the feature bits read from the computed values.
+
+    // The builder takes the document: no lazy host's marks, no measured
+    // container-query table, no box tree yet.
+    internal bool EwCuttable() {
+        return !(Nome.Port.CellsLen(LazyMarks) > 0 || Nome.Port.CellsLen(cq) > 0 || boxBuilt || pgen == null);
+    }
+
+    // EW6's finding (D1905): a document with a picture is not windowed (see
+    // the Go host's `ewPictures`).
+    internal bool EwPictures() {
+        return images.Count > 0 || cssImages.Count > 0;
+    }
+
+    // The resident's nodes grouped by owner (`ews-owners`, `ews-index`) over
+    // the census's units.
+    internal Nome.Port.Cells EwGroups(Nome.Port.Cells ids, Nome.Port.Cells units) {
+        Nome.Port.Cells own = Nome.Port.NewCells(), idx = Nome.Port.NewCells();
+        Nome.Ewslice.EwsOwners(Nodes, pgen, ids, units, own);
+        Nome.Ewslice.EwsIndex(own, Nome.Port.CellsLen(units) / Nome.Eagerwin.EwUnitStride(), idx);
+        return idx;
+    }
+
+    // The window document over units [a, b) and, in `kept`, the resident
+    // node each of its nodes is (see the Go host's `ewWindow`).
+    internal Document EwWindow(Nome.Port.Cells idx, int a, int b, Nome.Port.Cells kept) {
+        Nome.Ewslice.EwsKept(idx, a, b, kept, Nome.Port.NewCells());
+        var wn = Nome.Port.NewCells();
+        Nome.Ewslice.EwsNodes(Nodes, kept, wn);
+        var ws = Nome.Port.NewCells();
+        if (Nome.Port.CellsLen(SlotOf) > 0) Nome.Ewslice.EwsPerNode(SlotOf, kept, 1, 1, ws);
+        var w = new Document(wn, Attrs, Text, ws, Nome.Ewslice.EwsNew(kept, Root), quirks, Cfg);
+        Nome.Ewslice.EwsStyle(Style, kept, w.Style);
+        Nome.Computed.SvIndex(w.Style, w.StyleIndex);
+        // The element cascade's working arenas are by element; a window has
+        // no cascade to run, so they are empty. The declaration rows, texts
+        // and property order (2-5) and the `@page` rules (8) are the
+        // document's.
+        foreach (int i in new[] {2, 3, 4, 5, 8}) w.cw[i] = cw[i];
+        Nome.Ewslice.EwsPerNode(WmTable(), kept, 2, 0, w.cw[6]);
+        w.cwb = cwb;
+        w.pgen = Nome.Port.NewCells();
+        Nome.Ewslice.EwsPgen(pgen, kept, w.pgen);
+        Nome.Ewslice.EwsPimg(pimg, kept, w.pimg);
+        Nome.Ewslice.EwsGcx(gcx, kept, w.gcx);
+        Nome.Port.CellsAppend(w.vp, vp, 0, Nome.Port.CellsLen(vp));
+        foreach (var en in images) { int to = Nome.Ewslice.EwsNew(kept, en.Key); if (to >= 0) w.images[to] = en.Value; }
+        foreach (var en in imgDensity) { int to = Nome.Ewslice.EwsNew(kept, en.Key); if (to >= 0) w.imgDensity[to] = en.Value; }
+        foreach (var en in objects) { int to = Nome.Ewslice.EwsNew(kept, en.Key); if (to >= 0) w.objects[to] = en.Value; }
+        foreach (var en in cssImages) {
+            int colon = en.Key.IndexOf(':');
+            int to = Nome.Ewslice.EwsNew(kept, int.Parse(en.Key.Substring(0, colon)));
+            if (to >= 0) w.cssImages[to + en.Key.Substring(colon)] = en.Value;
+        }
+        foreach (var en in cssDensity) {
+            int colon = en.Key.IndexOf(':');
+            int to = Nome.Ewslice.EwsNew(kept, int.Parse(en.Key.Substring(0, colon)));
+            if (to >= 0) w.cssDensity[to + en.Key.Substring(colon)] = en.Value;
+        }
+        w.Sheets = Sheets;
+        w.Inline = Inline;
+        w.cdt = cdt;
+        w.Cnames = Cnames;
+        w.Ctext = Ctext;
+        w.Pcseen = Pcseen;
+        w.Lys = Lys;
+        w.LyText = LyText;
+        w.Ords = Ords;
+        w.imgByURL = imgByURL;
+        w.faces = faces;
+        w.faceByURL = faceByURL;
+        w.profiles = profiles;
+        w.was = was;
+        w.expandRes = expandRes;
+        w.derived.AddRange(derived);
+        w.LimitCounters = LimitCounters;
+        w.resBytes = resBytes;
+        w.resolved = resolved;
+        w.RenderOwned = true;
+        return w;
+    }
+
+    private static readonly string[] EwProps = {"position", "transform", "float", "float-reference",
+        "content", "container-type", "page", "break-before", "break-after", "column-count", "column-width",
+        "max-lines", "continue", "margin-top", "overflow-x", "overflow-y", "float-defer"};
+
+    private static byte[] EwPlain(byte[] b) {
+        if (System.Array.IndexOf(b, (byte) '\\') < 0) return b;
+        var outv = Nome.Port.NewBytes();
+        Nome.Eagerwin.EwUnescape(b, outv);
+        return Nome.Port.BytesBlob(outv);
+    }
+
+    private static byte[] EwJoin(params byte[][] parts) {
+        var outv = new System.IO.MemoryStream();
+        for (int i = 0; i < parts.Length; i++) {
+            if (i > 0) outv.WriteByte((byte) ' ');
+            outv.Write(parts[i], 0, parts[i].Length);
+        }
+        return outv.ToArray();
+    }
+
+    // Whether any author or user sheet, or a style attribute, could name a
+    // forward reference (`ew-sheet-forward`; see the Go host's
+    // `ewForwardText`).
+    private bool EwForwardText() {
+        foreach (var sh in Sheets) if (sh != null && sh.Src != null && Nome.Eagerwin.EwSheetForward(sh.Src) == 1) return true;
+        foreach (var css in Cfg.SheetSrc) if (Nome.Eagerwin.EwSheetForward(css) == 1) return true;
+        foreach (int el in Elements()) {
+            string v = Attr(el, "style");
+            if (v.Length > 0 && Nome.Eagerwin.EwSheetForward(Utf8(v)) == 1) return true;
+        }
+        return false;
+    }
+
+    // The census's `eb-*` bits a DOM node (0 for a non-element), read from
+    // the computed values (see the Go host's `EwFeatures`).
+    internal Nome.Port.Cells EwFeatures(Nome.Engine e) {
+        var feats = Nome.Port.NewCells();
+        int n = Nome.Port.CellsLen(Nodes) / Nome.Dom.NodeStride();
+        for (int i = 0; i < n; i++) Nome.Port.CellsPush(feats, 0);
+        bool forward = EwForwardText();
+        var rows = new System.Collections.Generic.Dictionary<string, int>();
+        foreach (var p in EwProps) rows[p] = PropRow(p);
+        rows["bookmark-label"] = PropRow("bookmark-label");
+        int de = DocumentElement();
+        foreach (int el in Elements()) {
+            if (el < n) Nome.Port.CellsSet(feats, el, EwBits(e, el, el == de ? 1 : 0, forward, rows));
+        }
+        return feats;
+    }
+
+    private int EwBits(Nome.Engine e, int el, int root, bool forward, System.Collections.Generic.Dictionary<string, int> rows) {
+        int b = 0;
+        foreach (var p in EwProps) {
+            if (p == "content" || (p == "margin-top" && root == 0)) continue;
+            int r = rows[p];
+            if (r != NO_ROW) {
+                byte[] v = ValueRowBytes(el, r);
+                b |= Nome.Eagerwin.EwValueBits(r, v, 0, v.Length, root);
+            }
+        }
+        // EW7 (D1899, D1900): `string-set` and bookmarks cross a cut; a
+        // running element still is a reason (see the Go host's `ewBits`).
+        if (forward) {
+            int cr = rows["content"];
+            byte[] content = EwPlain(EwJoin(cr == NO_ROW ? new byte[0] : ValueRowBytes(el, cr),
+                PseudoValueBytes(e, el, "before", "content"), PseudoValueBytes(e, el, "after", "content"),
+                PseudoValueBytes(e, el, "marker", "content")));
+            b |= Nome.Eagerwin.EwValueBits(cr, content, 0, content.Length, root);
+            // D1948: a footnote's call or marker naming a page reference.
+            if ((b & Nome.Eagerwin.EbFootnote()) != 0) {
+                byte[] note = EwPlain(EwJoin(PseudoValueBytes(e, el, "footnote-call", "content"),
+                    PseudoValueBytes(e, el, "footnote-marker", "content")));
+                b |= Nome.Eagerwin.EwNoteContentBits(note, 0, note.Length);
+            }
+            // EW8 (D1946): and the element's bookmark label.
+            int lr = rows["bookmark-label"];
+            if (lr != NO_ROW) {
+                byte[] lb = EwPlain(ValueRowBytes(el, lr));
+                b |= Nome.Eagerwin.EwValueBits(lr, lb, 0, lb.Length, root);
+            }
+        }
+        // EW9 (D1906) and the form and flow elements (`ew-element-bits`).
+        b |= Nome.Eagerwin.EwElementBits(Utf8(TagName(el)), Nome.Dom.NodeAt(Nodes, el, Nome.Dom.NfNs()),
+            Utf8(Attr(el, "href")), Utf8(Attr(el, "xlink:href")));
+        return b;
+    }
+
+    // The census's document flags from the author sheets (`ed-page-sides`,
+    // `ed-page-lr`).
+    internal int EwDocFlags() {
+        int flags = 0;
+        foreach (var sh in Sheets) {
+            if (sh == null || sh.Src == null) continue;
+            var lower = Nome.Port.NewBytes();
+            Nome.Pull.PlLower(sh.Src, lower);
+            byte[] l = Nome.Port.BytesBlob(lower);
+            if (Nome.Eagerwin.EwPageSides(l) == 1) flags |= Nome.Eagerwin.EdPageSides();
+            if (Nome.Eagerwin.EwPageLr(l) == 1) flags |= Nome.Eagerwin.EdPageLr();
+        }
+        return flags;
+    }
+
+    // The census of a prepared document (`nome.eagerwin`).
+    internal sealed class EwCensusOf {
+        internal readonly Nome.Port.Cells Tree = Nome.Port.NewCells(), Ids = Nome.Port.NewCells(), Sums = Nome.Port.NewCells(),
+            Units = Nome.Port.NewCells(), Skel = Nome.Port.NewCells(), Res = Nome.Port.NewCells();
+        internal int Spine, N;
+        // An element's content names a page reference or `counter(pages)`
+        // (`eb-forward`), which the window loop's count passes carry as
+        // rounds (EW8, D1932).
+        internal bool Forward;
+    }
+
+    internal EwCensusOf EwCensus(Nome.Engine e) {
+        var c = new EwCensusOf();
+        var feats = EwFeatures(e);
+        for (int i = 0; i < Nome.Port.CellsLen(feats); i++) {
+            if ((Nome.Port.CellsAt(feats, i) & Nome.Eagerwin.EbForward()) != 0) { c.Forward = true; break; }
+        }
+        Nome.Eagerwin.EwTreeIds(Nodes, SlotOf, Display(e), feats, DocumentElement(), c.Tree, c.Ids);
+        Nome.Eagerwin.EwSums(c.Tree, c.Sums);
+        c.Spine = Nome.Eagerwin.EwSpine(c.Tree, c.Sums);
+        c.N = Nome.Eagerwin.EwUnits(c.Tree, c.Sums, c.Spine, c.Units, c.Skel);
+        Nome.Eagerwin.EwReasons(c.Tree, c.Sums, c.Spine, c.Units, c.Skel, EwDocFlags(),
+            Nome.Eagerwin.EwWindowWeight(), 2, c.Res);
+        return c;
     }
 }

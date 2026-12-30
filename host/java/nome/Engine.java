@@ -784,6 +784,18 @@ public final class Engine {
             // window (EW9, D1906, D1907).
             links = Port.newCells(),
             lbytes = Port.newCells();
+        // EW5's (D1970, as the Go host's genWindow): the named strings across
+        // a cut and the bookmark records by window (D1899, D1900), the count
+        // pass's merged body glyph map (D1920), the forward facts and the id
+        // index (EW8, D1932); empty on every other windowed render. uni: the
+        // last projection's glyph pairs (D1898).
+        Port.Cells carry = Port.newCells(),
+            marks = Port.newCells(),
+            mbytes = Port.newCells(),
+            plain = Port.newCells(),
+            fwd = Port.newCells(),
+            fids = Port.newCells(),
+            uni;
         // The render's held pages (D1914; on the embedder's spill, D1915),
         // put on each window's emission and closed when the loop ends.
         Port.HeldStore heldStore;
@@ -1036,9 +1048,320 @@ public final class Engine {
     /// A layout decline on the eager route: the whole path renders the
     /// document, unless a write window already reached the embedder's stream.
     private static boolean eagerDecline(GenWindow w, boolean streamed) {
+        ewDeclined(Pull.plReason(w.st), 0);
         if (streamed && Pull.plWritten(w.st) != 0)
             throw new RuntimeException("emit-incomplete: nome refused this file after its first bytes reached the writer; discard them");
         return false;
+    }
+
+    // ------------------------------------------------- EW5 (D1897; D1970 here)
+    //
+    // BG2b-4b EW5: THE WINDOW LOOP OVER A RESIDENT DOCUMENT, the Go host's
+    // eagerwin.go (`renderUnits`, `unitsWindows`, `unitsPlain`) and the Rust
+    // host's `render_units`. The document is expanded, resolved and cascaded
+    // once (`ewPrepare`), the census cuts its flow into units, and each window
+    // is EW4's window document over units [lo, hi), projected and, in the
+    // write pass, emitted; then dropped. Kin's cursor (`nome.pull`) carries
+    // the page offset, the total, the column summary, the footnotes and the
+    // writer state; the named strings (`mg-carry-*`), the bookmark and link
+    // records, the plain-glyph verdict and the forward facts ride in the
+    // GenWindow as the Go host's do. Every cut and every pass is kin's.
+
+    /// D1962: the last eager window decline on this thread, {reason, detail}
+    /// as the Go host's `declineProbe` sees it, or {0, windows} for a render
+    /// EW5's loop took; a test seam ({@link #ewTakeDecline}); a declined
+    /// render goes on whole.
+    private static final ThreadLocal<int[]> EW_DECLINE = ThreadLocal.withInitial(() -> new int[] {0, 0});
+
+    static void ewDeclined(int reason, int detail) {
+        int[] d = EW_DECLINE.get();
+        d[0] = reason;
+        d[1] = detail;
+    }
+
+    /// The last eager window decline on this thread since the last call, and
+    /// none after it.
+    static int[] ewTakeDecline() {
+        int[] d = EW_DECLINE.get();
+        int[] got = {d[0], d[1]};
+        d[0] = 0;
+        d[1] = 0;
+        return got;
+    }
+
+    /// The document as {@code render} holds it where the projection would
+    /// build the box tree (EW4): expanded and resolved, its `@media` marks
+    /// taken against m, the page medium and the viewport guess made,
+    /// generated content and the display arena filled.
+    Document ewPrepare(String source, Medium m) {
+        Document d = expandLazily(source, new GenMemo());
+        d.renderOwned = true;
+        d.resolve(this);
+        if (d.pendingFaces() == 0) ewPrefix(d, m);
+        else {
+            while (true) {
+                long before = Port.faceWants();
+                ewPrefix(d, m);
+                if (Port.faceWants() == before || !d.refillFaces(before)) break;
+            }
+        }
+        return d;
+    }
+
+    private void ewPrefix(Document d, Medium m) {
+        d.media(this, m);
+        d.viewportGuess(d.pageMedium(m));
+        d.display(this);
+    }
+
+    /// The route's test on the source alone, before any parse: the
+    /// configuration the windows carry, and a source past the threshold (its
+    /// UTF-8 bytes are at least its census weight).
+    private boolean unitsScreen(String source) {
+        if (!cfg.expanderName.isEmpty() || cfg.packsAnswer != null || cfg.sheetSrc.size() > 1 || !onlyWindowSetting()) return false;
+        return Eagerwin.ewOver(utf8Length(source)) == 1;
+    }
+
+    /// EW5's answer: whether it rendered, the windows it wrote (minus
+    /// `pl-token-mismatch` where a resumed window missed its token, EW6), and
+    /// the prepared document when it did not and no window touched it.
+    static final class Units {
+        boolean ok;
+        int windows;
+        Document prepared;
+        Units(boolean ok, int windows, Document prepared) { this.ok = ok; this.windows = windows; this.prepared = prepared; }
+    }
+
+    /// EW5's window loop into {@code file}, {@code pages} a window's pages (0:
+    /// `pw-pages`), past the threshold unless {@code force}.
+    private Units renderUnits(java.io.OutputStream file, boolean streamed, String source, Medium m, int pages, boolean force) {
+        Document d = ewPrepare(source, m);
+        if (!d.ewCuttable() || d.containerRules() || d.ewPictures()) {
+            ewDeclined(Pull.plUnitsWhy(0, 0, Port.newCells(), 0), -1);
+            return new Units(false, 0, d);
+        }
+        Document.EwCensus c = d.ewCensus(this);
+        int kind = Eagerwin.ewKind(c.tree, c.units, c.spine, c.n);
+        // D1962: a refusal names its reason (`pl-units-why`).
+        int why = Pull.plUnitsWhy(1, kind, c.res, force ? 1 : 0);
+        if (why != 0) {
+            int detail = kind == 0 ? -2 : Port.cellsAt(c.res, 0) | Port.cellsAt(c.res, 1) | Port.cellsAt(c.res, 2);
+            ewDeclined(why, detail);
+            return new Units(false, 0, d);
+        }
+        Port.Cells idx = d.ewGroups(c.ids, c.units);
+        int stride = Eagerwin.ewUnitStride();
+        // The units' weights summed from the first (`weight(a, b)` is
+        // sum[b] - sum[a], the I32 sums the Go host's loop makes).
+        int[] sum = new int[c.n + 1];
+        int[] node = new int[c.n];
+        for (int u = 0; u < c.n; u++) {
+            sum[u + 1] = sum[u] + Port.cellsAt(c.units, u * stride + 3);
+            node[u] = Port.cellsAt(c.ids, Port.cellsAt(c.units, u * stride));
+        }
+        int spine = Port.cellsAt(c.ids, c.spine);
+        // D1902: held pages, and the count pass where they refuse; EW8
+        // (D1932): a document with page references takes the count passes.
+        boolean[] routes = c.forward ? new boolean[] {false} : new boolean[] {true, false};
+        for (boolean held : routes) {
+            int[] got = unitsWindows(file, streamed, d, c, idx, m, kind, pages, spine, node, sum, held);
+            if (got[2] == 0) {
+                // D1970: and a render the loop took, as (0, its windows).
+                if (got[0] == 1) ewDeclined(0, got[1]);
+                return new Units(got[0] == 1, got[1], null);
+            }
+        }
+        return new Units(false, 0, null);
+    }
+
+    /// renderUnits' loop, the pages held or counted: {rendered, windows,
+    /// again}; again 1 where the held pages refused before any byte (D1902).
+    private int[] unitsWindows(java.io.OutputStream file, boolean streamed, Document d, Document.EwCensus c, Port.Cells idx,
+            Medium m, int kind, int pages, int spine, int[] node, int[] sum, boolean held) {
+        GenWindow gw = new GenWindow();
+        try {
+            return unitsLoop(file, streamed, d, c, idx, m, kind, pages, spine, node, sum, held, gw);
+        } finally {
+            if (gw.heldStore != null) gw.heldStore.close();
+        }
+    }
+
+    private static void ewClone(Port.Cells to, Port.Cells from) {
+        Port.cellsDrop(to, 0);
+        Port.cellsAppend(to, from, 0, Port.cellsLen(from));
+    }
+
+    private int[] unitsLoop(java.io.OutputStream file, boolean streamed, Document d, Document.EwCensus c, Port.Cells idx,
+            Medium m, int kind, int pages, int spine, int[] node, int[] sum, boolean held, GenWindow gw) {
+        int n = c.n;
+        Pull.plOpenUnits(gw.st, kind, pages);
+        if (held) Pull.plHold(gw.st);
+        // EW8 (D1932, D1944): the forward facts' table over the resident
+        // document and the spine, whose ancestors no window holds whole.
+        if (c.forward) Pageref.xpFwdOpen(gw.fwd, gw.fids, d.nodes, d.attrs, d.text, d.documentElement(), spine);
+        int windows = 0;
+        // D1898, D1920: the plain-glyph verdict where the body and margin
+        // pairs meet, and every other glyph's (see the Go host).
+        Port.Cells sim = Port.newCells(), notes = Port.newCells();
+        int body = -2, plain = held ? -1 : -2;
+        Port.Cells snap = Port.newCells(), snapSum = Port.newCells(), snapCarry = Port.newCells();
+        int snapLo = 0, snapHi = 0;
+        int[] decline = {0, 0, 0};
+        while (Pull.plPhase(gw.st) < 3) {
+            int lo = 0, hi = 0;
+            // EW7 (D1899, D1900): each pass carries the named strings from an
+            // empty table, and the write pass gathers the bookmark records.
+            Margin.mgCarryOpen(gw.carry);
+            gw.marks = Port.newCells();
+            gw.mbytes = Port.newCells();
+            Port.cellsDrop(gw.links, 0);
+            Port.cellsDrop(gw.lbytes, 0);
+            // EW8 (D1932): a pass records the table afresh; a count pass run
+            // again merges its own body pairs from none.
+            Pageref.xpFwdPass(gw.fwd);
+            if (Pull.plPhase(gw.st) == 1) { sim = Port.newCells(); body = -2; }
+            while (true) {
+                if (kind == 2) {
+                    while (hi < n && (sum[hi] - sum[lo] < Pull.plTarget(gw.st) || hi < lo + 2)) hi++;
+                    if (hi == n && Pull.plLast(gw.st) == 0) Pull.plEnd(gw.st);
+                } else {
+                    for (int want = Pull.plWant(gw.st); want > 0; want = Pull.plWant(gw.st)) {
+                        if (hi == n) { Pull.plEnd(gw.st); break; }
+                        int next = Math.min(hi + want, n);
+                        for (int u = hi; u < next; u++) Pull.plPushUnit(gw.st, u - lo + 1);
+                        hi = next;
+                    }
+                }
+                Port.Cells kept = Port.newCells();
+                Document wd = d.ewWindow(idx, lo, hi, kept);
+                Pageref.xpFwdWindow(gw.fwd, kept);
+                if (kind == 2) {
+                    Pull.plUnitsReset(gw.st, Ewslice.ewsNew(kept, spine));
+                    for (int u = lo; u < hi; u++) Pull.plPushUnit(gw.st, Ewslice.ewsNew(kept, node[u]));
+                }
+                if (Pull.plPhase(gw.st) == 1) {
+                    ewClone(snap, gw.st);
+                    ewClone(snapSum, gw.summary);
+                    ewClone(snapCarry, gw.carry);
+                    snapLo = lo;
+                    snapHi = hi;
+                }
+                GenMemo memo = new GenMemo();
+                memo.window = gw;
+                wd.gens = memo;
+                Projection p = project(wd, m);
+                int why = Pull.plReason(gw.st);
+                if (why == Pull.plHeldRefused()) return new int[] {0, 0, 1};
+                if (why == Pull.plGrow()) {
+                    if (Pull.plGrowWindow(gw.st) == 0) { eagerDecline(gw, streamed); return decline; }
+                    continue;
+                }
+                if (why == Pull.plTokenMismatch()) {
+                    // EW6 (D1904): the window laid out again from its anchor
+                    // did not reach its token; production renders whole and
+                    // the loop's oracle is told.
+                    eagerDecline(gw, streamed);
+                    return new int[] {0, -why, 0};
+                }
+                if (why != 0) { eagerDecline(gw, streamed); return decline; }
+                int phase = Pull.plPhase(gw.st);
+                if (phase == 1) {
+                    body = Emitfile.efPlainBodyLast(sim, gw.uni == null ? Port.newCells() : gw.uni, gw.st);
+                } else if (phase == 2 && p != null) {
+                    Port.Cells uni = p.uniCells();
+                    boolean clash = Emitfile.efPlainNote(notes, gw.plain, uni, gw.st) == 1;
+                    int got = Emitfile.efPlainCollision(sim, uni, gw.st);
+                    if (clash || (got > -2 && got != plain) || (Pull.plLast(gw.st) == 1 && Emitfile.efPlainCheck(notes, sim) == 1)) {
+                        if (held) return new int[] {0, 0, 1};
+                        eagerDecline(gw, streamed);
+                        return decline;
+                    }
+                    emitTo(p, wd, file);
+                    if (Pull.plReason(gw.st) == Pull.plHeldRefused()) return new int[] {0, 0, 1};
+                    windows++;
+                }
+                int cut;
+                if (kind == 2) {
+                    int prefix = Port.cellsAt(gw.st, 4), used = Port.cellsAt(gw.st, 7);
+                    cut = Pull.plUnitAdvance(gw.st, sum[lo + used] - sum[lo + prefix]);
+                } else cut = Pull.plAdvance(gw.st);
+                if (cut < 0) break;
+                // What left the committed window enters the next (D1899).
+                Margin.mgCarryCommit(gw.carry);
+                lo += cut;
+            }
+            // EW8 (D1932): a count pass is a round -- run again until one
+            // reproduces the table it read; the write pass must have.
+            if (Projloop.pjFwdNext(gw.st, gw.fwd) == 1) {
+                if (Pull.plReason(gw.st) == Pull.plFwdMismatch())
+                    throw new IllegalStateException("eager-windows: the write pass's page references are not the count pass's");
+                eagerDecline(gw, streamed);
+                return decline;
+            }
+            if (Pull.plPhase(gw.st) == 1) continue;
+            if (Pull.plPhase(gw.st) == 2 && plain == -2) {
+                plain = unitsPlain(d, idx, m, snap, snapSum, snapCarry, gw.fwd, gw.fids, snapLo, snapHi, body, Pull.plTotal(gw.st));
+                Pull.plSetPlain(gw.st, plain);
+                // D1920: the count pass's merged body map, the whole's.
+                gw.plain = sim;
+                sim = Port.newCells();
+            }
+        }
+        return new int[] {1, windows, 0};
+    }
+
+    /// D1898's verdict for the write pass (see the Go host's `unitsPlain`):
+    /// the count pass's last window projected again as the write pass will
+    /// for the whole document's first margin pair; the glyph when it is the
+    /// whole's last body pair, else -1.
+    private int unitsPlain(Document d, Port.Cells idx, Medium m, Port.Cells snap, Port.Cells sum, Port.Cells carry,
+            Port.Cells fwd, Port.Cells fids, int lo, int hi, int body, int total) {
+        if (body < 0) return -1;
+        GenWindow tmp = new GenWindow();
+        Port.cellsAppend(tmp.st, snap, 0, Port.cellsLen(snap));
+        Port.cellsAppend(tmp.summary, sum, 0, Port.cellsLen(sum));
+        Port.cellsAppend(tmp.carry, carry, 0, Port.cellsLen(carry));
+        // EW8 (D1932): the settled table, read as the write pass will; the
+        // copy's records go nowhere.
+        Port.cellsAppend(tmp.fwd, fwd, 0, Port.cellsLen(fwd));
+        Port.cellsAppend(tmp.fids, fids, 0, Port.cellsLen(fids));
+        Port.cellsSet(tmp.st, 0, 2);
+        Port.cellsSet(tmp.st, 3, total);
+        Port.Cells kept = Port.newCells();
+        Document wd = d.ewWindow(idx, lo, hi, kept);
+        Pageref.xpFwdWindow(tmp.fwd, kept);
+        GenMemo memo = new GenMemo();
+        memo.window = tmp;
+        wd.gens = memo;
+        if (project(wd, m) == null || tmp.uni == null) return -1;
+        return Emitfile.efPlainMarginFirst(tmp.uni, tmp.st) == body ? body : -1;
+    }
+
+    /// EW5's window loop with windows of {@code pages} pages, whatever the
+    /// document's size and the byte route (the oracle and the measurements
+    /// force the general path with it; see the Go host's `EwLoopRender`): the
+    /// PDF and the windows written, null where the loop declined; a resumed
+    /// window that did not reach its break token (EW6) is a fault.
+    ///
+    /// Internal: for nome's own gates and tests, not part of the supported
+    /// API (package-private).
+    Object[] ewLoopRender(String source, Medium m, int pages) {
+        return NomeException.guard(() -> { try (var scope = scope()) {
+            var buf = new java.io.ByteArrayOutputStream();
+            Units u = renderUnits(buf, false, source, m, pages, true);
+            if (u.windows < 0) throw new IllegalStateException("nome: a resumed window did not reach its token (reason " + (-u.windows) + ")");
+            return u.ok ? new Object[] {buf.toByteArray(), u.windows} : null;
+        } });
+    }
+
+    /// {@link #ewLoopRender} into {@code out}, as renderTo writes: the
+    /// windows written, 0 where the loop declined.
+    int ewLoopRenderTo(java.io.OutputStream out, String source, Medium m, int pages) {
+        return NomeException.guard(() -> { try (var scope = scope()) {
+            Units u = renderUnits(out, true, source, m, pages, true);
+            if (u.windows < 0) throw new IllegalStateException("nome: a resumed window did not reach its token (reason " + (-u.windows) + ")");
+            return u.ok ? u.windows : 0;
+        } });
     }
 
     static final class GenMemo {
@@ -1438,9 +1761,18 @@ public final class Engine {
     /// answer runs again shares it.
     private void renderToStage(String source, Medium m, java.io.OutputStream out, GenMemo memo) {
         if (renderWindows(source, m, out, true, memo) || renderEager(source, m, out, true)) return;
-        Document d = expandLazily(source, memo);
-        d.renderOwned = true;
-        d.resolve(this);
+        // EW5 (D1897, D1970): see renderStage.
+        Document d = null;
+        if (unitsScreen(source)) {
+            Units u = renderUnits(out, true, source, m, 0, false);
+            if (u.ok) return;
+            d = u.prepared;
+        }
+        if (d == null) {
+            d = expandLazily(source, memo);
+            d.renderOwned = true;
+            d.resolve(this);
+        }
         Projection p = project(d, m);
         Packs ps = cfg.packsAnswer;
         if (ps != null && (ps.mode() != Packs.NEVER || ps.required())) {
@@ -1596,9 +1928,21 @@ public final class Engine {
         // EW2 (D1876): an eager ledger above `eager-window-pages`.
         var windowed = new java.io.ByteArrayOutputStream();
         if (renderEager(source, m, windowed, false)) return windowed.toByteArray();
-        Document d = expandLazily(source, memo);
-        d.renderOwned = true;
-        d.resolve(this);
+        // EW5 (D1897, D1970): any other eager document above the threshold
+        // that the census admits, a window at a time from one resident DOM.
+        // One it refuses is projected from the document it prepared.
+        Document d = null;
+        if (unitsScreen(source)) {
+            var units = new java.io.ByteArrayOutputStream();
+            Units u = renderUnits(units, false, source, m, 0, false);
+            if (u.ok) return units.toByteArray();
+            d = u.prepared;
+        }
+        if (d == null) {
+            d = expandLazily(source, memo);
+            d.renderOwned = true;
+            d.resolve(this);
+        }
         Projection p = project(d, m);
         // D1462: what the config's `Packs` obtained for this render's
         // warnings, registered on a copy and rendered again; with none, or

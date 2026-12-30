@@ -8,7 +8,9 @@
 // byte for byte; for every input `render` at `eager-window-pages` 0 (every
 // admitted document windowed in production windows, every refused one
 // projected from the document the route prepared) is `render` with the
-// threshold out of reach.
+// threshold out of reach. D1970: and each loop's and the production render's
+// last decline (`ew_take_decline`, D1962) is the one Go's reported, and the
+// whole render is Go's byte for byte (the list's last column, its PDF).
 mod nome;
 mod port;
 mod resources;
@@ -52,10 +54,19 @@ struct Out {
     equal: [bool; 2],
     routed_equal: bool,
     err: String,
+    // The last decline each loop and the routed render reported, "reason:detail".
+    declines: [String; 3],
+    whole: Vec<u8>,
+}
+
+fn take() -> String {
+    let (r, d) = nome_api::ew_take_decline();
+    format!("{}:{}", r, d)
 }
 
 fn one(path: &str, root: &str, admitted: bool) -> Out {
     let mut out = Out::default();
+    out.declines = ["0:0".to_string(), "0:0".to_string(), "0:0".to_string()];
     let src = match std::fs::read_to_string(path) {
         Ok(s) => s,
         Err(e) => { out.err = e.to_string(); return out; }
@@ -67,14 +78,21 @@ fn one(path: &str, root: &str, admitted: bool) -> Out {
     if admitted {
         let e = engine(root, None);
         for (i, pages) in [1, 2].iter().enumerate() {
-            match e.ew_loop_render(&src, medium(), *pages) {
+            take();
+            let got = e.ew_loop_render(&src, medium(), *pages);
+            out.declines[i] = take();
+            match got {
                 Ok(Some((pdf, n))) => { out.windows[i] = n; out.equal[i] = pdf == whole; }
                 Ok(None) => { out.windows[i] = 0; out.equal[i] = true; }
                 Err(x) => { out.err = format!("loop {}: {:?}", pages, x); return out; }
             }
         }
     }
-    match engine(root, Some("0")).render(&src, medium()) {
+    take();
+    let routed = engine(root, Some("0")).render(&src, medium());
+    out.declines[2] = take();
+    out.whole = whole.clone();
+    match routed {
         Ok(b) => out.routed_equal = b == whole,
         Err(x) => { out.err = format!("routed: {:?}", x); return out; }
     }
@@ -90,7 +108,7 @@ fn main() {
         ["tracked", "small", "ledger", "book", "block"].iter().map(|g| (*g, 0, 0, [0, 0], [0, 0], 0)).collect();
     for line in text.lines() {
         let f: Vec<&str> = line.split('\t').collect();
-        if f.len() != 6 { continue; }
+        if f.len() != 10 { continue; }
         let name = f[0];
         let admitted = f[3] == "1";
         let go_windows = [f[4].parse::<i32>().unwrap_or(-1), f[5].parse::<i32>().unwrap_or(-1)];
@@ -108,6 +126,17 @@ fn main() {
             continue;
         }
         if admitted { t.2 += 1; }
+        // D1970: the declines Go reported, and Go's whole render.
+        for (i, what) in ["1-page loop", "2-page loop", "routed render"].iter().enumerate() {
+            if o.declines[i] != f[6 + i] {
+                println!("FAIL rust {}: the {} declined {}, Go's {}", name, what, o.declines[i], f[6 + i]);
+                bad += 1;
+            }
+        }
+        match std::fs::read(f[9]) {
+            Ok(b) if b == o.whole => {}
+            _ => { println!("FAIL rust {}: the whole render is not Go's", name); bad += 1; }
+        }
         for i in 0..2 {
             if o.windows[i] != go_windows[i] {
                 println!("FAIL rust {}: the {}-page loop wrote {} windows, Go's {}", name, i + 1, o.windows[i], go_windows[i]);

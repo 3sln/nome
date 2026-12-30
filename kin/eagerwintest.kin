@@ -5,7 +5,7 @@
 ;; its `string-set` and its named page, and no `counter(pages)` reason for the
 ;; one in its margin box.
 (ns nome.eagerwintest
- (:require [nome.lang :refer [I32 Cells Blob new-cells]]
+ (:require [nome.lang :refer [I32 Cells Blob Bytes new-cells new-bytes bytes-push bytes-blob bytes-len bytes-at]]
            [nome.port :refer [cells-at cells-len cells-push cells-set cells-fill blob-len]]
            [nome.test :refer [deftest assert-eq text-blob]]
            [nome.props :refer [prop-position prop-transform prop-float prop-float-reference prop-content
@@ -27,7 +27,8 @@
                                   er-intrinsic er-positioned er-page er-big-unit er-structure er-container er-flow
                                   er-footnote ew-slice
                                   ew-tree ew-sums ew-spine ew-units ew-unit-stride ew-reasons ew-ew2-shape
-                                  ew-lifted ew-admits ew-value-bits ew-note-content-bits ew-page-lr]]
+                                  ew-lifted ew-admits ew-value-bits ew-note-content-bits ew-page-lr
+                                  ew-unescape ew-sheet-forward ew-hash-ref ew-element-bits ew-kind]]
            [kin.lang :refer [defn return let set while if do comment
                              + - * < > <= >= == != and or quot bit-and]]))
 
@@ -809,3 +810,104 @@
   (assert-eq (vb (prop-content) (text-blob "TARGET-TEXT(attr(href))") 0) (eb-forward) "TARGET-TEXT()")
   (assert-eq (vb (prop-content) (text-blob "Counter(page)") 0) 0 "counter(page) is the page's own")
   (assert-eq (vb (prop-color) (text-blob "Right") 0) 0 "a property the census does not read"))
+
+;; ------------------------------------------------------------ D1970: the hosts' reads
+
+(defn ^I32 unescaped-is [^Blob src ^I32 b0 ^I32 b1 ^I32 b2 ^I32 b3 ^I32 n]
+  (comment "1 when `ew-unescape` of src is exactly the n (at most four) bytes b0..")
+  (let [^Bytes out (new-bytes)]
+    (ew-unescape src out)
+    (if (!= (bytes-len out) n) (return 0))
+    (if (and (> n 0) (!= (bytes-at out 0) b0)) (return 0))
+    (if (and (> n 1) (!= (bytes-at out 1) b1)) (return 0))
+    (if (and (> n 2) (!= (bytes-at out 2) b2)) (return 0))
+    (if (and (> n 3) (!= (bytes-at out 3) b3)) (return 0))
+    (return 1)))
+
+(defn ^I32 spaced [^I32 b0 ^I32 b1 ^I32 b2]
+  (comment "`ew-hash-ref` of the bytes b0.. (the first -1 ends them) then `#x`.")
+  (let [^Bytes out (new-bytes)]
+    (if (>= b0 0) (bytes-push out b0))
+    (if (>= b1 0) (bytes-push out b1))
+    (if (>= b2 0) (bytes-push out b2))
+    (bytes-push out 35)
+    (bytes-push out 120)
+    (return (ew-hash-ref (bytes-blob out)))))
+
+(deftest test-the-hosts-reads-decode-escapes
+  (comment "css-syntax-3 4.3.7: a hex escape eats one white space after it")
+  (comment "(its own example: `\\41 B` is `AB`); a non-hex escape is the")
+  (comment "character itself; a code point no scalar value names is U+FFFD.")
+  (assert-eq (unescaped-is (text-blob "\\41 B") 65 66 0 0 2) 1 "\\41 B is AB")
+  (assert-eq (unescaped-is (text-blob "\\41  B") 65 32 66 0 3) 1 "only one space is eaten")
+  (assert-eq (unescaped-is (text-blob "\\41\tB") 65 66 0 0 2) 1 "a tab is eaten")
+  (assert-eq (unescaped-is (text-blob "\\0041g") 65 103 0 0 2) 1 "four hex digits, then g")
+  (assert-eq (unescaped-is (text-blob "\\0041B") 208 155 0 0 2) 1 "B is a fifth hex digit: U+041B")
+  (assert-eq (unescaped-is (text-blob "\\00004142") 65 52 50 0 3) 1 "at most six hex digits")
+  (assert-eq (unescaped-is (text-blob "\\gx") 103 120 0 0 2) 1 "a non-hex escape is itself")
+  (assert-eq (unescaped-is (text-blob "\\1F600") 240 159 152 128 4) 1 "U+1F600 as four bytes")
+  (assert-eq (unescaped-is (text-blob "\\e9") 195 169 0 0 2) 1 "U+00E9 as two bytes")
+  (assert-eq (unescaped-is (text-blob "\\D800") 239 191 189 0 3) 1 "a surrogate is U+FFFD")
+  (assert-eq (unescaped-is (text-blob "\\110000") 239 191 189 0 3) 1 "past U+10FFFF is U+FFFD")
+  (assert-eq (unescaped-is (text-blob "a\\") 97 92 0 0 2) 1 "a final backslash stays")
+  (assert-eq (ew-sheet-forward (text-blob "content: counter(PAGES)")) 1 "pages, case folded")
+  (assert-eq (ew-sheet-forward (text-blob "content: Target-Text(attr(href))")) 1 "target-")
+  (assert-eq (ew-sheet-forward (text-blob "content: counter(page)")) 0 "page is not pages")
+  (assert-eq (ew-sheet-forward (text-blob "content: target(x)")) 0 "target without its hyphen")
+  (assert-eq (ew-sheet-forward (text-blob "\\70 ages")) 1 "an escaped p")
+  (assert-eq (ew-sheet-forward (text-blob "\\70  ages")) 0 "two spaces leave one")
+  (assert-eq (ew-sheet-forward (text-blob "pa\\ges")) 1 "a non-hex escape")
+  (assert-eq (ew-sheet-forward (text-blob "pag\\es")) 0 "e is a hex digit: U+000E, then s")
+  (assert-eq (ew-sheet-forward (text-blob "\\74 arget-counter(x, page)")) 1 "an escaped t"))
+
+(deftest test-the-hosts-reads-a-hash-reference
+  (comment "The first character after Unicode White_Space is `#`.")
+  (assert-eq (ew-hash-ref (text-blob "#x")) 1 "#x")
+  (assert-eq (ew-hash-ref (text-blob " \t\n#x")) 1 "ASCII white space first")
+  (assert-eq (ew-hash-ref (text-blob "x#y")) 0 "a # inside")
+  (assert-eq (ew-hash-ref (text-blob "")) 0 "no value")
+  (assert-eq (ew-hash-ref (text-blob "   ")) 0 "white space only")
+  (assert-eq (spaced 194 160 -1) 1 "U+00A0 is White_Space")
+  (assert-eq (spaced 194 133 -1) 1 "U+0085 is White_Space")
+  (assert-eq (spaced 225 154 128) 1 "U+1680 is White_Space")
+  (assert-eq (spaced 226 128 138) 1 "U+200A is White_Space")
+  (assert-eq (spaced 226 128 139) 0 "U+200B (zero width space) is not")
+  (assert-eq (spaced 226 128 175) 1 "U+202F is White_Space")
+  (assert-eq (spaced 226 129 159) 1 "U+205F is White_Space")
+  (assert-eq (spaced 227 128 128) 1 "U+3000 is White_Space")
+  (assert-eq (spaced 194 161 -1) 0 "U+00A1 is not")
+  (assert-eq (ew-element-bits (text-blob "a") 0 (text-blob "#n") (text-blob "")) 0
+             "an HTML a's # link is carried")
+  (assert-eq (ew-element-bits (text-blob "a") 2 (text-blob "#n") (text-blob "")) (eb-link)
+             "an SVG a's is not")
+  (assert-eq (ew-element-bits (text-blob "use") 2 (text-blob "") (text-blob " #s")) (eb-link)
+             "a use's xlink:href")
+  (assert-eq (ew-element-bits (text-blob "a") 0 (text-blob "https://x/#n") (text-blob "")) 0 "not a # reference")
+  (assert-eq (ew-element-bits (text-blob "textarea") 0 (text-blob "") (text-blob "")) (eb-form) "textarea")
+  (assert-eq (ew-element-bits (text-blob "button") 0 (text-blob "") (text-blob "")) (eb-form) "button")
+  (assert-eq (ew-element-bits (text-blob "inputs") 0 (text-blob "") (text-blob "")) 0 "inputs is no control")
+  (assert-eq (ew-element-bits (text-blob "INPUT") 0 (text-blob "") (text-blob "")) 0 "the name compared exactly")
+  (assert-eq (ew-element-bits (text-blob "fieldset") 0 (text-blob "") (text-blob "")) (eb-flow) "fieldset")
+  (assert-eq (ew-element-bits (text-blob "legend") 0 (text-blob "#l") (text-blob "")) (+ (eb-flow) (eb-link))
+             "legend, and its # reference"))
+
+(deftest test-the-hosts-read-the-spine-kind
+  (comment "A ledger's tbody of rows is kind 1, a book's body kind 2; a unit")
+  (comment "that does not start at a row, or fewer than two units, kind 0.")
+  (let [^Cells tt (new-cells) ^Cells sums (new-cells) ^Cells units (new-cells) ^Cells skel (new-cells)
+        ^Cells res (new-cells)]
+    (ledger tt 40)
+    (let [^I32 s (census tt sums units skel res 0 100000 2)
+          ^I32 n (quot (cells-len units) (ew-unit-stride))]
+      (assert-eq (ew-kind tt units s n) 1 "a ledger's rows")
+      (assert-eq (ew-kind tt units s 1) 0 "one unit is no cut")
+      (assert-eq (ew-kind tt units -1 n) 0 "no spine")
+      (let [^I32 u1 (cells-at units (ew-unit-stride))]
+        (cells-set units (ew-unit-stride) (+ u1 1))
+        (assert-eq (ew-kind tt units s n) 0 "a unit starting at a cell")
+        (cells-set units (ew-unit-stride) u1))))
+  (let [^Cells bt (new-cells) ^Cells bsums (new-cells) ^Cells bunits (new-cells) ^Cells bskel (new-cells)
+        ^Cells bres (new-cells)]
+    (book bt 30 -1 0)
+    (let [^I32 bs (census bt bsums bunits bskel bres 0 100000 2)]
+      (assert-eq (ew-kind bt bunits bs (quot (cells-len bunits) (ew-unit-stride))) 2 "a book's body"))))
