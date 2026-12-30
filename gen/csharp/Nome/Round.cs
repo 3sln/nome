@@ -6484,38 +6484,6 @@ internal static class Round {
     public static int RdBandsAt(Port.Cells bands, int i, int field) {
         return Port.CellsAt(bands, (i * RdBandsStride()) + field);
     }
-    public static int RdParaRowsSame(Port.Cells a, Port.Cells b, int para) {
-        // D1967: 1 when paragraph `para`'s rows are the same in `a` and
-        // `b`, in order (`rd-bands-stride` cells a row, field 0 the box).
-        int w = RdBandsStride();
-        int na = RdBandsCount(a);
-        int nb = RdBandsCount(b);
-        int i = 0;
-        int j = 0;
-        while ((i < na) || (j < nb)) {
-            while ((i < na) && (RdBandsAt(a, i, RdBandsPara()) != para)) {
-                i += 1;
-            }
-            while ((j < nb) && (RdBandsAt(b, j, RdBandsPara()) != para)) {
-                j += 1;
-            }
-            if ((i < na) != (j < nb)) {
-                return 0;
-            }
-            if (i < na) {
-                int c = 0;
-                while (c < w) {
-                    if (Port.CellsAt(a, (i * w) + c) != Port.CellsAt(b, (j * w) + c)) {
-                        return 0;
-                    }
-                    c += 1;
-                }
-                i += 1;
-                j += 1;
-            }
-        }
-        return 1;
-    }
     internal static int RdFloatSide(Port.Cells boxes, Port.Cells ix, Port.Cells facts, Port.Cells model, int f) {
         // Float `f`'s PHYSICAL side, nought line-left and one line-right
         // (D1018). `bm-float` is logical -- start or end -- in the
@@ -7742,33 +7710,15 @@ internal static class Round {
             return 0;
         }
         Port.Cells probeBands = Port.NewCells();
-        Port.Cells wsave = Port.NewCells();
-        Port.Cells kept = Port.NewCells();
         int i = 0;
-        Port.CellsAppend(wsave, windows, 0, Port.CellsLen(windows));
         RdWidowProbeApply(placed, lines, heights, model, probes, windows);
         RdFrameBandsX(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, shix, widths, fbudget, ordinal, origins, probeBands);
         while (Port.CellsLen(probed) < Boxtree.BxCount(boxes)) {
             Port.CellsPush(probed, 0);
         }
         while (i < (Port.CellsLen(probes) / 3)) {
-            int para = RdFpAt(placed, Port.CellsAt(probes, i * 3), RdFpBox());
-            Port.CellsSet(probed, para, 1);
-            if (RdParaRowsSame(probeBands, read, para) == 0) {
-                Port.CellsAppend(kept, probes, i * 3, 3);
-            }
+            Port.CellsSet(probed, RdFpAt(placed, Port.CellsAt(probes, i * 3), RdFpBox()), 1);
             i += 1;
-        }
-        if (Port.CellsLen(kept) < Port.CellsLen(probes)) {
-            Port.CellsDrop(windows, 0);
-            Port.CellsAppend(windows, wsave, 0, Port.CellsLen(wsave));
-            Port.CellsDrop(probeBands, 0);
-            if (Port.CellsLen(kept) > 0) {
-                RdWidowProbeApply(placed, lines, heights, model, kept, windows);
-                RdFrameBandsX(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, shix, widths, fbudget, ordinal, origins, probeBands);
-            } else {
-                Port.CellsAppend(probeBands, bands, 0, Port.CellsLen(bands));
-            }
         }
         if (RdBandsSame(probeBands, bands) == 0) {
             Port.CellsSwap(bands, probeBands);

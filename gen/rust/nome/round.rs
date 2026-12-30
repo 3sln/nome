@@ -6517,38 +6517,6 @@ pub fn rd_bands_count(bands: &mut crate::port::Cells) -> i32 {
 pub fn rd_bands_at(bands: &mut crate::port::Cells, i: i32, field: i32) -> i32 {
     return crate::port::cells_at(bands, (i * rd_bands_stride()) + field);
 }
-pub fn rd_para_rows_same(a: &mut crate::port::Cells, b: &mut crate::port::Cells, para: i32) -> i32 {
-    // D1967: 1 when paragraph `para`'s rows are the same in `a` and
-    // `b`, in order (`rd-bands-stride` cells a row, field 0 the box).
-    let w: i32 = rd_bands_stride();
-    let na: i32 = rd_bands_count(a);
-    let nb: i32 = rd_bands_count(b);
-    let mut i: i32 = 0;
-    let mut j: i32 = 0;
-    while (i < na) || (j < nb) {
-        while (i < na) && (rd_bands_at(a, i, rd_bands_para()) != para) {
-            i += 1;
-        }
-        while (j < nb) && (rd_bands_at(b, j, rd_bands_para()) != para) {
-            j += 1;
-        }
-        if (i < na) != (j < nb) {
-            return 0;
-        }
-        if i < na {
-            let mut c: i32 = 0;
-            while c < w {
-                if crate::port::cells_at(a, (i * w) + c) != crate::port::cells_at(b, (j * w) + c) {
-                    return 0;
-                }
-                c += 1;
-            }
-            i += 1;
-            j += 1;
-        }
-    }
-    return 1;
-}
 pub(crate) fn rd_float_side(boxes: &mut crate::port::Cells, ix: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, f: i32) -> i32 {
     // Float `f`'s PHYSICAL side, nought line-left and one line-right
     // (D1018). `bm-float` is logical -- start or end -- in the
@@ -7775,33 +7743,15 @@ pub fn rd_widow_probe_bands(frags: &mut crate::port::Cells, placed: &mut crate::
         return 0;
     }
     let probe_bands: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let wsave: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let kept: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
-    crate::port::cells_append(wsave, windows, 0, crate::port::cells_len(windows));
     rd_widow_probe_apply(placed, lines, heights, model, probes, windows);
     rd_frame_bands_x(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, shix, widths, fbudget, ordinal, origins, probe_bands);
     while crate::port::cells_len(probed) < bx_count(boxes) {
         crate::port::cells_push(probed, 0);
     }
     while i < (crate::port::cells_len(probes) / 3) {
-        let para: i32 = rd_fp_at(placed, crate::port::cells_at(probes, i * 3), rd_fp_box());
-        crate::port::cells_set(probed, para, 1);
-        if rd_para_rows_same(probe_bands, read, para) == 0 {
-            crate::port::cells_append(kept, probes, i * 3, 3);
-        }
+        crate::port::cells_set(probed, rd_fp_at(placed, crate::port::cells_at(probes, i * 3), rd_fp_box()), 1);
         i += 1;
-    }
-    if crate::port::cells_len(kept) < crate::port::cells_len(probes) {
-        crate::port::cells_drop(windows, 0);
-        crate::port::cells_append(windows, wsave, 0, crate::port::cells_len(wsave));
-        crate::port::cells_drop(probe_bands, 0);
-        if crate::port::cells_len(kept) > 0 {
-            rd_widow_probe_apply(placed, lines, heights, model, kept, windows);
-            rd_frame_bands_x(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, shix, widths, fbudget, ordinal, origins, probe_bands);
-        } else {
-            crate::port::cells_append(probe_bands, bands, 0, crate::port::cells_len(bands));
-        }
     }
     if rd_bands_same(probe_bands, bands) == 0 {
         crate::port::cells_swap(bands, probe_bands);

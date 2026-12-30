@@ -6927,41 +6927,6 @@ func RdBandsAt(bands *port.Cells, i int32, field int32) int32 {
 	return bandsV[(i*RdBandsStride())+field]
 }
 
-func RdParaRowsSame(a *port.Cells, b *port.Cells, para int32) int32 {
-	aV := a.V
-	bV := b.V
-	// D1967: 1 when paragraph `para`'s rows are the same in `a` and
-	// `b`, in order (`rd-bands-stride` cells a row, field 0 the box).
-	var w int32 = RdBandsStride()
-	var na int32 = RdBandsCount(a)
-	var nb int32 = RdBandsCount(b)
-	var i int32 = 0
-	var j int32 = 0
-	for (i < na) || (j < nb) {
-		for (i < na) && (RdBandsAt(a, i, RdBandsPara()) != para) {
-			i += 1
-		}
-		for (j < nb) && (RdBandsAt(b, j, RdBandsPara()) != para) {
-			j += 1
-		}
-		if (i < na) != (j < nb) {
-			return 0
-		}
-		if i < na {
-			var c int32 = 0
-			for c < w {
-				if aV[(i*w)+c] != bV[(j*w)+c] {
-					return 0
-				}
-				c += 1
-			}
-			i += 1
-			j += 1
-		}
-	}
-	return 1
-}
-
 func rdFloatSide(boxes *port.Cells, ix *port.Cells, facts *port.Cells, model *port.Cells, f int32) int32 {
 	// Float `f`'s PHYSICAL side, nought line-left and one line-right
 	// (D1018). `bm-float` is logical -- start or end -- in the
@@ -8247,33 +8212,15 @@ func RdWidowProbeBands(frags *port.Cells, placed *port.Cells, boxes *port.Cells,
 		return 0
 	}
 	var probeBands *port.Cells = port.NewCells()
-	var wsave *port.Cells = port.NewCells()
-	var kept *port.Cells = port.NewCells()
 	var i int32 = 0
-	port.CellsAppend(wsave, windows, 0, port.CellsLen(windows))
 	RdWidowProbeApply(placed, lines, heights, model, probes, windows)
 	RdFrameBandsX(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, shix, widths, fbudget, ordinal, origins, probeBands)
 	for port.CellsLen(probed) < boxtree.BxCount(boxes) {
 		port.CellsPush(probed, 0)
 	}
 	for i < (port.CellsLen(probes) / 3) {
-		var para int32 = RdFpAt(placed, port.CellsAt(probes, i*3), RdFpBox())
-		port.CellsSet(probed, para, 1)
-		if RdParaRowsSame(probeBands, read, para) == 0 {
-			port.CellsAppend(kept, probes, i*3, 3)
-		}
+		port.CellsSet(probed, RdFpAt(placed, port.CellsAt(probes, i*3), RdFpBox()), 1)
 		i += 1
-	}
-	if port.CellsLen(kept) < port.CellsLen(probes) {
-		port.CellsDrop(windows, 0)
-		port.CellsAppend(windows, wsave, 0, port.CellsLen(wsave))
-		port.CellsDrop(probeBands, 0)
-		if port.CellsLen(kept) > 0 {
-			RdWidowProbeApply(placed, lines, heights, model, kept, windows)
-			RdFrameBandsX(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, shix, widths, fbudget, ordinal, origins, probeBands)
-		} else {
-			port.CellsAppend(probeBands, bands, 0, port.CellsLen(bands))
-		}
 	}
 	if RdBandsSame(probeBands, bands) == 0 {
 		port.CellsSwap(bands, probeBands)
