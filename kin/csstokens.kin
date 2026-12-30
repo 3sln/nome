@@ -12,11 +12,11 @@
 ;; every name and string, and NUMBERS, which need three tokens' worth of
 ;; lookahead to tell `1e5` from `1em` from `1`.
 (ns nome.csstokens
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells bytes-push]]
             [nome.port :refer [blob-len blob-u8 cells-push cells-len cells-at]]
             [nome.dom :refer [utf8-size utf8-cp]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot rem and or]]))
 
 ;; ---------------------------------------------------------------- the kinds
 ;;
@@ -815,6 +815,157 @@
     (while (< i to)
       (set i (css-step s b i to)))
     (return to)))
+
+;; ------------------------------------------------- the names, unescaped
+;;
+;; D1983: AN IDENT'S VALUE IS ITS UNESCAPED NAME (css-syntax-3 4.3.7, 4.3.11),
+;; so `::\61 fter` IS `::after`, `@\70 age` is `@page` and `\72 ed` is `red`.
+;; Every reader of a sheet compares a name to a keyword, and most compared
+;; the SOURCE BYTES: `name-is` (selectors), the property and at-rule tables,
+;; every value parser's keywords, `@page`'s `:first`. One rewrite before the
+;; sheet is tokenized for good makes them all read the value instead: each
+;; name's escapes that denote a name code point are written as that code
+;; point, and the bytes between names are copied as they are. The token
+;; stream of the result is the source's, kind for kind, value for value.
+;;
+;; WHAT STAYS ESCAPED is what would tokenize differently written plainly:
+;; a code point that is not a name code point (`\3a`, `\ `); a first code
+;; point that would not start an ident (`.\31 0` is the class `10`, and a
+;; `-` first stays); after a leading `-`, one that would not start an ident
+;; (`-\31`, and `-\2d >`, which is not `-->`); and in a unit whose first code
+;; point is `e`, anything that would read as an exponent (`1\65 3` is a
+;; dimension, `1e3` a number). Strings and urls are left alone: their text
+;; is decoded where it is read (`text-decode`).
+
+(defn ^I32 cs-put-cp [^:mut ^Bytes out ^I32 c]
+  (comment "`c` as UTF-8.")
+  (if (< c 128)
+    (do (bytes-push out c) (return 1)))
+  (if (< c 2048)
+    (do (bytes-push out (+ 192 (quot c 64)))
+        (bytes-push out (+ 128 (rem c 64)))
+        (return 2)))
+  (if (< c 65536)
+    (do (bytes-push out (+ 224 (quot c 4096)))
+        (bytes-push out (+ 128 (rem (quot c 64) 64)))
+        (bytes-push out (+ 128 (rem c 64)))
+        (return 3)))
+  (bytes-push out (+ 240 (quot c 262144)))
+  (bytes-push out (+ 128 (rem (quot c 4096) 64)))
+  (bytes-push out (+ 128 (rem (quot c 64) 64)))
+  (bytes-push out (+ 128 (rem c 64)))
+  (return 4))
+
+(defn ^I32 cs-copy [^:mut ^Bytes out ^Blob b ^I32 from ^I32 to]
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (do (bytes-push out (blob-u8 b i))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 canon-keep [^I32 c ^I32 k ^I32 first ^I32 second ^I32 unit-e]
+  (comment "1 when the escape at code point `k` of a name, denoting `c`, must")
+  (comment "stay escaped; `first` and `second` are the name's first two code")
+  (comment "points (-1 past its end), `unit-e` 1 for a unit starting `e`.")
+  (if (== (cs-ident c) 0) (return 1))
+  (if (== k 0)
+    (if (== (cs-ident-start c) 0) (return 1)))
+  (comment "After a leading `-`, a second `-` stays too: `-\\2d >` is not")
+  (comment "`-->`, a CDC.")
+  (if (== k 1)
+    (if (== first (c-minus))
+      (if (== (cs-ident-start c) 0) (return 1))))
+  (if (== unit-e 1)
+    (do (if (== k 0)
+          (if (== (cs-ident-start second) 0) (return 1)))
+        (if (<= k 2)
+          (if (== (cs-ident-start c) 0) (return 1)))))
+  (return 0))
+
+(defn ^I32 canon-name [^:mut ^Bytes out ^Blob b ^I32 a ^I32 e ^I32 unit]
+  (comment "The name from `a` to `e` onto `out`, its decodable escapes")
+  (comment "decoded (`canon-keep`); 1 when one was. A hex escape kept")
+  (comment "without its white space is given one before a decoded hex digit,")
+  (comment "so `\\31\\62` stays the two code points it was.")
+  (let [^I32 first (name-cp b a e)
+        ^I32 after (name-next b a e)
+        ^:mut ^I32 second -1
+        ^:mut ^I32 unit-e 0
+        ^:mut ^I32 j a
+        ^:mut ^I32 k 0
+        ^:mut ^I32 sep 0
+        ^:mut ^I32 changed 0]
+    (if (< after e)
+      (set second (name-cp b after e)))
+    (if (== unit 1)
+      (if (or (== first 101) (== first 69))
+        (set unit-e 1)))
+    (while (< j e)
+      (let [^I32 nxt (name-next b j e)
+            ^:mut ^I32 step nxt]
+        (if (<= nxt j)
+          (set step (+ j 1)))
+        (if (and (== (valid-escape b j e) 1) (> step (+ j 1)))
+          (let [^I32 c (escape-value b j e)]
+            (if (== (canon-keep c k first second unit-e) 1)
+              (do (cs-copy out b j step)
+                  (set sep 0)
+                  (if (== (cs-hex (blob-u8 b (+ j 1))) 1)
+                    (if (== (cs-space (blob-u8 b (- step 1))) 0)
+                      (set sep 1))))
+              (do (if (== sep 1)
+                    (if (== (cs-hex c) 1)
+                      (bytes-push out (c-space))))
+                  (cs-put-cp out c)
+                  (set sep 0)
+                  (set changed 1))))
+          (do (cs-copy out b j step)
+              (set sep 0)))
+        (set j step)
+        (set k (+ k 1))))
+    (return changed)))
+
+(defn ^:pub ^I32 css-canon [^Blob b ^:mut ^Bytes out]
+  (comment "1 when `b`'s names hold an escape this unescapes, and `out`")
+  (comment "(fresh) then holds `b` with them unescaped; 0 when `b` is its")
+  (comment "own canonical form, and `out` is then to be ignored. A sheet")
+  (comment "without a backslash costs one scan.")
+  (let [^I32 n (blob-len b)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 slash 0]
+    (while (and (== slash 0) (< i n))
+      (do (if (== (blob-u8 b i) (c-backslash))
+            (set slash 1))
+          (set i (+ i 1))))
+    (if (== slash 0)
+      (return 0))
+    (let [^Cells toks (new-cells)
+          ^:mut ^I32 t 0
+          ^:mut ^I32 pos 0
+          ^:mut ^I32 changed 0]
+      (css-tokenize toks b)
+      (while (< t (cells-len toks))
+        (let [^I32 kind (cells-at toks t)
+              ^I32 start (cells-at toks (+ t 1))
+              ^I32 end (+ start (cells-at toks (+ t 2)))
+              ^:mut ^I32 ra -1
+              ^:mut ^I32 re end
+              ^:mut ^I32 unit 0]
+          (if (== kind (ct-ident)) (set ra start))
+          (if (== kind (ct-function))
+            (do (set ra start) (set re (- end 1))))
+          (if (== kind (ct-at-keyword)) (set ra (+ start 1)))
+          (if (== kind (ct-hash)) (set ra (+ start 1)))
+          (if (== kind (ct-unit))
+            (do (set ra start) (set unit 1)))
+          (if (and (>= ra pos) (< ra re))
+            (do (cs-copy out b pos ra)
+                (if (== (canon-name out b ra re unit) 1)
+                  (set changed 1))
+                (set pos re)))
+          (set t (+ t 3))))
+      (cs-copy out b pos n)
+      (return changed))))
 
 ;; ----------------------------------------------------------------- a probe
 ;;

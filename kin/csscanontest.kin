@@ -1,0 +1,122 @@
+;; D1983: the laws of `css-canon`, a sheet's names with their escapes
+;; unescaped (css-syntax-3 4.3.7, 4.3.11), the form every keyword reader of
+;; the sheet then reads.
+;;
+;; Two kinds of law: what the rewrite writes, for each class of escape it
+;; decodes or keeps; and that it CHANGES NO TOKEN -- the source and its
+;; rewrite tokenize to the same kinds with the same decoded text, on inputs
+;; built to break exactly that (a digit or a `-` that would start a number, a
+;; unit that would read as an exponent, `-->`, a kept escape that would
+;; swallow the next hex digit).
+(ns nome.csscanontest
+  (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-blob bytes-len bytes-at]]
+            [nome.port :refer [cells-at cells-len blob-len blob-u8]]
+            [nome.test :refer [deftest assert-eq text-blob]]
+            [nome.csstokens :refer [css-canon css-tokenize text-decode]]
+            [kin.lang :refer [defn return let set while if do comment + - < == !=]]))
+
+(defn ^I32 cct-is [^Blob src ^Blob want]
+  (comment "1 when `src` rewrites to exactly `want`; with `want` empty, when")
+  (comment "it rewrites to nothing new (answers 0).")
+  (let [^Bytes out (new-bytes)
+        ^I32 changed (css-canon src out)]
+    (if (== (blob-len want) 0)
+      (do (if (== changed 0) (return 1))
+          (return 0)))
+    (if (== changed 0) (return 0))
+    (if (!= (bytes-len out) (blob-len want)) (return 0))
+    (let [^:mut ^I32 i 0]
+      (while (< i (bytes-len out))
+        (do (if (!= (bytes-at out i) (blob-u8 want i)) (return 0))
+            (set i (+ i 1)))))
+    (return 1)))
+
+(defn ^I32 cct-same-text [^Blob a ^I32 af ^I32 at ^Blob b ^I32 bf ^I32 bt]
+  (let [^Cells x (new-cells) ^Cells y (new-cells)]
+    (text-decode a af at x)
+    (text-decode b bf bt y)
+    (if (!= (cells-len x) (cells-len y)) (return 0))
+    (let [^:mut ^I32 i 0]
+      (while (< i (cells-len x))
+        (do (if (!= (cells-at x i) (cells-at y i)) (return 0))
+            (set i (+ i 1)))))
+    (return 1)))
+
+(defn ^I32 cct-tokens-kept [^Blob src]
+  (comment "1 when `src` and its rewrite tokenize to the same kinds with the")
+  (comment "same decoded text.")
+  (let [^Bytes out (new-bytes)]
+    (if (== (css-canon src out) 0) (return 1))
+    (let [^Blob b (bytes-blob out)
+          ^Cells ta (new-cells) ^Cells tb (new-cells)]
+      (css-tokenize ta src)
+      (css-tokenize tb b)
+      (if (!= (cells-len ta) (cells-len tb)) (return 0))
+      (let [^:mut ^I32 t 0]
+        (while (< t (cells-len ta))
+          (do (if (!= (cells-at ta t) (cells-at tb t)) (return 0))
+              (let [^I32 as (cells-at ta (+ t 1)) ^I32 bs (cells-at tb (+ t 1))]
+                (if (== (cct-same-text src as (+ as (cells-at ta (+ t 2)))
+                                       b bs (+ bs (cells-at tb (+ t 2)))) 0)
+                  (return 0)))
+              (set t (+ t 3)))))
+      (return 1))))
+
+(deftest test-a-name-escape-is-written-as-its-code-point
+  (comment "With the white space a hex escape eats, without it, six digits,")
+  (comment "and a backslash before a character that is not a hex digit.")
+  (assert-eq (cct-is (text-blob "a::\\61 fter{}") (text-blob "a::after{}")) 1 "a pseudo-element, the escape's space eaten")
+  (assert-eq (cct-is (text-blob "a::\\61\\66 ter{}") (text-blob "a::after{}")) 1 "no space: the next backslash ends it")
+  (assert-eq (cct-is (text-blob "a::\\000061fter{}") (text-blob "a::after{}")) 1 "six digits end it")
+  (assert-eq (cct-is (text-blob "a::af\\ter{}") (text-blob "a::after{}")) 1 "a backslash before a non-hex character")
+  (assert-eq (cct-is (text-blob "p:\\66 irst-child{}") (text-blob "p:first-child{}")) 1 "a pseudo-class")
+  (assert-eq (cct-is (text-blob "p:\\6e th-child(\\6f dd){}") (text-blob "p:nth-child(odd){}")) 1 "a function's name and its keyword")
+  (assert-eq (cct-is (text-blob "[\\64 ata-x=a \\69]{}") (text-blob "[data-x=a i]{}")) 1 "an attribute's name and its flag")
+  (assert-eq (cct-is (text-blob "p{c\\6f lor:\\72 ed}") (text-blob "p{color:red}")) 1 "a property and a keyword")
+  (assert-eq (cct-is (text-blob "p{width:1\\70 x}") (text-blob "p{width:1px}")) 1 "a unit")
+  (assert-eq (cct-is (text-blob "p{width:1\\65 m}") (text-blob "p{width:1em}")) 1 "a unit starting `e` then a letter")
+  (assert-eq (cct-is (text-blob "@\\70 age :\\66 irst{}") (text-blob "@page :first{}")) 1 "an at-rule and a page's pseudo-class")
+  (assert-eq (cct-is (text-blob "#\\61 b{}") (text-blob "#ab{}")) 1 "an id")
+  (assert-eq (cct-is (text-blob "p{color:red!\\69 mportant}") (text-blob "p{color:red!important}")) 1 "`!important`")
+  (assert-eq (cct-is (text-blob "p{color:\\72 gb(0,0,0)}") (text-blob "p{color:rgb(0,0,0)}")) 1 "a function's name")
+  (assert-eq (cct-is (text-blob "p{--\\61:1}") (text-blob "p{--a:1}")) 1 "a custom property's name past its dashes")
+  (assert-eq (cct-is (text-blob "p::\\4D ARKER{}") (text-blob "p::MARKER{}")) 1 "case is kept: the readers fold it"))
+
+(deftest test-a-non-ascii-code-point-is-written-as-utf-8
+  (let [^Bytes out (new-bytes)]
+    (assert-eq (css-canon (text-blob "p{x:a\\e9 }") out) 1 "decoded")
+    (assert-eq (bytes-len out) 8 "`p{x:a`, two bytes, `}`")
+    (assert-eq (bytes-at out 5) 195 "U+00E9's first byte")
+    (assert-eq (bytes-at out 6) 169 "and its second"))
+  (let [^Bytes out2 (new-bytes)]
+    (assert-eq (css-canon (text-blob "x\\1F600 y") out2) 1 "past the BMP")
+    (assert-eq (bytes-len out2) 6 "one byte, four, then `y`")
+    (assert-eq (bytes-at out2 1) 240 "U+1F600's first byte")
+    (assert-eq (bytes-at out2 4) 128 "and its last")))
+
+(deftest test-what-would-tokenize-differently-stays-escaped
+  (assert-eq (cct-is (text-blob ".\\31 0{}") (text-blob "")) 1 "a digit first is a number")
+  (assert-eq (cct-is (text-blob ".\\31 a\\62 {}") (text-blob ".\\31 ab{}")) 1 "but the code point after it is decoded")
+  (assert-eq (cct-is (text-blob "a\\3a b{}") (text-blob "")) 1 "`:` is no name code point")
+  (assert-eq (cct-is (text-blob "a\\ b{}") (text-blob "")) 1 "nor a space")
+  (assert-eq (cct-is (text-blob "-\\2d >") (text-blob "")) 1 "`-\\2d >` is not `-->`")
+  (assert-eq (cct-is (text-blob "\\2d x") (text-blob "")) 1 "a `-` first stays")
+  (assert-eq (cct-is (text-blob "-\\31 x") (text-blob "")) 1 "after a `-`, a digit is a number")
+  (assert-eq (cct-is (text-blob "p{width:1\\65 3}") (text-blob "")) 1 "`1e3` is a number")
+  (assert-eq (cct-is (text-blob "p{width:1e\\33}") (text-blob "")) 1 "and `e` then a digit")
+  (assert-eq (cct-is (text-blob "p{width:1e-\\33}") (text-blob "")) 1 "and `e-` then a digit")
+  (assert-eq (cct-is (text-blob "p{width:1\\65-3}") (text-blob "")) 1 "and `e` before `-3`")
+  (assert-eq (cct-is (text-blob "p{content:'\\61'}") (text-blob "")) 1 "a string is decoded where it is read")
+  (assert-eq (cct-is (text-blob "p{b:url(\\61.png)}") (text-blob "")) 1 "and so is a url")
+  (assert-eq (cct-is (text-blob "p{color:red}") (text-blob "")) 1 "a sheet with no escape is its own form")
+  (assert-eq (cct-is (text-blob "a\\3a\\62 c") (text-blob "a\\3a bc")) 1
+             "a kept hex escape is given a space before a decoded hex digit"))
+
+(deftest test-the-rewrite-changes-no-token
+  (comment "Each input tokenizes as its rewrite does, kind for kind and")
+  (comment "decoded text for decoded text.")
+  (assert-eq (cct-tokens-kept (text-blob "a::\\61 fter, .\\31 0, #\\31 0, #-\\31 x{c\\6f lor:\\72 ed}")) 1 "names")
+  (assert-eq (cct-tokens-kept (text-blob "p{width:1\\65 3;height:1e\\33;top:1\\65 m;left:1e-\\33;x:1\\65-3}")) 1 "units")
+  (assert-eq (cct-tokens-kept (text-blob "-\\2d > \\2d\\2d x -\\2d\\2d \\2d \\31 \\5f x")) 1 "dashes and digits first")
+  (assert-eq (cct-tokens-kept (text-blob "a\\3a\\62 c \\31\\61 \\000031\\62 x\\0 \\")) 1 "kept escapes before decoded ones")
+  (assert-eq (cct-tokens-kept (text-blob "@\\70 age :\\66 irst{} @\\2d x{} url(\\61) \\75 rl(a) u\\72 l('a')")) 1 "at-rules and urls"))

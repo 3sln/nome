@@ -1229,6 +1229,191 @@ func CssTokenizeRange(s *port.Cells, b []byte, from int32, to int32) int32 {
 	return to
 }
 
+func csPutCp(out *port.Bytes, c int32) int32 {
+	// `c` as UTF-8.
+	if c < 128 {
+		port.BytesPush(out, c)
+		return 1
+	}
+	if c < 2048 {
+		port.BytesPush(out, 192+(c/64))
+		port.BytesPush(out, 128+(c%64))
+		return 2
+	}
+	if c < 65536 {
+		port.BytesPush(out, 224+(c/4096))
+		port.BytesPush(out, 128+((c/64)%64))
+		port.BytesPush(out, 128+(c%64))
+		return 3
+	}
+	port.BytesPush(out, 240+(c/262144))
+	port.BytesPush(out, 128+((c/4096)%64))
+	port.BytesPush(out, 128+((c/64)%64))
+	port.BytesPush(out, 128+(c%64))
+	return 4
+}
+
+func csCopy(out *port.Bytes, b []byte, from int32, to int32) int32 {
+	var i int32 = from
+	for i < to {
+		port.BytesPush(out, port.BlobU8(b, i))
+		i += 1
+	}
+	return 0
+}
+
+func canonKeep(c int32, k int32, first int32, second int32, unitE int32) int32 {
+	// 1 when the escape at code point `k` of a name, denoting `c`, must
+	// stay escaped; `first` and `second` are the name's first two code
+	// points (-1 past its end), `unit-e` 1 for a unit starting `e`.
+	if CsIdent(c) == 0 {
+		return 1
+	}
+	if k == 0 {
+		if CsIdentStart(c) == 0 {
+			return 1
+		}
+	}
+	// After a leading `-`, a second `-` stays too: `-\2d >` is not
+	// `-->`, a CDC.
+	if k == 1 {
+		if first == cMinus() {
+			if CsIdentStart(c) == 0 {
+				return 1
+			}
+		}
+	}
+	if unitE == 1 {
+		if k == 0 {
+			if CsIdentStart(second) == 0 {
+				return 1
+			}
+		}
+		if k <= 2 {
+			if CsIdentStart(c) == 0 {
+				return 1
+			}
+		}
+	}
+	return 0
+}
+
+func canonName(out *port.Bytes, b []byte, a int32, e int32, unit int32) int32 {
+	// The name from `a` to `e` onto `out`, its decodable escapes
+	// decoded (`canon-keep`); 1 when one was. A hex escape kept
+	// without its white space is given one before a decoded hex digit,
+	// so `\31\62` stays the two code points it was.
+	var first int32 = NameCp(b, a, e)
+	var after int32 = NameNext(b, a, e)
+	var second int32 = -1
+	var unitE int32 = 0
+	var j int32 = a
+	var k int32 = 0
+	var sep int32 = 0
+	var changed int32 = 0
+	if after < e {
+		second = NameCp(b, after, e)
+	}
+	if unit == 1 {
+		if (first == 101) || (first == 69) {
+			unitE = 1
+		}
+	}
+	for j < e {
+		var nxt int32 = NameNext(b, j, e)
+		var step int32 = nxt
+		if nxt <= j {
+			step = j + 1
+		}
+		if (ValidEscape(b, j, e) == 1) && (step > (j + 1)) {
+			var c int32 = EscapeValue(b, j, e)
+			if canonKeep(c, k, first, second, unitE) == 1 {
+				csCopy(out, b, j, step)
+				sep = 0
+				if CsHex(port.BlobU8(b, j+1)) == 1 {
+					if CsSpace(port.BlobU8(b, step-1)) == 0 {
+						sep = 1
+					}
+				}
+			} else {
+				if sep == 1 {
+					if CsHex(c) == 1 {
+						port.BytesPush(out, cSpace())
+					}
+				}
+				csPutCp(out, c)
+				sep = 0
+				changed = 1
+			}
+		} else {
+			csCopy(out, b, j, step)
+			sep = 0
+		}
+		j = step
+		k += 1
+	}
+	return changed
+}
+
+func CssCanon(b []byte, out *port.Bytes) int32 {
+	// 1 when `b`'s names hold an escape this unescapes, and `out`
+	// (fresh) then holds `b` with them unescaped; 0 when `b` is its
+	// own canonical form, and `out` is then to be ignored. A sheet
+	// without a backslash costs one scan.
+	var n int32 = port.BlobLen(b)
+	var i int32 = 0
+	var slash int32 = 0
+	for (slash == 0) && (i < n) {
+		if port.BlobU8(b, i) == cBackslash() {
+			slash = 1
+		}
+		i += 1
+	}
+	if slash == 0 {
+		return 0
+	}
+	var toks *port.Cells = port.NewCells()
+	var t int32 = 0
+	var pos int32 = 0
+	var changed int32 = 0
+	CssTokenize(toks, b)
+	for t < port.CellsLen(toks) {
+		var kind int32 = port.CellsAt(toks, t)
+		var start int32 = port.CellsAt(toks, t+1)
+		var end int32 = start + port.CellsAt(toks, t+2)
+		var ra int32 = -1
+		var re int32 = end
+		var unit int32 = 0
+		if kind == CtIdent() {
+			ra = start
+		}
+		if kind == CtFunction() {
+			ra = start
+			re = end - 1
+		}
+		if kind == CtAtKeyword() {
+			ra = start + 1
+		}
+		if kind == CtHash() {
+			ra = start + 1
+		}
+		if kind == CtUnit() {
+			ra = start
+			unit = 1
+		}
+		if (ra >= pos) && (ra < re) {
+			csCopy(out, b, pos, ra)
+			if canonName(out, b, ra, re, unit) == 1 {
+				changed = 1
+			}
+			pos = re
+		}
+		t += 3
+	}
+	csCopy(out, b, pos, n)
+	return changed
+}
+
 func Probe(s *port.Cells, b []byte) int32 {
 	var n int32 = CssTokenize(s, b)
 	var count int32 = port.CellsLen(s)

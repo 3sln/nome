@@ -17,7 +17,7 @@ use crate::nome::usedlen::*;
 use crate::nome::values::*;
 use crate::nome::wm::*;
 
-pub fn rb_parse(src: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut cnames: &mut crate::port::Cells, mut ctext: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rb_parse_plain(src: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut cnames: &mut crate::port::Cells, mut ctext: &mut crate::port::Cells) -> i32 {
     // The generic parse remains the reference for the canonical tables.
     css_tokenize(toks, src);
     rp_copy(out, src, 0, crate::port::blob_len(src));
@@ -36,6 +36,17 @@ pub fn rb_parse(src: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::
     sh_expand(rules, decls, &mut crate::port::Cells::new(), toks, b, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     return 0;
 }
+pub fn rb_parse(src: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut cnames: &mut crate::port::Cells, mut ctext: &mut crate::port::Cells) -> i32 {
+    // The generic parse remains the reference for the canonical tables.
+    // D1983: a sheet whose names are escaped is parsed as its unescaped
+    // form (`css-canon`), so every reader comparing a name to a keyword
+    // reads the name's value: `::\61 fter` is `::after`.
+    let canon: &mut Vec<u8> = &mut Vec::<u8>::new();
+    if css_canon(src, canon) == 1 {
+        return rb_parse_plain(&(canon)[..], out, rules, decls, sels, toks, cnames, ctext);
+    }
+    return rb_parse_plain(src, out, rules, decls, sels, toks, cnames, ctext);
+}
 pub fn rb_blank(b: &[u8]) -> i32 {
     // 1 when every byte is ASCII white space (HTML's: tab, LF, FF, CR,
     // space) -- an empty `style` attribute declares nothing and is no
@@ -50,7 +61,7 @@ pub fn rb_blank(b: &[u8]) -> i32 {
     }
     return 1;
 }
-pub(crate) fn rb_style_body(attr: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut cnames: &mut crate::port::Cells, mut ctext: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rb_style_plain(attr: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut cnames: &mut crate::port::Cells, mut ctext: &mut crate::port::Cells) -> i32 {
     css_tokenize(toks, attr);
     rp_copy(out, attr, 0, crate::port::blob_len(attr));
     if syn_base(attr) < 0 {
@@ -66,6 +77,14 @@ pub(crate) fn rb_style_body(attr: &[u8], mut out: &mut Vec<u8>, mut rules: &mut 
     cp_scan(cnames, ctext, decls, rules, b, toks);
     sh_expand(rules, decls, &mut crate::port::Cells::new(), toks, b, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     return at;
+}
+pub(crate) fn rb_style_body(attr: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut cnames: &mut crate::port::Cells, mut ctext: &mut crate::port::Cells) -> i32 {
+    // D1983: escaped names unescaped first, as a sheet's (`rb-parse`).
+    let canon: &mut Vec<u8> = &mut Vec::<u8>::new();
+    if css_canon(attr, canon) == 1 {
+        return rb_style_plain(&(canon)[..], out, rules, decls, sels, toks, cnames, ctext);
+    }
+    return rb_style_plain(attr, out, rules, decls, sels, toks, cnames, ctext);
 }
 pub fn rb_style_attr(attr: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut cnames: &mut crate::port::Cells, mut ctext: &mut crate::port::Cells, mut pcseen: &mut crate::port::Cells) -> i32 {
     // A `style` ATTRIBUTE's sheet (HK.6; D577, D608, D564, D175): its

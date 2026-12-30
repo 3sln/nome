@@ -166,3 +166,9 @@ fn test_a_cells_structural_pseudo_class_is_admitted_a_rows_refused() {
     crate::port::assert_eq(admits(&crate::port::text_blob("<style>td:nth-child(2):last-child { color: red; }</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr><tr><td>2</td></tr></tbody></table>")[..]), 0, "a second pseudo-class after an argument");
     crate::port::assert_eq(admits(&crate::port::text_blob("<style>td[x]:first-child { color: red; }</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr><tr><td>2</td></tr></tbody></table>")[..]), 0, "an attribute selector in the compound");
 }
+#[test]
+fn test_an_escape_is_refused_not_read() {
+    crate::port::assert_eq(admits(&crate::port::text_blob("<style>p{color:red}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table>")[..]), 1, "the control");
+    crate::port::assert_eq(admits(&crate::port::text_blob("<style>p{f\\6c oat:\\72 ight}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table>")[..]), 0, "an escaped float in the head");
+    crate::port::assert_eq(admits(&crate::port::text_blob("<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table><p style=\"color:\\72 ed\">x</p>")[..]), 0, "an escape in the rest");
+}

@@ -999,6 +999,22 @@ func ssSparseIndex(nodes *port.Cells, styles *port.Cells) int32 {
 	return svg
 }
 
+func ssCanon(b *port.Bytes) int32 {
+	// D1983: style text with its names' escapes unescaped (`css-canon`),
+	// as an HTML sheet's is, so `fill: \72 ed` reads as `red`.
+	var canon *port.Bytes = port.NewBytes()
+	if csstokens.CssCanon(port.BytesBlob(b), canon) == 0 {
+		return 0
+	}
+	port.BytesDrop(b, 0)
+	var i int32 = 0
+	for i < port.BytesLen(canon) {
+		port.BytesPush(b, port.BytesAt(canon, i))
+		i += 1
+	}
+	return 1
+}
+
 func SsBuildInto(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, sparse int32, styles *port.Cells, values *port.Cells) int32 {
 	var source *port.Bytes = port.NewBytes()
 	var rules *port.Cells = port.NewCells()
@@ -1044,6 +1060,7 @@ func SsBuildInto(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root in
 		}
 		el += 1
 	}
+	ssCanon(source)
 	csstokens.CssTokenize(toks, port.BytesBlob(source))
 	sheet.Build(rules, decls, sels, port.NewCells(), port.NewCells(), port.NewCells(), port.BytesBlob(source), toks)
 	ssExpand(source, rules, decls, toks)
@@ -1078,6 +1095,7 @@ func SsBuildInto(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root in
 			var id *port.Cells = port.NewCells()
 			var it *port.Cells = port.NewCells()
 			if svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnStyle(), 0, inline) == 1 {
+				ssCanon(inline)
 				csstokens.CssTokenize(it, port.BytesBlob(inline))
 				sheet.BuildStyle(ir, id, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.BytesBlob(inline), it)
 				ssExpand(inline, ir, id, it)

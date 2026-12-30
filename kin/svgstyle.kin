@@ -9,7 +9,7 @@
             [nome.shorthand :refer [syn-base syn-text-len syn-byte-at sh-expand]]
             [nome.propname :refer [property-row]]
             [nome.svgtextstyle :refer [sx-prop sx-default sx-decode]]
-            [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-drop bytes-len bytes-blob]]
+            [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-drop bytes-len bytes-blob bytes-at]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill blob-len blob-u8]]
             [nome.limits :refer [lk-arena-room]]
             [nome.dom :refer [node-at node-put node-count attr-at nf-start nf-span nf-kind nk-element nf-first nf-last nf-next nf-parent nf-prev nf-ns nf-attrs af-name af-name-span af-value af-value-span af-next af-ns]]
@@ -18,7 +18,7 @@
             [nome.svgparse :refer [sv-length sv-length-at sv-numbers sv-gap]]
             [nome.svgpath :refer [sp-number]]
             [nome.vectorpath :refer [vp-error vp-div]]
-            [nome.csstokens :refer [css-tokenize ct-whitespace ct-comment ct-ident]]
+            [nome.csstokens :refer [css-tokenize css-canon ct-whitespace ct-comment ct-ident]]
             [nome.cssvalues :refer [ck-rgba alpha-one]]
             [nome.sheet :refer [build build-style rule-count rule-at rk-style rf-kind rf-sel rf-sel-len rf-first-decl decl-at df-name df-prop df-value df-value-end df-next df-important]]
             [nome.selectors :refer [selector-count selector-at sel-member-spec]]
@@ -413,6 +413,17 @@
               (cells-set styles (+ 2 el) zero))
             (set el (+ el 1)))))
     (return svg)))
+(defn ^I32 ss-canon [^:mut ^Bytes b]
+  (comment "D1983: style text with its names' escapes unescaped (`css-canon`),")
+  (comment "as an HTML sheet's is, so `fill: \\72 ed` reads as `red`.")
+  (let [^Bytes canon (new-bytes)]
+    (if (== (css-canon (bytes-blob b) canon) 0) (return 0))
+    (bytes-drop b 0)
+    (let [^:mut ^I32 i 0]
+      (while (< i (bytes-len canon))
+        (do (bytes-push b (bytes-at canon i))
+            (set i (+ i 1)))))
+    (return 1)))
 (defn ^:pub ^I32 ss-build-into [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^I32 sparse ^:mut ^Cells styles ^:mut ^Cells values]
   (let [^Bytes source (new-bytes) ^Cells rules (new-cells) ^Cells decls (new-cells) ^Cells sels (new-cells) ^Cells toks (new-cells)
         ^:mut ^I32 el 0]
@@ -436,6 +447,7 @@
                        (if (and (== p 41) (== found 0)) (set found (sd-attr nodes attrs text el (sn-white-space) 0 value)))
                        (if (== found 1) (ss-candidate styles values el p (bytes-blob value) 0 0 0))) (set p (+ p 1)))))))
           (set el (+ el 1))))
+    (ss-canon source)
     (css-tokenize toks (bytes-blob source))
     (build rules decls sels (new-cells) (new-cells) (new-cells) (bytes-blob source) toks)
     (ss-expand source rules decls toks)
@@ -455,7 +467,8 @@
                     (set r (+ r 1))))
               (let [^Bytes inline (new-bytes) ^Cells ir (new-cells) ^Cells id (new-cells) ^Cells it (new-cells)]
                 (if (== (sd-attr nodes attrs text el (sn-style) 0 inline) 1)
-                  (do (css-tokenize it (bytes-blob inline))
+                  (do (ss-canon inline)
+                      (css-tokenize it (bytes-blob inline))
                       (build-style ir id (new-cells) (new-cells) (new-cells) (new-cells) (bytes-blob inline) it)
                       (ss-expand inline ir id it)
                       (ss-decls ir id it (bytes-blob inline) 0 el 1 0 0 styles values))))))

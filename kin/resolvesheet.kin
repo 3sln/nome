@@ -8,7 +8,7 @@
             [nome.usedlen :refer [ul-normal-guess]]
             [nome.wm :refer [wm-vertical]]
             [nome.resolveplan :refer [rp-copy rp-media]]
-            [nome.csstokens :refer [css-tokenize]]
+            [nome.csstokens :refer [css-tokenize css-canon]]
             [nome.sheet :refer [build build-style]]
             [nome.custom :refer [cp-register cp-scan]]
             [nome.values :refer [check-sheet]]
@@ -20,7 +20,7 @@
             [nome.settings :refer [sk-prince-compat-on]]
             [kin.lang :refer [defn return let set while if do comment + < > <= == != and]]))
 
-(defn ^:pub ^I32 rb-parse [^Blob src ^:mut ^Bytes out ^:mut ^Cells rules ^:mut ^Cells decls
+(defn ^I32 rb-parse-plain [^Blob src ^:mut ^Bytes out ^:mut ^Cells rules ^:mut ^Cells decls
                           ^:mut ^Cells sels ^:mut ^Cells toks ^:mut ^Cells cnames ^:mut ^Cells ctext]
   (comment "The generic parse remains the reference for the canonical tables.")
   (css-tokenize toks src)
@@ -40,6 +40,17 @@
                (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)))
   (return 0))
 
+(defn ^:pub ^I32 rb-parse [^Blob src ^:mut ^Bytes out ^:mut ^Cells rules ^:mut ^Cells decls
+                          ^:mut ^Cells sels ^:mut ^Cells toks ^:mut ^Cells cnames ^:mut ^Cells ctext]
+  (comment "The generic parse remains the reference for the canonical tables.")
+  (comment "D1983: a sheet whose names are escaped is parsed as its unescaped")
+  (comment "form (`css-canon`), so every reader comparing a name to a keyword")
+  (comment "reads the name's value: `::\\61 fter` is `::after`.")
+  (let [^Bytes canon (new-bytes)]
+    (if (== (css-canon src canon) 1)
+      (return (rb-parse-plain (bytes-blob canon) out rules decls sels toks cnames ctext))))
+  (return (rb-parse-plain src out rules decls sels toks cnames ctext)))
+
 (defn ^:pub ^I32 rb-blank [^Blob b]
   (comment "1 when every byte is ASCII white space (HTML's: tab, LF, FF, CR,")
   (comment "space) -- an empty `style` attribute declares nothing and is no")
@@ -51,7 +62,7 @@
         (set i (+ i 1)))))
   (return 1))
 
-(defn ^I32 rb-style-body [^Blob attr ^:mut ^Bytes out ^:mut ^Cells rules ^:mut ^Cells decls
+(defn ^I32 rb-style-plain [^Blob attr ^:mut ^Bytes out ^:mut ^Cells rules ^:mut ^Cells decls
                           ^:mut ^Cells sels ^:mut ^Cells toks
                           ^:mut ^Cells cnames ^:mut ^Cells ctext]
   (css-tokenize toks attr)
@@ -67,6 +78,15 @@
     (sh-expand rules decls (new-cells) toks b (new-cells) (new-cells) (new-cells)
                (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))
     (return at)))
+
+(defn ^I32 rb-style-body [^Blob attr ^:mut ^Bytes out ^:mut ^Cells rules ^:mut ^Cells decls
+                          ^:mut ^Cells sels ^:mut ^Cells toks
+                          ^:mut ^Cells cnames ^:mut ^Cells ctext]
+  (comment "D1983: escaped names unescaped first, as a sheet's (`rb-parse`).")
+  (let [^Bytes canon (new-bytes)]
+    (if (== (css-canon attr canon) 1)
+      (return (rb-style-plain (bytes-blob canon) out rules decls sels toks cnames ctext))))
+  (return (rb-style-plain attr out rules decls sels toks cnames ctext)))
 
 (defn ^:pub ^I32 rb-style-attr [^Blob attr ^:mut ^Bytes out ^:mut ^Cells rules ^:mut ^Cells decls
                                ^:mut ^Cells sels ^:mut ^Cells toks

@@ -179,3 +179,12 @@
  (assert-eq (admits (text-blob "<style>td:first-childx { color: red; }</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr><tr><td>2</td></tr></tbody></table>")) 0 "a longer pseudo-class name")
  (assert-eq (admits (text-blob "<style>td:nth-child(2):last-child { color: red; }</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr><tr><td>2</td></tr></tbody></table>")) 0 "a second pseudo-class after an argument")
  (assert-eq (admits (text-blob "<style>td[x]:first-child { color: red; }</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr><tr><td>2</td></tr></tbody></table>")) 0 "an attribute selector in the compound"))
+
+;; D1983: A BACKSLASH ANYWHERE IS REFUSED. The screen reads bytes, and an
+;; escaped name (`f\6c oat`, `\72 ight`, `::\61 fter`) is the name it spells
+;; to the parser, so a screen that matched names could admit what the
+;; parser reads as a float. It does not decode: it refuses (`pl-tags`'s `\`).
+(deftest test-an-escape-is-refused-not-read
+ (assert-eq (admits (text-blob "<style>p{color:red}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table>")) 1 "the control")
+ (assert-eq (admits (text-blob "<style>p{f\\6c oat:\\72 ight}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table>")) 0 "an escaped float in the head")
+ (assert-eq (admits (text-blob "<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table><p style=\"color:\\72 ed\">x</p>")) 0 "an escape in the rest"))

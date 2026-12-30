@@ -173,3 +173,9 @@ func TestACellsStructuralPseudoClassIsAdmittedARowsRefused(t *testing.T) {
 	port.AssertEq(t, admits(port.TextBlob("<style>td:nth-child(2):last-child { color: red; }</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr><tr><td>2</td></tr></tbody></table>")), 0, "a second pseudo-class after an argument")
 	port.AssertEq(t, admits(port.TextBlob("<style>td[x]:first-child { color: red; }</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr><tr><td>2</td></tr></tbody></table>")), 0, "an attribute selector in the compound")
 }
+
+func TestAnEscapeIsRefusedNotRead(t *testing.T) {
+	port.AssertEq(t, admits(port.TextBlob("<style>p{color:red}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table>")), 1, "the control")
+	port.AssertEq(t, admits(port.TextBlob("<style>p{f\\6c oat:\\72 ight}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table>")), 0, "an escaped float in the head")
+	port.AssertEq(t, admits(port.TextBlob("<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table><p style=\"color:\\72 ed\">x</p>")), 0, "an escape in the rest")
+}

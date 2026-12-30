@@ -948,6 +948,21 @@ internal static class Svgstyle {
         }
         return svg;
     }
+    internal static int SsCanon(Port.Bytes b) {
+        // D1983: style text with its names' escapes unescaped (`css-canon`),
+        // as an HTML sheet's is, so `fill: \72 ed` reads as `red`.
+        Port.Bytes canon = Port.NewBytes();
+        if (Csstokens.CssCanon(Port.BytesBlob(b), canon) == 0) {
+            return 0;
+        }
+        Port.BytesDrop(b, 0);
+        int i = 0;
+        while (i < Port.BytesLen(canon)) {
+            Port.BytesPush(b, Port.BytesAt(canon, i));
+            i += 1;
+        }
+        return 1;
+    }
     public static int SsBuildInto(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, int sparse, Port.Cells styles, Port.Cells values) {
         Port.Bytes source = Port.NewBytes();
         Port.Cells rules = Port.NewCells();
@@ -993,6 +1008,7 @@ internal static class Svgstyle {
             }
             el += 1;
         }
+        SsCanon(source);
         Csstokens.CssTokenize(toks, Port.BytesBlob(source));
         Sheet.Build(rules, decls, sels, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.BytesBlob(source), toks);
         SsExpand(source, rules, decls, toks);
@@ -1027,6 +1043,7 @@ internal static class Svgstyle {
                 Port.Cells id = Port.NewCells();
                 Port.Cells it = Port.NewCells();
                 if (Svgdata.SdAttr(nodes, attrs, text, el, Svgdata.SnStyle(), 0, inline) == 1) {
+                    SsCanon(inline);
                     Csstokens.CssTokenize(it, Port.BytesBlob(inline));
                     Sheet.BuildStyle(ir, id, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.BytesBlob(inline), it);
                     SsExpand(inline, ir, id, it);

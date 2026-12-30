@@ -91,6 +91,7 @@ import (
 	"nome/srcset"
 	"nome/tags"
 	"nome/wm"
+	"nome/eagerwin"
 )
 
 // clip shortens a long measured value for the non-verbose failure line.
@@ -31186,6 +31187,122 @@ func main() {
 		}
 		check("D1975 a band cycle pins no paragraph after the one it relaxed (fuzz 10783, the frame path)",
 			frame("pin-after-relax-10783.html"), "pins 0 relaxed 1 equal true")
+	}
+
+	// D1983 (css-syntax-3 4.3.7, 4.3.11): AN IDENT'S VALUE IS ITS UNESCAPED
+	// NAME, so `::\61 fter` is `::after` (D1981 found the whole render
+	// ignoring 20586's `.toc a::\61 fter`). Every row's answer is the plain
+	// spelling's, and the plain spelling is first shown to style at all. A
+	// hex escape with the white space it eats, without it (the next
+	// backslash ends it), six digits, and a backslash before a character
+	// that is not a hex digit. A sheet is parsed as its names unescaped
+	// (`css-canon`, kin), so the selector names (`name-is`), the value
+	// parsers' keywords and units, and the census's reads of computed values
+	// and of `@page` preludes see the value and not the source bytes.
+	if filter == "" || strings.Contains("D1983 escaped idents", filter) {
+		xe := mustNome(nomeapi.New(nil))
+		xmed := nomeapi.Medium{Inline: 51200, FirstRoom: 51200, NextRoom: 51200, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}
+		xval := func(css, pseudo, prop string) string {
+			d := mustNome(xe.Expand(`<html lang=en><style>` + css + `</style><body><div id=a class=x data-k=v>x</div><p>y</p></body>`))
+			if pseudo != "" {
+				return d.PseudoValue(xe, byID(d, "a"), pseudo, prop)
+			}
+			return d.Value(byID(d, "a"), prop)
+		}
+		for _, tc := range []struct{ name, plain, escaped, pseudo, prop string }{
+			{"a pseudo-element, the escape's space eaten", `#a::after{content:"X"}`, `#a::\61 fter{content:"X"}`, "after", "content"},
+			{"a pseudo-element, six digits", `#a::after{content:"X"}`, `#a::\000061fter{content:"X"}`, "after", "content"},
+			{"a pseudo-element, no space before the next escape", `#a::after{content:"X"}`, `#a::\61\66 ter{content:"X"}`, "after", "content"},
+			{"a pseudo-element, a backslash before a non-hex character", `#a::after{content:"X"}`, `#a::af\ter{content:"X"}`, "after", "content"},
+			{"a one-colon pseudo-element", `#a:before{content:"X"}`, `#a:\62 efore{content:"X"}`, "before", "content"},
+			{"::marker", `#a{display:list-item}#a::marker{color:red}`, `#a{display:list-item}#a::\6d arker{color:red}`, "marker", "color"},
+			{"a pseudo-class", `#a:first-child{color:red}`, `#a:\66 irst-child{color:red}`, "", "color"},
+			{"a pseudo-class, a backslash before a non-hex character", `#a:first-child{color:red}`, `#a:fi\rst-child{color:red}`, "", "color"},
+			{"a functional pseudo-class and its keyword", `#a:nth-child(odd){color:red}`, `#a:\6e th-child(\6f dd){color:red}`, "", "color"},
+			{":lang()", `#a:lang(en){color:red}`, `#a:\6c ang(\65 n){color:red}`, "", "color"},
+			{":is()", `#a:is(div){color:red}`, `#a:\69 s(div){color:red}`, "", "color"},
+			{"an attribute's name", `[data-k=v]{color:red}`, `[\64 ata-k=v]{color:red}`, "", "color"},
+			{"an attribute's case flag", `[class=X i]{color:red}`, `[class=X \69]{color:red}`, "", "color"},
+			{"a property's name", `#a{color:red}`, `#a{c\6f lor:red}`, "", "color"},
+			{"a keyword", `#a{color:red}`, `#a{color:\72 ed}`, "", "color"},
+			{"a keyword, six digits", `#a{float:left}`, `#a{float:\00006ceft}`, "", "float"},
+			{"a keyword, a backslash before a non-hex character", `#a{position:absolute}`, `#a{position:ab\solute}`, "", "position"},
+			{"a function's name", `#a{color:rgb(0,128,0)}`, `#a{color:\72 gb(0,128,0)}`, "", "color"},
+			{"a unit", `#a{width:7px}`, `#a{width:7\70 x}`, "", "width"},
+			{"an at-rule's name", `@media print{#a{color:red}}`, `@\6d edia print{#a{color:red}}`, "", "color"},
+			{"!important", `#a{color:red!important}#a{color:blue}`, `#a{color:red!\69 mportant}#a{color:blue}`, "", "color"},
+		} {
+			plain := xval(tc.plain, tc.pseudo, tc.prop)
+			check("D1983 "+tc.name+": the plain spelling styles", fmt.Sprint(plain != xval("", tc.pseudo, tc.prop)), "true")
+			check("D1983 "+tc.name, xval(tc.escaped, tc.pseudo, tc.prop), plain)
+		}
+		sd := mustNome(xe.Expand(`<body><div id=a style="color:\72 ed">x</div></body>`))
+		check("D1983 a style attribute's keyword", sd.Value(byID(sd, "a"), "color"), xval(`#a{color:red}`, "", "color"))
+		xpages := func(css string) string {
+			pdf := mustNome(xe.Render(`<style>`+css+`p{break-after:page}</style><p>a</p><p>b</p>`, xmed))
+			return fmt.Sprintf("%s", regexp.MustCompile(`/MediaBox \[[0-9. ]+\]`).FindAll(pdf, -1))
+		}
+		for _, tc := range []struct{ name, plain, escaped string }{
+			{"@page and :first", `@page :first{size:100px 200px}`, `@\70 age :\66 irst{size:100px 200px}`},
+			{"@page :first, a backslash before a non-hex character", `@page :first{size:100px 200px}`, `@page :fi\rst{size:100px 200px}`},
+			{"@page's size keyword", `@page{size:A5 landscape}`, `@page{size:A5 \6c andscape}`},
+		} {
+			plain := xpages(tc.plain)
+			check("D1983 "+tc.name+": the plain spelling sizes a page", fmt.Sprint(plain != xpages("")), "true")
+			check("D1983 "+tc.name, xpages(tc.escaped), plain)
+		}
+		// SVG's own cascade (`ss-build`) reads its sheets and style
+		// attributes the same way (`ss-canon`).
+		xsvg := func(style, attr string) string {
+			return string(mustNome(xe.Render(`<svg width=40 height=40><style>`+style+`</style><rect width=40 height=40 `+attr+`/></svg>`, xmed)))
+		}
+		for _, tc := range []struct{ name, plain, escaped string }{
+			{"an SVG sheet's keyword", "rect{visibility:hidden}|", `rect{visibility:\68 idden}|`},
+			{"an SVG style attribute's keyword", `|style="display:none"`, `|style="display:\6e one"`},
+		} {
+			p, x := strings.SplitN(tc.plain, "|", 2), strings.SplitN(tc.escaped, "|", 2)
+			plain := xsvg(p[0], p[1])
+			check("D1983 "+tc.name+": the plain spelling paints", fmt.Sprint(plain != xsvg("", "")), "true")
+			check("D1983 "+tc.name, fmt.Sprint(xsvg(x[0], x[1]) == plain), "true")
+		}
+		// And an SVG image's own sheet and style attributes (`ss-build-dense`
+		// through `ss-canon`), which no HTML sheet holds.
+		ximg := func(style, attr string) string {
+			svg := `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><style>` + style + `</style><rect width="40" height="40" fill="blue" ` + attr + `/></svg>`
+			return string(mustNome(xe.Render(`<img src="data:image/svg+xml;base64,`+base64pkg.StdEncoding.EncodeToString([]byte(svg))+`">`, xmed)))
+		}
+		for _, tc := range []struct{ name, plain, escaped string }{
+			{"an SVG image's sheet keyword", "rect{visibility:hidden}|", `rect{visibility:\68 idden}|`},
+			{"an SVG image's style attribute keyword", `|style="visibility:hidden"`, `|style="visibility:\68 idden"`},
+		} {
+			p, x := strings.SplitN(tc.plain, "|", 2), strings.SplitN(tc.escaped, "|", 2)
+			plain := ximg(p[0], p[1])
+			check("D1983 "+tc.name+": the plain spelling paints", fmt.Sprint(plain != ximg("", "")), "true")
+			check("D1983 "+tc.name, fmt.Sprint(ximg(x[0], x[1]) == plain), "true")
+		}
+		// The census reads what the cascade does: a pseudo-element's page
+		// reference (20586's) and an `@page` prelude's side are found
+		// through their escapes as through the plain spelling.
+		xcensus := func(css string) string {
+			d := mustNome(xe.EwPrepare(`<style>`+css+`</style><body><nav class=toc><a href="#h">H</a></nav><h1 id=h>H</h1><p>x</p></body>`, xmed))
+			feats, fwd, bits := d.EwFeatures(xe), 0, int32(0)
+			for i := int32(0); i < port.CellsLen(feats); i++ {
+				if port.CellsAt(feats, i)&eagerwin.EbForward() != 0 {
+					fwd++
+				}
+				bits |= port.CellsAt(feats, i)
+			}
+			return fmt.Sprint("forward ", fwd, " bits ", bits, " flags ", d.EwDocFlags())
+		}
+		for _, tc := range []struct{ name, plain, escaped string }{
+			{"the census: a pseudo-element's page reference (20586)", `.toc a::after{content:target-counter(attr(href url), page)}`, `.toc a::\61 fter{content:target-counter(attr(href url), page)}`},
+			{"the census: an @page prelude's side", `@page :left{margin-left:1in}`, `@page :\6c eft{margin-left:1in}`},
+			{"the census: a float keyword", `h1{float:left}`, `h1{float:\6c eft}`},
+		} {
+			plain := xcensus(tc.plain)
+			check("D1983 "+tc.name+": the plain spelling is seen", fmt.Sprint(plain != xcensus("")), "true")
+			check("D1983 "+tc.name, xcensus(tc.escaped), plain)
+		}
 	}
 
 	total := pass + fail

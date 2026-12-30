@@ -962,6 +962,21 @@ pub(crate) fn ss_sparse_index(nodes: &mut crate::port::Cells, mut styles: &mut c
     }
     return svg;
 }
+pub(crate) fn ss_canon(mut b: &mut Vec<u8>) -> i32 {
+    // D1983: style text with its names' escapes unescaped (`css-canon`),
+    // as an HTML sheet's is, so `fill: \72 ed` reads as `red`.
+    let canon: &mut Vec<u8> = &mut Vec::<u8>::new();
+    if css_canon(&(b)[..], canon) == 0 {
+        return 0;
+    }
+    crate::port::bytes_drop(b, 0);
+    let mut i: i32 = 0;
+    while i < ((canon).len() as i32) {
+        crate::port::bytes_push(b, (canon)[(i) as usize] as i32);
+        i += 1;
+    }
+    return 1;
+}
 pub fn ss_build_into(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, sparse: i32, mut styles: &mut crate::port::Cells, mut values: &mut crate::port::Cells) -> i32 {
     let source: &mut Vec<u8> = &mut Vec::<u8>::new();
     let rules: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1007,6 +1022,7 @@ pub fn ss_build_into(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Ce
         }
         el += 1;
     }
+    ss_canon(source);
     css_tokenize(toks, &(source)[..]);
     build(rules, decls, sels, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &(source)[..], toks);
     ss_expand(source, rules, decls, toks);
@@ -1041,6 +1057,7 @@ pub fn ss_build_into(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Ce
             let id: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let it: &mut crate::port::Cells = &mut crate::port::Cells::new();
             if sd_attr(nodes, attrs, text, el, sn_style(), 0, inline) == 1 {
+                ss_canon(inline);
                 css_tokenize(it, &(inline)[..]);
                 build_style(ir, id, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &(inline)[..], it);
                 ss_expand(inline, ir, id, it);

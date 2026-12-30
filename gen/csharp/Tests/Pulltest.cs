@@ -165,4 +165,10 @@ public static class Pulltest {
         Port.AssertEq(Admits(Port.TextBlob("<style>td:nth-child(2):last-child { color: red; }</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr><tr><td>2</td></tr></tbody></table>")), 0, "a second pseudo-class after an argument");
         Port.AssertEq(Admits(Port.TextBlob("<style>td[x]:first-child { color: red; }</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr><tr><td>2</td></tr></tbody></table>")), 0, "an attribute selector in the compound");
     }
+    [Xunit.Fact]
+    public static void TestAnEscapeIsRefusedNotRead() {
+        Port.AssertEq(Admits(Port.TextBlob("<style>p{color:red}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table>")), 1, "the control");
+        Port.AssertEq(Admits(Port.TextBlob("<style>p{f\\6c oat:\\72 ight}</style><table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table>")), 0, "an escaped float in the head");
+        Port.AssertEq(Admits(Port.TextBlob("<table><thead><tr><th>A</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table><p style=\"color:\\72 ed\">x</p>")), 0, "an escape in the rest");
+    }
 }

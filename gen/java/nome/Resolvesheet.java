@@ -5,7 +5,7 @@ package com._3sln.nome;
 
 
 final class Resolvesheet {
-    public static int rbParse(byte[] src, Port.Bytes out, Port.Cells rules, Port.Cells decls, Port.Cells sels, Port.Cells toks, Port.Cells cnames, Port.Cells ctext) {
+    public static int rbParsePlain(byte[] src, Port.Bytes out, Port.Cells rules, Port.Cells decls, Port.Cells sels, Port.Cells toks, Port.Cells cnames, Port.Cells ctext) {
         // The generic parse remains the reference for the canonical tables.
         Csstokens.cssTokenize(toks, src);
         Resolveplan.rpCopy(out, src, 0, Port.blobLen(src));
@@ -24,6 +24,17 @@ final class Resolvesheet {
         Shorthand.shExpand(rules, decls, Port.newCells(), toks, b, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells());
         return 0;
     }
+    public static int rbParse(byte[] src, Port.Bytes out, Port.Cells rules, Port.Cells decls, Port.Cells sels, Port.Cells toks, Port.Cells cnames, Port.Cells ctext) {
+        // The generic parse remains the reference for the canonical tables.
+        // D1983: a sheet whose names are escaped is parsed as its unescaped
+        // form (`css-canon`), so every reader comparing a name to a keyword
+        // reads the name's value: `::\61 fter` is `::after`.
+        Port.Bytes canon = Port.newBytes();
+        if (Csstokens.cssCanon(src, canon) == 1) {
+            return rbParsePlain(Port.bytesBlob(canon), out, rules, decls, sels, toks, cnames, ctext);
+        }
+        return rbParsePlain(src, out, rules, decls, sels, toks, cnames, ctext);
+    }
     public static int rbBlank(byte[] b) {
         // 1 when every byte is ASCII white space (HTML's: tab, LF, FF, CR,
         // space) -- an empty `style` attribute declares nothing and is no
@@ -38,7 +49,7 @@ final class Resolvesheet {
         }
         return 1;
     }
-    public static int rbStyleBody(byte[] attr, Port.Bytes out, Port.Cells rules, Port.Cells decls, Port.Cells sels, Port.Cells toks, Port.Cells cnames, Port.Cells ctext) {
+    public static int rbStylePlain(byte[] attr, Port.Bytes out, Port.Cells rules, Port.Cells decls, Port.Cells sels, Port.Cells toks, Port.Cells cnames, Port.Cells ctext) {
         Csstokens.cssTokenize(toks, attr);
         Resolveplan.rpCopy(out, attr, 0, Port.blobLen(attr));
         if (Shorthand.synBase(attr) < 0) {
@@ -54,6 +65,14 @@ final class Resolvesheet {
         Custom.cpScan(cnames, ctext, decls, rules, b, toks);
         Shorthand.shExpand(rules, decls, Port.newCells(), toks, b, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells());
         return at;
+    }
+    public static int rbStyleBody(byte[] attr, Port.Bytes out, Port.Cells rules, Port.Cells decls, Port.Cells sels, Port.Cells toks, Port.Cells cnames, Port.Cells ctext) {
+        // D1983: escaped names unescaped first, as a sheet's (`rb-parse`).
+        Port.Bytes canon = Port.newBytes();
+        if (Csstokens.cssCanon(attr, canon) == 1) {
+            return rbStylePlain(Port.bytesBlob(canon), out, rules, decls, sels, toks, cnames, ctext);
+        }
+        return rbStylePlain(attr, out, rules, decls, sels, toks, cnames, ctext);
     }
     public static int rbStyleAttr(byte[] attr, Port.Bytes out, Port.Cells rules, Port.Cells decls, Port.Cells sels, Port.Cells toks, Port.Cells cnames, Port.Cells ctext, Port.Cells pcseen) {
         // A `style` ATTRIBUTE's sheet (HK.6; D577, D608, D564, D175): its

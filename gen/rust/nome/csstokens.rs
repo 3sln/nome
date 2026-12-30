@@ -1122,6 +1122,186 @@ pub fn css_tokenize_range(mut s: &mut crate::port::Cells, b: &[u8], from: i32, t
     }
     return to;
 }
+pub(crate) fn cs_put_cp(mut out: &mut Vec<u8>, c: i32) -> i32 {
+    // `c` as UTF-8.
+    if c < 128 {
+        crate::port::bytes_push(out, c);
+        return 1;
+    }
+    if c < 2048 {
+        crate::port::bytes_push(out, 192 + (c / 64));
+        crate::port::bytes_push(out, 128 + (c % 64));
+        return 2;
+    }
+    if c < 65536 {
+        crate::port::bytes_push(out, 224 + (c / 4096));
+        crate::port::bytes_push(out, 128 + ((c / 64) % 64));
+        crate::port::bytes_push(out, 128 + (c % 64));
+        return 3;
+    }
+    crate::port::bytes_push(out, 240 + (c / 262144));
+    crate::port::bytes_push(out, 128 + ((c / 4096) % 64));
+    crate::port::bytes_push(out, 128 + ((c / 64) % 64));
+    crate::port::bytes_push(out, 128 + (c % 64));
+    return 4;
+}
+pub(crate) fn cs_copy(mut out: &mut Vec<u8>, b: &[u8], from: i32, to: i32) -> i32 {
+    let mut i: i32 = from;
+    while i < to {
+        crate::port::bytes_push(out, crate::port::blob_u8(b, i));
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn canon_keep(c: i32, k: i32, first: i32, second: i32, unit_e: i32) -> i32 {
+    // 1 when the escape at code point `k` of a name, denoting `c`, must
+    // stay escaped; `first` and `second` are the name's first two code
+    // points (-1 past its end), `unit-e` 1 for a unit starting `e`.
+    if cs_ident(c) == 0 {
+        return 1;
+    }
+    if k == 0 {
+        if cs_ident_start(c) == 0 {
+            return 1;
+        }
+    }
+    // After a leading `-`, a second `-` stays too: `-\2d >` is not
+    // `-->`, a CDC.
+    if k == 1 {
+        if first == c_minus() {
+            if cs_ident_start(c) == 0 {
+                return 1;
+            }
+        }
+    }
+    if unit_e == 1 {
+        if k == 0 {
+            if cs_ident_start(second) == 0 {
+                return 1;
+            }
+        }
+        if k <= 2 {
+            if cs_ident_start(c) == 0 {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+pub(crate) fn canon_name(mut out: &mut Vec<u8>, b: &[u8], a: i32, e: i32, unit: i32) -> i32 {
+    // The name from `a` to `e` onto `out`, its decodable escapes
+    // decoded (`canon-keep`); 1 when one was. A hex escape kept
+    // without its white space is given one before a decoded hex digit,
+    // so `\31\62` stays the two code points it was.
+    let first: i32 = name_cp(b, a, e);
+    let after: i32 = name_next(b, a, e);
+    let mut second: i32 = -1;
+    let mut unit_e: i32 = 0;
+    let mut j: i32 = a;
+    let mut k: i32 = 0;
+    let mut sep: i32 = 0;
+    let mut changed: i32 = 0;
+    if after < e {
+        second = name_cp(b, after, e);
+    }
+    if unit == 1 {
+        if (first == 101) || (first == 69) {
+            unit_e = 1;
+        }
+    }
+    while j < e {
+        let nxt: i32 = name_next(b, j, e);
+        let mut step: i32 = nxt;
+        if nxt <= j {
+            step = j + 1;
+        }
+        if (valid_escape(b, j, e) == 1) && (step > (j + 1)) {
+            let c: i32 = escape_value(b, j, e);
+            if canon_keep(c, k, first, second, unit_e) == 1 {
+                cs_copy(out, b, j, step);
+                sep = 0;
+                if cs_hex(crate::port::blob_u8(b, j + 1)) == 1 {
+                    if cs_space(crate::port::blob_u8(b, step - 1)) == 0 {
+                        sep = 1;
+                    }
+                }
+            } else {
+                if sep == 1 {
+                    if cs_hex(c) == 1 {
+                        crate::port::bytes_push(out, c_space());
+                    }
+                }
+                cs_put_cp(out, c);
+                sep = 0;
+                changed = 1;
+            }
+        } else {
+            cs_copy(out, b, j, step);
+            sep = 0;
+        }
+        j = step;
+        k += 1;
+    }
+    return changed;
+}
+pub fn css_canon(b: &[u8], mut out: &mut Vec<u8>) -> i32 {
+    // 1 when `b`'s names hold an escape this unescapes, and `out`
+    // (fresh) then holds `b` with them unescaped; 0 when `b` is its
+    // own canonical form, and `out` is then to be ignored. A sheet
+    // without a backslash costs one scan.
+    let n: i32 = crate::port::blob_len(b);
+    let mut i: i32 = 0;
+    let mut slash: i32 = 0;
+    while (slash == 0) && (i < n) {
+        if crate::port::blob_u8(b, i) == c_backslash() {
+            slash = 1;
+        }
+        i += 1;
+    }
+    if slash == 0 {
+        return 0;
+    }
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut t: i32 = 0;
+    let mut pos: i32 = 0;
+    let mut changed: i32 = 0;
+    css_tokenize(toks, b);
+    while t < crate::port::cells_len(toks) {
+        let kind: i32 = crate::port::cells_at(toks, t);
+        let start: i32 = crate::port::cells_at(toks, t + 1);
+        let end: i32 = start + crate::port::cells_at(toks, t + 2);
+        let mut ra: i32 = -1;
+        let mut re: i32 = end;
+        let mut unit: i32 = 0;
+        if kind == ct_ident() {
+            ra = start;
+        }
+        if kind == ct_function() {
+            ra = start;
+            re = end - 1;
+        }
+        if kind == ct_at_keyword() {
+            ra = start + 1;
+        }
+        if kind == ct_hash() {
+            ra = start + 1;
+        }
+        if kind == ct_unit() {
+            ra = start;
+            unit = 1;
+        }
+        if (ra >= pos) && (ra < re) {
+            cs_copy(out, b, pos, ra);
+            if canon_name(out, b, ra, re, unit) == 1 {
+                changed = 1;
+            }
+            pos = re;
+        }
+        t += 3;
+    }
+    cs_copy(out, b, pos, n);
+    return changed;
+}
 pub fn probe(mut s: &mut crate::port::Cells, b: &[u8]) -> i32 {
     let n: i32 = css_tokenize(s, b);
     let count: i32 = crate::port::cells_len(s);

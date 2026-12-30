@@ -22,7 +22,7 @@ import (
 	"nome/wm"
 )
 
-func RbParse(src []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, sels *port.Cells, toks *port.Cells, cnames *port.Cells, ctext *port.Cells) int32 {
+func rbParsePlain(src []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, sels *port.Cells, toks *port.Cells, cnames *port.Cells, ctext *port.Cells) int32 {
 	// The generic parse remains the reference for the canonical tables.
 	csstokens.CssTokenize(toks, src)
 	resolveplan.RpCopy(out, src, 0, port.BlobLen(src))
@@ -42,6 +42,18 @@ func RbParse(src []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, 
 	return 0
 }
 
+func RbParse(src []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, sels *port.Cells, toks *port.Cells, cnames *port.Cells, ctext *port.Cells) int32 {
+	// The generic parse remains the reference for the canonical tables.
+	// D1983: a sheet whose names are escaped is parsed as its unescaped
+	// form (`css-canon`), so every reader comparing a name to a keyword
+	// reads the name's value: `::\61 fter` is `::after`.
+	var canon *port.Bytes = port.NewBytes()
+	if csstokens.CssCanon(src, canon) == 1 {
+		return rbParsePlain(port.BytesBlob(canon), out, rules, decls, sels, toks, cnames, ctext)
+	}
+	return rbParsePlain(src, out, rules, decls, sels, toks, cnames, ctext)
+}
+
 func RbBlank(b []byte) int32 {
 	// 1 when every byte is ASCII white space (HTML's: tab, LF, FF, CR,
 	// space) -- an empty `style` attribute declares nothing and is no
@@ -57,7 +69,7 @@ func RbBlank(b []byte) int32 {
 	return 1
 }
 
-func rbStyleBody(attr []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, sels *port.Cells, toks *port.Cells, cnames *port.Cells, ctext *port.Cells) int32 {
+func rbStylePlain(attr []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, sels *port.Cells, toks *port.Cells, cnames *port.Cells, ctext *port.Cells) int32 {
 	csstokens.CssTokenize(toks, attr)
 	resolveplan.RpCopy(out, attr, 0, port.BlobLen(attr))
 	if shorthand.SynBase(attr) < 0 {
@@ -73,6 +85,15 @@ func rbStyleBody(attr []byte, out *port.Bytes, rules *port.Cells, decls *port.Ce
 	custom.CpScan(cnames, ctext, decls, rules, b, toks)
 	shorthand.ShExpand(rules, decls, port.NewCells(), toks, b, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	return at
+}
+
+func rbStyleBody(attr []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, sels *port.Cells, toks *port.Cells, cnames *port.Cells, ctext *port.Cells) int32 {
+	// D1983: escaped names unescaped first, as a sheet's (`rb-parse`).
+	var canon *port.Bytes = port.NewBytes()
+	if csstokens.CssCanon(attr, canon) == 1 {
+		return rbStylePlain(port.BytesBlob(canon), out, rules, decls, sels, toks, cnames, ctext)
+	}
+	return rbStylePlain(attr, out, rules, decls, sels, toks, cnames, ctext)
 }
 
 func RbStyleAttr(attr []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, sels *port.Cells, toks *port.Cells, cnames *port.Cells, ctext *port.Cells, pcseen *port.Cells) int32 {

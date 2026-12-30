@@ -948,6 +948,21 @@ final class Svgstyle {
         }
         return svg;
     }
+    public static int ssCanon(Port.Bytes b) {
+        // D1983: style text with its names' escapes unescaped (`css-canon`),
+        // as an HTML sheet's is, so `fill: \72 ed` reads as `red`.
+        Port.Bytes canon = Port.newBytes();
+        if (Csstokens.cssCanon(Port.bytesBlob(b), canon) == 0) {
+            return 0;
+        }
+        Port.bytesDrop(b, 0);
+        int i = 0;
+        while (i < Port.bytesLen(canon)) {
+            Port.bytesPush(b, Port.bytesAt(canon, i));
+            i += 1;
+        }
+        return 1;
+    }
     public static int ssBuildInto(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, int sparse, Port.Cells styles, Port.Cells values) {
         Port.Bytes source = Port.newBytes();
         Port.Cells rules = Port.newCells();
@@ -993,6 +1008,7 @@ final class Svgstyle {
             }
             el += 1;
         }
+        ssCanon(source);
         Csstokens.cssTokenize(toks, Port.bytesBlob(source));
         Sheet.build(rules, decls, sels, Port.newCells(), Port.newCells(), Port.newCells(), Port.bytesBlob(source), toks);
         ssExpand(source, rules, decls, toks);
@@ -1027,6 +1043,7 @@ final class Svgstyle {
                 Port.Cells id = Port.newCells();
                 Port.Cells it = Port.newCells();
                 if (Svgdata.sdAttr(nodes, attrs, text, el, Svgdata.snStyle(), 0, inline) == 1) {
+                    ssCanon(inline);
                     Csstokens.cssTokenize(it, Port.bytesBlob(inline));
                     Sheet.buildStyle(ir, id, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.bytesBlob(inline), it);
                     ssExpand(inline, ir, id, it);

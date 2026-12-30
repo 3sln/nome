@@ -1124,6 +1124,186 @@ internal static class Csstokens {
         }
         return to;
     }
+    internal static int CsPutCp(Port.Bytes @out, int c) {
+        // `c` as UTF-8.
+        if (c < 128) {
+            Port.BytesPush(@out, c);
+            return 1;
+        }
+        if (c < 2048) {
+            Port.BytesPush(@out, 192 + (c / 64));
+            Port.BytesPush(@out, 128 + (c % 64));
+            return 2;
+        }
+        if (c < 65536) {
+            Port.BytesPush(@out, 224 + (c / 4096));
+            Port.BytesPush(@out, 128 + ((c / 64) % 64));
+            Port.BytesPush(@out, 128 + (c % 64));
+            return 3;
+        }
+        Port.BytesPush(@out, 240 + (c / 262144));
+        Port.BytesPush(@out, 128 + ((c / 4096) % 64));
+        Port.BytesPush(@out, 128 + ((c / 64) % 64));
+        Port.BytesPush(@out, 128 + (c % 64));
+        return 4;
+    }
+    internal static int CsCopy(Port.Bytes @out, byte[] b, int from, int to) {
+        int i = from;
+        while (i < to) {
+            Port.BytesPush(@out, Port.BlobU8(b, i));
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int CanonKeep(int c, int k, int first, int second, int unitE) {
+        // 1 when the escape at code point `k` of a name, denoting `c`, must
+        // stay escaped; `first` and `second` are the name's first two code
+        // points (-1 past its end), `unit-e` 1 for a unit starting `e`.
+        if (CsIdent(c) == 0) {
+            return 1;
+        }
+        if (k == 0) {
+            if (CsIdentStart(c) == 0) {
+                return 1;
+            }
+        }
+        // After a leading `-`, a second `-` stays too: `-\2d >` is not
+        // `-->`, a CDC.
+        if (k == 1) {
+            if (first == CMinus()) {
+                if (CsIdentStart(c) == 0) {
+                    return 1;
+                }
+            }
+        }
+        if (unitE == 1) {
+            if (k == 0) {
+                if (CsIdentStart(second) == 0) {
+                    return 1;
+                }
+            }
+            if (k <= 2) {
+                if (CsIdentStart(c) == 0) {
+                    return 1;
+                }
+            }
+        }
+        return 0;
+    }
+    internal static int CanonName(Port.Bytes @out, byte[] b, int a, int e, int unit) {
+        // The name from `a` to `e` onto `out`, its decodable escapes
+        // decoded (`canon-keep`); 1 when one was. A hex escape kept
+        // without its white space is given one before a decoded hex digit,
+        // so `\31\62` stays the two code points it was.
+        int first = NameCp(b, a, e);
+        int after = NameNext(b, a, e);
+        int second = -1;
+        int unitE = 0;
+        int j = a;
+        int k = 0;
+        int sep = 0;
+        int changed = 0;
+        if (after < e) {
+            second = NameCp(b, after, e);
+        }
+        if (unit == 1) {
+            if ((first == 101) || (first == 69)) {
+                unitE = 1;
+            }
+        }
+        while (j < e) {
+            int nxt = NameNext(b, j, e);
+            int step = nxt;
+            if (nxt <= j) {
+                step = j + 1;
+            }
+            if ((ValidEscape(b, j, e) == 1) && (step > (j + 1))) {
+                int c = EscapeValue(b, j, e);
+                if (CanonKeep(c, k, first, second, unitE) == 1) {
+                    CsCopy(@out, b, j, step);
+                    sep = 0;
+                    if (CsHex(Port.BlobU8(b, j + 1)) == 1) {
+                        if (CsSpace(Port.BlobU8(b, step - 1)) == 0) {
+                            sep = 1;
+                        }
+                    }
+                } else {
+                    if (sep == 1) {
+                        if (CsHex(c) == 1) {
+                            Port.BytesPush(@out, CSpace());
+                        }
+                    }
+                    CsPutCp(@out, c);
+                    sep = 0;
+                    changed = 1;
+                }
+            } else {
+                CsCopy(@out, b, j, step);
+                sep = 0;
+            }
+            j = step;
+            k += 1;
+        }
+        return changed;
+    }
+    public static int CssCanon(byte[] b, Port.Bytes @out) {
+        // 1 when `b`'s names hold an escape this unescapes, and `out`
+        // (fresh) then holds `b` with them unescaped; 0 when `b` is its
+        // own canonical form, and `out` is then to be ignored. A sheet
+        // without a backslash costs one scan.
+        int n = Port.BlobLen(b);
+        int i = 0;
+        int slash = 0;
+        while ((slash == 0) && (i < n)) {
+            if (Port.BlobU8(b, i) == CBackslash()) {
+                slash = 1;
+            }
+            i += 1;
+        }
+        if (slash == 0) {
+            return 0;
+        }
+        Port.Cells toks = Port.NewCells();
+        int t = 0;
+        int pos = 0;
+        int changed = 0;
+        CssTokenize(toks, b);
+        while (t < Port.CellsLen(toks)) {
+            int kind = Port.CellsAt(toks, t);
+            int start = Port.CellsAt(toks, t + 1);
+            int end = start + Port.CellsAt(toks, t + 2);
+            int ra = -1;
+            int re = end;
+            int unit = 0;
+            if (kind == CtIdent()) {
+                ra = start;
+            }
+            if (kind == CtFunction()) {
+                ra = start;
+                re = end - 1;
+            }
+            if (kind == CtAtKeyword()) {
+                ra = start + 1;
+            }
+            if (kind == CtHash()) {
+                ra = start + 1;
+            }
+            if (kind == CtUnit()) {
+                ra = start;
+                unit = 1;
+            }
+            if ((ra >= pos) && (ra < re)) {
+                CsCopy(@out, b, pos, ra);
+                if (CanonName(@out, b, ra, re, unit) == 1) {
+                    changed = 1;
+                }
+                pos = re;
+            }
+            t += 3;
+        }
+        CsCopy(@out, b, pos, n);
+        return changed;
+    }
     public static int Probe(Port.Cells s, byte[] b) {
         int n = CssTokenize(s, b);
         int count = Port.CellsLen(s);
