@@ -106,7 +106,8 @@
                                     sel-key-attr-value sel-el-value-key
                                     sel-key-any sel-key-type sel-key-id
                                     sel-key-class ps-footnote-call
-                                    ps-footnote-marker]]
+                                    ps-footnote-marker sib-memo-size
+                                    sib-memo-steps]]
             [nome.values :refer [decl-wide wk-revert wk-revert-layer]]
             [nome.csstokens :refer [css-tokenize ct-comment ct-ident ct-whitespace]]
             [nome.kwtable :refer [kw-index kwt-border-style]]
@@ -1108,12 +1109,13 @@
                            ^Blob b ^Cells toks ^:mut ^Cells ix ^Cells rd
                            ^Cells nodes ^Cells attrs ^Cells text ^Cells slotof
                            ^Cells reg ^Cells applies ^Cells cqt
+                           ^:mut ^Cells sibs
                            ^I32 root ^I32 reach ^I32 lo ^I32 hi ^I32 keep]
   (comment "Positions `lo` to `hi` matched against one sheet through its")
   (comment "buckets: every rule that can contribute (`rd`) whose members an")
   (comment "element's keys reach, in tree order, one match row a")
   (comment "pseudo-element with the best specificity of its members about it.")
-  (comment "Answers how many rows.")
+  (comment "Answers how many rows. `sibs` is the pass's sibling memo (ST15).")
   (let [^I32 nr (rule-count rules)
         ^I32 rows0 (+ (cc-ix-head) (* nr 2))
         ^I32 abase (cells-at ix 1)
@@ -1126,7 +1128,6 @@
         ^Cells hits (new-cells)
         ^Cells best (new-cells)
         ^Cells bounds (new-cells)
-        ^Cells sibs (new-cells)
         ^:mut ^I32 size 16
         ^:mut ^I32 added 0
         ^:mut ^I32 valued 0
@@ -1490,7 +1491,7 @@
         (cc-sheet-index rules sels bounds ix)
         (let [^I32 added (cw-sheet-match cel cmt kn rules sels b toks ix rd
                                          nodes attrs text slotof reg applies cqt
-                                         root reach lo hi 1)
+                                         (new-cells) root reach lo hi 1)
               ^I32 klen (- (cells-len kn) entry)]
           (cells-set kn entry klen)
           (return added))))))
@@ -2000,8 +2001,22 @@
 ;; `cbs`, the batch state: [the next `style` attribute's row in `cin`, the root
 ;; element, its own writing mode and direction, 1 once the principal is set,
 ;; batches done, the most cells a batch's working arenas held, the batch size,
-;; the footnote pseudo-elements' match rows dropped, unused], then each sheet's
-;; first declaration row in `cdr`, by `which`.
+;; the footnote pseudo-elements' match rows dropped, where the sibling memos
+;; start (0 before any)], then each sheet's first declaration row in `cdr`, by
+;; `which`, then (D1977) each sheet's sibling memo, by `which`.
+;;
+;; D1977: A SHEET'S SIBLING MEMO IS CARRIED FROM ONE BATCH TO THE NEXT. ST15's
+;; memo (`sibling-index`) answers an element from the sibling before it, which
+;; the walk in tree order has just asked about. A fresh memo for each batch
+;; (D1912 to D1976) made each batch's first row walk back to its `tbody`'s
+;; start: O(rows^2 / rows a batch), ~6e7 steps at 193,000 rows (D1973). The
+;; memo is a cache of the DOM, which no batch changes, so each sheet's is kept
+;; in `cbs` after its batch (`cw-memo-out`) and taken up by the next batch of
+;; the same pass (`cw-memo-in`): one whose `lo` is the last one's `hi`. Any
+;; other range -- a pass's first (`lo` 0), `cw-pseudo-batch`'s re-match -- starts
+;; fresh, and `cw-batch-begin` empties them all. A memo entry is [the `hi` it
+;; was left at (-1: none), the steps its walks took, then the memo's
+;; `sib-memo-size` cells].
 
 (defn ^:pub ^I32 cw-batch-default [] (return 4096))
 
@@ -2109,8 +2124,62 @@
           (set hi (+ bp 1)))))
     (return hi)))
 
+(defn ^I32 cw-memo-stride [] (return (+ (sib-memo-size) 2)))
+
+(defn ^I32 cw-memo-at [^:mut ^Cells cbs ^I32 which]
+  (comment "Where sheet `which`'s memo entry starts in `cbs`, made (none left)")
+  (comment "if it was not there: the memos start after every sheet's row.")
+  (if (== (cells-at cbs 9) 0)
+    (cells-set cbs 9 (cells-len cbs)))
+  (let [^I32 at (+ (cells-at cbs 9) (* which (cw-memo-stride)))]
+    (while (< (cells-len cbs) (+ at (cw-memo-stride)))
+      (do (cells-push cbs -1)
+          (cells-push cbs 0)
+          (cells-fill cbs (sib-memo-size) 0)))
+    (return at)))
+
+(defn ^:pub ^I32 cw-memo-in [^:mut ^Cells cbs ^:mut ^Cells sibs ^I32 which ^I32 lo]
+  (comment "Sheet `which`'s sibling memo for the range from `lo` into `sibs`:")
+  (comment "the last range's when it ended at `lo` (> 0), else none. Answers")
+  (comment "1 when carried.")
+  (let [^I32 at (cw-memo-at cbs which)
+        ^I32 n (sib-memo-size)]
+    (cells-drop sibs 0)
+    (if (and (> lo 0) (== (cells-at cbs at) lo))
+      (do (cells-append sibs cbs (+ at 2) n)
+          (comment "its steps are the entry's already")
+          (cells-set sibs (- n 1) 0)
+          (return 1)))
+    (return 0)))
+
+(defn ^:pub ^I32 cw-memo-out [^:mut ^Cells cbs ^Cells sibs ^I32 which ^I32 hi]
+  (comment "The range to `hi` done: its memo kept for the range from `hi`,")
+  (comment "its walks' steps added to the sheet's. Answers the steps.")
+  (let [^I32 at (cw-memo-at cbs which)
+        ^I32 n (sib-memo-size)
+        ^I32 steps (+ (cells-at cbs (+ at 1)) (sib-memo-steps sibs))]
+    (cells-set cbs (+ at 1) steps)
+    (if (< (cells-len sibs) n)
+      (do (cells-set cbs at -1)
+          (return steps)))
+    (cells-set cbs at hi)
+    (let [^:mut ^I32 i 0]
+      (while (< i n)
+        (do (cells-set cbs (+ (+ at 2) i) (cells-at sibs i))
+            (set i (+ i 1)))))
+    (return steps)))
+
+(defn ^:pub ^I32 cw-memo-steps [^Cells cbs ^I32 which]
+  (comment "The steps sheet `which`'s sibling walks took over the batched")
+  (comment "cascade's ranges so far (D1977's law and probe); 0 before any.")
+  (if (< (cells-len cbs) (cwb-head)) (return 0))
+  (if (== (cells-at cbs 9) 0) (return 0))
+  (let [^I32 at (+ (cells-at cbs 9) (* which (cw-memo-stride)))]
+    (if (< (cells-len cbs) (+ at (cw-memo-stride))) (return 0))
+    (return (cells-at cbs (+ at 1)))))
+
 (defn ^:pub ^I32 cw-sheet-range [^Cells cel ^:mut ^Cells cbm ^Cells cdr
-                                 ^Cells cbs ^Cells rules ^Cells decls
+                                 ^:mut ^Cells cbs ^Cells rules ^Cells decls
                                  ^Cells sels ^Blob b ^Cells toks
                                  ^Cells applies ^Cells nodes ^Cells attrs
                                  ^Cells text ^Cells slotof ^Cells reg
@@ -2124,13 +2193,18 @@
     (return 0))
   (let [^Cells rd (new-cells) ^Cells ix (new-cells) ^Cells bounds (new-cells)
         ^Cells owner (new-cells) ^Cells ord (new-cells) ^Cells kept (new-cells)
+        ^Cells sibs (new-cells)
         ^I32 root (cw-doc-el cel)
         ^I32 reach (cc-reach-scope origin scope)]
     (cw-sheet-rows cdr rd rules decls owner ord applies which origin 0
                    (cells-at cbs (+ (cwb-head) which)))
     (cc-sheet-index rules sels bounds ix)
-    (return (cw-sheet-match cel cbm kept rules sels b toks ix rd nodes attrs
-                            text slotof reg applies cqt root reach lo hi 0))))
+    (cw-memo-in cbs sibs which lo)
+    (let [^I32 added (cw-sheet-match cel cbm kept rules sels b toks ix rd nodes
+                                     attrs text slotof reg applies cqt sibs root
+                                     reach lo hi 0)]
+      (cw-memo-out cbs sibs which hi)
+      (return added))))
 
 (defn ^:pub ^I32 cw-batch [^Cells cel ^:mut ^Cells cmt ^Cells cdr ^Cells cdx
                            ^Cells cdb ^Cells cpp ^:mut ^Cells cwm ^Cells nodes

@@ -2430,6 +2430,21 @@ internal static class Selectors {
     internal static int SibMemoWidth() {
         return 9;
     }
+    public static int SibMemoSize() {
+        return (4 * SibMemoWidth()) + 1;
+    }
+    public static int SibMemoSteps(Port.Cells sibs) {
+        // The steps the memo's walks took, 0 for a memo never used.
+        if (Port.CellsLen(sibs) < SibMemoSize()) {
+            return 0;
+        }
+        return Port.CellsAt(sibs, 4 * SibMemoWidth());
+    }
+    internal static int SibMemoStep(Port.Cells sibs, int n) {
+        int at = 4 * SibMemoWidth();
+        Port.CellsSet(sibs, at, Port.CellsAt(sibs, at) + n);
+        return n;
+    }
     internal static int SibMemoFind(Port.Cells sibs, int @base, int x) {
         int e = 0;
         while (e < 4) {
@@ -2490,7 +2505,7 @@ internal static class Selectors {
         // only elements -- and only those of its own type when
         // `same-type`. Counting from the end is `:nth-last-child`. Through
         // the memo `sibs` (ST15) above.
-        if (Port.CellsLen(sibs) < (4 * SibMemoWidth())) {
+        if (Port.CellsLen(sibs) < SibMemoSize()) {
             int q = 0;
             Port.CellsDrop(sibs, 0);
             while (q < 4) {
@@ -2498,19 +2513,23 @@ internal static class Selectors {
                 Port.CellsFill(sibs, 8, -1);
                 q += 1;
             }
+            Port.CellsPush(sibs, 0);
         }
         int @base = ((sameType * 2) + fromEnd) * SibMemoWidth();
         int known = SibMemoFind(sibs, @base, el);
         int s = PrevElement(nodes, el);
         int j = 0;
+        int seen = 0;
         if (known >= 0) {
             return known;
         }
         while (s >= 0) {
+            seen += 1;
             if ((sameType == 0) || (SelSameName(nodes, text, el, s) == 1)) {
                 int ks = SibMemoFind(sibs, @base, s);
                 j += 1;
                 if (ks >= 0) {
+                    SibMemoStep(sibs, seen);
                     if (fromEnd == 1) {
                         return SibMemoKeep(nodes, sibs, @base, el, ks - j);
                     }
@@ -2519,15 +2538,18 @@ internal static class Selectors {
             }
             s = PrevElement(nodes, s);
         }
+        SibMemoStep(sibs, seen);
         if (fromEnd == 0) {
             return SibMemoKeep(nodes, sibs, @base, el, j + 1);
         }
         int walked = SiblingWalk(nodes, text, el, sameType, fromEnd);
+        // the walk forward, counted as the siblings it counted
+        SibMemoStep(sibs, walked);
         return SibMemoKeep(nodes, sibs, @base, el, walked);
     }
     public static int SibMemoHolds(Port.Cells sibs, int sameType, int fromEnd, int el) {
         // 1 when the memo remembers el's answer to that question (D1972's law).
-        if (Port.CellsLen(sibs) < (4 * SibMemoWidth())) {
+        if (Port.CellsLen(sibs) < SibMemoSize()) {
             return 0;
         }
         if (SibMemoFind(sibs, ((sameType * 2) + fromEnd) * SibMemoWidth(), el) >= 0) {

@@ -1134,14 +1134,14 @@ func CwMerge(bl *port.Cells, cur *port.Cells, hits *port.Cells) int32 {
 	return port.CellsLen(hits)
 }
 
-func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *port.Cells, sels *port.Cells, b []byte, toks *port.Cells, ix *port.Cells, rd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, slotof *port.Cells, reg *port.Cells, applies *port.Cells, cqt *port.Cells, root int32, reach int32, lo int32, hi int32, keep int32) int32 {
+func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *port.Cells, sels *port.Cells, b []byte, toks *port.Cells, ix *port.Cells, rd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, slotof *port.Cells, reg *port.Cells, applies *port.Cells, cqt *port.Cells, sibs *port.Cells, root int32, reach int32, lo int32, hi int32, keep int32) int32 {
 	ixV := ix.V
 	rdV := rd.V
 	// Positions `lo` to `hi` matched against one sheet through its
 	// buckets: every rule that can contribute (`rd`) whose members an
 	// element's keys reach, in tree order, one match row a
 	// pseudo-element with the best specificity of its members about it.
-	// Answers how many rows.
+	// Answers how many rows. `sibs` is the pass's sibling memo (ST15).
 	var nr int32 = sheet.RuleCount(rules)
 	var rows0 int32 = cascade.CcIxHead() + (nr * 2)
 	var abase int32 = ixV[1]
@@ -1154,7 +1154,6 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *por
 	var hits *port.Cells = port.NewCells()
 	var best *port.Cells = port.NewCells()
 	var bounds *port.Cells = port.NewCells()
-	var sibs *port.Cells = port.NewCells()
 	var size int32 = 16
 	var added int32 = 0
 	var valued int32 = 0
@@ -1552,7 +1551,7 @@ func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 		z += 1
 	}
 	cascade.CcSheetIndex(rules, sels, bounds, ix)
-	var added int32 = cwSheetMatch(cel, cmt, kn, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, applies, cqt, root, reach, lo, hi, 1)
+	var added int32 = cwSheetMatch(cel, cmt, kn, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, applies, cqt, port.NewCells(), root, reach, lo, hi, 1)
 	var klen int32 = port.CellsLen(kn) - entry
 	port.CellsSet(kn, entry, klen)
 	return added
@@ -2177,8 +2176,80 @@ func CwBatchEnd(cel *port.Cells, nodes *port.Cells, cbs *port.Cells, lo int32) i
 	return hi
 }
 
-func CwSheetRange(cel *port.Cells, cbm *port.Cells, cdr *port.Cells, cbs *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, b []byte, toks *port.Cells, applies *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, slotof *port.Cells, reg *port.Cells, cqt *port.Cells, scope int32, origin int32, which int32, lo int32, hi int32) int32 {
+func cwMemoStride() int32 {
+	return selectors.SibMemoSize() + 2
+}
+
+func cwMemoAt(cbs *port.Cells, which int32) int32 {
+	// Where sheet `which`'s memo entry starts in `cbs`, made (none left)
+	// if it was not there: the memos start after every sheet's row.
+	if port.CellsAt(cbs, 9) == 0 {
+		port.CellsSet(cbs, 9, port.CellsLen(cbs))
+	}
+	var at int32 = port.CellsAt(cbs, 9) + (which * cwMemoStride())
+	for port.CellsLen(cbs) < (at + cwMemoStride()) {
+		port.CellsPush(cbs, -1)
+		port.CellsPush(cbs, 0)
+		port.CellsFill(cbs, selectors.SibMemoSize(), 0)
+	}
+	return at
+}
+
+func CwMemoIn(cbs *port.Cells, sibs *port.Cells, which int32, lo int32) int32 {
+	// Sheet `which`'s sibling memo for the range from `lo` into `sibs`:
+	// the last range's when it ended at `lo` (> 0), else none. Answers
+	// 1 when carried.
+	var at int32 = cwMemoAt(cbs, which)
+	var n int32 = selectors.SibMemoSize()
+	port.CellsDrop(sibs, 0)
+	if (lo > 0) && (port.CellsAt(cbs, at) == lo) {
+		port.CellsAppend(sibs, cbs, at+2, n)
+		// its steps are the entry's already
+		port.CellsSet(sibs, n-1, 0)
+		return 1
+	}
+	return 0
+}
+
+func CwMemoOut(cbs *port.Cells, sibs *port.Cells, which int32, hi int32) int32 {
+	sibsV := sibs.V
+	// The range to `hi` done: its memo kept for the range from `hi`,
+	// its walks' steps added to the sheet's. Answers the steps.
+	var at int32 = cwMemoAt(cbs, which)
+	var n int32 = selectors.SibMemoSize()
+	var steps int32 = port.CellsAt(cbs, at+1) + selectors.SibMemoSteps(sibs)
+	port.CellsSet(cbs, at+1, steps)
+	if int32(len(sibsV)) < n {
+		port.CellsSet(cbs, at, -1)
+		return steps
+	}
+	port.CellsSet(cbs, at, hi)
+	var i int32 = 0
+	for i < n {
+		port.CellsSet(cbs, (at+2)+i, sibsV[i])
+		i += 1
+	}
+	return steps
+}
+
+func CwMemoSteps(cbs *port.Cells, which int32) int32 {
 	cbsV := cbs.V
+	// The steps sheet `which`'s sibling walks took over the batched
+	// cascade's ranges so far (D1977's law and probe); 0 before any.
+	if int32(len(cbsV)) < cwbHead() {
+		return 0
+	}
+	if cbsV[9] == 0 {
+		return 0
+	}
+	var at int32 = cbsV[9] + (which * cwMemoStride())
+	if int32(len(cbsV)) < (at + cwMemoStride()) {
+		return 0
+	}
+	return cbsV[at+1]
+}
+
+func CwSheetRange(cel *port.Cells, cbm *port.Cells, cdr *port.Cells, cbs *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, b []byte, toks *port.Cells, applies *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, slotof *port.Cells, reg *port.Cells, cqt *port.Cells, scope int32, origin int32, which int32, lo int32, hi int32) int32 {
 	// Positions `lo` to `hi` matched against sheet `which`, handed in
 	// by `cw-sheet-facts`, into the batch's matches `cbm`: `cw-sheet`'s
 	// match over its own declaration rows, read back, and nothing kept.
@@ -2192,11 +2263,15 @@ func CwSheetRange(cel *port.Cells, cbm *port.Cells, cdr *port.Cells, cbs *port.C
 	var owner *port.Cells = port.NewCells()
 	var ord *port.Cells = port.NewCells()
 	var kept *port.Cells = port.NewCells()
+	var sibs *port.Cells = port.NewCells()
 	var root int32 = CwDocEl(cel)
 	var reach int32 = cascade.CcReachScope(origin, scope)
-	cwSheetRows(cdr, rd, rules, decls, owner, ord, applies, which, origin, 0, cbsV[cwbHead()+which])
+	cwSheetRows(cdr, rd, rules, decls, owner, ord, applies, which, origin, 0, port.CellsAt(cbs, cwbHead()+which))
 	cascade.CcSheetIndex(rules, sels, bounds, ix)
-	return cwSheetMatch(cel, cbm, kept, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, applies, cqt, root, reach, lo, hi, 0)
+	CwMemoIn(cbs, sibs, which, lo)
+	var added int32 = cwSheetMatch(cel, cbm, kept, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, applies, cqt, sibs, root, reach, lo, hi, 0)
+	CwMemoOut(cbs, sibs, which, hi)
+	return added
 }
 
 func CwBatch(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cwm *port.Cells, nodes *port.Cells, cbm *port.Cells, cbo *port.Cells, cin *port.Cells, cbs *port.Cells, cph *port.Cells, cpk *port.Cells, cpc *port.Cells, style *port.Cells, lo int32, hi int32) int32 {

@@ -1044,12 +1044,12 @@ pub fn cw_merge(bl: &mut crate::port::Cells, mut cur: &mut crate::port::Cells, m
     }
     return crate::port::cells_len(hits);
 }
-pub(crate) fn cw_sheet_match(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut kept: &mut crate::port::Cells, rules: &mut crate::port::Cells, sels: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut ix: &mut crate::port::Cells, rd: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, applies: &mut crate::port::Cells, cqt: &mut crate::port::Cells, root: i32, reach: i32, lo: i32, hi: i32, keep: i32) -> i32 {
+pub(crate) fn cw_sheet_match(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut kept: &mut crate::port::Cells, rules: &mut crate::port::Cells, sels: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut ix: &mut crate::port::Cells, rd: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, applies: &mut crate::port::Cells, cqt: &mut crate::port::Cells, mut sibs: &mut crate::port::Cells, root: i32, reach: i32, lo: i32, hi: i32, keep: i32) -> i32 {
     // Positions `lo` to `hi` matched against one sheet through its
     // buckets: every rule that can contribute (`rd`) whose members an
     // element's keys reach, in tree order, one match row a
     // pseudo-element with the best specificity of its members about it.
-    // Answers how many rows.
+    // Answers how many rows. `sibs` is the pass's sibling memo (ST15).
     let nr: i32 = rule_count(rules);
     let rows0: i32 = cc_ix_head() + (nr * 2);
     let abase: i32 = crate::port::cells_at(ix, 1);
@@ -1062,7 +1062,6 @@ pub(crate) fn cw_sheet_match(cel: &mut crate::port::Cells, mut cmt: &mut crate::
     let hits: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let best: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let sibs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut size: i32 = 16;
     let mut added: i32 = 0;
     let mut valued: i32 = 0;
@@ -1444,7 +1443,7 @@ pub fn cw_sheet(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, 
         z += 1;
     }
     cc_sheet_index(rules, sels, bounds, ix);
-    let added: i32 = cw_sheet_match(cel, cmt, kn, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, applies, cqt, root, reach, lo, hi, 1);
+    let added: i32 = cw_sheet_match(cel, cmt, kn, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, applies, cqt, &mut crate::port::Cells::new(), root, reach, lo, hi, 1);
     let klen: i32 = crate::port::cells_len(kn) - entry;
     crate::port::cells_set(kn, entry, klen);
     return added;
@@ -2031,7 +2030,73 @@ pub fn cw_batch_end(cel: &mut crate::port::Cells, nodes: &mut crate::port::Cells
     }
     return hi;
 }
-pub fn cw_sheet_range(cel: &mut crate::port::Cells, mut cbm: &mut crate::port::Cells, cdr: &mut crate::port::Cells, cbs: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sels: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, applies: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, cqt: &mut crate::port::Cells, scope: i32, origin: i32, which: i32, lo: i32, hi: i32) -> i32 {
+pub(crate) fn cw_memo_stride() -> i32 {
+    return sib_memo_size() + 2;
+}
+pub(crate) fn cw_memo_at(mut cbs: &mut crate::port::Cells, which: i32) -> i32 {
+    // Where sheet `which`'s memo entry starts in `cbs`, made (none left)
+    // if it was not there: the memos start after every sheet's row.
+    if crate::port::cells_at(cbs, 9) == 0 {
+        crate::port::cells_set(cbs, 9, crate::port::cells_len(cbs));
+    }
+    let at: i32 = crate::port::cells_at(cbs, 9) + (which * cw_memo_stride());
+    while crate::port::cells_len(cbs) < (at + cw_memo_stride()) {
+        crate::port::cells_push(cbs, -1);
+        crate::port::cells_push(cbs, 0);
+        crate::port::cells_fill(cbs, sib_memo_size(), 0);
+    }
+    return at;
+}
+pub fn cw_memo_in(mut cbs: &mut crate::port::Cells, mut sibs: &mut crate::port::Cells, which: i32, lo: i32) -> i32 {
+    // Sheet `which`'s sibling memo for the range from `lo` into `sibs`:
+    // the last range's when it ended at `lo` (> 0), else none. Answers
+    // 1 when carried.
+    let at: i32 = cw_memo_at(cbs, which);
+    let n: i32 = sib_memo_size();
+    crate::port::cells_drop(sibs, 0);
+    if (lo > 0) && (crate::port::cells_at(cbs, at) == lo) {
+        crate::port::cells_append(sibs, cbs, at + 2, n);
+        // its steps are the entry's already
+        crate::port::cells_set(sibs, n - 1, 0);
+        return 1;
+    }
+    return 0;
+}
+pub fn cw_memo_out(mut cbs: &mut crate::port::Cells, sibs: &mut crate::port::Cells, which: i32, hi: i32) -> i32 {
+    // The range to `hi` done: its memo kept for the range from `hi`,
+    // its walks' steps added to the sheet's. Answers the steps.
+    let at: i32 = cw_memo_at(cbs, which);
+    let n: i32 = sib_memo_size();
+    let steps: i32 = crate::port::cells_at(cbs, at + 1) + sib_memo_steps(sibs);
+    crate::port::cells_set(cbs, at + 1, steps);
+    if crate::port::cells_len(sibs) < n {
+        crate::port::cells_set(cbs, at, -1);
+        return steps;
+    }
+    crate::port::cells_set(cbs, at, hi);
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_set(cbs, (at + 2) + i, crate::port::cells_at(sibs, i));
+        i += 1;
+    }
+    return steps;
+}
+pub fn cw_memo_steps(cbs: &mut crate::port::Cells, which: i32) -> i32 {
+    // The steps sheet `which`'s sibling walks took over the batched
+    // cascade's ranges so far (D1977's law and probe); 0 before any.
+    if crate::port::cells_len(cbs) < cwb_head() {
+        return 0;
+    }
+    if crate::port::cells_at(cbs, 9) == 0 {
+        return 0;
+    }
+    let at: i32 = crate::port::cells_at(cbs, 9) + (which * cw_memo_stride());
+    if crate::port::cells_len(cbs) < (at + cw_memo_stride()) {
+        return 0;
+    }
+    return crate::port::cells_at(cbs, at + 1);
+}
+pub fn cw_sheet_range(cel: &mut crate::port::Cells, mut cbm: &mut crate::port::Cells, cdr: &mut crate::port::Cells, mut cbs: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sels: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, applies: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, cqt: &mut crate::port::Cells, scope: i32, origin: i32, which: i32, lo: i32, hi: i32) -> i32 {
     // Positions `lo` to `hi` matched against sheet `which`, handed in
     // by `cw-sheet-facts`, into the batch's matches `cbm`: `cw-sheet`'s
     // match over its own declaration rows, read back, and nothing kept.
@@ -2045,11 +2110,15 @@ pub fn cw_sheet_range(cel: &mut crate::port::Cells, mut cbm: &mut crate::port::C
     let owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ord: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let kept: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sibs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let root: i32 = cw_doc_el(cel);
     let reach: i32 = cc_reach_scope(origin, scope);
     cw_sheet_rows(cdr, rd, rules, decls, owner, ord, applies, which, origin, 0, crate::port::cells_at(cbs, cwb_head() + which));
     cc_sheet_index(rules, sels, bounds, ix);
-    return cw_sheet_match(cel, cbm, kept, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, applies, cqt, root, reach, lo, hi, 0);
+    cw_memo_in(cbs, sibs, which, lo);
+    let added: i32 = cw_sheet_match(cel, cbm, kept, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, applies, cqt, sibs, root, reach, lo, hi, 0);
+    cw_memo_out(cbs, sibs, which, hi);
+    return added;
 }
 pub fn cw_batch(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, cdr: &mut crate::port::Cells, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cpp: &mut crate::port::Cells, mut cwm: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut cbm: &mut crate::port::Cells, mut cbo: &mut crate::port::Cells, cin: &mut crate::port::Cells, mut cbs: &mut crate::port::Cells, mut cph: &mut crate::port::Cells, mut cpk: &mut crate::port::Cells, mut cpc: &mut crate::port::Cells, mut style: &mut crate::port::Cells, lo: i32, hi: i32) -> i32 {
     // Positions `lo` to `hi`, every sheet's matches in `cbm`: their

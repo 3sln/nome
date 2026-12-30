@@ -1433,4 +1433,117 @@ public static class Cascadelooptest {
             size += 1;
         }
     }
+    internal static int LtRowsDoc(Port.Cells nodes, Port.Cells attrs, Port.Cells text) {
+        // doc 0 > html > body > t > 120 r > 3 c each. Answers the doc.
+        int doc = Dombuild.DbDocument(nodes, 0);
+        byte[] x = Port.TextBlob("http://www.w3.org/1999/xhtml");
+        int h = Dombuild.DbElement(nodes, text, Port.TextBlob("html"), Dombuild.DbNsElement(x));
+        int bd = Dombuild.DbElement(nodes, text, Port.TextBlob("body"), Dombuild.DbNsElement(x));
+        int t = Dombuild.DbElement(nodes, text, Port.TextBlob("t"), Dombuild.DbNsElement(x));
+        int i = 0;
+        Dombuild.DbAppend(nodes, doc, h);
+        Dombuild.DbAppend(nodes, h, bd);
+        Dombuild.DbAppend(nodes, bd, t);
+        while (i < 120) {
+            int r = Dombuild.DbElement(nodes, text, Port.TextBlob("r"), Dombuild.DbNsElement(x));
+            int j = 0;
+            Dombuild.DbAppend(nodes, t, r);
+            while (j < 3) {
+                int c = Dombuild.DbElement(nodes, text, Port.TextBlob("c"), Dombuild.DbNsElement(x));
+                Dombuild.DbAppend(nodes, r, c);
+                j += 1;
+            }
+            i += 1;
+        }
+        Dombuild.DbFinish(nodes, attrs, text, doc);
+        return doc;
+    }
+    internal static int LtRowsBatched(int size, int want, Port.Cells @out) {
+        // The sheet matched over every position in ranges of `size`, the
+        // match rows into `out`. `want` 0 answers how many rows, 1 the
+        // sibling walks' steps.
+        Port.Cells nodes = Port.NewCells();
+        Port.Cells attrs = Port.NewCells();
+        Port.Cells text = Port.NewCells();
+        Port.Cells cel = Port.NewCells();
+        Port.Cells cmt = Port.NewCells();
+        Port.Cells cdr = Port.NewCells();
+        Port.Cells cdx = Port.NewCells();
+        Port.Cells cdb = Port.NewCells();
+        Port.Cells cpp = Port.NewCells();
+        Port.Cells cwm = Port.NewCells();
+        Port.Cells cor = Port.NewCells();
+        Port.Bytes cdt = Port.NewBytes();
+        Port.Cells cpg = Port.NewCells();
+        Port.Cells kp = Port.NewCells();
+        Port.Cells kn = Port.NewCells();
+        Port.Cells cbs = Port.NewCells();
+        Port.Cells cin = Port.NewCells();
+        Port.Cells cbm = Port.NewCells();
+        Port.Cells toks = Port.NewCells();
+        Port.Cells rules = Port.NewCells();
+        Port.Cells decls = Port.NewCells();
+        Port.Cells sels = Port.NewCells();
+        Port.Cells owner = Port.NewCells();
+        Port.Cells ly = Port.NewCells();
+        Port.Cells ord = Port.NewCells();
+        byte[] css = Port.TextBlob("r:nth-child(2n){color:red} c:nth-child(2){color:blue} r:nth-last-child(3n){color:green} c:nth-of-type(3){color:red}");
+        int doc = LtRowsDoc(nodes, attrs, text);
+        int lo = 0;
+        Cascadeloop.CwBegin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, cdt, cpg, kp, kn, nodes, attrs, text, doc);
+        Cascadeloop.CwBatchBegin(cbs, cin, kp, nodes, size);
+        Csstokens.CssTokenize(toks, css);
+        Sheet.Build(rules, decls, sels, Port.NewCells(), Port.NewCells(), Port.NewCells(), css, toks);
+        Layers.LyScan(ly, Port.NewCells(), owner, rules, css, toks, -1);
+        Layers.LyOrder(ly, ord);
+        Cascadeloop.CwSheetFacts(cdr, cdx, cdb, cpp, cdt, cpg, cbs, rules, decls, css, toks, owner, ord, Port.NewCells(), -1, Cascade.OrUa(), 0);
+        int n = Cascadeloop.CwElCount(cel);
+        while (lo < n) {
+            int hi = lo + size;
+            if (hi > n) {
+                hi = n;
+            }
+            Cascadeloop.CwSheetRange(cel, cbm, cdr, cbs, rules, decls, sels, css, toks, Port.NewCells(), nodes, attrs, text, Port.NewCells(), Port.NewCells(), Port.NewCells(), -1, Cascade.OrUa(), 0, lo, hi);
+            lo = hi;
+        }
+        Port.CellsDrop(@out, 0);
+        int i = 0;
+        while (i < Port.CellsLen(cbm)) {
+            Port.CellsPush(@out, Port.CellsAt(cbm, i));
+            i += 1;
+        }
+        if (want == 1) {
+            return Cascadeloop.CwMemoSteps(cbs, 0);
+        }
+        return Port.CellsLen(cbm) / Cascadeloop.CwMatchStride();
+    }
+    [Xunit.Fact]
+    public static void TestABatchTakesUpTheSiblingMemoTheLastLeft() {
+        Port.Cells one = Port.NewCells();
+        Port.Cells many = Port.NewCells();
+        int rows = LtRowsBatched(100000, 0, one);
+        int steps = LtRowsBatched(100000, 1, one);
+        int bsteps = LtRowsBatched(16, 1, many);
+        int bad = 0;
+        int i = 0;
+        // even rows 60, every row's second cell 120, rows 3n from the end
+        // 40, every row's third cell (the third c) 120
+        Port.AssertEq(rows, (60 + 120) + (40 + 120), "the matches the tree has");
+        Port.AssertEq(LtRowsBatched(16, 0, many), rows, "batched: as many");
+        Port.AssertEq(Port.CellsLen(many), Port.CellsLen(one), "as many cells");
+        while (i < Port.CellsLen(one)) {
+            if (Port.CellsAt(many, i) != Port.CellsAt(one, i)) {
+                bad += 1;
+            }
+            i += 1;
+        }
+        Port.AssertEq(bad, 0, "the match rows, cell for cell");
+        Port.AssertEq(bsteps, steps, "the batches' walks are the one pass's, step for step");
+        // at least a step for every r but the first, from the start and
+        // from the end, and for two c of each row's three, in each tree and
+        // type: 119 + 119 + 240 + 240
+        Port.AssertThat(steps >= ((119 + 119) + (240 + 240)), "the walks are counted");
+        // 484 elements; a fresh memo a batch walks ~35 x 60 rows more
+        Port.AssertThat(steps < (3 * 484), "and linear: under three steps an element");
+    }
 }

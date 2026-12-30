@@ -83,7 +83,11 @@
                                       cw-kept-find cw-kept-replay cw-release-working
                                       cw-batch-begin cw-batches-begin cw-batch-end
                                       cw-batch cw-batches-end cw-principal
-                                      cw-batched cw-batch-size cw-batch-default]]
+                                      cw-batched cw-batch-size cw-batch-default
+                                      cw-sheet-facts cw-sheet-range cw-memo-steps
+                                      cw-el-count cw-match-stride]]
+            [nome.dombuild :refer [db-document db-element db-append db-finish
+                                   db-ns-element]]
             [nome.tags :refer [tag-html tag-body tag-head tag-p tag-aside tag-span]]
             [nome.sheet :refer [build]]
             [nome.pagectx :refer [pcx-geo-inline-field pcx-geo-room-field]]
@@ -1369,3 +1373,99 @@
               (set i (+ i 1))))
         (assert-eq bad 0 "the writing modes, cell for cell")
         (set size (+ size 1))))))
+
+;; D1977: A SHEET'S SIBLING MEMO IS CARRIED ACROSS THE BATCHES. Before it,
+;; each batch (`cw-sheet-range`) made a fresh ST15 memo, so each batch's first
+;; row walked back to its parent's start, and from the end forward to it:
+;; O(rows^2 / rows a batch). Now a batch takes up the memo the batch before it
+;; left (`cw-memo-in`, `cw-memo-out`). Over a body > table of 120 rows of three
+;; cells and `nth-child`, `nth-last-child` and `nth-of-type` rules, matched in
+;; batches of 16 positions: the same match rows, cell for cell, as one batch
+;; of every position; the rows the tree has; and the walks take exactly the
+;; one batch's steps, which are at least the tree's and linear (under three
+;; an element).
+(defn ^I32 lt-rows-doc [^Cells nodes ^Cells attrs ^Cells text]
+  (comment "doc 0 > html > body > t > 120 r > 3 c each. Answers the doc.")
+  (let [^I32 doc (db-document nodes 0)
+        ^Blob x (text-blob "http://www.w3.org/1999/xhtml")
+        ^I32 h (db-element nodes text (text-blob "html") (db-ns-element x))
+        ^I32 bd (db-element nodes text (text-blob "body") (db-ns-element x))
+        ^I32 t (db-element nodes text (text-blob "t") (db-ns-element x))
+        ^:mut ^I32 i 0]
+    (db-append nodes doc h)
+    (db-append nodes h bd)
+    (db-append nodes bd t)
+    (while (< i 120)
+      (let [^I32 r (db-element nodes text (text-blob "r") (db-ns-element x))
+            ^:mut ^I32 j 0]
+        (db-append nodes t r)
+        (while (< j 3)
+          (let [^I32 c (db-element nodes text (text-blob "c") (db-ns-element x))]
+            (db-append nodes r c)
+            (set j (+ j 1))))
+        (set i (+ i 1))))
+    (db-finish nodes attrs text doc)
+    (return doc)))
+
+(defn ^I32 lt-rows-batched [^I32 size ^I32 want ^:mut ^Cells out]
+  (comment "The sheet matched over every position in ranges of `size`, the")
+  (comment "match rows into `out`. `want` 0 answers how many rows, 1 the")
+  (comment "sibling walks' steps.")
+  (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells)
+        ^Cells cel (new-cells) ^Cells cmt (new-cells) ^Cells cdr (new-cells)
+        ^Cells cdx (new-cells) ^Cells cdb (new-cells) ^Cells cpp (new-cells)
+        ^Cells cwm (new-cells) ^Cells cor (new-cells) ^Bytes cdt (new-bytes)
+        ^Cells cpg (new-cells) ^Cells kp (new-cells) ^Cells kn (new-cells)
+        ^Cells cbs (new-cells) ^Cells cin (new-cells) ^Cells cbm (new-cells)
+        ^Cells toks (new-cells) ^Cells rules (new-cells) ^Cells decls (new-cells)
+        ^Cells sels (new-cells) ^Cells owner (new-cells) ^Cells ly (new-cells)
+        ^Cells ord (new-cells)
+        ^Blob css (text-blob "r:nth-child(2n){color:red} c:nth-child(2){color:blue} r:nth-last-child(3n){color:green} c:nth-of-type(3){color:red}")
+        ^I32 doc (lt-rows-doc nodes attrs text)
+        ^:mut ^I32 lo 0]
+    (cw-begin cel cmt cdr cdx cdb cpp cwm cor cdt cpg kp kn nodes attrs text doc)
+    (cw-batch-begin cbs cin kp nodes size)
+    (css-tokenize toks css)
+    (build rules decls sels (new-cells) (new-cells) (new-cells) css toks)
+    (ly-scan ly (new-cells) owner rules css toks -1)
+    (ly-order ly ord)
+    (cw-sheet-facts cdr cdx cdb cpp cdt cpg cbs rules decls css toks owner ord
+                    (new-cells) -1 (or-ua) 0)
+    (let [^I32 n (cw-el-count cel)]
+      (while (< lo n)
+        (let [^:mut ^I32 hi (+ lo size)]
+          (if (> hi n) (set hi n))
+          (cw-sheet-range cel cbm cdr cbs rules decls sels css toks (new-cells)
+                          nodes attrs text (new-cells) (new-cells) (new-cells)
+                          -1 (or-ua) 0 lo hi)
+          (set lo hi))))
+    (cells-drop out 0)
+    (let [^:mut ^I32 i 0]
+      (while (< i (cells-len cbm))
+        (do (cells-push out (cells-at cbm i))
+            (set i (+ i 1)))))
+    (if (== want 1) (return (cw-memo-steps cbs 0)))
+    (return (quot (cells-len cbm) (cw-match-stride)))))
+
+(deftest test-a-batch-takes-up-the-sibling-memo-the-last-left
+  (let [^Cells one (new-cells) ^Cells many (new-cells)
+        ^I32 rows (lt-rows-batched 100000 0 one)
+        ^I32 steps (lt-rows-batched 100000 1 one)
+        ^I32 bsteps (lt-rows-batched 16 1 many)
+        ^:mut ^I32 bad 0 ^:mut ^I32 i 0]
+    (comment "even rows 60, every row's second cell 120, rows 3n from the end")
+    (comment "40, every row's third cell (the third c) 120")
+    (assert-eq rows (+ (+ 60 120) (+ 40 120)) "the matches the tree has")
+    (assert-eq (lt-rows-batched 16 0 many) rows "batched: as many")
+    (assert-eq (cells-len many) (cells-len one) "as many cells")
+    (while (< i (cells-len one))
+      (do (if (!= (cells-at many i) (cells-at one i)) (set bad (+ bad 1)))
+          (set i (+ i 1))))
+    (assert-eq bad 0 "the match rows, cell for cell")
+    (assert-eq bsteps steps "the batches' walks are the one pass's, step for step")
+    (comment "at least a step for every r but the first, from the start and")
+    (comment "from the end, and for two c of each row's three, in each tree and")
+    (comment "type: 119 + 119 + 240 + 240")
+    (assert-that (>= steps (+ (+ 119 119) (+ 240 240))) "the walks are counted")
+    (comment "484 elements; a fresh memo a batch walks ~35 x 60 rows more")
+    (assert-that (< steps (* 3 484)) "and linear: under three steps an element")))

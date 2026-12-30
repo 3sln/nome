@@ -2640,6 +2640,26 @@ func sibMemoWidth() int32 {
 	return 9
 }
 
+func SibMemoSize() int32 {
+	return (4 * sibMemoWidth()) + 1
+}
+
+func SibMemoSteps(sibs *port.Cells) int32 {
+	sibsV := sibs.V
+	// The steps the memo's walks took, 0 for a memo never used.
+	if int32(len(sibsV)) < SibMemoSize() {
+		return 0
+	}
+	return sibsV[4*sibMemoWidth()]
+}
+
+func sibMemoStep(sibs *port.Cells, n int32) int32 {
+	sibsV := sibs.V
+	var at int32 = 4 * sibMemoWidth()
+	sibsV[at] = (sibsV[at] + n)
+	return n
+}
+
 func sibMemoFind(sibs *port.Cells, base int32, x int32) int32 {
 	sibsV := sibs.V
 	var e int32 = 0
@@ -2706,7 +2726,7 @@ func siblingIndex(nodes *port.Cells, text *port.Cells, el int32, sameType int32,
 	// only elements -- and only those of its own type when
 	// `same-type`. Counting from the end is `:nth-last-child`. Through
 	// the memo `sibs` (ST15) above.
-	if port.CellsLen(sibs) < (4 * sibMemoWidth()) {
+	if port.CellsLen(sibs) < SibMemoSize() {
 		var q int32 = 0
 		port.CellsDrop(sibs, 0)
 		for q < 4 {
@@ -2714,19 +2734,23 @@ func siblingIndex(nodes *port.Cells, text *port.Cells, el int32, sameType int32,
 			port.CellsFill(sibs, 8, -1)
 			q += 1
 		}
+		port.CellsPush(sibs, 0)
 	}
 	var base int32 = ((sameType * 2) + fromEnd) * sibMemoWidth()
 	var known int32 = sibMemoFind(sibs, base, el)
 	var s int32 = prevElement(nodes, el)
 	var j int32 = 0
+	var seen int32 = 0
 	if known >= 0 {
 		return known
 	}
 	for s >= 0 {
+		seen += 1
 		if (sameType == 0) || (SelSameName(nodes, text, el, s) == 1) {
 			var ks int32 = sibMemoFind(sibs, base, s)
 			j += 1
 			if ks >= 0 {
+				sibMemoStep(sibs, seen)
 				if fromEnd == 1 {
 					return sibMemoKeep(nodes, sibs, base, el, ks-j)
 				}
@@ -2735,17 +2759,20 @@ func siblingIndex(nodes *port.Cells, text *port.Cells, el int32, sameType int32,
 		}
 		s = prevElement(nodes, s)
 	}
+	sibMemoStep(sibs, seen)
 	if fromEnd == 0 {
 		return sibMemoKeep(nodes, sibs, base, el, j+1)
 	}
 	var walked int32 = siblingWalk(nodes, text, el, sameType, fromEnd)
+	// the walk forward, counted as the siblings it counted
+	sibMemoStep(sibs, walked)
 	return sibMemoKeep(nodes, sibs, base, el, walked)
 }
 
 func SibMemoHolds(sibs *port.Cells, sameType int32, fromEnd int32, el int32) int32 {
 	sibsV := sibs.V
 	// 1 when the memo remembers el's answer to that question (D1972's law).
-	if int32(len(sibsV)) < (4 * sibMemoWidth()) {
+	if int32(len(sibsV)) < SibMemoSize() {
 		return 0
 	}
 	if sibMemoFind(sibs, ((sameType*2)+fromEnd)*sibMemoWidth(), el) >= 0 {

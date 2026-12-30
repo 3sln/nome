@@ -2430,6 +2430,21 @@ final class Selectors {
     public static int sibMemoWidth() {
         return 9;
     }
+    public static int sibMemoSize() {
+        return (4 * sibMemoWidth()) + 1;
+    }
+    public static int sibMemoSteps(Port.Cells sibs) {
+        // The steps the memo's walks took, 0 for a memo never used.
+        if (Port.cellsLen(sibs) < sibMemoSize()) {
+            return 0;
+        }
+        return Port.cellsAt(sibs, 4 * sibMemoWidth());
+    }
+    public static int sibMemoStep(Port.Cells sibs, int n) {
+        int at = 4 * sibMemoWidth();
+        Port.cellsSet(sibs, at, Port.cellsAt(sibs, at) + n);
+        return n;
+    }
     public static int sibMemoFind(Port.Cells sibs, int base, int x) {
         int e = 0;
         while (e < 4) {
@@ -2490,7 +2505,7 @@ final class Selectors {
         // only elements -- and only those of its own type when
         // `same-type`. Counting from the end is `:nth-last-child`. Through
         // the memo `sibs` (ST15) above.
-        if (Port.cellsLen(sibs) < (4 * sibMemoWidth())) {
+        if (Port.cellsLen(sibs) < sibMemoSize()) {
             int q = 0;
             Port.cellsDrop(sibs, 0);
             while (q < 4) {
@@ -2498,19 +2513,23 @@ final class Selectors {
                 Port.cellsFill(sibs, 8, -1);
                 q += 1;
             }
+            Port.cellsPush(sibs, 0);
         }
         int base = ((sameType * 2) + fromEnd) * sibMemoWidth();
         int known = sibMemoFind(sibs, base, el);
         int s = prevElement(nodes, el);
         int j = 0;
+        int seen = 0;
         if (known >= 0) {
             return known;
         }
         while (s >= 0) {
+            seen += 1;
             if ((sameType == 0) || (selSameName(nodes, text, el, s) == 1)) {
                 int ks = sibMemoFind(sibs, base, s);
                 j += 1;
                 if (ks >= 0) {
+                    sibMemoStep(sibs, seen);
                     if (fromEnd == 1) {
                         return sibMemoKeep(nodes, sibs, base, el, ks - j);
                     }
@@ -2519,15 +2538,18 @@ final class Selectors {
             }
             s = prevElement(nodes, s);
         }
+        sibMemoStep(sibs, seen);
         if (fromEnd == 0) {
             return sibMemoKeep(nodes, sibs, base, el, j + 1);
         }
         int walked = siblingWalk(nodes, text, el, sameType, fromEnd);
+        // the walk forward, counted as the siblings it counted
+        sibMemoStep(sibs, walked);
         return sibMemoKeep(nodes, sibs, base, el, walked);
     }
     public static int sibMemoHolds(Port.Cells sibs, int sameType, int fromEnd, int el) {
         // 1 when the memo remembers el's answer to that question (D1972's law).
-        if (Port.cellsLen(sibs) < (4 * sibMemoWidth())) {
+        if (Port.cellsLen(sibs) < sibMemoSize()) {
             return 0;
         }
         if (sibMemoFind(sibs, ((sameType * 2) + fromEnd) * sibMemoWidth(), el) >= 0) {

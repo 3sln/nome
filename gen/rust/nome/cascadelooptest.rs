@@ -6,6 +6,7 @@ use crate::nome::cascadeloop::*;
 use crate::nome::computed::*;
 use crate::nome::csstokens::*;
 use crate::nome::dom::*;
+use crate::nome::dombuild::*;
 use crate::nome::layers::*;
 use crate::nome::pagectx::*;
 use crate::nome::propname::*;
@@ -1443,4 +1444,117 @@ fn test_batched_writing_modes_are_the_whole_lists() {
         crate::port::assert_eq(bad, 0, "the writing modes, cell for cell");
         size += 1;
     }
+}
+pub(crate) fn lt_rows_doc(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells) -> i32 {
+    // doc 0 > html > body > t > 120 r > 3 c each. Answers the doc.
+    let doc: i32 = db_document(nodes, 0);
+    let x: &[u8] = &crate::port::text_blob("http://www.w3.org/1999/xhtml")[..];
+    let h: i32 = db_element(nodes, text, &crate::port::text_blob("html")[..], db_ns_element(x));
+    let bd: i32 = db_element(nodes, text, &crate::port::text_blob("body")[..], db_ns_element(x));
+    let t: i32 = db_element(nodes, text, &crate::port::text_blob("t")[..], db_ns_element(x));
+    let mut i: i32 = 0;
+    db_append(nodes, doc, h);
+    db_append(nodes, h, bd);
+    db_append(nodes, bd, t);
+    while i < 120 {
+        let r: i32 = db_element(nodes, text, &crate::port::text_blob("r")[..], db_ns_element(x));
+        let mut j: i32 = 0;
+        db_append(nodes, t, r);
+        while j < 3 {
+            let c: i32 = db_element(nodes, text, &crate::port::text_blob("c")[..], db_ns_element(x));
+            db_append(nodes, r, c);
+            j += 1;
+        }
+        i += 1;
+    }
+    db_finish(nodes, attrs, text, doc);
+    return doc;
+}
+pub(crate) fn lt_rows_batched(size: i32, want: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // The sheet matched over every position in ranges of `size`, the
+    // match rows into `out`. `want` 0 answers how many rows, 1 the
+    // sibling walks' steps.
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let attrs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cel: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cmt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cpp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cwm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cor: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdt: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let cpg: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kn: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cbs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cin: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cbm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rules: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let decls: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ly: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ord: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let css: &[u8] = &crate::port::text_blob("r:nth-child(2n){color:red} c:nth-child(2){color:blue} r:nth-last-child(3n){color:green} c:nth-of-type(3){color:red}")[..];
+    let doc: i32 = lt_rows_doc(nodes, attrs, text);
+    let mut lo: i32 = 0;
+    cw_begin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, cdt, cpg, kp, kn, nodes, attrs, text, doc);
+    cw_batch_begin(cbs, cin, kp, nodes, size);
+    css_tokenize(toks, css);
+    build(rules, decls, sels, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), css, toks);
+    ly_scan(ly, &mut crate::port::Cells::new(), owner, rules, css, toks, -1);
+    ly_order(ly, ord);
+    cw_sheet_facts(cdr, cdx, cdb, cpp, cdt, cpg, cbs, rules, decls, css, toks, owner, ord, &mut crate::port::Cells::new(), -1, or_ua(), 0);
+    let n: i32 = cw_el_count(cel);
+    while lo < n {
+        let mut hi: i32 = lo + size;
+        if hi > n {
+            hi = n;
+        }
+        cw_sheet_range(cel, cbm, cdr, cbs, rules, decls, sels, css, toks, &mut crate::port::Cells::new(), nodes, attrs, text, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), -1, or_ua(), 0, lo, hi);
+        lo = hi;
+    }
+    crate::port::cells_drop(out, 0);
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(cbm) {
+        crate::port::cells_push(out, crate::port::cells_at(cbm, i));
+        i += 1;
+    }
+    if want == 1 {
+        return cw_memo_steps(cbs, 0);
+    }
+    return crate::port::cells_len(cbm) / cw_match_stride();
+}
+#[test]
+fn test_a_batch_takes_up_the_sibling_memo_the_last_left() {
+    let one: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let many: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: i32 = lt_rows_batched(100000, 0, one);
+    let steps: i32 = lt_rows_batched(100000, 1, one);
+    let bsteps: i32 = lt_rows_batched(16, 1, many);
+    let mut bad: i32 = 0;
+    let mut i: i32 = 0;
+    // even rows 60, every row's second cell 120, rows 3n from the end
+    // 40, every row's third cell (the third c) 120
+    crate::port::assert_eq(rows, (60 + 120) + (40 + 120), "the matches the tree has");
+    crate::port::assert_eq(lt_rows_batched(16, 0, many), rows, "batched: as many");
+    crate::port::assert_eq(crate::port::cells_len(many), crate::port::cells_len(one), "as many cells");
+    while i < crate::port::cells_len(one) {
+        if crate::port::cells_at(many, i) != crate::port::cells_at(one, i) {
+            bad += 1;
+        }
+        i += 1;
+    }
+    crate::port::assert_eq(bad, 0, "the match rows, cell for cell");
+    crate::port::assert_eq(bsteps, steps, "the batches' walks are the one pass's, step for step");
+    // at least a step for every r but the first, from the start and
+    // from the end, and for two c of each row's three, in each tree and
+    // type: 119 + 119 + 240 + 240
+    crate::port::assert_that(steps >= ((119 + 119) + (240 + 240)), "the walks are counted");
+    // 484 elements; a fresh memo a batch walks ~35 x 60 rows more
+    crate::port::assert_that(steps < (3 * 484), "and linear: under three steps an element");
 }

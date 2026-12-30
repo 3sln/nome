@@ -2084,6 +2084,19 @@
 ;; O(1) a question over a pass. The memo is the caller's for one pass over a
 ;; DOM that does not change under it; a fresh one is the plain walk.
 (defn ^I32 sib-memo-width [] (return 9))
+;; D1977: AND A STEP COUNT. After the four questions' 36 cells, one more: the
+;; siblings the walks have stepped over since the memo was made (or since its
+;; holder last read it, `cw-memo-out`), so a caller that carries the memo can
+;; show the walks stay linear. A memo is `sib-memo-size` cells.
+(defn ^:pub ^I32 sib-memo-size [] (return (+ (* 4 (sib-memo-width)) 1)))
+(defn ^:pub ^I32 sib-memo-steps [^Cells sibs]
+  (comment "The steps the memo's walks took, 0 for a memo never used.")
+  (if (< (cells-len sibs) (sib-memo-size)) (return 0))
+  (return (cells-at sibs (* 4 (sib-memo-width)))))
+(defn ^I32 sib-memo-step [^:mut ^Cells sibs ^I32 n]
+  (let [^I32 at (* 4 (sib-memo-width))]
+    (cells-set sibs at (+ (cells-at sibs at) n))
+    (return n)))
 (defn ^I32 sib-memo-find [^Cells sibs ^I32 base ^I32 x]
   (let [^:mut ^I32 e 0]
     (while (< e 4)
@@ -2135,35 +2148,42 @@
   (comment "only elements -- and only those of its own type when")
   (comment "`same-type`. Counting from the end is `:nth-last-child`. Through")
   (comment "the memo `sibs` (ST15) above.")
-  (if (< (cells-len sibs) (* 4 (sib-memo-width)))
+  (if (< (cells-len sibs) (sib-memo-size))
     (let [^:mut ^I32 q 0]
       (cells-drop sibs 0)
       (while (< q 4)
         (do (cells-push sibs 0)
             (cells-fill sibs 8 -1)
-            (set q (+ q 1))))))
+            (set q (+ q 1))))
+      (cells-push sibs 0)))
   (let [^I32 base (* (+ (* same-type 2) from-end) (sib-memo-width))
         ^I32 known (sib-memo-find sibs base el)
         ^:mut ^I32 s (prev-element nodes el)
-        ^:mut ^I32 j 0]
+        ^:mut ^I32 j 0
+        ^:mut ^I32 seen 0]
     (if (>= known 0) (return known))
     (while (>= s 0)
-      (do (if (or (== same-type 0) (== (sel-same-name nodes text el s) 1))
+      (do (set seen (+ seen 1))
+          (if (or (== same-type 0) (== (sel-same-name nodes text el s) 1))
             (let [^I32 ks (sib-memo-find sibs base s)]
               (set j (+ j 1))
               (if (>= ks 0)
-                (do (if (== from-end 1)
+                (do (sib-memo-step sibs seen)
+                    (if (== from-end 1)
                       (return (sib-memo-keep nodes sibs base el (- ks j))))
                     (return (sib-memo-keep nodes sibs base el (+ ks j)))))))
           (set s (prev-element nodes s))))
+    (sib-memo-step sibs seen)
     (if (== from-end 0)
       (return (sib-memo-keep nodes sibs base el (+ j 1))))
     (let [^I32 walked (sibling-walk nodes text el same-type from-end)]
+      (comment "the walk forward, counted as the siblings it counted")
+      (sib-memo-step sibs walked)
       (return (sib-memo-keep nodes sibs base el walked)))))
 
 (defn ^:pub ^I32 sib-memo-holds [^Cells sibs ^I32 same-type ^I32 from-end ^I32 el]
   (comment "1 when the memo remembers el's answer to that question (D1972's law).")
-  (if (< (cells-len sibs) (* 4 (sib-memo-width))) (return 0))
+  (if (< (cells-len sibs) (sib-memo-size)) (return 0))
   (if (>= (sib-memo-find sibs (* (+ (* same-type 2) from-end) (sib-memo-width)) el) 0) (return 1))
   (return 0))
 

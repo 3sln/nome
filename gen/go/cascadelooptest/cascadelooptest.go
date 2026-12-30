@@ -9,6 +9,7 @@ import (
 	"nome/computed"
 	"nome/csstokens"
 	"nome/dom"
+	"nome/dombuild"
 	"nome/layers"
 	"nome/pagectx"
 	"nome/port"
@@ -1467,4 +1468,119 @@ func TestBatchedWritingModesAreTheWholeLists(t *testing.T) {
 		port.AssertEq(t, bad, 0, "the writing modes, cell for cell")
 		size += 1
 	}
+}
+
+func ltRowsDoc(nodes *port.Cells, attrs *port.Cells, text *port.Cells) int32 {
+	// doc 0 > html > body > t > 120 r > 3 c each. Answers the doc.
+	var doc int32 = dombuild.DbDocument(nodes, 0)
+	var x []byte = port.TextBlob("http://www.w3.org/1999/xhtml")
+	var h int32 = dombuild.DbElement(nodes, text, port.TextBlob("html"), dombuild.DbNsElement(x))
+	var bd int32 = dombuild.DbElement(nodes, text, port.TextBlob("body"), dombuild.DbNsElement(x))
+	var t int32 = dombuild.DbElement(nodes, text, port.TextBlob("t"), dombuild.DbNsElement(x))
+	var i int32 = 0
+	dombuild.DbAppend(nodes, doc, h)
+	dombuild.DbAppend(nodes, h, bd)
+	dombuild.DbAppend(nodes, bd, t)
+	for i < 120 {
+		var r int32 = dombuild.DbElement(nodes, text, port.TextBlob("r"), dombuild.DbNsElement(x))
+		var j int32 = 0
+		dombuild.DbAppend(nodes, t, r)
+		for j < 3 {
+			var c int32 = dombuild.DbElement(nodes, text, port.TextBlob("c"), dombuild.DbNsElement(x))
+			dombuild.DbAppend(nodes, r, c)
+			j += 1
+		}
+		i += 1
+	}
+	dombuild.DbFinish(nodes, attrs, text, doc)
+	return doc
+}
+
+func ltRowsBatched(size int32, want int32, out *port.Cells) int32 {
+	// The sheet matched over every position in ranges of `size`, the
+	// match rows into `out`. `want` 0 answers how many rows, 1 the
+	// sibling walks' steps.
+	var nodes *port.Cells = port.NewCells()
+	var attrs *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var cel *port.Cells = port.NewCells()
+	var cmt *port.Cells = port.NewCells()
+	var cdr *port.Cells = port.NewCells()
+	var cdx *port.Cells = port.NewCells()
+	var cdb *port.Cells = port.NewCells()
+	var cpp *port.Cells = port.NewCells()
+	var cwm *port.Cells = port.NewCells()
+	var cor *port.Cells = port.NewCells()
+	var cdt *port.Bytes = port.NewBytes()
+	var cpg *port.Cells = port.NewCells()
+	var kp *port.Cells = port.NewCells()
+	var kn *port.Cells = port.NewCells()
+	var cbs *port.Cells = port.NewCells()
+	var cin *port.Cells = port.NewCells()
+	var cbm *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	var rules *port.Cells = port.NewCells()
+	var decls *port.Cells = port.NewCells()
+	var sels *port.Cells = port.NewCells()
+	var owner *port.Cells = port.NewCells()
+	var ly *port.Cells = port.NewCells()
+	var ord *port.Cells = port.NewCells()
+	var css []byte = port.TextBlob("r:nth-child(2n){color:red} c:nth-child(2){color:blue} r:nth-last-child(3n){color:green} c:nth-of-type(3){color:red}")
+	var doc int32 = ltRowsDoc(nodes, attrs, text)
+	var lo int32 = 0
+	cascadeloop.CwBegin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, cdt, cpg, kp, kn, nodes, attrs, text, doc)
+	cascadeloop.CwBatchBegin(cbs, cin, kp, nodes, size)
+	csstokens.CssTokenize(toks, css)
+	sheet.Build(rules, decls, sels, port.NewCells(), port.NewCells(), port.NewCells(), css, toks)
+	layers.LyScan(ly, port.NewCells(), owner, rules, css, toks, -1)
+	layers.LyOrder(ly, ord)
+	cascadeloop.CwSheetFacts(cdr, cdx, cdb, cpp, cdt, cpg, cbs, rules, decls, css, toks, owner, ord, port.NewCells(), -1, cascade.OrUa(), 0)
+	var n int32 = cascadeloop.CwElCount(cel)
+	for lo < n {
+		var hi int32 = lo + size
+		if hi > n {
+			hi = n
+		}
+		cascadeloop.CwSheetRange(cel, cbm, cdr, cbs, rules, decls, sels, css, toks, port.NewCells(), nodes, attrs, text, port.NewCells(), port.NewCells(), port.NewCells(), -1, cascade.OrUa(), 0, lo, hi)
+		lo = hi
+	}
+	port.CellsDrop(out, 0)
+	var i int32 = 0
+	for i < port.CellsLen(cbm) {
+		port.CellsPush(out, port.CellsAt(cbm, i))
+		i += 1
+	}
+	if want == 1 {
+		return cascadeloop.CwMemoSteps(cbs, 0)
+	}
+	return port.CellsLen(cbm) / cascadeloop.CwMatchStride()
+}
+
+func TestABatchTakesUpTheSiblingMemoTheLastLeft(t *testing.T) {
+	var one *port.Cells = port.NewCells()
+	var many *port.Cells = port.NewCells()
+	var rows int32 = ltRowsBatched(100000, 0, one)
+	var steps int32 = ltRowsBatched(100000, 1, one)
+	var bsteps int32 = ltRowsBatched(16, 1, many)
+	var bad int32 = 0
+	var i int32 = 0
+	// even rows 60, every row's second cell 120, rows 3n from the end
+	// 40, every row's third cell (the third c) 120
+	port.AssertEq(t, rows, (60+120)+(40+120), "the matches the tree has")
+	port.AssertEq(t, ltRowsBatched(16, 0, many), rows, "batched: as many")
+	port.AssertEq(t, port.CellsLen(many), port.CellsLen(one), "as many cells")
+	for i < port.CellsLen(one) {
+		if port.CellsAt(many, i) != port.CellsAt(one, i) {
+			bad += 1
+		}
+		i += 1
+	}
+	port.AssertEq(t, bad, 0, "the match rows, cell for cell")
+	port.AssertEq(t, bsteps, steps, "the batches' walks are the one pass's, step for step")
+	// at least a step for every r but the first, from the start and
+	// from the end, and for two c of each row's three, in each tree and
+	// type: 119 + 119 + 240 + 240
+	port.AssertThat(t, steps >= ((119+119)+(240+240)), "the walks are counted")
+	// 484 elements; a fresh memo a batch walks ~35 x 60 rows more
+	port.AssertThat(t, steps < (3*484), "and linear: under three steps an element")
 }

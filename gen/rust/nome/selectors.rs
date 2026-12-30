@@ -2434,6 +2434,21 @@ pub(crate) fn first_element(nodes: &mut crate::port::Cells, parent: i32) -> i32 
 pub(crate) fn sib_memo_width() -> i32 {
     return 9;
 }
+pub fn sib_memo_size() -> i32 {
+    return (4 * sib_memo_width()) + 1;
+}
+pub fn sib_memo_steps(sibs: &mut crate::port::Cells) -> i32 {
+    // The steps the memo's walks took, 0 for a memo never used.
+    if crate::port::cells_len(sibs) < sib_memo_size() {
+        return 0;
+    }
+    return crate::port::cells_at(sibs, 4 * sib_memo_width());
+}
+pub(crate) fn sib_memo_step(mut sibs: &mut crate::port::Cells, n: i32) -> i32 {
+    let at: i32 = 4 * sib_memo_width();
+    crate::port::cells_set(sibs, at, crate::port::cells_at(sibs, at) + n);
+    return n;
+}
 pub(crate) fn sib_memo_find(sibs: &mut crate::port::Cells, base: i32, x: i32) -> i32 {
     let mut e: i32 = 0;
     while e < 4 {
@@ -2494,7 +2509,7 @@ pub(crate) fn sibling_index(nodes: &mut crate::port::Cells, text: &mut crate::po
     // only elements -- and only those of its own type when
     // `same-type`. Counting from the end is `:nth-last-child`. Through
     // the memo `sibs` (ST15) above.
-    if crate::port::cells_len(sibs) < (4 * sib_memo_width()) {
+    if crate::port::cells_len(sibs) < sib_memo_size() {
         let mut q: i32 = 0;
         crate::port::cells_drop(sibs, 0);
         while q < 4 {
@@ -2502,19 +2517,23 @@ pub(crate) fn sibling_index(nodes: &mut crate::port::Cells, text: &mut crate::po
             crate::port::cells_fill(sibs, 8, -1);
             q += 1;
         }
+        crate::port::cells_push(sibs, 0);
     }
     let base: i32 = ((same_type * 2) + from_end) * sib_memo_width();
     let known: i32 = sib_memo_find(sibs, base, el);
     let mut s: i32 = prev_element(nodes, el);
     let mut j: i32 = 0;
+    let mut seen: i32 = 0;
     if known >= 0 {
         return known;
     }
     while s >= 0 {
+        seen += 1;
         if (same_type == 0) || (sel_same_name(nodes, text, el, s) == 1) {
             let ks: i32 = sib_memo_find(sibs, base, s);
             j += 1;
             if ks >= 0 {
+                sib_memo_step(sibs, seen);
                 if from_end == 1 {
                     return sib_memo_keep(nodes, sibs, base, el, ks - j);
                 }
@@ -2523,15 +2542,18 @@ pub(crate) fn sibling_index(nodes: &mut crate::port::Cells, text: &mut crate::po
         }
         s = prev_element(nodes, s);
     }
+    sib_memo_step(sibs, seen);
     if from_end == 0 {
         return sib_memo_keep(nodes, sibs, base, el, j + 1);
     }
     let walked: i32 = sibling_walk(nodes, text, el, same_type, from_end);
+    // the walk forward, counted as the siblings it counted
+    sib_memo_step(sibs, walked);
     return sib_memo_keep(nodes, sibs, base, el, walked);
 }
 pub fn sib_memo_holds(sibs: &mut crate::port::Cells, same_type: i32, from_end: i32, el: i32) -> i32 {
     // 1 when the memo remembers el's answer to that question (D1972's law).
-    if crate::port::cells_len(sibs) < (4 * sib_memo_width()) {
+    if crate::port::cells_len(sibs) < sib_memo_size() {
         return 0;
     }
     if sib_memo_find(sibs, ((same_type * 2) + from_end) * sib_memo_width(), el) >= 0 {

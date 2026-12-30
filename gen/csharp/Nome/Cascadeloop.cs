@@ -1019,12 +1019,12 @@ internal static class Cascadeloop {
         }
         return Port.CellsLen(hits);
     }
-    internal static int CwSheetMatch(Port.Cells cel, Port.Cells cmt, Port.Cells kept, Port.Cells rules, Port.Cells sels, byte[] b, Port.Cells toks, Port.Cells ix, Port.Cells rd, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells slotof, Port.Cells reg, Port.Cells applies, Port.Cells cqt, int root, int reach, int lo, int hi, int keep) {
+    internal static int CwSheetMatch(Port.Cells cel, Port.Cells cmt, Port.Cells kept, Port.Cells rules, Port.Cells sels, byte[] b, Port.Cells toks, Port.Cells ix, Port.Cells rd, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells slotof, Port.Cells reg, Port.Cells applies, Port.Cells cqt, Port.Cells sibs, int root, int reach, int lo, int hi, int keep) {
         // Positions `lo` to `hi` matched against one sheet through its
         // buckets: every rule that can contribute (`rd`) whose members an
         // element's keys reach, in tree order, one match row a
         // pseudo-element with the best specificity of its members about it.
-        // Answers how many rows.
+        // Answers how many rows. `sibs` is the pass's sibling memo (ST15).
         int nr = Sheet.RuleCount(rules);
         int rows0 = Cascade.CcIxHead() + (nr * 2);
         int abase = Port.CellsAt(ix, 1);
@@ -1037,7 +1037,6 @@ internal static class Cascadeloop {
         Port.Cells hits = Port.NewCells();
         Port.Cells best = Port.NewCells();
         Port.Cells bounds = Port.NewCells();
-        Port.Cells sibs = Port.NewCells();
         int size = 16;
         int added = 0;
         int valued = 0;
@@ -1419,7 +1418,7 @@ internal static class Cascadeloop {
             z += 1;
         }
         Cascade.CcSheetIndex(rules, sels, bounds, ix);
-        int added = CwSheetMatch(cel, cmt, kn, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, applies, cqt, root, reach, lo, hi, 1);
+        int added = CwSheetMatch(cel, cmt, kn, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, applies, cqt, Port.NewCells(), root, reach, lo, hi, 1);
         int klen = Port.CellsLen(kn) - entry;
         Port.CellsSet(kn, entry, klen);
         return added;
@@ -2006,6 +2005,72 @@ internal static class Cascadeloop {
         }
         return hi;
     }
+    internal static int CwMemoStride() {
+        return Selectors.SibMemoSize() + 2;
+    }
+    internal static int CwMemoAt(Port.Cells cbs, int which) {
+        // Where sheet `which`'s memo entry starts in `cbs`, made (none left)
+        // if it was not there: the memos start after every sheet's row.
+        if (Port.CellsAt(cbs, 9) == 0) {
+            Port.CellsSet(cbs, 9, Port.CellsLen(cbs));
+        }
+        int at = Port.CellsAt(cbs, 9) + (which * CwMemoStride());
+        while (Port.CellsLen(cbs) < (at + CwMemoStride())) {
+            Port.CellsPush(cbs, -1);
+            Port.CellsPush(cbs, 0);
+            Port.CellsFill(cbs, Selectors.SibMemoSize(), 0);
+        }
+        return at;
+    }
+    public static int CwMemoIn(Port.Cells cbs, Port.Cells sibs, int which, int lo) {
+        // Sheet `which`'s sibling memo for the range from `lo` into `sibs`:
+        // the last range's when it ended at `lo` (> 0), else none. Answers
+        // 1 when carried.
+        int at = CwMemoAt(cbs, which);
+        int n = Selectors.SibMemoSize();
+        Port.CellsDrop(sibs, 0);
+        if ((lo > 0) && (Port.CellsAt(cbs, at) == lo)) {
+            Port.CellsAppend(sibs, cbs, at + 2, n);
+            // its steps are the entry's already
+            Port.CellsSet(sibs, n - 1, 0);
+            return 1;
+        }
+        return 0;
+    }
+    public static int CwMemoOut(Port.Cells cbs, Port.Cells sibs, int which, int hi) {
+        // The range to `hi` done: its memo kept for the range from `hi`,
+        // its walks' steps added to the sheet's. Answers the steps.
+        int at = CwMemoAt(cbs, which);
+        int n = Selectors.SibMemoSize();
+        int steps = Port.CellsAt(cbs, at + 1) + Selectors.SibMemoSteps(sibs);
+        Port.CellsSet(cbs, at + 1, steps);
+        if (Port.CellsLen(sibs) < n) {
+            Port.CellsSet(cbs, at, -1);
+            return steps;
+        }
+        Port.CellsSet(cbs, at, hi);
+        int i = 0;
+        while (i < n) {
+            Port.CellsSet(cbs, (at + 2) + i, Port.CellsAt(sibs, i));
+            i += 1;
+        }
+        return steps;
+    }
+    public static int CwMemoSteps(Port.Cells cbs, int which) {
+        // The steps sheet `which`'s sibling walks took over the batched
+        // cascade's ranges so far (D1977's law and probe); 0 before any.
+        if (Port.CellsLen(cbs) < CwbHead()) {
+            return 0;
+        }
+        if (Port.CellsAt(cbs, 9) == 0) {
+            return 0;
+        }
+        int at = Port.CellsAt(cbs, 9) + (which * CwMemoStride());
+        if (Port.CellsLen(cbs) < (at + CwMemoStride())) {
+            return 0;
+        }
+        return Port.CellsAt(cbs, at + 1);
+    }
     public static int CwSheetRange(Port.Cells cel, Port.Cells cbm, Port.Cells cdr, Port.Cells cbs, Port.Cells rules, Port.Cells decls, Port.Cells sels, byte[] b, Port.Cells toks, Port.Cells applies, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells slotof, Port.Cells reg, Port.Cells cqt, int scope, int origin, int which, int lo, int hi) {
         // Positions `lo` to `hi` matched against sheet `which`, handed in
         // by `cw-sheet-facts`, into the batch's matches `cbm`: `cw-sheet`'s
@@ -2020,11 +2085,15 @@ internal static class Cascadeloop {
         Port.Cells owner = Port.NewCells();
         Port.Cells ord = Port.NewCells();
         Port.Cells kept = Port.NewCells();
+        Port.Cells sibs = Port.NewCells();
         int root = CwDocEl(cel);
         int reach = Cascade.CcReachScope(origin, scope);
         CwSheetRows(cdr, rd, rules, decls, owner, ord, applies, which, origin, 0, Port.CellsAt(cbs, CwbHead() + which));
         Cascade.CcSheetIndex(rules, sels, bounds, ix);
-        return CwSheetMatch(cel, cbm, kept, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, applies, cqt, root, reach, lo, hi, 0);
+        CwMemoIn(cbs, sibs, which, lo);
+        int added = CwSheetMatch(cel, cbm, kept, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, applies, cqt, sibs, root, reach, lo, hi, 0);
+        CwMemoOut(cbs, sibs, which, hi);
+        return added;
     }
     public static int CwBatch(Port.Cells cel, Port.Cells cmt, Port.Cells cdr, Port.Cells cdx, Port.Cells cdb, Port.Cells cpp, Port.Cells cwm, Port.Cells nodes, Port.Cells cbm, Port.Cells cbo, Port.Cells cin, Port.Cells cbs, Port.Cells cph, Port.Cells cpk, Port.Cells cpc, Port.Cells style, int lo, int hi) {
         // Positions `lo` to `hi`, every sheet's matches in `cbm`: their
