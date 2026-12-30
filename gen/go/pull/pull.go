@@ -1032,6 +1032,111 @@ func PlNextAnchorBox(st *port.Cells, boxes *port.Cells) int32 {
 	return port.CellsAt(ub, r)
 }
 
+func PlNextPredBox(st *port.Cells, boxes *port.Cells) int32 {
+	stV := st.V
+	// D1954: once `pl-pages` has cut a block window, the box of the unit
+	// the next window carries as its predecessor (the one before its
+	// anchor), -1 for none, -2 where that is this window's own carried
+	// predecessor.
+	if (int32(len(stV)) < plHead()) || (PlKind(st) != 2) {
+		return -1
+	}
+	if PlLast(st) == 1 {
+		return -1
+	}
+	var ub *port.Cells = port.NewCells()
+	var r int32 = stV[7]
+	var prefix int32 = stV[4]
+	if plUnitBoxes(st, boxes, ub) == 0 {
+		return -1
+	}
+	if (r < 1) || (r >= port.CellsLen(ub)) {
+		return -1
+	}
+	if (r - 1) < prefix {
+		return -2
+	}
+	return port.CellsAt(ub, r-1)
+}
+
+func PlNotesMax() int32 {
+	return 6
+}
+
+func PlNotesApply(st *port.Cells, dropped *port.Cells, fvals *port.Cells) int32 {
+	stV := st.V
+	droppedV := dropped.V
+	fvalsV := fvals.V
+	// `dropped`: the dropped notes' elements in document order, `fvals`
+	// a number a node. Answers how many took the number handed on.
+	if int32(len(stV)) < plHead() {
+		return 0
+	}
+	if (int32(len(droppedV)) == 0) || (int32(len(fvalsV)) == 0) {
+		return 0
+	}
+	var n int32 = stV[146]
+	var j int32 = 0
+	if n != int32(len(droppedV)) {
+		return 0
+	}
+	for j < n {
+		var el int32 = droppedV[j]
+		if (el >= 0) && (el < int32(len(fvalsV))) {
+			var v int32 = stV[147+j]
+			fvalsV[el] = v
+		}
+		j += 1
+	}
+	return n
+}
+
+func PlNotesOut(st *port.Cells, els *port.Cells, fvals *port.Cells, own int32) int32 {
+	stV := st.V
+	elsV := els.V
+	fvalsV := fvals.V
+	// The next window's predecessor's notes (`els`, their elements in
+	// document order) numbered by `fvals`, or with `own` 1 this window's
+	// own carried ones again.
+	if int32(len(stV)) < plHead() {
+		return 0
+	}
+	if own == 1 {
+		var k int32 = 146
+		for k < 153 {
+			var v int32 = stV[k]
+			stV[k+7] = v
+			k += 1
+		}
+		return 0
+	}
+	var c int32 = 153
+	for c < 160 {
+		stV[c] = 0
+		c += 1
+	}
+	if int32(len(fvalsV)) == 0 {
+		return 0
+	}
+	var n int32 = int32(len(elsV))
+	var j int32 = 0
+	if n > PlNotesMax() {
+		stV[153] = -1
+		return 0
+	}
+	stV[153] = n
+	for j < n {
+		var el int32 = elsV[j]
+		var v int32 = 0
+		if (el >= 0) && (el < int32(len(fvalsV))) {
+			v = fvalsV[el]
+		}
+		stV[154+j] = v
+		j += 1
+	}
+	return n
+}
+
 func PlWatched(st *port.Cells, boxes *port.Cells) int32 {
 	stV := st.V
 	// The box whose break token the flow watches for pages that start
@@ -1481,18 +1586,17 @@ func plUnitPrepare(st *port.Cells, boxes *port.Cells, kids *port.Cells, model *p
 	// truncates its start margins as the whole render's unforced break
 	// did (css-break-3 5.2); the text pass's reverse walk marks the
 	// window's body glyphs once it has passed the first unit's box (the
-	// generator's cell 13).
+	// generator's cell 13, below -1 for a block window: D1954).
 	var ub *port.Cells = port.NewCells()
 	var prefix int32 = stV[4]
 	if plUnitBoxes(st, boxes, ub) == 0 {
 		return PlUnitShape()
 	}
-	var r0 int32 = boxtree.BxRank(boxes, port.CellsAt(ub, 0))
-	if r0 > 0 {
-		stV[13] = boxtree.BxRanked(boxes, r0-1)
-	} else {
-		stV[13] = -1
-	}
+	// D1954: the walk's step past the first unit's box, whatever the
+	// walk's order (`tp-text-pass-lift`, `tp-pack-text`): in the walk
+	// by rank the step to the box before it, as before; in the boxes'
+	// tree order that box can come first (a white-space leaf).
+	stV[13] = (-2 - port.CellsAt(ub, 0))
 	if prefix > 0 {
 		var live int32 = port.CellsAt(ub, prefix)
 		var value int32 = breaks.BkResume()
@@ -2185,6 +2289,13 @@ func PlUnitAdvance(st *port.Cells, weight int32) int32 {
 		var cv int32 = port.CellsAt(st, kc+5)
 		port.CellsSet(st, kc, cv)
 		kc += 1
+	}
+	// D1954: and the numbers of the notes its predecessor holds.
+	var kn int32 = 146
+	for kn < 153 {
+		var nv int32 = port.CellsAt(st, kn+7)
+		port.CellsSet(st, kn, nv)
+		kn += 1
 	}
 	port.CellsSet(st, 4, carried)
 	port.CellsSet(st, 9, rate)

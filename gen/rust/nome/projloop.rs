@@ -2554,6 +2554,32 @@ pub(crate) fn pj_link_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::po
     crate::port::cells_set(out, nb, floated);
     return floated;
 }
+pub(crate) fn pj_anchor_rank(boxes: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells) -> i32 {
+    // D1954: a block window's anchored unit's rank, -1 for none.
+    let live: i32 = pl_anchor_box(cursor_state, boxes);
+    if live < 0 {
+        return -1;
+    }
+    return bx_rank(boxes, live);
+}
+pub(crate) fn pj_notes_owners(boxes: &mut crate::port::Cells, notes: &mut crate::port::Cells, lo: i32, hi: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // D1954: the elements of the notes whose bodies rank from `lo` (-1:
+    // the first) to before `hi`, in the records' order, the document's.
+    crate::port::cells_drop(out, 0);
+    if hi < 0 {
+        return 0;
+    }
+    let n: i32 = fn_record_count(notes);
+    let mut i: i32 = 0;
+    while i < n {
+        let r: i32 = bx_rank(boxes, fn_record_at(notes, i, 3));
+        if (r >= lo) && (r < hi) {
+            crate::port::cells_push(out, fn_record_at(notes, i, 1));
+        }
+        i += 1;
+    }
+    return crate::port::cells_len(out);
+}
 pub(crate) fn pj_notes_from(boxes: &mut crate::port::Cells, cursor_state: &mut crate::port::Cells, mut notes: &mut crate::port::Cells) -> i32 {
     // EW7 (e) (D1924): A BLOCK WINDOW DROPS ITS CARRIED PREDECESSOR'S
     // NOTES. The predecessor is laid out only so that the anchored unit
@@ -2974,6 +3000,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let fcalled: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let fvals: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let fresets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fdropped: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut relem: i32 = -1;
     let mut width: i32 = 0;
     let mut rounds: i32 = 0;
@@ -3007,6 +3034,10 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     }
     pfirst = pj_page_geometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, pgroups, geo, broot, inline, first_room, next_room, mode, dir, root, carry, pl_named(cursor_state));
     // EW7 (e) (D1924): a block window's carried predecessor's notes go.
+    // D1954: the dropped notes' elements, which take the numbers the
+    // window before gave them (`pl-notes-apply`).
+    let frank: i32 = pj_anchor_rank(boxes, cursor_state);
+    pj_notes_owners(boxes, notes, -1, frank, fdropped);
     pj_notes_from(boxes, cursor_state, notes);
     if crate::port::cells_len(pcache) > 0 {
         flow = 1;
@@ -3050,7 +3081,13 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     if xp_begin_indexed(nodes, text, boxes, xsave, xfirst) > 0 {
         xp_prepare(boxes, kids, nodes, attrs, text, xsave, relem, gcx, xfirst, xup, xplan, &mut crate::port::Cells::new(), fwd, fids);
         mg_page_counters(cpg, cdt, cdx, cdb, 1, rd_projection_progression(brk, broot, mode, dir), xpgc);
-        xp_footnote_values(nodes, text, notes, fcalled, fresets, fvals);
+        // D1954: round 0 numbers through the document (nothing
+        // called yet), and a note not among the records -- a block
+        // window's carried predecessor's, dropped -- shows the counter
+        // carried in, as every later round's does: a window whose
+        // notes were all its predecessor's runs no later round.
+        xp_footnote_values_from(nodes, text, notes, fcalled, fresets, cursor_state, 97, 0, fvals);
+        pl_notes_apply(cursor_state, fdropped, fvals);
         xp_apply_plan(boxes, kids, nodes, text, xsave, xplan, xup, &mut crate::port::Cells::new(), xpgc, 1, tdirty, &mut crate::port::Cells::new(), gcx, fvals, fwd);
     }
     // EW8 (D1932): a window that would write a target's text it does
@@ -3467,6 +3504,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
                 // D1925: a block window numbers from the counter carried in.
                 let fanchor: i32 = pj_anchor_page(boxes, cursor_state, state);
                 xp_footnote_values_from(nodes, text, notes, fcalled, fresets, cursor_state, 97, fanchor, fvals);
+                pl_notes_apply(cursor_state, fdropped, fvals);
             }
             xchanged = xp_apply_plan(boxes, kids, nodes, text, xsave, xplan, xup, state, xpgc, crate::port::cells_len(pagefrags), tdirty, fanchors, gcx, fvals, fwd);
         }
@@ -3616,7 +3654,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         }
     }
     if pack_text == 1 {
-        tp_pack_text(boxes, kids, nodes, t, rows, lens, imgs, model, faces, tc, tdata, tstat, lines, heights, texts, runs, uni, atomics, tlinks);
+        tp_pack_text(boxes, kids, nodes, t, rows, lens, imgs, model, faces, tc, tdata, tstat, lines, heights, texts, runs, uni, atomics, tlinks, cursor_state);
     }
     // D1633 (B21 ST4): THE TEXT CACHE IS DONE WITH once the rounds settle
     // and its records are packed: nothing below reads a record, a taint,
@@ -3697,12 +3735,33 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         if (nbox >= 0) && (nbox < crate::port::cells_len(out)) {
             let nedge: i32 = crate::port::cells_at(out, nbox);
             let mut fc: i32 = 0;
+            // D1954: the page contexts' resets, which the rounds read only
+            // for a window's own notes: a window with none still carries
+            // a reset its pages make (`@page :first { counter-reset:
+            // footnote 17 }` before the first call) to the next.
+            if crate::port::cells_len(fresets) == 0 {
+                mg_footnote_resets(cpg, cdt, cdx, cdb, pview, crate::port::cells_len(pagefrags), rd_projection_progression(brk, broot, mode, dir), fresets);
+            }
             xp_footnote_carry(nodes, text, notes, fcalled, fresets, cursor_state, 97, own, nedge, fexit);
             while fc < 5 {
                 let fv: i32 = crate::port::cells_at(fexit, fc);
                 crate::port::cells_set(cursor_state, 102 + fc, fv);
                 fc += 1;
             }
+        }
+        // D1954: and the numbers of the notes the next window's
+        // predecessor holds, which it lays out again without them.
+        let pbox: i32 = pl_next_pred_box(cursor_state, boxes);
+        let pels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        if pbox == -2 {
+            pl_notes_out(cursor_state, pels, fvals, 1);
+        } else {
+            if (pbox >= 0) && (nbox >= 0) {
+                let plo: i32 = bx_rank(boxes, pbox);
+                let phi: i32 = bx_rank(boxes, nbox);
+                pj_notes_owners(boxes, notes, plo, phi, pels);
+            }
+            pl_notes_out(cursor_state, pels, fvals, 0);
         }
         // EW7 (a) (D1899): the named strings' exit values at the window's
         // last committed page, which enter the next window (`mg-carry-out`).

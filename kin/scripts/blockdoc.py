@@ -422,6 +422,76 @@ def variant(name, units):
                      " div:nth-child(4n) .fn{footnote-policy:line}"
                      " div:nth-child(4n+2) .fn{footnote-policy:block}")
         return doc(head, "".join(out))
+    # D1954: fuzz seed 21135 as `bb eagerwin --fuzz` minimized it (a
+    # hand-made document of the same parts did not fail before the fix): a
+    # page context's `counter-reset: footnote 6`, block-displayed notes, and
+    # a carried predecessor of three dropped notes whose calls showed the
+    # counter carried in (one number, three times) where the whole draws
+    # three, so the merge took a digit's first use from another call.
+    if name == "fuzz-21135":
+        import fuzzdoc
+        return fuzzdoc.render(fuzzdoc.build(21135, 202, ["footnote-area", "footnotes", "breaks"])[0])
+    # D1954: footnotes whose glyphs only the windows' merge names. The
+    # ToUnicode map and the plain-glyph verdict (D1920) read the windows'
+    # body pairs merged as the writer merges them (`ef-merge-map`), each
+    # window's up to the text pass's step past its first live unit (cell 14).
+    # footnotes-glyphs: sectioned units, headings and notes, the notes'
+    # digits and the late headings' `Z` drawn nowhere else, so a window
+    # whose walk takes the boxes' tree order (a note's body) and cut its
+    # pairs at the box before its first unit by rank -- none -- drew them
+    # under ActualText and left them out of the map (fuzz seed 5255).
+    # footnotes-carried: a page context's `counter-reset: footnote` and one
+    # note in every few units, so a window's only note is often its carried
+    # predecessor's, dropped (`pj-notes-from`): laid out showing the counter
+    # carried in, which round 0 did not read -- a `0` no page draws named in
+    # the map (fuzz seed 5448).
+    # footnotes-first-late: `@page :first { counter-reset: footnote 17 }`
+    # read by the first note, pages after the first window: a window with
+    # no note still carries the page context's reset to the next (seed 3507).
+    if name in ("footnotes-glyphs", "footnotes-carried", "footnotes-first-late"):
+        out = []
+        for i in range(units):
+            notes = ""
+            head = ""
+            if name == "footnotes-glyphs":
+                # A heading before the unit's text and its notes: the text is
+                # an anonymous block, numbered after the call it wraps, so the
+                # walk takes the tree order (`tp-needs-postorder`).
+                if i % 3 == 1:
+                    head = "<h3>%s %s</h3>" % ("Zone" if i > units // 2 else "Part", words(i * 5, 2))
+                if i % 9 == 4:
+                    notes = "".join("<span class=fn>%s</span> %s" % (words(i * 11 + j, 6 + (i + j) % 30), words(i + j, 3))
+                                    for j in range(1 + i % 2))
+            elif name == "footnotes-carried":
+                # A note in the unit before each forced break (below), none
+                # in the last run of units: the last window's only note is
+                # its carried predecessor's, which no round after round 0
+                # numbers.
+                if i % 7 == 4 and i < units - 7:
+                    notes = "<span class=fn>%s</span> " % words(i * 7, 8 + i % 25)
+            else:
+                if i >= 40 and i % 6 == 1:
+                    notes = "<span class=fn>%s</span> " % words(i * 7, 8 + i % 25)
+            tag = "section" if name == "footnotes-glyphs" else "div"
+            # Forced breaks, edges a window cuts at (EW5): footnotes-first-late's
+            # windows before the first note commit their pages.
+            brk = " style='break-before:page'" if name != "footnotes-glyphs" and i % 7 == 5 else ""
+            out.append("<%s%s>%s%s %s%s</%s>\n" % (tag, brk, head, words(i, 20 + i % 40), notes, words(i + 3, 6 + i % 10), tag))
+        head = (PAGE.replace("}", "; @footnote { border-top: .5pt solid; padding-top: 2pt; max-height: 30% } }", 1)
+                + " body{margin:0} div, section{font:10pt serif} h3{font:bold 11pt serif;margin:4pt 0}"
+                " .fn{float:footnote;font-size:8pt}"
+                " .fn::footnote-call{content:counter(footnote);vertical-align:super;font-size:7pt}"
+                " .fn::footnote-marker{content:counter(footnote) '. '}")
+        if name == "footnotes-glyphs":
+            head += " .fn:nth-of-type(2n){footnote-display:block}"
+        if name == "footnotes-carried":
+            head += " @page { counter-reset: footnote }"
+        if name == "footnotes-first-late":
+            head += " @page :first { counter-reset: footnote 17 }"
+        # The white space before the first unit is a box of its own, the one
+        # before every unit by rank and a leaf the tree-order walk reaches
+        # first (seed 5255's).
+        return doc(head, "<div class=main id=main>\n" + "".join(out) + "</div>")
     # EW7 (d) (D1934): page floats across the cuts (css-page-floats-3). Figures
     # floated to a page's top or bottom (`float-reference: page`), some tall
     # enough that the page their anchor is on cannot take them and they are
@@ -629,7 +699,7 @@ VARIANTS = ["div", "div-page", "div-total", "div-glyph", "div-end-margin", "p", 
             "strings", "strings-sparse", "outline", "links", "long", "tall", "forced-margin",
             "long-links", "floats", "floats-tall", "floats-aside", "named", "sides", "nth", "groups",
             "footnotes", "footnotes-full", "footnotes-reset", "footnotes-first", "footnotes-policy",
-            "footnotes-pages", "pfloat", "pfloat-defer-refused", "pfloat-links", "pfloat-notes",
+            "footnotes-pages", "footnotes-glyphs", "footnotes-carried", "footnotes-first-late", "fuzz-21135", "pfloat", "pfloat-defer-refused", "pfloat-links", "pfloat-notes",
             "target-toc", "target-text", "target-text-far", "target-text-spine-refused", "target-text-plain", "target-paged",
             "target-bm-labels", "target-bm-mixed", "target-bm-counter-refused", "target-bm-spine-refused"]
 

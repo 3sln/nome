@@ -255,6 +255,27 @@ func TestTheLastWindowChecksEveryNoteAgainstTheWhole(t *testing.T) {
 	port.AssertEq(t, emitfile.EfPlainCheck(port.NewCells(), wrong), 0, "no notes, nothing to check")
 }
 
+func TestAGlyphTheMergeDoesNotNameFailsTheCheck(t *testing.T) {
+	var st *port.Cells = port.NewCells()
+	var notes *port.Cells = port.NewCells()
+	var none *port.Cells = port.NewCells()
+	var a *port.Cells = port.NewCells()
+	var same *port.Cells = port.NewCells()
+	var lost *port.Cells = port.NewCells()
+	cursor(st, 0, 2, 2)
+	pull.PlSetPlain(st, -1)
+	pair(a, 5, 67)
+	pair(a, 5, 68)
+	pair(a, 7, 98)
+	emitfile.EfPlainNote(notes, none, a, st)
+	pair(same, 7, 98)
+	pair(same, 5, 67)
+	pair(same, 5, 68)
+	port.AssertEq(t, emitfile.EfPlainCheck(notes, same), 0, "the merge names glyph 5 as a run, as the window read it")
+	pair(lost, 7, 98)
+	port.AssertEq(t, emitfile.EfPlainCheck(notes, lost), 1, "glyph 5 read as none by the window and named by no window")
+}
+
 func TestTheNotesGrowAndKeepEveryEntry(t *testing.T) {
 	var notes *port.Cells = port.NewCells()
 	var i int32 = 0

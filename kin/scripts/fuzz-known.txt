@@ -10,12 +10,7 @@
 # Then D1956's `fixed` rows: a fixed cause's minimized repro, which the fixed
 # run requires to pass (fixed<TAB>fuzzdoc arguments<TAB>reason).
 48	D1948 (d): lines beside a float band with footnotes and nth-child margins
-89	D1948 (a): a carried footnote number's glyphs, ActualText
-146	D1948 (a): a carried footnote number's glyphs, ToUnicode (production's 64-page windows)
 repro	48 --units 36 --only footnotes,headings,floats,selectors	D1948 (d): lines beside a float band with footnotes
-repro	5255 --units 40 --only footnotes,headings	D1948 (a): a carried footnote number's glyphs, ActualText
-repro	5448 --units 37 --only footnote-area,footnotes,margins	D1948 (a): a carried footnote number's glyphs, ToUnicode
-repro	3507 --units 38 --only footnote-area,footnotes	D1948 (b): a :first counter-reset of footnote before the first call
 repro	5756 --units 137 --only footnotes,headings,pfloat,breaks,widows	D1948 (h): a resumed window misses its token (9)
 fixed	5837 --units 2103 --only named,rows	D1956 (f): a byte-row window's rows assign a named string, counted pages (pl-rows-strings, 44)
 fixed	5304 --units 119 --only bm-labels,forms	D1956 (g): a target's page beside <details>'s shadow tree (xp-page-index)
@@ -26,3 +21,7 @@ fixed	5955 --units 290 --only floats	D1956 (e): the rounds limit in a window dec
 fixed	4581 --units 192 --only tc-page,floats,breaks	D1956 (i): a float beside a page reference in a window (ew-float-forward, er-float)
 fixed	4353	D1956 (i): a float beside a page reference, production's route (ew-float-forward, er-float)
 repro	10717 --units 136 --only strings,floats,breaks,margins	D1958 hunt: the whole render's two flows differ (D1917's class), floats with strings; the production route at 1,200 units too
+fixed	5255 --units 40 --only footnotes,headings	D1954 (a): a tree-order walk's body pairs cut past the first unit's box
+fixed	5448 --units 37 --only footnote-area,footnotes,margins	D1954 (a): round 0 numbers a dropped predecessor note from the carry
+fixed	3507 --units 38 --only footnote-area,footnotes	D1955 (b): a noteless window carries its pages' footnote reset
+fixed	21135 --units 202 --only footnote-area,footnotes,breaks	D1954: a predecessor's dropped notes take the window before's numbers

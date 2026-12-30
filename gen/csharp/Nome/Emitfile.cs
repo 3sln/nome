@@ -1677,6 +1677,14 @@ internal static class Emitfile {
     public static int EfPlainCheck(Port.Cells notes, Port.Cells sim) {
         // At the last window, `sim` the whole document's map (the writer's
         // merge): 1 when a note is not the whole's verdict for its glyph.
+        // D1954: or names a glyph the map does not. Every glyph a window
+        // lays out is in some window's body pairs, the whole's map names
+        // every glyph the whole lays out, so the merge must name it too; a
+        // window that lost its body pairs (fuzz seed 5255: a walk in the
+        // boxes' tree order cut at the box before its first unit by rank)
+        // drew its own glyphs under ActualText, which the merge, naming
+        // them nowhere, also read as -2: the verdicts agreed and the bytes
+        // were not the whole render's.
         if (Port.CellsLen(notes) == 0) {
             return 0;
         }
@@ -1689,6 +1697,10 @@ internal static class Emitfile {
         while ((i < n) && (bad == 0)) {
             int k = Port.CellsAt(notes, 1 + (i * 2));
             if (k != -1) {
+                int slot = Textpass.TpUniSlot(keys, k);
+                if ((slot < 0) || (Port.CellsAt(keys, slot) != k)) {
+                    bad = 1;
+                }
                 if (Textpass.TpPlainVal(keys, vals, k) != Port.CellsAt(notes, 2 + (i * 2))) {
                     bad = 1;
                 }

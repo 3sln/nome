@@ -12,6 +12,9 @@
                             a failure is left unminimized (default 1500)
         [--keep DIR]        keep every failing document (and its minimized
                             repro) in DIR
+        [--with f,g]        a hunt's seeds whose drawn features include one
+                            of these (fuzzdoc's names), the rest skipped: a
+                            hunt focused on them (D1954: footnotes)
 
 kin/scripts/eagerwin builds the two arms and runs this with `--go`, `--rust`,
 `--work` and `--root`. For every seed, kin/scripts/fuzzdoc.py writes a
@@ -255,6 +258,7 @@ def main(argv):
     hunt = False
     o.listed = None
     o.shard = None
+    o.with_ = None
     argv = [a for a in argv if a != ""]
     i = 0
     while i < len(argv):
@@ -275,6 +279,12 @@ def main(argv):
             o.shard = (int(k), int(n)); i += 2
         elif a == "--budget":
             o.budget = int(argv[i + 1]); i += 2
+        elif a == "--with":
+            o.with_ = [x for x in argv[i + 1].split(",") if x]; hunt = True; i += 2
+            for x in o.with_:
+                if x not in fuzzdoc.NAMES:
+                    print("  FAIL ewfuzz: unknown feature %s" % x)
+                    return 2
         elif a == "--no-minimize":
             o.minimize = False; i += 1
         else:
@@ -287,6 +297,8 @@ def main(argv):
         os.makedirs(o.keep, exist_ok=True)
     known, repros, fixed = ({}, [], []) if hunt else load_known()
     seeds = o.listed or list(range(o.start, o.start + o.seeds))
+    if o.with_:
+        seeds = [x for x in seeds if set(fuzzdoc.build(x)[1]) & set(o.with_)]
     if o.shard is not None:
         # One of n jobs (kin/scripts/remote-gates splits the gate so): the
         # seeds whose place in the run is k modulo n.

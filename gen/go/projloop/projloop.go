@@ -2735,6 +2735,34 @@ func pjLinkBoxes(boxes *port.Cells, kids *port.Cells, model *port.Cells, links *
 	return floated
 }
 
+func pjAnchorRank(boxes *port.Cells, cursorState *port.Cells) int32 {
+	// D1954: a block window's anchored unit's rank, -1 for none.
+	var live int32 = pull.PlAnchorBox(cursorState, boxes)
+	if live < 0 {
+		return -1
+	}
+	return boxtree.BxRank(boxes, live)
+}
+
+func pjNotesOwners(boxes *port.Cells, notes *port.Cells, lo int32, hi int32, out *port.Cells) int32 {
+	// D1954: the elements of the notes whose bodies rank from `lo` (-1:
+	// the first) to before `hi`, in the records' order, the document's.
+	port.CellsDrop(out, 0)
+	if hi < 0 {
+		return 0
+	}
+	var n int32 = footnote.FnRecordCount(notes)
+	var i int32 = 0
+	for i < n {
+		var r int32 = boxtree.BxRank(boxes, footnote.FnRecordAt(notes, i, 3))
+		if (r >= lo) && (r < hi) {
+			port.CellsPush(out, footnote.FnRecordAt(notes, i, 1))
+		}
+		i += 1
+	}
+	return port.CellsLen(out)
+}
+
 func pjNotesFrom(boxes *port.Cells, cursorState *port.Cells, notes *port.Cells) int32 {
 	// EW7 (e) (D1924): A BLOCK WINDOW DROPS ITS CARRIED PREDECESSOR'S
 	// NOTES. The predecessor is laid out only so that the anchored unit
@@ -3187,6 +3215,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var fcalled *port.Cells = port.NewCells()
 	var fvals *port.Cells = port.NewCells()
 	var fresets *port.Cells = port.NewCells()
+	var fdropped *port.Cells = port.NewCells()
 	var relem int32 = -1
 	var width int32 = 0
 	var rounds int32 = 0
@@ -3220,6 +3249,10 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	}
 	pfirst = PjPageGeometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, pgroups, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, carry, pull.PlNamed(cursorState))
 	// EW7 (e) (D1924): a block window's carried predecessor's notes go.
+	// D1954: the dropped notes' elements, which take the numbers the
+	// window before gave them (`pl-notes-apply`).
+	var frank int32 = pjAnchorRank(boxes, cursorState)
+	pjNotesOwners(boxes, notes, -1, frank, fdropped)
 	pjNotesFrom(boxes, cursorState, notes)
 	if port.CellsLen(pcache) > 0 {
 		flow = 1
@@ -3263,7 +3296,13 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	if pageref.XpBeginIndexed(nodes, text, boxes, xsave, xfirst) > 0 {
 		pageref.XpPrepare(boxes, kids, nodes, attrs, text, xsave, relem, gcx, xfirst, xup, xplan, port.NewCells(), fwd, fids)
 		margin.MgPageCounters(cpg, cdt, cdx, cdb, 1, round.RdProjectionProgression(brk, broot, mode, dir), xpgc)
-		pageref.XpFootnoteValues(nodes, text, notes, fcalled, fresets, fvals)
+		// D1954: round 0 numbers through the document (nothing
+		// called yet), and a note not among the records -- a block
+		// window's carried predecessor's, dropped -- shows the counter
+		// carried in, as every later round's does: a window whose
+		// notes were all its predecessor's runs no later round.
+		pageref.XpFootnoteValuesFrom(nodes, text, notes, fcalled, fresets, cursorState, 97, 0, fvals)
+		pull.PlNotesApply(cursorState, fdropped, fvals)
 		pageref.XpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, port.NewCells(), xpgc, 1, tdirty, port.NewCells(), gcx, fvals, fwd)
 	}
 	// EW8 (D1932): a window that would write a target's text it does
@@ -3680,6 +3719,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 				// D1925: a block window numbers from the counter carried in.
 				var fanchor int32 = pjAnchorPage(boxes, cursorState, state)
 				pageref.XpFootnoteValuesFrom(nodes, text, notes, fcalled, fresets, cursorState, 97, fanchor, fvals)
+				pull.PlNotesApply(cursorState, fdropped, fvals)
 			}
 			xchanged = pageref.XpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, state, xpgc, port.CellsLen(pagefrags), tdirty, fanchors, gcx, fvals, fwd)
 		}
@@ -3829,7 +3869,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		}
 	}
 	if packText == 1 {
-		textpass.TpPackText(boxes, kids, nodes, t, rows, lens, imgs, model, faces, tc, tdata, tstat, lines, heights, texts, runs, uni, atomics, tlinks)
+		textpass.TpPackText(boxes, kids, nodes, t, rows, lens, imgs, model, faces, tc, tdata, tstat, lines, heights, texts, runs, uni, atomics, tlinks, cursorState)
 	}
 	// D1633 (B21 ST4): THE TEXT CACHE IS DONE WITH once the rounds settle
 	// and its records are packed: nothing below reads a record, a taint,
@@ -3910,12 +3950,33 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		if (nbox >= 0) && (nbox < port.CellsLen(out)) {
 			var nedge int32 = port.CellsAt(out, nbox)
 			var fc int32 = 0
+			// D1954: the page contexts' resets, which the rounds read only
+			// for a window's own notes: a window with none still carries
+			// a reset its pages make (`@page :first { counter-reset:
+			// footnote 17 }` before the first call) to the next.
+			if port.CellsLen(fresets) == 0 {
+				margin.MgFootnoteResets(cpg, cdt, cdx, cdb, pview, port.CellsLen(pagefrags), round.RdProjectionProgression(brk, broot, mode, dir), fresets)
+			}
 			pageref.XpFootnoteCarry(nodes, text, notes, fcalled, fresets, cursorState, 97, own, nedge, fexit)
 			for fc < 5 {
 				var fv int32 = port.CellsAt(fexit, fc)
 				cursorStateV[102+fc] = fv
 				fc += 1
 			}
+		}
+		// D1954: and the numbers of the notes the next window's
+		// predecessor holds, which it lays out again without them.
+		var pbox int32 = pull.PlNextPredBox(cursorState, boxes)
+		var pels *port.Cells = port.NewCells()
+		if pbox == -2 {
+			pull.PlNotesOut(cursorState, pels, fvals, 1)
+		} else {
+			if (pbox >= 0) && (nbox >= 0) {
+				var plo int32 = boxtree.BxRank(boxes, pbox)
+				var phi int32 = boxtree.BxRank(boxes, nbox)
+				pjNotesOwners(boxes, notes, plo, phi, pels)
+			}
+			pull.PlNotesOut(cursorState, pels, fvals, 0)
 		}
 		// EW7 (a) (D1899): the named strings' exit values at the window's
 		// last committed page, which enter the next window (`mg-carry-out`).

@@ -5767,6 +5767,7 @@ internal static class Textpass {
         Port.Cells boxOrder = Port.NewCells();
         int cursor = -2;
         int previous = -1;
+        int walked = -1;
         Port.Cells lifted = Port.NewCells();
         Port.Cells lout = Port.NewCells();
         Port.Cells lat = Port.NewCells();
@@ -5981,11 +5982,20 @@ internal static class Textpass {
             }
             // D1818. The reverse walk reaches the first row after all
             // its cell text, before the repeated frame and outer text.
+            // D1954: a block window's cut is the walk's step past its
+            // first unit's box (cell 13 below -1, `pl-unit-prepare`): the
+            // box before it by rank is no cut once the walk takes the
+            // boxes' tree order (`box-order`), which reaches it first.
             if (Port.CellsLen(cursorState) > 0) {
-                if (b == Port.CellsAt(cursorState, 13)) {
+                int c13 = Port.CellsAt(cursorState, 13);
+                if (b == c13) {
+                    Port.CellsSet(cursorState, 14, Port.CellsLen(uni));
+                }
+                if ((c13 < -1) && (walked == (-2 - c13))) {
                     Port.CellsSet(cursorState, 14, Port.CellsLen(uni));
                 }
             }
+            walked = b;
             if (previous >= 0) {
                 TpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, lastBase, owidths, lens, sizes, up, root, previous);
             }
@@ -6372,9 +6382,12 @@ internal static class Textpass {
     public static int TpTextPassFinal(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells heights, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells atomics, Port.Cells intr, Port.Cells bands, Port.Cells auto, Port.Cells links, Port.Cells tc, Port.Cells tdata, Port.Cells tdirty, Port.Cells tsnap, Port.Cells tstat, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells lmemo, Port.Cells pd, Port.Cells wc, int broot, int inline, int dir, int root, int stream, Port.Cells packed, Port.Cells cursorState) {
         return TpTextPassLift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, 1, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), 1, 0, 0, stream, packed, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), cursorState);
     }
-    public static int TpPackText(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells imgs, Port.Cells model, byte[][] faces, Port.Cells tc, Port.Cells tdata, Port.Cells tstat, Port.Cells lns, Port.Cells heights, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells atomics, Port.Cells links) {
+    public static int TpPackText(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells imgs, Port.Cells model, byte[][] faces, Port.Cells tc, Port.Cells tdata, Port.Cells tstat, Port.Cells lns, Port.Cells heights, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells atomics, Port.Cells links, Port.Cells cursorState) {
         // The settled round's cached paint rows in their usual text-pass
         // order. Ordinary pagination has used only cached line geometry.
+        // D1954: and, as the walk does, where a window's body pairs end
+        // (cell 14, past its first unit's box, cell 13): EW5's merge reads
+        // them, and a packed window kept none.
         Port.CellsDrop(lns, 0);
         Port.CellsDrop(heights, 0);
         Port.CellsDrop(texts, 0);
@@ -6416,10 +6429,25 @@ internal static class Textpass {
             if (Port.CellsLen(order) == n) {
                 b = Port.CellsAt(order, (n - 1) - i);
             }
+            if (Port.CellsLen(cursorState) > 0) {
+                if (b == Port.CellsAt(cursorState, 13)) {
+                    Port.CellsSet(cursorState, 14, Port.CellsLen(uni));
+                }
+            }
             if (TcAt(tc, b, TcValid()) == 1) {
                 TcReplay(tc, tdata, scratchStats, b, heights, runs, uni, atomics, links, texts, lns, intr, lastBase, rects);
             }
+            if (Port.CellsLen(cursorState) > 0) {
+                if (b == (-2 - Port.CellsAt(cursorState, 13))) {
+                    Port.CellsSet(cursorState, 14, Port.CellsLen(uni));
+                }
+            }
             i -= 1;
+        }
+        if (Port.CellsLen(cursorState) > 0) {
+            if (Port.CellsAt(cursorState, 13) == -1) {
+                Port.CellsSet(cursorState, 14, Port.CellsLen(uni));
+            }
         }
         if (imageInline == 1) {
             Inlinerect.IrImageFinish(rects, boxes, nodes, t, rows, lens, model, tstat);

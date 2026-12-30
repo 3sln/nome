@@ -67,7 +67,7 @@
             [nome.round :refer [rd-place-links rd-place-link-rows rd-link-stride rd-anchor-places rd-fp-at rd-fp-page rd-fp-block rd-first-placement]]
             [nome.link :refer [lk-flip lk-clip lk-clip-bleed lk-goto lk-uri lk-widget]]
             [nome.url :refer [clean parse field serialize uf-valid]]
-            [nome.textpass :refer [tp-plain-index tp-plain-index-of tp-plain-val tp-uni-key]]
+            [nome.textpass :refer [tp-plain-index tp-plain-index-of tp-plain-val tp-uni-key tp-uni-slot]]
             [nome.emitloop :refer [ep-held-mode ep-page-bg-keys ep-page-bg-images ep-tagged-page-tape ep-lower-page ep-pages ep-pages-fields ep-pages-colour ep-pages-file ep-one-up ep-copy ep-font-inputs ep-font-records ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
             [nome.footpayload :refer [fpd-links fpd-anchor]]
             [nome.pagectx :refer [pcx-page-sheet pcx-geo-area-left pcx-geo-area-top pcx-geo-box-width pcx-geo-box-height
@@ -1424,6 +1424,14 @@
 (defn ^:pub ^I32 ef-plain-check [^Cells notes ^Cells sim]
   (comment "At the last window, `sim` the whole document's map (the writer's")
   (comment "merge): 1 when a note is not the whole's verdict for its glyph.")
+  (comment "D1954: or names a glyph the map does not. Every glyph a window")
+  (comment "lays out is in some window's body pairs, the whole's map names")
+  (comment "every glyph the whole lays out, so the merge must name it too; a")
+  (comment "window that lost its body pairs (fuzz seed 5255: a walk in the")
+  (comment "boxes' tree order cut at the box before its first unit by rank)")
+  (comment "drew its own glyphs under ActualText, which the merge, naming")
+  (comment "them nowhere, also read as -2: the verdicts agreed and the bytes")
+  (comment "were not the whole render's.")
   (if (== (cells-len notes) 0) (return 0))
   (let [^Cells keys (new-cells) ^Cells vals (new-cells) ^I32 n (ef-note-size notes)
         ^:mut ^I32 i 0 ^:mut ^I32 bad 0]
@@ -1431,7 +1439,9 @@
     (while (and (< i n) (== bad 0))
       (let [^I32 k (cells-at notes (+ 1 (* i 2)))]
         (if (!= k -1)
-          (if (!= (tp-plain-val keys vals k) (cells-at notes (+ 2 (* i 2)))) (set bad 1)))
+          (let [^I32 slot (tp-uni-slot keys k)]
+            (if (or (< slot 0) (!= (cells-at keys slot) k)) (set bad 1))
+            (if (!= (tp-plain-val keys vals k) (cells-at notes (+ 2 (* i 2)))) (set bad 1))))
         (set i (+ i 1))))
     (cells-release keys) (cells-release vals)
     (return bad)))

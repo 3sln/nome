@@ -152,9 +152,13 @@
 ;; window (cell 2's page less one; 0 before the first), which a window's page
 ;; counters take at its last replayed page (`mg-page-counter-base`), and 145
 ;; the same for the next window: its value on this window's last committed
-;; page, which a commit moves down. Then D1956's: 160 the digest (plus one) of
-;; the named strings and running elements a byte-row window's document assigns
-;; (`mg-rows-carried`), the first window's, 0 until one is taken.
+;; page, which a commit moves down. Then D1954's: 146 how many notes the
+;; window's carried predecessor holds (`pl-notes-out`), 147-152 their numbers
+;; in document order, as the window before numbered them (`pl-notes-apply`);
+;; 153-159 the same for the next window, which a commit moves down. Then
+;; D1956's: 160 the digest (plus one) of the named strings and running
+;; elements a byte-row window's document assigns (`mg-rows-carried`), the
+;; first window's, 0 until one is taken.
 (defn ^I32 pl-head [] (return 161))
 (defn ^:pub ^I32 pl-open [^:mut ^Cells st]
   (cells-drop st 0)
@@ -669,6 +673,71 @@
     (if (or (< r 0) (>= r (cells-len ub))) (return -1))
     (return (cells-at ub r))))
 
+(defn ^:pub ^I32 pl-next-pred-box [^Cells st ^Cells boxes]
+  (comment "D1954: once `pl-pages` has cut a block window, the box of the unit")
+  (comment "the next window carries as its predecessor (the one before its")
+  (comment "anchor), -1 for none, -2 where that is this window's own carried")
+  (comment "predecessor.")
+  (if (or (< (cells-len st) (pl-head)) (!= (pl-kind st) 2)) (return -1))
+  (if (== (pl-last st) 1) (return -1))
+  (let [^Cells ub (new-cells) ^I32 r (cells-at st 7) ^I32 prefix (cells-at st 4)]
+    (if (== (pl-unit-boxes st boxes ub) 0) (return -1))
+    (if (or (< r 1) (>= r (cells-len ub))) (return -1))
+    (if (< (- r 1) prefix) (return -2))
+    (return (cells-at ub (- r 1)))))
+
+;; D1954: A CARRIED PREDECESSOR'S NOTES SHOW THE WHOLE'S NUMBERS. A block
+;; window lays its predecessor out again with the predecessor's notes dropped
+;; (`pj-notes-from`), and where the calls are page references (a page
+;; context's `counter-reset: footnote`, D1925) nothing numbers them: they
+;; showed the counter carried in, the last number called before the anchor
+;; (D1933), and a predecessor with two notes showed it twice. Their glyph
+;; pairs are the window's body's, so the merge took a digit's first use from
+;; the wrong call (seed 21135: ToUnicode's `0` out of place). The window
+;; before numbered them as its own; it hands the numbers on (`pl-notes-out`,
+;; at most `pl-notes-max`) and this window gives each dropped note its own
+;; (`pl-notes-apply`). Where the count handed on is not the dropped notes'
+;; (more than `pl-notes-max`, a predecessor of two units), the carried value
+;; stays, D1933's rule.
+(defn ^:pub ^I32 pl-notes-max [] (return 6))
+
+(defn ^:pub ^I32 pl-notes-apply [^Cells st ^Cells dropped ^:mut ^Cells fvals]
+  (comment "`dropped`: the dropped notes' elements in document order, `fvals`")
+  (comment "a number a node. Answers how many took the number handed on.")
+  (if (< (cells-len st) (pl-head)) (return 0))
+  (if (or (== (cells-len dropped) 0) (== (cells-len fvals) 0)) (return 0))
+  (let [^I32 n (cells-at st 146) ^:mut ^I32 j 0]
+    (if (!= n (cells-len dropped)) (return 0))
+    (while (< j n)
+      (let [^I32 el (cells-at dropped j)]
+        (if (and (>= el 0) (< el (cells-len fvals)))
+          (let [^I32 v (cells-at st (+ 147 j))] (cells-set fvals el v)))
+        (set j (+ j 1))))
+    (return n)))
+
+(defn ^:pub ^I32 pl-notes-out [^:mut ^Cells st ^Cells els ^Cells fvals ^I32 own]
+  (comment "The next window's predecessor's notes (`els`, their elements in")
+  (comment "document order) numbered by `fvals`, or with `own` 1 this window's")
+  (comment "own carried ones again.")
+  (if (< (cells-len st) (pl-head)) (return 0))
+  (if (== own 1)
+    (let [^:mut ^I32 k 146]
+      (while (< k 153)
+        (let [^I32 v (cells-at st k)] (cells-set st (+ k 7) v) (set k (+ k 1))))
+      (return 0)))
+  (let [^:mut ^I32 c 153]
+    (while (< c 160) (do (cells-set st c 0) (set c (+ c 1)))))
+  (if (== (cells-len fvals) 0) (return 0))
+  (let [^I32 n (cells-len els) ^:mut ^I32 j 0]
+    (if (> n (pl-notes-max)) (do (cells-set st 153 -1) (return 0)))
+    (cells-set st 153 n)
+    (while (< j n)
+      (let [^I32 el (cells-at els j) ^:mut ^I32 v 0]
+        (if (and (>= el 0) (< el (cells-len fvals))) (set v (cells-at fvals el)))
+        (cells-set st (+ 154 j) v)
+        (set j (+ j 1))))
+    (return n)))
+
 (defn ^:pub ^I32 pl-watched [^Cells st ^Cells boxes]
   (comment "The box whose break token the flow watches for pages that start")
   (comment "inside a unit (`splits`): the one table's grid for rows, and for a")
@@ -1024,11 +1093,14 @@
   (comment "truncates its start margins as the whole render's unforced break")
   (comment "did (css-break-3 5.2); the text pass's reverse walk marks the")
   (comment "window's body glyphs once it has passed the first unit's box (the")
-  (comment "generator's cell 13).")
+  (comment "generator's cell 13, below -1 for a block window: D1954).")
   (let [^Cells ub (new-cells) ^I32 prefix (cells-at st 4)]
     (if (== (pl-unit-boxes st boxes ub) 0) (return (pl-unit-shape)))
-    (let [^I32 r0 (bx-rank boxes (cells-at ub 0))]
-      (if (> r0 0) (cells-set st 13 (bx-ranked boxes (- r0 1))) (cells-set st 13 -1)))
+    (comment "D1954: the walk's step past the first unit's box, whatever the")
+    (comment "walk's order (`tp-text-pass-lift`, `tp-pack-text`): in the walk")
+    (comment "by rank the step to the box before it, as before; in the boxes'")
+    (comment "tree order that box can come first (a white-space leaf).")
+    (cells-set st 13 (- -2 (cells-at ub 0)))
     (if (> prefix 0)
       (let [^I32 live (cells-at ub prefix) ^:mut ^I32 value (bk-resume)]
         (if (!= (bx-at boxes live (bf-outer)) (ot-block)) (return (pl-unit-shape)))
@@ -1471,6 +1543,10 @@
       (let [^:mut ^I32 kc 97]
         (while (< kc 102)
           (let [^I32 cv (cells-at st (+ kc 5))] (cells-set st kc cv) (set kc (+ kc 1)))))
+      (comment "D1954: and the numbers of the notes its predecessor holds.")
+      (let [^:mut ^I32 kn 146]
+        (while (< kn 153)
+          (let [^I32 nv (cells-at st (+ kn 7))] (cells-set st kn nv) (set kn (+ kn 1)))))
       (cells-set st 4 carried)
       (cells-set st 9 rate)
       (let [^I32 wp2 (pl-window st) ^I32 replay (cells-at st 27) ^I32 spare (pl-unit-spare st)]

@@ -1824,6 +1824,14 @@ func EfPlainCheck(notes *port.Cells, sim *port.Cells) int32 {
 	notesV := notes.V
 	// At the last window, `sim` the whole document's map (the writer's
 	// merge): 1 when a note is not the whole's verdict for its glyph.
+	// D1954: or names a glyph the map does not. Every glyph a window
+	// lays out is in some window's body pairs, the whole's map names
+	// every glyph the whole lays out, so the merge must name it too; a
+	// window that lost its body pairs (fuzz seed 5255: a walk in the
+	// boxes' tree order cut at the box before its first unit by rank)
+	// drew its own glyphs under ActualText, which the merge, naming
+	// them nowhere, also read as -2: the verdicts agreed and the bytes
+	// were not the whole render's.
 	if int32(len(notesV)) == 0 {
 		return 0
 	}
@@ -1836,6 +1844,10 @@ func EfPlainCheck(notes *port.Cells, sim *port.Cells) int32 {
 	for (i < n) && (bad == 0) {
 		var k int32 = notesV[1+(i*2)]
 		if k != -1 {
+			var slot int32 = textpass.TpUniSlot(keys, k)
+			if (slot < 0) || (port.CellsAt(keys, slot) != k) {
+				bad = 1
+			}
 			if textpass.TpPlainVal(keys, vals, k) != notesV[2+(i*2)] {
 				bad = 1
 			}

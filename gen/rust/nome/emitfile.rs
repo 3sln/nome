@@ -1737,6 +1737,14 @@ pub fn ef_plain_note(mut notes: &mut crate::port::Cells, wplain: &mut crate::por
 pub fn ef_plain_check(notes: &mut crate::port::Cells, sim: &mut crate::port::Cells) -> i32 {
     // At the last window, `sim` the whole document's map (the writer's
     // merge): 1 when a note is not the whole's verdict for its glyph.
+    // D1954: or names a glyph the map does not. Every glyph a window
+    // lays out is in some window's body pairs, the whole's map names
+    // every glyph the whole lays out, so the merge must name it too; a
+    // window that lost its body pairs (fuzz seed 5255: a walk in the
+    // boxes' tree order cut at the box before its first unit by rank)
+    // drew its own glyphs under ActualText, which the merge, naming
+    // them nowhere, also read as -2: the verdicts agreed and the bytes
+    // were not the whole render's.
     if crate::port::cells_len(notes) == 0 {
         return 0;
     }
@@ -1749,6 +1757,10 @@ pub fn ef_plain_check(notes: &mut crate::port::Cells, sim: &mut crate::port::Cel
     while (i < n) && (bad == 0) {
         let k: i32 = crate::port::cells_at(notes, 1 + (i * 2));
         if k != -1 {
+            let slot: i32 = tp_uni_slot(keys, k);
+            if (slot < 0) || (crate::port::cells_at(keys, slot) != k) {
+                bad = 1;
+            }
             if tp_plain_val(keys, vals, k) != crate::port::cells_at(notes, 2 + (i * 2)) {
                 bad = 1;
             }

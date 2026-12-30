@@ -901,6 +901,100 @@ internal static class Pull {
         }
         return Port.CellsAt(ub, r);
     }
+    public static int PlNextPredBox(Port.Cells st, Port.Cells boxes) {
+        // D1954: once `pl-pages` has cut a block window, the box of the unit
+        // the next window carries as its predecessor (the one before its
+        // anchor), -1 for none, -2 where that is this window's own carried
+        // predecessor.
+        if ((Port.CellsLen(st) < PlHead()) || (PlKind(st) != 2)) {
+            return -1;
+        }
+        if (PlLast(st) == 1) {
+            return -1;
+        }
+        Port.Cells ub = Port.NewCells();
+        int r = Port.CellsAt(st, 7);
+        int prefix = Port.CellsAt(st, 4);
+        if (PlUnitBoxes(st, boxes, ub) == 0) {
+            return -1;
+        }
+        if ((r < 1) || (r >= Port.CellsLen(ub))) {
+            return -1;
+        }
+        if ((r - 1) < prefix) {
+            return -2;
+        }
+        return Port.CellsAt(ub, r - 1);
+    }
+    public static int PlNotesMax() {
+        return 6;
+    }
+    public static int PlNotesApply(Port.Cells st, Port.Cells dropped, Port.Cells fvals) {
+        // `dropped`: the dropped notes' elements in document order, `fvals`
+        // a number a node. Answers how many took the number handed on.
+        if (Port.CellsLen(st) < PlHead()) {
+            return 0;
+        }
+        if ((Port.CellsLen(dropped) == 0) || (Port.CellsLen(fvals) == 0)) {
+            return 0;
+        }
+        int n = Port.CellsAt(st, 146);
+        int j = 0;
+        if (n != Port.CellsLen(dropped)) {
+            return 0;
+        }
+        while (j < n) {
+            int el = Port.CellsAt(dropped, j);
+            if ((el >= 0) && (el < Port.CellsLen(fvals))) {
+                int v = Port.CellsAt(st, 147 + j);
+                Port.CellsSet(fvals, el, v);
+            }
+            j += 1;
+        }
+        return n;
+    }
+    public static int PlNotesOut(Port.Cells st, Port.Cells els, Port.Cells fvals, int own) {
+        // The next window's predecessor's notes (`els`, their elements in
+        // document order) numbered by `fvals`, or with `own` 1 this window's
+        // own carried ones again.
+        if (Port.CellsLen(st) < PlHead()) {
+            return 0;
+        }
+        if (own == 1) {
+            int k = 146;
+            while (k < 153) {
+                int v = Port.CellsAt(st, k);
+                Port.CellsSet(st, k + 7, v);
+                k += 1;
+            }
+            return 0;
+        }
+        int c = 153;
+        while (c < 160) {
+            Port.CellsSet(st, c, 0);
+            c += 1;
+        }
+        if (Port.CellsLen(fvals) == 0) {
+            return 0;
+        }
+        int n = Port.CellsLen(els);
+        int j = 0;
+        if (n > PlNotesMax()) {
+            Port.CellsSet(st, 153, -1);
+            return 0;
+        }
+        Port.CellsSet(st, 153, n);
+        while (j < n) {
+            int el = Port.CellsAt(els, j);
+            int v = 0;
+            if ((el >= 0) && (el < Port.CellsLen(fvals))) {
+                v = Port.CellsAt(fvals, el);
+            }
+            Port.CellsSet(st, 154 + j, v);
+            j += 1;
+        }
+        return n;
+    }
     public static int PlWatched(Port.Cells st, Port.Cells boxes) {
         // The box whose break token the flow watches for pages that start
         // inside a unit (`splits`): the one table's grid for rows, and for a
@@ -1314,18 +1408,17 @@ internal static class Pull {
         // truncates its start margins as the whole render's unforced break
         // did (css-break-3 5.2); the text pass's reverse walk marks the
         // window's body glyphs once it has passed the first unit's box (the
-        // generator's cell 13).
+        // generator's cell 13, below -1 for a block window: D1954).
         Port.Cells ub = Port.NewCells();
         int prefix = Port.CellsAt(st, 4);
         if (PlUnitBoxes(st, boxes, ub) == 0) {
             return PlUnitShape();
         }
-        int r0 = Boxtree.BxRank(boxes, Port.CellsAt(ub, 0));
-        if (r0 > 0) {
-            Port.CellsSet(st, 13, Boxtree.BxRanked(boxes, r0 - 1));
-        } else {
-            Port.CellsSet(st, 13, -1);
-        }
+        // D1954: the walk's step past the first unit's box, whatever the
+        // walk's order (`tp-text-pass-lift`, `tp-pack-text`): in the walk
+        // by rank the step to the box before it, as before; in the boxes'
+        // tree order that box can come first (a white-space leaf).
+        Port.CellsSet(st, 13, -2 - Port.CellsAt(ub, 0));
         if (prefix > 0) {
             int live = Port.CellsAt(ub, prefix);
             int value = Breaks.BkResume();
@@ -1977,6 +2070,13 @@ internal static class Pull {
             int cv = Port.CellsAt(st, kc + 5);
             Port.CellsSet(st, kc, cv);
             kc += 1;
+        }
+        // D1954: and the numbers of the notes its predecessor holds.
+        int kn = 146;
+        while (kn < 153) {
+            int nv = Port.CellsAt(st, kn + 7);
+            Port.CellsSet(st, kn, nv);
+            kn += 1;
         }
         Port.CellsSet(st, 4, carried);
         Port.CellsSet(st, 9, rate);

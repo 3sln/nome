@@ -227,6 +227,27 @@ public static class Ewlooptest {
         Port.AssertEq(Emitfile.EfPlainCheck(Port.NewCells(), wrong), 0, "no notes, nothing to check");
     }
     [Xunit.Fact]
+    public static void TestAGlyphTheMergeDoesNotNameFailsTheCheck() {
+        Port.Cells st = Port.NewCells();
+        Port.Cells notes = Port.NewCells();
+        Port.Cells none = Port.NewCells();
+        Port.Cells a = Port.NewCells();
+        Port.Cells same = Port.NewCells();
+        Port.Cells lost = Port.NewCells();
+        Cursor(st, 0, 2, 2);
+        Pull.PlSetPlain(st, -1);
+        Pair(a, 5, 67);
+        Pair(a, 5, 68);
+        Pair(a, 7, 98);
+        Emitfile.EfPlainNote(notes, none, a, st);
+        Pair(same, 7, 98);
+        Pair(same, 5, 67);
+        Pair(same, 5, 68);
+        Port.AssertEq(Emitfile.EfPlainCheck(notes, same), 0, "the merge names glyph 5 as a run, as the window read it");
+        Pair(lost, 7, 98);
+        Port.AssertEq(Emitfile.EfPlainCheck(notes, lost), 1, "glyph 5 read as none by the window and named by no window");
+    }
+    [Xunit.Fact]
     public static void TestTheNotesGrowAndKeepEveryEntry() {
         Port.Cells notes = Port.NewCells();
         int i = 0;

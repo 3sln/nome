@@ -245,6 +245,27 @@ fn test_the_last_window_checks_every_note_against_the_whole() {
     crate::port::assert_eq(ef_plain_check(&mut crate::port::Cells::new(), wrong), 0, "no notes, nothing to check");
 }
 #[test]
+fn test_a_glyph_the_merge_does_not_name_fails_the_check() {
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let notes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let a: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let same: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lost: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    cursor(st, 0, 2, 2);
+    pl_set_plain(st, -1);
+    pair(a, 5, 67);
+    pair(a, 5, 68);
+    pair(a, 7, 98);
+    ef_plain_note(notes, none, a, st);
+    pair(same, 7, 98);
+    pair(same, 5, 67);
+    pair(same, 5, 68);
+    crate::port::assert_eq(ef_plain_check(notes, same), 0, "the merge names glyph 5 as a run, as the window read it");
+    pair(lost, 7, 98);
+    crate::port::assert_eq(ef_plain_check(notes, lost), 1, "glyph 5 read as none by the window and named by no window");
+}
+#[test]
 fn test_the_notes_grow_and_keep_every_entry() {
     let notes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;

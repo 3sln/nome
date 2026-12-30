@@ -6228,6 +6228,7 @@ func TpTextPassLift(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attr
 	var boxOrder *port.Cells = port.NewCells()
 	var cursor int32 = -2
 	var previous int32 = -1
+	var walked int32 = -1
 	var lifted *port.Cells = port.NewCells()
 	var lout *port.Cells = port.NewCells()
 	var lat *port.Cells = port.NewCells()
@@ -6442,11 +6443,20 @@ func TpTextPassLift(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attr
 		}
 		// D1818. The reverse walk reaches the first row after all
 		// its cell text, before the repeated frame and outer text.
+		// D1954: a block window's cut is the walk's step past its
+		// first unit's box (cell 13 below -1, `pl-unit-prepare`): the
+		// box before it by rank is no cut once the walk takes the
+		// boxes' tree order (`box-order`), which reaches it first.
 		if int32(len(cursorStateV)) > 0 {
-			if b == cursorStateV[13] {
+			var c13 int32 = cursorStateV[13]
+			if b == c13 {
+				cursorStateV[14] = port.CellsLen(uni)
+			}
+			if (c13 < -1) && (walked == (-2 - c13)) {
 				cursorStateV[14] = port.CellsLen(uni)
 			}
 		}
+		walked = b
 		if previous >= 0 {
 			TpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, lastBase, owidths, lens, sizes, up, root, previous)
 		}
@@ -6858,9 +6868,13 @@ func TpTextPassFinal(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, att
 	return TpTextPassLift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, 1, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1, 0, 0, stream, packed, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), cursorState)
 }
 
-func TpPackText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, imgs *port.Cells, model *port.Cells, faces [][]byte, tc *port.Cells, tdata *port.Cells, tstat *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, links *port.Cells) int32 {
+func TpPackText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, imgs *port.Cells, model *port.Cells, faces [][]byte, tc *port.Cells, tdata *port.Cells, tstat *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, links *port.Cells, cursorState *port.Cells) int32 {
+	cursorStateV := cursorState.V
 	// The settled round's cached paint rows in their usual text-pass
 	// order. Ordinary pagination has used only cached line geometry.
+	// D1954: and, as the walk does, where a window's body pairs end
+	// (cell 14, past its first unit's box, cell 13): EW5's merge reads
+	// them, and a packed window kept none.
 	port.CellsDrop(lns, 0)
 	port.CellsDrop(heights, 0)
 	port.CellsDrop(texts, 0)
@@ -6902,10 +6916,25 @@ func TpPackText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte
 		if port.CellsLen(order) == n {
 			b = port.CellsAt(order, (n-1)-i)
 		}
+		if int32(len(cursorStateV)) > 0 {
+			if b == cursorStateV[13] {
+				cursorStateV[14] = port.CellsLen(uni)
+			}
+		}
 		if TcAt(tc, b, TcValid()) == 1 {
 			TcReplay(tc, tdata, scratchStats, b, heights, runs, uni, atomics, links, texts, lns, intr, lastBase, rects)
 		}
+		if int32(len(cursorStateV)) > 0 {
+			if b == (-2 - cursorStateV[13]) {
+				cursorStateV[14] = port.CellsLen(uni)
+			}
+		}
 		i -= 1
+	}
+	if int32(len(cursorStateV)) > 0 {
+		if cursorStateV[13] == -1 {
+			cursorStateV[14] = port.CellsLen(uni)
+		}
 	}
 	if imageInline == 1 {
 		inlinerect.IrImageFinish(rects, boxes, nodes, t, rows, lens, model, tstat)

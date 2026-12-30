@@ -901,6 +901,100 @@ final class Pull {
         }
         return Port.cellsAt(ub, r);
     }
+    public static int plNextPredBox(Port.Cells st, Port.Cells boxes) {
+        // D1954: once `pl-pages` has cut a block window, the box of the unit
+        // the next window carries as its predecessor (the one before its
+        // anchor), -1 for none, -2 where that is this window's own carried
+        // predecessor.
+        if ((Port.cellsLen(st) < plHead()) || (plKind(st) != 2)) {
+            return -1;
+        }
+        if (plLast(st) == 1) {
+            return -1;
+        }
+        Port.Cells ub = Port.newCells();
+        int r = Port.cellsAt(st, 7);
+        int prefix = Port.cellsAt(st, 4);
+        if (plUnitBoxes(st, boxes, ub) == 0) {
+            return -1;
+        }
+        if ((r < 1) || (r >= Port.cellsLen(ub))) {
+            return -1;
+        }
+        if ((r - 1) < prefix) {
+            return -2;
+        }
+        return Port.cellsAt(ub, r - 1);
+    }
+    public static int plNotesMax() {
+        return 6;
+    }
+    public static int plNotesApply(Port.Cells st, Port.Cells dropped, Port.Cells fvals) {
+        // `dropped`: the dropped notes' elements in document order, `fvals`
+        // a number a node. Answers how many took the number handed on.
+        if (Port.cellsLen(st) < plHead()) {
+            return 0;
+        }
+        if ((Port.cellsLen(dropped) == 0) || (Port.cellsLen(fvals) == 0)) {
+            return 0;
+        }
+        int n = Port.cellsAt(st, 146);
+        int j = 0;
+        if (n != Port.cellsLen(dropped)) {
+            return 0;
+        }
+        while (j < n) {
+            int el = Port.cellsAt(dropped, j);
+            if ((el >= 0) && (el < Port.cellsLen(fvals))) {
+                int v = Port.cellsAt(st, 147 + j);
+                Port.cellsSet(fvals, el, v);
+            }
+            j += 1;
+        }
+        return n;
+    }
+    public static int plNotesOut(Port.Cells st, Port.Cells els, Port.Cells fvals, int own) {
+        // The next window's predecessor's notes (`els`, their elements in
+        // document order) numbered by `fvals`, or with `own` 1 this window's
+        // own carried ones again.
+        if (Port.cellsLen(st) < plHead()) {
+            return 0;
+        }
+        if (own == 1) {
+            int k = 146;
+            while (k < 153) {
+                int v = Port.cellsAt(st, k);
+                Port.cellsSet(st, k + 7, v);
+                k += 1;
+            }
+            return 0;
+        }
+        int c = 153;
+        while (c < 160) {
+            Port.cellsSet(st, c, 0);
+            c += 1;
+        }
+        if (Port.cellsLen(fvals) == 0) {
+            return 0;
+        }
+        int n = Port.cellsLen(els);
+        int j = 0;
+        if (n > plNotesMax()) {
+            Port.cellsSet(st, 153, -1);
+            return 0;
+        }
+        Port.cellsSet(st, 153, n);
+        while (j < n) {
+            int el = Port.cellsAt(els, j);
+            int v = 0;
+            if ((el >= 0) && (el < Port.cellsLen(fvals))) {
+                v = Port.cellsAt(fvals, el);
+            }
+            Port.cellsSet(st, 154 + j, v);
+            j += 1;
+        }
+        return n;
+    }
     public static int plWatched(Port.Cells st, Port.Cells boxes) {
         // The box whose break token the flow watches for pages that start
         // inside a unit (`splits`): the one table's grid for rows, and for a
@@ -1314,18 +1408,17 @@ final class Pull {
         // truncates its start margins as the whole render's unforced break
         // did (css-break-3 5.2); the text pass's reverse walk marks the
         // window's body glyphs once it has passed the first unit's box (the
-        // generator's cell 13).
+        // generator's cell 13, below -1 for a block window: D1954).
         Port.Cells ub = Port.newCells();
         int prefix = Port.cellsAt(st, 4);
         if (plUnitBoxes(st, boxes, ub) == 0) {
             return plUnitShape();
         }
-        int r0 = Boxtree.bxRank(boxes, Port.cellsAt(ub, 0));
-        if (r0 > 0) {
-            Port.cellsSet(st, 13, Boxtree.bxRanked(boxes, r0 - 1));
-        } else {
-            Port.cellsSet(st, 13, -1);
-        }
+        // D1954: the walk's step past the first unit's box, whatever the
+        // walk's order (`tp-text-pass-lift`, `tp-pack-text`): in the walk
+        // by rank the step to the box before it, as before; in the boxes'
+        // tree order that box can come first (a white-space leaf).
+        Port.cellsSet(st, 13, -2 - Port.cellsAt(ub, 0));
         if (prefix > 0) {
             int live = Port.cellsAt(ub, prefix);
             int value = Breaks.bkResume();
@@ -1977,6 +2070,13 @@ final class Pull {
             int cv = Port.cellsAt(st, kc + 5);
             Port.cellsSet(st, kc, cv);
             kc += 1;
+        }
+        // D1954: and the numbers of the notes its predecessor holds.
+        int kn = 146;
+        while (kn < 153) {
+            int nv = Port.cellsAt(st, kn + 7);
+            Port.cellsSet(st, kn, nv);
+            kn += 1;
         }
         Port.cellsSet(st, 4, carried);
         Port.cellsSet(st, 9, rate);

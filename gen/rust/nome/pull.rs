@@ -911,6 +911,100 @@ pub fn pl_next_anchor_box(st: &mut crate::port::Cells, boxes: &mut crate::port::
     }
     return crate::port::cells_at(ub, r);
 }
+pub fn pl_next_pred_box(st: &mut crate::port::Cells, boxes: &mut crate::port::Cells) -> i32 {
+    // D1954: once `pl-pages` has cut a block window, the box of the unit
+    // the next window carries as its predecessor (the one before its
+    // anchor), -1 for none, -2 where that is this window's own carried
+    // predecessor.
+    if (crate::port::cells_len(st) < pl_head()) || (pl_kind(st) != 2) {
+        return -1;
+    }
+    if pl_last(st) == 1 {
+        return -1;
+    }
+    let ub: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let r: i32 = crate::port::cells_at(st, 7);
+    let prefix: i32 = crate::port::cells_at(st, 4);
+    if pl_unit_boxes(st, boxes, ub) == 0 {
+        return -1;
+    }
+    if (r < 1) || (r >= crate::port::cells_len(ub)) {
+        return -1;
+    }
+    if (r - 1) < prefix {
+        return -2;
+    }
+    return crate::port::cells_at(ub, r - 1);
+}
+pub fn pl_notes_max() -> i32 {
+    return 6;
+}
+pub fn pl_notes_apply(st: &mut crate::port::Cells, dropped: &mut crate::port::Cells, mut fvals: &mut crate::port::Cells) -> i32 {
+    // `dropped`: the dropped notes' elements in document order, `fvals`
+    // a number a node. Answers how many took the number handed on.
+    if crate::port::cells_len(st) < pl_head() {
+        return 0;
+    }
+    if (crate::port::cells_len(dropped) == 0) || (crate::port::cells_len(fvals) == 0) {
+        return 0;
+    }
+    let n: i32 = crate::port::cells_at(st, 146);
+    let mut j: i32 = 0;
+    if n != crate::port::cells_len(dropped) {
+        return 0;
+    }
+    while j < n {
+        let el: i32 = crate::port::cells_at(dropped, j);
+        if (el >= 0) && (el < crate::port::cells_len(fvals)) {
+            let v: i32 = crate::port::cells_at(st, 147 + j);
+            crate::port::cells_set(fvals, el, v);
+        }
+        j += 1;
+    }
+    return n;
+}
+pub fn pl_notes_out(mut st: &mut crate::port::Cells, els: &mut crate::port::Cells, fvals: &mut crate::port::Cells, own: i32) -> i32 {
+    // The next window's predecessor's notes (`els`, their elements in
+    // document order) numbered by `fvals`, or with `own` 1 this window's
+    // own carried ones again.
+    if crate::port::cells_len(st) < pl_head() {
+        return 0;
+    }
+    if own == 1 {
+        let mut k: i32 = 146;
+        while k < 153 {
+            let v: i32 = crate::port::cells_at(st, k);
+            crate::port::cells_set(st, k + 7, v);
+            k += 1;
+        }
+        return 0;
+    }
+    let mut c: i32 = 153;
+    while c < 160 {
+        crate::port::cells_set(st, c, 0);
+        c += 1;
+    }
+    if crate::port::cells_len(fvals) == 0 {
+        return 0;
+    }
+    let n: i32 = crate::port::cells_len(els);
+    let mut j: i32 = 0;
+    if n > pl_notes_max() {
+        crate::port::cells_set(st, 153, -1);
+        return 0;
+    }
+    crate::port::cells_set(st, 153, n);
+    while j < n {
+        let el: i32 = crate::port::cells_at(els, j);
+        let mut v: i32 = 0;
+        if (el >= 0) && (el < crate::port::cells_len(fvals)) {
+            v = crate::port::cells_at(fvals, el);
+        }
+        crate::port::cells_set(st, 154 + j, v);
+        j += 1;
+    }
+    return n;
+}
 pub fn pl_watched(st: &mut crate::port::Cells, boxes: &mut crate::port::Cells) -> i32 {
     // The box whose break token the flow watches for pages that start
     // inside a unit (`splits`): the one table's grid for rows, and for a
@@ -1324,18 +1418,17 @@ pub(crate) fn pl_unit_prepare(mut st: &mut crate::port::Cells, boxes: &mut crate
     // truncates its start margins as the whole render's unforced break
     // did (css-break-3 5.2); the text pass's reverse walk marks the
     // window's body glyphs once it has passed the first unit's box (the
-    // generator's cell 13).
+    // generator's cell 13, below -1 for a block window: D1954).
     let ub: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let prefix: i32 = crate::port::cells_at(st, 4);
     if pl_unit_boxes(st, boxes, ub) == 0 {
         return pl_unit_shape();
     }
-    let r0: i32 = bx_rank(boxes, crate::port::cells_at(ub, 0));
-    if r0 > 0 {
-        crate::port::cells_set(st, 13, bx_ranked(boxes, r0 - 1));
-    } else {
-        crate::port::cells_set(st, 13, -1);
-    }
+    // D1954: the walk's step past the first unit's box, whatever the
+    // walk's order (`tp-text-pass-lift`, `tp-pack-text`): in the walk
+    // by rank the step to the box before it, as before; in the boxes'
+    // tree order that box can come first (a white-space leaf).
+    crate::port::cells_set(st, 13, -2 - crate::port::cells_at(ub, 0));
     if prefix > 0 {
         let live: i32 = crate::port::cells_at(ub, prefix);
         let mut value: i32 = bk_resume();
@@ -1987,6 +2080,13 @@ pub fn pl_unit_advance(mut st: &mut crate::port::Cells, weight: i32) -> i32 {
         let cv: i32 = crate::port::cells_at(st, kc + 5);
         crate::port::cells_set(st, kc, cv);
         kc += 1;
+    }
+    // D1954: and the numbers of the notes its predecessor holds.
+    let mut kn: i32 = 146;
+    while kn < 153 {
+        let nv: i32 = crate::port::cells_at(st, kn + 7);
+        crate::port::cells_set(st, kn, nv);
+        kn += 1;
     }
     crate::port::cells_set(st, 4, carried);
     crate::port::cells_set(st, 9, rate);

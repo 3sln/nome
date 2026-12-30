@@ -5365,7 +5365,7 @@
         ^Cells bix (new-cells)
         ^Cells blist (new-cells)
         ^Cells active (new-cells) ^Cells retired (new-cells) ^:mut ^I32 streaming 0
-        ^Cells box-order (new-cells) ^:mut ^I32 cursor -2 ^:mut ^I32 previous -1
+        ^Cells box-order (new-cells) ^:mut ^I32 cursor -2 ^:mut ^I32 previous -1 ^:mut ^I32 walked -1
         ^Cells lifted (new-cells) ^Cells lout (new-cells) ^Cells lat (new-cells)
         ^:mut ^I32 cursor-active 0
         ^I32 image-inline (ir-image-needed boxes nodes t rows lens model)
@@ -5535,8 +5535,15 @@
           (if (and (>= cursor 0) (== (cells-len box-order) n)) (set b (cells-at box-order (- (- n 1) cursor))))
           (comment "D1818. The reverse walk reaches the first row after all")
           (comment "its cell text, before the repeated frame and outer text.")
+          (comment "D1954: a block window's cut is the walk's step past its")
+          (comment "first unit's box (cell 13 below -1, `pl-unit-prepare`): the")
+          (comment "box before it by rank is no cut once the walk takes the")
+          (comment "boxes' tree order (`box-order`), which reaches it first.")
           (if (> (cells-len cursor-state) 0)
-            (if (== b (cells-at cursor-state 13)) (cells-set cursor-state 14 (cells-len uni))))
+            (let [^I32 c13 (cells-at cursor-state 13)]
+              (if (== b c13) (cells-set cursor-state 14 (cells-len uni)))
+              (if (and (< c13 -1) (== walked (- -2 c13))) (cells-set cursor-state 14 (cells-len uni)))))
+          (set walked b)
           (if (>= previous 0)
             (tp-inline-block-metrics boxes kids t rows wmd facts model lns
                                      heights intr lmetrics last-base owidths lens sizes up root previous))
@@ -6039,9 +6046,12 @@
                                 ^Cells model ^Blobs faces ^Cells tc ^Cells tdata
                                 ^:mut ^Cells tstat ^:mut ^Cells lns ^:mut ^Cells heights
                                 ^:mut ^Cells texts ^:mut ^Cells runs ^:mut ^Cells uni
-                                ^:mut ^Cells atomics ^:mut ^Cells links]
+                                ^:mut ^Cells atomics ^:mut ^Cells links ^:mut ^Cells cursor-state]
   (comment "The settled round's cached paint rows in their usual text-pass")
   (comment "order. Ordinary pagination has used only cached line geometry.")
+  (comment "D1954: and, as the walk does, where a window's body pairs end")
+  (comment "(cell 14, past its first unit's box, cell 13): EW5's merge reads")
+  (comment "them, and a packed window kept none.")
   (cells-drop lns 0) (cells-drop heights 0) (cells-drop texts 0)
   (cells-drop runs 0) (cells-drop uni 0) (cells-drop atomics 0) (cells-drop links 0)
   (let [^I32 n (bx-count boxes) ^Cells order (new-cells) ^Cells scratch-stats (new-cells)
@@ -6065,10 +6075,16 @@
     (while (>= i 0)
       (let [^:mut ^I32 b (bx-ranked boxes i)]
         (if (== (cells-len order) n) (set b (cells-at order (- (- n 1) i))))
+        (if (> (cells-len cursor-state) 0)
+          (if (== b (cells-at cursor-state 13)) (cells-set cursor-state 14 (cells-len uni))))
         (if (== (tc-at tc b (tc-valid)) 1)
           (tc-replay tc tdata scratch-stats b heights runs uni atomics links
                      texts lns intr last-base rects))
+        (if (> (cells-len cursor-state) 0)
+          (if (== b (- -2 (cells-at cursor-state 13))) (cells-set cursor-state 14 (cells-len uni))))
         (set i (- i 1))))
+    (if (> (cells-len cursor-state) 0)
+      (if (== (cells-at cursor-state 13) -1) (cells-set cursor-state 14 (cells-len uni))))
     (if (== image-inline 1) (ir-image-finish rects boxes nodes t rows lens model tstat))
     (if (== has-math 1) (cells-push texts -1156010)))
   (return 0))

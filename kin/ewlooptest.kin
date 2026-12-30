@@ -227,6 +227,22 @@
     (assert-eq (ef-plain-check notes run) 1 "a run of two pairs: the whole draws it under ActualText")
     (assert-eq (ef-plain-check (new-cells) wrong) 0 "no notes, nothing to check")))
 
+;; D1954: a glyph a window laid out is in some window's body pairs, so the
+;; merge names it; a note of a glyph the merge does not name is a window
+;; whose pairs were lost (fuzz seed 5255), whose verdict and the merge's both
+;; read -2 for it.
+(deftest test-a-glyph-the-merge-does-not-name-fails-the-check
+  (let [^Cells st (new-cells) ^Cells notes (new-cells) ^Cells none (new-cells)
+        ^Cells a (new-cells) ^Cells same (new-cells) ^Cells lost (new-cells)]
+    (cursor st 0 2 2)
+    (pl-set-plain st -1)
+    (pair a 5 67) (pair a 5 68) (pair a 7 98)
+    (ef-plain-note notes none a st)
+    (pair same 7 98) (pair same 5 67) (pair same 5 68)
+    (assert-eq (ef-plain-check notes same) 0 "the merge names glyph 5 as a run, as the window read it")
+    (pair lost 7 98)
+    (assert-eq (ef-plain-check notes lost) 1 "glyph 5 read as none by the window and named by no window")))
+
 (deftest test-the-notes-grow-and-keep-every-entry
   (let [^Cells notes (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 same 0 ^:mut ^I32 other 0]
     (while (< i 100)

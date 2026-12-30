@@ -4678,6 +4678,191 @@ the inventory ([summary](data/d1952/inventory-summary.json), base
 tracked input reaches the marker's deferral or the guard. Locally `bb
 limits`, `bb unit` (1938 laws, Go, Rust, C#), `bb pagefloat` (18/18), `bb
 api-diff`.
+## 34. Footnote numbers' glyphs and the page-context reset across a cut (D1954, D1955)
+
+D1948's fuzz left two footnote causes in the parking lot (§32.4 (a) and (b)):
+52 of the second hunt's 90 failures, on production's 64-page windows too.
+Both were wrong bytes, not declines. Both are fixed; nothing new is declined.
+
+### 34.1 The windows' body pairs (D1954)
+
+The ToUnicode map and the plain-glyph verdict read the windows' glyph pairs
+merged as the writer merges them (`ef-merge-map`): each window's body pairs,
+newest first, then the pairs of the windows before not yet seen, so the
+merge is the whole render's first-use order. A window's body pairs are those
+its text pass's reverse walk gathers before it reaches the frame and the
+shell (cursor cell 14). D1818's rows set it when the walk reaches the first
+row's box, and D1897's block windows took the same rule with the box before
+the first unit by rank (cell 13, `pl-unit-prepare`).
+
+That is the walk's moment only while the walk goes by rank. A document whose
+boxes are not in tree order for the walk (an anonymous block numbered after
+an atomic inline it wraps, `tp-needs-postorder`) is walked in the boxes'
+tree order (`tp-box-postorder`), and there the box before the first unit by
+rank can come first. In seed 5255 (`--units 40 --only footnotes,headings`)
+a section holding a heading, its text and a note makes the text an anonymous
+block, and the box before the first unit is the white space between
+`div.main` and the first `section`, a leaf that walk reaches before any
+text. Every window resumed after that took cell 14 = 0: it gave the merge
+no body pairs. The glyphs only its pages drew -- the note numbers `7`, `8`,
+`9`, a heading's `4` -- were named in no ToUnicode entry, and the window,
+reading its own pairs, drew them under ActualText where the whole draws
+them plain. A window that does not walk in tree order (the first two of
+5255's) was right.
+
+The cut is now the walk's step past the first unit's box, whatever the
+walk's order: cell 13 below -1 names that box (`-2 - box`), and the walk
+(`tp-text-pass-lift`) and the packed round's replay (`tp-pack-text`, which
+kept no cut at all) set cell 14 once they have passed it. In the walk by
+rank that is the moment it was (the step past the first unit is the step to
+the box before it), so a document that walks by rank is unchanged.
+
+The carried predecessor's pairs stay in the window's body, as before. Laid
+out again with its notes dropped (`pj-notes-from`), it shows a note number
+the whole may never draw -- seed 5448 (`--units 37 --only
+footnote-area,footnotes,margins`, `@page { counter-reset: footnote }`): the
+last window's only note was its predecessor's, so no round after round 0
+ran, and round 0 numbered the dropped note with nothing carried, `0`, a
+glyph no page draws and the merge then named. Round 0 now shows the counter
+carried in for a note not among the records (`xp-footnote-values-from` at
+cell 97, as every later round does), the last number called before the
+anchor, which is what the whole draws there when the predecessor has one
+note. TRIED AND DROPPED: cutting past the first LIVE unit instead, so that
+the predecessor's pairs come only from the window before. The fixed fuzz
+set's seeds 30 and 49 and the hunt's 21732 and 21899 (tables, named pages,
+long units) then failed -- a Rust slice past the pairs' end, other bytes on
+Go -- in run 52634908709 (cancelled), so the window before's speculative
+tail is not the whole's either; with the predecessor kept all four are the
+whole render.
+
+### 34.2 The check (D1954)
+
+`ef-plain-check` (D1920) compared each window's verdict with the merge's.
+A window that lost its pairs read none for its glyphs (-2), and the merge,
+naming them nowhere, read -2 too: they agreed. Now a note of a glyph the
+merge does not name fails it as well. Every glyph a window lays out is in
+its own body pairs or its frame's, which the first window's merge holds,
+and the whole's map names every glyph the whole lays out, so the merge must
+name every noted glyph. With the cut's
+bug restored (mutant m1) seed 5255 and the new block document declines
+instead of writing other bytes. Law
+test-a-glyph-the-merge-does-not-name-fails-the-check (`kin/ewlooptest.kin`).
+
+### 34.3 The page context's reset in a window with no note (D1955)
+
+D1925 carries the footnote counter's state at the next window's anchor
+(cells 102-106: whether a note was counted, the running value, the previous
+note's document value, a reset waiting and its value), computed by
+`xp-footnote-carry` from the page contexts' resets (`mg-footnote-resets`).
+The rounds read those resets only for a window's own notes (and only with
+page-reference placeholders to rewrite), so a window with no note carried
+no reset: seed 3507's `@page :first { counter-reset: footnote 17 }` on the
+first page, whose first window holds no note, gave the next window a counter
+waiting with no reset, and its notes counted from 1 where the whole counts
+from 18. The carry now reads the window's pages' resets itself where the
+rounds did not (the same call, over the final pages).
+
+### 34.4 A carried predecessor's notes take the window before's numbers (D1954)
+
+The hunt of 34.6 found the same bytes as 34.1's on main and on the fix:
+seeds 21135, 21610 and 21767 (`--with footnotes`), each with `@page :first {
+counter-reset: footnote N }`: ToUnicode's `<0013> <0030>` (`0`) out of
+place. A block window lays its carried predecessor out again with its notes
+dropped (`pj-notes-from`), and where the calls are page references a dropped
+note shows the counter carried in (D1933, 34.1's round 0): right for a
+predecessor of one note, but a predecessor of three showed the last number
+called before the anchor three times where the whole draws three numbers,
+and those calls' glyphs are in the window's body pairs. The window before
+lays that unit out as its own and numbers it: at the carry site it now
+hands on the numbers of the notes the next window's predecessor holds
+(`pl-notes-out`, cells 153-159: a count, at most `pl-notes-max` = 6, then
+the numbers in document order; `pl-next-pred-box` names the unit, -2 where
+it is the window's own predecessor, whose numbers it hands on again), the
+commit moves them down to 146-152, and the window gives each dropped note
+its number after every numbering (`pl-notes-apply`, the dropped notes'
+elements from `pj-notes-owners`). A count not the dropped notes' (more than
+six, or a predecessor of two units) keeps the carried value, D1933's rule.
+Cells 146-159 sit below D1956's 160 (`pl-head` 161).
+
+### 34.5 Fixtures and mutants
+
+New block documents (`kin/scripts/blockdoc.py`, in `bb eagerwin --loop`'s
+list, a decline a failure):
+
+* `footnotes-glyphs`: sections with a heading before their text and notes,
+  white space before the first unit, `footnote-display: block` on every
+  second note.
+* `footnotes-carried`: `@page { counter-reset: footnote }`, a note in the
+  unit before each forced break and none in the last run of units, so the
+  last window's only note is its predecessor's.
+* `footnotes-first-late`: `@page :first { counter-reset: footnote 17 }`,
+  no note in the first 40 units and forced breaks there, so the windows
+  before the first note cut and carry with no note of their own.
+* `fuzz-21135`: fuzz seed 21135 as the fuzz minimized it (`fuzzdoc.build`,
+  202 units, footnote-area, footnotes, breaks). A hand-made document of
+  three notes before each forced break and `@page :first { counter-reset:
+  footnote 6 }` was the whole render before the fix too, so it was dropped.
+
+Mutants, each emitted with the stamp deleted in a copy of the tree and run
+through the fuzz arm on the fixtures and the repros (5255, 5448, 3507, and
+the minimized 21135, 21610, 21767). `fuzz-known.txt` lists 5255, 5448, 3507
+and 21135 as `fixed` rows (D1956's kind: the fixed run requires them to
+pass).
+
+* m1, the block window's cut at the box before the first unit by rank (the
+  old rule): `footnotes-glyphs` and seed 5255 decline at 1- and 2-page
+  windows (the check of 34.2; without it, the bytes of §32.4 (a)): RED.
+* m3, the carry not reading the resets itself: `footnotes-first-late` and
+  seed 3507 not the whole render at 1- and 2-page windows: RED.
+* m5, the check's new test removed: `bb unit` RED (the new law).
+* m7, `pl-notes-apply` off: `fuzz-21135` and the three hunt repros not the
+  whole render: RED.
+* m9, the commit not moving cells 153-159 down: the same four: RED.
+* m2, round 0 numbering a dropped note with nothing carried: RED before
+  34.4 (`footnotes-carried`, seed 5448); now a survivor, since 34.4 gives a
+  one-note predecessor its number in round 0 too. Kept for the counts 34.4
+  does not hand on.
+* m8, the notes handed on taken from every unit before the next anchor
+  rather than the predecessor's: a survivor. The count is then not the
+  dropped notes' only where the window has notes before its last unit, and
+  then the carried value stays, which is wrong only for a predecessor of
+  two notes or more: no fixture or repro is both.
+* m6, the cut before the first unit's box instead of past it: a survivor,
+  equivalent on every fixture and repro -- a unit box's own pairs are few
+  (its text is in its line boxes' paragraphs) and the window before holds
+  that unit in its range too.
+
+### 34.6 Hunts, gates, census
+
+Remote run 52656551213 (base 57754061c): engine, unit, `eagerwin --loop`
+(8 of 8 groups, the four new block documents among them), `--slice`,
+`--flows`, `--fuzz` (150 seeds: 31 windowed, no failure but the known 48;
+every `fixed` row passes, the four of this note's among them), identity,
+limits, bglazy, footnote: PASS. The inventory
+([summary](data/d1954/inventory-summary.json)): 1,915 inputs byte-identical,
+the four hosts agree. Locally `bb unit` (1,940 laws, Go, Rust, C#), `bb
+limits`, `bb api-diff`; `bb eagerwin`'s census (with this fix whole, on
+base 89f04058c) is the one in data/d1948/census.txt line for line, so the
+fix declines nothing more (census cost zero). Earlier run 52639692565 (the fix without 34.4) gave
+the hunts that found 34.4.
+
+Hunts (`eagerwin:--fuzz:--seeds:N:--from:S`, Go and Rust):
+
+* `--with footnotes` from 20000 and 21000 (449 footnote seeds of 2,000;
+  85 windowed): one failure, 20586 (`toc,floats,breaks,escape`, reason 9,
+  a resumed window misses its token: §35.6's (h), no footnote), the same on
+  57754061c. Before 34.4 the 21000 hunt failed 21135, 21610, 21767; now
+  none.
+* From 10000, 750 seeds (D1958's range; 177 windowed): only 10717, §35.8's
+  recorded flows class. D1958's twelve footnote seeds (10097, 10351 on the
+  production route; 10120, 10251, 10377, 10385, 10491, 10503, 10575, 10600,
+  10678, 10702 at 1- and 2-page windows) are each the whole render here at
+  both sizes and routed, as built locally on Go; on 57754061c every one of
+  them fails.
+* General, from 30000, 500 seeds (95 windowed): 30274 (`sides,escape`, the
+  two flows differ, D1917's class) and 30328 (`forms,rows`), both the same
+  on 89f04058c and 57754061c, neither a footnote: left for the parking lot.
+
 ## 35. What D1948's fuzz left, the production route first (D1956, D1957, D1958)
 
 The parking lot's "What D1948's fuzz leaves" (f), (g), (h), (c), (d)/(i) and
