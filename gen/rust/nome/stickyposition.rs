@@ -131,7 +131,16 @@ pub(crate) fn sp_scroll(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut cra
 pub(crate) fn sp_bound(rects: &mut crate::port::Cells, r#box: i32, axis: i32, end: i32) -> i32 {
     return crate::port::cells_at(rects, (r#box * 5) + axis + (end * 2));
 }
-pub(crate) fn sp_box(boxes: &mut crate::port::Cells, parents: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, model: &mut crate::port::Cells, rects: &mut crate::port::Cells, b: i32, width: i32, height: i32, depth: i32, mut rel: &mut crate::port::Cells, mut done: &mut crate::port::Cells) -> i32 {
+pub(crate) fn sp_port(ports: &mut crate::port::Cells, b: i32) -> i32 {
+    if (b < 0) || (b >= crate::port::cells_len(ports)) {
+        return 0;
+    }
+    if crate::port::cells_at(ports, b) == 1 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn sp_box(boxes: &mut crate::port::Cells, parents: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, model: &mut crate::port::Cells, rects: &mut crate::port::Cells, ports: &mut crate::port::Cells, b: i32, width: i32, height: i32, depth: i32, mut rel: &mut crate::port::Cells, mut done: &mut crate::port::Cells) -> i32 {
     if (b < 0) || (depth > 256) {
         return 0;
     }
@@ -140,7 +149,7 @@ pub(crate) fn sp_box(boxes: &mut crate::port::Cells, parents: &mut crate::port::
     }
     let parent: i32 = crate::port::cells_at(parents, b);
     if parent >= 0 {
-        sp_box(boxes, parents, t, rows, lens, wmd, model, rects, parent, width, height, depth + 1, rel, done);
+        sp_box(boxes, parents, t, rows, lens, wmd, model, rects, ports, parent, width, height, depth + 1, rel, done);
     }
     crate::port::cells_set(done, b, 1);
     let el: i32 = bx_at(boxes, b, bf_el());
@@ -159,7 +168,7 @@ pub(crate) fn sp_box(boxes: &mut crate::port::Cells, parents: &mut crate::port::
         cb = crate::port::cells_at(parents, cb);
     }
     while scroll >= 0 {
-        if sp_scroll(boxes, t, rows, scroll) == 1 {
+        if (sp_scroll(boxes, t, rows, scroll) == 1) || (sp_port(ports, scroll) == 1) {
             scroll = -2 - scroll;
         } else {
             scroll = crate::port::cells_at(parents, scroll);
@@ -204,8 +213,12 @@ pub(crate) fn sp_box(boxes: &mut crate::port::Cells, parents: &mut crate::port::
         }
         if scroll >= 0 {
             let shift: i32 = sp_offset(rel, parents, scroll, axis);
-            port0 = sp_bound(rects, scroll, axis, 0) + shift + sp_edge(model, boxes, wmd, scroll, bm_edges_block_start(), side0);
-            port1 = (sp_bound(rects, scroll, axis, 1) + shift) - sp_edge(model, boxes, wmd, scroll, bm_edges_block_start(), side1);
+            let mut first: i32 = bm_edges_block_start();
+            if sp_port(ports, scroll) == 1 {
+                first = bm_border_block_start();
+            }
+            port0 = sp_bound(rects, scroll, axis, 0) + shift + sp_edge(model, boxes, wmd, scroll, first, side0);
+            port1 = (sp_bound(rects, scroll, axis, 1) + shift) - sp_edge(model, boxes, wmd, scroll, first, side1);
         }
         let basis: i32 = port1 - port0;
         let inset0: i32 = sp_inset(t, rows, lens, model, b, el, side0, basis);
@@ -216,7 +229,7 @@ pub(crate) fn sp_box(boxes: &mut crate::port::Cells, parents: &mut crate::port::
     }
     return 1;
 }
-pub fn sp_resolve(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, model: &mut crate::port::Cells, frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, inline: i32, room: i32, mode: i32, mut rel: &mut crate::port::Cells) -> i32 {
+pub fn sp_resolve_ports(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, model: &mut crate::port::Cells, frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, inline: i32, room: i32, mode: i32, ports: &mut crate::port::Cells, mut rel: &mut crate::port::Cells) -> i32 {
     let count: i32 = bx_count(boxes);
     let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rects: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -278,8 +291,11 @@ pub fn sp_resolve(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     }
     b = 0;
     while b < count {
-        sp_box(boxes, parents, t, rows, lens, wmd, model, rects, b, width, height, 0, rel, done);
+        sp_box(boxes, parents, t, rows, lens, wmd, model, rects, ports, b, width, height, 0, rel, done);
         b += 1;
     }
     return 1;
+}
+pub fn sp_resolve(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, model: &mut crate::port::Cells, frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, inline: i32, room: i32, mode: i32, mut rel: &mut crate::port::Cells) -> i32 {
+    return sp_resolve_ports(boxes, kids, t, rows, lens, wmd, model, frags, placed, inline, room, mode, &mut crate::port::Cells::new(), rel);
 }

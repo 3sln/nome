@@ -13010,6 +13010,106 @@ func main() {
 					xy("", `x<span style="display:inline-block;writing-mode:vertical-lr;height:20px">ab cd</span>y`)+" | "+
 					xy("", `<div style="writing-mode:vertical-rl;height:40px"><span style="display:inline-block;writing-mode:horizontal-tb">ab</span> cd</div>`),
 				"0,19 0,66 17,49 17,66 | 0,19 0,60 29,49 29,61 29,60 | 0,19 0,60 17,49 41,61 29,60 | 0,19 0,49 24,49")
+			// D2008 (parking lot (y)): A PERCENTAGE HEIGHT IN A RUNNING
+			// ELEMENT IS OF ITS MARGIN BOX's HEIGHT where that is definite.
+			// A top or bottom box's height is its fixed dimension, the
+			// margin's (css-page-3 5.3.3), known before its content is laid
+			// out, so CSS 2.1 10.5 and 10.7 resolve a percentage `height`,
+			// `min-height` or `max-height` of its child -- the running
+			// element's clone -- against it, and the clone's own definite
+			// height down the tree. The margin pass resolved them against
+			// `auto`. Here the running element (`.h`) is `height: 50%` of
+			// the 60px box, a child `height: 100%` of that, then `z` (the
+			// body's 0,39 in a 300x60px div holding the same `.h`, so 79
+			// here); nested halves (24); a child's `min-height: 50%` and a
+			// 100px child's `max-height: 25%` (54); `border-box` with 5px
+			// padding (5,34: the child is 20px); `calc(50% + 2px)` (41); a
+			// `height: 50%` inline-block raising its line (30). On main every
+			// `.h` was its content's height: `z` at 49, after the 100px
+			// child at 149, the border-box one at 5,54.
+			wrap := func(hcss, inner string) string { return xy(`.h{`+hcss+`}`, inner) }
+			check("D2008 a percentage height in a running element is of its margin box's height (a block; nested; a descendant's min and max; border-box; calc; an inline-block)",
+				wrap(`height:50%`, `<div style="height:100%"></div>z`)+" | "+
+					wrap(`height:100%`, `<div style="height:50%"><div style="height:50%"></div>z</div>`)+" | "+
+					wrap(`height:100%`, `<div style="min-height:50%"></div><div style="height:100px;max-height:25%"></div>z`)+" | "+
+					wrap(`height:50%;padding:5px;box-sizing:border-box`, `<div style="height:100%"></div>z`)+" | "+
+					wrap(`height:calc(50% + 2px)`, `<div style="height:100%"></div>z`)+" | "+
+					wrap(`height:100%`, `x<span style="display:inline-block;height:50%;width:5px"></span>`),
+				"0,19 0,79 | 0,19 0,64 | 0,19 0,94 | 0,19 5,74 | 0,19 0,81 | 0,19 0,70")
+			// The running element's OWN `min-height` and `max-height`, seen
+			// through a bottom-aligned margin box (its content aligned as a
+			// table cell's): `min-height: 50%` of the 60px box makes `.h`
+			// 30px, so its `x` starts 30px down (39 + 40); `height: 100px;
+			// max-height: 50%` the same. On main `.h` was 12px (x at 97) and
+			// 100px (x at 49, nothing left to align).
+			bottom := `@page{@bottom-left{vertical-align:bottom}}`
+			check("D2008 a running element's own percentage min-height and max-height (a bottom-aligned margin box)",
+				xy(`.h{min-height:50%}`+bottom, `x`)+" | "+xy(`.h{height:100px;max-height:50%}`+bottom, `x`),
+				"0,19 0,79 | 0,19 0,79")
+			// A SIDE box's height is its variable dimension (5.3.2): where its
+			// `height` is `auto` the three boxes share the side by their
+			// max-content heights, so it depends on content height and 10.5
+			// makes the percentage `auto` (`z` at 9, as before); where it is
+			// specified it is definite -- 60px (`.h` 30px, `z` at 39); `50%`
+			// of the 80px side (40, `z` at 29); 100px held by `max-height:
+			// 60px`, and 10px raised by `min-height: 60px` (39 both;
+			// 5.3.2.3's ladder pins such a box at its clamp). The 100px-wide
+			// `@left-top` box is at x -100 of the page area. On main 9 in all.
+			side := func(box string) string {
+				doc := mustNome(gengine.Expand(`<style>` + fontCSS + `body{margin:0}@page{margin-left:100px;margin-top:10px;margin-bottom:10px;@left-top{content:element(h);vertical-align:top;` + box + `}}.h{position:running(h);height:50%;` + font + `}</style><div class=h><div style="height:100%"></div>z</div><p style="` + font + `">y</p>`))
+				mustNome(doc.Resolve(gengine))
+				projection, err := gengine.Project(doc, gmedium)
+				if err != nil {
+					return "error"
+				}
+				var out []string
+				for page := int32(0); page < projection.Pages(); page++ {
+					tape := port.NewCells()
+					projection.DisplayList(gengine, doc, page, tape)
+					for op := int32(0); op < port.CellsLen(tape); op = displaylist.DlNext(tape, op) {
+						if o := displaylist.DlOp(tape, op); (o == displaylist.DlGlyphs() || o == 29) && displaylist.DlGlyphCount(tape, op) > 0 {
+							out = append(out, fmt.Sprintf("%d,%d", displaylist.DlGlyphX(tape, op, 0)/64, displaylist.DlGlyphY(tape, op, 0)/64))
+						}
+					}
+				}
+				return strings.Join(out, " ")
+			}
+			check("D2008 a side margin box's height is definite where it is specified (auto; 60px; 50%; a max; a min)",
+				side("")+" | "+side("height:60px")+" | "+side("height:50%")+" | "+side("height:100px;max-height:60px")+" | "+side("height:10px;min-height:60px"),
+				"0,19 -100,9 | 0,19 -100,39 | 0,19 -100,29 | 0,19 -100,39 | 0,19 -100,39")
+			// PERCENTAGE OFFSETS against the same heights: a relative block
+			// at `top: 50%` and `bottom: 50%` in a 100% `.h` (the body's 39
+			// and -20: 79 and 19 here); an absolute box at `top: 50%` in a
+			// relative block half the 60px (`bottom: 0`, the body's 30-12+9
+			// = 27: 67). On main `a` at 49, 49 and 37: `.h` and the block
+			// were their content's height, so the offsets were nought.
+			check("D2008 percentage offsets in a running element against definite heights (relative top and bottom; an absolute box in a percentage block)",
+				wrap(`height:100%`, `<div style="position:relative;top:50%">a</div>`)+" | "+
+					wrap(`height:100%`, `<div style="position:relative;bottom:50%">a</div>`)+" | "+
+					wrap(`height:100%`, `<div style="height:50%;position:relative"><div style="position:absolute;bottom:0">a</div></div>`),
+				"0,19 0,79 | 0,19 0,19 | 0,19 0,67")
+			// D2009: A STICKY BOX IN A RUNNING ELEMENT IS OFFSET (css-position-3
+			// 3.4) as the flow's is (`sp-resolve`, D1185), against its nearest
+			// scrollport: a scroll container in the running element, else its
+			// margin box's padding box -- the copy's viewport, as the page area
+			// is the flow's (SPEC.md, running elements). The body's are the same
+			// `.h` in a 300x60px `overflow: hidden` div (its scrollport): `top:
+			// 10px` in a 100% `.h` and in a 30px block (19: 59 here); `bottom:
+			// 10px` after 55px, pulled up to the box's bottom less 10 (the
+			// body's 47; against the page area it stays at 64); `bottom: 0` in
+			// a 20px `overflow: hidden` block (17); `top: 10%` of the 60px port
+			// (15); and with the margin box's 10px top padding, the padding box
+			// (not its content box) as the port: the block at 10 already meets
+			// `top: 10px`, so it stays (59, not 69). On main a sticky box there
+			// was only a containing block: 49, 49, 104, 64, 49, 59.
+			check("D2009 a sticky box in a running element is offset against its margin box or scroll container (top; in a block; bottom; a scroll container; a percentage; the padding box)",
+				wrap(`height:100%`, `<div style="position:sticky;top:10px">a</div>`)+" | "+
+					xy("", `<div style="height:30px"><div style="position:sticky;top:10px">a</div></div>`)+" | "+
+					xy("", `<div style="height:55px"></div><div style="position:sticky;bottom:10px">a</div>`)+" | "+
+					xy("", `<div style="height:20px;overflow:hidden"><div style="height:15px"></div><div style="position:sticky;bottom:0">a</div></div>`)+" | "+
+					xy("", `<div style="height:30px"><div style="position:sticky;top:10%">a</div></div>`)+" | "+
+					xy(`@page{@bottom-left{padding-top:10px}}`, `<div style="height:30px"><div style="position:sticky;top:10px">a</div></div>`),
+				"0,19 0,59 | 0,19 0,59 | 0,19 0,87 | 0,19 0,57 | 0,19 0,55 | 0,19 0,59")
 		}
 		stack := figure("height:10px;float-reference:page;float:block-start") +
 			figure("height:20px;float-reference:page;float:top") + block("10px")

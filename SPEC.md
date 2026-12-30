@@ -4597,8 +4597,23 @@ The clone also keeps the writing mode and direction the cascade gave it where
 it stood (`wmd`, D1989), orthogonal boxes sized as in the flow's prelude
 (css-writing-modes-4 7.3, the page area as the initial containing block), and
 a `box-sizing: border-box` block size is taken to its content box as the
-flow's prelude does (`bm-resolve-blocks`, D1988); a percentage height in a
-running element still resolves against `auto`.
+flow's prelude does (`bm-resolve-blocks`, D1988). **A percentage height**
+(D2008) in a running element -- `height`, `min-height`, `max-height`, and a
+relative box's `top`/`bottom` -- resolves against the margin box's content
+height where that is definite before its content is laid out (CSS 2.1 10.5,
+10.7): always for a top or bottom box and a corner, whose height is the fixed
+dimension (css-page-3 5.3.3), and for a side box whose `height` is not `auto`
+(its specified height, clamped by its own `min-height`/`max-height`, which
+5.3.2.3's ladder keeps). An `auto`-height side box shares the side by its
+content's max-content height, so its height depends on content height and the
+percentage behaves as `auto`. A margin box's height counts as definite for its
+children once placed (a relative box whose containing block is the margin box
+itself, under an inline running element). **A sticky box** (D2009) in a running
+element is offset as the flow's (`sp-resolve`, css-position-3 3.4, the D1185
+reading), against its nearest scrollport: a scroll container inside the running
+element, else the MARGIN BOX's padding box -- the copy's viewport, the same
+rectangle a fixed box there takes as its containing block, as the page area is
+both for the flow.
 
 **The passes after the loop are per page, the state carried from page to
 page** (BG1b, D1637; the bulk-generator spike's §5 delta 7). Each pass the

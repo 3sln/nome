@@ -2824,6 +2824,49 @@ final class Margin {
         }
         return 0;
     }
+    public static int mgDefiniteBlock(Port.Cells inst, Port.Cells model, Port.Cells geo, int prog, int i, Port.Cells ins, Port.Cells out) {
+        // D2008: box `i`'s content height where it is DEFINITE before its
+        // content is laid out, the containing block a percentage `height`,
+        // `min-height` or `max-height` of its children resolves against
+        // (CSS 2.1 10.5, 10.7); `sz-auto` where it depends on its content.
+        // A top or bottom box's height, and both of a corner's, is its fixed
+        // dimension (css-page-3 5.3.3): the margin's, whatever the content,
+        // the same equality `mg-place-fixed` solves. A side box's height is
+        // its variable dimension (5.3.2), shared by the three boxes'
+        // max-content heights where it is `auto` -- it depends on content
+        // height, so 10.5 makes a percentage there `auto` -- and its
+        // specified height, held by its own `min-height` and `max-height`
+        // (5.3.2.3's ladder pins such a box at its clamp), where it is not.
+        int p = miAt(inst, i, miPage());
+        int which = miAt(inst, i, miWhich());
+        int edge = mgEdgeOf(which);
+        int b = miAt(inst, i, miBox());
+        if ((edge == 0) || ((which == 0) || (which == 4))) {
+            mgFixed(inst, model, i, mgMargin(geo, prog, p, 2, ins), 0, 0, out);
+            return Port.cellsAt(out, 1);
+        }
+        if ((edge == 2) || ((which == 8) || (which == 12))) {
+            mgFixed(inst, model, i, mgMargin(geo, prog, p, 4, ins), 0, 1, out);
+            return Port.cellsAt(out, 1);
+        }
+        int avail = (mgGeo(geo, prog, p, 1) - mgMargin(geo, prog, p, 2, ins)) - mgMargin(geo, prog, p, 4, ins);
+        int h = mgSpec(inst, model, i, 0, avail);
+        int hi = mgModel(model, b, Blocklayout.bmMaxBlock());
+        int lo = mgModel(model, b, Blocklayout.bmMinBlock());
+        if (Sizing.szIsAuto(h) == 1) {
+            return Sizing.szAuto();
+        }
+        if ((hi != Sizing.szNoMax()) && ((Sizing.szIsAuto(hi) == 0) && (h > hi))) {
+            h = hi;
+        }
+        if ((Sizing.szIsAuto(lo) == 0) && (h < lo)) {
+            h = lo;
+        }
+        if (h < 0) {
+            h = 0;
+        }
+        return h;
+    }
     public static int mgPlaceEdge(Port.Cells inst, Port.Cells model, Port.Cells intr, Port.Cells geo, int prog, int p, int edge, Port.Cells ins) {
         // One edge of one page, 5.3.2: its three boxes' VARIABLE
         // dimension shared across the edge between the corners, A flush
@@ -3281,6 +3324,23 @@ final class Margin {
         // AND LAST, 9.4.3's SHIFT, a percentage against the laid-out
         // containing block (D966).
         Round.rdRelPercent(rel, relpct, boxes, kids, frags, model, placed, Port.newCells());
+        // D2009: AND A STICKY BOX's OFFSET (css-position-3 3.4), as the
+        // flow's (`sp-resolve`, D1185): against its nearest scrollport,
+        // a scroll container in the running element or else its margin
+        // box's padding box -- the running element's viewport, as the
+        // page area is the flow's (SPEC.md, running elements). Not run, a
+        // sticky box there was only a containing block.
+        Port.Cells ports = Port.newCells();
+        int q = 0;
+        Port.cellsFill(ports, nb, 0);
+        while (q < (Port.cellsLen(inst) / mgInstStride())) {
+            int pb = miAt(inst, q, miBox());
+            if ((pb >= 0) && (pb < nb)) {
+                Port.cellsSet(ports, pb, 1);
+            }
+            q += 1;
+        }
+        Stickyposition.spResolvePorts(boxes, kids, t, rows, lens, wmd, model, frags, placed, avail, room, mode, ports, rel);
         Round.rdPlaceShift(boxes, kids, rel, Port.newCells(), placed);
         return placedOof;
     }
@@ -3421,17 +3481,21 @@ final class Margin {
         // `border-box` by the cascade) was 6px taller than in the flow,
         // so its line's baseline, at its bottom margin edge (CSS 2.1
         // 10.8.1: `overflow: hidden`), sat 6px lower; any `box-sizing:
-        // border-box` height in a running element was its content's. Its
-        // percentage heights resolve against `auto`, as before (the margin
-        // box's height is placed later).
+        // border-box` height in a running element was its content's.
+        // D2008: AND A PERCENTAGE HEIGHT AGAINST THE MARGIN BOX's, where
+        // that is definite before its content is laid out
+        // (`mg-definite-block`): a top or bottom box's, the margin's. Given
+        // `auto` always (the box's height is placed after its content), a
+        // `height: 50%` header block was its content's, nought.
         i = 0;
         while (i < n) {
             int rb = miAt(inst, i, miBox());
             if (rb >= 0) {
                 int rk = 0;
+                int rcb = mgDefiniteBlock(inst, model, geo, prog, i, ins, Port.newCells());
                 while (rk < Boxtree.bxAt(boxes, rb, Boxtree.bfCount())) {
                     int rkid = Boxtree.bxKid(boxes, kids, rb, rk);
-                    Blocklayout.bmResolveBlocks(model, facts, boxes, kids, rkid, Sizing.szAuto());
+                    Blocklayout.bmResolveBlocks(model, facts, boxes, kids, rkid, rcb);
                     rk += 1;
                 }
             }

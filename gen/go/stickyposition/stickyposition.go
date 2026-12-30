@@ -148,7 +148,18 @@ func spBound(rects *port.Cells, box int32, axis int32, end int32) int32 {
 	return rectsV[(box*5)+axis+(end*2)]
 }
 
-func spBox(boxes *port.Cells, parents *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, model *port.Cells, rects *port.Cells, b int32, width int32, height int32, depth int32, rel *port.Cells, done *port.Cells) int32 {
+func spPort(ports *port.Cells, b int32) int32 {
+	portsV := ports.V
+	if (b < 0) || (b >= int32(len(portsV))) {
+		return 0
+	}
+	if portsV[b] == 1 {
+		return 1
+	}
+	return 0
+}
+
+func spBox(boxes *port.Cells, parents *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, model *port.Cells, rects *port.Cells, ports *port.Cells, b int32, width int32, height int32, depth int32, rel *port.Cells, done *port.Cells) int32 {
 	if (b < 0) || (depth > 256) {
 		return 0
 	}
@@ -157,7 +168,7 @@ func spBox(boxes *port.Cells, parents *port.Cells, t []byte, rows *port.Cells, l
 	}
 	var parent int32 = port.CellsAt(parents, b)
 	if parent >= 0 {
-		spBox(boxes, parents, t, rows, lens, wmd, model, rects, parent, width, height, depth+1, rel, done)
+		spBox(boxes, parents, t, rows, lens, wmd, model, rects, ports, parent, width, height, depth+1, rel, done)
 	}
 	port.CellsSet(done, b, 1)
 	var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
@@ -176,7 +187,7 @@ func spBox(boxes *port.Cells, parents *port.Cells, t []byte, rows *port.Cells, l
 		cb = port.CellsAt(parents, cb)
 	}
 	for scroll >= 0 {
-		if spScroll(boxes, t, rows, scroll) == 1 {
+		if (spScroll(boxes, t, rows, scroll) == 1) || (spPort(ports, scroll) == 1) {
 			scroll = -2 - scroll
 		} else {
 			scroll = port.CellsAt(parents, scroll)
@@ -221,8 +232,12 @@ func spBox(boxes *port.Cells, parents *port.Cells, t []byte, rows *port.Cells, l
 		}
 		if scroll >= 0 {
 			var shift int32 = spOffset(rel, parents, scroll, axis)
-			port0 = spBound(rects, scroll, axis, 0) + shift + spEdge(model, boxes, wmd, scroll, blocklayout.BmEdgesBlockStart(), side0)
-			port1 = (spBound(rects, scroll, axis, 1) + shift) - spEdge(model, boxes, wmd, scroll, blocklayout.BmEdgesBlockStart(), side1)
+			var first int32 = blocklayout.BmEdgesBlockStart()
+			if spPort(ports, scroll) == 1 {
+				first = blocklayout.BmBorderBlockStart()
+			}
+			port0 = spBound(rects, scroll, axis, 0) + shift + spEdge(model, boxes, wmd, scroll, first, side0)
+			port1 = (spBound(rects, scroll, axis, 1) + shift) - spEdge(model, boxes, wmd, scroll, first, side1)
 		}
 		var basis int32 = port1 - port0
 		var inset0 int32 = spInset(t, rows, lens, model, b, el, side0, basis)
@@ -234,7 +249,7 @@ func spBox(boxes *port.Cells, parents *port.Cells, t []byte, rows *port.Cells, l
 	return 1
 }
 
-func SpResolve(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, model *port.Cells, frags *port.Cells, placed *port.Cells, inline int32, room int32, mode int32, rel *port.Cells) int32 {
+func SpResolvePorts(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, model *port.Cells, frags *port.Cells, placed *port.Cells, inline int32, room int32, mode int32, ports *port.Cells, rel *port.Cells) int32 {
 	var count int32 = boxtree.BxCount(boxes)
 	var parents *port.Cells = port.NewCells()
 	var rects *port.Cells = port.NewCells()
@@ -296,8 +311,12 @@ func SpResolve(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells, 
 	}
 	b = 0
 	for b < count {
-		spBox(boxes, parents, t, rows, lens, wmd, model, rects, b, width, height, 0, rel, done)
+		spBox(boxes, parents, t, rows, lens, wmd, model, rects, ports, b, width, height, 0, rel, done)
 		b += 1
 	}
 	return 1
+}
+
+func SpResolve(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, model *port.Cells, frags *port.Cells, placed *port.Cells, inline int32, room int32, mode int32, rel *port.Cells) int32 {
+	return SpResolvePorts(boxes, kids, t, rows, lens, wmd, model, frags, placed, inline, room, mode, port.NewCells(), rel)
 }

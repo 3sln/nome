@@ -43,6 +43,7 @@ use crate::nome::round::*;
 use crate::nome::running::*;
 use crate::nome::sheet::*;
 use crate::nome::sizing::*;
+use crate::nome::stickyposition::*;
 use crate::nome::stringset::*;
 use crate::nome::substitute::*;
 use crate::nome::tablelayout::*;
@@ -2874,6 +2875,49 @@ pub(crate) fn mg_place_fixed(mut inst: &mut crate::port::Cells, mut model: &mut 
     }
     return 0;
 }
+pub(crate) fn mg_definite_block(inst: &mut crate::port::Cells, model: &mut crate::port::Cells, geo: &mut crate::port::Cells, prog: i32, i: i32, ins: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // D2008: box `i`'s content height where it is DEFINITE before its
+    // content is laid out, the containing block a percentage `height`,
+    // `min-height` or `max-height` of its children resolves against
+    // (CSS 2.1 10.5, 10.7); `sz-auto` where it depends on its content.
+    // A top or bottom box's height, and both of a corner's, is its fixed
+    // dimension (css-page-3 5.3.3): the margin's, whatever the content,
+    // the same equality `mg-place-fixed` solves. A side box's height is
+    // its variable dimension (5.3.2), shared by the three boxes'
+    // max-content heights where it is `auto` -- it depends on content
+    // height, so 10.5 makes a percentage there `auto` -- and its
+    // specified height, held by its own `min-height` and `max-height`
+    // (5.3.2.3's ladder pins such a box at its clamp), where it is not.
+    let p: i32 = mi_at(inst, i, mi_page());
+    let which: i32 = mi_at(inst, i, mi_which());
+    let edge: i32 = mg_edge_of(which);
+    let b: i32 = mi_at(inst, i, mi_box());
+    if (edge == 0) || ((which == 0) || (which == 4)) {
+        mg_fixed(inst, model, i, mg_margin(geo, prog, p, 2, ins), 0, 0, out);
+        return crate::port::cells_at(out, 1);
+    }
+    if (edge == 2) || ((which == 8) || (which == 12)) {
+        mg_fixed(inst, model, i, mg_margin(geo, prog, p, 4, ins), 0, 1, out);
+        return crate::port::cells_at(out, 1);
+    }
+    let avail: i32 = (mg_geo(geo, prog, p, 1) - mg_margin(geo, prog, p, 2, ins)) - mg_margin(geo, prog, p, 4, ins);
+    let mut h: i32 = mg_spec(inst, model, i, 0, avail);
+    let hi: i32 = mg_model(model, b, bm_max_block());
+    let lo: i32 = mg_model(model, b, bm_min_block());
+    if sz_is_auto(h) == 1 {
+        return sz_auto();
+    }
+    if (hi != sz_no_max()) && ((sz_is_auto(hi) == 0) && (h > hi)) {
+        h = hi;
+    }
+    if (sz_is_auto(lo) == 0) && (h < lo) {
+        h = lo;
+    }
+    if h < 0 {
+        h = 0;
+    }
+    return h;
+}
 pub(crate) fn mg_place_edge(mut inst: &mut crate::port::Cells, mut model: &mut crate::port::Cells, intr: &mut crate::port::Cells, geo: &mut crate::port::Cells, prog: i32, p: i32, edge: i32, ins: &mut crate::port::Cells) -> i32 {
     // One edge of one page, 5.3.2: its three boxes' VARIABLE
     // dimension shared across the edge between the corners, A flush
@@ -3331,6 +3375,23 @@ pub(crate) fn mg_position(inst: &mut crate::port::Cells, mut frags: &mut crate::
     // AND LAST, 9.4.3's SHIFT, a percentage against the laid-out
     // containing block (D966).
     rd_rel_percent(rel, relpct, boxes, kids, frags, model, placed, &mut crate::port::Cells::new());
+    // D2009: AND A STICKY BOX's OFFSET (css-position-3 3.4), as the
+    // flow's (`sp-resolve`, D1185): against its nearest scrollport,
+    // a scroll container in the running element or else its margin
+    // box's padding box -- the running element's viewport, as the
+    // page area is the flow's (SPEC.md, running elements). Not run, a
+    // sticky box there was only a containing block.
+    let ports: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut q: i32 = 0;
+    crate::port::cells_fill(ports, nb, 0);
+    while q < (crate::port::cells_len(inst) / mg_inst_stride()) {
+        let pb: i32 = mi_at(inst, q, mi_box());
+        if (pb >= 0) && (pb < nb) {
+            crate::port::cells_set(ports, pb, 1);
+        }
+        q += 1;
+    }
+    sp_resolve_ports(boxes, kids, t, rows, lens, wmd, model, frags, placed, avail, room, mode, ports, rel);
     rd_place_shift(boxes, kids, rel, &mut crate::port::Cells::new(), placed);
     return placed_oof;
 }
@@ -3471,17 +3532,21 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
     // `border-box` by the cascade) was 6px taller than in the flow,
     // so its line's baseline, at its bottom margin edge (CSS 2.1
     // 10.8.1: `overflow: hidden`), sat 6px lower; any `box-sizing:
-    // border-box` height in a running element was its content's. Its
-    // percentage heights resolve against `auto`, as before (the margin
-    // box's height is placed later).
+    // border-box` height in a running element was its content's.
+    // D2008: AND A PERCENTAGE HEIGHT AGAINST THE MARGIN BOX's, where
+    // that is definite before its content is laid out
+    // (`mg-definite-block`): a top or bottom box's, the margin's. Given
+    // `auto` always (the box's height is placed after its content), a
+    // `height: 50%` header block was its content's, nought.
     i = 0;
     while i < n {
         let rb: i32 = mi_at(inst, i, mi_box());
         if rb >= 0 {
             let mut rk: i32 = 0;
+            let rcb: i32 = mg_definite_block(inst, model, geo, prog, i, ins, &mut crate::port::Cells::new());
             while rk < bx_at(boxes, rb, bf_count()) {
                 let rkid: i32 = bx_kid(boxes, kids, rb, rk);
-                bm_resolve_blocks(model, facts, boxes, kids, rkid, sz_auto());
+                bm_resolve_blocks(model, facts, boxes, kids, rkid, rcb);
                 rk += 1;
             }
         }

@@ -47,6 +47,7 @@ import (
 	"nome/running"
 	"nome/sheet"
 	"nome/sizing"
+	"nome/stickyposition"
 	"nome/stringset"
 	"nome/substitute"
 	"nome/tablelayout"
@@ -3037,6 +3038,50 @@ func mgPlaceFixed(inst *port.Cells, model *port.Cells, geo *port.Cells, prog int
 	return 0
 }
 
+func mgDefiniteBlock(inst *port.Cells, model *port.Cells, geo *port.Cells, prog int32, i int32, ins *port.Cells, out *port.Cells) int32 {
+	// D2008: box `i`'s content height where it is DEFINITE before its
+	// content is laid out, the containing block a percentage `height`,
+	// `min-height` or `max-height` of its children resolves against
+	// (CSS 2.1 10.5, 10.7); `sz-auto` where it depends on its content.
+	// A top or bottom box's height, and both of a corner's, is its fixed
+	// dimension (css-page-3 5.3.3): the margin's, whatever the content,
+	// the same equality `mg-place-fixed` solves. A side box's height is
+	// its variable dimension (5.3.2), shared by the three boxes'
+	// max-content heights where it is `auto` -- it depends on content
+	// height, so 10.5 makes a percentage there `auto` -- and its
+	// specified height, held by its own `min-height` and `max-height`
+	// (5.3.2.3's ladder pins such a box at its clamp), where it is not.
+	var p int32 = miAt(inst, i, miPage())
+	var which int32 = miAt(inst, i, miWhich())
+	var edge int32 = mgEdgeOf(which)
+	var b int32 = miAt(inst, i, miBox())
+	if (edge == 0) || ((which == 0) || (which == 4)) {
+		mgFixed(inst, model, i, mgMargin(geo, prog, p, 2, ins), 0, 0, out)
+		return port.CellsAt(out, 1)
+	}
+	if (edge == 2) || ((which == 8) || (which == 12)) {
+		mgFixed(inst, model, i, mgMargin(geo, prog, p, 4, ins), 0, 1, out)
+		return port.CellsAt(out, 1)
+	}
+	var avail int32 = (mgGeo(geo, prog, p, 1) - mgMargin(geo, prog, p, 2, ins)) - mgMargin(geo, prog, p, 4, ins)
+	var h int32 = mgSpec(inst, model, i, 0, avail)
+	var hi int32 = mgModel(model, b, blocklayout.BmMaxBlock())
+	var lo int32 = mgModel(model, b, blocklayout.BmMinBlock())
+	if sizing.SzIsAuto(h) == 1 {
+		return sizing.SzAuto()
+	}
+	if (hi != sizing.SzNoMax()) && ((sizing.SzIsAuto(hi) == 0) && (h > hi)) {
+		h = hi
+	}
+	if (sizing.SzIsAuto(lo) == 0) && (h < lo) {
+		h = lo
+	}
+	if h < 0 {
+		h = 0
+	}
+	return h
+}
+
 func mgPlaceEdge(inst *port.Cells, model *port.Cells, intr *port.Cells, geo *port.Cells, prog int32, p int32, edge int32, ins *port.Cells) int32 {
 	// One edge of one page, 5.3.2: its three boxes' VARIABLE
 	// dimension shared across the edge between the corners, A flush
@@ -3421,6 +3466,7 @@ func mgAnyOrtho(boxes *port.Cells, model *port.Cells) int32 {
 }
 
 func mgPosition(inst *port.Cells, frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, cands *port.Cells, flts *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, atomics *port.Cells, stats *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, out *port.Cells, avail int32, room int32, mode int32, dir int32) int32 {
+	instV := inst.V
 	// D1987: the positioning step the flow runs after its placements
 	// (projloop: `rd-statics`, `rd-absolute`, then CSS 2.1 9.4.3's
 	// shift), run over the margin boxes' placements. A margin box is a
@@ -3516,6 +3562,23 @@ func mgPosition(inst *port.Cells, frags *port.Cells, links *port.Cells, results 
 	// AND LAST, 9.4.3's SHIFT, a percentage against the laid-out
 	// containing block (D966).
 	round.RdRelPercent(rel, relpct, boxes, kids, frags, model, placed, port.NewCells())
+	// D2009: AND A STICKY BOX's OFFSET (css-position-3 3.4), as the
+	// flow's (`sp-resolve`, D1185): against its nearest scrollport,
+	// a scroll container in the running element or else its margin
+	// box's padding box -- the running element's viewport, as the
+	// page area is the flow's (SPEC.md, running elements). Not run, a
+	// sticky box there was only a containing block.
+	var ports *port.Cells = port.NewCells()
+	var q int32 = 0
+	port.CellsFill(ports, nb, 0)
+	for q < (int32(len(instV)) / MgInstStride()) {
+		var pb int32 = miAt(inst, q, miBox())
+		if (pb >= 0) && (pb < nb) {
+			port.CellsSet(ports, pb, 1)
+		}
+		q += 1
+	}
+	stickyposition.SpResolvePorts(boxes, kids, t, rows, lens, wmd, model, frags, placed, avail, room, mode, ports, rel)
 	round.RdPlaceShift(boxes, kids, rel, port.NewCells(), placed)
 	return placedOof
 }
@@ -3663,17 +3726,21 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	// `border-box` by the cascade) was 6px taller than in the flow,
 	// so its line's baseline, at its bottom margin edge (CSS 2.1
 	// 10.8.1: `overflow: hidden`), sat 6px lower; any `box-sizing:
-	// border-box` height in a running element was its content's. Its
-	// percentage heights resolve against `auto`, as before (the margin
-	// box's height is placed later).
+	// border-box` height in a running element was its content's.
+	// D2008: AND A PERCENTAGE HEIGHT AGAINST THE MARGIN BOX's, where
+	// that is definite before its content is laid out
+	// (`mg-definite-block`): a top or bottom box's, the margin's. Given
+	// `auto` always (the box's height is placed after its content), a
+	// `height: 50%` header block was its content's, nought.
 	i = 0
 	for i < n {
 		var rb int32 = miAt(inst, i, miBox())
 		if rb >= 0 {
 			var rk int32 = 0
+			var rcb int32 = mgDefiniteBlock(inst, model, geo, prog, i, ins, port.NewCells())
 			for rk < boxtree.BxAt(boxes, rb, boxtree.BfCount()) {
 				var rkid int32 = boxtree.BxKid(boxes, kids, rb, rk)
-				blocklayout.BmResolveBlocks(model, facts, boxes, kids, rkid, sizing.SzAuto())
+				blocklayout.BmResolveBlocks(model, facts, boxes, kids, rkid, rcb)
 				rk += 1
 			}
 		}

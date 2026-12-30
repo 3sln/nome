@@ -61,13 +61,20 @@
           (and (== (ut-blank t rows el (us-overflow-y)) 0) (< y 0))) (return 1))) (return 0))
 (defn ^I32 sp-bound [^Cells rects ^I32 box ^I32 axis ^I32 end]
  (return (cells-at rects (+ (* box 5) axis (* end 2)))))
+;; D2009: a box `ports` marks (a cell a box, 1) is a scrollport whose view
+;; rectangle is its PADDING box: the margin pass marks each margin box, its
+;; running element's viewport (SPEC.md, running elements), as the page area is
+;; the flow's initial scrollport. `ports` empty, as the flow passes it, marks none.
+(defn ^I32 sp-port [^Cells ports ^I32 b]
+ (if (or (< b 0) (>= b (cells-len ports))) (return 0))
+ (if (== (cells-at ports b) 1) (return 1)) (return 0))
 (declarefn sp-box)
 (defn ^I32 sp-box [^Cells boxes ^Cells parents ^Blob t ^Cells rows ^Cells lens ^Cells wmd ^Cells model ^Cells rects
-                    ^I32 b ^I32 width ^I32 height ^I32 depth ^:mut ^Cells rel ^:mut ^Cells done]
+                    ^Cells ports ^I32 b ^I32 width ^I32 height ^I32 depth ^:mut ^Cells rel ^:mut ^Cells done]
  (if (or (< b 0) (> depth 256)) (return 0))
  (if (== (cells-at done b) 1) (return 0))
  (let [^I32 parent (cells-at parents b)]
-  (if (>= parent 0) (sp-box boxes parents t rows lens wmd model rects parent width height (+ depth 1) rel done))
+  (if (>= parent 0) (sp-box boxes parents t rows lens wmd model rects ports parent width height (+ depth 1) rel done))
   (cells-set done b 1)
   (let [^I32 el (bx-at boxes b (bf-el))]
    (if (!= (ut-word t rows el (us-position) (kwt-positioned)) 3) (return 0))
@@ -75,7 +82,7 @@
    (cells-set rel (* b (rd-rel-stride)) 0) (cells-set rel (+ (* b (rd-rel-stride)) 1) 0)
    (let [^:mut ^I32 cb parent ^:mut ^I32 scroll parent ^:mut ^I32 axis 0]
     (while (and (>= cb 0) (and (== (bx-at boxes cb (bf-outer)) (ot-inline)) (== (bx-at boxes cb (bf-inner)) (it-flow)))) (set cb (cells-at parents cb)))
-    (while (>= scroll 0) (if (== (sp-scroll boxes t rows scroll) 1) (set scroll (- -2 scroll)) (set scroll (cells-at parents scroll))))
+    (while (>= scroll 0) (if (or (== (sp-scroll boxes t rows scroll) 1) (== (sp-port ports scroll) 1)) (set scroll (- -2 scroll)) (set scroll (cells-at parents scroll))))
     (if (< scroll -1) (set scroll (- -2 scroll)))
     (while (< axis 2)
      (let [^:mut ^I32 side0 (px-left) ^:mut ^I32 side1 (px-right) ^:mut ^I32 port0 0 ^:mut ^I32 port1 width
@@ -95,14 +102,16 @@
        (let [^I32 shift (sp-offset rel parents scroll axis)]
         ;; Chrome print uses the unscrolled content box on both edges.
         ;; Retained padding-box spec/Chrome discrepancy: research D1185.
-        (set port0 (+ (sp-bound rects scroll axis 0) shift (sp-edge model boxes wmd scroll (bm-edges-block-start) side0)))
-        (set port1 (- (+ (sp-bound rects scroll axis 1) shift) (sp-edge model boxes wmd scroll (bm-edges-block-start) side1)))))
+        (let [^:mut ^I32 first (bm-edges-block-start)]
+         (if (== (sp-port ports scroll) 1) (set first (bm-border-block-start)))
+         (set port0 (+ (sp-bound rects scroll axis 0) shift (sp-edge model boxes wmd scroll first side0)))
+         (set port1 (- (+ (sp-bound rects scroll axis 1) shift) (sp-edge model boxes wmd scroll first side1))))))
       (let [^I32 basis (- port1 port0) ^I32 inset0 (sp-inset t rows lens model b el side0 basis) ^I32 inset1 (sp-inset t rows lens model b el side1 basis)
             ^I32 move (sp-axis pos size cb0 cb1 m0 m1 port0 port1 inset0 inset1 flip)]
        (cells-set rel (+ (* b (rd-rel-stride)) axis) move))
       (set axis (+ axis 1))))))) (return 1))
-(defn ^:pub ^I32 sp-resolve [^Cells boxes ^Cells kids ^Blob t ^Cells rows ^Cells lens ^Cells wmd ^Cells model ^Cells frags
-                             ^Cells placed ^I32 inline ^I32 room ^I32 mode ^:mut ^Cells rel]
+(defn ^:pub ^I32 sp-resolve-ports [^Cells boxes ^Cells kids ^Blob t ^Cells rows ^Cells lens ^Cells wmd ^Cells model ^Cells frags
+                                   ^Cells placed ^I32 inline ^I32 room ^I32 mode ^Cells ports ^:mut ^Cells rel]
  (let [^I32 count (bx-count boxes) ^Cells parents (new-cells) ^Cells rects (new-cells) ^Cells done (new-cells)
        ^I32 width (gm-width inline room mode) ^I32 height (gm-height inline room mode) ^:mut ^I32 b 0 ^:mut ^I32 any 0]
   (while (< b count) (do (if (== (ut-word t rows (bx-at boxes b (bf-el)) (us-position) (kwt-positioned)) 3) (set any 1)) (set b (+ b 1))))
@@ -122,4 +131,7 @@
       (do (cells-set rects at (sp-min x (cells-at rects at))) (cells-set rects (+ at 1) (sp-min y (cells-at rects (+ at 1))))
           (cells-set rects (+ at 2) (sp-max (+ x w) (cells-at rects (+ at 2)))) (cells-set rects (+ at 3) (sp-max (+ y h) (cells-at rects (+ at 3))))))
      (set p (+ p 1)))))
-  (set b 0) (while (< b count) (do (sp-box boxes parents t rows lens wmd model rects b width height 0 rel done) (set b (+ b 1))))) (return 1))
+  (set b 0) (while (< b count) (do (sp-box boxes parents t rows lens wmd model rects ports b width height 0 rel done) (set b (+ b 1))))) (return 1))
+(defn ^:pub ^I32 sp-resolve [^Cells boxes ^Cells kids ^Blob t ^Cells rows ^Cells lens ^Cells wmd ^Cells model ^Cells frags
+                             ^Cells placed ^I32 inline ^I32 room ^I32 mode ^:mut ^Cells rel]
+ (return (sp-resolve-ports boxes kids t rows lens wmd model frags placed inline room mode (new-cells) rel)))

@@ -119,7 +119,16 @@ final class Stickyposition {
     public static int spBound(Port.Cells rects, int box, int axis, int end) {
         return Port.cellsAt(rects, (box * 5) + axis + (end * 2));
     }
-    public static int spBox(Port.Cells boxes, Port.Cells parents, byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, Port.Cells model, Port.Cells rects, int b, int width, int height, int depth, Port.Cells rel, Port.Cells done) {
+    public static int spPort(Port.Cells ports, int b) {
+        if ((b < 0) || (b >= Port.cellsLen(ports))) {
+            return 0;
+        }
+        if (Port.cellsAt(ports, b) == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int spBox(Port.Cells boxes, Port.Cells parents, byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, Port.Cells model, Port.Cells rects, Port.Cells ports, int b, int width, int height, int depth, Port.Cells rel, Port.Cells done) {
         if ((b < 0) || (depth > 256)) {
             return 0;
         }
@@ -128,7 +137,7 @@ final class Stickyposition {
         }
         int parent = Port.cellsAt(parents, b);
         if (parent >= 0) {
-            spBox(boxes, parents, t, rows, lens, wmd, model, rects, parent, width, height, depth + 1, rel, done);
+            spBox(boxes, parents, t, rows, lens, wmd, model, rects, ports, parent, width, height, depth + 1, rel, done);
         }
         Port.cellsSet(done, b, 1);
         int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
@@ -147,7 +156,7 @@ final class Stickyposition {
             cb = Port.cellsAt(parents, cb);
         }
         while (scroll >= 0) {
-            if (spScroll(boxes, t, rows, scroll) == 1) {
+            if ((spScroll(boxes, t, rows, scroll) == 1) || (spPort(ports, scroll) == 1)) {
                 scroll = -2 - scroll;
             } else {
                 scroll = Port.cellsAt(parents, scroll);
@@ -192,8 +201,12 @@ final class Stickyposition {
             }
             if (scroll >= 0) {
                 int shift = spOffset(rel, parents, scroll, axis);
-                port0 = spBound(rects, scroll, axis, 0) + shift + spEdge(model, boxes, wmd, scroll, Blocklayout.bmEdgesBlockStart(), side0);
-                port1 = (spBound(rects, scroll, axis, 1) + shift) - spEdge(model, boxes, wmd, scroll, Blocklayout.bmEdgesBlockStart(), side1);
+                int first = Blocklayout.bmEdgesBlockStart();
+                if (spPort(ports, scroll) == 1) {
+                    first = Blocklayout.bmBorderBlockStart();
+                }
+                port0 = spBound(rects, scroll, axis, 0) + shift + spEdge(model, boxes, wmd, scroll, first, side0);
+                port1 = (spBound(rects, scroll, axis, 1) + shift) - spEdge(model, boxes, wmd, scroll, first, side1);
             }
             int basis = port1 - port0;
             int inset0 = spInset(t, rows, lens, model, b, el, side0, basis);
@@ -204,7 +217,7 @@ final class Stickyposition {
         }
         return 1;
     }
-    public static int spResolve(Port.Cells boxes, Port.Cells kids, byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, Port.Cells model, Port.Cells frags, Port.Cells placed, int inline, int room, int mode, Port.Cells rel) {
+    public static int spResolvePorts(Port.Cells boxes, Port.Cells kids, byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, Port.Cells model, Port.Cells frags, Port.Cells placed, int inline, int room, int mode, Port.Cells ports, Port.Cells rel) {
         int count = Boxtree.bxCount(boxes);
         Port.Cells parents = Port.newCells();
         Port.Cells rects = Port.newCells();
@@ -266,9 +279,12 @@ final class Stickyposition {
         }
         b = 0;
         while (b < count) {
-            spBox(boxes, parents, t, rows, lens, wmd, model, rects, b, width, height, 0, rel, done);
+            spBox(boxes, parents, t, rows, lens, wmd, model, rects, ports, b, width, height, 0, rel, done);
             b += 1;
         }
         return 1;
+    }
+    public static int spResolve(Port.Cells boxes, Port.Cells kids, byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, Port.Cells model, Port.Cells frags, Port.Cells placed, int inline, int room, int mode, Port.Cells rel) {
+        return spResolvePorts(boxes, kids, t, rows, lens, wmd, model, frags, placed, inline, room, mode, Port.newCells(), rel);
     }
 }
