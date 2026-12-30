@@ -279,6 +279,7 @@ fn run() -> Result<(), String> {
     let mut mirrors: Vec<String> = Vec::new();
     let mut cache_limit: u64 = 0;
     let mut input_format: Option<String> = None;
+    let mut format_chosen = false;
     let mut lazy_report = false;
     let mut generators: Vec<rows::Spec> = Vec::new();
     let (mut raster_backend, mut raster_report): (Option<String>, bool) = (None, false);
@@ -354,7 +355,7 @@ fn run() -> Result<(), String> {
                 match arg.as_str() {
                     "-o" | "--output" => output = Some(PathBuf::from(value)),
                     // The output format by its setting's own words (P5.15).
-                    "--format" => { cfg.setting("output-format", &value).map_err(said)?; }
+                    "--format" => { format_chosen = true; cfg.setting("output-format", &value).map_err(said)?; }
                     // P6.6: imposition by its job settings' own words. A
                     // booklet is the saddle-stitched folio printed duplex
                     // about the short edge; `nup=N` is N page boxes a side.
@@ -389,7 +390,7 @@ fn run() -> Result<(), String> {
                     "--threads" => cfg.threads(value.parse().map_err(|_| format!("--threads {value}: a worker count, 0 or more"))?),
                     _ => {
                         let (name, val) = value.split_once('=').ok_or_else(|| format!("{arg} requires NAME=VALUE"))?;
-                        if arg == "--setting" { cfg.setting(name, val).map_err(said)?; }
+                        if arg == "--setting" { format_chosen |= name == "output-format"; cfg.setting(name, val).map_err(said)?; }
                         else { cfg.limit(name, val.parse().map_err(|_| "--limit requires an i32 integer")?).map_err(said)?; }
                     }
                 }
@@ -400,6 +401,12 @@ fn run() -> Result<(), String> {
     }
     let input = input.ok_or(USAGE)?.canonicalize().map_err(|e| e.to_string())?;
     let output = output.ok_or(USAGE)?;
+    // D2007: with neither `--format` nor `--setting output-format=`, the -o
+    // extension names the format (.png, .svg; .pdf and anything else stay PDF).
+    if !format_chosen {
+        let ext = output.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase());
+        if let Some(f) = ext.as_deref().filter(|e| matches!(*e, "png" | "svg")) { cfg.setting("output-format", f).map_err(said)?; }
+    }
     if raster_backend.is_some() || raster_report {
         cfg.raster_backend(raster_backend_named(raster_backend.as_deref().unwrap_or("builtin"), raster_report)?);
     }

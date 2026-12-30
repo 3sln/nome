@@ -133,6 +133,27 @@ with tempfile.TemporaryDirectory(prefix='nome-cli-xhtml-') as tmp:
     m = run(noxhtml_binary, 'page.xhtml', '-o', 'm.pdf', '--input-format', 'html')
     check(m.returncode == 0 and (app / 'm.pdf').read_bytes() == hb, 'and reads it as HTML when asked', m.stderr)
 
+# D2007: the -o extension names the output format when --format does not.
+with tempfile.TemporaryDirectory(prefix='nome-cli-ext-') as tmp:
+    app = Path(tmp)
+    (app / 'page.html').write_text('<!doctype html><title>x</title><p>ext')
+    run = lambda *a: subprocess.run([binary, *a], cwd=app, capture_output=True, text=True)
+    def head(name):
+        f = app / name
+        return f.read_bytes()[:8] if f.exists() else b''
+    for args, out, want, what in [
+            (['-o', 'a.png'], 'a.png', b'\x89PNG', '-o out.png writes a PNG with no --format'),
+            (['-o', 'A.PNG'], 'A.PNG', b'\x89PNG', 'the extension is read without case'),
+            (['-o', 'a.svg'], 'a.svg', b'<?xml ', '-o out.svg writes an SVG with no --format'),
+            (['-o', 'a.pdf'], 'a.pdf', b'%PDF', '-o out.pdf writes a PDF'),
+            (['-o', 'a.bin'], 'a.bin', b'%PDF', 'an unknown extension keeps the PDF default'),
+            (['-o', 'a'], 'a', b'%PDF', 'no extension keeps the PDF default'),
+            (['--format', 'pdf', '-o', 'b.png'], 'b.png', b'%PDF', '--format pdf wins over a .png extension'),
+            (['--format', 'png', '-o', 'b.pdf'], 'b.pdf', b'\x89PNG', '--format png wins over a .pdf extension'),
+            (['--setting', 'output-format=pdf', '-o', 'c.png'], 'c.png', b'%PDF', '--setting output-format wins over the extension')]:
+        r = run('page.html', *args)
+        check(r.returncode == 0 and head(out).startswith(want), what, f'{r.stderr} {head(out)!r}')
+
 # D1785: the full financial table as eager HTML and through a row cursor.
 with tempfile.TemporaryDirectory(prefix='nome-cli-financial-') as tmp:
     fixture = Path(tmp)

@@ -31,7 +31,8 @@ nome --version
 ```
 
 The PDF is [the committed one](/examples/invoice/output.pdf), byte for byte. The
-same command takes `-o page.png --format png` or `--format svg` for page images,
+same command takes `-o page.png` or `-o page.svg` for page images (the extension
+names the format; `--format` overrides it),
 `--setting pdf-ua=yes` for an accessible tagged PDF, and `--root DIR` to let the
 document load stylesheets, images and fonts from a directory. The
 [command line guide](?c=guide/cli) has the rest.

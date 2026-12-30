@@ -5785,7 +5785,9 @@ with the transparent page canvas and the authored margins. Its dimensions
 round the page width and height in CSS pixels times DPI divided by 96 up
 to whole pixels. The DPI defaults to 96 and may be set from 1 to 2400.
 The byte emitter returns complete PNG datastreams in page order. The CLI
-splits the streams into one file per page. PDF is the default output. Engine
+splits the streams into one file per page. PDF is the default output; the CLI
+infers `png` or `svg` from the `-o` extension when neither `--format` nor
+`--setting output-format=` is given, and an explicit choice wins (D2007). Engine
 configuration retains both raster choices across other engines' emit calls.
 
 **SVG output (P5.15, D1372).** `output-format=svg` writes one standalone SVG

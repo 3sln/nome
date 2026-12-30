@@ -13,6 +13,13 @@ nome invoice.html -o out.pdf
 nome --version
 ```
 
+The `-o` extension names the output format when `--format` (or `--setting
+output-format=`) does not: `.pdf` writes PDF, `.png` PNG and `.svg` SVG, matched
+without regard to case, so `nome invoice.html -o page.png` writes PNG. Any other
+extension, or none, writes PDF as before. An explicit `--format` always wins,
+even against the extension: `--format pdf -o out.png` writes PDF bytes (D2007).
+A multi-page PNG or SVG output is one file per page, `out-1.png`, `out-2.png`.
+
 `--setting NAME=VALUE`, `--limit NAME=INTEGER` and `--allow-host HOST` may repeat.
 The config uses the last setting/limit, and collects host grants. Numeric
 limits must fit i32; Kin validates names and enforces bounds. Stock files are
