@@ -7291,7 +7291,7 @@ Not guarded by a row: D1995's two filters. They cost rounds and not bytes:
 without them the sweep spends up to four more rounds a render, and the bytes
 are the same.
 
-Gates: GATES_TEXT
+Gates: run 52815506113 on the branch rebased onto 03f7758e4 (the base): `engine`, `unit`, `identity`, `limits`, `floats`, `linebox`, `driver` (incl. `threads-doc --text 200`), every `eagerwin:--loop` group, `eagerwin:--fuzz`, `eagerwin:--flows`, `harnesses`, `bg-stream`, `bglazy`, `cascade`, `computed`, `shape`, `pagefloat`, `fragmentainer`, `tables` all PASS; inventory 1915 inputs, 0 changed, the four hosts agree ([summary](data/d1993/inventory-summary.json)). No tracked input has a band cycle with a later relaxation or a widows push beside a float on the frame path. Locally: `bb unit` (1,957 laws a language), `bb limits`, `bb engine D199` (the four rows), `docs --lint`, `research-index`.
 
 ### 49.4 Left
 
