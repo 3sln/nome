@@ -25302,9 +25302,9 @@ func main() {
 		// (fuzz 41578): page 0's exit value was `b`. The walk (`mg-few`
 		// assignments or fewer) and the index (more) both.
 		sDet := `<details open><summary>s</summary>d</details><div class="s">a</div>` + cs(5)
-		check("string: an element after a details is assigned on its own page (the walk)",
+		check("D1996 string: an element after a details is assigned on its own page (the walk)",
 			ss(`hd content()`, `string(hd,last)`, sDet+`<div class="s">b</div>`, 0), "68@0,-2880")
-		check("string: an element after a details is assigned on its own page (the index)",
+		check("D1996 string: an element after a details is assigned on its own page (the index)",
 			ss(`hd content()`, `string(hd,last)`, sDet+strings.Repeat(`<div class="s">b</div>`, 5), 0), "68@0,-2880")
 		// AND A COUNTER IN A STRING IS THE ELEMENT'S (D1116), from the same
 		// resolution the generated content reads, and an `attr()` its
