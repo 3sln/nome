@@ -22928,6 +22928,27 @@ func main() {
 			check("and a float wider than the block after it sets the width",
 				got, "253.125")
 		}
+		// D1974: AND SO DOES ONE BESIDE A 50px BLOCK HOLDING A LINE. The
+		// block establishes no formatting context and has a width, so its
+		// border box overlaps the float (CSS 2.1 9.5) and its line, with no
+		// room beside the float inside 50px, goes below it: the container is
+		// still the float's 225pt, not the 262.5pt `in-beside` gives a box
+		// that sits beside the floats (an `auto` paragraph, a formatting
+		// context, a replaced box). The same 50px block as a `flow-root` may
+		// not overlap the float (9.5), so at the preferred width it sits
+		// beside it: 262.5pt, x0 478.125 - 262.5.
+		{
+			at := func(block string) string {
+				x0, _, _, ok := rectOf(`<div style="float:right;background-color:#00ff00">` +
+					`<div style="float:left;width:300px;height:10px"></div>` + block + `</div>`)
+				if !ok {
+					return "no fill"
+				}
+				return fmt.Sprint(x0)
+			}
+			check("D1974 a float beside a 50px block holding a line: the block overlaps it, a flow-root sits beside it",
+				at(`<div style="width:50px">x</div>`)+" "+at(`<div style="display:flow-root;width:50px">x</div>`), "253.125 215.625")
+		}
 
 		// --- P3.13 INLINE FLOATS S3: A FLOAT INSIDE INLINE CONTENT. The box
 		// tree keeps it outer-inline (inner `flow-root`), its placeholder

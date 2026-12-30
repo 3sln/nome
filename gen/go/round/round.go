@@ -8444,10 +8444,15 @@ func RdBandsStepX(boxes *port.Cells, bands *port.Cells, hist *port.Cells, hix *p
 				}
 				// D1916: rule 3 first where the union is no member's rows.
 				// D1975: ONE RELAXATION A CYCLE, the first paragraph's in rank
-				// order (D1676's one paragraph at a time): the paragraphs after
-				// it differ across the cycle because it moved them, and its
-				// next layout is a new round map's (fuzz 10894: nine relaxed on
-				// the frame path where flow 0's page-local fit relaxed one).
+				// order (D1676's one paragraph at a time), and the paragraphs
+				// after it neither relaxed nor pinned in that step: they differ
+				// across the cycle because it moved them, and its next layout
+				// is a new round map's; one whose cycle comes back is relaxed or
+				// pinned then. Fuzz 10894: nine relaxed on the frame path where
+				// flow 0's page-local fit relaxed one. Fuzz 10783: the paragraph
+				// after the relaxed one pinned at once to a member's rows the
+				// relaxed layout no longer gave, its first line narrowed beside
+				// a float's rest that ended above it (CSS 2.1 9.5).
 				if port.CellsLen(relaxed) > relaxedIn {
 					floatsDiffer = 0
 				}
@@ -8480,19 +8485,6 @@ func RdBandsStepX(boxes *port.Cells, bands *port.Cells, hist *port.Cells, hix *p
 				}
 			}
 			pr2 += 1
-		}
-		// D1975: RULE 3 BEFORE THE PIN ACROSS THE CYCLE. A cycle that
-		// relaxed a paragraph (`relaxed` grew here) is no longer the round
-		// map's: its next layout is a new map's, so no paragraph of it is
-		// pinned yet; one whose cycle comes back is pinned then (the
-		// relaxed one cannot relax again). Pinning a member's rows in the
-		// same step kept rows the relaxed layout no longer gives: the fuzz
-		// seed 10783 on the frame path narrowed a paragraph's first line
-		// beside a float's rest that ended above it (CSS 2.1 9.5), where
-		// flow 0 settled without the pin.
-		if port.CellsLen(relaxed) > relaxedIn {
-			port.CellsDrop(adds, 0)
-			pinned = 0
 		}
 		// The new pins join the old in paragraph order -- a paragraph
 		// that differs across a cycle is not pinned already, since a
