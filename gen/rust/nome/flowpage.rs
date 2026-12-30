@@ -2350,7 +2350,12 @@ pub fn fg_bands(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, f
         }
     }
     if empty_feedback == 0 {
-        changed = rd_widow_probe_bands(frags, placed, boxes, kids, facts, model, lines, heights, brk, windows, shapes, &mut crate::port::Cells::new(), widths, budget, ordinal, origins, budget, probed, pins, read, read, bands);
+        let room: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let read2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        // Copies: Rust borrows each argument once.
+        crate::port::cells_append(room, budget, 0, crate::port::cells_len(budget));
+        crate::port::cells_append(read2, read, 0, crate::port::cells_len(read));
+        changed = rd_widow_probe_bands(frags, placed, boxes, kids, facts, model, lines, heights, brk, windows, shapes, &mut crate::port::Cells::new(), widths, budget, ordinal, origins, room, probed, pins, read, read2, bands);
     }
     return changed;
 }

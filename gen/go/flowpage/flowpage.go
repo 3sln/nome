@@ -2502,7 +2502,6 @@ func FgSameWidths(lines *port.Cells, widths *port.Cells, keys *port.Cells, vals 
 
 func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, budget *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, shapes *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, insets *port.Cells, prog int32, root int32, width int32, mode int32, dir int32, hkeys *port.Cells, hvals *port.Cells, ordinal int32, floatFree int32, windows *port.Cells, origins *port.Cells, bands *port.Cells, probed *port.Cells, pins *port.Cells, read *port.Cells) int32 {
 	framesV := frames.V
-	budgetV := budget.V
 	// Answers 1 where D1967's widow probe (`rd-widow-probes`) changed the
 	// bands; `read` is the bands this round was laid out against.
 	// bands: a new input to the next round, as a pin is. `probed` is the
@@ -2510,7 +2509,7 @@ func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.C
 	var widths *port.Cells = port.NewCells()
 	var emptyFeedback int32 = 0
 	FgContent(model, boxes, kids, root, width, dir, widths)
-	if (floatFree == 1) && (FgAllHanded(frames, insets, prog, mode, hkeys, int32(len(budgetV))) == 1) {
+	if (floatFree == 1) && (FgAllHanded(frames, insets, prog, mode, hkeys, port.CellsLen(budget)) == 1) {
 		if FgSameWidths(lines, widths, hkeys, hvals) == 1 {
 			port.CellsDrop(bands, 0)
 			emptyFeedback = 1
@@ -2534,7 +2533,12 @@ func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.C
 		}
 	}
 	if emptyFeedback == 0 {
-		changed = round.RdWidowProbeBands(frags, placed, boxes, kids, facts, model, lines, heights, brk, windows, shapes, port.NewCells(), widths, budget, ordinal, origins, budget, probed, pins, read, read, bands)
+		var room *port.Cells = port.NewCells()
+		var read2 *port.Cells = port.NewCells()
+		// Copies: Rust borrows each argument once.
+		port.CellsAppend(room, budget, 0, port.CellsLen(budget))
+		port.CellsAppend(read2, read, 0, port.CellsLen(read))
+		changed = round.RdWidowProbeBands(frags, placed, boxes, kids, facts, model, lines, heights, brk, windows, shapes, port.NewCells(), widths, budget, ordinal, origins, room, probed, pins, read, read2, bands)
 	}
 	return changed
 }

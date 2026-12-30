@@ -2002,7 +2002,11 @@
               (while (< i (cells-len windows))
                 (do (cells-set windows i -1809001) (set i (+ i 1)))))))
       (if (== empty-feedback 0)
-        (set changed (rd-widow-probe-bands frags placed boxes kids facts model lines heights brk windows
-                                           shapes (new-cells) widths budget ordinal origins budget
-                                           probed pins read read bands)))
+        (let [^Cells room (new-cells) ^Cells read2 (new-cells)]
+          (comment "Copies: Rust borrows each argument once.")
+          (cells-append room budget 0 (cells-len budget))
+          (cells-append read2 read 0 (cells-len read))
+          (set changed (rd-widow-probe-bands frags placed boxes kids facts model lines heights brk windows
+                                             shapes (new-cells) widths budget ordinal origins room
+                                             probed pins read read2 bands))))
       (return changed))))

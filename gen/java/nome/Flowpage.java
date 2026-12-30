@@ -2322,7 +2322,12 @@ final class Flowpage {
             }
         }
         if (emptyFeedback == 0) {
-            changed = Round.rdWidowProbeBands(frags, placed, boxes, kids, facts, model, lines, heights, brk, windows, shapes, Port.newCells(), widths, budget, ordinal, origins, budget, probed, pins, read, read, bands);
+            Port.Cells room = Port.newCells();
+            Port.Cells read2 = Port.newCells();
+            // Copies: Rust borrows each argument once.
+            Port.cellsAppend(room, budget, 0, Port.cellsLen(budget));
+            Port.cellsAppend(read2, read, 0, Port.cellsLen(read));
+            changed = Round.rdWidowProbeBands(frags, placed, boxes, kids, facts, model, lines, heights, brk, windows, shapes, Port.newCells(), widths, budget, ordinal, origins, room, probed, pins, read, read2, bands);
         }
         return changed;
     }
