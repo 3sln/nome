@@ -1003,8 +1003,12 @@ pub fn pj_float_shapes(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
     return crate::port::cells_len(out);
 }
 pub(crate) fn pj_frame_cuts(cycles: &mut crate::port::Cells, origins: &mut crate::port::Cells, state: &mut crate::port::Cells, history: &mut crate::port::Cells, width: i32, round: i32, mut cuts: &mut crate::port::Cells) -> i32 {
+    // D1960: answers how many cutoffs it set or lowered, 0 where the
+    // cycle retained none -- the next round's inputs are then this
+    // round's, and the cycle is the tie-break's (SPEC 2.2.1).
     let previous: i32 = se_rounds(history, width);
     let first: i32 = crate::port::cells_at(cycles, 0);
+    let mut changed: i32 = 0;
     let mut i: i32 = 1;
     while i < crate::port::cells_len(cycles) {
         let r#box: i32 = crate::port::cells_at(cycles, i);
@@ -1028,13 +1032,14 @@ pub(crate) fn pj_frame_cuts(cycles: &mut crate::port::Cells, origins: &mut crate
                     }
                     if (crate::port::cells_at(cuts, page) == 0) || (top < crate::port::cells_at(cuts, page)) {
                         crate::port::cells_set(cuts, page, top);
+                        changed += 1;
                     }
                 }
             }
         }
         i += 1;
     }
-    return 0;
+    return changed;
 }
 pub(crate) fn pj_segment_dirty(starts: &mut crate::port::Cells, owner: &mut crate::port::Cells, changed: &mut crate::port::Cells, mut dirty: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(dirty, 0);
@@ -3007,6 +3012,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let max_rounds: i32 = crate::port::limit_of(lk_rounds());
     let mut status: i32 = se_running();
     let mut chase: i32 = 0;
+    let mut fcut: i32 = 0;
     let mut layouts: i32 = 0;
     let mut pfloats: i32 = 0;
     let mut pfbase: i32 = -1;
@@ -3512,12 +3518,22 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             width = crate::port::cells_len(state);
         }
         rounds += 1;
-        if crate::port::cells_len(frame_cycles) > 0 {
-            if chase == 0 {
-                pj_frame_cuts(frame_cycles, origins, state, history, width, rounds, cuts);
-            }
+        // D1960: A FRAME CYCLE STARTS THE STATE HISTORY AGAIN ONLY WHERE
+        // IT RETAINED A CUTOFF, a new input to the next round as a pin or
+        // a relaxation is (D1916, D1921). One that retained none changed
+        // nothing the next round reads, so it is an ordinary round: its
+        // state goes on the history and a repeat is `nome.settle`'s cycle,
+        // settled by the smallest state (SPEC 2.2.1). Dropping the history
+        // there every time hid a two-state widows/orphans cycle across a
+        // left and a right page of differing widths, which ran to the
+        // rounds limit (D1952's 1118). A chase replays the cycle and
+        // retains no cutoff on the way.
+        fcut = 0;
+        if (crate::port::cells_len(frame_cycles) > 0) && (chase == 0) {
+            fcut = pj_frame_cuts(frame_cycles, origins, state, history, width, rounds, cuts);
+        }
+        if fcut > 0 {
             crate::port::cells_drop(history, 0);
-            chase = 0;
             status = se_running();
         } else if chase > 0 {
             let cwon: i32 = se_winner(history, width);

@@ -387,6 +387,11 @@ def main(argv):
         with concurrent.futures.ThreadPoolExecutor(max_workers=o.jobs) as ex:
             for (c, why), (_, _, _, g, r) in zip(fixed, ex.map(one, [c for c, _ in fixed])):
                 bad = failures(g, r)
+                # D1960: a fixed cause's document renders whole -- a whole
+                # render at a limit (1118, the rounds limit) is no pass here.
+                for arm, x in (("go", g), ("rust", r)):
+                    if whole_error(x):
+                        bad.add(arm + ":whole")
                 if bad:
                     bad_n += 1
                     print("FAIL fixed repro (%s): %s -- %s" % (why, ",".join(sorted(bad)), c.command()), flush=True)

@@ -5038,3 +5038,115 @@ in `::before` is the likely trigger). Recorded (a `repro` row), not declined: th
 only rules that catch it (a window with floats laid out more than once, or no
 float carried) decline every EW7 (c) float document (block/floats 43 -> 0
 windows), an owner-sized reversal of D1908/D1920.
+
+## 36. The whole render's rounds limit: a frame cycle the history never kept (D1960)
+
+D1952 (§33.3) triaged the parking lot's (l): about 2% of fuzz seeds make
+the WHOLE render, no windows, stop at the rounds limit (`1118 --units 111
+--only sides,strings,footnotes,breaks,margins`; by hand
+[rounds-1118-min.html](data/d1952/rounds-1118-min.html)).
+
+### 36.1 The diagnosis, confirmed
+
+An instrumented `pj-run` (the generated Go, printing each round's state
+digest, the band step's `frame-cycles`, the history's length and the
+cutoffs) on the minimized document: rounds 1, 3, 5 ... hold one state and
+2, 4, 6 ... another, to any limit. The two states give every box the same
+page and differ in the band digests only: the paragraph split between the
+right page (content 118mm) and the left one (110mm), its frame rows -- the
+page-two lines broken at page one's width, then at their own -- and the
+widows rule moving the split back. Every odd round `rd-bands-step-x` finds
+the round's bands an exact repeat and reports a frame cycle (the paragraph's
+frame rows differ across it, its float rows do not), and it moves its own
+band history's start to the present (`hix`), so the report comes every
+other round. `pj-frame-cuts` retains no cutoff -- the paragraph is split,
+not a complete paragraph moved a page, so `cuts` stays empty -- but the
+frame branch dropped the state history (`cells-drop history 0`) at every
+report regardless. With at most one state on the history, `se-status`
+never saw round 1's state come back, and `nome.settle`'s tie-break never
+ran. D1952's reading was right in every part.
+
+### 36.2 The fix: the history starts again only for a new input
+
+A round is a pure function of the previous round's state and of what the
+projection carries between rounds (SPEC 2.2.1): bands, page references,
+pins, relaxations, cutoffs. D1916 and D1921 already start the history again
+when a relaxation or a pin is added -- the round map changed, so earlier
+states are no evidence of a cycle. A cutoff is the same kind of input. A
+frame cycle that retains none changes nothing the next round reads, so its
+round is an ordinary one and its repeat is a cycle of the round map, which
+is exactly what the tie-break is for (SPEC 2.2.1: "If another kind of
+feedback cycles, the loop can replay it to obtain the lexicographically
+smallest state").
+
+`pj-frame-cuts` now answers how many cutoffs it set or lowered, and the
+frame branch drops the history only where that is above zero. Otherwise the
+round goes down the ordinary path: pushed on the history, `se-status`, and
+for a cycle `se-winner`/`se-holds` and, when the round in hand is not the
+winner, the chase. A chase no longer gives up on a frame-cycle report (it
+retains no cutoff, as before, so nothing it reads changes). SPEC 2.2.1's
+frame bullet said only that a cutoff can be retained; it now says which
+frame cycles start the history again and that the rest are the
+tie-break's. No new settling policy: the existing tie-break settles it.
+
+The minimized document now ends at round 3 (round 1's state again; the
+winner, the smaller of the two, is round 1's, the one in hand, so no chase)
+and seed 1118 at 111 units at round 6 after a one-round chase; the
+document itself (default units) renders in 65 pages.
+
+A caveat worth the record: a two-state cycle's members are neither of them
+a fixpoint, so the winner is one consistent pagination of a paragraph broken
+for the other. In the engine row's fixture the winner breaks the page-two
+line at page one's width and it overflows the left page's content box by
+about 14pt. The tie-break is the documented answer (any total rule would do
+for typography; SPEC 2.2.1), and it is what this change applies. Extending
+D1916's rule 3 relaxation to frame-only cycles was tried (scratch build):
+the fixture then settles at a true fixpoint in 5 rounds (one widow on page
+two, no overflow), 1118, 10692 and 10832 settle too in 6-8 rounds, 10181
+then reaches the rounds limit, and none of the rest is helped. Whether a
+frame cycle drops `orphans`/`widows` before the tie-break is a policy
+change for the owner, not taken here.
+
+### 36.3 The regression row and the fuzz's fixed row
+
+Engine row `D1960 a frame cycle that retains no cutoff ends on the
+tie-break` ([rounds-cycle-min.html](data/d1960/rounds-cycle-min.html):
+D1952's minimized document in a real face, InvoiceSerif at 9pt on a
+148x196mm page; the bundled serif's cycle at 10pt and 180mm moves with the
+face, so the page and size were searched until the face cycled): 2 pages,
+not settled (a cycle's winner), 3 rounds, no pin, no relaxation. On main
+the same projection is the rounds limit error.
+
+`kin/scripts/fuzz-known.txt` gets `fixed 1118 --units 111 --only
+sides,strings,footnotes,breaks,margins`. A fixed row passed whenever the
+differential found nothing to judge, and a whole render at a limit is
+exactly that (`whole_error`), so the row could not have caught this
+regression: `ewfuzz.py` now counts a fixed row's whole-render failure as
+the row failing (`go:whole`, `rust:whole`).
+
+### 36.4 The hunt's rounds-limit seeds
+
+D1958's hunt (§35.8, run 52639217486) and the gate's fixed set listed
+whole renders at the rounds limit: 16 hunt seeds (10114, 10154, 10181,
+10194, 10320, 10352, 10650, 10692, 10710, 10713, 10791, 10820, 10832,
+10880, 10906, 10999) and the fixed set's 118 and 121. Each rendered whole
+on the Go arm at its default units, before and after:
+
+- Resolved at the default limit (8): 10181 (7 rounds), 10692 (4), 10832
+  (5) -- 3 of 16 -- and 1118 itself.
+- The same cause, but needing more than 8 rounds once the cycle is seen:
+  10791 (15 rounds), 10820 (23), 10906 (11), 118 (15), 121 (38). On main
+  each is still the rounds limit at 64; with the fix each settles or
+  chases a cycle's winner within 64.
+- A second, distinct cause, not this one: 10114, 10154, 10194, 10320,
+  10352, 10650, 10710, 10713, 10880, 10999 converge on main too, given
+  rounds -- 9 to 21, bytes the same before and after the fix -- a long
+  transient of states that do not repeat, the history restarted by each
+  relaxation, pin or cutoff on the way (10352: 12 distinct states, then a
+  frame cycle retaining 112 cutoffs and three pin rounds). That is the
+  default rounds budget of 8 being short of what these documents take,
+  not a missed cycle; whether the default should be larger is the
+  owner's call (a limit is a bound on nome).
+
+So with the default limit, 3 of the hunt's 16 render whole; at a 64-round
+limit all 16 and both fixed-set seeds do, 8 of them only with the fix.

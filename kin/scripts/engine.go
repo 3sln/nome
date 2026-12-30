@@ -30704,6 +30704,47 @@ func main() {
         check("D1742 the loop settles when the next round would read the bands this one read",tgot,"settled true rounds 3")
     }
 
+	// D1960 (SPEC 2.2.1): A FRAME CYCLE THAT RETAINS NO CUTOFF IS THE
+	// TIE-BREAK'S. D1952's hand-minimized fuzz seed 1118, in a real face
+	// (InvoiceSerif at 9pt on a 148x196mm page): eight paragraphs under a
+	// right page 118mm wide and a left one 110mm wide, the last split across
+	// them. Its frame rows alternate -- round 1 breaks the page-two lines at
+	// page one's width, round 2 at their own, and the widows rule moves the
+	// split back -- so rounds 1 and 2 are two states (the same page for every
+	// box, different band digests) and round 3 is round 1's again. That
+	// repeat is a frame cycle (`rd-bands-step-x` reports it) with no complete
+	// paragraph moved a page, so `pj-frame-cuts` retains no cutoff; the
+	// projection loop dropped the state history at every such report, saw
+	// the repeat never, and stopped at the rounds limit (8). Now the history
+	// is kept where no cutoff changed, the repeat is `nome.settle`'s
+	// two-state cycle, and its smallest member -- round 1's, the state the
+	// third round holds -- is the answer: two pages, not settled (a cycle's
+	// winner), three rounds, nothing pinned or relaxed.
+	if filter == "" || strings.Contains("D1960 a frame cycle that retains no cutoff ends on the tie-break", filter) {
+		serif, sErr := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "InvoiceSerif.ttf"))
+		src, dErr := os.ReadFile(filepath.Join(os.Args[1], "../../docs/research/data/d1960/rounds-cycle-min.html"))
+		got := ""
+		if sErr != nil || dErr != nil {
+			got = fmt.Sprint("unreadable: ", sErr, dErr)
+		} else {
+			cfg := nomeapi.NewConfig()
+			cfg.BaseURL = "https://example.org/r/"
+			cfg.Resolver("https", func(u string) resources.Outcome {
+				return resources.Outcome{Kind: resources.Found, Bytes: serif}
+			})
+			e := mustNome(nomeapi.New(cfg))
+			d := mustNome(e.Expand(string(src)))
+			mustNome(d.Resolve(e))
+			pr, err := e.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800})
+			if err != nil {
+				got = "error: " + strings.SplitN(err.Error(), "\n", 2)[0]
+			} else {
+				got = fmt.Sprint(pr.Pages(), " ", pr.Settled(), " ", pr.Rounds(), " ", pr.BandPins(), " ", pr.BandRelaxed())
+			}
+		}
+		check("D1960 a frame cycle that retains no cutoff ends on the tie-break", got, "2 false 3 0 0")
+	}
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

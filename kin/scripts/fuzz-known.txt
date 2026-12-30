@@ -8,7 +8,8 @@
 # the gate, and one that passes comes off the list with its parking-lot entry.
 #
 # Then D1956's `fixed` rows: a fixed cause's minimized repro, which the fixed
-# run requires to pass (fixed<TAB>fuzzdoc arguments<TAB>reason).
+# run requires to pass (fixed<TAB>fuzzdoc arguments<TAB>reason); D1960: a
+# whole render that fails (a limit) is no pass there.
 48	D1948 (d): lines beside a float band with footnotes and nth-child margins
 repro	48 --units 36 --only footnotes,headings,floats,selectors	D1948 (d): lines beside a float band with footnotes
 repro	5756 --units 137 --only footnotes,headings,pfloat,breaks,widows	D1948 (h): a resumed window misses its token (9)
@@ -25,3 +26,4 @@ fixed	5255 --units 40 --only footnotes,headings	D1954 (a): a tree-order walk's b
 fixed	5448 --units 37 --only footnote-area,footnotes,margins	D1954 (a): round 0 numbers a dropped predecessor note from the carry
 fixed	3507 --units 38 --only footnote-area,footnotes	D1955 (b): a noteless window carries its pages' footnote reset
 fixed	21135 --units 202 --only footnote-area,footnotes,breaks	D1954: a predecessor's dropped notes take the window before's numbers
+fixed	1118 --units 111 --only sides,strings,footnotes,breaks,margins	D1960 (l): a frame cycle retaining no cutoff ends on the tie-break, not the rounds limit (the whole render)

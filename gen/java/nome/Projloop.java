@@ -950,8 +950,12 @@ final class Projloop {
         return Port.cellsLen(out);
     }
     public static int pjFrameCuts(Port.Cells cycles, Port.Cells origins, Port.Cells state, Port.Cells history, int width, int round, Port.Cells cuts) {
+        // D1960: answers how many cutoffs it set or lowered, 0 where the
+        // cycle retained none -- the next round's inputs are then this
+        // round's, and the cycle is the tie-break's (SPEC 2.2.1).
         int previous = Settle.seRounds(history, width);
         int first = Port.cellsAt(cycles, 0);
+        int changed = 0;
         int i = 1;
         while (i < Port.cellsLen(cycles)) {
             int box = Port.cellsAt(cycles, i);
@@ -975,13 +979,14 @@ final class Projloop {
                         }
                         if ((Port.cellsAt(cuts, page) == 0) || (top < Port.cellsAt(cuts, page))) {
                             Port.cellsSet(cuts, page, top);
+                            changed += 1;
                         }
                     }
                 }
             }
             i += 1;
         }
-        return 0;
+        return changed;
     }
     public static int pjSegmentDirty(Port.Cells starts, Port.Cells owner, Port.Cells changed, Port.Cells dirty) {
         Port.cellsDrop(dirty, 0);
@@ -2954,6 +2959,7 @@ final class Projloop {
         int maxRounds = Port.limitOf(Limits.lkRounds());
         int status = Settle.seRunning();
         int chase = 0;
+        int fcut = 0;
         int layouts = 0;
         int pfloats = 0;
         int pfbase = -1;
@@ -3459,12 +3465,22 @@ final class Projloop {
                 width = Port.cellsLen(state);
             }
             rounds += 1;
-            if (Port.cellsLen(frameCycles) > 0) {
-                if (chase == 0) {
-                    pjFrameCuts(frameCycles, origins, state, history, width, rounds, cuts);
-                }
+            // D1960: A FRAME CYCLE STARTS THE STATE HISTORY AGAIN ONLY WHERE
+            // IT RETAINED A CUTOFF, a new input to the next round as a pin or
+            // a relaxation is (D1916, D1921). One that retained none changed
+            // nothing the next round reads, so it is an ordinary round: its
+            // state goes on the history and a repeat is `nome.settle`'s cycle,
+            // settled by the smallest state (SPEC 2.2.1). Dropping the history
+            // there every time hid a two-state widows/orphans cycle across a
+            // left and a right page of differing widths, which ran to the
+            // rounds limit (D1952's 1118). A chase replays the cycle and
+            // retains no cutoff on the way.
+            fcut = 0;
+            if ((Port.cellsLen(frameCycles) > 0) && (chase == 0)) {
+                fcut = pjFrameCuts(frameCycles, origins, state, history, width, rounds, cuts);
+            }
+            if (fcut > 0) {
                 Port.cellsDrop(history, 0);
-                chase = 0;
                 status = Settle.seRunning();
             } else if (chase > 0) {
                 int cwon = Settle.seWinner(history, width);

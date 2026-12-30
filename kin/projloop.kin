@@ -923,8 +923,12 @@
 ;; iterating within the same projection budget.
 (defn ^I32 pj-frame-cuts [^Cells cycles ^Cells origins ^Cells state
                            ^Cells history ^I32 width ^I32 round ^:mut ^Cells cuts]
+  (comment "D1960: answers how many cutoffs it set or lowered, 0 where the")
+  (comment "cycle retained none -- the next round's inputs are then this")
+  (comment "round's, and the cycle is the tie-break's (SPEC 2.2.1).")
   (let [^I32 previous (se-rounds history width)
         ^I32 first (cells-at cycles 0)
+        ^:mut ^I32 changed 0
         ^:mut ^I32 i 1]
     (while (< i (cells-len cycles))
       (do (let [^I32 box (cells-at cycles i)
@@ -943,9 +947,10 @@
                     (do (while (<= (cells-len cuts) page) (cells-push cuts 0))
                         (if (or (== (cells-at cuts page) 0)
                                 (< top (cells-at cuts page)))
-                          (cells-set cuts page top))))))))
-          (set i (+ i 1)))))
-  (return 0))
+                          (do (cells-set cuts page top)
+                              (set changed (+ changed 1))))))))))
+          (set i (+ i 1))))
+    (return changed)))
 
 (defn ^I32 pj-segment-dirty [^Cells starts ^Cells owner ^Cells changed ^:mut ^Cells dirty]
   (cells-drop dirty 0)
@@ -2518,6 +2523,7 @@
         ^I32 max-rounds (limit-of (lk-rounds))
         ^:mut ^I32 status (se-running)
         ^:mut ^I32 chase 0
+        ^:mut ^I32 fcut 0
         ^:mut ^I32 layouts 0
         ^:mut ^I32 pfloats 0 ^:mut ^I32 pfbase -1 ^:mut ^I32 cache-early 0 ^:mut ^I32 cache-missed 0
         ^Cells folded (new-cells) ^Cells coords (new-cells) ^Cells geometry (new-cells)
@@ -2985,11 +2991,21 @@
           (if (== width 0)
             (set width (cells-len state)))
           (set rounds (+ rounds 1))
-          (if (> (cells-len frame-cycles) 0)
-            (do (if (== chase 0)
-                  (pj-frame-cuts frame-cycles origins state history width rounds cuts))
-                (cells-drop history 0)
-                (set chase 0)
+          (comment "D1960: A FRAME CYCLE STARTS THE STATE HISTORY AGAIN ONLY WHERE")
+          (comment "IT RETAINED A CUTOFF, a new input to the next round as a pin or")
+          (comment "a relaxation is (D1916, D1921). One that retained none changed")
+          (comment "nothing the next round reads, so it is an ordinary round: its")
+          (comment "state goes on the history and a repeat is `nome.settle`'s cycle,")
+          (comment "settled by the smallest state (SPEC 2.2.1). Dropping the history")
+          (comment "there every time hid a two-state widows/orphans cycle across a")
+          (comment "left and a right page of differing widths, which ran to the")
+          (comment "rounds limit (D1952's 1118). A chase replays the cycle and")
+          (comment "retains no cutoff on the way.")
+          (set fcut 0)
+          (if (and (> (cells-len frame-cycles) 0) (== chase 0))
+            (set fcut (pj-frame-cuts frame-cycles origins state history width rounds cuts)))
+          (if (> fcut 0)
+            (do (cells-drop history 0)
                 (set status (se-running)))
             (if (> chase 0)
               (let [^I32 cwon (se-winner history width)]

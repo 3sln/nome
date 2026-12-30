@@ -1083,8 +1083,12 @@ func pjFrameCuts(cycles *port.Cells, origins *port.Cells, state *port.Cells, his
 	originsV := origins.V
 	stateV := state.V
 	historyV := history.V
+	// D1960: answers how many cutoffs it set or lowered, 0 where the
+	// cycle retained none -- the next round's inputs are then this
+	// round's, and the cycle is the tie-break's (SPEC 2.2.1).
 	var previous int32 = settle.SeRounds(history, width)
 	var first int32 = cyclesV[0]
+	var changed int32 = 0
 	var i int32 = 1
 	for i < int32(len(cyclesV)) {
 		var box int32 = cyclesV[i]
@@ -1108,13 +1112,14 @@ func pjFrameCuts(cycles *port.Cells, origins *port.Cells, state *port.Cells, his
 					}
 					if (port.CellsAt(cuts, page) == 0) || (top < port.CellsAt(cuts, page)) {
 						port.CellsSet(cuts, page, top)
+						changed += 1
 					}
 				}
 			}
 		}
 		i += 1
 	}
-	return 0
+	return changed
 }
 
 func pjSegmentDirty(starts *port.Cells, owner *port.Cells, changed *port.Cells, dirty *port.Cells) int32 {
@@ -3222,6 +3227,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var maxRounds int32 = port.LimitOf(limits.LkRounds())
 	var status int32 = settle.SeRunning()
 	var chase int32 = 0
+	var fcut int32 = 0
 	var layouts int32 = 0
 	var pfloats int32 = 0
 	var pfbase int32 = -1
@@ -3727,12 +3733,22 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			width = port.CellsLen(state)
 		}
 		rounds += 1
-		if port.CellsLen(frameCycles) > 0 {
-			if chase == 0 {
-				pjFrameCuts(frameCycles, origins, state, history, width, rounds, cuts)
-			}
+		// D1960: A FRAME CYCLE STARTS THE STATE HISTORY AGAIN ONLY WHERE
+		// IT RETAINED A CUTOFF, a new input to the next round as a pin or
+		// a relaxation is (D1916, D1921). One that retained none changed
+		// nothing the next round reads, so it is an ordinary round: its
+		// state goes on the history and a repeat is `nome.settle`'s cycle,
+		// settled by the smallest state (SPEC 2.2.1). Dropping the history
+		// there every time hid a two-state widows/orphans cycle across a
+		// left and a right page of differing widths, which ran to the
+		// rounds limit (D1952's 1118). A chase replays the cycle and
+		// retains no cutoff on the way.
+		fcut = 0
+		if (port.CellsLen(frameCycles) > 0) && (chase == 0) {
+			fcut = pjFrameCuts(frameCycles, origins, state, history, width, rounds, cuts)
+		}
+		if fcut > 0 {
 			port.CellsDrop(history, 0)
-			chase = 0
 			status = settle.SeRunning()
 		} else if chase > 0 {
 			var cwon int32 = settle.SeWinner(history, width)

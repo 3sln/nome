@@ -4451,7 +4451,14 @@ by the next round.
   frame cycle can retain that unforced page break. The earlier page keeps its
   observed cutoff, and text on the later page rebreaks against its actual
   inline size. Each such cutoff can only reduce the earlier page's available
-  main-flow room within that projection.
+  main-flow room within that projection. A frame cycle that sets or lowers
+  a cutoff starts the state history again, as a new pin or relaxation does;
+  one that retains none changes nothing the next round reads, so its round
+  is kept on the history like any other and its repeat is a cycle the
+  tie-break below settles (D1960: dropping the history at every frame cycle
+  hid a two-state cycle -- a paragraph split across a right and a left page
+  of different widths, its widows moving the split -- until the rounds
+  limit).
 
 The state's band digest summarizes `T(n+1)`. If another kind of feedback
 cycles, the loop can replay it to obtain the lexicographically smallest
