@@ -4,9 +4,11 @@
 package margintest
 
 import (
+	"nome/boxtree"
 	"nome/cascade"
 	"nome/cascadeloop"
 	"nome/csstokens"
+	"nome/dom"
 	"nome/layers"
 	"nome/margin"
 	"nome/port"
@@ -278,4 +280,29 @@ func TestStringPicksANamedStringByNameAndKeyword(t *testing.T) {
 	port.AssertEq(t, mtString(port.TextBlob("string(s, first-except)"), 0, str, snames, svals, out), 0, "first-except: nothing where it is assigned")
 	port.AssertEq(t, mtString(port.TextBlob("string(t)"), 1, str, snames, svals, out), 0, "nothing before the first assignment")
 	port.AssertEq(t, mtString(port.TextBlob("string(t, start)"), 2, str, snames, svals, out), 100, "start, leading its page")
+}
+
+func TestAnAssignmentIsOnItsOwnBoxSPage(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var nodes *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	var ax *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var i int32 = 0
+	port.CellsFill(boxes, boxtree.BoxStride()*3, 0)
+	port.CellsSet(boxes, boxtree.BfEl(), 5)
+	port.CellsSet(boxes, boxtree.BoxStride()+boxtree.BfEl(), 2)
+	port.CellsSet(boxes, (boxtree.BoxStride()*2)+boxtree.BfEl(), 3)
+	port.CellsPush(state, 0)
+	port.CellsPush(state, 1)
+	port.CellsPush(state, 1)
+	port.CellsFill(nodes, dom.NodeStride()*6, 0)
+	for i < 6 {
+		port.CellsSet(nodes, (i*dom.NodeStride())+dom.NfParent(), -1)
+		i += 1
+	}
+	port.AssertEq(t, margin.MgAssignedScan(boxes, nodes, state, 2, 2, out, port.NewCells()), 1, "the walk: element 2's own box's page, not the late node's")
+	port.AssertEq(t, margin.MgAssigned(boxes, nodes, state, 2, 2, ax, out, port.NewCells()), 1, "the index: the same")
+	port.AssertEq(t, margin.MgAssignedScan(boxes, nodes, state, 2, 4, out, port.NewCells()), 0, "an element with no box still takes the first box of a later node")
+	port.AssertEq(t, margin.MgAssigned(boxes, nodes, state, 2, 4, ax, out, port.NewCells()), 0, "and so does the index")
 }

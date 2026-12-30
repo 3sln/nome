@@ -261,4 +261,29 @@ public static class Margintest {
         Port.AssertEq(MtString(Port.TextBlob("string(t)"), 1, str, snames, svals, @out), 0, "nothing before the first assignment");
         Port.AssertEq(MtString(Port.TextBlob("string(t, start)"), 2, str, snames, svals, @out), 100, "start, leading its page");
     }
+    [Xunit.Fact]
+    public static void TestAnAssignmentIsOnItsOwnBoxSPage() {
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells nodes = Port.NewCells();
+        Port.Cells state = Port.NewCells();
+        Port.Cells ax = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        int i = 0;
+        Port.CellsFill(boxes, Boxtree.BoxStride() * 3, 0);
+        Port.CellsSet(boxes, Boxtree.BfEl(), 5);
+        Port.CellsSet(boxes, Boxtree.BoxStride() + Boxtree.BfEl(), 2);
+        Port.CellsSet(boxes, (Boxtree.BoxStride() * 2) + Boxtree.BfEl(), 3);
+        Port.CellsPush(state, 0);
+        Port.CellsPush(state, 1);
+        Port.CellsPush(state, 1);
+        Port.CellsFill(nodes, Dom.NodeStride() * 6, 0);
+        while (i < 6) {
+            Port.CellsSet(nodes, (i * Dom.NodeStride()) + Dom.NfParent(), -1);
+            i += 1;
+        }
+        Port.AssertEq(Margin.MgAssignedScan(boxes, nodes, state, 2, 2, @out, Port.NewCells()), 1, "the walk: element 2's own box's page, not the late node's");
+        Port.AssertEq(Margin.MgAssigned(boxes, nodes, state, 2, 2, ax, @out, Port.NewCells()), 1, "the index: the same");
+        Port.AssertEq(Margin.MgAssignedScan(boxes, nodes, state, 2, 4, @out, Port.NewCells()), 0, "an element with no box still takes the first box of a later node");
+        Port.AssertEq(Margin.MgAssigned(boxes, nodes, state, 2, 4, ax, @out, Port.NewCells()), 0, "and so does the index");
+    }
 }
