@@ -10,8 +10,8 @@
 # Then D1956's `fixed` rows: a fixed cause's minimized repro, which the fixed
 # run requires to pass (fixed<TAB>fuzzdoc arguments<TAB>reason); D1960: a
 # whole render that fails (a limit) is no pass there.
-48	D1948 (d): lines beside a float band with footnotes and nth-child margins
-repro	48 --units 36 --only footnotes,headings,floats,selectors	D1948 (d): lines beside a float band with footnotes
+48	D1948 (d), traced D1997: the whole render's other fixpoint, a paragraph pushed whole off a float's page keeps no rows (the frame path's widow probe takes only a split one)
+repro	48 --units 36 --only footnotes,headings,floats,selectors	D1948 (d), traced D1997: u31's text pushed whole at full width in the whole, split 2|2 beside the float in a window (note §50.2)
 fixed	5837 --units 2103 --only named,rows	D1956 (f): a byte-row window's rows assign a named string, counted pages (pl-rows-strings, 44)
 fixed	5304 --units 119 --only bm-labels,forms	D1956 (g): a target's page beside <details>'s shadow tree (xp-page-index)
 fixed	55 --units 271 --only ,	D1956 (c): the last window's trailing margin page (pl-trailing-page, 45)
