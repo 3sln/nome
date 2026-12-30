@@ -521,6 +521,21 @@
           (set i (+ i 1))))
     (return (- i from))))
 
+;; D1965 (D1948 (m)): A PAGE AFTER THE MAIN FLOW ENDED HOLDS NOTES ONLY, and
+;; one that places none places nothing: the next page starts in the state
+;; this one did, so the loop `(or (== done 0) (< from n))` would make empty
+;; pages until the pages limit (fuzzdoc 1395 made 100,000; its cause, a note
+;; whose call no page placed, was `bl-split-holds`'s). Every note left is one
+;; whose call a page placed (css-gcpm-3 2.4: a note goes on its call's page
+;; or later), so such a page is a fault in nome: an internal error in every
+;; SDK (owner decision 2026-12-03), as D1952's `bl-retreat-check`.
+(defn ^:pub ^I32 fl-progress-check [^I32 finished ^I32 count]
+  (comment "`finished` 1 when the main flow ended before this page, `count`")
+  (comment "the notes (whole or a part) the page places.")
+  (if (and (== finished 1) (<= count 0))
+    (panic "nome internal: a footnote page after the main flow places no note (D1965), so the pages would never end"))
+  (return 0))
+
 (defn ^:pub ^I32 fl-through-partial [^Cells complete ^I32 from ^I32 count]
   (let [^:mut ^I32 i 0]
     (while (< i count)
@@ -1094,7 +1109,7 @@
             ^:mut ^I32 limit (lu-min ph (fa-limit ainfo ph (- 1 done)))
             ^:mut ^I32 count 0 ^:mut ^I32 area 0
             ^:mut ^I32 rootfrag -1 ^:mut ^I32 mainroom page-room
-            ^:mut ^I32 transformed 0 ^I32 before from]
+            ^:mut ^I32 transformed 0 ^I32 before from ^I32 finished done]
         (if (< page (cells-len cuts))
           (if (> (cells-at cuts page) 0)
             (set mainroom (lu-min page-room (cells-at cuts page)))))
@@ -1363,6 +1378,7 @@
             (set count (fn-place costs from prefix overhead ph))
             (set count (fl-through-partial complete from count))
             (set area (fn-area-height overhead (fn-placed-height costs from count) count))))
+        (fl-progress-check finished count)
         (cells-push pagefrags rootfrag)
         (cells-push pbudget (lu-max 0 (lu-min mainroom (- page-room area))))
         (if (>= rootfrag 0) (set last-name name))

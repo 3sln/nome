@@ -525,6 +525,14 @@ final class Footflow {
         }
         return i - from;
     }
+    public static int flProgressCheck(int finished, int count) {
+        // `finished` 1 when the main flow ended before this page, `count`
+        // the notes (whole or a part) the page places.
+        if ((finished == 1) && (count <= 0)) {
+            throw new IllegalArgumentException("nome internal: a footnote page after the main flow places no note (D1965), so the pages would never end");
+        }
+        return 0;
+    }
     public static int flThroughPartial(Port.Cells complete, int from, int count) {
         int i = 0;
         while (i < count) {
@@ -1266,6 +1274,7 @@ final class Footflow {
             int mainroom = pageRoom;
             int transformed = 0;
             int before = from;
+            int finished = done;
             if (page < Port.cellsLen(cuts)) {
                 if (Port.cellsAt(cuts, page) > 0) {
                     mainroom = Lu.luMin(pageRoom, Port.cellsAt(cuts, page));
@@ -1582,6 +1591,7 @@ final class Footflow {
                 count = flThroughPartial(complete, from, count);
                 area = Footnote.fnAreaHeight(overhead, Footnote.fnPlacedHeight(costs, from, count), count);
             }
+            flProgressCheck(finished, count);
             Port.cellsPush(pagefrags, rootfrag);
             Port.cellsPush(pbudget, Lu.luMax(0, Lu.luMin(mainroom, pageRoom - area)));
             if (rootfrag >= 0) {

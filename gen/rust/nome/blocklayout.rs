@@ -5173,9 +5173,14 @@ pub(crate) fn bl_end_refused(boxes: &mut crate::port::Cells, lines: &mut crate::
     }
     return 1;
 }
-pub(crate) fn bl_split_holds(boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, room: i32, kidroom: i32, walking: i32, cut: i32, kind: i32, fsplit: i32) -> i32 {
+pub(crate) fn bl_split_holds(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, room: i32, kidroom: i32, walking: i32, cut: i32, kind: i32, fsplit: i32, stopped: i32) -> i32 {
     if fsplit == 0 {
         return 0;
+    }
+    if stopped >= 0 {
+        if stopped < bl_end_token(boxes, lines, r#box) {
+            return 0;
+        }
     }
     if cut == 1 {
         return 0;
@@ -20580,7 +20585,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
         if pending == 1 {
             if (endk >= 0) || (flsplit == 1) {
                 let pcarried: i32 = bl_size_carried(tokens, boxes, r#box);
-                if ((bm_at(model, r#box, bm_min_block()) <= 0) && (((endk >= 0) && (bl_end_refused(boxes, lines, facts, model, brk, tokens, r#box, room, kidroom, walking, cut, stopped, 0, kind, lastborder, lastbottom, top_edge) == 1)) || (bl_split_holds(boxes, facts, model, brk, tokens, r#box, room, kidroom, walking, cut, kind, flsplit) == 1))) || ((endk >= 0) && (bl_min_pend_past(boxes, lines, heights, facts, model, brk, tokens, r#box, room, walking, cut, stopped, pending, kind, top_edge, lastborder, lastbottom, pcarried) == 1)) {
+                if ((bm_at(model, r#box, bm_min_block()) <= 0) && (((endk >= 0) && (bl_end_refused(boxes, lines, facts, model, brk, tokens, r#box, room, kidroom, walking, cut, stopped, 0, kind, lastborder, lastbottom, top_edge) == 1)) || (bl_split_holds(boxes, lines, facts, model, brk, tokens, r#box, room, kidroom, walking, cut, kind, flsplit, stopped) == 1))) || ((endk >= 0) && (bl_min_pend_past(boxes, lines, heights, facts, model, brk, tokens, r#box, room, walking, cut, stopped, pending, kind, top_edge, lastborder, lastbottom, pcarried) == 1)) {
                     st_reset(struts, oend);
                     lastbottom = lastborder;
                     stopped = bl_end_token(boxes, lines, r#box) + 1;

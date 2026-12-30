@@ -525,6 +525,14 @@ internal static class Footflow {
         }
         return i - from;
     }
+    public static int FlProgressCheck(int finished, int count) {
+        // `finished` 1 when the main flow ended before this page, `count`
+        // the notes (whole or a part) the page places.
+        if ((finished == 1) && (count <= 0)) {
+            throw new System.ArgumentException("nome internal: a footnote page after the main flow places no note (D1965), so the pages would never end");
+        }
+        return 0;
+    }
     public static int FlThroughPartial(Port.Cells complete, int from, int count) {
         int i = 0;
         while (i < count) {
@@ -1266,6 +1274,7 @@ internal static class Footflow {
             int mainroom = pageRoom;
             int transformed = 0;
             int before = from;
+            int finished = done;
             if (page < Port.CellsLen(cuts)) {
                 if (Port.CellsAt(cuts, page) > 0) {
                     mainroom = Lu.LuMin(pageRoom, Port.CellsAt(cuts, page));
@@ -1582,6 +1591,7 @@ internal static class Footflow {
                 count = FlThroughPartial(complete, from, count);
                 area = Footnote.FnAreaHeight(overhead, Footnote.FnPlacedHeight(costs, from, count), count);
             }
+            FlProgressCheck(finished, count);
             Port.CellsPush(pagefrags, rootfrag);
             Port.CellsPush(pbudget, Lu.LuMax(0, Lu.LuMin(mainroom, pageRoom - area)));
             if (rootfrag >= 0) {

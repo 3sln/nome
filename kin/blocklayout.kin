@@ -5079,10 +5079,21 @@
 ;; page beside a 190px box, the 5px padding a page later; local headless
 ;; Chrome 195px, as at main, where the float was laid out whole and its
 ;; root sized by it).
-(defn ^I32 bl-split-holds [^Cells boxes ^Cells facts ^Cells model ^Cells brk
+;; D1965 (D1948 (m)): AND ONLY A ROOT WHOSE IN-FLOW CONTENT ENDED. One whose
+;; walk STOPPED inside it -- a child or a line where the room ended, beside
+;; the float that broke -- goes on from that stop, a parallel flow beside the
+;; float's rest (css-break-3 2.1); resumed past its end it lost the rest: a
+;; table cell (its padding is an end edge) holding a left float and six
+;; lines cut after four drew two lines nowhere, and a footnote called on one
+;; of them was called on no page (`fl-run` then made empty pages until the
+;; pages limit, fuzzdoc 1395). `stopped` is the walk's stop: `fr-complete`,
+;; or at or past its end (`bl-end-token`) when it ended.
+(defn ^I32 bl-split-holds [^Cells boxes ^Cells lines ^Cells facts ^Cells model ^Cells brk
                            ^Cells tokens ^I32 box ^I32 room ^I32 kidroom
-                           ^I32 walking ^I32 cut ^I32 kind ^I32 fsplit]
+                           ^I32 walking ^I32 cut ^I32 kind ^I32 fsplit ^I32 stopped]
   (if (== fsplit 0) (return 0))
+  (if (>= stopped 0)
+    (if (< stopped (bl-end-token boxes lines box)) (return 0)))
   (if (== cut 1) (return 0))
   (if (== walking 1) (return 0))
   (if (!= kind (bk-type-page))
@@ -20335,8 +20346,8 @@
                                                     walking cut stopped 0 kind lastborder
                                                     lastbottom top-edge)
                                     1))
-                           (== (bl-split-holds boxes facts model brk tokens box room
-                                               kidroom walking cut kind flsplit)
+                           (== (bl-split-holds boxes lines facts model brk tokens box room
+                                               kidroom walking cut kind flsplit stopped)
                                1)))
                   (and (>= endk 0)
                        (== (bl-min-pend-past boxes lines heights facts model brk tokens box

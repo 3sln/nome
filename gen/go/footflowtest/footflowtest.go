@@ -350,3 +350,9 @@ func TestFootnoteAreaStyleMemoKeysNameContextAndSize(t *testing.T) {
 	port.AssertEq(t, port.CellsLen(memo), 32*14, "at most 32 rows")
 	port.AssertEq(t, port.CellsAt(info, 0), 1039, "a page past the cap is still styled")
 }
+
+func TestANotesPageThatPlacesNothingIsRefused(t *testing.T) {
+	port.AssertThrows(t, "the main flow ended and the page places no note", func() { _ = footflow.FlProgressCheck(1, 0) })
+	port.AssertNoThrow(t, "the main flow ended and the page places a note, or part of one", func() { _ = footflow.FlProgressCheck(1, 1) })
+	port.AssertNoThrow(t, "a page of the main flow may place no note", func() { _ = footflow.FlProgressCheck(0, 0) })
+}

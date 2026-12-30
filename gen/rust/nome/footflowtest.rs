@@ -343,3 +343,9 @@ fn test_footnote_area_style_memo_keys_name_context_and_size() {
     crate::port::assert_eq(crate::port::cells_len(memo), 32 * 14, "at most 32 rows");
     crate::port::assert_eq(crate::port::cells_at(info, 0), 1039, "a page past the cap is still styled");
 }
+#[test]
+fn test_a_notes_page_that_places_nothing_is_refused() {
+    crate::port::assert_throws("the main flow ended and the page places no note", || { fl_progress_check(1, 0); });
+    crate::port::assert_no_throw("the main flow ended and the page places a note, or part of one", || { fl_progress_check(1, 1); });
+    crate::port::assert_no_throw("a page of the main flow may place no note", || { fl_progress_check(0, 0); });
+}

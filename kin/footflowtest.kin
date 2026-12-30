@@ -1,6 +1,6 @@
 (ns nome.footflowtest
   (:require [nome.lang :refer [I32 Cells new-bytes]]
-            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob assert-throws assert-no-throw]]
             [nome.port :refer [cells-push cells-set cells-at cells-len cells-fill]]
             [nome.dom :refer [new-node node-put nk-element nk-text nf-parent]]
             [nome.boxtree :refer [box-stride bf-el bf-outer bf-inner bf-first
@@ -11,7 +11,7 @@
             [nome.adjoin :refer [af-push af-at af-flow af-bfc]]
             [nome.footnote :refer [fn-record fn-bind-line fn-record-count fn-record-at]]
             [nome.footflow :refer [fl-init fl-widths fl-policy-room fl-call-end fl-through-partial fl-called-prefix fl-body-mask
-                                 fl-costs fl-cache-init fl-cache-advance fl-area-style]]
+                                 fl-costs fl-cache-init fl-cache-advance fl-area-style fl-progress-check]]
             [nome.blocklayout :refer [bm-push bm-at bm-inline-size bl-inline-offset]]
             [nome.sizing :refer [sz-auto]]
             [kin.lang :refer [defn return let set while if do + - * < ==]]))
@@ -278,3 +278,10 @@
       (do (area memo 0 0 (+ 1000 i) 100 info) (set i (+ i 1))))
     (assert-eq (cells-len memo) (* 32 14) "at most 32 rows")
     (assert-eq (cells-at info 0) 1039 "a page past the cap is still styled")))
+
+;; D1965: a page after the main flow ended that places no note would be made
+;; again and again (fuzzdoc 1395); it is an internal error.
+(deftest test-a-notes-page-that-places-nothing-is-refused
+  (assert-throws (fl-progress-check 1 0) "the main flow ended and the page places no note")
+  (assert-no-throw (fl-progress-check 1 1) "the main flow ended and the page places a note, or part of one")
+  (assert-no-throw (fl-progress-check 0 0) "a page of the main flow may place no note"))

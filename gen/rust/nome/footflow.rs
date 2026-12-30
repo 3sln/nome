@@ -549,6 +549,14 @@ pub fn fl_called_prefix(called: &mut crate::port::Cells, from: i32) -> i32 {
     }
     return i - from;
 }
+pub fn fl_progress_check(finished: i32, count: i32) -> i32 {
+    // `finished` 1 when the main flow ended before this page, `count`
+    // the notes (whole or a part) the page places.
+    if (finished == 1) && (count <= 0) {
+        panic!("{}", "nome internal: a footnote page after the main flow places no note (D1965), so the pages would never end");
+    }
+    return 0;
+}
 pub fn fl_through_partial(complete: &mut crate::port::Cells, from: i32, count: i32) -> i32 {
     let mut i: i32 = 0;
     while i < count {
@@ -1290,6 +1298,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
         let mut mainroom: i32 = page_room;
         let mut transformed: i32 = 0;
         let before: i32 = from;
+        let finished: i32 = done;
         if page < crate::port::cells_len(cuts) {
             if crate::port::cells_at(cuts, page) > 0 {
                 mainroom = lu_min(page_room, crate::port::cells_at(cuts, page));
@@ -1606,6 +1615,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
             count = fl_through_partial(complete, from, count);
             area = fn_area_height(overhead, fn_placed_height(costs, from, count), count);
         }
+        fl_progress_check(finished, count);
         crate::port::cells_push(pagefrags, rootfrag);
         crate::port::cells_push(pbudget, lu_max(0, lu_min(mainroom, page_room - area)));
         if rootfrag >= 0 {

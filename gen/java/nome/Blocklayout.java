@@ -5150,9 +5150,14 @@ final class Blocklayout {
         }
         return 1;
     }
-    public static int blSplitHolds(Port.Cells boxes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells tokens, int box, int room, int kidroom, int walking, int cut, int kind, int fsplit) {
+    public static int blSplitHolds(Port.Cells boxes, Port.Cells lines, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells tokens, int box, int room, int kidroom, int walking, int cut, int kind, int fsplit, int stopped) {
         if (fsplit == 0) {
             return 0;
+        }
+        if (stopped >= 0) {
+            if (stopped < blEndToken(boxes, lines, box)) {
+                return 0;
+            }
         }
         if (cut == 1) {
             return 0;
@@ -20557,7 +20562,7 @@ final class Blocklayout {
             if (pending == 1) {
                 if ((endk >= 0) || (flsplit == 1)) {
                     int pcarried = blSizeCarried(tokens, boxes, box);
-                    if (((bmAt(model, box, bmMinBlock()) <= 0) && (((endk >= 0) && (blEndRefused(boxes, lines, facts, model, brk, tokens, box, room, kidroom, walking, cut, stopped, 0, kind, lastborder, lastbottom, topEdge) == 1)) || (blSplitHolds(boxes, facts, model, brk, tokens, box, room, kidroom, walking, cut, kind, flsplit) == 1))) || ((endk >= 0) && (blMinPendPast(boxes, lines, heights, facts, model, brk, tokens, box, room, walking, cut, stopped, pending, kind, topEdge, lastborder, lastbottom, pcarried) == 1))) {
+                    if (((bmAt(model, box, bmMinBlock()) <= 0) && (((endk >= 0) && (blEndRefused(boxes, lines, facts, model, brk, tokens, box, room, kidroom, walking, cut, stopped, 0, kind, lastborder, lastbottom, topEdge) == 1)) || (blSplitHolds(boxes, lines, facts, model, brk, tokens, box, room, kidroom, walking, cut, kind, flsplit, stopped) == 1))) || ((endk >= 0) && (blMinPendPast(boxes, lines, heights, facts, model, brk, tokens, box, room, walking, cut, stopped, pending, kind, topEdge, lastborder, lastbottom, pcarried) == 1))) {
                         Strut.stReset(struts, oend);
                         lastbottom = lastborder;
                         stopped = blEndToken(boxes, lines, box) + 1;

@@ -5580,9 +5580,14 @@ func blEndRefused(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model
 	return 1
 }
 
-func blSplitHolds(boxes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, tokens *port.Cells, box int32, room int32, kidroom int32, walking int32, cut int32, kind int32, fsplit int32) int32 {
+func blSplitHolds(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, tokens *port.Cells, box int32, room int32, kidroom int32, walking int32, cut int32, kind int32, fsplit int32, stopped int32) int32 {
 	if fsplit == 0 {
 		return 0
+	}
+	if stopped >= 0 {
+		if stopped < blEndToken(boxes, lines, box) {
+			return 0
+		}
 	}
 	if cut == 1 {
 		return 0
@@ -21540,7 +21545,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 		if pending == 1 {
 			if (endk >= 0) || (flsplit == 1) {
 				var pcarried int32 = BlSizeCarried(tokens, boxes, box)
-				if ((BmAt(model, box, BmMinBlock()) <= 0) && (((endk >= 0) && (blEndRefused(boxes, lines, facts, model, brk, tokens, box, room, kidroom, walking, cut, stopped, 0, kind, lastborder, lastbottom, topEdge) == 1)) || (blSplitHolds(boxes, facts, model, brk, tokens, box, room, kidroom, walking, cut, kind, flsplit) == 1))) || ((endk >= 0) && (blMinPendPast(boxes, lines, heights, facts, model, brk, tokens, box, room, walking, cut, stopped, pending, kind, topEdge, lastborder, lastbottom, pcarried) == 1)) {
+				if ((BmAt(model, box, BmMinBlock()) <= 0) && (((endk >= 0) && (blEndRefused(boxes, lines, facts, model, brk, tokens, box, room, kidroom, walking, cut, stopped, 0, kind, lastborder, lastbottom, topEdge) == 1)) || (blSplitHolds(boxes, lines, facts, model, brk, tokens, box, room, kidroom, walking, cut, kind, flsplit, stopped) == 1))) || ((endk >= 0) && (blMinPendPast(boxes, lines, heights, facts, model, brk, tokens, box, room, walking, cut, stopped, pending, kind, topEdge, lastborder, lastbottom, pcarried) == 1)) {
 					strut.StReset(struts, oend)
 					lastbottom = lastborder
 					stopped = blEndToken(boxes, lines, box) + 1

@@ -337,4 +337,10 @@ public static class Footflowtest {
         Port.AssertEq(Port.CellsLen(memo), 32 * 14, "at most 32 rows");
         Port.AssertEq(Port.CellsAt(info, 0), 1039, "a page past the cap is still styled");
     }
+    [Xunit.Fact]
+    public static void TestANotesPageThatPlacesNothingIsRefused() {
+        Port.AssertThrows("the main flow ended and the page places no note", () => { _ = Footflow.FlProgressCheck(1, 0); });
+        Port.AssertNoThrow("the main flow ended and the page places a note, or part of one", () => { _ = Footflow.FlProgressCheck(1, 1); });
+        Port.AssertNoThrow("a page of the main flow may place no note", () => { _ = Footflow.FlProgressCheck(0, 0); });
+    }
 }

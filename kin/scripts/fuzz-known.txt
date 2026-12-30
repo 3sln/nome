@@ -27,3 +27,4 @@ fixed	5448 --units 37 --only footnote-area,footnotes,margins	D1954 (a): round 0 
 fixed	3507 --units 38 --only footnote-area,footnotes	D1955 (b): a noteless window carries its pages' footnote reset
 fixed	21135 --units 202 --only footnote-area,footnotes,breaks	D1954: a predecessor's dropped notes take the window before's numbers
 fixed	1118 --units 111 --only sides,strings,footnotes,breaks,margins	D1960 (l): a frame cycle retaining no cutoff ends on the tie-break, not the rounds limit (the whole render)
+fixed	1395 --units 409 --only strings,footnotes,floats	D1965 (m): a float that broke beside lines that broke resumed its root past its end (bl-split-holds); a note called on the lost lines, pages for ever (whole render)

@@ -12701,6 +12701,68 @@ func main() {
 				fbands(item(""), 0)+" / "+fbands(item(""), 1)+" / "+fbands(item("list-style:none"), 1),
 				"0,1280,25600,640 0,1920,25600,3840 / 2560,0,23040,3584 / 2560,0,23040,3584")
 		}
+		// D1965 (D1948 (m), fuzzdoc 1395): A FORMATTING CONTEXT'S ROOT WHOSE
+		// FLOAT BREAKS AND WHOSE LINES BREAK BESIDE IT GOES ON FROM ITS LINES.
+		// D1747's `bl-split-holds` (a root holding a float that broke has not
+		// ended: past its end, its end edge after the float's rest) took a
+		// root whose walk had STOPPED inside its lines as one that ended, and
+		// resumed it past its last child: the lines after the cut were drawn
+		// nowhere (css-break-3 2.1: the float and the lines are parallel
+		// flows, each fragmented on its own, none of either lost).
+		// In a 400x100px medium with a real face, after a 40px block: a 200px
+		// table's cell (its 5px block-end padding is the end edge the rule
+		// needs) holding a 10px-wide 100px float and six 12px lines. The
+		// float breaks at the page's foot (60px, its 40px rest on page two);
+		// the 60px left takes five lines, `widows: 2` moves one, so page one
+		// draws four line runs and page two the other two -- on main none
+		// (`4 / 0`). The same in a `display:flow-root` with that padding; and
+		// the cell with a footnote called on the last line: on main its call
+		// was on no page and the note flow made empty pages until the pages
+		// limit (40 here: `error`); now page two draws the two lines, the
+		// call, and the note's marker and body (`4 / 5`). A control without
+		// the end edge, which D1747's rule never took, is `4 / 2` at main.
+		{
+			gcfg := nomeapi.NewConfig()
+			gcfg.BaseURL = "https://example.org/f/"
+			gcfg.Limit("pages", 40)
+			gcfg.Resolver("https", func(u string) resources.Outcome {
+				return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+			})
+			gengine := mustNome(nomeapi.New(gcfg))
+			gmedium := nomeapi.Medium{Inline: 25600, FirstRoom: 6400, NextRoom: 6400, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}
+			runs := func(body string) string {
+				doc := mustNome(gengine.Expand(`<style>` + fontCSS + `body{margin:0}</style>` + body))
+				mustNome(doc.Resolve(gengine))
+				projection, err := gengine.Project(doc, gmedium)
+				if err != nil {
+					return "error"
+				}
+				var pages []string
+				for page := int32(0); page < projection.Pages(); page++ {
+					tape := port.NewCells()
+					projection.DisplayList(gengine, doc, page, tape)
+					n := 0
+					for op := int32(0); op < port.CellsLen(tape); op = displaylist.DlNext(tape, op) {
+						if displaylist.DlOp(tape, op) == displaylist.DlGlyphs() {
+							n++
+						}
+					}
+					pages = append(pages, fmt.Sprint(n))
+				}
+				return strings.Join(pages, " / ")
+			}
+			split := func(open, close, last string) string {
+				return `<div style="height:40px"></div>` + open +
+					`<div style="float:left;width:10px;height:100px;background:blue"></div>a<br>b<br>c<br>d<br>e<br>f` + last + close
+			}
+			cell := `<table style="border-spacing:0;width:200px"><tr><td style="padding:0 0 5px;font:10px/12px A">`
+			root := `<div style="display:flow-root;padding-bottom:5px;font:10px/12px A">`
+			note := `<span style="float:footnote">n</span>`
+			check("D1965 a float that breaks beside lines that break: the lines go on (a table cell, a flow-root, a footnote on the last line; a control with no end edge)",
+				runs(split(cell, `</td></tr></table>`, ""))+" | "+runs(split(root, `</div>`, ""))+" | "+
+					runs(split(cell, `</td></tr></table>`, note))+" | "+runs(split(`<div style="display:flow-root;font:10px/12px A">`, `</div>`, "")),
+				"4 / 2 | 4 / 2 | 4 / 5 | 4 / 2")
+		}
 		stack := figure("height:10px;float-reference:page;float:block-start") +
 			figure("height:20px;float-reference:page;float:top") + block("10px")
 		check("page floats: stack in source order without overlap",

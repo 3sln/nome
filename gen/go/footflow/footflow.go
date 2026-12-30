@@ -604,6 +604,15 @@ func FlCalledPrefix(called *port.Cells, from int32) int32 {
 	return i - from
 }
 
+func FlProgressCheck(finished int32, count int32) int32 {
+	// `finished` 1 when the main flow ended before this page, `count`
+	// the notes (whole or a part) the page places.
+	if (finished == 1) && (count <= 0) {
+		panic("nome internal: a footnote page after the main flow places no note (D1965), so the pages would never end")
+	}
+	return 0
+}
+
 func FlThroughPartial(complete *port.Cells, from int32, count int32) int32 {
 	completeV := complete.V
 	var i int32 = 0
@@ -1396,6 +1405,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		var mainroom int32 = pageRoom
 		var transformed int32 = 0
 		var before int32 = from
+		var finished int32 = done
 		if page < int32(len(cutsV)) {
 			if cutsV[page] > 0 {
 				mainroom = lu.LuMin(pageRoom, cutsV[page])
@@ -1712,6 +1722,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 			count = FlThroughPartial(complete, from, count)
 			area = footnote.FnAreaHeight(overhead, footnote.FnPlacedHeight(costs, from, count), count)
 		}
+		FlProgressCheck(finished, count)
 		port.CellsPush(pagefrags, rootfrag)
 		port.CellsPush(pbudget, lu.LuMax(0, lu.LuMin(mainroom, pageRoom-area)))
 		if rootfrag >= 0 {
