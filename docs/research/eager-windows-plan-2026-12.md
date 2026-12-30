@@ -7484,3 +7484,207 @@ They are §36.4's budget class and are not judged.
   the element (a details' summary) does not stop it leading. An element
   with no box still takes the first box of a later node in node order. Not
   seen by the fuzz.
+
+## 51. A legend on the frame path, the whole push's start, and an avoid box pushed whole (D1999, D2000, D2001)
+
+Parking lot (z), D1993's sweep remainders (§49.4): 10718 (whole, both
+faces), 10729 and 10819 with 10717's features in InvoiceSerif, and the
+whole push's probe skipping a container's first child. All failed on main
+(3654003bb). Each was rendered on both flows (flow 0 as it is, flow 1 with
+`@page nome-flows {} :root { page: nome-flows }`) at `sliceMedium` by a
+scratch harness over the generated Go (`Project` for rounds, `Render` for
+the bytes), minimized by `fuzzdoc.py --units/--only` and then by deleting
+units (delta debugging, the failure kept on main and gone on the branch).
+Every case is flow 1's bug; flow 0's bytes do not move.
+
+### 51.1 10718: a fieldset's legend (D1999)
+
+10718 has no float. It minimized (`--only forms`, 142 units) to one
+fieldset and its legend, and by hand to
+[legend-10718.html](data/d1999/legend-10718.html): a line of text and
+`<fieldset><legend>L</legend>f</fieldset>`, the bundled serif, one page.
+Flow 0 puts the legend's top at the line's foot and centres the fieldset's
+2px top border on it (HTML rendering 15.3.12). Flow 1 drew the legend 5pt
+lower, inside the border, and the content 1.5pt low. That is §25.3's open
+item: `fl-resolve` (`nome.formlayout`) writes the legend's block margins
+(the start margin minus the fieldset's border and padding, the end margin
+plus its padding) after the raw model is taken, and `fg-restore` gives every
+box its eight edge cells back from the raw model. §25.3 noted that the
+cells are ordinary margin cells, so a mask cannot keep them. A mark can:
+`bm-set-legend` sets bit 262144 of the box-sizing cell on the legend (the
+cell's first free bit, D1936's list), the bit is one of `fg-round-bits`
+(the source's), and `fg-legend-keeps` keeps a marked box's two block
+margins and their percentage cells in `fg-restore` and `fg-restore-self`.
+The six tracked inputs `flows-known.txt` listed for a legend (case-35,
+case-42, form-application, legend-select-width, webkit-line-clamp-027 and
+its ref) now render alike on both flows (`bb eagerwin --flows` per name),
+and they are off the list. `eb-flow` still refuses a fieldset in a unit.
+Lifting it is EW5's call and is not made here.
+
+### 51.2 10729: the whole push's start past an empty box (D2000)
+
+`10729 --only floats,margins` (InvoiceSerif) differs at 381 units and
+minimized to 40 ([push-empty-10729.html](data/d1999/push-empty-10729.html),
+13 pages): a `p` (1em margins, default `widows: 2`) after a left float with
+`margin-bottom: 33px` at a page's foot. At full width it is three lines.
+Two fit, 2|1 is refused, and it moves whole. Flow 0 lays it beside the
+float's margin box, four lines, 2|2. That is D1994's case, and D1994's
+probe did run, but it read the rows 11pt too low. It found one narrowed
+line, so 2|2 was refused again. The paragraph's previous sibling is an
+anonymous block holding only white space (box 1595, no element, size 0).
+Its margins collapse through it (CSS 2.1 8.3.1), so it is placed past the
+collapsed margin already, and D1994 added the paragraph's own 1em margin
+again. `rd-push-probe-y` now walks back past in-flow boxes with no border
+box (size 0, no block edges), folding in each one's margins. It stops at the
+first box with a border box and gives that box's end plus the collapse of
+every margin between. A float, or a box not complete on the page before,
+ends the walk with -1, as before.
+
+THE FIRST CHILD. Where no earlier sibling has a border box, the walk climbs
+to the container. It does so only where the container's first placement is
+at the top of the paragraph's page (the container was pushed with it) and
+the container establishes no formatting context and is not the root. The
+container's start margin joins the collapse, or its start border and
+padding come between. The fixture
+[push-first-child.html](data/d1999/push-first-child.html) is D1994's 10819
+fixture with the last paragraph inside a `section` (margins 6px and 4px).
+Main never probed it and the flows differed. Now they are equal.
+
+### 51.3 10819: an avoid box pushed whole (D2001)
+
+The sweep's `10819 --only strings,floats,breaks,margins` is
+`--only strings,floats,breaks` (10819 has no `margins`). It differs at 364
+units and minimized to 25
+([avoid-push-10819.html](data/d1999/avoid-push-10819.html), 5 pages). The
+last unit is `break-inside: avoid` and holds an `h2`, a 118mm left float
+and a paragraph. `strings,floats` alone reaches the rounds limit from 98
+units on, and at `NOME_LIMIT_ROUNDS=40` it settles on flow 0's bytes, so
+that one is §36.4's budget class, not judged.
+
+The trace, per round, the unit's placements on flow 1:
+
+| Round | Unit | Its paragraph's rows read |
+|---|---|---|
+| 1 | page 4 (index 3), float deferred to 5 | none |
+| 2 | page 5 whole (earlier bands push more onto page 4) | none |
+| 3 | page 5 whole, 11598 LU (was 9380) | the float's, from round 2 |
+
+In round one the float does not fit and moves whole to the next page (P3.13
+b-lite). The unit carries on beside nothing and fits: that is the engine's
+rule on both flows. The same unit after a plain spacer stays on its page on
+both flows at every spacer height from 280 to 440pt. In round three the
+earlier content is back where it was in round one, with room for the unit at
+full width (27725 + 9380 < 38702 LU). But the paragraph is now broken
+beside its float's rows, six lines become eight, and the unit no longer
+fits. That is a fixpoint none of the layout's own choices make. Flow 0's
+page-local fit lays the paragraph against page 4's floats (none), and the
+unit stays. Dropping the paragraph's rows by hand at round three settled
+flow 1 on flow 0's bytes in 5 rounds.
+
+THE PROBE (`rd-avoid-probe-drops`, round.kin, frame path only, at
+D1967's fixpoint with its one probe a run). It takes a paragraph with rows
+whose nearest ancestor that avoids a page break inside (`bk-avoids` of
+`bl-inside`) meets all of these:
+
+- the ancestor starts its page at the top (block 0, page > 0), placed there
+  once and complete;
+- it holds a float of its own on that page (`rd-holds-float-on`);
+- it could have started on the page before (`rd-push-probe-y`);
+- the paragraph has no rows at that offset there (`rd-para-bands-on`);
+- it could fit there with the paragraph at its full width.
+
+The last condition is `rd-rows-saving`: each overlapped line's height times
+the widest row's share of the width, an estimate. Such a paragraph's rows
+are dropped, and the box and the paragraph are marked probed. If the box
+still does not fit, it moves again, its float's rows come back and the loop
+settles where it was.
+
+Without the estimate the probe changed no other byte on the sweep, but ten
+renders spent 2 to 4 more rounds on probes whose box moved back (10784 4 ->
+8, 10893 5 -> 8, 10762 7 -> 11, 10834 3 -> 5 on both its flows, it being a
+named-page document), none past the limit. With it they spend none. The
+control row's document ([avoid-probe-cost.html](data/d1999/avoid-probe-cost.html),
+10834 minimized to 4 units against the estimate-off build) takes 2 rounds,
+or 4 without the estimate.
+
+Which flow is right. Taken alone, css-break-3 §4.4 would rather move a
+`break-inside: avoid` box whole than leave its float on the next page. But
+the engine's rule since P3.13 is that a float deferred whole is no break
+inside its box (`bl-at-end`: the walk carries on past it), on both flows.
+Both flows follow that rule in a plain document. Flow 1's layout here is not
+that rule's answer either way: it came from a transient round. Whether a
+deferred float should count as a break inside an avoid box is a separate
+question, and it would change flow 0's bytes. It is not taken here.
+
+### 51.4 Measurements
+
+The sweep (§49's: seeds 10700-10900, four documents a seed, two faces, 1,608
+renders), main 3654003bb against the branch:
+
+- Flows equal: 1,573 -> 1,577 (10718 whole, both faces; 10729 `--only`
+  InvoiceSerif; 10819 `--only` InvoiceSerif).
+- Other bytes: 10777 whole changes, both faces, on both renders. It is a
+  named-page document with three fieldsets, so it is on the frame path as it
+  is. A build without `fg-legend-keeps` gives main's bytes, so this is the
+  legend fix.
+- Rounds: one change, 10718 serif's flow 1, 3 -> 2. Rounds-limit renders 31
+  -> 31.
+
+`driver`'s `threads-doc --text 200`: 7 rounds on both flows, three
+relaxations, as before.
+
+| Document | Flow 1 rounds, main -> branch | Flows equal |
+|---|---|---|
+| legend-10718 | 2 -> 2 | false -> true |
+| push-empty-10729 | 6 -> 6 | false -> true |
+| push-first-child | 5 -> 7 | false -> true |
+| avoid-push-10819 | 3 -> 5 | false -> true |
+| avoid-probe-cost (control) | 2 -> 2 | true -> true |
+| 10718 whole (serif / InvoiceSerif) | 3 / 3 -> 2 / 3 | false -> true |
+| 10729 `--only` InvoiceSerif | 7 -> 7 | false -> true |
+| 10819 `--only` InvoiceSerif | 9 -> 9 | false -> true |
+
+### 51.5 Rows, mutants, gates
+
+Engine rows (docs/research/data/d1999, each rendered on both flows, with
+InvoiceSerif behind `serif.ttf`): "D1999 a rendered legend straddles its
+fieldset's border on the frame path (fuzz 10718)", "D2000 the whole push's
+probe starts the paragraph where its margins put it" (10729 past an empty
+box; a container's first child), "D2001 an avoid box pushed whole is probed
+without its own float's rows" (10819) and its control (10834, `rounds 2`).
+Each is `pins 0 relaxed 0 equal true`, where main gives `equal false` (the
+control is equal on main too). No `fuzz-known.txt` row, for §42.9's reason:
+the flows differential reaches these documents, the fuzz's windowed-against-
+whole comparison does not.
+
+Mutants, each in a worktree of its own (removed after) and run remotely:
+
+| Mutant | Result | Run | What caught it |
+|---|---|---|---|
+| M1 `fg-legend-keeps` answers 0 | RED | 52837526012 | engine D1999; `eagerwin --flows` FAILs the six legend inputs no longer listed |
+| M2 no walk past an empty box | RED | 52837526089 | engine D2000 (10729) |
+| M3 no climb to the container | RED | 52837526888 | engine D2000 (first child) |
+| M4 the avoid probe off | RED | 52837525143 | engine D2001 (10819) |
+| M5 the fit estimate off | RED | 52837523967 | engine D2001's control (4 rounds) |
+
+Each run's engine failed on its own row alone (8053 of 8054).
+
+Locally: `bb unit` (1,957 laws a language), `bb limits`, `bb api-diff` (exit
+0, no FAIL), `bb engine D2001`, `bb eagerwin --flows` on the six legend
+inputs.
+
+### 51.6 Left
+
+- EW5 still refuses a fieldset or legend in a unit (`eb-flow`). Both flows
+  now lay them out alike, so the census could lift it. Windowed must equal
+  whole there, and that is EW5's own change, not made here.
+- Whether a float deferred whole is a break inside its `break-inside: avoid`
+  box. The engine says no (P3.13, `bl-at-end`). css-break-3 §4.4 alone would
+  rather move the box, which would change flow 0's bytes.
+- D2001 takes only an avoid box whose paragraph has no rows on the page
+  before, and it estimates the fit from one paragraph. A box of several
+  narrowed paragraphs, or one beside an earlier float on the page before,
+  is not probed.
+- `10819 --only strings,floats` from 98 units reaches the default rounds
+  limit on flow 1 and settles on flow 0's bytes at 40 (§36.4's budget,
+  D1969).
