@@ -2440,7 +2440,41 @@ internal static class Selectors {
         }
         return -1;
     }
-    internal static int SibMemoKeep(Port.Cells sibs, int @base, int x, int k) {
+    internal static int SibMemoSlot(Port.Cells nodes, Port.Cells sibs, int @base, int x, int cousin) {
+        // The first slot holding x's sibling (cousin 0) or cousin (1), else -1.
+        int up = Dom.NodeAt(nodes, x, Dom.NfParent());
+        int e = 0;
+        if (up < 0) {
+            return -1;
+        }
+        int top = Dom.NodeAt(nodes, up, Dom.NfParent());
+        while (e < 4) {
+            int y = Port.CellsAt(sibs, (@base + 1) + (e * 2));
+            if (y >= 0) {
+                int yp = Dom.NodeAt(nodes, y, Dom.NfParent());
+                if ((cousin == 0) && (yp == up)) {
+                    return e;
+                }
+                if ((cousin == 1) && ((yp != up) && ((yp >= 0) && (top >= 0)))) {
+                    if (Dom.NodeAt(nodes, yp, Dom.NfParent()) == top) {
+                        return e;
+                    }
+                }
+            }
+            e += 1;
+        }
+        return -1;
+    }
+    internal static int SibMemoKeep(Port.Cells nodes, Port.Cells sibs, int @base, int x, int k) {
+        int slot = SibMemoSlot(nodes, sibs, @base, x, 0);
+        if (slot < 0) {
+            slot = SibMemoSlot(nodes, sibs, @base, x, 1);
+        }
+        if (slot >= 0) {
+            Port.CellsSet(sibs, (@base + 1) + (slot * 2), x);
+            Port.CellsSet(sibs, (@base + 2) + (slot * 2), k);
+            return k;
+        }
         int c = Port.CellsAt(sibs, @base);
         Port.CellsSet(sibs, (@base + 1) + (c * 2), x);
         Port.CellsSet(sibs, (@base + 2) + (c * 2), k);
@@ -2478,17 +2512,28 @@ internal static class Selectors {
                 j += 1;
                 if (ks >= 0) {
                     if (fromEnd == 1) {
-                        return SibMemoKeep(sibs, @base, el, ks - j);
+                        return SibMemoKeep(nodes, sibs, @base, el, ks - j);
                     }
-                    return SibMemoKeep(sibs, @base, el, ks + j);
+                    return SibMemoKeep(nodes, sibs, @base, el, ks + j);
                 }
             }
             s = PrevElement(nodes, s);
         }
         if (fromEnd == 0) {
-            return SibMemoKeep(sibs, @base, el, j + 1);
+            return SibMemoKeep(nodes, sibs, @base, el, j + 1);
         }
-        return SibMemoKeep(sibs, @base, el, SiblingWalk(nodes, text, el, sameType, fromEnd));
+        int walked = SiblingWalk(nodes, text, el, sameType, fromEnd);
+        return SibMemoKeep(nodes, sibs, @base, el, walked);
+    }
+    public static int SibMemoHolds(Port.Cells sibs, int sameType, int fromEnd, int el) {
+        // 1 when the memo remembers el's answer to that question (D1972's law).
+        if (Port.CellsLen(sibs) < (4 * SibMemoWidth())) {
+            return 0;
+        }
+        if (SibMemoFind(sibs, ((sameType * 2) + fromEnd) * SibMemoWidth(), el) >= 0) {
+            return 1;
+        }
+        return 0;
     }
     internal static int SiblingWalk(Port.Cells nodes, Port.Cells text, int el, int sameType, int fromEnd) {
         // The plain walk `sibling-index` remembers: every sibling on the

@@ -254,6 +254,13 @@ pub(crate) fn dt_div12(v: i32) -> i32 {
     }
     return n;
 }
+pub(crate) fn dt_div6(v: i32) -> i32 {
+    let mut n: i32 = 0;
+    while (v - ((n + 1) * 6)) >= 0 {
+        n += 1;
+    }
+    return n;
+}
 pub(crate) fn dt_sib_run(order: i32, want: i32) -> i32 {
     // Every rule against the body's twelve children in `order` (0 tree
     // order, 1 reverse, 2 strided by 5), one memo for the whole pass.
@@ -323,4 +330,87 @@ fn test_the_sibling_memo_answers_what_the_walk_does() {
     // type none; a b at an odd position: positions 2,6,10,12 -> none.
     crate::port::assert_eq(dt_sib_run(0, 1), ((6 + 4) + (3 + 6)) + (3 + 3), "and the answers are the counts the tree has");
     crate::port::assert_eq(dt_sib_run(2, 1), dt_sib_run(0, 1), "whatever the order");
+}
+pub(crate) fn dt_style_rule(rules: &mut crate::port::Cells) -> i32 {
+    let mut r: i32 = 0;
+    while r < rule_count(rules) {
+        if rule_at(rules, r, rf_kind()) == rk_style() {
+            return r;
+        }
+        r += 1;
+    }
+    return -1;
+}
+pub(crate) fn dt_rows_run(want: i32) -> i32 {
+    // `want` 0: how many answers differ from a fresh memo's; 1: how
+    // many rows the memo had forgotten after their cells; 2: matches.
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let attrs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rules: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sibs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let css: &[u8] = &crate::port::text_blob(":nth-child(2n){}")[..];
+    let doc: i32 = db_document(nodes, 0);
+    let x: &[u8] = &crate::port::text_blob("http://www.w3.org/1999/xhtml")[..];
+    let h: i32 = db_element(nodes, text, &crate::port::text_blob("html")[..], db_ns_element(x));
+    let b: i32 = db_element(nodes, text, &crate::port::text_blob("body")[..], db_ns_element(x));
+    let mut i: i32 = 0;
+    let mut bad: i32 = 0;
+    let mut lost: i32 = 0;
+    let mut hits: i32 = 0;
+    let mut q: i32 = 0;
+    db_append(nodes, doc, h);
+    db_append(nodes, h, b);
+    while i < 6 {
+        let r: i32 = db_element(nodes, text, &crate::port::text_blob("r")[..], db_ns_element(x));
+        let mut j: i32 = 0;
+        db_append(nodes, b, r);
+        crate::port::cells_push(order, r);
+        while j < 5 {
+            let c: i32 = db_element(nodes, text, &crate::port::text_blob("c")[..], db_ns_element(x));
+            db_append(nodes, r, c);
+            crate::port::cells_push(order, c);
+            j += 1;
+        }
+        i += 1;
+    }
+    db_finish(nodes, attrs, text, doc);
+    css_tokenize(toks, css);
+    build(rules, &mut crate::port::Cells::new(), sels, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), css, toks);
+    while q < crate::port::cells_len(order) {
+        let el: i32 = crate::port::cells_at(order, q);
+        let sr: i32 = dt_style_rule(rules);
+        let from: i32 = rule_at(rules, sr, rf_sel());
+        let stop: i32 = from + rule_at(rules, sr, rf_sel_len());
+        let got: i32 = match_list_in(nodes, attrs, text, css, toks, sels, bounds, sibs, from, stop, el, h, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), -1, -1);
+        let plain: i32 = match_list(nodes, attrs, text, css, toks, sels, bounds, from, stop, el, h, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), -1, -1);
+        if got != plain {
+            bad += 1;
+        }
+        hits += got;
+        if (q - (6 * dt_div6(q))) == 5 {
+            if sib_memo_holds(sibs, 0, 0, crate::port::cells_at(order, q - 5)) == 0 {
+                lost += 1;
+            }
+        }
+        q += 1;
+    }
+    if want == 0 {
+        return bad;
+    }
+    if want == 1 {
+        return lost;
+    }
+    return hits;
+}
+#[test]
+fn test_a_rows_sibling_answer_outlives_its_cells() {
+    crate::port::assert_eq(dt_rows_run(0), 0, "every answer the walk's");
+    crate::port::assert_eq(dt_rows_run(1), 0, "no row forgotten behind its five cells");
+    // the even rows, and the second and fourth cell of each row: 3 + 6 * 2
+    crate::port::assert_eq(dt_rows_run(2), 15, "and the answers are the tree's");
 }

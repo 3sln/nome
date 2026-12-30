@@ -12,7 +12,7 @@
             [nome.tags :refer [tag-div tag-template tag-foreignobject]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.sheet :refer [build rule-count rule-at rf-kind rf-sel rf-sel-len rk-style]]
-            [nome.selectors :refer [matches match-list match-list-in]]
+            [nome.selectors :refer [matches match-list match-list-in sib-memo-holds]]
             [nome.usedtext :refer [ut-lang-attr]]
             [kin.lang :refer [defn return let set while if do comment + - * < > <= >= == != and or]]))
 
@@ -216,6 +216,10 @@
   (let [^:mut ^I32 n 0]
     (while (>= (- v (* (+ n 1) 12)) 0) (set n (+ n 1)))
     (return n)))
+(defn ^I32 dt-div6 [^I32 v]
+  (let [^:mut ^I32 n 0]
+    (while (>= (- v (* (+ n 1) 6)) 0) (set n (+ n 1)))
+    (return n)))
 (defn ^I32 dt-sib-run [^I32 order ^I32 want]
   (comment "Every rule against the body's twelve children in `order` (0 tree")
   (comment "order, 1 reverse, 2 strided by 5), one memo for the whole pass.")
@@ -262,3 +266,69 @@
   (comment "type none; a b at an odd position: positions 2,6,10,12 -> none.")
   (assert-eq (dt-sib-run 0 1) (+ (+ (+ 6 4) (+ 3 6)) (+ 3 3)) "and the answers are the counts the tree has")
   (assert-eq (dt-sib-run 2 1) (dt-sib-run 0 1) "whatever the order"))
+
+;; D1973: A ROW'S ANSWER OUTLIVES ITS CELLS'. A row and its cells ask the same
+;; question (all elements, from the start); before D1972 the memo's four slots
+;; went in turn, so a row's five cells pushed the row out and the next row
+;; walked back over every row before it (quadratic in the rows: a 10,000-page
+;; ledger with `tr:nth-child(even)` and `td:nth-child(N)` ran past 48 CPU
+;; minutes in the cascade). An answer now replaces a remembered sibling's or
+;; cousin's. In tree order over body > six `r` of five `c` each, with one
+;; memo: every answer is the walk's, and after each row's cells the row is
+;; still known (a sibling-only policy still lost the row every fourth one, as
+;; each row's first cell took the next slot in turn).
+(defn ^I32 dt-style-rule [^Cells rules]
+  (let [^:mut ^I32 r 0]
+    (while (< r (rule-count rules))
+      (do (if (== (rule-at rules r (rf-kind)) (rk-style)) (return r))
+          (set r (+ r 1)))))
+  (return -1))
+(defn ^I32 dt-rows-run [^I32 want]
+  (comment "`want` 0: how many answers differ from a fresh memo's; 1: how")
+  (comment "many rows the memo had forgotten after their cells; 2: matches.")
+  (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells)
+        ^Cells toks (new-cells) ^Cells rules (new-cells) ^Cells sels (new-cells)
+        ^Cells bounds (new-cells) ^Cells sibs (new-cells) ^Cells order (new-cells)
+        ^Blob css (text-blob ":nth-child(2n){}")
+        ^I32 doc (db-document nodes 0)
+        ^Blob x (text-blob "http://www.w3.org/1999/xhtml")
+        ^I32 h (db-element nodes text (text-blob "html") (db-ns-element x))
+        ^I32 b (db-element nodes text (text-blob "body") (db-ns-element x))
+        ^:mut ^I32 i 0 ^:mut ^I32 bad 0 ^:mut ^I32 lost 0 ^:mut ^I32 hits 0 ^:mut ^I32 q 0]
+    (db-append nodes doc h)
+    (db-append nodes h b)
+    (while (< i 6)
+      (let [^I32 r (db-element nodes text (text-blob "r") (db-ns-element x)) ^:mut ^I32 j 0]
+        (db-append nodes b r)
+        (cells-push order r)
+        (while (< j 5)
+          (let [^I32 c (db-element nodes text (text-blob "c") (db-ns-element x))]
+            (db-append nodes r c)
+            (cells-push order c)
+            (set j (+ j 1))))
+        (set i (+ i 1))))
+    (db-finish nodes attrs text doc)
+    (css-tokenize toks css)
+    (build rules (new-cells) sels (new-cells) (new-cells) (new-cells) css toks)
+    (while (< q (cells-len order))
+      (let [^I32 el (cells-at order q)
+            ^I32 sr (dt-style-rule rules)
+            ^I32 from (rule-at rules sr (rf-sel))
+            ^I32 stop (+ from (rule-at rules sr (rf-sel-len)))
+            ^I32 got (match-list-in nodes attrs text css toks sels bounds sibs from stop
+                                    el h (new-cells) (new-cells) -1 -1)
+            ^I32 plain (match-list nodes attrs text css toks sels bounds from stop
+                                   el h (new-cells) (new-cells) -1 -1)]
+        (if (!= got plain) (set bad (+ bad 1)))
+        (set hits (+ hits got))
+        (if (== (- q (* 6 (dt-div6 q))) 5)
+          (if (== (sib-memo-holds sibs 0 0 (cells-at order (- q 5))) 0) (set lost (+ lost 1))))
+        (set q (+ q 1))))
+    (if (== want 0) (return bad))
+    (if (== want 1) (return lost))
+    (return hits)))
+(deftest test-a-rows-sibling-answer-outlives-its-cells
+  (assert-eq (dt-rows-run 0) 0 "every answer the walk's")
+  (assert-eq (dt-rows-run 1) 0 "no row forgotten behind its five cells")
+  (comment "the even rows, and the second and fourth cell of each row: 3 + 6 * 2")
+  (assert-eq (dt-rows-run 2) 15 "and the answers are the tree's"))

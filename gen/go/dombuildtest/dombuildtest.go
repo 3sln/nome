@@ -268,6 +268,14 @@ func dtDiv12(v int32) int32 {
 	return n
 }
 
+func dtDiv6(v int32) int32 {
+	var n int32 = 0
+	for (v - ((n + 1) * 6)) >= 0 {
+		n += 1
+	}
+	return n
+}
+
 func dtSibRun(order int32, want int32) int32 {
 	// Every rule against the body's twelve children in `order` (0 tree
 	// order, 1 reverse, 2 strided by 5), one memo for the whole pass.
@@ -337,4 +345,89 @@ func TestTheSiblingMemoAnswersWhatTheWalkDoes(t *testing.T) {
 	// type none; a b at an odd position: positions 2,6,10,12 -> none.
 	port.AssertEq(t, dtSibRun(0, 1), ((6+4)+(3+6))+(3+3), "and the answers are the counts the tree has")
 	port.AssertEq(t, dtSibRun(2, 1), dtSibRun(0, 1), "whatever the order")
+}
+
+func dtStyleRule(rules *port.Cells) int32 {
+	var r int32 = 0
+	for r < sheet.RuleCount(rules) {
+		if sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkStyle() {
+			return r
+		}
+		r += 1
+	}
+	return -1
+}
+
+func dtRowsRun(want int32) int32 {
+	// `want` 0: how many answers differ from a fresh memo's; 1: how
+	// many rows the memo had forgotten after their cells; 2: matches.
+	var nodes *port.Cells = port.NewCells()
+	var attrs *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	var rules *port.Cells = port.NewCells()
+	var sels *port.Cells = port.NewCells()
+	var bounds *port.Cells = port.NewCells()
+	var sibs *port.Cells = port.NewCells()
+	var order *port.Cells = port.NewCells()
+	var css []byte = port.TextBlob(":nth-child(2n){}")
+	var doc int32 = dombuild.DbDocument(nodes, 0)
+	var x []byte = port.TextBlob("http://www.w3.org/1999/xhtml")
+	var h int32 = dombuild.DbElement(nodes, text, port.TextBlob("html"), dombuild.DbNsElement(x))
+	var b int32 = dombuild.DbElement(nodes, text, port.TextBlob("body"), dombuild.DbNsElement(x))
+	var i int32 = 0
+	var bad int32 = 0
+	var lost int32 = 0
+	var hits int32 = 0
+	var q int32 = 0
+	dombuild.DbAppend(nodes, doc, h)
+	dombuild.DbAppend(nodes, h, b)
+	for i < 6 {
+		var r int32 = dombuild.DbElement(nodes, text, port.TextBlob("r"), dombuild.DbNsElement(x))
+		var j int32 = 0
+		dombuild.DbAppend(nodes, b, r)
+		port.CellsPush(order, r)
+		for j < 5 {
+			var c int32 = dombuild.DbElement(nodes, text, port.TextBlob("c"), dombuild.DbNsElement(x))
+			dombuild.DbAppend(nodes, r, c)
+			port.CellsPush(order, c)
+			j += 1
+		}
+		i += 1
+	}
+	dombuild.DbFinish(nodes, attrs, text, doc)
+	csstokens.CssTokenize(toks, css)
+	sheet.Build(rules, port.NewCells(), sels, port.NewCells(), port.NewCells(), port.NewCells(), css, toks)
+	for q < port.CellsLen(order) {
+		var el int32 = port.CellsAt(order, q)
+		var sr int32 = dtStyleRule(rules)
+		var from int32 = sheet.RuleAt(rules, sr, sheet.RfSel())
+		var stop int32 = from + sheet.RuleAt(rules, sr, sheet.RfSelLen())
+		var got int32 = selectors.MatchListIn(nodes, attrs, text, css, toks, sels, bounds, sibs, from, stop, el, h, port.NewCells(), port.NewCells(), -1, -1)
+		var plain int32 = selectors.MatchList(nodes, attrs, text, css, toks, sels, bounds, from, stop, el, h, port.NewCells(), port.NewCells(), -1, -1)
+		if got != plain {
+			bad += 1
+		}
+		hits += got
+		if (q - (6 * dtDiv6(q))) == 5 {
+			if selectors.SibMemoHolds(sibs, 0, 0, port.CellsAt(order, q-5)) == 0 {
+				lost += 1
+			}
+		}
+		q += 1
+	}
+	if want == 0 {
+		return bad
+	}
+	if want == 1 {
+		return lost
+	}
+	return hits
+}
+
+func TestARowsSiblingAnswerOutlivesItsCells(t *testing.T) {
+	port.AssertEq(t, dtRowsRun(0), 0, "every answer the walk's")
+	port.AssertEq(t, dtRowsRun(1), 0, "no row forgotten behind its five cells")
+	// the even rows, and the second and fourth cell of each row: 3 + 6 * 2
+	port.AssertEq(t, dtRowsRun(2), 15, "and the answers are the tree's")
 }

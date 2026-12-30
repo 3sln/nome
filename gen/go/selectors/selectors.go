@@ -2652,8 +2652,44 @@ func sibMemoFind(sibs *port.Cells, base int32, x int32) int32 {
 	return -1
 }
 
-func sibMemoKeep(sibs *port.Cells, base int32, x int32, k int32) int32 {
+func sibMemoSlot(nodes *port.Cells, sibs *port.Cells, base int32, x int32, cousin int32) int32 {
 	sibsV := sibs.V
+	// The first slot holding x's sibling (cousin 0) or cousin (1), else -1.
+	var up int32 = dom.NodeAt(nodes, x, dom.NfParent())
+	var e int32 = 0
+	if up < 0 {
+		return -1
+	}
+	var top int32 = dom.NodeAt(nodes, up, dom.NfParent())
+	for e < 4 {
+		var y int32 = sibsV[(base+1)+(e*2)]
+		if y >= 0 {
+			var yp int32 = dom.NodeAt(nodes, y, dom.NfParent())
+			if (cousin == 0) && (yp == up) {
+				return e
+			}
+			if (cousin == 1) && ((yp != up) && ((yp >= 0) && (top >= 0))) {
+				if dom.NodeAt(nodes, yp, dom.NfParent()) == top {
+					return e
+				}
+			}
+		}
+		e += 1
+	}
+	return -1
+}
+
+func sibMemoKeep(nodes *port.Cells, sibs *port.Cells, base int32, x int32, k int32) int32 {
+	sibsV := sibs.V
+	var slot int32 = sibMemoSlot(nodes, sibs, base, x, 0)
+	if slot < 0 {
+		slot = sibMemoSlot(nodes, sibs, base, x, 1)
+	}
+	if slot >= 0 {
+		sibsV[(base+1)+(slot*2)] = x
+		sibsV[(base+2)+(slot*2)] = k
+		return k
+	}
 	var c int32 = sibsV[base]
 	sibsV[(base+1)+(c*2)] = x
 	sibsV[(base+2)+(c*2)] = k
@@ -2692,17 +2728,30 @@ func siblingIndex(nodes *port.Cells, text *port.Cells, el int32, sameType int32,
 			j += 1
 			if ks >= 0 {
 				if fromEnd == 1 {
-					return sibMemoKeep(sibs, base, el, ks-j)
+					return sibMemoKeep(nodes, sibs, base, el, ks-j)
 				}
-				return sibMemoKeep(sibs, base, el, ks+j)
+				return sibMemoKeep(nodes, sibs, base, el, ks+j)
 			}
 		}
 		s = prevElement(nodes, s)
 	}
 	if fromEnd == 0 {
-		return sibMemoKeep(sibs, base, el, j+1)
+		return sibMemoKeep(nodes, sibs, base, el, j+1)
 	}
-	return sibMemoKeep(sibs, base, el, siblingWalk(nodes, text, el, sameType, fromEnd))
+	var walked int32 = siblingWalk(nodes, text, el, sameType, fromEnd)
+	return sibMemoKeep(nodes, sibs, base, el, walked)
+}
+
+func SibMemoHolds(sibs *port.Cells, sameType int32, fromEnd int32, el int32) int32 {
+	sibsV := sibs.V
+	// 1 when the memo remembers el's answer to that question (D1972's law).
+	if int32(len(sibsV)) < (4 * sibMemoWidth()) {
+		return 0
+	}
+	if sibMemoFind(sibs, ((sameType*2)+fromEnd)*sibMemoWidth(), el) >= 0 {
+		return 1
+	}
+	return 0
 }
 
 func siblingWalk(nodes *port.Cells, text *port.Cells, el int32, sameType int32, fromEnd int32) int32 {

@@ -250,6 +250,13 @@ public static class Dombuildtest {
         }
         return n;
     }
+    internal static int DtDiv6(int v) {
+        int n = 0;
+        while ((v - ((n + 1) * 6)) >= 0) {
+            n += 1;
+        }
+        return n;
+    }
     internal static int DtSibRun(int order, int want) {
         // Every rule against the body's twelve children in `order` (0 tree
         // order, 1 reverse, 2 strided by 5), one memo for the whole pass.
@@ -319,5 +326,88 @@ public static class Dombuildtest {
         // type none; a b at an odd position: positions 2,6,10,12 -> none.
         Port.AssertEq(DtSibRun(0, 1), ((6 + 4) + (3 + 6)) + (3 + 3), "and the answers are the counts the tree has");
         Port.AssertEq(DtSibRun(2, 1), DtSibRun(0, 1), "whatever the order");
+    }
+    internal static int DtStyleRule(Port.Cells rules) {
+        int r = 0;
+        while (r < Sheet.RuleCount(rules)) {
+            if (Sheet.RuleAt(rules, r, Sheet.RfKind()) == Sheet.RkStyle()) {
+                return r;
+            }
+            r += 1;
+        }
+        return -1;
+    }
+    internal static int DtRowsRun(int want) {
+        // `want` 0: how many answers differ from a fresh memo's; 1: how
+        // many rows the memo had forgotten after their cells; 2: matches.
+        Port.Cells nodes = Port.NewCells();
+        Port.Cells attrs = Port.NewCells();
+        Port.Cells text = Port.NewCells();
+        Port.Cells toks = Port.NewCells();
+        Port.Cells rules = Port.NewCells();
+        Port.Cells sels = Port.NewCells();
+        Port.Cells bounds = Port.NewCells();
+        Port.Cells sibs = Port.NewCells();
+        Port.Cells order = Port.NewCells();
+        byte[] css = Port.TextBlob(":nth-child(2n){}");
+        int doc = Dombuild.DbDocument(nodes, 0);
+        byte[] x = Port.TextBlob("http://www.w3.org/1999/xhtml");
+        int h = Dombuild.DbElement(nodes, text, Port.TextBlob("html"), Dombuild.DbNsElement(x));
+        int b = Dombuild.DbElement(nodes, text, Port.TextBlob("body"), Dombuild.DbNsElement(x));
+        int i = 0;
+        int bad = 0;
+        int lost = 0;
+        int hits = 0;
+        int q = 0;
+        Dombuild.DbAppend(nodes, doc, h);
+        Dombuild.DbAppend(nodes, h, b);
+        while (i < 6) {
+            int r = Dombuild.DbElement(nodes, text, Port.TextBlob("r"), Dombuild.DbNsElement(x));
+            int j = 0;
+            Dombuild.DbAppend(nodes, b, r);
+            Port.CellsPush(order, r);
+            while (j < 5) {
+                int c = Dombuild.DbElement(nodes, text, Port.TextBlob("c"), Dombuild.DbNsElement(x));
+                Dombuild.DbAppend(nodes, r, c);
+                Port.CellsPush(order, c);
+                j += 1;
+            }
+            i += 1;
+        }
+        Dombuild.DbFinish(nodes, attrs, text, doc);
+        Csstokens.CssTokenize(toks, css);
+        Sheet.Build(rules, Port.NewCells(), sels, Port.NewCells(), Port.NewCells(), Port.NewCells(), css, toks);
+        while (q < Port.CellsLen(order)) {
+            int el = Port.CellsAt(order, q);
+            int sr = DtStyleRule(rules);
+            int from = Sheet.RuleAt(rules, sr, Sheet.RfSel());
+            int stop = from + Sheet.RuleAt(rules, sr, Sheet.RfSelLen());
+            int got = Selectors.MatchListIn(nodes, attrs, text, css, toks, sels, bounds, sibs, from, stop, el, h, Port.NewCells(), Port.NewCells(), -1, -1);
+            int plain = Selectors.MatchList(nodes, attrs, text, css, toks, sels, bounds, from, stop, el, h, Port.NewCells(), Port.NewCells(), -1, -1);
+            if (got != plain) {
+                bad += 1;
+            }
+            hits += got;
+            if ((q - (6 * DtDiv6(q))) == 5) {
+                if (Selectors.SibMemoHolds(sibs, 0, 0, Port.CellsAt(order, q - 5)) == 0) {
+                    lost += 1;
+                }
+            }
+            q += 1;
+        }
+        if (want == 0) {
+            return bad;
+        }
+        if (want == 1) {
+            return lost;
+        }
+        return hits;
+    }
+    [Xunit.Fact]
+    public static void TestARowsSiblingAnswerOutlivesItsCells() {
+        Port.AssertEq(DtRowsRun(0), 0, "every answer the walk's");
+        Port.AssertEq(DtRowsRun(1), 0, "no row forgotten behind its five cells");
+        // the even rows, and the second and fourth cell of each row: 3 + 6 * 2
+        Port.AssertEq(DtRowsRun(2), 15, "and the answers are the tree's");
     }
 }
