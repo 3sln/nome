@@ -1828,6 +1828,13 @@ func plRecOf(splits *port.Cells, page int32) int32 {
 	return -1
 }
 
+func PlTokenUnsettled(splits *port.Cells, page int32) int32 {
+	// Mark the record of the page end `page` starts after as no cut.
+	// Answers 1 where there is one.
+	var rec int32 = plRecOf(splits, page)
+	return PlTokenAhead(splits, rec)
+}
+
 func plTokAt() int32 {
 	return 29
 }

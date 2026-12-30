@@ -1801,6 +1801,79 @@ final class Projloop {
         }
         return Port.cellsLen(a);
     }
+    public static int pjUnsettledCuts(Port.Cells boxes, Port.Cells read, Port.Cells derived, Port.Cells placed, Port.Cells splits) {
+        // Answers how many records it marked.
+        if ((Port.cellsLen(read) == 0) && (Port.cellsLen(derived) == 0)) {
+            return 0;
+        }
+        int nbx = Boxtree.bxCount(boxes);
+        int w = Round.rdBandsStride();
+        Port.Cells seen = Port.newCells();
+        Port.Cells odd = Port.newCells();
+        Port.Cells ra = Port.newCells();
+        Port.Cells rb = Port.newCells();
+        int any = 0;
+        int marked = 0;
+        int side = 0;
+        Port.cellsFill(seen, nbx, 0);
+        Port.cellsFill(odd, nbx, 0);
+        // Each paragraph named in either table, once: its rows in both.
+        while (side < 2) {
+            int r = 0;
+            int n = Port.cellsLen(read) / w;
+            if (side == 1) {
+                n = Port.cellsLen(derived) / w;
+            }
+            while (r < n) {
+                int b = Port.cellsAt(read, r * w);
+                if (side == 1) {
+                    b = Port.cellsAt(derived, r * w);
+                }
+                if ((b >= 0) && (b < nbx)) {
+                    if (Port.cellsAt(seen, b) == 0) {
+                        int q = 0;
+                        Port.cellsSet(seen, b, 1);
+                        Port.cellsDrop(ra, 0);
+                        Port.cellsDrop(rb, 0);
+                        while ((q * w) < Port.cellsLen(read)) {
+                            if (Port.cellsAt(read, q * w) == b) {
+                                Port.cellsAppend(ra, read, q * w, w);
+                            }
+                            q += 1;
+                        }
+                        q = 0;
+                        while ((q * w) < Port.cellsLen(derived)) {
+                            if (Port.cellsAt(derived, q * w) == b) {
+                                Port.cellsAppend(rb, derived, q * w, w);
+                            }
+                            q += 1;
+                        }
+                        if (pjRowsSetSame(ra, rb) == 0) {
+                            Port.cellsSet(odd, b, 1);
+                            any = 1;
+                        }
+                    }
+                }
+                r += 1;
+            }
+            side += 1;
+        }
+        if (any == 0) {
+            return 0;
+        }
+        // Every page such a paragraph is placed on.
+        int i = 0;
+        while (i < Round.rdFpCount(placed)) {
+            int fb = Round.rdFpAt(placed, i, Round.rdFpBox());
+            if ((fb >= 0) && (fb < nbx)) {
+                if (Port.cellsAt(odd, fb) == 1) {
+                    marked += Pull.plTokenUnsettled(splits, Round.rdFpAt(placed, i, Round.rdFpPage()));
+                }
+            }
+            i += 1;
+        }
+        return marked;
+    }
     public static int pjPageLocal(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells pagefrags, Port.Cells cands, Port.Cells tokens, Port.Cells intr, Port.Cells heights, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells psizes, int broot, int inline, int room, int mode, int dir, Port.Cells shapes, Port.Cells tbands, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, byte[][] faces, Port.Cells auto, Port.Cells tc, Port.Cells tdata, Port.Cells tdirty, Port.Cells tstat, Port.Cells tff, Port.Cells tfnm, Port.Cells tftx, Port.Cells tcover, Port.Cells tranges, Port.Cells tmemo, Port.Cells tpd, Port.Cells twc, int root, Port.Cells tkept, Port.Cells tlmpost, Port.Cells tlbpost, Port.Cells trtexts, Port.Cells roundIntr, Port.Cells intrParents, Port.Cells intrDirty, Port.Cells pins, int rnd, Port.Cells shix, Port.Cells relaxed) {
         // Answers how many times it went back to lay pages out again.
         // `shix` is the projection's shape cache (D1669, `rd-strips-memo`).
@@ -3710,6 +3783,11 @@ final class Projloop {
                     Port.cellsSet(cursorState, 8, Pull.plLayoutFeedback());
                     return 0;
                 }
+            }
+            // D1991: a page whose paragraph is laid out against rows its
+            // placements do not give (a pin) is no cut (`pj-unsettled-cuts`).
+            if (Pull.plKind(cursorState) == 2) {
+                pjUnsettledCuts(boxes, tbands, bands, rplaced, splits);
             }
             Port.Cells lbox = Port.newCells();
             pjLinkBoxes(boxes, kids, model, tlinks, brk, pfbase, lbox);

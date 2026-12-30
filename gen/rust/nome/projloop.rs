@@ -1854,6 +1854,79 @@ pub(crate) fn pj_sort_cells(boxes: &mut crate::port::Cells, mut a: &mut crate::p
     }
     return crate::port::cells_len(a);
 }
+pub fn pj_unsettled_cuts(boxes: &mut crate::port::Cells, read: &mut crate::port::Cells, derived: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut splits: &mut crate::port::Cells) -> i32 {
+    // Answers how many records it marked.
+    if (crate::port::cells_len(read) == 0) && (crate::port::cells_len(derived) == 0) {
+        return 0;
+    }
+    let nbx: i32 = bx_count(boxes);
+    let w: i32 = rd_bands_stride();
+    let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let odd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ra: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut any: i32 = 0;
+    let mut marked: i32 = 0;
+    let mut side: i32 = 0;
+    crate::port::cells_fill(seen, nbx, 0);
+    crate::port::cells_fill(odd, nbx, 0);
+    // Each paragraph named in either table, once: its rows in both.
+    while side < 2 {
+        let mut r: i32 = 0;
+        let mut n: i32 = crate::port::cells_len(read) / w;
+        if side == 1 {
+            n = crate::port::cells_len(derived) / w;
+        }
+        while r < n {
+            let mut b: i32 = crate::port::cells_at(read, r * w);
+            if side == 1 {
+                b = crate::port::cells_at(derived, r * w);
+            }
+            if (b >= 0) && (b < nbx) {
+                if crate::port::cells_at(seen, b) == 0 {
+                    let mut q: i32 = 0;
+                    crate::port::cells_set(seen, b, 1);
+                    crate::port::cells_drop(ra, 0);
+                    crate::port::cells_drop(rb, 0);
+                    while (q * w) < crate::port::cells_len(read) {
+                        if crate::port::cells_at(read, q * w) == b {
+                            crate::port::cells_append(ra, read, q * w, w);
+                        }
+                        q += 1;
+                    }
+                    q = 0;
+                    while (q * w) < crate::port::cells_len(derived) {
+                        if crate::port::cells_at(derived, q * w) == b {
+                            crate::port::cells_append(rb, derived, q * w, w);
+                        }
+                        q += 1;
+                    }
+                    if pj_rows_set_same(ra, rb) == 0 {
+                        crate::port::cells_set(odd, b, 1);
+                        any = 1;
+                    }
+                }
+            }
+            r += 1;
+        }
+        side += 1;
+    }
+    if any == 0 {
+        return 0;
+    }
+    // Every page such a paragraph is placed on.
+    let mut i: i32 = 0;
+    while i < rd_fp_count(placed) {
+        let fb: i32 = rd_fp_at(placed, i, rd_fp_box());
+        if (fb >= 0) && (fb < nbx) {
+            if crate::port::cells_at(odd, fb) == 1 {
+                marked += pl_token_unsettled(splits, rd_fp_at(placed, i, rd_fp_page()));
+            }
+        }
+        i += 1;
+    }
+    return marked;
+}
 pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut lines: &mut crate::port::Cells, psizes: &mut crate::port::Cells, broot: i32, inline: i32, room: i32, mode: i32, dir: i32, shapes: &mut crate::port::Cells, mut tbands: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, faces: &[&[u8]], mut auto: &mut crate::port::Cells, mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, mut tff: &mut crate::port::Cells, mut tfnm: &mut crate::port::Cells, mut tftx: &mut crate::port::Cells, mut tcover: &mut crate::port::Cells, mut tranges: &mut crate::port::Cells, mut tmemo: &mut crate::port::Cells, mut tpd: &mut crate::port::Cells, mut twc: &mut crate::port::Cells, root: i32, tkept: &mut crate::port::Cells, mut tlmpost: &mut crate::port::Cells, mut tlbpost: &mut crate::port::Cells, mut trtexts: &mut crate::port::Cells, mut round_intr: &mut crate::port::Cells, mut intr_parents: &mut crate::port::Cells, mut intr_dirty: &mut crate::port::Cells, mut pins: &mut crate::port::Cells, rnd: i32, mut shix: &mut crate::port::Cells, mut relaxed: &mut crate::port::Cells) -> i32 {
     // Answers how many times it went back to lay pages out again.
     // `shix` is the projection's shape cache (D1669, `rd-strips-memo`).
@@ -3763,6 +3836,11 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
                 crate::port::cells_set(cursor_state, 8, pl_layout_feedback());
                 return 0;
             }
+        }
+        // D1991: a page whose paragraph is laid out against rows its
+        // placements do not give (a pin) is no cut (`pj-unsettled-cuts`).
+        if pl_kind(cursor_state) == 2 {
+            pj_unsettled_cuts(boxes, tbands, bands, rplaced, splits);
         }
         let lbox: &mut crate::port::Cells = &mut crate::port::Cells::new();
         pj_link_boxes(boxes, kids, model, tlinks, brk, pfbase, lbox);

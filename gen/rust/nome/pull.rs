@@ -1652,6 +1652,12 @@ pub(crate) fn pl_rec_of(splits: &mut crate::port::Cells, page: i32) -> i32 {
     }
     return -1;
 }
+pub fn pl_token_unsettled(mut splits: &mut crate::port::Cells, page: i32) -> i32 {
+    // Mark the record of the page end `page` starts after as no cut.
+    // Answers 1 where there is one.
+    let rec: i32 = pl_rec_of(splits, page);
+    return pl_token_ahead(splits, rec);
+}
 pub(crate) fn pl_tok_at() -> i32 {
     return 29;
 }

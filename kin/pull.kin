@@ -1291,6 +1291,26 @@
       (do (if (== (cells-at splits at) page) (return at))
           (set at (pl-rec-next splits at))))
     (return -1)))
+;; D1991 (ROADMAP's parking lot (u), seed 60103): A PAGE WHOSE PARAGRAPH WAS
+;; LAID OUT AGAINST ROWS ITS PLACEMENTS DO NOT GIVE IS NO CUT. A paragraph's
+;; text is broken once, against the float rows the round read (`tbands`), and
+;; the round settles when the rows its placements give back are those
+;; (`next`), a pin's included (D1069). A pinned paragraph's rows are the
+;; union of a cycle's, read where it was placed in an earlier round: seed
+;; 60103's `break-inside: avoid-page` item fits at full width on the page a
+;; float ends on, beside the float its lines are narrower and it does not
+;; fit, so it moves to the next page, where no float is, at full width it
+;; fits the page before again -- pinned, it is laid out narrow on a page with
+;; no float. Its lines are the earlier page's, so a window that starts at
+;; its page, where nothing pins it, lays it out at full width. Every page
+;; such a paragraph is placed on is marked as `pl-token-ahead` marks one (a
+;; state no window can name): no edge and no cut inside; the window cuts
+;; elsewhere and holds the page before with it.
+(defn ^:pub ^I32 pl-token-unsettled [^:mut ^Cells splits ^I32 page]
+  (comment "Mark the record of the page end `page` starts after as no cut.")
+  (comment "Answers 1 where there is one.")
+  (let [^I32 rec (pl-rec-of splits page)]
+    (return (pl-token-ahead splits rec))))
 
 ;; THE CURSOR'S TOKEN CELLS (kind 2): 27 the replay (pages the window lays out
 ;; again past its anchor's page before the first page it commits), 28 the

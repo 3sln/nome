@@ -1642,6 +1642,12 @@ internal static class Pull {
         }
         return -1;
     }
+    public static int PlTokenUnsettled(Port.Cells splits, int page) {
+        // Mark the record of the page end `page` starts after as no cut.
+        // Answers 1 where there is one.
+        int rec = PlRecOf(splits, page);
+        return PlTokenAhead(splits, rec);
+    }
     internal static int PlTokAt() {
         return 29;
     }

@@ -1999,6 +1999,80 @@ func pjSortCells(boxes *port.Cells, a *port.Cells) int32 {
 	return int32(len(aV))
 }
 
+func PjUnsettledCuts(boxes *port.Cells, read *port.Cells, derived *port.Cells, placed *port.Cells, splits *port.Cells) int32 {
+	// Answers how many records it marked.
+	if (port.CellsLen(read) == 0) && (port.CellsLen(derived) == 0) {
+		return 0
+	}
+	var nbx int32 = boxtree.BxCount(boxes)
+	var w int32 = round.RdBandsStride()
+	var seen *port.Cells = port.NewCells()
+	var odd *port.Cells = port.NewCells()
+	var ra *port.Cells = port.NewCells()
+	var rb *port.Cells = port.NewCells()
+	var any int32 = 0
+	var marked int32 = 0
+	var side int32 = 0
+	port.CellsFill(seen, nbx, 0)
+	port.CellsFill(odd, nbx, 0)
+	// Each paragraph named in either table, once: its rows in both.
+	for side < 2 {
+		var r int32 = 0
+		var n int32 = port.CellsLen(read) / w
+		if side == 1 {
+			n = port.CellsLen(derived) / w
+		}
+		for r < n {
+			var b int32 = port.CellsAt(read, r*w)
+			if side == 1 {
+				b = port.CellsAt(derived, r*w)
+			}
+			if (b >= 0) && (b < nbx) {
+				if port.CellsAt(seen, b) == 0 {
+					var q int32 = 0
+					port.CellsSet(seen, b, 1)
+					port.CellsDrop(ra, 0)
+					port.CellsDrop(rb, 0)
+					for (q * w) < port.CellsLen(read) {
+						if port.CellsAt(read, q*w) == b {
+							port.CellsAppend(ra, read, q*w, w)
+						}
+						q += 1
+					}
+					q = 0
+					for (q * w) < port.CellsLen(derived) {
+						if port.CellsAt(derived, q*w) == b {
+							port.CellsAppend(rb, derived, q*w, w)
+						}
+						q += 1
+					}
+					if pjRowsSetSame(ra, rb) == 0 {
+						port.CellsSet(odd, b, 1)
+						any = 1
+					}
+				}
+			}
+			r += 1
+		}
+		side += 1
+	}
+	if any == 0 {
+		return 0
+	}
+	// Every page such a paragraph is placed on.
+	var i int32 = 0
+	for i < round.RdFpCount(placed) {
+		var fb int32 = round.RdFpAt(placed, i, round.RdFpBox())
+		if (fb >= 0) && (fb < nbx) {
+			if port.CellsAt(odd, fb) == 1 {
+				marked += pull.PlTokenUnsettled(splits, round.RdFpAt(placed, i, round.RdFpPage()))
+			}
+		}
+		i += 1
+	}
+	return marked
+}
+
 func pjPageLocal(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, cands *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, psizes *port.Cells, broot int32, inline int32, room int32, mode int32, dir int32, shapes *port.Cells, tbands *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, faces [][]byte, auto *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tstat *port.Cells, tff *port.Cells, tfnm *port.Cells, tftx *port.Cells, tcover *port.Cells, tranges *port.Cells, tmemo *port.Cells, tpd *port.Cells, twc *port.Cells, root int32, tkept *port.Cells, tlmpost *port.Cells, tlbpost *port.Cells, trtexts *port.Cells, roundIntr *port.Cells, intrParents *port.Cells, intrDirty *port.Cells, pins *port.Cells, rnd int32, shix *port.Cells, relaxed *port.Cells) int32 {
 	// Answers how many times it went back to lay pages out again.
 	// `shix` is the projection's shape cache (D1669, `rd-strips-memo`).
@@ -3978,6 +4052,11 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 				cursorStateV[8] = pull.PlLayoutFeedback()
 				return 0
 			}
+		}
+		// D1991: a page whose paragraph is laid out against rows its
+		// placements do not give (a pin) is no cut (`pj-unsettled-cuts`).
+		if pull.PlKind(cursorState) == 2 {
+			PjUnsettledCuts(boxes, tbands, bands, rplaced, splits)
 		}
 		var lbox *port.Cells = port.NewCells()
 		pjLinkBoxes(boxes, kids, model, tlinks, brk, pfbase, lbox)
