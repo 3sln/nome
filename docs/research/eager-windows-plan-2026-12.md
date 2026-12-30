@@ -6221,3 +6221,168 @@ limit.
 - 10853, 10892 and the full 10894 reach the rounds limit on flow 1 and
   settle in 9-12 rounds on flow 0's bytes (§36.4's budget).
 - The max-content sum is an upper bound (§42.4).
+
+## 44. Reason 9: a resumed window that misses its token (D1981, D1982)
+
+The parking lot's (t), with (h) and (o)'s 20586: 5756, 20586 and D1974's
+hunt's 50270. In each, EW5's loop at 1- or 2-page windows erred with
+`pl-token-mismatch` (9), and the production route declined before any
+byte. There are two causes. Neither is the token's path or a box tree
+built differently. Each is state that a window computed from its own end
+or its own start, where the whole render had the document around it.
+
+### 44.1 5756: a footnote trial that reads the window's end (D1981)
+
+Minimized by hand to five units (`fuzzdoc 5756 --units 137 --only
+footnotes,headings,pfloat,breaks,widows`, units u121-u125). The first unit
+holds three calls and a 56 mm `float: bottom; float-reference: page`
+float. The next units hold more calls. The whole render with the five
+units puts eight notes on page one and defers the float to page two. The
+same document without u125 puts three notes and the float on page one,
+and page one ends two lines into u124. So the whole render's page one
+depends on a unit that is not on it. The 1-page window that held
+u121-u124 cut after page one with the token inside u124, at line 2. The
+next window, holding u125 as well, laid page one out the other way, so its
+page two started inside u125 with the float waiting.
+
+The mechanism is `fl-run`'s footnote trial. A page is laid out once at its
+whole room (the trial), the notes it takes are the calls that trial
+places, and the page is then laid out again beside those notes. Where the
+notes and a page float anchored earlier do not both fit, the float waits
+(css-page-floats-3 8) and the page holds more text. That text's calls are
+already in the count, so the page settles. Its layout therefore reads the
+flow as far as the trial reaches, which is a page of room past the page's
+own start, into the next page. In a window that is not the last, the flow
+ends at the window's last unit. A trial that reaches that unit sees fewer
+calls than the whole's trial does.
+
+THE FIX (`pl-token-ahead`, pull.kin; footflow.kin's `ahead`): in a block
+window, from the first page whose trial completed (reached the flow's
+end), every page end record's footnote queue is -1. A state no window can
+name is no edge and no cut inside. A window whose pages are all past that
+point asks for more units (`pl-grow`). The last window commits every page,
+so its marks change nothing. The whole render, which has no page base,
+never sets the flag.
+
+Seen, not changed: the whole render lets notes whose calls come after a
+page float's anchor push that float to the next page. Dropping u125 gives
+the other settled layout. Both layouts are admissible readings of
+css-gcpm-3 2.6 together with css-page-floats-3 8. Neither spec orders a
+note against an earlier float.
+
+### 44.2 20586 and 50270: a carried predecessor's float (D1982)
+
+20586 minimized (`m20586s`): a 100 mm block before `div.main` (the
+skeleton, which every window lays out again), a unit u10 holding a 152 mm
+`float: right`, and u11 with `break-before: page`. In the whole render, u10
+sits on page two after two short units, its float fits there, and page
+three starts at u11 with no float live. The window anchored at u11 lays
+its carried predecessor u10 out on its first page after the skeleton's
+100 mm. There the float does not fit and is deferred (`fr-deferred`), and
+u10's box stays open waiting for it. The anchored page starts with both of
+them live beside the path (the record's float count 2) and the float
+placed first, narrowing u11's lines. The token expects 0. 50270 minimizes
+to `--units 167 --only floats`: the body is the spine, there is no
+skeleton and no forced break, and the anchor is an unforced edge. It is
+the same class, because a predecessor laid out from a page's top is in
+another place than the whole's.
+
+THE ESCAPES IN 20586 ONLY KEEP IT ADMITTED. `.toc a::\61 fter { content:
+leader(solid) target-counter(...) }`: the whole render does not match the
+escaped pseudo-element (no leaders and no page numbers in its TOC), so the
+census rightly sees no page reference in the skeleton. With `::after`
+written plainly, the document declines `er-forward` (skeleton). An
+escaped pseudo-element name is a valid `::after` (css-syntax-3 4.3.11:
+an ident's escapes are decoded), so this is a selector bug in the whole
+render. It is reported, not fixed here (selectors were D1977's area).
+Without the TOC rule (`m20586p`) the failure stands.
+
+THE FIX (`pl-pred-floats-end`, pull.kin, called from `fl-run`): the anchor
+is an edge only where no float is live beside the path
+(`pl-token-floats`), so the whole render finished every float of the
+predecessor before the anchor's page. The predecessor's notes
+(`pj-notes-from`) and page floats (`pj-pfloats-from`) are already dropped
+for the same reason. Now its floats end at the page end that the anchored
+unit starts after. This applies only before the anchored page and only
+where the token starts the next page at the anchored unit begun whole.
+Each box in the spine's children before the anchor whose cell is a resume
+point or `fr-deferred` gets `fr-complete`. The change is logged as
+`rd-tok-put` logs, so a transformed page's `fl-tok-sync` carries it, and
+it is made before the record and the path summary. It is made in both
+token arenas: the accepted `tokens`, and `current-tokens`, which the next
+page reads when its geometry is the accepted one (`rd-tokens` rebuilds
+that arena from the page's rows and would bring the float back). Only the
+first arena is reached where the predecessor waits on the window's first
+page, because the first page is always a transformed one.
+
+FOUND by the second arena's mutant: with `tokens` dropped and
+`current-tokens` not, the record says no float is live, so the token
+matches, but the anchored page is laid out beside the float. That gives
+wrong bytes, not reason 9 (blockdoc floats-pred at 1- and 2-page windows,
+unequal). Every float in it waits at the end of its predecessor's second
+or later page.
+
+### 44.3 Fixtures
+
+* `fuzz-known.txt`: the `repro` rows for 5756 and 20586 became `fixed`
+  rows, and `fixed 50270 --units 167 --only floats` was added.
+* blockdoc `fuzz-5756` (fuzzdoc's 5756 as the `fixed` row names it) and
+  `floats-pred` (a 100 mm skeleton block; every ninth unit is 700+ words
+  with a 100-140 mm float after its text, then a `break-before: page`
+  unit), both in `eagerwin --loop`'s block group. Locally on Go:
+  `floats-pred` is windowed 98/64 and equal. Both mutants of D1982 fail it
+  (reason 9 with both drops off; unequal with only `current-tokens`'
+  off). `fuzz-5756` is 35/22 and equal, and fails with D1981 off.
+
+### 44.4 Mutants and gates
+
+Each mutant was baked into a snapshot and run remotely
+(`eagerwin:--loop:--group:block eagerwin:--fuzz`):
+
+| Mutant | Result | Run | What caught it |
+|---|---|---|---|
+| `pl-token-ahead` never called (`ahead` 2) | RED | 52744861992 | block/fuzz-5756 reason 9 on all four hosts; the `fixed` row 5756 (Go and Rust error) |
+| the `tokens` drop off | RED | 52745432530 | block/floats-pred reason 9 on all four hosts; the `fixed` rows 20586 and 50270 |
+| the `current-tokens` drop off | RED | 52746044676 | block/floats-pred unequal at 1- and 2-page windows AND on the production route (`eager-window-pages` 0), all four hosts; `--fuzz` passed (its rows' floats wait on the first page) |
+
+Gates. The final run was 52747118883, on the branch rebased onto
+25819b1a9: `engine`, `unit`, `identity`, `limits`, `harnesses`, all 8
+`eagerwin:--loop` groups, `eagerwin:--slice`, `eagerwin:--flows`,
+`eagerwin:--fuzz` and `bglazy` PASS. The inventory had 1915 inputs, 0
+changed, expect identical ([summary](data/d1981/inventory-summary.json)).
+No tracked input changes bytes, because both rules act only in block
+windows. A document that declined 9 before now windows to the whole's
+bytes. The same gates on cf9b74a74 (run 52744335624) were all PASS with
+1915 / 0 inputs changed. Locally: `bb unit` (1,950 laws a language),
+`bb limits`, `bb api-diff`, `bb eagerwin`, `seams`, `release-check`,
+`tables`, `docs --lint` and `gen kin/hello.kin`.
+
+The host code is unchanged, and so is each host's loop. The two rules are
+in kin (`nome.pull`, `nome.footflow`), so Go, Rust, Java and C# take them
+from gen/.
+
+### 44.5 The hunt, and what is left
+
+`eagerwin:--fuzz:--seeds:1000:--from:60000` (run 52744428430, before the
+rebase, with the same code) gave this:
+
+* 228 seeds windowed, 772 declined, 105 through EW2's bytes.
+* 1 failure: 60103 (`--units 307 --only named,floats,breaks` minimized).
+  Its 1-page windows are unequal on Go and Rust. Its 2-page windows and
+  the production route are equal. It fails the same way with both of
+  D1982's drops off, so this change did not cause it. It is untraced and
+  recorded as a `repro` row, parking lot (u).
+* 21 whole renders reached the rounds limit. These are §36.4's budget
+  class and are not judged.
+* No reason 9.
+
+Left:
+
+- 60103 (above).
+- The whole render's choice between deferring a page float and taking
+  later notes (§44.1).
+- An escaped pseudo-element name in a selector (`::\61 fter`) does not
+  match in the whole render (§44.2).
+- `pl-token-ahead` makes each window's last trial-reached pages uncuttable.
+  At 1-page test windows that means more `pl-grow`. Production's 64-page
+  windows lose a page or two of cut choices at their end.
