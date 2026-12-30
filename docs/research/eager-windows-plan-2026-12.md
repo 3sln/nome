@@ -5979,3 +5979,209 @@ and restored.
 * **Locally green:** `bb unit` (1,950 laws), `bb limits`, `bb api-diff`,
   `bb eagerwin`, `seams`, `release-check`, `tables`, `gen kin/hello.kin`,
   `docs --lint` and `research-index`.
+
+## 42. A shrink-to-fit box's float and its lines; the frame path's band cycles (D1974, D1975, D1976)
+
+The parking lot's (p) (D1965's second bug, §38.4) and (r) (D1967's
+unclassified flow divergences, §39.7).
+
+### 42.1 (p): the repro
+
+A 400x100px medium, LiberationSansBold at 10px/12px, at the page's top:
+`<div style="float:left;width:10px;height:70px"></div>a<br>b<br>c<br>d<br>e<br>f`
+inside an `auto` table cell (`border-spacing:0`, no padding), a
+`float:left` div, a 200px table's cell, an `inline-block` and a
+`flow-root`. On main the auto cell and the float break the lines 2 / 4; the
+other three hold all six on page one.
+
+### 42.2 (p): the diagnosis
+
+The cell's and the float's border box was 10px wide (7.5pt, the float's
+width), so no line fitted beside the float and every line went below it:
+`a` at 70.4px, two lines in the 30px left, four on page two. The 2 / 4 is
+right for a 10px box. The width is wrong. `nome.intrinsic`'s max-content
+fold (D982) gave an in-flow child after a run of floats `max(run, its own
+outer max)`, Blink's block-level rule. The anonymous block holding the
+lines is such a child (the float is its sibling in the box tree), so the
+box's max-content was max(10, 6.11) = 10px.
+
+### 42.3 (p): which side is right
+
+css-sizing-3 §5.1 leaves a float's size to CSS 2.1 ("This specification
+does not define how to determine the size of a float"). CSS 2.1 §10.3.5's
+preferred width formats the content breaking lines only where explicit line
+breaks occur. In that formatting, the in-flow content after the float
+starts at the float's top. Its line boxes are shortened beside the float
+(§9.5). A box that may not overlap a float's margin box (a box that
+establishes a formatting context, a block-level replaced element: §9.5) is
+placed beside it. So the preferred width is the float's plus the widest
+line beside it: 10 + 6.11 = 16.11px, every line beside the float, all six on
+page one. The 2 / 4 was wrong. A block that establishes no formatting
+context and has a definite width overlaps the float (§9.5 shortens only its
+line boxes), so D982's `max` stays right for it: a `width:50px` block
+holding `x` after a 300px float leaves the container 300px wide. The same
+block as a `flow-root` sits beside the float: 350px.
+
+The `inline-block` "control" in §38.4 was not one. Its box is also 10px on
+main (16.11px now), and its lines are drawn over the float at x = 0,
+whatever its width: lines inside an `inline-block` (or an absolutely
+positioned box) do not flow around a float the box holds. The same holds in
+a 200px inline-block, with `<span style="float:left">` inside it, and with
+padding. That is a separate bug, recorded in §42.9 and not fixed here.
+
+### 42.4 (p): the fix (D1974)
+
+`in-sits-beside` (intrinsic.kin) answers whether an in-flow child sits
+beside a float run before it: it establishes a formatting context
+(`af-bfc`), or it is a replaced box, or it is an `auto`-width paragraph
+(`pa-context`). `in-beside` gives such a child `max(c, run + c)`, and keeps
+`max(run, c)` for any other child or a negative contribution. It is
+applied at all four copies of the fold: `in-inner-max`, `in-fill-fold`,
+`in-fold-every`, and the kept fold tree's leaf (`in-ft-leaf`, D1669: P = c
+for a child beside the run, so a join's `max(w, r + P, B)` is the step).
+`fm-fold-width` (column flex items) is unchanged, because a flex item is
+never a float and its run is always 0. The sum is an upper bound: exact
+where the child's widest line is beside the run, and wider by at most the
+run where that line falls below the floats, whose heights the fold does not
+know. A child after the first in-flow one is still taken as below the run
+(D982's reset). Both are approximations that are named and not chased.
+
+### 42.5 (r): the named seeds
+
+Seeds 10756, 10798 and 10850 were tried on main (e0eaf9088) under the
+flows differential (`ewslice.go`'s `flowsOne`: a render as it is against a
+render with `@page nome-flows {} :root { page: nome-flows }`) in eight
+variants: whole and `--units 136`, all features and 10717's `--only
+strings,floats,breaks,margins`, each in the bundled serif and with every
+`serif` sheet font swapped for `@font-face` InvoiceSerif. They were also
+tried on D1967's own intermediate builds (43d7a05c7, 005d1be2e). No variant
+differs. §39.7 does not record the hunt's exact setup, so these three are
+recorded as not reproduced. 10892 reproduces at `--units 136 --only
+strings,floats,breaks,margins` in InvoiceSerif. On 43d7a05c7 the two flows'
+bytes differ. On 005d1be2e and main flow 1 reaches the rounds limit (8),
+and with `NOME_LIMIT_ROUNDS=40` it settles in 9 rounds on flow 0's bytes.
+That is §36.4's class: a whole render that converges past the default
+budget, which D1969 keeps at 8.
+
+The same eight-variant sweep over seeds 10700-10900 (804 documents) found
+these on main:
+
+| Seed (136 units) | Face | Main | Class | After D1975 |
+|---|---|---|---|---|
+| 10783 (min `--units 29 --only target-text,floats,widows,bdb`) | both | bytes differ | flow 1: a pin kept after a relaxation | equal (D1975) |
+| 10894 (min `--units 79 --only strings,headings,floats,float-inline,media`) | serif | flow 1 rounds limit (min: bytes differ) | flow 1 relaxes nine paragraphs where flow 0 relaxes one | still differs |
+| 10787 (min `--units 118 --only sides,target-text,floats,tables,hidden`) | InvoiceSerif | bytes differ | 10894's (one relaxation a step makes it equal) | still differs |
+| 10853 | serif | flow 1 rounds limit | §36.4 budget | equal at 40 rounds |
+| 10892 (`--only strings,floats,breaks,margins`) | InvoiceSerif | flow 1 rounds limit | §36.4 budget | equal at 40 rounds |
+| 10819 (min `--units 81 --only strings,headings,floats,widows`) | InvoiceSerif | bytes differ | flow 1: a paragraph pushed whole by its widows | still differs (§42.8) |
+
+### 42.6 (r): 10783 and 10894, and which flow is right
+
+Both come from the band cycle-breaker in `rd-bands-step-x` (round.kin), and
+both are on the frame path, flow 1. The traces are of the generated Go,
+instrumented.
+
+10783: flow 1's band rows alternate between two states (48 and 54 cells).
+At round 4 the cycle is seen. Paragraph 108 (`u27`) has float rows that
+differ across the cycle and whose union is no member's, so rule 3 relaxes
+it (D1916). In the same step paragraph 111 (`u28`, a `.bd` box) is pinned
+to a member's row, the float's rest at `-448..689` LU. That row comes from
+the state where 111 sat at page 5's top. After the relaxation, 111 sits at
+1798 LU, and the float's rest (0..1137 LU) ends 7.7pt above its border box.
+The pin keeps the row anyway, so the settled layout narrows 111's first
+line beside a float that is not beside it. CSS 2.1 §9.5 shortens only line
+boxes that a float overlaps, so flow 1 was wrong. Flow 0 settles in 3 rounds
+on the self-consistent layout, with no pin.
+
+10894: flow 1 relaxes nine paragraphs in one cycle step, every one whose
+float rows differ across the cycle. That is D1916's rule as SPEC §2.2.1
+writes it. Flow 0's page-local fit relaxes one, the first. The others differ
+only because the first moved them. css-break-3 §4.4 rule 3 drops
+`orphans`/`widows` only where no break satisfies them, so those eight
+relaxations were not owed, and page 18 drew a line more than flow 0. Flow 1
+is wrong here too, but see §42.7 for why it is not fixed.
+
+### 42.7 The fix (D1975), and the one that was withdrawn
+
+RULE 3 BEFORE THE PIN ACROSS THE CYCLE. In `rd-bands-step-x`, a paragraph
+after one that the step relaxed (in rank order) is not pinned in that step.
+The relaxed paragraph's next layout moves it, so the cycle's rows are no
+longer the round map's. A paragraph whose cycle comes back is pinned at
+that later detection. A paragraph before the relaxed one is pinned as
+before, because its layout does not follow the later one. 10783's flow 1
+now settles on flow 0's bytes, in the same 7 rounds, with no pin.
+
+ONE RELAXATION A STEP, WITHDRAWN. The first version also relaxed only the
+first differing paragraph of a step and left the rest for later cycles,
+which is D1676's one paragraph at a time. That made 10894's and 10787's
+minimized documents equal. On the first remote run (52713487784) it took
+`driver`'s stress document, `threads-doc.py --text 200`, from 7 rounds to
+15, past the limit of 8, on all four hosts: each of its three relaxations
+then needs a cycle detected again, two or more rounds each. The rule is
+withdrawn, so 10894 and 10787 stay recorded. Their fix needs a relaxation
+that does not cost a cycle, for example relaxing the first paragraph and
+re-deriving the rows of the ones after it in the same round, as flow 0's
+page-local fit does. With the deferral alone `threads-doc --text 200` is 7
+rounds, its PDFs byte-identical to main's on both flows (main pinned three
+paragraphs there with no effect on the bytes; now none).
+
+### 42.8 10819 and the widow probe "once a run"
+
+10819 (InvoiceSerif) is D1967's class, one step further. A paragraph that
+starts beside a float's foot near a page's end, with `orphans: 3; widows:
+3`, breaks 3|3 on flow 0: six lines (the first beside the float), three on
+each page, both rules met.
+That break is legal and fits, so it is the one css-break-3 §4.4 wants.
+Flow 1 pushes the whole paragraph to the next page, where it is five lines
+at full width. It settles there, a fixpoint of its round map: the rows of
+the pushed layout have no float beside it, so at those rows 3|2 is refused.
+D1967's probe takes only a paragraph split across two pages
+(`rd-widow-probes`: `q.from == p.to`, `to > from`), not one pushed whole.
+Probing a whole push needs the room before the paragraph on the earlier page
+and bands for a placement that no round made, so it is not cheap. Recorded,
+not fixed.
+
+The "one probe a run" note (§39.4). To test whether it is a real gap, a
+scratch build let every later fixpoint probe again (only the probed
+paragraphs marked). It rendered the 804 sweep documents on both flows
+against the shipped build: no byte differs. In none of them does a later
+fixpoint bring a new widow candidate whose probe changes the layout, so the
+rule stays as it is. A case would be a document whose layout after the
+first probe makes a different paragraph a candidate. 10819's paragraph is
+not one, because it was never split.
+
+### 42.9 Rows, mutants, gates
+
+Engine rows (real faces): "D1974 a shrink-to-fit box's float and the lines
+after it sit side by side" (LiberationSansBold: the auto cell, the float,
+the 200px cell: `6 | 6 | 6`, main `2 / 4 | 2 / 4 | 6`); "D1974 a float
+beside a 50px block holding a line" (`253.125 215.625`: the block overlaps
+the float, the `flow-root` sits beside it); "D1975 a band cycle pins no
+paragraph after the one it relaxed" (the bundled serif, 10783's minimized
+document, [data/d1975/pin-after-relax-10783.html](data/d1975/pin-after-relax-10783.html):
+the frame path's pins and relaxations and whether its PDF is flow 0's,
+`pins 0 relaxed 1 equal true`; main `pins 1 relaxed 1 equal false`). No
+`fuzz-known.txt` row: `eagerwin --fuzz` passed 10783's and 10894's
+minimized documents with each fix undone (runs 52714778033, 52715010818),
+because the fuzz compares windowed with whole and these documents' windows
+decline or match. A `fixed` row there could not fail. What reaches them is
+the flows differential, which is the engine row. 10894 and 10787 are not
+`repro` rows for the same reason, and 10819 because fuzzdoc cannot swap
+the face.
+
+MUTANTS_TABLE
+
+GATES_TEXT
+
+### 42.10 Left
+
+- Lines inside an `inline-block` or an absolutely positioned box are drawn
+  over a float the box holds (§42.3), at any width.
+- A paragraph pushed whole by its widows beside a float settles on the
+  frame path where flow 0 splits it (10819, §42.8).
+- The frame path relaxes every paragraph whose rows differ across a cycle
+  step, where flow 0 relaxes one (10894, 10787; §42.6-42.7).
+- 10756, 10798 and 10850 not reproduced (§42.5).
+- 10853, 10892 and the full 10894 reach the rounds limit on flow 1 and
+  settle in 9-12 rounds on flow 0's bytes (§36.4's budget).
+- The max-content sum is an upper bound (§42.4).
