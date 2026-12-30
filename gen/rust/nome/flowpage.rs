@@ -1397,6 +1397,7 @@ pub(crate) fn fg_round_bits() -> i32 {
     return 265728;
 }
 pub(crate) fn fg_legend_keeps(srcflags: i32, k: i32) -> i32 {
+    return 0;
     if (srcflags & bm_legend_bit()) == 0 {
         return 0;
     }

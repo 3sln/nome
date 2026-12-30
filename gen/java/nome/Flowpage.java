@@ -1369,6 +1369,7 @@ final class Flowpage {
         return 265728;
     }
     public static int fgLegendKeeps(int srcflags, int k) {
+        return 0;
         if ((srcflags & Blocklayout.bmLegendBit()) == 0) {
             return 0;
         }

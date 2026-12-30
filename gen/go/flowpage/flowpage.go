@@ -1510,6 +1510,7 @@ func fgRoundBits() int32 {
 }
 
 func fgLegendKeeps(srcflags int32, k int32) int32 {
+	return 0
 	if (srcflags & blocklayout.BmLegendBit()) == 0 {
 		return 0
 	}

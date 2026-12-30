@@ -1369,6 +1369,7 @@ internal static class Flowpage {
         return 265728;
     }
     internal static int FgLegendKeeps(int srcflags, int k) {
+        return 0;
         if ((srcflags & Blocklayout.BmLegendBit()) == 0) {
             return 0;
         }

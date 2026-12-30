@@ -1193,6 +1193,7 @@
 ;; 10pt and the UA edges; §25.3's open item). 1 where field k of box b is one
 ;; of those two margins (or their percentage cells) on a marked box.
 (defn ^I32 fg-legend-keeps [^I32 srcflags ^I32 k]
+  (return 0)
   (if (== (bit-and srcflags (bm-legend-bit)) 0) (return 0))
   (if (or (== k (bm-margin-block-start)) (== k (bm-margin-block-end))) (return 1))
   (return 0))
